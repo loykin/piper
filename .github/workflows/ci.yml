@@ -53,6 +53,9 @@ jobs:
   docker-notebook-e2e:
     name: Docker Notebook E2E
     runs-on: ubuntu-latest
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
@@ -62,6 +65,16 @@ jobs:
 
       - name: Download dependencies
         run: go mod download
+
+      # Authenticated pulls count against the account's Docker Hub limit
+      # instead of the shared runner IP's. Skipped without the secrets
+      # (e.g. pull requests from forks).
+      - name: Log in to Docker Hub
+        if: env.DOCKERHUB_TOKEN != ''
+        uses: docker/login-action@v3
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKERHUB_TOKEN }}
 
       - name: Pull notebook image
         run: docker pull jupyter/minimal-notebook:latest
@@ -102,6 +115,9 @@ jobs:
   docker-serving-e2e:
     name: Docker Serving E2E
     runs-on: ubuntu-latest
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
@@ -111,6 +127,16 @@ jobs:
 
       - name: Download dependencies
         run: go mod download
+
+      # Authenticated pulls count against the account's Docker Hub limit
+      # instead of the shared runner IP's. Skipped without the secrets
+      # (e.g. pull requests from forks).
+      - name: Log in to Docker Hub
+        if: env.DOCKERHUB_TOKEN != ''
+        uses: docker/login-action@v3
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKERHUB_TOKEN }}
 
       - name: Pull serving image
         run: docker pull python:3.12-slim
@@ -240,6 +266,9 @@ jobs:
   golden-e2e:
     name: Golden Path E2E (baremetal, docker)
     runs-on: ubuntu-latest
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
@@ -254,6 +283,16 @@ jobs:
       - name: Download dependencies
         run: go mod download
 
+      # Authenticated pulls count against the account's Docker Hub limit
+      # instead of the shared runner IP's. Skipped without the secrets
+      # (e.g. pull requests from forks).
+      - name: Log in to Docker Hub
+        if: env.DOCKERHUB_TOKEN != ''
+        uses: docker/login-action@v3
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKERHUB_TOKEN }}
+
       # Containers reach the server through the bridge gateway on a Linux daemon.
       - name: Run golden path e2e
         run: PIPER_GOLDEN_DOCKER_HOST=172.17.0.1 make test-golden-e2e
@@ -261,6 +300,9 @@ jobs:
   k8s-e2e:
     name: K8s E2E
     runs-on: ubuntu-latest
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
@@ -282,20 +324,34 @@ jobs:
       - name: Build linux binary
         run: GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w" -o bin/piper-amd64 ./cmd/piper
 
+      # Authenticated pulls count against the account's Docker Hub limit
+      # instead of the shared runner IP's. Skipped without the secrets
+      # (e.g. pull requests from forks).
+      - name: Log in to Docker Hub
+        if: env.DOCKERHUB_TOKEN != ''
+        uses: docker/login-action@v3
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKERHUB_TOKEN }}
+
       - name: Build piper image locally
         run: docker build --build-arg TARGETARCH=amd64 -t piper/piper:e2e .
 
+      # Only the locally built single-platform image goes through kind load.
+      # A public multi-platform image pulled on the runner (containerd image
+      # store) holds the index but only amd64 layers, and kind's
+      # `ctr import --all-platforms` fails on the missing ones — so the
+      # node's own containerd pulls public images directly instead.
       - name: Load images into kind
         run: |
           kind load docker-image piper/piper:e2e
-          docker pull alpine:3.20
-          kind load docker-image alpine:3.20
-          docker pull chrislusf/seaweedfs:latest
-          kind load docker-image chrislusf/seaweedfs:latest
-          docker pull python:3.12-slim
-          kind load docker-image python:3.12-slim
-          docker pull jupyter/minimal-notebook:latest
-          kind load docker-image jupyter/minimal-notebook:latest
+          creds=()
+          if [ -n "$DOCKERHUB_TOKEN" ]; then
+            creds=(--creds "$DOCKERHUB_USERNAME:$DOCKERHUB_TOKEN")
+          fi
+          for img in alpine:3.20 chrislusf/seaweedfs:latest python:3.12-slim jupyter/minimal-notebook:latest; do
+            docker exec kind-control-plane crictl pull "${creds[@]}" "$img"
+          done
 
       - name: Smoke test committed Kubernetes manifests
         run: |
@@ -343,6 +399,9 @@ jobs:
   publish:
     name: Publish to GHCR
     runs-on: ubuntu-latest
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     needs:
       - test
       - binary-e2e
@@ -378,6 +437,16 @@ jobs:
 
       - name: Download dependencies
         run: go mod download
+
+      # Authenticated pulls count against the account's Docker Hub limit
+      # instead of the shared runner IP's. Skipped without the secrets
+      # (e.g. pull requests from forks).
+      - name: Log in to Docker Hub
+        if: env.DOCKERHUB_TOKEN != ''
+        uses: docker/login-action@v3
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKERHUB_TOKEN }}
 
       - name: Build embedded UI
         run: |

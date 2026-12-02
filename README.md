@@ -189,15 +189,19 @@ Address, TLS, database, runtime, concurrency, retention, and scheduling
 belong in configuration. The `server` command intentionally has no operational
 flags.
 
-If `server.auth_signing_key` and `server.secret_encryption_key` are omitted,
-Piper generates both in `server.data_dir/.server-secrets.yaml` with owner-only
-permissions. Explicit configuration or environment values take precedence.
+If `server.auth_signing_key`, `server.secret_encryption_key`, or
+`server.workload_token` are omitted, Piper generates them in
+`server.data_dir/.server-secrets.yaml` with owner-only permissions. Explicit
+configuration or environment values take precedence. The workload token guards
+the built-in `/store` artifact endpoint; trusted mode
+(`allow_insecure_trusted_mode`) leaves it empty and `/store` unauthenticated.
 
 For production:
 
 - keep generated keys on persistent storage or inject them from a secret manager
-- set `server.workload_token` when Kubernetes pods or Docker containers reach
-  back into Piper's own built-in artifact store over `/store`
+- set `server.workload_token` explicitly only when something outside Piper
+  (for example a Prometheus scraper) needs the same token; Piper passes it to
+  its own pods and containers automatically
 - terminate TLS at Piper or a trusted ingress/reverse proxy
 - back up the database, artifact storage, and encryption keys together
 - use PostgreSQL and an appropriate availability design before adding server

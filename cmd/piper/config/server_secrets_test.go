@@ -74,3 +74,58 @@ func TestEnsureServerSecretsRejectsExposedFile(t *testing.T) {
 		t.Fatal("expected insecure file permissions to be rejected")
 	}
 }
+
+func TestEnsureServerSecretsGeneratesWorkloadToken(t *testing.T) {
+	dataDir := t.TempDir()
+	first := RootConfig{Server: ServerConfig{DataDir: dataDir}}
+	if _, err := EnsureServerSecrets(&first); err != nil {
+		t.Fatal(err)
+	}
+	if first.Server.WorkloadToken == "" {
+		t.Fatal("authenticated server must get a workload token")
+	}
+	second := RootConfig{Server: ServerConfig{DataDir: dataDir}}
+	if _, err := EnsureServerSecrets(&second); err != nil {
+		t.Fatal(err)
+	}
+	if second.Server.WorkloadToken != first.Server.WorkloadToken {
+		t.Fatal("workload token changed across restarts")
+	}
+}
+
+func TestEnsureServerSecretsAddsWorkloadTokenToExistingFile(t *testing.T) {
+	dataDir := t.TempDir()
+	path := filepath.Join(dataDir, ServerSecretsFilename)
+	if err := os.WriteFile(path, []byte("version: 1\nauth_signing_key: auth\nsecret_encryption_key: enc\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := RootConfig{Server: ServerConfig{DataDir: dataDir}}
+	result, err := EnsureServerSecrets(&cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Generated || cfg.Server.WorkloadToken == "" {
+		t.Fatalf("expected workload token to be added, result=%+v", result)
+	}
+	if cfg.Server.AuthSigningKey != "auth" || cfg.Server.SecretEncryptionKey != "enc" {
+		t.Fatal("existing keys must be kept")
+	}
+}
+
+func TestEnsureServerSecretsWorkloadTokenExplicitAndTrusted(t *testing.T) {
+	explicit := RootConfig{Server: ServerConfig{DataDir: t.TempDir(), WorkloadToken: "explicit"}}
+	if _, err := EnsureServerSecrets(&explicit); err != nil {
+		t.Fatal(err)
+	}
+	if explicit.Server.WorkloadToken != "explicit" {
+		t.Fatalf("explicit workload token overridden: %q", explicit.Server.WorkloadToken)
+	}
+
+	trusted := RootConfig{Server: ServerConfig{DataDir: t.TempDir(), AllowInsecureTrustedMode: true, AllowInsecureDevKey: true}}
+	if _, err := EnsureServerSecrets(&trusted); err != nil {
+		t.Fatal(err)
+	}
+	if trusted.Server.WorkloadToken != "" {
+		t.Fatal("trusted mode must not generate a workload token")
+	}
+}

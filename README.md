@@ -620,6 +620,9 @@ See [`docs/openapi.yaml`](docs/openapi.yaml) for the API definition.
 
 ## Embedding Piper in Go
 
+Only the root package `github.com/loykin/piper` is a stable API; `pkg/*` may
+change between releases.
+
 ```go
 package main
 
@@ -697,8 +700,10 @@ The Docker notebook E2E requires its configured notebook image locally.
 ## Repository layout
 
 ```text
+piper.go, config.go        Public embedding API (the only stable package)
 cmd/piper/                 CLI commands and configuration loader
 frontend/                  React web application
+internal/app/              Server composition behind the public API: runtimes, routes, background work
 internal/directruntime/    Shared docker/baremetal direct-runtime execution
 internal/k8sruntime/       Direct in-cluster Kubernetes lifecycle components
 internal/membertunnel/     Home/Member federation tunnel (fed.md §13.4)
@@ -714,4 +719,5 @@ pkg/template/              Versioned pipeline templates
 config/                    Commented server configuration examples
 deploy/                    Docker Compose and Kubernetes manifests
 examples/                  Runnable workload examples
+test/e2e/                  Black-box binary, golden-path and Kubernetes E2E suites
 ```

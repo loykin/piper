@@ -598,7 +598,7 @@ Without `notifyOnChangeProps`, each poll fires two re-renders (`isFetching` true
   bootstrap screen, then covers Users and Project Members.
   Notebook steps need only `python3` and network access: like the editor's
   baremetal Notebook template, they build their own venv in `prepare`.
-- Golden-path fixtures: `testdata/golden/notebook-template.<runtime>.yaml` is
+- Golden-path fixtures: `test/e2e/testdata/golden/notebook-template.<runtime>.yaml` is
   the YAML the editor emits for "Notebook Task + pip preset + a numeric
   param"; `test/golden-templates.test.ts` keeps it equal to the editor's
   output and `make test-golden-e2e` submits and runs it on each runtime. After

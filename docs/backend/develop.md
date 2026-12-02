@@ -4,6 +4,20 @@ HTTP handlers and clients must also follow
 [`docs/backend/api-conventions.md`](api-conventions.md); the concrete contract
 is [`docs/openapi.yaml`](../openapi.yaml).
 
+## Package Layout — Public Facade vs. Server Composition
+
+- The root package `github.com/loykin/piper` is the public embedding API
+  only: the configuration types (aliases of `internal/app`'s), `New`, and
+  thin `Piper` methods that delegate to `*app.App`. Don't add logic there.
+- `internal/app` composes the server: runtimes, background work, HTTP
+  routes, metrics and the `/store` group. Tests that need unexported access
+  live next to it (`package app`, including the `e2e`-tagged in-process
+  suites).
+- Black-box suites that drive the built binary, a shipped server config or a
+  real cluster (`binary_e2e`, `golden_e2e`, `k8s_e2e`) live in `test/e2e`.
+- A new public method is added to `internal/app` and then delegated from the
+  root `Piper`; don't put new `internal/*` types in public signatures.
+
 ## Execution Model — Direct, In-Process, No Worker Tunnel
 
 Piper owns pipeline, notebook, and serving execution directly and in-process.
@@ -42,7 +56,7 @@ which federates *management* across separate Piper installations — see
   YAML node tree with `pipeline.EditYAML` — never re-marshal the parsed
   struct for storage, which rewrites the whole document.
 - Every local (docker/baremetal) driver that implements `Recover` must have
-  it called once right after construction (`runtime_composition.go`); it is
+  it called once right after construction (`internal/app/runtime_composition.go`); it is
   what k8s's `Observe` does for k8s. Without it a restart leaves records
   `running` for workloads that died meanwhile.
 
@@ -155,7 +169,7 @@ which federates *management* across separate Piper installations — see
 - Notebook has the same `docker`/`baremetal` direct-runtime treatment as
   pipeline: `pkg/notebook/dispatch/localdriver.Driver` implements
   `notebook.Driver` directly against `pkg/notebook/notebookdriver`'s
-  docker/process backends, selected in `piper.go` by the same
+  docker/process backends, selected in `internal/app/piper.go` by the same
   `cfg.Runtime.Type` switch used for pipeline dispatch. `notebook.Manager`
   never trusts `Driver.Start`'s returned status — it only persists status
   changes reported later through a callback (`localdriver.Config.ReportStatus`
@@ -184,7 +198,7 @@ which federates *management* across separate Piper installations — see
   `manifest.ValidateWorkloadName` (an RFC 1123 DNS label): they become
   container, StatefulSet and Deployment names and the proxy base URL, and
   sanitizing mapped distinct names onto one runtime object.
-- The browser proxy group (`serve.go` `proxyAPI`) only guarantees
+- The browser proxy group (`internal/app/serve.go` `proxyAPI`) only guarantees
   ProjectRoleViewer. The notebook proxy requires ProjectRoleMember on its own
   route — JupyterLab kernels and terminals execute code — so check the role a
   proxied workload actually needs when adding one there.
@@ -210,7 +224,7 @@ which federates *management* across separate Piper installations — see
 - Serving has the same `docker`/`baremetal` direct-runtime treatment:
   `pkg/serving/dispatch/localdriver.Driver` implements `serving.Driver`
   directly against `pkg/serving/servingdriver`'s docker/process backends,
-  selected the same way in `piper.go`. `serving.Manager.Deploy` is fully
+  selected the same way in `internal/app/piper.go`. `serving.Manager.Deploy` is fully
   synchronous: it writes the row as `starting` *before* `Driver.Deploy`, so a
   status the runtime reports while Deploy is still running (a process that
   exits at once, a K8s Deployment the observer already lists) has a row to
@@ -258,7 +272,7 @@ which federates *management* across separate Piper installations — see
   Template snapshot capture (pipeline-template creation's local-source
   upload, `pkg/template/handler.go`'s `uploadSnapshot`) reads a notebook
   volume's live files through `notebook.WorkspaceReader`
-  (`pkg/notebook/workspace.go`), wired per `runtime.type` in `piper.go`:
+  (`pkg/notebook/workspace.go`), wired per `runtime.type` in `internal/app/piper.go`:
   `LocalWorkspaceReader` (plain host `os.Stat`/`os.Open`) for baremetal/
   docker, and `pkg/notebook/dispatch/localdriver/k8s.WorkspaceReader` for
   K8s — the latter execs into the volume's currently-running notebook pod
@@ -411,7 +425,7 @@ distinct modes, and callers must pick the right one deliberately:
 
 - **`delimiter == ""`** — fully recursive, exactly the old pre-delimiter
   behavior. Use this for anything that needs every key under a prefix in one
-  call: artifact download/cleanup (`artifacts.go`), viewer file resolution
+  call: artifact download/cleanup (`internal/app/artifacts.go`), viewer file resolution
   (`pkg/viewer/manager.go`), template snapshot rollback
   (`pkg/template/handler.go`).
 - **`delimiter != ""`** (in practice always `"/"`) — one level only, S3
@@ -419,8 +433,8 @@ distinct modes, and callers must pick the right one deliberately:
   GCS/Azure consoles use to render a folder tree from a flat key namespace).
   Keys deeper than one segment past `prefix` collapse into a single
   `ObjectInfo{IsDir: true}` per immediate subfolder; drill in by calling
-  `List` again with that entry's `Key` as the new `prefix`. Reference: `
-  storage_admin.go`'s `ListStorageObjects` (folder browsing for Uploaded
+  `List` again with that entry's `Key` as the new `prefix`. Reference:
+  `internal/app/storage_admin.go`'s `ListStorageObjects` (folder browsing for Uploaded
   Objects) and `frontend/src/pages/system/StoragePage.tsx` for the UI side.
 
 All 5 backends (`S3Store`, `CloudStore` for GCS/Azure, `LocalStore`,

@@ -160,5 +160,5 @@ python을 가리키면(실제로 이 개발 머신은 존재하지 않는 `/usr/
 1. ~~Critical: 스냅샷 fetch 토큰(QA-1), task.json 권한(QA-2)~~ 완료 (2026-10-17)
 2. ~~core 실행 모델 축소 + `PIPER_PARAMS_FILE` 추가~~ 완료
 3. ~~에디터: 팔레트 템플릿 펼침, Prepare 칸, pip·uv 프리셋(파일을 deps에 추가), 이미지·네임스페이스 기본값~~ 완료
-4. ~~골든패스 e2e~~ 완료 — `make test-golden-e2e`(`golden_path_e2e_test.go`), CI `golden-e2e`·`k8s-e2e` 잡
+4. ~~골든패스 e2e~~ 완료 — `make test-golden-e2e`(`test/e2e/golden_path_e2e_test.go`), CI `golden-e2e`·`k8s-e2e` 잡
 5. 이후 별도: YAML 처리 단일화(QA-5, QA-6), 중복과 기본값 정리(QA-7, QA-9, QA-11)

@@ -9,7 +9,7 @@ import { applyPreparePreset, defaultTask, environmentDefaults } from '../src/fea
 // runtime. These files are that YAML; this test keeps them equal to what the
 // editor emits, so the e2e always runs the UI's real output.
 // Regenerate after an intended editor change: GOLDEN_UPDATE=1 pnpm test
-const GOLDEN = join(import.meta.dirname, '../../testdata/golden')
+const GOLDEN = join(import.meta.dirname, '../../test/e2e/testdata/golden')
 const IMAGE = 'jupyter/minimal-notebook:latest'
 // The k8s e2e substitutes its namespace for this placeholder.
 const NAMESPACE = 'piper-golden'

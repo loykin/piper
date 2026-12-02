@@ -48,7 +48,7 @@ jobs:
         run: go build -o bin/piper ./cmd/piper
 
       - name: Run binary e2e tests
-        run: go test -tags=binary_e2e -v -timeout=120s .
+        run: go test -tags=binary_e2e -v -timeout=120s ./test/e2e
 
   docker-notebook-e2e:
     name: Docker Notebook E2E
@@ -370,13 +370,13 @@ jobs:
         run: |
           PIPER_K8S_E2E_IMAGE=piper/piper:e2e \
           PIPER_K8S_E2E_NOTEBOOK_IMAGE=jupyter/minimal-notebook:latest \
-            go test -tags=k8s_e2e -v -timeout=60m -run 'TestK8sE2E' .
+            go test -tags=k8s_e2e -v -timeout=60m -run 'TestK8sE2E' ./test/e2e
 
       # deploy/k8s as shipped (auth, built-in store, workload_token) with a
       # non-root jupyter step image — the conditions the k8s_e2e suite above
       # does not cover.
       - name: Run k8s golden path e2e
-        run: PIPER_GOLDEN_K8S_IMAGE=piper/piper:e2e go test -tags=golden_e2e -run '^TestGoldenPath_K8s$' -v -count=1 -timeout=30m .
+        run: PIPER_GOLDEN_K8S_IMAGE=piper/piper:e2e go test -tags=golden_e2e -run '^TestGoldenPath_K8s$' -v -count=1 -timeout=30m ./test/e2e
 
   build:
     name: Build

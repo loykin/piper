@@ -59,7 +59,7 @@ type AuthContext struct {
 // first vertical slice migrated off direct repository access (fed.md
 // §11.3: "Home은 Member의 execution repository에 직접 접근하지 않는다").
 // The single-install Local Member implements this in-process
-// (root package's NewLocalMemberClient); remote Members implement it over
+// (internal/app's NewLocalMemberClient); remote Members implement it over
 // internal/membertunnel using the same request/response shapes.
 type Client interface {
 	SubmitRun(ctx context.Context, auth AuthContext, ref project.ProjectRef, req SubmitRunRequest) (SubmitRunResponse, error)

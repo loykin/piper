@@ -196,14 +196,14 @@ export function buildYAML(f: FormState): string {
   return `apiVersion: piper/v1
 kind: ModelService
 metadata:
-  name: ${JSON.stringify(f.name || 'my-model')}
+  name: ${JSON.stringify(f.name)}
 spec:
 ${optionsLines.length ? `${optionsLines.join('\n')}\n` : ''}
   model:
     from_artifact:
-      pipeline: ${JSON.stringify(f.pipeline || 'my-pipeline')}
-      step: ${JSON.stringify(f.step || 'train')}
-      artifact: ${JSON.stringify(f.artifact || 'model')}
+      pipeline: ${JSON.stringify(f.pipeline)}
+      step: ${JSON.stringify(f.step)}
+      artifact: ${JSON.stringify(f.artifact)}
       run: ${JSON.stringify(f.run || 'latest')}
   run:
     command:

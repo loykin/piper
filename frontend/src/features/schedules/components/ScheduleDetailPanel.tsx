@@ -95,7 +95,7 @@ export function ScheduleDetailPanel({ id }: { id: string }) {
       <PanelTemplate.Section title="Details">
         <dl className="space-y-2">
           {isCron && (
-            <PanelTemplate.Row label="Cron Expression">{schedule.cron_expr || '—'}</PanelTemplate.Row>
+            <PanelTemplate.Row label="Cron Expression (UTC)">{schedule.cron_expr || '—'}</PanelTemplate.Row>
           )}
           {schedule.schedule_type === 'once' && (
             <PanelTemplate.Row label="Scheduled At">{fmtDate(schedule.next_run_at)}</PanelTemplate.Row>

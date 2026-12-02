@@ -16,6 +16,7 @@ import { YamlMirror } from '@/components/ui/yaml-mirror'
 import { useCreateSchedule } from '../hooks'
 import { errorMessage } from '@/lib/format'
 import { maxRunsField, toMaxRuns } from '../maxRuns'
+import { CRON_TIMEZONE_HINT } from '../cronTimezone'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
 
 // Built once at module scope — uiAdapter must be referentially stable, or the
@@ -169,7 +170,7 @@ export function ScheduleForm({ initialYaml, onCreated, onCancel }: ScheduleFormP
       )}
 
       {scheduleType === 'cron' && (
-        <FormField label="Cron Schedule" htmlFor="schedule-cron" error={errors.cron?.message}>
+        <FormField label="Cron Schedule" htmlFor="schedule-cron" error={errors.cron?.message} helperText={CRON_TIMEZONE_HINT}>
           <Controller
             name="cron"
             control={control}

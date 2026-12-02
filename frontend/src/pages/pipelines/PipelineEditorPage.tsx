@@ -95,6 +95,9 @@ export default function PipelineEditorPage() {
   } = draft
   const [yamlText, setYamlText] = useState(() => buildPipelineDraftYaml(initialDraft))
   const [error, setError] = useState('')
+  // Once Validate or Submit has flagged the Design tab, its problem banner is
+  // recomputed from the current draft, so fixing the draft clears it.
+  const [designChecked, setDesignChecked] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [submitModalOpen, setSubmitModalOpen] = useState(false)
   // Resolve the exact YAML at Submit time. Keeping it in a ref guarantees the
@@ -236,6 +239,7 @@ export default function PipelineEditorPage() {
       return
     }
     setError('')
+    setDesignChecked(false)
     setActiveTab(nextTab)
   }
 
@@ -244,7 +248,8 @@ export default function PipelineEditorPage() {
       const draft = { name: pipelineName, steps: tasks, source: pipelineSource, defaults }
       const messages = draftProblems(draft, serverRuntime)
       if (messages.length > 0) {
-        setError(messages[0])
+        setError('')
+        setDesignChecked(true)
         return null
       }
       return { name: pipelineName, yaml: buildPipelineDraftYaml(draft) }
@@ -307,6 +312,10 @@ export default function PipelineEditorPage() {
     setError('')
   }
 
+  const designProblem = designChecked && activeTab === 'design'
+    ? draftProblems({ name: pipelineName, steps: tasks, source: pipelineSource, defaults }, serverRuntime)[0] ?? ''
+    : ''
+
   function validateNow() {
     if (activeTab === 'yaml') {
       if (yamlStatus.parseError) {
@@ -318,7 +327,8 @@ export default function PipelineEditorPage() {
       }
       return
     }
-    setError(draftProblems({ name: pipelineName, steps: tasks, source: pipelineSource, defaults }, serverRuntime)[0] || '')
+    setError('')
+    setDesignChecked(true)
   }
 
   function handlePaletteDragStart(event: DragEvent<HTMLButtonElement>, type: PipelineTaskType) {
@@ -491,8 +501,8 @@ export default function PipelineEditorPage() {
                 <span className="text-xs text-destructive">Volume unavailable</span>
               )}
             </div>
-            {error && (
-              <p className="shrink-0 border-b border-border bg-destructive/5 px-4 py-2 text-sm text-destructive">{error}</p>
+            {(error || designProblem) && (
+              <p className="shrink-0 border-b border-border bg-destructive/5 px-4 py-2 text-sm text-destructive">{error || designProblem}</p>
             )}
 
             <Tabs value={activeTab} onValueChange={value => handleTabChange(value as ActiveTab)} className="flex min-h-0 flex-1 flex-col">

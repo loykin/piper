@@ -195,11 +195,12 @@ interface RuntimeSectionProps {
   setYaml: (yaml: string) => void
   isDockerLocal: boolean
   modeLocked: boolean
+  revalidate: boolean
 }
 
 function RuntimeSection({
   form, errors, setField, setValue, setYaml,
-  isDockerLocal, modeLocked,
+  isDockerLocal, modeLocked, revalidate,
 }: RuntimeSectionProps) {
   return (
     <DataBodyTemplate.Group layout="stacked" title="Runtime">
@@ -222,7 +223,7 @@ function RuntimeSection({
                 healthPath: tpl.healthPath,
               }
               for (const [field, fieldValue] of Object.entries(next) as [keyof FormState, FormState[keyof FormState]][]) {
-                setValue(field, fieldValue, { shouldDirty: true })
+                setValue(field, fieldValue, { shouldDirty: true, shouldValidate: revalidate })
               }
               setYaml(buildYAML(next))
             }}
@@ -369,7 +370,7 @@ export function DeployForm({ onClose, onDeployed }: DeployFormProps) {
     setValue,
     getValues,
     handleSubmit,
-    formState: { errors },
+    formState: { errors, isSubmitted },
   } = useForm<FormState>({
     resolver: zodResolver(deployFormSchema),
     defaultValues: DEFAULT_FORM,
@@ -453,7 +454,9 @@ export function DeployForm({ onClose, onDeployed }: DeployFormProps) {
     if (key === 'step') { changes.artifact = '' }
     if (key === 'command' || key === 'port' || key === 'healthPath') changes.templateKey = 'custom'
     for (const [field, fieldValue] of Object.entries(changes) as [keyof FormState, FormState[keyof FormState]][]) {
-      setValue(field, fieldValue, { shouldDirty: true, shouldValidate: false })
+      // After a failed submit, re-check as the user edits so a fixed field
+      // drops its error instead of staying red until the next submit.
+      setValue(field, fieldValue, { shouldDirty: true, shouldValidate: isSubmitted })
     }
     setYaml(buildYAML(getValues()))
   }
@@ -542,6 +545,7 @@ export function DeployForm({ onClose, onDeployed }: DeployFormProps) {
               setYaml={setYaml}
               isDockerLocal={isDockerLocal}
               modeLocked={!!serverRuntime}
+              revalidate={isSubmitted}
             />
 
             <EnvironmentSection

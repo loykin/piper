@@ -75,7 +75,7 @@ export default function ScheduleDetailPage() {
           <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             {isCron && (
               <div>
-                <dt className="text-xs text-muted-foreground">Cron Expression</dt>
+                <dt className="text-xs text-muted-foreground">Cron Expression (UTC)</dt>
                 <dd className="mt-1 font-mono text-sm">{schedule.cron_expr || '-'}</dd>
               </div>
             )}

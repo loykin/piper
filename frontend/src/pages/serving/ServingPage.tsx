@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { RefreshCw, Search, Square } from 'lucide-react'
+import { RefreshCw, Search, Square, Trash2 } from 'lucide-react'
 import { SidePanelProvider, useSidePanel } from '@loykin/side-panel'
 import { IconButton } from '@/components/ui/icon-button'
 import { DataGrid, DataGridPaginationBar, type DataGridColumnDef } from '@loykin/gridkit'
@@ -8,6 +8,7 @@ import { FilterInput } from '@loykin/filter-input'
 import { useServicesPaged, useStopService, useRestartService } from '@/features/serving/hooks'
 import { ServingDetailPanel } from '@/features/serving/components/ServingDetailPanel'
 import { serviceColumns } from '@/features/serving/columns'
+import { serviceActions } from '@/features/serving/actions'
 import { RowActions } from '@/shared/components/RowActions'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import { useProjectId } from '@/features/projects/context'
@@ -42,14 +43,15 @@ function ServingPageInner() {
     meta: { minWidth: 100 },
     cell: ({ row }) => {
       const svc = row.original
+      const actions = serviceActions(svc.status)
       return (
         <RowActions className="justify-start">
-          {svc.status === 'running' && (
-            <IconButton icon={<RefreshCw />} label="Restart"
+          {actions.restart && (
+            <IconButton icon={<RefreshCw />} label={actions.restartLabel}
               onClick={e => { e.stopPropagation(); restart.mutate(svc.name) }} />
           )}
-          {svc.status !== 'stopped' && (
-            <IconButton icon={<Square />} label="Stop"
+          {(actions.stop || actions.remove) && (
+            <IconButton icon={actions.stop ? <Square /> : <Trash2 />} label={actions.stop ? 'Stop' : 'Delete'}
               onClick={e => {
                 e.stopPropagation()
                 stopTarget.requestDelete(svc)
@@ -130,9 +132,11 @@ function ServingPageInner() {
     <ConfirmDialog
       open={stopTarget.open}
       onCancel={stopTarget.cancel}
-      verb="Stop"
+      verb={stopTarget.target && !serviceActions(stopTarget.target.status).stop ? 'Delete' : 'Stop'}
       noun="service"
-      description={`"${stopTarget.target?.name}" will stop serving requests immediately.`}
+      description={stopTarget.target && !serviceActions(stopTarget.target.status).stop
+        ? `"${stopTarget.target.name}" will be removed and recorded in Serving History.`
+        : `"${stopTarget.target?.name}" will stop serving requests immediately.`}
       error={stopTarget.error}
       pending={stopping}
       onConfirm={() => void stopTarget.confirm(async svc => {

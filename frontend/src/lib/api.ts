@@ -14,7 +14,7 @@ export class ApiError extends Error {
   }
 }
 
-async function parseError(res: Response): Promise<string> {
+export async function parseError(res: Response): Promise<string> {
   const body = await res.text().catch(() => '')
   try {
     const obj = JSON.parse(body) as { error?: string }

@@ -5,6 +5,7 @@ import { useSidePanel } from '@loykin/side-panel'
 import { IconButton } from '@/components/ui/icon-button'
 import StatusBadge from '@/shared/components/StatusBadge'
 import { useService, useStopService, useRestartService } from '@/features/serving/hooks'
+import { serviceActions } from '@/features/serving/actions'
 import { useProjectId } from '@/features/projects/context'
 import { useConfirmAction } from '@/shared/hooks/useConfirmAction'
 import { errorMessage, fmtDate } from '@/lib/format'
@@ -21,6 +22,7 @@ export function ServingDetailPanel({ name }: { name: string }) {
   const confirmation = useConfirmAction<'stop' | 'delete'>()
 
   if (!service) return <PanelPlaceholder query={query} noun="service" />
+  const actions = serviceActions(service.status)
 
   function handleConfirm() {
     return confirmation.confirm(async () => {
@@ -38,14 +40,15 @@ export function ServingDetailPanel({ name }: { name: string }) {
       status={<StatusBadge status={service.status} />}
       actions={
         <div className="flex items-center gap-1">
-          {service.status === 'running' && (
-            <IconButton icon={<RefreshCw />} label="Restart" onClick={() => restart.mutate(name)} />
+          {actions.restart && (
+            <IconButton icon={<RefreshCw />} label={actions.restartLabel} disabled={restart.isPending}
+              onClick={() => restart.mutate(name)} />
           )}
-          {service.status !== 'stopped' && (
+          {actions.stop && (
             <IconButton icon={<Square />} label="Stop" onClick={() => confirmation.requestAction('stop')}
               className="text-destructive hover:bg-destructive/10" />
           )}
-          {service.status === 'stopped' && (
+          {actions.remove && (
             <IconButton icon={<Trash2 />} label="Delete" onClick={() => confirmation.requestAction('delete')}
               className="text-destructive hover:bg-destructive/10" />
           )}
@@ -101,7 +104,9 @@ export function ServingDetailPanel({ name }: { name: string }) {
       onCancel={confirmation.cancel}
       verb={confirmation.action === 'stop' ? 'Stop' : 'Delete'}
       noun="service"
-      description={`"${name}" will stop serving requests immediately.`}
+      description={confirmation.action === 'stop'
+        ? `"${name}" will stop serving requests immediately.`
+        : `"${name}" will be removed and recorded in Serving History.`}
       error={confirmation.error}
       pending={stopping}
       onConfirm={() => void handleConfirm()}

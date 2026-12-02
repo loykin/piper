@@ -15,6 +15,7 @@ import { useProjectId } from '@/features/projects/context'
 import { useDeployTemplate } from '@/features/schedules/hooks'
 import { errorMessage } from '@/lib/format'
 import { maxRunsField, toMaxRuns } from '@/features/schedules/maxRuns'
+import { CRON_TIMEZONE_HINT } from '@/features/schedules/cronTimezone'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { useNavigate, useParams } from '@/lib/router'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
@@ -70,7 +71,7 @@ export default function ScheduleDeployPage() {
     >
       <DataBodyTemplate.Group layout="stacked" title="Schedule" description="When the schedule fires and how many completed runs it keeps.">
         <form id="deploy-schedule-form" className="space-y-3" noValidate onSubmit={handleSubmit(submit)}>
-          <FormField label="Cron Expression" htmlFor="deploy-cron" error={errors.cron?.message}>
+          <FormField label="Cron Expression" htmlFor="deploy-cron" error={errors.cron?.message} helperText={CRON_TIMEZONE_HINT}>
             <Input
               id="deploy-cron"
               className="h-8 font-mono text-sm"

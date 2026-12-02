@@ -14,7 +14,7 @@ export const scheduleColumns: DataGridColumnDef<Schedule>[] = [
   },
   {
     id: 'schedule',
-    header: 'Cron',
+    header: 'Cron (UTC)',
     meta: { minWidth: 120 },
     cell: ({ row }) => (
       <span className="font-mono text-xs text-muted-foreground">

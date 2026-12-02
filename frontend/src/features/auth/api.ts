@@ -1,15 +1,10 @@
 export type { AuthUser, AuthCapabilities, LoginRequest } from './types'
 import type { AuthUser, AuthCapabilities, LoginRequest } from './types'
+import { parseError } from '@/lib/api'
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
-    const body = await res.text().catch(() => '')
-    try {
-      const obj = JSON.parse(body) as { error?: string }
-      throw new Error(obj.error ?? `${res.status} ${res.statusText}`)
-    } catch {
-      throw new Error(body || `${res.status} ${res.statusText}`)
-    }
+    throw new Error(await parseError(res))
   }
   const text = await res.text()
   return text ? (JSON.parse(text) as T) : (undefined as T)

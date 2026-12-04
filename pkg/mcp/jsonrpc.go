@@ -1,9 +1,9 @@
 // Package mcp implements the transport- and protocol-level pieces of the
 // Model Context Protocol (MCP) Streamable HTTP transport that
-// docs/jupyter-mcp-execution.md §8 specifies: JSON-RPC 2.0 message framing,
+// docs/design/jupyter-mcp-execution.md §8 specifies: JSON-RPC 2.0 message framing,
 // MCP-Protocol-Version negotiation, Origin/Host allowlisting (DNS-rebinding
-// defense), and transport session bookkeeping (design doc §8.1: "도메인 실행
-// 상태는 MCP session 메모리에 저장하지 않는다" — this package only ever tracks
+// defense), and transport session bookkeeping (design doc §8.1: "domain execution
+// state is never stored in MCP session memory" — this package only ever tracks
 // which identity/project/client a session ID belongs to, never any Piper
 // domain object).
 //

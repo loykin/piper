@@ -1,6 +1,6 @@
 // Package mlflow implements the connection/credential/schema foundation for
 // exporting Piper Pipeline runs (and, in a later phase, Notebook executions)
-// to an external MLflow Tracking Server. See docs/mlflow-tracking-adapter.md
+// to an external MLflow Tracking Server. See docs/design/mlflow-tracking-adapter.md
 // (design doc) section 5 (connection/credential), 6 (ID mapping), and 12
 // (package boundaries) for the full design.
 //

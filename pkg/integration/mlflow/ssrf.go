@@ -108,8 +108,8 @@ func ValidateTrackingURI(raw string, policy SSRFPolicy) error {
 }
 
 // rejectCredentialLikeQuery rejects query parameters that look like they
-// carry credentials (design doc section 5.3: "URL userinfo와 query에
-// credential을 넣지 못하게 한다").
+// carry credentials (design doc section 5.3: "credentials must not be put in the URL
+// userinfo or query").
 func rejectCredentialLikeQuery(u *url.URL) error {
 	for key := range u.Query() {
 		lower := strings.ToLower(key)

@@ -64,8 +64,8 @@ type executeRequestContent struct {
 }
 
 // Channel is one open kernel channels WebSocket connection, reused across
-// every cell of a single NotebookExecution run — per design doc §5.1, "한
-// Kernel에는 동시에 하나의 execute 요청만 전달한다", so callers must not use
+// every cell of a single NotebookExecution run — per design doc §5.1, "only
+// one execute request is sent to a kernel at a time", so callers must not use
 // the same Channel concurrently from two goroutines; ExecuteCell already
 // serializes sends internally but relies on the caller to await one
 // ExecuteCell's return before issuing the next.

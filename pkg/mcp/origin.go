@@ -7,8 +7,8 @@ import (
 )
 
 // OriginHostPolicy validates the Origin and Host headers of an inbound MCP
-// HTTP request to defend against DNS rebinding (design doc §8.1: "Origin과
-// Host allowlist를 검증하여 DNS rebinding을 막는다").
+// HTTP request to defend against DNS rebinding (design doc §8.1: "validate the Origin
+// and Host allowlists to prevent DNS rebinding").
 //
 // The codebase has no pre-existing Origin/Host allowlist convention to
 // reuse (checked: no "Origin" handling anywhere in config.go or the

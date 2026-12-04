@@ -58,8 +58,8 @@ func (d toolDeps) readResource(ctx context.Context, uri string) (*piperMCP.ReadR
 	if !ok {
 		return nil, invalidParams("invalid piper:// resource uri %q", uri)
 	}
-	// design doc §8.3: "URI의 project는 현재 endpoint project와 반드시 일치해야
-	// 한다" — reject rather than silently redirecting to another project.
+	// design doc §8.3: "the project in the URI must match the current endpoint
+	// project" — reject rather than silently redirecting to another project.
 	if projectID != endpointProjectID {
 		return nil, invalidParams("resource project %q does not match this connection's project %q", projectID, endpointProjectID)
 	}

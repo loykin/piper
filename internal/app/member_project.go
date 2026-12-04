@@ -129,7 +129,7 @@ func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup, viewerMgr
 	})
 	notebookHandler.RegisterRoutes(projectAPI)
 
-	// docs/jupyter-mcp-execution.md Phase 1 — Kernel session / Notebook
+	// docs/design/jupyter-mcp-execution.md Phase 1 — Kernel session / Notebook
 	// execution REST API (§7). Registered here, not on its own group, so it
 	// gets the exact same Home relay / Local-Member-in-process treatment
 	// every other domain in this composition root gets — see this
@@ -138,7 +138,7 @@ func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup, viewerMgr
 	if p.notebookExecutions != nil {
 		execution.NewHandler(p.notebookExecutions, p.cfg.Auth.UserDirectory).RegisterRoutes(projectAPI)
 	}
-	// docs/jupyter-mcp-execution.md Phase 2 — read-only MCP endpoint
+	// docs/design/jupyter-mcp-execution.md Phase 2 — read-only MCP endpoint
 	// (§8). Registered the same way as the execution REST handler right
 	// above, so it gets the same Home relay / Local-Member-in-process
 	// treatment and the same project.Require(...ProjectRoleViewer) floor

@@ -1,4 +1,4 @@
-// Package mcp implements docs/jupyter-mcp-execution.md Phase 2: a
+// Package mcp implements docs/design/jupyter-mcp-execution.md Phase 2: a
 // project-scoped MCP (Model Context Protocol) Streamable HTTP endpoint
 // exposing read-only tools and resources over pkg/notebook/execution's
 // domain service and pkg/notebook's server list — nothing beyond what
@@ -28,8 +28,8 @@ import (
 // DTO, which is used by the notebook management UI a project member/admin
 // is already looking at — an external MCP/AI client additionally gets no
 // Endpoint, WorkDir, or PID either (design doc §4.2/§8.3: "Endpoint,
-// WorkDir, PID도 외부 AI에 기본 반환할 필요가 없으므로 MCP 결과는 REST 저장 모델을
-// 그대로 직렬화하지 않고 별도 공개 모델을 사용한다"). Reusing
+// WorkDir and PID need not be returned to an external AI by default, so MCP results use a separate
+// public model instead of serializing the REST storage model as-is"). Reusing
 // notebook.NotebookServerResponse here would be wrong even though it also
 // excludes Token: it still carries Endpoint and WorkDir.
 type NotebookServerPublic struct {
@@ -76,7 +76,7 @@ func NewNotebookServerPublics(nbs []*notebook.NotebookServer) []*NotebookServerP
 }
 
 // ContentEntryPublic is the MCP wire shape for execution.ContentEntry
-// (design doc §8.2's piper_list_notebook_files: "경로/크기/수정 시각").
+// (design doc §8.2's piper_list_notebook_files: "path/size/modified time").
 type ContentEntryPublic struct {
 	Name         string    `json:"name"`
 	Path         string    `json:"path"`

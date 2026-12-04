@@ -6,7 +6,7 @@
 //
 // This package knows nothing about Piper's domain model (KernelSession,
 // NotebookExecution) or persistence — it only speaks Jupyter's wire
-// protocol. See docs/jupyter-mcp-execution.md §4.1 for the package
+// protocol. See docs/design/jupyter-mcp-execution.md §4.1 for the package
 // boundary this mirrors.
 package jupyter
 
@@ -146,7 +146,7 @@ type Notebook struct {
 
 // EmptyNotebook returns a minimal valid nbformat v4 document, used when
 // create_if_missing is set for a cell execution against a path that doesn't
-// exist yet (docs/jupyter-mcp-execution.md §6.2).
+// exist yet (docs/design/jupyter-mcp-execution.md §6.2).
 func EmptyNotebook() *Notebook {
 	return &Notebook{
 		NBFormat:      4,
@@ -177,7 +177,7 @@ func (n *Notebook) Marshal() ([]byte, error) {
 // JSON encoding, with every cell's ID field zeroed out first — see below
 // for why this must not hash the ID field as read. Used both for
 // NotebookExecution.SourceSHA256/BaseContentHash bookkeeping and for the
-// conflict check in docs/jupyter-mcp-execution.md §6.1 step 11: comparing a
+// conflict check in docs/design/jupyter-mcp-execution.md §6.1 step 11: comparing a
 // freshly-read original's hash against the hash recorded when the
 // execution started.
 //

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-// Table-driven checks of the page-level rules in docs/frontend/develop.md
+// Table-driven checks of the page-level rules in docs/playbooks/frontend/
 // ("Resource UI Rules"), clicked through the real UI.
 
 const backend = 'http://127.0.0.1:18080'

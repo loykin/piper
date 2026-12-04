@@ -13,7 +13,7 @@ spec:
     - name: train
       run:
         path: examples/notebook/iris_train.ipynb
-        # Notebook template, baremetal variant (see docs/pipeline-execution-templates.md).
+        # Notebook template, baremetal variant (see docs/design/pipeline-execution-templates.md).
         prepare:
           - [python3, -m, venv, .venv]
           - [.venv/bin/python, -m, pip, install, --quiet, papermill, ipykernel, scikit-learn]

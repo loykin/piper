@@ -66,7 +66,7 @@ type Deps struct {
 	DeleteArtifacts func(ctx context.Context, store storage.Store, runID string) error
 	DeleteWorkspace func(outputDir, runID string) error
 	// EnqueuePipelineCreated durably records a pipeline_run.created MLflow
-	// export event (docs/mlflow-tracking-adapter.md section 7.1) for a
+	// export event (docs/design/mlflow-tracking-adapter.md section 7.1) for a
 	// newly created run, if the project has an MLflow integration
 	// configured to export pipelines. A plain func value so this package
 	// doesn't import pkg/integration/mlflow — piper.go wires the real

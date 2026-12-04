@@ -97,8 +97,8 @@ func TestConfigValidateK8sRuntimeRequiresWorkloadURLForFileStore(t *testing.T) {
 	}
 }
 
-// TestNewDefaultsK8sJobTTLAfterFinished covers AB in
-// docs/adversarial-qa-2026-08-31.md: runtime.k8s.ttl_after_finished left
+// TestNewDefaultsK8sJobTTLAfterFinished covers an adversarial QA
+// finding (2026-08-31): runtime.k8s.ttl_after_finished left
 // unset used to mean "never auto-delete finished Jobs" (nil is also
 // k8slauncher.Launcher.buildJob's own no-TTL sentinel), so completed Jobs
 // piled up in the cluster forever by default. New() now defaults it to 24h

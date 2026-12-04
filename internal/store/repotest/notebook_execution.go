@@ -14,7 +14,7 @@ import (
 // NotebookExecutionRepoSuite exercises execution.Repository: KernelSession
 // CRUD/admission counting, NotebookExecution CRUD/idempotency/status-scan,
 // and the project-level notebook_execution_policy override (design doc
-// docs/jupyter-mcp-execution.md §5, §7, §9.3, §11.1, §11.2).
+// docs/design/jupyter-mcp-execution.md §5, §7, §9.3, §11.1, §11.2).
 func NotebookExecutionRepoSuite(t *testing.T, repo execution.Repository, projectID string) {
 	t.Helper()
 	ctx := context.Background()

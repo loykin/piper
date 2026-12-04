@@ -72,7 +72,7 @@ export default defineConfig([
         // `open => { if (!open) cancel() }` with useDeleteTarget/useConfirmAction.
         {
           selector: "JSXOpeningElement[name.name='AlertDialog'] > JSXAttribute[name.name='onOpenChange'] > JSXExpressionContainer > Identifier",
-          message: 'Do not pass a state setter to AlertDialog onOpenChange — use `open => { if (!open) cancel() }` (see docs/frontend/develop.md rule 8).',
+          message: 'Do not pass a state setter to AlertDialog onOpenChange — use `open => { if (!open) cancel() }` (see docs/playbooks/frontend/resource-pages.md rule 8).',
         },
         // A swallowed error is a failed action the user never hears about
         // (the Serving panel's Restart/Stop did exactly this).
@@ -88,7 +88,7 @@ export default defineConfig([
           "CallExpression[callee.name='register'] > Literal:first-child[value='root']",
           "JSXOpeningElement[name.name='Controller'] > JSXAttribute[name.name='name'] > Literal[value='root']",
           "Property[key.name='path'] > ArrayExpression > Literal:first-child[value='root']",
-        ].map(selector => ({ selector, message: 'Do not name a form field `root` — react-hook-form reserves errors.root (see docs/frontend/develop.md Form Convention).' })),
+        ].map(selector => ({ selector, message: 'Do not name a form field `root` — react-hook-form reserves errors.root (see docs/playbooks/frontend/forms.md).' })),
       ],
     },
   },

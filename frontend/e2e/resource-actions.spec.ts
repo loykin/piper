@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 
 // Table-driven smoke over every resource page's destructive flow, clicked
 // through the real UI: row → detail panel → action → ConfirmDialog. Each case
-// checks the rules in docs/frontend/develop.md ("Resource UI Rules"):
+// checks the rules in docs/playbooks/frontend/resource-pages.md ("Resource UI Rules"):
 // dialog copy derived from verb + noun, Cancel leaves the resource and the
 // panel alone, confirming removes it and closes the panel only afterwards.
 //

@@ -10,7 +10,7 @@ type ServerInfo struct {
 
 // ClientInfo is the client-supplied identification from the initialize
 // request's params.clientInfo — design doc §8.1's "MCP client ID"
-// (`initialize` request의 clientInfo) that a session gets bound to.
+// (the clientInfo of the `initialize` request) that a session gets bound to.
 type ClientInfo struct {
 	Name    string `json:"name"`
 	Version string `json:"version,omitempty"`
@@ -25,7 +25,7 @@ type InitializeParams struct {
 
 // ServerCapabilities advertises what this server offers. Phase 2 only ever
 // offers tools and resources (read-only) — no prompts (design doc §8.3:
-// "Prompts는 핵심 실행 기능이 아니므로 v1 범위에서 제외한다"), no logging/sampling.
+// "Prompts are not a core execution feature, so they are out of scope for v1"), no logging/sampling.
 type ServerCapabilities struct {
 	Tools     *ToolsCapability     `json:"tools,omitempty"`
 	Resources *ResourcesCapability `json:"resources,omitempty"`
@@ -48,8 +48,8 @@ type InitializeResult struct {
 	Instructions    string             `json:"instructions,omitempty"`
 }
 
-// ToolAnnotations are client UI hints only (design doc §8.2: "annotation은
-// 클라이언트 UI 힌트일 뿐이므로 Piper의 서버 측 권한/승인 검사를 대체하지 않는다") —
+// ToolAnnotations are client UI hints only (design doc §8.2: "annotations are
+// only client UI hints and never replace Piper's server-side permission/approval checks") —
 // never used by Piper itself to gate access.
 type ToolAnnotations struct {
 	Title           string `json:"title,omitempty"`
@@ -81,8 +81,8 @@ type ContentBlock struct {
 	Meta     json.RawMessage `json:"_meta,omitempty"`
 }
 
-// ToolCallResult is the result of a "tools/call" — design doc §8.2: "각 tool은
-// ... structured output을 반환한다", i.e. StructuredContent alongside the
+// ToolCallResult is the result of a "tools/call" — design doc §8.2: "each tool
+// ... returns structured output", i.e. StructuredContent alongside the
 // human-readable Content per the MCP spec's tools/call result shape.
 type ToolCallResult struct {
 	Content           []ContentBlock  `json:"content"`

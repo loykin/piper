@@ -95,7 +95,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 // CredentialRef only ever carries a *name* (pkg/credential.Store resolves
 // the actual secret separately), so this type — and MLflowIntegration
 // itself — never has a credential value to leak in a response (design doc
-// section 11.1: "credential을 제외한 연결 목록").
+// section 11.1: "list of connections, excluding credentials").
 type integrationRequest struct {
 	Name                     string `json:"name"`
 	TrackingURI              string `json:"tracking_uri"`
@@ -142,7 +142,7 @@ func (h *Handler) list(c *gin.Context) {
 }
 
 // integrationDetail is the GET-by-id response: the integration plus a small
-// health/backlog snapshot (design doc section 11.1: "연결/health/backlog").
+// health/backlog snapshot (design doc section 11.1: "connection/health/backlog").
 type integrationDetail struct {
 	*MLflowIntegration
 	SystemEnabled       bool    `json:"system_enabled"`
@@ -346,7 +346,7 @@ func (h *Handler) test(c *gin.Context) {
 
 // runLinkView is the safe, credential-free projection of MLflowRunLink
 // returned by GET /runs/{id}/mlflow-links (design doc section 11.2:
-// "MLflow API credential이나 raw artifact URI는 반환하지 않는다" — this type
+// "never return MLflow API credentials or raw artifact URIs" — this type
 // already has neither).
 type runLinkView struct {
 	IntegrationID    string     `json:"integration_id"`

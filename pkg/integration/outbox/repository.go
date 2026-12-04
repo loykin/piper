@@ -24,9 +24,9 @@ type Backlog struct {
 // Repository is the persistence interface for the durable integration
 // outbox (design doc section 6.3). Implementations must support both
 // SQLite and Postgres with the same semantics; SQLite claims are expected
-// to run with dispatcher concurrency 1 (design doc: "SQLite에서는 SKIP
-// LOCKED를 흉내 내려고 복잡한 동시 worker를 만들지 않고 기본 dispatcher
-// concurrency를 1로 둔다"), so SQLite implementations are not required to
+// to run with dispatcher concurrency 1 (design doc: "on SQLite, don't build a complex
+// concurrent worker to imitate SKIP LOCKED; default the dispatcher
+// concurrency to 1"), so SQLite implementations are not required to
 // use a locking claim strategy — a plain SELECT-then-UPDATE under the
 // existing single-writer dbstore executor is sufficient. Postgres
 // implementations should use `FOR UPDATE SKIP LOCKED` to support bounded
@@ -78,8 +78,8 @@ type Repository interface {
 
 	// DisableIntegrationEvents bulk-transitions every StatusPending/
 	// StatusDelivering event for integrationID to StatusDisabled (design
-	// doc section 11.1's integration-delete semantics: "dispatcher 중지,
-	// pending outbox를 disabled 상태로 보존"). Returns the number of rows
+	// doc section 11.1's integration-delete semantics: "stop the dispatcher,
+	// keep pending outbox rows in a disabled state"). Returns the number of rows
 	// transitioned. Idempotent — calling it again on an already-disabled
 	// integration transitions zero additional rows.
 	DisableIntegrationEvents(ctx context.Context, integrationID string) (int, error)

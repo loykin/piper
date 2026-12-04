@@ -79,8 +79,8 @@ func NewHandler(deps Deps, cfg Config) *Handler {
 // sibling convention this mirrors; member_project.go registers this the
 // same way, gated by its own enabled flag).
 //
-// Only POST is implemented (design doc's own framing: "GET/SSE는 v1에서
-// 제공하지 않는다" is explicitly optional, and POST-only JSON-RPC responses
+// Only POST is implemented (design doc's own framing: "GET/SSE is not
+// offered in v1" is explicitly optional, and POST-only JSON-RPC responses
 // relay through the existing buffered memberProjectAPI/relayRemoteProject
 // path far more simply than a long-lived SSE stream would).
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
@@ -108,7 +108,7 @@ func identityIDFrom(c *gin.Context) string {
 // pkg/mcp.Server dispatch runs: is this the "initialize" call (which gets
 // the MCP-Protocol-Version-header exemption and mints a new session), and
 // if so, what MCP client id should the new session bind to (design doc
-// §8.1: session bound to "MCP client ID (initialize 요청의 clientInfo)").
+// §8.1: session bound to "MCP client ID (the clientInfo of the initialize request)").
 type peekedInitialize struct {
 	Method string `json:"method"`
 	Params struct {
@@ -186,7 +186,7 @@ func (h *Handler) serveMCP(c *gin.Context) {
 			// design doc §8.1: an invalid/expired session must not silently
 			// fall back to an unauthenticated call — the client must
 			// re-initialize. The identity check additionally enforces the
-			// doc's "사용자 ... 에 바인딩" requirement: a session ID minted
+			// doc's "bound to the user ..." requirement: a session ID minted
 			// for one identity must not be usable by a different
 			// authenticated caller even when both hold viewer+ on the same
 			// project (e.g. a leaked session id, or two browser tabs

@@ -15,8 +15,8 @@ import (
 )
 
 // maxParamValueLen bounds a single MLflow param value's encoded length
-// (design doc section 7.2: "길이 제한을 넘는 값은 조용히 자르지 않고 hash와
-// 정제된 preview를 tag로 남기며 integration warning을 기록한다"). MLflow's
+// (design doc section 7.2: "values over the length limit are not silently truncated; a hash and
+// a sanitized preview are kept as tags and an integration warning is recorded"). MLflow's
 // own server-side limit has changed across versions (500 chars in older
 // releases, 6000 in current ones); this package picks the more permissive
 // 6000 as a deliberate judgment call (design doc section 21 leaves the

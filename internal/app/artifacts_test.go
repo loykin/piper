@@ -487,7 +487,7 @@ func TestDeleteArtifactsFromStore_NilStoreIsNoop(t *testing.T) {
 	}
 }
 
-// ─── storage-backend mismatch diagnostic (docs/backend/develop.md's
+// ─── storage-backend mismatch diagnostic (docs/playbooks/backend/storage.md's
 // storage-identity stamp) ───────────────────────────────────────────────────
 
 // createTestRun inserts a minimal Run row directly through the repository

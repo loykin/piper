@@ -616,7 +616,7 @@ GET    /api/system/settings
 GET    /health
 ```
 
-See [`docs/openapi.yaml`](docs/openapi.yaml) for the API definition.
+See [`docs/reference/openapi.yaml`](docs/reference/openapi.yaml) for the API definition.
 
 ## Embedding Piper in Go
 

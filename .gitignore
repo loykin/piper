@@ -21,3 +21,6 @@ pkg/workers/baremetal/notebook/notebooks/
 .vscode/
 *.swp
 .claude
+
+# Local working notes: QA reports, reviews, scratch docs (never committed)
+/.working/

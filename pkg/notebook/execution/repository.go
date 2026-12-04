@@ -17,8 +17,8 @@ type Repository interface {
 	GetKernelSession(ctx context.Context, projectID, id string) (*KernelSession, error)
 	// ListKernelSessions returns sessions for (projectID, notebookName),
 	// most recently created first. createdBy, when non-empty, restricts
-	// results to that actor's own sessions (design doc §7.2: "호출자가
-	// 소유한 세션 목록; admin은 전체" — callers pass "" for admin/list-all).
+	// results to that actor's own sessions (design doc §7.2: "sessions owned by
+	// the caller; admin sees all" — callers pass "" for admin/list-all).
 	ListKernelSessions(ctx context.Context, projectID, notebookName, createdBy string, limit, offset int) ([]*KernelSession, error)
 	// UpdateKernelSession persists changes to an existing session
 	// (status, LastActivityAt, ClosedAt, ...). Returns ErrNotFound if no
@@ -39,7 +39,7 @@ type Repository interface {
 	GetExecution(ctx context.Context, projectID, id string) (*NotebookExecution, error)
 	// FindExecutionByIdempotencyKey looks up a prior execution created by
 	// the same actor against the same notebook with the same
-	// Idempotency-Key (design doc §7.3's replay scope: "같은 프로젝트,
+	// Idempotency-Key (design doc §7.3's replay scope: "same project,
 	// actor, target, key"). Returns (nil, nil) if none exists yet.
 	FindExecutionByIdempotencyKey(ctx context.Context, projectID, notebookName, requestedBy, idempotencyKey string) (*NotebookExecution, error)
 	// ListExecutions returns executions for (projectID, notebookName),

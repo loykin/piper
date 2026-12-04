@@ -117,7 +117,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	member.POST("/notebooks/:name/kernel-sessions/:id/restart", h.restartKernelSession)
 	member.DELETE("/notebooks/:name/kernel-sessions/:id", h.closeKernelSession)
 	// Cancel's minimum route role is member — design doc §9.1 grants
-	// "자신의 실행 취소" to member and reserves cancelling *another actor's*
+	// "cancel your own execution" to member and reserves cancelling *another actor's*
 	// execution for admin; that ownership distinction is enforced inside
 	// Service.CancelExecution (checkOwnership), not by the route's role
 	// floor, the same split pattern kernel-session interrupt/restart/close

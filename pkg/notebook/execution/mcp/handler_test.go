@@ -358,8 +358,8 @@ func TestFullMCPFlow(t *testing.T) {
 }
 
 // TestDTOsDoNotLeakSecrets is a direct, HTTP-independent check on the DTO
-// mapping functions themselves (design doc §17.1: "token/endpoint/work_dir가
-// public DTO에 없는지 확인").
+// mapping functions themselves (design doc §17.1: "verify token/endpoint/work_dir are
+// absent from the public DTO").
 func TestDTOsDoNotLeakSecrets(t *testing.T) {
 	srv := &notebook.NotebookServer{
 		ProjectID: "proj-1", Name: "nb1", Status: notebook.StatusRunning,
@@ -381,7 +381,7 @@ func TestDTOsDoNotLeakSecrets(t *testing.T) {
 
 // TestResourceReadProjectMismatchRejected proves a resource URI naming a
 // different project than the endpoint's own is rejected (design doc §8.3:
-// "URI의 project는 현재 endpoint project와 반드시 일치해야 한다").
+// "the project in the URI must match the current endpoint project").
 func TestResourceReadProjectMismatchRejected(t *testing.T) {
 	fx := newTestFixture(t)
 	sessionID, _ := mustInitialize(t, fx.router, "proj-1")

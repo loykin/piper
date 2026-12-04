@@ -82,11 +82,11 @@ type Config struct {
 	Runtime RuntimeConfig `yaml:"runtime" mapstructure:"runtime"`
 
 	// Integrations configures external system export adapters (MLflow
-	// today — docs/mlflow-tracking-adapter.md).
+	// today — docs/design/mlflow-tracking-adapter.md).
 	Integrations IntegrationsConfig `yaml:"integrations" mapstructure:"integrations"`
 
 	// MCP configures the project-scoped MCP (Model Context Protocol)
-	// Streamable HTTP endpoint (docs/jupyter-mcp-execution.md §8, §15).
+	// Streamable HTTP endpoint (docs/design/jupyter-mcp-execution.md §8, §15).
 	// Phase 2 scope only: read-only tools/resources over the notebook
 	// execution domain. Top-level (not nested under Notebook) to mirror the
 	// design doc's own §15 YAML layout, where `mcp:` is a sibling of
@@ -157,7 +157,7 @@ type MCPConfig struct {
 	// non-browser MCP client) always passes regardless of this list; a
 	// request that does carry an Origin header must match one of these
 	// exactly. Required non-empty when Enabled is true (Validate below) —
-	// design doc §15: "빈 Origin allowlist로 public bind" is rejected,
+	// design doc §15: "a public bind with an empty Origin allowlist" is rejected,
 	// forcing an operator turning MCP on to make an explicit decision
 	// rather than silently accepting every browser Origin by omission.
 	AllowedOrigins []string `yaml:"allowed_origins" mapstructure:"allowed_origins"`
@@ -402,8 +402,8 @@ func DefaultConfig() Config {
 		},
 		Integrations: IntegrationsConfig{
 			Mlflow: MlflowIntegrationsConfig{
-				// Default off (design doc section 15: "두 기능은 기본
-				// 비활성화한다") — an operator must opt in explicitly.
+				// Default off (design doc section 15: "both features are
+				// disabled by default") — an operator must opt in explicitly.
 				// Project integration CRUD/connection-test still work
 				// either way (member_project.go registers the handler
 				// unconditionally); this flag only gates whether the
@@ -421,7 +421,7 @@ func DefaultConfig() Config {
 			},
 		},
 		MCP: MCPConfig{
-			// Default off (design doc §15: "두 기능은 기본 비활성화한다") —
+			// Default off (design doc §15: "both features are disabled by default") —
 			// an operator must opt in explicitly, same as Mlflow.Enabled
 			// above.
 			Enabled:    false,

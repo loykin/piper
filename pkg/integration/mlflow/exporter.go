@@ -142,8 +142,8 @@ func (e *Exporter) handlePipelineRunCreated(ctx context.Context, integration *ML
 // start-time metadata would be actively misleading in the MLflow UI. It
 // reports Delivered instead — a run that never got an MLflow counterpart is
 // a lost export, not a delivery failure, consistent with design doc section
-// 4.3's "MLflow 장애나 불일치가 Piper run의 성공, 실패, 취소 상태를 바꾸지
-// 않는다" (recovering it is the out-of-scope reconciler's job — design doc
+// 4.3's "an MLflow outage or mismatch never changes a Piper run's success, failure or
+// canceled status" (recovering it is the out-of-scope reconciler's job — design doc
 // section 10.4).
 func (e *Exporter) handlePipelineRunFinished(ctx context.Context, integration *MLflowIntegration, client Client, ev *outbox.Event, now time.Time) outbox.Outcome {
 	var payload PipelineRunFinishedPayload
@@ -196,8 +196,8 @@ func (e *Exporter) handlePipelineRunFinished(ctx context.Context, integration *M
 
 // ensureRun resolves (or creates) the experiment link and run link for
 // payload, following design doc section 7.1's "search-before-create"
-// dedupe rule (section 10.1: "experiment/run create: piper.* tag search로
-// 중복 수렴") on every call, not only after a timeout — this is simpler than
+// dedupe rule (section 10.1: "experiment/run create: converge duplicates via
+// piper.* tag search") on every call, not only after a timeout — this is simpler than
 // distinguishing "ambiguous" from "confirmed" failures and gives the same
 // at-least-once-safe result.
 func (e *Exporter) ensureRun(ctx context.Context, integration *MLflowIntegration, client Client, payload PipelineRunCreatedPayload, now time.Time) (*MLflowRunLink, *outbox.Outcome) {
@@ -291,8 +291,8 @@ func (e *Exporter) resolveExperiment(ctx context.Context, integration *MLflowInt
 		exp, err = client.CreateExperiment(ctx, CreateExperimentRequest{Name: name})
 		if err != nil {
 			// A concurrent creator may have won the race (design doc
-			// section 6.1: "동시에 두 worker가 create하더라도 name
-			// conflict 응답 뒤 get-by-name으로 수렴해야 한다").
+			// section 6.1: "even if two workers create at the same time, they must
+			// converge via get-by-name after the name conflict response").
 			if again, getErr := client.GetExperimentByName(ctx, name); getErr == nil && again != nil {
 				exp = again
 			} else {

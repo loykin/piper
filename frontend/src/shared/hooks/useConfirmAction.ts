@@ -3,7 +3,7 @@ import { errorMessage } from '@/lib/format'
 
 // Shared "which verb is pending confirmation" state for a detail view's
 // confirm AlertDialog (e.g. cancel/delete on a run, stop/delete on a
-// service). See docs/frontend/develop.md's Resource List Interaction Pattern
+// service). See docs/playbooks/frontend/resource-pages.md's Resource List Interaction Pattern
 // (rule 8) for the AlertDialog contract this backs.
 export function useConfirmAction<TVerb extends string>() {
   const [action, setAction] = useState<TVerb | null>(null)

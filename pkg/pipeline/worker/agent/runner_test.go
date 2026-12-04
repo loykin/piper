@@ -195,7 +195,7 @@ func TestRun_gitSourceCommandStep_metricsAndOutputsFoundInFetchDir(t *testing.T)
 }
 
 // TestRun_gitSourceCommandStep_explicitPiperOutputDirStillWorks guards the
-// other documented convention (docs/backend/develop.md): outputs[].path is
+// other documented convention (docs/playbooks/backend/pipelines.md): outputs[].path is
 // always relative to stepOutputDir, and $PIPER_OUTPUT_DIR always points
 // there regardless of cwd — even for a git-sourced step whose cwd moved to
 // the fetch dir. A command that explicitly writes to $PIPER_OUTPUT_DIR must

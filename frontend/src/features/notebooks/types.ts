@@ -3,7 +3,7 @@
 // NotebookServer mirrors the backend's NotebookServerResponse DTO
 // (pkg/notebook/model.go), not the internal storage model — `token` (a live
 // Jupyter connection secret) and `pid` (internal-only, never rendered) are
-// never sent over the wire. See docs/openapi.yaml's NotebookServer schema.
+// never sent over the wire. See docs/reference/openapi.yaml's NotebookServer schema.
 export interface NotebookServer {
   name: string
   status: 'provisioning' | 'starting' | 'running' | 'stopping' | 'stopped' | 'failed'

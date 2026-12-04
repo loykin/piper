@@ -39,14 +39,14 @@ func resolveExportIntegration(ctx context.Context, repo Repository, projectID st
 // This performs no outbound MLflow call — only a local read (the
 // integration lookup) and a local durable write (the outbox insert) — so it
 // is safe to call inline on the synchronous run-creation path (design doc
-// section 4.3: "MLflow API 호출은 Pipeline/Notebook의 synchronous lifecycle
-// path에 두지 않는다" — this enqueues work for the async dispatcher, it does
+// section 4.3: "MLflow API calls are kept off the synchronous lifecycle
+// path of pipelines/notebooks" — this enqueues work for the async dispatcher, it does
 // not talk to MLflow itself). Errors are returned for the caller to log,
 // never to fail run creation on — see runlifecycle.Deps.EnqueuePipelineCreated's
 // doc comment.
 //
 // runURL is a caller-supplied best-effort link (design doc section 7.1's
-// "Piper run URL을 만들 수 있는 public base URL" — Piper has no configured
+// "a public base URL from which a Piper run URL can be built" — Piper has no configured
 // public base URL today, see piper.go's wiring, so callers pass a relative
 // API path here).
 func EnqueuePipelineRunCreated(ctx context.Context, repo Repository, outboxRepo outbox.Repository, projectID, runID string, params map[string]any, pipelineName string, pipelineVersion int, experiment, createdBy, runtimeType, runURL string, startTime time.Time) error {

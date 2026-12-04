@@ -116,7 +116,7 @@ spec:
 }
 
 // TestK8sE2E_ServerRestartDoesNotDuplicateMetrics is a real-cluster
-// reproduction of the AA finding in docs/adversarial-qa-2026-08-31.md: a
+// reproduction of an adversarial QA finding (2026-08-31): a
 // piper-server restart used to make k8slauncher.Launcher.RecoverJobs()
 // re-observe every already-Succeeded Job in the namespace with no terminal-
 // status check, and ReconcileJobs() would then re-report that stale success
@@ -227,8 +227,8 @@ spec:
 	// Force a real RecoverJobs (at driver startup) + ReconcileJobs (every 15s
 	// via runCleanup's reconcileBackend) pass against the Job that is
 	// already Succeeded and still present in the cluster — this is the
-	// exact sequence AA's manual repro used ("piper-server 재시작마다 100%
-	// 재현").
+	// exact sequence AA's manual repro used ("reproduces 100% on every
+	// piper-server restart").
 	podUID := strings.TrimSpace(kubectl(t, "-n", ns, "get", "pods", "-l", "app=piper-server", "-o", "jsonpath={.items[0].metadata.uid}"))
 	kubectl(t, "-n", ns, "rollout", "restart", "deployment/piper-server")
 

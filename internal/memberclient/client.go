@@ -57,7 +57,7 @@ type AuthContext struct {
 
 // Client is the Home-to-Member contract for the Run execution domain — the
 // first vertical slice migrated off direct repository access (fed.md
-// §11.3: "Home은 Member의 execution repository에 직접 접근하지 않는다").
+// §11.3: "Home never accesses a Member's execution repository directly").
 // The single-install Local Member implements this in-process
 // (internal/app's NewLocalMemberClient); remote Members implement it over
 // internal/membertunnel using the same request/response shapes.

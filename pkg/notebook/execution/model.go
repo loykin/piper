@@ -1,9 +1,9 @@
-// Package execution implements docs/jupyter-mcp-execution.md Phase 1: the
+// Package execution implements docs/design/jupyter-mcp-execution.md Phase 1: the
 // domain layer that lets Piper (via REST today, MCP in a later phase) drive
 // Kernel sessions and Notebook/cell executions against a Jupyter server it
 // already manages the lifecycle of (pkg/notebook.Manager). This package
 // owns a separate state machine from pkg/notebook's server lifecycle
-// on purpose (design doc §3: "두 상태 머신을 섞지 않는다").
+// on purpose (design doc §3: "the two state machines are not mixed").
 //
 // Package boundary (design doc §4.1): Service holds all domain logic and
 // state transitions and must not import Gin or any MCP type; Handler (the
@@ -196,7 +196,7 @@ const (
 )
 
 // MaxIdempotencyKeyLen is the maximum accepted length of an Idempotency-Key
-// header (design doc §6: "모든 execution 생성은 최대 128자의 Idempotency-Key를 지원").
+// header (design doc §6: "every execution create supports an Idempotency-Key of up to 128 characters").
 const MaxIdempotencyKeyLen = 128
 
 // NotebookExecution is one request to run an entire notebook or a single
@@ -222,7 +222,7 @@ type NotebookExecution struct {
 	// RequestHash is the sha256 of the canonicalized create-execution
 	// request payload, stored alongside IdempotencyKey so a replayed key
 	// with a different payload can be told apart from a true retry (design
-	// doc §7.3: "payload가 다르면 409 Conflict"). Not part of the design
+	// doc §7.3: "a different payload returns 409 Conflict"). Not part of the design
 	// doc's NotebookExecution field list — added because the payload-match
 	// check it requires needs somewhere durable to compare against.
 	RequestHash     string `db:"request_hash"`
@@ -235,7 +235,7 @@ type NotebookExecution struct {
 	OutputSummary   []byte `db:"output_summary"`
 	// ApprovedBy/ApprovedAt/DeniedBy/DeniedAt record the approval workflow
 	// (§9.3) — also not in the doc's minimal field list, but needed by the
-	// audit fields §13.2 explicitly requires ("승인자와 승인 시각").
+	// audit fields §13.2 explicitly requires ("approver and approval time").
 	ApprovedBy string     `db:"approved_by"`
 	ApprovedAt *time.Time `db:"approved_at"`
 	DeniedBy   string     `db:"denied_by"`
@@ -354,8 +354,8 @@ type CellOutputStatus struct {
 }
 
 // OutputSummary is the capped, structured status summary stored on
-// NotebookExecution.OutputSummary (design doc §5.3 — "OutputSummary는 상태
-// 표시용으로 제한하며 기본 최대 64 KiB다"). It is not the notebook's real
+// NotebookExecution.OutputSummary (design doc §5.3 — "OutputSummary is limited to
+// status display, 64 KiB max by default"). It is not the notebook's real
 // output — that lives in the .ipynb file at NotebookPath/ResultPath.
 type OutputSummary struct {
 	Cells     []CellOutputStatus `json:"cells"`

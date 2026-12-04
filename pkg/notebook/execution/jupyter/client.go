@@ -21,7 +21,7 @@ import (
 // pkg/notebook/handler.go's proxyNotebook). endpoint is the bare
 // NotebookServer.Endpoint (scheme://host:port with no path); appending
 // "/api/..." directly to it would bypass Jupyter's own --ServerApp.base_url
-// and 404 (docs/jupyter-mcp-execution.md §4.2) — every REST and WebSocket
+// and 404 (docs/design/jupyter-mcp-execution.md §4.2) — every REST and WebSocket
 // call this package makes MUST go through this one builder instead of
 // reconstructing the prefix inline.
 func BuildBaseURL(endpoint, projectID, notebookName string) string {
@@ -168,7 +168,7 @@ func (c *Client) ensureXSRFToken(ctx context.Context) (string, error) {
 // (which carries the notebook path and, for query-based fallbacks, could
 // carry secrets) or the token. Callers that need more detail should log the
 // underlying error server-side, never pass it back to REST/MCP callers
-// verbatim (docs/jupyter-mcp-execution.md §11.3).
+// verbatim (docs/design/jupyter-mcp-execution.md §11.3).
 type opaqueError struct {
 	op     string
 	status int

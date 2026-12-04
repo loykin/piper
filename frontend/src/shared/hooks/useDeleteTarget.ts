@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import { errorMessage } from '@/lib/format'
 
 // Shared "which row is pending deletion" state for a resource list's
-// destructive-confirm AlertDialog. See docs/frontend/develop.md's Resource
+// destructive-confirm AlertDialog. See docs/playbooks/frontend/resource-pages.md's Resource
 // List Interaction Pattern (rule 8) for the AlertDialog contract this backs.
 export function useDeleteTarget<T>() {
   const [target, setTarget] = useState<T | null>(null)

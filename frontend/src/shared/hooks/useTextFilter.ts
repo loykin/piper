@@ -5,7 +5,7 @@ import { useMemo } from 'react'
  * `items` should be the query's own array (e.g. `query.data?.items`), not a
  * `?? []` fallback, so the memo only recomputes when the data changes.
  * On a paginated list this filters the current page only — see
- * docs/frontend/develop.md rule 11.
+ * docs/playbooks/frontend/resource-pages.md rule 11.
  */
 export function useTextFilter<T>(items: T[] | undefined, query: string, text: (item: T) => string | undefined): T[] {
   const needle = query.trim().toLowerCase()

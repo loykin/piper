@@ -1,5 +1,5 @@
 // Package outbox implements the generic durable "integration outbox"
-// pattern described in docs/mlflow-tracking-adapter.md section 6.3: a
+// pattern described in docs/design/mlflow-tracking-adapter.md section 6.3: a
 // durable, ordered, at-least-once delivery queue that sits between a Piper
 // domain lifecycle event (a pipeline run starting, finishing, ...) and an
 // external integration adapter (MLflow today; potentially other adapters
@@ -34,8 +34,8 @@ const (
 	// for this phase — see design doc section 10.5's MLflowSyncJob).
 	StatusDead Status = "dead"
 	// StatusDisabled holds events belonging to an integration that has been
-	// deleted/disabled (design doc section 11.1: "dispatcher 중지, pending
-	// outbox를 disabled 상태로 보존"). Not part of the design doc's literal
+	// deleted/disabled (design doc section 11.1: "stop the dispatcher, keep pending
+	// outbox rows in a disabled state"). Not part of the design doc's literal
 	// section 6.3 enum (pending | delivering | delivered | dead) — added
 	// here as the deliberate, documented resolution of that gap: section
 	// 11.1 explicitly requires a "disabled" outbox state on integration
@@ -48,7 +48,7 @@ const (
 
 // Aggregate type constants. An aggregate is the Piper resource whose
 // lifecycle events are exported in order (design doc section 6.3's
-// "aggregate별 sequence ordering").
+// "per-aggregate sequence ordering").
 const (
 	AggregateTypePipelineRun       = "pipeline_run"
 	AggregateTypeNotebookExecution = "notebook_execution"

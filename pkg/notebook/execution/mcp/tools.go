@@ -23,7 +23,7 @@ type toolDeps struct {
 func boolPtr(b bool) *bool { return &b }
 
 // readOnlyAnnotations is the fixed annotation set every Phase 2 tool uses
-// (design doc §8.2: "조회 tool: readOnlyHint=true, openWorldHint=false" — none
+// (design doc §8.2: "read tools: readOnlyHint=true, openWorldHint=false" — none
 // of these tools reach any network beyond Piper's own Jupyter server, which
 // is already the project's own managed infrastructure, not an open/unknown
 // endpoint).

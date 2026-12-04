@@ -135,7 +135,7 @@ paths:
           description: Credential test failed.
   /api/projects/{project_id}/mlflow-integrations:
     get:
-      summary: List MLflow tracking integrations (docs/mlflow-tracking-adapter.md section 11.1).
+      summary: List MLflow tracking integrations (docs/design/mlflow-tracking-adapter.md section 11.1).
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
@@ -213,7 +213,7 @@ paths:
         Stops the dispatcher for this integration, preserves pending outbox
         events as `disabled` rather than losing them, preserves the
         experiment/run mapping history, and never deletes anything on the
-        remote MLflow server (docs/mlflow-tracking-adapter.md section 11.1).
+        remote MLflow server (docs/design/mlflow-tracking-adapter.md section 11.1).
       parameters:
         - $ref: "#/components/parameters/ProjectID"
         - $ref: "#/components/parameters/MlflowIntegrationID"
@@ -240,7 +240,7 @@ paths:
         "404": { description: Integration not found. }
   /api/projects/{project_id}/runs/{id}/mlflow-links:
     get:
-      summary: MLflow sync status and UI link(s) for a pipeline run (docs/mlflow-tracking-adapter.md section 11.2).
+      summary: MLflow sync status and UI link(s) for a pipeline run (docs/design/mlflow-tracking-adapter.md section 11.2).
       parameters:
         - $ref: "#/components/parameters/ProjectID"
         - $ref: "#/components/parameters/RunID"
@@ -2218,7 +2218,7 @@ components:
       type: object
       description: |
         A project-scoped connection to an external MLflow Tracking Server
-        (docs/mlflow-tracking-adapter.md section 5.1). credential_ref is a
+        (docs/design/mlflow-tracking-adapter.md section 5.1). credential_ref is a
         name reference into /credentials — the credential value itself is
         never included here.
       required: [id, project_id, name, tracking_uri, credential_ref, enabled, default, export_pipelines, export_notebook_executions, artifact_mode, created_at, updated_at]
@@ -2268,7 +2268,7 @@ components:
         message: { type: string, description: "Redacted — never includes the raw remote response body or any credential." }
     MlflowRunLink:
       type: object
-      description: Sync status mapping a Piper pipeline run to an MLflow run (docs/mlflow-tracking-adapter.md section 6.2).
+      description: Sync status mapping a Piper pipeline run to an MLflow run (docs/design/mlflow-tracking-adapter.md section 6.2).
       required: [integration_id, sync_status]
       properties:
         integration_id: { type: string }
@@ -2441,7 +2441,7 @@ components:
       type: object
       description: >-
         A Piper-owned Jupyter kernel session. Jupyter-native session/kernel
-        IDs are never exposed — see docs/jupyter-mcp-execution.md §5.1.
+        IDs are never exposed — see docs/design/jupyter-mcp-execution.md §5.1.
       properties:
         id: { type: string }
         project_id: { type: string }
@@ -2464,7 +2464,7 @@ components:
     NotebookExecution:
       type: object
       description: >-
-        See docs/jupyter-mcp-execution.md §5.2 for the full status state
+        See docs/design/jupyter-mcp-execution.md §5.2 for the full status state
         machine and §11.3 for the stable error_code values.
       properties:
         id: { type: string }

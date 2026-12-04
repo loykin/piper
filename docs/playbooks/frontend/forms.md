@@ -1,0 +1,33 @@
+# Forms
+
+> Read this when: building a create/edit form or a submitting dialog.
+
+- Validated create/edit forms with multiple fields use React Hook Form with a
+  Zod schema and `zodResolver`.
+- Never name a form field `root` (lint error). React Hook Form reserves
+  `errors.root` for form-level errors and clears it before deciding a submit
+  is valid, so a failed check on a `root` field submits empty values — the
+  pipeline source setup crashed this way. Use a descriptive name
+  (`sourceRoot`).
+- Render controls from `@/components/ui/` or public DesignKit exports.
+- The form lives on a routed page composed with `DataBodyTemplate`.
+- Follow the DesignKit playground's **Form Stacked** composition: render a
+  direct `DataBodyTemplate.Group layout="stacked"` child with a title and
+  description, put the form inside the group, use `space-y-3` field spacing,
+  and place compact Cancel/Submit buttons at the form's bottom-right.
+- Do not wrap a standard stacked form in `DataBodyTemplate.Body`, constrain it
+  with an arbitrary one-off width, or move its submit button into page actions.
+- Keep API submission in a feature mutation hook. The page handles navigation
+  and user-visible submission errors.
+- End the form with `shared/components/FormSubmitBar` (`verb`, `noun`,
+  `pending`, `error`, `onCancel`) — never `FormActions` directly (lint
+  error): its status line is muted text, so a server error there read as a
+  neutral note. A dialog that submits uses `DialogSubmitFooter` the same way.
+- A create page takes its title and last breadcrumb from
+  `createCopy(noun, verb)` — the same call the list's `CreateButton` uses —
+  so the button, title, breadcrumb, and submit ("New Schedule" → "Create
+  Schedule") always agree. `page-conventions.spec.ts` checks each flow.
+- A page or form that loads its resource first (detail, edit, rotate,
+  deploy-from-template) renders `shared/components/PageState` until the data
+  is there: loading, **not found only for a 404**, otherwise "Failed to
+  Load" with Retry — and it keeps the breadcrumbs.

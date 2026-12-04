@@ -30,7 +30,7 @@ const (
 
 // ErrForbidden is returned when actor lacks ownership/role to act on a
 // resource it otherwise has read access to (e.g. a member trying to cancel
-// another member's execution — design doc §9.1: "타인의 실행/Kernel 취소" is
+// another member's execution — design doc §9.1: "cancelling others' executions/kernels" is
 // admin-only). The REST handler maps this to 403.
 var ErrForbidden = errors.New("execution: forbidden")
 
@@ -104,7 +104,7 @@ type Service struct {
 // execution runs asynchronously in a goroutine derived from bgCtx, not from
 // the context of the HTTP call that created it, since that call's context
 // is cancelled the moment the 201 response is written (design doc §4's
-// principle 4: "실행 리소스를 만들고 즉시 execution_id를 반환").
+// principle 4: "create the execution resource and return execution_id immediately").
 func NewService(bgCtx context.Context, deps Deps) *Service {
 	if deps.Now == nil {
 		deps.Now = func() time.Time { return time.Now().UTC() }
@@ -254,7 +254,7 @@ func (s *Service) GetPolicy(ctx context.Context, projectID string) (string, erro
 func (s *Service) Limits() Limits { return s.scheduler.Limits() }
 
 // SetPolicy sets a project-level policy override. Callers must already have
-// enforced admin role (design doc §9.1: "MCP 정책과 무인 실행 권한 관리" is
+// enforced admin role (design doc §9.1: "managing MCP policy and unattended execution permissions" is
 // admin-only) via the REST route's middleware — Service does not re-check
 // role here since Actor isn't threaded through (there's no ownership
 // concept for a project-wide setting).
@@ -378,8 +378,8 @@ func (s *Service) GetKernelSessionForActor(ctx context.Context, actor Actor, pro
 }
 
 // ListKernelSessions lists kernel sessions for a notebook. Non-admin actors
-// only see their own sessions (design doc §7.2: "호출자가 소유한 세션 목록;
-// admin은 전체").
+// only see their own sessions (design doc §7.2: "sessions owned by the caller;
+// admin sees all").
 func (s *Service) ListKernelSessions(ctx context.Context, actor Actor, projectID, notebookName string, limit, offset int) ([]*KernelSession, error) {
 	createdBy := actor.ID
 	if actor.Role >= security.ProjectRoleAdmin {
@@ -441,8 +441,8 @@ func (s *Service) RestartKernelSession(ctx context.Context, actor Actor, project
 }
 
 // CloseKernelSession terminates a Piper-owned kernel session. Only sessions
-// Piper itself created are managed this way (design doc §5.1: "사용자가
-// Jupyter UI에서 만든 세션은 v1 관리 대상이 아니다").
+// Piper itself created are managed this way (design doc §5.1: "sessions the user
+// created in the Jupyter UI are not managed in v1").
 // notebookName enforces parent-resource identity the same way
 // InterruptKernelSession does.
 func (s *Service) CloseKernelSession(ctx context.Context, actor Actor, projectID, notebookName, id string) error {
@@ -619,7 +619,7 @@ func (s *Service) CreateExecution(ctx context.Context, actor Actor, projectID, n
 // document to exec.ResultPath via the Gateway.
 //
 // Judgment call: design doc §5.3 says code text must never be duplicated
-// into the DB ("코드 원문과 rich output 전체를 DB에 복제하지 않는다"), but the
+// into the DB ("never copy the full source code and rich output into the DB"), but the
 // code has to live somewhere durable enough to survive an awaiting_approval
 // row sitting through a Piper restart before it's ever approved. Rather
 // than inventing a second storage mechanism, this reuses the same

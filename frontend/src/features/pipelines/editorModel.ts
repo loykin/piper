@@ -108,7 +108,7 @@ export function autoMatchGitCredential<T extends { endpoint?: string }>(credenti
 
 // Palette templates. Piper's executor only runs `prepare` then `command`;
 // everything notebook- or Python-specific lives here as visible, editable
-// text (docs/pipeline-execution-templates.md). Across runtimes only the
+// text (docs/design/pipeline-execution-templates.md). Across runtimes only the
 // environment differs: containers use the image's python, baremetal builds a
 // venv in the step's work dir and registers its own kernel so papermill never
 // picks up a host-level "python3" kernelspec.

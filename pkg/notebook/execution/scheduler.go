@@ -107,8 +107,8 @@ func (l Limits) normalize() Limits {
 
 // ErrLimitExceeded is returned by the Scheduler admission checks when a
 // configured concurrency limit is already at capacity. The service maps
-// this to HTTP 429 (design doc §11.1: "제한 초과는 무한 대기 대신 429 Too
-// Many Requests 또는 bounded queue로 처리한다" — Piper takes the 429 branch:
+// this to HTTP 429 (design doc §11.1: "over-limit requests get 429 Too
+// Many Requests or a bounded queue instead of waiting forever" — Piper takes the 429 branch:
 // CreateExecution either admits into the queued backlog immediately or
 // rejects, rather than blocking the request).
 var ErrLimitExceeded = newErr(ErrCodeRuntimeUnavailable, true, "concurrency limit exceeded")
@@ -170,7 +170,7 @@ func (s *Scheduler) notebookSlot(projectID, notebookName string) chan struct{} {
 
 // AcquireNotebookSlot blocks until a run slot for (projectID, notebookName)
 // is available or ctx is done, enforcing max_running_per_notebook and the
-// "same notebook path 직렬화" rule. The returned release func MUST be
+// "serialize the same notebook path" rule. The returned release func MUST be
 // called exactly once to free the slot.
 func (s *Scheduler) AcquireNotebookSlot(ctx context.Context, projectID, notebookName string) (func(), error) {
 	slot := s.notebookSlot(projectID, notebookName)

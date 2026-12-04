@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 /**
  * @base-ui/react's Select never calls onValueChange when it has exactly one
  * item (confirmed with pure keyboard input too, so it isn't an
- * automation-click artifact — docs/qa/adversarial-qa-playbook.md §3c): the
+ * automation-click artifact — docs/playbooks/qa/adversarial-qa.md §3c): the
  * trigger visually shows the sole candidate selected, but the field a form
  * relies on to read the selection never actually updates. With only one
  * candidate there is nothing to actually choose between anyway, so route

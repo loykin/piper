@@ -1,6 +1,6 @@
 # HTTP API conventions
 
-`docs/openapi.yaml` is the machine-readable contract. New handlers and clients
+`docs/reference/openapi.yaml` is the machine-readable contract. New handlers and clients
 must follow these rules so standalone and federated routing expose the same API.
 
 - Project-owned resources live below `/api/projects/{project_id}`. System-owned
@@ -58,5 +58,5 @@ must follow these rules so standalone and federated routing expose the same API.
 - Decode request bodies with `httpx.BindJSON`, whose 400 names the JSON field
   ("type is required") instead of the validator's Go-side text.
 - `openapi_routes_test.go` fails when a registered JSON route is missing from
-  `docs/openapi.yaml` or the spec documents a route the server no longer
+  `docs/reference/openapi.yaml` or the spec documents a route the server no longer
   registers — update both in the same change.

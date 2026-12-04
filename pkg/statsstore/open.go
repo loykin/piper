@@ -16,7 +16,7 @@ import (
 // exists so a caller (piper.New) can tell "the credential row referenced by
 // config is gone" apart from other Open failures via errors.Is — that
 // specific case is very often a DB/PVC recovery that lost the credential
-// row while config still references it (docs/log-metric-storage-backend.md
+// row while config still references it (docs/design/log-metric-storage-backend.md
 // §4's two-step bootstrap sequencing exists for the opposite direction: a
 // credential introduced before its consumer, not a consumer that outlived
 // its credential), and a caller may reasonably decide to degrade instead of
@@ -174,7 +174,7 @@ func NewDegradedStore(fallback Fallback, lastError string) *Store {
 	return store
 }
 
-// wrapBootstrapHint appends the two-step bootstrap order (docs/log-metric-storage-backend.md
+// wrapBootstrapHint appends the two-step bootstrap order (docs/design/log-metric-storage-backend.md
 // §4) to a failure connecting to a newly-configured external stats backend.
 // A wrong/not-yet-provisioned credential surfaces here as a raw connection
 // or HTTP auth error with no indication that piper.yaml's stats.*.url and
@@ -184,7 +184,7 @@ func NewDegradedStore(fallback Fallback, lastError string) *Store {
 // exactly what that sequencing exists to avoid, so surface it here where an
 // operator will actually see it instead of only in the design doc.
 func wrapBootstrapHint(kind string, err error) error {
-	return fmt.Errorf("open stats.%[1]s backend: %[2]w — if stats.%[1]s.url and stats.%[1]s.credential_ref were just introduced together, create/verify the credential first with stats.%[1]s.url left unset, restart, then set stats.%[1]s.url and restart again (docs/log-metric-storage-backend.md §4)", kind, err)
+	return fmt.Errorf("open stats.%[1]s backend: %[2]w — if stats.%[1]s.url and stats.%[1]s.credential_ref were just introduced together, create/verify the credential first with stats.%[1]s.url left unset, restart, then set stats.%[1]s.url and restart again (docs/design/log-metric-storage-backend.md §4)", kind, err)
 }
 
 func schemeOf(raw string) string {

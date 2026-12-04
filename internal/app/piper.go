@@ -91,8 +91,8 @@ type App struct {
 	queue              *queue.Queue
 	serving            servingBundle
 	notebookManager    *notebook.Manager
-	notebookExecutions *execution.Service       // docs/jupyter-mcp-execution.md Phase 1: Kernel session / NotebookExecution domain service
-	notebookMCP        *notebookmcp.Handler     // docs/jupyter-mcp-execution.md Phase 2: read-only MCP endpoint over notebookExecutions; nil unless cfg.MCP.Enabled and notebookExecutions is available
+	notebookExecutions *execution.Service       // docs/design/jupyter-mcp-execution.md Phase 1: Kernel session / NotebookExecution domain service
+	notebookMCP        *notebookmcp.Handler     // docs/design/jupyter-mcp-execution.md Phase 2: read-only MCP endpoint over notebookExecutions; nil unless cfg.MCP.Enabled and notebookExecutions is available
 	nbWorkspace        notebook.WorkspaceReader // reads a notebook volume's live workspace files, for pipeline template snapshotting
 	store              storage.Store            // nil when no artifact store configured
 	credentials        *credential.Store
@@ -248,7 +248,7 @@ func New(cfg Config) (*App, error) {
 		// Capabilities/Health API a live backend outage already uses. An
 		// admin can now log in and recreate the missing credential via
 		// POST /api/system/credentials (see AK write-up,
-		// docs/log-metric-storage-backend.md §4) — a plain restart after
+		// docs/design/log-metric-storage-backend.md §4) — a plain restart after
 		// that picks it back up on the next Open, rather than the previous
 		// ConfigMap-edit-and-rollout dance needed just to get a server
 		// running at all.
@@ -366,7 +366,7 @@ func New(cfg Config) (*App, error) {
 		}
 		return "", false
 	})
-	// docs/jupyter-mcp-execution.md Phase 1. bgCtx (== p.ctx) is passed
+	// docs/design/jupyter-mcp-execution.md Phase 1. bgCtx (== p.ctx) is passed
 	// explicitly rather than reading p.ctx back off the struct: execution
 	// runs asynchronously in goroutines that must outlive any single HTTP
 	// request and must observe Close()'s cancellation the same way every
@@ -395,7 +395,7 @@ func New(cfg Config) (*App, error) {
 			Limits:        executionLimits,
 			PolicyDefault: cfg.NotebookExecution.MCPPolicy,
 		})
-		// docs/jupyter-mcp-execution.md Phase 2. Guarded by both
+		// docs/design/jupyter-mcp-execution.md Phase 2. Guarded by both
 		// cfg.MCP.Enabled (an operator must opt in explicitly, default
 		// off — same convention as Integrations.Mlflow.Enabled) and this
 		// same repos.NotebookExecution != nil precondition
@@ -460,7 +460,7 @@ func New(cfg Config) (*App, error) {
 	// on its first Add (see the scheduler wiring below).
 	p.startedAt = time.Now().UTC()
 
-	// MLflow tracking export (docs/mlflow-tracking-adapter.md, Phase 1):
+	// MLflow tracking export (docs/design/mlflow-tracking-adapter.md, Phase 1):
 	// resolve-per-integration Client factory (credential lookup +
 	// SSRF-policy-bound HTTP client), the Exporter (outbox.Handler), and the
 	// enqueue closure wired into runlifecycle.Deps below. None of this talks

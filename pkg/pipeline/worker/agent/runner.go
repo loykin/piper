@@ -125,7 +125,7 @@ func (r *Runner) Run(ctx context.Context, task *proto.Task) proto.TaskResult {
 	// checkout directory, not stepOutputDir. A relative-path write lands
 	// there, but $PIPER_OUTPUT_DIR (set to stepOutputDir unconditionally,
 	// see ExecConfig.Env) always still points at stepOutputDir regardless of
-	// cwd — and docs/backend/develop.md documents stepOutputDir as the
+	// cwd — and docs/playbooks/backend/pipelines.md documents stepOutputDir as the
 	// canonical, unconditional root for outputs[].path. So both locations
 	// are legitimate depending on how the step's command was written;
 	// readFinalMetrics/uploadOutputs check stepOutputDir first (the
@@ -155,7 +155,7 @@ func (r *Runner) Run(ctx context.Context, task *proto.Task) proto.TaskResult {
 
 // resolveOutputPath finds rel under stepOutputDir first — the documented,
 // unconditional root for outputs[].path and where $PIPER_OUTPUT_DIR always
-// points regardless of cwd (docs/backend/develop.md) — and falls back to
+// points regardless of cwd (docs/playbooks/backend/pipelines.md) — and falls back to
 // execDir (the source-fetched step's actual cwd, which a relative-path
 // write like `> out.txt` with no explicit $PIPER_OUTPUT_DIR lands in)
 // only when it isn't there. If rel exists under both, stepOutputDir always

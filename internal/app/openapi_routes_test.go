@@ -17,7 +17,7 @@ import (
 	"github.com/loykin/piper/pkg/viewer"
 )
 
-// TestOpenAPIMatchesRegisteredRoutes keeps docs/openapi.yaml honest: every
+// TestOpenAPIMatchesRegisteredRoutes keeps docs/reference/openapi.yaml honest: every
 // JSON API route the server registers must be documented, and every
 // documented operation must still exist. The router is built the way
 // `piper server` builds it (built-in auth, Home directory routes enabled) so
@@ -47,7 +47,7 @@ func TestOpenAPIMatchesRegisteredRoutes(t *testing.T) {
 		registered[r.Method+" "+r.Path] = true
 	}
 
-	raw, err := os.ReadFile(filepath.Join(repoRoot, "docs", "openapi.yaml"))
+	raw, err := os.ReadFile(filepath.Join(repoRoot, "docs", "reference", "openapi.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,9 +86,9 @@ func TestOpenAPIMatchesRegisteredRoutes(t *testing.T) {
 	sort.Strings(undocumented)
 	sort.Strings(stale)
 	if len(undocumented) > 0 {
-		t.Errorf("routes missing from docs/openapi.yaml:\n  %s", strings.Join(undocumented, "\n  "))
+		t.Errorf("routes missing from docs/reference/openapi.yaml:\n  %s", strings.Join(undocumented, "\n  "))
 	}
 	if len(stale) > 0 {
-		t.Errorf("docs/openapi.yaml documents routes the server no longer registers:\n  %s", strings.Join(stale, "\n  "))
+		t.Errorf("docs/reference/openapi.yaml documents routes the server no longer registers:\n  %s", strings.Join(stale, "\n  "))
 	}
 }

@@ -284,8 +284,8 @@ func TestNewHTTPClient_RejectsPrivateTrackingURI(t *testing.T) {
 	}
 }
 
-// TestNewHTTPClient_AllowsPrivateTrackingURIWhenAllowlisted covers the AF
-// finding (adversarial-qa-2026-08-31.md / -09-02.md): a self-hosted MLflow
+// TestNewHTTPClient_AllowsPrivateTrackingURIWhenAllowlisted covers an
+// adversarial QA finding (2026-08-31, 2026-09-02): a self-hosted MLflow
 // server living at a private/loopback address (the common self-hosted
 // deployment shape) must be reachable once an admin explicitly trusts it
 // via AllowedHosts or AllowedCIDRs — both the write-time ValidateTrackingURI

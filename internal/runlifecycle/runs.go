@@ -36,7 +36,7 @@ func encodeParams(params map[string]any) string {
 	return string(b)
 }
 
-// runWorkspaceDir returns the Workspace root for a run (docs/backend/develop.md
+// runWorkspaceDir returns the Workspace root for a run (docs/playbooks/backend/storage.md
 // "Workspace vs. Artifact Repository"): OutputDir/<runID>. Per-step execution
 // and logs live under <step> subdirectories of this path — see runner.go's
 // stepOutputDir, the directory a Command step actually executes in and the

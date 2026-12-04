@@ -27,8 +27,8 @@ type ContentEntry struct {
 // which needs raw file bytes rather than a parsed ipynb document.
 // ReadNotebook/ListContents cover the notebook-document and
 // directory-metadata cases respectively; this fills the remaining "generic
-// file" gap design doc §7.1 calls out ("일반 파일 읽기는 별도 allowlist와 크기
-// 제한을 둔다") but Phase 1 didn't yet implement.
+// file" gap design doc §7.1 calls out ("reading ordinary files gets its own allowlist and
+// size limit") but Phase 1 didn't yet implement.
 type FileContent struct {
 	Path     string
 	MimeType string
@@ -83,7 +83,7 @@ type NotebookGateway interface {
 	// OpenChannel opens the kernel channels WebSocket used to execute
 	// cells. Callers hold it open for the duration of one
 	// NotebookExecution run (across all its cells) and Close it when done —
-	// design doc §5.1: "한 Kernel에는 동시에 하나의 execute 요청만 전달한다".
+	// design doc §5.1: "only one execute request is sent to a kernel at a time".
 	OpenChannel(ctx context.Context, server *notebook.NotebookServer, kernelID, piperSessionID string) (KernelChannel, error)
 }
 

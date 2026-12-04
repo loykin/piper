@@ -5,8 +5,8 @@
 -- 1. DeleteIntegration used to be a hard DELETE, and both mapping tables'
 --    FK is ON DELETE CASCADE — so deleting an integration silently erased
 --    its experiment/run mapping history, contradicting the documented
---    contract (design doc section 11.1: "Piper→MLflow mapping 보존...
---    완전한 purge는 별도 admin 작업"). Soft-delete via deleted_at instead:
+--    contract (design doc section 11.1: "Keep Piper→MLflow mappings ...
+--    a full purge is a separate admin operation"). Soft-delete via deleted_at instead:
 --    the row (and therefore the FK target the mappings reference) survives,
 --    only its Enabled/Default flags are cleared.
 -- 2. The old UNIQUE(project_id, name) table constraint would also block

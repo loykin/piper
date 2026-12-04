@@ -579,6 +579,6 @@ For whoever picks this up next:
    Elasticsearch/ClickHouse (a real pipeline run, spool degrade/recover
    against a live InfluxDB outage, retention against a live bucket).
 5. **Federation-aware live QA** — a Home routing to a Member whose stats
-   backend is external, per `docs/qa/adversarial-qa-playbook.md`'s standard
+   backend is external, per `docs/playbooks/qa/adversarial-qa.md`'s standard
    of exercising each real deployment shape rather than a single
    standalone install.

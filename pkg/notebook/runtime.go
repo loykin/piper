@@ -7,7 +7,7 @@ const ContainerWorkDir = "/home/jovyan/work"
 // allowHiddenArg permits the Contents API to create/read dot-prefixed
 // files and directories — jupyter_server's FileContentsManager rejects
 // them by default (ContentsManager.allow_hidden defaults to False).
-// docs/jupyter-mcp-execution.md §5.3 puts execution result notebooks at
+// docs/design/jupyter-mcp-execution.md §5.3 puts execution result notebooks at
 // .piper/executions/{execution_id}/result.ipynb specifically so they stay
 // out of a user's normal JupyterLab file browser view; without this flag
 // every write under that path 400s with "Cannot create file or directory"

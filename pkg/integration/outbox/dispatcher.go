@@ -22,7 +22,7 @@ type Outcome struct {
 	Retryable bool
 	// RetryAfter, when > 0, overrides the Dispatcher's computed exponential
 	// backoff — e.g. an HTTP Retry-After header (design doc section 10.2:
-	// "Retry-After가 있으면 존중한다").
+	// "honor Retry-After when present").
 	RetryAfter time.Duration
 	// ErrorCode and ErrorMessage are stored on the event for observability
 	// and must already be redacted by the Handler (design doc section

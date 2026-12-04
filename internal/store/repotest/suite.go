@@ -1063,7 +1063,7 @@ func MLflowRepoSuite(t *testing.T, repo mlflow.Repository, projectID string) {
 	// Regression for the adversarial-review finding that DeleteIntegration
 	// was a hard DELETE cascading through both mapping tables' FK, silently
 	// erasing experiment/run mapping history — contradicting the documented
-	// contract (design doc section 11.1: "Piper→MLflow mapping 보존").
+	// contract (design doc section 11.1: "preserve the Piper→MLflow mapping").
 	t.Run("Delete_integration_preserves_experiment_and_run_link_mappings", func(t *testing.T) {
 		m := newIntegration("mapping-survivor", false)
 		if err := repo.CreateIntegration(ctx, m); err != nil {

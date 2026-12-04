@@ -42,7 +42,7 @@ export default function StatsBackendPage() {
       <DataBodyTemplate.Group
         layout="stacked"
         title="Backend Status"
-        description="Read-only. Which backend is currently serving run logs and metrics for this project, and whether it's reachable right now. Configured via stats.logs.url / stats.metrics.url in piper.yaml — see docs/log-metric-storage-backend.md."
+        description="Read-only. Which backend is currently serving run logs and metrics for this project, and whether it's reachable right now. Configured via stats.logs.url / stats.metrics.url in piper.yaml — see docs/design/log-metric-storage-backend.md."
       >
         {query.isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
 

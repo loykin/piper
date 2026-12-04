@@ -1,0 +1,71 @@
+# Serving
+
+> Read this when: changing ModelService deploy, its drivers, status or history.
+
+## Manager
+
+- `serving.Manager` validates a ModelService (manifest, placement, and the
+  effective runtime's image/namespace rules via `ValidateForRuntime`) before
+  writing any row or stopping the running version, so a rejected redeploy
+  answers 400 and leaves the current service untouched. Manager alone marks
+  a deployment failed; callers must not.
+- Serving status writes carry a reason the same way
+  (`Repository.SetStatus/SetStatusEndpoint(…, status, reason, …)`,
+  `services.reason` / `service_history.reason`): a deploy error, the local
+  driver's health-check timeout or the last output line before the process or
+  container exited (`localdriver.tailSink`), and on K8s the crash-looping
+  container's waiting reason plus last termination message.
+
+## Drivers
+
+- Serving has the same `docker`/`baremetal` direct-runtime treatment:
+  `pkg/serving/dispatch/localdriver.Driver` implements `serving.Driver`
+  directly against `pkg/serving/servingdriver`'s docker/process backends,
+  selected the same way in `internal/app/piper.go`. `serving.Manager.Deploy` is fully
+  synchronous: it writes the row as `starting` *before* `Driver.Deploy`, so a
+  status the runtime reports while Deploy is still running (a process that
+  exits at once, a K8s Deployment the observer already lists) has a row to
+  land on, then records only the runtime fields Deploy returned
+  (`Repository.SetRuntime` — endpoint, namespace, pid, runtime_id, never
+  status); a `Driver.Deploy` error marks the row `failed`. So
+  `localdriver.Driver.Deploy` itself must return fast with `status=starting`
+  and only report `running`/`failed` asynchronously once a background health
+  check (`process.WaitReady` against `spec.run.health_path`) resolves, with a
+  `failService`/`exitAs` override so a health-check failure reports `failed`
+  (not the runtime's raw exit status) once the stopped process/container's
+  own exit callback eventually fires.
+  `localdriver.Driver.ArtifactTarget()` returns `artifact.TargetLocal`, so
+  Piper's existing artifact resolver (`service_api.go`) fully resolves the
+  model to a local host path *before* `Deploy` is ever called — s3/http(s)
+  downloads happen there, not in this driver. Direct-mode Docker serving
+  bind-mounts that resolved directory read-only at `/piper/model` and sets
+  `PIPER_MODEL_DIR` to the container path; a host path in an environment
+  variable alone is not reachable from inside the container.
+- Serving also has a K8s direct-runtime path:
+  `pkg/serving/dispatch/localdriver/k8s.Driver` implements `serving.Driver`
+  directly against `kubernetes.Interface` (Deployment + Service), the same
+  separate-package split as notebook's for the same reason (K8s serving needs
+  a Deployment/Service lifecycle the shared low-level `servingdriver.Driver`
+  interface doesn't model). Unlike docker/baremetal serving direct-runtime
+  (`ArtifactTarget=TargetLocal`, model pre-resolved to a local path before
+  `Deploy` runs), a K8s pod cannot reach Piper's local filesystem — this
+  driver returns `artifact.TargetRemote` and, when the model comes from a
+  stored artifact (`art.ArtifactKey` set), delivers it via an artifact Secret
+  (`storage-url`/`storage-token`/`artifact-key`) plus an `artifact-download`
+  init container (`/piper internal artifact-download`, reusing
+  `cfg.Runtime.K8s.PipelineRunnerImage` as the fetcher image — same binary
+  Pipeline's K8s runtime already uses for runner pods, no new config field)
+  that populates an `EmptyDir` volume mounted into the serving container.
+  Because Piper's own storage URL/token are only resolved partway through
+  `piper.New` (after the driver is constructed), the driver exposes a
+  `WithStorage(url, token string)` setter called once resolution completes.
+  `Endpoint` is a plain `http://<name>.<ns>.svc.cluster.local:<port>` URL;
+  `pkg/serving/proxy.go` reverse-proxies directly to whatever URL is stored,
+  so no scheme-branching was ever needed on the serving side.
+  Same constraint the docker/baremetal serving driver has — `Deploy` returns
+  fast with `status=starting`, and the real `running`/`failed` transition is
+  detected by the same kind of long-running `Observe` background goroutine
+  notebook's K8s driver uses. A Deployment whose row is missing is skipped
+  for that tick only (its last status is forgotten so the next tick reports
+  again), never remembered as an orphan: a delete and redeploy reuses the
+  name.

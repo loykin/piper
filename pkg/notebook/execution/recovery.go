@@ -10,7 +10,7 @@ import (
 
 // RecoverOnStartup scans every execution left in a non-terminal status from
 // before a Piper restart and resolves it per design doc §11.2. It never
-// re-executes code that might already have run — "모르면 재실행하지 않는다"
+// re-executes code that might already have run — "if unsure, don't re-run"
 // — a queued (never-started) execution is safely re-queued, but a running
 // one that Piper can't prove finished or not is marked
 // failed(recovery_uncertain) instead of guessed at.

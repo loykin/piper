@@ -1,5 +1,5 @@
 -- +goose Up
--- Durable integration outbox (docs/mlflow-tracking-adapter.md section 6.3):
+-- Durable integration outbox (docs/design/mlflow-tracking-adapter.md section 6.3):
 -- an ordered, at-least-once delivery queue between a Piper domain lifecycle
 -- event (a pipeline run starting/finishing) and an external integration
 -- adapter (MLflow today). pkg/integration/outbox owns the generic

@@ -362,7 +362,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List MLflow tracking integrations (docs/mlflow-tracking-adapter.md section 11.1). */
+        /** List MLflow tracking integrations (docs/design/mlflow-tracking-adapter.md section 11.1). */
         get: {
             parameters: {
                 query?: {
@@ -544,7 +544,7 @@ export interface paths {
          *     Stops the dispatcher for this integration, preserves pending outbox
          *     events as `disabled` rather than losing them, preserves the
          *     experiment/run mapping history, and never deletes anything on the
-         *     remote MLflow server (docs/mlflow-tracking-adapter.md section 11.1).
+         *     remote MLflow server (docs/design/mlflow-tracking-adapter.md section 11.1).
          */
         delete: {
             parameters: {
@@ -650,7 +650,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** MLflow sync status and UI link(s) for a pipeline run (docs/mlflow-tracking-adapter.md section 11.2). */
+        /** MLflow sync status and UI link(s) for a pipeline run (docs/design/mlflow-tracking-adapter.md section 11.2). */
         get: {
             parameters: {
                 query?: never;
@@ -5023,7 +5023,7 @@ export interface components {
         };
         /**
          * @description A project-scoped connection to an external MLflow Tracking Server
-         *     (docs/mlflow-tracking-adapter.md section 5.1). credential_ref is a
+         *     (docs/design/mlflow-tracking-adapter.md section 5.1). credential_ref is a
          *     name reference into /credentials — the credential value itself is
          *     never included here.
          */
@@ -5094,7 +5094,7 @@ export interface components {
             /** @description Redacted — never includes the raw remote response body or any credential. */
             message?: string;
         };
-        /** @description Sync status mapping a Piper pipeline run to an MLflow run (docs/mlflow-tracking-adapter.md section 6.2). */
+        /** @description Sync status mapping a Piper pipeline run to an MLflow run (docs/design/mlflow-tracking-adapter.md section 6.2). */
         MlflowRunLink: {
             integration_id: string;
             mlflow_run_id?: string;
@@ -5292,7 +5292,7 @@ export interface components {
             /** @description sha256 hex digest of the document's canonical encoding. */
             content_hash?: string;
         };
-        /** @description A Piper-owned Jupyter kernel session. Jupyter-native session/kernel IDs are never exposed — see docs/jupyter-mcp-execution.md §5.1. */
+        /** @description A Piper-owned Jupyter kernel session. Jupyter-native session/kernel IDs are never exposed — see docs/design/jupyter-mcp-execution.md §5.1. */
         KernelSession: {
             id?: string;
             project_id?: string;
@@ -5317,7 +5317,7 @@ export interface components {
             /** @description Required when mode is replace. */
             cell_id?: string;
         };
-        /** @description See docs/jupyter-mcp-execution.md §5.2 for the full status state machine and §11.3 for the stable error_code values. */
+        /** @description See docs/design/jupyter-mcp-execution.md §5.2 for the full status state machine and §11.3 for the stable error_code values. */
         NotebookExecution: {
             id?: string;
             project_id?: string;

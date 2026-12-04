@@ -18,8 +18,8 @@ import (
 )
 
 // maxResponseBytes bounds how much of a remote MLflow response body this
-// client will ever read into memory (design doc section 15.2: "응답 body
-// 최대 크기 제한"). 1 MiB comfortably covers a SearchRuns page (bounded by
+// client will ever read into memory (design doc section 15.2: "cap the response
+// body size"). 1 MiB comfortably covers a SearchRuns page (bounded by
 // MaxResults) or a LogBatch/UpdateRun ack, without letting a misbehaving or
 // malicious tracking server exhaust Piper server memory.
 const maxResponseBytes = 1 << 20
@@ -83,8 +83,8 @@ func NewHTTPClient(cfg HTTPClientConfig) (Client, error) {
 		httpClient: &http.Client{
 			Transport: transport,
 			Timeout:   timeout,
-			// Deny redirects by default (design doc section 5.3: "redirect는
-			// 기본 거부하거나 같은 origin의 제한된 redirect만 허용한다") — a
+			// Deny redirects by default (design doc section 5.3: "deny redirects
+			// by default, or allow only limited same-origin redirects") — a
 			// redirect to an attacker-controlled host would bypass every
 			// check above since Go's http.Client otherwise follows it
 			// automatically (re-sending our Authorization header).
@@ -514,7 +514,7 @@ func (c *httpClient) do(ctx context.Context, method, path string, query map[stri
 	if respOut != nil && len(raw) > 0 {
 		if err := json.Unmarshal(raw, respOut); err != nil {
 			// Never echo the raw body into the error (design doc section
-			// 15.2: "JSON decode 오류 시 앞부분을 그대로 log하지 않음").
+			// 15.2: "on a JSON decode error, never log the leading bytes as-is").
 			return &ClientError{StatusCode: resp.StatusCode, Message: "failed decoding mlflow response", retryable: false}
 		}
 	}

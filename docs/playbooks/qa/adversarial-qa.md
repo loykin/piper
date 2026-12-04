@@ -99,7 +99,7 @@ exactly one runtime, so there is only ever one candidate. What replaces it:
 
 A Piper installation can run as a Home (owns Project routing across
 enrolled Members) or as a Member (owns direct execution for its enrolled
-Projects), connected over the outbound tunnel described in fed.md §13.3-§13.5.
+Projects), connected over the outbound tunnel (`internal/membertunnel`, `proto/member.proto`).
 This is a fundamentally different failure surface from single-installation
 `runtime.type` QA above — it requires an actual multi-host or
 multi-container Home+Member deployment, not a single local instance, so
@@ -107,7 +107,7 @@ treat it as its own pass rather than folding it into a `runtime.type` pass:
 
 - **Enrollment and detach are audited, not silent.** Enroll a Member,
   detach it, and re-enroll it under a new `HomeID`. Confirm each transition
-  produces an audit record (fed.md §13.5) — a Home config edit that changes
+  produces an audit record — a Home config edit that changes
   which Member owns a Project must never be a config-file-only change with
   no trace.
 - **Tunnel disconnect mid-execution.** Start a long-running pipeline/notebook
@@ -123,7 +123,7 @@ treat it as its own pass rather than folding it into a `runtime.type` pass:
   revoke that access and confirm the *next* request is rejected — both at
   the Home (routing layer) and, separately, verify the Member itself would
   also reject a request that somehow reached it directly without a valid
-  delegation (target-side verification per fed.md §13.7 — the Member must
+  delegation (target-side verification — the Member must
   not trust the Home's routing decision blindly).
 - **Mutation timeout and idempotent retry.** Trigger a mutation (e.g. submit
   a run) against a Member that is slow or unreachable, let the Home's
@@ -245,8 +245,15 @@ correct in source and still not exist in what a user actually receives.
 
 ## Recording findings
 
-Write findings to a dated file under `docs/` (e.g.
-`docs/adversarial-qa-YYYY-MM-DD.md`). Put a scannable, severity-ranked
+Write findings to a dated file under `.working/qa/` (e.g.
+`.working/qa/adversarial-qa-YYYY-MM-DD.md`). `.working/` is gitignored:
+reports are working notes, not repository content, so never move them into
+`docs/` or commit them. What must outlive the report goes into the
+repository in its own form — a regression test for each fixed finding, and
+a design-doc or guide update for any rule it established. Code comments and
+docs describe the finding itself; they never point at a report file.
+
+Put a scannable, severity-ranked
 backlog table at the top — that's the part anyone will actually reference
 later; the narrative detail below it is for whoever fixes the bug. For
 each finding, include:

@@ -423,12 +423,12 @@ func relayRemoteProject(client projectclient.Client, resolveRef func(string) pro
 		}
 		headers := make(http.Header)
 		// MCP-Protocol-Version, Mcp-Session-Id, and Origin are forwarded so
-		// docs/jupyter-mcp-execution.md §12's MCP endpoint works the same
+		// docs/design/jupyter-mcp-execution.md §12's MCP endpoint works the same
 		// way across a remote Member as it does for a Local Member's
 		// in-process path (which never goes through this relay at all,
 		// since the request/response cycle is shared in-process — see this
-		// function's early c.Next() branch above): "MCP session ID는
-		// Member가 발급하고 Home은 opaque header로 전달한다".
+		// function's early c.Next() branch above): "the Member issues the MCP
+		// session ID and Home forwards it as an opaque header".
 		for _, name := range []string{"Accept", "Content-Type", "If-Match", "If-None-Match", "Idempotency-Key", "Range", "MCP-Protocol-Version", "Mcp-Session-Id", "Origin"} {
 			if values := c.Request.Header.Values(name); len(values) > 0 {
 				headers[name] = append([]string(nil), values...)

@@ -1,6 +1,6 @@
 /**
  * Compile-time drift check between the hand-written feature types and the
- * types generated from docs/openapi.yaml (`pnpm gen:api`). The spec marks
+ * types generated from docs/reference/openapi.yaml (`pnpm gen:api`). The spec marks
  * few fields required, so features keep their own stricter types; this only
  * fails `tsc` when a feature type has a field the spec doesn't document —
  * i.e. a rename or removal on one side that the other missed.

@@ -8,14 +8,14 @@ import (
 )
 
 // SessionIDHeader is the Streamable HTTP transport's session header name
-// (design doc §8.1: "서버가 session ID를 발급하면 ... Mcp-Session-Id 응답
-// 헤더로 반환한다").
+// (design doc §8.1: "when the server issues a session ID ... it returns it in the
+// Mcp-Session-Id response header").
 const SessionIDHeader = "Mcp-Session-Id"
 
 // Session is transport-level bookkeeping only — which identity, project,
 // and MCP client a session ID belongs to, plus its expiry. It deliberately
-// carries no Piper domain state (design doc §8.1: "도메인 실행 상태는 MCP
-// session 메모리에 저장하지 않는다") — a NotebookExecution lives in the DB and
+// carries no Piper domain state (design doc §8.1: "domain execution state is never
+// stored in MCP session memory") — a NotebookExecution lives in the DB and
 // keeps running/is queryable no matter what happens to this session.
 type Session struct {
 	ID         string

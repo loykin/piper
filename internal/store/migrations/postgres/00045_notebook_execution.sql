@@ -1,5 +1,5 @@
 -- +goose Up
--- Phase 1 of docs/jupyter-mcp-execution.md: the domain tables backing
+-- Phase 1 of docs/design/jupyter-mcp-execution.md: the domain tables backing
 -- pkg/notebook/execution (KernelSession, NotebookExecution) plus a small
 -- per-project override for notebook_execution.mcp_policy (design doc §9.3).
 -- See the SQLite migration of the same number for the full rationale

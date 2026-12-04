@@ -19,6 +19,8 @@ whose question it answers.
   storage keys, what workloads receive and the hand-offs between stages.
   [Execution model](architecture/execution-model.md) explains why there is no
   worker and who owns run state.
+- **Any task**: [workflow](playbooks/workflow.md) covers working mode, sign-off and
+  cross-role review.
 - **Backend change**: [backend playbooks](playbooks/backend/README.md).
 - **Frontend change**: [frontend playbooks](playbooks/frontend/README.md).
 - **Before signing off**: [adversarial QA playbook](playbooks/qa/adversarial-qa.md).

@@ -15,15 +15,14 @@ import { YamlMirror } from '@/components/ui/yaml-mirror'
 import { EnvVarEditor } from '@/features/credentials/components/EnvVarEditor'
 import { emptyEnvVarDraft, type EnvVarDraft } from '@/shared/env'
 import { useAutoSelectSole } from '@/shared/hooks/useAutoSelectSole'
-import { useRuns } from '@/features/runs/hooks'
+import { useRunArtifacts, useRuns } from '@/features/runs/hooks'
 import type { Run } from '@/features/runs/api'
-import { listArtifacts, type StepArtifacts } from '@/features/runs/api'
 import { useCreateService } from '../hooks'
 import { useSystemSettings } from '@/features/system/hooks'
-import { useProjectId } from '@/features/projects/context'
 import { buildYAML, DEFAULT_FORM, RUNTIME_TEMPLATES, type FormState } from '../editor'
 import { errorMessage, fmtDay } from '@/lib/format'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
+import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 
 interface DeployFormProps {
   onClose: () => void
@@ -105,10 +104,13 @@ interface ModelSourceSectionProps {
   pipelineRuns: Run[]
   steps: string[]
   artifactNames: string[]
+  /** Error from loading the selected run's artifacts, shown with Retry. */
+  artifactsError: unknown
+  onRetryArtifacts: () => void
   setField: <K extends keyof FormState>(key: K, value: FormState[K]) => void
 }
 
-function ModelSourceSection({ form, errors, pipelines, pipelineRuns, steps, artifactNames, setField }: ModelSourceSectionProps) {
+function ModelSourceSection({ form, errors, pipelines, pipelineRuns, steps, artifactNames, artifactsError, onRetryArtifacts, setField }: ModelSourceSectionProps) {
   // Auto-apply the sole option instead of relying on an interaction the
   // Select component won't commit — a pipeline with one step producing one
   // artifact is an entirely ordinary shape (see useAutoSelectSole).
@@ -117,6 +119,9 @@ function ModelSourceSection({ form, errors, pipelines, pipelineRuns, steps, arti
   useAutoSelectSole(artifactNames, form.artifact, a => a, v => setField('artifact', v))
   return (
     <DataBodyTemplate.Group layout="stacked" title="Model Source">
+      {artifactsError ? (
+        <QueryErrorNotice message="Failed to load run artifacts" error={artifactsError} onRetry={onRetryArtifacts} />
+      ) : null}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <FormField label="Pipeline" htmlFor="deploy-pipeline" error={errors.pipeline?.message}>
           {pipelines.length === 1 ? (
@@ -354,7 +359,6 @@ function EnvironmentSection({ items, onAdd, onRemove, onUpdate }: EnvironmentSec
 // ─── DeployForm ─────────────────────────────────────────────────────────────
 
 export function DeployForm({ onClose, onDeployed }: DeployFormProps) {
-  const projectId = useProjectId()
   const { data: allRuns = [] } = useRuns({ status: 'success' })
   const { data: systemSettings, isLoading: systemSettingsLoading } = useSystemSettings()
   const serverRuntime = systemSettings?.runtime?.type ?? ''
@@ -364,7 +368,6 @@ export function DeployForm({ onClose, onDeployed }: DeployFormProps) {
   const [tab, setTab] = useState<'form' | 'yaml'>('form')
   const [yaml, setYaml] = useState(() => buildYAML(DEFAULT_FORM))
   const [error, setError] = useState('')
-  const [artifacts, setArtifacts] = useState<StepArtifacts[]>([])
   const {
     control,
     setValue,
@@ -414,23 +417,8 @@ export function DeployForm({ onClose, onDeployed }: DeployFormProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serverRuntime, serverNamespace, systemSettingsLoading])
 
-  useEffect(() => {
-    let canceled = false
-    if (!selectedRunID) {
-      queueMicrotask(() => {
-        if (!canceled) setArtifacts([])
-      })
-      return () => { canceled = true }
-    }
-    void listArtifacts(projectId, selectedRunID)
-      .then(result => {
-        if (!canceled) setArtifacts(result)
-      })
-      .catch(() => {
-        if (!canceled) setArtifacts([])
-      })
-    return () => { canceled = true }
-  }, [projectId, selectedRunID])
+  const artifactsQuery = useRunArtifacts(selectedRunID ?? '')
+  const artifacts = selectedRunID ? artifactsQuery.data : undefined
 
   // Stable array identities: Select's item collection is sensitive to option
   // list identity, and DeployForm re-renders on every keystroke/dropdown
@@ -439,9 +427,9 @@ export function DeployForm({ onClose, onDeployed }: DeployFormProps) {
   // which could momentarily leave the Step Select's displayed value out of
   // sync with its (visually identical but reference-different) option list
   // the instant a sibling field like Artifact was touched.
-  const steps = useMemo(() => artifacts.map(sa => sa.step), [artifacts])
+  const steps = useMemo(() => artifacts?.map(sa => sa.step) ?? [], [artifacts])
   const artifactNames = useMemo(
-    () => artifacts.find(sa => sa.step === form.step)?.artifacts.map(a => a.name) ?? [],
+    () => artifacts?.find(sa => sa.step === form.step)?.artifacts.map(a => a.name) ?? [],
     [artifacts, form.step],
   )
 
@@ -534,6 +522,8 @@ export function DeployForm({ onClose, onDeployed }: DeployFormProps) {
               pipelineRuns={pipelineRuns}
               steps={steps}
               artifactNames={artifactNames}
+              artifactsError={selectedRunID ? artifactsQuery.error : null}
+              onRetryArtifacts={() => void artifactsQuery.refetch()}
               setField={setField}
             />
 

@@ -47,6 +47,7 @@ const STATUS_TONE: Record<string, Tone> = {
   dead: 'danger',
   unhealthy: 'danger',
   offline: 'danger',
+  unavailable: 'danger',
   // needs attention
   skipped: 'warning',
   degraded: 'warning',

@@ -41,3 +41,24 @@ func TestSafeNameMax(t *testing.T) {
 		t.Fatalf("names differing past the cut collided: %q", got)
 	}
 }
+
+func TestSafeNameKeepsShortNamesAndSeparatesLongOnes(t *testing.T) {
+	if got := SafeName("Project_1--My.Service"); got != "project-1--my-service" {
+		t.Fatalf("short name = %q, want plain sanitized name", got)
+	}
+	exact := strings.Repeat("a", 63)
+	if got := SafeName(exact); got != exact {
+		t.Fatalf("63-char name changed: %q", got)
+	}
+	shared := strings.Repeat("x", 63)
+	a, b := SafeName(shared+"-model-a"), SafeName(shared+"-model-b")
+	if len(a) > 63 || len(b) > 63 {
+		t.Fatalf("names exceed 63 chars: %d, %d", len(a), len(b))
+	}
+	if a == b {
+		t.Fatalf("two long names sharing a 63-char prefix collided: %q", a)
+	}
+	if a != SafeName(shared+"-model-a") {
+		t.Fatal("SafeName is not stable for the same input")
+	}
+}

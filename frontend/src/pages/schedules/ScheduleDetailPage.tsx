@@ -1,13 +1,14 @@
 import { useNavigate, useParams } from '@/lib/router'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useProjectId } from '@/features/projects/context'
 import { Power, Trash2 } from 'lucide-react'
-import { DataGrid, DataGridPaginationCompact } from '@loykin/gridkit'
+import { DataGrid, DataGridPaginationBar } from '@loykin/gridkit'
 import { DetailBodyTemplate, PageTopBar } from '@loykin/designkit'
 import { IconButton } from '@/components/ui/icon-button'
 import { Badge } from '@/components/ui/badge'
 import RunDAG from '@/features/runs/components/RunDAG'
-import { useSchedule, useScheduleRuns, useToggleSchedule } from '@/features/schedules/hooks'
+import { useSchedule, useToggleSchedule } from '@/features/schedules/hooks'
+import { useRunsPaged } from '@/features/runs/hooks'
 import { makeScheduleRunColumns } from '@/features/schedules/columns'
 import type { Schedule } from '@/features/schedules/types'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
@@ -16,6 +17,9 @@ import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { DeleteScheduleDialog } from '@/features/schedules/components/DeleteScheduleDialog'
 import { MutationErrors } from '@/shared/components/MutationErrors'
 import { PageState } from '@/shared/components/PageState'
+import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
+
+const RUNS_PAGE_SIZE = 10
 
 const TYPE_LABEL: Record<string, string> = {
   immediate: 'Immediate',
@@ -29,7 +33,9 @@ export default function ScheduleDetailPage() {
   const projectId = useProjectId()
   const scheduleQuery = useSchedule(id!)
   const schedule = scheduleQuery.data
-  const { data: runs = [], isLoading: runsLoading } = useScheduleRuns(id!)
+  const [runsPageIndex, setRunsPageIndex] = useState(0)
+  const runsQuery = useRunsPaged({ schedule_id: id!, limit: RUNS_PAGE_SIZE, offset: runsPageIndex * RUNS_PAGE_SIZE })
+  const runsTotal = runsQuery.data?.total ?? 0
   const toggle = useToggleSchedule()
   const runColumns = useMemo(() => makeScheduleRunColumns(projectId), [projectId])
   const deleteTarget = useDeleteTarget<Schedule>()
@@ -109,7 +115,7 @@ export default function ScheduleDetailPage() {
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">Total Runs</dt>
-              <dd className="mt-1 text-sm font-semibold">{runs.length}</dd>
+              <dd className="mt-1 text-sm font-semibold">{runsQuery.data ? runsTotal : '-'}</dd>
             </div>
           </dl>
       </DetailBodyTemplate.Section>
@@ -124,25 +130,28 @@ export default function ScheduleDetailPage() {
       </DetailBodyTemplate.Section>
 
       <DetailBodyTemplate.Section title="Run History" surface="plain">
-        {runsLoading ? (
+        {runsQuery.isError ? (
+          <QueryErrorNotice message="Failed to load runs" error={runsQuery.error} onRetry={() => void runsQuery.refetch()} />
+        ) : runsQuery.isLoading ? (
           <p className="py-4 text-sm text-muted-foreground">Loading…</p>
-        ) : runs.length === 0 ? (
+        ) : runsTotal === 0 ? (
           <p className="py-4 text-sm text-muted-foreground">
             {schedule?.schedule_type === 'immediate' ? 'Running…' : 'No runs yet.'}
           </p>
         ) : (
           <DataGrid
-            data={runs}
+            data={runsQuery.data?.items ?? []}
             columns={runColumns}
             tableWidthMode="fill-last"
             rowHeight={44}
-            pagination={{ pageSize: 10 }}
-            footer={(table) => (
-              <div className="flex h-9 items-center justify-between px-1 text-xs text-muted-foreground">
-                <span>{runs.length} results</span>
-                <DataGridPaginationCompact table={table} />
-              </div>
-            )}
+            classNames={{ footer: 'pt-3' }}
+            pagination={{
+              pageSize: RUNS_PAGE_SIZE,
+              pageIndex: runsPageIndex,
+              pageCount: Math.max(1, Math.ceil(runsTotal / RUNS_PAGE_SIZE)),
+              onPageChange: setRunsPageIndex,
+            }}
+            footer={(table) => <DataGridPaginationBar table={table} totalCount={runsTotal} />}
           />
         )}
       </DetailBodyTemplate.Section>

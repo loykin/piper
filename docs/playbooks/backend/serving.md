@@ -1,6 +1,7 @@
 # Serving
 
 > Read this when: changing ModelService deploy, its drivers, status or history.
+> Parent: [components.md#serving](../../architecture/components.md#serving)
 
 ## Manager
 
@@ -15,13 +16,19 @@
   driver's health-check timeout or the last output line before the process or
   container exited (`localdriver.tailSink`), and on K8s the crash-looping
   container's waiting reason plus last termination message.
+- `Manager.Stop` of a `failed` service cleans up the runtime object but
+  keeps `failed` and its reason, so the history row Delete archives is the
+  real outcome. If `Driver.Stop` fails for a live service, Manager restores
+  the last observed status and reason
+  (`TestManagerStopRestoresObservedStateOnDriverFailure`).
 
 ## Drivers
 
 - Serving has the same `docker`/`baremetal` direct-runtime treatment:
   `pkg/serving/dispatch/localdriver.Driver` implements `serving.Driver`
   directly against `pkg/serving/servingdriver`'s docker/process backends,
-  selected the same way in `internal/app/piper.go`. `serving.Manager.Deploy` is fully
+  selected the same way in `internal/app/runtime_composition.go`
+  (`composeServingRuntime`). `serving.Manager.Deploy` is fully
   synchronous: it writes the row as `starting` *before* `Driver.Deploy`, so a
   status the runtime reports while Deploy is still running (a process that
   exits at once, a K8s Deployment the observer already lists) has a row to
@@ -31,13 +38,16 @@
   `localdriver.Driver.Deploy` itself must return fast with `status=starting`
   and only report `running`/`failed` asynchronously once a background health
   check (`process.WaitReady` against `spec.run.health_path`) resolves, with a
-  `failService`/`exitAs` override so a health-check failure reports `failed`
+  `failDeploy`/`exitAs` override so a health-check failure reports `failed`
   (not the runtime's raw exit status) once the stopped process/container's
   own exit callback eventually fires.
   `localdriver.Driver.ArtifactTarget()` returns `artifact.TargetLocal`, so
   Piper's existing artifact resolver (`service_api.go`) fully resolves the
   model to a local host path *before* `Deploy` is ever called — s3/http(s)
-  downloads happen there, not in this driver. Direct-mode Docker serving
+  downloads happen there, not in this driver. `deployService` calls
+  `serving.Manager.Validate` *before* resolving the model, so a rejected spec
+  never downloads into or creates the service's model directory; keep that
+  order. Direct-mode Docker serving
   bind-mounts that resolved directory read-only at `/piper/model` and sets
   `PIPER_MODEL_DIR` to the container path; a host path in an environment
   variable alone is not reachable from inside the container.
@@ -53,15 +63,14 @@
   stored artifact (`art.ArtifactKey` set), delivers it via an artifact Secret
   (`storage-url`/`storage-token`/`artifact-key`) plus an `artifact-download`
   init container (`/piper internal artifact-download`, reusing
-  `cfg.Runtime.K8s.PipelineRunnerImage` as the fetcher image — same binary
-  Pipeline's K8s runtime already uses for runner pods, no new config field)
-  that populates an `EmptyDir` volume mounted into the serving container.
-  Because Piper's own storage URL/token are only resolved partway through
-  `piper.New` (after the driver is constructed), the driver exposes a
-  `WithStorage(url, token string)` setter called once resolution completes.
+  `cfg.Runtime.K8s.PipelineRunnerImage` as the fetcher image, the same
+  binary Pipeline's K8s runtime uses for runner pods) that populates an
+  `EmptyDir` volume mounted into the serving container.
+  Because Piper's own storage URL/token are resolved in `app.New` after the
+  driver is constructed, the driver exposes a `WithStorage(url, token
+  string)` setter called once resolution completes.
   `Endpoint` is a plain `http://<name>.<ns>.svc.cluster.local:<port>` URL;
-  `pkg/serving/proxy.go` reverse-proxies directly to whatever URL is stored,
-  so no scheme-branching was ever needed on the serving side.
+  `pkg/serving/proxy.go` reverse-proxies directly to whatever URL is stored.
   Same constraint the docker/baremetal serving driver has — `Deploy` returns
   fast with `status=starting`, and the real `running`/`failed` transition is
   detected by the same kind of long-running `Observe` background goroutine

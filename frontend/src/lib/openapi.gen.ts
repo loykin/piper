@@ -5037,7 +5037,6 @@ export interface components {
             enabled: boolean;
             default: boolean;
             export_pipelines: boolean;
-            export_notebook_executions: boolean;
             /** @description Default: "piper/{project_id}/{experiment_or_pipeline}". */
             experiment_template?: string;
             /**
@@ -5071,8 +5070,6 @@ export interface components {
             default: boolean;
             /** @default true */
             export_pipelines: boolean;
-            /** @default false */
-            export_notebook_executions: boolean;
             experiment_template?: string;
             /**
              * @default reference

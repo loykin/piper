@@ -7,7 +7,6 @@ export interface MLflowIntegration {
   enabled: boolean
   default: boolean
   export_pipelines: boolean
-  export_notebook_executions: boolean
   experiment_template: string
   artifact_mode: 'reference'
   created_by?: string
@@ -25,7 +24,7 @@ export interface MLflowIntegrationDetail extends MLflowIntegration {
 
 export type MLflowIntegrationRequest = Pick<MLflowIntegration,
   'name' | 'tracking_uri' | 'credential_ref' | 'enabled' | 'default' |
-  'export_pipelines' | 'export_notebook_executions' | 'experiment_template' | 'artifact_mode'>
+  'export_pipelines' | 'experiment_template' | 'artifact_mode'>
 
 export interface MLflowTestResult { ok: boolean; message: string }
 

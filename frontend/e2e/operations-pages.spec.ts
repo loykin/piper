@@ -9,12 +9,12 @@ test('notebook executions page exposes empty state and persisted policy', async 
   await expect(page.getByRole('heading', { name: 'MCP Executions' })).toBeVisible()
   await expect(page.getByText('No MCP executions yet.')).toBeVisible()
 
-  const policy = page.getByText('Execution policy').locator('..').locator('[role="combobox"]')
+  const policy = page.getByText('Execution Policy').locator('..').locator('[role="combobox"]')
   await policy.click()
   await page.getByRole('option', { name: 'Allowed' }).click()
   await expect(policy).toContainText('Allowed')
   await page.reload()
-  await expect(page.getByText('Execution policy').locator('..').locator('[role="combobox"]')).toContainText('Allowed')
+  await expect(page.getByText('Execution Policy').locator('..').locator('[role="combobox"]')).toContainText('Allowed')
 })
 
 test('creates an MLflow credential and manages an integration through the UI', async ({ page }) => {

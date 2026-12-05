@@ -122,8 +122,8 @@ func (m *Manager) provisionAndStart(ctx context.Context, projectID string, vol *
 		m.emit(projectID, "notebook.failed", map[string]any{"name": name, "error": err.Error()})
 		return
 	}
-	if err := m.vols.Update(ctx, vol); err != nil {
-		slog.Warn("notebook: update volume after provision failed", "name", name, "err", err)
+	if err := m.vols.SetWorkDir(ctx, vol.ID, vol.WorkDir); err != nil {
+		slog.Warn("notebook: record volume work dir after provision failed", "name", name, "err", err)
 	}
 	_ = m.repo.SetStatus(ctx, projectID, name, StatusStarting, "")
 
@@ -139,28 +139,24 @@ func (m *Manager) provisionAndStart(ctx context.Context, projectID string, vol *
 		return
 	}
 
-	// Persist worker assignment, endpoint, image, and initial token from Start response.
-	nb, err := m.repo.Get(ctx, projectID, name)
-	if err != nil {
-		slog.Error("notebook: get record after start failed", "name", name, "err", err)
-		return
+	// Record what Start assigned. Status is the runtime's to report (it may
+	// already have), so this write never touches it.
+	_ = m.recordStart(ctx, projectID, name, fresh)
+}
+
+// recordStart stores the runtime fields Driver.Start returned for the
+// notebook's current run and reports whether the notebook row still exists.
+// It writes no status: a status the driver reported while Start was still
+// running must survive (see StatusSink).
+func (m *Manager) recordStart(ctx context.Context, projectID, name string, fresh *NotebookServer) bool {
+	rt := *fresh
+	rt.ProjectID = projectID
+	rt.Name = name
+	if err := m.repo.SetRuntime(ctx, &rt); err != nil {
+		slog.Error("notebook: record start failed", "name", name, "err", err)
+		return false
 	}
-	if nb != nil {
-		if fresh.RuntimeID != "" {
-			nb.RuntimeID = fresh.RuntimeID
-		}
-		if fresh.Token != "" {
-			nb.Token = fresh.Token
-		}
-		if fresh.WorkDir != "" {
-			nb.WorkDir = fresh.WorkDir
-		}
-		if fresh.Endpoint != "" {
-			nb.Endpoint = fresh.Endpoint
-		}
-		// Keep status=starting; worker status push will set it to running/failed.
-		_ = m.repo.Update(ctx, nb)
-	}
+	return true
 }
 
 // CreateWithVolume launches a new notebook server backed by an existing released volume.
@@ -238,23 +234,13 @@ func (m *Manager) CreateWithVolume(ctx context.Context, projectID string, spec N
 			m.emit(projectID, "notebook.failed", map[string]any{"name": name, "error": err.Error()})
 			return
 		}
-		if nb, err := m.repo.Get(bgCtx, projectID, name); err == nil && nb != nil {
-			volCopy.Status = VolumeStatusBound
-			if fresh.RuntimeID != "" {
-				nb.RuntimeID = fresh.RuntimeID
-				volCopy.RuntimeID = fresh.RuntimeID
-			}
-			if fresh.Token != "" {
-				nb.Token = fresh.Token
-			}
-			if fresh.WorkDir != "" {
-				nb.WorkDir = fresh.WorkDir
-			}
-			if fresh.Endpoint != "" {
-				nb.Endpoint = fresh.Endpoint
-			}
-			_ = m.repo.Update(bgCtx, nb)
-			_ = m.vols.Update(bgCtx, &volCopy)
+		if !m.recordStart(bgCtx, projectID, name, fresh) {
+			return
+		}
+		// The volume was bound before Start; record only the runtime, so a
+		// volume released meanwhile (Delete) stays released.
+		if fresh.RuntimeID != "" {
+			_ = m.vols.SetRuntimeID(bgCtx, vol.ID, fresh.RuntimeID)
 		}
 	}()
 
@@ -358,26 +344,13 @@ func (m *Manager) Restart(ctx context.Context, projectID, name string) error {
 			_, _ = m.repo.FinishRun(bgCtx, projectID, name, StatusFailed, err.Error())
 			return
 		}
-		if nb, err := m.repo.Get(bgCtx, projectID, name); err == nil && nb != nil {
-			volCopy.Status = VolumeStatusBound
-			if fresh.RuntimeID != "" {
-				nb.RuntimeID = fresh.RuntimeID
-				volCopy.RuntimeID = fresh.RuntimeID
-			}
-			if fresh.Token != "" {
-				nb.Token = fresh.Token
-			}
-			if fresh.Endpoint != "" {
-				nb.Endpoint = fresh.Endpoint
-			}
-			if fresh.WorkDir != "" {
-				nb.WorkDir = fresh.WorkDir
-			}
-			if fresh.PID != 0 {
-				nb.PID = fresh.PID
-			}
-			_ = m.repo.Update(bgCtx, nb)
-			_ = m.vols.Update(bgCtx, &volCopy)
+		if !m.recordStart(bgCtx, projectID, name, fresh) {
+			return
+		}
+		// The volume was bound before Start; record only the runtime, so a
+		// volume released meanwhile (Delete) stays released.
+		if fresh.RuntimeID != "" {
+			_ = m.vols.SetRuntimeID(bgCtx, vol.ID, fresh.RuntimeID)
 		}
 	}()
 	return nil

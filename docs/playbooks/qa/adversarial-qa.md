@@ -1,6 +1,26 @@
 # Adversarial QA Playbook
 
-Read this before doing a pre-release QA pass on Piper. It is not a code
+> Read this when: signing off a feature or fix, or doing a pre-release QA pass.
+> Parent: [components.md#verification](../../architecture/components.md#verification)
+
+## Sign-off criteria
+
+This section is the single home for what "verified" means; other documents
+link here. A feature or fix counts as verified only after a pass of this
+playbook. Unit/e2e tests and one manual smoke test do not satisfy it. A pass
+requires:
+
+- exercising each `runtime.type` (`baremetal`, `docker`, `k8s`) as its own
+  separately configured instance (see [Before you start](#before-you-start)),
+- submitting through the real rendered UI forms, not hand-built API payloads
+  (§1),
+- cross-checking server logs, not trusting API success responses alone (§4),
+- recording findings under `.working/qa/` (see
+  [Recording findings](#recording-findings)).
+
+## What this is
+
+This playbook is for a pre-release QA pass on Piper. It is not a code
 review checklist and it is not "run the test suite and confirm it's green."
 It is a separate, distinct activity: **assume something is broken and try to
 prove it**, working only from what a real user would see (the UI, the API,

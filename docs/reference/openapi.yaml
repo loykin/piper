@@ -2221,7 +2221,7 @@ components:
         (docs/design/mlflow-tracking-adapter.md section 5.1). credential_ref is a
         name reference into /credentials — the credential value itself is
         never included here.
-      required: [id, project_id, name, tracking_uri, credential_ref, enabled, default, export_pipelines, export_notebook_executions, artifact_mode, created_at, updated_at]
+      required: [id, project_id, name, tracking_uri, credential_ref, enabled, default, export_pipelines, artifact_mode, created_at, updated_at]
       properties:
         id: { type: string }
         project_id: { type: string }
@@ -2231,7 +2231,6 @@ components:
         enabled: { type: boolean }
         default: { type: boolean }
         export_pipelines: { type: boolean }
-        export_notebook_executions: { type: boolean }
         experiment_template: { type: string, description: 'Default: "piper/{project_id}/{experiment_or_pipeline}".' }
         artifact_mode: { type: string, enum: [reference], description: "v1 only supports reference; mirror_selected/mirror_all are reserved for a later phase." }
         created_by: { type: string }
@@ -2248,7 +2247,6 @@ components:
         enabled: { type: boolean, default: true }
         default: { type: boolean, default: false, description: "At most one Default=true integration per project." }
         export_pipelines: { type: boolean, default: true }
-        export_notebook_executions: { type: boolean, default: false }
         experiment_template: { type: string }
         artifact_mode: { type: string, enum: [reference], default: reference }
     MlflowIntegrationDetail:

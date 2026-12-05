@@ -17,6 +17,7 @@ import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
 import { InstanceScopedBadge } from './ArtifactStoreConfigSection'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
+import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 
 // ── System Credentials ──────────────────────────────────────────────────────
 // The only editable part of this page now that Artifact Store Config above
@@ -60,10 +61,13 @@ interface StorageCredentialsSectionProps {
   activeCredentialKind: CredentialKind
   backendCredentials: Credential[]
   credentialRef: string
+  /** Error from loading the system credentials list, shown with Retry. */
+  loadError: unknown
+  onRetry: () => void
 }
 
 export function StorageCredentialsSection({
-  backend, activeCredentialKind, backendCredentials, credentialRef,
+  backend, activeCredentialKind, backendCredentials, credentialRef, loadError, onRetry,
 }: StorageCredentialsSectionProps) {
   const createSystemCredential = useCreateSystemCredential()
   const deleteSystemCredential = useDeleteSystemCredential()
@@ -99,6 +103,9 @@ export function StorageCredentialsSection({
         title={<>System {BACKEND_LABELS[backend]} Credentials<InstanceScopedBadge /></>}
         description="Access keys for the artifact store, referenced by name from storage.credentialRef above. Values are write-only."
       >
+        {loadError ? (
+          <QueryErrorNotice message="Failed to load system credentials" error={loadError} onRetry={onRetry} />
+        ) : null}
         {backendCredentials.length > 0 && (
           <div className="space-y-1">
             {backendCredentials.map(c => (

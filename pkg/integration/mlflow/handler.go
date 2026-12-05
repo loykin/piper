@@ -97,15 +97,14 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 // itself — never has a credential value to leak in a response (design doc
 // section 11.1: "list of connections, excluding credentials").
 type integrationRequest struct {
-	Name                     string `json:"name"`
-	TrackingURI              string `json:"tracking_uri"`
-	CredentialRef            string `json:"credential_ref"`
-	Enabled                  bool   `json:"enabled"`
-	Default                  bool   `json:"default"`
-	ExportPipelines          bool   `json:"export_pipelines"`
-	ExportNotebookExecutions bool   `json:"export_notebook_executions"`
-	ExperimentTemplate       string `json:"experiment_template"`
-	ArtifactMode             string `json:"artifact_mode"`
+	Name               string `json:"name"`
+	TrackingURI        string `json:"tracking_uri"`
+	CredentialRef      string `json:"credential_ref"`
+	Enabled            bool   `json:"enabled"`
+	Default            bool   `json:"default"`
+	ExportPipelines    bool   `json:"export_pipelines"`
+	ExperimentTemplate string `json:"experiment_template"`
+	ArtifactMode       string `json:"artifact_mode"`
 }
 
 func (h *Handler) list(c *gin.Context) {
@@ -213,17 +212,16 @@ func (h *Handler) create(c *gin.Context) {
 		return
 	}
 	m := &MLflowIntegration{
-		ID:                       h.deps.GenID(),
-		ProjectID:                projectContext.ID,
-		Name:                     strings.TrimSpace(req.Name),
-		TrackingURI:              req.TrackingURI,
-		CredentialRef:            strings.TrimSpace(req.CredentialRef),
-		Enabled:                  req.Enabled,
-		Default:                  req.Default,
-		ExportPipelines:          req.ExportPipelines,
-		ExportNotebookExecutions: req.ExportNotebookExecutions,
-		ExperimentTemplate:       req.ExperimentTemplate,
-		ArtifactMode:             req.ArtifactMode,
+		ID:                 h.deps.GenID(),
+		ProjectID:          projectContext.ID,
+		Name:               strings.TrimSpace(req.Name),
+		TrackingURI:        req.TrackingURI,
+		CredentialRef:      strings.TrimSpace(req.CredentialRef),
+		Enabled:            req.Enabled,
+		Default:            req.Default,
+		ExportPipelines:    req.ExportPipelines,
+		ExperimentTemplate: req.ExperimentTemplate,
+		ArtifactMode:       req.ArtifactMode,
 	}
 	if identity, ok := security.IdentityFromContext(c.Request.Context()); ok {
 		m.CreatedBy = identity.ID
@@ -259,18 +257,17 @@ func (h *Handler) update(c *gin.Context) {
 		return
 	}
 	updated := &MLflowIntegration{
-		ID:                       id,
-		ProjectID:                projectContext.ID,
-		Name:                     strings.TrimSpace(req.Name),
-		TrackingURI:              req.TrackingURI,
-		CredentialRef:            strings.TrimSpace(req.CredentialRef),
-		Enabled:                  req.Enabled,
-		Default:                  req.Default,
-		ExportPipelines:          req.ExportPipelines,
-		ExportNotebookExecutions: req.ExportNotebookExecutions,
-		ExperimentTemplate:       req.ExperimentTemplate,
-		ArtifactMode:             req.ArtifactMode,
-		CreatedBy:                existing.CreatedBy,
+		ID:                 id,
+		ProjectID:          projectContext.ID,
+		Name:               strings.TrimSpace(req.Name),
+		TrackingURI:        req.TrackingURI,
+		CredentialRef:      strings.TrimSpace(req.CredentialRef),
+		Enabled:            req.Enabled,
+		Default:            req.Default,
+		ExportPipelines:    req.ExportPipelines,
+		ExperimentTemplate: req.ExperimentTemplate,
+		ArtifactMode:       req.ArtifactMode,
+		CreatedBy:          existing.CreatedBy,
 	}
 	if updated.ArtifactMode == "" {
 		updated.ArtifactMode = string(ArtifactModeReference)

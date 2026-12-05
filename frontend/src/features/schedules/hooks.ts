@@ -10,7 +10,6 @@ export const scheduleKeys = {
   list: (projectId: string) => ['schedules', projectId, 'list'] as const,
   listPaged: (projectId: string, limit: number, offset: number) => ['schedules', projectId, 'list', limit, offset] as const,
   one: (projectId: string, id: string) => ['schedules', projectId, id] as const,
-  runs: (projectId: string, id: string) => ['schedules', projectId, id, 'runs'] as const,
 }
 
 export function useSchedules() {
@@ -40,16 +39,6 @@ export function useSchedule(id: string) {
   return useQuery({
     queryKey: scheduleKeys.one(projectId, id),
     queryFn: () => api.getSchedule(projectId, id),
-    enabled: !!projectId && !!id,
-    ...backgroundPolling(5000),
-  })
-}
-
-export function useScheduleRuns(id: string) {
-  const projectId = useProjectId()
-  return useQuery({
-    queryKey: scheduleKeys.runs(projectId, id),
-    queryFn: () => api.listScheduleRuns(projectId, id),
     enabled: !!projectId && !!id,
     ...backgroundPolling(5000),
   })

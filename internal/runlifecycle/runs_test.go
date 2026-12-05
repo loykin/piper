@@ -1,0 +1,111 @@
+package runlifecycle
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/loykin/piper/internal/queue"
+	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/pkg/credential"
+	"github.com/loykin/piper/pkg/pipeline/run"
+	"github.com/loykin/piper/pkg/project"
+)
+
+// failNthCreateRunRepo fails the n-th Create call (1-based) and delegates
+// everything else to the real repository.
+type failNthCreateRunRepo struct {
+	run.Repository
+	n     int
+	calls int
+}
+
+func (r *failNthCreateRunRepo) Create(ctx context.Context, rr *run.Run) error {
+	r.calls++
+	if r.calls == r.n {
+		return errors.New("create failed")
+	}
+	return r.Repository.Create(ctx, rr)
+}
+
+// TestStartSweepCancelsStartedTrialsThroughQueue: when a later trial fails to
+// start, the trials already started are canceled in the queue (no longer
+// tracked, steps canceled) and their run rows end canceled.
+func TestStartSweepCancelsStartedTrialsThroughQueue(t *testing.T) {
+	ctx := context.Background()
+	repos, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = repos.Close() })
+	if err := repos.Project.Create(ctx, &project.Project{ID: "project-a", Name: "project-a"}); err != nil {
+		t.Fatalf("Project.Create: %v", err)
+	}
+	creds, err := credential.NewStore(repos.Credential, "pbkdf2:test")
+	if err != nil {
+		t.Fatalf("credential.NewStore: %v", err)
+	}
+	q := queue.NewQueue(ctx, repos.Run, repos.Step)
+	t.Cleanup(func() { _ = q.Close(context.Background()) })
+
+	runRepo := &failNthCreateRunRepo{Repository: repos.Run, n: 3}
+	m := New(Deps{
+		RunRepo:     runRepo,
+		StepRepo:    repos.Step,
+		Queue:       q,
+		Credentials: creds,
+		OutputDir:   t.TempDir(),
+	})
+
+	yaml := `apiVersion: piper/v1
+kind: Pipeline
+metadata:
+  name: sweep
+spec:
+  steps:
+    - name: train
+      run:
+        command: ["echo", "hi"]
+`
+	_, err = m.StartSweep(ctx, "project-a", run.SweepRequest{
+		YAML: yaml,
+		Runs: []run.SweepTrial{{Params: map[string]any{"lr": 1}}, {Params: map[string]any{"lr": 2}}, {Params: map[string]any{"lr": 3}}},
+	})
+	if err == nil {
+		t.Fatal("StartSweep: expected error from failing trial")
+	}
+
+	runs, err := repos.Run.List(ctx, "project-a", run.RunFilter{})
+	if err != nil {
+		t.Fatalf("Run.List: %v", err)
+	}
+	if len(runs) != 2 {
+		t.Fatalf("expected 2 started trials, got %d", len(runs))
+	}
+	for _, r := range runs {
+		if q.IsTracking(r.ID) {
+			t.Fatalf("run %s still tracked by the queue", r.ID)
+		}
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			got, err := repos.Run.Get(ctx, "project-a", r.ID)
+			if err == nil && got != nil && got.Status == run.StatusCanceled {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("run %s did not end canceled: %+v err=%v", r.ID, got, err)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		steps, err := repos.Step.List(ctx, "project-a", r.ID)
+		if err != nil {
+			t.Fatalf("Step.List: %v", err)
+		}
+		for _, s := range steps {
+			if s.Status != "canceled" {
+				t.Fatalf("run %s step %s status = %q, want canceled", r.ID, s.StepName, s.Status)
+			}
+		}
+	}
+}

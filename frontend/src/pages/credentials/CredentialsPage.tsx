@@ -17,9 +17,9 @@ import type { Credential, CredentialKind } from '@/features/credentials/types'
 import { useProjectId } from '@/features/projects/context'
 import TestCredentialDialog from '@/features/credentials/components/TestCredentialDialog'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
+import { MutationErrors } from '@/shared/components/MutationErrors'
 import { RowActions } from '@/shared/components/RowActions'
 import { CredentialDetailPanel } from '@/features/credentials/components/CredentialDetailPanel'
-import { errorMessage } from '@/lib/format'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { CreateButton } from '@/shared/components/CreateButton'
@@ -49,7 +49,6 @@ function CredentialsPageInner() {
   const [testTarget, setTestTarget] = useState<Credential | null>(null)
   const deleteTarget = useDeleteTarget<Credential>()
   const { requestDelete } = deleteTarget
-  const [actionError, setActionError] = useState('')
 
   // Filters only the current page — neither the kind nor name filter is
   // server-side yet, so switching them can show fewer rows than this page's
@@ -64,13 +63,8 @@ function CredentialsPageInner() {
   }, [data, kindFilter, nameFilter])
 
   // Enable/disable is reversible, so it runs without a confirmation.
-  const toggle = useCallback(async (credential: Credential) => {
-    setActionError('')
-    try {
-      await patchCredential.mutateAsync({ name: credential.name, patch: { enabled: credential.disabled } })
-    } catch (err) {
-      setActionError(errorMessage(err))
-    }
+  const toggle = useCallback((credential: Credential) => {
+    patchCredential.mutate({ name: credential.name, patch: { enabled: credential.disabled } })
   }, [patchCredential])
 
   const columns = useMemo<DataGridColumnDef<Credential>[]>(() => [
@@ -96,7 +90,7 @@ function CredentialsPageInner() {
           <IconButton
             icon={<Power />}
             label={row.original.disabled ? 'Enable' : 'Disable'}
-            onClick={e => { e.stopPropagation(); void toggle(row.original) }}
+            onClick={e => { e.stopPropagation(); toggle(row.original) }}
             className={row.original.disabled ? 'text-primary hover:bg-primary/10' : 'text-muted-foreground hover:bg-muted'}
           />
           <IconButton
@@ -134,7 +128,7 @@ function CredentialsPageInner() {
               </div>
               <Select
                 items={[
-                  { value: 'all', label: 'All kinds' },
+                  { value: 'all', label: 'All Kinds' },
                   { value: 'generic', label: 'Generic' },
                   { value: 'git', label: 'Git' },
                   { value: 'slack', label: 'Slack' },
@@ -147,7 +141,7 @@ function CredentialsPageInner() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All kinds</SelectItem>
+                  <SelectItem value="all">All Kinds</SelectItem>
                   <SelectItem value="generic">Generic</SelectItem>
                   <SelectItem value="git">Git</SelectItem>
                   <SelectItem value="slack">Slack</SelectItem>
@@ -157,7 +151,7 @@ function CredentialsPageInner() {
             </>
           }
           toolbarRight={<CreateButton noun="Credential" to={`/projects/${projectId}/credentials/new`} />}
-          notice={(credentialsQuery.isError || actionError) && (
+          notice={(credentialsQuery.isError || patchCredential.isError) && (
             <>
               {credentialsQuery.isError && (
                 <QueryErrorNotice
@@ -166,7 +160,7 @@ function CredentialsPageInner() {
                   onRetry={() => void credentialsQuery.refetch()}
                 />
               )}
-              {actionError && <p className="text-sm text-destructive">{actionError}</p>}
+              <MutationErrors of={[patchCredential]} />
             </>
           )}
         >
@@ -182,7 +176,7 @@ function CredentialsPageInner() {
                 name={credential.name}
                 onTest={setTestTarget}
                 onRotate={rotate}
-                onToggle={c => void toggle(c)}
+                onToggle={toggle}
                 onDelete={deleteTarget.requestDelete}
               />,
               { size: 480 },

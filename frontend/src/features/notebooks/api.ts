@@ -4,7 +4,7 @@ export type {
 } from './types'
 
 import type { NotebookServer, NotebookVolume, NotebookHistory } from './types'
-import { projectApi, type Paged } from '@/lib/api'
+import { ApiError, projectApi, type Paged } from '@/lib/api'
 
 export async function listNotebooks(projectId: string): Promise<NotebookServer[]> {
   return projectApi(projectId).getList<NotebookServer>('/notebooks')
@@ -67,9 +67,13 @@ export type VolumeFilesResult = {
   files: string[]
   truncated: boolean
   state: 'ready' | 'transitioning' | 'unavailable'
-  retryAfterMs: number
 }
 
+/**
+ * Lists a volume's files. A 503 (volume transitioning) and a 409 (volume
+ * unavailable) are expected states, not errors; any other failure — and a
+ * body that isn't a JSON array — throws.
+ */
 export async function listVolumeFiles(
   projectId: string,
   volumeId: string,
@@ -78,25 +82,14 @@ export async function listVolumeFiles(
   const path = ext
     ? `/notebook-volumes/${encodeURIComponent(volumeId)}/files?ext=${encodeURIComponent(ext)}`
     : `/notebook-volumes/${encodeURIComponent(volumeId)}/files`
-
-  const url = `/api/projects/${encodeURIComponent(projectId)}${path}`
-  const res = await fetch(url)
-
-  if (res.status === 503) {
-    const retryAfter = parseInt(res.headers.get('Retry-After') ?? '2', 10)
-    return { files: [], truncated: false, state: 'transitioning', retryAfterMs: retryAfter * 1000 }
+  try {
+    const { items, headers } = await projectApi(projectId).getListWithHeaders<string>(path)
+    return { files: items, truncated: headers.get('X-Piper-Files-Truncated') === 'true', state: 'ready' }
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 503) return { files: [], truncated: false, state: 'transitioning' }
+    if (err instanceof ApiError && err.status === 409) return { files: [], truncated: false, state: 'unavailable' }
+    throw err
   }
-  if (res.status === 409) {
-    return { files: [], truncated: false, state: 'unavailable', retryAfterMs: 0 }
-  }
-  if (!res.ok) {
-    return { files: [], truncated: false, state: 'unavailable', retryAfterMs: 0 }
-  }
-
-  const data: unknown = await res.json()
-  const files = Array.isArray(data) ? (data as string[]) : []
-  const truncated = res.headers.get('X-Piper-Files-Truncated') === 'true'
-  return { files, truncated, state: 'ready', retryAfterMs: 0 }
 }
 
 export async function purgeNotebookVolume(projectId: string, id: string): Promise<void> {

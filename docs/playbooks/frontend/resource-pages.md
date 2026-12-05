@@ -1,6 +1,7 @@
 # Resource Pages
 
 > Read this when: building or changing a list page, detail panel, tabbed page, or confirm dialog.
+> Parent: [components.md#ui](../../architecture/components.md#ui)
 
 ## Page conventions
 
@@ -30,7 +31,9 @@ documented domain constraint requires an exception:
    row must call `event.stopPropagation()` so they do not also open the detail
    panel.
 8. Confirm with `shared/components/ConfirmDialog` — never assemble
-   `AlertDialog` parts or call `window.confirm` (both are lint errors). See
+   `AlertDialog` parts or call `confirm` (both are lint errors; browser
+   dialogs `alert`/`confirm`/`prompt` are rejected whether called bare or
+   through `window.`, `globalThis.` or `self.`). See
    [Resource UI Rules](#resource-ui-rules) below for which actions confirm and how the copy reads.
    Back the pending target with `shared/hooks/useDeleteTarget.ts` (one target)
    or `useConfirmAction.ts` (several verbs on one view) instead of a
@@ -59,15 +62,15 @@ documented domain constraint requires an exception:
    notice={
      <>
        {query.isError && <QueryErrorNotice ... />}
-       {actionError && <p>{actionError}</p>}
+       <MutationErrors of={[toggle, rerun]} />
      </>
    }
 
    // ✓ correct — notice is false outright when neither condition applies
-   notice={(query.isError || actionError) && (
+   notice={(query.isError || hasMutationError([toggle, rerun])) && (
      <>
        {query.isError && <QueryErrorNotice ... />}
-       {actionError && <p>{actionError}</p>}
+       <MutationErrors of={[toggle, rerun]} />
      </>
    )}
    ```
@@ -81,9 +84,7 @@ documented domain constraint requires an exception:
 
 11. Every list page's `toolbarLeft` opens with a text search box built from
     `@loykin/filter-input`'s `FilterInput` (`type: 'text'`), not a raw
-    `<Input>` — the raw `<Input>` search box that predates this rule had no
-    real precedent anywhere else in the app; `FilterInput` is the sanctioned
-    component now. Wrap it in a fixed-width `<div>` (`w-48`/`w-52`) since it
+    `<Input>`. Wrap it in a fixed-width `<div>` (`w-48`/`w-52`) since it
     fills its container:
     ```tsx
     const [nameFilter, setNameFilter] = useState('')
@@ -101,17 +102,17 @@ documented domain constraint requires an exception:
       }
     >
     ```
-    On a paginated list, this only filters the current page — the same
-    accepted trade-off as `CredentialsPage`'s `kind` filter (documented
-    inline there) — since these endpoints don't support server-side
-    substring search yet. Pass `useTextFilter` the query's own array
+    Where the list endpoint supports a server-side name filter (Experiments'
+    `name`, the Templates list), pass the filter to the query instead.
+    Otherwise `useTextFilter` filters only the current page — the same
+    accepted trade-off as `CredentialsPage`'s `kind` filter. Pass `useTextFilter` the query's own array
     (`query.data?.items`), not a `?? []`-derived local — the latter is a fresh
     array every render and defeats memoization.
     `FilterInput`'s own `inputClassName`/`classNames.control` cannot reliably
     override the package's base `.fi-control` styles (padding, height, etc.)
-    due to CSS import-order — see
-    `/Users/loykin/Project/basekit/packages/filter-input/ISSUES.md` for the
-    full writeup. Don't fight this with utility class overrides.
+    because the package's stylesheet wins the CSS import order (a known
+    `@loykin/filter-input` issue). Don't fight this with utility class
+    overrides.
 
 ## Resource UI Rules
 
@@ -121,18 +122,18 @@ is carried by a shared component, so following it is the default:
 | Concern | Rule | Carried by |
 |---|---|---|
 | Create button | `toolbarRight`, "+ New {Noun}" (e.g. "New Rule"). A resource that is started rather than just created uses its verb: "Deploy Service", "Launch Notebook". | `shared/components/CreateButton` |
-| Which actions confirm | Irreversible or interrupting actions confirm: Delete, Remove, Stop, Cancel, Purge. Reversible ones run immediately: Enable/Disable, Start, Restart, Rerun, Approve/Deny. | `ConfirmVerb` in `ConfirmDialog` |
+| Which actions confirm | Irreversible or interrupting actions confirm: Delete, Remove, Stop, Cancel, Purge. Reversible ones run immediately: Enable/Disable, Start, Restart, Rerun, Approve/Deny. | `ConfirmVerb` (`lib/copy.ts`), used by `ConfirmDialog` |
 | Confirm copy | Title "{Verb} this {noun}?", button "{Verb} {noun}" → "{Verbing}…" while pending, Cancel button ("Back" for the verb Cancel). The description names the specific target. | `ConfirmDialog` (`verb`, `noun`, `description`) |
 | Failed confirmed action | The dialog stays open and shows the error (`error` prop). Never close it before the mutation settles. | `useDeleteTarget` / `useConfirmAction` `.confirm()` |
-| Failed unconfirmed action | Shown in the page `notice` or at the top of the panel — never swallowed, never `alert()`. Empty `catch {}` and `alert` are lint errors. | `shared/components/MutationErrors` |
-| Detail panel data | The panel receives the resource **id** (or name) and reads it through a query — never the row object. The row is a snapshot; a panel holding it shows stale state after any action and computes the next action from old values (the alert-rule toggle bug). Without a single-item endpoint, find the item in the full-list hook (`useMembers`, `useUsers`, `useNotebookVolumes`). Immutable history entries are the only exception. | `PanelPlaceholder` for loading / gone |
+| Failed unconfirmed action | Shown in the page `notice` or at the top of the panel — never swallowed, never `alert()`. Empty `catch {}` and browser dialogs (`alert`, `confirm`, `prompt`, bare or via `window.`/`globalThis.`/`self.`) are lint errors. | `shared/components/MutationErrors` |
+| Detail panel data | The panel receives the resource **id** (or name) and reads it through a query — never the row object. The row is a snapshot; a panel holding it shows stale state after any action and computes the next action from old values. Without a single-item endpoint, find the item in the full-list hook (`useMembers`, `useUsers`, `useNotebookVolumes`). Immutable history entries are the only exception. | `PanelPlaceholder` for loading / gone |
 | After an action in a panel | The panel stays open and refreshes itself. It closes only when the resource is gone (delete, purge, and a service stop, which moves it to history) — the page closes it in the confirm handler after success, not before the dialog opens. | `useSidePanel().close()` in `onConfirm` |
-| Loading / missing / failed | Panels render `PanelPlaceholder query={…}`, pages `PageState query={…}`. Only a 404 says "Not Found"; any other error says "Failed to Load" with Retry (a 500 used to tell the user the resource had been deleted). | `shared/queryState.ts` `resourceState` |
-| Status colors | Every backend status string maps to a tone in `shared/status.ts`; an unlisted one renders neutral grey, so `status.test.ts` lists the backend's statuses and fails on a gap. Settings pages show status with `StatusBadge` and load errors with `QueryErrorNotice`, like list pages. | `StatusBadge`, `QueryErrorNotice` |
+| Loading / missing / failed | Panels render `PanelPlaceholder query={…}`, pages `PageState query={…}`. Only a 404 says "Not Found"; any other error says "Failed to Load" with Retry, so a server error never reads as "deleted". | `shared/queryState.ts` `resourceState` |
+| Status colors | Every backend status string (including storage's `unavailable` → danger) maps to a tone in `shared/status.ts`, the only status→color map; an unlisted one renders neutral grey, so `status.test.ts` lists the backend's statuses and fails on a gap. Settings pages (including Storage) show status with `StatusBadge` and load errors with `QueryErrorNotice`, like list pages. | `StatusBadge`, `QueryErrorNotice` |
 | Panel chrome | Actions are `IconButton`s, then the shared close button. | `PanelCloseButton` |
 | Select labels | When an option's label differs from its value (`admin` → "Admin"), pass the options as the Select's `items` too — Base UI's trigger otherwise shows the raw value after a choice. Shared option lists live with their type (`PROJECT_ROLE_ITEMS`). | — |
-| Popups inside a panel | `@loykin/side-panel` closes on any click outside the panel element, and popups render in a portal outside it. Dialogs are exempt through the `data-state="open"` marker our `DialogContent`/`AlertDialogContent` add; wrap a `Select`/`DropdownMenu`/`Popover`'s content in `PanelGuard`, or choosing an option closes the panel. | `PanelGuard` from `@loykin/side-panel` — a workaround until the library fix in basekit `packages/side-panel/ISSUES.md` lands |
-| Copy style | Labels, buttons, titles, panel eyebrows, and pending labels ("Signing In…") are Title Case, and an ellipsis is the single character "…" ("Cron Expression", "Deploy to Schedule"); descriptions, help text, messages, and questions are sentence case. Identifiers (`access_key_id`) and acronyms stay as written. | `lib/copy.ts` `titleCase`; `test/copy.test.ts` fails on a violation |
+| Popups inside a panel | `@loykin/side-panel` closes on any click outside the panel element, and popups render in a portal outside it. Dialogs are exempt through the `data-state="open"` marker our `DialogContent`/`AlertDialogContent` add; wrap a `Select`/`DropdownMenu`/`Popover`'s content in `PanelGuard`, or choosing an option closes the panel. | `PanelGuard` from `@loykin/side-panel` — a workaround until the library itself ignores clicks inside portaled popups |
+| Copy style | Labels, buttons, titles, panel eyebrows, and pending labels ("Signing In…") are Title Case, and an ellipsis is the single character "…" ("Cron Expression", "Deploy to Schedule"); descriptions, help text, messages, and questions are sentence case. Identifiers (`access_key_id`) and acronyms stay as written. | `lib/copy.ts` `titleCase`; `test/copy.test.ts` checks `label`/`title`/`submitLabel`/`eyebrow` attributes and inline text of `Button`, `Label`, dialog titles and headings — other strings (sidebar items, Select items, table headers) are not checked |
 | Empty list | `emptyMessage` "No {plural} yet." The create button is already in the toolbar, so no call to action; use `emptyContent` only for a hint the user can't infer. | — |
 
 Rule 5 has no standing exception for "the row only has a few columns" or
@@ -148,8 +149,9 @@ Reference implementations:
 - List + SidePanel: `pages/pipelines/PipelinesListPage.tsx`,
   `pages/notebooks/NotebooksPage.tsx`, `pages/system/UsersPage.tsx`,
   `pages/credentials/CredentialsPage.tsx`, `pages/notebooks/NotebookVolumesPage.tsx`,
-  `pages/serving/ServingHistoryPage.tsx`, `pages/system/StoragePage.tsx`
-  (Uploaded Objects)
+  `pages/serving/ServingHistoryPage.tsx`,
+  `features/storage/components/UploadedObjectsSection.tsx` (the Objects tab
+  of the Storage page)
 - Dedicated create page: `pages/credentials/CredentialCreatePage.tsx`,
   `pages/system/UserCreatePage.tsx`
 - Detail panel: `features/pipelines/components/PipelineDetailPanel.tsx`,
@@ -163,7 +165,7 @@ Reference implementations:
 A page with multiple independent resource areas uses `DataBodyTemplate.Tab`,
 one per area, as direct children of the `DataBodyTemplate` root — never
 nested inside `Body`, `Group`, or another layout mode. Reference:
-`pages/system/StoragePage.tsx` (Configuration / Objects tabs).
+`pages/system/StoragePage.tsx` (Objects / Configuration tabs).
 
 - **Bind the active tab to a URL search param**, not bare `useState`. Left
   uncontrolled, `DataBodyTemplate` defaults to internal state that resets to
@@ -208,7 +210,12 @@ Columns passed to `<DataGrid>` should be memoized with `useMemo` when they captu
 Every list page uses **server-side pagination with `DataGridPaginationBar`** —
 this is the DesignKit `managed-table` contract's only sanctioned pagination
 component; `DataGridPaginationCompact` client-side paging is not an
-alternative, even for small collections. `pages/pipelines/HistoryPage.tsx` /
+alternative, even for small collections. One exception: a bounded child list
+inside a detail view, where the view already needs the full set (a run's
+steps in `features/runs/components/StepList.tsx`), may page on the client
+with `DataGridPaginationCompact`. Anything that grows over time pages on the
+server — a schedule's runs on the schedule detail page and panel use
+`useRunsPaged`. `pages/pipelines/HistoryPage.tsx` /
 `features/runs/{api,hooks}.ts` (`useRunsPaged`) is the reference
 implementation — copy its shape for a new list page:
 

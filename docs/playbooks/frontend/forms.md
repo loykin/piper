@@ -1,13 +1,13 @@
 # Forms
 
 > Read this when: building a create/edit form or a submitting dialog.
+> Parent: [components.md#ui](../../architecture/components.md#ui)
 
 - Validated create/edit forms with multiple fields use React Hook Form with a
   Zod schema and `zodResolver`.
 - Never name a form field `root` (lint error). React Hook Form reserves
   `errors.root` for form-level errors and clears it before deciding a submit
-  is valid, so a failed check on a `root` field submits empty values — the
-  pipeline source setup crashed this way. Use a descriptive name
+  is valid, so a failed check on a `root` field submits empty values. Use a descriptive name
   (`sourceRoot`).
 - Render controls from `@/components/ui/` or public DesignKit exports.
 - The form lives on a routed page composed with `DataBodyTemplate`.
@@ -21,12 +21,15 @@
   and user-visible submission errors.
 - End the form with `shared/components/FormSubmitBar` (`verb`, `noun`,
   `pending`, `error`, `onCancel`) — never `FormActions` directly (lint
-  error): its status line is muted text, so a server error there read as a
+  error): its status line is muted text, so a server error there reads as a
   neutral note. A dialog that submits uses `DialogSubmitFooter` the same way.
 - A create page takes its title and last breadcrumb from
   `createCopy(noun, verb)` — the same call the list's `CreateButton` uses —
   so the button, title, breadcrumb, and submit ("New Schedule" → "Create
-  Schedule") always agree. `page-conventions.spec.ts` checks each flow.
+  Schedule") always agree. `e2e/page-conventions.spec.ts` checks the project
+  create flows it lists (credentials, alert rules, schedules, experiments,
+  serving, notebooks, MLflow integrations); add a new flow there. Users,
+  members, projects and templates are not covered yet.
 - A page or form that loads its resource first (detail, edit, rotate,
   deploy-from-template) renders `shared/components/PageState` until the data
   is there: loading, **not found only for a 404**, otherwise "Failed to

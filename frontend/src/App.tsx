@@ -310,7 +310,7 @@ function AppSidebar() {
                     onCheckedChange={toggleDark}
                   >
                     {isDark ? <Moon className="mr-2 h-4 w-4" /> : <Sun className="mr-2 h-4 w-4" />}
-                    Dark mode
+                    Dark Mode
                   </DropdownMenuCheckboxItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
@@ -320,13 +320,13 @@ function AppSidebar() {
                     }}
                   >
                     <LogOut className="mr-2 h-4 w-4" />
-                    Sign out
+                    Sign Out
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             ) : capabilities?.authentication && capabilities.login_mode !== '' ? (
               <SidebarMenuButton onClick={() => navigate('/login')}>
-                Sign in
+                Sign In
               </SidebarMenuButton>
             ) : null}
           </SidebarMenuItem>
@@ -462,7 +462,7 @@ function NotFoundPage({ homeTo }: { homeTo: string }) {
       <p className="max-w-sm text-sm text-muted-foreground">
         The page you requested doesn't exist or may have been moved.
       </p>
-      <Link to={homeTo} className={buttonVariants({ size: 'sm', className: 'mt-2' })}>Go back</Link>
+      <Link to={homeTo} className={buttonVariants({ size: 'sm', className: 'mt-2' })}>Go Back</Link>
     </div>
   )
 }

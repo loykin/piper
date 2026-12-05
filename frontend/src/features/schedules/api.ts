@@ -1,7 +1,6 @@
 // schedules feature API
 export type { Schedule, CreateScheduleOptions, DeployTemplateRequest } from './types'
 
-import type { Run } from '@/features/runs/api'
 import type { Schedule, CreateScheduleOptions, DeployTemplateRequest } from './types'
 import { projectApi, type Paged } from '@/lib/api'
 
@@ -17,10 +16,6 @@ export async function listSchedulesPaged(projectId: string, limit: number, offse
 
 export async function getSchedule(projectId: string, id: string): Promise<Schedule> {
   return projectApi(projectId).get<Schedule>(`/schedules/${encodeURIComponent(id)}`)
-}
-
-export async function listScheduleRuns(projectId: string, scheduleId: string): Promise<Run[]> {
-  return projectApi(projectId).getList<Run>(`/schedules/${encodeURIComponent(scheduleId)}/runs`)
 }
 
 export async function createSchedule(

@@ -1,6 +1,6 @@
 # Pipeline Execution Model — Simple Core, Convenience Through Templates
 
-Status: implemented (2026-10-17) — core reduction, editor templates, pip/uv presets, environment defaults.
+> Status: Implemented (2026-10-17) — core reduction, editor templates, pip/uv presets, environment defaults. Where this design and the code differ, the code and the [pipelines playbook](../playbooks/backend/pipelines.md) win. Not implemented: the `notebook` artifact viewer hint (§6). The editor's uv preset text differs from §5; the editor templates in `frontend/src/features/pipelines/editorModel.ts` are authoritative.
 
 ## 1. Problem
 
@@ -48,14 +48,10 @@ For one step, this is all the core does.
 3. **Execution**: run each command in `run.prepare` in order, then `run.command`.
 4. **Collection**: upload `outputs` and report logs and status.
 
-The environment variables given to a step are the whole contract.
-
-| Variable | Meaning | Status |
-|---|---|---|
-| `PIPER_SCRIPT_PATH` | Absolute path of the `run.path` entry file | Exists (command steps) |
-| `PIPER_INPUT_DIR` / `PIPER_OUTPUT_DIR` | Input/output directories | Exists |
-| `PIPER_PARAM_<name>` | Parameter value (string) | Exists (command steps) |
-| `PIPER_PARAMS_FILE` | YAML file with all parameters (types preserved) | **New** |
+The environment variables given to a step are the whole contract. The list
+is kept in one place, the [step contract in the pipelines playbook](../playbooks/backend/pipelines.md#step-contract).
+This design added `PIPER_PARAMS_FILE` (a YAML file with all parameters,
+types preserved) to the variables that already existed.
 
 ### Removed from the core
 
@@ -158,8 +154,8 @@ Use real-world conditions: a non-root `jupyter/*` image and a configured `worklo
 
 ## 10. Order
 
-1. ~~Critical: snapshot fetch token (QA-1), task.json permissions (QA-2)~~ done (2026-10-17)
+1. ~~Critical: snapshot fetch token, task.json permissions~~ done (2026-10-17)
 2. ~~Reduce the core execution model + add `PIPER_PARAMS_FILE`~~ done
 3. ~~Editor: palette template expansion, Prepare field, pip/uv presets (adding files to deps), image/namespace defaults~~ done
 4. ~~Golden-path e2e~~ done — `make test-golden-e2e` (`test/e2e/golden_path_e2e_test.go`), CI `golden-e2e` and `k8s-e2e` jobs
-5. Later, separately: single YAML handling path (QA-5, QA-6), duplicate and default cleanup (QA-7, QA-9, QA-11)
+5. Later, separately: a single YAML handling path, and cleanup of duplicated logic and defaults

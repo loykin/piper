@@ -2,6 +2,7 @@
 
 > Read this when: starting any task, delegating work, or deciding whether a
 > change is done.
+> Parent: [architecture/README.md](../architecture/README.md)
 
 ## Working mode: coordinator and implementers
 
@@ -21,19 +22,43 @@ long work.
   before it starts and the merge-base after. Bring the result back by
   cherry-pick, and rebuild generated artifacts from the merged source.
 - Commits and pushes happen only when the user asks.
+- The coordinator starts from the
+  [architecture README](../architecture/README.md) and works at its L0–L1
+  levels; implementers work from the node and leaves their brief names.
+
+## Design before implementation
+
+For work that needs a design doc ([criteria](../design/README.md#when-a-design-doc-is-required)):
+
+1. The coordinator writes or reviews the design doc against
+   [components.md](../architecture/components.md), the
+   [principles](../architecture/overview.md#1-principles-and-sources) and the
+   [ADRs](../decisions/README.md) before briefing anyone.
+2. Every implementer brief links the design doc.
+3. If implementation changes an owner or a contract, components.md and the
+   affected playbooks change in the same change, and the design doc keeps
+   only status and rationale ([design/README.md](../design/README.md)).
+
+## Implementer brief
+
+Each brief names:
+
+- [ ] Files or area, and which files are off limits (another implementer's).
+- [ ] The design doc, if there is one.
+- [ ] The L1 node(s) in [components.md](../architecture/components.md) and
+      the state it may write there.
+- [ ] Contracts touched ([components.md#contracts](../architecture/components.md#contracts)).
+- [ ] The playbooks (L2 leaves) it must follow.
+- [ ] What done looks like: behavior, tests to add, suites to run
+      ([backend](backend/testing.md), [frontend](frontend/testing.md)).
 
 ## Before signing off
 
 A feature or fix counts as verified only after the
-[adversarial QA playbook](qa/adversarial-qa.md). Unit/e2e tests and one manual
-smoke test do not satisfy it. The playbook requires:
-
-- exercising each `runtime.type` (`baremetal`, `docker`, `k8s`) as its own
-  separately configured instance,
-- submitting through the real rendered UI forms, not hand-built API payloads,
-- cross-checking server logs, not trusting API success responses alone.
-
-Write QA notes under `.working/qa/`; see [docs/README.md](../README.md) rule 5.
+[adversarial QA playbook](qa/adversarial-qa.md); its
+[sign-off criteria](qa/adversarial-qa.md#sign-off-criteria) are the
+definition. Working notes go under `.working/`; see
+[docs/README.md](../README.md) rule 5.
 
 ## Cross-role integration review
 

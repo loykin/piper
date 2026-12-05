@@ -1,6 +1,7 @@
 # Frontend Testing
 
 > Read this when: adding tests or deciding which suites to run.
+> Parent: [components.md#verification](../../architecture/components.md#verification)
 
 - Unit: `pnpm test` (vitest, `src/**/*.test.ts` and `test/**/*.test.ts`,
   node environment). `test/` holds checks that read the source tree, such as

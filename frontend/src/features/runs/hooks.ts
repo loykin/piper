@@ -104,6 +104,16 @@ export function useStepArtifacts(runId: string, stepId: string | null, live: boo
   return query
 }
 
+/** A finished run's artifacts, step by step — for pickers such as the serving deploy form. */
+export function useRunArtifacts(runId: string) {
+  const projectId = useProjectId()
+  return useQuery({
+    queryKey: runKeys.artifacts(projectId, runId),
+    queryFn: () => api.listArtifacts(projectId, runId),
+    enabled: !!projectId && !!runId,
+  })
+}
+
 export function useRunMetrics(runId: string) {
   const projectId = useProjectId()
   return useQuery({

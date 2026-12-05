@@ -20,9 +20,12 @@ not need a full platform such as Kubeflow.
 - Long-running model service deployment
 - Local or S3-compatible artifact storage
 - Project membership, local users, and credential management
-- Experimental Home/Member tunnel primitives (the production Home listener,
-  project routing, delegated authorization, and federation recovery flow are
-  not wired into the server yet)
+- Experimental Home/Member federation: with `deployment.mode: home` and
+  `home.tunnel_addr`, the server accepts enrolled Member tunnels and routes
+  mapped projects' run requests to them; `deployment.mode: member` dials a
+  Home outbound and serves no HTTP/UI (see the `deployment:`/`home:` examples
+  in [`config/piper.yaml`](config/piper.yaml)). It has no design document in
+  this repository and may change or be removed
 - An embeddable Go API
 
 Piper is not a feature store, distributed training framework, Kubernetes
@@ -131,8 +134,8 @@ HTTP API and embedded UI only.
 Pipeline subprocesses, containers, and Kubernetes workload Pods do not open
 their own control-plane connection back to the server. Artifact storage is
 the exception: a workload may access the configured artifact endpoint
-directly (`storage.url`, or Piper's own `/store` endpoint via
-`runtime.workload_url` when the built-in file store is used).
+directly (`storage.url`, or Piper's own `/store` endpoint when the built-in
+file store is used; see [Artifact storage](#artifact-storage)).
 
 ## Configuration
 
@@ -330,14 +333,11 @@ installation's configured `runtime.type` — Piper does not route a run across
 multiple runtimes. Pipeline defaults may set placement for the entire run;
 individual steps may override it (to the same runtime only).
 
-Piper injects:
-
-| Variable | Meaning |
-|---|---|
-| `PIPER_OUTPUT_DIR` | Current step output directory |
-| `PIPER_INPUT_DIR` | Root containing materialized inputs |
-| `PIPER_RUN_ID` | Current run ID |
-| `PIPER_STEP_NAME` | Current step name |
+Piper injects `PIPER_*` environment variables into every step, such as
+`PIPER_OUTPUT_DIR` (this step's output directory), `PIPER_INPUT_DIR` (root of
+materialized inputs), `PIPER_RUN_ID`, `PIPER_STEP_NAME` and
+`PIPER_PARAMS_FILE`. The full list is the
+[step contract](docs/playbooks/backend/pipelines.md#step-contract).
 
 More examples are available under [`examples`](examples).
 
@@ -346,11 +346,14 @@ More examples are available under [`examples`](examples).
 Artifact storage is independent of execution mode.
 
 With no explicit `storage.url`, Piper uses its built-in file store under
-`server.data_dir`. Baremetal subprocesses share the host filesystem directly
-and read it as a local path. Docker containers and Kubernetes pods cannot
-reach the host filesystem, so they receive the server's authenticated
-`/store` URL (`runtime.workload_url` / `runtime.docker.workload_url`) and
-transfer artifacts over HTTP instead.
+`server.data_dir` (`./piper-outputs` when the config does not set it; the
+checked-in config sets `./piper-data`). Baremetal subprocesses share the host
+filesystem directly and read it as a local path. Docker containers and
+Kubernetes pods cannot reach the host filesystem, so they reach the server's
+`/store` endpoint at `runtime.workload_url` (k8s) or
+`runtime.docker.workload_url` (docker), authenticated with the workload
+token, and transfer artifacts over HTTP instead. The exact rules are in the
+[storage playbook](docs/playbooks/backend/storage.md#configuration-and-reachability).
 
 For larger distributed or production deployments, configure an S3-compatible
 backend:
@@ -497,7 +500,7 @@ spec:
 
 Bare-metal notebooks require JupyterLab on the Piper host. Docker notebooks
 use `driver.docker.image`. Kubernetes notebooks are launched directly through
-the in-cluster API — the server needs `runtime.k8s.in_cluster` (or a
+the in-cluster API — the server needs `runtime.in_cluster: true` (or a
 `kubeconfig` outside the cluster), not a separate worker.
 
 ## Docker deployment
@@ -706,7 +709,7 @@ frontend/                  React web application
 internal/app/              Server composition behind the public API: runtimes, routes, background work
 internal/directruntime/    Shared docker/baremetal direct-runtime execution
 internal/k8sruntime/       Direct in-cluster Kubernetes lifecycle components
-internal/membertunnel/     Home/Member federation tunnel (fed.md §13.4)
+internal/membertunnel/     Home/Member federation tunnel (experimental)
 internal/pipelinedispatch/ Queue execution backends (k8s, docker, baremetal)
 internal/queue/            Dispatch, retry, lease, and idempotency
 internal/store/            SQLite and PostgreSQL repositories

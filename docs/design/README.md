@@ -1,0 +1,98 @@
+# Design Docs
+
+> Read this when: designing a feature or a change that adds state, crosses
+> components, or changes a contract.
+> Parent: [architecture/README.md](../architecture/README.md)
+
+A design doc is a **change request against the documentation tree**, not a
+parallel branch of it. It names the [components.md](../architecture/components.md)
+nodes (L1) and playbooks (L2) it changes and proposes how. When the change is
+implemented, its lasting content (ownership, contracts, rules) is merged into
+those nodes and leaves in the same PR, and the design doc keeps only its
+status and rationale. A design doc is therefore never the source of truth for
+how the system works today; the tree is ([docs/README.md](../README.md) rule 1).
+
+## When a design doc is required
+
+Required when the change does any of these:
+
+- adds state (a table, column, storage key prefix, runtime object or config key);
+- crosses components (two or more L1 nodes change behavior);
+- changes a contract ([components.md#contracts](../architecture/components.md#contracts));
+- changes who writes an existing piece of state.
+
+Not needed for a change contained in one component that follows its existing
+playbooks (a bug fix, a new field rendered in the UI, a refactor inside one
+package). The [workflow](../playbooks/workflow.md#design-before-implementation)
+says who writes and reviews it.
+
+## Template
+
+Copy into `docs/design/<feature>.md`. Keep each section short; link instead
+of restating rules.
+
+```markdown
+# <Feature>
+
+> Status: Proposed | Partially implemented (<what>) | Implemented | Superseded by <doc or ADR>
+
+## Problem
+What is wrong or missing, with evidence (code path, user report).
+
+## Non-goals
+What this deliberately does not do.
+
+## Design
+How it works end to end.
+
+## Tree nodes changed
+- L1 nodes (components.md anchors) and what changes in each.
+- L2 leaves (playbooks) and the rules added, changed or removed.
+
+## State: new or changed owners
+For each new or changed piece of state: its single owner (component), its
+parent and name (overview §2.1), and who else may read it. No second writer;
+if one exists today, say how this avoids making it worse
+(components.md#shared-writers-known).
+
+## Interfaces changed
+Which contract (components.md#contracts), producer and consumer, and the
+link to where the new contract will be defined.
+
+## Interactions with existing features
+Answer each one: yes / no / how.
+- [ ] Project scoping: every row and key under one project; other project's id → 404
+- [ ] Deletion / cascade: what removes it with its run / notebook / project
+- [ ] Status machines: the single writer of each status it adds or moves
+- [ ] Runtimes: baremetal, docker, k8s, and recovery after restart
+- [ ] Retention: which TTL job bounds it
+- [ ] Auth / roles: read role, write role, anything new handed to a workload
+- [ ] Storage backend: built-in store, file://, s3://, from inside a container
+
+## Conflicts with principles and ADRs
+Check overview P1–P6 and every ADR. Reversing an ADR needs a new ADR that
+supersedes it, written before the code.
+
+## Alternatives
+What else was considered and why it lost.
+
+## Test plan
+Which checks prove it: unit and repository suites, route contract tests,
+golden e2e per runtime, and the adversarial QA pass.
+
+## Rollout notes
+Migrations, config changes, and what an existing data_dir sees.
+```
+
+## Existing design docs
+
+These predate the change-request rule and still carry full design text.
+Their status lines say where the code and playbooks win; merge their lasting
+content into the tree when they are next reworked.
+
+| Doc | Status | Nodes |
+|---|---|---|
+| [jupyter-mcp-execution](jupyter-mcp-execution.md) | Partially implemented | [notebooks](../architecture/components.md#notebooks), [contract-mcp](../architecture/components.md#contract-mcp) |
+| [log-metric-storage-backend](log-metric-storage-backend.md) | Implemented | [logs-metrics](../architecture/components.md#logs-metrics) |
+| [mlflow-tracking-adapter](mlflow-tracking-adapter.md) | Partially implemented | [integrations](../architecture/components.md#integrations) |
+| [pipeline-execution-templates](pipeline-execution-templates.md) | Implemented | [pipelines-agent](../architecture/components.md#pipelines-agent), [contract-step](../architecture/components.md#contract-step) |

@@ -70,27 +70,23 @@ func WorkloadAnnotations(id string) map[string]string {
 
 // SafeName converts an arbitrary name to a Kubernetes-safe resource name.
 // The result is lowercase, uses only [a-z0-9-], and is at most 63 characters.
+// See SafeNameMax for how over-long names stay distinct.
 func SafeName(name string) string {
-	s := sanitizeName(name)
-	if len(s) > 63 {
-		s = strings.TrimRight(s[:63], "-")
-	}
-	return s
+	return SafeNameMax(name, 63)
 }
 
 // SafeNameMax is SafeName with a caller-chosen length cap. When the sanitized
 // name exceeds max it is cut and suffixed with a short hash of the original
 // input, so two long names sharing the same prefix still map to distinct
 // resource names instead of silently colliding. Names that already fit are
-// returned unchanged (identical to SafeName), so existing workloads keep
-// their names.
+// returned unchanged.
 func SafeNameMax(name string, max int) string {
 	s := sanitizeName(name)
 	if len(s) <= max {
 		return s
 	}
 	sum := sha256.Sum256([]byte(name))
-	suffix := hex.EncodeToString(sum[:])[:6]
+	suffix := hex.EncodeToString(sum[:])[:8]
 	return strings.TrimRight(s[:max-len(suffix)-1], "-") + "-" + suffix
 }
 

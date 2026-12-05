@@ -1,6 +1,7 @@
 # Manifests
 
 > Read this when: changing the Pipeline/Notebook/ModelService YAML kinds, their validation, or workload names.
+> Parent: [components.md#contract-manifest](../../architecture/components.md#contract-manifest)
 
 "Manifest" refers to the shared YAML kind envelope that `Pipeline`,
 `Notebook`, and `ModelService` all embed — not a single unrelated concept:
@@ -10,45 +11,69 @@
   `pkg/pipeline.Pipeline`, `pkg/notebook.Notebook`, and
   `pkg/serving.ModelService`. Every accepted manifest uses `apiVersion: piper/v1` and
   exactly one of `kind: Pipeline`, `kind: Notebook`, or
-  `kind: ModelService`. Missing, partial, or mismatched envelopes are rejected;
-  legacy envelope-less records must be migrated instead of silently accepted.
+  `kind: ModelService`. The parsers (`manifest.RequireTypeMeta`) reject a
+  missing, partial, or mismatched envelope. `Validate()` alone accepts an
+  empty envelope (`ValidateTypeMeta`) so in-process domain objects can omit
+  it; user input must go through a parser. There is no migration for
+  envelope-less records.
 - Shared `pkg/manifest.DriverSpec` (placement + per-runtime `k8s`/`docker`/
   `process` sub-specs) and `ResourceSpec` (cpu/memory/gpu) back
   `spec.driver` on all three kinds. Canonical `PlacementSpec` contains only
   `runtime`; strict API parsing rejects the removed `worker` and `label`
-  fields. Stored manifests from before this change can still carry those
-  fields in their saved YAML text (Pipeline templates, Notebook records,
-  ModelService records) —
-  `internal/manifestmigrate` (`piper manifest migrate [--apply]`) scans and cleans those up. Notebook/ModelService are rewritten in
-  place; Pipeline templates get a new version with the field removed rather
-  than a mutated old version, since template versions are otherwise
-  immutable everywhere else in the codebase.
-- Fields actually enforced by each kind's `Validate()`:
-  - Pipeline: `metadata.name` required; ≥1 step; unique step names;
-    `depends_on` must reference known steps; each `driver.placement.runtime`
-    must be `""`/`baremetal`/`docker`/`k8s`; `docker` requires
-    `driver.docker.image`; `k8s` requires `driver.k8s.image` and
-    `driver.k8s.namespace`.
-  - Notebook: `metadata.name` plus the same runtime/image/namespace rules,
-    with `k8s` additionally
-    requires `spec.volume.size`. An empty `driver.placement.runtime` is
-    allowed — it means "use whatever runtime this Piper installation is
-    configured with," resolved at dispatch time, not "pick among candidates"
-    (there is only ever one candidate: this installation).
-  - ModelService: `metadata.name`, exactly one model source, a non-empty run
-    command, a valid TCP port, and the same runtime/image/namespace rules as
-    Pipeline.
+  fields. Saved YAML text (Pipeline templates, Notebook records,
+  ModelService records) can still carry those fields;
+  `internal/manifestmigrate` (`piper manifest migrate [--apply]`) scans and
+  removes them. Notebook/ModelService are rewritten in place; Pipeline
+  templates get a new version with the field removed, because template
+  versions are immutable.
+- Each kind's `Validate()` is the authority for what is enforced
+  (`pkg/pipeline/spec.go`, `pkg/notebook/spec.go`, `pkg/serving/types.go`).
+  The main checks, as a guide rather than a complete list:
+  - Pipeline: `metadata.name` required; ≥1 step; unique step names that are
+    valid path components; `depends_on` and `inputs[].from`
+    (`step/artifact`) must reference known steps; non-empty `run.command`
+    and `prepare` entries; `$PIPER_SCRIPT_PATH` use needs a script
+    (`validateScriptPathUse`); `run.path`, `run.dir`, `run.deps` and
+    `outputs[].path` must be relative paths inside the step; each
+    `driver.placement.runtime` must be `""`/`baremetal`/`docker`/`k8s`;
+    `docker` requires `driver.docker.image`; `k8s` requires
+    `driver.k8s.image` and `driver.k8s.namespace`; `on_failure.deploy` is
+    rejected; `notify` actions need a `credential_ref` and a valid message
+    template.
+  - Notebook: `metadata.name` is a valid workload name and not reserved
+    (`history`), plus the same runtime/image/namespace rules, with `k8s`
+    additionally requiring `spec.volume.size` (except when binding an
+    existing volume). An empty `driver.placement.runtime` is allowed — it
+    means "use the runtime this installation is configured with", resolved
+    at dispatch time; there is only ever one candidate.
+  - ModelService: `metadata.name` is a valid workload name and not reserved
+    (`history`, `predict`), exactly one model source (`from_artifact` or
+    `from_uri`), a non-empty run command, a valid TCP port, and the same
+    runtime/image/namespace rules as Pipeline.
 - All user-submitted kinds use `manifest.DecodeStrict`: unknown fields,
-  multiple YAML documents, and removed placement fields are rejected.
-- `pkg/manifest/k8s` is a **separate, unrelated** helper package — just
-  label/annotation constants (`LabelManagedBy`, `LabelWorkloadID`,
-  `AnnotationRunID`, etc.) used to stamp and later select the real
-  Kubernetes objects Piper creates. It is not a schema and has no
-  `Validate()` — do not confuse it with the YAML manifest kinds above.
+  multiple YAML documents, and removed placement fields are rejected. One
+  exception: `driver.k8s.pod_template` is re-decoded with the non-strict
+  `sigs.k8s.io/yaml` (`pkg/manifest/driver.go`), so unknown keys inside a
+  pod template are not rejected by Piper.
+- `pkg/manifest/k8s` is a **separate, unrelated** helper package for the
+  real Kubernetes objects Piper creates: label/annotation constants
+  (`LabelManagedBy`, `LabelWorkloadID`, `AnnotationRunID`, etc.), selector
+  and label builders (`ManagedSelector`, `RuntimeSelector`,
+  `WorkloadLabels`, `WorkloadAnnotations`, `LabelValue`), object-name
+  helpers (`SafeName`, `SafeNameMax`), and the `orphantrack` subpackage. It
+  is not a schema and has no `Validate()` — do not confuse it with the YAML
+  manifest kinds above.
 
 ## Workload names
 
 - Notebook and ModelService names are validated, never sanitized, with
-  `manifest.ValidateWorkloadName` (an RFC 1123 DNS label): they become
-  container, StatefulSet and Deployment names and the proxy base URL, and
-  sanitizing mapped distinct names onto one runtime object.
+  `manifest.ValidateWorkloadName` (an RFC 1123 DNS label): they appear in
+  the proxy base URL as given and in the runtime object names. Runtime
+  object names are derived from the project and the name; a derivation must
+  map distinct (project, name) pairs to distinct objects.
+- Every K8s object name goes through `k8smanifest.SafeName` (63 chars) or
+  `SafeNameMax` (`pkg/manifest/k8s/metadata.go`): names that fit are only
+  sanitized; over-long names are cut and suffixed with a hash of the full
+  input, so long names sharing a prefix stay distinct. The notebook and
+  serving drivers and the pipeline K8s launcher (Job and task-Secret names)
+  all use it — don't add another sanitizer.

@@ -104,7 +104,7 @@ function DeleteButtonEdge({
       <BaseEdge
         path={edgePath}
         style={{
-          stroke: selected ? '#818cf8' : '#4b5563',
+          stroke: selected ? 'var(--primary)' : 'var(--muted-foreground)',
           strokeWidth: selected ? 2.5 : 1.5,
         }}
       />

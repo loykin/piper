@@ -1,14 +1,35 @@
 # Jupyter Execution + MCP Integration Design
 
-> Status: Implemented (`pkg/notebook/execution`, `pkg/mcp`). This is the
-> original design; where it and the code disagree, the code and the
-> [notebooks playbook](../playbooks/backend/notebooks.md) win.
+> Status: Partially implemented (Phases 0–3 core; `pkg/notebook/execution`,
+> `pkg/mcp`). This is the original design; where it and the code disagree,
+> the code and the [notebooks playbook](../playbooks/backend/notebooks.md)
+> win. Executions are created only through MCP
+> ([ADR 0004](../decisions/0004-notebook-execution-is-mcp-only.md)); REST
+> request bodies in §7.3 describe the shape passed to the service, not a
+> REST create route.
 >
-> 2026-10-22 decision: execution is AI (MCP) only. Executions are created only
-> through MCP tools (`piper_execute_notebook`, `piper_execute_cell`); the REST
-> endpoint `POST /notebooks/{name}/executions` was removed. REST and the UI
-> ("MCP Executions") only view, approve, deny and cancel. The path for a person
-> to run a notebook is a pipeline.
+> | Area | State |
+> |---|---|
+> | §5 KernelSession, execution state machine, storage policy | Implemented. The code also allows `cancelling → failed`; the `expire` leg of `awaiting_approval` is not implemented |
+> | §6 execution semantics, idempotency | Implemented |
+> | §7 REST (contents, kernel sessions, executions list/get/approve/deny/cancel) | Implemented, plus `GET/PUT /notebook-execution-policy` (per-project override) |
+> | §8.1 transport | POST only; no GET/SSE |
+> | §8.2 tools | 9 of 12. Not implemented: `piper_start_notebook_server`, `piper_create_kernel_session`, `piper_close_kernel_session` |
+> | §8.3 resources | Implemented |
+> | §8.4 MCP Tasks | Not implemented (poll model) |
+> | §9.1 RBAC | Implemented |
+> | §9.2 auth | Stage 1 only (existing Piper auth); no project-scoped MCP token, OAuth or Protected Resource Metadata |
+> | §9.3 approval policy | `disabled`/`approval_required`/`allowed` and the project override are implemented. Not implemented: the guard that keeps `allowed` off baremetal without explicit operator configuration |
+> | §11 limits, recovery, error codes | Implemented |
+> | §12 federation | POST relayed; no SSE |
+> | §13.1 events | Implemented |
+> | §13.2 audit | Structured logs only; no audit table |
+> | §13.3 metrics | Not implemented (no `piper_notebook_*` or `piper_mcp_*` collectors) |
+> | §14.1 notebook detail | Link to executions only |
+> | §14.2 execution history UI | Implemented |
+> | §14.3 MCP connection guide and token management UI | Not implemented |
+> | §15 config | `mcp.enabled`, `allowed_origins`, `allowed_hosts` (not in this design), `session_ttl`, and `notebook_execution.*` except `enabled`. Not implemented: `mcp.public_url`, `mcp.auth_mode`, `mcp.protocol_versions`, `notebook_execution.enabled`, and the HTTPS/auth/baremetal-risk validations |
+> | Phase 4 (production auth) | Not implemented |
 >
 > Written: 2026-08-28
 >
@@ -943,7 +964,7 @@ On each runtime:
 
 1. Create a Notebook through the real UI form
 2. A person writes and runs cells in JupyterLab
-3. Run a Notebook on the same volume through a REST execution
+3. Run a Notebook on the same volume through an MCP execution (REST creation was removed, ADR 0004)
 4. Do read→execute→poll→result with an MCP client
 5. Exercise timeout, cancel, server stop, concurrent edit and oversized output
 6. Cross-check UI results, DB state, `.ipynb`, Piper logs and Jupyter/runtime logs

@@ -137,7 +137,8 @@ func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipe
 }
 
 // StartSweep submits multiple runs from one YAML with different params.
-// On partial failure it cancels already-submitted runs (best-effort).
+// When a trial fails to start, the trials already started are canceled
+// through the queue.
 func (m *Manager) StartSweep(ctx context.Context, projectID string, req run.SweepRequest) (run.SweepResponse, error) {
 	pl, err := pipeline.Parse([]byte(req.YAML))
 	if err != nil {
@@ -157,9 +158,12 @@ func (m *Manager) StartSweep(ctx context.Context, projectID string, req run.Swee
 			YAML:       req.YAML,
 		})
 		if err != nil {
-			now := time.Now().UTC()
+			// Already-started trials are canceled through the queue, the
+			// one path that stops their steps and finalizes the run.
 			for _, id := range runIDs {
-				_ = m.deps.RunRepo.UpdateStatus(ctx, projectID, id, run.StatusCanceled, &now)
+				if cerr := m.deps.Queue.Cancel(ctx, projectID, id); cerr != nil {
+					slog.Warn("sweep: cancel started trial failed", "run_id", id, "err", cerr)
+				}
 			}
 			return run.SweepResponse{}, fmt.Errorf("trial %d: %w", i, err)
 		}

@@ -1,8 +1,19 @@
 # MLflow Tracking Adapter Design
 
-> Status: Implemented (`pkg/integration/mlflow`, `pkg/integration/outbox`).
-> This is the original design; where it and the code disagree, the code
-> wins.
+> Status: Partially implemented — Phase 1 (`pkg/integration/mlflow`,
+> `pkg/integration/outbox`). This is the original design; where it and the
+> code disagree, the code wins.
+>
+> | Area | State |
+> |---|---|
+> | Phase 0, Phase 1: integrations (§5.1), `mlflow` credential kind (§5.2), SSRF policy (§5.3), outbox (§6.3), pipeline run create/params/end export (§7.1, §7.2, §7.4), retry and `Retry-After` (§10.2), integrations REST (§11.1), run links (`/runs/{id}/mlflow-links`) | Implemented |
+> | Phase 2: metrics export (§7.3), artifact manifest (§8) | Not implemented; only the outbox backlog fields are shown in the UI |
+> | Phase 3: notebook-execution export (§7.5), notebook links (§11.2) | Not implemented. The integration's "export notebook executions" setting was removed because nothing read it |
+> | Reconciliation (§10.4), sync jobs (§10.5, §11.3) | Not implemented |
+> | §13 config | `max_backlog_events` and `reconcile_interval` not implemented; `poll_interval` exists but is not described here |
+> | §16 UI | List, create, edit and detail pages and run-detail links. No sync-jobs UI, notebook links or reconcile action |
+> | §17 metrics (`piper_mlflow_*`), §18 `remote_deleted` | Not implemented |
+> | Phase 4: registry and serving (§9) | Not implemented |
 >
 > Written: 2026-08-28
 >
@@ -204,7 +215,8 @@ type MLflowIntegration struct {
     Enabled                bool
     Default                bool
     ExportPipelines        bool
-    ExportNotebookExecutions bool
+    // No notebook-execution export field: it was removed (migration 00052)
+    // because nothing read it. §7.5 would reintroduce one.
     ExperimentTemplate     string
     ArtifactMode           string // reference; future: mirror_selected, mirror_all
     CreatedBy              string
@@ -507,7 +519,9 @@ Once the execution resource from the
 [Jupyter Execution + MCP design](jupyter-mcp-execution.md) is implemented,
 export under these conditions:
 
-- The integration's `ExportNotebookExecutions=true`
+- The integration opts in to notebook-execution export. No such field exists
+  today (it was removed in migration 00052 because nothing read it); building
+  this export would reintroduce one
 - The execution was approved and entered `queued`
 - The target Notebook server and project are within the integration's scope
 

@@ -17,7 +17,6 @@ const schema = z.object({
   enabled: z.boolean(),
   default: z.boolean(),
   export_pipelines: z.boolean(),
-  export_notebook_executions: z.boolean(),
 })
 type Values = z.infer<typeof schema>
 
@@ -35,7 +34,6 @@ export function MLflowIntegrationForm({ initial, busy, error, onSubmit, onCancel
       experiment_template: initial?.experiment_template || 'piper/{project_id}/{experiment_or_pipeline}',
       enabled: initial?.enabled ?? true, default: initial?.default ?? true,
       export_pipelines: initial?.export_pipelines ?? true,
-      export_notebook_executions: initial?.export_notebook_executions ?? false,
     },
   })
   // Only applies to a fresh, unset field — editing an integration that
@@ -76,7 +74,7 @@ export function MLflowIntegrationForm({ initial, busy, error, onSubmit, onCancel
     </FormField>
     <FormField label="Experiment Template" htmlFor="mlflow-template" error={errors.experiment_template?.message}><Input id="mlflow-template" className="font-mono" {...register('experiment_template')} /></FormField>
     <DataBodyTemplate.Group layout="stacked" title="Export Scope" description="Artifacts remain authoritative in Piper; MLflow receives references.">
-      {([['enabled', 'Enable integration'], ['default', 'Use as project default'], ['export_pipelines', 'Export pipeline runs'], ['export_notebook_executions', 'Export notebook executions']] as const).map(([name, label]) => <Controller key={name} name={name} control={control} render={({ field }) => <div className="flex items-center justify-between rounded-md border border-border p-3"><span className="text-sm">{label}</span><Switch checked={field.value} onCheckedChange={field.onChange} aria-label={label} /></div>} />)}
+      {([['enabled', 'Enable integration'], ['default', 'Use as project default'], ['export_pipelines', 'Export pipeline runs']] as const).map(([name, label]) => <Controller key={name} name={name} control={control} render={({ field }) => <div className="flex items-center justify-between rounded-md border border-border p-3"><span className="text-sm">{label}</span><Switch checked={field.value} onCheckedChange={field.onChange} aria-label={label} /></div>} />)}
     </DataBodyTemplate.Group>
     {initial
       ? <FormSubmitBar verb="Save" noun="Changes" pending={busy} error={error} onCancel={onCancel} />

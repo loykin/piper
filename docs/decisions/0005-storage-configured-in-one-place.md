@@ -6,21 +6,25 @@
 ## Context
 
 Artifact storage could be set in two places: the server config's `storage:`
-block and a live-edited `<data_dir>/storage.yaml` written from the UI. With two
-sources, it was unclear which one was in effect. A backend could also change
-under existing runs and artifacts.
+block and `<data_dir>/storage.yaml`. Until 2026-08-29 the UI wrote that file
+live through `PUT /api/storage/settings`; that write path was removed then
+(ea892a6, 03686e7). The server still read an existing `storage.yaml` at
+startup as an override of the `storage:` block. With two sources, it was
+unclear which one was in effect, and a backend could change under existing
+runs and artifacts.
 
 ## Decision
 
 The server config's `storage:` block is the only storage configuration. The
-live-edit path was removed. If a `<data_dir>/storage.yaml` exists, startup
-fails with a message to move it (`refuseLegacyStorageFile`). Silently ignoring
+startup read of `storage.yaml` was removed (748c1cc, 2026-11-19). If a
+`<data_dir>/storage.yaml` exists, startup fails with a message to move it
+(`refuseLegacyStorageFile`). Silently ignoring
 it would switch the backend under an installation that relied on it.
 
 ## Alternatives considered
 
-- **Keep live editing and treat the file as an override.** Rejected: two
-  sources for one value, with a hidden precedence rule.
+- **Keep reading the file as an override.** Rejected: two sources for one
+  value, with a hidden precedence rule.
 - **Ignore the old file.** Rejected: it silently changes where artifacts go.
 
 ## Consequences

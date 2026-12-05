@@ -1,10 +1,9 @@
 # Log/Metric Storage Backend
 
-> Status: implemented, live-verified (this document records the as-built
-> architecture, not a proposal).
->
-> Live-verified: 2026-08-29, against Elasticsearch 8.15.0, ClickHouse 24.8,
-> and InfluxDB 2.7.12 running as local Docker containers.
+> Status: Implemented. Live-verified on 2026-08-29 against Elasticsearch
+> 8.15.0, ClickHouse 24.8 and InfluxDB 2.7.12 (§8). Where this document and
+> the code differ, the code wins. File references to `piper.go` mean
+> `internal/app/piper.go`, and `piper.New` means `app.New`.
 
 ## 1. Summary and goals
 
@@ -199,11 +198,11 @@ stats:
   `credentialStore.Resolve(ctx, project.SystemID, ref)` in `piper.go`) whose
   key/value pairs become the adapter's auth material: `token` (bearer/API
   key), `username`/`password` (basic auth), or backend-specific keys like
-  InfluxDB's `org`/`org_id`. Because the credential must already exist by
-  the time `piper.New` runs `statsstore.Open`, at a brand-new installation
-  the operator creates the credential first (server running with no
-  `stats.*.url` set yet, or with `manage_retention`/`url` deferred), then
-  sets `stats.*.url`/`credential_ref` and restarts.
+  InfluxDB's `org`/`org_id`. If the credential cannot be resolved when
+  `app.New` runs `statsstore.Open`, the server starts with statistics
+  degraded (writes land in the primary database, and the failure shows in
+  the capabilities/health API). The operator creates the credential through
+  `POST /api/system/credentials` and restarts.
 - Retention (`retention`, `manage_retention`) is per-backend, not global —
   see §7.
 - When both `stats.logs.url` and `stats.metrics.url` are empty (the

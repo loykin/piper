@@ -41,6 +41,10 @@ func (r *stubNotebookRepo) Update(_ context.Context, nb *NotebookServer) error {
 	r.servers[nb.Name] = nb
 	return nil
 }
+func (r *stubNotebookRepo) ApplyStatusReport(context.Context, string, string, string, StatusReport) (string, string, error) {
+	return "", "", nil
+}
+func (r *stubNotebookRepo) SetRuntime(context.Context, *NotebookServer) error { return nil }
 func (r *stubNotebookRepo) SetStatus(_ context.Context, _, name, status, _ string) error {
 	if nb, ok := r.servers[name]; ok {
 		nb.Status = status

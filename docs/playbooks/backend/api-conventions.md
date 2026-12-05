@@ -1,6 +1,9 @@
 # HTTP API conventions
 
-`docs/reference/openapi.yaml` is the machine-readable contract. New handlers and clients
+> Read this when: adding or changing an HTTP handler, route, response shape, or API client.
+> Parent: [components.md#contract-rest](../../architecture/components.md#contract-rest)
+
+[`docs/reference/openapi.yaml`](../../reference/openapi.yaml) is the machine-readable contract. New handlers and clients
 must follow these rules so standalone and federated routing expose the same API.
 
 - Project-owned resources live below `/api/projects/{project_id}`. System-owned

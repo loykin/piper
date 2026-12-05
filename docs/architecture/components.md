@@ -1,0 +1,258 @@
+# Components, Owners and Contracts
+
+> Read this when: designing a feature, adding state, wiring two parts
+> together, or writing an implementer brief.
+> Parent: [architecture/README.md](README.md)
+
+This is the **Today** map, taken from the code. Target structure and known
+gaps are in the [overview](overview.md) (P1–P6, A1–A6, R1–R8); this page does
+not restate them. Each `##`/`###` heading below is a node of the
+[documentation tree](README.md#documentation-tree): it names its code, the
+state it alone writes, and the playbooks (leaves) and ADRs attached to it.
+Rules live in the leaves; a leaf refines its node and never contradicts it
+([docs/README.md](../README.md) rule 1).
+
+Field key: **Does** responsibility · **Owns** state it alone writes ·
+**Interfaces** what it exposes / calls · **Must not** what belongs to another
+owner · **Code** · **Leaves** · **ADRs**.
+
+## Components
+
+### api
+HTTP API and server composition.
+- **Does**: builds the server from config, registers routes and middleware
+  (auth, project role, workload token), starts background loops, wires
+  components together through callbacks.
+- **Owns**: `data_dir/.server-secrets.yaml` (`cmd/piper/config/server_secrets.go`);
+  upload keys `projects/<p>/uploads/…` (`internal/app/storage_admin.go`);
+  the default project row it creates (`internal/app/piper.go:659`, `:1063`).
+- **Interfaces**: REST under `/api` ([contract-rest](#contract-rest)), `/store`
+  ([contract-store](#contract-store)), `/events` SSE, `/metrics`, `/mcp`.
+  The root package `piper` delegates to `*app.App`.
+- **Must not**: hold domain rules; it composes, the domain packages decide.
+- **Code**: `internal/app`, `internal/httpx`, root package, `cmd/piper`.
+- **Leaves**: [package-layout](../playbooks/backend/package-layout.md).
+
+### projects-auth
+Projects, members, users, sessions and credentials.
+- **Does**: project CRUD and membership roles; login and sessions;
+  encrypted per-project and system credentials resolved into step env.
+- **Owns**: `projects`, `project_members`, `users`, `auth_sessions`,
+  `login_history`, `credentials`, `credential_values`, `project_mutations`.
+- **Interfaces**: `project.Require(…, role)` middleware; `security.Identity`
+  in the request context; `credential.Store.ResolvePipelineEnv`.
+  Project delete calls a `BeforeDelete` hook ([retention-deletion](#retention-deletion)).
+- **Must not**: delete project-owned resources itself; that is the hook's job.
+- **Code**: `pkg/project`, `pkg/auth`, `pkg/security`, `pkg/credential`, `internal/redact`.
+- **Leaves**: none of its own; see [contract-rest](#contract-rest) and
+  [notebooks#access](../playbooks/backend/notebooks.md#access).
+
+### pipelines
+Pipeline runs from submission to terminal status. Sub-nodes below.
+- **Leaves**: [pipelines](../playbooks/backend/pipelines.md).
+
+#### pipelines-lifecycle
+- **Does**: creates runs (API, template, schedule, sweep, rerun/retry),
+  recovers interrupted runs, triggers `on_success.deploy`, deletes runs.
+- **Owns**: `runs` rows (create, delete), initial `steps` rows (`pending`),
+  `run_submissions`; local run workspaces under `OutputDir/<run>`.
+- **Interfaces**: `runlifecycle.Manager.StartRun*`, `DeleteRun(s)WithArtifacts`;
+  calls `Queue.AddWithEnv` / `RecoverWithEnv`.
+- **Must not**: transition a run once it is queued (see
+  [shared writers](#shared-writers-known)).
+- **Code**: `internal/runlifecycle`, `pkg/pipeline` (parse, DAG), `pkg/pipeline/run`.
+
+#### pipelines-queue
+- **Does**: in-memory DAG scheduling, retries, dispatch, completion validation,
+  run finalization.
+- **Owns**: `steps.status`/attempts after creation; the terminal `runs.status`
+  through `FinalizeStatusCAS`. How: [execution model](execution-model.md#state-ownership--the-server-is-authoritative).
+- **Interfaces**: `Queue.Complete`/`CompleteApplied` (the only result path);
+  calls `pipelinedispatch.ExecutionBackend.Dispatch`.
+- **Must not**: know runtime placement details (backends own them).
+- **Code**: `internal/queue`, `internal/pipelinedispatch`, `internal/directruntime`,
+  `internal/k8sruntime/pipeline`, `pkg/pipeline/pipelinedriver/*`.
+
+#### pipelines-scheduler
+- **Does**: fires cron/one-shot schedules and claims each tick once.
+- **Owns**: `schedules` config columns (`pkg/schedule` handler);
+  `next_run_at`/`last_run_at`/`enabled` via `ClaimRun`, `AdvanceNextRun`,
+  `ClaimOneShotRun`, `SetEnabled` (`internal/runlifecycle/schedule.go`).
+- **Interfaces**: in-memory alarm index `internal/scheduler` → `FireFunc`.
+- **Code**: `pkg/schedule`, `internal/scheduler`, `internal/runlifecycle/schedule.go`.
+
+#### pipelines-templates
+- **Does**: stores versioned pipeline templates and the source snapshot taken
+  from a notebook volume at submit; Run/Deploy/Sweep from a version.
+- **Owns**: `pipeline_templates`; storage keys `snapshots/<id>/…`.
+- **Interfaces**: calls `StartRun` and schedule create through injected deps.
+- **Code**: `pkg/template`.
+
+#### pipelines-agent
+- **Does**: runs inside the workload: fetches sources and inputs, runs the
+  step command, uploads outputs, reports the result.
+- **Owns**: run artifact keys `<run>/<step>/<artifact>/…` (writes them,
+  `pkg/pipeline/worker/agent/runner.go:371`).
+- **Interfaces**: task file + step env ([contract-step](#contract-step));
+  storage through `/store` or the configured URL ([contract-store](#contract-store)).
+- **Must not**: know tools or package managers.
+- **Code**: `pkg/pipeline/worker/agent`, `pkg/pipeline/executor`, `internal/srcfetch`,
+  `internal/logsink`.
+- **ADRs**: [0003](../decisions/0003-executor-knows-no-tools.md).
+
+### notebooks
+Notebook servers, volumes, history, proxy and MCP executions.
+- **Does**: `notebook.Manager` starts/stops/deletes servers on the runtime;
+  `StatusSink` applies driver reports; `execution` runs kernels and cells.
+- **Owns**: `notebook_servers`, `notebook_volumes`, `notebook_history`,
+  `notebook_executions`, `kernel_sessions`, `notebook_execution_policy`;
+  StatefulSets / containers / processes it starts.
+- **Interfaces**: `notebook.Driver`; MCP tools ([contract-mcp](#contract-mcp));
+  volume workspace reads used by [templates](#pipelines-templates).
+- **Code**: `pkg/notebook`, `pkg/notebook/dispatch/localdriver{,/k8s}`,
+  `pkg/notebook/notebookdriver/*`, `pkg/notebook/execution`, `pkg/mcp`.
+- **Leaves**: [notebooks](../playbooks/backend/notebooks.md).
+- **ADRs**: [0004](../decisions/0004-notebook-execution-is-mcp-only.md).
+
+### serving
+Model services.
+- **Does**: validates and deploys a ModelService, archives replaced
+  versions, stops/restarts; `StatusSink` applies driver reports.
+- **Owns**: `services`, `service_history`; Deployments / containers / processes.
+  Manager writes rows and runtime fields (`Upsert`, `SetRuntime`, `SetStatus`);
+  the sink writes status+reason+endpoint only (`SetStatusEndpoint`).
+- **Interfaces**: `serving.Driver`; resolves models through `internal/artifact`.
+- **Code**: `pkg/serving`, `pkg/serving/dispatch/localdriver{,/k8s}`,
+  `pkg/serving/servingdriver/*`, `internal/app/service_api.go`.
+- **Leaves**: [serving](../playbooks/backend/serving.md).
+
+### viewers
+- **Does**: starts TensorBoard/HTML viewers over run artifacts; expires them.
+- **Owns**: `viewers`; viewer processes and work dirs.
+- **Code**: `pkg/viewer`, `pkg/viewer/driver/*`.
+
+### storage
+Artifact store and the built-in `/store`.
+- **Does**: one object store per installation; artifact resolution for
+  serving and viewers; the `/store` endpoint for docker/k8s workloads.
+- **Owns**: the `storage:` config and the store client. It owns no key
+  prefix; prefixes belong to the components that write them (above).
+- **Code**: `pkg/storage`, `internal/artifact`, `internal/app/serve.go` (`/store`),
+  `internal/app/storage_admin.go`, `internal/app/artifacts.go`.
+- **Leaves**: [storage](../playbooks/backend/storage.md).
+- **ADRs**: [0005](../decisions/0005-storage-configured-in-one-place.md).
+
+### logs-metrics
+- **Does**: collects step log lines and metrics and stores them in the DB or
+  an external backend (Elasticsearch, ClickHouse, InfluxDB).
+- **Owns**: `logs`, `run_metrics` or the configured external backend.
+- **Interfaces**: written by `internal/app` (`persistTaskMetrics`, the log
+  collector in `piper.go`); `PurgeProject*`.
+- **Code**: `pkg/statsstore`, `internal/logstore`, `internal/logsink`, `internal/processlog`.
+- **Design**: [log-metric-storage-backend](../design/log-metric-storage-backend.md).
+
+### retention-deletion
+- **Does**: periodic TTL jobs and the project-delete finalizer.
+- **Owns**: no rows of its own; it calls the owners' delete methods.
+  Jobs: `runs`, `stats`, `notebook_history`, `service_history`,
+  `orphan_artifacts`, `viewer_expired` (`internal/app/piper.go:540`, `serve.go:123`).
+- **Code**: `internal/retention`, `internal/projectcleanup`,
+  `internal/runlifecycle/retention.go`, `internal/app/project_cleanup.go`.
+- **Leaves**: [deletion](../playbooks/backend/deletion.md).
+- **ADRs**: [0002](../decisions/0002-no-general-soft-delete.md).
+
+### alerting
+- **Does**: matches events against project alert rules and delivers
+  notifications.
+- **Owns**: `alert_rules` config columns (`pkg/alerting`); delivery columns
+  `last_*` (`internal/alerting` `RecordDelivery`).
+- **Interfaces**: subscribes to the in-process event bus ([contract-events](#contract-events)).
+- **Code**: `pkg/alerting`, `internal/alerting`, `pkg/notify`, `internal/event`.
+
+### integrations
+- **Does**: exports pipeline runs to MLflow through a transactional outbox.
+- **Owns**: `mlflow_integrations`, `mlflow_experiment_links`, `mlflow_run_links`,
+  `integration_outbox_events`.
+- **Code**: `pkg/integration/mlflow`, `pkg/integration/outbox`.
+- **Design**: [mlflow-tracking-adapter](../design/mlflow-tracking-adapter.md).
+
+### federation
+Experimental Home/Member relay of management requests; removal proposed
+(overview R1, D1).
+- **Owns**: `federation_members`, `federation_audit_events`.
+- **Code**: `pkg/federation`, `internal/membertunnel`, `internal/tunnelproxy`,
+  `internal/projectclient`, `internal/memberclient`, `internal/app/memberclient_local.go`.
+
+### store
+DB repositories and migrations (SQLite, Postgres).
+- **Does**: implements every `Repository` interface; owns no business rule.
+- **Code**: `internal/store/{sqlite,postgres,migrations,repotest}`.
+- **Leaves**: shares [deletion](../playbooks/backend/deletion.md) (FKs) with
+  [retention-deletion](#retention-deletion).
+
+### ui
+React app embedded in the binary.
+- **Owns**: no server state; current project comes from the URL.
+- **Code**: `frontend/`, `internal/ui`.
+- **Leaves**: [frontend README](../playbooks/frontend/README.md),
+  [data-and-api](../playbooks/frontend/data-and-api.md),
+  [routing](../playbooks/frontend/routing.md),
+  [ui-and-styling](../playbooks/frontend/ui-and-styling.md),
+  [resource-pages](../playbooks/frontend/resource-pages.md),
+  [forms](../playbooks/frontend/forms.md), [polling](../playbooks/frontend/polling.md).
+
+### verification
+Not a code component: how any change is proven.
+- **Leaves**: [backend testing](../playbooks/backend/testing.md),
+  [frontend testing](../playbooks/frontend/testing.md),
+  [adversarial QA](../playbooks/qa/adversarial-qa.md).
+
+## Shared writers (known)
+
+State written by more than one place today. A design that touches one of
+these must say how it avoids making it worse.
+
+| State | Writers | Note |
+|---|---|---|
+| `runs.status` | queue: `FinalizeStatusCAS` (`internal/queue/queue.go:687`, `:785`), the only path that ends a queued run (`StartSweep` cancels already-started trials through `Queue.Cancel`); runlifecycle: plain `UpdateStatus` (`internal/runlifecycle/runs.go:125`; `recovery.go:86`, `:94`, `:100`, `:125`) | The runlifecycle writes apply only to runs the queue does not track: one that failed before it was enqueued, and untracked runs at recovery |
+| `notebook_servers` | `StatusSink` (`ApplyStatusReport` for live reports, `FinishRun` for stopped/failed; `pkg/notebook/status.go`); `Manager` (`SetRuntime`, `SetStatus`, `StartRun`, `FinishRun`; `pkg/notebook/manager.go`); the offline `piper manifest` migration (`Update`, `internal/manifestmigrate/migrate.go`) | Split by column, as designed: a report writes only the columns it carries, with runtime ownership checked in the same `UPDATE`. Stop over `failed` is overview A6; the Stop restore is R4 |
+| `notebook_volumes` | `Manager` (`SetStatus`, `SetWorkDir` after provisioning, `SetRuntimeID` after `Driver.Start`); `StatusSink` (`SetWorkDir`) | Split by column, as designed: only `SetStatus` writes `status`, so a volume released while a start is in flight stays released |
+| `services` | `Manager` (`Upsert`, `SetRuntime`, `SetStatus`); `StatusSink` (`SetStatusEndpoint`) | Split by column, as designed. `Manager.SetYAML` (`pkg/serving/manager.go:238`) is a full-row `Update` with no callers |
+| `snapshots/<id>/` keys | `pkg/template` writes and deletes (`handler.go:152`, `:202`, `:292`, `:514`); `internal/projectcleanup` deletes (`cleanup.go:181`) | Key built in both packages (overview §2.1) |
+| `<run>/…` artifact keys | agent writes (`runner.go:371`); any workload through `/store` PUT (`internal/app/serve.go:530`); `internal/app/artifacts.go` deletes; orphan sweep (`piper.go:804`) | Overview A1, A2, R4 |
+| `projects` | `pkg/project` handler; `internal/app` default and auto-created projects (`piper.go:659`, `:676`, `:1063`); federation (`memberclient_local.go:408`) | |
+| `alert_rules`, `schedules` | Config columns by the handler; runtime columns by the engine / runlifecycle | Split by column, as designed |
+
+## Contracts
+
+Boundaries between components. Each has one authoritative home; read it
+there.
+
+| Node | Contract | Producer → consumer | Defined in |
+|---|---|---|---|
+| <a id="contract-manifest"></a>contract-manifest | Pipeline / Notebook / ModelService YAML | user, UI, templates → `pkg/manifest`, domain parsers | [manifests](../playbooks/backend/manifests.md) |
+| <a id="contract-step"></a>contract-step | Task file + step env | dispatch backends → agent / user command | [pipelines#step-contract](../playbooks/backend/pipelines.md#step-contract); [ADR 0003](../decisions/0003-executor-knows-no-tools.md) |
+| <a id="contract-store"></a>contract-store | `/store` + workload token | workloads → `internal/app` `/store` | [storage#configuration-and-reachability](../playbooks/backend/storage.md#configuration-and-reachability); [ADR 0005](../decisions/0005-storage-configured-in-one-place.md) |
+| <a id="contract-rest"></a>contract-rest | REST API | `internal/app` + domain handlers → UI, CLI, clients | [openapi.yaml](../reference/openapi.yaml), [api-conventions](../playbooks/backend/api-conventions.md) |
+| <a id="contract-db"></a>contract-db | DB schema and migrations | [store](#store) → every repository caller | `internal/store/migrations/{sqlite,postgres}`; FK rules in [deletion](../playbooks/backend/deletion.md) |
+| <a id="contract-runtime-driver"></a>contract-runtime-driver | Pipeline / notebook / serving driver interfaces and result reporting | managers, queue → k8s / docker / baremetal drivers | [runtime-drivers](../playbooks/backend/runtime-drivers.md); [ADR 0001](../decisions/0001-one-runtime-per-installation.md); [execution model](execution-model.md) |
+| <a id="contract-mcp"></a>contract-mcp | MCP tools and resources for notebook execution | MCP clients → `pkg/notebook/execution/mcp` | [ADR 0004](../decisions/0004-notebook-execution-is-mcp-only.md), [notebooks#access](../playbooks/backend/notebooks.md#access) |
+| <a id="contract-events"></a>contract-events | In-process event bus | queue, managers, `internal/app` → alerting, `/events` SSE | `internal/event` (no playbook yet) |
+
+Leaves attach to the contract node, not to a component: `manifests` →
+contract-manifest, `api-conventions` → contract-rest, `runtime-drivers` →
+contract-runtime-driver.
+
+## Cross-cutting concerns
+
+Every design answers each row ([design template](../design/README.md#template)).
+
+| Concern | Question | Owning doc |
+|---|---|---|
+| Project scoping | Is every new row and key under one project, and does another project's id answer 404? | [overview §2.1](overview.md#21-names), [api-conventions](../playbooks/backend/api-conventions.md) |
+| Deletion / cascade | What removes it when its parent (run, notebook, project) goes? Does `projectcleanup` need a step? | [deletion](../playbooks/backend/deletion.md), [retention-deletion](#retention-deletion) |
+| Status machines | Which single writer moves each status? Does it add to [shared writers](#shared-writers-known)? | [execution model](execution-model.md), [notebooks](../playbooks/backend/notebooks.md#lifecycle-and-history), [serving](../playbooks/backend/serving.md#manager) |
+| Runtimes | Does it work on baremetal, docker and k8s, and recover after restart? | [runtime-drivers](../playbooks/backend/runtime-drivers.md), [overview §3.3](overview.md#33-trust-boundary-per-runtime) |
+| Retention | Does it grow without bound? Which TTL job removes it? | [deletion](../playbooks/backend/deletion.md) |
+| Auth / roles | Which project role reads and which writes? Does a workload get anything new? | [api-conventions](../playbooks/backend/api-conventions.md), [notebooks#access](../playbooks/backend/notebooks.md#access), [overview §3.1](overview.md#31-what-a-workload-receives) |
+| Storage backend | Does it work with the built-in store, `file://` and `s3://`, from inside a container? | [storage](../playbooks/backend/storage.md) |

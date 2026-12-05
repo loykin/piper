@@ -45,6 +45,17 @@ func (r *fakeNotebookRepo) Update(_ context.Context, nb *notebook.NotebookServer
 	r.put(nb)
 	return nil
 }
+func (r *fakeNotebookRepo) ApplyStatusReport(context.Context, string, string, string, notebook.StatusReport) (string, string, error) {
+	return "", "", nil
+}
+func (r *fakeNotebookRepo) SetRuntime(_ context.Context, rt *notebook.NotebookServer) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if nb, ok := r.servers[key(rt.ProjectID, rt.Name)]; ok {
+		nb.RuntimeID, nb.WorkDir, nb.Endpoint, nb.Token = rt.RuntimeID, rt.WorkDir, rt.Endpoint, rt.Token
+	}
+	return nil
+}
 func (r *fakeNotebookRepo) SetStatus(_ context.Context, projectID, name, status, reason string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

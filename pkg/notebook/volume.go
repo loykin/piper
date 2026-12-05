@@ -33,7 +33,12 @@ type VolumeRepository interface {
 	// Count returns the total number of volumes for projectID, ignoring
 	// limit/offset.
 	Count(ctx context.Context, projectID string) (int, error)
-	Update(ctx context.Context, v *NotebookVolume) error
 	SetStatus(ctx context.Context, id, status string) error
+	// SetWorkDir records where the volume's storage lives. It returns
+	// ErrNotFound when the row is gone.
+	SetWorkDir(ctx context.Context, id, workDir string) error
+	// SetRuntimeID records the runtime the volume's notebook was started
+	// on. It returns ErrNotFound when the row is gone.
+	SetRuntimeID(ctx context.Context, id, runtimeID string) error
 	Delete(ctx context.Context, id string) error
 }

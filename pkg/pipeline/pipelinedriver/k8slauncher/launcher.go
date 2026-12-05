@@ -167,7 +167,7 @@ func (l *Launcher) CreateJob(ctx context.Context, task *proto.Task, runtimeKey, 
 		return "", err
 	}
 	if runtimeKey != "" {
-		job.Name = sanitizeName(runtimeKey)
+		job.Name = k8smanifest.SafeName(runtimeKey)
 	}
 	taskSecret, err := l.createTaskSecret(ctx, job.Name, task)
 	if err != nil {
@@ -552,7 +552,7 @@ func ptrInt32(v int32) *int32 {
 }
 
 func taskSecretName(jobName string) string {
-	return sanitizeName(jobName + "-task")
+	return k8smanifest.SafeName(jobName + "-task")
 }
 
 func (l *Launcher) jobLabels(task *proto.Task) map[string]string {
@@ -744,30 +744,12 @@ func (l *Launcher) buildStepPodTemplate(step pipeline.Step, image string, agentA
 }
 
 // jobName generates the K8s Job name.
-// Format: piper-{runID}-{stepName}[-a{attempt}], truncated to 63 characters.
+// Format: piper-{runID}-{stepName}[-a{attempt}], made K8s-safe by
+// k8smanifest.SafeName (over-long names are cut and hash-suffixed).
 func jobName(task *proto.Task) string {
 	raw := "piper-" + task.RunID + "-" + task.StepName
 	if task.Attempt > 1 {
 		raw = fmt.Sprintf("%s-a%d", raw, task.Attempt)
 	}
-	return sanitizeName(raw)
-}
-
-// sanitizeName normalizes a string to comply with K8s resource name rules.
-// Allows [a-z0-9-], max 63 characters, must start and end with an alphanumeric character.
-func sanitizeName(s string) string {
-	var b strings.Builder
-	for _, c := range strings.ToLower(s) {
-		switch {
-		case c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '-':
-			b.WriteRune(c)
-		default:
-			b.WriteRune('-')
-		}
-	}
-	name := strings.Trim(b.String(), "-")
-	if len(name) > 63 {
-		name = strings.TrimRight(name[:63], "-")
-	}
-	return name
+	return k8smanifest.SafeName(raw)
 }

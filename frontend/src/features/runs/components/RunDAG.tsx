@@ -162,7 +162,7 @@ export default function RunDAG({ pipelineYaml, steps, selected, onSelectStep }: 
         source: dep,
         target: def.name,
         animated: stepMap.get(def.name)?.status === 'running',
-        style: { stroke: '#4b5563' },
+        style: { stroke: 'var(--muted-foreground)' },
         type: 'smoothstep',
       }))
     ),

@@ -112,6 +112,10 @@ func (r *fakeNotebookRepo) Update(_ context.Context, nb *notebook.NotebookServer
 	}
 	return nil
 }
+func (r *fakeNotebookRepo) ApplyStatusReport(context.Context, string, string, string, notebook.StatusReport) (string, string, error) {
+	return "", "", nil
+}
+func (r *fakeNotebookRepo) SetRuntime(context.Context, *notebook.NotebookServer) error { return nil }
 func (r *fakeNotebookRepo) SetStatus(context.Context, string, string, string, string) error {
 	return nil
 }

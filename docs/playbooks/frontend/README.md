@@ -4,6 +4,8 @@
 
 # Frontend Playbooks
 
+> Parent: [components.md#ui](../../architecture/components.md#ui)
+
 Rules for `frontend/`, one file per area. The DesignKit consumer guide above is
 loaded first; these playbooks add Piper-specific rules on top of it.
 
@@ -33,8 +35,13 @@ Before signing off, follow the [adversarial QA playbook](../qa/adversarial-qa.md
 frontend/src/
   App.tsx                  — router, sidebar, auth gate
   main.tsx                 — entry point
+  openapi.contract.ts      — tsc check that feature types match the spec (see data-and-api)
   lib/
     api.ts                 — HTTP clients: api (system), projectApi (project-scoped)
+    openapi.gen.ts         — generated from docs/reference/openapi.yaml (never edit)
+    query.ts               — polling helpers (backgroundPolling, …)
+    router.tsx             — the only navigation API for pages and features
+    copy.ts                — UI copy helpers (titleCase, createCopy, verbs)
     utils.ts               — cn()
     format.ts              — fmtDate/fmtTime/fmtDay/fmtBytes/errorMessage (never hand-roll these)
   features/
@@ -49,8 +56,13 @@ frontend/src/
   components/
     ui/                    — shadcn primitives (Button, Input, Badge, …)
   shared/
-    components/            — domain-free UI (StatusBadge, QueryErrorNotice)
-    hooks/                 — cross-feature hooks (useDeleteTarget, useConfirmAction, useAutoSelectSole)
+    components/            — domain-free UI (StatusBadge, QueryErrorNotice, ConfirmDialog,
+                             CreateButton, RowActions, PageState, MutationErrors, …)
+    hooks/                 — cross-feature hooks (useDeleteTarget, useConfirmAction,
+                             useAutoSelectSole, useTextFilter, useIsDarkTheme)
+    queryState.ts          — not-found vs. error classification for queries
+    mutationErrors.ts      — hasMutationError() for gating a `notice`
+    env.ts                 — env-var draft types shared by credential and step editors
     status.ts              — status → color tones (see Color Policy)
 ```
 
@@ -59,7 +71,10 @@ Dependencies point one way: `lib/`, `components/`, `shared/` → `features/` →
 feature's hooks or types (a DAG of run steps, an env-var editor backed by
 credentials) belongs in that feature's `components/`, not in `shared/`.
 Between features, keep edges acyclic (`schedules` → `pipelines`, never the
-reverse). `eslint.config.js` enforces these with `no-restricted-imports`.
+reverse). `eslint.config.js` checks part of this with `no-restricted-imports`:
+the layer direction and the `pipelines` → `schedules` ban, for `@/` alias
+imports only. Other feature edges and relative `../` imports are not
+checked, so review them by hand.
 
 ## Adding a New Feature
 

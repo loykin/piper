@@ -10,11 +10,11 @@ import { AlertRuleDetailPanel } from '@/features/alerting/components/AlertRuleDe
 import { useAlertRules, useDeleteAlertRule, usePatchAlertRule } from '@/features/alerting/hooks'
 import type { AlertRule } from '@/features/alerting/types'
 import { useProjectId } from '@/features/projects/context'
-import { errorMessage } from '@/lib/format'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { CreateButton } from '@/shared/components/CreateButton'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
+import { MutationErrors } from '@/shared/components/MutationErrors'
 import { RowActions } from '@/shared/components/RowActions'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
 import { useTextFilter } from '@/shared/hooks/useTextFilter'
@@ -33,16 +33,10 @@ function AlertRulesPageInner() {
   const rows = useTextFilter(query.data?.items, search, rule => rule.name)
   const deleteTarget = useDeleteTarget<AlertRule>()
   const { requestDelete } = deleteTarget
-  const [error, setError] = useState('')
 
   // Enable/disable is reversible, so it runs without a confirmation.
-  const toggle = useCallback(async (rule: AlertRule) => {
-    setError('')
-    try {
-      await patch.mutateAsync({ id: rule.id, request: { enabled: !rule.enabled } })
-    } catch (err) {
-      setError(errorMessage(err))
-    }
+  const toggle = useCallback((rule: AlertRule) => {
+    patch.mutate({ id: rule.id, request: { enabled: !rule.enabled } })
   }, [patch])
 
   const columns = useMemo<DataGridColumnDef<AlertRule>[]>(() => [
@@ -62,7 +56,7 @@ function AlertRulesPageInner() {
           <IconButton
             icon={<Power />}
             label={row.original.enabled ? 'Disable' : 'Enable'}
-            onClick={event => { event.stopPropagation(); void toggle(row.original) }}
+            onClick={event => { event.stopPropagation(); toggle(row.original) }}
           />
           <IconButton
             icon={<Trash2 />}
@@ -94,10 +88,10 @@ function AlertRulesPageInner() {
               </div>
             }
             toolbarRight={<CreateButton noun="Alert Rule" to={`/projects/${projectId}/alert-rules/new`} />}
-            notice={(query.isError || error) && (
+            notice={(query.isError || patch.isError) && (
               <>
                 {query.isError && <QueryErrorNotice message="Failed to load alert rules" error={query.error} onRetry={() => void query.refetch()} />}
-                {error && <p className="text-sm text-destructive">{error}</p>}
+                <MutationErrors of={[patch]} />
               </>
             )}
           >
@@ -109,7 +103,7 @@ function AlertRulesPageInner() {
               tableWidthMode="fill-last"
               rowCursor
               onRowClick={rule => open(
-                <AlertRuleDetailPanel id={rule.id} onToggle={value => void toggle(value)} onDelete={deleteTarget.requestDelete} />,
+                <AlertRuleDetailPanel id={rule.id} onToggle={toggle} onDelete={deleteTarget.requestDelete} />,
                 { size: 500 },
               )}
               pagination={{

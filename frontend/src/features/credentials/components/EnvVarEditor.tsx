@@ -7,6 +7,7 @@ import { IconButton } from '@/components/ui/icon-button'
 import { Input } from '@/components/ui/input'
 import { useCredentials } from '@/features/credentials/hooks'
 import type { EnvVarDraft } from '@/shared/env'
+import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 
 interface EnvVarEditorProps {
   label?: string
@@ -25,7 +26,8 @@ export function EnvVarEditor({
   onRemove,
   onUpdate,
 }: EnvVarEditorProps) {
-  const { data: credentials = [] } = useCredentials()
+  const credentialsQuery = useCredentials()
+  const credentials = credentialsQuery.data ?? []
   // Keep a credential in the list even if it's since been disabled, as long
   // as some row still references it — otherwise editing an env var whose
   // credential was disabled elsewhere renders as if the reference were lost.
@@ -40,6 +42,9 @@ export function EnvVarEditor({
           <Plus size={14} className="mr-1.5" /> Add
         </Button>
       </div>
+      {credentialsQuery.isError && (
+        <QueryErrorNotice message="Failed to load credentials" error={credentialsQuery.error} onRetry={() => void credentialsQuery.refetch()} />
+      )}
       <div className="space-y-2">
         {items.length === 0 ? (
           <p className="text-xs text-muted-foreground">{emptyText}</p>

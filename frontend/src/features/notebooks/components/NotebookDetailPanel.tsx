@@ -28,7 +28,7 @@ export function NotebookDetailPanel({ name, projectId }: { name: string; project
 
   if (!notebook) return <PanelPlaceholder query={query} noun="notebook" />
 
-  const proxyURL = `/api/projects/${projectId}/notebooks/${notebook.name}/proxy/`
+  const proxyURL = `/api/projects/${encodeURIComponent(projectId)}/notebooks/${encodeURIComponent(notebook.name)}/proxy/`
 
   return (
     <>

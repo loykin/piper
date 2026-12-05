@@ -13,7 +13,7 @@ export const memberColumns: DataGridColumnDef<ProjectMember>[] = [
   },
   {
     accessorKey: 'role',
-    header: 'Project role',
+    header: 'Project Role',
     meta: { minWidth: 140 },
     cell: ({ row }) => <Badge variant="outline">{row.original.role}</Badge>,
   },

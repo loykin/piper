@@ -62,7 +62,6 @@ export function MLflowIntegrationDetailPanel({ id, canAdmin }: { id: string; can
             <PanelTemplate.Row label="Credential">{item.credential_ref || '—'}</PanelTemplate.Row>
             <PanelTemplate.Row label="Default">{item.default ? 'Yes' : 'No'}</PanelTemplate.Row>
             <PanelTemplate.Row label="Pipeline Export">{item.export_pipelines ? 'Enabled' : 'Disabled'}</PanelTemplate.Row>
-            <PanelTemplate.Row label="Notebook Export">{item.export_notebook_executions ? 'Enabled' : 'Disabled'}</PanelTemplate.Row>
           </dl>
         </PanelTemplate.Section>
         <PanelTemplate.Section title="Health">

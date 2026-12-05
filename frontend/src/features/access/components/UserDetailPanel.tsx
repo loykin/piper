@@ -3,6 +3,7 @@ import { PanelTemplate } from '@loykin/designkit'
 import { Badge } from '@/components/ui/badge'
 import { IconButton } from '@/components/ui/icon-button'
 import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPlaceholder'
+import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import { useUserMemberships, useUsers } from '../hooks'
 import type { User } from '../types'
 
@@ -16,7 +17,8 @@ interface Props {
 export function UserDetailPanel({ id, onDelete }: Props) {
   const query = useUsers()
   const users = query.data
-  const { data: memberships = [], isLoading } = useUserMemberships(id)
+  const membershipsQuery = useUserMemberships(id)
+  const memberships = membershipsQuery.data ?? []
   const user = users?.find(u => u.id === id)
   if (!user) return <PanelPlaceholder query={query} noun="user" />
 
@@ -48,7 +50,9 @@ export function UserDetailPanel({ id, onDelete }: Props) {
         </dl>
       </PanelTemplate.Section>
       <PanelTemplate.Section title="Project Roles">
-        {isLoading ? (
+        {membershipsQuery.isError ? (
+          <QueryErrorNotice message="Failed to load memberships" error={membershipsQuery.error} onRetry={() => void membershipsQuery.refetch()} />
+        ) : membershipsQuery.isLoading ? (
           <p className="text-xs text-muted-foreground">Loading memberships…</p>
         ) : memberships.length === 0 ? (
           <p className="text-xs text-muted-foreground">

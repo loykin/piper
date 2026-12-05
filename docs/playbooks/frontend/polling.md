@@ -1,6 +1,7 @@
 # Polling Queries
 
 > Read this when: a hook uses `refetchInterval` or a page shows live status.
+> Parent: [components.md#ui](../../architecture/components.md#ui)
 
 React Query distinguishes two loading states:
 

@@ -1,6 +1,7 @@
 # UI Components and Styling
 
 > Read this when: writing any JSX, choosing colors, or importing CSS.
+> Parent: [components.md#ui](../../architecture/components.md#ui)
 
 ## UI Components — No Raw HTML, No Custom CSS
 
@@ -35,9 +36,16 @@ Always reach for these first:
 - **Domain views (DAG, log viewer, YAML/shell editors, charts) may shape
   themselves freely**, but colors still come from semantic theme tokens
   (`bg-card`, `text-muted-foreground`, `border-border`, …) or the tones above.
-- A raw palette class (`text-red-400`, `bg-green-500/20`, …) anywhere outside
-  `src/shared/status.ts` is an ESLint error (`no-restricted-syntax` in
-  `eslint.config.js`).
+- Outside `src/shared/status.ts`, these are ESLint errors
+  (`no-restricted-syntax` in `eslint.config.js`): raw palette classes
+  (`text-red-400`, `bg-green-500/20`, including `white` and `black`, e.g.
+  `bg-white`), arbitrary color values (`bg-[#fff]`, `text-[rgb(…)]`,
+  `hsl(`, `oklch(`), and bare hex color strings (`'#4b5563'`). Arbitrary
+  values that read a theme variable (`bg-[var(--x)]`) are fine. For a
+  third-party style prop (React Flow edges, charts), pass a theme variable
+  such as `var(--primary)` or `var(--muted-foreground)`. The one exception is
+  the modal scrim `bg-black/10` in `components/ui/dialog.tsx`, kept with an
+  `eslint-disable-next-line` comment.
 
 ## CSS Setup
 

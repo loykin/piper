@@ -29,6 +29,12 @@ func (p *App) deployService(ctx context.Context, projectID string, yamlBytes []b
 	if err != nil {
 		return nil, err
 	}
+	// Validate before resolving: resolving a from_uri model downloads it into
+	// the service's model directory, which a running version of this service
+	// is serving from. A redeploy the manager would reject must not touch it.
+	if err := p.serving.manager.Validate(*svc); err != nil {
+		return nil, err
+	}
 
 	resolved, _, err := p.resolveServiceModel(ctx, *svc, p.serving.manager.ArtifactTarget())
 	if err != nil {

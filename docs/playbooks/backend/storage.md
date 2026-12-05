@@ -1,23 +1,38 @@
 # Storage and Artifacts
 
 > Read this when: touching the artifact store, `storage:` config, `OutputDir`, or anything that reads or cleans local run files.
+> Parent: [components.md#storage](../../architecture/components.md#storage)
 
 Storage keys and what each workload may reach are defined in [the architecture overview](../../architecture/overview.md) §2–§3; this page is the code-level rules.
 
 ## Configuration and reachability
 
 - Artifact storage is configured in exactly one place, the server config's
-  `storage:` block. The removed live-edit path's `<data_dir>/storage.yaml` is
-  not read; if one is present, startup fails with a message to move it
-  (`refuseLegacyStorageFile`), because ignoring it silently would switch the
-  backend under an installation that relied on it.
-- Storage reachability differs by runtime: Kubernetes Job pods and Docker
-  containers cannot reach the host's local filesystem directly, so when
-  Piper's built-in file store is used, `runtime.workload_url`
-  (`runtime.docker.workload_url` for Docker) is the private HTTP endpoint base
-  given to the workload instead of a raw `file://` path. Baremetal
-  subprocesses share the host filesystem directly and need no such rewrite —
-  `runtime.baremetal` has no `workload_url` field.
+  `storage:` block ([ADR 0005](../../decisions/0005-storage-configured-in-one-place.md)).
+  A `<data_dir>/storage.yaml` is not read; if one is present, startup fails
+  with a message to move it (`refuseLegacyStorageFile`), because ignoring it
+  silently would switch the backend under an installation that relied on it.
+- With no `storage.url`, the store is a `LocalStore` at `OutputDir/store`
+  (`resolveStorageURL`). Kubernetes Job pods and Docker containers cannot
+  reach the host's local filesystem, so when the built-in file store is used
+  the workload gets an HTTP base instead of the raw `file://` path:
+  `<workload_url>/store`. The workload URL is `runtime.workload_url` (k8s)
+  or `runtime.docker.workload_url` in the server YAML, and
+  `Config.Runtime.K8s.WorkloadURL` / `Config.Runtime.Docker.WorkloadURL` in
+  the library config. Baremetal subprocesses share the host filesystem and
+  need no rewrite — `runtime.baremetal` has no `workload_url` field.
+- `/store/*key` (GET, list, PUT, DELETE) is registered only when the store is
+  a `LocalStore` (`registerStoreRoutes`, `internal/app/serve.go`), behind
+  `workloadTokenMiddleware`, which checks `Authorization: Bearer
+  <ServerConfig.WorkloadToken>`. The token is installation-wide. When it is
+  not configured, the CLI generates it with the other server secrets in
+  `server.data_dir/.server-secrets.yaml` (`cmd/piper/config/server_secrets.go`);
+  trusted mode leaves it empty, and an empty token skips the check. Don't add
+  a second route into the built-in store or a second token for it; why
+  workloads call back at all is in [the execution model](../../architecture/execution-model.md).
+- The `file://` → `/store` rewrite currently exists in three places
+  (`internal/pipelinedispatch/docker.go`, `internal/k8sruntime/pipeline/runtime.go`,
+  `pkg/serving/dispatch/localdriver/k8s/driver.go`). Change all three together.
 
 ## Workspace vs. Artifact Repository
 
@@ -27,12 +42,10 @@ it means:
 
 - **Workspace** (`OutputDir/<runID>/<step>/`): the ephemeral directory a
   step's own process/container writes to while running. Tied to the run's
-  lifecycle — cleaned up by `runTTL` (via `deleteRunWorkspace`, called from
-  `deleteRunWithArtifacts`/`deleteRunsWithArtifacts`) or by the orphan sweep
-  (`cleanupOrphanArtifacts`, which now always runs regardless of whether a
-  Store is configured — it used to no-op whenever any Store existed, which
-  silently leaked every run's workspace directory forever under the default
-  config).
+  lifecycle — cleaned up by `runTTL` (`runlifecycle.Manager.DeleteRunWithArtifacts`
+  / `DeleteRunsWithArtifacts`, which call `deleteRunWorkspace` through
+  `Deps.DeleteWorkspace`) or by the orphan sweep (`App.cleanupOrphanArtifacts`),
+  which runs whether or not a Store is configured.
 - **Artifact repository** (`p.store`, a `storage.Store` — `LocalStore`
   rooted at `OutputDir/store` by default, or S3/HTTP/cloud when configured):
   the durable, keyed (`{runID}/{step}/{artifactName}/…`) copy that
@@ -40,16 +53,19 @@ it means:
   step completes, for every runtime including baremetal. Cleaned up by
   `artifactTTL` (via `deleteArtifactsFromStore`) — independently of
   `runTTL`, so an expired artifact doesn't have to take the run record with
-  it, and vice versa.
+  it, and vice versa. The key layout is today's; the target layout is in
+  [the architecture overview](../../architecture/overview.md) §2.1.
 
-`piperArtifactResolver.Resolve`'s `TargetLocal` case (`resolveLocal`) is the
-one place that reads a local artifact back out, and it must prefer the
-repository over the workspace whenever a `Store` exists:
+`localResolver.Resolve`'s `TargetLocal` case (`resolveLocal`,
+`internal/artifact/localresolver.go`) is the one place that reads a local
+artifact back out. It first rejects a run whose recorded storage backend
+differs from the live one, then must prefer the repository over the
+workspace whenever a `Store` exists:
 
 - `Store` is a `*storage.LocalStore`: read directly from `store.Root()` —
   same host, same disk, no copy needed.
 - `Store` is remote (S3/HTTP/cloud): stage a local copy once, under
-  `OutputDir/artifact-cache/…` (`artifactCacheDirName`), and reuse it on
+  `OutputDir/artifact-cache/…` (`artifact.CacheDirName`), and reuse it on
   later resolutions instead of re-downloading. This is required, not an
   optimization: `pkg/pipeline/worker/agent.Runner` sets `cleanWorkdir=true`
   whenever the store isn't a `LocalStore` and deletes the step's workspace
@@ -57,40 +73,43 @@ repository over the workspace whenever a `Store` exists:
   gone* by the time anything resolves `TargetLocal` later (e.g. a baremetal
   or Docker `ModelService` deploying `from_artifact`, since that driver's
   `ArtifactTarget()` is unconditionally `TargetLocal`). Reading from the
-  workspace in this case doesn't just risk a stale copy, it fails outright.
-- No `Store` at all: only the workspace copy exists — read from there, same
-  as before this distinction existed.
+  workspace in this case fails outright.
+- No `Store` at all: only the workspace copy exists — read from there.
 
-Because the repository can live inside `OutputDir` (the default `store`
-subdirectory) and the cache directory always does, both must be excluded
-from `cleanupOrphanArtifacts`'s run-ID sweep — `Piper.cleanupOrphanArtifacts`
-computes the `LocalStore` exclusion dynamically via `filepath.Rel` (it isn't
-always literally named `store`; a custom `storage.url` can point anywhere
-under `OutputDir`), always excludes `artifactCacheDirName` and `.results`
-(the fixed bookkeeping dir the baremetal driver writes task/result JSON to
-— see `pkg/pipeline/pipelinedriver/baremetal.Start`), and
-dynamically excludes `runtime.baremetal.meta_dir` when it's nested under
-`OutputDir`.
+The orphan sweep (`App.cleanupOrphanArtifacts`, `internal/app/piper.go`)
+deletes top-level `OutputDir` entries that are not a known run ID, so every
+non-run directory under `OutputDir` must be excluded there. Today it
+excludes `artifact.CacheDirName`, `.results` (the baremetal driver's
+task/result bookkeeping, see `pkg/pipeline/pipelinedriver/baremetal`),
+`models` when `serving.model_dir` is unset, and — when nested under
+`OutputDir` — the `LocalStore` root (computed with `filepath.Rel`; a custom
+`storage.url` can point anywhere), `runtime.baremetal.meta_dir`,
+`notebook.notebooks_root` and the stats spool directory. A new directory
+under `OutputDir` must be added to this list.
 
-**`OutputDir` is always resolved to an absolute path in `New()`**, right
-after the config default is applied — a real local QA pass
-found that leaving it relative (`./piper-data`, the documented default)
-broke this in two ways: `filepath.Rel` against a relative base and
-`storage.NewLocal`'s always-absolute `Root()` errors out, which the
-exclusion logic silently swallowed and let the sweep delete the store
-itself; and Docker's bind-mount source must be absolute outright, so
-`runtime.type: docker` couldn't even start a container (docker steps no
-longer mount `OutputDir`, but the rule stands). Don't reintroduce a
-relative-`OutputDir` code path anywhere downstream — rely on the
-already-absolute `cfg.OutputDir` instead of re-deriving or re-validating it.
+**`OutputDir` is resolved to an absolute path once, in `app.New`**, right
+after the config default is applied. The code default is `./piper-outputs`
+(`DefaultConfig`, and `server.data_dir` in `cmd/piper/config/defaults.go`);
+the shipped `config/piper.yaml` sets `./piper-data`. A relative `OutputDir`
+breaks `filepath.Rel` against the `LocalStore`'s always-absolute `Root()`
+(the sweep exclusion then silently fails) and is not a valid Docker
+bind-mount source. Don't add a relative-`OutputDir` code path downstream —
+use the already-absolute `cfg.OutputDir`.
+
+## `storage.DownloadDir` — whole path segments
+
+`storage.DownloadDir(ctx, store, prefix, dir)` treats `prefix` as a whole
+path segment: it downloads the object whose key is exactly `prefix`, or the
+objects under `prefix/` — never keys that merely start with the same string
+(artifact `model` does not pull `model-v2/…`). Callers may pass the prefix
+with or without a trailing slash.
 
 ## `storage.Store.List` — Delimiter-Scoped Listing
 
 `List(ctx, prefix, delimiter string) ([]ObjectInfo, error)` supports two
 distinct modes, and callers must pick the right one deliberately:
 
-- **`delimiter == ""`** — fully recursive, exactly the old pre-delimiter
-  behavior. Use this for anything that needs every key under a prefix in one
+- **`delimiter == ""`** — fully recursive. Use this for anything that needs every key under a prefix in one
   call: artifact download/cleanup (`internal/app/artifacts.go`), viewer file resolution
   (`pkg/viewer/manager.go`), template snapshot rollback
   (`pkg/template/handler.go`).
@@ -101,16 +120,15 @@ distinct modes, and callers must pick the right one deliberately:
   `ObjectInfo{IsDir: true}` per immediate subfolder; drill in by calling
   `List` again with that entry's `Key` as the new `prefix`. Reference:
   `internal/app/storage_admin.go`'s `ListStorageObjects` (folder browsing for Uploaded
-  Objects) and `frontend/src/pages/system/StoragePage.tsx` for the UI side.
+  Objects) and `frontend/src/features/storage/components/UploadedObjectsSection.tsx` for the UI side.
 
 All 5 backends (`S3Store`, `CloudStore` for GCS/Azure, `LocalStore`,
-`HTTPStore`, `MemStore`) implement both modes natively — S3 and
-`gocloud.dev/blob` (GCS/Azure) already had first-class delimiter primitives
-sitting unused before this; `LocalStore` swaps a recursive `filepath.Walk`
-for a one-level `os.ReadDir` when a delimiter is set, since the filesystem
-already is a real tree. `HTTPStore`'s wire protocol (`GET {baseURL}/?prefix=
-&list=1&delimiter=`) carries the full `[]ObjectInfo` (including `IsDir`) as
-JSON now, not the old bare `[]string`.
+`HTTPStore`, `MemStore`) implement both modes natively: S3 and
+`gocloud.dev/blob` use their delimiter primitives; `LocalStore` walks an
+`os.Root` with `fs.WalkDir` for recursive listing and reads one directory
+(`root.Open` + `ReadDir`) when a delimiter is set. `HTTPStore`'s wire
+protocol (`GET {baseURL}/?prefix=&list=1&delimiter=`) returns the full
+`[]ObjectInfo` (including `IsDir`) as JSON.
 
 Adding a new `Store` implementation must implement both modes — don't ship
 one that only does recursive listing and silently ignores `delimiter`.

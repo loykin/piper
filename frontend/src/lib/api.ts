@@ -87,9 +87,15 @@ async function readJSON(res: Response): Promise<unknown> {
 }
 
 async function requestList<T>(url: string): Promise<T[]> {
-  const data = await readJSON(await fetchOk(url))
+  return (await requestListWithHeaders<T>(url)).items
+}
+
+/** Like `requestList`, but also returns the response headers (for list metadata such as a truncation flag). */
+async function requestListWithHeaders<T>(url: string): Promise<{ items: T[]; headers: Headers }> {
+  const res = await fetchOk(url)
+  const data = await readJSON(res)
   if (!Array.isArray(data)) throw new ContractError(url, 'expected a JSON array')
-  return data as T[]
+  return { items: data as T[], headers: res.headers }
 }
 
 /**
@@ -152,6 +158,7 @@ export function projectApi(projectId: string) {
   return {
     get: <T>(path: string) => request<T>(`${base}${path}`),
     getList: <T>(path: string) => requestList<T>(`${base}${path}`),
+    getListWithHeaders: <T>(path: string) => requestListWithHeaders<T>(`${base}${path}`),
     getPaged: <T>(path: string) => requestPaged<T>(`${base}${path}`),
     getCursorList: <T>(path: string) => requestCursorList<T>(`${base}${path}`),
     post: <T>(path: string, body?: unknown) =>

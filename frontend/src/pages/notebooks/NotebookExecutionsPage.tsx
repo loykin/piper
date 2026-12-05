@@ -18,7 +18,7 @@ import { MutationErrors } from '@/shared/components/MutationErrors'
 const PAGE_SIZE = 20
 const POLICY_LABELS: Record<ExecutionPolicy, string> = {
   disabled: 'Disabled',
-  approval_required: 'Approval required',
+  approval_required: 'Approval Required',
   allowed: 'Allowed',
 }
 
@@ -57,7 +57,7 @@ function NotebookExecutionsPageInner() {
     <DataBodyTemplate.Body>
       <DataBodyTemplate.Resource
         toolbarLeft={<div className="w-56"><FilterInput config={{ key: 'executionSearch', type: 'text', placeholder: 'Search current page…', display: { size: 'sm', leadingIcon: <Search /> } }} value={search} onChange={value => setSearch(typeof value === 'string' ? value : '')} /></div>}
-        toolbarRight={<div className="flex items-center gap-2"><span className="text-xs text-muted-foreground">Execution policy</span><Select value={policy.data?.mcp_policy ?? 'approval_required'} onValueChange={value => updatePolicy.mutate(value as ExecutionPolicy)} disabled={!canAdmin || policy.isLoading || updatePolicy.isPending}><SelectTrigger className="w-48"><SelectValue>{value => POLICY_LABELS[value as ExecutionPolicy] ?? String(value)}</SelectValue></SelectTrigger><SelectContent><SelectItem value="disabled">Disabled</SelectItem><SelectItem value="approval_required">Approval required</SelectItem><SelectItem value="allowed">Allowed</SelectItem></SelectContent></Select></div>}
+        toolbarRight={<div className="flex items-center gap-2"><span className="text-xs text-muted-foreground">Execution Policy</span><Select value={policy.data?.mcp_policy ?? 'approval_required'} onValueChange={value => updatePolicy.mutate(value as ExecutionPolicy)} disabled={!canAdmin || policy.isLoading || updatePolicy.isPending}><SelectTrigger className="w-48"><SelectValue>{value => POLICY_LABELS[value as ExecutionPolicy] ?? String(value)}</SelectValue></SelectTrigger><SelectContent><SelectItem value="disabled">Disabled</SelectItem><SelectItem value="approval_required">Approval Required</SelectItem><SelectItem value="allowed">Allowed</SelectItem></SelectContent></Select></div>}
         notice={(query.isError || updatePolicy.isError) && (
           <>
             {query.isError && <QueryErrorNotice message="Failed to load MCP executions" error={query.error} onRetry={() => void query.refetch()} />}

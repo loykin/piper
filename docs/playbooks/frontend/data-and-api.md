@@ -1,10 +1,14 @@
 # Data and API Clients
 
 > Read this when: fetching data, adding a feature `api.ts`/`hooks.ts`, query keys, or touching `openapi.gen.ts`.
+> Parent: [components.md#ui](../../architecture/components.md#ui)
 
 ## API Clients (`lib/api.ts`)
 
-Two clients, both handle 401 refresh automatically:
+Two clients. Their JSON methods (`get`, `getList`, `getPaged`,
+`getCursorList`, `post`, …) go through `fetchOk`, which handles a 401 by
+refreshing the session and retrying. `upload()` and `raw()` call `fetch`
+directly and get no refresh:
 
 ```ts
 // project-scoped — always pass projectId
@@ -19,6 +23,11 @@ const settings = await api.get<SystemSettings>('/api/system/settings')
 ```
 
 Never construct `/api/projects/${id}/...` URLs by hand — use `projectApi`.
+A list endpoint that returns metadata in response headers (a truncation
+flag, for example) uses `projectApi(id).getListWithHeaders<T>()`, never a
+raw `fetch`. Map an expected non-2xx state by catching `ApiError` and
+checking its `status` (`features/notebooks/api.ts` `listVolumeFiles`);
+rethrow anything else.
 
 ### Types vs. the OpenAPI spec
 
@@ -36,7 +45,10 @@ import { useProjectId } from '@/features/projects/context'
 const projectId = useProjectId()
 ```
 
-System pages (Users) have no project — `useProjectId()` returns `''` there.
+`useProjectId()` returns the project in the URL. Outside a project route
+(system pages such as Users) it falls back to the `default` project, or the
+first project, and returns `''` only when there is no project at all. System
+pages must not use it as "no project"; they call `api` directly.
 
 ## Feature Hooks Convention
 
@@ -68,11 +80,11 @@ above), never by calling the specific-query key builder with a missing
 optional argument:
 
 ```ts
-// ✗ wrong — objects(pid) with no prefix arg produces ['storage', pid, 'objects', undefined].
-// React Query's invalidateQueries does prefix matching element-by-element, and
-// undefined !== '' — so this silently fails to match the live query key
-// ['storage', pid, 'objects', ''] used by useStorageObjectsPaged(..., '').
-onSuccess: () => qc.invalidateQueries({ queryKey: storageKeys.objects(projectId) })
+// ✗ wrong — a builder like objects(pid, prefix?) called without the prefix
+// produces ['storage', pid, 'objects', undefined]. React Query's
+// invalidateQueries does prefix matching element-by-element, and
+// undefined !== '' — so this silently fails to match a live key ending in ''.
+onSuccess: () => qc.invalidateQueries({ queryKey: someKeys.objects(projectId) })
 
 // ✓ correct — a key with no trailing optional param is a true prefix of every variant
 onSuccess: () => qc.invalidateQueries({ queryKey: storageKeys.objectsAll(projectId) })

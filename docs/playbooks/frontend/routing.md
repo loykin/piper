@@ -1,6 +1,7 @@
 # Routing and Route Loading
 
 > Read this when: adding or renaming a route, breadcrumbs, or lazy loading.
+> Parent: [components.md#ui](../../architecture/components.md#ui)
 
 ## Routing
 
@@ -19,9 +20,12 @@
 
 ```
 /projects/:project_id/*   — project routes (most pages)
+/projects/new             — project creation form
 /users                    — system user list
 /users/new                — system user creation form
 /login                    — auth
+/<page>                   — legacy unscoped paths (schedules, pipelines, …)
+                            that redirect into the current project
 ```
 
 Project routes are children of `projectRoute` in `App.tsx`. System routes are

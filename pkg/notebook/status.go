@@ -44,23 +44,21 @@ func (s *StatusSink) Update(ctx context.Context, projectID, runtimeID, name stri
 	if projectID == "" {
 		return fmt.Errorf("notebook: project ID is required")
 	}
-	nb, err := s.repo.Get(ctx, projectID, name)
-	if err != nil {
-		return fmt.Errorf("notebook: get status target: %w", err)
-	}
-	if nb == nil {
-		return fmt.Errorf("%w: notebook %q", ErrNotFound, name)
-	}
-	if runtimeID != "" && nb.RuntimeID != "" && nb.RuntimeID != runtimeID {
-		return fmt.Errorf("notebook %q owned by runtime %q, update from %q rejected", name, nb.RuntimeID, runtimeID)
-	}
 	// A stopped/failed report ends the run: FinishRun alone writes it (status,
 	// reason, cleared connection fields) and records the run in history once.
-	// The full-row Update below is skipped for it — written after a
-	// concurrent FinishRun (Delete's stop), it would put the old status back
-	// and let the run be recorded twice. The only other field such a report
-	// carries, the work dir, was stored when the run started.
+	// The only other field such a report carries, the work dir, was stored
+	// when the run started.
 	if r.Status == StatusStopped || r.Status == StatusFailed {
+		nb, err := s.repo.Get(ctx, projectID, name)
+		if err != nil {
+			return fmt.Errorf("notebook: get status target: %w", err)
+		}
+		if nb == nil {
+			return fmt.Errorf("%w: notebook %q", ErrNotFound, name)
+		}
+		if runtimeID != "" && nb.RuntimeID != "" && nb.RuntimeID != runtimeID {
+			return fmt.Errorf("%w: notebook %q owned by runtime %q, update from %q rejected", ErrRuntimeMismatch, name, nb.RuntimeID, runtimeID)
+		}
 		finished, err := s.repo.FinishRun(ctx, projectID, name, r.Status, r.Reason)
 		if err != nil {
 			return fmt.Errorf("notebook: finish run: %w", err)
@@ -70,34 +68,14 @@ func (s *StatusSink) Update(ctx context.Context, projectID, runtimeID, name stri
 		}
 		return nil
 	}
-	previousStatus := nb.Status
-	if r.Status != "" {
-		nb.Status = r.Status
-		nb.Reason = r.Reason
+	// Every other report writes only the columns it carries, so what the
+	// Manager wrote meanwhile (runtime_id, token, a stopping status) stays.
+	previousStatus, volumeID, err := s.repo.ApplyStatusReport(ctx, projectID, name, runtimeID, r)
+	if err != nil {
+		return fmt.Errorf("notebook: apply status report: %w", err)
 	}
-	if r.Endpoint != "" {
-		nb.Endpoint = r.Endpoint
-	}
-	if r.WorkDir != "" {
-		nb.WorkDir = r.WorkDir
-	}
-	if r.Token != "" {
-		nb.Token = r.Token
-	}
-	if r.PID != 0 {
-		nb.PID = r.PID
-	}
-	if r.Env != "" {
-		nb.Env = r.Env
-	}
-	if r.WorkDir != "" && nb.VolumeID != "" {
-		if vol, err := s.vols.Get(ctx, nb.VolumeID); err == nil && vol != nil && vol.WorkDir != r.WorkDir {
-			vol.WorkDir = r.WorkDir
-			_ = s.vols.Update(ctx, vol)
-		}
-	}
-	if err := s.repo.Update(ctx, nb); err != nil {
-		return fmt.Errorf("notebook: update: %w", err)
+	if r.WorkDir != "" && volumeID != "" {
+		_ = s.vols.SetWorkDir(ctx, volumeID, r.WorkDir)
 	}
 	if r.Status == "" || r.Status == previousStatus {
 		return nil

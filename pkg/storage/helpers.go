@@ -29,13 +29,24 @@ func UploadDir(ctx context.Context, s Store, localDir, prefix string) error {
 	})
 }
 
-// DownloadDir downloads all objects with the given prefix into localDir.
+// DownloadDir downloads the object or directory named by prefix into localDir.
 // prefix/foo/bar.txt → localDir/foo/bar.txt
-// Returns an error if no objects are found under the prefix.
+//
+// prefix names a whole path segment: "run/step/model" matches the object
+// "run/step/model" itself and everything under "run/step/model/", never a
+// sibling such as "run/step/model-v2/…" that merely shares the string prefix.
+// Returns an error if nothing matches.
 func DownloadDir(ctx context.Context, s Store, prefix, localDir string) error {
-	objs, err := s.List(ctx, prefix, "")
+	listed, err := s.List(ctx, prefix, "")
 	if err != nil {
 		return err
+	}
+	dirPrefix := strings.TrimSuffix(prefix, "/") + "/"
+	var objs []ObjectInfo
+	for _, obj := range listed {
+		if obj.Key == prefix || strings.HasPrefix(obj.Key, dirPrefix) {
+			objs = append(objs, obj)
+		}
 	}
 	if len(objs) == 0 {
 		return fmt.Errorf("no objects found at prefix %q", prefix)

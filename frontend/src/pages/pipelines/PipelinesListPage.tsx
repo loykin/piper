@@ -13,8 +13,8 @@ import { usePipelineColumns } from '@/features/pipelines/columns'
 import { PipelineDetailPanel } from '@/features/pipelines/components/PipelineDetailPanel'
 import type { PipelineTemplate } from '@/features/pipelines/types'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
+import { MutationErrors } from '@/shared/components/MutationErrors'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
-import { errorMessage } from '@/lib/format'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { useTextFilter } from '@/shared/hooks/useTextFilter'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
@@ -60,19 +60,14 @@ function PipelinesListPageInner() {
   // by the "jump back to this template after create" flow, not a search box.
   const filteredTemplates = useTextFilter(templateData?.items, searchFilter, t => t.name)
   const { mutateAsync: deletePipeline, isPending: deleting } = useDeletePipeline()
-  const { mutateAsync: runPipeline } = useRunPipeline()
+  const runMutation = useRunPipeline()
 
-  const [actionError, setActionError] = useState('')
   const { target: deleteTarget, open: deleteOpen, error: deleteError, requestDelete, cancel: cancelDelete, confirm: confirmDeleteTarget } = useDeleteTarget<PipelineTemplate>()
 
-  async function handleRun(t: PipelineTemplate) {
-    setActionError('')
-    try {
-      const result = await runPipeline({ id: t.id })
-      navigate(`/projects/${projectId}/runs/${result.id}`)
-    } catch (err) {
-      setActionError(errorMessage(err))
-    }
+  function handleRun(t: PipelineTemplate) {
+    runMutation.mutate({ id: t.id }, {
+      onSuccess: result => navigate(`/projects/${projectId}/runs/${result.id}`),
+    })
   }
 
   function confirmDelete() {
@@ -99,7 +94,7 @@ function PipelinesListPageInner() {
     open(
       <PipelineDetailPanel
         id={t.id}
-        onRun={(x) => void handleRun(x)}
+        onRun={(x) => handleRun(x)}
         onDeploy={openDeploy}
         onNewVersion={openNewVersionFrom}
         onDelete={requestDelete}
@@ -109,7 +104,7 @@ function PipelinesListPageInner() {
   }
 
   const columns = usePipelineColumns({
-    onRun: (t) => void handleRun(t),
+    onRun: (t) => handleRun(t),
     onDeploy: openDeploy,
     onNewVersion: openNewVersionFrom,
     onDelete: requestDelete,
@@ -156,7 +151,7 @@ function PipelinesListPageInner() {
               </div>
             }
             toolbarRight={<CreateButton noun="Template" to={`/projects/${projectId}/pipelines/editor`} />}
-            notice={(initialLoadFailed || actionError) && (
+            notice={(initialLoadFailed || runMutation.isError) && (
               <>
                 {initialLoadFailed && (
                   <QueryErrorNotice
@@ -165,7 +160,7 @@ function PipelinesListPageInner() {
                     onRetry={() => void refetchTemplates()}
                   />
                 )}
-                {actionError && <p className="text-sm text-destructive">{actionError}</p>}
+                <MutationErrors of={[runMutation]} />
               </>
             )}
           >

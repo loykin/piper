@@ -1,12 +1,14 @@
+import { useState } from 'react'
 import { Link, useNavigate } from '@/lib/router'
 import { Power, Trash2 } from 'lucide-react'
-import { DataGrid, DataGridPaginationCompact, type DataGridColumnDef } from '@loykin/gridkit'
+import { DataGrid, DataGridPaginationBar, type DataGridColumnDef } from '@loykin/gridkit'
 import { PanelTemplate } from '@loykin/designkit'
 import { useSidePanel } from '@loykin/side-panel'
 import { Badge } from '@/components/ui/badge'
 import { IconButton } from '@/components/ui/icon-button'
 import StatusBadge from '@/shared/components/StatusBadge'
-import { useSchedule, useScheduleRuns, useToggleSchedule } from '@/features/schedules/hooks'
+import { useSchedule, useToggleSchedule } from '@/features/schedules/hooks'
+import { useRunsPaged } from '@/features/runs/hooks'
 import { usePipeline } from '@/features/pipelines/hooks'
 import { useProjectId } from '@/features/projects/context'
 import type { Run } from '@/features/runs/api'
@@ -16,6 +18,9 @@ import type { Schedule } from '../types'
 import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPlaceholder'
 import { DeleteScheduleDialog } from './DeleteScheduleDialog'
 import { MutationErrors } from '@/shared/components/MutationErrors'
+import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
+
+const RUNS_PAGE_SIZE = 5
 
 const TYPE_LABEL: Record<string, string> = {
   immediate: 'Immediate',
@@ -56,7 +61,9 @@ export function ScheduleDetailPanel({ id }: { id: string }) {
   const projectId = useProjectId()
   const query = useSchedule(id)
   const schedule = query.data
-  const { data: runs = [], isLoading: runsLoading } = useScheduleRuns(id)
+  const [runsPageIndex, setRunsPageIndex] = useState(0)
+  const runsQuery = useRunsPaged({ schedule_id: id, limit: RUNS_PAGE_SIZE, offset: runsPageIndex * RUNS_PAGE_SIZE })
+  const runsTotal = runsQuery.data?.total ?? 0
   const { data: templateVersion } = usePipeline(schedule?.template_version_id ?? '')
   const toggle = useToggleSchedule()
   const deleteTarget = useDeleteTarget<Schedule>()
@@ -110,7 +117,7 @@ export function ScheduleDetailPanel({ id }: { id: string }) {
             {schedule.max_runs > 0 ? `Keep ${schedule.max_runs} completed runs` : 'Keep all runs'}
           </PanelTemplate.Row>
           <PanelTemplate.Row label="Created">{fmtDate(schedule.created_at)}</PanelTemplate.Row>
-          <PanelTemplate.Row label="Total Runs">{runs.length}</PanelTemplate.Row>
+          <PanelTemplate.Row label="Total Runs">{runsQuery.data ? runsTotal : '—'}</PanelTemplate.Row>
           {templateVersion && (
             <PanelTemplate.Row label="Pipeline Version">v{templateVersion.version}</PanelTemplate.Row>
           )}
@@ -133,35 +140,41 @@ export function ScheduleDetailPanel({ id }: { id: string }) {
       )}
 
       <PanelTemplate.Section title="Run History">
-        {runs.length === 0 ? (
+        {runsQuery.isError ? (
+          <QueryErrorNotice message="Failed to load runs" error={runsQuery.error} onRetry={() => void runsQuery.refetch()} />
+        ) : runsTotal === 0 ? (
           <p className="text-xs text-muted-foreground">
-            {runsLoading ? 'Loading…' : schedule.schedule_type === 'immediate' ? 'Running…' : 'No runs yet.'}
+            {runsQuery.isLoading ? 'Loading…' : schedule.schedule_type === 'immediate' ? 'Running…' : 'No runs yet.'}
           </p>
         ) : (
-          <DataGrid
-            data={runs}
-            columns={runColumns}
-            tableWidthMode="fill-last"
-            rowHeight={40}
-            rowCursor
-            onRowClick={() => {
-              void close()
-              navigate(`/projects/${projectId}/history`)
-            }}
-            pagination={{ pageSize: 5 }}
-            footer={(table) => (
-              <div className="flex h-8 items-center justify-between px-1 text-xs text-muted-foreground">
-                <Link
-                  to={`/projects/${projectId}/history`}
-                  className="text-primary hover:underline"
-                  onClick={() => void close()}
-                >
-                  View all in History →
-                </Link>
-                <DataGridPaginationCompact table={table} />
-              </div>
-            )}
-          />
+          <>
+            <DataGrid
+              data={runsQuery.data?.items ?? []}
+              columns={runColumns}
+              tableWidthMode="fill-last"
+              rowHeight={40}
+              rowCursor
+              onRowClick={() => {
+                void close()
+                navigate(`/projects/${projectId}/history`)
+              }}
+              classNames={{ footer: 'pt-3' }}
+              pagination={{
+                pageSize: RUNS_PAGE_SIZE,
+                pageIndex: runsPageIndex,
+                pageCount: Math.max(1, Math.ceil(runsTotal / RUNS_PAGE_SIZE)),
+                onPageChange: setRunsPageIndex,
+              }}
+              footer={(table) => <DataGridPaginationBar table={table} totalCount={runsTotal} />}
+            />
+            <Link
+              to={`/projects/${projectId}/history`}
+              className="mt-2 inline-block text-xs text-primary hover:underline"
+              onClick={() => void close()}
+            >
+              View all in History →
+            </Link>
+          </>
         )}
       </PanelTemplate.Section>
 

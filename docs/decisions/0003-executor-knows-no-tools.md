@@ -13,10 +13,10 @@ tools that manage their own environment. The environment had two owners.
 ## Decision
 
 The executor fetches the source, runs `run.prepare`, runs `run.command` and
-collects outputs. The step contract is `PIPER_SCRIPT_PATH`,
-`PIPER_INPUT_DIR`, `PIPER_OUTPUT_DIR`, `PIPER_PARAMS_FILE` and
-`PIPER_PARAM_<name>`. The image (docker/k8s) or the host (baremetal) is the
-environment. Notebook, script, pip, uv and venv conveniences are editor
+collects outputs. What a step sees is a fixed set of `PIPER_*` environment
+variables (script path, input and output directories, params), defined in
+the [pipelines playbook](../playbooks/backend/pipelines.md#step-contract).
+The image (docker/k8s) or the host (baremetal) is the environment. Notebook, script, pip, uv and venv conveniences are editor
 templates. Choosing one expands into visible `prepare`/`command` text that the
 user owns.
 

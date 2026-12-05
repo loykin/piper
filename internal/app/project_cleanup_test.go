@@ -88,6 +88,15 @@ func (r *cleanupTestNotebookRepo) Update(_ context.Context, nb *notebook.Noteboo
 	r.servers[r.key(nb.ProjectID, nb.Name)] = nb
 	return nil
 }
+func (r *cleanupTestNotebookRepo) ApplyStatusReport(context.Context, string, string, string, notebook.StatusReport) (string, string, error) {
+	return "", "", nil
+}
+func (r *cleanupTestNotebookRepo) SetRuntime(_ context.Context, rt *notebook.NotebookServer) error {
+	if nb, ok := r.servers[r.key(rt.ProjectID, rt.Name)]; ok {
+		nb.RuntimeID, nb.WorkDir, nb.Endpoint, nb.Token = rt.RuntimeID, rt.WorkDir, rt.Endpoint, rt.Token
+	}
+	return nil
+}
 func (r *cleanupTestNotebookRepo) SetStatus(_ context.Context, projectID, name, status, _ string) error {
 	if nb, ok := r.servers[r.key(projectID, name)]; ok {
 		nb.Status = status
@@ -151,8 +160,16 @@ func (r *cleanupTestVolumeRepo) Count(_ context.Context, projectID string) (int,
 	}
 	return n, nil
 }
-func (r *cleanupTestVolumeRepo) Update(_ context.Context, v *notebook.NotebookVolume) error {
-	r.volumes[v.ID] = v
+func (r *cleanupTestVolumeRepo) SetWorkDir(_ context.Context, id, workDir string) error {
+	if v, ok := r.volumes[id]; ok {
+		v.WorkDir = workDir
+	}
+	return nil
+}
+func (r *cleanupTestVolumeRepo) SetRuntimeID(_ context.Context, id, runtimeID string) error {
+	if v, ok := r.volumes[id]; ok {
+		v.RuntimeID = runtimeID
+	}
 	return nil
 }
 func (r *cleanupTestVolumeRepo) SetStatus(_ context.Context, id, status string) error {

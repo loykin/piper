@@ -1,9 +1,11 @@
 # Deletion and Retention
 
 > Read this when: adding a delete path, a `deleted_at` column, an FK, or a retention job.
+> Parent: [components.md#retention-deletion](../../architecture/components.md#retention-deletion)
 
 Piper does not use `deleted_at` soft-delete as a general pattern, and new
-work should not introduce one. The schema has exactly one `deleted_at`
+work should not introduce one
+([ADR 0002](../../decisions/0002-no-general-soft-delete.md)). The schema has exactly one `deleted_at`
 column (`mlflow_integrations`), and it exists for a narrow, local reason:
 `mlflow_experiment_links`/`mlflow_run_links` reference the integration row
 through a composite FK, and hard-deleting it would CASCADE-wipe their
@@ -22,10 +24,8 @@ exists.
 
 When a resource has no independent reason to survive at all, prefer
 removing the ability to delete it manually over adding a soft-delete escape
-hatch. Pipeline Run History's manual "Delete run" button was removed
-entirely (not converted to soft-delete) specifically to match
-Notebook/Serving history, neither of which ever exposed a manual delete —
-their lifecycle is governed solely by automatic retention. Before adding
+hatch. Runs, notebook history and serving history have no manual delete
+route; their lifecycle is governed solely by automatic retention. Before adding
 `deleted_at` to a table, check whether the actual requirement is "another
 table's FK needs this row to keep existing" (soft-delete fits) or "this data
 should outlive a different parent resource" (drop that FK instead) or

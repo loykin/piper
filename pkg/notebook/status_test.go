@@ -111,3 +111,39 @@ func TestStatusSink_CrashLoopKeepsOneRowPerRun(t *testing.T) {
 		t.Fatalf("history = %+v, want the run's one row, now stopped", history)
 	}
 }
+
+// A status report writes only what it carries: what the Manager recorded
+// after Start (runtime_id, token) and a stopping status it set stay.
+func TestStatusSink_ReportLeavesManagerWrittenColumns(t *testing.T) {
+	repo := newFakeRepo()
+	vols := newFakeVols()
+	m := New(repo, vols, newFakeDriver())
+	ctx := context.Background()
+	_ = vols.Create(ctx, &NotebookVolume{ID: "vol-c", WorkDir: "/old", Status: VolumeStatusBound})
+	_ = repo.Create(ctx, &NotebookServer{Name: "nb-c", Status: StatusStarting, VolumeID: "vol-c"})
+	if err := repo.SetRuntime(ctx, &NotebookServer{Name: "nb-c", RuntimeID: "w-c", Token: "tok-c", WorkDir: "/data/c"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.UpdateStatus(ctx, "project-a", "w-c", "nb-c", StatusReport{Status: StatusRunning, Endpoint: "http://w:8888"}); err != nil {
+		t.Fatal(err)
+	}
+	nb := requireNotebook(t, repo, "nb-c")
+	if nb.Status != StatusRunning || nb.Endpoint != "http://w:8888" || nb.RuntimeID != "w-c" || nb.Token != "tok-c" || nb.WorkDir != "/data/c" {
+		t.Fatalf("after running report = %+v", nb)
+	}
+
+	if err := repo.SetStatus(ctx, "project-a", "nb-c", StatusStopping, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.UpdateStatus(ctx, "project-a", "w-c", "nb-c", StatusReport{WorkDir: "/data/c2", PID: 9}); err != nil {
+		t.Fatal(err)
+	}
+	nb = requireNotebook(t, repo, "nb-c")
+	if nb.Status != StatusStopping || nb.PID != 9 || nb.WorkDir != "/data/c2" || nb.Token != "tok-c" {
+		t.Fatalf("after field-only report = %+v", nb)
+	}
+	if v := requireVolume(t, vols, "vol-c"); v.WorkDir != "/data/c2" || v.Status != VolumeStatusBound {
+		t.Fatalf("volume = %+v, want work dir /data/c2 and still bound", v)
+	}
+}

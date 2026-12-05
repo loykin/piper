@@ -20,6 +20,9 @@ type fakeRepo struct {
 	mu      sync.Mutex
 	servers map[string]*NotebookServer
 	history []*NotebookServer
+	// afterGet, when set, runs after Get has read the row (outside the lock):
+	// it lands a concurrent write between a caller's read and its next write.
+	afterGet func(name string)
 }
 
 func newFakeRepo() *fakeRepo {
@@ -36,13 +39,70 @@ func (r *fakeRepo) Create(_ context.Context, nb *NotebookServer) error {
 
 func (r *fakeRepo) Get(_ context.Context, _, name string) (*NotebookServer, error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	nb, ok := r.servers[name]
+	var cp NotebookServer
+	if ok {
+		cp = *nb
+	}
+	hook := r.afterGet
+	r.mu.Unlock()
+	if hook != nil {
+		hook(name)
+	}
 	if !ok {
 		return nil, nil
 	}
-	cp := *nb
 	return &cp, nil
+}
+
+// SetRuntime mirrors the real store: runtime fields only, never status, and
+// endpoint/token stay cleared once the run ended.
+func (r *fakeRepo) SetRuntime(_ context.Context, rt *NotebookServer) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	nb, ok := r.servers[rt.Name]
+	if !ok {
+		return ErrNotFound
+	}
+	nb.RuntimeID, nb.WorkDir = rt.RuntimeID, rt.WorkDir
+	if nb.Status != StatusStopped && nb.Status != StatusFailed {
+		nb.Endpoint, nb.Token = rt.Endpoint, rt.Token
+	}
+	return nil
+}
+
+// ApplyStatusReport mirrors the real store: only the columns the report
+// carries, rejected when another runtime owns the row.
+func (r *fakeRepo) ApplyStatusReport(_ context.Context, _, name, runtimeID string, rep StatusReport) (string, string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	nb, ok := r.servers[name]
+	if !ok {
+		return "", "", ErrNotFound
+	}
+	if runtimeID != "" && nb.RuntimeID != "" && nb.RuntimeID != runtimeID {
+		return "", "", ErrRuntimeMismatch
+	}
+	prev := nb.Status
+	if rep.Status != "" {
+		nb.Status, nb.Reason = rep.Status, rep.Reason
+	}
+	if rep.Endpoint != "" {
+		nb.Endpoint = rep.Endpoint
+	}
+	if rep.WorkDir != "" {
+		nb.WorkDir = rep.WorkDir
+	}
+	if rep.Token != "" {
+		nb.Token = rep.Token
+	}
+	if rep.PID != 0 {
+		nb.PID = rep.PID
+	}
+	if rep.Env != "" {
+		nb.Env = rep.Env
+	}
+	return prev, nb.VolumeID, nil
 }
 
 func (r *fakeRepo) Update(_ context.Context, nb *NotebookServer) error {
@@ -215,14 +275,25 @@ func (v *fakeVols) Count(_ context.Context, _ string) (int, error) {
 	return len(v.vols), nil
 }
 
-func (v *fakeVols) Update(_ context.Context, vol *NotebookVolume) error {
+func (v *fakeVols) SetWorkDir(_ context.Context, id, workDir string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if _, ok := v.vols[vol.ID]; !ok {
-		return errors.New("not found")
+	vol, ok := v.vols[id]
+	if !ok {
+		return ErrNotFound
 	}
-	cp := *vol
-	v.vols[vol.ID] = &cp
+	vol.WorkDir = workDir
+	return nil
+}
+
+func (v *fakeVols) SetRuntimeID(_ context.Context, id, runtimeID string) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	vol, ok := v.vols[id]
+	if !ok {
+		return ErrNotFound
+	}
+	vol.RuntimeID = runtimeID
 	return nil
 }
 
@@ -281,6 +352,7 @@ type fakeDriver struct {
 	provisionWork func(*NotebookVolume) // optional side-effect (e.g. set WorkDir)
 	startErr      error
 	startResult   *NotebookServer // returned by Start (nil → empty &NotebookServer{})
+	onStart       func()          // optional side-effect inside Start (e.g. a status report)
 	stopErr       error
 	deprovErr     error
 
@@ -311,6 +383,9 @@ func (d *fakeDriver) ProvisionVolume(_ context.Context, vol *NotebookVolume, _ N
 }
 
 func (d *fakeDriver) Start(_ context.Context, _ Notebook, _ *NotebookVolume, _ string) (*NotebookServer, error) {
+	if d.onStart != nil {
+		d.onStart()
+	}
 	select {
 	case d.startDone <- struct{}{}:
 	default:
@@ -1142,3 +1217,156 @@ func (r *fakeRepo) Count(ctx context.Context, projectID string) (int, error) {
 func (d *fakeDriver) Remove(context.Context, *NotebookServer) error { return nil }
 
 func (d *fakeDriver) ValidateSpec(Notebook) error { return d.validateErr }
+
+// ─── Start result vs. reported status ────────────────────────────────────────
+
+// waitRuntimeID polls until the manager recorded Start's result.
+func waitRuntimeID(t *testing.T, repo *fakeRepo, name, want string) *NotebookServer {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if nb := repo.get(name); nb != nil && nb.RuntimeID == want {
+			return nb
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("Start's runtime_id %q was not recorded for %q", want, name)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// The runtime reports the notebook failed before Start returns (the process
+// exits at once). Recording Start's result must keep that status and must not
+// bring back the endpoint/token the failure cleared.
+func TestManager_Restart_StatusReportedDuringStartIsKept(t *testing.T) {
+	repo := newFakeRepo()
+	vols := newFakeVols()
+	drv := newFakeDriver()
+	m := New(repo, vols, drv)
+	ctx := context.Background()
+
+	_ = vols.Create(ctx, &NotebookVolume{ID: "vol-f", WorkDir: "/data/f", Status: VolumeStatusBound})
+	_ = repo.Create(ctx, &NotebookServer{Name: "nb-f", Status: StatusStopped, VolumeID: "vol-f", WorkDir: "/data/f"})
+	drv.startResult = &NotebookServer{RuntimeID: "w-f", Endpoint: "http://w:8888", Token: "tok-f", WorkDir: "/data/f"}
+	drv.onStart = func() {
+		if err := m.UpdateStatus(ctx, "project-a", "", "nb-f", StatusReport{Status: StatusFailed, Reason: "exited: boom"}); err != nil {
+			t.Errorf("report failed status: %v", err)
+		}
+	}
+
+	if err := m.Restart(ctx, "project-a", "nb-f"); err != nil {
+		t.Fatal(err)
+	}
+	nb := waitRuntimeID(t, repo, "nb-f", "w-f")
+	if nb.Status != StatusFailed || nb.Reason != "exited: boom" {
+		t.Fatalf("status/reason = %q/%q, want the reported failed/exited: boom", nb.Status, nb.Reason)
+	}
+	if nb.Endpoint != "" || nb.Token != "" {
+		t.Fatalf("a failed notebook got a live endpoint/token back: %q/%q", nb.Endpoint, nb.Token)
+	}
+}
+
+// The runtime reports running while the manager records Start's result
+// (between any read and write it makes). The report must survive.
+func TestManager_Create_StatusReportedWhileRecordingStartIsKept(t *testing.T) {
+	repo := newFakeRepo()
+	vols := newFakeVols()
+	drv := newFakeDriver()
+	m := New(repo, vols, drv)
+	ctx := context.Background()
+
+	drv.startResult = &NotebookServer{RuntimeID: "w-r", Endpoint: "http://w:8888", Token: "tok-r", WorkDir: "/data/r"}
+	var once sync.Once
+	report := func() {
+		once.Do(func() {
+			if err := repo.SetStatus(ctx, "project-a", "nb-r", StatusRunning, ""); err != nil {
+				t.Errorf("report running: %v", err)
+			}
+		})
+	}
+	// Armed by Start: the first read of the row afterwards lets the report land.
+	drv.onStart = func() {
+		repo.mu.Lock()
+		repo.afterGet = func(string) { report() }
+		repo.mu.Unlock()
+	}
+
+	spec := Notebook{}
+	spec.Metadata.Name = "nb-r"
+	if _, err := m.Create(ctx, "project-a", spec, ""); err != nil {
+		t.Fatal(err)
+	}
+	waitRuntimeID(t, repo, "nb-r", "w-r")
+	report() // no-op if it already landed during recording
+	if nb := repo.get("nb-r"); nb.Status != StatusRunning {
+		t.Fatalf("status = %q, want the reported %q", nb.Status, StatusRunning)
+	}
+}
+
+// The volume is released (the notebook deleted) while Start is still
+// running. Recording Start's runtime must not bind it again.
+func TestManager_CreateWithVolume_VolumeReleasedDuringStartStaysReleased(t *testing.T) {
+	repo := newFakeRepo()
+	vols := newFakeVols()
+	drv := newFakeDriver()
+	m := New(repo, vols, drv)
+	ctx := context.Background()
+
+	_ = vols.Create(ctx, &NotebookVolume{ProjectID: "project-a", ID: "vol-rel", WorkDir: "/data/rel", Status: VolumeStatusReleased})
+	drv.startResult = &NotebookServer{RuntimeID: "w-rel"}
+	drv.onStart = func() {
+		if err := vols.SetStatus(ctx, "vol-rel", VolumeStatusReleased); err != nil {
+			t.Errorf("release volume: %v", err)
+		}
+	}
+
+	spec := Notebook{}
+	spec.Metadata.Name = "nb-rel"
+	if _, err := m.CreateWithVolume(ctx, "project-a", spec, "vol-rel", ""); err != nil {
+		t.Fatal(err)
+	}
+	waitRuntimeID(t, repo, "nb-rel", "w-rel")
+	deadline := time.Now().Add(2 * time.Second)
+	for requireVolume(t, vols, "vol-rel").RuntimeID != "w-rel" {
+		if time.Now().After(deadline) {
+			t.Fatal("volume runtime_id was not recorded")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if v := requireVolume(t, vols, "vol-rel"); v.Status != VolumeStatusReleased || v.WorkDir != "/data/rel" {
+		t.Fatalf("volume = %+v, want still released with its work dir", v)
+	}
+}
+
+// Same for Restart: a volume released while Start runs stays released.
+func TestManager_Restart_VolumeReleasedDuringStartStaysReleased(t *testing.T) {
+	repo := newFakeRepo()
+	vols := newFakeVols()
+	drv := newFakeDriver()
+	m := New(repo, vols, drv)
+	ctx := context.Background()
+
+	_ = vols.Create(ctx, &NotebookVolume{ID: "vol-rr", WorkDir: "/data/rr", Status: VolumeStatusBound})
+	_ = repo.Create(ctx, &NotebookServer{Name: "nb-rr", Status: StatusStopped, VolumeID: "vol-rr", WorkDir: "/data/rr"})
+	drv.startResult = &NotebookServer{RuntimeID: "w-rr"}
+	drv.onStart = func() {
+		if err := vols.SetStatus(ctx, "vol-rr", VolumeStatusReleased); err != nil {
+			t.Errorf("release volume: %v", err)
+		}
+	}
+
+	if err := m.Restart(ctx, "project-a", "nb-rr"); err != nil {
+		t.Fatal(err)
+	}
+	waitRuntimeID(t, repo, "nb-rr", "w-rr")
+	deadline := time.Now().Add(2 * time.Second)
+	for requireVolume(t, vols, "vol-rr").RuntimeID != "w-rr" {
+		if time.Now().After(deadline) {
+			t.Fatal("volume runtime_id was not recorded")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if v := requireVolume(t, vols, "vol-rr"); v.Status != VolumeStatusReleased {
+		t.Fatalf("volume status = %q, want still released", v.Status)
+	}
+}

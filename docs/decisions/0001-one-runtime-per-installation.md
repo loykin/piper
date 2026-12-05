@@ -36,13 +36,18 @@ no worker process, no worker tunnel and no placement among candidates.
 
 ## Consequences
 
-- `internal/grpcagent`, `internal/agent`, the remote worker, the worker CLI
-  and `WorkerPodPolicy` were removed. The multi-worker QA requirement was
-  dropped from the QA playbook.
-- `placement.worker` and `placement.label` are rejected. `placement.runtime`
-  must be empty or equal the configured runtime.
+- `internal/grpcagent`, the remote worker, the worker CLI and
+  `WorkerPodPolicy` were removed. `internal/agent` lost its registry, router,
+  handler and pod-policy code; the package remains only for the shared
+  capacity-refusal error (`BusyError`) and the log-push method name used by
+  the in-process backends. The multi-worker QA requirement was dropped from
+  the QA playbook.
+- `placement.worker` and `placement.label` are rejected (strict manifest
+  decoding). `placement.runtime` must be empty or equal the configured
+  runtime.
   See [runtime-drivers](../playbooks/backend/runtime-drivers.md).
 - Running more than one runtime means running more than one installation.
 - Workloads on k8s and docker still call back to the server's `/store` for
   artifacts. That is the one outbound path. See
-  [execution model](../architecture/execution-model.md).
+  [execution model](../architecture/execution-model.md) and the
+  [storage playbook](../playbooks/backend/storage.md).

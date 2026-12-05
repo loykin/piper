@@ -8,6 +8,7 @@ import (
 
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/pkg/manifest"
+	k8smanifest "github.com/loykin/piper/pkg/manifest/k8s"
 	"github.com/loykin/piper/pkg/pipeline"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -48,7 +49,7 @@ func TestSanitizeName_basic(t *testing.T) {
 		{"a", "a"},
 	}
 	for _, c := range cases {
-		if got := sanitizeName(c.in); got != c.want {
+		if got := k8smanifest.SafeName(c.in); got != c.want {
 			t.Errorf("sanitizeName(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
@@ -56,14 +57,14 @@ func TestSanitizeName_basic(t *testing.T) {
 
 func TestSanitizeName_truncate(t *testing.T) {
 	long := "piper-run-1234567890-very-long-step-name-that-exceeds-sixty-three-characters"
-	got := sanitizeName(long)
+	got := k8smanifest.SafeName(long)
 	if len(got) > 63 {
 		t.Errorf("sanitizeName should truncate to 63 chars, got %d: %q", len(got), got)
 	}
 }
 
 func TestSanitizeName_noLeadingTrailingHyphen(t *testing.T) {
-	got := sanitizeName("--hello--")
+	got := k8smanifest.SafeName("--hello--")
 	if len(got) > 0 && (got[0] == '-' || got[len(got)-1] == '-') {
 		t.Errorf("sanitizeName should not start/end with hyphen, got %q", got)
 	}
@@ -90,6 +91,22 @@ func TestJobName_includesRetryAttempt(t *testing.T) {
 	}
 	if retry != "piper-run-123-data-prep-a2" {
 		t.Fatalf("retry job name = %q, want piper-run-123-data-prep-a2", retry)
+	}
+}
+
+// A long run ID + step name pushes the attempt suffix past 63 characters;
+// each attempt must still get its own Job name.
+func TestJobName_longNamesKeepAttemptsDistinct(t *testing.T) {
+	task := &proto.Task{RunID: "run-0123456789abcdef0123456789abcdef", StepName: "a-very-long-training-step-name"}
+	task.Attempt = 1
+	first := jobName(task)
+	task.Attempt = 2
+	retry := jobName(task)
+	if len(first) > 63 || len(retry) > 63 {
+		t.Fatalf("job names exceed 63 chars: %q, %q", first, retry)
+	}
+	if first == retry {
+		t.Fatalf("attempts 1 and 2 collided on job name %q", first)
 	}
 }
 

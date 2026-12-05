@@ -1,6 +1,7 @@
 # Package Layout
 
 > Read this when: adding a package, a public method, or a test suite.
+> Parent: [components.md#api](../../architecture/components.md#api)
 
 - The root package `github.com/loykin/piper` is the public embedding API
   only: the configuration types (aliases of `internal/app`'s), `New`, and

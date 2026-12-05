@@ -311,6 +311,50 @@ func TestDownloadDir(t *testing.T) {
 	}
 }
 
+// An artifact prefix without a trailing slash must not pull a sibling
+// artifact whose name merely starts with the same string.
+func TestDownloadDir_prefix_excludes_sibling_with_shared_string_prefix(t *testing.T) {
+	ctx := context.Background()
+	ms := storage.NewMemStore()
+	_ = ms.Put(ctx, "run/step/model/weights.bin", strings.NewReader("mine"), 4)
+	_ = ms.Put(ctx, "run/step/model-v2/weights.bin", strings.NewReader("sibling"), 7)
+	_ = ms.Put(ctx, "run/step/modelx", strings.NewReader("sibling"), 7)
+
+	destDir := t.TempDir()
+	if err := storage.DownloadDir(ctx, ms, "run/step/model", destDir); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	_ = filepath.Walk(destDir, func(path string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() {
+			rel, _ := filepath.Rel(destDir, path)
+			got = append(got, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	if len(got) != 1 || got[0] != "weights.bin" {
+		t.Fatalf("downloaded %v, want only [weights.bin]", got)
+	}
+}
+
+func TestDownloadDir_single_object_key(t *testing.T) {
+	ctx := context.Background()
+	ms := storage.NewMemStore()
+	_ = ms.Put(ctx, "models/model.pkl", strings.NewReader("m"), 1)
+	_ = ms.Put(ctx, "models/model.pkl.bak", strings.NewReader("x"), 1)
+
+	destDir := t.TempDir()
+	if err := storage.DownloadDir(ctx, ms, "models/model.pkl", destDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(destDir, "model.pkl")); err != nil {
+		t.Fatalf("model.pkl not downloaded: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(destDir, "model.pkl.bak")); err == nil {
+		t.Fatal("sibling model.pkl.bak must not be downloaded")
+	}
+}
+
 func TestDownloadDir_empty_prefix_error(t *testing.T) {
 	ctx := context.Background()
 	ms := storage.NewMemStore()

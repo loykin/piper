@@ -1,42 +1,51 @@
 # Runtime Drivers (k8s / docker / baremetal)
 
 > Read this when: changing any pipeline, notebook or serving driver, or anything that talks to the K8s API, the Docker daemon or a subprocess.
+> Parent: [components.md#contract-runtime-driver](../../architecture/components.md#contract-runtime-driver)
 
 Rules shared by every direct-runtime driver. Domain-specific rules are in [pipelines](pipelines.md), [notebooks](notebooks.md) and [serving](serving.md); why the runtime is in-process is in [the execution model](../../architecture/execution-model.md).
 
 ## Lifecycle and reporting
 
-- Direct runtime results still enter through `Queue.Complete`; the runtime must
-  not write run/step repositories or finalize runs itself. This applies
-  uniformly across `internal/pipelinedispatch`'s `K8sBackend`, `DockerBackend`,
-  and `BaremetalBackend` — all three wrap a driver-agnostic
+- Direct runtime results still enter through the queue's completion path
+  (`Queue.CompleteApplied`, wired in `internal/app/runtime_composition.go`);
+  the runtime must not write run/step repositories or finalize runs itself.
+  This applies uniformly across `internal/pipelinedispatch`'s `K8sBackend`,
+  `DockerBackend`, and `BaremetalBackend` — all three wrap a driver-agnostic
   `internal/directruntime.Runtime` (docker/baremetal) or
-  `internal/k8sruntime/pipeline.Runtime` (k8s) whose `ReportResult`/`Complete`
-  callback is the only path into the queue.
-- Every local (docker/baremetal) driver that implements `Recover` must have
-  it called once right after construction (`internal/app/runtime_composition.go`); it is
-  what k8s's `Observe` does for k8s. Without it a restart leaves records
-  `running` for workloads that died meanwhile.
+  `internal/k8sruntime/pipeline.Runtime` (k8s) whose `ReportResult` callback
+  is the only path into the queue. Gate side effects (metrics, events) on the
+  `applied` result, so a duplicate or stale report does not repeat them.
+- Every docker/baremetal driver that implements `Recover` must have it called
+  once at startup, before new work is tracked. Notebook and serving local
+  drivers are recovered right after construction in
+  `internal/app/runtime_composition.go`; pipeline docker/baremetal drivers are
+  recovered by `directruntime.Runtime.Observe`, which `app.New` starts in a
+  goroutine. This is what k8s's `Observe` does for k8s. Without it a restart
+  leaves records `running` for workloads that died meanwhile.
 - `docker`/`baremetal` direct execution has no external scheduler bounding
   concurrent work on the Piper host (unlike `k8s`, which is bounded by the
   Kubernetes cluster scheduler) — `runtime.docker.concurrency` /
   `runtime.baremetal.concurrency` (default 4) is a required admission gate in
   `internal/directruntime.Runtime`, not an optional tuning knob.
-- `placement.worker` and `placement.label` are invalid for all three direct
-  runtimes (enforced by the shared `pipelinedispatch.validateDirectPlacement`
-  helper). `placement.runtime` may be empty or match the configured
-  `runtime.type`; any other value must fail before dispatch. Notebook and
-  serving's direct-runtime drivers (docker/baremetal and K8s, both domains)
-  enforce the exact same rule via `notebook.ValidateDirectPlacement` /
-  `serving.ValidateDirectPlacement` — same shape as the
-  pipeline helper, just simpler since Notebook/ModelService have one
-  placement per workload rather than per-step.
+- `placement` has only a `runtime` field (`pkg/manifest.PlacementSpec`), so
+  `placement.worker`, `placement.label` and any other unknown key are rejected
+  by strict decoding (`manifest.DecodeStrict`, see [manifests](manifests.md)).
+  `placement.runtime` may be empty or match the configured `runtime.type`; any
+  other value must fail before dispatch. Pipelines check it per step and for
+  `defaults` in `pipelinedispatch.validateDirectPlacement`; notebook and
+  serving drivers (docker/baremetal and K8s) check it with
+  `notebook.ValidateDirectPlacement` / `serving.ValidateDirectPlacement`,
+  which have one placement per workload.
 
 ## Kubernetes
 
-- For `k8s`, the configured `runtime.namespaces` list is the complete namespace
-  scope for creation, recovery, and cancellation — never silently expand it
-  based on a workload manifest. Docker and baremetal have no namespace concept.
+- For `k8s`, the configured namespace list is the complete namespace scope
+  for creation, recovery, and cancellation — never silently expand it based
+  on a workload manifest. It is `runtime.namespaces` in the server YAML and
+  `Config.Runtime.K8s.Namespaces` (`runtime.k8s.namespaces`) in the library
+  config; `Config.Validate` requires it to be non-empty. Docker and baremetal
+  have no namespace concept.
 - Delete K8s Jobs only through `k8slauncher`'s `deleteJobAndDependents`
   (`PropagationPolicy: Background`). The API server's default for `batch/v1`
   Jobs is `OrphanDependents`: an empty `DeleteOptions` leaves the Pods running
@@ -45,7 +54,7 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
 - Open a K8s pod log stream only once a container is running or terminated
   (`streamJobLogs` checks `containerStarted`). A follow stream opened on a
   just-created pod can succeed with an empty body and end at once, which
-  silently dropped every log line of short Jobs.
+  drops every log line of a short Job.
 
 ## Docker
 

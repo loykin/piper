@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -75,20 +76,38 @@ func (r *notebookVolumeRepo) Count(ctx context.Context, projectID string) (int, 
 	return count, err
 }
 
-func (r *notebookVolumeRepo) Update(ctx context.Context, v *notebook.NotebookVolume) error {
-	v.UpdatedAt = time.Now()
-	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`UPDATE notebook_volumes SET label=?, work_dir=?, status=?, runtime_id=?, updated_at=? WHERE id=?`)
-		_, err := db.ExecContext(ctx, q, v.Label, v.WorkDir, v.Status, v.RuntimeID, v.UpdatedAt, v.ID)
-		return err
-	})
-}
-
 func (r *notebookVolumeRepo) SetStatus(ctx context.Context, id, status string) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		q := db.Rebind(`UPDATE notebook_volumes SET status=?, updated_at=? WHERE id=?`)
 		_, err := db.ExecContext(ctx, q, status, time.Now(), id)
 		return err
+	})
+}
+
+func (r *notebookVolumeRepo) SetWorkDir(ctx context.Context, id, workDir string) error {
+	return r.setColumn(ctx, id, "work_dir", workDir)
+}
+
+func (r *notebookVolumeRepo) SetRuntimeID(ctx context.Context, id, runtimeID string) error {
+	return r.setColumn(ctx, id, "runtime_id", runtimeID)
+}
+
+// setColumn writes one column of a volume row; col is a constant chosen by
+// the caller, never input.
+func (r *notebookVolumeRepo) setColumn(ctx context.Context, id, col string, v any) error {
+	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
+		res, err := db.ExecContext(ctx, db.Rebind(`UPDATE notebook_volumes SET `+col+`=?, updated_at=? WHERE id=?`), v, time.Now(), id)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return fmt.Errorf("%w: volume %q", notebook.ErrNotFound, id)
+		}
+		return nil
 	})
 }
 

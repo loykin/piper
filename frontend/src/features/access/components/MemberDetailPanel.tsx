@@ -46,7 +46,7 @@ export function MemberDetailPanel({ userId, onRemove }: Props) {
     >
       <PanelTemplate.Section title="Access">
         <div className="space-y-1.5">
-          <p className="text-xs text-muted-foreground">Project role</p>
+          <p className="text-xs text-muted-foreground">Project Role</p>
           <Select
             items={PROJECT_ROLE_ITEMS}
             value={member.role}

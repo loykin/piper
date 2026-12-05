@@ -11,6 +11,7 @@ import { serviceColumns } from '@/features/serving/columns'
 import { serviceActions } from '@/features/serving/actions'
 import { RowActions } from '@/shared/components/RowActions'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
+import { MutationErrors } from '@/shared/components/MutationErrors'
 import { useProjectId } from '@/features/projects/context'
 import type { Service } from '@/features/serving/api'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
@@ -18,7 +19,6 @@ import { useTextFilter } from '@/shared/hooks/useTextFilter'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { CreateButton } from '@/shared/components/CreateButton'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
-import { errorMessage } from '@/lib/format'
 
 const PAGE_SIZE = 20
 
@@ -97,7 +97,7 @@ function ServingPageInner() {
                   onRetry={() => void servicesQuery.refetch()}
                 />
               )}
-              {restart.isError && <p className="text-sm text-destructive">{errorMessage(restart.error)}</p>}
+              <MutationErrors of={[restart]} />
             </>
           )}
         >

@@ -48,7 +48,7 @@ func (m *Manager) ArtifactTarget() artifact.Target { return m.driver.ArtifactTar
 
 // Deploy starts a ModelService. Artifact resolution must happen before calling Deploy.
 func (m *Manager) Deploy(ctx context.Context, projectID string, svc ModelService, art artifact.Resolved, yamlStr string) error {
-	if err := m.validate(svc); err != nil {
+	if err := m.Validate(svc); err != nil {
 		return err
 	}
 	if projectID == "" {
@@ -113,7 +113,7 @@ func (m *Manager) Deploy(ctx context.Context, projectID string, svc ModelService
 func (m *Manager) Replace(ctx context.Context, projectID string, svc ModelService, art artifact.Resolved, yamlStr string) (*Service, error) {
 	// Validate before touching the running version: a redeploy the runtime
 	// would reject must not stop the service it was meant to replace.
-	if err := m.validate(svc); err != nil {
+	if err := m.Validate(svc); err != nil {
 		return nil, err
 	}
 	existing, err := m.repo.Get(ctx, projectID, svc.Metadata.Name)
@@ -138,10 +138,12 @@ func (m *Manager) Replace(ctx context.Context, projectID string, svc ModelServic
 	return rec, nil
 }
 
-// validate rejects a spec before any record or runtime object is touched:
+// Validate rejects a spec before any record or runtime object is touched:
 // manifest rules, placement against this installation, and the effective
-// runtime's own requirements (image, namespace).
-func (m *Manager) validate(svc ModelService) error {
+// runtime's own requirements (image, namespace). Callers that do work on the
+// spec's behalf before Replace (resolving or downloading the model) call it
+// first, so a rejected spec costs nothing and changes nothing.
+func (m *Manager) Validate(svc ModelService) error {
 	if err := svc.Validate(); err != nil {
 		return fmt.Errorf("serving: %w", err)
 	}

@@ -35,7 +35,7 @@ func NewMlflowRepo(exec *dbstore.Executor[*sqlx.DB], source string, policy mlflo
 
 func (r *mlflowRepo) SetSSRFPolicy(policy mlflow.SSRFPolicy) { r.policy = policy }
 
-const mlflowIntegrationCols = `id, project_id, name, tracking_uri, credential_ref, enabled, is_default, export_pipelines, export_notebook_executions, experiment_template, artifact_mode, created_by, created_at, updated_at, deleted_at`
+const mlflowIntegrationCols = `id, project_id, name, tracking_uri, credential_ref, enabled, is_default, export_pipelines, experiment_template, artifact_mode, created_by, created_at, updated_at, deleted_at`
 
 func (r *mlflowRepo) CreateIntegration(ctx context.Context, m *mlflow.MLflowIntegration) error {
 	if err := m.Validate(r.policy); err != nil {
@@ -59,9 +59,9 @@ func (r *mlflowRepo) CreateIntegration(ctx context.Context, m *mlflow.MLflowInte
 			}
 		}
 		_, err = tx.ExecContext(ctx,
-			`INSERT INTO mlflow_integrations (`+mlflowIntegrationCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+			`INSERT INTO mlflow_integrations (`+mlflowIntegrationCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
 			m.ID, m.ProjectID, m.Name, m.TrackingURI, m.CredentialRef, m.Enabled, m.Default,
-			m.ExportPipelines, m.ExportNotebookExecutions, m.ExperimentTemplate, m.ArtifactMode,
+			m.ExportPipelines, m.ExperimentTemplate, m.ArtifactMode,
 			m.CreatedBy, m.CreatedAt, m.UpdatedAt,
 		)
 		if err != nil {
@@ -157,10 +157,10 @@ func (r *mlflowRepo) UpdateIntegration(ctx context.Context, m *mlflow.MLflowInte
 		// "updated" back to life through this path — ErrNotFound below
 		// matches the same signal a genuinely nonexistent row gives.
 		res, err := tx.ExecContext(ctx,
-			`UPDATE mlflow_integrations SET name=?, tracking_uri=?, credential_ref=?, enabled=?, is_default=?, export_pipelines=?, export_notebook_executions=?, experiment_template=?, artifact_mode=?, updated_at=?
+			`UPDATE mlflow_integrations SET name=?, tracking_uri=?, credential_ref=?, enabled=?, is_default=?, export_pipelines=?, experiment_template=?, artifact_mode=?, updated_at=?
 			 WHERE project_id=? AND id=? AND deleted_at IS NULL`,
 			m.Name, m.TrackingURI, m.CredentialRef, m.Enabled, m.Default,
-			m.ExportPipelines, m.ExportNotebookExecutions, m.ExperimentTemplate, m.ArtifactMode,
+			m.ExportPipelines, m.ExperimentTemplate, m.ArtifactMode,
 			m.UpdatedAt, m.ProjectID, m.ID,
 		)
 		if err != nil {

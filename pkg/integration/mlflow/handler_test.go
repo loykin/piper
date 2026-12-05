@@ -2,6 +2,7 @@ package mlflow
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -68,5 +69,22 @@ func TestValidateCredentialRef(t *testing.T) {
 	h := NewHandler(HandlerDeps{Credentials: fakeCredentials{meta: &credential.Metadata{Kind: credential.KindMlflow}}})
 	if err := h.validateCredentialRef(context.Background(), "p", "cred"); err != nil {
 		t.Fatalf("valid MLflow credential: %v", err)
+	}
+}
+
+// The API must not offer a notebook-execution export switch: that export is
+// not implemented, so the setting would be stored and shown but do nothing.
+func TestIntegrationJSONHasNoNotebookExportField(t *testing.T) {
+	t.Parallel()
+	b, err := json.Marshal(&MLflowIntegration{ID: "ml-1", ExportPipelines: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(b, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := fields["export_notebook_executions"]; ok {
+		t.Fatalf("integration JSON still carries export_notebook_executions: %s", b)
 	}
 }

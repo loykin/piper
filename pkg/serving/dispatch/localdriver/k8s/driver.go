@@ -309,8 +309,7 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 }
 
 // Stop deletes the service's Deployment, Service, and artifact Secret (if
-// any). The final "stopped" status is reported asynchronously by Observe,
-// matching Manager.Stop's contract (it only persists StatusStopping itself).
+// any). Manager.Stop writes "stopped" after this returns without error.
 func (d *Driver) Stop(ctx context.Context, svc *serving.Service) error {
 	name := servingResourceName(svc.ProjectID, svc.Name)
 	ns := svc.Namespace

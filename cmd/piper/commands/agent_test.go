@@ -26,7 +26,7 @@ func TestAgentExecWritesResultForParentWorker(t *testing.T) {
 	}
 	resultFile := filepath.Join(dir, "result.json")
 	if err := runAgentExec(context.Background(), agentExecFlags{
-		taskFile: taskFile, outputDir: dir, inputDir: dir, resultFile: resultFile,
+		taskFile: taskFile, outputDir: dir, inputDir: dir, resultFile: resultFile, storageURL: "file://" + t.TempDir(),
 	}); err != nil {
 		t.Fatal(err)
 	}

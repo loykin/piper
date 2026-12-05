@@ -2,69 +2,6 @@ package app
 
 import "net/url"
 
-// storageIdentity computes a short, deterministic, non-secret identity for
-// a resolved storage URL: it changes if and only if the practical target
-// changes (scheme + bucket/host/path) and never includes credentials,
-// tokens, or other query-string secrets. It is the basis for the
-// storage-backend stamp recorded on each Run and pipeline template version
-// at write time (see pkg/pipeline/run.Run.StorageBackend and
-// pkg/template.Template.StorageBackend) and compared against the live
-// backend at read time to distinguish "artifact legitimately absent" from
-// "artifact unreachable because the storage backend changed since this data
-// was written" (precedent: MLflow's per-experiment artifact_location,
-// Argo Workflows' artifactRepositoryRef).
-//
-// rawURL == "" means no object storage is configured at all — artifacts
-// resolve directly against cfg.OutputDir on the local filesystem — which is
-// reported as the constant "file", matching the "", "file" case below.
-func storageIdentity(rawURL string) string {
-	if rawURL == "" {
-		return "file"
-	}
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return ""
-	}
-	switch u.Scheme {
-	case "", "file":
-		// Mirrors pkg/storage/helpers.go's Open(): file:///abs/path has
-		// u.Host=="" and the root in u.Path; file://./rel treats a non-empty,
-		// non-"localhost" Host as part of the root too.
-		root := u.Path
-		if u.Host != "" && u.Host != "localhost" {
-			root = u.Host + u.Path
-		}
-		return "file:" + root
-	case "s3":
-		// s3://bucket?region=…&endpoint=…&s3ForcePathStyle=…&accessKey=…&secretKey=…
-		// (pkg/storage/s3store.go's openS3). S3 bucket names are only
-		// globally unique against AWS itself — an S3-*compatible*
-		// custom endpoint (MinIO, R2, SeaweedFS, …) has its own separate
-		// bucket namespace, so "s3://data" against one MinIO server and
-		// "s3://data" against a completely different one must NOT collapse
-		// to the same identity. Include endpoint and region (both routing
-		// info, never secrets) alongside the bucket; accessKey/secretKey and
-		// any other query param are deliberately excluded.
-		q := u.Query()
-		id := "s3:" + u.Host
-		if endpoint := q.Get("endpoint"); endpoint != "" {
-			id += "@" + endpoint
-		}
-		if region := q.Get("region"); region != "" {
-			id += "#" + region
-		}
-		return id
-	case "http", "https":
-		// Path included (but not the query string, where some deployments
-		// put auth tokens): two different base paths on the same host are
-		// genuinely different artifact roots, e.g. https://host/store-a vs
-		// https://host/store-b must not collapse to the same identity.
-		return u.Scheme + "://" + u.Host + u.Path
-	default:
-		return u.Scheme
-	}
-}
-
 // SystemSettings captures the current server-side capability state exposed to the UI.
 type SystemSettings struct {
 	ArtifactStore ArtifactStoreSettings `json:"artifact_store"`
@@ -80,16 +17,15 @@ type RuntimeSettings struct {
 	Namespaces []string `json:"namespaces,omitempty"`
 }
 
-// ArtifactStoreSettings describes whether artifact storage is usable.
+// ArtifactStoreSettings describes the artifact store the server runs with.
+// The store is required: the server does not start without one.
 type ArtifactStoreSettings struct {
-	Status  string `json:"status"`            // enabled | disabled | unavailable
-	Backend string `json:"backend,omitempty"` // s3 | file | http | https
-	Reason  string `json:"reason,omitempty"`  // only set when unavailable
+	Backend string `json:"backend"` // s3 | file | http | https
 }
 
 // Settings returns the current server capability state.
 func (p *App) Settings() SystemSettings {
-	out := SystemSettings{ArtifactStore: ArtifactStoreSettings{Status: "disabled"}}
+	var out SystemSettings
 	if p == nil {
 		return out
 	}
@@ -97,21 +33,7 @@ func (p *App) Settings() SystemSettings {
 	if p.cfg.Runtime.Type == RuntimeK8s {
 		out.Runtime.Namespaces = p.cfg.Runtime.K8s.Namespaces
 	}
-	if p.cfg.Storage.Disabled {
-		out.ArtifactStore.Status = "disabled"
-		out.ArtifactStore.Backend = storageScheme(p.cfg.Storage.URL)
-		return out
-	}
-	if p.store != nil {
-		out.ArtifactStore.Status = "enabled"
-		out.ArtifactStore.Backend = storageScheme(p.storageURL)
-		return out
-	}
-	out.ArtifactStore.Status = "unavailable"
-	out.ArtifactStore.Backend = storageScheme(resolveStorageURL(p.cfg))
-	if p.storageErr != nil {
-		out.ArtifactStore.Reason = p.storageErr.Error()
-	}
+	out.ArtifactStore.Backend = storageScheme(p.storageURL)
 	return out
 }
 

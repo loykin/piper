@@ -59,9 +59,6 @@ func (p *App) StorageSettings() (StorageSettingsView, error) {
 // on first real use, which is exactly what this forces to happen now,
 // bounded, instead of on some later unbounded request.
 func (p *App) TestStorageSettings(ctx context.Context, cfg StorageConfig) StorageTestResult {
-	if cfg.Disabled {
-		return StorageTestResult{OK: false, Message: "storage is disabled"}
-	}
 	rawURL := strings.TrimSpace(cfg.URL)
 	if rawURL == "" {
 		outputDir := p.cfg.OutputDir
@@ -95,9 +92,6 @@ func (p *App) TestStorageSettings(ctx context.Context, cfg StorageConfig) Storag
 }
 
 func (p *App) storageBackendName() string {
-	if p.store == nil {
-		return ""
-	}
 	switch p.store.(type) {
 	case *storage.LocalStore:
 		return "file"

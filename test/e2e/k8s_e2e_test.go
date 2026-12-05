@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/pkg/manifest"
 	"github.com/loykin/piper/pkg/pipeline"
 	"github.com/loykin/piper/pkg/serving/servingdriver"
@@ -549,7 +550,7 @@ spec:
 		t.Fatalf("template snapshot metadata is incomplete: %+v", createdTemplate)
 	}
 
-	snapshotResp, err := http.Get(serverURL + "/store/snapshots/" + createdTemplate.SnapshotID + "/pipeline_entry.sh") //nolint:noctx
+	snapshotResp, err := http.Get(serverURL + "/store/" + objectkey.Snapshot(k8sE2EProjectID, createdTemplate.SnapshotID) + "pipeline_entry.sh") //nolint:noctx
 	if err != nil {
 		t.Fatal(err)
 	}

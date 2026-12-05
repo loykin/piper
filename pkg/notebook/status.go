@@ -75,7 +75,7 @@ func (s *StatusSink) Update(ctx context.Context, projectID, runtimeID, name stri
 		return fmt.Errorf("notebook: apply status report: %w", err)
 	}
 	if r.WorkDir != "" && volumeID != "" {
-		_ = s.vols.SetWorkDir(ctx, volumeID, r.WorkDir)
+		_ = s.vols.SetWorkDir(ctx, projectID, volumeID, r.WorkDir)
 	}
 	if r.Status == "" || r.Status == previousStatus {
 		return nil

@@ -37,6 +37,7 @@ func TestRunAgentExecWritesResult(t *testing.T) {
 		"--task-file=" + taskFile,
 		"--result-file=" + resultFile,
 		"--output-dir=" + t.TempDir(),
+		"--storage-url=file://" + t.TempDir(),
 	})
 	if code != 0 {
 		t.Fatalf("runAgentExec() exit = %d", code)

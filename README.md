@@ -381,7 +381,7 @@ environment variables. Avoid committing secret values.
 Typical artifact keys are:
 
 ```text
-{runID}/{stepName}/{artifactName}/...
+projects/{projectID}/runs/{runID}/{stepName}/{artifactName}/...
 ```
 
 S3 is recommended when:

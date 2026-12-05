@@ -42,7 +42,10 @@ Projects, members, users, sessions and credentials.
   `login_history`, `credentials`, `credential_values`.
 - **Interfaces**: `project.Require(…, role)` middleware; `security.Identity`
   in the request context; `credential.Store.ResolvePipelineEnv`.
-  Project delete calls a `BeforeDelete` hook ([retention-deletion](#retention-deletion)).
+  Project delete calls a `BeforeDelete` hook, which sends
+  `memberclient.Client.DeleteProject` to the project's owning Member
+  ([retention-deletion](#retention-deletion)); the handler then deletes the
+  Home's directory row.
 - **Must not**: delete project-owned resources itself; that is the hook's job.
 - **Code**: `pkg/project`, `pkg/auth`, `pkg/security`, `pkg/credential`, `internal/redact`.
 - **Leaves**: none of its own; see [contract-rest](#contract-rest),
@@ -59,7 +62,8 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
   recovers interrupted runs, triggers `on_success.deploy`, deletes runs.
 - **Owns**: `runs` rows (create, delete) including `template_version_id`,
   initial `steps` rows (`pending`), `run_submissions`; local run workspaces
-  under `OutputDir/<run>`. Derives each task's `source_snapshot` from the
+  under `OutputDir/work/projects/<p>/runs/<run>/` (`objectkey`), deleted
+  with the run. Derives each task's `source_snapshot` from the
   run's template version (start, rerun, retry, recovery).
 - **Interfaces**: `runlifecycle.Manager.StartRun*`, `DeleteRun(s)WithArtifacts`;
   calls `Queue.Add` / `Recover` with a `queue.RunInput`.
@@ -90,8 +94,8 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
 - **Does**: stores versioned pipeline templates and the source snapshot taken
   from a notebook volume at submit (only when a step reads it); Run/Deploy/Sweep
   from a version by passing its id. Never rewrites the stored YAML.
-- **Owns**: `pipeline_templates`; storage keys `snapshots/<id>/…`, built only
-  by `template.SnapshotPrefix`. Runs (`runs.template_version_id`) and
+- **Owns**: `pipeline_templates`; storage keys `projects/<p>/snapshots/<id>/…`
+  (`objectkey.Snapshot`). Runs (`runs.template_version_id`) and
   schedules (FK) reference a version; deleting one a schedule references
   answers 409.
 - **Interfaces**: calls `StartRun` and schedule create through injected deps.
@@ -100,8 +104,10 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
 #### pipelines-agent
 - **Does**: runs inside the workload: fetches sources and inputs, runs the
   step command, uploads outputs, reports the result.
-- **Owns**: run artifact keys `<run>/<step>/<artifact>/…` (writes them,
-  `pkg/pipeline/worker/agent/runner.go:371`).
+- **Owns**: run artifact keys `projects/<p>/runs/<run>/<step>/<artifact>/…`
+  (writes them through `objectkey.Artifact`, `uploadOutputs` in
+  `pkg/pipeline/worker/agent/runner.go`); its step workspace under
+  `work/projects/<p>/runs/<run>/<step>`. Requires a storage URL.
 - **Interfaces**: task file + step env ([contract-step](#contract-step));
   storage through `/store` or the configured URL ([contract-store](#contract-store)).
 - **Must not**: know tools or package managers.
@@ -113,6 +119,8 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
 Notebook servers, volumes, history, proxy and MCP executions.
 - **Does**: `notebook.Manager` starts/stops/deletes servers on the runtime;
   `StatusSink` applies driver reports; `execution` runs kernels and cells.
+  Stop calls the driver first and then `MarkStopping`; a `failed` notebook
+  keeps `failed` and its reason.
 - **Owns**: `notebook_servers`, `notebook_volumes`, `notebook_history`,
   `notebook_executions`, `kernel_sessions`, `notebook_execution_policy`;
   StatefulSets / containers / processes it starts.
@@ -127,7 +135,9 @@ Notebook servers, volumes, history, proxy and MCP executions.
 ### serving
 Model services.
 - **Does**: validates and deploys a ModelService, archives replaced
-  versions, stops/restarts; `StatusSink` applies driver reports.
+  versions, stops/restarts; `StatusSink` applies driver reports. Stop calls
+  the driver first and writes `stopped` only after it succeeds (`failed`
+  stays `failed`); there is no `stopping` status.
 - **Owns**: `services`, `service_history`; Deployments / containers / processes.
   Manager writes rows and runtime fields (`Upsert`, `SetRuntime`, `SetStatus`);
   the sink writes status+reason+endpoint only (`SetStatusEndpoint`).
@@ -141,17 +151,25 @@ Model services.
 
 ### viewers
 - **Does**: starts TensorBoard/HTML viewers over run artifacts; expires them.
-- **Owns**: `viewers`; viewer processes and work dirs.
+- **Owns**: `viewers` (FK to `projects`, `ON DELETE CASCADE`); viewer
+  processes and work dirs. One `viewer.Manager` per App (`App.viewers`);
+  `Open` accepts only a run of the viewer's own project, and every repository
+  method takes `projectID`. Project delete stops the project's viewers
+  (`Manager.StopProject`).
 - **Code**: `pkg/viewer`, `pkg/viewer/driver/*`.
 - **Interfaces**: its browser proxy follows
   [contract-workload-proxy](#contract-workload-proxy).
 
 ### storage
 Artifact store and the built-in `/store`.
-- **Does**: one object store per installation; artifact resolution for
-  serving and viewers; the `/store` endpoint for docker/k8s workloads.
-- **Owns**: the `storage:` config and the store client. It owns no key
-  prefix; prefixes belong to the components that write them (above).
+- **Does**: one object store per installation, always required (startup
+  fails without it); artifact resolution for serving and viewers; the
+  `/store` endpoint for docker/k8s workloads.
+- **Owns**: the `storage:` config and the store client; `internal/objectkey`,
+  the only code that builds a key (`projects/<p>/…`) or a local path derived
+  from one (`OutputDir/work/`, `OutputDir/cache/`). Each prefix's objects
+  belong to the component that writes them (above). Changing `storage.url`
+  means the old objects are gone: reads answer 404.
 - **Code**: `pkg/storage`, `internal/artifact`, `internal/objectkey`, `internal/app/serve.go` (`/store`),
   `internal/app/storage_admin.go`, `internal/app/artifacts.go`.
 - **Leaves**: [storage](../playbooks/backend/storage.md).
@@ -176,10 +194,14 @@ Artifact store and the built-in `/store`.
 - **Design**: [log-metric-storage-backend](../design/log-metric-storage-backend.md).
 
 ### retention-deletion
-- **Does**: periodic TTL jobs and the project-delete finalizer.
+- **Does**: periodic TTL jobs and the project delete of the owning
+  installation (`App.DeleteProject`, reached through
+  [contract-member-rpc](#contract-member-rpc) `DeleteProject`).
 - **Owns**: no rows of its own; it calls the owners' delete methods.
   Jobs: `runs`, `stats`, `notebook_history`, `service_history`,
-  `orphan_artifacts`, `viewer_expired` (`internal/app/piper.go:540`, `serve.go:123`).
+  `viewer_expired` (`internal/app/piper.go:480`, `serve.go:114`). There is no
+  orphan sweep: project delete removes the project's rows and its
+  `projects/<p>/` prefixes ([deletion](../playbooks/backend/deletion.md#project-delete)).
 - **Code**: `internal/retention`, `internal/projectcleanup`,
   `internal/runlifecycle/retention.go`, `internal/app/project_cleanup.go`.
 - **Leaves**: [deletion](../playbooks/backend/deletion.md).
@@ -211,10 +233,12 @@ driving its own single runtime
   Member, verifies each delegation and serves relayed requests and run RPCs
   against its own database, runtime and store.
 - **Owns**: on the Home, `federation_members`, `federation_audit_events` and
-  `projects.owner_member_id` (`pkg/federation` `Service`); on a Member,
+  `projects.owner_member_id`, written once at create
+  (`pkg/federation` `Service.CreateProject`) and never changed; on a Member,
   `project_mutations` (idempotency records for relayed writes,
   `localMemberClient.DoProjectRequest`) and the `projects` row it creates on
-  the first relayed request (`ensureExecutionProject`).
+  the first relayed request (`ensureExecutionProject`) and deletes in
+  `DeleteProject`.
 - **Interfaces**: [contract-member-rpc](#contract-member-rpc),
   [contract-member-project-relay](#contract-member-project-relay),
   [contract-member-tunnel](#contract-member-tunnel);
@@ -270,12 +294,11 @@ these must say how it avoids making it worse.
 | State | Writers | Note |
 |---|---|---|
 | `runs.status` | queue: `FinalizeStatusCAS` (`internal/queue/queue.go:687`, `:785`), the only path that ends a queued run (`StartSweep` cancels already-started trials through `Queue.Cancel`); runlifecycle: plain `UpdateStatus` (`internal/runlifecycle/runs.go:125`; `recovery.go:86`, `:94`, `:100`, `:125`) | The runlifecycle writes apply only to runs the queue does not track: one that failed before it was enqueued, and untracked runs at recovery |
-| `notebook_servers` | `StatusSink` (`ApplyStatusReport` for live reports, `FinishRun` for stopped/failed; `pkg/notebook/status.go`); `Manager` (`SetRuntime`, `SetStatus`, `StartRun`, `FinishRun`; `pkg/notebook/manager.go`) | Split by column, as designed: a report writes only the columns it carries, with runtime ownership checked in the same `UPDATE`. Stop over `failed` is overview A6; the Stop restore is R4 |
+| `notebook_servers` | `StatusSink` (`ApplyStatusReport` for live reports, `FinishRun` for stopped/failed; `pkg/notebook/status.go`); `Manager` (`SetRuntime`, `SetStatus`, `MarkStopping`, `StartRun`, `FinishRun`; `pkg/notebook/manager.go`) | Split by column, as designed: a report writes only the columns it carries, with runtime ownership checked in the same `UPDATE`. Stop writes `stopping` only after `Driver.Stop` succeeds and only over a live status (`MarkStopping`), so `failed` keeps its reason |
 | `notebook_volumes` | `Manager` (`SetStatus`, `SetWorkDir` after provisioning, `SetRuntimeID` after `Driver.Start`); `StatusSink` (`SetWorkDir`) | Split by column, as designed: only `SetStatus` writes `status`, so a volume released while a start is in flight stays released |
 | `services` | `Manager` (`Upsert`, `SetRuntime`, `SetStatus`); `StatusSink` (`SetStatusEndpoint`) | Split by column, as designed. `Manager.SetYAML` (`pkg/serving/manager.go:238`) is a full-row `Update` with no callers |
-| `snapshots/<id>/` keys | `pkg/template` writes and deletes; `internal/projectcleanup` deletes; the agent reads (task `source_snapshot`) | Key built once (`template.SnapshotPrefix`); not yet under `projects/<p>/` (overview §2.1) |
-| `<run>/…` artifact keys | agent writes (`runner.go:371`); any workload through `/store` PUT (`internal/app/serve.go:530`); `internal/app/artifacts.go` deletes; orphan sweep (`piper.go:804`) | Overview A1, A2, R4 |
-| `projects` | `pkg/project` handler; `internal/app` default and auto-created projects (`piper.go:659`, `:676`, `:1063`); federation: `owner_member_id` and audited create (`pkg/federation` `Service`), Member-side auto-create (`memberclient_local.go:408`) | |
+| `projects/<p>/runs/<run>/…` artifact keys | agent writes (`uploadOutputs`); any workload through `/store` PUT (`registerStoreRoutes`, `internal/app/serve.go`); `internal/app/artifacts.go` deletes (`objectkey.Run`); project delete removes `objectkey.Project` | Keys built only in `internal/objectkey`. Overview A2 (the installation-wide `/store` token) |
+| `projects` | `pkg/project` handler; `internal/app` default and auto-created projects (`piper.go:659`, `:676`, `:1063`); federation: audited create with `owner_member_id`, fixed from then on (`pkg/federation` `Service.CreateProject`); Member-side auto-create (`ensureExecutionProject`) and delete (`App.DeleteProject`) | The owner deletes its own row; the Home deletes its directory row after, a no-op on the shared database of the Local Member |
 | `alert_rules`, `schedules` | Config columns by the handler; runtime columns by the engine / runlifecycle | Split by column, as designed |
 
 ## Contracts
@@ -293,7 +316,7 @@ there.
 | <a id="contract-runtime-driver"></a>contract-runtime-driver | Pipeline / notebook / serving driver interfaces and result reporting | managers, queue → k8s / docker / baremetal drivers | [runtime-drivers](../playbooks/backend/runtime-drivers.md); [ADR 0001](../decisions/0001-one-runtime-per-installation.md); [execution model](execution-model.md) |
 | <a id="contract-mcp"></a>contract-mcp | MCP tools and resources for notebook execution | MCP clients → `pkg/notebook/execution/mcp` | [ADR 0004](../decisions/0004-notebook-execution-is-mcp-only.md), [notebooks#access](../playbooks/backend/notebooks.md#access) |
 | <a id="contract-events"></a>contract-events | In-process event bus | queue, managers, `internal/app` → alerting, `/events` SSE | `internal/event` (no playbook yet) |
-| <a id="contract-member-rpc"></a>contract-member-rpc | Typed run-domain calls (`memberclient.Client`) and the per-call delegation signature (`SignDelegation` / `VerifyDelegation`) | Home: `pkg/pipeline/run` handler through `memberclient.RoutingClient` → Member: `localMemberClient` (in-process or behind the tunnel dispatch) | `internal/memberclient` (`client.go`, `dto.go`, `auth.go`); [design/federation.md#trust-model](../design/federation.md#trust-model); home: [federation](#federation) |
+| <a id="contract-member-rpc"></a>contract-member-rpc | Typed run-domain calls (`memberclient.Client`), `DeleteProject` (the whole project delete on the owning Member, including its own `projects` row; an unreachable Member fails it and the Home answers 503), and the per-call delegation signature (`SignDelegation` / `VerifyDelegation`) | Home: `pkg/pipeline/run` handler and the project-delete `BeforeDelete` hook (`internal/app/serve.go`) through `memberclient.RoutingClient` → Member: `localMemberClient` (in-process or behind the tunnel dispatch) | `internal/memberclient` (`client.go`, `dto.go`, `auth.go`); [design/federation.md#trust-model](../design/federation.md#trust-model); home: [federation](#federation) |
 | <a id="contract-member-project-relay"></a>contract-member-project-relay | Project API relay: buffered (`projectclient.Client.DoProjectRequest`, request ≤ 1 MiB, `Idempotency-Key` recorded in `project_mutations`) and streaming (`projectclient.StreamClient.ServeProjectHTTP`, uploads ≤ 4 GiB, browser proxies) | Home: `relayRemoteProject`, `relayRemoteProjectHTTP` (`internal/app/serve.go`) → Member: `newMemberProjectRouter` (`internal/app/member_project.go`) | `internal/projectclient`; [design/federation.md#routing](../design/federation.md#routing); home: [federation](#federation) |
 | <a id="contract-member-tunnel"></a>contract-member-tunnel | gRPC stream `MemberTunnelService.Connect`: enrollment frame, RPC command/response frames, HTTP stream open/data frames | Member: `membertunnel.Client` ↔ Home: `membertunnel.Server` | [`proto/member.proto`](../../proto/member.proto); [design/federation.md#trust-model](../design/federation.md#trust-model); home: [federation](#federation) |
 | <a id="contract-workload-proxy"></a>contract-workload-proxy | What a browser request forwarded out of Piper carries: Piper's credentials (auth cookies, `Authorization`) are removed by `tunnelproxy.StripPiperCredentials`, everything else is kept | notebook, serving and viewer proxies (`tunnelproxy.ServeReverseProxy`) and the streaming relay (`tunnelproxy.ServeHTTP`) → workload / Member | `internal/tunnelproxy`; [api-conventions#proxies-to-workloads-and-members](../playbooks/backend/api-conventions.md#proxies-to-workloads-and-members) |

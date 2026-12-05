@@ -3,8 +3,7 @@ package projectcleanup
 import (
 	"context"
 	"errors"
-	"sort"
-	"strconv"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +15,7 @@ import (
 	"github.com/loykin/piper/pkg/pipeline/run"
 	"github.com/loykin/piper/pkg/serving"
 	"github.com/loykin/piper/pkg/storage"
-	"github.com/loykin/piper/pkg/template"
+	"github.com/loykin/piper/pkg/viewer"
 )
 
 // ---- notebook fakes ----
@@ -63,6 +62,12 @@ func (r *fakeNotebookRepo) SetStatus(_ context.Context, projectID, name, status,
 	}
 	return nil
 }
+func (r *fakeNotebookRepo) MarkStopping(_ context.Context, projectID, name string) error {
+	if nb, ok := r.servers[r.key(projectID, name)]; ok && (nb.Status == notebook.StatusRunning || nb.Status == notebook.StatusStarting || nb.Status == notebook.StatusProvisioning) {
+		nb.Status = notebook.StatusStopping
+	}
+	return nil
+}
 func (r *fakeNotebookRepo) List(_ context.Context, projectID string, _, _ int) ([]*notebook.NotebookServer, error) {
 	var out []*notebook.NotebookServer
 	for _, nb := range r.servers {
@@ -105,8 +110,11 @@ func (r *fakeVolumeRepo) Create(_ context.Context, v *notebook.NotebookVolume) e
 	r.volumes[v.ID] = v
 	return nil
 }
-func (r *fakeVolumeRepo) Get(_ context.Context, id string) (*notebook.NotebookVolume, error) {
-	return r.volumes[id], nil
+func (r *fakeVolumeRepo) Get(_ context.Context, projectID, id string) (*notebook.NotebookVolume, error) {
+	if v := r.volumes[id]; v != nil && v.ProjectID == projectID {
+		return v, nil
+	}
+	return nil, nil
 }
 func (r *fakeVolumeRepo) List(_ context.Context, projectID string, _, _ int) ([]*notebook.NotebookVolume, error) {
 	var out []*notebook.NotebookVolume
@@ -126,25 +134,25 @@ func (r *fakeVolumeRepo) Count(_ context.Context, projectID string) (int, error)
 	}
 	return n, nil
 }
-func (r *fakeVolumeRepo) SetWorkDir(_ context.Context, id, workDir string) error {
+func (r *fakeVolumeRepo) SetWorkDir(_ context.Context, _, id, workDir string) error {
 	if v, ok := r.volumes[id]; ok {
 		v.WorkDir = workDir
 	}
 	return nil
 }
-func (r *fakeVolumeRepo) SetRuntimeID(_ context.Context, id, runtimeID string) error {
+func (r *fakeVolumeRepo) SetRuntimeID(_ context.Context, _, id, runtimeID string) error {
 	if v, ok := r.volumes[id]; ok {
 		v.RuntimeID = runtimeID
 	}
 	return nil
 }
-func (r *fakeVolumeRepo) SetStatus(_ context.Context, id, status string) error {
+func (r *fakeVolumeRepo) SetStatus(_ context.Context, _, id, status string) error {
 	if v, ok := r.volumes[id]; ok {
 		v.Status = status
 	}
 	return nil
 }
-func (r *fakeVolumeRepo) Delete(_ context.Context, id string) error {
+func (r *fakeVolumeRepo) Delete(_ context.Context, _, id string) error {
 	r.deletedIDs = append(r.deletedIDs, id)
 	delete(r.volumes, id)
 	return nil
@@ -311,15 +319,6 @@ func (r *fakeRunRepo) GetLatestSuccessful(context.Context, string, string) (*run
 func (r *fakeRunRepo) ListTerminalBefore(context.Context, string, time.Time) ([]*run.Run, error) {
 	return nil, nil
 }
-func (r *fakeRunRepo) ExistingIDs(_ context.Context, ids []string) (map[string]bool, error) {
-	out := map[string]bool{}
-	for _, id := range ids {
-		if _, ok := r.runs[id]; ok {
-			out[id] = true
-		}
-	}
-	return out, nil
-}
 
 type fakeStepRepo struct{}
 
@@ -351,9 +350,100 @@ func newTestRunlifecycleManager(runRepo run.Repository, deleter runlifecycle.Run
 		StepRepo:        fakeStepRepo{},
 		RunDeleter:      deleter,
 		Queue:           q,
-		DeleteArtifacts: func(context.Context, storage.Store, string) error { return nil },
-		DeleteWorkspace: func(string, string) error { return nil },
+		DeleteArtifacts: func(context.Context, storage.Store, string, string) error { return nil },
+		DeleteWorkspace: func(string, string, string) error { return nil },
 	})
+}
+
+// ---- viewer fakes ----
+
+type fakeViewerRepo struct {
+	viewers map[string]*viewer.Viewer
+}
+
+func newFakeViewerRepo(vs ...*viewer.Viewer) *fakeViewerRepo {
+	m := make(map[string]*viewer.Viewer, len(vs))
+	for _, v := range vs {
+		m[v.ID] = v
+	}
+	return &fakeViewerRepo{viewers: m}
+}
+func (r *fakeViewerRepo) Create(_ context.Context, v *viewer.Viewer) error {
+	r.viewers[v.ID] = v
+	return nil
+}
+func (r *fakeViewerRepo) Get(_ context.Context, projectID, id string) (*viewer.Viewer, error) {
+	if v := r.viewers[id]; v != nil && v.ProjectID == projectID {
+		return v, nil
+	}
+	return nil, nil
+}
+func (r *fakeViewerRepo) List(_ context.Context, projectID string) ([]*viewer.Viewer, error) {
+	var out []*viewer.Viewer
+	for _, v := range r.viewers {
+		if v.ProjectID == projectID {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+func (r *fakeViewerRepo) FindRunning(context.Context, string, string, string, string, string) (*viewer.Viewer, error) {
+	return nil, nil
+}
+func (r *fakeViewerRepo) UpdateStatus(context.Context, string, string, viewer.Status, string, int, string) error {
+	return nil
+}
+func (r *fakeViewerRepo) ListExpired(context.Context) ([]*viewer.Viewer, error) { return nil, nil }
+func (r *fakeViewerRepo) MarkStaleFailed(context.Context) error                 { return nil }
+func (r *fakeViewerRepo) Delete(_ context.Context, projectID, id string) error {
+	if v := r.viewers[id]; v != nil && v.ProjectID == projectID {
+		delete(r.viewers, id)
+	}
+	return nil
+}
+
+type fakeViewerDriver struct{ stopped []string }
+
+func (d *fakeViewerDriver) Type() string { return "fake" }
+func (d *fakeViewerDriver) Start(context.Context, *viewer.Viewer, string) error {
+	return nil
+}
+func (d *fakeViewerDriver) Stop(_ context.Context, v *viewer.Viewer) error {
+	d.stopped = append(d.stopped, v.ID)
+	return nil
+}
+
+// testDeps fills every dependency d leaves unset with an empty fake, so a
+// test sets only the parts it exercises.
+func testDeps(d Deps) Deps {
+	if d.Store == nil {
+		d.Store = storage.NewMemStore()
+	}
+	if d.RunRepo == nil {
+		d.RunRepo = newFakeRunRepo()
+	}
+	if d.Runs == nil {
+		d.Runs = newTestRunlifecycleManager(d.RunRepo, &fakeRunDeleter{})
+	}
+	if d.NotebookRepo == nil {
+		d.NotebookRepo = newFakeNotebookRepo()
+	}
+	if d.Volumes == nil {
+		d.Volumes = newFakeVolumeRepo()
+	}
+	if d.Notebooks == nil {
+		d.Notebooks = notebook.New(d.NotebookRepo, d.Volumes, &fakeNotebookDriver{})
+	}
+	if d.ServiceRepo == nil {
+		d.ServiceRepo = newFakeServiceRepo()
+	}
+	if d.Services == nil {
+		d.Services = serving.New(d.ServiceRepo, &fakeServiceDriver{})
+	}
+	if d.Viewers == nil {
+		d.Viewers = viewer.NewManager(newFakeViewerRepo(), d.RunRepo, d.Store)
+	}
+	return d
 }
 
 // ---- tests ----
@@ -369,7 +459,7 @@ func TestCleanupNotebooksDeletesRunningNotebookAndPurgesReleasedVolume(t *testin
 	driver := &fakeNotebookDriver{}
 	nbMgr := notebook.New(nbRepo, volRepo, driver)
 
-	d := Deps{Notebooks: nbMgr, NotebookRepo: nbRepo, Volumes: volRepo}
+	d := testDeps(Deps{Notebooks: nbMgr, NotebookRepo: nbRepo, Volumes: volRepo})
 	if err := d.CleanupLiveResources(context.Background(), projectID); err != nil {
 		t.Fatalf("CleanupLiveResources() error: %v", err)
 	}
@@ -392,7 +482,7 @@ func TestCleanupNotebooksAbortsOnDriverStopFailure(t *testing.T) {
 	svcRepo := newFakeServiceRepo(&serving.Service{ProjectID: projectID, Name: "svc1", Status: serving.StatusRunning})
 	svcMgr := serving.New(svcRepo, &fakeServiceDriver{})
 
-	d := Deps{Notebooks: nbMgr, NotebookRepo: nbRepo, Volumes: volRepo, Services: svcMgr, ServiceRepo: svcRepo}
+	d := testDeps(Deps{Notebooks: nbMgr, NotebookRepo: nbRepo, Volumes: volRepo, Services: svcMgr, ServiceRepo: svcRepo})
 	err := d.CleanupLiveResources(context.Background(), projectID)
 	if err == nil || !errors.Is(err, stopErr) {
 		t.Fatalf("CleanupLiveResources() error = %v, want wrapping %v", err, stopErr)
@@ -413,7 +503,7 @@ func TestCleanupServicesDeletesRunningService(t *testing.T) {
 	svcRepo := newFakeServiceRepo(&serving.Service{ProjectID: projectID, Name: "svc1", Status: serving.StatusRunning})
 	svcMgr := serving.New(svcRepo, &fakeServiceDriver{})
 
-	d := Deps{Services: svcMgr, ServiceRepo: svcRepo}
+	d := testDeps(Deps{Services: svcMgr, ServiceRepo: svcRepo})
 	if err := d.CleanupLiveResources(context.Background(), projectID); err != nil {
 		t.Fatalf("CleanupLiveResources() error: %v", err)
 	}
@@ -428,7 +518,7 @@ func TestCleanupServicesAbortsOnDriverStopFailure(t *testing.T) {
 	svcRepo := newFakeServiceRepo(&serving.Service{ProjectID: projectID, Name: "svc1", Status: serving.StatusRunning})
 	svcMgr := serving.New(svcRepo, &fakeServiceDriver{stopErr: stopErr})
 
-	d := Deps{Services: svcMgr, ServiceRepo: svcRepo}
+	d := testDeps(Deps{Services: svcMgr, ServiceRepo: svcRepo})
 	err := d.CleanupLiveResources(context.Background(), projectID)
 	if err == nil || !errors.Is(err, stopErr) {
 		t.Fatalf("CleanupLiveResources() error = %v, want wrapping %v", err, stopErr)
@@ -438,7 +528,9 @@ func TestCleanupServicesAbortsOnDriverStopFailure(t *testing.T) {
 	}
 }
 
-func TestCleanupRunsCancelsNonTerminalThenDeletesAll(t *testing.T) {
+// Project delete cancels live runs and deletes no run itself: the project
+// row's delete cascades the rows, and RemoveStorage removes the objects.
+func TestCleanupRunsCancelsNonTerminalAndDeletesNone(t *testing.T) {
 	const projectID = "proj-a"
 	runRepo := newFakeRunRepo(
 		&run.Run{ID: "run-running", ProjectID: projectID, Status: run.StatusRunning},
@@ -448,7 +540,7 @@ func TestCleanupRunsCancelsNonTerminalThenDeletesAll(t *testing.T) {
 	deleter := &fakeRunDeleter{}
 	mgr := newTestRunlifecycleManager(runRepo, deleter)
 
-	d := Deps{Runs: mgr, RunRepo: runRepo}
+	d := testDeps(Deps{Runs: mgr, RunRepo: runRepo})
 	if err := d.CleanupLiveResources(context.Background(), projectID); err != nil {
 		t.Fatalf("CleanupLiveResources() error: %v", err)
 	}
@@ -462,159 +554,89 @@ func TestCleanupRunsCancelsNonTerminalThenDeletesAll(t *testing.T) {
 	if _, ok := runRepo.finalizedStatus["run-done"]; ok {
 		t.Fatal("already-terminal run was canceled")
 	}
-
-	got := append([]string(nil), deleter.deletedIDs...)
-	sort.Strings(got)
-	want := []string{"run-done", "run-running", "run-scheduled"}
-	if len(got) != len(want) {
-		t.Fatalf("deletedIDs = %v, want %v", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("deletedIDs = %v, want %v", got, want)
-		}
+	if len(deleter.deletedIDs) != 0 || len(runRepo.runs) != 3 {
+		t.Fatalf("cleanup deleted runs: deleted=%v remaining=%d", deleter.deletedIDs, len(runRepo.runs))
 	}
 }
 
-func TestCleanupRunsAbortsWhenDeleteFails(t *testing.T) {
+// A10: project delete stops the project's viewers and removes their rows;
+// another project's viewer stays.
+func TestCleanupStopsProjectViewers(t *testing.T) {
 	const projectID = "proj-a"
-	runRepo := newFakeRunRepo(&run.Run{ID: "run-1", ProjectID: projectID, Status: run.StatusSuccess})
-	deleter := &erroringRunDeleter{err: errors.New("db unavailable")}
-	mgr := newTestRunlifecycleManager(runRepo, deleter)
+	repo := newFakeViewerRepo(
+		&viewer.Viewer{ID: "v-a", ProjectID: projectID, Type: "fake", Status: viewer.StatusRunning},
+		&viewer.Viewer{ID: "v-b", ProjectID: "proj-b", Type: "fake", Status: viewer.StatusRunning},
+	)
+	driver := &fakeViewerDriver{}
+	runRepo := newFakeRunRepo()
+	viewers := viewer.NewManager(repo, runRepo, storage.NewMemStore())
+	viewers.RegisterDriver(driver)
 
-	d := Deps{Runs: mgr, RunRepo: runRepo}
-	err := d.CleanupLiveResources(context.Background(), projectID)
-	if err == nil {
-		t.Fatal("CleanupLiveResources() error = nil, want error")
+	d := testDeps(Deps{RunRepo: runRepo, Viewers: viewers})
+	if err := d.CleanupLiveResources(context.Background(), projectID); err != nil {
+		t.Fatalf("CleanupLiveResources() error: %v", err)
 	}
-}
-
-type erroringRunDeleter struct{ err error }
-
-func (d *erroringRunDeleter) DeleteRun(context.Context, string, string) error    { return d.err }
-func (d *erroringRunDeleter) DeleteRuns(context.Context, string, []string) error { return d.err }
-
-func TestCleanupLiveResourcesNoopWhenDepsUnset(t *testing.T) {
-	d := Deps{}
-	if err := d.CleanupLiveResources(context.Background(), "proj-a"); err != nil {
-		t.Fatalf("CleanupLiveResources() error = %v, want nil for empty Deps", err)
+	if len(driver.stopped) != 1 || driver.stopped[0] != "v-a" {
+		t.Fatalf("stopped viewers = %v, want [v-a]", driver.stopped)
 	}
-}
-
-// ---- template fakes ----
-
-type fakeTemplateRepo struct {
-	byProject map[string][]*template.Template
-	listErr   error
-}
-
-func (r *fakeTemplateRepo) NextVersion(context.Context, string, string) (int, error) { return 1, nil }
-func (r *fakeTemplateRepo) Create(context.Context, *template.Template) error         { return nil }
-func (r *fakeTemplateRepo) Get(context.Context, string, string) (*template.Template, error) {
-	return nil, nil
-}
-func (r *fakeTemplateRepo) Count(_ context.Context, projectID string, _ template.Filter) (int, error) {
-	return len(r.byProject[projectID]), nil
-}
-func (r *fakeTemplateRepo) Delete(context.Context, string, string) error { return nil }
-
-func (r *fakeTemplateRepo) List(_ context.Context, projectID string, f template.Filter) ([]*template.Template, error) {
-	if r.listErr != nil {
-		return nil, r.listErr
+	if _, ok := repo.viewers["v-a"]; ok {
+		t.Fatal("project viewer row survived")
 	}
-	all := r.byProject[projectID]
-	limit := f.Limit
-	if limit <= 0 {
-		limit = 50
-	}
-	start := f.Offset
-	if start >= len(all) {
-		return nil, nil
-	}
-	end := start + limit
-	if end > len(all) {
-		end = len(all)
-	}
-	return all[start:end], nil
-}
-
-func TestCleanupTemplateSnapshotsDeletesSnapshotObjects(t *testing.T) {
-	const projectID = "proj-a"
-	store := storage.NewMemStore()
-	if err := store.Put(context.Background(), "snapshots/snap-1/main.py", strings.NewReader("print(1)"), -1); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Put(context.Background(), "snapshots/snap-1/util.py", strings.NewReader("x=1"), -1); err != nil {
-		t.Fatal(err)
-	}
-	repo := &fakeTemplateRepo{byProject: map[string][]*template.Template{
-		projectID: {{ID: "t1", ProjectID: projectID, SnapshotID: "snap-1"}},
-	}}
-
-	d := Deps{Templates: repo, Store: store}
-	d.cleanupTemplateSnapshots(context.Background(), projectID)
-
-	objs, err := store.List(context.Background(), "snapshots/snap-1/", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(objs) != 0 {
-		t.Fatalf("snapshot objects still present after cleanup: %#v", objs)
-	}
-}
-
-func TestCleanupTemplateSnapshotsPaginatesPastFirstPage(t *testing.T) {
-	const projectID = "proj-a"
-	store := storage.NewMemStore()
-	templates := make([]*template.Template, 0, 60)
-	for i := 0; i < 60; i++ {
-		snapID := "snap-" + strconv.Itoa(i)
-		if err := store.Put(context.Background(), "snapshots/"+snapID+"/main.py", strings.NewReader("x"), -1); err != nil {
-			t.Fatal(err)
-		}
-		templates = append(templates, &template.Template{ID: "t" + strconv.Itoa(i), ProjectID: projectID, SnapshotID: snapID})
-	}
-	repo := &fakeTemplateRepo{byProject: map[string][]*template.Template{projectID: templates}}
-
-	d := Deps{Templates: repo, Store: store}
-	d.cleanupTemplateSnapshots(context.Background(), projectID)
-
-	objs, err := store.List(context.Background(), "snapshots/snap-59/", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(objs) != 0 {
-		t.Fatalf("last-page snapshot object still present after cleanup: %#v", objs)
+	if _, ok := repo.viewers["v-b"]; !ok {
+		t.Fatal("another project's viewer was removed")
 	}
 }
 
 // Project delete removes everything under projects/<p>/ — every upload's
-// files, including those of a request that never wrote its row — and
-// leaves another project's prefix alone.
-func TestCleanupProjectObjectsDeletesTheProjectPrefix(t *testing.T) {
+// files, including those of a request that never wrote its row — and the
+// project's work and cache directories, and leaves another project alone.
+func TestRemoveStorageDeletesTheProjectPrefixes(t *testing.T) {
 	ctx := context.Background()
 	store := storage.NewMemStore()
 	for _, key := range []string{
 		objectkey.Upload("proj-a", "u1") + "weights.bin",
 		objectkey.Upload("proj-a", "orphan") + "dir/w.bin",
+		objectkey.Snapshot("proj-a", "snap-1") + "main.py",
+		objectkey.Artifact("proj-a", "run-1", "train", "model") + "/w.bin",
 		objectkey.Upload("proj-ab", "u2") + "weights.bin",
 	} {
 		if err := store.Put(ctx, key, strings.NewReader("x"), -1); err != nil {
 			t.Fatal(err)
 		}
 	}
-	Deps{Store: store}.cleanupProjectObjects(ctx, "proj-a")
+	outputDir := t.TempDir()
+	var kept []string
+	for _, root := range []string{objectkey.WorkRoot(outputDir), objectkey.CacheRoot(outputDir)} {
+		for _, p := range []string{"proj-a", "proj-ab"} {
+			dir := objectkey.LocalPath(root, objectkey.Run(p, "run-1"))
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if p == "proj-ab" {
+				kept = append(kept, dir)
+			}
+		}
+	}
+
+	if err := (Deps{Store: store, OutputDir: outputDir}).RemoveStorage(ctx, "proj-a"); err != nil {
+		t.Fatalf("RemoveStorage() error: %v", err)
+	}
 	if objs, err := store.List(ctx, objectkey.Project("proj-a"), ""); err != nil || len(objs) != 0 {
 		t.Fatalf("proj-a objects after cleanup = %#v, %v", objs, err)
 	}
 	if objs, err := store.List(ctx, objectkey.Project("proj-ab"), ""); err != nil || len(objs) != 1 {
 		t.Fatalf("proj-ab objects after cleanup = %#v, %v; want untouched", objs, err)
 	}
-}
-
-func TestCleanupTemplateSnapshotsNoopWhenStoreUnset(t *testing.T) {
-	d := Deps{Templates: &fakeTemplateRepo{}}
-	d.cleanupTemplateSnapshots(context.Background(), "proj-a") // must not panic
+	for _, root := range []string{objectkey.WorkRoot(outputDir), objectkey.CacheRoot(outputDir)} {
+		if _, err := os.Stat(objectkey.LocalPath(root, objectkey.Project("proj-a"))); !os.IsNotExist(err) {
+			t.Fatalf("proj-a directory under %s survived: %v", root, err)
+		}
+	}
+	for _, dir := range kept {
+		if _, err := os.Stat(dir); err != nil {
+			t.Fatalf("another project's directory %s removed: %v", dir, err)
+		}
+	}
 }
 
 func (r *fakeNotebookRepo) Count(ctx context.Context, projectID string) (int, error) {

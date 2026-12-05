@@ -42,12 +42,11 @@ func TestPipelineDispatchCreatesJob(t *testing.T) {
 	pipelineJSON, _ := json.Marshal(pl)
 
 	if err := a.dispatchPipeline(context.Background(), &proto.Task{
-		ID:        "run-1:train",
-		RunID:     "run-1",
-		StepName:  "train",
-		Step:      stepJSON,
-		Pipeline:  pipelineJSON,
-		OutputDir: "/tmp/out",
+		ID:       "run-1:train",
+		RunID:    "run-1",
+		StepName: "train",
+		Step:     stepJSON,
+		Pipeline: pipelineJSON,
 	}); err != nil {
 		t.Fatalf("dispatchPipeline returned error: %v", err)
 	}

@@ -23,6 +23,7 @@ import (
 	"github.com/johannesboyne/gofakes3"
 	"github.com/johannesboyne/gofakes3/backend/s3mem"
 
+	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/testutil"
 )
 
@@ -493,8 +494,8 @@ spec:
 	runID := postRun(t, srv.URL, yaml)
 	waitRunStatus(t, srv.URL, runID, "success", 15*time.Second)
 
-	// Verify object exists in fake S3 at key {runID}/produce/model/weights.bin
-	prefix := fmt.Sprintf("%s/produce/model/", runID)
+	// Verify the object exists in fake S3 under the run's project key.
+	prefix := objectkey.Artifact(e2eProjectID, runID, "produce", "model") + "/"
 	out, err := s3Client.ListObjectsV2(context.Background(), &s3sdk.ListObjectsV2Input{
 		Bucket: aws.String(e2eBucket),
 		Prefix: aws.String(prefix),

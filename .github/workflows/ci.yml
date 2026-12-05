@@ -25,6 +25,9 @@ jobs:
       - name: Download dependencies
         run: go mod download
 
+      - name: Lint
+        run: make lint
+
       - name: Run unit tests
         run: go test ./...
 

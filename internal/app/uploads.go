@@ -57,14 +57,6 @@ func (p *App) registerUploadRoutes(projectAPI *gin.RouterGroup) {
 	member.DELETE("/uploads/:name", p.deleteUpload)
 }
 
-func (p *App) requireStore(c *gin.Context) bool {
-	if p.store == nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "artifact store is unavailable"})
-		return false
-	}
-	return true
-}
-
 // lookupUpload answers 404 (or 500) and returns nil when the URL's upload
 // does not exist in the project.
 func (p *App) lookupUpload(c *gin.Context) *upload.Upload {
@@ -103,9 +95,6 @@ func (p *App) listUploads(c *gin.Context) {
 
 // GET /uploads/:name
 func (p *App) getUpload(c *gin.Context) {
-	if !p.requireStore(c) {
-		return
-	}
 	u := p.lookupUpload(c)
 	if u == nil {
 		return
@@ -125,9 +114,6 @@ func (p *App) getUpload(c *gin.Context) {
 
 // GET /uploads/:name/files/*path
 func (p *App) downloadUploadFile(c *gin.Context) {
-	if !p.requireStore(c) {
-		return
-	}
 	rel, err := objectkey.CleanUploadPath(c.Param("path"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -157,9 +143,6 @@ func (p *App) downloadUploadFile(c *gin.Context) {
 // reads the files; a failure to delete them is logged, and project delete
 // removes them with the project prefix.
 func (p *App) deleteUpload(c *gin.Context) {
-	if !p.requireStore(c) {
-		return
-	}
 	u := p.lookupUpload(c)
 	if u == nil {
 		return
@@ -169,22 +152,10 @@ func (p *App) deleteUpload(c *gin.Context) {
 		httpx.InternalError(c, err)
 		return
 	}
-	if err := deletePrefix(ctx, p.store, objectkey.Upload(u.ProjectID, u.ID)); err != nil {
+	if err := storage.DeletePrefix(ctx, p.store, objectkey.Upload(u.ProjectID, u.ID)); err != nil {
 		slog.Warn("delete upload files failed", "project_id", u.ProjectID, "upload", u.Name, "upload_id", u.ID, "err", err)
 	}
 	c.Status(http.StatusNoContent)
-}
-
-func deletePrefix(ctx context.Context, store storage.Store, prefix string) error {
-	objs, err := store.List(ctx, prefix, "")
-	if err != nil || len(objs) == 0 {
-		return err
-	}
-	keys := make([]string, len(objs))
-	for i, obj := range objs {
-		keys[i] = obj.Key
-	}
-	return store.Delete(ctx, keys...)
 }
 
 // POST /uploads (multipart): a "name" field, then one or more "files"
@@ -196,9 +167,6 @@ func deletePrefix(ctx context.Context, store storage.Store, prefix string) error
 // the same 409. Files of a failed request stay under an id with no row
 // (recorded limitation): nothing reads them, and project delete removes them.
 func (p *App) createUpload(c *gin.Context) {
-	if !p.requireStore(c) {
-		return
-	}
 	ctx := c.Request.Context()
 	projectID := currentProject(c)
 	reader, err := c.Request.MultipartReader()

@@ -118,7 +118,6 @@ func (m *Manager) RecoverInterruptedRuns(ctx context.Context) {
 		if r.ParamsJSON != "" {
 			_ = json.Unmarshal([]byte(r.ParamsJSON), &params)
 		}
-		outputDir := runWorkspaceDir(m.deps.OutputDir, r.ID)
 		envByStep, err := m.deps.Credentials.ResolvePipelineEnv(ctx, r.ProjectID, r.ID, pl)
 		if err != nil {
 			slog.Warn("recover: resolve credential env failed", "run_id", r.ID, "err", err)
@@ -136,7 +135,6 @@ func (m *Manager) RecoverInterruptedRuns(ctx context.Context) {
 			Pipeline:       pl,
 			DAG:            dag,
 			RunID:          r.ID,
-			OutputDir:      outputDir,
 			Vars:           proto.BuiltinVars{ScheduledAt: r.ScheduledAt},
 			Params:         params,
 			EnvByStep:      envByStep,

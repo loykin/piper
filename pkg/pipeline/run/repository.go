@@ -32,11 +32,6 @@ type Repository interface {
 	// cleanup so it only pulls candidates that might actually be expired,
 	// instead of the project's entire run history.
 	ListTerminalBefore(ctx context.Context, projectID string, cutoff time.Time) ([]*Run, error)
-	// ExistingIDs returns the subset of ids that have a run row in any
-	// project. Used by the orphan-artifact sweep to check a batch of
-	// artifact-directory names against the DB in one query instead of one
-	// lookup per directory.
-	ExistingIDs(ctx context.Context, ids []string) (map[string]bool, error)
 }
 
 // StepRepository is the persistence interface for Step records.

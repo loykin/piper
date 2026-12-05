@@ -27,18 +27,6 @@ var ErrRunNotFound = errors.New("run not found")
 // as 503 rather than disguising it as a missing run or a generic 500.
 var ErrMemberUnavailable = errors.New("member unavailable")
 
-// ErrStorageBackendMismatch marks an artifact read (Run artifact download,
-// viewer materialization, pipeline template snapshot, ModelService
-// from_artifact resolution) that failed to find data because it was written
-// under a storage backend that is no longer the live one — see the
-// storage-identity stamp recorded at write time (pkg/pipeline/run.Run's and
-// pkg/template.Template's StorageBackend fields, computed by
-// storageIdentity() in settings.go). Distinct from a genuine "nothing here"
-// 404 so callers can explain the situation honestly instead of implying
-// data loss or corruption. Never occurs for a row whose stamp is empty
-// (predates this feature — no baseline to compare against).
-var ErrStorageBackendMismatch = errors.New("artifacts were written under a storage backend that is no longer active")
-
 // AuthContext is the authorization context Home resolves once (via its
 // project-membership middleware) and hands to Member on every call, so
 // Member never looks up membership itself. Remote calls bind the context to
@@ -72,7 +60,12 @@ type Client interface {
 	RetryStep(ctx context.Context, auth AuthContext, ref project.ProjectRef, runID, stepName string) (newRunID string, err error)
 	QueryLogs(ctx context.Context, auth AuthContext, ref project.ProjectRef, req QueryLogsRequest) (QueryLogsResponse, error)
 	StatsCapabilities(ctx context.Context, auth AuthContext, ref project.ProjectRef) (statsstore.Capabilities, error)
-	PurgeProjectStats(ctx context.Context, auth AuthContext, ref project.ProjectRef) error
+	// DeleteProject runs the full project delete on the Member that owns the
+	// project: it stops the project's live workloads, purges its statistics,
+	// removes its storage prefix and local directories, and deletes its own
+	// projects row (whose ON DELETE CASCADE removes the project-owned rows).
+	// The Home deletes its directory entry afterwards.
+	DeleteProject(ctx context.Context, auth AuthContext, ref project.ProjectRef) error
 	QueryMetrics(ctx context.Context, auth AuthContext, ref project.ProjectRef, req QueryMetricsRequest) (QueryMetricsResponse, error)
 	ListArtifacts(ctx context.Context, auth AuthContext, ref project.ProjectRef, runID string) ([]any, error)
 	// ServeArtifact streams bytes directly to w — deliberately not a

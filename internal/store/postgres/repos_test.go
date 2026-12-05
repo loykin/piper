@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
@@ -249,4 +250,19 @@ func TestTemplateReferences_Postgres(t *testing.T) {
 func TestUploads_Postgres(t *testing.T) {
 	repos := openPostgresRepos(t, context.Background())
 	repotest.UploadSuite(t, repos.Project, repos.Upload)
+}
+
+func TestProjectScope_Postgres(t *testing.T) {
+	ctx := context.Background()
+	repos := openPostgresRepos(t, ctx)
+	repotest.ViewerRepoSuite(t, repos.Project, repos.Viewer)
+	projectID := "notebook-scope-" + uuid.NewString()[:8]
+	if err := repos.Project.Create(ctx, &project.Project{ID: projectID, Name: projectID}); err != nil {
+		t.Fatal(err)
+	}
+	repotest.NotebookMarkStoppingSuite(t, repos.Notebook, projectID)
+	repotest.ProjectDeleteSuite(t, repotest.ProjectDeleteRepos{
+		Projects: repos.Project, Runs: repos.Run, Steps: repos.Step, Schedules: repos.Schedule, Services: repos.Serving,
+		Notebooks: repos.Notebook, Volumes: repos.NotebookVolume, Templates: repos.PipelineTemplate, Uploads: repos.Upload, Viewers: repos.Viewer,
+	})
 }

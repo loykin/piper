@@ -31,3 +31,50 @@ table's FK needs this row to keep existing" (soft-delete fits) or "this data
 should outlive a different parent resource" (drop that FK instead) or
 "nothing needs this to be deletable by a user at all" (remove the delete
 path, lean on retention).
+
+## Project delete
+
+Deleting a project is deleting its rows plus its `projects/<p>/` prefix;
+there is no separate orphan cleanup. One rule: **the installation that owns
+the project deletes everything it owns, including its own `projects` row;
+the Home deletes its directory entry.**
+
+The Home's project-delete hook (`WithBeforeDelete` in
+`internal/app/serve.go`) only calls
+`member.DeleteProject(ctx, adminAuth, ref)` for the project's owner
+([contract-member-rpc](../../architecture/components.md#contract-member-rpc)).
+For a remote owner the call goes over the tunnel
+(`membertunnel.MethodDeleteProject`); for `member-local` it is in-process.
+If the call fails, including an unreachable Member, the handler answers 503
+and the Home keeps its row, so the delete can be retried. Then the handler
+deletes the Home's directory row; for a `member-local` project the owner
+already deleted that row in the shared database, so this is a no-op.
+
+On the owner, `App.DeleteProject` (`internal/app/project_cleanup.go`) is the
+one implementation, called by the local Member client and, through it, by
+the tunnel dispatch. It runs, in order, and any error aborts the delete:
+
+1. `projectcleanup.CleanupLiveResources`: cancel the project's non-terminal
+   runs (cancel only, no row deletes), stop its notebooks and services, and
+   stop its viewers (`viewer.Manager.StopProject`).
+2. `statsstore.Store.PurgeProject`.
+3. `projectcleanup.RemoveStorage`:
+   `storage.DeletePrefix(objectkey.Project(p))`, then remove the
+   `objectkey.Project(p)` directories under the local work and cache roots
+   (`objectkey.WorkRoot`, `objectkey.CacheRoot`).
+4. The owner's `projects` row delete; every project-owned table (including
+   `viewers`, since 00056) goes with it through `ON DELETE CASCADE`. The
+   history tables keep no FK and follow retention (above).
+
+A project's owner is fixed when it is created (`POST /projects`
+`owner_member_id`, default `member-local`); there is no owner change. Moving
+a project is delete plus create, with an explicit copy of what should move
+([ADR 0007](../../decisions/0007-projects-isolate-workload-data.md)).
+
+Recorded limitations, with no sweep to cover them:
+
+- Template submit writes the snapshot before the row. A submit that fails
+  after the snapshot leaves unreferenced objects under
+  `projects/<p>/snapshots/<id>/`; project delete removes them.
+- A run delete that fails to remove the run's objects or workspace leaves
+  them in place; project delete removes them.

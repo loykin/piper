@@ -1,8 +1,6 @@
 export interface SystemSettings {
   artifact_store: {
-    status: 'enabled' | 'disabled' | 'unavailable'
-    backend?: string
-    reason?: string
+    backend: 'file' | 's3' | 'http' | 'https'
   }
   runtime: {
     type: '' | 'baremetal' | 'docker' | 'k8s'

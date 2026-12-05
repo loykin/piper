@@ -179,8 +179,8 @@ func (r *remoteMemberClient) StatsCapabilities(ctx context.Context, auth memberc
 	return call[struct{}, statsstore.Capabilities](ctx, r, MethodStatsCapabilities, auth, ref, struct{}{})
 }
 
-func (r *remoteMemberClient) PurgeProjectStats(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef) error {
-	_, err := call[struct{}, struct{}](ctx, r, MethodPurgeProjectStats, auth, ref, struct{}{})
+func (r *remoteMemberClient) DeleteProject(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef) error {
+	_, err := call[struct{}, struct{}](ctx, r, MethodDeleteProject, auth, ref, struct{}{})
 	return err
 }
 

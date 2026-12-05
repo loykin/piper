@@ -54,8 +54,8 @@ func newServerCmd(loader *cliconfig.Loader, factory PiperFactory) *cobra.Command
 }
 
 // runHomeMode serves the user-facing Home API. When tunnel_addr is set it
-// also accepts enrolled Member connections and routes Run requests according
-// to home.projects; projects absent from that map stay on the Local Member.
+// also accepts enrolled Member connections and routes each project's requests
+// to the owner Member chosen when the project was created.
 func runHomeMode(root cliconfig.RootConfig, p *piper.Piper) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -126,11 +126,8 @@ func runHomeMode(root cliconfig.RootConfig, p *piper.Piper) error {
 		}
 		return nil, fmt.Errorf("%w: member %q", memberclient.ErrMemberUnavailable, ref.MemberID)
 	}}
-	opt.ProjectOwner = func(projectID, requested string) (string, error) {
+	opt.ProjectOwner = func(_, requested string) (string, error) {
 		memberID := requested
-		if memberID == "" {
-			memberID = root.Home.Projects[projectID]
-		}
 		if memberID == "" || memberID == project.LocalMemberID {
 			return project.LocalMemberID, nil
 		}
@@ -141,11 +138,6 @@ func runHomeMode(root cliconfig.RootConfig, p *piper.Piper) error {
 	}
 	opt.ProjectRef = func(projectID string) project.ProjectRef {
 		return project.ProjectRef{HomeID: root.Home.ID, MemberID: project.LocalMemberID, ProjectID: projectID}
-	}
-	for projectID, memberID := range root.Home.Projects {
-		if _, err := p.SetProjectOwner(ctx, homeID, projectID, memberID, "config"); err != nil {
-			return fmt.Errorf("configure owner for project %q: %w", projectID, err)
-		}
 	}
 
 	errCh := make(chan error, 2)

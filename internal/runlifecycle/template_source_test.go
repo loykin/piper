@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/queue"
 	"github.com/loykin/piper/internal/store"
@@ -111,7 +112,7 @@ func TestTemplateRunRecordsVersionAndSnapshot(t *testing.T) {
 	if r.TemplateVersionID != f.version.ID || r.PipelineYAML != localSourceYAML {
 		t.Fatalf("run = version %q yaml %q", r.TemplateVersionID, r.PipelineYAML)
 	}
-	if got := f.backend.next(t).SourceSnapshot; got != template.SnapshotPrefix("snap-1") {
+	if got := f.backend.next(t).SourceSnapshot; got != objectkey.Snapshot("project-a", "snap-1") {
 		t.Fatalf("task SourceSnapshot = %q", got)
 	}
 }
@@ -142,7 +143,7 @@ func TestRerunAfterVersionDeleteFailsWithNamedError(t *testing.T) {
 	if err := f.repos.PipelineTemplate.Delete(f.ctx, "project-a", f.version.ID); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
-	_, err = f.m.RerunRun(f.ctx, runID, false)
+	_, err = f.m.RerunRun(f.ctx, "project-a", runID, false)
 	want := "template version " + f.version.ID + " no longer exists"
 	if !errors.Is(err, pipeline.ErrInvalidRunInput) || err.Error() != want {
 		t.Fatalf("RerunRun err = %v, want %q", err, want)
@@ -166,7 +167,7 @@ func TestRecoveryRederivesSourceSnapshot(t *testing.T) {
 	f.m.RecoverInterruptedRuns(context.Background())
 
 	task := f.backend.next(t)
-	if task.RunID != "run-kept" || task.SourceSnapshot != template.SnapshotPrefix("snap-1") {
+	if task.RunID != "run-kept" || task.SourceSnapshot != objectkey.Snapshot("project-a", "snap-1") {
 		t.Fatalf("recovered task = run %q snapshot %q", task.RunID, task.SourceSnapshot)
 	}
 	got, err := f.repos.Run.Get(f.ctx, "project-a", "run-orphan")
@@ -187,7 +188,7 @@ func TestBackfillOfTemplateScheduleStartsVersionRuns(t *testing.T) {
 		t.Fatalf("Schedule.Create: %v", err)
 	}
 	from := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	runIDs, err := f.m.BackfillSchedule(f.ctx, "sch-1", from, from)
+	runIDs, err := f.m.BackfillSchedule(f.ctx, "project-a", "sch-1", from, from)
 	if err != nil || len(runIDs) != 1 {
 		t.Fatalf("BackfillSchedule = %v, %v", runIDs, err)
 	}
@@ -195,7 +196,7 @@ func TestBackfillOfTemplateScheduleStartsVersionRuns(t *testing.T) {
 	if r == nil || r.TemplateVersionID != f.version.ID || r.ScheduleID != "sch-1" {
 		t.Fatalf("backfilled run = %+v", r)
 	}
-	if got := f.backend.next(t).SourceSnapshot; got != template.SnapshotPrefix("snap-1") {
+	if got := f.backend.next(t).SourceSnapshot; got != objectkey.Snapshot("project-a", "snap-1") {
 		t.Fatalf("task SourceSnapshot = %q", got)
 	}
 }

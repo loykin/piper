@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/pkg/pipeline/run"
 	"github.com/loykin/piper/pkg/storage"
 )
 
@@ -33,9 +34,9 @@ func (r *fakeRepo) Create(_ context.Context, v *Viewer) error {
 	return nil
 }
 
-func (r *fakeRepo) Get(_ context.Context, id string) (*Viewer, error) {
+func (r *fakeRepo) Get(_ context.Context, projectID, id string) (*Viewer, error) {
 	v, ok := r.viewers[id]
-	if !ok {
+	if !ok || v.ProjectID != projectID {
 		return nil, nil
 	}
 	cp := *v
@@ -48,7 +49,7 @@ func (r *fakeRepo) FindRunning(_ context.Context, _, _, _, _, _ string) (*Viewer
 	return r.findRunning, nil
 }
 
-func (r *fakeRepo) UpdateStatus(_ context.Context, id string, status Status, endpoint string, pid int, workDir string) error {
+func (r *fakeRepo) UpdateStatus(_ context.Context, _, id string, status Status, endpoint string, pid int, workDir string) error {
 	r.attemptedWorkDir = workDir
 	if r.updateErr != nil {
 		return r.updateErr
@@ -76,9 +77,34 @@ func (r *fakeRepo) ListExpired(_ context.Context) ([]*Viewer, error) {
 
 func (r *fakeRepo) MarkStaleFailed(_ context.Context) error { return nil }
 
-func (r *fakeRepo) Delete(_ context.Context, id string) error {
-	delete(r.viewers, id)
+func (r *fakeRepo) Delete(_ context.Context, projectID, id string) error {
+	if v, ok := r.viewers[id]; ok && v.ProjectID == projectID {
+		delete(r.viewers, id)
+	}
 	return nil
+}
+
+// ── fake runs ─────────────────────────────────────────────────────────────────
+
+// fakeRuns answers Get for the runs it holds, keyed by project and id.
+type fakeRuns struct {
+	run.Repository
+	runs map[[2]string]bool
+}
+
+func newFakeRuns(projectRunPairs ...[2]string) fakeRuns {
+	m := make(map[[2]string]bool, len(projectRunPairs))
+	for _, p := range projectRunPairs {
+		m[p] = true
+	}
+	return fakeRuns{runs: m}
+}
+
+func (f fakeRuns) Get(_ context.Context, projectID, id string) (*run.Run, error) {
+	if !f.runs[[2]string{projectID, id}] {
+		return nil, nil
+	}
+	return &run.Run{ProjectID: projectID, ID: id}, nil
 }
 
 // ── fake driver ───────────────────────────────────────────────────────────────
@@ -107,42 +133,6 @@ func (d *fakeDriver) Stop(_ context.Context, v *Viewer) error {
 
 // ── Bug 1: tempDir leak when UpdateStatus fails ──────────────────────────────
 
-// Verify that a tempDir created by materialize is cleaned up when UpdateStatus fails.
-func TestOpen_UpdateStatusFails_CleansTempDir(t *testing.T) {
-	repo := newFakeRepo()
-	repo.updateErr = errors.New("db down")
-
-	drv := &fakeDriver{typ: "fake"}
-	mgr := NewManager(repo, nil, t.TempDir()) // store=nil → local path
-	mgr.RegisterDriver(drv)
-
-	// When store is nil, materialize returns tempDir="", so use a temporary
-	// directory as the output directory to exercise the local path.
-	// A memStore stub is used below to simulate the store path (tempDir != "").
-	tmpRoot := t.TempDir()
-	artifactDir := filepath.Join(tmpRoot, "run-1", "train", "tb")
-	if err := os.MkdirAll(artifactDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// Create a file so List returns a result.
-	if err := os.WriteFile(filepath.Join(artifactDir, "events.tfevents"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	mgrLocal := NewManager(repo, nil, tmpRoot)
-	mgrLocal.RegisterDriver(drv)
-
-	_, _, err := mgrLocal.Open(context.Background(), "proj", "run-1", "train", "tb", "fake")
-	if err == nil {
-		t.Fatal("expected error from UpdateStatus, got nil")
-	}
-
-	// Verify that driver.Stop was called to clean up the process.
-	if len(drv.stopped) == 0 {
-		t.Error("driver.Stop was not called after UpdateStatus failure")
-	}
-}
-
 // ── Bug 2: tempDir leak on the object-store path ─────────────────────────────
 
 // Verify that tempDir is removed when Start succeeds but UpdateStatus fails.
@@ -154,11 +144,11 @@ func TestOpen_UpdateStatusFails_RemovesTempDirFromObjectStore(t *testing.T) {
 
 	// Store stub: List returns one object and Get returns its contents.
 	store := &stubStore{
-		keys: []string{"run-1/train/tb/events.tfevents"},
-		data: map[string][]byte{"run-1/train/tb/events.tfevents": []byte("data")},
+		keys: []string{"projects/proj/runs/run-1/train/tb/events.tfevents"},
+		data: map[string][]byte{"projects/proj/runs/run-1/train/tb/events.tfevents": []byte("data")},
 	}
 
-	mgr := NewManager(repo, store, t.TempDir())
+	mgr := NewManager(repo, newFakeRuns([2]string{"proj", "run-1"}), store)
 	mgr.RegisterDriver(drv)
 
 	// Set updateErr in advance so the failure occurs after Start and immediately
@@ -184,13 +174,13 @@ func TestOpen_UpdateStatusFails_RemovesTempDirFromObjectStore(t *testing.T) {
 }
 
 func TestMaterializeRejectsObjectKeyTraversal(t *testing.T) {
-	prefix := "run-1/train/tb/"
+	prefix := "projects/proj/runs/run-1/train/tb/"
 	store := &stubStore{
 		keys: []string{prefix + "../../escape.txt"},
 		data: map[string][]byte{prefix + "../../escape.txt": []byte("secret")},
 	}
-	mgr := NewManager(newFakeRepo(), store, t.TempDir())
-	viewer := &Viewer{ID: "unsafe", RunID: "run-1", StepName: "train", Artifact: "tb"}
+	mgr := NewManager(newFakeRepo(), newFakeRuns(), store)
+	viewer := &Viewer{ID: "unsafe", ProjectID: "proj", RunID: "run-1", StepName: "train", Artifact: "tb"}
 	if _, tmp, err := mgr.materialize(context.Background(), viewer); err == nil {
 		if tmp != "" {
 			_ = os.RemoveAll(tmp)
@@ -199,20 +189,51 @@ func TestMaterializeRejectsObjectKeyTraversal(t *testing.T) {
 	}
 }
 
-func TestMaterializeRejectsLocalArtifactSymlinkEscape(t *testing.T) {
-	output := t.TempDir()
-	outside := t.TempDir()
-	artifactParent := filepath.Join(output, "run-1", "train")
-	if err := os.MkdirAll(artifactParent, 0o755); err != nil {
+// The run id, step and artifact come from the request; a value that is
+// not one path-safe name is rejected before any key is built.
+func TestOpenRejectsUnsafeArtifactRef(t *testing.T) {
+	mgr := NewManager(newFakeRepo(), newFakeRuns(), storage.NewMemStore())
+	mgr.RegisterDriver(&fakeDriver{typ: "fake"})
+	for _, ref := range [][3]string{{"..", "train", "tb"}, {"run-1", "a/b", "tb"}, {"run-1", "train", ".."}, {"run-1", "train", ""}} {
+		if _, _, err := mgr.Open(context.Background(), "proj", ref[0], ref[1], ref[2], "fake"); !errors.Is(err, ErrInvalidArtifactRef) {
+			t.Errorf("Open(%v) = %v, want ErrInvalidArtifactRef", ref, err)
+		}
+	}
+}
+
+// A9: Open reads only the project's own runs. A run id of another project
+// answers ErrRunNotFound and creates no viewer row.
+func TestOpenRejectsAnotherProjectsRun(t *testing.T) {
+	repo := newFakeRepo()
+	mgr := NewManager(repo, newFakeRuns([2]string{"project-b", "run-1"}), storage.NewMemStore())
+	mgr.RegisterDriver(&fakeDriver{typ: "fake"})
+	if _, _, err := mgr.Open(context.Background(), "project-a", "run-1", "train", "tb", "fake"); !errors.Is(err, ErrRunNotFound) {
+		t.Fatalf("Open = %v, want ErrRunNotFound", err)
+	}
+	if len(repo.viewers) != 0 {
+		t.Fatalf("Open created viewer rows: %v", repo.viewers)
+	}
+}
+
+// materialize reads only the viewer's own project's key.
+func TestMaterializeReadsTheProjectKey(t *testing.T) {
+	ctx := context.Background()
+	store := storage.NewMemStore()
+	if err := store.Put(ctx, "projects/other/runs/run-1/train/tb/x.txt", strings.NewReader("theirs"), -1); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, filepath.Join(artifactParent, "tb")); err != nil {
+	if err := store.Put(ctx, "projects/proj/runs/run-1/train/tb/x.txt", strings.NewReader("mine"), -1); err != nil {
 		t.Fatal(err)
 	}
-	mgr := NewManager(newFakeRepo(), nil, output)
-	viewer := &Viewer{ID: "unsafe-local", RunID: "run-1", StepName: "train", Artifact: "tb"}
-	if _, _, err := mgr.materialize(context.Background(), viewer); err == nil {
-		t.Fatal("materialize followed a local artifact symlink outside output_dir")
+	mgr := NewManager(newFakeRepo(), newFakeRuns(), store)
+	_, tmp, err := mgr.materialize(ctx, &Viewer{ID: "v", ProjectID: "proj", RunID: "run-1", StepName: "train", Artifact: "tb"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	got, err := os.ReadFile(filepath.Join(tmp, "x.txt"))
+	if err != nil || string(got) != "mine" {
+		t.Fatalf("materialized x.txt = %q, %v; want mine", got, err)
 	}
 }
 

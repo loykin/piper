@@ -15,7 +15,6 @@ const (
 	ErrorCodeMemberUnavailable       = "member_unavailable"
 	ErrorCodeStatsBackendUnavailable = "stats_backend_unavailable"
 	ErrorCodeInvalidStatsCursor      = "invalid_stats_cursor"
-	ErrorCodeStorageBackendMismatch  = "storage_backend_mismatch"
 	ErrorCodeInvalidRunInput         = "invalid_run_input"
 )
 
@@ -39,8 +38,6 @@ func EncodeRPCError(err error) string {
 		envelope.Retryable = true
 	case errors.Is(err, statsstore.ErrInvalidCursor):
 		envelope.Code = ErrorCodeInvalidStatsCursor
-	case errors.Is(err, ErrStorageBackendMismatch):
-		envelope.Code = ErrorCodeStorageBackendMismatch
 	case errors.Is(err, pipeline.ErrInvalidRunInput):
 		envelope.Code = ErrorCodeInvalidRunInput
 	}
@@ -66,8 +63,6 @@ func DecodeRPCError(encoded string) error {
 		sentinel = statsstore.ErrBackendUnavailable
 	case ErrorCodeInvalidStatsCursor:
 		sentinel = statsstore.ErrInvalidCursor
-	case ErrorCodeStorageBackendMismatch:
-		sentinel = ErrStorageBackendMismatch
 	case ErrorCodeInvalidRunInput:
 		return pipeline.InvalidRunInput(errors.New(envelope.Message))
 	default:

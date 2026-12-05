@@ -26,18 +26,38 @@ func makeTaskWithRunID(t *testing.T, step pipeline.Step, runID string) *proto.Ta
 	return &proto.Task{ProjectID: "project-a", ID: runID + ":" + step.Name, RunID: runID, StepName: step.Name, Step: b}
 }
 
-func TestNew_defaults(t *testing.T) {
-	r, err := agent.New(agent.Config{})
+func TestNew_requiresStorageURL(t *testing.T) {
+	if r, err := agent.New(agent.Config{}); err == nil {
+		t.Fatalf("New() = %v, nil; want an error without a storage URL", r)
+	}
+	r, err := agent.New(agent.Config{StorageURL: "file://" + t.TempDir()})
 	if err != nil || r == nil {
 		t.Fatalf("New() = %v, %v", r, err)
 	}
 }
 
-func TestRun_successReturnsResultWithoutMasterConnection(t *testing.T) {
-	r, err := agent.New(agent.Config{OutputDir: t.TempDir()})
+// newRunner is a Runner with OutputDir out and a file store in a temp dir.
+func newRunner(t *testing.T, out string) *agent.Runner {
+	t.Helper()
+	r, err := agent.New(agent.Config{OutputDir: out, StorageURL: "file://" + t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
+	return r
+}
+
+// stepDir is the step workspace the agent uses for makeTask tasks.
+func stepDir(out, runID, step string) string {
+	return filepath.Join(out, "work", "projects", "project-a", "runs", runID, step)
+}
+
+// storeKey is the local file of an artifact object in a file store.
+func storeKey(store, runID, step, artifact, file string) string {
+	return filepath.Join(store, "projects", "project-a", "runs", runID, step, artifact, file)
+}
+
+func TestRun_successReturnsResultWithoutMasterConnection(t *testing.T) {
+	r := newRunner(t, t.TempDir())
 	result := r.Run(context.Background(), makeTask(t, pipeline.Step{Name: "echo", Run: pipeline.Run{Command: []string{"echo", "ok"}}}))
 	if result.Status != proto.TaskStatusDone || result.ProjectID != "project-a" {
 		t.Fatalf("result = %+v", result)
@@ -46,15 +66,15 @@ func TestRun_successReturnsResultWithoutMasterConnection(t *testing.T) {
 
 func TestRun_createsOutputDirectory(t *testing.T) {
 	out := t.TempDir()
-	r, _ := agent.New(agent.Config{OutputDir: out})
+	r := newRunner(t, out)
 	r.Run(context.Background(), makeTask(t, pipeline.Step{Name: "mkdir", Run: pipeline.Run{Command: []string{"echo", "ok"}}}))
-	if _, err := os.Stat(filepath.Join(out, "run-test", "mkdir")); err != nil {
+	if _, err := os.Stat(stepDir(out, "run-test", "mkdir")); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestRun_failureReturnedLocally(t *testing.T) {
-	r, _ := agent.New(agent.Config{OutputDir: t.TempDir()})
+	r := newRunner(t, t.TempDir())
 	result := r.Run(context.Background(), makeTask(t, pipeline.Step{Name: "fail", Run: pipeline.Run{Command: []string{"__missing_command__"}}}))
 	if result.Status != proto.TaskStatusFailed {
 		t.Fatalf("status = %q", result.Status)
@@ -62,7 +82,7 @@ func TestRun_failureReturnedLocally(t *testing.T) {
 }
 
 func TestRun_includesFinalMetricsInResult(t *testing.T) {
-	r, _ := agent.New(agent.Config{OutputDir: t.TempDir()})
+	r := newRunner(t, t.TempDir())
 	task := makeTask(t, pipeline.Step{Name: "train", Run: pipeline.Run{Command: []string{"sh", "-c", `echo '{"accuracy":0.94}' > "$PIPER_OUTPUT_DIR/.metrics.json"`}}})
 	result := r.Run(context.Background(), task)
 	if got := result.Metrics["accuracy"]; got != 0.94 {
@@ -74,10 +94,7 @@ func TestRun_includesFinalMetricsInResult(t *testing.T) {
 // it in its own prepare (the editor's templates do that visibly).
 func TestRun_agentDoesNotManagePythonEnv(t *testing.T) {
 	out := t.TempDir()
-	r, err := agent.New(agent.Config{OutputDir: out})
-	if err != nil {
-		t.Fatal(err)
-	}
+	r := newRunner(t, out)
 	step := pipeline.Step{
 		Name: "shell",
 		Run: pipeline.Run{
@@ -91,7 +108,7 @@ func TestRun_agentDoesNotManagePythonEnv(t *testing.T) {
 		t.Fatalf("status = %q, error = %s", result.Status, result.Error)
 	}
 
-	stepOut := filepath.Join(out, "run-test", "shell")
+	stepOut := stepDir(out, "run-test", "shell")
 	if got := readFile(t, filepath.Join(stepOut, "python-bin.txt")); got != "" {
 		t.Fatalf("PIPER_PYTHON_BIN = %q, want empty", got)
 	}
@@ -101,7 +118,7 @@ func TestRun_agentDoesNotManagePythonEnv(t *testing.T) {
 }
 
 func TestRun_failedStepOmitsFinalMetrics(t *testing.T) {
-	r, _ := agent.New(agent.Config{OutputDir: t.TempDir()})
+	r := newRunner(t, t.TempDir())
 	task := makeTask(t, pipeline.Step{Name: "fail", Run: pipeline.Run{Command: []string{"sh", "-c", `echo '{"x":1}' > "$PIPER_OUTPUT_DIR/.metrics.json"; exit 1`}}})
 	result := r.Run(context.Background(), task)
 	if len(result.Metrics) != 0 {
@@ -137,7 +154,7 @@ func TestRun_commandCwdMatchesWorkspaceOutputDir(t *testing.T) {
 		t.Fatalf("run failed: %+v", result)
 	}
 
-	uploaded := filepath.Join(store, "run-workdir", "task-1", "model", "model.txt")
+	uploaded := storeKey(store, "run-workdir", "task-1", "model", "model.txt")
 	got := readFile(t, uploaded)
 	if got != "model-marker\n" {
 		t.Fatalf("artifact content = %q", got)
@@ -187,7 +204,7 @@ func TestRun_gitSourceCommandStep_metricsAndOutputsFoundInFetchDir(t *testing.T)
 		t.Fatalf("metrics[acc] = %v, want 0.9 (result.Metrics = %v)", got, result.Metrics)
 	}
 
-	uploaded := filepath.Join(store, "run-git", "task-1", "out", "out.txt")
+	uploaded := storeKey(store, "run-git", "task-1", "out", "out.txt")
 	if got := readFile(t, uploaded); got != "out-content\n" {
 		t.Fatalf("artifact content = %q", got)
 	}
@@ -234,7 +251,7 @@ func TestRun_gitSourceCommandStep_explicitPiperOutputDirStillWorks(t *testing.T)
 		t.Fatalf("metrics[acc] = %v, want 0.7 (result.Metrics = %v)", got, result.Metrics)
 	}
 
-	uploaded := filepath.Join(store, "run-git-explicit", "task-1", "out", "out.txt")
+	uploaded := storeKey(store, "run-git-explicit", "task-1", "out", "out.txt")
 	if got := readFile(t, uploaded); got != "pod-content\n" {
 		t.Fatalf("artifact content = %q", got)
 	}
@@ -276,7 +293,7 @@ func TestRun_gitSourceCommandStep_bothLocationsPrefersStepOutputDir(t *testing.T
 		t.Fatalf("run failed: %+v", result)
 	}
 
-	uploaded := filepath.Join(store, "run-git-conflict", "task-1", "out", "out.txt")
+	uploaded := storeKey(store, "run-git-conflict", "task-1", "out", "out.txt")
 	if got := readFile(t, uploaded); got != "step-output-dir-content\n" {
 		t.Fatalf("artifact content = %q, want the stepOutputDir copy to win", got)
 	}

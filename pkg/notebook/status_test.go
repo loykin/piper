@@ -119,7 +119,7 @@ func TestStatusSink_ReportLeavesManagerWrittenColumns(t *testing.T) {
 	vols := newFakeVols()
 	m := New(repo, vols, newFakeDriver())
 	ctx := context.Background()
-	_ = vols.Create(ctx, &NotebookVolume{ID: "vol-c", WorkDir: "/old", Status: VolumeStatusBound})
+	_ = vols.Create(ctx, &NotebookVolume{ProjectID: "project-a", ID: "vol-c", WorkDir: "/old", Status: VolumeStatusBound})
 	_ = repo.Create(ctx, &NotebookServer{Name: "nb-c", Status: StatusStarting, VolumeID: "vol-c"})
 	if err := repo.SetRuntime(ctx, &NotebookServer{Name: "nb-c", RuntimeID: "w-c", Token: "tok-c", WorkDir: "/data/c"}); err != nil {
 		t.Fatal(err)

@@ -41,6 +41,9 @@ func TestDockerRuntimeE2E_CommandCompletes(t *testing.T) {
 	handle, err := d.Start(context.Background(), task, pipelinedriver.ExecSpec{
 		RuntimeKey: "docker-e2e-run-proof-a1",
 		Image:      image,
+		// The agent requires a store; a file store inside the container is
+		// enough for a step with no outputs.
+		StorageURL: "file:///tmp/piper-e2e-store",
 	})
 	if err != nil {
 		t.Fatal(err)

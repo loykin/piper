@@ -271,18 +271,8 @@ func (h *Handler) listVolumes(c *gin.Context) {
 // host directory, while K8s execs into the currently-running notebook pod.
 func (h *Handler) listVolumeFiles(c *gin.Context) {
 	id := c.Param("id")
-	vol, err := h.deps.Volumes.Get(c.Request.Context(), id)
-	if err != nil {
-		httpx.InternalError(c, err)
-		return
-	}
-	if vol == nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "volume not found"})
-		return
-	}
-	// Verify volume belongs to current project.
-	if vol.ProjectID != currentProjectID(c) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "volume not found"})
+	vol, err := h.deps.Volumes.Get(c.Request.Context(), currentProjectID(c), id)
+	if httpx.LookupFailed(c, err, vol != nil, "volume not found") {
 		return
 	}
 	extFilter := c.Query("ext")
@@ -375,9 +365,8 @@ func (h *Handler) writeFilesResponse(c *gin.Context, resp *FSListFilesResponse) 
 // DELETE /notebook-volumes/:id — permanently delete a released volume.
 func (h *Handler) purgeVolume(c *gin.Context) {
 	id := c.Param("id")
-	// Verify volume belongs to current project before purging.
-	vol, err := h.deps.Volumes.Get(c.Request.Context(), id)
-	if httpx.LookupFailed(c, err, vol != nil && vol.ProjectID == currentProjectID(c), "volume not found") {
+	vol, err := h.deps.Volumes.Get(c.Request.Context(), currentProjectID(c), id)
+	if httpx.LookupFailed(c, err, vol != nil, "volume not found") {
 		return
 	}
 	if h.deps.PurgeVolume == nil {

@@ -96,7 +96,7 @@ func (m *Manager) Create(ctx context.Context, projectID string, spec Notebook, y
 		nb.CreatedBy = identity.ID
 	}
 	if err := m.repo.Create(ctx, nb); err != nil {
-		_ = m.vols.Delete(ctx, vol.ID)
+		_ = m.vols.Delete(ctx, projectID, vol.ID)
 		return nil, fmt.Errorf("notebook: create server record: %w", err)
 	}
 
@@ -118,11 +118,11 @@ func (m *Manager) provisionAndStart(ctx context.Context, projectID string, vol *
 	if err := m.driver.ProvisionVolume(ctx, vol, spec); err != nil {
 		slog.Error("notebook: provision volume failed", "name", name, "err", err)
 		_, _ = m.repo.FinishRun(ctx, projectID, name, StatusFailed, err.Error())
-		_ = m.vols.Delete(ctx, vol.ID)
+		_ = m.vols.Delete(ctx, projectID, vol.ID)
 		m.emit(projectID, "notebook.failed", map[string]any{"name": name, "error": err.Error()})
 		return
 	}
-	if err := m.vols.SetWorkDir(ctx, vol.ID, vol.WorkDir); err != nil {
+	if err := m.vols.SetWorkDir(ctx, projectID, vol.ID, vol.WorkDir); err != nil {
 		slog.Warn("notebook: record volume work dir after provision failed", "name", name, "err", err)
 	}
 	_ = m.repo.SetStatus(ctx, projectID, name, StatusStarting, "")
@@ -134,7 +134,7 @@ func (m *Manager) provisionAndStart(ctx context.Context, projectID string, vol *
 		slog.Error("notebook: start failed", "name", name, "err", err)
 		_, _ = m.repo.FinishRun(ctx, projectID, name, StatusFailed, err.Error())
 		_ = m.driver.DeprovisionVolume(ctx, vol)
-		_ = m.vols.Delete(ctx, vol.ID)
+		_ = m.vols.Delete(ctx, projectID, vol.ID)
 		m.emit(projectID, "notebook.failed", map[string]any{"name": name, "error": err.Error()})
 		return
 	}
@@ -182,14 +182,11 @@ func (m *Manager) CreateWithVolume(ctx context.Context, projectID string, spec N
 	if err := spec.Spec.Prepare.Validate(); err != nil {
 		return nil, fmt.Errorf("notebook: invalid prepare spec: %w", err)
 	}
-	vol, err := m.vols.Get(ctx, volumeID)
+	vol, err := m.vols.Get(ctx, projectID, volumeID)
 	if err != nil {
 		return nil, fmt.Errorf("notebook: get volume: %w", err)
 	}
 	if vol == nil {
-		return nil, fmt.Errorf("%w: volume %q", ErrNotFound, volumeID)
-	}
-	if vol.ProjectID != projectID {
 		return nil, fmt.Errorf("%w: volume %q", ErrNotFound, volumeID)
 	}
 	if vol.Status != VolumeStatusReleased {
@@ -203,7 +200,7 @@ func (m *Manager) CreateWithVolume(ctx context.Context, projectID string, spec N
 		return nil, fmt.Errorf("%w: notebook %q already exists (status: %s)", ErrConflict, name, existing.Status)
 	}
 
-	if err := m.vols.SetStatus(ctx, vol.ID, VolumeStatusBound); err != nil {
+	if err := m.vols.SetStatus(ctx, projectID, vol.ID, VolumeStatusBound); err != nil {
 		return nil, fmt.Errorf("notebook: bind volume: %w", err)
 	}
 
@@ -219,7 +216,7 @@ func (m *Manager) CreateWithVolume(ctx context.Context, projectID string, spec N
 		nb.CreatedBy = identity.ID
 	}
 	if err := m.repo.Create(ctx, nb); err != nil {
-		_ = m.vols.SetStatus(ctx, vol.ID, VolumeStatusReleased)
+		_ = m.vols.SetStatus(ctx, projectID, vol.ID, VolumeStatusReleased)
 		return nil, fmt.Errorf("notebook: create server record: %w", err)
 	}
 
@@ -230,7 +227,7 @@ func (m *Manager) CreateWithVolume(ctx context.Context, projectID string, spec N
 		if err != nil {
 			slog.Error("notebook: start with volume failed", "name", name, "err", err)
 			_, _ = m.repo.FinishRun(bgCtx, projectID, name, StatusFailed, err.Error())
-			_ = m.vols.SetStatus(bgCtx, vol.ID, VolumeStatusReleased)
+			_ = m.vols.SetStatus(bgCtx, projectID, vol.ID, VolumeStatusReleased)
 			m.emit(projectID, "notebook.failed", map[string]any{"name": name, "error": err.Error()})
 			return
 		}
@@ -240,7 +237,7 @@ func (m *Manager) CreateWithVolume(ctx context.Context, projectID string, spec N
 		// The volume was bound before Start; record only the runtime, so a
 		// volume released meanwhile (Delete) stays released.
 		if fresh.RuntimeID != "" {
-			_ = m.vols.SetRuntimeID(bgCtx, vol.ID, fresh.RuntimeID)
+			_ = m.vols.SetRuntimeID(bgCtx, projectID, vol.ID, fresh.RuntimeID)
 		}
 	}()
 
@@ -248,8 +245,11 @@ func (m *Manager) CreateWithVolume(ctx context.Context, projectID string, spec N
 	return nb, nil
 }
 
-// Stop halts the server process but keeps the DB record and volume.
-// Status transitions: running -> stopping -> stopped via driver status reports.
+// Stop halts the server process but keeps the DB record and volume. The
+// driver goes first and the status is written only after it succeeds, so a
+// driver failure leaves the row as it was. The status write is guarded: a
+// failed notebook keeps failed and its reason, and a stop the driver already
+// reported is not overwritten. Driver status reports then set stopped.
 func (m *Manager) Stop(ctx context.Context, projectID, name string) error {
 	if projectID == "" {
 		return fmt.Errorf("notebook: project ID is required")
@@ -264,18 +264,12 @@ func (m *Manager) Stop(ctx context.Context, projectID, name string) error {
 	if nb.Status == StatusStopped || nb.Status == StatusStopping {
 		return nil
 	}
-	if err := m.repo.SetStatus(ctx, projectID, name, StatusStopping, ""); err != nil {
-		return fmt.Errorf("notebook: set status stopping: %w", err)
-	}
 	if err := m.driver.Stop(ctx, nb); err != nil {
-		// A transport failure says nothing about workload state. Restore the last
-		// observed status and let the caller retry when the runtime is reachable.
-		if restoreErr := m.repo.SetStatus(ctx, projectID, name, nb.Status, nb.Reason); restoreErr != nil {
-			return fmt.Errorf("notebook: stop failed: %v; restore status: %w", err, restoreErr)
-		}
 		return fmt.Errorf("notebook: stop: %w", err)
 	}
-	// The driver reports StatusStopped after stopping or observing the workload.
+	if err := m.repo.MarkStopping(ctx, projectID, name); err != nil {
+		return fmt.Errorf("notebook: mark stopping: %w", err)
+	}
 	return nil
 }
 
@@ -298,7 +292,7 @@ func (m *Manager) Restart(ctx context.Context, projectID, name string) error {
 
 	var vol *NotebookVolume
 	if nb.VolumeID != "" {
-		vol, _ = m.vols.Get(ctx, nb.VolumeID)
+		vol, _ = m.vols.Get(ctx, projectID, nb.VolumeID)
 	}
 	if vol == nil {
 		if nb.WorkDir == "" {
@@ -350,7 +344,7 @@ func (m *Manager) Restart(ctx context.Context, projectID, name string) error {
 		// The volume was bound before Start; record only the runtime, so a
 		// volume released meanwhile (Delete) stays released.
 		if fresh.RuntimeID != "" {
-			_ = m.vols.SetRuntimeID(bgCtx, vol.ID, fresh.RuntimeID)
+			_ = m.vols.SetRuntimeID(bgCtx, projectID, vol.ID, fresh.RuntimeID)
 		}
 	}()
 	return nil
@@ -400,7 +394,7 @@ func (m *Manager) Delete(ctx context.Context, projectID, name string) error {
 
 	// Release the volume so it can be reattached.
 	if nb.VolumeID != "" {
-		if err := m.vols.SetStatus(ctx, nb.VolumeID, VolumeStatusReleased); err != nil {
+		if err := m.vols.SetStatus(ctx, projectID, nb.VolumeID, VolumeStatusReleased); err != nil {
 			slog.Warn("notebook: release volume failed", "vol_id", nb.VolumeID, "err", err)
 		}
 	}
@@ -415,14 +409,11 @@ func (m *Manager) PurgeVolume(ctx context.Context, projectID, volumeID string) e
 	if projectID == "" {
 		return fmt.Errorf("notebook: project ID is required")
 	}
-	vol, err := m.vols.Get(ctx, volumeID)
+	vol, err := m.vols.Get(ctx, projectID, volumeID)
 	if err != nil {
 		return fmt.Errorf("notebook: get volume: %w", err)
 	}
 	if vol == nil {
-		return fmt.Errorf("%w: volume %q", ErrNotFound, volumeID)
-	}
-	if vol.ProjectID != projectID {
 		return fmt.Errorf("%w: volume %q", ErrNotFound, volumeID)
 	}
 	if vol.Status != VolumeStatusReleased {
@@ -433,7 +424,7 @@ func (m *Manager) PurgeVolume(ctx context.Context, projectID, volumeID string) e
 		slog.Warn("notebook: deprovision volume failed during purge", "vol_id", volumeID, "err", err)
 	}
 
-	if err := m.vols.Delete(ctx, volumeID); err != nil {
+	if err := m.vols.Delete(ctx, projectID, volumeID); err != nil {
 		return fmt.Errorf("notebook: delete volume record: %w", err)
 	}
 	m.emit(vol.ProjectID, "notebook.volume.purged", map[string]any{"volume_id": volumeID})

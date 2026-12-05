@@ -5,15 +5,23 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/loykin/piper/internal/projectcleanup"
+	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/pkg/notebook"
+	"github.com/loykin/piper/pkg/pipeline/run"
 	"github.com/loykin/piper/pkg/project"
+	"github.com/loykin/piper/pkg/schedule"
 	"github.com/loykin/piper/pkg/serving"
+	"github.com/loykin/piper/pkg/storage"
+	"github.com/loykin/piper/pkg/template"
+	"github.com/loykin/piper/pkg/upload"
+	"github.com/loykin/piper/pkg/viewer"
 )
 
 // -- minimal project.Repository fake --
@@ -42,12 +50,6 @@ func (r *cleanupTestProjectRepo) List(_ context.Context) ([]*project.Project, er
 		out = append(out, p)
 	}
 	return out, nil
-}
-func (r *cleanupTestProjectRepo) SetOwner(_ context.Context, id, memberID string) error {
-	if p, ok := r.projects[id]; ok {
-		p.OwnerMemberID = memberID
-	}
-	return nil
 }
 func (r *cleanupTestProjectRepo) Delete(_ context.Context, id string) error {
 	delete(r.projects, id)
@@ -98,6 +100,7 @@ func (r *cleanupTestNotebookRepo) SetStatus(_ context.Context, projectID, name, 
 	}
 	return nil
 }
+func (r *cleanupTestNotebookRepo) MarkStopping(context.Context, string, string) error { return nil }
 func (r *cleanupTestNotebookRepo) List(_ context.Context, projectID string, _, _ int) ([]*notebook.NotebookServer, error) {
 	var out []*notebook.NotebookServer
 	for _, nb := range r.servers {
@@ -134,7 +137,7 @@ func (r *cleanupTestVolumeRepo) Create(_ context.Context, v *notebook.NotebookVo
 	r.volumes[v.ID] = v
 	return nil
 }
-func (r *cleanupTestVolumeRepo) Get(_ context.Context, id string) (*notebook.NotebookVolume, error) {
+func (r *cleanupTestVolumeRepo) Get(_ context.Context, _, id string) (*notebook.NotebookVolume, error) {
 	return r.volumes[id], nil
 }
 func (r *cleanupTestVolumeRepo) List(_ context.Context, projectID string, _, _ int) ([]*notebook.NotebookVolume, error) {
@@ -155,25 +158,25 @@ func (r *cleanupTestVolumeRepo) Count(_ context.Context, projectID string) (int,
 	}
 	return n, nil
 }
-func (r *cleanupTestVolumeRepo) SetWorkDir(_ context.Context, id, workDir string) error {
+func (r *cleanupTestVolumeRepo) SetWorkDir(_ context.Context, _, id, workDir string) error {
 	if v, ok := r.volumes[id]; ok {
 		v.WorkDir = workDir
 	}
 	return nil
 }
-func (r *cleanupTestVolumeRepo) SetRuntimeID(_ context.Context, id, runtimeID string) error {
+func (r *cleanupTestVolumeRepo) SetRuntimeID(_ context.Context, _, id, runtimeID string) error {
 	if v, ok := r.volumes[id]; ok {
 		v.RuntimeID = runtimeID
 	}
 	return nil
 }
-func (r *cleanupTestVolumeRepo) SetStatus(_ context.Context, id, status string) error {
+func (r *cleanupTestVolumeRepo) SetStatus(_ context.Context, _, id, status string) error {
 	if v, ok := r.volumes[id]; ok {
 		v.Status = status
 	}
 	return nil
 }
-func (r *cleanupTestVolumeRepo) Delete(_ context.Context, id string) error {
+func (r *cleanupTestVolumeRepo) Delete(_ context.Context, _, id string) error {
 	delete(r.volumes, id)
 	return nil
 }
@@ -308,13 +311,9 @@ func TestProjectDeleteAbortsWhenNotebookCleanupFails(t *testing.T) {
 	})
 	svcMgr := serving.New(svcRepo, &cleanupTestServiceDriver{})
 
-	cleanupDeps := projectcleanup.Deps{
-		Notebooks:    nbMgr,
-		NotebookRepo: nbRepo,
-		Volumes:      volRepo,
-		Services:     svcMgr,
-		ServiceRepo:  svcRepo,
-	}
+	cleanupDeps := newTestPiper(t, Config{OutputDir: t.TempDir()}).projectCleanupDeps()
+	cleanupDeps.Notebooks, cleanupDeps.NotebookRepo, cleanupDeps.Volumes = nbMgr, nbRepo, volRepo
+	cleanupDeps.Services, cleanupDeps.ServiceRepo = svcMgr, svcRepo
 
 	handler := project.NewHandlerWithDirectory(projectRepo, nil, nil, nil)
 	handler.WithBeforeDelete(func(ctx context.Context, value *project.Project) error {
@@ -347,60 +346,101 @@ func TestProjectDeleteAbortsWhenNotebookCleanupFails(t *testing.T) {
 	}
 }
 
-// TestProjectDeleteSucceedsAfterCleanupSucceeds is the success-path
-// counterpart: once every live notebook/service is cleaned up without
-// error, the project delete proceeds and the row is actually gone.
-func TestProjectDeleteSucceedsAfterCleanupSucceeds(t *testing.T) {
-	const projectID = "proj-clean"
+// TestProjectDeleteRemovesRowsAndPrefixes: project delete on the owning
+// installation is rows + prefixes (docs/playbooks/backend/deletion.md).
+// After DELETE /projects/:id the project's rows are gone through the
+// foreign-key cascade (viewers included, A10: the viewer is stopped first),
+// its object prefix is empty, its work and cache directories are removed,
+// and another project is untouched.
+func TestProjectDeleteRemovesRowsAndPrefixes(t *testing.T) {
+	outputDir := t.TempDir()
+	p := newTestPiper(t, Config{OutputDir: outputDir})
+	p.store = storage.NewMemStore()
+	ctx := context.Background()
+	const gone, kept = "proj-gone", "proj-kept"
+	now := time.Now().UTC()
+	viewerDir := t.TempDir()
 
-	projectRepo := newCleanupTestProjectRepo(
-		&project.Project{ID: project.DefaultID, Name: "default"},
-		&project.Project{ID: projectID, Name: projectID},
-	)
-
-	nbRepo := newCleanupTestNotebookRepo(&notebook.NotebookServer{
-		ProjectID: projectID, Name: "live-nb", Status: notebook.StatusRunning,
-	})
-	volRepo := newCleanupTestVolumeRepo()
-	nbMgr := notebook.New(nbRepo, volRepo, &cleanupTestNotebookDriver{})
-
-	svcRepo := newCleanupTestServiceRepo(&serving.Service{
-		ProjectID: projectID, Name: "live-svc", Status: serving.StatusRunning,
-	})
-	svcMgr := serving.New(svcRepo, &cleanupTestServiceDriver{})
-
-	cleanupDeps := projectcleanup.Deps{
-		Notebooks:    nbMgr,
-		NotebookRepo: nbRepo,
-		Volumes:      volRepo,
-		Services:     svcMgr,
-		ServiceRepo:  svcRepo,
+	for _, id := range []string{gone, kept} {
+		if err := p.repos.Project.Create(ctx, &project.Project{ID: id, Name: id}); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.repos.Run.Create(ctx, &run.Run{ID: "run-1", ProjectID: id, PipelineName: "p", Status: run.StatusSuccess, StartedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.repos.Step.Upsert(ctx, &run.Step{ProjectID: id, RunID: "run-1", StepName: "train", Status: "success"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.repos.PipelineTemplate.Create(ctx, &template.Template{ProjectID: id, ID: "tpl-" + id, Name: "p", Version: 1, YAML: "metadata:\n  name: p\n", Tags: []string{}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.repos.Schedule.Create(ctx, &schedule.Schedule{ProjectID: id, ID: "sch-1", Name: "s", VersionID: "tpl-" + id,
+			ScheduleType: "cron", CronExpr: "0 * * * *", ParamsJSON: "{}", NextRunAt: now, CreatedAt: now, UpdatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.repos.NotebookVolume.Create(ctx, &notebook.NotebookVolume{ProjectID: id, ID: "vol-" + id, Label: "v", Status: notebook.VolumeStatusBound}); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.repos.Upload.Create(ctx, &upload.Upload{ProjectID: id, ID: "up-" + id, Name: "model", CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+		exp := now.Add(time.Hour)
+		workDir := ""
+		if id == gone {
+			workDir = viewerDir
+		}
+		if err := p.repos.Viewer.Create(ctx, &viewer.Viewer{ID: "viewer-" + id, ProjectID: id, Type: "html", RunID: "run-1", StepName: "train", Artifact: "report",
+			Status: viewer.StatusRunning, WorkDir: workDir, CreatedAt: now, UpdatedAt: now, ExpiresAt: &exp}); err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{objectkey.Artifact(id, "run-1", "train", "model") + "/w.bin", objectkey.Upload(id, "up-"+id) + "w.bin", objectkey.Snapshot(id, "snap-1") + "main.py"} {
+			if err := p.store.Put(ctx, key, strings.NewReader("x"), -1); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, root := range []string{objectkey.WorkRoot(outputDir), objectkey.CacheRoot(outputDir)} {
+			if err := os.MkdirAll(objectkey.LocalPath(root, objectkey.Run(id, "run-1")), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 
-	handler := project.NewHandlerWithDirectory(projectRepo, nil, nil, nil)
-	handler.WithBeforeDelete(func(ctx context.Context, value *project.Project) error {
-		return cleanupDeps.CleanupLiveResources(ctx, value.ID)
-	})
-
-	gin.SetMode(gin.TestMode)
-	r := gin.New()
-	handler.RegisterRoutes(r.Group("/api"))
-
-	req := httptest.NewRequest(http.MethodDelete, "/api/projects/"+projectID, nil)
 	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-
+	p.Handler(nil).ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/projects/"+gone, nil))
 	if rec.Code != http.StatusNoContent {
-		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusNoContent, rec.Body.String())
+		t.Fatalf("delete status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if got, _ := projectRepo.Get(context.Background(), projectID); got != nil {
-		t.Fatal("project row survived a successful cleanup+delete")
+
+	for _, id := range []string{gone, kept} {
+		want := id == kept
+		r, _ := p.repos.Run.Get(ctx, id, "run-1")
+		steps, _ := p.repos.Step.List(ctx, id, "run-1")
+		tpl, _ := p.repos.PipelineTemplate.Get(ctx, id, "tpl-"+id)
+		sc, _ := p.repos.Schedule.Get(ctx, id, "sch-1")
+		vol, _ := p.repos.NotebookVolume.Get(ctx, id, "vol-"+id)
+		up, _ := p.repos.Upload.GetByName(ctx, id, "model")
+		v, _ := p.repos.Viewer.Get(ctx, id, "viewer-"+id)
+		for name, present := range map[string]bool{
+			"run": r != nil, "step": len(steps) == 1, "template": tpl != nil, "schedule": sc != nil,
+			"volume": vol != nil, "upload": up != nil, "viewer": v != nil,
+		} {
+			if present != want {
+				t.Errorf("%s %s present = %v, want %v", id, name, present, want)
+			}
+		}
+		objs, err := p.store.List(ctx, objectkey.Project(id), "")
+		if err != nil || (len(objs) == 3) != want || (len(objs) == 0) == want {
+			t.Errorf("%s objects = %d, %v", id, len(objs), err)
+		}
+		for _, root := range []string{objectkey.WorkRoot(outputDir), objectkey.CacheRoot(outputDir)} {
+			_, err := os.Stat(objectkey.LocalPath(root, objectkey.Project(id)))
+			if (err == nil) != want {
+				t.Errorf("%s directory under %s: stat err = %v", id, root, err)
+			}
+		}
 	}
-	if got, _ := nbRepo.Get(context.Background(), projectID, "live-nb"); got != nil {
-		t.Fatal("notebook row survived cleanup")
-	}
-	if got, _ := svcRepo.Get(context.Background(), projectID, "live-svc"); got != nil {
-		t.Fatal("service row survived cleanup")
+	if _, err := os.Stat(viewerDir); !os.IsNotExist(err) {
+		t.Fatalf("stopped viewer's work dir survived: %v", err)
 	}
 }
 

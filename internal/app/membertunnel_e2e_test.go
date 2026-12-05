@@ -6,11 +6,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,12 +22,17 @@ import (
 	"github.com/loykin/piper/internal/agentpb"
 	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/membertunnel"
+	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/projectclient"
 	"github.com/loykin/piper/internal/testutil"
+	"github.com/loykin/piper/pkg/notebook"
 	"github.com/loykin/piper/pkg/pipeline/run"
 	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/security"
+	"github.com/loykin/piper/pkg/serving"
 	"github.com/loykin/piper/pkg/template"
+	"github.com/loykin/piper/pkg/upload"
+	"github.com/loykin/piper/pkg/viewer"
 )
 
 func TestMemberTunnelProjectAPIRelayEndToEnd(t *testing.T) {
@@ -35,11 +40,11 @@ func TestMemberTunnelProjectAPIRelayEndToEnd(t *testing.T) {
 	memberOutput := t.TempDir()
 	memberP := newTestPiper(t, Config{
 		OutputDir: memberOutput, DBPath: filepath.Join(t.TempDir(), "member.db"),
-		Storage: StorageConfig{Disabled: true}, Runtime: RuntimeConfig{Type: RuntimeBaremetal},
+		Runtime: RuntimeConfig{Type: RuntimeBaremetal},
 	})
 	homeP := newTestPiper(t, Config{
 		OutputDir: t.TempDir(), DBPath: filepath.Join(t.TempDir(), "home.db"),
-		Storage: StorageConfig{Disabled: true}, Runtime: RuntimeConfig{Type: RuntimeBaremetal},
+		Runtime: RuntimeConfig{Type: RuntimeBaremetal},
 	})
 	if err := homeP.repos.Project.Create(context.Background(), &project.Project{
 		ID: projectID, Name: projectID, OwnerMemberID: "member-1",
@@ -85,7 +90,7 @@ func TestMemberTunnelProjectAPIRelayEndToEnd(t *testing.T) {
 	refFor := func(id string) project.ProjectRef {
 		return project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: id}
 	}
-	router := homeP.newRouterWithFederation(nil, nil, remoteMember, remoteProject, refFor, nil, "")
+	router := homeP.newRouterWithFederation(nil, remoteMember, remoteProject, refFor, nil, "")
 	body := `{"yaml":"apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: tunneled-template\nspec:\n  steps:\n    - name: hello\n      run:\n        command: [\\\"echo\\\", \\\"hello\\\"]\n"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/projects/"+projectID+"/pipeline-templates", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -112,15 +117,16 @@ func TestMemberTunnelProjectAPIRelayEndToEnd(t *testing.T) {
 		t.Fatalf("template leaked into Home: templates=%+v err=%v", homeTemplates, err)
 	}
 
+	// The artifact route serves only a run of the project (A7).
+	if err := memberP.repos.Run.Create(context.Background(), &run.Run{ID: "run-1", ProjectID: projectID, PipelineName: "p", Status: run.StatusSuccess, StartedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
 	wantArtifact := bytes.Repeat([]byte("federated-artifact-"), 70000)
-	artifactDir := filepath.Join(memberOutput, "run-1", "step-1")
-	if err := os.MkdirAll(artifactDir, 0o755); err != nil {
+	artifactKey := objectkey.Artifact(projectID, "run-1", "step-1", "out") + "/result.bin"
+	if err := memberP.store.Put(context.Background(), artifactKey, bytes.NewReader(wantArtifact), int64(len(wantArtifact))); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(artifactDir, "result.bin"), wantArtifact, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	artifactReq := httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/runs/run-1/artifacts/step-1/result.bin", nil)
+	artifactReq := httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/runs/run-1/artifacts/step-1/out/result.bin", nil)
 	artifactRec := httptest.NewRecorder()
 	router.ServeHTTP(artifactRec, artifactReq)
 	if artifactRec.Code != http.StatusOK {
@@ -455,5 +461,142 @@ spec:
 			got = memberRun.Status
 		}
 		t.Fatalf("member-side run status = %q, want canceled", got)
+	}
+}
+
+// TestMemberTunnelDeleteProjectEndToEnd: deleting a project owned by a
+// remote Member runs the whole project delete on that Member
+// (memberclient.Client.DeleteProject over the tunnel): its rows, its own
+// projects row and its projects/<p>/ objects are gone, and the Home deletes
+// its directory row. A project whose owner is not connected answers 503 and
+// the Home keeps its row.
+func TestMemberTunnelDeleteProjectEndToEnd(t *testing.T) {
+	const projectID, unreachableID = "proj-remote", "proj-unreachable"
+	ctx := context.Background()
+	memberP := newTestPiper(t, Config{
+		OutputDir: t.TempDir(), DBPath: filepath.Join(t.TempDir(), "member.db"),
+		Runtime: RuntimeConfig{Type: RuntimeBaremetal},
+	})
+	homeP := newTestPiper(t, Config{
+		OutputDir: t.TempDir(), DBPath: filepath.Join(t.TempDir(), "home.db"),
+		Runtime: RuntimeConfig{Type: RuntimeBaremetal},
+	})
+	for id, owner := range map[string]string{projectID: "member-1", unreachableID: "member-2"} {
+		if err := homeP.repos.Project.Create(ctx, &project.Project{ID: id, Name: id, OwnerMemberID: owner}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The Member's own state for the project: its projects row and one row
+	// of each kind, plus objects under projects/<p>/.
+	now := time.Now().UTC()
+	if err := memberP.repos.Project.Create(ctx, &project.Project{ID: projectID, Name: projectID, OwnerMemberID: project.LocalMemberID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := memberP.repos.Run.Create(ctx, &run.Run{ID: "run-1", ProjectID: projectID, PipelineName: "p", Status: run.StatusSuccess, StartedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := memberP.repos.Notebook.Create(ctx, &notebook.NotebookServer{ProjectID: projectID, Name: "nb", Status: notebook.StatusStopped, CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := memberP.repos.Serving.Create(ctx, &serving.Service{ProjectID: projectID, Name: "svc", RunID: "run-1", Artifact: "model", Status: serving.StatusStopped, CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	exp := now.Add(time.Hour)
+	if err := memberP.repos.Viewer.Create(ctx, &viewer.Viewer{ID: "viewer-1", ProjectID: projectID, Type: "html", RunID: "run-1", StepName: "train", Artifact: "report",
+		Status: viewer.StatusRunning, WorkDir: t.TempDir(), CreatedAt: now, UpdatedAt: now, ExpiresAt: &exp}); err != nil {
+		t.Fatal(err)
+	}
+	if err := memberP.repos.Upload.Create(ctx, &upload.Upload{ProjectID: projectID, ID: "up-1", Name: "model", CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{objectkey.Artifact(projectID, "run-1", "train", "model") + "/w.bin", objectkey.Upload(projectID, "up-1") + "w.bin"} {
+		if err := memberP.store.Put(ctx, key, strings.NewReader("x"), -1); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tunnelSrv := membertunnel.NewServer(membertunnel.ServerConfig{
+		HomeID: "home-1", Tokens: map[string]string{"member-1": "secret", "member-2": "other"},
+	})
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grpcServer := grpc.NewServer()
+	agentpb.RegisterMemberTunnelServiceServer(grpcServer, tunnelSrv)
+	go func() { _ = grpcServer.Serve(lis) }()
+	t.Cleanup(grpcServer.Stop)
+
+	runCtx, cancel := context.WithCancel(ctx)
+	t.Cleanup(cancel)
+	local := NewLocalMemberClient(memberP)
+	client := membertunnel.NewClient(membertunnel.Config{
+		HomeURL: "http://" + lis.Addr().String(), HomeID: "home-1", MemberID: "member-1", Token: "secret",
+	}, local, local)
+	go func() { _ = client.Run(runCtx) }()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, ok := tunnelSrv.Client("member-1"); ok {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, ok := tunnelSrv.Client("member-1"); !ok {
+		t.Fatal("member-1 never connected")
+	}
+
+	// The Home's composition: the same owner routing as runHomeMode.
+	homeLocal := NewLocalMemberClient(homeP)
+	member := &memberclient.RoutingClient{Resolve: func(ref project.ProjectRef) (memberclient.Client, error) {
+		if ref.MemberID == project.LocalMemberID {
+			return homeLocal, nil
+		}
+		if remote, ok := tunnelSrv.Client(ref.MemberID); ok {
+			return remote, nil
+		}
+		return nil, fmt.Errorf("%w: member %q", memberclient.ErrMemberUnavailable, ref.MemberID)
+	}}
+	refFor := func(id string) project.ProjectRef {
+		return project.ProjectRef{HomeID: "home-1", MemberID: project.LocalMemberID, ProjectID: id}
+	}
+	router := homeP.newRouterWithFederation(nil, member, homeLocal, refFor, nil, "")
+
+	// Owner not connected → 503, nothing deleted on the Home.
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/projects/"+unreachableID, nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unreachable delete status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if got, err := homeP.repos.Project.Get(ctx, unreachableID); err != nil || got == nil {
+		t.Fatalf("Home directory row of %s after 503 = %v, %v", unreachableID, got, err)
+	}
+
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/projects/"+projectID, nil))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	if got, err := homeP.repos.Project.Get(ctx, projectID); err != nil || got != nil {
+		t.Fatalf("Home directory row after delete = %v, %v", got, err)
+	}
+	memberProject, _ := memberP.repos.Project.Get(ctx, projectID)
+	r, _ := memberP.repos.Run.Get(ctx, projectID, "run-1")
+	nb, _ := memberP.repos.Notebook.Get(ctx, projectID, "nb")
+	svc, _ := memberP.repos.Serving.Get(ctx, projectID, "svc")
+	v, _ := memberP.repos.Viewer.Get(ctx, projectID, "viewer-1")
+	up, _ := memberP.repos.Upload.GetByName(ctx, projectID, "model")
+	for name, present := range map[string]bool{
+		"project": memberProject != nil, "run": r != nil, "notebook": nb != nil,
+		"service": svc != nil, "viewer": v != nil, "upload": up != nil,
+	} {
+		if present {
+			t.Errorf("Member %s row survived the delete", name)
+		}
+	}
+	objs, err := memberP.store.List(ctx, objectkey.Project(projectID), "")
+	if err != nil || len(objs) != 0 {
+		t.Fatalf("Member objects under %s = %v, %v", objectkey.Project(projectID), objs, err)
 	}
 }

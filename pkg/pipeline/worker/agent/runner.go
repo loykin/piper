@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/logsink"
+	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/redact"
 	"github.com/loykin/piper/internal/srcfetch"
@@ -34,9 +35,8 @@ type Config struct {
 	OutputDir    string // local output root directory
 	InputDir     string // local input root directory
 
-	// StorageURL selects the artifact store backend.
+	// StorageURL selects the artifact store backend (required).
 	// Supported schemes: s3://, file://, http://, https://.
-	// Empty means local filesystem only (no artifact transfer between steps).
 	StorageURL string
 
 	// Git auth for source: git steps
@@ -47,7 +47,7 @@ type Config struct {
 // Runner executes a single task.
 type Runner struct {
 	cfg   Config
-	store storage.Store // nil means local filesystem only (no artifact transfer)
+	store storage.Store
 	// cleanWorkdir is true when artifacts are stored remotely and local dirs are transient.
 	cleanWorkdir bool
 }
@@ -65,17 +65,18 @@ func New(cfg Config) (*Runner, error) {
 		cfg: cfg,
 	}
 
-	if cfg.StorageURL != "" {
-		st, err := storage.Open(cfg.StorageURL, cfg.StorageToken)
-		if err != nil {
-			return nil, fmt.Errorf("artifact store: %w", err)
-		}
-		r.store = st
-		// Local work dirs are transient when the store is remote (S3, HTTP).
-		// If it's a LocalStore, the local dir IS the durable copy.
-		_, isLocal := st.(*storage.LocalStore)
-		r.cleanWorkdir = !isLocal
+	if cfg.StorageURL == "" {
+		return nil, fmt.Errorf("artifact store: a storage URL is required")
 	}
+	st, err := storage.Open(cfg.StorageURL, cfg.StorageToken)
+	if err != nil {
+		return nil, fmt.Errorf("artifact store: %w", err)
+	}
+	r.store = st
+	// Local work dirs are transient when the store is remote (S3, HTTP).
+	// With a LocalStore on the same host, run TTL / run delete removes them.
+	_, isLocal := st.(*storage.LocalStore)
+	r.cleanWorkdir = !isLocal
 
 	return r, nil
 }
@@ -90,7 +91,10 @@ func (r *Runner) Run(ctx context.Context, task *proto.Task) proto.TaskResult {
 		return r.failedResult(task, fmt.Errorf("unmarshal step: %w", err), startedAt)
 	}
 
-	stepOutputDir := filepath.Join(r.cfg.OutputDir, task.RunID, step.Name)
+	if err := checkTaskNames(task, step.Name); err != nil {
+		return r.failedResult(task, err, startedAt)
+	}
+	stepOutputDir := r.workspace(task, step.Name)
 	if err := os.MkdirAll(stepOutputDir, 0755); err != nil {
 		return r.failedResult(task, err, startedAt)
 	}
@@ -98,12 +102,12 @@ func (r *Runner) Run(ctx context.Context, task *proto.Task) proto.TaskResult {
 	// When using a remote store, local dirs are transient staging areas only.
 	// Registered before the logFile defer so it executes after logFile.Close() (LIFO).
 	if r.cleanWorkdir {
-		defer r.cleanLocalWorkdir(task.RunID, step.Name)
+		defer r.cleanLocalWorkdir(task, step.Name)
 	}
 
 	// Download input artifacts from the store
-	if r.store != nil && len(step.Inputs) > 0 {
-		if err := r.downloadInputs(ctx, task.RunID, step.Name, step.Inputs); err != nil {
+	if len(step.Inputs) > 0 {
+		if err := r.downloadInputs(ctx, task, step.Name, step.Inputs); err != nil {
 			slog.Error("download inputs failed", "task_id", task.ID, "err", err)
 			return r.failedResult(task, err, startedAt)
 		}
@@ -138,8 +142,8 @@ func (r *Runner) Run(ctx context.Context, task *proto.Task) proto.TaskResult {
 	}
 
 	// Upload output artifacts to the store (on success)
-	if execErr == nil && r.store != nil && len(step.Outputs) > 0 {
-		if err := r.uploadOutputs(ctx, task.RunID, step.Name, stepOutputDir, execDir, step.Outputs); err != nil {
+	if execErr == nil && len(step.Outputs) > 0 {
+		if err := r.uploadOutputs(ctx, task, step.Name, stepOutputDir, execDir, step.Outputs); err != nil {
 			slog.Error("upload outputs failed", "task_id", task.ID, "err", err)
 			execErr = err
 		}
@@ -216,7 +220,7 @@ func (r *Runner) execute(
 		// not from this field.
 		WorkDir:     outputDir,
 		SourceDir:   filepath.Join(outputDir, "_source"),
-		InputDir:    filepath.Join(r.cfg.InputDir, task.RunID, step.Name),
+		InputDir:    r.inputDir(task, step.Name),
 		OutputDir:   outputDir,
 		RunID:       task.RunID,
 		StepName:    step.Name,
@@ -322,17 +326,41 @@ func (r *Runner) failedResult(task *proto.Task, err error, startedAt time.Time) 
 
 // ─── Artifact transfer ────────────────────────────────────────────────────────
 
+// checkTaskNames rejects a task whose project, run or step is not one
+// path-safe name, before any key or path is built from it. The server builds
+// these; a bad one is a broken task, reported as a failed step.
+func checkTaskNames(task *proto.Task, stepName string) error {
+	for _, s := range []string{task.ProjectID, task.RunID, stepName} {
+		if err := objectkey.CheckSegment(s); err != nil {
+			return fmt.Errorf("task %s: %w", task.ID, err)
+		}
+	}
+	return nil
+}
+
+// workspace is the step's output directory:
+// OutputDir/work/projects/<p>/runs/<run>/<step>.
+func (r *Runner) workspace(task *proto.Task, stepName string) string {
+	return objectkey.StepWorkspace(objectkey.WorkRoot(r.cfg.OutputDir), task.ProjectID, task.RunID, stepName)
+}
+
+// inputDir is the step's input staging directory, the same layout under
+// InputDir (which defaults to OutputDir).
+func (r *Runner) inputDir(task *proto.Task, stepName string) string {
+	return objectkey.StepWorkspace(objectkey.WorkRoot(r.cfg.InputDir), task.ProjectID, task.RunID, stepName)
+}
+
 // cleanLocalWorkdir removes the step's local output and input staging dirs.
 // Called only when using a remote store; local dirs are transient staging areas.
-func (r *Runner) cleanLocalWorkdir(runID, stepName string) {
-	_ = os.RemoveAll(filepath.Join(r.cfg.OutputDir, runID, stepName))
-	_ = os.RemoveAll(filepath.Join(r.cfg.InputDir, runID, stepName))
+func (r *Runner) cleanLocalWorkdir(task *proto.Task, stepName string) {
+	_ = os.RemoveAll(r.workspace(task, stepName))
+	_ = os.RemoveAll(r.inputDir(task, stepName))
 }
 
 // downloadInputs downloads step input artifacts from the store to the local filesystem.
-// Store key: {runID}/{fromStep}/{artifactName}/…
-// Local:     {inputDir}/{runID}/{stepName}/{artifactName}/…
-func (r *Runner) downloadInputs(ctx context.Context, runID, stepName string, inputs []pipeline.Artifact) error {
+// Store key: objectkey.Artifact(p, run, fromStep, artifactName) + "/…"
+// Local:     inputDir(task, stepName)/{artifactName}/…
+func (r *Runner) downloadInputs(ctx context.Context, task *proto.Task, stepName string, inputs []pipeline.Artifact) error {
 	for _, art := range inputs {
 		if art.From == "" {
 			continue
@@ -342,8 +370,13 @@ func (r *Runner) downloadInputs(ctx context.Context, runID, stepName string, inp
 			return fmt.Errorf("artifact %q: invalid from %q (expected stepName/artifactName)", art.Name, art.From)
 		}
 		fromStep, fromArtifact := parts[0], parts[1]
-		prefix := fmt.Sprintf("%s/%s/%s", runID, fromStep, fromArtifact)
-		destDir := filepath.Join(r.cfg.InputDir, runID, stepName, art.Name)
+		for _, s := range []string{fromStep, fromArtifact, art.Name} {
+			if err := objectkey.CheckSegment(s); err != nil {
+				return fmt.Errorf("artifact %q: %w", art.Name, err)
+			}
+		}
+		prefix := objectkey.Artifact(task.ProjectID, task.RunID, fromStep, fromArtifact)
+		destDir := filepath.Join(r.inputDir(task, stepName), art.Name)
 
 		if err := storage.DownloadDir(ctx, r.store, prefix+"/", destDir); err != nil {
 			return fmt.Errorf("download %q: %w", art.Name, err)
@@ -358,14 +391,17 @@ func (r *Runner) downloadInputs(ctx context.Context, runID, stepName string, inp
 //
 //	its doc comment for the stepOutputDir-first, execDir-fallback rule.
 //
-// Store key:  {runID}/{stepName}/{artifactName}/…
-func (r *Runner) uploadOutputs(ctx context.Context, runID, stepName, stepOutputDir, execDir string, outputs []pipeline.Artifact) error {
+// Store key:  objectkey.Artifact(p, run, stepName, artifactName) + "/…"
+func (r *Runner) uploadOutputs(ctx context.Context, task *proto.Task, stepName, stepOutputDir, execDir string, outputs []pipeline.Artifact) error {
 	for _, art := range outputs {
 		if art.Path == "" {
 			continue
 		}
-		localPath := resolveOutputPath(runID, stepName, stepOutputDir, execDir, art.Path)
-		prefix := fmt.Sprintf("%s/%s/%s", runID, stepName, art.Name)
+		if err := objectkey.CheckSegment(art.Name); err != nil {
+			return fmt.Errorf("output %q: %w", art.Name, err)
+		}
+		localPath := resolveOutputPath(task.RunID, stepName, stepOutputDir, execDir, art.Path)
+		prefix := objectkey.Artifact(task.ProjectID, task.RunID, stepName, art.Name)
 
 		if err := storage.UploadPath(ctx, r.store, localPath, prefix); err != nil {
 			if os.IsNotExist(err) {

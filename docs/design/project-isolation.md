@@ -766,15 +766,47 @@ unless marked independent.
   - project delete with both still succeeds.
 
 **Step 4**
-- **S4a R3 removal.** Files: the 23 files in §4 plus migration `00055`.
+- **S4a R3 removal.** Status: done. Files: the 23 files in §4 plus migration `00055`.
   Check: grep in CI finds no `storage_backend|StorageIdentity|BackendMismatch`.
   First, because removal shrinks S4b.
+
+  As built: openapi had no `storage_backend_mismatch` code, so only the Go
+  handlers changed. The rule "changing `storage.url` → 404" is in the
+  storage playbook. The grep runs in `make lint` (migrations and docs
+  excluded: `00043` added the columns and `00055` drops them).
 - **S4b `objectkey` (A1, A11) and removal of `storage.disabled`.** Files:
   the sites in §1, `pkg/storage` (`DeletePrefix`), the store-less read paths
   and config in §4. Check: CI lint (a script in `Makefile lint`, run by CI)
   that fails on `"projects/"`, `"/runs/"` or `"snapshots/"` string literals
   and on `filepath.Join(…OutputDir…, …RunID…)` outside `internal/objectkey`.
   Also unit tests for each constructor and for `ProjectOf`.
+
+  Status: done. As built:
+  - `objectkey` also has `CheckSegment` (for run ids, steps and artifact
+    names taken from a request, which then answer 404/400 instead of
+    panicking), and `WorkRoot`, `CacheRoot`, `StepWorkspace` for the two
+    local roots. `ProjectOf` exists and is tested; `/store` starts using it
+    in S5a.
+  - The agent builds keys from the task's `project_id` (already in the
+    task) and refuses to start without a storage URL. `proto.Task.OutputDir`,
+    `queue.RunInput.OutputDir` and `runWorkspaceDir` were unused by the agent
+    and are removed.
+  - `projectcleanup.cleanupTemplateSnapshots` is removed here: snapshots are
+    under `objectkey.Project(p)`, which project delete already removes
+    with `storage.DeletePrefix`. The rest of the project delete rewrite
+    stays in S4d.
+  - The orphan sweep excluded `work` and `cache` until S4d removed it.
+  - `GET /system/settings` and `/system/storage/settings` report only the
+    backend (`artifact_store.backend`, `effective.backend`); `status` and
+    `reason` are gone with the store-less mode, and `StorageConfig.disabled`
+    with the key.
+  - There was no `make lint`; it is added (`go vet` +
+    `scripts/check-objectkey.sh`) and the CI test job runs it. The script
+    matches literals that start with `projects/` or `snapshots/` and the
+    literal `"/runs/"`/`"runs/"`, so URL routes such as `"/projects/:id"`
+    pass; one route path (`internal/membertunnel/remote.go`) is allowlisted.
+  - The storage playbook keeps the "`file://` → `/store` rewrite in three
+    places" rule: it is still true until S5a replaces it with the planner.
 - **S4c Repositories and run calls (A7).** Files: `pkg/notebook/volume.go`,
   `pkg/viewer/*`, both store implementations, `internal/runlifecycle`,
   `internal/app/{serve,memberclient_local,member_project,artifacts}.go`,
@@ -787,6 +819,34 @@ unless marked independent.
   new routes are covered automatically. The same test runs through a
   Home→Member relay. Plus a viewer `Open` with another project's run →
   404 (A9).
+
+  Status: done. As built:
+  - Project-scoped signatures: `VolumeRepository` (`Get`, `SetStatus`,
+    `SetWorkDir`, `SetRuntimeID`, `Delete`), `viewer.Repository` (`Get`,
+    `UpdateStatus`, `Delete`), `viewer.Manager.Stop(ctx, projectID, id)`,
+    `runlifecycle` and App/root `CancelRun`, `RerunRun`, `RetryStep`,
+    `BackfillSchedule`, `DeleteRun(s)WithArtifacts`, and the artifact
+    `List(ctx, projectID, runID)`. `ServeDownload(w, r, projectID, …)`
+    takes the context from the request. The handlers' own
+    `vol.ProjectID != projectID` comparisons are removed. `ExistingIDs`
+    is deleted.
+  - One `viewer.Manager` is owned by the App (`App.viewers`, built in
+    `New`); the `viewerMgr` router parameters are removed. `Open` checks
+    `runs.Get(ctx, projectID, runID)` and answers `ErrRunNotFound` (404)
+    before creating a row.
+  - A7: `localMemberClient.ServeArtifact` calls `requireRun`; the Member
+    artifact route calls the same method.
+  - The run log stream answers 404 for an unknown run before it starts
+    streaming (the boundary walk found it streaming for any id).
+  - The boundary test runs as an admin, so the role layer never answers 403
+    and every route must answer 404. Routes that validate the body or query
+    before the lookup get valid input (`boundaryRequests`); no route is
+    exempt. The two sub-collections that answered an empty list for an
+    unknown parent (`runs/:id/mlflow-links`,
+    `notebooks/:name/kernel-sessions` GET) now look the parent up in the
+    request's project first and answer 404. At least 50 routes must be
+    checked. The relay variant runs the Home with a
+    `NewLocalMemberClient(member)` as both member and project member.
 - **S4d R4 removals and A6.** Files: `internal/app/{artifacts,piper}.go`,
   `pkg/template/handler.go`, `pkg/serving/manager.go`,
   `pkg/notebook/manager.go`, notebook repos, `internal/projectcleanup`,
@@ -794,6 +854,33 @@ unless marked independent.
   project delete stops viewers and removes their rows (A10);
   a submit failure leaves no row; project delete empties rows and the
   prefix (repotest + app test with `MemStore`).
+
+  Status: done. As built:
+  - The orphan sweep (`cleanupOrphanArtifacts`, the `orphan_artifacts`
+    retention job, `runExistenceChecker`) and its `OutputDir` exclusion
+    list are removed.
+  - Template submit allocates the version, then writes the snapshot, then
+    the row; it has no delete-on-failure blocks. An explicit version that
+    exists is checked before the snapshot (`Repository.VersionExists`, new)
+    and answers 409. A failure after the snapshot leaves unreferenced
+    objects under `projects/<p>/snapshots/<id>/` until project delete;
+    this is a recorded limitation. The snapshot id stays a separate uuid.
+  - Serving and notebook Stop call the driver first and write status only
+    after it succeeds; the restore code is gone. `serving.StatusStopping`
+    is removed (Go, `openapi.yaml`, generated frontend types). Notebook
+    Stop writes `stopping` through the new `Repository.MarkStopping`, which
+    matches only `provisioning`/`starting`/`running`, so `failed` keeps its
+    reason (A6).
+  - Project delete: `CleanupLiveResources` cancels non-terminal runs
+    (cancel only), stops notebooks, services and viewers
+    (`viewer.Manager.StopProject`); then stats purge; then
+    `RemoveStorage` (`DeletePrefix(objectkey.Project(p))` and the
+    project's directories under the work and cache roots), whose error
+    aborts the delete; then the row delete cascades. Migration `00056`
+    adds the `viewers.project_id` FK with `ON DELETE CASCADE` (sqlite by
+    table rebuild).
+  - Failed run object/workspace deletes are left for project delete; this
+    is a recorded limitation.
 - **S4e Remote lifecycle.** Files: `internal/memberclient`,
   `internal/membertunnel`, `internal/app/serve.go` (`BeforeDelete`),
   `pkg/federation`, `pkg/project/repository.go`, `cmd/piper/{config,commands}`,
@@ -802,6 +889,34 @@ unless marked independent.
   Check: `membertunnel_e2e_test.go` deletes a project owned by the remote
   Member, and the Member's rows are gone; a config test that
   `home.projects` is an unknown key.
+
+  Status: done. As built:
+  - The owner's project delete is one function, `App.DeleteProject`
+    (`internal/app/project_cleanup.go`): `CleanupLiveResources`, stats
+    purge, `RemoveStorage`, then its own `projects` row. The local Member
+    client calls it; the tunnel dispatch reaches it through the Member's
+    local client. `App.RemoveProjectStorage` is removed;
+    `CleanupProjectLiveResources` stays as the existing operator entry.
+  - The Home's `BeforeDelete` is only `member.DeleteProject` for the owner.
+    Any error from it (an unreachable Member included) answers 503, as the
+    project handler already did for hook errors, and the Home keeps its
+    row. A `member-local` project's row is deleted by the owner in the
+    shared database; the handler's delete after it is a no-op.
+  - The Member does not check the signed role for `DeleteProject`; like the
+    other typed RPCs it relies on the Home's check (system admin on
+    `DELETE /projects/:id`).
+  - `federation.Service` no longer holds a `project.Repository`
+    (`NewService(repo)`); `federation.ErrProjectNotFound` and the
+    `project.owner_set` audit event type are removed with
+    `SetProjectOwner`. Home mode's owner resolver uses only the request's
+    `owner_member_id` (default `member-local`). The frontend had no
+    owner-change UI and openapi no owner-change endpoint.
+  - `home.projects` is rejected as an unknown key by the strict loader
+    (`TestLoaderRejectsHomeProjects`).
+  - Limitations: a failure after the owner deleted its row but before the
+    Home deletes its directory row leaves the Home's row; repeating the
+    delete calls `DeleteProject` again, which finds nothing and succeeds.
+    G4 (the Member workload listener) stays open for step 5.
 
 **Step 5**
 - **S5a Planner, token, `/store`.** Files: new `internal/access`,

@@ -118,7 +118,7 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 	}
 	cfg := piper.Config{
 		OutputDir: root.Server.DataDir,
-		Storage:   piper.StorageConfig{URL: root.Storage.URL, Disabled: root.Storage.Disabled, Token: root.Storage.Token, CredentialRef: root.Storage.CredentialRef},
+		Storage:   piper.StorageConfig{URL: root.Storage.URL, Token: root.Storage.Token, CredentialRef: root.Storage.CredentialRef},
 		Stats: piper.StatsConfig{
 			Spool:   piper.StatsSpoolConfig{Dir: root.Stats.Spool.Dir, MaxBytes: root.Stats.Spool.MaxBytes},
 			Logs:    piper.StatsBackendConfig{URL: root.Stats.Logs.URL, CredentialRef: root.Stats.Logs.CredentialRef, Retention: root.Stats.Logs.Retention, ManageRetention: root.Stats.Logs.ManageRetention},

@@ -74,9 +74,6 @@ func (r *fakeRunRepo) GetLatestSuccessful(context.Context, string, string) (*run
 func (r *fakeRunRepo) ListTerminalBefore(context.Context, string, time.Time) ([]*run.Run, error) {
 	return nil, nil
 }
-func (r *fakeRunRepo) ExistingIDs(context.Context, []string) (map[string]bool, error) {
-	return map[string]bool{}, nil
-}
 
 // fakeProjectRepo implements project.Repository, returning a fixed project
 // list so runlifecycle.Manager.ListRunsAcrossProjects has something to loop
@@ -90,8 +87,7 @@ func (r *fakeProjectRepo) Create(context.Context, *project.Project) error   { re
 func (r *fakeProjectRepo) Get(context.Context, string) (*project.Project, error) {
 	return nil, nil
 }
-func (r *fakeProjectRepo) SetOwner(context.Context, string, string) error { return nil }
-func (r *fakeProjectRepo) Delete(context.Context, string) error           { return nil }
+func (r *fakeProjectRepo) Delete(context.Context, string) error { return nil }
 
 // ── helpers ──────────────────────────────────────────────────────────────
 

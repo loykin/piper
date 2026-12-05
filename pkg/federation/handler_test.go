@@ -25,9 +25,6 @@ func (*handlerRepo) SetMemberConnected(context.Context, string, string, bool, ti
 func (*handlerRepo) CreateProject(context.Context, string, *project.Project, string) error {
 	return nil
 }
-func (*handlerRepo) SetProjectOwner(context.Context, string, string, string, string, time.Time) error {
-	return nil
-}
 func (r *handlerRepo) ListMembers(_ context.Context, homeID string) ([]*Member, error) {
 	r.homeID = homeID
 	return []*Member{{HomeID: homeID, ID: "member-a", Enabled: true, Status: MemberOnline}}, nil

@@ -117,6 +117,22 @@ func (r *fakeRepo) SetStatus(_ context.Context, _, name, status, reason string) 
 	return nil
 }
 
+// MarkStopping mirrors the real store: it writes only while the notebook
+// is live, so a stopped or failed notebook keeps its status and reason.
+func (r *fakeRepo) MarkStopping(_ context.Context, _, name string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	nb, ok := r.servers[name]
+	if !ok {
+		return nil
+	}
+	switch nb.Status {
+	case StatusProvisioning, StatusStarting, StatusRunning:
+		nb.Status, nb.Reason = StatusStopping, ""
+	}
+	return nil
+}
+
 func (r *fakeRepo) GetByVolumeID(_ context.Context, _, volumeID string) (*NotebookServer, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -236,11 +252,11 @@ func (v *fakeVols) Create(_ context.Context, vol *NotebookVolume) error {
 	return nil
 }
 
-func (v *fakeVols) Get(_ context.Context, id string) (*NotebookVolume, error) {
+func (v *fakeVols) Get(_ context.Context, projectID, id string) (*NotebookVolume, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	vol, ok := v.vols[id]
-	if !ok {
+	if !ok || vol.ProjectID != projectID {
 		return nil, nil
 	}
 	cp := *vol
@@ -264,7 +280,7 @@ func (v *fakeVols) Count(_ context.Context, _ string) (int, error) {
 	return len(v.vols), nil
 }
 
-func (v *fakeVols) SetWorkDir(_ context.Context, id, workDir string) error {
+func (v *fakeVols) SetWorkDir(_ context.Context, _, id, workDir string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	vol, ok := v.vols[id]
@@ -275,7 +291,7 @@ func (v *fakeVols) SetWorkDir(_ context.Context, id, workDir string) error {
 	return nil
 }
 
-func (v *fakeVols) SetRuntimeID(_ context.Context, id, runtimeID string) error {
+func (v *fakeVols) SetRuntimeID(_ context.Context, _, id, runtimeID string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	vol, ok := v.vols[id]
@@ -286,7 +302,7 @@ func (v *fakeVols) SetRuntimeID(_ context.Context, id, runtimeID string) error {
 	return nil
 }
 
-func (v *fakeVols) SetStatus(_ context.Context, id, status string) error {
+func (v *fakeVols) SetStatus(_ context.Context, _, id, status string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	vol, ok := v.vols[id]
@@ -297,7 +313,7 @@ func (v *fakeVols) SetStatus(_ context.Context, id, status string) error {
 	return nil
 }
 
-func (v *fakeVols) Delete(_ context.Context, id string) error {
+func (v *fakeVols) Delete(_ context.Context, _, id string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	delete(v.vols, id)
@@ -746,15 +762,17 @@ func TestManager_Stop_RunningServer(t *testing.T) {
 		t.Error("driver.Stop not called")
 	}
 
-	// Stop RPC delivered successfully: status is "stopping" until the worker
-	// pushes the final "stopped" status via UpdateStatus.
+	// The driver accepted the stop: status is "stopping" until the runtime
+	// reports the final "stopped" through UpdateStatus.
 	nb := repo.get("nb-stop")
 	if nb.Status != StatusStopping {
 		t.Errorf("status = %q, want %q", nb.Status, StatusStopping)
 	}
 }
 
-func TestManager_Stop_DriverFailureRestoresObservedStatus(t *testing.T) {
+// Stop calls the driver first and writes status only after it succeeds,
+// so a driver failure leaves the row as it was.
+func TestManager_Stop_DriverFailureLeavesStatusUnchanged(t *testing.T) {
 	repo := newFakeRepo()
 	drv := newFakeDriver()
 	drv.stopErr = errDriverUnavailable
@@ -770,7 +788,30 @@ func TestManager_Stop_DriverFailureRestoresObservedStatus(t *testing.T) {
 		t.Fatal("notebook not found")
 	}
 	if nb.Status != StatusRunning {
-		t.Fatalf("status = %q, want last observed status %q", nb.Status, StatusRunning)
+		t.Fatalf("status = %q, want unchanged %q", nb.Status, StatusRunning)
+	}
+}
+
+// A6: Stop of a failed notebook cleans up the runtime and keeps "failed"
+// and its reason, the same rule as serving.
+func TestManager_Stop_FailedNotebookKeepsFailedAndReason(t *testing.T) {
+	repo := newFakeRepo()
+	drv := newFakeDriver()
+	m := New(repo, newFakeVols(), drv)
+	ctx := context.Background()
+	_ = repo.Create(ctx, &NotebookServer{Name: "nb-failed", Status: StatusFailed, Reason: "image pull failed"})
+
+	if err := m.Stop(ctx, "project-a", "nb-failed"); err != nil {
+		t.Fatalf("Stop() error: %v", err)
+	}
+	select {
+	case <-drv.stopCalled:
+	case <-time.After(time.Second):
+		t.Fatal("driver.Stop not called for a failed notebook")
+	}
+	nb := repo.get("nb-failed")
+	if nb.Status != StatusFailed || nb.Reason != "image pull failed" {
+		t.Fatalf("after Stop: status=%q reason=%q, want failed with its reason", nb.Status, nb.Reason)
 	}
 }
 
@@ -1234,7 +1275,7 @@ func TestManager_Restart_StatusReportedDuringStartIsKept(t *testing.T) {
 	m := New(repo, vols, drv)
 	ctx := context.Background()
 
-	_ = vols.Create(ctx, &NotebookVolume{ID: "vol-f", WorkDir: "/data/f", Status: VolumeStatusBound})
+	_ = vols.Create(ctx, &NotebookVolume{ProjectID: "project-a", ID: "vol-f", WorkDir: "/data/f", Status: VolumeStatusBound})
 	_ = repo.Create(ctx, &NotebookServer{Name: "nb-f", Status: StatusStopped, VolumeID: "vol-f", WorkDir: "/data/f"})
 	drv.startResult = &NotebookServer{RuntimeID: "w-f", Endpoint: "http://w:8888", Token: "tok-f", WorkDir: "/data/f"}
 	drv.onStart = func() {
@@ -1304,7 +1345,7 @@ func TestManager_CreateWithVolume_VolumeReleasedDuringStartStaysReleased(t *test
 	_ = vols.Create(ctx, &NotebookVolume{ProjectID: "project-a", ID: "vol-rel", WorkDir: "/data/rel", Status: VolumeStatusReleased})
 	drv.startResult = &NotebookServer{RuntimeID: "w-rel"}
 	drv.onStart = func() {
-		if err := vols.SetStatus(ctx, "vol-rel", VolumeStatusReleased); err != nil {
+		if err := vols.SetStatus(ctx, "project-a", "vol-rel", VolumeStatusReleased); err != nil {
 			t.Errorf("release volume: %v", err)
 		}
 	}
@@ -1335,11 +1376,11 @@ func TestManager_Restart_VolumeReleasedDuringStartStaysReleased(t *testing.T) {
 	m := New(repo, vols, drv)
 	ctx := context.Background()
 
-	_ = vols.Create(ctx, &NotebookVolume{ID: "vol-rr", WorkDir: "/data/rr", Status: VolumeStatusBound})
+	_ = vols.Create(ctx, &NotebookVolume{ProjectID: "project-a", ID: "vol-rr", WorkDir: "/data/rr", Status: VolumeStatusBound})
 	_ = repo.Create(ctx, &NotebookServer{Name: "nb-rr", Status: StatusStopped, VolumeID: "vol-rr", WorkDir: "/data/rr"})
 	drv.startResult = &NotebookServer{RuntimeID: "w-rr"}
 	drv.onStart = func() {
-		if err := vols.SetStatus(ctx, "vol-rr", VolumeStatusReleased); err != nil {
+		if err := vols.SetStatus(ctx, "project-a", "vol-rr", VolumeStatusReleased); err != nil {
 			t.Errorf("release volume: %v", err)
 		}
 	}

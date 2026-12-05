@@ -32,7 +32,7 @@ func TestNotebookK8sDirectRuntimeLifecycle(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	p := newTestPiper(t, Config{
 		OutputDir: t.TempDir(),
-		Storage:   StorageConfig{Disabled: true},
+		Storage:   StorageConfig{URL: "s3://bucket"},
 		Runtime: RuntimeConfig{
 			Type: RuntimeK8s,
 			K8s:  K8sRuntimeConfig{Client: client, Namespaces: []string{namespace}},

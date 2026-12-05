@@ -290,7 +290,7 @@ func TestServiceRedeployWithMissingArtifactKeepsRunningVersion(t *testing.T) {
 	}
 
 	// With the artifact present the same redeploy replaces the version.
-	if err := p.store.Put(context.Background(), "run-1/fit/model/w.bin", strings.NewReader("w"), 1); err != nil {
+	if err := p.store.Put(context.Background(), objectkey.Artifact(projectID, "run-1", "fit", "model")+"/w.bin", strings.NewReader("w"), 1); err != nil {
 		t.Fatal(err)
 	}
 	if rec := serve(router, deployRequest(projectID, serviceYAML("predictor", artifact))); rec.Code != http.StatusCreated {
@@ -312,7 +312,7 @@ func TestServiceFromArtifactOfAnotherProjectIsNotFound(t *testing.T) {
 	if err := p.repos.Run.Create(ctx, &run.Run{ID: "run-b", ProjectID: "project-b", PipelineName: "train", Status: run.StatusSuccess, StartedAt: time.Now().UTC(), PipelineYAML: "x", ParamsJSON: "{}"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.store.Put(ctx, "run-b/fit/model/w.bin", strings.NewReader("w"), 1); err != nil {
+	if err := p.store.Put(ctx, objectkey.Artifact("project-b", "run-b", "fit", "model")+"/w.bin", strings.NewReader("w"), 1); err != nil {
 		t.Fatal(err)
 	}
 

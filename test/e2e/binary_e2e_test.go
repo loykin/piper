@@ -34,6 +34,7 @@ import (
 	s3sdk "github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/johannesboyne/gofakes3"
 	"github.com/johannesboyne/gofakes3/backend/s3mem"
+	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/testutil"
 )
 
@@ -148,7 +149,7 @@ spec:
 	// ── Key regression check ──────────────────────────────────────────────────
 	// If the S3 config bug regresses, the server's store client is nil/empty
 	// and no upload occurs.
-	prefix := fmt.Sprintf("%s/train/model/", runID)
+	prefix := objectkey.Artifact(binaryE2EProjectID, runID, "train", "model") + "/"
 	out, err := s3Client.ListObjectsV2(context.Background(), &s3sdk.ListObjectsV2Input{
 		Bucket: aws.String(bucket),
 		Prefix: aws.String(prefix),

@@ -16,11 +16,11 @@
   driver's health-check timeout or the last output line before the process or
   container exited (`localdriver.tailSink`), and on K8s the crash-looping
   container's waiting reason plus last termination message.
-- `Manager.Stop` of a `failed` service cleans up the runtime object but
-  keeps `failed` and its reason, so the history row Delete archives is the
-  real outcome. If `Driver.Stop` fails for a live service, Manager restores
-  the last observed status and reason
-  (`TestManagerStopRestoresObservedStateOnDriverFailure`).
+- `Manager.Stop` calls `Driver.Stop` first and writes status only after it
+  succeeds; there is no `stopping` status. A live service becomes `stopped`.
+  A `failed` service keeps `failed` and its reason, so the history row
+  Delete archives is the real outcome. If the driver fails, nothing is
+  written (`TestManagerStopDriverFailureLeavesStatusUnchanged`).
 
 ## Drivers
 
@@ -44,7 +44,7 @@
   `localdriver.Driver.ModelTarget()` returns `serving.ModelTargetLocal`, so
   `deployService` (`service_api.go`) resolves the source with
   `artifact.Resolver` and passes `ResolvedModel.LocalPath` (the `LocalStore`
-  root or an `artifact-cache` staging copy) *before* `Deploy` is called.
+  root or a staging copy under `OutputDir/cache/`) *before* `Deploy` is called.
   `deployService` calls `serving.Manager.Validate` *before* resolving the
   model, and a source that does not exist (`serving.ErrModelNotFound`) is a
   400 before anything is stopped or replaced; keep that order. Direct-mode

@@ -96,10 +96,6 @@ func writeMemberError(c *gin.Context, err error, fallbackStatus int, fallbackMes
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if errors.Is(err, memberclient.ErrStorageBackendMismatch) {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error(), "code": memberclient.ErrorCodeStorageBackendMismatch, "retryable": false})
-		return
-	}
 	if fallbackStatus >= http.StatusInternalServerError {
 		httpx.InternalError(c, err, fallbackMessage)
 		return
@@ -491,6 +487,13 @@ func (h *Handler) streamLogs(c *gin.Context) {
 			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 			return
 		}
+	}
+
+	// A run of another project, or none, answers 404 before the stream
+	// starts, like the run's other sub-resources.
+	if _, err := h.deps.Member.GetRun(c.Request.Context(), auth, ref, runID); err != nil {
+		writeMemberError(c, err, http.StatusInternalServerError, "")
+		return
 	}
 
 	c.Header("Content-Type", "text/event-stream")

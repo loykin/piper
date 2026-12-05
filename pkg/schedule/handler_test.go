@@ -143,9 +143,6 @@ func (r stubRunRepo) ListExperiments(context.Context, string, run.ExperimentFilt
 func (r stubRunRepo) ListTerminalBefore(context.Context, string, time.Time) ([]*run.Run, error) {
 	return nil, nil
 }
-func (r stubRunRepo) ExistingIDs(context.Context, []string) (map[string]bool, error) {
-	return map[string]bool{}, nil
-}
 
 // --- helpers ---
 
@@ -426,7 +423,7 @@ func TestBackfillSchedule_InvalidRange(t *testing.T) {
 	repo := newStubScheduleRepo()
 	repo.schedules["sch-1"] = &Schedule{ID: "sch-1"}
 	router := newTestRouter(repo, func(d *HandlerDeps) {
-		d.Backfill = func(_ context.Context, _ string, _, _ time.Time) ([]string, error) {
+		d.Backfill = func(_ context.Context, _, _ string, _, _ time.Time) ([]string, error) {
 			return nil, nil
 		}
 	})
@@ -446,7 +443,7 @@ func TestBackfillSchedule_CreatesRuns(t *testing.T) {
 	repo := newStubScheduleRepo()
 	repo.schedules["sch-1"] = &Schedule{ID: "sch-1"}
 	router := newTestRouter(repo, func(d *HandlerDeps) {
-		d.Backfill = func(_ context.Context, _ string, _, _ time.Time) ([]string, error) {
+		d.Backfill = func(_ context.Context, _, _ string, _, _ time.Time) ([]string, error) {
 			return []string{"run-1", "run-2"}, nil
 		}
 	})

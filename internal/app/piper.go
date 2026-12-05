@@ -42,6 +42,9 @@ import (
 	"github.com/loykin/piper/pkg/serving"
 	"github.com/loykin/piper/pkg/statsstore"
 	"github.com/loykin/piper/pkg/storage"
+	"github.com/loykin/piper/pkg/viewer"
+	viewerhtml "github.com/loykin/piper/pkg/viewer/driver/html"
+	viewertb "github.com/loykin/piper/pkg/viewer/driver/tensorboard"
 
 	storemod "github.com/loykin/piper/internal/store"
 )
@@ -89,29 +92,22 @@ type App struct {
 	notebookManager    *notebook.Manager
 	notebookExecutions *execution.Service       // docs/design/jupyter-mcp-execution.md Phase 1: Kernel session / NotebookExecution domain service
 	notebookMCP        *notebookmcp.Handler     // docs/design/jupyter-mcp-execution.md Phase 2: read-only MCP endpoint over notebookExecutions; nil unless cfg.MCP.Enabled and notebookExecutions is available
+	viewers            *viewer.Manager          // the one viewer manager: HTTP handlers, TTL cleanup and project delete share it
 	nbWorkspace        notebook.WorkspaceReader // reads a notebook volume's live workspace files, for pipeline template snapshotting
-	store              storage.Store            // nil when no artifact store configured
+	store              storage.Store
 	credentials        *credential.Store
 	alerts             *alerting.Service
 	alertEngine        *ialerting.Engine
 	federationSvc      *federation.Service
-	storageURL         string // resolved storage URL (for K8s launcher, artifact resolver)
-	storageErr         error  // last artifact store open error, if any
-	// storageIdentity is the non-secret storage-identity (storageIdentity()
-	// in settings.go) computed from storageURL at the same point p.store is
-	// assigned, below. It is the single source of truth both the
-	// stamping-at-write-time code (Run/Template Create) and the
-	// mismatch-check-at-read-time code (artifact download, viewer, template
-	// snapshot, ModelService from_artifact) compare against.
-	storageIdentity string
-	resolver        *artifact.Resolver // serving model resolver
-	backend         pipelinedispatch.ExecutionBackend
-	events          *event.Hub
-	scheduler       *ischeduler.Scheduler
-	startedAt       time.Time // wall-clock when New() ran; used for misfire detection
-	runs            *runlifecycle.Manager
-	retention       *retention.Runner    // scheduled from runCleanup; see New() for job registration
-	mlflowClients   mlflow.ClientFactory // per-integration MLflow REST client factory; used by both the dispatcher (piper.go's New) and the Integrations REST handler's connection-test endpoint (member_project.go)
+	storageURL         string             // resolved storage URL (for K8s launcher, artifact resolver)
+	resolver           *artifact.Resolver // serving model resolver
+	backend            pipelinedispatch.ExecutionBackend
+	events             *event.Hub
+	scheduler          *ischeduler.Scheduler
+	startedAt          time.Time // wall-clock when New() ran; used for misfire detection
+	runs               *runlifecycle.Manager
+	retention          *retention.Runner    // scheduled from runCleanup; see New() for job registration
+	mlflowClients      mlflow.ClientFactory // per-integration MLflow REST client factory; used by both the dispatcher (piper.go's New) and the Integrations REST handler's connection-test endpoint (member_project.go)
 
 	stopCtx context.CancelFunc // cancels ctx on Close
 	wg      sync.WaitGroup
@@ -123,11 +119,11 @@ func New(cfg Config) (*App, error) {
 	if cfg.OutputDir == "" {
 		cfg.OutputDir = def.OutputDir
 	}
-	// OutputDir must be absolute: it is compared against a LocalStore's
-	// always-absolute Root() during the orphan-artifact sweep. Resolving it once here, rather
-	// than expecting every downstream consumer to know to do it, is what a
-	// relative output_dir (the common case — see config/piper.yaml's default
-	// "./piper-data") requires to work with every runtime.type.
+	// OutputDir must be absolute: workloads and drivers receive paths under
+	// it. Resolving it once here, rather than expecting every downstream
+	// consumer to know to do it, is what a relative output_dir (the common
+	// case — see config/piper.yaml's default "./piper-data") requires to
+	// work with every runtime.type.
 	if abs, err := filepath.Abs(cfg.OutputDir); err != nil {
 		return nil, fmt.Errorf("resolve output dir: %w", err)
 	} else {
@@ -285,7 +281,7 @@ func New(cfg Config) (*App, error) {
 		repos:         repos,
 		stats:         stats,
 		credentials:   credentialStore,
-		federationSvc: federation.NewService(repos.Project, repos.Federation),
+		federationSvc: federation.NewService(repos.Federation),
 		queue:         q,
 		serving: servingBundle{
 			manager: servingRuntime.manager,
@@ -373,7 +369,7 @@ func New(cfg Config) (*App, error) {
 		return nil, fmt.Errorf("load alert rules: %w", err)
 	}
 	storageURL := resolveStorageURL(cfg)
-	if storageURL != "" && strings.TrimSpace(cfg.Storage.CredentialRef) != "" {
+	if strings.TrimSpace(cfg.Storage.CredentialRef) != "" {
 		injected, err := injectStorageCredential(context.Background(), credentialStore, storageURL, cfg.Storage.CredentialRef)
 		if err != nil {
 			_ = repos.Close()
@@ -381,31 +377,25 @@ func New(cfg Config) (*App, error) {
 		}
 		storageURL = injected
 	}
-	if storageURL != "" {
-		if st, err := storage.Open(storageURL, cfg.Storage.Token); err != nil {
-			slog.Warn("artifact store unavailable", "url", redactStorageURL(storageURL), "err", err)
-			p.storageErr = err
-		} else {
-			p.store = st
-			p.storageURL = storageURL
-		}
+	// The artifact store is required: every artifact read and write goes
+	// through it, so the server does not start without one.
+	st, err := storage.Open(storageURL, cfg.Storage.Token)
+	if err != nil {
+		stopFn()
+		_ = stats.Close()
+		_ = repos.Close()
+		return nil, fmt.Errorf("open artifact store %s: %w", redactStorageURL(storageURL), err)
 	}
-	// Stamp with the *configured* URL (storageURL, still in scope even when
-	// Open above failed), not p.storageURL (only ever set on a successful
-	// Open). Using p.storageURL here would make a transient open failure —
-	// wrong credentials, a network hiccup — collapse the identity to the
-	// same "file" constant used for "no object storage configured at all",
-	// masking the real intended backend and letting an unrelated
-	// mismatch/match comparison happen by coincidence later. storageIdentity
-	// only ever reads scheme/host/specific non-secret query keys, so it's
-	// safe to pass the post-credential-injection URL here even though that
-	// URL itself may carry injected secrets in its query string.
-	p.storageIdentity = storageIdentity(storageURL)
+	p.store = st
+	p.storageURL = storageURL
 	q.SetStorageConfig(p.storageURL, cfg.Storage.Token)
 	if servingRuntime.k8sDriver != nil {
 		servingRuntime.k8sDriver.WithStorage(p.storageURL, cfg.Storage.Token)
 	}
-	p.resolver = artifact.NewResolver(repos.Run, repos.Upload, p.store, cfg.OutputDir, p.storageIdentity)
+	p.resolver = artifact.NewResolver(repos.Run, repos.Upload, p.store, cfg.OutputDir)
+	p.viewers = viewer.NewManager(repos.Viewer, repos.Run, p.store)
+	p.viewers.RegisterDriver(viewertb.New())
+	p.viewers.RegisterDriver(viewerhtml.New())
 	// startedAt is set before the scheduler exists so misfire detection works
 	// on its first Add (see the scheduler wiring below).
 	p.startedAt = time.Now().UTC()
@@ -472,7 +462,6 @@ func New(cfg Config) (*App, error) {
 		Queue:                  q,
 		Credentials:            credentialStore,
 		Store:                  p.store,
-		StorageIdentity:        p.storageIdentity,
 		OutputDir:              cfg.OutputDir,
 		RuntimeType:            cfg.Runtime.Type,
 		RunTTL:                 cfg.Retention.RunTTL,
@@ -492,7 +481,6 @@ func New(cfg Config) (*App, error) {
 	p.retention.Register("stats", retention.JobFunc(p.cleanupStats))
 	p.retention.Register("notebook_history", retention.TTLPurge("notebook_history", cfg.Retention.NotebookHistoryTTL, repos.Notebook.PurgeHistoryBefore))
 	p.retention.Register("service_history", retention.TTLPurge("service_history", cfg.Retention.ServiceHistoryTTL, repos.Serving.PurgeHistoryBefore))
-	p.retention.Register("orphan_artifacts", retention.JobFunc(p.cleanupOrphanArtifacts))
 
 	backend, pipelineObserver, err := composePipelineRuntime(cfg, bgCtx, repos, stats, q, p.events)
 	if err != nil {
@@ -625,13 +613,6 @@ func ensureSystemProject(ctx context.Context, repo project.Repository) error {
 	})
 }
 
-// SetProjectOwner updates Home's authoritative Project directory and audit
-// trail atomically. It returns false when the Project does not exist yet;
-// creation can subsequently apply the same owner through project.OwnerResolver.
-func (p *App) SetProjectOwner(ctx context.Context, homeID, projectID, memberID, actorID string) (bool, error) {
-	return p.federationSvc.SetProjectOwner(ctx, homeID, projectID, memberID, actorID)
-}
-
 // SyncFederationMembers reconciles Home's non-secret Member directory with
 // the configured enrollment identities. Previously configured Members remain
 // as disabled history records; all connections start offline after restart.
@@ -698,69 +679,6 @@ func (p *App) cleanupStats(ctx context.Context) {
 			slog.Warn("stats metric retention sweep failed", "err", err)
 		}
 	}
-}
-
-// cleanupOrphanArtifacts sweeps outputDir for run directories with no
-// matching DB row, excluding:
-//   - artifact.CacheDirName, the local staging cache the artifact resolver
-//     uses for remote-store reads.
-//   - ".results", the fixed bookkeeping directory the baremetal
-//     direct-runtime driver creates directly under OutputDir to hold each
-//     task's result/task JSON — not a run's workspace, and not swept even
-//     though its name never matches a run ID.
-//   - a LocalStore's own root, when one is configured and happens to live
-//     directly under outputDir (the default) — that directory is the
-//     artifact repository itself, not a run's workspace, and must never be
-//     swept by run-ID existence (docs/playbooks/backend/storage.md).
-//   - runtime.baremetal.meta_dir, when the operator configured it as a
-//     subdirectory of outputDir — it holds the baremetal driver's process
-//     registry, not a run's workspace.
-//   - notebook.notebooks_root, when configured under outputDir — it contains
-//     persistent notebook volumes and live process state, not run workspaces.
-//   - stats.spool.dir (default outputDir/stats-spool), the external stats
-//     backend's disk spool — it holds queued log/metric writes and the
-//     global sequence file across backend outages, not a run's workspace,
-//     and a sweep that deletes it silently drops queued statistics and
-//     resets the sequence counter.
-//
-// Excluding a directory requires comparing it against outputDir; both sides
-// are resolved to absolute paths first, since outputDir is commonly a
-// relative path (e.g. "./piper-data") while a store's Root() is always
-// absolute (storage.NewLocal calls filepath.Abs) — comparing a relative
-// outputDir against an absolute root made filepath.Rel fail and silently
-// skip the exclusion, which is what let the sweep delete the store itself.
-func (p *App) cleanupOrphanArtifacts(ctx context.Context) {
-	exclude := []string{artifact.CacheDirName, ".results"}
-	absOutputDir, err := filepath.Abs(p.cfg.OutputDir)
-	if err != nil {
-		slog.Warn("cleanupOrphanArtifacts: resolve absolute output dir failed, skipping sweep", "err", err)
-		return
-	}
-	excludeUnderOutputDir := func(dir string) {
-		if dir == "" {
-			return
-		}
-		absDir, err := filepath.Abs(dir)
-		if err != nil {
-			return
-		}
-		if rel, err := filepath.Rel(absOutputDir, absDir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
-			exclude = append(exclude, strings.Split(rel, string(filepath.Separator))[0])
-		}
-	}
-	if ls, ok := p.store.(*storage.LocalStore); ok {
-		excludeUnderOutputDir(ls.Root())
-	}
-	if p.cfg.Runtime.Type == RuntimeBaremetal {
-		excludeUnderOutputDir(p.cfg.Runtime.Baremetal.MetaDir)
-	}
-	excludeUnderOutputDir(p.cfg.Notebook.NotebooksRoot)
-	spoolDir := p.cfg.Stats.Spool.Dir
-	if spoolDir == "" {
-		spoolDir = filepath.Join(p.cfg.OutputDir, "stats-spool")
-	}
-	excludeUnderOutputDir(spoolDir)
-	cleanupOrphanArtifacts(ctx, p.repos.Run, p.cfg.OutputDir, exclude...)
 }
 
 type jobReconciler interface {
@@ -1088,7 +1006,7 @@ func (p *App) Config() Config {
 func (p *App) Repos() *storemod.Repos { return p.repos }
 
 // ResolveStorageURL derives the effective storage URL from the config.
-// Priority: Storage.Disabled -> empty; Storage.URL > file://{output_dir}/store.
+// Priority: Storage.URL > file://{output_dir}/store.
 func (cfg Config) ResolveStorageURL() string { return resolveStorageURL(cfg) }
 
 // injectStorageCredential resolves a system-scoped credential and injects its
@@ -1151,11 +1069,8 @@ func redactStorageURL(rawURL string) string {
 }
 
 // resolveStorageURL is the internal implementation.
-// Priority: Storage.Disabled -> empty; Storage.URL > file://{output_dir}/store (built-in).
+// Priority: Storage.URL > file://{output_dir}/store (built-in).
 func resolveStorageURL(cfg Config) string {
-	if cfg.Storage.Disabled {
-		return ""
-	}
 	if cfg.Storage.URL != "" {
 		return cfg.Storage.URL
 	}

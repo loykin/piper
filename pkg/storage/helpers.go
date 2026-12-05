@@ -29,6 +29,34 @@ func UploadDir(ctx context.Context, s Store, localDir, prefix string) error {
 	})
 }
 
+// deleteBatch is the most keys one Delete call carries (the S3
+// DeleteObjects limit).
+const deleteBatch = 1000
+
+// DeletePrefix deletes every object under prefix (a recursive List, then
+// Delete in batches). A prefix with no objects is not an error. Callers
+// pass a key prefix built by internal/objectkey, ending in "/".
+func DeletePrefix(ctx context.Context, s Store, prefix string) error {
+	objs, err := s.List(ctx, prefix, "")
+	if err != nil {
+		return fmt.Errorf("list %s: %w", prefix, err)
+	}
+	keys := make([]string, 0, len(objs))
+	for _, o := range objs {
+		if !o.IsDir {
+			keys = append(keys, o.Key)
+		}
+	}
+	for len(keys) > 0 {
+		n := min(len(keys), deleteBatch)
+		if err := s.Delete(ctx, keys[:n]...); err != nil {
+			return fmt.Errorf("delete under %s: %w", prefix, err)
+		}
+		keys = keys[n:]
+	}
+	return nil
+}
+
 // DownloadDir downloads the object or directory named by prefix into localDir.
 // prefix/foo/bar.txt → localDir/foo/bar.txt
 //

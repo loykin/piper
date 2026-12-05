@@ -19,12 +19,12 @@ import (
 func TestCredentialDelete_RefusedWhileReferencedByStorage(t *testing.T) {
 	// New() itself eagerly resolves Storage.CredentialRef (it must, to open
 	// the store), so it can't be booted with a CredentialRef pointing at a
-	// credential that doesn't exist yet. Boot with storage disabled instead,
+	// credential that doesn't exist yet. Boot with the built-in store instead,
 	// create the credential, then set p.cfg.Storage.CredentialRef directly
 	// to simulate the state a real install reaches after this credential
 	// was created and referenced by an already-running server (equivalent
 	// to what New() would have done, had the credential existed at boot).
-	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Storage: StorageConfig{Disabled: true}})
+	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	ctx := context.Background()
 	if _, err := p.credentials.Create(ctx, project.SystemID, credential.CreateRequest{
 		Name: "storage-cred",

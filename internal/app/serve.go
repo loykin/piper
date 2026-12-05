@@ -5,13 +5,15 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"github.com/loykin/piper/internal/httpx"
 	"io"
 	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/loykin/piper/internal/httpx"
+	"github.com/loykin/piper/internal/objectkey"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -30,9 +32,6 @@ import (
 	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/security"
 	"github.com/loykin/piper/pkg/storage"
-	"github.com/loykin/piper/pkg/viewer"
-	viewerhtml "github.com/loykin/piper/pkg/viewer/driver/html"
-	viewertb "github.com/loykin/piper/pkg/viewer/driver/tensorboard"
 )
 
 const maxRequestBodyBytes int64 = 1 << 20
@@ -106,21 +105,15 @@ type ServeOption struct {
 // Supports both HTTP and HTTPS. Library users can call this directly or
 // mount it on their own server using Handler().
 func (p *App) Serve(ctx context.Context, opt ServeOption) error {
-	// Build the viewer manager once and share it between the cleanup loop and the HTTP handler.
-	viewerMgr := viewer.NewManager(p.repos.Viewer, p.store, p.cfg.OutputDir)
-	viewerMgr.SetStorageDiagnostics(p.runStorageBackend, p.storageIdentity)
-	viewerMgr.RegisterDriver(viewertb.New())
-	viewerMgr.RegisterDriver(viewerhtml.New())
-
 	// Mark viewers left in starting/running from a previous run as failed.
-	viewerMgr.MarkStaleFailed(ctx)
+	p.viewers.MarkStaleFailed(ctx)
 
 	// TTL cleanup: stop expired viewers, folded into the shared retention
 	// Runner so it rides runCleanup's existing 15s ticker instead of a
 	// separate standalone goroutine/ticker.
-	p.retention.Register("viewer_expired", retention.JobFunc(viewerMgr.CleanupExpired))
+	p.retention.Register("viewer_expired", retention.JobFunc(p.viewers.CleanupExpired))
 
-	handler := p.newRouterWithFederation(opt.Extra, viewerMgr, opt.Member, opt.ProjectMember, opt.ProjectRef, opt.ProjectOwner, opt.HomeID)
+	handler := p.newRouterWithFederation(opt.Extra, opt.Member, opt.ProjectMember, opt.ProjectRef, opt.ProjectOwner, opt.HomeID)
 
 	// Apply middleware chain (Config.Hooks.Middleware)
 	for i := len(p.cfg.Hooks.Middleware) - 1; i >= 0; i-- {
@@ -183,15 +176,15 @@ func (p *App) Serve(ctx context.Context, opt ServeOption) error {
 }
 
 // newRouter builds the Gin router wired with all domain handlers.
-func (p *App) newRouter(extra http.Handler, viewerMgr *viewer.Manager) http.Handler {
-	return p.newRouterWithMember(extra, viewerMgr, nil, nil)
+func (p *App) newRouter(extra http.Handler) http.Handler {
+	return p.newRouterWithMember(extra, nil, nil)
 }
 
-func (p *App) newRouterWithMember(extra http.Handler, viewerMgr *viewer.Manager, member memberclient.Client, projectRef func(string) project.ProjectRef) http.Handler {
-	return p.newRouterWithFederation(extra, viewerMgr, member, nil, projectRef, nil, "")
+func (p *App) newRouterWithMember(extra http.Handler, member memberclient.Client, projectRef func(string) project.ProjectRef) http.Handler {
+	return p.newRouterWithFederation(extra, member, nil, projectRef, nil, "")
 }
 
-func (p *App) newRouterWithFederation(extra http.Handler, viewerMgr *viewer.Manager, member memberclient.Client, projectMember projectclient.Client, projectRef func(string) project.ProjectRef, projectOwner project.OwnerResolver, homeID string) http.Handler {
+func (p *App) newRouterWithFederation(extra http.Handler, member memberclient.Client, projectMember projectclient.Client, projectRef func(string) project.ProjectRef, projectOwner project.OwnerResolver, homeID string) http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(gin.Recovery())
@@ -231,19 +224,16 @@ func (p *App) newRouterWithFederation(extra http.Handler, viewerMgr *viewer.Mana
 	}
 	projectHandler := project.NewHandlerWithDirectory(p.repos.Project, p.cfg.Auth.Authorizer, projectOwner, projectCreator)
 	projectHandler.WithBeforeDelete(func(ctx context.Context, value *project.Project) error {
-		// Stop and delete every live run/notebook/service first — this is
-		// the finalizer's real cleanup, and its ordering relative to stats
-		// purging below matters: if it fails and aborts the delete, stats
-		// must NOT already be gone, or the project would survive with its
-		// stats wiped out from under it.
-		if err := p.CleanupProjectLiveResources(ctx, value.ID); err != nil {
-			return fmt.Errorf("clean up live resources: %w", err)
-		}
+		// The owner deletes everything it owns, including its own projects
+		// row (memberclient.Client.DeleteProject); the handler then deletes
+		// the Home's directory row, a no-op when the Local Member already
+		// deleted the same row in the shared database. An unreachable
+		// Member fails the call, so the delete aborts with 503.
 		ref := projectRef(value.ID)
 		if value.OwnerMemberID != "" {
 			ref.MemberID = value.OwnerMemberID
 		}
-		return member.PurgeProjectStats(ctx, memberclient.AuthContext{Role: security.ProjectRoleAdmin, IssuedAt: time.Now()}, ref)
+		return member.DeleteProject(ctx, memberclient.AuthContext{Role: security.ProjectRoleAdmin, IssuedAt: time.Now()}, ref)
 	})
 	projectHandler.RegisterRoutes(userAPI)
 	if homeID != "" && p.repos.Federation != nil {
@@ -273,7 +263,7 @@ func (p *App) newRouterWithFederation(extra http.Handler, viewerMgr *viewer.Mana
 	// see registerMemberProjectRoutes' doc comment for why.
 	uploadRelayAPI := projectAPI.Group("", relayRemoteProjectHTTP(projectMember, projectRef))
 	p.registerUploadRoutes(uploadRelayAPI)
-	memberHandlers := p.registerMemberProjectRoutes(memberProjectAPI, viewerMgr, func(ctx context.Context, templateVersionID string, params map[string]any) (string, error) {
+	memberHandlers := p.registerMemberProjectRoutes(memberProjectAPI, func(ctx context.Context, templateVersionID string, params map[string]any) (string, error) {
 		projectContext, _ := project.FromContext(ctx)
 		auth := memberclient.AuthContext{Role: projectContext.Role, IssuedAt: time.Now()}
 		if identity, ok := security.IdentityFromContext(ctx); ok && identity != nil {
@@ -480,11 +470,7 @@ func relayRemoteProject(client projectclient.Client, resolveRef func(string) pro
 //
 //	mux.Handle("/piper/", http.StripPrefix("/piper", p.Handler(nil)))
 func (p *App) Handler(extra http.Handler) http.Handler {
-	mgr := viewer.NewManager(p.repos.Viewer, p.store, p.cfg.OutputDir)
-	mgr.SetStorageDiagnostics(p.runStorageBackend, p.storageIdentity)
-	mgr.RegisterDriver(viewertb.New())
-	mgr.RegisterDriver(viewerhtml.New())
-	return p.newRouter(extra, mgr)
+	return p.newRouter(extra)
 }
 
 // ── responseRecorder ────────────────────────────────────────────────────────
@@ -713,24 +699,24 @@ func (p *App) StartRun(ctx context.Context, yaml string, params map[string]any, 
 }
 
 // CancelRun cancels a queued or running run.
-func (p *App) CancelRun(ctx context.Context, runID string) error {
-	return p.runs.CancelRun(ctx, runID)
+func (p *App) CancelRun(ctx context.Context, projectID, runID string) error {
+	return p.runs.CancelRun(ctx, projectID, runID)
 }
 
 // RerunRun re-executes a run, optionally limiting to failed steps only.
-func (p *App) RerunRun(ctx context.Context, runID string, failedOnly bool) (string, error) {
-	return p.runs.RerunRun(ctx, runID, failedOnly)
+func (p *App) RerunRun(ctx context.Context, projectID, runID string, failedOnly bool) (string, error) {
+	return p.runs.RerunRun(ctx, projectID, runID, failedOnly)
 }
 
 // RetryStep retries a single failed step within a run.
-func (p *App) RetryStep(ctx context.Context, runID, stepName string) (string, error) {
-	return p.runs.RetryStep(ctx, runID, stepName)
+func (p *App) RetryStep(ctx context.Context, projectID, runID, stepName string) (string, error) {
+	return p.runs.RetryStep(ctx, projectID, runID, stepName)
 }
 
 // BackfillSchedule creates runs for every cron tick a schedule would have
 // fired in [from, to).
-func (p *App) BackfillSchedule(ctx context.Context, id string, from, to time.Time) ([]string, error) {
-	return p.runs.BackfillSchedule(ctx, id, from, to)
+func (p *App) BackfillSchedule(ctx context.Context, projectID, id string, from, to time.Time) ([]string, error) {
+	return p.runs.BackfillSchedule(ctx, projectID, id, from, to)
 }
 
 // metricsCacheTTL bounds how long piperCollector.Collect reuses a
@@ -879,35 +865,23 @@ func (h *piperRunHooks) BeforeGetLogs(ctx context.Context, r *http.Request, runI
 	return h.p.cfg.Hooks.callBeforeGetLogs(ctx, r, runID, step)
 }
 
-// ── piperArtifacts — implements run.ArtifactProvider ─────────────────────────
+// ── piperArtifacts — a run's artifacts in the store ──────────────────────────
 
 type piperArtifacts struct {
 	p *App
 }
 
-func (a *piperArtifacts) List(ctx context.Context, runID string) ([]any, error) {
-	// Checked before any read, not only as a fallback explanation for an
-	// empty result: if the live backend happens to hold different data at
-	// this run's key (e.g. after a migration to a backend pre-seeded from a
-	// stale copy), listing first and only checking on emptiness would leave
-	// that wrong data looking like a normal, non-empty artifact list.
-	if a.p.storageBackendMismatch(ctx, runID) {
-		return nil, memberclient.ErrStorageBackendMismatch
+func (a *piperArtifacts) List(ctx context.Context, projectID, runID string) ([]any, error) {
+	if objectkey.CheckSegment(projectID) != nil || objectkey.CheckSegment(runID) != nil {
+		return nil, memberclient.ErrRunNotFound
 	}
-
-	var result []stepArtifacts
-	var err error
-	if a.p.store != nil {
-		result, err = listArtifactsStore(ctx, a.p.store, runID)
-	} else {
-		result, err = listArtifactsLocal(a.p.cfg.OutputDir, runID)
-	}
+	result, err := listArtifactsStore(ctx, a.p.store, projectID, runID)
 	if err != nil {
 		return nil, err
 	}
 
 	// Enrich artifact entries with viewer type hints from the pipeline YAML.
-	typeHints := a.artifactTypeHints(ctx, runID)
+	typeHints := a.artifactTypeHints(ctx, projectID, runID)
 	for i := range result {
 		for j := range result[i].Artifacts {
 			key := result[i].Step + "/" + result[i].Artifacts[j].Name
@@ -926,10 +900,9 @@ func (a *piperArtifacts) List(ctx context.Context, runID string) ([]any, error) 
 
 // artifactTypeHints parses the run's stored pipeline YAML and returns a map of
 // "stepName/artifactName" → viewer type for all outputs that declare a type.
-func (a *piperArtifacts) artifactTypeHints(ctx context.Context, runID string) map[string]string {
-	pctx, _ := project.FromContext(ctx)
-	r, err := a.p.repos.Run.Get(ctx, pctx.ID, runID)
-	if err != nil || r.PipelineYAML == "" {
+func (a *piperArtifacts) artifactTypeHints(ctx context.Context, projectID, runID string) map[string]string {
+	r, err := a.p.repos.Run.Get(ctx, projectID, runID)
+	if err != nil || r == nil || r.PipelineYAML == "" {
 		return nil
 	}
 	pl, err := a.p.Parse([]byte(r.PipelineYAML))
@@ -947,29 +920,24 @@ func (a *piperArtifacts) artifactTypeHints(ctx context.Context, runID string) ma
 	return hints
 }
 
-func (a *piperArtifacts) ServeDownload(w http.ResponseWriter, r *http.Request, runID, step, rest string) {
+// ServeDownload streams one file of a run artifact of projectID. The
+// project is part of the key, so another project's run id finds nothing
+// here; callers check the run first (localMemberClient.ServeArtifact).
+func (a *piperArtifacts) ServeDownload(w http.ResponseWriter, r *http.Request, projectID, runID, step, rest string) {
+	for _, seg := range []string{projectID, runID, step} {
+		if objectkey.CheckSegment(seg) != nil {
+			http.Error(w, "artifact not found", http.StatusNotFound)
+			return
+		}
+	}
 	if containsDotDot(rest) {
 		http.Error(w, "invalid path", http.StatusBadRequest)
 		return
 	}
-	// Checked before any read, not only as a fallback explanation for a
-	// not-found: if the live backend happens to hold different data at this
-	// exact runID/step/path key (e.g. after a migration to a backend
-	// pre-seeded from a stale copy), downloading first and only checking on
-	// failure would silently serve that wrong data as this run's artifact —
-	// see storageBackendMismatch's doc comment on pkg/viewer.Manager for the
-	// same reasoning applied there.
-	if a.p.storageBackendMismatch(r.Context(), runID) {
-		writeStorageBackendMismatchJSON(w)
+	artifactName, _, _ := strings.Cut(rest, "/")
+	if objectkey.CheckSegment(artifactName) != nil {
+		http.Error(w, "artifact not found", http.StatusNotFound)
 		return
 	}
-	var notFound bool
-	if a.p.store != nil {
-		notFound = downloadArtifactStore(w, r, a.p.store, runID, step, rest)
-	} else {
-		notFound = downloadArtifactLocal(w, r, a.p.cfg.OutputDir, runID, step, rest)
-	}
-	if notFound {
-		http.Error(w, "artifact not found", http.StatusNotFound)
-	}
+	downloadArtifactStore(w, r, a.p.store, projectID, runID, step, rest)
 }

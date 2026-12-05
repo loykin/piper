@@ -204,14 +204,12 @@ func (l *localMemberClient) GetRun(ctx context.Context, _ memberclient.AuthConte
 	return memberclient.RunDetail{Run: toRunSummary(r), Steps: toStepSummaries(steps)}, nil
 }
 
-func (l *localMemberClient) CancelRun(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, runID string) error {
-	ctx = withProjectContext(ctx, auth, ref)
-	return l.p.CancelRun(ctx, runID)
+func (l *localMemberClient) CancelRun(ctx context.Context, _ memberclient.AuthContext, ref project.ProjectRef, runID string) error {
+	return l.p.CancelRun(ctx, ref.ProjectID, runID)
 }
 
-func (l *localMemberClient) RerunRun(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, runID string, failedOnly bool) (string, error) {
-	ctx = withProjectContext(ctx, auth, ref)
-	return l.p.RerunRun(ctx, runID, failedOnly)
+func (l *localMemberClient) RerunRun(ctx context.Context, _ memberclient.AuthContext, ref project.ProjectRef, runID string, failedOnly bool) (string, error) {
+	return l.p.RerunRun(ctx, ref.ProjectID, runID, failedOnly)
 }
 
 // requireRun makes a run's sub-resources (steps, logs, metrics, artifacts)
@@ -235,9 +233,8 @@ func (l *localMemberClient) ListSteps(ctx context.Context, _ memberclient.AuthCo
 	return toStepSummaries(steps), nil
 }
 
-func (l *localMemberClient) RetryStep(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, runID, stepName string) (string, error) {
-	ctx = withProjectContext(ctx, auth, ref)
-	return l.p.RetryStep(ctx, runID, stepName)
+func (l *localMemberClient) RetryStep(ctx context.Context, _ memberclient.AuthContext, ref project.ProjectRef, runID, stepName string) (string, error) {
+	return l.p.RetryStep(ctx, ref.ProjectID, runID, stepName)
 }
 
 func (l *localMemberClient) QueryLogs(ctx context.Context, _ memberclient.AuthContext, ref project.ProjectRef, req memberclient.QueryLogsRequest) (memberclient.QueryLogsResponse, error) {
@@ -262,8 +259,8 @@ func (l *localMemberClient) StatsCapabilities(context.Context, memberclient.Auth
 	return capabilities, nil
 }
 
-func (l *localMemberClient) PurgeProjectStats(ctx context.Context, _ memberclient.AuthContext, ref project.ProjectRef) error {
-	return l.p.stats.PurgeProject(ctx, ref.ProjectID)
+func (l *localMemberClient) DeleteProject(ctx context.Context, _ memberclient.AuthContext, ref project.ProjectRef) error {
+	return l.p.DeleteProject(ctx, ref.ProjectID)
 }
 
 func (l *localMemberClient) QueryMetrics(ctx context.Context, _ memberclient.AuthContext, ref project.ProjectRef, req memberclient.QueryMetricsRequest) (memberclient.QueryMetricsResponse, error) {
@@ -289,14 +286,15 @@ func (l *localMemberClient) ListArtifacts(ctx context.Context, auth memberclient
 	if err := l.requireRun(ctx, ref, runID); err != nil {
 		return nil, err
 	}
-	ctx = withProjectContext(ctx, auth, ref)
-	return (&piperArtifacts{p: l.p}).List(ctx, runID)
+	return (&piperArtifacts{p: l.p}).List(ctx, ref.ProjectID, runID)
 }
 
-func (l *localMemberClient) ServeArtifact(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, w http.ResponseWriter, r *http.Request, runID, step, path string) {
-	ctx = withProjectContext(ctx, auth, ref)
-	r = r.WithContext(ctx)
-	(&piperArtifacts{p: l.p}).ServeDownload(w, r, runID, step, path)
+func (l *localMemberClient) ServeArtifact(ctx context.Context, _ memberclient.AuthContext, ref project.ProjectRef, w http.ResponseWriter, r *http.Request, runID, step, path string) {
+	if err := l.requireRun(ctx, ref, runID); err != nil {
+		http.Error(w, "run not found", http.StatusNotFound)
+		return
+	}
+	(&piperArtifacts{p: l.p}).ServeDownload(w, r.WithContext(ctx), ref.ProjectID, runID, step, path)
 }
 
 func (l *localMemberClient) DoProjectRequest(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, req projectclient.Request) (projectclient.Response, error) {

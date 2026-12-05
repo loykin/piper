@@ -24,6 +24,7 @@ import (
 	"time"
 
 	piper "github.com/loykin/piper"
+	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/pkg/notebook"
 	"github.com/loykin/piper/pkg/pipeline"
@@ -415,7 +416,7 @@ func TestExampleNotebookPipelineTemplate(t *testing.T) {
 			runID, status, fetchStepLogs(t, serverURL, runID, "build-features"))
 	}
 
-	summaryPath := filepath.Join(storeDir, runID, "summarize", "summary", "summary.json")
+	summaryPath := objectkey.LocalPath(storeDir, objectkey.Artifact(projectID, runID, "summarize", "summary")+"/summary.json")
 	summaryBytes, err := os.ReadFile(summaryPath)
 	if err != nil {
 		t.Fatalf("read final artifact: %v", err)

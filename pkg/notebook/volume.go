@@ -24,21 +24,23 @@ type NotebookVolume struct {
 }
 
 // VolumeRepository is the persistence interface for NotebookVolume records.
+// Every lookup and write by id is scoped to projectID; another project's id
+// reads as missing.
 type VolumeRepository interface {
 	Create(ctx context.Context, v *NotebookVolume) error
-	Get(ctx context.Context, id string) (*NotebookVolume, error)
+	Get(ctx context.Context, projectID, id string) (*NotebookVolume, error)
 	// List returns volumes for projectID, newest first. limit 0 means no
 	// limit (return everything); offset is only meaningful when limit > 0.
 	List(ctx context.Context, projectID string, limit, offset int) ([]*NotebookVolume, error)
 	// Count returns the total number of volumes for projectID, ignoring
 	// limit/offset.
 	Count(ctx context.Context, projectID string) (int, error)
-	SetStatus(ctx context.Context, id, status string) error
+	SetStatus(ctx context.Context, projectID, id, status string) error
 	// SetWorkDir records where the volume's storage lives. It returns
 	// ErrNotFound when the row is gone.
-	SetWorkDir(ctx context.Context, id, workDir string) error
+	SetWorkDir(ctx context.Context, projectID, id, workDir string) error
 	// SetRuntimeID records the runtime the volume's notebook was started
 	// on. It returns ErrNotFound when the row is gone.
-	SetRuntimeID(ctx context.Context, id, runtimeID string) error
-	Delete(ctx context.Context, id string) error
+	SetRuntimeID(ctx context.Context, projectID, id, runtimeID string) error
+	Delete(ctx context.Context, projectID, id string) error
 }

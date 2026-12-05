@@ -2,7 +2,6 @@ import { DataBodyTemplate } from '@loykin/designkit'
 import { Badge } from '@/components/ui/badge'
 import type { StorageSettingsView } from '@/features/storage/api'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
-import StatusBadge from '@/shared/components/StatusBadge'
 import { BACKEND_LABELS, parseStorageURL } from '@/features/storage/backendUrl'
 
 // This settings surface (backend + credentials) always edits the Piper
@@ -64,7 +63,6 @@ export function ArtifactStoreConfigSection({ storage, isLoading, loadError, onRe
     )
   }
 
-  const status = storage?.effective.status ?? 'disabled'
   const backendLabel = storage?.effective.backend || '—'
   const cfg = storage?.config
   const pending = parseStorageURL(cfg?.url ?? '')
@@ -75,17 +73,14 @@ export function ArtifactStoreConfigSection({ storage, isLoading, loadError, onRe
       title={<>Artifact Store Config<InstanceScopedBadge /></>}
       description="Read-only. Changing the artifact storage backend requires editing the storage: block of this server's config file and restarting it — the same as runtime.type or the database driver."
     >
-      <DataBodyTemplate.Field label="Runtime Status" description="What's actually active right now.">
+      <DataBodyTemplate.Field label="Active Store" description="The store this server is running with.">
         <div className="space-y-1 text-sm">
-          <p><span className="text-muted-foreground">Status: </span><StatusBadge status={status} /></p>
           <p><span className="text-muted-foreground">Backend: </span>{backendLabel}</p>
-          <p><span className="text-muted-foreground">Reason: </span>{storage?.effective.reason || '—'}</p>
         </div>
       </DataBodyTemplate.Field>
 
       <DataBodyTemplate.Field label="Configuration" description="The server config's storage: block this server started with.">
         <div className="space-y-1 text-sm">
-          <p><span className="text-muted-foreground">Enabled: </span>{cfg?.disabled ? 'No' : 'Yes'}</p>
           <p><span className="text-muted-foreground">Backend: </span>{BACKEND_LABELS[pending.backend]}</p>
           {pending.backend === 's3' && (
             <>

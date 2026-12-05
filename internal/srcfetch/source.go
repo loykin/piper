@@ -25,9 +25,6 @@ func New(run pipeline.Run, cfg Config) (Fetcher, error) {
 		if cfg.Snapshot == "" {
 			return nil, fmt.Errorf("source: local with path %q needs its run's template snapshot, and this task has none", run.Path)
 		}
-		if cfg.Store == nil {
-			return nil, fmt.Errorf("source: local: no object store configured to read the template snapshot from")
-		}
 		return &SnapshotFetcher{Store: cfg.Store, Key: cfg.Snapshot}, nil
 	default:
 		return nil, fmt.Errorf("step has no source to fetch (source %q, path %q)", run.Source, run.Path)

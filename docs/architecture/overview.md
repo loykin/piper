@@ -33,7 +33,7 @@ Project
 ```
 
 ### 2.1 Names
-Target names. Today's owner of each table and key prefix: [components.md](components.md). **Today** there are no artifact rows; run artifacts are stored under `{runID}/{step}/{artifact}/…` and snapshots under `snapshots/<id>/…`. Uploads already have rows (`uploads`, unique `(project, name)`) and keys `projects/<p>/uploads/<id>/…`, built by `internal/objectkey`.
+Target names. Today's owner of each table and key prefix: [components.md](components.md). Every key below is built by `internal/objectkey`. **Today** there are no artifact rows; uploads have rows (`uploads`, unique `(project, name)`).
 
 | Object | Row lookup | Storage key |
 |---|---|---|
@@ -41,9 +41,9 @@ Target names. Today's owner of each table and key prefix: [components.md](compon
 | Template snapshot | `(project, snapshot)` | `projects/<p>/snapshots/<id>/…` |
 | Upload | `(project, key)` | `projects/<p>/uploads/<key>` |
 
-- Target: only one function (`objectKey(ref)`) builds storage keys. No other code assembles keys from strings. **Today:** run artifact storage keys are assembled in 8 places across 4 files (`internal/app/artifacts.go`, `internal/artifact/resolver.go`, `pkg/pipeline/worker/agent/runner.go`, `pkg/viewer/manager.go`; about 18 places in 5 files if local workspace paths `outputDir/runID/step` are counted), and snapshot keys in one place (`template.SnapshotPrefix`), not yet under `projects/<p>/`.
-- Target: every repository method on a project-owned resource takes `projectID`. Another project's row reads as "not found". **Today:** `VolumeRepository.Get(id)` and `viewer.Repository.Get(id)` take only an id, and each handler compares the project itself.
-- Target: deleting a project is deleting its rows plus the `projects/<p>/` prefix. There is no separate orphan cleanup. **Today:** the orphan sweep exists (R4), and notebook/serving history rows deliberately outlive their project ([ADR 0002](../decisions/0002-no-general-soft-delete.md)); that exception stays.
+- Only `internal/objectkey` builds storage keys and the local paths derived from them (`OutputDir/work/`, `OutputDir/cache/`); a CI lint (`scripts/check-objectkey.sh`) enforces it.
+- Every repository method on a project-owned resource takes `projectID` (`WHERE project_id=? AND …`). Another project's row reads as "not found" (404), directly and through a Home relay (`TestProjectBoundaryContract`, `TestProjectBoundaryContractThroughHomeRelay`).
+- Deleting a project is deleting its rows plus the `projects/<p>/` prefix. There is no separate orphan cleanup ([deletion](../playbooks/backend/deletion.md#project-delete)). Notebook/serving history rows deliberately outlive their project ([ADR 0002](../decisions/0002-no-general-soft-delete.md)); that exception stays.
 
 ### 2.2 Hand-offs between stages (P2)
 Target hand-offs. **Today:** a run stores its own copy of the pipeline YAML, not a template version ID (`pkg/pipeline/run/model.go`), and Restart re-resolves `run: latest` (A3).
@@ -85,7 +85,7 @@ External models and data come in as uploads (`projects/<p>/uploads/…`) first. 
 **Today:** done. Serving takes `from_artifact` or `from_upload`; `from_uri` is rejected. Step sources are `git` and `local` only: a `local` step reads the snapshot of the run's template version (`runs.template_version_id`), and `run.url`, `run.snapshot_prefix` and `source: s3`/`http` are rejected.
 
 ### 3.3 Trust boundary per runtime
-Target. **Today** none of the three runtimes isolates projects (A1, A2), the baremetal limit is stated in the README but not yet in the startup log.
+Target. **Today** keys carry the project, but no runtime isolates projects yet: every docker/k8s workload holds the installation-wide `/store` token (A2), the baremetal limit is stated in the README but not yet in the startup log.
 
 | Runtime | Cross-project isolation |
 |---|---|
@@ -100,22 +100,15 @@ The guarantee is that a workload reaches only its own project's data; it is not 
 ### 4.1 Add (A) — missing structure; each is a confirmed defect
 | ID | Change | Confirmed symptom |
 |---|---|---|
-| A1 | `projects/<p>/` in every storage key (§2.1) | Serving and steps read another project's data (live) |
 | A2 | Project token, delivered by task file (§3.1) | A step read the installation-wide token from `/proc/1/cmdline` and read another project's file (live). Writes use the same token (code) |
 | A3 | Service pins its run at deploy (§2.2) | Restart redeploys the stored YAML and re-resolves `run: latest`, so a restart alone can bring up a different model (code) |
 | A4 | One `planAccess` (§3.1) | Address translation copied three times; serving input resolved differently per runtime |
-| A6 | Notebook Stop keeps `failed` and its reason (same rule as serving) | Only notebook overwrites `failed` with `stopping` (code) |
-| A7 | Artifact download checks that the run belongs to the project | `GET /api/projects/<p>/runs/<run>/artifacts/…` serves another project's artifact by run id: `pkg/pipeline/run/handler.go` `downloadArtifact` → `localMemberClient.ServeArtifact` (no `requireRun`, unlike `ListArtifacts`) → `piperArtifacts.ServeDownload` (`internal/app/serve.go`) reads key `runID/step/rest` with no run→project check; the Member router's artifact route does the same (code) |
-| A9 | Viewer `Open` reads only the project's own runs | `viewer.Manager.Open` materializes `runID/step/artifact` with no run→project check (`pkg/viewer/manager.go`) (code). Closed by S4b/S4c |
-| A10 | Viewers belong to their project and go with it | `viewers` has no FK to `projects` (`00022_viewers.sql`), and project delete never stops viewers, so rows and processes outlive the project (code). Closed by S4d |
 
 ### 4.2 Remove (R) — bolted-on complexity that conflicts with the principles
 Federation stays ([ADR 0006](../decisions/0006-federate-installations-for-several-runtimes.md)); its gaps are in [design/federation.md](../design/federation.md#gaps-against-the-target).
 
 | ID | Target | Size | Why remove |
 |---|---|---|---|
-| R3 | Storage-change detection stamps (`storage_backend`, the `storage_backend_mismatch` error code) | ~108 references + ~80-line identity computation (`storageIdentity` in `internal/app/settings.go`) | Adds a special error to every read path for the case where an admin swaps storage. Replace with a rule: "changing `storage.url` means old artifacts are gone (404)". P5 |
-| R4 | After-the-fact cleanup, rollback, restoration: orphan artifact sweep (`cleanupOrphanArtifacts`), snapshot-delete rollback on failed template submit, status restore on failed serving and notebook Stop | — | With ownership in the key (A1), deleting a project or run removes everything in one step. Rollback becomes unnecessary once write order is fixed. P5. The Stop restores are enforced by tests today (`TestManagerStopRestoresObservedStateOnDriverFailure`, `TestManager_Stop_DriverFailureRestoresObservedStatus`); removing them means changing those tests and the playbooks in the same PR |
 | R8 | `pkg/` that looks public (imports `internal/` from 52 files) | — | The root package is declared the only public API, so move `pkg/` under `internal/`. P6 |
 
 ### 4.3 Keep (K) — already consistent with the principles
@@ -162,7 +155,7 @@ Each step is its own PR and lands with its checks from §9. Removal comes first 
 1. **Remove**: done.
 2. **Stop forwarding Piper credentials to workloads**: done.
 3. **Drop raw locations**: done (R2, with A5, A8 and A11).
-4. **Owned names**: A1 + required `projectID` on repositories and on run calls (closes A7, A9) + R3, R4 (with A6 and A10) + remote project lifecycle: project delete reaches the owning Member, and the owner is fixed at creation.
+4. **Owned names**: A1 and R3 done (S4a, S4b); required `projectID` on repositories and run calls (A7, A9) done (S4c); R4 with A6 and A10 done (S4d); remote project lifecycle done (S4e: project delete runs on the owning Member, and the owner is fixed at creation). Step 4 is done.
 5. **Access path**: A4 (`planAccess`) + A2 (project token, file delivery) + D3 (`/store` for every backend) + a workload-only listener on Members (`/store`, `/metrics` with its own scrape token, `/health`).
 6. **Federation trust and transport**: enrollment hardening, bounded frame queues, `/events` for remote projects, MCP on the streaming relay ([design/federation.md](../design/federation.md#gaps-against-the-target)).
 7. **Hand-offs**: A3 (A5 and A6 land earlier, in steps 3 and 4).

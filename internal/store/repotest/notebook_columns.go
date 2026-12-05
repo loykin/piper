@@ -77,6 +77,7 @@ func NotebookStatusReportSuite(t *testing.T, repo notebook.Repository, projectID
 // NotebookVolumeColumnsSuite exercises the column-scoped volume writes
 // (SetWorkDir, SetRuntimeID): each changes only its column, so a status
 // written meanwhile stays, and both return ErrNotFound for a missing row.
+// Another project's id reads as missing and its writes change nothing.
 func NotebookVolumeColumnsSuite(t *testing.T, vols notebook.VolumeRepository, projectID string) {
 	t.Helper()
 	ctx := context.Background()
@@ -84,16 +85,16 @@ func NotebookVolumeColumnsSuite(t *testing.T, vols notebook.VolumeRepository, pr
 	if err := vols.Create(ctx, &notebook.NotebookVolume{ProjectID: projectID, ID: "vol-cols", Label: "cols", WorkDir: "/old", Status: notebook.VolumeStatusBound}); err != nil {
 		t.Fatal(err)
 	}
-	if err := vols.SetStatus(ctx, "vol-cols", notebook.VolumeStatusReleased); err != nil {
+	if err := vols.SetStatus(ctx, projectID, "vol-cols", notebook.VolumeStatusReleased); err != nil {
 		t.Fatal(err)
 	}
-	if err := vols.SetRuntimeID(ctx, "vol-cols", "rt-a"); err != nil {
+	if err := vols.SetRuntimeID(ctx, projectID, "vol-cols", "rt-a"); err != nil {
 		t.Fatalf("SetRuntimeID: %v", err)
 	}
-	if err := vols.SetWorkDir(ctx, "vol-cols", "/new"); err != nil {
+	if err := vols.SetWorkDir(ctx, projectID, "vol-cols", "/new"); err != nil {
 		t.Fatalf("SetWorkDir: %v", err)
 	}
-	got, err := vols.Get(ctx, "vol-cols")
+	got, err := vols.Get(ctx, projectID, "vol-cols")
 	if err != nil || got == nil {
 		t.Fatalf("get: %+v, %v", got, err)
 	}
@@ -101,10 +102,30 @@ func NotebookVolumeColumnsSuite(t *testing.T, vols notebook.VolumeRepository, pr
 		t.Fatalf("volume after column writes = %+v", got)
 	}
 
-	if err := vols.SetRuntimeID(ctx, "vol-missing", "rt-a"); !errors.Is(err, notebook.ErrNotFound) {
+	if err := vols.SetRuntimeID(ctx, projectID, "vol-missing", "rt-a"); !errors.Is(err, notebook.ErrNotFound) {
 		t.Fatalf("SetRuntimeID on a missing row = %v, want ErrNotFound", err)
 	}
-	if err := vols.SetWorkDir(ctx, "vol-missing", "/x"); !errors.Is(err, notebook.ErrNotFound) {
+	if err := vols.SetWorkDir(ctx, projectID, "vol-missing", "/x"); !errors.Is(err, notebook.ErrNotFound) {
 		t.Fatalf("SetWorkDir on a missing row = %v, want ErrNotFound", err)
+	}
+
+	// Every lookup and write is scoped to the project: another project's
+	// id reads as missing and its writes change nothing.
+	const otherProject = "other-project"
+	if got, err := vols.Get(ctx, otherProject, "vol-cols"); err != nil || got != nil {
+		t.Fatalf("Get from another project = %+v, %v; want nil", got, err)
+	}
+	if err := vols.SetWorkDir(ctx, otherProject, "vol-cols", "/x"); !errors.Is(err, notebook.ErrNotFound) {
+		t.Fatalf("SetWorkDir from another project = %v, want ErrNotFound", err)
+	}
+	if err := vols.SetStatus(ctx, otherProject, "vol-cols", notebook.VolumeStatusBound); err != nil {
+		t.Fatal(err)
+	}
+	if err := vols.Delete(ctx, otherProject, "vol-cols"); err != nil {
+		t.Fatal(err)
+	}
+	got, err = vols.Get(ctx, projectID, "vol-cols")
+	if err != nil || got == nil || got.Status != notebook.VolumeStatusReleased || got.WorkDir != "/new" {
+		t.Fatalf("volume after another project's writes = %+v, %v", got, err)
 	}
 }

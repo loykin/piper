@@ -145,12 +145,12 @@ func (c *RoutingClient) StatsCapabilities(ctx context.Context, auth AuthContext,
 	}
 	return m.StatsCapabilities(ctx, auth, ref)
 }
-func (c *RoutingClient) PurgeProjectStats(ctx context.Context, auth AuthContext, ref project.ProjectRef) error {
+func (c *RoutingClient) DeleteProject(ctx context.Context, auth AuthContext, ref project.ProjectRef) error {
 	m, err := c.resolve(ref)
 	if err != nil {
 		return err
 	}
-	return m.PurgeProjectStats(ctx, auth, ref)
+	return m.DeleteProject(ctx, auth, ref)
 }
 func (c *RoutingClient) QueryMetrics(ctx context.Context, auth AuthContext, ref project.ProjectRef, req QueryMetricsRequest) (QueryMetricsResponse, error) {
 	m, err := c.resolve(ref)

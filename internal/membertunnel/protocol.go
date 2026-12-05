@@ -37,7 +37,7 @@ const (
 	MethodQueryLogs         = "QueryLogs"
 	MethodQueryMetrics      = "QueryMetrics"
 	MethodStatsCapabilities = "StatsCapabilities"
-	MethodPurgeProjectStats = "PurgeProjectStats"
+	MethodDeleteProject     = "DeleteProject"
 	MethodListArtifacts     = "ListArtifacts"
 	MethodProjectRequest    = "ProjectRequest"
 )

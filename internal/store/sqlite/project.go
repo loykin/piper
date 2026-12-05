@@ -62,13 +62,6 @@ func (r *projectRepo) List(ctx context.Context) ([]*project.Project, error) {
 	return projects, err
 }
 
-func (r *projectRepo) SetOwner(ctx context.Context, id, memberID string) error {
-	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		_, err := db.ExecContext(ctx, `UPDATE projects SET owner_member_id=?, updated_at=? WHERE id=?`, memberID, time.Now().UTC(), id)
-		return err
-	})
-}
-
 func (r *projectRepo) Delete(ctx context.Context, id string) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		_, err := db.ExecContext(ctx, `DELETE FROM projects WHERE id=?`, id)

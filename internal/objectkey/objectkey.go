@@ -1,20 +1,55 @@
-// Package objectkey is the only code that builds a storage key
-// (docs/design/project-isolation.md §1). Inputs other than an upload's file
-// path are server-generated or already-validated identifiers, so a bad
-// segment is a programming error and panics; an upload's file path is user
-// input and is cleaned with CleanUploadPath.
+// Package objectkey is the only code that builds a storage key or a local
+// path derived from one (docs/design/project-isolation.md §1).
+//
+// Inputs other than an upload's file path are server-generated or
+// already-validated identifiers (project, run, snapshot and upload ids are
+// server-generated; step and artifact names are validated as path
+// components by Pipeline.Validate), so a bad segment is a programming error
+// and panics. A caller holding a segment taken from a request validates it
+// with CheckSegment first. An upload's file path is user input and is
+// cleaned with CleanUploadPath.
+//
+// Key layout:
+//
+//	projects/<p>/                                 Project
+//	projects/<p>/runs/<run>/                      Run
+//	projects/<p>/runs/<run>/<step>/<artifact>     Artifact (+ "/…")
+//	projects/<p>/snapshots/<id>/                  Snapshot
+//	projects/<p>/uploads/<id>/                    Upload
 package objectkey
 
 import (
 	"errors"
 	"fmt"
 	"path"
+	"path/filepath"
 	"strings"
 )
 
+const projectsPrefix = "projects/"
+
 // Project is the prefix of every key a project owns: "projects/<p>/".
 func Project(p string) string {
-	return "projects/" + segment(p) + "/"
+	return projectsPrefix + segment(p) + "/"
+}
+
+// Run is the prefix of every artifact of one run: "projects/<p>/runs/<run>/".
+// It is also the run's step workspace path relative to the work root.
+func Run(p, run string) string {
+	return Project(p) + "runs/" + segment(run) + "/"
+}
+
+// Artifact is the key of one step output artifact, without a trailing slash:
+// "projects/<p>/runs/<run>/<step>/<artifact>". A directory artifact's files
+// are under Artifact(...) + "/"; a single-file artifact is the key itself.
+func Artifact(p, run, step, artifact string) string {
+	return Run(p, run) + segment(step) + "/" + segment(artifact)
+}
+
+// Snapshot is the folder of one template source snapshot:
+// "projects/<p>/snapshots/<id>/".
+func Snapshot(p, snapshotID string) string {
+	return Project(p) + "snapshots/" + segment(snapshotID) + "/"
 }
 
 // Upload is the folder of one upload: "projects/<p>/uploads/<id>/". The id
@@ -41,9 +76,72 @@ func CleanUploadPath(rel string) (string, error) {
 	return cleaned, nil
 }
 
+// ProjectOf returns the project that owns key, for scoping a request on a
+// raw key (the /store routes). It rejects a key that is not under
+// "projects/<p>/", that starts with "/", or that has an empty, "." or ".."
+// segment anywhere.
+func ProjectOf(key string) (p string, ok bool) {
+	if !strings.HasPrefix(key, projectsPrefix) {
+		return "", false
+	}
+	segs := strings.Split(key, "/")
+	for i, s := range segs {
+		// A trailing slash (a prefix such as Project(p)) leaves one empty
+		// last segment; every other segment must be a real name.
+		if s == "" && i == len(segs)-1 && i >= 2 {
+			continue
+		}
+		if s == "" || s == "." || s == ".." {
+			return "", false
+		}
+	}
+	if len(segs) < 2 {
+		return "", false
+	}
+	return segs[1], true
+}
+
+// LocalPath maps a key (or key prefix) onto a local root:
+// filepath.Join(root, filepath.FromSlash(key)). Local roots are
+// OutputDir/work (step workspaces) and OutputDir/cache (staged copies of
+// remote-store objects).
+func LocalPath(root, key string) string {
+	return filepath.Join(root, filepath.FromSlash(key))
+}
+
+// CheckSegment reports whether s may be used as one key segment. Callers
+// that take a run id, step or artifact name from a request check it here
+// before calling a constructor, which would panic.
+func CheckSegment(s string) error {
+	if s == "" || s == "." || s == ".." || strings.ContainsAny(s, `/\`) {
+		return fmt.Errorf("invalid name %q", s)
+	}
+	return nil
+}
+
 func segment(s string) string {
-	if s == "" || s == "." || s == ".." || strings.Contains(s, "/") {
+	if CheckSegment(s) != nil {
 		panic(fmt.Sprintf("objectkey: invalid key segment %q", s))
 	}
 	return s
+}
+
+// WorkRoot is the root of step workspaces under an output directory:
+// OutputDir/work. A step's workspace is
+// LocalPath(WorkRoot(outputDir), Run(p, run)+step).
+func WorkRoot(outputDir string) string {
+	return filepath.Join(outputDir, "work")
+}
+
+// CacheRoot is the root of staged copies of remote-store objects under an
+// output directory: OutputDir/cache. An object's copy is
+// LocalPath(CacheRoot(outputDir), key).
+func CacheRoot(outputDir string) string {
+	return filepath.Join(outputDir, "cache")
+}
+
+// StepWorkspace is a step's workspace directory under root (a WorkRoot):
+// root/projects/<p>/runs/<run>/<step>.
+func StepWorkspace(root, p, run, step string) string {
+	return LocalPath(root, Run(p, run)+segment(step))
 }

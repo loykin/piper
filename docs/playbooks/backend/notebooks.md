@@ -21,7 +21,7 @@
   report through `Repository.ApplyStatusReport`, which sets only the columns
   the report carries and checks runtime ownership in the same `UPDATE`. It
   never reads the row and writes it back, so what `Manager` wrote meanwhile
-  (`SetRuntime`, a `stopping` status) stays. Volume rows are written one
+  (`SetRuntime`, `MarkStopping`) stays. Volume rows are written one
   column per method (`VolumeRepository.SetStatus`, `SetWorkDir`,
   `SetRuntimeID`); only `SetStatus` changes `status`, so a volume released
   while a start is in flight stays released.
@@ -114,11 +114,13 @@
   `deployed_at` to the latest end instead of inserting another.
   Serving history archives on redeploy and delete only (see
   [serving](serving.md)).
-- If `Driver.Stop` fails, `Manager.Stop` restores the last observed status
-  and reason, because a transport failure says nothing about the workload
-  (`TestManager_Stop_DriverFailureRestoresObservedStatus`). Unlike serving,
-  Stop of a `failed` notebook currently writes `stopping` over `failed`; that
-  is a known gap ([overview](../../architecture/overview.md) A6), not a rule.
+- `Manager.Stop` calls `Driver.Stop` first and writes status only after it
+  succeeds: `Repository.MarkStopping` sets `stopping` only while the row is
+  `provisioning`, `starting` or `running`. If the driver fails, nothing is
+  written (`TestManager_Stop_DriverFailureLeavesStatusUnchanged`). Stop of a
+  `failed` notebook cleans up the runtime and keeps `failed` and its reason,
+  the same rule as serving
+  (`TestManager_Stop_FailedNotebookKeepsFailedAndReason`).
 
 ## Access
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/johannesboyne/gofakes3"
 	"github.com/johannesboyne/gofakes3/backend/s3mem"
+	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/testutil"
 	"github.com/loykin/piper/pkg/pipeline"
@@ -85,7 +85,7 @@ func TestRun_s3_artifact_upload(t *testing.T) {
 	r.Run(context.Background(), task)
 
 	// Verify that the file was uploaded to the store
-	prefix := task.RunID + "/upload-step/result/"
+	prefix := objectkey.Artifact("project-a", task.RunID, "upload-step", "result") + "/"
 	objs, err := store.List(context.Background(), prefix, "")
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +104,7 @@ func TestRun_s3_artifact_input_output(t *testing.T) {
 	// Upload an input file to the store as if a previous step had done so
 	runID := "run-s3-test"
 	err := store.Put(context.Background(),
-		runID+"/prev-step/data/input.txt",
+		objectkey.Artifact("project-a", runID, "prev-step", "data")+"/input.txt",
 		mustReader("hello from previous step\n"),
 		-1,
 	)
@@ -137,7 +137,7 @@ func TestRun_s3_artifact_input_output(t *testing.T) {
 	r.Run(context.Background(), task)
 
 	// Verify that the output was uploaded to the store
-	outPrefix := runID + "/consume-step/out/"
+	outPrefix := objectkey.Artifact("project-a", runID, "consume-step", "out") + "/"
 	objs, err := store.List(context.Background(), outPrefix, "")
 	if err != nil {
 		t.Fatal(err)
@@ -172,9 +172,9 @@ func TestRun_s3_cleansLocalWorkdirAfterRun(t *testing.T) {
 	})
 	r.Run(context.Background(), task)
 
-	stepDir := filepath.Join(outDir, task.RunID, "clean-step")
-	if _, err := os.Stat(stepDir); !os.IsNotExist(err) {
-		t.Errorf("local step dir should be removed after store upload, but still exists: %s", stepDir)
+	dir := stepDir(outDir, task.RunID, "clean-step")
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("local step dir should be removed after store upload, but still exists: %s", dir)
 	}
 }
 
@@ -183,7 +183,7 @@ func TestRun_s3_parallelConsumersUseIsolatedInputDirs(t *testing.T) {
 
 	const runID = "run-parallel-inputs"
 	if err := store.Put(context.Background(),
-		runID+"/prepare/seed/seed.txt",
+		objectkey.Artifact("project-a", runID, "prepare", "seed")+"/seed.txt",
 		mustReader("shared input\n"),
 		-1,
 	); err != nil {

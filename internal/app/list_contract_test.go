@@ -11,7 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/viewer"
 )
 
 // TestListEndpointsNeverReturnNull walks every parameter-free (other than
@@ -26,7 +25,7 @@ func TestListEndpointsNeverReturnNull(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Home mode (as `piper server` runs) so federation directory lists are covered too.
-	engine := p.newRouterWithFederation(nil, viewer.NewManager(p.repos.Viewer, p.store, p.cfg.OutputDir), nil, nil, nil, nil, "home-test").(*gin.Engine)
+	engine := p.newRouterWithFederation(nil, nil, nil, nil, nil, "home-test").(*gin.Engine)
 	checked := 0
 	for _, route := range engine.Routes() {
 		if route.Method != http.MethodGet {

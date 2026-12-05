@@ -13,6 +13,8 @@ import (
 type stateTestRepo struct {
 	service *Service
 	history []*Service
+	// statusWrites lists every status SetStatus wrote, in order.
+	statusWrites []string
 }
 
 func (r *stateTestRepo) Create(_ context.Context, svc *Service) error {
@@ -34,6 +36,7 @@ func (r *stateTestRepo) Upsert(_ context.Context, svc *Service) error {
 	return nil
 }
 func (r *stateTestRepo) SetStatus(_ context.Context, _, name, status, reason string) error {
+	r.statusWrites = append(r.statusWrites, status)
 	if r.service != nil && r.service.Name == name {
 		r.service.Status = status
 		r.service.Reason = reason
@@ -106,25 +109,24 @@ func (d *stateTestDriver) Restart(_ context.Context, _ ModelService, _ ResolvedM
 	return errors.New("not implemented")
 }
 
-func TestManagerStopRestoresObservedStateOnDriverFailure(t *testing.T) {
-	repo := &stateTestRepo{service: &Service{Name: "demo", Status: StatusRunning, RuntimeID: "worker-a"}}
+// Stop calls the driver first and writes status only after it succeeds,
+// so a driver failure leaves the row as it was: no write, nothing restored.
+func TestManagerStopDriverFailureLeavesStatusUnchanged(t *testing.T) {
+	repo := &stateTestRepo{service: &Service{Name: "demo", Status: StatusRunning, Reason: "", RuntimeID: "worker-a"}}
 	stopErr := errors.New("worker unavailable")
 	m := New(repo, &stateTestDriver{stopErr: stopErr})
 
 	if err := m.Stop(context.Background(), "project-a", "demo"); !errors.Is(err, stopErr) {
 		t.Fatalf("Stop() error = %v, want %v", err, stopErr)
 	}
-	if repo.service.Status != StatusRunning {
-		t.Fatalf("status = %q, want %q", repo.service.Status, StatusRunning)
+	if repo.service.Status != StatusRunning || len(repo.statusWrites) != 0 {
+		t.Fatalf("status = %q, writes = %v; want %q and no write", repo.service.Status, repo.statusWrites, StatusRunning)
 	}
 }
 
-// TestManagerStopRecordsStoppedOnSuccess is a regression test for AM: a
-// successful Stop used to leave the service parked at StatusStopping
-// forever — nothing ever advanced it to a real terminal status — so a
-// caller that deletes the service right after Stop (the UI's delete flow)
-// archived "stopping" as history's Final Status, never an actually-terminal
-// state.
+// TestManagerStopRecordsStoppedOnSuccess: a successful Stop writes the
+// terminal "stopped" once, so a caller that deletes the service right after
+// Stop (the UI's delete flow) archives a terminal status in history.
 func TestManagerStopRecordsStoppedOnSuccess(t *testing.T) {
 	repo := &stateTestRepo{service: &Service{Name: "demo", Status: StatusRunning, RuntimeID: "worker-a"}}
 	m := New(repo, &stateTestDriver{})
@@ -132,8 +134,8 @@ func TestManagerStopRecordsStoppedOnSuccess(t *testing.T) {
 	if err := m.Stop(context.Background(), "project-a", "demo"); err != nil {
 		t.Fatalf("Stop() error: %v", err)
 	}
-	if repo.service.Status != StatusStopped {
-		t.Fatalf("status = %q, want %q", repo.service.Status, StatusStopped)
+	if repo.service.Status != StatusStopped || len(repo.statusWrites) != 1 {
+		t.Fatalf("status = %q, writes = %v; want one write of %q", repo.service.Status, repo.statusWrites, StatusStopped)
 	}
 }
 

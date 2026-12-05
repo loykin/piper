@@ -11,7 +11,6 @@ import (
 
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/pkg/pipeline"
-	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/schedule"
 )
 
@@ -31,11 +30,13 @@ func NextScheduleTime(expr string, from time.Time) (time.Time, error) {
 // BackfillSchedule creates runs for every cron tick a schedule would have
 // fired in [from, to), capped at 1000 runs. HTTP-triggered (schedule.Handler's
 // backfill route), not cron-triggered.
-func (m *Manager) BackfillSchedule(ctx context.Context, id string, from, to time.Time) ([]string, error) {
-	projectContext, _ := project.FromContext(ctx)
-	sc, err := m.deps.ScheduleRepo.Get(ctx, projectContext.ID, id)
+func (m *Manager) BackfillSchedule(ctx context.Context, projectID, id string, from, to time.Time) ([]string, error) {
+	sc, err := m.deps.ScheduleRepo.Get(ctx, projectID, id)
 	if err != nil {
 		return nil, err
+	}
+	if sc == nil {
+		return nil, fmt.Errorf("schedule %q not found", id)
 	}
 	if sc.ScheduleType != "cron" {
 		return nil, fmt.Errorf("backfill requires a cron schedule")

@@ -29,6 +29,8 @@ func (r *fakeNotebookRepo) put(nb *notebook.NotebookServer) {
 	r.servers[key(nb.ProjectID, nb.Name)] = nb
 }
 
+func (r *fakeNotebookRepo) MarkStopping(context.Context, string, string) error { return nil }
+
 func (r *fakeNotebookRepo) Create(_ context.Context, nb *notebook.NotebookServer) error {
 	r.put(nb)
 	return nil

@@ -146,6 +146,17 @@ func TestLoaderUnknownKeyIncludesFullPath(t *testing.T) {
 	}
 }
 
+// The owner of a project is fixed when it is created (POST /projects), so
+// there is no config map that assigns or moves owners.
+func TestLoaderRejectsHomeProjects(t *testing.T) {
+	l := NewLoader()
+	l.SetConfigFile(writeConfig(t, "version: 4\nhome:\n  projects:\n    image-training: member-gpu\n"))
+	_, err := l.Load()
+	if err == nil || !strings.Contains(err.Error(), "unknown key home.projects") {
+		t.Fatalf("expected unknown key home.projects, got: %v", err)
+	}
+}
+
 func TestLoaderRejectsVersion3AndRemovedKeys(t *testing.T) {
 	for _, body := range []string{
 		"version: 3\n",

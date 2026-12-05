@@ -55,8 +55,12 @@ This silently "succeeds" (exit 0, nothing written) rather than erroring, so
 it only surfaces later as a missing-file `uploadOutputs` failure — see the
 hint text `pkg/pipeline/worker/agent/runner.go`'s `uploadOutputs` adds to
 that error. `outputs[].path` itself is always relative to the step's own
-output directory (`stepOutputDir`, distinct per step), not the pipeline's
-`OutputDir` root or the previous step's directory.
+output directory (`stepOutputDir`,
+`OutputDir/work/projects/<p>/runs/<run>/<step>`, distinct per step), not the
+pipeline's `OutputDir` root or the previous step's directory. Outputs are
+uploaded to `objectkey.Artifact(p, run, step, name)` and inputs downloaded
+from it; the task's `project_id` names the project, and the agent needs a
+storage URL.
 
 ## Stored pipelines and templates
 
@@ -71,7 +75,7 @@ output directory (`stepOutputDir`, distinct per step), not the pipeline's
   (`pipeline.ErrLocalSourceNeedsTemplate`).
 - A run started from a version records `runs.template_version_id`; its task
   carries `source_snapshot`, the snapshot key derived from the version
-  (`template.SnapshotPrefix`, the only place that builds it) at start,
+  (`objectkey.Snapshot(p, id)`) at start,
   rerun, retry and recovery. The YAML on the run is the version's text
   verbatim. If the version was deleted, rerun and retry answer 400
   `template version <id> no longer exists`, and recovery fails the run.

@@ -14,7 +14,6 @@ import (
 	storemod "github.com/loykin/piper/internal/store"
 	sqlitestore "github.com/loykin/piper/internal/store/sqlite"
 	"github.com/loykin/piper/pkg/auth"
-	"github.com/loykin/piper/pkg/viewer"
 )
 
 // TestOpenAPIMatchesRegisteredRoutes keeps docs/reference/openapi.yaml honest: every
@@ -34,8 +33,7 @@ func TestOpenAPIMatchesRegisteredRoutes(t *testing.T) {
 			return AuthConfig{LoginRoutes: auth.NewHandler(provider, provider, false), Authenticator: provider, Authorizer: provider, UserDirectory: provider, UserManager: provider, ProjectMemberManager: provider}, nil
 		}},
 	})
-	mgr := viewer.NewManager(p.repos.Viewer, p.store, p.cfg.OutputDir)
-	engine := p.newRouterWithFederation(nil, mgr, nil, nil, nil, nil, "home-test").(*gin.Engine)
+	engine := p.newRouterWithFederation(nil, nil, nil, nil, nil, "home-test").(*gin.Engine)
 
 	registered := map[string]bool{}
 	for _, r := range engine.Routes() {

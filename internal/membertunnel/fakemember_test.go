@@ -20,7 +20,7 @@ type fakeMember struct {
 	listExperimentsFn   func(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, req memberclient.ListExperimentsRequest) (memberclient.ListExperimentsResponse, error)
 	queryLogsFn         func(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, req memberclient.QueryLogsRequest) (memberclient.QueryLogsResponse, error)
 	statsCapabilitiesFn func(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef) (statsstore.Capabilities, error)
-	purgeProjectStatsFn func(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef) error
+	deleteProjectFn     func(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef) error
 }
 
 func (f *fakeMember) SubmitRun(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, req memberclient.SubmitRunRequest) (memberclient.SubmitRunResponse, error) {
@@ -88,9 +88,9 @@ func (f *fakeMember) StatsCapabilities(ctx context.Context, auth memberclient.Au
 	return statsstore.Capabilities{TimeRange: true}, nil
 }
 
-func (f *fakeMember) PurgeProjectStats(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef) error {
-	if f.purgeProjectStatsFn != nil {
-		return f.purgeProjectStatsFn(ctx, auth, ref)
+func (f *fakeMember) DeleteProject(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef) error {
+	if f.deleteProjectFn != nil {
+		return f.deleteProjectFn(ctx, auth, ref)
 	}
 	return nil
 }

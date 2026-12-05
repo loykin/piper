@@ -307,7 +307,6 @@ type RunInput struct {
 	Pipeline       *pipeline.Pipeline
 	DAG            *pipeline.DAG
 	RunID          string
-	OutputDir      string
 	Vars           proto.BuiltinVars
 	Params         map[string]any
 	EnvByStep      map[string][]string
@@ -324,7 +323,6 @@ func (q *Queue) newTask(in RunInput, s *pipeline.Step, stepJSON, pipelineJSON []
 		StepName:       s.Name,
 		Step:           stepJSON,
 		Pipeline:       pipelineJSON,
-		OutputDir:      in.OutputDir,
 		CreatedAt:      time.Now(),
 		Vars:           in.Vars,
 		RunParams:      in.Params,

@@ -35,10 +35,10 @@ func (r *notebookVolumeRepo) Create(ctx context.Context, v *notebook.NotebookVol
 	})
 }
 
-func (r *notebookVolumeRepo) Get(ctx context.Context, id string) (*notebook.NotebookVolume, error) {
+func (r *notebookVolumeRepo) Get(ctx context.Context, projectID, id string) (*notebook.NotebookVolume, error) {
 	var v notebook.NotebookVolume
 	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.GetContext(ctx, &v, `SELECT `+volumeCols+` FROM notebook_volumes WHERE id=?`, id)
+		return db.GetContext(ctx, &v, `SELECT `+volumeCols+` FROM notebook_volumes WHERE project_id=? AND id=?`, projectID, id)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -74,27 +74,27 @@ func (r *notebookVolumeRepo) Count(ctx context.Context, projectID string) (int, 
 	return count, err
 }
 
-func (r *notebookVolumeRepo) SetStatus(ctx context.Context, id, status string) error {
+func (r *notebookVolumeRepo) SetStatus(ctx context.Context, projectID, id, status string) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		_, err := db.ExecContext(ctx,
-			`UPDATE notebook_volumes SET status=?, updated_at=? WHERE id=?`, status, time.Now(), id)
+			`UPDATE notebook_volumes SET status=?, updated_at=? WHERE project_id=? AND id=?`, status, time.Now(), projectID, id)
 		return err
 	})
 }
 
-func (r *notebookVolumeRepo) SetWorkDir(ctx context.Context, id, workDir string) error {
-	return r.setColumn(ctx, id, "work_dir", workDir)
+func (r *notebookVolumeRepo) SetWorkDir(ctx context.Context, projectID, id, workDir string) error {
+	return r.setColumn(ctx, projectID, id, "work_dir", workDir)
 }
 
-func (r *notebookVolumeRepo) SetRuntimeID(ctx context.Context, id, runtimeID string) error {
-	return r.setColumn(ctx, id, "runtime_id", runtimeID)
+func (r *notebookVolumeRepo) SetRuntimeID(ctx context.Context, projectID, id, runtimeID string) error {
+	return r.setColumn(ctx, projectID, id, "runtime_id", runtimeID)
 }
 
 // setColumn writes one column of a volume row; col is a constant chosen by
 // the caller, never input.
-func (r *notebookVolumeRepo) setColumn(ctx context.Context, id, col string, v any) error {
+func (r *notebookVolumeRepo) setColumn(ctx context.Context, projectID, id, col string, v any) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		res, err := db.ExecContext(ctx, `UPDATE notebook_volumes SET `+col+`=?, updated_at=? WHERE id=?`, v, time.Now(), id)
+		res, err := db.ExecContext(ctx, `UPDATE notebook_volumes SET `+col+`=?, updated_at=? WHERE project_id=? AND id=?`, v, time.Now(), projectID, id)
 		if err != nil {
 			return err
 		}
@@ -109,9 +109,9 @@ func (r *notebookVolumeRepo) setColumn(ctx context.Context, id, col string, v an
 	})
 }
 
-func (r *notebookVolumeRepo) Delete(ctx context.Context, id string) error {
+func (r *notebookVolumeRepo) Delete(ctx context.Context, projectID, id string) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		_, err := db.ExecContext(ctx, `DELETE FROM notebook_volumes WHERE id=?`, id)
+		_, err := db.ExecContext(ctx, `DELETE FROM notebook_volumes WHERE project_id=? AND id=?`, projectID, id)
 		return err
 	})
 }

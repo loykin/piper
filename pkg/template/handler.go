@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/memberclient"
+	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/pkg/notebook"
 	"github.com/loykin/piper/pkg/pipeline"
 	"github.com/loykin/piper/pkg/project"
@@ -30,13 +31,7 @@ type HandlerDeps struct {
 	Volumes   notebook.VolumeRepository
 	Notebooks notebook.Repository
 	Schedules schedule.Repository
-	Store     storage.Store // nil when object storage is not configured
-	// StorageIdentity is the non-secret storage-identity (storageIdentity()
-	// in piper's settings.go) live at construction time. New template
-	// versions are stamped with it at submit time so a later storage-backend
-	// migration can be told apart from data loss when a snapshot is used
-	// again (see Template.StorageBackend).
-	StorageIdentity string
+	Store     storage.Store
 	// Workspace reads a notebook volume's live workspace files, for
 	// snapshotting local-source pipeline steps into object storage.
 	Workspace notebook.WorkspaceReader
@@ -117,41 +112,46 @@ func (h *Handler) submit(c *gin.Context) {
 		return
 	}
 
+	// The write order is the commit rule: allocate the version, upload the
+	// snapshot, then create the row. The row is the commit point; a failure
+	// before it leaves at most unreferenced objects under the project's
+	// snapshot prefix, which project delete removes.
+	version := pl.Metadata.Version
+	if version == 0 {
+		version, err = h.deps.Templates.NextVersion(c.Request.Context(), projectContext.ID, pl.Metadata.Name)
+		if err != nil {
+			httpx.InternalError(c, err)
+			return
+		}
+	} else {
+		exists, err := h.deps.Templates.VersionExists(c.Request.Context(), projectContext.ID, pl.Metadata.Name, version)
+		if err != nil {
+			httpx.InternalError(c, err)
+			return
+		}
+		if exists {
+			c.JSON(http.StatusConflict, gin.H{"error": fmt.Sprintf("pipeline template %q version %d already exists", pl.Metadata.Name, version)})
+			return
+		}
+	}
+
 	// Steps that read source: local run from a snapshot of the volume's
 	// files, taken now. A pipeline without them has no snapshot.
 	snapshotID := ""
 	if pipeline.UsesSnapshot(pl) {
-		if h.deps.Store == nil {
-			c.JSON(http.StatusConflict, gin.H{"error": "object storage is not configured; cannot snapshot local source files"})
-			return
-		}
 		if req.VolumeID == "" {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "volume_id is required when pipeline has local source steps"})
 			return
 		}
 
-		vol, err := h.deps.Volumes.Get(c.Request.Context(), req.VolumeID)
-		// Volumes are looked up by id alone; another project's volume must
-		// read as missing, or its files would be snapshotted into this one.
-		if httpx.LookupFailed(c, err, vol != nil && vol.ProjectID == projectContext.ID, "volume not found") {
+		vol, err := h.deps.Volumes.Get(c.Request.Context(), projectContext.ID, req.VolumeID)
+		if httpx.LookupFailed(c, err, vol != nil, "volume not found") {
 			return
 		}
 
 		snapshotID = uuid.New().String()
-		if err := h.uploadSnapshot(c.Request.Context(), snapshotID, vol, snapshotPaths(pl)); err != nil {
-			h.deleteSnapshot(c.Request.Context(), snapshotID)
+		if err := h.uploadSnapshot(c.Request.Context(), projectContext.ID, snapshotID, vol, snapshotPaths(pl)); err != nil {
 			httpx.InternalError(c, err, "snapshot upload failed")
-			return
-		}
-	}
-
-	// Determine version: explicit in YAML takes precedence, otherwise auto-assign.
-	version := pl.Metadata.Version
-	if version == 0 {
-		var err error
-		version, err = h.deps.Templates.NextVersion(c.Request.Context(), projectContext.ID, pl.Metadata.Name)
-		if err != nil {
-			httpx.InternalError(c, err)
 			return
 		}
 	}
@@ -169,22 +169,18 @@ func (h *Handler) submit(c *gin.Context) {
 	}
 
 	t := &Template{
-		ProjectID:      projectContext.ID,
-		ID:             uuid.New().String(),
-		Name:           pl.Metadata.Name,
-		Version:        version,
-		Description:    pl.Metadata.Description,
-		Tags:           pl.Metadata.Tags,
-		YAML:           string(versionedYAML),
-		SnapshotID:     snapshotID,
-		VolumeID:       req.VolumeID,
-		CreatedAt:      time.Now().UTC(),
-		StorageBackend: h.deps.StorageIdentity,
+		ProjectID:   projectContext.ID,
+		ID:          uuid.New().String(),
+		Name:        pl.Metadata.Name,
+		Version:     version,
+		Description: pl.Metadata.Description,
+		Tags:        pl.Metadata.Tags,
+		YAML:        string(versionedYAML),
+		SnapshotID:  snapshotID,
+		VolumeID:    req.VolumeID,
+		CreatedAt:   time.Now().UTC(),
 	}
 	if err := h.deps.Templates.Create(c.Request.Context(), t); err != nil {
-		if snapshotID != "" {
-			h.deleteSnapshot(c.Request.Context(), snapshotID)
-		}
 		if errors.Is(err, ErrVersionExists) {
 			c.JSON(http.StatusConflict, gin.H{"error": "concurrent submit conflict, please retry"})
 			return
@@ -247,8 +243,8 @@ func (h *Handler) delete(c *gin.Context) {
 
 	// Snapshot files go only after the row is gone, so a failed delete never
 	// leaves a version whose snapshot has been removed (best-effort).
-	if h.deps.Store != nil && t.SnapshotID != "" {
-		h.deleteSnapshot(c.Request.Context(), t.SnapshotID)
+	if t.SnapshotID != "" {
+		h.deleteSnapshot(c.Request.Context(), projectContext.ID, t.SnapshotID)
 	}
 
 	c.Status(http.StatusNoContent)
@@ -453,30 +449,15 @@ func snapshotPaths(pl *pipeline.Pipeline) []string {
 	return paths
 }
 
-// SnapshotPrefix is the storage key prefix of a template snapshot. It is the
-// one place that builds the key: the handler writes and deletes under it,
-// project cleanup deletes it, and runs read it (proto.Task.SourceSnapshot).
-func SnapshotPrefix(snapshotID string) string {
-	return "snapshots/" + snapshotID + "/"
-}
-
 // deleteSnapshot removes a snapshot's objects (best-effort).
-func (h *Handler) deleteSnapshot(ctx context.Context, snapshotID string) {
-	objs, _ := h.deps.Store.List(ctx, SnapshotPrefix(snapshotID), "")
-	if len(objs) == 0 {
-		return
-	}
-	keys := make([]string, len(objs))
-	for i, o := range objs {
-		keys[i] = o.Key
-	}
-	_ = h.deps.Store.Delete(ctx, keys...)
+func (h *Handler) deleteSnapshot(ctx context.Context, projectID, snapshotID string) {
+	_ = storage.DeletePrefix(ctx, h.deps.Store, objectkey.Snapshot(projectID, snapshotID))
 }
 
 // uploadSnapshot copies local source files/directories into object storage under the snapshot prefix.
-// Files are stored at SnapshotPrefix(id)+rel; directories are walked and stored preserving structure.
-func (h *Handler) uploadSnapshot(ctx context.Context, snapshotID string, vol *notebook.NotebookVolume, paths []string) error {
-	prefix := strings.TrimSuffix(SnapshotPrefix(snapshotID), "/")
+// Files are stored at objectkey.Snapshot(p, id)+rel; directories are walked and stored preserving structure.
+func (h *Handler) uploadSnapshot(ctx context.Context, projectID, snapshotID string, vol *notebook.NotebookVolume, paths []string) error {
+	prefix := strings.TrimSuffix(objectkey.Snapshot(projectID, snapshotID), "/")
 	for _, rel := range paths {
 		rel = filepath.ToSlash(strings.TrimSpace(rel))
 		rel = strings.TrimSuffix(rel, "/")

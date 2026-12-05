@@ -150,7 +150,11 @@ func (m *Manager) Validate(svc ModelService) error {
 	return nil
 }
 
-// Stop terminates a running service.
+// Stop terminates a running service. The driver goes first and the status
+// is written only after it succeeds, so a driver failure leaves the row as
+// it was. A failed service is already terminal: Stop cleans up whatever
+// runtime object is left and keeps "failed" and its reason (adversarial QA
+// 2026-11-18 F13).
 func (m *Manager) Stop(ctx context.Context, projectID, name string) error {
 	if projectID == "" {
 		return fmt.Errorf("serving: project ID is required")
@@ -162,33 +166,15 @@ func (m *Manager) Stop(ctx context.Context, projectID, name string) error {
 	if svc == nil {
 		return fmt.Errorf("service %q not found", name)
 	}
-
-	if svc.Status == StatusStopped || svc.Status == StatusStopping {
+	if svc.Status == StatusStopped {
 		return nil
-	}
-	// A failed service is already terminal: clean up whatever runtime object
-	// is left, but keep "failed" and its reason. Overwriting them with
-	// "stopped" made Delete archive a deployment that never came up as an
-	// ordinary stop (adversarial QA 2026-11-18 F13).
-	if svc.Status == StatusFailed {
-		if err := m.driver.Stop(ctx, svc); err != nil {
-			return fmt.Errorf("stop service: %w", err)
-		}
-		return nil
-	}
-	if err := m.repo.SetStatus(ctx, projectID, name, StatusStopping, ""); err != nil {
-		return fmt.Errorf("set service stopping: %w", err)
 	}
 	if err := m.driver.Stop(ctx, svc); err != nil {
-		if restoreErr := m.repo.SetStatus(ctx, projectID, name, svc.Status, svc.Reason); restoreErr != nil {
-			return fmt.Errorf("stop service: %v; restore status: %w", err, restoreErr)
-		}
 		return fmt.Errorf("stop service: %w", err)
 	}
-	// Record the real terminal outcome. Left at StatusStopping, a caller
-	// that immediately deletes the service right after Stop (the UI's
-	// delete flow) would archive "stopping" as the history's Final
-	// Status forever — never actually terminal.
+	if svc.Status == StatusFailed {
+		return nil
+	}
 	if err := m.repo.SetStatus(ctx, projectID, name, StatusStopped, ""); err != nil {
 		return fmt.Errorf("stop service: mark stopped: %w", err)
 	}
@@ -207,7 +193,7 @@ func (m *Manager) Delete(ctx context.Context, projectID, name string) error {
 	if svc == nil {
 		return fmt.Errorf("%w: service %q", ErrNotFound, name)
 	}
-	if svc.Status != StatusStopped && svc.Status != StatusStopping {
+	if svc.Status != StatusStopped {
 		if err := m.Stop(ctx, projectID, name); err != nil {
 			return fmt.Errorf("serving: stop before delete: %w", err)
 		}

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/artifact"
-	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/pkg/pipeline/run"
@@ -41,9 +40,9 @@ func newFixture(t *testing.T, st storage.Store) fixture {
 	return fixture{repos: repos, store: st}
 }
 
-func (f fixture) run(t *testing.T, projectID, id, backend string) {
+func (f fixture) run(t *testing.T, projectID, id string) {
 	t.Helper()
-	if err := f.repos.Run.Create(context.Background(), &run.Run{ID: id, ProjectID: projectID, PipelineName: "train", Status: run.StatusSuccess, StartedAt: time.Now().UTC(), PipelineYAML: "x", ParamsJSON: "{}", StorageBackend: backend}); err != nil {
+	if err := f.repos.Run.Create(context.Background(), &run.Run{ID: id, ProjectID: projectID, PipelineName: "train", Status: run.StatusSuccess, StartedAt: time.Now().UTC(), PipelineYAML: "x", ParamsJSON: "{}"}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -56,7 +55,7 @@ func (f fixture) put(t *testing.T, key, content string) {
 }
 
 func (f fixture) resolver(outputDir string) *artifact.Resolver {
-	return artifact.NewResolver(f.repos.Run, f.repos.Upload, f.store, outputDir, "file")
+	return artifact.NewResolver(f.repos.Run, f.repos.Upload, f.store, outputDir)
 }
 
 func fromArtifact(runRef string) serving.ModelRef {
@@ -65,12 +64,12 @@ func fromArtifact(runRef string) serving.ModelRef {
 
 func TestResolveArtifactLatestAndExplicit(t *testing.T) {
 	f := newFixture(t, storage.NewMemStore())
-	f.run(t, "proj-a", "run-1", "")
-	f.put(t, "run-1/fit/model/weights.bin", "w")
+	f.run(t, "proj-a", "run-1")
+	f.put(t, objectkey.Artifact("proj-a", "run-1", "fit", "model")+"/weights.bin", "w")
 	r := f.resolver(t.TempDir())
 	for _, ref := range []string{"latest", "", "run-1"} {
 		m, err := r.Resolve(context.Background(), "proj-a", fromArtifact(ref))
-		if err != nil || m.RunID != "run-1" || m.Key != "run-1/fit/model" {
+		if err != nil || m.RunID != "run-1" || m.Key != objectkey.Artifact("proj-a", "run-1", "fit", "model") {
 			t.Fatalf("Resolve(run=%q) = %+v, %v", ref, m, err)
 		}
 	}
@@ -80,8 +79,11 @@ func TestResolveArtifactLatestAndExplicit(t *testing.T) {
 // objects exist.
 func TestResolveArtifactOfAnotherProjectIsNotFound(t *testing.T) {
 	f := newFixture(t, storage.NewMemStore())
-	f.run(t, "proj-b", "run-b", "")
-	f.put(t, "run-b/fit/model/weights.bin", "w")
+	f.run(t, "proj-b", "run-b")
+	f.put(t, objectkey.Artifact("proj-b", "run-b", "fit", "model")+"/weights.bin", "w")
+	// Even an object at proj-a's key for run-b is not enough: the run row
+	// must be in proj-a.
+	f.put(t, objectkey.Artifact("proj-a", "run-b", "fit", "model")+"/weights.bin", "w")
 	_, err := f.resolver(t.TempDir()).Resolve(context.Background(), "proj-a", fromArtifact("run-b"))
 	if !errors.Is(err, serving.ErrModelNotFound) || err.Error() != "model train/fit/model of run run-b not found" {
 		t.Fatalf("Resolve = %v, want ErrModelNotFound with the run message", err)
@@ -92,8 +94,8 @@ func TestResolveArtifactOfAnotherProjectIsNotFound(t *testing.T) {
 // that merely starts with the artifact name does not count.
 func TestResolveArtifactWithoutObjectsIsNotFound(t *testing.T) {
 	f := newFixture(t, storage.NewMemStore())
-	f.run(t, "proj-a", "run-1", "")
-	f.put(t, "run-1/fit/model-v2/weights.bin", "w")
+	f.run(t, "proj-a", "run-1")
+	f.put(t, objectkey.Artifact("proj-a", "run-1", "fit", "model-v2")+"/weights.bin", "w")
 	r := f.resolver(t.TempDir())
 	_, err := r.Resolve(context.Background(), "proj-a", fromArtifact("run-1"))
 	if !errors.Is(err, serving.ErrModelNotFound) || err.Error() != "model train/fit/model of run run-1 not found" {
@@ -105,13 +107,15 @@ func TestResolveArtifactWithoutObjectsIsNotFound(t *testing.T) {
 	}
 }
 
-func TestResolveArtifactRefusesAnotherStorageBackend(t *testing.T) {
+// A from_artifact step or artifact that is not one path-safe name is
+// refused before a key is built.
+func TestResolveArtifactRejectsUnsafeNames(t *testing.T) {
 	f := newFixture(t, storage.NewMemStore())
-	f.run(t, "proj-a", "run-1", "s3:old-bucket")
-	f.put(t, "run-1/fit/model/weights.bin", "w")
-	_, err := f.resolver(t.TempDir()).Resolve(context.Background(), "proj-a", fromArtifact("run-1"))
-	if !errors.Is(err, memberclient.ErrStorageBackendMismatch) {
-		t.Fatalf("Resolve = %v, want ErrStorageBackendMismatch", err)
+	f.run(t, "proj-a", "run-1")
+	for _, ref := range []*serving.ArtifactRef{{Pipeline: "train", Step: "..", Artifact: "model"}, {Pipeline: "train", Step: "fit", Artifact: "a/b"}} {
+		if _, err := f.resolver(t.TempDir()).Resolve(context.Background(), "proj-a", serving.ModelRef{FromArtifact: ref}); err == nil {
+			t.Errorf("Resolve(%+v) = nil error", ref)
+		}
 	}
 }
 
@@ -154,19 +158,20 @@ func TestLocalPathStagesRemoteStoreOnce(t *testing.T) {
 	outputDir := t.TempDir()
 	ms := storage.NewMemStore()
 	f := newFixture(t, ms)
-	f.put(t, "run-1/fit/model/weights.bin", "remote")
+	key := objectkey.Artifact("proj-a", "run-1", "fit", "model")
+	f.put(t, key+"/weights.bin", "remote")
 	r := f.resolver(outputDir)
-	path, err := r.LocalPath(context.Background(), artifact.Model{RunID: "run-1", Key: "run-1/fit/model"})
+	path, err := r.LocalPath(context.Background(), artifact.Model{RunID: "run-1", Key: key})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(outputDir, artifact.CacheDirName, "run-1", "fit", "model"); path != want {
+	if want := filepath.Join(outputDir, "cache", "projects", "proj-a", "runs", "run-1", "fit", "model"); path != want {
 		t.Fatalf("LocalPath = %q, want %q", path, want)
 	}
-	if err := ms.Delete(context.Background(), "run-1/fit/model/weights.bin"); err != nil {
+	if err := ms.Delete(context.Background(), key+"/weights.bin"); err != nil {
 		t.Fatal(err)
 	}
-	again, err := r.LocalPath(context.Background(), artifact.Model{RunID: "run-1", Key: "run-1/fit/model"})
+	again, err := r.LocalPath(context.Background(), artifact.Model{RunID: "run-1", Key: key})
 	if err != nil {
 		t.Fatal(err)
 	}

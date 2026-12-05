@@ -35,13 +35,6 @@ func (r *memoryRepo) List(context.Context) ([]*Project, error) {
 	return out, nil
 }
 
-func (r *memoryRepo) SetOwner(_ context.Context, id, memberID string) error {
-	if p := r.projects[id]; p != nil {
-		p.OwnerMemberID = memberID
-	}
-	return nil
-}
-
 func (r *memoryRepo) Delete(_ context.Context, id string) error {
 	delete(r.projects, id)
 	return nil

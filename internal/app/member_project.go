@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/runlifecycle"
 	"github.com/loykin/piper/pkg/alerting"
 	"github.com/loykin/piper/pkg/credential"
@@ -19,8 +20,6 @@ import (
 	"github.com/loykin/piper/pkg/serving"
 	"github.com/loykin/piper/pkg/template"
 	"github.com/loykin/piper/pkg/viewer"
-	viewerhtml "github.com/loykin/piper/pkg/viewer/driver/html"
-	viewertb "github.com/loykin/piper/pkg/viewer/driver/tensorboard"
 )
 
 // newMemberProjectRouter is reachable only through the authenticated Member
@@ -39,13 +38,10 @@ func (p *App) newMemberProjectRouter() http.Handler {
 		if len(parts) == 2 {
 			rest = parts[1]
 		}
-		(&piperArtifacts{p: p}).ServeDownload(c.Writer, c.Request, c.Param("id"), step, rest)
+		projectContext, _ := project.FromContext(c.Request.Context())
+		(&localMemberClient{p: p}).ServeArtifact(c.Request.Context(), memberclient.AuthContext{Role: projectContext.Role}, project.LocalRef(projectContext.ID), c.Writer, c.Request, c.Param("id"), step, rest)
 	})
-	viewerMgr := viewer.NewManager(p.repos.Viewer, p.store, p.cfg.OutputDir)
-	viewerMgr.SetStorageDiagnostics(p.runStorageBackend, p.storageIdentity)
-	viewerMgr.RegisterDriver(viewertb.New())
-	viewerMgr.RegisterDriver(viewerhtml.New())
-	handlers := p.registerMemberProjectRoutes(projectAPI, viewerMgr, func(ctx context.Context, templateVersionID string, params map[string]any) (string, error) {
+	handlers := p.registerMemberProjectRoutes(projectAPI, func(ctx context.Context, templateVersionID string, params map[string]any) (string, error) {
 		return p.runs.StartRunFromAPI(ctx, runlifecycle.RunRequest{TemplateVersionID: templateVersionID, Params: params})
 	}, func(ctx context.Context, templateVersionID, experiment string, trials []map[string]any) ([]string, error) {
 		projectContext, _ := project.FromContext(ctx)
@@ -80,7 +76,7 @@ type memberProjectHandlers struct {
 //
 // startRun and startSweep start runs of a template version; the Home routes
 // them through the Member client, a remote Member calls its run lifecycle.
-func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup, viewerMgr *viewer.Manager, startRun func(ctx context.Context, templateVersionID string, params map[string]any) (string, error), startSweep func(ctx context.Context, templateVersionID, experiment string, trials []map[string]any) ([]string, error)) memberProjectHandlers {
+func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup, startRun func(ctx context.Context, templateVersionID string, params map[string]any) (string, error), startSweep func(ctx context.Context, templateVersionID, experiment string, trials []map[string]any) ([]string, error)) memberProjectHandlers {
 	credential.NewHandler(p.credentials).RegisterRoutes(projectAPI)
 	alerting.NewHandler(p.alerts).RegisterRoutes(projectAPI)
 
@@ -135,7 +131,7 @@ func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup, viewerMgr
 		p.notebookMCP.RegisterRoutes(projectAPI)
 	}
 
-	viewerHandler := viewer.NewHandler(viewerMgr, p.repos.Viewer)
+	viewerHandler := viewer.NewHandler(p.viewers, p.repos.Viewer)
 	viewerHandler.RegisterRoutes(projectAPI)
 
 	mlflow.NewHandler(mlflow.HandlerDeps{
@@ -143,18 +139,18 @@ func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup, viewerMgr
 		Outbox:            p.repos.Outbox,
 		Clients:           p.mlflowClients,
 		Credentials:       p.credentials,
+		Runs:              p.repos.Run,
 		DispatcherEnabled: p.cfg.Integrations.Mlflow.Enabled,
 	}).RegisterRoutes(projectAPI)
 
 	template.NewHandler(template.HandlerDeps{
-		Templates:       p.repos.PipelineTemplate,
-		Volumes:         p.repos.NotebookVolume,
-		Notebooks:       p.repos.Notebook,
-		Schedules:       p.repos.Schedule,
-		Store:           p.store,
-		StorageIdentity: p.storageIdentity,
-		Workspace:       p.nbWorkspace,
-		Sched:           p.scheduler,
+		Templates: p.repos.PipelineTemplate,
+		Volumes:   p.repos.NotebookVolume,
+		Notebooks: p.repos.Notebook,
+		Schedules: p.repos.Schedule,
+		Store:     p.store,
+		Workspace: p.nbWorkspace,
+		Sched:     p.scheduler,
 		Parse: func(yaml []byte) (*pipeline.Pipeline, error) {
 			return p.Parse(yaml)
 		},

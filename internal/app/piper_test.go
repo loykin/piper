@@ -17,6 +17,7 @@ import (
 	iagent "github.com/loykin/piper/internal/agent"
 	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/memberclient"
+	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/queue"
 	"github.com/loykin/piper/internal/runlifecycle"
 	"github.com/loykin/piper/pkg/credential"
@@ -115,7 +116,7 @@ func TestExternalStatsBackendReceivesRuntimeWritesThroughDurableIngress(t *testi
 	}))
 	defer server.Close()
 	backendURL := strings.Replace(server.URL, "http://", "elasticsearch://", 1) + "/piper"
-	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Storage: StorageConfig{Disabled: true}, Runtime: RuntimeConfig{Type: RuntimeBaremetal}, Stats: StatsConfig{Spool: StatsSpoolConfig{MaxBytes: 1 << 20}, Logs: StatsBackendConfig{URL: backendURL, ManageRetention: false}, Metrics: StatsBackendConfig{ManageRetention: false}}})
+	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}, Stats: StatsConfig{Spool: StatsSpoolConfig{MaxBytes: 1 << 20}, Logs: StatsBackendConfig{URL: backendURL, ManageRetention: false}, Metrics: StatsBackendConfig{ManageRetention: false}}})
 	secret := "ghp_abcdefghijklmnopqrstuvwxyz123456"
 	push := localLogPushClient{stats: p.stats}
 	if err := push.SendPush(iagent.MethodLogAppend, logsink.LogBatch{ProjectID: "default", RunID: "run", StepName: "step", Lines: []logsink.LogLine{{Ts: time.Now().UTC(), Stream: "stdout", Text: "token=" + secret}}}); err != nil {
@@ -141,7 +142,7 @@ func TestExternalStatsBackendReceivesRuntimeWritesThroughDurableIngress(t *testi
 // stats.Health() instead.
 func TestStatsBackendMissingCredentialDegradesInsteadOfBlockingStartup(t *testing.T) {
 	p := newTestPiper(t, Config{
-		OutputDir: t.TempDir(), Storage: StorageConfig{Disabled: true}, Runtime: RuntimeConfig{Type: RuntimeBaremetal},
+		OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal},
 		Stats: StatsConfig{
 			Spool: StatsSpoolConfig{MaxBytes: 1 << 20},
 			Logs:  StatsBackendConfig{URL: "elasticsearch://unreachable.invalid/piper", CredentialRef: "missing-cred"},
@@ -169,7 +170,7 @@ func TestStatsBackendMissingCredentialDegradesInsteadOfBlockingStartup(t *testin
 
 func TestTemplateRunUsesConfiguredMemberRouting(t *testing.T) {
 	const projectID = "remote-project"
-	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Storage: StorageConfig{Disabled: true}, Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
+	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
 	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: "Remote Project", OwnerMemberID: "member-1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +186,7 @@ func TestTemplateRunUsesConfiguredMemberRouting(t *testing.T) {
 	refFor := func(id string) project.ProjectRef {
 		return project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: id}
 	}
-	router := p.newRouterWithMember(nil, nil, member, refFor)
+	router := p.newRouterWithMember(nil, member, refFor)
 	req := httptest.NewRequest(http.MethodPost, "/api/projects/"+projectID+"/pipeline-templates/"+tpl.ID+"/run", strings.NewReader(`{"params":{"lr":0.1}}`))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -203,7 +204,7 @@ func TestTemplateRunUsesConfiguredMemberRouting(t *testing.T) {
 }
 
 func TestLocalMemberSubmitRunIsDurablyIdempotent(t *testing.T) {
-	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Storage: StorageConfig{Disabled: true}, Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
+	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
 	member := NewLocalMemberClient(p)
 	scheduledAt := time.Now().UTC().Add(time.Hour)
 	yaml := "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: idempotent\nspec:\n  steps:\n  - name: proof\n    run:\n      command: [\"echo\", \"ok\"]\n"
@@ -287,13 +288,14 @@ func TestRunPipeline_localArtifactPathIncludesRunID(t *testing.T) {
 		t.Fatalf("pipeline failed: %+v", res.Steps["train"])
 	}
 
-	// artifact must be under outputDir/<runID>/train/result.txt
-	matches, err := filepath.Glob(filepath.Join(outputDir, "*/train/result.txt"))
+	// The step workspace is OutputDir/work/projects/<p>/runs/<runID>/train.
+	pattern := filepath.Join(objectkey.WorkRoot(outputDir), "projects", "*", "runs", "*", "train", "result.txt")
+	matches, err := filepath.Glob(pattern)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(matches) == 0 {
-		t.Fatalf("expected artifact under %s/*/train/result.txt but found none", outputDir)
+		t.Fatalf("expected artifact matching %s but found none", pattern)
 	}
 
 	// old flat layout must not exist
@@ -457,7 +459,6 @@ func TestAlertRuleAPIUsesProjectNotificationCredentials(t *testing.T) {
 func TestHandlerExposesArtifactStoreSettings(t *testing.T) {
 	p := newTestPiper(t, Config{
 		OutputDir: t.TempDir(),
-		Storage:   StorageConfig{Disabled: true},
 	})
 	router := p.Handler(nil)
 
@@ -470,14 +471,14 @@ func TestHandlerExposesArtifactStoreSettings(t *testing.T) {
 	}
 	var out struct {
 		ArtifactStore struct {
-			Status string `json:"status"`
+			Backend string `json:"backend"`
 		} `json:"artifact_store"`
 	}
 	if err := json.NewDecoder(rec.Body).Decode(&out); err != nil {
 		t.Fatal(err)
 	}
-	if out.ArtifactStore.Status != "disabled" {
-		t.Fatalf("artifact_store.status = %q, want disabled", out.ArtifactStore.Status)
+	if out.ArtifactStore.Backend != "file" {
+		t.Fatalf("artifact_store.backend = %q, want file", out.ArtifactStore.Backend)
 	}
 }
 
@@ -520,24 +521,21 @@ func TestStorageSettingsGetIsReadOnlyDiagnostic(t *testing.T) {
 		t.Fatalf("GET status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
 	var out struct {
-		Config struct {
-			Disabled bool `json:"disabled"`
-		} `json:"config"`
 		Effective struct {
-			Status string `json:"status"`
+			Backend string `json:"backend"`
 		} `json:"effective"`
 	}
 	if err := json.NewDecoder(rec.Body).Decode(&out); err != nil {
 		t.Fatal(err)
 	}
-	if out.Effective.Status == "" {
-		t.Fatal("effective.status is empty, want the runtime's current artifact-store status")
+	if out.Effective.Backend != "file" {
+		t.Fatalf("effective.backend = %q, want file (the built-in store)", out.Effective.Backend)
 	}
 }
 
 func TestLegacyWorkerPollingMutationRoutesAreNotMounted(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
-	router := p.newRouter(nil, nil).(*gin.Engine)
+	router := p.newRouter(nil).(*gin.Engine)
 	for _, route := range []struct {
 		method string
 		path   string
@@ -701,8 +699,7 @@ func TestBackfillScheduleCreatesRunsForCronRange(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ctx := project.WithContext(context.Background(), project.Context{ID: projectID})
-	runIDs, err := p.BackfillSchedule(ctx, sc.ID, from, to)
+	runIDs, err := p.BackfillSchedule(context.Background(), projectID, sc.ID, from, to)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -909,7 +906,7 @@ func TestAuth_ContextInjectedToDownstreamHooks(t *testing.T) {
 			},
 		},
 	})
-	router := p.newRouter(nil, nil)
+	router := p.newRouter(nil)
 	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: "test", Name: "Test"}); err != nil {
 		t.Fatal(err)
 	}
@@ -933,7 +930,7 @@ func TestAuth_RejectsOnError(t *testing.T) {
 			Authorizer: &testSecurityProvider{},
 		},
 	})
-	router := p.newRouter(nil, nil)
+	router := p.newRouter(nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/projects", nil)
 	rec := httptest.NewRecorder()
@@ -1282,7 +1279,7 @@ func TestRecoverInterruptedRunsSkipsTrackedRun(t *testing.T) {
 	// an embedded worker with no configured capacity — this test only cares
 	// that the run lands in Queue.runs, not that it actually executes.
 	p.queue.SetBackend(nil)
-	p.queue.Add(ctx, queue.RunInput{ProjectID: projectID, Pipeline: pl, DAG: dag, RunID: runID, OutputDir: t.TempDir()})
+	p.queue.Add(ctx, queue.RunInput{ProjectID: projectID, Pipeline: pl, DAG: dag, RunID: runID})
 
 	if !p.queue.IsTracking(runID) {
 		t.Fatal("precondition failed: run should be tracked in memory after Add")
@@ -1318,7 +1315,7 @@ func TestAuthCapabilitiesControlRouteRegistration(t *testing.T) {
 			UserDirectory: testUserDirectory{},
 		},
 	})
-	router := p.newRouter(nil, nil).(*gin.Engine)
+	router := p.newRouter(nil).(*gin.Engine)
 
 	if !hasRoute(router, http.MethodGet, "/api/capabilities") {
 		t.Fatal("capabilities route was not registered")
@@ -1497,24 +1494,5 @@ func TestNewEnsuresDefaultProject(t *testing.T) {
 	}
 	if defaultProject.Name != "Default" {
 		t.Fatalf("default project name = %q, want Default", defaultProject.Name)
-	}
-}
-
-// TestArtifactPath_LocalMatchesDistributed verifies that the local (embedded) and
-// distributed (runner) execution paths write artifacts to the same directory structure:
-// {outputDir}/{runID}/{stepName}
-func TestArtifactPath_LocalMatchesDistributed(t *testing.T) {
-	outputBase := t.TempDir()
-	runID := "run-abc123"
-	stepName := "train"
-
-	// piper.go: outputDir = Join(outputBase, runID), stepOutputDir = Join(outputDir, stepName)
-	localPath := filepath.Join(outputBase, runID, stepName)
-
-	// runner.go: stepOutputDir = Join(cfg.OutputDir, task.RunID, step.Name)
-	runnerPath := filepath.Join(outputBase, runID, stepName)
-
-	if localPath != runnerPath {
-		t.Errorf("path mismatch: local=%q runner=%q", localPath, runnerPath)
 	}
 }

@@ -71,8 +71,7 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   step image running as a non-root user (jovyan, uid 1000) works on a Linux
   daemon, where a bind mount keeps host ownership and a server-owned
   directory is not writable by the image user — Docker Desktop hides this.
-  Outputs leave only through the artifact store, as with k8s's emptyDir;
-  with `storage.disabled` a docker step's outputs are not kept on the host.
+  Outputs leave only through the artifact store, as with k8s's emptyDir.
   The docker notebook driver, which must bind-mount the work dir, makes it
   0777 instead and starts the server under `umask 0000`: files the notebook
   creates there are owned by the image user, and without the umask the

@@ -239,10 +239,6 @@ type StorageConfig struct {
 	// When empty, falls back to the built-in file server.
 	URL string `yaml:"url" mapstructure:"url" json:"url"`
 
-	// Disabled turns off the artifact store entirely.
-	// When true, Piper runs without blobstore-backed artifact storage.
-	Disabled bool `yaml:"disabled" mapstructure:"disabled" json:"disabled"`
-
 	// Token is an optional Bearer token for HTTP-based stores.
 	Token string `yaml:"token" mapstructure:"token" json:"token"`
 

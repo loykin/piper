@@ -83,24 +83,25 @@ func (p *Piper) StartRun(ctx context.Context, yaml string, params map[string]any
 	return p.app.StartRun(ctx, yaml, params, vars)
 }
 
-// CancelRun cancels a queued or running run.
-func (p *Piper) CancelRun(ctx context.Context, runID string) error {
-	return p.app.CancelRun(ctx, runID)
+// CancelRun cancels a queued or running run of projectID.
+func (p *Piper) CancelRun(ctx context.Context, projectID, runID string) error {
+	return p.app.CancelRun(ctx, projectID, runID)
 }
 
-// RerunRun re-executes a run, optionally limited to its failed steps.
-func (p *Piper) RerunRun(ctx context.Context, runID string, failedOnly bool) (string, error) {
-	return p.app.RerunRun(ctx, runID, failedOnly)
+// RerunRun re-executes a run of projectID, optionally limited to its failed steps.
+func (p *Piper) RerunRun(ctx context.Context, projectID, runID string, failedOnly bool) (string, error) {
+	return p.app.RerunRun(ctx, projectID, runID, failedOnly)
 }
 
-// RetryStep retries a single failed step within a run.
-func (p *Piper) RetryStep(ctx context.Context, runID, stepName string) (string, error) {
-	return p.app.RetryStep(ctx, runID, stepName)
+// RetryStep retries a single failed step within a run of projectID.
+func (p *Piper) RetryStep(ctx context.Context, projectID, runID, stepName string) (string, error) {
+	return p.app.RetryStep(ctx, projectID, runID, stepName)
 }
 
-// BackfillSchedule creates runs for every cron tick of a schedule in [from, to].
-func (p *Piper) BackfillSchedule(ctx context.Context, id string, from, to time.Time) ([]string, error) {
-	return p.app.BackfillSchedule(ctx, id, from, to)
+// BackfillSchedule creates runs for every cron tick of a schedule of
+// projectID in [from, to].
+func (p *Piper) BackfillSchedule(ctx context.Context, projectID, id string, from, to time.Time) ([]string, error) {
+	return p.app.BackfillSchedule(ctx, projectID, id, from, to)
 }
 
 // DeployService parses a ModelService YAML and deploys it in projectID.
@@ -146,11 +147,6 @@ func (p *Piper) StorageSettings() (StorageSettingsView, error) { return p.app.St
 // applying it and reports whether it works.
 func (p *Piper) TestStorageSettings(ctx context.Context, cfg StorageConfig) StorageTestResult {
 	return p.app.TestStorageSettings(ctx, cfg)
-}
-
-// SetProjectOwner updates a Home's project directory entry to memberID.
-func (p *Piper) SetProjectOwner(ctx context.Context, homeID, projectID, memberID, actorID string) (bool, error) {
-	return p.app.SetProjectOwner(ctx, homeID, projectID, memberID, actorID)
 }
 
 // SyncFederationMembers reconciles a Home's Member directory with memberIDs.

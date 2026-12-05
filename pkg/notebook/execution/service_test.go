@@ -269,6 +269,7 @@ func (r *fakeNotebookRepo) SetRuntime(_ context.Context, rt *notebook.NotebookSe
 	}
 	return nil
 }
+func (r *fakeNotebookRepo) MarkStopping(context.Context, string, string) error { return nil }
 func (r *fakeNotebookRepo) SetStatus(_ context.Context, projectID, name, status, _ string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

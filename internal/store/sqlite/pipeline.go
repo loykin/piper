@@ -20,7 +20,7 @@ func NewPipelineRepo(exec *dbstore.Executor[*sqlx.DB], source string) template.R
 	return &pipelineRepo{Source: sqlxadapter.NewSource(source, exec)}
 }
 
-const selectCols = `project_id, id, name, version, description, tags, yaml, snapshot_id, volume_id, created_at, updated_at, storage_backend`
+const selectCols = `project_id, id, name, version, description, tags, yaml, snapshot_id, volume_id, created_at, updated_at`
 
 func (r *pipelineRepo) NextVersion(ctx context.Context, projectID, name string) (int, error) {
 	var maxVer int
@@ -30,6 +30,15 @@ func (r *pipelineRepo) NextVersion(ctx context.Context, projectID, name string) 
 			projectID, name)
 	})
 	return maxVer + 1, err
+}
+
+// VersionExists reports whether (projectID, name, version) has a row.
+func (r *pipelineRepo) VersionExists(ctx context.Context, projectID, name string, version int) (bool, error) {
+	var n int
+	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
+		return db.GetContext(ctx, &n, `SELECT COUNT(*) FROM pipeline_templates WHERE project_id=? AND name=? AND version=?`, projectID, name, version)
+	})
+	return n > 0, err
 }
 
 // Create inserts a new Template. t.Version must be set by the caller.
@@ -53,11 +62,11 @@ func (r *pipelineRepo) Create(ctx context.Context, t *template.Template) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		_, err := db.ExecContext(ctx, `
 			INSERT INTO pipeline_templates
-			    (project_id, id, name, version, description, tags, yaml, snapshot_id, volume_id, created_at, updated_at, storage_backend)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			    (project_id, id, name, version, description, tags, yaml, snapshot_id, volume_id, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			t.ProjectID, t.ID, t.Name, t.Version,
 			t.Description, t.TagsJSON, t.YAML, t.SnapshotID, t.VolumeID,
-			t.CreatedAt, t.UpdatedAt, t.StorageBackend)
+			t.CreatedAt, t.UpdatedAt)
 		if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed") {
 			return template.ErrVersionExists
 		}

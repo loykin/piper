@@ -5004,9 +5004,7 @@ export interface components {
         };
         ArtifactStoreSettings: {
             /** @enum {string} */
-            status?: "enabled" | "disabled" | "unavailable";
-            backend?: string;
-            reason?: string;
+            backend: "file" | "s3" | "http" | "https";
         };
         SystemSettings: {
             artifact_store?: components["schemas"]["ArtifactStoreSettings"];
@@ -5019,7 +5017,6 @@ export interface components {
         };
         StorageConfig: {
             url?: string;
-            disabled?: boolean;
             token?: string;
             credentialRef?: string;
         };
@@ -5351,7 +5348,7 @@ export interface components {
             run_id?: string;
             artifact?: string;
             /** @enum {string} */
-            status?: "starting" | "running" | "stopping" | "stopped" | "failed";
+            status?: "starting" | "running" | "stopped" | "failed";
             /** @description Why the service reached its current status; empty while healthy. */
             reason?: string;
             endpoint?: string;

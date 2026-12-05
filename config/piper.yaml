@@ -11,7 +11,6 @@ log:
 # S3-compatible URL is recommended. Secrets should come from PIPER_STORAGE_TOKEN
 # or the credential referenced by credentialRef.
 # storage:
-#   disabled: false
 #   url: "s3://bucket?region=us-east-1"
 #   token: ""
 #   credentialRef: ""
@@ -159,9 +158,9 @@ mcp:
 # Federation is optional. With no deployment block, this remains a standalone
 # Home whose projects execute on its in-process Local Member.
 #
-# Home example — tunnel TLS reuses server.tls when enabled. Projects omitted
-# from home.projects execute locally; mapped projects route Run-domain calls
-# to the named enrolled Member.
+# Home example — tunnel TLS reuses server.tls when enabled. A project's owner
+# Member is chosen once, when the project is created (owner_member_id,
+# default member-local), and never changes.
 # deployment:
 #   mode: home
 # home:
@@ -169,8 +168,6 @@ mcp:
 #   tunnel_addr: ":9090"
 #   members:
 #     member-gpu: "replace-with-a-distinct-secret"
-#   projects:
-#     image-training: member-gpu
 #
 # Member example — exposes no HTTP/UI and dials Home outbound. Use https in
 # production when the Home tunnel is configured with server.tls.

@@ -73,15 +73,15 @@ type DeploymentConfig struct {
 }
 
 // HomeConfig describes the federation edge. Member mode uses ID, URL, and
-// EnrollmentToken to dial Home. Home mode uses ID, TunnelAddr, Members, and
-// Projects to accept Members and route each project's Run execution owner.
+// EnrollmentToken to dial Home. Home mode uses ID, TunnelAddr, and Members to
+// accept Members. A project's owner is chosen when it is created
+// (POST /projects owner_member_id) and never changes.
 type HomeConfig struct {
 	ID              string            `mapstructure:"id" yaml:"id"`
 	URL             string            `mapstructure:"url" yaml:"url"`
 	EnrollmentToken string            `mapstructure:"enrollment_token" yaml:"enrollment_token"`
 	TunnelAddr      string            `mapstructure:"tunnel_addr" yaml:"tunnel_addr"`
 	Members         map[string]string `mapstructure:"members" yaml:"members"`
-	Projects        map[string]string `mapstructure:"projects" yaml:"projects"`
 }
 
 // RuntimeConfig selects execution owned directly by the Piper server —
@@ -121,7 +121,6 @@ type LogConfig struct {
 
 type StorageConfig struct {
 	URL           string `mapstructure:"url" yaml:"url"`
-	Disabled      bool   `mapstructure:"disabled" yaml:"disabled"`
 	Token         string `mapstructure:"token" yaml:"token"`
 	CredentialRef string `mapstructure:"credentialRef" yaml:"credentialRef"`
 }

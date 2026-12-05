@@ -2,7 +2,6 @@
 
 export interface StorageConfig {
   url: string
-  disabled: boolean
   token: string
   credentialRef?: string
 }
@@ -10,9 +9,7 @@ export interface StorageConfig {
 export interface StorageSettingsView {
   config: StorageConfig
   effective: {
-    status: 'enabled' | 'disabled' | 'unavailable'
-    backend?: string
-    reason?: string
+    backend: 'file' | 's3' | 'http' | 'https'
   }
 }
 

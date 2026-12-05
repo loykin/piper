@@ -51,8 +51,8 @@ func TestRemoteProjectPipelineAPIWritesOnlyMemberRepository(t *testing.T) {
 		projectID = "project-1"
 		memberID  = "member-1"
 	)
-	home := newTestPiper(t, Config{OutputDir: t.TempDir(), Storage: StorageConfig{Disabled: true}})
-	member := newTestPiper(t, Config{OutputDir: t.TempDir(), Storage: StorageConfig{Disabled: true}})
+	home := newTestPiper(t, Config{OutputDir: t.TempDir()})
+	member := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	if err := home.repos.Project.Create(context.Background(), &project.Project{
 		ID: projectID, Name: "Remote Project", OwnerMemberID: memberID,
 	}); err != nil {
@@ -61,7 +61,7 @@ func TestRemoteProjectPipelineAPIWritesOnlyMemberRepository(t *testing.T) {
 	refFor := func(id string) project.ProjectRef {
 		return project.ProjectRef{HomeID: "home-1", MemberID: memberID, ProjectID: id}
 	}
-	router := home.newRouterWithFederation(nil, nil, nil, NewLocalMemberClient(member), refFor, nil, "")
+	router := home.newRouterWithFederation(nil, nil, NewLocalMemberClient(member), refFor, nil, "")
 	body := `{"yaml":"apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: member-owned\nspec:\n  steps:\n    - name: hello\n      run:\n        command: [\\\"echo\\\", \\\"hello\\\"]\n"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/projects/"+projectID+"/pipeline-templates", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -113,7 +113,7 @@ func TestRemoteProjectPipelineAPIWritesOnlyMemberRepository(t *testing.T) {
 
 func TestRemoteMemberRouteGroupFailsClosedForNewPath(t *testing.T) {
 	const projectID = "project-1"
-	home := newTestPiper(t, Config{OutputDir: t.TempDir(), Storage: StorageConfig{Disabled: true}})
+	home := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	if err := home.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: "Remote", OwnerMemberID: "member-1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestRemoteMemberRouteGroupFailsClosedForNewPath(t *testing.T) {
 }
 
 func TestMemberProjectRouterRechecksDelegatedMutationRole(t *testing.T) {
-	member := newTestPiper(t, Config{OutputDir: t.TempDir(), Storage: StorageConfig{Disabled: true}})
+	member := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	client := NewLocalMemberClient(member)
 	response, err := client.DoProjectRequest(context.Background(),
 		memberclient.AuthContext{ActorID: "viewer-1", Role: security.ProjectRoleViewer},
@@ -191,7 +191,7 @@ func (s *comboProjectClient) ServeProjectHTTP(_ context.Context, _ memberclient.
 
 func TestRemoteUploadRoutesUseProjectHTTPStream(t *testing.T) {
 	const projectID = "project-1"
-	home := newTestPiper(t, Config{OutputDir: t.TempDir(), Storage: StorageConfig{Disabled: true}})
+	home := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	if err := home.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: "Remote", OwnerMemberID: "member-1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestRemoteUploadRoutesUseProjectHTTPStream(t *testing.T) {
 	refFor := func(id string) project.ProjectRef {
 		return project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: id}
 	}
-	router := home.newRouterWithFederation(nil, nil, nil, combo, refFor, nil, "")
+	router := home.newRouterWithFederation(nil, nil, combo, refFor, nil, "")
 
 	// Upload routes go through the streaming relay, not the buffered one:
 	// the uploads table and files live on the Member that owns the project,
@@ -261,7 +261,7 @@ func TestRemoteUploadRoutesUseProjectHTTPStream(t *testing.T) {
 }
 
 func TestRemoteBrowserProxyUsesProjectHTTPStream(t *testing.T) {
-	home := newTestPiper(t, Config{OutputDir: t.TempDir(), Storage: StorageConfig{Disabled: true}})
+	home := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	if err := home.repos.Project.Create(context.Background(), &project.Project{ID: "project-1", Name: "Remote", OwnerMemberID: "member-1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +269,7 @@ func TestRemoteBrowserProxyUsesProjectHTTPStream(t *testing.T) {
 	refFor := func(id string) project.ProjectRef {
 		return project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: id}
 	}
-	router := home.newRouterWithFederation(nil, nil, nil, stream, refFor, nil, "")
+	router := home.newRouterWithFederation(nil, nil, stream, refFor, nil, "")
 	req := httptest.NewRequest(http.MethodGet, "/projects/project-1/notebooks/demo/proxy/api", nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)

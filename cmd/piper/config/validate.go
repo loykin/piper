@@ -125,8 +125,8 @@ func validateDeployment(c RootConfig) error {
 
 func validateHomeFederation(c RootConfig) error {
 	if c.Home.TunnelAddr == "" {
-		if len(c.Home.Members) != 0 || len(c.Home.Projects) != 0 {
-			return fmt.Errorf("config: home.tunnel_addr is required when home.members or home.projects is configured")
+		if len(c.Home.Members) != 0 {
+			return fmt.Errorf("config: home.tunnel_addr is required when home.members is configured")
 		}
 		return nil
 	}
@@ -139,14 +139,6 @@ func validateHomeFederation(c RootConfig) error {
 	for memberID, token := range c.Home.Members {
 		if strings.TrimSpace(memberID) == "" || strings.TrimSpace(token) == "" {
 			return fmt.Errorf("config: home.members must contain non-empty member IDs and tokens")
-		}
-	}
-	for projectID, memberID := range c.Home.Projects {
-		if strings.TrimSpace(projectID) == "" || strings.TrimSpace(memberID) == "" {
-			return fmt.Errorf("config: home.projects must contain non-empty project and member IDs")
-		}
-		if _, ok := c.Home.Members[memberID]; !ok {
-			return fmt.Errorf("config: home.projects[%q] references unknown member %q", projectID, memberID)
 		}
 	}
 	return nil
@@ -187,7 +179,7 @@ func validateK8sDirectRuntime(c RootConfig) error {
 	default:
 		return fmt.Errorf("config: runtime.pipeline_runner.image_pull_policy must be Always, IfNotPresent, or Never")
 	}
-	if !c.Storage.Disabled && (c.Storage.URL == "" || strings.HasPrefix(c.Storage.URL, "file://")) && strings.TrimSpace(c.Runtime.WorkloadURL) == "" {
+	if (c.Storage.URL == "" || strings.HasPrefix(c.Storage.URL, "file://")) && strings.TrimSpace(c.Runtime.WorkloadURL) == "" {
 		return fmt.Errorf("config: runtime.workload_url is required when using the built-in file artifact store")
 	}
 	return nil
@@ -205,7 +197,7 @@ func validateDockerDirectRuntime(c RootConfig) error {
 	if docker.Concurrency < 0 {
 		return fmt.Errorf("config: runtime.docker.concurrency must not be negative")
 	}
-	if !c.Storage.Disabled && (c.Storage.URL == "" || strings.HasPrefix(c.Storage.URL, "file://")) && strings.TrimSpace(docker.WorkloadURL) == "" {
+	if (c.Storage.URL == "" || strings.HasPrefix(c.Storage.URL, "file://")) && strings.TrimSpace(docker.WorkloadURL) == "" {
 		return fmt.Errorf("config: runtime.docker.workload_url is required when using the built-in file artifact store")
 	}
 	return nil

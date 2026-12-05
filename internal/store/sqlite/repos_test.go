@@ -492,3 +492,21 @@ func TestUploads_SQLite(t *testing.T) {
 	t.Cleanup(func() { _ = repos.Close() })
 	repotest.UploadSuite(t, repos.Project, repos.Upload)
 }
+
+func TestProjectScope_SQLite(t *testing.T) {
+	repos, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = repos.Close() })
+	repotest.ViewerRepoSuite(t, repos.Project, repos.Viewer)
+	projectID := "notebook-scope"
+	if err := repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID}); err != nil {
+		t.Fatal(err)
+	}
+	repotest.NotebookMarkStoppingSuite(t, repos.Notebook, projectID)
+	repotest.ProjectDeleteSuite(t, repotest.ProjectDeleteRepos{
+		Projects: repos.Project, Runs: repos.Run, Steps: repos.Step, Schedules: repos.Schedule, Services: repos.Serving,
+		Notebooks: repos.Notebook, Volumes: repos.NotebookVolume, Templates: repos.PipelineTemplate, Uploads: repos.Upload, Viewers: repos.Viewer,
+	})
+}

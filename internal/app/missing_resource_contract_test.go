@@ -10,15 +10,12 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/viewer"
 )
 
 // Routes whose GET legitimately answers something other than 404 for an
 // unknown path parameter.
 var missingResourceGETExceptions = map[string]string{
-	"/api/projects/:project_id/runs/:id/mlflow-links":           "overlay keyed by run id; no links is an empty list",
-	"/api/projects/:project_id/notebooks/:name/kernel-sessions": "overlay keyed by notebook name; no sessions is an empty list",
-	"/api/projects/:project_id/notebooks/:name/documents":       "validates the ?path= query (400) before the lookup",
+	"/api/projects/:project_id/notebooks/:name/documents": "validates the ?path= query (400) before the lookup",
 	"/custom/*path": "user-registered custom routes",
 	"/projects/:project_id/services/predict/*path": "proxy validates the service name first (400)",
 	"/ui/*filepath": "embedded UI is not built into test binaries",
@@ -35,7 +32,7 @@ func TestMissingResourcesAreNotFound(t *testing.T) {
 	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: "Contract"}); err != nil {
 		t.Fatal(err)
 	}
-	engine := p.newRouterWithFederation(nil, viewer.NewManager(p.repos.Viewer, p.store, p.cfg.OutputDir), nil, nil, nil, nil, "home-test").(*gin.Engine)
+	engine := p.newRouterWithFederation(nil, nil, nil, nil, nil, "home-test").(*gin.Engine)
 	checked := 0
 	for _, route := range engine.Routes() {
 		if !strings.ContainsAny(strings.ReplaceAll(route.Path, ":project_id", ""), ":*") {

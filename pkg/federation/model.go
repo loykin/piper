@@ -37,5 +37,4 @@ const (
 	AuditMemberConnected    = "member.connected"
 	AuditMemberDisconnected = "member.disconnected"
 	AuditProjectCreated     = "project.created"
-	AuditProjectOwnerSet    = "project.owner_set"
 )

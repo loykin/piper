@@ -9,6 +9,7 @@ import (
 
 	"github.com/loykin/piper/pkg/auth"
 	"github.com/loykin/piper/pkg/project"
+	"github.com/loykin/piper/pkg/storage"
 )
 
 // TestProxyViewerStripsPiperCredentials: a process viewer (TensorBoard)
@@ -31,7 +32,7 @@ func TestProxyViewerStripsPiperCredentials(t *testing.T) {
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
 	})
-	NewHandler(NewManager(repo, nil, t.TempDir()), repo).RegisterProxyRoutes(router.Group(""))
+	NewHandler(NewManager(repo, newFakeRuns(), storage.NewMemStore()), repo).RegisterProxyRoutes(router.Group(""))
 	server := httptest.NewServer(router)
 	defer server.Close()
 

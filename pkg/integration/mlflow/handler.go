@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/loykin/piper/pkg/pipeline/run"
+
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
@@ -29,6 +31,11 @@ type HandlerDeps struct {
 	Clients     ClientFactory
 	Credentials interface {
 		ValidateMlflowCredential(ctx context.Context, projectID, name string) error
+	}
+	// Runs looks up a run in its project; GET /runs/:id/mlflow-links
+	// answers 404 for a run that is not in the request's project.
+	Runs interface {
+		Get(ctx context.Context, projectID, id string) (*run.Run, error)
 	}
 	DispatcherEnabled bool
 	// GenID generates a new integration ID. Defaults to uuid.NewString.
@@ -362,6 +369,15 @@ type runLinkView struct {
 func (h *Handler) runLinks(c *gin.Context) {
 	projectContext, _ := project.FromContext(c.Request.Context())
 	runID := c.Param("id")
+	r, err := h.deps.Runs.Get(c.Request.Context(), projectContext.ID, runID)
+	if err != nil {
+		httpx.InternalError(c, err)
+		return
+	}
+	if r == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "run not found"})
+		return
+	}
 	integrations, err := h.deps.Repo.ListIntegrations(c.Request.Context(), projectContext.ID, 0, 0)
 	if err != nil {
 		httpx.InternalError(c, err)

@@ -34,7 +34,6 @@ func TestNotebookBaremetalDirectRuntimeLifecycle(t *testing.T) {
 
 	p := newTestPiper(t, Config{
 		OutputDir: t.TempDir(),
-		Storage:   StorageConfig{Disabled: true},
 		Runtime: RuntimeConfig{
 			Type:      RuntimeBaremetal,
 			Baremetal: BaremetalRuntimeConfig{Concurrency: 2, MetaDir: t.TempDir()},

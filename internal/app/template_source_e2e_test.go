@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/pkg/template"
 )
 
@@ -64,7 +65,7 @@ spec:
 		t.Fatal(err)
 	}
 	for rel, content := range map[string]string{"run.sh": "echo from-snapshot\n", "data.txt": "snapshot-data\n"} {
-		if err := p.store.Put(ctx, template.SnapshotPrefix(version.SnapshotID)+rel, strings.NewReader(content), int64(len(content))); err != nil {
+		if err := p.store.Put(ctx, objectkey.Snapshot(e2eProjectID, version.SnapshotID)+rel, strings.NewReader(content), int64(len(content))); err != nil {
 			t.Fatal(err)
 		}
 	}

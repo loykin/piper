@@ -27,6 +27,10 @@ type Repository interface {
 	ApplyStatusReport(ctx context.Context, projectID, name, runtimeID string, r StatusReport) (previousStatus, volumeID string, err error)
 	// SetStatus sets status and the reason for it ("" when there is none).
 	SetStatus(ctx context.Context, projectID, name, status, reason string) error
+	// MarkStopping sets status stopping and clears the reason, only while
+	// the notebook is live (provisioning, starting or running). A stopped or
+	// failed notebook keeps its status and reason.
+	MarkStopping(ctx context.Context, projectID, name string) error
 	// List returns notebooks for projectID, newest first. limit 0 means no
 	// limit; offset is only meaningful when limit > 0.
 	List(ctx context.Context, projectID string, limit, offset int) ([]*NotebookServer, error)

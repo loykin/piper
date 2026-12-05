@@ -49,14 +49,8 @@ type Deps struct {
 
 	Queue       *queue.Queue
 	Credentials *credential.Store
-	Store       storage.Store         // nil when no artifact store configured
+	Store       storage.Store
 	Scheduler   *ischeduler.Scheduler // wired post-construction, see SetScheduler
-	// StorageIdentity is the non-secret storage-identity (storageIdentity()
-	// in piper's settings.go, computed once when Store above is opened) that
-	// each newly created run is stamped with, so a later storage-backend
-	// migration can be told apart from data loss when its artifacts are read
-	// back (see run.Run.StorageBackend).
-	StorageIdentity string
 
 	OutputDir          string
 	RuntimeType        string
@@ -67,10 +61,13 @@ type Deps struct {
 	StartedAt          time.Time
 
 	// Callback hooks — plain func values so this package never imports piper.
-	OnRunStart      func(ctx context.Context, runID string, pl *pipeline.Pipeline)
-	DeployService   func(ctx context.Context, projectID string, yamlBytes []byte) (*serving.Service, error)
-	DeleteArtifacts func(ctx context.Context, store storage.Store, runID string) error
-	DeleteWorkspace func(outputDir, runID string) error
+	OnRunStart    func(ctx context.Context, runID string, pl *pipeline.Pipeline)
+	DeployService func(ctx context.Context, projectID string, yamlBytes []byte) (*serving.Service, error)
+	// DeleteArtifacts removes a run's objects from Store
+	// (objectkey.Run(projectID, runID)); DeleteWorkspace removes its step
+	// workspaces under OutputDir/work.
+	DeleteArtifacts func(ctx context.Context, store storage.Store, projectID, runID string) error
+	DeleteWorkspace func(outputDir, projectID, runID string) error
 	// EnqueuePipelineCreated durably records a pipeline_run.created MLflow
 	// export event (docs/design/mlflow-tracking-adapter.md section 7.1) for a
 	// newly created run, if the project has an MLflow integration

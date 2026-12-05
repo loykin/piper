@@ -381,6 +381,15 @@ func (s *Service) GetKernelSessionForActor(ctx context.Context, actor Actor, pro
 // only see their own sessions (design doc §7.2: "sessions owned by the caller;
 // admin sees all").
 func (s *Service) ListKernelSessions(ctx context.Context, actor Actor, projectID, notebookName string, limit, offset int) ([]*KernelSession, error) {
+	// A notebook that is not in the project answers ErrNotFound (404), like
+	// every other sub-resource of an unknown parent.
+	server, err := s.deps.Notebooks.Get(ctx, projectID, notebookName)
+	if err != nil {
+		return nil, fmt.Errorf("execution: get notebook server: %w", err)
+	}
+	if server == nil {
+		return nil, ErrNotFound
+	}
 	createdBy := actor.ID
 	if actor.Role >= security.ProjectRoleAdmin {
 		createdBy = ""

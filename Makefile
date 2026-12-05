@@ -1,4 +1,4 @@
-.PHONY: test-golden-e2e build ui docker build-linux build-linux-arm64 build-linux-native test test-ui test-notebook-conformance test-e2e test-frontend-e2e test-process-notebook-e2e test-docker-pipeline-e2e test-docker-notebook-e2e test-docker-serving-e2e test-k8s-e2e test-integration demo clean proto check-deps
+.PHONY: lint test-golden-e2e build ui docker build-linux build-linux-arm64 build-linux-native test test-ui test-notebook-conformance test-e2e test-frontend-e2e test-process-notebook-e2e test-docker-pipeline-e2e test-docker-notebook-e2e test-docker-serving-e2e test-k8s-e2e test-integration demo clean proto check-deps
 
 ARCH ?= $(shell uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
 IMAGE ?= piper/piper:latest
@@ -60,6 +60,14 @@ test-ui: ui
 # Build Docker image used by the server and direct-runtime workload Jobs.
 docker: build-linux-native
 	docker build --build-arg TARGETARCH=$(ARCH) -t $(IMAGE) .
+
+# Static checks: go vet, the storage-key rule (scripts/check-objectkey.sh:
+# keys and paths derived from them are built only in internal/objectkey), and
+# that the removed storage-change stamps (R3) do not come back.
+lint:
+	go vet ./...
+	scripts/check-objectkey.sh
+	@! git grep --untracked -nE 'storage_backend|StorageIdentity|BackendMismatch|storageIdentity' -- ':!docs' ':!internal/store/migrations' ':!Makefile' || { echo "storage-change stamps were removed (R3); see docs/playbooks/backend/storage.md"; exit 1; }
 
 # Run tests
 test:

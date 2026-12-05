@@ -26,7 +26,7 @@ type HandlerDeps struct {
 	// If nil, schedule mutations are persisted to DB only (useful in tests).
 	Sched    SchedulerAPI
 	NextTime func(expr string, from time.Time) (time.Time, error)
-	Backfill func(ctx context.Context, id string, from, to time.Time) ([]string, error)
+	Backfill func(ctx context.Context, projectID, id string, from, to time.Time) ([]string, error)
 	// GenID generates a unique schedule ID prefix (e.g. "sch-run-xxx").
 	GenID func() string
 }
@@ -295,7 +295,7 @@ func (h *Handler) backfillSchedule(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Backfill not configured"})
 		return
 	}
-	runIDs, err := h.deps.Backfill(c.Request.Context(), id, req.From, req.To)
+	runIDs, err := h.deps.Backfill(c.Request.Context(), currentProjectID(c), id, req.From, req.To)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return

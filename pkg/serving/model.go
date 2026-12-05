@@ -9,7 +9,6 @@ import (
 const (
 	StatusStarting = "starting"
 	StatusRunning  = "running"
-	StatusStopping = "stopping"
 	StatusStopped  = "stopped"
 	StatusFailed   = "failed"
 )

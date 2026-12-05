@@ -20,7 +20,7 @@ import (
 func TestConfigValidateK8sRuntime(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Server.AllowInsecureDevKey = true
-	cfg.Storage.Disabled = true
+	cfg.Storage.URL = "s3://bucket"
 	cfg.Runtime = RuntimeConfig{Type: RuntimeK8s, K8s: K8sRuntimeConfig{
 		Client: fake.NewSimpleClientset(), Namespaces: []string{"runs"},
 	}}
@@ -31,7 +31,7 @@ func TestConfigValidateK8sRuntime(t *testing.T) {
 
 func TestConfigValidateRejectsInvalidMLflowCIDR(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Storage.Disabled = true
+	cfg.Storage.URL = "s3://bucket"
 	cfg.Runtime = RuntimeConfig{Type: RuntimeBaremetal}
 	cfg.Integrations.Mlflow.AllowedCIDRs = []string{"invalid"}
 	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "allowed_cidrs") {
@@ -43,7 +43,7 @@ func TestPiperPreventsDeletingMLflowCredentialInUse(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.OutputDir = t.TempDir()
 	cfg.Server.AllowInsecureDevKey = true
-	cfg.Storage.Disabled = true
+	cfg.Storage.URL = "s3://bucket"
 	cfg.Auth.Trusted = true
 	cfg.Runtime = RuntimeConfig{Type: RuntimeBaremetal}
 	p, err := New(cfg)
@@ -74,7 +74,7 @@ func TestPiperPreventsDeletingMLflowCredentialInUse(t *testing.T) {
 func TestSettingsExposeServerOwnedRuntime(t *testing.T) {
 	p := &App{cfg: Config{
 		Runtime: RuntimeConfig{Type: RuntimeK8s, K8s: K8sRuntimeConfig{Namespaces: []string{"piper", "team-a"}}},
-		Storage: StorageConfig{Disabled: true},
+		Storage: StorageConfig{URL: "s3://bucket"},
 	}}
 	got := p.Settings().Runtime
 	if got.Type != RuntimeK8s {
@@ -110,7 +110,7 @@ func TestNewDefaultsK8sJobTTLAfterFinished(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.OutputDir = t.TempDir()
 	cfg.Server.AllowInsecureDevKey = true
-	cfg.Storage.Disabled = true
+	cfg.Storage.URL = "s3://bucket"
 	cfg.Runtime = RuntimeConfig{Type: RuntimeK8s, K8s: K8sRuntimeConfig{
 		Client: client, Namespaces: []string{"runs"}, PipelineRunnerImage: "piper:test",
 	}}
@@ -175,7 +175,7 @@ func TestPiperK8sRuntimeDispatchesWithoutRegisteredPipelineWorker(t *testing.T) 
 	cfg := DefaultConfig()
 	cfg.OutputDir = t.TempDir()
 	cfg.Server.AllowInsecureDevKey = true
-	cfg.Storage.Disabled = true
+	cfg.Storage.URL = "s3://bucket"
 	cfg.Runtime = RuntimeConfig{Type: RuntimeK8s, K8s: K8sRuntimeConfig{
 		Client: client, Namespaces: []string{"runs"}, PipelineRunnerImage: "piper:test",
 	}}

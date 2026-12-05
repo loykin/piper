@@ -25,12 +25,11 @@ func TestTaskFilePreservesContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	original := &proto.Task{
-		ID:        "run-1:train",
-		RunID:     "run-1",
-		StepName:  "train",
-		Step:      stepJSON,
-		Pipeline:  []byte(`{"metadata":{"name":"pipe"}}`),
-		OutputDir: "/out",
+		ID:       "run-1:train",
+		RunID:    "run-1",
+		StepName: "train",
+		Step:     stepJSON,
+		Pipeline: []byte(`{"metadata":{"name":"pipe"}}`),
 		// The snapshot key rides in the task file, never in the step YAML.
 		SourceSnapshot: "snapshots/snap-1/",
 		Attempt:        2,

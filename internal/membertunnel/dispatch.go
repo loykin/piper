@@ -71,8 +71,8 @@ func dispatch(ctx context.Context, member memberclient.Client, method string, pa
 		return callMethod(ctx, payload, adaptQueryMetrics(member))
 	case MethodStatsCapabilities:
 		return callMethod(ctx, payload, adaptStatsCapabilities(member))
-	case MethodPurgeProjectStats:
-		return callVoidMethod(ctx, payload, adaptPurgeProjectStats(member))
+	case MethodDeleteProject:
+		return callVoidMethod(ctx, payload, adaptDeleteProject(member))
 	case MethodListArtifacts:
 		return callMethod(ctx, payload, member.ListArtifacts)
 	case MethodProjectRequest:
@@ -115,8 +115,8 @@ func adaptStatsCapabilities(member memberclient.Client) func(context.Context, me
 	}
 }
 
-func adaptPurgeProjectStats(member memberclient.Client) func(context.Context, memberclient.AuthContext, project.ProjectRef, struct{}) error {
+func adaptDeleteProject(member memberclient.Client) func(context.Context, memberclient.AuthContext, project.ProjectRef, struct{}) error {
 	return func(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, _ struct{}) error {
-		return member.PurgeProjectStats(ctx, auth, ref)
+		return member.DeleteProject(ctx, auth, ref)
 	}
 }

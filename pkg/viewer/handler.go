@@ -2,15 +2,15 @@ package viewer
 
 import (
 	"errors"
-	"github.com/loykin/piper/internal/httpx"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/loykin/piper/internal/httpx"
+
 	"github.com/gin-gonic/gin"
-	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/tunnelproxy"
 	"github.com/loykin/piper/pkg/project"
 )
@@ -54,15 +54,14 @@ func (h *Handler) openViewer(c *gin.Context) {
 
 	v, created, err := h.mgr.Open(c.Request.Context(), projectID, runID, stepName, artifact, req.Type)
 	if err != nil {
-		if errors.Is(err, memberclient.ErrStorageBackendMismatch) {
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error(), "code": memberclient.ErrorCodeStorageBackendMismatch, "retryable": false})
-			return
+		switch {
+		case errors.Is(err, ErrRunNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": "run not found"})
+		case errors.Is(err, ErrInvalidArtifactRef) || strings.Contains(err.Error(), "unsupported viewer type"):
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		default:
+			httpx.InternalError(c, err)
 		}
-		status := http.StatusInternalServerError
-		if strings.Contains(err.Error(), "unsupported viewer type") {
-			status = http.StatusBadRequest
-		}
-		c.JSON(status, gin.H{"error": err.Error()})
 		return
 	}
 
@@ -90,8 +89,8 @@ func (h *Handler) listViewers(c *gin.Context) {
 }
 
 func (h *Handler) getViewer(c *gin.Context) {
-	v, err := h.repo.Get(c.Request.Context(), c.Param("id"))
-	if httpx.LookupFailed(c, err, v != nil && v.ProjectID == pid(c), "viewer not found") {
+	v, err := h.repo.Get(c.Request.Context(), pid(c), c.Param("id"))
+	if httpx.LookupFailed(c, err, v != nil, "viewer not found") {
 		return
 	}
 	type response struct {
@@ -102,12 +101,10 @@ func (h *Handler) getViewer(c *gin.Context) {
 }
 
 func (h *Handler) stopViewer(c *gin.Context) {
-	// Viewers are looked up by id alone; scope them to the URL's project so
-	// one project can't read, stop, or proxy another project's viewer.
-	if v, err := h.repo.Get(c.Request.Context(), c.Param("id")); httpx.LookupFailed(c, err, v != nil && v.ProjectID == pid(c), "viewer not found") {
+	if v, err := h.repo.Get(c.Request.Context(), pid(c), c.Param("id")); httpx.LookupFailed(c, err, v != nil, "viewer not found") {
 		return
 	}
-	if err := h.mgr.Stop(c.Request.Context(), c.Param("id")); err != nil {
+	if err := h.mgr.Stop(c.Request.Context(), pid(c), c.Param("id")); err != nil {
 		httpx.InternalError(c, err)
 		return
 	}
@@ -115,8 +112,8 @@ func (h *Handler) stopViewer(c *gin.Context) {
 }
 
 func (h *Handler) proxyViewer(c *gin.Context) {
-	v, err := h.repo.Get(c.Request.Context(), c.Param("id"))
-	if httpx.LookupFailed(c, err, v != nil && v.ProjectID == pid(c) && v.Status == StatusRunning, "viewer not found or not running") {
+	v, err := h.repo.Get(c.Request.Context(), pid(c), c.Param("id"))
+	if httpx.LookupFailed(c, err, v != nil && v.Status == StatusRunning, "viewer not found or not running") {
 		return
 	}
 

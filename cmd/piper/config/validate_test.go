@@ -60,7 +60,7 @@ func TestValidateServerRejectsInvalidNotebookExecutionAndMCP(t *testing.T) {
 }
 
 func TestValidateServerRejectsInvalidMLflowAllowlist(t *testing.T) {
-	cfg := RootConfig{Storage: StorageConfig{Disabled: true}, Runtime: RuntimeConfig{Type: InfrastructureBaremetal}}
+	cfg := RootConfig{Storage: StorageConfig{URL: "s3://bucket"}, Runtime: RuntimeConfig{Type: InfrastructureBaremetal}}
 	cfg.Integrations.MLflow.AllowedCIDRs = []string{"not-a-cidr"}
 	if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "allowed_cidrs") {
 		t.Fatalf("expected allowed_cidrs error, got: %v", err)
@@ -69,7 +69,7 @@ func TestValidateServerRejectsInvalidMLflowAllowlist(t *testing.T) {
 
 func TestValidateServerAcceptsK8sRuntime(t *testing.T) {
 	cfg := RootConfig{
-		Storage: StorageConfig{Disabled: true},
+		Storage: StorageConfig{URL: "s3://bucket"},
 		Runtime: RuntimeConfig{Type: InfrastructureK8s, InCluster: true, Namespaces: []string{"piper"}},
 	}
 	if err := ValidateServer(cfg); err != nil {
@@ -79,7 +79,7 @@ func TestValidateServerAcceptsK8sRuntime(t *testing.T) {
 
 func TestValidateDeploymentMemberRequiresHomeFields(t *testing.T) {
 	base := RootConfig{
-		Storage:    StorageConfig{Disabled: true},
+		Storage:    StorageConfig{URL: "s3://bucket"},
 		Deployment: DeploymentConfig{Mode: DeploymentModeMember},
 		Runtime:    RuntimeConfig{Type: InfrastructureBaremetal},
 	}
@@ -98,7 +98,7 @@ func TestValidateDeploymentMemberRequiresHomeFields(t *testing.T) {
 
 func TestValidateDeploymentMemberRequiresRuntimeType(t *testing.T) {
 	cfg := RootConfig{
-		Storage:    StorageConfig{Disabled: true},
+		Storage:    StorageConfig{URL: "s3://bucket"},
 		Deployment: DeploymentConfig{Mode: DeploymentModeMember},
 		Home:       HomeConfig{ID: "home-1", URL: "https://home.example.com", EnrollmentToken: "secret"},
 	}
@@ -109,7 +109,7 @@ func TestValidateDeploymentMemberRequiresRuntimeType(t *testing.T) {
 
 func TestValidateDeploymentMemberAccepted(t *testing.T) {
 	cfg := RootConfig{
-		Storage:    StorageConfig{Disabled: true},
+		Storage:    StorageConfig{URL: "s3://bucket"},
 		Deployment: DeploymentConfig{Mode: DeploymentModeMember, MemberID: "member-1"},
 		Home:       HomeConfig{ID: "home-1", URL: "https://home.example.com", EnrollmentToken: "secret"},
 		Runtime:    RuntimeConfig{Type: InfrastructureBaremetal},
@@ -121,7 +121,7 @@ func TestValidateDeploymentMemberAccepted(t *testing.T) {
 
 func TestValidateDeploymentMemberRejectsInvalidHomeURLScheme(t *testing.T) {
 	cfg := RootConfig{
-		Storage:    StorageConfig{Disabled: true},
+		Storage:    StorageConfig{URL: "s3://bucket"},
 		Deployment: DeploymentConfig{Mode: DeploymentModeMember, MemberID: "member-1"},
 		Home:       HomeConfig{ID: "home-1", URL: "grpc://home.example.com", EnrollmentToken: "secret"},
 		Runtime:    RuntimeConfig{Type: InfrastructureBaremetal},
@@ -143,7 +143,7 @@ func TestValidateDeploymentRejectsUnknownMode(t *testing.T) {
 
 func TestValidateDeploymentHomeFederation(t *testing.T) {
 	base := RootConfig{
-		Storage:    StorageConfig{Disabled: true},
+		Storage:    StorageConfig{URL: "s3://bucket"},
 		Runtime:    RuntimeConfig{Type: InfrastructureBaremetal},
 		Deployment: DeploymentConfig{Mode: DeploymentModeHome},
 	}
@@ -156,11 +156,6 @@ func TestValidateDeploymentHomeFederation(t *testing.T) {
 		t.Fatalf("expected home.id error, got: %v", err)
 	}
 	base.Home.ID = "home-1"
-	base.Home.Projects = map[string]string{"project-1": "unknown"}
-	if err := ValidateServer(base); err == nil || !strings.Contains(err.Error(), "unknown member") {
-		t.Fatalf("expected unknown member error, got: %v", err)
-	}
-	base.Home.Projects["project-1"] = "member-1"
 	if err := ValidateServer(base); err != nil {
 		t.Fatalf("valid home federation config rejected: %v", err)
 	}
@@ -168,7 +163,7 @@ func TestValidateDeploymentHomeFederation(t *testing.T) {
 
 func TestValidateDeploymentHomeTunnelRequiresMembers(t *testing.T) {
 	cfg := RootConfig{
-		Storage: StorageConfig{Disabled: true},
+		Storage: StorageConfig{URL: "s3://bucket"},
 		Runtime: RuntimeConfig{Type: InfrastructureBaremetal},
 		Home:    HomeConfig{ID: "home-1", TunnelAddr: ":9090"},
 	}
@@ -181,7 +176,7 @@ func TestRuntimeConfigLoadsFromFile(t *testing.T) {
 	loader := NewLoader()
 	loader.SetConfigFile(writeConfig(t, `version: 4
 storage:
-  disabled: true
+  url: s3://bucket
 runtime:
   type: k8s
   namespaces: [piper]

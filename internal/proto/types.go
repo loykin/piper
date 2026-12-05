@@ -55,7 +55,6 @@ type Task struct {
 	StepName  string         `json:"step_name"`
 	Step      []byte         `json:"step"`     // pipeline.Step JSON
 	Pipeline  []byte         `json:"pipeline"` // pipeline.Pipeline JSON
-	OutputDir string         `json:"output_dir"`
 	CreatedAt time.Time      `json:"created_at"`
 	Label     string         `json:"label"` // runtime label that should handle this task
 	RuntimeID string         `json:"runtime_id,omitempty"`

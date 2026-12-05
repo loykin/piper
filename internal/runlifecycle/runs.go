@@ -7,11 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"path/filepath"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/queue"
 	"github.com/loykin/piper/pkg/pipeline"
@@ -36,15 +36,6 @@ func encodeParams(params map[string]any) string {
 		return "{}"
 	}
 	return string(b)
-}
-
-// runWorkspaceDir returns the Workspace root for a run (docs/playbooks/backend/storage.md
-// "Workspace vs. Artifact Repository"): OutputDir/<runID>. Per-step execution
-// and logs live under <step> subdirectories of this path — see runner.go's
-// stepOutputDir, the directory a Command step actually executes in and the
-// one uploadOutputs later reads "outputs:" files from.
-func runWorkspaceDir(outputDirBase, runID string) string {
-	return filepath.Join(outputDirBase, runID)
 }
 
 // StartRunOptions holds parameters for enqueuing a new distributed run.
@@ -124,7 +115,7 @@ func (m *Manager) sourceSnapshot(ctx context.Context, projectID, templateVersion
 	if t.SnapshotID == "" {
 		return "", nil
 	}
-	return template.SnapshotPrefix(t.SnapshotID), nil
+	return objectkey.Snapshot(projectID, t.SnapshotID), nil
 }
 
 // StartRun is the single entry point for enqueuing a pipeline run. Both the
@@ -152,24 +143,22 @@ func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipe
 	if runID == "" {
 		runID = genRunID()
 	}
-	outputDir := runWorkspaceDir(m.deps.OutputDir, runID)
 	now := time.Now().UTC()
 	if opts.Vars.RunStartedAt == nil {
 		opts.Vars.RunStartedAt = &now
 	}
 
 	r := &run.Run{
-		ID:             runID,
-		ProjectID:      opts.ProjectID,
-		ScheduleID:     opts.ScheduleID,
-		Experiment:     opts.Experiment,
-		PipelineName:   pl.Metadata.Name,
-		Status:         run.StatusRunning,
-		StartedAt:      now,
-		ScheduledAt:    opts.Vars.ScheduledAt,
-		PipelineYAML:   opts.YAML,
-		ParamsJSON:     encodeParams(opts.Params),
-		StorageBackend: m.deps.StorageIdentity,
+		ID:           runID,
+		ProjectID:    opts.ProjectID,
+		ScheduleID:   opts.ScheduleID,
+		Experiment:   opts.Experiment,
+		PipelineName: pl.Metadata.Name,
+		Status:       run.StatusRunning,
+		StartedAt:    now,
+		ScheduledAt:  opts.Vars.ScheduledAt,
+		PipelineYAML: opts.YAML,
+		ParamsJSON:   encodeParams(opts.Params),
 
 		TemplateVersionID: opts.TemplateVersionID,
 	}
@@ -208,7 +197,6 @@ func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipe
 		Pipeline:       pl,
 		DAG:            dag,
 		RunID:          runID,
-		OutputDir:      outputDir,
 		Vars:           opts.Vars,
 		Params:         opts.Params,
 		EnvByStep:      envByStep,
@@ -307,7 +295,6 @@ func (m *Manager) StartRunFromAPIWithID(ctx context.Context, runID string, req R
 			ScheduledAt:       vars.ScheduledAt,
 			PipelineYAML:      yamlText,
 			ParamsJSON:        encodeParams(req.Params),
-			StorageBackend:    m.deps.StorageIdentity,
 			TemplateVersionID: req.TemplateVersionID,
 		}
 		if identity, ok := security.IdentityFromContext(ctx); ok {
@@ -378,15 +365,13 @@ func (m *Manager) SubmitRun(ctx context.Context, projectID, idempotencyKey strin
 }
 
 // CancelRun cancels a queued or running run.
-func (m *Manager) CancelRun(ctx context.Context, runID string) error {
-	projectContext, _ := project.FromContext(ctx)
-	return m.deps.Queue.Cancel(ctx, projectContext.ID, runID)
+func (m *Manager) CancelRun(ctx context.Context, projectID, runID string) error {
+	return m.deps.Queue.Cancel(ctx, projectID, runID)
 }
 
 // RerunRun re-executes a run, optionally limiting to failed steps only.
-func (m *Manager) RerunRun(ctx context.Context, runID string, failedOnly bool) (string, error) {
-	projectContext, _ := project.FromContext(ctx)
-	prev, err := m.deps.RunRepo.Get(ctx, projectContext.ID, runID)
+func (m *Manager) RerunRun(ctx context.Context, projectID, runID string, failedOnly bool) (string, error) {
+	prev, err := m.deps.RunRepo.Get(ctx, projectID, runID)
 	if err != nil || prev == nil {
 		return "", fmt.Errorf("run %q not found", runID)
 	}
@@ -402,7 +387,7 @@ func (m *Manager) RerunRun(ctx context.Context, runID string, failedOnly bool) (
 		return "", fmt.Errorf("parse previous run yaml: %w", err)
 	}
 	if failedOnly {
-		steps, err := m.deps.StepRepo.List(ctx, projectContext.ID, runID)
+		steps, err := m.deps.StepRepo.List(ctx, projectID, runID)
 		if err != nil {
 			return "", err
 		}
@@ -437,13 +422,12 @@ func (m *Manager) RerunRun(ctx context.Context, runID string, failedOnly bool) (
 }
 
 // RetryStep retries a single failed step within a run.
-func (m *Manager) RetryStep(ctx context.Context, runID, stepName string) (string, error) {
-	projectContext, _ := project.FromContext(ctx)
-	prev, err := m.deps.RunRepo.Get(ctx, projectContext.ID, runID)
+func (m *Manager) RetryStep(ctx context.Context, projectID, runID, stepName string) (string, error) {
+	prev, err := m.deps.RunRepo.Get(ctx, projectID, runID)
 	if err != nil || prev == nil {
 		return "", fmt.Errorf("run %q not found", runID)
 	}
-	steps, err := m.deps.StepRepo.List(ctx, projectContext.ID, runID)
+	steps, err := m.deps.StepRepo.List(ctx, projectID, runID)
 	if err != nil {
 		return "", err
 	}
@@ -482,39 +466,35 @@ func (m *Manager) RetryStep(ctx context.Context, runID, stepName string) (string
 	return "", fmt.Errorf("step %q not found in pipeline yaml", stepName)
 }
 
-// DeleteRunWithArtifacts deletes the run record and then its artifacts.
-// The DB row goes first: it's the authoritative reference, and losing it
-// after a successful artifact delete would just mean a 404 on a run that's
-// genuinely gone. Doing it the other way — as this used to — risked the
-// opposite: an artifact-delete failure left the DB row erased anyway, so the
-// artifacts became permanently unreachable orphans (nothing left pointing at
-// them). cleanupOrphanArtifacts (piper.go) sweeps up whatever this order
-// still misses (e.g. a crash between the two steps).
-func (m *Manager) DeleteRunWithArtifacts(ctx context.Context, runID string) error {
-	projectContext, _ := project.FromContext(ctx)
-	if err := m.deps.RunDeleter.DeleteRun(ctx, projectContext.ID, runID); err != nil {
+// DeleteRunWithArtifacts deletes the run record and then its artifacts and
+// workspace. The DB row goes first: it's the authoritative reference, and
+// losing it after a successful artifact delete would just mean a 404 on a
+// run that's genuinely gone. A failed object or workspace delete after the
+// row is gone is logged and left for project delete, which removes the
+// project's prefixes (docs/playbooks/backend/deletion.md).
+func (m *Manager) DeleteRunWithArtifacts(ctx context.Context, projectID, runID string) error {
+	if err := m.deps.RunDeleter.DeleteRun(ctx, projectID, runID); err != nil {
 		return err
 	}
-	if err := m.deps.DeleteArtifacts(ctx, m.deps.Store, runID); err != nil {
+	if err := m.deps.DeleteArtifacts(ctx, m.deps.Store, projectID, runID); err != nil {
 		slog.Warn("delete artifacts failed", "run_id", runID, "err", err)
 	}
-	if err := m.deps.DeleteWorkspace(m.deps.OutputDir, runID); err != nil {
+	if err := m.deps.DeleteWorkspace(m.deps.OutputDir, projectID, runID); err != nil {
 		slog.Warn("delete run workspace failed", "run_id", runID, "err", err)
 	}
 	return nil
 }
 
 // DeleteRunsWithArtifacts is the batch variant of DeleteRunWithArtifacts.
-func (m *Manager) DeleteRunsWithArtifacts(ctx context.Context, runIDs []string) error {
-	projectContext, _ := project.FromContext(ctx)
-	if err := m.deps.RunDeleter.DeleteRuns(ctx, projectContext.ID, runIDs); err != nil {
+func (m *Manager) DeleteRunsWithArtifacts(ctx context.Context, projectID string, runIDs []string) error {
+	if err := m.deps.RunDeleter.DeleteRuns(ctx, projectID, runIDs); err != nil {
 		return err
 	}
 	for _, runID := range runIDs {
-		if err := m.deps.DeleteArtifacts(ctx, m.deps.Store, runID); err != nil {
+		if err := m.deps.DeleteArtifacts(ctx, m.deps.Store, projectID, runID); err != nil {
 			slog.Warn("delete artifacts failed", "run_id", runID, "err", err)
 		}
-		if err := m.deps.DeleteWorkspace(m.deps.OutputDir, runID); err != nil {
+		if err := m.deps.DeleteWorkspace(m.deps.OutputDir, projectID, runID); err != nil {
 			slog.Warn("delete run workspace failed", "run_id", runID, "err", err)
 		}
 	}

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -62,10 +64,22 @@ spec:
 type stubTemplateRepo struct {
 	templates map[string]*Template
 	deleteErr error
+	created   []*Template
 }
 
 func (r *stubTemplateRepo) NextVersion(context.Context, string, string) (int, error) { return 1, nil }
-func (r *stubTemplateRepo) Create(context.Context, *Template) error                  { return nil }
+func (r *stubTemplateRepo) Create(_ context.Context, t *Template) error {
+	r.created = append(r.created, t)
+	return nil
+}
+func (r *stubTemplateRepo) VersionExists(_ context.Context, projectID, name string, version int) (bool, error) {
+	for _, t := range r.templates {
+		if t.ProjectID == projectID && t.Name == name && t.Version == version {
+			return true, nil
+		}
+	}
+	return false, nil
+}
 
 func (r *stubTemplateRepo) Get(_ context.Context, projectID, id string) (*Template, error) {
 	t := r.templates[id]
@@ -228,16 +242,15 @@ type oneVolumeRepo struct {
 	vol *notebook.NotebookVolume
 }
 
-func (r oneVolumeRepo) Get(_ context.Context, id string) (*notebook.NotebookVolume, error) {
-	if r.vol != nil && r.vol.ID == id {
+func (r oneVolumeRepo) Get(_ context.Context, projectID, id string) (*notebook.NotebookVolume, error) {
+	if r.vol != nil && r.vol.ProjectID == projectID && r.vol.ID == id {
 		return r.vol, nil
 	}
 	return nil, nil
 }
 
-// Volumes are looked up by id alone. Submitting with another project's
-// volume id must read as "volume not found" — not snapshot that project's
-// files into this project's template.
+// Submitting with another project's volume id must read as "volume not
+// found" — not snapshot that project's files into this project's template.
 func TestSubmitRejectsAnotherProjectsVolume(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, err := storage.NewLocal(t.TempDir())
@@ -409,5 +422,52 @@ func TestRunAndSweepStartFromTheVersion(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("%s: status = %d, want 400", body, rec.Code)
 		}
+	}
+}
+
+type failingWorkspace struct{ notebook.WorkspaceReader }
+
+func (failingWorkspace) Stat(context.Context, *notebook.NotebookVolume, string) (bool, int64, error) {
+	return false, 0, errors.New("workspace unavailable")
+}
+
+// The template row is the commit point of a submit: a failure before it
+// (here the snapshot upload, or an explicit version that exists) leaves no
+// row and starts no write after it.
+func TestSubmitFailureLeavesNoRow(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	existing := &Template{ProjectID: "proj-a", ID: "tpl-1", Name: "train", Version: 3}
+	repo := &stubTemplateRepo{templates: map[string]*Template{"tpl-1": existing}}
+	handler := NewHandler(HandlerDeps{
+		Templates: repo,
+		Volumes:   oneVolumeRepo{vol: &notebook.NotebookVolume{ID: "vol-a", ProjectID: "proj-a"}},
+		Workspace: failingWorkspace{},
+		Store:     storage.NewMemStore(),
+		Parse:     pipeline.Parse,
+	})
+	router := gin.New()
+	handler.RegisterRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
+		ctx := project.WithContext(c.Request.Context(), project.Context{ID: "proj-a", Role: security.ProjectRoleAdmin})
+		c.Request = c.Request.WithContext(ctx)
+		c.Next()
+	}))
+	submit := func(yaml string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(map[string]string{"yaml": yaml, "volume_id": "vol-a"})
+		req := httptest.NewRequest(http.MethodPost, "/projects/proj-a/pipeline-templates", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+	local := "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: train\n%sspec:\n  steps:\n    - name: s\n      run:\n        source: local\n        path: main.py\n        command: [python3, main.py]\n"
+
+	if rec := submit(fmt.Sprintf(local, "")); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("snapshot failure: status = %d, body = %s; want 500", rec.Code, rec.Body.String())
+	}
+	if rec := submit(fmt.Sprintf(local, "  version: 3\n")); rec.Code != http.StatusConflict {
+		t.Fatalf("existing version: status = %d, body = %s; want 409", rec.Code, rec.Body.String())
+	}
+	if len(repo.created) != 0 {
+		t.Fatalf("failed submits created rows: %+v", repo.created)
 	}
 }

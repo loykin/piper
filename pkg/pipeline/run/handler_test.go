@@ -134,7 +134,7 @@ func (f *fakeMemberClient) StatsCapabilities(context.Context, memberclient.AuthC
 	return f.statsCapabilities, nil
 }
 
-func (f *fakeMemberClient) PurgeProjectStats(context.Context, memberclient.AuthContext, project.ProjectRef) error {
+func (f *fakeMemberClient) DeleteProject(context.Context, memberclient.AuthContext, project.ProjectRef) error {
 	return nil
 }
 
@@ -190,7 +190,7 @@ func TestStatsCapabilitiesAreProjectMemberRouted(t *testing.T) {
 
 func TestStreamLogsUsesDistinctStructuredStatsErrorEvent(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	member := &fakeMemberClient{queryLogsFn: func(context.Context, memberclient.QueryLogsRequest) (memberclient.QueryLogsResponse, error) {
+	member := &fakeMemberClient{runOK: true, queryLogsFn: func(context.Context, memberclient.QueryLogsRequest) (memberclient.QueryLogsResponse, error) {
 		return memberclient.QueryLogsResponse{}, fmt.Errorf("backend down\nignored: true")
 	}}
 	router := gin.New()

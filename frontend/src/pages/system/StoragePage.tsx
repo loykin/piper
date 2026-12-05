@@ -9,7 +9,6 @@ import { ArtifactStoreConfigSection } from '@/features/storage/components/Artifa
 import { StorageCredentialsSection } from '@/features/storage/components/SystemCredentialsSection'
 import { UploadsSection } from '@/features/storage/components/UploadsSection'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
-import StatusBadge from '@/shared/components/StatusBadge'
 
 // ── route component ─────────────────────────────────────────────────────────
 // Owns only the page template, breadcrumb/title, and the state genuinely
@@ -44,14 +43,11 @@ function StoragePageInner() {
   // vanish from this list — the "in use" badge below still needs to find it.
   const backendCredentials = systemCredentials.filter(c => c.kind === activeCredentialKind && (!c.disabled || c.name === credentialRef))
 
-  const status = storage?.effective.status ?? 'disabled'
-
   return (
     <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs items={['Infrastructure', 'Storage']} />} />}
       title="Storage"
       activeTab={activeTab}
       onTabChange={handleTabChange}
-      status={settingsQuery.isSuccess && <StatusBadge status={status} />}
     >
       <DataBodyTemplate.Tab id="uploads" label="Uploads">
         <UploadsSection projectId={projectId} />

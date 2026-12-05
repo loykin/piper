@@ -101,8 +101,8 @@ Each backend deletes a project's rows for its own signal only
 (`PurgeProjectLogs` on the log backend, `PurgeProjectMetrics` on the metric
 backend), so a backend selected only for logs never reaches into metrics
 storage. `Store.PurgeProject` calls both. Its only caller is project
-deletion (`localMemberClient.PurgeProjectStats` in
-`internal/app/memberclient_local.go`). Nothing in the retention path calls
+deletion on the owning installation (`App.DeleteProject` in
+`internal/app/project_cleanup.go`). Nothing in the retention path calls
 it, and there is no per-run purge: deleting a run leaves its logs and
 metrics to retention (`Repos.DeleteRun`).
 

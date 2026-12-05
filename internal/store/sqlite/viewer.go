@@ -32,12 +32,12 @@ func (r *viewerRepo) Create(ctx context.Context, v *viewer.Viewer) error {
 	})
 }
 
-func (r *viewerRepo) Get(ctx context.Context, id string) (*viewer.Viewer, error) {
+func (r *viewerRepo) Get(ctx context.Context, projectID, id string) (*viewer.Viewer, error) {
 	var v viewer.Viewer
 	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		return db.GetContext(ctx, &v,
 			`SELECT id, project_id, type, run_id, step_name, artifact, status, endpoint, pid, work_dir, created_at, updated_at, expires_at
-			 FROM viewers WHERE id=?`, id)
+			 FROM viewers WHERE project_id=? AND id=?`, projectID, id)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -75,11 +75,11 @@ func (r *viewerRepo) FindRunning(ctx context.Context, projectID, runID, stepName
 	return &v, err
 }
 
-func (r *viewerRepo) UpdateStatus(ctx context.Context, id string, status viewer.Status, endpoint string, pid int, workDir string) error {
+func (r *viewerRepo) UpdateStatus(ctx context.Context, projectID, id string, status viewer.Status, endpoint string, pid int, workDir string) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		_, err := db.ExecContext(ctx,
-			`UPDATE viewers SET status=?, endpoint=?, pid=?, work_dir=?, updated_at=? WHERE id=?`,
-			string(status), endpoint, pid, workDir, time.Now().UTC(), id)
+			`UPDATE viewers SET status=?, endpoint=?, pid=?, work_dir=?, updated_at=? WHERE project_id=? AND id=?`,
+			string(status), endpoint, pid, workDir, time.Now().UTC(), projectID, id)
 		return err
 	})
 }
@@ -103,9 +103,9 @@ func (r *viewerRepo) MarkStaleFailed(ctx context.Context) error {
 	})
 }
 
-func (r *viewerRepo) Delete(ctx context.Context, id string) error {
+func (r *viewerRepo) Delete(ctx context.Context, projectID, id string) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		_, err := db.ExecContext(ctx, `DELETE FROM viewers WHERE id=?`, id)
+		_, err := db.ExecContext(ctx, `DELETE FROM viewers WHERE project_id=? AND id=?`, projectID, id)
 		return err
 	})
 }

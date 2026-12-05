@@ -10,20 +10,13 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 
-	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/pkg/pipeline/run"
 	"github.com/loykin/piper/pkg/serving"
 	"github.com/loykin/piper/pkg/storage"
 	"github.com/loykin/piper/pkg/upload"
 )
-
-// CacheDirName is where LocalPath stages a local copy of a remote-store
-// folder for reuse across resolutions. Callers that sweep OutputDir for
-// orphaned run directories must exclude this name.
-const CacheDirName = "artifact-cache"
 
 // Model is a resolved model folder.
 type Model struct {
@@ -38,17 +31,13 @@ type Model struct {
 type Resolver struct {
 	runs      run.Repository
 	uploads   upload.Repository
-	store     storage.Store // nil when storage is disabled
+	store     storage.Store
 	outputDir string
-	// liveIdentity is the current storage identity, compared against a
-	// run's own StorageBackend stamp so data written under another backend
-	// is refused instead of served.
-	liveIdentity string
 }
 
-// NewResolver returns a Resolver.
-func NewResolver(runs run.Repository, uploads upload.Repository, store storage.Store, outputDir, liveIdentity string) *Resolver {
-	return &Resolver{runs: runs, uploads: uploads, store: store, outputDir: outputDir, liveIdentity: liveIdentity}
+// NewResolver returns a Resolver. store is required.
+func NewResolver(runs run.Repository, uploads upload.Repository, store storage.Store, outputDir string) *Resolver {
+	return &Resolver{runs: runs, uploads: uploads, store: store, outputDir: outputDir}
 }
 
 // notFound carries the user-facing message and matches
@@ -64,9 +53,6 @@ func (e notFound) Is(target error) bool { return target == serving.ErrModelNotFo
 // from_upload must have its row; otherwise the error matches
 // serving.ErrModelNotFound.
 func (r *Resolver) Resolve(ctx context.Context, projectID string, ref serving.ModelRef) (Model, error) {
-	if r.store == nil {
-		return Model{}, fmt.Errorf("serving a model requires artifact storage, and storage is disabled")
-	}
 	if ref.FromUpload != "" {
 		u, err := r.uploads.GetByName(ctx, projectID, ref.FromUpload)
 		if err != nil {
@@ -81,6 +67,11 @@ func (r *Resolver) Resolve(ctx context.Context, projectID string, ref serving.Mo
 	a := ref.FromArtifact
 	if a == nil {
 		return Model{}, fmt.Errorf("model reference names no source")
+	}
+	for _, s := range []string{a.Step, a.Artifact} {
+		if err := objectkey.CheckSegment(s); err != nil {
+			return Model{}, fmt.Errorf("from_artifact: %w", err)
+		}
 	}
 	var rec *run.Run
 	var err error
@@ -101,10 +92,7 @@ func (r *Resolver) Resolve(ctx context.Context, projectID string, ref serving.Mo
 			return Model{}, notFound{fmt.Sprintf("model %s/%s/%s of run %s not found", a.Pipeline, a.Step, a.Artifact, a.Run)}
 		}
 	}
-	key := fmt.Sprintf("%s/%s/%s", rec.ID, a.Step, a.Artifact)
-	if rec.StorageBackend != "" && rec.StorageBackend != r.liveIdentity {
-		return Model{}, fmt.Errorf("resolve %s: %w", key, memberclient.ErrStorageBackendMismatch)
-	}
+	key := objectkey.Artifact(projectID, rec.ID, a.Step, a.Artifact)
 	objs, err := r.store.List(ctx, key+"/", "")
 	if err != nil {
 		return Model{}, fmt.Errorf("list %s: %w", key, err)
@@ -117,13 +105,13 @@ func (r *Resolver) Resolve(ctx context.Context, projectID string, ref serving.Mo
 
 // LocalPath returns m's folder on this host. The built-in store already
 // holds it on disk; a remote store's folder is staged once under
-// OutputDir/artifact-cache/<key> and reused (a key never changes content:
-// run artifacts are written once per run, uploads once per id).
+// OutputDir/cache/<key> and reused (a key never changes content: run
+// artifacts are written once per run, uploads once per id).
 func (r *Resolver) LocalPath(ctx context.Context, m Model) (string, error) {
 	if ls, ok := r.store.(*storage.LocalStore); ok {
-		return filepath.Join(ls.Root(), filepath.FromSlash(m.Key)), nil
+		return objectkey.LocalPath(ls.Root(), m.Key), nil
 	}
-	dest := filepath.Join(r.outputDir, CacheDirName, filepath.FromSlash(m.Key))
+	dest := objectkey.LocalPath(objectkey.CacheRoot(r.outputDir), m.Key)
 	if _, err := os.Stat(dest); err == nil {
 		return dest, nil
 	}

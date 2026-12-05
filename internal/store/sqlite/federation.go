@@ -2,7 +2,6 @@ package sqlite
 
 import (
 	"context"
-	"database/sql"
 	"time"
 
 	"github.com/google/uuid"
@@ -106,39 +105,6 @@ func (r *federationRepo) CreateProject(ctx context.Context, homeID string, value
 		if err := insertFederationAuditSQLite(ctx, tx, auditInput{
 			homeID: homeID, eventType: federation.AuditProjectCreated, memberID: value.OwnerMemberID,
 			projectID: value.ID, actorID: actorID, at: now,
-		}); err != nil {
-			return err
-		}
-		return tx.Commit()
-	})
-}
-
-func (r *federationRepo) SetProjectOwner(ctx context.Context, homeID, projectID, memberID, actorID string, at time.Time) error {
-	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		tx, err := db.BeginTxx(ctx, nil)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = tx.Rollback() }()
-		if err := requireConfiguredMemberSQLite(ctx, tx, homeID, memberID); err != nil {
-			return err
-		}
-		var current string
-		if err := tx.GetContext(ctx, &current, `SELECT owner_member_id FROM projects WHERE id=?`, projectID); err != nil {
-			if err == sql.ErrNoRows {
-				return federation.ErrProjectNotFound
-			}
-			return err
-		}
-		if current == memberID {
-			return tx.Commit()
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE projects SET owner_member_id=?, updated_at=? WHERE id=?`, memberID, at, projectID); err != nil {
-			return err
-		}
-		if err := insertFederationAuditSQLite(ctx, tx, auditInput{
-			homeID: homeID, eventType: federation.AuditProjectOwnerSet, memberID: memberID,
-			projectID: projectID, actorID: actorID, detail: current, at: at,
 		}); err != nil {
 			return err
 		}

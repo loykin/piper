@@ -2123,10 +2123,9 @@ components:
         created_at: { type: string, format: date-time }
     ArtifactStoreSettings:
       type: object
+      required: [backend]
       properties:
-        status: { type: string, enum: [enabled, disabled, unavailable] }
-        backend: { type: string }
-        reason: { type: string }
+        backend: { type: string, enum: [file, s3, http, https] }
     SystemSettings:
       type: object
       properties:
@@ -2143,7 +2142,6 @@ components:
       type: object
       properties:
         url: { type: string }
-        disabled: { type: boolean }
         token: { type: string }
         credentialRef: { type: string }
     Upload:
@@ -2443,7 +2441,7 @@ components:
         name: { type: string }
         run_id: { type: string }
         artifact: { type: string }
-        status: { type: string, enum: [starting, running, stopping, stopped, failed] }
+        status: { type: string, enum: [starting, running, stopped, failed] }
         reason: { type: string, description: Why the service reached its current status; empty while healthy. }
         endpoint: { type: string }
         namespace: { type: string }

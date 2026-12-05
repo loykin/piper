@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
 )
 
 // retentionScheduleBatch bounds how many overflow runs CleanupScheduleRetention
@@ -45,7 +44,7 @@ func (m *Manager) CleanupRetention(ctx context.Context) {
 			}
 			for _, r := range runs {
 				if runTTL > 0 && r.EndedAt.Before(now.Add(-runTTL)) {
-					if err := m.DeleteRunWithArtifacts(project.WithContext(ctx, project.Context{ID: r.ProjectID}), r.ID); err != nil {
+					if err := m.DeleteRunWithArtifacts(ctx, r.ProjectID, r.ID); err != nil {
 						slog.Warn("retention delete run failed", "run_id", r.ID, "err", err)
 					}
 					continue
@@ -54,7 +53,7 @@ func (m *Manager) CleanupRetention(ctx context.Context) {
 					// Store only: artifactTTL retires the artifact repository
 					// copy, not the run's own workspace/record — that's
 					// runTTL's job, above (docs/playbooks/backend/storage.md).
-					if err := m.deps.DeleteArtifacts(ctx, m.deps.Store, r.ID); err != nil {
+					if err := m.deps.DeleteArtifacts(ctx, m.deps.Store, r.ProjectID, r.ID); err != nil {
 						slog.Warn("retention delete artifacts failed", "run_id", r.ID, "err", err)
 					}
 				}
@@ -102,7 +101,7 @@ func (m *Manager) CleanupScheduleRetention(ctx context.Context) {
 			deleteIDs = append(deleteIDs, r.ID)
 		}
 		if len(deleteIDs) > 0 {
-			if err := m.DeleteRunsWithArtifacts(project.WithContext(ctx, project.Context{ID: sc.ProjectID}), deleteIDs); err != nil {
+			if err := m.DeleteRunsWithArtifacts(ctx, sc.ProjectID, deleteIDs); err != nil {
 				slog.Warn("retention delete schedule runs failed", "project_id", sc.ProjectID, "schedule_id", sc.ID, "count", len(deleteIDs), "err", err)
 			}
 		}

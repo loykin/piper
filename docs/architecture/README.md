@@ -14,7 +14,7 @@ Piper is one Go binary that drives one runtime in-process
 federating installations under one Home
 ([ADR 0006](../decisions/0006-federate-installations-for-several-runtimes.md)).
 The principles P1–P6 and the target structure are in the
-[overview](overview.md); its gaps (A1–A8, R2–R4, R8) are the planned work, in
+[overview](overview.md); its gaps (A1–A7, R2–R4, R8) are the planned work, in
 the order of [overview §8](overview.md#8-order). Decisions D1–D4 are in
 [overview §7](overview.md#7-decisions); accepted decisions are indexed in
 [decisions/](../decisions/README.md).

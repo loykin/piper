@@ -126,6 +126,11 @@
   ProjectRoleViewer. The notebook proxy requires ProjectRoleMember on its own
   route — JupyterLab kernels and terminals execute code — so check the role a
   proxied workload actually needs when adding one there.
+- Jupyter never receives the user's Piper credentials; the proxy (HTTP and
+  kernel websockets) follows
+  [api-conventions#proxies-to-workloads-and-members](api-conventions.md#proxies-to-workloads-and-members).
+  It still gets its own cookies (`_xsrf`, `username-*`) and the `token`
+  query parameter the notebook policy injects.
 - Notebook executions (`pkg/notebook/execution`, "MCP Executions" in the UI)
   are created only through MCP
   ([ADR 0004](../../decisions/0004-notebook-execution-is-mcp-only.md)). The

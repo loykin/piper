@@ -10,9 +10,14 @@ import (
 	"github.com/loykin/piper/pkg/security"
 )
 
+// Piper's session cookies. Together with the "Authorization" header they are
+// the only request headers Piper reads credentials from (Provider.Authenticate,
+// refreshTokenFromRequest); Piper accepts no token in a query parameter.
+// internal/tunnelproxy.StripPiperCredentials removes them before a request is
+// forwarded to a workload or a Member.
 const (
-	cookieAccess  = "piper_access"
-	cookieRefresh = "piper_refresh"
+	AccessCookie  = "piper_access"
+	RefreshCookie = "piper_refresh"
 )
 
 // Handler exposes POST /api/auth/login, POST /api/auth/refresh,
@@ -120,19 +125,19 @@ func (h *Handler) setTokenCookies(c *gin.Context, result *LoginResult) {
 	accessTTL := int(h.sessions.AccessTTL().Seconds())
 	refreshTTL := int(time.Until(result.ExpiresAt).Seconds())
 
-	c.SetCookie(cookieAccess, result.AccessToken, accessTTL, "/", "", h.secure, true)
+	c.SetCookie(AccessCookie, result.AccessToken, accessTTL, "/", "", h.secure, true)
 	// path=/api/auth ensures the refresh cookie is sent to /api/auth/refresh AND /api/auth/logout
 	// but not to arbitrary API endpoints (CSRF mitigation).
-	c.SetCookie(cookieRefresh, result.RefreshToken, refreshTTL, "/api/auth", "", h.secure, true)
+	c.SetCookie(RefreshCookie, result.RefreshToken, refreshTTL, "/api/auth", "", h.secure, true)
 }
 
 func (h *Handler) clearTokenCookies(c *gin.Context) {
-	c.SetCookie(cookieAccess, "", -1, "/", "", h.secure, true)
-	c.SetCookie(cookieRefresh, "", -1, "/api/auth", "", h.secure, true)
+	c.SetCookie(AccessCookie, "", -1, "/", "", h.secure, true)
+	c.SetCookie(RefreshCookie, "", -1, "/api/auth", "", h.secure, true)
 }
 
 func refreshTokenFromRequest(c *gin.Context) string {
-	if cookie, err := c.Request.Cookie(cookieRefresh); err == nil && cookie.Value != "" {
+	if cookie, err := c.Request.Cookie(RefreshCookie); err == nil && cookie.Value != "" {
 		return cookie.Value
 	}
 	// Also accept Bearer in Authorization for API clients.

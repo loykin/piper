@@ -78,3 +78,14 @@
   for that tick only (its last status is forgotten so the next tick reports
   again), never remembered as an orphan: a delete and redeploy reuses the
   name.
+
+## Predict proxy
+
+- `pkg/serving/proxy.go` forwards `/services/predict/{name}/…` without
+  Piper's credentials
+  ([api-conventions#proxies-to-workloads-and-members](api-conventions.md#proxies-to-workloads-and-members);
+  check `TestProxyStripsPiperCredentials`). A client that calls the predict
+  endpoint with `Authorization: Bearer <piper token>` is authenticated by
+  Piper, and the header stops there: the model server never sees it. A model
+  that needs its own auth must take it in another header, a cookie or the
+  body, never `Authorization`.

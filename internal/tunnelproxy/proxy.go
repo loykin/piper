@@ -19,9 +19,12 @@ type Policy interface {
 // ServeHTTP forwards a single HTTP or WebSocket request over an already-open
 // upstream connection. Regular HTTP responses are read and written via the
 // supplied ResponseWriter; WebSocket upgrades are hijacked and piped raw.
+// Piper's credentials are stripped from req first (StripPiperCredentials), so
+// req must be a copy the caller no longer needs.
 func ServeHTTP(w http.ResponseWriter, req *http.Request, upstream net.Conn, policy Policy) error {
 	upgrade := isWebSocketUpgrade(req)
 	reader := bufio.NewReader(upstream)
+	StripPiperCredentials(req.Header)
 	if policy != nil {
 		if err := policy.RewriteRequest(req); err != nil {
 			return err

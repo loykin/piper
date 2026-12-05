@@ -107,7 +107,6 @@ The guarantee is that a workload reaches only its own project's data; it is not 
 | A5 | Check the artifact exists before deploy | With the built-in `LocalStore`, a wrong name fails with an unrelated error (a Docker bind-mount error, a failing process, or a later k8s init-container failure) instead of "not found" (code). With a remote store on baremetal/docker, staging already fails with "no objects found at prefix" |
 | A6 | Notebook Stop keeps `failed` and its reason (same rule as serving) | Only notebook overwrites `failed` with `stopping` (code) |
 | A7 | Artifact download checks that the run belongs to the project | `GET /api/projects/<p>/runs/<run>/artifacts/…` serves another project's artifact by run id: `pkg/pipeline/run/handler.go` `downloadArtifact` → `localMemberClient.ServeArtifact` (no `requireRun`, unlike `ListArtifacts`) → `piperArtifacts.ServeDownload` (`internal/app/serve.go`) reads key `runID/step/rest` with no run→project check; the Member router's artifact route does the same (code) |
-| A8 | Proxies stop forwarding Piper credentials to workloads | The access cookie has path `/` (`pkg/auth/handler.go`, `setTokenCookies`), and the notebook, serving and viewer proxies and the federation stream relay pass the request through with `Cookie` and `Authorization` intact; `tunnelproxy.SetForwardedHeaders` (`internal/tunnelproxy/request.go`) strips only `Origin`. A workload can capture the user's Piper token (code) |
 
 ### 4.2 Remove (R) — bolted-on complexity that conflicts with the principles
 Federation stays ([ADR 0006](../decisions/0006-federate-installations-for-several-runtimes.md)); its gaps are in [design/federation.md](../design/federation.md#gaps-against-the-target).
@@ -161,7 +160,7 @@ Decided 2026-12-05.
 Each step is its own PR and lands with its checks from §9. Removal comes first so the additions touch less code.
 
 1. **Remove**: done.
-2. **Stop forwarding Piper credentials to workloads** (A8): the notebook, serving and viewer proxies and the federation stream relay drop Piper's auth cookie and `Authorization`. Owner: `internal/tunnelproxy`.
+2. **Stop forwarding Piper credentials to workloads**: done.
 3. **Drop raw locations**: R2. Serving takes run artifacts and uploads only; sources are `git` and `local` only.
 4. **Owned names**: A1 + required `projectID` on repositories and on run calls (closes A7) + R3, R4 + remote project lifecycle: project delete and owner change reach the owning Member.
 5. **Access path**: A4 (`planAccess`) + A2 (project token, file delivery) + D3 (`/store` for every backend) + a workload-only listener on Members (`/store`, `/metrics` with its own scrape token, `/health`).
@@ -172,7 +171,7 @@ Each step is its own PR and lands with its checks from §9. Removal comes first 
 
 ## 9. Keeping this document true
 
-A document alone drifts, so each rule should get a check that fails when the rule is broken. **None of the checks below exist yet.** They are proposed and land with the §8 steps. Today CI runs only `go test`, the e2e suites, a frontend build and Playwright; there is no lint step, depguard config or PR template.
+A document alone drifts, so each rule should get a check that fails when the rule is broken. Only the check marked **exists** is in place; the others are proposed and land with the §8 steps. Today CI runs only `go test`, the e2e suites, a frontend build and Playwright; there is no lint step, depguard config or PR template.
 
 Current facts that a check will have to change:
 - `pkg/pipeline/pipelinedriver/k8s/driver_test.go` asserts that the storage token **is** in the Job's argv (the opposite of the P3 check below).
@@ -185,7 +184,7 @@ Current facts that a check will have to change:
 | P2 services use the pinned run | Boundary e2e: deploy → a new run succeeds → Restart → same run ID |
 | P3 workload scope | Test: project A's token on `projects/B/…` GET/PUT → 403. Docker e2e: no token in the step's argv |
 | P3 no raw locations | Manifest schema test: `from_uri`, `source: s3`, `snapshot_prefix` are rejected as unknown fields |
-| P3 no Piper credentials upstream | Proxy test: a request through the notebook, serving or viewer proxy, locally and over the stream relay, reaches the upstream without Piper's auth cookie or `Authorization` |
+| P3 no Piper credentials upstream | **Exists.** A request through the notebook, serving or viewer proxy, locally and over the stream relay, reaches the upstream without Piper's auth cookies or `Authorization`: `TestStripPiperCredentials*` (`internal/tunnelproxy`), `TestProxyNotebookStripsPiperCredentials`, `TestProxyNotebookWebSocketStripsPiperCredentials`, `TestProxyStripsPiperCredentials` (`pkg/serving`), `TestProxyViewerStripsPiperCredentials`, `TestTunnelProjectHTTPStreamStripsPiperCredentials` (`internal/membertunnel`) |
 | P1 project scoping across federation | Home+Member e2e: another project's ids through the Home → 404, including run artifact download |
 | P4 address translation in one place | Lint: no `"/store"` assembly outside `planAccess` |
 | P5 no legacy paths or sweeps | Change checklist item 4 below |

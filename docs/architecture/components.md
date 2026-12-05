@@ -5,7 +5,7 @@
 > Parent: [architecture/README.md](README.md)
 
 This is the **Today** map, taken from the code. Target structure and known
-gaps are in the [overview](overview.md) (P1–P6, A1–A8, R2–R8); this page does
+gaps are in the [overview](overview.md) (P1–P6, A1–A7, R2–R8); this page does
 not restate them. Each `##`/`###` heading below is a node of the
 [documentation tree](README.md#documentation-tree): it names its code, the
 state it alone writes, and the playbooks (leaves) and ADRs attached to it.
@@ -44,8 +44,10 @@ Projects, members, users, sessions and credentials.
   Project delete calls a `BeforeDelete` hook ([retention-deletion](#retention-deletion)).
 - **Must not**: delete project-owned resources itself; that is the hook's job.
 - **Code**: `pkg/project`, `pkg/auth`, `pkg/security`, `pkg/credential`, `internal/redact`.
-- **Leaves**: none of its own; see [contract-rest](#contract-rest) and
-  [notebooks#access](../playbooks/backend/notebooks.md#access).
+- **Leaves**: none of its own; see [contract-rest](#contract-rest),
+  [notebooks#access](../playbooks/backend/notebooks.md#access) and, for
+  where Piper's credentials must not go,
+  [contract-workload-proxy](#contract-workload-proxy).
 
 ### pipelines
 Pipeline runs from submission to terminal status. Sub-nodes below.
@@ -111,7 +113,8 @@ Notebook servers, volumes, history, proxy and MCP executions.
   volume workspace reads used by [templates](#pipelines-templates).
 - **Code**: `pkg/notebook`, `pkg/notebook/dispatch/localdriver{,/k8s}`,
   `pkg/notebook/notebookdriver/*`, `pkg/notebook/execution`, `pkg/mcp`.
-- **Leaves**: [notebooks](../playbooks/backend/notebooks.md).
+- **Leaves**: [notebooks](../playbooks/backend/notebooks.md). Its browser
+  proxy follows [contract-workload-proxy](#contract-workload-proxy).
 - **ADRs**: [0004](../decisions/0004-notebook-execution-is-mcp-only.md).
 
 ### serving
@@ -124,12 +127,15 @@ Model services.
 - **Interfaces**: `serving.Driver`; resolves models through `internal/artifact`.
 - **Code**: `pkg/serving`, `pkg/serving/dispatch/localdriver{,/k8s}`,
   `pkg/serving/servingdriver/*`, `internal/app/service_api.go`.
-- **Leaves**: [serving](../playbooks/backend/serving.md).
+- **Leaves**: [serving](../playbooks/backend/serving.md). Its predict
+  proxy follows [contract-workload-proxy](#contract-workload-proxy).
 
 ### viewers
 - **Does**: starts TensorBoard/HTML viewers over run artifacts; expires them.
 - **Owns**: `viewers`; viewer processes and work dirs.
 - **Code**: `pkg/viewer`, `pkg/viewer/driver/*`.
+- **Interfaces**: its browser proxy follows
+  [contract-workload-proxy](#contract-workload-proxy).
 
 ### storage
 Artifact store and the built-in `/store`.
@@ -215,7 +221,8 @@ driving its own single runtime
   `internal/app/member_project.go`, the relay middleware in
   `internal/app/serve.go`, `proto/member.proto`, `cmd/piper/commands/server.go`
   (home and member modes). `internal/tunnelproxy` is shared with the
-  notebook, serving and viewer proxies.
+  notebook, serving and viewer proxies; the streaming relay follows
+  [contract-workload-proxy](#contract-workload-proxy).
 - **Leaves**: none yet.
 - **Design**: [federation](../design/federation.md) (today's design and its
   gaps).
@@ -280,9 +287,11 @@ there.
 | <a id="contract-member-rpc"></a>contract-member-rpc | Typed run-domain calls (`memberclient.Client`) and the per-call delegation signature (`SignDelegation` / `VerifyDelegation`) | Home: `pkg/pipeline/run` handler through `memberclient.RoutingClient` → Member: `localMemberClient` (in-process or behind the tunnel dispatch) | `internal/memberclient` (`client.go`, `dto.go`, `auth.go`); [design/federation.md#trust-model](../design/federation.md#trust-model); home: [federation](#federation) |
 | <a id="contract-member-project-relay"></a>contract-member-project-relay | Project API relay: buffered (`projectclient.Client.DoProjectRequest`, request ≤ 1 MiB, `Idempotency-Key` recorded in `project_mutations`) and streaming (`projectclient.StreamClient.ServeProjectHTTP`, uploads ≤ 4 GiB, browser proxies) | Home: `relayRemoteProject`, `relayRemoteProjectHTTP` (`internal/app/serve.go`) → Member: `newMemberProjectRouter` (`internal/app/member_project.go`) | `internal/projectclient`; [design/federation.md#routing](../design/federation.md#routing); home: [federation](#federation) |
 | <a id="contract-member-tunnel"></a>contract-member-tunnel | gRPC stream `MemberTunnelService.Connect`: enrollment frame, RPC command/response frames, HTTP stream open/data frames | Member: `membertunnel.Client` ↔ Home: `membertunnel.Server` | [`proto/member.proto`](../../proto/member.proto); [design/federation.md#trust-model](../design/federation.md#trust-model); home: [federation](#federation) |
+| <a id="contract-workload-proxy"></a>contract-workload-proxy | What a browser request forwarded out of Piper carries: Piper's credentials (auth cookies, `Authorization`) are removed by `tunnelproxy.StripPiperCredentials`, everything else is kept | notebook, serving and viewer proxies (`tunnelproxy.ServeReverseProxy`) and the streaming relay (`tunnelproxy.ServeHTTP`) → workload / Member | `internal/tunnelproxy`; [api-conventions#proxies-to-workloads-and-members](../playbooks/backend/api-conventions.md#proxies-to-workloads-and-members) |
 
 Leaves attach to the contract node, not to a component: `manifests` →
-contract-manifest, `api-conventions` → contract-rest, `runtime-drivers` →
+contract-manifest, `api-conventions` → contract-rest and
+contract-workload-proxy, `runtime-drivers` →
 contract-runtime-driver.
 
 ## Cross-cutting concerns

@@ -4,7 +4,50 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/loykin/piper/pkg/auth"
 )
+
+// StripPiperCredentials removes every credential Piper itself accepts from a
+// request about to leave Piper for a workload (notebook, serving, viewer) or a
+// Member: the "Authorization" header and Piper's session cookies
+// (auth.AccessCookie, auth.RefreshCookie). Piper reads no token from the query
+// string, so the query is left alone. Every other header and cookie, including
+// the workload's own (Jupyter's _xsrf, username-*), is kept byte for byte. A
+// Cookie header left with no cookies is removed.
+//
+// ServeReverseProxy and ServeHTTP call it on every request before the policy
+// runs, so no proxy or relay can forward a Piper credential.
+func StripPiperCredentials(h http.Header) {
+	h.Del("Authorization")
+	lines := h.Values("Cookie")
+	if len(lines) == 0 {
+		return
+	}
+	kept := make([]string, 0, len(lines))
+	for _, line := range lines {
+		var pairs []string
+		for _, pair := range strings.Split(line, ";") {
+			pair = strings.TrimSpace(pair)
+			if pair == "" {
+				continue
+			}
+			name, _, _ := strings.Cut(pair, "=")
+			name = strings.TrimSpace(name)
+			if name == auth.AccessCookie || name == auth.RefreshCookie {
+				continue
+			}
+			pairs = append(pairs, pair)
+		}
+		if len(pairs) > 0 {
+			kept = append(kept, strings.Join(pairs, "; "))
+		}
+	}
+	h.Del("Cookie")
+	for _, line := range kept {
+		h.Add("Cookie", line)
+	}
+}
 
 // SetForwardedHeaders applies the browser-visible host/scheme to an upstream
 // request and removes Origin so the upstream app keeps the proxy host.

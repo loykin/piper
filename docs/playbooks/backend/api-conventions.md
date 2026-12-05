@@ -1,7 +1,8 @@
 # HTTP API conventions
 
 > Read this when: adding or changing an HTTP handler, route, response shape, or API client.
-> Parent: [components.md#contract-rest](../../architecture/components.md#contract-rest)
+> Parent: [components.md#contract-rest](../../architecture/components.md#contract-rest);
+> the last section refines [contract-workload-proxy](../../architecture/components.md#contract-workload-proxy)
 
 [`docs/reference/openapi.yaml`](../../reference/openapi.yaml) is the machine-readable contract. New handlers and clients
 must follow these rules so standalone and federated routing expose the same API.
@@ -63,3 +64,28 @@ must follow these rules so standalone and federated routing expose the same API.
 - `openapi_routes_test.go` fails when a registered JSON route is missing from
   `docs/reference/openapi.yaml` or the spec documents a route the server no longer
   registers — update both in the same change.
+
+## Proxies to workloads and Members
+
+- Forward a browser request out of Piper only through
+  `tunnelproxy.ServeReverseProxy` (to a workload) or `tunnelproxy.ServeHTTP`
+  (over the member tunnel). Both call `tunnelproxy.StripPiperCredentials`
+  (`internal/tunnelproxy/request.go`) before any policy runs, removing every
+  credential Piper accepts: the `Authorization` header and the
+  `auth.AccessCookie` / `auth.RefreshCookie` cookies (`pkg/auth/handler.go`).
+  Piper reads no token from the query string. Everything else, including the
+  workload's own cookies and query parameters, is kept. Don't write a new
+  `httputil.ReverseProxy` or copy header handling into a policy, because the
+  access cookie has path `/` and a workload runs user code that would
+  capture the session of whoever opens it.
+- If Piper starts accepting a credential somewhere new (another cookie, a
+  header, a query parameter), extend `StripPiperCredentials` in the same
+  change.
+- A Member authenticates the Home by the signed delegation, never by the
+  user's cookie; Member-side handlers must not read user credentials.
+- Checks: `TestStripPiperCredentials*` (`internal/tunnelproxy`),
+  `TestProxyNotebookStripsPiperCredentials`,
+  `TestProxyNotebookWebSocketStripsPiperCredentials`,
+  `TestProxyStripsPiperCredentials` (`pkg/serving`),
+  `TestProxyViewerStripsPiperCredentials`,
+  `TestTunnelProjectHTTPStreamStripsPiperCredentials` (`internal/membertunnel`).

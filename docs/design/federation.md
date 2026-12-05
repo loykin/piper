@@ -89,7 +89,13 @@ the Member through `memberclient.Client` or `projectclient.Client`.
    against the role the Home signed. Typed run RPCs rely on the Home's role
    check (`pkg/pipeline/run/handler.go`). The Member has no user records and
    does not look up membership; the actor ID is carried for attribution.
-4. **Baremetal Members.** Workloads run as the server's OS user
+4. **No user credentials cross to a Member.** The Member trusts the Home
+   by the signed delegation, never by the user's session. The buffered
+   relay forwards only an allowlist of headers (`relayRemoteProject`), and
+   the streaming relay strips Piper's auth cookies and `Authorization`
+   before the request enters the tunnel
+   ([contract-workload-proxy](../architecture/components.md#contract-workload-proxy)).
+5. **Baremetal Members.** Workloads run as the server's OS user
    ([ADR 0007](../decisions/0007-projects-isolate-workload-data.md)), so they
    can read the Member's config, including its enrollment token.
 
@@ -142,7 +148,6 @@ step named.
 | G2 | Remote project delete relays only `PurgeProjectStats` (`serve.go`, `WithBeforeDelete`); the Member keeps notebooks, services, schedules, rows and objects, and recreating the id brings them back | Project delete reaches the owning Member and deletes its rows and `projects/<p>/` prefix | 4 |
 | G3 | Owner change (editing `home.projects` and restarting) strands data on the old Member; moving back re-attaches it | Owner change is an explicit operation with the same lifecycle as delete on the old Member | 4 |
 | G4 | A Member serves no HTTP, so it has no `/store`, `/metrics` or `/health` (`runMemberMode`) | A workload-only listener on Members: `/store` with the project token, `/metrics` with its own scrape token, `/health` | 5 |
-| G5 | The notebook, serving and viewer proxies and the streaming relay forward the user's Piper auth cookie and `Authorization` upstream ([overview A8](../architecture/overview.md#41-add-a--missing-structure-each-is-a-confirmed-defect)) | Proxies drop Piper's auth cookie and `Authorization` (owner: `internal/tunnelproxy`) | 2 |
 | G6 | Enrollment: plaintext allowed; token compared with `!=`; a new enrollment silently takes over the active connection; no nonce, so a captured delegation replays within 60 s; the enrollment token is also the signing key | Require `https`; constant-time compare; separate signing key from enrollment secret; reject a second live connection instead of taking over; nonce or equivalent | 6 |
 | G7 | Stream frame queues are unbounded (`internal/membertunnel/framequeue.go`), so a slow consumer grows Home memory | Bounded queues with backpressure per stream | 6 |
 | G8 | `/events` never shows remote projects (`eventsHandler`, `serve.go`) | Member events reach the Home's `/events` for projects it owns | 6 |
@@ -155,7 +160,8 @@ step named.
 - [components.md#federation](../architecture/components.md#federation):
   first-class node (Does, Owns, Interfaces, Must not, Code, Leaves).
 - New contract nodes: `contract-member-rpc`, `contract-member-project-relay`,
-  `contract-member-tunnel`.
+  `contract-member-tunnel`; `contract-workload-proxy` (also covers the
+  streaming relay).
 - New cross-cutting row "Works on a remote Member?".
 - No playbook yet; rules land in a backend playbook when the first gap is
   fixed.
@@ -181,14 +187,13 @@ interfaces.
 - [x] Runtimes: each Member drives one runtime (ADR 0001); docker/k8s
       Members need G4.
 - [x] Retention: each installation runs its own TTL jobs.
-- [ ] Auth / roles: G5, G6, G10.
+- [ ] Auth / roles: G6, G10.
 - [ ] Storage backend: built-in store on a docker/k8s Member needs G4.
 - [x] Remote Member: this document.
 
 ## Conflicts with principles and ADRs
 
-- P3 / ADR 0007: G4 (raw s3 keys to Member workloads) and G5 (user tokens
-  reach workloads).
+- P3 / ADR 0007: G4 (raw s3 keys to Member workloads).
 - P5: G11, G12.
 
 ## Alternatives

@@ -58,3 +58,46 @@ func TestRequestSchemeAndPathHelpers(t *testing.T) {
 		t.Fatalf("JoinPathPrefix = %q, want %q", got, want)
 	}
 }
+
+func TestStripPiperCredentials(t *testing.T) {
+	h := http.Header{}
+	h.Set("Authorization", "Bearer piper-jwt")
+	h.Add("Cookie", "piper_access=jwt; _xsrf=2|abc; username-host-8888=\"2|user\"")
+	h.Add("Cookie", "piper_refresh=refresh")
+	h.Set("X-Custom", "kept")
+
+	StripPiperCredentials(h)
+
+	if got := h.Values("Authorization"); len(got) != 0 {
+		t.Fatalf("Authorization = %q, want removed", got)
+	}
+	if got, want := h.Values("Cookie"), []string{"_xsrf=2|abc; username-host-8888=\"2|user\""}; len(got) != 1 || got[0] != want[0] {
+		t.Fatalf("Cookie = %q, want %q", got, want)
+	}
+	if got := h.Get("X-Custom"); got != "kept" {
+		t.Fatalf("X-Custom = %q, want kept", got)
+	}
+}
+
+func TestStripPiperCredentialsRemovesCookieHeaderLeftEmpty(t *testing.T) {
+	h := http.Header{}
+	h.Set("Cookie", "piper_access=jwt; piper_refresh=refresh")
+
+	StripPiperCredentials(h)
+
+	if _, ok := h["Cookie"]; ok {
+		t.Fatalf("Cookie header = %q, want no Cookie header", h.Values("Cookie"))
+	}
+}
+
+// A cookie whose name only starts with a Piper cookie name is the workload's.
+func TestStripPiperCredentialsMatchesExactNames(t *testing.T) {
+	h := http.Header{}
+	h.Set("Cookie", "piper_access_other=1;piper_access=jwt")
+
+	StripPiperCredentials(h)
+
+	if got, want := h.Get("Cookie"), "piper_access_other=1"; got != want {
+		t.Fatalf("Cookie = %q, want %q", got, want)
+	}
+}

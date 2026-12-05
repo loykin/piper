@@ -7,14 +7,16 @@ import (
 	"strings"
 )
 
-// ServeReverseProxy forwards an HTTP request to a target URL while applying the
-// same policy hooks used by the tunnel transport.
+// ServeReverseProxy forwards an HTTP or WebSocket request to a target URL
+// while applying the same policy hooks used by the tunnel transport. Piper's
+// credentials are stripped first (StripPiperCredentials).
 func ServeReverseProxy(w http.ResponseWriter, req *http.Request, target *url.URL, policy Policy) {
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
 			pr.Out.URL.Path = joinReverseProxyPath(target.Path, req.URL.Path)
 			pr.Out.URL.RawPath = ""
+			StripPiperCredentials(pr.Out.Header)
 			if policy != nil {
 				_ = policy.RewriteRequest(pr.Out)
 			}

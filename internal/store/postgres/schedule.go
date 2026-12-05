@@ -18,14 +18,16 @@ func NewScheduleRepo(exec *dbstore.Executor[*sqlx.DB], source string) schedule.R
 	return &scheduleRepo{Source: sqlxadapter.NewSource(source, exec)}
 }
 
-const scheduleSelectCols = `project_id, id, name, pipeline_yaml, template_version_id, cron_expr, params_json, enabled, max_runs, last_run_at, next_run_at, created_at, updated_at, schedule_type`
+// template_version_id is NULL for a raw-YAML schedule (the FK needs NULL,
+// not ”); it reads back as "".
+const scheduleSelectCols = `project_id, id, name, pipeline_yaml, COALESCE(template_version_id, '') AS template_version_id, cron_expr, params_json, enabled, max_runs, last_run_at, next_run_at, created_at, updated_at, schedule_type`
 
 func (r *scheduleRepo) Create(ctx context.Context, sc *schedule.Schedule) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		q := db.Rebind(`INSERT INTO schedules (project_id, id, name, pipeline_yaml, template_version_id, cron_expr, params_json, enabled, max_runs, last_run_at, next_run_at, created_at, updated_at, schedule_type)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 		_, err := db.ExecContext(ctx, q,
-			sc.ProjectID, sc.ID, sc.Name, sc.PipelineYAML, sc.VersionID, sc.CronExpr, sc.ParamsJSON,
+			sc.ProjectID, sc.ID, sc.Name, sc.PipelineYAML, nullIfEmpty(sc.VersionID), sc.CronExpr, sc.ParamsJSON,
 			sc.Enabled, sc.MaxRuns, sc.LastRunAt, sc.NextRunAt, sc.CreatedAt, sc.UpdatedAt, sc.ScheduleType,
 		)
 		return err
@@ -205,4 +207,30 @@ func (r *scheduleRepo) Delete(ctx context.Context, projectID, id string) error {
 		_, err := db.ExecContext(ctx, q, projectID, id)
 		return err
 	})
+}
+
+// FindByTemplateVersion returns one schedule that references the template
+// version, or nil. Used only to name the schedule when the database refuses
+// to delete that version.
+func (r *scheduleRepo) FindByTemplateVersion(ctx context.Context, projectID, versionID string) (*schedule.Schedule, error) {
+	var sc schedule.Schedule
+	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
+		q := db.Rebind(`SELECT ` + scheduleSelectCols + ` FROM schedules WHERE project_id=? AND template_version_id=? ORDER BY created_at ASC LIMIT 1`)
+		return db.GetContext(ctx, &sc, q, projectID, versionID)
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &sc, nil
+}
+
+// nullIfEmpty stores "" as NULL, for nullable reference columns.
+func nullIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
 }

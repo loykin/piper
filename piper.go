@@ -13,7 +13,6 @@ package piper
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"time"
 
@@ -147,26 +146,6 @@ func (p *Piper) StorageSettings() (StorageSettingsView, error) { return p.app.St
 // applying it and reports whether it works.
 func (p *Piper) TestStorageSettings(ctx context.Context, cfg StorageConfig) StorageTestResult {
 	return p.app.TestStorageSettings(ctx, cfg)
-}
-
-// ListStorageObjects lists one level of the artifact store under prefix.
-func (p *Piper) ListStorageObjects(ctx context.Context, prefix string, limit, offset int) ([]StorageObjectInfo, int, error) {
-	return p.app.ListStorageObjects(ctx, prefix, limit, offset)
-}
-
-// OpenStorageObject opens an object for download and returns its content type.
-func (p *Piper) OpenStorageObject(ctx context.Context, key string) (io.ReadCloser, string, error) {
-	return p.app.OpenStorageObject(ctx, key)
-}
-
-// DeleteStorageObject removes objects from the artifact store.
-func (p *Piper) DeleteStorageObject(ctx context.Context, keys ...string) error {
-	return p.app.DeleteStorageObject(ctx, keys...)
-}
-
-// UploadStorageObject stores one file under key.
-func (p *Piper) UploadStorageObject(ctx context.Context, key string, r io.Reader, size int64) error {
-	return p.app.UploadStorageObject(ctx, key, r, size)
 }
 
 // SetProjectOwner updates a Home's project directory entry to memberID.

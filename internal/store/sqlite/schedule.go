@@ -59,14 +59,16 @@ func (s scheduleRow) toSchedule() *schedule.Schedule {
 	return sc
 }
 
-const scheduleSelectCols = `project_id, id, name, pipeline_yaml, template_version_id, cron_expr, params_json, enabled, max_runs, last_run_at, next_run_at, created_at, updated_at, schedule_type`
+// template_version_id is NULL for a raw-YAML schedule (the FK needs NULL,
+// not ”); it reads back as "".
+const scheduleSelectCols = `project_id, id, name, pipeline_yaml, COALESCE(template_version_id, '') AS template_version_id, cron_expr, params_json, enabled, max_runs, last_run_at, next_run_at, created_at, updated_at, schedule_type`
 
 func (r *scheduleRepo) Create(ctx context.Context, sc *schedule.Schedule) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		_, err := db.ExecContext(ctx,
 			`INSERT INTO schedules (project_id, id, name, pipeline_yaml, template_version_id, cron_expr, params_json, enabled, max_runs, last_run_at, next_run_at, created_at, updated_at, schedule_type)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			sc.ProjectID, sc.ID, sc.Name, sc.PipelineYAML, sc.VersionID, sc.CronExpr, sc.ParamsJSON,
+			sc.ProjectID, sc.ID, sc.Name, sc.PipelineYAML, nullIfEmpty(sc.VersionID), sc.CronExpr, sc.ParamsJSON,
 			boolToInt(sc.Enabled), sc.MaxRuns, sc.LastRunAt, sc.NextRunAt, sc.CreatedAt, sc.UpdatedAt, sc.ScheduleType,
 		)
 		return err
@@ -249,4 +251,30 @@ func boolToInt(v bool) int {
 		return 1
 	}
 	return 0
+}
+
+// FindByTemplateVersion returns one schedule that references the template
+// version, or nil. Used only to name the schedule when the database refuses
+// to delete that version.
+func (r *scheduleRepo) FindByTemplateVersion(ctx context.Context, projectID, versionID string) (*schedule.Schedule, error) {
+	var row scheduleRow
+	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
+		return db.GetContext(ctx, &row,
+			`SELECT `+scheduleSelectCols+` FROM schedules WHERE project_id=? AND template_version_id=? ORDER BY created_at ASC LIMIT 1`, projectID, versionID)
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return row.toSchedule(), nil
+}
+
+// nullIfEmpty stores "" as NULL, for nullable reference columns.
+func nullIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
 }

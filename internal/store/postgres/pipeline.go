@@ -128,6 +128,10 @@ func (r *pipelineRepo) Delete(ctx context.Context, projectID, id string) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		q := db.Rebind(`DELETE FROM pipeline_templates WHERE project_id=? AND id=?`)
 		_, err := db.ExecContext(ctx, q, projectID, id)
+		// 23503: a schedule's foreign key still references this version.
+		if pgErr, ok := err.(*pq.Error); ok && pgErr.Code == "23503" {
+			return template.ErrVersionInUse
+		}
 		return err
 	})
 }

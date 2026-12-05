@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"os"
@@ -453,6 +454,7 @@ spec:
 		t.Fatalf("expected a direct-runtime pipeline Job for step 'smoke', got:\n%s", out)
 	}
 
+	k8sE2EPostUpload(t, serverURL, "e2e-model", "model.txt", "upload-model")
 	k8sE2EPostService(t, serverURL, fmt.Sprintf(`
 apiVersion: piper/v1
 kind: ModelService
@@ -460,7 +462,7 @@ metadata:
   name: multi-serving
 spec:
   model:
-    from_uri: s3://piper-artifacts/e2e-model
+    from_upload: e2e-model
   run:
     command: ["sh", "-c", "sleep 3600"]
     port: 8080
@@ -955,6 +957,35 @@ func k8sE2EPostRun(t *testing.T, serverURL, pipelineYAML string) string {
 		t.Fatal("run_id is empty")
 	}
 	return result.RunID
+}
+
+// k8sE2EPostUpload creates a one-file upload (POST /uploads).
+func k8sE2EPostUpload(t *testing.T, serverURL, name, path, content string) {
+	t.Helper()
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	if err := w.WriteField("name", name); err != nil {
+		t.Fatal(err)
+	}
+	fw, err := w.CreateFormFile("files", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.Write([]byte(content)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Post(serverURL+k8sE2EProjectBase()+"/uploads", w.FormDataContentType(), &buf) //nolint:noctx
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("POST /uploads status=%d body=%s", resp.StatusCode, b)
+	}
 }
 
 func k8sE2EPostService(t *testing.T, serverURL, serviceYAML string) {

@@ -28,6 +28,7 @@ import (
 	"github.com/loykin/piper/pkg/schedule"
 	"github.com/loykin/piper/pkg/serving"
 	"github.com/loykin/piper/pkg/template"
+	"github.com/loykin/piper/pkg/upload"
 	"github.com/loykin/piper/pkg/viewer"
 )
 
@@ -49,6 +50,7 @@ type Repos struct {
 	NotebookVolume    notebook.VolumeRepository
 	NotebookExecution execution.Repository
 	PipelineTemplate  template.Repository
+	Upload            upload.Repository
 	Mlflow            mlflow.Repository
 	Outbox            outbox.Repository
 	// Stats is the built-in database backend for logs and metrics
@@ -187,6 +189,7 @@ func buildRepos(db *sqlx.DB, driver string, adapter *sqlxadapter.Adapter, execut
 			NotebookVolume:    sqlite.NewNotebookVolumeRepo(executor, PrimarySource),
 			NotebookExecution: sqlite.NewNotebookExecutionRepo(executor, PrimarySource),
 			PipelineTemplate:  sqlite.NewPipelineRepo(executor, PrimarySource),
+			Upload:            sqlite.NewUploadRepo(executor, PrimarySource),
 			Mlflow:            sqlite.NewMlflowRepo(executor, PrimarySource, mlflow.DefaultSSRFPolicy()),
 			Outbox:            sqlite.NewOutboxRepo(executor, PrimarySource),
 			Viewer:            sqlite.NewViewerRepo(executor, PrimarySource),
@@ -212,6 +215,7 @@ func buildRepos(db *sqlx.DB, driver string, adapter *sqlxadapter.Adapter, execut
 			NotebookVolume:    postgres.NewNotebookVolumeRepo(executor, PrimarySource),
 			NotebookExecution: postgres.NewNotebookExecutionRepo(executor, PrimarySource),
 			PipelineTemplate:  postgres.NewPipelineRepo(executor, PrimarySource),
+			Upload:            postgres.NewUploadRepo(executor, PrimarySource),
 			Mlflow:            postgres.NewMlflowRepo(executor, PrimarySource, mlflow.DefaultSSRFPolicy()),
 			Outbox:            postgres.NewOutboxRepo(executor, PrimarySource),
 			Viewer:            postgres.NewViewerRepo(executor, PrimarySource),

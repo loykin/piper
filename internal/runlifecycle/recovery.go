@@ -125,6 +125,22 @@ func (m *Manager) RecoverInterruptedRuns(ctx context.Context) {
 			_ = m.deps.RunRepo.UpdateStatus(ctx, r.ProjectID, r.ID, run.StatusFailed, &now)
 			continue
 		}
-		m.deps.Queue.RecoverWithEnv(ctx, r.ProjectID, pl, dag, r.ID, ".", outputDir, proto.BuiltinVars{ScheduledAt: r.ScheduledAt}, params, recovered, envByStep)
+		sourceSnapshot, err := m.sourceSnapshot(ctx, r.ProjectID, r.TemplateVersionID, pl)
+		if err != nil {
+			slog.Warn("recover: source snapshot failed", "run_id", r.ID, "err", err)
+			_ = m.deps.RunRepo.UpdateStatus(ctx, r.ProjectID, r.ID, run.StatusFailed, &now)
+			continue
+		}
+		m.deps.Queue.Recover(ctx, queue.RunInput{
+			ProjectID:      r.ProjectID,
+			Pipeline:       pl,
+			DAG:            dag,
+			RunID:          r.ID,
+			OutputDir:      outputDir,
+			Vars:           proto.BuiltinVars{ScheduledAt: r.ScheduledAt},
+			Params:         params,
+			EnvByStep:      envByStep,
+			SourceSnapshot: sourceSnapshot,
+		}, recovered)
 	}
 }

@@ -68,9 +68,9 @@ spec:
       run:
         command: ["echo", "hi"]
 `
-	_, err = m.StartSweep(ctx, "project-a", run.SweepRequest{
-		YAML: yaml,
-		Runs: []run.SweepTrial{{Params: map[string]any{"lr": 1}}, {Params: map[string]any{"lr": 2}}, {Params: map[string]any{"lr": 3}}},
+	_, err = m.StartSweep(ctx, "project-a", SweepRequest{
+		YAML:   yaml,
+		Trials: []map[string]any{{"lr": 1}, {"lr": 2}, {"lr": 3}},
 	})
 	if err == nil {
 		t.Fatal("StartSweep: expected error from failing trial")

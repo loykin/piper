@@ -12,7 +12,6 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 
-	"github.com/loykin/piper/internal/artifact"
 	"github.com/loykin/piper/pkg/manifest"
 	"github.com/loykin/piper/pkg/serving"
 	"github.com/loykin/piper/pkg/serving/servingdriver"
@@ -39,6 +38,7 @@ func newTestDriver(t *testing.T, client kubernetes.Interface, observeInterval ti
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
+	d.WithStorage("s3://bucket", "storage-token-value")
 	return d, reports
 }
 
@@ -92,11 +92,11 @@ func TestNewRejectsMissingConfig(t *testing.T) {
 	}
 }
 
-func TestDeployWithRemoteURIArtifactCreatesDeploymentAndService(t *testing.T) {
+func TestDeployCreatesDeploymentAndService(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	d, _ := newTestDriver(t, client, time.Second)
 
-	art := artifact.Resolved{RemoteURI: "http://models.example.com/model.tar"}
+	art := serving.ResolvedModel{Key: "projects/proj/uploads/u1/"}
 	svc, err := d.Deploy(context.Background(), testSpec("proj", "svc"), art, "yaml-body")
 	if err != nil {
 		t.Fatalf("Deploy: %v", err)
@@ -117,8 +117,9 @@ func TestDeployWithRemoteURIArtifactCreatesDeploymentAndService(t *testing.T) {
 	if dep.Annotations["piper.io/project-id"] != "proj" {
 		t.Fatalf("deployment annotations = %v", dep.Annotations)
 	}
-	if len(dep.Spec.Template.Spec.InitContainers) != 0 {
-		t.Fatalf("expected no init container for a RemoteURI (non-key) artifact")
+	// Every model is fetched by the init container; there is no raw URI.
+	if len(dep.Spec.Template.Spec.InitContainers) != 1 {
+		t.Fatalf("expected the artifact-download init container, got %d", len(dep.Spec.Template.Spec.InitContainers))
 	}
 	if _, err := client.CoreV1().Services("svc-ns").Get(context.Background(), name, metav1.GetOptions{}); err != nil {
 		t.Fatalf("get service: %v", err)
@@ -128,9 +129,7 @@ func TestDeployWithRemoteURIArtifactCreatesDeploymentAndService(t *testing.T) {
 func TestDeployWithStoredArtifactCreatesSecretAndInitContainer(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	d, _ := newTestDriver(t, client, time.Second)
-	d.WithStorage("s3://bucket", "storage-token-value")
-
-	art := artifact.Resolved{ArtifactKey: "run-1/step/model", S3URI: "s3://bucket/run-1/step/model"}
+	art := serving.ResolvedModel{RunID: "run-1", Key: "run-1/step/model"}
 	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc"), art, ""); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
@@ -182,7 +181,7 @@ func TestDeployWithStoredArtifactCreatesSecretAndInitContainer(t *testing.T) {
 	}
 }
 
-func TestDeployRequiresArtifactFetcherImageForStoredArtifact(t *testing.T) {
+func TestDeployRequiresArtifactFetcherImage(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	d, err := New(Config{
 		RuntimeID:    "w",
@@ -195,16 +194,16 @@ func TestDeployRequiresArtifactFetcherImageForStoredArtifact(t *testing.T) {
 	}
 	d.WithStorage("s3://bucket", "tok")
 
-	art := artifact.Resolved{ArtifactKey: "k"}
+	art := serving.ResolvedModel{Key: "k"}
 	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc"), art, ""); err == nil {
-		t.Fatal("expected error when ArtifactFetcherImage is unset for a stored artifact")
+		t.Fatal("expected error when ArtifactFetcherImage is unset")
 	}
 }
 
-func TestDeployRejectsMissingArtifactLocation(t *testing.T) {
+func TestDeployRejectsMissingModelKey(t *testing.T) {
 	d, _ := newTestDriver(t, fake.NewSimpleClientset(), time.Second)
-	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc"), artifact.Resolved{}, ""); err == nil {
-		t.Fatal("expected error for missing artifact location")
+	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc"), serving.ResolvedModel{}, ""); err == nil {
+		t.Fatal("expected error for a missing model key")
 	}
 }
 
@@ -212,7 +211,7 @@ func TestDeployRejectsDisallowedNamespace(t *testing.T) {
 	d, _ := newTestDriver(t, fake.NewSimpleClientset(), time.Second)
 	spec := testSpec("proj", "svc")
 	spec.Spec.Driver.K8s.Namespace = "other-ns"
-	art := artifact.Resolved{RemoteURI: "http://x"}
+	art := serving.ResolvedModel{Key: "k"}
 	if _, err := d.Deploy(context.Background(), spec, art, ""); err == nil {
 		t.Fatal("expected error for disallowed namespace")
 	}
@@ -222,7 +221,7 @@ func TestDeployRejectsMismatchedPlacementRuntime(t *testing.T) {
 	d, _ := newTestDriver(t, fake.NewSimpleClientset(), time.Second)
 	spec := testSpec("proj", "svc")
 	spec.Spec.Driver.Placement.Runtime = "docker"
-	art := artifact.Resolved{RemoteURI: "http://x"}
+	art := serving.ResolvedModel{Key: "k"}
 	if _, err := d.Deploy(context.Background(), spec, art, ""); err == nil {
 		t.Fatal("expected placement.runtime mismatch rejection")
 	}
@@ -233,7 +232,7 @@ func TestStopDeletesDeploymentServiceAndSecret(t *testing.T) {
 	d, _ := newTestDriver(t, client, time.Second)
 	d.WithStorage("s3://bucket", "tok")
 
-	art := artifact.Resolved{ArtifactKey: "k", S3URI: "s3://bucket/k"}
+	art := serving.ResolvedModel{Key: "k"}
 	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc"), art, ""); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
@@ -265,7 +264,7 @@ func TestObserveReportsRunningOnceReady(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	d, reports := newTestDriver(t, client, 30*time.Millisecond)
 
-	art := artifact.Resolved{RemoteURI: "http://x"}
+	art := serving.ResolvedModel{Key: "k"}
 	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc"), art, ""); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
@@ -360,7 +359,7 @@ func TestObserveRetriesMissingDBService(t *testing.T) {
 func TestObserveReportsCrashLoopReason(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	d, reports := newTestDriver(t, client, 30*time.Millisecond)
-	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc"), artifact.Resolved{RemoteURI: "http://x"}, ""); err != nil {
+	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc"), serving.ResolvedModel{Key: "k"}, ""); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	dep, err := client.AppsV1().Deployments("svc-ns").Get(context.Background(), servingResourceName("proj", "svc"), metav1.GetOptions{})

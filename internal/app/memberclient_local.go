@@ -17,6 +17,7 @@ import (
 
 	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/projectclient"
+	"github.com/loykin/piper/internal/runlifecycle"
 	"github.com/loykin/piper/pkg/pipeline/run"
 	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/security"
@@ -60,19 +61,20 @@ func toRunSummary(r *run.Run) memberclient.RunSummary {
 	version := r.VersionFromYAML()
 	redacted := r.Redact()
 	return memberclient.RunSummary{
-		ID:              redacted.ID,
-		ProjectID:       redacted.ProjectID,
-		ScheduleID:      redacted.ScheduleID,
-		Experiment:      redacted.Experiment,
-		PipelineName:    redacted.PipelineName,
-		PipelineVersion: version,
-		Status:          redacted.Status,
-		StartedAt:       redacted.StartedAt,
-		EndedAt:         redacted.EndedAt,
-		ScheduledAt:     redacted.ScheduledAt,
-		PipelineYAML:    redacted.PipelineYAML,
-		ParamsJSON:      redacted.ParamsJSON,
-		CreatedBy:       redacted.CreatedBy,
+		ID:                redacted.ID,
+		ProjectID:         redacted.ProjectID,
+		ScheduleID:        redacted.ScheduleID,
+		Experiment:        redacted.Experiment,
+		PipelineName:      redacted.PipelineName,
+		PipelineVersion:   version,
+		Status:            redacted.Status,
+		StartedAt:         redacted.StartedAt,
+		EndedAt:           redacted.EndedAt,
+		ScheduledAt:       redacted.ScheduledAt,
+		PipelineYAML:      redacted.PipelineYAML,
+		ParamsJSON:        redacted.ParamsJSON,
+		CreatedBy:         redacted.CreatedBy,
+		TemplateVersionID: redacted.TemplateVersionID,
 	}
 }
 
@@ -101,8 +103,13 @@ func toStepSummaries(steps []*run.Step) []memberclient.StepSummary {
 // the Manager's idempotency-aware SubmitRun — see internal/runlifecycle's
 // doc comment for the SHA-256/Claim/replay flow this used to implement here.
 func (l *localMemberClient) SubmitRun(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, req memberclient.SubmitRunRequest) (memberclient.SubmitRunResponse, error) {
+	if err := req.Validate(); err != nil {
+		return memberclient.SubmitRunResponse{}, err
+	}
 	ctx = withProjectContext(ctx, auth, ref)
-	runID, err := l.p.runs.SubmitRun(ctx, ref.ProjectID, req.IdempotencyKey, req.YAML, req.Params, req.Vars, req.Experiment)
+	runID, err := l.p.runs.SubmitRun(ctx, ref.ProjectID, req.IdempotencyKey, runlifecycle.RunRequest{
+		YAML: req.YAML, TemplateVersionID: req.TemplateVersionID, Params: req.Params, Vars: req.Vars, Experiment: req.Experiment,
+	})
 	if err != nil {
 		return memberclient.SubmitRunResponse{}, err
 	}
@@ -110,12 +117,17 @@ func (l *localMemberClient) SubmitRun(ctx context.Context, auth memberclient.Aut
 }
 
 func (l *localMemberClient) SubmitSweep(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, req memberclient.SubmitSweepRequest) (memberclient.SubmitSweepResponse, error) {
-	ctx = withProjectContext(ctx, auth, ref)
-	trials := make([]run.SweepTrial, 0, len(req.Runs))
-	for _, t := range req.Runs {
-		trials = append(trials, run.SweepTrial{Params: t.Params})
+	if err := req.Validate(); err != nil {
+		return memberclient.SubmitSweepResponse{}, err
 	}
-	resp, err := l.p.runs.StartSweep(ctx, ref.ProjectID, run.SweepRequest{YAML: req.YAML, Experiment: req.Experiment, Runs: trials})
+	ctx = withProjectContext(ctx, auth, ref)
+	trials := make([]map[string]any, 0, len(req.Runs))
+	for _, t := range req.Runs {
+		trials = append(trials, t.Params)
+	}
+	resp, err := l.p.runs.StartSweep(ctx, ref.ProjectID, runlifecycle.SweepRequest{
+		YAML: req.YAML, TemplateVersionID: req.TemplateVersionID, Experiment: req.Experiment, Trials: trials,
+	})
 	if err != nil {
 		return memberclient.SubmitSweepResponse{}, err
 	}

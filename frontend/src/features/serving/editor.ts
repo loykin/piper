@@ -113,9 +113,15 @@ export const RUNTIME_TEMPLATES: Record<string, RuntimeTemplate> = {
   },
 }
 
+// Where the served model folder comes from: an artifact of a pipeline run
+// (from_artifact) or an upload of this project (from_upload).
+export type ModelSource = 'artifact' | 'upload'
+
 export interface FormState {
   name: string
   env: EnvVarDraft[]
+  modelSource: ModelSource
+  upload: string
   pipeline: string
   run: string
   step: string
@@ -138,6 +144,8 @@ export interface FormState {
 export const DEFAULT_FORM: FormState = {
   name: '',
   env: [],
+  modelSource: 'artifact',
+  upload: '',
   pipeline: '',
   run: 'latest',
   step: '',
@@ -193,6 +201,16 @@ export function buildYAML(f: FormState): string {
     driverLines.push(`    docker:`, `      image: ${JSON.stringify(f.dockerImage)}`)
   }
 
+  const modelLines = f.modelSource === 'upload'
+    ? [`    from_upload: ${JSON.stringify(f.upload)}`]
+    : [
+        `    from_artifact:`,
+        `      pipeline: ${JSON.stringify(f.pipeline)}`,
+        `      step: ${JSON.stringify(f.step)}`,
+        `      artifact: ${JSON.stringify(f.artifact)}`,
+        `      run: ${JSON.stringify(f.run || 'latest')}`,
+      ]
+
   return `apiVersion: piper/v1
 kind: ModelService
 metadata:
@@ -200,11 +218,7 @@ metadata:
 spec:
 ${optionsLines.length ? `${optionsLines.join('\n')}\n` : ''}
   model:
-    from_artifact:
-      pipeline: ${JSON.stringify(f.pipeline)}
-      step: ${JSON.stringify(f.step)}
-      artifact: ${JSON.stringify(f.artifact)}
-      run: ${JSON.stringify(f.run || 'latest')}
+${modelLines.join('\n')}
   run:
     command:
 ${cmdLines || '      - "python"\n      - "serve.py"'}

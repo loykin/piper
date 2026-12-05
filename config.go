@@ -23,7 +23,6 @@ type (
 	LoginRouteProvider       = app.LoginRouteProvider
 	Hooks                    = app.Hooks
 	RunFilter                = app.RunFilter
-	GitConfig                = app.GitConfig
 	StorageConfig            = app.StorageConfig
 	StatsConfig              = app.StatsConfig
 	StatsSpoolConfig         = app.StatsSpoolConfig
@@ -33,7 +32,6 @@ type (
 	RetentionConfig          = app.RetentionConfig
 	QueueConfig              = app.QueueConfig
 	ScheduleConfig           = app.ScheduleConfig
-	ServingConfig            = app.ServingConfig
 	NotebookRuntimeConfig    = app.NotebookRuntimeConfig
 	NotebookExecutionConfig  = app.NotebookExecutionConfig
 	RuntimeConfig            = app.RuntimeConfig
@@ -52,7 +50,6 @@ type (
 	ArtifactStoreSettings = app.ArtifactStoreSettings
 	StorageSettingsView   = app.StorageSettingsView
 	StorageTestResult     = app.StorageTestResult
-	StorageObjectInfo     = app.StorageObjectInfo
 )
 
 // DefaultConfig returns the configuration New fills empty fields from.

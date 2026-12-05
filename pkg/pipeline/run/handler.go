@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/loykin/piper/internal/httpx"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,10 +12,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/loykin/piper/internal/httpx"
+
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/proto"
+	"github.com/loykin/piper/pkg/pipeline"
 	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/security"
 	"github.com/loykin/piper/pkg/statsstore"
@@ -88,6 +90,10 @@ func writeMemberError(c *gin.Context, err error, fallbackStatus int, fallbackMes
 	}
 	if errors.Is(err, memberclient.ErrRunNotFound) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "run not found"})
+		return
+	}
+	if errors.Is(err, pipeline.ErrInvalidRunInput) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 	if errors.Is(err, memberclient.ErrStorageBackendMismatch) {

@@ -297,7 +297,7 @@ func TestNextUnlabeledTaskMatchesAnyWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
-	q.Add(ctx, "project-a", pl, dag, "run-any", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-any", OutputDir: t.TempDir()})
 
 	task := q.takeReadyTask("", "gpu")
 	if task == nil {
@@ -325,7 +325,7 @@ func TestCompleteRetriesBeforeSkippingDownstream(t *testing.T) {
 	stepRepo := &memoryStepRepo{}
 	q := NewQueue(context.Background(), runRepo, stepRepo)
 	q.SetRetryPolicy(2, 0)
-	q.Add(ctx, "project-a", pl, dag, "run-retry", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-retry", OutputDir: t.TempDir()})
 
 	firstAttempt := q.takeReadyTask("", "")
 	if firstAttempt == nil || firstAttempt.Attempt != 1 {
@@ -382,7 +382,7 @@ func TestCompleteCanSucceedAfterRetry(t *testing.T) {
 	stepRepo := &memoryStepRepo{}
 	q := NewQueue(context.Background(), runRepo, stepRepo)
 	q.SetRetryPolicy(2, 0)
-	q.Add(ctx, "project-a", pl, dag, "run-retry-success", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-retry-success", OutputDir: t.TempDir()})
 
 	firstAttempt := q.takeReadyTask("", "")
 	if firstAttempt == nil {
@@ -434,7 +434,7 @@ func TestBackendRetryRedispatchesWithNextAttempt(t *testing.T) {
 	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
 	q.SetRetryPolicy(2, 0)
 	q.SetBackend(taskBackend)
-	q.Add(ctx, "project-a", pl, dag, "run-backend-retry", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-backend-retry", OutputDir: t.TempDir()})
 
 	var dispatched []*proto.Task
 	if !waitUntil(2*time.Second, func() bool {
@@ -486,7 +486,7 @@ func TestStartTaskComputesDeadlineFromStepTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
-	q.Add(ctx, "project-a", pl, dag, "run-deadline", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-deadline", OutputDir: t.TempDir()})
 
 	before := time.Now()
 	task := q.takeReadyTask("", "")
@@ -511,7 +511,7 @@ func TestZeroTimeoutNeverSchedulesTimer(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
-	q.Add(ctx, "project-a", pl, dag, "run-no-timeout", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-no-timeout", OutputDir: t.TempDir()})
 
 	task := q.takeReadyTask("", "")
 	if task == nil {
@@ -532,7 +532,7 @@ func TestTimeoutFiresFailsStepWithoutRetryPolicy(t *testing.T) {
 	runRepo := &memoryRunRepo{}
 	stepRepo := &memoryStepRepo{}
 	q := NewQueue(context.Background(), runRepo, stepRepo)
-	q.Add(ctx, "project-a", pl, dag, "run-timeout-fail", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-timeout-fail", OutputDir: t.TempDir()})
 
 	if task := q.takeReadyTask("", ""); task == nil {
 		t.Fatal("expected task")
@@ -575,7 +575,7 @@ func TestTimeoutFiresCommitsStatusAfterCallerContextCanceled(t *testing.T) {
 	stepRepo := &ctxCheckingStepRepo{&memoryStepRepo{}}
 	q := NewQueue(context.Background(), runRepo, stepRepo)
 	q.SetBackend(&recordingBackend{})
-	q.Add(requestCtx, "project-a", pl, dag, "run-timeout-canceled-caller", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(requestCtx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-timeout-canceled-caller", OutputDir: t.TempDir()})
 
 	// Simulate the HTTP handler returning: the request context is done well
 	// before the 1s options.timeout deadline below.
@@ -603,7 +603,7 @@ func TestTimeoutFiresRetriesWhenRetryPolicyConfigured(t *testing.T) {
 	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
 	q.SetRetryPolicy(2, 0)
 	q.SetBackend(taskBackend)
-	q.Add(ctx, "project-a", pl, dag, "run-timeout-retry", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-timeout-retry", OutputDir: t.TempDir()})
 
 	if !waitUntil(2*time.Second, func() bool {
 		return len(taskBackend.snapshot()) == 1
@@ -636,7 +636,7 @@ func TestTimeoutReleasesRouterCapacity(t *testing.T) {
 	taskBackend := &releaseTrackingBackend{}
 	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
 	q.SetBackend(taskBackend)
-	q.Add(ctx, "project-a", pl, dag, "run-timeout-release", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-timeout-release", OutputDir: t.TempDir()})
 
 	if !waitUntil(2*time.Second, func() bool {
 		return len(taskBackend.snapshot()) == 1
@@ -662,7 +662,7 @@ func TestLateResultAfterTimeoutIsIgnored(t *testing.T) {
 	runRepo := &memoryRunRepo{}
 	stepRepo := &memoryStepRepo{}
 	q := NewQueue(context.Background(), runRepo, stepRepo)
-	q.Add(ctx, "project-a", pl, dag, "run-timeout-late", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-timeout-late", OutputDir: t.TempDir()})
 
 	task := q.takeReadyTask("", "")
 	if task == nil {
@@ -698,7 +698,7 @@ func TestPermanentDispatchFailureCompletesOwnedTask(t *testing.T) {
 		runtimeID: "docker-worker",
 		err:       fmt.Errorf("container create: image not found"),
 	})
-	q.Add(ctx, "project-a", pl, dag, "run-dispatch-failure", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-dispatch-failure", OutputDir: t.TempDir()})
 
 	if !waitUntil(2*time.Second, func() bool {
 		return runRepo.statusOf("run-dispatch-failure") == run.StatusFailed
@@ -733,7 +733,7 @@ func TestCancelStopsPendingRetryTimer(t *testing.T) {
 	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
 	q.SetRetryPolicy(2, 50*time.Millisecond)
 	q.SetBackend(taskBackend)
-	q.Add(ctx, "project-a", pl, dag, "run-retry-cancel", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-retry-cancel", OutputDir: t.TempDir()})
 
 	var dispatched []*proto.Task
 	if !waitUntil(2*time.Second, func() bool {
@@ -769,7 +769,7 @@ func TestCleanupUsesRunningStartTimeNotQueueAddedAt(t *testing.T) {
 	}
 	runRepo := &memoryRunRepo{}
 	q := NewQueue(context.Background(), runRepo, &memoryStepRepo{})
-	q.Add(ctx, "project-a", pl, dag, "run-cleanup", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-cleanup", OutputDir: t.TempDir()})
 
 	q.runs["run-cleanup"].addedAt = time.Now().Add(-time.Hour)
 	q.Cleanup(ctx, time.Second)
@@ -805,7 +805,7 @@ func TestRenewLeasesPreventsRunningTaskExpiry(t *testing.T) {
 	}
 	runRepo := &memoryRunRepo{}
 	q := NewQueue(context.Background(), runRepo, &memoryStepRepo{})
-	q.Add(ctx, "project-a", pl, dag, "run-lease", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-lease", OutputDir: t.TempDir()})
 	task := q.takeReadyTask("worker-a", "")
 	if task == nil {
 		t.Fatal("expected task")
@@ -836,8 +836,8 @@ func TestRecoverMarksInFlightStepRecoveringNotPending(t *testing.T) {
 	ctx := context.Background()
 	pl, dag := recoverySinglePipeline("recover-inflight")
 	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
-	q.RecoverWithEnv(ctx, "project-a", pl, dag, "run-recover", ".", t.TempDir(), proto.BuiltinVars{}, nil,
-		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}}, nil)
+	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover", OutputDir: t.TempDir()},
+		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}})
 
 	entry := q.runs["run-recover"].tasks["first"]
 	if entry.status != taskRecovering {
@@ -854,8 +854,8 @@ func TestRecoverLeaseRenewalPromotesRecoveringToRunning(t *testing.T) {
 	runRepo := &memoryRunRepo{}
 	q := NewQueue(context.Background(), runRepo, &memoryStepRepo{})
 	q.SetRecoveryGracePeriod(200 * time.Millisecond)
-	q.RecoverWithEnv(ctx, "project-a", pl, dag, "run-recover-lease", ".", t.TempDir(), proto.BuiltinVars{}, nil,
-		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}}, nil)
+	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover-lease", OutputDir: t.TempDir()},
+		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}})
 
 	taskID := MakeTaskID("run-recover-lease", "first")
 	q.RenewLeases("worker-a", []string{taskID})
@@ -880,8 +880,8 @@ func TestRecoveryGraceExpiryFailsStepWithoutRetryPolicy(t *testing.T) {
 	stepRepo := &memoryStepRepo{}
 	q := NewQueue(context.Background(), runRepo, stepRepo)
 	q.SetRecoveryGracePeriod(100 * time.Millisecond)
-	q.RecoverWithEnv(ctx, "project-a", pl, dag, "run-recover-fail", ".", t.TempDir(), proto.BuiltinVars{}, nil,
-		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}}, nil)
+	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover-fail", OutputDir: t.TempDir()},
+		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}})
 
 	if !waitUntil(2*time.Second, func() bool {
 		return runRepo.statusOf("run-recover-fail") == run.StatusFailed
@@ -899,7 +899,7 @@ func TestRecoveryGraceExpiryFailsStepWithoutRetryPolicy(t *testing.T) {
 
 // TestRecoveryGraceExpiryCommitsStatusAfterCallerContextCanceled mirrors
 // TestTimeoutFiresCommitsStatusAfterCallerContextCanceled for the recovery
-// grace timer: RecoverWithEnv's ctx (the server-startup context that invoked
+// grace timer: Recover's ctx (the server-startup context that invoked
 // recovery) must not be reused by scheduleRecoveryGraceLocked's timer body,
 // since it can be long since canceled by the time the grace period elapses.
 func TestRecoveryGraceExpiryCommitsStatusAfterCallerContextCanceled(t *testing.T) {
@@ -909,8 +909,8 @@ func TestRecoveryGraceExpiryCommitsStatusAfterCallerContextCanceled(t *testing.T
 	stepRepo := &ctxCheckingStepRepo{&memoryStepRepo{}}
 	q := NewQueue(context.Background(), runRepo, stepRepo)
 	q.SetRecoveryGracePeriod(100 * time.Millisecond)
-	q.RecoverWithEnv(recoverCtx, "project-a", pl, dag, "run-recover-grace-canceled-caller", ".", t.TempDir(), proto.BuiltinVars{}, nil,
-		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}}, nil)
+	q.Recover(recoverCtx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover-grace-canceled-caller", OutputDir: t.TempDir()},
+		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}})
 
 	// Simulate the recovery-triggering context ending (e.g. server startup
 	// completing) well before the grace period expires.
@@ -935,8 +935,8 @@ func TestRecoveryGraceExpiryRetriesWhenRetryPolicyConfigured(t *testing.T) {
 	q.SetRecoveryGracePeriod(100 * time.Millisecond)
 	q.SetRetryPolicy(2, 0)
 	q.SetBackend(taskBackend)
-	q.RecoverWithEnv(ctx, "project-a", pl, dag, "run-recover-retry", ".", t.TempDir(), proto.BuiltinVars{}, nil,
-		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}}, nil)
+	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover-retry", OutputDir: t.TempDir()},
+		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}})
 
 	if !waitUntil(2*time.Second, func() bool {
 		return len(taskBackend.snapshot()) == 1
@@ -953,7 +953,7 @@ func TestRecoveryGraceExpiryRetriesWhenRetryPolicyConfigured(t *testing.T) {
 // TestTimeoutReleasesRouterCapacity for the recovery-grace path:
 // scheduleRecoveryGraceLocked's timer never goes through Complete() either,
 // so it must release the router-level reservation the recovered step is
-// implicitly holding (RecoverWithEnv marks it taskRecovering directly,
+// implicitly holding (Recover marks it taskRecovering directly,
 // bypassing Dispatch's own Reserve call, but downstream code — including
 // this release — treats a recovering step as if it holds one, matching a
 // step that really was dispatched before the crash).
@@ -964,8 +964,8 @@ func TestRecoveryGraceExpiryReleasesRouterCapacity(t *testing.T) {
 	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
 	q.SetRecoveryGracePeriod(100 * time.Millisecond)
 	q.SetBackend(taskBackend)
-	q.RecoverWithEnv(ctx, "project-a", pl, dag, "run-recover-grace-release", ".", t.TempDir(), proto.BuiltinVars{}, nil,
-		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}}, nil)
+	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover-grace-release", OutputDir: t.TempDir()},
+		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}})
 
 	wantTaskID := MakeTaskID("run-recover-grace-release", "first")
 	if !waitUntil(2*time.Second, func() bool {
@@ -982,8 +982,8 @@ func TestLateResultAfterRecoveryGraceExpiryIsIgnored(t *testing.T) {
 	stepRepo := &memoryStepRepo{}
 	q := NewQueue(context.Background(), runRepo, stepRepo)
 	q.SetRecoveryGracePeriod(100 * time.Millisecond)
-	q.RecoverWithEnv(ctx, "project-a", pl, dag, "run-recover-late", ".", t.TempDir(), proto.BuiltinVars{}, nil,
-		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}}, nil)
+	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover-late", OutputDir: t.TempDir()},
+		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}})
 
 	if !waitUntil(2*time.Second, func() bool {
 		return runRepo.statusOf("run-recover-late") == run.StatusFailed
@@ -1010,8 +1010,8 @@ func TestCleanupBackstopFailsOrphanedRecoveringStep(t *testing.T) {
 	// A long grace period so the timer itself would never fire during the test;
 	// this isolates the Cleanup TTL sweep as the thing that must catch it.
 	q.SetRecoveryGracePeriod(time.Hour)
-	q.RecoverWithEnv(ctx, "project-a", pl, dag, "run-recover-backstop", ".", t.TempDir(), proto.BuiltinVars{}, nil,
-		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}}, nil)
+	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover-backstop", OutputDir: t.TempDir()},
+		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}})
 
 	entry := q.runs["run-recover-backstop"].tasks["first"]
 	// Simulate the grace timer having been lost (e.g. a second crash) by
@@ -1039,7 +1039,7 @@ func TestCompleteRejectsDifferentRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
-	q.Add(ctx, "project-a", pl, dag, "run-owner", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-owner", OutputDir: t.TempDir()})
 	task := q.takeReadyTask("worker-a", "")
 	if task == nil {
 		t.Fatal("expected task")
@@ -1075,7 +1075,7 @@ func TestCancelRemovesQueuedRunAndMarksStepsCanceled(t *testing.T) {
 	taskBackend := &cancelRecordingBackend{}
 	q := NewQueue(context.Background(), runRepo, stepRepo)
 	q.SetBackend(taskBackend)
-	q.Add(ctx, "project-a", pl, dag, "run-cancel", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-cancel", OutputDir: t.TempDir()})
 
 	if !waitUntil(2*time.Second, func() bool {
 		return len(taskBackend.snapshot()) == 1
@@ -1122,7 +1122,7 @@ func TestIsTrackingReflectsRunsMap(t *testing.T) {
 	if q.IsTracking("run-is-tracking") {
 		t.Fatal("IsTracking = true before Add, want false")
 	}
-	q.Add(ctx, "project-a", pl, dag, "run-is-tracking", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-is-tracking", OutputDir: t.TempDir()})
 	if !q.IsTracking("run-is-tracking") {
 		t.Fatal("IsTracking = false after Add, want true")
 	}
@@ -1156,7 +1156,7 @@ func TestCancelCommitsLocalStatusEvenWhenBackendCancelFails(t *testing.T) {
 	taskBackend := &erroringCancelBackend{}
 	q := NewQueue(context.Background(), runRepo, stepRepo)
 	q.SetBackend(taskBackend)
-	q.Add(ctx, "project-a", pl, dag, "run-remote-fail", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-remote-fail", OutputDir: t.TempDir()})
 
 	if !waitUntil(2*time.Second, func() bool {
 		return len(taskBackend.snapshot()) == 1
@@ -1195,7 +1195,7 @@ func TestCancelReleasesRouterCapacityForInFlightTask(t *testing.T) {
 	taskBackend := &releaseTrackingBackend{}
 	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
 	q.SetBackend(taskBackend)
-	q.Add(ctx, "project-a", pl, dag, "run-cancel-release", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-cancel-release", OutputDir: t.TempDir()})
 
 	if !waitUntil(2*time.Second, func() bool {
 		return len(taskBackend.snapshot()) == 1
@@ -1263,7 +1263,7 @@ func TestCancelRaceWithInFlightDispatchGoroutineSkipsSend(t *testing.T) {
 	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
 	q.SetBackend(backend)
 
-	q.Add(ctx, "project-a", pl, dag, "run-race", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-race", OutputDir: t.TempDir()})
 	if err := q.Cancel(ctx, "project-a", "run-race"); err != nil {
 		t.Fatalf("Cancel returned error: %v", err)
 	}
@@ -1285,7 +1285,7 @@ func TestCloseWaitsForInFlightDispatchGoroutine(t *testing.T) {
 	backend := &blockingDispatchBackend{release: make(chan struct{})}
 	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
 	q.SetBackend(backend)
-	q.Add(ctx, "project-a", pl, dag, "run-close-wait", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-close-wait", OutputDir: t.TempDir()})
 
 	if !waitUntil(time.Second, backend.wasCalled) {
 		t.Fatal("dispatch goroutine never reached Dispatch")
@@ -1325,7 +1325,7 @@ func TestCloseTimesOutIfGoroutineNeverFinishes(t *testing.T) {
 	defer close(backend.release)
 	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
 	q.SetBackend(backend)
-	q.Add(ctx, "project-a", pl, dag, "run-close-timeout", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-close-timeout", OutputDir: t.TempDir()})
 
 	if !waitUntil(time.Second, backend.wasCalled) {
 		t.Fatal("dispatch goroutine never reached Dispatch")
@@ -1357,14 +1357,14 @@ func TestTimerWaitGroupBalance(t *testing.T) {
 	q1.SetBackend(&failingOwnedBackend{err: fmt.Errorf("dispatch failed")})
 	pl := singleStepPipeline("balance-retry")
 	dag, _ := pipeline.BuildDAG(pl)
-	q1.Add(ctx, "project-a", pl, dag, "run-balance-retry", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q1.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-balance-retry", OutputDir: t.TempDir()})
 	time.Sleep(50 * time.Millisecond) // let the retry timer fire
 
 	// Retry timer: stopped before firing (Cancel while retrying).
 	q2 := NewQueue(context.Background(), runRepo, stepRepo)
 	q2.SetRetryPolicy(2, time.Hour)
 	q2.SetBackend(&failingOwnedBackend{err: fmt.Errorf("dispatch failed")})
-	q2.Add(ctx, "project-a", pl, dag, "run-balance-retry-stop", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q2.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-balance-retry-stop", OutputDir: t.TempDir()})
 	time.Sleep(20 * time.Millisecond)
 	if err := q2.Cancel(ctx, "project-a", "run-balance-retry-stop"); err != nil {
 		t.Fatalf("cancel: %v", err)
@@ -1384,7 +1384,7 @@ func TestCompleteDuplicateResultIsIgnored(t *testing.T) {
 	pl := singleStepPipeline("dup")
 	dag, _ := pipeline.BuildDAG(pl)
 	q := NewQueue(ctx, &memoryRunRepo{}, &memoryStepRepo{})
-	q.Add(ctx, "project-a", pl, dag, "run-dup", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-dup", OutputDir: t.TempDir()})
 	task := q.takeReadyTask("", "")
 	if task == nil {
 		t.Fatal("expected task")
@@ -1429,7 +1429,7 @@ func TestCompleteStaleAttemptIsIgnored(t *testing.T) {
 	dag, _ := pipeline.BuildDAG(pl)
 	q := NewQueue(ctx, &memoryRunRepo{}, &memoryStepRepo{})
 	q.SetRetryPolicy(2, 0)
-	q.Add(ctx, "project-a", pl, dag, "run-stale", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-stale", OutputDir: t.TempDir()})
 	task := q.takeReadyTask("", "")
 	if task == nil {
 		t.Fatal("expected task")
@@ -1458,7 +1458,7 @@ func TestCompleteFutureAttemptIsRejected(t *testing.T) {
 	pl := singleStepPipeline("future")
 	dag, _ := pipeline.BuildDAG(pl)
 	q := NewQueue(ctx, &memoryRunRepo{}, &memoryStepRepo{})
-	q.Add(ctx, "project-a", pl, dag, "run-future", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-future", OutputDir: t.TempDir()})
 	task := q.takeReadyTask("", "")
 	if task == nil {
 		t.Fatal("expected task")
@@ -1479,7 +1479,7 @@ func TestDispatchRetryableErrorRequeuesWithoutConsumingAttempt(t *testing.T) {
 	busyOnce := &busyBackend{busyCount: 1, onDispatch: func() { dispatches.Add(1) }}
 	q := NewQueue(ctx, &memoryRunRepo{}, &memoryStepRepo{})
 	q.SetBackend(busyOnce)
-	q.Add(ctx, "project-a", pl, dag, "run-busy", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-busy", OutputDir: t.TempDir()})
 
 	// wait for both dispatch attempts: first busy, second success
 	if !waitUntil(5*time.Second, func() bool { return dispatches.Load() >= 2 }) {
@@ -1514,7 +1514,7 @@ func TestBusyRequeueTimerNoopsAfterServerCtxCancel(t *testing.T) {
 	alwaysBusy := &busyBackend{busyCount: 1000, onDispatch: func() { dispatches.Add(1) }}
 	q := NewQueue(ctx, &memoryRunRepo{}, &memoryStepRepo{})
 	q.SetBackend(alwaysBusy)
-	q.Add(ctx, "project-a", pl, dag, "run-busy-shutdown", ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-busy-shutdown", OutputDir: t.TempDir()})
 
 	if !waitUntil(2*time.Second, func() bool { return dispatches.Load() >= 1 }) {
 		t.Fatalf("expected the first (busy) dispatch, got %d", dispatches.Load())

@@ -45,7 +45,7 @@ func TestModelServiceValidateDriverRuntimeBranches(t *testing.T) {
 			err := (ModelService{
 				Metadata: manifest.ObjectMeta{Name: "service"},
 				Spec: ModelServiceSpec{
-					Model:  ModelRef{FromURI: "file:///model"},
+					Model:  ModelRef{FromUpload: "model"},
 					Run:    ModelServiceRun{Command: []string{"serve"}, Port: 8080},
 					Driver: tt.driver,
 				},
@@ -65,7 +65,7 @@ func TestModelServiceValidateRejectsReservedNames(t *testing.T) {
 		err := (ModelService{
 			Metadata: manifest.ObjectMeta{Name: name},
 			Spec: ModelServiceSpec{
-				Model: ModelRef{FromURI: "file:///model"},
+				Model: ModelRef{FromUpload: "model"},
 				Run:   ModelServiceRun{Command: []string{"serve"}, Port: 8080},
 			},
 		}).Validate()

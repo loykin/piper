@@ -13,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/serving"
 )
@@ -25,9 +26,9 @@ import (
 // Deployment becomes ready (observed by the background Observe loop, not
 // trusted from Deploy's synchronous return — even though
 // serving.Manager.Deploy itself is synchronous, unlike notebook.Manager),
-// expose a plain cluster-DNS endpoint, and be cleanly deleted. Uses a
-// from_uri http(s) model reference so no artifact-fetcher Secret/init
-// container is involved, keeping the test focused on the lifecycle path.
+// expose a plain cluster-DNS endpoint, and be cleanly deleted. The model is
+// an upload: the pod fetches its folder by key through the init container
+// from the built-in store's /store URL.
 func TestServingK8sDirectRuntimeLifecycle(t *testing.T) {
 	const projectID = "proj-serving-k8s"
 	const namespace = "svc-ns"
@@ -35,10 +36,12 @@ func TestServingK8sDirectRuntimeLifecycle(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	p := newTestPiper(t, Config{
 		OutputDir: t.TempDir(),
-		Storage:   StorageConfig{Disabled: true},
 		Runtime: RuntimeConfig{
 			Type: RuntimeK8s,
-			K8s:  K8sRuntimeConfig{Client: client, Namespaces: []string{namespace}},
+			K8s: K8sRuntimeConfig{
+				Client: client, Namespaces: []string{namespace},
+				PipelineRunnerImage: "piper:test", WorkloadURL: "http://piper.piper.svc:8080",
+			},
 		},
 	})
 	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID}); err != nil {
@@ -46,6 +49,11 @@ func TestServingK8sDirectRuntimeLifecycle(t *testing.T) {
 	}
 
 	router := p.Handler(nil)
+	createTestUpload(t, router, projectID, "resnet50", uploadFilePart{"model.txt", "m"})
+	upload, err := p.repos.Upload.GetByName(context.Background(), projectID, "resnet50")
+	if err != nil || upload == nil {
+		t.Fatalf("upload row = %+v, %v", upload, err)
+	}
 
 	yaml := `apiVersion: piper/v1
 kind: ModelService
@@ -53,7 +61,7 @@ metadata:
   name: k8s-svc
 spec:
   model:
-    from_uri: "http://models.example.com/model.tar"
+    from_upload: resnet50
   run:
     command: ["serve"]
     port: 8080
@@ -88,6 +96,17 @@ spec:
 			t.Fatalf("direct-runtime did not create a Deployment for the service")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+
+	secret, err := client.CoreV1().Secrets(namespace).Get(context.Background(), depName+"-artifact", metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("model fetcher secret: %v", err)
+	}
+	if got := secret.StringData["artifact-key"]; got != objectkey.Upload(projectID, upload.ID) {
+		t.Fatalf("artifact-key = %q, want the upload folder", got)
+	}
+	if got := secret.StringData["storage-url"]; got != "http://piper.piper.svc:8080/store" {
+		t.Fatalf("storage-url = %q, want the built-in store through the workload URL", got)
 	}
 
 	// Simulate the pod becoming ready so the background Observe loop reports

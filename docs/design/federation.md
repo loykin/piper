@@ -109,7 +109,7 @@ or `memberclient.Client` (`internal/app/memberclient_local.go`).
 |---|---|---|---|
 | Run domain: runs, experiments, steps, logs, metrics, artifact list and download (`pkg/pipeline/run`) | Typed RPC, `memberclient.Client` ([contract-member-rpc](../architecture/components.md#contract-member-rpc)) | Artifact download is served as serial 512 KiB range requests over the buffered relay (`remote.go`) | `SubmitRun` carries an idempotency key and is retried for 6 s across reconnects (`memberclient/routing.go`). `SubmitSweep` and other calls are not retried |
 | Member project API: schedules, project credentials, alerting, serving, notebooks, notebook executions, MCP, viewers, MLflow, templates | Buffered relay, `relayRemoteProject` → `DoProjectRequest` ([contract-member-project-relay](../architecture/components.md#contract-member-project-relay)) | Request body ≤ 1 MiB | Non-GET requests get an `Idempotency-Key`; the Member records it in `project_mutations`. Same key with a different body → 409; same key in progress → 409; completed → the stored response |
-| `/storage/objects`, notebook / serving / viewer browser proxies | Streaming relay, `relayRemoteProjectHTTP` → `ServeProjectHTTP` | Upload ≤ 4 GiB; 32 KiB data frames | None; a broken stream fails the request |
+| Uploads (`/uploads…`), notebook / serving / viewer browser proxies | Streaming relay, `relayRemoteProjectHTTP` → `ServeProjectHTTP` | Upload ≤ 4 GiB; 32 KiB data frames | None; a broken stream fails the request |
 | Home only: project CRUD, membership, auth and users, `/api/system/*` (system credentials, `federation/members`, `federation/audit-events`), `/events`, `/store`, `/metrics`, `/health` | not relayed | — | — |
 
 **Fail-closed rule.** Every route registered by the Member-owned

@@ -6,7 +6,7 @@ import { actionLabel, type SubmitVerb } from '@/lib/copy'
 /**
  * Footer of a dialog that submits something (upload, test, submit template):
  * Cancel, then the primary action labelled like FormSubmitBar —
- * "Upload Object" / "Uploading…". Show the dialog's error in its body.
+ * "Upload Files" / "Uploading…". Show the dialog's error in its body.
  */
 export function DialogSubmitFooter({ verb, noun, icon, pending, disabled, onCancel, onSubmit }: {
   verb: SubmitVerb

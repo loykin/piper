@@ -7,9 +7,8 @@ import { useSidePanel } from '@loykin/side-panel'
 import { Badge } from '@/components/ui/badge'
 import { IconButton } from '@/components/ui/icon-button'
 import StatusBadge from '@/shared/components/StatusBadge'
-import { useSchedule, useToggleSchedule } from '@/features/schedules/hooks'
+import { useSchedule, useSchedulePipeline, useToggleSchedule } from '@/features/schedules/hooks'
 import { useRunsPaged } from '@/features/runs/hooks'
-import { usePipeline } from '@/features/pipelines/hooks'
 import { useProjectId } from '@/features/projects/context'
 import type { Run } from '@/features/runs/api'
 import { fmtDate } from '@/lib/format'
@@ -64,7 +63,7 @@ export function ScheduleDetailPanel({ id }: { id: string }) {
   const [runsPageIndex, setRunsPageIndex] = useState(0)
   const runsQuery = useRunsPaged({ schedule_id: id, limit: RUNS_PAGE_SIZE, offset: runsPageIndex * RUNS_PAGE_SIZE })
   const runsTotal = runsQuery.data?.total ?? 0
-  const { data: templateVersion } = usePipeline(schedule?.template_version_id ?? '')
+  const { yaml: pipelineYaml, templateVersion } = useSchedulePipeline(schedule)
   const toggle = useToggleSchedule()
   const deleteTarget = useDeleteTarget<Schedule>()
 
@@ -180,7 +179,7 @@ export function ScheduleDetailPanel({ id }: { id: string }) {
 
       <PanelTemplate.Section title="Pipeline YAML">
         <pre className="overflow-x-auto rounded border border-border bg-muted/30 p-2 text-xs leading-6 text-muted-foreground">
-          {schedule.pipeline_yaml || '(empty)'}
+          {pipelineYaml || '(empty)'}
         </pre>
       </PanelTemplate.Section>
     </PanelTemplate>

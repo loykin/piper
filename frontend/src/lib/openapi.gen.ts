@@ -963,6 +963,13 @@ export interface paths {
                         };
                     };
                 };
+                /** @description Invalid pipeline. A step with source: local and a path needs a template snapshot: run it from a pipeline template version. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -1085,6 +1092,13 @@ export interface paths {
                             run_id: string;
                         };
                     };
+                };
+                /** @description The run's template version no longer exists (template version <id> no longer exists). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
                 };
             };
         };
@@ -1449,6 +1463,13 @@ export interface paths {
                         };
                     };
                 };
+                /** @description Invalid schedule. A pipeline with a source: local step must be deployed from a pipeline template version. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -1716,6 +1737,13 @@ export interface paths {
             responses: {
                 /** @description Pipeline template version deleted. */
                 204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description A schedule references the version; the error names it. */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2614,6 +2642,13 @@ export interface paths {
                         "application/json": components["schemas"]["Service"];
                     };
                 };
+                /** @description Invalid spec, or a model that does not exist in this project (`model <pipeline>/<step>/<artifact> of run <id> not found`, `upload <name> not found`). A running version is left untouched. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
         delete?: never;
@@ -2707,6 +2742,13 @@ export interface paths {
             responses: {
                 /** @description Restarted. */
                 204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The stored spec's model no longer exists (for example `upload <name> not found`). The running version is left untouched. */
+                400: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -4171,6 +4213,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description Starts a run of this template version. The run records the version (template_version_id), and its source: local steps read the version's snapshot. */
         post: {
             parameters: {
                 query?: never;
@@ -4221,7 +4264,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Starts one run per trial of this template version under a shared experiment name. Sources are rewritten to the template's snapshot exactly as for /run. */
+        /** @description Starts one run per trial of this template version under a shared experiment name. Each run records the version, and its source: local steps read the version's snapshot, exactly as for /run. */
         post: {
             parameters: {
                 query?: never;
@@ -4276,7 +4319,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Creates a cron schedule bound to this template version. */
+        /** @description Creates a cron schedule that references this template version by id (the schedule holds no YAML). The version cannot be deleted while the schedule exists. */
         post: {
             parameters: {
                 query?: never;
@@ -4553,7 +4596,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/projects/{project_id}/storage/objects": {
+    "/api/projects/{project_id}/uploads": {
         parameters: {
             query?: never;
             header?: never;
@@ -4562,11 +4605,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description One folder level of the artifact store (S3 delimiter semantics). */
+        /** @description The project's uploads, by name. */
         get: {
             parameters: {
                 query?: {
-                    prefix?: string;
                     /** @description Page size. When set, the response carries `X-Total-Count`. */
                     limit?: components["parameters"]["Limit"];
                     /** @description Rows to skip; only applies together with `limit`. */
@@ -4580,27 +4622,20 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Objects and pseudo-directories. */
+                /** @description Uploads. */
                 200: {
                     headers: {
                         "X-Total-Count": components["headers"]["TotalCount"];
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["StorageObjectInfo"][];
+                        "application/json": components["schemas"]["Upload"][];
                     };
-                };
-                /** @description No artifact store is configured. */
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
                 };
             };
         };
         put?: never;
-        /** @description Project member only. */
+        /** @description Project member only. Creates a named, write-once folder of files (a model a ModelService can name with from_upload). The name field must come before the file parts. Each file part's filename is the file's path inside the upload; a path with "..", an empty path or a path given twice is rejected. An upload never changes afterwards: to replace it, delete it or use another name. */
         post: {
             parameters: {
                 query?: never;
@@ -4613,24 +4648,41 @@ export interface paths {
             requestBody: {
                 content: {
                     "multipart/form-data": {
-                        /** Format: binary */
-                        file: string;
-                        /** @description Object key; defaults to the uploaded file name. */
-                        key?: string;
+                        name: string;
+                        files: string[];
                     };
                 };
             };
             responses: {
-                /** @description Uploaded. */
-                200: {
+                /** @description Created. */
+                201: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            key?: string;
-                        };
+                        "application/json": components["schemas"]["Upload"];
                     };
+                };
+                /** @description Invalid name */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description An upload with this name exists: `upload <name> already exists; delete it or choose another name`. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description No artifact store is configured. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
                 };
             };
         };
@@ -4640,14 +4692,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/projects/{project_id}/storage/objects/{key}": {
+    "/api/projects/{project_id}/uploads/{name}": {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 project_id: components["parameters"]["ProjectID"];
-                /** @description Object key; may contain slashes. */
-                key: string;
+                name: string;
             };
             cookie?: never;
         };
@@ -4657,35 +4708,40 @@ export interface paths {
                 header?: never;
                 path: {
                     project_id: components["parameters"]["ProjectID"];
-                    /** @description Object key; may contain slashes. */
-                    key: string;
+                    name: string;
                 };
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description Object contents, served as an attachment. */
+                /** @description The upload and its files. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/octet-stream": string;
+                        "application/json": components["schemas"]["UploadDetail"];
                     };
+                };
+                /** @description No upload of this name. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
                 };
             };
         };
         put?: never;
         post?: never;
-        /** @description Project member only. */
+        /** @description Project member only. Deletes the upload and its files. A service that names it fails its next Restart with `upload <name> not found`. */
         delete: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
                     project_id: components["parameters"]["ProjectID"];
-                    /** @description Object key; may contain slashes. */
-                    key: string;
+                    name: string;
                 };
                 cookie?: never;
             };
@@ -4698,8 +4754,67 @@ export interface paths {
                     };
                     content?: never;
                 };
+                /** @description No upload of this name. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/uploads/{name}/files/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+                name: string;
+                /** @description The file's path inside the upload; may contain slashes. */
+                path: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    name: string;
+                    /** @description The file's path inside the upload; may contain slashes. */
+                    path: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description File contents, served as an attachment. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/octet-stream": string;
+                    };
+                };
+                /** @description No upload of this name */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4908,13 +5023,24 @@ export interface components {
             token?: string;
             credentialRef?: string;
         };
-        StorageObjectInfo: {
-            key?: string;
+        Upload: {
+            project_id: string;
+            id: string;
+            name: string;
+            file_count: number;
             /** Format: int64 */
-            size?: number;
-            modified_at?: string;
-            download_url?: string;
-            is_dir?: boolean;
+            size_bytes: number;
+            created_by: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        UploadDetail: components["schemas"]["Upload"] & {
+            files: components["schemas"]["UploadFile"][];
+        };
+        UploadFile: {
+            path: string;
+            /** Format: int64 */
+            size: number;
         };
         ExperimentSummary: {
             name?: string;
@@ -5179,6 +5305,8 @@ export interface components {
             pipeline_yaml?: string;
             params_json?: string;
             created_by?: string;
+            /** @description Pipeline template version the run started from; absent for a raw-YAML run. */
+            template_version_id?: string;
         };
         RunWithSteps: components["schemas"]["Run"] & {
             steps?: components["schemas"]["Step"][];
@@ -5198,7 +5326,9 @@ export interface components {
             id?: string;
             project_id?: string;
             name?: string;
+            /** @description The raw pipeline; empty for a schedule deployed from a template version. */
             pipeline_yaml?: string;
+            /** @description The template version each run starts from; absent for a raw-YAML schedule. Exactly one of pipeline_yaml and template_version_id is set. */
             template_version_id?: string;
             /** @enum {string} */
             schedule_type?: "immediate" | "once" | "cron";
@@ -5243,6 +5373,7 @@ export interface components {
             description?: string;
             tags?: string[];
             yaml?: string;
+            /** @description Snapshot of the volume files that source: local steps run from; empty when no step uses one. */
             snapshot_id?: string;
             volume_id?: string;
             /** Format: date-time */
@@ -5416,8 +5547,8 @@ export interface components {
                         artifact?: string;
                         run?: string;
                     };
-                    /** @description file://, http://, https://, or s3:// model location. */
-                    from_uri?: string;
+                    /** @description The name of an upload in this project. Exactly one of from_artifact and from_upload. */
+                    from_upload?: string;
                 };
             };
         };

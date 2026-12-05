@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/loykin/piper/pkg/pipeline"
 	"github.com/loykin/piper/pkg/pipeline/run"
 	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/security"
@@ -50,6 +51,9 @@ func (r *stubScheduleRepo) List(_ context.Context, _ string, _, _ int) ([]*Sched
 }
 func (r *stubScheduleRepo) Count(_ context.Context, _ string) (int, error) {
 	return len(r.schedules), nil
+}
+func (r *stubScheduleRepo) FindByTemplateVersion(context.Context, string, string) (*Schedule, error) {
+	return nil, nil
 }
 func (r *stubScheduleRepo) ListWithMaxRuns(_ context.Context) ([]*Schedule, error) {
 	out := make([]*Schedule, 0, len(r.schedules))
@@ -211,6 +215,23 @@ func TestCreateSchedule_Immediate(t *testing.T) {
 	got := repo.schedules[resp["schedule_id"]]
 	if got.MaxRuns != 0 {
 		t.Errorf("MaxRuns = %d, want 0", got.MaxRuns)
+	}
+}
+
+// A raw schedule has no template snapshot, so a step with source: local and
+// a path is rejected at create (design: project-isolation §2.2).
+func TestCreateSchedule_RejectsLocalSource(t *testing.T) {
+	repo := newStubScheduleRepo()
+	router := newTestRouter(repo, func(d *HandlerDeps) { d.Parse = pipeline.Parse })
+	rec := doJSON(router, http.MethodPost, "/schedules", map[string]any{
+		"yaml": "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: p\nspec:\n  steps:\n    - name: s\n      run:\n        path: train.py\n        command: [python3, train.py]\n",
+		"type": "immediate",
+	})
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "run it from a pipeline template version") {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
+	}
+	if len(repo.schedules) != 0 {
+		t.Fatalf("schedule persisted: %v", repo.schedules)
 	}
 }
 

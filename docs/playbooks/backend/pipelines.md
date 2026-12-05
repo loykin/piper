@@ -34,8 +34,11 @@
 
   Adding a variable means adding it in the code above and to this table in
   the same change.
-- A step using `$PIPER_SCRIPT_PATH` needs `run.path` or a fetched source
-  (`validateScriptPathUse`); the executor exports it only then.
+- A step using `$PIPER_SCRIPT_PATH` needs `run.path` or a git source
+  (`validateScriptPathUse`); the executor exports it only then. The agent
+  fetches a git source, or the template snapshot named by the task's
+  `source_snapshot` for a `local` step with `run.path`
+  (`internal/srcfetch`).
 
 ## `run.command` Execution — No Shell
 
@@ -58,18 +61,31 @@ output directory (`stepOutputDir`, distinct per step), not the pipeline's
 ## Stored pipelines and templates
 
 - A stored pipeline is the text the user submitted. When the server must add
-  a field (template `metadata.version`, run-time `snapshot_prefix` — today a
-  regular YAML field of `run`, see the
-  [overview](../../architecture/overview.md) §3.2 for the target), edit the
-  YAML node tree with `pipeline.EditYAML` — never re-marshal the parsed
-  struct for storage, which rewrites the whole document.
+  a field (template `metadata.version`), edit the YAML node tree with
+  `pipeline.EditYAML` — never re-marshal the parsed struct for storage,
+  which rewrites the whole document. The server never rewrites step sources.
+- Step sources are `git` or `local` (`run.source`; empty means `local`). A
+  `local` step with `run.path` reads a template snapshot
+  (`pipeline.UsesSnapshot`), so it runs only from a template version: a raw
+  run or schedule with such a step answers 400
+  (`pipeline.ErrLocalSourceNeedsTemplate`).
+- A run started from a version records `runs.template_version_id`; its task
+  carries `source_snapshot`, the snapshot key derived from the version
+  (`template.SnapshotPrefix`, the only place that builds it) at start,
+  rerun, retry and recovery. The YAML on the run is the version's text
+  verbatim. If the version was deleted, rerun and retry answer 400
+  `template version <id> no longer exists`, and recovery fails the run.
 - Template-based execution — Run, Deploy and Sweep — goes through
-  `pkg/template`'s endpoints, which apply `rewriteLocalSources` (snapshot
-  sources) and the storage-backend check. Never send a template's stored
-  `yaml` to the generic run/sweep APIs; it still names the editor's local
-  workspace and every step fails to find its files.
+  `pkg/template`'s endpoints, which pass the version id; the generic
+  run/sweep APIs take `template_version_id` instead of `yaml` for the same
+  purpose (`memberclient` requests carry exactly one of the two).
 
 ## Schedules
 
+- A schedule holds exactly one of `pipeline_yaml` (created on the Schedules
+  page) or `template_version_id` (deployed from a version); the database
+  enforces it with a CHECK. The version reference is a foreign key, so
+  deleting a version a schedule uses answers 409 naming the schedule
+  (`template.ErrVersionInUse`).
 - `ClaimOneShotRun` disables a once/immediate schedule and stamps
   `last_run_at`; `next_run_at` keeps the requested time ("Scheduled At").

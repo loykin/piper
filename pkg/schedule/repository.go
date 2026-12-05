@@ -37,6 +37,10 @@ type Repository interface {
 	// Returns false if stale callback fired after disable/delete/update.
 	ClaimOneShotRun(ctx context.Context, projectID, id string, expectedAt, lastRunAt time.Time) (bool, error)
 
+	// FindByTemplateVersion returns one schedule that references the
+	// template version versionID, or nil.
+	FindByTemplateVersion(ctx context.Context, projectID, versionID string) (*Schedule, error)
+
 	SetEnabled(ctx context.Context, projectID, id string, enabled bool) error
 	SetMaxRuns(ctx context.Context, projectID, id string, maxRuns int) error
 	Delete(ctx context.Context, projectID, id string) error

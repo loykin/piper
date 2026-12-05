@@ -7,7 +7,7 @@ import { DetailBodyTemplate, PageTopBar } from '@loykin/designkit'
 import { IconButton } from '@/components/ui/icon-button'
 import { Badge } from '@/components/ui/badge'
 import RunDAG from '@/features/runs/components/RunDAG'
-import { useSchedule, useToggleSchedule } from '@/features/schedules/hooks'
+import { useSchedule, useSchedulePipeline, useToggleSchedule } from '@/features/schedules/hooks'
 import { useRunsPaged } from '@/features/runs/hooks'
 import { makeScheduleRunColumns } from '@/features/schedules/columns'
 import type { Schedule } from '@/features/schedules/types'
@@ -39,6 +39,7 @@ export default function ScheduleDetailPage() {
   const toggle = useToggleSchedule()
   const runColumns = useMemo(() => makeScheduleRunColumns(projectId), [projectId])
   const deleteTarget = useDeleteTarget<Schedule>()
+  const { yaml: pipelineYaml, templateVersion } = useSchedulePipeline(schedule)
 
   if (!schedule) {
     return (
@@ -113,6 +114,12 @@ export default function ScheduleDetailPage() {
               <dt className="text-xs text-muted-foreground">Created</dt>
               <dd className="mt-1 text-sm">{fmtDate(schedule.created_at)}</dd>
             </div>
+            {templateVersion && (
+              <div>
+                <dt className="text-xs text-muted-foreground">Pipeline Version</dt>
+                <dd className="mt-1 text-sm">v{templateVersion.version}</dd>
+              </div>
+            )}
             <div>
               <dt className="text-xs text-muted-foreground">Total Runs</dt>
               <dd className="mt-1 text-sm font-semibold">{runsQuery.data ? runsTotal : '-'}</dd>
@@ -122,7 +129,7 @@ export default function ScheduleDetailPage() {
 
       <DetailBodyTemplate.Section surface="bordered">
         <RunDAG
-          pipelineYaml={schedule?.pipeline_yaml ?? ''}
+          pipelineYaml={pipelineYaml}
           steps={[]}
           selected={null}
           onSelectStep={() => {}}
@@ -157,7 +164,7 @@ export default function ScheduleDetailPage() {
       </DetailBodyTemplate.Section>
 
       <DetailBodyTemplate.Section title="Pipeline YAML" surface="bordered">
-        <pre className="overflow-x-auto text-xs leading-6 text-muted-foreground">{schedule?.pipeline_yaml || '(empty)'}</pre>
+        <pre className="overflow-x-auto text-xs leading-6 text-muted-foreground">{pipelineYaml || '(empty)'}</pre>
       </DetailBodyTemplate.Section>
     </DetailBodyTemplate>
 

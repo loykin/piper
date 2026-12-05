@@ -95,19 +95,19 @@ const cases: Case[] = [
     remaining: request => listNames(request, '/schedules', 'name'),
   },
   {
-    name: 'storage object',
+    name: 'upload',
     create: async (request, suffix) => {
-      const key = `smoke-object-${suffix}.txt`
-      await ok(await request.post(`${api}/storage/objects`, {
-        multipart: { key, file: { name: key, mimeType: 'text/plain', buffer: Buffer.from('smoke') } },
+      const name = `smoke-upload-${suffix}`
+      await ok(await request.post(`${api}/uploads`, {
+        multipart: { name, files: { name: 'model/weights.txt', mimeType: 'text/plain', buffer: Buffer.from('smoke') } },
       }))
-      return key
+      return name
     },
     listPath: 'storage',
     panelAction: 'Delete',
-    title: 'Delete this object?',
-    confirmLabel: 'Delete Object',
-    remaining: request => listNames(request, '/storage/objects', 'key'),
+    title: 'Delete this upload?',
+    confirmLabel: 'Delete Upload',
+    remaining: request => listNames(request, '/uploads', 'name'),
   },
 ]
 

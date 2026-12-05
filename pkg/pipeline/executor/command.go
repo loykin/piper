@@ -25,12 +25,13 @@ func (e *CommandExecutor) Execute(ctx context.Context, step *pipeline.Step, cfg 
 	workDir := cfg.WorkDir
 	scriptPath := ""
 
-	// If a source is specified, fetch it and run from fetchDir. The
-	// command's actual cwd — and therefore where any relative-path output
-	// it writes (.metrics.json, outputs: artifacts) ends up — moves to
-	// fetchDir along with it. Callers must read those outputs back from the
-	// same workDir this function returns, not from cfg.OutputDir.
-	if step.Run.Source != "" && step.Run.Source != "local" {
+	// A git step, or a local step with a path (its run's template snapshot),
+	// is fetched and run from fetchDir. The command's actual cwd — and
+	// therefore where any relative-path output it writes (.metrics.json,
+	// outputs: artifacts) ends up — moves to fetchDir along with it. Callers
+	// must read those outputs back from the same workDir this function
+	// returns, not from cfg.OutputDir.
+	if step.Run.Source == "git" || step.Run.UsesSnapshot() {
 		fetcher, err := srcfetch.New(step.Run, cfg.SourceCfg)
 		if err != nil {
 			return "", err
@@ -46,12 +47,6 @@ func (e *CommandExecutor) Execute(ctx context.Context, step *pipeline.Step, cfg 
 		if workDir, err = filepath.Abs(fetchDir); err != nil {
 			return "", fmt.Errorf("resolve source work dir: %w", err)
 		}
-	} else if step.Run.Path != "" {
-		abs, err := filepath.Abs(filepath.Join(workDir, step.Run.Path))
-		if err != nil {
-			return "", fmt.Errorf("resolve source path: %w", err)
-		}
-		scriptPath = abs
 	}
 
 	paramsFile, err := writeParamsFile(cfg)

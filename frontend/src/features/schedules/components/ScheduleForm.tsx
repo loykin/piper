@@ -190,7 +190,12 @@ export function ScheduleForm({ initialYaml, onCreated, onCancel }: ScheduleFormP
         <Input id="schedule-max-runs" type="number" min={0} step={1} className="h-8 text-sm" aria-invalid={!!errors.maxRuns} {...register('maxRuns')} />
       </FormField>
 
-      <FormField label="Pipeline YAML" htmlFor="schedule-yaml" error={errors.yaml?.message}>
+      <FormField
+        label="Pipeline YAML"
+        htmlFor="schedule-yaml"
+        error={errors.yaml?.message}
+        helperText="Steps with a script path (source: local) run from a pipeline template's snapshot: deploy them from the Pipelines page instead."
+      >
         <Controller
           name="yaml"
           control={control}

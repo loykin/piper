@@ -16,18 +16,31 @@ export interface StorageSettingsView {
   }
 }
 
-export interface StorageObjectInfo {
-  key: string
-  size: number
-  modified_at: string
-  download_url: string
-  // is_dir marks a pseudo-directory entry (a common prefix one level below
-  // the queried prefix) rather than an actual uploaded object. Other fields
-  // are zero-valued for directory entries — see storage.Store.List's
-  // delimiter semantics on the Go side.
-  is_dir: boolean
+// An upload is a named, write-once folder of files in a project. A
+// ModelService names it with model.from_upload.
+export interface Upload {
+  project_id: string
+  id: string
+  name: string
+  file_count: number
+  size_bytes: number
+  created_by: string
+  created_at: string
 }
 
-export interface StorageUploadResult {
-  key: string
+export interface UploadFile {
+  // The file's path inside the upload folder.
+  path: string
+  size: number
+}
+
+export interface UploadDetail extends Upload {
+  files: UploadFile[]
+}
+
+// One file picked for a new upload: path is its path inside the upload
+// (webkitRelativePath for a folder pick, the file name otherwise).
+export interface UploadFileInput {
+  file: File
+  path: string
 }

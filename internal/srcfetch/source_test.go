@@ -5,7 +5,6 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,36 +13,13 @@ import (
 
 	"github.com/loykin/piper/internal/testutil"
 	"github.com/loykin/piper/pkg/pipeline"
+	"github.com/loykin/piper/pkg/storage"
 )
 
 // ─── New factory ─────────────────────────────────────────────────────────────
 
-func TestNew_local(t *testing.T) {
-	run := pipeline.Run{Source: "local"}
-	f, err := New(run, Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := f.(*LocalFetcher); !ok {
-		t.Errorf("want *LocalFetcher, got %T", f)
-	}
-}
-
-func TestNew_emptySource(t *testing.T) {
-	// An empty source is treated as local
-	run := pipeline.Run{Source: ""}
-	f, err := New(run, Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := f.(*LocalFetcher); !ok {
-		t.Errorf("want *LocalFetcher, got %T", f)
-	}
-}
-
 func TestNew_git(t *testing.T) {
-	run := pipeline.Run{Source: "git"}
-	f, err := New(run, Config{})
+	f, err := New(pipeline.Run{Source: "git"}, Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,35 +28,24 @@ func TestNew_git(t *testing.T) {
 	}
 }
 
-func TestNew_s3(t *testing.T) {
-	run := pipeline.Run{Source: "s3"}
-	f, err := New(run, Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := f.(*S3Fetcher); !ok {
-		t.Errorf("want *S3Fetcher, got %T", f)
-	}
-}
-
-func TestNew_http(t *testing.T) {
-	for _, src := range []string{"http", "https"} {
-		run := pipeline.Run{Source: src}
-		f, err := New(run, Config{})
+func TestNew_localWithPathReadsSnapshot(t *testing.T) {
+	for _, src := range []string{"", "local"} {
+		f, err := New(pipeline.Run{Source: src, Path: "nb.ipynb"}, Config{Store: storage.NewMemStore(), Snapshot: "snapshots/s1/"})
 		if err != nil {
 			t.Fatalf("source=%q: %v", src, err)
 		}
-		if _, ok := f.(*HTTPFetcher); !ok {
-			t.Errorf("source=%q: want *HTTPFetcher, got %T", src, f)
+		if sf, ok := f.(*SnapshotFetcher); !ok || sf.Key != "snapshots/s1/" {
+			t.Errorf("source=%q: got %#v, want *SnapshotFetcher with the task's key", src, f)
 		}
 	}
 }
 
-func TestNew_unknown(t *testing.T) {
-	run := pipeline.Run{Source: "ftp"}
-	_, err := New(run, Config{})
-	if err == nil {
-		t.Fatal("expected error for unknown source")
+func TestNew_localWithoutSnapshotFails(t *testing.T) {
+	if _, err := New(pipeline.Run{Path: "nb.ipynb"}, Config{Store: storage.NewMemStore()}); err == nil {
+		t.Fatal("expected an error for a local step whose task has no snapshot")
+	}
+	if _, err := New(pipeline.Run{Source: "ftp", Path: "x"}, Config{}); err == nil {
+		t.Fatal("expected an error for an unknown source")
 	}
 }
 
@@ -183,114 +148,6 @@ func TestGitFetcher_missingPath(t *testing.T) {
 	}
 }
 
-// ─── LocalFetcher ─────────────────────────────────────────────────────────────
-
-func TestLocalFetcher_withPath(t *testing.T) {
-	f := &LocalFetcher{}
-	destDir := t.TempDir()
-	run := pipeline.Run{Path: "train.py"}
-
-	got, err := f.Fetch(context.Background(), run, destDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := filepath.Join(destDir, "train.py")
-	if got != want {
-		t.Errorf("want %q, got %q", want, got)
-	}
-}
-
-func TestLocalFetcher_emptyPath(t *testing.T) {
-	f := &LocalFetcher{}
-	_, err := f.Fetch(context.Background(), pipeline.Run{Path: ""}, t.TempDir())
-	if err == nil {
-		t.Fatal("expected error for empty path")
-	}
-}
-
-func TestLocalFetcher_nestedPath(t *testing.T) {
-	f := &LocalFetcher{}
-	got, err := f.Fetch(context.Background(), pipeline.Run{Path: "src/model/train.py"}, "/workdir")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != "/workdir/src/model/train.py" {
-		t.Errorf("unexpected path: %q", got)
-	}
-}
-
-// ─── HTTPFetcher ──────────────────────────────────────────────────────────────
-
-func TestHTTPFetcher_success(t *testing.T) {
-	content := []byte("print('hello')")
-	srv := testutil.NewIPv4Server(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/plain")
-		_, _ = w.Write(content)
-	}))
-
-	f := &HTTPFetcher{}
-	destDir := t.TempDir()
-	run := pipeline.Run{Source: "http", URL: srv.URL + "/scripts/train.py"}
-
-	got, err := f.Fetch(context.Background(), run, destDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Filename must be the last segment of the URL
-	if filepath.Base(got) != "train.py" {
-		t.Errorf("want filename train.py, got %q", filepath.Base(got))
-	}
-
-	data, err := os.ReadFile(got)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(data) != string(content) {
-		t.Errorf("content mismatch: got %q", data)
-	}
-}
-
-func TestHTTPFetcher_usePathWhenURLEmpty(t *testing.T) {
-	content := []byte("# notebook")
-	srv := testutil.NewIPv4Server(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write(content)
-	}))
-
-	f := &HTTPFetcher{}
-	// Should work when a URL is placed in the Path field instead of URL
-	run := pipeline.Run{Source: "http", Path: srv.URL + "/nb.ipynb"}
-	got, err := f.Fetch(context.Background(), run, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if filepath.Base(got) != "nb.ipynb" {
-		t.Errorf("want nb.ipynb, got %q", filepath.Base(got))
-	}
-}
-
-func TestHTTPFetcher_notFound(t *testing.T) {
-	srv := testutil.NewIPv4Server(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.NotFound(w, r)
-	}))
-
-	f := &HTTPFetcher{}
-	run := pipeline.Run{Source: "http", URL: srv.URL + "/missing.py"}
-	_, err := f.Fetch(context.Background(), run, t.TempDir())
-	if err == nil {
-		t.Fatal("expected error for 404")
-	}
-}
-
-func TestHTTPFetcher_emptyURL(t *testing.T) {
-	f := &HTTPFetcher{}
-	run := pipeline.Run{Source: "http"}
-	_, err := f.Fetch(context.Background(), run, t.TempDir())
-	if err == nil {
-		t.Fatal("expected error for empty URL")
-	}
-}
-
 func startAuthenticatedGitHTTPRepo(t *testing.T, fileName, content, user, token string) string {
 	t.Helper()
 	repoDir := makeLocalRepo(t, fileName, content)
@@ -383,31 +240,34 @@ func serveGitHTTPBackend(t *testing.T, w http.ResponseWriter, r *http.Request, p
 	_, _ = w.Write(payload)
 }
 
-// ─── S3Fetcher snapshot auth ─────────────────────────────────────────────────
+// ─── SnapshotFetcher ─────────────────────────────────────────────────────────
 
-// A token-protected HTTP store (the built-in /store with server.workload_token
-// set) must receive the configured storage token on snapshot list and get.
-func TestS3Fetcher_snapshotSendsStorageToken(t *testing.T) {
-	const token = "workload-secret"
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+token {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
+// The whole snapshot is downloaded with its structure, so the entry point
+// finds the files submitted next to it.
+func TestSnapshotFetcher_downloadsTree(t *testing.T) {
+	ctx := context.Background()
+	st := storage.NewMemStore()
+	for key, body := range map[string]string{
+		"snapshots/s1/nb.ipynb":    "{}",
+		"snapshots/s1/lib/util.py": "x = 1",
+		"snapshots/s2/other.ipynb": "{}",
+	} {
+		if err := st.Put(ctx, key, strings.NewReader(body), int64(len(body))); err != nil {
+			t.Fatal(err)
 		}
-		if r.URL.Query().Get("list") == "1" {
-			_, _ = io.WriteString(w, `[{"key":"snapshots/s1/nb.ipynb","size":2}]`)
-			return
-		}
-		_, _ = io.WriteString(w, "{}")
-	}))
-	defer srv.Close()
-
-	f := &S3Fetcher{cfg: Config{StorageURL: srv.URL, StorageToken: token}}
-	got, err := f.Fetch(context.Background(), pipeline.Run{Path: "nb.ipynb", SnapshotPrefix: "snapshots/s1/"}, t.TempDir())
+	}
+	dest := t.TempDir()
+	got, err := (&SnapshotFetcher{Store: st, Key: "snapshots/s1/"}).Fetch(ctx, pipeline.Run{Path: "nb.ipynb"}, dest)
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
-	if filepath.Base(got) != "nb.ipynb" {
-		t.Fatalf("entry = %q, want nb.ipynb", got)
+	if got != filepath.Join(dest, "nb.ipynb") {
+		t.Fatalf("entry = %q", got)
+	}
+	if b, err := os.ReadFile(filepath.Join(dest, "lib", "util.py")); err != nil || string(b) != "x = 1" {
+		t.Fatalf("lib/util.py = %q, %v", b, err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "other.ipynb")); !os.IsNotExist(err) {
+		t.Fatalf("another snapshot's file was downloaded: %v", err)
 	}
 }

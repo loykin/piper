@@ -11,6 +11,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/loykin/piper/internal/runlifecycle"
 	"github.com/loykin/piper/pkg/credential"
 	"github.com/loykin/piper/pkg/integration/mlflow"
 	"github.com/loykin/piper/pkg/project"
@@ -143,7 +144,7 @@ spec:
       run:
         command: [sh, -c, echo ok]
 `
-	if _, err := p.runs.StartRunFromAPI(ctx, yaml, nil, BuiltinVars{}, ""); err != nil {
+	if _, err := p.runs.StartRunFromAPI(ctx, runlifecycle.RunRequest{YAML: yaml}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -201,7 +202,7 @@ spec:
         command: [sh, -c, echo ok]
 `
 	ctx := project.WithContext(context.Background(), project.Context{ID: project.DefaultID})
-	runID, err := p.runs.StartRunFromAPI(ctx, yaml, nil, BuiltinVars{}, "")
+	runID, err := p.runs.StartRunFromAPI(ctx, runlifecycle.RunRequest{YAML: yaml})
 	if err != nil {
 		t.Fatal(err)
 	}

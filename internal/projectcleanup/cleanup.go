@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/runlifecycle"
 	"github.com/loykin/piper/pkg/notebook"
 	"github.com/loykin/piper/pkg/pipeline/run"
@@ -58,7 +59,35 @@ func (d Deps) CleanupLiveResources(ctx context.Context, projectID string) error 
 		return fmt.Errorf("projectcleanup: services: %w", err)
 	}
 	d.cleanupTemplateSnapshots(ctx, projectID)
+	d.cleanupProjectObjects(ctx, projectID)
 	return nil
+}
+
+// cleanupProjectObjects deletes every object under the project's prefix
+// (objectkey.Project): today its uploads, including the files of an upload
+// request that failed or lost its name race and so has no row
+// (docs/design/project-isolation.md §2.1). The upload rows go with the
+// project row through ON DELETE CASCADE. Best-effort and non-fatal, like
+// cleanupTemplateSnapshots.
+func (d Deps) cleanupProjectObjects(ctx context.Context, projectID string) {
+	if d.Store == nil {
+		return
+	}
+	objs, err := d.Store.List(ctx, objectkey.Project(projectID), "")
+	if err != nil {
+		slog.Warn("projectcleanup: list project objects failed", "project_id", projectID, "err", err)
+		return
+	}
+	if len(objs) == 0 {
+		return
+	}
+	keys := make([]string, len(objs))
+	for i, o := range objs {
+		keys[i] = o.Key
+	}
+	if err := d.Store.Delete(ctx, keys...); err != nil {
+		slog.Warn("projectcleanup: delete project objects failed", "project_id", projectID, "err", err)
+	}
 }
 
 // cleanupRuns cancels every non-terminal run owned by projectID and then
@@ -178,7 +207,7 @@ func (d Deps) cleanupTemplateSnapshots(ctx context.Context, projectID string) {
 			if t.SnapshotID == "" {
 				continue
 			}
-			prefix := "snapshots/" + t.SnapshotID + "/"
+			prefix := template.SnapshotPrefix(t.SnapshotID)
 			objs, err := d.Store.List(ctx, prefix, "")
 			if err != nil {
 				slog.Warn("projectcleanup: list template snapshot objects failed", "project_id", projectID, "template_id", t.ID, "err", err)

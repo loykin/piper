@@ -39,7 +39,7 @@ type Config struct {
 	// Empty means local filesystem only (no artifact transfer between steps).
 	StorageURL string
 
-	// Source fetch configuration (notebook/python source: git|s3|http)
+	// Git auth for source: git steps
 	GitToken string
 	GitUser  string
 }
@@ -208,10 +208,9 @@ func (r *Runner) execute(
 	stderrW := &lineWriter{stream: "stderr", logger: logger, tee: os.Stderr}
 
 	cfg := executor.ExecConfig{
-		// Steps without an explicit source (task.WorkDir is otherwise unset)
-		// must run inside their own isolated per-run/per-step workspace —
-		// not whatever directory the agent process happened to be launched
-		// in. A source-fetched step's Executor reassigns its own effective
+		// Steps without a fetched source must run inside their own isolated
+		// per-run/per-step workspace — not whatever directory the agent
+		// process happened to be launched in. A source-fetched step's Executor reassigns its own effective
 		// workDir away from this (see Executor.Execute's returned dir); the
 		// caller (Run) reads metrics/outputs back from that returned dir,
 		// not from this field.
@@ -228,10 +227,10 @@ func (r *Runner) execute(
 		ResolvedEnv: append([]string(nil), task.Env...),
 		GPUs:        stepGPUs(step),
 		SourceCfg: srcfetch.Config{
-			GitToken:     r.cfg.GitToken,
-			GitUser:      r.cfg.GitUser,
-			StorageURL:   r.cfg.StorageURL,
-			StorageToken: r.cfg.StorageToken,
+			GitToken: r.cfg.GitToken,
+			GitUser:  r.cfg.GitUser,
+			Store:    r.store,
+			Snapshot: task.SourceSnapshot,
 		},
 	}
 

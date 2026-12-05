@@ -37,13 +37,6 @@ log:
 #     retention: 0s
 #     manage_retention: true
 
-# Optional Git credentials used when fetching private pipeline sources.
-# Prefer PIPER_SOURCE_GIT_USER and PIPER_SOURCE_GIT_TOKEN.
-# source:
-#   git:
-#     user: ""
-#     token: ""
-
 server:
   # HTTP API and UI.
   http_addr: ":8080"
@@ -86,9 +79,6 @@ server:
   # schedule:
   #   misfire_policy: run_once # run_once | skip
   #   misfire_grace_period: 5m
-
-  # serving:
-  #   model_dir: ./piper-data/models
 
 # runtime.type is required — Piper always owns pipeline/notebook/serving
 # execution directly, in-process. Pick exactly one.

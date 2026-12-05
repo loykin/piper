@@ -11,6 +11,11 @@ import (
 // already exists. Callers should map this to HTTP 409 Conflict.
 var ErrVersionExists = errors.New("pipeline template version already exists")
 
+// ErrVersionInUse is returned by Repository.Delete when a schedule still
+// references the version: the database refuses the delete through the
+// schedule's foreign key. Callers map it to HTTP 409.
+var ErrVersionInUse = errors.New("pipeline template version is referenced by a schedule")
+
 // Template is a versioned pipeline definition.
 // (project_id, name, version) is the natural unique key.
 // id is a UUID kept for stable external references (schedule.template_version_id).
@@ -73,5 +78,7 @@ type Repository interface {
 	// Count returns the number of templates matching f.Name, ignoring
 	// Limit/Offset.
 	Count(ctx context.Context, projectID string, f Filter) (int, error)
+	// Delete removes the version. Returns ErrVersionInUse when a schedule
+	// references it.
 	Delete(ctx context.Context, projectID, id string) error
 }

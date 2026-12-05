@@ -15,7 +15,7 @@ import (
 
 // newSQLiteQueueFixture seeds a run row the way production does
 // (piper.go's SubmitRun: Project.Create then Run.Create with
-// Status=StatusRunning, *before* Queue.AddWithEnv) so these tests exercise
+// Status=StatusRunning, *before* Queue.Add) so these tests exercise
 // the real FinalizeStatusCAS/UpsertCAS SQL guards Queue's CAS orchestration
 // (transitionTaskLocked, finalizeRunLocked) depends on, not just the
 // hand-rolled memoryRunRepo/memoryStepRepo fakes used elsewhere in this
@@ -61,7 +61,7 @@ func TestQueueCompleteFinalizesRunAgainstRealSQLite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	q.Add(ctx, "project-a", pl, dag, runID, ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: runID, OutputDir: t.TempDir()})
 
 	task := q.takeReadyTask("", "")
 	if task == nil {
@@ -108,7 +108,7 @@ func TestQueueCancelAgainstRealSQLite(t *testing.T) {
 	}
 	taskBackend := &cancelRecordingBackend{}
 	q.SetBackend(taskBackend)
-	q.Add(ctx, "project-a", pl, dag, runID, ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: runID, OutputDir: t.TempDir()})
 
 	if !waitUntil(2*time.Second, func() bool {
 		return len(taskBackend.snapshot()) == 1
@@ -154,7 +154,7 @@ func TestQueueDuplicateStaleFutureResultAgainstRealSQLite(t *testing.T) {
 
 		pl := singleStepPipeline("sqlite-dup")
 		dag, _ := pipeline.BuildDAG(pl)
-		q.Add(ctx, "project-a", pl, dag, runID, ".", t.TempDir(), proto.BuiltinVars{}, nil)
+		q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: runID, OutputDir: t.TempDir()})
 		task := q.takeReadyTask("", "")
 		if task == nil {
 			t.Fatal("expected a ready task")
@@ -183,7 +183,7 @@ func TestQueueDuplicateStaleFutureResultAgainstRealSQLite(t *testing.T) {
 
 		pl := singleStepPipeline("sqlite-stale")
 		dag, _ := pipeline.BuildDAG(pl)
-		q.Add(ctx, "project-a", pl, dag, runID, ".", t.TempDir(), proto.BuiltinVars{}, nil)
+		q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: runID, OutputDir: t.TempDir()})
 		task := q.takeReadyTask("", "")
 		if task == nil {
 			t.Fatal("expected a ready task")
@@ -213,7 +213,7 @@ func TestQueueDuplicateStaleFutureResultAgainstRealSQLite(t *testing.T) {
 
 		pl := singleStepPipeline("sqlite-future")
 		dag, _ := pipeline.BuildDAG(pl)
-		q.Add(ctx, "project-a", pl, dag, runID, ".", t.TempDir(), proto.BuiltinVars{}, nil)
+		q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: runID, OutputDir: t.TempDir()})
 		task := q.takeReadyTask("", "")
 		if task == nil {
 			t.Fatal("expected a ready task")

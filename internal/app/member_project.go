@@ -2,15 +2,11 @@ package app
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"io"
 	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/runlifecycle"
 	"github.com/loykin/piper/pkg/alerting"
 	"github.com/loykin/piper/pkg/credential"
@@ -18,12 +14,9 @@ import (
 	"github.com/loykin/piper/pkg/notebook"
 	"github.com/loykin/piper/pkg/notebook/execution"
 	"github.com/loykin/piper/pkg/pipeline"
-	"github.com/loykin/piper/pkg/pipeline/run"
 	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/schedule"
-	"github.com/loykin/piper/pkg/security"
 	"github.com/loykin/piper/pkg/serving"
-	"github.com/loykin/piper/pkg/storage"
 	"github.com/loykin/piper/pkg/template"
 	"github.com/loykin/piper/pkg/viewer"
 	viewerhtml "github.com/loykin/piper/pkg/viewer/driver/html"
@@ -52,18 +45,14 @@ func (p *App) newMemberProjectRouter() http.Handler {
 	viewerMgr.SetStorageDiagnostics(p.runStorageBackend, p.storageIdentity)
 	viewerMgr.RegisterDriver(viewertb.New())
 	viewerMgr.RegisterDriver(viewerhtml.New())
-	handlers := p.registerMemberProjectRoutes(projectAPI, viewerMgr, func(ctx context.Context, yaml string, params map[string]any, vars BuiltinVars, experiment string) (string, error) {
-		return p.runs.StartRunFromAPI(ctx, yaml, params, vars, experiment)
-	}, func(ctx context.Context, yaml, experiment string, trials []map[string]any) ([]string, error) {
+	handlers := p.registerMemberProjectRoutes(projectAPI, viewerMgr, func(ctx context.Context, templateVersionID string, params map[string]any) (string, error) {
+		return p.runs.StartRunFromAPI(ctx, runlifecycle.RunRequest{TemplateVersionID: templateVersionID, Params: params})
+	}, func(ctx context.Context, templateVersionID, experiment string, trials []map[string]any) ([]string, error) {
 		projectContext, _ := project.FromContext(ctx)
-		runs := make([]run.SweepTrial, 0, len(trials))
-		for _, params := range trials {
-			runs = append(runs, run.SweepTrial{Params: params})
-		}
-		resp, err := p.runs.StartSweep(ctx, projectContext.ID, run.SweepRequest{YAML: yaml, Experiment: experiment, Runs: runs})
+		resp, err := p.runs.StartSweep(ctx, projectContext.ID, runlifecycle.SweepRequest{TemplateVersionID: templateVersionID, Experiment: experiment, Trials: trials})
 		return resp.RunIDs, err
 	})
-	p.registerMemberStorageRoutes(projectAPI)
+	p.registerUploadRoutes(projectAPI)
 	handlers.serving.RegisterProxyRoutes(projectAPI)
 	handlers.notebook.RegisterProxyRoutes(projectAPI)
 	handlers.viewer.RegisterProxyRoutes(projectAPI)
@@ -82,13 +71,16 @@ type memberProjectHandlers struct {
 // Local Member projects still execute in-process; a remote Member mounts them
 // only on its private tunnel router.
 //
-// Storage is deliberately NOT registered here — it's wired separately via
-// registerMemberStorageRoutes so Home can relay it through the streaming
+// Uploads are deliberately NOT registered here — they're wired separately
+// via registerUploadRoutes so Home can relay them through the streaming
 // path (relayRemoteProjectHTTP) instead of the buffered one (relayRemoteProject)
-// this group uses. Storage object payloads are unbounded blobs; the rest of
-// this group is small JSON that benefits from relayRemoteProject's
+// this group uses. Upload payloads are unbounded blobs; the rest of this
+// group is small JSON that benefits from relayRemoteProject's
 // Idempotency-Key replay/conflict protection.
-func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup, viewerMgr *viewer.Manager, startRun func(context.Context, string, map[string]any, BuiltinVars, string) (string, error), startSweep func(context.Context, string, string, []map[string]any) ([]string, error)) memberProjectHandlers {
+//
+// startRun and startSweep start runs of a template version; the Home routes
+// them through the Member client, a remote Member calls its run lifecycle.
+func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup, viewerMgr *viewer.Manager, startRun func(ctx context.Context, templateVersionID string, params map[string]any) (string, error), startSweep func(ctx context.Context, templateVersionID, experiment string, trials []map[string]any) ([]string, error)) memberProjectHandlers {
 	credential.NewHandler(p.credentials).RegisterRoutes(projectAPI)
 	alerting.NewHandler(p.alerts).RegisterRoutes(projectAPI)
 
@@ -160,8 +152,6 @@ func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup, viewerMgr
 		Notebooks:       p.repos.Notebook,
 		Schedules:       p.repos.Schedule,
 		Store:           p.store,
-		StorageURL:      p.storageURL,
-		StorageToken:    p.cfg.Storage.Token,
 		StorageIdentity: p.storageIdentity,
 		Workspace:       p.nbWorkspace,
 		Sched:           p.scheduler,
@@ -175,97 +165,4 @@ func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup, viewerMgr
 	}).RegisterRoutes(projectAPI)
 
 	return memberProjectHandlers{serving: servingHandler, notebook: notebookHandler, viewer: viewerHandler}
-}
-
-func (p *App) registerMemberStorageRoutes(projectAPI *gin.RouterGroup) {
-	projectStorage := projectAPI.Group("/storage")
-	projectStorageMember := projectStorage.Group("", func(c *gin.Context) {
-		projectContext, _ := project.FromContext(c.Request.Context())
-		if projectContext.Role < security.ProjectRoleMember {
-			c.JSON(http.StatusForbidden, gin.H{"error": "member role required"})
-			c.Abort()
-			return
-		}
-		c.Next()
-	})
-	projectStorageMember.POST("/objects", func(c *gin.Context) {
-		file, header, err := c.Request.FormFile("file")
-		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "missing file"})
-			return
-		}
-		defer func() { _ = file.Close() }()
-		key := strings.TrimSpace(c.PostForm("key"))
-		if key == "" {
-			key = header.Filename
-		}
-		if err := p.UploadStorageObject(c.Request.Context(), key, file, header.Size); err != nil {
-			if p.store == nil {
-				c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
-			} else {
-				httpx.InternalError(c, err)
-			}
-			return
-		}
-		c.JSON(http.StatusOK, gin.H{"key": key})
-	})
-	projectStorage.GET("/objects", func(c *gin.Context) {
-		limit, offset := httpx.ParseLimitOffset(c)
-		objects, total, err := p.ListStorageObjects(c.Request.Context(), c.Query("prefix"), limit, offset)
-		if err != nil {
-			if p.store == nil {
-				c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
-			} else {
-				httpx.InternalError(c, err)
-			}
-			return
-		}
-		httpx.SetTotalCountHeader(c, limit, total)
-		c.JSON(http.StatusOK, objects)
-	})
-	projectStorage.GET("/objects/*key", func(c *gin.Context) {
-		key := objectKeyParam(c)
-		if key == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "missing key"})
-			return
-		}
-		rc, filename, err := p.OpenStorageObject(c.Request.Context(), key)
-		if err != nil {
-			switch {
-			case errors.Is(err, storage.ErrNotFound):
-				c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
-			case p.store == nil:
-				c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
-			default:
-				httpx.InternalError(c, err)
-			}
-			return
-		}
-		defer func() { _ = rc.Close() }()
-		c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
-		c.Status(http.StatusOK)
-		_, _ = io.Copy(c.Writer, rc)
-	})
-	projectStorageMember.DELETE("/objects/*key", func(c *gin.Context) {
-		key := objectKeyParam(c)
-		if key == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "missing key"})
-			return
-		}
-		if err := p.DeleteStorageObject(c.Request.Context(), key); err != nil {
-			if p.store == nil {
-				c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
-			} else {
-				httpx.InternalError(c, err)
-			}
-			return
-		}
-		c.Status(http.StatusNoContent)
-	})
-}
-
-// objectKeyParam reads an object key from the `/storage/objects/*key`
-// catch-all, which keeps its slashes (keys are folder-like paths).
-func objectKeyParam(c *gin.Context) string {
-	return strings.TrimSpace(strings.TrimPrefix(c.Param("key"), "/"))
 }

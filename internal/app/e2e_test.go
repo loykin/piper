@@ -691,10 +691,8 @@ spec:
       service: %s
 `, pipelineName, stepName, artifactName, serviceName)
 
-	// Service YAML pointing at an artifact from our pipeline.
-	// The initial deploy uses run: latest; since no run exists yet for this pipeline,
-	// we bootstrap it with from_uri so the first POST /services succeeds without
-	// needing a pre-existing run. Subsequent auto-deploys will use from_artifact.
+	// Service YAML pointing at an artifact from our pipeline. It is deployed
+	// after the first run, since run: latest needs a successful run.
 	serviceYAML := fmt.Sprintf(`
 apiVersion: piper/v1
 kind: ModelService

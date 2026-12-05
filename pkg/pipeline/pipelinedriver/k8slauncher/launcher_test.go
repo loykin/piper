@@ -505,7 +505,6 @@ func TestCreateJobUsesPreparedExecutionContract(t *testing.T) {
 	}
 	pl := pipeline.Pipeline{Metadata: manifest.ObjectMeta{Name: "pipe"}}
 	task := makeTask("run-1", "train", step, pl)
-	task.WorkDir = "/work"
 	task.OutputDir = "/out"
 	task.RunParams = map[string]any{"lr": "0.2"}
 	task.Attempt = 2

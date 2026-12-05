@@ -28,7 +28,6 @@ import (
 	"github.com/loykin/piper/internal/retention"
 	"github.com/loykin/piper/internal/runlifecycle"
 	ischeduler "github.com/loykin/piper/internal/scheduler"
-	"github.com/loykin/piper/internal/srcfetch"
 	"github.com/loykin/piper/pkg/alerting"
 	"github.com/loykin/piper/pkg/credential"
 	"github.com/loykin/piper/pkg/federation"
@@ -105,7 +104,7 @@ type App struct {
 	// mismatch-check-at-read-time code (artifact download, viewer, template
 	// snapshot, ModelService from_artifact) compare against.
 	storageIdentity string
-	resolver        artifact.Resolver // central artifact resolver
+	resolver        *artifact.Resolver // serving model resolver
 	backend         pipelinedispatch.ExecutionBackend
 	events          *event.Hub
 	scheduler       *ischeduler.Scheduler
@@ -261,16 +260,6 @@ func New(cfg Config) (*App, error) {
 			return nil, err
 		}
 	}
-	modelDir := cfg.Serving.ModelDir
-	if modelDir == "" {
-		modelDir = filepath.Join(cfg.OutputDir, "models")
-	}
-	if err := os.MkdirAll(modelDir, 0755); err != nil {
-		_ = stats.Close()
-		_ = repos.Close()
-		return nil, fmt.Errorf("create model dir: %w", err)
-	}
-
 	servingRuntime, err := composeServingRuntime(cfg, repos, stats, credentialStore)
 	if err != nil {
 		_ = stats.Close()
@@ -416,7 +405,7 @@ func New(cfg Config) (*App, error) {
 	if servingRuntime.k8sDriver != nil {
 		servingRuntime.k8sDriver.WithStorage(p.storageURL, cfg.Storage.Token)
 	}
-	p.resolver = artifact.NewResolver(repos.Run, cfg.OutputDir, p.storageURL, p.store, p.storageIdentity)
+	p.resolver = artifact.NewResolver(repos.Run, repos.Upload, p.store, cfg.OutputDir, p.storageIdentity)
 	// startedAt is set before the scheduler exists so misfire detection works
 	// on its first Add (see the scheduler wiring below).
 	p.startedAt = time.Now().UTC()
@@ -478,6 +467,7 @@ func New(cfg Config) (*App, error) {
 		SubmissionRepo:         repos.Submission,
 		ProjectRepo:            repos.Project,
 		ServingRepo:            repos.Serving,
+		TemplateVersions:       repos.PipelineTemplate.Get,
 		RunDeleter:             repos,
 		Queue:                  q,
 		Credentials:            credentialStore,
@@ -712,8 +702,6 @@ func (p *App) cleanupStats(ctx context.Context) {
 
 // cleanupOrphanArtifacts sweeps outputDir for run directories with no
 // matching DB row, excluding:
-//   - the default serving model dir (outputDir/models) when Serving.ModelDir
-//     wasn't overridden to point elsewhere — see modelDir().
 //   - artifact.CacheDirName, the local staging cache the artifact resolver
 //     uses for remote-store reads.
 //   - ".results", the fixed bookkeeping directory the baremetal
@@ -743,9 +731,6 @@ func (p *App) cleanupStats(ctx context.Context) {
 // skip the exclusion, which is what let the sweep delete the store itself.
 func (p *App) cleanupOrphanArtifacts(ctx context.Context) {
 	exclude := []string{artifact.CacheDirName, ".results"}
-	if p.cfg.Serving.ModelDir == "" {
-		exclude = append(exclude, "models")
-	}
 	absOutputDir, err := filepath.Abs(p.cfg.OutputDir)
 	if err != nil {
 		slog.Warn("cleanupOrphanArtifacts: resolve absolute output dir failed, skipping sweep", "err", err)
@@ -1008,7 +993,7 @@ func (p *App) runWithConfiguredBackend(ctx context.Context, yamlBytes []byte, op
 		}
 	}
 	projectCtx := project.WithContext(ctx, project.Context{ID: projectID})
-	runID, err := p.runs.StartRunFromAPI(projectCtx, string(yamlBytes), opts.Params, opts.Vars, "")
+	runID, err := p.runs.StartRunFromAPI(projectCtx, runlifecycle.RunRequest{YAML: string(yamlBytes), Params: opts.Params, Vars: opts.Vars})
 	if err != nil {
 		return nil, err
 	}
@@ -1087,15 +1072,6 @@ func (p *App) ParseFile(path string) (*pipeline.Pipeline, error) {
 	return pipeline.ParseFile(path)
 }
 
-func (p *App) sourceConfig() srcfetch.Config {
-	return srcfetch.Config{
-		GitUser:      p.cfg.Git.User,
-		GitToken:     p.cfg.Git.Token,
-		StorageURL:   p.storageURL,
-		StorageToken: p.cfg.Storage.Token,
-	}
-}
-
 // SetBackend registers an external execution environment such as a K8s Job launcher.
 // When set, Dispatch is called immediately whenever a task becomes ready.
 // Setting nil disables task dispatch until another backend is configured.
@@ -1110,18 +1086,6 @@ func (p *App) Config() Config {
 
 // Repos returns the underlying store.Repos, useful for admin CLI commands.
 func (p *App) Repos() *storemod.Repos { return p.repos }
-
-func (p *App) SourceConfig() srcfetch.Config {
-	return p.sourceConfig()
-}
-
-// modelDir returns the local directory for a serving model.
-func (p *App) modelDir(serviceName string) string {
-	if p.cfg.Serving.ModelDir != "" {
-		return filepath.Join(p.cfg.Serving.ModelDir, serviceName)
-	}
-	return filepath.Join(p.cfg.OutputDir, "models", serviceName)
-}
 
 // ResolveStorageURL derives the effective storage URL from the config.
 // Priority: Storage.Disabled -> empty; Storage.URL > file://{output_dir}/store.

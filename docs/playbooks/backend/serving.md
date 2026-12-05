@@ -41,26 +41,30 @@
   `failDeploy`/`exitAs` override so a health-check failure reports `failed`
   (not the runtime's raw exit status) once the stopped process/container's
   own exit callback eventually fires.
-  `localdriver.Driver.ArtifactTarget()` returns `artifact.TargetLocal`, so
-  Piper's existing artifact resolver (`service_api.go`) fully resolves the
-  model to a local host path *before* `Deploy` is ever called — s3/http(s)
-  downloads happen there, not in this driver. `deployService` calls
-  `serving.Manager.Validate` *before* resolving the model, so a rejected spec
-  never downloads into or creates the service's model directory; keep that
-  order. Direct-mode Docker serving
+  `localdriver.Driver.ModelTarget()` returns `serving.ModelTargetLocal`, so
+  `deployService` (`service_api.go`) resolves the source with
+  `artifact.Resolver` and passes `ResolvedModel.LocalPath` (the `LocalStore`
+  root or an `artifact-cache` staging copy) *before* `Deploy` is called.
+  `deployService` calls `serving.Manager.Validate` *before* resolving the
+  model, and a source that does not exist (`serving.ErrModelNotFound`) is a
+  400 before anything is stopped or replaced; keep that order. Direct-mode
+  Docker serving
   bind-mounts that resolved directory read-only at `/piper/model` and sets
   `PIPER_MODEL_DIR` to the container path; a host path in an environment
-  variable alone is not reachable from inside the container.
+  variable alone is not reachable from inside the container. All three
+  runtimes (baremetal, docker, k8s) expand `$VAR`, `${VAR}` and `$(VAR)`
+  placeholders such as `$PIPER_MODEL_DIR` in `run.command` against the env
+  the workload gets (`internal/process.ExpandArgs`).
 - Serving also has a K8s direct-runtime path:
   `pkg/serving/dispatch/localdriver/k8s.Driver` implements `serving.Driver`
   directly against `kubernetes.Interface` (Deployment + Service), the same
   separate-package split as notebook's for the same reason (K8s serving needs
   a Deployment/Service lifecycle the shared low-level `servingdriver.Driver`
   interface doesn't model). Unlike docker/baremetal serving direct-runtime
-  (`ArtifactTarget=TargetLocal`, model pre-resolved to a local path before
+  (`ModelTargetLocal`, model pre-resolved to a local path before
   `Deploy` runs), a K8s pod cannot reach Piper's local filesystem — this
-  driver returns `artifact.TargetRemote` and, when the model comes from a
-  stored artifact (`art.ArtifactKey` set), delivers it via an artifact Secret
+  driver returns `serving.ModelTargetRemote` and always delivers the model
+  (artifact or upload, `ResolvedModel.Key`) via an artifact Secret
   (`storage-url`/`storage-token`/`artifact-key`) plus an `artifact-download`
   init container (`/piper internal artifact-download`, reusing
   `cfg.Runtime.K8s.PipelineRunnerImage` as the fetcher image, the same

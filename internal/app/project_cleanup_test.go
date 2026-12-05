@@ -10,7 +10,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/loykin/piper/internal/artifact"
 	"github.com/loykin/piper/internal/projectcleanup"
 	"github.com/loykin/piper/pkg/notebook"
 	"github.com/loykin/piper/pkg/project"
@@ -274,8 +273,8 @@ func (r *cleanupTestServiceRepo) PurgeHistoryBefore(context.Context, time.Time) 
 
 type cleanupTestServiceDriver struct{}
 
-func (d *cleanupTestServiceDriver) ArtifactTarget() artifact.Target { return artifact.TargetLocal }
-func (d *cleanupTestServiceDriver) Deploy(context.Context, serving.ModelService, artifact.Resolved, string) (*serving.Service, error) {
+func (d *cleanupTestServiceDriver) ModelTarget() serving.ModelTarget { return serving.ModelTargetLocal }
+func (d *cleanupTestServiceDriver) Deploy(context.Context, serving.ModelService, serving.ResolvedModel, string) (*serving.Service, error) {
 	return nil, errors.New("not implemented")
 }
 func (d *cleanupTestServiceDriver) Stop(context.Context, *serving.Service) error { return nil }

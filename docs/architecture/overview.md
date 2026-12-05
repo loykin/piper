@@ -33,7 +33,7 @@ Project
 ```
 
 ### 2.1 Names
-Target names. Today's owner of each table and key prefix: [components.md](components.md). **Today** there are no artifact or upload rows; run artifacts are stored under `{runID}/{step}/{artifact}/…`, snapshots under `snapshots/<id>/…`, and only uploads already use `projects/<p>/uploads/…` (`internal/app/storage_admin.go`).
+Target names. Today's owner of each table and key prefix: [components.md](components.md). **Today** there are no artifact rows; run artifacts are stored under `{runID}/{step}/{artifact}/…` and snapshots under `snapshots/<id>/…`. Uploads already have rows (`uploads`, unique `(project, name)`) and keys `projects/<p>/uploads/<id>/…`, built by `internal/objectkey`.
 
 | Object | Row lookup | Storage key |
 |---|---|---|
@@ -41,7 +41,7 @@ Target names. Today's owner of each table and key prefix: [components.md](compon
 | Template snapshot | `(project, snapshot)` | `projects/<p>/snapshots/<id>/…` |
 | Upload | `(project, key)` | `projects/<p>/uploads/<key>` |
 
-- Target: only one function (`objectKey(ref)`) builds storage keys. No other code assembles keys from strings. **Today:** run artifact storage keys are assembled in 8 places across 4 files (`internal/app/artifacts.go`, `internal/artifact/localresolver.go`, `pkg/pipeline/worker/agent/runner.go`, `pkg/viewer/manager.go`; about 18 places in 5 files if local workspace paths `outputDir/runID/step` are counted), and snapshot keys in 6 places across 2 files (`pkg/template/handler.go`, `internal/projectcleanup/cleanup.go`).
+- Target: only one function (`objectKey(ref)`) builds storage keys. No other code assembles keys from strings. **Today:** run artifact storage keys are assembled in 8 places across 4 files (`internal/app/artifacts.go`, `internal/artifact/resolver.go`, `pkg/pipeline/worker/agent/runner.go`, `pkg/viewer/manager.go`; about 18 places in 5 files if local workspace paths `outputDir/runID/step` are counted), and snapshot keys in one place (`template.SnapshotPrefix`), not yet under `projects/<p>/`.
 - Target: every repository method on a project-owned resource takes `projectID`. Another project's row reads as "not found". **Today:** `VolumeRepository.Get(id)` and `viewer.Repository.Get(id)` take only an id, and each handler compares the project itself.
 - Target: deleting a project is deleting its rows plus the `projects/<p>/` prefix. There is no separate orphan cleanup. **Today:** the orphan sweep exists (R4), and notebook/serving history rows deliberately outlive their project ([ADR 0002](../decisions/0002-no-general-soft-delete.md)); that exception stays.
 
@@ -61,7 +61,7 @@ Notebook ─snapshot→ TemplateVersion ─run→ Run ─outputs→ Artifact ─
 ## 3. Processing structure — who goes where
 
 ### 3.1 What a workload receives
-Target. **Today:** docker and k8s workloads get the `file://` → `/store` rewrite and the installation-wide workload token on the agent's argv (`--storage-token=`, A2); s3 access keys are embedded in the storage URL handed to the workload (`--storage-url=`); `/metrics` accepts the same workload token; and docker serving bind-mounts a user-supplied path for `from_uri: file://` (R2). Today's rules are in the [storage playbook](../playbooks/backend/storage.md#configuration-and-reachability).
+Target. **Today:** docker and k8s workloads get the `file://` → `/store` rewrite and the installation-wide workload token on the agent's argv (`--storage-token=`, A2); s3 access keys are embedded in the storage URL handed to the workload (`--storage-url=`); `/metrics` accepts the same workload token. Today's rules are in the [storage playbook](../playbooks/backend/storage.md#configuration-and-reachability).
 
 | | baremetal | docker | k8s |
 |---|---|---|---|
@@ -79,13 +79,13 @@ Target. **Today:** docker and k8s workloads get the `file://` → `/store` rewri
 - **Remote Member.** The table applies per installation. A workload of a project owned by a remote Member runs on that Member's runtime, and its storage address is that Member's own `/store` with a project token derived from that Member's server key ([ADR 0006](../decisions/0006-federate-installations-for-several-runtimes.md), [design/federation.md](../design/federation.md#workloads-on-a-member)). **Today** a Member serves no HTTP, so it has no `/store` (§8 step 5).
 
 ### 3.2 No external locations
-Target: workload inputs accept only the names in §2. Paths that accept raw locations (`file://`, `s3://bucket/key`, arbitrary `http(s)://`) in user specs are removed (§4 R2).
+Target: workload inputs accept only the names in §2. Paths that accept raw locations (`file://`, `s3://bucket/key`, arbitrary `http(s)://`) in user specs are removed.
 External models and data come in as uploads (`projects/<p>/uploads/…`) first. Users choose only `git` (an external repository) or `local` (a notebook snapshot) as a source. The snapshot location is an internal value recorded by the server, not a YAML field.
 
-**Today:** serving `from_uri`, step `source: s3`/`http`, and the step field `run.snapshot_prefix` (`pkg/pipeline/spec.go`, written by the template endpoints) are all accepted user YAML.
+**Today:** done. Serving takes `from_artifact` or `from_upload`; `from_uri` is rejected. Step sources are `git` and `local` only: a `local` step reads the snapshot of the run's template version (`runs.template_version_id`), and `run.url`, `run.snapshot_prefix` and `source: s3`/`http` are rejected.
 
 ### 3.3 Trust boundary per runtime
-Target. **Today** none of the three runtimes isolates projects (A1, A2), the baremetal limit is stated in the README but not yet in the startup log, and docker serving can mount a user-supplied path (R2).
+Target. **Today** none of the three runtimes isolates projects (A1, A2), the baremetal limit is stated in the README but not yet in the startup log.
 
 | Runtime | Cross-project isolation |
 |---|---|
@@ -104,16 +104,16 @@ The guarantee is that a workload reaches only its own project's data; it is not 
 | A2 | Project token, delivered by task file (§3.1) | A step read the installation-wide token from `/proc/1/cmdline` and read another project's file (live). Writes use the same token (code) |
 | A3 | Service pins its run at deploy (§2.2) | Restart redeploys the stored YAML and re-resolves `run: latest`, so a restart alone can bring up a different model (code) |
 | A4 | One `planAccess` (§3.1) | Address translation copied three times; serving input resolved differently per runtime |
-| A5 | Check the artifact exists before deploy | With the built-in `LocalStore`, a wrong name fails with an unrelated error (a Docker bind-mount error, a failing process, or a later k8s init-container failure) instead of "not found" (code). With a remote store on baremetal/docker, staging already fails with "no objects found at prefix" |
 | A6 | Notebook Stop keeps `failed` and its reason (same rule as serving) | Only notebook overwrites `failed` with `stopping` (code) |
 | A7 | Artifact download checks that the run belongs to the project | `GET /api/projects/<p>/runs/<run>/artifacts/…` serves another project's artifact by run id: `pkg/pipeline/run/handler.go` `downloadArtifact` → `localMemberClient.ServeArtifact` (no `requireRun`, unlike `ListArtifacts`) → `piperArtifacts.ServeDownload` (`internal/app/serve.go`) reads key `runID/step/rest` with no run→project check; the Member router's artifact route does the same (code) |
+| A9 | Viewer `Open` reads only the project's own runs | `viewer.Manager.Open` materializes `runID/step/artifact` with no run→project check (`pkg/viewer/manager.go`) (code). Closed by S4b/S4c |
+| A10 | Viewers belong to their project and go with it | `viewers` has no FK to `projects` (`00022_viewers.sql`), and project delete never stops viewers, so rows and processes outlive the project (code). Closed by S4d |
 
 ### 4.2 Remove (R) — bolted-on complexity that conflicts with the principles
 Federation stays ([ADR 0006](../decisions/0006-federate-installations-for-several-runtimes.md)); its gaps are in [design/federation.md](../design/federation.md#gaps-against-the-target).
 
 | ID | Target | Size | Why remove |
 |---|---|---|---|
-| R2 | Raw location inputs: serving `from_uri` (`file://`, `s3://`, `http(s)://`), step `source: s3`/`http`, the YAML field `snapshot_prefix` | — | `file://` on docker read the server's secrets (live). On baremetal/docker, `s3://` ignores the bucket and reads from the configured store (live); on k8s the raw URI is passed to the container as `PIPER_MODEL_DIR` unchanged. `snapshot_prefix` exposes an internal value in the user schema, so any prefix can be used as a source (code). P1, P3 |
 | R3 | Storage-change detection stamps (`storage_backend`, the `storage_backend_mismatch` error code) | ~108 references + ~80-line identity computation (`storageIdentity` in `internal/app/settings.go`) | Adds a special error to every read path for the case where an admin swaps storage. Replace with a rule: "changing `storage.url` means old artifacts are gone (404)". P5 |
 | R4 | After-the-fact cleanup, rollback, restoration: orphan artifact sweep (`cleanupOrphanArtifacts`), snapshot-delete rollback on failed template submit, status restore on failed serving and notebook Stop | — | With ownership in the key (A1), deleting a project or run removes everything in one step. Rollback becomes unnecessary once write order is fixed. P5. The Stop restores are enforced by tests today (`TestManagerStopRestoresObservedStateOnDriverFailure`, `TestManager_Stop_DriverFailureRestoresObservedStatus`); removing them means changing those tests and the playbooks in the same PR |
 | R8 | `pkg/` that looks public (imports `internal/` from 52 files) | — | The root package is declared the only public API, so move `pkg/` under `internal/`. P6 |
@@ -161,11 +161,11 @@ Each step is its own PR and lands with its checks from §9. Removal comes first 
 
 1. **Remove**: done.
 2. **Stop forwarding Piper credentials to workloads**: done.
-3. **Drop raw locations**: R2. Serving takes run artifacts and uploads only; sources are `git` and `local` only.
-4. **Owned names**: A1 + required `projectID` on repositories and on run calls (closes A7) + R3, R4 + remote project lifecycle: project delete and owner change reach the owning Member.
+3. **Drop raw locations**: done (R2, with A5, A8 and A11).
+4. **Owned names**: A1 + required `projectID` on repositories and on run calls (closes A7, A9) + R3, R4 (with A6 and A10) + remote project lifecycle: project delete reaches the owning Member, and the owner is fixed at creation.
 5. **Access path**: A4 (`planAccess`) + A2 (project token, file delivery) + D3 (`/store` for every backend) + a workload-only listener on Members (`/store`, `/metrics` with its own scrape token, `/health`).
 6. **Federation trust and transport**: enrollment hardening, bounded frame queues, `/events` for remote projects, MCP on the streaming relay ([design/federation.md](../design/federation.md#gaps-against-the-target)).
-7. **Hand-offs**: A3, A5, A6.
+7. **Hand-offs**: A3 (A5 and A6 land earlier, in steps 3 and 4).
 8. **Packages**: R8 (one mechanical move PR).
 9. **Boundary e2e** on all three runtimes plus a Home+Member topology: notebook → template → run → serve → same model after Restart; another project's ids → 404/403, also through the Home; project delete removes the project's rows and objects, also on its Member (CI).
 
@@ -183,7 +183,7 @@ Current facts that a check will have to change:
 | P1 repositories take `projectID` | Route boundary test: for every registered `/api/projects/{p}/…` route, another project's id → 404 (generated from the router, so new routes are included automatically) |
 | P2 services use the pinned run | Boundary e2e: deploy → a new run succeeds → Restart → same run ID |
 | P3 workload scope | Test: project A's token on `projects/B/…` GET/PUT → 403. Docker e2e: no token in the step's argv |
-| P3 no raw locations | Manifest schema test: `from_uri`, `source: s3`, `snapshot_prefix` are rejected as unknown fields |
+| P3 no raw locations | Manifest schema test: `from_uri`, `source: s3`, `snapshot_prefix` are rejected as unknown fields. **Exists:** `TestParseRejectsRemovedSourceFieldsAndValues` (`pkg/pipeline`), `TestParseRejectsFromURI` (`pkg/serving`) |
 | P3 no Piper credentials upstream | **Exists.** A request through the notebook, serving or viewer proxy, locally and over the stream relay, reaches the upstream without Piper's auth cookies or `Authorization`: `TestStripPiperCredentials*` (`internal/tunnelproxy`), `TestProxyNotebookStripsPiperCredentials`, `TestProxyNotebookWebSocketStripsPiperCredentials`, `TestProxyStripsPiperCredentials` (`pkg/serving`), `TestProxyViewerStripsPiperCredentials`, `TestTunnelProjectHTTPStreamStripsPiperCredentials` (`internal/membertunnel`) |
 | P1 project scoping across federation | Home+Member e2e: another project's ids through the Home → 404, including run artifact download |
 | P4 address translation in one place | Lint: no `"/store"` assembly outside `planAccess` |

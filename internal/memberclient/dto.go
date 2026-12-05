@@ -1,9 +1,11 @@
 package memberclient
 
 import (
+	"errors"
 	"time"
 
 	"github.com/loykin/piper/internal/proto"
+	"github.com/loykin/piper/pkg/pipeline"
 )
 
 // RunSummary mirrors run.Run's JSON shape field-for-field (already redacted,
@@ -23,6 +25,8 @@ type RunSummary struct {
 	PipelineYAML    string     `json:"pipeline_yaml,omitempty"`
 	ParamsJSON      string     `json:"params_json,omitempty"`
 	CreatedBy       string     `json:"created_by,omitempty"`
+	// TemplateVersionID is the template version the run started from.
+	TemplateVersionID string `json:"template_version_id,omitempty"`
 }
 
 // StepSummary mirrors run.Step's JSON shape field-for-field.
@@ -44,12 +48,21 @@ type RunDetail struct {
 	Steps []StepSummary
 }
 
+// SubmitRunRequest starts one run from exactly one of YAML (raw pipeline
+// text) or TemplateVersionID (a pipeline template version of the project,
+// whose snapshot the run's local-source steps read).
 type SubmitRunRequest struct {
-	IdempotencyKey string
-	YAML           string
-	Params         map[string]any
-	Experiment     string
-	Vars           proto.BuiltinVars
+	IdempotencyKey    string
+	YAML              string
+	TemplateVersionID string
+	Params            map[string]any
+	Experiment        string
+	Vars              proto.BuiltinVars
+}
+
+// Validate checks the request carries exactly one pipeline source.
+func (r SubmitRunRequest) Validate() error {
+	return validateRunSource(r.YAML, r.TemplateVersionID)
 }
 
 type SubmitRunResponse struct {
@@ -61,10 +74,25 @@ type SweepTrial struct {
 	Params map[string]any `json:"params"`
 }
 
+// SubmitSweepRequest starts one run per trial from exactly one of YAML or
+// TemplateVersionID, as SubmitRunRequest.
 type SubmitSweepRequest struct {
-	YAML       string
-	Experiment string
-	Runs       []SweepTrial
+	YAML              string
+	TemplateVersionID string
+	Experiment        string
+	Runs              []SweepTrial
+}
+
+// Validate checks the request carries exactly one pipeline source.
+func (r SubmitSweepRequest) Validate() error {
+	return validateRunSource(r.YAML, r.TemplateVersionID)
+}
+
+func validateRunSource(yaml, templateVersionID string) error {
+	if (yaml == "") == (templateVersionID == "") {
+		return pipeline.InvalidRunInput(errors.New("exactly one of yaml or template_version_id is required"))
+	}
+	return nil
 }
 
 type SubmitSweepResponse struct {

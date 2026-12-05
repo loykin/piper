@@ -44,7 +44,11 @@ func (m *Manager) BackfillSchedule(ctx context.Context, id string, from, to time
 	if err != nil {
 		return nil, err
 	}
-	pl, err := pipeline.Parse([]byte(sc.PipelineYAML))
+	yamlText, err := m.pipelineText(ctx, sc.ProjectID, sc.PipelineYAML, sc.VersionID)
+	if err != nil {
+		return nil, err
+	}
+	pl, err := pipeline.Parse([]byte(yamlText))
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +77,8 @@ func (m *Manager) BackfillSchedule(ctx context.Context, id string, from, to time
 				ScheduledAt:     &scheduledAt,
 				DataIntervalEnd: &intervalEnd,
 			},
-			YAML: sc.PipelineYAML,
+			YAML:              yamlText,
+			TemplateVersionID: sc.VersionID,
 		})
 		if err != nil {
 			return nil, err
@@ -166,9 +171,15 @@ func (m *Manager) ScheduleFired(ctx context.Context, projectID, scheduleID strin
 	}
 }
 
-// fireSchedule parses the pipeline and starts the run. Called from a goroutine.
+// fireSchedule parses the pipeline (the schedule's raw YAML or its template
+// version's) and starts the run. Called from a goroutine.
 func (m *Manager) fireSchedule(ctx context.Context, sc *schedule.Schedule, vars proto.BuiltinVars) {
-	pl, err := pipeline.Parse([]byte(sc.PipelineYAML))
+	yamlText, err := m.pipelineText(ctx, sc.ProjectID, sc.PipelineYAML, sc.VersionID)
+	if err != nil {
+		slog.Warn("load schedule pipeline failed", "schedule_id", sc.ID, "err", err)
+		return
+	}
+	pl, err := pipeline.Parse([]byte(yamlText))
 	if err != nil {
 		slog.Warn("parse schedule pipeline failed", "schedule_id", sc.ID, "err", err)
 		return
@@ -191,7 +202,9 @@ func (m *Manager) fireSchedule(ctx context.Context, sc *schedule.Schedule, vars 
 		ScheduleID: sc.ID,
 		Params:     params,
 		Vars:       vars,
-		YAML:       sc.PipelineYAML,
+		YAML:       yamlText,
+
+		TemplateVersionID: sc.VersionID,
 	}
 	delays := []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second}
 	var lastErr error

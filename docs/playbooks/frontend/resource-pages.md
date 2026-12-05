@@ -150,22 +150,21 @@ Reference implementations:
   `pages/notebooks/NotebooksPage.tsx`, `pages/system/UsersPage.tsx`,
   `pages/credentials/CredentialsPage.tsx`, `pages/notebooks/NotebookVolumesPage.tsx`,
   `pages/serving/ServingHistoryPage.tsx`,
-  `features/storage/components/UploadedObjectsSection.tsx` (the Objects tab
+  `features/storage/components/UploadsSection.tsx` (the Uploads tab
   of the Storage page)
 - Dedicated create page: `pages/credentials/CredentialCreatePage.tsx`,
   `pages/system/UserCreatePage.tsx`
 - Detail panel: `features/pipelines/components/PipelineDetailPanel.tsx`,
   `features/access/components/UserDetailPanel.tsx`,
   `features/credentials/components/CredentialDetailPanel.tsx`,
-  `features/storage/components/ObjectDetailPanel.tsx` (copy-to-clipboard for
-  a long technical value)
+  `features/storage/components/UploadDetailPanel.tsx` (read-only file list)
 
 ## Tabs (`DataBodyTemplate.Tab`)
 
 A page with multiple independent resource areas uses `DataBodyTemplate.Tab`,
 one per area, as direct children of the `DataBodyTemplate` root — never
 nested inside `Body`, `Group`, or another layout mode. Reference:
-`pages/system/StoragePage.tsx` (Objects / Configuration tabs).
+`pages/system/StoragePage.tsx` (Uploads / Configuration tabs).
 
 - **Bind the active tab to a URL search param**, not bare `useState`. Left
   uncontrolled, `DataBodyTemplate` defaults to internal state that resets to

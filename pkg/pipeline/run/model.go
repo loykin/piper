@@ -29,6 +29,11 @@ type Run struct {
 	PipelineYAML    string     `json:"pipeline_yaml,omitempty"   db:"pipeline_yaml"`
 	ParamsJSON      string     `json:"params_json,omitempty"     db:"params_json"`
 	CreatedBy       string     `json:"created_by,omitempty"      db:"created_by"`
+	// TemplateVersionID is the pipeline template version the run started
+	// from; empty for a raw-YAML run. Not a foreign key: the run keeps its
+	// YAML after the version is deleted, but Rerun, Retry and recovery need
+	// the version for its source snapshot.
+	TemplateVersionID string `json:"template_version_id,omitempty" db:"template_version_id"`
 	// StorageBackend is the storage-identity (see storageIdentity() in
 	// settings.go) that was live when this run's artifacts were written. It
 	// is diagnostic metadata only — never exposed through the REST API —

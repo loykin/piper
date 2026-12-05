@@ -46,9 +46,6 @@ type Config struct {
 	// Hooks — all extension points. nil means no-op.
 	Hooks Hooks `yaml:"-" mapstructure:"-"`
 
-	// Git source
-	Git GitConfig `yaml:"git" mapstructure:"git"`
-
 	// Storage selects the artifact store backend.
 	// When empty, falls back to the built-in file server.
 	Storage StorageConfig `yaml:"storage" mapstructure:"storage"`
@@ -68,9 +65,6 @@ type Config struct {
 
 	// Schedule controls cron/once scheduling behavior.
 	Schedule ScheduleConfig `yaml:"schedule" mapstructure:"schedule"`
-
-	// Serving — model serving configuration.
-	Serving ServingConfig `yaml:"serving" mapstructure:"serving"`
 
 	// Notebook configures direct-runtime workspace and port allocation.
 	Notebook NotebookRuntimeConfig `yaml:"notebook" mapstructure:"notebook"`
@@ -238,11 +232,6 @@ type BaremetalRuntimeConfig struct {
 	Concurrency int    `yaml:"concurrency" mapstructure:"concurrency"`
 }
 
-type GitConfig struct {
-	User  string `yaml:"user"  mapstructure:"user"`
-	Token string `yaml:"token" mapstructure:"token"`
-}
-
 // StorageConfig holds artifact store configuration.
 type StorageConfig struct {
 	// URL selects the storage backend.
@@ -362,13 +351,6 @@ type ScheduleConfig struct {
 	MisfirePolicy string `yaml:"misfire_policy" mapstructure:"misfire_policy"`
 	// MisfireGracePeriod is the delay tolerated before a due cron run is considered missed.
 	MisfireGracePeriod time.Duration `yaml:"misfire_grace_period" mapstructure:"misfire_grace_period"`
-}
-
-// ServingConfig holds configuration for model serving (ModelService).
-type ServingConfig struct {
-	// ModelDir is the local directory where model artifacts are downloaded before serving.
-	// Defaults to output_dir/models.
-	ModelDir string `yaml:"model_dir" mapstructure:"model_dir"`
 }
 
 // NotebookRuntimeConfig holds paths for direct-runtime notebooks.

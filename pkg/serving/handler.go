@@ -173,6 +173,13 @@ func (h *Handler) restartService(c *gin.Context) {
 	}
 	if h.deps.Restart != nil {
 		if err := h.deps.Restart(c.Request.Context(), currentProjectID(c), name); err != nil {
+			// A model the stored spec names that no longer exists (a deleted
+			// upload, an expired artifact) is the caller's to fix: 400 with
+			// the resolver's message, and the running version is untouched.
+			if errors.Is(err, ErrModelNotFound) {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
 			httpx.InternalError(c, err)
 			return
 		}

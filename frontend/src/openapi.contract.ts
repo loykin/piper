@@ -17,7 +17,7 @@ import type { Project } from '@/features/projects/types'
 import type { ExperimentSummary, Run, Step } from '@/features/runs/types'
 import type { Schedule } from '@/features/schedules/types'
 import type { Service } from '@/features/serving/types'
-import type { StorageObjectInfo } from '@/features/storage/types'
+import type { Upload, UploadDetail, UploadFile } from '@/features/storage/types'
 import type { SystemSettings } from '@/features/system/types'
 import type { Viewer } from '@/features/viewers/types'
 
@@ -48,7 +48,9 @@ export type OpenAPIContract = [
   Check<Documented<Step, 'Step'>>,
   Check<Documented<Schedule, 'Schedule'>>,
   Check<Documented<Service, 'Service'>>,
-  Check<Documented<StorageObjectInfo, 'StorageObjectInfo'>>,
+  Check<Documented<Upload, 'Upload'>>,
+  Check<Documented<UploadDetail, 'UploadDetail'>>,
+  Check<Documented<UploadFile, 'UploadFile'>>,
   Check<Documented<SystemSettings, 'SystemSettings'>>,
   Check<Documented<Viewer, 'Viewer'>>,
 ]

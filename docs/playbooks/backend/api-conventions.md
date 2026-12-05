@@ -10,7 +10,7 @@ must follow these rules so standalone and federated routing expose the same API.
 - Project-owned resources live below `/api/projects/{project_id}`. System-owned
   resources live below `/api/system`; authentication endpoints live below
   `/api/auth`.
-- Resource paths use plural nouns (`/pipeline-templates`, `/storage/objects`).
+- Resource paths use plural nouns (`/pipeline-templates`, `/uploads`).
   A per-project singleton setting is the one singular exception
   (`/notebook-execution-policy`). Use a nested `POST /{resource}/{id}/{action}`
   only when the operation is not ordinary CRUD.
@@ -18,7 +18,7 @@ must follow these rules so standalone and federated routing expose the same API.
   (`/notebook-executions/{id}`), even when it belongs to a parent (an
   execution's notebook). Clients must not need the parent's name to read or
   act on it. Keys that contain `/` use a catch-all path
-  segment (`/storage/objects/{key}`), never a `?key=` query.
+  segment (`/uploads/{name}/files/{path}`), never a `?key=` query.
 - `PATCH` changes some fields and leaves the rest; `PUT` replaces the whole
   resource or document. Pick by what the handler does, not by habit.
 - JSON fields and query parameters use `snake_case`. Error responses use exactly

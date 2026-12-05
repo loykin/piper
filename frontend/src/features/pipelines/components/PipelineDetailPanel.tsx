@@ -49,7 +49,7 @@ export function PipelineDetailPanel({ id, onRun, onDeploy, onNewVersion, onDelet
             <PanelTemplate.Row label="Volume">{t.volume_id}</PanelTemplate.Row>
           )}
           <PanelTemplate.Row label="Version ID">{t.id}</PanelTemplate.Row>
-          <PanelTemplate.Row label="Snapshot ID">{t.snapshot_id}</PanelTemplate.Row>
+          <PanelTemplate.Row label="Snapshot ID">{t.snapshot_id || '—'}</PanelTemplate.Row>
         </dl>
       </PanelTemplate.Section>
 

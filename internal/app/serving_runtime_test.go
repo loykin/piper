@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -27,14 +28,15 @@ import (
 // Unlike the equivalent Notebook test, this uses a plain stdlib HTTP server
 // as the "model" process (python3 -m http.server) instead of installing a
 // real Jupyter venv, so it stays fast and needs no network access — no e2e
-// build tag required.
+// build tag required. The model is an upload (from_upload): the process
+// serves $PIPER_MODEL_DIR, so reading a file of the upload through the
+// endpoint proves the folder reached it.
 func TestServingBaremetalDirectRuntimeLifecycle(t *testing.T) {
 	const projectID = "proj-serving-direct"
 	const port = 19277
 
 	p := newTestPiper(t, Config{
 		OutputDir: t.TempDir(),
-		Storage:   StorageConfig{Disabled: true},
 		Runtime: RuntimeConfig{
 			Type:      RuntimeBaremetal,
 			Baremetal: BaremetalRuntimeConfig{Concurrency: 2, MetaDir: t.TempDir()},
@@ -46,16 +48,16 @@ func TestServingBaremetalDirectRuntimeLifecycle(t *testing.T) {
 
 	router := p.Handler(nil)
 
-	modelDir := t.TempDir()
+	createTestUpload(t, router, projectID, "resnet50", uploadFilePart{"weights/model.txt", "upload-bytes"})
 	yaml := `apiVersion: piper/v1
 kind: ModelService
 metadata:
   name: direct-svc
 spec:
   model:
-    from_uri: "file://` + modelDir + `"
+    from_upload: resnet50
   run:
-    command: ["python3", "-m", "http.server", "` + strconv.Itoa(port) + `"]
+    command: ["python3", "-m", "http.server", "` + strconv.Itoa(port) + `", "--directory", "$PIPER_MODEL_DIR"]
     port: ` + strconv.Itoa(port) + `
     health_path: /
   driver:
@@ -104,6 +106,16 @@ spec:
 	}
 	if !strings.HasPrefix(svc.Endpoint, "http://localhost:") && !strings.HasPrefix(svc.Endpoint, "http://127.0.0.1:") {
 		t.Fatalf("Endpoint = %q, want a local endpoint (no tunnel:// scheme in direct mode)", svc.Endpoint)
+	}
+
+	modelResp, err := http.Get(svc.Endpoint + "/weights/model.txt")
+	if err != nil {
+		t.Fatalf("read the model through the service: %v", err)
+	}
+	modelBody, _ := io.ReadAll(modelResp.Body)
+	_ = modelResp.Body.Close()
+	if modelResp.StatusCode != http.StatusOK || string(modelBody) != "upload-bytes" {
+		t.Fatalf("model file through the service = %d %q, want the upload's bytes", modelResp.StatusCode, modelBody)
 	}
 
 	delReq := httptest.NewRequest(http.MethodDelete, "/api/projects/"+projectID+"/services/direct-svc", nil)

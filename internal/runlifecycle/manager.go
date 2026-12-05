@@ -20,6 +20,7 @@ import (
 	"github.com/loykin/piper/pkg/schedule"
 	"github.com/loykin/piper/pkg/serving"
 	"github.com/loykin/piper/pkg/storage"
+	"github.com/loykin/piper/pkg/template"
 )
 
 // RunDeleter captures *internal/store.Repos's transactional multi-table
@@ -40,6 +41,11 @@ type Deps struct {
 	ProjectRepo    project.Repository
 	ServingRepo    serving.Repository // on_success.deploy lookup only
 	RunDeleter     RunDeleter
+	// TemplateVersions loads a pipeline template version of a project
+	// (template.Repository.Get): runs started from a version read its YAML
+	// and snapshot through it, and Rerun, Retry and recovery re-derive the
+	// snapshot from the run's template_version_id.
+	TemplateVersions func(ctx context.Context, projectID, id string) (*template.Template, error)
 
 	Queue       *queue.Queue
 	Credentials *credential.Store

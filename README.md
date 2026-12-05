@@ -432,33 +432,32 @@ spec:
 Piper expands `$PIPER_MODEL_DIR`, `${PIPER_MODEL_DIR}`, and
 `$(PIPER_MODEL_DIR)` in command arguments.
 
-For stored pipeline artifacts:
+Both model sources give the serving process a folder at `$PIPER_MODEL_DIR`:
 
-- a bare-metal serving process receives a local model directory directly
-- a Docker serving container receives the artifact via its normal storage path
-- a Kubernetes serving Pod uses an init container and mounts the model at
+- a bare-metal serving process receives the folder on the host
+- a Docker serving container gets it bind-mounted read-only at `/piper/model`
+- a Kubernetes serving Pod fetches it with an init container and mounts it at
   `/piper/model`
 
-### External model URIs
+### Uploaded models
 
-Use `from_uri` for a model that is not a Piper pipeline artifact:
+A model that is not a Piper pipeline artifact is uploaded to the project
+first (Storage page, or `POST /api/projects/{project}/uploads` with a `name`
+field followed by `files` parts whose filenames are the paths inside the
+folder) and named with `from_upload`:
 
 ```yaml
 spec:
   model:
-    from_uri: s3://models/fraud-detector/v12
+    from_upload: fraud-detector-v12
 ```
 
-| URI | Behavior |
-|---|---|
-| `file:///models/v12` | Rejected — a Docker container or Kubernetes pod must not assume access to a server-local path |
-| `s3://bucket/key` | Passed as a remotely accessible URI |
-| `http://...` or `https://...` | Passed as a remotely accessible URI |
-
-Use `from_artifact` for artifacts managed by Piper. It works with the
-built-in store as well as S3 because Piper resolves the artifact to wherever
-the runtime can actually read it before launch. Do not use a scheme-less
-local path in a portable ModelService manifest.
+An upload is a write-once folder: uploading again under the same name is
+refused, so a service serves the same bytes after every Restart. To replace a
+model, upload it under a new name (or delete the old upload first). If a
+service's upload is deleted, its next Restart fails with
+`upload <name> not found`. There is no raw location field: a ModelService
+names only a run artifact or an upload of its own project.
 
 Piper also injects `PIPER_SERVICE_NAME` into serving workloads.
 

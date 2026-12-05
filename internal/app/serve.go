@@ -22,6 +22,7 @@ import (
 	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/projectclient"
 	"github.com/loykin/piper/internal/retention"
+	"github.com/loykin/piper/internal/runlifecycle"
 	"github.com/loykin/piper/internal/ui"
 	"github.com/loykin/piper/pkg/credential"
 	"github.com/loykin/piper/pkg/federation"
@@ -37,7 +38,7 @@ import (
 const maxRequestBodyBytes int64 = 1 << 20
 
 // maxBlobRequestBodyBytes bounds the built-in file store's PUT and the
-// project storage object upload — both carry real artifacts (model
+// project upload create — both carry real artifacts (model
 // checkpoints, log bundles) that routinely exceed maxRequestBodyBytes, which
 // exists to bound JSON API payload abuse, not blob transfer.
 const maxBlobRequestBodyBytes int64 = 4 << 30 // 4 GiB
@@ -45,15 +46,12 @@ const maxBlobRequestBodyBytes int64 = 4 << 30 // 4 GiB
 // isBlobRoute reports whether fullPath is one of the artifact-transfer routes
 // that must use maxBlobRequestBodyBytes instead of the JSON-API default.
 // Matched by suffix because the same handlers are mounted under different
-// prefixes: "/store/*key" on the main engine, and ".../storage/objects"
-// (upload) both on the main engine (behind /api/projects/:project_id) and on
-// the Member tunnel's own router (behind /projects/:project_id, no /api
-// prefix). The object download/delete route "…/storage/objects/*key" carries
-// no body but matches too, harmlessly.
+// prefixes: "/store/*key" on the main engine, and ".../uploads" (create)
+// both on the main engine (behind /api/projects/:project_id) and on the
+// Member tunnel's own router (behind /projects/:project_id, no /api prefix).
 func isBlobRoute(fullPath string) bool {
 	return strings.HasPrefix(fullPath, "/store/") ||
-		strings.HasSuffix(fullPath, "/storage/objects") ||
-		strings.HasSuffix(fullPath, "/storage/objects/*key")
+		strings.HasSuffix(fullPath, "/projects/:project_id/uploads")
 }
 
 var (
@@ -270,12 +268,12 @@ func (p *App) newRouterWithFederation(extra http.Handler, viewerMgr *viewer.Mana
 	// routing fail closed: a newly added Member API cannot silently fall through
 	// to Home merely because somebody forgot to extend a path allowlist.
 	memberProjectAPI := projectAPI.Group("", relayRemoteProject(projectMember, projectRef))
-	// Storage gets its own sibling group relayed through the streaming path
+	// Uploads get their own sibling group relayed through the streaming path
 	// (relayRemoteProjectHTTP) instead of memberProjectAPI's buffered one —
 	// see registerMemberProjectRoutes' doc comment for why.
-	storageRelayAPI := projectAPI.Group("", relayRemoteProjectHTTP(projectMember, projectRef))
-	p.registerMemberStorageRoutes(storageRelayAPI)
-	memberHandlers := p.registerMemberProjectRoutes(memberProjectAPI, viewerMgr, func(ctx context.Context, yaml string, params map[string]any, vars BuiltinVars, experiment string) (string, error) {
+	uploadRelayAPI := projectAPI.Group("", relayRemoteProjectHTTP(projectMember, projectRef))
+	p.registerUploadRoutes(uploadRelayAPI)
+	memberHandlers := p.registerMemberProjectRoutes(memberProjectAPI, viewerMgr, func(ctx context.Context, templateVersionID string, params map[string]any) (string, error) {
 		projectContext, _ := project.FromContext(ctx)
 		auth := memberclient.AuthContext{Role: projectContext.Role, IssuedAt: time.Now()}
 		if identity, ok := security.IdentityFromContext(ctx); ok && identity != nil {
@@ -286,10 +284,10 @@ func (p *App) newRouterWithFederation(extra http.Handler, viewerMgr *viewer.Mana
 			ref.MemberID = projectContext.OwnerMemberID
 		}
 		resp, err := member.SubmitRun(ctx, auth, ref, memberclient.SubmitRunRequest{
-			IdempotencyKey: uuid.NewString(), YAML: yaml, Params: params, Experiment: experiment, Vars: vars,
+			IdempotencyKey: uuid.NewString(), TemplateVersionID: templateVersionID, Params: params,
 		})
 		return resp.RunID, err
-	}, func(ctx context.Context, yaml, experiment string, trials []map[string]any) ([]string, error) {
+	}, func(ctx context.Context, templateVersionID, experiment string, trials []map[string]any) ([]string, error) {
 		projectContext, _ := project.FromContext(ctx)
 		auth := memberclient.AuthContext{Role: projectContext.Role, IssuedAt: time.Now()}
 		if identity, ok := security.IdentityFromContext(ctx); ok && identity != nil {
@@ -303,7 +301,7 @@ func (p *App) newRouterWithFederation(extra http.Handler, viewerMgr *viewer.Mana
 		for _, params := range trials {
 			runs = append(runs, memberclient.SweepTrial{Params: params})
 		}
-		resp, err := member.SubmitSweep(ctx, auth, ref, memberclient.SubmitSweepRequest{YAML: yaml, Experiment: experiment, Runs: runs})
+		resp, err := member.SubmitSweep(ctx, auth, ref, memberclient.SubmitSweepRequest{TemplateVersionID: templateVersionID, Experiment: experiment, Runs: runs})
 		return resp.RunIDs, err
 	})
 	proxyAPI := r.Group("/projects/:project_id", p.authenticateUser(), project.Require(p.repos.Project, p.cfg.Auth.Authorizer, security.ProjectRoleViewer), relayRemoteProjectHTTP(projectMember, projectRef))
@@ -711,7 +709,7 @@ func (p *App) eventsHandler(c *gin.Context) {
 
 // StartRun is the exported entry point for creating a run from the HTTP API.
 func (p *App) StartRun(ctx context.Context, yaml string, params map[string]any, vars BuiltinVars) (string, error) {
-	return p.runs.StartRunFromAPI(ctx, yaml, params, vars, "")
+	return p.runs.StartRunFromAPI(ctx, runlifecycle.RunRequest{YAML: yaml, Params: params, Vars: vars})
 }
 
 // CancelRun cancels a queued or running run.

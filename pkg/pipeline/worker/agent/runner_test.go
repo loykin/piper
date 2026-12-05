@@ -110,7 +110,7 @@ func TestRun_failedStepOmitsFinalMetrics(t *testing.T) {
 }
 
 // TestRun_commandCwdMatchesWorkspaceOutputDir guards against regressing to a
-// bug where a Command step without an explicit source (task.WorkDir) ran with
+// bug where a Command step without a fetched source ran with
 // cwd "." — the agent process's own launch directory — instead of its
 // isolated per-run/per-step workspace. A relative "outputs:" path is only
 // found by uploadOutputs when the step's command actually wrote it into that
@@ -131,7 +131,6 @@ func TestRun_commandCwdMatchesWorkspaceOutputDir(t *testing.T) {
 		},
 	}
 	task := makeTaskWithRunID(t, step, "run-workdir")
-	task.WorkDir = "." // what piper.go still sends; must not be trusted as-is
 
 	result := r.Run(context.Background(), task)
 	if result.Status != proto.TaskStatusDone {

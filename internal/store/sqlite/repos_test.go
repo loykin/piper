@@ -192,7 +192,7 @@ func TestScheduleTimeRoundTrip(t *testing.T) {
 
 	nextRunAt := time.Date(2026, 6, 27, 11, 0, 0, 0, time.UTC) // 20:00 KST
 	sc := &schedule.Schedule{
-		ProjectID: "p1", ID: "sch-rt", Name: "rt",
+		ProjectID: "p1", ID: "sch-rt", Name: "rt", PipelineYAML: "metadata:\n  name: rt\n",
 		ScheduleType: "cron", CronExpr: "0 * * * *",
 		Enabled: true, NextRunAt: nextRunAt,
 		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
@@ -255,6 +255,7 @@ func TestScheduleMaxRunsRoundTrip(t *testing.T) {
 	sc := &schedule.Schedule{
 		ProjectID:    "p1",
 		ID:           "sch-max",
+		PipelineYAML: "metadata:\n  name: x\n",
 		Name:         "max",
 		ScheduleType: "cron",
 		CronExpr:     "0 * * * *",
@@ -296,6 +297,7 @@ func TestScheduleAtomicTransitions(t *testing.T) {
 	sc := &schedule.Schedule{
 		ProjectID:    projectID,
 		ID:           "sch-claim",
+		PipelineYAML: "metadata:\n  name: x\n",
 		Name:         "claim",
 		ScheduleType: "cron",
 		CronExpr:     "0 * * * *",
@@ -371,6 +373,7 @@ func TestScheduleAdvanceNextRunDoesNotTouchLastRunAt(t *testing.T) {
 	sc := &schedule.Schedule{
 		ProjectID:    projectID,
 		ID:           "sch-skip",
+		PipelineYAML: "metadata:\n  name: x\n",
 		Name:         "skip",
 		ScheduleType: "cron",
 		CronExpr:     "0 * * * *",
@@ -428,6 +431,7 @@ func TestScheduleClaimOneShotRun(t *testing.T) {
 	sc := &schedule.Schedule{
 		ProjectID:    projectID,
 		ID:           "sch-once",
+		PipelineYAML: "metadata:\n  name: x\n",
 		Name:         "once",
 		ScheduleType: "once",
 		Enabled:      true,
@@ -469,4 +473,22 @@ func TestScheduleClaimOneShotRun(t *testing.T) {
 	if ok {
 		t.Fatal("ClaimOneShotRun second call = true, want false")
 	}
+}
+
+func TestTemplateReferences_SQLite(t *testing.T) {
+	repos, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = repos.Close() })
+	repotest.TemplateReferenceSuite(t, repos.Project, repos.PipelineTemplate, repos.Schedule, repos.Run)
+}
+
+func TestUploads_SQLite(t *testing.T) {
+	repos, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = repos.Close() })
+	repotest.UploadSuite(t, repos.Project, repos.Upload)
 }

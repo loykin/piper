@@ -1,8 +1,8 @@
 export type {
-  StorageConfig, StorageSettingsView, StorageObjectInfo, StorageUploadResult,
+  StorageConfig, StorageSettingsView, Upload, UploadDetail, UploadFile, UploadFileInput,
 } from './types'
 
-import type { StorageSettingsView, StorageObjectInfo, StorageUploadResult } from './types'
+import type { StorageSettingsView, Upload, UploadDetail, UploadFileInput } from './types'
 import { api, projectApi, type Paged } from '@/lib/api'
 
 // ── System-scoped (admin) ─────────────────────────────────────────────────────
@@ -24,38 +24,39 @@ export async function getStorageSettings(): Promise<StorageSettingsView> {
 
 // ── Project-scoped ────────────────────────────────────────────────────────────
 
-/** Paginated object listing — see `listNotebookVolumesPaged` for the shared shape. */
-export async function listStorageObjectsPaged(
-  projectId: string,
-  limit: number,
-  offset: number,
-  prefix = '',
-): Promise<Paged<StorageObjectInfo>> {
+/** Paginated upload listing — see `listNotebookVolumesPaged` for the shared shape. */
+export async function listUploadsPaged(projectId: string, limit: number, offset: number): Promise<Paged<Upload>> {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
-  if (prefix) params.set('prefix', prefix)
-  return projectApi(projectId).getPaged<StorageObjectInfo>(`/storage/objects?${params.toString()}`)
+  return projectApi(projectId).getPaged<Upload>(`/uploads?${params.toString()}`)
 }
 
-/** Object keys are folder-like paths: escape each segment, keep the slashes. */
-function objectKeyPath(key: string): string {
-  return key.split('/').map(encodeURIComponent).join('/')
+/** Every upload of the project (the ModelService source picker). */
+export async function listUploads(projectId: string): Promise<Upload[]> {
+  return projectApi(projectId).get<Upload[]>('/uploads')
 }
 
-export function storageObjectURL(projectId: string, key: string): string {
-  return `/api/projects/${encodeURIComponent(projectId)}/storage/objects/${objectKeyPath(key)}`
+export async function getUpload(projectId: string, name: string): Promise<UploadDetail> {
+  return projectApi(projectId).get<UploadDetail>(`/uploads/${encodeURIComponent(name)}`)
 }
 
-export async function deleteStorageObject(projectId: string, key: string): Promise<void> {
-  return projectApi(projectId).delete(`/storage/objects/${objectKeyPath(key)}`)
+/** A file path inside an upload: escape each segment, keep the slashes. */
+function filePath(path: string): string {
+  return path.split('/').map(encodeURIComponent).join('/')
 }
 
-export async function uploadStorageObject(
-  projectId: string,
-  file: File,
-  key?: string,
-): Promise<StorageUploadResult> {
+export function uploadFileURL(projectId: string, name: string, path: string): string {
+  return `/api/projects/${encodeURIComponent(projectId)}/uploads/${encodeURIComponent(name)}/files/${filePath(path)}`
+}
+
+export async function deleteUpload(projectId: string, name: string): Promise<void> {
+  return projectApi(projectId).delete(`/uploads/${encodeURIComponent(name)}`)
+}
+
+// The server reads the name before the files, so it is appended first. Each
+// file part's filename is its path inside the upload.
+export async function createUpload(projectId: string, name: string, files: UploadFileInput[]): Promise<Upload> {
   const form = new FormData()
-  form.set('file', file)
-  if (key) form.set('key', key)
-  return projectApi(projectId).upload<StorageUploadResult>('/storage/objects', form)
+  form.append('name', name)
+  for (const f of files) form.append('files', f.file, f.path)
+  return projectApi(projectId).upload<Upload>('/uploads', form)
 }

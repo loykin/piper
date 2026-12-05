@@ -24,7 +24,8 @@ HTTP API and server composition.
   (auth, project role, workload token), starts background loops, wires
   components together through callbacks.
 - **Owns**: `data_dir/.server-secrets.yaml` (`cmd/piper/config/server_secrets.go`);
-  upload keys `projects/<p>/uploads/…` (`internal/app/storage_admin.go`);
+  `uploads` and their keys `projects/<p>/uploads/<id>/…`, built only by
+  `internal/objectkey` (`internal/app/uploads.go`, `pkg/upload`);
   the default project row it creates (`internal/app/piper.go:659`, `:1063`).
 - **Interfaces**: REST under `/api` ([contract-rest](#contract-rest)), `/store`
   ([contract-store](#contract-store)), `/events` SSE, `/metrics`, `/mcp`.
@@ -56,10 +57,12 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
 #### pipelines-lifecycle
 - **Does**: creates runs (API, template, schedule, sweep, rerun/retry),
   recovers interrupted runs, triggers `on_success.deploy`, deletes runs.
-- **Owns**: `runs` rows (create, delete), initial `steps` rows (`pending`),
-  `run_submissions`; local run workspaces under `OutputDir/<run>`.
+- **Owns**: `runs` rows (create, delete) including `template_version_id`,
+  initial `steps` rows (`pending`), `run_submissions`; local run workspaces
+  under `OutputDir/<run>`. Derives each task's `source_snapshot` from the
+  run's template version (start, rerun, retry, recovery).
 - **Interfaces**: `runlifecycle.Manager.StartRun*`, `DeleteRun(s)WithArtifacts`;
-  calls `Queue.AddWithEnv` / `RecoverWithEnv`.
+  calls `Queue.Add` / `Recover` with a `queue.RunInput`.
 - **Must not**: transition a run once it is queued (see
   [shared writers](#shared-writers-known)).
 - **Code**: `internal/runlifecycle`, `pkg/pipeline` (parse, DAG), `pkg/pipeline/run`.
@@ -85,8 +88,12 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
 
 #### pipelines-templates
 - **Does**: stores versioned pipeline templates and the source snapshot taken
-  from a notebook volume at submit; Run/Deploy/Sweep from a version.
-- **Owns**: `pipeline_templates`; storage keys `snapshots/<id>/…`.
+  from a notebook volume at submit (only when a step reads it); Run/Deploy/Sweep
+  from a version by passing its id. Never rewrites the stored YAML.
+- **Owns**: `pipeline_templates`; storage keys `snapshots/<id>/…`, built only
+  by `template.SnapshotPrefix`. Runs (`runs.template_version_id`) and
+  schedules (FK) reference a version; deleting one a schedule references
+  answers 409.
 - **Interfaces**: calls `StartRun` and schedule create through injected deps.
 - **Code**: `pkg/template`.
 
@@ -124,7 +131,9 @@ Model services.
 - **Owns**: `services`, `service_history`; Deployments / containers / processes.
   Manager writes rows and runtime fields (`Upsert`, `SetRuntime`, `SetStatus`);
   the sink writes status+reason+endpoint only (`SetStatusEndpoint`).
-- **Interfaces**: `serving.Driver`; resolves models through `internal/artifact`.
+- **Interfaces**: `serving.Driver` (`ModelTarget`, `Deploy` with a
+  `ResolvedModel`); resolves `from_artifact` / `from_upload` through
+  `internal/artifact.Resolver`.
 - **Code**: `pkg/serving`, `pkg/serving/dispatch/localdriver{,/k8s}`,
   `pkg/serving/servingdriver/*`, `internal/app/service_api.go`.
 - **Leaves**: [serving](../playbooks/backend/serving.md). Its predict
@@ -143,7 +152,7 @@ Artifact store and the built-in `/store`.
   serving and viewers; the `/store` endpoint for docker/k8s workloads.
 - **Owns**: the `storage:` config and the store client. It owns no key
   prefix; prefixes belong to the components that write them (above).
-- **Code**: `pkg/storage`, `internal/artifact`, `internal/app/serve.go` (`/store`),
+- **Code**: `pkg/storage`, `internal/artifact`, `internal/objectkey`, `internal/app/serve.go` (`/store`),
   `internal/app/storage_admin.go`, `internal/app/artifacts.go`.
 - **Leaves**: [storage](../playbooks/backend/storage.md).
 - **ADRs**: [0005](../decisions/0005-storage-configured-in-one-place.md),
@@ -264,7 +273,7 @@ these must say how it avoids making it worse.
 | `notebook_servers` | `StatusSink` (`ApplyStatusReport` for live reports, `FinishRun` for stopped/failed; `pkg/notebook/status.go`); `Manager` (`SetRuntime`, `SetStatus`, `StartRun`, `FinishRun`; `pkg/notebook/manager.go`) | Split by column, as designed: a report writes only the columns it carries, with runtime ownership checked in the same `UPDATE`. Stop over `failed` is overview A6; the Stop restore is R4 |
 | `notebook_volumes` | `Manager` (`SetStatus`, `SetWorkDir` after provisioning, `SetRuntimeID` after `Driver.Start`); `StatusSink` (`SetWorkDir`) | Split by column, as designed: only `SetStatus` writes `status`, so a volume released while a start is in flight stays released |
 | `services` | `Manager` (`Upsert`, `SetRuntime`, `SetStatus`); `StatusSink` (`SetStatusEndpoint`) | Split by column, as designed. `Manager.SetYAML` (`pkg/serving/manager.go:238`) is a full-row `Update` with no callers |
-| `snapshots/<id>/` keys | `pkg/template` writes and deletes (`handler.go:152`, `:202`, `:292`, `:514`); `internal/projectcleanup` deletes (`cleanup.go:181`) | Key built in both packages (overview §2.1) |
+| `snapshots/<id>/` keys | `pkg/template` writes and deletes; `internal/projectcleanup` deletes; the agent reads (task `source_snapshot`) | Key built once (`template.SnapshotPrefix`); not yet under `projects/<p>/` (overview §2.1) |
 | `<run>/…` artifact keys | agent writes (`runner.go:371`); any workload through `/store` PUT (`internal/app/serve.go:530`); `internal/app/artifacts.go` deletes; orphan sweep (`piper.go:804`) | Overview A1, A2, R4 |
 | `projects` | `pkg/project` handler; `internal/app` default and auto-created projects (`piper.go:659`, `:676`, `:1063`); federation: `owner_member_id` and audited create (`pkg/federation` `Service`), Member-side auto-create (`memberclient_local.go:408`) | |
 | `alert_rules`, `schedules` | Config columns by the handler; runtime columns by the engine / runlifecycle | Split by column, as designed |

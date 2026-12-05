@@ -17,6 +17,7 @@ import (
 	dockerclient "github.com/moby/moby/client"
 
 	dockerinfra "github.com/loykin/piper/internal/docker"
+	iprocess "github.com/loykin/piper/internal/process"
 	"github.com/loykin/piper/pkg/serving"
 	"github.com/loykin/piper/pkg/serving/servingdriver"
 )
@@ -160,12 +161,16 @@ func (d *Driver) Deploy(ctx context.Context, req servingdriver.DeployRequest) (e
 		}
 		return "", err
 	}
+	// Expand $VAR / ${VAR} / $(VAR) against the container's own env, as the
+	// baremetal supervisor and the k8s driver do, so one run.command works on
+	// every runtime (PIPER_MODEL_DIR is the container mount path here).
+	command := iprocess.ExpandArgs(req.Command, req.Env)
 	created, createErr := d.client.ContainerCreate(ctx, dockerclient.ContainerCreateOptions{
 		Name: containerName(req.RuntimeName),
 		Config: &container.Config{
 			Image:        image,
-			Cmd:          req.Command[1:],
-			Entrypoint:   []string{req.Command[0]},
+			Cmd:          command[1:],
+			Entrypoint:   []string{command[0]},
 			Env:          envVars,
 			Labels:       labels,
 			ExposedPorts: network_.PortSet{exposedPort: struct{}{}},

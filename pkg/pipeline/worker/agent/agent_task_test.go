@@ -30,12 +30,13 @@ func TestTaskFilePreservesContract(t *testing.T) {
 		StepName:  "train",
 		Step:      stepJSON,
 		Pipeline:  []byte(`{"metadata":{"name":"pipe"}}`),
-		WorkDir:   "/work",
 		OutputDir: "/out",
-		Attempt:   2,
-		Vars:      proto.BuiltinVars{ScheduledAt: &scheduledAt},
-		RunParams: map[string]any{"lr": "0.2"},
-		Env:       []string{"PIPER_GIT_TOKEN=tok", "PIPER_GIT_USER=user"},
+		// The snapshot key rides in the task file, never in the step YAML.
+		SourceSnapshot: "snapshots/snap-1/",
+		Attempt:        2,
+		Vars:           proto.BuiltinVars{ScheduledAt: &scheduledAt},
+		RunParams:      map[string]any{"lr": "0.2"},
+		Env:            []string{"PIPER_GIT_TOKEN=tok", "PIPER_GIT_USER=user"},
 	}
 	path := filepath.Join(t.TempDir(), "task.json")
 	if err := agent.WriteTaskFile(path, original); err != nil {

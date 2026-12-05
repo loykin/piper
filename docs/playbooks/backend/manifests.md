@@ -37,8 +37,11 @@
   - Pipeline: `metadata.name` required; ≥1 step; unique step names that are
     valid path components; `depends_on` and `inputs[].from`
     (`step/artifact`) must reference known steps; non-empty `run.command`
-    and `prepare` entries; `$PIPER_SCRIPT_PATH` use needs a script
-    (`validateScriptPathUse`); `run.path`, `run.dir`, `run.deps` and
+    and `prepare` entries; `run.source` is `git` or `local` (there is no
+    `run.url` or `run.snapshot_prefix`; the snapshot of a `local` step is
+    found through the run's template version, see
+    [pipelines](pipelines.md#stored-pipelines-and-templates));
+    `$PIPER_SCRIPT_PATH` use needs a script (`validateScriptPathUse`); `run.path`, `run.dir`, `run.deps` and
     `outputs[].path` must be relative paths inside the step; each
     `driver.placement.runtime` must be `""`/`baremetal`/`docker`/`k8s`;
     `docker` requires `driver.docker.image`; `k8s` requires
@@ -53,7 +56,8 @@
     at dispatch time; there is only ever one candidate.
   - ModelService: `metadata.name` is a valid workload name and not reserved
     (`history`, `predict`), exactly one model source (`from_artifact` or
-    `from_uri`), a non-empty run command, a valid TCP port, and the same
+    `from_upload`, an upload name of the same project; `from_uri` is an
+    unknown field), a non-empty run command, a valid TCP port, and the same
     runtime/image/namespace rules as Pipeline.
 - All user-submitted kinds use `manifest.DecodeStrict`: unknown fields and
   multiple YAML documents are rejected. One

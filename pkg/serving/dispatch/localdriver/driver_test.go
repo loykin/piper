@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/loykin/piper/internal/artifact"
 	"github.com/loykin/piper/pkg/manifest"
 	"github.com/loykin/piper/pkg/serving"
 	servingdriver "github.com/loykin/piper/pkg/serving/servingdriver"
@@ -365,6 +364,6 @@ func (nonRecoverableRuntime) Stop(context.Context, string) error    { return nil
 func (nonRecoverableRuntime) KillAll(context.Context) error         { return nil }
 func (nonRecoverableRuntime) Status(context.Context, string) string { return serving.StatusStopped }
 
-func artifactResolved() artifact.Resolved {
-	return artifact.Resolved{LocalPath: "/models/proj"}
+func artifactResolved() serving.ResolvedModel {
+	return serving.ResolvedModel{LocalPath: "/models/proj"}
 }

@@ -1,12 +1,10 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,7 +17,7 @@ import (
 	iagent "github.com/loykin/piper/internal/agent"
 	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/memberclient"
-	"github.com/loykin/piper/internal/proto"
+	"github.com/loykin/piper/internal/queue"
 	"github.com/loykin/piper/internal/runlifecycle"
 	"github.com/loykin/piper/pkg/credential"
 	"github.com/loykin/piper/pkg/manifest"
@@ -29,7 +27,6 @@ import (
 	"github.com/loykin/piper/pkg/schedule"
 	"github.com/loykin/piper/pkg/security"
 	"github.com/loykin/piper/pkg/statsstore"
-	"github.com/loykin/piper/pkg/storage"
 	"github.com/loykin/piper/pkg/template"
 )
 
@@ -199,7 +196,8 @@ func TestTemplateRunUsesConfiguredMemberRouting(t *testing.T) {
 	if member.ref != refFor(projectID) {
 		t.Fatalf("ProjectRef = %#v", member.ref)
 	}
-	if member.req.Params["lr"] != 0.1 || !strings.Contains(member.req.YAML, "federated-template") {
+	// The template run is submitted by version id, never as YAML.
+	if member.req.Params["lr"] != 0.1 || member.req.TemplateVersionID != tpl.ID || member.req.YAML != "" {
 		t.Fatalf("SubmitRun request = %#v", member.req)
 	}
 }
@@ -534,125 +532,6 @@ func TestStorageSettingsGetIsReadOnlyDiagnostic(t *testing.T) {
 	}
 	if out.Effective.Status == "" {
 		t.Fatal("effective.status is empty, want the runtime's current artifact-store status")
-	}
-}
-
-func TestStorageObjectManagement(t *testing.T) {
-	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
-	const projectID = "project-a"
-	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID}); err != nil {
-		t.Fatal(err)
-	}
-	ls, ok := p.store.(*storage.LocalStore)
-	if !ok {
-		t.Fatal("expected local store for test")
-	}
-	if err := ls.Put(context.Background(), "projects/project-a/uploads/runs/run-1/train/model.txt", strings.NewReader("hello"), int64(len("hello"))); err != nil {
-		t.Fatal(err)
-	}
-	router := p.Handler(nil)
-
-	// Listing is one-level (S3 Delimiter="/" semantics — see
-	// storage.Store.List): "runs/run-1" only surfaces its immediate child,
-	// the "train/" folder, not the file nested inside it.
-	req := httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/storage/objects?prefix=runs/run-1", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("list status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	var objs []struct {
-		Key   string `json:"key"`
-		IsDir bool   `json:"is_dir"`
-	}
-	if err := json.NewDecoder(rec.Body).Decode(&objs); err != nil {
-		t.Fatal(err)
-	}
-	if len(objs) != 1 || objs[0].Key != "runs/run-1/train/" || !objs[0].IsDir {
-		t.Fatalf("objects = %#v", objs)
-	}
-
-	// Drilling into that folder surfaces the file itself.
-	req = httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/storage/objects?prefix=runs/run-1/train/", nil)
-	rec = httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("list status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	if err := json.NewDecoder(rec.Body).Decode(&objs); err != nil {
-		t.Fatal(err)
-	}
-	if len(objs) != 1 || objs[0].Key != "runs/run-1/train/model.txt" || objs[0].IsDir {
-		t.Fatalf("objects = %#v", objs)
-	}
-
-	req = httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/storage/objects/runs/run-1/train/model.txt", nil)
-	rec = httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("download status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	if got := rec.Body.String(); got != "hello" {
-		t.Fatalf("download body = %q, want hello", got)
-	}
-
-	req = httptest.NewRequest(http.MethodDelete, "/api/projects/"+projectID+"/storage/objects/runs/run-1/train/model.txt", nil)
-	rec = httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("delete status = %d, want 204: %s", rec.Code, rec.Body.String())
-	}
-}
-
-func TestStorageObjectUpload(t *testing.T) {
-	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
-	const projectID = "project-a"
-	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID}); err != nil {
-		t.Fatal(err)
-	}
-	router := p.Handler(nil)
-
-	// Build a real multipart form so the handler exercises FormFile parsing.
-	var buf bytes.Buffer
-	w := multipart.NewWriter(&buf)
-	fw, err := w.CreateFormFile("file", "report.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := fw.Write([]byte("hello upload")); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.WriteField("key", "runs/run-1/train/report.txt"); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
-	req := httptest.NewRequest(http.MethodPost, "/api/projects/"+projectID+"/storage/objects", &buf)
-	req.Header.Set("Content-Type", w.FormDataContentType())
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("upload status = %d, want 200: %s", rec.Code, rec.Body.String())
-	}
-	if !strings.Contains(rec.Body.String(), "report.txt") {
-		t.Fatalf("upload response = %s", rec.Body.String())
-	}
-	ls, ok := p.store.(*storage.LocalStore)
-	if !ok {
-		t.Fatal("expected local store")
-	}
-	rc, err := ls.Get(context.Background(), "projects/project-a/uploads/runs/run-1/train/report.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = rc.Close() }()
-	got, err := io.ReadAll(rc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != "hello upload" {
-		t.Fatalf("stored object = %q, want hello upload", string(got))
 	}
 }
 
@@ -1112,6 +991,7 @@ func TestCleanupScheduleRetentionKeepsNewestTerminalRuns(t *testing.T) {
 	sc := &schedule.Schedule{
 		ProjectID:    projectID,
 		ID:           "sch-retention",
+		PipelineYAML: "metadata:\n  name: retention\n",
 		Name:         "retention",
 		ScheduleType: "cron",
 		CronExpr:     "0 * * * *",
@@ -1189,6 +1069,7 @@ func TestCleanupScheduleRetentionNonTerminalNewestDoesNotConsumeQuota(t *testing
 	sc := &schedule.Schedule{
 		ProjectID:    projectID,
 		ID:           "sch-retention-newest-running",
+		PipelineYAML: "metadata:\n  name: retention\n",
 		Name:         "retention-newest-running",
 		ScheduleType: "cron",
 		CronExpr:     "0 * * * *",
@@ -1401,7 +1282,7 @@ func TestRecoverInterruptedRunsSkipsTrackedRun(t *testing.T) {
 	// an embedded worker with no configured capacity — this test only cares
 	// that the run lands in Queue.runs, not that it actually executes.
 	p.queue.SetBackend(nil)
-	p.queue.Add(ctx, projectID, pl, dag, runID, ".", t.TempDir(), proto.BuiltinVars{}, nil)
+	p.queue.Add(ctx, queue.RunInput{ProjectID: projectID, Pipeline: pl, DAG: dag, RunID: runID, OutputDir: t.TempDir()})
 
 	if !p.queue.IsTracking(runID) {
 		t.Fatal("precondition failed: run should be tracked in memory after Add")

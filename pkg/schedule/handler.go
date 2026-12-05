@@ -131,6 +131,12 @@ func (h *Handler) createSchedule(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
+		// A raw schedule has no template snapshot for source: local to read;
+		// deploy a template version instead.
+		if pipeline.UsesSnapshot(pl) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": pipeline.ErrLocalSourceNeedsTemplate.Error()})
+			return
+		}
 	}
 
 	now := time.Now().UTC()

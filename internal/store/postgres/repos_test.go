@@ -240,3 +240,13 @@ func TestProjectDeleteWithOutboxEvents_Postgres(t *testing.T) {
 		t.Fatalf("project delete blocked by outbox events: %v", err)
 	}
 }
+
+func TestTemplateReferences_Postgres(t *testing.T) {
+	repos := openPostgresRepos(t, context.Background())
+	repotest.TemplateReferenceSuite(t, repos.Project, repos.PipelineTemplate, repos.Schedule, repos.Run)
+}
+
+func TestUploads_Postgres(t *testing.T) {
+	repos := openPostgresRepos(t, context.Background())
+	repotest.UploadSuite(t, repos.Project, repos.Upload)
+}

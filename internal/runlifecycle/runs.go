@@ -13,10 +13,12 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/loykin/piper/internal/proto"
+	"github.com/loykin/piper/internal/queue"
 	"github.com/loykin/piper/pkg/pipeline"
 	"github.com/loykin/piper/pkg/pipeline/run"
 	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/security"
+	"github.com/loykin/piper/pkg/template"
 )
 
 func genRunID() string { return uuid.NewString() }
@@ -53,7 +55,76 @@ type StartRunOptions struct {
 	Experiment string
 	Params     map[string]any
 	Vars       proto.BuiltinVars
-	YAML       string // raw YAML, persisted to DB
+	YAML       string // the pipeline text, persisted to DB as the run's pipeline_yaml
+	// TemplateVersionID is the template version the run starts from (empty
+	// for raw YAML). StartRun reads the version's snapshot key from it.
+	TemplateVersionID string
+}
+
+// RunRequest is a run submission: exactly one of YAML (raw pipeline text) or
+// TemplateVersionID (a template version of the project).
+type RunRequest struct {
+	YAML              string
+	TemplateVersionID string
+	Params            map[string]any
+	Vars              proto.BuiltinVars
+	Experiment        string
+}
+
+// SweepRequest starts one run per trial, from exactly one of YAML or
+// TemplateVersionID.
+type SweepRequest struct {
+	YAML              string
+	TemplateVersionID string
+	Experiment        string
+	Trials            []map[string]any
+}
+
+// templateVersion loads a template version of the project. A missing one is
+// the caller's error: the version was deleted (or never existed).
+func (m *Manager) templateVersion(ctx context.Context, projectID, id string) (*template.Template, error) {
+	t, err := m.deps.TemplateVersions(ctx, projectID, id)
+	if err != nil {
+		return nil, err
+	}
+	if t == nil {
+		return nil, pipeline.InvalidRunInput(fmt.Errorf("template version %s no longer exists", id))
+	}
+	return t, nil
+}
+
+// pipelineText returns the pipeline text a run starts from: the template
+// version's YAML verbatim when templateVersionID is set, else yamlText.
+func (m *Manager) pipelineText(ctx context.Context, projectID, yamlText, templateVersionID string) (string, error) {
+	if templateVersionID == "" {
+		return yamlText, nil
+	}
+	t, err := m.templateVersion(ctx, projectID, templateVersionID)
+	if err != nil {
+		return "", err
+	}
+	return t.YAML, nil
+}
+
+// sourceSnapshot returns the storage key prefix that steps with source:
+// local read (proto.Task.SourceSnapshot): the run's template version's
+// snapshot, or "" when the version has none. A raw-YAML run (no version)
+// may not use source: local, because it has no snapshot to read.
+func (m *Manager) sourceSnapshot(ctx context.Context, projectID, templateVersionID string, pl *pipeline.Pipeline) (string, error) {
+	if templateVersionID == "" {
+		if pipeline.UsesSnapshot(pl) {
+			return "", pipeline.InvalidRunInput(pipeline.ErrLocalSourceNeedsTemplate)
+		}
+		return "", nil
+	}
+	t, err := m.templateVersion(ctx, projectID, templateVersionID)
+	if err != nil {
+		return "", err
+	}
+	if t.SnapshotID == "" {
+		return "", nil
+	}
+	return template.SnapshotPrefix(t.SnapshotID), nil
 }
 
 // StartRun is the single entry point for enqueuing a pipeline run. Both the
@@ -72,6 +143,10 @@ func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipe
 				return "", fmt.Errorf("notification credential %q: %w", action.CredentialRef, err)
 			}
 		}
+	}
+	sourceSnapshot, err := m.sourceSnapshot(ctx, opts.ProjectID, opts.TemplateVersionID, pl)
+	if err != nil {
+		return "", err
 	}
 	runID := opts.RunID
 	if runID == "" {
@@ -95,6 +170,8 @@ func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipe
 		PipelineYAML:   opts.YAML,
 		ParamsJSON:     encodeParams(opts.Params),
 		StorageBackend: m.deps.StorageIdentity,
+
+		TemplateVersionID: opts.TemplateVersionID,
 	}
 	if identity, ok := security.IdentityFromContext(ctx); ok {
 		r.CreatedBy = identity.ID
@@ -126,7 +203,17 @@ func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipe
 		return "", err
 	}
 
-	m.deps.Queue.AddWithEnv(ctx, opts.ProjectID, pl, dag, runID, ".", outputDir, opts.Vars, opts.Params, envByStep)
+	m.deps.Queue.Add(ctx, queue.RunInput{
+		ProjectID:      opts.ProjectID,
+		Pipeline:       pl,
+		DAG:            dag,
+		RunID:          runID,
+		OutputDir:      outputDir,
+		Vars:           opts.Vars,
+		Params:         opts.Params,
+		EnvByStep:      envByStep,
+		SourceSnapshot: sourceSnapshot,
+	})
 	slog.Info("event", "type", "run.started", "run_id", runID, "pipeline", pl.Metadata.Name)
 
 	if m.deps.OnRunStart != nil {
@@ -136,11 +223,15 @@ func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipe
 	return runID, nil
 }
 
-// StartSweep submits multiple runs from one YAML with different params.
+// StartSweep submits multiple runs from one pipeline with different params.
 // When a trial fails to start, the trials already started are canceled
 // through the queue.
-func (m *Manager) StartSweep(ctx context.Context, projectID string, req run.SweepRequest) (run.SweepResponse, error) {
-	pl, err := pipeline.Parse([]byte(req.YAML))
+func (m *Manager) StartSweep(ctx context.Context, projectID string, req SweepRequest) (run.SweepResponse, error) {
+	yamlText, err := m.pipelineText(ctx, projectID, req.YAML, req.TemplateVersionID)
+	if err != nil {
+		return run.SweepResponse{}, err
+	}
+	pl, err := pipeline.Parse([]byte(yamlText))
 	if err != nil {
 		return run.SweepResponse{}, fmt.Errorf("parse pipeline: %w", err)
 	}
@@ -149,13 +240,14 @@ func (m *Manager) StartSweep(ctx context.Context, projectID string, req run.Swee
 		return run.SweepResponse{}, fmt.Errorf("build dag: %w", err)
 	}
 
-	runIDs := make([]string, 0, len(req.Runs))
-	for i, trial := range req.Runs {
+	runIDs := make([]string, 0, len(req.Trials))
+	for i, params := range req.Trials {
 		runID, err := m.StartRun(ctx, pl, dag, StartRunOptions{
-			ProjectID:  projectID,
-			Experiment: req.Experiment,
-			Params:     trial.Params,
-			YAML:       req.YAML,
+			ProjectID:         projectID,
+			Experiment:        req.Experiment,
+			Params:            params,
+			YAML:              yamlText,
+			TemplateVersionID: req.TemplateVersionID,
 		})
 		if err != nil {
 			// Already-started trials are canceled through the queue, the
@@ -174,14 +266,18 @@ func (m *Manager) StartSweep(ctx context.Context, projectID string, req run.Swee
 
 // StartRunFromAPI handles creating a run from the HTTP API, including
 // future-scheduled runs and immediate dispatch.
-func (m *Manager) StartRunFromAPI(ctx context.Context, yaml string, params map[string]any, vars proto.BuiltinVars, experiment string) (string, error) {
-	return m.StartRunFromAPIWithID(ctx, "", yaml, params, vars, experiment)
+func (m *Manager) StartRunFromAPI(ctx context.Context, req RunRequest) (string, error) {
+	return m.StartRunFromAPIWithID(ctx, "", req)
 }
 
-func (m *Manager) StartRunFromAPIWithID(ctx context.Context, runID, yaml string, params map[string]any, vars proto.BuiltinVars, experiment string) (string, error) {
+func (m *Manager) StartRunFromAPIWithID(ctx context.Context, runID string, req RunRequest) (string, error) {
 	projectContext, _ := project.FromContext(ctx)
 
-	pl, err := pipeline.Parse([]byte(yaml))
+	yamlText, err := m.pipelineText(ctx, projectContext.ID, req.YAML, req.TemplateVersionID)
+	if err != nil {
+		return "", err
+	}
+	pl, err := pipeline.Parse([]byte(yamlText))
 	if err != nil {
 		return "", fmt.Errorf("parse: %w", err)
 	}
@@ -193,21 +289,26 @@ func (m *Manager) StartRunFromAPIWithID(ctx context.Context, runID, yaml string,
 
 	// Future-scheduled runs are stored but not enqueued yet.
 	now := time.Now().UTC()
+	vars := req.Vars
 	if vars.ScheduledAt != nil && vars.ScheduledAt.After(now) {
+		if _, err := m.sourceSnapshot(ctx, projectContext.ID, req.TemplateVersionID, pl); err != nil {
+			return "", err
+		}
 		if runID == "" {
 			runID = genRunID()
 		}
 		newRun := &run.Run{
-			ID:             runID,
-			ProjectID:      projectContext.ID,
-			Experiment:     experiment,
-			PipelineName:   pl.Metadata.Name,
-			Status:         run.StatusScheduled,
-			StartedAt:      now,
-			ScheduledAt:    vars.ScheduledAt,
-			PipelineYAML:   yaml,
-			ParamsJSON:     encodeParams(params),
-			StorageBackend: m.deps.StorageIdentity,
+			ID:                runID,
+			ProjectID:         projectContext.ID,
+			Experiment:        req.Experiment,
+			PipelineName:      pl.Metadata.Name,
+			Status:            run.StatusScheduled,
+			StartedAt:         now,
+			ScheduledAt:       vars.ScheduledAt,
+			PipelineYAML:      yamlText,
+			ParamsJSON:        encodeParams(req.Params),
+			StorageBackend:    m.deps.StorageIdentity,
+			TemplateVersionID: req.TemplateVersionID,
 		}
 		if identity, ok := security.IdentityFromContext(ctx); ok {
 			newRun.CreatedBy = identity.ID
@@ -224,12 +325,13 @@ func (m *Manager) StartRunFromAPIWithID(ctx context.Context, runID, yaml string,
 	}
 
 	return m.StartRun(ctx, pl, dag, StartRunOptions{
-		RunID:      runID,
-		ProjectID:  projectContext.ID,
-		Experiment: experiment,
-		Params:     params,
-		Vars:       vars,
-		YAML:       yaml,
+		RunID:             runID,
+		ProjectID:         projectContext.ID,
+		Experiment:        req.Experiment,
+		Params:            req.Params,
+		Vars:              vars,
+		YAML:              yamlText,
+		TemplateVersionID: req.TemplateVersionID,
 	})
 }
 
@@ -237,19 +339,14 @@ func (m *Manager) StartRunFromAPIWithID(ctx context.Context, runID, yaml string,
 // boundary (docs/design/federation.md): when idempotencyKey is set and a submission
 // repository is configured, a replayed request with the same key+payload
 // returns the original run instead of creating a duplicate.
-func (m *Manager) SubmitRun(ctx context.Context, projectID, idempotencyKey, yamlText string, params map[string]any, vars proto.BuiltinVars, experiment string) (string, error) {
+func (m *Manager) SubmitRun(ctx context.Context, projectID, idempotencyKey string, req RunRequest) (string, error) {
 	if idempotencyKey == "" || m.deps.SubmissionRepo == nil {
-		return m.StartRunFromAPI(ctx, yamlText, params, vars, experiment)
+		return m.StartRunFromAPI(ctx, req)
 	}
 
 	m.submissionMu.Lock()
 	defer m.submissionMu.Unlock()
-	payload, err := json.Marshal(struct {
-		YAML       string
-		Params     map[string]any
-		Experiment string
-		Vars       proto.BuiltinVars
-	}{yamlText, params, experiment, vars})
+	payload, err := json.Marshal(req)
 	if err != nil {
 		return "", fmt.Errorf("encode idempotent submission: %w", err)
 	}
@@ -270,7 +367,7 @@ func (m *Manager) SubmitRun(ctx context.Context, projectID, idempotencyKey, yaml
 	} else if existing != nil {
 		return submission.RunID, nil
 	}
-	runID, err := m.StartRunFromAPIWithID(ctx, submission.RunID, yamlText, params, vars, experiment)
+	runID, err := m.StartRunFromAPIWithID(ctx, submission.RunID, req)
 	if err != nil {
 		if existing, getErr := m.deps.RunRepo.Get(ctx, projectID, submission.RunID); getErr == nil && existing == nil {
 			_ = m.deps.SubmissionRepo.Delete(ctx, projectID, idempotencyKey)
@@ -332,9 +429,10 @@ func (m *Manager) RerunRun(ctx context.Context, runID string, failedOnly bool) (
 		return "", fmt.Errorf("build dag: %w", err)
 	}
 	return m.StartRun(ctx, pl, dag, StartRunOptions{
-		ProjectID: prev.ProjectID,
-		Params:    params,
-		YAML:      prev.PipelineYAML,
+		ProjectID:         prev.ProjectID,
+		Params:            params,
+		YAML:              prev.PipelineYAML,
+		TemplateVersionID: prev.TemplateVersionID,
 	})
 }
 
@@ -378,7 +476,7 @@ func (m *Manager) RetryStep(ctx context.Context, runID, stepName string) (string
 			if err != nil {
 				return "", fmt.Errorf("build dag: %w", err)
 			}
-			return m.StartRun(ctx, pl, dag, StartRunOptions{ProjectID: prev.ProjectID, Params: params, YAML: prev.PipelineYAML})
+			return m.StartRun(ctx, pl, dag, StartRunOptions{ProjectID: prev.ProjectID, Params: params, YAML: prev.PipelineYAML, TemplateVersionID: prev.TemplateVersionID})
 		}
 	}
 	return "", fmt.Errorf("step %q not found in pipeline yaml", stepName)

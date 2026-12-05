@@ -129,6 +129,10 @@ func (r *pipelineRepo) Delete(ctx context.Context, projectID, id string) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		_, err := db.ExecContext(ctx,
 			`DELETE FROM pipeline_templates WHERE project_id=? AND id=?`, projectID, id)
+		// A schedule's foreign key still references this version.
+		if err != nil && strings.Contains(err.Error(), "FOREIGN KEY constraint failed") {
+			return template.ErrVersionInUse
+		}
 		return err
 	})
 }

@@ -189,7 +189,7 @@ func (s *comboProjectClient) ServeProjectHTTP(_ context.Context, _ memberclient.
 	return nil
 }
 
-func TestRemoteStorageRoutesUseProjectHTTPStream(t *testing.T) {
+func TestRemoteUploadRoutesUseProjectHTTPStream(t *testing.T) {
 	const projectID = "project-1"
 	home := newTestPiper(t, Config{OutputDir: t.TempDir(), Storage: StorageConfig{Disabled: true}})
 	if err := home.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: "Remote", OwnerMemberID: "member-1"}); err != nil {
@@ -201,23 +201,26 @@ func TestRemoteStorageRoutesUseProjectHTTPStream(t *testing.T) {
 	}
 	router := home.newRouterWithFederation(nil, nil, nil, combo, refFor, nil, "")
 
-	// Storage object download must go through the streaming relay, not the
-	// buffered one — this is the route that used to fully buffer arbitrary-size
-	// blobs in memory on both the request and response side.
-	req := httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/storage/objects/model.bin", nil)
+	// Upload routes go through the streaming relay, not the buffered one:
+	// the uploads table and files live on the Member that owns the project,
+	// and payloads are arbitrary-size blobs.
+	req := httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/uploads/resnet50/files/model.bin", nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 	if !combo.streamCalled || combo.doCalled {
-		t.Fatalf("storage GET: streamCalled=%v doCalled=%v, want stream only", combo.streamCalled, combo.doCalled)
+		t.Fatalf("upload file GET: streamCalled=%v doCalled=%v, want stream only", combo.streamCalled, combo.doCalled)
 	}
 	if rec.Code != http.StatusOK || rec.Body.String() != "ok" {
-		t.Fatalf("storage GET status=%d body=%s", rec.Code, rec.Body.String())
+		t.Fatalf("upload file GET status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
 	*combo = comboProjectClient{}
 	uploadBody := &bytes.Buffer{}
 	mw := multipart.NewWriter(uploadBody)
-	fw, err := mw.CreateFormFile("file", "model.bin")
+	if err := mw.WriteField("name", "resnet50"); err != nil {
+		t.Fatal(err)
+	}
+	fw, err := mw.CreateFormFile("files", "weights/model.bin")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,16 +230,23 @@ func TestRemoteStorageRoutesUseProjectHTTPStream(t *testing.T) {
 	if err := mw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	uploadReq := httptest.NewRequest(http.MethodPost, "/api/projects/"+projectID+"/storage/objects", uploadBody)
+	uploadReq := httptest.NewRequest(http.MethodPost, "/api/projects/"+projectID+"/uploads", uploadBody)
 	uploadReq.Header.Set("Content-Type", mw.FormDataContentType())
 	uploadRec := httptest.NewRecorder()
 	router.ServeHTTP(uploadRec, uploadReq)
 	if !combo.streamCalled || combo.doCalled {
-		t.Fatalf("storage POST: streamCalled=%v doCalled=%v, want stream only", combo.streamCalled, combo.doCalled)
+		t.Fatalf("upload POST: streamCalled=%v doCalled=%v, want stream only", combo.streamCalled, combo.doCalled)
+	}
+	for _, method := range []string{http.MethodGet, http.MethodDelete} {
+		*combo = comboProjectClient{}
+		router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, "/api/projects/"+projectID+"/uploads/resnet50", nil))
+		if !combo.streamCalled || combo.doCalled || combo.streamPath != "/api/projects/"+projectID+"/uploads/resnet50" {
+			t.Fatalf("upload %s: streamCalled=%v doCalled=%v path=%q, want stream only", method, combo.streamCalled, combo.doCalled, combo.streamPath)
+		}
 	}
 
 	// A non-storage mutation (template submission) must still go through the
-	// buffered, idempotency-key-aware relay — no regression from the storage split.
+	// buffered, idempotency-key-aware relay — no regression from the uploads split.
 	*combo = comboProjectClient{}
 	pipelineReq := httptest.NewRequest(http.MethodPost, "/api/projects/"+projectID+"/pipeline-templates", strings.NewReader(`{"yaml":"metadata:\n  name: x\nspec:\n  steps: []\n"}`))
 	pipelineReq.Header.Set("Content-Type", "application/json")

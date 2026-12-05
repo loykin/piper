@@ -19,7 +19,8 @@ import { useRunArtifacts, useRuns } from '@/features/runs/hooks'
 import type { Run } from '@/features/runs/api'
 import { useCreateService } from '../hooks'
 import { useSystemSettings } from '@/features/system/hooks'
-import { buildYAML, DEFAULT_FORM, RUNTIME_TEMPLATES, type FormState } from '../editor'
+import { useUploads } from '@/features/storage/hooks'
+import { buildYAML, DEFAULT_FORM, RUNTIME_TEMPLATES, type FormState, type ModelSource } from '../editor'
 import { errorMessage, fmtDay } from '@/lib/format'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
@@ -40,10 +41,12 @@ const envVarSchema = z.object({
 const deployFormSchema = z.object({
   name: z.string().trim().min(1, 'Service name is required.'),
   env: z.array(envVarSchema),
-  pipeline: z.string().min(1, 'Pipeline is required.'),
+  modelSource: z.enum(['artifact', 'upload']),
+  upload: z.string(),
+  pipeline: z.string(),
   run: z.string().min(1),
-  step: z.string().min(1, 'Step is required.'),
-  artifact: z.string().min(1, 'Artifact is required.'),
+  step: z.string(),
+  artifact: z.string(),
   templateKey: z.string(),
   runtimeMode: z.string(),
   k8sImage: z.string(),
@@ -61,6 +64,13 @@ const deployFormSchema = z.object({
   k8sGPU: z.string(),
   k8sImagePullPolicy: z.string(),
 }).superRefine((values, context) => {
+  if (values.modelSource === 'upload') {
+    if (!values.upload) context.addIssue({ code: 'custom', path: ['upload'], message: 'Upload is required.' })
+  } else {
+    if (!values.pipeline) context.addIssue({ code: 'custom', path: ['pipeline'], message: 'Pipeline is required.' })
+    if (!values.step) context.addIssue({ code: 'custom', path: ['step'], message: 'Step is required.' })
+    if (!values.artifact) context.addIssue({ code: 'custom', path: ['artifact'], message: 'Artifact is required.' })
+  }
   if (values.runtimeMode !== 'k8s') return
   if (!values.k8sImage.trim()) {
     context.addIssue({ code: 'custom', path: ['k8sImage'], message: 'Container image is required for Kubernetes.' })
@@ -107,10 +117,57 @@ interface ModelSourceSectionProps {
   /** Error from loading the selected run's artifacts, shown with Retry. */
   artifactsError: unknown
   onRetryArtifacts: () => void
+  uploads: string[]
+  /** Error from loading the project's uploads, shown with Retry. */
+  uploadsError: unknown
+  onRetryUploads: () => void
   setField: <K extends keyof FormState>(key: K, value: FormState[K]) => void
 }
 
-function ModelSourceSection({ form, errors, pipelines, pipelineRuns, steps, artifactNames, artifactsError, onRetryArtifacts, setField }: ModelSourceSectionProps) {
+const MODEL_SOURCES: { value: ModelSource; label: string }[] = [
+  { value: 'artifact', label: 'Pipeline artifact' },
+  { value: 'upload', label: 'Upload' },
+]
+
+function ModelSourceSection(props: ModelSourceSectionProps) {
+  const { form, errors, uploads, uploadsError, onRetryUploads, setField } = props
+  return (
+    <DataBodyTemplate.Group layout="stacked" title="Model Source">
+      <FormField label="Source" htmlFor="deploy-model-source">
+        <Select items={MODEL_SOURCES} value={form.modelSource} onValueChange={v => setField('modelSource', (v ?? 'artifact') as ModelSource)}>
+          <SelectTrigger id="deploy-model-source" size="sm" className="h-8 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {MODEL_SOURCES.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </FormField>
+      {form.modelSource === 'upload' ? (
+        <>
+          {uploadsError ? (
+            <QueryErrorNotice message="Failed to load uploads" error={uploadsError} onRetry={onRetryUploads} />
+          ) : null}
+          <FormField
+            label="Upload"
+            htmlFor="deploy-upload"
+            error={errors.upload?.message}
+            helperText={uploads.length === 0 ? 'No uploads in this project yet — add one on the Storage page.' : undefined}
+          >
+            <Select value={form.upload} onValueChange={v => setField('upload', v ?? '')} disabled={uploads.length === 0}>
+              <SelectTrigger id="deploy-upload" size="sm" className="h-8 text-sm"><SelectValue placeholder="— select upload —" /></SelectTrigger>
+              <SelectContent>
+                {uploads.map(u => <SelectItem key={u} value={u}>{u}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </FormField>
+        </>
+      ) : (
+        <ArtifactSourceFields {...props} />
+      )}
+    </DataBodyTemplate.Group>
+  )
+}
+
+function ArtifactSourceFields({ form, errors, pipelines, pipelineRuns, steps, artifactNames, artifactsError, onRetryArtifacts, setField }: ModelSourceSectionProps) {
   // Auto-apply the sole option instead of relying on an interaction the
   // Select component won't commit — a pipeline with one step producing one
   // artifact is an entirely ordinary shape (see useAutoSelectSole).
@@ -118,7 +175,7 @@ function ModelSourceSection({ form, errors, pipelines, pipelineRuns, steps, arti
   useAutoSelectSole(steps, form.step, s => s, v => setField('step', v))
   useAutoSelectSole(artifactNames, form.artifact, a => a, v => setField('artifact', v))
   return (
-    <DataBodyTemplate.Group layout="stacked" title="Model Source">
+    <>
       {artifactsError ? (
         <QueryErrorNotice message="Failed to load run artifacts" error={artifactsError} onRetry={onRetryArtifacts} />
       ) : null}
@@ -186,7 +243,7 @@ function ModelSourceSection({ form, errors, pipelines, pipelineRuns, steps, arti
           )}
         </FormField>
       </div>
-    </DataBodyTemplate.Group>
+    </>
   )
 }
 
@@ -327,7 +384,7 @@ function RuntimeSection({
         </>
       )}
 
-      <FormField label="Command" htmlFor="deploy-command" error={errors.command?.message} helperText="One argument per line. $PIPER_MODEL_DIR points to the artifact directory.">
+      <FormField label="Command" htmlFor="deploy-command" error={errors.command?.message} helperText="One argument per line. $PIPER_MODEL_DIR points to the model folder.">
         <YamlMirror
           className="bg-background"
           rows={4}
@@ -364,6 +421,9 @@ export function DeployForm({ onClose, onDeployed }: DeployFormProps) {
   const serverRuntime = systemSettings?.runtime?.type ?? ''
   const serverNamespace = systemSettings?.runtime?.namespaces?.[0] ?? DEFAULT_FORM.k8sNamespace
   const { mutateAsync: deploy, isPending: deploying } = useCreateService()
+  const uploadsQuery = useUploads()
+  // Stable identity for the Select's option list (see `pipelines` below).
+  const uploadNames = useMemo(() => (uploadsQuery.data ?? []).map(u => u.name), [uploadsQuery.data])
 
   const [tab, setTab] = useState<'form' | 'yaml'>('form')
   const [yaml, setYaml] = useState(() => buildYAML(DEFAULT_FORM))
@@ -524,6 +584,9 @@ export function DeployForm({ onClose, onDeployed }: DeployFormProps) {
               artifactNames={artifactNames}
               artifactsError={selectedRunID ? artifactsQuery.error : null}
               onRetryArtifacts={() => void artifactsQuery.refetch()}
+              uploads={uploadNames}
+              uploadsError={uploadsQuery.error}
+              onRetryUploads={() => void uploadsQuery.refetch()}
               setField={setField}
             />
 

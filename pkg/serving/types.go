@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/loykin/piper/pkg/manifest"
+	"github.com/loykin/piper/pkg/upload"
 )
 
 // ModelService is the top-level structure for a piper ModelService YAML definition.
@@ -33,8 +34,8 @@ func (s ModelService) Validate() error {
 	if slices.Contains(reservedServiceNames, s.Metadata.Name) {
 		return fmt.Errorf("metadata.name %q is reserved", s.Metadata.Name)
 	}
-	if (s.Spec.Model.FromArtifact == nil) == (strings.TrimSpace(s.Spec.Model.FromURI) == "") {
-		return fmt.Errorf("exactly one of model.from_artifact or model.from_uri is required")
+	if err := s.Spec.Model.Validate(); err != nil {
+		return err
 	}
 	if len(s.Spec.Run.Command) == 0 {
 		return fmt.Errorf("run.command is required")
@@ -93,11 +94,36 @@ type ModelServiceRun struct {
 	HealthPath string   `yaml:"health_path,omitempty"` // readiness check path (default: "/")
 }
 
+// ModelRef names the model folder a service serves: exactly one of an
+// artifact of a Pipeline run in this project or an upload in this project.
+// There is no raw location (docs/design/project-isolation.md §2.1).
 type ModelRef struct {
 	// FromArtifact references an artifact produced by a Pipeline run.
-	FromArtifact *ArtifactRef `yaml:"from_artifact"`
-	// FromURI references an external model location, e.g. file://, s3://, http://.
-	FromURI string `yaml:"from_uri"`
+	FromArtifact *ArtifactRef `yaml:"from_artifact,omitempty"`
+	// FromUpload is the name of an upload in this project.
+	FromUpload string `yaml:"from_upload,omitempty"`
+}
+
+// Validate requires exactly one source and a valid upload name.
+func (m ModelRef) Validate() error {
+	if (m.FromArtifact == nil) == (m.FromUpload == "") {
+		return fmt.Errorf("exactly one of model.from_artifact or model.from_upload is required")
+	}
+	if m.FromUpload != "" {
+		if err := upload.ValidateName(m.FromUpload); err != nil {
+			return fmt.Errorf("model.from_upload: %w", err)
+		}
+	}
+	return nil
+}
+
+// Label is the short model description stored on the service row
+// (services.artifact): "<step>/<artifact>" or "upload:<name>".
+func (m ModelRef) Label() string {
+	if m.FromArtifact != nil {
+		return m.FromArtifact.Step + "/" + m.FromArtifact.Artifact
+	}
+	return "upload:" + m.FromUpload
 }
 
 // ArtifactRef identifies a specific artifact from a Pipeline step.

@@ -132,7 +132,7 @@ func main() {
 // frontend/e2e/storage-error.spec.ts) against a real backend/browser
 // instead of mocking the HTTP layer. While set, the fake S3 server answers
 // every request with 500 — this reproduces a real backend outage (a broken
-// connection surfaces to Piper's own storage/objects route as a request
+// connection surfaces to Piper's own uploads routes as a request
 // failure, same as it would against a genuinely unreachable S3/MinIO
 // endpoint) without tearing down and having to recreate the listener.
 var storageBroken atomic.Bool

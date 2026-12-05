@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"errors"
 	"fmt"
 	"path"
 	"strings"
@@ -48,6 +49,11 @@ func (p *Pipeline) Validate() error {
 		}
 		if len(s.Run.Command) == 0 {
 			return fmt.Errorf("step %q: run.command is required", s.Name)
+		}
+		switch s.Run.Source {
+		case "", "local", "git":
+		default:
+			return fmt.Errorf("step %q: run.source must be git or local, got %q", s.Name, s.Run.Source)
 		}
 		for i, command := range s.Run.Prepare {
 			if len(command) == 0 {
@@ -210,18 +216,40 @@ type Step struct {
 }
 
 type Run struct {
-	Source string `yaml:"source,omitempty" json:"source,omitempty"` // git | s3 | http | local
+	// Source is "git" or "local" (empty means local). A local step with a
+	// path runs from its run's template snapshot (see UsesSnapshot).
+	Source string `yaml:"source,omitempty" json:"source,omitempty"`
 	Repo   string `yaml:"repo,omitempty" json:"repo,omitempty"`
 	Branch string `yaml:"branch,omitempty" json:"branch,omitempty"`
 	Path   string `yaml:"path,omitempty" json:"path,omitempty"`
 	// CredentialRef names a git credential to use for git auth.
-	CredentialRef  string     `yaml:"credentialRef,omitempty" json:"credentialRef,omitempty"`
-	Deps           []string   `yaml:"deps,omitempty" json:"deps,omitempty"`       // extra files/dirs to snapshot alongside the entry point
-	Prepare        [][]string `yaml:"prepare,omitempty" json:"prepare,omitempty"` // commands run before the entry point
-	Dir            string     `yaml:"dir,omitempty" json:"dir,omitempty"`         // sub-directory name for the source checkout
-	URL            string     `yaml:"url,omitempty" json:"url,omitempty"`         // http/https URL (source: http)
-	Command        []string   `yaml:"command,omitempty" json:"command,omitempty"`
-	SnapshotPrefix string     `yaml:"snapshot_prefix,omitempty" json:"snapshot_prefix,omitempty"` // set at runtime after submit
+	CredentialRef string     `yaml:"credentialRef,omitempty" json:"credentialRef,omitempty"`
+	Deps          []string   `yaml:"deps,omitempty" json:"deps,omitempty"`       // extra files/dirs to snapshot alongside the entry point
+	Prepare       [][]string `yaml:"prepare,omitempty" json:"prepare,omitempty"` // commands run before the entry point
+	Dir           string     `yaml:"dir,omitempty" json:"dir,omitempty"`         // sub-directory name for the source checkout
+	Command       []string   `yaml:"command,omitempty" json:"command,omitempty"`
+}
+
+// ErrLocalSourceNeedsTemplate rejects a raw-YAML run or schedule whose steps
+// read source: local. Only a template version has a snapshot to read it from.
+var ErrLocalSourceNeedsTemplate = errors.New("run uses source: local; run it from a pipeline template version")
+
+// UsesSnapshot reports whether this step reads its run's template snapshot:
+// a local (or empty) source with a path.
+func (r Run) UsesSnapshot() bool {
+	return (r.Source == "" || r.Source == "local") && r.Path != ""
+}
+
+// UsesSnapshot reports whether any step of pl reads its run's template
+// snapshot. It is the one rule for "this pipeline needs a template version":
+// template submit, run start and schedule create all use it.
+func UsesSnapshot(pl *Pipeline) bool {
+	for _, s := range pl.Spec.Steps {
+		if s.Run.UsesSnapshot() {
+			return true
+		}
+	}
+	return false
 }
 
 type Artifact struct {
@@ -316,11 +344,11 @@ func mergeDockerDriverSpec(base, override *manifest.DriverDockerSpec) *manifest.
 
 // validateScriptPathUse rejects a step whose command or prepare uses
 // $PIPER_SCRIPT_PATH while nothing sets it: the executor exports it only for
-// a step with run.path or a fetched (non-local) source. Without this check
+// a step with run.path or a git source. Without this check
 // the step ran with the variable empty and failed at runtime — a Python task
 // added from the editor palette without a script did exactly that.
 func validateScriptPathUse(s Step) error {
-	if s.Run.Path != "" || (s.Run.Source != "" && s.Run.Source != "local") {
+	if s.Run.Path != "" || s.Run.Source == "git" {
 		return nil
 	}
 	uses := func(argv []string) bool {
@@ -336,7 +364,7 @@ func validateScriptPathUse(s Step) error {
 		used = used || uses(command)
 	}
 	if used {
-		return fmt.Errorf("step %q uses $PIPER_SCRIPT_PATH but has no run.path (or fetched source) to set it", s.Name)
+		return fmt.Errorf("step %q uses $PIPER_SCRIPT_PATH but has no run.path (or git source) to set it", s.Name)
 	}
 	return nil
 }

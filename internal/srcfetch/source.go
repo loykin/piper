@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/loykin/piper/pkg/pipeline"
+	"github.com/loykin/piper/pkg/storage"
 )
 
 // Fetcher fetches source files to the local filesystem before a step executes
@@ -13,32 +14,32 @@ type Fetcher interface {
 	Fetch(ctx context.Context, run pipeline.Run, destDir string) (filePath string, err error)
 }
 
-// New returns a Fetcher matching the given run.Source
+// New returns the Fetcher for run: git clones run.Repo; a step that reads
+// its run's template snapshot (pipeline.Run.UsesSnapshot) downloads
+// cfg.Snapshot from cfg.Store. Any other step has nothing to fetch.
 func New(run pipeline.Run, cfg Config) (Fetcher, error) {
-	switch run.Source {
-	case "git":
+	switch {
+	case run.Source == "git":
 		return &GitFetcher{cfg: cfg}, nil
-	case "s3":
-		return &S3Fetcher{cfg: cfg}, nil
-	case "http", "https":
-		return &HTTPFetcher{}, nil
-	case "local", "":
-		return &LocalFetcher{}, nil
+	case run.UsesSnapshot():
+		if cfg.Snapshot == "" {
+			return nil, fmt.Errorf("source: local with path %q needs its run's template snapshot, and this task has none", run.Path)
+		}
+		if cfg.Store == nil {
+			return nil, fmt.Errorf("source: local: no object store configured to read the template snapshot from")
+		}
+		return &SnapshotFetcher{Store: cfg.Store, Key: cfg.Snapshot}, nil
 	default:
-		return nil, fmt.Errorf("unknown source type: %q", run.Source)
+		return nil, fmt.Errorf("step has no source to fetch (source %q, path %q)", run.Source, run.Path)
 	}
 }
 
-// Config holds external configuration required by fetchers (auth, etc.)
+// Config holds what fetchers need: git auth, and the store and key prefix of
+// the run's template snapshot (proto.Task.SourceSnapshot, set by the server).
 type Config struct {
-	// Git
 	GitToken string // HTTP basic auth token (Gitea, GitHub, etc.)
 	GitUser  string
 
-	// StorageURL selects the artifact/source storage backend (e.g. s3://bucket?...).
-	// Used by S3Fetcher.
-	StorageURL string
-	// StorageToken is the bearer token for HTTP-based stores — the built-in
-	// /store endpoint requires it whenever server.workload_token is set.
-	StorageToken string
+	Store    storage.Store
+	Snapshot string
 }

@@ -7,7 +7,7 @@ import { useStorageSettings } from '@/features/storage/hooks'
 import { BACKEND_CREDENTIAL_KIND, parseStorageURL } from '@/features/storage/backendUrl'
 import { ArtifactStoreConfigSection } from '@/features/storage/components/ArtifactStoreConfigSection'
 import { StorageCredentialsSection } from '@/features/storage/components/SystemCredentialsSection'
-import { UploadedObjectsSection } from '@/features/storage/components/UploadedObjectsSection'
+import { UploadsSection } from '@/features/storage/components/UploadsSection'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import StatusBadge from '@/shared/components/StatusBadge'
 
@@ -19,7 +19,7 @@ import StatusBadge from '@/shared/components/StatusBadge'
 // has editable state to own, and System Credentials only reads this to
 // filter its list and label the "in use" credential.
 
-const DEFAULT_TAB = 'objects'
+const DEFAULT_TAB = 'uploads'
 
 function StoragePageInner() {
   const projectId = useProjectId()
@@ -53,8 +53,8 @@ function StoragePageInner() {
       onTabChange={handleTabChange}
       status={settingsQuery.isSuccess && <StatusBadge status={status} />}
     >
-      <DataBodyTemplate.Tab id="objects" label="Objects">
-        <UploadedObjectsSection projectId={projectId} />
+      <DataBodyTemplate.Tab id="uploads" label="Uploads">
+        <UploadsSection projectId={projectId} />
       </DataBodyTemplate.Tab>
 
       <DataBodyTemplate.Tab id="config" label="Configuration">

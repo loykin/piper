@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/loykin/piper/internal/artifact"
 	"github.com/loykin/piper/internal/event"
 	"github.com/loykin/piper/pkg/security"
 )
@@ -43,11 +42,11 @@ func NewWithStatusSink(repo Repository, driver Driver, status *StatusSink) *Mana
 	return &Manager{repo: repo, driver: driver, status: status}
 }
 
-// ArtifactTarget returns the artifact delivery mode expected by the underlying driver.
-func (m *Manager) ArtifactTarget() artifact.Target { return m.driver.ArtifactTarget() }
+// ModelTarget returns the model delivery mode expected by the underlying driver.
+func (m *Manager) ModelTarget() ModelTarget { return m.driver.ModelTarget() }
 
 // Deploy starts a ModelService. Artifact resolution must happen before calling Deploy.
-func (m *Manager) Deploy(ctx context.Context, projectID string, svc ModelService, art artifact.Resolved, yamlStr string) error {
+func (m *Manager) Deploy(ctx context.Context, projectID string, svc ModelService, model ResolvedModel, yamlStr string) error {
 	if err := m.Validate(svc); err != nil {
 		return err
 	}
@@ -57,17 +56,12 @@ func (m *Manager) Deploy(ctx context.Context, projectID string, svc ModelService
 	name := svc.Metadata.Name
 	svc.Metadata.ProjectID = projectID
 
-	artifactLabel := ""
-	if svc.Spec.Model.FromArtifact != nil {
-		artifactLabel = svc.Spec.Model.FromArtifact.Step + "/" + svc.Spec.Model.FromArtifact.Artifact
-	} else if svc.Spec.Model.FromURI != "" {
-		artifactLabel = svc.Spec.Model.FromURI
-	}
+	artifactLabel := svc.Spec.Model.Label()
 
 	rec := &Service{
 		ProjectID: projectID,
 		Name:      name,
-		RunID:     art.RunID,
+		RunID:     model.RunID,
 		Artifact:  artifactLabel,
 		Status:    StatusStarting,
 		YAML:      yamlStr,
@@ -91,7 +85,7 @@ func (m *Manager) Deploy(ctx context.Context, projectID string, svc ModelService
 	if err := m.repo.Upsert(ctx, rec); err != nil {
 		return err
 	}
-	deployed, err := m.driver.Deploy(ctx, svc, art, yamlStr)
+	deployed, err := m.driver.Deploy(ctx, svc, model, yamlStr)
 	if err != nil {
 		if setErr := m.repo.SetStatus(ctx, projectID, name, StatusFailed, err.Error()); setErr != nil {
 			return fmt.Errorf("%w; mark failed: %v", err, setErr)
@@ -110,7 +104,7 @@ func (m *Manager) Deploy(ctx context.Context, projectID string, svc ModelService
 // Replace stops an existing service, deploys the replacement, and returns the
 // single record persisted by Deploy. It is the application-level redeploy
 // boundary; callers must resolve the artifact before entering it.
-func (m *Manager) Replace(ctx context.Context, projectID string, svc ModelService, art artifact.Resolved, yamlStr string) (*Service, error) {
+func (m *Manager) Replace(ctx context.Context, projectID string, svc ModelService, model ResolvedModel, yamlStr string) (*Service, error) {
 	// Validate before touching the running version: a redeploy the runtime
 	// would reject must not stop the service it was meant to replace.
 	if err := m.Validate(svc); err != nil {
@@ -125,7 +119,7 @@ func (m *Manager) Replace(ctx context.Context, projectID string, svc ModelServic
 			return nil, err
 		}
 	}
-	if err := m.Deploy(ctx, projectID, svc, art, yamlStr); err != nil {
+	if err := m.Deploy(ctx, projectID, svc, model, yamlStr); err != nil {
 		return nil, err
 	}
 	rec, err := m.repo.Get(ctx, projectID, svc.Metadata.Name)
@@ -226,11 +220,11 @@ func (m *Manager) Delete(ctx context.Context, projectID, name string) error {
 }
 
 // Restart stops and re-deploys a service with the resolved artifact.
-func (m *Manager) Restart(ctx context.Context, projectID string, svc ModelService, art artifact.Resolved, yamlStr string) error {
+func (m *Manager) Restart(ctx context.Context, projectID string, svc ModelService, model ResolvedModel, yamlStr string) error {
 	if projectID == "" {
 		return fmt.Errorf("serving: project ID is required")
 	}
-	_, err := m.Replace(ctx, projectID, svc, art, yamlStr)
+	_, err := m.Replace(ctx, projectID, svc, model, yamlStr)
 	return err
 }
 

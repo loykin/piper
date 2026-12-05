@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/loykin/piper/internal/artifact"
 	"github.com/loykin/piper/pkg/manifest"
 	"github.com/loykin/piper/pkg/project"
 )
@@ -94,8 +93,8 @@ type stateTestDriver struct {
 	deploySpec ModelService
 }
 
-func (d *stateTestDriver) ArtifactTarget() artifact.Target { return artifact.TargetLocal }
-func (d *stateTestDriver) Deploy(_ context.Context, svc ModelService, _ artifact.Resolved, _ string) (*Service, error) {
+func (d *stateTestDriver) ModelTarget() ModelTarget { return ModelTargetLocal }
+func (d *stateTestDriver) Deploy(_ context.Context, svc ModelService, _ ResolvedModel, _ string) (*Service, error) {
 	d.deploySpec = svc
 	if d.deployRec != nil {
 		return cloneService(d.deployRec), nil
@@ -103,7 +102,7 @@ func (d *stateTestDriver) Deploy(_ context.Context, svc ModelService, _ artifact
 	return nil, errors.New("not implemented")
 }
 func (d *stateTestDriver) Stop(context.Context, *Service) error { return d.stopErr }
-func (d *stateTestDriver) Restart(_ context.Context, _ ModelService, _ artifact.Resolved, _ string) error {
+func (d *stateTestDriver) Restart(_ context.Context, _ ModelService, _ ResolvedModel, _ string) error {
 	return errors.New("not implemented")
 }
 
@@ -157,10 +156,10 @@ func TestManagerReplaceDoesNotDeployWhenStopFails(t *testing.T) {
 	m := New(repo, driver)
 	spec := ModelService{}
 	spec.Metadata.Name = "demo"
-	spec.Spec.Model.FromURI = "file:///model"
+	spec.Spec.Model.FromUpload = "model"
 	spec.Spec.Run = ModelServiceRun{Command: []string{"serve"}, Port: 8080}
 
-	if _, err := m.Replace(context.Background(), "project-a", spec, artifact.Resolved{}, "yaml"); !errors.Is(err, stopErr) {
+	if _, err := m.Replace(context.Background(), "project-a", spec, ResolvedModel{}, "yaml"); !errors.Is(err, stopErr) {
 		t.Fatalf("Replace() error = %v, want %v", err, stopErr)
 	}
 	if driver.deploySpec.Metadata.Name != "" {
@@ -178,11 +177,11 @@ func TestManagerDeployPersistsResolvedRunMetadata(t *testing.T) {
 	m := New(repo, driver)
 	spec := ModelService{}
 	spec.Metadata.Name = "demo"
-	spec.Spec.Model.FromURI = "file:///model"
+	spec.Spec.Model.FromUpload = "model"
 	spec.Spec.Run = ModelServiceRun{Command: []string{"serve"}, Port: 8080}
 
 	ctx := project.WithContext(context.Background(), project.Context{ID: "project-a"})
-	if err := m.Deploy(ctx, "project-a", spec, artifact.Resolved{RunID: "run-1"}, "service-yaml"); err != nil {
+	if err := m.Deploy(ctx, "project-a", spec, ResolvedModel{RunID: "run-1"}, "service-yaml"); err != nil {
 		t.Fatalf("Deploy() error: %v", err)
 	}
 	if driver.deploySpec.Metadata.ProjectID != "project-a" {
@@ -206,12 +205,12 @@ func TestManagerDeployRejectsRuntimeMismatchBeforeDriver(t *testing.T) {
 	m.SetRuntime("docker")
 	spec := ModelService{}
 	spec.Metadata.Name = "demo"
-	spec.Spec.Model.FromURI = "file:///model"
+	spec.Spec.Model.FromUpload = "model"
 	spec.Spec.Run = ModelServiceRun{Command: []string{"serve"}, Port: 8080}
 	spec.Spec.Driver.Placement = manifest.PlacementSpec{Runtime: "k8s"}
 	spec.Spec.Driver.K8s = &manifest.DriverK8sSpec{Image: "serving:test", Namespace: "serving"}
 
-	if err := m.Deploy(context.Background(), "project-a", spec, artifact.Resolved{}, "yaml"); err == nil {
+	if err := m.Deploy(context.Background(), "project-a", spec, ResolvedModel{}, "yaml"); err == nil {
 		t.Fatal("Deploy() accepted a manifest for another runtime")
 	}
 	if driver.deploySpec.Metadata.Name != "" || repo.service != nil {
@@ -270,10 +269,10 @@ func TestManagerDeployArchivesPreviousVersionToHistory(t *testing.T) {
 	m := New(repo, driver)
 	spec := ModelService{}
 	spec.Metadata.Name = "demo"
-	spec.Spec.Model.FromURI = "file:///model-v2"
+	spec.Spec.Model.FromUpload = "model-v2"
 	spec.Spec.Run = ModelServiceRun{Command: []string{"serve"}, Port: 8080}
 
-	if err := m.Deploy(context.Background(), "project-a", spec, artifact.Resolved{RunID: "run-2"}, "yaml-v2"); err != nil {
+	if err := m.Deploy(context.Background(), "project-a", spec, ResolvedModel{RunID: "run-2"}, "yaml-v2"); err != nil {
 		t.Fatalf("Deploy() error: %v", err)
 	}
 	if len(repo.history) != 1 {
@@ -290,7 +289,7 @@ func TestManagerDeployArchivesPreviousVersionToHistory(t *testing.T) {
 	// A first-ever deploy (no existing row) must not touch history.
 	repo2 := &stateTestRepo{}
 	m2 := New(repo2, &stateTestDriver{deployRec: &Service{Name: "demo", Status: StatusStarting}})
-	if err := m2.Deploy(context.Background(), "project-a", spec, artifact.Resolved{RunID: "run-1"}, "yaml-v1"); err != nil {
+	if err := m2.Deploy(context.Background(), "project-a", spec, ResolvedModel{RunID: "run-1"}, "yaml-v1"); err != nil {
 		t.Fatalf("Deploy() error: %v", err)
 	}
 	if len(repo2.history) != 0 {
@@ -402,11 +401,11 @@ func TestManagerReplaceRejectsSpecBeforeTouchingRunningService(t *testing.T) {
 		TypeMeta: manifest.TypeMeta{APIVersion: "piper/v1", Kind: "ModelService"},
 		Metadata: manifest.ObjectMeta{Name: "demo"},
 		Spec: ModelServiceSpec{
-			Model: ModelRef{FromURI: "s3://bucket/model"},
+			Model: ModelRef{FromUpload: "model"},
 			Run:   ModelServiceRun{Command: []string{"serve"}, Port: 8000},
 		},
 	}
-	if _, err := m.Replace(context.Background(), "project-a", spec, artifact.Resolved{}, ""); err == nil {
+	if _, err := m.Replace(context.Background(), "project-a", spec, ResolvedModel{}, ""); err == nil {
 		t.Fatal("Replace accepted a docker spec without an image")
 	}
 	if repo.service.Status != StatusRunning || repo.service.Endpoint != "http://x" {
@@ -416,7 +415,7 @@ func TestManagerReplaceRejectsSpecBeforeTouchingRunningService(t *testing.T) {
 	empty := &stateTestRepo{}
 	m = New(empty, &stateTestDriver{})
 	m.SetRuntime("docker")
-	if _, err := m.Replace(context.Background(), "project-a", spec, artifact.Resolved{}, ""); err == nil {
+	if _, err := m.Replace(context.Background(), "project-a", spec, ResolvedModel{}, ""); err == nil {
 		t.Fatal("Replace accepted a docker spec without an image")
 	}
 	if empty.service != nil {

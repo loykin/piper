@@ -59,32 +59,49 @@ it means:
   it, and vice versa. The key layout is today's; the target layout is in
   [the architecture overview](../../architecture/overview.md) §2.1.
 
-`localResolver.Resolve`'s `TargetLocal` case (`resolveLocal`,
-`internal/artifact/localresolver.go`) is the one place that reads a local
-artifact back out. It first rejects a run whose recorded storage backend
-differs from the live one, then must prefer the repository over the
-workspace whenever a `Store` exists:
+`artifact.Resolver` (`internal/artifact/resolver.go`) is the one place that
+turns a ModelService source into a store key. `Resolve(ctx, projectID, ref)`
+returns `Model{RunID, Key}`:
 
-- `Store` is a `*storage.LocalStore`: read directly from `store.Root()` —
-  same host, same disk, no copy needed.
-- `Store` is remote (S3/HTTP/cloud): stage a local copy once, under
-  `OutputDir/artifact-cache/…` (`artifact.CacheDirName`), and reuse it on
-  later resolutions instead of re-downloading. This is required, not an
-  optimization: `pkg/pipeline/worker/agent.Runner` sets `cleanWorkdir=true`
-  whenever the store isn't a `LocalStore` and deletes the step's workspace
-  copy right after upload — so for a remote store, the workspace is *already
-  gone* by the time anything resolves `TargetLocal` later (e.g. a baremetal
-  or Docker `ModelService` deploying `from_artifact`, since that driver's
-  `ArtifactTarget()` is unconditionally `TargetLocal`). Reading from the
-  workspace in this case fails outright.
-- No `Store` at all: only the workspace copy exists — read from there.
+- `from_upload: <name>` → the upload row of *that project*
+  (`UploadRepo.GetByName`) → `objectkey.Upload(project, id)`.
+- `from_artifact` → the run of *that project* (`RunRepo.Get(projectID, …)`,
+  or the latest succeeded run of the pipeline in that project). A run of
+  another project is "not found" (A8). It rejects a run whose recorded
+  storage backend differs from the live one, then requires at least one
+  object under the artifact key in the store — the workspace copy is never
+  read (A5).
+
+Every "does not exist" case wraps `serving.ErrModelNotFound`, which the
+serving API maps to 400 (deploy and restart). A nil `Store` is an error.
+
+Drivers say where they need the model (`Driver.ModelTarget()`):
+
+- `ModelTargetRemote` (k8s): the driver gets the key and an init container
+  fetches it from the store (`--artifact-key`); the server never downloads.
+- `ModelTargetLocal` (baremetal, docker): `Resolver.LocalPath` gives a host
+  directory. `Store` is a `*storage.LocalStore`: read directly from
+  `store.Root()`. `Store` is remote (S3/HTTP/cloud): stage a copy once under
+  `OutputDir/artifact-cache/…` (`artifact.CacheDirName`) and reuse it.
+
+## Uploads
+
+An upload (`pkg/upload`, table `uploads`, routes in `internal/app/uploads.go`)
+is a named, write-once file set of one project, stored under
+`objectkey.Upload(project, id)` = `projects/<p>/uploads/<id>/`. The id is
+random, so a deleted and re-created name never reuses old objects. There is
+no update: creating an existing name is 409; to change it, delete and
+create again. Delete removes the row first (services that reference the
+name then fail with 400 at the next deploy/restart), then the prefix.
+Project delete removes `objectkey.Project(p)`. Keys are built only through
+`internal/objectkey`.
 
 The orphan sweep (`App.cleanupOrphanArtifacts`, `internal/app/piper.go`)
 deletes top-level `OutputDir` entries that are not a known run ID, so every
 non-run directory under `OutputDir` must be excluded there. Today it
 excludes `artifact.CacheDirName`, `.results` (the baremetal driver's
 task/result bookkeeping, see `pkg/pipeline/pipelinedriver/baremetal`),
-`models` when `serving.model_dir` is unset, and — when nested under
+and — when nested under
 `OutputDir` — the `LocalStore` root (computed with `filepath.Rel`; a custom
 `storage.url` can point anywhere), `runtime.baremetal.meta_dir`,
 `notebook.notebooks_root` and the stats spool directory. A new directory
@@ -121,9 +138,9 @@ distinct modes, and callers must pick the right one deliberately:
   consoles use to render a folder tree from a flat key namespace).
   Keys deeper than one segment past `prefix` collapse into a single
   `ObjectInfo{IsDir: true}` per immediate subfolder; drill in by calling
-  `List` again with that entry's `Key` as the new `prefix`. Reference:
-  `internal/app/storage_admin.go`'s `ListStorageObjects` (folder browsing for Uploaded
-  Objects) and `frontend/src/features/storage/components/UploadedObjectsSection.tsx` for the UI side.
+  `List` again with that entry's `Key` as the new `prefix`. No server code
+  uses this mode today (the uploads list reads the recursive mode); keep it
+  correct in every backend.
 
 All 4 backends (`S3Store`, `LocalStore`, `HTTPStore`, `MemStore`)
 implement both modes natively: S3 uses its delimiter primitive; `LocalStore` walks an

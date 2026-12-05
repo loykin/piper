@@ -172,8 +172,7 @@ type runExistenceChecker interface {
 //
 // excludeDirs lists non-run subdirectories that legitimately live under
 // outputDir and must never be swept, no matter their age — for example the
-// default serving model dir (outputDir/models, see Piper.modelDir) or a
-// LocalStore's own root. A run ID never collides with these names, so
+// artifact cache or a LocalStore's own root. A run ID never collides with these names, so
 // excluding them by exact basename is safe.
 func cleanupOrphanArtifacts(ctx context.Context, repo runExistenceChecker, outputDir string, excludeDirs ...string) {
 	if outputDir == "" {

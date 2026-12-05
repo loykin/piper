@@ -48,7 +48,6 @@ func TestPipelineDispatchCreatesJob(t *testing.T) {
 		Step:      stepJSON,
 		Pipeline:  pipelineJSON,
 		OutputDir: "/tmp/out",
-		WorkDir:   "/tmp/work",
 	}); err != nil {
 		t.Fatalf("dispatchPipeline returned error: %v", err)
 	}

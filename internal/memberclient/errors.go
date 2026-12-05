@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/loykin/piper/pkg/pipeline"
 	"github.com/loykin/piper/pkg/statsstore"
 )
 
@@ -15,6 +16,7 @@ const (
 	ErrorCodeStatsBackendUnavailable = "stats_backend_unavailable"
 	ErrorCodeInvalidStatsCursor      = "invalid_stats_cursor"
 	ErrorCodeStorageBackendMismatch  = "storage_backend_mismatch"
+	ErrorCodeInvalidRunInput         = "invalid_run_input"
 )
 
 type RPCErrorEnvelope struct {
@@ -39,6 +41,8 @@ func EncodeRPCError(err error) string {
 		envelope.Code = ErrorCodeInvalidStatsCursor
 	case errors.Is(err, ErrStorageBackendMismatch):
 		envelope.Code = ErrorCodeStorageBackendMismatch
+	case errors.Is(err, pipeline.ErrInvalidRunInput):
+		envelope.Code = ErrorCodeInvalidRunInput
 	}
 	encoded, marshalErr := json.Marshal(envelope)
 	if marshalErr != nil {
@@ -64,6 +68,8 @@ func DecodeRPCError(encoded string) error {
 		sentinel = statsstore.ErrInvalidCursor
 	case ErrorCodeStorageBackendMismatch:
 		sentinel = ErrStorageBackendMismatch
+	case ErrorCodeInvalidRunInput:
+		return pipeline.InvalidRunInput(errors.New(envelope.Message))
 	default:
 		return errors.New(envelope.Message)
 	}

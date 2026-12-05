@@ -50,29 +50,39 @@ test('storage credential form shows an explicit error on empty-name submit, and 
   await expect(page.getByText(credentialName, { exact: true })).not.toBeVisible()
 })
 
-// W — the Objects tab used to show its loading skeleton forever with no
+// W — a storage list used to show its loading skeleton forever with no
 // error banner when the storage backend was unreachable, because the
 // underlying query could get stuck in TanStack Query's retry-pause state
 // (parked waiting for the tab to regain focus/come online) without ever
-// reaching status 'error'. /e2e/storage/break flips the fake S3 backend
-// this harness runs to return 500 for every request, reproducing a real
-// "GET .../storage/objects returns 500" backend outage end-to-end.
-test('storage objects tab shows an explicit error instead of hanging when the backend is unreachable', async ({ page }) => {
+// reaching status 'error'. The uploads list itself reads only database rows;
+// an upload's file list reads the store. /e2e/storage/break flips the fake
+// S3 backend this harness runs to return 500 for every request, reproducing
+// a real backend outage end-to-end.
+test('upload file list shows an explicit error instead of hanging when the backend is unreachable', async ({ page }) => {
+  const name = `outage-${Date.now()}`
+  const created = await page.request.post(`${backend}/api/projects/${projectID}/uploads`, {
+    multipart: { name, files: { name: 'weights.bin', mimeType: 'application/octet-stream', buffer: Buffer.from('w') } },
+  })
+  expect(created.status()).toBe(201)
+
   const breakResp = await page.request.post(`${backend}/e2e/storage/break`)
   expect(breakResp.ok()).toBeTruthy()
 
+  const panel = page.locator('.side-panel-panel')
   try {
-    await page.goto(`${uiBase}/storage?tab=objects`)
+    await page.goto(`${uiBase}/storage?tab=uploads`)
     await expect(page.getByRole('heading', { name: 'Storage' })).toBeVisible()
+    await page.getByText(name, { exact: true }).click()
 
-    await expect(page.getByText(/Failed to load uploaded objects/)).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()
+    await expect(panel.getByText(/Failed to load files/)).toBeVisible()
+    await expect(panel.getByRole('button', { name: 'Retry' })).toBeVisible()
   } finally {
     const fixResp = await page.request.post(`${backend}/e2e/storage/fix`)
     expect(fixResp.ok()).toBeTruthy()
   }
 
   // Retry against the now-healthy backend clears the error.
-  await page.getByRole('button', { name: 'Retry' }).click()
-  await expect(page.getByText(/Failed to load uploaded objects/)).not.toBeVisible()
+  await panel.getByRole('button', { name: 'Retry' }).click()
+  await expect(panel.getByText(/Failed to load files/)).not.toBeVisible()
+  await expect(panel.getByText('weights.bin')).toBeVisible()
 })

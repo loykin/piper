@@ -1,8 +1,10 @@
 // schedules feature hooks — React Query wrappers
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import * as api from './api'
-import type { CreateScheduleOptions, DeployTemplateRequest } from './types'
+import type { CreateScheduleOptions, DeployTemplateRequest, Schedule } from './types'
 import { useProjectId } from '@/features/projects/context'
+import { usePipeline } from '@/features/pipelines/hooks'
+import { schedulePipelineYaml } from './source'
 import { backgroundPolling } from '@/lib/query'
 
 export const scheduleKeys = {
@@ -42,6 +44,12 @@ export function useSchedule(id: string) {
     enabled: !!projectId && !!id,
     ...backgroundPolling(5000),
   })
+}
+
+/** The pipeline a schedule runs (see `schedulePipelineYaml`) and its template version, if any. */
+export function useSchedulePipeline(schedule: Schedule | undefined) {
+  const templateVersion = usePipeline(schedule?.template_version_id ?? '').data
+  return { yaml: schedulePipelineYaml(schedule, templateVersion?.yaml), templateVersion }
 }
 
 export function useCreateSchedule() {

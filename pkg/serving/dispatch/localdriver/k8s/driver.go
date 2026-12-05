@@ -6,12 +6,11 @@
 // notebook's is: the remote K8s runtime never implemented the shared
 // low-level servingdriver.Driver interface docker/process share.
 //
-// Unlike docker/baremetal direct-runtime (ArtifactTarget=TargetLocal, Piper
-// resolves the model to a local path before Deploy runs), a K8s pod cannot
-// reach Piper's local filesystem at all — this driver returns
-// artifact.TargetRemote and, when the model comes from a stored artifact,
-// replicates the same Secret + init-container ("/piper internal
-// artifact-download") pattern so the pod fetches its own model bytes.
+// Unlike docker/baremetal direct-runtime (ModelTargetLocal, Piper resolves
+// the model to a local path before Deploy runs), a K8s pod cannot reach
+// Piper's local filesystem at all — this driver returns ModelTargetRemote
+// and always fetches the model folder through a Secret + init container
+// ("/piper internal artifact-download") so the pod pulls its own bytes.
 package k8sdriver
 
 import (
@@ -33,7 +32,6 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes"
 
-	"github.com/loykin/piper/internal/artifact"
 	"github.com/loykin/piper/internal/logsink"
 	iprocess "github.com/loykin/piper/internal/process"
 	"github.com/loykin/piper/pkg/manifest"
@@ -143,19 +141,16 @@ func (d *Driver) storage() (url, token string) {
 	return d.storageURL, d.storageToken
 }
 
-// ArtifactTarget is TargetRemote: a K8s pod cannot access Piper's local
-// filesystem, so the model must be resolved to a fetchable
-// key/URI (see internal/artifact.TargetRemote) and downloaded by the pod
-// itself via an init container, not read from a local path Deploy is
-// handed.
-func (d *Driver) ArtifactTarget() artifact.Target { return artifact.TargetRemote }
+// ModelTarget is ModelTargetRemote: a K8s pod cannot access Piper's local
+// filesystem, so the model folder is handed over by its storage key and
+// downloaded by the pod itself via an init container.
+func (d *Driver) ModelTarget() serving.ModelTarget { return serving.ModelTargetRemote }
 
-// Deploy creates (or updates) the service's Deployment and Service, and —
-// when the model comes from a stored artifact — an artifact-fetcher Secret
-// and init container. Returns immediately with status=starting; the real
-// "running" transition is only ever reported later, asynchronously, by
-// Observe.
-func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, art artifact.Resolved, yamlStr string) (*serving.Service, error) {
+// Deploy creates (or updates) the service's Deployment and Service and the
+// model-fetcher Secret and init container. Returns immediately with
+// status=starting; the real "running" transition is only ever reported
+// later, asynchronously, by Observe.
+func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model serving.ResolvedModel, yamlStr string) (*serving.Service, error) {
 	projectID := spec.Metadata.ProjectID
 	name := spec.Metadata.Name
 	rt := spec.Spec.Run
@@ -166,14 +161,13 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, art arti
 		return nil, fmt.Errorf("k8sdriver: %w", err)
 	}
 
-	modelDir := art.S3URI
-	if modelDir == "" {
-		modelDir = art.RemoteURI
+	if model.Key == "" {
+		return nil, fmt.Errorf("k8sdriver: model key is required")
 	}
-	downloadArtifact := art.ArtifactKey != ""
-	if modelDir == "" && !downloadArtifact {
-		return nil, fmt.Errorf("k8sdriver: artifact location is required")
+	if d.cfg.ArtifactFetcherImage == "" {
+		return nil, fmt.Errorf("k8sdriver: artifact fetcher image is required")
 	}
+	modelDir := servingdriver.ContainerModelDir
 
 	command := iprocess.ExpandArgs(rt.Command, map[string]string{
 		"PIPER_MODEL_DIR":    modelDir,
@@ -209,6 +203,20 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, art arti
 		return nil, err
 	}
 
+	storageURL, storageToken := d.storage()
+	if strings.HasPrefix(storageURL, "file://") && d.cfg.WorkloadURL != "" {
+		storageURL = strings.TrimRight(d.cfg.WorkloadURL, "/") + "/store"
+		if storageToken == "" {
+			storageToken = d.cfg.WorkloadToken
+		}
+	}
+	if storageURL == "" {
+		return nil, fmt.Errorf("k8sdriver: storage_url is required to fetch the model")
+	}
+	if err := d.upsertArtifactSecret(ctx, ns, artifactSecretName, labels, storageURL, storageToken, model.Key); err != nil {
+		return nil, err
+	}
+
 	podSpec := corev1.PodSpec{
 		Containers: []corev1.Container{{
 			Name:            "serving",
@@ -221,36 +229,10 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, art arti
 				{Name: "PIPER_MODEL_DIR", Value: modelDir},
 				{Name: "PIPER_SERVICE_NAME", Value: name},
 			},
-			Ports: []corev1.ContainerPort{{ContainerPort: int32(rt.Port)}},
+			Ports:        []corev1.ContainerPort{{ContainerPort: int32(rt.Port)}},
+			VolumeMounts: []corev1.VolumeMount{{Name: "model", MountPath: modelDir, ReadOnly: true}},
 		}},
-	}
-	if downloadArtifact {
-		if d.cfg.ArtifactFetcherImage == "" {
-			return nil, fmt.Errorf("k8sdriver: artifact fetcher image is required for stored artifacts")
-		}
-		storageURL, storageToken := d.storage()
-		if strings.HasPrefix(storageURL, "file://") && d.cfg.WorkloadURL != "" {
-			storageURL = strings.TrimRight(d.cfg.WorkloadURL, "/") + "/store"
-			if storageToken == "" {
-				storageToken = d.cfg.WorkloadToken
-			}
-		}
-		if storageURL == "" {
-			return nil, fmt.Errorf("k8sdriver: storage_url is required for stored artifacts")
-		}
-		if err := d.upsertArtifactSecret(ctx, ns, artifactSecretName, labels, storageURL, storageToken, art.ArtifactKey); err != nil {
-			return nil, err
-		}
-		modelDir = servingdriver.ContainerModelDir
-		command = iprocess.ExpandArgs(rt.Command, map[string]string{
-			"PIPER_MODEL_DIR":    modelDir,
-			"PIPER_SERVICE_NAME": name,
-		})
-		podSpec.Containers[0].Command = []string{command[0]}
-		podSpec.Containers[0].Args = command[1:]
-		podSpec.Containers[0].Env[0].Value = modelDir
-		podSpec.Containers[0].VolumeMounts = []corev1.VolumeMount{{Name: "model", MountPath: modelDir, ReadOnly: true}}
-		podSpec.InitContainers = []corev1.Container{{
+		InitContainers: []corev1.Container{{
 			Name:            "artifact-download",
 			Image:           d.cfg.ArtifactFetcherImage,
 			ImagePullPolicy: d.cfg.ArtifactPullPolicy,
@@ -263,8 +245,8 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, art arti
 				{Name: "PIPER_ARTIFACT_DEST", Value: artifactDownloadDir},
 			},
 			VolumeMounts: []corev1.VolumeMount{{Name: "model", MountPath: artifactDownloadDir}},
-		}}
-		podSpec.Volumes = []corev1.Volume{{Name: "model", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}
+		}},
+		Volumes: []corev1.Volume{{Name: "model", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}},
 	}
 
 	deployment := &appsv1.Deployment{
@@ -317,7 +299,7 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, art arti
 	return &serving.Service{
 		Name:      name,
 		ProjectID: projectID,
-		Artifact:  artifactLabel(spec),
+		Artifact:  spec.Spec.Model.Label(),
 		Status:    serving.StatusStarting,
 		Endpoint:  fmt.Sprintf("http://%s.%s.svc.cluster.local:%d", resourceName, ns, rt.Port),
 		RuntimeID: d.cfg.RuntimeID,
@@ -570,13 +552,6 @@ func servingKey(projectID, name string) string { return projectID + ":" + name }
 
 func servingResourceName(projectID, name string) string {
 	return k8smanifest.SafeName(projectID + "--" + name)
-}
-
-func artifactLabel(spec serving.ModelService) string {
-	if spec.Spec.Model.FromArtifact != nil {
-		return spec.Spec.Model.FromArtifact.Step + "/" + spec.Spec.Model.FromArtifact.Artifact
-	}
-	return spec.Spec.Model.FromURI
 }
 
 func servingResourceRequirements(res manifest.ResourceSpec) (corev1.ResourceRequirements, error) {

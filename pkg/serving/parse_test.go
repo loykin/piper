@@ -11,7 +11,7 @@ metadata:
   name: demo
 spec:
   model:
-    from_uri: file:///model
+    from_upload: resnet50
   run:
     command: [serve]
     port: 8080
@@ -31,9 +31,43 @@ func TestParseRejectsUnknownAndWrongKind(t *testing.T) {
 }
 
 func TestParseRequiresExactlyOneModelSource(t *testing.T) {
-	both := strings.Replace(canonicalServiceYAML, "from_uri: file:///model", "from_uri: file:///model\n    from_artifact:\n      pipeline: train\n      step: export\n      artifact: model\n      run: latest", 1)
-	if _, err := Parse([]byte(both)); err == nil {
-		t.Fatal("both model sources were accepted")
+	both := strings.Replace(canonicalServiceYAML, "from_upload: resnet50", "from_upload: resnet50\n    from_artifact:\n      pipeline: train\n      step: export\n      artifact: model\n      run: latest", 1)
+	if _, err := Parse([]byte(both)); err == nil || !strings.Contains(err.Error(), "exactly one") {
+		t.Fatalf("both model sources: err = %v, want the exactly-one error", err)
+	}
+	neither := strings.Replace(canonicalServiceYAML, "    from_upload: resnet50\n", "    {}\n", 1)
+	if _, err := Parse([]byte(neither)); err == nil || !strings.Contains(err.Error(), "exactly one") {
+		t.Fatalf("no model source: err = %v, want the exactly-one error", err)
+	}
+	artifactOnly := strings.Replace(canonicalServiceYAML, "from_upload: resnet50", "from_artifact:\n      pipeline: train\n      step: export\n      artifact: model\n      run: latest", 1)
+	if _, err := Parse([]byte(artifactOnly)); err != nil {
+		t.Fatalf("from_artifact only: %v", err)
+	}
+}
+
+// from_uri (a raw location, R2) is no longer a field: strict decoding
+// rejects it as unknown.
+func TestParseRejectsFromURI(t *testing.T) {
+	for _, uri := range []string{"file:///etc", "s3://bucket/model", "https://example.com/model.tar"} {
+		withURI := strings.Replace(canonicalServiceYAML, "from_upload: resnet50", "from_uri: "+uri, 1)
+		if _, err := Parse([]byte(withURI)); err == nil || !strings.Contains(err.Error(), "field from_uri not found") {
+			t.Fatalf("from_uri %s: err = %v, want an unknown-field error", uri, err)
+		}
+	}
+}
+
+func TestParseRejectsBadUploadName(t *testing.T) {
+	for _, name := range []string{"Resnet", "-model", "a/b", "..", "'.hidden'", "'" + strings.Repeat("a", 129) + "'"} {
+		bad := strings.Replace(canonicalServiceYAML, "from_upload: resnet50", "from_upload: "+name, 1)
+		if _, err := Parse([]byte(bad)); err == nil || !strings.Contains(err.Error(), "invalid upload name") {
+			t.Fatalf("from_upload %s: err = %v, want an invalid-name error", name, err)
+		}
+	}
+	for _, name := range []string{"resnet50", "m", "bert-base.v2_1", strings.Repeat("a", 128)} {
+		good := strings.Replace(canonicalServiceYAML, "from_upload: resnet50", "from_upload: "+name, 1)
+		if _, err := Parse([]byte(good)); err != nil {
+			t.Fatalf("from_upload %s: %v", name, err)
+		}
 	}
 }
 

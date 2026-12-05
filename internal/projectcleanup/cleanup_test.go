@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/loykin/piper/internal/artifact"
+	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/queue"
 	"github.com/loykin/piper/internal/runlifecycle"
 	"github.com/loykin/piper/pkg/notebook"
@@ -245,8 +245,8 @@ type fakeServiceDriver struct {
 	stopErr error
 }
 
-func (d *fakeServiceDriver) ArtifactTarget() artifact.Target { return artifact.TargetLocal }
-func (d *fakeServiceDriver) Deploy(context.Context, serving.ModelService, artifact.Resolved, string) (*serving.Service, error) {
+func (d *fakeServiceDriver) ModelTarget() serving.ModelTarget { return serving.ModelTargetLocal }
+func (d *fakeServiceDriver) Deploy(context.Context, serving.ModelService, serving.ResolvedModel, string) (*serving.Service, error) {
 	return nil, errors.New("not implemented")
 }
 func (d *fakeServiceDriver) Stop(context.Context, *serving.Service) error { return d.stopErr }
@@ -585,6 +585,30 @@ func TestCleanupTemplateSnapshotsPaginatesPastFirstPage(t *testing.T) {
 	}
 	if len(objs) != 0 {
 		t.Fatalf("last-page snapshot object still present after cleanup: %#v", objs)
+	}
+}
+
+// Project delete removes everything under projects/<p>/ — every upload's
+// files, including those of a request that never wrote its row — and
+// leaves another project's prefix alone.
+func TestCleanupProjectObjectsDeletesTheProjectPrefix(t *testing.T) {
+	ctx := context.Background()
+	store := storage.NewMemStore()
+	for _, key := range []string{
+		objectkey.Upload("proj-a", "u1") + "weights.bin",
+		objectkey.Upload("proj-a", "orphan") + "dir/w.bin",
+		objectkey.Upload("proj-ab", "u2") + "weights.bin",
+	} {
+		if err := store.Put(ctx, key, strings.NewReader("x"), -1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	Deps{Store: store}.cleanupProjectObjects(ctx, "proj-a")
+	if objs, err := store.List(ctx, objectkey.Project("proj-a"), ""); err != nil || len(objs) != 0 {
+		t.Fatalf("proj-a objects after cleanup = %#v, %v", objs, err)
+	}
+	if objs, err := store.List(ctx, objectkey.Project("proj-ab"), ""); err != nil || len(objs) != 1 {
+		t.Fatalf("proj-ab objects after cleanup = %#v, %v; want untouched", objs, err)
 	}
 }
 

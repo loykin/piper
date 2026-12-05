@@ -16,7 +16,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/loykin/piper/internal/artifact"
 	"github.com/loykin/piper/internal/logsink"
 	iprocess "github.com/loykin/piper/internal/process"
 	"github.com/loykin/piper/pkg/manifest"
@@ -115,18 +114,17 @@ func runtimeName(projectID, name string) string {
 	return projectID + "__" + name
 }
 
-// ArtifactTarget is TargetLocal: Piper's own artifact resolver (see
-// service_api.go's resolveServiceModel/resolveModelURI) fully resolves the
-// model to a local host path before Deploy is ever called — s3/http(s)
-// downloads happen there, not in this driver. This mirrors "bare-metal
-// drivers return TargetLocal" from pkg/serving/driver.go's doc comment.
-func (d *Driver) ArtifactTarget() artifact.Target { return artifact.TargetLocal }
+// ModelTarget is ModelTargetLocal: Piper's resolver (internal/artifact)
+// resolves the model folder to a path on this host before Deploy is ever
+// called — the store root for the built-in store, or a staged copy of a
+// remote store's folder — so this driver never downloads anything.
+func (d *Driver) ModelTarget() serving.ModelTarget { return serving.ModelTargetLocal }
 
 // Deploy reserves the service slot and starts the runtime, then launches a
 // background health check — Manager.Deploy is fully synchronous, so the
 // fast path here must itself return status=starting and only report
 // "running" asynchronously once the health check passes.
-func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, art artifact.Resolved, yamlStr string) (*serving.Service, error) {
+func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model serving.ResolvedModel, yamlStr string) (*serving.Service, error) {
 	projectID := spec.Metadata.ProjectID
 	name := spec.Metadata.Name
 	rt := spec.Spec.Run
@@ -151,7 +149,7 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, art arti
 	d.services[key] = &activeService{projectID: projectID, name: name, gen: gen}
 	d.mu.Unlock()
 
-	modelDir := art.LocalPath
+	modelDir := model.LocalPath
 
 	var image string
 	var dockerSpec *manifest.DriverDockerSpec
@@ -275,7 +273,7 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, art arti
 	return &serving.Service{
 		Name:      name,
 		ProjectID: projectID,
-		Artifact:  artifactLabel(spec),
+		Artifact:  spec.Spec.Model.Label(),
 		Status:    serving.StatusStarting,
 		Endpoint:  endpoint,
 		RuntimeID: d.cfg.RuntimeID,
@@ -398,13 +396,6 @@ func (d *Driver) report(projectID, name, status, reason, endpoint string) {
 	if err := d.cfg.ReportStatus(projectID, name, status, reason, endpoint); err != nil {
 		slog.Warn("localdriver: report status failed", "name", name, "status", status, "err", err)
 	}
-}
-
-func artifactLabel(spec serving.ModelService) string {
-	if spec.Spec.Model.FromArtifact != nil {
-		return spec.Spec.Model.FromArtifact.Step + "/" + spec.Spec.Model.FromArtifact.Artifact
-	}
-	return spec.Spec.Model.FromURI
 }
 
 var _ serving.Driver = (*Driver)(nil)

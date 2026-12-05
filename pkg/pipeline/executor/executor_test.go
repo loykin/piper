@@ -17,6 +17,7 @@ import (
 	"github.com/loykin/piper/internal/testutil"
 	"github.com/loykin/piper/pkg/manifest"
 	"github.com/loykin/piper/pkg/pipeline"
+	"github.com/loykin/piper/pkg/storage"
 )
 
 func cfg(t *testing.T) ExecConfig {
@@ -229,61 +230,59 @@ func TestCommandExecutor_nilWriters(t *testing.T) {
 	}
 }
 
-// ─── CommandExecutor (source: http) ──────────────────────────────────────────
+// ─── CommandExecutor (source: local = the run's template snapshot) ───────────
 
-func TestCommandExecutor_httpSource_scriptPath(t *testing.T) {
-	// Fetch a script from an HTTP server and verify that PIPER_SCRIPT_PATH is injected
-	script := []byte("#!/bin/sh\necho 'from http'")
-	srv := testutil.NewIPv4Server(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write(script)
-	}))
+func snapshotStore(t *testing.T, files map[string]string) storage.Store {
+	t.Helper()
+	st := storage.NewMemStore()
+	for key, body := range files {
+		if err := st.Put(context.Background(), key, strings.NewReader(body), int64(len(body))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return st
+}
 
+// A local step with a path runs from its task's snapshot: PIPER_SCRIPT_PATH
+// points into the fetched tree and the command runs there, next to the
+// files submitted with it.
+func TestCommandExecutor_localSourceFetchesSnapshot(t *testing.T) {
 	var buf bytes.Buffer
 	step := &pipeline.Step{
-		Name: "http-run",
+		Name: "snap-run",
 		Run: pipeline.Run{
-			Source:  "http",
-			URL:     srv.URL + "/run.sh",
-			Command: []string{"sh", "-c", "echo $PIPER_SCRIPT_PATH"},
+			Path:    "run.sh",
+			Command: []string{"sh", "-c", "sh \"$PIPER_SCRIPT_PATH\" && cat data.txt"},
 		},
 	}
 	c := cfg(t)
 	c.Stdout = &buf
+	c.SourceCfg = srcfetch.Config{
+		Store:    snapshotStore(t, map[string]string{"snapshots/s1/run.sh": "echo from-snapshot\n", "snapshots/s1/data.txt": "hello content"}),
+		Snapshot: "snapshots/s1/",
+	}
 
-	ex := &CommandExecutor{}
-	if _, err := ex.Execute(context.Background(), step, c); err != nil {
+	workDir, err := (&CommandExecutor{}).Execute(context.Background(), step, c)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(buf.String(), "run.sh") {
-		t.Errorf("PIPER_SCRIPT_PATH should contain filename, got %q", buf.String())
+	if !strings.Contains(buf.String(), "from-snapshot") || !strings.Contains(buf.String(), "hello content") {
+		t.Fatalf("stdout = %q", buf.String())
+	}
+	if workDir == c.WorkDir {
+		t.Fatalf("workDir = %q, want the fetch dir", workDir)
 	}
 }
 
-func TestCommandExecutor_httpSource_workDirIsFetchDir(t *testing.T) {
-	// After source fetch, verify the WorkDir is changed to fetchDir and the file is visible
-	script := []byte("hello content")
-	srv := testutil.NewIPv4Server(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write(script)
-	}))
-
-	var buf bytes.Buffer
+// Without a snapshot on the task a local step with a path fails before it
+// runs instead of looking for the file in an empty workspace.
+func TestCommandExecutor_localSourceWithoutSnapshotFails(t *testing.T) {
 	step := &pipeline.Step{
-		Name: "ls-run",
-		Run: pipeline.Run{
-			Source:  "http",
-			URL:     srv.URL + "/data.txt",
-			Command: []string{"sh", "-c", "cat data.txt"},
-		},
+		Name: "snap-run",
+		Run:  pipeline.Run{Path: "run.sh", Command: []string{"sh", "$PIPER_SCRIPT_PATH"}},
 	}
-	c := cfg(t)
-	c.Stdout = &buf
-
-	ex := &CommandExecutor{}
-	if _, err := ex.Execute(context.Background(), step, c); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(buf.String(), "hello content") {
-		t.Errorf("expected file content, got %q", buf.String())
+	if _, err := (&CommandExecutor{}).Execute(context.Background(), step, cfg(t)); err == nil || !strings.Contains(err.Error(), "snapshot") {
+		t.Fatalf("err = %v, want a missing-snapshot error", err)
 	}
 }
 
@@ -310,18 +309,6 @@ func TestCommandExecutor_gitSourceWithBasicAuth(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "git-source-ok") {
 		t.Fatalf("expected git script output, got %q", buf.String())
-	}
-}
-
-func TestCommandExecutor_unknownSource(t *testing.T) {
-	step := &pipeline.Step{
-		Name: "bad",
-		Run:  pipeline.Run{Source: "ftp", Command: []string{"echo", "x"}},
-	}
-	ex := &CommandExecutor{}
-	_, err := ex.Execute(context.Background(), step, cfg(t))
-	if err == nil {
-		t.Fatal("expected error for unknown source")
 	}
 }
 
@@ -426,35 +413,6 @@ func serveExecutorGitHTTPBackend(t *testing.T, w http.ResponseWriter, r *http.Re
 	_, _ = w.Write(payload)
 }
 
-// ─── CommandExecutor (source: local) ─────────────────────────────────────────
-
-func TestCommandExecutor_localSource_usesWorkDir(t *testing.T) {
-	// source: local uses the WorkDir as-is
-	workDir := t.TempDir()
-	_ = os.WriteFile(workDir+"/hello.sh", []byte("echo 'local script'"), 0755)
-
-	var buf bytes.Buffer
-	step := &pipeline.Step{
-		Name: "local-run",
-		Run: pipeline.Run{
-			Source:  "local",
-			Path:    "hello.sh",
-			Command: []string{"sh", "hello.sh"},
-		},
-	}
-	c := cfg(t)
-	c.WorkDir = workDir
-	c.Stdout = &buf
-
-	ex := &CommandExecutor{}
-	if _, err := ex.Execute(context.Background(), step, c); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(buf.String(), "local script") {
-		t.Errorf("stdout: %q", buf.String())
-	}
-}
-
 // ─── ExecConfig.Env ──────────────────────────────────────────────────────────
 
 func TestEnv_builtinVars(t *testing.T) {
@@ -544,10 +502,6 @@ func TestCommandExecutor_paramsFilePreservesTypes(t *testing.T) {
 // A template's prepare (e.g. installing deps next to the script) sees the
 // same PIPER_* contract as its command.
 func TestCommandExecutor_prepareSharesCommandEnv(t *testing.T) {
-	workDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(workDir, "train.py"), []byte(""), 0644); err != nil {
-		t.Fatal(err)
-	}
 	step := &pipeline.Step{
 		Name: "p",
 		Run: pipeline.Run{
@@ -558,9 +512,10 @@ func TestCommandExecutor_prepareSharesCommandEnv(t *testing.T) {
 		},
 	}
 	c := cfg(t)
-	c.WorkDir = workDir
 	c.Params = map[string]any{"k": "v"}
-	if _, err := (&CommandExecutor{}).Execute(context.Background(), step, c); err != nil {
+	c.SourceCfg = srcfetch.Config{Store: snapshotStore(t, map[string]string{"snapshots/s1/train.py": ""}), Snapshot: "snapshots/s1/"}
+	workDir, err := (&CommandExecutor{}).Execute(context.Background(), step, c)
+	if err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(filepath.Join(workDir, "seen.txt"))

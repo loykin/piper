@@ -5,14 +5,11 @@ import { ApiError } from '@/lib/api'
 
 export const storageKeys = {
   settings: () => ['storage', 'settings'] as const,
-  // Genuinely shorter than objects() below — used for broad invalidation so
-  // it partial-matches every prefix variant, including the default ''.
-  // objects(projectId) alone would end in `undefined`, which does NOT
-  // partial-match a live query key ending in '' (React Query compares
-  // element-by-element, and undefined !== '').
-  objectsAll: (projectId: string) => ['storage', projectId, 'objects'] as const,
-  objectsPaged: (projectId: string, limit: number, offset: number, prefix: string) =>
-    ['storage', projectId, 'objects', 'paged', limit, offset, prefix] as const,
+  uploadsAll: (projectId: string) => ['storage', projectId, 'uploads'] as const,
+  uploadsPaged: (projectId: string, limit: number, offset: number) =>
+    ['storage', projectId, 'uploads', 'paged', limit, offset] as const,
+  uploadsList: (projectId: string) => ['storage', projectId, 'uploads', 'list'] as const,
+  upload: (projectId: string, name: string) => ['storage', projectId, 'uploads', 'detail', name] as const,
 }
 
 export function useStorageSettings() {
@@ -26,11 +23,11 @@ export function useStorageSettings() {
   })
 }
 
-export function useStorageObjectsPaged(limit: number, offset: number, prefix = '') {
+export function useUploadsPaged(limit: number, offset: number) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: storageKeys.objectsPaged(projectId, limit, offset, prefix),
-    queryFn: () => api.listStorageObjectsPaged(projectId, limit, offset, prefix),
+    queryKey: storageKeys.uploadsPaged(projectId, limit, offset),
+    queryFn: () => api.listUploadsPaged(projectId, limit, offset),
     enabled: !!projectId,
     placeholderData: (prev) => prev,
     // retry: false is load-bearing, not just "don't bother retrying a 5xx".
@@ -56,21 +53,42 @@ export function useStorageObjectsPaged(limit: number, offset: number, prefix = '
   })
 }
 
-export function useDeleteObject() {
+export function useUploads() {
   const projectId = useProjectId()
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (key: string) => api.deleteStorageObject(projectId, key),
-    onSuccess: () => qc.invalidateQueries({ queryKey: storageKeys.objectsAll(projectId) }),
+  return useQuery({
+    queryKey: storageKeys.uploadsList(projectId),
+    queryFn: () => api.listUploads(projectId),
+    enabled: !!projectId,
   })
 }
 
-export function useUploadObject() {
+export function useUpload(name: string) {
+  const projectId = useProjectId()
+  return useQuery({
+    queryKey: storageKeys.upload(projectId, name),
+    queryFn: () => api.getUpload(projectId, name),
+    enabled: !!projectId && !!name,
+    // The file list reads the store; retry: false for the reason given on
+    // useUploadsPaged (a failing store must reach status 'error').
+    retry: false,
+  })
+}
+
+export function useDeleteUpload() {
   const projectId = useProjectId()
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ file, key }: { file: File; key?: string }) =>
-      api.uploadStorageObject(projectId, file, key),
-    onSuccess: () => qc.invalidateQueries({ queryKey: storageKeys.objectsAll(projectId) }),
+    mutationFn: (name: string) => api.deleteUpload(projectId, name),
+    onSuccess: () => qc.invalidateQueries({ queryKey: storageKeys.uploadsAll(projectId) }),
+  })
+}
+
+export function useCreateUpload() {
+  const projectId = useProjectId()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ name, files }: { name: string; files: api.UploadFileInput[] }) =>
+      api.createUpload(projectId, name, files),
+    onSuccess: () => qc.invalidateQueries({ queryKey: storageKeys.uploadsAll(projectId) }),
   })
 }

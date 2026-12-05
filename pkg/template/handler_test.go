@@ -19,8 +19,10 @@ import (
 	"github.com/loykin/piper/pkg/storage"
 )
 
-func TestRewriteLocalSourcesSkipsPureCommandSteps(t *testing.T) {
-	input := `
+// Only steps that read the snapshot (local source with a path) contribute
+// files to it.
+func TestSnapshotPathsOnlyFromSnapshotSteps(t *testing.T) {
+	pl, err := pipeline.Parse([]byte(`
 apiVersion: piper/v1
 kind: Pipeline
 metadata:
@@ -30,44 +32,36 @@ spec:
     - name: prepare
       run:
         command: ["echo", "ready"]
+        deps: [ignored.txt]
     - name: train
       run:
         source: local
         path: scripts/train.py
+        deps: [lib/]
         command: ["python3", "$PIPER_SCRIPT_PATH"]
     - name: evaluate
       run:
         path: notebooks/evaluate.ipynb
         command: [sh, -c, 'papermill "$PIPER_SCRIPT_PATH" out.ipynb -f "$PIPER_PARAMS_FILE"']
-`
-
-	rewritten := rewriteLocalSources(input, "snapshot-1", "template-name")
-	pl, err := pipeline.Parse([]byte(rewritten))
+    - name: remote
+      run:
+        source: git
+        repo: https://example.com/r.git
+        path: x.py
+        command: ["python3", "$PIPER_SCRIPT_PATH"]
+`))
 	if err != nil {
-		t.Fatalf("parse rewritten pipeline: %v", err)
+		t.Fatal(err)
 	}
-
-	if pl.Metadata.Name != "template-name" {
-		t.Fatalf("metadata.name = %q, want template-name", pl.Metadata.Name)
-	}
-
-	prepare := pl.Spec.Steps[0].Run
-	if prepare.Source != "" || prepare.SnapshotPrefix != "" {
-		t.Fatalf("pure command source was rewritten: %+v", prepare)
-	}
-
-	for _, step := range pl.Spec.Steps[1:] {
-		if step.Run.Source != "s3" {
-			t.Errorf("step %q source = %q, want s3", step.Name, step.Run.Source)
-		}
-		if step.Run.SnapshotPrefix != "snapshots/snapshot-1/" {
-			t.Errorf("step %q snapshot prefix = %q", step.Name, step.Run.SnapshotPrefix)
-		}
+	got := strings.Join(snapshotPaths(pl), ",")
+	if got != "scripts/train.py,lib/,notebooks/evaluate.ipynb" {
+		t.Fatalf("snapshotPaths = %s", got)
 	}
 }
 
 type stubTemplateRepo struct {
 	templates map[string]*Template
+	deleteErr error
 }
 
 func (r *stubTemplateRepo) NextVersion(context.Context, string, string) (int, error) { return 1, nil }
@@ -87,7 +81,7 @@ func (r *stubTemplateRepo) List(context.Context, string, Filter) ([]*Template, e
 
 func (r *stubTemplateRepo) Count(context.Context, string, Filter) (int, error) { return 0, nil }
 
-func (r *stubTemplateRepo) Delete(context.Context, string, string) error { return nil }
+func (r *stubTemplateRepo) Delete(context.Context, string, string) error { return r.deleteErr }
 
 type stubScheduleRepo struct {
 	created *schedule.Schedule
@@ -133,6 +127,15 @@ func (r *stubScheduleRepo) AdvanceNextRun(context.Context, string, string, time.
 
 func (r *stubScheduleRepo) ClaimOneShotRun(context.Context, string, string, time.Time, time.Time) (bool, error) {
 	return true, nil
+}
+
+func (r *stubScheduleRepo) FindByTemplateVersion(_ context.Context, _, versionID string) (*schedule.Schedule, error) {
+	for _, sc := range r.list {
+		if sc.VersionID == versionID {
+			return sc, nil
+		}
+	}
+	return nil, nil
 }
 
 func (r *stubScheduleRepo) SetEnabled(context.Context, string, string, bool) error { return nil }
@@ -191,36 +194,32 @@ func TestDeployComputesCronNextRunAt(t *testing.T) {
 	if schedules.created.ScheduleType != "cron" || schedules.created.CronExpr != "0 2 * * *" {
 		t.Fatalf("schedule cron fields = type %q expr %q", schedules.created.ScheduleType, schedules.created.CronExpr)
 	}
+	// A deployed schedule references the version only; it holds no YAML.
+	if schedules.created.VersionID != "tpl-1" || schedules.created.PipelineYAML != "" {
+		t.Fatalf("schedule source = version %q yaml %q, want the version only", schedules.created.VersionID, schedules.created.PipelineYAML)
+	}
 }
 
+// The database refuses to delete a version a schedule references
+// (ErrVersionInUse); the handler answers 409 naming the schedule.
 func TestDeleteRefusesVersionReferencedBySchedule(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	tpl := &Template{ProjectID: "proj-1", ID: "tpl-1", Name: "daily", Version: 1, SnapshotID: "snap-1"}
-	cases := map[string]*schedule.Schedule{
-		// POST /pipeline-templates/:id/deploy records the version id.
-		"deployed": {Name: "via-deploy", VersionID: "tpl-1"},
-		// POST /schedules from free YAML only carries the snapshot prefix.
-		"free yaml": {Name: "via-yaml", PipelineYAML: "spec:\n  steps:\n    - run:\n        snapshot_prefix: snapshots/snap-1/\n"},
-	}
-	for name, sc := range cases {
-		t.Run(name, func(t *testing.T) {
-			handler := NewHandler(HandlerDeps{
-				Templates: &stubTemplateRepo{templates: map[string]*Template{"tpl-1": tpl}},
-				Schedules: &stubScheduleRepo{list: []*schedule.Schedule{sc}},
-				Parse:     pipeline.Parse,
-			})
-			router := gin.New()
-			handler.RegisterRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
-				ctx := project.WithContext(c.Request.Context(), project.Context{ID: "proj-1", Role: security.ProjectRoleAdmin})
-				c.Request = c.Request.WithContext(ctx)
-				c.Next()
-			}))
-			rec := httptest.NewRecorder()
-			router.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/projects/proj-1/pipeline-templates/tpl-1", nil))
-			if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), sc.Name) {
-				t.Fatalf("status = %d, body = %s; want 409 naming %q", rec.Code, rec.Body.String(), sc.Name)
-			}
-		})
+	handler := NewHandler(HandlerDeps{
+		Templates: &stubTemplateRepo{templates: map[string]*Template{"tpl-1": tpl}, deleteErr: ErrVersionInUse},
+		Schedules: &stubScheduleRepo{list: []*schedule.Schedule{{Name: "via-deploy", VersionID: "tpl-1"}}},
+		Parse:     pipeline.Parse,
+	})
+	router := gin.New()
+	handler.RegisterRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
+		ctx := project.WithContext(c.Request.Context(), project.Context{ID: "proj-1", Role: security.ProjectRoleAdmin})
+		c.Request = c.Request.WithContext(ctx)
+		c.Next()
+	}))
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/projects/proj-1/pipeline-templates/tpl-1", nil))
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "via-deploy") {
+		t.Fatalf("status = %d, body = %s; want 409 naming the schedule", rec.Code, rec.Body.String())
 	}
 }
 
@@ -349,23 +348,31 @@ spec:
 	if repo.created.YAML != want {
 		t.Fatalf("stored yaml:\n%s\nwant:\n%s", repo.created.YAML, want)
 	}
+	// No step reads source: local, so the version has no snapshot.
+	if repo.created.SnapshotID != "" {
+		t.Fatalf("snapshot id = %q, want none", repo.created.SnapshotID)
+	}
 }
 
-// Regression test for adversarial QA 2026-11-18 F11: a sweep of a
-// notebook-volume template must start runs from the snapshot-rewritten YAML,
-// as /run does. The UI used to post the stored YAML to the generic sweep API,
-// and every trial failed with the notebook file missing.
-func TestSweepStartsTrialsFromSnapshotRewrittenYAML(t *testing.T) {
+// Run and Sweep start runs of the version by id: the run lifecycle reads
+// the version's YAML and snapshot. Regression for adversarial QA 2026-11-18
+// F11 (a sweep of a notebook-volume template must run from the snapshot,
+// as /run does).
+func TestRunAndSweepStartFromTheVersion(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	tpl := &Template{ProjectID: "proj-1", ID: "tpl-1", Name: "nbpipe", Version: 1, SnapshotID: "snap-1",
 		YAML: "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: nbpipe\nspec:\n  steps:\n    - name: train\n      run:\n        path: train.ipynb\n        command: [sh, -c, 'papermill \"$PIPER_SCRIPT_PATH\" out.ipynb']\n"}
-	var gotYAML, gotExperiment string
+	var runVersion, sweepVersion, gotExperiment string
 	var gotTrials []map[string]any
 	handler := NewHandler(HandlerDeps{
 		Templates: &stubTemplateRepo{templates: map[string]*Template{"tpl-1": tpl}},
 		Parse:     pipeline.Parse,
-		StartSweep: func(_ context.Context, yaml, experiment string, trials []map[string]any) ([]string, error) {
-			gotYAML, gotExperiment, gotTrials = yaml, experiment, trials
+		StartRun: func(_ context.Context, templateVersionID string, _ map[string]any) (string, error) {
+			runVersion = templateVersionID
+			return "r0", nil
+		},
+		StartSweep: func(_ context.Context, templateVersionID, experiment string, trials []map[string]any) ([]string, error) {
+			sweepVersion, gotExperiment, gotTrials = templateVersionID, experiment, trials
 			return []string{"r1", "r2"}, nil
 		},
 	})
@@ -377,6 +384,12 @@ func TestSweepStartsTrialsFromSnapshotRewrittenYAML(t *testing.T) {
 	}))
 
 	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/projects/proj-1/pipeline-templates/tpl-1/run", strings.NewReader(`{}`)))
+	if rec.Code != http.StatusCreated || runVersion != "tpl-1" {
+		t.Fatalf("run: status = %d, version = %q, body = %s", rec.Code, runVersion, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/projects/proj-1/pipeline-templates/tpl-1/sweep",
 		strings.NewReader(`{"experiment":" lr ","runs":[{"params":{"lr":0.1}},{"params":{"lr":0.01}}]}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -384,15 +397,8 @@ func TestSweepStartsTrialsFromSnapshotRewrittenYAML(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
-	pl, err := pipeline.Parse([]byte(gotYAML))
-	if err != nil {
-		t.Fatalf("parse swept yaml: %v", err)
-	}
-	if got := pl.Spec.Steps[0].Run.SnapshotPrefix; got != "snapshots/snap-1/" {
-		t.Fatalf("snapshot prefix = %q, want snapshots/snap-1/", got)
-	}
-	if gotExperiment != "lr" || len(gotTrials) != 2 || gotTrials[1]["lr"] != 0.01 {
-		t.Fatalf("experiment = %q, trials = %v", gotExperiment, gotTrials)
+	if sweepVersion != "tpl-1" || gotExperiment != "lr" || len(gotTrials) != 2 || gotTrials[1]["lr"] != 0.01 {
+		t.Fatalf("version = %q, experiment = %q, trials = %v", sweepVersion, gotExperiment, gotTrials)
 	}
 
 	for _, body := range []string{`{"experiment":"","runs":[{}]}`, `{"experiment":"x","runs":[]}`} {

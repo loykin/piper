@@ -8,8 +8,8 @@ import { BACKEND_LABELS, parseStorageURL } from '@/features/storage/backendUrl'
 // This settings surface (backend + credentials) always edits the Piper
 // instance actually serving this UI — never a remote federation Member. A
 // project owned by a Member has its own separate storage.url, configured on
-// that Member's own instance instead. Upload Object / Uploaded Objects below
-// are the opposite: they're project-scoped and correctly relay to whichever
+// that Member's own instance instead. Uploads (the other tab) are the
+// opposite: they're project-scoped and correctly relay to whichever
 // Member owns the current project, so this badge stays on the two groups
 // that are actually instance-scoped rather than the whole page.
 export function InstanceScopedBadge() {

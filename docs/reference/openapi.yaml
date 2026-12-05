@@ -368,6 +368,7 @@ paths:
                 type: object
                 properties:
                   run_id: { type: string }
+        "400": { description: "Invalid pipeline. A step with source: local and a path needs a template snapshot: run it from a pipeline template version." }
   /api/projects/{project_id}/runs/{id}:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -411,6 +412,7 @@ paths:
                 required: [run_id]
                 properties:
                   run_id: { type: string }
+        "400": { description: "The run's template version no longer exists (template version <id> no longer exists)." }
   /api/projects/{project_id}/runs/{id}/steps/{step}/retry:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -615,6 +617,7 @@ paths:
                 required: [schedule_id]
                 properties:
                   schedule_id: { type: string }
+        "400": { description: "Invalid schedule. A pipeline with a source: local step must be deployed from a pipeline template version." }
   /api/projects/{project_id}/schedules/{id}:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -727,6 +730,7 @@ paths:
     delete:
       responses:
         "204": { description: Pipeline template version deleted. }
+        "409": { description: "A schedule references the version; the error names it." }
   /api/projects/{project_id}/notebooks:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1068,6 +1072,11 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Service" }
+        "400":
+          description: >-
+            Invalid spec, or a model that does not exist in this project
+            (`model <pipeline>/<step>/<artifact> of run <id> not found`,
+            `upload <name> not found`). A running version is left untouched.
   /api/projects/{project_id}/services/{name}:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1104,6 +1113,8 @@ paths:
       responses:
         "204":
           description: Restarted.
+        "400":
+          description: The stored spec's model no longer exists (for example `upload <name> not found`). The running version is left untouched.
   /api/projects/{project_id}/runs/{id}/artifacts/{step}/{artifact}/view:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1665,6 +1676,10 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     post:
+      description: >-
+        Starts a run of this template version. The run records the version
+        (template_version_id), and its source: local steps read the version's
+        snapshot.
       parameters:
         - name: id
           in: path
@@ -1693,8 +1708,8 @@ paths:
     post:
       description: >-
         Starts one run per trial of this template version under a shared
-        experiment name. Sources are rewritten to the template's snapshot
-        exactly as for /run.
+        experiment name. Each run records the version, and its source: local
+        steps read the version's snapshot, exactly as for /run.
       parameters:
         - name: id
           in: path
@@ -1732,7 +1747,10 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     post:
-      description: Creates a cron schedule bound to this template version.
+      description: >-
+        Creates a cron schedule that references this template version by id
+        (the schedule holds no YAML). The version cannot be deleted while the
+        schedule exists.
       parameters:
         - name: id
           in: path
@@ -1851,72 +1869,101 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/ServiceHistory" }
-  /api/projects/{project_id}/storage/objects:
+  /api/projects/{project_id}/uploads:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
-      description: One folder level of the artifact store (S3 delimiter semantics).
+      description: The project's uploads, by name.
       parameters:
-        - name: prefix
-          in: query
-          schema: { type: string }
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
       responses:
         "200":
-          description: Objects and pseudo-directories.
+          description: Uploads.
           headers:
             X-Total-Count: { $ref: "#/components/headers/TotalCount" }
           content:
             application/json:
               schema:
                 type: array
-                items: { $ref: "#/components/schemas/StorageObjectInfo" }
-        "503":
-          description: No artifact store is configured.
+                items: { $ref: "#/components/schemas/Upload" }
     post:
-      description: Project member only.
+      description: >-
+        Project member only. Creates a named, write-once folder of files
+        (a model a ModelService can name with from_upload). The name field
+        must come before the file parts. Each file part's filename is the
+        file's path inside the upload; a path with "..", an empty path or a
+        path given twice is rejected. An upload never changes afterwards:
+        to replace it, delete it or use another name.
       requestBody:
         required: true
         content:
           multipart/form-data:
             schema:
               type: object
-              required: [file]
+              required: [name, files]
               properties:
-                file: { type: string, format: binary }
-                key:
+                name:
                   type: string
-                  description: Object key; defaults to the uploaded file name.
+                  pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+                files:
+                  type: array
+                  items: { type: string, format: binary }
+            encoding:
+              files:
+                contentType: application/octet-stream
       responses:
-        "200":
-          description: Uploaded.
+        "201":
+          description: Created.
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  key: { type: string }
-  /api/projects/{project_id}/storage/objects/{key}:
+              schema: { $ref: "#/components/schemas/Upload" }
+        "400": { description: Invalid name, file path, repeated path, or no files. }
+        "409":
+          description: "An upload with this name exists: `upload <name> already exists; delete it or choose another name`."
+        "503":
+          description: No artifact store is configured.
+  /api/projects/{project_id}/uploads/{name}:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
-      - name: key
+      - name: name
         in: path
         required: true
-        description: Object key; may contain slashes.
         schema: { type: string }
     get:
       responses:
         "200":
-          description: Object contents, served as an attachment.
+          description: The upload and its files.
           content:
-            application/octet-stream:
-              schema: { type: string, format: binary }
+            application/json:
+              schema: { $ref: "#/components/schemas/UploadDetail" }
+        "404": { description: No upload of this name. }
     delete:
-      description: Project member only.
+      description: Project member only. Deletes the upload and its files. A service that names it fails its next Restart with `upload <name> not found`.
       responses:
         "204":
           description: Deleted.
+        "404": { description: No upload of this name. }
+  /api/projects/{project_id}/uploads/{name}/files/{path}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+      - name: name
+        in: path
+        required: true
+        schema: { type: string }
+      - name: path
+        in: path
+        required: true
+        description: The file's path inside the upload; may contain slashes.
+        schema: { type: string }
+    get:
+      responses:
+        "200":
+          description: File contents, served as an attachment.
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "404": { description: No upload of this name, or no such file in it. }
 
   /api/projects/{project_id}/viewers:
     parameters:
@@ -2099,14 +2146,32 @@ components:
         disabled: { type: boolean }
         token: { type: string }
         credentialRef: { type: string }
-    StorageObjectInfo:
+    Upload:
       type: object
+      required: [project_id, id, name, file_count, size_bytes, created_by, created_at]
       properties:
-        key: { type: string }
+        project_id: { type: string }
+        id: { type: string }
+        name: { type: string }
+        file_count: { type: integer }
+        size_bytes: { type: integer, format: int64 }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+    UploadDetail:
+      allOf:
+        - $ref: "#/components/schemas/Upload"
+        - type: object
+          required: [files]
+          properties:
+            files:
+              type: array
+              items: { $ref: "#/components/schemas/UploadFile" }
+    UploadFile:
+      type: object
+      required: [path, size]
+      properties:
+        path: { type: string }
         size: { type: integer, format: int64 }
-        modified_at: { type: string }
-        download_url: { type: string }
-        is_dir: { type: boolean }
     ExperimentSummary:
       type: object
       properties:
@@ -2335,6 +2400,7 @@ components:
         pipeline_yaml: { type: string }
         params_json: { type: string }
         created_by: { type: string }
+        template_version_id: { type: string, description: "Pipeline template version the run started from; absent for a raw-YAML run." }
     RunWithSteps:
       allOf:
         - $ref: "#/components/schemas/Run"
@@ -2359,8 +2425,8 @@ components:
         id: { type: string }
         project_id: { type: string }
         name: { type: string }
-        pipeline_yaml: { type: string }
-        template_version_id: { type: string }
+        pipeline_yaml: { type: string, description: "The raw pipeline; empty for a schedule deployed from a template version." }
+        template_version_id: { type: string, description: "The template version each run starts from; absent for a raw-YAML schedule. Exactly one of pipeline_yaml and template_version_id is set." }
         schedule_type: { type: string, enum: [immediate, once, cron] }
         cron_expr: { type: string }
         enabled: { type: boolean }
@@ -2397,7 +2463,7 @@ components:
         description: { type: string }
         tags: { type: array, items: { type: string } }
         yaml: { type: string }
-        snapshot_id: { type: string }
+        snapshot_id: { type: string, description: "Snapshot of the volume files that source: local steps run from; empty when no step uses one." }
         volume_id: { type: string }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
@@ -2571,6 +2637,6 @@ components:
                     step: { type: string }
                     artifact: { type: string }
                     run: { type: string }
-                from_uri:
+                from_upload:
                   type: string
-                  description: file://, http://, https://, or s3:// model location.
+                  description: The name of an upload in this project. Exactly one of from_artifact and from_upload.

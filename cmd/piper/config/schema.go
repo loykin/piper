@@ -7,7 +7,6 @@ type RootConfig struct {
 	Log               LogConfig               `mapstructure:"log" yaml:"log"`
 	Storage           StorageConfig           `mapstructure:"storage" yaml:"storage"`
 	Stats             StatsConfig             `mapstructure:"stats" yaml:"stats"`
-	Source            SourceConfig            `mapstructure:"source" yaml:"source"`
 	Server            ServerConfig            `mapstructure:"server" yaml:"server"`
 	Runtime           RuntimeConfig           `mapstructure:"runtime" yaml:"runtime"`
 	Notebook          NotebookConfig          `mapstructure:"notebook" yaml:"notebook"`
@@ -145,15 +144,6 @@ type StatsBackendConfig struct {
 	ManageRetention bool          `mapstructure:"manage_retention" yaml:"manage_retention"`
 }
 
-type SourceConfig struct {
-	Git GitConfig `mapstructure:"git" yaml:"git"`
-}
-
-type GitConfig struct {
-	User  string `mapstructure:"user" yaml:"user"`
-	Token string `mapstructure:"token" yaml:"token"`
-}
-
 type ServerConfig struct {
 	HTTPAddr                 string          `mapstructure:"http_addr" yaml:"http_addr"`
 	WorkloadToken            string          `mapstructure:"workload_token" yaml:"workload_token"`
@@ -166,7 +156,6 @@ type ServerConfig struct {
 	DataDir                  string          `mapstructure:"data_dir" yaml:"data_dir"`
 	Retention                RetentionConfig `mapstructure:"retention" yaml:"retention"`
 	Schedule                 ScheduleConfig  `mapstructure:"schedule" yaml:"schedule"`
-	Serving                  ServerServing   `mapstructure:"serving" yaml:"serving"`
 }
 
 type TLSConfig struct {
@@ -191,10 +180,6 @@ type RetentionConfig struct {
 type ScheduleConfig struct {
 	MisfirePolicy      string        `mapstructure:"misfire_policy" yaml:"misfire_policy"`
 	MisfireGracePeriod time.Duration `mapstructure:"misfire_grace_period" yaml:"misfire_grace_period"`
-}
-
-type ServerServing struct {
-	ModelDir string `mapstructure:"model_dir" yaml:"model_dir"`
 }
 
 type K8sPipelineRunnerConfig struct {

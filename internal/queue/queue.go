@@ -299,28 +299,61 @@ func SplitTaskID(id string) (runID, stepName string, err error) {
 	return id[:idx], id[idx+1:], nil
 }
 
-// Add registers a pipeline in the queue and immediately marks steps with no dependencies as ready.
-func (q *Queue) Add(ctx context.Context, projectID string, pl *pipeline.Pipeline, dag *pipeline.DAG, runID, workDir, outputDir string, vars proto.BuiltinVars, runParams map[string]any) {
-	q.AddWithEnv(ctx, projectID, pl, dag, runID, workDir, outputDir, vars, runParams, nil)
+// RunInput is everything the queue needs to execute a run. The server
+// builds it (runlifecycle.StartRun, recovery); SourceSnapshot is copied into
+// every task so steps with source: local fetch the run's template snapshot.
+type RunInput struct {
+	ProjectID      string
+	Pipeline       *pipeline.Pipeline
+	DAG            *pipeline.DAG
+	RunID          string
+	OutputDir      string
+	Vars           proto.BuiltinVars
+	Params         map[string]any
+	EnvByStep      map[string][]string
+	SourceSnapshot string
 }
 
-func (q *Queue) AddWithEnv(ctx context.Context, projectID string, pl *pipeline.Pipeline, dag *pipeline.DAG, runID, workDir, outputDir string, vars proto.BuiltinVars, runParams map[string]any, envByStep map[string][]string) {
-	outcome := q.addWithEnvLocked(ctx, projectID, pl, dag, runID, workDir, outputDir, vars, runParams, envByStep)
+// newTask builds the task for one step of in. Every task of a run is built
+// here, for a new and a recovered run alike.
+func (q *Queue) newTask(in RunInput, s *pipeline.Step, stepJSON, pipelineJSON []byte) *proto.Task {
+	return &proto.Task{
+		ProjectID:      in.ProjectID,
+		ID:             MakeTaskID(in.RunID, s.Name),
+		RunID:          in.RunID,
+		StepName:       s.Name,
+		Step:           stepJSON,
+		Pipeline:       pipelineJSON,
+		OutputDir:      in.OutputDir,
+		CreatedAt:      time.Now(),
+		Vars:           in.Vars,
+		RunParams:      in.Params,
+		Env:            append([]string{}, in.EnvByStep[s.Name]...),
+		SourceSnapshot: in.SourceSnapshot,
+
+		StorageURL:   q.storageURL,
+		StorageToken: q.storageToken,
+	}
+}
+
+// Add registers a run in the queue and immediately marks steps with no dependencies as ready.
+func (q *Queue) Add(ctx context.Context, in RunInput) {
+	outcome := q.addLocked(ctx, in)
 	flushPending(ctx, outcome)
 }
 
-func (q *Queue) addWithEnvLocked(ctx context.Context, projectID string, pl *pipeline.Pipeline, dag *pipeline.DAG, runID, workDir, outputDir string, vars proto.BuiltinVars, runParams map[string]any, envByStep map[string][]string) pendingOutcome {
+func (q *Queue) addLocked(ctx context.Context, in RunInput) pendingOutcome {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
-	pl = pl.ApplyDefaults()
+	pl := in.Pipeline.ApplyDefaults()
 	pipelineJSON, _ := json.Marshal(pl)
 
 	r := &runEntry{
-		projectID: projectID,
-		runID:     runID,
+		projectID: in.ProjectID,
+		runID:     in.RunID,
 		pl:        pl,
-		dag:       dag,
+		dag:       in.DAG,
 		tasks:     make(map[string]*taskEntry),
 		addedAt:   time.Now(),
 	}
@@ -329,32 +362,16 @@ func (q *Queue) addWithEnvLocked(ctx context.Context, projectID string, pl *pipe
 		s := pl.Spec.Steps[i] // copy to avoid sharing pointer into the slice
 		stepJSON, err := json.Marshal(&s)
 		if err != nil {
-			slog.Error("queue: marshal step failed", "run_id", runID, "step", s.Name, "err", err)
+			slog.Error("queue: marshal step failed", "run_id", in.RunID, "step", s.Name, "err", err)
 			continue
 		}
-		task := &proto.Task{
-			ProjectID: projectID,
-			ID:        MakeTaskID(runID, s.Name),
-			RunID:     runID,
-			StepName:  s.Name,
-			Step:      stepJSON,
-			Pipeline:  pipelineJSON,
-			WorkDir:   workDir,
-			OutputDir: outputDir,
-			CreatedAt: time.Now(),
-			Vars:      vars,
-			RunParams: runParams,
-			Env:       append([]string{}, envByStep[s.Name]...),
-
-			StorageURL:   q.storageURL,
-			StorageToken: q.storageToken,
-		}
+		task := q.newTask(in, &s, stepJSON, pipelineJSON)
 		sCopy := s
 		r.tasks[s.Name] = &taskEntry{task: task, step: &sCopy, status: taskPending, maxAttempts: q.maxAttempts}
 	}
 
 	q.promoteReady(ctx, r)
-	q.runs[runID] = r
+	q.runs[in.RunID] = r
 	return q.takePendingLocked()
 }
 
@@ -371,20 +388,17 @@ type RecoveredStep struct {
 
 // Recover re-adds an interrupted run from a previous server session.
 // recovered lists every step whose state was persisted; absent steps are treated as pending.
-func (q *Queue) Recover(ctx context.Context, projectID string, pl *pipeline.Pipeline, dag *pipeline.DAG, runID, workDir, outputDir string, vars proto.BuiltinVars, runParams map[string]any, recovered []RecoveredStep) {
-	q.RecoverWithEnv(ctx, projectID, pl, dag, runID, workDir, outputDir, vars, runParams, recovered, nil)
-}
-
-func (q *Queue) RecoverWithEnv(ctx context.Context, projectID string, pl *pipeline.Pipeline, dag *pipeline.DAG, runID, workDir, outputDir string, vars proto.BuiltinVars, runParams map[string]any, recovered []RecoveredStep, envByStep map[string][]string) {
-	outcome := q.recoverWithEnvLocked(ctx, projectID, pl, dag, runID, workDir, outputDir, vars, runParams, recovered, envByStep)
+func (q *Queue) Recover(ctx context.Context, in RunInput, recovered []RecoveredStep) {
+	outcome := q.recoverLocked(ctx, in, recovered)
 	flushPending(ctx, outcome)
 }
 
-func (q *Queue) recoverWithEnvLocked(ctx context.Context, projectID string, pl *pipeline.Pipeline, dag *pipeline.DAG, runID, workDir, outputDir string, vars proto.BuiltinVars, runParams map[string]any, recovered []RecoveredStep, envByStep map[string][]string) pendingOutcome {
+func (q *Queue) recoverLocked(ctx context.Context, in RunInput, recovered []RecoveredStep) pendingOutcome {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
-	pl = pl.ApplyDefaults()
+	pl := in.Pipeline.ApplyDefaults()
+	projectID, runID := in.ProjectID, in.RunID
 	recoveredByName := make(map[string]RecoveredStep, len(recovered))
 	for _, rs := range recovered {
 		recoveredByName[rs.Name] = rs
@@ -395,7 +409,7 @@ func (q *Queue) recoverWithEnvLocked(ctx context.Context, projectID string, pl *
 		projectID: projectID,
 		runID:     runID,
 		pl:        pl,
-		dag:       dag,
+		dag:       in.DAG,
 		tasks:     make(map[string]*taskEntry),
 		addedAt:   time.Now(),
 	}
@@ -403,23 +417,7 @@ func (q *Queue) recoverWithEnvLocked(ctx context.Context, projectID string, pl *
 	for i := range pl.Spec.Steps {
 		s := pl.Spec.Steps[i]
 		stepJSON, _ := json.Marshal(&s)
-		task := &proto.Task{
-			ProjectID: projectID,
-			ID:        MakeTaskID(runID, s.Name),
-			RunID:     runID,
-			StepName:  s.Name,
-			Step:      stepJSON,
-			Pipeline:  pipelineJSON,
-			WorkDir:   workDir,
-			OutputDir: outputDir,
-			CreatedAt: time.Now(),
-			Vars:      vars,
-			RunParams: runParams,
-			Env:       append([]string{}, envByStep[s.Name]...),
-
-			StorageURL:   q.storageURL,
-			StorageToken: q.storageToken,
-		}
+		task := q.newTask(in, &s, stepJSON, pipelineJSON)
 		sCopy := s
 		entry := &taskEntry{task: task, step: &sCopy, status: taskPending, maxAttempts: q.maxAttempts}
 		if rs, ok := recoveredByName[s.Name]; ok {
@@ -669,7 +667,7 @@ func (q *Queue) finalizeRunIfAllTerminalLocked(r *runEntry) {
 // finalizeRunLocked is the single point through which a run reaches a
 // terminal status — the consolidation of what used to be 4 independently
 // implemented termination sites (normal completion, Cancel, TTL expiry, and
-// RecoverWithEnv's all-terminal shortcut), each with its own DB write
+// Recover's all-terminal shortcut), each with its own DB write
 // mechanism (some retried, one synchronous and un-retried), q.runs removal
 // timing, event, and ReleaseRun/OnRunSuccess behavior. Uses
 // FinalizeStatusCAS rather than a plain UPDATE so a second finalize attempt

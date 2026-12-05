@@ -55,7 +55,6 @@ type Task struct {
 	StepName  string         `json:"step_name"`
 	Step      []byte         `json:"step"`     // pipeline.Step JSON
 	Pipeline  []byte         `json:"pipeline"` // pipeline.Pipeline JSON
-	WorkDir   string         `json:"work_dir"`
 	OutputDir string         `json:"output_dir"`
 	CreatedAt time.Time      `json:"created_at"`
 	Label     string         `json:"label"` // runtime label that should handle this task
@@ -64,6 +63,12 @@ type Task struct {
 	Vars      BuiltinVars    `json:"vars,omitempty"`
 	RunParams map[string]any `json:"run_params,omitempty"` // run-level params; override step-level YAML params
 	Env       []string       `json:"env,omitempty"`        // master-resolved execution env, may contain secrets
+
+	// SourceSnapshot is the storage key prefix of the run's template
+	// snapshot, which steps with source: local and a path run from. The
+	// server derives it from the run's template version; it is never in YAML.
+	// Empty for a run started from raw YAML.
+	SourceSnapshot string `json:"source_snapshot,omitempty"`
 
 	// Storage settings are master-owned and attached when the task is created.
 	// Workers must not independently choose artifact/source storage.

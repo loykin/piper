@@ -28,8 +28,6 @@ export interface PipelineDriverDraft {
   dockerCPUs: string
   dockerMemLimit: string
   dockerShmSize: string
-  dockerUser: string
-  dockerNetworkMode: string
   processEnv: string
   processGPUs: string
 }
@@ -111,8 +109,6 @@ export function defaultPipelineDriver(): PipelineDriverDraft {
     dockerCPUs: '',
     dockerMemLimit: '',
     dockerShmSize: '',
-    dockerUser: '',
-    dockerNetworkMode: '',
     processEnv: '',
     processGPUs: '',
   }
@@ -169,8 +165,6 @@ function parseDriver(value: unknown): PipelineDefaultsDraft {
     dockerCPUs: stringValue(docker.cpus),
     dockerMemLimit: stringValue(docker.mem_limit),
     dockerShmSize: stringValue(docker.shm_size),
-    dockerUser: stringValue(docker.user),
-    dockerNetworkMode: stringValue(docker.network_mode),
     processEnv: stringValue(process.env),
     processGPUs: stringValue(process.gpus),
     cpu: stringValue(resources.cpu),
@@ -375,8 +369,6 @@ function appendDriverYaml(
     cpus: driver.dockerCPUs.trim(),
     mem_limit: driver.dockerMemLimit.trim(),
     shm_size: driver.dockerShmSize.trim(),
-    user: driver.dockerUser.trim(),
-    network_mode: driver.dockerNetworkMode.trim(),
   }
   const process = {
     env: driver.processEnv.trim(),

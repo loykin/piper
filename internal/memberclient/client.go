@@ -1,5 +1,5 @@
 // Package memberclient defines the versioned request/response contract a
-// Home uses to reach a Member's Run execution surface, per fed.md §13.3.
+// Home uses to reach a Member's Run execution surface (docs/design/federation.md).
 // This package must not import pkg/pipeline/run (or any Member-owned
 // domain package) — run.Handler depends on Client, so a reverse dependency
 // would cycle. DTOs here are therefore standalone types, not aliases of
@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/loykin/piper/internal/logstore"
 	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/security"
 	"github.com/loykin/piper/pkg/statsstore"
@@ -56,8 +55,8 @@ type AuthContext struct {
 }
 
 // Client is the Home-to-Member contract for the Run execution domain — the
-// first vertical slice migrated off direct repository access (fed.md
-// §11.3: "Home never accesses a Member's execution repository directly").
+// first vertical slice migrated off direct repository access: the Home never
+// accesses a Member's execution repository directly (docs/design/federation.md).
 // The single-install Local Member implements this in-process
 // (internal/app's NewLocalMemberClient); remote Members implement it over
 // internal/membertunnel using the same request/response shapes.
@@ -87,7 +86,6 @@ type QueryLogsRequest struct {
 	RunID    string    `json:"run_id"`
 	StepName string    `json:"step_name"`
 	Cursor   string    `json:"cursor,omitempty"`
-	AfterID  int64     `json:"after_id,omitempty"`
 	Since    time.Time `json:"since,omitempty"`
 	Until    time.Time `json:"until,omitempty"`
 	Search   string    `json:"search,omitempty"`
@@ -95,8 +93,8 @@ type QueryLogsRequest struct {
 }
 
 type QueryLogsResponse struct {
-	Lines      []*logstore.Line `json:"lines"`
-	NextCursor string           `json:"next_cursor,omitempty"`
+	Lines      []statsstore.LogLine `json:"lines"`
+	NextCursor string               `json:"next_cursor,omitempty"`
 }
 
 type QueryMetricsRequest struct {
@@ -110,6 +108,6 @@ type QueryMetricsRequest struct {
 }
 
 type QueryMetricsResponse struct {
-	Points     []*logstore.Metric `json:"points"`
-	NextCursor string             `json:"next_cursor,omitempty"`
+	Points     []statsstore.MetricPoint `json:"points"`
+	NextCursor string                   `json:"next_cursor,omitempty"`
 }

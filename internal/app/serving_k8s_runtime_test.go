@@ -17,7 +17,7 @@ import (
 	"github.com/loykin/piper/pkg/serving"
 )
 
-// TestServingK8sDirectRuntimeLifecycle proves fed.md §13.6's Serving K8s
+// TestServingK8sDirectRuntimeLifecycle proves the Serving K8s
 // direct-runtime prerequisite: a ModelService deployed through the real
 // HTTP API on a Piper configured with Runtime.Type=k8s must be launched by
 // pkg/serving/dispatch/localdriver/k8s directly (no remote worker/tunnel

@@ -90,9 +90,7 @@ type memberProjectHandlers struct {
 // Idempotency-Key replay/conflict protection.
 func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup, viewerMgr *viewer.Manager, startRun func(context.Context, string, map[string]any, BuiltinVars, string) (string, error), startSweep func(context.Context, string, string, []map[string]any) ([]string, error)) memberProjectHandlers {
 	credential.NewHandler(p.credentials).RegisterRoutes(projectAPI)
-	if p.alerts != nil {
-		alerting.NewHandler(p.alerts).RegisterRoutes(projectAPI)
-	}
+	alerting.NewHandler(p.alerts).RegisterRoutes(projectAPI)
 
 	schedule.NewHandler(schedule.HandlerDeps{
 		Schedules: p.repos.Schedule,
@@ -133,11 +131,8 @@ func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup, viewerMgr
 	// execution REST API (§7). Registered here, not on its own group, so it
 	// gets the exact same Home relay / Local-Member-in-process treatment
 	// every other domain in this composition root gets — see this
-	// function's doc comment. Guarded like alerting above: nil when the
-	// embedding Repos didn't supply a NotebookExecution repository.
-	if p.notebookExecutions != nil {
-		execution.NewHandler(p.notebookExecutions, p.cfg.Auth.UserDirectory).RegisterRoutes(projectAPI)
-	}
+	// function's doc comment.
+	execution.NewHandler(p.notebookExecutions, p.cfg.Auth.UserDirectory).RegisterRoutes(projectAPI)
 	// docs/design/jupyter-mcp-execution.md Phase 2 — read-only MCP endpoint
 	// (§8). Registered the same way as the execution REST handler right
 	// above, so it gets the same Home relay / Local-Member-in-process

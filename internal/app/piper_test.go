@@ -18,7 +18,6 @@ import (
 	"github.com/gin-gonic/gin"
 	iagent "github.com/loykin/piper/internal/agent"
 	"github.com/loykin/piper/internal/logsink"
-	"github.com/loykin/piper/internal/logstore"
 	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/runlifecycle"
@@ -29,6 +28,7 @@ import (
 	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/schedule"
 	"github.com/loykin/piper/pkg/security"
+	"github.com/loykin/piper/pkg/statsstore"
 	"github.com/loykin/piper/pkg/storage"
 	"github.com/loykin/piper/pkg/template"
 )
@@ -120,7 +120,8 @@ func TestExternalStatsBackendReceivesRuntimeWritesThroughDurableIngress(t *testi
 	backendURL := strings.Replace(server.URL, "http://", "elasticsearch://", 1) + "/piper"
 	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Storage: StorageConfig{Disabled: true}, Runtime: RuntimeConfig{Type: RuntimeBaremetal}, Stats: StatsConfig{Spool: StatsSpoolConfig{MaxBytes: 1 << 20}, Logs: StatsBackendConfig{URL: backendURL, ManageRetention: false}, Metrics: StatsBackendConfig{ManageRetention: false}}})
 	secret := "ghp_abcdefghijklmnopqrstuvwxyz123456"
-	if err := p.logs.Append(context.Background(), []*logstore.Line{{ProjectID: "default", RunID: "run", StepName: "step", Ts: time.Now().UTC(), Stream: "stdout", Line: "token=" + secret}}); err != nil {
+	push := localLogPushClient{stats: p.stats}
+	if err := push.SendPush(iagent.MethodLogAppend, logsink.LogBatch{ProjectID: "default", RunID: "run", StepName: "step", Lines: []logsink.LogLine{{Ts: time.Now().UTC(), Stream: "stdout", Text: "token=" + secret}}}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -162,7 +163,7 @@ func TestStatsBackendMissingCredentialDegradesInsteadOfBlockingStartup(t *testin
 
 	// Statistics writes must still land locally instead of erroring —
 	// degraded means "not exported externally," not "broken."
-	if err := p.logs.Append(context.Background(), []*logstore.Line{
+	if err := p.stats.Logs.AppendLogs(context.Background(), []statsstore.LogLine{
 		{ProjectID: "default", RunID: "run", StepName: "step", Ts: time.Now().UTC(), Stream: "stdout", Line: "still works"},
 	}); err != nil {
 		t.Fatalf("log append should still succeed against the local fallback: %v", err)
@@ -247,7 +248,7 @@ func TestNewRequiresCredentialEncryptionKeyUnlessDevOptIn(t *testing.T) {
 }
 
 // TestNew_ResolvesRelativeOutputDirToAbsolute is a regression test for a real
-// bug found during local QA (fed.md §14): a relative output_dir (the
+// bug found during local QA: a relative output_dir (the
 // documented default, "./piper-data" — see config/piper.yaml) worked fine for
 // runtime.type: baremetal but broke runtime.type: docker, because the docker
 // driver bind-mounts OutputDir/.results into the container and Docker's
@@ -342,6 +343,22 @@ func TestHandlerRoutesUIRequestsToUIHandler(t *testing.T) {
 	}
 }
 
+func TestLocalLogPushRedactsBeforeTheDatabaseBackend(t *testing.T) {
+	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
+	ctx := context.Background()
+	push := localLogPushClient{stats: p.stats}
+	if err := push.SendPush(iagent.MethodLogAppend, logsink.LogBatch{ProjectID: project.DefaultID, RunID: "run", StepName: "step", Lines: []logsink.LogLine{{Ts: time.Now().UTC(), Stream: "stdout", Text: "token=supersecret"}}}); err != nil {
+		t.Fatal(err)
+	}
+	page, err := p.stats.Logs.QueryLogs(ctx, statsstore.LogQuery{ProjectID: project.DefaultID, RunID: "run", StepName: "step"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Lines) != 1 || page.Lines[0].Line != "token=[REDACTED]" {
+		t.Fatalf("lines = %+v, want one line token=[REDACTED]", page.Lines)
+	}
+}
+
 func TestHandlerParsesMetricsFromIngestedLogs(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	const projectID = "project-a"
@@ -359,7 +376,7 @@ func TestHandlerParsesMetricsFromIngestedLogs(t *testing.T) {
 	}
 	events, unsubscribe := p.events.Subscribe()
 	defer unsubscribe()
-	push := localLogPushClient{store: p.logs, metrics: p.metrics, events: p.events}
+	push := localLogPushClient{stats: p.stats, events: p.events}
 	batch := logsink.LogBatch{ProjectID: projectID, RunID: "run-metric", StepName: "train", Lines: []logsink.LogLine{{Ts: time.Date(2026, 5, 29, 10, 0, 0, 0, time.UTC), Stream: "stdout", Text: "PIPER_METRIC loss=0.312"}}}
 	if err := push.SendPush(iagent.MethodLogAppend, batch); err != nil {
 		t.Fatal(err)
@@ -380,7 +397,7 @@ func TestHandlerParsesMetricsFromIngestedLogs(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("metrics status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
-	var metrics []logstore.Metric
+	var metrics []statsstore.MetricPoint
 	if err := json.NewDecoder(rec.Body).Decode(&metrics); err != nil {
 		t.Fatal(err)
 	}
@@ -477,8 +494,7 @@ func TestHandlerExposesArtifactStoreSettings(t *testing.T) {
 // unreachable the moment a restart picked up the new one, with no warning.
 // Changing the backend now requires editing the server config's storage: block.
 func TestStorageSettingsWriteRouteRemoved(t *testing.T) {
-	outputDir := t.TempDir()
-	p := newTestPiper(t, Config{OutputDir: outputDir})
+	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	router := p.Handler(nil)
 
 	req := httptest.NewRequest(http.MethodPut, "/api/system/storage/settings", strings.NewReader(`{"disabled":true,"url":"s3://bucket?endpoint=http://localhost:9000","token":"secret"}`))
@@ -487,12 +503,6 @@ func TestStorageSettingsWriteRouteRemoved(t *testing.T) {
 	router.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("PUT /api/storage/settings status = %d, want 404 (route must not exist): %s", rec.Code, rec.Body.String())
-	}
-
-	// The rejected request must not have written storage.yaml as a
-	// side effect through some other path.
-	if _, err := os.Stat(filepath.Join(outputDir, "storage.yaml")); !os.IsNotExist(err) {
-		t.Fatalf("storage.yaml should not exist after a rejected PUT, stat err = %v", err)
 	}
 }
 
@@ -524,21 +534,6 @@ func TestStorageSettingsGetIsReadOnlyDiagnostic(t *testing.T) {
 	}
 	if out.Effective.Status == "" {
 		t.Fatal("effective.status is empty, want the runtime's current artifact-store status")
-	}
-}
-
-// Adversarial QA 2026-11-18 F14: the server config's storage: block is the
-// only storage configuration. A leftover <data_dir>/storage.yaml from the
-// removed live-edit path stops startup instead of silently switching (or
-// silently ignoring) the artifact backend.
-func TestLegacyStorageFileRefusesStartup(t *testing.T) {
-	outputDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(outputDir, "storage.yaml"), []byte("storage:\n  disabled: true\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	_, err := New(Config{OutputDir: outputDir, Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
-	if err == nil || !strings.Contains(err.Error(), "storage.yaml is no longer read") {
-		t.Fatalf("New() error = %v, want the legacy storage.yaml refusal", err)
 	}
 }
 
@@ -1496,30 +1491,30 @@ func TestCleanupStatsUsesIndependentRetentionWindows(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := time.Now().UTC().Add(-48 * time.Hour)
-	if err := p.logs.Append(ctx, []*logstore.Line{{ProjectID: projectID, RunID: "gone", StepName: "step", Ts: old, Stream: "stdout", Line: "expired log"}}); err != nil {
+	if err := p.stats.Logs.AppendLogs(ctx, []statsstore.LogLine{{ProjectID: projectID, RunID: "gone", StepName: "step", Ts: old, Stream: "stdout", Line: "expired log"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.metrics.AppendMetrics(ctx, []*logstore.Metric{{ProjectID: projectID, RunID: "gone", StepName: "step", Key: "kept", Value: 1, Ts: old}}); err != nil {
+	if err := p.stats.Metrics.AppendMetrics(ctx, []statsstore.MetricPoint{{ProjectID: projectID, RunID: "gone", StepName: "step", Key: "kept", Value: 1, Ts: old}}); err != nil {
 		t.Fatal(err)
 	}
 
 	p.cleanupStats(ctx)
-	logs, err := p.logs.Query(projectID, "gone", "step", 0)
-	if err != nil || len(logs) != 0 {
+	logs, err := p.stats.Logs.QueryLogs(ctx, statsstore.LogQuery{ProjectID: projectID, RunID: "gone", StepName: "step"})
+	if err != nil || len(logs.Lines) != 0 {
 		t.Fatalf("expired logs remain: logs=%#v err=%v", logs, err)
 	}
-	metrics, err := p.metrics.QueryMetrics(projectID, "gone", "step")
-	if err != nil || len(metrics) != 1 {
+	metrics, err := p.stats.Metrics.QueryMetrics(ctx, statsstore.MetricQuery{ProjectID: projectID, RunID: "gone", StepName: "step"})
+	if err != nil || len(metrics.Points) != 1 {
 		t.Fatalf("metric with longer retention was removed: metrics=%#v err=%v", metrics, err)
 	}
 
 	p.cfg.Stats.Logs.ManageRetention = false
-	if err := p.logs.Append(ctx, []*logstore.Line{{ProjectID: projectID, RunID: "gone", StepName: "step", Ts: old, Stream: "stdout", Line: "externally managed"}}); err != nil {
+	if err := p.stats.Logs.AppendLogs(ctx, []statsstore.LogLine{{ProjectID: projectID, RunID: "gone", StepName: "step", Ts: old, Stream: "stdout", Line: "externally managed"}}); err != nil {
 		t.Fatal(err)
 	}
 	p.cleanupStats(ctx)
-	logs, err = p.logs.Query(projectID, "gone", "step", 0)
-	if err != nil || len(logs) != 1 {
+	logs, err = p.stats.Logs.QueryLogs(ctx, statsstore.LogQuery{ProjectID: projectID, RunID: "gone", StepName: "step"})
+	if err != nil || len(logs.Lines) != 1 {
 		t.Fatalf("externally managed logs were swept: logs=%#v err=%v", logs, err)
 	}
 }
@@ -1533,7 +1528,7 @@ func TestLocalMemberLogCursorPaginationHasNoGapsOrDuplicates(t *testing.T) {
 	}
 	base := time.Now().UTC().Add(-time.Minute)
 	for i := 0; i < 3; i++ {
-		if err := p.logs.Append(ctx, []*logstore.Line{{ProjectID: project.DefaultID, RunID: "cursor-run", StepName: "step", Ts: base.Add(time.Duration(i) * time.Second), Stream: "stdout", Line: fmt.Sprintf("line-%d", i)}}); err != nil {
+		if err := p.stats.Logs.AppendLogs(ctx, []statsstore.LogLine{{ProjectID: project.DefaultID, RunID: "cursor-run", StepName: "step", Ts: base.Add(time.Duration(i) * time.Second), Stream: "stdout", Line: fmt.Sprintf("line-%d", i)}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1564,10 +1559,10 @@ func TestProjectDeletePurgesOwnedStatsBeforeMetadata(t *testing.T) {
 	if err := p.repos.Project.Create(ctx, &project.Project{ID: projectID, Name: projectID}); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.logs.Append(ctx, []*logstore.Line{{ProjectID: projectID, RunID: "deleted", StepName: "step", Ts: time.Now(), Stream: "stdout", Line: "log"}}); err != nil {
+	if err := p.stats.Logs.AppendLogs(ctx, []statsstore.LogLine{{ProjectID: projectID, RunID: "deleted", StepName: "step", Ts: time.Now(), Stream: "stdout", Line: "log"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.metrics.AppendMetrics(ctx, []*logstore.Metric{{ProjectID: projectID, RunID: "deleted", StepName: "step", Key: "loss", Value: 1, Ts: time.Now()}}); err != nil {
+	if err := p.stats.Metrics.AppendMetrics(ctx, []statsstore.MetricPoint{{ProjectID: projectID, RunID: "deleted", StepName: "step", Key: "loss", Value: 1, Ts: time.Now()}}); err != nil {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
@@ -1575,9 +1570,9 @@ func TestProjectDeletePurgesOwnedStatsBeforeMetadata(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("delete status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	logs, logErr := p.logs.Query(projectID, "deleted", "step", 0)
-	metrics, metricErr := p.metrics.QueryMetrics(projectID, "deleted", "step")
-	if logErr != nil || metricErr != nil || len(logs) != 0 || len(metrics) != 0 {
+	logs, logErr := p.stats.Logs.QueryLogs(ctx, statsstore.LogQuery{ProjectID: projectID, RunID: "deleted", StepName: "step"})
+	metrics, metricErr := p.stats.Metrics.QueryMetrics(ctx, statsstore.MetricQuery{ProjectID: projectID, RunID: "deleted", StepName: "step"})
+	if logErr != nil || metricErr != nil || len(logs.Lines) != 0 || len(metrics.Points) != 0 {
 		t.Fatalf("logs=%+v metrics=%+v logErr=%v metricErr=%v", logs, metrics, logErr, metricErr)
 	}
 }

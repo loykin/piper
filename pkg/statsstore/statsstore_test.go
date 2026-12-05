@@ -41,16 +41,19 @@ func (b *metricPurgeBackend) PurgeProjectMetrics(_ context.Context, projectID st
 }
 
 func TestCursorRoundTripAndValidation(t *testing.T) {
-	cursor := CursorFromID(42)
+	query := LogQuery{ProjectID: "p", RunID: "r", StepName: "s"}
+	cursor := CursorForLogQuery(42, query)
 	if cursor == "" || cursor == "42" {
 		t.Fatalf("cursor is not opaque: %q", cursor)
 	}
-	id, err := IDFromCursor(cursor)
+	id, err := LogIDFromCursor(cursor, query)
 	if err != nil || id != 42 {
 		t.Fatalf("round trip = %d, %v", id, err)
 	}
-	if _, err := IDFromCursor("not-a-cursor"); !errors.Is(err, ErrInvalidCursor) {
-		t.Fatalf("invalid cursor error = %v", err)
+	for _, bad := range []string{"not-a-cursor", "42"} {
+		if _, err := LogIDFromCursor(bad, query); !errors.Is(err, ErrInvalidCursor) {
+			t.Fatalf("cursor %q error = %v, want ErrInvalidCursor", bad, err)
+		}
 	}
 }
 

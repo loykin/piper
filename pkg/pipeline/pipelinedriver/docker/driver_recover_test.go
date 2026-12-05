@@ -20,7 +20,7 @@ func (c *recoverListDockerClient) ContainerList(_ context.Context, _ dockerclien
 	return dockerclient.ContainerListResult{Items: c.items}, nil
 }
 
-// TestDockerDriverRecoverReattachesRunningContainer freezes fed.md 13.1's
+// TestDockerDriverRecoverReattachesRunningContainer freezes the driver contract's
 // "recovery after restart" behavior for docker: a fresh Driver instance
 // re-attaches to a still-running container discovered via its piper.*
 // labels, matching the k8s equivalent

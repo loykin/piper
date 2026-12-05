@@ -70,18 +70,6 @@ export async function rerunRun(projectId: string, id: string): Promise<{ run_id:
   return projectApi(projectId).post<{ run_id: string }>(`/runs/${encodeURIComponent(id)}/rerun`)
 }
 
-export async function getRunLogs(
-  projectId: string,
-  runID: string,
-  step: string,
-  afterID?: number,
-): Promise<LogLine[]> {
-  const params = afterID != null ? `?after_id=${afterID}` : ''
-  return projectApi(projectId).getList<LogLine>(
-    `/runs/${encodeURIComponent(runID)}/steps/${encodeURIComponent(step)}/logs${params}`,
-  )
-}
-
 export interface RunLogPageOptions {
   cursor?: string
   limit?: number

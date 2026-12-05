@@ -47,7 +47,7 @@ func newSQLiteQueueFixture(t *testing.T, runID string) (*Queue, *store.Repos) {
 	return q, repos
 }
 
-// TestQueueCompleteFinalizesRunAgainstRealSQLite freezes fed.md 13.1's
+// TestQueueCompleteFinalizesRunAgainstRealSQLite freezes the driver contract's
 // "Start and terminal completion" behavior end-to-end against a real
 // repository: proves the real FinalizeStatusCAS UPDATE actually fires from
 // Queue's real call site, not just in an isolated repotest-suite assertion.
@@ -87,7 +87,7 @@ func TestQueueCompleteFinalizesRunAgainstRealSQLite(t *testing.T) {
 	}
 }
 
-// TestQueueCancelAgainstRealSQLite freezes fed.md 13.1's "cancel while
+// TestQueueCancelAgainstRealSQLite freezes the driver contract's "cancel while
 // running" behavior against a real repository, mirroring
 // TestCancelRemovesQueuedRunAndMarksStepsCanceled's fake-backed scenario.
 func TestQueueCancelAgainstRealSQLite(t *testing.T) {
@@ -139,7 +139,7 @@ func TestQueueCancelAgainstRealSQLite(t *testing.T) {
 	}
 }
 
-// TestQueueDuplicateStaleFutureResultAgainstRealSQLite freezes fed.md 13.1's
+// TestQueueDuplicateStaleFutureResultAgainstRealSQLite freezes the driver contract's
 // "duplicate, stale, and future result rejection" behavior against a real
 // repository — the core CAS-integration gap: proves the real
 // UpsertCAS/FinalizeStatusCAS SQL guards reject a stale/future attempt and

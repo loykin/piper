@@ -243,7 +243,7 @@ func (c *captureDockerClient) ContainerStop(_ context.Context, id string, _ dock
 	return dockerclient.ContainerStopResult{}, nil
 }
 
-// TestDockerDriverStartWaitSucceedsAndCleansUpContainer freezes fed.md 13.1's
+// TestDockerDriverStartWaitSucceedsAndCleansUpContainer freezes the driver contract's
 // "Start and terminal completion" behavior on the pure success path
 // (StatusCode==0), which TestDockerDriverWaitErrorCleansRuntimeState does not
 // cover — that test only exercises the transport-error branch.

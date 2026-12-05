@@ -60,7 +60,7 @@ func requireBinary(t *testing.T) string {
 // the config file — the piper instance ended up with empty S3 credentials
 // and silently skipped all artifact uploads. There is no longer a separate
 // `piper worker` subprocess (direct-runtime execution now happens in-process
-// inside `piper server` — see fed.md §13.2-§13.8), so this exercises the
+// inside `piper server` — see docs/architecture/execution-model.md), so this exercises the
 // same ordering hazard against `piper server` itself: it's the only process
 // left whose config load order this bug class could still regress in.
 //

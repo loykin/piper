@@ -1,6 +1,6 @@
 # Piper Architecture — Data Ownership and Processing Flow
 
-> Status: Proposed target (2026-12-05). §1–§3 describe the **target** structure, not today's code; statements about the current code are labeled **Today**. §4 lists the gaps. The document becomes the accepted architecture once the decisions in §7 are made; until then, accepted ADRs in [`decisions/`](../decisions/) win where they differ.
+> Status: Accepted (2026-12-05). §1–§3 describe the **target** structure; where today's code still differs, the statement is labeled **Today**. §4 lists the gaps and §8 the order that closes them. The decisions behind the target are in §7; accepted ADRs in [`decisions/`](../decisions/) win where they differ.
 
 This document defines **who owns Piper's data, what it is named, and who moves it where**. Which component owns which state and contract **today**, and where two writers share state, is mapped in [components.md](components.md).
 It has one goal: remove bug potential and inconsistency through structure. Adding missing structure and removing bolted-on complexity are two sides of that goal.
@@ -15,7 +15,7 @@ Code that changes a rule below should change this document in the same PR. The a
 | P2 | **Reference across consistency boundaries by ID only, and hand off between stages with immutable values.** A later stage never re-interprets the live state of an earlier one. | Vernon, *Effective Aggregate Design*: reference other aggregates by identity; invariants hold only inside the boundary |
 | P3 | **A workload receives access to its own project only.** Credentials that open the whole installation never leave the server. | Kubeflow (runs in the user's namespace, per-namespace credentials), SageMaker (per-job execution role) |
 | P4 | **Each rule lives in one place.** The same decision (address translation, name generation, state rules) is never made in two places. One deep module with a small interface owns it. | Ousterhout, *A Philosophy of Software Design*: deep modules, information hiding |
-| P5 | **Make the bad case impossible instead of defending against it.** No unused features, legacy-compat paths, after-the-fact sweeps, rollbacks, or status restoration. Piper is pre-release, so there is nothing to stay compatible with. | Ousterhout: "define errors out of existence"; YAGNI |
+| P5 | **Make the bad case impossible instead of defending against it.** No unused features, legacy-compat paths, after-the-fact sweeps, rollbacks, or status restoration. Piper is pre-release, so there is nothing to stay compatible with ([ADR 0008](../decisions/0008-no-pre-release-compatibility.md)). A wrong structure is replaced at its owner, and the old path is removed in the same change. No layering on top of it: no wrappers, fallbacks, dual reads or guards around a wrong structure. | Ousterhout: "define errors out of existence"; YAGNI |
 | P6 | **Server logic lives in `internal/`; the root package is the only public API.** No `pkg/` that looks public while depending on `internal/`. | go.dev "Organizing a Go module": server logic in `internal`, binaries in `cmd/` |
 
 ## 2. Data model — who owns what
@@ -73,9 +73,10 @@ Target. **Today:** docker and k8s workloads get the `file://` → `/store` rewri
 
 - Target: one function (`planAccess(workload, runtime)`) produces this whole table. It replaces the `file://` → `/store` translation copied in three places today (`internal/pipelinedispatch/docker.go`, `internal/k8sruntime/pipeline/runtime.go`, `pkg/serving/dispatch/localdriver/k8s/driver.go`).
 - Target: `runtime.workload_url` and `runtime.docker.workload_url` merge into one key. **Today** they are two keys.
-- Target project token: `HMAC(server key, install, project)`. Stateless, no config key. Even with an s3 backend, workloads go through `/store`; raw access keys never leave the server.
+- Target project token: `HMAC(server key, project)`. Stateless, no config key. Even with an s3 backend, workloads go through `/store`; raw access keys never leave the server.
 - Target: the `/metrics` scrape token is separate from the storage token.
 - A workload's own credentials, requested by its owner through `options.env` (`valueFrom`), are still delivered as env.
+- **Remote Member.** The table applies per installation. A workload of a project owned by a remote Member runs on that Member's runtime, and its storage address is that Member's own `/store` with a project token derived from that Member's server key ([ADR 0006](../decisions/0006-federate-installations-for-several-runtimes.md), [design/federation.md](../design/federation.md#workloads-on-a-member)). **Today** a Member serves no HTTP, so it has no `/store` (§8 step 5).
 
 ### 3.2 No external locations
 Target: workload inputs accept only the names in §2. Paths that accept raw locations (`file://`, `s3://bucket/key`, arbitrary `http(s)://`) in user specs are removed (§4 R2).
@@ -84,13 +85,15 @@ External models and data come in as uploads (`projects/<p>/uploads/…`) first. 
 **Today:** serving `from_uri`, step `source: s3`/`http`, and the step field `run.snapshot_prefix` (`pkg/pipeline/spec.go`, written by the template endpoints) are all accepted user YAML.
 
 ### 3.3 Trust boundary per runtime
-Target. **Today** none of the three runtimes isolates projects (A1, A2), the baremetal limit is not yet stated in the docs or the startup log, and docker serving can mount a user-supplied path (R2).
+Target. **Today** none of the three runtimes isolates projects (A1, A2), the baremetal limit is stated in the README but not yet in the startup log, and docker serving can mount a user-supplied path (R2).
 
 | Runtime | Cross-project isolation |
 |---|---|
 | baremetal | **None.** Every workload runs as the same OS user as the server. Meant for a single team; stated in the docs and the startup log |
 | docker | Container + project token + server-chosen mounts only |
 | k8s | Namespace + project token + Secret |
+
+The guarantee is that a workload reaches only its own project's data; it is not hostile multi-tenant isolation ([ADR 0007](../decisions/0007-projects-isolate-workload-data.md)). On a federated installation each Member applies the row for its own runtime; the Home runs no workloads for projects it does not own.
 
 ## 4. Gap against current code
 
@@ -103,17 +106,17 @@ Target. **Today** none of the three runtimes isolates projects (A1, A2), the bar
 | A4 | One `planAccess` (§3.1) | Address translation copied three times; serving input resolved differently per runtime |
 | A5 | Check the artifact exists before deploy | With the built-in `LocalStore`, a wrong name fails with an unrelated error (a Docker bind-mount error, a failing process, or a later k8s init-container failure) instead of "not found" (code). With a remote store on baremetal/docker, staging already fails with "no objects found at prefix" |
 | A6 | Notebook Stop keeps `failed` and its reason (same rule as serving) | Only notebook overwrites `failed` with `stopping` (code) |
+| A7 | Artifact download checks that the run belongs to the project | `GET /api/projects/<p>/runs/<run>/artifacts/…` serves another project's artifact by run id: `pkg/pipeline/run/handler.go` `downloadArtifact` → `localMemberClient.ServeArtifact` (no `requireRun`, unlike `ListArtifacts`) → `piperArtifacts.ServeDownload` (`internal/app/serve.go`) reads key `runID/step/rest` with no run→project check; the Member router's artifact route does the same (code) |
+| A8 | Proxies stop forwarding Piper credentials to workloads | The access cookie has path `/` (`pkg/auth/handler.go`, `setTokenCookies`), and the notebook, serving and viewer proxies and the federation stream relay pass the request through with `Cookie` and `Authorization` intact; `tunnelproxy.SetForwardedHeaders` (`internal/tunnelproxy/request.go`) strips only `Origin`. A workload can capture the user's Piper token (code) |
 
 ### 4.2 Remove (R) — bolted-on complexity that conflicts with the principles
+Federation stays ([ADR 0006](../decisions/0006-federate-installations-for-several-runtimes.md)); its gaps are in [design/federation.md](../design/federation.md#gaps-against-the-target).
+
 | ID | Target | Size | Why remove |
 |---|---|---|---|
-| R1 | Federation (Home/Member): `membertunnel`, `tunnelproxy`, `projectclient`, `memberclient`, `pkg/federation`, `memberclient_local.go`, related DB tables | ~4,500 lines incl. tests (~3,000 without) | Experimental per the README, yet it wraps every project request path. Its design doc (`fed.md`) is cited throughout the code but is not in the repository. P5 |
 | R2 | Raw location inputs: serving `from_uri` (`file://`, `s3://`, `http(s)://`), step `source: s3`/`http`, the YAML field `snapshot_prefix` | — | `file://` on docker read the server's secrets (live). On baremetal/docker, `s3://` ignores the bucket and reads from the configured store (live); on k8s the raw URI is passed to the container as `PIPER_MODEL_DIR` unchanged. `snapshot_prefix` exposes an internal value in the user schema, so any prefix can be used as a source (code). P1, P3 |
 | R3 | Storage-change detection stamps (`storage_backend`, the `storage_backend_mismatch` error code) | ~108 references + ~80-line identity computation (`storageIdentity` in `internal/app/settings.go`) | Adds a special error to every read path for the case where an admin swaps storage. Replace with a rule: "changing `storage.url` means old artifacts are gone (404)". P5 |
 | R4 | After-the-fact cleanup, rollback, restoration: orphan artifact sweep (`cleanupOrphanArtifacts`), snapshot-delete rollback on failed template submit, status restore on failed serving and notebook Stop | — | With ownership in the key (A1), deleting a project or run removes everything in one step. Rollback becomes unnecessary once write order is fixed. P5. The Stop restores are enforced by tests today (`TestManagerStopRestoresObservedStateOnDriverFailure`, `TestManager_Stop_DriverFailureRestoresObservedStatus`); removing them means changing those tests and the playbooks in the same PR |
-| R5 | Legacy-compat paths: `manifestmigrate` CLI (cleans worker-era `placement.worker`), the "legacy repository" layer in `internal/logstore` (doubling `pkg/statsstore`), the agent `--task` argv fallback (all three drivers already use `--task-file`), the numeric log-stream cursor (`after_id` / numeric `Last-Event-ID` in `pkg/pipeline/run/handler.go`), the `OnSuccess` alias, the unused `ctx` in `HandlerContext` | — | Pre-release; nothing to stay compatible with. P5. The `storage.yaml` startup refusal is not in this list: [ADR 0005](../decisions/0005-storage-configured-in-one-place.md) decided it, and removing it needs a superseding ADR |
-| R6 | Untested storage backends `gs://`, `azblob://` (gocloud) | — | No users and no tests. Keep s3, file and the built-in store. P5 |
-| R7 | Accepted-but-ignored manifest fields: `driver.docker.volumes`, `read_only`, `user`, `tmpfs`, `network_mode` are honored only by the docker notebook driver and ignored for pipeline steps and serving | — | A hidden rule. P5 |
 | R8 | `pkg/` that looks public (imports `internal/` from 52 files) | — | The root package is declared the only public API, so move `pkg/` under `internal/`. P6 |
 
 ### 4.3 Keep (K) — already consistent with the principles
@@ -142,25 +145,30 @@ Not adopted: Kubeflow's split into many components (Piper is one binary), SageMa
 - Per-object ACLs, signed or expiring tokens (project scope is enough).
 - Legacy key or config compatibility, automatic migration (an old `data_dir` starts fresh).
 - After-the-fact sweeps, rollback or status-restore code.
+- Live cross-project reads. Sharing is an explicit copy into the target project's `projects/<p>/uploads/…` ([ADR 0007](../decisions/0007-projects-isolate-workload-data.md)).
 
-## 7. Open decisions
-| # | Question | Proposal |
-|---|---|---|
-| D1 | Remove federation now (R1)? | Yes. If needed later, redesign it on P1–P3 and put the design doc in the repo first |
-| D2 | Guarantee cross-project isolation on docker/k8s in 0.0.1? | Yes (A1, A2). State that baremetal does not |
-| D3 | Proxy workload traffic through `/store` with an s3 backend? | Yes. If large artifacts become a problem, change it inside `planAccess` |
-| D4 | What happens to an old `data_dir`? | No compatibility. Start fresh, with no check code either (R5). The `storage.yaml` refusal stays unless an ADR supersedes ADR 0005 |
+## 7. Decisions
+Decided 2026-12-05.
+
+| # | Question | Decision | ADR |
+|---|---|---|---|
+| D1 | Remove federation? | No. Keep it: several runtimes are operated by federating installations | [0006](../decisions/0006-federate-installations-for-several-runtimes.md) |
+| D2 | Guarantee cross-project isolation of workload data on docker/k8s? | Yes (A1, A2): a workload reaches only its own project's data; not hostile multi-tenant isolation. Baremetal has none, stated in the docs and the startup log | [0007](../decisions/0007-projects-isolate-workload-data.md) |
+| D3 | Route workload storage traffic through `/store` with an s3 backend? | Yes. Raw storage credentials never leave the server; large-artifact performance is changed inside `planAccess` | [0007](../decisions/0007-projects-isolate-workload-data.md) |
+| D4 | What happens to an old `data_dir` and stored specs? | No compatibility: no migration, no detection code; start fresh. This includes the old `storage.yaml` refusal, which is removed | [0008](../decisions/0008-no-pre-release-compatibility.md), [0009](../decisions/0009-remove-the-legacy-storage-yaml-refusal.md) |
 
 ## 8. Order
 Each step is its own PR and lands with its checks from §9. Removal comes first so the additions touch less code.
 
-1. **Remove**: R1 (D1), R5, R6, R7. Mostly deletions with no behavior change.
-2. **Drop raw locations**: R2. Serving takes run artifacts and uploads only; sources are `git` and `local` only.
-3. **Owned names**: A1 + required `projectID` on repositories + R3, R4 (made unnecessary once ownership is in the key).
-4. **Access path**: A4 (`planAccess`) + A2 (project token, file delivery).
-5. **Hand-offs**: A3, A5, A6.
-6. **Packages**: R8 (one mechanical move PR).
-7. **Boundary e2e**: notebook → template → run → serve → same model after Restart, on all three runtimes (CI).
+1. **Remove**: done.
+2. **Stop forwarding Piper credentials to workloads** (A8): the notebook, serving and viewer proxies and the federation stream relay drop Piper's auth cookie and `Authorization`. Owner: `internal/tunnelproxy`.
+3. **Drop raw locations**: R2. Serving takes run artifacts and uploads only; sources are `git` and `local` only.
+4. **Owned names**: A1 + required `projectID` on repositories and on run calls (closes A7) + R3, R4 + remote project lifecycle: project delete and owner change reach the owning Member.
+5. **Access path**: A4 (`planAccess`) + A2 (project token, file delivery) + D3 (`/store` for every backend) + a workload-only listener on Members (`/store`, `/metrics` with its own scrape token, `/health`).
+6. **Federation trust and transport**: enrollment hardening, bounded frame queues, `/events` for remote projects, MCP on the streaming relay ([design/federation.md](../design/federation.md#gaps-against-the-target)).
+7. **Hand-offs**: A3, A5, A6.
+8. **Packages**: R8 (one mechanical move PR).
+9. **Boundary e2e** on all three runtimes plus a Home+Member topology: notebook → template → run → serve → same model after Restart; another project's ids → 404/403, also through the Home; project delete removes the project's rows and objects, also on its Member (CI).
 
 ## 9. Keeping this document true
 
@@ -177,15 +185,17 @@ Current facts that a check will have to change:
 | P2 services use the pinned run | Boundary e2e: deploy → a new run succeeds → Restart → same run ID |
 | P3 workload scope | Test: project A's token on `projects/B/…` GET/PUT → 403. Docker e2e: no token in the step's argv |
 | P3 no raw locations | Manifest schema test: `from_uri`, `source: s3`, `snapshot_prefix` are rejected as unknown fields |
+| P3 no Piper credentials upstream | Proxy test: a request through the notebook, serving or viewer proxy, locally and over the stream relay, reaches the upstream without Piper's auth cookie or `Authorization` |
+| P1 project scoping across federation | Home+Member e2e: another project's ids through the Home → 404, including run artifact download |
 | P4 address translation in one place | Lint: no `"/store"` assembly outside `planAccess` |
 | P5 no legacy paths or sweeps | Change checklist item 4 below |
 | P6 package direction | Lint (depguard): no `pkg/` directory; domain packages do not import runtime drivers |
 
 Change checklist (answer in the backend PR description; a process step, not enforced by a template):
 1. Does this add data? → What is its owning parent and name (§2.1)?
-2. Does this pass anything new to a workload? → Which cell of the §3.1 table, and does it go through `planAccess`?
+2. Does this pass anything new to a workload? → Which cell of the §3.1 table, and does it go through `planAccess`? Does it hold for a workload on a remote Member?
 3. Does this hand a value from one stage to another? → Is it immutable, and when is it resolved (§2.2)?
-4. Does this add defensive code (fallback, rollback, sweep, compat branch)? → Why can't the case be removed by structure instead?
+4. Does this add defensive code (fallback, rollback, sweep, compat branch)? → Why can't the case be removed by structure instead? Does it replace the wrong structure at its owner and remove the old path in the same change (P5)?
 5. Does a table in this document change? → Update the document in the same PR.
 
 ## 10. References

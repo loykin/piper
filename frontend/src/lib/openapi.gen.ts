@@ -1189,8 +1189,6 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @deprecated */
-                    after_id?: number;
                     /** @description Opaque cursor returned by X-Next-Cursor. */
                     cursor?: string;
                     limit?: number;
@@ -1242,8 +1240,8 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Resume after this log ID when Last-Event-ID is not present. */
-                    after_id?: number;
+                    /** @description Opaque resume cursor (the id of the last frame received), used when Last-Event-ID is not present. */
+                    cursor?: string;
                 };
                 header?: {
                     /** @description Opaque SSE resume cursor sent automatically by EventSource. */
@@ -4981,7 +4979,7 @@ export interface components {
         Credential: {
             name?: string;
             /** @enum {string} */
-            kind?: "generic" | "git" | "s3" | "gcs" | "azure" | "slack" | "webhook" | "mlflow";
+            kind?: "generic" | "git" | "s3" | "slack" | "webhook" | "mlflow";
             endpoint?: string;
             keys?: string[];
             disabled?: boolean;
@@ -4999,7 +4997,7 @@ export interface components {
         CreateCredentialRequest: {
             name: string;
             /** @enum {string} */
-            kind: "generic" | "git" | "s3" | "gcs" | "azure" | "slack" | "webhook" | "mlflow";
+            kind: "generic" | "git" | "s3" | "slack" | "webhook" | "mlflow";
             endpoint?: string;
             data: {
                 [key: string]: string;

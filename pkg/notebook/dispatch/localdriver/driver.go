@@ -1,6 +1,6 @@
 // Package localdriver implements notebook.Driver directly in-process for
 // docker and baremetal (process) runtimes — no remote runtime/tunnel
-// involved, mirroring fed.md §13.2's Pipeline direct-runtime treatment.
+// involved, mirroring the Pipeline direct-runtime treatment (docs/architecture/execution-model.md).
 //
 // K8s is implemented by the sibling localdriver/k8s package at the higher
 // notebook.Driver boundary because StatefulSet/PVC lifecycle does not fit
@@ -401,7 +401,7 @@ func (d *Driver) Stop(_ context.Context, nb *notebook.NotebookServer) error {
 // Recover reattaches to notebooks that survived a process restart. Call
 // once at startup (the remote-runtime path never had an in-process
 // equivalent to wire since it's the same concern as any driver's Recover —
-// see fed.md §13.1's already-frozen Recover contract for pipeline drivers).
+// see the Recover contract for pipeline drivers in docs/playbooks/backend/runtime-drivers.md).
 func (d *Driver) Recover(ctx context.Context) error {
 	recoverable, ok := d.driver.(notebookdriver.Recoverable)
 	if !ok {

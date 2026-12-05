@@ -191,7 +191,7 @@ func TestDriverRejectsUnsafeTTL(t *testing.T) {
 
 // TestK8sDriverCancelDuringStartDeletesJustCreatedJob mirrors worker.go
 // dispatch's canceledMidStart sequence (Start followed immediately by Stop)
-// and freezes fed.md 13.1's "cancel during start" behavior.
+// and freezes the driver contract's "cancel during start" behavior.
 func TestK8sDriverCancelDuringStartDeletesJustCreatedJob(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	drv, err := New(Config{
@@ -231,7 +231,7 @@ func TestK8sDriverCancelDuringStartDeletesJustCreatedJob(t *testing.T) {
 
 // TestK8sDriverCancelWhileRunningForgetsHandleBeforeStopCanActOnIt mirrors
 // worker.go's cancelRun (cancel the shared ctx, then Stop the handle) and
-// freezes fed.md 13.1's "cancel while running" behavior — including a
+// freezes the driver contract's "cancel while running" behavior — including a
 // currently-real divergence from docker, not an idealized one: k8s's own
 // Wait already calls forget() (clearing waiters/taskToKey/namespaceByKey) on
 // its ctx-cancel branch. Because Stop() looks up the Job's namespace from

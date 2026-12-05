@@ -96,7 +96,7 @@ func validateIntegrations(c IntegrationsConfig) error {
 	return nil
 }
 
-// validateDeployment validates deployment.mode (fed.md §13.5). runtime.type
+// validateDeployment validates deployment.mode (docs/design/federation.md). runtime.type
 // is validated unconditionally by validateRuntime (called before this), so
 // member mode's runtime requirement doesn't need to be re-checked here.
 func validateDeployment(c RootConfig) error {

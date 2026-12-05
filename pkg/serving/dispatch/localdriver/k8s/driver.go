@@ -1,6 +1,6 @@
 // Package k8sdriver implements serving.Driver directly in-process against
 // a Kubernetes cluster — no remote runtime/tunnel involved, mirroring
-// fed.md §13.2's Pipeline direct-runtime treatment and the notebook
+// the Pipeline direct-runtime treatment (docs/architecture/execution-model.md) and the notebook
 // domain's pkg/notebook/dispatch/localdriver/k8s package's shape. Separate
 // package from the docker/process serving localdriver for the same reason
 // notebook's is: the remote K8s runtime never implemented the shared

@@ -125,10 +125,10 @@ func (n Notebook) GPURequest() string {
 }
 
 type NotebookSpec struct {
-	Options manifest.SpecOptions `yaml:"options,omitempty"`
-	Prepare *NotebookPrepareSpec `yaml:"prepare,omitempty"`
-	Volume  *VolumeSpec          `yaml:"volume,omitempty"`
-	Driver  manifest.DriverSpec  `yaml:"driver"`
+	Options manifest.SpecOptions        `yaml:"options,omitempty"`
+	Prepare *NotebookPrepareSpec        `yaml:"prepare,omitempty"`
+	Volume  *VolumeSpec                 `yaml:"volume,omitempty"`
+	Driver  manifest.NotebookDriverSpec `yaml:"driver"`
 }
 
 // VolumeSpec describes notebook-specific persistent storage.

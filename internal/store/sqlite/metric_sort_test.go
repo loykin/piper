@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/loykin/piper/internal/logstore"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/pkg/pipeline/run"
 	"github.com/loykin/piper/pkg/project"
+	"github.com/loykin/piper/pkg/statsstore"
 )
 
 // seedRun inserts a run with the given experiment and returns its ID.
@@ -28,9 +28,9 @@ func seedRun(t *testing.T, repo run.Repository, projectID, id, experiment string
 }
 
 // seedMetric inserts a single metric row.
-func seedMetric(t *testing.T, ms logstore.MetricStore, projectID, runID, step, key string, value float64) {
+func seedMetric(t *testing.T, ms statsstore.MetricBackend, projectID, runID, step, key string, value float64) {
 	t.Helper()
-	err := ms.AppendMetrics(context.Background(), []*logstore.Metric{{
+	err := ms.AppendMetrics(context.Background(), []statsstore.MetricPoint{{
 		ProjectID: projectID,
 		RunID:     runID,
 		StepName:  step,
@@ -57,9 +57,9 @@ func TestList_MetricSort_Desc(t *testing.T) {
 	seedRun(t, repos.Run, projectID, "run-a", "sweep-1")
 	seedRun(t, repos.Run, projectID, "run-b", "sweep-1")
 	seedRun(t, repos.Run, projectID, "run-c", "sweep-1")
-	seedMetric(t, repos.Metric, projectID, "run-a", "train", "accuracy", 0.80)
-	seedMetric(t, repos.Metric, projectID, "run-b", "train", "accuracy", 0.95)
-	seedMetric(t, repos.Metric, projectID, "run-c", "train", "accuracy", 0.72)
+	seedMetric(t, repos.Stats, projectID, "run-a", "train", "accuracy", 0.80)
+	seedMetric(t, repos.Stats, projectID, "run-b", "train", "accuracy", 0.95)
+	seedMetric(t, repos.Stats, projectID, "run-c", "train", "accuracy", 0.72)
 
 	got, err := repos.Run.List(context.Background(), projectID, run.RunFilter{
 		Experiment:  "sweep-1",
@@ -94,8 +94,8 @@ func TestList_MetricSort_Asc(t *testing.T) {
 
 	seedRun(t, repos.Run, projectID, "run-a", "sweep-2")
 	seedRun(t, repos.Run, projectID, "run-b", "sweep-2")
-	seedMetric(t, repos.Metric, projectID, "run-a", "train", "val_loss", 0.31)
-	seedMetric(t, repos.Metric, projectID, "run-b", "train", "val_loss", 0.18)
+	seedMetric(t, repos.Stats, projectID, "run-a", "train", "val_loss", 0.31)
+	seedMetric(t, repos.Stats, projectID, "run-b", "train", "val_loss", 0.18)
 
 	got, err := repos.Run.List(context.Background(), projectID, run.RunFilter{
 		Experiment:  "sweep-2",
@@ -129,8 +129,8 @@ func TestList_MetricSort_NullsLast(t *testing.T) {
 	seedRun(t, repos.Run, projectID, "run-a", "sweep-3")
 	seedRun(t, repos.Run, projectID, "run-b", "sweep-3")
 	seedRun(t, repos.Run, projectID, "run-c", "sweep-3") // no metric
-	seedMetric(t, repos.Metric, projectID, "run-a", "train", "accuracy", 0.80)
-	seedMetric(t, repos.Metric, projectID, "run-b", "train", "accuracy", 0.90)
+	seedMetric(t, repos.Stats, projectID, "run-a", "train", "accuracy", 0.80)
+	seedMetric(t, repos.Stats, projectID, "run-b", "train", "accuracy", 0.90)
 
 	got, err := repos.Run.List(context.Background(), projectID, run.RunFilter{
 		Experiment:  "sweep-3",

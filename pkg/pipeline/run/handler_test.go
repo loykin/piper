@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
-	"github.com/loykin/piper/internal/logstore"
 	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/security"
@@ -139,40 +138,21 @@ func (f *fakeMemberClient) PurgeProjectStats(context.Context, memberclient.AuthC
 	return nil
 }
 
-func TestGetLogsUsesDocumentedAfterIDParameter(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	var gotAfter int64
-	member := &fakeMemberClient{queryLogsFn: func(_ context.Context, req memberclient.QueryLogsRequest) (memberclient.QueryLogsResponse, error) {
-		gotAfter = req.AfterID
-		return memberclient.QueryLogsResponse{}, nil
-	}}
-	router := gin.New()
-	NewHandler(HandlerDeps{Member: member, ProjectRef: project.LocalRef}).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))
-
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs/run-1/steps/train/logs?after_id=42", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
-	}
-	if gotAfter != 42 {
-		t.Fatalf("afterID = %d, want 42", gotAfter)
-	}
-}
-
 func TestGetLogsReturnsOpaqueNextCursorWithoutChangingArrayBody(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	next := statsstore.CursorFromID(8)
+	logQuery := statsstore.LogQuery{ProjectID: "test-proj", RunID: "run-1", StepName: "train"}
+	cursor, next := statsstore.CursorForLogQuery(7, logQuery), statsstore.CursorForLogQuery(8, logQuery)
 	member := &fakeMemberClient{queryLogsFn: func(_ context.Context, req memberclient.QueryLogsRequest) (memberclient.QueryLogsResponse, error) {
-		if req.Cursor != statsstore.CursorFromID(7) || req.Limit != 1 {
+		if req.Cursor != cursor || req.Limit != 1 {
 			t.Fatalf("query = %+v", req)
 		}
-		return memberclient.QueryLogsResponse{Lines: []*logstore.Line{{ID: 8}}, NextCursor: next}, nil
+		return memberclient.QueryLogsResponse{Lines: []statsstore.LogLine{{ID: 8}}, NextCursor: next}, nil
 	}}
 	router := gin.New()
 	NewHandler(HandlerDeps{Member: member, ProjectRef: project.LocalRef}).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))
 
 	rec := httptest.NewRecorder()
-	path := "/runs/run-1/steps/train/logs?cursor=" + statsstore.CursorFromID(7) + "&limit=1"
+	path := "/runs/run-1/steps/train/logs?cursor=" + cursor + "&limit=1"
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 	if rec.Code != http.StatusOK || rec.Header().Get("X-Next-Cursor") != next {
 		t.Fatalf("status=%d next=%q body=%s", rec.Code, rec.Header().Get("X-Next-Cursor"), rec.Body.String())
@@ -229,13 +209,15 @@ func TestStreamLogsUsesDistinctStructuredStatsErrorEvent(t *testing.T) {
 
 func TestStreamLogsResumesFromLastEventIDAndEmitsIDs(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	var firstAfter int64
+	logQuery := statsstore.LogQuery{ProjectID: "test-proj", RunID: "run-1", StepName: "train"}
+	resume := statsstore.CursorForLogQuery(42, logQuery)
+	var firstCursor string
 	queries := 0
 	member := &fakeMemberClient{runOK: true, run: memberclient.RunSummary{Status: StatusSuccess}, queryLogsFn: func(_ context.Context, req memberclient.QueryLogsRequest) (memberclient.QueryLogsResponse, error) {
 		queries++
 		if queries == 1 {
-			firstAfter = req.AfterID
-			return memberclient.QueryLogsResponse{Lines: []*logstore.Line{{ID: 43, Line: "next"}}}, nil
+			firstCursor = req.Cursor
+			return memberclient.QueryLogsResponse{Lines: []statsstore.LogLine{{ID: 43, Line: "next"}}}, nil
 		}
 		return memberclient.QueryLogsResponse{}, nil
 	}}
@@ -244,12 +226,12 @@ func TestStreamLogsResumesFromLastEventIDAndEmitsIDs(t *testing.T) {
 
 	rec := &closeNotifyRecorder{ResponseRecorder: httptest.NewRecorder()}
 	req := httptest.NewRequest(http.MethodGet, "/runs/run-1/steps/train/logs/stream", nil)
-	req.Header.Set("Last-Event-ID", "42")
+	req.Header.Set("Last-Event-ID", resume)
 	router.ServeHTTP(rec, req)
-	if firstAfter != 42 {
-		t.Fatalf("first afterID = %d, want 42", firstAfter)
+	if firstCursor != resume {
+		t.Fatalf("first cursor = %q, want the Last-Event-ID %q", firstCursor, resume)
 	}
-	if !strings.Contains(rec.Body.String(), "id: "+statsstore.CursorForLogQuery(43, statsstore.LogQuery{ProjectID: "test-proj", RunID: "run-1", StepName: "train"})+"\ndata:") {
+	if !strings.Contains(rec.Body.String(), "id: "+statsstore.CursorForLogQuery(43, logQuery)+"\ndata:") {
 		t.Fatalf("SSE log frame has no resume ID: %q", rec.Body.String())
 	}
 }
@@ -263,12 +245,12 @@ func (f *fakeMemberClient) QueryMetrics(ctx context.Context, _ memberclient.Auth
 
 func TestGetMetricsReturnsCursorPageWithLegacyArrayBody(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	next := statsstore.CursorFromID(2)
+	next := statsstore.CursorForMetricQuery(2, statsstore.MetricQuery{ProjectID: "test-proj", RunID: "run-1", StepName: "train", Keys: []string{"loss"}})
 	member := &fakeMemberClient{queryMetricsFn: func(_ context.Context, req memberclient.QueryMetricsRequest) (memberclient.QueryMetricsResponse, error) {
 		if req.RunID != "run-1" || req.StepName != "train" || len(req.Keys) != 1 || req.Keys[0] != "loss" || req.Limit != 1 {
 			t.Fatalf("query = %+v", req)
 		}
-		return memberclient.QueryMetricsResponse{Points: []*logstore.Metric{{ID: 2, Key: "loss"}}, NextCursor: next}, nil
+		return memberclient.QueryMetricsResponse{Points: []statsstore.MetricPoint{{ID: 2, Key: "loss"}}, NextCursor: next}, nil
 	}}
 	router := gin.New()
 	NewHandler(HandlerDeps{Member: member, ProjectRef: project.LocalRef}).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))

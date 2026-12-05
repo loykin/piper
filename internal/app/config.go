@@ -34,9 +34,9 @@ type Config struct {
 	// DBDSN is the connection string for non-SQLite databases.
 	// For PostgreSQL: "host=... port=5432 dbname=... user=... password=... sslmode=disable"
 	DBDSN string `yaml:"db_dsn" mapstructure:"db_dsn"`
-	// Repos is a fully-constructed store injected by the caller.
-	// When set, all other DB fields are ignored and piper skips migrations.
-	// Use piper.NewExternalRepos() to build one from your own repository implementations.
+	// Repos is a store the caller already opened (internal/store Open or
+	// OpenPostgres). When set, all other DB fields are ignored and piper skips
+	// migrations.
 	Repos *storemod.Repos `yaml:"-" mapstructure:"-"`
 
 	// Auth composes authentication and authorization capabilities.
@@ -246,7 +246,7 @@ type GitConfig struct {
 // StorageConfig holds artifact store configuration.
 type StorageConfig struct {
 	// URL selects the storage backend.
-	// Supported schemes: s3://, gs://, azblob://, file://, http://, https://
+	// Supported schemes: s3://, file://, http://, https://
 	// When empty, falls back to the built-in file server.
 	URL string `yaml:"url" mapstructure:"url" json:"url"`
 

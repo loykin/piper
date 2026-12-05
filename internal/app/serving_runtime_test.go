@@ -15,8 +15,8 @@ import (
 	"github.com/loykin/piper/pkg/serving"
 )
 
-// TestServingBaremetalDirectRuntimeLifecycle proves fed.md §13.6's second
-// prerequisite: the Serving domain gets the same in-process direct-runtime
+// TestServingBaremetalDirectRuntimeLifecycle proves the
+// direct-runtime prerequisite (docs/architecture/execution-model.md): the Serving domain gets the same in-process direct-runtime
 // treatment Pipeline (§13.2) and Notebook already got. A ModelService
 // deployed through the real HTTP API on a Piper configured with
 // Runtime.Type=baremetal must be launched by

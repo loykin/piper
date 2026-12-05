@@ -455,10 +455,6 @@ paths:
           in: path
           required: true
           schema: { type: string }
-        - name: after_id
-          in: query
-          deprecated: true
-          schema: { type: integer, format: int64 }
         - name: cursor
           in: query
           description: Opaque cursor returned by X-Next-Cursor.
@@ -498,10 +494,10 @@ paths:
           in: path
           required: true
           schema: { type: string }
-        - name: after_id
+        - name: cursor
           in: query
-          description: Resume after this log ID when Last-Event-ID is not present.
-          schema: { type: integer, format: int64 }
+          description: Opaque resume cursor (the id of the last frame received), used when Last-Event-ID is not present.
+          schema: { type: string }
         - name: Last-Event-ID
           in: header
           description: Opaque SSE resume cursor sent automatically by EventSource.
@@ -2171,7 +2167,7 @@ components:
       type: object
       properties:
         name: { type: string }
-        kind: { type: string, enum: [generic, git, s3, gcs, azure, slack, webhook, mlflow] }
+        kind: { type: string, enum: [generic, git, s3, slack, webhook, mlflow] }
         endpoint: { type: string }
         keys:
           type: array
@@ -2188,7 +2184,7 @@ components:
       required: [name, kind, data]
       properties:
         name: { type: string }
-        kind: { type: string, enum: [generic, git, s3, gcs, azure, slack, webhook, mlflow] }
+        kind: { type: string, enum: [generic, git, s3, slack, webhook, mlflow] }
         endpoint: { type: string }
         data:
           type: object

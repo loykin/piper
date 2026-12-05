@@ -83,7 +83,7 @@ func testTask(runtimeKey string) (*proto.Task, pipelinedriver.ExecSpec) {
 	return task, spec
 }
 
-// TestBaremetalDriverStartWaitTerminalCompletion freezes fed.md 13.1's
+// TestBaremetalDriverStartWaitTerminalCompletion freezes the driver contract's
 // "Start and terminal completion" behavior: a clean exit surfaces no
 // InfraFailure and cleans up metadata/task files.
 func TestBaremetalDriverStartWaitTerminalCompletion(t *testing.T) {
@@ -148,7 +148,7 @@ func TestBaremetalDriverStartWaitInfraFailureWithoutResultFile(t *testing.T) {
 
 // TestBaremetalDriverCancelDuringStartStopsJustStartedProcess mirrors
 // worker.go dispatch's canceledMidStart sequence (Start followed immediately
-// by Stop) and freezes fed.md 13.1's "cancel during start" behavior.
+// by Stop) and freezes the driver contract's "cancel during start" behavior.
 func TestBaremetalDriverCancelDuringStartStopsJustStartedProcess(t *testing.T) {
 	agentPath := newFakeAgent(t, fakeAgentSleepBody)
 	d, err := New(Config{RuntimeID: "worker-1", MetaDir: t.TempDir(), PiperBin: agentPath})
@@ -170,7 +170,7 @@ func TestBaremetalDriverCancelDuringStartStopsJustStartedProcess(t *testing.T) {
 
 // TestBaremetalDriverCancelWhileRunningUnblocksWaitAndCleansUp mirrors
 // worker.go's cancelRun (cancel the shared ctx, then Stop the handle) and
-// freezes fed.md 13.1's "cancel while running" behavior, including resource
+// freezes the driver contract's "cancel while running" behavior, including resource
 // cleanup.
 func TestBaremetalDriverCancelWhileRunningUnblocksWaitAndCleansUp(t *testing.T) {
 	agentPath := newFakeAgent(t, fakeAgentSleepBody)
@@ -221,7 +221,7 @@ func assertBaremetalCleanedUp(t *testing.T, d *Driver, handle pipelinedriver.Han
 	}
 }
 
-// TestBaremetalDriverRecoverReattachesRunningProcess freezes fed.md 13.1's
+// TestBaremetalDriverRecoverReattachesRunningProcess freezes the driver contract's
 // "recovery after restart" behavior for a still-running (non-empty) handle:
 // a fresh Driver instance (simulating a worker restart) must re-attach to a
 // process that survived via its metadata sidecar and PID file.

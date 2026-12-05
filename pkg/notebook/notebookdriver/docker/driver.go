@@ -338,7 +338,7 @@ func (r *Driver) containerCreateOptions(req notebookdriver.StartRequest) (docker
 		tmpfs[path] = ""
 	}
 
-	resources, err := dockerResources(ds)
+	resources, err := dockerResources(&ds.DriverDockerSpec)
 	if err != nil {
 		return dockerclient.ContainerCreateOptions{}, err
 	}

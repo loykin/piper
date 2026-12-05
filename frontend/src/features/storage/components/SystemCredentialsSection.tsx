@@ -29,30 +29,15 @@ import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 // default action so the section itself doesn't read as another editable
 // "S3 settings" card sitting next to the read-only one above it.
 
-// New-credential sub-form fields, superset across kinds — only the fields
-// relevant to the active backend's credential kind are ever rendered or
-// required.
-const EMPTY_DRAFT = { name: '', accessKeyId: '', secretAccessKey: '', serviceAccountJSON: '', accountName: '', accountKey: '' }
+// New-credential sub-form fields. Only s3 storage resolves a system
+// credential (storage.credentialRef), so the form is the s3 key pair.
+const EMPTY_DRAFT = { name: '', accessKeyId: '', secretAccessKey: '' }
 
-function credentialDraftSchema(kind: CredentialKind) {
-  const required: Record<string, [keyof typeof EMPTY_DRAFT, string][]> = {
-    s3: [['accessKeyId', 'access_key_id'], ['secretAccessKey', 'secret_access_key']],
-    gcs: [['serviceAccountJSON', 'service_account_json']],
-    azure: [['accountName', 'account_name'], ['accountKey', 'account_key']],
-  }
-  return z.object({
-    name: z.string().trim().min(1, 'Name is required.'),
-    accessKeyId: z.string(),
-    secretAccessKey: z.string(),
-    serviceAccountJSON: z.string(),
-    accountName: z.string(),
-    accountKey: z.string(),
-  }).superRefine((values, ctx) => {
-    for (const [field, label] of required[kind] ?? []) {
-      if (!values[field].trim()) ctx.addIssue({ code: 'custom', path: [field], message: `${label} is required.` })
-    }
-  })
-}
+const credentialDraftSchema = z.object({
+  name: z.string().trim().min(1, 'Name is required.'),
+  accessKeyId: z.string().trim().min(1, 'access_key_id is required.'),
+  secretAccessKey: z.string().trim().min(1, 'secret_access_key is required.'),
+})
 
 type CredentialDraft = typeof EMPTY_DRAFT
 
@@ -75,19 +60,14 @@ export function StorageCredentialsSection({
   const [addOpen, setAddOpen] = useState(false)
   const deleteTarget = useDeleteTarget<string>()
   const { register, handleSubmit, reset, formState: { errors } } = useForm<CredentialDraft>({
-    resolver: zodResolver(credentialDraftSchema(activeCredentialKind)),
+    resolver: zodResolver(credentialDraftSchema),
     defaultValues: EMPTY_DRAFT,
   })
 
   async function createCredential(draft: CredentialDraft) {
     setCredentialError('')
     try {
-      const data: Record<string, string> =
-        activeCredentialKind === 's3'
-          ? { access_key_id: draft.accessKeyId.trim(), secret_access_key: draft.secretAccessKey.trim() }
-          : activeCredentialKind === 'gcs'
-            ? { service_account_json: draft.serviceAccountJSON.trim() }
-            : { account_name: draft.accountName.trim(), account_key: draft.accountKey.trim() }
+      const data = { access_key_id: draft.accessKeyId.trim(), secret_access_key: draft.secretAccessKey.trim() }
       await createSystemCredential.mutateAsync({ name: draft.name.trim(), kind: activeCredentialKind, data })
       reset(EMPTY_DRAFT)
       setAddOpen(false)
@@ -148,67 +128,23 @@ export function StorageCredentialsSection({
                 />
               </FormField>
 
-              {activeCredentialKind === 's3' && (
-                <>
-                  <FormField label="access_key_id" htmlFor="storage-credential-accessKeyId" error={errors.accessKeyId?.message}>
-                    <Input
-                      id="storage-credential-accessKeyId"
-                      aria-invalid={!!errors.accessKeyId}
-                      className="font-mono text-sm"
-                      {...register('accessKeyId')}
-                    />
-                  </FormField>
-                  <FormField label="secret_access_key" htmlFor="storage-credential-secretAccessKey" error={errors.secretAccessKey?.message}>
-                    <Input
-                      id="storage-credential-secretAccessKey"
-                      type="password"
-                      aria-invalid={!!errors.secretAccessKey}
-                      className="font-mono text-sm"
-                      {...register('secretAccessKey')}
-                    />
-                  </FormField>
-                </>
-              )}
-
-              {activeCredentialKind === 'gcs' && (
-                <FormField
-                  label="service_account_json"
-                  htmlFor="storage-credential-serviceAccountJSON"
-                  error={errors.serviceAccountJSON?.message}
-                  helperText="Paste the full service-account JSON key file content."
-                >
-                  <textarea
-                    id="storage-credential-serviceAccountJSON"
-                    rows={6}
-                    placeholder='{"type": "service_account", ...}'
-                    aria-invalid={!!errors.serviceAccountJSON}
-                    className="w-full rounded-md border border-input bg-background p-2 font-mono text-xs"
-                    {...register('serviceAccountJSON')}
-                  />
-                </FormField>
-              )}
-
-              {activeCredentialKind === 'azure' && (
-                <>
-                  <FormField label="account_name" htmlFor="storage-credential-accountName" error={errors.accountName?.message}>
-                    <Input
-                      id="storage-credential-accountName"
-                      aria-invalid={!!errors.accountName}
-                      className="font-mono text-sm"
-                      {...register('accountName')}
-                    />
-                  </FormField>
-                  <FormField label="account_key" htmlFor="storage-credential-accountKey" error={errors.accountKey?.message}>
-                    <Input
-                      id="storage-credential-accountKey"
-                      type="password"
-                      aria-invalid={!!errors.accountKey}
-                      className="font-mono text-sm"
-                      {...register('accountKey')}
-                    />
-                  </FormField>
-                </>
-              )}
+              <FormField label="access_key_id" htmlFor="storage-credential-accessKeyId" error={errors.accessKeyId?.message}>
+                <Input
+                  id="storage-credential-accessKeyId"
+                  aria-invalid={!!errors.accessKeyId}
+                  className="font-mono text-sm"
+                  {...register('accessKeyId')}
+                />
+              </FormField>
+              <FormField label="secret_access_key" htmlFor="storage-credential-secretAccessKey" error={errors.secretAccessKey?.message}>
+                <Input
+                  id="storage-credential-secretAccessKey"
+                  type="password"
+                  aria-invalid={!!errors.secretAccessKey}
+                  className="font-mono text-sm"
+                  {...register('secretAccessKey')}
+                />
+              </FormField>
 
               <FormSubmitBar
                 verb="Add"

@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/loykin/piper/internal/logstore"
 	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/projectclient"
 	"github.com/loykin/piper/pkg/project"
@@ -120,12 +119,13 @@ func TestDispatchRerunRunAdaptsMultiArgMethod(t *testing.T) {
 }
 
 func TestDispatchQueryLogsPreservesCursorPage(t *testing.T) {
-	cursor := statsstore.CursorFromID(41)
+	logQuery := statsstore.LogQuery{ProjectID: "project-1", RunID: "run-1", StepName: "train"}
+	cursor, next := statsstore.CursorForLogQuery(41, logQuery), statsstore.CursorForLogQuery(42, logQuery)
 	member := &fakeMember{queryLogsFn: func(_ context.Context, _ memberclient.AuthContext, ref project.ProjectRef, req memberclient.QueryLogsRequest) (memberclient.QueryLogsResponse, error) {
 		if ref.ProjectID != "project-1" || req.Cursor != cursor || req.Limit != 25 {
 			t.Fatalf("query ref=%+v req=%+v", ref, req)
 		}
-		return memberclient.QueryLogsResponse{Lines: []*logstore.Line{{ID: 42}}, NextCursor: statsstore.CursorFromID(42)}, nil
+		return memberclient.QueryLogsResponse{Lines: []statsstore.LogLine{{ID: 42}}, NextCursor: next}, nil
 	}}
 	payload, err := encodeCall(memberclient.AuthContext{}, project.ProjectRef{ProjectID: "project-1"}, memberclient.QueryLogsRequest{RunID: "run-1", StepName: "train", Cursor: cursor, Limit: 25})
 	if err != nil {
@@ -139,7 +139,7 @@ func TestDispatchQueryLogsPreservesCursorPage(t *testing.T) {
 	if err := json.Unmarshal(responsePayload, &response); err != nil {
 		t.Fatal(err)
 	}
-	if len(response.Lines) != 1 || response.Lines[0].ID != 42 || response.NextCursor != statsstore.CursorFromID(42) {
+	if len(response.Lines) != 1 || response.Lines[0].ID != 42 || response.NextCursor != next {
 		t.Fatalf("response = %+v", response)
 	}
 }

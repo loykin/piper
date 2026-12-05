@@ -109,7 +109,7 @@ func (r *localResolver) Resolve(ctx context.Context, pipeline, step, artName, ru
 // (r.outputDir/runID/step) — the workspace is not guaranteed to survive
 // artifactTTL cleanup, and with a non-local store the runner already deletes
 // it right after upload (see pkg/pipeline/worker/agent's cleanWorkdir), so
-// it cannot be treated as a durable copy (fed.md §13.6).
+// it cannot be treated as a durable copy (docs/playbooks/backend/storage.md).
 func (r *localResolver) resolveLocal(ctx context.Context, runID, step, artKey string) (Resolved, error) {
 	// Checked before any store access, not only as a fallback explanation
 	// for a download failure: the *storage.LocalStore branch below performs

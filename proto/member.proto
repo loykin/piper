@@ -5,7 +5,7 @@ package piper.member.v1;
 option go_package = "github.com/loykin/piper/internal/agentpb";
 
 // MemberTunnelService is the outbound tunnel a remote Member dials to reach
-// its Home (fed.md §13.4). Unlike AgentService (proto/agent.proto), it never
+// its Home (docs/design/federation.md). Unlike AgentService (proto/agent.proto), it never
 // carries a generic-target proxy — a Home may only invoke the fixed set of
 // memberclient.Client methods against an enrolled Member, never an
 // arbitrary host:port. Message/service names are all Member-prefixed so
@@ -33,7 +33,7 @@ message MemberMessage {
 
 // MemberEnrollment is the first message a Member sends after connecting.
 // token is a static per-Member shared secret configured on both sides.
-// Rotation/revocation is deferred (fed.md §13.4 follow-up) — this proves
+// Rotation/revocation is deferred (see docs/design/federation.md) — this proves
 // the enrollment boundary, not a full credential lifecycle.
 message MemberEnrollment {
   string home_id   = 1;

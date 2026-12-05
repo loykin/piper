@@ -314,3 +314,56 @@ func TestExamplePipelines(t *testing.T) {
 		})
 	}
 }
+
+// The docker options only the notebook docker driver applies are not part of
+// a step's (or the pipeline defaults') driver.docker block, so strict
+// decoding rejects them instead of silently ignoring them.
+func TestParseRejectsNotebookOnlyDockerFields(t *testing.T) {
+	step := func(docker string) string {
+		return `apiVersion: piper/v1
+kind: Pipeline
+metadata:
+  name: p
+spec:
+  steps:
+    - name: train
+      run:
+        command: [echo, hi]
+      driver:
+        docker:
+          image: python:3.12
+` + docker
+	}
+	if _, err := Parse([]byte(step(""))); err != nil {
+		t.Fatalf("common docker fields: %v", err)
+	}
+	for _, field := range []string{
+		"          volumes: [datasets]\n",
+		"          read_only: true\n",
+		"          user: \"1000\"\n",
+		"          tmpfs: [/tmp]\n",
+		"          network_mode: host\n",
+	} {
+		if _, err := Parse([]byte(step(field))); err == nil || !strings.Contains(err.Error(), "not found") {
+			t.Fatalf("step driver.docker with %q: err = %v, want an unknown-field error", strings.TrimSpace(field), err)
+		}
+	}
+	defaults := `apiVersion: piper/v1
+kind: Pipeline
+metadata:
+  name: p
+spec:
+  defaults:
+    driver:
+      docker:
+        image: python:3.12
+        volumes: [datasets]
+  steps:
+    - name: train
+      run:
+        command: [echo, hi]
+`
+	if _, err := Parse([]byte(defaults)); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("defaults driver.docker.volumes: err = %v, want an unknown-field error", err)
+	}
+}

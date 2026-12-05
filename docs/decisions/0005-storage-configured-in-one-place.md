@@ -1,6 +1,6 @@
 # 0005. Artifact storage is configured only in the server config
 
-- Status: Accepted
+- Status: Superseded in part by 0009
 - Date: 2026-11-18
 
 ## Context

@@ -161,8 +161,8 @@ type runExistenceChecker interface {
 // complete — this sweep is what actually reclaims the former.
 //
 // This always sweeps outputDir, regardless of whether an artifact Store is
-// configured: outputDir holds each run's own ephemeral workspace (fed.md
-// §13.6 — distinct from the immutable artifact repository), and that
+// configured: outputDir holds each run's own ephemeral workspace (see
+// docs/playbooks/backend/storage.md — distinct from the immutable artifact repository), and that
 // workspace's lifetime is tied to the run's own lifecycle, not to whether
 // artifacts additionally live in a separate blobstore. Only the local
 // filesystem layout is swept; blobstore-backed artifact storage (S3, a
@@ -230,7 +230,7 @@ func cleanupOrphanArtifacts(ctx context.Context, repo runExistenceChecker, outpu
 // deleteArtifactsFromStore removes a run's artifact copies from the
 // artifact repository (Store) only — used by artifactTTL retention, which
 // must retire a run's artifact blobs without disturbing the run's own
-// record or workspace (fed.md §13.6: the two have independent lifecycles).
+// record or workspace (docs/playbooks/backend/storage.md: the two have independent lifecycles).
 // A nil store is a no-op: with no artifact repository configured, there is
 // nothing here to delete — deleteRunWorkspace covers the workspace copy
 // once the run itself expires via runTTL.

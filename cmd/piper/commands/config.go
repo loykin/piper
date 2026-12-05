@@ -167,7 +167,7 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 
 	if root.Deployment.Mode == cliconfig.DeploymentModeMember {
 		// Member mode never serves the UI or any user-facing/auth-gated
-		// route (fed.md §10.7) — it only opens an outbound tunnel to Home
+		// route (docs/design/federation.md) — it only opens an outbound tunnel to Home
 		// (see runMemberMode in server.go). server.auth_signing_key is
 		// therefore irrelevant here, not just optional.
 		cfg.Auth = piper.AuthConfig{Trusted: true}

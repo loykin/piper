@@ -18,8 +18,6 @@ func TestStorageIdentity(t *testing.T) {
 		{"s3 with query params (region/endpoint included, credentials must not leak)", "s3://my-bucket?region=us-east-1&accessKey=AKIA...&secretKey=super-secret", "s3:my-bucket#us-east-1"},
 		{"s3 different bucket", "s3://other-bucket?region=us-east-1", "s3:other-bucket#us-east-1"},
 		{"s3 with custom endpoint", "s3://data?endpoint=http://minio-a:9000", "s3:data@http://minio-a:9000"},
-		{"gs bucket", "gs://my-gcs-bucket?serviceAccountKey=base64secret", "gs:my-gcs-bucket"},
-		{"azblob container with account (account included, key must not leak)", "azblob://my-container?accountName=acct&accountKey=secretkey", "azblob:my-container@acct"},
 		{"https endpoint with path (path included, query must not leak)", "https://artifacts.example.com/some/path?token=secret", "https://artifacts.example.com/some/path"},
 		{"http endpoint with path", "http://artifacts.internal:9000/bucket?token=abc", "http://artifacts.internal:9000/bucket"},
 		{"unknown scheme falls back to scheme only", "weird://host/path", "weird"},
@@ -56,17 +54,6 @@ func TestStorageIdentity_SameBucketDifferentEndpointDiffers(t *testing.T) {
 	}
 }
 
-// TestStorageIdentity_SameContainerDifferentAccountDiffers: azblob container
-// names are only unique within a storage account, not globally — two
-// different accounts can each have a "data" container.
-func TestStorageIdentity_SameContainerDifferentAccountDiffers(t *testing.T) {
-	a := storageIdentity("azblob://data?accountName=accounta")
-	b := storageIdentity("azblob://data?accountName=accountb")
-	if a == b {
-		t.Fatalf("expected the same container name against two different accounts to differ, both got %q", a)
-	}
-}
-
 // TestStorageIdentity_SameHostDifferentPathDiffers: an http(s) artifact
 // endpoint's base path is part of its practical target, e.g.
 // https://host/store-a and https://host/store-b are different roots even
@@ -82,11 +69,9 @@ func TestStorageIdentity_SameHostDifferentPathDiffers(t *testing.T) {
 func TestStorageIdentity_NeverLeaksQuerySecrets(t *testing.T) {
 	urls := []string{
 		"s3://my-bucket?region=us-east-1&accessKey=AKIAEXAMPLE&secretKey=topsecretvalue",
-		"gs://my-bucket?serviceAccountKey=verysecretbase64blob",
-		"azblob://my-container?accountName=acct&accountKey=verysecretkey",
 		"https://artifacts.example.com/path?token=leaked-token-value",
 	}
-	secrets := []string{"topsecretvalue", "verysecretbase64blob", "verysecretkey", "leaked-token-value", "AKIAEXAMPLE"}
+	secrets := []string{"topsecretvalue", "leaked-token-value", "AKIAEXAMPLE"}
 	for _, u := range urls {
 		got := storageIdentity(u)
 		for _, secret := range secrets {

@@ -68,23 +68,25 @@ func TestDockerRuntimeContainerCreateOptions(t *testing.T) {
 	}
 	var spec notebook.Notebook
 	spec.Metadata.Name = "analysis"
-	spec.Spec.Driver.Docker = &manifest.DriverDockerSpec{
-		Image:    "jupyter/scipy-notebook:latest",
-		CPUs:     "2",
-		MemLimit: "4g",
-		ShmSize:  "1g",
-		Volumes:  []string{"datasets"},
-		Deploy: &manifest.DockerDeploySpec{
-			Resources: manifest.DockerDeployResources{
-				Reservations: &manifest.DockerReservations{
-					Devices: []manifest.DockerDevice{{
-						Driver:       "nvidia",
-						DeviceIDs:    []string{"0", "1"},
-						Capabilities: []string{"gpu"},
-					}},
+	spec.Spec.Driver.Docker = &manifest.NotebookDockerSpec{
+		DriverDockerSpec: manifest.DriverDockerSpec{
+			Image:    "jupyter/scipy-notebook:latest",
+			CPUs:     "2",
+			MemLimit: "4g",
+			ShmSize:  "1g",
+			Deploy: &manifest.DockerDeploySpec{
+				Resources: manifest.DockerDeployResources{
+					Reservations: &manifest.DockerReservations{
+						Devices: []manifest.DockerDevice{{
+							Driver:       "nvidia",
+							DeviceIDs:    []string{"0", "1"},
+							Capabilities: []string{"gpu"},
+						}},
+					},
 				},
 			},
 		},
+		Volumes: []string{"datasets"},
 	}
 
 	opts, err := rt.containerCreateOptions(notebookdriver.StartRequest{
@@ -142,7 +144,7 @@ func TestDockerRuntimeRejectsUnallowedVolume(t *testing.T) {
 	}
 	var spec notebook.Notebook
 	spec.Metadata.Name = "analysis"
-	spec.Spec.Driver.Docker = &manifest.DriverDockerSpec{
+	spec.Spec.Driver.Docker = &manifest.NotebookDockerSpec{
 		Volumes: []string{"host-root"},
 	}
 
@@ -166,7 +168,7 @@ func TestDockerRuntimePrepWrapsLaunchCommand(t *testing.T) {
 	}
 	var spec notebook.Notebook
 	spec.Metadata.Name = "analysis"
-	spec.Spec.Driver.Docker = &manifest.DriverDockerSpec{Image: "jupyter/scipy-notebook:latest"}
+	spec.Spec.Driver.Docker = &manifest.NotebookDockerSpec{DriverDockerSpec: manifest.DriverDockerSpec{Image: "jupyter/scipy-notebook:latest"}}
 	spec.Spec.Prepare = &notebook.NotebookPrepareSpec{
 		Steps: []notebook.NotebookPrepareStep{
 			{Type: notebook.PrepareStepCommand, Backend: notebook.PrepareBackendDocker, Command: []string{"bash", "-lc", "echo docker prep"}},
@@ -348,7 +350,7 @@ func TestDockerStartPullsMissingImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec := notebook.Notebook{}
-	spec.Spec.Driver.Docker = &manifest.DriverDockerSpec{Image: image}
+	spec.Spec.Driver.Docker = &manifest.NotebookDockerSpec{DriverDockerSpec: manifest.DriverDockerSpec{Image: image}}
 	if _, err := d.Start(context.Background(), notebookdriver.StartRequest{
 		RuntimeName: "p__nb", ProjectID: "p", Name: "nb", Spec: spec, WorkDir: t.TempDir(), Port: 18999,
 	}); err != nil {

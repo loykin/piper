@@ -44,7 +44,7 @@ func TestNotebookLocalRuntimeRecoversOnStartup(t *testing.T) {
 	}
 
 	cfg := Config{Runtime: RuntimeConfig{Type: RuntimeBaremetal}, Notebook: NotebookRuntimeConfig{NotebooksRoot: root, PortRange: "19990-19999"}}
-	if _, err := composeNotebookRuntime(cfg, repos, nil); err != nil {
+	if _, err := composeNotebookRuntime(cfg, repos, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	nb, err := repos.Notebook.Get(ctx, "default", "nb")

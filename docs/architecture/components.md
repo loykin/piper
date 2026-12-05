@@ -5,7 +5,7 @@
 > Parent: [architecture/README.md](README.md)
 
 This is the **Today** map, taken from the code. Target structure and known
-gaps are in the [overview](overview.md) (P1–P6, A1–A6, R1–R8); this page does
+gaps are in the [overview](overview.md) (P1–P6, A1–A8, R2–R8); this page does
 not restate them. Each `##`/`###` heading below is a node of the
 [documentation tree](README.md#documentation-tree): it names its code, the
 state it alone writes, and the playbooks (leaves) and ADRs attached to it.
@@ -38,7 +38,7 @@ Projects, members, users, sessions and credentials.
 - **Does**: project CRUD and membership roles; login and sessions;
   encrypted per-project and system credentials resolved into step env.
 - **Owns**: `projects`, `project_members`, `users`, `auth_sessions`,
-  `login_history`, `credentials`, `credential_values`, `project_mutations`.
+  `login_history`, `credentials`, `credential_values`.
 - **Interfaces**: `project.Require(…, role)` middleware; `security.Identity`
   in the request context; `credential.Store.ResolvePipelineEnv`.
   Project delete calls a `BeforeDelete` hook ([retention-deletion](#retention-deletion)).
@@ -140,15 +140,24 @@ Artifact store and the built-in `/store`.
 - **Code**: `pkg/storage`, `internal/artifact`, `internal/app/serve.go` (`/store`),
   `internal/app/storage_admin.go`, `internal/app/artifacts.go`.
 - **Leaves**: [storage](../playbooks/backend/storage.md).
-- **ADRs**: [0005](../decisions/0005-storage-configured-in-one-place.md).
+- **ADRs**: [0005](../decisions/0005-storage-configured-in-one-place.md),
+  [0009](../decisions/0009-remove-the-legacy-storage-yaml-refusal.md),
+  [0007](../decisions/0007-projects-isolate-workload-data.md) (target:
+  project-scoped keys and token, `/store` for every backend).
 
 ### logs-metrics
 - **Does**: collects step log lines and metrics and stores them in the DB or
-  an external backend (Elasticsearch, ClickHouse, InfluxDB).
+  an external backend (Elasticsearch, ClickHouse, InfluxDB), behind one
+  `statsstore.Store`; queries page with an opaque, query-bound cursor.
 - **Owns**: `logs`, `run_metrics` or the configured external backend.
-- **Interfaces**: written by `internal/app` (`persistTaskMetrics`, the log
-  collector in `piper.go`); `PurgeProject*`.
-- **Code**: `pkg/statsstore`, `internal/logstore`, `internal/logsink`, `internal/processlog`.
+- **Interfaces**: `statsstore.LogBackend` / `MetricBackend`; written by
+  `internal/app` (`localLogPushClient` and `persistTaskMetrics` in
+  `piper.go`, which redact before any backend); read through
+  [contract-member-rpc](#contract-member-rpc) (`QueryLogs`, `QueryMetrics`);
+  `PurgeProject*`.
+- **Code**: `pkg/statsstore` (contracts, external backends, spool),
+  `internal/logstore` (the built-in database backend),
+  `internal/logsink`, `internal/processlog`.
 - **Design**: [log-metric-storage-backend](../design/log-metric-storage-backend.md).
 
 ### retention-deletion
@@ -177,11 +186,41 @@ Artifact store and the built-in `/store`.
 - **Design**: [mlflow-tracking-adapter](../design/mlflow-tracking-adapter.md).
 
 ### federation
-Experimental Home/Member relay of management requests; removal proposed
-(overview R1, D1).
-- **Owns**: `federation_members`, `federation_audit_events`.
-- **Code**: `pkg/federation`, `internal/membertunnel`, `internal/tunnelproxy`,
-  `internal/projectclient`, `internal/memberclient`, `internal/app/memberclient_local.go`.
+Home/Member federation: one Home operates several installations, each
+driving its own single runtime
+([ADR 0006](../decisions/0006-federate-installations-for-several-runtimes.md)).
+- **Does**: on the Home, routes every project-scoped request to the
+  project's owning Member (the in-process Local Member, or a remote Member
+  over the tunnel), signs a delegation for each call, accepts Member
+  enrollment and keeps the Member directory and audit trail. On a remote
+  Member, verifies each delegation and serves relayed requests and run RPCs
+  against its own database, runtime and store.
+- **Owns**: on the Home, `federation_members`, `federation_audit_events` and
+  `projects.owner_member_id` (`pkg/federation` `Service`); on a Member,
+  `project_mutations` (idempotency records for relayed writes,
+  `localMemberClient.DoProjectRequest`) and the `projects` row it creates on
+  the first relayed request (`ensureExecutionProject`).
+- **Interfaces**: [contract-member-rpc](#contract-member-rpc),
+  [contract-member-project-relay](#contract-member-project-relay),
+  [contract-member-tunnel](#contract-member-tunnel);
+  `/api/system/federation/{members,audit-events}`; config `deployment.*`,
+  `home.*`.
+- **Must not**: read or write a Member's repositories from the Home; let a
+  project route fall through to the Home's local handlers for a remotely
+  owned project (relay groups fail closed); dispatch a workload across
+  installations ([ADR 0001](../decisions/0001-one-runtime-per-installation.md));
+  hold domain rules (the relayed handlers decide).
+- **Code**: `pkg/federation`, `internal/membertunnel`, `internal/memberclient`,
+  `internal/projectclient`, `internal/app/memberclient_local.go`,
+  `internal/app/member_project.go`, the relay middleware in
+  `internal/app/serve.go`, `proto/member.proto`, `cmd/piper/commands/server.go`
+  (home and member modes). `internal/tunnelproxy` is shared with the
+  notebook, serving and viewer proxies.
+- **Leaves**: none yet.
+- **Design**: [federation](../design/federation.md) (today's design and its
+  gaps).
+- **ADRs**: [0001](../decisions/0001-one-runtime-per-installation.md),
+  [0006](../decisions/0006-federate-installations-for-several-runtimes.md).
 
 ### store
 DB repositories and migrations (SQLite, Postgres).
@@ -215,12 +254,12 @@ these must say how it avoids making it worse.
 | State | Writers | Note |
 |---|---|---|
 | `runs.status` | queue: `FinalizeStatusCAS` (`internal/queue/queue.go:687`, `:785`), the only path that ends a queued run (`StartSweep` cancels already-started trials through `Queue.Cancel`); runlifecycle: plain `UpdateStatus` (`internal/runlifecycle/runs.go:125`; `recovery.go:86`, `:94`, `:100`, `:125`) | The runlifecycle writes apply only to runs the queue does not track: one that failed before it was enqueued, and untracked runs at recovery |
-| `notebook_servers` | `StatusSink` (`ApplyStatusReport` for live reports, `FinishRun` for stopped/failed; `pkg/notebook/status.go`); `Manager` (`SetRuntime`, `SetStatus`, `StartRun`, `FinishRun`; `pkg/notebook/manager.go`); the offline `piper manifest` migration (`Update`, `internal/manifestmigrate/migrate.go`) | Split by column, as designed: a report writes only the columns it carries, with runtime ownership checked in the same `UPDATE`. Stop over `failed` is overview A6; the Stop restore is R4 |
+| `notebook_servers` | `StatusSink` (`ApplyStatusReport` for live reports, `FinishRun` for stopped/failed; `pkg/notebook/status.go`); `Manager` (`SetRuntime`, `SetStatus`, `StartRun`, `FinishRun`; `pkg/notebook/manager.go`) | Split by column, as designed: a report writes only the columns it carries, with runtime ownership checked in the same `UPDATE`. Stop over `failed` is overview A6; the Stop restore is R4 |
 | `notebook_volumes` | `Manager` (`SetStatus`, `SetWorkDir` after provisioning, `SetRuntimeID` after `Driver.Start`); `StatusSink` (`SetWorkDir`) | Split by column, as designed: only `SetStatus` writes `status`, so a volume released while a start is in flight stays released |
 | `services` | `Manager` (`Upsert`, `SetRuntime`, `SetStatus`); `StatusSink` (`SetStatusEndpoint`) | Split by column, as designed. `Manager.SetYAML` (`pkg/serving/manager.go:238`) is a full-row `Update` with no callers |
 | `snapshots/<id>/` keys | `pkg/template` writes and deletes (`handler.go:152`, `:202`, `:292`, `:514`); `internal/projectcleanup` deletes (`cleanup.go:181`) | Key built in both packages (overview §2.1) |
 | `<run>/…` artifact keys | agent writes (`runner.go:371`); any workload through `/store` PUT (`internal/app/serve.go:530`); `internal/app/artifacts.go` deletes; orphan sweep (`piper.go:804`) | Overview A1, A2, R4 |
-| `projects` | `pkg/project` handler; `internal/app` default and auto-created projects (`piper.go:659`, `:676`, `:1063`); federation (`memberclient_local.go:408`) | |
+| `projects` | `pkg/project` handler; `internal/app` default and auto-created projects (`piper.go:659`, `:676`, `:1063`); federation: `owner_member_id` and audited create (`pkg/federation` `Service`), Member-side auto-create (`memberclient_local.go:408`) | |
 | `alert_rules`, `schedules` | Config columns by the handler; runtime columns by the engine / runlifecycle | Split by column, as designed |
 
 ## Contracts
@@ -230,14 +269,17 @@ there.
 
 | Node | Contract | Producer → consumer | Defined in |
 |---|---|---|---|
-| <a id="contract-manifest"></a>contract-manifest | Pipeline / Notebook / ModelService YAML | user, UI, templates → `pkg/manifest`, domain parsers | [manifests](../playbooks/backend/manifests.md) |
+| <a id="contract-manifest"></a>contract-manifest | Pipeline / Notebook / ModelService YAML | user, UI, templates → `pkg/manifest`, domain parsers | [manifests](../playbooks/backend/manifests.md); stored specs carry no compatibility: [ADR 0008](../decisions/0008-no-pre-release-compatibility.md) |
 | <a id="contract-step"></a>contract-step | Task file + step env | dispatch backends → agent / user command | [pipelines#step-contract](../playbooks/backend/pipelines.md#step-contract); [ADR 0003](../decisions/0003-executor-knows-no-tools.md) |
-| <a id="contract-store"></a>contract-store | `/store` + workload token | workloads → `internal/app` `/store` | [storage#configuration-and-reachability](../playbooks/backend/storage.md#configuration-and-reachability); [ADR 0005](../decisions/0005-storage-configured-in-one-place.md) |
+| <a id="contract-store"></a>contract-store | `/store` + workload token | workloads → `internal/app` `/store` | [storage#configuration-and-reachability](../playbooks/backend/storage.md#configuration-and-reachability); [ADR 0005](../decisions/0005-storage-configured-in-one-place.md), [ADR 0007](../decisions/0007-projects-isolate-workload-data.md) |
 | <a id="contract-rest"></a>contract-rest | REST API | `internal/app` + domain handlers → UI, CLI, clients | [openapi.yaml](../reference/openapi.yaml), [api-conventions](../playbooks/backend/api-conventions.md) |
-| <a id="contract-db"></a>contract-db | DB schema and migrations | [store](#store) → every repository caller | `internal/store/migrations/{sqlite,postgres}`; FK rules in [deletion](../playbooks/backend/deletion.md) |
+| <a id="contract-db"></a>contract-db | DB schema and migrations | [store](#store) → every repository caller | `internal/store/migrations/{sqlite,postgres}`; FK rules in [deletion](../playbooks/backend/deletion.md); no data migration before release: [ADR 0008](../decisions/0008-no-pre-release-compatibility.md) |
 | <a id="contract-runtime-driver"></a>contract-runtime-driver | Pipeline / notebook / serving driver interfaces and result reporting | managers, queue → k8s / docker / baremetal drivers | [runtime-drivers](../playbooks/backend/runtime-drivers.md); [ADR 0001](../decisions/0001-one-runtime-per-installation.md); [execution model](execution-model.md) |
 | <a id="contract-mcp"></a>contract-mcp | MCP tools and resources for notebook execution | MCP clients → `pkg/notebook/execution/mcp` | [ADR 0004](../decisions/0004-notebook-execution-is-mcp-only.md), [notebooks#access](../playbooks/backend/notebooks.md#access) |
 | <a id="contract-events"></a>contract-events | In-process event bus | queue, managers, `internal/app` → alerting, `/events` SSE | `internal/event` (no playbook yet) |
+| <a id="contract-member-rpc"></a>contract-member-rpc | Typed run-domain calls (`memberclient.Client`) and the per-call delegation signature (`SignDelegation` / `VerifyDelegation`) | Home: `pkg/pipeline/run` handler through `memberclient.RoutingClient` → Member: `localMemberClient` (in-process or behind the tunnel dispatch) | `internal/memberclient` (`client.go`, `dto.go`, `auth.go`); [design/federation.md#trust-model](../design/federation.md#trust-model); home: [federation](#federation) |
+| <a id="contract-member-project-relay"></a>contract-member-project-relay | Project API relay: buffered (`projectclient.Client.DoProjectRequest`, request ≤ 1 MiB, `Idempotency-Key` recorded in `project_mutations`) and streaming (`projectclient.StreamClient.ServeProjectHTTP`, uploads ≤ 4 GiB, browser proxies) | Home: `relayRemoteProject`, `relayRemoteProjectHTTP` (`internal/app/serve.go`) → Member: `newMemberProjectRouter` (`internal/app/member_project.go`) | `internal/projectclient`; [design/federation.md#routing](../design/federation.md#routing); home: [federation](#federation) |
+| <a id="contract-member-tunnel"></a>contract-member-tunnel | gRPC stream `MemberTunnelService.Connect`: enrollment frame, RPC command/response frames, HTTP stream open/data frames | Member: `membertunnel.Client` ↔ Home: `membertunnel.Server` | [`proto/member.proto`](../../proto/member.proto); [design/federation.md#trust-model](../design/federation.md#trust-model); home: [federation](#federation) |
 
 Leaves attach to the contract node, not to a component: `manifests` →
 contract-manifest, `api-conventions` → contract-rest, `runtime-drivers` →
@@ -256,3 +298,4 @@ Every design answers each row ([design template](../design/README.md#template)).
 | Retention | Does it grow without bound? Which TTL job removes it? | [deletion](../playbooks/backend/deletion.md) |
 | Auth / roles | Which project role reads and which writes? Does a workload get anything new? | [api-conventions](../playbooks/backend/api-conventions.md), [notebooks#access](../playbooks/backend/notebooks.md#access), [overview §3.1](overview.md#31-what-a-workload-receives) |
 | Storage backend | Does it work with the built-in store, `file://` and `s3://`, from inside a container? | [storage](../playbooks/backend/storage.md) |
+| Remote Member | Does it work when the project is owned by a remote Member: the request relayed, the workload run on that Member's runtime against its database and store? | [design/federation.md](../design/federation.md), [ADR 0006](../decisions/0006-federate-installations-for-several-runtimes.md) |

@@ -19,8 +19,9 @@ type AgentExecConfig struct {
 	StorageURL   string
 	OutputDir    string
 	InputDir     string
-	// TaskFile is the environment-side path to a proto.Task JSON file.
-	// Prefer this over --task so secret-bearing task env is not exposed in argv.
+	// TaskFile is the environment-side path to the proto.Task JSON file the
+	// driver wrote (WriteTaskFile) or mounted. The task travels only as a
+	// file, so secret-bearing task env never appears in argv.
 	TaskFile string
 	// ResultFile is the path inside the execution environment where the agent
 	// writes the AgentResult JSON.
@@ -28,25 +29,19 @@ type AgentExecConfig struct {
 }
 
 // BuildAgentExec returns the argv slice for `piper agent exec`, not including
-// the binary itself. When TaskFile is set, the task is read from that path;
-// otherwise it falls back to the legacy --task payload.
-func BuildAgentExec(task *proto.Task, cfg AgentExecConfig) ([]string, error) {
+// the binary itself.
+func BuildAgentExec(cfg AgentExecConfig) ([]string, error) {
 	if cfg.ResultFile == "" {
-		return nil, fmt.Errorf("taskruntime.BuildAgentExec: ResultFile is required")
+		return nil, fmt.Errorf("agent.BuildAgentExec: ResultFile is required")
+	}
+	if cfg.TaskFile == "" {
+		return nil, fmt.Errorf("agent.BuildAgentExec: TaskFile is required")
 	}
 
 	args := []string{
 		"agent", "exec",
 		"--result-file=" + cfg.ResultFile,
-	}
-	if cfg.TaskFile != "" {
-		args = append(args, "--task-file="+cfg.TaskFile)
-	} else {
-		taskB64, err := EncodeTask(task)
-		if err != nil {
-			return nil, fmt.Errorf("encode task: %w", err)
-		}
-		args = append(args, "--task="+taskB64)
+		"--task-file=" + cfg.TaskFile,
 	}
 	if cfg.StorageToken != "" {
 		args = append(args, "--storage-token="+cfg.StorageToken)

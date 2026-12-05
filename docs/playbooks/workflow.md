@@ -33,7 +33,10 @@ For work that needs a design doc ([criteria](../design/README.md#when-a-design-d
 1. The coordinator writes or reviews the design doc against
    [components.md](../architecture/components.md), the
    [principles](../architecture/overview.md#1-principles-and-sources) and the
-   [ADRs](../decisions/README.md) before briefing anyone.
+   [ADRs](../decisions/README.md) before briefing anyone. A change replaces a
+   wrong structure at its owner and removes the old path in the same change;
+   it does not layer on top of it
+   ([overview P5](../architecture/overview.md#1-principles-and-sources)).
 2. Every implementer brief links the design doc.
 3. If implementation changes an owner or a contract, components.md and the
    affected playbooks change in the same change, and the design doc keeps

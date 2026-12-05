@@ -57,7 +57,7 @@ func TestArtifactURIForRemoteServing(t *testing.T) {
 	}
 }
 
-// ─── resolveLocal (fed.md §13.6 workspace vs artifact repository) ──────────
+// ─── resolveLocal (workspace vs artifact repository, docs/playbooks/backend/storage.md) ──
 
 func TestResolveLocal_LocalStorePrefersRepositoryOverWorkspace(t *testing.T) {
 	outputDir := t.TempDir()

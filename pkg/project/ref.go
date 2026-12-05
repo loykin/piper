@@ -3,7 +3,7 @@ package project
 // ProjectRef globally identifies a project as the combination of its owning
 // Home, the Member that owns its execution state, and the project ID itself
 // — the same project ID string may exist under different Members, so the ID
-// alone is not a global identifier (fed.md §10.2).
+// alone is not a global identifier (docs/design/federation.md).
 type ProjectRef struct {
 	HomeID    string
 	MemberID  string
@@ -12,7 +12,7 @@ type ProjectRef struct {
 
 // localHomeID/localMemberID identify the single-install case: one Home with
 // one Local Member in the same process, no enrollment. Real Home/Member
-// identifiers arrive with remote Member enrollment (fed.md §13.4).
+// identifiers arrive with remote Member enrollment (docs/design/federation.md).
 const (
 	LocalHomeID   = "home-local"
 	LocalMemberID = "member-local"

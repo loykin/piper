@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,10 +21,10 @@ import (
 	"github.com/loykin/piper/internal/artifact"
 	"github.com/loykin/piper/internal/event"
 	"github.com/loykin/piper/internal/logsink"
-	"github.com/loykin/piper/internal/logstore"
 	"github.com/loykin/piper/internal/pipelinedispatch"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/queue"
+	"github.com/loykin/piper/internal/redact"
 	"github.com/loykin/piper/internal/retention"
 	"github.com/loykin/piper/internal/runlifecycle"
 	ischeduler "github.com/loykin/piper/internal/scheduler"
@@ -85,8 +84,6 @@ type App struct {
 	cfg                Config
 	ctx                context.Context // cancelled on Close; passed to background goroutines and hooks
 	repos              *storemod.Repos
-	logs               logstore.LogStore
-	metrics            logstore.MetricStore
 	stats              *statsstore.Store
 	queue              *queue.Queue
 	serving            servingBundle
@@ -165,9 +162,6 @@ func New(cfg Config) (*App, error) {
 		ttl := defaultK8sJobTTLAfterFinishedSeconds
 		cfg.Runtime.K8s.TTLAfterFinished = &ttl
 	}
-	if err := refuseLegacyStorageFile(cfg.OutputDir); err != nil {
-		return nil, err
-	}
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -185,17 +179,6 @@ func New(cfg Config) (*App, error) {
 		AllowedHosts:      cfg.Integrations.Mlflow.AllowedHosts,
 		AllowedCIDRs:      cfg.Integrations.Mlflow.AllowedCIDRs,
 	})
-	localStats := cfg.Stats
-	if localStats.Logs.URL != "" {
-		localStats.Logs.ManageRetention = false
-	}
-	if localStats.Metrics.URL != "" {
-		localStats.Metrics.ManageRetention = false
-	}
-	if err := validateStatsRetentionSupport(localStats, repos.Log, repos.Metric); err != nil {
-		_ = repos.Close()
-		return nil, err
-	}
 	if err := ensureDefaultProject(context.Background(), repos.Project); err != nil {
 		_ = repos.Close()
 		return nil, fmt.Errorf("ensure default project: %w", err)
@@ -218,12 +201,11 @@ func New(cfg Config) (*App, error) {
 		_ = repos.Close()
 		return nil, fmt.Errorf("create credential store: %w", err)
 	}
-	statsBackend := logstore.NewBackend(repos.Log, repos.Metric)
 	spoolDir := cfg.Stats.Spool.Dir
 	if spoolDir == "" {
 		spoolDir = filepath.Join(cfg.OutputDir, "stats-spool")
 	}
-	statsFallback := statsstore.Fallback{Logs: statsBackend, Metrics: statsBackend, Capabilities: statsBackend.Capabilities()}
+	statsFallback := statsstore.Fallback{Logs: repos.Stats, Metrics: repos.Stats, Capabilities: repos.Stats.Capabilities()}
 	stats, err := statsstore.Open(statsstore.Config{
 		SpoolDir: spoolDir, SpoolMaxBytes: cfg.Stats.Spool.MaxBytes,
 		Logs:    statsstore.BackendConfig{URL: cfg.Stats.Logs.URL, CredentialRef: cfg.Stats.Logs.CredentialRef, Retention: cfg.Stats.Logs.Retention, ManageRetention: cfg.Stats.Logs.ManageRetention},
@@ -254,13 +236,6 @@ func New(cfg Config) (*App, error) {
 		// running at all.
 		slog.Warn("stats backend credential could not be resolved — starting with statistics degraded instead of refusing to start", "err", err)
 		stats = statsstore.NewDegradedStore(statsFallback, err.Error())
-	}
-	statsAdapter := logstore.NewStatsAdapter(stats)
-	if cfg.Stats.Logs.URL != "" {
-		repos.Log = statsAdapter
-	}
-	if cfg.Stats.Metrics.URL != "" {
-		repos.Metric = statsAdapter
 	}
 	if cfg.Auth.Factory != nil {
 		authConfig, err := cfg.Auth.Factory(AuthDependencies{
@@ -296,13 +271,13 @@ func New(cfg Config) (*App, error) {
 		return nil, fmt.Errorf("create model dir: %w", err)
 	}
 
-	servingRuntime, err := composeServingRuntime(cfg, repos, credentialStore)
+	servingRuntime, err := composeServingRuntime(cfg, repos, stats, credentialStore)
 	if err != nil {
 		_ = stats.Close()
 		_ = repos.Close()
 		return nil, err
 	}
-	notebookRuntime, err := composeNotebookRuntime(cfg, repos, credentialStore)
+	notebookRuntime, err := composeNotebookRuntime(cfg, repos, stats, credentialStore)
 	if err != nil {
 		_ = stats.Close()
 		_ = repos.Close()
@@ -319,8 +294,6 @@ func New(cfg Config) (*App, error) {
 		cfg:           cfg,
 		ctx:           bgCtx,
 		repos:         repos,
-		logs:          repos.Log,
-		metrics:       repos.Metric,
 		stats:         stats,
 		credentials:   credentialStore,
 		federationSvc: federation.NewService(repos.Project, repos.Federation),
@@ -371,56 +344,44 @@ func New(cfg Config) (*App, error) {
 	// runs asynchronously in goroutines that must outlive any single HTTP
 	// request and must observe Close()'s cancellation the same way every
 	// other background component here does (see NewService's doc comment).
-	//
-	// Guarded like repos.AlertRule below: an embedder supplying its own
-	// cfg.Repos (see ExternalReposConfig) may not populate this brand-new
-	// field, and the feature must degrade to "not available" rather than
-	// panic on first use.
-	if repos.NotebookExecution != nil {
-		executionLimits := execution.Limits{
-			MaxRunningPerNotebook: cfg.NotebookExecution.MaxRunningPerNotebook,
-			MaxKernelsPerNotebook: cfg.NotebookExecution.MaxKernelsPerNotebook,
-			MaxQueuedPerProject:   cfg.NotebookExecution.MaxQueuedPerProject,
-			KernelIdleTTL:         cfg.NotebookExecution.KernelIdleTTL,
-			CellTimeout:           cfg.NotebookExecution.CellTimeout,
-			ExecutionTimeout:      cfg.NotebookExecution.ExecutionTimeout,
-			InlineOutputBytes:     cfg.NotebookExecution.InlineOutputBytes,
-			FileReadBytes:         cfg.NotebookExecution.FileReadBytes,
-		}
-		p.notebookExecutions = execution.NewService(bgCtx, execution.Deps{
-			Repo:          repos.NotebookExecution,
-			Notebooks:     repos.Notebook,
-			Gateway:       execution.NewGateway(),
-			Events:        p.events,
-			Limits:        executionLimits,
-			PolicyDefault: cfg.NotebookExecution.MCPPolicy,
-		})
-		// docs/design/jupyter-mcp-execution.md Phase 2. Guarded by both
-		// cfg.MCP.Enabled (an operator must opt in explicitly, default
-		// off — same convention as Integrations.Mlflow.Enabled) and this
-		// same repos.NotebookExecution != nil precondition
-		// notebookExecutions itself needed, since every Phase 2 tool calls
-		// straight into that Service.
-		if cfg.MCP.Enabled {
-			p.notebookMCP = notebookmcp.NewHandler(notebookmcp.Deps{
-				Notebooks:  repos.Notebook,
-				Executions: p.notebookExecutions,
-			}, notebookmcp.Config{
-				AllowedOrigins: cfg.MCP.AllowedOrigins,
-				AllowedHosts:   cfg.MCP.AllowedHosts,
-				SessionTTL:     cfg.MCP.SessionTTL,
-			})
-		}
+	executionLimits := execution.Limits{
+		MaxRunningPerNotebook: cfg.NotebookExecution.MaxRunningPerNotebook,
+		MaxKernelsPerNotebook: cfg.NotebookExecution.MaxKernelsPerNotebook,
+		MaxQueuedPerProject:   cfg.NotebookExecution.MaxQueuedPerProject,
+		KernelIdleTTL:         cfg.NotebookExecution.KernelIdleTTL,
+		CellTimeout:           cfg.NotebookExecution.CellTimeout,
+		ExecutionTimeout:      cfg.NotebookExecution.ExecutionTimeout,
+		InlineOutputBytes:     cfg.NotebookExecution.InlineOutputBytes,
+		FileReadBytes:         cfg.NotebookExecution.FileReadBytes,
 	}
-	if repos.AlertRule != nil {
-		p.alertEngine = ialerting.NewEngine(repos.AlertRule, credentialStore)
-		p.alerts = alerting.NewService(repos.AlertRule, credentialStore, p.alertEngine.Refresh)
-		if err := p.alertEngine.Refresh(context.Background()); err != nil {
-			stopFn()
-			_ = stats.Close()
-			_ = repos.Close()
-			return nil, fmt.Errorf("load alert rules: %w", err)
-		}
+	p.notebookExecutions = execution.NewService(bgCtx, execution.Deps{
+		Repo:          repos.NotebookExecution,
+		Notebooks:     repos.Notebook,
+		Gateway:       execution.NewGateway(),
+		Events:        p.events,
+		Limits:        executionLimits,
+		PolicyDefault: cfg.NotebookExecution.MCPPolicy,
+	})
+	// docs/design/jupyter-mcp-execution.md Phase 2. Guarded by
+	// cfg.MCP.Enabled (an operator must opt in explicitly, default off —
+	// same convention as Integrations.Mlflow.Enabled).
+	if cfg.MCP.Enabled {
+		p.notebookMCP = notebookmcp.NewHandler(notebookmcp.Deps{
+			Notebooks:  repos.Notebook,
+			Executions: p.notebookExecutions,
+		}, notebookmcp.Config{
+			AllowedOrigins: cfg.MCP.AllowedOrigins,
+			AllowedHosts:   cfg.MCP.AllowedHosts,
+			SessionTTL:     cfg.MCP.SessionTTL,
+		})
+	}
+	p.alertEngine = ialerting.NewEngine(repos.AlertRule, credentialStore)
+	p.alerts = alerting.NewService(repos.AlertRule, credentialStore, p.alertEngine.Refresh)
+	if err := p.alertEngine.Refresh(context.Background()); err != nil {
+		stopFn()
+		_ = stats.Close()
+		_ = repos.Close()
+		return nil, fmt.Errorf("load alert rules: %w", err)
 	}
 	storageURL := resolveStorageURL(cfg)
 	if storageURL != "" && strings.TrimSpace(cfg.Storage.CredentialRef) != "" {
@@ -543,7 +504,7 @@ func New(cfg Config) (*App, error) {
 	p.retention.Register("service_history", retention.TTLPurge("service_history", cfg.Retention.ServiceHistoryTTL, repos.Serving.PurgeHistoryBefore))
 	p.retention.Register("orphan_artifacts", retention.JobFunc(p.cleanupOrphanArtifacts))
 
-	backend, pipelineObserver, err := composePipelineRuntime(cfg, bgCtx, repos, q, p.events)
+	backend, pipelineObserver, err := composePipelineRuntime(cfg, bgCtx, repos, stats, q, p.events)
 	if err != nil {
 		stopFn()
 		_ = repos.Close()
@@ -561,9 +522,7 @@ func New(cfg Config) (*App, error) {
 	// rather than a second field on queue.Queue.
 	q.OnRunOutcome = func(ctx context.Context, projectID, runID, status string, pl *pipeline.Pipeline) {
 		enqueuePipelineFinished(ctx, projectID, runID, status)
-		if p.alertEngine != nil {
-			p.alertEngine.NotifyPipelineOutcome(ctx, projectID, runID, status, pl)
-		}
+		p.alertEngine.NotifyPipelineOutcome(ctx, projectID, runID, status, pl)
 		if cfg.Hooks.OnRunEnd != nil {
 			result, err := p.buildRunResult(ctx, projectID, runID)
 			if err != nil {
@@ -576,11 +535,9 @@ func New(cfg Config) (*App, error) {
 	q.SetEventPublisher(p.events)
 	p.serving.manager.SetEventPublisher(p.events)
 	p.notebookManager.SetEventPublisher(p.events)
-	if p.alertEngine != nil {
-		done := p.alertEngine.Start(p.ctx, p.events)
-		p.wg.Add(1)
-		go func() { defer p.wg.Done(); <-done }()
-	}
+	done := p.alertEngine.Start(p.ctx, p.events)
+	p.wg.Add(1)
+	go func() { defer p.wg.Done(); <-done }()
 	if cfg.Integrations.Mlflow.Enabled {
 		dispatcherConcurrency := cfg.Integrations.Mlflow.DispatcherConcurrency
 		// SQLite has no SKIP LOCKED equivalent; the outbox.Repository
@@ -605,10 +562,8 @@ func New(cfg Config) (*App, error) {
 		}()
 	}
 	p.runs.RecoverInterruptedRuns(context.Background())
-	if p.notebookExecutions != nil {
-		if err := p.notebookExecutions.RecoverOnStartup(context.Background()); err != nil {
-			slog.Warn("notebook execution recovery failed", "err", err)
-		}
+	if err := p.notebookExecutions.RecoverOnStartup(context.Background()); err != nil {
+		slog.Warn("notebook execution recovery failed", "err", err)
 	}
 	if pipelineObserver != nil {
 		p.wg.Add(1)
@@ -736,38 +691,23 @@ func (p *App) runCleanup(ctx context.Context) {
 
 const statsRetentionBatch = 1000
 
-// cleanupStats applies log/metric retention strictly by the stats rows' own
-// timestamps. It never consults run existence, RunTTL, or schedule max_runs.
+// cleanupStats applies log/metric retention to the built-in database backend,
+// strictly by the stats rows' own timestamps. It never consults run existence,
+// RunTTL, or schedule max_runs. An external backend (stats.*.url) applies its
+// own retention when it is opened.
 func (p *App) cleanupStats(ctx context.Context) {
 	now := time.Now().UTC()
-	if retention := p.cfg.Stats.Logs.Retention; retention > 0 && p.cfg.Stats.Logs.ManageRetention {
-		if sweeper, ok := p.logs.(logstore.LogRetention); ok {
-			if _, err := sweeper.SweepLogs(ctx, now.Add(-retention), statsRetentionBatch); err != nil {
-				slog.Warn("stats log retention sweep failed", "err", err)
-			}
+	logs, metrics := p.cfg.Stats.Logs, p.cfg.Stats.Metrics
+	if logs.URL == "" && logs.Retention > 0 && logs.ManageRetention {
+		if _, err := p.repos.Stats.SweepLogs(ctx, now.Add(-logs.Retention), statsRetentionBatch); err != nil {
+			slog.Warn("stats log retention sweep failed", "err", err)
 		}
 	}
-	if retention := p.cfg.Stats.Metrics.Retention; retention > 0 && p.cfg.Stats.Metrics.ManageRetention {
-		if sweeper, ok := p.metrics.(logstore.MetricRetention); ok {
-			if _, err := sweeper.SweepMetrics(ctx, now.Add(-retention), statsRetentionBatch); err != nil {
-				slog.Warn("stats metric retention sweep failed", "err", err)
-			}
+	if metrics.URL == "" && metrics.Retention > 0 && metrics.ManageRetention {
+		if _, err := p.repos.Stats.SweepMetrics(ctx, now.Add(-metrics.Retention), statsRetentionBatch); err != nil {
+			slog.Warn("stats metric retention sweep failed", "err", err)
 		}
 	}
-}
-
-func validateStatsRetentionSupport(cfg StatsConfig, logs logstore.LogStore, metrics logstore.MetricStore) error {
-	if cfg.Logs.Retention > 0 && cfg.Logs.ManageRetention {
-		if _, ok := logs.(logstore.LogRetention); !ok {
-			return fmt.Errorf("stats.logs.manage_retention requires a log store with retention support")
-		}
-	}
-	if cfg.Metrics.Retention > 0 && cfg.Metrics.ManageRetention {
-		if _, ok := metrics.(logstore.MetricRetention); !ok {
-			return fmt.Errorf("stats.metrics.manage_retention requires a metric store with retention support")
-		}
-	}
-	return nil
 }
 
 // cleanupOrphanArtifacts sweeps outputDir for run directories with no
@@ -783,7 +723,7 @@ func validateStatsRetentionSupport(cfg StatsConfig, logs logstore.LogStore, metr
 //   - a LocalStore's own root, when one is configured and happens to live
 //     directly under outputDir (the default) — that directory is the
 //     artifact repository itself, not a run's workspace, and must never be
-//     swept by run-ID existence (fed.md §13.6).
+//     swept by run-ID existence (docs/playbooks/backend/storage.md).
 //   - runtime.baremetal.meta_dir, when the operator configured it as a
 //     subdirectory of outputDir — it holds the baremetal driver's process
 //     registry, not a run's workspace.
@@ -842,13 +782,12 @@ type jobReconciler interface {
 	ReconcileJobs(ctx context.Context, report func(context.Context, proto.TaskResult) error)
 }
 
-// localLogPushClient preserves the existing batched/redacted log path while
-// replacing the worker tunnel hop with a direct write to the master-owned
-// log and metric stores.
+// localLogPushClient writes the batched log lines the runtime drivers push,
+// and the PIPER_METRIC markers in them, to the installation's statistics
+// store.
 type localLogPushClient struct {
-	store   logstore.LogStore
-	metrics logstore.MetricStore
-	events  event.Publisher
+	stats  *statsstore.Store
+	events event.Publisher
 }
 
 func (c localLogPushClient) SendPush(method string, payload any) error {
@@ -859,40 +798,36 @@ func (c localLogPushClient) SendPush(method string, payload any) error {
 	if !ok {
 		return fmt.Errorf("local runtime: invalid log payload %T", payload)
 	}
-	lines := make([]*logstore.Line, 0, len(batch.Lines))
-	metricRows := make([]*logstore.Metric, 0)
+	lines := make([]statsstore.LogLine, 0, len(batch.Lines))
+	var metricRows []statsstore.MetricPoint
 	for _, line := range batch.Lines {
-		lines = append(lines, &logstore.Line{
+		lines = append(lines, statsstore.LogLine{
 			ProjectID: batch.ProjectID,
 			RunID:     batch.RunID,
 			StepName:  batch.StepName,
 			Ts:        line.Ts,
 			Stream:    line.Stream,
-			Line:      line.Text,
+			Line:      redact.String(line.Text),
 		})
-		if key, value, ok := parsePushedMetric(line.Text); ok && c.metrics != nil {
-			metricRows = append(metricRows, &logstore.Metric{ProjectID: batch.ProjectID, RunID: batch.RunID, StepName: batch.StepName, Key: key, Value: value, Ts: line.Ts})
+		if key, value, ok := parsePushedMetric(line.Text); ok {
+			metricRows = append(metricRows, statsstore.MetricPoint{ProjectID: batch.ProjectID, RunID: batch.RunID, StepName: batch.StepName, Key: key, Value: value, Ts: line.Ts})
 		}
 	}
-	if c.metrics != nil && len(metricRows) > 0 {
-		if err := c.metrics.AppendMetrics(context.Background(), metricRows); err != nil {
-			slog.Warn("metric append failed", "run_id", batch.RunID, "err", err)
-		} else {
-			publishMetricEvents(c.events, metricRows)
-		}
+	if err := appendMetrics(context.Background(), c.stats, c.events, metricRows); err != nil {
+		slog.Warn("metric append failed", "run_id", batch.RunID, "err", err)
 	}
-	if len(lines) == 0 || c.store == nil {
+	if len(lines) == 0 {
 		return nil
 	}
-	return c.store.Append(context.Background(), lines)
+	return c.stats.Logs.AppendLogs(context.Background(), lines)
 }
 
 // persistTaskMetrics writes a completed task's structured metrics (populated
 // by the runner from the step's metrics file, see
 // pkg/pipeline/worker/agent/runner.go's readFinalMetrics) to the metric
 // store before the result reaches Queue.Complete.
-func persistTaskMetrics(ctx context.Context, metrics logstore.MetricStore, publisher event.Publisher, result proto.TaskResult) {
-	if metrics == nil || len(result.Metrics) == 0 {
+func persistTaskMetrics(ctx context.Context, stats *statsstore.Store, publisher event.Publisher, result proto.TaskResult) {
+	if len(result.Metrics) == 0 {
 		return
 	}
 	runID, stepName, ok := strings.Cut(result.TaskID, ":")
@@ -900,24 +835,34 @@ func persistTaskMetrics(ctx context.Context, metrics logstore.MetricStore, publi
 		return
 	}
 	now := time.Now().UTC()
-	rows := make([]*logstore.Metric, 0, len(result.Metrics))
+	rows := make([]statsstore.MetricPoint, 0, len(result.Metrics))
 	for key, value := range result.Metrics {
-		rows = append(rows, &logstore.Metric{ProjectID: result.ProjectID, RunID: runID, StepName: stepName, Key: key, Value: value, Ts: now})
+		rows = append(rows, statsstore.MetricPoint{ProjectID: result.ProjectID, RunID: runID, StepName: stepName, Key: key, Value: value, Ts: now})
 	}
-	if err := metrics.AppendMetrics(ctx, rows); err != nil {
+	if err := appendMetrics(ctx, stats, publisher, rows); err != nil {
 		slog.Warn("pipeline metrics persist failed", "task_id", result.TaskID, "err", err)
-	} else {
-		publishMetricEvents(publisher, rows)
 	}
 }
 
-func publishMetricEvents(publisher event.Publisher, rows []*logstore.Metric) {
+// appendMetrics redacts the metric keys, writes the points and publishes a
+// metric.recorded event for each one written.
+func appendMetrics(ctx context.Context, stats *statsstore.Store, publisher event.Publisher, rows []statsstore.MetricPoint) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	for i := range rows {
+		rows[i].Key = redact.String(rows[i].Key)
+	}
+	if err := stats.Metrics.AppendMetrics(ctx, rows); err != nil {
+		return err
+	}
 	if publisher == nil {
-		return
+		return nil
 	}
 	for _, row := range rows {
 		publisher.Publish(event.New(row.ProjectID, "metric.recorded", map[string]any{"run_id": row.RunID, "step_name": row.StepName, "key": row.Key, "value": row.Value, "recorded_at": row.Ts}))
 	}
+	return nil
 }
 
 // parsePushedMetric extracts a PIPER_METRIC key=value marker from a log
@@ -973,11 +918,9 @@ func (p *App) Close() error {
 	// context.Background()-derived context (see service_run.go), so this is
 	// purely about not racing repos.Close() with those writers, not about
 	// giving them extra time to finish executing code.
-	if p.notebookExecutions != nil {
-		execShutdownCtx, execCancel := context.WithTimeout(context.Background(), queueDrainGrace)
-		p.notebookExecutions.Shutdown(execShutdownCtx)
-		execCancel()
-	}
+	execShutdownCtx, execCancel := context.WithTimeout(context.Background(), queueDrainGrace)
+	p.notebookExecutions.Shutdown(execShutdownCtx)
+	execCancel()
 	// DockerBackend holds a real Docker daemon client connection that must be
 	// closed explicitly (unlike kubernetes.Interface, which needs no closing).
 	if closer, ok := p.backend.(interface{ Close() error }); ok {
@@ -1185,10 +1128,9 @@ func (p *App) modelDir(serviceName string) string {
 func (cfg Config) ResolveStorageURL() string { return resolveStorageURL(cfg) }
 
 // injectStorageCredential resolves a system-scoped credential and injects its
-// access key material into a storage URL's query string. The credential kind
-// must match the URL's scheme (s3 credential for s3://, gcs for gs://, azure
-// for azblob://); other schemes are returned unchanged. Values already
-// present in the URL are not overwritten.
+// access key material into an s3:// storage URL's query string; the
+// credential must be of kind s3. Other schemes are returned unchanged. Values
+// already present in the URL are not overwritten.
 func injectStorageCredential(ctx context.Context, store *credential.Store, storageURL, credentialRef string) (string, error) {
 	if store == nil {
 		return "", fmt.Errorf("credential store unavailable")
@@ -1214,19 +1156,6 @@ func injectStorageCredential(ctx context.Context, store *credential.Store, stora
 		setIfAbsent("accessKey", val.Data["access_key_id"])
 		setIfAbsent("secretKey", val.Data["secret_access_key"])
 		setIfAbsent("sessionToken", val.Data["session_token"])
-	case "gs":
-		val, err := store.ResolveGCS(ctx, project.SystemID, credentialRef)
-		if err != nil {
-			return "", err
-		}
-		setIfAbsent("serviceAccountKey", base64.StdEncoding.EncodeToString([]byte(val.Data["service_account_json"])))
-	case "azblob":
-		val, err := store.ResolveAzure(ctx, project.SystemID, credentialRef)
-		if err != nil {
-			return "", err
-		}
-		setIfAbsent("accountName", val.Data["account_name"])
-		setIfAbsent("accountKey", base64.StdEncoding.EncodeToString([]byte(val.Data["account_key"])))
 	default:
 		slog.Warn("storage.credentialRef ignored: scheme does not support credential injection", "scheme", u.Scheme)
 		return storageURL, nil
@@ -1248,7 +1177,7 @@ func redactStorageURL(rawURL string) string {
 		}
 	}
 	q := u.Query()
-	for _, key := range []string{"accessKey", "secretKey", "sessionToken", "serviceAccountKey", "accountKey"} {
+	for _, key := range []string{"accessKey", "secretKey", "sessionToken"} {
 		if q.Get(key) != "" {
 			q.Set(key, "***")
 		}

@@ -172,7 +172,7 @@ func TestCleanupOrphanArtifacts_excludesNamedDirs(t *testing.T) {
 }
 
 // TestCleanupOrphanArtifacts_SweepsWorkspaceEvenWithStoreConfigured is a
-// regression test for fed.md §13.6: the run workspace (outputDir) and the
+// regression test for docs/playbooks/backend/storage.md: the run workspace (outputDir) and the
 // artifact repository (Store) have independent lifecycles, so an orphaned
 // workspace directory must still be swept regardless of whether a Store is
 // configured — as long as the Store's own root is excluded (the caller's
@@ -269,7 +269,7 @@ func TestPiperRetentionRunnerInvokesOrphanArtifactSweep(t *testing.T) {
 }
 
 // TestPiperCleanupOrphanArtifacts_RelativeOutputDirExcludesStore is a
-// regression test for a real bug found during local QA (fed.md §14): when
+// regression test for a real bug found during local QA: when
 // OutputDir is a relative path (e.g. "./piper-data", the common case for a
 // real deployment run from a working directory — see qa-baremetal's
 // piper.yaml), filepath.Rel(p.cfg.OutputDir, ls.Root()) used to fail because
@@ -312,7 +312,7 @@ func TestPiperCleanupOrphanArtifacts_RelativeOutputDirExcludesStore(t *testing.T
 }
 
 // TestPiperCleanupOrphanArtifacts_ExcludesResultsAndBaremetalMetaDir is a
-// regression test for a real bug found during local QA (fed.md §14): the
+// regression test for a real bug found during local QA: the
 // baremetal and docker direct-runtime drivers create a fixed ".results"
 // directory directly under OutputDir to hold every task's result/task JSON
 // (see pkg/pipeline/worker/driver/{baremetal,docker}.Start), and an operator
@@ -456,10 +456,10 @@ func TestPiperCleanupOrphanArtifacts_ExcludesCustomStatsSpool(t *testing.T) {
 	}
 }
 
-// ─── deleteArtifactsFromStore / deleteRunWorkspace (fed.md §13.6) ──────────
+// ─── deleteArtifactsFromStore / deleteRunWorkspace (docs/playbooks/backend/storage.md) ──
 
 // TestDeleteRunWorkspace_IndependentOfStore is a regression test: before the
-// fed.md §13.6 fix, run deletion only cleaned up whichever of {store,
+// workspace/repository split (docs/playbooks/backend/storage.md), run deletion only cleaned up whichever of {store,
 // workspace} matched whether a store was configured — never both — so with
 // the default LocalStore config, a deleted run's workspace directory leaked
 // forever. deleteRunWorkspace must remove it regardless of what deleteArtifactsFromStore does.

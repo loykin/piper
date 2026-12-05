@@ -35,16 +35,10 @@ func storageIdentity(rawURL string) string {
 			root = u.Host + u.Path
 		}
 		return "file:" + root
-	case "gs":
-		// gs://bucket — GCS bucket names are globally unique across all of
-		// GCS (gocloud.dev/blob resolves the bucket from u.Host), so the
-		// bucket name alone is a sufficient, unambiguous identity: two
-		// different "gs://data" URLs are necessarily the same bucket.
-		return "gs:" + u.Host
 	case "s3":
 		// s3://bucket?region=…&endpoint=…&s3ForcePathStyle=…&accessKey=…&secretKey=…
-		// (pkg/storage/s3store.go's openS3). Unlike GCS, S3 bucket names are
-		// only globally unique against AWS itself — an S3-*compatible*
+		// (pkg/storage/s3store.go's openS3). S3 bucket names are only
+		// globally unique against AWS itself — an S3-*compatible*
 		// custom endpoint (MinIO, R2, SeaweedFS, …) has its own separate
 		// bucket namespace, so "s3://data" against one MinIO server and
 		// "s3://data" against a completely different one must NOT collapse
@@ -58,19 +52,6 @@ func storageIdentity(rawURL string) string {
 		}
 		if region := q.Get("region"); region != "" {
 			id += "#" + region
-		}
-		return id
-	case "azblob":
-		// azblob://container?accountName=…&accountKey=… (pkg/storage/
-		// cloudstore.go's doc comment on openCloud). Container names are
-		// only unique *within* a storage account, not globally — two
-		// different accounts can each have a "data" container — so the
-		// container alone (u.Host) is not a sufficient identity; accountName
-		// (routing info) must be included, accountKey (secret) must not.
-		q := u.Query()
-		id := "azblob:" + u.Host
-		if account := q.Get("accountName"); account != "" {
-			id += "@" + account
 		}
 		return id
 	case "http", "https":
@@ -102,7 +83,7 @@ type RuntimeSettings struct {
 // ArtifactStoreSettings describes whether artifact storage is usable.
 type ArtifactStoreSettings struct {
 	Status  string `json:"status"`            // enabled | disabled | unavailable
-	Backend string `json:"backend,omitempty"` // s3 | file | http | https | gs | azblob
+	Backend string `json:"backend,omitempty"` // s3 | file | http | https
 	Reason  string `json:"reason,omitempty"`  // only set when unavailable
 }
 

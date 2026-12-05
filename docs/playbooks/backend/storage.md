@@ -9,9 +9,12 @@ Storage keys and what each workload may reach are defined in [the architecture o
 
 - Artifact storage is configured in exactly one place, the server config's
   `storage:` block ([ADR 0005](../../decisions/0005-storage-configured-in-one-place.md)).
-  A `<data_dir>/storage.yaml` is not read; if one is present, startup fails
-  with a message to move it (`refuseLegacyStorageFile`), because ignoring it
-  silently would switch the backend under an installation that relied on it.
+  Nothing else configures it, and nothing looks for an old override file
+  ([ADR 0009](../../decisions/0009-remove-the-legacy-storage-yaml-refusal.md)).
+- Supported `storage.url` schemes are `s3://`, `file://` and `http(s)://`
+  (`storage.Open`, `pkg/storage/helpers.go`); any other scheme fails at
+  startup. `storage.credentialRef` names a system credential of kind `s3`
+  and applies only to `s3://` (`injectStorageCredential`).
 - With no `storage.url`, the store is a `LocalStore` at `OutputDir/store`
   (`resolveStorageURL`). Kubernetes Job pods and Docker containers cannot
   reach the host's local filesystem, so when the built-in file store is used
@@ -114,17 +117,16 @@ distinct modes, and callers must pick the right one deliberately:
   (`pkg/viewer/manager.go`), template snapshot rollback
   (`pkg/template/handler.go`).
 - **`delimiter != ""`** (in practice always `"/"`) — one level only, S3
-  `ListObjectsV2` `Delimiter` semantics (the same convention the AWS/MinIO/
-  GCS/Azure consoles use to render a folder tree from a flat key namespace).
+  `ListObjectsV2` `Delimiter` semantics (the same convention the AWS/MinIO
+  consoles use to render a folder tree from a flat key namespace).
   Keys deeper than one segment past `prefix` collapse into a single
   `ObjectInfo{IsDir: true}` per immediate subfolder; drill in by calling
   `List` again with that entry's `Key` as the new `prefix`. Reference:
   `internal/app/storage_admin.go`'s `ListStorageObjects` (folder browsing for Uploaded
   Objects) and `frontend/src/features/storage/components/UploadedObjectsSection.tsx` for the UI side.
 
-All 5 backends (`S3Store`, `CloudStore` for GCS/Azure, `LocalStore`,
-`HTTPStore`, `MemStore`) implement both modes natively: S3 and
-`gocloud.dev/blob` use their delimiter primitives; `LocalStore` walks an
+All 4 backends (`S3Store`, `LocalStore`, `HTTPStore`, `MemStore`)
+implement both modes natively: S3 uses its delimiter primitive; `LocalStore` walks an
 `os.Root` with `fs.WalkDir` for recursive listing and reads one directory
 (`root.Open` + `ReadDir`) when a delimiter is set. `HTTPStore`'s wire
 protocol (`GET {baseURL}/?prefix=&list=1&delimiter=`) returns the full

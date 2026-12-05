@@ -121,7 +121,7 @@ func (*MemberMessage_HttpStream) isMemberMessage_Payload() {}
 
 // MemberEnrollment is the first message a Member sends after connecting.
 // token is a static per-Member shared secret configured on both sides.
-// Rotation/revocation is deferred (fed.md §13.4 follow-up) — this proves
+// Rotation/revocation is deferred (see docs/design/federation.md) — this proves
 // the enrollment boundary, not a full credential lifecycle.
 type MemberEnrollment struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`

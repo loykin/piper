@@ -157,7 +157,7 @@ func (d *Driver) Start(ctx context.Context, task *proto.Task, spec pipelinedrive
 	// carries resolved secrets, and a host directory would have to be writable
 	// by whatever uid the step image runs as. Outputs go to the artifact store,
 	// so no host directory is mounted either (as k8s uses emptyDir).
-	agentArgs, err := agent.BuildAgentExec(task, agent.AgentExecConfig{
+	agentArgs, err := agent.BuildAgentExec(agent.AgentExecConfig{
 		StorageToken: spec.StorageToken,
 		StorageURL:   spec.StorageURL,
 		OutputDir:    pipelinedriver.ContainerOutputDir,

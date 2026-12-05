@@ -296,7 +296,7 @@ func (w *Runtime) buildResult(handle pdriver.Handle, exit pdriver.Exit) proto.Ta
 // calls a driver Observable reconcile loop: neither dockerdriver.Driver nor
 // baremetaldriver.Driver implements pdriver.Observable — both Wait() calls
 // block synchronously on the real process/container (confirmed by the
-// fed.md 13.1 driver contract-test pass), so there is nothing to poll.
+// driver contract tests, docs/playbooks/backend/runtime-drivers.md), so there is nothing to poll.
 func (w *Runtime) Observe(ctx context.Context) {
 	handles, err := w.cfg.Driver.Recover(ctx)
 	if err != nil {

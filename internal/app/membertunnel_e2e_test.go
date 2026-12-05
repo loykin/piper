@@ -131,11 +131,11 @@ func TestMemberTunnelProjectAPIRelayEndToEnd(t *testing.T) {
 	}
 }
 
-// TestMemberTunnelSubmitRunEndToEnd proves fed.md §13.4's minimal slice:
+// TestMemberTunnelSubmitRunEndToEnd proves the minimal federation slice (docs/design/federation.md):
 // two independent *Piper processes (a Home and a remote Member, each with
 // its own DB) wired over a real loopback gRPC tunnel. A run submitted
 // through Home's real HTTP API executes on the Member's own in-process
-// baremetal runtime (fed.md §13.2) and the result flows back through the
+// baremetal runtime (docs/architecture/execution-model.md) and the result flows back through the
 // tunnel to Home's HTTP API — without Home ever touching the Member's
 // execution repository directly.
 //
@@ -146,7 +146,7 @@ func TestMemberTunnelSubmitRunEndToEnd(t *testing.T) {
 	const projectID = "proj-1"
 
 	// Member: owns real execution (queue, repos, in-process baremetal
-	// runtime backend from fed.md §13.2) but exposes no HTTP/UI (fed.md §10.7).
+	// runtime backend, docs/architecture/execution-model.md) but exposes no HTTP/UI (docs/design/federation.md).
 	memberP, err := New(Config{
 		OutputDir: t.TempDir(),
 		DBPath:    filepath.Join(t.TempDir(), "member.db"),

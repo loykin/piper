@@ -15,7 +15,7 @@ import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
 import { createCopy } from '@/lib/copy'
 
-const CREDENTIAL_KINDS: CredentialKind[] = ['generic', 'git', 's3', 'gcs', 'azure', 'slack', 'webhook', 'mlflow']
+const CREDENTIAL_KINDS: CredentialKind[] = ['generic', 'git', 's3', 'slack', 'webhook', 'mlflow']
 
 function initialKindFromSearch(searchParams: URLSearchParams): CredentialKind {
   const requested = searchParams.get('kind')
@@ -48,7 +48,7 @@ function fieldsForKind(kind: CredentialKind): DataEntry[] {
 
 const createCredentialSchema = z.object({
   name: z.string().trim().min(1, 'Name is required.'),
-  kind: z.enum(['generic', 'git', 's3', 'gcs', 'azure', 'slack', 'webhook', 'mlflow']),
+  kind: z.enum(['generic', 'git', 's3', 'slack', 'webhook', 'mlflow']),
   endpoint: z.string(),
   entries: z.array(secretEntrySchema),
 }).superRefine((values, ctx) => {

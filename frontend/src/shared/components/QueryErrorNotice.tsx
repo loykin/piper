@@ -8,7 +8,7 @@ interface QueryErrorNoticeProps {
   onRetry?: () => void
 }
 
-/** True when the backend reported a Federation Member as unreachable (fed.md §13). */
+/** True when the backend reported a Federation Member as unreachable (docs/design/federation.md). */
 function isMemberUnavailable(error: unknown): boolean {
   return error instanceof ApiError && error.status === 503 && error.message.includes('member unavailable')
 }

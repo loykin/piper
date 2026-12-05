@@ -142,9 +142,10 @@ func TestIntegration_DispatchJob(t *testing.T) {
 		Pipeline: plJSON,
 	}
 
-	args, err := taskruntime.BuildAgentExec(task, taskruntime.AgentExecConfig{
+	args, err := taskruntime.BuildAgentExec(taskruntime.AgentExecConfig{
 		OutputDir:  "/piper-outputs",
 		InputDir:   "/piper-inputs",
+		TaskFile:   "/piper-task/task.json",
 		ResultFile: "/dev/termination-log",
 	})
 	if err != nil {

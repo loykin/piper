@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/loykin/piper/internal/logstore"
 	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/projectclient"
 	"github.com/loykin/piper/pkg/pipeline/run"
@@ -25,7 +24,7 @@ import (
 )
 
 // localMemberClient implements memberclient.Client for the single-install
-// case: Home calls its one Local Member in-process (fed.md §13.11). It is a
+// case: Home calls its one Local Member in-process (docs/design/federation.md). It is a
 // thin translation layer over *Piper's runs Manager (internal/runlifecycle) —
 // pinning project context and unpacking wire DTOs, not duplicating run
 // business logic (including SubmitRun's idempotency bookkeeping, which lives
@@ -50,8 +49,8 @@ func NewLocalMemberClient(p *App) LocalMemberClient {
 // withProjectContext pins ctx's project.Context to exactly what Home
 // resolved (ref/auth), rather than trusting whatever project.Context the
 // incoming ctx already happens to carry — Member acts on what it was
-// explicitly handed, matching fed.md §10.10's "Member validates the
-// authorization context" invariant even though, for the in-process Local
+// explicitly handed, matching the rule that a Member validates the
+// authorization context it is handed (docs/design/federation.md#trust-model) even though, for the in-process Local
 // Member, Home and Member share the same request lifecycle.
 func withProjectContext(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef) context.Context {
 	return project.WithContext(ctx, project.Context{ID: ref.ProjectID, Role: auth.Role})
@@ -233,22 +232,14 @@ func (l *localMemberClient) QueryLogs(ctx context.Context, _ memberclient.AuthCo
 	if err := l.requireRun(ctx, ref, req.RunID); err != nil {
 		return memberclient.QueryLogsResponse{}, err
 	}
-	cursor := req.Cursor
-	if cursor == "" && req.AfterID > 0 {
-		cursor = statsstore.CursorFromID(req.AfterID)
-	}
-	page, err := l.p.stats.Logs.QueryLogs(ctx, statsstore.LogQuery{ProjectID: ref.ProjectID, RunID: req.RunID, StepName: req.StepName, Cursor: cursor, Since: req.Since, Until: req.Until, Search: req.Search, Limit: req.Limit})
+	page, err := l.p.stats.Logs.QueryLogs(ctx, statsstore.LogQuery{ProjectID: ref.ProjectID, RunID: req.RunID, StepName: req.StepName, Cursor: req.Cursor, Since: req.Since, Until: req.Until, Search: req.Search, Limit: req.Limit})
 	if err != nil {
 		if errors.Is(err, statsstore.ErrInvalidCursor) {
 			return memberclient.QueryLogsResponse{}, err
 		}
 		return memberclient.QueryLogsResponse{}, fmt.Errorf("%w: %v", statsstore.ErrBackendUnavailable, err)
 	}
-	lines := make([]*logstore.Line, len(page.Lines))
-	for i := range page.Lines {
-		lines[i] = &page.Lines[i]
-	}
-	return memberclient.QueryLogsResponse{Lines: lines, NextCursor: page.NextCursor}, nil
+	return memberclient.QueryLogsResponse{Lines: page.Lines, NextCursor: page.NextCursor}, nil
 }
 
 func (l *localMemberClient) StatsCapabilities(context.Context, memberclient.AuthContext, project.ProjectRef) (statsstore.Capabilities, error) {
@@ -279,11 +270,7 @@ func (l *localMemberClient) QueryMetrics(ctx context.Context, _ memberclient.Aut
 		}
 		return memberclient.QueryMetricsResponse{}, fmt.Errorf("%w: %v", statsstore.ErrBackendUnavailable, err)
 	}
-	points := make([]*logstore.Metric, len(page.Points))
-	for i := range page.Points {
-		points[i] = &page.Points[i]
-	}
-	return memberclient.QueryMetricsResponse{Points: points, NextCursor: page.NextCursor}, nil
+	return memberclient.QueryMetricsResponse{Points: page.Points, NextCursor: page.NextCursor}, nil
 }
 
 func (l *localMemberClient) ListArtifacts(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, runID string) ([]any, error) {

@@ -95,9 +95,6 @@ export function ArtifactStoreConfigSection({ storage, isLoading, loadError, onRe
               <p><span className="text-muted-foreground">Force path style: </span>{pending.forcePathStyle ? 'Yes' : 'No'}</p>
             </>
           )}
-          {(pending.backend === 'gcs' || pending.backend === 'azure') && (
-            <p><span className="text-muted-foreground">{pending.backend === 'gcs' ? 'Bucket' : 'Container'}: </span>{pending.bucket || '—'}</p>
-          )}
           {pending.backend === 'http' && (
             <>
               <p><span className="text-muted-foreground">Base URL: </span>{pending.httpURL || '—'}</p>

@@ -126,7 +126,7 @@ func (d *Driver) Start(_ context.Context, task *proto.Task, spec pipelinedriver.
 		return pipelinedriver.Handle{}, fmt.Errorf("write task file: %w", err)
 	}
 
-	agentArgs, err := agent.BuildAgentExec(task, agent.AgentExecConfig{
+	agentArgs, err := agent.BuildAgentExec(agent.AgentExecConfig{
 		StorageToken: spec.StorageToken,
 		StorageURL:   spec.StorageURL,
 		OutputDir:    spec.OutputDir,

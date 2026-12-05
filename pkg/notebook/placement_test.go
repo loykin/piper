@@ -8,7 +8,7 @@ import (
 
 func TestValidateDirectPlacement(t *testing.T) {
 	base := func(p manifest.PlacementSpec) Notebook {
-		return Notebook{Spec: NotebookSpec{Driver: manifest.DriverSpec{Placement: p}}}
+		return Notebook{Spec: NotebookSpec{Driver: manifest.NotebookDriverSpec{Placement: p}}}
 	}
 	cases := []struct {
 		name    string

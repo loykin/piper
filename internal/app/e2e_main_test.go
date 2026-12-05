@@ -29,7 +29,6 @@ func TestMain(m *testing.M) {
 // with this package, which cmd/piper imports through the root package).
 func runAgentExec() int {
 	var (
-		taskB64    string
 		taskFile   string
 		outputDir  string
 		inputDir   string
@@ -37,7 +36,6 @@ func runAgentExec() int {
 		resultFile string
 	)
 	fs := flag.NewFlagSet("agent exec", flag.ContinueOnError)
-	fs.StringVar(&taskB64, "task", "", "")
 	fs.StringVar(&taskFile, "task-file", "", "")
 	fs.StringVar(&outputDir, "output-dir", "./piper-outputs", "")
 	fs.StringVar(&inputDir, "input-dir", "", "")
@@ -61,10 +59,7 @@ func runAgentExec() int {
 		fmt.Fprintf(os.Stderr, "agent exec unexpected args: %v\n", fs.Args())
 		return 1
 	}
-	task, err := agentpkg.DecodeTask(taskB64)
-	if taskFile != "" {
-		task, err = agentpkg.DecodeTaskFile(taskFile)
-	}
+	task, err := agentpkg.DecodeTaskFile(taskFile)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "agent exec decode task: %v\n", err)
 		return 1

@@ -17,7 +17,7 @@ import (
 
 // TestDockerDriverCancelDuringStartStopsJustCreatedContainer mirrors
 // worker.go dispatch's canceledMidStart sequence (Start followed immediately
-// by Stop) and freezes fed.md 13.1's "cancel during start" behavior.
+// by Stop) and freezes the driver contract's "cancel during start" behavior.
 func TestDockerDriverCancelDuringStartStopsJustCreatedContainer(t *testing.T) {
 	cli := &captureDockerClient{}
 	d := NewWithClient(Config{RuntimeID: "worker-1"}, cli)
@@ -90,7 +90,7 @@ func (c *blockingDockerClient) ContainerRemove(_ context.Context, id string, _ d
 
 // TestDockerDriverCancelWhileRunningUnblocksWaitAndRemovesContainer mirrors
 // worker.go's cancelRun (cancel the shared ctx, then Stop the handle) and
-// freezes fed.md 13.1's "cancel while running" behavior. It also pins
+// freezes the driver contract's "cancel while running" behavior. It also pins
 // docker's actual (not idealized) divergence from k8s: ctx cancellation
 // alone does NOT clean up the container — only an explicit Stop does.
 func TestDockerDriverCancelWhileRunningUnblocksWaitAndRemovesContainer(t *testing.T) {

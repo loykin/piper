@@ -168,9 +168,9 @@ func runHomeMode(root cliconfig.RootConfig, p *piper.Piper) error {
 }
 
 // runMemberMode connects p to its configured Home over an outbound tunnel
-// (fed.md §13.5) and serves memberclient.Client calls from it via
+// (docs/design/federation.md) and serves memberclient.Client calls from it via
 // piper.NewLocalMemberClient. Unlike home mode, it never calls p.Serve —
-// a Member exposes no inbound HTTP/UI (fed.md §10.7).
+// a Member exposes no inbound HTTP/UI.
 func runMemberMode(root cliconfig.RootConfig, p *piper.Piper) error {
 	memberID := resolveMemberID(root)
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

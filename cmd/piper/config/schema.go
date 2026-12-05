@@ -63,9 +63,9 @@ type MCPConfig struct {
 }
 
 // DeploymentConfig selects how this installation participates in the
-// Home/Member topology (fed.md §13.5). Mode "" behaves exactly like "home"
+// Home/Member topology (docs/design/federation.md). Mode "" behaves exactly like "home"
 // — today's default: full UI, plus an optional in-process runtime
-// (runtime.type, §13.2) acting as that Home's own Local Member.
+// (runtime.type) acting as that Home's own Local Member.
 type DeploymentConfig struct {
 	Mode string `mapstructure:"mode" yaml:"mode"` // "" | "home" | "member"
 	// MemberID is this installation's stable identity when mode is

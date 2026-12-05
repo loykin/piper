@@ -48,10 +48,6 @@ func (r *fakeNotebookRepo) GetByVolumeID(_ context.Context, projectID, volumeID 
 	}
 	return nil, nil
 }
-func (r *fakeNotebookRepo) Update(_ context.Context, nb *notebook.NotebookServer) error {
-	r.servers[r.key(nb.ProjectID, nb.Name)] = nb
-	return nil
-}
 func (r *fakeNotebookRepo) ApplyStatusReport(context.Context, string, string, string, notebook.StatusReport) (string, string, error) {
 	return "", "", nil
 }

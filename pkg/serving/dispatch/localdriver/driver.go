@@ -1,6 +1,6 @@
 // Package localdriver implements serving.Driver directly in-process for
 // docker and baremetal (process) runtimes — no remote runtime/tunnel
-// involved, mirroring fed.md §13.2's Pipeline and the Notebook domain's
+// involved, mirroring the Pipeline (docs/architecture/execution-model.md) and the Notebook domain's
 // direct-runtime treatment (pkg/notebook/dispatch/localdriver).
 //
 // K8s is implemented by the sibling localdriver/k8s package at the higher
@@ -301,7 +301,7 @@ func (d *Driver) Stop(ctx context.Context, svc *serving.Service) error {
 }
 
 // Recover reattaches to services that survived a process restart. Call once
-// at startup (see fed.md §13.1's already-frozen Recover contract).
+// at startup (see the Recover contract in docs/playbooks/backend/runtime-drivers.md).
 func (d *Driver) Recover(ctx context.Context) error {
 	recoverable, ok := d.driver.(servingdriver.Recoverable)
 	if !ok {

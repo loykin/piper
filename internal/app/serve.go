@@ -256,7 +256,7 @@ func (p *App) newRouterWithFederation(extra http.Handler, viewerMgr *viewer.Mana
 	credential.NewHandler(p.credentials).RegisterRoutes(userAPI.Group("/system", p.requireSystemAdmin(), project.SystemContext()))
 
 	// Run domain — Home reaches Member only through memberclient.Client
-	// (fed.md §11.3/§13.3); for the single-install case that Member is
+	// (docs/design/federation.md); for the single-install case that Member is
 	// in-process (NewLocalMemberClient).
 	runHandler := run.NewHandler(run.HandlerDeps{
 		Member:     member,
@@ -482,17 +482,6 @@ func relayRemoteProject(client projectclient.Client, resolveRef func(string) pro
 //
 //	mux.Handle("/piper/", http.StripPrefix("/piper", p.Handler(nil)))
 func (p *App) Handler(extra http.Handler) http.Handler {
-	return p.HandlerContext(p.ctx, extra)
-}
-
-// HandlerContext returns the Piper HTTP handler. ctx is accepted for
-// backward-compatible call sites but is otherwise unused — the handler has
-// no background lifecycle of its own to tie to it.
-func (p *App) HandlerContext(_ context.Context, extra http.Handler) http.Handler {
-	return p.handlerContext(extra)
-}
-
-func (p *App) handlerContext(extra http.Handler) http.Handler {
 	mgr := viewer.NewManager(p.repos.Viewer, p.store, p.cfg.OutputDir)
 	mgr.SetStorageDiagnostics(p.runStorageBackend, p.storageIdentity)
 	mgr.RegisterDriver(viewertb.New())
@@ -855,7 +844,7 @@ func (c *piperCollector) Collect(ch chan<- prometheus.Metric) {
 // its purpose. The collector's lifetime is tied to the router build (see
 // newRouterWithFederation), matching how the router itself is normally
 // built once and reused for the life of the server (p.Serve), or once per
-// embedder call to p.Handler/p.HandlerContext.
+// embedder call to p.Handler.
 func (p *App) newMetricsHandler() gin.HandlerFunc {
 	collector := &piperCollector{p: p}
 	return func(c *gin.Context) {

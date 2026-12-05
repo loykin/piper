@@ -28,7 +28,6 @@ func init() {
 
 func runEmbeddedAgentExec() int {
 	fs := flag.NewFlagSet("agent exec", flag.ContinueOnError)
-	taskB64 := fs.String("task", "", "")
 	taskFile := fs.String("task-file", "", "")
 	storageToken := fs.String("storage-token", "", "")
 	outputDir := fs.String("output-dir", "./piper-outputs", "")
@@ -47,10 +46,7 @@ func runEmbeddedAgentExec() int {
 		return 1
 	}
 
-	task, err := agentpkg.DecodeTask(*taskB64)
-	if *taskFile != "" {
-		task, err = agentpkg.DecodeTaskFile(*taskFile)
-	}
+	task, err := agentpkg.DecodeTaskFile(*taskFile)
 	if err != nil {
 		slog.Error("agent exec: decode task", "err", err)
 		return 1

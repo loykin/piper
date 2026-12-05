@@ -20,12 +20,14 @@ not need a full platform such as Kubeflow.
 - Long-running model service deployment
 - Local or S3-compatible artifact storage
 - Project membership, local users, and credential management
-- Experimental Home/Member federation: with `deployment.mode: home` and
-  `home.tunnel_addr`, the server accepts enrolled Member tunnels and routes
-  mapped projects' run requests to them; `deployment.mode: member` dials a
-  Home outbound and serves no HTTP/UI (see the `deployment:`/`home:` examples
-  in [`config/piper.yaml`](config/piper.yaml)). It has no design document in
-  this repository and may change or be removed
+- Home/Member federation for operating several runtimes from one UI: with
+  `deployment.mode: home` and `home.tunnel_addr`, the server accepts enrolled
+  Member tunnels and relays each Member-owned project's requests to it;
+  `deployment.mode: member` dials a Home outbound and serves no HTTP/UI (see
+  the `deployment:`/`home:` examples in [`config/piper.yaml`](config/piper.yaml)).
+  Known gaps (for example, a docker or Kubernetes Member has no `/store` and
+  needs an s3 backend) are listed in
+  [docs/design/federation.md](docs/design/federation.md#gaps-against-the-target)
 - An embeddable Go API
 
 Piper is not a feature store, distributed training framework, Kubernetes
@@ -214,6 +216,15 @@ For production:
 
 `runtime.type` selects exactly one execution backend for pipeline, notebook,
 and serving workloads. Pick one:
+
+Project isolation differs by runtime. Bare metal has **none**: every
+workload runs as the Piper server's OS user and can read any project's data
+and the server's files, so use it for a single trusted team. On Docker and
+Kubernetes, projects are the intended isolation boundary for workload data
+([ADR 0007](docs/decisions/0007-projects-isolate-workload-data.md)); until
+that work lands
+([overview §3.3](docs/architecture/overview.md#33-trust-boundary-per-runtime)),
+no runtime isolates projects from each other.
 
 ```yaml
 # Bare metal — subprocesses on the Piper host.
@@ -591,7 +602,6 @@ piper parse pipeline.yaml      Validate a pipeline manifest
 piper run pipeline.yaml        Run a pipeline locally
 piper server                   Start the API and UI
 piper user                     Manage local users
-piper manifest migrate         Find/fix stored manifests with a removed placement.worker/label field
 ```
 
 The configuration file is the only global operational option:
@@ -665,7 +675,7 @@ Key APIs:
 ```go
 result, err := p.Run(ctx, pipelineYAML)
 err = p.Serve(ctx, piper.ServeOption{})
-handler := p.HandlerContext(ctx, nil)
+handler := p.Handler(nil)
 service, err := p.DeployService(ctx, "default", modelServiceYAML)
 err = p.StopService(ctx, "default", service.Name)
 ```
@@ -709,7 +719,7 @@ frontend/                  React web application
 internal/app/              Server composition behind the public API: runtimes, routes, background work
 internal/directruntime/    Shared docker/baremetal direct-runtime execution
 internal/k8sruntime/       Direct in-cluster Kubernetes lifecycle components
-internal/membertunnel/     Home/Member federation tunnel (experimental)
+internal/membertunnel/     Home/Member federation tunnel
 internal/pipelinedispatch/ Queue execution backends (k8s, docker, baremetal)
 internal/queue/            Dispatch, retry, lease, and idempotency
 internal/store/            SQLite and PostgreSQL repositories

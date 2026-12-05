@@ -105,17 +105,6 @@ func (r *fakeRepo) ApplyStatusReport(_ context.Context, _, name, runtimeID strin
 	return prev, nb.VolumeID, nil
 }
 
-func (r *fakeRepo) Update(_ context.Context, nb *NotebookServer) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if _, ok := r.servers[nb.Name]; !ok {
-		return errors.New("not found")
-	}
-	cp := *nb
-	r.servers[nb.Name] = &cp
-	return nil
-}
-
 func (r *fakeRepo) SetStatus(_ context.Context, _, name, status, reason string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

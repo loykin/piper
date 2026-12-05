@@ -68,10 +68,13 @@ Answer each one: yes / no / how.
 - [ ] Retention: which TTL job bounds it
 - [ ] Auth / roles: read role, write role, anything new handed to a workload
 - [ ] Storage backend: built-in store, file://, s3://, from inside a container
+- [ ] Remote Member: works when the project is owned by a remote Member
 
 ## Conflicts with principles and ADRs
 Check overview P1–P6 and every ADR. Reversing an ADR needs a new ADR that
-supersedes it, written before the code.
+supersedes it, written before the code. Does this replace the wrong
+structure at its owner and remove the old path in the same change
+(overview P5)?
 
 ## Alternatives
 What else was considered and why it lost.
@@ -86,12 +89,13 @@ Migrations, config changes, and what an existing data_dir sees.
 
 ## Existing design docs
 
-These predate the change-request rule and still carry full design text.
-Their status lines say where the code and playbooks win; merge their lasting
-content into the tree when they are next reworked.
+Except for federation, these predate the change-request rule and still
+carry full design text. Their status lines say where the code and playbooks
+win; merge their lasting content into the tree when they are next reworked.
 
 | Doc | Status | Nodes |
 |---|---|---|
+| [federation](federation.md) | Partially implemented | [federation](../architecture/components.md#federation), [contract-member-rpc](../architecture/components.md#contract-member-rpc), [contract-member-project-relay](../architecture/components.md#contract-member-project-relay), [contract-member-tunnel](../architecture/components.md#contract-member-tunnel) |
 | [jupyter-mcp-execution](jupyter-mcp-execution.md) | Partially implemented | [notebooks](../architecture/components.md#notebooks), [contract-mcp](../architecture/components.md#contract-mcp) |
 | [log-metric-storage-backend](log-metric-storage-backend.md) | Implemented | [logs-metrics](../architecture/components.md#logs-metrics) |
 | [mlflow-tracking-adapter](mlflow-tracking-adapter.md) | Partially implemented | [integrations](../architecture/components.md#integrations) |

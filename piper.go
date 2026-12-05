@@ -53,11 +53,6 @@ func (p *Piper) Serve(ctx context.Context, opt ServeOption) error { return p.app
 // server. extra, when non-nil, runs before the piper API.
 func (p *Piper) Handler(extra http.Handler) http.Handler { return p.app.Handler(extra) }
 
-// HandlerContext is Handler with a context argument for symmetry with Serve.
-func (p *Piper) HandlerContext(ctx context.Context, extra http.Handler) http.Handler {
-	return p.app.HandlerContext(ctx, extra)
-}
-
 // Parse parses pipeline YAML without running it.
 func (p *Piper) Parse(yamlBytes []byte) (*pipeline.Pipeline, error) { return p.app.Parse(yamlBytes) }
 

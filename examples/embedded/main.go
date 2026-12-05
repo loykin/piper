@@ -52,7 +52,7 @@ func main() {
 	})
 
 	// Mount piper's API under /piper/ — API only, no UI (see package doc above).
-	piperHandler := p.HandlerContext(ctx, nil)
+	piperHandler := p.Handler(nil)
 	mux.Handle("/piper/runs", http.StripPrefix("/piper", piperHandler))
 	mux.Handle("/piper/runs/", http.StripPrefix("/piper", piperHandler))
 	mux.Handle("/piper/api/", http.StripPrefix("/piper", piperHandler))

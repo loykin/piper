@@ -51,46 +51,16 @@ type Repos struct {
 	PipelineTemplate  template.Repository
 	Mlflow            mlflow.Repository
 	Outbox            outbox.Repository
-	Log               logstore.LogStore
-	Metric            logstore.MetricStore
+	// Stats is the built-in database backend for logs and metrics
+	// (pkg/statsstore). The App opens the statsstore.Store over it.
+	Stats *logstore.DB
 
 	// db is owned by pool; retained here for DB() and deleteRunQueries rebind.
 	// Callers must not use DB() after Close.
-	db        *sqlx.DB
-	adapter   *sqlxadapter.Adapter
-	executor  *dbstore.Executor[*sqlx.DB]
-	driver    string
-	closeFunc func() error
-	deleteRun func(ctx context.Context, projectID, id string) error
-}
-
-// ExternalReposConfig is used to build a Repos from externally supplied implementations.
-// Use this when embedding piper in an application that already manages its own database.
-type ExternalReposConfig struct {
-	Project           project.Repository
-	Federation        federation.Repository
-	Run               run.Repository
-	Submission        run.SubmissionRepository
-	ProjectMutation   projectclient.MutationRepository
-	Step              run.StepRepository
-	Schedule          schedule.Repository
-	AlertRule         alerting.Repository
-	Credential        credential.Repository
-	Serving           serving.Repository
-	Notebook          notebook.Repository
-	NotebookVolume    notebook.VolumeRepository
-	NotebookExecution execution.Repository
-	PipelineTemplate  template.Repository
-	Mlflow            mlflow.Repository
-	Outbox            outbox.Repository
-	Log               logstore.LogStore
-	Metric            logstore.MetricStore
-	// DeleteRun handles atomic deletion of a run and all its steps. Stats have
-	// an independent lifecycle and must not be removed by this callback.
-	// If nil, DeleteRun returns an error — provide an implementation for the target database.
-	DeleteRun func(ctx context.Context, projectID, id string) error
-	// Close is called when Repos.Close() is invoked. May be nil.
-	Close func() error
+	db       *sqlx.DB
+	adapter  *sqlxadapter.Adapter
+	executor *dbstore.Executor[*sqlx.DB]
+	driver   string
 }
 
 // Open opens a SQLite file and returns Repos with all repositories wired.
@@ -220,8 +190,7 @@ func buildRepos(db *sqlx.DB, driver string, adapter *sqlxadapter.Adapter, execut
 			Mlflow:            sqlite.NewMlflowRepo(executor, PrimarySource, mlflow.DefaultSSRFPolicy()),
 			Outbox:            sqlite.NewOutboxRepo(executor, PrimarySource),
 			Viewer:            sqlite.NewViewerRepo(executor, PrimarySource),
-			Log:               logstore.NewSQLite(executor, PrimarySource),
-			Metric:            logstore.NewSQLite(executor, PrimarySource),
+			Stats:             logstore.New(executor, PrimarySource),
 			db:                db,
 			adapter:           adapter,
 			executor:          executor,
@@ -246,8 +215,7 @@ func buildRepos(db *sqlx.DB, driver string, adapter *sqlxadapter.Adapter, execut
 			Mlflow:            postgres.NewMlflowRepo(executor, PrimarySource, mlflow.DefaultSSRFPolicy()),
 			Outbox:            postgres.NewOutboxRepo(executor, PrimarySource),
 			Viewer:            postgres.NewViewerRepo(executor, PrimarySource),
-			Log:               logstore.NewPostgres(executor, PrimarySource),
-			Metric:            logstore.NewPostgres(executor, PrimarySource),
+			Stats:             logstore.New(executor, PrimarySource),
 			db:                db,
 			adapter:           adapter,
 			executor:          executor,
@@ -257,11 +225,8 @@ func buildRepos(db *sqlx.DB, driver string, adapter *sqlxadapter.Adapter, execut
 	return &Repos{db: db, adapter: adapter, executor: executor, driver: driver}
 }
 
-// Close closes the underlying pool, or calls the custom closer if set.
+// Close closes the underlying pool.
 func (r *Repos) Close() error {
-	if r.closeFunc != nil {
-		return r.closeFunc()
-	}
 	if r.adapter != nil {
 		r.adapter.Close()
 		return nil
@@ -299,12 +264,6 @@ func (r *Repos) Driver() string {
 // DeleteRun removes a run and all its steps atomically. Logs and metrics have
 // their own retention lifecycle and deliberately survive run deletion.
 func (r *Repos) DeleteRun(ctx context.Context, projectID, id string) error {
-	if r.deleteRun != nil {
-		return r.deleteRun(ctx, projectID, id)
-	}
-	if r.executor == nil {
-		return fmt.Errorf("DeleteRun: no executor configured — set ExternalReposConfig.DeleteRun")
-	}
 	return sqlxadapter.RunTx(r.executor, ctx, PrimarySource, func(ctx context.Context, tx *sqlx.Tx) error {
 		for _, q := range deleteRunQueries(r.db) {
 			if _, err := tx.ExecContext(ctx, q, projectID, id); err != nil {
@@ -319,17 +278,6 @@ func (r *Repos) DeleteRun(ctx context.Context, projectID, id string) error {
 func (r *Repos) DeleteRuns(ctx context.Context, projectID string, ids []string) error {
 	if len(ids) == 0 {
 		return nil
-	}
-	if r.deleteRun != nil {
-		for _, id := range ids {
-			if err := r.deleteRun(ctx, projectID, id); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	if r.executor == nil {
-		return fmt.Errorf("DeleteRuns: no executor configured — set ExternalReposConfig.DeleteRun")
 	}
 	return sqlxadapter.RunTx(r.executor, ctx, PrimarySource, func(ctx context.Context, tx *sqlx.Tx) error {
 		for _, spec := range deleteRunsQueries() {

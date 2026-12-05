@@ -22,8 +22,8 @@ import (
 	"github.com/loykin/piper/pkg/project"
 )
 
-// TestNotebookBaremetalDirectRuntimeLifecycle proves fed.md §13.6's
-// prerequisite: the Notebook domain gets the same in-process direct-runtime
+// TestNotebookBaremetalDirectRuntimeLifecycle proves the
+// direct-runtime prerequisite (docs/architecture/execution-model.md): the Notebook domain gets the same in-process direct-runtime
 // treatment Pipeline already got in §13.2. A notebook created through the
 // real HTTP API on a Piper configured with Runtime.Type=baremetal must be
 // launched by pkg/notebook/dispatch/localdriver directly (no remote

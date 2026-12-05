@@ -4,7 +4,8 @@ One file per decision, numbered in order and never renumbered. The format is
 Michael Nygard's ([adr.github.io](https://adr.github.io/)): context,
 decision, consequences. An accepted ADR is not rewritten. To change the
 decision, write a new ADR and set the old one's status to
-`Superseded by NNNN`.
+`Superseded by NNNN` (or `Superseded in part by NNNN` when the new ADR
+replaces only part of it).
 
 Write an ADR when a choice between real alternatives constrains later work,
 for example removing a subsystem or picking one model over another. Rules that
@@ -17,18 +18,21 @@ here.
 | [0002](0002-no-general-soft-delete.md) | No general soft-delete; drop the FK or rely on retention instead | Accepted |
 | [0003](0003-executor-knows-no-tools.md) | The step executor runs commands only; templates carry tool knowledge | Accepted |
 | [0004](0004-notebook-execution-is-mcp-only.md) | Notebook executions are created only by MCP tools | Accepted |
-| [0005](0005-storage-configured-in-one-place.md) | Artifact storage is configured only in the server config | Accepted |
+| [0005](0005-storage-configured-in-one-place.md) | Artifact storage is configured only in the server config | Superseded in part by [0009](0009-remove-the-legacy-storage-yaml-refusal.md) (the `storage.yaml` refusal) |
+| [0006](0006-federate-installations-for-several-runtimes.md) | Several runtimes are operated by federating installations (Home/Member) | Accepted |
+| [0007](0007-projects-isolate-workload-data.md) | Projects isolate workload data on docker/k8s; workloads reach storage only through `/store` | Accepted |
+| [0008](0008-no-pre-release-compatibility.md) | Pre-release: no compatibility for data, config or stored specs | Accepted |
+| [0009](0009-remove-the-legacy-storage-yaml-refusal.md) | Remove the legacy `storage.yaml` startup refusal | Accepted |
 
-Open decisions waiting on the owner are listed in
-[architecture/overview.md §7](../architecture/overview.md#7-open-decisions).
-Each becomes an ADR once decided.
+The decisions behind the architecture overview's target are listed in
+[architecture/overview.md §7](../architecture/overview.md#7-decisions).
 
 ## Template
 
 ```markdown
 # NNNN. <Decision as a short imperative sentence>
 
-- Status: Proposed | Accepted | Superseded by NNNN
+- Status: Proposed | Accepted | Superseded by NNNN | Superseded in part by NNNN
 - Date: YYYY-MM-DD
 
 ## Context

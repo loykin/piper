@@ -1,6 +1,6 @@
 // Package k8sdriver implements notebook.Driver directly in-process against
 // a Kubernetes cluster — no remote runtime/tunnel involved, mirroring
-// fed.md §13.2's Pipeline direct-runtime treatment and the docker/baremetal
+// the Pipeline direct-runtime treatment (docs/architecture/execution-model.md) and the docker/baremetal
 // pkg/notebook/dispatch/localdriver package's shape. It is a separate
 // package (not a third case in that package's driver) because the K8s
 // worker never implemented the shared low-level notebookdriver.Driver

@@ -40,7 +40,7 @@ func TestJupyterArgsConformance(t *testing.T) {
 }
 
 func TestNotebookValidateRequiresManifestOwnedK8sValues(t *testing.T) {
-	n := Notebook{Metadata: manifest.ObjectMeta{Name: "notebook"}, Spec: NotebookSpec{Driver: manifest.DriverSpec{Placement: manifest.PlacementSpec{Runtime: "k8s"}, K8s: &manifest.DriverK8sSpec{Image: "jupyter:test", Namespace: "notebooks"}}}}
+	n := Notebook{Metadata: manifest.ObjectMeta{Name: "notebook"}, Spec: NotebookSpec{Driver: manifest.NotebookDriverSpec{Placement: manifest.PlacementSpec{Runtime: "k8s"}, K8s: &manifest.DriverK8sSpec{Image: "jupyter:test", Namespace: "notebooks"}}}}
 	if err := n.Validate(); err == nil {
 		t.Fatal("expected missing volume size error")
 	}
@@ -53,35 +53,35 @@ func TestNotebookValidateRequiresManifestOwnedK8sValues(t *testing.T) {
 func TestNotebookValidateRuntimeBranches(t *testing.T) {
 	tests := []struct {
 		name    string
-		driver  manifest.DriverSpec
+		driver  manifest.NotebookDriverSpec
 		wantErr bool
 	}{
 		{
 			name:   "empty runtime uses auto assignment",
-			driver: manifest.DriverSpec{},
+			driver: manifest.NotebookDriverSpec{},
 		},
 		{
 			name:   "baremetal",
-			driver: manifest.DriverSpec{Placement: manifest.PlacementSpec{Runtime: "baremetal"}},
+			driver: manifest.NotebookDriverSpec{Placement: manifest.PlacementSpec{Runtime: "baremetal"}},
 		},
 		{
 			name: "docker",
-			driver: manifest.DriverSpec{
+			driver: manifest.NotebookDriverSpec{
 				Placement: manifest.PlacementSpec{Runtime: "docker"},
-				Docker:    &manifest.DriverDockerSpec{Image: "jupyter:test"},
+				Docker:    &manifest.NotebookDockerSpec{DriverDockerSpec: manifest.DriverDockerSpec{Image: "jupyter:test"}},
 			},
 		},
 		{
 			name: "docker image required",
-			driver: manifest.DriverSpec{
+			driver: manifest.NotebookDriverSpec{
 				Placement: manifest.PlacementSpec{Runtime: "docker"},
-				Docker:    &manifest.DriverDockerSpec{},
+				Docker:    &manifest.NotebookDockerSpec{},
 			},
 			wantErr: true,
 		},
 		{
 			name:    "unknown runtime",
-			driver:  manifest.DriverSpec{Placement: manifest.PlacementSpec{Runtime: "vm"}},
+			driver:  manifest.NotebookDriverSpec{Placement: manifest.PlacementSpec{Runtime: "vm"}},
 			wantErr: true,
 		},
 	}

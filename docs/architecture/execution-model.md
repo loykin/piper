@@ -8,9 +8,10 @@ Piper owns pipeline, notebook, and serving execution directly and in-process.
 There is no remote worker, no gRPC worker tunnel, and no "server vs worker"
 role split — a single Piper server is the whole installation for a given
 `runtime.type` ([ADR 0001](../decisions/0001-one-runtime-per-installation.md)).
-This is unrelated to the experimental Home/Member federation, which relays
-*management* requests between separate Piper installations
-(`internal/membertunnel`, `proto/member.proto`), not workload dispatch.
+This is unrelated to Home/Member federation, which relays *management*
+requests between separate Piper installations, not workload dispatch
+([ADR 0006](../decisions/0006-federate-installations-for-several-runtimes.md),
+[design/federation.md](../design/federation.md)).
 
 - `runtime.type` (`k8s` | `docker` | `baremetal`) is **required** — there is
   no empty-string fallback and no other execution mode. `cmd/piper/config`'s

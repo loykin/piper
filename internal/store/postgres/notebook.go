@@ -53,17 +53,6 @@ func (r *notebookRepo) Get(ctx context.Context, projectID, name string) (*notebo
 	return &nb, nil
 }
 
-func (r *notebookRepo) Update(ctx context.Context, nb *notebook.NotebookServer) error {
-	nb.UpdatedAt = time.Now()
-	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(
-			`UPDATE notebook_servers SET status=?, env=?, endpoint=?, pid=?, work_dir=?, token=?, runtime_id=?, volume_id=?, reason=?, yaml=?, updated_at=? WHERE project_id=? AND name=?`)
-		_, err := db.ExecContext(ctx, q,
-			nb.Status, nb.Env, nb.Endpoint, nb.PID, nb.WorkDir, nb.Token, nb.RuntimeID, nb.VolumeID, nb.Reason, nb.YAML, nb.UpdatedAt, nb.ProjectID, nb.Name)
-		return err
-	})
-}
-
 func (r *notebookRepo) SetRuntime(ctx context.Context, nb *notebook.NotebookServer) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		q := db.Rebind(`UPDATE notebook_servers

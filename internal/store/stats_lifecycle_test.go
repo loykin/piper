@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/loykin/piper/internal/logstore"
 	"github.com/loykin/piper/pkg/pipeline/run"
 	"github.com/loykin/piper/pkg/project"
+	"github.com/loykin/piper/pkg/statsstore"
 )
 
 func TestDeleteRunPreservesLogsAndMetrics(t *testing.T) {
@@ -26,10 +26,10 @@ func TestDeleteRunPreservesLogsAndMetrics(t *testing.T) {
 	if err := repos.Run.Create(ctx, &run.Run{ID: runID, ProjectID: projectID, PipelineName: "pipeline", Status: run.StatusSuccess, StartedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := repos.Log.Append(ctx, []*logstore.Line{{ProjectID: projectID, RunID: runID, StepName: "step", Ts: time.Now().UTC(), Stream: "stdout", Line: "kept"}}); err != nil {
+	if err := repos.Stats.AppendLogs(ctx, []statsstore.LogLine{{ProjectID: projectID, RunID: runID, StepName: "step", Ts: time.Now().UTC(), Stream: "stdout", Line: "kept"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := repos.Metric.AppendMetrics(ctx, []*logstore.Metric{{ProjectID: projectID, RunID: runID, StepName: "step", Key: "loss", Value: 0.5, Ts: time.Now().UTC()}}); err != nil {
+	if err := repos.Stats.AppendMetrics(ctx, []statsstore.MetricPoint{{ProjectID: projectID, RunID: runID, StepName: "step", Key: "loss", Value: 0.5, Ts: time.Now().UTC()}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -39,12 +39,12 @@ func TestDeleteRunPreservesLogsAndMetrics(t *testing.T) {
 	if got, err := repos.Run.Get(ctx, projectID, runID); err != nil || got != nil {
 		t.Fatalf("run still exists: got=%#v err=%v", got, err)
 	}
-	logs, err := repos.Log.Query(projectID, runID, "step", 0)
-	if err != nil || len(logs) != 1 || logs[0].Line != "kept" {
+	logs, err := repos.Stats.QueryLogs(ctx, statsstore.LogQuery{ProjectID: projectID, RunID: runID, StepName: "step"})
+	if err != nil || len(logs.Lines) != 1 || logs.Lines[0].Line != "kept" {
 		t.Fatalf("logs were not preserved: logs=%#v err=%v", logs, err)
 	}
-	metrics, err := repos.Metric.QueryMetrics(projectID, runID, "step")
-	if err != nil || len(metrics) != 1 || metrics[0].Key != "loss" {
+	metrics, err := repos.Stats.QueryMetrics(ctx, statsstore.MetricQuery{ProjectID: projectID, RunID: runID, StepName: "step"})
+	if err != nil || len(metrics.Points) != 1 || metrics.Points[0].Key != "loss" {
 		t.Fatalf("metrics were not preserved: metrics=%#v err=%v", metrics, err)
 	}
 }

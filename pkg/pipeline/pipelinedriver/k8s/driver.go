@@ -91,7 +91,7 @@ func (d *Driver) Start(ctx context.Context, task *proto.Task, spec pipelinedrive
 	if namespace == "" {
 		return pipelinedriver.Handle{}, fmt.Errorf("k8s driver: spec.Namespace is required")
 	}
-	agentArgs, err := agent.BuildAgentExec(task, agent.AgentExecConfig{
+	agentArgs, err := agent.BuildAgentExec(agent.AgentExecConfig{
 		StorageToken: spec.StorageToken,
 		StorageURL:   spec.StorageURL,
 		OutputDir:    pipelinedriver.ContainerOutputDir,

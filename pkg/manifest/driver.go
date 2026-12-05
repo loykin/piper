@@ -9,13 +9,24 @@ import (
 	sigsyaml "sigs.k8s.io/yaml"
 )
 
-// DriverSpec describes where and how to run a workload.
-// "What to run" (command, port, etc.) belongs in each domain's Run block.
+// DriverSpec describes where and how to run a pipeline step or a model
+// service. "What to run" (command, port, etc.) belongs in each domain's Run
+// block.
 type DriverSpec struct {
 	Placement PlacementSpec      `yaml:"placement,omitempty" json:"placement,omitempty"`
 	K8s       *DriverK8sSpec     `yaml:"k8s,omitempty"       json:"k8s,omitempty"`
 	Docker    *DriverDockerSpec  `yaml:"docker,omitempty"    json:"docker,omitempty"`
 	Process   *DriverProcessSpec `yaml:"process,omitempty"  json:"process,omitempty"`
+}
+
+// NotebookDriverSpec is DriverSpec for a Notebook. It differs only in its
+// docker block, which carries the container options only the notebook
+// docker driver applies (NotebookDockerSpec).
+type NotebookDriverSpec struct {
+	Placement PlacementSpec       `yaml:"placement,omitempty" json:"placement,omitempty"`
+	K8s       *DriverK8sSpec      `yaml:"k8s,omitempty"       json:"k8s,omitempty"`
+	Docker    *NotebookDockerSpec `yaml:"docker,omitempty"    json:"docker,omitempty"`
+	Process   *DriverProcessSpec  `yaml:"process,omitempty"  json:"process,omitempty"`
 }
 
 // PlacementSpec selects the execution runtime. Each Piper installation owns
@@ -136,18 +147,29 @@ func (s DriverK8sSpec) MarshalYAML() (interface{}, error) {
 	return a, nil
 }
 
-// DriverDockerSpec holds Docker-specific driver settings.
+// DriverDockerSpec holds the Docker settings every docker driver applies:
+// image, resource limits and GPU reservations.
 type DriverDockerSpec struct {
-	Image       string            `yaml:"image,omitempty"        json:"image,omitempty"`
-	CPUs        string            `yaml:"cpus,omitempty"         json:"cpus,omitempty"`
-	MemLimit    string            `yaml:"mem_limit,omitempty"    json:"mem_limit,omitempty"`
-	ShmSize     string            `yaml:"shm_size,omitempty"     json:"shm_size,omitempty"`
-	ReadOnly    bool              `yaml:"read_only,omitempty"    json:"read_only,omitempty"`
-	User        string            `yaml:"user,omitempty"         json:"user,omitempty"`
-	NetworkMode string            `yaml:"network_mode,omitempty" json:"network_mode,omitempty"`
-	Tmpfs       []string          `yaml:"tmpfs,omitempty"        json:"tmpfs,omitempty"`
-	Volumes     []string          `yaml:"volumes,omitempty"      json:"volumes,omitempty"`
-	Deploy      *DockerDeploySpec `yaml:"deploy,omitempty"       json:"deploy,omitempty"`
+	Image    string            `yaml:"image,omitempty"     json:"image,omitempty"`
+	CPUs     string            `yaml:"cpus,omitempty"      json:"cpus,omitempty"`
+	MemLimit string            `yaml:"mem_limit,omitempty" json:"mem_limit,omitempty"`
+	ShmSize  string            `yaml:"shm_size,omitempty"  json:"shm_size,omitempty"`
+	Deploy   *DockerDeploySpec `yaml:"deploy,omitempty"    json:"deploy,omitempty"`
+}
+
+// NotebookDockerSpec is the docker block of a Notebook: the common settings
+// plus the container options the notebook docker driver applies. Pipeline
+// steps and model services use DriverDockerSpec, so strict decoding rejects
+// these fields there.
+type NotebookDockerSpec struct {
+	DriverDockerSpec `yaml:",inline"`
+	ReadOnly         bool     `yaml:"read_only,omitempty"    json:"read_only,omitempty"`
+	User             string   `yaml:"user,omitempty"         json:"user,omitempty"`
+	NetworkMode      string   `yaml:"network_mode,omitempty" json:"network_mode,omitempty"`
+	Tmpfs            []string `yaml:"tmpfs,omitempty"        json:"tmpfs,omitempty"`
+	// Volumes names entries of the server's notebook docker volume
+	// allowlist to mount.
+	Volumes []string `yaml:"volumes,omitempty" json:"volumes,omitempty"`
 }
 
 // DockerDeploySpec mirrors Docker Compose deploy.resources for GPU reservations.

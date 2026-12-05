@@ -234,7 +234,7 @@ func (m *Manager) StartRunFromAPIWithID(ctx context.Context, runID, yaml string,
 }
 
 // SubmitRun is the idempotency-aware entry point used by the Member client
-// boundary (fed.md §13.11): when idempotencyKey is set and a submission
+// boundary (docs/design/federation.md): when idempotencyKey is set and a submission
 // repository is configured, a replayed request with the same key+payload
 // returns the original run instead of creating a duplicate.
 func (m *Manager) SubmitRun(ctx context.Context, projectID, idempotencyKey, yamlText string, params map[string]any, vars proto.BuiltinVars, experiment string) (string, error) {

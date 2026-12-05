@@ -32,8 +32,8 @@ type RunHooks interface {
 
 // HandlerDeps holds all dependencies required by the run handler. All
 // Run-domain data access goes through Member — the handler never holds a
-// direct Repository/Queue reference (fed.md §11.3: Home must not access a
-// Member's execution repository directly).
+// direct Repository/Queue reference: the Home must not access a Member's
+// execution repository directly (docs/design/federation.md).
 type HandlerDeps struct {
 	Member memberclient.Client
 	// ProjectRef resolves the :project_id path value to the ProjectRef Member
@@ -434,7 +434,7 @@ func (h *Handler) getLogs(c *gin.Context) {
 		return
 	}
 	if page.Lines == nil {
-		page.Lines = []*statsstore.LogLine{}
+		page.Lines = []statsstore.LogLine{}
 	}
 	if page.NextCursor != "" {
 		c.Header("X-Next-Cursor", page.NextCursor)
@@ -444,13 +444,6 @@ func (h *Handler) getLogs(c *gin.Context) {
 
 func logQueryFromRequest(c *gin.Context, runID, stepName string) (memberclient.QueryLogsRequest, error) {
 	req := memberclient.QueryLogsRequest{RunID: runID, StepName: stepName, Cursor: c.Query("cursor"), Search: c.Query("search")}
-	if raw := c.Query("after_id"); raw != "" {
-		afterID, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil || afterID < 0 {
-			return req, fmt.Errorf("after_id must be a non-negative integer")
-		}
-		req.AfterID = afterID
-	}
 	if raw := c.Query("limit"); raw != "" {
 		limit, err := strconv.Atoi(raw)
 		if err != nil || limit <= 0 {
@@ -499,16 +492,12 @@ func (h *Handler) streamLogs(c *gin.Context) {
 	c.Header("Connection", "keep-alive")
 	c.Header("X-Accel-Buffering", "no")
 
+	// The resume cursor is the opaque id of the last frame received:
+	// EventSource sends it as Last-Event-ID on reconnect, and a new
+	// EventSource passes it as ?cursor=.
 	cursor := c.GetHeader("Last-Event-ID")
-	var afterID int64
 	if cursor == "" {
 		cursor = c.Query("cursor")
-	}
-	if cursor == "" {
-		afterID, _ = strconv.ParseInt(c.Query("after_id"), 10, 64)
-	} else if legacyID, err := strconv.ParseInt(cursor, 10, 64); err == nil {
-		afterID = legacyID
-		cursor = ""
 	}
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
@@ -518,7 +507,7 @@ func (h *Handler) streamLogs(c *gin.Context) {
 		case <-c.Request.Context().Done():
 			return false
 		case <-ticker.C:
-			page, err := h.deps.Member.QueryLogs(c.Request.Context(), auth, ref, memberclient.QueryLogsRequest{RunID: runID, StepName: stepName, Cursor: cursor, AfterID: afterID})
+			page, err := h.deps.Member.QueryLogs(c.Request.Context(), auth, ref, memberclient.QueryLogsRequest{RunID: runID, StepName: stepName, Cursor: cursor})
 			if err != nil {
 				code := "stats_backend_unavailable"
 				message := "statistics backend unavailable"
@@ -541,19 +530,17 @@ func (h *Handler) streamLogs(c *gin.Context) {
 				b, _ := json.Marshal(l)
 				cursor = statsstore.CursorForLogQuery(l.ID, statsstore.LogQuery{ProjectID: ref.ProjectID, RunID: runID, StepName: stepName})
 				_, _ = fmt.Fprintf(w, "id: %s\ndata: %s\n\n", cursor, b)
-				afterID = l.ID
 			}
 
 			// Check if run has ended
 			detail, err := h.deps.Member.GetRun(c.Request.Context(), auth, ref, runID)
 			if err == nil && detail.Run.Status != StatusRunning {
 				// Flush remaining logs
-				if tail, err2 := h.deps.Member.QueryLogs(c.Request.Context(), auth, ref, memberclient.QueryLogsRequest{RunID: runID, StepName: stepName, Cursor: cursor, AfterID: afterID}); err2 == nil {
+				if tail, err2 := h.deps.Member.QueryLogs(c.Request.Context(), auth, ref, memberclient.QueryLogsRequest{RunID: runID, StepName: stepName, Cursor: cursor}); err2 == nil {
 					for _, l := range tail.Lines {
 						b, _ := json.Marshal(l)
 						cursor = statsstore.CursorForLogQuery(l.ID, statsstore.LogQuery{ProjectID: ref.ProjectID, RunID: runID, StepName: stepName})
 						_, _ = fmt.Fprintf(w, "id: %s\ndata: %s\n\n", cursor, b)
-						afterID = l.ID
 					}
 				}
 				_, _ = fmt.Fprintf(w, "event: done\ndata: {\"status\":%q}\n\n", detail.Run.Status)

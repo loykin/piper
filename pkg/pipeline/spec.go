@@ -187,9 +187,6 @@ type OnOutcome struct {
 	Notify []NotifyAction `yaml:"notify,omitempty"`
 }
 
-// OnSuccess is retained as a source-compatible alias for embedders.
-type OnSuccess = OnOutcome
-
 type NotifyAction struct {
 	CredentialRef string `yaml:"credential_ref" json:"credential_ref"`
 	Message       string `yaml:"message,omitempty" json:"message,omitempty"`

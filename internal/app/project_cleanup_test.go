@@ -84,10 +84,6 @@ func (r *cleanupTestNotebookRepo) GetByVolumeID(_ context.Context, projectID, vo
 	}
 	return nil, nil
 }
-func (r *cleanupTestNotebookRepo) Update(_ context.Context, nb *notebook.NotebookServer) error {
-	r.servers[r.key(nb.ProjectID, nb.Name)] = nb
-	return nil
-}
 func (r *cleanupTestNotebookRepo) ApplyStatusReport(context.Context, string, string, string, notebook.StatusReport) (string, string, error) {
 	return "", "", nil
 }

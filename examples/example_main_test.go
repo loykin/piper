@@ -23,7 +23,6 @@ func TestMain(m *testing.M) {
 
 func runAgentExecInExamples() int {
 	var (
-		taskB64      string
 		taskFile     string
 		storageToken string
 		outputDir    string
@@ -32,7 +31,6 @@ func runAgentExecInExamples() int {
 		resultFile   string
 	)
 	fs := flag.NewFlagSet("agent exec", flag.ContinueOnError)
-	fs.StringVar(&taskB64, "task", "", "")
 	fs.StringVar(&taskFile, "task-file", "", "")
 	fs.StringVar(&storageToken, "storage-token", "", "")
 	fs.StringVar(&outputDir, "output-dir", "./piper-outputs", "")
@@ -52,10 +50,7 @@ func runAgentExecInExamples() int {
 	if len(fs.Args()) != 0 {
 		return 1
 	}
-	task, err := agentpkg.DecodeTask(taskB64)
-	if taskFile != "" {
-		task, err = agentpkg.DecodeTaskFile(taskFile)
-	}
+	task, err := agentpkg.DecodeTaskFile(taskFile)
 	if err != nil {
 		return 1
 	}

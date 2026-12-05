@@ -6,11 +6,11 @@
 // work in terms of a backend type and its own structured fields, and
 // compose/parse the URL at the edges.
 
-export type StorageBackendType = 'file' | 's3' | 'gcs' | 'azure' | 'http'
+export type StorageBackendType = 'file' | 's3' | 'http'
 
 export interface BackendForm {
   backend: StorageBackendType
-  bucket: string // s3 bucket / gcs bucket / azure container
+  bucket: string // s3 only
   endpoint: string // s3 only — e.g. http://localhost:9000
   region: string // s3 only
   forcePathStyle: boolean // s3 only
@@ -43,10 +43,6 @@ export function parseStorageURL(url: string): BackendForm {
         region: u.searchParams.get('region') ?? '',
         forcePathStyle: u.searchParams.get('s3ForcePathStyle') !== 'false',
       }
-    case 'gs:':
-      return { ...empty, backend: 'gcs', bucket: u.hostname }
-    case 'azblob:':
-      return { ...empty, backend: 'azure', bucket: u.hostname }
     case 'http:':
     case 'https:':
       return { ...empty, backend: 'http', httpURL: trimmed }
@@ -67,10 +63,6 @@ export function composeStorageURL(form: BackendForm): string {
       params.set('s3ForcePathStyle', form.forcePathStyle ? 'true' : 'false')
       return `s3://${form.bucket.trim()}?${params.toString()}`
     }
-    case 'gcs':
-      return form.bucket.trim() ? `gs://${form.bucket.trim()}` : ''
-    case 'azure':
-      return form.bucket.trim() ? `azblob://${form.bucket.trim()}` : ''
     case 'http':
       return form.httpURL.trim()
   }
@@ -79,15 +71,11 @@ export function composeStorageURL(form: BackendForm): string {
 export const BACKEND_LABELS: Record<StorageBackendType, string> = {
   file: 'File (built-in)',
   s3: 'S3-compatible',
-  gcs: 'Google Cloud Storage',
-  azure: 'Azure Blob Storage',
   http: 'HTTP(S)',
 }
 
 // Credential kind each backend resolves storage.credentialRef against.
 // file/http don't use system credentials for storage access.
-export const BACKEND_CREDENTIAL_KIND: Partial<Record<StorageBackendType, 's3' | 'gcs' | 'azure'>> = {
+export const BACKEND_CREDENTIAL_KIND: Partial<Record<StorageBackendType, 's3'>> = {
   s3: 's3',
-  gcs: 'gcs',
-  azure: 'azure',
 }

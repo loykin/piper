@@ -16,16 +16,21 @@
   empty envelope (`ValidateTypeMeta`) so in-process domain objects can omit
   it; user input must go through a parser. There is no migration for
   envelope-less records.
-- Shared `pkg/manifest.DriverSpec` (placement + per-runtime `k8s`/`docker`/
+- `pkg/manifest.DriverSpec` (placement + per-runtime `k8s`/`docker`/
   `process` sub-specs) and `ResourceSpec` (cpu/memory/gpu) back
-  `spec.driver` on all three kinds. Canonical `PlacementSpec` contains only
-  `runtime`; strict API parsing rejects the removed `worker` and `label`
-  fields. Saved YAML text (Pipeline templates, Notebook records,
-  ModelService records) can still carry those fields;
-  `internal/manifestmigrate` (`piper manifest migrate [--apply]`) scans and
-  removes them. Notebook/ModelService are rewritten in place; Pipeline
-  templates get a new version with the field removed, because template
-  versions are immutable.
+  `spec.driver` on Pipeline steps, Pipeline `spec.defaults` and
+  ModelService. Notebook uses `manifest.NotebookDriverSpec`, which is the
+  same except for its docker block. `PlacementSpec` contains only
+  `runtime`.
+- A field exists in a kind's schema only if that kind's drivers apply it.
+  `DriverDockerSpec` (`image`, `cpus`, `mem_limit`, `shm_size`, `deploy`)
+  is what every docker driver applies. `NotebookDockerSpec` adds the
+  container options only the notebook docker driver applies: `volumes`
+  (names from the server's notebook docker volume allowlist), `read_only`,
+  `user`, `tmpfs`, `network_mode`. On a Pipeline step or a ModelService
+  these are unknown fields, rejected by strict decoding. To make a driver
+  honor a new option, add it to the type that kind decodes into, not to a
+  shared type that other kinds would then accept and ignore.
 - Each kind's `Validate()` is the authority for what is enforced
   (`pkg/pipeline/spec.go`, `pkg/notebook/spec.go`, `pkg/serving/types.go`).
   The main checks, as a guide rather than a complete list:
@@ -50,8 +55,8 @@
     (`history`, `predict`), exactly one model source (`from_artifact` or
     `from_uri`), a non-empty run command, a valid TCP port, and the same
     runtime/image/namespace rules as Pipeline.
-- All user-submitted kinds use `manifest.DecodeStrict`: unknown fields,
-  multiple YAML documents, and removed placement fields are rejected. One
+- All user-submitted kinds use `manifest.DecodeStrict`: unknown fields and
+  multiple YAML documents are rejected. One
   exception: `driver.k8s.pod_template` is re-decoded with the non-strict
   `sigs.k8s.io/yaml` (`pkg/manifest/driver.go`), so unknown keys inside a
   pod template are not rejected by Piper.

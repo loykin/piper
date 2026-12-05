@@ -37,10 +37,6 @@ func (r *stubNotebookRepo) Get(_ context.Context, _, name string) (*NotebookServ
 func (r *stubNotebookRepo) GetByVolumeID(_ context.Context, _, _ string) (*NotebookServer, error) {
 	return nil, nil
 }
-func (r *stubNotebookRepo) Update(_ context.Context, nb *NotebookServer) error {
-	r.servers[nb.Name] = nb
-	return nil
-}
 func (r *stubNotebookRepo) ApplyStatusReport(context.Context, string, string, string, StatusReport) (string, string, error) {
 	return "", "", nil
 }

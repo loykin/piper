@@ -17,7 +17,7 @@ import (
 	"github.com/loykin/piper/pkg/project"
 )
 
-// TestNotebookK8sDirectRuntimeLifecycle proves fed.md §13.6's Notebook K8s
+// TestNotebookK8sDirectRuntimeLifecycle proves the Notebook K8s
 // direct-runtime prerequisite: a notebook created through the real HTTP API
 // on a Piper configured with Runtime.Type=k8s must be launched by
 // pkg/notebook/dispatch/localdriver/k8s directly (no remote worker/tunnel

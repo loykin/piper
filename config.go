@@ -2,7 +2,6 @@ package piper
 
 import (
 	"github.com/loykin/piper/internal/app"
-	storemod "github.com/loykin/piper/internal/store"
 )
 
 // The configuration and option types are defined next to the server
@@ -44,7 +43,6 @@ type (
 	IntegrationsConfig       = app.IntegrationsConfig
 	MlflowIntegrationsConfig = app.MlflowIntegrationsConfig
 	MCPConfig                = app.MCPConfig
-	ExternalReposConfig      = storemod.ExternalReposConfig
 
 	ServeOption           = app.ServeOption
 	RunOptions            = app.RunOptions

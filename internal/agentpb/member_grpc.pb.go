@@ -27,7 +27,7 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
 // MemberTunnelService is the outbound tunnel a remote Member dials to reach
-// its Home (fed.md §13.4). Unlike AgentService (proto/agent.proto), it never
+// its Home (docs/design/federation.md). Unlike AgentService (proto/agent.proto), it never
 // carries a generic-target proxy — a Home may only invoke the fixed set of
 // memberclient.Client methods against an enrolled Member, never an
 // arbitrary host:port. Message/service names are all Member-prefixed so
@@ -68,7 +68,7 @@ type MemberTunnelService_ConnectClient = grpc.BidiStreamingClient[MemberMessage,
 // for forward compatibility.
 //
 // MemberTunnelService is the outbound tunnel a remote Member dials to reach
-// its Home (fed.md §13.4). Unlike AgentService (proto/agent.proto), it never
+// its Home (docs/design/federation.md). Unlike AgentService (proto/agent.proto), it never
 // carries a generic-target proxy — a Home may only invoke the fixed set of
 // memberclient.Client methods against an enrolled Member, never an
 // arbitrary host:port. Message/service names are all Member-prefixed so

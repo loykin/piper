@@ -1,5 +1,5 @@
 // Package membertunnel implements the outbound gRPC tunnel a remote Member
-// dials to reach its Home (fed.md §13.4) — the network transport for
+// dials to reach its Home (docs/design/federation.md) — the network transport for
 // internal/memberclient.Client, alongside the in-process implementation in
 // internal/app's memberclient_local.go.
 //

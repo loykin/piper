@@ -21,6 +21,7 @@ import (
 	servinglocaldriver "github.com/loykin/piper/pkg/serving/dispatch/localdriver"
 	servingk8sdriver "github.com/loykin/piper/pkg/serving/dispatch/localdriver/k8s"
 	servingdocker "github.com/loykin/piper/pkg/serving/servingdriver/docker"
+	"github.com/loykin/piper/pkg/statsstore"
 )
 
 // runtimeObserver is implemented by runtimes that reconcile infrastructure
@@ -36,7 +37,7 @@ type servingRuntime struct {
 	observer  runtimeObserver
 }
 
-func composeServingRuntime(cfg Config, repos *storemod.Repos, credentials *credential.Store) (servingRuntime, error) {
+func composeServingRuntime(cfg Config, repos *storemod.Repos, stats *statsstore.Store, credentials *credential.Store) (servingRuntime, error) {
 	var result servingRuntime
 	var driver serving.Driver
 	statusSink := serving.NewStatusSink(repos.Serving)
@@ -47,7 +48,7 @@ func composeServingRuntime(cfg Config, repos *storemod.Repos, credentials *crede
 			RuntimeID:      servingLocalRuntimeID,
 			Infrastructure: cfg.Runtime.Type,
 			Docker:         servingdocker.Config{Network: cfg.Runtime.Docker.Network},
-			LogClient:      localLogPushClient{store: repos.Log, metrics: repos.Metric},
+			LogClient:      localLogPushClient{stats: stats},
 			EnvResolver:    credentials.ResolveEnv,
 			ReportStatus: func(projectID, name, status, reason, endpoint string) error {
 				return statusSink.Update(context.Background(), projectID, servingLocalRuntimeID, name, status, reason, endpoint)
@@ -71,7 +72,7 @@ func composeServingRuntime(cfg Config, repos *storemod.Repos, credentials *crede
 			ArtifactPullPolicy:   corev1.PullPolicy(cfg.Runtime.K8s.ImagePullPolicy),
 			WorkloadURL:          cfg.Runtime.K8s.WorkloadURL,
 			WorkloadToken:        cfg.Server.WorkloadToken,
-			LogClient:            localLogPushClient{store: repos.Log, metrics: repos.Metric},
+			LogClient:            localLogPushClient{stats: stats},
 			ReportStatus: func(projectID, name, status, reason, endpoint string) error {
 				return statusSink.Update(context.Background(), projectID, servingK8sLocalRuntimeID, name, status, reason, endpoint)
 			},
@@ -98,7 +99,7 @@ type notebookRuntime struct {
 	observer  runtimeObserver
 }
 
-func composeNotebookRuntime(cfg Config, repos *storemod.Repos, credentials *credential.Store) (notebookRuntime, error) {
+func composeNotebookRuntime(cfg Config, repos *storemod.Repos, stats *statsstore.Store, credentials *credential.Store) (notebookRuntime, error) {
 	var result notebookRuntime
 	var driver notebook.Driver
 	statusSink := notebook.NewStatusSink(repos.Notebook, repos.NotebookVolume)
@@ -116,7 +117,7 @@ func composeNotebookRuntime(cfg Config, repos *storemod.Repos, credentials *cred
 			Docker:           notebookdocker.Config{Network: cfg.Runtime.Docker.Network},
 			NotebooksRoot:    cfg.Notebook.NotebooksRoot,
 			PortRange:        cfg.Notebook.PortRange,
-			LogClient:        localLogPushClient{store: repos.Log, metrics: repos.Metric},
+			LogClient:        localLogPushClient{stats: stats},
 			EnvResolver:      credentials.ResolveEnv,
 			ReportStatus: func(projectID, name string, r notebook.StatusReport) error {
 				return statusSink.Update(context.Background(), projectID, notebookLocalRuntimeID, name, r)
@@ -138,7 +139,7 @@ func composeNotebookRuntime(cfg Config, repos *storemod.Repos, credentials *cred
 		}
 		k8s, err := notebookk8sdriver.New(notebookk8sdriver.Config{
 			RuntimeID: notebookK8sLocalRuntimeID, Namespaces: cfg.Runtime.K8s.Namespaces,
-			Client: cfg.Runtime.K8s.Client, LogClient: localLogPushClient{store: repos.Log, metrics: repos.Metric},
+			Client: cfg.Runtime.K8s.Client, LogClient: localLogPushClient{stats: stats},
 			ReportStatus: func(projectID, name string, r notebook.StatusReport) error {
 				return statusSink.Update(context.Background(), projectID, notebookK8sLocalRuntimeID, name, r)
 			},
@@ -158,7 +159,7 @@ func composeNotebookRuntime(cfg Config, repos *storemod.Repos, credentials *cred
 	return result, nil
 }
 
-func composePipelineRuntime(cfg Config, ctx context.Context, repos *storemod.Repos, q *queue.Queue, publisher event.Publisher) (pipelinedispatch.ExecutionBackend, runtimeObserver, error) {
+func composePipelineRuntime(cfg Config, ctx context.Context, repos *storemod.Repos, stats *statsstore.Store, q *queue.Queue, publisher event.Publisher) (pipelinedispatch.ExecutionBackend, runtimeObserver, error) {
 	complete := func(result proto.TaskResult) error {
 		applied, err := q.CompleteApplied(context.Background(), result)
 		if applied {
@@ -168,11 +169,11 @@ func composePipelineRuntime(cfg Config, ctx context.Context, repos *storemod.Rep
 			// Job that finished before the last server restart, see
 			// k8slauncher.RecoverJobs) must not re-insert metrics or
 			// re-trigger metric-based Alert Rule notifications.
-			persistTaskMetrics(context.Background(), repos.Metric, publisher, result)
+			persistTaskMetrics(context.Background(), stats, publisher, result)
 		}
 		return err
 	}
-	logClient := localLogPushClient{store: repos.Log, metrics: repos.Metric, events: publisher}
+	logClient := localLogPushClient{stats: stats, events: publisher}
 
 	switch cfg.Runtime.Type {
 	case RuntimeK8s:

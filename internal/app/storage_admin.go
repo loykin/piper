@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/url"
-	"os"
 	"path"
 	"path/filepath"
 	"sort"
@@ -31,10 +30,8 @@ import (
 // no warning or migration path. That makes it the same class of setting as
 // runtime.type or server.db.driver: deploy-time-only, edited in the server
 // config's storage: block and applied by restarting the server, never live
-// through this API. There is one place it is configured: the removed write
-// path's <data_dir>/storage.yaml is no longer read (see
-// refuseLegacyStorageFile). Only the named system credentials a backend's CredentialRef points at
-// stay safely live-editable — same reasoning Airflow's own Connections
+// through this API. Only the named system credentials a backend's
+// CredentialRef points at stay safely live-editable — same reasoning Airflow's own Connections
 // feature uses.
 type StorageSettingsView struct {
 	Config    StorageConfig         `json:"config"`
@@ -59,26 +56,6 @@ type StorageObjectInfo struct {
 	// storage.Store.List's delimiter semantics. Zero-valued fields other than
 	// Key are meaningless for a directory entry.
 	IsDir bool `json:"is_dir"`
-}
-
-// legacyStorageFileName is the file the removed live-edit write path
-// (PUT /storage/settings) used to persist, and that startup used to let
-// override the server config's storage: block.
-const legacyStorageFileName = "storage.yaml"
-
-// refuseLegacyStorageFile stops startup when the old override file is still
-// present. Silently ignoring it would switch the artifact backend under an
-// installation that relied on it, making every stored artifact, snapshot and
-// model unreachable; the operator moves its storage: block into the server
-// config once instead.
-func refuseLegacyStorageFile(outputDir string) error {
-	path := filepath.Join(outputDir, legacyStorageFileName)
-	if _, err := os.Stat(path); err == nil {
-		return fmt.Errorf("%s is no longer read: move its storage: block into the server config file and delete it", path)
-	} else if !os.IsNotExist(err) {
-		return fmt.Errorf("check %s: %w", path, err)
-	}
-	return nil
 }
 
 // StorageSettings returns the read-only storage configuration diagnostic —
@@ -297,15 +274,13 @@ func (p *App) storageBackendName() string {
 	if p.store == nil {
 		return ""
 	}
-	switch st := p.store.(type) {
+	switch p.store.(type) {
 	case *storage.LocalStore:
 		return "file"
 	case *storage.HTTPStore:
 		return "http"
 	case *storage.S3Store:
 		return "s3"
-	case *storage.CloudStore:
-		return st.Scheme()
 	default:
 		return ""
 	}

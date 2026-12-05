@@ -53,7 +53,7 @@ func (m *Manager) CleanupRetention(ctx context.Context) {
 				if artifactTTL > 0 && r.EndedAt.Before(now.Add(-artifactTTL)) {
 					// Store only: artifactTTL retires the artifact repository
 					// copy, not the run's own workspace/record — that's
-					// runTTL's job, above (fed.md §13.6).
+					// runTTL's job, above (docs/playbooks/backend/storage.md).
 					if err := m.deps.DeleteArtifacts(ctx, m.deps.Store, r.ID); err != nil {
 						slog.Warn("retention delete artifacts failed", "run_id", r.ID, "err", err)
 					}

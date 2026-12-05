@@ -60,7 +60,7 @@ URL-scheme-based `Open()` factory that picks a concrete adapter.
 
 ```
 pkg/statsstore/
-  statsstore.go        LogBackend, MetricBackend, Purger, Capabilities, Store
+  statsstore.go        LogBackend, MetricBackend, Capabilities, Store
   open.go               Open(config, fallback) — URL-scheme factory, mirrors storage.Open(url, token)
   elasticsearch.go      elasticsearch[+https]:// adapter (logs + metrics)
   clickhouse.go         clickhouse[+https]://    adapter (logs + metrics)
@@ -78,16 +78,13 @@ pkg/statsstore/
 type LogBackend interface {
     AppendLogs(ctx context.Context, lines []LogLine) error
     QueryLogs(ctx context.Context, query LogQuery) (LogPage, error)
+    PurgeProjectLogs(ctx context.Context, projectID string) error
 }
 
 type MetricBackend interface {
     AppendMetrics(ctx context.Context, points []MetricPoint) error
     QueryMetrics(ctx context.Context, query MetricQuery) (MetricPage, error)
-}
-
-type Purger interface {
-    PurgeProject(ctx context.Context, projectID string) error
-    PurgeRun(ctx context.Context, projectID, runID string) error
+    PurgeProjectMetrics(ctx context.Context, projectID string) error
 }
 ```
 
@@ -98,16 +95,16 @@ when they resolve to the *same* backend (same URL + credential), `Open()`
 opens one physical client and uses it for both, so a combined
 Elasticsearch/ClickHouse deployment does not pay for two connections.
 
-### 2.2 `Purger` is deliberately not part of `LogBackend`/`MetricBackend`
+### 2.2 Purging is per project and per signal
 
-`Purger` is a separate, optional interface. Backends implement it (all three
-adapters do), but nothing in the retention-sweep path is allowed to call it.
-The only callers are explicit, operator- or user-initiated actions: project
-deletion and run deletion (`PurgeProjectStats`/run cleanup in
-`memberclient_local.go`). This separation exists so that a future retention
-mechanism can never accidentally short-circuit into "delete this project's
-data" — the type signature makes that impossible without deliberately
-type-asserting to `Purger`, which only the two real delete flows do.
+Each backend deletes a project's rows for its own signal only
+(`PurgeProjectLogs` on the log backend, `PurgeProjectMetrics` on the metric
+backend), so a backend selected only for logs never reaches into metrics
+storage. `Store.PurgeProject` calls both. Its only caller is project
+deletion (`localMemberClient.PurgeProjectStats` in
+`internal/app/memberclient_local.go`). Nothing in the retention path calls
+it, and there is no per-run purge: deleting a run leaves its logs and
+metrics to retention (`Repos.DeleteRun`).
 
 ### 2.3 `Open()` — URL-scheme factory
 
@@ -142,8 +139,8 @@ Every backend interaction in normal operation is a write (`AppendLogs`/
 path ever deletes a row. Two things are allowed to remove data, and both are
 explicit:
 
-1. **`Purger.PurgeProject`/`PurgeRun`** — invoked only when a human or the
-   API deletes a project or a run outright. `internal/logstore.Backend` (the
+1. **`Store.PurgeProject`** (`PurgeProjectLogs`/`PurgeProjectMetrics`) —
+   invoked only when a project is deleted. `internal/logstore.DB` (the
    relational fallback) and all three external adapters implement this by
    issuing a real delete (`_delete_by_query` for Elasticsearch, `ALTER TABLE
    ... DELETE` for ClickHouse, a predicate delete for InfluxDB).
@@ -153,14 +150,13 @@ explicit:
    own background process. Piper does not poll and issue row-level deletes
    against these backends; that would defeat the entire purpose of choosing
    a backend with native TTL/rollover support in the first place. (The
-   relational fallback is the one exception: `SQLiteLogStore`/`PgStore`
-   implement `SweepLogs`/`SweepMetrics`, a real polling sweep, because a
-   relational table has no native TTL primitive to delegate to. `piper.go`'s
-   `cleanupStats` calls this only when the active `p.logs`/`p.metrics` is
-   the relational store — the moment an external backend is configured, the
-   sweep's type assertion to `logstore.LogRetention` fails harmlessly and
-   the external backend's own native mechanism is the only thing removing
-   old rows.)
+   relational fallback is the one exception: `logstore.DB` implements
+   `SweepLogs`/`SweepMetrics`, a real polling sweep, because a relational
+   table has no native TTL primitive to delegate to. `piper.go`'s
+   `cleanupStats` runs it only for a signal with no external backend URL
+   configured; once `stats.logs.url` or `stats.metrics.url` is set, the
+   external backend's own native mechanism is the only thing removing old
+   rows for that signal.)
 
 No code path issues a `DELETE FROM logs WHERE run_id = ?` for the common
 "a run finished, keep or discard its logs" question — that's exactly the

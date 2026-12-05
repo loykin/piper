@@ -12,21 +12,10 @@ import (
 
 var ErrInvalidCursor = errors.New("invalid statistics cursor")
 
-const cursorVersion byte = 1
+// A cursor carries the last delivered row's sequence ID bound to a
+// fingerprint of the query that produced it, so it cannot be replayed against
+// a different query.
 const queryCursorVersion byte = 2
-
-// CursorFromID encodes the stable Member sequence without exposing its wire
-// representation as an API contract. Future cursor versions can carry native
-// backend state while older cursors remain decodable.
-func CursorFromID(id int64) string {
-	if id <= 0 {
-		return ""
-	}
-	payload := make([]byte, 9)
-	payload[0] = cursorVersion
-	binary.BigEndian.PutUint64(payload[1:], uint64(id))
-	return base64.RawURLEncoding.EncodeToString(payload)
-}
 
 func CursorForLogQuery(id int64, query LogQuery) string {
 	return cursorForQuery(id, logFingerprint(query))
@@ -58,9 +47,6 @@ func idFromQueryCursor(cursor string, fingerprint [16]byte) (int64, error) {
 	payload, err := base64.RawURLEncoding.DecodeString(cursor)
 	if err != nil {
 		return 0, ErrInvalidCursor
-	}
-	if len(payload) == 9 && payload[0] == cursorVersion {
-		return IDFromCursor(cursor)
 	}
 	if len(payload) != 25 || payload[0] != queryCursorVersion || !equalBytes(payload[9:], fingerprint[:]) {
 		return 0, ErrInvalidCursor
@@ -95,19 +81,4 @@ func fingerprint(projectID, runID, step string, since, until time.Time, search s
 	var short [16]byte
 	copy(short[:], sum[:16])
 	return short
-}
-
-func IDFromCursor(cursor string) (int64, error) {
-	if cursor == "" {
-		return 0, nil
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(cursor)
-	if err != nil || len(payload) != 9 || payload[0] != cursorVersion {
-		return 0, ErrInvalidCursor
-	}
-	id := binary.BigEndian.Uint64(payload[1:])
-	if id == 0 || id > uint64(^uint64(0)>>1) {
-		return 0, ErrInvalidCursor
-	}
-	return int64(id), nil
 }

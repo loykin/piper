@@ -10,7 +10,6 @@ type Repository interface {
 	Create(ctx context.Context, nb *NotebookServer) error
 	Get(ctx context.Context, projectID, name string) (*NotebookServer, error)
 	GetByVolumeID(ctx context.Context, projectID, volumeID string) (*NotebookServer, error)
-	Update(ctx context.Context, nb *NotebookServer) error
 	// SetRuntime records what Driver.Start assigned (runtime_id, work_dir,
 	// endpoint, token) on the row the manager wrote before starting. It never
 	// touches status, which the runtime may already have reported; endpoint

@@ -10,11 +10,13 @@ nothing that a lower level owns.
 
 Piper is one Go binary that drives one runtime in-process
 ([ADR 0001](../decisions/0001-one-runtime-per-installation.md),
-[execution model](execution-model.md)). The principles P1–P6 and the target
-structure are in the [overview](overview.md); its gaps (A1–A6, R1–R8) are
-the planned work. Open decisions D1–D4 in
-[overview §7](overview.md#7-open-decisions) are **not decided yet**; don't
-build on either answer without the owner. Accepted decisions are indexed in
+[execution model](execution-model.md)); several runtimes are operated by
+federating installations under one Home
+([ADR 0006](../decisions/0006-federate-installations-for-several-runtimes.md)).
+The principles P1–P6 and the target structure are in the
+[overview](overview.md); its gaps (A1–A8, R2–R4, R8) are the planned work, in
+the order of [overview §8](overview.md#8-order). Decisions D1–D4 are in
+[overview §7](overview.md#7-decisions); accepted decisions are indexed in
 [decisions/](../decisions/README.md).
 
 ## Documentation tree
@@ -36,23 +38,27 @@ L1  components.md nodes                       L2 leaves (playbooks)
     ├─ #notebooks                             backend/notebooks (ADR 0004)
     ├─ #serving                               backend/serving
     ├─ #viewers                               —
-    ├─ #storage                               backend/storage (ADR 0005)
+    ├─ #storage                               backend/storage (ADR 0005, 0007)
     ├─ #logs-metrics                          —
     ├─ #retention-deletion                    backend/deletion (ADR 0002)
-    ├─ #alerting, #integrations, #federation  —
+    ├─ #alerting, #integrations               —
+    ├─ #federation                            — (design/federation, ADR 0001, 0006)
     ├─ #store                                 (shares backend/deletion)
     ├─ #ui                                    frontend/README, data-and-api, routing,
     │                                         ui-and-styling, resource-pages, forms, polling
     ├─ #verification                          backend/testing, frontend/testing,
     │                                         qa/adversarial-qa
-    ├─ #contract-manifest                     backend/manifests
+    ├─ #contract-manifest                     backend/manifests (ADR 0008)
     ├─ #contract-step                         (backend/pipelines#step-contract, ADR 0003)
-    ├─ #contract-store                        (backend/storage#…, ADR 0005)
+    ├─ #contract-store                        (backend/storage#…, ADR 0005, 0007)
     ├─ #contract-rest                         backend/api-conventions, reference/openapi.yaml
-    ├─ #contract-db                           —
+    ├─ #contract-db                           (ADR 0008)
     ├─ #contract-runtime-driver               backend/runtime-drivers (ADR 0001)
     ├─ #contract-mcp                          (ADR 0004)
-    └─ #contract-events                       —
+    ├─ #contract-events                       —
+    ├─ #contract-member-rpc                   — (design/federation)
+    ├─ #contract-member-project-relay         — (design/federation)
+    └─ #contract-member-tunnel                — (proto/member.proto, design/federation)
 Process   playbooks/workflow.md (child of this file)
 Changes   design/ docs: change requests against L1/L2, not a parallel branch
 ```
@@ -83,7 +89,9 @@ One line each; detail, owned state and code paths are in
 - [logs-metrics](components.md#logs-metrics): step logs and metrics backends.
 - [retention-deletion](components.md#retention-deletion): TTL jobs, project-delete finalizer.
 - [alerting](components.md#alerting), [integrations](components.md#integrations)
-  (MLflow), [federation](components.md#federation) (experimental).
+  (MLflow).
+- [federation](components.md#federation): one Home relays each project's
+  requests to the installation (Member) that owns it.
 - [store](components.md#store): DB repositories and migrations.
 - [ui](components.md#ui): the embedded React app.
 

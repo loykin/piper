@@ -54,7 +54,7 @@ func TestDockerRuntimeE2E_StartStopNotebook(t *testing.T) {
 
 	var spec notebook.Notebook
 	spec.Metadata.Name = name
-	spec.Spec.Driver.Docker = &manifest.DriverDockerSpec{Image: image}
+	spec.Spec.Driver.Docker = &manifest.NotebookDockerSpec{DriverDockerSpec: manifest.DriverDockerSpec{Image: image}}
 
 	started, err := rt.Start(ctx, notebookdriver.StartRequest{
 		RuntimeName: name,
@@ -288,7 +288,7 @@ func TestDockerRuntimeE2E_CrashHelper(t *testing.T) {
 }
 
 func dockerNotebookSpec(image string) notebook.Notebook {
-	return notebook.Notebook{Spec: notebook.NotebookSpec{Driver: manifest.DriverSpec{Docker: &manifest.DriverDockerSpec{Image: image}}}}
+	return notebook.Notebook{Spec: notebook.NotebookSpec{Driver: manifest.NotebookDriverSpec{Docker: &manifest.NotebookDockerSpec{DriverDockerSpec: manifest.DriverDockerSpec{Image: image}}}}}
 }
 
 func requireDockerNotebookE2E(t *testing.T) string {

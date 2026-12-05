@@ -45,7 +45,7 @@ func testSpec(projectID, name string) notebook.Notebook {
 	return notebook.Notebook{
 		Metadata: manifest.ObjectMeta{ProjectID: projectID, Name: name},
 		Spec: notebook.NotebookSpec{
-			Driver: manifest.DriverSpec{
+			Driver: manifest.NotebookDriverSpec{
 				K8s: &manifest.DriverK8sSpec{Image: "jupyter/base:latest", Namespace: "nb-ns"},
 			},
 			Volume: &notebook.VolumeSpec{Size: "1Gi"},

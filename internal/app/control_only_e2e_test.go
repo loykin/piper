@@ -1,0 +1,175 @@
+//go:build e2e
+
+package app
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"google.golang.org/grpc"
+
+	"github.com/loykin/piper/internal/agentpb"
+	"github.com/loykin/piper/internal/controlplane"
+	"github.com/loykin/piper/internal/execplane"
+	"github.com/loykin/piper/internal/membertunnel"
+	"github.com/loykin/piper/pkg/pipeline/run"
+)
+
+// TestE2E_ControlPlaneOnlyHomeWithMember runs a Home without a runtime (no
+// Local Member) and one remote Member over the real gRPC tunnel, each with
+// its own databases, as `piper server` does in home and member mode. Through
+// the Home's real control listener it creates a project on the Member,
+// submits a run that executes on the Member's baremetal runtime, reads the
+// Member's system settings, and checks that a create without an owner
+// answers 400.
+func TestE2E_ControlPlaneOnlyHomeWithMember(t *testing.T) {
+	const (
+		homeID    = "home-1"
+		memberID  = "member-1"
+		token     = "enrollment-secret"
+		projectID = "remote-project"
+	)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+
+	// Member: execution plane only.
+	memberCfg := withTestDefaults(Config{
+		OutputDir: t.TempDir(),
+		Runtime: execplane.RuntimeConfig{
+			Type:      RuntimeBaremetal,
+			Baremetal: execplane.BaremetalRuntimeConfig{Concurrency: 2, MetaDir: t.TempDir()},
+		},
+	})
+	memberCfg.Auth = controlplane.AuthConfig{}
+	member, err := NewMember(memberCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = member.Close() })
+
+	// Home: control plane only, with the Member tunnel server.
+	controlAddr := freeAddr(t)
+	home := newTestApp(t, Config{OutputDir: t.TempDir(), Server: ServerConfig{Addr: controlAddr}})
+	if home.HasLocalMember() {
+		t.Fatal("a Home without runtime.type has a Local Member")
+	}
+	if err := home.SyncFederationMembers(ctx, homeID, []string{memberID}); err != nil {
+		t.Fatal(err)
+	}
+	tunnel := membertunnel.NewServer(membertunnel.ServerConfig{
+		HomeID: homeID,
+		Tokens: map[string]string{memberID: token},
+		OnConnectionChanged: func(ctx context.Context, homeID, memberID string, connected bool) error {
+			return home.SetFederationMemberConnected(ctx, homeID, memberID, connected)
+		},
+	})
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grpcServer := grpc.NewServer()
+	agentpb.RegisterMemberTunnelServiceServer(grpcServer, tunnel)
+	go func() { _ = grpcServer.Serve(lis) }()
+	t.Cleanup(grpcServer.Stop)
+
+	serveErr := make(chan error, 1)
+	go func() {
+		serveErr <- home.Serve(ctx, ServeOption{
+			HomeID:       homeID,
+			RemoteMember: tunnel.Client,
+			ProjectOwner: controlplane.DefaultOwner(false, map[string]bool{memberID: true}),
+		})
+	}()
+	base := "http://" + controlAddr
+	waitListening(t, base+"/health", serveErr)
+
+	go func() {
+		_ = member.RunMemberTunnel(ctx, membertunnel.Config{HomeURL: "http://" + lis.Addr().String(), HomeID: homeID, MemberID: memberID, Token: token})
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, ok := tunnel.Client(memberID); ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Member never enrolled")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	do := func(method, path, body string) (int, string) {
+		t.Helper()
+		req, err := http.NewRequest(method, base+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		out, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(out)
+	}
+
+	// The directory starts empty: no default project without a Local Member.
+	if code, body := do(http.MethodGet, "/api/projects", ""); code != http.StatusOK || strings.TrimSpace(body) != "[]" {
+		t.Fatalf("GET /api/projects = %d: %s, want an empty directory", code, body)
+	}
+	if code, body := do(http.MethodPost, "/api/projects", `{"id":"no-owner","name":"no-owner"}`); code != http.StatusBadRequest ||
+		!strings.Contains(body, "owner_member_id is required: this Home has no Local Member") {
+		t.Fatalf("create without owner = %d: %s, want 400", code, body)
+	}
+	if code, body := do(http.MethodPost, "/api/projects", `{"id":"`+projectID+`","name":"Remote","owner_member_id":"`+memberID+`"}`); code != http.StatusCreated {
+		t.Fatalf("create on the Member = %d: %s", code, body)
+	}
+
+	// A run submitted through the Home executes on the Member.
+	yaml := "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: control-only-home\nspec:\n  steps:\n    - name: hello\n      run:\n        command: [\"echo\", \"hello-from-member\"]\n"
+	payload, _ := json.Marshal(map[string]any{"yaml": yaml})
+	code, body := do(http.MethodPost, "/api/projects/"+projectID+"/runs", string(payload))
+	if code != http.StatusCreated {
+		t.Fatalf("POST /runs = %d: %s", code, body)
+	}
+	var submitted struct {
+		RunID string `json:"run_id"`
+	}
+	if err := json.Unmarshal([]byte(body), &submitted); err != nil || submitted.RunID == "" {
+		t.Fatalf("submit response %s: %v", body, err)
+	}
+	var status string
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+		_, body := do(http.MethodGet, "/api/projects/"+projectID+"/runs/"+submitted.RunID, "")
+		var got struct {
+			Run struct {
+				Status string `json:"status"`
+			} `json:"run"`
+		}
+		_ = json.NewDecoder(bytes.NewReader([]byte(body))).Decode(&got)
+		if status = got.Run.Status; status == run.StatusSuccess || status == run.StatusFailed {
+			break
+		}
+	}
+	if status != run.StatusSuccess {
+		t.Fatalf("run status through the Home = %q, want success", status)
+	}
+
+	// The Member's system settings, relayed with a system delegation.
+	code, body = do(http.MethodGet, "/api/system/federation/members/"+memberID+"/settings", "")
+	if code != http.StatusOK || !strings.Contains(body, `"artifact_store"`) {
+		t.Fatalf("Member system settings = %d: %s", code, body)
+	}
+	if code, body := do(http.MethodGet, "/api/system/federation/members/member-local/settings", ""); code != http.StatusNotFound {
+		t.Fatalf("member-local settings on a Home without one = %d: %s, want 404", code, body)
+	}
+}

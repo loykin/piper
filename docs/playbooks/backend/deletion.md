@@ -47,7 +47,7 @@ Create runs the other way round: the Home's `BeforeCreate` hook calls
 entry, so the directory never lists a project its owner does not know.
 
 The Home's project-delete hook (`WithBeforeDelete` in
-`internal/app/serve.go`) only calls
+`internal/controlplane/router.go`) only calls
 `member.DeleteProject(ctx, adminAuth, ref)` for the project's owner
 ([contract-member-rpc](../../architecture/components.md#contract-member-rpc)).
 For a remote owner the call goes over the tunnel
@@ -57,7 +57,7 @@ If the call fails, including an unreachable Member, the handler answers 503
 and the Home keeps its directory entry, so the delete can be retried. Then
 the handler deletes the Home's directory entry.
 
-On the owner, `App.DeleteProject` (`internal/app/project_cleanup.go`) is the
+On the owner, `App.DeleteProject` (`internal/execplane/project_cleanup.go`) is the
 one implementation, called by the local Member client and, through it, by
 the tunnel dispatch. It runs, in order, and any error aborts the delete:
 

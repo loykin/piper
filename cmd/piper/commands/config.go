@@ -10,9 +10,9 @@ import (
 
 	piper "github.com/loykin/piper"
 	cliconfig "github.com/loykin/piper/cmd/piper/config"
-	storemod "github.com/loykin/piper/internal/store"
-	"github.com/loykin/piper/internal/store/postgres"
-	sqlitestore "github.com/loykin/piper/internal/store/sqlite"
+	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/store/controlstore/postgres"
+	sqlitestore "github.com/loykin/piper/internal/store/controlstore/sqlite"
 	"github.com/loykin/piper/pkg/auth"
 	"github.com/loykin/piper/pkg/security"
 )
@@ -167,14 +167,10 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 	}
 
 	if root.Deployment.Mode == cliconfig.DeploymentModeMember {
-		// Member mode never serves the UI or any user-facing/auth-gated
-		// route (docs/design/federation.md) — it only opens an outbound tunnel to Home
-		// (see runMemberMode in server.go). server.auth_signing_key is
-		// therefore irrelevant here, not just optional. A Member runs only
-		// the execution plane and opens only the execution database.
-		cfg.Auth = piper.AuthConfig{Trusted: true}
-		cfg.ExecutionOnly = true
-		return piper.New(cfg)
+		// A Member runs only the execution plane: no UI, no user auth, no
+		// control database (docs/design/control-execution-split.md §4). Its
+		// Home reaches it over the outbound tunnel (runMemberMode).
+		return piper.NewMember(cfg)
 	}
 
 	signingKey := root.Server.AuthSigningKey
@@ -192,13 +188,13 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 			var members security.ProjectMemberRepository
 			var sessions auth.SessionRepository
 			if deps.Driver == "postgres" {
-				users = postgres.NewUserRepo(deps.Executor, storemod.PrimarySource)
-				members = postgres.NewMemberRepo(deps.Executor, storemod.PrimarySource)
-				sessions = postgres.NewSessionRepo(deps.Executor, storemod.PrimarySource)
+				users = postgres.NewUserRepo(deps.Executor, store.PrimarySource)
+				members = postgres.NewMemberRepo(deps.Executor, store.PrimarySource)
+				sessions = postgres.NewSessionRepo(deps.Executor, store.PrimarySource)
 			} else {
-				users = sqlitestore.NewUserRepo(deps.Executor, storemod.PrimarySource)
-				members = sqlitestore.NewMemberRepo(deps.Executor, storemod.PrimarySource)
-				sessions = sqlitestore.NewSessionRepo(deps.Executor, storemod.PrimarySource)
+				users = sqlitestore.NewUserRepo(deps.Executor, store.PrimarySource)
+				members = sqlitestore.NewMemberRepo(deps.Executor, store.PrimarySource)
+				sessions = sqlitestore.NewSessionRepo(deps.Executor, store.PrimarySource)
 			}
 			provider := auth.New(auth.Config{SigningKey: []byte(signingKey)}, users, members, sessions)
 			return piper.AuthConfig{LoginRoutes: auth.NewHandler(provider, provider, deps.SecureCookies), Authenticator: provider, Authorizer: provider, UserDirectory: provider, UserManager: provider, ProjectMemberManager: provider}, nil

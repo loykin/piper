@@ -13,7 +13,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/loykin/piper/pkg/auth"
 	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/security"
 )
@@ -24,7 +23,7 @@ import (
 func browserCredentialHeaders() http.Header {
 	h := http.Header{}
 	h.Set("Authorization", "Bearer piper-jwt")
-	h.Set("Cookie", auth.AccessCookie+"=piper-jwt; "+auth.RefreshCookie+"=piper-refresh; _xsrf=workload-xsrf")
+	h.Set("Cookie", security.AccessCookie+"=piper-jwt; "+security.RefreshCookie+"=piper-refresh; _xsrf=workload-xsrf")
 	return h
 }
 

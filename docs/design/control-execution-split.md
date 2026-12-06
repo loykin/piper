@@ -371,8 +371,8 @@ that happen to share a process, not one database with a convention.
   required: this Home has no Local Member"). The frontend create form
   already requires it (`ProjectCreatePage.tsx`). With no Local Member,
   `ensureDefaultProject` does not run, so the Home starts with an empty
-  directory. `ProjectSelector` and `projects/context.tsx` must show an
-  empty state; this needs checking in the UI.
+  directory. `ProjectSelector` and the root route show an empty state
+  (S6e).
 
 ### 5. Auth on the execution plane
 
@@ -711,10 +711,9 @@ topology. Each slice is its own PR and lands with its checks.
     `<data_dir>/execution.db`. `server.db.driver|path|dsn` are unknown keys
     now; `app.Config.DBPath|DBDriver|DBDSN` and the embedder `Repos` option
     are deleted. Member mode rejects `server.db.control`.
-  - Seam until S6e: `app.Config.ExecutionOnly` (set by member mode, not a
-    YAML key) opens only the execution database. Such an App has no
-    control repos: `Serve` refuses to start, `Handler` answers 404, and an
-    auth factory is rejected. S6e replaces it with plane packages.
+  - Seam at S6b, removed in S6e: an execution-only App flag (set by
+    member mode, not a YAML key) opened only the execution database. S6e
+    replaced it with plane packages and `app.NewMember`.
   - The auth factory gets the control database (`AuthDependencies.DB` is
     `ControlRepos.DB()`); `piper user` opens only the control database.
   - `memberclient.Client.CreateProject` (local: `App.CreateProject`;
@@ -736,7 +735,7 @@ topology. Each slice is its own PR and lands with its checks.
     (SQLite and Postgres); `TestPlaneMigrations_Postgres` (each set on an
     empty database, both on one database, twice);
     `TestSharedDSNPlanesWork_Postgres`; `TestNewEnsuresDefaultProject`,
-    `TestExecutionOnlyOpensOnlyTheExecutionDatabase`,
+    the execution-only database test (`TestNewMember` since S6e),
     `TestValidateDatabaseConfig`,
     `TestBundledProjectCreateAndDeleteWriteBothPlanes`;
     `TestDispatchCreateProject`; in `membertunnel_e2e_test.go` projects are
@@ -781,7 +780,7 @@ topology. Each slice is its own PR and lands with its checks.
     and works without `home.tunnel_addr`.
   - The Home router (`newRouter`) mounts only control-plane routes:
     auth, users, the project directory and membership, federation, system
-    settings and credentials (until S6e) and, at S6c, the run domain over
+    settings and credentials (moved behind the relay in S6e) and, at S6c, the run domain over
     the typed RPC (moved to the Member router in S6d).
     `r.NoRoute(relayProject)` relays every other
     `/api/projects/{p}/…` and `/projects/{p}/…` path: authenticate,
@@ -886,6 +885,121 @@ topology. Each slice is its own PR and lands with its checks.
   `scripts/check-plane-imports.sh`; `Makefile`. Checks: plane lint,
   config tests, `TestE2E_ControlPlaneOnlyHomeWithMember`, UI e2e for the
   system pages, empty-directory UI state.
+
+  Status: done. Step 6 is complete. As built:
+  - Packages. `internal/controlplane` is the control plane's composition
+    root: `Config` (auth, middleware, `server.http_addr`, the control
+    database, the MCP Origin/Host allowlists), `App` over
+    `controlstore.Repos` and `federation.Service`, `EnsureDefaultProject`,
+    and `Handler(extra, Routing)` / `Serve` (auth and users, the
+    directory and membership, federation, the Member-scoped system relay,
+    UI, `/health`, the process `/metrics`, and the `NoRoute` project
+    relay). `Routing{HomeID, Local, Remote, Owner}` is how it reaches
+    owners; `DefaultOwner(hasLocal, remote)` is the default resolver.
+    `internal/execplane` is the execution plane's composition root:
+    runtime, queue, managers, access, the execution store, the Member
+    project and system routers, the workload listener, `CreateProject` /
+    `DeleteProject`, and the unexported `member` reached only through a
+    `membertunnel.Endpoint` (`App.InProcess(homeID)` for the Local Member,
+    `App.RunMemberTunnel` for a remote one). `internal/app` is the
+    bundling root: `app.New` (a Home: the control plane, plus the
+    execution plane and its in-process transport when `runtime.type` is
+    set) and `app.NewMember` (the execution plane only). The root package
+    `piper` delegates to it; `piper.NewMember` replaces the execution-only
+    flag and the `Auth: Trusted` Member stub.
+  - Shared listener plumbing (`internal/httpx/server.go`: body limits,
+    TLS config, request metrics, `/health`, `MetricsAuth`,
+    `ListenAndServe`) and the session cookie names (`pkg/security`) moved
+    out of the planes so neither imports the other's packages for them.
+  - Store split: `internal/store` is plane-neutral (`DBConfig`, `Conn`,
+    `Open(cfg, plane)`, migrations); `internal/store/controlstore`
+    (directory, federation, and the auth repositories under
+    `controlstore/{sqlite,postgres}`) and `internal/store/execstore`
+    (every execution repository, `DeleteRun(s)`) each open one plane.
+  - Plane lint: `scripts/check-plane-imports.sh` (in `make lint`) lists
+    the non-test dependencies of each plane with `go list -deps` and fails
+    when `internal/controlplane` reaches an execution-plane package
+    (`internal/execplane`, `queue`, `access`, `runlifecycle`,
+    `store/execstore`, `pkg/storage`, `pkg/notebook`, `pkg/serving`,
+    `pkg/viewer`, `pkg/template`, `pkg/schedule`, `pkg/pipeline/run`) or
+    `internal/execplane` reaches a control-plane one
+    (`internal/controlplane`, `store/controlstore`, `pkg/auth`,
+    `pkg/federation`). Tests may cross: execplane route tests build a real
+    `controlplane` Home in front of the execution plane.
+  - Config (`cmd/piper/config`): `runtime.type` empty in home mode is a
+    control-plane-only Home. It requires `home.tunnel_addr` and at least
+    one `home.members` entry and rejects `ExecutionPlaneKeys`; member mode
+    rejects `ControlPlaneKeys`. A key counts as set when it differs from
+    the loader default. Beyond the §4 list, the execution keys include
+    `server.allow_insecure_dev_key` and `server.db.execution`, and the
+    control keys `server.db.control` (each plane's own database and
+    credential-key switch). `EnsureServerSecrets` generates only the
+    running planes' keys (control: `auth_signing_key` unless trusted,
+    `metrics_token`; execution: `secret_encryption_key` unless the dev
+    key, `workload_key`, `metrics_token`). The `mcp.allowed_origins`
+    requirement for `mcp.enabled` applies only to a Home with a Local
+    Member.
+  - Startup: `runHomeMode` lists `member-local` in the federation
+    directory only with a Local Member and passes
+    `piper.DefaultProjectOwner(hasLocal, remote)`. Without a Local Member
+    the default project is not seeded, an empty `owner_member_id` answers
+    400 "owner_member_id is required: this Home has no Local Member", and
+    `member-local` is not a valid owner.
+  - Member-scoped system routes: the Home mounts
+    `/api/system/federation/members/{m}/*rest` behind `requireSystemAdmin`
+    and relays it to Member `m` as `/system/{rest}` with a system
+    delegation (empty `ProjectID`, role admin). A Member the Home does
+    not know (not its Local Member, not an enabled directory entry)
+    answers 404; a known one that is not connected answers 503. The
+    Member serves its system router (`GET /system/settings`,
+    `GET /system/storage/settings`, `POST /system/storage/settings/test`,
+    `/system/credentials…`) only to a delegation with an empty
+    `ProjectID` and role admin (otherwise 403), and a system delegation
+    reaches nothing else. `/api/system/settings`,
+    `/api/system/storage/settings*` and `/api/system/credentials*` are
+    deleted; openapi has the Member-scoped paths with a `MemberID`
+    parameter.
+  - UI: `features/federation` has `memberSystemPath`,
+    `resolveMemberChoices` / `useMemberChoices` (enabled Members; the
+    Local Member when the directory is unavailable on an embedded Home;
+    default `member-local` when it exists, else the first Member) and
+    `MemberSelect`, also used by the project create form. The Storage
+    page's Configuration tab has a Member selector (`?member=`) and reads
+    that Member's storage settings and system credentials. Project pages
+    that need the runtime (`DeployForm`, `LogViewer`, notebook create, the
+    pipeline editor) read the owning Member's settings
+    (`useProjectSystemSettings`). The root route shows "No Projects Yet"
+    with a create link to whoever may create projects when the directory
+    is empty, and the project switcher says "No projects yet".
+  - Checks: `TestMemberSystemRoutesRelayToTheNamedMember` (in-process and
+    tunnel), `TestMemberSystemRoutesUnknownAndOfflineMembers`,
+    `TestMemberSystemRoutesRequireSystemAdmin`,
+    `TestMemberSystemRouterAcceptsOnlySystemDelegations`
+    (`internal/execplane`); `TestNewEnsuresDefaultProject`,
+    `TestControlPlaneOnlyHome`, `TestNewMember`,
+    `TestWorkloadListenerServesOnlyWorkloadRoutes`,
+    `TestE2E_ControlPlaneOnlyHomeWithMember` (e2e: a runtime-less Home and
+    a baremetal Member over the real tunnel; create, run, Member system
+    settings, create without owner → 400), the postgres planes
+    integration test (`internal/app`);
+    `TestConfigRejectsIncompleteAuthCapabilities`,
+    `TestAuthFactoryRunsDuringNew`, `TestDefaultOwner`
+    (`internal/controlplane`); `TestValidateControlPlaneOnlyHome`,
+    `TestValidateMemberRejectsControlPlaneKeys`,
+    `TestEnsureServerSecretsPerPlane` (`cmd/piper/config`);
+    `members.test.ts`, `e2e/member-system-pages.spec.ts`.
+  - Recorded limitations: a remote Member's `mcp.enabled` is not checked
+    against its Home's `mcp.allowed_origins` (the two configs are
+    separate; with an empty allowlist the Home rejects every request that
+    carries an Origin, so browsers cannot reach the endpoint, while
+    non-browser clients can); the system settings the project pages read
+    stay system-admin only, as before, so a non-admin sees runtime-specific
+    defaults fall back as they did; `pkg/project` still depends on
+    `pkg/statsstore` (shared, plane-neutral); the default project of a
+    Home with a Local Member is seeded over an in-process transport bound
+    to `project.LocalHomeID`, not to `home.id`, which only matters for the
+    delegation's home field of that one call; a configured Member that
+    never connected is listed and selectable in the UI and answers 503.
 
 Each slice folds its lasting rules into the nodes and leaves listed in
 [Tree nodes changed](#tree-nodes-changed) in the same PR.

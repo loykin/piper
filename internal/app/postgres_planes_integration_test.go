@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/execplane"
+	"github.com/loykin/piper/internal/store"
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
@@ -37,37 +39,36 @@ func TestBundledProcessWithOneSharedPostgresDSN(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shared := DatabaseConfig{Driver: "postgres", DSN: dsn}
-	p := newTestPiper(t, Config{OutputDir: t.TempDir(), DB: DBConfig{Control: shared, Execution: shared}})
-	router := p.newRouter(nil, homeRouting{})
+	shared := store.DBConfig{Driver: "postgres", DSN: dsn}
+	runtime := execplane.RuntimeConfig{Type: RuntimeBaremetal}
+	a := newTestApp(t, Config{OutputDir: t.TempDir(), DB: DBConfig{Control: shared, Execution: shared}, Runtime: runtime})
+	router := a.Handler(nil)
 
 	if rec := postProject(router, "shared-dsn", ""); rec.Code != http.StatusCreated {
 		t.Fatalf("POST status = %d: %s", rec.Code, rec.Body.String())
 	}
-	if row, err := p.repos.Project.Get(ctx, "shared-dsn"); err != nil || row == nil {
-		t.Fatalf("execution row = %+v, %v", row, err)
+	// The directory entry answers on the Home, the Local Member's own row
+	// lets its project API answer.
+	if rec := serve(router, http.MethodGet, "/api/projects/shared-dsn", ""); rec.Code != http.StatusOK {
+		t.Fatalf("directory entry = %d: %s", rec.Code, rec.Body.String())
 	}
-	if entry, err := p.control.Directory.Get(ctx, "shared-dsn"); err != nil || entry == nil {
-		t.Fatalf("directory entry = %+v, %v", entry, err)
+	if rec := serve(router, http.MethodGet, "/api/projects/shared-dsn/runs", ""); rec.Code != http.StatusOK {
+		t.Fatalf("execution row = %d: %s", rec.Code, rec.Body.String())
 	}
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/projects/shared-dsn", nil))
 	if rec.Code != http.StatusNoContent && rec.Code != http.StatusOK {
 		t.Fatalf("DELETE status = %d: %s", rec.Code, rec.Body.String())
 	}
-	if row, err := p.repos.Project.Get(ctx, "shared-dsn"); err != nil || row != nil {
-		t.Fatalf("execution row after delete = %+v, %v", row, err)
+	if rec := serve(router, http.MethodGet, "/api/projects/shared-dsn", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("directory entry after delete = %d: %s", rec.Code, rec.Body.String())
 	}
-	if entry, err := p.control.Directory.Get(ctx, "shared-dsn"); err != nil || entry != nil {
-		t.Fatalf("directory entry after delete = %+v, %v", entry, err)
-	}
-
 	// A restart on the same database finds both planes migrated.
-	if err := p.Close(); err != nil {
+	if err := a.Close(); err != nil {
 		t.Fatal(err)
 	}
-	again := newTestPiper(t, Config{OutputDir: t.TempDir(), DB: DBConfig{Control: shared, Execution: shared}})
-	if entry, err := again.control.Directory.Get(ctx, "default"); err != nil || entry == nil {
-		t.Fatalf("default directory entry after restart = %+v, %v", entry, err)
+	again := newTestApp(t, Config{OutputDir: t.TempDir(), DB: DBConfig{Control: shared, Execution: shared}, Runtime: runtime})
+	if rec := serve(again.Handler(nil), http.MethodGet, "/api/projects/default", ""); rec.Code != http.StatusOK {
+		t.Fatalf("default directory entry after restart = %d: %s", rec.Code, rec.Body.String())
 	}
 }

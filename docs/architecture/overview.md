@@ -155,7 +155,7 @@ Each step is its own PR and lands with its checks from §9. Removal comes first 
 3. **Drop raw locations**: done (R2, with A5, A8 and A11).
 4. **Owned names**: A1 and R3 done (S4a, S4b); required `projectID` on repositories and run calls (A7, A9) done (S4c); R4 with A6 and A10 done (S4d); remote project lifecycle done (S4e: project delete runs on the owning Member, and the owner is fixed at creation). Step 4 is done.
 5. **Access path**: done. A4 (`planAccess`) + A2 (project token, file delivery) + D3 (`/store` for every backend) for pipeline steps (S5a) and serving (S5b); the workload-only listener on Members (`/store`, `/metrics`, `/health`, S5c).
-6. **Control/execution plane split** ([ADR 0010](../decisions/0010-separate-control-and-execution-planes.md), [design/control-execution-split.md](../design/control-execution-split.md)): the workload listener is its own listener everywhere (S6a, done); each plane owns its tables and database (S6b, done); the Local Member is reached only through the Member boundary (S6c, done); one relay for project APIs, the run domain on the Member router (S6d, done); plane packages, a Home without a runtime and Member-scoped system routes (S6e).
+6. **Control/execution plane split** ([ADR 0010](../decisions/0010-separate-control-and-execution-planes.md), [design/control-execution-split.md](../design/control-execution-split.md)): the workload listener is its own listener everywhere (S6a, done); each plane owns its tables and database (S6b, done); the Local Member is reached only through the Member boundary (S6c, done); one relay for project APIs, the run domain on the Member router (S6d, done); plane packages, a Home without a runtime and Member-scoped system routes (S6e, done). Step 6 is complete.
 7. **Federation trust and transport**: enrollment hardening, bounded frame queues, MCP on the streaming relay ([design/federation.md](../design/federation.md#gaps-against-the-target)).
 8. **Hand-offs**: A3 (A5 and A6 land earlier, in steps 3 and 4).
 9. **Packages**: R8 (one mechanical move PR).
@@ -166,7 +166,7 @@ Each step is its own PR and lands with its checks from §9. Removal comes first 
 A document alone drifts, so each rule should get a check that fails when the rule is broken. Only the checks marked **exists** are in place; the others are proposed and land with the §8 steps. CI runs `make lint`, `go test`, the e2e suites, a frontend build and Playwright; there is no depguard config or PR template.
 
 Current facts that a check will have to change:
-- The closest existing route test is `internal/app/missing_resource_contract_test.go` (`TestMissingResourcesAreNotFound`), which walks routes with unknown ids but not with another project's ids.
+- The closest existing route test is `internal/execplane/missing_resource_contract_test.go` (`TestMissingResourcesAreNotFound`), which walks routes with unknown ids but not with another project's ids.
 
 | Rule | Proposed check |
 |---|---|

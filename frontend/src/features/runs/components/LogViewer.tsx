@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
-import { useSystemSettings } from '@/features/system/hooks'
+import { useProjectSystemSettings } from '@/features/system/hooks'
 import { useRunLogs, useStatsCapabilities } from '../hooks'
 import { toneFill, toneText, warningNotice } from '@/shared/status'
 import { fmtTime } from '@/lib/format'
@@ -16,7 +16,7 @@ interface LogViewerProps {
 export function LogViewer({ runId, stepId }: LogViewerProps) {
   const { lines, done, error } = useRunLogs(runId, stepId)
   const { data: stats } = useStatsCapabilities()
-  const { data: systemSettings } = useSystemSettings()
+  const { data: systemSettings } = useProjectSystemSettings()
   // Kubernetes exposes container logs as a single combined stream — the
   // k8s runtime tags every line "combined" (internal/k8sruntime/pipeline/runtime.go),
   // unlike docker/baremetal, which tag "stdout"/"stderr" separately. The

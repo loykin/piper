@@ -26,6 +26,9 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   const { data: projects = [], isLoading } = useProjects(!authLoading && !loginRequired)
   const [, projectsSegment, routeProjectId] = location.pathname.split('/')
   const projectIdFromRoute = projectsSegment === 'projects' ? routeProjectId : undefined
+  // Outside a project route: the default project, or the first one. A Home
+  // without a Local Member has no default project, and its directory can be
+  // empty: projectId is then '' and pages show their no-project state.
   const fallbackProject = projects.find(project => project.id === 'default') ?? projects[0]
   const projectId = projectIdFromRoute ?? fallbackProject?.id ?? ''
 

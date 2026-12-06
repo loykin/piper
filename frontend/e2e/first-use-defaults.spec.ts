@@ -7,7 +7,7 @@ const image = 'jupyter/minimal-notebook:qa-regression'
 // Deliberately preload server data before clicking the primary actions. These
 // bugs only surfaced when query results and separate mount effects overlapped.
 test.beforeEach(async ({ page }) => {
-  await page.route('**/api/system/settings', async route => {
+  await page.route('**/api/system/federation/members/*/settings', async route => {
     const response = await route.fetch()
     const settings = await response.json()
     await route.fulfill({ json: { ...settings, runtime: { type: 'k8s', namespaces: ['qa-runtime'] } } })

@@ -2,6 +2,7 @@ package mlflow_test
 
 import (
 	"context"
+	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 	"time"
 
@@ -25,7 +26,7 @@ import (
 // boundary without needing a live MLflow server or a fake one injected
 // into piper.New's construction path.
 func TestEndToEnd_EnqueueDispatchSync(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -104,7 +105,7 @@ func TestEndToEnd_EnqueueDispatchSync(t *testing.T) {
 // by queue.go's OnRunOutcome firing asynchronously via appendEffect after
 // the terminal-status CAS has already committed; see piper.go's wiring.)
 func TestEndToEnd_ClientFailureNeverBlocksOrCorruptsTheOutbox(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

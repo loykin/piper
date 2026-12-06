@@ -32,18 +32,25 @@ type ServerSecretsResult struct {
 	Generated bool
 }
 
-// EnsureServerSecrets fills missing production server keys from a persistent,
-// owner-readable file in server.data_dir. Explicit config and environment
-// values always win. Insecure development modes skip generating the auth
-// signing key and the secret encryption key.
+// EnsureServerSecrets fills the missing keys of the planes this process runs
+// from a persistent, owner-readable file in server.data_dir
+// (docs/design/control-execution-split.md §4). Explicit config and
+// environment values always win.
 //
-// The workload key (the HMAC key of project tokens) and the metrics token are
-// always generated when not configured, in trusted and member mode too:
-// workload isolation and metrics scraping do not depend on user auth.
+//   - Control plane (home mode): auth_signing_key, unless
+//     server.allow_insecure_trusted_mode, and metrics_token.
+//   - Execution plane (runtime.type set, home or member mode):
+//     secret_encryption_key, unless server.allow_insecure_dev_key,
+//     workload_key and metrics_token.
+//
+// A Member generates no auth signing key; a Home without a runtime
+// generates no encryption or workload key.
 func EnsureServerSecrets(cfg *RootConfig) (ServerSecretsResult, error) {
-	needAuth := cfg.Server.AuthSigningKey == "" && !cfg.Server.AllowInsecureTrustedMode
-	needEncryption := cfg.Server.SecretEncryptionKey == "" && !cfg.Server.AllowInsecureDevKey
-	needWorkload := cfg.Server.WorkloadKey == ""
+	control := cfg.Deployment.Mode != DeploymentModeMember
+	execution := cfg.Runtime.Type != ""
+	needAuth := control && cfg.Server.AuthSigningKey == "" && !cfg.Server.AllowInsecureTrustedMode
+	needEncryption := execution && cfg.Server.SecretEncryptionKey == "" && !cfg.Server.AllowInsecureDevKey
+	needWorkload := execution && cfg.Server.WorkloadKey == ""
 	needMetrics := cfg.Server.MetricsToken == ""
 	if !needAuth && !needEncryption && !needWorkload && !needMetrics {
 		return ServerSecretsResult{}, nil

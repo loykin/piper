@@ -23,8 +23,7 @@ import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 
 // pkg/project/ref.go: LocalMemberID = "member-local" — every other value is a
 // remote federation Member with its own separate config (including its own
-// storage.url). Settings pages like Storage only ever affect the Piper
-// instance actually serving this UI, so the owning Member matters here.
+// storage.url and runtime), so the owning Member is shown with each project.
 function memberLabel(project: Project): string {
   return project.owner_member_id === 'member-local' ? 'local' : project.owner_member_id
 }
@@ -71,7 +70,7 @@ export function ProjectSelector() {
                   {currentProject?.name ?? (loading ? 'Loading projects…' : 'No project')}
                 </span>
                 <span className="truncate text-xs text-muted-foreground">
-                  {currentProject ? `${currentProject.id} (${memberLabel(currentProject)})` : 'Select a project'}
+                  {currentProject ? `${currentProject.id} (${memberLabel(currentProject)})` : projects.length === 0 && !loading ? 'No projects yet' : 'Select a project'}
                 </span>
               </div>
               <ChevronsUpDown className="ml-auto size-4" />
@@ -84,6 +83,11 @@ export function ProjectSelector() {
             >
               <DropdownMenuGroup>
                 <DropdownMenuLabel>Projects</DropdownMenuLabel>
+                {!loading && projects.length === 0 && (
+                  <DropdownMenuItem disabled className="p-2 text-muted-foreground">
+                    No projects yet
+                  </DropdownMenuItem>
+                )}
                 {projects.map(project => (
                   <DropdownMenuItem
                     key={project.id}

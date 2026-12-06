@@ -62,12 +62,15 @@ docker: build-linux-native
 	docker build --build-arg TARGETARCH=$(ARCH) -t $(IMAGE) .
 
 # Static checks: go vet, the storage-key rule (scripts/check-objectkey.sh:
-# keys and paths derived from them are built only in internal/objectkey), and
-# that the removed storage-change stamps (R3) do not come back.
+# keys and paths derived from them are built only in internal/objectkey), the
+# store-route rule, the plane import rule (scripts/check-plane-imports.sh:
+# internal/controlplane and internal/execplane meet only at the Member
+# boundary), and that the removed storage-change stamps (R3) do not come back.
 lint:
 	go vet ./...
 	scripts/check-objectkey.sh
 	scripts/check-store-route.sh
+	scripts/check-plane-imports.sh
 	@! git grep --untracked -nE 'storage_backend|StorageIdentity|BackendMismatch|storageIdentity' -- ':!docs' ':!internal/store/migrations' ':!Makefile' || { echo "storage-change stamps were removed (R3); see docs/playbooks/backend/storage.md"; exit 1; }
 
 # Run tests

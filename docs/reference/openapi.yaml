@@ -1302,18 +1302,22 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/ProjectMember" }
-  /api/system/settings:
+  /api/system/federation/members/{member_id}/settings:
+    parameters:
+      - $ref: "#/components/parameters/MemberID"
     get:
-      description: System admin only.
+      description: System admin only. Member {member_id}'s settings, relayed to it.
       responses:
         "200":
           description: Server capability state.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SystemSettings" }
-  /api/system/storage/settings:
+  /api/system/federation/members/{member_id}/storage/settings:
+    parameters:
+      - $ref: "#/components/parameters/MemberID"
     get:
-      description: System admin only. Read-only diagnostic; the storage backend is deploy-time configuration.
+      description: System admin only. Relayed to Member {member_id}. Read-only diagnostic; the storage backend is deploy-time configuration.
       responses:
         "200":
           description: Configured and effective artifact storage.
@@ -1324,9 +1328,11 @@ paths:
                 properties:
                   config: { $ref: "#/components/schemas/StorageConfig" }
                   effective: { $ref: "#/components/schemas/ArtifactStoreSettings" }
-  /api/system/storage/settings/test:
+  /api/system/federation/members/{member_id}/storage/settings/test:
+    parameters:
+      - $ref: "#/components/parameters/MemberID"
     post:
-      description: System admin only. Checks a candidate configuration without persisting it.
+      description: System admin only. Relayed to Member {member_id}. Checks a candidate configuration without persisting it.
       requestBody:
         required: true
         content:
@@ -1342,9 +1348,11 @@ paths:
                 properties:
                   ok: { type: boolean }
                   message: { type: string }
-  /api/system/credentials:
+  /api/system/federation/members/{member_id}/credentials:
+    parameters:
+      - $ref: "#/components/parameters/MemberID"
     get:
-      description: System admin only. System-scoped credentials (e.g. the artifact-storage s3 credential).
+      description: System admin only. Relayed to Member {member_id}. System-scoped credentials (e.g. the artifact-storage s3 credential).
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
@@ -1370,8 +1378,9 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Credential" }
-  /api/system/credentials/{name}:
+  /api/system/federation/members/{member_id}/credentials/{name}:
     parameters:
+      - $ref: "#/components/parameters/MemberID"
       - $ref: "#/components/parameters/CredentialName"
     get:
       responses:
@@ -1396,8 +1405,9 @@ paths:
       responses:
         "204":
           description: Deleted.
-  /api/system/credentials/{name}/rotate:
+  /api/system/federation/members/{member_id}/credentials/{name}/rotate:
     parameters:
+      - $ref: "#/components/parameters/MemberID"
       - $ref: "#/components/parameters/CredentialName"
     post:
       requestBody:
@@ -1408,8 +1418,9 @@ paths:
       responses:
         "204":
           description: Rotated.
-  /api/system/credentials/{name}/test:
+  /api/system/federation/members/{member_id}/credentials/{name}/test:
     parameters:
+      - $ref: "#/components/parameters/MemberID"
       - $ref: "#/components/parameters/CredentialName"
     post:
       requestBody:
@@ -2015,6 +2026,12 @@ components:
       type: http
       scheme: bearer
   parameters:
+    MemberID:
+      name: member_id
+      in: path
+      required: true
+      description: A Member of this Home (member-local for the Local Member).
+      schema: { type: string }
     ProjectID:
       name: project_id
       in: path

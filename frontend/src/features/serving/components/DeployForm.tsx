@@ -18,7 +18,7 @@ import { useAutoSelectSole } from '@/shared/hooks/useAutoSelectSole'
 import { useRunArtifacts, useRuns } from '@/features/runs/hooks'
 import type { Run } from '@/features/runs/api'
 import { useCreateService } from '../hooks'
-import { useSystemSettings } from '@/features/system/hooks'
+import { useProjectSystemSettings } from '@/features/system/hooks'
 import { useUploads } from '@/features/storage/hooks'
 import { buildYAML, DEFAULT_FORM, RUNTIME_TEMPLATES, type FormState, type ModelSource } from '../editor'
 import { errorMessage, fmtDay } from '@/lib/format'
@@ -417,7 +417,7 @@ function EnvironmentSection({ items, onAdd, onRemove, onUpdate }: EnvironmentSec
 
 export function DeployForm({ onClose, onDeployed }: DeployFormProps) {
   const { data: allRuns = [] } = useRuns({ status: 'success' })
-  const { data: systemSettings, isLoading: systemSettingsLoading } = useSystemSettings()
+  const { data: systemSettings, isLoading: systemSettingsLoading } = useProjectSystemSettings()
   const serverRuntime = systemSettings?.runtime?.type ?? ''
   const serverNamespace = systemSettings?.runtime?.namespaces?.[0] ?? DEFAULT_FORM.k8sNamespace
   const { mutateAsync: deploy, isPending: deploying } = useCreateService()

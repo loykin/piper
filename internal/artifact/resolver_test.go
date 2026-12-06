@@ -3,6 +3,7 @@ package artifact_test
 import (
 	"context"
 	"errors"
+	"github.com/loykin/piper/internal/store/execstore"
 	"strings"
 	"testing"
 	"time"
@@ -17,13 +18,13 @@ import (
 )
 
 type fixture struct {
-	repos *store.ExecutionRepos
+	repos *execstore.Repos
 	store storage.Store
 }
 
 func newFixture(t *testing.T, st storage.Store) fixture {
 	t.Helper()
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,7 +14,7 @@ import type { Credential, CredentialKind } from '@/features/credentials/types'
 import { errorMessage } from '@/lib/format'
 import { BACKEND_LABELS, type StorageBackendType } from '@/features/storage/backendUrl'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
-import { InstanceScopedBadge } from './ArtifactStoreConfigSection'
+import { MemberScopedBadge } from './ArtifactStoreConfigSection'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
@@ -42,6 +42,8 @@ const credentialDraftSchema = z.object({
 type CredentialDraft = typeof EMPTY_DRAFT
 
 interface StorageCredentialsSectionProps {
+  /** The Member whose system credentials this manages. */
+  memberId: string
   backend: StorageBackendType
   activeCredentialKind: CredentialKind
   backendCredentials: Credential[]
@@ -52,10 +54,10 @@ interface StorageCredentialsSectionProps {
 }
 
 export function StorageCredentialsSection({
-  backend, activeCredentialKind, backendCredentials, credentialRef, loadError, onRetry,
+  memberId, backend, activeCredentialKind, backendCredentials, credentialRef, loadError, onRetry,
 }: StorageCredentialsSectionProps) {
-  const createSystemCredential = useCreateSystemCredential()
-  const deleteSystemCredential = useDeleteSystemCredential()
+  const createSystemCredential = useCreateSystemCredential(memberId)
+  const deleteSystemCredential = useDeleteSystemCredential(memberId)
   const [credentialError, setCredentialError] = useState('')
   const [addOpen, setAddOpen] = useState(false)
   const deleteTarget = useDeleteTarget<string>()
@@ -80,7 +82,7 @@ export function StorageCredentialsSection({
     <>
       <DataBodyTemplate.Group
         layout="stacked"
-        title={<>System {BACKEND_LABELS[backend]} Credentials<InstanceScopedBadge /></>}
+        title={<>System {BACKEND_LABELS[backend]} Credentials<MemberScopedBadge memberId={memberId} /></>}
         description="Access keys for the artifact store, referenced by name from storage.credentialRef above. Values are write-only."
       >
         {loadError ? (

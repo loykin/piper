@@ -3,14 +3,15 @@ package commands
 import (
 	"context"
 	"fmt"
+	"github.com/loykin/piper/internal/store/controlstore"
 	"os"
 	"path/filepath"
 	"syscall"
 
 	cliconfig "github.com/loykin/piper/cmd/piper/config"
 	storemod "github.com/loykin/piper/internal/store"
-	"github.com/loykin/piper/internal/store/postgres"
-	sqlitestore "github.com/loykin/piper/internal/store/sqlite"
+	"github.com/loykin/piper/internal/store/controlstore/postgres"
+	sqlitestore "github.com/loykin/piper/internal/store/controlstore/sqlite"
 	"github.com/loykin/piper/pkg/auth"
 	"github.com/loykin/piper/pkg/security"
 	"github.com/spf13/cobra"
@@ -34,7 +35,7 @@ func newUserCmd(loader *cliconfig.Loader) *cobra.Command {
 // openControlRepos opens the configured control-plane database directly —
 // no Piper instance is created, so background goroutines and queue loops are
 // not started. Users, sessions and memberships live only there.
-func openControlRepos(cfg cliconfig.RootConfig) (*storemod.ControlRepos, error) {
+func openControlRepos(cfg cliconfig.RootConfig) (*controlstore.Repos, error) {
 	db := cfg.Server.DB.Control
 	path := db.Path
 	if (db.Driver == "" || db.Driver == "sqlite") && path == "" {
@@ -49,7 +50,7 @@ func openControlRepos(cfg cliconfig.RootConfig) (*storemod.ControlRepos, error) 
 			return nil, fmt.Errorf("create database directory for %q: %w", path, err)
 		}
 	}
-	repos, err := storemod.OpenControl(storemod.DBConfig{Driver: db.Driver, Path: path, DSN: db.DSN})
+	repos, err := controlstore.Open(storemod.DBConfig{Driver: db.Driver, Path: path, DSN: db.DSN})
 	if err != nil {
 		return nil, fmt.Errorf("open control db: %w", err)
 	}

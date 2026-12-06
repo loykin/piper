@@ -1,8 +1,10 @@
 import { useProjectId } from '@/features/projects/context'
 import { useSearchParams } from '@/lib/router'
-import { DataBodyTemplate, PageTopBar } from '@loykin/designkit'
+import { DataBodyTemplate, FormField, PageTopBar } from '@loykin/designkit'
 import { SidePanelProvider } from '@loykin/side-panel'
 import { useSystemCredentials } from '@/features/credentials/hooks'
+import { useMemberChoices } from '@/features/federation/hooks'
+import { MemberSelect } from '@/features/federation/components/MemberSelect'
 import { useStorageSettings } from '@/features/storage/hooks'
 import { BACKEND_CREDENTIAL_KIND, parseStorageURL } from '@/features/storage/backendUrl'
 import { ArtifactStoreConfigSection } from '@/features/storage/components/ArtifactStoreConfigSection'
@@ -12,30 +14,38 @@ import { PageCrumbs } from '@/shared/components/PageCrumbs'
 
 // ── route component ─────────────────────────────────────────────────────────
 // Owns only the page template, breadcrumb/title, and the state genuinely
-// shared across the two Configuration-tab sections: which backend is
-// configured in the server config's storage: block and which credential it names. Both are derived
-// read-only from the settings query now — Artifact Store Config no longer
-// has editable state to own, and System Credentials only reads this to
-// filter its list and label the "in use" credential.
+// shared across the two Configuration-tab sections: which Member they
+// belong to (the ?member= search parameter, defaulting to the Local Member
+// when this Home runs one), which backend that Member's storage: block
+// configures and which credential it names. The last two are derived
+// read-only from the settings query — Artifact Store Config has no
+// editable state to own, and System Credentials only reads this to filter
+// its list and label the "in use" credential.
 
 const DEFAULT_TAB = 'uploads'
 
 function StoragePageInner() {
   const projectId = useProjectId()
-  const settingsQuery = useStorageSettings()
-  const storage = settingsQuery.data ?? null
-
   const [searchParams, setSearchParams] = useSearchParams()
   const activeTab = searchParams.get('tab') ?? DEFAULT_TAB
+  const memberChoices = useMemberChoices()
+  const memberId = searchParams.get('member') || memberChoices.defaultMemberId
+
+  const settingsQuery = useStorageSettings(memberId)
+  const storage = settingsQuery.data ?? null
 
   function handleTabChange(next: string) {
     setSearchParams({ ...Object.fromEntries(searchParams), tab: next }, { replace: true })
   }
 
+  function handleMemberChange(next: string) {
+    setSearchParams({ ...Object.fromEntries(searchParams), member: next }, { replace: true })
+  }
+
   const backend = parseStorageURL(storage?.config.url ?? '').backend
   const credentialRef = storage?.config.credentialRef ?? ''
 
-  const systemCredentialsQuery = useSystemCredentials()
+  const systemCredentialsQuery = useSystemCredentials(memberId)
   const systemCredentials = systemCredentialsQuery.data ?? []
   const activeCredentialKind = BACKEND_CREDENTIAL_KIND[backend]
   // Keep storage.credentialRef's current credential listed even if it has
@@ -54,15 +64,31 @@ function StoragePageInner() {
       </DataBodyTemplate.Tab>
 
       <DataBodyTemplate.Tab id="config" label="Configuration">
+        <DataBodyTemplate.Group
+          layout="stacked"
+          title="Member"
+          description="Each Member runs its own artifact store and keeps its own system credentials."
+        >
+          <FormField
+            label="Member"
+            htmlFor="storage-member"
+            helperText={memberChoices.directoryUnavailable ? 'Federation directory is unavailable; showing the Local Member.' : undefined}
+          >
+            <MemberSelect id="storage-member" choices={memberChoices} value={memberId} onValueChange={handleMemberChange} />
+          </FormField>
+        </DataBodyTemplate.Group>
+
         <ArtifactStoreConfigSection
+          memberId={memberId}
           storage={storage}
-          isLoading={settingsQuery.isPending}
+          isLoading={!!memberId && settingsQuery.isPending}
           loadError={settingsQuery.error}
           onRetry={() => void settingsQuery.refetch()}
         />
 
         {activeCredentialKind && (
           <StorageCredentialsSection
+            memberId={memberId}
             backend={backend}
             activeCredentialKind={activeCredentialKind}
             backendCredentials={backendCredentials}

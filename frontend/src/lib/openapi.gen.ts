@@ -3257,19 +3257,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/system/settings": {
+    "/api/system/federation/members/{member_id}/settings": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                /** @description A Member of this Home (member-local for the Local Member). */
+                member_id: components["parameters"]["MemberID"];
+            };
             cookie?: never;
         };
-        /** @description System admin only. */
+        /** @description System admin only. Member {member_id}'s settings, relayed to it. */
         get: {
             parameters: {
                 query?: never;
                 header?: never;
-                path?: never;
+                path: {
+                    /** @description A Member of this Home (member-local for the Local Member). */
+                    member_id: components["parameters"]["MemberID"];
+                };
                 cookie?: never;
             };
             requestBody?: never;
@@ -3293,19 +3299,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/system/storage/settings": {
+    "/api/system/federation/members/{member_id}/storage/settings": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                /** @description A Member of this Home (member-local for the Local Member). */
+                member_id: components["parameters"]["MemberID"];
+            };
             cookie?: never;
         };
-        /** @description System admin only. Read-only diagnostic; the storage backend is deploy-time configuration. */
+        /** @description System admin only. Relayed to Member {member_id}. Read-only diagnostic; the storage backend is deploy-time configuration. */
         get: {
             parameters: {
                 query?: never;
                 header?: never;
-                path?: never;
+                path: {
+                    /** @description A Member of this Home (member-local for the Local Member). */
+                    member_id: components["parameters"]["MemberID"];
+                };
                 cookie?: never;
             };
             requestBody?: never;
@@ -3332,21 +3344,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/system/storage/settings/test": {
+    "/api/system/federation/members/{member_id}/storage/settings/test": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                /** @description A Member of this Home (member-local for the Local Member). */
+                member_id: components["parameters"]["MemberID"];
+            };
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** @description System admin only. Checks a candidate configuration without persisting it. */
+        /** @description System admin only. Relayed to Member {member_id}. Checks a candidate configuration without persisting it. */
         post: {
             parameters: {
                 query?: never;
                 header?: never;
-                path?: never;
+                path: {
+                    /** @description A Member of this Home (member-local for the Local Member). */
+                    member_id: components["parameters"]["MemberID"];
+                };
                 cookie?: never;
             };
             requestBody: {
@@ -3375,14 +3393,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/system/credentials": {
+    "/api/system/federation/members/{member_id}/credentials": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                /** @description A Member of this Home (member-local for the Local Member). */
+                member_id: components["parameters"]["MemberID"];
+            };
             cookie?: never;
         };
-        /** @description System admin only. System-scoped credentials (e.g. the artifact-storage s3 credential). */
+        /** @description System admin only. Relayed to Member {member_id}. System-scoped credentials (e.g. the artifact-storage s3 credential). */
         get: {
             parameters: {
                 query?: {
@@ -3392,7 +3413,10 @@ export interface paths {
                     offset?: components["parameters"]["Offset"];
                 };
                 header?: never;
-                path?: never;
+                path: {
+                    /** @description A Member of this Home (member-local for the Local Member). */
+                    member_id: components["parameters"]["MemberID"];
+                };
                 cookie?: never;
             };
             requestBody?: never;
@@ -3414,7 +3438,10 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: never;
-                path?: never;
+                path: {
+                    /** @description A Member of this Home (member-local for the Local Member). */
+                    member_id: components["parameters"]["MemberID"];
+                };
                 cookie?: never;
             };
             requestBody: {
@@ -3440,11 +3467,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/system/credentials/{name}": {
+    "/api/system/federation/members/{member_id}/credentials/{name}": {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                /** @description A Member of this Home (member-local for the Local Member). */
+                member_id: components["parameters"]["MemberID"];
                 name: components["parameters"]["CredentialName"];
             };
             cookie?: never;
@@ -3454,6 +3483,8 @@ export interface paths {
                 query?: never;
                 header?: never;
                 path: {
+                    /** @description A Member of this Home (member-local for the Local Member). */
+                    member_id: components["parameters"]["MemberID"];
                     name: components["parameters"]["CredentialName"];
                 };
                 cookie?: never;
@@ -3478,6 +3509,8 @@ export interface paths {
                 query?: never;
                 header?: never;
                 path: {
+                    /** @description A Member of this Home (member-local for the Local Member). */
+                    member_id: components["parameters"]["MemberID"];
                     name: components["parameters"]["CredentialName"];
                 };
                 cookie?: never;
@@ -3500,6 +3533,8 @@ export interface paths {
                 query?: never;
                 header?: never;
                 path: {
+                    /** @description A Member of this Home (member-local for the Local Member). */
+                    member_id: components["parameters"]["MemberID"];
                     name: components["parameters"]["CredentialName"];
                 };
                 cookie?: never;
@@ -3523,11 +3558,13 @@ export interface paths {
         };
         trace?: never;
     };
-    "/api/system/credentials/{name}/rotate": {
+    "/api/system/federation/members/{member_id}/credentials/{name}/rotate": {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                /** @description A Member of this Home (member-local for the Local Member). */
+                member_id: components["parameters"]["MemberID"];
                 name: components["parameters"]["CredentialName"];
             };
             cookie?: never;
@@ -3539,6 +3576,8 @@ export interface paths {
                 query?: never;
                 header?: never;
                 path: {
+                    /** @description A Member of this Home (member-local for the Local Member). */
+                    member_id: components["parameters"]["MemberID"];
                     name: components["parameters"]["CredentialName"];
                 };
                 cookie?: never;
@@ -3564,11 +3603,13 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/system/credentials/{name}/test": {
+    "/api/system/federation/members/{member_id}/credentials/{name}/test": {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                /** @description A Member of this Home (member-local for the Local Member). */
+                member_id: components["parameters"]["MemberID"];
                 name: components["parameters"]["CredentialName"];
             };
             cookie?: never;
@@ -3580,6 +3621,8 @@ export interface paths {
                 query?: never;
                 header?: never;
                 path: {
+                    /** @description A Member of this Home (member-local for the Local Member). */
+                    member_id: components["parameters"]["MemberID"];
                     name: components["parameters"]["CredentialName"];
                 };
                 cookie?: never;
@@ -5549,6 +5592,8 @@ export interface components {
     };
     responses: never;
     parameters: {
+        /** @description A Member of this Home (member-local for the Local Member). */
+        MemberID: string;
         ProjectID: string;
         CredentialName: string;
         AlertRuleID: string;

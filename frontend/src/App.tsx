@@ -430,12 +430,28 @@ function AppLayout() {
 }
 
 function RootRedirect() {
-  const { projectId, loading } = useProjectContext()
-  const { user } = useAuth()
+  const { projectId, projects, loading } = useProjectContext()
+  const { user, capabilities } = useAuth()
   if (loading) return null
   if (projectId) return <RedirectTo to={`/projects/${projectId}/schedules`} />
+  const canManageProjects = !capabilities?.authentication || user?.system_admin === true
+  // An empty directory: a Home without a Local Member starts with no
+  // project at all, so whoever may create one is asked to.
+  if (canManageProjects && projects.length === 0) return <NoProjectsNotice />
   if (user?.system_admin) return <RedirectTo to="/users" />
   return <NoProjectAccessNotice />
+}
+
+function NoProjectsNotice() {
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+      <h1 className="text-lg font-semibold">No Projects Yet</h1>
+      <p className="max-w-sm text-sm text-muted-foreground">
+        This Home has no projects. Create one and choose the Member that owns it.
+      </p>
+      <Link to="/projects/new" className={buttonVariants({ size: 'sm', className: 'mt-2' })}>Create Project</Link>
+    </div>
+  )
 }
 
 function NoProjectAccessNotice() {

@@ -4,21 +4,21 @@ import type { StorageSettingsView } from '@/features/storage/api'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import { BACKEND_LABELS, parseStorageURL } from '@/features/storage/backendUrl'
 
-// This settings surface (backend + credentials) always edits the Piper
-// instance actually serving this UI — never a remote federation Member. A
-// project owned by a Member has its own separate storage.url, configured on
-// that Member's own instance instead. Uploads (the other tab) are the
-// opposite: they're project-scoped and correctly relay to whichever
-// Member owns the current project, so this badge stays on the two groups
-// that are actually instance-scoped rather than the whole page.
-export function InstanceScopedBadge() {
+// This settings surface (backend + credentials) belongs to one Member: the
+// one chosen in the page's Member selector, whose own storage block and
+// system credentials the Home relays. Uploads (the other tab) are
+// project-scoped and relay to whichever Member owns the current project,
+// so this badge stays on the two Member-scoped groups rather than the
+// whole page.
+export function MemberScopedBadge({ memberId }: { memberId: string }) {
+  if (!memberId) return null
   return (
     <Badge
       variant="outline"
       className="ml-2 align-middle text-xs font-normal"
-      title="Configures only this Piper instance's own storage — not any project owned by a remote federation Member. Check the project switcher's (member) label."
+      title="Configures only this Member's own storage — not the storage of any other Member of this Home."
     >
-      This instance only
+      {memberId}
     </Badge>
   )
 }
@@ -40,16 +40,18 @@ export function InstanceScopedBadge() {
 // manage stored credential entries (editable)" half.
 
 interface ArtifactStoreConfigSectionProps {
+  /** The Member whose storage this shows. */
+  memberId: string
   storage: StorageSettingsView | null
   isLoading: boolean
   loadError: unknown
   onRetry: () => void
 }
 
-export function ArtifactStoreConfigSection({ storage, isLoading, loadError, onRetry }: ArtifactStoreConfigSectionProps) {
+export function ArtifactStoreConfigSection({ memberId, storage, isLoading, loadError, onRetry }: ArtifactStoreConfigSectionProps) {
   if (isLoading) {
     return (
-      <DataBodyTemplate.Group layout="stacked" title={<>Artifact Store Config<InstanceScopedBadge /></>}>
+      <DataBodyTemplate.Group layout="stacked" title={<>Artifact Store Config<MemberScopedBadge memberId={memberId} /></>}>
         <p className="text-sm text-muted-foreground">Loading…</p>
       </DataBodyTemplate.Group>
     )
@@ -57,7 +59,7 @@ export function ArtifactStoreConfigSection({ storage, isLoading, loadError, onRe
 
   if (loadError) {
     return (
-      <DataBodyTemplate.Group layout="stacked" title={<>Artifact Store Config<InstanceScopedBadge /></>}>
+      <DataBodyTemplate.Group layout="stacked" title={<>Artifact Store Config<MemberScopedBadge memberId={memberId} /></>}>
         <QueryErrorNotice message="Failed to load storage configuration" error={loadError} onRetry={onRetry} />
       </DataBodyTemplate.Group>
     )
@@ -70,16 +72,16 @@ export function ArtifactStoreConfigSection({ storage, isLoading, loadError, onRe
   return (
     <DataBodyTemplate.Group
       layout="stacked"
-      title={<>Artifact Store Config<InstanceScopedBadge /></>}
-      description="Read-only. Changing the artifact storage backend requires editing the storage: block of this server's config file and restarting it — the same as runtime.type or the database driver."
+      title={<>Artifact Store Config<MemberScopedBadge memberId={memberId} /></>}
+      description="Read-only. Changing the artifact storage backend requires editing the storage: block of this Member's config file and restarting it — the same as runtime.type or the database driver."
     >
-      <DataBodyTemplate.Field label="Active Store" description="The store this server is running with.">
+      <DataBodyTemplate.Field label="Active Store" description="The store this Member is running with.">
         <div className="space-y-1 text-sm">
           <p><span className="text-muted-foreground">Backend: </span>{backendLabel}</p>
         </div>
       </DataBodyTemplate.Field>
 
-      <DataBodyTemplate.Field label="Configuration" description="The server config's storage: block this server started with.">
+      <DataBodyTemplate.Field label="Configuration" description="The storage: block of the config this Member started with.">
         <div className="space-y-1 text-sm">
           <p><span className="text-muted-foreground">Backend: </span>{BACKEND_LABELS[pending.backend]}</p>
           {pending.backend === 's3' && (

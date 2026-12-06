@@ -2,6 +2,7 @@ package mlflow_test
 
 import (
 	"context"
+	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 	"time"
 
@@ -12,7 +13,7 @@ import (
 // Deleting a project cascades to its MLflow integrations; outbox events
 // still queued for those integrations must not block that cascade.
 func TestProjectDeleteWithQueuedOutboxEvents(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

@@ -67,7 +67,7 @@ Storage keys and what each workload may reach are defined in [the architecture o
 - **Workload listener.** Every execution plane serves `/store` (docker and
   k8s), `/metrics` and `/health` on its own listener at
   `runtime.workload_addr` (`Config.Runtime.WorkloadAddr`, default `:8081`)
-  with `server.tls`: `App.WorkloadHandler` (`internal/app/serve.go`), served
+  with `server.tls`: `execplane.App.WorkloadHandler` (`internal/execplane/serve.go`), served
   by `App.ServeWorkload`. The Home process starts it beside the control
   listener (`App.Serve`); a Member serves only it and rejects
   `server.http_addr`. In home mode the two addresses must differ
@@ -218,7 +218,7 @@ contract):
 
 ## Uploads
 
-An upload (`pkg/upload`, table `uploads`, routes in `internal/app/uploads.go`)
+An upload (`pkg/upload`, table `uploads`, routes in `internal/execplane/uploads.go`)
 is a named, write-once file set of one project, stored under
 `objectkey.Upload(project, id)` = `projects/<p>/uploads/<id>/`. The id is
 random, so a deleted and re-created name never reuses old objects. There is
@@ -255,7 +255,7 @@ with or without a trailing slash.
 distinct modes, and callers must pick the right one deliberately:
 
 - **`delimiter == ""`** — fully recursive. Use this for anything that needs every key under a prefix in one
-  call: artifact listing (`internal/app/artifacts.go`), viewer file resolution
+  call: artifact listing (`internal/execplane/artifacts.go`), viewer file resolution
   (`pkg/viewer/manager.go`), `storage.DeletePrefix`.
 - **`delimiter != ""`** (in practice always `"/"`) — one level only, S3
   `ListObjectsV2` `Delimiter` semantics (the same convention the AWS/MinIO

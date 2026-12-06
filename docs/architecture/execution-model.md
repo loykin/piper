@@ -13,10 +13,12 @@ requests between separate Piper installations, not workload dispatch
 ([ADR 0006](../decisions/0006-federate-installations-for-several-runtimes.md),
 [design/federation.md](../design/federation.md)).
 
-- `runtime.type` (`k8s` | `docker` | `baremetal`) is **required** — there is
-  no empty-string fallback and no other execution mode. `cmd/piper/config`'s
-  `validateRuntime` rejects an empty `runtime.type` with a clear error before
-  the server is constructed.
+- `runtime.type` (`k8s` | `docker` | `baremetal`) names the one runtime of an
+  execution plane; there is no other execution mode. A Member requires it.
+  A Home that leaves it empty runs no execution plane at all (a
+  control-plane-only Home, [design/control-execution-split.md §4](../design/control-execution-split.md#4-control-plane-only-home)):
+  it then needs at least one remote Member, and `cmd/piper/config`
+  (`validateDeployment`) says so before the server is constructed.
 - The server drives its configured Kubernetes client, Docker daemon client,
   or subprocess supervisor directly. Pipeline, notebook, and serving
   dispatch, cancellation, observation, and recovery never leave the process

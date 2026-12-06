@@ -102,7 +102,7 @@ Each backend deletes a project's rows for its own signal only
 backend), so a backend selected only for logs never reaches into metrics
 storage. `Store.PurgeProject` calls both. Its only caller is project
 deletion on the owning installation (`App.DeleteProject` in
-`internal/app/project_cleanup.go`). Nothing in the retention path calls
+`internal/execplane/project_cleanup.go`). Nothing in the retention path calls
 it, and there is no per-run purge: deleting a run leaves its logs and
 metrics to retention (`Repos.DeleteRun`).
 
@@ -190,7 +190,7 @@ stats:
   empty and fall back to the primary database. This is not tied to
   the `server.db` plane drivers in any way.
 - `credential_ref` names a **system-project** generic credential (created
-  via `POST /api/system/credentials`, resolved through
+  via `POST /api/system/federation/members/{m}/credentials`, resolved through
   `credentialStore.Resolve(ctx, project.SystemID, ref)` in `piper.go`) whose
   key/value pairs become the adapter's auth material: `token` (bearer/API
   key), `username`/`password` (basic auth), or backend-specific keys like
@@ -198,7 +198,7 @@ stats:
   `app.New` runs `statsstore.Open`, the server starts with statistics
   degraded (writes land in the primary database, and the failure shows in
   the capabilities/health API). The operator creates the credential through
-  `POST /api/system/credentials` and restarts.
+  `POST /api/system/federation/members/{m}/credentials` and restarts.
 - Retention (`retention`, `manage_retention`) is per-backend, not global —
   see §7.
 - When both `stats.logs.url` and `stats.metrics.url` are empty (the
@@ -442,7 +442,7 @@ stats:
 ```
 
 - Created the `stats-clickhouse` credential via the real
-  `POST /api/system/credentials` endpoint (system-project generic
+  `POST /api/system/federation/members/{m}/credentials` endpoint (system-project generic
   credential, `username`/`password`) — exercising `credential_ref`
   resolution through the actual REST API, not a hand-built config.
 - Submitted a real pipeline (`POST /api/projects/default/runs` with a

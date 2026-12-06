@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/loykin/piper/internal/store/execstore"
 	"io"
 	"net"
 	"net/http"
@@ -380,7 +381,7 @@ func TestExampleNotebookPipelineTemplate(t *testing.T) {
 	t.Cleanup(func() { _ = p.Close() })
 	// A second pool on the execution database registers the workspace
 	// volume the template snapshots.
-	repos, err := store.OpenExecution(store.DBConfig{Path: executionDB})
+	repos, err := execstore.Open(store.DBConfig{Path: executionDB})
 	if err != nil {
 		t.Fatal(err)
 	}

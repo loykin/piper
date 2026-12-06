@@ -3,6 +3,7 @@ package alerting
 import (
 	"context"
 	"encoding/json"
+	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 	"time"
 
@@ -79,7 +80,7 @@ func TestEngineDeliversPipelineOutcomeTemplate(t *testing.T) {
 func TestEngineMatchesEventAndPersistsDelivery(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	repos, err := storemod.OpenExecution(storemod.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(storemod.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}

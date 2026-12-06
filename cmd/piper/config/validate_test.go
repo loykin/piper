@@ -318,3 +318,93 @@ func TestValidateDeploymentMemberRejectsControlDatabase(t *testing.T) {
 		t.Fatalf("member with only server.db.execution rejected: %v", err)
 	}
 }
+
+// controlOnlyHome is a valid Home without a runtime: loader defaults, a
+// tunnel and one Member.
+func controlOnlyHome() RootConfig {
+	c := Defaults()
+	c.Home = HomeConfig{ID: "home-1", TunnelAddr: ":9090", Members: map[string]string{"member-1": "token-1"}}
+	return c
+}
+
+// A Home without runtime.type has no Local Member: it needs a tunnel and at
+// least one Member, and rejects every execution-plane key.
+func TestValidateControlPlaneOnlyHome(t *testing.T) {
+	if err := ValidateServer(controlOnlyHome()); err != nil {
+		t.Fatalf("valid control-plane-only Home rejected: %v", err)
+	}
+	withControlKeys := controlOnlyHome()
+	withControlKeys.Server.AuthSigningKey = "key"
+	withControlKeys.Server.HTTPAddr = ":8443"
+	withControlKeys.MCP.AllowedOrigins = []string{"https://piper.example.com"}
+	if err := ValidateServer(withControlKeys); err != nil {
+		t.Fatalf("control-plane keys rejected on a Home: %v", err)
+	}
+
+	noMembers := Defaults()
+	if err := ValidateServer(noMembers); err == nil || !strings.Contains(err.Error(), "needs at least one Member") {
+		t.Fatalf("Home without runtime or Members: %v", err)
+	}
+	noTunnel := controlOnlyHome()
+	noTunnel.Home.TunnelAddr = ""
+	if err := ValidateServer(noTunnel); err == nil || !strings.Contains(err.Error(), "home.tunnel_addr") {
+		t.Fatalf("Home without runtime or tunnel: %v", err)
+	}
+
+	for key, set := range map[string]func(*RootConfig){
+		"storage":                       func(c *RootConfig) { c.Storage.URL = "s3://bucket" },
+		"stats":                         func(c *RootConfig) { c.Stats.Logs.Retention = time.Hour },
+		"notebook":                      func(c *RootConfig) { c.Notebook.PortRange = "9000-9100" },
+		"runtime":                       func(c *RootConfig) { c.Runtime.WorkloadAddr = ":9999" },
+		"mcp.enabled":                   func(c *RootConfig) { c.MCP.Enabled = true; c.MCP.AllowedOrigins = []string{"https://x"} },
+		"mcp.session_ttl":               func(c *RootConfig) { c.MCP.SessionTTL = time.Minute },
+		"server.workload_key":           func(c *RootConfig) { c.Server.WorkloadKey = "key" },
+		"server.secret_encryption_key":  func(c *RootConfig) { c.Server.SecretEncryptionKey = "key" },
+		"server.allow_insecure_dev_key": func(c *RootConfig) { c.Server.AllowInsecureDevKey = true },
+		"server.db.execution":           func(c *RootConfig) { c.Server.DB.Execution.Path = "x.db" },
+	} {
+		c := controlOnlyHome()
+		set(&c)
+		if err := ValidateServer(c); err == nil || !strings.Contains(err.Error(), key) || !strings.Contains(err.Error(), "execution-plane key") {
+			t.Errorf("%s on a Home without a runtime: %v", key, err)
+		}
+	}
+}
+
+// A Member runs only the execution plane and rejects every control-plane
+// key.
+func TestValidateMemberRejectsControlPlaneKeys(t *testing.T) {
+	member := func() RootConfig {
+		c := Defaults()
+		c.Runtime.Type = InfrastructureBaremetal
+		c.Deployment = DeploymentConfig{Mode: DeploymentModeMember, MemberID: "member-1"}
+		c.Home = HomeConfig{ID: "home-1", URL: "http://home:9090", EnrollmentToken: "token"}
+		return c
+	}
+	if err := ValidateServer(member()); err != nil {
+		t.Fatalf("valid Member rejected: %v", err)
+	}
+	for key, set := range map[string]func(*RootConfig){
+		"server.http_addr":                   func(c *RootConfig) { c.Server.HTTPAddr = ":8080" },
+		"server.auth_signing_key":            func(c *RootConfig) { c.Server.AuthSigningKey = "key" },
+		"server.allow_insecure_trusted_mode": func(c *RootConfig) { c.Server.AllowInsecureTrustedMode = true },
+		"server.db.control":                  func(c *RootConfig) { c.Server.DB.Control.Path = "x.db" },
+		"home.tunnel_addr":                   func(c *RootConfig) { c.Home.TunnelAddr = ":9090" },
+		"home.members":                       func(c *RootConfig) { c.Home.Members = map[string]string{"m": "t"} },
+		"mcp.allowed_origins":                func(c *RootConfig) { c.MCP.AllowedOrigins = []string{"https://x"} },
+		"mcp.allowed_hosts":                  func(c *RootConfig) { c.MCP.AllowedHosts = []string{"x"} },
+	} {
+		c := member()
+		set(&c)
+		if err := ValidateServer(c); err == nil || !strings.Contains(err.Error(), key) || !strings.Contains(err.Error(), "control-plane key") {
+			t.Errorf("%s on a Member: %v", key, err)
+		}
+	}
+	// An enabled MCP endpoint on a Member is the execution half; the
+	// Origin allowlist is its Home's.
+	mcp := member()
+	mcp.MCP.Enabled = true
+	if err := ValidateServer(mcp); err != nil {
+		t.Fatalf("Member with mcp.enabled rejected: %v", err)
+	}
+}

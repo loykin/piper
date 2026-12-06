@@ -27,7 +27,7 @@
 - Serving has the same `docker`/`baremetal` direct-runtime treatment:
   `pkg/serving/dispatch/localdriver.Driver` implements `serving.Driver`
   directly against `pkg/serving/servingdriver`'s docker/process backends,
-  selected the same way in `internal/app/runtime_composition.go`
+  selected the same way in `internal/execplane/runtime_composition.go`
   (`composeServingRuntime`). `serving.Manager.Deploy` is fully
   synchronous: it writes the row as `starting` *before* `Driver.Deploy`, so a
   status the runtime reports while Deploy is still running (a process that

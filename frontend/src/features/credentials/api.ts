@@ -9,6 +9,7 @@ export type {
 } from './types'
 
 import { api, projectApi, type Paged } from '@/lib/api'
+import { memberSystemPath } from '@/features/federation/api'
 import type {
   Credential,
   CreateCredentialRequest,
@@ -53,27 +54,22 @@ export async function deleteCredential(projectId: string, name: string): Promise
 }
 
 // ── System-scoped (admin) ─────────────────────────────────────────────────────
-// System credentials back master-level resources such as the artifact-storage
-// s3 credential. They live under the reserved system project.
+// System credentials back a Member's own resources such as its
+// artifact-storage s3 credential. Each Member keeps them under its reserved
+// system project; the Home relays these calls to Member `memberId`.
 
-const SYSTEM_BASE = '/api/system'
-
-export async function listSystemCredentials(): Promise<Credential[]> {
-  return api.getList<Credential>(`${SYSTEM_BASE}/credentials`)
+function systemCredentialsPath(memberId: string, suffix = ''): string {
+  return memberSystemPath(memberId, `/credentials${suffix}`)
 }
 
-export async function createSystemCredential(req: CreateCredentialRequest): Promise<Credential> {
-  return api.post<Credential>(`${SYSTEM_BASE}/credentials`, req)
+export async function listSystemCredentials(memberId: string): Promise<Credential[]> {
+  return api.getList<Credential>(systemCredentialsPath(memberId))
 }
 
-export async function rotateSystemCredential(name: string, req: RotateCredentialRequest): Promise<void> {
-  return api.post(`${SYSTEM_BASE}/credentials/${encodeURIComponent(name)}/rotate`, req)
+export async function createSystemCredential(memberId: string, req: CreateCredentialRequest): Promise<Credential> {
+  return api.post<Credential>(systemCredentialsPath(memberId), req)
 }
 
-export async function patchSystemCredential(name: string, req: PatchCredentialRequest): Promise<Credential> {
-  return api.patch<Credential>(`${SYSTEM_BASE}/credentials/${encodeURIComponent(name)}`, req)
-}
-
-export async function deleteSystemCredential(name: string): Promise<void> {
-  return api.delete(`${SYSTEM_BASE}/credentials/${encodeURIComponent(name)}`)
+export async function deleteSystemCredential(memberId: string, name: string): Promise<void> {
+  return api.delete(systemCredentialsPath(memberId, `/${encodeURIComponent(name)}`))
 }

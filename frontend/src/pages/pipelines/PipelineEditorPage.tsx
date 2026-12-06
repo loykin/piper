@@ -11,7 +11,7 @@ import { YamlMirror } from '@/components/ui/yaml-mirror'
 import PipelineCanvas from '@/features/pipelines/components/PipelineCanvas'
 import { useNotebooks, useNotebookVolumes, useVolumeFiles } from '@/features/notebooks/hooks'
 import { useCreatePipeline, usePipeline } from '@/features/pipelines/hooks'
-import { useSystemSettings } from '@/features/system/hooks'
+import { useProjectSystemSettings } from '@/features/system/hooks'
 import { useProjectId } from '@/features/projects/context'
 import {
   buildPipelineDraftYaml, defaultPipelineDraft,
@@ -72,7 +72,7 @@ export default function PipelineEditorPage() {
   // Fill the pipeline's environment defaults once, visibly: placement.runtime
   // is the one runtime this installation owns, and environmentDefaults adds
   // the source notebook's image and the k8s namespace (editorModel.ts).
-  const { data: systemSettings, isLoading: systemSettingsLoading } = useSystemSettings()
+  const { data: systemSettings, isLoading: systemSettingsLoading } = useProjectSystemSettings()
   const serverRuntime = systemSettings?.runtime?.type ?? ''
   const { data: notebooks = [], isLoading: notebooksLoading } = useNotebooks()
   const environmentAutofilledRef = useRef(false)

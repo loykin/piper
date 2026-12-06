@@ -7,7 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/loykin/piper/pkg/auth"
+	"github.com/loykin/piper/pkg/security"
 )
 
 // TestProxyStripsPiperCredentials: the model server runs user code, so it
@@ -31,7 +31,7 @@ func TestProxyStripsPiperCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Authorization", "Bearer piper-jwt")
-	req.Header.Set("Cookie", auth.AccessCookie+"=piper-jwt; "+auth.RefreshCookie+"=piper-refresh; model_session=abc")
+	req.Header.Set("Cookie", security.AccessCookie+"=piper-jwt; "+security.RefreshCookie+"=piper-refresh; model_session=abc")
 	resp, err := server.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)

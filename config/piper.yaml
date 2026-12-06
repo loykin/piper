@@ -96,8 +96,10 @@ server:
   #   misfire_policy: run_once # run_once | skip
   #   misfire_grace_period: 5m
 
-# runtime.type is required — Piper always owns pipeline/notebook/serving
-# execution directly, in-process. Pick exactly one.
+# runtime.type selects the in-process runtime of this installation's
+# execution plane (its Local Member). Pick exactly one. A Home may leave it
+# empty to run only the control plane (see the federation examples below);
+# a Member requires it.
 runtime:
   type: baremetal
   # Workload listener: only /store (docker and k8s), /metrics and /health.
@@ -198,8 +200,27 @@ mcp:
 #   members:
 #     member-gpu: "replace-with-a-distinct-secret"
 #
+# Control-plane-only Home example — no runtime.type, so no Local Member:
+# every project belongs to a remote Member and a project create must name
+# its owner_member_id; the Home starts with an empty project directory. It
+# needs home.tunnel_addr and at least one home.members entry, and rejects
+# the execution-plane keys (runtime, storage, stats, notebook,
+# notebook_execution, integrations, mcp.enabled, mcp.session_ttl,
+# server.workload_key, server.secret_encryption_key,
+# server.allow_insecure_dev_key, server.retention, server.schedule,
+# server.db.execution). Each Member's settings, storage settings and system
+# credentials are managed from the Home at
+# /api/system/federation/members/{member_id}/….
+# home:
+#   id: home-prod
+#   tunnel_addr: ":9090"
+#   members:
+#     member-gpu: "replace-with-a-distinct-secret"
+#
 # Member example — dials Home outbound and exposes no user API or UI, so it
-# rejects server.http_addr. Its only inbound HTTP is the workload listener on
+# rejects the control-plane keys (server.http_addr, server.auth_signing_key,
+# server.allow_insecure_trusted_mode, server.db.control, home.tunnel_addr,
+# home.members, mcp.allowed_origins, mcp.allowed_hosts). Its only inbound HTTP is the workload listener on
 # runtime.workload_addr (with server.tls): /store for its own docker/k8s
 # workloads at its own runtime.workload_url, /metrics (server.metrics_token
 # only) and /health.

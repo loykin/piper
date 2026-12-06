@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -63,7 +64,10 @@ func ValidateServer(c RootConfig) error {
 	if err := validateIntegrations(c.Integrations); err != nil {
 		return err
 	}
-	if c.MCP.Enabled && len(c.MCP.AllowedOrigins) == 0 {
+	// With a Local Member the process runs both halves of MCP: the endpoint
+	// (mcp.enabled) and the Home's Origin edge check (mcp.allowed_origins).
+	// Turning MCP on requires an explicit Origin decision.
+	if c.Deployment.Mode != DeploymentModeMember && c.Runtime.Type != "" && c.MCP.Enabled && len(c.MCP.AllowedOrigins) == 0 {
 		return fmt.Errorf("config: mcp.allowed_origins must not be empty when mcp.enabled is true")
 	}
 	if c.MCP.SessionTTL < 0 {
@@ -121,22 +125,84 @@ func validateIntegrations(c IntegrationsConfig) error {
 	return nil
 }
 
-// validateDeployment validates deployment.mode (docs/design/federation.md). runtime.type
-// is validated unconditionally by validateRuntime (called before this), so
-// member mode's runtime requirement doesn't need to be re-checked here.
+// ExecutionPlaneKeys are the keys only an execution plane reads. A
+// control-plane-only Home (home mode, empty runtime.type) rejects them
+// instead of ignoring them (docs/design/control-execution-split.md §4).
+var ExecutionPlaneKeys = []string{
+	"runtime", "storage", "stats", "notebook", "notebook_execution", "integrations",
+	"mcp.enabled", "mcp.session_ttl",
+	"server.workload_key", "server.secret_encryption_key", "server.allow_insecure_dev_key",
+	"server.retention", "server.schedule", "server.db.execution",
+}
+
+// ControlPlaneKeys are the keys only a control plane reads. A Member
+// (execution plane only) rejects them.
+var ControlPlaneKeys = []string{
+	"server.http_addr", "server.auth_signing_key", "server.allow_insecure_trusted_mode",
+	"server.db.control", "home.tunnel_addr", "home.members",
+	"mcp.allowed_origins", "mcp.allowed_hosts",
+}
+
+// configuredKeys returns the keys among keys whose value differs from the
+// loader default (Defaults): a key equal to its default configures nothing.
+// A key names a field or a block (all of its fields) by its YAML path.
+func configuredKeys(c RootConfig, keys []string) []string {
+	defaults := reflect.ValueOf(Defaults())
+	value := reflect.ValueOf(c)
+	var out []string
+	for _, key := range keys {
+		if !reflect.DeepEqual(fieldAt(value, key), fieldAt(defaults, key)) {
+			out = append(out, key)
+		}
+	}
+	return out
+}
+
+// fieldAt returns the field of v at the dotted mapstructure path key.
+func fieldAt(v reflect.Value, key string) any {
+	for _, name := range strings.Split(key, ".") {
+		for v.Kind() == reflect.Pointer {
+			if v.IsNil() {
+				return nil
+			}
+			v = v.Elem()
+		}
+		t := v.Type()
+		found := false
+		for i := 0; i < t.NumField(); i++ {
+			if strings.Split(t.Field(i).Tag.Get("mapstructure"), ",")[0] == name {
+				v, found = v.Field(i), true
+				break
+			}
+		}
+		if !found {
+			panic("config: unknown key " + key)
+		}
+	}
+	return v.Interface()
+}
+
+// validateDeployment validates deployment.mode (docs/design/federation.md)
+// and which plane's keys each mode accepts.
 func validateDeployment(c RootConfig) error {
 	switch c.Deployment.Mode {
 	case "", DeploymentModeHome:
+		if c.Runtime.Type == "" {
+			if err := validateControlPlaneOnlyHome(c); err != nil {
+				return err
+			}
+		}
 		return validateHomeFederation(c)
 	case DeploymentModeMember:
-		// A Member serves no control listener; its only listener is the
-		// workload listener at runtime.workload_addr.
-		if c.Server.HTTPAddr != "" {
-			return fmt.Errorf("config: server.http_addr is not used when deployment.mode is member; set runtime.workload_addr for the workload listener")
+		if c.Runtime.Type == "" {
+			return fmt.Errorf("config: runtime.type is required when deployment.mode is member (k8s, docker, or baremetal)")
 		}
-		// A Member runs only the execution plane and opens only its database.
-		if c.Server.DB.Control != (DatabaseConfig{}) {
-			return fmt.Errorf("config: server.db.control is not used when deployment.mode is member; a Member opens only server.db.execution")
+		// A Member runs only the execution plane: no control listener (its
+		// only listener is the workload listener at runtime.workload_addr),
+		// no user auth, no control database, no tunnel server and no MCP
+		// edge check.
+		if keys := configuredKeys(c, ControlPlaneKeys); len(keys) > 0 {
+			return fmt.Errorf("config: %s is a control-plane key and is not used when deployment.mode is member", strings.Join(keys, ", "))
 		}
 		if c.Home.ID == "" {
 			return fmt.Errorf("config: home.id is required when deployment.mode is member")
@@ -157,8 +223,21 @@ func validateDeployment(c RootConfig) error {
 	}
 }
 
+// validateControlPlaneOnlyHome checks a Home without a runtime: it has no
+// Local Member, so every project belongs to a remote Member, and the
+// execution-plane keys would be silently ignored.
+func validateControlPlaneOnlyHome(c RootConfig) error {
+	if c.Home.TunnelAddr == "" || len(c.Home.Members) == 0 {
+		return fmt.Errorf("config: a Home without a runtime needs at least one Member: set home.tunnel_addr and home.members, or set runtime.type")
+	}
+	if keys := configuredKeys(c, ExecutionPlaneKeys); len(keys) > 0 {
+		return fmt.Errorf("config: %s is an execution-plane key and is not used by a Home without a runtime (runtime.type is empty)", strings.Join(keys, ", "))
+	}
+	return nil
+}
+
 func validateHomeFederation(c RootConfig) error {
-	if WorkloadAddr(c) == HTTPAddr(c) {
+	if c.Runtime.Type != "" && WorkloadAddr(c) == HTTPAddr(c) {
 		return fmt.Errorf("config: runtime.workload_addr must differ from server.http_addr (%s)", HTTPAddr(c))
 	}
 	if c.Home.TunnelAddr == "" {
@@ -235,12 +314,12 @@ func HTTPAddr(c RootConfig) string {
 	return c.Server.HTTPAddr
 }
 
-// validateRuntime validates runtime.type — required; there is no
-// remote-worker fallback for an empty value.
+// validateRuntime validates runtime.type. Empty means no execution plane:
+// valid only for a control-plane-only Home (validateDeployment).
 func validateRuntime(c RootConfig) error {
 	switch c.Runtime.Type {
 	case "":
-		return fmt.Errorf("config: runtime.type is required (k8s, docker, or baremetal)")
+		return nil
 	case InfrastructureK8s:
 		return validateK8sDirectRuntime(c)
 	case InfrastructureDocker:

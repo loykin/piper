@@ -1,7 +1,9 @@
 export type { SystemSettings } from './types'
 import type { SystemSettings } from './types'
 import { api } from '@/lib/api'
+import { memberSystemPath } from '@/features/federation/api'
 
-export async function getSystemSettings(): Promise<SystemSettings> {
-  return api.get<SystemSettings>('/api/system/settings')
+/** Member `memberId`'s settings (its runtime and artifact store), relayed by the Home. System admin only. */
+export async function getSystemSettings(memberId: string): Promise<SystemSettings> {
+  return api.get<SystemSettings>(memberSystemPath(memberId, '/settings'))
 }

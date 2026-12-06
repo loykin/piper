@@ -13,12 +13,14 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 
 	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/store/controlstore"
+	"github.com/loykin/piper/internal/store/execstore"
 	"github.com/loykin/piper/internal/store/repotest"
 	"github.com/loykin/piper/pkg/integration/mlflow"
 )
 
 // openPostgresRepos returns the execution plane of openPostgresPlanes.
-func openPostgresRepos(t *testing.T, ctx context.Context) *store.ExecutionRepos {
+func openPostgresRepos(t *testing.T, ctx context.Context) *execstore.Repos {
 	t.Helper()
 	_, repos := openPostgresPlanes(t, ctx)
 	return repos
@@ -27,15 +29,15 @@ func openPostgresRepos(t *testing.T, ctx context.Context) *store.ExecutionRepos 
 // openPostgresPlanes opens both planes on one Postgres database, as a
 // bundled process with one shared DSN does: the table sets are disjoint and
 // each migration set has its own version table.
-func openPostgresPlanes(t *testing.T, ctx context.Context) (*store.ControlRepos, *store.ExecutionRepos) {
+func openPostgresPlanes(t *testing.T, ctx context.Context) (*controlstore.Repos, *execstore.Repos) {
 	t.Helper()
 	dsn := startPostgres(t, ctx)
-	control, err := store.OpenControl(store.DBConfig{Driver: "postgres", DSN: dsn})
+	control, err := controlstore.Open(store.DBConfig{Driver: "postgres", DSN: dsn})
 	if err != nil {
 		t.Fatalf("open control store: %v", err)
 	}
 	t.Cleanup(func() { _ = control.Close() })
-	repos, err := store.OpenExecution(store.DBConfig{Driver: "postgres", DSN: dsn})
+	repos, err := execstore.Open(store.DBConfig{Driver: "postgres", DSN: dsn})
 	if err != nil {
 		t.Fatalf("open execution store: %v", err)
 	}

@@ -1,8 +1,10 @@
-package store
+package store_test
 
 import (
 	"context"
 	"encoding/json"
+	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 	"time"
 
@@ -11,7 +13,7 @@ import (
 
 func TestAlertRuleRepositoryCooldownAndDelivery(t *testing.T) {
 	ctx := context.Background()
-	repos, err := OpenExecution(DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}

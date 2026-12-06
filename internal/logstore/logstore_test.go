@@ -2,6 +2,7 @@ package logstore_test
 
 import (
 	"context"
+	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 	"time"
 
@@ -12,7 +13,7 @@ import (
 
 func openTestStore(t *testing.T) *logstore.DB {
 	t.Helper()
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}

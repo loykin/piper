@@ -19,30 +19,52 @@ owner · **Code** · **Leaves** · **ADRs**.
 ## Components
 
 ### api
-HTTP API and server composition.
-- **Does**: builds the server from config, registers routes and middleware
-  (auth, project role, workload token), starts background loops, wires
-  components together through callbacks.
-- **Owns**: `data_dir/.server-secrets.yaml` (`cmd/piper/config/server_secrets.go`);
+HTTP API and server composition: one composition root per plane and the
+bundling root ([ADR 0010](../decisions/0010-separate-control-and-execution-planes.md),
+[design/control-execution-split.md](../design/control-execution-split.md)).
+- **Does**: builds each plane from its own part of the config, registers
+  its routes and middleware (auth, project role, workload token), starts
+  background loops, wires components together through callbacks.
+  `internal/controlplane` is the control plane's root (auth and users, the
+  project directory and membership, the federation directory and tunnel
+  server wiring, the UI, `/api`, the project relay, the MCP edge).
+  `internal/execplane` is the execution plane's root (runtime, queue,
+  managers, access, the execution store, the Member project and system
+  routers, the workload listener, `CreateProject` / `DeleteProject`, and
+  the unexported Member behind the endpoint). `internal/app` bundles them:
+  a Home builds the control plane and, when `runtime.type` is set, an
+  execution plane that it reaches only through the in-process transport
+  (the Local Member); a Member (`app.NewMember`) builds only the execution
+  plane. A Home without `runtime.type` has no Local Member and starts with
+  an empty directory.
+- **Owns**: `data_dir/.server-secrets.yaml` (`cmd/piper/config/server_secrets.go`,
+  only the running planes' keys);
   `uploads` and their keys `projects/<p>/uploads/<id>/…`, built only by
-  `internal/objectkey` (`internal/app/uploads.go`, `pkg/upload`);
-  the default project row it creates (`internal/app/piper.go:659`, `:1063`).
+  `internal/objectkey` (`internal/execplane/uploads.go`, `pkg/upload`);
+  the default project of a Home with a Local Member
+  (`controlplane.App.EnsureDefaultProject`: the Local Member's row over the
+  in-process transport, then the directory entry).
 - **Interfaces**: two listeners. The control listener (`server.http_addr`,
-  `App.Handler`): REST under `/api` ([contract-rest](#contract-rest)), the
+  `controlplane.App.Handler`): REST under `/api` ([contract-rest](#contract-rest)), the
   UI, `/health` and `/metrics` (process registry). Its router registers only
-  control-plane routes (plus the system settings and credentials until
-  S6e); every other
+  control-plane routes and the Member-scoped system relay
+  (`/api/system/federation/members/{m}/…`, system admins only, relayed to
+  Member `m`'s `/system/…` router with a system delegation); every other
   `/api/projects/{p}/…` and `/projects/{p}/…` path, the project event
   stream and `/mcp` included, is relayed to the owning Member by the
   NoRoute handler ([federation](#federation)).
-  The workload listener (`runtime.workload_addr`, `App.WorkloadHandler`,
+  The workload listener (`runtime.workload_addr`, `execplane.App.WorkloadHandler`,
   served by `ServeWorkload`): only `/store` ([contract-store](#contract-store);
   docker and k8s), `/metrics` (with the run/queue collector) and `/health`.
-  The Home process runs both (`App.Serve`); a Member runs only the workload
-  listener. `/metrics` takes only `server.metrics_token` on both. The root
-  package `piper` delegates to `*app.App` (`Handler`, `WorkloadHandler`).
+  A Home with a Local Member runs both (`app.App.Serve`); a Member runs
+  only the workload listener. `/metrics` takes only `server.metrics_token`
+  on both. The root package `piper` delegates to `*app.App`.
 - **Must not**: hold domain rules; it composes, the domain packages decide.
-- **Code**: `internal/app`, `internal/httpx`, root package, `cmd/piper`.
+  `internal/controlplane` imports no execution-plane package and
+  `internal/execplane` no control-plane package
+  (`scripts/check-plane-imports.sh`, [package-layout](../playbooks/backend/package-layout.md#plane-import-rule)).
+- **Code**: `internal/controlplane`, `internal/execplane`, `internal/app`,
+  `internal/httpx`, root package, `cmd/piper`.
 - **Leaves**: [package-layout](../playbooks/backend/package-layout.md).
 
 ### projects-auth
@@ -168,7 +190,7 @@ Model services.
   access Secret (`piper-svc-<hash>-access`) is a file on the
   `artifact-download` init container only.
 - **Code**: `pkg/serving`, `pkg/serving/dispatch/localdriver{,/k8s}`,
-  `pkg/serving/servingdriver/*`, `internal/app/service_api.go`.
+  `pkg/serving/servingdriver/*`, `internal/execplane/service_api.go`.
 - **Leaves**: [serving](../playbooks/backend/serving.md). Its predict
   proxy follows [contract-workload-proxy](#contract-workload-proxy).
 
@@ -201,7 +223,7 @@ Artifact store and the workload `/store`.
   means the old objects are gone: reads answer 404.
 - **Code**: `pkg/storage`, `internal/artifact`, `internal/objectkey`,
   `internal/access` (`/store`, project tokens, step and model plans),
-  `internal/app/storage_admin.go`, `internal/app/artifacts.go`.
+  `internal/execplane/storage_admin.go`, `internal/execplane/artifacts.go`.
 - **Leaves**: [storage](../playbooks/backend/storage.md).
 - **ADRs**: [0005](../decisions/0005-storage-configured-in-one-place.md),
   [0009](../decisions/0009-remove-the-legacy-storage-yaml-refusal.md),
@@ -214,8 +236,8 @@ Artifact store and the workload `/store`.
   `statsstore.Store`; queries page with an opaque, query-bound cursor.
 - **Owns**: `logs`, `run_metrics` or the configured external backend.
 - **Interfaces**: `statsstore.LogBackend` / `MetricBackend`; written by
-  `internal/app` (`localLogPushClient` and `persistTaskMetrics` in
-  `piper.go`, which redact before any backend); read by the run handler
+  `internal/execplane` (`localLogPushClient` and `persistTaskMetrics` in
+  `execplane.go`, which redact before any backend); read by the run handler
   (`pkg/pipeline/run`) on the owner's project router, reached through
   [contract-member-project-relay](#contract-member-project-relay);
   `PurgeProject*`.
@@ -230,14 +252,14 @@ Artifact store and the workload `/store`.
   [contract-member-rpc](#contract-member-rpc) `DeleteProject`).
 - **Owns**: no rows of its own; it calls the owners' delete methods.
   Jobs: `runs`, `stats`, `notebook_history`, `service_history`,
-  `viewer_expired`, all registered in `app.New` (`internal/app/piper.go`),
+  `viewer_expired`, all registered in `execplane.New` (`internal/execplane/execplane.go`),
   which also fails viewers a previous process left running
   (`MarkStaleFailed`). They are execution-plane startup work, so a Member
   runs them too; nothing is registered in `App.Serve`. There is no
   orphan sweep: project delete removes the project's rows and its
   `projects/<p>/` prefixes ([deletion](../playbooks/backend/deletion.md#project-delete)).
 - **Code**: `internal/retention`, `internal/projectcleanup`,
-  `internal/runlifecycle/retention.go`, `internal/app/project_cleanup.go`.
+  `internal/runlifecycle/retention.go`, `internal/execplane/project_cleanup.go`.
 - **Leaves**: [deletion](../playbooks/backend/deletion.md).
 - **ADRs**: [0002](../decisions/0002-no-general-soft-delete.md).
 
@@ -299,9 +321,10 @@ driving its own single runtime
 - **Code**: `pkg/federation`, `internal/membertunnel` (`endpoint.go`,
   `inprocess.go`, the tunnel `client.go` / `server.go` / `remote.go`),
   `internal/memberclient`, `internal/projectclient`,
-  `internal/app/memberclient_local.go` (the Member implementation behind
-  the endpoint), `internal/app/member_project.go`, the NoRoute relay
-  (`relayProject`) in `internal/app/serve.go`, `proto/member.proto`,
+  `internal/execplane/member.go` (the Member implementation behind
+  the endpoint), `internal/execplane/{member_project,system}.go`, the
+  NoRoute relay (`relayProject`) and the system relay (`relaySystem`) in
+  `internal/controlplane/router.go`, `proto/member.proto`,
   `cmd/piper/commands/server.go`
   (home and member modes). `internal/tunnelproxy` is shared with the
   notebook, serving and viewer proxies; the streaming relay follows
@@ -316,15 +339,18 @@ driving its own single runtime
 DB repositories and migrations (SQLite, Postgres), one database per plane
 ([ADR 0010](../decisions/0010-separate-control-and-execution-planes.md)).
 - **Does**: implements every `Repository` interface; owns no business rule.
-  `store.OpenControl` opens the control database and returns
-  `ControlRepos` (project directory, federation; `DB()` for the auth
-  factory); `store.OpenExecution` opens the execution database and returns
-  `ExecutionRepos` (everything else). Each plane's components get only
+  `controlstore.Open` opens the control database and returns
+  `controlstore.Repos` (project directory, federation; `DB()` for the auth
+  factory, whose user, session and membership repositories live in
+  `controlstore/{sqlite,postgres}` too); `execstore.Open` opens the
+  execution database and returns `execstore.Repos` (everything else).
+  `internal/store` itself is plane-neutral (`DBConfig`, `Conn`,
+  `Open(cfg, plane)`, migrations). Each plane's components get only
   their own handle. No FK or join crosses the planes.
 - **Owns**: the two migration sets, each with its own goose version table
   (`goose_control_version`, `goose_execution_version`), so both can migrate
   one shared Postgres database.
-- **Code**: `internal/store/{sqlite,postgres,migrations,repotest}`.
+- **Code**: `internal/store` (`controlstore`, `execstore`, `sqlite`, `postgres`, `migrations`, `repotest`).
 - **Leaves**: shares [deletion](../playbooks/backend/deletion.md) (FKs) with
   [retention-deletion](#retention-deletion).
 
@@ -356,7 +382,7 @@ these must say how it avoids making it worse.
 | `notebook_servers` | `StatusSink` (`ApplyStatusReport` for live reports, `FinishRun` for stopped/failed; `pkg/notebook/status.go`); `Manager` (`SetRuntime`, `SetStatus`, `MarkStopping`, `StartRun`, `FinishRun`; `pkg/notebook/manager.go`) | Split by column, as designed: a report writes only the columns it carries, with runtime ownership checked in the same `UPDATE`. Stop writes `stopping` only after `Driver.Stop` succeeds and only over a live status (`MarkStopping`), so `failed` keeps its reason |
 | `notebook_volumes` | `Manager` (`SetStatus`, `SetWorkDir` after provisioning, `SetRuntimeID` after `Driver.Start`); `StatusSink` (`SetWorkDir`) | Split by column, as designed: only `SetStatus` writes `status`, so a volume released while a start is in flight stays released |
 | `services` | `Manager` (`Upsert`, `SetRuntime`, `SetStatus`); `StatusSink` (`SetStatusEndpoint`) | Split by column, as designed. `Manager.SetYAML` (`pkg/serving/manager.go:238`) is a full-row `Update` with no callers |
-| `projects/<p>/runs/<run>/…` artifact keys | agent writes (`uploadOutputs`); a docker/k8s workload of project `p` through `/store` PUT (`access.Planner.RegisterStore`); `internal/app/artifacts.go` deletes (`objectkey.Run`); project delete removes `objectkey.Project` | Keys built only in `internal/objectkey`. A baremetal step runs as the server's OS user and is not isolated (overview §3.3) |
+| `projects/<p>/runs/<run>/…` artifact keys | agent writes (`uploadOutputs`); a docker/k8s workload of project `p` through `/store` PUT (`access.Planner.RegisterStore`); `internal/execplane/artifacts.go` deletes (`objectkey.Run`); project delete removes `objectkey.Project` | Keys built only in `internal/objectkey`. A baremetal step runs as the server's OS user and is not isolated (overview §3.3) |
 | `alert_rules`, `schedules` | Config columns by the handler; runtime columns by the engine / runlifecycle | Split by column, as designed |
 
 ## Contracts
@@ -369,13 +395,13 @@ there.
 | <a id="contract-manifest"></a>contract-manifest | Pipeline / Notebook / ModelService YAML | user, UI, templates → `pkg/manifest`, domain parsers | [manifests](../playbooks/backend/manifests.md); stored specs carry no compatibility: [ADR 0008](../decisions/0008-no-pre-release-compatibility.md) |
 | <a id="contract-step"></a>contract-step | Task file (incl. `access`: store URL + token) + step env; argv carries only file paths and the input/output roots | dispatch backends (`access.Planner.Step`) → agent / user command | [pipelines#step-contract](../playbooks/backend/pipelines.md#step-contract); [ADR 0003](../decisions/0003-executor-knows-no-tools.md) |
 | <a id="contract-store"></a>contract-store | `PUT`/`GET /store/*key`, `GET /store/?list=1&prefix=…` + project token (`ppt1.<p>.<mac>`); key or prefix must be under `projects/<p>/` (else 403), no token 401, no `DELETE` | docker/k8s workloads (steps; the k8s serving `artifact-download` init container) → `internal/access` on the installation that runs them, served only on its workload listener (`runtime.workload_addr`; the Home process's own or a Member's), never on `server.http_addr` | [storage#configuration-and-reachability](../playbooks/backend/storage.md#configuration-and-reachability); [ADR 0005](../decisions/0005-storage-configured-in-one-place.md), [ADR 0007](../decisions/0007-projects-isolate-workload-data.md) |
-| <a id="contract-rest"></a>contract-rest | REST API | `internal/app` + domain handlers → UI, CLI, clients | [openapi.yaml](../reference/openapi.yaml), [api-conventions](../playbooks/backend/api-conventions.md) |
+| <a id="contract-rest"></a>contract-rest | REST API | `internal/controlplane` (Home routes and relays), `internal/execplane` (Member routers) + domain handlers → UI, CLI, clients | [openapi.yaml](../reference/openapi.yaml), [api-conventions](../playbooks/backend/api-conventions.md) |
 | <a id="contract-db"></a>contract-db | DB schema and migrations | [store](#store) → every repository caller | `internal/store/migrations/{control,execution}/{sqlite,postgres}`, one baseline per set with its own goose version table; no cross-plane FK; FK rules in [deletion](../playbooks/backend/deletion.md); no data migration before release: [ADR 0008](../decisions/0008-no-pre-release-compatibility.md) |
 | <a id="contract-runtime-driver"></a>contract-runtime-driver | Pipeline / notebook / serving driver interfaces and result reporting | managers, queue → k8s / docker / baremetal drivers | [runtime-drivers](../playbooks/backend/runtime-drivers.md); [ADR 0001](../decisions/0001-one-runtime-per-installation.md); [execution model](execution-model.md) |
 | <a id="contract-mcp"></a>contract-mcp | MCP tools and resources for notebook execution | MCP clients → `pkg/notebook/execution/mcp` | [ADR 0004](../decisions/0004-notebook-execution-is-mcp-only.md), [notebooks#access](../playbooks/backend/notebooks.md#access) |
-| <a id="contract-events"></a>contract-events | In-process event bus of one execution plane | queue, managers, `internal/app` → alerting, and the project event stream `GET /projects/{p}/events` on the Member router (SSE, that project's events only; the Home relays `GET /api/projects/{p}/events` to the owner over the HTTP stream). Infra events have no HTTP consumer | `internal/event` (no playbook yet) |
-| <a id="contract-member-rpc"></a>contract-member-rpc | Project lifecycle calls (`memberclient.Client`): `CreateProject` (idempotent: the owner creates its own `projects` row before the Home writes the directory entry; an unreachable Member fails it and the Home answers 503), `DeleteProject` (the whole project delete on the owning Member, including its own `projects` row; an unreachable Member fails it and the Home answers 503), and the per-call delegation signature (`SignDelegation` / `VerifyDelegation`). No other typed call exists: every other project request, the run domain included, is HTTP over [contract-member-project-relay](#contract-member-project-relay). Calls are not retried | Home: the project `BeforeCreate` / `BeforeDelete` hooks (`internal/app/serve.go`) through `memberclient.RoutingClient` and a Member transport (`membertunnel.InProcess` for the Local Member, the tunnel for a remote one; both sign every call) → Member: `membertunnel.Endpoint` verifies, then `localMemberClient` | `internal/memberclient` (`client.go`, `auth.go`), `internal/membertunnel`; [design/federation.md#trust-model](../design/federation.md#trust-model); home: [federation](#federation) |
-| <a id="contract-member-project-relay"></a>contract-member-project-relay | One project API relay: every project request is one HTTP stream (`projectclient.StreamClient.ServeProjectHTTP`). Bodies, `Range` and other request headers (minus Piper's credentials), response status and headers, downloads and SSE pass through unbuffered; the Home bounds a body only by the 4 GiB blob ceiling and the owner's router applies each route's limit (JSON 1 MiB). Every non-GET/HEAD request carries an `Idempotency-Key` (the caller's, or one the Home adds); the owner's router records it in `project_mutations` (`projectclient.RecordMutations`): same key and request → the stored response, same key with a different request → 409, same key still in progress → 409. Uploads (write-once by name, 409 on a repeat), the event stream and the browser proxies are not recorded | Home: the NoRoute handler `relayProject` (`internal/app/serve.go`) for every project path the Home does not serve, for Local and remote owners alike → Member: `membertunnel.Endpoint` (verifies the delegation, its method, path and query), then `newMemberProjectRouter` (`internal/app/member_project.go`), which mounts every project domain, the run domain included | `internal/projectclient`; [design/federation.md#routing](../design/federation.md#routing); home: [federation](#federation) |
+| <a id="contract-events"></a>contract-events | In-process event bus of one execution plane | queue, managers, `internal/execplane` → alerting, and the project event stream `GET /projects/{p}/events` on the Member router (SSE, that project's events only; the Home relays `GET /api/projects/{p}/events` to the owner over the HTTP stream). Infra events have no HTTP consumer | `internal/event` (no playbook yet) |
+| <a id="contract-member-rpc"></a>contract-member-rpc | Project lifecycle calls (`memberclient.Client`): `CreateProject` (idempotent: the owner creates its own `projects` row before the Home writes the directory entry; an unreachable Member fails it and the Home answers 503), `DeleteProject` (the whole project delete on the owning Member, including its own `projects` row; an unreachable Member fails it and the Home answers 503), and the per-call delegation signature (`SignDelegation` / `VerifyDelegation`). No other typed call exists: every other project request, the run domain included, is HTTP over [contract-member-project-relay](#contract-member-project-relay). Calls are not retried | Home: the project `BeforeCreate` / `BeforeDelete` hooks (`internal/controlplane/router.go`) through `memberclient.RoutingClient` and a Member transport (`membertunnel.InProcess` for the Local Member, the tunnel for a remote one; both sign every call) → Member: `membertunnel.Endpoint` verifies, then the execution plane's `member` (`internal/execplane/member.go`) | `internal/memberclient` (`client.go`, `auth.go`), `internal/membertunnel`; [design/federation.md#trust-model](../design/federation.md#trust-model); home: [federation](#federation) |
+| <a id="contract-member-project-relay"></a>contract-member-project-relay | One project API relay: every project request is one HTTP stream (`projectclient.StreamClient.ServeProjectHTTP`). Bodies, `Range` and other request headers (minus Piper's credentials), response status and headers, downloads and SSE pass through unbuffered; the Home bounds a body only by the 4 GiB blob ceiling and the owner's router applies each route's limit (JSON 1 MiB). Every non-GET/HEAD request carries an `Idempotency-Key` (the caller's, or one the Home adds); the owner's router records it in `project_mutations` (`projectclient.RecordMutations`): same key and request → the stored response, same key with a different request → 409, same key still in progress → 409. Uploads (write-once by name, 409 on a repeat), the event stream and the browser proxies are not recorded | Home: the NoRoute handler `relayProject` (`internal/controlplane/router.go`) for every project path the Home does not serve, for Local and remote owners alike → Member: `membertunnel.Endpoint` (verifies the delegation, its method, path and query), then `newMemberProjectRouter` (`internal/execplane/member_project.go`), which mounts every project domain, the run domain included | `internal/projectclient`; [design/federation.md#routing](../design/federation.md#routing); home: [federation](#federation) |
 | <a id="contract-member-tunnel"></a>contract-member-tunnel | gRPC stream `MemberTunnelService.Connect`: enrollment frame, RPC command/response frames, HTTP stream open/data frames | Member: `membertunnel.Client` ↔ Home: `membertunnel.Server` | [`proto/member.proto`](../../proto/member.proto); [design/federation.md#trust-model](../design/federation.md#trust-model); home: [federation](#federation) |
 | <a id="contract-workload-proxy"></a>contract-workload-proxy | What a browser request forwarded out of Piper carries: Piper's credentials (auth cookies, `Authorization`) are removed by `tunnelproxy.StripPiperCredentials`, everything else is kept | notebook, serving and viewer proxies (`tunnelproxy.ServeReverseProxy`) and the streaming relay (`tunnelproxy.ServeHTTP`) → workload / Member | `internal/tunnelproxy`; [api-conventions#proxies-to-workloads-and-members](../playbooks/backend/api-conventions.md#proxies-to-workloads-and-members) |
 

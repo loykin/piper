@@ -9,7 +9,6 @@ import (
 
 	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/projectclient"
-	"github.com/loykin/piper/pkg/auth"
 	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/security"
 )
@@ -44,7 +43,7 @@ func TestTunnelProjectHTTPStreamStripsPiperCredentials(t *testing.T) {
 	}
 	req := httptest.NewRequest(http.MethodGet, "/projects/project-1/notebooks/demo/proxy/lab", nil)
 	req.Header.Set("Authorization", "Bearer piper-jwt")
-	req.Header.Set("Cookie", auth.AccessCookie+"=piper-jwt; "+auth.RefreshCookie+"=piper-refresh; _xsrf=workload-xsrf")
+	req.Header.Set("Cookie", security.AccessCookie+"=piper-jwt; "+security.RefreshCookie+"=piper-refresh; _xsrf=workload-xsrf")
 	rec := httptest.NewRecorder()
 	if err := remote.ServeProjectHTTP(ctx, memberclient.AuthContext{ActorID: "user-1", Role: security.ProjectRoleMember}, project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: "project-1"}, rec, req); err != nil {
 		t.Fatal(err)

@@ -95,38 +95,31 @@ export function useDeleteCredential() {
 // ── System-scoped credential hooks (admin) ─────────────────────────────────────
 
 export const systemCredentialKeys = {
-  all: ['credentials', 'system'] as const,
-  list: ['credentials', 'system', 'list'] as const,
+  all: (memberId: string) => ['credentials', 'system', memberId] as const,
+  list: (memberId: string) => ['credentials', 'system', memberId, 'list'] as const,
 }
 
-export function useSystemCredentials() {
+/** Member `memberId`'s system credentials; disabled until a Member is chosen. */
+export function useSystemCredentials(memberId: string) {
   return useQuery({
-    queryKey: systemCredentialKeys.list,
-    queryFn: api.listSystemCredentials,
+    queryKey: systemCredentialKeys.list(memberId),
+    queryFn: () => api.listSystemCredentials(memberId),
+    enabled: !!memberId,
   })
 }
 
-export function useCreateSystemCredential() {
+export function useCreateSystemCredential(memberId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (req: CreateCredentialRequest) => api.createSystemCredential(req),
-    onSuccess: () => qc.invalidateQueries({ queryKey: systemCredentialKeys.all }),
+    mutationFn: (req: CreateCredentialRequest) => api.createSystemCredential(memberId, req),
+    onSuccess: () => qc.invalidateQueries({ queryKey: systemCredentialKeys.all(memberId) }),
   })
 }
 
-export function useRotateSystemCredential() {
+export function useDeleteSystemCredential(memberId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ name, data }: { name: string; data: RotateCredentialRequest['data'] }) =>
-      api.rotateSystemCredential(name, { data }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: systemCredentialKeys.all }),
-  })
-}
-
-export function useDeleteSystemCredential() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (name: string) => api.deleteSystemCredential(name),
-    onSuccess: () => qc.invalidateQueries({ queryKey: systemCredentialKeys.all }),
+    mutationFn: (name: string) => api.deleteSystemCredential(memberId, name),
+    onSuccess: () => qc.invalidateQueries({ queryKey: systemCredentialKeys.all(memberId) }),
   })
 }

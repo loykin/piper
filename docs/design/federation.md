@@ -35,19 +35,22 @@ installation that owns the project's execution state.
 
 | Role | What it is | Config | Code |
 |---|---|---|---|
-| **Home** | A full installation with the HTTP API and UI. `deployment.mode` empty or `home` | `home.id`, `home.tunnel_addr`, `home.members` (member id → enrollment token) | `cmd/piper/commands/server.go` (home mode), `internal/app/serve.go`, `internal/membertunnel/server.go` |
-| **Local Member** | The Home's own runtime, in the Home's process. Every installation has one (`member-local`). The Home reaches it only through the in-process Member transport (`membertunnel.InProcess`), which signs every call with a per-process random key and hands it to the same Member endpoint (`membertunnel.Endpoint`) a remote Member uses. Its workloads reach its own workload listener, which the Home process runs beside the control listener | `runtime.workload_addr` for the workload listener | `internal/app/memberclient_local.go` |
-| **Remote Member** | A separate installation with its own runtime, database and storage. `deployment.mode: member`. It serves no user API or UI; it dials the Home's gRPC tunnel outbound and reconnects every 5 s. Its only inbound HTTP is the [workload listener](#workloads-on-a-member) | `home.id`, `home.url`, `home.enrollment_token`, `deployment.member_id` (default: hostname-derived); `runtime.workload_addr` and `server.tls` for the workload listener (`server.http_addr` is rejected) | `cmd/piper/commands/server.go` (`runMemberMode`), `internal/membertunnel/client.go`, `internal/app/serve.go` (`ServeWorkload`) |
+| **Home** | The control plane: the HTTP API and UI. `deployment.mode` empty or `home`. With `runtime.type` set it also runs a Local Member; without it it is a control-plane-only Home, whose projects all belong to remote Members (it then needs `home.tunnel_addr` and at least one `home.members` entry, starts with an empty directory, and a create must name its owner) | `home.id`, `home.tunnel_addr`, `home.members` (member id → enrollment token) | `cmd/piper/commands/server.go` (home mode), `internal/controlplane`, `internal/app`, `internal/membertunnel/server.go` |
+| **Local Member** | The Home's own runtime, in the Home's process, present when `runtime.type` is set (`member-local`). The Home reaches it only through the in-process Member transport (`membertunnel.InProcess`), which signs every call with a per-process random key and hands it to the same Member endpoint (`membertunnel.Endpoint`) a remote Member uses. Its workloads reach its own workload listener, which the Home process runs beside the control listener | `runtime.type`; `runtime.workload_addr` for the workload listener | `internal/execplane` (`member.go`, `InProcess`), bundled by `internal/app` |
+| **Remote Member** | A separate installation with its own runtime, database and storage. `deployment.mode: member`. It serves no user API or UI; it dials the Home's gRPC tunnel outbound and reconnects every 5 s. Its only inbound HTTP is the [workload listener](#workloads-on-a-member) | `home.id`, `home.url`, `home.enrollment_token`, `deployment.member_id` (default: hostname-derived); `runtime.workload_addr` and `server.tls` for the workload listener (`server.http_addr` is rejected) | `cmd/piper/commands/server.go` (`runMemberMode`), `internal/membertunnel/client.go`, `internal/execplane` (`RunMemberTunnel`, `ServeWorkload`), `app.NewMember` |
 
 Config validation: `cmd/piper/config/validate.go` (`validateDeployment`,
-`validateHomeFederation`). A single installation is a Home with only its
-Local Member and no `home.tunnel_addr`.
+`validateControlPlaneOnlyHome`, `validateHomeFederation`). A single
+installation is a Home with only its Local Member and no
+`home.tunnel_addr`. A control-plane-only Home rejects the execution-plane
+keys and a Member the control-plane keys (`ExecutionPlaneKeys`,
+`ControlPlaneKeys`).
 
 ### Ownership: Home vs Member
 
 | Owned by the Home | Owned by the Member that owns the project |
 |---|---|
-| Control database (`server.db.control`): users, sessions, login history; project directory (`project_directory`, incl. `owner_member_id`), membership and roles (`project_members` → `project_directory`); system credentials; federation tables `federation_members`, `federation_audit_events` | Execution database (`server.db.execution`): its own `projects` rows (`id`, `created_at`); runs, steps, schedules, templates and snapshots, notebooks, services, viewers, alert rules, project credentials, MLflow links, logs and metrics, artifacts in its own store; `project_mutations` (idempotency records for relayed writes) |
+| Control database (`server.db.control`): users, sessions, login history; project directory (`project_directory`, incl. `owner_member_id`), membership and roles (`project_members` → `project_directory`); federation tables `federation_members`, `federation_audit_events` | Execution database (`server.db.execution`): its own `projects` rows (`id`, `created_at`); runs, steps, schedules, templates and snapshots, notebooks, services, viewers, alert rules, project credentials, MLflow links, logs and metrics, artifacts in its own store; `project_mutations` (idempotency records for relayed writes); its system settings, storage settings and system credentials (the reserved `system` project), managed from the Home through the Member-scoped system routes |
 
 A Member executes a project's workloads on its own runtime against its own
 database and store. The Home never reads a Member's repositories; it calls
@@ -70,7 +73,7 @@ the Member through `memberclient.Client` or `projectclient.Client`.
   (idempotent; an existing row keeps its `created_at`). An unreachable
   owner answers 503 and nothing is written on the Home. A relayed request
   for a project the Member has no row for answers 404
-  (`requireExecutionProject`, `internal/app/memberclient_local.go`); the
+  (`requireExecutionProject`, `internal/execplane/member.go`); the
   Member never creates a row on its own.
 - **Project delete.** The owner deletes everything it owns, including its
   own `projects` row; the Home deletes its directory entry. The Home's
@@ -119,7 +122,7 @@ the Member through `memberclient.Client` or `projectclient.Client`.
 
 ### Routing
 
-Home-side routing is in `internal/app/serve.go`. The Home router registers
+Home-side routing is in `internal/controlplane/router.go`. The Home router registers
 only control-plane routes (the table's "Home only" row); every other
 `/api/projects/{p}/…` and `/projects/{p}/…` path, the run domain included,
 reaches gin's NoRoute handler `relayProject`, which authenticates, checks
@@ -128,9 +131,9 @@ and relays to the owner — the Local Member over the in-process transport,
 a remote Member over the tunnel. A new Member route is therefore served
 only by the owner, never by a Home handler. On the Member side
 `membertunnel.Endpoint` verifies each call, then serves it through
-`newMemberProjectRouter` (`internal/app/member_project.go`), or for project
+`newMemberProjectRouter` (`internal/execplane/member_project.go`), or for project
 create and delete through `memberclient.Client`
-(`internal/app/memberclient_local.go`). There is one relay transport, the
+(`internal/execplane/member.go`). There is one relay transport, the
 project HTTP stream; there is no typed run call.
 
 | Path | Transport | Limits | Retry and idempotency |
@@ -138,7 +141,8 @@ project HTTP stream; there is no typed run call.
 | Every project API path: runs (submit, sweep, cancel, rerun, retry, logs and their SSE stream, metrics, artifact list and download), schedules, project credentials, alerting, serving, notebooks, notebook executions, MCP, viewers, MLflow, templates, uploads (`/uploads…`), project events (`/events`, SSE), notebook / serving / viewer browser proxies | Project HTTP stream, `relayProject` → `ServeProjectHTTP` ([contract-member-project-relay](../architecture/components.md#contract-member-project-relay)); bodies, `Range`, downloads and SSE pass through unbuffered | The Home bounds a body only by the 4 GiB blob ceiling; the owner's router applies each route's limit (JSON 1 MiB, upload 4 GiB); 32 KiB data frames | Not retried by the Home; a broken stream fails the request. Non-GET requests get an `Idempotency-Key` (the caller's, or one the Home adds); the Member project router records it in `project_mutations` for its JSON API routes (`projectclient.RecordMutations`). Same key with a different request → 409; same key in progress → 409; completed → the stored response. A client that sees a 503 retries with the same key. Uploads (write-once by name, 409 on a repeat), events and proxies are not recorded |
 | Project create (`POST /api/projects`) | Typed RPC `CreateProject` to the owner, then the Home writes its directory entry | — | Not retried; an unreachable Member → 503 and nothing is written. The call is idempotent, so a repeated create adopts the Member's row |
 | Project delete (`DELETE /api/projects/:id`) | Typed RPC `DeleteProject` to the owner ([contract-member-rpc](../architecture/components.md#contract-member-rpc)), then the Home deletes its directory row | — | Not retried; an unreachable Member → 503 and the delete aborts, so it can be repeated |
-| Home only: project list/get, membership, auth and users, `/api/system/*` (system credentials, `federation/members`, `federation/audit-events`) | not relayed | — | — |
+| Member system routes: `/api/system/federation/members/{m}/settings`, `…/storage/settings`, `…/storage/settings/test`, `…/credentials…` (system admins only) | Project HTTP stream to Member `m`'s system router (`/system/…`) with a system delegation (empty project id, role admin); the Member serves its system router only to such a delegation | As above | Not retried; a Member the Home does not know → 404, a known one that is not connected → 503 |
+| Home only: project list/get, membership, auth and users, `/api/system/*` (`users`, `federation/members`, `federation/audit-events`) | not relayed | — | — |
 | Workload routes `/store`, `/metrics`, `/health` (`App.WorkloadHandler`) | Not relayed: every execution plane serves its own on its workload listener (`runtime.workload_addr`, `server.tls`), the Home process's Local Member and a remote Member alike. The Home's control listener (`server.http_addr`) has no `/store`; it serves its own `/health` and a process-only `/metrics` | `/store` body ≤ 4 GiB | None |
 
 **Fail-closed rule.** The Home mounts no Member handler: every project
@@ -168,7 +172,7 @@ workload routes (`App.WorkloadHandler`):
 A Member has no control listener, so member mode rejects
 `server.http_addr`. If either the tunnel client or the listener stops, the
 other stops too. Checked by `TestE2E_HomeWithDockerMemberWorkloadListener`
-(`internal/app/member_workload_e2e_test.go`).
+(`internal/execplane/member_workload_e2e_test.go`).
 
 ### Events
 
@@ -194,12 +198,15 @@ step named.
 |---|---|---|---|
 | G6 | Enrollment: plaintext allowed; token compared with `!=`; a new enrollment silently takes over the active connection; no nonce, so a captured delegation replays within 60 s; the enrollment token is also the signing key | Require `https`; constant-time compare; separate signing key from enrollment secret; reject a second live connection instead of taking over; nonce or equivalent | 6 |
 | G7 | Stream frame queues are unbounded (`internal/membertunnel/framequeue.go`), so a slow consumer grows Home memory; since S6d every remote project request rides these streams | Bounded queues with backpressure per stream | 6 |
-| G10 | Members have no user records, and a remote Member's system credentials (e.g. its storage credential) cannot be managed from the Home | Not scheduled; needs its own design | — |
+| G10 | Members have no user records | Not scheduled; needs its own design | — |
 
 Closed in step 6 (S6c): G8, `/events` never showed remote projects; events
 are now per project and relayed to the owner like every project route.
 Closed in step 6 (S6d): G9, MCP over the buffered relay; MCP, like every
 project request, now rides the one project HTTP stream.
+Closed in step 6 (S6e): the credential part of G10; a Member's system
+credentials, settings and storage settings are managed from the Home
+through the Member-scoped system routes.
 
 Closed in step 4 ([project isolation](project-isolation.md)): G1, artifact
 download without a run→project check (S4c: required `projectID` on
@@ -263,13 +270,17 @@ See [ADR 0006](../decisions/0006-federate-installations-for-several-runtimes.md)
 Today: signing (`internal/memberclient/auth_test.go`,
 `internal/membertunnel/auth_test.go`), dispatch table
 (`dispatch_test.go`), loopback gRPC (`tunnel_test.go`), relay stubs
-(`internal/app/project_relay_test.go`), and a two-app baremetal end-to-end
-test (`internal/app/membertunnel_e2e_test.go`, build tag `e2e`), which also
+(`internal/execplane/project_relay_test.go`), and a two-app baremetal end-to-end
+test (`internal/execplane/membertunnel_e2e_test.go`, build tag `e2e`), which also
 creates projects through `POST /api/projects` (the Member row exists
 before the first request, which is `POST /runs`, with no manual seeding),
 deletes a project owned by the remote Member and checks its rows, its
 `projects` row, the Home's directory entry and its `projects/<p>/` objects
 are gone, and that an unreachable owner answers 503 on create and delete.
+The Member-scoped system routes are tested over both transports
+(`internal/execplane/system_routes_test.go`), and a control-plane-only
+Home with one remote Member end to end
+(`TestE2E_ControlPlaneOnlyHomeWithMember`, `internal/app`, tag `e2e`).
 
 Not covered today: the member binary, docker/k8s Members, real storage,
 notebooks / serving / MCP over the tunnel, TLS, cross-project requests through the Home. The boundary e2e in overview §8 step 10 adds a Home+Member

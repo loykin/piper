@@ -1,19 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
 import {
   DataBodyTemplate,
   FormField,
   Input,
   PageTopBar,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
 } from '@loykin/designkit'
 import { Controller, useForm } from 'react-hook-form'
 import { z } from 'zod'
-import { useFederationMembers } from '@/features/federation/hooks'
+import { useMemberChoices } from '@/features/federation/hooks'
+import { MemberSelect } from '@/features/federation/components/MemberSelect'
 import { useCreateProject } from '@/features/projects/hooks'
 import { useNavigate } from '@/lib/router'
 import { errorMessage } from '@/lib/format'
@@ -33,11 +29,7 @@ type ProjectValues = z.infer<typeof projectSchema>
 export default function ProjectCreatePage() {
   const navigate = useNavigate()
   const createProject = useCreateProject()
-  const membersQuery = useFederationMembers()
-  const members = useMemo(
-    () => (membersQuery.data ?? []).filter(member => member.enabled),
-    [membersQuery.data],
-  )
+  const memberChoices = useMemberChoices()
   const [submitError, setSubmitError] = useState('')
   const {
     control,
@@ -47,14 +39,15 @@ export default function ProjectCreatePage() {
     formState: { errors },
   } = useForm<ProjectValues>({
     resolver: zodResolver(projectSchema),
-    defaultValues: { id: '', name: '', description: '', ownerMemberID: 'member-local' },
+    defaultValues: { id: '', name: '', description: '', ownerMemberID: '' },
   })
 
+  // The Local Member when this Home runs one; a Home without one has only
+  // remote Members, and the first is preselected.
+  const { defaultMemberId } = memberChoices
   useEffect(() => {
-    if (members.length > 0 && !members.some(member => member.id === 'member-local')) {
-      setValue('ownerMemberID', members[0].id)
-    }
-  }, [members, setValue])
+    if (defaultMemberId) setValue('ownerMemberID', defaultMemberId)
+  }, [defaultMemberId, setValue])
 
   async function submit(values: ProjectValues) {
     setSubmitError('')
@@ -96,32 +89,19 @@ export default function ProjectCreatePage() {
             label="Owner Member"
             htmlFor="project-owner-member"
             error={errors.ownerMemberID?.message}
-            helperText={membersQuery.isError ? 'Federation directory is unavailable; Local Member will be used.' : undefined}
+            helperText={memberChoices.directoryUnavailable ? 'Federation directory is unavailable; Local Member will be used.' : undefined}
           >
             <Controller
               name="ownerMemberID"
               control={control}
               render={({ field }) => (
-                <Select
-                  items={(members.length > 0 ? members : [{ id: 'member-local', status: 'offline' as const }]).map(member => ({
-                    value: member.id,
-                    label: `${member.id} (${member.status})`,
-                  }))}
+                <MemberSelect
+                  id="project-owner-member"
+                  choices={memberChoices}
                   value={field.value}
                   onValueChange={field.onChange}
-                  disabled={membersQuery.isLoading}
-                >
-                  <SelectTrigger id="project-owner-member" size="sm" aria-invalid={!!errors.ownerMemberID}>
-                    <SelectValue placeholder={membersQuery.isLoading ? 'Loading Members…' : 'Select a Member'} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(members.length > 0 ? members : [{ id: 'member-local', status: 'offline' as const }]).map(member => (
-                      <SelectItem key={member.id} value={member.id}>
-                        {member.id} ({member.status})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  invalid={!!errors.ownerMemberID}
+                />
               )}
             />
           </FormField>

@@ -5,13 +5,13 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/loykin/piper/pkg/auth"
+	"github.com/loykin/piper/pkg/security"
 )
 
 // StripPiperCredentials removes every credential Piper itself accepts from a
 // request about to leave Piper for a workload (notebook, serving, viewer) or a
 // Member: the "Authorization" header and Piper's session cookies
-// (auth.AccessCookie, auth.RefreshCookie). Piper reads no token from the query
+// (security.AccessCookie, security.RefreshCookie). Piper reads no token from the query
 // string, so the query is left alone. Every other header and cookie, including
 // the workload's own (Jupyter's _xsrf, username-*), is kept byte for byte. A
 // Cookie header left with no cookies is removed.
@@ -34,7 +34,7 @@ func StripPiperCredentials(h http.Header) {
 			}
 			name, _, _ := strings.Cut(pair, "=")
 			name = strings.TrimSpace(name)
-			if name == auth.AccessCookie || name == auth.RefreshCookie {
+			if name == security.AccessCookie || name == security.RefreshCookie {
 				continue
 			}
 			pairs = append(pairs, pair)

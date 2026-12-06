@@ -1,11 +1,14 @@
-package store
+package store_test
 
 import (
 	"context"
+	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/store/controlstore"
+	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 	"time"
 
-	"github.com/loykin/piper/internal/store/sqlite"
+	"github.com/loykin/piper/internal/store/controlstore/sqlite"
 	"github.com/loykin/piper/pkg/auth"
 	"github.com/loykin/piper/pkg/credential"
 	"github.com/loykin/piper/pkg/project"
@@ -22,12 +25,12 @@ import (
 // place.
 func TestSQLiteForeignKeyCascadeOnDelete(t *testing.T) {
 	ctx := context.Background()
-	repos, err := OpenExecution(DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = repos.Close() })
-	control, err := OpenControl(DBConfig{Path: ":memory:"})
+	control, err := controlstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,8 +60,8 @@ func TestSQLiteForeignKeyCascadeOnDelete(t *testing.T) {
 		if err := control.Directory.Create(ctx, proj); err != nil {
 			t.Fatalf("create project: %v", err)
 		}
-		users := sqlite.NewUserRepo(control.Executor(), PrimarySource)
-		members := sqlite.NewMemberRepo(control.Executor(), PrimarySource)
+		users := sqlite.NewUserRepo(control.Executor(), store.PrimarySource)
+		members := sqlite.NewMemberRepo(control.Executor(), store.PrimarySource)
 
 		user := &auth.User{ID: "cascade-user", Username: "cascade-user", PasswordHash: "hash"}
 		if err := users.Create(ctx, user); err != nil {
@@ -85,13 +88,13 @@ func TestSQLiteForeignKeyCascadeOnDelete(t *testing.T) {
 // needs the entry, and deleting the entry removes its memberships.
 func TestProjectMembersReferenceDirectory(t *testing.T) {
 	ctx := context.Background()
-	control, err := OpenControl(DBConfig{Path: ":memory:"})
+	control, err := controlstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = control.Close() })
-	users := sqlite.NewUserRepo(control.Executor(), PrimarySource)
-	members := sqlite.NewMemberRepo(control.Executor(), PrimarySource)
+	users := sqlite.NewUserRepo(control.Executor(), store.PrimarySource)
+	members := sqlite.NewMemberRepo(control.Executor(), store.PrimarySource)
 	now := time.Now().UTC()
 	if err := users.Create(ctx, &auth.User{ID: "u1", Username: "u1", PasswordHash: "h", CreatedAt: now, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
@@ -116,17 +119,17 @@ func TestProjectMembersReferenceDirectory(t *testing.T) {
 // TestPlaneMigrationsAreDisjoint: each plane's SQLite database holds only its
 // own tables and its own goose version table.
 func TestPlaneMigrationsAreDisjoint(t *testing.T) {
-	control, err := OpenControl(DBConfig{Path: ":memory:"})
+	control, err := controlstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = control.Close() })
-	repos, err := OpenExecution(DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = repos.Close() })
-	tables := func(c conn) map[string]bool {
+	tables := func(c store.Conn) map[string]bool {
 		rows, err := c.DB().Query(`SELECT name FROM sqlite_master WHERE type = 'table'`)
 		if err != nil {
 			t.Fatal(err)
@@ -142,7 +145,7 @@ func TestPlaneMigrationsAreDisjoint(t *testing.T) {
 		}
 		return out
 	}
-	controlTables, executionTables := tables(control.conn), tables(repos.conn)
+	controlTables, executionTables := tables(control.Conn), tables(repos.Conn)
 	for _, name := range []string{"project_directory", "project_members", "users", "auth_sessions", "login_history", "federation_members", "federation_audit_events", "goose_control_version"} {
 		if !controlTables[name] || executionTables[name] {
 			t.Errorf("%s: control=%v execution=%v, want control only", name, controlTables[name], executionTables[name])
@@ -166,7 +169,7 @@ func TestPlaneMigrationsAreDisjoint(t *testing.T) {
 // not touch them.
 func TestProjectDeleteDoesNotCascadeToHistory(t *testing.T) {
 	ctx := context.Background()
-	repos, err := OpenExecution(DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}

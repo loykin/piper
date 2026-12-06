@@ -1,13 +1,15 @@
-package store
+package store_test
 
 import (
+	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 )
 
 // export_notebook_executions was a setting nothing read (notebook execution
 // export is not implemented); the migration drops it from the schema.
 func TestMlflowIntegrationsHasNoNotebookExportColumn(t *testing.T) {
-	repos, err := OpenExecution(DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}

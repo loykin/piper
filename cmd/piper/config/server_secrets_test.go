@@ -6,9 +6,12 @@ import (
 	"testing"
 )
 
+// baremetal is a runtime block: the process runs an execution plane.
+var baremetal = RuntimeConfig{Type: "baremetal"}
+
 func TestEnsureServerSecretsGeneratesAndReusesKeys(t *testing.T) {
 	dataDir := t.TempDir()
-	first := RootConfig{Server: ServerConfig{DataDir: dataDir}}
+	first := RootConfig{Runtime: baremetal, Server: ServerConfig{DataDir: dataDir}}
 	result, err := EnsureServerSecrets(&first)
 	if err != nil {
 		t.Fatal(err)
@@ -28,7 +31,7 @@ func TestEnsureServerSecretsGeneratesAndReusesKeys(t *testing.T) {
 		t.Fatalf("secret file mode = %o, want 600", got)
 	}
 
-	second := RootConfig{Server: ServerConfig{DataDir: dataDir}}
+	second := RootConfig{Runtime: baremetal, Server: ServerConfig{DataDir: dataDir}}
 	result, err = EnsureServerSecrets(&second)
 	if err != nil {
 		t.Fatal(err)
@@ -71,7 +74,7 @@ func TestEnsureServerSecretsRejectsExposedFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("version: 1\nauth_signing_key: key\nsecret_encryption_key: key\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg := RootConfig{Server: ServerConfig{DataDir: dataDir}}
+	cfg := RootConfig{Runtime: baremetal, Server: ServerConfig{DataDir: dataDir}}
 	if _, err := EnsureServerSecrets(&cfg); err == nil {
 		t.Fatal("expected insecure file permissions to be rejected")
 	}
@@ -79,14 +82,14 @@ func TestEnsureServerSecretsRejectsExposedFile(t *testing.T) {
 
 func TestEnsureServerSecretsGeneratesWorkloadKeyAndMetricsToken(t *testing.T) {
 	dataDir := t.TempDir()
-	first := RootConfig{Server: ServerConfig{DataDir: dataDir}}
+	first := RootConfig{Runtime: baremetal, Server: ServerConfig{DataDir: dataDir}}
 	if _, err := EnsureServerSecrets(&first); err != nil {
 		t.Fatal(err)
 	}
 	if first.Server.WorkloadKey == "" || first.Server.MetricsToken == "" {
 		t.Fatal("server must get a workload key and a metrics token")
 	}
-	second := RootConfig{Server: ServerConfig{DataDir: dataDir}}
+	second := RootConfig{Runtime: baremetal, Server: ServerConfig{DataDir: dataDir}}
 	if _, err := EnsureServerSecrets(&second); err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +104,7 @@ func TestEnsureServerSecretsAddsWorkloadKeyToExistingFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("version: 1\nauth_signing_key: auth\nsecret_encryption_key: enc\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := RootConfig{Server: ServerConfig{DataDir: dataDir}}
+	cfg := RootConfig{Runtime: baremetal, Server: ServerConfig{DataDir: dataDir}}
 	result, err := EnsureServerSecrets(&cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +120,7 @@ func TestEnsureServerSecretsAddsWorkloadKeyToExistingFile(t *testing.T) {
 // The workload key is generated in trusted mode too: workload isolation does
 // not depend on user auth (docs/design/project-isolation.md §6).
 func TestEnsureServerSecretsWorkloadKeyExplicitAndTrusted(t *testing.T) {
-	explicit := RootConfig{Server: ServerConfig{DataDir: t.TempDir(), WorkloadKey: "explicit"}}
+	explicit := RootConfig{Runtime: baremetal, Server: ServerConfig{DataDir: t.TempDir(), WorkloadKey: "explicit"}}
 	if _, err := EnsureServerSecrets(&explicit); err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +128,7 @@ func TestEnsureServerSecretsWorkloadKeyExplicitAndTrusted(t *testing.T) {
 		t.Fatalf("explicit workload key overridden: %q", explicit.Server.WorkloadKey)
 	}
 
-	trusted := RootConfig{Server: ServerConfig{DataDir: t.TempDir(), AllowInsecureTrustedMode: true, AllowInsecureDevKey: true}}
+	trusted := RootConfig{Runtime: baremetal, Server: ServerConfig{DataDir: t.TempDir(), AllowInsecureTrustedMode: true, AllowInsecureDevKey: true}}
 	if _, err := EnsureServerSecrets(&trusted); err != nil {
 		t.Fatal(err)
 	}
@@ -134,5 +137,31 @@ func TestEnsureServerSecretsWorkloadKeyExplicitAndTrusted(t *testing.T) {
 	}
 	if trusted.Server.AuthSigningKey != "" || trusted.Server.SecretEncryptionKey != "" {
 		t.Fatal("trusted dev mode must not generate the auth signing or encryption key")
+	}
+}
+
+// Each plane generates only its own keys: a Home without a runtime gets no
+// encryption or workload key, a Member no auth signing key.
+func TestEnsureServerSecretsPerPlane(t *testing.T) {
+	home := RootConfig{Deployment: DeploymentConfig{Mode: DeploymentModeHome}, Server: ServerConfig{DataDir: t.TempDir()}}
+	if _, err := EnsureServerSecrets(&home); err != nil {
+		t.Fatal(err)
+	}
+	if home.Server.AuthSigningKey == "" || home.Server.MetricsToken == "" {
+		t.Fatal("a control-plane-only Home needs an auth signing key and a metrics token")
+	}
+	if home.Server.SecretEncryptionKey != "" || home.Server.WorkloadKey != "" {
+		t.Fatal("a control-plane-only Home must not generate execution-plane keys")
+	}
+
+	member := RootConfig{Deployment: DeploymentConfig{Mode: DeploymentModeMember}, Runtime: baremetal, Server: ServerConfig{DataDir: t.TempDir()}}
+	if _, err := EnsureServerSecrets(&member); err != nil {
+		t.Fatal(err)
+	}
+	if member.Server.SecretEncryptionKey == "" || member.Server.WorkloadKey == "" || member.Server.MetricsToken == "" {
+		t.Fatal("a Member needs an encryption key, a workload key and a metrics token")
+	}
+	if member.Server.AuthSigningKey != "" {
+		t.Fatal("a Member must not generate an auth signing key")
 	}
 }

@@ -4,7 +4,7 @@ import { useProjectId } from '@/features/projects/context'
 import { ApiError } from '@/lib/api'
 
 export const storageKeys = {
-  settings: () => ['storage', 'settings'] as const,
+  settings: (memberId: string) => ['storage', 'settings', memberId] as const,
   uploadsAll: (projectId: string) => ['storage', projectId, 'uploads'] as const,
   uploadsPaged: (projectId: string, limit: number, offset: number) =>
     ['storage', projectId, 'uploads', 'paged', limit, offset] as const,
@@ -12,10 +12,11 @@ export const storageKeys = {
   upload: (projectId: string, name: string) => ['storage', projectId, 'uploads', 'detail', name] as const,
 }
 
-export function useStorageSettings() {
+export function useStorageSettings(memberId: string) {
   return useQuery({
-    queryKey: storageKeys.settings(),
-    queryFn: api.getStorageSettings,
+    queryKey: storageKeys.settings(memberId),
+    queryFn: () => api.getStorageSettings(memberId),
+    enabled: !!memberId,
     // 403 here means "not a system admin on this instance" — retrying can
     // never fix that, and unlike a transient 5xx it shouldn't eat a retry
     // budget or leave the query stuck retrying.

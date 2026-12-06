@@ -8,7 +8,7 @@
 - Notebook has the same `docker`/`baremetal` direct-runtime treatment as
   pipeline: `pkg/notebook/dispatch/localdriver.Driver` implements
   `notebook.Driver` directly against `pkg/notebook/notebookdriver`'s
-  docker/process backends, selected in `internal/app/runtime_composition.go`
+  docker/process backends, selected in `internal/execplane/runtime_composition.go`
   (`composeNotebookRuntime`) by the same `cfg.Runtime.Type` switch used for
   pipeline dispatch. `notebook.Manager` never trusts `Driver.Start`'s
   returned status — status changes are persisted only when reported later
@@ -78,7 +78,7 @@
   upload, `pkg/template/handler.go`'s `uploadSnapshot`) reads a notebook
   volume's live files through `notebook.WorkspaceReader`
   (`pkg/notebook/workspace.go`), wired per `runtime.type` in
-  `internal/app/runtime_composition.go`: `LocalWorkspaceReader` for
+  `internal/execplane/runtime_composition.go`: `LocalWorkspaceReader` for
   baremetal/docker, which opens the volume directory with `os.OpenRoot` and
   reads through `root.Stat`/`root.Open`, and
   `pkg/notebook/dispatch/localdriver/k8s.WorkspaceReader` for K8s, which
@@ -131,7 +131,7 @@
 
 ## Access
 
-- The browser proxy group (`internal/app/serve.go` `proxyAPI`) only guarantees
+- The browser proxy group (the `/projects/{p}/…` group in `internal/execplane/member_project.go`) only guarantees
   ProjectRoleViewer. The notebook proxy requires ProjectRoleMember on its own
   route — JupyterLab kernels and terminals execute code — so check the role a
   proxied workload actually needs when adding one there.

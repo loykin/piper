@@ -2,6 +2,7 @@ package access_test
 
 import (
 	"context"
+	"github.com/loykin/piper/internal/store/execstore"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -29,7 +30,7 @@ import (
 
 func openProjects(t *testing.T, ids ...string) project.ExecutionRepository {
 	t.Helper()
-	repos, err := storemod.OpenExecution(storemod.DBConfig{Path: filepath.Join(t.TempDir(), "execution.db")})
+	repos, err := execstore.Open(storemod.DBConfig{Path: filepath.Join(t.TempDir(), "execution.db")})
 	if err != nil {
 		t.Fatal(err)
 	}

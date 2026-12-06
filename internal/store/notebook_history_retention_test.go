@@ -1,14 +1,16 @@
-package store
+package store_test
 
 import (
 	"context"
+	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 	"time"
 )
 
 func TestNotebookRepo_PurgeHistoryBefore(t *testing.T) {
 	ctx := context.Background()
-	repos, err := OpenExecution(DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}

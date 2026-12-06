@@ -4,6 +4,7 @@ export type {
 
 import type { StorageSettingsView, Upload, UploadDetail, UploadFileInput } from './types'
 import { api, projectApi, type Paged } from '@/lib/api'
+import { memberSystemPath } from '@/features/federation/api'
 
 // ── System-scoped (admin) ─────────────────────────────────────────────────────
 
@@ -17,9 +18,10 @@ import { api, projectApi, type Paged } from '@/lib/api'
 // go permanently unreachable the moment a live-edited backend took effect,
 // with no warning). Only named system credentials stay live-editable — see
 // useCreateSystemCredential/useDeleteSystemCredential in
-// features/credentials/hooks.
-export async function getStorageSettings(): Promise<StorageSettingsView> {
-  return api.get<StorageSettingsView>('/api/system/storage/settings')
+// features/credentials/hooks. Each Member has its own storage block; the
+// Home relays the read to Member `memberId`.
+export async function getStorageSettings(memberId: string): Promise<StorageSettingsView> {
+  return api.get<StorageSettingsView>(memberSystemPath(memberId, '/storage/settings'))
 }
 
 // ── Project-scoped ────────────────────────────────────────────────────────────

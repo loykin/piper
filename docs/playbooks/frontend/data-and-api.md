@@ -19,8 +19,18 @@ projectApi(projectId).delete(`/notebooks/${name}`)
 
 // system-scoped — no project prefix
 import { api } from '@/lib/api'
-const settings = await api.get<SystemSettings>('/api/system/settings')
+const members = await api.getList<FederationMember>('/api/system/federation/members')
+// one Member's system routes (settings, storage settings, system credentials)
+import { memberSystemPath } from '@/features/federation/api'
+const settings = await api.get<SystemSettings>(memberSystemPath(memberId, '/settings'))
 ```
+
+A Member's settings, storage settings and system credentials belong to that
+Member, not to the Home: a page that shows them takes a Member (a
+`MemberSelect` over `useMemberChoices()`, defaulting to the Local Member
+when the Home runs one) and keys its queries by the Member id. A project
+page that needs the runtime reads the owning Member's settings
+(`useProjectSystemSettings()`).
 
 Never construct `/api/projects/${id}/...` URLs by hand — use `projectApi`.
 A list endpoint that returns metadata in response headers (a truncation
@@ -47,7 +57,9 @@ const projectId = useProjectId()
 
 `useProjectId()` returns the project in the URL. Outside a project route
 (system pages such as Users) it falls back to the `default` project, or the
-first project, and returns `''` only when there is no project at all. System
+first project, and returns `''` only when there is no project at all — a
+Home without a Local Member starts with an empty directory, so pages must
+handle `''`. System
 pages must not use it as "no project"; they call `api` directly.
 
 ## Feature Hooks Convention

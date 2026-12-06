@@ -1,7 +1,9 @@
-package store
+package store_test
 
 import (
 	"context"
+	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 
 	"github.com/loykin/piper/internal/store/repotest"
@@ -10,7 +12,7 @@ import (
 
 // recordNotebookRun creates a running notebook and ends its run, which writes
 // one notebook_history row.
-func recordNotebookRun(t *testing.T, repos *ExecutionRepos, projectID, name string) {
+func recordNotebookRun(t *testing.T, repos *execstore.Repos, projectID, name string) {
 	t.Helper()
 	ctx := context.Background()
 	if err := repos.Notebook.Create(ctx, &notebook.NotebookServer{ProjectID: projectID, Name: name, Status: notebook.StatusRunning}); err != nil {
@@ -23,7 +25,7 @@ func recordNotebookRun(t *testing.T, repos *ExecutionRepos, projectID, name stri
 
 func TestNotebookRepo_Runs(t *testing.T) {
 	ctx := context.Background()
-	repos, err := OpenExecution(DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}

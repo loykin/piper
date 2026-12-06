@@ -6,42 +6,13 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/store/execstore"
 	"github.com/loykin/piper/internal/store/repotest"
-	sqliterepo "github.com/loykin/piper/internal/store/sqlite"
-	"github.com/loykin/piper/pkg/auth"
 	"github.com/loykin/piper/pkg/schedule"
 )
 
-func TestUserRepoUsernameRoundTrip(t *testing.T) {
-	repos, err := store.OpenControl(store.DBConfig{Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	t.Cleanup(func() { _ = repos.Close() })
-
-	repo := sqliterepo.NewUserRepo(repos.Executor(), store.PrimarySource)
-	now := time.Now().UTC()
-	want := &auth.User{
-		ID:           "user-1",
-		Username:     "pipeline-operator",
-		PasswordHash: "hash",
-		CreatedAt:    now,
-		UpdatedAt:    now,
-	}
-	if err := repo.Create(context.Background(), want); err != nil {
-		t.Fatalf("create user: %v", err)
-	}
-	got, err := repo.GetByUsername(context.Background(), want.Username)
-	if err != nil {
-		t.Fatalf("get user: %v", err)
-	}
-	if got.ID != want.ID || got.Username != want.Username {
-		t.Fatalf("user = %#v, want id=%q username=%q", got, want.ID, want.Username)
-	}
-}
-
 func TestRunRepo_SQLite(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -54,7 +25,7 @@ func TestRunRepo_SQLite(t *testing.T) {
 }
 
 func TestPipelineTemplateRepo_SQLite(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -66,17 +37,8 @@ func TestPipelineTemplateRepo_SQLite(t *testing.T) {
 	repotest.TemplateRepoSuite(t, repos.PipelineTemplate, projectID)
 }
 
-func TestDirectoryRepo_SQLite(t *testing.T) {
-	control, err := store.OpenControl(store.DBConfig{Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	t.Cleanup(func() { _ = control.Close() })
-	repotest.DirectoryRepoSuite(t, control.Directory)
-}
-
 func TestExecutionProjectRepo_SQLite(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -84,17 +46,8 @@ func TestExecutionProjectRepo_SQLite(t *testing.T) {
 	repotest.ExecutionProjectRepoSuite(t, repos.Project)
 }
 
-func TestFederationRepo_SQLite(t *testing.T) {
-	control, err := store.OpenControl(store.DBConfig{Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	t.Cleanup(func() { _ = control.Close() })
-	repotest.FederationRepoSuite(t, control.Federation, control.Directory)
-}
-
 func TestSubmissionRepo_SQLite(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -107,7 +60,7 @@ func TestSubmissionRepo_SQLite(t *testing.T) {
 }
 
 func TestProjectMutationRepo_SQLite(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +73,7 @@ func TestProjectMutationRepo_SQLite(t *testing.T) {
 }
 
 func TestStepRepo_SQLite(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -133,7 +86,7 @@ func TestStepRepo_SQLite(t *testing.T) {
 }
 
 func TestCredentialRepo_SQLite(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -146,7 +99,7 @@ func TestCredentialRepo_SQLite(t *testing.T) {
 }
 
 func TestMlflowRepo_SQLite(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -159,7 +112,7 @@ func TestMlflowRepo_SQLite(t *testing.T) {
 }
 
 func TestOutboxRepo_SQLite(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -172,7 +125,7 @@ func TestOutboxRepo_SQLite(t *testing.T) {
 }
 
 func TestNotebookExecutionRepo_SQLite(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -188,7 +141,7 @@ func TestNotebookExecutionRepo_SQLite(t *testing.T) {
 // are correctly read back by ListEnabled. A failed round-trip would cause
 // LoadFromRepo to see a wrong NextRunAt after server restart.
 func TestScheduleTimeRoundTrip(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -250,7 +203,7 @@ func TestScheduleTimeRoundTrip(t *testing.T) {
 }
 
 func TestScheduleMaxRunsRoundTrip(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -287,7 +240,7 @@ func TestScheduleMaxRunsRoundTrip(t *testing.T) {
 }
 
 func TestScheduleAtomicTransitions(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -364,7 +317,7 @@ func TestScheduleAtomicTransitions(t *testing.T) {
 }
 
 func TestScheduleAdvanceNextRunDoesNotTouchLastRunAt(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -423,7 +376,7 @@ func TestScheduleAdvanceNextRunDoesNotTouchLastRunAt(t *testing.T) {
 }
 
 func TestScheduleClaimOneShotRun(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -484,7 +437,7 @@ func TestScheduleClaimOneShotRun(t *testing.T) {
 }
 
 func TestTemplateReferences_SQLite(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -493,7 +446,7 @@ func TestTemplateReferences_SQLite(t *testing.T) {
 }
 
 func TestUploads_SQLite(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -502,7 +455,7 @@ func TestUploads_SQLite(t *testing.T) {
 }
 
 func TestProjectScope_SQLite(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -520,7 +473,7 @@ func TestProjectScope_SQLite(t *testing.T) {
 }
 
 func TestProjectCreatedAt_SQLite(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

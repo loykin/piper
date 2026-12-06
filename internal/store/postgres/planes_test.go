@@ -13,7 +13,9 @@ import (
 	_ "github.com/lib/pq"
 
 	"github.com/loykin/piper/internal/store"
-	pgrepo "github.com/loykin/piper/internal/store/postgres"
+	"github.com/loykin/piper/internal/store/controlstore"
+	pgrepo "github.com/loykin/piper/internal/store/controlstore/postgres"
+	"github.com/loykin/piper/internal/store/execstore"
 	"github.com/loykin/piper/pkg/auth"
 	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/security"
@@ -35,14 +37,14 @@ func TestPlaneMigrations_Postgres(t *testing.T) {
 		}
 	}
 
-	control, err := store.OpenControl(store.DBConfig{Driver: "postgres", DSN: withDatabase(t, dsn, "control_only")})
+	control, err := controlstore.Open(store.DBConfig{Driver: "postgres", DSN: withDatabase(t, dsn, "control_only")})
 	if err != nil {
 		t.Fatalf("control set on an empty database: %v", err)
 	}
 	requireTables(t, control.DB(), []string{"project_directory", "project_members", "users", "goose_control_version"}, []string{"projects", "runs", "goose_execution_version"})
 	_ = control.Close()
 
-	execution, err := store.OpenExecution(store.DBConfig{Driver: "postgres", DSN: withDatabase(t, dsn, "execution_only")})
+	execution, err := execstore.Open(store.DBConfig{Driver: "postgres", DSN: withDatabase(t, dsn, "execution_only")})
 	if err != nil {
 		t.Fatalf("execution set on an empty database: %v", err)
 	}
@@ -112,13 +114,13 @@ func TestProjectMembersReferenceDirectory_Postgres(t *testing.T) {
 	}
 }
 
-func openBoth(t *testing.T, dsn string) (*store.ControlRepos, *store.ExecutionRepos) {
+func openBoth(t *testing.T, dsn string) (*controlstore.Repos, *execstore.Repos) {
 	t.Helper()
-	control, err := store.OpenControl(store.DBConfig{Driver: "postgres", DSN: dsn})
+	control, err := controlstore.Open(store.DBConfig{Driver: "postgres", DSN: dsn})
 	if err != nil {
 		t.Fatalf("control set: %v", err)
 	}
-	repos, err := store.OpenExecution(store.DBConfig{Driver: "postgres", DSN: dsn})
+	repos, err := execstore.Open(store.DBConfig{Driver: "postgres", DSN: dsn})
 	if err != nil {
 		_ = control.Close()
 		t.Fatalf("execution set beside the control set: %v", err)

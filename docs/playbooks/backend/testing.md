@@ -14,14 +14,14 @@
 ## Other suites CI runs
 
 - `go test ./...` and the in-process `go test -tags=e2e ./...` suites
-  (`internal/app`), including the contract tests that must stay green:
+  (`internal/execplane`, `internal/controlplane`, `internal/app`), including the contract tests that must stay green:
   `list_contract_test.go`, `missing_resource_contract_test.go`,
   `internal_error_contract_test.go`, `openapi_routes_test.go`.
 - `binary_e2e` (`test/e2e`, against the built binary), `example_e2e`
   (`examples/`), `k8s_e2e` (kind cluster), and the docker/process driver
   e2e tests for notebooks and serving. See `.github/workflows/ci.yml` for
   the exact commands.
-- Docker e2e tests in `internal/app` (tag `e2e`) skip unless their image
+- Docker e2e tests in `internal/execplane` (tag `e2e`) skip unless their image
   env is set; run them when touching workload access, serving or the
   Member listener. They need a Linux agent binary
   (`make build-linux-arm64`/`build-linux-native`,
@@ -31,22 +31,35 @@
   (`PIPER_PIPELINE_DOCKER_E2E_IMAGE`, e.g. `alpine:3.20`; on a Linux
   daemon `PIPER_GOLDEN_DOCKER_HOST` names the bridge gateway).
 - Listener tests: `TestWorkloadListenerServesOnlyWorkloadRoutes`
-  (`internal/app/workload_access_test.go`) starts `App.Serve` on two real
+  (`internal/app/app_test.go`) starts the bundled `App.Serve` on two real
   ports and checks that the workload listener answers 404 for `/api`, the
-  UI and project proxies (trusted mode, valid project token) and that the
-  control listener has no `/store`; `TestMetricsAuthAcceptsMetricsTokenOnly`
-  covers `/metrics` on both. A test that serves `/store` uses
-  `App.WorkloadHandler`, not `App.Handler`. A test or harness that starts a
+  UI and project proxies and that the control listener has no `/store`;
+  `TestMetricsAuthAcceptsMetricsTokenOnly` (`internal/execplane`) covers
+  `/metrics` on both, and `TestWorkloadStoreRoutes` the project-token
+  scope of `/store`. A test that serves `/store` uses
+  `WorkloadHandler`, not the Home's handler. A test or harness that starts a
   server (`Serve`, `piper server`) sets `runtime.workload_addr` to a free
   port as well as `server.http_addr`, and a docker/k8s harness points
   `runtime.workload_url` at that workload port (k8s: the `piper-workload`
   Service).
 - Repository code is tested by the shared suites in `internal/store/repotest`,
   which run on both SQLite and Postgres; a new repository adds its suite there
-  and runs it against the plane that owns the table (`store.OpenControl` or
-  `store.OpenExecution`). The Postgres tests (tag `integration`) open both
+  and runs it against the plane that owns the table (`controlstore.Open` or
+  `execstore.Open`). The Postgres tests (tag `integration`) open both
   planes on one database, which is also how a shared DSN runs.
-- A project in an `internal/app` test exists the way `POST /projects` makes
-  it: the owner's `projects` row (`App.CreateProject`) and then the
-  directory entry (`seedProject` does both for a bundled App). A test for a
-  remote owner creates the row on that Member, never on the Home.
+- A project in an `internal/execplane` test exists the way `POST /projects`
+  makes it: the owner's `projects` row (`App.CreateProject`) and then the
+  directory entry (`seedProject` does both for an execution plane with a
+  test Home in front, `newTestPiper`). A test for a remote owner
+  (`newTestMember`, reached over the real tunnel) creates the row on that
+  Member, never on the Home.
+- Route tests run over both transports: the in-process Local Member and a
+  remote Member over the real tunnel (`relayOwners`, `systemOwners`).
+  This covers the project relay and the Member-scoped system routes
+  (`/api/system/federation/members/{m}/…`).
+- Plane lint: `make lint` runs `scripts/check-plane-imports.sh`
+  ([package-layout](package-layout.md#plane-import-rule)); a new
+  dependency from one plane on the other fails it.
+- The control-plane-only Home is covered by `TestControlPlaneOnlyHome` and
+  the e2e `TestE2E_ControlPlaneOnlyHomeWithMember` (`internal/app`), and its
+  config by `TestValidateControlPlaneOnlyHome` (`cmd/piper/config`).

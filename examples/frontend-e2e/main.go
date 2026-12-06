@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/loykin/piper/internal/store/controlstore"
+	"github.com/loykin/piper/internal/store/execstore"
 	"io"
 	"log"
 	"net"
@@ -67,7 +69,7 @@ func main() {
 		Control:   piper.DatabaseConfig{Path: filepath.Join(tmpDir, "control.db")},
 		Execution: piper.DatabaseConfig{Path: filepath.Join(tmpDir, "execution.db")},
 	}
-	control, err := store.OpenControl(store.DBConfig{Path: db.Control.Path})
+	control, err := controlstore.Open(store.DBConfig{Path: db.Control.Path})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -80,7 +82,7 @@ func main() {
 		log.Fatal(err)
 	}
 	_ = control.Close()
-	repos, err := store.OpenExecution(store.DBConfig{Path: db.Execution.Path})
+	repos, err := execstore.Open(store.DBConfig{Path: db.Execution.Path})
 	if err != nil {
 		log.Fatal(err)
 	}

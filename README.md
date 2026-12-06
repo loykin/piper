@@ -87,9 +87,10 @@ binary"). The admin UI is embedded only in official release binaries and
 containers (built with `make build`, which runs the frontend build first);
 see [Development](#development) to build it yourself.
 
-`runtime.type` is required — there is no config file needed for a quick trial,
-but the runtime must be named through the environment when no file is
-present:
+`runtime.type` is required for a standalone server (only a Home that
+delegates every project to remote Members leaves it empty) — there is no
+config file needed for a quick trial, but the runtime must be named through
+the environment when no file is present:
 
 ```yaml
 # pipeline.yaml
@@ -647,7 +648,7 @@ GET    /api/projects/{project_id}/services/{name}
 DELETE /api/projects/{project_id}/services/{name}
 POST   /api/projects/{project_id}/services/{name}/restart
 
-GET    /api/system/settings
+GET    /api/system/federation/members/{member_id}/settings
 GET    /health
 ```
 
@@ -737,7 +738,9 @@ The Docker notebook E2E requires its configured notebook image locally.
 piper.go, config.go        Public embedding API (the only stable package)
 cmd/piper/                 CLI commands and configuration loader
 frontend/                  React web application
-internal/app/              Server composition behind the public API: runtimes, routes, background work
+internal/app/              Bundling root behind the public API: a Home or a Member process
+internal/controlplane/     Control plane: auth, project directory, federation, UI, /api, the relay
+internal/execplane/        Execution plane: runtimes, Member routers, workload listener, background work
 internal/directruntime/    Shared docker/baremetal direct-runtime execution
 internal/k8sruntime/       Direct in-cluster Kubernetes lifecycle components
 internal/membertunnel/     Home/Member federation tunnel

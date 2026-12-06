@@ -3,6 +3,7 @@ package runlifecycle
 import (
 	"context"
 	"errors"
+	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 	"time"
 
@@ -53,7 +54,7 @@ func (b *capturingBackend) next(t *testing.T) *proto.Task {
 
 type templateSourceFixture struct {
 	ctx     context.Context
-	repos   *store.ExecutionRepos
+	repos   *execstore.Repos
 	m       *Manager
 	backend *capturingBackend
 	version *template.Template
@@ -61,7 +62,7 @@ type templateSourceFixture struct {
 
 func newTemplateSourceFixture(t *testing.T) *templateSourceFixture {
 	t.Helper()
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}

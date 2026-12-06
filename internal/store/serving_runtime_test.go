@@ -1,7 +1,9 @@
-package store
+package store_test
 
 import (
 	"context"
+	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 
 	"github.com/loykin/piper/internal/store/repotest"
@@ -9,7 +11,7 @@ import (
 
 func TestServingRepo_SetRuntime(t *testing.T) {
 	ctx := context.Background()
-	repos, err := OpenExecution(DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}

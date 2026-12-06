@@ -3,6 +3,7 @@ package runlifecycle
 import (
 	"context"
 	"errors"
+	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 	"time"
 
@@ -33,7 +34,7 @@ func (r *failNthCreateRunRepo) Create(ctx context.Context, rr *run.Run) error {
 // tracked, steps canceled) and their run rows end canceled.
 func TestStartSweepCancelsStartedTrialsThroughQueue(t *testing.T) {
 	ctx := context.Background()
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}

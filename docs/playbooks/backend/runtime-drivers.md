@@ -8,7 +8,7 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
 ## Lifecycle and reporting
 
 - Direct runtime results still enter through the queue's completion path
-  (`Queue.CompleteApplied`, wired in `internal/app/runtime_composition.go`);
+  (`Queue.CompleteApplied`, wired in `internal/execplane/runtime_composition.go`);
   the runtime must not write run/step repositories or finalize runs itself.
   This applies uniformly across `internal/pipelinedispatch`'s `K8sBackend`,
   `DockerBackend`, and `BaremetalBackend` — all three wrap a driver-agnostic
@@ -19,7 +19,7 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
 - Every docker/baremetal driver that implements `Recover` must have it called
   once at startup, before new work is tracked. Notebook and serving local
   drivers are recovered right after construction in
-  `internal/app/runtime_composition.go`; pipeline docker/baremetal drivers are
+  `internal/execplane/runtime_composition.go`; pipeline docker/baremetal drivers are
   recovered by `directruntime.Runtime.Observe`, which `app.New` starts in a
   goroutine. This is what k8s's `Observe` does for k8s. Without it a restart
   leaves records `running` for workloads that died meanwhile.

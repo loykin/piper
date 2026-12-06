@@ -84,7 +84,7 @@ func New(cfg Config, users UserRepository, members security.ProjectMemberReposit
 func (p *Provider) Authenticate(ctx context.Context, r *http.Request) (*security.Identity, error) {
 	token := bearerToken(r)
 	if token == "" {
-		if c, err := r.Cookie(AccessCookie); err == nil {
+		if c, err := r.Cookie(security.AccessCookie); err == nil {
 			token = c.Value
 		}
 	}

@@ -88,12 +88,12 @@ Sites it replaces (all removed in the same change):
 |---|---|
 | `pkg/pipeline/worker/agent/runner.go:93`, `:220`, `:329-330`, `:346-347`, `:369` | workspace/input dirs and `runID/step/artifact` |
 | `internal/artifact/localresolver.go:79`, `:135`, `:145` | artifact key, cache dir, workspace dir |
-| `internal/app/artifacts.go:50`, `:64`, `:71`, `:107`, `:241`, `:263`, `:276`, `:292` | list/delete/download, workspace |
+| `internal/execplane/artifacts.go:50`, `:64`, `:71`, `:107`, `:241`, `:263`, `:276`, `:292` | list/delete/download, workspace |
 | `pkg/viewer/manager.go:204`, `:268` | viewer materialize |
 | `internal/runlifecycle/runs.go:44` (`runWorkspaceDir`) | run workspace |
 | `pkg/template/handler.go:147`, `:197`, `:262`, `:514`, `:584` | snapshot prefix |
 | `internal/projectcleanup/cleanup.go:181` | snapshot prefix |
-| `internal/app/storage_admin.go:236-270` | upload prefix and key cleaning |
+| `internal/execplane/storage_admin.go:236-270` | upload prefix and key cleaning |
 | `internal/app/piper.go:264-266`, `:1119-1124` (`modelDir`) | serving model dir |
 | `internal/srcfetch/s3.go:79` | snapshot prefix read from YAML |
 
@@ -104,7 +104,7 @@ Sites it replaces (all removed in the same change):
 Today: `ModelRef{FromArtifact *ArtifactRef; FromURI string}`
 (`pkg/serving/types.go:96-101`). `resolveModelURI` downloads `s3://`/`http(s)://`
 into `modelDir` or passes a `file://` path straight to the bind mount
-(`internal/app/service_api.go:76-136`).
+(`internal/execplane/service_api.go:76-136`).
 
 Target:
 
@@ -308,7 +308,7 @@ and serving `from_artifact` are closed the same way.
     `cmd/piper/commands/config.go:122`, `resolveStorageURL`'s first branch,
     `settings.go:100`);
   - `listArtifactsLocal` and `downloadArtifactLocal`
-    (`internal/app/artifacts.go:46-104`, `:291-308`);
+    (`internal/execplane/artifacts.go:46-104`, `:291-308`);
   - `viewer.Manager.materializeLocal` (`pkg/viewer/manager.go:262`);
   - the resolver's workspace branch (`localresolver.go:145`).
 
@@ -722,11 +722,11 @@ unless marked independent.
 
 **Step 3**
 - **S3a Serving sources.** Status: done. Files: `pkg/serving/types.go`,
-  `internal/app/service_api.go`, `internal/artifact/*`,
+  `internal/execplane/service_api.go`, `internal/artifact/*`,
   `pkg/serving/dispatch/localdriver/k8s/driver.go`, `internal/app/piper.go`
   (`modelDir`), config, `frontend/src/features/serving/*`, `openapi.yaml`.
   Also write-once uploads: migration `00054_uploads`, an `UploadRepository`
-  (sqlite, postgres, repotest), `internal/app/storage_admin.go` (routes
+  (sqlite, postgres, repotest), `internal/execplane/storage_admin.go` (routes
   replaced), `features/storage`. A5 (§7) and A8 land here; A11 goes with
   `modelDir` (removed). Checks:
   - manifest test that `from_uri` is rejected;
@@ -740,7 +740,7 @@ unless marked independent.
   As built: the not-found sentinel is `serving.ErrModelNotFound`
   (`internal/artifact` imports `pkg/serving` for `ModelRef`, so the driver
   types `ModelTarget` and `ResolvedModel` moved to `pkg/serving` as well);
-  routes live in `internal/app/uploads.go`; the multipart `name` field must
+  routes live in `internal/execplane/uploads.go`; the multipart `name` field must
   precede the files. Limitations: `Resolve` needs a store, so
   `storage.disabled` cannot serve until S4b; a failed delete of the upload
   prefix after the row is gone is logged and left for project delete; a
@@ -892,7 +892,7 @@ unless marked independent.
 
   Status: done. As built:
   - The owner's project delete is one function, `App.DeleteProject`
-    (`internal/app/project_cleanup.go`): `CleanupLiveResources`, stats
+    (`internal/execplane/project_cleanup.go`): `CleanupLiveResources`, stats
     purge, `RemoveStorage`, then its own `projects` row. The local Member
     client calls it; the tunnel dispatch reaches it through the Member's
     local client. `App.RemoveProjectStorage` is removed;
@@ -1025,7 +1025,7 @@ unless marked independent.
     project's token, `/metrics` 401 with a project token.
 
 **Step 8**
-- **S7a A3 pin.** Files: `internal/app/service_api.go`,
+- **S7a A3 pin.** Files: `internal/execplane/service_api.go`,
   `internal/runlifecycle/recovery.go`, `pkg/serving/manager.go`. Check:
   pinned-run e2e (deploy → new successful run → Restart → same `run_id`);
   `on_success.deploy` keeps the stored YAML byte-identical. A5 landed in

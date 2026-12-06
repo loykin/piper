@@ -51,11 +51,13 @@ func newServerCmd(loader *cliconfig.Loader, factory PiperFactory) *cobra.Command
 	return cmd
 }
 
-// runHomeMode serves the user-facing Home API on server.http_addr and the
-// Local Member's workload listener on runtime.workload_addr (piper.Serve
-// starts both). When tunnel_addr is set it
-// also accepts enrolled Member connections and routes each project's requests
-// to the owner Member chosen when the project was created.
+// runHomeMode serves the user-facing Home API on server.http_addr and, when
+// runtime.type is set, the Local Member's workload listener on
+// runtime.workload_addr (piper.Serve starts both). When tunnel_addr is set
+// it also accepts enrolled Member connections and routes each project's
+// requests to the owner Member chosen when the project was created. A Home
+// without a runtime has no Local Member: every project names a remote
+// owner (docs/design/control-execution-split.md §4).
 func runHomeMode(root cliconfig.RootConfig, p *piper.Piper) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -64,10 +66,15 @@ func runHomeMode(root cliconfig.RootConfig, p *piper.Piper) error {
 	if homeID == "" {
 		homeID = project.LocalHomeID
 	}
+	hasLocal := root.Runtime.Type != ""
 	memberIDs := make([]string, 0, len(root.Home.Members)+1)
-	memberIDs = append(memberIDs, project.LocalMemberID)
+	if hasLocal {
+		memberIDs = append(memberIDs, project.LocalMemberID)
+	}
+	remote := make(map[string]bool, len(root.Home.Members))
 	for memberID := range root.Home.Members {
 		memberIDs = append(memberIDs, memberID)
+		remote[memberID] = true
 	}
 	if err := p.SyncFederationMembers(ctx, homeID, memberIDs); err != nil {
 		return fmt.Errorf("sync federation members: %w", err)
@@ -108,16 +115,7 @@ func runHomeMode(root cliconfig.RootConfig, p *piper.Piper) error {
 	// The Local Member is reached through the in-process transport; the
 	// tunnel adds the remote Members. One routing rule covers both.
 	opt.RemoteMember = tunnelServer.Client
-	opt.ProjectOwner = func(_, requested string) (string, error) {
-		memberID := requested
-		if memberID == "" || memberID == project.LocalMemberID {
-			return project.LocalMemberID, nil
-		}
-		if _, ok := root.Home.Members[memberID]; !ok {
-			return "", fmt.Errorf("unknown Owner Member %q", memberID)
-		}
-		return memberID, nil
-	}
+	opt.ProjectOwner = piper.DefaultProjectOwner(hasLocal, remote)
 
 	errCh := make(chan error, 2)
 	go func() {

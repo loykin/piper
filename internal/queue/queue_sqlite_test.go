@@ -2,6 +2,7 @@ package queue
 
 import (
 	"context"
+	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 	"time"
 
@@ -19,9 +20,9 @@ import (
 // (transitionTaskLocked, finalizeRunLocked) depends on, not just the
 // hand-rolled memoryRunRepo/memoryStepRepo fakes used elsewhere in this
 // package's tests.
-func newSQLiteQueueFixture(t *testing.T, runID string) (*Queue, *store.ExecutionRepos) {
+func newSQLiteQueueFixture(t *testing.T, runID string) (*Queue, *execstore.Repos) {
 	t.Helper()
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}

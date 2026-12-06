@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/store/execstore"
 	"github.com/loykin/piper/pkg/pipeline/run"
 	"github.com/loykin/piper/pkg/statsstore"
 )
@@ -43,7 +44,7 @@ func seedMetric(t *testing.T, ms statsstore.MetricBackend, projectID, runID, ste
 }
 
 func TestList_MetricSort_Desc(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -81,7 +82,7 @@ func TestList_MetricSort_Desc(t *testing.T) {
 }
 
 func TestList_MetricSort_Asc(t *testing.T) {
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -115,7 +116,7 @@ func TestList_MetricSort_Asc(t *testing.T) {
 
 func TestList_MetricSort_NullsLast(t *testing.T) {
 	// run-c has no metric — should appear last even in desc order
-	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

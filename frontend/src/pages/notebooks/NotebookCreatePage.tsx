@@ -2,7 +2,7 @@ import { DataBodyTemplate, PageTopBar } from '@loykin/designkit'
 import { NotebookLaunchForm, type NotebookRuntime } from '@/features/notebooks/components/NotebookLaunchForm'
 import { useCreateNotebook, useNotebookVolumes } from '@/features/notebooks/hooks'
 import { useProjectId } from '@/features/projects/context'
-import { useSystemSettings } from '@/features/system/hooks'
+import { useProjectSystemSettings } from '@/features/system/hooks'
 import { errorMessage } from '@/lib/format'
 import { useNavigate, useSearchParams } from '@/lib/router'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
@@ -25,7 +25,7 @@ export default function NotebookCreatePage() {
 
   // This Piper installation owns exactly one runtime (baremetal, docker, or
   // k8s) for direct in-process execution — the notebook always launches on it.
-  const { data: systemSettings } = useSystemSettings()
+  const { data: systemSettings } = useProjectSystemSettings()
   const runtime = (systemSettings?.runtime?.type as NotebookRuntime | undefined) || 'baremetal'
 
   async function handleSubmit(yaml: string, volumeId?: string) {

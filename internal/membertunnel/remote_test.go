@@ -52,7 +52,7 @@ func TestRemoteHTTPBackpressureDoesNotBlockOrDropFrames(t *testing.T) {
 }
 
 func TestMemberHTTPBackpressureDoesNotBlockOrDropFrames(t *testing.T) {
-	c := NewClient(Config{}, &fakeMember{})
+	c := NewClient(Config{}, &fakeMember{}, nil)
 	q := newHTTPFrameQueue()
 	q.push(&agentpb.MemberHTTPStreamData{StreamId: "slow", Data: []byte("first")})
 	c.httpIn["slow"] = q

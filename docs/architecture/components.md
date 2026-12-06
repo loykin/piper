@@ -28,8 +28,13 @@ HTTP API and server composition.
   `internal/objectkey` (`internal/app/uploads.go`, `pkg/upload`);
   the default project row it creates (`internal/app/piper.go:659`, `:1063`).
 - **Interfaces**: two listeners. The control listener (`server.http_addr`,
-  `App.Handler`): REST under `/api` ([contract-rest](#contract-rest)),
-  `/events` SSE, `/mcp`, the UI, `/health` and `/metrics` (process registry).
+  `App.Handler`): REST under `/api` ([contract-rest](#contract-rest)), the
+  UI, `/health` and `/metrics` (process registry). Its router registers only
+  control-plane routes (plus the run API over the typed Member RPC until
+  S6d, and the system settings and credentials until S6e); every other
+  `/api/projects/{p}/…` and `/projects/{p}/…` path, the project event
+  stream and `/mcp` included, is relayed to the owning Member by the
+  NoRoute handler ([federation](#federation)).
   The workload listener (`runtime.workload_addr`, `App.WorkloadHandler`,
   served by `ServeWorkload`): only `/store` ([contract-store](#contract-store);
   docker and k8s), `/metrics` (with the run/queue collector) and `/health`.
@@ -255,14 +260,19 @@ Home/Member federation: one Home operates several installations, each
 driving its own single runtime
 ([ADR 0006](../decisions/0006-federate-installations-for-several-runtimes.md)).
 - **Does**: on the Home, routes every project-scoped request to the
-  project's owning Member (the in-process Local Member, or a remote Member
-  over the tunnel), signs a delegation for each call, accepts Member
-  enrollment and keeps the Member directory and audit trail. On a remote
-  Member, verifies each delegation and serves relayed requests and run RPCs
+  project's owning Member through a Member transport — the in-process
+  transport (`membertunnel.InProcess`) for the Local Member, the gRPC
+  tunnel for a remote Member — signing a delegation for each call; local
+  and remote differ only in transport and signing key (a per-process random
+  key, or the enrollment token). Checks the MCP Origin/Host policy at its
+  edge before relaying `…/mcp`. Accepts Member enrollment and keeps the
+  Member directory and audit trail. On every Member, local or remote, the
+  Member endpoint (`membertunnel.Endpoint`) verifies each delegation before
+  anything runs, and the Member serves relayed requests and run RPCs
   against its own database, runtime and store, and serves its own workload
   listener (`/store`, `/metrics`, `/health`; `App.ServeWorkload`) on
-  `runtime.workload_addr` for its own workloads. A Member has no control
-  listener and rejects `server.http_addr`.
+  `runtime.workload_addr` for its own workloads. A remote Member has no
+  control listener and rejects `server.http_addr`.
 - **Owns**: on the Home (control plane), `federation_members`,
   `federation_audit_events` and `project_directory.owner_member_id`,
   written once at create (`pkg/federation` `Service.CreateProject`) and
@@ -277,15 +287,21 @@ driving its own single runtime
   [contract-member-tunnel](#contract-member-tunnel);
   `/api/system/federation/{members,audit-events}`; config `deployment.*`,
   `home.*`; a Member's workload listener ([contract-store](#contract-store)).
-- **Must not**: read or write a Member's repositories from the Home; let a
-  project route fall through to the Home's local handlers for a remotely
-  owned project (relay groups fail closed); dispatch a workload across
+- **Must not**: read or write a Member's repositories, or mount a Member
+  handler, on the Home — for the Local Member too (the Home reaches it
+  only through the in-process transport and the endpoint; a project path
+  the Home does not serve is relayed, so a new Member route can only be
+  served by the owner); read the Home's users or directory on a Member
+  (actor names are resolved by the UI); dispatch a workload across
   installations ([ADR 0001](../decisions/0001-one-runtime-per-installation.md));
   hold domain rules (the relayed handlers decide).
-- **Code**: `pkg/federation`, `internal/membertunnel`, `internal/memberclient`,
-  `internal/projectclient`, `internal/app/memberclient_local.go`,
-  `internal/app/member_project.go`, the relay middleware in
-  `internal/app/serve.go`, `proto/member.proto`, `cmd/piper/commands/server.go`
+- **Code**: `pkg/federation`, `internal/membertunnel` (`endpoint.go`,
+  `inprocess.go`, the tunnel `client.go` / `server.go` / `remote.go`),
+  `internal/memberclient`, `internal/projectclient`,
+  `internal/app/memberclient_local.go` (the Member implementation behind
+  the endpoint), `internal/app/member_project.go`, the NoRoute relay
+  (`relayProject`) in `internal/app/serve.go`, `proto/member.proto`,
+  `cmd/piper/commands/server.go`
   (home and member modes). `internal/tunnelproxy` is shared with the
   notebook, serving and viewer proxies; the streaming relay follows
   [contract-workload-proxy](#contract-workload-proxy).
@@ -356,9 +372,9 @@ there.
 | <a id="contract-db"></a>contract-db | DB schema and migrations | [store](#store) → every repository caller | `internal/store/migrations/{control,execution}/{sqlite,postgres}`, one baseline per set with its own goose version table; no cross-plane FK; FK rules in [deletion](../playbooks/backend/deletion.md); no data migration before release: [ADR 0008](../decisions/0008-no-pre-release-compatibility.md) |
 | <a id="contract-runtime-driver"></a>contract-runtime-driver | Pipeline / notebook / serving driver interfaces and result reporting | managers, queue → k8s / docker / baremetal drivers | [runtime-drivers](../playbooks/backend/runtime-drivers.md); [ADR 0001](../decisions/0001-one-runtime-per-installation.md); [execution model](execution-model.md) |
 | <a id="contract-mcp"></a>contract-mcp | MCP tools and resources for notebook execution | MCP clients → `pkg/notebook/execution/mcp` | [ADR 0004](../decisions/0004-notebook-execution-is-mcp-only.md), [notebooks#access](../playbooks/backend/notebooks.md#access) |
-| <a id="contract-events"></a>contract-events | In-process event bus | queue, managers, `internal/app` → alerting, `/events` SSE | `internal/event` (no playbook yet) |
-| <a id="contract-member-rpc"></a>contract-member-rpc | Typed run-domain calls (`memberclient.Client`), `CreateProject` (idempotent: the owner creates its own `projects` row before the Home writes the directory entry; an unreachable Member fails it and the Home answers 503), `DeleteProject` (the whole project delete on the owning Member, including its own `projects` row; an unreachable Member fails it and the Home answers 503), and the per-call delegation signature (`SignDelegation` / `VerifyDelegation`) | Home: `pkg/pipeline/run` handler and the project `BeforeCreate` / `BeforeDelete` hooks (`internal/app/serve.go`) through `memberclient.RoutingClient` → Member: `localMemberClient` (in-process or behind the tunnel dispatch) | `internal/memberclient` (`client.go`, `dto.go`, `auth.go`); [design/federation.md#trust-model](../design/federation.md#trust-model); home: [federation](#federation) |
-| <a id="contract-member-project-relay"></a>contract-member-project-relay | Project API relay: buffered (`projectclient.Client.DoProjectRequest`, request ≤ 1 MiB, `Idempotency-Key` recorded in `project_mutations`) and streaming (`projectclient.StreamClient.ServeProjectHTTP`, uploads ≤ 4 GiB, browser proxies) | Home: `relayRemoteProject`, `relayRemoteProjectHTTP` (`internal/app/serve.go`) → Member: `newMemberProjectRouter` (`internal/app/member_project.go`) | `internal/projectclient`; [design/federation.md#routing](../design/federation.md#routing); home: [federation](#federation) |
+| <a id="contract-events"></a>contract-events | In-process event bus of one execution plane | queue, managers, `internal/app` → alerting, and the project event stream `GET /projects/{p}/events` on the Member router (SSE, that project's events only; the Home relays `GET /api/projects/{p}/events` to the owner over the HTTP stream). Infra events have no HTTP consumer | `internal/event` (no playbook yet) |
+| <a id="contract-member-rpc"></a>contract-member-rpc | Typed run-domain calls (`memberclient.Client`), `CreateProject` (idempotent: the owner creates its own `projects` row before the Home writes the directory entry; an unreachable Member fails it and the Home answers 503), `DeleteProject` (the whole project delete on the owning Member, including its own `projects` row; an unreachable Member fails it and the Home answers 503), and the per-call delegation signature (`SignDelegation` / `VerifyDelegation`) | Home: `pkg/pipeline/run` handler and the project `BeforeCreate` / `BeforeDelete` hooks (`internal/app/serve.go`) through `memberclient.RoutingClient` and a Member transport (`membertunnel.InProcess` for the Local Member, the tunnel for a remote one; both sign every call) → Member: `membertunnel.Endpoint` verifies, then `localMemberClient` | `internal/memberclient` (`client.go`, `dto.go`, `auth.go`), `internal/membertunnel`; [design/federation.md#trust-model](../design/federation.md#trust-model); home: [federation](#federation) |
+| <a id="contract-member-project-relay"></a>contract-member-project-relay | Project API relay: buffered (`projectclient.Client.DoProjectRequest`, request ≤ 1 MiB, `Idempotency-Key` recorded in `project_mutations`) and streaming (`projectclient.StreamClient.ServeProjectHTTP`, uploads ≤ 4 GiB, browser proxies) | Home: the NoRoute handler `relayProject` (`internal/app/serve.go`) for every project path the Home does not serve, for Local and remote owners alike; uploads, `/events` and the browser proxies stream, the rest is buffered until S6d → Member: `membertunnel.Endpoint` (verifies the delegation, and for a stream its method, path and query), then `newMemberProjectRouter` (`internal/app/member_project.go`) | `internal/projectclient`; [design/federation.md#routing](../design/federation.md#routing); home: [federation](#federation) |
 | <a id="contract-member-tunnel"></a>contract-member-tunnel | gRPC stream `MemberTunnelService.Connect`: enrollment frame, RPC command/response frames, HTTP stream open/data frames | Member: `membertunnel.Client` ↔ Home: `membertunnel.Server` | [`proto/member.proto`](../../proto/member.proto); [design/federation.md#trust-model](../design/federation.md#trust-model); home: [federation](#federation) |
 | <a id="contract-workload-proxy"></a>contract-workload-proxy | What a browser request forwarded out of Piper carries: Piper's credentials (auth cookies, `Authorization`) are removed by `tunnelproxy.StripPiperCredentials`, everything else is kept | notebook, serving and viewer proxies (`tunnelproxy.ServeReverseProxy`) and the streaming relay (`tunnelproxy.ServeHTTP`) → workload / Member | `internal/tunnelproxy`; [api-conventions#proxies-to-workloads-and-members](../playbooks/backend/api-conventions.md#proxies-to-workloads-and-members) |
 

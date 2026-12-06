@@ -16,13 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/grpc"
-
-	"github.com/loykin/piper/internal/agentpb"
-	"github.com/loykin/piper/internal/memberclient"
-	"github.com/loykin/piper/internal/membertunnel"
 	"github.com/loykin/piper/internal/objectkey"
-	"github.com/loykin/piper/internal/projectclient"
 	"github.com/loykin/piper/pkg/pipeline/run"
 	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/storage"
@@ -98,38 +92,9 @@ func TestE2E_HomeWithDockerMemberWorkloadListener(t *testing.T) {
 	if err := homeP.control.Directory.Create(context.Background(), &project.Project{ID: projectID, Name: projectID, OwnerMemberID: "member-1"}); err != nil {
 		t.Fatal(err)
 	}
-	tunnelSrv := membertunnel.NewServer(membertunnel.ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"}})
-	lis, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	grpcServer := grpc.NewServer()
-	agentpb.RegisterMemberTunnelServiceServer(grpcServer, tunnelSrv)
-	go func() { _ = grpcServer.Serve(lis) }()
-	t.Cleanup(grpcServer.Stop)
-	local := NewLocalMemberClient(memberP)
-	tunnel := membertunnel.NewClient(membertunnel.Config{
-		HomeURL: "http://" + lis.Addr().String(), HomeID: "home-1", MemberID: "member-1", Token: "secret",
-	}, local, local)
-	go func() { _ = tunnel.Run(ctx) }()
-
-	var remoteMember memberclient.Client
-	var remoteProject projectclient.Client
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) && remoteProject == nil {
-		if c, ok := tunnelSrv.Client("member-1"); ok {
-			if pc, ok := c.(projectclient.Client); ok {
-				remoteMember, remoteProject = c, pc
-			}
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if remoteProject == nil {
-		t.Fatal("member never enrolled with the home tunnel")
-	}
-	router := homeP.newRouterWithFederation(nil, remoteMember, remoteProject, func(id string) project.ProjectRef {
-		return project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: id}
-	}, nil, "")
+	tunnel := startTunnelHome(t, map[string]string{"member-1": "secret"})
+	tunnel.enroll(t, memberP, "member-1", "secret")
+	router := tunnel.homeRouter(t, homeP)
 
 	pipelineYAML := `apiVersion: piper/v1
 kind: Pipeline
@@ -176,7 +141,7 @@ spec:
 	}
 
 	var status string
-	deadline = time.Now().Add(3 * time.Minute)
+	deadline := time.Now().Add(3 * time.Minute)
 	for time.Now().Before(deadline) {
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/runs/"+submitted.RunID, nil))

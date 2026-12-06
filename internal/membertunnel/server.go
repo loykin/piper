@@ -11,7 +11,6 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/loykin/piper/internal/agentpb"
-	"github.com/loykin/piper/internal/memberclient"
 )
 
 // ServerConfig configures the Home-side tunnel server.
@@ -27,8 +26,8 @@ type ServerConfig struct {
 }
 
 // Server is the Home-side MemberTunnelService implementation: it accepts
-// enrollment from remote Members and exposes a memberclient.Client per
-// enrolled Member via Client.
+// enrollment from remote Members and exposes a Transport per enrolled
+// Member via Client.
 type Server struct {
 	agentpb.UnimplementedMemberTunnelServiceServer
 	cfg ServerConfig
@@ -43,13 +42,15 @@ func NewServer(cfg ServerConfig) *Server {
 	return &Server{cfg: cfg, members: make(map[string]*remoteMemberClient)}
 }
 
-// Client returns the memberclient.Client for an enrolled, currently
-// connected Member.
-func (s *Server) Client(memberID string) (memberclient.Client, bool) {
+// Client returns the transport of an enrolled, currently connected Member.
+func (s *Server) Client(memberID string) (Transport, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	c, ok := s.members[memberID]
-	return c, ok
+	if !ok {
+		return nil, false
+	}
+	return c, true
 }
 
 // Connect implements agentpb.MemberTunnelServiceServer. The first frame

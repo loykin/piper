@@ -459,7 +459,7 @@ func (d *cleanupTestNotebookDriver) ValidateSpec(notebook.Notebook) error { retu
 func TestBundledProjectCreateAndDeleteWriteBothPlanes(t *testing.T) {
 	ctx := context.Background()
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
-	router := p.newRouter(nil)
+	router := p.newRouter(nil, homeRouting{})
 
 	if rec := postProject(router, "both-planes", ""); rec.Code != http.StatusCreated {
 		t.Fatalf("POST status = %d: %s", rec.Code, rec.Body.String())

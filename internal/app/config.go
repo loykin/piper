@@ -168,7 +168,10 @@ type MCPConfig struct {
 	// Phase 2 tools call straight into that Service.
 	Enabled bool `yaml:"enabled" mapstructure:"enabled"`
 	// AllowedOrigins is the DNS-rebinding-defense Origin allowlist (design
-	// doc §8.1). A request with no Origin header (the common case for a
+	// doc §8.1). The Home checks it, and AllowedHosts, at its edge on every
+	// relayed …/mcp request, against the request the client sent
+	// (docs/design/control-execution-split.md §7); the Member's MCP handler
+	// does not. A request with no Origin header (the common case for a
 	// non-browser MCP client) always passes regardless of this list; a
 	// request that does carry an Origin header must match one of these
 	// exactly. Required non-empty when Enabled is true (Validate below) —

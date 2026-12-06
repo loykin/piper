@@ -44,7 +44,8 @@ func callVoidMethod[Req any](ctx context.Context, payload []byte, fn func(contex
 }
 
 // dispatch routes one MemberRPCCommand to the corresponding memberclient.Client
-// method on the Member's own local implementation (its NewLocalMemberClient).
+// method on the Member's own implementation. Only Endpoint.Call reaches it,
+// after the call's delegation has been verified.
 func dispatch(ctx context.Context, member memberclient.Client, method string, payload []byte, projectClients ...projectclient.Client) ([]byte, error) {
 	switch method {
 	case MethodSubmitRun:

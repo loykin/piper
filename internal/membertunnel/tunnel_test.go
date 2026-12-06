@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -69,7 +70,7 @@ func TestTunnelEndToEndSubmitRun(t *testing.T) {
 			return memberclient.SubmitRunResponse{RunID: "run-" + ref.ProjectID + "-" + req.Experiment}, nil
 		},
 	}
-	cli := NewClient(Config{HomeURL: "http://" + addr, HomeID: "home-1", MemberID: "member-1", Token: "secret"}, member)
+	cli := NewClient(Config{HomeURL: "http://" + addr, HomeID: "home-1", MemberID: "member-1", Token: "secret"}, member, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { _ = cli.Run(ctx) }()
@@ -247,7 +248,7 @@ func TestTunnelEndToEndProjectHTTPStream(t *testing.T) {
 func TestTunnelRejectsBadToken(t *testing.T) {
 	srv, addr := startTestServer(t, ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"}})
 
-	cli := NewClient(Config{HomeURL: "http://" + addr, HomeID: "home-1", MemberID: "member-1", Token: "wrong"}, &fakeMember{})
+	cli := NewClient(Config{HomeURL: "http://" + addr, HomeID: "home-1", MemberID: "member-1", Token: "wrong"}, &fakeMember{}, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if err := cli.connectAndServe(ctx); err == nil {
@@ -263,7 +264,7 @@ func TestTunnelRejectsBadToken(t *testing.T) {
 func TestTunnelRejectsWrongHomeID(t *testing.T) {
 	srv, addr := startTestServer(t, ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"}})
 
-	cli := NewClient(Config{HomeURL: "http://" + addr, HomeID: "home-2", MemberID: "member-1", Token: "secret"}, &fakeMember{})
+	cli := NewClient(Config{HomeURL: "http://" + addr, HomeID: "home-2", MemberID: "member-1", Token: "secret"}, &fakeMember{}, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if err := cli.connectAndServe(ctx); err == nil {
@@ -272,4 +273,68 @@ func TestTunnelRejectsWrongHomeID(t *testing.T) {
 	if _, ok := srv.Client("member-1"); ok {
 		t.Fatal("member should not be registered after rejected enrollment")
 	}
+}
+
+// signalWriter is an http.ResponseWriter that reports its first body write.
+type signalWriter struct {
+	header http.Header
+	wrote  chan struct{}
+	once   sync.Once
+}
+
+func (w *signalWriter) Header() http.Header { return w.header }
+func (w *signalWriter) WriteHeader(int)     {}
+func (w *signalWriter) Flush()              {}
+func (w *signalWriter) Write(p []byte) (int, error) {
+	w.once.Do(func() { close(w.wrote) })
+	return len(p), nil
+}
+
+// TestTunnelHTTPStreamEndsTheMemberRequestWithTheHomeRequest: a long-lived
+// response (an event stream) is streamed to the Home as it is written, and
+// when the Home's request ends the Member's request context ends too, so
+// the Member's handler does not outlive its client.
+func TestTunnelHTTPStreamEndsTheMemberRequestWithTheHomeRequest(t *testing.T) {
+	srv, addr := startTestServer(t, ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"}})
+	memberDone := make(chan struct{})
+	projectMember := &fakeProjectClient{streamFn: func(_ context.Context, _ memberclient.AuthContext, _ project.ProjectRef, w http.ResponseWriter, req *http.Request) error {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("data: first\n\n"))
+		w.(http.Flusher).Flush()
+		<-req.Context().Done()
+		close(memberDone)
+		return nil
+	}}
+	cli := NewClient(Config{HomeURL: "http://" + addr, HomeID: "home-1", MemberID: "member-1", Token: "secret"}, &fakeMember{}, projectMember)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = cli.Run(ctx) }()
+	var remote Transport
+	if !waitUntilTunnel(2*time.Second, func() bool {
+		var ok bool
+		remote, ok = srv.Client("member-1")
+		return ok
+	}) {
+		t.Fatal("member never enrolled")
+	}
+
+	requestCtx, endRequest := context.WithCancel(ctx)
+	w := &signalWriter{header: make(http.Header), wrote: make(chan struct{})}
+	served := make(chan error, 1)
+	go func() {
+		served <- remote.ServeProjectHTTP(requestCtx, memberclient.AuthContext{Role: security.ProjectRoleViewer}, project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: "project-1"}, w, httptest.NewRequest(http.MethodGet, "/projects/project-1/events", nil))
+	}()
+	select {
+	case <-w.wrote:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the first event never reached the Home: the stream is buffered")
+	}
+	endRequest()
+	select {
+	case <-memberDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the Member's request outlived the Home's")
+	}
+	<-served
 }

@@ -9,6 +9,7 @@ import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { MutationErrors } from '@/shared/components/MutationErrors'
 import { hasMutationError } from '@/shared/mutationErrors'
 import { useConfirmAction } from '@/shared/hooks/useConfirmAction'
+import { actorDisplayName } from '../actors'
 
 function date(value?: string) {
   return value ? fmtDate(value) : '—'
@@ -29,12 +30,9 @@ export function ExecutionDetailPanel({ id, canAdmin, canCancel, actorNames }: {
   const query = useExecution(id)
   const execution = query.data
   if (!execution) return <PanelPlaceholder query={query} noun="execution" />
-  // Prefer the server-resolved username (works regardless of the viewer's
-  // own privileges) and fall back to the project-member map, then the raw ID.
-  const actorName = (id?: string, username?: string) => username || (id ? actorNames.get(id) ?? id : '—')
-  const requestedBy = actorName(execution.requested_by, execution.requested_by_username)
-  const approvedBy = actorName(execution.approved_by, execution.approved_by_username)
-  const deniedBy = actorName(execution.denied_by, execution.denied_by_username)
+  const requestedBy = actorDisplayName(actorNames, execution.requested_by)
+  const approvedBy = actorDisplayName(actorNames, execution.approved_by)
+  const deniedBy = actorDisplayName(actorNames, execution.denied_by)
   const awaiting = execution.status === 'awaiting_approval'
   const active = ['queued', 'running'].includes(execution.status)
 

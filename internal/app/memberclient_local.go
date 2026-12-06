@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/memberclient"
+	"github.com/loykin/piper/internal/membertunnel"
 	"github.com/loykin/piper/internal/projectclient"
 	"github.com/loykin/piper/internal/runlifecycle"
 	"github.com/loykin/piper/pkg/pipeline/run"
@@ -24,35 +25,48 @@ import (
 	"github.com/loykin/piper/pkg/statsstore"
 )
 
-// localMemberClient implements memberclient.Client for the single-install
-// case: Home calls its one Local Member in-process (docs/design/federation.md). It is a
-// thin translation layer over *Piper's runs Manager (internal/runlifecycle) —
-// pinning project context and unpacking wire DTOs, not duplicating run
-// business logic (including SubmitRun's idempotency bookkeeping, which lives
-// in Manager.SubmitRun, not here).
+// localMemberClient is this process's execution plane as a Member: the
+// typed run RPCs (memberclient.Client) and the project relay
+// (projectclient.Client, StreamClient) over its own repositories and its
+// Member project router. It is a thin translation layer over the runs
+// Manager (internal/runlifecycle) — pinning project context and unpacking
+// wire DTOs, not duplicating run business logic.
+//
+// Only a membertunnel.Endpoint calls it, after verifying the call's signed
+// delegation: through the in-process transport for the Home's Local Member
+// (localTransport) and through the gRPC tunnel in member mode
+// (RunMemberTunnel). The Home never calls it directly
+// (docs/design/control-execution-split.md §1).
 type localMemberClient struct {
 	p              *App
 	projectHandler http.Handler
 }
 
-type LocalMemberClient interface {
-	memberclient.Client
-	projectclient.Client
+func (p *App) newLocalMember() *localMemberClient {
+	return &localMemberClient{p: p, projectHandler: p.newMemberProjectRouter()}
 }
 
-// NewLocalMemberClient wraps p to satisfy memberclient.Client in-process.
-func NewLocalMemberClient(p *App) LocalMemberClient {
-	client := &localMemberClient{p: p}
-	client.projectHandler = p.newMemberProjectRouter()
-	return client
+// localTransport returns the in-process transport to this process's Local
+// Member, for a Home whose id is homeID. Each transport signs with its own
+// random key.
+func (p *App) localTransport(homeID string) *membertunnel.InProcess {
+	member := p.newLocalMember()
+	return membertunnel.NewInProcess(homeID, member, member)
 }
 
-// withProjectContext pins ctx's project.Context to exactly what Home
-// resolved (ref/auth), rather than trusting whatever project.Context the
-// incoming ctx already happens to carry — Member acts on what it was
-// explicitly handed, matching the rule that a Member validates the
-// authorization context it is handed (docs/design/federation.md#trust-model) even though, for the in-process Local
-// Member, Home and Member share the same request lifecycle.
+// RunMemberTunnel serves this execution plane as Member cfg.MemberID over
+// the outbound gRPC tunnel to its Home until ctx ends, reconnecting on
+// disconnect. Every call is verified by the Member endpoint against
+// cfg.Token before it reaches the Member.
+func (p *App) RunMemberTunnel(ctx context.Context, cfg membertunnel.Config) error {
+	member := p.newLocalMember()
+	return membertunnel.NewClient(cfg, member, member).Run(ctx)
+}
+
+// withProjectContext pins ctx's project.Context to exactly what the
+// verified delegation carries (ref/auth), rather than trusting whatever
+// project.Context the incoming ctx already happens to carry
+// (docs/design/federation.md#trust-model).
 func withProjectContext(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef) context.Context {
 	return project.WithContext(ctx, project.Context{ID: ref.ProjectID, Role: auth.Role})
 }
@@ -348,7 +362,7 @@ func (l *localMemberClient) DoProjectRequest(ctx context.Context, auth membercli
 			httpReq.Header.Add(name, value)
 		}
 	}
-	projectCtx := project.Context{ID: ref.ProjectID, OwnerMemberID: project.LocalMemberID, Role: auth.Role}
+	projectCtx := project.Context{ID: ref.ProjectID, OwnerMemberID: ref.MemberID, Role: auth.Role}
 	httpCtx := project.WithContext(httpReq.Context(), projectCtx)
 	if auth.ActorID != "" {
 		httpCtx = security.WithIdentity(httpCtx, &security.Identity{ID: auth.ActorID})
@@ -395,7 +409,7 @@ func (l *localMemberClient) ServeProjectHTTP(ctx context.Context, auth membercli
 	if strings.HasPrefix(clone.URL.Path, "/api/projects/") {
 		clone.URL.Path = strings.TrimPrefix(clone.URL.Path, "/api")
 	}
-	projectCtx := project.Context{ID: ref.ProjectID, OwnerMemberID: project.LocalMemberID, Role: auth.Role}
+	projectCtx := project.Context{ID: ref.ProjectID, OwnerMemberID: ref.MemberID, Role: auth.Role}
 	httpCtx := project.WithContext(clone.Context(), projectCtx)
 	if auth.ActorID != "" {
 		httpCtx = security.WithIdentity(httpCtx, &security.Identity{ID: auth.ActorID})

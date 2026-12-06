@@ -51,7 +51,8 @@ The Home's project-delete hook (`WithBeforeDelete` in
 `member.DeleteProject(ctx, adminAuth, ref)` for the project's owner
 ([contract-member-rpc](../../architecture/components.md#contract-member-rpc)).
 For a remote owner the call goes over the tunnel
-(`membertunnel.MethodDeleteProject`); for `member-local` it is in-process.
+(`membertunnel.MethodDeleteProject`); for `member-local` it goes over the
+in-process Member transport, signed and verified the same way.
 If the call fails, including an unreachable Member, the handler answers 503
 and the Home keeps its directory entry, so the delete can be retried. Then
 the handler deletes the Home's directory entry.

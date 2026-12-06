@@ -3,6 +3,9 @@ package membertunnel
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -10,37 +13,236 @@ import (
 	"github.com/loykin/piper/internal/agentpb"
 	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/pkg/project"
+	"github.com/loykin/piper/pkg/security"
 )
 
-func TestMemberRejectsUnsignedAndWrongOwnerCalls(t *testing.T) {
-	client := NewClient(Config{HomeID: "home-1", MemberID: "member-1", Token: "secret"}, &fakeMember{})
-	ref := project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: "project-1"}
-	unsigned, err := encodeCall(memberclient.AuthContext{}, ref, memberclient.SubmitRunRequest{})
+// boundaryTransport is one way into a Member's Endpoint: the tunnel Client
+// (remote Member) or InProcess (Local Member). Both must reject the same
+// forged calls, because both hand every call to the same Endpoint.
+type boundaryTransport struct {
+	name     string
+	homeID   string
+	memberID string
+	key      string
+	call     func(method string, payload []byte) error
+	endpoint *Endpoint
+}
+
+func boundaryTransports(t *testing.T, member memberclient.Client, projectAPI *fakeProjectClient) []boundaryTransport {
+	t.Helper()
+	tunnel := NewClient(Config{HomeID: "home-1", MemberID: "member-1", Token: "secret"}, member, projectAPI)
+	local := NewInProcess("home-1", member, projectAPI)
+	return []boundaryTransport{
+		{
+			name: "tunnel", homeID: "home-1", memberID: "member-1", key: "secret", endpoint: tunnel.endpoint,
+			call: func(method string, payload []byte) error {
+				resp := tunnel.handle(context.Background(), &agentpb.MemberRPCCommand{RequestId: "1", Method: method, Payload: payload})
+				if resp.Error != "" {
+					return errors.New(resp.Error)
+				}
+				return nil
+			},
+		},
+		{
+			name: "in-process", homeID: "home-1", memberID: project.LocalMemberID, key: local.key, endpoint: local.endpoint,
+			call: func(method string, payload []byte) error {
+				_, err := local.roundTrip(context.Background(), method, payload)
+				return err
+			},
+		},
+	}
+}
+
+func signedSubmit(t *testing.T, auth memberclient.AuthContext, ref project.ProjectRef, key string, now time.Time) memberclient.AuthContext {
+	t.Helper()
+	raw, err := json.Marshal(memberclient.SubmitRunRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp := client.handle(context.Background(), &agentpb.MemberRPCCommand{RequestId: "1", Method: MethodSubmitRun, Payload: unsigned})
-	if !strings.Contains(resp.Error, "missing delegated authorization") {
-		t.Fatalf("unsigned call error = %q", resp.Error)
+	signed, err := memberclient.SignDelegation(auth, ref, MethodSubmitRun, raw, key, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return signed
+}
+
+// TestEndpointRejectsForgedCallsOverBothTransports: an unsigned call, a call
+// for another owner, a tampered role, project, operation or payload, an
+// expired delegation and a signature made with another key are all
+// rejected before the Member runs anything, for a remote and for the Local
+// Member alike.
+func TestEndpointRejectsForgedCallsOverBothTransports(t *testing.T) {
+	var reached int
+	member := &fakeMember{submitRunFn: func(context.Context, memberclient.AuthContext, project.ProjectRef, memberclient.SubmitRunRequest) (memberclient.SubmitRunResponse, error) {
+		reached++
+		return memberclient.SubmitRunResponse{RunID: "run-1"}, nil
+	}}
+	for _, tr := range boundaryTransports(t, member, &fakeProjectClient{}) {
+		t.Run(tr.name, func(t *testing.T) {
+			ref := project.ProjectRef{HomeID: tr.homeID, MemberID: tr.memberID, ProjectID: "project-1"}
+			auth := memberclient.AuthContext{ActorID: "user-1", Role: security.ProjectRoleViewer}
+			encode := func(auth memberclient.AuthContext, ref project.ProjectRef, req memberclient.SubmitRunRequest) []byte {
+				payload, err := encodeCall(auth, ref, req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return payload
+			}
+			valid := signedSubmit(t, auth, ref, tr.key, time.Now())
+			reached = 0
+			if err := tr.call(MethodSubmitRun, encode(valid, ref, memberclient.SubmitRunRequest{})); err != nil || reached != 1 {
+				t.Fatalf("valid call: err=%v reached=%d", err, reached)
+			}
+
+			otherOwner := ref
+			otherOwner.MemberID = "member-other"
+			otherHome := ref
+			otherHome.HomeID = "home-other"
+			otherProject := ref
+			otherProject.ProjectID = "project-2"
+			escalated := valid
+			escalated.Role = security.ProjectRoleAdmin
+			otherActor := valid
+			otherActor.ActorID = "user-2"
+			expired := signedSubmit(t, auth, ref, tr.key, time.Now().Add(-2*memberclient.DelegationTTL))
+			foreignKey := signedSubmit(t, auth, ref, "another-key", time.Now())
+			cases := []struct {
+				name, method, want string
+				payload            []byte
+			}{
+				{"unsigned", MethodSubmitRun, "missing delegated authorization", encode(memberclient.AuthContext{}, ref, memberclient.SubmitRunRequest{})},
+				{"another owner", MethodSubmitRun, "owner does not match", encode(valid, otherOwner, memberclient.SubmitRunRequest{})},
+				{"another home", MethodSubmitRun, "owner does not match", encode(valid, otherHome, memberclient.SubmitRunRequest{})},
+				{"another project", MethodSubmitRun, "invalid delegated authorization signature", encode(valid, otherProject, memberclient.SubmitRunRequest{})},
+				{"tampered role", MethodSubmitRun, "invalid delegated authorization signature", encode(escalated, ref, memberclient.SubmitRunRequest{})},
+				{"tampered actor", MethodSubmitRun, "invalid delegated authorization signature", encode(otherActor, ref, memberclient.SubmitRunRequest{})},
+				{"tampered payload", MethodSubmitRun, "payload mismatch", encode(valid, ref, memberclient.SubmitRunRequest{YAML: "x"})},
+				{"another operation", MethodCancelRun, "operation mismatch", encode(valid, ref, memberclient.SubmitRunRequest{})},
+				{"expired", MethodSubmitRun, "expired", encode(expired, ref, memberclient.SubmitRunRequest{})},
+				{"another key", MethodSubmitRun, "invalid delegated authorization signature", encode(foreignKey, ref, memberclient.SubmitRunRequest{})},
+			}
+			for _, tc := range cases {
+				reached = 0
+				err := tr.call(tc.method, tc.payload)
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Errorf("%s: error = %v, want %q", tc.name, err, tc.want)
+				}
+				if reached != 0 {
+					t.Errorf("%s: the Member ran the forged call", tc.name)
+				}
+			}
+		})
+	}
+}
+
+// TestEndpointHTTPStreamIsBoundToTheSignedRequest: a stream delegation
+// opens only the request it was signed for, and only while it is valid.
+func TestEndpointHTTPStreamIsBoundToTheSignedRequest(t *testing.T) {
+	var reached int
+	projectAPI := &fakeProjectClient{streamFn: func(_ context.Context, _ memberclient.AuthContext, _ project.ProjectRef, w http.ResponseWriter, _ *http.Request) error {
+		reached++
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	}}
+	for _, tr := range boundaryTransports(t, &fakeMember{}, projectAPI) {
+		t.Run(tr.name, func(t *testing.T) {
+			ref := project.ProjectRef{HomeID: tr.homeID, MemberID: tr.memberID, ProjectID: "project-1"}
+			auth := memberclient.AuthContext{ActorID: "user-1", Role: security.ProjectRoleMember}
+			signedFor := httptest.NewRequest(http.MethodGet, "/projects/project-1/schedules?limit=1", nil)
+			payload, err := signedHTTPPayload(auth, ref, signedFor, tr.key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tc := range []struct {
+				name   string
+				req    *http.Request
+				status int
+			}{
+				{"signed request", httptest.NewRequest(http.MethodGet, "/projects/project-1/schedules?limit=1", nil), http.StatusNoContent},
+				{"another path", httptest.NewRequest(http.MethodGet, "/projects/project-2/schedules?limit=1", nil), http.StatusForbidden},
+				{"another method", httptest.NewRequest(http.MethodDelete, "/projects/project-1/schedules?limit=1", nil), http.StatusForbidden},
+				{"another query", httptest.NewRequest(http.MethodGet, "/projects/project-1/schedules?limit=2", nil), http.StatusForbidden},
+			} {
+				reached = 0
+				handler, err := tr.endpoint.OpenHTTP(context.Background(), payload)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, tc.req)
+				if rec.Code != tc.status || (tc.status == http.StatusForbidden) != (reached == 0) {
+					t.Errorf("%s: status=%d reached=%d, want %d", tc.name, rec.Code, reached, tc.status)
+				}
+			}
+
+			raw, _ := json.Marshal(httpOpenRequest{Method: http.MethodGet, Path: "/projects/project-1/schedules"})
+			expired, err := memberclient.SignDelegation(auth, ref, MethodProjectHTTP, raw, tr.key, time.Now().Add(-2*memberclient.DelegationTTL))
+			if err != nil {
+				t.Fatal(err)
+			}
+			expiredPayload, _ := encodeCall(expired, ref, httpOpenRequest{Method: http.MethodGet, Path: "/projects/project-1/schedules"})
+			if _, err := tr.endpoint.OpenHTTP(context.Background(), expiredPayload); err == nil || !strings.Contains(err.Error(), "expired") {
+				t.Errorf("expired stream delegation: err = %v", err)
+			}
+			otherProject := ref
+			otherProject.ProjectID = "project-2"
+			forged, _ := encodeCall(mustSignHTTP(t, auth, ref, raw, tr.key), otherProject, httpOpenRequest{Method: http.MethodGet, Path: "/projects/project-1/schedules"})
+			if _, err := tr.endpoint.OpenHTTP(context.Background(), forged); err == nil {
+				t.Error("stream delegation re-bound to another project was accepted")
+			}
+		})
+	}
+}
+
+func mustSignHTTP(t *testing.T, auth memberclient.AuthContext, ref project.ProjectRef, raw []byte, key string) memberclient.AuthContext {
+	t.Helper()
+	signed, err := memberclient.SignDelegation(auth, ref, MethodProjectHTTP, raw, key, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return signed
+}
+
+// TestInProcessDelegatesTheHomeDecision: the Local Member receives the
+// actor and role the Home resolved, and the in-process HTTP stream strips
+// Piper's credentials like the tunnel does.
+func TestInProcessDelegatesTheHomeDecision(t *testing.T) {
+	var got memberclient.AuthContext
+	var gotRef project.ProjectRef
+	member := &fakeMember{submitRunFn: func(_ context.Context, auth memberclient.AuthContext, ref project.ProjectRef, _ memberclient.SubmitRunRequest) (memberclient.SubmitRunResponse, error) {
+		got, gotRef = auth, ref
+		return memberclient.SubmitRunResponse{RunID: "run-1"}, nil
+	}}
+	var header http.Header
+	projectAPI := &fakeProjectClient{streamFn: func(_ context.Context, _ memberclient.AuthContext, _ project.ProjectRef, w http.ResponseWriter, r *http.Request) error {
+		header = r.Header.Clone()
+		w.WriteHeader(http.StatusOK)
+		return nil
+	}}
+	local := NewInProcess("home-1", member, projectAPI)
+	ref := project.ProjectRef{HomeID: "home-1", MemberID: project.LocalMemberID, ProjectID: "project-1"}
+	resp, err := local.SubmitRun(context.Background(), memberclient.AuthContext{ActorID: "user-1", Role: security.ProjectRoleMember}, ref, memberclient.SubmitRunRequest{})
+	if err != nil || resp.RunID != "run-1" {
+		t.Fatalf("SubmitRun = %+v, %v", resp, err)
+	}
+	if got.ActorID != "user-1" || got.Role != security.ProjectRoleMember || got.Signature == "" || gotRef != ref {
+		t.Fatalf("Member saw auth=%+v ref=%+v", got, gotRef)
 	}
 
-	req := memberclient.SubmitRunRequest{}
-	reqPayload, err := json.Marshal(req)
-	if err != nil {
+	req := httptest.NewRequest(http.MethodGet, "/projects/project-1/notebooks/demo/proxy/lab", nil)
+	req.Header.Set("Authorization", "Bearer piper-jwt")
+	rec := httptest.NewRecorder()
+	if err := local.ServeProjectHTTP(context.Background(), memberclient.AuthContext{Role: security.ProjectRoleViewer}, ref, rec, req); err != nil {
 		t.Fatal(err)
 	}
-	auth, err := memberclient.SignDelegation(memberclient.AuthContext{}, ref, MethodSubmitRun, reqPayload, "secret", time.Now())
-	if err != nil {
-		t.Fatal(err)
+	if rec.Code != http.StatusOK || header.Get("Authorization") != "" || req.Header.Get("Authorization") == "" {
+		t.Fatalf("status=%d Member Authorization=%q caller Authorization=%q", rec.Code, header.Get("Authorization"), req.Header.Get("Authorization"))
 	}
-	wrongOwner := ref
-	wrongOwner.MemberID = "member-2"
-	payload, err := encodeCall(auth, wrongOwner, req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp = client.handle(context.Background(), &agentpb.MemberRPCCommand{RequestId: "2", Method: MethodSubmitRun, Payload: payload})
-	if !strings.Contains(resp.Error, "owner does not match") {
-		t.Fatalf("wrong owner error = %q", resp.Error)
+
+	// A ref for another Member is not this transport's to sign for.
+	other := ref
+	other.MemberID = "member-1"
+	if _, err := local.SubmitRun(context.Background(), memberclient.AuthContext{}, other, memberclient.SubmitRunRequest{}); err == nil {
+		t.Fatal("in-process transport delivered a call addressed to another Member")
 	}
 }

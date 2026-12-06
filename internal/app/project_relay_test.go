@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"fmt"
@@ -9,134 +10,360 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/loykin/piper/internal/event"
 	"github.com/loykin/piper/internal/memberclient"
+	"github.com/loykin/piper/internal/membertunnel"
+	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/projectclient"
+	"github.com/loykin/piper/pkg/pipeline/run"
 	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/security"
 	"github.com/loykin/piper/pkg/template"
 )
 
-type streamProjectStub struct{ called bool }
-
-func (*streamProjectStub) DoProjectRequest(context.Context, memberclient.AuthContext, project.ProjectRef, projectclient.Request) (projectclient.Response, error) {
-	return projectclient.Response{}, nil
+// relayOwner is a project owner reached through the Home: the Local Member
+// over the in-process transport, or a remote Member over the real tunnel.
+type relayOwner struct {
+	name   string
+	home   *App
+	member *App // the owner's execution plane
+	router *gin.Engine
 }
 
-type projectRequestStub struct {
-	called bool
-	path   string
-}
+// relayOwners builds one Home per transport and creates projectID on its
+// owner through POST /api/projects.
+func relayOwners(t *testing.T, projectID string) []relayOwner {
+	t.Helper()
+	local := newTestPiper(t, Config{OutputDir: t.TempDir()})
+	localRouter := local.newRouter(nil, homeRouting{}).(*gin.Engine)
 
-func (s *projectRequestStub) DoProjectRequest(_ context.Context, _ memberclient.AuthContext, _ project.ProjectRef, req projectclient.Request) (projectclient.Response, error) {
-	s.called = true
-	s.path = req.Path
-	return projectclient.Response{Status: http.StatusTeapot, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: []byte(`{"remote":true}`)}, nil
-}
+	home := newTestPiper(t, Config{OutputDir: t.TempDir()})
+	member := newTestPiper(t, Config{OutputDir: t.TempDir(), ExecutionOnly: true})
+	tunnel := startTunnelHome(t, map[string]string{"member-1": "secret"})
+	tunnel.enroll(t, member, "member-1", "secret")
+	remoteRouter := tunnel.homeRouter(t, home)
 
-func (s *streamProjectStub) ServeProjectHTTP(_ context.Context, auth memberclient.AuthContext, ref project.ProjectRef, w http.ResponseWriter, req *http.Request) error {
-	s.called = true
-	if auth.Role != security.ProjectRoleAdmin || ref.MemberID != "member-1" || req.URL.Path != "/projects/project-1/notebooks/demo/proxy/api" {
-		return fmt.Errorf("unexpected stream auth=%+v ref=%+v path=%q", auth, ref, req.URL.Path)
+	owners := []relayOwner{
+		{name: "in-process Local Member", home: local, member: local, router: localRouter},
+		{name: "remote Member over the tunnel", home: home, member: member, router: remoteRouter},
 	}
+	for i, owner := range []string{project.LocalMemberID, "member-1"} {
+		if rec := postProject(owners[i].router, projectID, owner); rec.Code != http.StatusCreated {
+			t.Fatalf("%s: POST /projects status = %d: %s", owners[i].name, rec.Code, rec.Body.String())
+		}
+	}
+	return owners
+}
+
+// The owner's project API is reached through the Home for a Local and a
+// remote owner alike: a mutation lands in the owner's repository, a retry
+// with the same Idempotency-Key replays the first answer, and a changed
+// request under that key answers 409.
+func TestProjectAPIRelaysToTheOwnerOverBothTransports(t *testing.T) {
+	const projectID = "project-1"
+	for _, owner := range relayOwners(t, projectID) {
+		t.Run(owner.name, func(t *testing.T) {
+			body := `{"yaml":"apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: member-owned\nspec:\n  steps:\n    - name: hello\n      run:\n        command: [\\\"echo\\\", \\\"hello\\\"]\n"}`
+			post := func(body string) *httptest.ResponseRecorder {
+				req := httptest.NewRequest(http.MethodPost, "/api/projects/"+projectID+"/pipeline-templates", strings.NewReader(body))
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Idempotency-Key", "pipeline-submit-1")
+				rec := httptest.NewRecorder()
+				owner.router.ServeHTTP(rec, req)
+				return rec
+			}
+			rec := post(body)
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("POST status = %d, want 201: %s", rec.Code, rec.Body.String())
+			}
+			if retry := post(body); retry.Code != http.StatusCreated || retry.Body.String() != rec.Body.String() {
+				t.Fatalf("idempotent retry status=%d body=%s, first=%s", retry.Code, retry.Body.String(), rec.Body.String())
+			}
+			if conflict := post(strings.Replace(body, "member-owned", "different", 1)); conflict.Code != http.StatusConflict {
+				t.Fatalf("changed retry status=%d body=%s", conflict.Code, conflict.Body.String())
+			}
+			templates, err := owner.member.repos.PipelineTemplate.List(context.Background(), projectID, template.Filter{})
+			if err != nil || len(templates) != 1 || templates[0].Name != "member-owned" {
+				t.Fatalf("owner templates = %+v, %v; want one member-owned template", templates, err)
+			}
+			if owner.home != owner.member {
+				if homeTemplates, _ := owner.home.repos.PipelineTemplate.List(context.Background(), projectID, template.Filter{}); len(homeTemplates) != 0 {
+					t.Fatalf("template leaked into the Home's execution plane: %+v", homeTemplates)
+				}
+			}
+			listRec := httptest.NewRecorder()
+			owner.router.ServeHTTP(listRec, httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/pipeline-templates", nil))
+			if listRec.Code != http.StatusOK || !strings.Contains(listRec.Body.String(), "member-owned") {
+				t.Fatalf("GET status=%d body=%s", listRec.Code, listRec.Body.String())
+			}
+
+			// A run artifact streams from the owner's store through the
+			// Home's run API (the typed Member RPC's ServeArtifact).
+			ctx := context.Background()
+			if err := owner.member.repos.Run.Create(ctx, &run.Run{ID: "run-1", ProjectID: projectID, PipelineName: "p", Status: run.StatusSuccess, StartedAt: time.Now()}); err != nil {
+				t.Fatal(err)
+			}
+			want := bytes.Repeat([]byte("artifact-"), 100000)
+			if err := owner.member.store.Put(ctx, objectkey.Artifact(projectID, "run-1", "train", "model")+"/w.bin", bytes.NewReader(want), int64(len(want))); err != nil {
+				t.Fatal(err)
+			}
+			artifactRec := httptest.NewRecorder()
+			owner.router.ServeHTTP(artifactRec, httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/runs/run-1/artifacts/train/model/w.bin", nil))
+			if artifactRec.Code != http.StatusOK || !bytes.Equal(artifactRec.Body.Bytes(), want) {
+				t.Fatalf("artifact status=%d bytes=%d, want %d", artifactRec.Code, artifactRec.Body.Len(), len(want))
+			}
+			missingRec := httptest.NewRecorder()
+			owner.router.ServeHTTP(missingRec, httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/runs/no-such-run/artifacts/train/model/w.bin", nil))
+			if missingRec.Code != http.StatusNotFound {
+				t.Fatalf("artifact of an unknown run: status=%d", missingRec.Code)
+			}
+		})
+	}
+}
+
+// TestHomeRelayFailsClosedForANewMemberRoute: a route added only to the
+// Member project router answers from the owner through the Home, for a
+// Local and for a remote owner, with no Home change. A path no Member
+// serves answers 404 from the owner.
+func TestHomeRelayFailsClosedForANewMemberRoute(t *testing.T) {
+	const projectID = "project-1"
+	withFutureRoute := func(p *App) *localMemberClient {
+		router := p.newMemberProjectRouter().(*gin.Engine)
+		router.GET("/projects/:project_id/future-domain/resource", func(c *gin.Context) {
+			projectContext, _ := project.FromContext(c.Request.Context())
+			c.JSON(http.StatusOK, gin.H{"served_by": "owner", "project": projectContext.ID})
+		})
+		return &localMemberClient{p: p, projectHandler: router}
+	}
+
+	local := newTestPiper(t, Config{OutputDir: t.TempDir()})
+	localImpl := withFutureRoute(local)
+	localRouter := local.newRouter(nil, homeRouting{local: membertunnel.NewInProcess(project.LocalHomeID, localImpl, localImpl)})
+
+	home := newTestPiper(t, Config{OutputDir: t.TempDir()})
+	member := newTestPiper(t, Config{OutputDir: t.TempDir(), ExecutionOnly: true})
+	tunnel := startTunnelHome(t, map[string]string{"member-1": "secret"})
+	tunnel.enrollImpl(t, withFutureRoute(member), "member-1", "secret")
+	remoteRouter := tunnel.homeRouter(t, home)
+
+	for _, tc := range []struct {
+		name   string
+		router http.Handler
+		owner  string
+	}{
+		{"in-process Local Member", localRouter, project.LocalMemberID},
+		{"remote Member over the tunnel", remoteRouter, "member-1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if rec := postProject(tc.router, projectID, tc.owner); rec.Code != http.StatusCreated {
+				t.Fatalf("POST /projects status = %d: %s", rec.Code, rec.Body.String())
+			}
+			rec := httptest.NewRecorder()
+			tc.router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/future-domain/resource", nil))
+			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"served_by":"owner"`) || !strings.Contains(rec.Body.String(), projectID) {
+				t.Fatalf("new Member route through the Home: status=%d body=%s", rec.Code, rec.Body.String())
+			}
+			rec = httptest.NewRecorder()
+			tc.router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/no-such-domain", nil))
+			if rec.Code != http.StatusNotFound {
+				t.Fatalf("unknown project path: status=%d body=%s", rec.Code, rec.Body.String())
+			}
+			rec = httptest.NewRecorder()
+			tc.router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/projects/no-such-project/future-domain/resource", nil))
+			if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "project not found") {
+				t.Fatalf("unknown project: status=%d body=%s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
+// TestHomeRegistersOnlyControlPlaneRoutes lists the Home engine's routes
+// against an explicit allowlist: auth and users, the project directory and
+// its members, federation, system settings, health, metrics, the UI. No
+// execution-plane handler is mounted on the Home; every other project path
+// reaches the owner through the relay. The run API is the one exception
+// until S6d moves it to the Member router: on the Home it is the typed
+// Member RPC, not an execution handler. The system settings, storage
+// settings and system credentials move behind the Member boundary in S6e.
+func TestHomeRegistersOnlyControlPlaneRoutes(t *testing.T) {
+	p := newTestPiper(t, Config{
+		OutputDir: t.TempDir(),
+		Auth:      AuthConfig{Factory: builtInAuthFactory},
+	})
+	engine := p.newRouter(nil, homeRouting{homeID: "home-test"}).(*gin.Engine)
+	// Exact paths and whole subtrees (a trailing "/").
+	allowed := []string{
+		"/", "/ui", "/ui/", "/custom/", "/health", "/metrics",
+		"/api/capabilities", "/api/auth/", "/api/bootstrap",
+		"/api/projects", "/api/projects/:project_id", "/api/projects/:project_id/members", "/api/projects/:project_id/members/",
+		"/api/system/users", "/api/system/users/", "/api/system/federation/",
+		// S6e: Member-scoped system routes.
+		"/api/system/settings", "/api/system/storage/", "/api/system/credentials", "/api/system/credentials/",
+		// S6d: the run domain moves to the Member router.
+		"/api/projects/:project_id/runs", "/api/projects/:project_id/runs/", "/api/projects/:project_id/experiments", "/api/projects/:project_id/stats/capabilities",
+	}
+	for _, route := range engine.Routes() {
+		ok := false
+		for _, entry := range allowed {
+			if route.Path == entry || strings.HasSuffix(entry, "/") && strings.HasPrefix(route.Path, entry) {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			t.Errorf("Home registers %s %s, which is not a control-plane route", route.Method, route.Path)
+		}
+	}
+	// The Member project router's own routes are not on the Home.
+	home := map[string]bool{}
+	for _, route := range engine.Routes() {
+		home[route.Method+" "+route.Path] = true
+	}
+	for _, route := range p.newMemberProjectRouter().(*gin.Engine).Routes() {
+		if route.Path == "/projects/:project_id/runs/:id/artifacts/*path" {
+			continue // the Home's run API has the same path until S6d
+		}
+		for _, path := range []string{"/api" + route.Path, route.Path} {
+			if home[route.Method+" "+path] {
+				t.Errorf("Member route %s %s is mounted on the Home", route.Method, path)
+			}
+		}
+	}
+}
+
+// streamStub is a remote Member transport that records which relay a
+// request took.
+type streamStub struct {
+	memberclient.Client
+	streamCalled bool
+	streamPath   string
+	streamAuth   memberclient.AuthContext
+	streamRef    project.ProjectRef
+	doCalled     bool
+	doPath       string
+}
+
+func (s *streamStub) DoProjectRequest(_ context.Context, _ memberclient.AuthContext, _ project.ProjectRef, req projectclient.Request) (projectclient.Response, error) {
+	s.doCalled = true
+	s.doPath = req.Path
+	return projectclient.Response{Status: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: []byte(`{"remote":true}`)}, nil
+}
+
+func (s *streamStub) ServeProjectHTTP(_ context.Context, auth memberclient.AuthContext, ref project.ProjectRef, w http.ResponseWriter, req *http.Request) error {
+	s.streamCalled = true
+	s.streamPath = req.URL.Path
+	s.streamAuth, s.streamRef = auth, ref
 	w.Header().Set("X-Relayed-Member", ref.MemberID)
-	w.WriteHeader(http.StatusAccepted)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte("ok"))
 	return nil
 }
 
-func TestRemoteProjectPipelineAPIWritesOnlyMemberRepository(t *testing.T) {
-	const (
-		projectID = "project-1"
-		memberID  = "member-1"
-	)
+func stubRemoteHome(t *testing.T, stub *streamStub) http.Handler {
+	t.Helper()
 	home := newTestPiper(t, Config{OutputDir: t.TempDir()})
-	member := newTestPiper(t, Config{OutputDir: t.TempDir()})
-	if err := member.CreateProject(context.Background(), projectID); err != nil {
+	if err := home.control.Directory.Create(context.Background(), &project.Project{ID: "project-1", Name: "Remote", OwnerMemberID: "member-1"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := home.control.Directory.Create(context.Background(), &project.Project{
-		ID: projectID, Name: "Remote Project", OwnerMemberID: memberID,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	refFor := func(id string) project.ProjectRef {
-		return project.ProjectRef{HomeID: "home-1", MemberID: memberID, ProjectID: id}
-	}
-	router := home.newRouterWithFederation(nil, nil, NewLocalMemberClient(member), refFor, nil, "")
-	body := `{"yaml":"apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: member-owned\nspec:\n  steps:\n    - name: hello\n      run:\n        command: [\\\"echo\\\", \\\"hello\\\"]\n"}`
-	req := httptest.NewRequest(http.MethodPost, "/api/projects/"+projectID+"/pipeline-templates", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Idempotency-Key", "pipeline-submit-1")
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("POST status = %d, want 201: %s", rec.Code, rec.Body.String())
-	}
-	retryReq := httptest.NewRequest(http.MethodPost, "/api/projects/"+projectID+"/pipeline-templates", strings.NewReader(body))
-	retryReq.Header.Set("Content-Type", "application/json")
-	retryReq.Header.Set("Idempotency-Key", "pipeline-submit-1")
-	retryRec := httptest.NewRecorder()
-	router.ServeHTTP(retryRec, retryReq)
-	if retryRec.Code != http.StatusCreated || retryRec.Body.String() != rec.Body.String() {
-		t.Fatalf("idempotent retry status=%d body=%s, first=%s", retryRec.Code, retryRec.Body.String(), rec.Body.String())
-	}
-	conflictReq := httptest.NewRequest(http.MethodPost, "/api/projects/"+projectID+"/pipeline-templates", strings.NewReader(strings.Replace(body, "member-owned", "different", 1)))
-	conflictReq.Header.Set("Content-Type", "application/json")
-	conflictReq.Header.Set("Idempotency-Key", "pipeline-submit-1")
-	conflictRec := httptest.NewRecorder()
-	router.ServeHTTP(conflictRec, conflictReq)
-	if conflictRec.Code != http.StatusConflict {
-		t.Fatalf("changed retry status=%d body=%s", conflictRec.Code, conflictRec.Body.String())
-	}
+	return home.newRouter(nil, homeRouting{homeID: testHomeID, remote: func(memberID string) (membertunnel.Transport, bool) {
+		return stub, memberID == "member-1"
+	}})
+}
 
-	memberTemplates, err := member.repos.PipelineTemplate.List(context.Background(), projectID, template.Filter{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(memberTemplates) != 1 || memberTemplates[0].Name != "member-owned" {
-		t.Fatalf("member templates = %+v, want one member-owned template", memberTemplates)
-	}
-	homeTemplates, err := home.repos.PipelineTemplate.List(context.Background(), projectID, template.Filter{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(homeTemplates) != 0 {
-		t.Fatalf("template leaked into Home repository: %+v", homeTemplates)
-	}
+// Uploads, events and the browser proxies ride the project HTTP stream;
+// the rest of the JSON API takes the buffered, idempotent relay.
+func TestHomeRelayChoosesTheStreamForUploadsEventsAndProxies(t *testing.T) {
+	const projectID = "project-1"
+	stub := &streamStub{}
+	router := stubRemoteHome(t, stub)
 
-	listReq := httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/pipeline-templates", nil)
-	listRec := httptest.NewRecorder()
-	router.ServeHTTP(listRec, listReq)
-	if listRec.Code != http.StatusOK || !strings.Contains(listRec.Body.String(), "member-owned") {
-		t.Fatalf("GET status=%d body=%s", listRec.Code, listRec.Body.String())
+	uploadBody := &bytes.Buffer{}
+	mw := multipart.NewWriter(uploadBody)
+	_ = mw.WriteField("name", "resnet50")
+	fw, _ := mw.CreateFormFile("files", "weights/model.bin")
+	_, _ = fw.Write([]byte("payload"))
+	_ = mw.Close()
+	uploadReq := httptest.NewRequest(http.MethodPost, "/api/projects/"+projectID+"/uploads", uploadBody)
+	uploadReq.Header.Set("Content-Type", mw.FormDataContentType())
+
+	for _, tc := range []struct {
+		req      *http.Request
+		streamed bool
+	}{
+		{httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/uploads/resnet50/files/model.bin", nil), true},
+		{uploadReq, true},
+		{httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/uploads/resnet50", nil), true},
+		{httptest.NewRequest(http.MethodDelete, "/api/projects/"+projectID+"/uploads/resnet50", nil), true},
+		{httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/events", nil), true},
+		{httptest.NewRequest(http.MethodGet, "/projects/"+projectID+"/notebooks/demo/proxy/api", nil), true},
+		{httptest.NewRequest(http.MethodPost, "/api/projects/"+projectID+"/pipeline-templates", strings.NewReader(`{}`)), false},
+		{httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/schedules", nil), false},
+	} {
+		*stub = streamStub{}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, tc.req)
+		label := tc.req.Method + " " + tc.req.URL.Path
+		if tc.streamed {
+			if !stub.streamCalled || stub.doCalled || stub.streamPath != tc.req.URL.Path || rec.Header().Get("X-Relayed-Member") != "member-1" {
+				t.Errorf("%s: stream=%v do=%v path=%q, want the stream", label, stub.streamCalled, stub.doCalled, stub.streamPath)
+			}
+			if stub.streamAuth.Role != security.ProjectRoleAdmin || stub.streamRef != (project.ProjectRef{HomeID: testHomeID, MemberID: "member-1", ProjectID: projectID}) {
+				t.Errorf("%s: auth=%+v ref=%+v", label, stub.streamAuth, stub.streamRef)
+			}
+			continue
+		}
+		if !stub.doCalled || stub.streamCalled || stub.doPath != strings.TrimPrefix(tc.req.URL.Path, "/api/projects/"+projectID) {
+			t.Errorf("%s: do=%v stream=%v path=%q, want the buffered relay", label, stub.doCalled, stub.streamCalled, stub.doPath)
+		}
 	}
 }
 
-func TestRemoteMemberRouteGroupFailsClosedForNewPath(t *testing.T) {
-	const projectID = "project-1"
-	home := newTestPiper(t, Config{OutputDir: t.TempDir()})
-	if err := home.control.Directory.Create(context.Background(), &project.Project{ID: projectID, Name: "Remote", OwnerMemberID: "member-1"}); err != nil {
+// TestHomeRelayBoundsBufferedBodies: the buffered relay reads at most the
+// JSON body limit; the owner's router applies each route's own limit.
+func TestHomeRelayBoundsBufferedBodies(t *testing.T) {
+	stub := &streamStub{}
+	router := stubRemoteHome(t, stub)
+	big := strings.NewReader(`{"x":"` + strings.Repeat("a", int(maxRequestBodyBytes)) + `"}`)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/projects/project-1/schedules", big))
+	if rec.Code != http.StatusRequestEntityTooLarge || stub.doCalled {
+		t.Fatalf("oversized buffered body: status=%d relayed=%v", rec.Code, stub.doCalled)
+	}
+}
+
+// TestHomeChecksTheMCPEdge: the MCP Origin/Host policy is the Home's, made
+// on the request the client sent, before anything is relayed.
+func TestHomeChecksTheMCPEdge(t *testing.T) {
+	stub := &streamStub{}
+	home := newTestPiper(t, Config{OutputDir: t.TempDir(), MCP: MCPConfig{AllowedOrigins: []string{"https://trusted.example.com"}, AllowedHosts: []string{"piper.example.com"}}})
+	if err := home.control.Directory.Create(context.Background(), &project.Project{ID: "project-1", Name: "Remote", OwnerMemberID: "member-1"}); err != nil {
 		t.Fatal(err)
 	}
-	stub := &projectRequestStub{}
-	router := gin.New()
-	group := router.Group("/api/projects/:project_id", project.Require(home.control.Directory, nil, security.ProjectRoleViewer))
-	memberRoutes := group.Group("", relayRemoteProject(stub, func(id string) project.ProjectRef {
-		return project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: id}
-	}))
-	memberRoutes.GET("/future-domain/resource", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"local": true})
-	})
-
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/future-domain/resource", nil))
-	if !stub.called || stub.path != "/future-domain/resource" {
-		t.Fatalf("remote relay called=%v path=%q", stub.called, stub.path)
-	}
-	if rec.Code != http.StatusTeapot || !strings.Contains(rec.Body.String(), `"remote":true`) {
-		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	router := home.newRouter(nil, homeRouting{homeID: testHomeID, remote: func(string) (membertunnel.Transport, bool) { return stub, true }})
+	for _, tc := range []struct {
+		name, origin, host string
+		relayed            bool
+	}{
+		{"browser from a foreign origin", "https://evil.example.com", "piper.example.com", false},
+		{"rebound host", "", "attacker.example.com", false},
+		{"allowed browser origin", "https://trusted.example.com", "piper.example.com", true},
+		{"non-browser client", "", "piper.example.com", true},
+	} {
+		*stub = streamStub{}
+		req := httptest.NewRequest(http.MethodPost, "/api/projects/project-1/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`))
+		req.Host = tc.host
+		if tc.origin != "" {
+			req.Header.Set("Origin", tc.origin)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if tc.relayed != stub.doCalled || (!tc.relayed && rec.Code != http.StatusForbidden) {
+			t.Errorf("%s: status=%d relayed=%v, want relayed=%v", tc.name, rec.Code, stub.doCalled, tc.relayed)
+		}
 	}
 }
 
@@ -145,10 +372,9 @@ func TestMemberProjectRouterRechecksDelegatedMutationRole(t *testing.T) {
 	if err := member.CreateProject(context.Background(), "project-1"); err != nil {
 		t.Fatal(err)
 	}
-	client := NewLocalMemberClient(member)
-	response, err := client.DoProjectRequest(context.Background(),
+	response, err := member.localTransport("home-1").DoProjectRequest(context.Background(),
 		memberclient.AuthContext{ActorID: "viewer-1", Role: security.ProjectRoleViewer},
-		project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: "project-1"},
+		project.ProjectRef{HomeID: "home-1", MemberID: project.LocalMemberID, ProjectID: "project-1"},
 		projectclient.Request{
 			Method: http.MethodPost,
 			Path:   "/pipeline-templates",
@@ -171,115 +397,41 @@ func TestMemberProjectRouterRechecksDelegatedMutationRole(t *testing.T) {
 	}
 }
 
-// comboProjectClient implements both projectclient.Client and
-// projectclient.StreamClient so a single stub can record which path a given
-// route actually took.
-type comboProjectClient struct {
-	streamCalled bool
-	streamPath   string
-	doCalled     bool
-	doPath       string
-}
-
-func (s *comboProjectClient) DoProjectRequest(_ context.Context, _ memberclient.AuthContext, _ project.ProjectRef, req projectclient.Request) (projectclient.Response, error) {
-	s.doCalled = true
-	s.doPath = req.Path
-	return projectclient.Response{Status: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: []byte(`{"remote":true}`)}, nil
-}
-
-func (s *comboProjectClient) ServeProjectHTTP(_ context.Context, _ memberclient.AuthContext, _ project.ProjectRef, w http.ResponseWriter, req *http.Request) error {
-	s.streamCalled = true
-	s.streamPath = req.URL.Path
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte("ok"))
-	return nil
-}
-
-func TestRemoteUploadRoutesUseProjectHTTPStream(t *testing.T) {
+// TestProjectEventsStreamThroughTheHome: GET /api/projects/{p}/events
+// streams the owner's events of that project only, over both transports.
+func TestProjectEventsStreamThroughTheHome(t *testing.T) {
 	const projectID = "project-1"
-	home := newTestPiper(t, Config{OutputDir: t.TempDir()})
-	if err := home.control.Directory.Create(context.Background(), &project.Project{ID: projectID, Name: "Remote", OwnerMemberID: "member-1"}); err != nil {
-		t.Fatal(err)
-	}
-	combo := &comboProjectClient{}
-	refFor := func(id string) project.ProjectRef {
-		return project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: id}
-	}
-	router := home.newRouterWithFederation(nil, nil, combo, refFor, nil, "")
-
-	// Upload routes go through the streaming relay, not the buffered one:
-	// the uploads table and files live on the Member that owns the project,
-	// and payloads are arbitrary-size blobs.
-	req := httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/uploads/resnet50/files/model.bin", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-	if !combo.streamCalled || combo.doCalled {
-		t.Fatalf("upload file GET: streamCalled=%v doCalled=%v, want stream only", combo.streamCalled, combo.doCalled)
-	}
-	if rec.Code != http.StatusOK || rec.Body.String() != "ok" {
-		t.Fatalf("upload file GET status=%d body=%s", rec.Code, rec.Body.String())
-	}
-
-	*combo = comboProjectClient{}
-	uploadBody := &bytes.Buffer{}
-	mw := multipart.NewWriter(uploadBody)
-	if err := mw.WriteField("name", "resnet50"); err != nil {
-		t.Fatal(err)
-	}
-	fw, err := mw.CreateFormFile("files", "weights/model.bin")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := fw.Write([]byte("payload")); err != nil {
-		t.Fatal(err)
-	}
-	if err := mw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	uploadReq := httptest.NewRequest(http.MethodPost, "/api/projects/"+projectID+"/uploads", uploadBody)
-	uploadReq.Header.Set("Content-Type", mw.FormDataContentType())
-	uploadRec := httptest.NewRecorder()
-	router.ServeHTTP(uploadRec, uploadReq)
-	if !combo.streamCalled || combo.doCalled {
-		t.Fatalf("upload POST: streamCalled=%v doCalled=%v, want stream only", combo.streamCalled, combo.doCalled)
-	}
-	for _, method := range []string{http.MethodGet, http.MethodDelete} {
-		*combo = comboProjectClient{}
-		router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, "/api/projects/"+projectID+"/uploads/resnet50", nil))
-		if !combo.streamCalled || combo.doCalled || combo.streamPath != "/api/projects/"+projectID+"/uploads/resnet50" {
-			t.Fatalf("upload %s: streamCalled=%v doCalled=%v path=%q, want stream only", method, combo.streamCalled, combo.doCalled, combo.streamPath)
-		}
-	}
-
-	// A non-storage mutation (template submission) must still go through the
-	// buffered, idempotency-key-aware relay — no regression from the uploads split.
-	*combo = comboProjectClient{}
-	pipelineReq := httptest.NewRequest(http.MethodPost, "/api/projects/"+projectID+"/pipeline-templates", strings.NewReader(`{"yaml":"metadata:\n  name: x\nspec:\n  steps: []\n"}`))
-	pipelineReq.Header.Set("Content-Type", "application/json")
-	pipelineRec := httptest.NewRecorder()
-	router.ServeHTTP(pipelineRec, pipelineReq)
-	if !combo.doCalled || combo.streamCalled {
-		t.Fatalf("pipelines POST: doCalled=%v streamCalled=%v, want buffered only", combo.doCalled, combo.streamCalled)
-	}
-	if combo.doPath != "/pipeline-templates" {
-		t.Fatalf("pipelines POST relayed path = %q, want /pipeline-templates", combo.doPath)
-	}
-}
-
-func TestRemoteBrowserProxyUsesProjectHTTPStream(t *testing.T) {
-	home := newTestPiper(t, Config{OutputDir: t.TempDir()})
-	if err := home.control.Directory.Create(context.Background(), &project.Project{ID: "project-1", Name: "Remote", OwnerMemberID: "member-1"}); err != nil {
-		t.Fatal(err)
-	}
-	stream := &streamProjectStub{}
-	refFor := func(id string) project.ProjectRef {
-		return project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: id}
-	}
-	router := home.newRouterWithFederation(nil, nil, stream, refFor, nil, "")
-	req := httptest.NewRequest(http.MethodGet, "/projects/project-1/notebooks/demo/proxy/api", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-	if !stream.called || rec.Code != http.StatusAccepted || rec.Header().Get("X-Relayed-Member") != "member-1" {
-		t.Fatalf("called=%v status=%d header=%q body=%s", stream.called, rec.Code, rec.Header().Get("X-Relayed-Member"), rec.Body.String())
+	for _, owner := range relayOwners(t, projectID) {
+		t.Run(owner.name, func(t *testing.T) {
+			srv := httptest.NewServer(owner.router)
+			defer srv.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/projects/"+projectID+"/events", nil)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+				t.Fatalf("events status=%d content-type=%q", resp.StatusCode, resp.Header.Get("Content-Type"))
+			}
+			// The subscription is open once the headers arrive; publish
+			// another project's event, an infra event, then this project's.
+			owner.member.events.Publish(event.New("other-project", "run.started", map[string]any{"run_id": "other"}))
+			owner.member.events.Publish(event.NewInfra("node.down", nil))
+			owner.member.events.Publish(event.New(projectID, "run.started", map[string]any{"run_id": "mine"}))
+			scanner := bufio.NewScanner(resp.Body)
+			for scanner.Scan() {
+				line := scanner.Text()
+				if strings.HasPrefix(line, "data: ") {
+					if !strings.Contains(line, `"mine"`) {
+						t.Fatalf("project stream delivered a foreign event: %s", line)
+					}
+					return
+				}
+			}
+			t.Fatalf("no event before the stream ended: %v", fmt.Sprint(scanner.Err()))
+		})
 	}
 }

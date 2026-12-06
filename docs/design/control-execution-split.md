@@ -757,13 +757,78 @@ topology. Each slice is its own PR and lands with its checks.
   user directory), the MCP edge middleware, events route, frontend actor
   names. Checks: boundary table test over both transports, Home-route
   allowlist, fail-closed test, in-process auth tests, openapi union.
+  Status: done. As built:
+  - `membertunnel.Endpoint` (`endpoint.go`) is the Member side of both
+    transports: `Call` verifies a delegation (`verifyCall`: key, home,
+    member, method, expiry, payload hash) and dispatches it; `OpenHTTP`
+    verifies a stream delegation and serves only the signed method, path
+    and query (otherwise 403). The tunnel `Client` (`NewClient(cfg,
+    member, project)`) and `InProcess` both feed it; neither verifies on
+    its own.
+  - `membertunnel.InProcess` (`inprocess.go`) is the Local Member's
+    transport: the same `rpcMethods` (typed RPCs and `DoProjectRequest`,
+    shared with the tunnel in `remote.go`) sign with a 32-byte random key
+    made when the transport is built; errors cross the RPC error encoding
+    so callers see the tunnel's sentinels; HTTP streams strip Piper
+    credentials and pass the caller's writer. `membertunnel.Transport` is
+    the interface both implement; `Server.Client` returns it.
+  - `NewLocalMemberClient` and `piper.LocalMemberClient` are deleted. The
+    App builds its own transport (`localTransport`); member mode calls
+    `App.RunMemberTunnel` / `piper.(*Piper).RunMemberTunnel`.
+    `ServeOption{Member, ProjectRef, ProjectMember}` are replaced by
+    `RemoteMember` (the tunnel's `Client`), `ProjectOwner` and `HomeID`.
+    The Local Member gets a signed delegation exactly like a remote one,
+    and works without `home.tunnel_addr`.
+  - The Home router (`newRouter`) mounts only control-plane routes:
+    auth, users, the project directory and membership, federation, system
+    settings and credentials (until S6e) and the run domain over the typed
+    RPC (until S6d). `r.NoRoute(relayProject)` relays every other
+    `/api/projects/{p}/…` and `/projects/{p}/…` path: authenticate,
+    `project.Authorize` with a viewer floor, the MCP Origin/Host edge
+    check for `…/mcp`, then the owner's transport (503 when unavailable).
+    Uploads, `/events` and the browser proxies stream; the rest is
+    buffered (≤ 1 MiB, 413 above; `Idempotency-Key` added). Other
+    unmatched paths keep gin's 404.
+  - Events: `/events` is deleted. The Member router serves
+    `GET /projects/{p}/events` (SSE, that project's events, no infra
+    events) and the UI subscribes to `/api/projects/{p}/events`.
+    `tunnelproxy` now flushes streamed bodies of unknown length, and the
+    tunnel cancels the Member request when the Home's stream ends.
+  - The execution handler has no user directory; `*_by_username` fields
+    are deleted from the API. The UI resolves actor names from the
+    project's members (and the user list for system admins)
+    (`frontend/src/features/notebook-executions/actors.ts`).
+  - The MCP handler's `AllowedOrigins` config and Origin check are
+    deleted; the Home checks `mcp.allowed_origins` / `allowed_hosts` at
+    its edge (`piperMCP.OriginHostPolicy`), and the buffered relay does
+    not forward `Origin`.
+  - `project.Authorize(c, repo, authorizer, projectID, minRole)` is the
+    role check for a project id that is not a route param; `Require` wraps
+    it.
+  - Checks: `TestEndpointRejectsForgedCallsOverBothTransports`,
+    `TestEndpointHTTPStreamIsBoundToTheSignedRequest`,
+    `TestInProcessDelegatesTheHomeDecision`,
+    `TestTunnelHTTPStreamEndsTheMemberRequestWithTheHomeRequest`
+    (`internal/membertunnel`); `TestProjectBoundaryContract` (in-process
+    and tunnel), `TestProjectAPIRelaysToTheOwnerOverBothTransports`,
+    `TestHomeRelayFailsClosedForANewMemberRoute`,
+    `TestHomeRegistersOnlyControlPlaneRoutes`,
+    `TestHomeRelayChoosesTheStreamForUploadsEventsAndProxies`,
+    `TestHomeRelayBoundsBufferedBodies`, `TestHomeChecksTheMCPEdge`,
+    `TestProjectEventsStreamThroughTheHome` (both transports), the
+    openapi/list/missing-resource contracts over the union of Home and
+    Member routes (`internal/app`); `actors.test.ts`.
+  - Recorded limitations: a system admin who is not a project member is
+    shown by id to non-admin viewers; the in-process key is made per
+    transport (one per router build), not once per process; the Home
+    still chooses buffered vs stream by path until S6d.
 - **S6d One relay (only if decision 1 is accepted).** Files:
   `pkg/pipeline/run/handler.go` (mounted by the Member router),
   `internal/memberclient` (run DTOs and methods deleted, `routing.go`
   retry deleted), `internal/projectclient` (buffered types deleted,
   mutation middleware), `internal/membertunnel` (`remote.go`,
   `dispatch.go`, `protocol.go`), `internal/app/serve.go`
-  (`relayRemoteProject` deleted). Checks: the S6c tests, artifact download
+  (the buffered branch of `relayProject` deleted). Checks: the S6c tests, artifact download
   and log SSE through both transports, idempotency replay and conflict
   tests on the Member router.
 - **S6e Planes as packages; control-plane-only Home.** Files: new

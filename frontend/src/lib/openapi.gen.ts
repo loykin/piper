@@ -37,7 +37,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/events": {
+    "/api/projects/{project_id}/events": {
         parameters: {
             query?: never;
             header?: never;
@@ -48,12 +48,14 @@ export interface paths {
             parameters: {
                 query?: never;
                 header?: never;
-                path?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                };
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description Server-sent event stream for run, step, schedule, and service events. */
+                /** @description Server-sent event stream of the project's run, step, schedule, and service events, served by the project's owner Member and relayed by the Home. Infrastructure events are not sent. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -5453,9 +5455,8 @@ export interface components {
             kind?: "notebook" | "cell";
             /** @enum {string} */
             status?: "awaiting_approval" | "queued" | "running" | "succeeded" | "conflicted" | "failed" | "timed_out" | "cancelling" | "cancelled";
+            /** @description User id. The UI resolves display names from the project's members. */
             requested_by?: string;
-            /** @description Server-resolved display name for requested_by — present even when the viewer lacks system-admin access to GET /users. */
-            requested_by_username?: string;
             client_id?: string;
             /** @description sha256 of the executed source — raw code is never stored. */
             source_sha256?: string;
@@ -5468,13 +5469,9 @@ export interface components {
             /** @description Capped structured status summary, not the full notebook output. */
             output_summary?: Record<string, never>;
             approved_by?: string;
-            /** @description Server-resolved display name for approved_by. */
-            approved_by_username?: string;
             /** Format: date-time */
             approved_at?: string;
             denied_by?: string;
-            /** @description Server-resolved display name for denied_by. */
-            denied_by_username?: string;
             /** Format: date-time */
             denied_at?: string;
             /** Format: date-time */

@@ -10,36 +10,29 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gopkg.in/yaml.v3"
-
-	storemod "github.com/loykin/piper/internal/store"
-	sqlitestore "github.com/loykin/piper/internal/store/sqlite"
-	"github.com/loykin/piper/pkg/auth"
 )
 
 // TestOpenAPIMatchesRegisteredRoutes keeps docs/reference/openapi.yaml honest: every
 // JSON API route the server registers must be documented, and every
 // documented operation must still exist. The router is built the way
-// `piper server` builds it (built-in auth, Home directory routes enabled) so
-// the comparison covers the full production route set.
+// `piper server` builds it (built-in auth, Home directory routes enabled)
+// and joined with the Member project router it relays to, so the
+// comparison covers the full production route set.
 func TestOpenAPIMatchesRegisteredRoutes(t *testing.T) {
 	p := newTestPiper(t, Config{
 		OutputDir: t.TempDir(),
 		Runtime:   RuntimeConfig{Type: RuntimeBaremetal},
-		Auth: AuthConfig{Factory: func(deps AuthDependencies) (AuthConfig, error) {
-			users := sqlitestore.NewUserRepo(deps.Executor, storemod.PrimarySource)
-			members := sqlitestore.NewMemberRepo(deps.Executor, storemod.PrimarySource)
-			sessions := sqlitestore.NewSessionRepo(deps.Executor, storemod.PrimarySource)
-			provider := auth.New(auth.Config{SigningKey: []byte("test-signing-key-0123456789abcdef")}, users, members, sessions)
-			return AuthConfig{LoginRoutes: auth.NewHandler(provider, provider, false), Authenticator: provider, Authorizer: provider, UserDirectory: provider, UserManager: provider, ProjectMemberManager: provider}, nil
-		}},
+		Auth:      AuthConfig{Factory: builtInAuthFactory},
 	})
-	engine := p.newRouterWithFederation(nil, nil, nil, nil, nil, "home-test").(*gin.Engine)
+	engine := p.newRouter(nil, homeRouting{homeID: "home-test"}).(*gin.Engine)
 
+	// The documented API is the union of the Home's own routes and the
+	// Member project router's routes the Home relays.
 	registered := map[string]bool{}
-	for _, r := range engine.Routes() {
+	for _, r := range homeVisibleRoutes(p, engine) {
 		// Only the JSON API is contract-documented. Reverse proxies,
 		// the workload /store, the SPA, and scrape/health endpoints are not.
-		if !strings.HasPrefix(r.Path, "/api/") && r.Path != "/events" && r.Path != "/health" {
+		if !strings.HasPrefix(r.Path, "/api/") && r.Path != "/health" {
 			continue
 		}
 		registered[r.Method+" "+r.Path] = true

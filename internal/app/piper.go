@@ -381,11 +381,7 @@ func New(cfg Config) (*App, error) {
 		p.notebookMCP = notebookmcp.NewHandler(notebookmcp.Deps{
 			Notebooks:  repos.Notebook,
 			Executions: p.notebookExecutions,
-		}, notebookmcp.Config{
-			AllowedOrigins: cfg.MCP.AllowedOrigins,
-			AllowedHosts:   cfg.MCP.AllowedHosts,
-			SessionTTL:     cfg.MCP.SessionTTL,
-		})
+		}, notebookmcp.Config{SessionTTL: cfg.MCP.SessionTTL})
 	}
 	p.alertEngine = ialerting.NewEngine(repos.AlertRule, credentialStore)
 	p.alerts = alerting.NewService(repos.AlertRule, credentialStore, p.alertEngine.Refresh)

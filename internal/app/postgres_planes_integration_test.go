@@ -39,7 +39,7 @@ func TestBundledProcessWithOneSharedPostgresDSN(t *testing.T) {
 	}
 	shared := DatabaseConfig{Driver: "postgres", DSN: dsn}
 	p := newTestPiper(t, Config{OutputDir: t.TempDir(), DB: DBConfig{Control: shared, Execution: shared}})
-	router := p.newRouter(nil)
+	router := p.newRouter(nil, homeRouting{})
 
 	if rec := postProject(router, "shared-dsn", ""); rec.Code != http.StatusCreated {
 		t.Fatalf("POST status = %d: %s", rec.Code, rec.Body.String())

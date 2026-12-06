@@ -14,9 +14,7 @@ import (
 	piper "github.com/loykin/piper"
 	cliconfig "github.com/loykin/piper/cmd/piper/config"
 	"github.com/loykin/piper/internal/agentpb"
-	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/membertunnel"
-	"github.com/loykin/piper/internal/projectclient"
 	"github.com/loykin/piper/pkg/project"
 	"github.com/spf13/cobra"
 	"google.golang.org/grpc"
@@ -107,27 +105,9 @@ func runHomeMode(root cliconfig.RootConfig, p *piper.Piper) error {
 	grpcServer := grpc.NewServer(grpcOptions...)
 	agentpb.RegisterMemberTunnelServiceServer(grpcServer, tunnelServer)
 
-	local := piper.NewLocalMemberClient(p)
-	opt.Member = &memberclient.RoutingClient{Resolve: func(ref project.ProjectRef) (memberclient.Client, error) {
-		if ref.MemberID == project.LocalMemberID {
-			return local, nil
-		}
-		if remote, ok := tunnelServer.Client(ref.MemberID); ok {
-			return remote, nil
-		}
-		return nil, fmt.Errorf("%w: member %q", memberclient.ErrMemberUnavailable, ref.MemberID)
-	}}
-	opt.ProjectMember = &projectclient.RoutingClient{Resolve: func(ref project.ProjectRef) (projectclient.Client, error) {
-		if ref.MemberID == project.LocalMemberID {
-			return local, nil
-		}
-		if remote, ok := tunnelServer.Client(ref.MemberID); ok {
-			if projectRemote, ok := remote.(projectclient.Client); ok {
-				return projectRemote, nil
-			}
-		}
-		return nil, fmt.Errorf("%w: member %q", memberclient.ErrMemberUnavailable, ref.MemberID)
-	}}
+	// The Local Member is reached through the in-process transport; the
+	// tunnel adds the remote Members. One routing rule covers both.
+	opt.RemoteMember = tunnelServer.Client
 	opt.ProjectOwner = func(_, requested string) (string, error) {
 		memberID := requested
 		if memberID == "" || memberID == project.LocalMemberID {
@@ -137,9 +117,6 @@ func runHomeMode(root cliconfig.RootConfig, p *piper.Piper) error {
 			return "", fmt.Errorf("unknown Owner Member %q", memberID)
 		}
 		return memberID, nil
-	}
-	opt.ProjectRef = func(projectID string) project.ProjectRef {
-		return project.ProjectRef{HomeID: root.Home.ID, MemberID: project.LocalMemberID, ProjectID: projectID}
 	}
 
 	errCh := make(chan error, 2)
@@ -162,8 +139,8 @@ func runHomeMode(root cliconfig.RootConfig, p *piper.Piper) error {
 }
 
 // runMemberMode connects p to its configured Home over an outbound tunnel
-// (docs/design/federation.md) and serves memberclient.Client calls from it via
-// piper.NewLocalMemberClient. Unlike home mode, it never calls p.Serve — a
+// (docs/design/federation.md) and serves the Home's verified calls from it
+// (piper.RunMemberTunnel). Unlike home mode, it never calls p.Serve — a
 // Member exposes no user API or UI. It does serve its workload listener
 // (/store, /metrics, /health) on runtime.workload_addr with server.tls, so
 // its own containers and pods reach its own store at its
@@ -174,17 +151,16 @@ func runMemberMode(root cliconfig.RootConfig, p *piper.Piper) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
-	local := piper.NewLocalMemberClient(p)
-	cli := membertunnel.NewClient(membertunnel.Config{
+	tunnel := piper.MemberTunnelConfig{
 		HomeURL:  root.Home.URL,
 		HomeID:   root.Home.ID,
 		MemberID: memberID,
 		Token:    root.Home.EnrollmentToken,
-	}, local, local)
+	}
 
 	slog.Info("member mode: connecting to home", "home_url", root.Home.URL, "home_id", root.Home.ID, "member_id", memberID)
 	errCh := make(chan error, 2)
-	go func() { errCh <- cli.Run(ctx) }()
+	go func() { errCh <- p.RunMemberTunnel(ctx, tunnel) }()
 	go func() { errCh <- p.ServeWorkload(ctx) }()
 	err := <-errCh
 	cancel()

@@ -94,15 +94,18 @@ test('submits and runs a mixed template with dependency files in S3', async ({ p
   const templates = await templatesResponse.json() as Array<{ id: string; snapshot_id: string }>
   expect(templates).toHaveLength(1)
 
+  // No API lists a snapshot's files, so the check reads the store directly
+  // (internal/objectkey: projects/<p>/snapshots/<id>/).
+  const snapshotPrefix = `projects/${projectID}/snapshots/${templates[0].snapshot_id}/`
   const snapshotResponse = await page.request.get(
-    `${backend}/e2e/objects?prefix=${encodeURIComponent(`snapshots/${templates[0].snapshot_id}/`)}`,
+    `${backend}/e2e/objects?prefix=${encodeURIComponent(snapshotPrefix)}`,
   )
   const snapshotKeys = await snapshotResponse.json() as string[]
   expect(snapshotKeys).toEqual(expect.arrayContaining([
-    `snapshots/${templates[0].snapshot_id}/notebooks/build_features.ipynb`,
-    `snapshots/${templates[0].snapshot_id}/scripts/summarize.py`,
-    `snapshots/${templates[0].snapshot_id}/support/math_utils.py`,
-    `snapshots/${templates[0].snapshot_id}/support/summary_utils.py`,
+    `${snapshotPrefix}notebooks/build_features.ipynb`,
+    `${snapshotPrefix}scripts/summarize.py`,
+    `${snapshotPrefix}support/math_utils.py`,
+    `${snapshotPrefix}support/summary_utils.py`,
   ]))
 
   await page.getByRole('row', { name: /frontend-mixed.*1 version/ }).getByRole('button', { name: 'Expand group' }).click()

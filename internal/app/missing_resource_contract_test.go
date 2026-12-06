@@ -30,9 +30,9 @@ func TestMissingResourcesAreNotFound(t *testing.T) {
 	if err := p.seedProject(context.Background(), projectID); err != nil {
 		t.Fatal(err)
 	}
-	engine := p.newRouterWithFederation(nil, nil, nil, nil, nil, "home-test").(*gin.Engine)
+	engine := p.newRouter(nil, homeRouting{homeID: "home-test"}).(*gin.Engine)
 	checked := 0
-	for _, route := range engine.Routes() {
+	for _, route := range homeVisibleRoutes(p, engine) {
 		if !strings.ContainsAny(strings.ReplaceAll(route.Path, ":project_id", ""), ":*") {
 			continue
 		}

@@ -10,6 +10,7 @@ import { ExecutionDetailPanel } from '@/features/notebook-executions/components/
 import { useExecutionPolicy, useNotebookExecutions, useUpdateExecutionPolicy } from '@/features/notebook-executions/hooks'
 import type { ExecutionPolicy } from '@/features/notebook-executions/types'
 import { getExecutionColumns } from '@/features/notebook-executions/columns'
+import { buildActorNames } from '@/features/notebook-executions/actors'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import { useSearchParams } from '@/lib/router'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
@@ -30,14 +31,7 @@ function NotebookExecutionsPageInner() {
   const canAdmin = useCanAdminProject()
   const members = useMembers()
   const users = useUsers(user?.system_admin === true)
-  const actorNames = useMemo(() => {
-    const names = new Map<string, string>()
-    for (const member of members.data ?? []) {
-      if (member.username) names.set(member.user_id, member.username)
-    }
-    for (const account of users.data ?? []) names.set(account.id, account.username)
-    return names
-  }, [members.data, users.data])
+  const actorNames = useMemo(() => buildActorNames(members.data, users.data), [members.data, users.data])
   const [pageIndex, setPageIndex] = useState(0)
   const [search, setSearch] = useState('')
   const query = useNotebookExecutions(PAGE_SIZE, pageIndex * PAGE_SIZE, notebookFilter)

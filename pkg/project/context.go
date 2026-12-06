@@ -46,49 +46,56 @@ func RequireRole(minRole security.ProjectRole) gin.HandlerFunc {
 	}
 }
 
-// Require is a Gin middleware that:
-//  1. Resolves :project_id from the URL and verifies the project exists.
-//  2. When authorizer is non-nil, ensures the caller holds at least minRole.
-//     In trusted mode every caller is treated as ProjectRoleAdmin.
-//
-// The resulting Context (including Role) is stored in the request context.
+// Require is a Gin middleware that resolves :project_id from the URL with
+// Authorize and continues only when the caller may use the project.
 func Require(repo Repository, authorizer security.Authorizer, minRole security.ProjectRole) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		projectID := c.Param("project_id")
-		p, err := repo.Get(c.Request.Context(), projectID)
-		if err != nil {
-			httpx.InternalError(c, err)
-			c.Abort()
-			return
+		if Authorize(c, repo, authorizer, c.Param("project_id"), minRole) {
+			c.Next()
 		}
-		if p == nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "project not found"})
-			c.Abort()
-			return
-		}
-
-		// Default to the minimum requested role; trusted mode elevates to Admin.
-		role := minRole
-		if authorizer == nil {
-			role = security.ProjectRoleAdmin // trusted mode: full access
-		} else {
-			identity, _ := security.IdentityFromContext(c.Request.Context())
-			if identity == nil {
-				security.RespondUnauthorized(c, "")
-				return
-			}
-			resolvedRole, err := authorizer.ProjectRole(c.Request.Context(), identity, projectID)
-			if err != nil || resolvedRole < minRole {
-				security.RespondForbidden(c, "forbidden")
-				return
-			}
-			role = resolvedRole
-		}
-
-		ctx := WithContext(c.Request.Context(), Context{ID: p.ID, OwnerMemberID: p.OwnerMemberID, Role: role})
-		c.Request = c.Request.WithContext(ctx)
-		c.Next()
 	}
+}
+
+// Authorize resolves projectID from the directory and the caller's role in
+// it, and stores the resulting Context (ID, owner, role) in c's request
+// context. It reports false after answering 404 (no such project), 401 (no
+// identity) or 403 (role below minRole). When authorizer is nil (trusted
+// mode) every caller is treated as ProjectRoleAdmin. Require and the
+// Home's project relay share it, so both resolve a project the same way.
+func Authorize(c *gin.Context, repo Repository, authorizer security.Authorizer, projectID string, minRole security.ProjectRole) bool {
+	p, err := repo.Get(c.Request.Context(), projectID)
+	if err != nil {
+		httpx.InternalError(c, err)
+		c.Abort()
+		return false
+	}
+	if p == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "project not found"})
+		c.Abort()
+		return false
+	}
+
+	// Default to the minimum requested role; trusted mode elevates to Admin.
+	role := minRole
+	if authorizer == nil {
+		role = security.ProjectRoleAdmin // trusted mode: full access
+	} else {
+		identity, _ := security.IdentityFromContext(c.Request.Context())
+		if identity == nil {
+			security.RespondUnauthorized(c, "")
+			return false
+		}
+		resolvedRole, err := authorizer.ProjectRole(c.Request.Context(), identity, projectID)
+		if err != nil || resolvedRole < minRole {
+			security.RespondForbidden(c, "forbidden")
+			return false
+		}
+		role = resolvedRole
+	}
+
+	ctx := WithContext(c.Request.Context(), Context{ID: p.ID, OwnerMemberID: p.OwnerMemberID, Role: role})
+	c.Request = c.Request.WithContext(ctx)
+	return true
 }
 
 // RequireTrusted resolves the project for an already-authenticated

@@ -1,7 +1,8 @@
-// Package membertunnel implements the outbound gRPC tunnel a remote Member
-// dials to reach its Home (docs/design/federation.md) — the network transport for
-// internal/memberclient.Client, alongside the in-process implementation in
-// internal/app's memberclient_local.go.
+// Package membertunnel implements the Member boundary
+// (docs/design/control-execution-split.md §1): the Member-side Endpoint that
+// verifies every delegated call, and its two transports — the outbound gRPC
+// tunnel a remote Member dials to reach its Home (docs/design/federation.md)
+// and InProcess for the Local Member in the Home's own process.
 //
 // Deliberately excluded from this package, with a documented reattachment
 // point for later: per-Member credential rotation/revocation (today: one
@@ -21,9 +22,10 @@ import (
 )
 
 // Method names shared by the Member-side dispatch table (dispatch.go) and
-// the Home-side RemoteMemberClient callers (remote.go) — each must match a
-// memberclient.Client method 1:1. ServeArtifact has no dedicated method: it
-// reads ranged chunks through MethodProjectRequest (see remote.go).
+// the Home-side callers (remote.go, inprocess.go) — each must match a
+// memberclient.Client method 1:1. ServeArtifact has no dedicated method:
+// the tunnel reads ranged chunks through MethodProjectRequest (remote.go),
+// the in-process transport streams it through MethodProjectHTTP.
 const (
 	MethodSubmitRun         = "SubmitRun"
 	MethodSubmitSweep       = "SubmitSweep"
@@ -75,7 +77,7 @@ type (
 )
 
 // encodeCall marshals (auth, ref, req) into a callEnvelope and returns the
-// JSON bytes for a MemberRPCCommand payload. Used by remote.go (Home side).
+// JSON bytes for a MemberRPCCommand payload. Used on the Home side.
 func encodeCall[Req any](auth memberclient.AuthContext, ref project.ProjectRef, req Req) ([]byte, error) {
 	return json.Marshal(callEnvelope[Req]{Auth: auth, Ref: ref, Req: req})
 }

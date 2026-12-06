@@ -78,7 +78,7 @@ Who reads what:
 One line each; detail, owned state and code paths are in
 [components.md](components.md).
 
-- [api](components.md#api): composes the server, routes, `/store`, `/events`, `/mcp`.
+- [api](components.md#api): composes the server, the Home's control routes and the project relay, `/store`.
 - [projects-auth](components.md#projects-auth): projects, roles, users, credentials.
 - [pipelines](components.md#pipelines): run lifecycle, queue and dispatch,
   scheduler, templates and snapshots, the in-workload agent.

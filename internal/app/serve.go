@@ -22,13 +22,14 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/loykin/piper/internal/access"
-	"github.com/loykin/piper/internal/event"
 	"github.com/loykin/piper/internal/memberclient"
+	"github.com/loykin/piper/internal/membertunnel"
 	"github.com/loykin/piper/internal/projectclient"
 	"github.com/loykin/piper/internal/runlifecycle"
 	"github.com/loykin/piper/internal/ui"
 	"github.com/loykin/piper/pkg/credential"
 	"github.com/loykin/piper/pkg/federation"
+	piperMCP "github.com/loykin/piper/pkg/mcp"
 	"github.com/loykin/piper/pkg/pipeline/run"
 	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/security"
@@ -44,10 +45,9 @@ const maxBlobRequestBodyBytes int64 = 4 << 30 // 4 GiB
 
 // isBlobRoute reports whether fullPath is one of the artifact-transfer routes
 // that must use maxBlobRequestBodyBytes instead of the JSON-API default.
-// Matched by suffix because the same handlers are mounted under different
-// prefixes: the store route on the workload router, and ".../uploads" (create)
-// both on the main engine (behind /api/projects/:project_id) and on the
-// Member tunnel's own router (behind /projects/:project_id, no /api prefix).
+// Matched by suffix: the store route lives on the workload router and
+// ".../uploads" (create) on the Member project router (behind
+// /projects/:project_id, no /api prefix).
 func isBlobRoute(fullPath string) bool {
 	return access.IsStoreRoute(fullPath) ||
 		strings.HasSuffix(fullPath, "/projects/:project_id/uploads")
@@ -81,23 +81,20 @@ type ServeOption struct {
 	// Addr overrides Config.Server.Addr when non-empty.
 	Addr string
 
-	// Member overrides the in-process Local Member for Run-domain requests.
-	// ProjectRef must also be set when requests may target remote Members.
-	Member memberclient.Client
-
-	// ProjectRef resolves a Home project ID to its execution owner.
-	ProjectRef func(projectID string) project.ProjectRef
+	// RemoteMember returns the transport of a connected remote Member (the
+	// Home's tunnel server, membertunnel.Server.Client). Nil means the Home
+	// has no remote Members. The Local Member is always reached through the
+	// in-process transport; this only adds the remote ones.
+	RemoteMember func(memberID string) (membertunnel.Transport, bool)
 
 	// ProjectOwner validates the Owner Member selected when creating a Home
 	// project. Nil keeps standalone behavior (Local Member ownership).
 	ProjectOwner project.OwnerResolver
 
-	// ProjectMember relays non-Run Member-owned Project APIs. Run keeps its
-	// typed Member contract; streaming proxy routes use a separate channel.
-	ProjectMember projectclient.Client
-
-	// HomeID enables Home-owned federation directory endpoints. Empty keeps
-	// embedded/standalone servers free of federation control-plane routes.
+	// HomeID enables Home-owned federation directory endpoints and is the
+	// Home id every delegation is bound to. Empty keeps embedded/standalone
+	// servers free of federation control-plane routes and binds delegations
+	// to project.LocalHomeID.
 	HomeID string
 }
 
@@ -119,7 +116,7 @@ func (p *App) Serve(ctx context.Context, opt ServeOption) error {
 	if p.control == nil {
 		return fmt.Errorf("serve: an execution-only App has no control plane; use ServeWorkload")
 	}
-	handler := p.newRouterWithFederation(opt.Extra, opt.Member, opt.ProjectMember, opt.ProjectRef, opt.ProjectOwner, opt.HomeID)
+	handler := p.newRouter(opt.Extra, homeRouting{homeID: opt.HomeID, remote: opt.RemoteMember, owner: opt.ProjectOwner})
 
 	// Apply middleware chain (Config.Hooks.Middleware)
 	for i := len(p.cfg.Hooks.Middleware) - 1; i >= 0; i-- {
@@ -230,16 +227,33 @@ func (p *App) listenAndServe(ctx context.Context, name, addr string, handler htt
 	return nil
 }
 
-// newRouter builds the Gin router wired with all domain handlers.
-func (p *App) newRouter(extra http.Handler) http.Handler {
-	return p.newRouterWithMember(extra, nil, nil)
+// homeRouting is how the Home reaches each project's owner.
+type homeRouting struct {
+	// homeID enables the federation directory routes and is the Home id
+	// delegations are bound to ("" → project.LocalHomeID, no federation
+	// routes).
+	homeID string
+	// local is the transport to the Local Member; nil means this process's
+	// own execution plane over the in-process transport (localTransport).
+	local membertunnel.Transport
+	// remote returns a connected remote Member's transport; nil when the
+	// Home has none.
+	remote func(memberID string) (membertunnel.Transport, bool)
+	// owner validates the owner chosen at project create; nil means the
+	// Local Member owns every project.
+	owner project.OwnerResolver
 }
 
-func (p *App) newRouterWithMember(extra http.Handler, member memberclient.Client, projectRef func(string) project.ProjectRef) http.Handler {
-	return p.newRouterWithFederation(extra, member, nil, projectRef, nil, "")
-}
-
-func (p *App) newRouterWithFederation(extra http.Handler, member memberclient.Client, projectMember projectclient.Client, projectRef func(string) project.ProjectRef, projectOwner project.OwnerResolver, homeID string) http.Handler {
+// newRouter builds the control plane's router. It registers only
+// control-plane routes (auth, users, the project directory and members,
+// federation, system settings, UI) plus, until the run domain moves to the
+// Member router (S6d), the run API over the typed Member RPC. Every other
+// /api/projects/{p}/… and /projects/{p}/… path is the owner's: the NoRoute
+// handler relays it to the owning Member through the Member boundary
+// (relayProject), the in-process transport for the Local Member and the
+// tunnel for a remote one (docs/design/control-execution-split.md §1). No
+// execution-plane handler is mounted here.
+func (p *App) newRouter(extra http.Handler, routing homeRouting) http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(gin.Recovery())
@@ -260,32 +274,56 @@ func (p *App) newRouterWithFederation(extra http.Handler, member memberclient.Cl
 		c.Next()
 	})
 
+	refHomeID := routing.homeID
+	if refHomeID == "" {
+		refHomeID = project.LocalHomeID
+	}
+	local := routing.local
+	if local == nil {
+		local = p.localTransport(refHomeID)
+	}
+	owners := func(memberID string) (membertunnel.Transport, error) {
+		if memberID == "" || memberID == project.LocalMemberID {
+			return local, nil
+		}
+		if routing.remote != nil {
+			if remote, ok := routing.remote(memberID); ok {
+				return remote, nil
+			}
+		}
+		return nil, fmt.Errorf("%w: member %q", memberclient.ErrMemberUnavailable, memberID)
+	}
+	member := &memberclient.RoutingClient{Resolve: func(ref project.ProjectRef) (memberclient.Client, error) {
+		owner, err := owners(ref.MemberID)
+		if err != nil {
+			return nil, err
+		}
+		return owner, nil
+	}}
+	refFor := func(projectID string) project.ProjectRef {
+		return project.ProjectRef{HomeID: refHomeID, MemberID: project.LocalMemberID, ProjectID: projectID}
+	}
+
 	userAPI := r.Group("/api", p.authenticateUser())
 	p.registerAuthRoutes(r, userAPI)
 	p.registerAdminRoutes(userAPI)
-	if member == nil {
-		member = NewLocalMemberClient(p)
-	}
-	if projectRef == nil {
-		projectRef = project.LocalRef
-	}
 
 	// Project management — logged-in users can list; create/delete is system-admin.
 	var projectCreator project.Creator
-	if homeID != "" {
+	if routing.homeID != "" {
 		projectCreator = func(ctx context.Context, value *project.Project, actorID string) error {
-			return p.federationSvc.CreateProject(ctx, homeID, value, actorID)
+			return p.federationSvc.CreateProject(ctx, routing.homeID, value, actorID)
 		}
 	}
-	projectHandler := project.NewHandlerWithDirectory(p.control.Directory, p.cfg.Auth.Authorizer, projectOwner, projectCreator)
+	projectHandler := project.NewHandlerWithDirectory(p.control.Directory, p.cfg.Auth.Authorizer, routing.owner, projectCreator)
 	projectHandler.WithBeforeCreate(func(ctx context.Context, value *project.Project) error {
 		// The owner creates its own projects row before the directory entry
 		// is written (memberclient.Client.CreateProject). An unreachable
 		// owner fails the call, so the create answers 503 and nothing is
 		// written on the Home.
-		ref := projectRef(value.ID)
+		ref := refFor(value.ID)
 		ref.MemberID = value.OwnerMemberID
-		return member.CreateProject(ctx, memberclient.AuthContext{Role: security.ProjectRoleAdmin, IssuedAt: time.Now()}, ref)
+		return member.CreateProject(ctx, memberclient.AuthContext{Role: security.ProjectRoleAdmin}, ref)
 	})
 	projectHandler.WithBeforeDelete(func(ctx context.Context, value *project.Project) error {
 		// The owner deletes everything it owns, including its own projects
@@ -293,75 +331,29 @@ func (p *App) newRouterWithFederation(extra http.Handler, member memberclient.Cl
 		// the Home's directory entry, a row of another table in another
 		// database. An unreachable Member fails the call, so the delete
 		// aborts with 503.
-		ref := projectRef(value.ID)
+		ref := refFor(value.ID)
 		if value.OwnerMemberID != "" {
 			ref.MemberID = value.OwnerMemberID
 		}
-		return member.DeleteProject(ctx, memberclient.AuthContext{Role: security.ProjectRoleAdmin, IssuedAt: time.Now()}, ref)
+		return member.DeleteProject(ctx, memberclient.AuthContext{Role: security.ProjectRoleAdmin}, ref)
 	})
 	projectHandler.RegisterRoutes(userAPI)
-	if homeID != "" {
-		federation.NewHandler(p.control.Federation, homeID, p.cfg.Auth.Authorizer).RegisterRoutes(userAPI.Group("/system"))
+	if routing.homeID != "" {
+		federation.NewHandler(p.control.Federation, routing.homeID, p.cfg.Auth.Authorizer).RegisterRoutes(userAPI.Group("/system"))
 	}
-	projectAPI := userAPI.Group("/projects/:project_id", project.Require(p.control.Directory, p.cfg.Auth.Authorizer, security.ProjectRoleViewer))
 	// System-scoped credentials (e.g. the artifact-storage s3 credential).
+	// They move behind the Member boundary in S6e.
 	credential.NewHandler(p.credentials).RegisterRoutes(userAPI.Group("/system", p.requireSystemAdmin(), project.SystemContext()))
 
-	// Run domain — Home reaches Member only through memberclient.Client
-	// (docs/design/federation.md); for the single-install case that Member is
-	// in-process (NewLocalMemberClient).
-	runHandler := run.NewHandler(run.HandlerDeps{
+	// Run domain — the Home reaches the owner only through
+	// memberclient.Client (the typed run RPC), over the same transports as
+	// the relay. S6d moves it to the Member router.
+	projectAPI := userAPI.Group("/projects/:project_id", project.Require(p.control.Directory, p.cfg.Auth.Authorizer, security.ProjectRoleViewer))
+	run.NewHandler(run.HandlerDeps{
 		Member:     member,
-		ProjectRef: projectRef,
+		ProjectRef: refFor,
 		Hooks:      &piperRunHooks{p: p},
-	})
-	runHandler.RegisterRoutes(projectAPI)
-
-	// Every route registered by the Member-owned composition root is relayed
-	// for a remotely owned Project. Keeping the middleware on this group makes
-	// routing fail closed: a newly added Member API cannot silently fall through
-	// to Home merely because somebody forgot to extend a path allowlist.
-	memberProjectAPI := projectAPI.Group("", relayRemoteProject(projectMember, projectRef))
-	// Uploads get their own sibling group relayed through the streaming path
-	// (relayRemoteProjectHTTP) instead of memberProjectAPI's buffered one —
-	// see registerMemberProjectRoutes' doc comment for why.
-	uploadRelayAPI := projectAPI.Group("", relayRemoteProjectHTTP(projectMember, projectRef))
-	p.registerUploadRoutes(uploadRelayAPI)
-	memberHandlers := p.registerMemberProjectRoutes(memberProjectAPI, func(ctx context.Context, templateVersionID string, params map[string]any) (string, error) {
-		projectContext, _ := project.FromContext(ctx)
-		auth := memberclient.AuthContext{Role: projectContext.Role, IssuedAt: time.Now()}
-		if identity, ok := security.IdentityFromContext(ctx); ok && identity != nil {
-			auth.ActorID = identity.ID
-		}
-		ref := projectRef(projectContext.ID)
-		if projectContext.OwnerMemberID != "" {
-			ref.MemberID = projectContext.OwnerMemberID
-		}
-		resp, err := member.SubmitRun(ctx, auth, ref, memberclient.SubmitRunRequest{
-			IdempotencyKey: uuid.NewString(), TemplateVersionID: templateVersionID, Params: params,
-		})
-		return resp.RunID, err
-	}, func(ctx context.Context, templateVersionID, experiment string, trials []map[string]any) ([]string, error) {
-		projectContext, _ := project.FromContext(ctx)
-		auth := memberclient.AuthContext{Role: projectContext.Role, IssuedAt: time.Now()}
-		if identity, ok := security.IdentityFromContext(ctx); ok && identity != nil {
-			auth.ActorID = identity.ID
-		}
-		ref := projectRef(projectContext.ID)
-		if projectContext.OwnerMemberID != "" {
-			ref.MemberID = projectContext.OwnerMemberID
-		}
-		runs := make([]memberclient.SweepTrial, 0, len(trials))
-		for _, params := range trials {
-			runs = append(runs, memberclient.SweepTrial{Params: params})
-		}
-		resp, err := member.SubmitSweep(ctx, auth, ref, memberclient.SubmitSweepRequest{TemplateVersionID: templateVersionID, Experiment: experiment, Runs: runs})
-		return resp.RunIDs, err
-	})
-	proxyAPI := r.Group("/projects/:project_id", p.authenticateUser(), project.Require(p.control.Directory, p.cfg.Auth.Authorizer, security.ProjectRoleViewer), relayRemoteProjectHTTP(projectMember, projectRef))
-	memberHandlers.serving.RegisterProxyRoutes(proxyAPI)
-	memberHandlers.notebook.RegisterProxyRoutes(proxyAPI)
-	memberHandlers.viewer.RegisterProxyRoutes(proxyAPI)
+	}).RegisterRoutes(projectAPI)
 
 	// The control listener serves no workload route: /store lives only on
 	// the workload listener (WorkloadHandler), so the address a workload is
@@ -375,12 +367,13 @@ func (p *App) newRouterWithFederation(extra http.Handler, member memberclient.Cl
 		c.Data(http.StatusOK, "text/css; charset=utf-8", nil)
 	})
 
-	r.GET("/events", p.authenticateUser(), p.eventsHandler) // filtered by project_id param; see eventsHandler
-
 	// SPA — served under /ui/; root redirects for convenience
 	r.GET("/", func(c *gin.Context) { c.Redirect(http.StatusFound, "/ui/") })
 	r.GET("/ui", func(c *gin.Context) { c.Redirect(http.StatusMovedPermanently, "/ui/") })
 	r.GET("/ui/*filepath", gin.WrapH(http.StripPrefix("/ui", ui.Handler())))
+
+	// Everything else under a project belongs to its owner.
+	r.NoRoute(p.relayProject(owners, refFor))
 
 	return r
 }
@@ -391,33 +384,155 @@ func registerHealth(r gin.IRoutes) {
 	})
 }
 
-func relayRemoteProjectHTTP(client projectclient.Client, resolveRef func(string) project.ProjectRef) gin.HandlerFunc {
+// splitProjectPath splits a project-owned path, /api/projects/{p}/rest or
+// /projects/{p}/rest, into the project id and rest. api reports the /api
+// form. ok is false for any other path, and for the project resource itself
+// (an empty rest), which is the Home's own.
+func splitProjectPath(path string) (projectID, rest string, api, ok bool) {
+	trimmed, api := strings.CutPrefix(path, "/api/projects/")
+	if !api {
+		var found bool
+		if trimmed, found = strings.CutPrefix(path, "/projects/"); !found {
+			return "", "", false, false
+		}
+	}
+	projectID, rest, found := strings.Cut(trimmed, "/")
+	if !found || projectID == "" || rest == "" {
+		return "", "", false, false
+	}
+	return projectID, "/" + rest, api, true
+}
+
+// streamedProjectAPI reports whether an /api/projects/{p}/rest path rides
+// the project HTTP stream instead of the buffered relay: uploads (blobs of
+// any size) and the project event stream (SSE). Browser proxies under
+// /projects/{p}/ always stream. S6d puts every path on the stream.
+func streamedProjectAPI(rest string) bool {
+	return rest == "/uploads" || strings.HasPrefix(rest, "/uploads/") || rest == "/events"
+}
+
+// relayProject is the Home's NoRoute handler. For a project-owned path it
+// authenticates the caller, resolves the project and the caller's role
+// (project.Authorize, viewer floor; the owner's router enforces each
+// route's own role), applies the MCP Origin/Host edge check, and relays the
+// request to the owning Member through its transport with a delegation
+// signed for that call. It is fail closed by construction: the Home mounts
+// no Member handler, so a path the owner does not serve answers 404 there.
+// Any other unmatched path answers gin's 404.
+func (p *App) relayProject(owners func(memberID string) (membertunnel.Transport, error), refFor func(projectID string) project.ProjectRef) gin.HandlerFunc {
+	authenticate := p.authenticateUser()
+	// The MCP endpoint's DNS-rebinding defense is an edge check: it is made
+	// here, against the Origin and Host the client actually sent, not on
+	// the Member, which sees the relayed request.
+	mcpEdge := piperMCP.OriginHostPolicy{AllowedOrigins: p.cfg.MCP.AllowedOrigins, AllowedHosts: p.cfg.MCP.AllowedHosts}
 	return func(c *gin.Context) {
-		projectContext, _ := project.FromContext(c.Request.Context())
-		if client == nil || resolveRef == nil || projectContext.OwnerMemberID == "" || projectContext.OwnerMemberID == project.LocalMemberID {
-			c.Next()
+		projectID, rest, api, ok := splitProjectPath(c.Request.URL.Path)
+		if !ok {
+			c.Abort() // gin writes its default 404
 			return
 		}
-		stream, ok := client.(projectclient.StreamClient)
-		if !ok {
-			c.JSON(http.StatusBadGateway, gin.H{"error": "remote Member has no HTTP stream"})
-			c.Abort()
+		if authenticate(c); c.IsAborted() {
+			return
+		}
+		if !project.Authorize(c, p.control.Directory, p.cfg.Auth.Authorizer, projectID, security.ProjectRoleViewer) {
+			return
+		}
+		c.Abort()
+		if api && rest == "/mcp" {
+			if err := mcpEdge.Validate(c.Request); err != nil {
+				c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+				return
+			}
+		}
+		projectContext, _ := project.FromContext(c.Request.Context())
+		owner, err := owners(projectContext.OwnerMemberID)
+		if err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
 			return
 		}
 		auth := memberclient.AuthContext{Role: projectContext.Role}
 		if identity, ok := security.IdentityFromContext(c.Request.Context()); ok && identity != nil {
 			auth.ActorID = identity.ID
 		}
-		ref := resolveRef(projectContext.ID)
-		ref.MemberID = projectContext.OwnerMemberID
-		if err := stream.ServeProjectHTTP(c.Request.Context(), auth, ref, c.Writer, c.Request); err != nil && !c.Writer.Written() {
-			status := http.StatusBadGateway
-			if errors.Is(err, memberclient.ErrMemberUnavailable) {
-				status = http.StatusServiceUnavailable
-			}
-			c.JSON(status, gin.H{"error": err.Error()})
+		ref := refFor(projectContext.ID)
+		if projectContext.OwnerMemberID != "" {
+			ref.MemberID = projectContext.OwnerMemberID
 		}
-		c.Abort()
+		if !api || streamedProjectAPI(rest) {
+			relayProjectStream(c, owner, auth, ref)
+			return
+		}
+		relayProjectBuffered(c, owner, auth, ref, rest)
+	}
+}
+
+func relayProjectStream(c *gin.Context, owner projectclient.StreamClient, auth memberclient.AuthContext, ref project.ProjectRef) {
+	if err := owner.ServeProjectHTTP(c.Request.Context(), auth, ref, c.Writer, c.Request); err != nil && !c.Writer.Written() {
+		status := http.StatusBadGateway
+		if errors.Is(err, memberclient.ErrMemberUnavailable) {
+			status = http.StatusServiceUnavailable
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
+	}
+}
+
+// relayProjectBuffered relays one JSON API request as a buffered
+// projectclient.Request. A mutation carries an Idempotency-Key (the
+// caller's, or a new one) that the owner records, so a retry with the same
+// key replays the first outcome.
+func relayProjectBuffered(c *gin.Context, owner projectclient.Client, auth memberclient.AuthContext, ref project.ProjectRef, path string) {
+	// The relay buffers the body, so it bounds it like any JSON API body.
+	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, maxRequestBodyBytes))
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": fmt.Sprintf("request body too large (max %d bytes)", maxRequestBodyBytes)})
+			return
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"error": "read request body failed"})
+		return
+	}
+	headers := make(http.Header)
+	// MCP-Protocol-Version and Mcp-Session-Id are forwarded so the MCP
+	// endpoint (docs/design/jupyter-mcp-execution.md §12) works the same on
+	// every owner: "the Member issues the MCP session ID and Home forwards
+	// it as an opaque header".
+	for _, name := range []string{"Accept", "Content-Type", "If-Match", "If-None-Match", "Idempotency-Key", "Range", "MCP-Protocol-Version", "Mcp-Session-Id"} {
+		if values := c.Request.Header.Values(name); len(values) > 0 {
+			headers[name] = append([]string(nil), values...)
+		}
+	}
+	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead && headers.Get("Idempotency-Key") == "" {
+		headers.Set("Idempotency-Key", uuid.NewString())
+	}
+	if key := headers.Get("Idempotency-Key"); key != "" {
+		c.Header("Idempotency-Key", key)
+	}
+	resp, err := owner.DoProjectRequest(c.Request.Context(), auth, ref, projectclient.Request{
+		Method: c.Request.Method, Path: path, RawQuery: c.Request.URL.RawQuery,
+		Header: headers, Body: body,
+	})
+	if err != nil {
+		status := http.StatusBadGateway
+		if errors.Is(err, memberclient.ErrMemberUnavailable) {
+			status = http.StatusServiceUnavailable
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
+		return
+	}
+	responseHeader := http.Header(resp.Header)
+	for _, name := range []string{"Cache-Control", "Content-Disposition", "Content-Type", "ETag", "Last-Modified", "Location", "X-Total-Count", "Mcp-Session-Id"} {
+		for _, value := range responseHeader.Values(name) {
+			c.Writer.Header().Add(name, value)
+		}
+	}
+	status := resp.Status
+	if status < 100 || status > 599 {
+		status = http.StatusBadGateway
+	}
+	c.Status(status)
+	if len(resp.Body) > 0 {
+		_, _ = c.Writer.Write(resp.Body)
 	}
 }
 
@@ -439,7 +554,11 @@ func limitRequestBody(maxBytes int64) gin.HandlerFunc {
 		switch c.Request.Method {
 		case http.MethodPost, http.MethodPut, http.MethodPatch:
 			max := maxBytes
-			if isBlobRoute(c.FullPath()) {
+			// An unmatched path (empty FullPath) on the Home is relayed to the
+			// owner, whose router applies each route's own limit; the Home
+			// applies only the blob ceiling (the buffered relay bounds what it
+			// buffers itself). Elsewhere an unmatched path answers 404 unread.
+			if isBlobRoute(c.FullPath()) || c.FullPath() == "" {
 				max = maxBlobRequestBodyBytes
 			}
 			if c.Request.ContentLength > max {
@@ -457,80 +576,6 @@ func limitRequestBody(maxBytes int64) gin.HandlerFunc {
 	}
 }
 
-func relayRemoteProject(client projectclient.Client, resolveRef func(string) project.ProjectRef) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if client == nil || resolveRef == nil {
-			c.Next()
-			return
-		}
-		projectContext, _ := project.FromContext(c.Request.Context())
-		if projectContext.OwnerMemberID == "" || projectContext.OwnerMemberID == project.LocalMemberID {
-			c.Next()
-			return
-		}
-		path := strings.TrimPrefix(c.Request.URL.Path, "/api/projects/"+projectContext.ID)
-		body, err := io.ReadAll(c.Request.Body)
-		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "read request body failed"})
-			c.Abort()
-			return
-		}
-		headers := make(http.Header)
-		// MCP-Protocol-Version, Mcp-Session-Id, and Origin are forwarded so
-		// docs/design/jupyter-mcp-execution.md §12's MCP endpoint works the same
-		// way across a remote Member as it does for a Local Member's
-		// in-process path (which never goes through this relay at all,
-		// since the request/response cycle is shared in-process — see this
-		// function's early c.Next() branch above): "the Member issues the MCP
-		// session ID and Home forwards it as an opaque header".
-		for _, name := range []string{"Accept", "Content-Type", "If-Match", "If-None-Match", "Idempotency-Key", "Range", "MCP-Protocol-Version", "Mcp-Session-Id", "Origin"} {
-			if values := c.Request.Header.Values(name); len(values) > 0 {
-				headers[name] = append([]string(nil), values...)
-			}
-		}
-		if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead && headers.Get("Idempotency-Key") == "" {
-			headers.Set("Idempotency-Key", uuid.NewString())
-		}
-		if key := headers.Get("Idempotency-Key"); key != "" {
-			c.Header("Idempotency-Key", key)
-		}
-		auth := memberclient.AuthContext{Role: projectContext.Role, IssuedAt: time.Now()}
-		if identity, ok := security.IdentityFromContext(c.Request.Context()); ok && identity != nil {
-			auth.ActorID = identity.ID
-		}
-		ref := resolveRef(projectContext.ID)
-		ref.MemberID = projectContext.OwnerMemberID
-		resp, err := client.DoProjectRequest(c.Request.Context(), auth, ref, projectclient.Request{
-			Method: c.Request.Method, Path: path, RawQuery: c.Request.URL.RawQuery,
-			Header: headers, Body: body,
-		})
-		if err != nil {
-			status := http.StatusBadGateway
-			if errors.Is(err, memberclient.ErrMemberUnavailable) {
-				status = http.StatusServiceUnavailable
-			}
-			c.JSON(status, gin.H{"error": err.Error()})
-			c.Abort()
-			return
-		}
-		responseHeader := http.Header(resp.Header)
-		for _, name := range []string{"Cache-Control", "Content-Disposition", "Content-Type", "ETag", "Last-Modified", "Location", "X-Total-Count", "Mcp-Session-Id"} {
-			for _, value := range responseHeader.Values(name) {
-				c.Writer.Header().Add(name, value)
-			}
-		}
-		status := resp.Status
-		if status < 100 || status > 599 {
-			status = http.StatusBadGateway
-		}
-		c.Status(status)
-		if len(resp.Body) > 0 {
-			_, _ = c.Writer.Write(resp.Body)
-		}
-		c.Abort()
-	}
-}
-
 // Handler returns the control-plane HTTP handler (UI, /api, project proxies)
 // for mounting on a caller-owned http.Server (e.g. inside a larger
 // application). It serves no workload route; mount WorkloadHandler on the
@@ -542,7 +587,7 @@ func (p *App) Handler(extra http.Handler) http.Handler {
 	if p.control == nil {
 		return http.NotFoundHandler()
 	}
-	return p.newRouter(extra)
+	return p.newRouter(extra, homeRouting{})
 }
 
 // ── responseRecorder ────────────────────────────────────────────────────────
@@ -621,60 +666,6 @@ func (p *App) metricsAuth() gin.HandlerFunc {
 		}
 		security.RespondUnauthorized(c, "metrics token required")
 	}
-}
-
-func (p *App) eventsHandler(c *gin.Context) {
-	// ?project_id=xxx filters to events scoped to that project plus infra events.
-	// Without project_id only system admins receive all events.
-	filterProject := strings.TrimSpace(c.Query("project_id"))
-
-	if p.cfg.Auth.Authorizer != nil {
-		identity, _ := security.IdentityFromContext(c.Request.Context())
-		if identity == nil {
-			security.RespondUnauthorized(c, "")
-			return
-		}
-		if filterProject != "" {
-			// Verify caller can access the requested project.
-			role, err := p.cfg.Auth.Authorizer.ProjectRole(c.Request.Context(), identity, filterProject)
-			if err != nil || role < security.ProjectRoleViewer {
-				security.RespondForbidden(c, "forbidden")
-				return
-			}
-		} else {
-			// No project filter → require system admin to avoid info leak.
-			if err := p.cfg.Auth.Authorizer.AuthorizeSystem(c.Request.Context(), identity); err != nil {
-				security.RespondForbidden(c, "system admin required for global event stream")
-				return
-			}
-		}
-	}
-
-	events, cancel := p.events.Subscribe()
-	defer cancel()
-
-	c.Header("Content-Type", "text/event-stream")
-	c.Header("Cache-Control", "no-cache")
-	c.Header("Connection", "keep-alive")
-	c.Header("X-Accel-Buffering", "no")
-
-	c.Stream(func(w io.Writer) bool {
-		select {
-		case <-c.Request.Context().Done():
-			return false
-		case ev := <-events:
-			if filterProject != "" {
-				// Project-scoped stream: deliver only events for this project.
-				// Infra events (ProjectID=="") are infrastructure-level and must not
-				// leak to project users — they are available on the unfiltered stream.
-				if ev.ProjectID != filterProject {
-					return true
-				}
-			}
-			_, _ = fmt.Fprintf(w, "id: %s\nevent: %s\ndata: %s\n\n", ev.ID, ev.Type, event.Encode(ev))
-			return true
-		}
-	})
 }
 
 // StartRun is the exported entry point for creating a run from the HTTP API.

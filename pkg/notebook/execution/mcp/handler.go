@@ -46,22 +46,16 @@ type Deps struct {
 
 // Config configures the MCP transport surface (design doc §8.1, §15).
 type Config struct {
-	// AllowedOrigins is passed straight through to
-	// pkg/mcp.OriginHostPolicy.AllowedOrigins.
-	AllowedOrigins []string
-	// AllowedHosts is passed straight through to
-	// pkg/mcp.OriginHostPolicy.AllowedHosts.
-	AllowedHosts []string
 	// SessionTTL is passed straight through to pkg/mcp.NewSessionStore.
 	SessionTTL time.Duration
 }
 
 // Handler is the Gin handler for design doc §8's
-// POST /api/projects/{project_id}/mcp Streamable HTTP endpoint.
+// POST /api/projects/{project_id}/mcp Streamable HTTP endpoint. It runs on
+// the Member project router and handles protocol and sessions only.
 type Handler struct {
 	deps     Deps
 	sessions *piperMCP.SessionStore
-	origin   piperMCP.OriginHostPolicy
 }
 
 // NewHandler constructs a Handler.
@@ -69,7 +63,6 @@ func NewHandler(deps Deps, cfg Config) *Handler {
 	return &Handler{
 		deps:     deps,
 		sessions: piperMCP.NewSessionStore(cfg.SessionTTL),
-		origin:   piperMCP.OriginHostPolicy{AllowedHosts: cfg.AllowedHosts, AllowedOrigins: cfg.AllowedOrigins},
 	}
 }
 
@@ -81,7 +74,7 @@ func NewHandler(deps Deps, cfg Config) *Handler {
 //
 // Only POST is implemented (design doc's own framing: "GET/SSE is not
 // offered in v1" is explicitly optional, and POST-only JSON-RPC responses
-// relay through the existing buffered memberProjectAPI/relayRemoteProject
+// relay through the Home's buffered project relay (relayProject)
 // path far more simply than a long-lived SSE stream would).
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/mcp", h.serveMCP)
@@ -136,22 +129,19 @@ func peekInitialize(body []byte) (peekedInitialize, bool) {
 }
 
 // serveMCP implements the Streamable HTTP POST endpoint: role floor,
-// Origin/Host validation, MCP-Protocol-Version negotiation, session
-// issuance/validation, then JSON-RPC dispatch.
+// MCP-Protocol-Version negotiation, session issuance/validation, then
+// JSON-RPC dispatch. The Origin/Host (DNS-rebinding) check is made by the
+// Home at its edge, against the request the client sent, before the
+// request is relayed here (docs/design/control-execution-split.md §7).
 func (h *Handler) serveMCP(c *gin.Context) {
 	pctx, ok := project.FromContext(c.Request.Context())
 	if !ok || pctx.Role < security.ProjectRoleViewer {
 		// Defensive: every real mount point already floors at viewer
-		// (project.Require(...ProjectRoleViewer) in serve.go, the trusted
-		// Member tunnel in newMemberProjectRouter), but this handler
+		// (the Home's project relay authorizes viewer before relaying to
+		// newMemberProjectRouter), but this handler
 		// doesn't rely on that alone — see design doc §9.1's RBAC table
 		// and the task's explicit "RBAC test" requirement.
 		security.RespondForbidden(c, "insufficient project role")
-		return
-	}
-
-	if err := h.origin.Validate(c.Request); err != nil {
-		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 		return
 	}
 

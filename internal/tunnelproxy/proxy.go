@@ -64,8 +64,31 @@ func serveHTTP(w http.ResponseWriter, req *http.Request, reader *bufio.Reader, p
 		}
 	}
 	w.WriteHeader(resp.StatusCode)
-	_, err = io.Copy(w, resp.Body)
-	return err
+	// A response of unknown length (an event stream, a chunked body) is
+	// flushed as it arrives, like net/http/httputil.ReverseProxy does, so
+	// its client sees each part instead of a buffered whole.
+	flusher, ok := w.(http.Flusher)
+	if !ok || resp.ContentLength >= 0 {
+		_, err = io.Copy(w, resp.Body)
+		return err
+	}
+	flusher.Flush()
+	buf := make([]byte, 32<<10)
+	for {
+		n, readErr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, err := w.Write(buf[:n]); err != nil {
+				return err
+			}
+			flusher.Flush()
+		}
+		if readErr == io.EOF {
+			return nil
+		}
+		if readErr != nil {
+			return readErr
+		}
+	}
 }
 
 func isWebSocketUpgrade(r *http.Request) bool {

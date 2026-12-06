@@ -170,7 +170,7 @@ export async function getRunMetricPage(
   return { points: response.items, nextCursor: response.nextCursor }
 }
 
-/** SSE event stream URL, filtered to a specific project when projectId is provided. */
-export function eventsStreamURL(projectId?: string): string {
-  return projectId ? `/events?project_id=${encodeURIComponent(projectId)}` : '/events'
+/** SSE stream of the project's events, served by the project's owner Member through the Home. */
+export function eventsStreamURL(projectId: string): string {
+  return `/api/projects/${encodeURIComponent(projectId)}/events`
 }

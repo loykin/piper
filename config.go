@@ -2,6 +2,7 @@ package piper
 
 import (
 	"github.com/loykin/piper/internal/app"
+	"github.com/loykin/piper/internal/membertunnel"
 )
 
 // The configuration and option types are defined next to the server
@@ -45,6 +46,7 @@ type (
 	MCPConfig                = app.MCPConfig
 
 	ServeOption           = app.ServeOption
+	MemberTunnelConfig    = membertunnel.Config
 	RunOptions            = app.RunOptions
 	BuiltinVars           = app.BuiltinVars
 	SystemSettings        = app.SystemSettings

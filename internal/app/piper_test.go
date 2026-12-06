@@ -28,20 +28,8 @@ import (
 	"github.com/loykin/piper/pkg/schedule"
 	"github.com/loykin/piper/pkg/security"
 	"github.com/loykin/piper/pkg/statsstore"
-	"github.com/loykin/piper/pkg/template"
 	"github.com/loykin/piper/pkg/viewer"
 )
-
-type templateRunMember struct {
-	memberclient.Client
-	ref project.ProjectRef
-	req memberclient.SubmitRunRequest
-}
-
-func (m *templateRunMember) SubmitRun(_ context.Context, _ memberclient.AuthContext, ref project.ProjectRef, req memberclient.SubmitRunRequest) (memberclient.SubmitRunResponse, error) {
-	m.ref, m.req = ref, req
-	return memberclient.SubmitRunResponse{RunID: "remote-run-1"}, nil
-}
 
 // testSecurityProvider implements the request authentication and authorization
 // capabilities used by router tests.
@@ -172,49 +160,9 @@ func TestStatsBackendMissingCredentialDegradesInsteadOfBlockingStartup(t *testin
 	}
 }
 
-func TestTemplateRunUsesConfiguredMemberRouting(t *testing.T) {
-	const projectID = "remote-project"
-	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
-	if err := p.control.Directory.Create(context.Background(), &project.Project{ID: projectID, Name: "Remote Project", OwnerMemberID: "member-1"}); err != nil {
-		t.Fatal(err)
-	}
-	// The template is read from this process's execution store; the run itself
-	// goes to the routed Member.
-	if err := p.CreateProject(context.Background(), projectID); err != nil {
-		t.Fatal(err)
-	}
-	tpl := &template.Template{
-		ID: "template-1", ProjectID: projectID, Name: "federated-template", Version: 1,
-		YAML:      "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: federated-template\nspec:\n  steps:\n  - name: proof\n    run:\n      command: [\"echo\", \"remote\"]\n",
-		CreatedAt: time.Now(), UpdatedAt: time.Now(),
-	}
-	if err := p.repos.PipelineTemplate.Create(context.Background(), tpl); err != nil {
-		t.Fatal(err)
-	}
-	member := &templateRunMember{}
-	refFor := func(id string) project.ProjectRef {
-		return project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: id}
-	}
-	router := p.newRouterWithMember(nil, member, refFor)
-	req := httptest.NewRequest(http.MethodPost, "/api/projects/"+projectID+"/pipeline-templates/"+tpl.ID+"/run", strings.NewReader(`{"params":{"lr":0.1}}`))
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("status = %d, want 201: %s", rec.Code, rec.Body.String())
-	}
-	if member.ref != refFor(projectID) {
-		t.Fatalf("ProjectRef = %#v", member.ref)
-	}
-	// The template run is submitted by version id, never as YAML.
-	if member.req.Params["lr"] != 0.1 || member.req.TemplateVersionID != tpl.ID || member.req.YAML != "" {
-		t.Fatalf("SubmitRun request = %#v", member.req)
-	}
-}
-
 func TestLocalMemberSubmitRunIsDurablyIdempotent(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
-	member := NewLocalMemberClient(p)
+	member := p.localTransport(project.LocalHomeID)
 	scheduledAt := time.Now().UTC().Add(time.Hour)
 	yaml := "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: idempotent\nspec:\n  steps:\n  - name: proof\n    run:\n      command: [\"echo\", \"ok\"]\n"
 	req := memberclient.SubmitRunRequest{
@@ -318,7 +266,7 @@ func TestHandlerRejectsOversizedRequestBody(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 
 	body := strings.NewReader(strings.Repeat("x", int(maxRequestBodyBytes)+1))
-	req := httptest.NewRequest(http.MethodPost, "/runs", body)
+	req := httptest.NewRequest(http.MethodPost, "/api/projects", body)
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 
@@ -544,7 +492,7 @@ func TestStorageSettingsGetIsReadOnlyDiagnostic(t *testing.T) {
 
 func TestLegacyWorkerPollingMutationRoutesAreNotMounted(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
-	router := p.newRouter(nil).(*gin.Engine)
+	router := p.newRouter(nil, homeRouting{}).(*gin.Engine)
 	for _, route := range []struct {
 		method string
 		path   string
@@ -915,7 +863,7 @@ func TestAuth_ContextInjectedToDownstreamHooks(t *testing.T) {
 			},
 		},
 	})
-	router := p.newRouter(nil)
+	router := p.newRouter(nil, homeRouting{})
 	if err := p.seedProject(context.Background(), "test"); err != nil {
 		t.Fatal(err)
 	}
@@ -939,7 +887,7 @@ func TestAuth_RejectsOnError(t *testing.T) {
 			Authorizer: &testSecurityProvider{},
 		},
 	})
-	router := p.newRouter(nil)
+	router := p.newRouter(nil, homeRouting{})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/projects", nil)
 	rec := httptest.NewRecorder()
@@ -1324,7 +1272,7 @@ func TestAuthCapabilitiesControlRouteRegistration(t *testing.T) {
 			UserDirectory: testUserDirectory{},
 		},
 	})
-	router := p.newRouter(nil).(*gin.Engine)
+	router := p.newRouter(nil, homeRouting{}).(*gin.Engine)
 
 	if !hasRoute(router, http.MethodGet, "/api/capabilities") {
 		t.Fatal("capabilities route was not registered")
@@ -1419,7 +1367,7 @@ func TestLocalMemberLogCursorPaginationHasNoGapsOrDuplicates(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	member := NewLocalMemberClient(p)
+	member := p.localTransport(project.LocalHomeID)
 	first, err := member.QueryLogs(ctx, memberclient.AuthContext{}, project.LocalRef(project.DefaultID), memberclient.QueryLogsRequest{RunID: "cursor-run", StepName: "step", Limit: 2})
 	if err != nil {
 		t.Fatal(err)

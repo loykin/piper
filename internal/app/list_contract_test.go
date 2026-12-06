@@ -23,9 +23,9 @@ func TestListEndpointsNeverReturnNull(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Home mode (as `piper server` runs) so federation directory lists are covered too.
-	engine := p.newRouterWithFederation(nil, nil, nil, nil, nil, "home-test").(*gin.Engine)
+	engine := p.newRouter(nil, homeRouting{homeID: "home-test"}).(*gin.Engine)
 	checked := 0
-	for _, route := range engine.Routes() {
+	for _, route := range homeVisibleRoutes(p, engine) {
 		if route.Method != http.MethodGet {
 			continue
 		}

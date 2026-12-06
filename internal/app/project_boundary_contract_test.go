@@ -44,7 +44,7 @@ var boundaryRequests = map[string]struct{ query, body string }{
 }
 
 // seedBoundaryProject creates one of each project-owned resource in
-// projectID on app and returns the value each route parameter takes for
+// projectID on app's execution plane and returns the value each route parameter takes for
 // it, keyed by "<literal segment before the parameter>/<parameter>" (the
 // parameter names alone, such as :id, are shared by many resources).
 func seedBoundaryProject(t *testing.T, p *App, projectID string) map[string]string {
@@ -76,7 +76,7 @@ func seedBoundaryProject(t *testing.T, p *App, projectID string) map[string]stri
 	tpl := &template.Template{ProjectID: projectID, ID: ids["pipeline-templates/:id"], Name: "p", Version: 1,
 		YAML: "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: p\nspec:\n  steps:\n    - name: train\n      run:\n        command: [\"true\"]\n", Tags: []string{}}
 	steps := []func() error{
-		func() error { return p.seedProject(ctx, projectID) },
+		func() error { return p.CreateProject(ctx, projectID) },
 		func() error {
 			return p.repos.AlertRule.Create(ctx, &alerting.Rule{ID: ids["alert-rules/:id"], ProjectID: projectID, Name: "r", Source: alerting.SourceEvent,
 				EventType: "run.completed", Notify: []string{"ops"}, NotifyJSON: string(notify), Enabled: true, CreatedAt: now, UpdatedAt: now})
@@ -164,17 +164,19 @@ func boundaryPath(path, projectID string, ids map[string]string) (string, string
 	return strings.Join(parts, "/"), "", true
 }
 
-// assertProjectBoundary walks every /api/projects/:project_id/* route with a
-// second path parameter, fills it with project A's ids and requests it
-// under project B. Each must answer 404: a resource of another project
-// reads as missing (docs/design/project-isolation.md §3). The test runs
-// with a project admin, so the role layer never answers first. A route
-// whose parameter has no seed fails the test, so a new route is covered
-// as soon as it is registered.
-func assertProjectBoundary(t *testing.T, engine *gin.Engine, ids map[string]string) {
+// assertProjectBoundary walks every /api/projects/:project_id/* route a
+// client can reach through the Home (its own and the Member router's it
+// relays) with a second path parameter, fills it with project A's ids and
+// requests it under project B through the Home. Each must answer 404: a
+// resource of another project reads as missing
+// (docs/design/project-isolation.md §3). The test runs with a project
+// admin, so the role layer never answers first. A route whose parameter has
+// no seed fails the test, so a new route is covered as soon as it is
+// registered.
+func assertProjectBoundary(t *testing.T, routes []gin.RouteInfo, engine *gin.Engine, ids map[string]string) {
 	t.Helper()
 	checked := 0
-	for _, route := range engine.Routes() {
+	for _, route := range routes {
 		if !strings.HasPrefix(route.Path, "/api/projects/:project_id/") {
 			continue
 		}
@@ -204,36 +206,38 @@ func assertProjectBoundary(t *testing.T, engine *gin.Engine, ids map[string]stri
 	}
 }
 
+// TestProjectBoundaryContract walks the boundary through the Home over
+// both Member transports: the in-process one to the Local Member and the
+// real gRPC tunnel to a remote Member. The owner answers 404 for project
+// A's ids under project B, and the Home relays that answer unchanged.
 func TestProjectBoundaryContract(t *testing.T) {
-	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
-	ids := seedBoundaryProject(t, p, boundaryProjectA)
-	if err := p.seedProject(context.Background(), boundaryProjectB); err != nil {
-		t.Fatal(err)
-	}
-	engine := p.newRouterWithFederation(nil, nil, nil, nil, nil, "home-test").(*gin.Engine)
-	assertProjectBoundary(t, engine, ids)
-}
-
-// The same walk through a Home that relays both projects to a Member: the
-// Member answers 404 for project A's ids under project B, and the Home
-// relays that answer unchanged.
-func TestProjectBoundaryContractThroughHomeRelay(t *testing.T) {
-	const memberID = "member-1"
-	home := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
-	member := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
-	ids := seedBoundaryProject(t, member, boundaryProjectA)
-	if err := member.repos.Project.Create(context.Background(), boundaryProjectB); err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []string{boundaryProjectA, boundaryProjectB} {
-		if err := home.control.Directory.Create(context.Background(), &project.Project{ID: id, Name: id, OwnerMemberID: memberID}); err != nil {
+	t.Run("in-process Local Member", func(t *testing.T) {
+		p := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
+		for _, id := range []string{boundaryProjectA, boundaryProjectB} {
+			if err := p.seedProject(context.Background(), id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ids := seedBoundaryProject(t, p, boundaryProjectA)
+		engine := p.newRouter(nil, homeRouting{homeID: "home-test"}).(*gin.Engine)
+		assertProjectBoundary(t, homeVisibleRoutes(p, engine), engine, ids)
+	})
+	t.Run("remote Member over the tunnel", func(t *testing.T) {
+		const memberID = "member-1"
+		home := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
+		member := newTestPiper(t, Config{OutputDir: t.TempDir(), ExecutionOnly: true, Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
+		ids := seedBoundaryProject(t, member, boundaryProjectA)
+		if err := member.CreateProject(context.Background(), boundaryProjectB); err != nil {
 			t.Fatal(err)
 		}
-	}
-	refFor := func(id string) project.ProjectRef {
-		return project.ProjectRef{HomeID: "home-1", MemberID: memberID, ProjectID: id}
-	}
-	remote := NewLocalMemberClient(member)
-	engine := home.newRouterWithFederation(nil, remote, remote, refFor, nil, "").(*gin.Engine)
-	assertProjectBoundary(t, engine, ids)
+		for _, id := range []string{boundaryProjectA, boundaryProjectB} {
+			if err := home.control.Directory.Create(context.Background(), &project.Project{ID: id, Name: id, OwnerMemberID: memberID}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		tunnel := startTunnelHome(t, map[string]string{memberID: "secret"})
+		tunnel.enroll(t, member, memberID, "secret")
+		engine := tunnel.homeRouter(t, home)
+		assertProjectBoundary(t, homeVisibleRoutes(home, engine), engine, ids)
+	})
 }

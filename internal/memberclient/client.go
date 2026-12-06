@@ -29,9 +29,10 @@ var ErrMemberUnavailable = errors.New("member unavailable")
 
 // AuthContext is the authorization context Home resolves once (via its
 // project-membership middleware) and hands to Member on every call, so
-// Member never looks up membership itself. Remote calls bind the context to
-// a short lifetime, operation, payload, and ProjectRef with an HMAC signature;
-// the in-process Local Member does not need a network-bound signature.
+// Member never looks up membership itself. Every call, to a remote Member
+// and to the in-process Local Member alike, binds the context to a short
+// lifetime, operation, payload, and ProjectRef with an HMAC signature that
+// the Member endpoint verifies (internal/membertunnel).
 type AuthContext struct {
 	ActorID     string
 	Role        security.ProjectRole
@@ -45,9 +46,10 @@ type AuthContext struct {
 // Client is the Home-to-Member contract for the Run execution domain — the
 // first vertical slice migrated off direct repository access: the Home never
 // accesses a Member's execution repository directly (docs/design/federation.md).
-// The single-install Local Member implements this in-process
-// (internal/app's NewLocalMemberClient); remote Members implement it over
-// internal/membertunnel using the same request/response shapes.
+// The Home reaches every Member, the Local Member included, through an
+// internal/membertunnel transport (in-process or the gRPC tunnel), which
+// signs each call; the Member's own implementation sits behind the
+// membertunnel Endpoint that verifies it.
 type Client interface {
 	SubmitRun(ctx context.Context, auth AuthContext, ref project.ProjectRef, req SubmitRunRequest) (SubmitRunResponse, error)
 	SubmitSweep(ctx context.Context, auth AuthContext, ref project.ProjectRef, req SubmitSweepRequest) (SubmitSweepResponse, error)

@@ -22,10 +22,15 @@ import (
 	"github.com/loykin/piper/pkg/viewer"
 )
 
-// newMemberProjectRouter is reachable only through the authenticated Member
-// tunnel. The caller injects project.Context and identity before dispatch,
-// so this router deliberately has no user authentication or Home directory
-// middleware and cannot be mounted as a public HTTP server.
+// newMemberProjectRouter is the Member's project router: every
+// project-owned route except the run API (still the typed Member RPC until
+// S6d). Only the Member endpoint reaches it (membertunnel.Endpoint, through
+// localMemberClient), after verifying the call's signed delegation; the
+// endpoint's caller injects project.Context and the actor identity from
+// that delegation. It therefore has no user authentication or directory
+// middleware and is never mounted on a listener. The Home relays every
+// project path it does not serve itself here, for a Local and a remote
+// owner alike (docs/design/control-execution-split.md §1).
 func (p *App) newMemberProjectRouter() http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
@@ -41,13 +46,8 @@ func (p *App) newMemberProjectRouter() http.Handler {
 		projectContext, _ := project.FromContext(c.Request.Context())
 		(&localMemberClient{p: p}).ServeArtifact(c.Request.Context(), memberclient.AuthContext{Role: projectContext.Role}, project.LocalRef(projectContext.ID), c.Writer, c.Request, c.Param("id"), step, rest)
 	})
-	handlers := p.registerMemberProjectRoutes(projectAPI, func(ctx context.Context, templateVersionID string, params map[string]any) (string, error) {
-		return p.runs.StartRunFromAPI(ctx, runlifecycle.RunRequest{TemplateVersionID: templateVersionID, Params: params})
-	}, func(ctx context.Context, templateVersionID, experiment string, trials []map[string]any) ([]string, error) {
-		projectContext, _ := project.FromContext(ctx)
-		resp, err := p.runs.StartSweep(ctx, projectContext.ID, runlifecycle.SweepRequest{TemplateVersionID: templateVersionID, Experiment: experiment, Trials: trials})
-		return resp.RunIDs, err
-	})
+	projectAPI.GET("/events", p.projectEvents)
+	handlers := p.registerMemberProjectRoutes(projectAPI)
 	p.registerUploadRoutes(projectAPI)
 	handlers.serving.RegisterProxyRoutes(projectAPI)
 	handlers.notebook.RegisterProxyRoutes(projectAPI)
@@ -61,22 +61,13 @@ type memberProjectHandlers struct {
 	viewer   *viewer.Handler
 }
 
-// registerMemberProjectRoutes is the composition root for Member-owned JSON
-// API domains (schedules, credentials, serving, notebook, viewer, templates).
-// Home mounts the same handlers after its ownership-aware relay middleware so
-// Local Member projects still execute in-process; a remote Member mounts them
-// only on its private tunnel router.
-//
-// Uploads are deliberately NOT registered here — they're wired separately
-// via registerUploadRoutes so Home can relay them through the streaming
-// path (relayRemoteProjectHTTP) instead of the buffered one (relayRemoteProject)
-// this group uses. Upload payloads are unbounded blobs; the rest of this
-// group is small JSON that benefits from relayRemoteProject's
-// Idempotency-Key replay/conflict protection.
-//
-// startRun and startSweep start runs of a template version; the Home routes
-// them through the Member client, a remote Member calls its run lifecycle.
-func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup, startRun func(ctx context.Context, templateVersionID string, params map[string]any) (string, error), startSweep func(ctx context.Context, templateVersionID, experiment string, trials []map[string]any) ([]string, error)) memberProjectHandlers {
+// registerMemberProjectRoutes registers the Member-owned JSON API domains
+// (credentials, alerts, schedules, serving, notebooks and their executions
+// and MCP endpoint, viewers, MLflow, templates) on the Member project
+// router. Uploads are registered beside them (registerUploadRoutes): the
+// Home relays upload paths over the project HTTP stream rather than the
+// buffered relay, because their payloads are unbounded blobs.
+func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup) memberProjectHandlers {
 	credential.NewHandler(p.credentials).RegisterRoutes(projectAPI)
 	alerting.NewHandler(p.alerts).RegisterRoutes(projectAPI)
 
@@ -116,17 +107,13 @@ func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup, startRun 
 	notebookHandler.RegisterRoutes(projectAPI)
 
 	// docs/design/jupyter-mcp-execution.md Phase 1 — Kernel session / Notebook
-	// execution REST API (§7). Registered here, not on its own group, so it
-	// gets the exact same Home relay / Local-Member-in-process treatment
-	// every other domain in this composition root gets — see this
-	// function's doc comment.
-	execution.NewHandler(p.notebookExecutions, p.cfg.Auth.UserDirectory).RegisterRoutes(projectAPI)
+	// execution REST API (§7). It returns actor ids only; the UI resolves
+	// names from the project's members (the Member reads no user directory).
+	execution.NewHandler(p.notebookExecutions).RegisterRoutes(projectAPI)
 	// docs/design/jupyter-mcp-execution.md Phase 2 — read-only MCP endpoint
-	// (§8). Registered the same way as the execution REST handler right
-	// above, so it gets the same Home relay / Local-Member-in-process
-	// treatment and the same project.Require(...ProjectRoleViewer) floor
-	// already applied by the caller in serve.go. nil unless cfg.MCP.Enabled
-	// (piper.go's New only constructs it in that case).
+	// (§8). The Home checks the Origin/Host policy at its edge before
+	// relaying; this handler keeps protocol and session handling. nil
+	// unless cfg.MCP.Enabled (piper.go's New only constructs it then).
 	if p.notebookMCP != nil {
 		p.notebookMCP.RegisterRoutes(projectAPI)
 	}
@@ -154,10 +141,16 @@ func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup, startRun 
 		Parse: func(yaml []byte) (*pipeline.Pipeline, error) {
 			return p.Parse(yaml)
 		},
-		StartRun:   startRun,
-		StartSweep: startSweep,
-		NextTime:   runlifecycle.NextScheduleTime,
-		GenID:      runlifecycle.GenScheduleID,
+		StartRun: func(ctx context.Context, templateVersionID string, params map[string]any) (string, error) {
+			return p.runs.StartRunFromAPI(ctx, runlifecycle.RunRequest{TemplateVersionID: templateVersionID, Params: params})
+		},
+		StartSweep: func(ctx context.Context, templateVersionID, experiment string, trials []map[string]any) ([]string, error) {
+			projectContext, _ := project.FromContext(ctx)
+			resp, err := p.runs.StartSweep(ctx, projectContext.ID, runlifecycle.SweepRequest{TemplateVersionID: templateVersionID, Experiment: experiment, Trials: trials})
+			return resp.RunIDs, err
+		},
+		NextTime: runlifecycle.NextScheduleTime,
+		GenID:    runlifecycle.GenScheduleID,
 	}).RegisterRoutes(projectAPI)
 
 	return memberProjectHandlers{serving: servingHandler, notebook: notebookHandler, viewer: viewerHandler}

@@ -35,8 +35,21 @@ must follow these rules so standalone and federated routing expose the same API.
 - Retriable mutations accept `Idempotency-Key`. The key is scoped to the
   project, repeated identical requests return the original result, and reuse
   with different content returns `409 Conflict`.
-- Member-owned routes must be registered on the fail-closed relayed project
-  group. A remote project must never fall through to Home's local repository.
+- Member-owned (execution-plane) project routes are registered only on the
+  Member project router (`newMemberProjectRouter`), never on the Home
+  router. The Home serves only control-plane routes; every other
+  `/api/projects/{p}/…` or `/projects/{p}/…` path falls to its NoRoute relay
+  (`relayProject`), which authenticates, checks the project role and relays
+  to the owning Member — the Local Member too, over the in-process
+  transport. A new Member route therefore needs no Home change, and nothing
+  project-scoped is answered from the Home's process.
+- The relay buffers JSON requests (body ≤ 1 MiB, `Idempotency-Key` added
+  for mutations) and streams uploads, the project event stream and the
+  browser proxies. A handler that streams (SSE) must write its own loop and
+  flush each write; it must not rely on `http.CloseNotifier`, which the
+  tunnel's writer does not provide.
+- A route that needs the browser's `Origin`/`Host` (MCP) is checked at the
+  Home's edge; the relay does not forward `Origin` to the Member.
 - Renaming or reshaping a published endpoint requires an explicit compatibility
   window in the OpenAPI contract and tests. Do not leave silent aliases or
   frontend-only compatibility branches behind.

@@ -172,8 +172,10 @@ func (p *Piper) SetFederationMemberConnected(ctx context.Context, homeID, member
 	return p.app.SetFederationMemberConnected(ctx, homeID, memberID, connected)
 }
 
-// LocalMemberClient serves Member-owned run and project requests in-process.
-type LocalMemberClient = app.LocalMemberClient
-
-// NewLocalMemberClient wraps p as an in-process Member client.
-func NewLocalMemberClient(p *Piper) LocalMemberClient { return app.NewLocalMemberClient(p.app) }
+// RunMemberTunnel serves p's execution plane as a federation Member over
+// the outbound tunnel to its Home (cfg) until ctx ends, reconnecting on
+// disconnect. Every call from the Home is verified against cfg.Token before
+// it reaches the Member.
+func (p *Piper) RunMemberTunnel(ctx context.Context, cfg MemberTunnelConfig) error {
+	return p.app.RunMemberTunnel(ctx, cfg)
+}

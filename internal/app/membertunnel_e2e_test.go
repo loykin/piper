@@ -6,28 +6,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/gin-gonic/gin"
-	"google.golang.org/grpc"
-
-	"github.com/loykin/piper/internal/agentpb"
-	"github.com/loykin/piper/internal/memberclient"
-	"github.com/loykin/piper/internal/membertunnel"
 	"github.com/loykin/piper/internal/objectkey"
-	"github.com/loykin/piper/internal/projectclient"
 	"github.com/loykin/piper/internal/testutil"
 	"github.com/loykin/piper/pkg/notebook"
 	"github.com/loykin/piper/pkg/pipeline/run"
 	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/security"
 	"github.com/loykin/piper/pkg/serving"
 	"github.com/loykin/piper/pkg/template"
 	"github.com/loykin/piper/pkg/upload"
@@ -46,45 +36,9 @@ func TestMemberTunnelProjectAPIRelayEndToEnd(t *testing.T) {
 		Runtime:   RuntimeConfig{Type: RuntimeBaremetal},
 	})
 
-	tunnelSrv := membertunnel.NewServer(membertunnel.ServerConfig{
-		HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"},
-	})
-	lis, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	grpcServer := grpc.NewServer()
-	agentpb.RegisterMemberTunnelServiceServer(grpcServer, tunnelSrv)
-	go func() { _ = grpcServer.Serve(lis) }()
-	t.Cleanup(grpcServer.Stop)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	local := NewLocalMemberClient(memberP)
-	client := membertunnel.NewClient(membertunnel.Config{
-		HomeURL: "http://" + lis.Addr().String(), HomeID: "home-1", MemberID: "member-1", Token: "secret",
-	}, local, local)
-	go func() { _ = client.Run(ctx) }()
-
-	var remoteMember memberclient.Client
-	var remoteProject projectclient.Client
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if candidate, ok := tunnelSrv.Client("member-1"); ok {
-			if projectCandidate, projectOK := candidate.(projectclient.Client); projectOK {
-				remoteMember, remoteProject = candidate, projectCandidate
-				break
-			}
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if remoteProject == nil {
-		t.Fatal("remote project client never became available")
-	}
-	refFor := func(id string) project.ProjectRef {
-		return project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: id}
-	}
-	router := homeP.newRouterWithFederation(nil, remoteMember, remoteProject, refFor, acceptRequestedOwner, "")
+	tunnel := startTunnelHome(t, map[string]string{"member-1": "secret"})
+	tunnel.enroll(t, memberP, "member-1", "secret")
+	router := tunnel.homeRouter(t, homeP)
 	if rec := postProject(router, projectID, "member-1"); rec.Code != http.StatusCreated {
 		t.Fatalf("POST /projects status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -184,47 +138,11 @@ func TestMemberTunnelSubmitRunEndToEnd(t *testing.T) {
 
 	// Wire the tunnel: Home runs a gRPC MemberTunnelService server, Member
 	// dials out to it and enrolls.
-	tunnelSrv := membertunnel.NewServer(membertunnel.ServerConfig{
-		HomeID: "home-1",
-		Tokens: map[string]string{"member-1": "secret"},
-	})
-	lis, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	grpcServer := grpc.NewServer()
-	agentpb.RegisterMemberTunnelServiceServer(grpcServer, tunnelSrv)
-	go func() { _ = grpcServer.Serve(lis) }()
-	t.Cleanup(grpcServer.Stop)
-
-	tunnelCtx, tunnelCancel := context.WithCancel(context.Background())
-	t.Cleanup(tunnelCancel)
-	tunnelCli := membertunnel.NewClient(membertunnel.Config{
-		HomeURL:  "http://" + lis.Addr().String(),
-		HomeID:   "home-1",
-		MemberID: "member-1",
-		Token:    "secret",
-	}, NewLocalMemberClient(memberP))
-	go func() { _ = tunnelCli.Run(tunnelCtx) }()
-
-	var remoteMember memberclient.Client
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if c, ok := tunnelSrv.Client("member-1"); ok {
-			remoteMember = c
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if remoteMember == nil {
-		t.Fatal("member never enrolled with home tunnel")
-	}
+	tunnel := startTunnelHome(t, map[string]string{"member-1": "secret"})
+	tunnel.enroll(t, memberP, "member-1", "secret")
+	homeRouter := tunnel.homeRouter(t, homeP)
 
 	// Create the project through the Home's project handler.
-	refFor := func(id string) project.ProjectRef {
-		return project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: id}
-	}
-	homeRouter := homeP.newRouterWithFederation(nil, remoteMember, nil, refFor, acceptRequestedOwner, "")
 	if rec := postProject(homeRouter, projectID, "member-1"); rec.Code != http.StatusCreated {
 		t.Fatalf("POST /projects status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -237,19 +155,7 @@ func TestMemberTunnelSubmitRunEndToEnd(t *testing.T) {
 	if row, err := homeP.repos.Project.Get(context.Background(), projectID); err != nil || row != nil {
 		t.Fatalf("Home's own execution row for a remote project = %+v, %v; want none", row, err)
 	}
-
-	// A minimal Home-side router for just /runs, wired to the RemoteMemberClient.
-	gin.SetMode(gin.TestMode)
-	router := gin.New()
-	runHandler := run.NewHandler(run.HandlerDeps{
-		Member: remoteMember,
-		ProjectRef: func(id string) project.ProjectRef {
-			return project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: id}
-		},
-	})
-	runHandler.RegisterRoutes(router.Group("/projects/:project_id",
-		project.Require(homeP.control.Directory, nil, security.ProjectRoleViewer)))
-	homeSrv := testutil.NewIPv4Server(t, router)
+	homeSrv := testutil.NewIPv4Server(t, homeRouter)
 
 	// Submit a run through Home's real HTTP API.
 	yaml := `
@@ -264,7 +170,7 @@ spec:
         command: ["echo", "hello-from-member-tunnel"]
 `
 	body, _ := json.Marshal(map[string]any{"yaml": yaml})
-	resp, err := http.Post(homeSrv.URL+"/projects/"+projectID+"/runs", "application/json", bytes.NewReader(body))
+	resp, err := http.Post(homeSrv.URL+"/api/projects/"+projectID+"/runs", "application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,9 +192,9 @@ spec:
 	// Poll Home's HTTP API — routed through the tunnel to the Member — until
 	// the run completes on the Member side.
 	var status string
-	deadline = time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
-		resp, err := http.Get(homeSrv.URL + "/projects/" + projectID + "/runs/" + submitResp.RunID)
+		resp, err := http.Get(homeSrv.URL + "/api/projects/" + projectID + "/runs/" + submitResp.RunID)
 		if err == nil {
 			var got struct {
 				Run struct {
@@ -358,58 +264,13 @@ func TestMemberTunnelCancelRunEndToEnd(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = homeP.Close() })
 
-	tunnelSrv := membertunnel.NewServer(membertunnel.ServerConfig{
-		HomeID: "home-1",
-		Tokens: map[string]string{"member-1": "secret"},
-	})
-	lis, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	grpcServer := grpc.NewServer()
-	agentpb.RegisterMemberTunnelServiceServer(grpcServer, tunnelSrv)
-	go func() { _ = grpcServer.Serve(lis) }()
-	t.Cleanup(grpcServer.Stop)
-
-	tunnelCtx, tunnelCancel := context.WithCancel(context.Background())
-	t.Cleanup(tunnelCancel)
-	tunnelCli := membertunnel.NewClient(membertunnel.Config{
-		HomeURL:  "http://" + lis.Addr().String(),
-		HomeID:   "home-1",
-		MemberID: "member-1",
-		Token:    "secret",
-	}, NewLocalMemberClient(memberP))
-	go func() { _ = tunnelCli.Run(tunnelCtx) }()
-
-	var remoteMember memberclient.Client
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if c, ok := tunnelSrv.Client("member-1"); ok {
-			remoteMember = c
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if remoteMember == nil {
-		t.Fatal("member never enrolled with home tunnel")
-	}
-	homeRouter := homeP.newRouterWithFederation(nil, remoteMember, nil, func(id string) project.ProjectRef {
-		return project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: id}
-	}, acceptRequestedOwner, "")
+	tunnel := startTunnelHome(t, map[string]string{"member-1": "secret"})
+	tunnel.enroll(t, memberP, "member-1", "secret")
+	homeRouter := tunnel.homeRouter(t, homeP)
 	if rec := postProject(homeRouter, projectID, "member-1"); rec.Code != http.StatusCreated {
 		t.Fatalf("POST /projects status = %d: %s", rec.Code, rec.Body.String())
 	}
-
-	gin.SetMode(gin.TestMode)
-	router := gin.New()
-	run.NewHandler(run.HandlerDeps{
-		Member: remoteMember,
-		ProjectRef: func(id string) project.ProjectRef {
-			return project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: id}
-		},
-	}).RegisterRoutes(router.Group("/projects/:project_id",
-		project.Require(homeP.control.Directory, nil, security.ProjectRoleViewer)))
-	homeSrv := testutil.NewIPv4Server(t, router)
+	homeSrv := testutil.NewIPv4Server(t, homeRouter)
 
 	yaml := `
 apiVersion: piper/v1
@@ -423,7 +284,7 @@ spec:
         command: ["sleep", "60"]
 `
 	body, _ := json.Marshal(map[string]any{"yaml": yaml})
-	resp, err := http.Post(homeSrv.URL+"/projects/"+projectID+"/runs", "application/json", bytes.NewReader(body))
+	resp, err := http.Post(homeSrv.URL+"/api/projects/"+projectID+"/runs", "application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +297,7 @@ spec:
 	}
 
 	// Wait until the member actually started the step before cancelling.
-	deadline = time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		r, _ := memberP.repos.Run.Get(context.Background(), projectID, submitResp.RunID)
 		if r != nil && r.Status == run.StatusRunning {
@@ -445,7 +306,7 @@ spec:
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	cancelResp, err := http.Post(homeSrv.URL+"/projects/"+projectID+"/runs/"+submitResp.RunID+"/cancel", "application/json", nil)
+	cancelResp, err := http.Post(homeSrv.URL+"/api/projects/"+projectID+"/runs/"+submitResp.RunID+"/cancel", "application/json", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -492,51 +353,11 @@ func TestMemberTunnelDeleteProjectEndToEnd(t *testing.T) {
 		OutputDir: t.TempDir(),
 		Runtime:   RuntimeConfig{Type: RuntimeBaremetal},
 	})
-	tunnelSrv := membertunnel.NewServer(membertunnel.ServerConfig{
-		HomeID: "home-1", Tokens: map[string]string{"member-1": "secret", "member-2": "other"},
-	})
-	lis, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	grpcServer := grpc.NewServer()
-	agentpb.RegisterMemberTunnelServiceServer(grpcServer, tunnelSrv)
-	go func() { _ = grpcServer.Serve(lis) }()
-	t.Cleanup(grpcServer.Stop)
-
-	runCtx, cancel := context.WithCancel(ctx)
-	t.Cleanup(cancel)
-	local := NewLocalMemberClient(memberP)
-	client := membertunnel.NewClient(membertunnel.Config{
-		HomeURL: "http://" + lis.Addr().String(), HomeID: "home-1", MemberID: "member-1", Token: "secret",
-	}, local, local)
-	go func() { _ = client.Run(runCtx) }()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, ok := tunnelSrv.Client("member-1"); ok {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if _, ok := tunnelSrv.Client("member-1"); !ok {
-		t.Fatal("member-1 never connected")
-	}
-
-	// The Home's composition: the same owner routing as runHomeMode.
-	homeLocal := NewLocalMemberClient(homeP)
-	member := &memberclient.RoutingClient{Resolve: func(ref project.ProjectRef) (memberclient.Client, error) {
-		if ref.MemberID == project.LocalMemberID {
-			return homeLocal, nil
-		}
-		if remote, ok := tunnelSrv.Client(ref.MemberID); ok {
-			return remote, nil
-		}
-		return nil, fmt.Errorf("%w: member %q", memberclient.ErrMemberUnavailable, ref.MemberID)
-	}}
-	refFor := func(id string) project.ProjectRef {
-		return project.ProjectRef{HomeID: "home-1", MemberID: project.LocalMemberID, ProjectID: id}
-	}
-	router := homeP.newRouterWithFederation(nil, member, homeLocal, refFor, acceptRequestedOwner, "")
+	tunnel := startTunnelHome(t, map[string]string{"member-1": "secret", "member-2": "other"})
+	tunnel.enroll(t, memberP, "member-1", "secret")
+	// The Home's composition: the same owner routing as runHomeMode (the
+	// Local Member in-process, the others through the tunnel).
+	router := tunnel.homeRouter(t, homeP)
 
 	// Create through the Home: the owner's projects row first, then the
 	// directory entry. An owner that is not connected answers 503 and the
@@ -619,7 +440,3 @@ func TestMemberTunnelDeleteProjectEndToEnd(t *testing.T) {
 		t.Fatalf("Member objects under %s = %v, %v", objectkey.Project(projectID), objs, err)
 	}
 }
-
-// acceptRequestedOwner is the Home's owner resolver for these tests: the
-// requested owner_member_id is the owner.
-func acceptRequestedOwner(_, requested string) (string, error) { return requested, nil }

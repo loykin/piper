@@ -79,10 +79,7 @@ func newTestFixture(t *testing.T) *testFixture {
 		Repo: execRepo, Notebooks: notebooks, Gateway: gw, Limits: execution.DefaultLimits(),
 	})
 
-	h := NewHandler(Deps{Notebooks: notebooks, Executions: svc}, Config{
-		AllowedOrigins: []string{"https://trusted.example.com"},
-		SessionTTL:     time.Minute,
-	})
+	h := NewHandler(Deps{Notebooks: notebooks, Executions: svc}, Config{SessionTTL: time.Minute})
 
 	return &testFixture{notebooks: notebooks, execRepo: execRepo, gateway: gw, service: svc, handler: h, router: newTestRouter(h, security.ProjectRoleViewer)}
 }
@@ -123,7 +120,6 @@ type callOpts struct {
 	projectID       string
 	sessionID       string
 	protocolVersion string
-	origin          string
 }
 
 func doCall(t *testing.T, r *gin.Engine, opts callOpts, req rpcReq) (*httptest.ResponseRecorder, rpcResp) {
@@ -146,9 +142,6 @@ func doCall(t *testing.T, r *gin.Engine, opts callOpts, req rpcReq) (*httptest.R
 	}
 	if opts.sessionID != "" {
 		httpReq.Header.Set(piperMCP.SessionIDHeader, opts.sessionID)
-	}
-	if opts.origin != "" {
-		httpReq.Header.Set("Origin", opts.origin)
 	}
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httpReq)
@@ -464,19 +457,8 @@ func TestRBACRejectsBelowViewer(t *testing.T) {
 	}
 }
 
-// TestOriginRejected / TestHostRejected exercise the DNS-rebinding defense.
-func TestOriginRejected(t *testing.T) {
-	fx := newTestFixture(t)
-	req := httptest.NewRequest(http.MethodPost, "/api/projects/proj-1/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"t"}}}`))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Origin", "https://evil.example.com")
-	w := httptest.NewRecorder()
-	fx.router.ServeHTTP(w, req)
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403, body=%s", w.Code, w.Body.String())
-	}
-}
-
+// The Origin/Host check is the Home's edge check (internal/app's
+// relayProject); the Member's handler serves whatever the Home relays.
 func TestNoOriginAllowedForNonBrowserClient(t *testing.T) {
 	fx := newTestFixture(t)
 	req := httptest.NewRequest(http.MethodPost, "/api/projects/proj-1/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"t"}}}`))
@@ -545,7 +527,7 @@ func TestSessionExpiry(t *testing.T) {
 	execRepo := newFakeExecRepo()
 	gw := newFakeGateway()
 	svc := execution.NewService(context.Background(), execution.Deps{Repo: execRepo, Notebooks: notebooks, Gateway: gw, Limits: execution.DefaultLimits()})
-	h := NewHandler(Deps{Notebooks: notebooks, Executions: svc}, Config{AllowedOrigins: []string{"https://trusted.example.com"}, SessionTTL: 5 * time.Millisecond})
+	h := NewHandler(Deps{Notebooks: notebooks, Executions: svc}, Config{SessionTTL: 5 * time.Millisecond})
 	r := newTestRouter(h, security.ProjectRoleViewer)
 
 	sessionID, _ := mustInitialize(t, r, "proj-1")

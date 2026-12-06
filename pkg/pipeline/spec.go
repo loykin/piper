@@ -101,6 +101,9 @@ func (p *Pipeline) Validate() error {
 	}
 	resolved := p.ApplyDefaults()
 	for _, s := range resolved.Spec.Steps {
+		if err := s.Driver.K8s.Validate(); err != nil {
+			return fmt.Errorf("step %q: %w", s.Name, err)
+		}
 		switch s.Driver.Placement.Runtime {
 		case "", "baremetal":
 		case "docker":

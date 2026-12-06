@@ -64,6 +64,13 @@
   exception: `driver.k8s.pod_template` is re-decoded with the non-strict
   `sigs.k8s.io/yaml` (`pkg/manifest/driver.go`), so unknown keys inside a
   pod template are not rejected by Piper.
+- `manifest.DriverK8sSpec.Validate` (called by `Pipeline.Validate` for each
+  resolved step and by `Notebook.Validate`) rejects a `pod_template` that
+  references a Secret named `piper-*` (`volumes[].secret`,
+  `projected.sources[].secret`, `env[].valueFrom.secretKeyRef`,
+  `envFrom[].secretRef`, in containers and init containers) or mounts a
+  `hostPath` volume: Piper's own Secrets carry store access, and node files
+  are outside the project ([storage](storage.md#configuration-and-reachability)).
 - `pkg/manifest/k8s` is a **separate, unrelated** helper package for the
   real Kubernetes objects Piper creates: label/annotation constants
   (`LabelManagedBy`, `LabelWorkloadID`, `AnnotationRunID`, etc.), selector

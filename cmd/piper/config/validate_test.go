@@ -119,6 +119,45 @@ func TestValidateDeploymentMemberAccepted(t *testing.T) {
 	}
 }
 
+// A Member serves no control listener, so server.http_addr is rejected;
+// its workload listener is runtime.workload_addr.
+func TestValidateDeploymentMemberRejectsHTTPAddr(t *testing.T) {
+	cfg := RootConfig{
+		Deployment: DeploymentConfig{Mode: DeploymentModeMember, MemberID: "member-1"},
+		Home:       HomeConfig{ID: "home-1", URL: "https://home.example.com", EnrollmentToken: "secret"},
+		Runtime:    RuntimeConfig{Type: InfrastructureBaremetal, WorkloadAddr: ":9000"},
+		Server:     ServerConfig{HTTPAddr: ":8080"},
+	}
+	if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "server.http_addr") {
+		t.Fatalf("expected server.http_addr rejection, got: %v", err)
+	}
+	cfg.Server.HTTPAddr = ""
+	if err := ValidateServer(cfg); err != nil {
+		t.Fatalf("member with runtime.workload_addr rejected: %v", err)
+	}
+}
+
+// In the Home process both listeners run, so their addresses must differ,
+// including against server.http_addr's default.
+func TestValidateHomeRejectsWorkloadAddrEqualToHTTPAddr(t *testing.T) {
+	for _, tc := range []struct{ http, workload string }{
+		{":9000", ":9000"},
+		{"", DefaultHTTPAddr},
+	} {
+		cfg := RootConfig{
+			Runtime: RuntimeConfig{Type: InfrastructureBaremetal, WorkloadAddr: tc.workload},
+			Server:  ServerConfig{HTTPAddr: tc.http},
+		}
+		if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "runtime.workload_addr must differ") {
+			t.Fatalf("http=%q workload=%q: expected address clash error, got: %v", tc.http, tc.workload, err)
+		}
+	}
+	cfg := RootConfig{Runtime: RuntimeConfig{Type: InfrastructureBaremetal, WorkloadAddr: DefaultWorkloadAddr}}
+	if err := ValidateServer(cfg); err != nil {
+		t.Fatalf("default addresses rejected: %v", err)
+	}
+}
+
 func TestValidateDeploymentMemberRejectsInvalidHomeURLScheme(t *testing.T) {
 	cfg := RootConfig{
 		Storage:    StorageConfig{URL: "s3://bucket"},
@@ -194,5 +233,42 @@ runtime:
 	}
 	if cfg.Runtime.PipelineRunner.Image != "piper:test" {
 		t.Fatalf("pipeline runner image = %q", cfg.Runtime.PipelineRunner.Image)
+	}
+}
+
+// notebook.port_range must not contain a port this server listens on, or a
+// notebook published there shadows that listener.
+func TestValidateNotebookPortRangeExcludesListenerPorts(t *testing.T) {
+	member := func(c RootConfig) RootConfig {
+		c.Deployment = DeploymentConfig{Mode: DeploymentModeMember, MemberID: "m"}
+		c.Home = HomeConfig{ID: "h", URL: "https://home.example.com", EnrollmentToken: "t"}
+		return c
+	}
+	for _, tc := range []struct {
+		name string
+		cfg  RootConfig
+		want string
+	}{
+		{"workload port in range", RootConfig{Runtime: RuntimeConfig{Type: InfrastructureDocker, WorkloadAddr: ":9001"}, Notebook: NotebookConfig{PortRange: "9000-9010"}}, "runtime.workload_addr port 9001"},
+		{"default workload port in range", RootConfig{Runtime: RuntimeConfig{Type: InfrastructureBaremetal}, Notebook: NotebookConfig{PortRange: "8081-8090"}}, "runtime.workload_addr port 8081"},
+		{"http port in range", RootConfig{Runtime: RuntimeConfig{Type: InfrastructureBaremetal, WorkloadAddr: ":7000"}, Server: ServerConfig{HTTPAddr: "127.0.0.1:9005"}, Notebook: NotebookConfig{PortRange: "9000-9010"}}, "server.http_addr port 9005"},
+		{"default http port in range", RootConfig{Runtime: RuntimeConfig{Type: InfrastructureBaremetal, WorkloadAddr: ":7000"}, Notebook: NotebookConfig{PortRange: "8000-8100"}}, "server.http_addr port 8080"},
+		{"member workload port in range", member(RootConfig{Runtime: RuntimeConfig{Type: InfrastructureDocker, WorkloadAddr: ":9002"}, Notebook: NotebookConfig{PortRange: "9000-9010"}}), "runtime.workload_addr port 9002"},
+		{"malformed range", RootConfig{Runtime: RuntimeConfig{Type: InfrastructureDocker}, Notebook: NotebookConfig{PortRange: "9010-9000"}}, "notebook.port_range must be START-END"},
+	} {
+		if err := ValidateServer(tc.cfg); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want %q", tc.name, err, tc.want)
+		}
+	}
+	for _, cfg := range []RootConfig{
+		{Runtime: RuntimeConfig{Type: InfrastructureBaremetal}, Notebook: NotebookConfig{PortRange: "8888-9900"}},
+		// A member has no control listener, so :8080 inside the range is fine.
+		member(RootConfig{Runtime: RuntimeConfig{Type: InfrastructureDocker, WorkloadAddr: ":7000"}, Notebook: NotebookConfig{PortRange: "8000-8100"}}),
+		// k8s notebooks use a fixed in-pod port; port_range does not apply.
+		{Runtime: RuntimeConfig{Type: InfrastructureK8s, InCluster: true, Namespaces: []string{"ns"}}, Notebook: NotebookConfig{PortRange: "8000-8100"}},
+	} {
+		if err := ValidateServer(cfg); err != nil {
+			t.Errorf("valid config rejected: %v", err)
+		}
 	}
 }

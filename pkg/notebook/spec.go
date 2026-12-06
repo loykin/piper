@@ -42,6 +42,9 @@ func (n Notebook) validate(requireVolumeSize bool) error {
 	if slices.Contains(reservedNotebookNames, n.Metadata.Name) {
 		return fmt.Errorf("metadata.name %q is reserved", n.Metadata.Name)
 	}
+	if err := n.Spec.Driver.K8s.Validate(); err != nil {
+		return err
+	}
 	switch n.Spec.Driver.Placement.Runtime {
 	case "baremetal":
 	case "docker":

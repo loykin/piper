@@ -17,10 +17,8 @@ import (
 // ServerConfig configures the Home-side tunnel server.
 type ServerConfig struct {
 	HomeID string
-	// Tokens maps MemberID to its static enrollment secret. One token per
-	// Member (not a single shared secret like the worker tunnel's
-	// WorkloadToken) — see the package doc for why rotation/revocation isn't
-	// built yet.
+	// Tokens maps MemberID to its static enrollment secret, one per Member
+	// — see the package doc for why rotation/revocation isn't built yet.
 	Tokens map[string]string
 	// OnConnectionChanged persists Home-owned lifecycle state. It is invoked
 	// only for the active connection of a Member; a superseded connection

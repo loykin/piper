@@ -14,11 +14,12 @@ import (
 // AgentExecConfig holds the parameters needed to build a piper agent exec
 // argument list. It is environment-agnostic; each RuntimeDriver supplies
 // the paths it mounts or creates.
+//
+// It carries no store URL or token: those travel only in the task file
+// (task.Access), never on argv.
 type AgentExecConfig struct {
-	StorageToken string
-	StorageURL   string
-	OutputDir    string
-	InputDir     string
+	OutputDir string
+	InputDir  string
 	// TaskFile is the environment-side path to the proto.Task JSON file the
 	// driver wrote (WriteTaskFile) or mounted. The task travels only as a
 	// file, so secret-bearing task env never appears in argv.
@@ -42,12 +43,6 @@ func BuildAgentExec(cfg AgentExecConfig) ([]string, error) {
 		"agent", "exec",
 		"--result-file=" + cfg.ResultFile,
 		"--task-file=" + cfg.TaskFile,
-	}
-	if cfg.StorageToken != "" {
-		args = append(args, "--storage-token="+cfg.StorageToken)
-	}
-	if cfg.StorageURL != "" {
-		args = append(args, "--storage-url="+cfg.StorageURL)
 	}
 	if cfg.OutputDir != "" {
 		args = append(args, "--output-dir="+cfg.OutputDir)

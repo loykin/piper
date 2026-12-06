@@ -114,12 +114,6 @@ func runtimeName(projectID, name string) string {
 	return projectID + "__" + name
 }
 
-// ModelTarget is ModelTargetLocal: Piper's resolver (internal/artifact)
-// resolves the model folder to a path on this host before Deploy is ever
-// called — the store root for the built-in store, or a staged copy of a
-// remote store's folder — so this driver never downloads anything.
-func (d *Driver) ModelTarget() serving.ModelTarget { return serving.ModelTargetLocal }
-
 // Deploy reserves the service slot and starts the runtime, then launches a
 // background health check — Manager.Deploy is fully synchronous, so the
 // fast path here must itself return status=starting and only report
@@ -149,7 +143,10 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 	d.services[key] = &activeService{projectID: projectID, name: name, gen: gen}
 	d.mu.Unlock()
 
-	modelDir := model.LocalPath
+	// access.Planner.Model gives docker and baremetal a host folder: under
+	// the store root for the built-in store, or a staged copy under the
+	// cache root. This driver never downloads anything.
+	modelDir := model.HostDir
 
 	var image string
 	var dockerSpec *manifest.DriverDockerSpec

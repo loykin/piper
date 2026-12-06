@@ -61,22 +61,22 @@ Notebook ─snapshot→ TemplateVersion ─run→ Run ─outputs→ Artifact ─
 ## 3. Processing structure — who goes where
 
 ### 3.1 What a workload receives
-Target. **Today:** docker and k8s workloads get the `file://` → `/store` rewrite and the installation-wide workload token on the agent's argv (`--storage-token=`, A2); s3 access keys are embedded in the storage URL handed to the workload (`--storage-url=`); `/metrics` accepts the same workload token. Today's rules are in the [storage playbook](../playbooks/backend/storage.md#configuration-and-reachability).
+Done (`internal/access`): pipeline steps (S5a) and serving models (S5b). The rules are in the [storage playbook](../playbooks/backend/storage.md#configuration-and-reachability).
 
 | | baremetal | docker | k8s |
 |---|---|---|---|
-| Storage address | Local store path | `runtime.workload_url` + `/store` | Same |
+| Storage address | Local store path | `runtime.workload_url` + `/store` (the workload listener) | Same |
 | Storage credential | None (same trust domain, §3.3) | **Project token**: `/store` allows only `projects/<p>/` | Same |
 | Credential delivery | — | 0600 task file | Secret volume |
 | Inputs and outputs | `PIPER_INPUT_DIR` / `PIPER_OUTPUT_DIR`, moved by the platform (agent) | Same | Same |
-| Serving model | Local store path (read) | Read-only mount of a server-chosen model directory only | Fetched from `/store` with the project token |
+| Serving model | Host folder: under the store root, or a copy staged under the cache root | That host folder, mounted read-only at `/piper/model` | Fetched from `/store` with the project token by an init container; the access Secret is a file on that container only |
 
-- Target: one function (`planAccess(workload, runtime)`) produces this whole table. It replaces the `file://` → `/store` translation copied in three places today (`internal/pipelinedispatch/docker.go`, `internal/k8sruntime/pipeline/runtime.go`, `pkg/serving/dispatch/localdriver/k8s/driver.go`).
-- Target: `runtime.workload_url` and `runtime.docker.workload_url` merge into one key. **Today** they are two keys.
-- Target project token: `HMAC(server key, project)`. Stateless, no config key. Even with an s3 backend, workloads go through `/store`; raw access keys never leave the server.
-- Target: the `/metrics` scrape token is separate from the storage token.
+- One owner, `internal/access` (`Planner`), produces this table: `Planner.Step` for pipeline steps, `Planner.Model` for serving.
+- One key, `runtime.workload_url`, required for docker and k8s. It points at the execution plane's workload listener (`runtime.workload_addr`, default `:8081`), which serves only `/store`, `/metrics` and `/health`; the control listener (`server.http_addr`) serves no `/store`, so the address a workload is given carries no `/api` (S6a).
+- Project token: `HMAC(server.workload_key, project ‖ projects.created_at)`, so a re-created project rejects old tokens. No stored state. Even with an s3 backend, steps go through `/store`; raw access keys never reach a step.
+- `/metrics` takes only its own `server.metrics_token`, on both listeners; never a session or a storage token.
 - A workload's own credentials, requested by its owner through `options.env` (`valueFrom`), are still delivered as env.
-- **Remote Member.** The table applies per installation. A workload of a project owned by a remote Member runs on that Member's runtime, and its storage address is that Member's own `/store` with a project token derived from that Member's server key ([ADR 0006](../decisions/0006-federate-installations-for-several-runtimes.md), [design/federation.md](../design/federation.md#workloads-on-a-member)). **Today** a Member serves no HTTP, so it has no `/store` (§8 step 5).
+- **Remote Member.** The table applies per installation. A workload of a project owned by a remote Member runs on that Member's runtime, and its storage address is that Member's own `/store` with a project token derived from that Member's server key ([ADR 0006](../decisions/0006-federate-installations-for-several-runtimes.md), [design/federation.md](../design/federation.md#workloads-on-a-member)). Every execution plane, a Member and the Home process alike, serves `/store`, `/metrics` and `/health` on its own workload listener (S5c, S6a).
 
 ### 3.2 No external locations
 Target: workload inputs accept only the names in §2. Paths that accept raw locations (`file://`, `s3://bucket/key`, arbitrary `http(s)://`) in user specs are removed.
@@ -85,7 +85,7 @@ External models and data come in as uploads (`projects/<p>/uploads/…`) first. 
 **Today:** done. Serving takes `from_artifact` or `from_upload`; `from_uri` is rejected. Step sources are `git` and `local` only: a `local` step reads the snapshot of the run's template version (`runs.template_version_id`), and `run.url`, `run.snapshot_prefix` and `source: s3`/`http` are rejected.
 
 ### 3.3 Trust boundary per runtime
-Target. **Today** keys carry the project, but no runtime isolates projects yet: every docker/k8s workload holds the installation-wide `/store` token (A2), the baremetal limit is stated in the README but not yet in the startup log.
+Done for pipeline steps (S5a): a docker/k8s step holds only its project's token, `driver.k8s.pod_template` may not reference a `piper-*` Secret or a `hostPath` volume, and baremetal logs its limit at startup. A workload's ServiceAccount stays with cluster RBAC, outside the guarantee.
 
 | Runtime | Cross-project isolation |
 |---|---|
@@ -100,9 +100,7 @@ The guarantee is that a workload reaches only its own project's data; it is not 
 ### 4.1 Add (A) — missing structure; each is a confirmed defect
 | ID | Change | Confirmed symptom |
 |---|---|---|
-| A2 | Project token, delivered by task file (§3.1) | A step read the installation-wide token from `/proc/1/cmdline` and read another project's file (live). Writes use the same token (code) |
 | A3 | Service pins its run at deploy (§2.2) | Restart redeploys the stored YAML and re-resolves `run: latest`, so a restart alone can bring up a different model (code) |
-| A4 | One `planAccess` (§3.1) | Address translation copied three times; serving input resolved differently per runtime |
 
 ### 4.2 Remove (R) — bolted-on complexity that conflicts with the principles
 Federation stays ([ADR 0006](../decisions/0006-federate-installations-for-several-runtimes.md)); its gaps are in [design/federation.md](../design/federation.md#gaps-against-the-target).
@@ -156,18 +154,18 @@ Each step is its own PR and lands with its checks from §9. Removal comes first 
 2. **Stop forwarding Piper credentials to workloads**: done.
 3. **Drop raw locations**: done (R2, with A5, A8 and A11).
 4. **Owned names**: A1 and R3 done (S4a, S4b); required `projectID` on repositories and run calls (A7, A9) done (S4c); R4 with A6 and A10 done (S4d); remote project lifecycle done (S4e: project delete runs on the owning Member, and the owner is fixed at creation). Step 4 is done.
-5. **Access path**: A4 (`planAccess`) + A2 (project token, file delivery) + D3 (`/store` for every backend) + a workload-only listener on Members (`/store`, `/metrics` with its own scrape token, `/health`).
-6. **Federation trust and transport**: enrollment hardening, bounded frame queues, `/events` for remote projects, MCP on the streaming relay ([design/federation.md](../design/federation.md#gaps-against-the-target)).
-7. **Hand-offs**: A3 (A5 and A6 land earlier, in steps 3 and 4).
-8. **Packages**: R8 (one mechanical move PR).
-9. **Boundary e2e** on all three runtimes plus a Home+Member topology: notebook → template → run → serve → same model after Restart; another project's ids → 404/403, also through the Home; project delete removes the project's rows and objects, also on its Member (CI).
+5. **Access path**: done. A4 (`planAccess`) + A2 (project token, file delivery) + D3 (`/store` for every backend) for pipeline steps (S5a) and serving (S5b); the workload-only listener on Members (`/store`, `/metrics`, `/health`, S5c).
+6. **Control/execution plane split** ([ADR 0010](../decisions/0010-separate-control-and-execution-planes.md), [design/control-execution-split.md](../design/control-execution-split.md)): the workload listener is its own listener everywhere (S6a, done); each plane owns its tables and database (S6b); the Local Member is reached only through the Member boundary (S6c); one relay for project APIs (S6d); plane packages, a Home without a runtime and Member-scoped system routes (S6e).
+7. **Federation trust and transport**: enrollment hardening, bounded frame queues, `/events` for remote projects, MCP on the streaming relay ([design/federation.md](../design/federation.md#gaps-against-the-target)).
+8. **Hand-offs**: A3 (A5 and A6 land earlier, in steps 3 and 4).
+9. **Packages**: R8 (one mechanical move PR).
+10. **Boundary e2e** on all three runtimes plus a Home+Member topology: notebook → template → run → serve → same model after Restart; another project's ids → 404/403, also through the Home; project delete removes the project's rows and objects, also on its Member (CI).
 
 ## 9. Keeping this document true
 
-A document alone drifts, so each rule should get a check that fails when the rule is broken. Only the check marked **exists** is in place; the others are proposed and land with the §8 steps. Today CI runs only `go test`, the e2e suites, a frontend build and Playwright; there is no lint step, depguard config or PR template.
+A document alone drifts, so each rule should get a check that fails when the rule is broken. Only the checks marked **exists** are in place; the others are proposed and land with the §8 steps. CI runs `make lint`, `go test`, the e2e suites, a frontend build and Playwright; there is no depguard config or PR template.
 
 Current facts that a check will have to change:
-- `pkg/pipeline/pipelinedriver/k8s/driver_test.go` asserts that the storage token **is** in the Job's argv (the opposite of the P3 check below).
 - The closest existing route test is `internal/app/missing_resource_contract_test.go` (`TestMissingResourcesAreNotFound`), which walks routes with unknown ids but not with another project's ids.
 
 | Rule | Proposed check |
@@ -175,11 +173,11 @@ Current facts that a check will have to change:
 | P1 only `objectKey` builds storage keys | Lint (grep in CI): no `"projects/"`, `"/runs/"`, `"snapshots/"` string assembly outside `objectKey` |
 | P1 repositories take `projectID` | Route boundary test: for every registered `/api/projects/{p}/…` route, another project's id → 404 (generated from the router, so new routes are included automatically) |
 | P2 services use the pinned run | Boundary e2e: deploy → a new run succeeds → Restart → same run ID |
-| P3 workload scope | Test: project A's token on `projects/B/…` GET/PUT → 403. Docker e2e: no token in the step's argv |
+| P3 workload scope | **Exists.** `TestStoreRoutesAreProjectScoped` (`internal/access`: A's token on `projects/B/…` GET, PUT and list → 403, no token → 401, for the local store, `MemStore` and an s3 fake), `TestTokenOfRecreatedProjectIsRejected`, `TestDockerRuntimeE2E_CommandCompletes` (no token or store URL in the container's argv or env), `TestDriverStartWaitUsesDriverResolvedExecution` (`pkg/pipeline/pipelinedriver/k8s`), `TestDriverK8sSpecValidatePodTemplate` (`pkg/manifest`); serving: `TestServingK8sDirectRuntimeLifecycle` (built-in and s3 store: the fetch goes through `/store` with the project token), `TestDeployFetchesThroughStoreWithAccessSecretOnInitOnly` (`pkg/serving/dispatch/localdriver/k8s`), `TestModelPlanPerRuntime`; Member: `TestE2E_HomeWithDockerMemberWorkloadListener` (a Member-owned run through the Member's own `/store`; another project's token → 403) |
 | P3 no raw locations | Manifest schema test: `from_uri`, `source: s3`, `snapshot_prefix` are rejected as unknown fields. **Exists:** `TestParseRejectsRemovedSourceFieldsAndValues` (`pkg/pipeline`), `TestParseRejectsFromURI` (`pkg/serving`) |
 | P3 no Piper credentials upstream | **Exists.** A request through the notebook, serving or viewer proxy, locally and over the stream relay, reaches the upstream without Piper's auth cookies or `Authorization`: `TestStripPiperCredentials*` (`internal/tunnelproxy`), `TestProxyNotebookStripsPiperCredentials`, `TestProxyNotebookWebSocketStripsPiperCredentials`, `TestProxyStripsPiperCredentials` (`pkg/serving`), `TestProxyViewerStripsPiperCredentials`, `TestTunnelProjectHTTPStreamStripsPiperCredentials` (`internal/membertunnel`) |
 | P1 project scoping across federation | Home+Member e2e: another project's ids through the Home → 404, including run artifact download |
-| P4 address translation in one place | Lint: no `"/store"` assembly outside `planAccess` |
+| P4 address translation in one place | **Exists.** `scripts/check-store-route.sh` (`make lint`): no `"/store` literal outside `internal/access` |
 | P5 no legacy paths or sweeps | Change checklist item 4 below |
 | P6 package direction | Lint (depguard): no `pkg/` directory; domain packages do not import runtime drivers |
 

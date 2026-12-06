@@ -26,6 +26,7 @@ func TestRunAgentExecWritesResult(t *testing.T) {
 		RunID:     "run-test",
 		StepName:  "hello",
 		Step:      stepJSON,
+		Access:    proto.Access{StorageURL: "file://" + t.TempDir()},
 	}
 	taskFile := filepath.Join(t.TempDir(), "task.json")
 	if err := agent.WriteTaskFile(taskFile, task); err != nil {
@@ -33,11 +34,12 @@ func TestRunAgentExecWritesResult(t *testing.T) {
 	}
 
 	resultFile := filepath.Join(t.TempDir(), "result.json")
+	out := t.TempDir()
 	code := runAgentExec([]string{
 		"--task-file=" + taskFile,
 		"--result-file=" + resultFile,
-		"--output-dir=" + t.TempDir(),
-		"--storage-url=file://" + t.TempDir(),
+		"--output-dir=" + out,
+		"--input-dir=" + out,
 	})
 	if code != 0 {
 		t.Fatalf("runAgentExec() exit = %d", code)

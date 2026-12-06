@@ -43,20 +43,18 @@ func (p *App) deployService(ctx context.Context, projectID string, yamlBytes []b
 	return rec, nil
 }
 
-// resolveServiceModel resolves ref in projectID and, for a driver that
-// serves from a host folder, locates that folder.
+// resolveServiceModel resolves ref in projectID (which folder) and plans
+// how this runtime's workload gets that folder (access.Planner.Model).
 func (p *App) resolveServiceModel(ctx context.Context, projectID string, ref serving.ModelRef) (serving.ResolvedModel, error) {
 	m, err := p.resolver.Resolve(ctx, projectID, ref)
 	if err != nil {
 		return serving.ResolvedModel{}, err
 	}
-	model := serving.ResolvedModel{RunID: m.RunID, Key: m.Key}
-	if p.serving.manager.ModelTarget() == serving.ModelTargetLocal {
-		if model.LocalPath, err = p.resolver.LocalPath(ctx, m); err != nil {
-			return serving.ResolvedModel{}, err
-		}
+	plan, err := p.access.Model(ctx, projectID, m)
+	if err != nil {
+		return serving.ResolvedModel{}, err
 	}
-	return model, nil
+	return serving.ResolvedModel{RunID: m.RunID, ModelPlan: plan}, nil
 }
 
 func (p *App) StopService(ctx context.Context, projectID, name string) error {

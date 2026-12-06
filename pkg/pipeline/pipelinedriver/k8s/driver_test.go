@@ -49,13 +49,14 @@ func TestDriverStartWaitUsesDriverResolvedExecution(t *testing.T) {
 	}
 	task := testTask(t, "jobs")
 	task.Env = []string{"PIPER_GIT_USER=test-user", "PIPER_GIT_TOKEN=test-token"}
+	task.Access = proto.Access{StorageURL: "http://piper:8080/store", Token: "ppt1.proj.mac"}
 
 	handle, err := drv.Start(context.Background(), task, pdriver.ExecSpec{
-		RuntimeKey:   "worker-1-run-1-train-a1",
-		Image:        "python:3.12", // pre-resolved by the worker layer
-		Namespace:    "jobs",        // pre-resolved by the worker layer
-		StorageToken: "storage-token",
-		StorageURL:   "s3://bucket",
+		RuntimeKey: "worker-1-run-1-train-a1",
+		Image:      "python:3.12", // pre-resolved by the worker layer
+		Namespace:  "jobs",        // pre-resolved by the worker layer
+		InputDir:   "/piper-inputs",
+		OutputDir:  "/piper-outputs",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -75,13 +76,18 @@ func TestDriverStartWaitUsesDriverResolvedExecution(t *testing.T) {
 	}
 	args := job.Spec.Template.Spec.Containers[0].Args
 	for _, want := range []string{
-		"--storage-token=storage-token",
-		"--storage-url=s3://bucket",
 		"--task-file=/piper-task/task.json",
 		"--result-file=/dev/termination-log",
 	} {
 		if !slices.Contains(args, want) {
 			t.Fatalf("job args missing %q: %v", want, args)
+		}
+	}
+	// Store access travels only in the task file (the per-task Secret),
+	// never on argv or in env.
+	for _, arg := range args {
+		if strings.Contains(arg, "ppt1.proj.mac") || strings.Contains(arg, "/store") || strings.HasPrefix(arg, "--storage") {
+			t.Fatalf("job args expose store access: %v", args)
 		}
 	}
 	for _, notWant := range []string{"--git-user", "--git-token", "--task="} {
@@ -97,6 +103,9 @@ func TestDriverStartWaitUsesDriverResolvedExecution(t *testing.T) {
 	}
 	if !strings.Contains(string(secret.Data["task.json"]), "test-token") {
 		t.Fatal("task secret did not contain task env")
+	}
+	if !strings.Contains(string(secret.Data["task.json"]), "ppt1.proj.mac") {
+		t.Fatal("task secret did not contain the task's store access")
 	}
 
 	resultData, err := agentpkg.WriteAgentResult(proto.TaskResult{
@@ -208,6 +217,8 @@ func TestK8sDriverCancelDuringStartDeletesJustCreatedJob(t *testing.T) {
 		RuntimeKey: "worker-1-run-1-train-a1",
 		Image:      "python:3.12",
 		Namespace:  "jobs",
+		InputDir:   "/piper-inputs",
+		OutputDir:  "/piper-outputs",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -255,6 +266,8 @@ func TestK8sDriverCancelWhileRunningForgetsHandleBeforeStopCanActOnIt(t *testing
 		RuntimeKey: "worker-1-run-1-train-a1",
 		Image:      "python:3.12",
 		Namespace:  "jobs",
+		InputDir:   "/piper-inputs",
+		OutputDir:  "/piper-outputs",
 	})
 	if err != nil {
 		t.Fatal(err)

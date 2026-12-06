@@ -16,11 +16,13 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/loykin/piper/internal/access"
 	iagent "github.com/loykin/piper/internal/agent"
 	ialerting "github.com/loykin/piper/internal/alerting"
 	"github.com/loykin/piper/internal/artifact"
 	"github.com/loykin/piper/internal/event"
 	"github.com/loykin/piper/internal/logsink"
+	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipelinedispatch"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/queue"
@@ -99,7 +101,8 @@ type App struct {
 	alerts             *alerting.Service
 	alertEngine        *ialerting.Engine
 	federationSvc      *federation.Service
-	storageURL         string             // resolved storage URL (for K8s launcher, artifact resolver)
+	storageURL         string             // resolved storage URL (settings report, baremetal step access)
+	access             *access.Planner    // planAccess owner: step access, project tokens, /store
 	resolver           *artifact.Resolver // serving model resolver
 	backend            pipelinedispatch.ExecutionBackend
 	events             *event.Hub
@@ -388,11 +391,28 @@ func New(cfg Config) (*App, error) {
 	}
 	p.store = st
 	p.storageURL = storageURL
-	q.SetStorageConfig(p.storageURL, cfg.Storage.Token)
-	if servingRuntime.k8sDriver != nil {
-		servingRuntime.k8sDriver.WithStorage(p.storageURL, cfg.Storage.Token)
+	planner, err := access.New(access.Config{
+		Runtime:     cfg.Runtime.Type,
+		WorkloadURL: cfg.Runtime.WorkloadURL,
+		Key:         []byte(cfg.Server.WorkloadKey),
+		Store:       p.store,
+		StoreURL:    p.storageURL,
+		StoreToken:  cfg.Storage.Token,
+		WorkRoot:    objectkey.WorkRoot(cfg.OutputDir),
+		CacheRoot:   objectkey.CacheRoot(cfg.OutputDir),
+		Projects:    repos.Project,
+	})
+	if err != nil {
+		stopFn()
+		_ = stats.Close()
+		_ = repos.Close()
+		return nil, err
 	}
-	p.resolver = artifact.NewResolver(repos.Run, repos.Upload, p.store, cfg.OutputDir)
+	p.access = planner
+	if cfg.Runtime.Type == RuntimeBaremetal {
+		slog.Warn("baremetal runtime: workloads run as the server's OS user; projects are not isolated from each other (ADR 0007)")
+	}
+	p.resolver = artifact.NewResolver(repos.Run, repos.Upload, p.store)
 	p.viewers = viewer.NewManager(repos.Viewer, repos.Run, p.store)
 	p.viewers.RegisterDriver(viewertb.New())
 	p.viewers.RegisterDriver(viewerhtml.New())
@@ -481,8 +501,12 @@ func New(cfg Config) (*App, error) {
 	p.retention.Register("stats", retention.JobFunc(p.cleanupStats))
 	p.retention.Register("notebook_history", retention.TTLPurge("notebook_history", cfg.Retention.NotebookHistoryTTL, repos.Notebook.PurgeHistoryBefore))
 	p.retention.Register("service_history", retention.TTLPurge("service_history", cfg.Retention.ServiceHistoryTTL, repos.Serving.PurgeHistoryBefore))
+	// Viewer TTL cleanup rides the same runner. It and MarkStaleFailed below
+	// are execution-plane startup work, so they run wherever the execution
+	// plane starts, a Member included, not only in the Home's Serve.
+	p.retention.Register("viewer_expired", retention.JobFunc(p.viewers.CleanupExpired))
 
-	backend, pipelineObserver, err := composePipelineRuntime(cfg, bgCtx, repos, stats, q, p.events)
+	backend, pipelineObserver, err := composePipelineRuntime(cfg, bgCtx, p.access, stats, q, p.events)
 	if err != nil {
 		stopFn()
 		_ = repos.Close()
@@ -540,6 +564,8 @@ func New(cfg Config) (*App, error) {
 		}()
 	}
 	p.runs.RecoverInterruptedRuns(context.Background())
+	// Viewers left in starting/running by a previous process are failed.
+	p.viewers.MarkStaleFailed(context.Background())
 	if err := p.notebookExecutions.RecoverOnStartup(context.Background()); err != nil {
 		slog.Warn("notebook execution recovery failed", "err", err)
 	}

@@ -28,12 +28,10 @@ func newAgentCmd() *cobra.Command {
 }
 
 type agentExecFlags struct {
-	storageToken string
-	taskFile     string
-	outputDir    string
-	inputDir     string
-	storageURL   string
-	resultFile   string
+	taskFile   string
+	outputDir  string
+	inputDir   string
+	resultFile string
 }
 
 func newAgentExecCmd() *cobra.Command {
@@ -58,11 +56,9 @@ func newAgentExecCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&f.storageToken, "storage-token", "", "artifact store token")
-	cmd.Flags().StringVar(&f.taskFile, "task-file", "", "path to proto.Task JSON (required)")
-	cmd.Flags().StringVar(&f.outputDir, "output-dir", "/piper-outputs", "local output directory")
-	cmd.Flags().StringVar(&f.inputDir, "input-dir", "/piper-inputs", "local input directory")
-	cmd.Flags().StringVar(&f.storageURL, "storage-url", "", "artifact store URL (s3://, file://, http://)")
+	cmd.Flags().StringVar(&f.taskFile, "task-file", "", "path to proto.Task JSON, incl. its store access (required)")
+	cmd.Flags().StringVar(&f.outputDir, "output-dir", "", "step output root (required)")
+	cmd.Flags().StringVar(&f.inputDir, "input-dir", "", "step input root (required)")
 	cmd.Flags().StringVar(&f.resultFile, "result-file", "", "path to write AgentResult JSON (required)")
 
 	return cmd
@@ -75,12 +71,11 @@ func runAgentExec(ctx context.Context, f agentExecFlags) error {
 	}
 
 	r, err := agent.New(agent.Config{
-		StorageToken: f.storageToken,
-		OutputDir:    f.outputDir,
-		InputDir:     f.inputDir,
-		StorageURL:   f.storageURL,
-		GitUser:      pdriver.EnvValue(task.Env, "PIPER_GIT_USER"),
-		GitToken:     pdriver.EnvValue(task.Env, "PIPER_GIT_TOKEN"),
+		Access:    task.Access,
+		OutputDir: f.outputDir,
+		InputDir:  f.inputDir,
+		GitUser:   pdriver.EnvValue(task.Env, "PIPER_GIT_USER"),
+		GitToken:  pdriver.EnvValue(task.Env, "PIPER_GIT_TOKEN"),
 	})
 	if err != nil {
 		return fmt.Errorf("runner init: %w", err)

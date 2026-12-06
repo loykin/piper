@@ -9,6 +9,7 @@ package localdriver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -17,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 
 	"github.com/google/uuid"
 
@@ -473,9 +475,7 @@ func (d *Driver) allocatePort() (int, error) {
 		if used[port] {
 			continue
 		}
-		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
-		if err == nil {
-			_ = ln.Close()
+		if portFree(port) {
 			d.mu.Lock()
 			if _, already := d.reservedPorts[port]; already {
 				d.mu.Unlock()
@@ -487,6 +487,34 @@ func (d *Driver) allocatePort() (int, error) {
 		}
 	}
 	return 0, fmt.Errorf("no available port in range %s", portRange)
+}
+
+// portProbes are the binds portFree tries. Docker publishes a notebook on
+// every interface and a process notebook binds loopback, so a port counts as
+// free only when the IPv4 wildcard, IPv4 loopback and IPv6 wildcard binds
+// all succeed. Probing loopback alone is not enough: on macOS (BSD bind
+// rules with SO_REUSEADDR) a 127.0.0.1 bind succeeds while another socket,
+// such as the server's own workload listener on ":port", holds the wildcard.
+var portProbes = []struct{ network, host string }{
+	{"tcp4", "0.0.0.0"},
+	{"tcp4", "127.0.0.1"},
+	{"tcp6", "::"},
+}
+
+// portFree reports whether nothing on this host listens on port. A host
+// without IPv6 skips the IPv6 probe; any other bind error means in use.
+func portFree(port int) bool {
+	for _, probe := range portProbes {
+		ln, err := net.Listen(probe.network, net.JoinHostPort(probe.host, strconv.Itoa(port)))
+		if err != nil {
+			if probe.network == "tcp6" && !errors.Is(err, syscall.EADDRINUSE) {
+				continue
+			}
+			return false
+		}
+		_ = ln.Close()
+	}
+	return true
 }
 
 func (d *Driver) releasePort(port int) {

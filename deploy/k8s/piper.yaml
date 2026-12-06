@@ -13,14 +13,17 @@ server:
 
 # Pipeline Jobs, Notebook StatefulSets, and Serving Deployments are all
 # launched directly by the Piper server through the in-cluster Kubernetes
-# API — no worker tunnel involved. workload_url is used only when the
-# built-in file-backed artifact store must be exposed privately to pods.
+# API — no worker tunnel involved. Pods reach the artifact store (any
+# backend) through /store on the server's workload listener
+# (workload_addr, exposed by the piper-workload Service) at workload_url,
+# with a per-project token. The workload listener serves no /api or UI.
 runtime:
   type: k8s
   namespaces:
     - piper
   in_cluster: true
-  workload_url: http://piper-server.piper.svc.cluster.local:8080
+  workload_addr: ":8081"
+  workload_url: http://piper-workload.piper.svc.cluster.local:8081
   pipeline_runner:
     image: ghcr.io/loykin/piper:latest
     image_pull_policy: IfNotPresent

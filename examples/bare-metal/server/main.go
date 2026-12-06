@@ -24,7 +24,8 @@ import (
 )
 
 func main() {
-	addr := flag.String("addr", ":8080", "HTTP listen address")
+	addr := flag.String("addr", ":8080", "HTTP listen address (UI and /api)")
+	workloadAddr := flag.String("workload-addr", ":8081", "workload listener address (/metrics, /health)")
 	flag.Parse()
 
 	p, err := piper.New(piper.Config{
@@ -36,8 +37,9 @@ func main() {
 			AllowInsecureDevKey: true,
 		},
 		Runtime: piper.RuntimeConfig{
-			Type:      piper.RuntimeBaremetal,
-			Baremetal: piper.BaremetalRuntimeConfig{MetaDir: "./piper-meta"},
+			Type:         piper.RuntimeBaremetal,
+			WorkloadAddr: *workloadAddr,
+			Baremetal:    piper.BaremetalRuntimeConfig{MetaDir: "./piper-meta"},
 		},
 	})
 	if err != nil {

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/access"
 	iagent "github.com/loykin/piper/internal/agent"
 	"github.com/loykin/piper/internal/proto"
 	pdriver "github.com/loykin/piper/pkg/pipeline/pipelinedriver"
@@ -74,8 +75,8 @@ func newTestRuntime(t *testing.T, driver pdriver.Driver, concurrency int) *Runti
 		RuntimeID:   "test-worker",
 		Driver:      driver,
 		Concurrency: concurrency,
-		ResolveStorage: func(task *proto.Task) (string, string) {
-			return task.StorageURL, task.StorageToken
+		PlanStep: func(context.Context, string) (access.StepPlan, error) {
+			return access.StepPlan{Access: access.Access{StorageURL: "file:///store"}, InputDir: "/work", OutputDir: "/work"}, nil
 		},
 	})
 	if err != nil {
@@ -95,12 +96,12 @@ func waitUntil(timeout time.Duration, cond func() bool) bool {
 	return cond()
 }
 
-func TestNewRequiresConcurrencyAndResolveStorage(t *testing.T) {
+func TestNewRequiresConcurrencyAndPlanStep(t *testing.T) {
 	if _, err := New(Config{RuntimeID: "w", Driver: &fakeDriver{}}); err == nil {
 		t.Fatal("expected error when Concurrency is unset")
 	}
 	if _, err := New(Config{RuntimeID: "w", Driver: &fakeDriver{}, Concurrency: 1}); err == nil {
-		t.Fatal("expected error when ResolveStorage is unset")
+		t.Fatal("expected error when PlanStep is unset")
 	}
 }
 

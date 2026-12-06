@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -107,7 +108,28 @@ func NewS3Store(bucket, region, endpoint, accessKey, secretKey string) (*S3Store
 	return openS3(u)
 }
 
+// Put uploads r. The SDK hashes and checksums the body before sending, which
+// needs a seekable body on a plain-HTTP endpoint; an unseekable r (a request
+// body relayed by /store) is spooled to a temporary file first.
 func (s *S3Store) Put(ctx context.Context, key string, r io.Reader, size int64) error {
+	if _, ok := r.(io.ReadSeeker); !ok {
+		tmp, err := os.CreateTemp("", "piper-s3-put-*")
+		if err != nil {
+			return err
+		}
+		defer func() {
+			_ = tmp.Close()
+			_ = os.Remove(tmp.Name())
+		}()
+		n, err := io.Copy(tmp, r)
+		if err != nil {
+			return err
+		}
+		if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		r, size = tmp, n
+	}
 	in := &s3.PutObjectInput{
 		Bucket: aws.String(s.bucket),
 		Key:    aws.String(key),

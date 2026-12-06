@@ -3,6 +3,7 @@ package pipelinedispatch
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -51,6 +52,10 @@ func TestDockerBackendDispatchesDirectlyAndCancels(t *testing.T) {
 		startFn: func(_ context.Context, task *proto.Task, spec pdriver.ExecSpec) (pdriver.Handle, error) {
 			mu.Lock()
 			defer mu.Unlock()
+			// The planned access goes into the task file, the roots into the spec.
+			if task.Access.Token != "ppt1."+task.ProjectID+".mac" || spec.InputDir != "/piper-inputs" || spec.OutputDir != "/piper-outputs" {
+				return pdriver.Handle{}, fmt.Errorf("unplanned start: access=%+v spec=%+v", task.Access, spec)
+			}
 			h := pdriver.Handle{RuntimeKey: spec.RuntimeKey, RunID: task.RunID, TaskID: task.ID}
 			started[spec.RuntimeKey] = h
 			waitBlockers[spec.RuntimeKey] = make(chan struct{})
@@ -79,7 +84,7 @@ func TestDockerBackendDispatchesDirectlyAndCancels(t *testing.T) {
 		},
 	}
 
-	backend, err := NewDockerBackend(DockerBackendConfig{Concurrency: 4, Driver: driver})
+	backend, err := NewDockerBackend(DockerBackendConfig{Concurrency: 4, PlanStep: testPlanStep, Driver: driver})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +123,7 @@ func TestDockerBackendRejectsMismatchedRuntime(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			backend, err := NewDockerBackend(DockerBackendConfig{Concurrency: 4, Driver: &fakeDirectDriver{}})
+			backend, err := NewDockerBackend(DockerBackendConfig{Concurrency: 4, PlanStep: testPlanStep, Driver: &fakeDirectDriver{}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -131,7 +136,7 @@ func TestDockerBackendRejectsMismatchedRuntime(t *testing.T) {
 }
 
 func TestDockerBackendCancellationTombstoneBlocksLateDispatch(t *testing.T) {
-	backend, err := NewDockerBackend(DockerBackendConfig{Concurrency: 4, Driver: &fakeDirectDriver{}})
+	backend, err := NewDockerBackend(DockerBackendConfig{Concurrency: 4, PlanStep: testPlanStep, Driver: &fakeDirectDriver{}})
 	if err != nil {
 		t.Fatal(err)
 	}

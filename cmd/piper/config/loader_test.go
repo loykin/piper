@@ -109,8 +109,25 @@ func TestLoaderDoesNotReadHomeConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Server.HTTPAddr != ":8080" {
+	if cfg.Server.HTTPAddr != "" {
 		t.Fatalf("home config leaked into project: http_addr = %q", cfg.Server.HTTPAddr)
+	}
+}
+
+// server.http_addr has no loader default (member mode rejects it; home mode
+// falls back to DefaultHTTPAddr); runtime.workload_addr defaults to :8081.
+func TestLoaderListenerDefaults(t *testing.T) {
+	l := NewLoader()
+	l.SetConfigFile(writeConfig(t, "version: 4\n"))
+	cfg, err := l.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Server.HTTPAddr != "" || HTTPAddr(cfg) != DefaultHTTPAddr {
+		t.Fatalf("http_addr = %q (effective %q), want unset (effective %q)", cfg.Server.HTTPAddr, HTTPAddr(cfg), DefaultHTTPAddr)
+	}
+	if cfg.Runtime.WorkloadAddr != ":8081" {
+		t.Fatalf("runtime.workload_addr = %q, want :8081", cfg.Runtime.WorkloadAddr)
 	}
 }
 
@@ -171,6 +188,9 @@ func TestLoaderRejectsVersion3AndRemovedKeys(t *testing.T) {
 		"version: 4\nworker:\n  k8s:\n    id: k8s-a\n",
 		"version: 4\nworker:\n  k8s:\n    capabilities:\n      notebook: {}\n",
 		"version: 4\nworker:\n  k8s:\n    pipeline_runner:\n      runner_image: piper/piper:latest\n",
+		// S5a: one runtime.workload_url; server.workload_key replaces the token.
+		"version: 4\nruntime:\n  type: docker\n  docker:\n    workload_url: http://x\n",
+		"version: 4\nserver:\n  workload_token: t\n",
 	} {
 		l := NewLoader()
 		l.SetConfigFile(writeConfig(t, body))

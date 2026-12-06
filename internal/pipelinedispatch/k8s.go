@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/loykin/piper/internal/access"
 	k8spipeline "github.com/loykin/piper/internal/k8sruntime/pipeline"
 	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/proto"
@@ -24,12 +25,12 @@ type K8sBackendConfig struct {
 	PipelineRunnerImage string
 	ImagePullPolicy     string
 	TTLAfterFinished    *int32
-	MasterURL           string
-	WorkloadToken       string
-	LogClient           logsink.PushClient
-	Complete            func(proto.TaskResult) error
-	RenewLeases         func(runtimeID string, taskIDs []string)
-	KnownTask           func(taskID string) bool
+	// PlanStep is access.Planner.Step (store access and step roots).
+	PlanStep    func(ctx context.Context, projectID string) (access.StepPlan, error)
+	LogClient   logsink.PushClient
+	Complete    func(proto.TaskResult) error
+	RenewLeases func(runtimeID string, taskIDs []string)
+	KnownTask   func(taskID string) bool
 }
 
 // K8sBackend adapts the existing Kubernetes Start/Wait/Stop/Recover lifecycle
@@ -47,10 +48,7 @@ func NewK8sBackend(cfg K8sBackendConfig) (*K8sBackend, error) {
 	w := k8spipeline.New(k8spipeline.Config{
 		RuntimeID: localK8sRuntimeID,
 		Context:   cfg.Context,
-		Store: k8spipeline.StoreConfig{
-			MasterURL:     cfg.MasterURL,
-			WorkloadToken: cfg.WorkloadToken,
-		},
+		PlanStep:  cfg.PlanStep,
 		K8s: k8spipeline.K8sConfig{
 			Client:               cfg.Client,
 			Namespaces:           append([]string(nil), cfg.Namespaces...),

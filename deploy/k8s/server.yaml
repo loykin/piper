@@ -38,9 +38,14 @@ spec:
           args:
             - --config=/etc/piper/piper.yaml
             - server
+          # http: control listener (UI, /api; server.http_addr).
+          # workload: workload listener (/store, /metrics, /health;
+          # runtime.workload_addr), the only port pods are given.
           ports:
             - name: http
               containerPort: 8080
+            - name: workload
+              containerPort: 8081
           env:
             - name: PIPER_SERVER_AUTH_SIGNING_KEY
               valueFrom:
@@ -52,11 +57,16 @@ spec:
                 secretKeyRef:
                   name: piper-server-secrets
                   key: secret_encryption_key
-            - name: PIPER_SERVER_WORKLOAD_TOKEN
+            - name: PIPER_SERVER_WORKLOAD_KEY
               valueFrom:
                 secretKeyRef:
                   name: piper-server-secrets
-                  key: workload_token
+                  key: workload_key
+            - name: PIPER_SERVER_METRICS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: piper-server-secrets
+                  key: metrics_token
             # Artifact storage is configured once here. Direct Kubernetes
             # pipeline Jobs receive the effective URL per task.
             - name: PIPER_STORAGE_URL
@@ -89,7 +99,7 @@ spec:
           livenessProbe:
             httpGet:
               path: /health
-              port: http
+              port: workload
             initialDelaySeconds: 10
             periodSeconds: 10
       volumes:
@@ -126,3 +136,18 @@ spec:
     - name: http
       port: 8080
       targetPort: http
+---
+# Exposes only the workload listener. runtime.workload_url points here, so
+# the address pods are given carries no /api.
+apiVersion: v1
+kind: Service
+metadata:
+  name: piper-workload
+  namespace: piper
+spec:
+  selector:
+    app: piper-server
+  ports:
+    - name: workload
+      port: 8081
+      targetPort: workload

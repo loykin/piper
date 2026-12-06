@@ -42,9 +42,6 @@ func NewWithStatusSink(repo Repository, driver Driver, status *StatusSink) *Mana
 	return &Manager{repo: repo, driver: driver, status: status}
 }
 
-// ModelTarget returns the model delivery mode expected by the underlying driver.
-func (m *Manager) ModelTarget() ModelTarget { return m.driver.ModelTarget() }
-
 // Deploy starts a ModelService. Artifact resolution must happen before calling Deploy.
 func (m *Manager) Deploy(ctx context.Context, projectID string, svc ModelService, model ResolvedModel, yamlStr string) error {
 	if err := m.Validate(svc); err != nil {

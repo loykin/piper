@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/pkg/manifest"
 	"github.com/loykin/piper/pkg/pipeline"
 	"github.com/loykin/piper/pkg/serving/servingdriver"
@@ -550,15 +549,12 @@ spec:
 		t.Fatalf("template snapshot metadata is incomplete: %+v", createdTemplate)
 	}
 
-	snapshotResp, err := http.Get(serverURL + "/store/" + objectkey.Snapshot(k8sE2EProjectID, createdTemplate.SnapshotID) + "pipeline_entry.sh") //nolint:noctx
-	if err != nil {
-		t.Fatal(err)
-	}
-	snapshotBody, _ := io.ReadAll(snapshotResp.Body)
-	snapshotResp.Body.Close()
-	if snapshotResp.StatusCode != http.StatusOK || !bytes.Contains(snapshotBody, []byte("local-store-model")) {
-		t.Fatalf("snapshot object status=%d body=%q", snapshotResp.StatusCode, snapshotBody)
-	}
+	// The snapshot is not readable by users (/store is workload-only), so prove
+	// it through the run: rewrite the live notebook file after the template was
+	// created. The run must still write the snapshotted content, which the
+	// serving check at the end asserts.
+	kubectl(t, "-n", ns, "exec", notebookPod, "--", "sh", "-c",
+		`printf '%s\n' '#!/bin/sh' 'printf live-volume-model > "$PIPER_OUTPUT_DIR/model.txt"' > /home/jovyan/work/pipeline_entry.sh`)
 
 	triggerResp, err := http.Post(serverURL+k8sE2EProjectBase()+"/pipeline-templates/"+createdTemplate.ID+"/run", "application/json", bytes.NewReader([]byte(`{}`))) //nolint:noctx
 	if err != nil {
@@ -608,7 +604,7 @@ spec:
 	waitK8sE2EDeployment(t, ns, servingName, 2*time.Minute)
 	modelContents := strings.TrimSpace(kubectl(t, "-n", ns, "exec", "deployment/"+servingName, "-c", "serving", "--", "cat", servingdriver.ContainerModelDir+"/model.txt"))
 	if modelContents != "local-store-model" {
-		t.Fatalf("downloaded serving artifact = %q, want local-store-model", modelContents)
+		t.Fatalf("downloaded serving artifact = %q, want local-store-model from the template snapshot", modelContents)
 	}
 }
 
@@ -626,8 +622,8 @@ func requireKubectlCluster(t *testing.T) {
 // configured with runtime.type: k8s (direct, in-process K8s dispatch — the
 // server itself creates/watches Jobs, Deployments, and StatefulSets in this
 // namespace; there is no separate worker Deployment or tunnel), plus a
-// SeaweedFS-backed S3 store the server's runtime.workload_url points pods
-// back at for artifact upload/download.
+// SeaweedFS-backed S3 store. Pods reach /store on the server's workload
+// listener through the piper-workload Service (runtime.workload_url).
 func applyK8sE2EServerManifests(t *testing.T, ns, piperImage string) {
 	t.Helper()
 	manifest := fmt.Sprintf(`
@@ -693,7 +689,8 @@ data:
       type: k8s
       namespaces: [%[1]s]
       in_cluster: true
-      workload_url: http://piper-server.%[1]s.svc.cluster.local:8080
+      workload_addr: :8081
+      workload_url: http://piper-workload.%[1]s.svc.cluster.local:8081
       pipeline_runner:
         image: %[2]q
         image_pull_policy: IfNotPresent
@@ -721,6 +718,7 @@ spec:
           args: ["--config=/etc/piper/piper.yaml", "server"]
           ports:
             - containerPort: 8080
+            - containerPort: 8081
           volumeMounts:
             - name: config
               mountPath: /etc/piper
@@ -757,6 +755,19 @@ spec:
     - name: http
       port: 8080
       targetPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: piper-workload
+  namespace: %[1]s
+spec:
+  selector:
+    app: piper-server
+  ports:
+    - name: workload
+      port: 8081
+      targetPort: 8081
 ---
 apiVersion: apps/v1
 kind: Deployment

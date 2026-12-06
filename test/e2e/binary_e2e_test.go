@@ -107,9 +107,10 @@ storage:
   url: "s3://%s?endpoint=http://%s&s3ForcePathStyle=true&accessKey=test&secretKey=test"
 runtime:
   type: baremetal
+  workload_addr: %q
   baremetal:
     concurrency: 2
-`, fmt.Sprintf("127.0.0.1:%d", serverPort), bucket, s3Endpoint))
+`, fmt.Sprintf("127.0.0.1:%d", serverPort), bucket, s3Endpoint, fmt.Sprintf("127.0.0.1:%d", freeLocalPort(t))))
 
 	// ── Server subprocess ─────────────────────────────────────────────────────
 	srvCmd := exec.Command(binary, "server", "--config", configPath)

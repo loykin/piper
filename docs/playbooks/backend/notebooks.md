@@ -37,6 +37,13 @@
   Manager creates any record, so the API answers 400 instead of leaving a
   failed notebook; the settings API exposes the namespace list so forms
   default to the server's value.
+- Docker and baremetal notebooks get a host port from `notebook.port_range`
+  (`localdriver.allocatePort`). A port is free only when IPv4 wildcard,
+  IPv4 loopback and IPv6 wildcard binds all succeed (`portFree`): docker
+  publishes on every interface, and on macOS a loopback-only probe succeeds
+  while the server's own wildcard listener holds the port. The CLI rejects a
+  range that contains the `server.http_addr` or `runtime.workload_addr` port
+  (`validateNotebookPortRange`).
 - Notebook additionally has a K8s direct-runtime path:
   `pkg/notebook/dispatch/localdriver/k8s.Driver` implements `notebook.Driver`
   directly against `kubernetes.Interface` (StatefulSet + PVC + headless

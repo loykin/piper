@@ -2,7 +2,9 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/loykin/piper/pkg/integration/mlflow"
@@ -50,6 +52,9 @@ func ValidateServer(c RootConfig) error {
 		return err
 	}
 	if err := validateDeployment(c); err != nil {
+		return err
+	}
+	if err := validateNotebookPortRange(c); err != nil {
 		return err
 	}
 	if err := validateNotebookExecution(c.NotebookExecution); err != nil {
@@ -104,6 +109,11 @@ func validateDeployment(c RootConfig) error {
 	case "", DeploymentModeHome:
 		return validateHomeFederation(c)
 	case DeploymentModeMember:
+		// A Member serves no control listener; its only listener is the
+		// workload listener at runtime.workload_addr.
+		if c.Server.HTTPAddr != "" {
+			return fmt.Errorf("config: server.http_addr is not used when deployment.mode is member; set runtime.workload_addr for the workload listener")
+		}
 		if c.Home.ID == "" {
 			return fmt.Errorf("config: home.id is required when deployment.mode is member")
 		}
@@ -124,6 +134,9 @@ func validateDeployment(c RootConfig) error {
 }
 
 func validateHomeFederation(c RootConfig) error {
+	if WorkloadAddr(c) == HTTPAddr(c) {
+		return fmt.Errorf("config: runtime.workload_addr must differ from server.http_addr (%s)", HTTPAddr(c))
+	}
 	if c.Home.TunnelAddr == "" {
 		if len(c.Home.Members) != 0 {
 			return fmt.Errorf("config: home.tunnel_addr is required when home.members is configured")
@@ -142,6 +155,60 @@ func validateHomeFederation(c RootConfig) error {
 		}
 	}
 	return nil
+}
+
+// WorkloadAddr is the workload listener's effective address.
+func WorkloadAddr(c RootConfig) string {
+	if c.Runtime.WorkloadAddr == "" {
+		return DefaultWorkloadAddr
+	}
+	return c.Runtime.WorkloadAddr
+}
+
+// validateNotebookPortRange checks notebook.port_range on the runtimes that
+// publish notebooks on host ports (docker, baremetal). The range must not
+// contain a port this server listens on: a notebook published there would
+// shadow that listener (for example, containers dialling runtime.workload_url
+// would reach Jupyter instead of /store).
+func validateNotebookPortRange(c RootConfig) error {
+	if c.Runtime.Type != InfrastructureDocker && c.Runtime.Type != InfrastructureBaremetal {
+		return nil
+	}
+	if c.Notebook.PortRange == "" {
+		return nil
+	}
+	lo, hi, ok := strings.Cut(c.Notebook.PortRange, "-")
+	start, err1 := strconv.Atoi(strings.TrimSpace(lo))
+	end, err2 := strconv.Atoi(strings.TrimSpace(hi))
+	if !ok || err1 != nil || err2 != nil || start <= 0 || end < start || end > 65535 {
+		return fmt.Errorf("config: notebook.port_range must be START-END with 0 < START <= END <= 65535, got %q", c.Notebook.PortRange)
+	}
+	listeners := []struct{ key, addr string }{{"runtime.workload_addr", WorkloadAddr(c)}}
+	if c.Deployment.Mode != DeploymentModeMember {
+		listeners = append(listeners, struct{ key, addr string }{"server.http_addr", HTTPAddr(c)})
+	}
+	for _, l := range listeners {
+		_, portText, err := net.SplitHostPort(l.addr)
+		if err != nil {
+			return fmt.Errorf("config: %s %q: %w", l.key, l.addr, err)
+		}
+		port, err := strconv.Atoi(portText)
+		if err != nil {
+			return fmt.Errorf("config: %s %q: invalid port", l.key, l.addr)
+		}
+		if port >= start && port <= end {
+			return fmt.Errorf("config: notebook.port_range %s contains the %s port %d; notebooks published there would shadow that listener", c.Notebook.PortRange, l.key, port)
+		}
+	}
+	return nil
+}
+
+// HTTPAddr is the control listener's effective address in home mode.
+func HTTPAddr(c RootConfig) string {
+	if c.Server.HTTPAddr == "" {
+		return DefaultHTTPAddr
+	}
+	return c.Server.HTTPAddr
 }
 
 // validateRuntime validates runtime.type — required; there is no
@@ -179,16 +246,12 @@ func validateK8sDirectRuntime(c RootConfig) error {
 	default:
 		return fmt.Errorf("config: runtime.pipeline_runner.image_pull_policy must be Always, IfNotPresent, or Never")
 	}
-	if (c.Storage.URL == "" || strings.HasPrefix(c.Storage.URL, "file://")) && strings.TrimSpace(c.Runtime.WorkloadURL) == "" {
-		return fmt.Errorf("config: runtime.workload_url is required when using the built-in file artifact store")
-	}
 	return nil
 }
 
 // validateDockerDirectRuntime validates runtime.type: docker (direct,
-// in-process Docker pipeline execution). Docker needs workload_url for the
-// same reason k8s does — a container cannot reach the host's local
-// filesystem directly.
+// in-process Docker pipeline execution). runtime.workload_url is checked by
+// app.Config.Validate, as for k8s.
 func validateDockerDirectRuntime(c RootConfig) error {
 	var docker RuntimeDockerConfig
 	if c.Runtime.Docker != nil {
@@ -197,15 +260,12 @@ func validateDockerDirectRuntime(c RootConfig) error {
 	if docker.Concurrency < 0 {
 		return fmt.Errorf("config: runtime.docker.concurrency must not be negative")
 	}
-	if (c.Storage.URL == "" || strings.HasPrefix(c.Storage.URL, "file://")) && strings.TrimSpace(docker.WorkloadURL) == "" {
-		return fmt.Errorf("config: runtime.docker.workload_url is required when using the built-in file artifact store")
-	}
 	return nil
 }
 
 // validateBaremetalDirectRuntime validates runtime.type: baremetal (direct,
-// in-process subprocess pipeline execution). Unlike k8s/docker, baremetal
-// shares the host filesystem directly, so no workload_url is required.
+// in-process subprocess pipeline execution). Baremetal steps use the
+// server's own store, so runtime.workload_url does not apply.
 func validateBaremetalDirectRuntime(c RootConfig) error {
 	var baremetal RuntimeBaremetalConfig
 	if c.Runtime.Baremetal != nil {

@@ -36,8 +36,8 @@ installation that owns the project's execution state.
 | Role | What it is | Config | Code |
 |---|---|---|---|
 | **Home** | A full installation with the HTTP API and UI. `deployment.mode` empty or `home` | `home.id`, `home.tunnel_addr`, `home.members` (member id → enrollment token) | `cmd/piper/commands/server.go` (home mode), `internal/app/serve.go`, `internal/membertunnel/server.go` |
-| **Local Member** | The Home's own runtime, called in-process. Every installation has one (`member-local`) | none | `internal/app/memberclient_local.go` |
-| **Remote Member** | A separate installation with its own runtime, database and storage. `deployment.mode: member`. It opens no inbound HTTP; it dials the Home's gRPC tunnel outbound and reconnects every 5 s | `home.id`, `home.url`, `home.enrollment_token`, `deployment.member_id` (default: hostname-derived) | `cmd/piper/commands/server.go` (`runMemberMode`), `internal/membertunnel/client.go` |
+| **Local Member** | The Home's own runtime, called in-process. Every installation has one (`member-local`). Its workloads reach its own workload listener, which the Home process runs beside the control listener | `runtime.workload_addr` for the workload listener | `internal/app/memberclient_local.go` |
+| **Remote Member** | A separate installation with its own runtime, database and storage. `deployment.mode: member`. It serves no user API or UI; it dials the Home's gRPC tunnel outbound and reconnects every 5 s. Its only inbound HTTP is the [workload listener](#workloads-on-a-member) | `home.id`, `home.url`, `home.enrollment_token`, `deployment.member_id` (default: hostname-derived); `runtime.workload_addr` and `server.tls` for the workload listener (`server.http_addr` is rejected) | `cmd/piper/commands/server.go` (`runMemberMode`), `internal/membertunnel/client.go`, `internal/app/serve.go` (`ServeWorkload`) |
 
 Config validation: `cmd/piper/config/validate.go` (`validateDeployment`,
 `validateHomeFederation`). A single installation is a Home with only its
@@ -122,7 +122,8 @@ or `memberclient.Client` (`internal/app/memberclient_local.go`).
 | Member project API: schedules, project credentials, alerting, serving, notebooks, notebook executions, MCP, viewers, MLflow, templates | Buffered relay, `relayRemoteProject` → `DoProjectRequest` ([contract-member-project-relay](../architecture/components.md#contract-member-project-relay)) | Request body ≤ 1 MiB | Non-GET requests get an `Idempotency-Key`; the Member records it in `project_mutations`. Same key with a different body → 409; same key in progress → 409; completed → the stored response |
 | Uploads (`/uploads…`), notebook / serving / viewer browser proxies | Streaming relay, `relayRemoteProjectHTTP` → `ServeProjectHTTP` | Upload ≤ 4 GiB; 32 KiB data frames | None; a broken stream fails the request |
 | Project delete (`DELETE /api/projects/:id`) | Typed RPC `DeleteProject` to the owner ([contract-member-rpc](../architecture/components.md#contract-member-rpc)), then the Home deletes its directory row | — | Not retried; an unreachable Member → 503 and the delete aborts, so it can be repeated |
-| Home only: project create/list/get, membership, auth and users, `/api/system/*` (system credentials, `federation/members`, `federation/audit-events`), `/events`, `/store`, `/metrics`, `/health` | not relayed | — | — |
+| Home only: project create/list/get, membership, auth and users, `/api/system/*` (system credentials, `federation/members`, `federation/audit-events`), `/events` | not relayed | — | — |
+| Workload routes `/store`, `/metrics`, `/health` (`App.WorkloadHandler`) | Not relayed: every execution plane serves its own on its workload listener (`runtime.workload_addr`, `server.tls`), the Home process's Local Member and a remote Member alike. The Home's control listener (`server.http_addr`) has no `/store`; it serves its own `/health` and a process-only `/metrics` | `/store` body ≤ 4 GiB | None |
 
 **Fail-closed rule.** Every route registered by the Member-owned
 composition root sits in a group whose middleware relays it when the
@@ -132,10 +133,25 @@ fall through to the Home's local handlers. An unreachable Member answers
 
 ### Workloads on a Member
 
-A Member's workloads run on its runtime and use its store. Today a Member
-serves no HTTP, so a docker or k8s Member has no `/store` for its
-workloads: it works only with an s3 backend, which hands raw keys to the
-workload (G4).
+A Member's workloads run on its runtime and use its store. In member mode
+`runMemberMode` serves, beside the tunnel, the workload listener
+(`App.ServeWorkload`) on `runtime.workload_addr` with `server.tls`, the same
+listener the Home process runs for its Local Member. It has only the three
+workload routes (`App.WorkloadHandler`):
+
+- `/store` (docker and k8s, any backend): the Member's own containers and
+  pods reach the Member's own store at the Member's own
+  `runtime.workload_url`, with project tokens from the Member's own
+  `server.workload_key` and its own `projects` rows. Another project's
+  token → 403, no token → 401. Raw store keys never reach a workload.
+- `/metrics`: only the Member's `server.metrics_token`. No session is
+  accepted on any listener.
+- `/health`.
+
+A Member has no control listener, so member mode rejects
+`server.http_addr`. If either the tunnel client or the listener stops, the
+other stops too. Checked by `TestE2E_HomeWithDockerMemberWorkloadListener`
+(`internal/app/member_workload_e2e_test.go`).
 
 ### Events
 
@@ -156,7 +172,6 @@ step named.
 
 | ID | Gap (code evidence) | Fix | Step |
 |---|---|---|---|
-| G4 | A Member serves no HTTP, so it has no `/store`, `/metrics` or `/health` (`runMemberMode`) | A workload-only listener on Members: `/store` with the project token, `/metrics` with its own scrape token, `/health` | 5 |
 | G6 | Enrollment: plaintext allowed; token compared with `!=`; a new enrollment silently takes over the active connection; no nonce, so a captured delegation replays within 60 s; the enrollment token is also the signing key | Require `https`; constant-time compare; separate signing key from enrollment secret; reject a second live connection instead of taking over; nonce or equivalent | 6 |
 | G7 | Stream frame queues are unbounded (`internal/membertunnel/framequeue.go`), so a slow consumer grows Home memory | Bounded queues with backpressure per stream | 6 |
 | G8 | `/events` never shows remote projects (`eventsHandler`, `serve.go`) | Member events reach the Home's `/events` for projects it owns | 6 |
@@ -169,6 +184,10 @@ repositories and run calls, A7); G2, remote project delete reaching only
 the statistics (S4e: `DeleteProject` on the owner, see
 [Project identity](#project-identity)); G3, owner change stranding data
 (S4e: the owner is fixed at create and the operation is removed).
+
+Closed in step 5: G4, a Member serving no HTTP and so no `/store`,
+`/metrics` or `/health` (S5c: the Member workload listener, see
+[Workloads on a Member](#workloads-on-a-member)).
 
 ## Tree nodes changed
 
@@ -201,15 +220,15 @@ interfaces.
 - [x] Deletion / cascade: project delete runs on the owner (G2, G3 closed).
 - [x] Status machines: unchanged; each Member owns its own.
 - [x] Runtimes: each Member drives one runtime (ADR 0001); docker/k8s
-      Members need G4.
+      Members serve their own `/store` (G4 closed).
 - [x] Retention: each installation runs its own TTL jobs.
 - [ ] Auth / roles: G6, G10.
-- [ ] Storage backend: built-in store on a docker/k8s Member needs G4.
+- [x] Storage backend: any backend on a docker/k8s Member, through its
+      own `/store` (G4 closed).
 - [x] Remote Member: this document.
 
 ## Conflicts with principles and ADRs
 
-- P3 / ADR 0007: G4 (raw s3 keys to Member workloads).
 - P5: G11.
 
 ## Alternatives
@@ -229,7 +248,7 @@ unreachable owner answers 503.
 
 Not covered today: the member binary, docker/k8s Members, real storage,
 notebooks / serving / MCP / SSE over the tunnel, `/events` for remote
-projects, TLS, cross-project requests through the Home. The boundary e2e in overview §8 step 9 adds a Home+Member
+projects, TLS, cross-project requests through the Home. The boundary e2e in overview §8 step 10 adds a Home+Member
 topology with cross-project 404/403, delete and restart.
 
 ## Rollout notes

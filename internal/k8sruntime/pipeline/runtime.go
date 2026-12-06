@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
+	"github.com/loykin/piper/internal/access"
 	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/proto"
 	pdriver "github.com/loykin/piper/pkg/pipeline/pipelinedriver"
@@ -18,13 +18,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 )
-
-// StoreConfig holds the master connection and artifact store settings
-// forwarded to K8s Job pods via piper agent exec arguments.
-type StoreConfig struct {
-	MasterURL     string
-	WorkloadToken string
-}
 
 // K8sConfig holds Kubernetes-specific driver and placement options.
 type K8sConfig struct {
@@ -41,8 +34,10 @@ type Config struct {
 	// Context owns locally-dispatched observers. When nil, Background is used
 	// for compatibility with tests that do not set one.
 	Context context.Context
-	Store   StoreConfig
-	K8s     K8sConfig
+	// PlanStep is access.Planner.Step: the step's store access (written into
+	// task.Access, delivered in the per-task Secret) and its roots. Required.
+	PlanStep func(ctx context.Context, projectID string) (access.StepPlan, error)
+	K8s      K8sConfig
 	// ReportResult is called with the final TaskResult for each completed step.
 	// Typically enqueues into a ResultOutbox for durable delivery.
 	ReportResult func(proto.TaskResult) error
@@ -153,14 +148,21 @@ func (a *Runtime) dispatchPipeline(ctx context.Context, task *proto.Task) error 
 		return fmt.Errorf("k8s pipeline runtime: namespace %q is not in the allowed list", namespace)
 	}
 
-	storageURL, storageToken := taskStorageForK8sRuntime(task, a.cfg.Store.MasterURL, a.cfg.Store.WorkloadToken)
+	if a.cfg.PlanStep == nil {
+		return fmt.Errorf("k8s pipeline runtime: PlanStep is required")
+	}
+	plan, err := a.cfg.PlanStep(ctx, task.ProjectID)
+	if err != nil {
+		return fmt.Errorf("plan step access: %w", err)
+	}
+	task.Access = plan.Access
 	execEnv := append([]string{}, task.Env...)
 	spec := pdriver.ExecSpec{
-		RuntimeKey:   pdriver.RuntimeKey(a.cfg.RuntimeID, task.RunID, task.StepName, task.Attempt),
-		Image:        image,
-		Namespace:    namespace,
-		StorageToken: storageToken,
-		StorageURL:   storageURL,
+		RuntimeKey: pdriver.RuntimeKey(a.cfg.RuntimeID, task.RunID, task.StepName, task.Attempt),
+		Image:      image,
+		Namespace:  namespace,
+		InputDir:   plan.InputDir,
+		OutputDir:  plan.OutputDir,
 	}
 	if a.cfg.LogClient != nil {
 		spec.LogSink = logsink.NewRedactingSink(logsink.NewBufferedLogSink(task.ProjectID, a.cfg.LogClient), logsink.ValuesFromEnv(execEnv))
@@ -188,21 +190,6 @@ func (a *Runtime) dispatchPipeline(ctx context.Context, task *proto.Task) error 
 
 	go a.observe(waitCtx, handle)
 	return nil
-}
-
-func taskStorageForK8sRuntime(task *proto.Task, masterURL, runtimeToken string) (storageURL, storageToken string) {
-	if task == nil {
-		return "", ""
-	}
-	storageURL = task.StorageURL
-	storageToken = task.StorageToken
-	if strings.HasPrefix(storageURL, "file://") {
-		storageURL = strings.TrimRight(strings.TrimSpace(masterURL), "/") + "/store"
-		if storageToken == "" {
-			storageToken = runtimeToken
-		}
-	}
-	return storageURL, storageToken
 }
 
 func (a *Runtime) observe(ctx context.Context, handle pdriver.Handle) {

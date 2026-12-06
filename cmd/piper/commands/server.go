@@ -53,7 +53,9 @@ func newServerCmd(loader *cliconfig.Loader, factory PiperFactory) *cobra.Command
 	return cmd
 }
 
-// runHomeMode serves the user-facing Home API. When tunnel_addr is set it
+// runHomeMode serves the user-facing Home API on server.http_addr and the
+// Local Member's workload listener on runtime.workload_addr (piper.Serve
+// starts both). When tunnel_addr is set it
 // also accepts enrolled Member connections and routes each project's requests
 // to the owner Member chosen when the project was created.
 func runHomeMode(root cliconfig.RootConfig, p *piper.Piper) error {
@@ -73,7 +75,7 @@ func runHomeMode(root cliconfig.RootConfig, p *piper.Piper) error {
 		return fmt.Errorf("sync federation members: %w", err)
 	}
 
-	opt := piper.ServeOption{Addr: root.Server.HTTPAddr, HomeID: homeID}
+	opt := piper.ServeOption{Addr: cliconfig.HTTPAddr(root), HomeID: homeID}
 	if root.Home.TunnelAddr == "" {
 		return p.Serve(ctx, opt)
 	}
@@ -161,8 +163,12 @@ func runHomeMode(root cliconfig.RootConfig, p *piper.Piper) error {
 
 // runMemberMode connects p to its configured Home over an outbound tunnel
 // (docs/design/federation.md) and serves memberclient.Client calls from it via
-// piper.NewLocalMemberClient. Unlike home mode, it never calls p.Serve —
-// a Member exposes no inbound HTTP/UI.
+// piper.NewLocalMemberClient. Unlike home mode, it never calls p.Serve — a
+// Member exposes no user API or UI. It does serve its workload listener
+// (/store, /metrics, /health) on runtime.workload_addr with server.tls, so
+// its own containers and pods reach its own store at its
+// runtime.workload_url.
+// Either one stopping stops the other.
 func runMemberMode(root cliconfig.RootConfig, p *piper.Piper) error {
 	memberID := resolveMemberID(root)
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -177,7 +183,15 @@ func runMemberMode(root cliconfig.RootConfig, p *piper.Piper) error {
 	}, local, local)
 
 	slog.Info("member mode: connecting to home", "home_url", root.Home.URL, "home_id", root.Home.ID, "member_id", memberID)
-	return cli.Run(ctx)
+	errCh := make(chan error, 2)
+	go func() { errCh <- cli.Run(ctx) }()
+	go func() { errCh <- p.ServeWorkload(ctx) }()
+	err := <-errCh
+	cancel()
+	if second := <-errCh; err == nil {
+		err = second
+	}
+	return err
 }
 
 // resolveMemberID returns deployment.member_id, or a stable hostname-derived

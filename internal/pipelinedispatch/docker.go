@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
+	"github.com/loykin/piper/internal/access"
 	iagent "github.com/loykin/piper/internal/agent"
 	"github.com/loykin/piper/internal/directruntime"
 	"github.com/loykin/piper/internal/logsink"
@@ -22,16 +22,12 @@ const localDockerRuntimeID = "piper-docker-runtime"
 // execution. No worker tunnel is involved.
 type DockerBackendConfig struct {
 	Network     string
-	OutputDir   string
 	Concurrency int
-	// MasterURL/WorkloadToken: file:// artifact storage is rewritten to this
-	// HTTP endpoint — a Docker container cannot reach the host's local
-	// filesystem directly, the same boundary problem k8s Job pods have.
-	MasterURL     string
-	WorkloadToken string
-	LogClient     logsink.PushClient
-	Complete      func(proto.TaskResult) error
-	RenewLeases   func(runtimeID string, taskIDs []string)
+	// PlanStep is access.Planner.Step (store access and step roots).
+	PlanStep    func(ctx context.Context, projectID string) (access.StepPlan, error)
+	LogClient   logsink.PushClient
+	Complete    func(proto.TaskResult) error
+	RenewLeases func(runtimeID string, taskIDs []string)
 
 	// Driver overrides the constructed dockerdriver.Driver. Test-only; nil
 	// in production builds the real driver via dockerdriver.New.
@@ -67,13 +63,10 @@ func NewDockerBackend(cfg DockerBackendConfig) (*DockerBackend, error) {
 		RuntimeID:   localDockerRuntimeID,
 		Driver:      driver,
 		Concurrency: cfg.Concurrency,
-		OutputDir:   cfg.OutputDir,
 		ResolveImage: func(task *proto.Task) (string, error) {
 			return pdriver.ResolveImage(task, "docker")
 		},
-		ResolveStorage: func(task *proto.Task) (string, string) {
-			return taskStorageForDirectRuntime(task, cfg.MasterURL, cfg.WorkloadToken)
-		},
+		PlanStep:     cfg.PlanStep,
 		LogClient:    cfg.LogClient,
 		ReportResult: cfg.Complete,
 		RenewLeases: func(taskIDs []string) error {
@@ -166,25 +159,6 @@ func (b *DockerBackend) markCanceledLocked(runID string) {
 		b.mu.Unlock()
 	})
 	b.canceled[runID] = timer
-}
-
-// taskStorageForDirectRuntime rewrites file:// artifact storage to an HTTP
-// endpoint reachable from inside a container, mirroring
-// internal/k8sruntime/pipeline/runtime.go's taskStorageForK8sRuntime (k8s Job
-// pods cannot reach the host's local filesystem directly either).
-func taskStorageForDirectRuntime(task *proto.Task, masterURL, runtimeToken string) (storageURL, storageToken string) {
-	if task == nil {
-		return "", ""
-	}
-	storageURL = task.StorageURL
-	storageToken = task.StorageToken
-	if strings.HasPrefix(storageURL, "file://") {
-		storageURL = strings.TrimRight(strings.TrimSpace(masterURL), "/") + "/store"
-		if storageToken == "" {
-			storageToken = runtimeToken
-		}
-	}
-	return storageURL, storageToken
 }
 
 var (

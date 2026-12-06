@@ -85,14 +85,19 @@ type HomeConfig struct {
 }
 
 // RuntimeConfig selects execution owned directly by the Piper server —
-// required; there is no remote execution fallback. The Namespaces through
-// PipelineRunner fields are k8s-only; Docker/Baremetal carry their own
-// runtime-specific fields in their own sub-structs.
+// required; there is no remote execution fallback. WorkloadAddr is the bind
+// address of the execution plane's workload listener (/store, /metrics,
+// /health), in home and member mode alike. WorkloadURL is the URL docker
+// containers and k8s pods reach that listener's /store at (required for
+// both). The Namespaces through PipelineRunner fields are k8s-only;
+// Docker/Baremetal carry their own runtime-specific fields in their own
+// sub-structs.
 type RuntimeConfig struct {
 	Type           string                  `mapstructure:"type" yaml:"type"`
 	Namespaces     []string                `mapstructure:"namespaces" yaml:"namespaces"`
 	Kubeconfig     string                  `mapstructure:"kubeconfig" yaml:"kubeconfig"`
 	InCluster      bool                    `mapstructure:"in_cluster" yaml:"in_cluster"`
+	WorkloadAddr   string                  `mapstructure:"workload_addr" yaml:"workload_addr"`
 	WorkloadURL    string                  `mapstructure:"workload_url" yaml:"workload_url"`
 	PipelineRunner K8sPipelineRunnerConfig `mapstructure:"pipeline_runner" yaml:"pipeline_runner"`
 	Docker         *RuntimeDockerConfig    `mapstructure:"docker" yaml:"docker,omitempty"`
@@ -104,7 +109,6 @@ type RuntimeConfig struct {
 type RuntimeDockerConfig struct {
 	Network     string `mapstructure:"network" yaml:"network"`
 	Concurrency int    `mapstructure:"concurrency" yaml:"concurrency"`
-	WorkloadURL string `mapstructure:"workload_url" yaml:"workload_url"`
 }
 
 // RuntimeBaremetalConfig configures runtime.type: baremetal (direct,
@@ -143,9 +147,13 @@ type StatsBackendConfig struct {
 	ManageRetention bool          `mapstructure:"manage_retention" yaml:"manage_retention"`
 }
 
+// ServerConfig: HTTPAddr is the control listener (UI and /api). It has no
+// loader default so member mode, which serves no control listener, can
+// reject it; home mode falls back to DefaultHTTPAddr.
 type ServerConfig struct {
 	HTTPAddr                 string          `mapstructure:"http_addr" yaml:"http_addr"`
-	WorkloadToken            string          `mapstructure:"workload_token" yaml:"workload_token"`
+	WorkloadKey              string          `mapstructure:"workload_key" yaml:"workload_key"`
+	MetricsToken             string          `mapstructure:"metrics_token" yaml:"metrics_token"`
 	AuthSigningKey           string          `mapstructure:"auth_signing_key" yaml:"auth_signing_key"`
 	AllowInsecureTrustedMode bool            `mapstructure:"allow_insecure_trusted_mode" yaml:"allow_insecure_trusted_mode"`
 	SecretEncryptionKey      string          `mapstructure:"secret_encryption_key" yaml:"secret_encryption_key"`

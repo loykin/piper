@@ -182,10 +182,20 @@ type NotebookExecutionConfig struct {
 }
 
 type RuntimeConfig struct {
-	Type      string                 `yaml:"type" mapstructure:"type"`
-	K8s       K8sRuntimeConfig       `yaml:"k8s" mapstructure:"k8s"`
-	Docker    DockerRuntimeConfig    `yaml:"docker" mapstructure:"docker"`
-	Baremetal BaremetalRuntimeConfig `yaml:"baremetal" mapstructure:"baremetal"`
+	Type string `yaml:"type" mapstructure:"type"`
+	// WorkloadAddr is the bind address of the execution plane's workload
+	// listener (runtime.workload_addr; DefaultWorkloadAddr when empty). It
+	// serves only /store (docker and k8s), /metrics and /health, in the Home
+	// process and on a Member alike (ServeWorkload).
+	WorkloadAddr string `yaml:"workload_addr" mapstructure:"workload_addr"`
+	// WorkloadURL is the URL docker containers and k8s pods use to reach
+	// this server's /store on the workload listener (runtime.workload_url).
+	// Required for docker and k8s whatever the storage backend; baremetal
+	// steps use the server's own store directly and ignore it.
+	WorkloadURL string                 `yaml:"workload_url" mapstructure:"workload_url"`
+	K8s         K8sRuntimeConfig       `yaml:"k8s" mapstructure:"k8s"`
+	Docker      DockerRuntimeConfig    `yaml:"docker" mapstructure:"docker"`
+	Baremetal   BaremetalRuntimeConfig `yaml:"baremetal" mapstructure:"baremetal"`
 }
 
 type K8sRuntimeConfig struct {
@@ -203,9 +213,6 @@ type K8sRuntimeConfig struct {
 	// rather than leaving completed Jobs in the cluster forever — set it to
 	// 0 explicitly to opt out of auto-cleanup.
 	TTLAfterFinished *int32 `yaml:"ttl_after_finished" mapstructure:"ttl_after_finished"`
-	// WorkloadURL is the URL Kubernetes workloads use to reach Piper's built-in
-	// artifact endpoint when storage resolves to file://.
-	WorkloadURL string `yaml:"workload_url" mapstructure:"workload_url"`
 }
 
 // DockerRuntimeConfig configures direct, in-process Docker pipeline
@@ -215,18 +222,13 @@ type K8sRuntimeConfig struct {
 type DockerRuntimeConfig struct {
 	Network     string `yaml:"network" mapstructure:"network"`
 	Concurrency int    `yaml:"concurrency" mapstructure:"concurrency"`
-	// WorkloadURL is the URL Docker containers use to reach Piper's built-in
-	// artifact endpoint when storage resolves to file:// — a container
-	// cannot reach the host's local filesystem directly, the same boundary
-	// K8s.WorkloadURL exists for.
-	WorkloadURL string `yaml:"workload_url" mapstructure:"workload_url"`
 }
 
 // BaremetalRuntimeConfig configures direct, in-process baremetal (subprocess)
 // pipeline execution (runtime.type: baremetal). Like Docker, subprocesses run
 // directly on the Piper host, so Concurrency is required. Unlike Docker/K8s,
-// baremetal shares the host filesystem directly, so it has no WorkloadURL —
-// file:// artifact storage is used as-is.
+// baremetal steps use the server's own store directly, so
+// RuntimeConfig.WorkloadURL does not apply.
 type BaremetalRuntimeConfig struct {
 	MetaDir     string `yaml:"meta_dir" mapstructure:"meta_dir"`
 	Concurrency int    `yaml:"concurrency" mapstructure:"concurrency"`
@@ -285,8 +287,15 @@ type AuthDependencies struct {
 type AuthFactory func(AuthDependencies) (AuthConfig, error)
 
 type ServerConfig struct {
-	Addr                string    `yaml:"addr"                   mapstructure:"addr"`
-	WorkloadToken       string    `yaml:"workload_token"         mapstructure:"workload_token"` // guards the built-in /store endpoint for Docker/K8s workload access
+	// Addr is the control listener's bind address (UI and /api;
+	// DefaultHTTPAddr when empty). Workload routes are not served here.
+	Addr string `yaml:"addr"                   mapstructure:"addr"`
+	// WorkloadKey is the HMAC key of project tokens (internal/access), which
+	// docker and k8s workloads present to /store. It never leaves the server.
+	WorkloadKey string `yaml:"workload_key"           mapstructure:"workload_key"`
+	// MetricsToken is the only bearer token /metrics accepts, on both
+	// listeners. Without it /metrics is closed.
+	MetricsToken        string    `yaml:"metrics_token"          mapstructure:"metrics_token"`
 	SecretEncryptionKey string    `yaml:"secret_encryption_key"  mapstructure:"secret_encryption_key"`
 	AllowInsecureDevKey bool      `yaml:"allow_insecure_dev_key" mapstructure:"allow_insecure_dev_key"`
 	TLS                 TLSConfig `yaml:"tls"                    mapstructure:"tls"`
@@ -355,7 +364,9 @@ type NotebookRuntimeConfig struct {
 	// Each notebook runs in {notebooks_root}/{name}. Defaults to "./notebooks".
 	NotebooksRoot string `yaml:"notebooks_root" mapstructure:"notebooks_root"`
 
-	// PortRange is the inclusive range from which jupyter ports are auto-allocated.
+	// PortRange is the inclusive range from which jupyter ports are auto-allocated
+	// (docker and baremetal). A port is taken only when wildcard and loopback
+	// binds all succeed; the CLI rejects a range containing a listener port.
 	// Format: "START-END", e.g. "8888-9900". Defaults to "8888-9900".
 	PortRange string `yaml:"port_range" mapstructure:"port_range"`
 }
@@ -367,7 +378,10 @@ func DefaultConfig() Config {
 			Trusted: true,
 		},
 		Server: ServerConfig{
-			Addr: ":8080",
+			Addr: DefaultHTTPAddr,
+		},
+		Runtime: RuntimeConfig{
+			WorkloadAddr: DefaultWorkloadAddr,
 		},
 		Stats: StatsConfig{
 			Spool:   StatsSpoolConfig{MaxBytes: 1 << 30},
@@ -496,15 +510,9 @@ func (c Config) Validate() error {
 		default:
 			return fmt.Errorf("runtime.k8s.image_pull_policy must be Always, IfNotPresent, or Never")
 		}
-		if strings.HasPrefix(resolveStorageURL(c), "file://") && strings.TrimSpace(c.Runtime.K8s.WorkloadURL) == "" {
-			return fmt.Errorf("runtime.k8s.workload_url is required when using the built-in file artifact store")
-		}
 	case RuntimeDocker:
 		if c.Runtime.Docker.Concurrency < 0 {
 			return fmt.Errorf("runtime.docker.concurrency must not be negative")
-		}
-		if strings.HasPrefix(resolveStorageURL(c), "file://") && strings.TrimSpace(c.Runtime.Docker.WorkloadURL) == "" {
-			return fmt.Errorf("runtime.docker.workload_url is required when using the built-in file artifact store")
 		}
 	case RuntimeBaremetal:
 		if c.Runtime.Baremetal.Concurrency < 0 {
@@ -512,6 +520,14 @@ func (c Config) Validate() error {
 		}
 	default:
 		return fmt.Errorf("runtime.type must be k8s, docker, baremetal, or empty")
+	}
+	if c.Runtime.Type == RuntimeK8s || c.Runtime.Type == RuntimeDocker {
+		if strings.TrimSpace(c.Runtime.WorkloadURL) == "" {
+			return fmt.Errorf("runtime.workload_url is required for the %s runtime", c.Runtime.Type)
+		}
+		if c.Server.WorkloadKey == "" {
+			return fmt.Errorf("server.workload_key is required for the %s runtime", c.Runtime.Type)
+		}
 	}
 
 	if err := mlflow.ValidateDispatcherConfig(

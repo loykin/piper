@@ -150,8 +150,8 @@ func TestDockerDeployUsesContainerModelPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := rt.lastRequest()
-	if req.ModelDir != model.LocalPath {
-		t.Fatalf("ModelDir = %q, want %q", req.ModelDir, model.LocalPath)
+	if req.ModelDir != model.HostDir {
+		t.Fatalf("ModelDir = %q, want %q", req.ModelDir, model.HostDir)
 	}
 	if got := req.Env["PIPER_MODEL_DIR"]; got != servingdriver.ContainerModelDir {
 		t.Fatalf("PIPER_MODEL_DIR = %q", got)
@@ -365,5 +365,5 @@ func (nonRecoverableRuntime) KillAll(context.Context) error         { return nil
 func (nonRecoverableRuntime) Status(context.Context, string) string { return serving.StatusStopped }
 
 func artifactResolved() serving.ResolvedModel {
-	return serving.ResolvedModel{LocalPath: "/models/proj"}
+	return serving.ResolvedModel{ModelPlan: serving.ModelPlan{HostDir: "/models/proj"}}
 }

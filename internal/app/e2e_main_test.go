@@ -32,14 +32,12 @@ func runAgentExec() int {
 		taskFile   string
 		outputDir  string
 		inputDir   string
-		storageURL string
 		resultFile string
 	)
 	fs := flag.NewFlagSet("agent exec", flag.ContinueOnError)
 	fs.StringVar(&taskFile, "task-file", "", "")
-	fs.StringVar(&outputDir, "output-dir", "./piper-outputs", "")
+	fs.StringVar(&outputDir, "output-dir", "", "")
 	fs.StringVar(&inputDir, "input-dir", "", "")
-	fs.StringVar(&storageURL, "storage-url", "", "")
 	fs.StringVar(&resultFile, "result-file", "", "")
 
 	// Strip "agent" and "exec" prefix from os.Args.
@@ -66,11 +64,11 @@ func runAgentExec() int {
 	}
 
 	r, err := agentpkg.New(agentpkg.Config{
-		OutputDir:  outputDir,
-		InputDir:   inputDir,
-		StorageURL: storageURL,
-		GitUser:    pdriver.EnvValue(task.Env, "PIPER_GIT_USER"),
-		GitToken:   pdriver.EnvValue(task.Env, "PIPER_GIT_TOKEN"),
+		Access:    task.Access,
+		OutputDir: outputDir,
+		InputDir:  inputDir,
+		GitUser:   pdriver.EnvValue(task.Env, "PIPER_GIT_USER"),
+		GitToken:  pdriver.EnvValue(task.Env, "PIPER_GIT_TOKEN"),
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "agent exec runner init: %v\n", err)

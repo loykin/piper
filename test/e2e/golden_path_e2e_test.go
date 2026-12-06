@@ -3,7 +3,7 @@
 // Golden-path e2e: the flow a user actually takes — launch a notebook, write
 // ML code in it, turn it into a pipeline template, run it — on each runtime,
 // against a server configured the way it ships (built-in auth, built-in
-// artifact store, workload_token, non-root jupyter image). The pipeline YAML
+// artifact store, workload_key, non-root jupyter image). The pipeline YAML
 // is testdata/golden/notebook-template.<runtime>.yaml, which
 // frontend/test/golden-templates.test.ts keeps equal to the editor's output,
 // so this always runs what the UI submits.
@@ -65,7 +65,7 @@ print("golden n_estimators", n_estimators, type(n_estimators).__name__)
 
 func TestGoldenPath_Baremetal(t *testing.T) {
 	requireGoldenPython(t)
-	port := goldenFreePort(t)
+	port, workloadPort, nbPort := goldenPorts(t)
 	base := goldenStartServer(t, fmt.Sprintf(`
 version: 4
 server:
@@ -73,10 +73,11 @@ server:
   data_dir: ./piper-data
 runtime:
   type: baremetal
+  workload_addr: "127.0.0.1:%d"
 notebook:
   notebooks_root: ./notebooks
   port_range: %d-%d
-`, port, port+1, port+20), port)
+`, port, workloadPort, nbPort, nbPort+19), port)
 
 	runGoldenPath(t, base, `apiVersion: piper/v1
 kind: Notebook
@@ -100,21 +101,22 @@ func TestGoldenPath_Docker(t *testing.T) {
 	if host == "" {
 		host = "host.docker.internal"
 	}
-	port := goldenFreePort(t)
+	// Containers reach /store on the workload listener, not on http_addr.
+	port, workloadPort, nbPort := goldenPorts(t)
 	base := goldenStartServer(t, fmt.Sprintf(`
 version: 4
 server:
   http_addr: ":%d"
   data_dir: ./piper-data
-  workload_token: %q
+  workload_key: %q
 runtime:
   type: docker
-  docker:
-    workload_url: "http://%s:%d"
+  workload_addr: ":%d"
+  workload_url: "http://%s:%d"
 notebook:
   notebooks_root: ./notebooks
   port_range: %d-%d
-`, port, goldenRandom(t), host, port, port+1, port+20), port)
+`, port, goldenRandom(t), workloadPort, host, workloadPort, nbPort, nbPort+19), port)
 
 	runGoldenPath(t, base, fmt.Sprintf(`apiVersion: piper/v1
 kind: Notebook
@@ -334,6 +336,7 @@ func goldenDeployK8s(t *testing.T, ns, image string) string {
 		s := string(data)
 		s = strings.ReplaceAll(s, "namespace: piper\n", "namespace: "+ns+"\n")
 		s = strings.ReplaceAll(s, "piper-server.piper.svc", "piper-server."+ns+".svc")
+		s = strings.ReplaceAll(s, "piper-workload.piper.svc", "piper-workload."+ns+".svc")
 		s = strings.ReplaceAll(s, "ghcr.io/loykin/piper:latest", image)
 		if name == "namespace.yaml" {
 			s = strings.ReplaceAll(s, "name: piper\n", "name: "+ns+"\n")
@@ -351,7 +354,8 @@ func goldenDeployK8s(t *testing.T, ns, image string) string {
 		"--from-literal=auth_signing_key="+goldenRandom(t),
 		// Same shape deploy/k8s/server-secret.example.yaml documents: base64 of 32 bytes.
 		"--from-literal=secret_encryption_key="+goldenKey(t),
-		"--from-literal=workload_token="+goldenRandom(t))
+		"--from-literal=workload_key="+goldenRandom(t),
+		"--from-literal=metrics_token="+goldenRandom(t))
 	goldenKubectl(t, "apply", "-k", dir)
 	if out, err := exec.Command("kubectl", "-n", ns, "rollout", "status", "deploy/piper-server", "--timeout=180s").CombinedOutput(); err != nil {
 		state, _ := exec.Command("kubectl", "-n", ns, "get", "pods,pvc", "-o", "wide").CombinedOutput()
@@ -489,6 +493,20 @@ func goldenFreePort(t *testing.T) int {
 	}
 	defer func() { _ = l.Close() }()
 	return l.Addr().(*net.TCPAddr).Port
+}
+
+// goldenPorts returns the control port, the workload port and the first of
+// 20 notebook ports, which start above both server ports. The OS hands out
+// free ports in sequence, so the workload port is often the control port
+// plus one; a notebook port range starting at port+1 would then cover it,
+// and a notebook container published on that port shadows the workload
+// listener for containers dialling host.docker.internal (the notebook
+// driver's free-port probe binds 127.0.0.1 only and does not see the
+// server's wildcard listener on macOS).
+func goldenPorts(t *testing.T) (port, workloadPort, notebookStart int) {
+	t.Helper()
+	port, workloadPort = goldenFreePort(t), goldenFreePort(t)
+	return port, workloadPort, max(port, workloadPort) + 1
 }
 
 func goldenRandom(t *testing.T) string {

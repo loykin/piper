@@ -94,6 +94,7 @@ func TestBaremetalDriverStartWaitTerminalCompletion(t *testing.T) {
 	}
 	task, spec := testTask("worker-1-run-1-step-a1")
 	spec.OutputDir = t.TempDir()
+	spec.InputDir = spec.OutputDir
 	handle, err := d.Start(context.Background(), task, spec)
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -130,6 +131,7 @@ func TestBaremetalDriverStartWaitInfraFailureWithoutResultFile(t *testing.T) {
 	}
 	task, spec := testTask("worker-1-run-1-step-a1")
 	spec.OutputDir = t.TempDir()
+	spec.InputDir = spec.OutputDir
 	handle, err := d.Start(context.Background(), task, spec)
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -157,6 +159,7 @@ func TestBaremetalDriverCancelDuringStartStopsJustStartedProcess(t *testing.T) {
 	}
 	task, spec := testTask("worker-1-run-1-step-a1")
 	spec.OutputDir = t.TempDir()
+	spec.InputDir = spec.OutputDir
 	handle, err := d.Start(context.Background(), task, spec)
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -180,6 +183,7 @@ func TestBaremetalDriverCancelWhileRunningUnblocksWaitAndCleansUp(t *testing.T) 
 	}
 	task, spec := testTask("worker-1-run-1-step-a1")
 	spec.OutputDir = t.TempDir()
+	spec.InputDir = spec.OutputDir
 	handle, err := d.Start(context.Background(), task, spec)
 	if err != nil {
 		t.Fatalf("Start: %v", err)

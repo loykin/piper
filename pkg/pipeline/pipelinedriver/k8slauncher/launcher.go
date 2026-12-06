@@ -154,15 +154,22 @@ func (l *Launcher) pullPolicy() corev1.PullPolicy {
 	return corev1.PullAlways
 }
 
+// StepDirs are the step container's input and output roots, each an
+// emptyDir mounted at that path (ExecSpec.InputDir/OutputDir).
+type StepDirs struct {
+	Input  string
+	Output string
+}
+
 // CreateJob creates a Job from execution inputs already resolved by a runtime Driver.
-func (l *Launcher) CreateJob(ctx context.Context, task *proto.Task, runtimeKey, image string, agentArgs, env []string) (string, error) {
+func (l *Launcher) CreateJob(ctx context.Context, task *proto.Task, runtimeKey, image string, dirs StepDirs, agentArgs, env []string) (string, error) {
 	if task == nil {
 		return "", fmt.Errorf("task is required")
 	}
 	if image == "" {
 		return "", fmt.Errorf("container image is required")
 	}
-	job, err := l.buildJob(task, image, agentArgs, env)
+	job, err := l.buildJob(task, image, dirs, agentArgs, env)
 	if err != nil {
 		return "", err
 	}
@@ -567,14 +574,14 @@ func (l *Launcher) jobLabels(task *proto.Task) map[string]string {
 	return labels
 }
 
-func (l *Launcher) buildJob(task *proto.Task, image string, agentArgs []string, extraEnv ...[]string) (*batchv1.Job, error) {
+func (l *Launcher) buildJob(task *proto.Task, image string, dirs StepDirs, agentArgs []string, extraEnv ...[]string) (*batchv1.Job, error) {
 	backoffLimit := int32(0) // piper queue manages retries
 	var ttl *int32
 	if l.cfg.TTLAfterFinished != nil && *l.cfg.TTLAfterFinished > 0 {
 		ttl = l.cfg.TTLAfterFinished
 	}
 	step := decodeTaskStep(task)
-	podTemplate, err := l.buildStepPodTemplate(step, image, agentArgs, extraEnv...)
+	podTemplate, err := l.buildStepPodTemplate(step, image, dirs, agentArgs, extraEnv...)
 	if err != nil {
 		return nil, err
 	}
@@ -692,7 +699,10 @@ func buildResourceRequirements(resources manifest.ResourceSpec) (corev1.Resource
 // It starts from step.Driver.K8s.PodTemplate (if set) so all user-defined pod
 // fields (nodeSelector, tolerations, labels, schedulerName, etc.) are preserved,
 // then overlays piper-required init container, step container, and volumes.
-func (l *Launcher) buildStepPodTemplate(step pipeline.Step, image string, agentArgs []string, extraEnv ...[]string) (corev1.PodTemplateSpec, error) {
+func (l *Launcher) buildStepPodTemplate(step pipeline.Step, image string, dirs StepDirs, agentArgs []string, extraEnv ...[]string) (corev1.PodTemplateSpec, error) {
+	if !strings.HasPrefix(dirs.Input, "/") || !strings.HasPrefix(dirs.Output, "/") {
+		return corev1.PodTemplateSpec{}, fmt.Errorf("step input and output dirs must be absolute container paths")
+	}
 	// Stage 1: start from the user-provided pod template (may be zero-value).
 	var tpl corev1.PodTemplateSpec
 	if step.Driver.K8s != nil {
@@ -727,8 +737,8 @@ func (l *Launcher) buildStepPodTemplate(step pipeline.Step, image string, agentA
 			Resources:       resources,
 			VolumeMounts: []corev1.VolumeMount{
 				{Name: "piper-tools", MountPath: "/piper-tools"},
-				{Name: "piper-outputs", MountPath: "/piper-outputs"},
-				{Name: "piper-inputs", MountPath: "/piper-inputs"},
+				{Name: "piper-outputs", MountPath: dirs.Output},
+				{Name: "piper-inputs", MountPath: dirs.Input},
 			},
 		},
 	}, tpl.Spec.Containers...)

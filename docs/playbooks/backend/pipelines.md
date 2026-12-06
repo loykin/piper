@@ -34,6 +34,17 @@
 
   Adding a variable means adding it in the code above and to this table in
   the same change.
+- **Task file and argv.** The step's `proto.Task` travels only as a file
+  (0600 under `OutputDir/work/.results` on baremetal, copied into a docker
+  container, the per-task Secret volume on k8s). Besides `project_id`, the
+  step and pipeline JSON, `env` and `source_snapshot`, it carries
+  `access`: `{storage_url, token}`, planned by `access.Planner.Step` in the
+  dispatch backend right before `Driver.Start`
+  ([storage](storage.md#configuration-and-reachability)). The agent opens
+  the store only from `task.Access` and refuses to start without it.
+  `piper agent exec` argv is only `--task-file`, `--result-file`,
+  `--input-dir` and `--output-dir` (`agent.BuildAgentExec`); no store URL
+  or token is ever on argv or in the container's env.
 - A step using `$PIPER_SCRIPT_PATH` needs `run.path` or a git source
   (`validateScriptPathUse`); the executor exports it only then. The agent
   fetches a git source, or the template snapshot named by the task's
@@ -55,12 +66,14 @@ This silently "succeeds" (exit 0, nothing written) rather than erroring, so
 it only surfaces later as a missing-file `uploadOutputs` failure — see the
 hint text `pkg/pipeline/worker/agent/runner.go`'s `uploadOutputs` adds to
 that error. `outputs[].path` itself is always relative to the step's own
-output directory (`stepOutputDir`,
-`OutputDir/work/projects/<p>/runs/<run>/<step>`, distinct per step), not the
-pipeline's `OutputDir` root or the previous step's directory. Outputs are
-uploaded to `objectkey.Artifact(p, run, step, name)` and inputs downloaded
-from it; the task's `project_id` names the project, and the agent needs a
-storage URL.
+output directory (`stepOutputDir`, `objectkey.StepWorkspace(--output-dir,
+p, run, step)`: `OutputDir/work/projects/<p>/runs/<run>/<step>` on
+baremetal, `/piper-outputs/projects/<p>/runs/<run>/<step>` in a container;
+distinct per step), not the pipeline's `OutputDir` root or the previous
+step's directory. Outputs are uploaded to
+`objectkey.Artifact(p, run, step, name)` and inputs downloaded from it; the
+task's `project_id` names the project, and the agent needs the task's
+`access`.
 
 ## Stored pipelines and templates
 

@@ -45,6 +45,7 @@ func TestK8sBackendDispatchesDirectlyAndCancels(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	backend, err := NewK8sBackend(K8sBackendConfig{
 		Context: ctx, Client: client, Namespaces: []string{"runs"}, PipelineRunnerImage: "piper:test",
+		PlanStep: testPlanStep,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -83,7 +84,7 @@ func TestK8sBackendRejectsMismatchedRuntime(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			client := fake.NewSimpleClientset()
-			backend, err := NewK8sBackend(K8sBackendConfig{Client: client, Namespaces: []string{"runs"}})
+			backend, err := NewK8sBackend(K8sBackendConfig{Client: client, Namespaces: []string{"runs"}, PlanStep: testPlanStep})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -97,7 +98,7 @@ func TestK8sBackendRejectsMismatchedRuntime(t *testing.T) {
 
 func TestK8sBackendCancellationTombstoneBlocksLateDispatch(t *testing.T) {
 	client := fake.NewSimpleClientset()
-	backend, err := NewK8sBackend(K8sBackendConfig{Client: client, Namespaces: []string{"runs"}})
+	backend, err := NewK8sBackend(K8sBackendConfig{Client: client, Namespaces: []string{"runs"}, PlanStep: testPlanStep})
 	if err != nil {
 		t.Fatal(err)
 	}

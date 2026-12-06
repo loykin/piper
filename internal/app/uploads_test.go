@@ -182,7 +182,6 @@ type recordingServiceDriver struct {
 	stops   int
 }
 
-func (d *recordingServiceDriver) ModelTarget() serving.ModelTarget { return serving.ModelTargetLocal }
 func (d *recordingServiceDriver) Deploy(_ context.Context, spec serving.ModelService, model serving.ResolvedModel, yaml string) (*serving.Service, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -244,11 +243,11 @@ func TestServiceFromUploadRestartAfterUploadDelete(t *testing.T) {
 		t.Fatalf("deploy = %d %s", rec.Code, rec.Body.String())
 	}
 	model := driver.deploys[0]
-	if model.RunID != "" || !strings.HasPrefix(model.Key, "projects/"+projectID+"/uploads/") {
+	if model.RunID != "" || model.Fetch != nil || !strings.Contains(filepath.ToSlash(model.HostDir), "/projects/"+projectID+"/uploads/") {
 		t.Fatalf("resolved model = %+v", model)
 	}
-	if data, err := os.ReadFile(filepath.Join(model.LocalPath, "weights", "w.bin")); err != nil || string(data) != "weights" {
-		t.Fatalf("model folder %s: %q, %v", model.LocalPath, data, err)
+	if data, err := os.ReadFile(filepath.Join(model.HostDir, "weights", "w.bin")); err != nil || string(data) != "weights" {
+		t.Fatalf("model folder %s: %q, %v", model.HostDir, data, err)
 	}
 	svc, err := p.repos.Serving.Get(context.Background(), projectID, "predictor")
 	if err != nil || svc == nil || svc.Artifact != "upload:resnet50" {

@@ -8,7 +8,8 @@
 #     type: k8s
 #     namespaces: [piper]
 #     in_cluster: true
-#     workload_url: http://piper-server.piper.svc.cluster.local:8080
+#     workload_addr: ":8081"
+#     workload_url: http://piper-workload.piper.svc.cluster.local:8081
 #
 # Run:
 #   piper server --config piper.yaml

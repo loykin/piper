@@ -71,7 +71,8 @@ func TestDockerDriverAppliesStepResources(t *testing.T) {
 	}, pipelinedriver.ExecSpec{
 		RuntimeKey: "worker-1-run-1-train-a1",
 		Image:      "python:3.11",
-		OutputDir:  t.TempDir(),
+		InputDir:   "/piper-inputs",
+		OutputDir:  "/piper-outputs",
 	})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -118,7 +119,8 @@ func TestDockerDriverWaitErrorCleansRuntimeState(t *testing.T) {
 	}, pipelinedriver.ExecSpec{
 		RuntimeKey: "worker-1-run-1-train-a1",
 		Image:      "python:3.11",
-		OutputDir:  t.TempDir(),
+		InputDir:   "/piper-inputs",
+		OutputDir:  "/piper-outputs",
 	})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -148,7 +150,7 @@ func TestDockerDriverStartPullsMissingImage(t *testing.T) {
 	d := NewWithClient(Config{RuntimeID: "worker-1"}, cli)
 	if _, err := d.Start(context.Background(), &proto.Task{
 		ID: "run-1:train", RunID: "run-1", StepName: "train", Attempt: 1,
-	}, pipelinedriver.ExecSpec{RuntimeKey: "worker-1-run-1-train-a1", Image: "python:3.11", OutputDir: t.TempDir()}); err != nil {
+	}, pipelinedriver.ExecSpec{RuntimeKey: "worker-1-run-1-train-a1", Image: "python:3.11", InputDir: "/piper-inputs", OutputDir: "/piper-outputs"}); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
 	if got := cli.images.PulledImages(); len(got) != 1 || got[0] != "python:3.11" {
@@ -258,7 +260,8 @@ func TestDockerDriverStartWaitSucceedsAndCleansUpContainer(t *testing.T) {
 	}, pipelinedriver.ExecSpec{
 		RuntimeKey: "worker-1-run-1-train-a1",
 		Image:      "python:3.11",
-		OutputDir:  t.TempDir(),
+		InputDir:   "/piper-inputs",
+		OutputDir:  "/piper-outputs",
 	})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -306,7 +309,8 @@ func TestDockerDriverStartCopiesTaskFileIntoContainer(t *testing.T) {
 	if _, err := d.Start(context.Background(), task, pipelinedriver.ExecSpec{
 		RuntimeKey: "worker-1-run-1-train-a1",
 		Image:      "python:3.11",
-		OutputDir:  t.TempDir(),
+		InputDir:   "/piper-inputs",
+		OutputDir:  "/piper-outputs",
 	}); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -340,7 +344,7 @@ func TestDockerDriverWaitWithoutResultFileIsInfraFailure(t *testing.T) {
 	d := NewWithClient(Config{RuntimeID: "worker-1"}, cli)
 	handle, err := d.Start(context.Background(), &proto.Task{
 		ID: "run-1:train", RunID: "run-1", StepName: "train", Attempt: 1,
-	}, pipelinedriver.ExecSpec{RuntimeKey: "worker-1-run-1-train-a1", Image: "python:3.11"})
+	}, pipelinedriver.ExecSpec{RuntimeKey: "worker-1-run-1-train-a1", Image: "python:3.11", InputDir: "/piper-inputs", OutputDir: "/piper-outputs"})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}

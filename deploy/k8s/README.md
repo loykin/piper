@@ -21,15 +21,16 @@ Open <http://localhost:8080>. The first browser visit guides you through creatin
 the initial administrator.
 
 The installer creates `piper-server-secrets` once and reuses it on later runs.
-It contains the authentication signing key, credential-encryption key, and the
-`workload_token` shared secret that guards Piper's built-in `/store` HTTP
-endpoint (used when Kubernetes pods fetch or write artifacts through Piper's
-own file-backed artifact store rather than an external S3-compatible one).
+It contains the authentication signing key, the credential-encryption key, the
+`workload_key` that signs the per-project tokens pods present to Piper's
+`/store` endpoint (every pipeline Job reaches the artifact store through it,
+whatever the backend), and the `metrics_token` that `/metrics` accepts as a
+bearer token. Rotating `workload_key` invalidates every project token.
 Back up that Secret and the `piper-server-data` PVC together. Losing or rotating
 the authentication key invalidates sessions; losing the encryption key makes
 stored credentials unreadable.
 
-To manage secrets yourself, create `piper-server-secrets` with the three keys shown
+To manage secrets yourself, create `piper-server-secrets` with the four keys shown
 in `server-secret.example.yaml`, then run:
 
 ```bash
@@ -40,8 +41,13 @@ The base deployment uses Piper's built-in file artifact store. For shared
 production workloads, configure an S3-compatible store using
 `storage-secret.example.yaml`, or deploy the optional `seaweedfs.yaml`.
 
-The included Service is cluster-internal. Expose it through your ingress or load
-balancer with TLS in production. SQLite and the included PVC intentionally use
+The server runs two listeners. `piper-server` (port 8080, `server.http_addr`)
+serves the UI and API. `piper-workload` (port 8081, `runtime.workload_addr`)
+serves only `/store`, `/metrics` and `/health`; `runtime.workload_url` points
+pods at it, so the address a workload is given carries no `/api`. Prometheus
+scrapes `/metrics` on either port with `metrics_token`. Both Services are
+cluster-internal. Expose only `piper-server` through your ingress or load
+balancer, with TLS in production; keep `piper-workload` internal. SQLite and the included PVC intentionally use
 one server replica; use PostgreSQL and an appropriate availability design before
 scaling the control plane.
 

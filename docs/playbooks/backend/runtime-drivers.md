@@ -28,6 +28,23 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   Kubernetes cluster scheduler) — `runtime.docker.concurrency` /
   `runtime.baremetal.concurrency` (default 4) is a required admission gate in
   `internal/directruntime.Runtime`, not an optional tuning knob.
+- A pipeline driver gets everything about storage from its caller: the
+  input/output roots in `ExecSpec.InputDir`/`OutputDir` (planned by
+  `access.Planner.Step`; docker and k8s create or mount exactly those
+  container paths, baremetal uses the host paths) and the store access in
+  `task.Access`, which it delivers only inside the task file. A driver never
+  puts store access on argv or in env and never derives a store URL itself
+  ([storage](storage.md#configuration-and-reachability)). The store URL in
+  `Access` is `runtime.workload_url` + `/store`, which reaches the
+  installation's workload listener (`runtime.workload_addr`), never the
+  control listener (`server.http_addr`).
+- A serving driver gets its model the same way: `ResolvedModel.ModelPlan`
+  from `access.Planner.Model` — a host folder (`HostDir`) for baremetal and
+  docker (docker mounts it read-only at `/piper/model`), a `/store` fetch
+  (`Fetch`) for k8s, delivered as the `access.json` file of a `piper-*`
+  Secret mounted only into the `artifact-download` init container. A
+  serving driver never chooses a model path, downloads, or holds store
+  configuration itself ([serving](serving.md)).
 - `placement` has only a `runtime` field (`pkg/manifest.PlacementSpec`), so
   `placement.worker`, `placement.label` and any other unknown key are rejected
   by strict decoding (`manifest.DecodeStrict`, see [manifests](manifests.md)).

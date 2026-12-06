@@ -37,7 +37,8 @@ log:
 #     manage_retention: true
 
 server:
-  # HTTP API and UI.
+  # Control listener: HTTP API and UI only (no /store). Home mode only;
+  # member mode rejects this key.
   http_addr: ":8080"
 
   # Persistent database, artifacts, and generated keys.
@@ -49,10 +50,13 @@ server:
   # auth_signing_key: ""
   # secret_encryption_key: ""
 
-  # Optional shared secret required on the built-in /store HTTP endpoint —
-  # relevant when runtime.workload_url points K8s pods or Docker containers
-  # back at Piper's own file-based artifact store.
-  # workload_token: ""
+  # workload_key signs the per-project tokens docker containers and k8s pods
+  # present to /store; metrics_token is the only bearer token /metrics
+  # accepts (on both listeners; no session is accepted there).
+  # Omit both to generate them into .server-secrets.yaml (in every mode).
+  # Rotating workload_key invalidates every project token.
+  # workload_key: ""
+  # metrics_token: ""
 
   # Enable when Piper terminates TLS itself. When TLS terminates at an ingress
   # or reverse proxy, leave this disabled.
@@ -83,6 +87,10 @@ server:
 # execution directly, in-process. Pick exactly one.
 runtime:
   type: baremetal
+  # Workload listener: only /store (docker and k8s), /metrics and /health.
+  # Every execution plane serves it, the Home process and a Member alike.
+  # runtime.workload_url must reach it. Must differ from server.http_addr.
+  workload_addr: ":8081"
   baremetal:
     meta_dir: ./piper-data/pipeline-meta
     concurrency: 4
@@ -90,13 +98,15 @@ runtime:
 # Docker alternative — containers run directly on the Piper host.
 # runtime:
 #   type: docker
+#   workload_addr: ":8081"
+#   # Required: containers reach the artifact store (any backend) through
+#   # /store on the workload listener (workload_addr) at this URL.
+#   # host.docker.internal resolves on Docker Desktop; on a Linux Docker host
+#   # use the bridge gateway instead, e.g. http://172.17.0.1:8081.
+#   workload_url: http://host.docker.internal:8081
 #   docker:
 #     network: bridge
 #     concurrency: 4
-#     # Required with the built-in file store; containers use this private URL.
-#     # host.docker.internal resolves on Docker Desktop; on a Linux Docker host
-#     # use the bridge gateway instead, e.g. http://172.17.0.1:8080.
-#     workload_url: http://host.docker.internal:8080
 
 # Kubernetes alternative — Pipeline runs as Jobs, Notebook as
 # StatefulSets, Serving as Deployments, all in the configured namespaces.
@@ -105,8 +115,11 @@ runtime:
 #   namespaces: [piper]
 #   kubeconfig: "" # required only outside the cluster
 #   in_cluster: true
-#   # Required with the built-in file store; pods use this private URL.
-#   workload_url: http://piper-server.piper.svc.cluster.local:8080
+#   workload_addr: ":8081"
+#   # Required: pods reach the artifact store (any backend) through /store
+#   # on the workload listener at this private URL (a Service exposing only
+#   # workload_addr, as deploy/k8s's piper-workload does).
+#   workload_url: http://piper-workload.piper.svc.cluster.local:8081
 #   pipeline_runner:
 #     image: ghcr.io/loykin/piper:latest
 #     image_pull_policy: IfNotPresent
@@ -115,6 +128,9 @@ runtime:
 # baremetal (K8s notebooks use a PVC and a fixed in-pod port instead).
 notebook:
   notebooks_root: ./notebooks
+  # Host ports notebooks are published on. A port is used only when nothing
+  # listens on it on any interface. The range must not contain the
+  # server.http_addr or runtime.workload_addr port (validated).
   port_range: 8888-9900
 
 # Jupyter execution policy and resource bounds for code AI clients run through
@@ -169,8 +185,12 @@ mcp:
 #   members:
 #     member-gpu: "replace-with-a-distinct-secret"
 #
-# Member example — exposes no HTTP/UI and dials Home outbound. Use https in
-# production when the Home tunnel is configured with server.tls.
+# Member example — dials Home outbound and exposes no user API or UI, so it
+# rejects server.http_addr. Its only inbound HTTP is the workload listener on
+# runtime.workload_addr (with server.tls): /store for its own docker/k8s
+# workloads at its own runtime.workload_url, /metrics (server.metrics_token
+# only) and /health.
+# Use https in production when the Home tunnel is configured with server.tls.
 # deployment:
 #   mode: member
 #   member_id: member-gpu

@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/loykin/piper/internal/access"
 	"github.com/loykin/piper/internal/proto"
 	pdriver "github.com/loykin/piper/pkg/pipeline/pipelinedriver"
 )
@@ -42,6 +43,15 @@ func (d *fakeDirectDriver) Stop(ctx context.Context, handle pdriver.Handle, _ ti
 
 func (d *fakeDirectDriver) Recover(context.Context) ([]pdriver.Handle, error) {
 	return nil, nil
+}
+
+// testPlanStep stands in for access.Planner.Step.
+func testPlanStep(_ context.Context, projectID string) (access.StepPlan, error) {
+	return access.StepPlan{
+		Access:    access.Access{StorageURL: "http://piper:8080/store", Token: "ppt1." + projectID + ".mac"},
+		InputDir:  access.ContainerInputDir,
+		OutputDir: access.ContainerOutputDir,
+	}, nil
 }
 
 func waitUntilTrue(timeout time.Duration, cond func() bool) bool {

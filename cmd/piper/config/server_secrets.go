@@ -21,7 +21,8 @@ type serverSecrets struct {
 	Version             int    `yaml:"version"`
 	AuthSigningKey      string `yaml:"auth_signing_key,omitempty"`
 	SecretEncryptionKey string `yaml:"secret_encryption_key,omitempty"`
-	WorkloadToken       string `yaml:"workload_token,omitempty"`
+	WorkloadKey         string `yaml:"workload_key,omitempty"`
+	MetricsToken        string `yaml:"metrics_token,omitempty"`
 }
 
 // ServerSecretsResult describes how server secrets were resolved without
@@ -33,17 +34,18 @@ type ServerSecretsResult struct {
 
 // EnsureServerSecrets fills missing production server keys from a persistent,
 // owner-readable file in server.data_dir. Explicit config and environment
-// values always win. Insecure development modes intentionally skip generation.
+// values always win. Insecure development modes skip generating the auth
+// signing key and the secret encryption key.
 //
-// The workload token follows the auth signing key: an authenticated server
-// must not leave its built-in /store open to anyone who can reach it, so it
-// gets a generated token unless one is configured. Trusted mode keeps an empty
-// token (no /store authentication), matching its unauthenticated API.
+// The workload key (the HMAC key of project tokens) and the metrics token are
+// always generated when not configured, in trusted and member mode too:
+// workload isolation and metrics scraping do not depend on user auth.
 func EnsureServerSecrets(cfg *RootConfig) (ServerSecretsResult, error) {
 	needAuth := cfg.Server.AuthSigningKey == "" && !cfg.Server.AllowInsecureTrustedMode
 	needEncryption := cfg.Server.SecretEncryptionKey == "" && !cfg.Server.AllowInsecureDevKey
-	needWorkload := cfg.Server.WorkloadToken == "" && !cfg.Server.AllowInsecureTrustedMode
-	if !needAuth && !needEncryption && !needWorkload {
+	needWorkload := cfg.Server.WorkloadKey == ""
+	needMetrics := cfg.Server.MetricsToken == ""
+	if !needAuth && !needEncryption && !needWorkload && !needMetrics {
 		return ServerSecretsResult{}, nil
 	}
 
@@ -84,14 +86,24 @@ func EnsureServerSecrets(cfg *RootConfig) (ServerSecretsResult, error) {
 		cfg.Server.SecretEncryptionKey = secrets.SecretEncryptionKey
 	}
 	if needWorkload {
-		if secrets.WorkloadToken == "" {
-			secrets.WorkloadToken, err = randomServerKey()
+		if secrets.WorkloadKey == "" {
+			secrets.WorkloadKey, err = randomServerKey()
 			if err != nil {
-				return result, fmt.Errorf("config: generate workload token: %w", err)
+				return result, fmt.Errorf("config: generate workload key: %w", err)
 			}
 			changed = true
 		}
-		cfg.Server.WorkloadToken = secrets.WorkloadToken
+		cfg.Server.WorkloadKey = secrets.WorkloadKey
+	}
+	if needMetrics {
+		if secrets.MetricsToken == "" {
+			secrets.MetricsToken, err = randomServerKey()
+			if err != nil {
+				return result, fmt.Errorf("config: generate metrics token: %w", err)
+			}
+			changed = true
+		}
+		cfg.Server.MetricsToken = secrets.MetricsToken
 	}
 
 	if changed {

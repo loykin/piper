@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/loykin/piper/internal/access"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/pkg/manifest"
 	"github.com/loykin/piper/pkg/pipeline"
@@ -20,7 +22,13 @@ import (
 func TestPipelineDispatchCreatesJob(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	a := New(Config{
-		Store: StoreConfig{},
+		PlanStep: func(_ context.Context, projectID string) (access.StepPlan, error) {
+			return access.StepPlan{
+				Access:    access.Access{StorageURL: "http://piper:8080/store", Token: "ppt1." + projectID + ".mac"},
+				InputDir:  access.ContainerInputDir,
+				OutputDir: access.ContainerOutputDir,
+			}, nil
+		},
 		K8s: K8sConfig{
 			Client:     client,
 			Namespaces: []string{"runs", "run-placement"},
@@ -42,11 +50,12 @@ func TestPipelineDispatchCreatesJob(t *testing.T) {
 	pipelineJSON, _ := json.Marshal(pl)
 
 	if err := a.dispatchPipeline(context.Background(), &proto.Task{
-		ID:       "run-1:train",
-		RunID:    "run-1",
-		StepName: "train",
-		Step:     stepJSON,
-		Pipeline: pipelineJSON,
+		ProjectID: "proj-a",
+		ID:        "run-1:train",
+		RunID:     "run-1",
+		StepName:  "train",
+		Step:      stepJSON,
+		Pipeline:  pipelineJSON,
 	}); err != nil {
 		t.Fatalf("dispatchPipeline returned error: %v", err)
 	}
@@ -59,6 +68,30 @@ func TestPipelineDispatchCreatesJob(t *testing.T) {
 	}
 	if jobs.Items[0].Spec.Template.Spec.InitContainers[0].Image != "piper:test" {
 		t.Fatalf("agent image = %q", jobs.Items[0].Spec.Template.Spec.InitContainers[0].Image)
+	}
+	// The planned access rides only in the per-task Secret, never on argv.
+	for _, arg := range jobs.Items[0].Spec.Template.Spec.Containers[0].Args {
+		if strings.Contains(arg, "ppt1.") || strings.Contains(arg, "/store") {
+			t.Fatalf("job args carry store access: %v", jobs.Items[0].Spec.Template.Spec.Containers[0].Args)
+		}
+	}
+	secrets, err := client.CoreV1().Secrets("run-placement").List(context.Background(), metav1.ListOptions{})
+	if err != nil || len(secrets.Items) != 1 {
+		t.Fatalf("task secrets = %v, %v", secrets, err)
+	}
+	var stored proto.Task
+	for _, data := range secrets.Items[0].Data {
+		if err := json.Unmarshal(data, &stored); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, data := range secrets.Items[0].StringData {
+		if err := json.Unmarshal([]byte(data), &stored); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if stored.Access.Token != "ppt1.proj-a.mac" || stored.Access.StorageURL != "http://piper:8080/store" {
+		t.Fatalf("task file access = %+v", stored.Access)
 	}
 }
 

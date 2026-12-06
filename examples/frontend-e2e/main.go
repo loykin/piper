@@ -41,7 +41,8 @@ func main() {
 		os.Exit(runAgentExec(os.Args[3:]))
 	}
 
-	addr := flag.String("addr", "127.0.0.1:18080", "HTTP listen address")
+	addr := flag.String("addr", "127.0.0.1:18080", "HTTP listen address (UI and /api)")
+	workloadAddr := flag.String("workload-addr", "127.0.0.1:18081", "workload listener address (/metrics, /health)")
 	flag.Parse()
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -95,8 +96,9 @@ func main() {
 		Storage:   piper.StorageConfig{URL: s3URL},
 		Server:    piper.ServerConfig{AllowInsecureDevKey: true},
 		Runtime: piper.RuntimeConfig{
-			Type:      piper.RuntimeBaremetal,
-			Baremetal: piper.BaremetalRuntimeConfig{MetaDir: filepath.Join(tmpDir, "worker-meta"), Concurrency: 4},
+			Type:         piper.RuntimeBaremetal,
+			WorkloadAddr: *workloadAddr,
+			Baremetal:    piper.BaremetalRuntimeConfig{MetaDir: filepath.Join(tmpDir, "worker-meta"), Concurrency: 4},
 		},
 	})
 	if err != nil {
@@ -259,19 +261,15 @@ func waitHTTP(ctx context.Context, url string) error {
 
 func runAgentExec(args []string) int {
 	var (
-		taskFile     string
-		storageToken string
-		outputDir    string
-		inputDir     string
-		storageURL   string
-		resultFile   string
+		taskFile   string
+		outputDir  string
+		inputDir   string
+		resultFile string
 	)
 	fs := flag.NewFlagSet("agent exec", flag.ContinueOnError)
 	fs.StringVar(&taskFile, "task-file", "", "")
-	fs.StringVar(&storageToken, "storage-token", "", "")
-	fs.StringVar(&outputDir, "output-dir", "./piper-outputs", "")
+	fs.StringVar(&outputDir, "output-dir", "", "")
 	fs.StringVar(&inputDir, "input-dir", "", "")
-	fs.StringVar(&storageURL, "storage-url", "", "")
 	fs.StringVar(&resultFile, "result-file", "", "")
 	if err := fs.Parse(args); err != nil {
 		_, _ = fmt.Fprintf(os.Stderr, "agent exec parse flags: %v\n", err)
@@ -288,10 +286,9 @@ func runAgentExec(args []string) int {
 		return 1
 	}
 	runner, err := agent.New(agent.Config{
-		StorageToken: storageToken,
-		OutputDir:    outputDir,
-		InputDir:     inputDir,
-		StorageURL:   storageURL,
+		Access:    task.Access,
+		OutputDir: outputDir,
+		InputDir:  inputDir,
 	})
 	if err != nil {
 		_, _ = fmt.Fprintf(os.Stderr, "agent exec runner init: %v\n", err)

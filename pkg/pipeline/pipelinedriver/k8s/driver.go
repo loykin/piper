@@ -92,18 +92,16 @@ func (d *Driver) Start(ctx context.Context, task *proto.Task, spec pipelinedrive
 		return pipelinedriver.Handle{}, fmt.Errorf("k8s driver: spec.Namespace is required")
 	}
 	agentArgs, err := agent.BuildAgentExec(agent.AgentExecConfig{
-		StorageToken: spec.StorageToken,
-		StorageURL:   spec.StorageURL,
-		OutputDir:    pipelinedriver.ContainerOutputDir,
-		InputDir:     pipelinedriver.ContainerInputDir,
-		TaskFile:     "/piper-task/task.json",
-		ResultFile:   "/dev/termination-log",
+		OutputDir:  spec.OutputDir,
+		InputDir:   spec.InputDir,
+		TaskFile:   "/piper-task/task.json",
+		ResultFile: "/dev/termination-log",
 	})
 	if err != nil {
 		return pipelinedriver.Handle{}, fmt.Errorf("k8s driver: build agent args: %w", err)
 	}
 	launcher := d.launcher(namespace)
-	runtimeKey, err := launcher.CreateJob(ctx, task, spec.RuntimeKey, image, agentArgs, nil)
+	runtimeKey, err := launcher.CreateJob(ctx, task, spec.RuntimeKey, image, k8slauncher.StepDirs{Input: spec.InputDir, Output: spec.OutputDir}, agentArgs, nil)
 	if err != nil {
 		return pipelinedriver.Handle{}, fmt.Errorf("k8s dispatch: %w", err)
 	}

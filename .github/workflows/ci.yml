@@ -362,7 +362,8 @@ jobs:
           kubectl -n piper create secret generic piper-server-secrets \
             --from-literal=auth_signing_key=test-auth-signing-key \
             --from-literal=secret_encryption_key=pbkdf2:test-secret-encryption-key \
-            --from-literal=workload_token=test-workload-token
+            --from-literal=workload_key=test-workload-key \
+            --from-literal=metrics_token=test-metrics-token
           kubectl apply -k deploy/k8s
           kubectl -n piper set image deployment/piper-server piper=piper/piper:e2e
           kubectl -n piper rollout status deployment/piper-server --timeout=120s
@@ -375,7 +376,7 @@ jobs:
           PIPER_K8S_E2E_NOTEBOOK_IMAGE=jupyter/minimal-notebook:latest \
             go test -tags=k8s_e2e -v -timeout=60m -run 'TestK8sE2E' ./test/e2e
 
-      # deploy/k8s as shipped (auth, built-in store, workload_token) with a
+      # deploy/k8s as shipped (auth, built-in store, workload_key) with a
       # non-root jupyter step image — the conditions the k8s_e2e suite above
       # does not cover.
       - name: Run k8s golden path e2e

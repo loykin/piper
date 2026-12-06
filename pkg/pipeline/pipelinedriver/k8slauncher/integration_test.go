@@ -74,6 +74,7 @@ func TestIntegration_SimpleJob(t *testing.T) {
 	job, err := l.buildJob(
 		&proto.Task{RunID: runID, StepName: "hello"},
 		"registry:2",
+		StepDirs{Input: "/piper-inputs", Output: "/piper-outputs"},
 		nil,
 	)
 	if err != nil {
@@ -151,7 +152,7 @@ func TestIntegration_DispatchJob(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build agent args: %v", err)
 	}
-	if _, err := l.CreateJob(ctx, task, "", "alpine:3.20", args, nil); err != nil {
+	if _, err := l.CreateJob(ctx, task, "", "alpine:3.20", StepDirs{Input: "/piper-inputs", Output: "/piper-outputs"}, args, nil); err != nil {
 		t.Fatalf("CreateJob failed: %v", err)
 	}
 	jobID := jobName(task)

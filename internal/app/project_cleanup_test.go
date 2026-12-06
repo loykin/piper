@@ -276,7 +276,6 @@ func (r *cleanupTestServiceRepo) PurgeHistoryBefore(context.Context, time.Time) 
 
 type cleanupTestServiceDriver struct{}
 
-func (d *cleanupTestServiceDriver) ModelTarget() serving.ModelTarget { return serving.ModelTargetLocal }
 func (d *cleanupTestServiceDriver) Deploy(context.Context, serving.ModelService, serving.ResolvedModel, string) (*serving.Service, error) {
 	return nil, errors.New("not implemented")
 }

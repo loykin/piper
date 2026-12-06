@@ -41,10 +41,14 @@
   `failDeploy`/`exitAs` override so a health-check failure reports `failed`
   (not the runtime's raw exit status) once the stopped process/container's
   own exit callback eventually fires.
-  `localdriver.Driver.ModelTarget()` returns `serving.ModelTargetLocal`, so
-  `deployService` (`service_api.go`) resolves the source with
-  `artifact.Resolver` and passes `ResolvedModel.LocalPath` (the `LocalStore`
-  root or a staging copy under `OutputDir/cache/`) *before* `Deploy` is called.
+  `deployService` (`service_api.go`, `resolveServiceModel`) resolves the
+  source with `artifact.Resolver` (which folder) and plans it with
+  `access.Planner.Model` (how this runtime gets it) *before* `Deploy` is
+  called; the driver gets `ResolvedModel{RunID, ModelPlan}`. For
+  baremetal and docker `ModelPlan.HostDir` is the folder under the
+  `LocalStore` root or a staged copy under `OutputDir/cache/`
+  ([storage](storage.md#model-folders-for-serving)); drivers never choose
+  or download a model location themselves.
   `deployService` calls `serving.Manager.Validate` *before* resolving the
   model, and a source that does not exist (`serving.ErrModelNotFound`) is a
   400 before anything is stopped or replaced; keep that order. Direct-mode
@@ -60,19 +64,21 @@
   directly against `kubernetes.Interface` (Deployment + Service), the same
   separate-package split as notebook's for the same reason (K8s serving needs
   a Deployment/Service lifecycle the shared low-level `servingdriver.Driver`
-  interface doesn't model). Unlike docker/baremetal serving direct-runtime
-  (`ModelTargetLocal`, model pre-resolved to a local path before
-  `Deploy` runs), a K8s pod cannot reach Piper's local filesystem — this
-  driver returns `serving.ModelTargetRemote` and always delivers the model
-  (artifact or upload, `ResolvedModel.Key`) via an artifact Secret
-  (`storage-url`/`storage-token`/`artifact-key`) plus an `artifact-download`
-  init container (`/piper internal artifact-download`, reusing
-  `cfg.Runtime.K8s.PipelineRunnerImage` as the fetcher image, the same
-  binary Pipeline's K8s runtime uses for runner pods) that populates an
-  `EmptyDir` volume mounted into the serving container.
-  Because Piper's own storage URL/token are resolved in `app.New` after the
-  driver is constructed, the driver exposes a `WithStorage(url, token
-  string)` setter called once resolution completes.
+  interface doesn't model). A K8s pod cannot reach Piper's local
+  filesystem, so the planner gives this driver `ModelPlan.Fetch`
+  (`<runtime.workload_url>/store`, the project token, the key) and the
+  driver always delivers the model (artifact or upload) through an
+  `artifact-download` init container (`/piper internal artifact-download
+  --access-file /piper-access/access.json --prefix <key> --destination
+  /piper-artifact`, reusing `cfg.Runtime.K8s.PipelineRunnerImage` as the
+  fetcher image, the same binary Pipeline's K8s runtime uses for runner
+  pods) that populates an `EmptyDir` volume mounted read-only into the
+  serving container. The access travels in one Secret per service,
+  `piper-svc-<16 hex of sha256(project, name)>-access`, whose only key
+  `access.json` (a JSON `proto.Access`) is a 0444 file volume mounted into
+  the init container alone: never env, never on the serving container,
+  and never the store's own URL or credentials, whatever the backend. Stop
+  deletes it with the Deployment and Service.
   `Endpoint` is a plain `http://<name>.<ns>.svc.cluster.local:<port>` URL;
   `pkg/serving/proxy.go` reverse-proxies directly to whatever URL is stored.
   Same constraint the docker/baremetal serving driver has — `Deploy` returns

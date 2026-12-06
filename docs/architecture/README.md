@@ -85,7 +85,7 @@ One line each; detail, owned state and code paths are in
 - [notebooks](components.md#notebooks): servers, volumes, history, MCP executions.
 - [serving](components.md#serving): model services and their history.
 - [viewers](components.md#viewers): TensorBoard/HTML viewers over artifacts.
-- [storage](components.md#storage): one artifact store, built-in `/store`.
+- [storage](components.md#storage): one artifact store; `internal/access` plans workload access and serves the project-scoped `/store`.
 - [logs-metrics](components.md#logs-metrics): step logs and metrics backends.
 - [retention-deletion](components.md#retention-deletion): TTL jobs, project-delete finalizer.
 - [alerting](components.md#alerting), [integrations](components.md#integrations)

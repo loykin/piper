@@ -2,6 +2,7 @@ package k8sdriver
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/pkg/manifest"
 	"github.com/loykin/piper/pkg/serving"
 	"github.com/loykin/piper/pkg/serving/servingdriver"
@@ -38,8 +40,16 @@ func newTestDriver(t *testing.T, client kubernetes.Interface, observeInterval ti
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	d.WithStorage("s3://bucket", "storage-token-value")
 	return d, reports
+}
+
+// fetchModel is the plan access.Planner.Model gives k8s: the fetch goes
+// through the installation's /store with the project token.
+func fetchModel(runID, key string) serving.ResolvedModel {
+	return serving.ResolvedModel{RunID: runID, ModelPlan: serving.ModelPlan{Fetch: &serving.ModelFetch{
+		Access: proto.Access{StorageURL: "http://piper.piper.svc:8080/store", Token: "ppt1.proj.mac"},
+		Key:    key,
+	}}}
 }
 
 func testSpec(projectID, name string) serving.ModelService {
@@ -96,7 +106,7 @@ func TestDeployCreatesDeploymentAndService(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	d, _ := newTestDriver(t, client, time.Second)
 
-	art := serving.ResolvedModel{Key: "projects/proj/uploads/u1/"}
+	art := fetchModel("", "projects/proj/uploads/u1/")
 	svc, err := d.Deploy(context.Background(), testSpec("proj", "svc"), art, "yaml-body")
 	if err != nil {
 		t.Fatalf("Deploy: %v", err)
@@ -126,11 +136,14 @@ func TestDeployCreatesDeploymentAndService(t *testing.T) {
 	}
 }
 
-func TestDeployWithStoredArtifactCreatesSecretAndInitContainer(t *testing.T) {
+// The model is fetched by the init container through /store with the
+// project token (whatever the store backend): the access Secret is a file
+// volume on the init container only, never env and never on the serving
+// container.
+func TestDeployFetchesThroughStoreWithAccessSecretOnInitOnly(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	d, _ := newTestDriver(t, client, time.Second)
-	art := serving.ResolvedModel{RunID: "run-1", Key: "run-1/step/model"}
-	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc"), art, ""); err != nil {
+	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc"), fetchModel("run-1", "projects/proj/runs/run-1/fit/model"), ""); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 
@@ -139,45 +152,72 @@ func TestDeployWithStoredArtifactCreatesSecretAndInitContainer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get deployment: %v", err)
 	}
-	if len(dep.Spec.Template.Spec.InitContainers) != 1 {
-		t.Fatalf("expected an artifact-download init container, got %d", len(dep.Spec.Template.Spec.InitContainers))
+	pod := dep.Spec.Template.Spec
+	if len(pod.InitContainers) != 1 {
+		t.Fatalf("expected an artifact-download init container, got %d", len(pod.InitContainers))
 	}
-	if dep.Spec.Template.Spec.InitContainers[0].Image != "piper:test" {
-		t.Fatalf("init container image = %q, want piper:test", dep.Spec.Template.Spec.InitContainers[0].Image)
+	init := pod.InitContainers[0]
+	if init.Image != "piper:test" {
+		t.Fatalf("init container image = %q, want piper:test", init.Image)
 	}
-	init := dep.Spec.Template.Spec.InitContainers[0]
-	if len(init.VolumeMounts) != 1 || init.VolumeMounts[0].MountPath != artifactDownloadDir {
-		t.Fatalf("init container model mount = %+v, want %q", init.VolumeMounts, artifactDownloadDir)
+	wantArgs := []string{"internal", "artifact-download", "--access-file", "/piper-access/access.json", "--prefix", "projects/proj/runs/run-1/fit/model", "--destination", artifactDownloadDir}
+	if strings.Join(init.Args, " ") != strings.Join(wantArgs, " ") {
+		t.Fatalf("init args = %q, want %q", init.Args, wantArgs)
+	}
+	if len(init.Env) != 0 || len(init.EnvFrom) != 0 {
+		t.Fatalf("init container env = %+v / %+v, want none", init.Env, init.EnvFrom)
 	}
 	if artifactDownloadDir == "/piper" || strings.HasPrefix(artifactDownloadDir, "/piper/") {
 		t.Fatalf("artifact download mount %q collides with the /piper executable", artifactDownloadDir)
 	}
-	foundDest := false
-	for _, env := range init.Env {
-		if env.Name == "PIPER_ARTIFACT_DEST" {
-			foundDest = true
-			if env.Value != artifactDownloadDir {
-				t.Fatalf("PIPER_ARTIFACT_DEST = %q, want %q", env.Value, artifactDownloadDir)
-			}
-		}
+	mounts := map[string]string{}
+	for _, m := range init.VolumeMounts {
+		mounts[m.Name] = m.MountPath
 	}
-	if !foundDest {
-		t.Fatal("PIPER_ARTIFACT_DEST is missing")
-	}
-	servingContainer := dep.Spec.Template.Spec.Containers[0]
-	if len(servingContainer.VolumeMounts) != 1 || servingContainer.VolumeMounts[0].MountPath != servingdriver.ContainerModelDir {
-		t.Fatalf("serving container model mount = %+v, want %s", servingContainer.VolumeMounts, servingdriver.ContainerModelDir)
+	if mounts["model"] != artifactDownloadDir || mounts["piper-access"] != "/piper-access" || len(mounts) != 2 {
+		t.Fatalf("init container mounts = %+v", init.VolumeMounts)
 	}
 
-	secret, err := client.CoreV1().Secrets("svc-ns").Get(context.Background(), name+"-artifact", metav1.GetOptions{})
+	secretName := accessSecretName("proj", "svc")
+	if !strings.HasPrefix(secretName, "piper-svc-") || !strings.HasSuffix(secretName, "-access") {
+		t.Fatalf("access secret name = %q", secretName)
+	}
+	var secretVolume string
+	for _, v := range pod.Volumes {
+		if v.Secret != nil {
+			if v.Secret.SecretName != secretName {
+				t.Fatalf("secret volume %q names %q, want %q", v.Name, v.Secret.SecretName, secretName)
+			}
+			secretVolume = v.Name
+		}
+	}
+	if secretVolume != "piper-access" {
+		t.Fatalf("access secret volume = %q, want piper-access", secretVolume)
+	}
+
+	serving0 := pod.Containers[0]
+	if len(serving0.VolumeMounts) != 1 || serving0.VolumeMounts[0].MountPath != servingdriver.ContainerModelDir || serving0.VolumeMounts[0].Name != "model" {
+		t.Fatalf("serving container mounts = %+v, want only the model at %s", serving0.VolumeMounts, servingdriver.ContainerModelDir)
+	}
+	for _, e := range serving0.Env {
+		if e.ValueFrom != nil || strings.HasPrefix(e.Name, "PIPER_STORAGE") {
+			t.Fatalf("serving container env %+v reaches store access", e)
+		}
+	}
+	if len(serving0.EnvFrom) != 0 {
+		t.Fatalf("serving container envFrom = %+v", serving0.EnvFrom)
+	}
+
+	secret, err := client.CoreV1().Secrets("svc-ns").Get(context.Background(), secretName, metav1.GetOptions{})
 	if err != nil {
-		t.Fatalf("get artifact secret: %v", err)
+		t.Fatalf("get access secret: %v", err)
 	}
-	if secret.StringData["storage-url"] != "s3://bucket" || secret.StringData["storage-token"] != "storage-token-value" {
-		t.Fatalf("unexpected secret data: %+v", secret.StringData)
+	var got proto.Access
+	if err := json.Unmarshal(secret.Data["access.json"], &got); err != nil {
+		t.Fatalf("access.json: %v", err)
 	}
-	if secret.StringData["artifact-key"] != "run-1/step/model" {
-		t.Fatalf("artifact-key = %q", secret.StringData["artifact-key"])
+	if got != (proto.Access{StorageURL: "http://piper.piper.svc:8080/store", Token: "ppt1.proj.mac"}) || len(secret.Data) != 1 {
+		t.Fatalf("access secret data = %q", secret.Data)
 	}
 }
 
@@ -192,18 +232,20 @@ func TestDeployRequiresArtifactFetcherImage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	d.WithStorage("s3://bucket", "tok")
 
-	art := serving.ResolvedModel{Key: "k"}
+	art := fetchModel("", "k")
 	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc"), art, ""); err == nil {
 		t.Fatal("expected error when ArtifactFetcherImage is unset")
 	}
 }
 
-func TestDeployRejectsMissingModelKey(t *testing.T) {
+func TestDeployRejectsModelWithoutFetch(t *testing.T) {
 	d, _ := newTestDriver(t, fake.NewSimpleClientset(), time.Second)
-	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc"), serving.ResolvedModel{}, ""); err == nil {
-		t.Fatal("expected error for a missing model key")
+	host := serving.ResolvedModel{ModelPlan: serving.ModelPlan{HostDir: "/srv/store/projects/proj/uploads/u1"}}
+	for _, m := range []serving.ResolvedModel{{}, host} {
+		if _, err := d.Deploy(context.Background(), testSpec("proj", "svc"), m, ""); err == nil {
+			t.Fatalf("Deploy(%+v) succeeded without a fetch plan", m)
+		}
 	}
 }
 
@@ -211,7 +253,7 @@ func TestDeployRejectsDisallowedNamespace(t *testing.T) {
 	d, _ := newTestDriver(t, fake.NewSimpleClientset(), time.Second)
 	spec := testSpec("proj", "svc")
 	spec.Spec.Driver.K8s.Namespace = "other-ns"
-	art := serving.ResolvedModel{Key: "k"}
+	art := fetchModel("", "k")
 	if _, err := d.Deploy(context.Background(), spec, art, ""); err == nil {
 		t.Fatal("expected error for disallowed namespace")
 	}
@@ -221,7 +263,7 @@ func TestDeployRejectsMismatchedPlacementRuntime(t *testing.T) {
 	d, _ := newTestDriver(t, fake.NewSimpleClientset(), time.Second)
 	spec := testSpec("proj", "svc")
 	spec.Spec.Driver.Placement.Runtime = "docker"
-	art := serving.ResolvedModel{Key: "k"}
+	art := fetchModel("", "k")
 	if _, err := d.Deploy(context.Background(), spec, art, ""); err == nil {
 		t.Fatal("expected placement.runtime mismatch rejection")
 	}
@@ -230,9 +272,8 @@ func TestDeployRejectsMismatchedPlacementRuntime(t *testing.T) {
 func TestStopDeletesDeploymentServiceAndSecret(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	d, _ := newTestDriver(t, client, time.Second)
-	d.WithStorage("s3://bucket", "tok")
 
-	art := serving.ResolvedModel{Key: "k"}
+	art := fetchModel("", "k")
 	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc"), art, ""); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
@@ -248,7 +289,7 @@ func TestStopDeletesDeploymentServiceAndSecret(t *testing.T) {
 	if _, err := client.CoreV1().Services("svc-ns").Get(context.Background(), name, metav1.GetOptions{}); err == nil {
 		t.Fatal("expected service to be deleted")
 	}
-	if _, err := client.CoreV1().Secrets("svc-ns").Get(context.Background(), name+"-artifact", metav1.GetOptions{}); err == nil {
+	if _, err := client.CoreV1().Secrets("svc-ns").Get(context.Background(), accessSecretName("proj", "svc"), metav1.GetOptions{}); err == nil {
 		t.Fatal("expected secret to be deleted")
 	}
 }
@@ -264,7 +305,7 @@ func TestObserveReportsRunningOnceReady(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	d, reports := newTestDriver(t, client, 30*time.Millisecond)
 
-	art := serving.ResolvedModel{Key: "k"}
+	art := fetchModel("", "k")
 	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc"), art, ""); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
@@ -359,7 +400,7 @@ func TestObserveRetriesMissingDBService(t *testing.T) {
 func TestObserveReportsCrashLoopReason(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	d, reports := newTestDriver(t, client, 30*time.Millisecond)
-	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc"), serving.ResolvedModel{Key: "k"}, ""); err != nil {
+	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc"), fetchModel("", "k"), ""); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	dep, err := client.AppsV1().Deployments("svc-ns").Get(context.Background(), servingResourceName("proj", "svc"), metav1.GetOptions{})

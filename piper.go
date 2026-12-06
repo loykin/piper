@@ -45,12 +45,25 @@ func (p *Piper) Config() Config { return p.app.Config() }
 // Settings returns the current server capability state.
 func (p *Piper) Settings() SystemSettings { return p.app.Settings() }
 
-// Serve runs the piper HTTP server (HTTP or HTTPS per Config.Server.TLS).
+// Serve runs the control listener (UI and /api on Config.Server.Addr or
+// opt.Addr) and the workload listener (/store, /metrics, /health on
+// Config.Runtime.WorkloadAddr), both with Config.Server.TLS.
 func (p *Piper) Serve(ctx context.Context, opt ServeOption) error { return p.app.Serve(ctx, opt) }
 
-// Handler returns the Piper HTTP handler for mounting on a caller-owned
-// server. extra, when non-nil, runs before the piper API.
+// ServeWorkload serves only the workload listener (/store, /metrics,
+// /health) on Config.Runtime.WorkloadAddr, with Config.Server.TLS. A
+// federation Member runs it so its own workloads reach its own store.
+func (p *Piper) ServeWorkload(ctx context.Context) error { return p.app.ServeWorkload(ctx) }
+
+// Handler returns the control-plane HTTP handler for mounting on a
+// caller-owned server. extra, when non-nil, runs before the piper API. It
+// serves no workload route; see WorkloadHandler.
 func (p *Piper) Handler(extra http.Handler) http.Handler { return p.app.Handler(extra) }
+
+// WorkloadHandler returns the workload router (/store for docker and k8s,
+// /metrics, /health) for embedders that run their own http.Server. Serve it
+// at the address Config.Runtime.WorkloadURL points at.
+func (p *Piper) WorkloadHandler() http.Handler { return p.app.WorkloadHandler() }
 
 // Parse parses pipeline YAML without running it.
 func (p *Piper) Parse(yamlBytes []byte) (*pipeline.Pipeline, error) { return p.app.Parse(yamlBytes) }

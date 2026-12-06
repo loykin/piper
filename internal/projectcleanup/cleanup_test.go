@@ -253,7 +253,6 @@ type fakeServiceDriver struct {
 	stopErr error
 }
 
-func (d *fakeServiceDriver) ModelTarget() serving.ModelTarget { return serving.ModelTargetLocal }
 func (d *fakeServiceDriver) Deploy(context.Context, serving.ModelService, serving.ResolvedModel, string) (*serving.Service, error) {
 	return nil, errors.New("not implemented")
 }

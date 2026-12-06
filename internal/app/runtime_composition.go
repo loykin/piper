@@ -6,6 +6,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
+	"github.com/loykin/piper/internal/access"
 	"github.com/loykin/piper/internal/event"
 	"github.com/loykin/piper/internal/pipelinedispatch"
 	"github.com/loykin/piper/internal/proto"
@@ -70,8 +71,6 @@ func composeServingRuntime(cfg Config, repos *storemod.Repos, stats *statsstore.
 			Client:               cfg.Runtime.K8s.Client,
 			ArtifactFetcherImage: cfg.Runtime.K8s.PipelineRunnerImage,
 			ArtifactPullPolicy:   corev1.PullPolicy(cfg.Runtime.K8s.ImagePullPolicy),
-			WorkloadURL:          cfg.Runtime.K8s.WorkloadURL,
-			WorkloadToken:        cfg.Server.WorkloadToken,
 			LogClient:            localLogPushClient{stats: stats},
 			ReportStatus: func(projectID, name, status, reason, endpoint string) error {
 				return statusSink.Update(context.Background(), projectID, servingK8sLocalRuntimeID, name, status, reason, endpoint)
@@ -159,7 +158,7 @@ func composeNotebookRuntime(cfg Config, repos *storemod.Repos, stats *statsstore
 	return result, nil
 }
 
-func composePipelineRuntime(cfg Config, ctx context.Context, repos *storemod.Repos, stats *statsstore.Store, q *queue.Queue, publisher event.Publisher) (pipelinedispatch.ExecutionBackend, runtimeObserver, error) {
+func composePipelineRuntime(cfg Config, ctx context.Context, planner *access.Planner, stats *statsstore.Store, q *queue.Queue, publisher event.Publisher) (pipelinedispatch.ExecutionBackend, runtimeObserver, error) {
 	complete := func(result proto.TaskResult) error {
 		applied, err := q.CompleteApplied(context.Background(), result)
 		if applied {
@@ -180,8 +179,8 @@ func composePipelineRuntime(cfg Config, ctx context.Context, repos *storemod.Rep
 		backend, err := pipelinedispatch.NewK8sBackend(pipelinedispatch.K8sBackendConfig{
 			Context: ctx, Client: cfg.Runtime.K8s.Client, Namespaces: cfg.Runtime.K8s.Namespaces,
 			PipelineRunnerImage: cfg.Runtime.K8s.PipelineRunnerImage, ImagePullPolicy: cfg.Runtime.K8s.ImagePullPolicy,
-			TTLAfterFinished: cfg.Runtime.K8s.TTLAfterFinished, MasterURL: cfg.Runtime.K8s.WorkloadURL,
-			WorkloadToken: cfg.Server.WorkloadToken, LogClient: logClient, Complete: complete, RenewLeases: q.RenewLeases,
+			TTLAfterFinished: cfg.Runtime.K8s.TTLAfterFinished, PlanStep: planner.Step,
+			LogClient: logClient, Complete: complete, RenewLeases: q.RenewLeases,
 			KnownTask: q.IsTrackingTask,
 		})
 		return backend, backend, err
@@ -191,8 +190,7 @@ func composePipelineRuntime(cfg Config, ctx context.Context, repos *storemod.Rep
 			concurrency = 4
 		}
 		backend, err := pipelinedispatch.NewDockerBackend(pipelinedispatch.DockerBackendConfig{
-			Network: cfg.Runtime.Docker.Network, OutputDir: cfg.OutputDir, Concurrency: concurrency,
-			MasterURL: cfg.Runtime.Docker.WorkloadURL, WorkloadToken: cfg.Server.WorkloadToken,
+			Network: cfg.Runtime.Docker.Network, Concurrency: concurrency, PlanStep: planner.Step,
 			LogClient: logClient, Complete: complete, RenewLeases: q.RenewLeases,
 		})
 		return backend, backend, err
@@ -202,7 +200,7 @@ func composePipelineRuntime(cfg Config, ctx context.Context, repos *storemod.Rep
 			concurrency = 4
 		}
 		backend, err := pipelinedispatch.NewBaremetalBackend(pipelinedispatch.BaremetalBackendConfig{
-			MetaDir: cfg.Runtime.Baremetal.MetaDir, OutputDir: cfg.OutputDir, Concurrency: concurrency,
+			MetaDir: cfg.Runtime.Baremetal.MetaDir, Concurrency: concurrency, PlanStep: planner.Step,
 			LogClient: logClient, Complete: complete, RenewLeases: q.RenewLeases,
 		})
 		return backend, backend, err

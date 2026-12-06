@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/subtle"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -20,10 +21,10 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	"github.com/loykin/piper/internal/access"
 	"github.com/loykin/piper/internal/event"
 	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/projectclient"
-	"github.com/loykin/piper/internal/retention"
 	"github.com/loykin/piper/internal/runlifecycle"
 	"github.com/loykin/piper/internal/ui"
 	"github.com/loykin/piper/pkg/credential"
@@ -31,7 +32,6 @@ import (
 	"github.com/loykin/piper/pkg/pipeline/run"
 	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/security"
-	"github.com/loykin/piper/pkg/storage"
 )
 
 const maxRequestBodyBytes int64 = 1 << 20
@@ -45,11 +45,11 @@ const maxBlobRequestBodyBytes int64 = 4 << 30 // 4 GiB
 // isBlobRoute reports whether fullPath is one of the artifact-transfer routes
 // that must use maxBlobRequestBodyBytes instead of the JSON-API default.
 // Matched by suffix because the same handlers are mounted under different
-// prefixes: "/store/*key" on the main engine, and ".../uploads" (create)
+// prefixes: the store route on the workload router, and ".../uploads" (create)
 // both on the main engine (behind /api/projects/:project_id) and on the
 // Member tunnel's own router (behind /projects/:project_id, no /api prefix).
 func isBlobRoute(fullPath string) bool {
-	return strings.HasPrefix(fullPath, "/store/") ||
+	return access.IsStoreRoute(fullPath) ||
 		strings.HasSuffix(fullPath, "/projects/:project_id/uploads")
 }
 
@@ -101,18 +101,21 @@ type ServeOption struct {
 	HomeID string
 }
 
-// Serve runs the piper HTTP server.
-// Supports both HTTP and HTTPS. Library users can call this directly or
-// mount it on their own server using Handler().
+// DefaultHTTPAddr is the control listener's bind address (server.http_addr)
+// when none is configured.
+const DefaultHTTPAddr = ":8080"
+
+// DefaultWorkloadAddr is the workload listener's bind address
+// (runtime.workload_addr) when none is configured.
+const DefaultWorkloadAddr = ":8081"
+
+// Serve runs both listeners until ctx ends or one of them fails: the control
+// listener (UI and /api, server.http_addr or opt.Addr) and the execution
+// plane's workload listener (/store, /metrics, /health at
+// runtime.workload_addr; see ServeWorkload). Both use server.tls. Library
+// users can call this directly or mount Handler and WorkloadHandler on their
+// own servers.
 func (p *App) Serve(ctx context.Context, opt ServeOption) error {
-	// Mark viewers left in starting/running from a previous run as failed.
-	p.viewers.MarkStaleFailed(ctx)
-
-	// TTL cleanup: stop expired viewers, folded into the shared retention
-	// Runner so it rides runCleanup's existing 15s ticker instead of a
-	// separate standalone goroutine/ticker.
-	p.retention.Register("viewer_expired", retention.JobFunc(p.viewers.CleanupExpired))
-
 	handler := p.newRouterWithFederation(opt.Extra, opt.Member, opt.ProjectMember, opt.ProjectRef, opt.ProjectOwner, opt.HomeID)
 
 	// Apply middleware chain (Config.Hooks.Middleware)
@@ -125,9 +128,58 @@ func (p *App) Serve(ctx context.Context, opt ServeOption) error {
 		addr = opt.Addr
 	}
 	if addr == "" {
-		addr = ":8080"
+		addr = DefaultHTTPAddr
 	}
 
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	errCh := make(chan error, 2)
+	go func() { errCh <- p.listenAndServe(ctx, "control", addr, handler) }()
+	go func() { errCh <- p.ServeWorkload(ctx) }()
+	err := <-errCh
+	cancel()
+	if second := <-errCh; err == nil {
+		err = second
+	}
+	return err
+}
+
+// ServeWorkload serves only the execution plane's workload listener
+// (WorkloadHandler: /store for docker and k8s, /metrics, /health) on
+// runtime.workload_addr, with server.tls. Serve runs it beside the control
+// listener; a Member runs it alone. Its own docker containers and k8s pods
+// reach its own store through runtime.workload_url, which points here, with
+// tokens from its own workload_key (docs/design/control-execution-split.md
+// §3). It exposes no user API or UI.
+func (p *App) ServeWorkload(ctx context.Context) error {
+	addr := p.cfg.Runtime.WorkloadAddr
+	if addr == "" {
+		addr = DefaultWorkloadAddr
+	}
+	return p.listenAndServe(ctx, "workload", addr, p.WorkloadHandler())
+}
+
+// WorkloadHandler returns the workload router (/store for docker and k8s,
+// /metrics, /health) for embedders that run their own http.Server. Nothing
+// else is mounted on it: no /api, no UI, no project proxy.
+func (p *App) WorkloadHandler() http.Handler {
+	gin.SetMode(gin.ReleaseMode)
+	r := gin.New()
+	r.Use(gin.Recovery())
+	r.Use(limitRequestBody(maxRequestBodyBytes))
+	r.Use(prometheusHTTPMetrics())
+	// Baremetal steps use the store directly, so it has no /store.
+	if p.cfg.Runtime.Type == RuntimeDocker || p.cfg.Runtime.Type == RuntimeK8s {
+		p.access.RegisterStore(r)
+	}
+	registerHealth(r)
+	r.GET("/metrics", p.metricsAuth(), p.newMetricsHandler())
+	return r
+}
+
+// listenAndServe serves handler on addr until ctx ends, over TLS when
+// server.tls is enabled. name labels the listener in logs.
+func (p *App) listenAndServe(ctx context.Context, name, addr string, handler http.Handler) error {
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           handler,
@@ -161,14 +213,14 @@ func (p *App) Serve(ctx context.Context, opt ServeOption) error {
 			Certificates: []tls.Certificate{cert},
 			MinVersion:   tls.VersionTLS12,
 		}
-		slog.Info("piper server starting (HTTPS)", "addr", srv.Addr)
+		slog.Info("piper listener starting (HTTPS)", "listener", name, "addr", srv.Addr)
 		if err := srv.ListenAndServeTLS("", ""); err != http.ErrServerClosed {
 			return err
 		}
 		return nil
 	}
 
-	slog.Info("piper server starting (HTTP)", "addr", srv.Addr)
+	slog.Info("piper listener starting (HTTP)", "listener", name, "addr", srv.Addr)
 	if err := srv.ListenAndServe(); err != http.ErrServerClosed {
 		return err
 	}
@@ -299,10 +351,11 @@ func (p *App) newRouterWithFederation(extra http.Handler, member memberclient.Cl
 	memberHandlers.notebook.RegisterProxyRoutes(proxyAPI)
 	memberHandlers.viewer.RegisterProxyRoutes(proxyAPI)
 
-	// Built-in file server: expose /store/* routes only when using a LocalStore.
-	// K8s pods and Docker containers reach the store via HTTP using
-	// runtime.workload_url when Piper's built-in file store is used.
-	p.registerStoreRoutes(r)
+	// The control listener serves no workload route: /store lives only on
+	// the workload listener (WorkloadHandler), so the address a workload is
+	// given carries no /api. Its /metrics is the process registry only.
+	registerHealth(r)
+	r.GET("/metrics", p.metricsAuth(), gin.WrapH(promhttp.Handler()))
 
 	// JupyterLab requests /custom/custom.css as an absolute path (no base_url prefix).
 	// The file is empty by convention — it is a user customization hook.
@@ -310,11 +363,6 @@ func (p *App) newRouterWithFederation(extra http.Handler, member memberclient.Cl
 		c.Data(http.StatusOK, "text/css; charset=utf-8", nil)
 	})
 
-	// Health
-	r.GET("/health", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
-	r.GET("/metrics", p.metricsAuth(), p.newMetricsHandler())
 	r.GET("/events", p.authenticateUser(), p.eventsHandler) // filtered by project_id param; see eventsHandler
 
 	// SPA — served under /ui/; root redirects for convenience
@@ -323,6 +371,12 @@ func (p *App) newRouterWithFederation(extra http.Handler, member memberclient.Cl
 	r.GET("/ui/*filepath", gin.WrapH(http.StripPrefix("/ui", ui.Handler())))
 
 	return r
+}
+
+func registerHealth(r gin.IRoutes) {
+	r.GET("/health", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
 }
 
 func relayRemoteProjectHTTP(client projectclient.Client, resolveRef func(string) project.ProjectRef) gin.HandlerFunc {
@@ -465,8 +519,10 @@ func relayRemoteProject(client projectclient.Client, resolveRef func(string) pro
 	}
 }
 
-// Handler returns the Piper HTTP handler for mounting on a caller-owned
-// http.Server (e.g. inside a larger application).
+// Handler returns the control-plane HTTP handler (UI, /api, project proxies)
+// for mounting on a caller-owned http.Server (e.g. inside a larger
+// application). It serves no workload route; mount WorkloadHandler on the
+// address runtime.workload_url points at.
 //
 //	mux.Handle("/piper/", http.StripPrefix("/piper", p.Handler(nil)))
 func (p *App) Handler(extra http.Handler) http.Handler {
@@ -488,62 +544,6 @@ func (rw *responseRecorder) WriteHeader(code int) {
 func (rw *responseRecorder) Write(b []byte) (int, error) {
 	rw.written = true
 	return rw.ResponseWriter.Write(b)
-}
-
-// ── built-in file server ──────────────────────────────────────────────────────
-
-// registerStoreRoutes mounts /store/* routes when using the built-in LocalStore.
-// K8s pods and Docker workloads can upload/download artifacts over HTTP without MinIO.
-func (p *App) registerStoreRoutes(r *gin.Engine) {
-	ls, ok := p.store.(*storage.LocalStore)
-	if !ok {
-		return // external store (S3, HTTP) — no need for built-in server routes
-	}
-	// Built-in store is accessed by workloads only; protect with the workload token.
-	rg := r.Group("/store", p.workloadTokenMiddleware())
-	rg.PUT("/*key", func(c *gin.Context) {
-		key := strings.TrimPrefix(c.Param("key"), "/")
-		if err := ls.Put(c.Request.Context(), key, c.Request.Body, c.Request.ContentLength); err != nil {
-			httpx.InternalError(c, err)
-			return
-		}
-		c.Status(http.StatusNoContent)
-	})
-	rg.GET("/*key", func(c *gin.Context) {
-		key := strings.TrimPrefix(c.Param("key"), "/")
-		if c.Query("list") == "1" {
-			// List keys under prefix query param
-			prefix := c.Query("prefix")
-			delimiter := c.Query("delimiter")
-			objs, err := ls.List(c.Request.Context(), prefix, delimiter)
-			if err != nil {
-				httpx.InternalError(c, err)
-				return
-			}
-			c.JSON(http.StatusOK, objs)
-			return
-		}
-		rc, err := ls.Get(c.Request.Context(), key)
-		if err != nil {
-			if err == storage.ErrNotFound {
-				c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
-				return
-			}
-			httpx.InternalError(c, err)
-			return
-		}
-		defer func() { _ = rc.Close() }()
-		c.Status(http.StatusOK)
-		_, _ = io.Copy(c.Writer, rc)
-	})
-	rg.DELETE("/*key", func(c *gin.Context) {
-		key := strings.TrimPrefix(c.Param("key"), "/")
-		if err := ls.Delete(c.Request.Context(), key); err != nil {
-			httpx.InternalError(c, err)
-			return
-		}
-		c.Status(http.StatusNoContent)
-	})
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -591,51 +591,19 @@ func (p *App) requireSystemAdmin() gin.HandlerFunc {
 	}
 }
 
-// workloadTokenMiddleware returns a Gin middleware that requires the request to
-// carry the configured workload token. When WorkloadToken is empty the check is
-// skipped for trusted/dev mode.
-func (p *App) workloadTokenMiddleware() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		token := p.cfg.Server.WorkloadToken
-		if token == "" {
-			c.Next()
-			return
-		}
-		auth := c.Request.Header.Get("Authorization")
-		if !strings.HasPrefix(auth, "Bearer ") || strings.TrimPrefix(auth, "Bearer ") != token {
-			security.RespondUnauthorized(c, "invalid workload token")
-			return
-		}
-		c.Next()
-	}
-}
-
-// metricsAuth accepts the scrape bearer token used by workloads, or an
-// authenticated system-admin session. This keeps metrics on the existing
-// server endpoint while making ordinary Prometheus bearer-token scraping work.
+// metricsAuth accepts only "Authorization: Bearer <server.metrics_token>",
+// on both listeners; never a session, a storage token or a project token.
+// Without a configured token /metrics is closed.
 func (p *App) metricsAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if token := p.cfg.Server.WorkloadToken; token != "" {
-			if auth := c.GetHeader("Authorization"); auth == "Bearer "+token {
+		if token := p.cfg.Server.MetricsToken; token != "" {
+			if bearer, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer "); ok &&
+				subtle.ConstantTimeCompare([]byte(bearer), []byte(token)) == 1 {
 				c.Next()
 				return
 			}
 		}
-		if p.cfg.Auth.Authenticator == nil || p.cfg.Auth.Authorizer == nil {
-			c.Next()
-			return
-		}
-		identity, err := p.cfg.Auth.Authenticator.Authenticate(c.Request.Context(), c.Request)
-		if err != nil || identity == nil {
-			security.RespondUnauthorized(c, "metrics authentication required")
-			return
-		}
-		if err := p.cfg.Auth.Authorizer.AuthorizeSystem(c.Request.Context(), identity); err != nil {
-			security.RespondForbidden(c, "system admin required")
-			return
-		}
-		c.Request = c.Request.WithContext(security.WithIdentity(c.Request.Context(), identity))
-		c.Next()
+		security.RespondUnauthorized(c, "metrics token required")
 	}
 }
 
@@ -825,10 +793,9 @@ func (c *piperCollector) Collect(ch chan<- prometheus.Metric) {
 // newMetricsHandler returns a gin.HandlerFunc bound to one long-lived
 // piperCollector, rather than constructing a fresh collector per request as
 // before — that would reset runSnapshot's cache on every scrape and defeat
-// its purpose. The collector's lifetime is tied to the router build (see
-// newRouterWithFederation), matching how the router itself is normally
-// built once and reused for the life of the server (p.Serve), or once per
-// embedder call to p.Handler.
+// its purpose. The collector's lifetime is tied to the workload router build
+// (WorkloadHandler), which is built once per ServeWorkload or once per
+// embedder call to WorkloadHandler.
 func (p *App) newMetricsHandler() gin.HandlerFunc {
 	collector := &piperCollector{p: p}
 	return func(c *gin.Context) {

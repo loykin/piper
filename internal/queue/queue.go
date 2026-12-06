@@ -79,9 +79,7 @@ type Queue struct {
 	serverCtx     context.Context                   // cancelled on server shutdown; used for backend dispatch
 	maxAttempts   int                               // total attempts, including the first try
 	retryDelay    time.Duration
-	recoveryGrace time.Duration // how long a recovered "running" step waits for the worker to reconnect
-	storageURL    string
-	storageToken  string
+	recoveryGrace time.Duration                                                  // how long a recovered "running" step waits for the worker to reconnect
 	OnRunSuccess  func(ctx context.Context, runID string, pl *pipeline.Pipeline) // called (async) when a run succeeds
 	OnRunOutcome  func(ctx context.Context, projectID, runID, status string, pl *pipeline.Pipeline)
 	events        event.Publisher
@@ -248,15 +246,6 @@ func (q *Queue) SetBackend(b pipelinedispatch.ExecutionBackend) {
 	q.backend = b
 }
 
-// SetStorageConfig installs the master-owned effective artifact/source storage
-// settings copied into every newly-created task.
-func (q *Queue) SetStorageConfig(storageURL, storageToken string) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	q.storageURL = storageURL
-	q.storageToken = storageToken
-}
-
 // SetRetryPolicy configures queue-owned retries for distributed execution.
 // maxAttempts is the total number of tries, including the first attempt.
 func (q *Queue) SetRetryPolicy(maxAttempts int, retryDelay time.Duration) {
@@ -328,9 +317,6 @@ func (q *Queue) newTask(in RunInput, s *pipeline.Step, stepJSON, pipelineJSON []
 		RunParams:      in.Params,
 		Env:            append([]string{}, in.EnvByStep[s.Name]...),
 		SourceSnapshot: in.SourceSnapshot,
-
-		StorageURL:   q.storageURL,
-		StorageToken: q.storageToken,
 	}
 }
 

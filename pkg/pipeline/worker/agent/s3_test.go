@@ -64,10 +64,12 @@ func fakeS3StorageURL(srv *testutil.Server) string {
 
 func TestRun_s3_artifact_upload(t *testing.T) {
 	srv, store := fakeS3(t)
+	dir := t.TempDir()
 
 	r, err := agent.New(agent.Config{
-		OutputDir:  t.TempDir(),
-		StorageURL: fakeS3StorageURL(srv),
+		OutputDir: dir,
+		InputDir:  dir,
+		Access:    proto.Access{StorageURL: fakeS3StorageURL(srv)},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -114,9 +116,9 @@ func TestRun_s3_artifact_input_output(t *testing.T) {
 
 	outDir := t.TempDir()
 	r, err := agent.New(agent.Config{
-		OutputDir:  outDir,
-		InputDir:   outDir,
-		StorageURL: fakeS3StorageURL(srv),
+		OutputDir: outDir,
+		InputDir:  outDir,
+		Access:    proto.Access{StorageURL: fakeS3StorageURL(srv)},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -155,9 +157,9 @@ func TestRun_s3_cleansLocalWorkdirAfterRun(t *testing.T) {
 
 	outDir := t.TempDir()
 	r, err := agent.New(agent.Config{
-		OutputDir:  outDir,
-		InputDir:   outDir,
-		StorageURL: fakeS3StorageURL(srv),
+		OutputDir: outDir,
+		InputDir:  outDir,
+		Access:    proto.Access{StorageURL: fakeS3StorageURL(srv)},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -192,9 +194,9 @@ func TestRun_s3_parallelConsumersUseIsolatedInputDirs(t *testing.T) {
 
 	outDir := t.TempDir()
 	r, err := agent.New(agent.Config{
-		OutputDir:  outDir,
-		InputDir:   outDir,
-		StorageURL: fakeS3StorageURL(srv),
+		OutputDir: outDir,
+		InputDir:  outDir,
+		Access:    proto.Access{StorageURL: fakeS3StorageURL(srv)},
 	})
 	if err != nil {
 		t.Fatal(err)

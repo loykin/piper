@@ -23,10 +23,10 @@ not need a full platform such as Kubeflow.
 - Home/Member federation for operating several runtimes from one UI: with
   `deployment.mode: home` and `home.tunnel_addr`, the server accepts enrolled
   Member tunnels and relays each Member-owned project's requests to it;
-  `deployment.mode: member` dials a Home outbound and serves no HTTP/UI (see
+  `deployment.mode: member` dials a Home outbound and serves no user API or UI,
+  only its workload listener on `runtime.workload_addr` (see
   the `deployment:`/`home:` examples in [`config/piper.yaml`](config/piper.yaml)).
-  Known gaps (for example, a docker or Kubernetes Member has no `/store` and
-  needs an s3 backend) are listed in
+  Known gaps are listed in
   [docs/design/federation.md](docs/design/federation.md#gaps-against-the-target)
 - An embeddable Go API
 
@@ -56,7 +56,8 @@ The checked-in [`config/piper.yaml`](config/piper.yaml) configures a
 single-node bare-metal runtime. The server:
 
 - reads `./config/piper.yaml`
-- listens on `:8080`
+- listens on `:8080` (UI and API) and `:8081` (workload listener: `/store`,
+  `/metrics`, `/health`)
 - stores SQLite data and local artifacts under `./piper-data`
 - generates authentication and credential-encryption keys in
   `./piper-data/.server-secrets.yaml`
@@ -131,7 +132,10 @@ Piper server (:8080)
 The server drives its configured runtime directly — a subprocess supervisor,
 the Docker daemon, or the in-cluster Kubernetes API — with no intermediate
 worker process and no outbound worker tunnel. `server.http_addr` serves the
-HTTP API and embedded UI only.
+HTTP API and embedded UI only. A second listener, `runtime.workload_addr`
+(default `:8081`), serves only what workloads and scrapers call: `/store`
+(docker and Kubernetes), `/metrics` and `/health`. `runtime.workload_url`
+points at it, so the address a workload is given carries no `/api`.
 
 Pipeline subprocesses, containers, and Kubernetes workload Pods do not open
 their own control-plane connection back to the server. Artifact storage is
@@ -159,6 +163,7 @@ Environment variables override file values. Names are derived from YAML paths:
 
 ```text
 server.http_addr              → PIPER_SERVER_HTTP_ADDR
+runtime.workload_addr         → PIPER_RUNTIME_WORKLOAD_ADDR
 server.auth_signing_key       → PIPER_SERVER_AUTH_SIGNING_KEY
 server.secret_encryption_key  → PIPER_SERVER_SECRET_ENCRYPTION_KEY
 storage.url                   → PIPER_STORAGE_URL
@@ -194,19 +199,21 @@ Address, TLS, database, runtime, concurrency, retention, and scheduling
 belong in configuration. The `server` command intentionally has no operational
 flags.
 
-If `server.auth_signing_key`, `server.secret_encryption_key`, or
-`server.workload_token` are omitted, Piper generates them in
-`server.data_dir/.server-secrets.yaml` with owner-only permissions. Explicit
-configuration or environment values take precedence. The workload token guards
-the built-in `/store` artifact endpoint; trusted mode
-(`allow_insecure_trusted_mode`) leaves it empty and `/store` unauthenticated.
+If `server.auth_signing_key`, `server.secret_encryption_key`,
+`server.workload_key` or `server.metrics_token` are omitted, Piper generates
+them in `server.data_dir/.server-secrets.yaml` with owner-only permissions.
+Explicit configuration or environment values take precedence. The workload key
+signs the per-project tokens docker containers and k8s pods present to the
+`/store` artifact endpoint; it never leaves the server and is generated in
+every mode, trusted mode included. The metrics token is the only bearer token
+`/metrics` accepts, on both listeners; no session is accepted there.
 
 For production:
 
 - keep generated keys on persistent storage or inject them from a secret manager
-- set `server.workload_token` explicitly only when something outside Piper
-  (for example a Prometheus scraper) needs the same token; Piper passes it to
-  its own pods and containers automatically
+- give a Prometheus scraper `server.metrics_token` (set it explicitly, or read
+  the generated one); rotating `server.workload_key` invalidates every project
+  token, which is the remedy after a suspected leak
 - terminate TLS at Piper or a trusted ingress/reverse proxy
 - back up the database, artifact storage, and encryption keys together
 - use PostgreSQL and an appropriate availability design before adding server
@@ -237,11 +244,12 @@ runtime:
 # Docker — containers on the Piper host.
 runtime:
   type: docker
+  # Required: containers reach the artifact store through this URL's /store,
+  # on the workload listener (workload_addr, default :8081).
+  workload_url: http://host.docker.internal:8081
   docker:
     network: bridge
     concurrency: 4
-    # Required with the built-in file store; containers use this private URL.
-    workload_url: http://host.docker.internal:8080
 
 # Kubernetes — Pipeline runs as Jobs, Notebook as StatefulSets, Serving as
 # Deployments, all in the configured namespaces.
@@ -250,8 +258,9 @@ runtime:
   namespaces: [piper]
   kubeconfig: ""     # required only outside the cluster
   in_cluster: true
-  # Required with the built-in file store; pods use this private URL.
-  workload_url: http://piper-server.piper.svc.cluster.local:8080
+  # Required: pods reach the artifact store through this private URL's /store,
+  # on the workload listener (the piper-workload Service in deploy/k8s).
+  workload_url: http://piper-workload.piper.svc.cluster.local:8081
   pipeline_runner:
     image: ghcr.io/loykin/piper:latest
     image_pull_policy: IfNotPresent
@@ -279,7 +288,7 @@ docker run -d --name piper \
   -v "$PWD/bin/piper-arm64:$PWD/bin/piper-arm64:ro" \
   -v "$PWD/config:$PWD/config" \
   --entrypoint "$PWD/bin/piper-arm64" \
-  -p 8080:8080 \
+  -p 8080:8080 -p 8081:8081 \
   alpine:3.20 --config "$PWD/config/piper.yaml" server
 ```
 
@@ -358,12 +367,12 @@ Artifact storage is independent of execution mode.
 
 With no explicit `storage.url`, Piper uses its built-in file store under
 `server.data_dir` (`./piper-outputs` when the config does not set it; the
-checked-in config sets `./piper-data`). Baremetal subprocesses share the host
-filesystem directly and read it as a local path. Docker containers and
-Kubernetes pods cannot reach the host filesystem, so they reach the server's
-`/store` endpoint at `runtime.workload_url` (k8s) or
-`runtime.docker.workload_url` (docker), authenticated with the workload
-token, and transfer artifacts over HTTP instead. The exact rules are in the
+checked-in config sets `./piper-data`). Baremetal steps use the server's own
+store directly. Docker containers and Kubernetes pods, whatever the backend,
+reach the server's `/store` endpoint on its workload listener
+(`runtime.workload_addr`) at `runtime.workload_url` with a token
+that admits only their own project's keys, and transfer artifacts over HTTP;
+they never see the store's own credentials. The exact rules are in the
 [storage playbook](docs/playbooks/backend/storage.md#configuration-and-reachability).
 
 For larger distributed or production deployments, configure an S3-compatible
@@ -565,8 +574,10 @@ kubectl -n piper port-forward service/piper-server 8080:8080
 
 The installer creates `piper-server-secrets` once and preserves it on later
 runs. It contains the authentication signing key, credential-encryption key,
-and the `workload_token` shared secret that guards Piper's built-in `/store`
-endpoint.
+the `workload_key` that signs per-project `/store` tokens, and the
+`metrics_token` for `/metrics`. Pods reach `/store` through the
+`piper-workload` Service (port 8081), which exposes only the workload
+listener; `piper-server` (port 8080) serves the UI and API.
 
 The base deployment uses the built-in artifact store. For production, configure
 an S3-compatible store with

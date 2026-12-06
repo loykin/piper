@@ -21,7 +21,8 @@ func TestConfigValidateK8sRuntime(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Server.AllowInsecureDevKey = true
 	cfg.Storage.URL = "s3://bucket"
-	cfg.Runtime = RuntimeConfig{Type: RuntimeK8s, K8s: K8sRuntimeConfig{
+	cfg.Server.WorkloadKey = "test-workload-key"
+	cfg.Runtime = RuntimeConfig{Type: RuntimeK8s, WorkloadURL: "http://piper:8080", K8s: K8sRuntimeConfig{
 		Client: fake.NewSimpleClientset(), Namespaces: []string{"runs"},
 	}}
 	if err := cfg.Validate(); err != nil {
@@ -86,15 +87,27 @@ func TestSettingsExposeServerOwnedRuntime(t *testing.T) {
 	}
 }
 
-func TestConfigValidateK8sRuntimeRequiresWorkloadURLForFileStore(t *testing.T) {
-	cfg := DefaultConfig()
-	cfg.Server.AllowInsecureDevKey = true
-	cfg.Runtime = RuntimeConfig{Type: RuntimeK8s, K8s: K8sRuntimeConfig{
-		Client: fake.NewSimpleClientset(), Namespaces: []string{"runs"},
-	}}
-	err := cfg.Validate()
-	if err == nil || !strings.Contains(err.Error(), "workload_url is required") {
-		t.Fatalf("Validate() error = %v, want workload_url requirement", err)
+// runtime.workload_url and server.workload_key are required for docker and
+// k8s whatever the storage backend: workloads reach every backend through
+// /store with a project token.
+func TestConfigValidateWorkloadRuntimesRequireWorkloadURLAndKey(t *testing.T) {
+	for _, runtime := range []RuntimeConfig{
+		{Type: RuntimeK8s, K8s: K8sRuntimeConfig{Client: fake.NewSimpleClientset(), Namespaces: []string{"runs"}}},
+		{Type: RuntimeDocker},
+	} {
+		cfg := DefaultConfig()
+		cfg.Server.AllowInsecureDevKey = true
+		cfg.Storage.URL = "s3://bucket"
+		cfg.Server.WorkloadKey = "test-workload-key"
+		cfg.Runtime = runtime
+		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "runtime.workload_url is required") {
+			t.Fatalf("%s: Validate() error = %v, want workload_url requirement", runtime.Type, err)
+		}
+		cfg.Runtime.WorkloadURL = "http://piper:8080"
+		cfg.Server.WorkloadKey = ""
+		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "server.workload_key is required") {
+			t.Fatalf("%s: Validate() error = %v, want workload_key requirement", runtime.Type, err)
+		}
 	}
 }
 
@@ -111,7 +124,8 @@ func TestNewDefaultsK8sJobTTLAfterFinished(t *testing.T) {
 	cfg.OutputDir = t.TempDir()
 	cfg.Server.AllowInsecureDevKey = true
 	cfg.Storage.URL = "s3://bucket"
-	cfg.Runtime = RuntimeConfig{Type: RuntimeK8s, K8s: K8sRuntimeConfig{
+	cfg.Server.WorkloadKey = "test-workload-key"
+	cfg.Runtime = RuntimeConfig{Type: RuntimeK8s, WorkloadURL: "http://piper:8080", K8s: K8sRuntimeConfig{
 		Client: client, Namespaces: []string{"runs"}, PipelineRunnerImage: "piper:test",
 	}}
 	p, err := New(cfg)
@@ -176,7 +190,8 @@ func TestPiperK8sRuntimeDispatchesWithoutRegisteredPipelineWorker(t *testing.T) 
 	cfg.OutputDir = t.TempDir()
 	cfg.Server.AllowInsecureDevKey = true
 	cfg.Storage.URL = "s3://bucket"
-	cfg.Runtime = RuntimeConfig{Type: RuntimeK8s, K8s: K8sRuntimeConfig{
+	cfg.Server.WorkloadKey = "test-workload-key"
+	cfg.Runtime = RuntimeConfig{Type: RuntimeK8s, WorkloadURL: "http://piper:8080", K8s: K8sRuntimeConfig{
 		Client: client, Namespaces: []string{"runs"}, PipelineRunnerImage: "piper:test",
 	}}
 	p, err := New(cfg)

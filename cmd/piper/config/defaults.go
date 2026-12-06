@@ -2,6 +2,14 @@ package config
 
 import "time"
 
+// DefaultHTTPAddr is the control listener's address in home mode when
+// server.http_addr is unset. DefaultWorkloadAddr is runtime.workload_addr's
+// default in every mode.
+const (
+	DefaultHTTPAddr     = ":8080"
+	DefaultWorkloadAddr = ":8081"
+)
+
 func Defaults() RootConfig {
 	return RootConfig{
 		Version: 4,
@@ -11,8 +19,8 @@ func Defaults() RootConfig {
 			Logs:    StatsBackendConfig{ManageRetention: true},
 			Metrics: StatsBackendConfig{ManageRetention: true},
 		},
+		Runtime: RuntimeConfig{WorkloadAddr: DefaultWorkloadAddr},
 		Server: ServerConfig{
-			HTTPAddr: ":8080",
 			DB:       DBConfig{Driver: "sqlite"},
 			DataDir:  "./piper-outputs",
 			Schedule: ScheduleConfig{MisfirePolicy: "run_once", MisfireGracePeriod: 5 * time.Minute},

@@ -2,14 +2,13 @@
 // folder it names (docs/design/project-isolation.md §2.1, §7 A5).
 //
 // Resolve answers "which folder": a run artifact or an upload of the
-// caller's project, checked to exist. LocalPath then answers "where on this
-// host" for drivers that need a local folder.
+// caller's project, checked to exist. How the workload gets that folder is
+// internal/access (Planner.Model).
 package artifact
 
 import (
 	"context"
 	"fmt"
-	"os"
 
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/pkg/pipeline/run"
@@ -29,15 +28,14 @@ type Model struct {
 // Resolver resolves model references against one installation's
 // repositories and store.
 type Resolver struct {
-	runs      run.Repository
-	uploads   upload.Repository
-	store     storage.Store
-	outputDir string
+	runs    run.Repository
+	uploads upload.Repository
+	store   storage.Store
 }
 
 // NewResolver returns a Resolver. store is required.
-func NewResolver(runs run.Repository, uploads upload.Repository, store storage.Store, outputDir string) *Resolver {
-	return &Resolver{runs: runs, uploads: uploads, store: store, outputDir: outputDir}
+func NewResolver(runs run.Repository, uploads upload.Repository, store storage.Store) *Resolver {
+	return &Resolver{runs: runs, uploads: uploads, store: store}
 }
 
 // notFound carries the user-facing message and matches
@@ -101,22 +99,4 @@ func (r *Resolver) Resolve(ctx context.Context, projectID string, ref serving.Mo
 		return Model{}, notFound{fmt.Sprintf("model %s/%s/%s of run %s not found", a.Pipeline, a.Step, a.Artifact, rec.ID)}
 	}
 	return Model{RunID: rec.ID, Key: key}, nil
-}
-
-// LocalPath returns m's folder on this host. The built-in store already
-// holds it on disk; a remote store's folder is staged once under
-// OutputDir/cache/<key> and reused (a key never changes content: run
-// artifacts are written once per run, uploads once per id).
-func (r *Resolver) LocalPath(ctx context.Context, m Model) (string, error) {
-	if ls, ok := r.store.(*storage.LocalStore); ok {
-		return objectkey.LocalPath(ls.Root(), m.Key), nil
-	}
-	dest := objectkey.LocalPath(objectkey.CacheRoot(r.outputDir), m.Key)
-	if _, err := os.Stat(dest); err == nil {
-		return dest, nil
-	}
-	if err := storage.DownloadDir(ctx, r.store, m.Key, dest); err != nil {
-		return "", fmt.Errorf("stage local copy of %s: %w", m.Key, err)
-	}
-	return dest, nil
 }

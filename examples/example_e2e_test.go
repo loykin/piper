@@ -177,6 +177,7 @@ func startBareMetalFixture(t *testing.T, ctx context.Context) string {
 
 	serverCmd := exec.CommandContext(ctx, serverBin,
 		fmt.Sprintf("--addr=:%d", port),
+		fmt.Sprintf("--workload-addr=127.0.0.1:%d", freePort(t)),
 	)
 	serverCmd.Dir = tmpDir
 	serverCmd.Env = append(os.Environ(), "HOME="+tmpDir)
@@ -311,8 +312,9 @@ func TestExampleArtifacts(t *testing.T) {
 		Server:    piper.ServerConfig{Addr: fmt.Sprintf(":%d", port), AllowInsecureDevKey: true},
 		Storage:   piper.StorageConfig{URL: "file://" + storeDir},
 		Runtime: piper.RuntimeConfig{
-			Type:      piper.RuntimeBaremetal,
-			Baremetal: piper.BaremetalRuntimeConfig{MetaDir: filepath.Join(tmpDir, "piper-meta")},
+			WorkloadAddr: fmt.Sprintf("127.0.0.1:%d", freePort(t)),
+			Type:         piper.RuntimeBaremetal,
+			Baremetal:    piper.BaremetalRuntimeConfig{MetaDir: filepath.Join(tmpDir, "piper-meta")},
 		},
 	})
 	if err != nil {
@@ -377,8 +379,9 @@ func TestExampleNotebookPipelineTemplate(t *testing.T) {
 		Server:    piper.ServerConfig{Addr: fmt.Sprintf(":%d", port), AllowInsecureDevKey: true},
 		Storage:   piper.StorageConfig{URL: "file://" + storeDir},
 		Runtime: piper.RuntimeConfig{
-			Type:      piper.RuntimeBaremetal,
-			Baremetal: piper.BaremetalRuntimeConfig{MetaDir: filepath.Join(tmpDir, "piper-meta")},
+			WorkloadAddr: fmt.Sprintf("127.0.0.1:%d", freePort(t)),
+			Type:         piper.RuntimeBaremetal,
+			Baremetal:    piper.BaremetalRuntimeConfig{MetaDir: filepath.Join(tmpDir, "piper-meta")},
 		},
 		Notebook: piper.NotebookRuntimeConfig{NotebooksRoot: tmpDir},
 	})
@@ -540,8 +543,9 @@ func TestExampleNotebookBaremetal(t *testing.T) {
 		Auth:   piper.AuthConfig{Trusted: true},
 		Server: piper.ServerConfig{Addr: fmt.Sprintf(":%d", port), AllowInsecureDevKey: true},
 		Runtime: piper.RuntimeConfig{
-			Type:      piper.RuntimeBaremetal,
-			Baremetal: piper.BaremetalRuntimeConfig{MetaDir: filepath.Join(tmpDir, "piper-meta")},
+			WorkloadAddr: fmt.Sprintf("127.0.0.1:%d", freePort(t)),
+			Type:         piper.RuntimeBaremetal,
+			Baremetal:    piper.BaremetalRuntimeConfig{MetaDir: filepath.Join(tmpDir, "piper-meta")},
 		},
 		Notebook: piper.NotebookRuntimeConfig{NotebooksRoot: tmpDir},
 	})

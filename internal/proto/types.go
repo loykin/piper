@@ -69,10 +69,10 @@ type Task struct {
 	// Empty for a run started from raw YAML.
 	SourceSnapshot string `json:"source_snapshot,omitempty"`
 
-	// Storage settings are master-owned and attached when the task is created.
-	// Workers must not independently choose artifact/source storage.
-	StorageURL   string `json:"storage_url,omitempty"`
-	StorageToken string `json:"storage_token,omitempty"`
+	// Access is how the step reaches the artifact store. The dispatch
+	// backend sets it from access.Planner.Step right before Driver.Start;
+	// it travels only in the task file, never on argv or in env.
+	Access Access `json:"access"`
 
 	// Deadline is the absolute time by which this task must complete, derived
 	// from step.options.timeout by the master. Nil/zero means unlimited. The
@@ -80,6 +80,15 @@ type Task struct {
 	// if the master tunnel is down) in addition to the master's own
 	// authoritative enforcement.
 	Deadline *time.Time `json:"deadline,omitempty"`
+}
+
+// Access is a workload's way into the artifact store
+// (docs/design/project-isolation.md §6): a store URL and, for docker and
+// k8s, the project token the server's /store accepts. Built only by
+// internal/access.
+type Access struct {
+	StorageURL string `json:"storage_url"`
+	Token      string `json:"token,omitempty"`
 }
 
 // TaskResult is the result a worker reports back to the server

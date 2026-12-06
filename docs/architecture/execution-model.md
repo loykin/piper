@@ -23,12 +23,11 @@ requests between separate Piper installations, not workload dispatch
   except to talk to the infrastructure itself (the K8s API, the Docker
   daemon, or a spawned subprocess). The server owns the Job, container,
   process, StatefulSet and Deployment lifecycle for all three domains.
-- Artifact storage is the one outbound exception. A step container or pod
-  cannot read the host filesystem, so when the built-in file store is used,
-  Docker and Kubernetes workloads call back to the server's `/store`
-  endpoint over HTTP, guarded by the workload token. The exact keys, routes
-  and token rules are in the [storage playbook](../playbooks/backend/storage.md#configuration-and-reachability).
-  Keep the mechanism while any runtime uses the built-in file store.
+- Artifact storage is the one outbound exception. Docker and Kubernetes
+  pipeline steps, whatever the storage backend, call back to the server's
+  `/store` endpoint over HTTP with a token that admits only their own
+  project's keys; they never hold the store's own credentials. The exact
+  keys, routes and token rules are in the [storage playbook](../playbooks/backend/storage.md#configuration-and-reachability).
 
 ## State ownership — the server is authoritative
 

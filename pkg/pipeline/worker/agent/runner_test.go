@@ -26,11 +26,15 @@ func makeTaskWithRunID(t *testing.T, step pipeline.Step, runID string) *proto.Ta
 	return &proto.Task{ProjectID: "project-a", ID: runID + ":" + step.Name, RunID: runID, StepName: step.Name, Step: b}
 }
 
-func TestNew_requiresStorageURL(t *testing.T) {
-	if r, err := agent.New(agent.Config{}); err == nil {
-		t.Fatalf("New() = %v, nil; want an error without a storage URL", r)
+func TestNew_requiresStorageAccessAndRoots(t *testing.T) {
+	dir := t.TempDir()
+	if r, err := agent.New(agent.Config{OutputDir: dir, InputDir: dir}); err == nil {
+		t.Fatalf("New() = %v, nil; want an error without store access", r)
 	}
-	r, err := agent.New(agent.Config{StorageURL: "file://" + t.TempDir()})
+	if r, err := agent.New(agent.Config{Access: proto.Access{StorageURL: "file://" + t.TempDir()}}); err == nil {
+		t.Fatalf("New() = %v, nil; want an error without the step roots", r)
+	}
+	r, err := agent.New(agent.Config{Access: proto.Access{StorageURL: "file://" + t.TempDir()}, OutputDir: dir, InputDir: dir})
 	if err != nil || r == nil {
 		t.Fatalf("New() = %v, %v", r, err)
 	}
@@ -39,7 +43,7 @@ func TestNew_requiresStorageURL(t *testing.T) {
 // newRunner is a Runner with OutputDir out and a file store in a temp dir.
 func newRunner(t *testing.T, out string) *agent.Runner {
 	t.Helper()
-	r, err := agent.New(agent.Config{OutputDir: out, StorageURL: "file://" + t.TempDir()})
+	r, err := agent.New(agent.Config{OutputDir: out, InputDir: out, Access: proto.Access{StorageURL: "file://" + t.TempDir()}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +52,7 @@ func newRunner(t *testing.T, out string) *agent.Runner {
 
 // stepDir is the step workspace the agent uses for makeTask tasks.
 func stepDir(out, runID, step string) string {
-	return filepath.Join(out, "work", "projects", "project-a", "runs", runID, step)
+	return filepath.Join(out, "projects", "project-a", "runs", runID, step)
 }
 
 // storeKey is the local file of an artifact object in a file store.
@@ -135,7 +139,7 @@ func TestRun_failedStepOmitsFinalMetrics(t *testing.T) {
 func TestRun_commandCwdMatchesWorkspaceOutputDir(t *testing.T) {
 	out := t.TempDir()
 	store := t.TempDir()
-	r, err := agent.New(agent.Config{OutputDir: out, StorageURL: "file://" + store})
+	r, err := agent.New(agent.Config{OutputDir: out, InputDir: out, Access: proto.Access{StorageURL: "file://" + store}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +179,7 @@ func TestRun_gitSourceCommandStep_metricsAndOutputsFoundInFetchDir(t *testing.T)
 
 	out := t.TempDir()
 	store := t.TempDir()
-	r, err := agent.New(agent.Config{OutputDir: out, StorageURL: "file://" + store})
+	r, err := agent.New(agent.Config{OutputDir: out, InputDir: out, Access: proto.Access{StorageURL: "file://" + store}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +226,7 @@ func TestRun_gitSourceCommandStep_explicitPiperOutputDirStillWorks(t *testing.T)
 
 	out := t.TempDir()
 	store := t.TempDir()
-	r, err := agent.New(agent.Config{OutputDir: out, StorageURL: "file://" + store})
+	r, err := agent.New(agent.Config{OutputDir: out, InputDir: out, Access: proto.Access{StorageURL: "file://" + store}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +272,7 @@ func TestRun_gitSourceCommandStep_bothLocationsPrefersStepOutputDir(t *testing.T
 
 	out := t.TempDir()
 	store := t.TempDir()
-	r, err := agent.New(agent.Config{OutputDir: out, StorageURL: "file://" + store})
+	r, err := agent.New(agent.Config{OutputDir: out, InputDir: out, Access: proto.Access{StorageURL: "file://" + store}})
 	if err != nil {
 		t.Fatal(err)
 	}

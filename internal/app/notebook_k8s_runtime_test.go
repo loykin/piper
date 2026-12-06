@@ -34,8 +34,9 @@ func TestNotebookK8sDirectRuntimeLifecycle(t *testing.T) {
 		OutputDir: t.TempDir(),
 		Storage:   StorageConfig{URL: "s3://bucket"},
 		Runtime: RuntimeConfig{
-			Type: RuntimeK8s,
-			K8s:  K8sRuntimeConfig{Client: client, Namespaces: []string{namespace}},
+			Type:        RuntimeK8s,
+			WorkloadURL: "http://piper:8080",
+			K8s:         K8sRuntimeConfig{Client: client, Namespaces: []string{namespace}},
 		},
 	})
 	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID}); err != nil {

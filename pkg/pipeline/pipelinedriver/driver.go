@@ -64,14 +64,14 @@ type ExecSpec struct {
 	// (ignored by those drivers). Pre-resolved and validated by the K8s worker.
 	Namespace string
 
-	// Artifact store connection (passed through to piper agent exec).
-	StorageToken string
-	StorageURL   string
-
-	// OutputDir is the output directory on the host filesystem.
-	// Baremetal uses it directly. Docker and K8s ignore it: outputs stay
-	// inside the container (K8s: emptyDir) and reach the host only through
-	// the artifact store.
+	// InputDir and OutputDir are the agent's input staging and output
+	// roots, in the execution environment's own filesystem: the host's
+	// OutputDir/work for baremetal, container paths for docker and k8s
+	// (outputs stay inside the container and reach the host only through
+	// the artifact store). Planned by internal/access, passed to
+	// piper agent exec as --input-dir/--output-dir. The store URL and token
+	// are not here: they travel only in the task file (task.Access).
+	InputDir  string
 	OutputDir string
 
 	// LogSink is owned by the parent worker and forwards runtime output through

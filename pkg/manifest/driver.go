@@ -3,6 +3,7 @@ package manifest
 import (
 	"bytes"
 	"fmt"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 	corev1 "k8s.io/api/core/v1"
@@ -67,6 +68,53 @@ type DriverK8sSpec struct {
 	ImagePullPolicy string                 `yaml:"image_pull_policy,omitempty" json:"image_pull_policy,omitempty"`
 	Resources       ResourceSpec           `yaml:"resources,omitempty"         json:"resources,omitempty"`
 	PodTemplate     corev1.PodTemplateSpec `yaml:"-"                           json:"pod_template,omitempty"`
+}
+
+// reservedSecretPrefix starts the name of every Secret Piper creates (task
+// Secrets, serving access Secrets). A pod_template must not reference one:
+// in a shared namespace it could read another task's store access.
+const reservedSecretPrefix = "piper-"
+
+// Validate rejects a pod_template that references a Secret Piper owns
+// (volumes[].secret, volumes[].projected.sources[].secret,
+// env[].valueFrom.secretKeyRef, envFrom[].secretRef, in every container and
+// init container) or mounts a hostPath volume, which reaches node files
+// outside the project (docs/design/project-isolation.md §6).
+func (s *DriverK8sSpec) Validate() error {
+	if s == nil {
+		return nil
+	}
+	reserved := func(name string) bool { return strings.HasPrefix(name, reservedSecretPrefix) }
+	spec := s.PodTemplate.Spec
+	for _, v := range spec.Volumes {
+		if v.HostPath != nil {
+			return fmt.Errorf("driver.k8s.pod_template: volume %q: hostPath volumes are not allowed", v.Name)
+		}
+		if v.Secret != nil && reserved(v.Secret.SecretName) {
+			return fmt.Errorf("driver.k8s.pod_template: volume %q: Secret %q is reserved for Piper", v.Name, v.Secret.SecretName)
+		}
+		if v.Projected != nil {
+			for _, src := range v.Projected.Sources {
+				if src.Secret != nil && reserved(src.Secret.Name) {
+					return fmt.Errorf("driver.k8s.pod_template: volume %q: Secret %q is reserved for Piper", v.Name, src.Secret.Name)
+				}
+			}
+		}
+	}
+	containers := append(append([]corev1.Container{}, spec.InitContainers...), spec.Containers...)
+	for _, c := range containers {
+		for _, e := range c.Env {
+			if e.ValueFrom != nil && e.ValueFrom.SecretKeyRef != nil && reserved(e.ValueFrom.SecretKeyRef.Name) {
+				return fmt.Errorf("driver.k8s.pod_template: container %q env %q: Secret %q is reserved for Piper", c.Name, e.Name, e.ValueFrom.SecretKeyRef.Name)
+			}
+		}
+		for _, from := range c.EnvFrom {
+			if from.SecretRef != nil && reserved(from.SecretRef.Name) {
+				return fmt.Errorf("driver.k8s.pod_template: container %q envFrom: Secret %q is reserved for Piper", c.Name, from.SecretRef.Name)
+			}
+		}
+	}
+	return nil
 }
 
 type driverK8sAlias struct {

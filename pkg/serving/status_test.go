@@ -17,7 +17,6 @@ type reportingDeployDriver struct {
 	err    error
 }
 
-func (d *reportingDeployDriver) ModelTarget() ModelTarget { return ModelTargetLocal }
 func (d *reportingDeployDriver) Deploy(ctx context.Context, spec ModelService, _ ResolvedModel, _ string) (*Service, error) {
 	if d.report != "" {
 		if err := d.sink.Update(ctx, spec.Metadata.ProjectID, "runtime", spec.Metadata.Name, d.report, "", "http://model:8000"); err != nil {

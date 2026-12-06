@@ -87,7 +87,6 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 				Namespaces:          append([]string(nil), root.Runtime.Namespaces...),
 				PipelineRunnerImage: runnerImage,
 				ImagePullPolicy:     pullPolicy,
-				WorkloadURL:         root.Runtime.WorkloadURL,
 			},
 		}
 	case cliconfig.InfrastructureDocker:
@@ -100,7 +99,6 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 			Docker: piper.DockerRuntimeConfig{
 				Network:     docker.Network,
 				Concurrency: docker.Concurrency,
-				WorkloadURL: docker.WorkloadURL,
 			},
 		}
 	case cliconfig.InfrastructureBaremetal:
@@ -116,6 +114,8 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 			},
 		}
 	}
+	runtimeCfg.WorkloadAddr = root.Runtime.WorkloadAddr
+	runtimeCfg.WorkloadURL = root.Runtime.WorkloadURL
 	cfg := piper.Config{
 		OutputDir: root.Server.DataDir,
 		Storage:   piper.StorageConfig{URL: root.Storage.URL, Token: root.Storage.Token, CredentialRef: root.Storage.CredentialRef},
@@ -124,7 +124,7 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 			Logs:    piper.StatsBackendConfig{URL: root.Stats.Logs.URL, CredentialRef: root.Stats.Logs.CredentialRef, Retention: root.Stats.Logs.Retention, ManageRetention: root.Stats.Logs.ManageRetention},
 			Metrics: piper.StatsBackendConfig{URL: root.Stats.Metrics.URL, CredentialRef: root.Stats.Metrics.CredentialRef, Retention: root.Stats.Metrics.Retention, ManageRetention: root.Stats.Metrics.ManageRetention},
 		},
-		Server: piper.ServerConfig{Addr: root.Server.HTTPAddr, WorkloadToken: root.Server.WorkloadToken, SecretEncryptionKey: root.Server.SecretEncryptionKey, AllowInsecureDevKey: root.Server.AllowInsecureDevKey,
+		Server: piper.ServerConfig{Addr: root.Server.HTTPAddr, WorkloadKey: root.Server.WorkloadKey, MetricsToken: root.Server.MetricsToken, SecretEncryptionKey: root.Server.SecretEncryptionKey, AllowInsecureDevKey: root.Server.AllowInsecureDevKey,
 			TLS: piper.TLSConfig{Enabled: root.Server.TLS.Enabled, CertFile: root.Server.TLS.CertFile, KeyFile: root.Server.TLS.KeyFile}},
 		Retention: piper.RetentionConfig{RunTTL: root.Server.Retention.RunTTL, ArtifactTTL: root.Server.Retention.ArtifactTTL, NotebookHistoryTTL: root.Server.Retention.NotebookHistoryTTL, ServiceHistoryTTL: root.Server.Retention.ServiceHistoryTTL},
 		Schedule:  piper.ScheduleConfig{MisfirePolicy: root.Server.Schedule.MisfirePolicy, MisfireGracePeriod: root.Server.Schedule.MisfireGracePeriod},

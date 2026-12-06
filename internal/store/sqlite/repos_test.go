@@ -510,3 +510,12 @@ func TestProjectScope_SQLite(t *testing.T) {
 		Notebooks: repos.Notebook, Volumes: repos.NotebookVolume, Templates: repos.PipelineTemplate, Uploads: repos.Upload, Viewers: repos.Viewer,
 	})
 }
+
+func TestProjectCreatedAt_SQLite(t *testing.T) {
+	repos, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = repos.Close() })
+	repotest.ProjectCreatedAtSuite(t, repos.Project)
+}

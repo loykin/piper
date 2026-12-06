@@ -96,7 +96,6 @@ type stateTestDriver struct {
 	deploySpec ModelService
 }
 
-func (d *stateTestDriver) ModelTarget() ModelTarget { return ModelTargetLocal }
 func (d *stateTestDriver) Deploy(_ context.Context, svc ModelService, _ ResolvedModel, _ string) (*Service, error) {
 	d.deploySpec = svc
 	if d.deployRec != nil {

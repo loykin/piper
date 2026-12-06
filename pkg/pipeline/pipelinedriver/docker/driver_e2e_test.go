@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 	"time"
+
+	dockerclient "github.com/moby/moby/client"
 
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/pkg/pipeline"
@@ -37,16 +40,37 @@ func TestDockerRuntimeE2E_CommandCompletes(t *testing.T) {
 		Step:      stepJSON,
 		Attempt:   1,
 		CreatedAt: time.Now().UTC(),
+		// The agent requires a store; a file store inside the container is
+		// enough for a step with no outputs.
+		// The token is never checked by a file store; it is here so the
+		// inspect below can prove it is not on argv or in env.
+		Access: proto.Access{StorageURL: "file:///tmp/piper-e2e-store", Token: "ppt1.default.e2e-token-sentinel"},
 	}
 	handle, err := d.Start(context.Background(), task, pipelinedriver.ExecSpec{
 		RuntimeKey: "docker-e2e-run-proof-a1",
 		Image:      image,
-		// The agent requires a store; a file store inside the container is
-		// enough for a step with no outputs.
-		StorageURL: "file:///tmp/piper-e2e-store",
+		InputDir:   "/piper-inputs",
+		OutputDir:  "/piper-outputs",
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Store access travels only in the copied-in task file: neither the
+	// storage URL nor the token is in the container's argv or env.
+	d.mu.Lock()
+	containerID := d.active[handle.RuntimeKey]
+	d.mu.Unlock()
+	inspect, err := d.client.ContainerInspect(context.Background(), containerID, dockerclient.ContainerInspectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := inspect.Container.Config
+	exposed := append(append(append([]string{}, cfg.Entrypoint...), cfg.Cmd...), cfg.Env...)
+	exposed = append(exposed, inspect.Container.Args...)
+	for _, v := range exposed {
+		if strings.Contains(v, task.Access.Token) || strings.Contains(v, task.Access.StorageURL) || strings.Contains(v, "--storage") {
+			t.Fatalf("container argv/env exposes store access: %q in %v", v, exposed)
+		}
 	}
 	exit, err := d.Wait(context.Background(), handle)
 	if err != nil {

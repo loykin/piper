@@ -36,7 +36,7 @@ A8–A11:
 [Overview §6](../architecture/overview.md#6-non-goals) applies. Also:
 moving a project's data between Members (sharing is the explicit copy of
 ADR 0007, not built); network policy or per-project namespaces; isolation on
-baremetal; enrollment hardening (step 6).
+baremetal; enrollment hardening (step 7).
 
 ## Design
 
@@ -348,7 +348,7 @@ and serving `from_artifact` are closed the same way.
   - Tests `TestManagerStopRestoresObservedStateOnDriverFailure` and
     `TestManager_Stop_DriverFailureRestoresObservedStatus` become "driver
     failure leaves status unchanged". A notebook test asserts A6. This lands
-    in step 4 because it is the same function; step 7 keeps A3 (A5 lands in S3a).
+    in step 4 because it is the same function; step 8 keeps A3 (A5 lands in S3a).
 - **Project delete = rows + prefixes**, done by the owning installation (§5):
   1. `projectcleanup.CleanupLiveResources`: cancel non-terminal runs, delete
      notebooks and released volumes, delete services, and stop viewers
@@ -513,7 +513,7 @@ func (p *Planner) RegisterStore(r gin.IRoutes)       // /store
   overview). `app.New` logs once at startup:
   `slog.Warn("baremetal runtime: workloads run as the server's OS user; projects are not isolated from each other (ADR 0007)")`.
 
-### 7. Hand-offs (step 7)
+### 7. Hand-offs (step 8)
 
 - **A3 run pinned at deploy.** `services.run_id` already exists
   (`pkg/serving/model.go:20`) and is written from the resolved run.
@@ -554,7 +554,7 @@ func (p *Planner) RegisterStore(r gin.IRoutes)       // /store
 | 6 Access | `/store`, `/metrics`, `/health` on the main router | Workload listener on `server.http_addr`; own `workload_key`, `metrics_token`, `workload_url` |
 | 7 Hand-offs | — | Pin, existence check |
 
-Boundary e2e topology (overview §8 step 9): a Home (baremetal, Local
+Boundary e2e topology (overview §8 step 10): a Home (baremetal, Local
 Member) plus one docker Member with the built-in store, both in CI. Project
 A is on the Member and project B is local. The test runs notebook →
 template → run → serve, then Restart and checks the run id is unchanged.
@@ -916,7 +916,8 @@ unless marked independent.
   - Limitations: a failure after the owner deleted its row but before the
     Home deletes its directory row leaves the Home's row; repeating the
     delete calls `DeleteProject` again, which finds nothing and succeeds.
-    G4 (the Member workload listener) stays open for step 5.
+    G4 (the Member workload listener) stayed open for step 5 and closed
+    in S5c.
 
 **Step 5**
 - **S5a Planner, token, `/store`.** Files: new `internal/access`,
@@ -936,17 +937,95 @@ unless marked independent.
   - A manifest test that rejects `pod_template` `piper-*` Secret refs and
     `hostPath`.
   - A token of a deleted and re-created project with the same id → 401.
+
+  Status: done. As built:
+  - `internal/access.Planner` (`New`, `Step`, `Token`, `Authorize`,
+    `RegisterStore`) owns the per-runtime plan. Baremetal gets the store
+    URL and token and the server's work root for both dirs; docker and k8s
+    get `runtime.workload_url + "/store"`, the project token and
+    `/piper-inputs`/`/piper-outputs`. The access travels only in the task
+    file (`proto.Task.Access`); argv carries `--task-file`,
+    `--result-file`, `--input-dir` and `--output-dir`. `taskStorageFor*`,
+    `queue.SetStorageConfig`, `Task/ExecSpec.StorageURL/StorageToken`, the
+    agent's `--storage-url`/`--storage-token` and `workloadTokenMiddleware`
+    are deleted.
+  - The token MAC is unpadded base64url. `/store` is registered for docker
+    and k8s on every backend (PUT, GET and `list=1`; no DELETE) and checks
+    both `objectkey.ProjectOf(key)` and the `objectkey.Project(pid)`
+    prefix, so `projects/proj` does not match `projects/proj-a/…`.
+  - `server.workload_key` and `server.metrics_token` are always generated
+    (trusted and member mode too); `app.Config.Validate` requires
+    `runtime.workload_url` and `server.workload_key` for docker and k8s.
+    `/metrics` compares the metrics token in constant time.
+  - `pod_template` is checked by `manifest.DriverK8sSpec.Validate`, called
+    from pipeline step resolution and notebook validation.
+  - Departures: `S3Store.Put` spools a non-seekable body to a temp file,
+    because the AWS SDK refuses an unseekable stream over plain HTTP and
+    `/store` PUTs arrive as request bodies. `k8slauncher.CreateJob` takes
+    `StepDirs`, and docker and k8s drivers reject non-absolute dirs. The
+    baremetal `.results` dir moved under the work root. Serving access was
+    left to S5b, which replaced it at its owner (`Planner.Model`).
+  - Limitations: trusted mode with no authenticator still serves the
+    Home's `/metrics` without a token.
 - **S5b Serving access.** Files: `pkg/serving/dispatch/localdriver{,/k8s}`,
   `cmd/piper/commands/internal_artifact_download.go`, `internal/artifact`
   (local path → `Planner.Model`). Checks: k8s serving with an s3 backend
   fetches through `/store` (fake clientset asserts the Secret is a volume
   on the init container only); docker mount source is under the store
   root or the cache root.
+
+  Status: done. As built:
+  - `Planner.Model(ctx, p, artifact.Model)` returns `serving.ModelPlan`
+    (`HostDir` or `Fetch{Access, Key}`). The types live in `pkg/serving`,
+    the driver contract, because `internal/access` imports
+    `internal/artifact`, which imports `pkg/serving`;
+    `serving.ResolvedModel` is `{RunID, ModelPlan}`. `access.Config` gains
+    `CacheRoot`; the store and the cache root are required for baremetal
+    and docker. A remote store's folder is staged into a temporary sibling
+    (mode 0755) and renamed into place, so a failed download leaves no
+    partial folder. `Resolver.LocalPath`, its `outputDir` and
+    `serving.ModelTarget` (`Driver.ModelTarget`, `Manager.ModelTarget`)
+    are removed: the planner decides per runtime.
+  - k8s serving: the Secret `piper-svc-<16 hex of sha256(p, name)>-access`
+    holds only `access.json` (a JSON `proto.Access`: `<workload_url>/store`
+    and the project token), mounted 0444 at `/piper-access` into the
+    `artifact-download` init container alone. The init container's argv is
+    `internal artifact-download --access-file /piper-access/access.json
+    --prefix <key> --destination /piper-artifact`; the key is not secret.
+    `WithStorage`, the `PIPER_STORAGE_*`/`PIPER_ARTIFACT_*` env and the
+    command's `--storage-url`/`--storage-token` flags and env fallbacks are
+    removed. Services deployed before this keep their old `-artifact`
+    Secret until Stop (no migration, ADR 0008); Stop deletes only the new
+    name.
+  - Checks: `TestServingK8sDirectRuntimeLifecycle` (built-in and s3
+    store), `TestDeployFetchesThroughStoreWithAccessSecretOnInitOnly`,
+    `TestModelPlanPerRuntime` (store root and cache root),
+    `TestE2E_DockerServingFromUpload` inspects the mount source.
 - **S5c Member workload listener.** Files: `cmd/piper/commands/server.go`
   (`runMemberMode`), `internal/app/serve.go` (`registerWorkloadRoutes`).
   Check: Home+docker-Member e2e (§8 topology), including the `/store` 403.
 
-**Step 7**
+  Status: done. As built:
+  - `registerWorkloadRoutes(r, homeSessions)` mounts `/store` (docker,
+    k8s), `/health` and `/metrics`. The Home calls it on its main router
+    with `homeSessions` set, so `/metrics` also takes a system-admin
+    session there. `App.ServeWorkload` (`Piper.ServeWorkload`) serves a
+    router with only these routes on `server.http_addr` with `server.tls`
+    (the TLS and shutdown code is shared with `Serve` as
+    `listenAndServe`); there `/metrics` takes only `server.metrics_token`,
+    because a Member runs in trusted mode with no users and would otherwise
+    serve it open. `runMemberMode` runs the tunnel client and the listener
+    together; either stopping stops the other.
+  - `NewPiper` runs `EnsureServerSecrets` in every mode, so a Member
+    generates its own `workload_key` and `metrics_token`.
+  - Check: `TestE2E_HomeWithDockerMemberWorkloadListener` (tag e2e, needs
+    `PIPER_PIPELINE_DOCKER_E2E_IMAGE`; `PIPER_GOLDEN_DOCKER_HOST` on a
+    Linux daemon): a two-step run of a Member-owned project submitted
+    through the Home passes an artifact through the Member's `/store`;
+    the Member's `/store` answers 401 without a token and 403 with another
+    project's token, `/metrics` 401 with a project token.
+
+**Step 8**
 - **S7a A3 pin.** Files: `internal/app/service_api.go`,
   `internal/runlifecycle/recovery.go`, `pkg/serving/manager.go`. Check:
   pinned-run e2e (deploy → new successful run → Restart → same `run_id`);

@@ -100,5 +100,5 @@ func New(deps Deps) *Manager {
 
 // SetScheduler wires the *ischeduler.Scheduler into the Manager after
 // construction. Mirrors *queue.Queue's own post-New() setter idiom
-// (SetEventPublisher/SetBackend/SetStorageConfig/SetRetryPolicy/...).
+// (SetEventPublisher/SetBackend/SetRetryPolicy/...).
 func (m *Manager) SetScheduler(s *ischeduler.Scheduler) { m.deps.Scheduler = s }

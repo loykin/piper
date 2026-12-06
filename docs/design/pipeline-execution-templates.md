@@ -147,10 +147,10 @@ The contract itself is pinned by a test. On each of the three runtimes:
 1. Put an `import sklearn` notebook and a `requirements.txt` in the notebook workspace.
 2. Build a template in the UI editor with the Notebook template and the pip preset.
 3. The run ends `success` and has the `model.pkl` and `executed.ipynb` artifacts.
-   (The current golden test checks `executed.ipynb` only; extending it through serving is step 7 of `docs/architecture/overview.md` §8.)
+   (The current golden test checks `executed.ipynb` only; extending it through serving is step 10 of `docs/architecture/overview.md` §8.)
 4. Reopening it with New Version does not lock the Design tab.
 
-Use real-world conditions: a non-root `jupyter/*` image and a configured `workload_token`.
+Use real-world conditions: a non-root `jupyter/*` image and a configured `workload_key`.
 
 ## 10. Order
 

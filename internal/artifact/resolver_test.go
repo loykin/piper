@@ -3,8 +3,6 @@ package artifact_test
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -54,8 +52,8 @@ func (f fixture) put(t *testing.T, key, content string) {
 	}
 }
 
-func (f fixture) resolver(outputDir string) *artifact.Resolver {
-	return artifact.NewResolver(f.repos.Run, f.repos.Upload, f.store, outputDir)
+func (f fixture) resolver() *artifact.Resolver {
+	return artifact.NewResolver(f.repos.Run, f.repos.Upload, f.store)
 }
 
 func fromArtifact(runRef string) serving.ModelRef {
@@ -66,7 +64,7 @@ func TestResolveArtifactLatestAndExplicit(t *testing.T) {
 	f := newFixture(t, storage.NewMemStore())
 	f.run(t, "proj-a", "run-1")
 	f.put(t, objectkey.Artifact("proj-a", "run-1", "fit", "model")+"/weights.bin", "w")
-	r := f.resolver(t.TempDir())
+	r := f.resolver()
 	for _, ref := range []string{"latest", "", "run-1"} {
 		m, err := r.Resolve(context.Background(), "proj-a", fromArtifact(ref))
 		if err != nil || m.RunID != "run-1" || m.Key != objectkey.Artifact("proj-a", "run-1", "fit", "model") {
@@ -84,7 +82,7 @@ func TestResolveArtifactOfAnotherProjectIsNotFound(t *testing.T) {
 	// Even an object at proj-a's key for run-b is not enough: the run row
 	// must be in proj-a.
 	f.put(t, objectkey.Artifact("proj-a", "run-b", "fit", "model")+"/weights.bin", "w")
-	_, err := f.resolver(t.TempDir()).Resolve(context.Background(), "proj-a", fromArtifact("run-b"))
+	_, err := f.resolver().Resolve(context.Background(), "proj-a", fromArtifact("run-b"))
 	if !errors.Is(err, serving.ErrModelNotFound) || err.Error() != "model train/fit/model of run run-b not found" {
 		t.Fatalf("Resolve = %v, want ErrModelNotFound with the run message", err)
 	}
@@ -96,7 +94,7 @@ func TestResolveArtifactWithoutObjectsIsNotFound(t *testing.T) {
 	f := newFixture(t, storage.NewMemStore())
 	f.run(t, "proj-a", "run-1")
 	f.put(t, objectkey.Artifact("proj-a", "run-1", "fit", "model-v2")+"/weights.bin", "w")
-	r := f.resolver(t.TempDir())
+	r := f.resolver()
 	_, err := r.Resolve(context.Background(), "proj-a", fromArtifact("run-1"))
 	if !errors.Is(err, serving.ErrModelNotFound) || err.Error() != "model train/fit/model of run run-1 not found" {
 		t.Fatalf("Resolve = %v", err)
@@ -113,7 +111,7 @@ func TestResolveArtifactRejectsUnsafeNames(t *testing.T) {
 	f := newFixture(t, storage.NewMemStore())
 	f.run(t, "proj-a", "run-1")
 	for _, ref := range []*serving.ArtifactRef{{Pipeline: "train", Step: "..", Artifact: "model"}, {Pipeline: "train", Step: "fit", Artifact: "a/b"}} {
-		if _, err := f.resolver(t.TempDir()).Resolve(context.Background(), "proj-a", serving.ModelRef{FromArtifact: ref}); err == nil {
+		if _, err := f.resolver().Resolve(context.Background(), "proj-a", serving.ModelRef{FromArtifact: ref}); err == nil {
 			t.Errorf("Resolve(%+v) = nil error", ref)
 		}
 	}
@@ -125,7 +123,7 @@ func TestResolveUpload(t *testing.T) {
 	if err := f.repos.Upload.Create(ctx, &upload.Upload{ProjectID: "proj-a", ID: "u1", Name: "resnet50", CreatedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
-	r := f.resolver(t.TempDir())
+	r := f.resolver()
 	m, err := r.Resolve(ctx, "proj-a", serving.ModelRef{FromUpload: "resnet50"})
 	if err != nil || m.RunID != "" || m.Key != objectkey.Upload("proj-a", "u1") {
 		t.Fatalf("Resolve = %+v, %v", m, err)
@@ -133,49 +131,5 @@ func TestResolveUpload(t *testing.T) {
 	_, err = r.Resolve(ctx, "proj-b", serving.ModelRef{FromUpload: "resnet50"})
 	if !errors.Is(err, serving.ErrModelNotFound) || err.Error() != "upload resnet50 not found" {
 		t.Fatalf("Resolve in another project = %v", err)
-	}
-}
-
-func TestLocalPathUsesTheBuiltInStoreRoot(t *testing.T) {
-	outputDir := t.TempDir()
-	ls, err := storage.NewLocal(filepath.Join(outputDir, "store"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := newFixture(t, ls)
-	f.put(t, "projects/proj-a/uploads/u1/weights.bin", "local")
-	path, err := f.resolver(outputDir).LocalPath(context.Background(), artifact.Model{Key: objectkey.Upload("proj-a", "u1")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if data, err := os.ReadFile(filepath.Join(path, "weights.bin")); err != nil || string(data) != "local" {
-		t.Fatalf("read %s: %q, %v", path, data, err)
-	}
-}
-
-// A remote store's folder is staged once under the cache and reused.
-func TestLocalPathStagesRemoteStoreOnce(t *testing.T) {
-	outputDir := t.TempDir()
-	ms := storage.NewMemStore()
-	f := newFixture(t, ms)
-	key := objectkey.Artifact("proj-a", "run-1", "fit", "model")
-	f.put(t, key+"/weights.bin", "remote")
-	r := f.resolver(outputDir)
-	path, err := r.LocalPath(context.Background(), artifact.Model{RunID: "run-1", Key: key})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := filepath.Join(outputDir, "cache", "projects", "proj-a", "runs", "run-1", "fit", "model"); path != want {
-		t.Fatalf("LocalPath = %q, want %q", path, want)
-	}
-	if err := ms.Delete(context.Background(), key+"/weights.bin"); err != nil {
-		t.Fatal(err)
-	}
-	again, err := r.LocalPath(context.Background(), artifact.Model{RunID: "run-1", Key: key})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if data, err := os.ReadFile(filepath.Join(again, "weights.bin")); err != nil || string(data) != "remote" {
-		t.Fatalf("cached copy: %q, %v", data, err)
 	}
 }

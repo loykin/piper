@@ -51,7 +51,8 @@ func newConfigShowCmd(loader *cliconfig.Loader) *cobra.Command {
 			}
 			cfg.Storage.Token = redact(cfg.Storage.Token)
 			cfg.Storage.URL = redactURL(cfg.Storage.URL)
-			cfg.Server.WorkloadToken = redact(cfg.Server.WorkloadToken)
+			cfg.Server.WorkloadKey = redact(cfg.Server.WorkloadKey)
+			cfg.Server.MetricsToken = redact(cfg.Server.MetricsToken)
 			cfg.Server.AuthSigningKey = redact(cfg.Server.AuthSigningKey)
 			cfg.Server.SecretEncryptionKey = redact(cfg.Server.SecretEncryptionKey)
 			data, err := yaml.Marshal(cfg)

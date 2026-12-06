@@ -27,9 +27,15 @@ HTTP API and server composition.
   `uploads` and their keys `projects/<p>/uploads/<id>/…`, built only by
   `internal/objectkey` (`internal/app/uploads.go`, `pkg/upload`);
   the default project row it creates (`internal/app/piper.go:659`, `:1063`).
-- **Interfaces**: REST under `/api` ([contract-rest](#contract-rest)), `/store`
-  ([contract-store](#contract-store)), `/events` SSE, `/metrics`, `/mcp`.
-  The root package `piper` delegates to `*app.App`.
+- **Interfaces**: two listeners. The control listener (`server.http_addr`,
+  `App.Handler`): REST under `/api` ([contract-rest](#contract-rest)),
+  `/events` SSE, `/mcp`, the UI, `/health` and `/metrics` (process registry).
+  The workload listener (`runtime.workload_addr`, `App.WorkloadHandler`,
+  served by `ServeWorkload`): only `/store` ([contract-store](#contract-store);
+  docker and k8s), `/metrics` (with the run/queue collector) and `/health`.
+  The Home process runs both (`App.Serve`); a Member runs only the workload
+  listener. `/metrics` takes only `server.metrics_token` on both. The root
+  package `piper` delegates to `*app.App` (`Handler`, `WorkloadHandler`).
 - **Must not**: hold domain rules; it composes, the domain packages decide.
 - **Code**: `internal/app`, `internal/httpx`, root package, `cmd/piper`.
 - **Leaves**: [package-layout](../playbooks/backend/package-layout.md).
@@ -107,9 +113,11 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
 - **Owns**: run artifact keys `projects/<p>/runs/<run>/<step>/<artifact>/…`
   (writes them through `objectkey.Artifact`, `uploadOutputs` in
   `pkg/pipeline/worker/agent/runner.go`); its step workspace under
-  `work/projects/<p>/runs/<run>/<step>`. Requires a storage URL.
+  `projects/<p>/runs/<run>/<step>` under its output root. Reads the store
+  only from the task file's `access` and refuses to start without it.
 - **Interfaces**: task file + step env ([contract-step](#contract-step));
-  storage through `/store` or the configured URL ([contract-store](#contract-store)).
+  storage through `/store` with a project token (docker, k8s) or the
+  server's own store (baremetal) ([contract-store](#contract-store)).
 - **Must not**: know tools or package managers.
 - **Code**: `pkg/pipeline/worker/agent`, `pkg/pipeline/executor`, `internal/srcfetch`,
   `internal/logsink`.
@@ -141,9 +149,13 @@ Model services.
 - **Owns**: `services`, `service_history`; Deployments / containers / processes.
   Manager writes rows and runtime fields (`Upsert`, `SetRuntime`, `SetStatus`);
   the sink writes status+reason+endpoint only (`SetStatusEndpoint`).
-- **Interfaces**: `serving.Driver` (`ModelTarget`, `Deploy` with a
-  `ResolvedModel`); resolves `from_artifact` / `from_upload` through
-  `internal/artifact.Resolver`.
+- **Interfaces**: `serving.Driver` (`Deploy` with a `ResolvedModel`: the
+  run id and the `ModelPlan` from `access.Planner.Model`, a host folder for
+  baremetal/docker or a `/store` fetch for k8s); resolves `from_artifact` /
+  `from_upload` through `internal/artifact.Resolver` (which folder).
+- **Must not**: hand a workload the store's own URL or credentials; the k8s
+  access Secret (`piper-svc-<hash>-access`) is a file on the
+  `artifact-download` init container only.
 - **Code**: `pkg/serving`, `pkg/serving/dispatch/localdriver{,/k8s}`,
   `pkg/serving/servingdriver/*`, `internal/app/service_api.go`.
 - **Leaves**: [serving](../playbooks/backend/serving.md). Its predict
@@ -161,22 +173,29 @@ Model services.
   [contract-workload-proxy](#contract-workload-proxy).
 
 ### storage
-Artifact store and the built-in `/store`.
+Artifact store and the workload `/store`.
 - **Does**: one object store per installation, always required (startup
-  fails without it); artifact resolution for serving and viewers; the
-  `/store` endpoint for docker/k8s workloads.
+  fails without it); artifact resolution for serving and viewers (which
+  folder, `internal/artifact`); how a workload reaches the store
+  (`internal/access`, the `planAccess` owner): a step's store access and
+  input/output roots, a service's model folder (`Planner.Model`: host
+  folder, staged under the cache root for a remote store, or a `/store`
+  fetch on k8s), project tokens, and the project-scoped `/store` endpoint
+  for docker/k8s workloads, for every backend.
 - **Owns**: the `storage:` config and the store client; `internal/objectkey`,
   the only code that builds a key (`projects/<p>/…`) or a local path derived
-  from one (`OutputDir/work/`, `OutputDir/cache/`). Each prefix's objects
+  from one (`OutputDir/work/`, `OutputDir/cache/`); `internal/access` and
+  `server.workload_key` (never leaves the server). Each prefix's objects
   belong to the component that writes them (above). Changing `storage.url`
   means the old objects are gone: reads answer 404.
-- **Code**: `pkg/storage`, `internal/artifact`, `internal/objectkey`, `internal/app/serve.go` (`/store`),
+- **Code**: `pkg/storage`, `internal/artifact`, `internal/objectkey`,
+  `internal/access` (`/store`, project tokens, step and model plans),
   `internal/app/storage_admin.go`, `internal/app/artifacts.go`.
 - **Leaves**: [storage](../playbooks/backend/storage.md).
 - **ADRs**: [0005](../decisions/0005-storage-configured-in-one-place.md),
   [0009](../decisions/0009-remove-the-legacy-storage-yaml-refusal.md),
-  [0007](../decisions/0007-projects-isolate-workload-data.md) (target:
-  project-scoped keys and token, `/store` for every backend).
+  [0007](../decisions/0007-projects-isolate-workload-data.md)
+  (project-scoped keys and token, `/store` for every backend).
 
 ### logs-metrics
 - **Does**: collects step log lines and metrics and stores them in the DB or
@@ -199,7 +218,10 @@ Artifact store and the built-in `/store`.
   [contract-member-rpc](#contract-member-rpc) `DeleteProject`).
 - **Owns**: no rows of its own; it calls the owners' delete methods.
   Jobs: `runs`, `stats`, `notebook_history`, `service_history`,
-  `viewer_expired` (`internal/app/piper.go:480`, `serve.go:114`). There is no
+  `viewer_expired`, all registered in `app.New` (`internal/app/piper.go`),
+  which also fails viewers a previous process left running
+  (`MarkStaleFailed`). They are execution-plane startup work, so a Member
+  runs them too; nothing is registered in `App.Serve`. There is no
   orphan sweep: project delete removes the project's rows and its
   `projects/<p>/` prefixes ([deletion](../playbooks/backend/deletion.md#project-delete)).
 - **Code**: `internal/retention`, `internal/projectcleanup`,
@@ -231,7 +253,10 @@ driving its own single runtime
   over the tunnel), signs a delegation for each call, accepts Member
   enrollment and keeps the Member directory and audit trail. On a remote
   Member, verifies each delegation and serves relayed requests and run RPCs
-  against its own database, runtime and store.
+  against its own database, runtime and store, and serves its own workload
+  listener (`/store`, `/metrics`, `/health`; `App.ServeWorkload`) on
+  `runtime.workload_addr` for its own workloads. A Member has no control
+  listener and rejects `server.http_addr`.
 - **Owns**: on the Home, `federation_members`, `federation_audit_events` and
   `projects.owner_member_id`, written once at create
   (`pkg/federation` `Service.CreateProject`) and never changed; on a Member,
@@ -243,7 +268,7 @@ driving its own single runtime
   [contract-member-project-relay](#contract-member-project-relay),
   [contract-member-tunnel](#contract-member-tunnel);
   `/api/system/federation/{members,audit-events}`; config `deployment.*`,
-  `home.*`.
+  `home.*`; a Member's workload listener ([contract-store](#contract-store)).
 - **Must not**: read or write a Member's repositories from the Home; let a
   project route fall through to the Home's local handlers for a remotely
   owned project (relay groups fail closed); dispatch a workload across
@@ -297,7 +322,7 @@ these must say how it avoids making it worse.
 | `notebook_servers` | `StatusSink` (`ApplyStatusReport` for live reports, `FinishRun` for stopped/failed; `pkg/notebook/status.go`); `Manager` (`SetRuntime`, `SetStatus`, `MarkStopping`, `StartRun`, `FinishRun`; `pkg/notebook/manager.go`) | Split by column, as designed: a report writes only the columns it carries, with runtime ownership checked in the same `UPDATE`. Stop writes `stopping` only after `Driver.Stop` succeeds and only over a live status (`MarkStopping`), so `failed` keeps its reason |
 | `notebook_volumes` | `Manager` (`SetStatus`, `SetWorkDir` after provisioning, `SetRuntimeID` after `Driver.Start`); `StatusSink` (`SetWorkDir`) | Split by column, as designed: only `SetStatus` writes `status`, so a volume released while a start is in flight stays released |
 | `services` | `Manager` (`Upsert`, `SetRuntime`, `SetStatus`); `StatusSink` (`SetStatusEndpoint`) | Split by column, as designed. `Manager.SetYAML` (`pkg/serving/manager.go:238`) is a full-row `Update` with no callers |
-| `projects/<p>/runs/<run>/…` artifact keys | agent writes (`uploadOutputs`); any workload through `/store` PUT (`registerStoreRoutes`, `internal/app/serve.go`); `internal/app/artifacts.go` deletes (`objectkey.Run`); project delete removes `objectkey.Project` | Keys built only in `internal/objectkey`. Overview A2 (the installation-wide `/store` token) |
+| `projects/<p>/runs/<run>/…` artifact keys | agent writes (`uploadOutputs`); a docker/k8s workload of project `p` through `/store` PUT (`access.Planner.RegisterStore`); `internal/app/artifacts.go` deletes (`objectkey.Run`); project delete removes `objectkey.Project` | Keys built only in `internal/objectkey`. A baremetal step runs as the server's OS user and is not isolated (overview §3.3) |
 | `projects` | `pkg/project` handler; `internal/app` default and auto-created projects (`piper.go:659`, `:676`, `:1063`); federation: audited create with `owner_member_id`, fixed from then on (`pkg/federation` `Service.CreateProject`); Member-side auto-create (`ensureExecutionProject`) and delete (`App.DeleteProject`) | The owner deletes its own row; the Home deletes its directory row after, a no-op on the shared database of the Local Member |
 | `alert_rules`, `schedules` | Config columns by the handler; runtime columns by the engine / runlifecycle | Split by column, as designed |
 
@@ -309,8 +334,8 @@ there.
 | Node | Contract | Producer → consumer | Defined in |
 |---|---|---|---|
 | <a id="contract-manifest"></a>contract-manifest | Pipeline / Notebook / ModelService YAML | user, UI, templates → `pkg/manifest`, domain parsers | [manifests](../playbooks/backend/manifests.md); stored specs carry no compatibility: [ADR 0008](../decisions/0008-no-pre-release-compatibility.md) |
-| <a id="contract-step"></a>contract-step | Task file + step env | dispatch backends → agent / user command | [pipelines#step-contract](../playbooks/backend/pipelines.md#step-contract); [ADR 0003](../decisions/0003-executor-knows-no-tools.md) |
-| <a id="contract-store"></a>contract-store | `/store` + workload token | workloads → `internal/app` `/store` | [storage#configuration-and-reachability](../playbooks/backend/storage.md#configuration-and-reachability); [ADR 0005](../decisions/0005-storage-configured-in-one-place.md), [ADR 0007](../decisions/0007-projects-isolate-workload-data.md) |
+| <a id="contract-step"></a>contract-step | Task file (incl. `access`: store URL + token) + step env; argv carries only file paths and the input/output roots | dispatch backends (`access.Planner.Step`) → agent / user command | [pipelines#step-contract](../playbooks/backend/pipelines.md#step-contract); [ADR 0003](../decisions/0003-executor-knows-no-tools.md) |
+| <a id="contract-store"></a>contract-store | `PUT`/`GET /store/*key`, `GET /store/?list=1&prefix=…` + project token (`ppt1.<p>.<mac>`); key or prefix must be under `projects/<p>/` (else 403), no token 401, no `DELETE` | docker/k8s workloads (steps; the k8s serving `artifact-download` init container) → `internal/access` on the installation that runs them, served only on its workload listener (`runtime.workload_addr`; the Home process's own or a Member's), never on `server.http_addr` | [storage#configuration-and-reachability](../playbooks/backend/storage.md#configuration-and-reachability); [ADR 0005](../decisions/0005-storage-configured-in-one-place.md), [ADR 0007](../decisions/0007-projects-isolate-workload-data.md) |
 | <a id="contract-rest"></a>contract-rest | REST API | `internal/app` + domain handlers → UI, CLI, clients | [openapi.yaml](../reference/openapi.yaml), [api-conventions](../playbooks/backend/api-conventions.md) |
 | <a id="contract-db"></a>contract-db | DB schema and migrations | [store](#store) → every repository caller | `internal/store/migrations/{sqlite,postgres}`; FK rules in [deletion](../playbooks/backend/deletion.md); no data migration before release: [ADR 0008](../decisions/0008-no-pre-release-compatibility.md) |
 | <a id="contract-runtime-driver"></a>contract-runtime-driver | Pipeline / notebook / serving driver interfaces and result reporting | managers, queue → k8s / docker / baremetal drivers | [runtime-drivers](../playbooks/backend/runtime-drivers.md); [ADR 0001](../decisions/0001-one-runtime-per-installation.md); [execution model](execution-model.md) |

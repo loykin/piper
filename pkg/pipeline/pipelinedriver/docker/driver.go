@@ -152,18 +152,19 @@ func (d *Driver) Start(ctx context.Context, task *proto.Task, spec pipelinedrive
 	if image == "" {
 		return pipelinedriver.Handle{}, fmt.Errorf("docker driver: spec.Image is required (resolve image before calling Start)")
 	}
+	if !strings.HasPrefix(spec.InputDir, "/") || !strings.HasPrefix(spec.OutputDir, "/") {
+		return pipelinedriver.Handle{}, fmt.Errorf("docker driver: spec.InputDir and spec.OutputDir must be absolute container paths")
+	}
 
 	// The task and result files live only inside the container: the task
 	// carries resolved secrets, and a host directory would have to be writable
 	// by whatever uid the step image runs as. Outputs go to the artifact store,
 	// so no host directory is mounted either (as k8s uses emptyDir).
 	agentArgs, err := agent.BuildAgentExec(agent.AgentExecConfig{
-		StorageToken: spec.StorageToken,
-		StorageURL:   spec.StorageURL,
-		OutputDir:    pipelinedriver.ContainerOutputDir,
-		InputDir:     pipelinedriver.ContainerInputDir,
-		TaskFile:     containerTaskFile(spec.RuntimeKey),
-		ResultFile:   containerResultFile(spec.RuntimeKey),
+		OutputDir:  spec.OutputDir,
+		InputDir:   spec.InputDir,
+		TaskFile:   containerTaskFile(spec.RuntimeKey),
+		ResultFile: containerResultFile(spec.RuntimeKey),
 	})
 	if err != nil {
 		return pipelinedriver.Handle{}, fmt.Errorf("build agent args: %w", err)
@@ -248,7 +249,7 @@ func (d *Driver) Start(ctx context.Context, task *proto.Task, spec pipelinedrive
 		return pipelinedriver.Handle{}, fmt.Errorf("container create: %w", err)
 	}
 
-	if err := d.copyRuntimeFiles(ctx, resp.ID, spec.RuntimeKey, task); err != nil {
+	if err := d.copyRuntimeFiles(ctx, resp.ID, spec, task); err != nil {
 		_, _ = d.client.ContainerRemove(ctx, resp.ID, dockerclient.ContainerRemoveOptions{Force: true})
 		return pipelinedriver.Handle{}, fmt.Errorf("copy task file into container: %w", err)
 	}
@@ -375,7 +376,7 @@ func containerResultFile(runtimeKey string) string {
 // with the agent's runtime, output and input roots. CopyUIDGID chowns them to
 // the container's user, so a non-root image can read its 0600 task file and
 // create the roots it could not create under / itself.
-func (d *Driver) copyRuntimeFiles(ctx context.Context, containerID, runtimeKey string, task *proto.Task) error {
+func (d *Driver) copyRuntimeFiles(ctx context.Context, containerID string, spec pipelinedriver.ExecSpec, task *proto.Task) error {
 	data, err := json.Marshal(task)
 	if err != nil {
 		return fmt.Errorf("marshal task: %w", err)
@@ -388,15 +389,15 @@ func (d *Driver) copyRuntimeFiles(ctx context.Context, containerID, runtimeKey s
 		mode int64
 	}{
 		{pipelinedriver.ContainerResultDir, 0700},
-		{pipelinedriver.ContainerOutputDir, 0755},
-		{pipelinedriver.ContainerInputDir, 0755},
+		{spec.OutputDir, 0755},
+		{spec.InputDir, 0755},
 	}
 	for _, dir := range dirs {
 		if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: strings.TrimPrefix(dir.path, "/") + "/", Mode: dir.mode, ModTime: now}); err != nil {
 			return err
 		}
 	}
-	if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: strings.TrimPrefix(containerTaskFile(runtimeKey), "/"), Mode: 0600, Size: int64(len(data)), ModTime: now}); err != nil {
+	if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: strings.TrimPrefix(containerTaskFile(spec.RuntimeKey), "/"), Mode: 0600, Size: int64(len(data)), ModTime: now}); err != nil {
 		return err
 	}
 	if _, err := tw.Write(data); err != nil {

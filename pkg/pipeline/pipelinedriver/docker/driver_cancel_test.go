@@ -26,7 +26,8 @@ func TestDockerDriverCancelDuringStartStopsJustCreatedContainer(t *testing.T) {
 	}, pipelinedriver.ExecSpec{
 		RuntimeKey: "worker-1-run-1-train-a1",
 		Image:      "python:3.11",
-		OutputDir:  t.TempDir(),
+		InputDir:   "/piper-inputs",
+		OutputDir:  "/piper-outputs",
 	})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -101,7 +102,8 @@ func TestDockerDriverCancelWhileRunningUnblocksWaitAndRemovesContainer(t *testin
 	}, pipelinedriver.ExecSpec{
 		RuntimeKey: "worker-1-run-1-train-a1",
 		Image:      "python:3.11",
-		OutputDir:  t.TempDir(),
+		InputDir:   "/piper-inputs",
+		OutputDir:  "/piper-outputs",
 	})
 	if err != nil {
 		t.Fatalf("Start: %v", err)

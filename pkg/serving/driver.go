@@ -3,6 +3,8 @@ package serving
 import (
 	"context"
 	"errors"
+
+	"github.com/loykin/piper/internal/proto"
 )
 
 // ErrModelNotFound marks a model reference that names nothing: a run, an
@@ -11,37 +13,37 @@ import (
 // touches a running version, and the handlers answer 400 with its message.
 var ErrModelNotFound = errors.New("model not found")
 
-// ModelTarget declares where a driver needs the resolved model folder.
-type ModelTarget string
+// ModelPlan is how a service's workload gets its model folder. It is built
+// only by internal/access (Planner.Model) for the installation's runtime;
+// exactly one field is set.
+type ModelPlan struct {
+	// HostDir is the folder on the Piper host: baremetal serves it as
+	// $PIPER_MODEL_DIR, docker bind-mounts it read-only at
+	// servingdriver.ContainerModelDir.
+	HostDir string
+	// Fetch is set for k8s: an init container downloads Key through
+	// Access (the installation's /store and the project token).
+	Fetch *ModelFetch
+}
 
-const (
-	// ModelTargetLocal: a folder on the Piper host (docker bind mount,
-	// baremetal process). ResolvedModel.LocalPath is set.
-	ModelTargetLocal ModelTarget = "local"
-	// ModelTargetRemote: the workload fetches the folder itself from the
-	// store by ResolvedModel.Key (k8s init container).
-	ModelTargetRemote ModelTarget = "remote"
-)
+// ModelFetch names the folder a k8s workload downloads and the store access
+// it downloads it with.
+type ModelFetch struct {
+	Access proto.Access
+	Key    string
+}
 
 // ResolvedModel is the model folder a driver serves at $PIPER_MODEL_DIR.
 type ResolvedModel struct {
 	// RunID is the run the artifact came from; empty for an upload.
 	RunID string
-	// Key is the storage key of the model folder.
-	Key string
-	// LocalPath is the folder on the Piper host; set only for
-	// ModelTargetLocal drivers.
-	LocalPath string
+	ModelPlan
 }
 
 // Driver abstracts the installation-owned runtime that executes a service.
 // Piper calls it in-process; implementations talk directly to Kubernetes,
 // Docker, or the local process supervisor.
 type Driver interface {
-	// ModelTarget declares how this driver expects the model folder to be
-	// delivered. K8s returns ModelTargetRemote because pods cannot access
-	// Piper's local filesystem; Docker and baremetal return ModelTargetLocal.
-	ModelTarget() ModelTarget
 	Deploy(ctx context.Context, spec ModelService, model ResolvedModel, yamlStr string) (*Service, error)
 	Stop(ctx context.Context, svc *Service) error
 }

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/loykin/piper/internal/access"
 	iagent "github.com/loykin/piper/internal/agent"
 	"github.com/loykin/piper/internal/directruntime"
 	"github.com/loykin/piper/internal/logsink"
@@ -21,8 +22,9 @@ const localBaremetalRuntimeID = "piper-baremetal-runtime"
 // pipeline execution. No worker tunnel is involved.
 type BaremetalBackendConfig struct {
 	MetaDir     string // directory for metadata + PID sidecar files; default: $TMPDIR/piper-meta
-	OutputDir   string
 	Concurrency int
+	// PlanStep is access.Planner.Step (store access and step roots).
+	PlanStep func(ctx context.Context, projectID string) (access.StepPlan, error)
 	// RemoteStore is true when using S3 or other remote artifact store, for
 	// best-effort crash-residue cleanup logging in the baremetal driver.
 	RemoteStore bool
@@ -64,18 +66,8 @@ func NewBaremetalBackend(cfg BaremetalBackendConfig) (*BaremetalBackend, error) 
 		RuntimeID:   localBaremetalRuntimeID,
 		Driver:      driver,
 		Concurrency: cfg.Concurrency,
-		OutputDir:   cfg.OutputDir,
 		// No ResolveImage: baremetal subprocesses have no image concept.
-		ResolveStorage: func(task *proto.Task) (string, string) {
-			// Baremetal shares the host filesystem directly (same host,
-			// real paths) — no file:// -> HTTP rewrite needed, unlike
-			// docker/k8s. Mirrors the existing server.local/embedded-worker
-			// precedent's LocalStoreAccess:true treatment for baremetal.
-			if task == nil {
-				return "", ""
-			}
-			return task.StorageURL, task.StorageToken
-		},
+		PlanStep:     cfg.PlanStep,
 		LogClient:    cfg.LogClient,
 		ReportResult: cfg.Complete,
 		RenewLeases: func(taskIDs []string) error {

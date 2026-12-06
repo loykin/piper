@@ -18,7 +18,8 @@ func TestAgentExecWritesResultForParentWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	task := &proto.Task{ProjectID: "project-a", ID: "run-agent:agent-step", RunID: "run-agent", StepName: "agent-step", Step: stepJSON}
+	task := &proto.Task{ProjectID: "project-a", ID: "run-agent:agent-step", RunID: "run-agent", StepName: "agent-step", Step: stepJSON,
+		Access: proto.Access{StorageURL: "file://" + t.TempDir()}}
 	dir := t.TempDir()
 	taskFile := filepath.Join(dir, "task.json")
 	if err := agent.WriteTaskFile(taskFile, task); err != nil {
@@ -26,7 +27,7 @@ func TestAgentExecWritesResultForParentWorker(t *testing.T) {
 	}
 	resultFile := filepath.Join(dir, "result.json")
 	if err := runAgentExec(context.Background(), agentExecFlags{
-		taskFile: taskFile, outputDir: dir, inputDir: dir, resultFile: resultFile, storageURL: "file://" + t.TempDir(),
+		taskFile: taskFile, outputDir: dir, inputDir: dir, resultFile: resultFile,
 	}); err != nil {
 		t.Fatal(err)
 	}

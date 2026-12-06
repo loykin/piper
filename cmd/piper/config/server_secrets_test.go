@@ -48,6 +48,8 @@ func TestEnsureServerSecretsHonorsExplicitAndInsecureSettings(t *testing.T) {
 		DataDir:                  dataDir,
 		AuthSigningKey:           "explicit-auth-key",
 		SecretEncryptionKey:      "explicit-encryption-key",
+		WorkloadKey:              "explicit-workload-key",
+		MetricsToken:             "explicit-metrics-token",
 		AllowInsecureTrustedMode: true,
 		AllowInsecureDevKey:      true,
 	}}
@@ -75,25 +77,25 @@ func TestEnsureServerSecretsRejectsExposedFile(t *testing.T) {
 	}
 }
 
-func TestEnsureServerSecretsGeneratesWorkloadToken(t *testing.T) {
+func TestEnsureServerSecretsGeneratesWorkloadKeyAndMetricsToken(t *testing.T) {
 	dataDir := t.TempDir()
 	first := RootConfig{Server: ServerConfig{DataDir: dataDir}}
 	if _, err := EnsureServerSecrets(&first); err != nil {
 		t.Fatal(err)
 	}
-	if first.Server.WorkloadToken == "" {
-		t.Fatal("authenticated server must get a workload token")
+	if first.Server.WorkloadKey == "" || first.Server.MetricsToken == "" {
+		t.Fatal("server must get a workload key and a metrics token")
 	}
 	second := RootConfig{Server: ServerConfig{DataDir: dataDir}}
 	if _, err := EnsureServerSecrets(&second); err != nil {
 		t.Fatal(err)
 	}
-	if second.Server.WorkloadToken != first.Server.WorkloadToken {
-		t.Fatal("workload token changed across restarts")
+	if second.Server.WorkloadKey != first.Server.WorkloadKey || second.Server.MetricsToken != first.Server.MetricsToken {
+		t.Fatal("workload key or metrics token changed across restarts")
 	}
 }
 
-func TestEnsureServerSecretsAddsWorkloadTokenToExistingFile(t *testing.T) {
+func TestEnsureServerSecretsAddsWorkloadKeyToExistingFile(t *testing.T) {
 	dataDir := t.TempDir()
 	path := filepath.Join(dataDir, ServerSecretsFilename)
 	if err := os.WriteFile(path, []byte("version: 1\nauth_signing_key: auth\nsecret_encryption_key: enc\n"), 0o600); err != nil {
@@ -104,28 +106,33 @@ func TestEnsureServerSecretsAddsWorkloadTokenToExistingFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !result.Generated || cfg.Server.WorkloadToken == "" {
-		t.Fatalf("expected workload token to be added, result=%+v", result)
+	if !result.Generated || cfg.Server.WorkloadKey == "" || cfg.Server.MetricsToken == "" {
+		t.Fatalf("expected workload key and metrics token to be added, result=%+v", result)
 	}
 	if cfg.Server.AuthSigningKey != "auth" || cfg.Server.SecretEncryptionKey != "enc" {
 		t.Fatal("existing keys must be kept")
 	}
 }
 
-func TestEnsureServerSecretsWorkloadTokenExplicitAndTrusted(t *testing.T) {
-	explicit := RootConfig{Server: ServerConfig{DataDir: t.TempDir(), WorkloadToken: "explicit"}}
+// The workload key is generated in trusted mode too: workload isolation does
+// not depend on user auth (docs/design/project-isolation.md §6).
+func TestEnsureServerSecretsWorkloadKeyExplicitAndTrusted(t *testing.T) {
+	explicit := RootConfig{Server: ServerConfig{DataDir: t.TempDir(), WorkloadKey: "explicit"}}
 	if _, err := EnsureServerSecrets(&explicit); err != nil {
 		t.Fatal(err)
 	}
-	if explicit.Server.WorkloadToken != "explicit" {
-		t.Fatalf("explicit workload token overridden: %q", explicit.Server.WorkloadToken)
+	if explicit.Server.WorkloadKey != "explicit" {
+		t.Fatalf("explicit workload key overridden: %q", explicit.Server.WorkloadKey)
 	}
 
 	trusted := RootConfig{Server: ServerConfig{DataDir: t.TempDir(), AllowInsecureTrustedMode: true, AllowInsecureDevKey: true}}
 	if _, err := EnsureServerSecrets(&trusted); err != nil {
 		t.Fatal(err)
 	}
-	if trusted.Server.WorkloadToken != "" {
-		t.Fatal("trusted mode must not generate a workload token")
+	if trusted.Server.WorkloadKey == "" || trusted.Server.MetricsToken == "" {
+		t.Fatal("trusted mode must generate a workload key and a metrics token")
+	}
+	if trusted.Server.AuthSigningKey != "" || trusted.Server.SecretEncryptionKey != "" {
+		t.Fatal("trusted dev mode must not generate the auth signing or encryption key")
 	}
 }

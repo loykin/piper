@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/loykin/piper/internal/access"
 	iagent "github.com/loykin/piper/internal/agent"
 	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/proto"
@@ -31,17 +32,13 @@ type Config struct {
 	RuntimeID   string
 	Driver      pdriver.Driver
 	Concurrency int
-	OutputDir   string
 	// ResolveImage resolves the image for a task. nil when the runtime has
 	// no image concept (baremetal).
 	ResolveImage func(*proto.Task) (string, error)
-	// ResolveStorage resolves the storage URL/token a step should use.
-	// Runtime-specific policy (e.g. docker rewrites file:// to an HTTP
-	// endpoint the same way k8s Job pods must; baremetal passes task
-	// storage through unchanged since it shares the host filesystem) —
-	// injected so this package stays policy-free. Required.
-	ResolveStorage func(task *proto.Task) (storageURL, storageToken string)
-	LogClient      logsink.PushClient
+	// PlanStep is access.Planner.Step: the step's store access (written into
+	// task.Access) and its input/output roots. Required.
+	PlanStep  func(ctx context.Context, projectID string) (access.StepPlan, error)
+	LogClient logsink.PushClient
 	// ReportResult is called with the final TaskResult for each completed step.
 	ReportResult func(proto.TaskResult) error
 	// RenewLeases pushes active task IDs for lease renewal. May be nil.
@@ -83,8 +80,8 @@ func New(cfg Config) (*Runtime, error) {
 	if cfg.Concurrency <= 0 {
 		return nil, fmt.Errorf("directruntime: Concurrency must be > 0")
 	}
-	if cfg.ResolveStorage == nil {
-		return nil, fmt.Errorf("directruntime: ResolveStorage is required")
+	if cfg.PlanStep == nil {
+		return nil, fmt.Errorf("directruntime: PlanStep is required")
 	}
 	return &Runtime{cfg: cfg, active: make(map[string]*trackedTask)}, nil
 }
@@ -129,12 +126,16 @@ func (w *Runtime) Dispatch(ctx context.Context, task *proto.Task) error {
 		w.mu.Unlock()
 	}
 
-	storageURL, storageToken := w.cfg.ResolveStorage(task)
+	plan, err := w.cfg.PlanStep(ctx, task.ProjectID)
+	if err != nil {
+		rollback()
+		return fmt.Errorf("plan step access: %w", err)
+	}
+	task.Access = plan.Access
 	spec := pdriver.ExecSpec{
-		RuntimeKey:   runtimeKey,
-		OutputDir:    w.cfg.OutputDir,
-		StorageToken: storageToken,
-		StorageURL:   storageURL,
+		RuntimeKey: runtimeKey,
+		InputDir:   plan.InputDir,
+		OutputDir:  plan.OutputDir,
 	}
 	if w.cfg.LogClient != nil {
 		spec.LogSink = logsink.NewRedactingSink(logsink.NewBufferedLogSink(task.ProjectID, w.cfg.LogClient), logsink.ValuesFromEnv(task.Env))

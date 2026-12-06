@@ -127,12 +127,10 @@ func (d *Driver) Start(_ context.Context, task *proto.Task, spec pipelinedriver.
 	}
 
 	agentArgs, err := agent.BuildAgentExec(agent.AgentExecConfig{
-		StorageToken: spec.StorageToken,
-		StorageURL:   spec.StorageURL,
-		OutputDir:    spec.OutputDir,
-		InputDir:     spec.OutputDir,
-		TaskFile:     taskPath,
-		ResultFile:   resultPath,
+		OutputDir:  spec.OutputDir,
+		InputDir:   spec.InputDir,
+		TaskFile:   taskPath,
+		ResultFile: resultPath,
 	})
 	if err != nil {
 		_ = os.Remove(taskPath)

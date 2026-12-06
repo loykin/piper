@@ -2,6 +2,8 @@ package localdriver
 
 import (
 	"context"
+	"fmt"
+	"net"
 	"os"
 	"sync"
 	"testing"
@@ -299,6 +301,35 @@ func TestStaleOnExitCallbackIgnoredAfterRestart(t *testing.T) {
 	}
 	if _, err := d.allocatePort(); err == nil {
 		t.Fatal("replacement port was allocated a second time")
+	}
+}
+
+// A port another socket holds through a wildcard address (the server's own
+// listener on ":port", or a published container port) is never allocated,
+// even though a loopback-only bind would succeed on macOS.
+func TestAllocatePortSkipsPortHeldByWildcardListener(t *testing.T) {
+	for _, network := range []string{"tcp", "tcp4", "tcp6"} {
+		addr := ":0"
+		if network == "tcp6" {
+			addr = "[::]:0"
+		}
+		ln, err := net.Listen(network, addr)
+		if err != nil {
+			if network == "tcp6" {
+				continue // no IPv6 on this host
+			}
+			t.Fatal(err)
+		}
+		port := ln.Addr().(*net.TCPAddr).Port
+		d, _ := newTestDriver(t, &fakeRuntime{})
+		d.cfg.PortRange = fmt.Sprintf("%d-%d", port, port)
+		if got, err := d.allocatePort(); err == nil {
+			t.Errorf("%s wildcard listener on %d: allocatePort = %d, want no available port", network, port, got)
+		}
+		_ = ln.Close()
+		if got, err := d.allocatePort(); err != nil || got != port {
+			t.Errorf("%s: after close allocatePort = %d, %v; want %d", network, got, err, port)
+		}
 	}
 }
 

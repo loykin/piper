@@ -31,13 +31,17 @@ import (
 
 // Config holds Runner configuration.
 type Config struct {
-	StorageToken string
-	OutputDir    string // local output root directory
-	InputDir     string // local input root directory
+	// Access is the task file's store access (task.Access, planned by
+	// internal/access). StorageURL is required; its scheme selects the
+	// backend (s3://, file://, http://, https://).
+	Access proto.Access
 
-	// StorageURL selects the artifact store backend (required).
-	// Supported schemes: s3://, file://, http://, https://.
-	StorageURL string
+	// OutputDir and InputDir are the step roots (--output-dir,
+	// --input-dir): a step's workspace is
+	// objectkey.StepWorkspace(OutputDir, p, run, step), its inputs are
+	// staged at the same layout under InputDir. Both required.
+	OutputDir string
+	InputDir  string
 
 	// Git auth for source: git steps
 	GitToken string
@@ -54,21 +58,18 @@ type Runner struct {
 
 // New creates a Runner.
 func New(cfg Config) (*Runner, error) {
-	if cfg.OutputDir == "" {
-		cfg.OutputDir = "./piper-outputs"
-	}
-	if cfg.InputDir == "" {
-		cfg.InputDir = cfg.OutputDir // default: same directory (single machine)
+	if cfg.OutputDir == "" || cfg.InputDir == "" {
+		return nil, fmt.Errorf("agent: --output-dir and --input-dir are required")
 	}
 
 	r := &Runner{
 		cfg: cfg,
 	}
 
-	if cfg.StorageURL == "" {
-		return nil, fmt.Errorf("artifact store: a storage URL is required")
+	if cfg.Access.StorageURL == "" {
+		return nil, fmt.Errorf("artifact store: the task file has no storage access")
 	}
-	st, err := storage.Open(cfg.StorageURL, cfg.StorageToken)
+	st, err := storage.Open(cfg.Access.StorageURL, cfg.Access.Token)
 	if err != nil {
 		return nil, fmt.Errorf("artifact store: %w", err)
 	}
@@ -339,15 +340,16 @@ func checkTaskNames(task *proto.Task, stepName string) error {
 }
 
 // workspace is the step's output directory:
-// OutputDir/work/projects/<p>/runs/<run>/<step>.
+// OutputDir/projects/<p>/runs/<run>/<step> (OutputDir is the server's
+// OutputDir/work on baremetal).
 func (r *Runner) workspace(task *proto.Task, stepName string) string {
-	return objectkey.StepWorkspace(objectkey.WorkRoot(r.cfg.OutputDir), task.ProjectID, task.RunID, stepName)
+	return objectkey.StepWorkspace(r.cfg.OutputDir, task.ProjectID, task.RunID, stepName)
 }
 
 // inputDir is the step's input staging directory, the same layout under
-// InputDir (which defaults to OutputDir).
+// InputDir.
 func (r *Runner) inputDir(task *proto.Task, stepName string) string {
-	return objectkey.StepWorkspace(objectkey.WorkRoot(r.cfg.InputDir), task.ProjectID, task.RunID, stepName)
+	return objectkey.StepWorkspace(r.cfg.InputDir, task.ProjectID, task.RunID, stepName)
 }
 
 // cleanLocalWorkdir removes the step's local output and input staging dirs.

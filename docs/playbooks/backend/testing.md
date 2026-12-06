@@ -7,7 +7,7 @@
 
 - `make test-golden-e2e` runs the user's flow (notebook → editor template →
   run) on each runtime against a server configured as shipped (auth, built-in
-  store, `workload_token`, non-root jupyter image). Run it when touching the
+  store, `workload_key`, non-root jupyter image). Run it when touching the
   agent, executor, snapshot/template handling, or a runtime driver; the
   narrower e2e suites use trusted mode and root images and miss those paths.
 
@@ -21,5 +21,25 @@
   (`examples/`), `k8s_e2e` (kind cluster), and the docker/process driver
   e2e tests for notebooks and serving. See `.github/workflows/ci.yml` for
   the exact commands.
+- Docker e2e tests in `internal/app` (tag `e2e`) skip unless their image
+  env is set; run them when touching workload access, serving or the
+  Member listener. They need a Linux agent binary
+  (`make build-linux-arm64`/`build-linux-native`,
+  `PIPER_DOCKER_AGENT_BINARY=$PWD/bin/piper-<arch>`):
+  `TestE2E_DockerServingFromUpload` (`PIPER_SERVING_DOCKER_E2E_IMAGE`, an
+  image with python) and `TestE2E_HomeWithDockerMemberWorkloadListener`
+  (`PIPER_PIPELINE_DOCKER_E2E_IMAGE`, e.g. `alpine:3.20`; on a Linux
+  daemon `PIPER_GOLDEN_DOCKER_HOST` names the bridge gateway).
+- Listener tests: `TestWorkloadListenerServesOnlyWorkloadRoutes`
+  (`internal/app/workload_access_test.go`) starts `App.Serve` on two real
+  ports and checks that the workload listener answers 404 for `/api`, the
+  UI and project proxies (trusted mode, valid project token) and that the
+  control listener has no `/store`; `TestMetricsAuthAcceptsMetricsTokenOnly`
+  covers `/metrics` on both. A test that serves `/store` uses
+  `App.WorkloadHandler`, not `App.Handler`. A test or harness that starts a
+  server (`Serve`, `piper server`) sets `runtime.workload_addr` to a free
+  port as well as `server.http_addr`, and a docker/k8s harness points
+  `runtime.workload_url` at that workload port (k8s: the `piper-workload`
+  Service).
 - Repository code is tested by the shared suites in `internal/store/repotest`,
   which run on both SQLite and Postgres; a new repository adds its suite there.

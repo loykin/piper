@@ -29,6 +29,7 @@ import (
 	"github.com/loykin/piper/pkg/security"
 	"github.com/loykin/piper/pkg/statsstore"
 	"github.com/loykin/piper/pkg/template"
+	"github.com/loykin/piper/pkg/viewer"
 )
 
 type templateRunMember struct {
@@ -88,6 +89,9 @@ func newTestPiper(t *testing.T, cfg Config) *App {
 	}
 	if cfg.Runtime.Type == "" {
 		cfg.Runtime.Type = RuntimeBaremetal
+	}
+	if cfg.Server.WorkloadKey == "" {
+		cfg.Server.WorkloadKey = "test-workload-key"
 	}
 	p, err := New(cfg)
 	if err != nil {
@@ -1456,7 +1460,7 @@ func TestProjectDeletePurgesOwnedStatsBeforeMetadata(t *testing.T) {
 }
 
 func TestMetricsAggregatesRunsAcrossProjects(t *testing.T) {
-	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
+	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Server: ServerConfig{MetricsToken: "metrics-secret"}})
 	ctx := context.Background()
 	for _, projectID := range []string{"metrics-a", "metrics-b"} {
 		if err := p.repos.Project.Create(ctx, &project.Project{ID: projectID, Name: projectID}); err != nil {
@@ -1474,7 +1478,9 @@ func TestMetricsAggregatesRunsAcrossProjects(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	p.Handler(nil).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	req.Header.Set("Authorization", "Bearer metrics-secret")
+	p.WorkloadHandler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
@@ -1494,5 +1500,47 @@ func TestNewEnsuresDefaultProject(t *testing.T) {
 	}
 	if defaultProject.Name != "Default" {
 		t.Fatalf("default project name = %q, want Default", defaultProject.Name)
+	}
+}
+
+// Viewer startup work belongs to the execution plane: New fails viewers a
+// previous process left running and registers viewer_expired, so a Member,
+// which never calls Serve (only ServeWorkload), does both too.
+func TestNewRunsViewerStartupWorkWithoutServe(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "member.db")
+	cfg := Config{OutputDir: t.TempDir(), DBPath: dbPath, Runtime: RuntimeConfig{Type: RuntimeBaremetal},
+		Auth: AuthConfig{Trusted: true}, Server: ServerConfig{AllowInsecureDevKey: true}}
+	ctx := context.Background()
+	first, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	past := now.Add(-time.Minute)
+	future := now.Add(time.Hour)
+	for _, v := range []*viewer.Viewer{
+		{ID: "stale", ProjectID: project.DefaultID, Type: "html", RunID: "r", StepName: "s", Artifact: "a", Status: viewer.StatusRunning, CreatedAt: now, UpdatedAt: now, ExpiresAt: &future},
+		{ID: "expired", ProjectID: project.DefaultID, Type: "html", RunID: "r", StepName: "s", Artifact: "b", Status: viewer.StatusStopped, CreatedAt: now, UpdatedAt: now, ExpiresAt: &past},
+	} {
+		if err := first.repos.Viewer.Create(ctx, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	member, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = member.Close() })
+	stale, err := member.repos.Viewer.Get(ctx, project.DefaultID, "stale")
+	if err != nil || stale == nil || stale.Status != viewer.StatusFailed {
+		t.Fatalf("stale viewer after New = %+v, %v; want failed", stale, err)
+	}
+	member.retention.Run(ctx)
+	if expired, err := member.repos.Viewer.Get(ctx, project.DefaultID, "expired"); err != nil || expired != nil {
+		t.Fatalf("expired viewer after retention = %+v, %v; want deleted", expired, err)
 	}
 }

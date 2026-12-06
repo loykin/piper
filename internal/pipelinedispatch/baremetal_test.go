@@ -50,7 +50,7 @@ func TestBaremetalBackendDispatchesDirectlyAndCancels(t *testing.T) {
 		},
 	}
 
-	backend, err := NewBaremetalBackend(BaremetalBackendConfig{Concurrency: 4, Driver: driver})
+	backend, err := NewBaremetalBackend(BaremetalBackendConfig{Concurrency: 4, PlanStep: testPlanStep, Driver: driver})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestBaremetalBackendRejectsMismatchedRuntime(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			backend, err := NewBaremetalBackend(BaremetalBackendConfig{Concurrency: 4, Driver: &fakeDirectDriver{}})
+			backend, err := NewBaremetalBackend(BaremetalBackendConfig{Concurrency: 4, PlanStep: testPlanStep, Driver: &fakeDirectDriver{}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -102,7 +102,7 @@ func TestBaremetalBackendRejectsMismatchedRuntime(t *testing.T) {
 }
 
 func TestBaremetalBackendCancellationTombstoneBlocksLateDispatch(t *testing.T) {
-	backend, err := NewBaremetalBackend(BaremetalBackendConfig{Concurrency: 4, Driver: &fakeDirectDriver{}})
+	backend, err := NewBaremetalBackend(BaremetalBackendConfig{Concurrency: 4, PlanStep: testPlanStep, Driver: &fakeDirectDriver{}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -266,3 +266,8 @@ func TestProjectScope_Postgres(t *testing.T) {
 		Notebooks: repos.Notebook, Volumes: repos.NotebookVolume, Templates: repos.PipelineTemplate, Uploads: repos.Upload, Viewers: repos.Viewer,
 	})
 }
+
+func TestProjectCreatedAt_Postgres(t *testing.T) {
+	repos := openPostgresRepos(t, context.Background())
+	repotest.ProjectCreatedAtSuite(t, repos.Project)
+}

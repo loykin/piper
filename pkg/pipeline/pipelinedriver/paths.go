@@ -7,12 +7,10 @@ import (
 	"strings"
 )
 
-// Container-side fixed paths used by Docker and K8s drivers.
-// All drivers must use these constants so piper agent exec sees consistent
-// paths regardless of how the host directories are mounted.
+// Container-side fixed paths of the Docker driver. The agent's input and
+// output roots are not here: internal/access plans them (ExecSpec.InputDir,
+// ExecSpec.OutputDir).
 const (
-	ContainerOutputDir = "/piper-outputs"
-	ContainerInputDir  = "/piper-inputs"
 	ContainerResultDir = "/piper-runtime"
 	ContainerPiperBin  = "/piper-tools/piper"
 )

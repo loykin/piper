@@ -67,6 +67,7 @@ docker: build-linux-native
 lint:
 	go vet ./...
 	scripts/check-objectkey.sh
+	scripts/check-store-route.sh
 	@! git grep --untracked -nE 'storage_backend|StorageIdentity|BackendMismatch|storageIdentity' -- ':!docs' ':!internal/store/migrations' ':!Makefile' || { echo "storage-change stamps were removed (R3); see docs/playbooks/backend/storage.md"; exit 1; }
 
 # Run tests
@@ -102,7 +103,7 @@ test-docker-serving-e2e:
 	go test ./pkg/serving/servingdriver/docker -run '^TestServingDockerE2E_' -v -count=1 -timeout=6m
 
 # Golden path: notebook -> template (editor output) -> run, on each runtime,
-# configured as shipped (auth, built-in store, workload_token). Baremetal and
+# configured as shipped (auth, built-in store, workload_key). Baremetal and
 # docker always run; k8s runs when PIPER_GOLDEN_K8S_IMAGE names an image
 # already loaded into the current cluster.
 test-golden-e2e:

@@ -74,8 +74,8 @@ func NewHandler(deps Deps, cfg Config) *Handler {
 //
 // Only POST is implemented (design doc's own framing: "GET/SSE is not
 // offered in v1" is explicitly optional, and POST-only JSON-RPC responses
-// relay through the Home's buffered project relay (relayProject)
-// path far more simply than a long-lived SSE stream would).
+// are recorded by the Member router's idempotency middleware far more
+// simply than a long-lived SSE stream would be).
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/mcp", h.serveMCP)
 }

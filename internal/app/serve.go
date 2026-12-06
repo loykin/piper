@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -246,8 +245,7 @@ type homeRouting struct {
 
 // newRouter builds the control plane's router. It registers only
 // control-plane routes (auth, users, the project directory and members,
-// federation, system settings, UI) plus, until the run domain moves to the
-// Member router (S6d), the run API over the typed Member RPC. Every other
+// federation, system settings, UI). Every other
 // /api/projects/{p}/… and /projects/{p}/… path is the owner's: the NoRoute
 // handler relays it to the owning Member through the Member boundary
 // (relayProject), the in-process transport for the Local Member and the
@@ -345,16 +343,6 @@ func (p *App) newRouter(extra http.Handler, routing homeRouting) http.Handler {
 	// They move behind the Member boundary in S6e.
 	credential.NewHandler(p.credentials).RegisterRoutes(userAPI.Group("/system", p.requireSystemAdmin(), project.SystemContext()))
 
-	// Run domain — the Home reaches the owner only through
-	// memberclient.Client (the typed run RPC), over the same transports as
-	// the relay. S6d moves it to the Member router.
-	projectAPI := userAPI.Group("/projects/:project_id", project.Require(p.control.Directory, p.cfg.Auth.Authorizer, security.ProjectRoleViewer))
-	run.NewHandler(run.HandlerDeps{
-		Member:     member,
-		ProjectRef: refFor,
-		Hooks:      &piperRunHooks{p: p},
-	}).RegisterRoutes(projectAPI)
-
 	// The control listener serves no workload route: /store lives only on
 	// the workload listener (WorkloadHandler), so the address a workload is
 	// given carries no /api. Its /metrics is the process registry only.
@@ -403,22 +391,18 @@ func splitProjectPath(path string) (projectID, rest string, api, ok bool) {
 	return projectID, "/" + rest, api, true
 }
 
-// streamedProjectAPI reports whether an /api/projects/{p}/rest path rides
-// the project HTTP stream instead of the buffered relay: uploads (blobs of
-// any size) and the project event stream (SSE). Browser proxies under
-// /projects/{p}/ always stream. S6d puts every path on the stream.
-func streamedProjectAPI(rest string) bool {
-	return rest == "/uploads" || strings.HasPrefix(rest, "/uploads/") || rest == "/events"
-}
-
 // relayProject is the Home's NoRoute handler. For a project-owned path it
 // authenticates the caller, resolves the project and the caller's role
 // (project.Authorize, viewer floor; the owner's router enforces each
 // route's own role), applies the MCP Origin/Host edge check, and relays the
-// request to the owning Member through its transport with a delegation
-// signed for that call. It is fail closed by construction: the Home mounts
-// no Member handler, so a path the owner does not serve answers 404 there.
-// Any other unmatched path answers gin's 404.
+// request to the owning Member over its transport's project HTTP stream,
+// with a delegation signed for that call. Every project request takes this
+// one path: bodies, Range requests, downloads and event streams pass
+// through unbuffered. A mutation (any method but GET and HEAD) without an
+// Idempotency-Key gets one, which the owner's router records
+// (projectclient.RecordMutations). It is fail closed by construction: the
+// Home mounts no Member handler, so a path the owner does not serve
+// answers 404 there. Any other unmatched path answers gin's 404.
 func (p *App) relayProject(owners func(memberID string) (membertunnel.Transport, error), refFor func(projectID string) project.ProjectRef) gin.HandlerFunc {
 	authenticate := p.authenticateUser()
 	// The MCP endpoint's DNS-rebinding defense is an edge check: it is made
@@ -458,81 +442,16 @@ func (p *App) relayProject(owners func(memberID string) (membertunnel.Transport,
 		if projectContext.OwnerMemberID != "" {
 			ref.MemberID = projectContext.OwnerMemberID
 		}
-		if !api || streamedProjectAPI(rest) {
-			relayProjectStream(c, owner, auth, ref)
-			return
+		if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead && c.GetHeader(projectclient.IdempotencyKeyHeader) == "" {
+			c.Request.Header.Set(projectclient.IdempotencyKeyHeader, uuid.NewString())
 		}
-		relayProjectBuffered(c, owner, auth, ref, rest)
-	}
-}
-
-func relayProjectStream(c *gin.Context, owner projectclient.StreamClient, auth memberclient.AuthContext, ref project.ProjectRef) {
-	if err := owner.ServeProjectHTTP(c.Request.Context(), auth, ref, c.Writer, c.Request); err != nil && !c.Writer.Written() {
-		status := http.StatusBadGateway
-		if errors.Is(err, memberclient.ErrMemberUnavailable) {
-			status = http.StatusServiceUnavailable
+		if err := owner.ServeProjectHTTP(c.Request.Context(), auth, ref, c.Writer, c.Request); err != nil && !c.Writer.Written() {
+			status := http.StatusBadGateway
+			if errors.Is(err, memberclient.ErrMemberUnavailable) {
+				status = http.StatusServiceUnavailable
+			}
+			c.JSON(status, gin.H{"error": err.Error()})
 		}
-		c.JSON(status, gin.H{"error": err.Error()})
-	}
-}
-
-// relayProjectBuffered relays one JSON API request as a buffered
-// projectclient.Request. A mutation carries an Idempotency-Key (the
-// caller's, or a new one) that the owner records, so a retry with the same
-// key replays the first outcome.
-func relayProjectBuffered(c *gin.Context, owner projectclient.Client, auth memberclient.AuthContext, ref project.ProjectRef, path string) {
-	// The relay buffers the body, so it bounds it like any JSON API body.
-	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, maxRequestBodyBytes))
-	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": fmt.Sprintf("request body too large (max %d bytes)", maxRequestBodyBytes)})
-			return
-		}
-		c.JSON(http.StatusBadRequest, gin.H{"error": "read request body failed"})
-		return
-	}
-	headers := make(http.Header)
-	// MCP-Protocol-Version and Mcp-Session-Id are forwarded so the MCP
-	// endpoint (docs/design/jupyter-mcp-execution.md §12) works the same on
-	// every owner: "the Member issues the MCP session ID and Home forwards
-	// it as an opaque header".
-	for _, name := range []string{"Accept", "Content-Type", "If-Match", "If-None-Match", "Idempotency-Key", "Range", "MCP-Protocol-Version", "Mcp-Session-Id"} {
-		if values := c.Request.Header.Values(name); len(values) > 0 {
-			headers[name] = append([]string(nil), values...)
-		}
-	}
-	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead && headers.Get("Idempotency-Key") == "" {
-		headers.Set("Idempotency-Key", uuid.NewString())
-	}
-	if key := headers.Get("Idempotency-Key"); key != "" {
-		c.Header("Idempotency-Key", key)
-	}
-	resp, err := owner.DoProjectRequest(c.Request.Context(), auth, ref, projectclient.Request{
-		Method: c.Request.Method, Path: path, RawQuery: c.Request.URL.RawQuery,
-		Header: headers, Body: body,
-	})
-	if err != nil {
-		status := http.StatusBadGateway
-		if errors.Is(err, memberclient.ErrMemberUnavailable) {
-			status = http.StatusServiceUnavailable
-		}
-		c.JSON(status, gin.H{"error": err.Error()})
-		return
-	}
-	responseHeader := http.Header(resp.Header)
-	for _, name := range []string{"Cache-Control", "Content-Disposition", "Content-Type", "ETag", "Last-Modified", "Location", "X-Total-Count", "Mcp-Session-Id"} {
-		for _, value := range responseHeader.Values(name) {
-			c.Writer.Header().Add(name, value)
-		}
-	}
-	status := resp.Status
-	if status < 100 || status > 599 {
-		status = http.StatusBadGateway
-	}
-	c.Status(status)
-	if len(resp.Body) > 0 {
-		_, _ = c.Writer.Write(resp.Body)
 	}
 }
 
@@ -556,8 +475,8 @@ func limitRequestBody(maxBytes int64) gin.HandlerFunc {
 			max := maxBytes
 			// An unmatched path (empty FullPath) on the Home is relayed to the
 			// owner, whose router applies each route's own limit; the Home
-			// applies only the blob ceiling (the buffered relay bounds what it
-			// buffers itself). Elsewhere an unmatched path answers 404 unread.
+			// applies only the blob ceiling. Elsewhere an unmatched path
+			// answers 404 unread.
 			if isBlobRoute(c.FullPath()) || c.FullPath() == "" {
 				max = maxBlobRequestBodyBytes
 			}
@@ -847,7 +766,7 @@ type piperArtifacts struct {
 
 func (a *piperArtifacts) List(ctx context.Context, projectID, runID string) ([]any, error) {
 	if objectkey.CheckSegment(projectID) != nil || objectkey.CheckSegment(runID) != nil {
-		return nil, memberclient.ErrRunNotFound
+		return nil, run.ErrNotFound
 	}
 	result, err := listArtifactsStore(ctx, a.p.store, projectID, runID)
 	if err != nil {
@@ -896,7 +815,7 @@ func (a *piperArtifacts) artifactTypeHints(ctx context.Context, projectID, runID
 
 // ServeDownload streams one file of a run artifact of projectID. The
 // project is part of the key, so another project's run id finds nothing
-// here; callers check the run first (localMemberClient.ServeArtifact).
+// here; callers check the run first (the run handler's downloadArtifact).
 func (a *piperArtifacts) ServeDownload(w http.ResponseWriter, r *http.Request, projectID, runID, step, rest string) {
 	for _, seg := range []string{projectID, runID, step} {
 		if objectkey.CheckSegment(seg) != nil {

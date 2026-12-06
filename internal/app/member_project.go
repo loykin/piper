@@ -3,11 +3,10 @@ package app
 import (
 	"context"
 	"net/http"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/loykin/piper/internal/memberclient"
+	"github.com/loykin/piper/internal/projectclient"
 	"github.com/loykin/piper/internal/runlifecycle"
 	"github.com/loykin/piper/pkg/alerting"
 	"github.com/loykin/piper/pkg/credential"
@@ -15,6 +14,7 @@ import (
 	"github.com/loykin/piper/pkg/notebook"
 	"github.com/loykin/piper/pkg/notebook/execution"
 	"github.com/loykin/piper/pkg/pipeline"
+	"github.com/loykin/piper/pkg/pipeline/run"
 	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/schedule"
 	"github.com/loykin/piper/pkg/serving"
@@ -23,31 +23,27 @@ import (
 )
 
 // newMemberProjectRouter is the Member's project router: every
-// project-owned route except the run API (still the typed Member RPC until
-// S6d). Only the Member endpoint reaches it (membertunnel.Endpoint, through
-// localMemberClient), after verifying the call's signed delegation; the
-// endpoint's caller injects project.Context and the actor identity from
-// that delegation. It therefore has no user authentication or directory
-// middleware and is never mounted on a listener. The Home relays every
-// project path it does not serve itself here, for a Local and a remote
-// owner alike (docs/design/control-execution-split.md §1).
+// project-owned route, the run domain included. Only the Member endpoint
+// reaches it (membertunnel.Endpoint, through localMemberClient), after
+// verifying the call's signed delegation; the endpoint's caller injects
+// project.Context and the actor identity from that delegation. It therefore
+// has no user authentication or directory middleware and is never mounted
+// on a listener. The Home relays every project path it does not serve
+// itself here, for a Local and a remote owner alike
+// (docs/design/control-execution-split.md §1).
+//
+// The JSON API domains sit behind the idempotency middleware
+// (projectclient.RecordMutations). Uploads (write-once by name, 409 on a
+// repeat), the event stream and the browser proxies are registered beside
+// it and are not recorded.
 func (p *App) newMemberProjectRouter() http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(gin.Recovery(), limitRequestBody(maxRequestBodyBytes))
 	projectAPI := r.Group("/projects/:project_id")
-	projectAPI.GET("/runs/:id/artifacts/*path", func(c *gin.Context) {
-		fullPath := strings.TrimPrefix(c.Param("path"), "/")
-		parts := strings.SplitN(fullPath, "/", 2)
-		step, rest := parts[0], ""
-		if len(parts) == 2 {
-			rest = parts[1]
-		}
-		projectContext, _ := project.FromContext(c.Request.Context())
-		(&localMemberClient{p: p}).ServeArtifact(c.Request.Context(), memberclient.AuthContext{Role: projectContext.Role}, project.LocalRef(projectContext.ID), c.Writer, c.Request, c.Param("id"), step, rest)
-	})
+	recorded := projectAPI.Group("", projectclient.RecordMutations(p.repos.ProjectMutation))
+	handlers := p.registerMemberProjectRoutes(recorded)
 	projectAPI.GET("/events", p.projectEvents)
-	handlers := p.registerMemberProjectRoutes(projectAPI)
 	p.registerUploadRoutes(projectAPI)
 	handlers.serving.RegisterProxyRoutes(projectAPI)
 	handlers.notebook.RegisterProxyRoutes(projectAPI)
@@ -62,12 +58,33 @@ type memberProjectHandlers struct {
 }
 
 // registerMemberProjectRoutes registers the Member-owned JSON API domains
-// (credentials, alerts, schedules, serving, notebooks and their executions
-// and MCP endpoint, viewers, MLflow, templates) on the Member project
-// router. Uploads are registered beside them (registerUploadRoutes): the
-// Home relays upload paths over the project HTTP stream rather than the
-// buffered relay, because their payloads are unbounded blobs.
+// (runs, credentials, alerts, schedules, serving, notebooks and their
+// executions and MCP endpoint, viewers, MLflow, templates) on the Member
+// project router.
 func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup) memberProjectHandlers {
+	run.NewHandler(run.HandlerDeps{
+		Runs:  p.repos.Run,
+		Steps: p.repos.Step,
+		Submit: func(ctx context.Context, projectID, idempotencyKey string, req run.SubmitRequest) (string, error) {
+			return p.runs.SubmitRun(ctx, projectID, idempotencyKey, runlifecycle.RunRequest{
+				YAML: req.YAML, Params: req.Params, Vars: req.Vars, Experiment: req.Experiment,
+			})
+		},
+		Sweep: func(ctx context.Context, projectID string, req run.SweepRequest) (run.SweepResponse, error) {
+			trials := make([]map[string]any, 0, len(req.Runs))
+			for _, trial := range req.Runs {
+				trials = append(trials, trial.Params)
+			}
+			return p.runs.StartSweep(ctx, projectID, runlifecycle.SweepRequest{YAML: req.YAML, Experiment: req.Experiment, Trials: trials})
+		},
+		Cancel:    p.CancelRun,
+		Rerun:     p.RerunRun,
+		RetryStep: p.RetryStep,
+		Stats:     p.stats,
+		Artifacts: &piperArtifacts{p: p},
+		Hooks:     &piperRunHooks{p: p},
+	}).RegisterRoutes(projectAPI)
+
 	credential.NewHandler(p.credentials).RegisterRoutes(projectAPI)
 	alerting.NewHandler(p.alerts).RegisterRoutes(projectAPI)
 

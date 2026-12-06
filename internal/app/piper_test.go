@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,6 @@ import (
 	"github.com/gin-gonic/gin"
 	iagent "github.com/loykin/piper/internal/agent"
 	"github.com/loykin/piper/internal/logsink"
-	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/queue"
 	"github.com/loykin/piper/internal/runlifecycle"
@@ -160,32 +160,33 @@ func TestStatsBackendMissingCredentialDegradesInsteadOfBlockingStartup(t *testin
 	}
 }
 
-func TestLocalMemberSubmitRunIsDurablyIdempotent(t *testing.T) {
+// TestRunSubmitIsDurablyIdempotent: the run lifecycle dedupes a run
+// submission by its idempotency key (run_submissions), so a reclaimed
+// mutation record re-running POST /runs still creates one run; a changed
+// request under the same key is refused.
+func TestRunSubmitIsDurablyIdempotent(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
-	member := p.localTransport(project.LocalHomeID)
 	scheduledAt := time.Now().UTC().Add(time.Hour)
 	yaml := "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: idempotent\nspec:\n  steps:\n  - name: proof\n    run:\n      command: [\"echo\", \"ok\"]\n"
-	req := memberclient.SubmitRunRequest{
-		IdempotencyKey: "request-a", YAML: yaml, Vars: BuiltinVars{ScheduledAt: &scheduledAt},
-	}
-	ref := project.LocalRef(project.DefaultID)
-	first, err := member.SubmitRun(context.Background(), memberclient.AuthContext{}, ref, req)
+	req := runlifecycle.RunRequest{YAML: yaml, Vars: BuiltinVars{ScheduledAt: &scheduledAt}}
+	ctx := project.WithContext(context.Background(), project.Context{ID: project.DefaultID})
+	first, err := p.runs.SubmitRun(ctx, project.DefaultID, "request-a", req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := member.SubmitRun(context.Background(), memberclient.AuthContext{}, ref, req)
+	second, err := p.runs.SubmitRun(ctx, project.DefaultID, "request-a", req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.RunID != second.RunID {
-		t.Fatalf("duplicate submission run IDs = %q, %q", first.RunID, second.RunID)
+	if first != second {
+		t.Fatalf("duplicate submission run IDs = %q, %q", first, second)
 	}
 	runs, err := p.repos.Run.List(context.Background(), project.DefaultID, run.RunFilter{})
 	if err != nil || len(runs) != 1 {
 		t.Fatalf("runs = %#v, %v", runs, err)
 	}
 	req.YAML = strings.Replace(req.YAML, "idempotent", "different", 1)
-	if _, err := member.SubmitRun(context.Background(), memberclient.AuthContext{}, ref, req); err == nil || !strings.Contains(err.Error(), "different Run request") {
+	if _, err := p.runs.SubmitRun(ctx, project.DefaultID, "request-a", req); err == nil || !strings.Contains(err.Error(), "different Run request") {
 		t.Fatalf("key reuse error = %v", err)
 	}
 }
@@ -1354,7 +1355,7 @@ func TestCleanupStatsUsesIndependentRetentionWindows(t *testing.T) {
 	}
 }
 
-func TestLocalMemberLogCursorPaginationHasNoGapsOrDuplicates(t *testing.T) {
+func TestRunLogCursorPaginationHasNoGapsOrDuplicates(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	ctx := context.Background()
 	// Log queries 404 for a run that doesn't exist, so the run must too.
@@ -1367,22 +1368,33 @@ func TestLocalMemberLogCursorPaginationHasNoGapsOrDuplicates(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	member := p.localTransport(project.LocalHomeID)
-	first, err := member.QueryLogs(ctx, memberclient.AuthContext{}, project.LocalRef(project.DefaultID), memberclient.QueryLogsRequest{RunID: "cursor-run", StepName: "step", Limit: 2})
-	if err != nil {
-		t.Fatal(err)
+	router := p.newRouter(nil, homeRouting{})
+	page := func(cursor string) ([]statsstore.LogLine, string) {
+		t.Helper()
+		path := "/api/projects/" + project.DefaultID + "/runs/cursor-run/steps/step/logs?limit=2"
+		if cursor != "" {
+			path += "&cursor=" + url.QueryEscape(cursor)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d %s", path, rec.Code, rec.Body.String())
+		}
+		var lines []statsstore.LogLine
+		if err := json.Unmarshal(rec.Body.Bytes(), &lines); err != nil {
+			t.Fatal(err)
+		}
+		return lines, rec.Header().Get("X-Next-Cursor")
 	}
-	if len(first.Lines) != 2 || first.NextCursor == "" {
-		t.Fatalf("first page = %+v", first)
+	first, next := page("")
+	if len(first) != 2 || next == "" {
+		t.Fatalf("first page = %+v next=%q", first, next)
 	}
-	second, err := member.QueryLogs(ctx, memberclient.AuthContext{}, project.LocalRef(project.DefaultID), memberclient.QueryLogsRequest{RunID: "cursor-run", StepName: "step", Cursor: first.NextCursor, Limit: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(second.Lines) != 1 || second.NextCursor != "" || second.Lines[0].ID <= first.Lines[1].ID {
+	second, after := page(next)
+	if len(second) != 1 || after != "" || second[0].ID <= first[1].ID {
 		t.Fatalf("second page = %+v after first = %+v", second, first)
 	}
-	if first.Lines[0].EventID == "" || first.Lines[1].EventID == "" || second.Lines[0].EventID == "" {
+	if first[0].EventID == "" || first[1].EventID == "" || second[0].EventID == "" {
 		t.Fatal("cursor pages contain a log without an EventID")
 	}
 }

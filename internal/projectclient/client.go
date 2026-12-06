@@ -1,5 +1,8 @@
-// Package projectclient defines the versioned HTTP-shaped contract used to
-// relay Member-owned Project APIs without exposing a Member HTTP listener.
+// Package projectclient is the project API relay contract
+// (docs/architecture/components.md#contract-member-project-relay): the Home
+// relays every project request to the owning Member as one HTTP stream,
+// and the Member's project router records mutations by Idempotency-Key
+// (RecordMutations).
 package projectclient
 
 import (
@@ -10,26 +13,9 @@ import (
 	"github.com/loykin/piper/pkg/project"
 )
 
-type Request struct {
-	Method   string              `json:"method"`
-	Path     string              `json:"path"`
-	RawQuery string              `json:"raw_query,omitempty"`
-	Header   map[string][]string `json:"header,omitempty"`
-	Body     []byte              `json:"body,omitempty"`
-}
-
-type Response struct {
-	Status int                 `json:"status"`
-	Header map[string][]string `json:"header,omitempty"`
-	Body   []byte              `json:"body,omitempty"`
-}
-
-type Client interface {
-	DoProjectRequest(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, req Request) (Response, error)
-}
-
-// StreamClient relays one project-scoped HTTP connection. Unlike Client's
-// buffered JSON contract it preserves streaming bodies and WebSocket upgrades.
+// StreamClient relays one project-scoped HTTP request. It preserves
+// streaming bodies (uploads, artifact downloads, SSE) and WebSocket
+// upgrades, and passes request headers such as Range through.
 type StreamClient interface {
 	ServeProjectHTTP(context.Context, memberclient.AuthContext, project.ProjectRef, http.ResponseWriter, *http.Request) error
 }

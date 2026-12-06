@@ -163,9 +163,9 @@ limits, as `newMemberProjectRouter` already does with `isBlobRoute`.
 
 Control-plane routes under a project are `GET` and `DELETE
 /api/projects/{p}` and `/api/projects/{p}/members…`. With
-[open decision 1](#decisions) as recommended, that is all of them.
+[decision 1](#decisions) as taken, that is all of them.
 
-#### Recommended: one relay for project APIs (open decision 1)
+#### Recommended: one relay for project APIs (decision 1, accepted; built in S6d)
 
 The run domain moves to the Member router like every other domain.
 `run.Handler` is registered by `newMemberProjectRouter` and calls the run
@@ -206,8 +206,8 @@ The alternative keeps the typed run RPC and the buffered relay and only
 routes local owners through them (the in-process transport implements
 `memberclient.Client`, `projectclient.Client` and `StreamClient`). It is a
 smaller change, but it keeps three transports and the Home's route-group
-knowledge of which paths are buffered. It is slice S6d below, so the
-decision can wait until S6c has landed.
+knowledge of which paths are buffered. Decision 1 took the recommendation;
+slice S6d below built it.
 
 #### Inventory of direct Home → execution access
 
@@ -556,7 +556,7 @@ row is removed, not narrowed.
   the unbounded queues (G7), with no benefit over calling the same
   endpoint directly.
 - **Keep the typed run RPC and the buffered relay** (decision 1, option
-  B). See [§1](#recommended-one-relay-for-project-apis-open-decision-1).
+  B). See [§1](#recommended-one-relay-for-project-apis-decision-1-accepted-built-in-s6d).
 - **Explicit per-domain relay routes on the Home** instead of `NoRoute`.
   The Home would have to list Member route prefixes, so a new top-level
   Member resource would answer 404 until the list is edited. gin does not
@@ -781,8 +781,9 @@ topology. Each slice is its own PR and lands with its checks.
     and works without `home.tunnel_addr`.
   - The Home router (`newRouter`) mounts only control-plane routes:
     auth, users, the project directory and membership, federation, system
-    settings and credentials (until S6e) and the run domain over the typed
-    RPC (until S6d). `r.NoRoute(relayProject)` relays every other
+    settings and credentials (until S6e) and, at S6c, the run domain over
+    the typed RPC (moved to the Member router in S6d).
+    `r.NoRoute(relayProject)` relays every other
     `/api/projects/{p}/…` and `/projects/{p}/…` path: authenticate,
     `project.Authorize` with a viewer floor, the MCP Origin/Host edge
     check for `…/mcp`, then the owner's transport (503 when unavailable).
@@ -820,9 +821,9 @@ topology. Each slice is its own PR and lands with its checks.
     Member routes (`internal/app`); `actors.test.ts`.
   - Recorded limitations: a system admin who is not a project member is
     shown by id to non-admin viewers; the in-process key is made per
-    transport (one per router build), not once per process; the Home
-    still chooses buffered vs stream by path until S6d.
-- **S6d One relay (only if decision 1 is accepted).** Files:
+    transport (one per router build), not once per process; at S6c the
+    Home still chose buffered vs stream by path (one stream since S6d).
+- **S6d One relay (decision 1).** Files:
   `pkg/pipeline/run/handler.go` (mounted by the Member router),
   `internal/memberclient` (run DTOs and methods deleted, `routing.go`
   retry deleted), `internal/projectclient` (buffered types deleted,
@@ -831,6 +832,52 @@ topology. Each slice is its own PR and lands with its checks.
   (the buffered branch of `relayProject` deleted). Checks: the S6c tests, artifact download
   and log SSE through both transports, idempotency replay and conflict
   tests on the Member router.
+  Status: done. As built:
+  - `run.Handler` is registered by `registerMemberProjectRoutes` and reads
+    the Member's run and step repositories, `statsstore.Store` and the
+    artifact store directly; it starts work through the run lifecycle
+    (`run.HandlerDeps` `Submit`, `Sweep`, `Cancel`, `Rerun`, `RetryStep`,
+    closures over `runlifecycle.Manager`). `run.ErrNotFound` replaces
+    `memberclient.ErrRunNotFound`. The embedder hooks (`RunHooks`) run on
+    the Member router. The log SSE stream writes and flushes its own loop
+    (`gin.Context.Stream` needs `http.CloseNotifier`, which the tunnel's
+    writer lacks). `POST /runs` and `POST /experiments` require `yaml`.
+  - The Home registers no run route and imports no run handler; run paths
+    reach the owner through `relayProject` like every other project path.
+  - `relayProject` relays every project request over
+    `ServeProjectHTTP`; a non-GET/HEAD request without an
+    `Idempotency-Key` gets one. Deleted: `relayProjectBuffered`,
+    `streamedProjectAPI`, `projectclient.Client` (`DoProjectRequest`),
+    `Request`/`Response`, `projectclient.RoutingClient` (unused),
+    `MethodProjectRequest`, the header allowlists, the typed run methods
+    and their DTOs (`memberclient/dto.go`), their dispatch entries and
+    wrapper DTOs, `remote.go`'s run methods and its 512 KiB range
+    emulation (`ServeArtifact`, `artifactRoute`, `contentRangeTotal`),
+    `InProcess.ServeArtifact`, the 6-second `SubmitRun` reconnect retry,
+    and the run-domain error codes of the RPC error envelope.
+  - `memberclient.Client` is `CreateProject` and `DeleteProject`;
+    `membertunnel.Transport` is that plus `projectclient.StreamClient`, and
+    `Endpoint` / `NewClient` / `NewInProcess` take a `StreamClient`.
+  - Idempotency is `projectclient.RecordMutations`, middleware on the
+    Member project router's JSON API group (replay, 409 on a changed
+    request, 409 while in progress; the response echoes the key). Uploads,
+    `/events` and the browser proxies are registered outside that group.
+    The run lifecycle keeps its own `run_submissions` dedup, so a reclaimed
+    mutation record that re-runs `POST /runs` still creates one run.
+  - Checks: `TestProjectAPIRelaysToTheOwnerOverBothTransports` (replay,
+    conflict, artifact download), `TestHomeRelayFailsClosedForANewMemberRoute`
+    (also `Range` and 206 through both transports),
+    `TestRunLogStreamThroughTheHome` (both transports),
+    `TestMemberRouterRecordsMutationsByIdempotencyKey`,
+    `TestHomeRelaysEveryProjectRequestOverTheStream`,
+    `TestOwnerBoundsRelayedJSONBodies`, `TestRunArtifactsRequireTheProjectsRun`,
+    `TestRunLogCursorPaginationHasNoGapsOrDuplicates`
+    (`internal/app`); the rewritten `pkg/pipeline/run` handler tests.
+  - Recorded limitations: artifact download ignores `Range` (the store
+    serves whole objects, `storage.ServeHTTP`); the relay passes `Range`
+    through, so a handler that honors it gets it. A relay answer for an
+    unreachable Member is 503 with `{"error": …}` and no `code`, for the
+    run domain too.
 - **S6e Planes as packages; control-plane-only Home.** Files: new
   `internal/controlplane`, `internal/execplane`; `internal/app` as the
   bundling root; `cmd/piper/config/{validate,server_secrets}.go`;

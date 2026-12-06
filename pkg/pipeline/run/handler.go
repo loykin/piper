@@ -12,17 +12,19 @@ import (
 	"strings"
 	"time"
 
-	"github.com/loykin/piper/internal/httpx"
-
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/loykin/piper/internal/memberclient"
+
+	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/pkg/pipeline"
 	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/security"
 	"github.com/loykin/piper/pkg/statsstore"
 )
+
+// ErrNotFound reports a run that does not exist in the project.
+var ErrNotFound = errors.New("run not found")
 
 // RunHooks provides pre-request authorization hooks.
 type RunHooks interface {
@@ -32,16 +34,39 @@ type RunHooks interface {
 	BeforeGetLogs(ctx context.Context, r *http.Request, runID, step string) error
 }
 
-// HandlerDeps holds all dependencies required by the run handler. All
-// Run-domain data access goes through Member — the handler never holds a
-// direct Repository/Queue reference: the Home must not access a Member's
-// execution repository directly (docs/design/federation.md).
+// ArtifactProvider lists and serves a run's artifacts from the project's
+// store.
+type ArtifactProvider interface {
+	List(ctx context.Context, projectID, runID string) ([]any, error)
+	ServeDownload(w http.ResponseWriter, r *http.Request, projectID, runID, step, rest string)
+}
+
+// SubmitRequest is the body of POST /runs.
+type SubmitRequest struct {
+	YAML       string            `json:"yaml"`
+	Params     map[string]any    `json:"params,omitempty"`
+	Experiment string            `json:"experiment,omitempty"`
+	Vars       proto.BuiltinVars `json:"vars,omitempty"`
+}
+
+// HandlerDeps holds the run handler's collaborators. The handler is
+// mounted on the Member project router (the execution plane that owns the
+// project), which pins the project context from the Home's signed
+// delegation; it reads the Member's own repositories and statistics and
+// starts work through the run lifecycle.
 type HandlerDeps struct {
-	Member memberclient.Client
-	// ProjectRef resolves the :project_id path value to the ProjectRef Member
-	// calls are scoped to. LocalRef for the single-install case.
-	ProjectRef func(projectID string) project.ProjectRef
-	Hooks      RunHooks
+	Runs  Repository
+	Steps StepRepository
+	// Submit starts one run; a repeated idempotencyKey with the same
+	// request returns the first run.
+	Submit    func(ctx context.Context, projectID, idempotencyKey string, req SubmitRequest) (string, error)
+	Sweep     func(ctx context.Context, projectID string, req SweepRequest) (SweepResponse, error)
+	Cancel    func(ctx context.Context, projectID, runID string) error
+	Rerun     func(ctx context.Context, projectID, runID string, failedOnly bool) (string, error)
+	RetryStep func(ctx context.Context, projectID, runID, stepName string) (string, error)
+	Stats     *statsstore.Store
+	Artifacts ArtifactProvider
+	Hooks     RunHooks
 }
 
 // Handler is the Gin HTTP handler for the /runs domain.
@@ -59,51 +84,90 @@ func projectID(c *gin.Context) string {
 	return ctx.ID
 }
 
-// authFrom builds the AuthContext Member receives, from the identity/role
-// Home's own middleware already resolved for this request.
-func authFrom(c *gin.Context) memberclient.AuthContext {
-	pctx, _ := project.FromContext(c.Request.Context())
-	auth := memberclient.AuthContext{Role: pctx.Role, IssuedAt: time.Now()}
-	if identity, ok := security.IdentityFromContext(c.Request.Context()); ok && identity != nil {
-		auth.ActorID = identity.ID
-	}
-	return auth
+// view is the API shape of a run: secrets redacted, the pipeline version
+// read from the stored YAML.
+func view(r *Run) *Run {
+	version := r.VersionFromYAML()
+	out := r.Redact()
+	out.PipelineVersion = version
+	return out
 }
 
-func (h *Handler) ref(c *gin.Context) project.ProjectRef {
-	projectContext, _ := project.FromContext(c.Request.Context())
-	ref := h.deps.ProjectRef(projectContext.ID)
-	if projectContext.OwnerMemberID != "" {
-		ref.MemberID = projectContext.OwnerMemberID
+func nonNilSteps(steps []*Step) []*Step {
+	if steps == nil {
+		return []*Step{}
 	}
-	return ref
+	return steps
 }
 
-func writeMemberError(c *gin.Context, err error, fallbackStatus int, fallbackMessage string) {
-	if errors.Is(err, memberclient.ErrMemberUnavailable) {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error(), "code": memberclient.ErrorCodeMemberUnavailable, "retryable": true})
-		return
+// getRun loads a run of the request's project; nil with ErrNotFound when
+// it does not exist there.
+func (h *Handler) getRun(ctx context.Context, projectID, runID string) (*Run, error) {
+	r, err := h.deps.Runs.Get(ctx, projectID, runID)
+	if err != nil {
+		return nil, err
 	}
-	if errors.Is(err, statsstore.ErrBackendUnavailable) {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "statistics backend unavailable", "code": memberclient.ErrorCodeStatsBackendUnavailable, "retryable": true})
-		return
+	if r == nil {
+		return nil, ErrNotFound
 	}
-	if errors.Is(err, memberclient.ErrRunNotFound) {
+	return r, nil
+}
+
+// statsError keeps an invalid cursor as is and reports any other
+// statistics failure as the backend being unavailable.
+func statsError(err error) error {
+	if errors.Is(err, statsstore.ErrInvalidCursor) {
+		return err
+	}
+	return fmt.Errorf("%w: %v", statsstore.ErrBackendUnavailable, err)
+}
+
+func writeError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, ErrNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"error": "run not found"})
-		return
-	}
-	if errors.Is(err, pipeline.ErrInvalidRunInput) {
+	case errors.Is(err, statsstore.ErrInvalidCursor):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
+	case errors.Is(err, statsstore.ErrBackendUnavailable):
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "statistics backend unavailable", "code": "stats_backend_unavailable", "retryable": true})
+	case errors.Is(err, pipeline.ErrInvalidRunInput):
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	default:
+		httpx.InternalError(c, err)
 	}
-	if fallbackStatus >= http.StatusInternalServerError {
-		httpx.InternalError(c, err, fallbackMessage)
-		return
+}
+
+func (h *Handler) hookGetRun(c *gin.Context, runID string) bool {
+	if h.deps.Hooks == nil {
+		return true
 	}
-	if fallbackMessage == "" {
-		fallbackMessage = err.Error()
+	if err := h.deps.Hooks.BeforeGetRun(c.Request.Context(), c.Request, runID); err != nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		return false
 	}
-	c.JSON(fallbackStatus, gin.H{"error": fallbackMessage})
+	return true
+}
+
+func (h *Handler) hookGetLogs(c *gin.Context, runID, step string) bool {
+	if h.deps.Hooks == nil {
+		return true
+	}
+	if err := h.deps.Hooks.BeforeGetLogs(c.Request.Context(), c.Request, runID, step); err != nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		return false
+	}
+	return true
+}
+
+func (h *Handler) hookCreateRun(c *gin.Context, yaml string) bool {
+	if h.deps.Hooks == nil {
+		return true
+	}
+	if err := h.deps.Hooks.BeforeCreateRun(c.Request.Context(), c.Request, yaml); err != nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		return false
+	}
+	return true
 }
 
 // RegisterRoutes mounts all /runs routes onto the given router group.
@@ -112,7 +176,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	// Viewer routes
 	rg.GET("/runs", h.listRuns)
 	rg.GET("/experiments", h.listExperiments)
-	rg.GET("/runs/:id", h.getRun)
+	rg.GET("/runs/:id", h.getRunDetail)
 	rg.GET("/runs/:id/steps", h.listSteps)
 	rg.GET("/runs/:id/steps/:step/logs", h.getLogs)
 	rg.GET("/runs/:id/steps/:step/logs/stream", h.streamLogs)
@@ -154,96 +218,108 @@ func (h *Handler) listExperiments(c *gin.Context) {
 		}
 		offset = parsed
 	}
-	resp, err := h.deps.Member.ListExperiments(c.Request.Context(), authFrom(c), h.ref(c), memberclient.ListExperimentsRequest{
+	rows, total, err := h.deps.Runs.ListExperiments(c.Request.Context(), projectID(c), ExperimentFilter{
 		Name: strings.TrimSpace(c.Query("name")), PipelineName: runFilter.PipelineName, Limit: limit, Offset: offset,
 	})
 	if err != nil {
-		writeMemberError(c, err, http.StatusInternalServerError, "")
+		writeError(c, err)
 		return
 	}
-	c.Header("X-Total-Count", strconv.Itoa(resp.Total))
-	c.JSON(http.StatusOK, resp.Experiments)
+	if rows == nil {
+		rows = []ExperimentSummary{}
+	}
+	c.Header("X-Total-Count", strconv.Itoa(total))
+	c.JSON(http.StatusOK, rows)
 }
 
 // runWithSteps flattens a run alongside its steps for the include_steps=true
-// list shape — RunSummary's fields are promoted into the outer JSON object,
-// matching the pre-memberclient run.Run-embedding shape exactly.
+// list shape: the run's fields are promoted into the outer JSON object.
 type runWithSteps struct {
-	memberclient.RunSummary
-	Steps []memberclient.StepSummary `json:"steps"`
+	*Run
+	Steps []*Step `json:"steps"`
 }
 
 // GET /runs
 func (h *Handler) listRuns(c *gin.Context) {
-	req, ok := h.resolveFilter(c)
+	filter, ok := h.resolveFilter(c)
 	if !ok {
 		return
 	}
-	req.Status = c.Query("status")
-	req.Experiment = c.Query("experiment")
-	req.MetricStep = c.Query("metric_step")
-	req.MetricKey = c.Query("metric_key")
-	req.MetricOrder = c.Query("metric_order")
-	req.ScheduleID = c.Query("schedule_id")
+	filter.Status = c.Query("status")
+	filter.Experiment = c.Query("experiment")
+	filter.MetricStep = c.Query("metric_step")
+	filter.MetricKey = c.Query("metric_key")
+	filter.MetricOrder = c.Query("metric_order")
+	filter.ScheduleID = c.Query("schedule_id")
 	if pipelineName := c.Query("pipeline_name"); pipelineName != "" {
-		if req.PipelineName != "" && req.PipelineName != pipelineName {
+		if filter.PipelineName != "" && filter.PipelineName != pipelineName {
 			if limit, err := strconv.Atoi(c.Query("limit")); err == nil && limit > 0 {
 				c.Header("X-Total-Count", "0")
 			}
 			c.JSON(http.StatusOK, []any{})
 			return
 		}
-		req.PipelineName = pipelineName
+		filter.PipelineName = pipelineName
 	}
 	if limit, err := strconv.Atoi(c.Query("limit")); err == nil && limit > 0 {
-		req.Limit = limit
+		filter.Limit = limit
 		if offset, err := strconv.Atoi(c.Query("offset")); err == nil && offset > 0 {
-			req.Offset = offset
+			filter.Offset = offset
 		}
 	}
-	req.IncludeSteps = c.Query("include_steps") == "true" || c.Query("include_steps") == "1"
+	includeSteps := c.Query("include_steps") == "true" || c.Query("include_steps") == "1"
 
-	resp, err := h.deps.Member.ListRuns(c.Request.Context(), authFrom(c), h.ref(c), req)
+	ctx, pid := c.Request.Context(), projectID(c)
+	runs, err := h.deps.Runs.List(ctx, pid, filter)
 	if err != nil {
-		writeMemberError(c, err, http.StatusInternalServerError, "")
+		writeError(c, err)
 		return
 	}
-	if req.Limit > 0 {
-		c.Header("X-Total-Count", strconv.Itoa(resp.Total))
+	if filter.Limit > 0 {
+		total, err := h.deps.Runs.Count(ctx, pid, filter)
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.Header("X-Total-Count", strconv.Itoa(total))
 	}
 
-	if !req.IncludeSteps {
-		c.JSON(http.StatusOK, resp.Runs)
+	if !includeSteps {
+		out := make([]*Run, 0, len(runs))
+		for _, r := range runs {
+			out = append(out, view(r))
+		}
+		c.JSON(http.StatusOK, out)
 		return
 	}
-	result := make([]runWithSteps, 0, len(resp.Runs))
-	for _, r := range resp.Runs {
-		steps := resp.Steps[r.ID]
-		if steps == nil {
-			steps = []memberclient.StepSummary{}
-		}
-		result = append(result, runWithSteps{RunSummary: r, Steps: steps})
+	runIDs := make([]string, 0, len(runs))
+	for _, r := range runs {
+		runIDs = append(runIDs, r.ID)
 	}
-	c.JSON(http.StatusOK, result)
+	stepsByRun, err := h.deps.Steps.ListByRuns(ctx, pid, runIDs)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	out := make([]runWithSteps, 0, len(runs))
+	for _, r := range runs {
+		out = append(out, runWithSteps{Run: view(r), Steps: nonNilSteps(stepsByRun[r.ID])})
+	}
+	c.JSON(http.StatusOK, out)
 }
 
 // POST /runs
 func (h *Handler) createRun(c *gin.Context) {
-	var body struct {
-		YAML       string            `json:"yaml"`
-		Params     map[string]any    `json:"params,omitempty"`
-		Experiment string            `json:"experiment,omitempty"`
-		Vars       proto.BuiltinVars `json:"vars,omitempty"`
-	}
+	var body SubmitRequest
 	if !httpx.BindJSON(c, &body) {
 		return
 	}
-
-	if h.deps.Hooks != nil {
-		if err := h.deps.Hooks.BeforeCreateRun(c.Request.Context(), c.Request, body.YAML); err != nil {
-			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
-			return
-		}
+	if body.YAML == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "yaml is required"})
+		return
+	}
+	if !h.hookCreateRun(c, body.YAML) {
+		return
 	}
 	idempotencyKey := strings.TrimSpace(c.GetHeader("Idempotency-Key"))
 	if len(idempotencyKey) > 128 {
@@ -253,16 +329,13 @@ func (h *Handler) createRun(c *gin.Context) {
 	if idempotencyKey == "" {
 		idempotencyKey = uuid.NewString()
 	}
-
-	resp, err := h.deps.Member.SubmitRun(c.Request.Context(), authFrom(c), h.ref(c), memberclient.SubmitRunRequest{
-		IdempotencyKey: idempotencyKey, YAML: body.YAML, Params: body.Params, Experiment: body.Experiment, Vars: body.Vars,
-	})
+	runID, err := h.deps.Submit(c.Request.Context(), projectID(c), idempotencyKey, body)
 	if err != nil {
-		writeMemberError(c, err, http.StatusInternalServerError, "")
+		writeError(c, err)
 		return
 	}
 	c.Header("Idempotency-Key", idempotencyKey)
-	c.JSON(http.StatusCreated, gin.H{"run_id": resp.RunID})
+	c.JSON(http.StatusCreated, gin.H{"run_id": runID})
 }
 
 // POST /experiments — submit a sweep: one run per trial under a shared experiment name
@@ -279,67 +352,58 @@ func (h *Handler) createSweep(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "runs must not be empty"})
 		return
 	}
-	if h.deps.Hooks != nil {
-		if err := h.deps.Hooks.BeforeCreateRun(c.Request.Context(), c.Request, body.YAML); err != nil {
-			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
-			return
-		}
-	}
-	trials := make([]memberclient.SweepTrial, 0, len(body.Runs))
-	for _, t := range body.Runs {
-		trials = append(trials, memberclient.SweepTrial{Params: t.Params})
-	}
-	resp, err := h.deps.Member.SubmitSweep(c.Request.Context(), authFrom(c), h.ref(c), memberclient.SubmitSweepRequest{
-		YAML: body.YAML, Experiment: body.Experiment, Runs: trials,
-	})
-	if err != nil {
-		writeMemberError(c, err, http.StatusInternalServerError, "")
+	if body.YAML == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "yaml is required"})
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"experiment": resp.Experiment, "run_ids": resp.RunIDs})
+	if !h.hookCreateRun(c, body.YAML) {
+		return
+	}
+	resp, err := h.deps.Sweep(c.Request.Context(), projectID(c), body)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, resp)
 }
 
 // GET /runs/:id
-func (h *Handler) getRun(c *gin.Context) {
-	runID := c.Param("id")
-	detail, err := h.deps.Member.GetRun(c.Request.Context(), authFrom(c), h.ref(c), runID)
+func (h *Handler) getRunDetail(c *gin.Context) {
+	ctx, pid, runID := c.Request.Context(), projectID(c), c.Param("id")
+	r, err := h.getRun(ctx, pid, runID)
 	if err != nil {
-		writeMemberError(c, err, http.StatusNotFound, "run not found")
+		writeError(c, err)
 		return
 	}
-	if h.deps.Hooks != nil {
-		if err := h.deps.Hooks.BeforeGetRun(c.Request.Context(), c.Request, runID); err != nil {
-			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
-			return
-		}
+	if !h.hookGetRun(c, runID) {
+		return
 	}
-	c.JSON(http.StatusOK, gin.H{"run": detail.Run, "steps": detail.Steps})
+	steps, err := h.deps.Steps.List(ctx, pid, runID)
+	if err != nil {
+		slog.Warn("list run steps failed", "run_id", runID, "err", err)
+		steps = nil
+	}
+	c.JSON(http.StatusOK, gin.H{"run": view(r), "steps": nonNilSteps(steps)})
 }
 
 // POST /runs/:id/cancel
 func (h *Handler) cancelRun(c *gin.Context) {
-	runID := c.Param("id")
-	ctx := c.Request.Context()
-	auth, ref := authFrom(c), h.ref(c)
-
-	detail, err := h.deps.Member.GetRun(ctx, auth, ref, runID)
+	ctx, pid, runID := c.Request.Context(), projectID(c), c.Param("id")
+	r, err := h.getRun(ctx, pid, runID)
 	if err != nil {
-		writeMemberError(c, err, http.StatusNotFound, "run not found")
+		writeError(c, err)
 		return
 	}
-	if h.deps.Hooks != nil {
-		if err := h.deps.Hooks.BeforeGetRun(ctx, c.Request, runID); err != nil {
-			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
-			return
-		}
+	if !h.hookGetRun(c, runID) {
+		return
 	}
-	switch detail.Run.Status {
+	switch r.Status {
 	case StatusCanceled, StatusSuccess, StatusFailed:
-		c.JSON(http.StatusOK, gin.H{"status": detail.Run.Status})
+		c.JSON(http.StatusOK, gin.H{"status": r.Status})
 		return
 	}
-	if err := h.deps.Member.CancelRun(ctx, auth, ref, runID); err != nil {
-		writeMemberError(c, err, http.StatusInternalServerError, "")
+	if err := h.deps.Cancel(ctx, pid, runID); err != nil {
+		writeError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"status": StatusCanceled})
@@ -347,27 +411,22 @@ func (h *Handler) cancelRun(c *gin.Context) {
 
 // POST /runs/:id/rerun
 func (h *Handler) rerunRun(c *gin.Context) {
-	runID := c.Param("id")
-	ctx := c.Request.Context()
-	auth, ref := authFrom(c), h.ref(c)
+	ctx, pid, runID := c.Request.Context(), projectID(c), c.Param("id")
 	var body struct {
 		FailedOnly bool `json:"failed_only"`
 	}
 	_ = c.ShouldBindJSON(&body)
 
-	if _, err := h.deps.Member.GetRun(ctx, auth, ref, runID); err != nil {
-		writeMemberError(c, err, http.StatusNotFound, "run not found")
+	if _, err := h.getRun(ctx, pid, runID); err != nil {
+		writeError(c, err)
 		return
 	}
-	if h.deps.Hooks != nil {
-		if err := h.deps.Hooks.BeforeGetRun(ctx, c.Request, runID); err != nil {
-			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
-			return
-		}
+	if !h.hookGetRun(c, runID) {
+		return
 	}
-	newRunID, err := h.deps.Member.RerunRun(ctx, auth, ref, runID, body.FailedOnly)
+	newRunID, err := h.deps.Rerun(ctx, pid, runID, body.FailedOnly)
 	if err != nil {
-		writeMemberError(c, err, http.StatusInternalServerError, "")
+		writeError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, gin.H{"run_id": newRunID})
@@ -375,37 +434,32 @@ func (h *Handler) rerunRun(c *gin.Context) {
 
 // GET /runs/:id/steps
 func (h *Handler) listSteps(c *gin.Context) {
-	steps, err := h.deps.Member.ListSteps(c.Request.Context(), authFrom(c), h.ref(c), c.Param("id"))
-	if err != nil {
-		writeMemberError(c, err, http.StatusInternalServerError, "")
+	ctx, pid, runID := c.Request.Context(), projectID(c), c.Param("id")
+	if _, err := h.getRun(ctx, pid, runID); err != nil {
+		writeError(c, err)
 		return
 	}
-	if steps == nil {
-		steps = []memberclient.StepSummary{}
+	steps, err := h.deps.Steps.List(ctx, pid, runID)
+	if err != nil {
+		writeError(c, err)
+		return
 	}
-	c.JSON(http.StatusOK, steps)
+	c.JSON(http.StatusOK, nonNilSteps(steps))
 }
 
 // POST /runs/:id/steps/:step/retry
 func (h *Handler) retryStep(c *gin.Context) {
-	runID := c.Param("id")
-	stepName := c.Param("step")
-	ctx := c.Request.Context()
-	auth, ref := authFrom(c), h.ref(c)
-
-	if _, err := h.deps.Member.GetRun(ctx, auth, ref, runID); err != nil {
-		writeMemberError(c, err, http.StatusNotFound, "run not found")
+	ctx, pid, runID := c.Request.Context(), projectID(c), c.Param("id")
+	if _, err := h.getRun(ctx, pid, runID); err != nil {
+		writeError(c, err)
 		return
 	}
-	if h.deps.Hooks != nil {
-		if err := h.deps.Hooks.BeforeGetRun(ctx, c.Request, runID); err != nil {
-			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
-			return
-		}
+	if !h.hookGetRun(c, runID) {
+		return
 	}
-	newRunID, err := h.deps.Member.RetryStep(ctx, auth, ref, runID, stepName)
+	newRunID, err := h.deps.RetryStep(ctx, pid, runID, c.Param("step"))
 	if err != nil {
-		writeMemberError(c, err, http.StatusInternalServerError, "")
+		writeError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, gin.H{"run_id": newRunID})
@@ -413,26 +467,22 @@ func (h *Handler) retryStep(c *gin.Context) {
 
 // GET /runs/:id/steps/:step/logs
 func (h *Handler) getLogs(c *gin.Context) {
-	runID := c.Param("id")
-	stepName := c.Param("step")
-	if h.deps.Hooks != nil {
-		if err := h.deps.Hooks.BeforeGetLogs(c.Request.Context(), c.Request, runID, stepName); err != nil {
-			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
-			return
-		}
+	ctx, pid, runID, stepName := c.Request.Context(), projectID(c), c.Param("id"), c.Param("step")
+	if !h.hookGetLogs(c, runID, stepName) {
+		return
 	}
-	req, err := logQueryFromRequest(c, runID, stepName)
+	query, err := logQueryFromRequest(c, pid, runID, stepName)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	page, err := h.deps.Member.QueryLogs(c.Request.Context(), authFrom(c), h.ref(c), req)
+	if _, err := h.getRun(ctx, pid, runID); err != nil {
+		writeError(c, err)
+		return
+	}
+	page, err := h.deps.Stats.Logs.QueryLogs(ctx, query)
 	if err != nil {
-		if errors.Is(err, statsstore.ErrInvalidCursor) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		writeMemberError(c, err, http.StatusInternalServerError, "")
+		writeError(c, statsError(err))
 		return
 	}
 	if page.Lines == nil {
@@ -444,55 +494,50 @@ func (h *Handler) getLogs(c *gin.Context) {
 	c.JSON(http.StatusOK, page.Lines)
 }
 
-func logQueryFromRequest(c *gin.Context, runID, stepName string) (memberclient.QueryLogsRequest, error) {
-	req := memberclient.QueryLogsRequest{RunID: runID, StepName: stepName, Cursor: c.Query("cursor"), Search: c.Query("search")}
+func logQueryFromRequest(c *gin.Context, projectID, runID, stepName string) (statsstore.LogQuery, error) {
+	query := statsstore.LogQuery{ProjectID: projectID, RunID: runID, StepName: stepName, Cursor: c.Query("cursor"), Search: c.Query("search")}
 	if raw := c.Query("limit"); raw != "" {
 		limit, err := strconv.Atoi(raw)
 		if err != nil || limit <= 0 {
-			return req, fmt.Errorf("limit must be a positive integer")
+			return query, fmt.Errorf("limit must be a positive integer")
 		}
-		req.Limit = limit
+		query.Limit = limit
 	}
-	for name, target := range map[string]*time.Time{"since": &req.Since, "until": &req.Until} {
+	for name, target := range map[string]*time.Time{"since": &query.Since, "until": &query.Until} {
 		if value := c.Query(name); value != "" {
 			parsed, err := time.Parse(time.RFC3339Nano, value)
 			if err != nil {
-				return req, fmt.Errorf("%s must be an RFC3339 timestamp", name)
+				return query, fmt.Errorf("%s must be an RFC3339 timestamp", name)
 			}
 			*target = parsed
 		}
 	}
-	if !req.Since.IsZero() && !req.Until.IsZero() && req.Since.After(req.Until) {
-		return req, fmt.Errorf("since must not be after until")
+	if !query.Since.IsZero() && !query.Until.IsZero() && query.Since.After(query.Until) {
+		return query, fmt.Errorf("since must not be after until")
 	}
-	return req, nil
+	return query, nil
 }
 
+// GET /stats/capabilities
 func (h *Handler) statsCapabilities(c *gin.Context) {
-	capabilities, err := h.deps.Member.StatsCapabilities(c.Request.Context(), authFrom(c), h.ref(c))
-	if err != nil {
-		writeMemberError(c, err, http.StatusInternalServerError, "")
-		return
-	}
+	capabilities := h.deps.Stats.Capabilities
+	health := h.deps.Stats.Health()
+	capabilities.Healthy, capabilities.Degraded = health.Healthy, health.Degraded
+	capabilities.PendingBytes, capabilities.LastError = health.PendingBytes, health.LastError
 	c.JSON(http.StatusOK, capabilities)
 }
 
 // GET /runs/:id/steps/:step/logs/stream  — SSE
 func (h *Handler) streamLogs(c *gin.Context) {
-	runID := c.Param("id")
-	stepName := c.Param("step")
-	auth, ref := authFrom(c), h.ref(c)
-	if h.deps.Hooks != nil {
-		if err := h.deps.Hooks.BeforeGetLogs(c.Request.Context(), c.Request, runID, stepName); err != nil {
-			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
-			return
-		}
+	ctx, pid, runID, stepName := c.Request.Context(), projectID(c), c.Param("id"), c.Param("step")
+	if !h.hookGetLogs(c, runID, stepName) {
+		return
 	}
 
 	// A run of another project, or none, answers 404 before the stream
 	// starts, like the run's other sub-resources.
-	if _, err := h.deps.Member.GetRun(c.Request.Context(), auth, ref, runID); err != nil {
-		writeMemberError(c, err, http.StatusInternalServerError, "")
+	if _, err := h.getRun(ctx, pid, runID); err != nil {
+		writeError(c, err)
 		return
 	}
 
@@ -508,69 +553,74 @@ func (h *Handler) streamLogs(c *gin.Context) {
 	if cursor == "" {
 		cursor = c.Query("cursor")
 	}
+	base := statsstore.LogQuery{ProjectID: pid, RunID: runID, StepName: stepName}
+	writeLines := func(w io.Writer, lines []statsstore.LogLine) {
+		for _, l := range lines {
+			b, _ := json.Marshal(l)
+			cursor = statsstore.CursorForLogQuery(l.ID, base)
+			_, _ = fmt.Fprintf(w, "id: %s\ndata: %s\n\n", cursor, b)
+		}
+	}
+	query := func() (statsstore.LogPage, error) {
+		q := base
+		q.Cursor = cursor
+		return h.deps.Stats.Logs.QueryLogs(ctx, q)
+	}
+	// Written and flushed frame by frame rather than with c.Stream, which
+	// needs an http.CloseNotifier the relayed writer does not provide; the
+	// request context ends when the client (or the Home's relay) goes away.
+	w := c.Writer
+	w.WriteHeader(http.StatusOK)
+	w.Flush()
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
-
-	c.Stream(func(w io.Writer) bool {
+	for {
 		select {
-		case <-c.Request.Context().Done():
-			return false
+		case <-ctx.Done():
+			return
 		case <-ticker.C:
-			page, err := h.deps.Member.QueryLogs(c.Request.Context(), auth, ref, memberclient.QueryLogsRequest{RunID: runID, StepName: stepName, Cursor: cursor})
-			if err != nil {
-				code := "stats_backend_unavailable"
-				message := "statistics backend unavailable"
-				if errors.Is(err, memberclient.ErrMemberUnavailable) {
-					code = "member_unavailable"
-					message = "member unavailable"
-				} else if errors.Is(err, statsstore.ErrInvalidCursor) {
-					code = "invalid_cursor"
-					message = "invalid statistics cursor"
-				}
-				payload, _ := json.Marshal(gin.H{
-					"code":      code,
-					"message":   message,
-					"retryable": true,
-				})
-				_, _ = fmt.Fprintf(w, "event: stats_error\ndata: %s\n\n", payload)
-				return false
-			}
-			for _, l := range page.Lines {
-				b, _ := json.Marshal(l)
-				cursor = statsstore.CursorForLogQuery(l.ID, statsstore.LogQuery{ProjectID: ref.ProjectID, RunID: runID, StepName: stepName})
-				_, _ = fmt.Fprintf(w, "id: %s\ndata: %s\n\n", cursor, b)
-			}
-
-			// Check if run has ended
-			detail, err := h.deps.Member.GetRun(c.Request.Context(), auth, ref, runID)
-			if err == nil && detail.Run.Status != StatusRunning {
-				// Flush remaining logs
-				if tail, err2 := h.deps.Member.QueryLogs(c.Request.Context(), auth, ref, memberclient.QueryLogsRequest{RunID: runID, StepName: stepName, Cursor: cursor}); err2 == nil {
-					for _, l := range tail.Lines {
-						b, _ := json.Marshal(l)
-						cursor = statsstore.CursorForLogQuery(l.ID, statsstore.LogQuery{ProjectID: ref.ProjectID, RunID: runID, StepName: stepName})
-						_, _ = fmt.Fprintf(w, "id: %s\ndata: %s\n\n", cursor, b)
-					}
-				}
-				_, _ = fmt.Fprintf(w, "event: done\ndata: {\"status\":%q}\n\n", detail.Run.Status)
-				return false
-			}
-			return true
 		}
-	})
+		page, err := query()
+		if err != nil {
+			code, message := "stats_backend_unavailable", "statistics backend unavailable"
+			if errors.Is(err, statsstore.ErrInvalidCursor) {
+				code, message = "invalid_cursor", "invalid statistics cursor"
+			}
+			payload, _ := json.Marshal(gin.H{"code": code, "message": message, "retryable": true})
+			_, _ = fmt.Fprintf(w, "event: stats_error\ndata: %s\n\n", payload)
+			w.Flush()
+			return
+		}
+		writeLines(w, page.Lines)
+
+		// Check if run has ended
+		r, err := h.getRun(ctx, pid, runID)
+		if err == nil && r.Status != StatusRunning {
+			// Flush remaining logs
+			if tail, err := query(); err == nil {
+				writeLines(w, tail.Lines)
+			}
+			_, _ = fmt.Fprintf(w, "event: done\ndata: {\"status\":%q}\n\n", r.Status)
+			w.Flush()
+			return
+		}
+		w.Flush()
+	}
 }
 
+// GET /runs/:id/metrics
 func (h *Handler) getMetrics(c *gin.Context) {
-	req := memberclient.QueryMetricsRequest{RunID: c.Param("id"), StepName: c.Query("step"), Keys: c.QueryArray("key"), Cursor: c.Query("cursor")}
+	ctx, pid, runID := c.Request.Context(), projectID(c), c.Param("id")
+	query := statsstore.MetricQuery{ProjectID: pid, RunID: runID, StepName: c.Query("step"), Keys: c.QueryArray("key"), Cursor: c.Query("cursor")}
 	if raw := c.Query("limit"); raw != "" {
 		limit, err := strconv.Atoi(raw)
 		if err != nil || limit <= 0 {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "limit must be a positive integer"})
 			return
 		}
-		req.Limit = limit
+		query.Limit = limit
 	}
-	for name, target := range map[string]*time.Time{"since": &req.Since, "until": &req.Until} {
+	for name, target := range map[string]*time.Time{"since": &query.Since, "until": &query.Until} {
 		if value := c.Query(name); value != "" {
 			parsed, err := time.Parse(time.RFC3339Nano, value)
 			if err != nil {
@@ -580,17 +630,21 @@ func (h *Handler) getMetrics(c *gin.Context) {
 			*target = parsed
 		}
 	}
-	if !req.Since.IsZero() && !req.Until.IsZero() && req.Since.After(req.Until) {
+	if !query.Since.IsZero() && !query.Until.IsZero() && query.Since.After(query.Until) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "since must not be after until"})
 		return
 	}
-	page, err := h.deps.Member.QueryMetrics(c.Request.Context(), authFrom(c), h.ref(c), req)
+	if _, err := h.getRun(ctx, pid, runID); err != nil {
+		writeError(c, err)
+		return
+	}
+	if h.deps.Stats.Metrics == nil {
+		c.JSON(http.StatusOK, []any{})
+		return
+	}
+	page, err := h.deps.Stats.Metrics.QueryMetrics(ctx, query)
 	if err != nil {
-		if errors.Is(err, statsstore.ErrInvalidCursor) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		writeMemberError(c, err, http.StatusInternalServerError, "")
+		writeError(c, statsError(err))
 		return
 	}
 	if page.NextCursor != "" {
@@ -605,10 +659,14 @@ func (h *Handler) getMetrics(c *gin.Context) {
 
 // GET /runs/:id/artifacts
 func (h *Handler) listArtifacts(c *gin.Context) {
-	result, err := h.deps.Member.ListArtifacts(c.Request.Context(), authFrom(c), h.ref(c), c.Param("id"))
+	ctx, pid, runID := c.Request.Context(), projectID(c), c.Param("id")
+	if _, err := h.getRun(ctx, pid, runID); err != nil {
+		writeError(c, err)
+		return
+	}
+	result, err := h.deps.Artifacts.List(ctx, pid, runID)
 	if err != nil {
-		slog.Warn("list artifacts failed", "run_id", c.Param("id"), "err", err)
-		writeMemberError(c, err, http.StatusInternalServerError, "")
+		writeError(c, err)
 		return
 	}
 	if result == nil {
@@ -617,62 +675,32 @@ func (h *Handler) listArtifacts(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
-// GET /runs/:id/artifacts/*path
+// GET /runs/:id/artifacts/*path — streams one file; Range requests are
+// served by the store.
 func (h *Handler) downloadArtifact(c *gin.Context) {
-	runID := c.Param("id")
-	// *path starts with "/" — strip it and split into step/rest
-	fullPath := c.Param("path")
-	if len(fullPath) > 0 && fullPath[0] == '/' {
-		fullPath = fullPath[1:]
+	ctx, pid, runID := c.Request.Context(), projectID(c), c.Param("id")
+	if _, err := h.getRun(ctx, pid, runID); err != nil {
+		writeError(c, err)
+		return
 	}
-	// split: first segment = step, remainder = rest
-	parts := splitN(fullPath, "/", 2)
-	step := parts[0]
-	rest := ""
-	if len(parts) == 2 {
-		rest = parts[1]
-	}
-	h.deps.Member.ServeArtifact(c.Request.Context(), authFrom(c), h.ref(c), c.Writer, c.Request, runID, step, rest)
+	// *path starts with "/": the first segment is the step, the rest the
+	// artifact file.
+	step, rest, _ := strings.Cut(strings.TrimPrefix(c.Param("path"), "/"), "/")
+	h.deps.Artifacts.ServeDownload(c.Writer, c.Request, pid, runID, step, rest)
 }
 
-// splitN splits s by sep up to n parts (similar to strings.SplitN).
-func splitN(s, sep string, n int) []string {
-	if n == 0 {
-		return nil
-	}
-	result := make([]string, 0, n)
-	for i := 0; i < n-1; i++ {
-		idx := indexOf(s, sep)
-		if idx < 0 {
-			break
-		}
-		result = append(result, s[:idx])
-		s = s[idx+len(sep):]
-	}
-	result = append(result, s)
-	return result
-}
-
-// resolveFilter returns the effective ListRunsRequest for a list request,
-// applying the BeforeListRuns hook when present.
-// Returns (zero value, false) if the hook rejected the request (response already written).
-func (h *Handler) resolveFilter(c *gin.Context) (memberclient.ListRunsRequest, bool) {
+// resolveFilter returns the effective RunFilter for a list request,
+// applying the BeforeListRuns hook when present. It returns false if the
+// hook rejected the request (response already written). Only the hook's
+// PipelineName is applied.
+func (h *Handler) resolveFilter(c *gin.Context) (RunFilter, bool) {
 	if h.deps.Hooks == nil {
-		return memberclient.ListRunsRequest{}, true
+		return RunFilter{}, true
 	}
 	f, err := h.deps.Hooks.BeforeListRuns(c.Request.Context(), c.Request)
 	if err != nil {
 		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
-		return memberclient.ListRunsRequest{}, false
+		return RunFilter{}, false
 	}
-	return memberclient.ListRunsRequest{PipelineName: f.PipelineName}, true
-}
-
-func indexOf(s, sub string) int {
-	for i := 0; i <= len(s)-len(sub); i++ {
-		if s[i:i+len(sub)] == sub {
-			return i
-		}
-	}
-	return -1
+	return RunFilter{PipelineName: f.PipelineName}, true
 }

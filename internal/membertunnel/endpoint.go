@@ -2,7 +2,6 @@ package membertunnel
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"time"
 
@@ -22,15 +21,15 @@ type Endpoint struct {
 	memberID string
 	key      string
 	member   memberclient.Client
-	project  projectclient.Client
+	project  projectclient.StreamClient
 }
 
 // NewEndpoint builds the endpoint of Member memberID of Home homeID. key is
 // the delegation signing key shared with the Home: the enrollment token for
-// a remote Member, a per-process random key for the Local Member. member
-// serves the typed run RPCs; project serves the project relay (buffered,
-// and streamed when it also implements projectclient.StreamClient).
-func NewEndpoint(homeID, memberID, key string, member memberclient.Client, project projectclient.Client) *Endpoint {
+// a remote Member, a per-transport random key for the Local Member. member
+// serves the project lifecycle RPCs; project serves the project HTTP
+// stream.
+func NewEndpoint(homeID, memberID, key string, member memberclient.Client, project projectclient.StreamClient) *Endpoint {
 	return &Endpoint{homeID: homeID, memberID: memberID, key: key, member: member, project: project}
 }
 
@@ -40,7 +39,7 @@ func (e *Endpoint) Call(ctx context.Context, method string, payload []byte) ([]b
 	if err := verifyCall(payload, e.key, e.homeID, e.memberID, method, time.Now()); err != nil {
 		return nil, err
 	}
-	return dispatch(ctx, e.member, method, payload, e.project)
+	return dispatch(ctx, e.member, method, payload)
 }
 
 // OpenHTTP verifies the delegation of one project HTTP stream and returns
@@ -56,16 +55,12 @@ func (e *Endpoint) OpenHTTP(ctx context.Context, payload []byte) (http.Handler, 
 	if err != nil {
 		return nil, err
 	}
-	stream, ok := e.project.(projectclient.StreamClient)
-	if !ok {
-		return nil, fmt.Errorf("membertunnel: project HTTP stream is unavailable")
-	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != env.Req.Method || r.URL.Path != env.Req.Path || r.URL.RawQuery != env.Req.RawQuery {
 			http.Error(w, "membertunnel: streamed HTTP request does not match delegation", http.StatusForbidden)
 			return
 		}
-		if err := stream.ServeProjectHTTP(ctx, env.Auth, env.Ref, w, r.WithContext(ctx)); err != nil {
+		if err := e.project.ServeProjectHTTP(ctx, env.Auth, env.Ref, w, r.WithContext(ctx)); err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 		}
 	}), nil

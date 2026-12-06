@@ -44,9 +44,9 @@ type Client struct {
 }
 
 // NewClient creates the tunnel transport of Member cfg.MemberID. Its
-// Endpoint serves member's run RPCs and project's relay, verified with
-// cfg.Token as the delegation key.
-func NewClient(cfg Config, member memberclient.Client, project projectclient.Client) *Client {
+// Endpoint serves member's project lifecycle RPCs and project's HTTP
+// stream, verified with cfg.Token as the delegation key.
+func NewClient(cfg Config, member memberclient.Client, project projectclient.StreamClient) *Client {
 	return &Client{
 		cfg:      cfg,
 		endpoint: NewEndpoint(cfg.HomeID, cfg.MemberID, cfg.Token, member, project),

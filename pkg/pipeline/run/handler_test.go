@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
-	"github.com/loykin/piper/internal/memberclient"
+
 	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/security"
 	"github.com/loykin/piper/pkg/statsstore"
@@ -27,29 +27,77 @@ func injectProjectContext(id string) gin.HandlerFunc {
 	}
 }
 
-// fakeMemberClient is a configurable memberclient.Client double for
-// handler-level tests. Zero-value fields fall back to safe defaults so
-// tests only need to set the hooks/fields they actually exercise (mirrors
-// the fakeDriver pattern used elsewhere in this codebase).
-type fakeMemberClient struct {
-	runOK     bool
-	run       memberclient.RunSummary
-	steps     []memberclient.StepSummary
-	runs      []memberclient.RunSummary
-	runsSteps map[string][]memberclient.StepSummary
+// fakeRuns is a run and step repository double. Unused methods of the
+// embedded interfaces are never called by the handler.
+type fakeRuns struct {
+	Repository
+	StepRepository
 
-	listRunsReq        memberclient.ListRunsRequest
-	listExperimentsReq memberclient.ListExperimentsRequest
-	experiments        []memberclient.ExperimentSummary
+	run       *Run
+	steps     []*Step
+	runs      []*Run
+	runsSteps map[string][]*Step
 
-	submitRunFn       func(ctx context.Context, req memberclient.SubmitRunRequest) (memberclient.SubmitRunResponse, error)
-	submitSweepFn     func(ctx context.Context, req memberclient.SubmitSweepRequest) (memberclient.SubmitSweepResponse, error)
-	cancelRunFn       func(ctx context.Context, runID string) error
-	rerunRunFn        func(ctx context.Context, runID string, failedOnly bool) (string, error)
-	retryStepFn       func(ctx context.Context, runID, stepName string) (string, error)
-	queryLogsFn       func(ctx context.Context, req memberclient.QueryLogsRequest) (memberclient.QueryLogsResponse, error)
-	queryMetricsFn    func(ctx context.Context, req memberclient.QueryMetricsRequest) (memberclient.QueryMetricsResponse, error)
-	statsCapabilities statsstore.Capabilities
+	listFilter       RunFilter
+	experimentFilter ExperimentFilter
+	experiments      []ExperimentSummary
+}
+
+func (f *fakeRuns) Get(_ context.Context, _, id string) (*Run, error) {
+	if f.run == nil || f.run.ID != id {
+		return nil, nil
+	}
+	return f.run, nil
+}
+
+func (f *fakeRuns) List(_ context.Context, _ string, filter RunFilter) ([]*Run, error) {
+	f.listFilter = filter
+	return f.runs, nil
+}
+
+func (f *fakeRuns) Count(context.Context, string, RunFilter) (int, error) { return len(f.runs), nil }
+
+func (f *fakeRuns) ListExperiments(_ context.Context, _ string, filter ExperimentFilter) ([]ExperimentSummary, int, error) {
+	f.experimentFilter = filter
+	return f.experiments, len(f.experiments), nil
+}
+
+func (f *fakeRuns) ListByRuns(context.Context, string, []string) (map[string][]*Step, error) {
+	return f.runsSteps, nil
+}
+
+// List of steps shadows Repository.List by name, so steps go through
+// stepList.
+type fakeSteps struct {
+	StepRepository
+	runs *fakeRuns
+}
+
+func (f fakeSteps) List(context.Context, string, string) ([]*Step, error) { return f.runs.steps, nil }
+
+func (f fakeSteps) ListByRuns(ctx context.Context, projectID string, ids []string) (map[string][]*Step, error) {
+	return f.runs.ListByRuns(ctx, projectID, ids)
+}
+
+type fakeLogs struct {
+	statsstore.LogBackend
+	query func(statsstore.LogQuery) (statsstore.LogPage, error)
+}
+
+func (f fakeLogs) QueryLogs(_ context.Context, q statsstore.LogQuery) (statsstore.LogPage, error) {
+	if f.query == nil {
+		return statsstore.LogPage{}, nil
+	}
+	return f.query(q)
+}
+
+type fakeMetrics struct {
+	statsstore.MetricBackend
+	query func(statsstore.MetricQuery) (statsstore.MetricPage, error)
+}
+
+func (f fakeMetrics) QueryMetrics(_ context.Context, q statsstore.MetricQuery) (statsstore.MetricPage, error) {
+	return f.query(q)
 }
 
 type closeNotifyRecorder struct {
@@ -60,100 +108,51 @@ func (r *closeNotifyRecorder) CloseNotify() <-chan bool {
 	return make(chan bool)
 }
 
-func (f *fakeMemberClient) SubmitRun(ctx context.Context, _ memberclient.AuthContext, _ project.ProjectRef, req memberclient.SubmitRunRequest) (memberclient.SubmitRunResponse, error) {
-	if f.submitRunFn != nil {
-		return f.submitRunFn(ctx, req)
+// newTestRouter mounts the handler for project test-proj over runs with
+// default lifecycle functions; deps overrides them.
+func newTestRouter(runs *fakeRuns, deps HandlerDeps) *gin.Engine {
+	gin.SetMode(gin.TestMode)
+	deps.Runs = runs
+	deps.Steps = fakeSteps{runs: runs}
+	if deps.Stats == nil {
+		deps.Stats = statsstore.NewStore(fakeLogs{}, nil, statsstore.Capabilities{}, nil)
 	}
-	return memberclient.SubmitRunResponse{RunID: "run-1"}, nil
-}
-
-func (f *fakeMemberClient) SubmitSweep(ctx context.Context, _ memberclient.AuthContext, _ project.ProjectRef, req memberclient.SubmitSweepRequest) (memberclient.SubmitSweepResponse, error) {
-	if f.submitSweepFn != nil {
-		return f.submitSweepFn(ctx, req)
+	if deps.Submit == nil {
+		deps.Submit = func(context.Context, string, string, SubmitRequest) (string, error) { return "run-1", nil }
 	}
-	return memberclient.SubmitSweepResponse{Experiment: req.Experiment}, nil
-}
-
-func (f *fakeMemberClient) ListRuns(_ context.Context, _ memberclient.AuthContext, _ project.ProjectRef, req memberclient.ListRunsRequest) (memberclient.ListRunsResponse, error) {
-	f.listRunsReq = req
-	resp := memberclient.ListRunsResponse{Runs: f.runs}
-	if req.Limit > 0 {
-		resp.Total = len(f.runs)
+	if deps.Sweep == nil {
+		deps.Sweep = func(_ context.Context, _ string, req SweepRequest) (SweepResponse, error) {
+			return SweepResponse{Experiment: req.Experiment}, nil
+		}
 	}
-	if req.IncludeSteps {
-		resp.Steps = f.runsSteps
+	if deps.Cancel == nil {
+		deps.Cancel = func(context.Context, string, string) error { return nil }
 	}
-	return resp, nil
-}
-
-func (f *fakeMemberClient) ListExperiments(_ context.Context, _ memberclient.AuthContext, _ project.ProjectRef, req memberclient.ListExperimentsRequest) (memberclient.ListExperimentsResponse, error) {
-	f.listExperimentsReq = req
-	return memberclient.ListExperimentsResponse{Experiments: f.experiments, Total: len(f.experiments)}, nil
-}
-
-func (f *fakeMemberClient) GetRun(context.Context, memberclient.AuthContext, project.ProjectRef, string) (memberclient.RunDetail, error) {
-	if !f.runOK {
-		return memberclient.RunDetail{}, memberclient.ErrRunNotFound
+	if deps.Rerun == nil {
+		deps.Rerun = func(context.Context, string, string, bool) (string, error) { return "run-2", nil }
 	}
-	return memberclient.RunDetail{Run: f.run, Steps: f.steps}, nil
-}
-
-func (f *fakeMemberClient) CancelRun(ctx context.Context, _ memberclient.AuthContext, _ project.ProjectRef, runID string) error {
-	if f.cancelRunFn != nil {
-		return f.cancelRunFn(ctx, runID)
+	if deps.RetryStep == nil {
+		deps.RetryStep = func(context.Context, string, string, string) (string, error) { return "run-3", nil }
 	}
-	return nil
+	router := gin.New()
+	NewHandler(deps).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))
+	return router
 }
 
-func (f *fakeMemberClient) RerunRun(ctx context.Context, _ memberclient.AuthContext, _ project.ProjectRef, runID string, failedOnly bool) (string, error) {
-	if f.rerunRunFn != nil {
-		return f.rerunRunFn(ctx, runID, failedOnly)
-	}
-	return "run-2", nil
-}
-
-func (f *fakeMemberClient) ListSteps(context.Context, memberclient.AuthContext, project.ProjectRef, string) ([]memberclient.StepSummary, error) {
-	return f.steps, nil
-}
-
-func (f *fakeMemberClient) RetryStep(ctx context.Context, _ memberclient.AuthContext, _ project.ProjectRef, runID, stepName string) (string, error) {
-	if f.retryStepFn != nil {
-		return f.retryStepFn(ctx, runID, stepName)
-	}
-	return "run-3", nil
-}
-
-func (f *fakeMemberClient) QueryLogs(ctx context.Context, _ memberclient.AuthContext, _ project.ProjectRef, req memberclient.QueryLogsRequest) (memberclient.QueryLogsResponse, error) {
-	if f.queryLogsFn != nil {
-		return f.queryLogsFn(ctx, req)
-	}
-	return memberclient.QueryLogsResponse{}, nil
-}
-
-func (f *fakeMemberClient) StatsCapabilities(context.Context, memberclient.AuthContext, project.ProjectRef) (statsstore.Capabilities, error) {
-	return f.statsCapabilities, nil
-}
-
-func (f *fakeMemberClient) CreateProject(context.Context, memberclient.AuthContext, project.ProjectRef) error {
-	return nil
-}
-
-func (f *fakeMemberClient) DeleteProject(context.Context, memberclient.AuthContext, project.ProjectRef) error {
-	return nil
+func knownRun(status string) *fakeRuns {
+	return &fakeRuns{run: &Run{ID: "run-1", ProjectID: "test-proj", Status: status}}
 }
 
 func TestGetLogsReturnsOpaqueNextCursorWithoutChangingArrayBody(t *testing.T) {
-	gin.SetMode(gin.TestMode)
 	logQuery := statsstore.LogQuery{ProjectID: "test-proj", RunID: "run-1", StepName: "train"}
 	cursor, next := statsstore.CursorForLogQuery(7, logQuery), statsstore.CursorForLogQuery(8, logQuery)
-	member := &fakeMemberClient{queryLogsFn: func(_ context.Context, req memberclient.QueryLogsRequest) (memberclient.QueryLogsResponse, error) {
-		if req.Cursor != cursor || req.Limit != 1 {
-			t.Fatalf("query = %+v", req)
+	logs := fakeLogs{query: func(q statsstore.LogQuery) (statsstore.LogPage, error) {
+		if q.Cursor != cursor || q.Limit != 1 || q.ProjectID != "test-proj" {
+			t.Fatalf("query = %+v", q)
 		}
-		return memberclient.QueryLogsResponse{Lines: []statsstore.LogLine{{ID: 8}}, NextCursor: next}, nil
+		return statsstore.LogPage{Lines: []statsstore.LogLine{{ID: 8}}, NextCursor: next}, nil
 	}}
-	router := gin.New()
-	NewHandler(HandlerDeps{Member: member, ProjectRef: project.LocalRef}).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))
+	router := newTestRouter(knownRun(StatusRunning), HandlerDeps{Stats: statsstore.NewStore(logs, nil, statsstore.Capabilities{}, nil)})
 
 	rec := httptest.NewRecorder()
 	path := "/runs/run-1/steps/train/logs?cursor=" + cursor + "&limit=1"
@@ -166,39 +165,48 @@ func TestGetLogsReturnsOpaqueNextCursorWithoutChangingArrayBody(t *testing.T) {
 	}
 }
 
-func TestGetLogsMapsTypedStatsBackendErrorToRetryable503(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	member := &fakeMemberClient{queryLogsFn: func(context.Context, memberclient.QueryLogsRequest) (memberclient.QueryLogsResponse, error) {
-		return memberclient.QueryLogsResponse{}, fmt.Errorf("%w: timed out", statsstore.ErrBackendUnavailable)
+func TestGetLogsMapsStatsBackendErrorToRetryable503(t *testing.T) {
+	logs := fakeLogs{query: func(statsstore.LogQuery) (statsstore.LogPage, error) {
+		return statsstore.LogPage{}, fmt.Errorf("clickhouse timed out")
 	}}
-	router := gin.New()
-	NewHandler(HandlerDeps{Member: member, ProjectRef: project.LocalRef}).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))
+	router := newTestRouter(knownRun(StatusRunning), HandlerDeps{Stats: statsstore.NewStore(logs, nil, statsstore.Capabilities{}, nil)})
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs/run-1/steps/train/logs", nil))
-	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"code":"stats_backend_unavailable"`) {
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"code":"stats_backend_unavailable"`) || strings.Contains(rec.Body.String(), "clickhouse") {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
 
-func TestStatsCapabilitiesAreProjectMemberRouted(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	member := &fakeMemberClient{statsCapabilities: statsstore.Capabilities{TimeRange: true, MetricKeyFilter: true}}
-	router := gin.New()
-	NewHandler(HandlerDeps{Member: member, ProjectRef: project.LocalRef}).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))
+// A run's sub-resources answer 404 for a run that is not in the project,
+// like the run itself.
+func TestRunSubResourcesOfAnUnknownRunAreNotFound(t *testing.T) {
+	router := newTestRouter(knownRun(StatusRunning), HandlerDeps{})
+	for _, path := range []string{
+		"/runs/other", "/runs/other/steps", "/runs/other/steps/train/logs", "/runs/other/steps/train/logs/stream",
+		"/runs/other/metrics", "/runs/other/artifacts", "/runs/other/artifacts/train/model/w.bin",
+	} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s: status=%d body=%s", path, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestStatsCapabilitiesReportTheMembersBackend(t *testing.T) {
+	router := newTestRouter(&fakeRuns{}, HandlerDeps{Stats: statsstore.NewStore(fakeLogs{}, nil, statsstore.Capabilities{TimeRange: true, MetricKeyFilter: true}, nil)})
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/stats/capabilities", nil))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"metric_key_filter":true`) {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"metric_key_filter":true`) || !strings.Contains(rec.Body.String(), `"healthy":true`) {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
 
 func TestStreamLogsUsesDistinctStructuredStatsErrorEvent(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	member := &fakeMemberClient{runOK: true, queryLogsFn: func(context.Context, memberclient.QueryLogsRequest) (memberclient.QueryLogsResponse, error) {
-		return memberclient.QueryLogsResponse{}, fmt.Errorf("backend down\nignored: true")
+	logs := fakeLogs{query: func(statsstore.LogQuery) (statsstore.LogPage, error) {
+		return statsstore.LogPage{}, fmt.Errorf("backend down\nignored: true")
 	}}
-	router := gin.New()
-	NewHandler(HandlerDeps{Member: member, ProjectRef: project.LocalRef}).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))
+	router := newTestRouter(knownRun(StatusRunning), HandlerDeps{Stats: statsstore.NewStore(logs, nil, statsstore.Capabilities{}, nil)})
 
 	rec := &closeNotifyRecorder{ResponseRecorder: httptest.NewRecorder()}
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs/run-1/steps/train/logs/stream", nil))
@@ -212,21 +220,19 @@ func TestStreamLogsUsesDistinctStructuredStatsErrorEvent(t *testing.T) {
 }
 
 func TestStreamLogsResumesFromLastEventIDAndEmitsIDs(t *testing.T) {
-	gin.SetMode(gin.TestMode)
 	logQuery := statsstore.LogQuery{ProjectID: "test-proj", RunID: "run-1", StepName: "train"}
 	resume := statsstore.CursorForLogQuery(42, logQuery)
 	var firstCursor string
 	queries := 0
-	member := &fakeMemberClient{runOK: true, run: memberclient.RunSummary{Status: StatusSuccess}, queryLogsFn: func(_ context.Context, req memberclient.QueryLogsRequest) (memberclient.QueryLogsResponse, error) {
+	logs := fakeLogs{query: func(q statsstore.LogQuery) (statsstore.LogPage, error) {
 		queries++
 		if queries == 1 {
-			firstCursor = req.Cursor
-			return memberclient.QueryLogsResponse{Lines: []statsstore.LogLine{{ID: 43, Line: "next"}}}, nil
+			firstCursor = q.Cursor
+			return statsstore.LogPage{Lines: []statsstore.LogLine{{ID: 43, Line: "next"}}}, nil
 		}
-		return memberclient.QueryLogsResponse{}, nil
+		return statsstore.LogPage{}, nil
 	}}
-	router := gin.New()
-	NewHandler(HandlerDeps{Member: member, ProjectRef: project.LocalRef}).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))
+	router := newTestRouter(knownRun(StatusSuccess), HandlerDeps{Stats: statsstore.NewStore(logs, nil, statsstore.Capabilities{}, nil)})
 
 	rec := &closeNotifyRecorder{ResponseRecorder: httptest.NewRecorder()}
 	req := httptest.NewRequest(http.MethodGet, "/runs/run-1/steps/train/logs/stream", nil)
@@ -238,26 +244,20 @@ func TestStreamLogsResumesFromLastEventIDAndEmitsIDs(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "id: "+statsstore.CursorForLogQuery(43, logQuery)+"\ndata:") {
 		t.Fatalf("SSE log frame has no resume ID: %q", rec.Body.String())
 	}
-}
-
-func (f *fakeMemberClient) QueryMetrics(ctx context.Context, _ memberclient.AuthContext, _ project.ProjectRef, req memberclient.QueryMetricsRequest) (memberclient.QueryMetricsResponse, error) {
-	if f.queryMetricsFn != nil {
-		return f.queryMetricsFn(ctx, req)
+	if !strings.Contains(rec.Body.String(), "event: done\ndata: {\"status\":\"success\"}") {
+		t.Fatalf("SSE stream did not end with done: %q", rec.Body.String())
 	}
-	return memberclient.QueryMetricsResponse{}, nil
 }
 
 func TestGetMetricsReturnsCursorPageWithLegacyArrayBody(t *testing.T) {
-	gin.SetMode(gin.TestMode)
 	next := statsstore.CursorForMetricQuery(2, statsstore.MetricQuery{ProjectID: "test-proj", RunID: "run-1", StepName: "train", Keys: []string{"loss"}})
-	member := &fakeMemberClient{queryMetricsFn: func(_ context.Context, req memberclient.QueryMetricsRequest) (memberclient.QueryMetricsResponse, error) {
-		if req.RunID != "run-1" || req.StepName != "train" || len(req.Keys) != 1 || req.Keys[0] != "loss" || req.Limit != 1 {
-			t.Fatalf("query = %+v", req)
+	metrics := fakeMetrics{query: func(q statsstore.MetricQuery) (statsstore.MetricPage, error) {
+		if q.RunID != "run-1" || q.StepName != "train" || len(q.Keys) != 1 || q.Keys[0] != "loss" || q.Limit != 1 {
+			t.Fatalf("query = %+v", q)
 		}
-		return memberclient.QueryMetricsResponse{Points: []statsstore.MetricPoint{{ID: 2, Key: "loss"}}, NextCursor: next}, nil
+		return statsstore.MetricPage{Points: []statsstore.MetricPoint{{ID: 2, Key: "loss"}}, NextCursor: next}, nil
 	}}
-	router := gin.New()
-	NewHandler(HandlerDeps{Member: member, ProjectRef: project.LocalRef}).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))
+	router := newTestRouter(knownRun(StatusRunning), HandlerDeps{Stats: statsstore.NewStore(fakeLogs{}, metrics, statsstore.Capabilities{}, nil)})
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs/run-1/metrics?step=train&key=loss&limit=1", nil))
 	if rec.Code != http.StatusOK || rec.Header().Get("X-Next-Cursor") != next || !strings.HasPrefix(rec.Body.String(), "[") {
@@ -265,87 +265,46 @@ func TestGetMetricsReturnsCursorPageWithLegacyArrayBody(t *testing.T) {
 	}
 }
 
-func (f *fakeMemberClient) ListArtifacts(context.Context, memberclient.AuthContext, project.ProjectRef, string) ([]any, error) {
-	return nil, nil
-}
-
-func (f *fakeMemberClient) ServeArtifact(context.Context, memberclient.AuthContext, project.ProjectRef, http.ResponseWriter, *http.Request, string, string, string) {
-}
-
-var _ memberclient.Client = (*fakeMemberClient)(nil)
-
-func TestListExperimentsUsesBoundedMemberAggregate(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	member := &fakeMemberClient{experiments: []memberclient.ExperimentSummary{{Name: "sweep-a", Runs: 3}}}
-	router := gin.New()
-	NewHandler(HandlerDeps{Member: member, ProjectRef: project.LocalRef}).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))
+func TestListExperimentsUsesBoundedRepositoryAggregate(t *testing.T) {
+	runs := &fakeRuns{experiments: []ExperimentSummary{{Name: "sweep-a", Runs: 3}}}
+	router := newTestRouter(runs, HandlerDeps{})
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/experiments?name=sweep&limit=10&offset=20", nil))
 	if rec.Code != http.StatusOK || rec.Header().Get("X-Total-Count") != "1" {
 		t.Fatalf("status=%d total=%q body=%s", rec.Code, rec.Header().Get("X-Total-Count"), rec.Body.String())
 	}
-	if got := member.listExperimentsReq; got.Name != "sweep" || got.Limit != 10 || got.Offset != 20 {
-		t.Fatalf("request = %+v", got)
+	if got := runs.experimentFilter; got.Name != "sweep" || got.Limit != 10 || got.Offset != 20 {
+		t.Fatalf("filter = %+v", got)
 	}
 }
 
 // ── metric filter ─────────────────────────────────────────────────────────────
 
 func TestListRunsMetricFilterPassedToRepo(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	member := &fakeMemberClient{}
-	router := gin.New()
-	NewHandler(HandlerDeps{Member: member, ProjectRef: project.LocalRef}).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))
+	runs := &fakeRuns{}
+	router := newTestRouter(runs, HandlerDeps{})
 
-	req := httptest.NewRequest(http.MethodGet, "/runs?experiment=sweep-1&metric_step=train&metric_key=accuracy&metric_order=asc", nil)
 	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rec.Code)
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs?experiment=sweep-1&metric_step=train&metric_key=accuracy&metric_order=asc", nil))
+	if rec.Code != http.StatusOK || rec.Body.String() != "[]" {
+		t.Fatalf("status = %d body=%s, want 200 []", rec.Code, rec.Body.String())
 	}
-	if member.listRunsReq.MetricStep != "train" {
-		t.Errorf("MetricStep = %q, want train", member.listRunsReq.MetricStep)
-	}
-	if member.listRunsReq.MetricKey != "accuracy" {
-		t.Errorf("MetricKey = %q, want accuracy", member.listRunsReq.MetricKey)
-	}
-	if member.listRunsReq.MetricOrder != "asc" {
-		t.Errorf("MetricOrder = %q, want asc", member.listRunsReq.MetricOrder)
-	}
-}
-
-func TestMemberUnavailableReturnsServiceUnavailable(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	router := gin.New()
-	member := &memberclient.RoutingClient{Resolve: func(project.ProjectRef) (memberclient.Client, error) {
-		return nil, fmt.Errorf("member-1: %w", memberclient.ErrMemberUnavailable)
-	}}
-	NewHandler(HandlerDeps{Member: member, ProjectRef: project.LocalRef}).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))
-
-	req := httptest.NewRequest(http.MethodGet, "/runs/run-1", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d, want 503: %s", rec.Code, rec.Body.String())
+	if f := runs.listFilter; f.MetricStep != "train" || f.MetricKey != "accuracy" || f.MetricOrder != "asc" || f.Experiment != "sweep-1" {
+		t.Errorf("filter = %+v", f)
 	}
 }
 
 // ── sweep ─────────────────────────────────────────────────────────────────────
 
 func TestCreateSweep_Success(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	var gotReq memberclient.SubmitSweepRequest
-	router := gin.New()
-	NewHandler(HandlerDeps{
-		Member: &fakeMemberClient{
-			submitSweepFn: func(_ context.Context, req memberclient.SubmitSweepRequest) (memberclient.SubmitSweepResponse, error) {
-				gotReq = req
-				return memberclient.SubmitSweepResponse{Experiment: req.Experiment, RunIDs: []string{"r1", "r2"}}, nil
-			},
+	var gotReq SweepRequest
+	var gotProject string
+	router := newTestRouter(&fakeRuns{}, HandlerDeps{
+		Sweep: func(_ context.Context, projectID string, req SweepRequest) (SweepResponse, error) {
+			gotReq, gotProject = req, projectID
+			return SweepResponse{Experiment: req.Experiment, RunIDs: []string{"r1", "r2"}}, nil
 		},
-		ProjectRef: project.LocalRef,
-	}).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))
+	})
 
 	body := `{"yaml":"metadata:\n  name: train\n","experiment":"lr-sweep","runs":[{"params":{"lr":0.01}},{"params":{"lr":0.1}}]}`
 	req := httptest.NewRequest(http.MethodPost, "/experiments", strings.NewReader(body))
@@ -356,149 +315,105 @@ func TestCreateSweep_Success(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want 201: %s", rec.Code, rec.Body.String())
 	}
-	if gotReq.Experiment != "lr-sweep" {
-		t.Errorf("experiment = %q, want lr-sweep", gotReq.Experiment)
-	}
-	if len(gotReq.Runs) != 2 {
-		t.Errorf("trials = %d, want 2", len(gotReq.Runs))
+	if gotReq.Experiment != "lr-sweep" || len(gotReq.Runs) != 2 || gotProject != "test-proj" {
+		t.Errorf("sweep request = %+v project=%q", gotReq, gotProject)
 	}
 	if rec.Body.String() != `{"experiment":"lr-sweep","run_ids":["r1","r2"]}` {
 		t.Errorf("unexpected body: %s", rec.Body.String())
 	}
 }
 
-func TestCreateSweep_MissingExperiment(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	router := gin.New()
-	NewHandler(HandlerDeps{Member: &fakeMemberClient{}, ProjectRef: project.LocalRef}).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))
-
-	body := `{"yaml":"...","runs":[{"params":{"lr":0.01}}]}`
-	req := httptest.NewRequest(http.MethodPost, "/experiments", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", rec.Code)
-	}
-}
-
-func TestCreateSweep_EmptyRuns(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	router := gin.New()
-	NewHandler(HandlerDeps{Member: &fakeMemberClient{}, ProjectRef: project.LocalRef}).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))
-
-	body := `{"yaml":"...","experiment":"lr-sweep","runs":[]}`
-	req := httptest.NewRequest(http.MethodPost, "/experiments", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", rec.Code)
+func TestCreateSweepRejectsIncompleteRequests(t *testing.T) {
+	router := newTestRouter(&fakeRuns{}, HandlerDeps{})
+	for _, body := range []string{
+		`{"yaml":"...","runs":[{"params":{"lr":0.01}}]}`,
+		`{"yaml":"...","experiment":"lr-sweep","runs":[]}`,
+		`{"experiment":"lr-sweep","runs":[{"params":{"lr":0.01}}]}`,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/experiments", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: status = %d, want 400", body, rec.Code)
+		}
 	}
 }
 
 func TestListRunsPipelineNameQuery(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	member := &fakeMemberClient{}
-	router := gin.New()
-	NewHandler(HandlerDeps{Member: member, ProjectRef: project.LocalRef}).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))
+	runs := &fakeRuns{}
+	router := newTestRouter(runs, HandlerDeps{})
 
-	req := httptest.NewRequest(http.MethodGet, "/runs?pipeline_name=train&status=success&experiment=exp-v2", nil)
 	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs?pipeline_name=train&status=success&experiment=exp-v2", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 	}
-	if member.listRunsReq.PipelineName != "train" {
-		t.Fatalf("PipelineName = %q, want train", member.listRunsReq.PipelineName)
-	}
-	if member.listRunsReq.Status != "success" {
-		t.Fatalf("Status = %q, want success", member.listRunsReq.Status)
-	}
-	if member.listRunsReq.Experiment != "exp-v2" {
-		t.Fatalf("Experiment = %q, want exp-v2", member.listRunsReq.Experiment)
+	if f := runs.listFilter; f.PipelineName != "train" || f.Status != "success" || f.Experiment != "exp-v2" {
+		t.Fatalf("filter = %+v", f)
 	}
 }
 
 func TestListRunsScheduleFilterAndIncludeSteps(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	member := &fakeMemberClient{
-		runs: []memberclient.RunSummary{{
-			ID:           "run-1",
-			ProjectID:    "test-proj",
-			ScheduleID:   "sch-1",
-			PipelineName: "train",
-			Status:       StatusSuccess,
-		}},
-		runsSteps: map[string][]memberclient.StepSummary{
+	runs := &fakeRuns{
+		runs: []*Run{{ID: "run-1", ProjectID: "test-proj", ScheduleID: "sch-1", PipelineName: "train", Status: StatusSuccess,
+			PipelineYAML: "metadata:\n  name: train\n  version: 3\n"}},
+		runsSteps: map[string][]*Step{
 			"run-1": {{RunID: "run-1", StepName: "fit", Status: "done", Attempts: 1}},
 		},
 	}
-	router := gin.New()
-	NewHandler(HandlerDeps{Member: member, ProjectRef: project.LocalRef}).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))
+	router := newTestRouter(runs, HandlerDeps{})
 
-	req := httptest.NewRequest(http.MethodGet, "/runs?schedule_id=sch-1&include_steps=true", nil)
 	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs?schedule_id=sch-1&include_steps=true&limit=10", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d: %s", rec.Code, http.StatusOK, rec.Body.String())
 	}
-	if member.listRunsReq.ScheduleID != "sch-1" {
-		t.Fatalf("ScheduleID = %q, want sch-1", member.listRunsReq.ScheduleID)
+	if runs.listFilter.ScheduleID != "sch-1" || rec.Header().Get("X-Total-Count") != "1" {
+		t.Fatalf("filter = %+v total=%q", runs.listFilter, rec.Header().Get("X-Total-Count"))
 	}
-	if !member.listRunsReq.IncludeSteps {
-		t.Fatal("IncludeSteps = false, want true")
-	}
-	if !strings.Contains(rec.Body.String(), `"steps":[`) {
-		t.Fatalf("response did not include steps: %s", rec.Body.String())
+	body := rec.Body.String()
+	if !strings.Contains(body, `"steps":[{`) || !strings.Contains(body, `"id":"run-1"`) || !strings.Contains(body, `"pipeline_version":3`) {
+		t.Fatalf("response = %s", body)
 	}
 }
 
 func TestListRunsDefaultOmitsSteps(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	member := &fakeMemberClient{
-		runs: []memberclient.RunSummary{{ID: "run-1", ProjectID: "test-proj", PipelineName: "train", Status: StatusSuccess}},
-		runsSteps: map[string][]memberclient.StepSummary{
-			"run-1": {{RunID: "run-1", StepName: "fit", Status: "done", Attempts: 1}},
-		},
+	runs := &fakeRuns{
+		runs:      []*Run{{ID: "run-1", ProjectID: "test-proj", PipelineName: "train", Status: StatusSuccess}},
+		runsSteps: map[string][]*Step{"run-1": {{RunID: "run-1", StepName: "fit"}}},
 	}
-	router := gin.New()
-	NewHandler(HandlerDeps{Member: member, ProjectRef: project.LocalRef}).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))
+	router := newTestRouter(runs, HandlerDeps{})
 
-	req := httptest.NewRequest(http.MethodGet, "/runs", nil)
 	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d: %s", rec.Code, http.StatusOK, rec.Body.String())
-	}
-	if member.listRunsReq.IncludeSteps {
-		t.Fatal("IncludeSteps = true, want false")
 	}
 	if strings.Contains(rec.Body.String(), `"steps"`) {
 		t.Fatalf("response should omit steps by default: %s", rec.Body.String())
 	}
 }
 
-func TestCreateRunPassesExperiment(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	var gotExperiment string
-	var gotIdempotencyKey string
-	router := gin.New()
-	NewHandler(HandlerDeps{
-		Member: &fakeMemberClient{
-			submitRunFn: func(_ context.Context, req memberclient.SubmitRunRequest) (memberclient.SubmitRunResponse, error) {
-				gotExperiment = req.Experiment
-				gotIdempotencyKey = req.IdempotencyKey
-				return memberclient.SubmitRunResponse{RunID: "run-1"}, nil
-			},
+func TestGetRunRedactsAndAlwaysListsSteps(t *testing.T) {
+	runs := &fakeRuns{run: &Run{ID: "run-1", ProjectID: "test-proj", Status: StatusRunning, PipelineYAML: "env:\n  password: hunter2\n"}}
+	router := newTestRouter(runs, HandlerDeps{})
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs/run-1", nil))
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "hunter2") || !strings.Contains(rec.Body.String(), `"steps":[]`) {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCreateRunPassesExperimentAndIdempotencyKey(t *testing.T) {
+	var got SubmitRequest
+	var gotKey, gotProject string
+	router := newTestRouter(&fakeRuns{}, HandlerDeps{
+		Submit: func(_ context.Context, projectID, key string, req SubmitRequest) (string, error) {
+			got, gotKey, gotProject = req, key, projectID
+			return "run-1", nil
 		},
-		ProjectRef: project.LocalRef,
-	}).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))
+	})
 
 	req := httptest.NewRequest(http.MethodPost, "/runs", strings.NewReader(`{"yaml":"metadata:\n  name: train\n","experiment":"exp-v2"}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -506,67 +421,45 @@ func TestCreateRunPassesExperiment(t *testing.T) {
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("status = %d, want %d: %s", rec.Code, http.StatusCreated, rec.Body.String())
+	if rec.Code != http.StatusCreated || rec.Body.String() != `{"run_id":"run-1"}` {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
-	if gotExperiment != "exp-v2" {
-		t.Fatalf("experiment = %q, want exp-v2", gotExperiment)
+	if got.Experiment != "exp-v2" || gotProject != "test-proj" {
+		t.Fatalf("request = %+v project=%q", got, gotProject)
 	}
-	if gotIdempotencyKey != "request-123" || rec.Header().Get("Idempotency-Key") != "request-123" {
-		t.Fatalf("idempotency key request=%q response=%q", gotIdempotencyKey, rec.Header().Get("Idempotency-Key"))
+	if gotKey != "request-123" || rec.Header().Get("Idempotency-Key") != "request-123" {
+		t.Fatalf("idempotency key request=%q response=%q", gotKey, rec.Header().Get("Idempotency-Key"))
 	}
 }
 
 func TestCancelRunUsesCancelDependency(t *testing.T) {
-	gin.SetMode(gin.TestMode)
 	canceled := ""
-	router := gin.New()
-	NewHandler(HandlerDeps{
-		Member: &fakeMemberClient{
-			runOK: true,
-			run:   memberclient.RunSummary{ID: "run-1", Status: StatusRunning},
-			cancelRunFn: func(_ context.Context, runID string) error {
-				canceled = runID
-				return nil
-			},
+	router := newTestRouter(knownRun(StatusRunning), HandlerDeps{
+		Cancel: func(_ context.Context, _, runID string) error {
+			canceled = runID
+			return nil
 		},
-		ProjectRef: project.LocalRef,
-	}).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))
+	})
 
-	req := httptest.NewRequest(http.MethodPost, "/runs/run-1/cancel", nil)
 	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
-	}
-	if canceled != "run-1" {
-		t.Fatalf("canceled run = %q, want run-1", canceled)
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/runs/run-1/cancel", nil))
+	if rec.Code != http.StatusOK || canceled != "run-1" {
+		t.Fatalf("status = %d canceled=%q", rec.Code, canceled)
 	}
 }
 
 func TestRerunUsesRerunDependency(t *testing.T) {
-	gin.SetMode(gin.TestMode)
 	var gotRunID string
 	var gotFailedOnly bool
-	router := gin.New()
-	NewHandler(HandlerDeps{
-		Member: &fakeMemberClient{
-			runOK: true,
-			run:   memberclient.RunSummary{ID: "run-1", Status: StatusFailed},
-			rerunRunFn: func(_ context.Context, runID string, failedOnly bool) (string, error) {
-				gotRunID = runID
-				gotFailedOnly = failedOnly
-				return "run-2", nil
-			},
+	router := newTestRouter(knownRun(StatusFailed), HandlerDeps{
+		Rerun: func(_ context.Context, _, runID string, failedOnly bool) (string, error) {
+			gotRunID, gotFailedOnly = runID, failedOnly
+			return "run-2", nil
 		},
-		ProjectRef: project.LocalRef,
-	}).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))
+	})
 
-	req := httptest.NewRequest(http.MethodPost, "/runs/run-1/rerun", nil)
 	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/runs/run-1/rerun", nil))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusCreated)
 	}
@@ -576,24 +469,16 @@ func TestRerunUsesRerunDependency(t *testing.T) {
 }
 
 func TestRetryStepCreatesRun(t *testing.T) {
-	gin.SetMode(gin.TestMode)
 	var gotRunID, gotStep string
-	router := gin.New()
-	NewHandler(HandlerDeps{
-		Member: &fakeMemberClient{
-			runOK: true,
-			run:   memberclient.RunSummary{ID: "run-1", Status: StatusFailed},
-			retryStepFn: func(_ context.Context, runID, step string) (string, error) {
-				gotRunID, gotStep = runID, step
-				return "run-2", nil
-			},
+	router := newTestRouter(knownRun(StatusFailed), HandlerDeps{
+		RetryStep: func(_ context.Context, _, runID, step string) (string, error) {
+			gotRunID, gotStep = runID, step
+			return "run-2", nil
 		},
-		ProjectRef: project.LocalRef,
-	}).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))
+	})
 
-	req := httptest.NewRequest(http.MethodPost, "/runs/run-1/steps/train/retry", nil)
 	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/runs/run-1/steps/train/retry", nil))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want %d: %s", rec.Code, http.StatusCreated, rec.Body.String())
 	}
@@ -621,4 +506,20 @@ func (h *stubRunHooks) BeforeGetRun(ctx context.Context, r *http.Request, id str
 }
 func (h *stubRunHooks) BeforeGetLogs(_ context.Context, _ *http.Request, _, _ string) error {
 	return nil
+}
+
+func TestBeforeGetRunHookRejectsTheRequest(t *testing.T) {
+	router := newTestRouter(knownRun(StatusRunning), HandlerDeps{Hooks: &stubRunHooks{beforeGetRun: func(context.Context, *http.Request, string) error {
+		return fmt.Errorf("not yours")
+	}}})
+	for _, req := range []*http.Request{
+		httptest.NewRequest(http.MethodGet, "/runs/run-1", nil),
+		httptest.NewRequest(http.MethodPost, "/runs/run-1/cancel", nil),
+	} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("%s %s: status = %d, want 403", req.Method, req.URL.Path, rec.Code)
+		}
+	}
 }

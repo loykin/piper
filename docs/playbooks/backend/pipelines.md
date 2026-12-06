@@ -93,9 +93,10 @@ task's `project_id` names the project, and the agent needs the task's
   verbatim. If the version was deleted, rerun and retry answer 400
   `template version <id> no longer exists`, and recovery fails the run.
 - Template-based execution — Run, Deploy and Sweep — goes through
-  `pkg/template`'s endpoints, which pass the version id; the generic
-  run/sweep APIs take `template_version_id` instead of `yaml` for the same
-  purpose (`memberclient` requests carry exactly one of the two).
+  `pkg/template`'s endpoints, which pass the version id to the run
+  lifecycle (`runlifecycle.RunRequest` / `SweepRequest`
+  `TemplateVersionID`); the generic run and sweep APIs (`pkg/pipeline/run`)
+  take raw `yaml`, which they require.
 
 ## Schedules
 

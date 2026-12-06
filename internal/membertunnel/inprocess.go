@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
-	"net/url"
 
 	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/projectclient"
@@ -13,13 +12,12 @@ import (
 	"github.com/loykin/piper/pkg/project"
 )
 
-// Transport is the Home side of one Member: the typed run RPCs, the
-// buffered project relay and the project HTTP stream. The tunnel
+// Transport is the Home side of one Member: the project lifecycle RPCs and
+// the project HTTP stream that carries every other project request. The tunnel
 // (Server.Client) and InProcess implement it; the Home reaches every Member,
 // local or remote, only through one.
 type Transport interface {
 	memberclient.Client
-	projectclient.Client
 	projectclient.StreamClient
 }
 
@@ -42,7 +40,7 @@ type InProcess struct {
 // NewInProcess builds the in-process transport to the Local Member
 // (project.LocalMemberID) of Home homeID. member and projectAPI are the
 // Member's own implementation; only the Endpoint calls them.
-func NewInProcess(homeID string, member memberclient.Client, projectAPI projectclient.Client) *InProcess {
+func NewInProcess(homeID string, member memberclient.Client, projectAPI projectclient.StreamClient) *InProcess {
 	raw := make([]byte, 32)
 	_, _ = rand.Read(raw) // crypto/rand.Read never fails (Go 1.24+).
 	key := hex.EncodeToString(raw)
@@ -78,24 +76,6 @@ func (t *InProcess) ServeProjectHTTP(ctx context.Context, auth memberclient.Auth
 	tunnelproxy.StripPiperCredentials(clone.Header)
 	handler.ServeHTTP(w, clone)
 	return nil
-}
-
-// ServeArtifact streams one run artifact file from the Local Member's
-// project router (GET /projects/{p}/runs/{id}/artifacts/{step}/{path}).
-func (t *InProcess) ServeArtifact(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, w http.ResponseWriter, r *http.Request, runID, step, artifactPath string) {
-	target, err := url.Parse("/projects/" + url.PathEscape(ref.ProjectID) + artifactRoute(runID, step, artifactPath))
-	if err != nil {
-		http.Error(w, "invalid artifact path", http.StatusBadRequest)
-		return
-	}
-	target.RawQuery = r.URL.RawQuery
-	clone := r.Clone(ctx)
-	clone.URL = target
-	clone.RequestURI = ""
-	clone.Method = http.MethodGet
-	if err := t.ServeProjectHTTP(ctx, auth, ref, w, clone); err != nil {
-		http.Error(w, err.Error(), http.StatusBadGateway)
-	}
 }
 
 var _ Transport = (*InProcess)(nil)

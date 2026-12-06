@@ -90,7 +90,7 @@ func TestCallRemovesPendingRequestOnContextCancellation(t *testing.T) {
 	r := newRemoteMemberClient("member-1", "test-token", func(*agentpb.HomeMessage) error { return nil })
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
-	_, err := call[string, memberclient.RunDetail](ctx, r, MethodGetRun, memberclient.AuthContext{}, project.ProjectRef{}, "run-1")
+	_, err := call[struct{}, struct{}](ctx, r, MethodDeleteProject, memberclient.AuthContext{}, project.ProjectRef{}, struct{}{})
 	if err == nil {
 		t.Fatal("call succeeded without a response")
 	}

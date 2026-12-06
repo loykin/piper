@@ -11,11 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/security"
 	"github.com/loykin/piper/pkg/storage"
 )
 
@@ -125,8 +122,8 @@ func TestPiperArtifacts_ListAndDownloadUseTheProjectKey(t *testing.T) {
 func TestPiperArtifacts_RejectsUnsafeRunID(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	a := &piperArtifacts{p: p}
-	if _, err := a.List(context.Background(), "proj-a", ".."); !errors.Is(err, memberclient.ErrRunNotFound) {
-		t.Fatalf("List(..) = %v, want ErrRunNotFound", err)
+	if _, err := a.List(context.Background(), "proj-a", ".."); !errors.Is(err, run.ErrNotFound) {
+		t.Fatalf("List(..) = %v, want run.ErrNotFound", err)
 	}
 	req := httptest.NewRequest(http.MethodGet, "/x", nil)
 	rec := httptest.NewRecorder()
@@ -136,10 +133,11 @@ func TestPiperArtifacts_RejectsUnsafeRunID(t *testing.T) {
 	}
 }
 
-// A7: List and Download agree. Both answer 404 for a run that does not
-// exist in the project, including another project's run whose objects
-// exist under that project's key.
-func TestLocalMemberClientArtifactsRequireTheProjectsRun(t *testing.T) {
+// TestRunArtifactsRequireTheProjectsRun: a run's artifacts list and
+// download through the Home answer 404 for a run that does not exist in
+// the project, including another project's run whose objects exist under
+// that project's key.
+func TestRunArtifactsRequireTheProjectsRun(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	ctx := context.Background()
 	for _, id := range []string{"proj-a", "proj-b"} {
@@ -153,26 +151,26 @@ func TestLocalMemberClientArtifactsRequireTheProjectsRun(t *testing.T) {
 	if err := p.store.Put(ctx, objectkey.Artifact("proj-a", "run-1", "train", "model")+"/w.bin", strings.NewReader("w"), -1); err != nil {
 		t.Fatal(err)
 	}
-	client := &localMemberClient{p: p}
-	auth := memberclient.AuthContext{Role: security.ProjectRoleViewer}
-	download := func(projectID, runID string) int {
+	router := p.newRouter(nil, homeRouting{})
+	get := func(path string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		client.ServeArtifact(ctx, auth, project.LocalRef(projectID), rec, httptest.NewRequest(http.MethodGet, "/x", nil), runID, "train", "model/w.bin")
-		return rec.Code
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		return rec
 	}
 
-	if got, err := client.ListArtifacts(ctx, auth, project.LocalRef("proj-a"), "run-1"); err != nil || len(got) != 1 {
-		t.Fatalf("ListArtifacts(proj-a) = %v, %v", got, err)
+	if rec := get("/api/projects/proj-a/runs/run-1/artifacts"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"step":"train"`) {
+		t.Fatalf("list(proj-a) = %d %s", rec.Code, rec.Body.String())
 	}
-	if code := download("proj-a", "run-1"); code != http.StatusOK {
-		t.Fatalf("ServeArtifact(proj-a) = %d, want 200", code)
+	if rec := get("/api/projects/proj-a/runs/run-1/artifacts/train/model/w.bin"); rec.Code != http.StatusOK || rec.Body.String() != "w" {
+		t.Fatalf("download(proj-a) = %d %q", rec.Code, rec.Body.String())
 	}
 	for _, tc := range []struct{ projectID, runID string }{{"proj-b", "run-1"}, {"proj-a", "no-such-run"}} {
-		if _, err := client.ListArtifacts(ctx, auth, project.LocalRef(tc.projectID), tc.runID); !errors.Is(err, memberclient.ErrRunNotFound) {
-			t.Errorf("ListArtifacts(%s, %s) = %v, want ErrRunNotFound", tc.projectID, tc.runID, err)
+		base := "/api/projects/" + tc.projectID + "/runs/" + tc.runID + "/artifacts"
+		if rec := get(base); rec.Code != http.StatusNotFound {
+			t.Errorf("list(%s, %s) = %d, want 404", tc.projectID, tc.runID, rec.Code)
 		}
-		if code := download(tc.projectID, tc.runID); code != http.StatusNotFound {
-			t.Errorf("ServeArtifact(%s, %s) = %d, want 404", tc.projectID, tc.runID, code)
+		if rec := get(base + "/train/model/w.bin"); rec.Code != http.StatusNotFound {
+			t.Errorf("download(%s, %s) = %d, want 404", tc.projectID, tc.runID, rec.Code)
 		}
 	}
 }

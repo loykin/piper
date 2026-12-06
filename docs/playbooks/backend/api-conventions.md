@@ -43,13 +43,20 @@ must follow these rules so standalone and federated routing expose the same API.
   to the owning Member — the Local Member too, over the in-process
   transport. A new Member route therefore needs no Home change, and nothing
   project-scoped is answered from the Home's process.
-- The relay buffers JSON requests (body ≤ 1 MiB, `Idempotency-Key` added
-  for mutations) and streams uploads, the project event stream and the
-  browser proxies. A handler that streams (SSE) must write its own loop and
-  flush each write; it must not rely on `http.CloseNotifier`, which the
-  tunnel's writer does not provide.
+- The relay is one HTTP stream for every project request: bodies, `Range`
+  and other headers (minus Piper's credentials), downloads and SSE pass
+  through unbuffered. The owner's router applies each route's body limit.
+  A handler that streams (SSE) must write its own loop and flush each
+  write; it must not rely on `http.CloseNotifier` (so not `gin.Context.Stream`),
+  which the tunnel's writer does not provide.
+- The Home adds an `Idempotency-Key` to every project mutation that lacks
+  one. The Member project router records it (`projectclient.RecordMutations`)
+  for the JSON API routes, which it registers behind that middleware;
+  uploads (write-once by name), the event stream and the browser proxies
+  are registered beside it and are not recorded.
 - A route that needs the browser's `Origin`/`Host` (MCP) is checked at the
-  Home's edge; the relay does not forward `Origin` to the Member.
+  Home's edge, against the request the client sent; the Member does not
+  check it.
 - Renaming or reshaping a published endpoint requires an explicit compatibility
   window in the OpenAPI contract and tests. Do not leave silent aliases or
   frontend-only compatibility branches behind.

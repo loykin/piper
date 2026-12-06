@@ -1,7 +1,7 @@
 # Home/Member Federation
 
-> Status: Partially implemented (relay of every project request path, typed
-> run RPC, enrollment and signed delegation, project delete on the owning
+> Status: Partially implemented (one relay for every project request path,
+> project lifecycle RPCs, enrollment and signed delegation, project delete on the owning
 > Member, owner fixed at create; the open gaps are listed in
 > [Gaps against the target](#gaps-against-the-target))
 
@@ -69,7 +69,7 @@ the Member through `memberclient.Client` or `projectclient.Client`.
   the directory entry. The owner creates its own `projects` row
   (idempotent; an existing row keeps its `created_at`). An unreachable
   owner answers 503 and nothing is written on the Home. A relayed request
-  or run RPC for a project the Member has no row for answers 404
+  for a project the Member has no row for answers 404
   (`requireExecutionProject`, `internal/app/memberclient_local.go`); the
   Member never creates a row on its own.
 - **Project delete.** The owner deletes everything it owns, including its
@@ -105,14 +105,13 @@ the Member through `memberclient.Client` or `projectclient.Client`.
    the tunnel and the in-process transport alike).
 3. **Authorization on the Member.** On relayed project routes the Member's
    handlers enforce each route's minimum role (`project.RequireRole`)
-   against the role the Home signed. Typed run RPCs rely on the Home's role
-   check (`pkg/pipeline/run/handler.go`). The Member has no user records and
+   against the role the Home signed; the run domain is one of these routes
+   (`pkg/pipeline/run/handler.go`). The Member has no user records and
    does not look up membership; the actor ID is carried for attribution.
 4. **No user credentials cross to a Member.** The Member trusts the Home
-   by the signed delegation, never by the user's session. The buffered
-   relay forwards only an allowlist of headers (`relayProject`), and
-   the streaming relay strips Piper's auth cookies and `Authorization`
-   before the request enters the tunnel
+   by the signed delegation, never by the user's session. The relay strips
+   Piper's auth cookies and `Authorization` before the request reaches the
+   Member, over the tunnel and in-process alike
    ([contract-workload-proxy](../architecture/components.md#contract-workload-proxy)).
 5. **Baremetal Members.** Workloads run as the server's OS user
    ([ADR 0007](../decisions/0007-projects-isolate-workload-data.md)), so they
@@ -121,32 +120,33 @@ the Member through `memberclient.Client` or `projectclient.Client`.
 ### Routing
 
 Home-side routing is in `internal/app/serve.go`. The Home router registers
-only control-plane routes (the table's "Home only" row, plus the run domain
-until S6d); every other `/api/projects/{p}/…` and `/projects/{p}/…` path
+only control-plane routes (the table's "Home only" row); every other
+`/api/projects/{p}/…` and `/projects/{p}/…` path, the run domain included,
 reaches gin's NoRoute handler `relayProject`, which authenticates, checks
 the project role (viewer floor; the Member re-checks each route's role),
 and relays to the owner — the Local Member over the in-process transport,
 a remote Member over the tunnel. A new Member route is therefore served
 only by the owner, never by a Home handler. On the Member side
 `membertunnel.Endpoint` verifies each call, then serves it through
-`newMemberProjectRouter` (`internal/app/member_project.go`) or
-`memberclient.Client` (`internal/app/memberclient_local.go`).
+`newMemberProjectRouter` (`internal/app/member_project.go`), or for project
+create and delete through `memberclient.Client`
+(`internal/app/memberclient_local.go`). There is one relay transport, the
+project HTTP stream; there is no typed run call.
 
 | Path | Transport | Limits | Retry and idempotency |
 |---|---|---|---|
-| Run domain: runs, experiments, steps, logs, metrics, artifact list and download (`pkg/pipeline/run`) | Typed RPC, `memberclient.Client` ([contract-member-rpc](../architecture/components.md#contract-member-rpc)) | Artifact download is served as serial 512 KiB range requests over the buffered relay (`remote.go`) | `SubmitRun` carries an idempotency key and is retried for 6 s across reconnects (`memberclient/routing.go`). `SubmitSweep` and other calls are not retried |
-| Member project API: schedules, project credentials, alerting, serving, notebooks, notebook executions, MCP, viewers, MLflow, templates | Buffered relay, `relayProject` → `DoProjectRequest` ([contract-member-project-relay](../architecture/components.md#contract-member-project-relay)) | Request body ≤ 1 MiB | Non-GET requests get an `Idempotency-Key`; the Member records it in `project_mutations`. Same key with a different body → 409; same key in progress → 409; completed → the stored response |
-| Uploads (`/uploads…`), project events (`/events`, SSE), notebook / serving / viewer browser proxies | Streaming relay, `relayProject` → `ServeProjectHTTP` | Upload ≤ 4 GiB; 32 KiB data frames | None; a broken stream fails the request |
+| Every project API path: runs (submit, sweep, cancel, rerun, retry, logs and their SSE stream, metrics, artifact list and download), schedules, project credentials, alerting, serving, notebooks, notebook executions, MCP, viewers, MLflow, templates, uploads (`/uploads…`), project events (`/events`, SSE), notebook / serving / viewer browser proxies | Project HTTP stream, `relayProject` → `ServeProjectHTTP` ([contract-member-project-relay](../architecture/components.md#contract-member-project-relay)); bodies, `Range`, downloads and SSE pass through unbuffered | The Home bounds a body only by the 4 GiB blob ceiling; the owner's router applies each route's limit (JSON 1 MiB, upload 4 GiB); 32 KiB data frames | Not retried by the Home; a broken stream fails the request. Non-GET requests get an `Idempotency-Key` (the caller's, or one the Home adds); the Member project router records it in `project_mutations` for its JSON API routes (`projectclient.RecordMutations`). Same key with a different request → 409; same key in progress → 409; completed → the stored response. A client that sees a 503 retries with the same key. Uploads (write-once by name, 409 on a repeat), events and proxies are not recorded |
 | Project create (`POST /api/projects`) | Typed RPC `CreateProject` to the owner, then the Home writes its directory entry | — | Not retried; an unreachable Member → 503 and nothing is written. The call is idempotent, so a repeated create adopts the Member's row |
 | Project delete (`DELETE /api/projects/:id`) | Typed RPC `DeleteProject` to the owner ([contract-member-rpc](../architecture/components.md#contract-member-rpc)), then the Home deletes its directory row | — | Not retried; an unreachable Member → 503 and the delete aborts, so it can be repeated |
-| Home only: project list/get, membership, auth and users, `/api/system/*` (system credentials, `federation/members`, `federation/audit-events`); the run domain until S6d | not relayed | — | — |
+| Home only: project list/get, membership, auth and users, `/api/system/*` (system credentials, `federation/members`, `federation/audit-events`) | not relayed | — | — |
 | Workload routes `/store`, `/metrics`, `/health` (`App.WorkloadHandler`) | Not relayed: every execution plane serves its own on its workload listener (`runtime.workload_addr`, `server.tls`), the Home process's Local Member and a remote Member alike. The Home's control listener (`server.http_addr`) has no `/store`; it serves its own `/health` and a process-only `/metrics` | `/store` body ≤ 4 GiB | None |
 
-**Fail-closed rule.** Every route registered by the Member-owned
-composition root sits in a group whose middleware relays it when the
-project's owner is a remote Member. A new project route therefore cannot
-fall through to the Home's local handlers. An unreachable Member answers
-503 (`memberclient.ErrMemberUnavailable`); other relay failures answer 502.
+**Fail-closed rule.** The Home mounts no Member handler: every project
+route is registered only on the Member project router, and the Home
+reaches it only through `relayProject`. A new project route therefore
+cannot be served by the Home; a path the owner does not serve answers 404
+there. An unreachable Member answers 503
+(`memberclient.ErrMemberUnavailable`); other relay failures answer 502.
 
 ### Workloads on a Member
 
@@ -193,12 +193,13 @@ step named.
 | ID | Gap (code evidence) | Fix | Step |
 |---|---|---|---|
 | G6 | Enrollment: plaintext allowed; token compared with `!=`; a new enrollment silently takes over the active connection; no nonce, so a captured delegation replays within 60 s; the enrollment token is also the signing key | Require `https`; constant-time compare; separate signing key from enrollment secret; reject a second live connection instead of taking over; nonce or equivalent | 6 |
-| G7 | Stream frame queues are unbounded (`internal/membertunnel/framequeue.go`), so a slow consumer grows Home memory | Bounded queues with backpressure per stream | 6 |
-| G9 | MCP goes over the buffered relay; streaming MCP responses over the tunnel are untested | MCP on the streaming relay | 6 |
+| G7 | Stream frame queues are unbounded (`internal/membertunnel/framequeue.go`), so a slow consumer grows Home memory; since S6d every remote project request rides these streams | Bounded queues with backpressure per stream | 6 |
 | G10 | Members have no user records, and a remote Member's system credentials (e.g. its storage credential) cannot be managed from the Home | Not scheduled; needs its own design | — |
 
 Closed in step 6 (S6c): G8, `/events` never showed remote projects; events
 are now per project and relayed to the owner like every project route.
+Closed in step 6 (S6d): G9, MCP over the buffered relay; MCP, like every
+project request, now rides the one project HTTP stream.
 
 Closed in step 4 ([project isolation](project-isolation.md)): G1, artifact
 download without a run→project check (S4c: required `projectID` on

@@ -4,10 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
-	"net/url"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -15,14 +11,13 @@ import (
 
 	"github.com/loykin/piper/internal/agentpb"
 	"github.com/loykin/piper/internal/memberclient"
-	"github.com/loykin/piper/internal/projectclient"
 	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/statsstore"
 )
 
-// remoteMemberClient implements memberclient.Client for one enrolled
-// Member's connection, sending an RPC per method over the tunnel and
-// awaiting the correlated response. Returned by Server.Client.
+// remoteMemberClient is the Transport of one enrolled Member's connection:
+// it sends an RPC per memberclient.Client method over the tunnel and awaits
+// the correlated response, and relays project HTTP streams (httpstream.go).
+// Returned by Server.Client.
 type remoteMemberClient struct {
 	rpcMethods
 	memberID string
@@ -157,54 +152,9 @@ func (r *remoteMemberClient) roundTrip(ctx context.Context, method string, paylo
 	}
 }
 
-// rpcMethods implements the typed memberclient.Client methods and the
-// buffered project relay over a caller. Both transports embed it.
+// rpcMethods implements the typed memberclient.Client methods over a
+// caller. Both transports embed it.
 type rpcMethods struct{ c caller }
-
-func (r rpcMethods) SubmitRun(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, req memberclient.SubmitRunRequest) (memberclient.SubmitRunResponse, error) {
-	return call[memberclient.SubmitRunRequest, memberclient.SubmitRunResponse](ctx, r.c, MethodSubmitRun, auth, ref, req)
-}
-
-func (r rpcMethods) SubmitSweep(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, req memberclient.SubmitSweepRequest) (memberclient.SubmitSweepResponse, error) {
-	return call[memberclient.SubmitSweepRequest, memberclient.SubmitSweepResponse](ctx, r.c, MethodSubmitSweep, auth, ref, req)
-}
-
-func (r rpcMethods) ListRuns(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, req memberclient.ListRunsRequest) (memberclient.ListRunsResponse, error) {
-	return call[memberclient.ListRunsRequest, memberclient.ListRunsResponse](ctx, r.c, MethodListRuns, auth, ref, req)
-}
-
-func (r rpcMethods) ListExperiments(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, req memberclient.ListExperimentsRequest) (memberclient.ListExperimentsResponse, error) {
-	return call[memberclient.ListExperimentsRequest, memberclient.ListExperimentsResponse](ctx, r.c, MethodListExperiments, auth, ref, req)
-}
-
-func (r rpcMethods) GetRun(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, runID string) (memberclient.RunDetail, error) {
-	return call[string, memberclient.RunDetail](ctx, r.c, MethodGetRun, auth, ref, runID)
-}
-
-func (r rpcMethods) CancelRun(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, runID string) error {
-	_, err := call[string, struct{}](ctx, r.c, MethodCancelRun, auth, ref, runID)
-	return err
-}
-
-func (r rpcMethods) RerunRun(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, runID string, failedOnly bool) (string, error) {
-	return call[RerunRunRequest, string](ctx, r.c, MethodRerunRun, auth, ref, RerunRunRequest{RunID: runID, FailedOnly: failedOnly})
-}
-
-func (r rpcMethods) ListSteps(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, runID string) ([]memberclient.StepSummary, error) {
-	return call[string, []memberclient.StepSummary](ctx, r.c, MethodListSteps, auth, ref, runID)
-}
-
-func (r rpcMethods) RetryStep(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, runID, stepName string) (string, error) {
-	return call[RetryStepRequest, string](ctx, r.c, MethodRetryStep, auth, ref, RetryStepRequest{RunID: runID, StepName: stepName})
-}
-
-func (r rpcMethods) QueryLogs(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, req memberclient.QueryLogsRequest) (memberclient.QueryLogsResponse, error) {
-	return call[memberclient.QueryLogsRequest, memberclient.QueryLogsResponse](ctx, r.c, MethodQueryLogs, auth, ref, req)
-}
-
-func (r rpcMethods) StatsCapabilities(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef) (statsstore.Capabilities, error) {
-	return call[struct{}, statsstore.Capabilities](ctx, r.c, MethodStatsCapabilities, auth, ref, struct{}{})
-}
 
 func (r rpcMethods) CreateProject(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef) error {
 	_, err := call[struct{}, struct{}](ctx, r.c, MethodCreateProject, auth, ref, struct{}{})
@@ -214,85 +164,6 @@ func (r rpcMethods) CreateProject(ctx context.Context, auth memberclient.AuthCon
 func (r rpcMethods) DeleteProject(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef) error {
 	_, err := call[struct{}, struct{}](ctx, r.c, MethodDeleteProject, auth, ref, struct{}{})
 	return err
-}
-
-func (r rpcMethods) QueryMetrics(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, req memberclient.QueryMetricsRequest) (memberclient.QueryMetricsResponse, error) {
-	return call[memberclient.QueryMetricsRequest, memberclient.QueryMetricsResponse](ctx, r.c, MethodQueryMetrics, auth, ref, req)
-}
-
-func (r rpcMethods) ListArtifacts(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, runID string) ([]any, error) {
-	return call[string, []any](ctx, r.c, MethodListArtifacts, auth, ref, runID)
-}
-
-func (r rpcMethods) DoProjectRequest(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, req projectclient.Request) (projectclient.Response, error) {
-	return call[projectclient.Request, projectclient.Response](ctx, r.c, MethodProjectRequest, auth, ref, req)
-}
-
-const artifactChunkSize int64 = 512 << 10
-
-func (r *remoteMemberClient) ServeArtifact(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, w http.ResponseWriter, request *http.Request, runID, step, artifactPath string) {
-	path := artifactRoute(runID, step, artifactPath)
-	requestedRange := request.Header.Get("Range")
-	var offset int64
-	for {
-		rangeValue := requestedRange
-		if rangeValue == "" {
-			rangeValue = fmt.Sprintf("bytes=%d-%d", offset, offset+artifactChunkSize-1)
-		}
-		response, err := r.DoProjectRequest(ctx, auth, ref, projectclient.Request{
-			Method: http.MethodGet, Path: path, Header: http.Header{"Range": []string{rangeValue}},
-		})
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadGateway)
-			return
-		}
-		if offset == 0 {
-			for _, name := range []string{"Accept-Ranges", "Content-Disposition", "Content-Type", "ETag", "Last-Modified"} {
-				for _, value := range http.Header(response.Header).Values(name) {
-					w.Header().Add(name, value)
-				}
-			}
-			status := response.Status
-			if requestedRange == "" && status == http.StatusPartialContent {
-				status = http.StatusOK
-			}
-			w.WriteHeader(status)
-		}
-		if len(response.Body) > 0 {
-			if _, err := w.Write(response.Body); err != nil {
-				return
-			}
-		}
-		if requestedRange != "" || response.Status != http.StatusPartialContent {
-			return
-		}
-		total, ok := contentRangeTotal(http.Header(response.Header).Get("Content-Range"))
-		offset += int64(len(response.Body))
-		if !ok || offset >= total || len(response.Body) == 0 {
-			return
-		}
-	}
-}
-
-// artifactRoute is the escaped project-relative route of one run artifact
-// file on the Member project router: /runs/{id}/artifacts/{step}/{path…}.
-func artifactRoute(runID, step, artifactPath string) string {
-	path := "/runs/" + url.PathEscape(runID) + "/artifacts/" + url.PathEscape(step)
-	for _, segment := range strings.Split(artifactPath, "/") {
-		if segment != "" {
-			path += "/" + url.PathEscape(segment)
-		}
-	}
-	return path
-}
-
-func contentRangeTotal(value string) (int64, bool) {
-	slash := strings.LastIndexByte(value, '/')
-	if slash < 0 || slash == len(value)-1 || value[slash+1:] == "*" {
-		return 0, false
-	}
-	total, err := strconv.ParseInt(value[slash+1:], 10, 64)
-	return total, err == nil && total >= 0
 }
 
 var _ Transport = (*remoteMemberClient)(nil)

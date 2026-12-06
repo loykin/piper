@@ -22,7 +22,7 @@ import (
 // run's artifact download that references the *old* backend would become
 // permanently unreachable the moment a restart picked up the new one — with
 // no warning or migration path. That makes it the same class of setting as
-// runtime.type or server.db.driver: deploy-time-only, edited in the server
+// runtime.type or the server.db driver: deploy-time-only, edited in the server
 // config's storage: block and applied by restarting the server, never live
 // through this API. Only the named system credentials a backend's
 // CredentialRef points at stay safely live-editable — same reasoning Airflow's own Connections

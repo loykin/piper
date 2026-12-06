@@ -21,7 +21,10 @@ import (
 	"github.com/loykin/piper/pkg/template"
 )
 
-func FederationRepoSuite(t *testing.T, repo federation.Repository) {
+// FederationRepoSuite runs over the control plane: CreateProject writes the
+// directory entry (read back through directory) and its audit event in one
+// transaction.
+func FederationRepoSuite(t *testing.T, repo federation.Repository, directory project.Repository) {
 	t.Helper()
 	ctx := context.Background()
 	configuredAt := time.Now().UTC().Truncate(time.Millisecond)
@@ -49,6 +52,9 @@ func FederationRepoSuite(t *testing.T, repo federation.Repository) {
 	projectValue := &project.Project{ID: "federation-" + uuid.NewString(), Name: "federated", OwnerMemberID: "member-a"}
 	if err := repo.CreateProject(ctx, "home-a", projectValue, "admin-a"); err != nil {
 		t.Fatalf("CreateProject: %v", err)
+	}
+	if entry, err := directory.Get(ctx, projectValue.ID); err != nil || entry == nil || entry.OwnerMemberID != "member-a" || entry.Name != "federated" {
+		t.Fatalf("directory entry = %#v, %v", entry, err)
 	}
 	events, err = repo.ListAuditEvents(ctx, "home-a", 10)
 	var created *federation.AuditEvent
@@ -142,7 +148,8 @@ func ProjectMutationRepoSuite(t *testing.T, repo projectclient.MutationRepositor
 	}
 }
 
-func ProjectRepoSuite(t *testing.T, repo project.Repository) {
+// DirectoryRepoSuite runs over the control plane's project directory.
+func DirectoryRepoSuite(t *testing.T, repo project.Repository) {
 	t.Helper()
 	ctx := context.Background()
 
@@ -180,6 +187,50 @@ func ProjectRepoSuite(t *testing.T, repo project.Repository) {
 	}
 	if deleted != nil {
 		t.Fatalf("deleted project still exists: %#v", deleted)
+	}
+}
+
+// ExecutionProjectRepoSuite runs over an execution plane's own projects
+// table: Create is idempotent and keeps created_at.
+func ExecutionProjectRepoSuite(t *testing.T, repo project.ExecutionRepository) {
+	t.Helper()
+	ctx := context.Background()
+	first, second := uuid.NewString(), uuid.NewString()
+	for _, id := range []string{first, second} {
+		if err := repo.Create(ctx, id); err != nil {
+			t.Fatalf("Create %s: %v", id, err)
+		}
+	}
+	got, err := repo.Get(ctx, first)
+	if err != nil || got == nil || got.ID != first || got.CreatedAt.IsZero() {
+		t.Fatalf("Get = %#v, %v", got, err)
+	}
+	if err := repo.Create(ctx, first); err != nil {
+		t.Fatalf("repeated Create: %v", err)
+	}
+	again, err := repo.Get(ctx, first)
+	if err != nil || again == nil || !again.CreatedAt.Equal(got.CreatedAt) {
+		t.Fatalf("Get after repeated Create = %#v, %v; want created_at %v kept", again, err, got.CreatedAt)
+	}
+	listed, err := repo.List(ctx)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	seen := map[string]bool{}
+	for _, p := range listed {
+		seen[p.ID] = true
+	}
+	if !seen[first] || !seen[second] {
+		t.Fatalf("List = %#v, want %s and %s", listed, first, second)
+	}
+	if err := repo.Delete(ctx, first); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if deleted, err := repo.Get(ctx, first); err != nil || deleted != nil {
+		t.Fatalf("Get deleted = %#v, %v", deleted, err)
+	}
+	if missing, err := repo.Get(ctx, uuid.NewString()); err != nil || missing != nil {
+		t.Fatalf("Get unknown = %#v, %v; want nil, nil", missing, err)
 	}
 }
 

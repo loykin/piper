@@ -18,11 +18,11 @@ import (
 // pipeline_yaml or template_version_id, its version reference blocks the
 // version's delete (ErrVersionInUse), runs record the version without a
 // foreign key, and a project delete still removes both tables' rows.
-func TemplateReferenceSuite(t *testing.T, projects project.Repository, templates template.Repository, schedules schedule.Repository, runs run.Repository) {
+func TemplateReferenceSuite(t *testing.T, projects project.ExecutionRepository, templates template.Repository, schedules schedule.Repository, runs run.Repository) {
 	t.Helper()
 	ctx := context.Background()
 	projectID := "tpl-ref-" + uuid.NewString()[:8]
-	if err := projects.Create(ctx, &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := projects.Create(ctx, projectID); err != nil {
 		t.Fatalf("Create project: %v", err)
 	}
 	version := &template.Template{ProjectID: projectID, Name: "nb", Version: 1, YAML: "metadata:\n  name: nb\n", SnapshotID: "snap-1", Tags: []string{}}

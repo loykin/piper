@@ -65,13 +65,26 @@ server:
   #   cert_file: ./certs/server.crt
   #   key_file: ./certs/server.key
 
-  # SQLite is appropriate for a single server replica.
+  # One database per plane (ADR 0010): control holds the project directory,
+  # users, memberships and federation; execution holds everything a Member
+  # owns. SQLite is appropriate for a single server replica; the defaults are
+  # <data_dir>/control.db and <data_dir>/execution.db. A Member
+  # (deployment.mode: member) opens only the execution database and rejects a
+  # control block.
   db:
-    driver: sqlite
-    path: ./piper-data/piper.db
-    # PostgreSQL alternative:
-    # driver: postgres
-    # dsn: "host=localhost port=5432 dbname=piper user=piper sslmode=require"
+    control:
+      driver: sqlite
+      path: ./piper-data/control.db
+    execution:
+      driver: sqlite
+      path: ./piper-data/execution.db
+    # PostgreSQL alternative; both planes may use the same database:
+    # control:
+    #   driver: postgres
+    #   dsn: "host=localhost port=5432 dbname=piper user=piper sslmode=require"
+    # execution:
+    #   driver: postgres
+    #   dsn: "host=localhost port=5432 dbname=piper user=piper sslmode=require"
 
   # Optional cleanup. Zero disables the corresponding cleanup.
   # retention:

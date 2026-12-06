@@ -11,27 +11,26 @@ import (
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/serving"
 	"github.com/loykin/piper/pkg/storage"
 	"github.com/loykin/piper/pkg/upload"
 )
 
 type fixture struct {
-	repos *store.Repos
+	repos *store.ExecutionRepos
 	store storage.Store
 }
 
 func newFixture(t *testing.T, st storage.Store) fixture {
 	t.Helper()
-	repos, err := store.Open(":memory:")
+	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = repos.Close() })
 	ctx := context.Background()
 	for _, id := range []string{"proj-a", "proj-b"} {
-		if err := repos.Project.Create(ctx, &project.Project{ID: id, Name: id}); err != nil {
+		if err := repos.Project.Create(ctx, id); err != nil {
 			t.Fatal(err)
 		}
 	}

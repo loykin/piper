@@ -9,7 +9,6 @@ import (
 
 	storemod "github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/pkg/notebook"
-	"github.com/loykin/piper/pkg/project"
 )
 
 // A baremetal notebook whose process died while the server was down must not
@@ -17,12 +16,12 @@ import (
 // has to run at startup (k8s reconciles through Observe).
 func TestNotebookLocalRuntimeRecoversOnStartup(t *testing.T) {
 	ctx := context.Background()
-	repos, err := storemod.Open(filepath.Join(t.TempDir(), "piper.db"))
+	repos, err := storemod.OpenExecution(storemod.DBConfig{Path: filepath.Join(t.TempDir(), "execution.db")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = repos.Close() })
-	if err := repos.Project.Create(ctx, &project.Project{ID: "default", Name: "default"}); err != nil {
+	if err := repos.Project.Create(ctx, "default"); err != nil {
 		t.Fatal(err)
 	}
 	if err := repos.Notebook.Create(ctx, &notebook.NotebookServer{

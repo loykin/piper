@@ -683,8 +683,10 @@ data:
       allow_insecure_trusted_mode: true
       allow_insecure_dev_key: true
       db:
-        driver: sqlite
-        path: /var/lib/piper/piper.db
+        control:
+          path: /var/lib/piper/control.db
+        execution:
+          path: /var/lib/piper/execution.db
     runtime:
       type: k8s
       namespaces: [%[1]s]

@@ -75,16 +75,18 @@ func (r *fakeRunRepo) ListTerminalBefore(context.Context, string, time.Time) ([]
 	return nil, nil
 }
 
-// fakeProjectRepo implements project.Repository, returning a fixed project
-// list so runlifecycle.Manager.ListRunsAcrossProjects has something to loop
-// over. Only List is exercised.
+// fakeProjectRepo implements project.ExecutionRepository, returning a fixed
+// project list so runlifecycle.Manager.ListRunsAcrossProjects has something
+// to loop over. Only List is exercised.
 type fakeProjectRepo struct {
-	projects []*project.Project
+	projects []*project.ExecutionProject
 }
 
-func (r *fakeProjectRepo) List(context.Context) ([]*project.Project, error) { return r.projects, nil }
-func (r *fakeProjectRepo) Create(context.Context, *project.Project) error   { return nil }
-func (r *fakeProjectRepo) Get(context.Context, string) (*project.Project, error) {
+func (r *fakeProjectRepo) List(context.Context) ([]*project.ExecutionProject, error) {
+	return r.projects, nil
+}
+func (r *fakeProjectRepo) Create(context.Context, string) error { return nil }
+func (r *fakeProjectRepo) Get(context.Context, string) (*project.ExecutionProject, error) {
 	return nil, nil
 }
 func (r *fakeProjectRepo) Delete(context.Context, string) error { return nil }
@@ -132,7 +134,7 @@ func TestPiperCollectorCachesRunSnapshotWithinTTL(t *testing.T) {
 		{ID: "r1", ProjectID: "p1", Status: run.StatusSuccess, StartedAt: now.Add(-time.Minute), EndedAt: timePtr(now)},
 		{ID: "r2", ProjectID: "p1", Status: run.StatusFailed, StartedAt: now},
 	}}
-	projectRepo := &fakeProjectRepo{projects: []*project.Project{{ID: "p1"}}}
+	projectRepo := &fakeProjectRepo{projects: []*project.ExecutionProject{{ID: "p1"}}}
 	c := newTestCollector(runRepo, projectRepo)
 
 	first := drainCollect(t, c)
@@ -155,7 +157,7 @@ func TestPiperCollectorRefreshesAfterTTLExpires(t *testing.T) {
 	runRepo := &fakeRunRepo{runs: []*run.Run{
 		{ID: "r1", ProjectID: "p1", Status: run.StatusSuccess, StartedAt: time.Now()},
 	}}
-	projectRepo := &fakeProjectRepo{projects: []*project.Project{{ID: "p1"}}}
+	projectRepo := &fakeProjectRepo{projects: []*project.ExecutionProject{{ID: "p1"}}}
 	c := newTestCollector(runRepo, projectRepo)
 
 	drainCollect(t, c)
@@ -184,7 +186,7 @@ func TestPiperCollectorConcurrentCollectDoesNotRace(t *testing.T) {
 	runRepo := &fakeRunRepo{runs: []*run.Run{
 		{ID: "r1", ProjectID: "p1", Status: run.StatusSuccess, StartedAt: time.Now()},
 	}}
-	projectRepo := &fakeProjectRepo{projects: []*project.Project{{ID: "p1"}}}
+	projectRepo := &fakeProjectRepo{projects: []*project.ExecutionProject{{ID: "p1"}}}
 	c := newTestCollector(runRepo, projectRepo)
 
 	const goroutines = 20
@@ -211,7 +213,7 @@ func TestPiperCollectorConcurrentCollectDoesNotRace(t *testing.T) {
 // never advanced past a failed refresh.
 func TestPiperCollectorErrorDoesNotStickCache(t *testing.T) {
 	runRepo := &fakeRunRepo{err: errors.New("boom")}
-	projectRepo := &fakeProjectRepo{projects: []*project.Project{{ID: "p1"}}}
+	projectRepo := &fakeProjectRepo{projects: []*project.ExecutionProject{{ID: "p1"}}}
 	c := newTestCollector(runRepo, projectRepo)
 
 	metrics := drainCollect(t, c)

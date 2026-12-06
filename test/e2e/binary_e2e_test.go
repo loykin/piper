@@ -91,7 +91,8 @@ func TestBinaryE2E_ServerS3ConfigFromFile(t *testing.T) {
 	}
 
 	// workDir becomes the CWD for the subprocess.
-	// The server's SQLite DB lands at workDir/piper-outputs/piper.db (default).
+	// The server's SQLite databases land at <data_dir>/control.db and
+	// <data_dir>/execution.db (defaults).
 	workDir := t.TempDir()
 	serverPort := freeLocalPort(t)
 	serverURL := fmt.Sprintf("http://127.0.0.1:%d", serverPort)

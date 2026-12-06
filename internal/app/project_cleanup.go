@@ -32,6 +32,18 @@ func (p *App) CleanupProjectLiveResources(ctx context.Context, projectID string)
 	return p.projectCleanupDeps().CleanupLiveResources(ctx, projectID)
 }
 
+// CreateProject creates this installation's own projects row for projectID,
+// the parent of every project-owned row and the input of the project token.
+// It is idempotent: an existing row keeps its created_at. The local and the
+// remote Member client both call it (memberclient.Client.CreateProject)
+// before the Home writes the directory entry.
+func (p *App) CreateProject(ctx context.Context, projectID string) error {
+	if err := p.repos.Project.Create(ctx, projectID); err != nil {
+		return fmt.Errorf("create project row: %w", err)
+	}
+	return nil
+}
+
 // DeleteProject is the project delete of the installation that owns the
 // project (docs/playbooks/backend/deletion.md): stop the live workloads,
 // purge the statistics, remove the storage prefix and the local work and

@@ -9,7 +9,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jmoiron/sqlx"
 	"github.com/loykin/dbstore"
-	storemod "github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/pkg/integration/mlflow"
 	"github.com/loykin/piper/pkg/notebook/execution"
 	"github.com/loykin/piper/pkg/security"
@@ -27,17 +26,14 @@ const (
 // Config is the global piper configuration. Accepts a struct and can be embedded.
 type Config struct {
 	OutputDir string `yaml:"output_dir"   mapstructure:"output_dir"`
-	// DB configuration — specify only one. Priority: Repos > DBDriver+DBDSN > DBPath.
-	DBPath string `yaml:"db_path"   mapstructure:"db_path"` // sqlite file path (default: output_dir/piper.db)
-	// DBDriver selects the database driver: "sqlite" (default) or "postgres".
-	DBDriver string `yaml:"db_driver" mapstructure:"db_driver"`
-	// DBDSN is the connection string for non-SQLite databases.
-	// For PostgreSQL: "host=... port=5432 dbname=... user=... password=... sslmode=disable"
-	DBDSN string `yaml:"db_dsn" mapstructure:"db_dsn"`
-	// Repos is a store the caller already opened (internal/store Open or
-	// OpenPostgres). When set, all other DB fields are ignored and piper skips
-	// migrations.
-	Repos *storemod.Repos `yaml:"-" mapstructure:"-"`
+	// DB selects each plane's database: one block per plane
+	// (docs/design/control-execution-split.md §2). Each plane opens only its
+	// own and never receives the other's handle.
+	DB DBConfig `yaml:"db" mapstructure:"db"`
+	// ExecutionOnly runs only the execution plane (member mode): only the
+	// execution database is opened, and the App serves no control plane
+	// (no Handler, Serve, project directory or federation directory).
+	ExecutionOnly bool `yaml:"-" mapstructure:"-"`
 
 	// Auth composes authentication and authorization capabilities.
 	// Trusted mode must be enabled explicitly.
@@ -88,6 +84,31 @@ type Config struct {
 	// transport surface that happens to expose the notebook execution
 	// domain today, not a notebook-runtime setting.
 	MCP MCPConfig `yaml:"mcp" mapstructure:"mcp"`
+}
+
+// DBConfig holds one database block per plane.
+type DBConfig struct {
+	// Control is the control plane's database (project directory, users,
+	// sessions, memberships, federation). SQLite default:
+	// <output_dir>/control.db.
+	Control DatabaseConfig `yaml:"control" mapstructure:"control"`
+	// Execution is the execution plane's database (projects, runs,
+	// notebooks, services, uploads, templates, statistics, …). SQLite
+	// default: <output_dir>/execution.db.
+	Execution DatabaseConfig `yaml:"execution" mapstructure:"execution"`
+}
+
+// DatabaseConfig selects one plane's database.
+type DatabaseConfig struct {
+	// Driver is "sqlite" (default) or "postgres".
+	Driver string `yaml:"driver" mapstructure:"driver"`
+	// Path is the SQLite file; empty means the plane's default file under
+	// output_dir.
+	Path string `yaml:"path" mapstructure:"path"`
+	// DSN is the Postgres connection string, required for postgres. Both
+	// planes may name the same database: their tables are disjoint and each
+	// plane's migrations have their own version table.
+	DSN string `yaml:"dsn" mapstructure:"dsn"`
 }
 
 // IntegrationsConfig holds server-level operational limits and SSRF policy
@@ -273,10 +294,13 @@ type AuthConfig struct {
 	UserManager          security.UserManager
 	ProjectMemberManager security.ProjectMemberManager
 
-	// Factory creates capabilities after Piper has opened its repositories.
+	// Factory creates capabilities after Piper has opened the control
+	// plane's database (AuthDependencies).
 	Factory AuthFactory
 }
 
+// AuthDependencies is the control plane's database, over which an auth
+// factory builds its user, session and membership repositories.
 type AuthDependencies struct {
 	DB            *sql.DB
 	Driver        string
@@ -468,6 +492,32 @@ func (c Config) Validate() error {
 		if c.Auth.Authorizer == nil {
 			return fmt.Errorf("auth authorizer is required outside trusted mode")
 		}
+	}
+	if c.ExecutionOnly && (c.Auth.Factory != nil || hasCapabilities) {
+		return fmt.Errorf("auth capabilities need the control plane; an execution-only App runs trusted")
+	}
+	for _, db := range []struct {
+		name string
+		cfg  DatabaseConfig
+	}{{"db.control", c.DB.Control}, {"db.execution", c.DB.Execution}} {
+		switch db.cfg.Driver {
+		case "", "sqlite":
+			if db.cfg.DSN != "" {
+				return fmt.Errorf("%s.dsn is only valid with driver postgres", db.name)
+			}
+		case "postgres":
+			if db.cfg.DSN == "" {
+				return fmt.Errorf("%s.dsn is required for postgres", db.name)
+			}
+			if db.cfg.Path != "" {
+				return fmt.Errorf("%s.path is only valid with driver sqlite", db.name)
+			}
+		default:
+			return fmt.Errorf("%s.driver must be sqlite or postgres", db.name)
+		}
+	}
+	if c.ExecutionOnly && c.DB.Control != (DatabaseConfig{}) {
+		return fmt.Errorf("db.control is not used by an execution-only App")
 	}
 	if c.Auth.UserManager != nil && c.Auth.UserDirectory == nil {
 		return fmt.Errorf("auth user directory is required when user manager is configured")

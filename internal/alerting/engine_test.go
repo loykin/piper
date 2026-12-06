@@ -13,7 +13,6 @@ import (
 	"github.com/loykin/piper/pkg/notify"
 	"github.com/loykin/piper/pkg/pipeline"
 	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
 )
 
 type testCredentialResolver struct{}
@@ -80,12 +79,12 @@ func TestEngineDeliversPipelineOutcomeTemplate(t *testing.T) {
 func TestEngineMatchesEventAndPersistsDelivery(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	repos, err := storemod.Open(":memory:")
+	repos, err := storemod.OpenExecution(storemod.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = repos.Close() })
-	if err := repos.Project.Create(ctx, &project.Project{ID: "p", Name: "p"}); err != nil {
+	if err := repos.Project.Create(ctx, "p"); err != nil {
 		t.Fatal(err)
 	}
 	notifyJSON, _ := json.Marshal([]string{"ops"})

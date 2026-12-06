@@ -259,6 +259,10 @@ func (l *localMemberClient) StatsCapabilities(context.Context, memberclient.Auth
 	return capabilities, nil
 }
 
+func (l *localMemberClient) CreateProject(ctx context.Context, _ memberclient.AuthContext, ref project.ProjectRef) error {
+	return l.p.CreateProject(ctx, ref.ProjectID)
+}
+
 func (l *localMemberClient) DeleteProject(ctx context.Context, _ memberclient.AuthContext, ref project.ProjectRef) error {
 	return l.p.DeleteProject(ctx, ref.ProjectID)
 }
@@ -301,8 +305,10 @@ func (l *localMemberClient) DoProjectRequest(ctx context.Context, auth membercli
 	if req.Path == "" || !strings.HasPrefix(req.Path, "/") || strings.Contains(req.Path, "..") {
 		return projectclient.Response{}, fmt.Errorf("projectclient: invalid project-relative path %q", req.Path)
 	}
-	if err := l.ensureExecutionProject(ctx, ref.ProjectID); err != nil {
+	if known, err := l.requireExecutionProject(ctx, ref.ProjectID); err != nil {
 		return projectclient.Response{}, err
+	} else if !known {
+		return projectclient.Response{Status: http.StatusNotFound, Body: []byte(`{"error":"project not found"}`), Header: http.Header{"Content-Type": []string{"application/json"}}}, nil
 	}
 	var mutation *projectclient.Mutation
 	key := http.Header(req.Header).Get("Idempotency-Key")
@@ -375,8 +381,13 @@ func (l *localMemberClient) DoProjectRequest(ctx context.Context, auth membercli
 }
 
 func (l *localMemberClient) ServeProjectHTTP(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, w http.ResponseWriter, req *http.Request) error {
-	if err := l.ensureExecutionProject(ctx, ref.ProjectID); err != nil {
+	if known, err := l.requireExecutionProject(ctx, ref.ProjectID); err != nil {
 		return err
+	} else if !known {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":"project not found"}`))
+		return nil
 	}
 	clone := req.Clone(ctx)
 	urlCopy := *clone.URL
@@ -394,25 +405,12 @@ func (l *localMemberClient) ServeProjectHTTP(ctx context.Context, auth membercli
 	return nil
 }
 
-func (l *localMemberClient) ensureExecutionProject(ctx context.Context, projectID string) error {
+// requireExecutionProject answers whether this Member has a row for
+// projectID. The owner's row exists before the Home lists the project
+// (CreateProject), so a project this Member does not know answers 404.
+func (l *localMemberClient) requireExecutionProject(ctx context.Context, projectID string) (bool, error) {
 	value, err := l.p.repos.Project.Get(ctx, projectID)
-	if err != nil {
-		return err
-	}
-	if value != nil {
-		return nil
-	}
-	err = l.p.repos.Project.Create(ctx, &project.Project{
-		ID: projectID, Name: projectID, OwnerMemberID: project.LocalMemberID,
-	})
-	if err == nil {
-		return nil
-	}
-	value, getErr := l.p.repos.Project.Get(ctx, projectID)
-	if getErr == nil && value != nil {
-		return nil
-	}
-	return err
+	return value != nil, err
 }
 
 var _ memberclient.Client = (*localMemberClient)(nil)

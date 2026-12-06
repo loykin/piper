@@ -31,45 +31,29 @@ func newUserCmd(loader *cliconfig.Loader) *cobra.Command {
 	return cmd
 }
 
-// openRepos opens the configured database directly — no Piper instance is
-// created, so background goroutines and queue loops are not started — and
-// returns the fully-wired Repos. Shared by any CLI command that needs direct
-// DB access without running a server (user management, manifest migration).
-func openRepos(cfg cliconfig.RootConfig) (*storemod.Repos, error) {
-	driver := cfg.Server.DB.Driver
-	if driver == "" {
-		driver = "sqlite"
+// openControlRepos opens the configured control-plane database directly —
+// no Piper instance is created, so background goroutines and queue loops are
+// not started. Users, sessions and memberships live only there.
+func openControlRepos(cfg cliconfig.RootConfig) (*storemod.ControlRepos, error) {
+	db := cfg.Server.DB.Control
+	path := db.Path
+	if (db.Driver == "" || db.Driver == "sqlite") && path == "" {
+		dataDir := cfg.Server.DataDir
+		if dataDir == "" {
+			dataDir = "./piper-outputs"
+		}
+		path = filepath.Join(dataDir, "control.db")
 	}
-
-	switch driver {
-	case "postgres":
-		dsn := cfg.Server.DB.DSN
-		if dsn == "" {
-			return nil, fmt.Errorf("db.dsn is required for postgres")
+	if path != "" {
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			return nil, fmt.Errorf("create database directory for %q: %w", path, err)
 		}
-		repos, err := storemod.OpenPostgres(dsn)
-		if err != nil {
-			return nil, fmt.Errorf("open db: %w", err)
-		}
-		return repos, nil
-	default:
-		dbFile := cfg.Server.DB.Path
-		if dbFile == "" {
-			outputDir := cfg.Server.DataDir
-			if outputDir == "" {
-				outputDir = "./piper-outputs"
-			}
-			dbFile = filepath.Join(outputDir, "piper.db")
-		}
-		if err := os.MkdirAll(filepath.Dir(dbFile), 0755); err != nil {
-			return nil, fmt.Errorf("create database directory for %q: %w", dbFile, err)
-		}
-		repos, err := storemod.Open(dbFile)
-		if err != nil {
-			return nil, fmt.Errorf("open db: %w", err)
-		}
-		return repos, nil
 	}
+	repos, err := storemod.OpenControl(storemod.DBConfig{Driver: db.Driver, Path: path, DSN: db.DSN})
+	if err != nil {
+		return nil, fmt.Errorf("open control db: %w", err)
+	}
+	return repos, nil
 }
 
 // openAuthProvider opens the configured database and returns an auth.Provider.
@@ -78,7 +62,7 @@ func openAuthProvider(loader *cliconfig.Loader) (*auth.Provider, func() error, e
 	if loadErr != nil {
 		return nil, nil, loadErr
 	}
-	repos, err := openRepos(cfg)
+	repos, err := openControlRepos(cfg)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -88,11 +72,6 @@ func openAuthProvider(loader *cliconfig.Loader) (*auth.Provider, func() error, e
 			_ = repos.Close()
 		}
 	}()
-
-	driver := cfg.Server.DB.Driver
-	if driver == "" {
-		driver = "sqlite"
-	}
 
 	signingKey := cfg.Server.AuthSigningKey
 	if signingKey == "" {
@@ -105,7 +84,7 @@ func openAuthProvider(loader *cliconfig.Loader) (*auth.Provider, func() error, e
 		members  security.ProjectMemberRepository
 		sessions auth.SessionRepository
 	)
-	if driver == "postgres" {
+	if repos.Driver() == "postgres" {
 		users = postgres.NewUserRepo(executor, storemod.PrimarySource)
 		members = postgres.NewMemberRepo(executor, storemod.PrimarySource)
 		sessions = postgres.NewSessionRepo(executor, storemod.PrimarySource)

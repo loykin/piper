@@ -21,13 +21,13 @@ import (
 // another project's id read as missing and change nothing, ListExpired rows
 // carry their ProjectID, and a project delete cascades the project's rows
 // (A10).
-func ViewerRepoSuite(t *testing.T, projects project.Repository, viewers viewer.Repository) {
+func ViewerRepoSuite(t *testing.T, projects project.ExecutionRepository, viewers viewer.Repository) {
 	t.Helper()
 	ctx := context.Background()
 	projectA := "viewer-a-" + uuid.NewString()[:8]
 	projectB := "viewer-b-" + uuid.NewString()[:8]
 	for _, id := range []string{projectA, projectB} {
-		if err := projects.Create(ctx, &project.Project{ID: id, Name: id}); err != nil {
+		if err := projects.Create(ctx, id); err != nil {
 			t.Fatalf("Create project %s: %v", id, err)
 		}
 	}
@@ -128,7 +128,7 @@ func NotebookMarkStoppingSuite(t *testing.T, repo notebook.Repository, projectID
 // ProjectDeleteRepos is the set of project-owned repositories
 // ProjectDeleteSuite seeds.
 type ProjectDeleteRepos struct {
-	Projects  project.Repository
+	Projects  project.ExecutionRepository
 	Runs      run.Repository
 	Steps     run.StepRepository
 	Schedules schedule.Repository
@@ -151,7 +151,7 @@ func ProjectDeleteSuite(t *testing.T, r ProjectDeleteRepos) {
 	kept := "delete-kept-" + uuid.NewString()[:8]
 	now := time.Now().UTC().Truncate(time.Second)
 	for _, id := range []string{gone, kept} {
-		if err := r.Projects.Create(ctx, &project.Project{ID: id, Name: id}); err != nil {
+		if err := r.Projects.Create(ctx, id); err != nil {
 			t.Fatalf("Create project %s: %v", id, err)
 		}
 		tpl := &template.Template{ProjectID: id, ID: "tpl-" + id, Name: "p", Version: 1, YAML: "metadata:\n  name: p\n", Tags: []string{}}

@@ -63,7 +63,7 @@ single-node bare-metal runtime. The server:
   `./piper-data/.server-secrets.yaml`
 - reuses those keys on subsequent starts
 
-Stop the server with `Ctrl+C`. Back up `piper.db` and
+Stop the server with `Ctrl+C`. Back up `control.db`, `execution.db` and
 `.server-secrets.yaml` together.
 
 ### Run a pipeline directly
@@ -185,8 +185,12 @@ server:
   http_addr: ":8080"
   data_dir: ./piper-data
   db:
-    driver: sqlite
-    path: ./piper-data/piper.db
+    control:
+      driver: sqlite
+      path: ./piper-data/control.db
+    execution:
+      driver: sqlite
+      path: ./piper-data/execution.db
 
 runtime:
   type: baremetal
@@ -194,6 +198,14 @@ runtime:
     meta_dir: ./piper-data/pipeline-meta
     concurrency: 4
 ```
+
+`server.db` has one block per plane: `control` (users, memberships, the
+project directory, federation) and `execution` (runs, notebooks and the rest
+of the project data). Each takes `driver` (`sqlite` or `postgres`), `path`
+for SQLite (default `<data_dir>/control.db` and `<data_dir>/execution.db`)
+and `dsn` for PostgreSQL. Both blocks may name the same PostgreSQL database;
+each plane keeps its own migration table. A Member (`deployment.mode:
+member`) opens only `server.db.execution` and rejects `server.db.control`.
 
 Address, TLS, database, runtime, concurrency, retention, and scheduling
 belong in configuration. The `server` command intentionally has no operational
@@ -659,7 +671,6 @@ func main() {
     ctx := context.Background()
 
     p, err := piper.New(piper.Config{
-        DBPath:    "./piper.db",
         OutputDir: "./outputs",
         Server:    piper.ServerConfig{Addr: ":8080"},
         Auth:      piper.AuthConfig{Trusted: true},

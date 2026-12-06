@@ -171,7 +171,19 @@ type TLSConfig struct {
 	KeyFile  string `mapstructure:"key_file" yaml:"key_file"`
 }
 
+// DBConfig holds one database block per plane
+// (docs/design/control-execution-split.md §2). Each plane opens only its own
+// database. Member mode runs only the execution plane and rejects Control.
 type DBConfig struct {
+	Control   DatabaseConfig `mapstructure:"control" yaml:"control"`
+	Execution DatabaseConfig `mapstructure:"execution" yaml:"execution"`
+}
+
+// DatabaseConfig selects one plane's database. Driver is sqlite (the
+// default) or postgres. Path is the SQLite file (default control.db or
+// execution.db under server.data_dir); DSN is the Postgres connection string.
+// The two planes' DSNs may name the same Postgres database.
+type DatabaseConfig struct {
 	Driver string `mapstructure:"driver" yaml:"driver"`
 	DSN    string `mapstructure:"dsn" yaml:"dsn"`
 	Path   string `mapstructure:"path" yaml:"path"`

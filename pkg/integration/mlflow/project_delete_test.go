@@ -7,20 +7,19 @@ import (
 
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/pkg/integration/mlflow"
-	"github.com/loykin/piper/pkg/project"
 )
 
 // Deleting a project cascades to its MLflow integrations; outbox events
 // still queued for those integrations must not block that cascade.
 func TestProjectDeleteWithQueuedOutboxEvents(t *testing.T) {
-	repos, err := store.Open(":memory:")
+	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { _ = repos.Close() })
 	ctx := context.Background()
 	const projectID = "doomed"
-	if err := repos.Project.Create(ctx, &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := repos.Project.Create(ctx, projectID); err != nil {
 		t.Fatal(err)
 	}
 	integration := &mlflow.MLflowIntegration{

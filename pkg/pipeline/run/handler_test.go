@@ -134,6 +134,10 @@ func (f *fakeMemberClient) StatsCapabilities(context.Context, memberclient.AuthC
 	return f.statsCapabilities, nil
 }
 
+func (f *fakeMemberClient) CreateProject(context.Context, memberclient.AuthContext, project.ProjectRef) error {
+	return nil
+}
+
 func (f *fakeMemberClient) DeleteProject(context.Context, memberclient.AuthContext, project.ProjectRef) error {
 	return nil
 }

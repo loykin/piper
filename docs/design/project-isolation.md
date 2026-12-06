@@ -459,7 +459,7 @@ func (p *Planner) RegisterStore(r gin.IRoutes)       // /store
     401), recomputes the MAC and compares it in constant time. Both read
     through a `project.Repository` passed in `access.Config.Projects`.
   - On a Member, the row is the Member's own `projects` row (written by
-    `ensureExecutionProject`, `memberclient_local.go:387`): each
+    `CreateProject` before the Home lists the project; S6b): each
     installation issues and verifies its own tokens.
 - **The key.** `server.workload_token` becomes `server.workload_key`. It is
   generated into `.server-secrets.yaml` exactly as today
@@ -1005,16 +1005,15 @@ unless marked independent.
   (`runMemberMode`), `internal/app/serve.go` (`registerWorkloadRoutes`).
   Check: Home+docker-Member e2e (§8 topology), including the `/store` 403.
 
-  Status: done. As built:
-  - `registerWorkloadRoutes(r, homeSessions)` mounts `/store` (docker,
-    k8s), `/health` and `/metrics`. The Home calls it on its main router
-    with `homeSessions` set, so `/metrics` also takes a system-admin
-    session there. `App.ServeWorkload` (`Piper.ServeWorkload`) serves a
-    router with only these routes on `server.http_addr` with `server.tls`
-    (the TLS and shutdown code is shared with `Serve` as
-    `listenAndServe`); there `/metrics` takes only `server.metrics_token`,
-    because a Member runs in trusted mode with no users and would otherwise
-    serve it open. `runMemberMode` runs the tunnel client and the listener
+  Status: done. As built (superseded in part by S6a of
+  [control-execution-split](control-execution-split.md#implementation-slicing)):
+  - `App.WorkloadHandler` mounts `/store` (docker, k8s), `/health` and
+    `/metrics`; `App.ServeWorkload` (`Piper.ServeWorkload`) serves it on
+    `runtime.workload_addr` with `server.tls` (the TLS and shutdown code is
+    shared with `Serve` as `listenAndServe`), in the Home process and on a
+    Member alike. A Member rejects `server.http_addr`. `/metrics` takes only
+    `server.metrics_token` on both listeners, because a Member runs in
+    trusted mode with no users and would otherwise serve it open. `runMemberMode` runs the tunnel client and the listener
     together; either stopping stops the other.
   - `NewPiper` runs `EnsureServerSecrets` in every mode, so a Member
     generates its own `workload_key` and `metrics_token`.

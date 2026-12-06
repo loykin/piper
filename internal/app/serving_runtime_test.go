@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/serving"
 )
 
@@ -42,7 +41,7 @@ func TestServingBaremetalDirectRuntimeLifecycle(t *testing.T) {
 			Baremetal: BaremetalRuntimeConfig{Concurrency: 2, MetaDir: t.TempDir()},
 		},
 	})
-	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := p.seedProject(context.Background(), projectID); err != nil {
 		t.Fatalf("create project: %v", err)
 	}
 

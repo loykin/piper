@@ -9,8 +9,6 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
-
-	"github.com/loykin/piper/pkg/project"
 )
 
 // TestListEndpointsNeverReturnNull walks every parameter-free (other than
@@ -21,7 +19,7 @@ import (
 func TestListEndpointsNeverReturnNull(t *testing.T) {
 	const projectID = "contract-project"
 	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
-	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: "Contract"}); err != nil {
+	if err := p.seedProject(context.Background(), projectID); err != nil {
 		t.Fatal(err)
 	}
 	// Home mode (as `piper server` runs) so federation directory lists are covered too.

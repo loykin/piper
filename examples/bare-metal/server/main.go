@@ -30,7 +30,6 @@ func main() {
 
 	p, err := piper.New(piper.Config{
 		Auth:      piper.AuthConfig{Trusted: true},
-		DBPath:    "./piper.db",
 		OutputDir: "./piper-outputs",
 		Server: piper.ServerConfig{
 			Addr:                *addr,

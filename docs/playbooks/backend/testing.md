@@ -42,4 +42,11 @@
   `runtime.workload_url` at that workload port (k8s: the `piper-workload`
   Service).
 - Repository code is tested by the shared suites in `internal/store/repotest`,
-  which run on both SQLite and Postgres; a new repository adds its suite there.
+  which run on both SQLite and Postgres; a new repository adds its suite there
+  and runs it against the plane that owns the table (`store.OpenControl` or
+  `store.OpenExecution`). The Postgres tests (tag `integration`) open both
+  planes on one database, which is also how a shared DSN runs.
+- A project in an `internal/app` test exists the way `POST /projects` makes
+  it: the owner's `projects` row (`App.CreateProject`) and then the
+  directory entry (`seedProject` does both for a bundled App). A test for a
+  remote owner creates the row on that Member, never on the Home.

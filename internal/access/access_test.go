@@ -27,22 +27,22 @@ import (
 	"github.com/loykin/piper/pkg/storage"
 )
 
-func openProjects(t *testing.T, ids ...string) project.Repository {
+func openProjects(t *testing.T, ids ...string) project.ExecutionRepository {
 	t.Helper()
-	repos, err := storemod.Open(filepath.Join(t.TempDir(), "piper.db"))
+	repos, err := storemod.OpenExecution(storemod.DBConfig{Path: filepath.Join(t.TempDir(), "execution.db")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = repos.Close() })
 	for _, id := range ids {
-		if err := repos.Project.Create(context.Background(), &project.Project{ID: id, Name: id}); err != nil {
+		if err := repos.Project.Create(context.Background(), id); err != nil {
 			t.Fatal(err)
 		}
 	}
 	return repos.Project
 }
 
-func newPlanner(t *testing.T, runtime string, store storage.Store, projects project.Repository) *access.Planner {
+func newPlanner(t *testing.T, runtime string, store storage.Store, projects project.ExecutionRepository) *access.Planner {
 	t.Helper()
 	p, err := access.New(access.Config{
 		Runtime:     runtime,
@@ -130,7 +130,7 @@ func TestTokenOfRecreatedProjectIsRejected(t *testing.T) {
 	if _, err := p.Authorize(bearer(old)); err == nil {
 		t.Fatal("token of a deleted project accepted")
 	}
-	if err := projects.Create(ctx, &project.Project{ID: "proj-a", Name: "proj-a"}); err != nil {
+	if err := projects.Create(ctx, "proj-a"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.Authorize(bearer(old)); err == nil {
@@ -232,7 +232,7 @@ func TestModelPlanPerRuntime(t *testing.T) {
 	}
 }
 
-func plannerWithCache(t *testing.T, runtime string, store storage.Store, projects project.Repository, cacheRoot string) *access.Planner {
+func plannerWithCache(t *testing.T, runtime string, store storage.Store, projects project.ExecutionRepository, cacheRoot string) *access.Planner {
 	t.Helper()
 	p, err := access.New(access.Config{
 		Runtime:     runtime,

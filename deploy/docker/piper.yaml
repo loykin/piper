@@ -9,9 +9,15 @@ log:
 server:
   http_addr: ":8080"
   data_dir: /var/lib/piper
+  # One database per plane (ADR 0010). Both may point at the same
+  # PostgreSQL database; each plane keeps its own migration table.
   db:
-    driver: sqlite
-    path: /var/lib/piper/piper.db
+    control:
+      driver: sqlite
+      path: /var/lib/piper/control.db
+    execution:
+      driver: sqlite
+      path: /var/lib/piper/execution.db
 
 # Pipeline/Notebook execution runs directly inside this container as
 # subprocesses — no worker tunnel involved.

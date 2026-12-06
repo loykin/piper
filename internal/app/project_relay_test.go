@@ -53,7 +53,10 @@ func TestRemoteProjectPipelineAPIWritesOnlyMemberRepository(t *testing.T) {
 	)
 	home := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	member := newTestPiper(t, Config{OutputDir: t.TempDir()})
-	if err := home.repos.Project.Create(context.Background(), &project.Project{
+	if err := member.CreateProject(context.Background(), projectID); err != nil {
+		t.Fatal(err)
+	}
+	if err := home.control.Directory.Create(context.Background(), &project.Project{
 		ID: projectID, Name: "Remote Project", OwnerMemberID: memberID,
 	}); err != nil {
 		t.Fatal(err)
@@ -114,12 +117,12 @@ func TestRemoteProjectPipelineAPIWritesOnlyMemberRepository(t *testing.T) {
 func TestRemoteMemberRouteGroupFailsClosedForNewPath(t *testing.T) {
 	const projectID = "project-1"
 	home := newTestPiper(t, Config{OutputDir: t.TempDir()})
-	if err := home.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: "Remote", OwnerMemberID: "member-1"}); err != nil {
+	if err := home.control.Directory.Create(context.Background(), &project.Project{ID: projectID, Name: "Remote", OwnerMemberID: "member-1"}); err != nil {
 		t.Fatal(err)
 	}
 	stub := &projectRequestStub{}
 	router := gin.New()
-	group := router.Group("/api/projects/:project_id", project.Require(home.repos.Project, nil, security.ProjectRoleViewer))
+	group := router.Group("/api/projects/:project_id", project.Require(home.control.Directory, nil, security.ProjectRoleViewer))
 	memberRoutes := group.Group("", relayRemoteProject(stub, func(id string) project.ProjectRef {
 		return project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: id}
 	}))
@@ -139,6 +142,9 @@ func TestRemoteMemberRouteGroupFailsClosedForNewPath(t *testing.T) {
 
 func TestMemberProjectRouterRechecksDelegatedMutationRole(t *testing.T) {
 	member := newTestPiper(t, Config{OutputDir: t.TempDir()})
+	if err := member.CreateProject(context.Background(), "project-1"); err != nil {
+		t.Fatal(err)
+	}
 	client := NewLocalMemberClient(member)
 	response, err := client.DoProjectRequest(context.Background(),
 		memberclient.AuthContext{ActorID: "viewer-1", Role: security.ProjectRoleViewer},
@@ -192,7 +198,7 @@ func (s *comboProjectClient) ServeProjectHTTP(_ context.Context, _ memberclient.
 func TestRemoteUploadRoutesUseProjectHTTPStream(t *testing.T) {
 	const projectID = "project-1"
 	home := newTestPiper(t, Config{OutputDir: t.TempDir()})
-	if err := home.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: "Remote", OwnerMemberID: "member-1"}); err != nil {
+	if err := home.control.Directory.Create(context.Background(), &project.Project{ID: projectID, Name: "Remote", OwnerMemberID: "member-1"}); err != nil {
 		t.Fatal(err)
 	}
 	combo := &comboProjectClient{}
@@ -262,7 +268,7 @@ func TestRemoteUploadRoutesUseProjectHTTPStream(t *testing.T) {
 
 func TestRemoteBrowserProxyUsesProjectHTTPStream(t *testing.T) {
 	home := newTestPiper(t, Config{OutputDir: t.TempDir()})
-	if err := home.repos.Project.Create(context.Background(), &project.Project{ID: "project-1", Name: "Remote", OwnerMemberID: "member-1"}); err != nil {
+	if err := home.control.Directory.Create(context.Background(), &project.Project{ID: "project-1", Name: "Remote", OwnerMemberID: "member-1"}); err != nil {
 		t.Fatal(err)
 	}
 	stream := &streamProjectStub{}

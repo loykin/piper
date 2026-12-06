@@ -145,6 +145,13 @@ func (c *RoutingClient) StatsCapabilities(ctx context.Context, auth AuthContext,
 	}
 	return m.StatsCapabilities(ctx, auth, ref)
 }
+func (c *RoutingClient) CreateProject(ctx context.Context, auth AuthContext, ref project.ProjectRef) error {
+	m, err := c.resolve(ref)
+	if err != nil {
+		return err
+	}
+	return m.CreateProject(ctx, auth, ref)
+}
 func (c *RoutingClient) DeleteProject(ctx context.Context, auth AuthContext, ref project.ProjectRef) error {
 	m, err := c.resolve(ref)
 	if err != nil {

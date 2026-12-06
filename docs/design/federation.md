@@ -47,7 +47,7 @@ Local Member and no `home.tunnel_addr`.
 
 | Owned by the Home | Owned by the Member that owns the project |
 |---|---|
-| Users, sessions, login history; project directory (`projects`, incl. `owner_member_id`), membership and roles; system credentials; federation tables `federation_members`, `federation_audit_events` | Runs, steps, schedules, templates and snapshots, notebooks, services, viewers, alert rules, project credentials, MLflow links, logs and metrics, artifacts in its own store; `project_mutations` (idempotency records for relayed writes) |
+| Control database (`server.db.control`): users, sessions, login history; project directory (`project_directory`, incl. `owner_member_id`), membership and roles (`project_members` → `project_directory`); system credentials; federation tables `federation_members`, `federation_audit_events` | Execution database (`server.db.execution`): its own `projects` rows (`id`, `created_at`); runs, steps, schedules, templates and snapshots, notebooks, services, viewers, alert rules, project credentials, MLflow links, logs and metrics, artifacts in its own store; `project_mutations` (idempotency records for relayed writes) |
 
 A Member executes a project's workloads on its own runtime against its own
 database and store. The Home never reads a Member's repositories; it calls
@@ -58,13 +58,20 @@ the Member through `memberclient.Client` or `projectclient.Client`.
 - A project has the same ID on the Home and on its owning Member.
   `project.ProjectRef{HomeID, MemberID, ProjectID}` (`pkg/project/ref.go`)
   identifies it globally.
-- The Home's `projects.owner_member_id` (default `member-local`) names the
-  owner. It is chosen once, in `POST /projects` (`owner_member_id`;
+- The Home's `project_directory.owner_member_id` (default `member-local`)
+  names the owner. It is chosen once, in `POST /projects` (`owner_member_id`;
   `federation.Service.CreateProject`), and never changes. Moving a project
   is delete plus create, with an explicit copy of what should move
   ([ADR 0007](../decisions/0007-projects-isolate-workload-data.md)).
-- The Member creates its own `projects` row on the first relayed request
-  for that project (`ensureExecutionProject`, `internal/app/memberclient_local.go`).
+- **Project create.** The Home's `BeforeCreate` hook calls
+  `memberclient.Client.CreateProject` on the owner
+  (`membertunnel.MethodCreateProject` for a remote one) before it writes
+  the directory entry. The owner creates its own `projects` row
+  (idempotent; an existing row keeps its `created_at`). An unreachable
+  owner answers 503 and nothing is written on the Home. A relayed request
+  or run RPC for a project the Member has no row for answers 404
+  (`requireExecutionProject`, `internal/app/memberclient_local.go`); the
+  Member never creates a row on its own.
 - **Project delete.** The owner deletes everything it owns, including its
   own `projects` row; the Home deletes its directory entry. The Home's
   `BeforeDelete` hook calls only `memberclient.Client.DeleteProject` for the
@@ -72,9 +79,9 @@ the Member through `memberclient.Client` or `projectclient.Client`.
   `App.DeleteProject` there: stop live workloads, purge statistics, delete
   the `projects/<p>/` prefix and local directories, delete the row (its
   cascade removes the project-owned rows). An unreachable Member answers 503
-  and the Home keeps its row. Then the Home deletes its row, a no-op for a
-  `member-local` project whose owner already deleted it in the shared
-  database ([deletion](../playbooks/backend/deletion.md#project-delete)).
+  and the Home keeps its directory entry. Then the Home deletes its
+  directory entry, a row of another table in another database
+  ([deletion](../playbooks/backend/deletion.md#project-delete)).
 - **One storage namespace per installation.** Each installation has its
   own `storage:` block ([ADR 0005](../decisions/0005-storage-configured-in-one-place.md)).
   A project's objects live only in its owning installation's store; no two
@@ -121,8 +128,9 @@ or `memberclient.Client` (`internal/app/memberclient_local.go`).
 | Run domain: runs, experiments, steps, logs, metrics, artifact list and download (`pkg/pipeline/run`) | Typed RPC, `memberclient.Client` ([contract-member-rpc](../architecture/components.md#contract-member-rpc)) | Artifact download is served as serial 512 KiB range requests over the buffered relay (`remote.go`) | `SubmitRun` carries an idempotency key and is retried for 6 s across reconnects (`memberclient/routing.go`). `SubmitSweep` and other calls are not retried |
 | Member project API: schedules, project credentials, alerting, serving, notebooks, notebook executions, MCP, viewers, MLflow, templates | Buffered relay, `relayRemoteProject` → `DoProjectRequest` ([contract-member-project-relay](../architecture/components.md#contract-member-project-relay)) | Request body ≤ 1 MiB | Non-GET requests get an `Idempotency-Key`; the Member records it in `project_mutations`. Same key with a different body → 409; same key in progress → 409; completed → the stored response |
 | Uploads (`/uploads…`), notebook / serving / viewer browser proxies | Streaming relay, `relayRemoteProjectHTTP` → `ServeProjectHTTP` | Upload ≤ 4 GiB; 32 KiB data frames | None; a broken stream fails the request |
+| Project create (`POST /api/projects`) | Typed RPC `CreateProject` to the owner, then the Home writes its directory entry | — | Not retried; an unreachable Member → 503 and nothing is written. The call is idempotent, so a repeated create adopts the Member's row |
 | Project delete (`DELETE /api/projects/:id`) | Typed RPC `DeleteProject` to the owner ([contract-member-rpc](../architecture/components.md#contract-member-rpc)), then the Home deletes its directory row | — | Not retried; an unreachable Member → 503 and the delete aborts, so it can be repeated |
-| Home only: project create/list/get, membership, auth and users, `/api/system/*` (system credentials, `federation/members`, `federation/audit-events`), `/events` | not relayed | — | — |
+| Home only: project list/get, membership, auth and users, `/api/system/*` (system credentials, `federation/members`, `federation/audit-events`), `/events` | not relayed | — | — |
 | Workload routes `/store`, `/metrics`, `/health` (`App.WorkloadHandler`) | Not relayed: every execution plane serves its own on its workload listener (`runtime.workload_addr`, `server.tls`), the Home process's Local Member and a remote Member alike. The Home's control listener (`server.http_addr`) has no `/store`; it serves its own `/health` and a process-only `/metrics` | `/store` body ≤ 4 GiB | None |
 
 **Fail-closed rule.** Every route registered by the Member-owned
@@ -242,9 +250,11 @@ Today: signing (`internal/memberclient/auth_test.go`,
 (`dispatch_test.go`), loopback gRPC (`tunnel_test.go`), relay stubs
 (`internal/app/project_relay_test.go`), and a two-app baremetal end-to-end
 test (`internal/app/membertunnel_e2e_test.go`, build tag `e2e`), which also
+creates projects through `POST /api/projects` (the Member row exists
+before the first request, which is `POST /runs`, with no manual seeding),
 deletes a project owned by the remote Member and checks its rows, its
-`projects` row and its `projects/<p>/` objects are gone, and that an
-unreachable owner answers 503.
+`projects` row, the Home's directory entry and its `projects/<p>/` objects
+are gone, and that an unreachable owner answers 503 on create and delete.
 
 Not covered today: the member binary, docker/k8s Members, real storage,
 notebooks / serving / MCP / SSE over the tunnel, `/events` for remote

@@ -116,6 +116,9 @@ const DefaultWorkloadAddr = ":8081"
 // users can call this directly or mount Handler and WorkloadHandler on their
 // own servers.
 func (p *App) Serve(ctx context.Context, opt ServeOption) error {
+	if p.control == nil {
+		return fmt.Errorf("serve: an execution-only App has no control plane; use ServeWorkload")
+	}
 	handler := p.newRouterWithFederation(opt.Extra, opt.Member, opt.ProjectMember, opt.ProjectRef, opt.ProjectOwner, opt.HomeID)
 
 	// Apply middleware chain (Config.Hooks.Middleware)
@@ -269,18 +272,27 @@ func (p *App) newRouterWithFederation(extra http.Handler, member memberclient.Cl
 
 	// Project management — logged-in users can list; create/delete is system-admin.
 	var projectCreator project.Creator
-	if homeID != "" && p.repos.Federation != nil {
+	if homeID != "" {
 		projectCreator = func(ctx context.Context, value *project.Project, actorID string) error {
 			return p.federationSvc.CreateProject(ctx, homeID, value, actorID)
 		}
 	}
-	projectHandler := project.NewHandlerWithDirectory(p.repos.Project, p.cfg.Auth.Authorizer, projectOwner, projectCreator)
+	projectHandler := project.NewHandlerWithDirectory(p.control.Directory, p.cfg.Auth.Authorizer, projectOwner, projectCreator)
+	projectHandler.WithBeforeCreate(func(ctx context.Context, value *project.Project) error {
+		// The owner creates its own projects row before the directory entry
+		// is written (memberclient.Client.CreateProject). An unreachable
+		// owner fails the call, so the create answers 503 and nothing is
+		// written on the Home.
+		ref := projectRef(value.ID)
+		ref.MemberID = value.OwnerMemberID
+		return member.CreateProject(ctx, memberclient.AuthContext{Role: security.ProjectRoleAdmin, IssuedAt: time.Now()}, ref)
+	})
 	projectHandler.WithBeforeDelete(func(ctx context.Context, value *project.Project) error {
 		// The owner deletes everything it owns, including its own projects
 		// row (memberclient.Client.DeleteProject); the handler then deletes
-		// the Home's directory row, a no-op when the Local Member already
-		// deleted the same row in the shared database. An unreachable
-		// Member fails the call, so the delete aborts with 503.
+		// the Home's directory entry, a row of another table in another
+		// database. An unreachable Member fails the call, so the delete
+		// aborts with 503.
 		ref := projectRef(value.ID)
 		if value.OwnerMemberID != "" {
 			ref.MemberID = value.OwnerMemberID
@@ -288,10 +300,10 @@ func (p *App) newRouterWithFederation(extra http.Handler, member memberclient.Cl
 		return member.DeleteProject(ctx, memberclient.AuthContext{Role: security.ProjectRoleAdmin, IssuedAt: time.Now()}, ref)
 	})
 	projectHandler.RegisterRoutes(userAPI)
-	if homeID != "" && p.repos.Federation != nil {
-		federation.NewHandler(p.repos.Federation, homeID, p.cfg.Auth.Authorizer).RegisterRoutes(userAPI.Group("/system"))
+	if homeID != "" {
+		federation.NewHandler(p.control.Federation, homeID, p.cfg.Auth.Authorizer).RegisterRoutes(userAPI.Group("/system"))
 	}
-	projectAPI := userAPI.Group("/projects/:project_id", project.Require(p.repos.Project, p.cfg.Auth.Authorizer, security.ProjectRoleViewer))
+	projectAPI := userAPI.Group("/projects/:project_id", project.Require(p.control.Directory, p.cfg.Auth.Authorizer, security.ProjectRoleViewer))
 	// System-scoped credentials (e.g. the artifact-storage s3 credential).
 	credential.NewHandler(p.credentials).RegisterRoutes(userAPI.Group("/system", p.requireSystemAdmin(), project.SystemContext()))
 
@@ -346,7 +358,7 @@ func (p *App) newRouterWithFederation(extra http.Handler, member memberclient.Cl
 		resp, err := member.SubmitSweep(ctx, auth, ref, memberclient.SubmitSweepRequest{TemplateVersionID: templateVersionID, Experiment: experiment, Runs: runs})
 		return resp.RunIDs, err
 	})
-	proxyAPI := r.Group("/projects/:project_id", p.authenticateUser(), project.Require(p.repos.Project, p.cfg.Auth.Authorizer, security.ProjectRoleViewer), relayRemoteProjectHTTP(projectMember, projectRef))
+	proxyAPI := r.Group("/projects/:project_id", p.authenticateUser(), project.Require(p.control.Directory, p.cfg.Auth.Authorizer, security.ProjectRoleViewer), relayRemoteProjectHTTP(projectMember, projectRef))
 	memberHandlers.serving.RegisterProxyRoutes(proxyAPI)
 	memberHandlers.notebook.RegisterProxyRoutes(proxyAPI)
 	memberHandlers.viewer.RegisterProxyRoutes(proxyAPI)
@@ -522,10 +534,14 @@ func relayRemoteProject(client projectclient.Client, resolveRef func(string) pro
 // Handler returns the control-plane HTTP handler (UI, /api, project proxies)
 // for mounting on a caller-owned http.Server (e.g. inside a larger
 // application). It serves no workload route; mount WorkloadHandler on the
-// address runtime.workload_url points at.
+// address runtime.workload_url points at. An execution-only App has no
+// control plane, so its Handler answers 404 for every path.
 //
 //	mux.Handle("/piper/", http.StripPrefix("/piper", p.Handler(nil)))
 func (p *App) Handler(extra http.Handler) http.Handler {
+	if p.control == nil {
+		return http.NotFoundHandler()
+	}
 	return p.newRouter(extra)
 }
 

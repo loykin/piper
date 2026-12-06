@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/loykin/piper/pkg/notebook"
-	"github.com/loykin/piper/pkg/project"
 )
 
 // TestNotebookBaremetalDirectRuntimeLifecycle proves the
@@ -43,7 +42,7 @@ func TestNotebookBaremetalDirectRuntimeLifecycle(t *testing.T) {
 			PortRange:     "19100-19110",
 		},
 	})
-	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := p.seedProject(context.Background(), projectID); err != nil {
 		t.Fatalf("create project: %v", err)
 	}
 

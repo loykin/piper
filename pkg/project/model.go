@@ -13,6 +13,7 @@ const SystemID = "system"
 // create or delete through the API.
 func Reserved(id string) bool { return id == SystemID }
 
+// Project is a control-plane directory entry (project_directory).
 type Project struct {
 	ID            string    `json:"id"              db:"id"`
 	Name          string    `json:"name"            db:"name"`
@@ -20,4 +21,11 @@ type Project struct {
 	OwnerMemberID string    `json:"owner_member_id" db:"owner_member_id"`
 	CreatedAt     time.Time `json:"created_at"      db:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"      db:"updated_at"`
+}
+
+// ExecutionProject is an execution plane's own row for a project. Name,
+// description and owner live only in the directory (Project).
+type ExecutionProject struct {
+	ID        string    `json:"id"         db:"id"`
+	CreatedAt time.Time `json:"created_at" db:"created_at"`
 }

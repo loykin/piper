@@ -14,7 +14,6 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/loykin/piper/pkg/notebook"
-	"github.com/loykin/piper/pkg/project"
 )
 
 // TestNotebookK8sDirectRuntimeLifecycle proves the Notebook K8s
@@ -39,7 +38,7 @@ func TestNotebookK8sDirectRuntimeLifecycle(t *testing.T) {
 			K8s:         K8sRuntimeConfig{Client: client, Namespaces: []string{namespace}},
 		},
 	})
-	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := p.seedProject(context.Background(), projectID); err != nil {
 		t.Fatalf("create project: %v", err)
 	}
 

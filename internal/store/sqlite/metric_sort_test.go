@@ -7,7 +7,6 @@ import (
 
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/statsstore"
 )
 
@@ -44,13 +43,13 @@ func seedMetric(t *testing.T, ms statsstore.MetricBackend, projectID, runID, ste
 }
 
 func TestList_MetricSort_Desc(t *testing.T) {
-	repos, err := store.Open(":memory:")
+	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { _ = repos.Close() })
 	const projectID = "project-a"
-	if err := repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := repos.Project.Create(context.Background(), projectID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -82,13 +81,13 @@ func TestList_MetricSort_Desc(t *testing.T) {
 }
 
 func TestList_MetricSort_Asc(t *testing.T) {
-	repos, err := store.Open(":memory:")
+	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { _ = repos.Close() })
 	const projectID = "project-a"
-	if err := repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := repos.Project.Create(context.Background(), projectID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -116,13 +115,13 @@ func TestList_MetricSort_Asc(t *testing.T) {
 
 func TestList_MetricSort_NullsLast(t *testing.T) {
 	// run-c has no metric — should appear last even in desc order
-	repos, err := store.Open(":memory:")
+	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { _ = repos.Close() })
 	const projectID = "project-a"
-	if err := repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := repos.Project.Create(context.Background(), projectID); err != nil {
 		t.Fatal(err)
 	}
 

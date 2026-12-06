@@ -86,8 +86,9 @@ type servingBundle struct {
 // the HTTP API. The root package's piper.Piper is the public facade over it.
 type App struct {
 	cfg                Config
-	ctx                context.Context // cancelled on Close; passed to background goroutines and hooks
-	repos              *storemod.Repos
+	ctx                context.Context          // cancelled on Close; passed to background goroutines and hooks
+	control            *storemod.ControlRepos   // control plane only; nil when ExecutionOnly
+	repos              *storemod.ExecutionRepos // execution plane
 	stats              *statsstore.Store
 	queue              *queue.Queue
 	serving            servingBundle
@@ -168,20 +169,34 @@ func New(cfg Config) (*App, error) {
 		return nil, fmt.Errorf("create output dir: %w", err)
 	}
 
-	repos, err := openStore(cfg)
+	repos, err := storemod.OpenExecution(planeDB(cfg.DB.Execution, cfg.OutputDir, "execution.db"))
 	if err != nil {
-		return nil, fmt.Errorf("open store: %w", err)
+		return nil, fmt.Errorf("open execution store: %w", err)
 	}
+	var control *storemod.ControlRepos
+	if !cfg.ExecutionOnly {
+		control, err = storemod.OpenControl(planeDB(cfg.DB.Control, cfg.OutputDir, "control.db"))
+		if err != nil {
+			_ = repos.Close()
+			return nil, fmt.Errorf("open control store: %w", err)
+		}
+	}
+	// Every error return below closes repos itself; the control store is
+	// closed here unless New succeeds.
+	started := false
+	defer func() {
+		if !started && control != nil {
+			_ = control.Close()
+		}
+	}()
 	repos.Mlflow.SetSSRFPolicy(mlflow.SSRFPolicy{
 		AllowInsecureHTTP: cfg.Integrations.Mlflow.AllowInsecureHTTP,
 		AllowedHosts:      cfg.Integrations.Mlflow.AllowedHosts,
 		AllowedCIDRs:      cfg.Integrations.Mlflow.AllowedCIDRs,
 	})
-	if err := ensureDefaultProject(context.Background(), repos.Project); err != nil {
-		_ = repos.Close()
-		return nil, fmt.Errorf("ensure default project: %w", err)
-	}
-	if err := ensureSystemProject(context.Background(), repos.Project); err != nil {
+	// The reserved system project is an execution-plane seed: it owns
+	// system-scoped credentials and has no directory entry.
+	if err := repos.Project.Create(context.Background(), project.SystemID); err != nil {
 		_ = repos.Close()
 		return nil, fmt.Errorf("ensure system project: %w", err)
 	}
@@ -237,10 +252,10 @@ func New(cfg Config) (*App, error) {
 	}
 	if cfg.Auth.Factory != nil {
 		authConfig, err := cfg.Auth.Factory(AuthDependencies{
-			DB:            repos.DB(),
-			Driver:        repos.Driver(),
+			DB:            control.DB(),
+			Driver:        control.Driver(),
 			SecureCookies: cfg.Server.TLS.Enabled,
-			Executor:      repos.Executor(),
+			Executor:      control.Executor(),
 		})
 		if err != nil {
 			_ = stats.Close()
@@ -279,13 +294,13 @@ func New(cfg Config) (*App, error) {
 	q.SetRecoveryGracePeriod(cfg.Queue.RecoveryGrace)
 
 	p := &App{
-		cfg:           cfg,
-		ctx:           bgCtx,
-		repos:         repos,
-		stats:         stats,
-		credentials:   credentialStore,
-		federationSvc: federation.NewService(repos.Federation),
-		queue:         q,
+		cfg:         cfg,
+		ctx:         bgCtx,
+		control:     control,
+		repos:       repos,
+		stats:       stats,
+		credentials: credentialStore,
+		queue:       q,
 		serving: servingBundle{
 			manager: servingRuntime.manager,
 			proxy:   serving.NewProxy(repos.Serving),
@@ -294,6 +309,15 @@ func New(cfg Config) (*App, error) {
 		nbWorkspace:     notebookRuntime.workspace,
 		stopCtx:         stopFn,
 		events:          event.NewHub(),
+	}
+	if control != nil {
+		p.federationSvc = federation.NewService(control.Federation)
+		if err := p.ensureDefaultProject(context.Background()); err != nil {
+			stopFn()
+			_ = stats.Close()
+			_ = repos.Close()
+			return nil, fmt.Errorf("ensure default project: %w", err)
+		}
 	}
 	// Registered here (as opposed to inline in pkg/credential) so the
 	// generic credential package stays free of any specific consumer's
@@ -604,38 +628,29 @@ func New(cfg Config) (*App, error) {
 		defer p.wg.Done()
 		p.runCleanup(p.ctx)
 	}()
+	started = true
 	return p, nil
 }
 
-func ensureDefaultProject(ctx context.Context, repo project.Repository) error {
-	existing, err := repo.Get(ctx, project.DefaultID)
+// ensureDefaultProject seeds the bundled process's default project: the
+// Local Member's own row first (CreateProject, the same path POST /projects
+// takes), then the directory entry owned by member-local.
+func (p *App) ensureDefaultProject(ctx context.Context) error {
+	if err := p.CreateProject(ctx, project.DefaultID); err != nil {
+		return err
+	}
+	existing, err := p.control.Directory.Get(ctx, project.DefaultID)
 	if err != nil {
 		return err
 	}
 	if existing != nil {
 		return nil
 	}
-	return repo.Create(ctx, &project.Project{
-		ID:          project.DefaultID,
-		Name:        "Default",
-		Description: "Default project",
-	})
-}
-
-// ensureSystemProject seeds the reserved system project that owns
-// system-scoped credentials (e.g. the artifact-storage s3 credential).
-func ensureSystemProject(ctx context.Context, repo project.Repository) error {
-	existing, err := repo.Get(ctx, project.SystemID)
-	if err != nil {
-		return err
-	}
-	if existing != nil {
-		return nil
-	}
-	return repo.Create(ctx, &project.Project{
-		ID:          project.SystemID,
-		Name:        "System",
-		Description: "Reserved project for system-scoped credentials",
+	return p.control.Directory.Create(ctx, &project.Project{
+		ID:            project.DefaultID,
+		Name:          "Default",
+		Description:   "Default project",
+		OwnerMemberID: project.LocalMemberID,
 	})
 }
 
@@ -855,31 +870,21 @@ func (p *App) Close() error {
 	if closer, ok := p.backend.(interface{ Close() error }); ok {
 		_ = closer.Close()
 	}
-	return errors.Join(p.stats.Close(), p.repos.Close())
+	var controlErr error
+	if p.control != nil {
+		controlErr = p.control.Close()
+	}
+	return errors.Join(p.stats.Close(), p.repos.Close(), controlErr)
 }
 
-// openStore creates a Repos according to the Config priority rules:
-//
-//	Repos (external) > DBDriver+DBDSN > DBPath (sqlite default)
-func openStore(cfg Config) (*storemod.Repos, error) {
-	// 1. Externally-constructed Repos — caller manages migrations and lifecycle.
-	if cfg.Repos != nil {
-		return cfg.Repos, nil
+// planeDB maps a plane's database block to the store's config; an empty
+// SQLite path means the plane's default file under outputDir.
+func planeDB(cfg DatabaseConfig, outputDir, defaultFile string) storemod.DBConfig {
+	out := storemod.DBConfig{Driver: cfg.Driver, Path: cfg.Path, DSN: cfg.DSN}
+	if (out.Driver == "" || out.Driver == "sqlite") && out.Path == "" {
+		out.Path = filepath.Join(outputDir, defaultFile)
 	}
-	// 2. Explicit driver selection
-	switch cfg.DBDriver {
-	case "postgres", "postgresql":
-		if cfg.DBDSN == "" {
-			return nil, fmt.Errorf("db_dsn is required for postgres driver")
-		}
-		return storemod.OpenPostgres(cfg.DBDSN)
-	}
-	// 4. SQLite file path (default)
-	dbPath := cfg.DBPath
-	if dbPath == "" {
-		dbPath = filepath.Join(cfg.OutputDir, "piper.db")
-	}
-	return storemod.Open(dbPath)
+	return out
 }
 
 // BuiltinVars holds system-injected variables propagated to every pipeline step.
@@ -929,12 +934,10 @@ func (p *App) runWithConfiguredBackend(ctx context.Context, yamlBytes []byte, op
 	if projectID == "" {
 		projectID = project.DefaultID
 	}
-	if existing, err := p.repos.Project.Get(ctx, projectID); err != nil {
-		return nil, fmt.Errorf("run: get project: %w", err)
-	} else if existing == nil {
-		if err := p.repos.Project.Create(ctx, &project.Project{ID: projectID, Name: projectID}); err != nil {
-			return nil, fmt.Errorf("run: create project: %w", err)
-		}
+	// An embedder's Run is execution-plane API: it creates the execution
+	// row it needs and writes no directory entry.
+	if err := p.CreateProject(ctx, projectID); err != nil {
+		return nil, fmt.Errorf("run: create project: %w", err)
 	}
 	projectCtx := project.WithContext(ctx, project.Context{ID: projectID})
 	runID, err := p.runs.StartRunFromAPI(projectCtx, runlifecycle.RunRequest{YAML: string(yamlBytes), Params: opts.Params, Vars: opts.Vars})
@@ -1027,9 +1030,6 @@ func (p *App) SetBackend(b pipelinedispatch.ExecutionBackend) {
 func (p *App) Config() Config {
 	return p.cfg
 }
-
-// Repos returns the underlying store.Repos, useful for admin CLI commands.
-func (p *App) Repos() *storemod.Repos { return p.repos }
 
 // ResolveStorageURL derives the effective storage URL from the config.
 // Priority: Storage.URL > file://{output_dir}/store.

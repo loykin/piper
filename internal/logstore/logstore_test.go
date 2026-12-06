@@ -7,20 +7,19 @@ import (
 
 	"github.com/loykin/piper/internal/logstore"
 	"github.com/loykin/piper/internal/store"
-	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/statsstore"
 )
 
 func openTestStore(t *testing.T) *logstore.DB {
 	t.Helper()
-	repos, err := store.Open(":memory:")
+	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = repos.Close() })
 	// logs/run_metrics FK-reference projects(id); every test below logs
 	// against "project-a", which must exist.
-	if err := repos.Project.Create(context.Background(), &project.Project{ID: "project-a", Name: "project-a"}); err != nil {
+	if err := repos.Project.Create(context.Background(), "project-a"); err != nil {
 		t.Fatal(err)
 	}
 	return repos.Stats

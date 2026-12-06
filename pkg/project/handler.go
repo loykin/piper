@@ -21,6 +21,7 @@ type Handler struct {
 	authorizer   security.Authorizer
 	owner        OwnerResolver
 	creator      Creator
+	beforeCreate BeforeCreate
 	beforeDelete BeforeDelete
 }
 
@@ -31,6 +32,11 @@ type OwnerResolver func(projectID, requested string) (string, error)
 // Creator lets a Home persist a Project and its directory audit event in one
 // transaction. Standalone handlers use Repository.Create directly.
 type Creator func(ctx context.Context, value *Project, actorID string) error
+
+// BeforeCreate creates the project's row on its owning Member
+// (memberclient.Client.CreateProject) before the directory entry is written.
+// A failure aborts the create with 503 and nothing is written.
+type BeforeCreate func(ctx context.Context, value *Project) error
 
 // BeforeDelete performs ownership-scoped cleanup that must succeed before
 // project metadata is removed, such as purging statistics on the owning Member.
@@ -56,6 +62,11 @@ func NewHandlerWithDirectory(repo Repository, authorizer security.Authorizer, ow
 		}
 	}
 	return &Handler{repo: repo, authorizer: authorizer, owner: owner, creator: creator}
+}
+
+func (h *Handler) WithBeforeCreate(beforeCreate BeforeCreate) *Handler {
+	h.beforeCreate = beforeCreate
+	return h
 }
 
 func (h *Handler) WithBeforeDelete(beforeDelete BeforeDelete) *Handler {
@@ -183,6 +194,23 @@ func (h *Handler) create(c *gin.Context) {
 		return
 	}
 	p := &Project{ID: req.ID, Name: req.Name, Description: strings.TrimSpace(req.Description), OwnerMemberID: ownerMemberID}
+	existing, err := h.repo.Get(c.Request.Context(), p.ID)
+	if err != nil {
+		httpx.InternalError(c, err)
+		return
+	}
+	if existing != nil {
+		c.JSON(http.StatusConflict, gin.H{"error": "project already exists"})
+		return
+	}
+	// The owner creates its own row first, so the directory never lists a
+	// project its owner does not know (docs/design/control-execution-split.md §2).
+	if h.beforeCreate != nil {
+		if err := h.beforeCreate(c.Request.Context(), p); err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
+			return
+		}
+	}
 	actorID := ""
 	if identity, ok := security.IdentityFromContext(c.Request.Context()); ok && identity != nil {
 		actorID = identity.ID

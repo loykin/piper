@@ -11,8 +11,10 @@ server:
   allow_insecure_dev_key: true
   data_dir: $dir/data
   db:
-    driver: sqlite
-    path: $dir/piper.db
+    control:
+      path: $dir/control.db
+    execution:
+      path: $dir/execution.db
 runtime:
   type: baremetal
 YAML

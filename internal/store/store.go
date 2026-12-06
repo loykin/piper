@@ -32,11 +32,39 @@ import (
 	"github.com/loykin/piper/pkg/viewer"
 )
 
-// Repos holds all repository implementations for the selected driver.
-// Add new drivers by implementing each Repository interface and registering here.
-type Repos struct {
-	Project           project.Repository
-	Federation        federation.Repository
+// DBConfig selects one plane's database. Driver is "sqlite" (default) or
+// "postgres"; Path is the SQLite file and DSN the Postgres connection string.
+// The two planes' Postgres DSNs may name the same database: their table sets
+// are disjoint and each migration set has its own version table.
+type DBConfig struct {
+	Driver string
+	Path   string
+	DSN    string
+}
+
+// conn is one plane's open database: the pool and its executor.
+type conn struct {
+	// db is owned by adapter; retained for DB() and rebinding queries.
+	// Callers must not use DB() after Close.
+	db       *sqlx.DB
+	adapter  *sqlxadapter.Adapter
+	executor *dbstore.Executor[*sqlx.DB]
+	driver   string
+}
+
+// ControlRepos holds the control plane's repositories (users, sessions and
+// memberships are built by the auth factory over Executor). Only the control
+// plane receives it (docs/design/control-execution-split.md §2).
+type ControlRepos struct {
+	Directory  project.Repository
+	Federation federation.Repository
+	conn
+}
+
+// ExecutionRepos holds the execution plane's repositories. Only the
+// execution plane receives it.
+type ExecutionRepos struct {
+	Project           project.ExecutionRepository
 	Run               run.Repository
 	Submission        run.SubmissionRepository
 	ProjectMutation   projectclient.MutationRepository
@@ -56,31 +84,123 @@ type Repos struct {
 	// Stats is the built-in database backend for logs and metrics
 	// (pkg/statsstore). The App opens the statsstore.Store over it.
 	Stats *logstore.DB
-
-	// db is owned by pool; retained here for DB() and deleteRunQueries rebind.
-	// Callers must not use DB() after Close.
-	db       *sqlx.DB
-	adapter  *sqlxadapter.Adapter
-	executor *dbstore.Executor[*sqlx.DB]
-	driver   string
+	conn
 }
 
-// Open opens a SQLite file and returns Repos with all repositories wired.
-func Open(path string) (*Repos, error) {
-	db, pool, executor, err := openDBStore("sqlite", path+"?_journal=WAL&_timeout=5000&_foreign_keys=on", sqlitePoolConfig())
+// OpenControl opens and migrates the control plane's database.
+func OpenControl(cfg DBConfig) (*ControlRepos, error) {
+	c, err := openPlane(cfg, PlaneControl)
 	if err != nil {
-		return nil, fmt.Errorf("open sqlite: %w", err)
+		return nil, err
 	}
-	return newReposFromDBStore(db, "sqlite", pool, executor)
+	if c.driver == "postgres" {
+		return &ControlRepos{
+			Directory:  postgres.NewDirectoryRepo(c.executor, PrimarySource),
+			Federation: postgres.NewFederationRepo(c.executor, PrimarySource),
+			conn:       c,
+		}, nil
+	}
+	return &ControlRepos{
+		Directory:  sqlite.NewDirectoryRepo(c.executor, PrimarySource),
+		Federation: sqlite.NewFederationRepo(c.executor, PrimarySource),
+		conn:       c,
+	}, nil
 }
 
-// OpenPostgres opens a PostgreSQL connection and returns Repos with all repositories wired.
-func OpenPostgres(dsn string) (*Repos, error) {
-	db, pool, executor, err := openDBStore("postgres", dsn, postgresPoolConfig())
+// OpenExecution opens and migrates the execution plane's database.
+func OpenExecution(cfg DBConfig) (*ExecutionRepos, error) {
+	c, err := openPlane(cfg, PlaneExecution)
 	if err != nil {
-		return nil, fmt.Errorf("open postgres: %w", err)
+		return nil, err
 	}
-	return newReposFromDBStore(db, "postgres", pool, executor)
+	exec := c.executor
+	if c.driver == "postgres" {
+		return &ExecutionRepos{
+			Project:           postgres.NewProjectRepo(exec, PrimarySource),
+			Run:               postgres.NewRunRepo(exec, PrimarySource),
+			Submission:        postgres.NewSubmissionRepo(exec, PrimarySource),
+			ProjectMutation:   postgres.NewProjectMutationRepo(exec, PrimarySource),
+			Step:              postgres.NewStepRepo(exec, PrimarySource),
+			Schedule:          postgres.NewScheduleRepo(exec, PrimarySource),
+			AlertRule:         postgres.NewAlertRuleRepo(exec, PrimarySource),
+			Credential:        postgres.NewCredentialRepo(exec, PrimarySource),
+			Serving:           postgres.NewServingRepo(exec, PrimarySource),
+			Notebook:          postgres.NewNotebookRepo(exec, PrimarySource),
+			NotebookVolume:    postgres.NewNotebookVolumeRepo(exec, PrimarySource),
+			NotebookExecution: postgres.NewNotebookExecutionRepo(exec, PrimarySource),
+			PipelineTemplate:  postgres.NewPipelineRepo(exec, PrimarySource),
+			Upload:            postgres.NewUploadRepo(exec, PrimarySource),
+			Mlflow:            postgres.NewMlflowRepo(exec, PrimarySource, mlflow.DefaultSSRFPolicy()),
+			Outbox:            postgres.NewOutboxRepo(exec, PrimarySource),
+			Viewer:            postgres.NewViewerRepo(exec, PrimarySource),
+			Stats:             logstore.New(exec, PrimarySource),
+			conn:              c,
+		}, nil
+	}
+	return &ExecutionRepos{
+		Project:           sqlite.NewProjectRepo(exec, PrimarySource),
+		Run:               sqlite.NewRunRepo(exec, PrimarySource),
+		Submission:        sqlite.NewSubmissionRepo(exec, PrimarySource),
+		ProjectMutation:   sqlite.NewProjectMutationRepo(exec, PrimarySource),
+		Step:              sqlite.NewStepRepo(exec, PrimarySource),
+		Schedule:          sqlite.NewScheduleRepo(exec, PrimarySource),
+		AlertRule:         sqlite.NewAlertRuleRepo(exec, PrimarySource),
+		Credential:        sqlite.NewCredentialRepo(exec, PrimarySource),
+		Serving:           sqlite.NewServingRepo(exec, PrimarySource),
+		Notebook:          sqlite.NewNotebookRepo(exec, PrimarySource),
+		NotebookVolume:    sqlite.NewNotebookVolumeRepo(exec, PrimarySource),
+		NotebookExecution: sqlite.NewNotebookExecutionRepo(exec, PrimarySource),
+		PipelineTemplate:  sqlite.NewPipelineRepo(exec, PrimarySource),
+		Upload:            sqlite.NewUploadRepo(exec, PrimarySource),
+		Mlflow:            sqlite.NewMlflowRepo(exec, PrimarySource, mlflow.DefaultSSRFPolicy()),
+		Outbox:            sqlite.NewOutboxRepo(exec, PrimarySource),
+		Viewer:            sqlite.NewViewerRepo(exec, PrimarySource),
+		Stats:             logstore.New(exec, PrimarySource),
+		conn:              c,
+	}, nil
+}
+
+// openPlane opens cfg's database and runs the plane's migrations.
+func openPlane(cfg DBConfig, plane Plane) (conn, error) {
+	driver := normalizeDriver(cfg.Driver)
+	var dsn string
+	var pool dbstore.PoolConfig
+	switch driver {
+	case "sqlite":
+		if cfg.Path == "" {
+			return conn{}, fmt.Errorf("%s database: sqlite path is required", plane)
+		}
+		dsn, pool = cfg.Path+"?_journal=WAL&_timeout=5000&_foreign_keys=on", sqlitePoolConfig()
+	case "postgres":
+		if cfg.DSN == "" {
+			return conn{}, fmt.Errorf("%s database: postgres dsn is required", plane)
+		}
+		dsn, pool = cfg.DSN, postgresPoolConfig()
+	default:
+		return conn{}, fmt.Errorf("%s database: unsupported db driver: %s", plane, cfg.Driver)
+	}
+	db, adapter, executor, err := openDBStore(driver, dsn, pool)
+	if err != nil {
+		return conn{}, fmt.Errorf("open %s database (%s): %w", plane, driver, err)
+	}
+	if err := Migrate(context.Background(), db, driver, plane); err != nil {
+		adapter.Close()
+		return conn{}, err
+	}
+	return conn{db: db, adapter: adapter, executor: executor, driver: driver}, nil
+}
+
+// normalizeDriver maps the accepted driver spellings to "sqlite" or
+// "postgres"; anything else is returned unchanged (and rejected).
+func normalizeDriver(driver string) string {
+	switch driver {
+	case "", "sqlite", "sqlite3":
+		return "sqlite"
+	case "postgres", "postgresql":
+		return "postgres"
+	default:
+		return driver
+	}
 }
 
 // PrimarySource is the datasource name registered in the pool.
@@ -150,87 +270,8 @@ func applySQLitePoolConfig(db *sqlx.DB, cfg dbstore.PoolConfig) {
 	db.SetConnMaxLifetime(cfg.MaxLifetime)
 }
 
-func newReposFromDBStore(db *sqlx.DB, driver string, adapter *sqlxadapter.Adapter, executor *dbstore.Executor[*sqlx.DB]) (*Repos, error) {
-	if !supportedDriver(driver) {
-		adapter.Close()
-		return nil, fmt.Errorf("unsupported db driver: %s", driver)
-	}
-	if err := migrate(context.Background(), db, driver); err != nil {
-		adapter.Close()
-		return nil, fmt.Errorf("migrate: %w", err)
-	}
-	return buildRepos(db, driver, adapter, executor), nil
-}
-
-func supportedDriver(driver string) bool {
-	switch driver {
-	case "sqlite", "sqlite3", "", "postgres", "postgresql":
-		return true
-	default:
-		return false
-	}
-}
-
-func buildRepos(db *sqlx.DB, driver string, adapter *sqlxadapter.Adapter, executor *dbstore.Executor[*sqlx.DB]) *Repos {
-	switch driver {
-	case "sqlite", "sqlite3", "":
-		return &Repos{
-			Project:           sqlite.NewProjectRepo(executor, PrimarySource),
-			Federation:        sqlite.NewFederationRepo(executor, PrimarySource),
-			Run:               sqlite.NewRunRepo(executor, PrimarySource),
-			Submission:        sqlite.NewSubmissionRepo(executor, PrimarySource),
-			ProjectMutation:   sqlite.NewProjectMutationRepo(executor, PrimarySource),
-			Step:              sqlite.NewStepRepo(executor, PrimarySource),
-			Schedule:          sqlite.NewScheduleRepo(executor, PrimarySource),
-			AlertRule:         sqlite.NewAlertRuleRepo(executor, PrimarySource),
-			Credential:        sqlite.NewCredentialRepo(executor, PrimarySource),
-			Serving:           sqlite.NewServingRepo(executor, PrimarySource),
-			Notebook:          sqlite.NewNotebookRepo(executor, PrimarySource),
-			NotebookVolume:    sqlite.NewNotebookVolumeRepo(executor, PrimarySource),
-			NotebookExecution: sqlite.NewNotebookExecutionRepo(executor, PrimarySource),
-			PipelineTemplate:  sqlite.NewPipelineRepo(executor, PrimarySource),
-			Upload:            sqlite.NewUploadRepo(executor, PrimarySource),
-			Mlflow:            sqlite.NewMlflowRepo(executor, PrimarySource, mlflow.DefaultSSRFPolicy()),
-			Outbox:            sqlite.NewOutboxRepo(executor, PrimarySource),
-			Viewer:            sqlite.NewViewerRepo(executor, PrimarySource),
-			Stats:             logstore.New(executor, PrimarySource),
-			db:                db,
-			adapter:           adapter,
-			executor:          executor,
-			driver:            driver,
-		}
-	case "postgres", "postgresql":
-		return &Repos{
-			Project:           postgres.NewProjectRepo(executor, PrimarySource),
-			Federation:        postgres.NewFederationRepo(executor, PrimarySource),
-			Run:               postgres.NewRunRepo(executor, PrimarySource),
-			Submission:        postgres.NewSubmissionRepo(executor, PrimarySource),
-			ProjectMutation:   postgres.NewProjectMutationRepo(executor, PrimarySource),
-			Step:              postgres.NewStepRepo(executor, PrimarySource),
-			Schedule:          postgres.NewScheduleRepo(executor, PrimarySource),
-			AlertRule:         postgres.NewAlertRuleRepo(executor, PrimarySource),
-			Credential:        postgres.NewCredentialRepo(executor, PrimarySource),
-			Serving:           postgres.NewServingRepo(executor, PrimarySource),
-			Notebook:          postgres.NewNotebookRepo(executor, PrimarySource),
-			NotebookVolume:    postgres.NewNotebookVolumeRepo(executor, PrimarySource),
-			NotebookExecution: postgres.NewNotebookExecutionRepo(executor, PrimarySource),
-			PipelineTemplate:  postgres.NewPipelineRepo(executor, PrimarySource),
-			Upload:            postgres.NewUploadRepo(executor, PrimarySource),
-			Mlflow:            postgres.NewMlflowRepo(executor, PrimarySource, mlflow.DefaultSSRFPolicy()),
-			Outbox:            postgres.NewOutboxRepo(executor, PrimarySource),
-			Viewer:            postgres.NewViewerRepo(executor, PrimarySource),
-			Stats:             logstore.New(executor, PrimarySource),
-			db:                db,
-			adapter:           adapter,
-			executor:          executor,
-			driver:            driver,
-		}
-	}
-	return &Repos{db: db, adapter: adapter, executor: executor, driver: driver}
-}
-
 // Close closes the underlying pool.
-func (r *Repos) Close() error {
+func (r conn) Close() error {
 	if r.adapter != nil {
 		r.adapter.Close()
 		return nil
@@ -238,9 +279,9 @@ func (r *Repos) Close() error {
 	return nil
 }
 
-// DB returns the underlying *sql.DB. Retained for external auth factory integrations.
-// Must not be used after Close.
-func (r *Repos) DB() *sql.DB {
+// DB returns the underlying *sql.DB (the auth factory builds its repositories
+// over the control plane's). Must not be used after Close.
+func (r conn) DB() *sql.DB {
 	if r.db == nil {
 		return nil
 	}
@@ -249,25 +290,16 @@ func (r *Repos) DB() *sql.DB {
 
 // Executor returns the dbstore Executor for constructing additional repositories
 // (e.g. auth repos) that share the same pool and throttle policy.
-func (r *Repos) Executor() *dbstore.Executor[*sqlx.DB] {
+func (r conn) Executor() *dbstore.Executor[*sqlx.DB] {
 	return r.executor
 }
 
-// Driver returns the normalized database driver used by these repositories.
-func (r *Repos) Driver() string {
-	switch r.driver {
-	case "", "sqlite3":
-		return "sqlite"
-	case "postgresql":
-		return "postgres"
-	default:
-		return r.driver
-	}
-}
+// Driver returns the normalized database driver: "sqlite" or "postgres".
+func (r conn) Driver() string { return r.driver }
 
 // DeleteRun removes a run and all its steps atomically. Logs and metrics have
 // their own retention lifecycle and deliberately survive run deletion.
-func (r *Repos) DeleteRun(ctx context.Context, projectID, id string) error {
+func (r *ExecutionRepos) DeleteRun(ctx context.Context, projectID, id string) error {
 	return sqlxadapter.RunTx(r.executor, ctx, PrimarySource, func(ctx context.Context, tx *sqlx.Tx) error {
 		for _, q := range deleteRunQueries(r.db) {
 			if _, err := tx.ExecContext(ctx, q, projectID, id); err != nil {
@@ -279,7 +311,7 @@ func (r *Repos) DeleteRun(ctx context.Context, projectID, id string) error {
 }
 
 // DeleteRuns removes multiple runs and their steps atomically. Stats survive.
-func (r *Repos) DeleteRuns(ctx context.Context, projectID string, ids []string) error {
+func (r *ExecutionRepos) DeleteRuns(ctx context.Context, projectID string, ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}

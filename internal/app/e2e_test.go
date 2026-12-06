@@ -54,7 +54,6 @@ func newE2EServer(t *testing.T) (*App, *testutil.Server) {
 
 	p, err := New(Config{
 		OutputDir: t.TempDir(),
-		DBPath:    filepath.Join(t.TempDir(), "piper.db"),
 		Auth:      AuthConfig{Trusted: true},
 		Server:    ServerConfig{AllowInsecureDevKey: true},
 		Runtime:   e2eBaremetalRuntime(t),
@@ -568,7 +567,6 @@ func newE2EServerWithDir(t *testing.T, outputDir string) (*App, *testutil.Server
 
 	p, err := New(Config{
 		OutputDir: outputDir,
-		DBPath:    filepath.Join(t.TempDir(), "piper.db"),
 		Auth:      AuthConfig{Trusted: true},
 		Server:    ServerConfig{AllowInsecureDevKey: true},
 		Runtime:   e2eBaremetalRuntime(t),
@@ -587,7 +585,6 @@ func newE2EServerWithDirAndStorage(t *testing.T, outputDir, storageURL string) (
 
 	p, err := New(Config{
 		OutputDir: outputDir,
-		DBPath:    filepath.Join(t.TempDir(), "piper.db"),
 		Auth:      AuthConfig{Trusted: true},
 		Storage:   StorageConfig{URL: storageURL},
 		Server:    ServerConfig{AllowInsecureDevKey: true},

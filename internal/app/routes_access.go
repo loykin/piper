@@ -42,7 +42,7 @@ func (p *App) registerAuthRoutes(r *gin.Engine, userAPI *gin.RouterGroup) {
 	if members := p.cfg.Auth.ProjectMemberManager; members != nil {
 		project.NewMemberHandler(members, p.cfg.Auth.UserDirectory).RegisterRoutes(userAPI.Group(
 			"/projects/:project_id",
-			project.Require(p.repos.Project, p.cfg.Auth.Authorizer, security.ProjectRoleViewer),
+			project.Require(p.control.Directory, p.cfg.Auth.Authorizer, security.ProjectRoleViewer),
 		))
 	}
 }
@@ -55,7 +55,7 @@ func (p *App) registerAdminRoutes(userAPI *gin.RouterGroup) *gin.RouterGroup {
 	// GET /storage/settings is a read-only diagnostic: the artifact storage
 	// backend (bucket/endpoint/region/which-backend) is deploy-time-only
 	// configuration, the same class of setting as runtime.type or
-	// server.db.driver — see storage_admin.go's StorageSettingsView doc
+	// the server.db driver — see storage_admin.go's StorageSettingsView doc
 	// comment for the full rationale. There is deliberately no PUT here
 	// anymore; changing the backend requires editing the server config's storage: block
 	// on disk and restarting the server.

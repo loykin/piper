@@ -16,8 +16,9 @@ reach for it just because a resource "feels like" it should be recoverable.
 When a resource's data must survive the deletion of something else it
 normally belongs to, the established fix is to **drop the FK and treat the
 parent id as a plain tag**, not add a `deleted_at` flag:
-`internal/store/migrations/sqlite/00047_history_drop_project_fk.sql` did
-exactly this for `notebook_history`/`service_history` — they have no FK to
+`notebook_history`/`service_history` in the execution baseline
+(`internal/store/migrations/execution/*/00001_baseline.sql`) do exactly
+this — they have no FK to
 `projects(id)` at all, and `internal/retention`'s TTL jobs are their only
 lifecycle policy, independent of whether the project they reference still
 exists.
@@ -36,8 +37,14 @@ path, lean on retention).
 
 Deleting a project is deleting its rows plus its `projects/<p>/` prefix;
 there is no separate orphan cleanup. One rule: **the installation that owns
-the project deletes everything it owns, including its own `projects` row;
-the Home deletes its directory entry.**
+the project deletes everything it owns, including its own `projects` row
+(execution plane); the Home deletes its `project_directory` entry (control
+plane).** The two are different tables in different databases, each with
+one writer; no FK crosses them
+([ADR 0010](../../decisions/0010-separate-control-and-execution-planes.md)).
+Create runs the other way round: the Home's `BeforeCreate` hook calls
+`member.CreateProject` on the owner, and only then writes the directory
+entry, so the directory never lists a project its owner does not know.
 
 The Home's project-delete hook (`WithBeforeDelete` in
 `internal/app/serve.go`) only calls
@@ -46,9 +53,8 @@ The Home's project-delete hook (`WithBeforeDelete` in
 For a remote owner the call goes over the tunnel
 (`membertunnel.MethodDeleteProject`); for `member-local` it is in-process.
 If the call fails, including an unreachable Member, the handler answers 503
-and the Home keeps its row, so the delete can be retried. Then the handler
-deletes the Home's directory row; for a `member-local` project the owner
-already deleted that row in the shared database, so this is a no-op.
+and the Home keeps its directory entry, so the delete can be retried. Then
+the handler deletes the Home's directory entry.
 
 On the owner, `App.DeleteProject` (`internal/app/project_cleanup.go`) is the
 one implementation, called by the local Member client and, through it, by
@@ -62,8 +68,8 @@ the tunnel dispatch. It runs, in order, and any error aborts the delete:
    `storage.DeletePrefix(objectkey.Project(p))`, then remove the
    `objectkey.Project(p)` directories under the local work and cache roots
    (`objectkey.WorkRoot`, `objectkey.CacheRoot`).
-4. The owner's `projects` row delete; every project-owned table (including
-   `viewers`, since 00056) goes with it through `ON DELETE CASCADE`. The
+4. The owner's `projects` row delete; every project-owned execution table
+   (including `viewers`) goes with it through `ON DELETE CASCADE`. The
    history tables keep no FK and follow retention (above).
 
 A project's owner is fixed when it is created (`POST /projects`
@@ -78,3 +84,7 @@ Recorded limitations, with no sweep to cover them:
   `projects/<p>/snapshots/<id>/`; project delete removes them.
 - A run delete that fails to remove the run's objects or workspace leaves
   them in place; project delete removes them.
+- A project create whose directory write fails after the owner has created
+  its `projects` row leaves an empty row on the owner. A repeated create
+  with the same id adopts it (`CreateProject` is idempotent and keeps
+  `created_at`); a create with a different id never sees it.

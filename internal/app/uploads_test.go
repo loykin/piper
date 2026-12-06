@@ -305,7 +305,7 @@ func TestServiceRedeployWithMissingArtifactKeepsRunningVersion(t *testing.T) {
 func TestServiceFromArtifactOfAnotherProjectIsNotFound(t *testing.T) {
 	p, driver, router := newServiceModelTestPiper(t)
 	ctx := context.Background()
-	if err := p.repos.Project.Create(ctx, &project.Project{ID: "project-b", Name: "project-b"}); err != nil {
+	if err := p.seedProject(ctx, "project-b"); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.repos.Run.Create(ctx, &run.Run{ID: "run-b", ProjectID: "project-b", PipelineName: "train", Status: run.StatusSuccess, StartedAt: time.Now().UTC(), PipelineYAML: "x", ParamsJSON: "{}"}); err != nil {
@@ -331,7 +331,7 @@ func TestServiceFromArtifactOfAnotherProjectIsNotFound(t *testing.T) {
 func TestUploadIsScopedToItsProject(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	router := p.Handler(nil)
-	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: "project-b", Name: "project-b"}); err != nil {
+	if err := p.seedProject(context.Background(), "project-b"); err != nil {
 		t.Fatal(err)
 	}
 	createTestUpload(t, router, project.DefaultID, "secret", uploadFilePart{"k.bin", "k"})

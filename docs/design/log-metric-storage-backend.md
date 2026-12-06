@@ -188,7 +188,7 @@ stats:
   values — logs can go to Elasticsearch while metrics go to ClickHouse (or
   InfluxDB), or both can point at the same backend, or either/both can stay
   empty and fall back to the primary database. This is not tied to
-  `server.db.driver` in any way.
+  the `server.db` plane drivers in any way.
 - `credential_ref` names a **system-project** generic credential (created
   via `POST /api/system/credentials`, resolved through
   `credentialStore.Resolve(ctx, project.SystemID, ref)` in `piper.go`) whose

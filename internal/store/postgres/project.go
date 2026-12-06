@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -13,35 +14,24 @@ import (
 
 type projectRepo struct{ sqlxadapter.Source }
 
-func NewProjectRepo(exec *dbstore.Executor[*sqlx.DB], source string) project.Repository {
+// NewProjectRepo is the execution plane's own projects table.
+func NewProjectRepo(exec *dbstore.Executor[*sqlx.DB], source string) project.ExecutionRepository {
 	return &projectRepo{Source: sqlxadapter.NewSource(source, exec)}
 }
 
-func (r *projectRepo) Create(ctx context.Context, p *project.Project) error {
-	now := time.Now().UTC()
-	if p.CreatedAt.IsZero() {
-		p.CreatedAt = now
-	}
-	p.UpdatedAt = now
-	if p.OwnerMemberID == "" {
-		p.OwnerMemberID = project.LocalMemberID
-	}
+func (r *projectRepo) Create(ctx context.Context, id string) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		_, err := db.NamedExecContext(ctx,
-			`INSERT INTO projects (id, name, description, owner_member_id, created_at, updated_at)
-			 VALUES (:id, :name, :description, :owner_member_id, :created_at, :updated_at)`,
-			p)
+		_, err := db.ExecContext(ctx, `INSERT INTO projects (id, created_at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`, id, time.Now().UTC())
 		return err
 	})
 }
 
-func (r *projectRepo) Get(ctx context.Context, id string) (*project.Project, error) {
-	var p project.Project
+func (r *projectRepo) Get(ctx context.Context, id string) (*project.ExecutionProject, error) {
+	var p project.ExecutionProject
 	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`SELECT id, name, description, owner_member_id, created_at, updated_at FROM projects WHERE id=?`)
-		return db.GetContext(ctx, &p, q, id)
+		return db.GetContext(ctx, &p, `SELECT id, created_at FROM projects WHERE id=$1`, id)
 	})
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
@@ -50,22 +40,17 @@ func (r *projectRepo) Get(ctx context.Context, id string) (*project.Project, err
 	return &p, nil
 }
 
-func (r *projectRepo) List(ctx context.Context) ([]*project.Project, error) {
-	var projects []*project.Project
+func (r *projectRepo) List(ctx context.Context) ([]*project.ExecutionProject, error) {
+	projects := []*project.ExecutionProject{}
 	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.SelectContext(ctx, &projects,
-			`SELECT id, name, description, owner_member_id, created_at, updated_at FROM projects ORDER BY created_at ASC`)
+		return db.SelectContext(ctx, &projects, `SELECT id, created_at FROM projects ORDER BY created_at ASC, id ASC`)
 	})
-	if projects == nil {
-		projects = []*project.Project{}
-	}
 	return projects, err
 }
 
 func (r *projectRepo) Delete(ctx context.Context, id string) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`DELETE FROM projects WHERE id=?`)
-		_, err := db.ExecContext(ctx, q, id)
+		_, err := db.ExecContext(ctx, `DELETE FROM projects WHERE id=$1`, id)
 		return err
 	})
 }

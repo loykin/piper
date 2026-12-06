@@ -98,7 +98,7 @@ func (r *federationRepo) CreateProject(ctx context.Context, homeID string, value
 			return err
 		}
 		if _, err := tx.NamedExecContext(ctx, `
-			INSERT INTO projects (id, name, description, owner_member_id, created_at, updated_at)
+			INSERT INTO project_directory (id, name, description, owner_member_id, created_at, updated_at)
 			VALUES (:id, :name, :description, :owner_member_id, :created_at, :updated_at)`, value); err != nil {
 			return err
 		}

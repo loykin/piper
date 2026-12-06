@@ -11,7 +11,6 @@ import (
 	"github.com/loykin/piper/pkg/integration/outbox"
 	"github.com/loykin/piper/pkg/manifest"
 	"github.com/loykin/piper/pkg/pipeline"
-	"github.com/loykin/piper/pkg/project"
 )
 
 // setUpMlflowIntegration creates a project-scoped mlflow credential and an
@@ -65,7 +64,7 @@ func TestStartRun_EnqueuesMlflowExportEventsWhenIntegrationConfigured(t *testing
 	cfg.Integrations.Mlflow.RequestTimeout = 2 * time.Second
 	p := newTestPiper(t, cfg)
 	const projectID = "mlflow-enqueue-project"
-	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := p.seedProject(context.Background(), projectID); err != nil {
 		t.Fatal(err)
 	}
 	integration := setUpMlflowIntegration(t, p, projectID, "https://piper-mlflow-test-does-not-exist.invalid")
@@ -134,7 +133,7 @@ func TestStartRun_EnqueuesMlflowExportEventsWhenIntegrationConfigured(t *testing
 func TestStartRun_NoMlflowIntegrationConfiguredEnqueuesNothing(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	const projectID = "mlflow-noop-project"
-	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := p.seedProject(context.Background(), projectID); err != nil {
 		t.Fatal(err)
 	}
 	pl := trivialPipeline("train")

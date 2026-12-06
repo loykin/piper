@@ -42,11 +42,11 @@ func ValidateServer(c RootConfig) error {
 	if c.Server.TLS.Enabled && (c.Server.TLS.CertFile == "" || c.Server.TLS.KeyFile == "") {
 		return fmt.Errorf("config: server.tls requires cert_file and key_file")
 	}
-	if c.Server.DB.Driver != "" && c.Server.DB.Driver != "sqlite" && c.Server.DB.Driver != "postgres" {
-		return fmt.Errorf("config: server.db.driver must be sqlite or postgres")
+	if err := validateDatabase("server.db.control", c.Server.DB.Control); err != nil {
+		return err
 	}
-	if c.Server.DB.Driver == "postgres" && c.Server.DB.DSN == "" {
-		return fmt.Errorf("config: server.db.dsn is required for postgres")
+	if err := validateDatabase("server.db.execution", c.Server.DB.Execution); err != nil {
+		return err
 	}
 	if err := validateRuntime(c); err != nil {
 		return err
@@ -68,6 +68,26 @@ func ValidateServer(c RootConfig) error {
 	}
 	if c.MCP.SessionTTL < 0 {
 		return fmt.Errorf("config: mcp.session_ttl must not be negative")
+	}
+	return nil
+}
+
+// validateDatabase checks one plane's database block.
+func validateDatabase(key string, db DatabaseConfig) error {
+	switch db.Driver {
+	case "", "sqlite":
+		if db.DSN != "" {
+			return fmt.Errorf("config: %s.dsn is only valid with driver postgres", key)
+		}
+	case "postgres":
+		if db.DSN == "" {
+			return fmt.Errorf("config: %s.dsn is required for postgres", key)
+		}
+		if db.Path != "" {
+			return fmt.Errorf("config: %s.path is only valid with driver sqlite", key)
+		}
+	default:
+		return fmt.Errorf("config: %s.driver must be sqlite or postgres", key)
 	}
 	return nil
 }
@@ -113,6 +133,10 @@ func validateDeployment(c RootConfig) error {
 		// workload listener at runtime.workload_addr.
 		if c.Server.HTTPAddr != "" {
 			return fmt.Errorf("config: server.http_addr is not used when deployment.mode is member; set runtime.workload_addr for the workload listener")
+		}
+		// A Member runs only the execution plane and opens only its database.
+		if c.Server.DB.Control != (DatabaseConfig{}) {
+			return fmt.Errorf("config: server.db.control is not used when deployment.mode is member; a Member opens only server.db.execution")
 		}
 		if c.Home.ID == "" {
 			return fmt.Errorf("config: home.id is required when deployment.mode is member")

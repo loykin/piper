@@ -361,7 +361,7 @@ func TestProjectDeleteRemovesRowsAndPrefixes(t *testing.T) {
 	viewerDir := t.TempDir()
 
 	for _, id := range []string{gone, kept} {
-		if err := p.repos.Project.Create(ctx, &project.Project{ID: id, Name: id}); err != nil {
+		if err := p.seedProject(ctx, id); err != nil {
 			t.Fatal(err)
 		}
 		if err := p.repos.Run.Create(ctx, &run.Run{ID: "run-1", ProjectID: id, PipelineName: "p", Status: run.StatusSuccess, StartedAt: now}); err != nil {
@@ -453,3 +453,36 @@ func (d *cleanupTestNotebookDriver) Remove(context.Context, *notebook.NotebookSe
 }
 
 func (d *cleanupTestNotebookDriver) ValidateSpec(notebook.Notebook) error { return nil }
+
+// In the bundled process the Local Member owns the projects row and the Home
+// owns the directory entry: POST /projects writes both, DELETE removes both.
+func TestBundledProjectCreateAndDeleteWriteBothPlanes(t *testing.T) {
+	ctx := context.Background()
+	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
+	router := p.newRouter(nil)
+
+	if rec := postProject(router, "both-planes", ""); rec.Code != http.StatusCreated {
+		t.Fatalf("POST status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if row, err := p.repos.Project.Get(ctx, "both-planes"); err != nil || row == nil {
+		t.Fatalf("execution row after create = %+v, %v", row, err)
+	}
+	if entry, err := p.control.Directory.Get(ctx, "both-planes"); err != nil || entry == nil || entry.OwnerMemberID != project.LocalMemberID {
+		t.Fatalf("directory entry after create = %+v, %v", entry, err)
+	}
+	if rec := postProject(router, "both-planes", ""); rec.Code != http.StatusConflict {
+		t.Fatalf("duplicate POST status = %d, want 409: %s", rec.Code, rec.Body.String())
+	}
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/projects/both-planes", nil))
+	if rec.Code != http.StatusNoContent && rec.Code != http.StatusOK {
+		t.Fatalf("DELETE status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if row, err := p.repos.Project.Get(ctx, "both-planes"); err != nil || row != nil {
+		t.Fatalf("execution row after delete = %+v, %v", row, err)
+	}
+	if entry, err := p.control.Directory.Get(ctx, "both-planes"); err != nil || entry != nil {
+		t.Fatalf("directory entry after delete = %+v, %v", entry, err)
+	}
+}

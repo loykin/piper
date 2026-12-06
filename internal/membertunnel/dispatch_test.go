@@ -162,6 +162,25 @@ func TestDispatchCancelRunVoidResponse(t *testing.T) {
 	}
 }
 
+func TestDispatchCreateProject(t *testing.T) {
+	var got project.ProjectRef
+	member := &fakeMember{createProjectFn: func(_ context.Context, _ memberclient.AuthContext, ref project.ProjectRef) error {
+		got = ref
+		return nil
+	}}
+	ref := project.ProjectRef{HomeID: "home", MemberID: "member-a", ProjectID: "p1"}
+	payload, err := encodeCall(memberclient.AuthContext{}, ref, struct{}{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dispatch(context.Background(), member, MethodCreateProject, payload); err != nil {
+		t.Fatal(err)
+	}
+	if got != ref {
+		t.Fatalf("CreateProject ref = %+v, want %+v", got, ref)
+	}
+}
+
 func TestDispatchDeleteProject(t *testing.T) {
 	var got project.ProjectRef
 	member := &fakeMember{deleteProjectFn: func(_ context.Context, _ memberclient.AuthContext, ref project.ProjectRef) error {

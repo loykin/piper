@@ -272,3 +272,49 @@ func TestValidateNotebookPortRangeExcludesListenerPorts(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateDatabasePlanes(t *testing.T) {
+	base := RootConfig{Runtime: RuntimeConfig{Type: InfrastructureBaremetal}}
+	for _, tc := range []struct {
+		name string
+		db   DBConfig
+		want string
+	}{
+		{"unknown driver", DBConfig{Control: DatabaseConfig{Driver: "mysql"}}, "server.db.control.driver"},
+		{"postgres without dsn", DBConfig{Execution: DatabaseConfig{Driver: "postgres"}}, "server.db.execution.dsn"},
+		{"postgres with path", DBConfig{Execution: DatabaseConfig{Driver: "postgres", DSN: "postgres://x", Path: "/x"}}, "server.db.execution.path"},
+		{"sqlite with dsn", DBConfig{Control: DatabaseConfig{DSN: "postgres://x"}}, "server.db.control.dsn"},
+	} {
+		cfg := base
+		cfg.Server.DB = tc.db
+		if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%s: error = %v, want %q", tc.name, err, tc.want)
+		}
+	}
+	shared := base
+	shared.Server.DB = DBConfig{
+		Control:   DatabaseConfig{Driver: "postgres", DSN: "postgres://piper@db/piper"},
+		Execution: DatabaseConfig{Driver: "postgres", DSN: "postgres://piper@db/piper"},
+	}
+	if err := ValidateServer(shared); err != nil {
+		t.Fatalf("one shared DSN for both planes rejected: %v", err)
+	}
+}
+
+// A Member opens only the execution database.
+func TestValidateDeploymentMemberRejectsControlDatabase(t *testing.T) {
+	cfg := RootConfig{
+		Storage:    StorageConfig{URL: "s3://bucket"},
+		Deployment: DeploymentConfig{Mode: DeploymentModeMember, MemberID: "member-1"},
+		Home:       HomeConfig{ID: "home-1", URL: "https://home.example.com", EnrollmentToken: "secret"},
+		Runtime:    RuntimeConfig{Type: InfrastructureBaremetal},
+		Server:     ServerConfig{DB: DBConfig{Control: DatabaseConfig{Path: "/data/control.db"}}},
+	}
+	if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "server.db.control") {
+		t.Fatalf("expected server.db.control rejection, got: %v", err)
+	}
+	cfg.Server.DB = DBConfig{Execution: DatabaseConfig{Path: "/data/execution.db"}}
+	if err := ValidateServer(cfg); err != nil {
+		t.Fatalf("member with only server.db.execution rejected: %v", err)
+	}
+}

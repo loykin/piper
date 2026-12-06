@@ -8,8 +8,6 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
-
-	"github.com/loykin/piper/pkg/project"
 )
 
 // Routes whose GET legitimately answers something other than 404 for an
@@ -29,7 +27,7 @@ var missingResourceGETExceptions = map[string]string{
 func TestMissingResourcesAreNotFound(t *testing.T) {
 	const projectID = "contract-project"
 	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
-	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: "Contract"}); err != nil {
+	if err := p.seedProject(context.Background(), projectID); err != nil {
 		t.Fatal(err)
 	}
 	engine := p.newRouterWithFederation(nil, nil, nil, nil, nil, "home-test").(*gin.Engine)

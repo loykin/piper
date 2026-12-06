@@ -76,7 +76,7 @@ func seedBoundaryProject(t *testing.T, p *App, projectID string) map[string]stri
 	tpl := &template.Template{ProjectID: projectID, ID: ids["pipeline-templates/:id"], Name: "p", Version: 1,
 		YAML: "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: p\nspec:\n  steps:\n    - name: train\n      run:\n        command: [\"true\"]\n", Tags: []string{}}
 	steps := []func() error{
-		func() error { return p.repos.Project.Create(ctx, &project.Project{ID: projectID, Name: projectID}) },
+		func() error { return p.seedProject(ctx, projectID) },
 		func() error {
 			return p.repos.AlertRule.Create(ctx, &alerting.Rule{ID: ids["alert-rules/:id"], ProjectID: projectID, Name: "r", Source: alerting.SourceEvent,
 				EventType: "run.completed", Notify: []string{"ops"}, NotifyJSON: string(notify), Enabled: true, CreatedAt: now, UpdatedAt: now})
@@ -207,7 +207,7 @@ func assertProjectBoundary(t *testing.T, engine *gin.Engine, ids map[string]stri
 func TestProjectBoundaryContract(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
 	ids := seedBoundaryProject(t, p, boundaryProjectA)
-	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: boundaryProjectB, Name: boundaryProjectB}); err != nil {
+	if err := p.seedProject(context.Background(), boundaryProjectB); err != nil {
 		t.Fatal(err)
 	}
 	engine := p.newRouterWithFederation(nil, nil, nil, nil, nil, "home-test").(*gin.Engine)
@@ -222,11 +222,11 @@ func TestProjectBoundaryContractThroughHomeRelay(t *testing.T) {
 	home := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
 	member := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
 	ids := seedBoundaryProject(t, member, boundaryProjectA)
-	if err := member.repos.Project.Create(context.Background(), &project.Project{ID: boundaryProjectB, Name: boundaryProjectB}); err != nil {
+	if err := member.repos.Project.Create(context.Background(), boundaryProjectB); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{boundaryProjectA, boundaryProjectB} {
-		if err := home.repos.Project.Create(context.Background(), &project.Project{ID: id, Name: id, OwnerMemberID: memberID}); err != nil {
+		if err := home.control.Directory.Create(context.Background(), &project.Project{ID: id, Name: id, OwnerMemberID: memberID}); err != nil {
 			t.Fatal(err)
 		}
 	}

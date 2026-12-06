@@ -10,7 +10,6 @@ import (
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/pkg/credential"
 	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
 )
 
 // failNthCreateRunRepo fails the n-th Create call (1-based) and delegates
@@ -34,12 +33,12 @@ func (r *failNthCreateRunRepo) Create(ctx context.Context, rr *run.Run) error {
 // tracked, steps canceled) and their run rows end canceled.
 func TestStartSweepCancelsStartedTrialsThroughQueue(t *testing.T) {
 	ctx := context.Background()
-	repos, err := store.Open(":memory:")
+	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = repos.Close() })
-	if err := repos.Project.Create(ctx, &project.Project{ID: "project-a", Name: "project-a"}); err != nil {
+	if err := repos.Project.Create(ctx, "project-a"); err != nil {
 		t.Fatalf("Project.Create: %v", err)
 	}
 	creds, err := credential.NewStore(repos.Credential, "pbkdf2:test")

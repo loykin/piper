@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -39,18 +38,13 @@ func TestMemberTunnelProjectAPIRelayEndToEnd(t *testing.T) {
 	const projectID = "project-relay"
 	memberOutput := t.TempDir()
 	memberP := newTestPiper(t, Config{
-		OutputDir: memberOutput, DBPath: filepath.Join(t.TempDir(), "member.db"),
+		OutputDir: memberOutput, ExecutionOnly: true,
 		Runtime: RuntimeConfig{Type: RuntimeBaremetal},
 	})
 	homeP := newTestPiper(t, Config{
-		OutputDir: t.TempDir(), DBPath: filepath.Join(t.TempDir(), "home.db"),
-		Runtime: RuntimeConfig{Type: RuntimeBaremetal},
+		OutputDir: t.TempDir(),
+		Runtime:   RuntimeConfig{Type: RuntimeBaremetal},
 	})
-	if err := homeP.repos.Project.Create(context.Background(), &project.Project{
-		ID: projectID, Name: projectID, OwnerMemberID: "member-1",
-	}); err != nil {
-		t.Fatal(err)
-	}
 
 	tunnelSrv := membertunnel.NewServer(membertunnel.ServerConfig{
 		HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"},
@@ -90,7 +84,10 @@ func TestMemberTunnelProjectAPIRelayEndToEnd(t *testing.T) {
 	refFor := func(id string) project.ProjectRef {
 		return project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: id}
 	}
-	router := homeP.newRouterWithFederation(nil, remoteMember, remoteProject, refFor, nil, "")
+	router := homeP.newRouterWithFederation(nil, remoteMember, remoteProject, refFor, acceptRequestedOwner, "")
+	if rec := postProject(router, projectID, "member-1"); rec.Code != http.StatusCreated {
+		t.Fatalf("POST /projects status = %d: %s", rec.Code, rec.Body.String())
+	}
 	body := `{"yaml":"apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: tunneled-template\nspec:\n  steps:\n    - name: hello\n      run:\n        command: [\\\"echo\\\", \\\"hello\\\"]\n"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/projects/"+projectID+"/pipeline-templates", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -145,19 +142,21 @@ func TestMemberTunnelProjectAPIRelayEndToEnd(t *testing.T) {
 // tunnel to Home's HTTP API — without Home ever touching the Member's
 // execution repository directly.
 //
-// This test keeps the HTTP surface intentionally narrow (only /runs), while
-// using the same ownership-aware ProjectRef and remote Member client as the
-// production Home composition root.
+// The project is created through the Home's POST /projects, which creates
+// the Member's own projects row first (memberclient.Client.CreateProject),
+// and the project's first request on the Member is POST /runs: nothing seeds
+// the Member's row by hand (problem 4 of
+// docs/design/control-execution-split.md, run_submissions' project FK).
 func TestMemberTunnelSubmitRunEndToEnd(t *testing.T) {
 	const projectID = "proj-1"
 
 	// Member: owns real execution (queue, repos, in-process baremetal
 	// runtime backend, docs/architecture/execution-model.md) but exposes no HTTP/UI (docs/design/federation.md).
 	memberP, err := New(Config{
-		OutputDir: t.TempDir(),
-		DBPath:    filepath.Join(t.TempDir(), "member.db"),
-		Auth:      AuthConfig{Trusted: true},
-		Server:    ServerConfig{AllowInsecureDevKey: true},
+		OutputDir:     t.TempDir(),
+		ExecutionOnly: true,
+		Auth:          AuthConfig{Trusted: true},
+		Server:        ServerConfig{AllowInsecureDevKey: true},
 		Runtime: RuntimeConfig{
 			Type:      RuntimeBaremetal,
 			Baremetal: BaremetalRuntimeConfig{Concurrency: 2, MetaDir: t.TempDir()},
@@ -167,14 +166,10 @@ func TestMemberTunnelSubmitRunEndToEnd(t *testing.T) {
 		t.Fatalf("new member piper: %v", err)
 	}
 	t.Cleanup(func() { _ = memberP.Close() })
-	if err := memberP.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID}); err != nil {
-		t.Fatalf("create project on member: %v", err)
-	}
 
 	// Home: owns the tunnel server + the real user-facing HTTP API.
 	homeP, err := New(Config{
 		OutputDir: t.TempDir(),
-		DBPath:    filepath.Join(t.TempDir(), "home.db"),
 		Auth:      AuthConfig{Trusted: true},
 		Server:    ServerConfig{AllowInsecureDevKey: true},
 		Runtime: RuntimeConfig{
@@ -186,9 +181,6 @@ func TestMemberTunnelSubmitRunEndToEnd(t *testing.T) {
 		t.Fatalf("new home piper: %v", err)
 	}
 	t.Cleanup(func() { _ = homeP.Close() })
-	if err := homeP.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID, OwnerMemberID: "member-1"}); err != nil {
-		t.Fatalf("create project on home: %v", err)
-	}
 
 	// Wire the tunnel: Home runs a gRPC MemberTunnelService server, Member
 	// dials out to it and enrolls.
@@ -228,6 +220,24 @@ func TestMemberTunnelSubmitRunEndToEnd(t *testing.T) {
 		t.Fatal("member never enrolled with home tunnel")
 	}
 
+	// Create the project through the Home's project handler.
+	refFor := func(id string) project.ProjectRef {
+		return project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: id}
+	}
+	homeRouter := homeP.newRouterWithFederation(nil, remoteMember, nil, refFor, acceptRequestedOwner, "")
+	if rec := postProject(homeRouter, projectID, "member-1"); rec.Code != http.StatusCreated {
+		t.Fatalf("POST /projects status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if row, err := memberP.repos.Project.Get(context.Background(), projectID); err != nil || row == nil {
+		t.Fatalf("Member projects row after create = %v, %v", row, err)
+	}
+	if entry, err := homeP.control.Directory.Get(context.Background(), projectID); err != nil || entry == nil || entry.OwnerMemberID != "member-1" {
+		t.Fatalf("Home directory entry after create = %+v, %v", entry, err)
+	}
+	if row, err := homeP.repos.Project.Get(context.Background(), projectID); err != nil || row != nil {
+		t.Fatalf("Home's own execution row for a remote project = %+v, %v; want none", row, err)
+	}
+
 	// A minimal Home-side router for just /runs, wired to the RemoteMemberClient.
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
@@ -238,7 +248,7 @@ func TestMemberTunnelSubmitRunEndToEnd(t *testing.T) {
 		},
 	})
 	runHandler.RegisterRoutes(router.Group("/projects/:project_id",
-		project.Require(homeP.repos.Project, nil, security.ProjectRoleViewer)))
+		project.Require(homeP.control.Directory, nil, security.ProjectRoleViewer)))
 	homeSrv := testutil.NewIPv4Server(t, router)
 
 	// Submit a run through Home's real HTTP API.
@@ -320,10 +330,10 @@ func TestMemberTunnelCancelRunEndToEnd(t *testing.T) {
 	const projectID = "proj-1"
 
 	memberP, err := New(Config{
-		OutputDir: t.TempDir(),
-		DBPath:    filepath.Join(t.TempDir(), "member.db"),
-		Auth:      AuthConfig{Trusted: true},
-		Server:    ServerConfig{AllowInsecureDevKey: true},
+		OutputDir:     t.TempDir(),
+		ExecutionOnly: true,
+		Auth:          AuthConfig{Trusted: true},
+		Server:        ServerConfig{AllowInsecureDevKey: true},
 		Runtime: RuntimeConfig{
 			Type:      RuntimeBaremetal,
 			Baremetal: BaremetalRuntimeConfig{Concurrency: 2, MetaDir: t.TempDir()},
@@ -333,13 +343,9 @@ func TestMemberTunnelCancelRunEndToEnd(t *testing.T) {
 		t.Fatalf("new member piper: %v", err)
 	}
 	t.Cleanup(func() { _ = memberP.Close() })
-	if err := memberP.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID}); err != nil {
-		t.Fatal(err)
-	}
 
 	homeP, err := New(Config{
 		OutputDir: t.TempDir(),
-		DBPath:    filepath.Join(t.TempDir(), "home.db"),
 		Auth:      AuthConfig{Trusted: true},
 		Server:    ServerConfig{AllowInsecureDevKey: true},
 		Runtime: RuntimeConfig{
@@ -351,9 +357,6 @@ func TestMemberTunnelCancelRunEndToEnd(t *testing.T) {
 		t.Fatalf("new home piper: %v", err)
 	}
 	t.Cleanup(func() { _ = homeP.Close() })
-	if err := homeP.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID, OwnerMemberID: "member-1"}); err != nil {
-		t.Fatal(err)
-	}
 
 	tunnelSrv := membertunnel.NewServer(membertunnel.ServerConfig{
 		HomeID: "home-1",
@@ -390,6 +393,12 @@ func TestMemberTunnelCancelRunEndToEnd(t *testing.T) {
 	if remoteMember == nil {
 		t.Fatal("member never enrolled with home tunnel")
 	}
+	homeRouter := homeP.newRouterWithFederation(nil, remoteMember, nil, func(id string) project.ProjectRef {
+		return project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: id}
+	}, acceptRequestedOwner, "")
+	if rec := postProject(homeRouter, projectID, "member-1"); rec.Code != http.StatusCreated {
+		t.Fatalf("POST /projects status = %d: %s", rec.Code, rec.Body.String())
+	}
 
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
@@ -399,7 +408,7 @@ func TestMemberTunnelCancelRunEndToEnd(t *testing.T) {
 			return project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: id}
 		},
 	}).RegisterRoutes(router.Group("/projects/:project_id",
-		project.Require(homeP.repos.Project, nil, security.ProjectRoleViewer)))
+		project.Require(homeP.control.Directory, nil, security.ProjectRoleViewer)))
 	homeSrv := testutil.NewIPv4Server(t, router)
 
 	yaml := `
@@ -464,8 +473,10 @@ spec:
 	}
 }
 
-// TestMemberTunnelDeleteProjectEndToEnd: deleting a project owned by a
-// remote Member runs the whole project delete on that Member
+// TestMemberTunnelDeleteProjectEndToEnd: creating a project owned by a
+// remote Member writes its projects row on the Member, then the Home's
+// directory entry (503 and nothing written when the owner is not connected);
+// deleting it runs the whole project delete on that Member
 // (memberclient.Client.DeleteProject over the tunnel): its rows, its own
 // projects row and its projects/<p>/ objects are gone, and the Home deletes
 // its directory row. A project whose owner is not connected answers 503 and
@@ -474,48 +485,13 @@ func TestMemberTunnelDeleteProjectEndToEnd(t *testing.T) {
 	const projectID, unreachableID = "proj-remote", "proj-unreachable"
 	ctx := context.Background()
 	memberP := newTestPiper(t, Config{
-		OutputDir: t.TempDir(), DBPath: filepath.Join(t.TempDir(), "member.db"),
+		OutputDir: t.TempDir(), ExecutionOnly: true,
 		Runtime: RuntimeConfig{Type: RuntimeBaremetal},
 	})
 	homeP := newTestPiper(t, Config{
-		OutputDir: t.TempDir(), DBPath: filepath.Join(t.TempDir(), "home.db"),
-		Runtime: RuntimeConfig{Type: RuntimeBaremetal},
+		OutputDir: t.TempDir(),
+		Runtime:   RuntimeConfig{Type: RuntimeBaremetal},
 	})
-	for id, owner := range map[string]string{projectID: "member-1", unreachableID: "member-2"} {
-		if err := homeP.repos.Project.Create(ctx, &project.Project{ID: id, Name: id, OwnerMemberID: owner}); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	// The Member's own state for the project: its projects row and one row
-	// of each kind, plus objects under projects/<p>/.
-	now := time.Now().UTC()
-	if err := memberP.repos.Project.Create(ctx, &project.Project{ID: projectID, Name: projectID, OwnerMemberID: project.LocalMemberID}); err != nil {
-		t.Fatal(err)
-	}
-	if err := memberP.repos.Run.Create(ctx, &run.Run{ID: "run-1", ProjectID: projectID, PipelineName: "p", Status: run.StatusSuccess, StartedAt: now}); err != nil {
-		t.Fatal(err)
-	}
-	if err := memberP.repos.Notebook.Create(ctx, &notebook.NotebookServer{ProjectID: projectID, Name: "nb", Status: notebook.StatusStopped, CreatedAt: now, UpdatedAt: now}); err != nil {
-		t.Fatal(err)
-	}
-	if err := memberP.repos.Serving.Create(ctx, &serving.Service{ProjectID: projectID, Name: "svc", RunID: "run-1", Artifact: "model", Status: serving.StatusStopped, CreatedAt: now, UpdatedAt: now}); err != nil {
-		t.Fatal(err)
-	}
-	exp := now.Add(time.Hour)
-	if err := memberP.repos.Viewer.Create(ctx, &viewer.Viewer{ID: "viewer-1", ProjectID: projectID, Type: "html", RunID: "run-1", StepName: "train", Artifact: "report",
-		Status: viewer.StatusRunning, WorkDir: t.TempDir(), CreatedAt: now, UpdatedAt: now, ExpiresAt: &exp}); err != nil {
-		t.Fatal(err)
-	}
-	if err := memberP.repos.Upload.Create(ctx, &upload.Upload{ProjectID: projectID, ID: "up-1", Name: "model", CreatedAt: now}); err != nil {
-		t.Fatal(err)
-	}
-	for _, key := range []string{objectkey.Artifact(projectID, "run-1", "train", "model") + "/w.bin", objectkey.Upload(projectID, "up-1") + "w.bin"} {
-		if err := memberP.store.Put(ctx, key, strings.NewReader("x"), -1); err != nil {
-			t.Fatal(err)
-		}
-	}
-
 	tunnelSrv := membertunnel.NewServer(membertunnel.ServerConfig{
 		HomeID: "home-1", Tokens: map[string]string{"member-1": "secret", "member-2": "other"},
 	})
@@ -560,7 +536,50 @@ func TestMemberTunnelDeleteProjectEndToEnd(t *testing.T) {
 	refFor := func(id string) project.ProjectRef {
 		return project.ProjectRef{HomeID: "home-1", MemberID: project.LocalMemberID, ProjectID: id}
 	}
-	router := homeP.newRouterWithFederation(nil, member, homeLocal, refFor, nil, "")
+	router := homeP.newRouterWithFederation(nil, member, homeLocal, refFor, acceptRequestedOwner, "")
+
+	// Create through the Home: the owner's projects row first, then the
+	// directory entry. An owner that is not connected answers 503 and the
+	// Home writes nothing.
+	if rec := postProject(router, projectID, "member-1"); rec.Code != http.StatusCreated {
+		t.Fatalf("POST /projects status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := postProject(router, unreachableID, "member-2"); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("POST /projects with an unreachable owner: status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if entry, err := homeP.control.Directory.Get(ctx, unreachableID); err != nil || entry != nil {
+		t.Fatalf("Home directory entry after the 503 create = %+v, %v; want none", entry, err)
+	}
+	// A project whose owner went offline after it was created.
+	if err := homeP.control.Directory.Create(ctx, &project.Project{ID: unreachableID, Name: unreachableID, OwnerMemberID: "member-2"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The Member's own state for the project: one row of each kind, plus
+	// objects under projects/<p>/.
+	now := time.Now().UTC()
+	if err := memberP.repos.Run.Create(ctx, &run.Run{ID: "run-1", ProjectID: projectID, PipelineName: "p", Status: run.StatusSuccess, StartedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := memberP.repos.Notebook.Create(ctx, &notebook.NotebookServer{ProjectID: projectID, Name: "nb", Status: notebook.StatusStopped, CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := memberP.repos.Serving.Create(ctx, &serving.Service{ProjectID: projectID, Name: "svc", RunID: "run-1", Artifact: "model", Status: serving.StatusStopped, CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	exp := now.Add(time.Hour)
+	if err := memberP.repos.Viewer.Create(ctx, &viewer.Viewer{ID: "viewer-1", ProjectID: projectID, Type: "html", RunID: "run-1", StepName: "train", Artifact: "report",
+		Status: viewer.StatusRunning, WorkDir: t.TempDir(), CreatedAt: now, UpdatedAt: now, ExpiresAt: &exp}); err != nil {
+		t.Fatal(err)
+	}
+	if err := memberP.repos.Upload.Create(ctx, &upload.Upload{ProjectID: projectID, ID: "up-1", Name: "model", CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{objectkey.Artifact(projectID, "run-1", "train", "model") + "/w.bin", objectkey.Upload(projectID, "up-1") + "w.bin"} {
+		if err := memberP.store.Put(ctx, key, strings.NewReader("x"), -1); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	// Owner not connected → 503, nothing deleted on the Home.
 	rec := httptest.NewRecorder()
@@ -568,7 +587,7 @@ func TestMemberTunnelDeleteProjectEndToEnd(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("unreachable delete status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if got, err := homeP.repos.Project.Get(ctx, unreachableID); err != nil || got == nil {
+	if got, err := homeP.control.Directory.Get(ctx, unreachableID); err != nil || got == nil {
 		t.Fatalf("Home directory row of %s after 503 = %v, %v", unreachableID, got, err)
 	}
 
@@ -578,7 +597,7 @@ func TestMemberTunnelDeleteProjectEndToEnd(t *testing.T) {
 		t.Fatalf("delete status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
-	if got, err := homeP.repos.Project.Get(ctx, projectID); err != nil || got != nil {
+	if got, err := homeP.control.Directory.Get(ctx, projectID); err != nil || got != nil {
 		t.Fatalf("Home directory row after delete = %v, %v", got, err)
 	}
 	memberProject, _ := memberP.repos.Project.Get(ctx, projectID)
@@ -600,3 +619,7 @@ func TestMemberTunnelDeleteProjectEndToEnd(t *testing.T) {
 		t.Fatalf("Member objects under %s = %v, %v", objectkey.Project(projectID), objs, err)
 	}
 }
+
+// acceptRequestedOwner is the Home's owner resolver for these tests: the
+// requested owner_member_id is the owner.
+func acceptRequestedOwner(_, requested string) (string, error) { return requested, nil }

@@ -21,7 +21,6 @@ func Defaults() RootConfig {
 		},
 		Runtime: RuntimeConfig{WorkloadAddr: DefaultWorkloadAddr},
 		Server: ServerConfig{
-			DB:       DBConfig{Driver: "sqlite"},
 			DataDir:  "./piper-outputs",
 			Schedule: ScheduleConfig{MisfirePolicy: "run_once", MisfireGracePeriod: 5 * time.Minute},
 		},

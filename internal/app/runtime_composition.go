@@ -38,7 +38,7 @@ type servingRuntime struct {
 	observer  runtimeObserver
 }
 
-func composeServingRuntime(cfg Config, repos *storemod.Repos, stats *statsstore.Store, credentials *credential.Store) (servingRuntime, error) {
+func composeServingRuntime(cfg Config, repos *storemod.ExecutionRepos, stats *statsstore.Store, credentials *credential.Store) (servingRuntime, error) {
 	var result servingRuntime
 	var driver serving.Driver
 	statusSink := serving.NewStatusSink(repos.Serving)
@@ -98,7 +98,7 @@ type notebookRuntime struct {
 	observer  runtimeObserver
 }
 
-func composeNotebookRuntime(cfg Config, repos *storemod.Repos, stats *statsstore.Store, credentials *credential.Store) (notebookRuntime, error) {
+func composeNotebookRuntime(cfg Config, repos *storemod.ExecutionRepos, stats *statsstore.Store, credentials *credential.Store) (notebookRuntime, error) {
 	var result notebookRuntime
 	var driver notebook.Driver
 	statusSink := notebook.NewStatusSink(repos.Notebook, repos.NotebookVolume)

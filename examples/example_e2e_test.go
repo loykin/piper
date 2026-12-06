@@ -307,7 +307,6 @@ func TestExampleArtifacts(t *testing.T) {
 
 	p, err := piper.New(piper.Config{
 		OutputDir: filepath.Join(tmpDir, "server-outputs"),
-		DBPath:    filepath.Join(tmpDir, "example-notebook.db"),
 		Auth:      piper.AuthConfig{Trusted: true},
 		Server:    piper.ServerConfig{Addr: fmt.Sprintf(":%d", port), AllowInsecureDevKey: true},
 		Storage:   piper.StorageConfig{URL: "file://" + storeDir},
@@ -359,22 +358,12 @@ func TestExampleNotebookPipelineTemplate(t *testing.T) {
 	serverURL := fmt.Sprintf("http://127.0.0.1:%d", port)
 	tmpDir := t.TempDir()
 
-	repos, err := store.Open(filepath.Join(tmpDir, "pipeline-template.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	closeRepos := true
-	t.Cleanup(func() {
-		if closeRepos {
-			_ = repos.Close()
-		}
-	})
-
+	executionDB := filepath.Join(tmpDir, "execution.db")
 	storeDir := filepath.Join(tmpDir, "store")
 
 	p, err := piper.New(piper.Config{
 		OutputDir: filepath.Join(tmpDir, "server-outputs"),
-		Repos:     repos,
+		DB:        piper.DBConfig{Execution: piper.DatabaseConfig{Path: executionDB}},
 		Auth:      piper.AuthConfig{Trusted: true},
 		Server:    piper.ServerConfig{Addr: fmt.Sprintf(":%d", port), AllowInsecureDevKey: true},
 		Storage:   piper.StorageConfig{URL: "file://" + storeDir},
@@ -388,8 +377,14 @@ func TestExampleNotebookPipelineTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	closeRepos = false
 	t.Cleanup(func() { _ = p.Close() })
+	// A second pool on the execution database registers the workspace
+	// volume the template snapshots.
+	repos, err := store.OpenExecution(store.DBConfig{Path: executionDB})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = repos.Close() })
 
 	const volumeID = "notebook-template-volume"
 	const projectID = "default"
@@ -539,7 +534,10 @@ func TestExampleNotebookBaremetal(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	p, err := piper.New(piper.Config{
-		DBPath: filepath.Join(tmpDir, "example-notebook.db"),
+		DB: piper.DBConfig{
+			Control:   piper.DatabaseConfig{Path: filepath.Join(tmpDir, "control.db")},
+			Execution: piper.DatabaseConfig{Path: filepath.Join(tmpDir, "execution.db")},
+		},
 		Auth:   piper.AuthConfig{Trusted: true},
 		Server: piper.ServerConfig{Addr: fmt.Sprintf(":%d", port), AllowInsecureDevKey: true},
 		Runtime: piper.RuntimeConfig{

@@ -93,7 +93,7 @@ Done for pipeline steps (S5a): a docker/k8s step holds only its project's token,
 | docker | Container + project token + server-chosen mounts only |
 | k8s | Namespace + project token + Secret |
 
-The guarantee is that a workload reaches only its own project's data; it is not hostile multi-tenant isolation ([ADR 0007](../decisions/0007-projects-isolate-workload-data.md)). On a federated installation each Member applies the row for its own runtime; the Home runs no workloads for projects it does not own.
+The guarantee is that a workload reaches only its own project's data; it is not hostile multi-tenant isolation ([ADR 0007](../decisions/0007-projects-isolate-workload-data.md)). Trusted mode treats anything that can reach the control listener as a system admin, workloads included, so the guarantee needs auth on the control plane or a network policy on the control port ([storage](../playbooks/backend/storage.md#configuration-and-reachability)). On a federated installation each Member applies the row for its own runtime; the Home runs no workloads for projects it does not own.
 
 ## 4. Gap against current code
 
@@ -155,7 +155,7 @@ Each step is its own PR and lands with its checks from §9. Removal comes first 
 3. **Drop raw locations**: done (R2, with A5, A8 and A11).
 4. **Owned names**: A1 and R3 done (S4a, S4b); required `projectID` on repositories and run calls (A7, A9) done (S4c); R4 with A6 and A10 done (S4d); remote project lifecycle done (S4e: project delete runs on the owning Member, and the owner is fixed at creation). Step 4 is done.
 5. **Access path**: done. A4 (`planAccess`) + A2 (project token, file delivery) + D3 (`/store` for every backend) for pipeline steps (S5a) and serving (S5b); the workload-only listener on Members (`/store`, `/metrics`, `/health`, S5c).
-6. **Control/execution plane split** ([ADR 0010](../decisions/0010-separate-control-and-execution-planes.md), [design/control-execution-split.md](../design/control-execution-split.md)): the workload listener is its own listener everywhere (S6a, done); each plane owns its tables and database (S6b); the Local Member is reached only through the Member boundary (S6c); one relay for project APIs (S6d); plane packages, a Home without a runtime and Member-scoped system routes (S6e).
+6. **Control/execution plane split** ([ADR 0010](../decisions/0010-separate-control-and-execution-planes.md), [design/control-execution-split.md](../design/control-execution-split.md)): the workload listener is its own listener everywhere (S6a, done); each plane owns its tables and database (S6b, done); the Local Member is reached only through the Member boundary (S6c); one relay for project APIs (S6d); plane packages, a Home without a runtime and Member-scoped system routes (S6e).
 7. **Federation trust and transport**: enrollment hardening, bounded frame queues, `/events` for remote projects, MCP on the streaming relay ([design/federation.md](../design/federation.md#gaps-against-the-target)).
 8. **Hand-offs**: A3 (A5 and A6 land earlier, in steps 3 and 4).
 9. **Packages**: R8 (one mechanical move PR).

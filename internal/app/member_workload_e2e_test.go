@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -66,7 +65,7 @@ func TestE2E_HomeWithDockerMemberWorkloadListener(t *testing.T) {
 
 	// Member: docker runtime, its own store, key and workload listener.
 	memberP := newTestPiper(t, Config{
-		OutputDir: t.TempDir(), DBPath: filepath.Join(t.TempDir(), "member.db"),
+		OutputDir: t.TempDir(), ExecutionOnly: true,
 		Server: ServerConfig{
 			WorkloadKey:  "member-workload-key",
 			MetricsToken: "member-metrics-token",
@@ -79,7 +78,7 @@ func TestE2E_HomeWithDockerMemberWorkloadListener(t *testing.T) {
 		},
 	})
 	for _, id := range []string{projectID, otherProjectID} {
-		if err := memberP.repos.Project.Create(context.Background(), &project.Project{ID: id, Name: id}); err != nil {
+		if err := memberP.repos.Project.Create(context.Background(), id); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -93,10 +92,10 @@ func TestE2E_HomeWithDockerMemberWorkloadListener(t *testing.T) {
 	// Home: baremetal, owns the tunnel and the user API; the project is
 	// owned by the Member.
 	homeP := newTestPiper(t, Config{
-		OutputDir: t.TempDir(), DBPath: filepath.Join(t.TempDir(), "home.db"),
-		Runtime: RuntimeConfig{Type: RuntimeBaremetal},
+		OutputDir: t.TempDir(),
+		Runtime:   RuntimeConfig{Type: RuntimeBaremetal},
 	})
-	if err := homeP.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID, OwnerMemberID: "member-1"}); err != nil {
+	if err := homeP.control.Directory.Create(context.Background(), &project.Project{ID: projectID, Name: projectID, OwnerMemberID: "member-1"}); err != nil {
 		t.Fatal(err)
 	}
 	tunnelSrv := membertunnel.NewServer(membertunnel.ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"}})

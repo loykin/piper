@@ -22,7 +22,6 @@ import (
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/testutil"
-	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/serving"
 )
 
@@ -77,7 +76,7 @@ func testServingK8sDirectRuntimeLifecycle(t *testing.T, storageURL string) {
 			},
 		},
 	})
-	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := p.seedProject(context.Background(), projectID); err != nil {
 		t.Fatalf("create project: %v", err)
 	}
 

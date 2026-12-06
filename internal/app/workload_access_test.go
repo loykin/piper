@@ -51,7 +51,7 @@ func TestWorkloadStoreRoutes(t *testing.T) {
 	p := newK8sTestPiper(t, AuthConfig{}, "")
 	ctx := context.Background()
 	for _, id := range []string{"proj-a", "proj-b"} {
-		if err := p.repos.Project.Create(ctx, &project.Project{ID: id, Name: id}); err != nil {
+		if err := p.seedProject(ctx, id); err != nil {
 			t.Fatal(err)
 		}
 	}

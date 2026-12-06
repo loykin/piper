@@ -38,7 +38,7 @@ type Deps struct {
 	StepRepo       run.StepRepository
 	ScheduleRepo   schedule.Repository
 	SubmissionRepo run.SubmissionRepository // nil-checked before use — idempotent submission is optional
-	ProjectRepo    project.Repository
+	ProjectRepo    project.ExecutionRepository
 	ServingRepo    serving.Repository // on_success.deploy lookup only
 	RunDeleter     RunDeleter
 	// TemplateVersions loads a pipeline template version of a project

@@ -103,7 +103,7 @@ type Config struct {
 	StoreToken  string // storage.token (baremetal)
 	WorkRoot    string // OutputDir/work (baremetal)
 	CacheRoot   string // OutputDir/cache (baremetal, docker): staged model folders
-	Projects    project.Repository
+	Projects    project.ExecutionRepository
 }
 
 // Planner is the planAccess owner.

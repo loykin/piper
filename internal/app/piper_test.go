@@ -175,7 +175,12 @@ func TestStatsBackendMissingCredentialDegradesInsteadOfBlockingStartup(t *testin
 func TestTemplateRunUsesConfiguredMemberRouting(t *testing.T) {
 	const projectID = "remote-project"
 	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
-	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: "Remote Project", OwnerMemberID: "member-1"}); err != nil {
+	if err := p.control.Directory.Create(context.Background(), &project.Project{ID: projectID, Name: "Remote Project", OwnerMemberID: "member-1"}); err != nil {
+		t.Fatal(err)
+	}
+	// The template is read from this process's execution store; the run itself
+	// goes to the routed Member.
+	if err := p.CreateProject(context.Background(), projectID); err != nil {
 		t.Fatal(err)
 	}
 	tpl := &template.Template{
@@ -366,7 +371,7 @@ func TestLocalLogPushRedactsBeforeTheDatabaseBackend(t *testing.T) {
 func TestHandlerParsesMetricsFromIngestedLogs(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	const projectID = "project-a"
-	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := p.seedProject(context.Background(), projectID); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.repos.Run.Create(context.Background(), &run.Run{
@@ -413,7 +418,7 @@ func TestHandlerParsesMetricsFromIngestedLogs(t *testing.T) {
 func TestAlertRuleAPIUsesProjectNotificationCredentials(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	const projectID = "alert-project"
-	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := p.seedProject(context.Background(), projectID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.credentials.Create(context.Background(), projectID, credential.CreateRequest{
@@ -582,7 +587,7 @@ func waitRunTerminal(t *testing.T, p *App, projectID, runID string, timeout time
 func TestStartRunPersistsExperiment(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	const projectID = "project-a"
-	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := p.seedProject(context.Background(), projectID); err != nil {
 		t.Fatal(err)
 	}
 	pl := &pipeline.Pipeline{
@@ -638,7 +643,7 @@ func TestOnRunEndHookReceivesPersistedRunResult(t *testing.T) {
 		}},
 	})
 	const projectID = "hook-project"
-	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := p.seedProject(context.Background(), projectID); err != nil {
 		t.Fatal(err)
 	}
 	pl := &pipeline.Pipeline{
@@ -681,7 +686,7 @@ func TestOnRunEndHookReceivesPersistedRunResult(t *testing.T) {
 func TestBackfillScheduleCreatesRunsForCronRange(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	const projectID = "project-a"
-	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := p.seedProject(context.Background(), projectID); err != nil {
 		t.Fatal(err)
 	}
 	from := time.Date(2026, 5, 29, 10, 0, 0, 0, time.UTC)
@@ -731,7 +736,7 @@ func TestScheduleFiredCronClaimsAndCreatesRun(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	ctx := context.Background()
 	const projectID = "schedule-fire"
-	if err := p.repos.Project.Create(ctx, &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := p.seedProject(ctx, projectID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -782,7 +787,7 @@ func TestScheduleFiredIgnoresFutureCronTick(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	ctx := context.Background()
 	const projectID = "schedule-future"
-	if err := p.repos.Project.Create(ctx, &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := p.seedProject(ctx, projectID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -833,7 +838,7 @@ func TestScheduleFiredMisfireSkipAdvancesWithoutRun(t *testing.T) {
 	})
 	ctx := context.Background()
 	const projectID = "schedule-skip"
-	if err := p.repos.Project.Create(ctx, &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := p.seedProject(ctx, projectID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -911,7 +916,7 @@ func TestAuth_ContextInjectedToDownstreamHooks(t *testing.T) {
 		},
 	})
 	router := p.newRouter(nil)
-	if err := p.repos.Project.Create(context.Background(), &project.Project{ID: "test", Name: "Test"}); err != nil {
+	if err := p.seedProject(context.Background(), "test"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1369,7 +1374,7 @@ func TestCleanupStatsUsesIndependentRetentionWindows(t *testing.T) {
 	})
 	ctx := context.Background()
 	const projectID = "stats-retention"
-	if err := p.repos.Project.Create(ctx, &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := p.seedProject(ctx, projectID); err != nil {
 		t.Fatal(err)
 	}
 	old := time.Now().UTC().Add(-48 * time.Hour)
@@ -1438,7 +1443,7 @@ func TestProjectDeletePurgesOwnedStatsBeforeMetadata(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	ctx := context.Background()
 	const projectID = "purge-stats"
-	if err := p.repos.Project.Create(ctx, &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := p.seedProject(ctx, projectID); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.stats.Logs.AppendLogs(ctx, []statsstore.LogLine{{ProjectID: projectID, RunID: "deleted", StepName: "step", Ts: time.Now(), Stream: "stdout", Line: "log"}}); err != nil {
@@ -1463,7 +1468,7 @@ func TestMetricsAggregatesRunsAcrossProjects(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Server: ServerConfig{MetricsToken: "metrics-secret"}})
 	ctx := context.Background()
 	for _, projectID := range []string{"metrics-a", "metrics-b"} {
-		if err := p.repos.Project.Create(ctx, &project.Project{ID: projectID, Name: projectID}); err != nil {
+		if err := p.seedProject(ctx, projectID); err != nil {
 			t.Fatal(err)
 		}
 		if err := p.repos.Run.Create(ctx, &run.Run{
@@ -1489,17 +1494,74 @@ func TestMetricsAggregatesRunsAcrossProjects(t *testing.T) {
 	}
 }
 
+// The bundled process seeds the default project in both planes: the Local
+// Member's own row and the directory entry it owns. Each plane has its own
+// SQLite file under the output directory.
 func TestNewEnsuresDefaultProject(t *testing.T) {
-	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
-	defaultProject, err := p.repos.Project.Get(context.Background(), project.DefaultID)
+	outputDir := t.TempDir()
+	p := newTestPiper(t, Config{OutputDir: outputDir})
+	defaultProject, err := p.control.Directory.Get(context.Background(), project.DefaultID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if defaultProject == nil {
-		t.Fatal("default project was not created")
+	if defaultProject == nil || defaultProject.Name != "Default" || defaultProject.OwnerMemberID != project.LocalMemberID {
+		t.Fatalf("default directory entry = %+v, want Default owned by %s", defaultProject, project.LocalMemberID)
 	}
-	if defaultProject.Name != "Default" {
-		t.Fatalf("default project name = %q, want Default", defaultProject.Name)
+	if row, err := p.repos.Project.Get(context.Background(), project.DefaultID); err != nil || row == nil {
+		t.Fatalf("default execution row = %+v, %v", row, err)
+	}
+	if row, err := p.repos.Project.Get(context.Background(), project.SystemID); err != nil || row == nil {
+		t.Fatalf("system execution row = %+v, %v", row, err)
+	}
+	if entry, err := p.control.Directory.Get(context.Background(), project.SystemID); err != nil || entry != nil {
+		t.Fatalf("system directory entry = %+v, %v; want none", entry, err)
+	}
+	for _, name := range []string{"control.db", "execution.db"} {
+		if _, err := os.Stat(filepath.Join(p.cfg.OutputDir, name)); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+}
+
+// An execution-only App (member mode) opens only the execution database: no
+// control.db, no directory, no default project; only the system seed.
+func TestExecutionOnlyOpensOnlyTheExecutionDatabase(t *testing.T) {
+	outputDir := t.TempDir()
+	p := newTestPiper(t, Config{OutputDir: outputDir, ExecutionOnly: true})
+	if p.control != nil {
+		t.Fatal("execution-only App opened the control store")
+	}
+	if _, err := os.Stat(filepath.Join(p.cfg.OutputDir, "control.db")); !os.IsNotExist(err) {
+		t.Fatalf("control.db stat = %v, want it absent", err)
+	}
+	if row, err := p.repos.Project.Get(context.Background(), project.DefaultID); err != nil || row != nil {
+		t.Fatalf("default execution row = %+v, %v; want none", row, err)
+	}
+	if row, err := p.repos.Project.Get(context.Background(), project.SystemID); err != nil || row == nil {
+		t.Fatalf("system execution row = %+v, %v", row, err)
+	}
+	if err := p.Serve(context.Background(), ServeOption{}); err == nil {
+		t.Fatal("Serve on an execution-only App succeeded")
+	}
+}
+
+func TestValidateDatabaseConfig(t *testing.T) {
+	for name, cfg := range map[string]Config{
+		"control db on an execution-only App": {ExecutionOnly: true, DB: DBConfig{Control: DatabaseConfig{Path: "x.db"}}},
+		"auth factory on an execution-only App": {ExecutionOnly: true, Auth: AuthConfig{Factory: func(AuthDependencies) (AuthConfig, error) {
+			return AuthConfig{}, nil
+		}}},
+		"postgres without dsn": {DB: DBConfig{Execution: DatabaseConfig{Driver: "postgres"}}},
+		"postgres with path":   {DB: DBConfig{Control: DatabaseConfig{Driver: "postgres", DSN: "postgres://x", Path: "x.db"}}},
+		"sqlite with dsn":      {DB: DBConfig{Control: DatabaseConfig{DSN: "postgres://x"}}},
+		"unknown driver":       {DB: DBConfig{Execution: DatabaseConfig{Driver: "mysql"}}},
+	} {
+		if name != "auth factory on an execution-only App" {
+			cfg.Auth = AuthConfig{Trusted: true}
+		}
+		if err := cfg.Validate(); err == nil {
+			t.Errorf("%s: Validate succeeded", name)
+		}
 	}
 }
 
@@ -1507,12 +1569,14 @@ func TestNewEnsuresDefaultProject(t *testing.T) {
 // previous process left running and registers viewer_expired, so a Member,
 // which never calls Serve (only ServeWorkload), does both too.
 func TestNewRunsViewerStartupWorkWithoutServe(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "member.db")
-	cfg := Config{OutputDir: t.TempDir(), DBPath: dbPath, Runtime: RuntimeConfig{Type: RuntimeBaremetal},
+	cfg := Config{OutputDir: t.TempDir(), ExecutionOnly: true, Runtime: RuntimeConfig{Type: RuntimeBaremetal},
 		Auth: AuthConfig{Trusted: true}, Server: ServerConfig{AllowInsecureDevKey: true}}
 	ctx := context.Background()
 	first, err := New(cfg)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.CreateProject(ctx, project.DefaultID); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()

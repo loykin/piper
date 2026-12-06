@@ -23,6 +23,8 @@ type (
 	LoginRouteProvider       = app.LoginRouteProvider
 	Hooks                    = app.Hooks
 	RunFilter                = app.RunFilter
+	DBConfig                 = app.DBConfig
+	DatabaseConfig           = app.DatabaseConfig
 	StorageConfig            = app.StorageConfig
 	StatsConfig              = app.StatsConfig
 	StatsSpoolConfig         = app.StatsSpoolConfig

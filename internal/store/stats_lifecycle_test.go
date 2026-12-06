@@ -6,13 +6,12 @@ import (
 	"time"
 
 	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/statsstore"
 )
 
 func TestDeleteRunPreservesLogsAndMetrics(t *testing.T) {
 	ctx := context.Background()
-	repos, err := Open(":memory:")
+	repos, err := OpenExecution(DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +19,7 @@ func TestDeleteRunPreservesLogsAndMetrics(t *testing.T) {
 
 	const projectID = "stats-lifecycle-project"
 	const runID = "run-1"
-	if err := repos.Project.Create(ctx, &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := repos.Project.Create(ctx, projectID); err != nil {
 		t.Fatal(err)
 	}
 	if err := repos.Run.Create(ctx, &run.Run{ID: runID, ProjectID: projectID, PipelineName: "pipeline", Status: run.StatusSuccess, StartedAt: time.Now().UTC()}); err != nil {

@@ -7,9 +7,15 @@ log:
 server:
   http_addr: ":8080"
   data_dir: /var/lib/piper
+  # One database per plane (ADR 0010). Both may point at the same
+  # PostgreSQL database; each plane keeps its own migration table.
   db:
-    driver: sqlite
-    path: /var/lib/piper/piper.db
+    control:
+      driver: sqlite
+      path: /var/lib/piper/control.db
+    execution:
+      driver: sqlite
+      path: /var/lib/piper/execution.db
 
 # Pipeline Jobs, Notebook StatefulSets, and Serving Deployments are all
 # launched directly by the Piper server through the in-cluster Kubernetes

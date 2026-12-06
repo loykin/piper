@@ -76,6 +76,14 @@ Storage keys and what each workload may reach are defined in [the architecture o
   project proxy, so the address a workload is given carries no `/api`, in
   trusted mode too. Embedders that run their own `http.Server` mount
   `Piper.WorkloadHandler` where `runtime.workload_url` points.
+- **Trusted mode and the control listener.** The workload listener keeps a
+  workload inside its own project, but the control listener in trusted
+  mode (`server.allow_insecure_trusted_mode`) treats every caller as a
+  system admin, and that includes a workload that can open a connection to
+  it. The project-isolation guarantee
+  ([ADR 0007](../../decisions/0007-projects-isolate-workload-data.md))
+  therefore holds only with auth on the control plane, or with a network
+  policy that keeps workloads off the control port (`server.http_addr`).
 - **`/store`** (`Planner.RegisterStore`) is mounted on the workload
   listener for docker and k8s, for every backend (local, s3, http), and
   not for baremetal. Each installation serves its own store to its own

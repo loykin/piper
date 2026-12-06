@@ -60,7 +60,27 @@ func main() {
 	}
 	defer stopS3()
 
-	repos, err := store.Open(filepath.Join(tmpDir, "piper.db"))
+	// Seed the e2e project in both planes' databases (the directory entry
+	// and the Local Member's own row) and its workspace volume, then let
+	// piper.New reopen the same files.
+	db := piper.DBConfig{
+		Control:   piper.DatabaseConfig{Path: filepath.Join(tmpDir, "control.db")},
+		Execution: piper.DatabaseConfig{Path: filepath.Join(tmpDir, "execution.db")},
+	}
+	control, err := store.OpenControl(store.DBConfig{Path: db.Control.Path})
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := control.Directory.Create(ctx, &project.Project{
+		ID:            e2eProjectID,
+		Name:          "E2E",
+		Description:   "Frontend E2E project",
+		OwnerMemberID: project.LocalMemberID,
+	}); err != nil {
+		log.Fatal(err)
+	}
+	_ = control.Close()
+	repos, err := store.OpenExecution(store.DBConfig{Path: db.Execution.Path})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -70,11 +90,7 @@ func main() {
 		log.Fatal(err)
 	}
 	now := time.Now().UTC()
-	if err := repos.Project.Create(ctx, &project.Project{
-		ID:          e2eProjectID,
-		Name:        "E2E",
-		Description: "Frontend E2E project",
-	}); err != nil {
+	if err := repos.Project.Create(ctx, e2eProjectID); err != nil {
 		log.Fatal(err)
 	}
 	if err := repos.NotebookVolume.Create(ctx, &notebook.NotebookVolume{
@@ -88,9 +104,10 @@ func main() {
 	}); err != nil {
 		log.Fatal(err)
 	}
+	_ = repos.Close()
 
 	p, err := piper.New(piper.Config{
-		Repos:     repos,
+		DB:        db,
 		OutputDir: filepath.Join(tmpDir, "server-outputs"),
 		Auth:      piper.AuthConfig{Trusted: true},
 		Storage:   piper.StorageConfig{URL: s3URL},

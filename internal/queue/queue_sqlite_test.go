@@ -10,7 +10,6 @@ import (
 	"github.com/loykin/piper/pkg/manifest"
 	"github.com/loykin/piper/pkg/pipeline"
 	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
 )
 
 // newSQLiteQueueFixture seeds a run row the way production does
@@ -20,16 +19,16 @@ import (
 // (transitionTaskLocked, finalizeRunLocked) depends on, not just the
 // hand-rolled memoryRunRepo/memoryStepRepo fakes used elsewhere in this
 // package's tests.
-func newSQLiteQueueFixture(t *testing.T, runID string) (*Queue, *store.Repos) {
+func newSQLiteQueueFixture(t *testing.T, runID string) (*Queue, *store.ExecutionRepos) {
 	t.Helper()
-	repos, err := store.Open(":memory:")
+	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = repos.Close() })
 
 	ctx := context.Background()
-	if err := repos.Project.Create(ctx, &project.Project{ID: "project-a", Name: "project-a"}); err != nil {
+	if err := repos.Project.Create(ctx, "project-a"); err != nil {
 		t.Fatalf("Project.Create: %v", err)
 	}
 	if err := repos.Run.Create(ctx, &run.Run{

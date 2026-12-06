@@ -54,7 +54,7 @@ spec:
 func main() {
 	p, err := piper.New(piper.Config{
 		Auth:      piper.AuthConfig{Trusted: true},
-		DBPath:    ":memory:",
+		DB:        piper.DBConfig{Control: piper.DatabaseConfig{Path: ":memory:"}, Execution: piper.DatabaseConfig{Path: ":memory:"}},
 		OutputDir: os.TempDir() + "/piper-example-library",
 		Server:    piper.ServerConfig{AllowInsecureDevKey: true},
 		Runtime: piper.RuntimeConfig{

@@ -53,7 +53,7 @@ func (b *capturingBackend) next(t *testing.T) *proto.Task {
 
 type templateSourceFixture struct {
 	ctx     context.Context
-	repos   *store.Repos
+	repos   *store.ExecutionRepos
 	m       *Manager
 	backend *capturingBackend
 	version *template.Template
@@ -61,13 +61,13 @@ type templateSourceFixture struct {
 
 func newTemplateSourceFixture(t *testing.T) *templateSourceFixture {
 	t.Helper()
-	repos, err := store.Open(":memory:")
+	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = repos.Close() })
 	ctx := project.WithContext(context.Background(), project.Context{ID: "project-a"})
-	if err := repos.Project.Create(ctx, &project.Project{ID: "project-a", Name: "project-a"}); err != nil {
+	if err := repos.Project.Create(ctx, "project-a"); err != nil {
 		t.Fatalf("Project.Create: %v", err)
 	}
 	creds, err := credential.NewStore(repos.Credential, "pbkdf2:test")

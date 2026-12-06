@@ -15,22 +15,27 @@ import (
 
 // Regression test for the SQLite driver silently ignoring the schema's
 // `ON DELETE CASCADE` because the connection never enabled
-// `PRAGMA foreign_keys` (see Open's DSN). Deleting a project or a user must
-// actually take its dependent rows with it, not just remove the parent row
-// and leave orphans behind — asserting the response/error alone (as the
-// pre-existing repotest.ProjectRepoSuite delete case does) can't catch this
-// class of bug because it never creates child rows in the first place.
+// `PRAGMA foreign_keys` (see openPlane's DSN). Deleting a project or a user
+// must actually take its dependent rows with it, not just remove the parent
+// row and leave orphans behind — asserting the response/error alone can't
+// catch this class of bug because it never creates child rows in the first
+// place.
 func TestSQLiteForeignKeyCascadeOnDelete(t *testing.T) {
 	ctx := context.Background()
-	repos, err := Open(":memory:")
+	repos, err := OpenExecution(DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = repos.Close() })
+	control, err := OpenControl(DBConfig{Path: ":memory:"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = control.Close() })
 
 	t.Run("deleting a project cascades to its credentials", func(t *testing.T) {
 		proj := &project.Project{ID: "cascade-project", Name: "cascade-project"}
-		if err := repos.Project.Create(ctx, proj); err != nil {
+		if err := repos.Project.Create(ctx, proj.ID); err != nil {
 			t.Fatalf("create project: %v", err)
 		}
 		meta := &credential.Metadata{ProjectID: proj.ID, Name: "github", Kind: credential.KindGeneric, Keys: []string{"token"}}
@@ -49,11 +54,11 @@ func TestSQLiteForeignKeyCascadeOnDelete(t *testing.T) {
 
 	t.Run("deleting a user cascades to its project memberships", func(t *testing.T) {
 		proj := &project.Project{ID: "membership-project", Name: "membership-project"}
-		if err := repos.Project.Create(ctx, proj); err != nil {
+		if err := control.Directory.Create(ctx, proj); err != nil {
 			t.Fatalf("create project: %v", err)
 		}
-		users := sqlite.NewUserRepo(repos.Executor(), PrimarySource)
-		members := sqlite.NewMemberRepo(repos.Executor(), PrimarySource)
+		users := sqlite.NewUserRepo(control.Executor(), PrimarySource)
+		members := sqlite.NewMemberRepo(control.Executor(), PrimarySource)
 
 		user := &auth.User{ID: "cascade-user", Username: "cascade-user", PasswordHash: "hash"}
 		if err := users.Create(ctx, user); err != nil {
@@ -75,26 +80,100 @@ func TestSQLiteForeignKeyCascadeOnDelete(t *testing.T) {
 	})
 }
 
+// TestProjectMembersReferenceDirectory: project_members belongs to the
+// control plane's directory entry (no cross-plane foreign key): a membership
+// needs the entry, and deleting the entry removes its memberships.
+func TestProjectMembersReferenceDirectory(t *testing.T) {
+	ctx := context.Background()
+	control, err := OpenControl(DBConfig{Path: ":memory:"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = control.Close() })
+	users := sqlite.NewUserRepo(control.Executor(), PrimarySource)
+	members := sqlite.NewMemberRepo(control.Executor(), PrimarySource)
+	now := time.Now().UTC()
+	if err := users.Create(ctx, &auth.User{ID: "u1", Username: "u1", PasswordHash: "h", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := members.Add(ctx, &security.ProjectMember{ProjectID: "missing", UserID: "u1", Role: "member", CreatedAt: now, UpdatedAt: now}); err == nil {
+		t.Fatal("membership of a project with no directory entry was accepted")
+	}
+	if err := control.Directory.Create(ctx, &project.Project{ID: "p1", Name: "p1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := members.Add(ctx, &security.ProjectMember{ProjectID: "p1", UserID: "u1", Role: "member", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := control.Directory.Delete(ctx, "p1"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := members.Get(ctx, "p1", "u1"); err != nil || got != nil {
+		t.Fatalf("membership after the directory delete = %#v, %v", got, err)
+	}
+}
+
+// TestPlaneMigrationsAreDisjoint: each plane's SQLite database holds only its
+// own tables and its own goose version table.
+func TestPlaneMigrationsAreDisjoint(t *testing.T) {
+	control, err := OpenControl(DBConfig{Path: ":memory:"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = control.Close() })
+	repos, err := OpenExecution(DBConfig{Path: ":memory:"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = repos.Close() })
+	tables := func(c conn) map[string]bool {
+		rows, err := c.DB().Query(`SELECT name FROM sqlite_master WHERE type = 'table'`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rows.Close() }()
+		out := map[string]bool{}
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil {
+				t.Fatal(err)
+			}
+			out[name] = true
+		}
+		return out
+	}
+	controlTables, executionTables := tables(control.conn), tables(repos.conn)
+	for _, name := range []string{"project_directory", "project_members", "users", "auth_sessions", "login_history", "federation_members", "federation_audit_events", "goose_control_version"} {
+		if !controlTables[name] || executionTables[name] {
+			t.Errorf("%s: control=%v execution=%v, want control only", name, controlTables[name], executionTables[name])
+		}
+	}
+	for _, name := range []string{"projects", "runs", "steps", "uploads", "pipeline_templates", "viewers", "credentials", "logs", "run_metrics", "goose_execution_version"} {
+		if controlTables[name] || !executionTables[name] {
+			t.Errorf("%s: control=%v execution=%v, want execution only", name, controlTables[name], executionTables[name])
+		}
+	}
+}
+
 // TestProjectDeleteDoesNotCascadeToHistory is the deliberate counterpart to
 // TestSQLiteForeignKeyCascadeOnDelete's credential case: notebook_history/
 // service_history are append-only audit logs (BA in the adversarial QA
 // review — deleting a project used to wipe its entire notebook/service
 // history via ON DELETE CASCADE the moment FK enforcement was actually
-// turned on). Migration 00047_history_drop_project_fk removed that FK
-// entirely; project_id is now a plain tag, and retention.
+// turned on). They have no project foreign key; project_id is a plain tag, and retention.
 // NotebookHistoryTTL/ServiceHistoryTTL (internal/retention) is the only
 // lifecycle policy for these rows. Deleting the project they reference must
 // not touch them.
 func TestProjectDeleteDoesNotCascadeToHistory(t *testing.T) {
 	ctx := context.Background()
-	repos, err := Open(":memory:")
+	repos, err := OpenExecution(DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = repos.Close() })
 
 	proj := &project.Project{ID: "history-survives-project", Name: "history-survives-project"}
-	if err := repos.Project.Create(ctx, proj); err != nil {
+	if err := repos.Project.Create(ctx, proj.ID); err != nil {
 		t.Fatalf("create project: %v", err)
 	}
 	recordNotebookRun(t, repos, proj.ID, "nb")

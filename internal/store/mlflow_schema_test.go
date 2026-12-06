@@ -7,7 +7,7 @@ import (
 // export_notebook_executions was a setting nothing read (notebook execution
 // export is not implemented); the migration drops it from the schema.
 func TestMlflowIntegrationsHasNoNotebookExportColumn(t *testing.T) {
-	repos, err := Open(":memory:")
+	repos, err := OpenExecution(DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}

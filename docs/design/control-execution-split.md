@@ -687,6 +687,67 @@ topology. Each slice is its own PR and lands with its checks.
   `ensureExecutionProject`. Checks: repository suites, FK test
   (`project_members` → `project_directory`), lifecycle tests, remote
   first-request test, `membertunnel_e2e_test.go` without seeding.
+
+  Status: done. As built:
+  - Migrations: `internal/store/migrations/{control,execution}/{sqlite,postgres}/00001_baseline.sql`;
+    the old numbered sets are deleted. `store.Migrate(ctx, db, driver, plane)`
+    runs a goose `Provider` per plane with its own version table
+    (`goose_control_version`, `goose_execution_version`), so both planes
+    migrate the same Postgres database independently. The execution
+    baseline keeps the previous final schema except `projects`, narrowed to
+    `id`, `created_at`.
+  - Store: `store.OpenControl(DBConfig)` → `ControlRepos{Directory,
+    Federation}` and `store.OpenExecution(DBConfig)` → `ExecutionRepos`
+    (every execution repository); both expose `DB()`, `Executor()`,
+    `Driver()`, `Close()`. `store.Open`, `OpenPostgres` and `Repos` are
+    deleted. `project.Repository` is the directory
+    (`sqlite|postgres.NewDirectoryRepo`); the new
+    `project.ExecutionRepository` (`Create(ctx, id)` idempotent, `Get`,
+    `List`, `Delete`) is the execution row (`NewProjectRepo`), used by
+    `internal/access` and `internal/runlifecycle`.
+  - Config: `server.db.control` and `server.db.execution`, each with
+    `driver`, `path`, `dsn` (`app.Config.DB`, `app.DBConfig{Control,
+    Execution}`). SQLite defaults to `<data_dir>/control.db` and
+    `<data_dir>/execution.db`. `server.db.driver|path|dsn` are unknown keys
+    now; `app.Config.DBPath|DBDriver|DBDSN` and the embedder `Repos` option
+    are deleted. Member mode rejects `server.db.control`.
+  - Seam until S6e: `app.Config.ExecutionOnly` (set by member mode, not a
+    YAML key) opens only the execution database. Such an App has no
+    control repos: `Serve` refuses to start, `Handler` answers 404, and an
+    auth factory is rejected. S6e replaces it with plane packages.
+  - The auth factory gets the control database (`AuthDependencies.DB` is
+    `ControlRepos.DB()`); `piper user` opens only the control database.
+  - `memberclient.Client.CreateProject` (local: `App.CreateProject`;
+    `membertunnel.MethodCreateProject`, dispatch, remote client;
+    `RoutingClient`). `pkg/project.Handler.WithBeforeCreate` runs after the
+    duplicate-id check (409) and before the directory write; an error
+    answers 503. `serve.go` wires it to `CreateProject` on
+    `owner_member_id`.
+  - `ensureExecutionProject` is deleted. `localMemberClient`'s
+    `DoProjectRequest` and `ServeProjectHTTP` answer 404 for a project the
+    Member has no row for (`requireExecutionProject`).
+  - Bundled startup: the execution plane seeds `system`; the control plane
+    (`ensureDefaultProject`) calls `App.CreateProject(default)` and then
+    writes the directory entry. `runWithConfiguredBackend` uses
+    `App.CreateProject`.
+  - Checks: `DirectoryRepoSuite`, `ExecutionProjectRepoSuite`,
+    `FederationRepoSuite` (directory entry) on SQLite and Postgres;
+    `TestPlaneMigrationsAreDisjoint`, `TestProjectMembersReferenceDirectory`
+    (SQLite and Postgres); `TestPlaneMigrations_Postgres` (each set on an
+    empty database, both on one database, twice);
+    `TestSharedDSNPlanesWork_Postgres`; `TestNewEnsuresDefaultProject`,
+    `TestExecutionOnlyOpensOnlyTheExecutionDatabase`,
+    `TestValidateDatabaseConfig`,
+    `TestBundledProjectCreateAndDeleteWriteBothPlanes`;
+    `TestDispatchCreateProject`; in `membertunnel_e2e_test.go` projects are
+    created through `POST /api/projects` with no seeding,
+    `TestMemberTunnelSubmitRunEndToEnd`'s first project request is
+    `POST /runs`, and the delete test checks the Member row and the
+    directory entry and a 503 for an unreachable owner on create; config
+    tests for the removed keys, the plane blocks and member mode.
+  - Recorded limitation: a create whose directory write fails after the
+    owner's `CreateProject` leaves an empty row on the owner; a repeated
+    create with the same id adopts it ([deletion](../playbooks/backend/deletion.md#project-delete)).
 - **S6c One boundary for local owners.** Files: `internal/membertunnel`
   (`endpoint.go`, `inprocess.go`, `client.go` over the endpoint),
   `internal/app/{serve,member_project,memberclient_local}.go` (the Home

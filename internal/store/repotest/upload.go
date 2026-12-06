@@ -15,13 +15,13 @@ import (
 // (docs/design/project-isolation.md §2.1): a name is unique per project
 // (ErrNameTaken, also across ids), another project may reuse it, a missing
 // name reads as (nil, nil), and a project delete cascades its rows.
-func UploadSuite(t *testing.T, projects project.Repository, uploads upload.Repository) {
+func UploadSuite(t *testing.T, projects project.ExecutionRepository, uploads upload.Repository) {
 	t.Helper()
 	ctx := context.Background()
 	projectA := "upload-a-" + uuid.NewString()[:8]
 	projectB := "upload-b-" + uuid.NewString()[:8]
 	for _, id := range []string{projectA, projectB} {
-		if err := projects.Create(ctx, &project.Project{ID: id, Name: id}); err != nil {
+		if err := projects.Create(ctx, id); err != nil {
 			t.Fatalf("Create project %s: %v", id, err)
 		}
 	}

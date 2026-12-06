@@ -128,7 +128,10 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 			TLS: piper.TLSConfig{Enabled: root.Server.TLS.Enabled, CertFile: root.Server.TLS.CertFile, KeyFile: root.Server.TLS.KeyFile}},
 		Retention: piper.RetentionConfig{RunTTL: root.Server.Retention.RunTTL, ArtifactTTL: root.Server.Retention.ArtifactTTL, NotebookHistoryTTL: root.Server.Retention.NotebookHistoryTTL, ServiceHistoryTTL: root.Server.Retention.ServiceHistoryTTL},
 		Schedule:  piper.ScheduleConfig{MisfirePolicy: root.Server.Schedule.MisfirePolicy, MisfireGracePeriod: root.Server.Schedule.MisfireGracePeriod},
-		DBDriver:  root.Server.DB.Driver, DBDSN: root.Server.DB.DSN, DBPath: root.Server.DB.Path,
+		DB: piper.DBConfig{
+			Control:   piper.DatabaseConfig{Driver: root.Server.DB.Control.Driver, Path: root.Server.DB.Control.Path, DSN: root.Server.DB.Control.DSN},
+			Execution: piper.DatabaseConfig{Driver: root.Server.DB.Execution.Driver, Path: root.Server.DB.Execution.Path, DSN: root.Server.DB.Execution.DSN},
+		},
 		Notebook: piper.NotebookRuntimeConfig{
 			NotebooksRoot: root.Notebook.NotebooksRoot,
 			PortRange:     root.Notebook.PortRange,
@@ -167,8 +170,10 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 		// Member mode never serves the UI or any user-facing/auth-gated
 		// route (docs/design/federation.md) — it only opens an outbound tunnel to Home
 		// (see runMemberMode in server.go). server.auth_signing_key is
-		// therefore irrelevant here, not just optional.
+		// therefore irrelevant here, not just optional. A Member runs only
+		// the execution plane and opens only the execution database.
 		cfg.Auth = piper.AuthConfig{Trusted: true}
+		cfg.ExecutionOnly = true
 		return piper.New(cfg)
 	}
 

@@ -8,7 +8,6 @@ import (
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/pkg/integration/mlflow"
 	"github.com/loykin/piper/pkg/integration/outbox"
-	"github.com/loykin/piper/pkg/project"
 )
 
 // TestEndToEnd_EnqueueDispatchSync exercises the real, DB-backed production
@@ -26,14 +25,14 @@ import (
 // boundary without needing a live MLflow server or a fake one injected
 // into piper.New's construction path.
 func TestEndToEnd_EnqueueDispatchSync(t *testing.T) {
-	repos, err := store.Open(":memory:")
+	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { _ = repos.Close() })
 	ctx := context.Background()
 	const projectID = "e2e-project"
-	if err := repos.Project.Create(ctx, &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := repos.Project.Create(ctx, projectID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -105,14 +104,14 @@ func TestEndToEnd_EnqueueDispatchSync(t *testing.T) {
 // by queue.go's OnRunOutcome firing asynchronously via appendEffect after
 // the terminal-status CAS has already committed; see piper.go's wiring.)
 func TestEndToEnd_ClientFailureNeverBlocksOrCorruptsTheOutbox(t *testing.T) {
-	repos, err := store.Open(":memory:")
+	repos, err := store.OpenExecution(store.DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { _ = repos.Close() })
 	ctx := context.Background()
 	const projectID = "e2e-project"
-	if err := repos.Project.Create(ctx, &project.Project{ID: projectID, Name: projectID}); err != nil {
+	if err := repos.Project.Create(ctx, projectID); err != nil {
 		t.Fatal(err)
 	}
 	integration := &mlflow.MLflowIntegration{

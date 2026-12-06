@@ -7,17 +7,16 @@ import (
 	"time"
 
 	"github.com/loykin/piper/pkg/alerting"
-	"github.com/loykin/piper/pkg/project"
 )
 
 func TestAlertRuleRepositoryCooldownAndDelivery(t *testing.T) {
 	ctx := context.Background()
-	repos, err := Open(":memory:")
+	repos, err := OpenExecution(DBConfig{Path: ":memory:"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = repos.Close() })
-	if err := repos.Project.Create(ctx, &project.Project{ID: "alerts", Name: "alerts"}); err != nil {
+	if err := repos.Project.Create(ctx, "alerts"); err != nil {
 		t.Fatal(err)
 	}
 	notifyJSON, _ := json.Marshal([]string{"ops"})

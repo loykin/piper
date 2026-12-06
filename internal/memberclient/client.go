@@ -60,6 +60,12 @@ type Client interface {
 	RetryStep(ctx context.Context, auth AuthContext, ref project.ProjectRef, runID, stepName string) (newRunID string, err error)
 	QueryLogs(ctx context.Context, auth AuthContext, ref project.ProjectRef, req QueryLogsRequest) (QueryLogsResponse, error)
 	StatsCapabilities(ctx context.Context, auth AuthContext, ref project.ProjectRef) (statsstore.Capabilities, error)
+	// CreateProject creates the owner's own projects row (the parent of every
+	// project-owned row there) before the Home writes the directory entry. It
+	// is idempotent: an existing row answers success and keeps its
+	// created_at. An unreachable Member fails it and the Home answers 503
+	// without writing the directory.
+	CreateProject(ctx context.Context, auth AuthContext, ref project.ProjectRef) error
 	// DeleteProject runs the full project delete on the Member that owns the
 	// project: it stops the project's live workloads, purges its statistics,
 	// removes its storage prefix and local directories, and deletes its own

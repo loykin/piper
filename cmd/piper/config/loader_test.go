@@ -191,6 +191,10 @@ func TestLoaderRejectsVersion3AndRemovedKeys(t *testing.T) {
 		// S5a: one runtime.workload_url; server.workload_key replaces the token.
 		"version: 4\nruntime:\n  type: docker\n  docker:\n    workload_url: http://x\n",
 		"version: 4\nserver:\n  workload_token: t\n",
+		// S6b: one database block per plane replaces server.db.driver/path/dsn.
+		"version: 4\nserver:\n  db:\n    driver: sqlite\n",
+		"version: 4\nserver:\n  db:\n    path: ./piper.db\n",
+		"version: 4\nserver:\n  db:\n    dsn: postgres://x\n",
 	} {
 		l := NewLoader()
 		l.SetConfigFile(writeConfig(t, body))
@@ -205,5 +209,17 @@ func TestLoaderExplicitMissingFile(t *testing.T) {
 	l.SetConfigFile(filepath.Join(t.TempDir(), "missing.yaml"))
 	if _, err := l.Load(); err == nil {
 		t.Fatal("expected missing file error")
+	}
+}
+
+func TestLoaderDecodesDatabasePlanes(t *testing.T) {
+	l := NewLoader()
+	l.SetConfigFile(writeConfig(t, "version: 4\nserver:\n  db:\n    control:\n      path: /data/control.db\n    execution:\n      driver: postgres\n      dsn: postgres://piper@db/piper\n"))
+	cfg, err := l.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Server.DB.Control.Path != "/data/control.db" || cfg.Server.DB.Execution.Driver != "postgres" || cfg.Server.DB.Execution.DSN != "postgres://piper@db/piper" {
+		t.Fatalf("server.db = %#v", cfg.Server.DB)
 	}
 }

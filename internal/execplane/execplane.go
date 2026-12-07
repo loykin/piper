@@ -32,7 +32,6 @@ import (
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
-	"github.com/loykin/piper/internal/pipelinedispatch"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/queue"
@@ -107,7 +106,7 @@ type App struct {
 	storageURL         string             // resolved storage URL (settings report, baremetal step access)
 	access             *access.Planner    // planAccess owner: step access, project tokens, /store
 	resolver           *artifact.Resolver // serving model resolver
-	backend            pipelinedispatch.ExecutionBackend
+	backend            queue.ExecutionBackend
 	events             *event.Hub
 	scheduler          *ischeduler.Scheduler
 	startedAt          time.Time // wall-clock when New() ran; used for misfire detection
@@ -927,7 +926,7 @@ func (p *App) ParseFile(path string) (*pipeline.Pipeline, error) {
 // SetBackend registers an external execution environment such as a K8s Job launcher.
 // When set, Dispatch is called immediately whenever a task becomes ready.
 // Setting nil disables task dispatch until another backend is configured.
-func (p *App) SetBackend(b pipelinedispatch.ExecutionBackend) {
+func (p *App) SetBackend(b queue.ExecutionBackend) {
 	p.backend = b
 	p.queue.SetBackend(b)
 }

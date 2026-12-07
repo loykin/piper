@@ -18,7 +18,6 @@ import (
 	"github.com/loykin/piper/internal/event"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
-	"github.com/loykin/piper/internal/pipelinedispatch"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/proto"
 )
@@ -75,9 +74,9 @@ type Queue struct {
 	runs          map[string]*runEntry // runID → entry
 	runRepo       run.Repository
 	stepRepo      run.StepRepository
-	backend       pipelinedispatch.ExecutionBackend // nil means dispatch is disabled
-	serverCtx     context.Context                   // cancelled on server shutdown; used for backend dispatch
-	maxAttempts   int                               // total attempts, including the first try
+	backend       ExecutionBackend // nil means dispatch is disabled
+	serverCtx     context.Context  // cancelled on server shutdown; used for backend dispatch
+	maxAttempts   int              // total attempts, including the first try
 	retryDelay    time.Duration
 	recoveryGrace time.Duration                                                  // how long a recovered "running" step waits for the worker to reconnect
 	OnRunSuccess  func(ctx context.Context, runID string, pl *pipeline.Pipeline) // called (async) when a run succeeds
@@ -240,7 +239,7 @@ func (q *Queue) SetEventPublisher(p event.Publisher) {
 }
 
 // SetBackend registers an external execution environment such as a K8s Job launcher.
-func (q *Queue) SetBackend(b pipelinedispatch.ExecutionBackend) {
+func (q *Queue) SetBackend(b ExecutionBackend) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.backend = b
@@ -500,7 +499,7 @@ func (q *Queue) completeLocked(ctx context.Context, result proto.TaskResult) (er
 		ownerID = entry.task.RuntimeID
 	}
 	if ownerID == "" {
-		if owner, ok := q.backend.(pipelinedispatch.TaskOwner); ok {
+		if owner, ok := q.backend.(TaskOwner); ok {
 			ownerID = owner.OwnerForTask(result.TaskID)
 		}
 	}
@@ -532,7 +531,7 @@ func (q *Queue) completeLocked(ctx context.Context, result proto.TaskResult) (er
 		return fmt.Errorf("task %s: result attempt %d exceeds current attempt %d", result.TaskID, resultAttempt, entry.attempts), false, q.takePendingLocked()
 	}
 
-	if owner, ok := q.backend.(pipelinedispatch.TaskOwner); ok {
+	if owner, ok := q.backend.(TaskOwner); ok {
 		owner.ReleaseTask(result.TaskID)
 	}
 
@@ -676,7 +675,7 @@ func (q *Queue) finalizeRunLocked(r *runEntry, status, eventType string) {
 		return nil
 	})
 	delete(q.runs, runID)
-	if owner, ok := q.backend.(pipelinedispatch.RunOwner); ok {
+	if owner, ok := q.backend.(RunOwner); ok {
 		owner.ReleaseRun(runID)
 	}
 	q.appendEffect(func(context.Context) {
@@ -718,7 +717,7 @@ func (q *Queue) Cancel(ctx context.Context, projectID, runID string) error {
 	q.mu.Lock()
 	r, ok := q.runs[runID]
 	b := q.backend
-	owner, hasOwner := b.(pipelinedispatch.TaskOwner)
+	owner, hasOwner := b.(TaskOwner)
 	if ok {
 		projectID = r.projectID
 		for _, entry := range r.tasks {
@@ -775,7 +774,7 @@ func (q *Queue) Cancel(ctx context.Context, projectID, runID string) error {
 	q.mu.Unlock()
 	flushPending(ctx, outcome)
 
-	if cb, ok := b.(pipelinedispatch.CancelableBackend); ok {
+	if cb, ok := b.(CancelableBackend); ok {
 		if err := cb.CancelRun(ctx, runID); err != nil {
 			slog.Warn("remote cancel best-effort failed", "run_id", runID, "err", err)
 			q.emit(projectID, "run.cancel_remote_failed", map[string]any{"run_id": runID, "err": err.Error()})
@@ -868,7 +867,7 @@ func (q *Queue) timeoutFiredLocked(runID string, entry *taskEntry) pendingOutcom
 	// otherwise the agent's reserved-slot count leaks by one on every
 	// timeout, eventually starving all future dispatches to it even
 	// though nothing is actually running.
-	if owner, ok := q.backend.(pipelinedispatch.TaskOwner); ok {
+	if owner, ok := q.backend.(TaskOwner); ok {
 		owner.ReleaseTask(entry.task.ID)
 	}
 	q.failOrRetryLocked(context.Background(), r, entry, "task execution timeout", entry.startedAt, time.Now())
@@ -909,7 +908,7 @@ func (q *Queue) recoveryGraceFiredLocked(runID string, entry *taskEntry) pending
 	// See scheduleTimeoutLocked: release the router-level reservation
 	// ourselves (no Complete() result on this path) and use a fresh
 	// context (the caller's is long dead by the time this fires).
-	if owner, ok := q.backend.(pipelinedispatch.TaskOwner); ok {
+	if owner, ok := q.backend.(TaskOwner); ok {
 		owner.ReleaseTask(entry.task.ID)
 	}
 	q.failOrRetryLocked(context.Background(), r, entry, "recovery grace period expired without worker reconnect", entry.startedAt, time.Now())
@@ -1002,7 +1001,7 @@ func (q *Queue) dispatchIfNeeded(ctx context.Context, entry *taskEntry) {
 			return
 		}
 		if err := b.Dispatch(dispatchCtx, task); err != nil {
-			var de *pipelinedispatch.DispatchError
+			var de *DispatchError
 			if errors.As(err, &de) && de.Retryable {
 				q.mu.Lock()
 				q.requeueBusyLocked(task.RunID, task.StepName, err)
@@ -1012,7 +1011,7 @@ func (q *Queue) dispatchIfNeeded(ctx context.Context, entry *taskEntry) {
 			slog.Error("dispatch failed", "task_id", task.ID, "err", err)
 			now := time.Now()
 			runtimeID := task.RuntimeID
-			if owner, ok := b.(pipelinedispatch.TaskOwner); ok {
+			if owner, ok := b.(TaskOwner); ok {
 				if selectedRuntimeID := owner.OwnerForTask(task.ID); selectedRuntimeID != "" {
 					runtimeID = selectedRuntimeID
 				}

@@ -10,6 +10,7 @@ import (
 	k8spipeline "github.com/loykin/piper/internal/k8sruntime/pipeline"
 	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/proto"
+	"github.com/loykin/piper/internal/queue"
 	"k8s.io/client-go/kubernetes"
 )
 
@@ -134,6 +135,6 @@ func validateDirectK8sTask(task *proto.Task) error {
 	return validateDirectPlacement(task, "k8s runtime", "k8s")
 }
 
-var _ ExecutionBackend = (*K8sBackend)(nil)
-var _ CancelableBackend = (*K8sBackend)(nil)
-var _ RunOwner = (*K8sBackend)(nil)
+var _ queue.ExecutionBackend = (*K8sBackend)(nil)
+var _ queue.CancelableBackend = (*K8sBackend)(nil)
+var _ queue.RunOwner = (*K8sBackend)(nil)

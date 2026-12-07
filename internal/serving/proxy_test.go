@@ -63,3 +63,17 @@ func TestProxyThroughProjectRoutePreservesPathAndRedirect(t *testing.T) {
 		t.Fatalf("Location = %q, want project-scoped redirect", got)
 	}
 }
+
+// A service the project does not have (another project's name) answers 404,
+// like every project-scoped route; a known service that is not running
+// answers 503.
+func TestProxyMissingServiceIsNotFound(t *testing.T) {
+	proxy := NewProxy(newStubServingRepo(&Service{Name: "stopped", Status: StatusStopped}))
+	for name, want := range map[string]int{"other": http.StatusNotFound, "stopped": http.StatusServiceUnavailable} {
+		rr := httptest.NewRecorder()
+		proxy.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/services/predict/"+name+"/", nil))
+		if rr.Code != want {
+			t.Errorf("%s: status = %d, want %d", name, rr.Code, want)
+		}
+	}
+}

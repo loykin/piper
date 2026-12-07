@@ -54,3 +54,27 @@ When the script fails, move the shared piece into a neutral package rather
 than adding an exception. A new package that belongs to one plane is added
 to the script's list for that plane. Tests may cross: execution-plane route
 tests build a real control-plane Home in front of the execution plane.
+
+## Driver import rule
+
+Domain packages do not depend on runtime drivers
+([P6](../../architecture/overview.md#1-principles-and-sources)).
+`scripts/check-driver-imports.sh` (run by `make lint`) checks the non-test
+dependencies of every package with `go list -deps`:
+
+- Runtime drivers are the implementations behind a driver contract and
+  what composes them: `internal/pipeline/pipelinedriver/{baremetal,docker,k8s,k8slauncher}`,
+  `internal/notebook/notebookdriver/{docker,process}`,
+  `internal/notebook/dispatch/…`, `internal/serving/servingdriver/{docker,process}`,
+  `internal/serving/dispatch/…`, `internal/viewer/driver/…`,
+  `internal/pipelinedispatch`, `internal/directruntime`,
+  `internal/k8sruntime/…` and the Docker client `internal/docker`.
+- Only the composition roots depend on them: `internal/execplane`
+  (`runtime_composition.go` picks the implementations), and what builds
+  on it (`internal/app`, the root package, `cmd/`, `examples/`). Drivers
+  may depend on each other.
+- A domain package names only the contract it owns or consumes: the
+  queue dispatches through `queue.ExecutionBackend` (with `CancelableBackend`,
+  `TaskOwner`, `RunOwner`, `DispatchError`), which `internal/pipelinedispatch`
+  implements; notebooks, serving and viewers through their `Driver`
+  interfaces. A new driver package is added to the script's list.

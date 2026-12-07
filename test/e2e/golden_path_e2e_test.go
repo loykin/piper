@@ -8,8 +8,13 @@
 // frontend/test/golden-templates.test.ts keeps equal to the editor's output,
 // so this always runs what the UI submits.
 //
+// After the flow, runGoldenBoundary checks the project boundary on the same
+// server (docs/architecture/overview.md §8 step 10): the run's model is
+// served and survives a Restart unchanged, another project's ids answer 404,
+// and deleting the project removes its rows and stored objects.
+//
 // The three runtimes differ only in how the server and its environment come
-// up; runGoldenPath is the same for all of them.
+// up; runGoldenPath and runGoldenBoundary are the same for all of them.
 //
 //	make test-golden-e2e                         # baremetal + docker
 //	PIPER_GOLDEN_K8S_IMAGE=piper/piper:dev make test-golden-e2e   # + k8s
@@ -42,7 +47,10 @@ import (
 )
 
 const (
-	goldenProject  = "default"
+	// The golden flow runs in a project of its own, created as an admin
+	// does, so the boundary checks can delete it (the default project
+	// cannot be deleted) and use the default project as the other one.
+	goldenProject  = "golden"
 	goldenNotebook = "ml-nb"
 	goldenImage    = "jupyter/minimal-notebook:latest"
 )
@@ -66,7 +74,7 @@ print("golden n_estimators", n_estimators, type(n_estimators).__name__)
 func TestGoldenPath_Baremetal(t *testing.T) {
 	requireGoldenPython(t)
 	port, workloadPort, nbPort := goldenPorts(t)
-	base := goldenStartServer(t, fmt.Sprintf(`
+	base, dataDir := goldenStartServer(t, fmt.Sprintf(`
 version: 4
 server:
   http_addr: "127.0.0.1:%d"
@@ -79,7 +87,8 @@ notebook:
   port_range: %d-%d
 `, port, workloadPort, nbPort, nbPort+19), port)
 
-	runGoldenPath(t, base, `apiVersion: piper/v1
+	env := goldenEnv{base: base, runtime: "baremetal", dataDir: dataDir}
+	flow := runGoldenPath(t, base, `apiVersion: piper/v1
 kind: Notebook
 metadata:
   name: ml-nb
@@ -88,6 +97,7 @@ spec:
     placement:
       runtime: baremetal
 `, goldenTemplate(t, "baremetal", ""))
+	runGoldenBoundary(t, env, flow)
 }
 
 func TestGoldenPath_Docker(t *testing.T) {
@@ -103,7 +113,7 @@ func TestGoldenPath_Docker(t *testing.T) {
 	}
 	// Containers reach /store on the workload listener, not on http_addr.
 	port, workloadPort, nbPort := goldenPorts(t)
-	base := goldenStartServer(t, fmt.Sprintf(`
+	base, dataDir := goldenStartServer(t, fmt.Sprintf(`
 version: 4
 server:
   http_addr: ":%d"
@@ -118,7 +128,8 @@ notebook:
   port_range: %d-%d
 `, port, goldenRandom(t), workloadPort, host, workloadPort, nbPort, nbPort+19), port)
 
-	runGoldenPath(t, base, fmt.Sprintf(`apiVersion: piper/v1
+	env := goldenEnv{base: base, runtime: "docker", dataDir: dataDir}
+	flow := runGoldenPath(t, base, fmt.Sprintf(`apiVersion: piper/v1
 kind: Notebook
 metadata:
   name: ml-nb
@@ -129,6 +140,7 @@ spec:
     docker:
       image: %q
 `, goldenImage), goldenTemplate(t, "docker", ""))
+	runGoldenBoundary(t, env, flow)
 }
 
 func TestGoldenPath_K8s(t *testing.T) {
@@ -142,7 +154,9 @@ func TestGoldenPath_K8s(t *testing.T) {
 	ns := fmt.Sprintf("piper-golden-%d", time.Now().Unix())
 	base := goldenDeployK8s(t, ns, image)
 
-	runGoldenPath(t, base, fmt.Sprintf(`apiVersion: piper/v1
+	// data_dir in deploy/k8s/piper.yaml, on the server pod's volume.
+	env := goldenEnv{base: base, runtime: "k8s", namespace: ns, dataDir: "/var/lib/piper"}
+	flow := runGoldenPath(t, base, fmt.Sprintf(`apiVersion: piper/v1
 kind: Notebook
 metadata:
   name: ml-nb
@@ -156,13 +170,25 @@ spec:
       image: %q
       namespace: %q
 `, goldenImage, ns), goldenTemplate(t, "k8s", ns))
+	runGoldenBoundary(t, env, flow)
+}
+
+// goldenFlow is what runGoldenPath leaves behind for the boundary checks.
+type goldenFlow struct {
+	c          *goldenClient
+	templateID string
+	runID      string
+	volumeID   string
 }
 
 // runGoldenPath is the user's flow, identical on every runtime.
-func runGoldenPath(t *testing.T, base, notebookYAML, templateYAML string) {
+func runGoldenPath(t *testing.T, base, notebookYAML, templateYAML string) goldenFlow {
 	t.Helper()
 	c := newGoldenClient(t, base)
 	api := "/api/projects/" + goldenProject
+
+	// 0. Create the project.
+	c.expect(t, http.MethodPost, "/api/projects", map[string]string{"id": goldenProject, "name": goldenProject}, http.StatusCreated, nil)
 
 	// 1. Launch the notebook and wait until Jupyter answers through the proxy.
 	c.expect(t, http.MethodPost, api+"/notebooks", map[string]string{"yaml": notebookYAML}, http.StatusCreated, nil)
@@ -202,10 +228,24 @@ func runGoldenPath(t *testing.T, base, notebookYAML, templateYAML string) {
 	}
 
 	// 4. Run it.
+	runID := goldenRunTemplate(t, c, tpl.ID, map[string]any{})
+
+	// 5. The executed notebook is an artifact, and the parameter arrived typed.
+	if executed := goldenExecutedNotebook(t, c, runID); !strings.Contains(executed, "golden n_estimators 120 int") {
+		t.Fatalf("executed notebook does not show an int parameter:\n%s", executed)
+	}
+	return goldenFlow{c: c, templateID: tpl.ID, runID: runID, volumeID: nb.VolumeID}
+}
+
+// goldenRunTemplate runs a template version in the golden project and waits
+// until the run succeeds; it returns the run id.
+func goldenRunTemplate(t *testing.T, c *goldenClient, templateID string, body map[string]any) string {
+	t.Helper()
+	api := "/api/projects/" + goldenProject
 	var run struct {
 		ID string `json:"id"`
 	}
-	c.expect(t, http.MethodPost, api+"/pipeline-templates/"+tpl.ID+"/run", map[string]any{}, http.StatusCreated, &run)
+	c.expect(t, http.MethodPost, api+"/pipeline-templates/"+templateID+"/run", body, http.StatusCreated, &run)
 	var status struct {
 		Run struct {
 			Status string `json:"status"`
@@ -221,15 +261,17 @@ func runGoldenPath(t *testing.T, base, notebookYAML, templateYAML string) {
 		c.do(t, http.MethodGet, api+"/runs/"+run.ID+"/steps/task-1/logs", nil, &logs)
 		t.Fatalf("run %s = %s\n%s", run.ID, status.Run.Status, logs.String())
 	}
+	return run.ID
+}
 
-	// 5. The executed notebook is an artifact, and the parameter arrived typed.
+// goldenExecutedNotebook downloads a run's executed notebook artifact.
+func goldenExecutedNotebook(t *testing.T, c *goldenClient, runID string) string {
+	t.Helper()
 	var executed bytes.Buffer
-	if code := c.do(t, http.MethodGet, api+"/runs/"+run.ID+"/artifacts/task-1/executed-notebook/executed.ipynb", nil, &executed); code != http.StatusOK {
-		t.Fatalf("executed notebook artifact: status %d", code)
+	if code := c.do(t, http.MethodGet, "/api/projects/"+goldenProject+"/runs/"+runID+"/artifacts/task-1/executed-notebook/executed.ipynb", nil, &executed); code != http.StatusOK {
+		t.Fatalf("executed notebook artifact of run %s: status %d", runID, code)
 	}
-	if !strings.Contains(executed.String(), "golden n_estimators 120 int") {
-		t.Fatalf("executed notebook does not show an int parameter:\n%s", executed.String())
-	}
+	return executed.String()
 }
 
 // goldenTemplate reads the editor-generated fixture; for k8s it swaps in the
@@ -284,7 +326,9 @@ func goldenBinary(t *testing.T) string {
 	return filepath.Join(goldenBinDir, "piper")
 }
 
-func goldenStartServer(t *testing.T, config string, port int) string {
+// goldenStartServer starts the server from config (whose data_dir is
+// ./piper-data) and returns its URL and its data directory.
+func goldenStartServer(t *testing.T, config string, port int) (string, string) {
 	t.Helper()
 	bin := goldenBinary(t)
 	dir := t.TempDir()
@@ -320,7 +364,7 @@ func goldenStartServer(t *testing.T, config string, port int) string {
 		_ = resp.Body.Close()
 		return resp.StatusCode == http.StatusOK, resp.Status
 	})
-	return base
+	return base, filepath.Join(dir, "piper-data")
 }
 
 // goldenDeployK8s applies deploy/k8s as shipped, into its own namespace, with
@@ -409,32 +453,49 @@ func newGoldenClient(t *testing.T, base string) *goldenClient {
 // do sends a request (JSON body when body != nil) and returns the status,
 // copying the response body into out when it is an io.Writer or decoding JSON
 // into it otherwise. Jupyter's XSRF cookie, when present, is echoed back.
+// An expired session is refreshed once and the request retried, as the UI
+// does (frontend/src/lib/api.ts).
 func (c *goldenClient) do(t *testing.T, method, path string, body, out any) int {
 	t.Helper()
-	var reader io.Reader
+	var payload []byte
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
 			t.Fatal(err)
 		}
-		reader = bytes.NewReader(b)
+		payload = b
 	}
-	req, err := http.NewRequest(method, c.base+path, reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if u, err := url.Parse(c.base + path); err == nil {
-		for _, ck := range c.http.Jar.Cookies(u) {
-			if ck.Name == "_xsrf" {
-				req.Header.Set("X-XSRFToken", ck.Value)
+	send := func() *http.Response {
+		var reader io.Reader
+		if payload != nil {
+			reader = bytes.NewReader(payload)
+		}
+		req, err := http.NewRequest(method, c.base+path, reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if payload != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if u, err := url.Parse(c.base + path); err == nil {
+			for _, ck := range c.http.Jar.Cookies(u) {
+				if ck.Name == "_xsrf" {
+					req.Header.Set("X-XSRFToken", ck.Value)
+				}
 			}
 		}
+		resp, err := c.http.Do(req)
+		if err != nil {
+			return nil
+		}
+		return resp
 	}
-	resp, err := c.http.Do(req)
-	if err != nil {
+	resp := send()
+	if resp != nil && resp.StatusCode == http.StatusUnauthorized && !strings.HasPrefix(path, "/api/auth/") && c.refresh() {
+		_ = resp.Body.Close()
+		resp = send()
+	}
+	if resp == nil {
 		return 0
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -454,6 +515,16 @@ func (c *goldenClient) do(t *testing.T, method, path string, body, out any) int 
 		}
 	}
 	return resp.StatusCode
+}
+
+// refresh rotates the session with the refresh cookie.
+func (c *goldenClient) refresh() bool {
+	resp, err := c.http.Post(c.base+"/api/auth/refresh", "application/json", nil)
+	if err != nil {
+		return false
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
 }
 
 func (c *goldenClient) expect(t *testing.T, method, path string, body any, want int, out any) {

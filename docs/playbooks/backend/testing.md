@@ -10,6 +10,10 @@
   store, `workload_key`, non-root jupyter image). Run it when touching the
   agent, executor, snapshot/template handling, or a runtime driver; the
   narrower e2e suites use trusted mode and root images and miss those paths.
+- `make test-golden-e2e` also runs the boundary e2e (`runGoldenBoundary`:
+  serve → Restart keeps the deployed run; another project's ids → 404;
+  project delete removes rows and `projects/<p>/` objects) as subtests of
+  `TestGoldenPath_*`, in a project `golden` that it creates.
 
 ## Other suites CI runs
 
@@ -68,6 +72,11 @@
 - Plane lint: `make lint` runs `scripts/check-plane-imports.sh`
   ([package-layout](package-layout.md#plane-import-rule)); a new
   dependency from one plane on the other fails it.
+- Driver lint: `make lint` runs `scripts/check-driver-imports.sh`
+  ([package-layout](package-layout.md#driver-import-rule)); only the
+  composition roots may depend on a runtime driver.
+- CI job `app-docker-e2e` runs the docker-backed in-process e2e
+  (`internal/app`, `internal/execplane`) and the docker pipeline driver e2e.
 - The control-plane-only Home is covered by `TestControlPlaneOnlyHome` and
   the e2e `TestE2E_ControlPlaneOnlyHomeWithMember` (`internal/app`), and its
   config by `TestValidateControlPlaneOnlyHome` (`cmd/piper/config`).

@@ -31,8 +31,11 @@ jobs:
       - name: Run unit tests
         run: go test ./...
 
+      # The in-process e2e suites (internal/execplane, internal/app,
+      # internal/controlplane); the docker ones skip here and run in
+      # app-docker-e2e.
       - name: Run e2e tests
-        run: go test -tags=e2e -v -timeout=120s ./...
+        run: go test -tags=e2e -v -timeout=10m ./...
 
   binary-e2e:
     name: Binary E2E
@@ -86,6 +89,58 @@ jobs:
         run: |
           PIPER_NOTEBOOK_DOCKER_E2E_IMAGE=jupyter/minimal-notebook:latest \
             go test ./internal/notebook/notebookdriver/docker -run '^TestDockerRuntimeE2E_' -v -count=1 -timeout=6m
+
+  # The docker-backed e2e tests of the in-process suites
+  # (TestE2E_DockerServingFromUpload, TestE2E_HomeWithDockerMemberWorkloadListener)
+  # and the docker pipeline driver e2e. Steps mount the Linux agent binary.
+  app-docker-e2e:
+    name: App Docker E2E
+    runs-on: ubuntu-latest
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Download dependencies
+        run: go mod download
+
+      # Authenticated pulls count against the account's Docker Hub limit
+      # instead of the shared runner IP's. Skipped without the secrets
+      # (e.g. pull requests from forks).
+      - name: Log in to Docker Hub
+        if: env.DOCKERHUB_TOKEN != ''
+        uses: docker/login-action@v3
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKERHUB_TOKEN }}
+
+      - name: Pull step and serving images
+        run: |
+          docker pull alpine:3.20
+          docker pull python:3.12-slim
+
+      - name: Build Linux agent binary
+        run: GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w" -o bin/piper-amd64 ./cmd/piper
+
+      - name: Run docker pipeline driver e2e
+        run: |
+          PIPER_DOCKER_AGENT_BINARY=$PWD/bin/piper-amd64 \
+          PIPER_PIPELINE_DOCKER_E2E_IMAGE=alpine:3.20 \
+            go test ./internal/pipeline/pipelinedriver/docker -run '^TestDockerRuntimeE2E_' -v -count=1 -timeout=6m
+
+      # Containers reach the server through the bridge gateway on a Linux daemon.
+      - name: Run app-level docker e2e
+        run: |
+          PIPER_DOCKER_AGENT_BINARY=$PWD/bin/piper-amd64 \
+          PIPER_PIPELINE_DOCKER_E2E_IMAGE=alpine:3.20 \
+          PIPER_SERVING_DOCKER_E2E_IMAGE=python:3.12-slim \
+          PIPER_GOLDEN_DOCKER_HOST=172.17.0.1 \
+            go test -tags=e2e ./internal/app/ ./internal/execplane/ -v -count=1 -timeout=15m
 
   process-notebook-e2e:
     name: Process Notebook E2E
@@ -266,6 +321,8 @@ jobs:
       - name: Build the server binary with the UI embedded
         run: go build -tags builtinassets -o bin/piper ./cmd/piper
 
+  # The golden path and the boundary e2e (overview §8 step 10) on baremetal
+  # and docker; k8s runs in k8s-e2e.
   golden-e2e:
     name: Golden Path E2E (baremetal, docker)
     runs-on: ubuntu-latest
@@ -378,9 +435,10 @@ jobs:
 
       # deploy/k8s as shipped (auth, built-in store, workload_key) with a
       # non-root jupyter step image — the conditions the k8s_e2e suite above
-      # does not cover.
+      # does not cover — followed by the boundary e2e (serve, Restart,
+      # another project's ids, project delete) on the same server.
       - name: Run k8s golden path e2e
-        run: PIPER_GOLDEN_K8S_IMAGE=piper/piper:e2e go test -tags=golden_e2e -run '^TestGoldenPath_K8s$' -v -count=1 -timeout=30m ./test/e2e
+        run: PIPER_GOLDEN_K8S_IMAGE=piper/piper:e2e go test -tags=golden_e2e -run '^TestGoldenPath_K8s$' -v -count=1 -timeout=45m ./test/e2e
 
   build:
     name: Build
@@ -409,6 +467,7 @@ jobs:
     needs:
       - test
       - binary-e2e
+      - app-docker-e2e
       - docker-notebook-e2e
       - process-notebook-e2e
       - docker-serving-e2e
@@ -416,6 +475,7 @@ jobs:
       - examples-e2e
       - frontend-e2e
       - ui-embed
+      - golden-e2e
       - k8s-e2e
       - build
     if: github.ref == 'refs/heads/master' && github.event_name == 'push'

@@ -14,6 +14,7 @@ import (
 	pdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
 	baremetaldriver "github.com/loykin/piper/internal/pipeline/pipelinedriver/baremetal"
 	"github.com/loykin/piper/internal/proto"
+	"github.com/loykin/piper/internal/queue"
 )
 
 const localBaremetalRuntimeID = "piper-baremetal-runtime"
@@ -99,7 +100,7 @@ func (b *BaremetalBackend) Dispatch(ctx context.Context, task *proto.Task) error
 	err := b.runtime.Dispatch(ctx, task)
 	var busy *iagent.BusyError
 	if errors.As(err, &busy) {
-		return &DispatchError{Retryable: true, Err: err}
+		return &queue.DispatchError{Retryable: true, Err: err}
 	}
 	return err
 }
@@ -147,7 +148,7 @@ func (b *BaremetalBackend) markCanceledLocked(runID string) {
 }
 
 var (
-	_ ExecutionBackend  = (*BaremetalBackend)(nil)
-	_ CancelableBackend = (*BaremetalBackend)(nil)
-	_ RunOwner          = (*BaremetalBackend)(nil)
+	_ queue.ExecutionBackend  = (*BaremetalBackend)(nil)
+	_ queue.CancelableBackend = (*BaremetalBackend)(nil)
+	_ queue.RunOwner          = (*BaremetalBackend)(nil)
 )

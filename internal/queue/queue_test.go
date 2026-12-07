@@ -12,7 +12,6 @@ import (
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
-	"github.com/loykin/piper/internal/pipelinedispatch"
 	"github.com/loykin/piper/internal/proto"
 )
 
@@ -1545,7 +1544,7 @@ func (b *busyBackend) Dispatch(_ context.Context, task *proto.Task) error {
 		b.onDispatch()
 	}
 	if busy {
-		return &pipelinedispatch.DispatchError{Retryable: true, Err: fmt.Errorf("worker busy")}
+		return &DispatchError{Retryable: true, Err: fmt.Errorf("worker busy")}
 	}
 	return nil
 }

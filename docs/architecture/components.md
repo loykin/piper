@@ -116,7 +116,7 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
 - **Owns**: `steps.status`/attempts after creation; the terminal `runs.status`
   through `FinalizeStatusCAS`. How: [execution model](execution-model.md#state-ownership--the-server-is-authoritative).
 - **Interfaces**: `Queue.Complete`/`CompleteApplied` (the only result path);
-  calls `pipelinedispatch.ExecutionBackend.Dispatch`.
+  calls `queue.ExecutionBackend.Dispatch` (implemented by `internal/pipelinedispatch`).
 - **Must not**: know runtime placement details (backends own them).
 - **Code**: `internal/queue`, `internal/pipelinedispatch`, `internal/directruntime`,
   `internal/k8sruntime/pipeline`, `internal/pipeline/pipelinedriver/*`.

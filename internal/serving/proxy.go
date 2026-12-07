@@ -57,8 +57,14 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	if svc == nil || svc.Status != StatusRunning {
-		http.Error(w, "service not found or not running", http.StatusServiceUnavailable)
+	if svc == nil {
+		// Another project's service reads as missing, like every
+		// project-scoped route.
+		http.Error(w, "service not found", http.StatusNotFound)
+		return
+	}
+	if svc.Status != StatusRunning {
+		http.Error(w, "service is not running", http.StatusServiceUnavailable)
 		return
 	}
 

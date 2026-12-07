@@ -65,15 +65,17 @@ docker: build-linux-native
 # keys and paths derived from them are built only in internal/objectkey), the
 # store-route rule, the plane import rule (scripts/check-plane-imports.sh:
 # internal/controlplane and internal/execplane meet only at the Member
-# boundary), the package direction rule (scripts/check-no-pkg-dir.sh: no
-# pkg/ directory, P6), and that the removed storage-change stamps (R3) do
-# not come back.
+# boundary), the package direction rules (P6: scripts/check-no-pkg-dir.sh,
+# no pkg/ directory; scripts/check-driver-imports.sh, only the composition
+# roots depend on runtime drivers), and that the removed storage-change
+# stamps (R3) do not come back.
 lint:
 	go vet ./...
 	scripts/check-objectkey.sh
 	scripts/check-store-route.sh
 	scripts/check-plane-imports.sh
 	scripts/check-no-pkg-dir.sh
+	scripts/check-driver-imports.sh
 	@! git grep --untracked -nE 'storage_backend|StorageIdentity|BackendMismatch|storageIdentity' -- ':!docs' ':!internal/store/migrations' ':!Makefile' || { echo "storage-change stamps were removed (R3); see docs/playbooks/backend/storage.md"; exit 1; }
 
 # Run tests
@@ -85,7 +87,7 @@ test-notebook-conformance:
 
 # E2E tests (fully hermetic, no external infra required)
 test-e2e:
-	go test -tags=e2e -v -timeout=120s ./...
+	go test -tags=e2e -v -timeout=10m ./...
 
 test-frontend-e2e:
 	cd frontend && pnpm test:e2e

@@ -158,7 +158,7 @@ func composeNotebookRuntime(cfg Config, repos *execstore.Repos, stats *statsstor
 	return result, nil
 }
 
-func composePipelineRuntime(cfg Config, ctx context.Context, planner *access.Planner, stats *statsstore.Store, q *queue.Queue, publisher event.Publisher) (pipelinedispatch.ExecutionBackend, runtimeObserver, error) {
+func composePipelineRuntime(cfg Config, ctx context.Context, planner *access.Planner, stats *statsstore.Store, q *queue.Queue, publisher event.Publisher) (queue.ExecutionBackend, runtimeObserver, error) {
 	complete := func(result proto.TaskResult) error {
 		applied, err := q.CompleteApplied(context.Background(), result)
 		if applied {

@@ -14,6 +14,7 @@ import (
 	pdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
 	dockerdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver/docker"
 	"github.com/loykin/piper/internal/proto"
+	"github.com/loykin/piper/internal/queue"
 )
 
 const localDockerRuntimeID = "piper-docker-runtime"
@@ -101,7 +102,7 @@ func (b *DockerBackend) Dispatch(ctx context.Context, task *proto.Task) error {
 	err := b.runtime.Dispatch(ctx, task)
 	var busy *iagent.BusyError
 	if errors.As(err, &busy) {
-		return &DispatchError{Retryable: true, Err: err}
+		return &queue.DispatchError{Retryable: true, Err: err}
 	}
 	return err
 }
@@ -162,7 +163,7 @@ func (b *DockerBackend) markCanceledLocked(runID string) {
 }
 
 var (
-	_ ExecutionBackend  = (*DockerBackend)(nil)
-	_ CancelableBackend = (*DockerBackend)(nil)
-	_ RunOwner          = (*DockerBackend)(nil)
+	_ queue.ExecutionBackend  = (*DockerBackend)(nil)
+	_ queue.CancelableBackend = (*DockerBackend)(nil)
+	_ queue.RunOwner          = (*DockerBackend)(nil)
 )

@@ -12,3 +12,4 @@ disagree the parent wins (see [docs/README.md](../README.md) rule 1).
 | [backend/](backend/README.md) | Changing Go code; the folder README lists one playbook per area |
 | [frontend/](frontend/README.md) | Changing `frontend/`; the folder README lists one playbook per area |
 | [qa/adversarial-qa](qa/adversarial-qa.md) | Signing off a feature or fix, or doing a pre-release QA pass |
+| [qa/usability](qa/usability.md) | A batch that changed user-visible flows is finished, or preparing a release |

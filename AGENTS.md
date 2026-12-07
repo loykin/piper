@@ -17,6 +17,7 @@ This file only points into `docs/`. Keep rules there, not here.
 | Change `frontend/` | `docs/playbooks/frontend/README.md`, then the playbooks for your area |
 | Reverse or work around a past choice | `docs/decisions/` |
 | Sign off a feature or fix | `docs/playbooks/qa/adversarial-qa.md` |
+| Finish a batch that changed user-visible flows, or prepare a release | `docs/playbooks/qa/usability.md` |
 
 Working notes (QA reports, reviews, plans, scratch) go in `.working/`
 (gitignored), never in `docs/` or the repo root.

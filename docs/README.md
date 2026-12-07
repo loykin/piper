@@ -27,6 +27,8 @@ whose question it answers.
 - **Backend change**: [backend playbooks](playbooks/backend/README.md).
 - **Frontend change**: [frontend playbooks](playbooks/frontend/README.md).
 - **Before signing off**: [adversarial QA playbook](playbooks/qa/adversarial-qa.md).
+- **End of a batch that changed UI flows, or before a release**:
+  [usability playbook](playbooks/qa/usability.md).
 - **API contract**: [openapi.yaml](reference/openapi.yaml).
 
 ## Rules for this directory

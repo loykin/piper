@@ -1,0 +1,235 @@
+# Usability Evaluation Playbook
+
+> Read this when: a batch of work that changed user-visible flows is
+> finished, or preparing a release.
+> Parent: [components.md#verification](../../architecture/components.md#verification)
+
+## What this is
+
+A check that someone who does not know Piper can install it and get real
+work done with it. The
+[page-conventions spec](../../../frontend/e2e/page-conventions.spec.ts) and
+the [adversarial QA playbook](adversarial-qa.md) find things that are broken
+or inconsistent. Neither measures whether a newcomer succeeds: a flow can be
+correct, consistent and still unusable because a term means nothing to the
+user, a step is undiscoverable, or an error says what failed but not what to
+do.
+
+## When to run it
+
+Run it once, at the **end of a batch** that changed user-visible flows: new
+screens, changed navigation, new setup or configuration steps. Typical
+points are the end of a refactor series and before a release.
+
+- Not per commit or PR. Per-change work keeps using page-conventions and
+  [adversarial QA](adversarial-qa.md#sign-off-criteria).
+- Not for backend-only batches with no change to the UI, the CLI, the
+  configuration a user writes, or the public docs.
+- Agent walkthrough: required at the end of every such batch.
+- Human test: required before a release that contains such a batch.
+
+## Task scenarios
+
+These are the maintained list. Each scenario is a goal, not a click path:
+give the participant the goal and the starting point, never the steps.
+**When a flow changes, update its scenario here in the same change**
+([docs/README.md](../../README.md) rule 7); add a scenario for any new
+top-level flow.
+
+| ID | Goal given to the participant | Starting point | Success means |
+|---|---|---|---|
+| T1 | Install Piper and run a first pipeline | A clean checkout and the [README](../../../README.md) | Server running from the quick start, initial admin created on the first visit, a project created, a pipeline submitted from the UI (Templates) and shown `succeeded` in Run History |
+| T2 | Serve the model your pipeline produced and call it | T1's run with a model output | A service deployed from Serving ("Deploy Service") using the run's artifact, its endpoint shown in the detail panel, and a request to that endpoint answered |
+| T3 | Find out why a run failed | A project with one failed run (seeded with a step that exits non-zero) | The participant names the failing step and the cause from the run detail (status, step logs) without reading server logs |
+| T4 | Restart a service and confirm it still serves the same model | T2's service | Service restarted from Serving, back to ready, and the participant can show it serves the same artifact/upload as before (detail panel or Serving History) |
+| T5 | Add a remote Member, create a project on it, change that Member's storage settings | A running Home and a second host; README and [`config/piper.yaml`](../../../config/piper.yaml) comments only | Member enrolled with a token from `piper member token` (Home `home.members`, Member `deployment.mode: member`; no certificates), a project created with that Member as Owner Member, and the Member's artifact store changed on Storage → Configuration with the Member selected |
+| T6 | First visit with an empty project directory | A fresh Home with no projects (as after T5's Home setup) | The participant understands why there is nothing to see and creates a first project without help |
+
+Derive each run's concrete expectations (button names, pages, the seeded
+data) from the current UI and README before the session, and seed the
+starting state (failed run, existing service) so that each task can be run
+on its own.
+
+## Layer 1: agent walkthrough
+
+The first filter. Run it at the end of each qualifying batch.
+
+1. Start a fresh agent that has **not** read the source, `docs/` (other
+   than this playbook's scenarios) or the batch's diffs. Give it only: the
+   running UI's URL, the README, `config/piper.yaml`, and the goals from the
+   table above. Do not let the implementer of the batch run it.
+2. For each task the agent works only through the browser and the commands
+   the README tells a user to run. It does not grep the repo, read the
+   OpenAPI spec or call the API by hand unless the README sends it there.
+3. It records, per task:
+   - success, partial or failure, and the number of steps (page visits,
+     clicks, commands) it took;
+   - every point where it got stuck or backtracked, and how it recovered;
+   - terms it had to guess (e.g. a word that means one thing in ML and
+     another in Piper);
+   - every error message, and whether the message alone led to a fix;
+   - dead ends: pages or buttons that looked like the way forward and
+     were not.
+4. Rate each finding with the [severity scale](#severity-scale) and tag the
+   [heuristic](#heuristic-checklist) it violates.
+
+**Bias.** The agent is more persistent and more technical than a real
+newcomer: it reads every word, retries without frustration, and infers
+from YAML and error text what a person would give up on. It therefore
+under-reports problems. Treat "the agent succeeded" as "no blocker found",
+not as "usable". It filters out obvious problems so the human test spends
+its time on the rest; it does not replace the human test.
+
+## Layer 2: human test
+
+Run before a release.
+
+### Participants
+
+- 3 to 5 people who have not used Piper, close to the target users: ML
+  engineers and data scientists who have run training jobs and used a
+  terminal, not Piper's developers.
+- One facilitator per session; a second person taking notes if possible.
+- Same build, same seeded starting states, same task order for everyone.
+
+### Facilitator script outline
+
+1. **Intro (2 min).** "We are testing Piper, not you. There are no wrong
+   answers. Please think aloud: say what you are looking for, what you
+   expect, and what surprises you. I can't help during the tasks; I'll
+   answer questions at the end." Get consent to record screen and voice.
+2. **Background (2 min).** Role, tools they use for pipelines and serving
+   today, terminal and Docker/Kubernetes familiarity.
+3. **Tasks (about 45 min).** Read each goal from the table aloud and hand
+   it over on paper. Start the timer when they start. Do not hint, point or
+   explain. If they go silent, prompt only with "What are you thinking?"
+   or "What are you looking for?". Stop a task at its time limit (T1 and
+   T5: 20 min; others: 10 min) or when they give up, and record it as a
+   failure.
+4. **SUS (3 min).** Hand out the questionnaire below right after the last
+   task, before any discussion.
+5. **Debrief (5 min).** "What was hardest?", "Where did you expect
+   something different?", "Which words were unclear?" Now answer their
+   questions.
+
+### Measures
+
+- **Task success rate**: success / partial / failure per task, as a share
+  of participants.
+- **Time on task**: from handing over the goal to success or stop.
+- **Errors**: wrong clicks, wrong pages, commands that failed, each with
+  where it happened.
+- **SUS**: the System Usability Scale, after all tasks.
+
+### SUS questionnaire and scoring
+
+Each item is rated 1 (strongly disagree) to 5 (strongly agree):
+
+1. I think that I would like to use this system frequently.
+2. I found the system unnecessarily complex.
+3. I thought the system was easy to use.
+4. I think that I would need the support of a technical person to be able
+   to use this system.
+5. I found the various functions in this system were well integrated.
+6. I thought there was too much inconsistency in this system.
+7. I would imagine that most people would learn to use this system very
+   quickly.
+8. I found the system very cumbersome to use.
+9. I felt very confident using the system.
+10. I needed to learn a lot of things before I could get going with this
+    system.
+
+Score: for odd items take (rating − 1), for even items take (5 − rating),
+sum the ten values and multiply by 2.5, giving 0–100 per participant. Report
+the mean. 68 is about average; below 68 means the release needs work on the
+top findings before it ships.
+
+### Recording template
+
+One row per participant per task:
+
+| Participant | Task | Result (S/P/F) | Time | Errors (count: where) | Stuck points / quotes | Severity of worst issue |
+|---|---|---|---|---|---|---|
+| P1 | T1 | | | | | |
+
+## Severity scale
+
+Nielsen-style, 0 to 4. Rate by impact on the task, frequency across
+participants, and whether the user can recover alone.
+
+| Level | Meaning | For the release |
+|---|---|---|
+| 4 Catastrophe | User cannot complete the task, or loses data or work | Blocks the release |
+| 3 Major | User completes only with great effort, a wrong turn they can't undo easily, or most participants hit it | Fix before release; shipping it needs an explicit decision recorded in the release task |
+| 2 Minor | Slows the user down; they recover alone | Becomes a task; may ship |
+| 1 Cosmetic | Noticed, no effect on success or time | Backlog task, fix when touching the area |
+| 0 Not a problem | Disagreement or preference, not a usability issue | Drop |
+
+## Heuristic checklist
+
+Nielsen's ten heuristics, phrased for Piper. Tag every finding with one.
+
+1. **Visibility of system status.** A run's, service's, notebook's and
+   Member's state is visible where the user looks, updates without a
+   reload, and "unreachable" or "pending" never looks like "fine".
+2. **Match with ML vocabulary.** Words mean what an ML engineer expects
+   (run, experiment, artifact, model, service). Where Piper's word collides
+   with another meaning (a federation Member vs. a project member), the UI
+   makes clear which one it means.
+3. **User control and freedom.** Every create page has a way back;
+   stop, cancel and delete are reachable and say what they will do.
+4. **Consistency.** The same action has the same name everywhere (this is
+   what page-conventions checks mechanically); the README's terms match the
+   UI's.
+5. **Error prevention.** Forms reject invalid input before submit;
+   destructive actions confirm; defaults work on the configured runtime.
+6. **Recognition over recall.** The user picks a pipeline, artifact,
+   Member or credential from a list instead of typing an ID they must
+   remember from another page.
+7. **Flexibility.** YAML and form paths reach the same result; an expert
+   can paste a manifest, a newcomer can fill a form.
+8. **Minimal design.** Each page shows what the task needs first;
+   advanced fields are not mixed into the first thing a newcomer sees.
+9. **Errors say how to fix.** An error names what is wrong and what to do
+   (which field, which config key, which page), not just a status code or
+   an internal message.
+10. **Help and documentation.** The README quick start and the
+    `config/piper.yaml` comments are enough to finish T1 and T5; an empty
+    page says what to do next.
+
+## Output
+
+- Write the report to `.working/usability/usability-YYYY-MM-DD.md`
+  (gitignored; [docs/README.md](../../README.md) rule 5). This playbook
+  never stores results.
+- Every finding of severity 2 or above becomes a task. Fixes land with
+  the usual per-change checks; a finding that is a repeatable class (an
+  unlabeled error path, a missing empty state) also gets a mechanical
+  check where one fits, such as a page-conventions row.
+- If a scenario no longer matches the product, fix the table above in the
+  same change.
+
+Report template:
+
+```markdown
+# Usability evaluation — YYYY-MM-DD
+
+Build: <commit>  Runtime: <runtime.type>  Layer: agent | human (n=<N>)
+Batch: <what changed>
+
+## Summary
+| Task | Success rate | Median time | Worst severity |
+|---|---|---|---|
+| T1 | | | |
+SUS mean (human only): <score>
+
+## Findings (highest severity first)
+| # | Severity | Heuristic | Task | Where (page/command) | What happened | Suggested fix | Task link |
+|---|---|---|---|---|---|---|---|
+
+## Per-participant records
+<recording template rows>
+
+## Notes on the method
+<deviations: seeded state, time limits, agent bias observed>
+```

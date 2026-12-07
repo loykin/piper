@@ -63,6 +63,11 @@ A feature or fix counts as verified only after the
 definition. Working notes go under `.working/`; see
 [docs/README.md](../README.md) rule 5.
 
+A batch of work that changed user-visible flows (screens, navigation,
+setup or configuration steps) ends with the
+[usability check](qa/usability.md#when-to-run-it): the agent walkthrough at
+the end of every such batch, the human test before a release.
+
 ## Cross-role integration review
 
 Before reporting a change that touches both backend and frontend as done:

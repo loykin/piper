@@ -176,7 +176,11 @@ Notebook servers, volumes, history, proxy and MCP executions.
 ### serving
 Model services.
 - **Does**: validates and deploys a ModelService, archives replaced
-  versions, stops/restarts; `StatusSink` applies driver reports. Stop calls
+  versions, stops/restarts; `StatusSink` applies driver reports. A deploy
+  resolves `from_artifact.run` (`latest` or an id) once and records it in
+  `services.run_id`; Restart redeploys the stored YAML pinned to that run,
+  and `on_success.deploy` pins the run that just finished. Only
+  `POST /services` re-resolves `latest`. Stop calls
   the driver first and writes `stopped` only after it succeeds (`failed`
   stays `failed`); there is no `stopping` status.
 - **Owns**: `services`, `service_history`; Deployments / containers / processes.
@@ -390,7 +394,7 @@ these must say how it avoids making it worse.
 | `runs.status` | queue: `FinalizeStatusCAS` (`internal/queue/queue.go:687`, `:785`), the only path that ends a queued run (`StartSweep` cancels already-started trials through `Queue.Cancel`); runlifecycle: plain `UpdateStatus` (`internal/runlifecycle/runs.go:125`; `recovery.go:86`, `:94`, `:100`, `:125`) | The runlifecycle writes apply only to runs the queue does not track: one that failed before it was enqueued, and untracked runs at recovery |
 | `notebook_servers` | `StatusSink` (`ApplyStatusReport` for live reports, `FinishRun` for stopped/failed; `pkg/notebook/status.go`); `Manager` (`SetRuntime`, `SetStatus`, `MarkStopping`, `StartRun`, `FinishRun`; `pkg/notebook/manager.go`) | Split by column, as designed: a report writes only the columns it carries, with runtime ownership checked in the same `UPDATE`. Stop writes `stopping` only after `Driver.Stop` succeeds and only over a live status (`MarkStopping`), so `failed` keeps its reason |
 | `notebook_volumes` | `Manager` (`SetStatus`, `SetWorkDir` after provisioning, `SetRuntimeID` after `Driver.Start`); `StatusSink` (`SetWorkDir`) | Split by column, as designed: only `SetStatus` writes `status`, so a volume released while a start is in flight stays released |
-| `services` | `Manager` (`Upsert`, `SetRuntime`, `SetStatus`); `StatusSink` (`SetStatusEndpoint`) | Split by column, as designed. `Manager.SetYAML` (`pkg/serving/manager.go:238`) is a full-row `Update` with no callers |
+| `services` | `Manager` (`Upsert`, `SetRuntime`, `SetStatus`); `StatusSink` (`SetStatusEndpoint`) | Split by column, as designed |
 | `projects/<p>/runs/<run>/…` artifact keys | agent writes (`uploadOutputs`); a docker/k8s workload of project `p` through `/store` PUT (`access.Planner.RegisterStore`); `internal/execplane/artifacts.go` deletes (`objectkey.Run`); project delete removes `objectkey.Project` | Keys built only in `internal/objectkey`. A baremetal step runs as the server's OS user and is not isolated (overview §3.3) |
 | `alert_rules`, `schedules` | Config columns by the handler; runtime columns by the engine / runlifecycle | Split by column, as designed |
 

@@ -51,7 +51,15 @@
   or download a model location themselves.
   `deployService` calls `serving.Manager.Validate` *before* resolving the
   model, and a source that does not exist (`serving.ErrModelNotFound`) is a
-  400 before anything is stopped or replaced; keep that order. Direct-mode
+  400 before anything is stopped or replaced; keep that order.
+  `deployService(ctx, projectID, yaml, pinnedRunID)` is the only deploy
+  path (overview §2.2, A3). `POST /services` passes `""` and resolves the
+  YAML's `run`; `RestartService` passes the stored `services.run_id`;
+  `on_success.deploy` (`runlifecycle.HandleRunSuccess`) passes the run that
+  just finished. A pin replaces only the `from_artifact.run` handed to the
+  resolver: the stored YAML is always the bytes the user sent (never
+  re-marshaled), and a pinned run that is gone is
+  `serving.ErrModelNotFound`, never a fallback to `latest`. Direct-mode
   Docker serving
   bind-mounts that resolved directory read-only at `/piper/model` and sets
   `PIPER_MODEL_DIR` to the container path; a host path in an environment

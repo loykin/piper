@@ -61,8 +61,10 @@ type Deps struct {
 	StartedAt          time.Time
 
 	// Callback hooks — plain func values so this package never imports piper.
-	OnRunStart    func(ctx context.Context, runID string, pl *pipeline.Pipeline)
-	DeployService func(ctx context.Context, projectID string, yamlBytes []byte) (*serving.Service, error)
+	OnRunStart func(ctx context.Context, runID string, pl *pipeline.Pipeline)
+	// DeployService deploys yamlBytes pinned to runID (empty resolves the
+	// YAML's run).
+	DeployService func(ctx context.Context, projectID string, yamlBytes []byte, runID string) (*serving.Service, error)
 	// DeleteArtifacts removes a run's objects from Store
 	// (objectkey.Run(projectID, runID)); DeleteWorkspace removes its step
 	// workspaces under OutputDir/work.

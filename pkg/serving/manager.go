@@ -202,28 +202,6 @@ func (m *Manager) Delete(ctx context.Context, projectID, name string) error {
 	return nil
 }
 
-// Restart stops and re-deploys a service with the resolved artifact.
-func (m *Manager) Restart(ctx context.Context, projectID string, svc ModelService, model ResolvedModel, yamlStr string) error {
-	if projectID == "" {
-		return fmt.Errorf("serving: project ID is required")
-	}
-	_, err := m.Replace(ctx, projectID, svc, model, yamlStr)
-	return err
-}
-
-// SetYAML stores the original YAML on the service record.
-func (m *Manager) SetYAML(ctx context.Context, projectID, name, yaml string) error {
-	if projectID == "" {
-		return fmt.Errorf("serving: project ID is required")
-	}
-	svc, err := m.repo.Get(ctx, projectID, name)
-	if err != nil || svc == nil {
-		return fmt.Errorf("service %q not found", name)
-	}
-	svc.YAML = yaml
-	return m.repo.Update(ctx, svc)
-}
-
 // UpdateStatus applies backend-observed state through the shared runtime sink.
 func (m *Manager) UpdateStatus(ctx context.Context, projectID, runtimeID, name, status, reason, endpoint string) error {
 	return m.status.Update(ctx, projectID, runtimeID, name, status, reason, endpoint)

@@ -630,8 +630,11 @@ func waitServiceRunID(t *testing.T, serverURL, serviceName, wantRunID string, ti
 //  1. A tiny httptest.Server acts as the "service process" on the resolved port
 //     so that waitReady() succeeds immediately, avoiding the 10-second timeout.
 //  2. The pipeline is run twice. After each successful run, handleRunSuccess
-//     calls DeployService and sets service.RunID to the current run's ID.
+//     redeploys the service pinned to the current run (service.RunID).
 //  3. After the second run we poll until service.RunID == secondRunID.
+//  4. The stored YAML is unchanged; a third run without on_success, then a
+//     Restart, keeps secondRunID; a redeploy re-resolves "latest" to the
+//     third run (overview A3).
 func TestE2E_OnSuccessDeployTriggersRedeploy(t *testing.T) {
 	const (
 		pipelineName = "e2e-on-success-pipeline"
@@ -712,6 +715,39 @@ spec:
 	// handleRunSuccess fires asynchronously; poll until service.RunID reflects
 	// the second run.
 	waitServiceRunID(t, srv.URL, serviceName, secondRunID, 60*time.Second)
+
+	// The redeploy pinned the run and kept the stored YAML byte-identical
+	// ("run: latest" is not rewritten to the run id).
+	rec, err := piperInst.repos.Serving.Get(context.Background(), e2eProjectID, serviceName)
+	if err != nil || rec == nil {
+		t.Fatalf("service record: %+v, %v", rec, err)
+	}
+	if rec.YAML != serviceYAML {
+		t.Fatalf("stored YAML changed by on_success.deploy:\n%s\nwant:\n%s", rec.YAML, serviceYAML)
+	}
+
+	// ----- Third run without on_success: Restart keeps the pinned run -----
+	plainYAML := strings.Replace(pipelineYAML, fmt.Sprintf("  on_success:\n    deploy:\n      service: %s\n", serviceName), "", 1)
+	if plainYAML == pipelineYAML {
+		t.Fatal("could not strip on_success from the pipeline YAML")
+	}
+	thirdRunID := postRun(t, srv.URL, plainYAML)
+	waitRunStatus(t, srv.URL, thirdRunID, "success", 30*time.Second)
+
+	resp, err := http.Post(srv.URL+e2eBase()+"/services/"+serviceName+"/restart", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("restart status = %d: %s", resp.StatusCode, b)
+	}
+	waitServiceRunID(t, srv.URL, serviceName, secondRunID, 5*time.Second)
+
+	// A redeploy re-resolves "latest".
+	postService(t, srv.URL, serviceYAML)
+	waitServiceRunID(t, srv.URL, serviceName, thirdRunID, 15*time.Second)
 }
 
 // TestE2E_ProcessGPUsFlowsToCUDA verifies the full path of driver.process.gpus

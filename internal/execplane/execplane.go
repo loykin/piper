@@ -460,7 +460,7 @@ func New(cfg Config) (*App, error) {
 		MisfireGracePeriod:     cfg.Schedule.MisfireGracePeriod,
 		StartedAt:              p.startedAt,
 		OnRunStart:             cfg.Hooks.OnRunStart,
-		DeployService:          p.DeployService,
+		DeployService:          p.deployService,
 		DeleteArtifacts:        deleteArtifactsFromStore,
 		DeleteWorkspace:        deleteRunWorkspace,
 		EnqueuePipelineCreated: enqueuePipelineCreated,

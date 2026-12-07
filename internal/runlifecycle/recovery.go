@@ -11,8 +11,6 @@ import (
 	"github.com/loykin/piper/pkg/pipeline"
 	"github.com/loykin/piper/pkg/pipeline/run"
 	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/serving"
-	"gopkg.in/yaml.v3"
 )
 
 // HandleRunSuccess is called (in a goroutine, via Queue.OnRunSuccess) when a
@@ -31,16 +29,9 @@ func (m *Manager) HandleRunSuccess(ctx context.Context, runID string, pl *pipeli
 	if svc.YAML == "" {
 		return
 	}
-	// Re-deploy with the new run's artifact
-	ms, err := serving.Parse([]byte(svc.YAML))
-	if err != nil {
-		return
-	}
-	if ms.Spec.Model.FromArtifact != nil {
-		ms.Spec.Model.FromArtifact.Run = runID
-	}
-	updatedYAML, _ := yaml.Marshal(ms)
-	if _, err := m.deps.DeployService(ctx, projectContext.ID, updatedYAML); err != nil {
+	// Re-deploy the stored YAML unchanged, pinned to the run that just
+	// finished (overview A3).
+	if _, err := m.deps.DeployService(ctx, projectContext.ID, []byte(svc.YAML), runID); err != nil {
 		slog.Warn("auto-deploy on run success failed", "run_id", runID, "service", trigger.Service, "err", err)
 	}
 }

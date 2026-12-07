@@ -8,16 +8,22 @@ import (
 	"github.com/loykin/piper/pkg/serving"
 )
 
-// DeployService parses a ModelService YAML and deploys it.
+// DeployService parses a ModelService YAML and deploys it. A from_artifact
+// model resolves the YAML's run ("latest" or an id) now.
 func (p *App) DeployService(ctx context.Context, projectID string, yamlBytes []byte) (*serving.Service, error) {
+	return p.deployService(ctx, projectID, yamlBytes, "")
+}
+
+// deployService deploys yamlBytes in projectID. pinnedRunID, when set,
+// replaces the from_artifact run the YAML names (overview A3): Restart
+// passes the run the service was deployed from and on_success.deploy the
+// run that just finished. Empty resolves the YAML's run. The YAML is stored
+// as given either way; the resolved run is recorded in services.run_id.
+func (p *App) deployService(ctx context.Context, projectID string, yamlBytes []byte, pinnedRunID string) (*serving.Service, error) {
 	if projectID == "" {
 		return nil, fmt.Errorf("project ID is required")
 	}
 	ctx = project.WithContext(ctx, project.Context{ID: projectID})
-	return p.deployService(ctx, projectID, yamlBytes)
-}
-
-func (p *App) deployService(ctx context.Context, projectID string, yamlBytes []byte) (*serving.Service, error) {
 	svc, err := serving.Parse(yamlBytes)
 	if err != nil {
 		return nil, err
@@ -28,7 +34,16 @@ func (p *App) deployService(ctx context.Context, projectID string, yamlBytes []b
 	if err := p.serving.manager.Validate(*svc); err != nil {
 		return nil, err
 	}
-	model, err := p.resolveServiceModel(ctx, projectID, svc.Spec.Model)
+	ref := svc.Spec.Model
+	if pinnedRunID != "" {
+		if ref.FromArtifact == nil {
+			return nil, fmt.Errorf("service %q serves upload %q; it cannot be pinned to run %s", svc.Metadata.Name, ref.FromUpload, pinnedRunID)
+		}
+		pinned := *ref.FromArtifact
+		pinned.Run = pinnedRunID
+		ref.FromArtifact = &pinned
+	}
+	model, err := p.resolveServiceModel(ctx, projectID, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +88,10 @@ func (p *App) RestartService(ctx context.Context, projectID, name string) error 
 	if rec.YAML == "" {
 		return fmt.Errorf("service %q has no stored YAML; cannot restart", name)
 	}
-	_, err = p.DeployService(ctx, projectID, []byte(rec.YAML))
+	// The run the service was deployed from, not the YAML's "latest": a
+	// Restart serves the same model. If that run or its artifact is gone the
+	// resolver answers serving.ErrModelNotFound.
+	_, err = p.deployService(ctx, projectID, []byte(rec.YAML), rec.RunID)
 	return err
 }
 

@@ -529,6 +529,7 @@ func (p *Planner) RegisterStore(r gin.IRoutes)       // /store
     which is the same run.
   - The unused `serving.Manager.Restart` and `SetYAML` (`manager.go:229-249`)
     are deleted.
+  - Done in S7a (as built there).
 - **A5 existence before deploy.** It lands early, in S3a, with the new
   resolver: the deleted-upload error of §2.1 needs it.
   - `artifact.Resolve` ends with a `store.List` of the key. A `from_artifact`
@@ -1025,11 +1026,40 @@ unless marked independent.
     project's token, `/metrics` 401 with a project token.
 
 **Step 8**
-- **S7a A3 pin.** Files: `internal/execplane/service_api.go`,
-  `internal/runlifecycle/recovery.go`, `pkg/serving/manager.go`. Check:
+- **S7a A3 pin.** Status: done. Files: `internal/execplane/service_api.go`,
+  `internal/execplane/execplane.go`, `internal/runlifecycle/recovery.go`,
+  `internal/runlifecycle/manager.go`, `pkg/serving/manager.go`. Check:
   pinned-run e2e (deploy → new successful run → Restart → same `run_id`);
   `on_success.deploy` keeps the stored YAML byte-identical. A5 landed in
   S3a and A6 in S4d.
+  As built:
+  - `App.deployService(ctx, projectID, yaml, pinnedRunID)` is the one
+    deploy path; `DeployService` (the `POST /services` hook and
+    `Piper.DeployService`) passes `""`. A pin replaces only the
+    `from_artifact.run` handed to the resolver; the YAML is stored as
+    given and the resolved run goes to `services.run_id`.
+  - `runlifecycle.Deps.DeployService` takes the run id and is wired to
+    `deployService`, so `on_success.deploy` passes the stored YAML bytes
+    and the finished run; the `yaml.Marshal` round trip is gone.
+  - A pin on a `from_upload` service is an error
+    (`service … serves upload …; it cannot be pinned to run …`). Restart
+    never hits it (an upload service has no `run_id`); an
+    `on_success.deploy` naming an upload service logs it as a failed
+    auto-deploy, where it used to restart the service on the same upload.
+  - Restart with a pinned run whose row or artifact is gone answers 400
+    with the resolver's `model … of run <id> not found`; it does not fall
+    back to `latest`.
+  - k8s Pod recreation needed no change: the key is in the Deployment's
+    init-container args (`--prefix`) and the access Secret holds only the
+    store URL and token, so a recreated Pod fetches the same run's folder.
+  - Tests: `TestServiceRestartKeepsDeployedRun` (Restart keeps the run,
+    redeploy re-resolves `latest`), `TestServiceRestartPinnedRunGoneIsNotFound`,
+    `TestOnSuccessDeployPinsFinishedRunAndKeepsYAML` (`internal/execplane`),
+    and `TestE2E_OnSuccessDeployTriggersRedeploy` (tag e2e, baremetal)
+    extended with the byte-identical YAML, Restart after a newer run, and
+    redeploy checks.
+  - `pipeline.DeployTrigger.Artifact` is parsed but unused; the service's
+    own `from_artifact` step and artifact are what get pinned.
 
 ## Decisions
 

@@ -2,7 +2,9 @@ package membertunnel
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/loykin/piper/internal/memberclient"
@@ -16,27 +18,61 @@ import (
 // transports feed it: the gRPC tunnel Client for a remote Member and
 // InProcess for the Local Member. Neither transport verifies anything on
 // its own, so a local and a remote Member accept exactly the same calls.
+//
+// Each delegation is accepted once: the endpoint keeps the nonce of every
+// delegation it accepted until that delegation expires, and refuses a
+// nonce it holds. The set is bounded by the delegations accepted within one
+// DelegationTTL and is pruned by expiry.
 type Endpoint struct {
 	homeID   string
 	memberID string
 	key      string
 	member   memberclient.Client
 	project  projectclient.StreamClient
+
+	mu     sync.Mutex
+	seen   map[string]time.Time // nonce → its delegation's expiry
+	pruned time.Time
 }
 
 // NewEndpoint builds the endpoint of Member memberID of Home homeID. key is
-// the delegation signing key shared with the Home: the enrollment token for
-// a remote Member, a per-transport random key for the Local Member. member
-// serves the project lifecycle RPCs; project serves the project HTTP
-// stream.
+// the delegation signing key shared with the Home: for a remote Member the
+// key derived at enrollment for this connection, for the Local Member a
+// per-transport random key. member serves the project lifecycle RPCs;
+// project serves the project HTTP stream.
 func NewEndpoint(homeID, memberID, key string, member memberclient.Client, project projectclient.StreamClient) *Endpoint {
-	return &Endpoint{homeID: homeID, memberID: memberID, key: key, member: member, project: project}
+	return &Endpoint{homeID: homeID, memberID: memberID, key: key, member: member, project: project, seen: make(map[string]time.Time)}
+}
+
+// verify checks one call's delegation (verifyCall) and that its nonce has
+// not been used.
+func (e *Endpoint) verify(payload []byte, method string) error {
+	now := time.Now()
+	auth, err := verifyCall(payload, e.key, e.homeID, e.memberID, method, now)
+	if err != nil {
+		return err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if now.Sub(e.pruned) >= time.Second {
+		for nonce, expires := range e.seen {
+			if !now.Before(expires) {
+				delete(e.seen, nonce)
+			}
+		}
+		e.pruned = now
+	}
+	if _, used := e.seen[auth.Nonce]; used {
+		return fmt.Errorf("membertunnel: delegated authorization was already used")
+	}
+	e.seen[auth.Nonce] = auth.ExpiresAt
+	return nil
 }
 
 // Call verifies one RPC call (the encoded callEnvelope of method) and
 // dispatches it to the Member. The result is the encoded response.
 func (e *Endpoint) Call(ctx context.Context, method string, payload []byte) ([]byte, error) {
-	if err := verifyCall(payload, e.key, e.homeID, e.memberID, method, time.Now()); err != nil {
+	if err := e.verify(payload, method); err != nil {
 		return nil, err
 	}
 	return dispatch(ctx, e.member, method, payload)
@@ -48,7 +84,7 @@ func (e *Endpoint) Call(ctx context.Context, method string, payload []byte) ([]b
 // the signed ones answers 403, so a delegation for one path cannot be
 // replayed against another.
 func (e *Endpoint) OpenHTTP(ctx context.Context, payload []byte) (http.Handler, error) {
-	if err := verifyCall(payload, e.key, e.homeID, e.memberID, MethodProjectHTTP, time.Now()); err != nil {
+	if err := e.verify(payload, MethodProjectHTTP); err != nil {
 		return nil, err
 	}
 	env, err := decodeCall[httpOpenRequest](payload)

@@ -158,15 +158,19 @@ func TestValidateHomeRejectsWorkloadAddrEqualToHTTPAddr(t *testing.T) {
 	}
 }
 
-func TestValidateDeploymentMemberRejectsInvalidHomeURLScheme(t *testing.T) {
-	cfg := RootConfig{
-		Storage:    StorageConfig{URL: "s3://bucket"},
-		Deployment: DeploymentConfig{Mode: DeploymentModeMember, MemberID: "member-1"},
-		Home:       HomeConfig{ID: "home-1", URL: "grpc://home.example.com", EnrollmentToken: "secret"},
-		Runtime:    RuntimeConfig{Type: InfrastructureBaremetal},
-	}
-	if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "http or https") {
-		t.Fatalf("expected home.url scheme error, got: %v", err)
+// The Member tunnel is TLS only: a home.url that is not https is refused,
+// plaintext http included.
+func TestValidateDeploymentMemberRequiresHTTPSHomeURL(t *testing.T) {
+	for _, homeURL := range []string{"grpc://home.example.com", "http://home.example.com:9090"} {
+		cfg := RootConfig{
+			Storage:    StorageConfig{URL: "s3://bucket"},
+			Deployment: DeploymentConfig{Mode: DeploymentModeMember, MemberID: "member-1"},
+			Home:       HomeConfig{ID: "home-1", URL: homeURL, EnrollmentToken: "secret"},
+			Runtime:    RuntimeConfig{Type: InfrastructureBaremetal},
+		}
+		if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "must be an https URL") {
+			t.Fatalf("%s: expected home.url scheme error, got: %v", homeURL, err)
+		}
 	}
 }
 
@@ -195,6 +199,10 @@ func TestValidateDeploymentHomeFederation(t *testing.T) {
 		t.Fatalf("expected home.id error, got: %v", err)
 	}
 	base.Home.ID = "home-1"
+	if err := ValidateServer(base); err == nil || !strings.Contains(err.Error(), "server.tls.enabled is required") {
+		t.Fatalf("expected the tunnel to require TLS, got: %v", err)
+	}
+	base.Server.TLS = TLSConfig{Enabled: true, CertFile: "server.crt", KeyFile: "server.key"}
 	if err := ValidateServer(base); err != nil {
 		t.Fatalf("valid home federation config rejected: %v", err)
 	}
@@ -324,6 +332,7 @@ func TestValidateDeploymentMemberRejectsControlDatabase(t *testing.T) {
 func controlOnlyHome() RootConfig {
 	c := Defaults()
 	c.Home = HomeConfig{ID: "home-1", TunnelAddr: ":9090", Members: map[string]string{"member-1": "token-1"}}
+	c.Server.TLS = TLSConfig{Enabled: true, CertFile: "server.crt", KeyFile: "server.key"}
 	return c
 }
 
@@ -378,7 +387,7 @@ func TestValidateMemberRejectsControlPlaneKeys(t *testing.T) {
 		c := Defaults()
 		c.Runtime.Type = InfrastructureBaremetal
 		c.Deployment = DeploymentConfig{Mode: DeploymentModeMember, MemberID: "member-1"}
-		c.Home = HomeConfig{ID: "home-1", URL: "http://home:9090", EnrollmentToken: "token"}
+		c.Home = HomeConfig{ID: "home-1", URL: "https://home:9090", EnrollmentToken: "token"}
 		return c
 	}
 	if err := ValidateServer(member()); err != nil {

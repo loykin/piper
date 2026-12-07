@@ -388,12 +388,13 @@ that happen to share a process, not one database with a convention.
 - System-scoped calls (§7) carry an empty `ProjectID` and role admin. The
   Home issues them only behind `requireSystemAdmin`. The Member's
   `/system` group accepts only delegations with an empty `ProjectID`.
-- **Step 7 still owns** (G6): TLS required for the tunnel,
-  constant-time enrollment compare, a signing key separate from the
-  enrollment token (the in-process key is already separate), refusing a
-  second live connection, and replay protection (nonce). G7 (bounded
-  frame queues, now on the path of all remote project traffic) also stays
-  in step 7.
+- **Step 7 (done)** closed G6: the tunnel is TLS only, the enrollment
+  token is compared in constant time, each connection signs with its own
+  key derived from the token and both sides' nonces (the in-process key
+  stays a per-process random key), a second live enrollment is refused,
+  and each delegation carries a nonce the endpoint accepts once. It also
+  closed G7: each stream direction is flow controlled by a credit window
+  ([federation.md#trust-model](federation.md#trust-model)).
 
 ### 6. Shared code on both sides
 

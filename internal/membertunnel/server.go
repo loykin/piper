@@ -18,10 +18,13 @@ type ServerConfig struct {
 	HomeID string
 	// Tokens maps MemberID to its static enrollment secret, one per Member
 	// — see the package doc for why rotation/revocation isn't built yet.
+	// A token proves a Member's identity at enrollment and is the secret
+	// each connection's delegation key is derived from; it never keys a
+	// signature itself.
 	Tokens map[string]string
 	// OnConnectionChanged persists Home-owned lifecycle state. It is invoked
-	// only for the active connection of a Member; a superseded connection
-	// cannot incorrectly mark a replacement offline.
+	// only for an accepted connection; a refused second enrollment changes
+	// nothing.
 	OnConnectionChanged func(ctx context.Context, homeID, memberID string, connected bool) error
 }
 
@@ -54,9 +57,14 @@ func (s *Server) Client(memberID string) (Transport, bool) {
 }
 
 // Connect implements agentpb.MemberTunnelServiceServer. The first frame
-// must be a MemberEnrollment with a token matching cfg.Tokens[member_id];
-// every subsequent frame must be a MemberRPCResponse correlated to a
-// pending call made through the resulting remoteMemberClient.
+// must be a MemberEnrollment for this Home whose token matches
+// cfg.Tokens[member_id] (compared in constant time) from a Member that has
+// no live connection: a second enrollment is refused (AlreadyExists), not a
+// takeover, and the Member retries until keepalive has dropped the old
+// connection. An accepted enrollment is answered with the Home's nonce
+// before any other frame, and both sides derive the connection's delegation
+// key (deriveDelegationKey). Every later frame must be a MemberRPCResponse
+// or a project HTTP stream frame.
 func (s *Server) Connect(stream agentpb.MemberTunnelService_ConnectServer) error {
 	first, err := stream.Recv()
 	if err != nil {
@@ -69,9 +77,13 @@ func (s *Server) Connect(stream agentpb.MemberTunnelService_ConnectServer) error
 	if enroll.HomeId != s.cfg.HomeID {
 		return status.Errorf(codes.PermissionDenied, "membertunnel: home_id %q does not match this Home", enroll.HomeId)
 	}
-	wantToken, known := s.cfg.Tokens[enroll.MemberId]
-	if !known || wantToken == "" || wantToken != enroll.Token {
+	if !tokenMatches(s.cfg.Tokens[enroll.MemberId], enroll.Token) {
 		return status.Errorf(codes.PermissionDenied, "membertunnel: member %q failed enrollment", enroll.MemberId)
+	}
+	homeNonce := newNonce()
+	key, err := deriveDelegationKey(enroll.Token, enroll.Nonce, homeNonce, s.cfg.HomeID, enroll.MemberId)
+	if err != nil {
+		return status.Error(codes.InvalidArgument, err.Error())
 	}
 
 	var sendMu sync.Mutex
@@ -80,33 +92,38 @@ func (s *Server) Connect(stream agentpb.MemberTunnelService_ConnectServer) error
 		defer sendMu.Unlock()
 		return stream.Send(msg)
 	}
-	rc := newRemoteMemberClient(enroll.MemberId, wantToken, send)
+	rc := newRemoteMemberClient(enroll.MemberId, key, send)
 
+	// Register and answer under sendMu, so the acceptance is the first
+	// frame the Member sees even if a caller finds rc at once.
+	sendMu.Lock()
 	s.mu.Lock()
+	if _, live := s.members[enroll.MemberId]; live {
+		s.mu.Unlock()
+		sendMu.Unlock()
+		return status.Errorf(codes.AlreadyExists, "membertunnel: member %q already has a live connection", enroll.MemberId)
+	}
 	s.members[enroll.MemberId] = rc
 	s.mu.Unlock()
+	err = stream.Send(&agentpb.HomeMessage{Payload: &agentpb.HomeMessage_Enrolled{Enrolled: &agentpb.MemberEnrollmentAccepted{Nonce: homeNonce}}})
+	sendMu.Unlock()
+	if err != nil {
+		s.remove(enroll.MemberId)
+		rc.closeAll()
+		return err
+	}
 	if s.cfg.OnConnectionChanged != nil {
 		if err := s.cfg.OnConnectionChanged(stream.Context(), enroll.HomeId, enroll.MemberId, true); err != nil {
-			s.mu.Lock()
-			if s.members[enroll.MemberId] == rc {
-				delete(s.members, enroll.MemberId)
-			}
-			s.mu.Unlock()
+			s.remove(enroll.MemberId)
 			rc.closeAll()
 			return status.Errorf(codes.Internal, "membertunnel: persist enrollment: %v", err)
 		}
 	}
 	slog.Info("member enrolled", "member_id", enroll.MemberId, "home_id", enroll.HomeId)
 	defer func() {
-		removed := false
-		s.mu.Lock()
-		if s.members[enroll.MemberId] == rc {
-			delete(s.members, enroll.MemberId)
-			removed = true
-		}
-		s.mu.Unlock()
+		s.remove(enroll.MemberId)
 		rc.closeAll()
-		if removed && s.cfg.OnConnectionChanged != nil {
+		if s.cfg.OnConnectionChanged != nil {
 			disconnectCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			if err := s.cfg.OnConnectionChanged(disconnectCtx, enroll.HomeId, enroll.MemberId, false); err != nil {
@@ -131,6 +148,14 @@ func (s *Server) Connect(stream agentpb.MemberTunnelService_ConnectServer) error
 		}
 		rc.deliver(resp)
 	}
+}
+
+// remove drops memberID's connection. Only the connection that registered
+// it calls this: a second enrollment never replaces a live one.
+func (s *Server) remove(memberID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.members, memberID)
 }
 
 var _ agentpb.MemberTunnelServiceServer = (*Server)(nil)

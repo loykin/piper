@@ -2,6 +2,7 @@ package memberclient
 
 import (
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
@@ -15,9 +16,12 @@ import (
 const DelegationTTL = time.Minute
 
 // SignDelegation turns Home's authorization decision into a short-lived,
-// project-, operation-, and payload-bound credential that a remote Member
-// can verify. The enrollment token is reused only as HMAC key material with
-// a domain-separated payload.
+// project-, operation-, and payload-bound credential that a Member can
+// verify. key is the transport's delegation key: for a remote Member the
+// per-connection key derived at enrollment (never the enrollment token
+// itself), for the Local Member a per-process random key. Each delegation
+// carries a fresh random nonce, so the Member can refuse a replay
+// (membertunnel.Endpoint).
 func SignDelegation(auth AuthContext, ref project.ProjectRef, operation string, payload []byte, key string, now time.Time) (AuthContext, error) {
 	if strings.TrimSpace(key) == "" {
 		return AuthContext{}, fmt.Errorf("memberclient: delegation signing key is empty")
@@ -28,6 +32,9 @@ func SignDelegation(auth AuthContext, ref project.ProjectRef, operation string, 
 	auth.IssuedAt = now.UTC()
 	auth.ExpiresAt = auth.IssuedAt.Add(DelegationTTL)
 	auth.Operation = operation
+	nonce := make([]byte, 16)
+	_, _ = rand.Read(nonce) // crypto/rand.Read never fails (Go 1.24+).
+	auth.Nonce = base64.RawURLEncoding.EncodeToString(nonce)
 	sum := sha256.Sum256(payload)
 	auth.PayloadHash = base64.RawURLEncoding.EncodeToString(sum[:])
 	auth.Signature = signature(auth, ref, key)
@@ -36,9 +43,14 @@ func SignDelegation(auth AuthContext, ref project.ProjectRef, operation string, 
 
 // VerifyDelegation rejects forged, expired, future-dated, and overly long
 // authorization contexts before a Member dispatches a tunneled operation.
+// It does not remember nonces: refusing a replayed one is the Member
+// endpoint's job (membertunnel.Endpoint).
 func VerifyDelegation(auth AuthContext, ref project.ProjectRef, operation string, payload []byte, key string, now time.Time) error {
 	if strings.TrimSpace(key) == "" || auth.Signature == "" {
 		return fmt.Errorf("memberclient: missing delegated authorization signature")
+	}
+	if auth.Nonce == "" {
+		return fmt.Errorf("memberclient: delegated authorization has no nonce")
 	}
 	now = now.UTC()
 	if auth.IssuedAt.IsZero() || auth.ExpiresAt.IsZero() || !auth.ExpiresAt.After(auth.IssuedAt) {
@@ -79,6 +91,7 @@ func signature(auth AuthContext, ref project.ProjectRef, key string) string {
 		strconv.Itoa(int(auth.Role)),
 		auth.Operation,
 		auth.PayloadHash,
+		auth.Nonce,
 		strconv.FormatInt(auth.IssuedAt.UnixNano(), 10),
 		strconv.FormatInt(auth.ExpiresAt.UnixNano(), 10),
 	}

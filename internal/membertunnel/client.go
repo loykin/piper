@@ -2,7 +2,6 @@ package membertunnel
 
 import (
 	"context"
-	"crypto/tls"
 	"fmt"
 	"io"
 	"log/slog"
@@ -11,8 +10,6 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
-	"google.golang.org/grpc/credentials/insecure"
 
 	"github.com/loykin/piper/internal/agentpb"
 	"github.com/loykin/piper/internal/memberclient"
@@ -21,6 +18,7 @@ import (
 
 // Config configures a Member's outbound tunnel to its Home.
 type Config struct {
+	// HomeURL is the Home's tunnel address; it must be https.
 	HomeURL  string
 	HomeID   string
 	MemberID string
@@ -28,73 +26,74 @@ type Config struct {
 	// sides — see server.go's ServerConfig.Tokens and the package doc for
 	// why rotation/revocation is deferred.
 	Token string
+	// CAFile is a PEM bundle the Home's tunnel certificate is verified
+	// against (home.ca_file); empty means the system roots.
+	CAFile string
 }
 
 // Client is the gRPC transport of a remote Member: connect → enroll → feed
 // every incoming RPC command and HTTP stream to the Member's Endpoint →
-// reconnect on disconnect. It verifies nothing itself; the Endpoint checks
-// each call's delegation against this Member's identity and its enrollment
-// token. HTTP stream frames are constrained to the Member's private project
-// router and cannot name or dial an arbitrary target host.
+// reconnect on disconnect. It verifies nothing itself; each connection's
+// Endpoint checks every call's delegation against this Member's identity
+// and the delegation key derived at that connection's enrollment. HTTP
+// stream frames are constrained to the Member's private project router and
+// cannot name or dial an arbitrary target host.
 type Client struct {
-	cfg      Config
-	endpoint *Endpoint
-	httpMu   sync.Mutex
-	httpIn   map[string]*httpFrameQueue
+	cfg            Config
+	member         memberclient.Client
+	project        projectclient.StreamClient
+	reconnectDelay time.Duration
 }
 
-// NewClient creates the tunnel transport of Member cfg.MemberID. Its
-// Endpoint serves member's project lifecycle RPCs and project's HTTP
-// stream, verified with cfg.Token as the delegation key.
+// NewClient creates the tunnel transport of Member cfg.MemberID. member
+// serves the project lifecycle RPCs and project the project HTTP stream,
+// behind each connection's Endpoint.
 func NewClient(cfg Config, member memberclient.Client, project projectclient.StreamClient) *Client {
-	return &Client{
-		cfg:      cfg,
-		endpoint: NewEndpoint(cfg.HomeID, cfg.MemberID, cfg.Token, member, project),
-		httpIn:   make(map[string]*httpFrameQueue),
-	}
+	return &Client{cfg: cfg, member: member, project: project, reconnectDelay: reconnectDelay}
 }
 
 // Run connects to Home and serves RPC commands, reconnecting on disconnect.
-// Blocks until ctx is cancelled.
+// Blocks until ctx is cancelled. A HomeURL that is not https fails at once:
+// the tunnel carries the enrollment token and is TLS only.
 func (c *Client) Run(ctx context.Context) error {
 	if c.cfg.HomeURL == "" || c.cfg.HomeID == "" || c.cfg.MemberID == "" {
 		return fmt.Errorf("membertunnel client: HomeURL, HomeID, and MemberID are required")
 	}
+	u, err := url.Parse(c.cfg.HomeURL)
+	if err != nil || u.Host == "" || u.Scheme != "https" {
+		return fmt.Errorf("membertunnel client: HomeURL %q must be an https URL", c.cfg.HomeURL)
+	}
+	dialOptions, err := clientDialOptions(u.Hostname(), c.cfg.CAFile)
+	if err != nil {
+		return err
+	}
 	for {
-		if err := c.connectAndServe(ctx); err != nil && ctx.Err() == nil {
-			slog.Warn("member tunnel disconnected, reconnecting in 5s", "member_id", c.cfg.MemberID, "err", err)
+		if err := c.connectAndServe(ctx, u.Host, dialOptions); err != nil && ctx.Err() == nil {
+			slog.Warn("member tunnel disconnected, reconnecting", "member_id", c.cfg.MemberID, "in", c.reconnectDelay, "err", err)
 		}
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-time.After(5 * time.Second):
+		case <-time.After(c.reconnectDelay):
 		}
 	}
 }
 
-func (c *Client) connectAndServe(ctx context.Context) error {
-	u, err := url.Parse(c.cfg.HomeURL)
-	if err != nil || u.Host == "" {
-		return fmt.Errorf("membertunnel client: invalid HomeURL %q", c.cfg.HomeURL)
-	}
-	var transport credentials.TransportCredentials
-	if u.Scheme == "https" {
-		transport = credentials.NewTLS(&tls.Config{ServerName: u.Hostname(), MinVersion: tls.VersionTLS12})
-	} else {
-		transport = insecure.NewCredentials()
-	}
-	conn, err := grpc.NewClient(u.Host, grpc.WithTransportCredentials(transport))
+func (c *Client) connectAndServe(ctx context.Context, target string, dialOptions []grpc.DialOption) error {
+	conn, err := grpc.NewClient(target, dialOptions...)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = conn.Close() }()
 
 	stub := agentpb.NewMemberTunnelServiceClient(conn)
-	stream, err := stub.Connect(ctx)
+	streamCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stream, err := stub.Connect(streamCtx)
 	if err != nil {
 		return err
 	}
-	return c.serve(ctx, stream)
+	return c.serve(streamCtx, stream)
 }
 
 // memberStream is the subset of agentpb.MemberTunnelService_ConnectClient
@@ -105,17 +104,19 @@ type memberStream interface {
 	Recv() (*agentpb.HomeMessage, error)
 }
 
+// memberConn is one enrolled connection on the Member side: its Endpoint,
+// keyed with the connection's delegation key, and its open HTTP streams.
+type memberConn struct {
+	endpoint *Endpoint
+	send     func(*agentpb.MemberMessage) error
+
+	mu      sync.Mutex
+	streams map[string]*tunnelStream
+}
+
 // serve runs the enrollment handshake and the command dispatch loop against
 // an already-established stream.
 func (c *Client) serve(ctx context.Context, stream memberStream) error {
-	defer func() {
-		c.httpMu.Lock()
-		for id, q := range c.httpIn {
-			q.close()
-			delete(c.httpIn, id)
-		}
-		c.httpMu.Unlock()
-	}()
 	var sendMu sync.Mutex
 	send := func(msg *agentpb.MemberMessage) error {
 		sendMu.Lock()
@@ -123,18 +124,38 @@ func (c *Client) serve(ctx context.Context, stream memberStream) error {
 		return stream.Send(msg)
 	}
 
+	memberNonce := newNonce()
 	if err := send(&agentpb.MemberMessage{
 		Payload: &agentpb.MemberMessage_Enroll{
 			Enroll: &agentpb.MemberEnrollment{
 				HomeId:   c.cfg.HomeID,
 				MemberId: c.cfg.MemberID,
 				Token:    c.cfg.Token,
+				Nonce:    memberNonce,
 			},
 		},
 	}); err != nil {
 		return err
 	}
-	slog.Info("member tunnel enrollment request sent", "member_id", c.cfg.MemberID, "home_url", c.cfg.HomeURL)
+	first, err := stream.Recv()
+	if err != nil {
+		return err
+	}
+	accepted := first.GetEnrolled()
+	if accepted == nil {
+		return fmt.Errorf("membertunnel client: Home's first frame is not an enrollment acceptance")
+	}
+	key, err := deriveDelegationKey(c.cfg.Token, memberNonce, accepted.Nonce, c.cfg.HomeID, c.cfg.MemberID)
+	if err != nil {
+		return err
+	}
+	conn := &memberConn{
+		endpoint: NewEndpoint(c.cfg.HomeID, c.cfg.MemberID, key, c.member, c.project),
+		send:     send,
+		streams:  make(map[string]*tunnelStream),
+	}
+	defer conn.closeAll()
+	slog.Info("member tunnel enrolled", "member_id", c.cfg.MemberID, "home_url", c.cfg.HomeURL)
 
 	for {
 		msg, err := stream.Recv()
@@ -145,11 +166,11 @@ func (c *Client) serve(ctx context.Context, stream memberStream) error {
 			return err
 		}
 		if open := msg.GetHttpOpen(); open != nil {
-			c.handleHTTPOpen(ctx, open, send)
+			conn.handleHTTPOpen(ctx, open)
 			continue
 		}
 		if frame := msg.GetHttpStream(); frame != nil {
-			c.deliverHTTP(frame)
+			conn.deliverHTTP(frame)
 			continue
 		}
 		cmd := msg.GetRpcCmd()
@@ -159,7 +180,7 @@ func (c *Client) serve(ctx context.Context, stream memberStream) error {
 		// Run off the recv loop so a slow handler can't block other
 		// in-flight commands sharing this tunnel.
 		go func(cmd *agentpb.MemberRPCCommand) {
-			resp := c.handle(ctx, cmd)
+			resp := conn.handle(ctx, cmd)
 			if err := send(&agentpb.MemberMessage{
 				Payload: &agentpb.MemberMessage_Response{Response: resp},
 			}); err != nil {
@@ -169,61 +190,49 @@ func (c *Client) serve(ctx context.Context, stream memberStream) error {
 	}
 }
 
-func (c *Client) handleHTTPOpen(ctx context.Context, open *agentpb.MemberHTTPStreamOpen, send func(*agentpb.MemberMessage) error) {
-	fail := func(err error) {
-		_ = send(&agentpb.MemberMessage{Payload: &agentpb.MemberMessage_HttpStream{HttpStream: &agentpb.MemberHTTPStreamData{StreamId: open.StreamId, End: true, Error: err.Error()}}})
+// closeAll fails every open stream once the connection ends.
+func (m *memberConn) closeAll() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, stream := range m.streams {
+		stream.close(memberclient.ErrMemberUnavailable)
+		delete(m.streams, id)
+	}
+}
+
+func (m *memberConn) handleHTTPOpen(ctx context.Context, open *agentpb.MemberHTTPStreamOpen) {
+	sendFrame := func(frame *agentpb.MemberHTTPStreamData) error {
+		return m.send(&agentpb.MemberMessage{Payload: &agentpb.MemberMessage_HttpStream{HttpStream: frame}})
 	}
 	// The request's context ends when the Home ends the stream (its End
 	// frame, sent once it is done with the response or its client went
 	// away), so a long-lived response such as an event stream stops too.
 	streamCtx, cancelStream := context.WithCancel(ctx)
-	handler, err := c.endpoint.OpenHTTP(streamCtx, open.Payload)
+	handler, err := m.endpoint.OpenHTTP(streamCtx, open.Payload)
 	if err != nil {
 		cancelStream()
-		fail(err)
+		_ = sendFrame(&agentpb.MemberHTTPStreamData{StreamId: open.StreamId, End: true, Error: err.Error()})
 		return
 	}
+	stream := newTunnelStream()
+	m.mu.Lock()
+	m.streams[open.StreamId] = stream
+	m.mu.Unlock()
 	reader, inbound := io.Pipe()
-	frames := newHTTPFrameQueue()
-	c.httpMu.Lock()
-	c.httpIn[open.StreamId] = frames
-	c.httpMu.Unlock()
-	conn := &streamConn{reader: reader, closed: make(chan struct{}), send: func(data []byte, end bool) error {
-		return send(&agentpb.MemberMessage{Payload: &agentpb.MemberMessage_HttpStream{HttpStream: &agentpb.MemberHTTPStreamData{StreamId: open.StreamId, Data: data, End: end}}})
+	conn := &streamConn{ctx: streamCtx, reader: reader, window: stream.out, send: func(data []byte, end bool) error {
+		return sendFrame(&agentpb.MemberHTTPStreamData{StreamId: open.StreamId, Data: data, End: end})
 	}}
 	go func() {
 		defer func() {
-			c.httpMu.Lock()
-			if c.httpIn[open.StreamId] == frames {
-				delete(c.httpIn, open.StreamId)
+			m.mu.Lock()
+			if m.streams[open.StreamId] == stream {
+				delete(m.streams, open.StreamId)
 			}
-			c.httpMu.Unlock()
-			_ = inbound.Close()
+			m.mu.Unlock()
 			cancelStream()
+			stream.out.close()
 		}()
-		for {
-			frame, ok := frames.pop(ctx)
-			if !ok {
-				if ctx.Err() != nil {
-					_ = inbound.CloseWithError(ctx.Err())
-				} else {
-					_ = inbound.CloseWithError(memberclient.ErrMemberUnavailable)
-				}
-				return
-			}
-			if frame.Error != "" {
-				_ = inbound.CloseWithError(fmt.Errorf("%s", frame.Error))
-				return
-			}
-			if len(frame.Data) > 0 {
-				if _, err := inbound.Write(frame.Data); err != nil {
-					return
-				}
-			}
-			if frame.End {
-				return
-			}
-		}
+		pumpFrames(ctx, stream.in, inbound, func(n int) { _ = sendFrame(windowUpdate(open.StreamId, n)) })
 	}()
 	go func() {
 		_ = serveOneHTTP(conn, handler)
@@ -231,19 +240,20 @@ func (c *Client) handleHTTPOpen(ctx context.Context, open *agentpb.MemberHTTPStr
 	}()
 }
 
-func (c *Client) deliverHTTP(frame *agentpb.MemberHTTPStreamData) {
-	c.httpMu.Lock()
-	frames := c.httpIn[frame.StreamId]
-	c.httpMu.Unlock()
-	if frames == nil {
-		return
+// deliverHTTP hands one frame from the recv loop to its stream. It never
+// blocks.
+func (m *memberConn) deliverHTTP(frame *agentpb.MemberHTTPStreamData) {
+	m.mu.Lock()
+	stream := m.streams[frame.StreamId]
+	m.mu.Unlock()
+	if stream != nil {
+		stream.deliver(frame)
 	}
-	frames.push(frame)
 }
 
-func (c *Client) handle(ctx context.Context, cmd *agentpb.MemberRPCCommand) *agentpb.MemberRPCResponse {
+func (m *memberConn) handle(ctx context.Context, cmd *agentpb.MemberRPCCommand) *agentpb.MemberRPCResponse {
 	resp := &agentpb.MemberRPCResponse{RequestId: cmd.RequestId}
-	payload, err := c.endpoint.Call(ctx, cmd.Method, cmd.Payload)
+	payload, err := m.endpoint.Call(ctx, cmd.Method, cmd.Payload)
 	if err != nil {
 		resp.Error = memberclient.EncodeRPCError(err)
 		return resp

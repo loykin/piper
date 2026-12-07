@@ -18,14 +18,14 @@ import (
 // cookies and bearer token must not cross the tunnel. Other cookies (the
 // workload's own) still reach the Member's proxy.
 func TestTunnelProjectHTTPStreamStripsPiperCredentials(t *testing.T) {
-	srv, addr := startTestServer(t, ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"}})
+	srv, addr, ca := startTestServer(t, ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"}})
 	seen := make(chan http.Header, 1)
 	projectMember := &fakeProjectClient{streamFn: func(_ context.Context, _ memberclient.AuthContext, _ project.ProjectRef, w http.ResponseWriter, req *http.Request) error {
 		seen <- req.Header.Clone()
 		w.WriteHeader(http.StatusOK)
 		return nil
 	}}
-	cli := NewClient(Config{HomeURL: "http://" + addr, HomeID: "home-1", MemberID: "member-1", Token: "secret"}, &fakeMember{}, projectMember)
+	cli := NewClient(Config{HomeURL: "https://" + addr, CAFile: ca, HomeID: "home-1", MemberID: "member-1", Token: "secret"}, &fakeMember{}, projectMember)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { _ = cli.Run(ctx) }()

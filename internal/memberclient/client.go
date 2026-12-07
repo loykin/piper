@@ -32,7 +32,10 @@ type AuthContext struct {
 	ExpiresAt   time.Time
 	Operation   string
 	PayloadHash string
-	Signature   string
+	// Nonce is random per delegation; the Member endpoint accepts each
+	// nonce once within its lifetime.
+	Nonce     string
+	Signature string
 }
 
 // Client is the Home-to-Member project lifecycle contract. The Home reaches

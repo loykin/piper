@@ -14,6 +14,8 @@ option go_package = "github.com/loykin/piper/internal/agentpb";
 //
 // The Member dials Connect() and keeps the stream open for its lifetime.
 // - First MemberMessage must be a MemberEnrollment (identifies the Member).
+// - First HomeMessage is a MemberEnrollmentAccepted; a rejected enrollment
+//   ends the stream with a gRPC status instead.
 // - Home sends fixed project-domain RPC commands or opens a project-scoped
 //   virtual HTTP connection for browser proxy traffic.
 // - Member replies with RPC responses or multiplexed HTTP/WebSocket bytes.
@@ -32,13 +34,22 @@ message MemberMessage {
 }
 
 // MemberEnrollment is the first message a Member sends after connecting.
-// token is a static per-Member shared secret configured on both sides.
-// Rotation/revocation is deferred (see docs/design/federation.md) — this proves
-// the enrollment boundary, not a full credential lifecycle.
+// token is the static per-Member enrollment secret configured on both
+// sides; it only proves the Member's identity at enrollment and never keys
+// a signature. nonce (32 random bytes) is the Member's half of the salt
+// from which both sides derive this connection's delegation key
+// (docs/design/federation.md#trust-model). Rotation/revocation is deferred.
 message MemberEnrollment {
   string home_id   = 1;
   string member_id = 2;
-  string token      = 3;
+  string token     = 3;
+  bytes  nonce     = 4;
+}
+
+// MemberEnrollmentAccepted is the Home's first message on an accepted
+// enrollment. nonce (32 random bytes) is the Home's half of the key salt.
+message MemberEnrollmentAccepted {
+  bytes nonce = 1;
 }
 
 // MemberRPCResponse carries the result (or error) for a MemberRPCCommand.
@@ -55,6 +66,7 @@ message HomeMessage {
     MemberRPCCommand rpc_cmd = 1;
     MemberHTTPStreamOpen http_open = 2;
     MemberHTTPStreamData http_stream = 3;
+    MemberEnrollmentAccepted enrolled = 4;
   }
 }
 
@@ -67,11 +79,17 @@ message MemberHTTPStreamOpen {
 }
 
 // MemberHTTPStreamData multiplexes raw HTTP/WebSocket bytes over Connect.
+// Each direction of a stream is flow controlled by a credit window
+// (internal/membertunnel/framequeue.go): a sender may have at most the
+// window's bytes of data sent and not yet consumed, and the receiver
+// returns credit with window_update (a frame with no data) once it has
+// handed data to the stream's consumer.
 message MemberHTTPStreamData {
   string stream_id = 1;
   bytes data = 2;
   bool end = 3;
   string error = 4;
+  uint32 window_update = 5;
 }
 
 // MemberRPCCommand invokes one memberclient.Client method on the Member.

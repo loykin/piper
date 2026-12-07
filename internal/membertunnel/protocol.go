@@ -8,10 +8,18 @@
 // (memberclient.Client: CreateProject, DeleteProject) and the project HTTP
 // stream (MethodProjectHTTP) that carries every other project request.
 //
+// The tunnel is TLS only. Enrollment proves a Member's identity with its
+// static token (compared in constant time) and derives a per-connection
+// delegation key from it and both sides' nonces (enroll.go); a second
+// enrollment for a live member id is refused. Each delegation carries a
+// nonce the Endpoint accepts once. Each project HTTP stream is flow
+// controlled per direction (framequeue.go). See
+// docs/design/federation.md#trust-model.
+//
 // Deliberately excluded from this package, with a documented reattachment
 // point for later: per-Member credential rotation/revocation (today: one
-// static token per Member, compared for equality — see server.go) and Home
-// HA (exactly one Home process is assumed). Project mutations are durably
+// static token per Member) and Home HA (exactly one Home process is
+// assumed). Project mutations are durably
 // deduplicated by Idempotency-Key on the owning Member's project router, so
 // a client can retry one across a reconnect.
 package membertunnel
@@ -49,18 +57,22 @@ func encodeCall[Req any](auth memberclient.AuthContext, ref project.ProjectRef, 
 	return json.Marshal(callEnvelope[Req]{Auth: auth, Ref: ref, Req: req})
 }
 
-func verifyCall(payload []byte, key, homeID, memberID, method string, now time.Time) error {
+// verifyCall checks one call's envelope: the ref names this Home and this
+// Member, and the delegation verifies (memberclient.VerifyDelegation). It
+// returns the verified delegation; refusing a reused nonce is the
+// Endpoint's job.
+func verifyCall(payload []byte, key, homeID, memberID, method string, now time.Time) (memberclient.AuthContext, error) {
 	var env callEnvelope[json.RawMessage]
 	if err := json.Unmarshal(payload, &env); err != nil {
-		return fmt.Errorf("membertunnel: decode authorization envelope: %w", err)
+		return memberclient.AuthContext{}, fmt.Errorf("membertunnel: decode authorization envelope: %w", err)
 	}
 	if env.Ref.HomeID != homeID || env.Ref.MemberID != memberID {
-		return fmt.Errorf("membertunnel: delegated project owner does not match this connection")
+		return memberclient.AuthContext{}, fmt.Errorf("membertunnel: delegated project owner does not match this connection")
 	}
 	if err := memberclient.VerifyDelegation(env.Auth, env.Ref, method, env.Req, key, now); err != nil {
-		return fmt.Errorf("membertunnel: %w", err)
+		return memberclient.AuthContext{}, fmt.Errorf("membertunnel: %w", err)
 	}
-	return nil
+	return env.Auth, nil
 }
 
 // decodeCall is the Member-side counterpart, used by dispatch.go.

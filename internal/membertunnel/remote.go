@@ -17,25 +17,28 @@ import (
 // remoteMemberClient is the Transport of one enrolled Member's connection:
 // it sends an RPC per memberclient.Client method over the tunnel and awaits
 // the correlated response, and relays project HTTP streams (httpstream.go).
-// Returned by Server.Client.
+// It signs with the connection's delegation key, derived at enrollment
+// (deriveDelegationKey); the key dies with the connection. Returned by
+// Server.Client.
 type remoteMemberClient struct {
 	rpcMethods
 	memberID string
-	token    string
+	key      string
 	send     func(*agentpb.HomeMessage) error
 
 	mu      sync.Mutex
 	pending map[string]chan *agentpb.MemberRPCResponse
-	streams map[string]*httpFrameQueue
+	streams map[string]*tunnelStream
 	closed  bool
 }
 
-func newRemoteMemberClient(memberID, token string, send func(*agentpb.HomeMessage) error) *remoteMemberClient {
+func newRemoteMemberClient(memberID, key string, send func(*agentpb.HomeMessage) error) *remoteMemberClient {
 	r := &remoteMemberClient{
 		memberID: memberID,
-		token:    token,
+		key:      key,
 		send:     send,
 		pending:  make(map[string]chan *agentpb.MemberRPCResponse),
+		streams:  make(map[string]*tunnelStream),
 	}
 	r.rpcMethods = rpcMethods{c: r}
 	return r
@@ -62,8 +65,8 @@ func (r *remoteMemberClient) closeAll() {
 		close(ch)
 		delete(r.pending, id)
 	}
-	for id, q := range r.streams {
-		q.close()
+	for id, stream := range r.streams {
+		stream.close(fmt.Errorf("%w: connection to member %q closed", memberclient.ErrMemberUnavailable, r.memberID))
 		delete(r.streams, id)
 	}
 }
@@ -104,7 +107,7 @@ func call[Req, Resp any](ctx context.Context, c caller, method string, auth memb
 	return out, nil
 }
 
-func (r *remoteMemberClient) signingKey() string { return r.token }
+func (r *remoteMemberClient) signingKey() string { return r.key }
 
 // roundTrip sends one RPC command over the tunnel and waits for its
 // correlated response.

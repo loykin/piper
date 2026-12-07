@@ -210,9 +210,11 @@ func validateDeployment(c RootConfig) error {
 		if c.Home.URL == "" {
 			return fmt.Errorf("config: home.url is required when deployment.mode is member")
 		}
+		// The tunnel carries the enrollment token and every delegation:
+		// TLS only, no plaintext opt-out (docs/design/federation.md#trust-model).
 		homeURL, err := url.Parse(c.Home.URL)
-		if err != nil || homeURL.Host == "" || (homeURL.Scheme != "http" && homeURL.Scheme != "https") {
-			return fmt.Errorf("config: home.url must be an http or https URL when deployment.mode is member")
+		if err != nil || homeURL.Host == "" || homeURL.Scheme != "https" {
+			return fmt.Errorf("config: home.url must be an https URL when deployment.mode is member (the Member tunnel is TLS only; trust a private or self-signed Home certificate with home.ca_file)")
 		}
 		if c.Home.EnrollmentToken == "" {
 			return fmt.Errorf("config: home.enrollment_token is required when deployment.mode is member")
@@ -256,6 +258,9 @@ func validateHomeFederation(c RootConfig) error {
 		if strings.TrimSpace(memberID) == "" || strings.TrimSpace(token) == "" {
 			return fmt.Errorf("config: home.members must contain non-empty member IDs and tokens")
 		}
+	}
+	if !c.Server.TLS.Enabled {
+		return fmt.Errorf("config: server.tls.enabled is required when home.tunnel_addr is configured (the Member tunnel is TLS only)")
 	}
 	return nil
 }

@@ -80,6 +80,7 @@ type HomeConfig struct {
 	ID              string            `mapstructure:"id" yaml:"id"`
 	URL             string            `mapstructure:"url" yaml:"url"`
 	EnrollmentToken string            `mapstructure:"enrollment_token" yaml:"enrollment_token"`
+	CAFile          string            `mapstructure:"ca_file" yaml:"ca_file"`
 	TunnelAddr      string            `mapstructure:"tunnel_addr" yaml:"tunnel_addr"`
 	Members         map[string]string `mapstructure:"members" yaml:"members"`
 }

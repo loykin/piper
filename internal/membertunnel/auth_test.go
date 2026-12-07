@@ -30,11 +30,15 @@ type boundaryTransport struct {
 
 func boundaryTransports(t *testing.T, member memberclient.Client, projectAPI *fakeProjectClient) []boundaryTransport {
 	t.Helper()
-	tunnel := NewClient(Config{HomeID: "home-1", MemberID: "member-1", Token: "secret"}, member, projectAPI)
+	key, err := deriveDelegationKey("secret", newNonce(), newNonce(), "home-1", "member-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tunnel := &memberConn{endpoint: NewEndpoint("home-1", "member-1", key, member, projectAPI), streams: map[string]*tunnelStream{}}
 	local := NewInProcess("home-1", member, projectAPI)
 	return []boundaryTransport{
 		{
-			name: "tunnel", homeID: "home-1", memberID: "member-1", key: "secret", endpoint: tunnel.endpoint,
+			name: "tunnel", homeID: "home-1", memberID: "member-1", key: key, endpoint: tunnel.endpoint,
 			call: func(method string, payload []byte) error {
 				resp := tunnel.handle(context.Background(), &agentpb.MemberRPCCommand{RequestId: "1", Method: method, Payload: payload})
 				if resp.Error != "" {
@@ -70,7 +74,8 @@ func signedDelete(t *testing.T, auth memberclient.AuthContext, ref project.Proje
 // for another owner, a tampered role, project, operation or payload, an
 // expired delegation and a signature made with another key are all
 // rejected before the Member runs anything, for a remote and for the Local
-// Member alike.
+// Member alike. So are a delegation signed with the enrollment token and a
+// replay of an accepted delegation.
 func TestEndpointRejectsForgedCallsOverBothTransports(t *testing.T) {
 	var reached int
 	reach := func(context.Context, memberclient.AuthContext, project.ProjectRef) error {
@@ -107,6 +112,8 @@ func TestEndpointRejectsForgedCallsOverBothTransports(t *testing.T) {
 			otherActor.ActorID = "user-2"
 			expired := signedDelete(t, auth, ref, tr.key, time.Now().Add(-2*memberclient.DelegationTTL))
 			foreignKey := signedDelete(t, auth, ref, "another-key", time.Now())
+			// The enrollment token is never the signing key.
+			tokenKey := signedDelete(t, auth, ref, "secret", time.Now())
 			cases := []struct {
 				name, method, want string
 				payload            []byte
@@ -121,6 +128,8 @@ func TestEndpointRejectsForgedCallsOverBothTransports(t *testing.T) {
 				{"another operation", MethodCreateProject, "operation mismatch", encode(valid, ref, struct{}{})},
 				{"expired", MethodDeleteProject, "expired", encode(expired, ref, struct{}{})},
 				{"another key", MethodDeleteProject, "invalid delegated authorization signature", encode(foreignKey, ref, struct{}{})},
+				{"enrollment token as key", MethodDeleteProject, "invalid delegated authorization signature", encode(tokenKey, ref, struct{}{})},
+				{"replayed", MethodDeleteProject, "already used", encode(valid, ref, struct{}{})},
 			}
 			for _, tc := range cases {
 				reached = 0
@@ -150,10 +159,6 @@ func TestEndpointHTTPStreamIsBoundToTheSignedRequest(t *testing.T) {
 			ref := project.ProjectRef{HomeID: tr.homeID, MemberID: tr.memberID, ProjectID: "project-1"}
 			auth := memberclient.AuthContext{ActorID: "user-1", Role: security.ProjectRoleMember}
 			signedFor := httptest.NewRequest(http.MethodGet, "/projects/project-1/schedules?limit=1", nil)
-			payload, err := signedHTTPPayload(auth, ref, signedFor, tr.key)
-			if err != nil {
-				t.Fatal(err)
-			}
 			for _, tc := range []struct {
 				name   string
 				req    *http.Request
@@ -165,6 +170,10 @@ func TestEndpointHTTPStreamIsBoundToTheSignedRequest(t *testing.T) {
 				{"another query", httptest.NewRequest(http.MethodGet, "/projects/project-1/schedules?limit=2", nil), http.StatusForbidden},
 			} {
 				reached = 0
+				payload, err := signedHTTPPayload(auth, ref, signedFor, tr.key)
+				if err != nil {
+					t.Fatal(err)
+				}
 				handler, err := tr.endpoint.OpenHTTP(context.Background(), payload)
 				if err != nil {
 					t.Fatal(err)
@@ -174,6 +183,17 @@ func TestEndpointHTTPStreamIsBoundToTheSignedRequest(t *testing.T) {
 				if rec.Code != tc.status || (tc.status == http.StatusForbidden) != (reached == 0) {
 					t.Errorf("%s: status=%d reached=%d, want %d", tc.name, rec.Code, reached, tc.status)
 				}
+			}
+
+			replayed, err := signedHTTPPayload(auth, ref, signedFor, tr.key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tr.endpoint.OpenHTTP(context.Background(), replayed); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tr.endpoint.OpenHTTP(context.Background(), replayed); err == nil || !strings.Contains(err.Error(), "already used") {
+				t.Errorf("replayed stream delegation: err = %v", err)
 			}
 
 			raw, _ := json.Marshal(httpOpenRequest{Method: http.MethodGet, Path: "/projects/project-1/schedules"})

@@ -189,11 +189,21 @@ mcp:
 # Federation is optional. With no deployment block, this remains a standalone
 # Home whose projects execute on its in-process Local Member.
 #
-# Home example — tunnel TLS reuses server.tls when enabled. A project's owner
-# Member is chosen once, when the project is created (owner_member_id,
-# default member-local), and never changes.
+# Home example — the Member tunnel is TLS only: home.tunnel_addr requires
+# server.tls (enabled, cert_file, key_file), the installation's one
+# certificate, and there is no plaintext opt-out. Each Member enrolls with
+# its token (compared in constant time); a second enrollment for a member id
+# that is still connected is refused, and keepalive drops a dead connection
+# within about 25 s, so a restarted Member is back within about 30 s. A
+# project's owner Member is chosen once, when the project is created
+# (owner_member_id, default member-local), and never changes.
 # deployment:
 #   mode: home
+# server:
+#   tls:
+#     enabled: true
+#     cert_file: ./certs/server.crt
+#     key_file: ./certs/server.key
 # home:
 #   id: home-prod
 #   tunnel_addr: ":9090"
@@ -203,7 +213,8 @@ mcp:
 # Control-plane-only Home example — no runtime.type, so no Local Member:
 # every project belongs to a remote Member and a project create must name
 # its owner_member_id; the Home starts with an empty project directory. It
-# needs home.tunnel_addr and at least one home.members entry, and rejects
+# needs home.tunnel_addr (and so server.tls) and at least one home.members
+# entry, and rejects
 # the execution-plane keys (runtime, storage, stats, notebook,
 # notebook_execution, integrations, mcp.enabled, mcp.session_ttl,
 # server.workload_key, server.secret_encryption_key,
@@ -224,7 +235,15 @@ mcp:
 # runtime.workload_addr (with server.tls): /store for its own docker/k8s
 # workloads at its own runtime.workload_url, /metrics (server.metrics_token
 # only) and /health.
-# Use https in production when the Home tunnel is configured with server.tls.
+# home.url must be https (the tunnel is TLS only). The Home's certificate is
+# verified against the system roots, or against home.ca_file (a PEM bundle)
+# when the Home uses a private CA or, for local development, a self-signed
+# certificate, e.g.:
+#   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+#     -keyout server.key -out server.crt -days 365 -subj /CN=localhost \
+#     -addext subjectAltName=DNS:localhost,IP:127.0.0.1
+# with server.crt as the Home's server.tls.cert_file and the Member's
+# home.ca_file.
 # deployment:
 #   mode: member
 #   member_id: member-gpu
@@ -232,3 +251,4 @@ mcp:
 #   id: home-prod
 #   url: https://home.example.com:9090
 #   enrollment_token: "replace-with-the-same-member-secret"
+#   ca_file: ./certs/home-ca.crt   # optional; default: system roots

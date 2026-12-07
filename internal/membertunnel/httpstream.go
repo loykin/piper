@@ -28,30 +28,38 @@ type httpOpenRequest struct {
 	RawQuery string `json:"raw_query,omitempty"`
 }
 
+// streamConn is one side of a project HTTP stream as a net.Conn: reads come
+// from the frames the peer sent (pumpFrames), writes go out as frames
+// against the stream's send credit, so a peer that stops consuming blocks
+// Write rather than growing its queue.
 type streamConn struct {
+	ctx    context.Context
 	reader *io.PipeReader
+	window *sendWindow
 	send   func([]byte, bool) error
 	once   sync.Once
-	closed chan struct{}
 }
 
 func (c *streamConn) Read(p []byte) (int, error) { return c.reader.Read(p) }
 func (c *streamConn) Write(p []byte) (int, error) {
 	for start := 0; start < len(p); {
-		end := start + 32<<10
-		if end > len(p) {
-			end = len(p)
+		n, err := c.window.acquire(c.ctx, min(streamFrameSize, len(p)-start))
+		if errors.Is(err, errPeerEnded) {
+			return len(p), nil // the peer reads nothing more; discard
 		}
-		if err := c.send(append([]byte(nil), p[start:end]...), false); err != nil {
+		if err != nil {
 			return start, err
 		}
-		start = end
+		if err := c.send(append([]byte(nil), p[start:start+n]...), false); err != nil {
+			return start, err
+		}
+		start += n
 	}
 	return len(p), nil
 }
 func (c *streamConn) Close() error {
 	var err error
-	c.once.Do(func() { close(c.closed); err = c.send(nil, true); _ = c.reader.Close() })
+	c.once.Do(func() { err = c.send(nil, true); _ = c.reader.Close() })
 	return err
 }
 func (*streamConn) LocalAddr() net.Addr              { return streamAddr("member-tunnel-local") }
@@ -132,68 +140,49 @@ func signedHTTPPayload(auth memberclient.AuthContext, ref project.ProjectRef, re
 }
 
 func (r *remoteMemberClient) ServeProjectHTTP(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, w http.ResponseWriter, req *http.Request) error {
-	payload, err := signedHTTPPayload(auth, ref, req, r.token)
+	payload, err := signedHTTPPayload(auth, ref, req, r.key)
 	if err != nil {
 		return err
 	}
 	id := uuid.NewString()
-	frames := newHTTPFrameQueue()
+	stream := newTunnelStream()
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
 		return memberclient.ErrMemberUnavailable
 	}
-	if r.streams == nil {
-		r.streams = make(map[string]*httpFrameQueue)
-	}
-	r.streams[id] = frames
+	r.streams[id] = stream
 	r.mu.Unlock()
-	defer func() { r.mu.Lock(); delete(r.streams, id); r.mu.Unlock() }()
+	defer func() {
+		r.mu.Lock()
+		delete(r.streams, id)
+		r.mu.Unlock()
+		stream.out.close()
+	}()
 	if err := r.send(&agentpb.HomeMessage{Payload: &agentpb.HomeMessage_HttpOpen{HttpOpen: &agentpb.MemberHTTPStreamOpen{StreamId: id, Payload: payload}}}); err != nil {
 		return err
 	}
+	sendFrame := func(frame *agentpb.MemberHTTPStreamData) error {
+		return r.send(&agentpb.HomeMessage{Payload: &agentpb.HomeMessage_HttpStream{HttpStream: frame}})
+	}
 	reader, inbound := io.Pipe()
-	conn := &streamConn{reader: reader, closed: make(chan struct{}), send: func(data []byte, end bool) error {
-		return r.send(&agentpb.HomeMessage{Payload: &agentpb.HomeMessage_HttpStream{HttpStream: &agentpb.MemberHTTPStreamData{StreamId: id, Data: data, End: end}}})
+	conn := &streamConn{ctx: ctx, reader: reader, window: stream.out, send: func(data []byte, end bool) error {
+		return sendFrame(&agentpb.MemberHTTPStreamData{StreamId: id, Data: data, End: end})
 	}}
-	go func() {
-		defer inbound.Close()
-		for {
-			frame, ok := frames.pop(ctx)
-			if !ok {
-				if ctx.Err() != nil {
-					_ = inbound.CloseWithError(ctx.Err())
-				} else {
-					_ = inbound.CloseWithError(memberclient.ErrMemberUnavailable)
-				}
-				return
-			}
-			if frame.Error != "" {
-				_ = inbound.CloseWithError(errors.New(frame.Error))
-				return
-			}
-			if len(frame.Data) > 0 {
-				if _, err := inbound.Write(frame.Data); err != nil {
-					return
-				}
-			}
-			if frame.End {
-				return
-			}
-		}
-	}()
+	go pumpFrames(ctx, stream.in, inbound, func(n int) { _ = sendFrame(windowUpdate(id, n)) })
 	defer conn.Close()
 	return tunnelproxy.ServeHTTP(w, req.Clone(ctx), conn, nil)
 }
 
+// deliverHTTP hands one frame from the recv loop (server.go) to its stream.
+// It never blocks.
 func (r *remoteMemberClient) deliverHTTP(frame *agentpb.MemberHTTPStreamData) {
 	r.mu.Lock()
-	q := r.streams[frame.StreamId]
+	stream := r.streams[frame.StreamId]
 	r.mu.Unlock()
-	if q == nil {
-		return
+	if stream != nil {
+		stream.deliver(frame)
 	}
-	q.push(frame)
 }
 
 var _ projectclient.StreamClient = (*remoteMemberClient)(nil)

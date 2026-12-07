@@ -17,22 +17,47 @@ import (
 	"github.com/loykin/piper/internal/agentpb"
 	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/projectclient"
+	"github.com/loykin/piper/internal/testutil"
 	"github.com/loykin/piper/pkg/project"
 	"github.com/loykin/piper/pkg/security"
 )
 
-func startTestServer(t *testing.T, cfg ServerConfig) (*Server, string) {
+// startTestServer starts a Home tunnel server on a loopback TLS listener
+// with a fresh self-signed certificate. It returns the server, its address
+// and the CA file a Member trusts it with.
+func startTestServer(t *testing.T, cfg ServerConfig) (*Server, string, string) {
+	t.Helper()
+	return startTestServerWithKeepalive(t, cfg, keepaliveTime, keepaliveTimeout)
+}
+
+func startTestServerWithKeepalive(t *testing.T, cfg ServerConfig, pingEvery, pingTimeout time.Duration) (*Server, string, string) {
 	t.Helper()
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv := NewServer(cfg)
-	grpcServer := grpc.NewServer()
+	certFile, keyFile := testutil.TLSCert(t)
+	options, err := serverOptions(certFile, keyFile, pingEvery, pingTimeout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grpcServer := grpc.NewServer(options...)
 	agentpb.RegisterMemberTunnelServiceServer(grpcServer, srv)
 	go func() { _ = grpcServer.Serve(lis) }()
 	t.Cleanup(grpcServer.Stop)
-	return srv, lis.Addr().String()
+	return srv, lis.Addr().String(), certFile
+}
+
+// enrollOnce dials the Home at addr once, as Run does, and serves the
+// connection until it ends.
+func enrollOnce(ctx context.Context, t *testing.T, cli *Client, addr, ca string) error {
+	t.Helper()
+	options, err := clientDialOptions("127.0.0.1", ca)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cli.connectAndServe(ctx, addr, options)
 }
 
 func waitUntilTunnel(timeout time.Duration, cond func() bool) bool {
@@ -53,7 +78,7 @@ func waitUntilTunnel(timeout time.Duration, cond func() bool) bool {
 // side.
 func TestTunnelEndToEndDeleteProject(t *testing.T) {
 	states := make(chan bool, 2)
-	srv, addr := startTestServer(t, ServerConfig{
+	srv, addr, ca := startTestServer(t, ServerConfig{
 		HomeID: "home-1",
 		Tokens: map[string]string{"member-1": "secret"},
 		OnConnectionChanged: func(_ context.Context, homeID, memberID string, connected bool) error {
@@ -72,7 +97,7 @@ func TestTunnelEndToEndDeleteProject(t *testing.T) {
 			return nil
 		},
 	}
-	cli := NewClient(Config{HomeURL: "http://" + addr, HomeID: "home-1", MemberID: "member-1", Token: "secret"}, member, nil)
+	cli := NewClient(Config{HomeURL: "https://" + addr, CAFile: ca, HomeID: "home-1", MemberID: "member-1", Token: "secret"}, member, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { _ = cli.Run(ctx) }()
@@ -108,7 +133,7 @@ func TestTunnelEndToEndDeleteProject(t *testing.T) {
 }
 
 func TestTunnelEndToEndProjectHTTPStream(t *testing.T) {
-	srv, addr := startTestServer(t, ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"}})
+	srv, addr, ca := startTestServer(t, ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"}})
 	projectMember := &fakeProjectClient{streamFn: func(_ context.Context, auth memberclient.AuthContext, ref project.ProjectRef, w http.ResponseWriter, req *http.Request) error {
 		if auth.ActorID != "user-1" || ref.ProjectID != "project-1" || req.URL.Path != "/projects/project-1/notebooks/demo/proxy/api" {
 			t.Fatalf("auth=%+v ref=%+v path=%q", auth, ref, req.URL.Path)
@@ -133,7 +158,7 @@ func TestTunnelEndToEndProjectHTTPStream(t *testing.T) {
 		_, _ = w.Write([]byte(strings.Repeat("streamed-", 10000)))
 		return nil
 	}}
-	cli := NewClient(Config{HomeURL: "http://" + addr, HomeID: "home-1", MemberID: "member-1", Token: "secret"}, &fakeMember{}, projectMember)
+	cli := NewClient(Config{HomeURL: "https://" + addr, CAFile: ca, HomeID: "home-1", MemberID: "member-1", Token: "secret"}, &fakeMember{}, projectMember)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { _ = cli.Run(ctx) }()
@@ -202,12 +227,12 @@ func TestTunnelEndToEndProjectHTTPStream(t *testing.T) {
 // TestTunnelRejectsBadToken proves enrollment fails closed: a Member
 // presenting the wrong token never gets registered.
 func TestTunnelRejectsBadToken(t *testing.T) {
-	srv, addr := startTestServer(t, ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"}})
+	srv, addr, ca := startTestServer(t, ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"}})
 
-	cli := NewClient(Config{HomeURL: "http://" + addr, HomeID: "home-1", MemberID: "member-1", Token: "wrong"}, &fakeMember{}, nil)
+	cli := NewClient(Config{HomeURL: "https://" + addr, CAFile: ca, HomeID: "home-1", MemberID: "member-1", Token: "wrong"}, &fakeMember{}, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if err := cli.connectAndServe(ctx); err == nil {
+	if err := enrollOnce(ctx, t, cli, addr, ca); err == nil {
 		t.Fatal("expected enrollment to be rejected")
 	}
 	if _, ok := srv.Client("member-1"); ok {
@@ -218,12 +243,12 @@ func TestTunnelRejectsBadToken(t *testing.T) {
 // TestTunnelRejectsWrongHomeID proves a Member enrolling against the wrong
 // Home identity is rejected, not silently accepted.
 func TestTunnelRejectsWrongHomeID(t *testing.T) {
-	srv, addr := startTestServer(t, ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"}})
+	srv, addr, ca := startTestServer(t, ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"}})
 
-	cli := NewClient(Config{HomeURL: "http://" + addr, HomeID: "home-2", MemberID: "member-1", Token: "secret"}, &fakeMember{}, nil)
+	cli := NewClient(Config{HomeURL: "https://" + addr, CAFile: ca, HomeID: "home-2", MemberID: "member-1", Token: "secret"}, &fakeMember{}, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if err := cli.connectAndServe(ctx); err == nil {
+	if err := enrollOnce(ctx, t, cli, addr, ca); err == nil {
 		t.Fatal("expected enrollment to be rejected for mismatched home_id")
 	}
 	if _, ok := srv.Client("member-1"); ok {
@@ -251,7 +276,7 @@ func (w *signalWriter) Write(p []byte) (int, error) {
 // when the Home's request ends the Member's request context ends too, so
 // the Member's handler does not outlive its client.
 func TestTunnelHTTPStreamEndsTheMemberRequestWithTheHomeRequest(t *testing.T) {
-	srv, addr := startTestServer(t, ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"}})
+	srv, addr, ca := startTestServer(t, ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"}})
 	memberDone := make(chan struct{})
 	projectMember := &fakeProjectClient{streamFn: func(_ context.Context, _ memberclient.AuthContext, _ project.ProjectRef, w http.ResponseWriter, req *http.Request) error {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -262,7 +287,7 @@ func TestTunnelHTTPStreamEndsTheMemberRequestWithTheHomeRequest(t *testing.T) {
 		close(memberDone)
 		return nil
 	}}
-	cli := NewClient(Config{HomeURL: "http://" + addr, HomeID: "home-1", MemberID: "member-1", Token: "secret"}, &fakeMember{}, projectMember)
+	cli := NewClient(Config{HomeURL: "https://" + addr, CAFile: ca, HomeID: "home-1", MemberID: "member-1", Token: "secret"}, &fakeMember{}, projectMember)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { _ = cli.Run(ctx) }()

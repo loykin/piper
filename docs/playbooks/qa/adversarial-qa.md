@@ -130,6 +130,16 @@ treat it as its own pass rather than folding it into a `runtime.type` pass:
   produces an audit record — a Home config edit that changes
   which Member owns a Project must never be a config-file-only change with
   no trace.
+- **Enrollment is TLS only and not a takeover.** A Member with an `http`
+  `home.url` refuses to start; a plaintext client cannot reach the tunnel;
+  a second Member started with a live Member's id and token is refused
+  (`AlreadyExists`) while the first keeps serving; after the first Member's
+  host is cut off without a clean close, the second enrolls within about
+  30 s. A delegation captured from one call and sent again is refused
+  ([federation trust model](../../design/federation.md#trust-model)).
+- **A slow client stalls only its own stream.** Start a large download
+  through the Home from a remote Member and stop reading it; the Home's
+  memory stays flat and other requests to the same Member still answer.
 - **Tunnel disconnect mid-execution.** Start a long-running pipeline/notebook
   on a Member, then kill the tunnel connection (stop the Member process,
   block the port, whatever severs it at the transport level — not a clean

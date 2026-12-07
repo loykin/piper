@@ -35,9 +35,12 @@ const (
 // collisions.
 //
 // The Member dials Connect() and keeps the stream open for its lifetime.
-// - First MemberMessage must be a MemberEnrollment (identifies the Member).
-// - Home sends HomeMessage to invoke a memberclient.Client method.
-// - Member replies with MemberRPCResponse per command.
+//   - First MemberMessage must be a MemberEnrollment (identifies the Member).
+//   - First HomeMessage is a MemberEnrollmentAccepted; a rejected enrollment
+//     ends the stream with a gRPC status instead.
+//   - Home sends fixed project-domain RPC commands or opens a project-scoped
+//     virtual HTTP connection for browser proxy traffic.
+//   - Member replies with RPC responses or multiplexed HTTP/WebSocket bytes.
 type MemberTunnelServiceClient interface {
 	Connect(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[MemberMessage, HomeMessage], error)
 }
@@ -76,9 +79,12 @@ type MemberTunnelService_ConnectClient = grpc.BidiStreamingClient[MemberMessage,
 // collisions.
 //
 // The Member dials Connect() and keeps the stream open for its lifetime.
-// - First MemberMessage must be a MemberEnrollment (identifies the Member).
-// - Home sends HomeMessage to invoke a memberclient.Client method.
-// - Member replies with MemberRPCResponse per command.
+//   - First MemberMessage must be a MemberEnrollment (identifies the Member).
+//   - First HomeMessage is a MemberEnrollmentAccepted; a rejected enrollment
+//     ends the stream with a gRPC status instead.
+//   - Home sends fixed project-domain RPC commands or opens a project-scoped
+//     virtual HTTP connection for browser proxy traffic.
+//   - Member replies with RPC responses or multiplexed HTTP/WebSocket bytes.
 type MemberTunnelServiceServer interface {
 	Connect(grpc.BidiStreamingServer[MemberMessage, HomeMessage]) error
 	mustEmbedUnimplementedMemberTunnelServiceServer()

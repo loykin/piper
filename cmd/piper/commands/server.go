@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"crypto/tls"
 	"fmt"
 	"log/slog"
 	"net"
@@ -18,7 +17,6 @@ import (
 	"github.com/loykin/piper/pkg/project"
 	"github.com/spf13/cobra"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
 )
 
 func newServerCmd(loader *cliconfig.Loader, factory PiperFactory) *cobra.Command {
@@ -98,16 +96,11 @@ func runHomeMode(root cliconfig.RootConfig, p *piper.Piper) error {
 			return p.SetFederationMemberConnected(ctx, homeID, memberID, connected)
 		},
 	})
-	var grpcOptions []grpc.ServerOption
-	if root.Server.TLS.Enabled {
-		certificate, err := tls.LoadX509KeyPair(root.Server.TLS.CertFile, root.Server.TLS.KeyFile)
-		if err != nil {
-			return fmt.Errorf("load member tunnel TLS certificate: %w", err)
-		}
-		grpcOptions = append(grpcOptions, grpc.Creds(credentials.NewTLS(&tls.Config{
-			Certificates: []tls.Certificate{certificate},
-			MinVersion:   tls.VersionTLS12,
-		})))
+	// The tunnel is TLS only, with the installation's certificate
+	// (validateHomeFederation requires server.tls).
+	grpcOptions, err := membertunnel.ServerOptions(root.Server.TLS.CertFile, root.Server.TLS.KeyFile)
+	if err != nil {
+		return err
 	}
 	grpcServer := grpc.NewServer(grpcOptions...)
 	agentpb.RegisterMemberTunnelServiceServer(grpcServer, tunnelServer)
@@ -154,6 +147,7 @@ func runMemberMode(root cliconfig.RootConfig, p *piper.Piper) error {
 		HomeID:   root.Home.ID,
 		MemberID: memberID,
 		Token:    root.Home.EnrollmentToken,
+		CAFile:   root.Home.CAFile,
 	}
 
 	slog.Info("member mode: connecting to home", "home_url", root.Home.URL, "home_id", root.Home.ID, "member_id", memberID)

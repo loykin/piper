@@ -6,11 +6,11 @@
 package controlstore
 
 import (
+	"github.com/loykin/piper/internal/federation"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/controlstore/postgres"
 	"github.com/loykin/piper/internal/store/controlstore/sqlite"
-	"github.com/loykin/piper/pkg/federation"
-	"github.com/loykin/piper/pkg/project"
 )
 
 // Repos holds the control plane's repositories. Only the control plane

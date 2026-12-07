@@ -30,7 +30,7 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/memberclient"
-	"github.com/loykin/piper/pkg/project"
+	"github.com/loykin/piper/internal/project"
 )
 
 // Method names of the typed RPCs, shared by the Member-side dispatch table

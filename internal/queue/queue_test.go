@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/manifest"
+	"github.com/loykin/piper/internal/pipeline"
+	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/pipelinedispatch"
 	"github.com/loykin/piper/internal/proto"
-	"github.com/loykin/piper/pkg/manifest"
-	"github.com/loykin/piper/pkg/pipeline"
-	"github.com/loykin/piper/pkg/pipeline/run"
 )
 
 func (q *Queue) takeReadyTask(runtimeID, label string) *proto.Task {

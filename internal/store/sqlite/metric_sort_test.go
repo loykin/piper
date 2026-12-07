@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/statsstore"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/execstore"
-	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/statsstore"
 )
 
 // seedRun inserts a run with the given experiment and returns its ID.

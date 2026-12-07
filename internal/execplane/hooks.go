@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/loykin/piper/pkg/pipeline"
+	"github.com/loykin/piper/internal/pipeline"
 )
 
 // Hooks contains lifecycle callbacks. HTTP authentication is configured through

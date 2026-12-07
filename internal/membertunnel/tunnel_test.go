@@ -16,10 +16,10 @@ import (
 
 	"github.com/loykin/piper/internal/agentpb"
 	"github.com/loykin/piper/internal/memberclient"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/projectclient"
+	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/testutil"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/security"
 )
 
 // startTestServer starts a Home tunnel server on a loopback TLS listener

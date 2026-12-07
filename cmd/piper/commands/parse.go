@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/loykin/piper/pkg/pipeline"
+	"github.com/loykin/piper/internal/pipeline"
 	"github.com/spf13/cobra"
 )
 

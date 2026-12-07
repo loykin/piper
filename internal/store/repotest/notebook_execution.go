@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/loykin/piper/pkg/notebook/execution"
+	"github.com/loykin/piper/internal/notebook/execution"
 )
 
 // NotebookExecutionRepoSuite exercises execution.Repository: KernelSession

@@ -23,9 +23,9 @@ there is no way to apply downsampling, compaction, or index rollover to that
 data without touching the OLTP tables it shares a database with. Systems
 like Kubeflow and SageMaker separate metrics/log storage from their control
 plane for exactly this reason; Piper had no equivalent until
-`pkg/statsstore` was added.
+`internal/statsstore` was added.
 
-`pkg/statsstore` decouples log/metric storage from the OLTP database: an
+`internal/statsstore` decouples log/metric storage from the OLTP database: an
 installation can point `stats.logs.url` and `stats.metrics.url` at a
 purpose-built store (Elasticsearch, ClickHouse, or — metrics only —
 InfluxDB) while every other part of Piper keeps using SQLite/Postgres
@@ -54,12 +54,12 @@ arbitrary structured events.
 
 ## 2. Package boundary and architecture
 
-`pkg/statsstore` is structurally parallel to `pkg/storage` (Piper's artifact
+`internal/statsstore` is structurally parallel to `internal/storage` (Piper's artifact
 store abstraction): a small set of backend-neutral interfaces, plus a
 URL-scheme-based `Open()` factory that picks a concrete adapter.
 
 ```
-pkg/statsstore/
+internal/statsstore/
   statsstore.go        LogBackend, MetricBackend, Capabilities, Store
   open.go               Open(config, fallback) — URL-scheme factory, mirrors storage.Open(url, token)
   elasticsearch.go      elasticsearch[+https]:// adapter (logs + metrics)
@@ -112,7 +112,7 @@ metrics to retention (`Repos.DeleteRun`).
 func Open(config Config, fallback Fallback) (*Store, error)
 ```
 
-mirrors `pkg/storage`'s `storage.Open(url, token)`: given a
+mirrors `internal/storage`'s `storage.Open(url, token)`: given a
 `stats.logs.url`/`stats.metrics.url`, it parses the scheme
 (`elasticsearch[+https]`, `clickhouse[+https]`, `influxdb[+https]`) and
 constructs the matching adapter. When both URLs are empty it returns the
@@ -351,7 +351,7 @@ containers — not mocks — as part of this pass:
 
 ### 8.1 Package-level integration tests
 
-`go test ./pkg/statsstore/... -run Docker -v` — `TestDockerElasticsearchIntegration`,
+`go test ./internal/statsstore/... -run Docker -v` — `TestDockerElasticsearchIntegration`,
 `TestDockerClickHouseIntegration`, `TestDockerInfluxDBIntegration` — all pass
 against the live containers above (append, query, cursor pagination,
 full-text search, key-filtered metric query, `PurgeProject`). These had
@@ -422,7 +422,7 @@ of the three real bugs below.
    does not support changing a field's type in place); an operator who hit
    this needs to reindex or delete and recreate the affected index.
 
-   Regression coverage: `pkg/statsstore/adapters_test.go`'s
+   Regression coverage: `internal/statsstore/adapters_test.go`'s
    `TestSchemaSetupIsUnconditionalOnManage` asserts both adapters create
    their schema with `manage=false` and skip the retention policy;
    `piper_test.go`'s existing

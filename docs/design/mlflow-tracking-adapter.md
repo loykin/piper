@@ -1,7 +1,7 @@
 # MLflow Tracking Adapter Design
 
-> Status: Partially implemented — Phase 1 (`pkg/integration/mlflow`,
-> `pkg/integration/outbox`). This is the original design; where it and the
+> Status: Partially implemented — Phase 1 (`internal/integration/mlflow`,
+> `internal/integration/outbox`). This is the original design; where it and the
 > code disagree, the code wins.
 >
 > | Area | State |
@@ -121,9 +121,9 @@ Key decisions:
 
 | Piper | Current location | Characteristics |
 |---|---|---|
-| Project | `pkg/project` | Permission and federation routing boundary |
+| Project | `internal/project` | Permission and federation routing boundary |
 | Experiment | `run.Run.Experiment` | Sweep/group name; may be empty |
-| Pipeline run | `pkg/pipeline/run.Run` | State source owned by Piper |
+| Pipeline run | `internal/pipeline/run.Run` | State source owned by Piper |
 | Parameters | `Run.ParamsJSON` | JSON object; values are not limited to strings |
 | Step | `run.Step` | String step name, attempts and status |
 | Metrics | `statsstore.MetricPoint` | project/run/step/key/value/timestamp |
@@ -152,7 +152,7 @@ Pipeline run and includes the step name in the metric key/tag namespace.
 
 ### 3.3 Why this is not a `statsstore.MetricBackend`
 
-The MLflow integration is not a `pkg/statsstore.MetricBackend` implementation.
+The MLflow integration is not a `internal/statsstore.MetricBackend` implementation.
 
 - `MetricBackend` is the source storage boundary where Piper appends metrics
   and queries them back.
@@ -803,7 +803,7 @@ and queries are `snake_case`; errors follow the API conventions.
 Proposed structure:
 
 ```text
-pkg/integration/
+internal/integration/
   outbox/
     model.go
     repository.go

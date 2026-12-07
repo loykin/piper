@@ -28,7 +28,7 @@ appear on one side only. Evidence:
    and `runtime.workload_url` points at that listener
    (`deploy/k8s/piper.yaml:24`, port 8080). In trusted mode
    `authenticateUser` passes every request and `project.Require` grants
-   admin (`pkg/project/context.go`, `Require` with a nil authorizer). A
+   admin (`internal/project/context.go`, `Require` with a nil authorizer). A
    docker or k8s workload can therefore call
    `GET /api/projects/<other>/…` through its own `workload_url` and read
    any project. The project token and `/store` scoping (ADR 0007) are
@@ -46,7 +46,7 @@ appear on one side only. Evidence:
    remote Member verifies every call (`membertunnel/client.go:handle`,
    `verifyCall`).
 3. **One row, two writers.** `projects` is both the Home's directory entry
-   (`federation.Service.CreateProject`, `pkg/project` handler,
+   (`federation.Service.CreateProject`, `internal/project` handler,
    `ensureDefaultProject` at `piper.go:604`) and the Member's execution
    anchor (`ensureExecutionProject` at `memberclient_local.go:397`,
    `App.DeleteProject` in `project_cleanup.go`, `ensureSystemProject` at
@@ -72,10 +72,10 @@ appear on one side only. Evidence:
 6. **The execution plane reads control-plane state.** The notebook
    execution handler resolves `*_by_username` through
    `p.cfg.Auth.UserDirectory` (`member_project.go:123`,
-   `pkg/notebook/execution/handler.go:attachActorNames`). The lookup works
+   `internal/notebook/execution/handler.go:attachActorNames`). The lookup works
    for local projects and returns nothing on a remote Member, which runs
    trusted. The MCP Origin/Host policy (`cfg.MCP`,
-   `pkg/notebook/execution/mcp/handler.go:72`) is evaluated on the Member
+   `internal/notebook/execution/mcp/handler.go:72`) is evaluated on the Member
    against headers the browser sent to the Home. Locally it sees the real
    `Host`; through the buffered relay, which forwards `Origin` but not
    `Host`, it does not.
@@ -126,9 +126,9 @@ directory or sessions. Structure enforces both rules, not review.
   implemented with `go list -deps`) fails when `internal/controlplane`
   imports `internal/execplane` or any execution domain package
   (`internal/queue`, `internal/access`, `internal/runlifecycle`,
-  `pkg/storage`, `pkg/notebook…`, `pkg/serving…`, `pkg/viewer`,
-  `pkg/template`, `pkg/schedule`, `pkg/pipeline/run`), and the reverse
-  for `pkg/auth` and `pkg/federation`.
+  `internal/storage`, `internal/notebook…`, `internal/serving…`, `internal/viewer`,
+  `internal/template`, `internal/schedule`, `internal/pipeline/run`), and the reverse
+  for `internal/auth` and `internal/federation`.
 - **Member endpoint** (`internal/membertunnel/endpoint.go`, new). This is
   the Member-side half of today's `membertunnel.Client`, extracted:
   `verifyCall` and `dispatch` for RPC frames, and `verifyCall` plus the
@@ -190,7 +190,7 @@ lifecycle directly. On the Home it is replaced by the relay. Then:
   deleted. Artifact downloads and the log SSE stream
   (`/runs/:id/steps/:step/logs/stream`) stream straight through the relay.
 - **The Home imports no domain handler.** The plane lint can include
-  `pkg/pipeline/run`.
+  `internal/pipeline/run`.
 
 Trade-offs. For: one transport and one fail-closed rule. Every project
 request takes the same path for local and remote owners, so G8 and G9 close
@@ -502,7 +502,7 @@ row is removed, not narrowed.
   middleware.
 - `membertunnel`: `Endpoint` (new), `NewInProcess` (new), `Client` as a
   gRPC transport over `Endpoint`, `MethodCreateProject`.
-- `pkg/project`: `Repository` (directory) and an execution
+- `internal/project`: `Repository` (directory) and an execution
   `projects` repository with `Create(id)`, `Get`, `Delete`, `List`.
   `Require` delegates to a shared `Resolve`.
 - REST: `/events` removed; `/api/projects/{p}/events`;
@@ -680,8 +680,8 @@ topology. Each slice is its own PR and lands with its checks.
     `TestLoaderListenerDefaults`; the docker Member e2e now sets
     `Runtime.WorkloadAddr`.
 - **S6b Two state owners.** Files: `internal/store/{store.go,migrations,sqlite,postgres,repotest}`
-  (two sets, `project_directory`, narrowed `projects`), `pkg/project`,
-  `pkg/federation` (directory insert), `internal/memberclient`
+  (two sets, `project_directory`, narrowed `projects`), `internal/project`,
+  `internal/federation` (directory insert), `internal/memberclient`
   (`CreateProject`), `internal/membertunnel` (method, dispatch, remote),
   `internal/app/{piper,serve,memberclient_local,project_cleanup}.go`,
   `cmd/piper/commands/config.go` (auth factory on control repos). Delete
@@ -719,7 +719,7 @@ topology. Each slice is its own PR and lands with its checks.
     `ControlRepos.DB()`); `piper user` opens only the control database.
   - `memberclient.Client.CreateProject` (local: `App.CreateProject`;
     `membertunnel.MethodCreateProject`, dispatch, remote client;
-    `RoutingClient`). `pkg/project.Handler.WithBeforeCreate` runs after the
+    `RoutingClient`). `internal/project.Handler.WithBeforeCreate` runs after the
     duplicate-id check (409) and before the directory write; an error
     answers 503. `serve.go` wires it to `CreateProject` on
     `owner_member_id`.
@@ -753,7 +753,7 @@ topology. Each slice is its own PR and lands with its checks.
   `internal/app/{serve,member_project,memberclient_local}.go` (the Home
   mounts no Member handler; `NoRoute` relay; `NewLocalMemberClient`
   deleted), root `piper.go`, `cmd/piper/commands/server.go` (one routing
-  client, local plus tunnel), `pkg/notebook/execution/handler.go` (no
+  client, local plus tunnel), `internal/notebook/execution/handler.go` (no
   user directory), the MCP edge middleware, events route, frontend actor
   names. Checks: boundary table test over both transports, Home-route
   allowlist, fail-closed test, in-process auth tests, openapi union.
@@ -824,7 +824,7 @@ topology. Each slice is its own PR and lands with its checks.
     transport (one per router build), not once per process; at S6c the
     Home still chose buffered vs stream by path (one stream since S6d).
 - **S6d One relay (decision 1).** Files:
-  `pkg/pipeline/run/handler.go` (mounted by the Member router),
+  `internal/pipeline/run/handler.go` (mounted by the Member router),
   `internal/memberclient` (run DTOs and methods deleted, `routing.go`
   retry deleted), `internal/projectclient` (buffered types deleted,
   mutation middleware), `internal/membertunnel` (`remote.go`,
@@ -872,7 +872,7 @@ topology. Each slice is its own PR and lands with its checks.
     `TestHomeRelaysEveryProjectRequestOverTheStream`,
     `TestOwnerBoundsRelayedJSONBodies`, `TestRunArtifactsRequireTheProjectsRun`,
     `TestRunLogCursorPaginationHasNoGapsOrDuplicates`
-    (`internal/app`); the rewritten `pkg/pipeline/run` handler tests.
+    (`internal/app`); the rewritten `internal/pipeline/run` handler tests.
   - Recorded limitations: artifact download ignores `Range` (the store
     serves whole objects, `storage.ServeHTTP`); the relay passes `Range`
     through, so a handler that honors it gets it. A relay answer for an
@@ -910,7 +910,7 @@ topology. Each slice is its own PR and lands with its checks.
     flag and the `Auth: Trusted` Member stub.
   - Shared listener plumbing (`internal/httpx/server.go`: body limits,
     TLS config, request metrics, `/health`, `MetricsAuth`,
-    `ListenAndServe`) and the session cookie names (`pkg/security`) moved
+    `ListenAndServe`) and the session cookie names (`internal/security`) moved
     out of the planes so neither imports the other's packages for them.
   - Store split: `internal/store` is plane-neutral (`DBConfig`, `Conn`,
     `Open(cfg, plane)`, migrations); `internal/store/controlstore`
@@ -921,11 +921,11 @@ topology. Each slice is its own PR and lands with its checks.
     the non-test dependencies of each plane with `go list -deps` and fails
     when `internal/controlplane` reaches an execution-plane package
     (`internal/execplane`, `queue`, `access`, `runlifecycle`,
-    `store/execstore`, `pkg/storage`, `pkg/notebook`, `pkg/serving`,
-    `pkg/viewer`, `pkg/template`, `pkg/schedule`, `pkg/pipeline/run`) or
+    `store/execstore`, `internal/storage`, `internal/notebook`, `internal/serving`,
+    `internal/viewer`, `internal/template`, `internal/schedule`, `internal/pipeline/run`) or
     `internal/execplane` reaches a control-plane one
-    (`internal/controlplane`, `store/controlstore`, `pkg/auth`,
-    `pkg/federation`). Tests may cross: execplane route tests build a real
+    (`internal/controlplane`, `store/controlstore`, `internal/auth`,
+    `internal/federation`). Tests may cross: execplane route tests build a real
     `controlplane` Home in front of the execution plane.
   - Config (`cmd/piper/config`): `runtime.type` empty in home mode is a
     control-plane-only Home. It requires `home.tunnel_addr` and at least
@@ -995,8 +995,8 @@ topology. Each slice is its own PR and lands with its checks.
     carries an Origin, so browsers cannot reach the endpoint, while
     non-browser clients can); the system settings the project pages read
     stay system-admin only, as before, so a non-admin sees runtime-specific
-    defaults fall back as they did; `pkg/project` still depends on
-    `pkg/statsstore` (shared, plane-neutral); the default project of a
+    defaults fall back as they did; `internal/project` still depends on
+    `internal/statsstore` (shared, plane-neutral); the default project of a
     Home with a Local Member is seeded over an in-process transport bound
     to `project.LocalHomeID`, not to `home.id`, which only matters for the
     delegation's home field of that one call; a configured Member that

@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/execstore"
-	"github.com/loykin/piper/pkg/notebook"
 )
 
 // A baremetal notebook whose process died while the server was down must not

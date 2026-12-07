@@ -20,19 +20,19 @@ import (
 
 	"github.com/gin-gonic/gin"
 	iagent "github.com/loykin/piper/internal/agent"
+	"github.com/loykin/piper/internal/credential"
 	"github.com/loykin/piper/internal/logsink"
+	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/objectkey"
+	"github.com/loykin/piper/internal/pipeline"
+	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/queue"
 	"github.com/loykin/piper/internal/runlifecycle"
-	"github.com/loykin/piper/pkg/credential"
-	"github.com/loykin/piper/pkg/manifest"
-	"github.com/loykin/piper/pkg/pipeline"
-	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/schedule"
-	"github.com/loykin/piper/pkg/security"
-	"github.com/loykin/piper/pkg/statsstore"
-	"github.com/loykin/piper/pkg/viewer"
+	"github.com/loykin/piper/internal/schedule"
+	"github.com/loykin/piper/internal/security"
+	"github.com/loykin/piper/internal/statsstore"
+	"github.com/loykin/piper/internal/viewer"
 )
 
 // testSecurityProvider implements the request authentication and authorization

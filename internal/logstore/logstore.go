@@ -1,4 +1,4 @@
-// Package logstore is the built-in "database" backend of pkg/statsstore: it
+// Package logstore is the built-in "database" backend of internal/statsstore: it
 // keeps step logs and run metrics in the logs and run_metrics tables of
 // Piper's primary database (SQLite or PostgreSQL). It is the backend a
 // statsstore.Store falls back to when no external stats.logs.url or
@@ -17,7 +17,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
-	"github.com/loykin/piper/pkg/statsstore"
+	"github.com/loykin/piper/internal/statsstore"
 )
 
 // DB stores logs and metrics in the primary database through the shared

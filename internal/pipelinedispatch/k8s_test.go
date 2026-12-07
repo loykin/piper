@@ -9,9 +9,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/loykin/piper/internal/manifest"
+	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/proto"
-	"github.com/loykin/piper/pkg/manifest"
-	"github.com/loykin/piper/pkg/pipeline"
 )
 
 func directK8sTask(t *testing.T, runID string, placement manifest.PlacementSpec) *proto.Task {

@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/loykin/piper/pkg/project"
+	"github.com/loykin/piper/internal/project"
 )
 
 // RoutingClient dispatches each call to the Member that owns the supplied

@@ -6,8 +6,8 @@ import (
 	"log/slog"
 	"path/filepath"
 
-	"github.com/loykin/piper/pkg/pipeline"
-	"github.com/loykin/piper/pkg/storage"
+	"github.com/loykin/piper/internal/pipeline"
+	"github.com/loykin/piper/internal/storage"
 )
 
 // SnapshotFetcher downloads a template snapshot (every object under Key)

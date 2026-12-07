@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/objectkey"
-	"github.com/loykin/piper/pkg/storage"
+	"github.com/loykin/piper/internal/storage"
 )
 
 type artifactFile struct {

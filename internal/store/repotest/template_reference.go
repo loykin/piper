@@ -7,10 +7,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/schedule"
-	"github.com/loykin/piper/pkg/template"
+	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/schedule"
+	"github.com/loykin/piper/internal/template"
 )
 
 // TemplateReferenceSuite proves the database enforces template references

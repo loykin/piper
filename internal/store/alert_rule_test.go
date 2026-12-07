@@ -3,12 +3,12 @@ package store_test
 import (
 	"context"
 	"encoding/json"
-	"github.com/loykin/piper/internal/store"
-	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 	"time"
 
-	"github.com/loykin/piper/pkg/alerting"
+	"github.com/loykin/piper/internal/alerting"
+	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/store/execstore"
 )
 
 func TestAlertRuleRepositoryCooldownAndDelivery(t *testing.T) {

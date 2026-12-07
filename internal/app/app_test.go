@@ -18,8 +18,8 @@ import (
 	"github.com/loykin/piper/internal/controlplane"
 	"github.com/loykin/piper/internal/execplane"
 	"github.com/loykin/piper/internal/objectkey"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/store"
-	"github.com/loykin/piper/pkg/project"
 )
 
 // newTestApp builds a Home from cfg in trusted mode with test secrets.

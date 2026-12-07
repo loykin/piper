@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/loykin/piper/pkg/project"
+	"github.com/loykin/piper/internal/project"
 )
 
 const DelegationTTL = time.Minute

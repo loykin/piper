@@ -11,9 +11,9 @@ import (
 
 	"github.com/loykin/piper/internal/access"
 	"github.com/loykin/piper/internal/logsink"
+	pdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
+	k8sdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver/k8s"
 	"github.com/loykin/piper/internal/proto"
-	pdriver "github.com/loykin/piper/pkg/pipeline/pipelinedriver"
-	k8sdriver "github.com/loykin/piper/pkg/pipeline/pipelinedriver/k8s"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"

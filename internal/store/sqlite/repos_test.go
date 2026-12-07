@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/execstore"
 	"github.com/loykin/piper/internal/store/repotest"
-	"github.com/loykin/piper/pkg/schedule"
 )
 
 func TestRunRepo_SQLite(t *testing.T) {

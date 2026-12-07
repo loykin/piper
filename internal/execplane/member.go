@@ -7,9 +7,9 @@ import (
 
 	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/membertunnel"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/projectclient"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/security"
+	"github.com/loykin/piper/internal/security"
 )
 
 // member is this execution plane as a Member: the project lifecycle RPCs

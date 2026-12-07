@@ -13,8 +13,8 @@ import (
 
 	"github.com/loykin/piper/internal/controlplane"
 	"github.com/loykin/piper/internal/memberclient"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/security"
+	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/security"
 )
 
 // systemOwner is a Member whose system routes the Home relays: the Local

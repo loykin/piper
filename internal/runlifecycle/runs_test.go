@@ -3,14 +3,14 @@ package runlifecycle
 import (
 	"context"
 	"errors"
-	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/credential"
+	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/queue"
 	"github.com/loykin/piper/internal/store"
-	"github.com/loykin/piper/pkg/credential"
-	"github.com/loykin/piper/pkg/pipeline/run"
+	"github.com/loykin/piper/internal/store/execstore"
 )
 
 // failNthCreateRunRepo fails the n-th Create call (1-based) and delegates

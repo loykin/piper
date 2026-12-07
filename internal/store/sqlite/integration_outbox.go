@@ -10,7 +10,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
-	"github.com/loykin/piper/pkg/integration/outbox"
+	"github.com/loykin/piper/internal/integration/outbox"
 )
 
 type outboxRepo struct {
@@ -18,7 +18,7 @@ type outboxRepo struct {
 }
 
 // NewOutboxRepo constructs the SQLite outbox.Repository. See
-// pkg/integration/outbox.Repository's doc comment: SQLite is expected to
+// internal/integration/outbox.Repository's doc comment: SQLite is expected to
 // run with dispatcher concurrency 1, so ClaimBatch here uses a plain
 // SELECT-then-UPDATE under the existing single-writer dbstore executor
 // rather than a `SELECT ... FOR UPDATE SKIP LOCKED` (SQLite doesn't support

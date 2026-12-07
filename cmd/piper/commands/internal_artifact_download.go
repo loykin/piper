@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/loykin/piper/internal/proto"
-	"github.com/loykin/piper/pkg/storage"
+	"github.com/loykin/piper/internal/storage"
 	"github.com/spf13/cobra"
 )
 

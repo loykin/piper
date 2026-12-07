@@ -6,10 +6,10 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/httpx"
+	"github.com/loykin/piper/internal/integration/mlflow"
+	"github.com/loykin/piper/internal/notebook/execution"
+	"github.com/loykin/piper/internal/statsstore"
 	"github.com/loykin/piper/internal/store"
-	"github.com/loykin/piper/pkg/integration/mlflow"
-	"github.com/loykin/piper/pkg/notebook/execution"
-	"github.com/loykin/piper/pkg/statsstore"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 )
@@ -132,7 +132,7 @@ type MCPConfig struct {
 	Enabled bool `yaml:"enabled" mapstructure:"enabled"`
 	// SessionTTL bounds how long an issued Mcp-Session-Id stays valid
 	// without use (design doc §8.1/§15). Zero/unset defaults to 30m
-	// (pkg/mcp.NewSessionStore's own default).
+	// (internal/mcp.NewSessionStore's own default).
 	SessionTTL time.Duration `yaml:"session_ttl" mapstructure:"session_ttl"`
 }
 

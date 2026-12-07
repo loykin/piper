@@ -3,8 +3,8 @@ package proto_test
 import (
 	"testing"
 
+	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/proto"
-	"github.com/loykin/piper/pkg/pipeline/run"
 )
 
 // TestStatusConsistency verifies that status string literals are aligned across

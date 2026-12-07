@@ -11,7 +11,7 @@ import (
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
 
-	"github.com/loykin/piper/pkg/notebook/execution"
+	"github.com/loykin/piper/internal/notebook/execution"
 )
 
 type executionRepo struct{ sqlxadapter.Source }

@@ -16,11 +16,11 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/event"
+	"github.com/loykin/piper/internal/pipeline"
+	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/pipelinedispatch"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/proto"
-	"github.com/loykin/piper/pkg/pipeline"
-	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
 )
 
 type taskStatus string

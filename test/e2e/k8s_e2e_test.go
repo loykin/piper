@@ -18,9 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/loykin/piper/pkg/manifest"
-	"github.com/loykin/piper/pkg/pipeline"
-	"github.com/loykin/piper/pkg/serving/servingdriver"
+	"github.com/loykin/piper/internal/manifest"
+	"github.com/loykin/piper/internal/pipeline"
+	"github.com/loykin/piper/internal/serving/servingdriver"
 	"gopkg.in/yaml.v3"
 )
 

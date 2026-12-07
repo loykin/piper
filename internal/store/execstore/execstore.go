@@ -9,24 +9,24 @@ import (
 	"github.com/jmoiron/sqlx"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
 
+	"github.com/loykin/piper/internal/alerting"
+	"github.com/loykin/piper/internal/credential"
+	"github.com/loykin/piper/internal/integration/mlflow"
+	"github.com/loykin/piper/internal/integration/outbox"
 	"github.com/loykin/piper/internal/logstore"
+	"github.com/loykin/piper/internal/notebook"
+	"github.com/loykin/piper/internal/notebook/execution"
+	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/projectclient"
+	"github.com/loykin/piper/internal/schedule"
+	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/postgres"
 	"github.com/loykin/piper/internal/store/sqlite"
-	"github.com/loykin/piper/pkg/alerting"
-	"github.com/loykin/piper/pkg/credential"
-	"github.com/loykin/piper/pkg/integration/mlflow"
-	"github.com/loykin/piper/pkg/integration/outbox"
-	"github.com/loykin/piper/pkg/notebook"
-	"github.com/loykin/piper/pkg/notebook/execution"
-	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/schedule"
-	"github.com/loykin/piper/pkg/serving"
-	"github.com/loykin/piper/pkg/template"
-	"github.com/loykin/piper/pkg/upload"
-	"github.com/loykin/piper/pkg/viewer"
+	"github.com/loykin/piper/internal/template"
+	"github.com/loykin/piper/internal/upload"
+	"github.com/loykin/piper/internal/viewer"
 )
 
 // Repos holds the execution plane's repositories. Only the execution plane
@@ -50,7 +50,7 @@ type Repos struct {
 	Mlflow            mlflow.Repository
 	Outbox            outbox.Repository
 	// Stats is the built-in database backend for logs and metrics
-	// (pkg/statsstore). The execution plane opens the statsstore.Store over it.
+	// (internal/statsstore). The execution plane opens the statsstore.Store over it.
 	Stats *logstore.DB
 	store.Conn
 }

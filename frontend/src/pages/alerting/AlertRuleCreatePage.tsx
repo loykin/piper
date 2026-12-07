@@ -34,7 +34,7 @@ const EVENT_TYPES = [
 type EventType = (typeof EVENT_TYPES)[number]
 
 // "No filter" — an empty `when` matches every event of the selected type
-// (pkg/alerting/eval.go's MatchEvent: `if rule.When == "" { return true }`).
+// (internal/alerting/eval.go's MatchEvent: `if rule.When == "" { return true }`).
 // Never used as an actual field name, so it's safe as a Select sentinel.
 const NO_FILTER = '__any__'
 
@@ -45,10 +45,10 @@ type FieldSpec =
 // The field list per event type mirrors exactly what the backend actually
 // populates into event.Event.Fields for each type — not a guess:
 //   run.completed    -> {run_id, status}        (internal/queue/queue.go finalizeRunLocked)
-//   service.status   -> {name, status}          (pkg/serving/status.go)
-//   notebook.running/stopped/failed -> {name}   (pkg/notebook/status.go — status is implied by the event type itself)
+//   service.status   -> {name, status}          (internal/serving/status.go)
+//   notebook.running/stopped/failed -> {name}   (internal/notebook/status.go — status is implied by the event type itself)
 // Status enums mirror each domain's actual terminal/status constants
-// (pkg/pipeline/run, pkg/serving, pkg/notebook model.go).
+// (internal/pipeline/run, internal/serving, internal/notebook model.go).
 const EVENT_FIELDS: Record<EventType, FieldSpec[]> = {
   'run.completed': [
     { field: 'status', label: 'Status', kind: 'enum', options: [
@@ -71,13 +71,13 @@ const EVENT_FIELDS: Record<EventType, FieldSpec[]> = {
   'notebook.failed': [{ field: 'name', label: 'Notebook name', kind: 'text', placeholder: 'my-notebook' }],
 }
 
-// Mirrors eventConditionRE `(==|!=)` in pkg/alerting/eval.go.
+// Mirrors eventConditionRE `(==|!=)` in internal/alerting/eval.go.
 const EVENT_OPERATORS = [
   { value: '==', label: 'is' },
   { value: '!=', label: 'is not' },
 ] as const
 
-// Mirrors metricConditionRE `(<=|>=|<|>|==|!=)` in pkg/alerting/eval.go.
+// Mirrors metricConditionRE `(<=|>=|<|>|==|!=)` in internal/alerting/eval.go.
 const METRIC_OPERATORS = [
   { value: '<', label: '<' },
   { value: '<=', label: '≤' },

@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/loykin/piper/internal/memberclient"
-	"github.com/loykin/piper/pkg/project"
+	"github.com/loykin/piper/internal/project"
 )
 
 // fakeMember is a configurable memberclient.Client double for this

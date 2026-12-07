@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/objectkey"
-	"github.com/loykin/piper/pkg/template"
+	"github.com/loykin/piper/internal/template"
 )
 
 // e2ePost posts body as JSON and returns the status and response body.

@@ -13,15 +13,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/objectkey"
+	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/serving"
+	"github.com/loykin/piper/internal/template"
 	"github.com/loykin/piper/internal/testutil"
-	"github.com/loykin/piper/pkg/notebook"
-	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/serving"
-	"github.com/loykin/piper/pkg/template"
-	"github.com/loykin/piper/pkg/upload"
-	"github.com/loykin/piper/pkg/viewer"
+	"github.com/loykin/piper/internal/upload"
+	"github.com/loykin/piper/internal/viewer"
 )
 
 func TestMemberTunnelProjectAPIRelayEndToEnd(t *testing.T) {

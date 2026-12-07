@@ -656,8 +656,8 @@ See [`docs/reference/openapi.yaml`](docs/reference/openapi.yaml) for the API def
 
 ## Embedding Piper in Go
 
-Only the root package `github.com/loykin/piper` is a stable API; `pkg/*` may
-change between releases.
+Only the root package `github.com/loykin/piper` is a public API; everything
+else lives under `internal/` and cannot be imported from another module.
 
 ```go
 package main
@@ -748,11 +748,11 @@ internal/pipelinedispatch/ Queue execution backends (k8s, docker, baremetal)
 internal/queue/            Dispatch, retry, lease, and idempotency
 internal/store/            SQLite and PostgreSQL repositories
 internal/ui/               Embedded admin UI (cmd/piper only — not a library API)
-pkg/pipeline/              Pipeline parsing and execution
-pkg/notebook/              Notebook lifecycle and direct-runtime drivers
-pkg/serving/               Model service lifecycle and direct-runtime drivers
-pkg/storage/               Local, HTTP, and S3-compatible artifact storage
-pkg/template/              Versioned pipeline templates
+internal/pipeline/         Pipeline parsing and execution
+internal/notebook/         Notebook lifecycle and direct-runtime drivers
+internal/serving/          Model service lifecycle and direct-runtime drivers
+internal/storage/          Local, HTTP, and S3-compatible artifact storage
+internal/template/         Versioned pipeline templates
 config/                    Commented server configuration examples
 deploy/                    Docker Compose and Kubernetes manifests
 examples/                  Runnable workload examples

@@ -11,7 +11,7 @@ import (
 	"github.com/lib/pq"
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
-	"github.com/loykin/piper/pkg/template"
+	"github.com/loykin/piper/internal/template"
 )
 
 type pipelineRepo struct{ sqlxadapter.Source }

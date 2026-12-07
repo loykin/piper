@@ -3,20 +3,20 @@ package runlifecycle
 import (
 	"context"
 	"errors"
-	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/credential"
 	"github.com/loykin/piper/internal/objectkey"
+	"github.com/loykin/piper/internal/pipeline"
+	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/queue"
+	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/store"
-	"github.com/loykin/piper/pkg/credential"
-	"github.com/loykin/piper/pkg/pipeline"
-	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/schedule"
-	"github.com/loykin/piper/pkg/template"
+	"github.com/loykin/piper/internal/store/execstore"
+	"github.com/loykin/piper/internal/template"
 )
 
 // localSourceYAML has one step that reads the run's template snapshot.

@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/scheduler"
-	"github.com/loykin/piper/pkg/schedule"
 )
 
 func newTestScheduler(t *testing.T, fire schedule.FireFunc) *scheduler.Scheduler {

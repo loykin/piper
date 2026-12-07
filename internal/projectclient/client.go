@@ -10,7 +10,7 @@ import (
 	"net/http"
 
 	"github.com/loykin/piper/internal/memberclient"
-	"github.com/loykin/piper/pkg/project"
+	"github.com/loykin/piper/internal/project"
 )
 
 // StreamClient relays one project-scoped HTTP request. It preserves

@@ -1,7 +1,7 @@
 # Jupyter Execution + MCP Integration Design
 
-> Status: Partially implemented (Phases 0–3 core; `pkg/notebook/execution`,
-> `pkg/mcp`). This is the original design; where it and the code disagree,
+> Status: Partially implemented (Phases 0–3 core; `internal/notebook/execution`,
+> `internal/mcp`). This is the original design; where it and the code disagree,
 > the code and the [notebooks playbook](../playbooks/backend/notebooks.md)
 > win. Executions are created only through MCP
 > ([ADR 0004](../decisions/0004-notebook-execution-is-mcp-only.md)); REST
@@ -120,12 +120,12 @@ Key decisions:
 
 The current implementation already has these foundations:
 
-- `pkg/notebook/manager.go`: asynchronous lifecycle of Notebook servers and volumes
-- `pkg/notebook/driver.go`: server/volume driver boundary shared by the three runtimes
-- `pkg/notebook/handler.go`: project-scoped CRUD, start/stop, file listing and proxy
-- `pkg/notebook/workspace.go`: safe file-read boundary for local/K8s volumes
-- `pkg/notebook/dispatch/localdriver`: baremetal/docker execution
-- `pkg/notebook/dispatch/localdriver/k8s`: StatefulSet/PVC/Service execution
+- `internal/notebook/manager.go`: asynchronous lifecycle of Notebook servers and volumes
+- `internal/notebook/driver.go`: server/volume driver boundary shared by the three runtimes
+- `internal/notebook/handler.go`: project-scoped CRUD, start/stop, file listing and proxy
+- `internal/notebook/workspace.go`: safe file-read boundary for local/K8s volumes
+- `internal/notebook/dispatch/localdriver`: baremetal/docker execution
+- `internal/notebook/dispatch/localdriver/k8s`: StatefulSet/PVC/Service execution
 - `/projects/:project_id/notebooks/:name/proxy/*path`: Jupyter UI and WebSocket proxy
 - Streamed project HTTP over the Member tunnel: the basis for forwarding HTTP, SSE and WebSocket
 
@@ -141,7 +141,7 @@ It does not manage:
 
 ### 3.1 Prerequisite security fix
 
-`NotebookServer.Token` in `pkg/notebook/model.go` is currently `json:"token"`,
+`NotebookServer.Token` in `internal/notebook/model.go` is currently `json:"token"`,
 so returning the stored object as a response can serialize the Jupyter token.
 The OpenAPI `NotebookServer` schema has no token, but leaving it out of the
 schema does not protect the actual response.
@@ -162,7 +162,7 @@ public model instead of serializing the REST stored model.
 ### 4.1 Package boundary
 
 ```text
-pkg/notebook/
+internal/notebook/
   manager.go                     existing server/volume lifecycle
   execution/
     model.go                     KernelSession, NotebookExecution

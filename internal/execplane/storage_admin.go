@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/loykin/piper/pkg/storage"
+	"github.com/loykin/piper/internal/storage"
 )
 
 // StorageSettingsView is a read-only diagnostic: the storage configuration

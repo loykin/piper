@@ -13,7 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/loykin/piper/pkg/security"
+	"github.com/loykin/piper/internal/security"
 )
 
 // The listener plumbing both planes share: each plane's composition root

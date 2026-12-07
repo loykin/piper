@@ -24,12 +24,12 @@ import (
 	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/membertunnel"
 	"github.com/loykin/piper/internal/objectkey"
+	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/projectclient"
-	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/security"
-	"github.com/loykin/piper/pkg/statsstore"
-	"github.com/loykin/piper/pkg/template"
+	"github.com/loykin/piper/internal/security"
+	"github.com/loykin/piper/internal/statsstore"
+	"github.com/loykin/piper/internal/template"
 )
 
 // relayOwner is a project owner reached through the Home: the Local Member

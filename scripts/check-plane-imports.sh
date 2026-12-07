@@ -8,8 +8,8 @@
 #
 #   internal/controlplane must not depend on internal/execplane or any
 #   execution domain package;
-#   internal/execplane must not depend on internal/controlplane, pkg/auth or
-#   pkg/federation.
+#   internal/execplane must not depend on internal/controlplane, internal/auth or
+#   internal/federation.
 #
 # Test files are not checked: a plane's tests may build the other plane to
 # drive it through the real boundary.
@@ -26,13 +26,13 @@ execution_patterns=(
   "^$module/internal/access(/|$)"
   "^$module/internal/runlifecycle(/|$)"
   "^$module/internal/store/execstore(/|$)"
-  "^$module/pkg/storage(/|$)"
-  "^$module/pkg/notebook(/|$)"
-  "^$module/pkg/serving(/|$)"
-  "^$module/pkg/viewer(/|$)"
-  "^$module/pkg/template(/|$)"
-  "^$module/pkg/schedule(/|$)"
-  "^$module/pkg/pipeline/run(/|$)"
+  "^$module/internal/storage(/|$)"
+  "^$module/internal/notebook(/|$)"
+  "^$module/internal/serving(/|$)"
+  "^$module/internal/viewer(/|$)"
+  "^$module/internal/template(/|$)"
+  "^$module/internal/schedule(/|$)"
+  "^$module/internal/pipeline/run(/|$)"
 )
 
 # Control-plane packages: users and auth, the federation directory and the
@@ -40,8 +40,8 @@ execution_patterns=(
 control_patterns=(
   "^$module/internal/controlplane(/|$)"
   "^$module/internal/store/controlstore(/|$)"
-  "^$module/pkg/auth(/|$)"
-  "^$module/pkg/federation(/|$)"
+  "^$module/internal/auth(/|$)"
+  "^$module/internal/federation(/|$)"
 )
 
 status=0

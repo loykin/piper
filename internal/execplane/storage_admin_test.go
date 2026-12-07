@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/loykin/piper/pkg/credential"
-	"github.com/loykin/piper/pkg/project"
+	"github.com/loykin/piper/internal/credential"
+	"github.com/loykin/piper/internal/project"
 )
 
 // TestCredentialDelete_RefusedWhileReferencedByStorage is the regression for

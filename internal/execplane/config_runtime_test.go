@@ -11,10 +11,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/loykin/piper/internal/credential"
+	"github.com/loykin/piper/internal/integration/mlflow"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/runlifecycle"
-	"github.com/loykin/piper/pkg/credential"
-	"github.com/loykin/piper/pkg/integration/mlflow"
-	"github.com/loykin/piper/pkg/project"
 )
 
 func TestConfigValidateK8sRuntime(t *testing.T) {

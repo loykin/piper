@@ -12,13 +12,13 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/loykin/piper/internal/objectkey"
+	"github.com/loykin/piper/internal/pipeline"
+	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/queue"
-	"github.com/loykin/piper/pkg/pipeline"
-	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/security"
-	"github.com/loykin/piper/pkg/template"
+	"github.com/loykin/piper/internal/security"
+	"github.com/loykin/piper/internal/template"
 )
 
 func genRunID() string { return uuid.NewString() }

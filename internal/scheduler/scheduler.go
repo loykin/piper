@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/loykin/piper/pkg/schedule"
+	"github.com/loykin/piper/internal/schedule"
 	"github.com/robfig/cron/v3"
 )
 

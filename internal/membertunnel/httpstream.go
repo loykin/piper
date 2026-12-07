@@ -15,9 +15,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/loykin/piper/internal/agentpb"
 	"github.com/loykin/piper/internal/memberclient"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/projectclient"
 	"github.com/loykin/piper/internal/tunnelproxy"
-	"github.com/loykin/piper/pkg/project"
 )
 
 const MethodProjectHTTP = "ProjectHTTP"

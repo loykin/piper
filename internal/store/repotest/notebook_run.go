@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/loykin/piper/pkg/notebook"
+	"github.com/loykin/piper/internal/notebook"
 )
 
 // NotebookRunSuite exercises notebook.Repository's run lifecycle: a run is

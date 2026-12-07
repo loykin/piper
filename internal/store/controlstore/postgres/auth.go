@@ -9,8 +9,8 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
-	"github.com/loykin/piper/pkg/auth"
-	"github.com/loykin/piper/pkg/security"
+	"github.com/loykin/piper/internal/auth"
+	"github.com/loykin/piper/internal/security"
 )
 
 // ── UserRepository ───────────────────────────────────────────────────────────

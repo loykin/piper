@@ -8,7 +8,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
-	"github.com/loykin/piper/pkg/upload"
+	"github.com/loykin/piper/internal/upload"
 )
 
 type uploadRepo struct{ sqlxadapter.Source }

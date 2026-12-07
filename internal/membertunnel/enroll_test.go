@@ -17,8 +17,8 @@ import (
 
 	"github.com/loykin/piper/internal/agentpb"
 	"github.com/loykin/piper/internal/memberclient"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/security"
+	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/security"
 )
 
 // Both sides derive the same key from the token and both nonces; another

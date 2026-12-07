@@ -13,7 +13,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/loykin/piper/internal/store/execstore"
 	"io"
 	"net"
 	"net/http"
@@ -24,11 +23,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/store/execstore"
+
 	piper "github.com/loykin/piper"
+	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/objectkey"
+	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/store"
-	"github.com/loykin/piper/pkg/notebook"
-	"github.com/loykin/piper/pkg/pipeline"
 	"gopkg.in/yaml.v3"
 )
 

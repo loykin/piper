@@ -8,8 +8,8 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
-	"github.com/loykin/piper/pkg/federation"
-	"github.com/loykin/piper/pkg/project"
+	"github.com/loykin/piper/internal/federation"
+	"github.com/loykin/piper/internal/project"
 )
 
 type federationRepo struct{ sqlxadapter.Source }

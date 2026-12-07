@@ -14,9 +14,9 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/loykin/piper/internal/access"
+	"github.com/loykin/piper/internal/manifest"
+	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/proto"
-	"github.com/loykin/piper/pkg/manifest"
-	"github.com/loykin/piper/pkg/pipeline"
 )
 
 func TestPipelineDispatchCreatesJob(t *testing.T) {

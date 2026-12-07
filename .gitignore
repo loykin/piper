@@ -8,7 +8,6 @@ frontend/node_modules/
 piper-outputs/
 /piper-data/
 /notebooks/
-pkg/workers/baremetal/notebook/notebooks/
 *.db
 *.db-shm
 *.db-wal

@@ -17,10 +17,10 @@ import (
 
 	dockerinfra "github.com/loykin/piper/internal/docker"
 	"github.com/loykin/piper/internal/objectkey"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/serving"
-	"github.com/loykin/piper/pkg/serving/servingdriver"
-	"github.com/loykin/piper/pkg/storage"
+	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/serving"
+	"github.com/loykin/piper/internal/serving/servingdriver"
+	"github.com/loykin/piper/internal/storage"
 )
 
 // TestE2E_DockerServingFromUpload deploys a ModelService whose model is an

@@ -12,8 +12,8 @@ import (
 
 	"github.com/loykin/piper/internal/agentpb"
 	"github.com/loykin/piper/internal/memberclient"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/security"
+	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/security"
 )
 
 // boundaryTransport is one way into a Member's Endpoint: the tunnel Client

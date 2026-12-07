@@ -258,7 +258,7 @@ export function parsePipelineDraftYaml(yaml: string): PipelineDraft {
 
 /**
  * Removes `metadata.version` from stored template YAML. The server stamps it
- * into every stored template (pkg/template/handler.go); resubmitting it
+ * into every stored template (internal/template/handler.go); resubmitting it
  * unchanged would collide with the existing version, so "New Version" drops
  * it and the server assigns the next one. Everything else — comments,
  * quoting, order — is left as stored.

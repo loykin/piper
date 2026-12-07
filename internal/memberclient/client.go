@@ -10,8 +10,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/security"
+	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/security"
 )
 
 // ErrMemberUnavailable marks transport/routing failures where the owning

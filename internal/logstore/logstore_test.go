@@ -2,13 +2,13 @@ package logstore_test
 
 import (
 	"context"
-	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 	"time"
 
 	"github.com/loykin/piper/internal/logstore"
+	"github.com/loykin/piper/internal/statsstore"
 	"github.com/loykin/piper/internal/store"
-	"github.com/loykin/piper/pkg/statsstore"
+	"github.com/loykin/piper/internal/store/execstore"
 )
 
 func openTestStore(t *testing.T) *logstore.DB {

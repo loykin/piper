@@ -5,9 +5,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	authpkg "github.com/loykin/piper/pkg/auth"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/security"
+	authpkg "github.com/loykin/piper/internal/auth"
+	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/security"
 )
 
 func (p *App) registerAuthRoutes(r *gin.Engine, userAPI *gin.RouterGroup) {

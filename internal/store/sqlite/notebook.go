@@ -11,7 +11,7 @@ import (
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
 
-	"github.com/loykin/piper/pkg/notebook"
+	"github.com/loykin/piper/internal/notebook"
 )
 
 type notebookRepo struct{ sqlxadapter.Source }

@@ -11,9 +11,9 @@ import (
 	"testing"
 
 	"github.com/loykin/piper/internal/controlplane"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/controlstore"
-	"github.com/loykin/piper/pkg/project"
 )
 
 // The route tests of this package drive the execution plane the way users

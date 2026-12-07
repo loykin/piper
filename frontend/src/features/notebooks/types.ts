@@ -1,7 +1,7 @@
 // notebooks feature types
 
 // NotebookServer mirrors the backend's NotebookServerResponse DTO
-// (pkg/notebook/model.go), not the internal storage model — `token` (a live
+// (internal/notebook/model.go), not the internal storage model — `token` (a live
 // Jupyter connection secret) and `pid` (internal-only, never rendered) are
 // never sent over the wire. See docs/reference/openapi.yaml's NotebookServer schema.
 export interface NotebookServer {

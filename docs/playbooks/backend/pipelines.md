@@ -22,13 +22,13 @@
 
   | Variable | Set | Code |
   |---|---|---|
-  | `PIPER_INPUT_DIR` | always; root of materialized inputs | `ExecConfig.Env` (`pkg/pipeline/executor/executor.go`) |
+  | `PIPER_INPUT_DIR` | always; root of materialized inputs | `ExecConfig.Env` (`internal/pipeline/executor/executor.go`) |
   | `PIPER_OUTPUT_DIR` | always; this step's output directory | same |
   | `PIPER_RUN_ID` | always | same |
   | `PIPER_STEP_NAME` | always | same |
   | `PIPER_SCHEDULED_AT`, `PIPER_RUN_STARTED_AT`, `PIPER_DATA_INTERVAL_END` | when the run carries that value (RFC 3339, UTC) | same |
   | `CUDA_VISIBLE_DEVICES` | when GPUs are assigned | same |
-  | `PIPER_PARAMS_FILE` | always; YAML file of the run's params, types preserved | `CommandExecutor` (`pkg/pipeline/executor/command.go`) |
+  | `PIPER_PARAMS_FILE` | always; YAML file of the run's params, types preserved | `CommandExecutor` (`internal/pipeline/executor/command.go`) |
   | `PIPER_PARAM_<name>` | one per param, name as given | same |
   | `PIPER_SCRIPT_PATH` | only when the step has `run.path` or a fetched source | same |
 
@@ -53,7 +53,7 @@
 
 ## `run.command` Execution — No Shell
 
-`pkg/pipeline/executor/command.go`'s `CommandExecutor` runs `step.run.command`
+`internal/pipeline/executor/command.go`'s `CommandExecutor` runs `step.run.command`
 via `exec.Command(step.Run.Command[0], step.Run.Command[1:]...)` directly —
 there is no shell in between. Redirection (`>`, `>>`), pipes (`|`), and
 control operators (`&&`, `;`) are only interpreted if the step's own command
@@ -64,7 +64,7 @@ program, such as `python3 train.py` writing under `$PIPER_OUTPUT_DIR`, needs
 no shell.
 This silently "succeeds" (exit 0, nothing written) rather than erroring, so
 it only surfaces later as a missing-file `uploadOutputs` failure — see the
-hint text `pkg/pipeline/worker/agent/runner.go`'s `uploadOutputs` adds to
+hint text `internal/pipeline/worker/agent/runner.go`'s `uploadOutputs` adds to
 that error. `outputs[].path` itself is always relative to the step's own
 output directory (`stepOutputDir`, `objectkey.StepWorkspace(--output-dir,
 p, run, step)`: `OutputDir/work/projects/<p>/runs/<run>/<step>` on
@@ -93,9 +93,9 @@ task's `project_id` names the project, and the agent needs the task's
   verbatim. If the version was deleted, rerun and retry answer 400
   `template version <id> no longer exists`, and recovery fails the run.
 - Template-based execution — Run, Deploy and Sweep — goes through
-  `pkg/template`'s endpoints, which pass the version id to the run
+  `internal/template`'s endpoints, which pass the version id to the run
   lifecycle (`runlifecycle.RunRequest` / `SweepRequest`
-  `TemplateVersionID`); the generic run and sweep APIs (`pkg/pipeline/run`)
+  `TemplateVersionID`); the generic run and sweep APIs (`internal/pipeline/run`)
   take raw `yaml`, which they require.
 
 ## Schedules

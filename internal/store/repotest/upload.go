@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/upload"
+	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/upload"
 )
 
 // UploadSuite proves the uploads table contract

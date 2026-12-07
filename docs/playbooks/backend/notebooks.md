@@ -6,8 +6,8 @@
 ## Drivers
 
 - Notebook has the same `docker`/`baremetal` direct-runtime treatment as
-  pipeline: `pkg/notebook/dispatch/localdriver.Driver` implements
-  `notebook.Driver` directly against `pkg/notebook/notebookdriver`'s
+  pipeline: `internal/notebook/dispatch/localdriver.Driver` implements
+  `notebook.Driver` directly against `internal/notebook/notebookdriver`'s
   docker/process backends, selected in `internal/execplane/runtime_composition.go`
   (`composeNotebookRuntime`) by the same `cfg.Runtime.Type` switch used for
   pipeline dispatch. `notebook.Manager` never trusts `Driver.Start`'s
@@ -45,7 +45,7 @@
   range that contains the `server.http_addr` or `runtime.workload_addr` port
   (`validateNotebookPortRange`).
 - Notebook additionally has a K8s direct-runtime path:
-  `pkg/notebook/dispatch/localdriver/k8s.Driver` implements `notebook.Driver`
+  `internal/notebook/dispatch/localdriver/k8s.Driver` implements `notebook.Driver`
   directly against `kubernetes.Interface` (StatefulSet + PVC + headless
   Service), selected by the same `cfg.Runtime.Type` switch. It is a separate
   package from the docker/process `localdriver` because K8s notebooks need a
@@ -59,10 +59,10 @@
   `Endpoint` is a plain `http://<svc>.<ns>.svc.cluster.local:8888` URL. This
   requires Piper to have cluster-internal network reachability to the target
   namespaces (e.g. deployed as a pod in the same cluster with
-  `runtime.in_cluster: true`). `pkg/notebook/handler.go`'s `proxyNotebook`
-  reverse-proxies directly to `Endpoint` (mirroring `pkg/serving/proxy.go`).
+  `runtime.in_cluster: true`). `internal/notebook/handler.go`'s `proxyNotebook`
+  reverse-proxies directly to `Endpoint` (mirroring `internal/serving/proxy.go`).
 - `Manager` records what `Driver.Start` returned with `Repository.SetRuntime`
-  (`recordStart` in `pkg/notebook/manager.go`), the same pattern as serving:
+  (`recordStart` in `internal/notebook/manager.go`), the same pattern as serving:
   it writes runtime fields only (runtime ID, work dir, endpoint, token),
   never status, so a status the driver already reported survives. Endpoint
   and token stay cleared when that report already ended the run
@@ -75,13 +75,13 @@
   a notebook starts on the volume.
 
   Template snapshot capture (pipeline-template creation's local-source
-  upload, `pkg/template/handler.go`'s `uploadSnapshot`) reads a notebook
+  upload, `internal/template/handler.go`'s `uploadSnapshot`) reads a notebook
   volume's live files through `notebook.WorkspaceReader`
-  (`pkg/notebook/workspace.go`), wired per `runtime.type` in
+  (`internal/notebook/workspace.go`), wired per `runtime.type` in
   `internal/execplane/runtime_composition.go`: `LocalWorkspaceReader` for
   baremetal/docker, which opens the volume directory with `os.OpenRoot` and
   reads through `root.Stat`/`root.Open`, and
-  `pkg/notebook/dispatch/localdriver/k8s.WorkspaceReader` for K8s, which
+  `internal/notebook/dispatch/localdriver/k8s.WorkspaceReader` for K8s, which
   execs into the volume's currently-running notebook pod (`remotecommand`,
   the kubectl-exec equivalent; the notebook must be running, there is no
   stopped-notebook fallback). The `piper-job-launcher` Role bound to the
@@ -89,7 +89,7 @@
   `deploy/k8s/rbac.yaml`.
 
   The **separate** `GET /notebook-volumes/:id/files` volume file browser
-  endpoint (`pkg/notebook/handler.go`'s `listVolumeFiles`, used by the
+  endpoint (`internal/notebook/handler.go`'s `listVolumeFiles`, used by the
   frontend's local-source file picker) uses the same `WorkspaceReader`, so a
   K8s volume is listed through the running notebook pod rather than treating
   its container path as a host path. Workspace-relative paths are validated
@@ -140,7 +140,7 @@
   [api-conventions#proxies-to-workloads-and-members](api-conventions.md#proxies-to-workloads-and-members).
   It still gets its own cookies (`_xsrf`, `username-*`) and the `token`
   query parameter the notebook policy injects.
-- Notebook executions (`pkg/notebook/execution`, "MCP Executions" in the UI)
+- Notebook executions (`internal/notebook/execution`, "MCP Executions" in the UI)
   are created only through MCP
   ([ADR 0004](../../decisions/0004-notebook-execution-is-mcp-only.md)). The
   MCP tools `piper_execute_notebook` / `piper_execute_cell` check the member

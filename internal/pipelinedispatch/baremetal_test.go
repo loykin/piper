@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/manifest"
+	pdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
 	"github.com/loykin/piper/internal/proto"
-	"github.com/loykin/piper/pkg/manifest"
-	pdriver "github.com/loykin/piper/pkg/pipeline/pipelinedriver"
 )
 
 func TestBaremetalBackendDispatchesDirectlyAndCancels(t *testing.T) {

@@ -21,7 +21,7 @@ import { useProjectContext } from '@/features/projects/context'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 
-// pkg/project/ref.go: LocalMemberID = "member-local" — every other value is a
+// internal/project/ref.go: LocalMemberID = "member-local" — every other value is a
 // remote federation Member with its own separate config (including its own
 // storage.url and runtime), so the owning Member is shown with each project.
 function memberLabel(project: Project): string {

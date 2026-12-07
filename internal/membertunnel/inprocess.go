@@ -7,9 +7,9 @@ import (
 	"net/http"
 
 	"github.com/loykin/piper/internal/memberclient"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/projectclient"
 	"github.com/loykin/piper/internal/tunnelproxy"
-	"github.com/loykin/piper/pkg/project"
 )
 
 // Transport is the Home side of one Member: the project lifecycle RPCs and

@@ -19,14 +19,14 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/loykin/dbstore"
 
+	"github.com/loykin/piper/internal/federation"
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/membertunnel"
+	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/controlstore"
-	"github.com/loykin/piper/pkg/federation"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/security"
 )
 
 // DefaultHTTPAddr is the control listener's bind address (server.http_addr)

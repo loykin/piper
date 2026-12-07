@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/loykin/piper/pkg/security"
+	"github.com/loykin/piper/internal/security"
 )
 
 // StripPiperCredentials removes every credential Piper itself accepts from a

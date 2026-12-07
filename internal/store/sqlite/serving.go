@@ -10,7 +10,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
-	"github.com/loykin/piper/pkg/serving"
+	"github.com/loykin/piper/internal/serving"
 )
 
 type servingRepo struct{ sqlxadapter.Source }

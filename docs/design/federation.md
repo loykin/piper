@@ -60,7 +60,7 @@ the Member through `memberclient.Client` or `projectclient.Client`.
 ### Project identity
 
 - A project has the same ID on the Home and on its owning Member.
-  `project.ProjectRef{HomeID, MemberID, ProjectID}` (`pkg/project/ref.go`)
+  `project.ProjectRef{HomeID, MemberID, ProjectID}` (`internal/project/ref.go`)
   identifies it globally.
 - The Home's `project_directory.owner_member_id` (default `member-local`)
   names the owner. It is chosen once, in `POST /projects` (`owner_member_id`;
@@ -142,7 +142,7 @@ the Member through `memberclient.Client` or `projectclient.Client`.
 6. **Authorization on the Member.** On relayed project routes the Member's
    handlers enforce each route's minimum role (`project.RequireRole`)
    against the role the Home signed; the run domain is one of these routes
-   (`pkg/pipeline/run/handler.go`). The Member has no user records and
+   (`internal/pipeline/run/handler.go`). The Member has no user records and
    does not look up membership; the actor ID is carried for attribution.
 7. **No user credentials cross to a Member.** The Member trusts the Home
    by the signed delegation, never by the user's session. The relay strips

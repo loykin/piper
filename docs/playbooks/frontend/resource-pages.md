@@ -257,7 +257,7 @@ Keep the existing unbounded `useX()`/`listX()` hook and API function too when
 other call sites need the full, un-paginated list (e.g. populating a lookup
 map or a picker dropdown) — don't force those callers through the paginated
 variant. Add `Offset`/`Count` to the Go repository interface and both SQLite
-and Postgres implementations (see `pkg/pipeline/run` for the reference
+and Postgres implementations (see `internal/pipeline/run` for the reference
 shape); don't add pagination to only one store backend.
 
 ## Users and Project Members

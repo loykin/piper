@@ -9,7 +9,7 @@ Code that ran in a notebook did not run in a pipeline built from a template
 
 - The notebook server uses the image (docker/k8s) or the volume's `.venv` (baremetal) as its environment.
 - For a pipeline step, the agent created a fresh `.task-venv` every time
-  (`pkg/pipeline/worker/agent/runner.go:prepareIsolatedPython`), installed setuptools,
+  (`internal/pipeline/worker/agent/runner.go:prepareIsolatedPython`), installed setuptools,
   papermill and ipykernel, wrote a kernelspec, and ran inside it.
   Without `--system-site-packages`, docker/k8s steps **could not even see packages installed in the image**.
   It also conflicted with tools that create their own venv, such as `uv sync`.

@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/objectkey"
-	"github.com/loykin/piper/pkg/pipeline"
-	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
+	"github.com/loykin/piper/internal/pipeline"
+	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/project"
 )
 
 // seedArtifactRun records a successful run of pipeline "train" with a

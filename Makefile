@@ -65,12 +65,15 @@ docker: build-linux-native
 # keys and paths derived from them are built only in internal/objectkey), the
 # store-route rule, the plane import rule (scripts/check-plane-imports.sh:
 # internal/controlplane and internal/execplane meet only at the Member
-# boundary), and that the removed storage-change stamps (R3) do not come back.
+# boundary), the package direction rule (scripts/check-no-pkg-dir.sh: no
+# pkg/ directory, P6), and that the removed storage-change stamps (R3) do
+# not come back.
 lint:
 	go vet ./...
 	scripts/check-objectkey.sh
 	scripts/check-store-route.sh
 	scripts/check-plane-imports.sh
+	scripts/check-no-pkg-dir.sh
 	@! git grep --untracked -nE 'storage_backend|StorageIdentity|BackendMismatch|storageIdentity' -- ':!docs' ':!internal/store/migrations' ':!Makefile' || { echo "storage-change stamps were removed (R3); see docs/playbooks/backend/storage.md"; exit 1; }
 
 # Run tests
@@ -78,7 +81,7 @@ test:
 	go test ./...
 
 test-notebook-conformance:
-	go test ./pkg/notebook ./pkg/notebook/notebookdriver/process ./pkg/notebook/notebookdriver/docker ./pkg/notebook/dispatch/localdriver ./pkg/notebook/dispatch/localdriver/k8s
+	go test ./internal/notebook ./internal/notebook/notebookdriver/process ./internal/notebook/notebookdriver/docker ./internal/notebook/dispatch/localdriver ./internal/notebook/dispatch/localdriver/k8s
 
 # E2E tests (fully hermetic, no external infra required)
 test-e2e:
@@ -90,20 +93,20 @@ test-frontend-e2e:
 test-process-notebook-e2e:
 	PIPER_NOTEBOOK_PROCESS_E2E=1 \
 	PIPER_NOTEBOOK_PROCESS_E2E_ENV=$(NOTEBOOK_PROCESS_ENV) \
-	go test ./pkg/notebook/notebookdriver/process -run '^TestProcessRuntimeE2E_' -v -count=1 -timeout=6m
+	go test ./internal/notebook/notebookdriver/process -run '^TestProcessRuntimeE2E_' -v -count=1 -timeout=6m
 
 test-docker-pipeline-e2e: build-linux-native
 	PIPER_DOCKER_AGENT_BINARY=$(CURDIR)/bin/piper-$(ARCH) \
 	PIPER_PIPELINE_DOCKER_E2E_IMAGE=alpine:3.20 \
-	go test ./pkg/pipeline/pipelinedriver/docker -run '^TestDockerRuntimeE2E_' -v -count=1 -timeout=6m
+	go test ./internal/pipeline/pipelinedriver/docker -run '^TestDockerRuntimeE2E_' -v -count=1 -timeout=6m
 
 test-docker-notebook-e2e:
 	PIPER_NOTEBOOK_DOCKER_E2E_IMAGE=$(NOTEBOOK_IMAGE) \
-	go test ./pkg/notebook/notebookdriver/docker -run '^TestDockerRuntimeE2E_' -v -count=1 -timeout=6m
+	go test ./internal/notebook/notebookdriver/docker -run '^TestDockerRuntimeE2E_' -v -count=1 -timeout=6m
 
 test-docker-serving-e2e:
 	PIPER_SERVING_DOCKER_E2E_IMAGE=python:3.12-slim \
-	go test ./pkg/serving/servingdriver/docker -run '^TestServingDockerE2E_' -v -count=1 -timeout=6m
+	go test ./internal/serving/servingdriver/docker -run '^TestServingDockerE2E_' -v -count=1 -timeout=6m
 
 # Golden path: notebook -> template (editor output) -> run, on each runtime,
 # configured as shipped (auth, built-in store, workload_key). Baremetal and
@@ -120,7 +123,7 @@ test-k8s-e2e:
 
 # Integration tests (requires a K8s cluster)
 test-integration:
-	go test ./pkg/k8s/... -tags=integration -v
+	go test ./internal/pipeline/pipelinedriver/k8slauncher/... -tags=integration -v
 
 # Full MLOps demo: SeaweedFS (S3) + piper server + worker + schedule + auto-deploy
 # Prerequisites: Docker, Python 3.9+, pip install scikit-learn

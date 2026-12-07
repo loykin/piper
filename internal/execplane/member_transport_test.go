@@ -12,13 +12,13 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/loykin/piper/internal/agentpb"
+	"github.com/loykin/piper/internal/auth"
 	"github.com/loykin/piper/internal/controlplane"
 	"github.com/loykin/piper/internal/membertunnel"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/store"
 	sqlitestore "github.com/loykin/piper/internal/store/controlstore/sqlite"
 	"github.com/loykin/piper/internal/testutil"
-	"github.com/loykin/piper/pkg/auth"
-	"github.com/loykin/piper/pkg/project"
 )
 
 // testHomeID is the Home id of every test Home that has remote Members.

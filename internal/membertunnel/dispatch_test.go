@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/loykin/piper/internal/memberclient"
-	"github.com/loykin/piper/pkg/project"
+	"github.com/loykin/piper/internal/project"
 )
 
 type fakeProjectClient struct {

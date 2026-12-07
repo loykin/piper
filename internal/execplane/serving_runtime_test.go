@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/loykin/piper/pkg/serving"
+	"github.com/loykin/piper/internal/serving"
 )
 
 // TestServingBaremetalDirectRuntimeLifecycle proves the
@@ -20,7 +20,7 @@ import (
 // treatment Pipeline (§13.2) and Notebook already got. A ModelService
 // deployed through the real HTTP API on a Piper configured with
 // Runtime.Type=baremetal must be launched by
-// pkg/serving/dispatch/localdriver directly (no remote worker/tunnel
+// internal/serving/dispatch/localdriver directly (no remote worker/tunnel
 // involved), pass its own health check, and reach status=running with a
 // plain http://127.0.0.1:<port> endpoint, then be cleanly deleted.
 //

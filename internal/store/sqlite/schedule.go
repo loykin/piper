@@ -9,7 +9,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
-	"github.com/loykin/piper/pkg/schedule"
+	"github.com/loykin/piper/internal/schedule"
 )
 
 type scheduleRepo struct{ sqlxadapter.Source }

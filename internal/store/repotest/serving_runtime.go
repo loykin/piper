@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/loykin/piper/pkg/serving"
+	"github.com/loykin/piper/internal/serving"
 )
 
 // ServingRuntimeSuite exercises serving.Repository.SetRuntime: it records the

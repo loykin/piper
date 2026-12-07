@@ -2,13 +2,13 @@ package store_test
 
 import (
 	"context"
-	"github.com/loykin/piper/internal/store"
-	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 	"time"
 
-	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/statsstore"
+	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/statsstore"
+	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/store/execstore"
 )
 
 func TestDeleteRunPreservesLogsAndMetrics(t *testing.T) {

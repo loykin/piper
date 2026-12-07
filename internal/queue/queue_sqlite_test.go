@@ -2,15 +2,15 @@ package queue
 
 import (
 	"context"
-	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/manifest"
+	"github.com/loykin/piper/internal/pipeline"
+	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/store"
-	"github.com/loykin/piper/pkg/manifest"
-	"github.com/loykin/piper/pkg/pipeline"
-	"github.com/loykin/piper/pkg/pipeline/run"
+	"github.com/loykin/piper/internal/store/execstore"
 )
 
 // newSQLiteQueueFixture seeds a run row the way production does

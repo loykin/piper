@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/loykin/piper/internal/memberclient"
-	"github.com/loykin/piper/pkg/project"
+	"github.com/loykin/piper/internal/project"
 )
 
 // dispatch routes one MemberRPCCommand to the corresponding

@@ -17,9 +17,9 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/objectkey"
-	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/storage"
+	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/storage"
 )
 
 // TestE2E_HomeWithDockerMemberWorkloadListener is the federation topology of

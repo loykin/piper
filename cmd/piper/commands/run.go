@@ -5,7 +5,7 @@ import (
 	"os"
 
 	cliconfig "github.com/loykin/piper/cmd/piper/config"
-	"github.com/loykin/piper/pkg/pipeline"
+	"github.com/loykin/piper/internal/pipeline"
 	"github.com/spf13/cobra"
 )
 

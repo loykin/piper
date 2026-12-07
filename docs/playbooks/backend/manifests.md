@@ -6,17 +6,17 @@
 "Manifest" refers to the shared YAML kind envelope that `Pipeline`,
 `Notebook`, and `ModelService` all embed — not a single unrelated concept:
 
-- `pkg/manifest.TypeMeta` (`apiVersion`, `kind`) and `ObjectMeta` (`name`,
+- `internal/manifest.TypeMeta` (`apiVersion`, `kind`) and `ObjectMeta` (`name`,
   `version`, `project_id`, `labels`, `description`, `tags`) are embedded by
-  `pkg/pipeline.Pipeline`, `pkg/notebook.Notebook`, and
-  `pkg/serving.ModelService`. Every accepted manifest uses `apiVersion: piper/v1` and
+  `internal/pipeline.Pipeline`, `internal/notebook.Notebook`, and
+  `internal/serving.ModelService`. Every accepted manifest uses `apiVersion: piper/v1` and
   exactly one of `kind: Pipeline`, `kind: Notebook`, or
   `kind: ModelService`. The parsers (`manifest.RequireTypeMeta`) reject a
   missing, partial, or mismatched envelope. `Validate()` alone accepts an
   empty envelope (`ValidateTypeMeta`) so in-process domain objects can omit
   it; user input must go through a parser. There is no migration for
   envelope-less records.
-- `pkg/manifest.DriverSpec` (placement + per-runtime `k8s`/`docker`/
+- `internal/manifest.DriverSpec` (placement + per-runtime `k8s`/`docker`/
   `process` sub-specs) and `ResourceSpec` (cpu/memory/gpu) back
   `spec.driver` on Pipeline steps, Pipeline `spec.defaults` and
   ModelService. Notebook uses `manifest.NotebookDriverSpec`, which is the
@@ -32,7 +32,7 @@
   honor a new option, add it to the type that kind decodes into, not to a
   shared type that other kinds would then accept and ignore.
 - Each kind's `Validate()` is the authority for what is enforced
-  (`pkg/pipeline/spec.go`, `pkg/notebook/spec.go`, `pkg/serving/types.go`).
+  (`internal/pipeline/spec.go`, `internal/notebook/spec.go`, `internal/serving/types.go`).
   The main checks, as a guide rather than a complete list:
   - Pipeline: `metadata.name` required; ≥1 step; unique step names that are
     valid path components; `depends_on` and `inputs[].from`
@@ -62,7 +62,7 @@
 - All user-submitted kinds use `manifest.DecodeStrict`: unknown fields and
   multiple YAML documents are rejected. One
   exception: `driver.k8s.pod_template` is re-decoded with the non-strict
-  `sigs.k8s.io/yaml` (`pkg/manifest/driver.go`), so unknown keys inside a
+  `sigs.k8s.io/yaml` (`internal/manifest/driver.go`), so unknown keys inside a
   pod template are not rejected by Piper.
 - `manifest.DriverK8sSpec.Validate` (called by `Pipeline.Validate` for each
   resolved step and by `Notebook.Validate`) rejects a `pod_template` that
@@ -71,7 +71,7 @@
   `envFrom[].secretRef`, in containers and init containers) or mounts a
   `hostPath` volume: Piper's own Secrets carry store access, and node files
   are outside the project ([storage](storage.md#configuration-and-reachability)).
-- `pkg/manifest/k8s` is a **separate, unrelated** helper package for the
+- `internal/manifest/k8s` is a **separate, unrelated** helper package for the
   real Kubernetes objects Piper creates: label/annotation constants
   (`LabelManagedBy`, `LabelWorkloadID`, `AnnotationRunID`, etc.), selector
   and label builders (`ManagedSelector`, `RuntimeSelector`,
@@ -88,7 +88,7 @@
   object names are derived from the project and the name; a derivation must
   map distinct (project, name) pairs to distinct objects.
 - Every K8s object name goes through `k8smanifest.SafeName` (63 chars) or
-  `SafeNameMax` (`pkg/manifest/k8s/metadata.go`): names that fit are only
+  `SafeNameMax` (`internal/manifest/k8s/metadata.go`): names that fit are only
   sanitized; over-long names are cut and suffixed with a hash of the full
   input, so long names sharing a prefix stay distinct. The notebook and
   serving drivers and the pipeline K8s launcher (Job and task-Secret names)

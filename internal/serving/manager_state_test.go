@@ -1,0 +1,425 @@
+package serving
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/loykin/piper/internal/manifest"
+	"github.com/loykin/piper/internal/project"
+)
+
+type stateTestRepo struct {
+	service *Service
+	history []*Service
+	// statusWrites lists every status SetStatus wrote, in order.
+	statusWrites []string
+}
+
+func (r *stateTestRepo) Create(_ context.Context, svc *Service) error {
+	r.service = cloneService(svc)
+	return nil
+}
+func (r *stateTestRepo) Get(_ context.Context, _, name string) (*Service, error) {
+	if r.service == nil || r.service.Name != name {
+		return nil, nil
+	}
+	return cloneService(r.service), nil
+}
+func (r *stateTestRepo) Update(_ context.Context, svc *Service) error {
+	r.service = cloneService(svc)
+	return nil
+}
+func (r *stateTestRepo) Upsert(_ context.Context, svc *Service) error {
+	r.service = cloneService(svc)
+	return nil
+}
+func (r *stateTestRepo) SetStatus(_ context.Context, _, name, status, reason string) error {
+	r.statusWrites = append(r.statusWrites, status)
+	if r.service != nil && r.service.Name == name {
+		r.service.Status = status
+		r.service.Reason = reason
+	}
+	return nil
+}
+func (r *stateTestRepo) SetStatusEndpoint(_ context.Context, _, name, status, reason, endpoint string) error {
+	if r.service != nil && r.service.Name == name {
+		r.service.Status = status
+		r.service.Reason = reason
+		if status == StatusStopped || status == StatusFailed {
+			r.service.Endpoint = ""
+			r.service.PID = 0
+		} else if endpoint != "" {
+			r.service.Endpoint = endpoint
+		}
+	}
+	return nil
+}
+func (r *stateTestRepo) SetRuntime(_ context.Context, svc *Service) error {
+	if r.service != nil && r.service.Name == svc.Name {
+		if r.service.Status != StatusStopped && r.service.Status != StatusFailed {
+			r.service.Endpoint, r.service.PID = svc.Endpoint, svc.PID
+		}
+		r.service.Namespace, r.service.RuntimeID = svc.Namespace, svc.RuntimeID
+	}
+	return nil
+}
+func (r *stateTestRepo) List(context.Context, string, int, int) ([]*Service, error) {
+	if r.service == nil {
+		return nil, nil
+	}
+	return []*Service{cloneService(r.service)}, nil
+}
+func (r *stateTestRepo) Count(context.Context, string) (int, error) {
+	if r.service == nil {
+		return 0, nil
+	}
+	return 1, nil
+}
+func (r *stateTestRepo) Delete(context.Context, string, string) error { r.service = nil; return nil }
+func (r *stateTestRepo) AppendHistory(_ context.Context, svc *Service) error {
+	r.history = append(r.history, cloneService(svc))
+	return nil
+}
+func (r *stateTestRepo) ListHistory(context.Context, string, int, int) ([]*ServiceHistory, error) {
+	return nil, nil
+}
+func (r *stateTestRepo) CountHistory(context.Context, string) (int, error) { return 0, nil }
+func (r *stateTestRepo) PurgeHistoryBefore(context.Context, time.Time) (int64, error) {
+	return 0, nil
+}
+
+type stateTestDriver struct {
+	stopErr    error
+	deployRec  *Service
+	deploySpec ModelService
+}
+
+func (d *stateTestDriver) Deploy(_ context.Context, svc ModelService, _ ResolvedModel, _ string) (*Service, error) {
+	d.deploySpec = svc
+	if d.deployRec != nil {
+		return cloneService(d.deployRec), nil
+	}
+	return nil, errors.New("not implemented")
+}
+func (d *stateTestDriver) Stop(context.Context, *Service) error { return d.stopErr }
+func (d *stateTestDriver) Restart(_ context.Context, _ ModelService, _ ResolvedModel, _ string) error {
+	return errors.New("not implemented")
+}
+
+// Stop calls the driver first and writes status only after it succeeds,
+// so a driver failure leaves the row as it was: no write, nothing restored.
+func TestManagerStopDriverFailureLeavesStatusUnchanged(t *testing.T) {
+	repo := &stateTestRepo{service: &Service{Name: "demo", Status: StatusRunning, Reason: "", RuntimeID: "worker-a"}}
+	stopErr := errors.New("worker unavailable")
+	m := New(repo, &stateTestDriver{stopErr: stopErr})
+
+	if err := m.Stop(context.Background(), "project-a", "demo"); !errors.Is(err, stopErr) {
+		t.Fatalf("Stop() error = %v, want %v", err, stopErr)
+	}
+	if repo.service.Status != StatusRunning || len(repo.statusWrites) != 0 {
+		t.Fatalf("status = %q, writes = %v; want %q and no write", repo.service.Status, repo.statusWrites, StatusRunning)
+	}
+}
+
+// TestManagerStopRecordsStoppedOnSuccess: a successful Stop writes the
+// terminal "stopped" once, so a caller that deletes the service right after
+// Stop (the UI's delete flow) archives a terminal status in history.
+func TestManagerStopRecordsStoppedOnSuccess(t *testing.T) {
+	repo := &stateTestRepo{service: &Service{Name: "demo", Status: StatusRunning, RuntimeID: "worker-a"}}
+	m := New(repo, &stateTestDriver{})
+
+	if err := m.Stop(context.Background(), "project-a", "demo"); err != nil {
+		t.Fatalf("Stop() error: %v", err)
+	}
+	if repo.service.Status != StatusStopped || len(repo.statusWrites) != 1 {
+		t.Fatalf("status = %q, writes = %v; want one write of %q", repo.service.Status, repo.statusWrites, StatusStopped)
+	}
+}
+
+func TestManagerUpdateStatusRejectsDifferentRuntime(t *testing.T) {
+	repo := &stateTestRepo{service: &Service{Name: "demo", Status: StatusRunning, RuntimeID: "worker-a"}}
+	m := New(repo, &stateTestDriver{})
+
+	if err := m.UpdateStatus(context.Background(), "project-a", "worker-b", "demo", StatusStopped, "", ""); err == nil {
+		t.Fatal("UpdateStatus accepted non-owner")
+	}
+	if repo.service.Status != StatusRunning {
+		t.Fatalf("status = %q, want unchanged", repo.service.Status)
+	}
+}
+
+func TestManagerReplaceDoesNotDeployWhenStopFails(t *testing.T) {
+	stopErr := errors.New("runtime unavailable")
+	repo := &stateTestRepo{service: &Service{Name: "demo", Status: StatusRunning}}
+	driver := &stateTestDriver{stopErr: stopErr, deployRec: &Service{Name: "demo"}}
+	m := New(repo, driver)
+	spec := ModelService{}
+	spec.Metadata.Name = "demo"
+	spec.Spec.Model.FromUpload = "model"
+	spec.Spec.Run = ModelServiceRun{Command: []string{"serve"}, Port: 8080}
+
+	if _, err := m.Replace(context.Background(), "project-a", spec, ResolvedModel{}, "yaml"); !errors.Is(err, stopErr) {
+		t.Fatalf("Replace() error = %v, want %v", err, stopErr)
+	}
+	if driver.deploySpec.Metadata.Name != "" {
+		t.Fatal("Replace() deployed after stop failure")
+	}
+}
+
+func TestManagerDeployPersistsResolvedRunMetadata(t *testing.T) {
+	repo := &stateTestRepo{}
+	driver := &stateTestDriver{deployRec: &Service{
+		Name:      "demo",
+		Status:    StatusStarting,
+		RuntimeID: "worker-a",
+	}}
+	m := New(repo, driver)
+	spec := ModelService{}
+	spec.Metadata.Name = "demo"
+	spec.Spec.Model.FromUpload = "model"
+	spec.Spec.Run = ModelServiceRun{Command: []string{"serve"}, Port: 8080}
+
+	ctx := project.WithContext(context.Background(), project.Context{ID: "project-a"})
+	if err := m.Deploy(ctx, "project-a", spec, ResolvedModel{RunID: "run-1"}, "service-yaml"); err != nil {
+		t.Fatalf("Deploy() error: %v", err)
+	}
+	if driver.deploySpec.Metadata.ProjectID != "project-a" {
+		t.Fatalf("driver project ID = %q, want project-a", driver.deploySpec.Metadata.ProjectID)
+	}
+	if repo.service.ProjectID != "project-a" {
+		t.Fatalf("stored project ID = %q, want project-a", repo.service.ProjectID)
+	}
+	if repo.service.RunID != "run-1" {
+		t.Fatalf("run ID = %q, want run-1", repo.service.RunID)
+	}
+	if repo.service.YAML != "service-yaml" {
+		t.Fatalf("YAML = %q, want service-yaml", repo.service.YAML)
+	}
+}
+
+func TestManagerDeployRejectsRuntimeMismatchBeforeDriver(t *testing.T) {
+	repo := &stateTestRepo{}
+	driver := &stateTestDriver{deployRec: &Service{Name: "demo"}}
+	m := New(repo, driver)
+	m.SetRuntime("docker")
+	spec := ModelService{}
+	spec.Metadata.Name = "demo"
+	spec.Spec.Model.FromUpload = "model"
+	spec.Spec.Run = ModelServiceRun{Command: []string{"serve"}, Port: 8080}
+	spec.Spec.Driver.Placement = manifest.PlacementSpec{Runtime: "k8s"}
+	spec.Spec.Driver.K8s = &manifest.DriverK8sSpec{Image: "serving:test", Namespace: "serving"}
+
+	if err := m.Deploy(context.Background(), "project-a", spec, ResolvedModel{}, "yaml"); err == nil {
+		t.Fatal("Deploy() accepted a manifest for another runtime")
+	}
+	if driver.deploySpec.Metadata.Name != "" || repo.service != nil {
+		t.Fatal("runtime mismatch reached driver or persistence")
+	}
+}
+
+func TestManagerUpdateStatusPreservesDeploymentMetadata(t *testing.T) {
+	repo := &stateTestRepo{service: &Service{
+		Name:      "demo",
+		RunID:     "run-1",
+		YAML:      "service-yaml",
+		Status:    StatusStarting,
+		Endpoint:  "http://old",
+		PID:       42,
+		RuntimeID: "worker-a",
+	}}
+	m := New(repo, &stateTestDriver{})
+
+	if err := m.UpdateStatus(context.Background(), "project-a", "worker-a", "demo", StatusStopped, "", ""); err != nil {
+		t.Fatalf("UpdateStatus() error: %v", err)
+	}
+	if repo.service.RunID != "run-1" || repo.service.YAML != "service-yaml" {
+		t.Fatalf("deployment metadata changed: run=%q yaml=%q", repo.service.RunID, repo.service.YAML)
+	}
+	if repo.service.Endpoint != "" || repo.service.PID != 0 {
+		t.Fatalf("terminal runtime state not cleared: endpoint=%q pid=%d", repo.service.Endpoint, repo.service.PID)
+	}
+}
+
+func TestManagerStatusOnlySyncPreservesEndpoint(t *testing.T) {
+	repo := &stateTestRepo{service: &Service{
+		Name:      "demo",
+		Status:    StatusStarting,
+		Endpoint:  "http://worker:8080",
+		RuntimeID: "worker-a",
+	}}
+	m := New(repo, &stateTestDriver{})
+
+	if err := m.UpdateStatus(context.Background(), "project-a", "worker-a", "demo", StatusRunning, "", ""); err != nil {
+		t.Fatalf("UpdateStatus() error: %v", err)
+	}
+	if repo.service.Endpoint != "http://worker:8080" {
+		t.Fatalf("endpoint = %q, want preserved endpoint", repo.service.Endpoint)
+	}
+}
+
+func TestManagerDeployArchivesPreviousVersionToHistory(t *testing.T) {
+	repo := &stateTestRepo{service: &Service{
+		Name:     "demo",
+		Status:   StatusRunning,
+		Artifact: "step-a/model-v1",
+		RunID:    "run-1",
+	}}
+	driver := &stateTestDriver{deployRec: &Service{Name: "demo", Status: StatusStarting}}
+	m := New(repo, driver)
+	spec := ModelService{}
+	spec.Metadata.Name = "demo"
+	spec.Spec.Model.FromUpload = "model-v2"
+	spec.Spec.Run = ModelServiceRun{Command: []string{"serve"}, Port: 8080}
+
+	if err := m.Deploy(context.Background(), "project-a", spec, ResolvedModel{RunID: "run-2"}, "yaml-v2"); err != nil {
+		t.Fatalf("Deploy() error: %v", err)
+	}
+	if len(repo.history) != 1 {
+		t.Fatalf("history len = %d, want 1", len(repo.history))
+	}
+	if repo.history[0].RunID != "run-1" || repo.history[0].Artifact != "step-a/model-v1" {
+		t.Fatalf("archived history = %+v, want the pre-deploy v1 record", repo.history[0])
+	}
+	// The live row now reflects v2, not the archived v1.
+	if repo.service.RunID != "run-2" {
+		t.Fatalf("current run ID = %q, want run-2", repo.service.RunID)
+	}
+
+	// A first-ever deploy (no existing row) must not touch history.
+	repo2 := &stateTestRepo{}
+	m2 := New(repo2, &stateTestDriver{deployRec: &Service{Name: "demo", Status: StatusStarting}})
+	if err := m2.Deploy(context.Background(), "project-a", spec, ResolvedModel{RunID: "run-1"}, "yaml-v1"); err != nil {
+		t.Fatalf("Deploy() error: %v", err)
+	}
+	if len(repo2.history) != 0 {
+		t.Fatalf("history len = %d, want 0 on first deploy", len(repo2.history))
+	}
+}
+
+func TestManagerDeleteStopsRunningServiceThenDeletes(t *testing.T) {
+	repo := &stateTestRepo{service: &Service{Name: "demo", Status: StatusRunning}}
+	m := New(repo, &stateTestDriver{})
+
+	if err := m.Delete(context.Background(), "project-a", "demo"); err != nil {
+		t.Fatalf("Delete() error: %v", err)
+	}
+	if repo.service != nil {
+		t.Fatalf("service = %+v, want deleted", repo.service)
+	}
+}
+
+func TestManagerDeleteSkipsStopWhenAlreadyStopped(t *testing.T) {
+	repo := &stateTestRepo{service: &Service{Name: "demo", Status: StatusStopped}}
+	driver := &stateTestDriver{}
+	m := New(repo, driver)
+
+	if err := m.Delete(context.Background(), "project-a", "demo"); err != nil {
+		t.Fatalf("Delete() error: %v", err)
+	}
+	if repo.service != nil {
+		t.Fatalf("service = %+v, want deleted", repo.service)
+	}
+}
+
+func TestManagerDeleteNotFound(t *testing.T) {
+	repo := &stateTestRepo{}
+	m := New(repo, &stateTestDriver{})
+
+	err := m.Delete(context.Background(), "project-a", "missing")
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Delete() error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestManagerDeletePropagatesStopFailureAndKeepsRecord(t *testing.T) {
+	stopErr := errors.New("driver unavailable")
+	repo := &stateTestRepo{service: &Service{Name: "demo", Status: StatusRunning}}
+	m := New(repo, &stateTestDriver{stopErr: stopErr})
+
+	if err := m.Delete(context.Background(), "project-a", "demo"); !errors.Is(err, stopErr) {
+		t.Fatalf("Delete() error = %v, want %v", err, stopErr)
+	}
+	got, err := repo.Get(context.Background(), "project-a", "demo")
+	if err != nil {
+		t.Fatalf("Get() error: %v", err)
+	}
+	if got == nil {
+		t.Fatal("service was deleted despite stop failure")
+	}
+}
+
+func cloneService(svc *Service) *Service {
+	if svc == nil {
+		return nil
+	}
+	cp := *svc
+	return &cp
+}
+
+// Regression test for adversarial QA 2026-11-18 F13: stopping (and then
+// deleting) a service that already failed must not rewrite it as "stopped",
+// or its history row reads like an ordinary stop.
+func TestManagerStopKeepsFailedStatusAndReason(t *testing.T) {
+	repo := &stateTestRepo{service: &Service{ProjectID: "project-a", Name: "demo", Status: StatusFailed, Reason: "exited; last output: command not found"}}
+	m := New(repo, &stateTestDriver{})
+	if err := m.Stop(context.Background(), "project-a", "demo"); err != nil {
+		t.Fatalf("Stop() error: %v", err)
+	}
+	if repo.service.Status != StatusFailed || repo.service.Reason != "exited; last output: command not found" {
+		t.Fatalf("after Stop: status=%q reason=%q, want failed with its reason", repo.service.Status, repo.service.Reason)
+	}
+}
+
+// F12: a runtime report's reason is stored with the status it explains and
+// cleared by the next status.
+func TestManagerUpdateStatusStoresReason(t *testing.T) {
+	repo := &stateTestRepo{service: &Service{ProjectID: "project-a", Name: "demo", Status: StatusStarting, RuntimeID: "worker-a"}}
+	m := New(repo, &stateTestDriver{})
+	if err := m.UpdateStatus(context.Background(), "project-a", "worker-a", "demo", StatusFailed, "health check / did not succeed within 30s", ""); err != nil {
+		t.Fatal(err)
+	}
+	if repo.service.Reason != "health check / did not succeed within 30s" {
+		t.Fatalf("reason = %q", repo.service.Reason)
+	}
+	if err := m.UpdateStatus(context.Background(), "project-a", "worker-a", "demo", StatusRunning, "", "http://x"); err != nil {
+		t.Fatal(err)
+	}
+	if repo.service.Reason != "" {
+		t.Fatalf("reason after running = %q, want cleared", repo.service.Reason)
+	}
+}
+
+// Adversarial QA 2026-11-18 F23: a spec the installation's runtime cannot
+// start (docker without an image) is rejected before any record is written,
+// and a rejected redeploy leaves the running version alone.
+func TestManagerReplaceRejectsSpecBeforeTouchingRunningService(t *testing.T) {
+	repo := &stateTestRepo{service: &Service{ProjectID: "project-a", Name: "demo", Status: StatusRunning, Endpoint: "http://x"}}
+	m := New(repo, &stateTestDriver{stopErr: errors.New("stop must not be called")})
+	m.SetRuntime("docker")
+	spec := ModelService{
+		TypeMeta: manifest.TypeMeta{APIVersion: "piper/v1", Kind: "ModelService"},
+		Metadata: manifest.ObjectMeta{Name: "demo"},
+		Spec: ModelServiceSpec{
+			Model: ModelRef{FromUpload: "model"},
+			Run:   ModelServiceRun{Command: []string{"serve"}, Port: 8000},
+		},
+	}
+	if _, err := m.Replace(context.Background(), "project-a", spec, ResolvedModel{}, ""); err == nil {
+		t.Fatal("Replace accepted a docker spec without an image")
+	}
+	if repo.service.Status != StatusRunning || repo.service.Endpoint != "http://x" {
+		t.Fatalf("running service changed by a rejected redeploy: %+v", repo.service)
+	}
+
+	empty := &stateTestRepo{}
+	m = New(empty, &stateTestDriver{})
+	m.SetRuntime("docker")
+	if _, err := m.Replace(context.Background(), "project-a", spec, ResolvedModel{}, ""); err == nil {
+		t.Fatal("Replace accepted a docker spec without an image")
+	}
+	if empty.service != nil {
+		t.Fatalf("a rejected spec left a record: %+v", empty.service)
+	}
+}

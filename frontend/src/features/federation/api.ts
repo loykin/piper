@@ -1,7 +1,7 @@
 import { api } from '@/lib/api'
 import type { FederationMember } from './types'
 
-/** pkg/project/ref.go LocalMemberID: the Home's own Member, when it runs one. */
+/** internal/project/ref.go LocalMemberID: the Home's own Member, when it runs one. */
 export const LOCAL_MEMBER_ID = 'member-local'
 
 export async function listFederationMembers(): Promise<FederationMember[]> {

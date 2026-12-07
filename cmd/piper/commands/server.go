@@ -14,7 +14,7 @@ import (
 	cliconfig "github.com/loykin/piper/cmd/piper/config"
 	"github.com/loykin/piper/internal/agentpb"
 	"github.com/loykin/piper/internal/membertunnel"
-	"github.com/loykin/piper/pkg/project"
+	"github.com/loykin/piper/internal/project"
 	"github.com/spf13/cobra"
 	"google.golang.org/grpc"
 )

@@ -40,7 +40,7 @@ writer that bypasses the CAS below (`internal/runlifecycle`, listed under
 the intended ownership.
 
 - All run/step state is owned by the server and persisted to SQLite/Postgres
-  through `pkg/pipeline/run` (`Repository`, `StepRepository`, implemented in
+  through `internal/pipeline/run` (`Repository`, `StepRepository`, implemented in
   `internal/store/sqlite` and `internal/store/postgres`). Direct-runtime
   drivers never write to these repositories directly.
 - `internal/queue/queue.go`'s `Queue` is the single in-memory scheduler.

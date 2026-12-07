@@ -19,8 +19,8 @@ import (
 	"github.com/loykin/piper/internal/controlplane"
 	"github.com/loykin/piper/internal/execplane"
 	"github.com/loykin/piper/internal/membertunnel"
+	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/testutil"
-	"github.com/loykin/piper/pkg/pipeline/run"
 )
 
 // TestE2E_ControlPlaneOnlyHomeWithMember runs a Home without a runtime (no

@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/objectkey"
-	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/storage"
+	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/storage"
 )
 
 // ─── deleteArtifactsFromStore / deleteRunWorkspace (docs/playbooks/backend/storage.md) ──

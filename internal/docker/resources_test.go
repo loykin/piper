@@ -3,7 +3,7 @@ package docker
 import (
 	"testing"
 
-	"github.com/loykin/piper/pkg/manifest"
+	"github.com/loykin/piper/internal/manifest"
 )
 
 func TestResourcesFromDriverDocker(t *testing.T) {

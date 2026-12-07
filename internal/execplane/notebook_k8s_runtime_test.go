@@ -13,13 +13,13 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
-	"github.com/loykin/piper/pkg/notebook"
+	"github.com/loykin/piper/internal/notebook"
 )
 
 // TestNotebookK8sDirectRuntimeLifecycle proves the Notebook K8s
 // direct-runtime prerequisite: a notebook created through the real HTTP API
 // on a Piper configured with Runtime.Type=k8s must be launched by
-// pkg/notebook/dispatch/localdriver/k8s directly (no remote worker/tunnel
+// internal/notebook/dispatch/localdriver/k8s directly (no remote worker/tunnel
 // involved) as a StatefulSet+Service, reach status=running once the
 // StatefulSet becomes ready (observed by the background Observe loop, not
 // trusted from Start's synchronous return), expose a plain cluster-DNS

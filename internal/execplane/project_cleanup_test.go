@@ -12,16 +12,16 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/objectkey"
-	"github.com/loykin/piper/pkg/notebook"
-	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/schedule"
-	"github.com/loykin/piper/pkg/serving"
-	"github.com/loykin/piper/pkg/storage"
-	"github.com/loykin/piper/pkg/template"
-	"github.com/loykin/piper/pkg/upload"
-	"github.com/loykin/piper/pkg/viewer"
+	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/schedule"
+	"github.com/loykin/piper/internal/serving"
+	"github.com/loykin/piper/internal/storage"
+	"github.com/loykin/piper/internal/template"
+	"github.com/loykin/piper/internal/upload"
+	"github.com/loykin/piper/internal/viewer"
 )
 
 // -- minimal project.Repository fake --
@@ -283,7 +283,7 @@ func (d *cleanupTestServiceDriver) Stop(context.Context, *serving.Service) error
 
 // TestProjectDeleteAbortsWhenNotebookCleanupFails proves BE-1's finalizer
 // contract end to end through the real HTTP DELETE /projects/:project_id
-// endpoint (pkg/project.Handler.delete): when the BeforeDelete hook's
+// endpoint (internal/project.Handler.delete): when the BeforeDelete hook's
 // resource cleanup fails (here, a notebook's driver.Stop erroring), the
 // handler converts the error to a 503, the delete never reaches
 // repo.Delete, and every resource cleanup did or didn't touch stays

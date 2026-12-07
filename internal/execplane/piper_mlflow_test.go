@@ -5,12 +5,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/credential"
+	"github.com/loykin/piper/internal/integration/mlflow"
+	"github.com/loykin/piper/internal/integration/outbox"
+	"github.com/loykin/piper/internal/manifest"
+	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/runlifecycle"
-	"github.com/loykin/piper/pkg/credential"
-	"github.com/loykin/piper/pkg/integration/mlflow"
-	"github.com/loykin/piper/pkg/integration/outbox"
-	"github.com/loykin/piper/pkg/manifest"
-	"github.com/loykin/piper/pkg/pipeline"
 )
 
 // setUpMlflowIntegration creates a project-scoped mlflow credential and an

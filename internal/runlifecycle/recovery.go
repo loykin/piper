@@ -6,11 +6,11 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/loykin/piper/internal/pipeline"
+	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/queue"
-	"github.com/loykin/piper/pkg/pipeline"
-	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
 )
 
 // HandleRunSuccess is called (in a goroutine, via Queue.OnRunSuccess) when a

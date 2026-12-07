@@ -2,10 +2,11 @@ package store_test
 
 import (
 	"context"
-	"github.com/loykin/piper/internal/store"
-	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 	"time"
+
+	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/store/execstore"
 )
 
 func TestNotebookRepo_PurgeHistoryBefore(t *testing.T) {

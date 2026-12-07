@@ -25,8 +25,8 @@
 ## Drivers
 
 - Serving has the same `docker`/`baremetal` direct-runtime treatment:
-  `pkg/serving/dispatch/localdriver.Driver` implements `serving.Driver`
-  directly against `pkg/serving/servingdriver`'s docker/process backends,
+  `internal/serving/dispatch/localdriver.Driver` implements `serving.Driver`
+  directly against `internal/serving/servingdriver`'s docker/process backends,
   selected the same way in `internal/execplane/runtime_composition.go`
   (`composeServingRuntime`). `serving.Manager.Deploy` is fully
   synchronous: it writes the row as `starting` *before* `Driver.Deploy`, so a
@@ -68,7 +68,7 @@
   placeholders such as `$PIPER_MODEL_DIR` in `run.command` against the env
   the workload gets (`internal/process.ExpandArgs`).
 - Serving also has a K8s direct-runtime path:
-  `pkg/serving/dispatch/localdriver/k8s.Driver` implements `serving.Driver`
+  `internal/serving/dispatch/localdriver/k8s.Driver` implements `serving.Driver`
   directly against `kubernetes.Interface` (Deployment + Service), the same
   separate-package split as notebook's for the same reason (K8s serving needs
   a Deployment/Service lifecycle the shared low-level `servingdriver.Driver`
@@ -88,7 +88,7 @@
   and never the store's own URL or credentials, whatever the backend. Stop
   deletes it with the Deployment and Service.
   `Endpoint` is a plain `http://<name>.<ns>.svc.cluster.local:<port>` URL;
-  `pkg/serving/proxy.go` reverse-proxies directly to whatever URL is stored.
+  `internal/serving/proxy.go` reverse-proxies directly to whatever URL is stored.
   Same constraint the docker/baremetal serving driver has — `Deploy` returns
   fast with `status=starting`, and the real `running`/`failed` transition is
   detected by the same kind of long-running `Observe` background goroutine
@@ -99,7 +99,7 @@
 
 ## Predict proxy
 
-- `pkg/serving/proxy.go` forwards `/services/predict/{name}/…` without
+- `internal/serving/proxy.go` forwards `/services/predict/{name}/…` without
   Piper's credentials
   ([api-conventions#proxies-to-workloads-and-members](api-conventions.md#proxies-to-workloads-and-members);
   check `TestProxyStripsPiperCredentials`). A client that calls the predict

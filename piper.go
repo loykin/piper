@@ -1,6 +1,8 @@
 // Package piper is the public embedding API of Piper: the configuration
-// types, New, and the Piper methods below. It is the only stable API in this
-// module; pkg/* and internal/* may change between releases.
+// types, New, and the Piper methods below. It is the only public API of this
+// module: every other package lives under internal/ and cannot be imported
+// from outside it. The type names below and in config.go are the public names
+// of the internal types this API's signatures use.
 //
 //	cfg := piper.DefaultConfig()
 //	cfg.Server.SecretEncryptionKey = "pbkdf2:replace-with-a-strong-passphrase"
@@ -20,9 +22,23 @@ import (
 	"github.com/loykin/piper/internal/app"
 	"github.com/loykin/piper/internal/controlplane"
 	"github.com/loykin/piper/internal/execplane"
-	"github.com/loykin/piper/pkg/pipeline"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/serving"
+	"github.com/loykin/piper/internal/pipeline"
+	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/serving"
+)
+
+// Public names of the domain types in the Piper method signatures. They are
+// defined by their owning internal package; field documentation is there.
+type (
+	// Pipeline is a parsed pipeline definition (Parse, RunPipeline).
+	Pipeline = pipeline.Pipeline
+	// RunResult is the outcome of a run that was waited for (Run, RunFile).
+	RunResult = pipeline.RunResult
+	// Service is a deployed model service (DeployService, ListServices).
+	Service = serving.Service
+	// OwnerResolver picks the Owner Member of a new project
+	// (DefaultProjectOwner, ServeOption.ProjectOwner).
+	OwnerResolver = project.OwnerResolver
 )
 
 // Piper is the library entry point.
@@ -94,17 +110,17 @@ func (p *Piper) Handler(extra http.Handler) http.Handler { return p.app.Handler(
 func (p *Piper) WorkloadHandler() http.Handler { return p.app.WorkloadHandler() }
 
 // Parse parses pipeline YAML without running it.
-func (p *Piper) Parse(yamlBytes []byte) (*pipeline.Pipeline, error) { return pipeline.Parse(yamlBytes) }
+func (p *Piper) Parse(yamlBytes []byte) (*Pipeline, error) { return pipeline.Parse(yamlBytes) }
 
 // ParseFile parses a pipeline YAML file without running it.
-func (p *Piper) ParseFile(path string) (*pipeline.Pipeline, error) { return pipeline.ParseFile(path) }
+func (p *Piper) ParseFile(path string) (*Pipeline, error) { return pipeline.ParseFile(path) }
 
 // The methods below are the execution plane's library API. They act on this
 // process's own execution plane directly and write no directory entry; on a
 // control-plane-only Home they return ErrNoExecutionPlane.
 
 // Run runs pipeline YAML through the configured runtime and waits for it.
-func (p *Piper) Run(ctx context.Context, yamlBytes []byte) (*pipeline.RunResult, error) {
+func (p *Piper) Run(ctx context.Context, yamlBytes []byte) (*RunResult, error) {
 	e, err := p.exec()
 	if err != nil {
 		return nil, err
@@ -113,7 +129,7 @@ func (p *Piper) Run(ctx context.Context, yamlBytes []byte) (*pipeline.RunResult,
 }
 
 // RunFile runs a pipeline YAML file through the configured runtime and waits for it.
-func (p *Piper) RunFile(ctx context.Context, path string) (*pipeline.RunResult, error) {
+func (p *Piper) RunFile(ctx context.Context, path string) (*RunResult, error) {
 	e, err := p.exec()
 	if err != nil {
 		return nil, err
@@ -122,7 +138,7 @@ func (p *Piper) RunFile(ctx context.Context, path string) (*pipeline.RunResult, 
 }
 
 // RunPipeline runs a parsed pipeline through the configured runtime and waits for it.
-func (p *Piper) RunPipeline(ctx context.Context, pl *pipeline.Pipeline) (*pipeline.RunResult, error) {
+func (p *Piper) RunPipeline(ctx context.Context, pl *Pipeline) (*RunResult, error) {
 	e, err := p.exec()
 	if err != nil {
 		return nil, err
@@ -131,7 +147,7 @@ func (p *Piper) RunPipeline(ctx context.Context, pl *pipeline.Pipeline) (*pipeli
 }
 
 // RunPipelineOpts is RunPipeline with project, builtin vars and params.
-func (p *Piper) RunPipelineOpts(ctx context.Context, pl *pipeline.Pipeline, opts RunOptions) (*pipeline.RunResult, error) {
+func (p *Piper) RunPipelineOpts(ctx context.Context, pl *Pipeline, opts RunOptions) (*RunResult, error) {
 	e, err := p.exec()
 	if err != nil {
 		return nil, err
@@ -186,7 +202,7 @@ func (p *Piper) BackfillSchedule(ctx context.Context, projectID, id string, from
 }
 
 // DeployService parses a ModelService YAML and deploys it in projectID.
-func (p *Piper) DeployService(ctx context.Context, projectID string, yamlBytes []byte) (*serving.Service, error) {
+func (p *Piper) DeployService(ctx context.Context, projectID string, yamlBytes []byte) (*Service, error) {
 	e, err := p.exec()
 	if err != nil {
 		return nil, err
@@ -222,7 +238,7 @@ func (p *Piper) RestartService(ctx context.Context, projectID, name string) erro
 }
 
 // ListServices lists every service of the project in ctx.
-func (p *Piper) ListServices(ctx context.Context) ([]*serving.Service, error) {
+func (p *Piper) ListServices(ctx context.Context) ([]*Service, error) {
 	e, err := p.exec()
 	if err != nil {
 		return nil, err
@@ -231,7 +247,7 @@ func (p *Piper) ListServices(ctx context.Context) ([]*serving.Service, error) {
 }
 
 // GetService returns a service of the project in ctx by name.
-func (p *Piper) GetService(ctx context.Context, name string) (*serving.Service, error) {
+func (p *Piper) GetService(ctx context.Context, name string) (*Service, error) {
 	e, err := p.exec()
 	if err != nil {
 		return nil, err
@@ -291,6 +307,6 @@ func (p *Piper) RunMemberTunnel(ctx context.Context, cfg MemberTunnelConfig) err
 // empty owner_member_id means member-local with a Local Member and answers
 // 400 without one ("owner_member_id is required: this Home has no Local
 // Member").
-func DefaultProjectOwner(hasLocal bool, remote map[string]bool) project.OwnerResolver {
+func DefaultProjectOwner(hasLocal bool, remote map[string]bool) OwnerResolver {
 	return controlplane.DefaultOwner(hasLocal, remote)
 }

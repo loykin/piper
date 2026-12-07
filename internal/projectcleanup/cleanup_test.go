@@ -8,14 +8,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/objectkey"
+	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/queue"
 	"github.com/loykin/piper/internal/runlifecycle"
-	"github.com/loykin/piper/pkg/notebook"
-	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/serving"
-	"github.com/loykin/piper/pkg/storage"
-	"github.com/loykin/piper/pkg/viewer"
+	"github.com/loykin/piper/internal/serving"
+	"github.com/loykin/piper/internal/storage"
+	"github.com/loykin/piper/internal/viewer"
 )
 
 // ---- notebook fakes ----

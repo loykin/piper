@@ -20,7 +20,7 @@ import { DialogSubmitFooter } from '@/shared/components/DialogSubmitFooter'
 // client-side estimate only; the server response is the source of truth.
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024 * 1024
 
-// The server's upload name rule (pkg/upload.ValidateName).
+// The server's upload name rule (internal/upload.ValidateName).
 const NAME_RULE = /^[a-z0-9][a-z0-9._-]{0,127}$/
 
 // A folder pick reports "<folder>/<path>" in webkitRelativePath; the upload

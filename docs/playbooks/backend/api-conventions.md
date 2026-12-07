@@ -92,7 +92,7 @@ must follow these rules so standalone and federated routing expose the same API.
   (over the member tunnel). Both call `tunnelproxy.StripPiperCredentials`
   (`internal/tunnelproxy/request.go`) before any policy runs, removing every
   credential Piper accepts: the `Authorization` header and the
-  `auth.AccessCookie` / `auth.RefreshCookie` cookies (`pkg/auth/handler.go`).
+  `auth.AccessCookie` / `auth.RefreshCookie` cookies (`internal/auth/handler.go`).
   Piper reads no token from the query string. Everything else, including the
   workload's own cookies and query parameters, is kept. Don't write a new
   `httputil.ReverseProxy` or copy header handling into a policy, because the
@@ -106,6 +106,6 @@ must follow these rules so standalone and federated routing expose the same API.
 - Checks: `TestStripPiperCredentials*` (`internal/tunnelproxy`),
   `TestProxyNotebookStripsPiperCredentials`,
   `TestProxyNotebookWebSocketStripsPiperCredentials`,
-  `TestProxyStripsPiperCredentials` (`pkg/serving`),
+  `TestProxyStripsPiperCredentials` (`internal/serving`),
   `TestProxyViewerStripsPiperCredentials`,
   `TestTunnelProjectHTTPStreamStripsPiperCredentials` (`internal/membertunnel`).

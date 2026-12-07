@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/loykin/piper/pkg/pipeline/run"
+	"github.com/loykin/piper/internal/pipeline/run"
 )
 
 // retentionScheduleBatch bounds how many overflow runs CleanupScheduleRetention

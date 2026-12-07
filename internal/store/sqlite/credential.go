@@ -10,7 +10,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
-	"github.com/loykin/piper/pkg/credential"
+	"github.com/loykin/piper/internal/credential"
 )
 
 type credentialRepo struct{ sqlxadapter.Source }

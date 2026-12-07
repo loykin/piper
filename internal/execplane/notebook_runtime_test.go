@@ -2,7 +2,7 @@
 
 // This test drives the real baremetal (process) notebook driver, which
 // creates a genuine Python venv and pip-installs jupyter into it on first
-// start (see pkg/notebook/worker/driver/process) — slow and
+// start (see internal/notebook/worker/driver/process) — slow and
 // network-dependent, so it's gated behind the e2e build tag like this
 // repo's other root-level //go:build e2e tests (e2e_test.go,
 // membertunnel_e2e_test.go).
@@ -18,14 +18,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/loykin/piper/pkg/notebook"
+	"github.com/loykin/piper/internal/notebook"
 )
 
 // TestNotebookBaremetalDirectRuntimeLifecycle proves the
 // direct-runtime prerequisite (docs/architecture/execution-model.md): the Notebook domain gets the same in-process direct-runtime
 // treatment Pipeline already got in §13.2. A notebook created through the
 // real HTTP API on a Piper configured with Runtime.Type=baremetal must be
-// launched by pkg/notebook/dispatch/localdriver directly (no remote
+// launched by internal/notebook/dispatch/localdriver directly (no remote
 // worker/tunnel involved) and reach status=running with a plain
 // http://127.0.0.1:<port> endpoint, then be cleanly deleted.
 func TestNotebookBaremetalDirectRuntimeLifecycle(t *testing.T) {
@@ -70,7 +70,7 @@ spec:
 	// running via ReportStatus -> nbMgr.UpdateStatus (never trusting the
 	// synchronous create response, matching Manager's own contract).
 	// A generous deadline: first run creates a venv and pip-installs
-	// jupyter (see pkg/notebook/worker/driver/process), matching the
+	// jupyter (see internal/notebook/worker/driver/process), matching the
 	// 3-minute budget driver_e2e_test.go gives the same operation.
 	deadline := time.Now().Add(3 * time.Minute)
 	var nb notebook.NotebookServer

@@ -46,7 +46,7 @@ Target names. Today's owner of each table and key prefix: [components.md](compon
 - Deleting a project is deleting its rows plus the `projects/<p>/` prefix. There is no separate orphan cleanup ([deletion](../playbooks/backend/deletion.md#project-delete)). Notebook/serving history rows deliberately outlive their project ([ADR 0002](../decisions/0002-no-general-soft-delete.md)); that exception stays.
 
 ### 2.2 Hand-offs between stages (P2)
-Target hand-offs. **Today:** a run stores its own copy of the pipeline YAML, not a template version ID (`pkg/pipeline/run/model.go`). The service pin (A3) is in place: deploy records the resolved run in `services.run_id`, and Restart, `on_success.deploy` and Pod recreation use a fixed run.
+Target hand-offs. **Today:** a run stores its own copy of the pipeline YAML, not a template version ID (`internal/pipeline/run/model.go`). The service pin (A3) is in place: deploy records the resolved run in `services.run_id`, and Restart, `on_success.deploy` and Pod recreation use a fixed run.
 
 ```
 Notebook ─snapshot→ TemplateVersion ─run→ Run ─outputs→ Artifact ─deploy (run pinned)→ Service
@@ -103,15 +103,13 @@ None open. A1–A11 are closed (§8).
 ### 4.2 Remove (R) — bolted-on complexity that conflicts with the principles
 Federation stays ([ADR 0006](../decisions/0006-federate-installations-for-several-runtimes.md)); its gaps are in [design/federation.md](../design/federation.md#gaps-against-the-target).
 
-| ID | Target | Size | Why remove |
-|---|---|---|---|
-| R8 | `pkg/` that looks public (imports `internal/` from 52 files) | — | The root package is declared the only public API, so move `pkg/` under `internal/`. P6 |
+None open. R1–R8 are closed (§8); R8 moved every `pkg/` package under `internal/` (step 9).
 
 ### 4.3 Keep (K) — already consistent with the principles
 - One storage per installation (one `storage:` block).
 - Immutable template versions + snapshots (P2). On baremetal/docker, notebook volume reads use `os.OpenRoot`, so symlinks cannot escape the volume; on k8s they go through pod exec.
 - The platform moves inputs and outputs; user code sees only the designated directories (same shape as the Kubeflow launcher and SageMaker).
-- Manifest and config decoders reject unknown fields. Exception: `driver.k8s.pod_template` is re-decoded non-strictly (`pkg/manifest/driver.go`).
+- Manifest and config decoders reject unknown fields. Exception: `driver.k8s.pod_template` is re-decoded non-strictly (`internal/manifest/driver.go`).
 - The execution contract is image + command + env ([ADR 0003](../decisions/0003-executor-knows-no-tools.md), [step contract](../playbooks/backend/pipelines.md#step-contract)).
 
 ### 4.4 Withdrawn proposals
@@ -156,7 +154,7 @@ Each step is its own PR and lands with its checks from §9. Removal comes first 
 6. **Control/execution plane split** ([ADR 0010](../decisions/0010-separate-control-and-execution-planes.md), [design/control-execution-split.md](../design/control-execution-split.md)): the workload listener is its own listener everywhere (S6a, done); each plane owns its tables and database (S6b, done); the Local Member is reached only through the Member boundary (S6c, done); one relay for project APIs, the run domain on the Member router (S6d, done); plane packages, a Home without a runtime and Member-scoped system routes (S6e, done). Step 6 is complete.
 7. **Federation trust and transport**: done. Enrollment hardening (G6: TLS-only tunnel, constant-time token compare, a per-connection delegation key derived with HKDF from the token and both sides' nonces, a second live enrollment refused with keepalive dropping dead connections, a nonce per delegation that the Member accepts once) and flow-controlled stream frames (G7: a credit window per stream direction) ([design/federation.md](../design/federation.md#trust-model)); MCP already rides the streaming relay (S6d).
 8. **Hand-offs**: done. A3 (S7a: Restart pins the deployed run, `on_success.deploy` pins the finished run and keeps the stored YAML); A5 and A6 landed earlier, in steps 3 and 4.
-9. **Packages**: R8 (one mechanical move PR).
+9. **Packages**: done. R8: every `pkg/X` moved to `internal/X` (`pkg/alerting` merged into `internal/alerting`, the one domain it shares with the delivery engine); the root package declares the public names its signatures use (`Pipeline`, `RunResult`, `Service`, `OwnerResolver`).
 10. **Boundary e2e** on all three runtimes plus a Home+Member topology: notebook → template → run → serve → same model after Restart; another project's ids → 404/403, also through the Home; project delete removes the project's rows and objects, also on its Member (CI).
 
 ## 9. Keeping this document true
@@ -171,13 +169,13 @@ Current facts that a check will have to change:
 | P1 only `objectKey` builds storage keys | Lint (grep in CI): no `"projects/"`, `"/runs/"`, `"snapshots/"` string assembly outside `objectKey` |
 | P1 repositories take `projectID` | Route boundary test: for every registered `/api/projects/{p}/…` route, another project's id → 404 (generated from the router, so new routes are included automatically) |
 | P2 services use the pinned run | **Exists** for baremetal: `TestServiceRestartKeepsDeployedRun`, `TestServiceRestartPinnedRunGoneIsNotFound`, `TestOnSuccessDeployPinsFinishedRunAndKeepsYAML` (`internal/execplane`), `TestE2E_OnSuccessDeployTriggersRedeploy` (tag e2e). Proposed: the step 10 boundary e2e on every runtime and through a Home+Member |
-| P3 workload scope | **Exists.** `TestStoreRoutesAreProjectScoped` (`internal/access`: A's token on `projects/B/…` GET, PUT and list → 403, no token → 401, for the local store, `MemStore` and an s3 fake), `TestTokenOfRecreatedProjectIsRejected`, `TestDockerRuntimeE2E_CommandCompletes` (no token or store URL in the container's argv or env), `TestDriverStartWaitUsesDriverResolvedExecution` (`pkg/pipeline/pipelinedriver/k8s`), `TestDriverK8sSpecValidatePodTemplate` (`pkg/manifest`); serving: `TestServingK8sDirectRuntimeLifecycle` (built-in and s3 store: the fetch goes through `/store` with the project token), `TestDeployFetchesThroughStoreWithAccessSecretOnInitOnly` (`pkg/serving/dispatch/localdriver/k8s`), `TestModelPlanPerRuntime`; Member: `TestE2E_HomeWithDockerMemberWorkloadListener` (a Member-owned run through the Member's own `/store`; another project's token → 403) |
-| P3 no raw locations | Manifest schema test: `from_uri`, `source: s3`, `snapshot_prefix` are rejected as unknown fields. **Exists:** `TestParseRejectsRemovedSourceFieldsAndValues` (`pkg/pipeline`), `TestParseRejectsFromURI` (`pkg/serving`) |
-| P3 no Piper credentials upstream | **Exists.** A request through the notebook, serving or viewer proxy, locally and over the stream relay, reaches the upstream without Piper's auth cookies or `Authorization`: `TestStripPiperCredentials*` (`internal/tunnelproxy`), `TestProxyNotebookStripsPiperCredentials`, `TestProxyNotebookWebSocketStripsPiperCredentials`, `TestProxyStripsPiperCredentials` (`pkg/serving`), `TestProxyViewerStripsPiperCredentials`, `TestTunnelProjectHTTPStreamStripsPiperCredentials` (`internal/membertunnel`) |
+| P3 workload scope | **Exists.** `TestStoreRoutesAreProjectScoped` (`internal/access`: A's token on `projects/B/…` GET, PUT and list → 403, no token → 401, for the local store, `MemStore` and an s3 fake), `TestTokenOfRecreatedProjectIsRejected`, `TestDockerRuntimeE2E_CommandCompletes` (no token or store URL in the container's argv or env), `TestDriverStartWaitUsesDriverResolvedExecution` (`internal/pipeline/pipelinedriver/k8s`), `TestDriverK8sSpecValidatePodTemplate` (`internal/manifest`); serving: `TestServingK8sDirectRuntimeLifecycle` (built-in and s3 store: the fetch goes through `/store` with the project token), `TestDeployFetchesThroughStoreWithAccessSecretOnInitOnly` (`internal/serving/dispatch/localdriver/k8s`), `TestModelPlanPerRuntime`; Member: `TestE2E_HomeWithDockerMemberWorkloadListener` (a Member-owned run through the Member's own `/store`; another project's token → 403) |
+| P3 no raw locations | Manifest schema test: `from_uri`, `source: s3`, `snapshot_prefix` are rejected as unknown fields. **Exists:** `TestParseRejectsRemovedSourceFieldsAndValues` (`internal/pipeline`), `TestParseRejectsFromURI` (`internal/serving`) |
+| P3 no Piper credentials upstream | **Exists.** A request through the notebook, serving or viewer proxy, locally and over the stream relay, reaches the upstream without Piper's auth cookies or `Authorization`: `TestStripPiperCredentials*` (`internal/tunnelproxy`), `TestProxyNotebookStripsPiperCredentials`, `TestProxyNotebookWebSocketStripsPiperCredentials`, `TestProxyStripsPiperCredentials` (`internal/serving`), `TestProxyViewerStripsPiperCredentials`, `TestTunnelProjectHTTPStreamStripsPiperCredentials` (`internal/membertunnel`) |
 | P1 project scoping across federation | Home+Member e2e: another project's ids through the Home → 404, including run artifact download |
 | P4 address translation in one place | **Exists.** `scripts/check-store-route.sh` (`make lint`): no `"/store` literal outside `internal/access` |
 | P5 no legacy paths or sweeps | Change checklist item 4 below |
-| P6 package direction | Lint (depguard): no `pkg/` directory; domain packages do not import runtime drivers |
+| P6 package direction | **Exists** for the layout: `scripts/check-no-pkg-dir.sh` (`make lint`): no `pkg/` directory. Proposed: domain packages do not import runtime drivers |
 
 Change checklist (answer in the backend PR description; a process step, not enforced by a template):
 1. Does this add data? → What is its owning parent and name (§2.1)?

@@ -7,7 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/loykin/piper/internal/event"
-	"github.com/loykin/piper/pkg/project"
+	"github.com/loykin/piper/internal/project"
 )
 
 func (p *App) emitEvent(projectID, eventType string, fields map[string]any) {

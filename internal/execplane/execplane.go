@@ -18,37 +18,36 @@ import (
 
 	"github.com/loykin/piper/internal/access"
 	iagent "github.com/loykin/piper/internal/agent"
+	"github.com/loykin/piper/internal/alerting"
 	ialerting "github.com/loykin/piper/internal/alerting"
 	"github.com/loykin/piper/internal/artifact"
+	"github.com/loykin/piper/internal/credential"
 	"github.com/loykin/piper/internal/event"
+	"github.com/loykin/piper/internal/integration/mlflow"
+	"github.com/loykin/piper/internal/integration/outbox"
 	"github.com/loykin/piper/internal/logsink"
+	"github.com/loykin/piper/internal/notebook"
+	"github.com/loykin/piper/internal/notebook/execution"
+	notebookmcp "github.com/loykin/piper/internal/notebook/execution/mcp"
 	"github.com/loykin/piper/internal/objectkey"
+	"github.com/loykin/piper/internal/pipeline"
+	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/pipelinedispatch"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/queue"
 	"github.com/loykin/piper/internal/redact"
 	"github.com/loykin/piper/internal/retention"
 	"github.com/loykin/piper/internal/runlifecycle"
 	ischeduler "github.com/loykin/piper/internal/scheduler"
-	"github.com/loykin/piper/pkg/alerting"
-	"github.com/loykin/piper/pkg/credential"
-	"github.com/loykin/piper/pkg/integration/mlflow"
-	"github.com/loykin/piper/pkg/integration/outbox"
-	"github.com/loykin/piper/pkg/notebook"
-	"github.com/loykin/piper/pkg/notebook/execution"
-	notebookmcp "github.com/loykin/piper/pkg/notebook/execution/mcp"
-	"github.com/loykin/piper/pkg/pipeline"
-	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/serving"
-	"github.com/loykin/piper/pkg/statsstore"
-	"github.com/loykin/piper/pkg/storage"
-	"github.com/loykin/piper/pkg/viewer"
-	viewerhtml "github.com/loykin/piper/pkg/viewer/driver/html"
-	viewertb "github.com/loykin/piper/pkg/viewer/driver/tensorboard"
-
+	"github.com/loykin/piper/internal/serving"
+	"github.com/loykin/piper/internal/statsstore"
+	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/execstore"
+	"github.com/loykin/piper/internal/viewer"
+	viewerhtml "github.com/loykin/piper/internal/viewer/driver/html"
+	viewertb "github.com/loykin/piper/internal/viewer/driver/tensorboard"
 )
 
 // notebookLocalRuntimeID is the fixed identity used by the in-process
@@ -269,7 +268,7 @@ func New(cfg Config) (*App, error) {
 		stopCtx:         stopFn,
 		events:          event.NewHub(),
 	}
-	// Registered here (as opposed to inline in pkg/credential) so the
+	// Registered here (as opposed to inline in internal/credential) so the
 	// generic credential package stays free of any specific consumer's
 	// knowledge — this closure is Piper's own storage-config awareness.
 	// Checked against the configured (booted) CredentialRef — deleting it
@@ -678,7 +677,7 @@ func (c localLogPushClient) SendPush(method string, payload any) error {
 
 // persistTaskMetrics writes a completed task's structured metrics (populated
 // by the runner from the step's metrics file, see
-// pkg/pipeline/worker/agent/runner.go's readFinalMetrics) to the metric
+// internal/pipeline/worker/agent/runner.go's readFinalMetrics) to the metric
 // store before the result reaches Queue.Complete.
 func persistTaskMetrics(ctx context.Context, stats *statsstore.Store, publisher event.Publisher, result proto.TaskResult) {
 	if len(result.Metrics) == 0 {

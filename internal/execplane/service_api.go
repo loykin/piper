@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/serving"
+	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/serving"
 )
 
 // DeployService parses a ModelService YAML and deploys it. A from_artifact

@@ -19,10 +19,10 @@ import (
 
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/objectkey"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/security"
-	"github.com/loykin/piper/pkg/storage"
-	"github.com/loykin/piper/pkg/upload"
+	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/security"
+	"github.com/loykin/piper/internal/storage"
+	"github.com/loykin/piper/internal/upload"
 )
 
 // UploadFile is one file of an upload: its path inside the upload folder.

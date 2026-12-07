@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/proto"
-	"github.com/loykin/piper/pkg/pipeline"
 )
 
 // validateDirectPlacement ensures placement.runtime is empty or matches the

@@ -5,9 +5,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/loykin/piper/internal/credential"
 	"github.com/loykin/piper/internal/httpx"
-	"github.com/loykin/piper/pkg/credential"
-	"github.com/loykin/piper/pkg/project"
+	"github.com/loykin/piper/internal/project"
 )
 
 // newMemberSystemRouter is the Member's system router: the settings of this

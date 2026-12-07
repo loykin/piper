@@ -11,14 +11,14 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/loykin/piper/internal/credential"
+	"github.com/loykin/piper/internal/federation"
+	"github.com/loykin/piper/internal/integration/mlflow"
+	"github.com/loykin/piper/internal/integration/outbox"
+	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/projectclient"
-	"github.com/loykin/piper/pkg/credential"
-	"github.com/loykin/piper/pkg/federation"
-	"github.com/loykin/piper/pkg/integration/mlflow"
-	"github.com/loykin/piper/pkg/integration/outbox"
-	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/template"
+	"github.com/loykin/piper/internal/template"
 )
 
 // FederationRepoSuite runs over the control plane: CreateProject writes the
@@ -1273,7 +1273,7 @@ func TemplateRepoSuite(t *testing.T, repo template.Repository, projectID string)
 // gate (design doc section 10.3 — a later-sequence event is never claimable
 // while an earlier one for the same aggregate is still pending/delivering,
 // but a StatusDead earlier event does not block a later one — see
-// pkg/integration/mlflow/exporter.go's handlePipelineRunFinished doc
+// internal/integration/mlflow/exporter.go's handlePipelineRunFinished doc
 // comment for why that's the deliberate, documented behavior), dead-letter,
 // and DisableIntegrationEvents (design doc section 11.1's integration
 // delete semantics). mlflowRepo is used only to create the owning

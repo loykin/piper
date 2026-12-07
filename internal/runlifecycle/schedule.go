@@ -9,9 +9,9 @@ import (
 
 	"github.com/robfig/cron/v3"
 
+	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/proto"
-	"github.com/loykin/piper/pkg/pipeline"
-	"github.com/loykin/piper/pkg/schedule"
+	"github.com/loykin/piper/internal/schedule"
 )
 
 var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)

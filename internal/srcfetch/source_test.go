@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loykin/piper/internal/pipeline"
+	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/testutil"
-	"github.com/loykin/piper/pkg/pipeline"
-	"github.com/loykin/piper/pkg/storage"
 )
 
 // ─── New factory ─────────────────────────────────────────────────────────────

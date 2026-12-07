@@ -6,7 +6,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
-	"github.com/loykin/piper/pkg/pipeline/run"
+	"github.com/loykin/piper/internal/pipeline/run"
 )
 
 type stepRepo struct{ sqlxadapter.Source }

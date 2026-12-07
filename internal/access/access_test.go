@@ -2,7 +2,6 @@ package access_test
 
 import (
 	"context"
-	"github.com/loykin/piper/internal/store/execstore"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/loykin/piper/internal/store/execstore"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
@@ -22,10 +23,10 @@ import (
 	"github.com/loykin/piper/internal/access"
 	"github.com/loykin/piper/internal/artifact"
 	"github.com/loykin/piper/internal/objectkey"
+	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/storage"
 	storemod "github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/testutil"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/storage"
 )
 
 func openProjects(t *testing.T, ids ...string) project.ExecutionRepository {

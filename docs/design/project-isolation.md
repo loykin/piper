@@ -23,7 +23,7 @@ A8–A11:
   project (`internal/artifact/localresolver.go:66-79`). Serving any other
   project's model by run id is A1 on the serving path (A8).
 - `viewer.Manager.Open` materializes `runID/step/artifact` with no run→project
-  check (`pkg/viewer/manager.go:91`, `:204`) (A9).
+  check (`internal/viewer/manager.go:91`, `:204`) (A9).
 - `viewers` has no FK to `projects` (`00022_viewers.sql`) and
   `projectcleanup` never stops viewers, so a project delete leaves viewer
   rows and processes behind (A10).
@@ -86,12 +86,12 @@ Sites it replaces (all removed in the same change):
 
 | File:line | Today |
 |---|---|
-| `pkg/pipeline/worker/agent/runner.go:93`, `:220`, `:329-330`, `:346-347`, `:369` | workspace/input dirs and `runID/step/artifact` |
+| `internal/pipeline/worker/agent/runner.go:93`, `:220`, `:329-330`, `:346-347`, `:369` | workspace/input dirs and `runID/step/artifact` |
 | `internal/artifact/localresolver.go:79`, `:135`, `:145` | artifact key, cache dir, workspace dir |
 | `internal/execplane/artifacts.go:50`, `:64`, `:71`, `:107`, `:241`, `:263`, `:276`, `:292` | list/delete/download, workspace |
-| `pkg/viewer/manager.go:204`, `:268` | viewer materialize |
+| `internal/viewer/manager.go:204`, `:268` | viewer materialize |
 | `internal/runlifecycle/runs.go:44` (`runWorkspaceDir`) | run workspace |
-| `pkg/template/handler.go:147`, `:197`, `:262`, `:514`, `:584` | snapshot prefix |
+| `internal/template/handler.go:147`, `:197`, `:262`, `:514`, `:584` | snapshot prefix |
 | `internal/projectcleanup/cleanup.go:181` | snapshot prefix |
 | `internal/execplane/storage_admin.go:236-270` | upload prefix and key cleaning |
 | `internal/app/piper.go:264-266`, `:1119-1124` (`modelDir`) | serving model dir |
@@ -102,7 +102,7 @@ Sites it replaces (all removed in the same change):
 #### 2.1 Serving model reference
 
 Today: `ModelRef{FromArtifact *ArtifactRef; FromURI string}`
-(`pkg/serving/types.go:96-101`). `resolveModelURI` downloads `s3://`/`http(s)://`
+(`internal/serving/types.go:96-101`). `resolveModelURI` downloads `s3://`/`http(s)://`
 into `modelDir` or passes a `file://` path straight to the bind mount
 (`internal/execplane/service_api.go:76-136`).
 
@@ -167,7 +167,7 @@ spec:
 - Removed: `resolveModelURI`, `modelDir`, `serving.model_dir` (config,
   `config/piper.yaml:91`), `artifact.TargetS3`, `Resolved.S3URI`/`RemoteURI`,
   and the k8s driver's use of `S3URI` as `PIPER_MODEL_DIR`
-  (`pkg/serving/dispatch/localdriver/k8s/driver.go:169-172`). The k8s serving
+  (`internal/serving/dispatch/localdriver/k8s/driver.go:169-172`). The k8s serving
   driver always fetches through its init container. Until step 5 it does
   this with today's storage URL. In step 5, where the bytes come from moves
   into `planAccess` (§6).
@@ -184,13 +184,13 @@ spec:
 #### 2.2 Step sources
 
 Today: `Run.Source` is `git|s3|http|local` with `url` and `snapshot_prefix`
-(`pkg/pipeline/spec.go:212-225`). `srcfetch.New` selects
+(`internal/pipeline/spec.go:212-225`). `srcfetch.New` selects
 `GitFetcher|S3Fetcher|HTTPFetcher|LocalFetcher` (`internal/srcfetch/source.go:17-29`).
 Template Run/Sweep/Deploy rewrite `source: local` → `source: s3` +
-`snapshot_prefix: snapshots/<id>/` into the YAML (`pkg/template/handler.go:563-591`).
+`snapshot_prefix: snapshots/<id>/` into the YAML (`internal/template/handler.go:563-591`).
 
 What `local` means today: `CommandExecutor` resolves `run.path` against the
-step's workspace (`pkg/pipeline/executor/command.go:49-54`), which is
+step's workspace (`internal/pipeline/executor/command.go:49-54`), which is
 `OutputDir/<run>/<step>` on baremetal and `/piper-outputs/<run>/<step>`
 inside a docker/k8s container. That directory is empty on all three
 runtimes. A raw-YAML run with `source: local` and a `path` therefore fails
@@ -253,7 +253,7 @@ Target:
   (`schedule.Repository.FindByTemplateVersion`, used only for the message).
   The schedule list scan and the
   `strings.Contains(sc.PipelineYAML, snapshotRef)` check
-  (`pkg/template/handler.go:249-275`) go.
+  (`internal/template/handler.go:249-275`) go.
 - **Runs keep their YAML.** `runs.template_version_id` is not a foreign
   key: a run outlives its version. Rerun or recovery of a run whose
   version is gone fails with `template version <id> no longer exists`.
@@ -265,8 +265,8 @@ Every method on a project-owned resource takes `projectID`, and its SQL has
 
 | Today | Target |
 |---|---|
-| `notebook.VolumeRepository.Get/SetStatus/SetWorkDir/SetRuntimeID/Delete(ctx, id…)` (`pkg/notebook/volume.go:29-43`) | `(ctx, projectID, id, …)`. Callers drop their `vol.ProjectID == …` comparisons (`pkg/template/handler.go:136-140`, notebook handler) |
-| `viewer.Repository.Get/UpdateStatus/Delete(ctx, id…)` (`pkg/viewer/repository.go:7-15`) | `(ctx, projectID, id, …)`. `Manager.Stop(ctx, projectID, id)`. `ListExpired` returns rows that carry `ProjectID` |
+| `notebook.VolumeRepository.Get/SetStatus/SetWorkDir/SetRuntimeID/Delete(ctx, id…)` (`internal/notebook/volume.go:29-43`) | `(ctx, projectID, id, …)`. Callers drop their `vol.ProjectID == …` comparisons (`internal/template/handler.go:136-140`, notebook handler) |
+| `viewer.Repository.Get/UpdateStatus/Delete(ctx, id…)` (`internal/viewer/repository.go:7-15`) | `(ctx, projectID, id, …)`. `Manager.Stop(ctx, projectID, id)`. `ListExpired` returns rows that carry `ProjectID` |
 | `runlifecycle.Manager.CancelRun/RerunRun/RetryStep/BackfillSchedule/DeleteRun(s)WithArtifacts` read the project from `ctx` (`runs.go:284-412`, `schedule.go:34`) | take `projectID` explicitly. Same for `App.*` (`serve.go:713-735`) and the root API (`piper.go:83-103`) |
 | `piperArtifacts.List/ServeDownload(…, runID…)` (`serve.go:890`, `:952`) | `(ctx, projectID, runID, …)`. Keys come from `objectkey.Artifact(projectID, …)` |
 | `run.Repository.ExistingIDs(ctx, ids)` | deleted, with the orphan sweep (§4) |
@@ -299,8 +299,8 @@ and serving `from_artifact` are closed the same way.
   `ErrorCodeStorageBackendMismatch` (`internal/memberclient/errors.go`,
   `client.go:30-40`, G12), `viewer.Manager.SetStorageDiagnostics`, the
   `StorageIdentity` deps (`runlifecycle`, `template`), and the handler
-  branches in `pkg/pipeline/run/handler.go:93`, `pkg/serving/handler.go:103`
-  and `pkg/viewer/handler.go:57`. That is about 119 non-test references in
+  branches in `internal/pipeline/run/handler.go:93`, `internal/serving/handler.go:103`
+  and `internal/viewer/handler.go:57`. That is about 119 non-test references in
   23 files. The rule that replaces them: changing `storage.url` means the
   old objects are gone, and reads answer 404.
 - **`storage.disabled` and the store-less read paths.** Removed:
@@ -309,7 +309,7 @@ and serving `from_artifact` are closed the same way.
     `settings.go:100`);
   - `listArtifactsLocal` and `downloadArtifactLocal`
     (`internal/execplane/artifacts.go:46-104`, `:291-308`);
-  - `viewer.Manager.materializeLocal` (`pkg/viewer/manager.go:262`);
+  - `viewer.Manager.materializeLocal` (`internal/viewer/manager.go:262`);
   - the resolver's workspace branch (`localresolver.go:145`).
 
   `app.New` fails when `storage.Open` fails instead of logging and running
@@ -324,7 +324,7 @@ and serving `from_artifact` are closed the same way.
   allocate the version (`NextVersion`, or reject an explicit
   `metadata.version` that exists) → upload under
   `objectkey.Snapshot(p, newID)` → `Templates.Create`. The row is the commit
-  point. Both delete-on-failure blocks (`pkg/template/handler.go:144-155`,
+  point. Both delete-on-failure blocks (`internal/template/handler.go:144-155`,
   `:194-203`) go. A failed submit may leave unreferenced objects under
   `projects/<p>/snapshots/<id>/`. Nothing can reference them, and project
   delete removes them. This limitation is recorded in the deletion
@@ -398,7 +398,7 @@ and serving `from_artifact` are closed the same way.
 New package `internal/access`, the `planAccess` owner. It replaces
 `taskStorageForDirectRuntime` (`internal/pipelinedispatch/docker.go:175-188`),
 `taskStorageForK8sRuntime` (`internal/k8sruntime/pipeline/runtime.go:192-205`),
-the serving k8s rewrite (`pkg/serving/dispatch/localdriver/k8s/driver.go:231-237`),
+the serving k8s rewrite (`internal/serving/dispatch/localdriver/k8s/driver.go:231-237`),
 `localResolver.resolveLocal`'s path/cache choice (`localresolver.go:113-146`),
 `queue.SetStorageConfig` + `Task.StorageURL/StorageToken`
 (`internal/queue/queue.go:251-258`, `:349-350`, `:420-421`), and
@@ -439,7 +439,7 @@ func (p *Planner) RegisterStore(r gin.IRoutes)       // /store
 
 - **No credential on argv.** `proto.Task` gains `Access` and drops
   `StorageURL`/`StorageToken`. `agent.BuildAgentExec` drops `--storage-url`
-  and `--storage-token` (`pkg/pipeline/worker/agent/exec.go:47-52`).
+  and `--storage-token` (`internal/pipeline/worker/agent/exec.go:47-52`).
   `runEmbeddedAgentExec` (`internal/app/agent_exec.go:30-60`) reads
   `task.Access`. Dispatch backends call `Planner.Step(ctx, task.ProjectID)` and
   set `task.Access`, `ExecSpec.InputDir` and `ExecSpec.OutputDir` before
@@ -448,11 +448,11 @@ func (p *Planner) RegisterStore(r gin.IRoutes)       // /store
   only its id:
   `"ppt1." + p + "." + base64url(HMAC-SHA256(workload_key, "piper/project-token/v1\x00" + p + "\x00" + created_at))`,
   where `created_at` is the installation's own `projects.created_at`
-  (`pkg/project/model.go:21`) in RFC 3339 UTC with nanoseconds. The value is
+  (`internal/project/model.go:21`) in RFC 3339 UTC with nanoseconds. The value is
   already stored and immutable, so no new state is added. A re-created
   project with the same id gets a new `created_at`, so tokens of the
   deleted project are rejected.
-  - Project ids match `^[a-z0-9][a-z0-9-]{0,62}$` (`pkg/project/handler.go:17`),
+  - Project ids match `^[a-z0-9][a-z0-9-]{0,62}$` (`internal/project/handler.go:17`),
     so `.` cannot be ambiguous.
   - `Token(ctx, p)` reads the row when a plan is built. `Authorize` splits
     the token, reads `projects.created_at` for `p` (an unknown project →
@@ -516,7 +516,7 @@ func (p *Planner) RegisterStore(r gin.IRoutes)       // /store
 ### 7. Hand-offs (step 8)
 
 - **A3 run pinned at deploy.** `services.run_id` already exists
-  (`pkg/serving/model.go:20`) and is written from the resolved run.
+  (`internal/serving/model.go:20`) and is written from the resolved run.
   - `App.deployService(ctx, projectID, yaml, pinnedRunID string)`. Empty
     means resolve the YAML's `run`.
   - `POST /services` (redeploy) passes `""` and so re-resolves `latest`.
@@ -722,9 +722,9 @@ Each slice is one PR with its checks. Within a step the order is fixed
 unless marked independent.
 
 **Step 3**
-- **S3a Serving sources.** Status: done. Files: `pkg/serving/types.go`,
+- **S3a Serving sources.** Status: done. Files: `internal/serving/types.go`,
   `internal/execplane/service_api.go`, `internal/artifact/*`,
-  `pkg/serving/dispatch/localdriver/k8s/driver.go`, `internal/app/piper.go`
+  `internal/serving/dispatch/localdriver/k8s/driver.go`, `internal/app/piper.go`
   (`modelDir`), config, `frontend/src/features/serving/*`, `openapi.yaml`.
   Also write-once uploads: migration `00054_uploads`, an `UploadRepository`
   (sqlite, postgres, repotest), `internal/execplane/storage_admin.go` (routes
@@ -739,8 +739,8 @@ unless marked independent.
   - a missing artifact → 400 before the running version is touched.
 
   As built: the not-found sentinel is `serving.ErrModelNotFound`
-  (`internal/artifact` imports `pkg/serving` for `ModelRef`, so the driver
-  types `ModelTarget` and `ResolvedModel` moved to `pkg/serving` as well);
+  (`internal/artifact` imports `internal/serving` for `ModelRef`, so the driver
+  types `ModelTarget` and `ResolvedModel` moved to `internal/serving` as well);
   routes live in `internal/execplane/uploads.go`; the multipart `name` field must
   precede the files. Limitations: `Resolve` needs a store, so
   `storage.disabled` cannot serve until S4b; a failed delete of the upload
@@ -751,11 +751,11 @@ unless marked independent.
   (baremetal, docker, k8s) against the env the workload gets.
 
   Independent of S3b.
-- **S3b Step sources and template references.** Status: done. Files: `pkg/pipeline/spec.go`,
-  `internal/srcfetch`, `pkg/pipeline/executor`, `pkg/template/handler.go`,
+- **S3b Step sources and template references.** Status: done. Files: `internal/pipeline/spec.go`,
+  `internal/srcfetch`, `internal/pipeline/executor`, `internal/template/handler.go`,
   `internal/runlifecycle/{runs,schedule,recovery}.go`, `internal/queue`,
   `internal/proto/types.go`, `internal/memberclient/dto.go`,
-  `pkg/schedule/handler.go`, `pkg/pipeline/run/model.go`, store run and
+  `internal/schedule/handler.go`, `internal/pipeline/run/model.go`, store run and
   schedule repos, migration `00053`. Checks:
   - schema test that `snapshot_prefix`, `url` and `source: s3|http` are
     rejected;
@@ -776,7 +776,7 @@ unless marked independent.
   storage playbook. The grep runs in `make lint` (migrations and docs
   excluded: `00043` added the columns and `00055` drops them).
 - **S4b `objectkey` (A1, A11) and removal of `storage.disabled`.** Files:
-  the sites in §1, `pkg/storage` (`DeletePrefix`), the store-less read paths
+  the sites in §1, `internal/storage` (`DeletePrefix`), the store-less read paths
   and config in §4. Check: CI lint (a script in `Makefile lint`, run by CI)
   that fails on `"projects/"`, `"/runs/"` or `"snapshots/"` string literals
   and on `filepath.Join(…OutputDir…, …RunID…)` outside `internal/objectkey`.
@@ -808,8 +808,8 @@ unless marked independent.
     pass; one route path (`internal/membertunnel/remote.go`) is allowlisted.
   - The storage playbook keeps the "`file://` → `/store` rewrite in three
     places" rule: it is still true until S5a replaces it with the planner.
-- **S4c Repositories and run calls (A7).** Files: `pkg/notebook/volume.go`,
-  `pkg/viewer/*`, both store implementations, `internal/runlifecycle`,
+- **S4c Repositories and run calls (A7).** Files: `internal/notebook/volume.go`,
+  `internal/viewer/*`, both store implementations, `internal/runlifecycle`,
   `internal/app/{serve,memberclient_local,member_project,artifacts}.go`,
   root `piper.go`. Check: **route boundary test**
   (`internal/app/project_boundary_contract_test.go`). It walks
@@ -849,8 +849,8 @@ unless marked independent.
     checked. The relay variant runs the Home with a
     `NewLocalMemberClient(member)` as both member and project member.
 - **S4d R4 removals and A6.** Files: `internal/app/{artifacts,piper}.go`,
-  `pkg/template/handler.go`, `pkg/serving/manager.go`,
-  `pkg/notebook/manager.go`, notebook repos, `internal/projectcleanup`,
+  `internal/template/handler.go`, `internal/serving/manager.go`,
+  `internal/notebook/manager.go`, notebook repos, `internal/projectcleanup`,
   migration `00056` (A10). Checks: the rewritten Stop tests; a notebook A6 test;
   project delete stops viewers and removes their rows (A10);
   a submit failure leaves no row; project delete empties rows and the
@@ -884,7 +884,7 @@ unless marked independent.
     is a recorded limitation.
 - **S4e Remote lifecycle.** Files: `internal/memberclient`,
   `internal/membertunnel`, `internal/app/serve.go` (`BeforeDelete`),
-  `pkg/federation`, `pkg/project/repository.go`, `cmd/piper/{config,commands}`,
+  `internal/federation`, `internal/project/repository.go`, `cmd/piper/{config,commands}`,
   root `piper.go`. Can run alongside S4c and S4d, because it touches no
   shared files except `serve.go`'s `BeforeDelete`; land it after S4d.
   Check: `membertunnel_e2e_test.go` deletes a project owned by the remote
@@ -924,9 +924,9 @@ unless marked independent.
 - **S5a Planner, token, `/store`.** Files: new `internal/access`,
   `internal/app/{serve,piper,runtime_composition,agent_exec}.go`,
   `internal/pipelinedispatch`, `internal/directruntime`,
-  `internal/k8sruntime/pipeline`, `pkg/pipeline/pipelinedriver/*`,
-  `pkg/pipeline/worker/agent`, `internal/queue`, `internal/proto`,
-  `cmd/piper/config` (keys, `workload_url` merge), `pkg/manifest/driver.go`
+  `internal/k8sruntime/pipeline`, `internal/pipeline/pipelinedriver/*`,
+  `internal/pipeline/worker/agent`, `internal/queue`, `internal/proto`,
+  `cmd/piper/config` (keys, `workload_url` merge), `internal/manifest/driver.go`
   (`pod_template` rule: `piper-*` Secret refs and `hostPath`), the baremetal
   log line. Checks:
   - `/store` with A's token on `projects/B/…` GET, PUT and list → 403, and
@@ -968,7 +968,7 @@ unless marked independent.
     left to S5b, which replaced it at its owner (`Planner.Model`).
   - Limitations: trusted mode with no authenticator still serves the
     Home's `/metrics` without a token.
-- **S5b Serving access.** Files: `pkg/serving/dispatch/localdriver{,/k8s}`,
+- **S5b Serving access.** Files: `internal/serving/dispatch/localdriver{,/k8s}`,
   `cmd/piper/commands/internal_artifact_download.go`, `internal/artifact`
   (local path → `Planner.Model`). Checks: k8s serving with an s3 backend
   fetches through `/store` (fake clientset asserts the Secret is a volume
@@ -977,9 +977,9 @@ unless marked independent.
 
   Status: done. As built:
   - `Planner.Model(ctx, p, artifact.Model)` returns `serving.ModelPlan`
-    (`HostDir` or `Fetch{Access, Key}`). The types live in `pkg/serving`,
+    (`HostDir` or `Fetch{Access, Key}`). The types live in `internal/serving`,
     the driver contract, because `internal/access` imports
-    `internal/artifact`, which imports `pkg/serving`;
+    `internal/artifact`, which imports `internal/serving`;
     `serving.ResolvedModel` is `{RunID, ModelPlan}`. `access.Config` gains
     `CacheRoot`; the store and the cache root are required for baremetal
     and docker. A remote store's folder is staged into a temporary sibling
@@ -1028,7 +1028,7 @@ unless marked independent.
 **Step 8**
 - **S7a A3 pin.** Status: done. Files: `internal/execplane/service_api.go`,
   `internal/execplane/execplane.go`, `internal/runlifecycle/recovery.go`,
-  `internal/runlifecycle/manager.go`, `pkg/serving/manager.go`. Check:
+  `internal/runlifecycle/manager.go`, `internal/serving/manager.go`. Check:
   pinned-run e2e (deploy → new successful run → Restart → same `run_id`);
   `on_success.deploy` keeps the stored YAML byte-identical. A5 landed in
   S3a and A6 in S4d.

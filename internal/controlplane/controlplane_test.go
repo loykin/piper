@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/store"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/security"
 )
 
 type testProvider struct{}

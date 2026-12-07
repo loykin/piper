@@ -10,11 +10,11 @@ import (
 
 	piper "github.com/loykin/piper"
 	cliconfig "github.com/loykin/piper/cmd/piper/config"
+	"github.com/loykin/piper/internal/auth"
+	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/controlstore/postgres"
 	sqlitestore "github.com/loykin/piper/internal/store/controlstore/sqlite"
-	"github.com/loykin/piper/pkg/auth"
-	"github.com/loykin/piper/pkg/security"
 )
 
 // buildK8sClient also returns the *rest.Config used to build the client —

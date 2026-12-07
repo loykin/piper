@@ -9,12 +9,11 @@ import (
 	"text/template"
 	"time"
 
+	"github.com/loykin/piper/internal/credential"
 	"github.com/loykin/piper/internal/event"
-	pkgalerting "github.com/loykin/piper/pkg/alerting"
-	"github.com/loykin/piper/pkg/credential"
-	"github.com/loykin/piper/pkg/notify"
-	"github.com/loykin/piper/pkg/pipeline"
-	"github.com/loykin/piper/pkg/pipeline/run"
+	"github.com/loykin/piper/internal/notify"
+	"github.com/loykin/piper/internal/pipeline"
+	"github.com/loykin/piper/internal/pipeline/run"
 )
 
 const (
@@ -27,25 +26,25 @@ type CredentialResolver interface {
 }
 
 type Engine struct {
-	repo        pkgalerting.Repository
+	repo        Repository
 	credentials CredentialResolver
 
 	mu           sync.RWMutex
-	rules        map[string][]*pkgalerting.Rule
+	rules        map[string][]*Rule
 	jobs         chan deliveryJob
 	openNotifier func(string, map[string]string) (notify.Notifier, error)
 }
 
 type deliveryJob struct {
-	rule          *pkgalerting.Rule
+	rule          *Rule
 	projectID     string
 	credentialRef string
 	event         event.Event
 	message       *notify.Message
 }
 
-func NewEngine(repo pkgalerting.Repository, credentials CredentialResolver) *Engine {
-	return &Engine{repo: repo, credentials: credentials, rules: make(map[string][]*pkgalerting.Rule), jobs: make(chan deliveryJob, deliveryQueueSize), openNotifier: func(kind string, data map[string]string) (notify.Notifier, error) {
+func NewEngine(repo Repository, credentials CredentialResolver) *Engine {
+	return &Engine{repo: repo, credentials: credentials, rules: make(map[string][]*Rule), jobs: make(chan deliveryJob, deliveryQueueSize), openNotifier: func(kind string, data map[string]string) (notify.Notifier, error) {
 		return notify.Open(kind, data, nil)
 	}}
 }
@@ -55,7 +54,7 @@ func (e *Engine) Refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	next := make(map[string][]*pkgalerting.Rule)
+	next := make(map[string][]*Rule)
 	for _, rule := range rules {
 		next[rule.ProjectID] = append(next[rule.ProjectID], rule)
 	}
@@ -117,14 +116,14 @@ func normalizeEvent(value event.Event) event.Event {
 
 func (e *Engine) evaluate(ctx context.Context, value event.Event) {
 	e.mu.RLock()
-	rules := append([]*pkgalerting.Rule(nil), e.rules[value.ProjectID]...)
+	rules := append([]*Rule(nil), e.rules[value.ProjectID]...)
 	e.mu.RUnlock()
 	for _, rule := range rules {
-		matched := pkgalerting.MatchEvent(rule, value.Type, value.Fields)
-		if rule.Source == pkgalerting.SourceMetric && value.Type == "metric.recorded" {
+		matched := MatchEvent(rule, value.Type, value.Fields)
+		if rule.Source == SourceMetric && value.Type == "metric.recorded" {
 			key, _ := value.Fields["key"].(string)
 			metric, ok := number(value.Fields["value"])
-			matched = ok && pkgalerting.MatchMetric(rule, key, metric)
+			matched = ok && MatchMetric(rule, key, metric)
 		}
 		if !matched {
 			continue
@@ -204,7 +203,7 @@ func (e *Engine) recordDelivery(projectID, ruleID string, at time.Time, success 
 	}
 }
 
-func messageFor(rule *pkgalerting.Rule, value event.Event) notify.Message {
+func messageFor(rule *Rule, value event.Event) notify.Message {
 	title := fmt.Sprintf("Piper alert: %s", rule.Name)
 	body := fmt.Sprintf("%s matched for project %s", value.Type, value.ProjectID)
 	return notify.Message{Title: title, Body: body, Fields: map[string]any{"event_id": value.ID, "event_type": value.Type, "project_id": value.ProjectID, "at": value.At, "event": value.Fields}}

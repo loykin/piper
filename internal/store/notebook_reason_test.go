@@ -2,11 +2,11 @@ package store_test
 
 import (
 	"context"
-	"github.com/loykin/piper/internal/store"
-	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 
-	"github.com/loykin/piper/pkg/notebook"
+	"github.com/loykin/piper/internal/notebook"
+	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/store/execstore"
 )
 
 // The failure reason is stored with the status, replaced by the next status

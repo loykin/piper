@@ -15,8 +15,8 @@ import (
 	"github.com/loykin/piper/internal/access"
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/objectkey"
+	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/runlifecycle"
-	"github.com/loykin/piper/pkg/pipeline/run"
 )
 
 // isBlobRoute reports whether fullPath is one of the artifact-transfer routes

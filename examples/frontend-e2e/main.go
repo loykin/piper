@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"github.com/loykin/piper/internal/store/controlstore"
-	"github.com/loykin/piper/internal/store/execstore"
 	"io"
 	"log"
 	"net"
@@ -19,6 +17,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/loykin/piper/internal/store/controlstore"
+	"github.com/loykin/piper/internal/store/execstore"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
@@ -27,10 +28,10 @@ import (
 	"github.com/johannesboyne/gofakes3/backend/s3mem"
 
 	piper "github.com/loykin/piper"
+	"github.com/loykin/piper/internal/notebook"
+	"github.com/loykin/piper/internal/pipeline/worker/agent"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/store"
-	"github.com/loykin/piper/pkg/notebook"
-	"github.com/loykin/piper/pkg/pipeline/worker/agent"
-	"github.com/loykin/piper/pkg/project"
 )
 
 const (
@@ -316,7 +317,7 @@ func runAgentExec(args []string) int {
 	// See cmd/piper/commands/agent.go for why this needs a SIGTERM handler:
 	// without it, the baremetal driver's Stop()/cancelRun/timeout signal
 	// kills this process before its child (its own process group) can be
-	// cleaned up by pkg/pipeline/executor/command.go's ctx.Done() branch.
+	// cleaned up by internal/pipeline/executor/command.go's ctx.Done() branch.
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	result := runner.Run(ctx, task)

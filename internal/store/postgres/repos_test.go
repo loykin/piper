@@ -12,11 +12,11 @@ import (
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
 
+	"github.com/loykin/piper/internal/integration/mlflow"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/controlstore"
 	"github.com/loykin/piper/internal/store/execstore"
 	"github.com/loykin/piper/internal/store/repotest"
-	"github.com/loykin/piper/pkg/integration/mlflow"
 )
 
 // openPostgresRepos returns the execution plane of openPostgresPlanes.

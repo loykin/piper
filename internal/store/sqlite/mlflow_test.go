@@ -3,7 +3,7 @@ package sqlite
 import (
 	"testing"
 
-	"github.com/loykin/piper/pkg/integration/mlflow"
+	"github.com/loykin/piper/internal/integration/mlflow"
 )
 
 // TestNewMlflowRepo_StoresInjectedPolicy is the regression for the

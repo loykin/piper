@@ -12,7 +12,7 @@ Storage keys and what each workload may reach are defined in [the architecture o
   Nothing else configures it, and nothing looks for an old override file
   ([ADR 0009](../../decisions/0009-remove-the-legacy-storage-yaml-refusal.md)).
 - Supported `storage.url` schemes are `s3://`, `file://` and `http(s)://`
-  (`storage.Open`, `pkg/storage/helpers.go`); any other scheme fails at
+  (`storage.Open`, `internal/storage/helpers.go`); any other scheme fails at
   startup. `storage.credentialRef` names a system credential of kind `s3`
   and applies only to `s3://` (`injectStorageCredential`).
 - The store is required. With no `storage.url`, it is a `LocalStore` at
@@ -173,7 +173,7 @@ it means:
 - **Artifact repository** (`p.store`, a `storage.Store` — `LocalStore`
   rooted at `OutputDir/store` by default, or S3/HTTP/cloud when configured):
   the durable copy under `objectkey.Artifact(p, run, step, artifact)` that
-  `uploadOutputs` (`pkg/pipeline/worker/agent/runner.go`) writes after each
+  `uploadOutputs` (`internal/pipeline/worker/agent/runner.go`) writes after each
   step completes, for every runtime including baremetal. Cleaned up by
   `artifactTTL` (`deleteArtifactsFromStore`, `objectkey.Run(p, run)`) —
   independently of `runTTL`, so an expired artifact doesn't have to take
@@ -200,7 +200,7 @@ serving API maps to 400 (deploy and restart).
 
 `Resolve` answers only "which folder". How the workload gets it is
 `access.Planner.Model(ctx, projectID, m)`, which returns a
-`serving.ModelPlan` per runtime (the types are in `pkg/serving`, the driver
+`serving.ModelPlan` per runtime (the types are in `internal/serving`, the driver
 contract):
 
 - baremetal and docker: `HostDir`. With a `*storage.LocalStore` it is the
@@ -218,7 +218,7 @@ contract):
 
 ## Uploads
 
-An upload (`pkg/upload`, table `uploads`, routes in `internal/execplane/uploads.go`)
+An upload (`internal/upload`, table `uploads`, routes in `internal/execplane/uploads.go`)
 is a named, write-once file set of one project, stored under
 `objectkey.Upload(project, id)` = `projects/<p>/uploads/<id>/`. The id is
 random, so a deleted and re-created name never reuses old objects. There is
@@ -256,7 +256,7 @@ distinct modes, and callers must pick the right one deliberately:
 
 - **`delimiter == ""`** — fully recursive. Use this for anything that needs every key under a prefix in one
   call: artifact listing (`internal/execplane/artifacts.go`), viewer file resolution
-  (`pkg/viewer/manager.go`), `storage.DeletePrefix`.
+  (`internal/viewer/manager.go`), `storage.DeletePrefix`.
 - **`delimiter != ""`** (in practice always `"/"`) — one level only, S3
   `ListObjectsV2` `Delimiter` semantics (the same convention the AWS/MinIO
   consoles use to render a folder tree from a flat key namespace).

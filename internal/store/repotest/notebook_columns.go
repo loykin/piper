@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/loykin/piper/pkg/notebook"
+	"github.com/loykin/piper/internal/notebook"
 )
 
 // NotebookStatusReportSuite exercises notebook.Repository.ApplyStatusReport:

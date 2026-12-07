@@ -6,21 +6,21 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/loykin/piper/internal/alerting"
+	"github.com/loykin/piper/internal/credential"
 	"github.com/loykin/piper/internal/httpx"
+	"github.com/loykin/piper/internal/integration/mlflow"
+	"github.com/loykin/piper/internal/notebook"
+	"github.com/loykin/piper/internal/notebook/execution"
+	"github.com/loykin/piper/internal/pipeline"
+	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/projectclient"
 	"github.com/loykin/piper/internal/runlifecycle"
-	"github.com/loykin/piper/pkg/alerting"
-	"github.com/loykin/piper/pkg/credential"
-	"github.com/loykin/piper/pkg/integration/mlflow"
-	"github.com/loykin/piper/pkg/notebook"
-	"github.com/loykin/piper/pkg/notebook/execution"
-	"github.com/loykin/piper/pkg/pipeline"
-	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/schedule"
-	"github.com/loykin/piper/pkg/serving"
-	"github.com/loykin/piper/pkg/template"
-	"github.com/loykin/piper/pkg/viewer"
+	"github.com/loykin/piper/internal/schedule"
+	"github.com/loykin/piper/internal/serving"
+	"github.com/loykin/piper/internal/template"
+	"github.com/loykin/piper/internal/viewer"
 )
 
 // newMemberProjectRouter is the Member's project router: every

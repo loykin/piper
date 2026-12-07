@@ -11,11 +11,11 @@ import (
 
 	"github.com/loykin/piper/internal/access"
 	iagent "github.com/loykin/piper/internal/agent"
+	pdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
 	"github.com/loykin/piper/internal/proto"
-	pdriver "github.com/loykin/piper/pkg/pipeline/pipelinedriver"
 )
 
-// fakeDriver mirrors pkg/pipeline/worker's white-box test double for the
+// fakeDriver mirrors internal/pipeline/worker's white-box test double for the
 // same pdriver.Driver interface, plus a recoverFn hook this package's
 // Observe() needs to exercise.
 type fakeDriver struct {

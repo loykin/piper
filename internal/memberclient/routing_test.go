@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/loykin/piper/pkg/project"
+	"github.com/loykin/piper/internal/project"
 )
 
 type routingStub struct {

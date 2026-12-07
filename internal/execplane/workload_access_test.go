@@ -10,10 +10,9 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/loykin/piper/internal/controlplane"
-
 	"github.com/loykin/piper/internal/objectkey"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/security"
+	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/security"
 )
 
 func newK8sTestPiper(t *testing.T, auth controlplane.AuthConfig, metricsToken string) *App {

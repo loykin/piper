@@ -15,10 +15,10 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/objectkey"
-	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/serving"
-	"github.com/loykin/piper/pkg/upload"
+	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/serving"
+	"github.com/loykin/piper/internal/upload"
 )
 
 type uploadFilePart struct{ path, content string }

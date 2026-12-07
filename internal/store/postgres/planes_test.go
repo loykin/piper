@@ -12,13 +12,13 @@ import (
 
 	_ "github.com/lib/pq"
 
+	"github.com/loykin/piper/internal/auth"
+	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/controlstore"
 	pgrepo "github.com/loykin/piper/internal/store/controlstore/postgres"
 	"github.com/loykin/piper/internal/store/execstore"
-	"github.com/loykin/piper/pkg/auth"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/security"
 )
 
 // TestPlaneMigrations_Postgres applies each plane's migration set alone to an

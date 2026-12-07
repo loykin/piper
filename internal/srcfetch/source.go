@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/loykin/piper/pkg/pipeline"
-	"github.com/loykin/piper/pkg/storage"
+	"github.com/loykin/piper/internal/pipeline"
+	"github.com/loykin/piper/internal/storage"
 )
 
 // Fetcher fetches source files to the local filesystem before a step executes

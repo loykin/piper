@@ -11,16 +11,16 @@ import (
 	"sync"
 	"time"
 
+	"github.com/loykin/piper/internal/credential"
+	"github.com/loykin/piper/internal/pipeline"
+	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/queue"
+	"github.com/loykin/piper/internal/schedule"
 	ischeduler "github.com/loykin/piper/internal/scheduler"
-	"github.com/loykin/piper/pkg/credential"
-	"github.com/loykin/piper/pkg/pipeline"
-	"github.com/loykin/piper/pkg/pipeline/run"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/schedule"
-	"github.com/loykin/piper/pkg/serving"
-	"github.com/loykin/piper/pkg/storage"
-	"github.com/loykin/piper/pkg/template"
+	"github.com/loykin/piper/internal/serving"
+	"github.com/loykin/piper/internal/storage"
+	"github.com/loykin/piper/internal/template"
 )
 
 // RunDeleter captures *internal/store.Repos's transactional multi-table
@@ -74,7 +74,7 @@ type Deps struct {
 	// export event (docs/design/mlflow-tracking-adapter.md section 7.1) for a
 	// newly created run, if the project has an MLflow integration
 	// configured to export pipelines. A plain func value so this package
-	// doesn't import pkg/integration/mlflow — piper.go wires the real
+	// doesn't import internal/integration/mlflow — piper.go wires the real
 	// implementation (mlflow.EnqueuePipelineRunCreated closed over the
 	// mlflow/outbox repositories). nil is a valid no-op (e.g. embedders that
 	// never call piper.New's MLflow wiring path). Must be fast (a local DB

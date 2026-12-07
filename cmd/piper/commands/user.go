@@ -3,17 +3,17 @@ package commands
 import (
 	"context"
 	"fmt"
-	"github.com/loykin/piper/internal/store/controlstore"
 	"os"
 	"path/filepath"
 	"syscall"
 
 	cliconfig "github.com/loykin/piper/cmd/piper/config"
+	"github.com/loykin/piper/internal/auth"
+	"github.com/loykin/piper/internal/security"
 	storemod "github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/store/controlstore"
 	"github.com/loykin/piper/internal/store/controlstore/postgres"
 	sqlitestore "github.com/loykin/piper/internal/store/controlstore/sqlite"
-	"github.com/loykin/piper/pkg/auth"
-	"github.com/loykin/piper/pkg/security"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )

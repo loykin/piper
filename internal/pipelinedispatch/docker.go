@@ -11,9 +11,9 @@ import (
 	iagent "github.com/loykin/piper/internal/agent"
 	"github.com/loykin/piper/internal/directruntime"
 	"github.com/loykin/piper/internal/logsink"
+	pdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
+	dockerdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver/docker"
 	"github.com/loykin/piper/internal/proto"
-	pdriver "github.com/loykin/piper/pkg/pipeline/pipelinedriver"
-	dockerdriver "github.com/loykin/piper/pkg/pipeline/pipelinedriver/docker"
 )
 
 const localDockerRuntimeID = "piper-docker-runtime"

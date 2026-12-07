@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/loykin/piper/pkg/integration/mlflow"
-	"github.com/loykin/piper/pkg/notebook/execution"
-	"github.com/loykin/piper/pkg/statsstore"
+	"github.com/loykin/piper/internal/integration/mlflow"
+	"github.com/loykin/piper/internal/notebook/execution"
+	"github.com/loykin/piper/internal/statsstore"
 )
 
 const (

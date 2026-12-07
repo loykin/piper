@@ -44,11 +44,11 @@ import (
 	"github.com/loykin/piper/internal/artifact"
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/objectkey"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/proto"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/security"
-	"github.com/loykin/piper/pkg/serving"
-	"github.com/loykin/piper/pkg/storage"
+	"github.com/loykin/piper/internal/security"
+	"github.com/loykin/piper/internal/serving"
+	"github.com/loykin/piper/internal/storage"
 )
 
 // Runtime types, as in runtime.type.

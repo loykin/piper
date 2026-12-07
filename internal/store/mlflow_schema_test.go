@@ -1,9 +1,10 @@
 package store_test
 
 import (
+	"testing"
+
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/execstore"
-	"testing"
 )
 
 // export_notebook_executions was a setting nothing read (notebook execution

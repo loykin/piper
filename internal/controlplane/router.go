@@ -11,15 +11,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	"github.com/loykin/piper/internal/federation"
 	"github.com/loykin/piper/internal/httpx"
+	piperMCP "github.com/loykin/piper/internal/mcp"
 	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/membertunnel"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/projectclient"
+	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/ui"
-	"github.com/loykin/piper/pkg/federation"
-	piperMCP "github.com/loykin/piper/pkg/mcp"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/security"
 )
 
 // Serve runs the control listener (UI and /api) on addr (cfg.Addr when

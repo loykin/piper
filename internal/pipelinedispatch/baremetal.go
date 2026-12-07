@@ -11,9 +11,9 @@ import (
 	iagent "github.com/loykin/piper/internal/agent"
 	"github.com/loykin/piper/internal/directruntime"
 	"github.com/loykin/piper/internal/logsink"
+	pdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
+	baremetaldriver "github.com/loykin/piper/internal/pipeline/pipelinedriver/baremetal"
 	"github.com/loykin/piper/internal/proto"
-	pdriver "github.com/loykin/piper/pkg/pipeline/pipelinedriver"
-	baremetaldriver "github.com/loykin/piper/pkg/pipeline/pipelinedriver/baremetal"
 )
 
 const localBaremetalRuntimeID = "piper-baremetal-runtime"

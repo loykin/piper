@@ -2,12 +2,12 @@ package store_test
 
 import (
 	"context"
-	"github.com/loykin/piper/internal/store"
-	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 
+	"github.com/loykin/piper/internal/notebook"
+	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/store/execstore"
 	"github.com/loykin/piper/internal/store/repotest"
-	"github.com/loykin/piper/pkg/notebook"
 )
 
 // recordNotebookRun creates a running notebook and ends its run, which writes

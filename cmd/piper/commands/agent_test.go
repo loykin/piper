@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/loykin/piper/internal/pipeline"
+	pdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
+	"github.com/loykin/piper/internal/pipeline/worker/agent"
 	"github.com/loykin/piper/internal/proto"
-	"github.com/loykin/piper/pkg/pipeline"
-	pdriver "github.com/loykin/piper/pkg/pipeline/pipelinedriver"
-	"github.com/loykin/piper/pkg/pipeline/worker/agent"
 )
 
 func TestAgentExecWritesResultForParentWorker(t *testing.T) {

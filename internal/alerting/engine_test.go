@@ -1,19 +1,19 @@
-package alerting
+package alerting_test
 
 import (
 	"context"
 	"encoding/json"
-	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/alerting"
+	"github.com/loykin/piper/internal/credential"
 	"github.com/loykin/piper/internal/event"
+	"github.com/loykin/piper/internal/notify"
+	"github.com/loykin/piper/internal/pipeline"
+	"github.com/loykin/piper/internal/pipeline/run"
 	storemod "github.com/loykin/piper/internal/store"
-	pkgalerting "github.com/loykin/piper/pkg/alerting"
-	"github.com/loykin/piper/pkg/credential"
-	"github.com/loykin/piper/pkg/notify"
-	"github.com/loykin/piper/pkg/pipeline"
-	"github.com/loykin/piper/pkg/pipeline/run"
+	"github.com/loykin/piper/internal/store/execstore"
 )
 
 type testCredentialResolver struct{}
@@ -39,7 +39,7 @@ func (closedBus) Subscribe() (<-chan event.Event, func()) {
 }
 
 func TestEngineStopsWhenEventSubscriptionCloses(t *testing.T) {
-	engine := NewEngine(nil, testCredentialResolver{})
+	engine := alerting.NewEngine(nil, testCredentialResolver{})
 	done := engine.Start(context.Background(), closedBus{})
 	select {
 	case <-done:
@@ -52,10 +52,10 @@ func TestEngineDeliversPipelineOutcomeTemplate(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	messages := make(chan notify.Message, 1)
-	engine := NewEngine(nil, testCredentialResolver{})
-	engine.openNotifier = func(string, map[string]string) (notify.Notifier, error) {
+	engine := alerting.NewEngine(nil, testCredentialResolver{})
+	alerting.SetOpenNotifier(engine, func(string, map[string]string) (notify.Notifier, error) {
 		return captureNotifier{messages: messages}, nil
-	}
+	})
 	done := engine.Start(ctx, event.NewHub())
 	pl := &pipeline.Pipeline{
 		Spec: pipeline.PipelineSpec{OnFailure: &pipeline.OnOutcome{Notify: []pipeline.NotifyAction{{
@@ -89,15 +89,15 @@ func TestEngineMatchesEventAndPersistsDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	notifyJSON, _ := json.Marshal([]string{"ops"})
-	rule := &pkgalerting.Rule{ID: "r", ProjectID: "p", Name: "failures", Source: pkgalerting.SourceEvent, EventType: "run.completed", When: `fields.status == "failed"`, Notify: []string{"ops"}, NotifyJSON: string(notifyJSON), CooldownSeconds: 60, Enabled: true}
+	rule := &alerting.Rule{ID: "r", ProjectID: "p", Name: "failures", Source: alerting.SourceEvent, EventType: "run.completed", When: `fields.status == "failed"`, Notify: []string{"ops"}, NotifyJSON: string(notifyJSON), CooldownSeconds: 60, Enabled: true}
 	if err := repos.AlertRule.Create(ctx, rule); err != nil {
 		t.Fatal(err)
 	}
 	messages := make(chan notify.Message, 1)
-	engine := NewEngine(repos.AlertRule, testCredentialResolver{})
-	engine.openNotifier = func(string, map[string]string) (notify.Notifier, error) {
+	engine := alerting.NewEngine(repos.AlertRule, testCredentialResolver{})
+	alerting.SetOpenNotifier(engine, func(string, map[string]string) (notify.Notifier, error) {
 		return captureNotifier{messages: messages}, nil
-	}
+	})
 	if err := engine.Refresh(ctx); err != nil {
 		t.Fatal(err)
 	}

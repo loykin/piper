@@ -2,7 +2,7 @@
 // runtime shared by the Docker and baremetal direct runtime backends
 // (internal/pipelinedispatch.DockerBackend/BaremetalBackend). It has no gRPC
 // tunnel, no result outbox, and no lease renewal over a tunnel: it drives a
-// pkg/pipeline/pipelinedriver.Driver's Start/Wait/Stop/Recover lifecycle
+// internal/pipeline/pipelinedriver.Driver's Start/Wait/Stop/Recover lifecycle
 // directly and reports results/leases through injected callbacks, mirroring
 // internal/k8sruntime/pipeline.Runtime's shape.
 package directruntime
@@ -19,9 +19,9 @@ import (
 	"github.com/loykin/piper/internal/access"
 	iagent "github.com/loykin/piper/internal/agent"
 	"github.com/loykin/piper/internal/logsink"
+	pdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
+	agentutil "github.com/loykin/piper/internal/pipeline/worker/agent"
 	"github.com/loykin/piper/internal/proto"
-	pdriver "github.com/loykin/piper/pkg/pipeline/pipelinedriver"
-	agentutil "github.com/loykin/piper/pkg/pipeline/worker/agent"
 )
 
 // Config configures a Runtime. Unlike the direct K8s path (which relies on

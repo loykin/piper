@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/security"
+	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/security"
 )
 
 func TestDelegationSignatureBindsProjectAndExpires(t *testing.T) {

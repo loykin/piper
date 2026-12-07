@@ -45,7 +45,7 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   Secret mounted only into the `artifact-download` init container. A
   serving driver never chooses a model path, downloads, or holds store
   configuration itself ([serving](serving.md)).
-- `placement` has only a `runtime` field (`pkg/manifest.PlacementSpec`), so
+- `placement` has only a `runtime` field (`internal/manifest.PlacementSpec`), so
   `placement.worker`, `placement.label` and any other unknown key are rejected
   by strict decoding (`manifest.DecodeStrict`, see [manifests](manifests.md)).
   `placement.runtime` may be empty or match the configured `runtime.type`; any

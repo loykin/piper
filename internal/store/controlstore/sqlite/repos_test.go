@@ -5,11 +5,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/auth"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/controlstore"
 	sqliterepo "github.com/loykin/piper/internal/store/controlstore/sqlite"
 	"github.com/loykin/piper/internal/store/repotest"
-	"github.com/loykin/piper/pkg/auth"
 )
 
 func TestUserRepoUsernameRoundTrip(t *testing.T) {

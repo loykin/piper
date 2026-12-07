@@ -2,18 +2,18 @@ package store_test
 
 import (
 	"context"
-	"github.com/loykin/piper/internal/store"
-	"github.com/loykin/piper/internal/store/controlstore"
-	"github.com/loykin/piper/internal/store/execstore"
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/auth"
+	"github.com/loykin/piper/internal/credential"
+	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/security"
+	"github.com/loykin/piper/internal/serving"
+	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/store/controlstore"
 	"github.com/loykin/piper/internal/store/controlstore/sqlite"
-	"github.com/loykin/piper/pkg/auth"
-	"github.com/loykin/piper/pkg/credential"
-	"github.com/loykin/piper/pkg/project"
-	"github.com/loykin/piper/pkg/security"
-	"github.com/loykin/piper/pkg/serving"
+	"github.com/loykin/piper/internal/store/execstore"
 )
 
 // Regression test for the SQLite driver silently ignoring the schema's

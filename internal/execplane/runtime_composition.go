@@ -3,6 +3,7 @@ package execplane
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 
 	corev1 "k8s.io/api/core/v1"
 
@@ -38,6 +39,13 @@ type servingRuntime struct {
 	observer  runtimeObserver
 }
 
+// servingProcessDir is where the baremetal serving driver keeps its PID, meta
+// and log files: under this installation's data dir, so another installation
+// on the same host (or another test run) never sees or adopts its services.
+func servingProcessDir(outputDir string) string {
+	return filepath.Join(outputDir, "serving-processes")
+}
+
 func composeServingRuntime(cfg Config, repos *execstore.Repos, stats *statsstore.Store, credentials *credential.Store) (servingRuntime, error) {
 	var result servingRuntime
 	var driver serving.Driver
@@ -49,6 +57,7 @@ func composeServingRuntime(cfg Config, repos *execstore.Repos, stats *statsstore
 			RuntimeID:      servingLocalRuntimeID,
 			Infrastructure: cfg.Runtime.Type,
 			Docker:         servingdocker.Config{Network: cfg.Runtime.Docker.Network},
+			ProcessDir:     servingProcessDir(cfg.OutputDir),
 			LogClient:      localLogPushClient{stats: stats},
 			EnvResolver:    credentials.ResolveEnv,
 			ReportStatus: func(projectID, name, status, reason, endpoint string) error {

@@ -41,6 +41,14 @@
   `failDeploy`/`exitAs` override so a health-check failure reports `failed`
   (not the runtime's raw exit status) once the stopped process/container's
   own exit callback eventually fires.
+- The baremetal process driver keeps a service's PID, meta and log files in
+  `servingprocess.Config.Dir`, which the composition root sets to
+  `server.data_dir/serving-processes/` (`servingProcessDir`). `New` fails
+  without it; there is no host-wide default. `Recover` adopts every meta
+  file it finds there, so the directory must belong to exactly one
+  installation: a shared one makes a server adopt another installation's (or
+  a killed test run's) service and refuse a deploy as already active
+  (`TestRecoverIgnoresAnotherInstallationsDir`).
   `deployService` (`service_api.go`, `resolveServiceModel`) resolves the
   source with `artifact.Resolver` (which folder) and plans it with
   `access.Planner.Model` (how this runtime gets it) *before* `Deploy` is

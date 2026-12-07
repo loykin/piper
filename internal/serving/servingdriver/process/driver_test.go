@@ -2,6 +2,9 @@ package process
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -12,7 +15,7 @@ import (
 
 func TestProcessDriverContract(t *testing.T) {
 	drivertest.RunContract(t, func() servingdriver.Driver {
-		return New(Config{RuntimeID: "contract-test"})
+		return newDriver(t, t.TempDir())
 	})
 }
 
@@ -21,18 +24,60 @@ func TestProcessRecoverableContract(t *testing.T) {
 		servingdriver.Driver
 		servingdriver.Recoverable
 	} {
-		d := New(Config{RuntimeID: "contract-test"})
-		d.pidDir = t.TempDir()
-		return d
+		return newDriver(t, t.TempDir())
 	})
+}
+
+func newDriver(t *testing.T, dir string) *Driver {
+	t.Helper()
+	d, err := New(Config{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func TestNewRequiresDir(t *testing.T) {
+	if _, err := New(Config{}); err == nil {
+		t.Fatal("New without Dir succeeded; the PID directory must come from the installation")
+	}
+}
+
+// Two installations on one host have different data dirs, so neither driver
+// recovers (adopts) the other's services.
+func TestRecoverIgnoresAnotherInstallationsDir(t *testing.T) {
+	installA := newDriver(t, filepath.Join(t.TempDir(), "serving-processes"))
+	installB := newDriver(t, filepath.Join(t.TempDir(), "serving-processes"))
+	meta := processMeta{ProjectID: "default", Name: "iris-svc", RuntimeName: "default__iris-svc", Port: 18081}
+	if err := installA.writeMeta(meta.RuntimeName, meta); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(installA.pidFile(meta.RuntimeName), []byte(strconv.Itoa(os.Getpid())), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var seen []servingdriver.RecoveredHandle
+	if err := installB.Recover(context.Background(), func(h servingdriver.RecoveredHandle) func(string) {
+		seen = append(seen, h)
+		return func(string) {}
+	}, func(h servingdriver.RecoveredHandle, _ string) {
+		seen = append(seen, h)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 0 {
+		t.Fatalf("installation B saw installation A's services: %#v", seen)
+	}
+	if _, err := os.Stat(installA.metaFile(meta.RuntimeName)); err != nil {
+		t.Fatalf("installation A's meta file was touched by B's Recover: %v", err)
+	}
 }
 
 var _ servingdriver.Driver = (*Driver)(nil)
 var _ servingdriver.Recoverable = (*Driver)(nil)
 
 func TestRecoverReportsTerminalWithoutRegisteringRecovered(t *testing.T) {
-	d := New(Config{RuntimeID: "terminal-test"})
-	d.pidDir = t.TempDir()
+	d := newDriver(t, t.TempDir())
 	meta := processMeta{ProjectID: "project-a", Name: "demo", RuntimeName: "project-a__demo", Port: 18080}
 	if err := d.writeMeta(meta.RuntimeName, meta); err != nil {
 		t.Fatal(err)
@@ -61,7 +106,7 @@ func TestRecoverReportsTerminalWithoutRegisteringRecovered(t *testing.T) {
 
 func TestDeployValidationStopsSink(t *testing.T) {
 	sink := &countingSink{}
-	d := New(Config{RuntimeID: "validation-test"})
+	d := newDriver(t, t.TempDir())
 	if _, err := d.Deploy(context.Background(), servingdriver.DeployRequest{LogSink: sink}); err == nil {
 		t.Fatal("expected validation error")
 	}

@@ -55,7 +55,7 @@ func TestServingProcessE2E_CrashHelper(t *testing.T) {
 	if os.Getenv("PIPER_SERVING_E2E_CRASH_HELPER") != "1" {
 		t.Skip("only runs as a subprocess")
 	}
-	pidDir := os.Getenv("PIPER_SERVING_E2E_PID_DIR")
+	dir := os.Getenv("PIPER_SERVING_E2E_DIR")
 	portStr := os.Getenv("PIPER_SERVING_E2E_PORT")
 	stateFile := os.Getenv("PIPER_SERVING_E2E_STATE_FILE")
 	port, _ := strconv.Atoi(portStr)
@@ -65,8 +65,7 @@ func TestServingProcessE2E_CrashHelper(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	d := New(Config{RuntimeID: "e2e-crash-worker"})
-	d.pidDir = pidDir
+	d := newDriver(t, dir)
 
 	endpoint, err := d.Deploy(context.Background(), servingdriver.DeployRequest{
 		ProjectID:   "project-a",
@@ -111,7 +110,7 @@ func TestServingProcessE2E_DeployStopCrashRecover(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pidDir := t.TempDir()
+	dir := t.TempDir()
 
 	helperCmd := func() []string {
 		return []string{executable, "-test.run=^TestServingProcessE2EHttpHelper$"}
@@ -124,8 +123,7 @@ func TestServingProcessE2E_DeployStopCrashRecover(t *testing.T) {
 	}
 
 	// ── Phase 1: Deploy + log collection + Stop ───────────────────────────────
-	d := New(Config{RuntimeID: "e2e-worker"})
-	d.pidDir = pidDir
+	d := newDriver(t, dir)
 	t.Cleanup(func() { _ = d.KillAll(context.Background()) })
 
 	port1 := freeServingE2EPort(t)
@@ -171,7 +169,7 @@ func TestServingProcessE2E_DeployStopCrashRecover(t *testing.T) {
 	crashCmd := exec.CommandContext(ctx, executable, "-test.run=^TestServingProcessE2E_CrashHelper$")
 	crashCmd.Env = append(os.Environ(),
 		"PIPER_SERVING_E2E_CRASH_HELPER=1",
-		"PIPER_SERVING_E2E_PID_DIR="+pidDir,
+		"PIPER_SERVING_E2E_DIR="+dir,
 		"PIPER_SERVING_E2E_PORT="+strconv.Itoa(port2),
 		"PIPER_SERVING_E2E_STATE_FILE="+stateFile,
 	)
@@ -186,9 +184,8 @@ func TestServingProcessE2E_DeployStopCrashRecover(t *testing.T) {
 	_ = json.Unmarshal(rawState, &crashState)
 	waitServingReady(t, crashState.Endpoint+"/")
 
-	// New driver instance, same pidDir — simulates worker restart.
-	recovered := New(Config{RuntimeID: "e2e-worker"})
-	recovered.pidDir = pidDir
+	// New driver instance, same dir — simulates worker restart.
+	recovered := newDriver(t, dir)
 	t.Cleanup(func() { _ = recovered.KillAll(context.Background()) })
 
 	recoverCh := make(chan servingdriver.RecoveredHandle, 1)

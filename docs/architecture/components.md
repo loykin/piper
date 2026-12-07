@@ -183,7 +183,9 @@ Model services.
   `POST /services` re-resolves `latest`. Stop calls
   the driver first and writes `stopped` only after it succeeds (`failed`
   stays `failed`); there is no `stopping` status.
-- **Owns**: `services`, `service_history`; Deployments / containers / processes.
+- **Owns**: `services`, `service_history`; Deployments / containers / processes;
+  on baremetal, the process driver's PID, meta and log files in
+  `server.data_dir/serving-processes/`, which `Recover` adopts at startup.
   Manager writes rows and runtime fields (`Upsert`, `SetRuntime`, `SetStatus`);
   the sink writes status+reason+endpoint only (`SetStatusEndpoint`).
 - **Interfaces**: `serving.Driver` (`Deploy` with a `ResolvedModel`: the

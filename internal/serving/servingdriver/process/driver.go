@@ -16,7 +16,11 @@ import (
 )
 
 type Config struct {
-	RuntimeID string
+	// Dir holds the driver's PID, meta and log files. It belongs to the
+	// installation (a directory under server.data_dir, chosen by the
+	// composition root) so that installations on one host, and test runs,
+	// never adopt each other's services. Required.
+	Dir string
 }
 
 type processMeta struct {
@@ -28,17 +32,20 @@ type processMeta struct {
 
 type Driver struct {
 	supervisor *processinfra.ProcessSupervisor
-	pidDir     string
+	dir        string
 	mu         sync.Mutex
 	collectors map[string]func()
 }
 
-func New(cfg Config) *Driver {
+func New(cfg Config) (*Driver, error) {
+	if cfg.Dir == "" {
+		return nil, fmt.Errorf("serving process: Dir is required")
+	}
 	return &Driver{
 		supervisor: processinfra.NewProcessSupervisor(),
-		pidDir:     filepath.Join(os.TempDir(), "piper-serving-pids", cfg.RuntimeID),
+		dir:        cfg.Dir,
 		collectors: make(map[string]func()),
-	}
+	}, nil
 }
 
 func (d *Driver) Deploy(_ context.Context, req servingdriver.DeployRequest) (string, error) {
@@ -61,12 +68,7 @@ func (d *Driver) Deploy(_ context.Context, req servingdriver.DeployRequest) (str
 		return "", fmt.Errorf("write serving process meta for %q: %w", req.Name, err)
 	}
 	metaPath := d.metaFile(req.RuntimeName)
-	logFile := filepath.Join(os.TempDir(), "piper-serving", req.RuntimeName+".log")
-	if err := os.MkdirAll(filepath.Dir(logFile), 0o755); err != nil {
-		_ = os.Remove(metaPath)
-		d.stopSink(req)
-		return "", fmt.Errorf("create serving log dir for %q: %w", req.Name, err)
-	}
+	logFile := d.logFile(req.RuntimeName)
 	f, err := os.OpenFile(logFile, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if err != nil {
 		_ = os.Remove(metaPath)
@@ -109,7 +111,7 @@ func (d *Driver) Deploy(_ context.Context, req servingdriver.DeployRequest) (str
 }
 
 func (d *Driver) Recover(_ context.Context, onRecovered func(servingdriver.RecoveredHandle) func(string), onTerminal func(servingdriver.RecoveredHandle, string)) error {
-	entries, err := os.ReadDir(d.pidDir)
+	entries, err := os.ReadDir(d.dir)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
@@ -120,7 +122,7 @@ func (d *Driver) Recover(_ context.Context, onRecovered func(servingdriver.Recov
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".meta.json") {
 			continue
 		}
-		metaPath := filepath.Join(d.pidDir, entry.Name())
+		metaPath := filepath.Join(d.dir, entry.Name())
 		data, err := os.ReadFile(metaPath)
 		if err != nil {
 			_ = os.Remove(metaPath)
@@ -171,15 +173,19 @@ func (d *Driver) KillAll(_ context.Context) error {
 }
 
 func (d *Driver) pidFile(runtimeName string) string {
-	return filepath.Join(d.pidDir, runtimeName+".pid")
+	return filepath.Join(d.dir, runtimeName+".pid")
+}
+
+func (d *Driver) logFile(runtimeName string) string {
+	return filepath.Join(d.dir, runtimeName+".log")
 }
 
 func (d *Driver) metaFile(runtimeName string) string {
-	return filepath.Join(d.pidDir, runtimeName+".meta.json")
+	return filepath.Join(d.dir, runtimeName+".meta.json")
 }
 
 func (d *Driver) writeMeta(runtimeName string, meta processMeta) error {
-	if err := os.MkdirAll(d.pidDir, 0o755); err != nil {
+	if err := os.MkdirAll(d.dir, 0o755); err != nil {
 		return err
 	}
 	data, err := json.Marshal(meta)

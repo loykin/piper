@@ -42,7 +42,10 @@ type Config struct {
 	// Infrastructure selects the underlying servingdriver.Driver: "docker" or "baremetal".
 	Infrastructure string
 	Docker         servingdocker.Config
-	LogClient      logsink.PushClient
+	// ProcessDir is the baremetal process driver's directory for PID, meta
+	// and log files (servingprocess.Config.Dir). Required for "baremetal".
+	ProcessDir string
+	LogClient  logsink.PushClient
 	// EnvResolver expands credentialRef entries in spec.Options.Env. Optional.
 	EnvResolver EnvResolver
 	// HealthCheckTimeout bounds how long Deploy's background goroutine waits
@@ -92,7 +95,11 @@ func New(cfg Config) (*Driver, error) {
 		}
 		drv = d
 	case "baremetal":
-		drv = servingprocess.New(servingprocess.Config{RuntimeID: cfg.RuntimeID})
+		d, err := servingprocess.New(servingprocess.Config{Dir: cfg.ProcessDir})
+		if err != nil {
+			return nil, fmt.Errorf("localdriver: process driver: %w", err)
+		}
+		drv = d
 	default:
 		return nil, fmt.Errorf("localdriver: unsupported infrastructure %q", cfg.Infrastructure)
 	}

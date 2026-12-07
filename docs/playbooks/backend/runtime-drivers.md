@@ -23,6 +23,13 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   recovered by `directruntime.Runtime.Observe`, which `app.New` starts in a
   goroutine. This is what k8s's `Observe` does for k8s. Without it a restart
   leaves records `running` for workloads that died meanwhile.
+- Host files a driver recovers from (PID files, meta sidecars, logs) live in
+  a directory owned by the installation — under `server.data_dir` or another
+  installation-owned root such as `notebook.notebooks_root` — and the
+  composition root passes it in. Never default it to `os.TempDir()` or any
+  other host-wide path: `Recover` adopts whatever it finds, so two
+  installations (or two test runs) on one host would adopt each other's
+  workloads.
 - `docker`/`baremetal` direct execution has no external scheduler bounding
   concurrent work on the Piper host (unlike `k8s`, which is bounded by the
   Kubernetes cluster scheduler) — `runtime.docker.concurrency` /

@@ -2854,6 +2854,8 @@ export interface paths {
                             user_directory?: boolean;
                             user_management?: boolean;
                             project_member_management?: boolean;
+                            /** @description The Home serves its federation directory (/api/system/federation/…). */
+                            federation?: boolean;
                         };
                     };
                 };
@@ -3657,10 +3659,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description System admin only. Members enrolled with this Home. */
+        /** @description System admin only. The Members configured on this Home, each with its connection state. The state is the Home's runtime state (the tunnel server's, in memory): after a Home restart every remote Member is never_connected until it enrolls again; the Local Member is always connected. */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Page size. When set, the response carries `X-Total-Count`. */
+                    limit?: components["parameters"]["Limit"];
+                    /** @description Rows to skip; only applies together with `limit`. */
+                    offset?: components["parameters"]["Offset"];
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -3670,6 +3677,7 @@ export interface paths {
                 /** @description Federation members. */
                 200: {
                     headers: {
+                        "X-Total-Count": components["headers"]["TotalCount"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -5026,16 +5034,27 @@ export interface components {
             home_id?: string;
             id?: string;
             enabled?: boolean;
-            status?: string;
-            /** Format: date-time */
-            last_connected_at?: string | null;
-            /** Format: date-time */
-            last_disconnected_at?: string | null;
+            connection?: components["schemas"]["MemberConnection"];
+            /**
+             * Format: date-time
+             * @description When the current connection, or the last one when disconnected, was accepted. Null when never_connected and for the Local Member.
+             */
+            connected_at?: string | null;
+            /**
+             * Format: date-time
+             * @description When the last connection ended; set only when disconnected.
+             */
+            disconnected_at?: string | null;
             /** Format: date-time */
             created_at?: string;
             /** Format: date-time */
             updated_at?: string;
         };
+        /**
+         * @description connected: the Home can reach the Member now. disconnected: it was connected since the Home started and its connection ended. never_connected: it has not enrolled since the Home started.
+         * @enum {string}
+         */
+        MemberConnection: "connected" | "disconnected" | "never_connected";
         FederationAuditEvent: {
             id?: string;
             home_id?: string;

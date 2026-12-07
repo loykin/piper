@@ -56,17 +56,13 @@ CREATE INDEX idx_login_history_user ON login_history(user_id, attempted_at);
 CREATE INDEX idx_login_history_username ON login_history(username, attempted_at);
 
 CREATE TABLE federation_members (
-    home_id              TEXT NOT NULL,
-    id                   TEXT NOT NULL,
-    enabled              INTEGER NOT NULL DEFAULT 1,
-    status               TEXT NOT NULL DEFAULT 'offline',
-    last_connected_at    TIMESTAMP,
-    last_disconnected_at TIMESTAMP,
-    created_at           TIMESTAMP NOT NULL,
-    updated_at           TIMESTAMP NOT NULL,
+    home_id    TEXT NOT NULL,
+    id         TEXT NOT NULL,
+    enabled    INTEGER NOT NULL DEFAULT 1,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
     PRIMARY KEY (home_id, id)
 );
-CREATE INDEX idx_federation_members_status ON federation_members(home_id, enabled, status);
 
 CREATE TABLE federation_audit_events (
     id         TEXT PRIMARY KEY,

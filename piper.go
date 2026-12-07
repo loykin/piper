@@ -289,9 +289,10 @@ func (p *Piper) SyncFederationMembers(ctx context.Context, homeID string, member
 	return p.app.SyncFederationMembers(ctx, homeID, memberIDs)
 }
 
-// SetFederationMemberConnected records a Member's tunnel connection state.
-func (p *Piper) SetFederationMemberConnected(ctx context.Context, homeID, memberID string, connected bool) error {
-	return p.app.SetFederationMemberConnected(ctx, homeID, memberID, connected)
+// RecordFederationMemberConnection appends a Member's connection audit event
+// (the tunnel server's ServerConfig.OnConnectionChanged).
+func (p *Piper) RecordFederationMemberConnection(ctx context.Context, homeID, memberID string, connected bool) error {
+	return p.app.RecordFederationMemberConnection(ctx, homeID, memberID, connected)
 }
 
 // RunMemberTunnel serves p's execution plane as a federation Member over

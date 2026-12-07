@@ -4,8 +4,8 @@ const uiBase = '/ui/projects/e2e'
 
 function member(id: string) {
   return {
-    home_id: 'home-1', id, enabled: true, status: 'online',
-    last_connected_at: null, last_disconnected_at: null,
+    home_id: 'home-1', id, enabled: true, connection: 'connected',
+    connected_at: id === 'member-local' ? null : '2026-12-01T10:00:00Z', disconnected_at: null,
     created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z',
   }
 }
@@ -33,10 +33,10 @@ test('storage configuration follows the selected Member', async ({ page }) => {
   await page.goto(`${uiBase}/storage?tab=config`)
   await localSettings
   const selector = page.locator('#storage-member')
-  await expect(selector).toContainText('member-local (online)')
+  await expect(selector).toContainText('member-local (connected)')
 
   await selector.click()
-  await page.getByRole('option', { name: 'member-remote (online)' }).click()
+  await page.getByRole('option', { name: 'member-remote (connected)' }).click()
   await expect(page).toHaveURL(/member=member-remote/)
   await expect(page.getByText('remote-s3', { exact: true })).toBeVisible()
   await expect(page.getByText('in use', { exact: true })).toBeVisible()

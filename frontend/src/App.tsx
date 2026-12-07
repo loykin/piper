@@ -33,7 +33,7 @@ import {
 } from '@/components/ui/sidebar'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, DropdownMenuCheckboxItem } from '@/components/ui/dropdown-menu'
-import { BellRing, CalendarClock, History, Server, BookOpen, HardDrive, Database, GitBranch, FlaskConical, LogOut, ChevronsUpDown, Moon, Sun, ShieldCheck, ChevronRight, KeyRound, UserRoundCog, UsersRound, ListChecks, Plug, Activity } from 'lucide-react'
+import { BellRing, CalendarClock, History, Server, BookOpen, HardDrive, Database, GitBranch, FlaskConical, LogOut, ChevronsUpDown, Moon, Sun, ShieldCheck, ChevronRight, KeyRound, UserRoundCog, UsersRound, Network, ListChecks, Plug, Activity } from 'lucide-react'
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/components/ui/collapsible'
 import { ProjectSelector } from '@/features/projects/components/ProjectSelector'
 import { ProjectProvider, useProjectContext } from '@/features/projects/context'
@@ -67,6 +67,7 @@ const AlertRuleCreatePage    = lazyRouteComponent(() => import('@/pages/alerting
 const StoragePage            = lazyRouteComponent(() => import('@/pages/system/StoragePage'))
 const StatsBackendPage       = lazyRouteComponent(() => import('@/pages/system/StatsBackendPage'))
 const UsersPage              = lazyRouteComponent(() => import('@/pages/system/UsersPage'))
+const FederationMembersPage  = lazyRouteComponent(() => import('@/pages/system/FederationMembersPage'))
 const UserCreatePage         = lazyRouteComponent(() => import('@/pages/system/UserCreatePage'))
 const MembersPage            = lazyRouteComponent(() => import('@/pages/projects/MembersPage'))
 const MemberCreatePage       = lazyRouteComponent(() => import('@/pages/projects/MemberCreatePage'))
@@ -92,7 +93,7 @@ type NavItem = {
   /** System-level route — enabled even without a selected project. */
   system?: boolean
   /** Server capability the page's API needs; hidden when the server lacks it. */
-  capability?: 'user_directory' | 'project_member_management'
+  capability?: 'user_directory' | 'project_member_management' | 'federation'
   /** Nested sub-items rendered with SidebarMenuSub. */
   children?: NavSubItem[]
 }
@@ -135,6 +136,7 @@ function navItems(projectId: string): { label: string; items: NavItem[] }[] {
         { id: 'alert-rules', label: 'Alert Rules', icon: BellRing, to: `${base}/alert-rules` },
         { id: 'members', label: 'Members', icon: UsersRound, to: `${base}/members`, capability: 'project_member_management' },
         { id: 'users', label: 'Users', icon: UserRoundCog, to: `/users`, system: true, capability: 'user_directory' },
+        { id: 'federation-members', label: 'Federation Members', icon: Network, to: `/federation/members`, system: true, capability: 'federation' },
       ],
     },
   ]
@@ -195,6 +197,8 @@ function AppSidebar() {
               <SidebarMenu>
                 {group.items.map((item) => {
                   if (item.id === 'users' && !user?.system_admin) return null
+                  // System admins only; a trusted (no-auth) server has no accounts, so everyone is one.
+                  if (item.id === 'federation-members' && capabilities?.authentication && !user?.system_admin) return null
                   if (item.children) {
                     const anyChildActive = item.children.some(c =>
                       location.pathname === c.to ||
@@ -585,6 +589,7 @@ const routeTree = rootRoute.addChildren([
     projectRoute.addChildren(projectRoutes),
     createRoute({ getParentRoute: () => appLayoutRoute, path: 'users', component: UsersPage }),
     createRoute({ getParentRoute: () => appLayoutRoute, path: 'users/new', component: UserCreatePage }),
+    createRoute({ getParentRoute: () => appLayoutRoute, path: 'federation/members', component: FederationMembersPage }),
     ...legacyProjectRoutes,
     createRoute({ getParentRoute: () => appLayoutRoute, path: '$', component: AppNotFoundFallback }),
   ]),

@@ -13,6 +13,8 @@ export interface AuthCapabilities {
   user_directory: boolean
   user_management: boolean
   project_member_management: boolean
+  /** The Home serves its federation directory (/api/system/federation/…). */
+  federation: boolean
 }
 
 export interface LoginRequest {

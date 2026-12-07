@@ -67,7 +67,7 @@ func TestE2E_ControlPlaneOnlyHomeWithMember(t *testing.T) {
 		HomeID: homeID,
 		Tokens: map[string]string{memberID: token},
 		OnConnectionChanged: func(ctx context.Context, homeID, memberID string, connected bool) error {
-			return home.SetFederationMemberConnected(ctx, homeID, memberID, connected)
+			return home.RecordFederationMemberConnection(ctx, homeID, memberID, connected)
 		},
 	})
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
@@ -88,27 +88,13 @@ func TestE2E_ControlPlaneOnlyHomeWithMember(t *testing.T) {
 	serveErr := make(chan error, 1)
 	go func() {
 		serveErr <- home.Serve(ctx, ServeOption{
-			HomeID:       homeID,
-			RemoteMember: tunnel.Client,
-			ProjectOwner: controlplane.DefaultOwner(false, map[string]bool{memberID: true}),
+			HomeID:        homeID,
+			RemoteMembers: tunnel,
+			ProjectOwner:  controlplane.DefaultOwner(false, map[string]bool{memberID: true}),
 		})
 	}()
 	base := "http://" + controlAddr
 	waitListening(t, base+"/health", serveErr)
-
-	go func() {
-		_ = member.RunMemberTunnel(ctx, membertunnel.Config{HomeURL: "https://" + lis.Addr().String(), HomeID: homeID, MemberID: memberID, Token: token})
-	}()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if _, ok := tunnel.Client(memberID); ok {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("Member never enrolled")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
 
 	do := func(method, path, body string) (int, string) {
 		t.Helper()
@@ -127,6 +113,48 @@ func TestE2E_ControlPlaneOnlyHomeWithMember(t *testing.T) {
 		out, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(out)
 	}
+	// connection reads the Member's connection state from the members API.
+	connection := func() string {
+		t.Helper()
+		code, body := do(http.MethodGet, "/api/system/federation/members", "")
+		var members []struct {
+			ID             string     `json:"id"`
+			Connection     string     `json:"connection"`
+			ConnectedAt    *time.Time `json:"connected_at"`
+			DisconnectedAt *time.Time `json:"disconnected_at"`
+		}
+		if err := json.Unmarshal([]byte(body), &members); code != http.StatusOK || err != nil || len(members) != 1 || members[0].ID != memberID {
+			t.Fatalf("GET members = %d: %s (%v)", code, body, err)
+		}
+		m := members[0]
+		switch {
+		case m.Connection == "connected" && m.ConnectedAt != nil && m.DisconnectedAt == nil,
+			m.Connection == "disconnected" && m.ConnectedAt != nil && m.DisconnectedAt != nil,
+			m.Connection == "never_connected" && m.ConnectedAt == nil && m.DisconnectedAt == nil:
+			return m.Connection
+		}
+		t.Fatalf("inconsistent connection state: %s", body)
+		return ""
+	}
+	if got := connection(); got != "never_connected" {
+		t.Fatalf("before enrollment the Member is %q, want never_connected", got)
+	}
+
+	memberCtx, stopMember := context.WithCancel(ctx)
+	defer stopMember()
+	go func() {
+		_ = member.RunMemberTunnel(memberCtx, membertunnel.Config{HomeURL: "https://" + lis.Addr().String(), HomeID: homeID, MemberID: memberID, Token: token})
+	}()
+	waitConnection := func(want string) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			if connection() == want {
+				return
+			}
+		}
+		t.Fatalf("the Member never became %s", want)
+	}
+	waitConnection("connected")
 
 	// The directory starts empty: no default project without a Local Member.
 	if code, body := do(http.MethodGet, "/api/projects", ""); code != http.StatusOK || strings.TrimSpace(body) != "[]" {
@@ -177,5 +205,12 @@ func TestE2E_ControlPlaneOnlyHomeWithMember(t *testing.T) {
 	}
 	if code, body := do(http.MethodGet, "/api/system/federation/members/member-local/settings", ""); code != http.StatusNotFound {
 		t.Fatalf("member-local settings on a Home without one = %d: %s, want 404", code, body)
+	}
+
+	// A stopped Member is disconnected, and its system routes answer 503.
+	stopMember()
+	waitConnection("disconnected")
+	if code, body := do(http.MethodGet, "/api/system/federation/members/"+memberID+"/settings", ""); code != http.StatusServiceUnavailable {
+		t.Fatalf("settings of a disconnected Member = %d: %s, want 503", code, body)
 	}
 }

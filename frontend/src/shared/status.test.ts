@@ -5,8 +5,8 @@ import { KNOWN_STATUSES, statusTone } from './status'
 // A status missing from STATUS_TONE silently renders neutral grey — a failed
 // execution ("timed_out") looked like an idle one.
 const BACKEND_STATUSES = [
-  'awaiting_approval', 'bound', 'busy', 'canceled', 'cancelled', 'cancelling', 'closed', 'conflicted', 'dead',
-  'degraded', 'delivered', 'delivering', 'disabled', 'done', 'failed', 'idle', 'offline', 'online', 'pending',
+  'awaiting_approval', 'bound', 'busy', 'canceled', 'cancelled', 'cancelling', 'closed', 'conflicted', 'connected', 'dead',
+  'degraded', 'delivered', 'delivering', 'disabled', 'disconnected', 'done', 'failed', 'idle', 'never_connected', 'pending',
   'provisioning', 'queued', 'ready', 'recovering', 'released', 'restarting', 'retrying', 'running', 'scheduled',
   'skipped', 'starting', 'stopped', 'stopping', 'succeeded', 'success', 'synced', 'syncing', 'timed_out', 'healthy',
   'unavailable',

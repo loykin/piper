@@ -20,7 +20,7 @@ export type Tone =
   | 'accent'
 
 // Every status string the backend sends (runs, steps, notebooks, services,
-// executions, volumes, integrations, kernels, federation members). An
+// executions, volumes, integrations, kernels, Member connections). An
 // unlisted status renders neutral grey, so `status.test.ts` fails when one
 // the UI shows is missing here.
 const STATUS_TONE: Record<string, Tone> = {
@@ -31,7 +31,7 @@ const STATUS_TONE: Record<string, Tone> = {
   ready: 'success',
   healthy: 'success',
   enabled: 'success',
-  online: 'success',
+  connected: 'success',
   synced: 'success',
   delivered: 'success',
   // in progress
@@ -46,7 +46,7 @@ const STATUS_TONE: Record<string, Tone> = {
   conflicted: 'danger',
   dead: 'danger',
   unhealthy: 'danger',
-  offline: 'danger',
+  disconnected: 'danger',
   unavailable: 'danger',
   // needs attention
   skipped: 'warning',
@@ -66,6 +66,7 @@ const STATUS_TONE: Record<string, Tone> = {
   disabled: 'neutral',
   idle: 'neutral',
   closed: 'neutral',
+  never_connected: 'neutral',
   scheduled: 'scheduled',
   provisioning: 'scheduled',
   starting: 'starting',

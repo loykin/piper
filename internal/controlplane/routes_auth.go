@@ -10,7 +10,10 @@ import (
 	"github.com/loykin/piper/internal/security"
 )
 
-func (p *App) registerAuthRoutes(r *gin.Engine, userAPI *gin.RouterGroup) {
+// registerAuthRoutes registers /api/capabilities and the optional
+// access-control routes. federation reports whether the Home serves its
+// federation directory routes.
+func (p *App) registerAuthRoutes(r *gin.Engine, userAPI *gin.RouterGroup, federation bool) {
 	loginMode := ""
 	loginURL := ""
 	if routes := p.cfg.Auth.LoginRoutes; routes != nil {
@@ -26,6 +29,7 @@ func (p *App) registerAuthRoutes(r *gin.Engine, userAPI *gin.RouterGroup) {
 			"user_directory":            p.cfg.Auth.UserDirectory != nil,
 			"user_management":           p.cfg.Auth.UserManager != nil,
 			"project_member_management": p.cfg.Auth.ProjectMemberManager != nil,
+			"federation":                federation,
 		})
 	})
 	if routes := p.cfg.Auth.LoginRoutes; routes != nil {

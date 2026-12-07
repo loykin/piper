@@ -102,7 +102,7 @@ func (h *tunnelHome) homeRouter(t *testing.T, home *App) *gin.Engine {
 	if err := control.control.SyncFederationMembers(context.Background(), testHomeID, members); err != nil {
 		t.Fatal(err)
 	}
-	return control.router(nil, controlplane.Routing{HomeID: testHomeID, Remote: h.server.Client, Owner: acceptRequestedOwner}).(*gin.Engine)
+	return control.router(nil, controlplane.Routing{HomeID: testHomeID, Remote: h.server, Owner: acceptRequestedOwner}).(*gin.Engine)
 }
 
 // acceptRequestedOwner is the Home's owner resolver for these tests: the

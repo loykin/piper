@@ -46,11 +46,12 @@ type ServeOption struct {
 	// Addr overrides Config.Server.Addr when non-empty.
 	Addr string
 
-	// RemoteMember returns the transport of a connected remote Member (the
-	// Home's tunnel server, membertunnel.Server.Client). Nil means the Home
-	// has no remote Members. The Local Member, when this process has one, is
-	// always reached through the in-process transport.
-	RemoteMember func(memberID string) (membertunnel.Transport, bool)
+	// RemoteMembers is how the Home reaches its remote Members and learns
+	// their connection state: the Home's tunnel server
+	// (membertunnel.Server). Nil means the Home has no remote Members. The
+	// Local Member, when this process has one, is always reached through the
+	// in-process transport.
+	RemoteMembers membertunnel.Remotes
 
 	// ProjectOwner validates the Owner Member selected when creating a
 	// project. Nil means controlplane.DefaultOwner with no remote Members:
@@ -140,9 +141,9 @@ func (a *App) Execution() (*execplane.App, error) {
 
 // routing is how the control plane reaches each project's owner: the Local
 // Member over the in-process transport, built for the Home id delegations
-// are bound to, and the remote Members over opt.RemoteMember.
+// are bound to, and the remote Members over opt.RemoteMembers.
 func (a *App) routing(opt ServeOption) controlplane.Routing {
-	routing := controlplane.Routing{HomeID: opt.HomeID, Remote: opt.RemoteMember, Owner: opt.ProjectOwner}
+	routing := controlplane.Routing{HomeID: opt.HomeID, Remote: opt.RemoteMembers, Owner: opt.ProjectOwner}
 	if a.exec != nil {
 		homeID := opt.HomeID
 		if homeID == "" {
@@ -227,12 +228,12 @@ func (a *App) SyncFederationMembers(ctx context.Context, homeID string, memberID
 	return a.control.SyncFederationMembers(ctx, homeID, memberIDs)
 }
 
-// SetFederationMemberConnected records a Member's tunnel connection state.
-func (a *App) SetFederationMemberConnected(ctx context.Context, homeID, memberID string, connected bool) error {
+// RecordFederationMemberConnection appends a Member's connection audit event.
+func (a *App) RecordFederationMemberConnection(ctx context.Context, homeID, memberID string, connected bool) error {
 	if a.control == nil {
 		return ErrNoControlPlane
 	}
-	return a.control.SetFederationMemberConnected(ctx, homeID, memberID, connected)
+	return a.control.RecordFederationMemberConnection(ctx, homeID, memberID, connected)
 }
 
 // HasLocalMember reports whether this Home runs a Local Member.

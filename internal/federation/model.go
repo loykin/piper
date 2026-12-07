@@ -2,24 +2,29 @@
 // data must not be stored through these interfaces.
 package federation
 
-import "time"
+import (
+	"time"
 
-type MemberStatus string
-
-const (
-	MemberOffline MemberStatus = "offline"
-	MemberOnline  MemberStatus = "online"
+	"github.com/loykin/piper/internal/membertunnel"
 )
 
+// Member is a configured Member of a Home's directory. Its connection state
+// is not stored here: the tunnel server owns it in memory
+// (membertunnel.Connection), and the members API joins the two
+// (MemberStatus).
 type Member struct {
-	HomeID             string       `json:"home_id"              db:"home_id"`
-	ID                 string       `json:"id"                   db:"id"`
-	Enabled            bool         `json:"enabled"              db:"enabled"`
-	Status             MemberStatus `json:"status"               db:"status"`
-	LastConnectedAt    *time.Time   `json:"last_connected_at"    db:"last_connected_at"`
-	LastDisconnectedAt *time.Time   `json:"last_disconnected_at" db:"last_disconnected_at"`
-	CreatedAt          time.Time    `json:"created_at"           db:"created_at"`
-	UpdatedAt          time.Time    `json:"updated_at"           db:"updated_at"`
+	HomeID    string    `json:"home_id"    db:"home_id"`
+	ID        string    `json:"id"         db:"id"`
+	Enabled   bool      `json:"enabled"    db:"enabled"`
+	CreatedAt time.Time `json:"created_at" db:"created_at"`
+	UpdatedAt time.Time `json:"updated_at" db:"updated_at"`
+}
+
+// MemberStatus is one entry of GET /api/system/federation/members: the
+// directory entry and the Member's connection state.
+type MemberStatus struct {
+	*Member
+	membertunnel.Connection
 }
 
 type AuditEvent struct {

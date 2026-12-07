@@ -29,7 +29,7 @@ func (s *Service) CreateProject(ctx context.Context, homeID string, value *proje
 
 // SyncMembers reconciles Home's non-secret Member directory with the
 // configured enrollment identities. Previously configured Members remain as
-// disabled history records; all connections start offline after restart.
+// disabled history records.
 func (s *Service) SyncMembers(ctx context.Context, homeID string, memberIDs []string) error {
 	if s.repo == nil {
 		return fmt.Errorf("federation repository is unavailable")
@@ -37,11 +37,10 @@ func (s *Service) SyncMembers(ctx context.Context, homeID string, memberIDs []st
 	return s.repo.SyncConfiguredMembers(ctx, homeID, memberIDs, time.Now().UTC())
 }
 
-// SetMemberConnected atomically updates the Member directory and appends its
-// connection audit event.
-func (s *Service) SetMemberConnected(ctx context.Context, homeID, memberID string, connected bool) error {
+// RecordMemberConnection appends a Member's connection audit event.
+func (s *Service) RecordMemberConnection(ctx context.Context, homeID, memberID string, connected bool) error {
 	if s.repo == nil {
 		return fmt.Errorf("federation repository is unavailable")
 	}
-	return s.repo.SetMemberConnected(ctx, homeID, memberID, connected, time.Now().UTC())
+	return s.repo.RecordMemberConnection(ctx, homeID, memberID, connected, time.Now().UTC())
 }

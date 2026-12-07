@@ -266,15 +266,28 @@ func (s *streamStub) ServeProjectHTTP(_ context.Context, auth memberclient.AuthC
 	return nil
 }
 
+// remoteFunc is a membertunnel.Remotes over a transport lookup: a Member
+// it returns is connected, any other never_connected.
+type remoteFunc func(memberID string) (membertunnel.Transport, bool)
+
+func (f remoteFunc) Client(memberID string) (membertunnel.Transport, bool) { return f(memberID) }
+
+func (f remoteFunc) Connection(memberID string) membertunnel.Connection {
+	if _, ok := f(memberID); ok {
+		return membertunnel.Connection{State: membertunnel.ConnectionConnected}
+	}
+	return membertunnel.Connection{State: membertunnel.ConnectionNeverConnected}
+}
+
 func stubRemoteHome(t *testing.T, stub *streamStub) http.Handler {
 	t.Helper()
 	home := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	if err := homeOf(home).directory.Create(context.Background(), &project.Project{ID: "project-1", Name: "Remote", OwnerMemberID: "member-1"}); err != nil {
 		t.Fatal(err)
 	}
-	return homeOf(home).router(nil, controlplane.Routing{HomeID: testHomeID, Remote: func(memberID string) (membertunnel.Transport, bool) {
+	return homeOf(home).router(nil, controlplane.Routing{HomeID: testHomeID, Remote: remoteFunc(func(memberID string) (membertunnel.Transport, bool) {
 		return stub, memberID == "member-1"
-	}})
+	})})
 }
 
 // TestHomeRelaysEveryProjectRequestOverTheStream: the JSON API, uploads,
@@ -363,7 +376,7 @@ func TestHomeChecksTheMCPEdge(t *testing.T) {
 	if err := home.directory.Create(context.Background(), &project.Project{ID: "project-1", Name: "Remote", OwnerMemberID: "member-1"}); err != nil {
 		t.Fatal(err)
 	}
-	router := home.router(nil, controlplane.Routing{HomeID: testHomeID, Remote: func(string) (membertunnel.Transport, bool) { return stub, true }})
+	router := home.router(nil, controlplane.Routing{HomeID: testHomeID, Remote: remoteFunc(func(string) (membertunnel.Transport, bool) { return stub, true })})
 	for _, tc := range []struct {
 		name, origin, host string
 		relayed            bool

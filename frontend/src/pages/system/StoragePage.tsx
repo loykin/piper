@@ -4,6 +4,7 @@ import { DataBodyTemplate, FormField, PageTopBar } from '@loykin/designkit'
 import { SidePanelProvider } from '@loykin/side-panel'
 import { useSystemCredentials } from '@/features/credentials/hooks'
 import { useMemberChoices } from '@/features/federation/hooks'
+import { memberUnavailableReason } from '@/features/federation/members'
 import { MemberSelect } from '@/features/federation/components/MemberSelect'
 import { useStorageSettings } from '@/features/storage/hooks'
 import { BACKEND_CREDENTIAL_KIND, parseStorageURL } from '@/features/storage/backendUrl'
@@ -30,8 +31,12 @@ function StoragePageInner() {
   const activeTab = searchParams.get('tab') ?? DEFAULT_TAB
   const memberChoices = useMemberChoices()
   const memberId = searchParams.get('member') || memberChoices.defaultMemberId
+  // A Member that is not connected answers every call with 503, so its
+  // settings are not read until it connects (the directory is polled).
+  const memberUnavailable = memberChoices.blockedReason || memberUnavailableReason(memberChoices, memberId)
+  const readMemberId = memberChoices.isLoading || memberUnavailable ? '' : memberId
 
-  const settingsQuery = useStorageSettings(memberId)
+  const settingsQuery = useStorageSettings(readMemberId)
   const storage = settingsQuery.data ?? null
 
   function handleTabChange(next: string) {
@@ -45,7 +50,7 @@ function StoragePageInner() {
   const backend = parseStorageURL(storage?.config.url ?? '').backend
   const credentialRef = storage?.config.credentialRef ?? ''
 
-  const systemCredentialsQuery = useSystemCredentials(memberId)
+  const systemCredentialsQuery = useSystemCredentials(readMemberId)
   const systemCredentials = systemCredentialsQuery.data ?? []
   const activeCredentialKind = BACKEND_CREDENTIAL_KIND[backend]
   // Keep storage.credentialRef's current credential listed even if it has
@@ -72,21 +77,22 @@ function StoragePageInner() {
           <FormField
             label="Member"
             htmlFor="storage-member"
+            error={memberUnavailable || undefined}
             helperText={memberChoices.directoryUnavailable ? 'Federation directory is unavailable; showing the Local Member.' : undefined}
           >
             <MemberSelect id="storage-member" choices={memberChoices} value={memberId} onValueChange={handleMemberChange} />
           </FormField>
         </DataBodyTemplate.Group>
 
-        <ArtifactStoreConfigSection
+        {readMemberId && <ArtifactStoreConfigSection
           memberId={memberId}
           storage={storage}
-          isLoading={!!memberId && settingsQuery.isPending}
+          isLoading={settingsQuery.isPending}
           loadError={settingsQuery.error}
           onRetry={() => void settingsQuery.refetch()}
-        />
+        />}
 
-        {activeCredentialKind && (
+        {readMemberId && activeCredentialKind && (
           <StorageCredentialsSection
             memberId={memberId}
             backend={backend}

@@ -6,9 +6,10 @@ import {
   Input,
   PageTopBar,
 } from '@loykin/designkit'
-import { Controller, useForm } from 'react-hook-form'
+import { Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import { useMemberChoices } from '@/features/federation/hooks'
+import { memberUnavailableReason } from '@/features/federation/members'
 import { MemberSelect } from '@/features/federation/components/MemberSelect'
 import { useCreateProject } from '@/features/projects/hooks'
 import { useNavigate } from '@/lib/router'
@@ -42,12 +43,15 @@ export default function ProjectCreatePage() {
     defaultValues: { id: '', name: '', description: '', ownerMemberID: '' },
   })
 
-  // The Local Member when this Home runs one; a Home without one has only
-  // remote Members, and the first is preselected.
+  // The Local Member when this Home runs one, otherwise the first connected
+  // Member is preselected. Only a connected Member can own a new project:
+  // the create calls the owner, which answers 503 when it is not connected.
   const { defaultMemberId } = memberChoices
   useEffect(() => {
     if (defaultMemberId) setValue('ownerMemberID', defaultMemberId)
   }, [defaultMemberId, setValue])
+  const ownerMemberID = useWatch({ control, name: 'ownerMemberID' })
+  const ownerUnavailable = memberChoices.blockedReason || memberUnavailableReason(memberChoices, ownerMemberID)
 
   async function submit(values: ProjectValues) {
     setSubmitError('')
@@ -88,7 +92,7 @@ export default function ProjectCreatePage() {
           <FormField
             label="Owner Member"
             htmlFor="project-owner-member"
-            error={errors.ownerMemberID?.message}
+            error={errors.ownerMemberID?.message || ownerUnavailable || undefined}
             helperText={memberChoices.directoryUnavailable ? 'Federation directory is unavailable; Local Member will be used.' : undefined}
           >
             <Controller
@@ -109,6 +113,7 @@ export default function ProjectCreatePage() {
             verb="Create"
             noun="Project"
             pending={createProject.isPending}
+            disabled={!!ownerUnavailable}
             error={submitError}
             onCancel={() => void navigate(-1)}
           />

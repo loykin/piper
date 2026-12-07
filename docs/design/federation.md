@@ -52,7 +52,7 @@ keys and a Member the control-plane keys (`ExecutionPlaneKeys`,
 
 | Owned by the Home | Owned by the Member that owns the project |
 |---|---|
-| Control database (`server.db.control`): users, sessions, login history; project directory (`project_directory`, incl. `owner_member_id`), membership and roles (`project_members` → `project_directory`); federation tables `federation_members`, `federation_audit_events` | Execution database (`server.db.execution`): its own `projects` rows (`id`, `created_at`); runs, steps, schedules, templates and snapshots, notebooks, services, viewers, alert rules, project credentials, MLflow links, logs and metrics, artifacts in its own store; `project_mutations` (idempotency records for relayed writes); its system settings, storage settings and system credentials (the reserved `system` project), managed from the Home through the Member-scoped system routes |
+| Control database (`server.db.control`): users, sessions, login history; project directory (`project_directory`, incl. `owner_member_id`), membership and roles (`project_members` → `project_directory`); federation tables `federation_members` (the configured Members), `federation_audit_events`; each Member's [connection state](#connection-state), in memory only | Execution database (`server.db.execution`): its own `projects` rows (`id`, `created_at`); runs, steps, schedules, templates and snapshots, notebooks, services, viewers, alert rules, project credentials, MLflow links, logs and metrics, artifacts in its own store; `project_mutations` (idempotency records for relayed writes); its system settings, storage settings and system credentials (the reserved `system` project), managed from the Home through the Member-scoped system routes |
 
 A Member executes a project's workloads on its own runtime against its own
 database and store. The Home never reads a Member's repositories; it calls
@@ -329,7 +329,7 @@ project HTTP stream; there is no typed run call.
 | Every project API path: runs (submit, sweep, cancel, rerun, retry, logs and their SSE stream, metrics, artifact list and download), schedules, project credentials, alerting, serving, notebooks, notebook executions, MCP, viewers, MLflow, templates, uploads (`/uploads…`), project events (`/events`, SSE), notebook / serving / viewer browser proxies | Project HTTP stream, `relayProject` → `ServeProjectHTTP` ([contract-member-project-relay](../architecture/components.md#contract-member-project-relay)); bodies, `Range`, downloads and SSE pass through unbuffered | The Home bounds a body only by the 4 GiB blob ceiling; the owner's router applies each route's limit (JSON 1 MiB, upload 4 GiB); 32 KiB data frames | Not retried by the Home; a broken stream fails the request. Non-GET requests get an `Idempotency-Key` (the caller's, or one the Home adds); the Member project router records it in `project_mutations` for its JSON API routes (`projectclient.RecordMutations`). Same key with a different request → 409; same key in progress → 409; completed → the stored response. A client that sees a 503 retries with the same key. Uploads (write-once by name, 409 on a repeat), events and proxies are not recorded |
 | Project create (`POST /api/projects`) | Typed RPC `CreateProject` to the owner, then the Home writes its directory entry | — | Not retried; an unreachable Member → 503 and nothing is written. The call is idempotent, so a repeated create adopts the Member's row |
 | Project delete (`DELETE /api/projects/:id`) | Typed RPC `DeleteProject` to the owner ([contract-member-rpc](../architecture/components.md#contract-member-rpc)), then the Home deletes its directory row | — | Not retried; an unreachable Member → 503 and the delete aborts, so it can be repeated |
-| Member system routes: `/api/system/federation/members/{m}/settings`, `…/storage/settings`, `…/storage/settings/test`, `…/credentials…` (system admins only) | Project HTTP stream to Member `m`'s system router (`/system/…`) with a system delegation (empty project id, role admin); the Member serves its system router only to such a delegation | As above | Not retried; a Member the Home does not know → 404, a known one that is not connected → 503 |
+| Member system routes: `/api/system/federation/members/{m}/settings`, `…/storage/settings`, `…/storage/settings/test`, `…/credentials…` (system admins only) | Project HTTP stream to Member `m`'s system router (`/system/…`) with a system delegation (empty project id, role admin); the Member serves its system router only to such a delegation | As above | Not retried; a Member the Home does not know → 404, a known one that is not connected → 503 (the UI does not offer it; [connection state](#connection-state)) |
 | Home only: project list/get, membership, auth and users, `/api/system/*` (`users`, `federation/members`, `federation/audit-events`) | not relayed | — | — |
 | Workload routes `/store`, `/metrics`, `/health` (`App.WorkloadHandler`) | Not relayed: every execution plane serves its own on its workload listener (`runtime.workload_addr`, `server.tls`), the Home process's Local Member and a remote Member alike. The Home's control listener (`server.http_addr`) has no `/store`; it serves its own `/health` and a process-only `/metrics` | `/store` body ≤ 4 GiB | None |
 
@@ -339,6 +339,37 @@ reaches it only through `relayProject`. A new project route therefore
 cannot be served by the Home; a path the owner does not serve answers 404
 there. An unreachable Member answers 503
 (`memberclient.ErrMemberUnavailable`); other relay failures answer 502.
+
+### Connection state
+
+`GET /api/system/federation/members` answers each configured Member with
+its connection state: `connection` (`connected`, `disconnected`,
+`never_connected`), `connected_at` (when the current connection, or the
+last one, was accepted) and `disconnected_at` (when the last connection
+ended; set only while `disconnected`).
+
+- **Owner**: the Home's tunnel server (`membertunnel.Server.Connection`),
+  which registers a connection when it accepts an enrollment and records
+  its end when the stream closes (a Member that exits, or one keepalive
+  drops). The control plane reads it through its routing
+  (`controlplane.Routing.Remote`, a `membertunnel.Remotes`) and joins it
+  with the directory in the members handler.
+- **In memory, not stored.** `federation_members` keeps only the
+  configured Members; `federation_audit_events` keeps the
+  `member.connected` / `member.disconnected` history. After a Home restart
+  every remote Member is `never_connected` until it enrolls again, which
+  is the truth: the Home has not reached it since it started.
+- **Local Member**: always `connected` (it runs in the Home's process; no
+  `connected_at`). A Home without a tunnel listener reports every remote
+  Member `never_connected`.
+- **UI**: the Federation Members page shows the state, polled every 10 s.
+  The Member picker (`MemberSelect`: project create, Storage
+  configuration with its system credentials) lists a Member that is not
+  connected but disables it, defaults to the Local Member when connected,
+  otherwise the first connected Member, and blocks the form when none is
+  connected. A page asked for a Member that is not connected
+  (`?member=`) says so and does not call it. A Member can still drop
+  between a poll and a call; that call answers 503 as above.
 
 ### Workloads on a Member
 
@@ -427,8 +458,10 @@ Closed in step 5: G4, a Member serving no HTTP and so no `/store`,
 
 ## State: new or changed owners
 
-No new state. Owners as listed in [Ownership](#ownership-home-vs-member)
-and [components.md#federation](../architecture/components.md#federation).
+No new stored state. Owners as listed in [Ownership](#ownership-home-vs-member)
+and [components.md#federation](../architecture/components.md#federation);
+each Member's connection state is runtime state of the tunnel server
+([connection state](#connection-state)).
 `projects` has several writers today (the project handler, the federation
 service, and the Member's auto-create); see
 [shared writers](../architecture/components.md#shared-writers-known).
@@ -489,7 +522,17 @@ are gone, and that an unreachable owner answers 503 on create and delete.
 The Member-scoped system routes are tested over both transports
 (`internal/execplane/system_routes_test.go`), and a control-plane-only
 Home with one remote Member end to end
-(`TestE2E_ControlPlaneOnlyHomeWithMember`, `internal/app`, tag `e2e`).
+(`TestE2E_ControlPlaneOnlyHomeWithMember`, `internal/app`, tag `e2e`,
+which also follows the members API from `never_connected` through
+`connected` to `disconnected` and a 503 once the Member stops).
+Connection state: the tunnel server's transitions
+(`internal/membertunnel/connection_test.go`), the members handler's join
+and paging (`internal/federation/handler_test.go`), the Local, an enrolled
+and an idle remote Member through the Home router
+(`TestFederationMembersReportConnectionState`,
+`internal/execplane/system_routes_test.go`), the picker's choices
+(`frontend/src/features/federation/members.test.ts`) and the badge and
+disabled options in the browser (`frontend/e2e/federation-members.spec.ts`).
 
 Not covered today: the member binary, docker/k8s Members, real storage,
 notebooks / serving / MCP over the tunnel, cross-project requests through the Home. The boundary e2e in overview §8 step 10 adds a Home+Member

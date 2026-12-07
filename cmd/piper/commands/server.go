@@ -95,7 +95,7 @@ func runHomeMode(root cliconfig.RootConfig, p *piper.Piper) error {
 		HomeID: root.Home.ID,
 		Tokens: root.Home.Members,
 		OnConnectionChanged: func(ctx context.Context, homeID, memberID string, connected bool) error {
-			return p.SetFederationMemberConnected(ctx, homeID, memberID, connected)
+			return p.RecordFederationMemberConnection(ctx, homeID, memberID, connected)
 		},
 	})
 	for _, warning := range enrollmentTokenWarnings(root) {
@@ -110,7 +110,7 @@ func runHomeMode(root cliconfig.RootConfig, p *piper.Piper) error {
 
 	// The Local Member is reached through the in-process transport; the
 	// tunnel adds the remote Members. One routing rule covers both.
-	opt.RemoteMember = tunnelServer.Client
+	opt.RemoteMembers = tunnelServer
 	opt.ProjectOwner = piper.DefaultProjectOwner(hasLocal, remote)
 
 	errCh := make(chan error, 2)

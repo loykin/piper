@@ -1168,6 +1168,9 @@ paths:
                   user_directory: { type: boolean }
                   user_management: { type: boolean }
                   project_member_management: { type: boolean }
+                  federation:
+                    type: boolean
+                    description: The Home serves its federation directory (/api/system/federation/…).
   /api/auth/bootstrap-status:
     get:
       security: []
@@ -1435,10 +1438,20 @@ paths:
               schema: { $ref: "#/components/schemas/TestCredentialResult" }
   /api/system/federation/members:
     get:
-      description: System admin only. Members enrolled with this Home.
+      description: >-
+        System admin only. The Members configured on this Home, each with its
+        connection state. The state is the Home's runtime state (the tunnel
+        server's, in memory): after a Home restart every remote Member is
+        never_connected until it enrolls again; the Local Member is always
+        connected.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
       responses:
         "200":
           description: Federation members.
+          headers:
+            X-Total-Count: { $ref: "#/components/headers/TotalCount" }
           content:
             application/json:
               schema:
@@ -2124,11 +2137,24 @@ components:
         home_id: { type: string }
         id: { type: string }
         enabled: { type: boolean }
-        status: { type: string }
-        last_connected_at: { type: [string, "null"], format: date-time }
-        last_disconnected_at: { type: [string, "null"], format: date-time }
+        connection: { $ref: "#/components/schemas/MemberConnection" }
+        connected_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the current connection, or the last one when disconnected, was accepted. Null when never_connected and for the Local Member.
+        disconnected_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the last connection ended; set only when disconnected.
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    MemberConnection:
+      type: string
+      enum: [connected, disconnected, never_connected]
+      description: >-
+        connected: the Home can reach the Member now. disconnected: it was
+        connected since the Home started and its connection ended.
+        never_connected: it has not enrolled since the Home started.
     FederationAuditEvent:
       type: object
       properties:

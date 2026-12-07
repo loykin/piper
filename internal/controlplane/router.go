@@ -50,13 +50,27 @@ type Routing struct {
 	// HomeID; nil means this Home has no Local Member (control-plane-only
 	// Home, docs/design/control-execution-split.md §4).
 	Local membertunnel.Transport
-	// Remote returns a connected remote Member's transport; nil when the
+	// Remote is the Home's remote Members: each connected one's transport
+	// and each one's connection state (the tunnel server); nil when the
 	// Home has none.
-	Remote func(memberID string) (membertunnel.Transport, bool)
+	Remote membertunnel.Remotes
 	// Owner validates the owner chosen at project create. Nil means the
 	// Local Member: an empty owner_member_id or member-local resolves to it,
 	// and without a Local Member an empty owner_member_id answers 400.
 	Owner project.OwnerResolver
+}
+
+// connection is memberID's connection state: the Local Member is connected
+// whenever this Home runs one; a remote Member's state is the tunnel
+// server's, and without one every remote Member is never_connected.
+func (r Routing) connection(memberID string) membertunnel.Connection {
+	if memberID == project.LocalMemberID && r.Local != nil {
+		return membertunnel.LocalConnection()
+	}
+	if memberID != project.LocalMemberID && r.Remote != nil {
+		return r.Remote.Connection(memberID)
+	}
+	return membertunnel.Connection{State: membertunnel.ConnectionNeverConnected}
 }
 
 // errNoLocalMember answers a project create without an owner on a Home that
@@ -120,7 +134,7 @@ func (p *App) Handler(extra http.Handler, routing Routing) http.Handler {
 			return routing.Local, nil
 		}
 		if memberID != project.LocalMemberID && routing.Remote != nil {
-			if remote, ok := routing.Remote(memberID); ok {
+			if remote, ok := routing.Remote.Client(memberID); ok {
 				return remote, nil
 			}
 		}
@@ -142,7 +156,7 @@ func (p *App) Handler(extra http.Handler, routing Routing) http.Handler {
 	}
 
 	userAPI := r.Group("/api", p.authenticateUser())
-	p.registerAuthRoutes(r, userAPI)
+	p.registerAuthRoutes(r, userAPI, routing.HomeID != "")
 
 	// Project management — logged-in users can list; create/delete is system-admin.
 	var projectCreator project.Creator
@@ -169,7 +183,7 @@ func (p *App) Handler(extra http.Handler, routing Routing) http.Handler {
 	})
 	projectHandler.RegisterRoutes(userAPI)
 	if routing.HomeID != "" {
-		federation.NewHandler(p.repos.Federation, routing.HomeID, p.cfg.Auth.Authorizer).RegisterRoutes(userAPI.Group("/system"))
+		federation.NewHandler(p.repos.Federation, routing.HomeID, p.cfg.Auth.Authorizer, routing.connection).RegisterRoutes(userAPI.Group("/system"))
 	}
 	// Member-scoped system routes: a Member's settings, storage settings
 	// and system credentials, relayed with a system delegation
@@ -337,7 +351,7 @@ func (p *App) knownMember(ctx context.Context, routing Routing, memberID string)
 	if routing.HomeID == "" {
 		return false, nil
 	}
-	members, err := p.repos.Federation.ListMembers(ctx, routing.HomeID)
+	members, err := p.repos.Federation.ListMembers(ctx, routing.HomeID, 0, 0)
 	if err != nil {
 		return false, err
 	}

@@ -235,16 +235,15 @@ func (a *App) EnsureDefaultProject(ctx context.Context, homeID string, local mem
 
 // SyncFederationMembers reconciles the Home's non-secret Member directory
 // with the configured enrollment identities. Previously configured Members
-// remain as disabled history records; all connections start offline after
-// restart.
+// remain as disabled history records.
 func (a *App) SyncFederationMembers(ctx context.Context, homeID string, memberIDs []string) error {
 	return a.federation.SyncMembers(ctx, homeID, memberIDs)
 }
 
-// SetFederationMemberConnected atomically updates the Member directory and
-// appends its connection audit event.
-func (a *App) SetFederationMemberConnected(ctx context.Context, homeID, memberID string, connected bool) error {
-	return a.federation.SetMemberConnected(ctx, homeID, memberID, connected)
+// RecordFederationMemberConnection appends a Member's connection audit
+// event. The connection state itself is the tunnel server's.
+func (a *App) RecordFederationMemberConnection(ctx context.Context, homeID, memberID string, connected bool) error {
+	return a.federation.RecordMemberConnection(ctx, homeID, memberID, connected)
 }
 
 // refHomeID is the Home id delegations are bound to: homeID, or

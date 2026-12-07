@@ -9,22 +9,27 @@ interface MemberSelectProps {
   invalid?: boolean
 }
 
-/** A Member of this Home, labelled with its connection status. */
+/**
+ * A Member of this Home, labelled with its connection state. A Member that
+ * is not connected is listed but cannot be picked: every call to it answers
+ * 503. The page shows `choices.blockedReason` when none can be picked.
+ */
 export function MemberSelect({ id, choices, value, onValueChange, invalid }: MemberSelectProps) {
-  const items = choices.members.map(member => ({ value: member.id, label: `${member.id} (${member.status})` }))
+  const items = choices.members.map(member => ({ value: member.id, label: `${member.id} (${member.status})`, disabled: member.disabled }))
+  const blocked = !!choices.blockedReason
   return (
     <Select
       items={items}
       value={value}
       onValueChange={next => { if (next) onValueChange(next) }}
-      disabled={choices.isLoading}
+      disabled={choices.isLoading || blocked}
     >
-      <SelectTrigger id={id} size="sm" aria-invalid={invalid}>
-        <SelectValue placeholder={choices.isLoading ? 'Loading Members…' : 'Select a Member'} />
+      <SelectTrigger id={id} size="sm" aria-invalid={invalid || blocked}>
+        <SelectValue placeholder={choices.isLoading ? 'Loading Members…' : blocked ? 'No Member Connected' : 'Select a Member'} />
       </SelectTrigger>
       <SelectContent>
         {items.map(item => (
-          <SelectItem key={item.value} value={item.value}>
+          <SelectItem key={item.value} value={item.value} disabled={item.disabled}>
             {item.label}
           </SelectItem>
         ))}

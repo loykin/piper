@@ -778,7 +778,7 @@ topology. Each slice is its own PR and lands with its checks.
     App builds its own transport (`localTransport`); member mode calls
     `App.RunMemberTunnel` / `piper.(*Piper).RunMemberTunnel`.
     `ServeOption{Member, ProjectRef, ProjectMember}` are replaced by
-    `RemoteMember` (the tunnel's `Client`), `ProjectOwner` and `HomeID`.
+    `RemoteMembers` (the tunnel server, `membertunnel.Remotes`), `ProjectOwner` and `HomeID`.
     The Local Member gets a signed delegation exactly like a remote one,
     and works without `home.tunnel_addr`.
   - The Home router (`newRouter`) mounts only control-plane routes:

@@ -31,14 +31,14 @@ func (r *federationRepo) SyncConfiguredMembers(ctx context.Context, homeID strin
 		}
 		defer func() { _ = tx.Rollback() }()
 		if _, err := tx.ExecContext(ctx, db.Rebind(
-			`UPDATE federation_members SET enabled=FALSE, status='offline', updated_at=? WHERE home_id=?`), at, homeID); err != nil {
+			`UPDATE federation_members SET enabled=FALSE, updated_at=? WHERE home_id=?`), at, homeID); err != nil {
 			return err
 		}
 		for _, memberID := range memberIDs {
 			if _, err := tx.ExecContext(ctx, db.Rebind(`
-				INSERT INTO federation_members (home_id, id, enabled, status, created_at, updated_at)
-				VALUES (?, ?, TRUE, 'offline', ?, ?)
-				ON CONFLICT(home_id, id) DO UPDATE SET enabled=TRUE, status='offline', updated_at=EXCLUDED.updated_at`),
+				INSERT INTO federation_members (home_id, id, enabled, created_at, updated_at)
+				VALUES (?, ?, TRUE, ?, ?)
+				ON CONFLICT(home_id, id) DO UPDATE SET enabled=TRUE, updated_at=EXCLUDED.updated_at`),
 				homeID, memberID, at, at); err != nil {
 				return err
 			}
@@ -47,14 +47,10 @@ func (r *federationRepo) SyncConfiguredMembers(ctx context.Context, homeID strin
 	})
 }
 
-func (r *federationRepo) SetMemberConnected(ctx context.Context, homeID, memberID string, connected bool, at time.Time) error {
-	status := federation.MemberOffline
+func (r *federationRepo) RecordMemberConnection(ctx context.Context, homeID, memberID string, connected bool, at time.Time) error {
 	eventType := federation.AuditMemberDisconnected
-	timeColumn := "last_disconnected_at"
 	if connected {
-		status = federation.MemberOnline
 		eventType = federation.AuditMemberConnected
-		timeColumn = "last_connected_at"
 	}
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		tx, err := db.BeginTxx(ctx, nil)
@@ -62,22 +58,10 @@ func (r *federationRepo) SetMemberConnected(ctx context.Context, homeID, memberI
 			return err
 		}
 		defer func() { _ = tx.Rollback() }()
-		query := db.Rebind(`UPDATE federation_members SET status=?, ` + timeColumn + `=?, updated_at=? WHERE home_id=? AND id=? AND enabled=TRUE`)
-		result, err := tx.ExecContext(ctx, query, status, at, at, homeID, memberID)
-		if err != nil {
+		if err := requireConfiguredMemberPostgres(ctx, tx, db, homeID, memberID); err != nil {
 			return err
 		}
-		rows, err := result.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if rows != 1 {
-			return federation.ErrMemberNotConfigured
-		}
-		if _, err := tx.ExecContext(ctx, db.Rebind(`
-			INSERT INTO federation_audit_events
-			(id, home_id, type, member_id, project_id, actor_id, detail, created_at)
-			VALUES (?, ?, ?, ?, '', '', '', ?)`), uuid.NewString(), homeID, eventType, memberID, at); err != nil {
+		if err := insertFederationAuditPostgres(ctx, tx, db, auditInput{homeID: homeID, eventType: eventType, memberID: memberID, at: at}); err != nil {
 			return err
 		}
 		return tx.Commit()
@@ -137,17 +121,30 @@ func insertFederationAuditPostgres(ctx context.Context, tx *sqlx.Tx, db *sqlx.DB
 	return err
 }
 
-func (r *federationRepo) ListMembers(ctx context.Context, homeID string) ([]*federation.Member, error) {
+func (r *federationRepo) ListMembers(ctx context.Context, homeID string, limit, offset int) ([]*federation.Member, error) {
+	query := `SELECT home_id, id, enabled, created_at, updated_at
+		FROM federation_members WHERE home_id=? ORDER BY enabled DESC, id ASC`
+	args := []any{homeID}
+	if limit > 0 {
+		query += " LIMIT ? OFFSET ?"
+		args = append(args, limit, offset)
+	}
 	var members []*federation.Member
 	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.SelectContext(ctx, &members, db.Rebind(`
-			SELECT home_id, id, enabled, status, last_connected_at, last_disconnected_at, created_at, updated_at
-			FROM federation_members WHERE home_id=? ORDER BY enabled DESC, id ASC`), homeID)
+		return db.SelectContext(ctx, &members, db.Rebind(query), args...)
 	})
 	if members == nil {
 		members = []*federation.Member{}
 	}
 	return members, err
+}
+
+func (r *federationRepo) CountMembers(ctx context.Context, homeID string) (int, error) {
+	var count int
+	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
+		return db.GetContext(ctx, &count, db.Rebind(`SELECT COUNT(*) FROM federation_members WHERE home_id=?`), homeID)
+	})
+	return count, err
 }
 
 func (r *federationRepo) ListAuditEvents(ctx context.Context, homeID string, limit int) ([]*federation.AuditEvent, error) {

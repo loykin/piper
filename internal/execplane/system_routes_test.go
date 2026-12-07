@@ -130,6 +130,45 @@ func TestMemberSystemRoutesUnknownAndOfflineMembers(t *testing.T) {
 	}
 }
 
+// The Home's members API reports each Member's connection state: the
+// Local Member is always connected, an enrolled remote Member is connected
+// since its enrollment, and a configured one that never enrolled is
+// never_connected.
+func TestFederationMembersReportConnectionState(t *testing.T) {
+	home := newTestPiper(t, Config{OutputDir: t.TempDir()})
+	member := newTestMember(t, Config{OutputDir: t.TempDir()})
+	tunnel := startTunnelHome(t, map[string]string{"member-1": "secret", "member-idle": "other"})
+	tunnel.enroll(t, member, "member-1", "secret")
+	router := tunnel.homeRouter(t, home)
+
+	rec := serveSystem(router, http.MethodGet, "/api/system/federation/members", "")
+	var members []struct {
+		ID             string  `json:"id"`
+		Connection     string  `json:"connection"`
+		ConnectedAt    *string `json:"connected_at"`
+		DisconnectedAt *string `json:"disconnected_at"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &members); rec.Code != http.StatusOK || err != nil {
+		t.Fatalf("GET members = %d: %s (%v)", rec.Code, rec.Body.String(), err)
+	}
+	got := map[string]string{}
+	for _, m := range members {
+		got[m.ID] = m.Connection
+		if (m.ConnectedAt != nil) != (m.ID == "member-1") || m.DisconnectedAt != nil {
+			t.Errorf("%s: connected_at=%v disconnected_at=%v", m.ID, m.ConnectedAt, m.DisconnectedAt)
+		}
+	}
+	want := map[string]string{project.LocalMemberID: "connected", "member-1": "connected", "member-idle": "never_connected"}
+	if len(got) != len(want) {
+		t.Fatalf("members = %v, want %v", got, want)
+	}
+	for id, state := range want {
+		if got[id] != state {
+			t.Errorf("%s connection = %q, want %q", id, got[id], state)
+		}
+	}
+}
+
 // denySystemProvider authenticates every request as a user who is not a
 // system admin.
 type denySystemProvider struct{ testSecurityProvider }

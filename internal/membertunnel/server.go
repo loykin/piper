@@ -22,27 +22,41 @@ type ServerConfig struct {
 	// connection's delegation key; it never crosses the wire and never keys
 	// a signature itself.
 	Tokens map[string]string
-	// OnConnectionChanged persists Home-owned lifecycle state. It is invoked
-	// only for an accepted connection; a refused second enrollment changes
-	// nothing.
+	// OnConnectionChanged records a connection in the Home's audit trail.
+	// It is invoked only for an accepted connection; a refused second
+	// enrollment changes nothing. The connection state itself is the
+	// server's own (Connection), kept in memory.
 	OnConnectionChanged func(ctx context.Context, homeID, memberID string, connected bool) error
 }
 
 // Server is the Home-side MemberTunnelService implementation: it accepts
-// enrollment from remote Members and exposes a Transport per enrolled
-// Member via Client.
+// enrollment from remote Members, exposes a Transport per enrolled Member
+// via Client and owns each Member's connection state (Connection).
 type Server struct {
 	agentpb.UnimplementedMemberTunnelServiceServer
 	cfg ServerConfig
 
 	mu      sync.RWMutex
-	members map[string]*remoteMemberClient // memberID → active connection
+	members map[string]liveConnection // memberID → active connection
+	// ended holds the last ended connection of a Member that has no live
+	// one; in memory only, so a restarted Home starts with every Member
+	// never_connected.
+	ended map[string]endedConnection
+}
+
+type liveConnection struct {
+	client      *remoteMemberClient
+	connectedAt time.Time
+}
+
+type endedConnection struct {
+	connectedAt, disconnectedAt time.Time
 }
 
 // NewServer creates a Home-side tunnel server. Register it with
 // agentpb.RegisterMemberTunnelServiceServer(grpcServer, srv).
 func NewServer(cfg ServerConfig) *Server {
-	return &Server{cfg: cfg, members: make(map[string]*remoteMemberClient)}
+	return &Server{cfg: cfg, members: make(map[string]liveConnection), ended: make(map[string]endedConnection)}
 }
 
 // Client returns the transport of an enrolled, currently connected Member.
@@ -53,7 +67,22 @@ func (s *Server) Client(memberID string) (Transport, bool) {
 	if !ok {
 		return nil, false
 	}
-	return c, true
+	return c.client, true
+}
+
+// Connection returns memberID's connection state since this Home started.
+func (s *Server) Connection(memberID string) Connection {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if live, ok := s.members[memberID]; ok {
+		connectedAt := live.connectedAt
+		return Connection{State: ConnectionConnected, ConnectedAt: &connectedAt}
+	}
+	if ended, ok := s.ended[memberID]; ok {
+		connectedAt, disconnectedAt := ended.connectedAt, ended.disconnectedAt
+		return Connection{State: ConnectionDisconnected, ConnectedAt: &connectedAt, DisconnectedAt: &disconnectedAt}
+	}
+	return Connection{State: ConnectionNeverConnected}
 }
 
 // Connect implements agentpb.MemberTunnelServiceServer. Enrollment is a
@@ -146,7 +175,8 @@ func (s *Server) Connect(stream agentpb.MemberTunnelService_ConnectServer) error
 		sendMu.Unlock()
 		return status.Errorf(codes.AlreadyExists, "membertunnel: member %q already has a live connection", enroll.MemberId)
 	}
-	s.members[enroll.MemberId] = rc
+	s.members[enroll.MemberId] = liveConnection{client: rc, connectedAt: time.Now().UTC()}
+	delete(s.ended, enroll.MemberId)
 	s.mu.Unlock()
 	err = stream.Send(&agentpb.HomeMessage{Payload: &agentpb.HomeMessage_Enrolled{Enrolled: &agentpb.MemberEnrollmentAccepted{Proof: secrets.homeProof}}})
 	sendMu.Unlock()
@@ -193,12 +223,19 @@ func (s *Server) Connect(stream agentpb.MemberTunnelService_ConnectServer) error
 	}
 }
 
-// remove drops memberID's connection. Only the connection that registered
-// it calls this: a second enrollment never replaces a live one.
+// remove drops memberID's connection and records when it ended. Only the
+// connection that registered it calls this: a second enrollment never
+// replaces a live one.
 func (s *Server) remove(memberID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if live, ok := s.members[memberID]; ok {
+		s.ended[memberID] = endedConnection{connectedAt: live.connectedAt, disconnectedAt: time.Now().UTC()}
+	}
 	delete(s.members, memberID)
 }
 
-var _ agentpb.MemberTunnelServiceServer = (*Server)(nil)
+var (
+	_ agentpb.MemberTunnelServiceServer = (*Server)(nil)
+	_ Remotes                           = (*Server)(nil)
+)

@@ -299,26 +299,36 @@ driving its own single runtime
   `home.allow_insecure_tunnel`) by a mutual, channel-bound proof of the
   Member's token, which never crosses the wire; a second enrollment for a
   live member id is refused; keepalive drops dead connections. Keeps the
-  Member directory and audit trail. On every Member, local or remote, the
+  Member directory and audit trail, and reports each Member's connection
+  state (`connected`, `disconnected`, `never_connected`) with the directory
+  ([design/federation.md#connection-state](../design/federation.md#connection-state)). On every Member, local or remote, the
   Member endpoint (`membertunnel.Endpoint`) verifies each delegation before
   anything runs, and the Member serves relayed requests and the project
   lifecycle RPCs against its own database, runtime and store, and serves its own workload
   listener (`/store`, `/metrics`, `/health`; `App.ServeWorkload`) on
   `runtime.workload_addr` for its own workloads. A remote Member has no
   control listener and rejects `server.http_addr`.
-- **Owns**: on the Home (control plane), `federation_members`,
-  `federation_audit_events` and `project_directory.owner_member_id`,
+- **Owns**: on the Home (control plane), `federation_members` (the
+  configured Members, no connection state), `federation_audit_events`
+  (incl. `member.connected` / `member.disconnected`) and
+  `project_directory.owner_member_id`,
   written once at create (`internal/federation` `Service.CreateProject`) and
   never changed; on a Member (execution plane), `project_mutations`
   (idempotency records for relayed writes, written by the project router's
   `projectclient.RecordMutations`) and its `projects` row, created by
   `CreateProject` before the Home writes the directory entry and deleted
   in `DeleteProject`. A relayed request for a project the Member has no
-  row for answers 404.
+  row for answers 404. Runtime state, not stored: each remote Member's
+  connection state (`connected_at`, `disconnected_at`), owned by the
+  tunnel server (`membertunnel.Server.Connection`) in memory, so a Home
+  restart makes every remote Member `never_connected` until it enrolls
+  again; the Local Member is always `connected`.
 - **Interfaces**: [contract-member-rpc](#contract-member-rpc),
   [contract-member-project-relay](#contract-member-project-relay),
   [contract-member-tunnel](#contract-member-tunnel);
-  `/api/system/federation/{members,audit-events}`; config `deployment.*`,
+  `/api/system/federation/{members,audit-events}` (members carry
+  `connection`, `connected_at`, `disconnected_at`), the `federation`
+  capability; config `deployment.*`,
   `home.*` (`home.url` https or http, `home.ca_file`,
   `home.allow_insecure_tunnel`), `server.tls` (the tunnel's certificate when
   set); `piper member token`; a Member's workload listener ([contract-store](#contract-store)).
@@ -333,9 +343,11 @@ driving its own single runtime
   without TLS; key a signature with the enrollment token (it is only the
   HKDF secret of each connection's key); let a new enrollment replace a
   live connection; accept a delegation nonce twice; queue a stream's
-  frames beyond its flow-control window.
+  frames beyond its flow-control window; store a Member's connection state
+  in a table (the tunnel server is its one owner).
 - **Code**: `internal/federation`, `internal/membertunnel` (`endpoint.go`,
   `inprocess.go`, the tunnel `client.go` / `server.go` / `remote.go`,
+  connection state `connection.go`,
   enrollment and transport settings `enroll.go`, stream flow control
   `framequeue.go`),
   `internal/memberclient`, `internal/projectclient`,
@@ -413,7 +425,7 @@ there.
 | <a id="contract-manifest"></a>contract-manifest | Pipeline / Notebook / ModelService YAML | user, UI, templates → `internal/manifest`, domain parsers | [manifests](../playbooks/backend/manifests.md); stored specs carry no compatibility: [ADR 0008](../decisions/0008-no-pre-release-compatibility.md) |
 | <a id="contract-step"></a>contract-step | Task file (incl. `access`: store URL + token) + step env; argv carries only file paths and the input/output roots | dispatch backends (`access.Planner.Step`) → agent / user command | [pipelines#step-contract](../playbooks/backend/pipelines.md#step-contract); [ADR 0003](../decisions/0003-executor-knows-no-tools.md) |
 | <a id="contract-store"></a>contract-store | `PUT`/`GET /store/*key`, `GET /store/?list=1&prefix=…` + project token (`ppt1.<p>.<mac>`); key or prefix must be under `projects/<p>/` (else 403), no token 401, no `DELETE` | docker/k8s workloads (steps; the k8s serving `artifact-download` init container) → `internal/access` on the installation that runs them, served only on its workload listener (`runtime.workload_addr`; the Home process's own or a Member's), never on `server.http_addr` | [storage#configuration-and-reachability](../playbooks/backend/storage.md#configuration-and-reachability); [ADR 0005](../decisions/0005-storage-configured-in-one-place.md), [ADR 0007](../decisions/0007-projects-isolate-workload-data.md) |
-| <a id="contract-rest"></a>contract-rest | REST API | `internal/controlplane` (Home routes and relays), `internal/execplane` (Member routers) + domain handlers → UI, CLI, clients | [openapi.yaml](../reference/openapi.yaml), [api-conventions](../playbooks/backend/api-conventions.md) |
+| <a id="contract-rest"></a>contract-rest | REST API | `internal/controlplane` (Home routes and relays), `internal/execplane` (Member routers) + domain handlers → UI, CLI, clients. `GET /api/system/federation/members` joins the directory with each Member's connection state from the Home's routing (`membertunnel.Remotes`); the UI disables a Member that is not `connected` | [openapi.yaml](../reference/openapi.yaml), [api-conventions](../playbooks/backend/api-conventions.md) |
 | <a id="contract-db"></a>contract-db | DB schema and migrations | [store](#store) → every repository caller | `internal/store/migrations/{control,execution}/{sqlite,postgres}`, one baseline per set with its own goose version table; no cross-plane FK; FK rules in [deletion](../playbooks/backend/deletion.md); no data migration before release: [ADR 0008](../decisions/0008-no-pre-release-compatibility.md) |
 | <a id="contract-runtime-driver"></a>contract-runtime-driver | Pipeline / notebook / serving driver interfaces and result reporting | managers, queue → k8s / docker / baremetal drivers | [runtime-drivers](../playbooks/backend/runtime-drivers.md); [ADR 0001](../decisions/0001-one-runtime-per-installation.md); [execution model](execution-model.md) |
 | <a id="contract-mcp"></a>contract-mcp | MCP tools and resources for notebook execution | MCP clients → `internal/notebook/execution/mcp` | [ADR 0004](../decisions/0004-notebook-execution-is-mcp-only.md), [notebooks#access](../playbooks/backend/notebooks.md#access) |

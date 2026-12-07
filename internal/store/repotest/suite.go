@@ -31,22 +31,34 @@ func FederationRepoSuite(t *testing.T, repo federation.Repository, directory pro
 	if err := repo.SyncConfiguredMembers(ctx, "home-a", []string{"member-a", "member-b"}, configuredAt); err != nil {
 		t.Fatalf("SyncConfiguredMembers: %v", err)
 	}
-	members, err := repo.ListMembers(ctx, "home-a")
-	if err != nil || len(members) != 2 {
+	if err := repo.SyncConfiguredMembers(ctx, "home-b", []string{"member-other"}, configuredAt); err != nil {
+		t.Fatalf("SyncConfiguredMembers home-b: %v", err)
+	}
+	members, err := repo.ListMembers(ctx, "home-a", 0, 0)
+	if err != nil || len(members) != 2 || members[0].ID != "member-a" || members[1].ID != "member-b" {
 		t.Fatalf("ListMembers = %#v, %v", members, err)
 	}
+	if page, err := repo.ListMembers(ctx, "home-a", 1, 1); err != nil || len(page) != 1 || page[0].ID != "member-b" {
+		t.Fatalf("ListMembers page 2 = %#v, %v", page, err)
+	}
+	if page, err := repo.ListMembers(ctx, "home-a", 5, 2); err != nil || len(page) != 0 {
+		t.Fatalf("ListMembers past the end = %#v, %v, want empty", page, err)
+	}
+	if count, err := repo.CountMembers(ctx, "home-a"); err != nil || count != 2 {
+		t.Fatalf("CountMembers = %d, %v, want 2 (other Homes excluded)", count, err)
+	}
 	connectedAt := configuredAt.Add(time.Second)
-	if err := repo.SetMemberConnected(ctx, "home-a", "member-a", true, connectedAt); err != nil {
+	if err := repo.RecordMemberConnection(ctx, "home-a", "member-a", true, connectedAt); err != nil {
 		t.Fatalf("connect member: %v", err)
 	}
-	if err := repo.SetMemberConnected(ctx, "home-a", "member-a", false, connectedAt.Add(time.Second)); err != nil {
+	if err := repo.RecordMemberConnection(ctx, "home-a", "member-a", false, connectedAt.Add(time.Second)); err != nil {
 		t.Fatalf("disconnect member: %v", err)
 	}
 	events, err := repo.ListAuditEvents(ctx, "home-a", 10)
 	if err != nil || len(events) != 2 || events[0].Type != federation.AuditMemberDisconnected || events[1].Type != federation.AuditMemberConnected {
 		t.Fatalf("audit events = %#v, %v", events, err)
 	}
-	if err := repo.SetMemberConnected(ctx, "home-a", "unknown", true, connectedAt); !errors.Is(err, federation.ErrMemberNotConfigured) {
+	if err := repo.RecordMemberConnection(ctx, "home-a", "unknown", true, connectedAt); !errors.Is(err, federation.ErrMemberNotConfigured) {
 		t.Fatalf("unknown member error = %v", err)
 	}
 	projectValue := &project.Project{ID: "federation-" + uuid.NewString(), Name: "federated", OwnerMemberID: "member-a"}
@@ -69,7 +81,7 @@ func FederationRepoSuite(t *testing.T, repo federation.Repository, directory pro
 	if err := repo.SyncConfiguredMembers(ctx, "home-a", []string{"member-a"}, connectedAt.Add(4*time.Second)); err != nil {
 		t.Fatalf("resync members: %v", err)
 	}
-	members, err = repo.ListMembers(ctx, "home-a")
+	members, err = repo.ListMembers(ctx, "home-a", 0, 0)
 	if err != nil || len(members) != 2 || !members[0].Enabled || members[1].Enabled {
 		t.Fatalf("members after resync = %#v, %v", members, err)
 	}

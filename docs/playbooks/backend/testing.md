@@ -14,6 +14,11 @@
   serve → Restart keeps the deployed run; another project's ids → 404;
   project delete removes rows and `projects/<p>/` objects) as subtests of
   `TestGoldenPath_*`, in a project `golden` that it creates.
+- `TestGoldenPath_HomeMember{Baremetal,Docker}` run the same flow and
+  boundary checks through a control-plane-only Home and a remote Member
+  (two `piper server` processes, zero-config tunnel TLS, a token from
+  `piper member token`); the delete checks read the Home's `control.db`
+  and the Member's `execution.db` and data roots.
 
 ## Other suites CI runs
 

@@ -223,3 +223,31 @@ func TestLoaderDecodesDatabasePlanes(t *testing.T) {
 		t.Fatalf("server.db = %#v", cfg.Server.DB)
 	}
 }
+
+// A control-plane-only Home loaded from a file validates: the loader
+// decodes the runtime.docker and runtime.baremetal blocks it leaves out as
+// pointers to zero, which configure nothing, so runtime is not reported
+// as a configured execution-plane key. Setting a field inside such a
+// block still is.
+func TestLoaderControlPlaneOnlyHomeValidates(t *testing.T) {
+	const home = "version: 4\nhome:\n  id: home-1\n  tunnel_addr: ':9090'\n  members:\n    member-1: token-1\n"
+	l := NewLoader()
+	l.SetConfigFile(writeConfig(t, home))
+	cfg, err := l.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateServer(cfg); err != nil {
+		t.Fatalf("control-plane-only Home from a file rejected: %v", err)
+	}
+
+	l = NewLoader()
+	l.SetConfigFile(writeConfig(t, home+"runtime:\n  docker:\n    network: bridge\n"))
+	cfg, err = l.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "runtime is an execution-plane key") {
+		t.Fatalf("runtime.docker on a control-plane-only Home = %v, want rejected", err)
+	}
+}

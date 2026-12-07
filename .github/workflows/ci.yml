@@ -322,9 +322,10 @@ jobs:
         run: go build -tags builtinassets -o bin/piper ./cmd/piper
 
   # The golden path and the boundary e2e (overview §8 step 10) on baremetal
-  # and docker; k8s runs in k8s-e2e.
+  # and docker, each on a single installation and through a Home with a
+  # remote Member (TestGoldenPath_HomeMember*); k8s runs in k8s-e2e.
   golden-e2e:
-    name: Golden Path E2E (baremetal, docker)
+    name: Golden Path E2E (baremetal, docker, Home+Member)
     runs-on: ubuntu-latest
     env:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}

@@ -11,6 +11,9 @@
 //     400 not found;
 //   - project delete removes the project's rows and every stored object
 //     under projects/<p>/.
+//
+// The same checks run on a single installation and, through a Home, on a
+// remote Member that owns the project (golden_federation_e2e_test.go).
 package e2e
 
 import (
@@ -32,19 +35,23 @@ import (
 )
 
 const (
-	goldenOtherProject = "default"
-	goldenService      = "iris-svc"
-	goldenUpload       = "iris-weights"
+	goldenService = "iris-svc"
+	goldenUpload  = "iris-weights"
 )
 
-// goldenEnv is where a golden server runs and how to read its data
-// directory: a local path for baremetal and docker, a path in the server
-// pod for k8s.
+// goldenEnv is where a golden installation runs and how to read its data
+// directories: local paths for baremetal and docker, paths in the server
+// pod for k8s. A single installation has one data directory for both
+// planes; a Home+Member topology has the Home's (control.db) and the
+// Member's (execution.db, store, work and cache roots).
 type goldenEnv struct {
-	base      string
-	runtime   string // baremetal, docker or k8s
-	namespace string // k8s only
-	dataDir   string
+	base         string // the URL users reach: the installation or the Home
+	runtime      string // baremetal, docker or k8s
+	namespace    string // k8s only
+	dataDir      string // the execution plane's data_dir
+	controlDir   string // the control plane's data_dir
+	owner        string // owner_member_id of the golden project; empty: the Local Member
+	otherProject string // an existing project of the same owner, for the boundary checks
 }
 
 func runGoldenBoundary(t *testing.T, env goldenEnv, flow goldenFlow) {
@@ -151,7 +158,7 @@ spec:
 %s`, name, run, port, bind, port, env.runtime, driver)
 }
 
-// goldenOtherProjectIDs asks the default project for every
+// goldenOtherProjectIDs asks env.otherProject for every
 // resource the golden project owns, by the golden project's ids: each
 // answers 404, and nothing changes in the golden project.
 func goldenOtherProjectIDs(t *testing.T, env goldenEnv, flow goldenFlow) {
@@ -166,7 +173,7 @@ func goldenOtherProjectIDs(t *testing.T, env goldenEnv, flow goldenFlow) {
 	c.expect(t, http.MethodPost, api+"/pipeline-templates/"+flow.templateID+"/deploy",
 		map[string]any{"cron": "0 0 1 1 *", "enabled": false}, http.StatusCreated, &schedule)
 
-	other := "/api/projects/" + goldenOtherProject
+	other := "/api/projects/" + env.otherProject
 	run := other + "/runs/" + flow.runID
 	tpl := other + "/pipeline-templates/" + flow.templateID
 	cases := []struct {
@@ -195,8 +202,8 @@ func goldenOtherProjectIDs(t *testing.T, env goldenEnv, flow goldenFlow) {
 		{http.MethodGet, other + "/schedules/" + schedule.ID + "/runs"},
 		{http.MethodDelete, other + "/schedules/" + schedule.ID},
 		// The browser proxies, outside /api.
-		{http.MethodGet, "/projects/" + goldenOtherProject + "/notebooks/" + goldenNotebook + "/proxy/api/status"},
-		{http.MethodGet, "/projects/" + goldenOtherProject + "/services/predict/" + goldenService + "/executed.ipynb"},
+		{http.MethodGet, "/projects/" + env.otherProject + "/notebooks/" + goldenNotebook + "/proxy/api/status"},
+		{http.MethodGet, "/projects/" + env.otherProject + "/services/predict/" + goldenService + "/executed.ipynb"},
 	}
 	for _, tc := range cases {
 		var body bytes.Buffer
@@ -214,7 +221,7 @@ func goldenOtherProjectIDs(t *testing.T, env goldenEnv, flow goldenFlow) {
 	var body bytes.Buffer
 	code := c.do(t, http.MethodPost, other+"/services", map[string]string{"yaml": goldenServiceYAML(t, env, "foreign-run", flow.runID)}, &body)
 	if code != http.StatusBadRequest || !strings.Contains(body.String(), "not found") {
-		t.Errorf("deploy naming %s's run in %s = %d %s, want 400 not found", goldenProject, goldenOtherProject, code, body.String())
+		t.Errorf("deploy naming %s's run in %s = %d %s, want 400 not found", goldenProject, env.otherProject, code, body.String())
 	}
 
 	// The golden project's resources are untouched.
@@ -255,7 +262,7 @@ func goldenProjectDelete(t *testing.T, env goldenEnv, flow goldenFlow) {
 		t.Errorf("rows of %s left after the project delete: %v", goldenProject, rows)
 	}
 	// The other project is untouched.
-	c.expect(t, http.MethodGet, "/api/projects/"+goldenOtherProject, nil, http.StatusOK, nil)
+	c.expect(t, http.MethodGet, "/api/projects/"+env.otherProject, nil, http.StatusOK, nil)
 }
 
 // goldenRetainedTables keep a project id without an FK on purpose: the
@@ -269,13 +276,15 @@ var goldenRetainedTables = map[string]bool{
 }
 
 // goldenProjectRows counts the golden project's rows in both planes'
-// databases: its projects / project_directory row and every row of a table
-// with a project_id column. Only non-zero counts are returned.
+// databases (the Home's control.db and the owner's execution.db): its
+// projects / project_directory row and every row of a table with a
+// project_id column. Only non-zero counts are returned.
 func goldenProjectRows(t *testing.T, env goldenEnv) map[string]int {
 	t.Helper()
 	rows := map[string]int{}
-	for _, name := range []string{"control.db", "execution.db"} {
-		db, err := sql.Open("sqlite", env.database(t, name))
+	for _, plane := range []struct{ dir, name string }{{env.controlDir, "control.db"}, {env.dataDir, "execution.db"}} {
+		name := plane.name
+		db, err := sql.Open("sqlite", env.database(t, plane.dir, name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -331,16 +340,17 @@ func (e goldenEnv) exists(t *testing.T, path string) bool {
 	return strings.TrimSpace(string(out)) == "yes"
 }
 
-// database returns a local path to one plane's SQLite database: the file
-// itself, or for k8s a copy of it and its WAL taken from the server pod.
-func (e goldenEnv) database(t *testing.T, name string) string {
+// database returns a local path to one plane's SQLite database in dataDir:
+// the file itself, or for k8s a copy of it and its WAL taken from the
+// server pod.
+func (e goldenEnv) database(t *testing.T, dataDir, name string) string {
 	t.Helper()
 	if e.runtime != "k8s" {
-		return filepath.Join(e.dataDir, name)
+		return filepath.Join(dataDir, name)
 	}
 	dir := t.TempDir()
 	for _, file := range []string{name, name + "-wal"} {
-		data := e.serverExec(t, "sh", "-c", `cat "$1" 2>/dev/null || true`, "sh", e.dataDir+"/"+file)
+		data := e.serverExec(t, "sh", "-c", `cat "$1" 2>/dev/null || true`, "sh", dataDir+"/"+file)
 		if err := os.WriteFile(filepath.Join(dir, file), data, 0o600); err != nil {
 			t.Fatal(err)
 		}

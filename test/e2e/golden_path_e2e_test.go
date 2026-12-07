@@ -87,30 +87,12 @@ notebook:
   port_range: %d-%d
 `, port, workloadPort, nbPort, nbPort+19), port)
 
-	env := goldenEnv{base: base, runtime: "baremetal", dataDir: dataDir}
-	flow := runGoldenPath(t, base, `apiVersion: piper/v1
-kind: Notebook
-metadata:
-  name: ml-nb
-spec:
-  driver:
-    placement:
-      runtime: baremetal
-`, goldenTemplate(t, "baremetal", ""))
-	runGoldenBoundary(t, env, flow)
+	env := goldenEnv{base: base, runtime: "baremetal", dataDir: dataDir, controlDir: dataDir, otherProject: "default"}
+	runGoldenBoundary(t, env, runGoldenPath(t, env))
 }
 
 func TestGoldenPath_Docker(t *testing.T) {
-	if out, err := exec.Command("docker", "info").CombinedOutput(); err != nil {
-		t.Skipf("docker daemon not reachable: %v\n%s", err, out)
-	}
-	// Containers reach the server through this host: Docker Desktop resolves
-	// host.docker.internal; on a Linux daemon use the bridge gateway
-	// (PIPER_GOLDEN_DOCKER_HOST=172.17.0.1), as a Linux install would.
-	host := os.Getenv("PIPER_GOLDEN_DOCKER_HOST")
-	if host == "" {
-		host = "host.docker.internal"
-	}
+	host := goldenDockerHost(t)
 	// Containers reach /store on the workload listener, not on http_addr.
 	port, workloadPort, nbPort := goldenPorts(t)
 	base, dataDir := goldenStartServer(t, fmt.Sprintf(`
@@ -128,19 +110,8 @@ notebook:
   port_range: %d-%d
 `, port, goldenRandom(t), workloadPort, host, workloadPort, nbPort, nbPort+19), port)
 
-	env := goldenEnv{base: base, runtime: "docker", dataDir: dataDir}
-	flow := runGoldenPath(t, base, fmt.Sprintf(`apiVersion: piper/v1
-kind: Notebook
-metadata:
-  name: ml-nb
-spec:
-  driver:
-    placement:
-      runtime: docker
-    docker:
-      image: %q
-`, goldenImage), goldenTemplate(t, "docker", ""))
-	runGoldenBoundary(t, env, flow)
+	env := goldenEnv{base: base, runtime: "docker", dataDir: dataDir, controlDir: dataDir, otherProject: "default"}
+	runGoldenBoundary(t, env, runGoldenPath(t, env))
 }
 
 func TestGoldenPath_K8s(t *testing.T) {
@@ -155,22 +126,8 @@ func TestGoldenPath_K8s(t *testing.T) {
 	base := goldenDeployK8s(t, ns, image)
 
 	// data_dir in deploy/k8s/piper.yaml, on the server pod's volume.
-	env := goldenEnv{base: base, runtime: "k8s", namespace: ns, dataDir: "/var/lib/piper"}
-	flow := runGoldenPath(t, base, fmt.Sprintf(`apiVersion: piper/v1
-kind: Notebook
-metadata:
-  name: ml-nb
-spec:
-  volume:
-    size: 1Gi
-  driver:
-    placement:
-      runtime: k8s
-    k8s:
-      image: %q
-      namespace: %q
-`, goldenImage, ns), goldenTemplate(t, "k8s", ns))
-	runGoldenBoundary(t, env, flow)
+	env := goldenEnv{base: base, runtime: "k8s", namespace: ns, dataDir: "/var/lib/piper", controlDir: "/var/lib/piper", otherProject: "default"}
+	runGoldenBoundary(t, env, runGoldenPath(t, env))
 }
 
 // goldenFlow is what runGoldenPath leaves behind for the boundary checks.
@@ -181,14 +138,34 @@ type goldenFlow struct {
 	volumeID   string
 }
 
-// runGoldenPath is the user's flow, identical on every runtime.
-func runGoldenPath(t *testing.T, base, notebookYAML, templateYAML string) goldenFlow {
+// runGoldenPath is the user's flow, identical on every runtime and topology.
+func runGoldenPath(t *testing.T, env goldenEnv) goldenFlow {
 	t.Helper()
-	c := newGoldenClient(t, base)
+	c := newGoldenClient(t, env.base)
 	api := "/api/projects/" + goldenProject
+	notebookYAML := goldenNotebookYAML(env)
+	templateYAML := goldenTemplate(t, env.runtime, env.namespace)
 
-	// 0. Create the project.
-	c.expect(t, http.MethodPost, "/api/projects", map[string]string{"id": goldenProject, "name": goldenProject}, http.StatusCreated, nil)
+	// 0. Create the project, on the remote Member when the env names one,
+	// once the Home lists that Member as connected.
+	project := map[string]string{"id": goldenProject, "name": goldenProject}
+	if env.owner != "" {
+		goldenWait(t, time.Minute, "Member connected", func() (bool, string) {
+			var members []struct {
+				ID         string `json:"id"`
+				Connection string `json:"connection"`
+			}
+			c.expect(t, http.MethodGet, "/api/system/federation/members", nil, http.StatusOK, &members)
+			for _, m := range members {
+				if m.ID == env.owner {
+					return m.Connection == "connected", m.Connection
+				}
+			}
+			return false, "not listed"
+		})
+		project["owner_member_id"] = env.owner
+	}
+	c.expect(t, http.MethodPost, "/api/projects", project, http.StatusCreated, nil)
 
 	// 1. Launch the notebook and wait until Jupyter answers through the proxy.
 	c.expect(t, http.MethodPost, api+"/notebooks", map[string]string{"yaml": notebookYAML}, http.StatusCreated, nil)
@@ -272,6 +249,30 @@ func goldenExecutedNotebook(t *testing.T, c *goldenClient, runID string) string 
 		t.Fatalf("executed notebook artifact of run %s: status %d", runID, code)
 	}
 	return executed.String()
+}
+
+// goldenNotebookYAML is the notebook the user launches on env's runtime.
+func goldenNotebookYAML(env goldenEnv) string {
+	driver := ""
+	switch env.runtime {
+	case "docker":
+		driver = fmt.Sprintf("    docker:\n      image: %q\n", goldenImage)
+	case "k8s":
+		driver = fmt.Sprintf("    k8s:\n      image: %q\n      namespace: %q\n", goldenImage, env.namespace)
+	}
+	volume := ""
+	if env.runtime == "k8s" {
+		volume = "  volume:\n    size: 1Gi\n"
+	}
+	return fmt.Sprintf(`apiVersion: piper/v1
+kind: Notebook
+metadata:
+  name: %s
+spec:
+%s  driver:
+    placement:
+      runtime: %s
+%s`, goldenNotebook, volume, env.runtime, driver)
 }
 
 // goldenTemplate reads the editor-generated fixture; for k8s it swaps in the
@@ -603,6 +604,22 @@ func goldenKubectl(t *testing.T, args ...string) {
 	if out, err := exec.Command("kubectl", args...).CombinedOutput(); err != nil {
 		t.Fatalf("kubectl %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
+}
+
+// goldenDockerHost skips the test without a reachable docker daemon and
+// returns the host containers reach the server's workload listener at:
+// Docker Desktop resolves host.docker.internal; on a Linux daemon use the
+// bridge gateway (PIPER_GOLDEN_DOCKER_HOST=172.17.0.1), as a Linux install
+// would.
+func goldenDockerHost(t *testing.T) string {
+	t.Helper()
+	if out, err := exec.Command("docker", "info").CombinedOutput(); err != nil {
+		t.Skipf("docker daemon not reachable: %v\n%s", err, out)
+	}
+	if host := os.Getenv("PIPER_GOLDEN_DOCKER_HOST"); host != "" {
+		return host
+	}
+	return "host.docker.internal"
 }
 
 func requireGoldenPython(t *testing.T) {

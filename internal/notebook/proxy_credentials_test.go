@@ -39,6 +39,13 @@ func assertOnlyWorkloadCredentials(t *testing.T, got http.Header) {
 
 func notebookProxyServer(t *testing.T, endpoint string) *httptest.Server {
 	t.Helper()
+	srv := httptest.NewServer(notebookProxyRouter(t, endpoint))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func notebookProxyRouter(t *testing.T, endpoint string) http.Handler {
+	t.Helper()
 	repo := newFakeRepo()
 	if err := repo.Create(context.Background(), &NotebookServer{
 		ProjectID: "proj", Name: "nb", Status: StatusRunning, Endpoint: endpoint, Token: "tok",
@@ -52,9 +59,7 @@ func notebookProxyServer(t *testing.T, endpoint string) *httptest.Server {
 		c.Request = c.Request.WithContext(ctx)
 	})
 	NewHandler(HandlerDeps{Notebooks: repo}).RegisterProxyRoutes(group)
-	srv := httptest.NewServer(router)
-	t.Cleanup(srv.Close)
-	return srv
+	return router
 }
 
 // TestProxyNotebookStripsPiperCredentials: Jupyter runs user code, so it

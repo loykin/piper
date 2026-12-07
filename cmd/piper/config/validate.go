@@ -151,7 +151,7 @@ func configuredKeys(c RootConfig, keys []string) []string {
 	value := reflect.ValueOf(c)
 	var out []string
 	for _, key := range keys {
-		if !reflect.DeepEqual(fieldAt(value, key), fieldAt(defaults, key)) {
+		if !sameConfigValue(fieldAt(value, key), fieldAt(defaults, key)) {
 			out = append(out, key)
 		}
 	}
@@ -159,14 +159,9 @@ func configuredKeys(c RootConfig, keys []string) []string {
 }
 
 // fieldAt returns the field of v at the dotted mapstructure path key.
-func fieldAt(v reflect.Value, key string) any {
+func fieldAt(v reflect.Value, key string) reflect.Value {
 	for _, name := range strings.Split(key, ".") {
-		for v.Kind() == reflect.Pointer {
-			if v.IsNil() {
-				return nil
-			}
-			v = v.Elem()
-		}
+		v = derefConfig(v)
 		t := v.Type()
 		found := false
 		for i := 0; i < t.NumField(); i++ {
@@ -179,7 +174,36 @@ func fieldAt(v reflect.Value, key string) any {
 			panic("config: unknown key " + key)
 		}
 	}
-	return v.Interface()
+	return v
+}
+
+// sameConfigValue is reflect.DeepEqual except that a nil pointer block
+// equals a pointer to its zero value. The loader registers defaults for
+// the fields of every pointer block (runtime.docker, runtime.baremetal), so
+// a file that leaves such a block out decodes it as a pointer to zero,
+// while Defaults() leaves it nil; both configure nothing.
+func sameConfigValue(a, b reflect.Value) bool {
+	a, b = derefConfig(a), derefConfig(b)
+	if a.Kind() != reflect.Struct {
+		return reflect.DeepEqual(a.Interface(), b.Interface())
+	}
+	for i := 0; i < a.NumField(); i++ {
+		if !sameConfigValue(a.Field(i), b.Field(i)) {
+			return false
+		}
+	}
+	return true
+}
+
+// derefConfig follows pointers, reading a nil one as its type's zero value.
+func derefConfig(v reflect.Value) reflect.Value {
+	for v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			return reflect.Zero(v.Type().Elem())
+		}
+		v = v.Elem()
+	}
+	return v
 }
 
 // validateDeployment validates deployment.mode (docs/design/federation.md)

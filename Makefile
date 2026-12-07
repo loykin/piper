@@ -115,7 +115,7 @@ test-docker-serving-e2e:
 # docker always run; k8s runs when PIPER_GOLDEN_K8S_IMAGE names an image
 # already loaded into the current cluster.
 test-golden-e2e:
-	go test -tags=golden_e2e -run '^TestGoldenPath_' -v -count=1 -timeout=40m ./test/e2e
+	go test -tags=golden_e2e -run '^TestGoldenPath_' -v -count=1 -timeout=60m ./test/e2e
 
 # K8s smoke E2E (requires kubectl + a cluster with $(IMAGE) available)
 test-k8s-e2e:

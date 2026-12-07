@@ -421,7 +421,10 @@ func (h *Handler) proxyNotebook(c *gin.Context) {
 		return
 	}
 
-	r2 := c.Request.Clone(context.Background())
+	// The upstream request follows the client's: it ends when the client
+	// goes away, also when the request was relayed to a remote Member,
+	// whose stream writer has no CloseNotify to watch instead.
+	r2 := c.Request.Clone(c.Request.Context())
 	r2.URL.Path = upstreamPath
 	r2.URL.RawPath = ""
 	tunnelproxy.ServeReverseProxy(c.Writer, r2, target, policy)

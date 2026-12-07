@@ -35,9 +35,16 @@ const (
 // collisions.
 //
 // The Member dials Connect() and keeps the stream open for its lifetime.
-//   - First MemberMessage must be a MemberEnrollment (identifies the Member).
-//   - First HomeMessage is a MemberEnrollmentAccepted; a rejected enrollment
-//     ends the stream with a gRPC status instead.
+// Enrollment is a mutual proof of the enrollment token bound to this
+// connection's TLS session; the token itself never crosses the wire
+// (docs/design/federation.md#trust-model):
+//  1. Member → Home: MemberEnrollment (home_id, member_id, Member nonce).
+//  2. Home → Member: MemberEnrollmentChallenge (Home nonce, channel binding).
+//  3. Member → Home: MemberEnrollmentProof (the Member's proof).
+//  4. Home → Member: MemberEnrollmentAccepted (the Home's proof); the Member
+//     serves nothing until it has verified it.
+//
+// A rejected enrollment ends the stream with a gRPC status instead.
 //   - Home sends fixed project-domain RPC commands or opens a project-scoped
 //     virtual HTTP connection for browser proxy traffic.
 //   - Member replies with RPC responses or multiplexed HTTP/WebSocket bytes.
@@ -79,9 +86,16 @@ type MemberTunnelService_ConnectClient = grpc.BidiStreamingClient[MemberMessage,
 // collisions.
 //
 // The Member dials Connect() and keeps the stream open for its lifetime.
-//   - First MemberMessage must be a MemberEnrollment (identifies the Member).
-//   - First HomeMessage is a MemberEnrollmentAccepted; a rejected enrollment
-//     ends the stream with a gRPC status instead.
+// Enrollment is a mutual proof of the enrollment token bound to this
+// connection's TLS session; the token itself never crosses the wire
+// (docs/design/federation.md#trust-model):
+//  1. Member → Home: MemberEnrollment (home_id, member_id, Member nonce).
+//  2. Home → Member: MemberEnrollmentChallenge (Home nonce, channel binding).
+//  3. Member → Home: MemberEnrollmentProof (the Member's proof).
+//  4. Home → Member: MemberEnrollmentAccepted (the Home's proof); the Member
+//     serves nothing until it has verified it.
+//
+// A rejected enrollment ends the stream with a gRPC status instead.
 //   - Home sends fixed project-domain RPC commands or opens a project-scoped
 //     virtual HTTP connection for browser proxy traffic.
 //   - Member replies with RPC responses or multiplexed HTTP/WebSocket bytes.

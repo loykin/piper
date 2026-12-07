@@ -1,7 +1,8 @@
 # Home/Member Federation
 
 > Status: Partially implemented (one relay for every project request path,
-> project lifecycle RPCs, TLS-only enrollment with per-connection delegation
+> project lifecycle RPCs, zero-config TLS tunnel with a channel-bound
+> enrollment proof that never sends the token, per-connection delegation
 > keys and replay protection, flow-controlled streams, project delete on the
 > owning Member, owner fixed at create; the open gaps are listed in
 > [Gaps against the target](#gaps-against-the-target))
@@ -36,9 +37,9 @@ installation that owns the project's execution state.
 
 | Role | What it is | Config | Code |
 |---|---|---|---|
-| **Home** | The control plane: the HTTP API and UI. `deployment.mode` empty or `home`. With `runtime.type` set it also runs a Local Member; without it it is a control-plane-only Home, whose projects all belong to remote Members (it then needs `home.tunnel_addr` and at least one `home.members` entry, starts with an empty directory, and a create must name its owner) | `home.id`, `home.tunnel_addr`, `home.members` (member id → enrollment token); `server.tls` (required with `home.tunnel_addr`: the tunnel is TLS only) | `cmd/piper/commands/server.go` (home mode), `internal/controlplane`, `internal/app`, `internal/membertunnel/server.go` |
+| **Home** | The control plane: the HTTP API and UI. `deployment.mode` empty or `home`. With `runtime.type` set it also runs a Local Member; without it it is a control-plane-only Home, whose projects all belong to remote Members (it then needs `home.tunnel_addr` and at least one `home.members` entry, starts with an empty directory, and a create must name its owner) | `home.id`, `home.tunnel_addr`, `home.members` (member id → enrollment token, e.g. from `piper member token`); `server.tls` (the tunnel's certificate when enabled; otherwise the Home generates one in `server.data_dir`); `home.allow_insecure_tunnel` (plaintext tunnel, for a TLS-terminating proxy) | `cmd/piper/commands/server.go` (home mode), `internal/controlplane`, `internal/app`, `internal/membertunnel/server.go` |
 | **Local Member** | The Home's own runtime, in the Home's process, present when `runtime.type` is set (`member-local`). The Home reaches it only through the in-process Member transport (`membertunnel.InProcess`), which signs every call with a per-process random key and hands it to the same Member endpoint (`membertunnel.Endpoint`) a remote Member uses. Its workloads reach its own workload listener, which the Home process runs beside the control listener | `runtime.type`; `runtime.workload_addr` for the workload listener | `internal/execplane` (`member.go`, `InProcess`), bundled by `internal/app` |
-| **Remote Member** | A separate installation with its own runtime, database and storage. `deployment.mode: member`. It serves no user API or UI; it dials the Home's gRPC tunnel outbound (TLS only) and reconnects every 5 s. Its only inbound HTTP is the [workload listener](#workloads-on-a-member) | `home.id`, `home.url` (`https` only), `home.enrollment_token`, `home.ca_file` (optional PEM bundle to verify the Home's tunnel certificate; default the system roots), `deployment.member_id` (default: hostname-derived); `runtime.workload_addr` and `server.tls` for the workload listener (`server.http_addr` is rejected) | `cmd/piper/commands/server.go` (`runMemberMode`), `internal/membertunnel/client.go`, `internal/execplane` (`RunMemberTunnel`, `ServeWorkload`), `app.NewMember` |
+| **Remote Member** | A separate installation with its own runtime, database and storage. `deployment.mode: member`. It serves no user API or UI; it dials the Home's gRPC tunnel outbound and reconnects every 5 s. Its only inbound HTTP is the [workload listener](#workloads-on-a-member) | `home.id`, `home.url` (`https`, or `http` for a Home with `home.allow_insecure_tunnel`), `home.enrollment_token`, `home.ca_file` (optional PEM bundle; when set the Home's certificate chain is verified as well; when unset it is not, and the channel-bound enrollment proof alone authenticates the Home), `deployment.member_id` (default: hostname-derived); `runtime.workload_addr` and `server.tls` for the workload listener (`server.http_addr` is rejected) | `cmd/piper/commands/server.go` (`runMemberMode`), `internal/membertunnel/client.go`, `internal/execplane` (`RunMemberTunnel`, `ServeWorkload`), `app.NewMember` |
 
 Config validation: `cmd/piper/config/validate.go` (`validateDeployment`,
 `validateControlPlaneOnlyHome`, `validateHomeFederation`). A single
@@ -93,34 +94,104 @@ the Member through `memberclient.Client` or `projectclient.Client`.
 
 ### Trust model
 
-1. **Transport: TLS only.** The tunnel carries the enrollment token and
-   every delegation, so there is no plaintext tunnel and no opt-out. The
-   Home builds its tunnel listener only through
-   `membertunnel.ServerOptions`, with the installation's one certificate
-   (`server.tls`); `home.tunnel_addr` therefore requires
-   `server.tls.enabled` (`validateHomeFederation`). A Member refuses a
-   `home.url` that is not `https`, in config validation and in
-   `membertunnel.Client.Run`, and verifies the Home's certificate against
-   the system roots or, when set, `home.ca_file`. Local two-process
-   development uses a self-signed certificate and `home.ca_file`
-   (`internal/membertunnel/enroll.go`).
-2. **Enrollment.** The Member's first frame is `MemberEnrollment{home_id,
-   member_id, token, nonce}` (32 random bytes). The Home accepts it only if
-   `home_id` is this Home, the token equals `home.members[member_id]`
-   compared in constant time (`crypto/subtle`), and that member id has no
-   live connection. A second enrollment for a live member id is refused
-   with `AlreadyExists`; it never takes over the live connection. An
-   accepted enrollment is answered, before any other frame, with
-   `MemberEnrollmentAccepted{nonce}` (32 random bytes from the Home)
-   (`internal/membertunnel/server.go`).
-3. **Delegation key per connection.** Both sides derive the connection's
-   delegation key with HKDF-SHA256: secret = the enrollment token, salt =
-   member nonce ‖ Home nonce, info = a label with the home and member ids,
-   32 bytes (`deriveDelegationKey`). The token is only the enrollment
-   secret and the HKDF input; it never keys an HMAC. Each connection has its
-   own key, which dies with the connection, so a delegation signed for one
-   connection does not verify on another. The Local Member's in-process
-   transport keeps its own per-process random key.
+1. **Transport.** The Home's tunnel listener serves TLS by default with
+   no operator setup: with `server.tls.enabled` it uses that certificate;
+   otherwise it generates a self-signed ECDSA P-256 certificate once and
+   keeps it in `server.data_dir` (`.tunnel-tls.crt`, `.tunnel-tls.key`,
+   key mode 0600; `membertunnel.LoadOrCreateCertificate`), reusing it on
+   restart. Only `home.allow_insecure_tunnel: true` makes the listener
+   plaintext (h2c), with a loud startup warning
+   (`tunnelServerOptions`, `cmd/piper/commands/server.go`). A Member
+   follows its `home.url` scheme (`clientDialOptions`,
+   `internal/membertunnel/enroll.go`):
+   - `https` with `home.ca_file`: TLS; the Home's chain and name are
+     verified against that bundle **and** enrollment is channel-bound.
+   - `https` without `home.ca_file`: TLS without chain verification
+     (`InsecureSkipVerify`); the channel-bound enrollment proof (below) is
+     the Home's authentication. This is the zero-config default.
+   - `http`: plaintext, for a Home with `home.allow_insecure_tunnel`.
+   A scheme that does not match the Home's listener fails at connect with
+   a hint naming the setting (`Client.transportHint`); `home.ca_file` with
+   an `http` `home.url` is rejected by config validation. Which of the two
+   `https` modes applies is decided by `home.ca_file` alone; the system
+   roots are never consulted implicitly.
+2. **Enrollment: a mutual, channel-bound proof.** The token never crosses
+   the wire. Four frames (`proto/member.proto`):
+   1. Member → Home `MemberEnrollment{home_id, member_id, nonce_m}`.
+   2. Home → Member `MemberEnrollmentChallenge{nonce_h, channel_binding}`.
+      `channel_binding` is `TLS_EXPORTER` when the Home's own connection
+      is TLS, `NONE` when its listener is plaintext. The Member follows
+      it; the Home always verifies against its own connection, so a
+      binding rewritten on the way only fails the enrollment.
+   3. Member → Home `MemberEnrollmentProof{proof_m}`. The Home checks
+      `home_id`, then compares `proof_m` with the proof it derives from
+      `home.members[member_id]` in constant time (`hmac.Equal`); an
+      unknown member id fails the same way (`PermissionDenied`).
+   4. Home → Member `MemberEnrollmentAccepted{proof_h}`, the first frame
+      after registration. A member id with a live connection is refused
+      with `AlreadyExists` instead (never a takeover). The Member compares
+      `proof_h` in constant time and serves no frame from the Home before
+      it matches (`Client.enroll`).
+
+   The Member proves first, so the Home reveals a proof only to a peer
+   that has proven the token: anyone who can reach the tunnel port learns
+   nothing that tests a token guess.
+3. **Key derivation** (`enrollment.derive`). With `E` the RFC 9266
+   `tls-exporter` channel binding of the TLS session (32 bytes,
+   `ExportKeyingMaterial("EXPORTER-Channel-Binding", empty context)`;
+   empty with binding `NONE`):
+
+   ```
+   th  = SHA-256(len‖"piper member enrollment v1" ‖ len‖home_id ‖ len‖member_id
+                 ‖ len‖nonce_m ‖ len‖nonce_h ‖ len‖binding name ‖ len‖E)   (len = uint32 BE)
+   prk = HKDF-Extract(SHA-256, salt = th, secret = token)
+   proof_m        = HKDF-Expand(prk, "piper member enrollment v1 member proof", 32)
+   proof_h        = HKDF-Expand(prk, "piper member enrollment v1 home proof", 32)
+   delegation key = HKDF-Expand(prk, "piper member enrollment v1 delegation key", 32)
+   ```
+
+   The token is only the HKDF secret; it never keys an HMAC. Every
+   connection has its own proofs and delegation key (fresh nonces, and over
+   TLS its own exporter); the key dies with the connection, so a delegation
+   signed for one connection does not verify on another. The Local
+   Member's in-process transport keeps its own per-process random key.
+
+   **Why a TLS-terminating man in the middle fails.** A party between a
+   Member without `home.ca_file` and the Home can present its own
+   certificate and open its own TLS session to the Home. It then holds two
+   TLS sessions with different exporters `E1` (to the Member) and `E2` (to
+   the Home). It cannot forge `proof_m` or `proof_h`: both are keyed by the
+   token, which it never sees. It cannot relay them either: the Member's
+   `proof_m` is bound to `E1` and the Home verifies against `E2`, so the
+   Home refuses it; rewriting the challenge's binding to `NONE` gives a
+   proof the Home, which verifies against `E2`, also refuses. Relaying
+   yields only `proof_m`, which is a function of the token: with a token
+   of at least 32 random bytes an offline guess is hopeless, with a short
+   one it is not, hence the startup warning below. Verified by
+   `TestChannelBindingRejectsATLSTerminatingRelay`.
+
+   **Plaintext** (`home.allow_insecure_tunnel`). There is no exporter, so
+   the proofs bind only the ids and both nonces. The token is still never
+   sent, but everything else on the tunnel (delegations, relayed requests
+   and responses) is readable by an on-path observer, and an on-path
+   attacker can relay the enrollment and then sit on the connection: it
+   cannot sign a delegation (it lacks the key), so it cannot start a call
+   of its own, but it can read and alter the unsigned bytes of the calls
+   the Home makes (relayed request bodies and every response). Use it only behind a TLS-terminating proxy
+   (an ingress) or on a trusted network. Behind a terminating proxy the
+   Member's leg is TLS but not channel-bound (the Home sees no TLS, so it
+   names binding `NONE`); set `home.ca_file` to the proxy's CA so the
+   Member authenticates the proxy, otherwise the Member logs a warning
+   that the proxy is unauthenticated. A LoadBalancer or NodePort Service,
+   or an ingress in TLS passthrough mode (e.g. Traefik `IngressRouteTCP`
+   with `passthrough: true`), keeps the Home's TLS end to end and works
+   with the default.
+
+   **Tokens.** `piper member token` prints 32 random bytes, base64url
+   (43 characters). A configured token shorter than 32 bytes
+   (`membertunnel.MinTokenBytes`, counted on the configured string) is
+   accepted with a startup warning on the Home (per member) and on the
+   Member (`enrollmentTokenWarnings`).
 4. **Liveness.** Because a second enrollment is refused, the Home must
    drop a dead connection on its own: gRPC keepalive pings an idle
    connection every 15 s and drops it when a ping is not answered within
@@ -153,29 +224,56 @@ the Member through `memberclient.Client` or `projectclient.Client`.
    ([ADR 0007](../decisions/0007-projects-isolate-workload-data.md)), so they
    can read the Member's config, including its enrollment token.
 
-Choices and alternatives (step 7):
+Choices and alternatives:
 
-- *TLS opt-out* (an `allow_insecure_tunnel` flag after the
-  `allow_insecure_*` precedent): not added. A self-signed certificate plus
-  `home.ca_file` covers local two-process development, so plaintext has
-  no remaining use. *A separate tunnel certificate* (`home.tunnel_tls`):
-  not added; `server.tls` is already the one certificate of every listener
-  of the process (`httpx.TLSConfig`).
+- *Mandatory, operator-provisioned TLS* (step 7): `home.tunnel_addr`
+  required `server.tls`, a Member required `https` and verified the chain
+  against the system roots or `home.ca_file`. Replaced: many operators
+  cannot easily create a private certificate, and a TLS-terminating
+  ingress in front of the Home was impossible. The generated certificate
+  plus channel binding gives the same protection against a TLS-terminating
+  attacker with no setup.
+- *Verifying the chain against the system roots when `home.ca_file` is
+  unset*: would make a Home with a public certificate fail closed on a
+  mismatched name, but the same setting would then mean two things
+  depending on the Home's certificate. Not added: `home.ca_file` alone
+  selects chain verification (a public-CA Home can set `home.ca_file` to
+  the system bundle). A separate opt-in switch is a possible addition.
+- *Sending the token inside TLS* (step 7): a TLS-terminating party, now
+  possible without chain verification, would learn it. Replaced by the
+  proofs.
+- *Home proves first*: the Member would never reveal a proof to an
+  impostor Home, but every peer that reaches the Home's port could collect
+  a Home proof and guess the token offline. The Home's port is the more
+  exposed side, so the Member proves first.
+- *A separate tunnel certificate setting* (`home.tunnel_tls`): not added;
+  `server.tls` is the certificate of every listener of the process, and
+  the generated certificate covers the unset case.
 - *Mutual TLS with a client certificate per Member*: stronger identity,
   but needs a CA and certificate provisioning per Member; deferred with
-  token rotation and revocation. The token still crosses the wire, inside
-  TLS. *A challenge-response that never sends the token* was considered;
-  under mandatory TLS it adds a round trip for little gain.
+  token rotation and revocation.
 - *A static signing key derived from the token* (`HMAC(token, label)`):
-  separates the key from the token but never changes, so a delegation
-  would verify on every connection; per-connection nonces give each
-  connection a fresh key at no extra cost.
-- *Take over the live connection* (the previous behavior): lets anyone who
-  holds a token silently hijack a working Member. Refusing it and
-  bounding dead-connection detection with keepalive keeps the live
-  Member in place and still lets a restarted one back in.
+  never changes, so a delegation would verify on every connection;
+  per-connection derivation gives each connection a fresh key.
+- *Take over the live connection*: lets anyone who holds a token silently
+  hijack a working Member. Refusing it and bounding dead-connection
+  detection with keepalive keeps the live Member in place and still lets a
+  restarted one back in.
 - *A shorter delegation lifetime instead of nonces*: narrows the replay
   window but does not close it.
+
+Recorded limitations:
+
+- The token is static per Member: no rotation or revocation (change it
+  on both sides and restart). It no longer crosses the wire.
+- A Member without `home.ca_file` authenticates the Home only by the
+  token: whoever holds a Member's token can impersonate the Home to it.
+- A short token can be guessed offline from one captured `proof_m`
+  (warned at startup, not refused).
+- With `home.allow_insecure_tunnel` there is no channel binding; see
+  *Plaintext* above.
+- The generated certificate is valid for 10 years and is not rotated; it
+  matters only to a Member that pins it with `home.ca_file`.
 
 ### Stream flow control
 
@@ -288,12 +386,12 @@ step named.
 |---|---|---|---|
 | G10 | Members have no user records | Not scheduled; needs its own design | — |
 
-Closed in step 7: G6, enrollment hardening (the tunnel is TLS only, the
-token is compared in constant time, each connection derives its own
-delegation key from the token and both sides' nonces, a second enrollment
-for a live member id is refused and keepalive drops a dead connection,
-and each delegation carries a nonce the Member accepts once; see
-[Trust model](#trust-model)); G7, unbounded stream frame queues (each
+Closed in step 7: G6, enrollment hardening (each connection derives its
+own delegation key, a second enrollment for a live member id is refused
+and keepalive drops a dead connection, and each delegation carries a
+nonce the Member accepts once; the step-7 TLS-only transport and token in
+the enrollment frame were later replaced by the zero-config TLS tunnel
+and the channel-bound proof, see [Trust model](#trust-model)); G7, unbounded stream frame queues (each
 stream direction is flow controlled by a credit window; see
 [Stream flow control](#stream-flow-control)).
 
@@ -367,15 +465,20 @@ See [ADR 0006](../decisions/0006-federate-installations-for-several-runtimes.md)
 Today: signing (`internal/memberclient/auth_test.go`,
 `internal/membertunnel/auth_test.go`, including a delegation signed with the
 enrollment token and a replayed delegation over both transports),
-enrollment (`enroll_test.go`: key derivation, nonce pruning, a plaintext
-`home.url` and a plaintext or untrusted connection refused, a second
-enrollment refused until keepalive drops a vanished Member's connection
-and the restarted Member enrolls), stream flow control (`remote_test.go`:
+enrollment (`enroll_test.go`: proofs and key bound to every transcript
+field, nonce pruning, zero-config TLS with the generated certificate, the
+`home.ca_file` path, a TLS-terminating relay refused without the token on
+the wire, a wrong token refused in both directions, a plaintext tunnel and
+a plaintext Home behind a TLS-terminating proxy, a mismatched `home.url`
+scheme failing with a hint, a second enrollment refused until keepalive
+drops a vanished Member's connection and the restarted Member enrolls;
+`certificate_test.go`: the generated certificate persists across restart), stream flow control (`remote_test.go`:
 the window bound, and over a real tunnel a stalled download and a stalled
 upload that stop their sender within one window while another stream and
 an RPC still complete), dispatch table (`dispatch_test.go`), loopback
 gRPC over TLS with a generated certificate (`tunnel_test.go`,
-`internal/testutil.TLSCert`), relay stubs
+`internal/testutil.TLSCert`), token generation and short-token warnings
+(`cmd/piper/commands/server_test.go`), relay stubs
 (`internal/execplane/project_relay_test.go`), and a two-app baremetal end-to-end
 test (`internal/execplane/membertunnel_e2e_test.go`, build tag `e2e`), which also
 creates projects through `POST /api/projects` (the Member row exists

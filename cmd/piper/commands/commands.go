@@ -66,6 +66,7 @@ func Commands(loader *cliconfig.Loader, factory PiperFactory) []*cobra.Command {
 		newAgentCmd(),
 		newInternalCmd(),
 		newUserCmd(loader),
+		newMemberCmd(),
 		newConfigCmd(loader),
 	}
 }

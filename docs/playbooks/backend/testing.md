@@ -57,11 +57,14 @@
   remote Member over the real tunnel (`relayOwners`, `systemOwners`).
   This covers the project relay and the Member-scoped system routes
   (`/api/system/federation/members/{m}/…`).
-- The tunnel is TLS only, in tests too: a test that starts a Home tunnel
-  builds its gRPC server with `membertunnel.ServerOptions` and a generated
-  certificate (`testutil.TLSCert`), and its Members dial `https://` with
-  that certificate as `Config.CAFile` (`startTunnelHome` in
-  `internal/execplane` does this).
+- A test that starts a Home tunnel serves TLS the way a Home does by
+  default: `membertunnel.ServerOptions` with the Home's generated
+  certificate (`membertunnel.LoadOrCreateCertificate(t.TempDir())`), and
+  its Members dial `https://` without `Config.CAFile`, authenticated by
+  the channel-bound enrollment proof (`startTunnelHome` in
+  `internal/execplane` does this). Tests of the `home.ca_file` path use
+  `testutil.TLSCert` as the CA; tests of `home.allow_insecure_tunnel` use
+  `membertunnel.InsecureServerOptions` and an `http://` URL.
 - Plane lint: `make lint` runs `scripts/check-plane-imports.sh`
   ([package-layout](package-layout.md#plane-import-rule)); a new
   dependency from one plane on the other fails it.

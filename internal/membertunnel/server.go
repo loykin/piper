@@ -18,9 +18,9 @@ type ServerConfig struct {
 	HomeID string
 	// Tokens maps MemberID to its static enrollment secret, one per Member
 	// — see the package doc for why rotation/revocation isn't built yet.
-	// A token proves a Member's identity at enrollment and is the secret
-	// each connection's delegation key is derived from; it never keys a
-	// signature itself.
+	// A token is the secret of the enrollment proofs and of each
+	// connection's delegation key; it never crosses the wire and never keys
+	// a signature itself.
 	Tokens map[string]string
 	// OnConnectionChanged persists Home-owned lifecycle state. It is invoked
 	// only for an accepted connection; a refused second enrollment changes
@@ -56,15 +56,26 @@ func (s *Server) Client(memberID string) (Transport, bool) {
 	return c, true
 }
 
-// Connect implements agentpb.MemberTunnelServiceServer. The first frame
-// must be a MemberEnrollment for this Home whose token matches
-// cfg.Tokens[member_id] (compared in constant time) from a Member that has
-// no live connection: a second enrollment is refused (AlreadyExists), not a
-// takeover, and the Member retries until keepalive has dropped the old
-// connection. An accepted enrollment is answered with the Home's nonce
-// before any other frame, and both sides derive the connection's delegation
-// key (deriveDelegationKey). Every later frame must be a MemberRPCResponse
-// or a project HTTP stream frame.
+// Connect implements agentpb.MemberTunnelServiceServer. Enrollment is a
+// mutual proof of the member's token bound to this connection
+// (enrollment.derive; docs/design/federation.md#trust-model):
+//
+//  1. The Member's MemberEnrollment names this Home and a member id and
+//     carries its nonce.
+//  2. The Home answers MemberEnrollmentChallenge with its nonce and the
+//     channel binding of its listener: the TLS exporter, or none on a
+//     plaintext listener (home.allow_insecure_tunnel).
+//  3. The Member's MemberEnrollmentProof must match the proof derived from
+//     cfg.Tokens[member_id] (compared in constant time); an unknown member
+//     id fails the same way.
+//  4. Only then is the connection registered, provided the member id has
+//     no live connection (a second enrollment is refused with
+//     AlreadyExists, not a takeover), and answered, before any other
+//     frame, with MemberEnrollmentAccepted carrying the Home's proof.
+//
+// The Home reveals its proof only to a peer that has proven the token.
+// Every later frame must be a MemberRPCResponse or a project HTTP stream
+// frame.
 func (s *Server) Connect(stream agentpb.MemberTunnelService_ConnectServer) error {
 	first, err := stream.Recv()
 	if err != nil {
@@ -77,13 +88,45 @@ func (s *Server) Connect(stream agentpb.MemberTunnelService_ConnectServer) error
 	if enroll.HomeId != s.cfg.HomeID {
 		return status.Errorf(codes.PermissionDenied, "membertunnel: home_id %q does not match this Home", enroll.HomeId)
 	}
-	if !tokenMatches(s.cfg.Tokens[enroll.MemberId], enroll.Token) {
-		return status.Errorf(codes.PermissionDenied, "membertunnel: member %q failed enrollment", enroll.MemberId)
+	transcript := enrollment{
+		homeID:      s.cfg.HomeID,
+		memberID:    enroll.MemberId,
+		memberNonce: enroll.Nonce,
+		homeNonce:   newNonce(),
+		binding:     agentpb.MemberChannelBinding_MEMBER_CHANNEL_BINDING_NONE,
 	}
-	homeNonce := newNonce()
-	key, err := deriveDelegationKey(enroll.Token, enroll.Nonce, homeNonce, s.cfg.HomeID, enroll.MemberId)
+	exporter, isTLS, err := tlsExporter(stream.Context())
+	if err != nil {
+		return status.Error(codes.FailedPrecondition, err.Error())
+	}
+	if isTLS {
+		transcript.binding = agentpb.MemberChannelBinding_MEMBER_CHANNEL_BINDING_TLS_EXPORTER
+		transcript.exporter = exporter
+	}
+	if len(transcript.memberNonce) != nonceSize {
+		return status.Errorf(codes.InvalidArgument, "membertunnel: enrollment nonce must be %d bytes", nonceSize)
+	}
+	if err := stream.Send(&agentpb.HomeMessage{Payload: &agentpb.HomeMessage_Challenge{Challenge: &agentpb.MemberEnrollmentChallenge{
+		Nonce:          transcript.homeNonce,
+		ChannelBinding: transcript.binding,
+	}}}); err != nil {
+		return err
+	}
+	second, err := stream.Recv()
+	if err != nil {
+		return err
+	}
+	proof := second.GetProof()
+	if proof == nil {
+		return status.Error(codes.InvalidArgument, "membertunnel: second frame must be MemberEnrollmentProof")
+	}
+	token := s.cfg.Tokens[enroll.MemberId]
+	secrets, err := transcript.derive(token)
 	if err != nil {
 		return status.Error(codes.InvalidArgument, err.Error())
+	}
+	if token == "" || !proofMatches(secrets.memberProof, proof.Proof) {
+		return status.Errorf(codes.PermissionDenied, "membertunnel: member %q failed enrollment", enroll.MemberId)
 	}
 
 	var sendMu sync.Mutex
@@ -92,7 +135,7 @@ func (s *Server) Connect(stream agentpb.MemberTunnelService_ConnectServer) error
 		defer sendMu.Unlock()
 		return stream.Send(msg)
 	}
-	rc := newRemoteMemberClient(enroll.MemberId, key, send)
+	rc := newRemoteMemberClient(enroll.MemberId, secrets.delegationKey, send)
 
 	// Register and answer under sendMu, so the acceptance is the first
 	// frame the Member sees even if a caller finds rc at once.
@@ -105,7 +148,7 @@ func (s *Server) Connect(stream agentpb.MemberTunnelService_ConnectServer) error
 	}
 	s.members[enroll.MemberId] = rc
 	s.mu.Unlock()
-	err = stream.Send(&agentpb.HomeMessage{Payload: &agentpb.HomeMessage_Enrolled{Enrolled: &agentpb.MemberEnrollmentAccepted{Nonce: homeNonce}}})
+	err = stream.Send(&agentpb.HomeMessage{Payload: &agentpb.HomeMessage_Enrolled{Enrolled: &agentpb.MemberEnrollmentAccepted{Proof: secrets.homeProof}}})
 	sendMu.Unlock()
 	if err != nil {
 		s.remove(enroll.MemberId)
@@ -119,7 +162,7 @@ func (s *Server) Connect(stream agentpb.MemberTunnelService_ConnectServer) error
 			return status.Errorf(codes.Internal, "membertunnel: persist enrollment: %v", err)
 		}
 	}
-	slog.Info("member enrolled", "member_id", enroll.MemberId, "home_id", enroll.HomeId)
+	slog.Info("member enrolled", "member_id", enroll.MemberId, "home_id", enroll.HomeId, "channel_binding", transcript.binding.String())
 	defer func() {
 		s.remove(enroll.MemberId)
 		rc.closeAll()

@@ -139,7 +139,7 @@ var ExecutionPlaneKeys = []string{
 // (execution plane only) rejects them.
 var ControlPlaneKeys = []string{
 	"server.http_addr", "server.auth_signing_key", "server.allow_insecure_trusted_mode",
-	"server.db.control", "home.tunnel_addr", "home.members",
+	"server.db.control", "home.tunnel_addr", "home.members", "home.allow_insecure_tunnel",
 	"mcp.allowed_origins", "mcp.allowed_hosts",
 }
 
@@ -210,11 +210,16 @@ func validateDeployment(c RootConfig) error {
 		if c.Home.URL == "" {
 			return fmt.Errorf("config: home.url is required when deployment.mode is member")
 		}
-		// The tunnel carries the enrollment token and every delegation:
-		// TLS only, no plaintext opt-out (docs/design/federation.md#trust-model).
+		// The Member follows home.url's scheme: https (the default Home
+		// tunnel), or http for a Home with home.allow_insecure_tunnel. A
+		// scheme that does not match the Home fails at connect
+		// (docs/design/federation.md#trust-model).
 		homeURL, err := url.Parse(c.Home.URL)
-		if err != nil || homeURL.Host == "" || homeURL.Scheme != "https" {
-			return fmt.Errorf("config: home.url must be an https URL when deployment.mode is member (the Member tunnel is TLS only; trust a private or self-signed Home certificate with home.ca_file)")
+		if err != nil || homeURL.Host == "" || (homeURL.Scheme != "https" && homeURL.Scheme != "http") {
+			return fmt.Errorf("config: home.url must be an https or http URL when deployment.mode is member")
+		}
+		if homeURL.Scheme == "http" && c.Home.CAFile != "" {
+			return fmt.Errorf("config: home.ca_file needs an https home.url")
 		}
 		if c.Home.EnrollmentToken == "" {
 			return fmt.Errorf("config: home.enrollment_token is required when deployment.mode is member")
@@ -246,6 +251,9 @@ func validateHomeFederation(c RootConfig) error {
 		if len(c.Home.Members) != 0 {
 			return fmt.Errorf("config: home.tunnel_addr is required when home.members is configured")
 		}
+		if c.Home.AllowInsecureTunnel {
+			return fmt.Errorf("config: home.allow_insecure_tunnel needs home.tunnel_addr")
+		}
 		return nil
 	}
 	if c.Home.ID == "" {
@@ -258,9 +266,6 @@ func validateHomeFederation(c RootConfig) error {
 		if strings.TrimSpace(memberID) == "" || strings.TrimSpace(token) == "" {
 			return fmt.Errorf("config: home.members must contain non-empty member IDs and tokens")
 		}
-	}
-	if !c.Server.TLS.Enabled {
-		return fmt.Errorf("config: server.tls.enabled is required when home.tunnel_addr is configured (the Member tunnel is TLS only)")
 	}
 	return nil
 }

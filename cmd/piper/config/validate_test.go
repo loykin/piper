@@ -158,19 +158,30 @@ func TestValidateHomeRejectsWorkloadAddrEqualToHTTPAddr(t *testing.T) {
 	}
 }
 
-// The Member tunnel is TLS only: a home.url that is not https is refused,
-// plaintext http included.
-func TestValidateDeploymentMemberRequiresHTTPSHomeURL(t *testing.T) {
-	for _, homeURL := range []string{"grpc://home.example.com", "http://home.example.com:9090"} {
-		cfg := RootConfig{
+// A Member's home.url is https or http (for a Home with
+// home.allow_insecure_tunnel); home.ca_file needs https.
+func TestValidateDeploymentMemberHomeURL(t *testing.T) {
+	member := func(homeURL, caFile string) RootConfig {
+		return RootConfig{
 			Storage:    StorageConfig{URL: "s3://bucket"},
 			Deployment: DeploymentConfig{Mode: DeploymentModeMember, MemberID: "member-1"},
-			Home:       HomeConfig{ID: "home-1", URL: homeURL, EnrollmentToken: "secret"},
+			Home:       HomeConfig{ID: "home-1", URL: homeURL, EnrollmentToken: "secret", CAFile: caFile},
 			Runtime:    RuntimeConfig{Type: InfrastructureBaremetal},
 		}
-		if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "must be an https URL") {
-			t.Fatalf("%s: expected home.url scheme error, got: %v", homeURL, err)
+	}
+	for _, homeURL := range []string{"https://home.example.com:9090", "http://home.example.com:9090"} {
+		if err := ValidateServer(member(homeURL, "")); err != nil {
+			t.Errorf("%s rejected: %v", homeURL, err)
 		}
+	}
+	if err := ValidateServer(member("grpc://home.example.com", "")); err == nil || !strings.Contains(err.Error(), "https or http URL") {
+		t.Errorf("grpc scheme: %v", err)
+	}
+	if err := ValidateServer(member("https://home.example.com", "ca.crt")); err != nil {
+		t.Errorf("https with ca_file rejected: %v", err)
+	}
+	if err := ValidateServer(member("http://home.example.com", "ca.crt")); err == nil || !strings.Contains(err.Error(), "home.ca_file needs an https") {
+		t.Errorf("http with ca_file: %v", err)
 	}
 }
 
@@ -199,12 +210,17 @@ func TestValidateDeploymentHomeFederation(t *testing.T) {
 		t.Fatalf("expected home.id error, got: %v", err)
 	}
 	base.Home.ID = "home-1"
-	if err := ValidateServer(base); err == nil || !strings.Contains(err.Error(), "server.tls.enabled is required") {
-		t.Fatalf("expected the tunnel to require TLS, got: %v", err)
-	}
-	base.Server.TLS = TLSConfig{Enabled: true, CertFile: "server.crt", KeyFile: "server.key"}
+	// No server.tls: the Home generates its tunnel certificate.
 	if err := ValidateServer(base); err != nil {
 		t.Fatalf("valid home federation config rejected: %v", err)
+	}
+	base.Home.AllowInsecureTunnel = true
+	if err := ValidateServer(base); err != nil {
+		t.Fatalf("plaintext tunnel rejected: %v", err)
+	}
+	base.Home.TunnelAddr, base.Home.Members = "", nil
+	if err := ValidateServer(base); err == nil || !strings.Contains(err.Error(), "home.allow_insecure_tunnel needs home.tunnel_addr") {
+		t.Fatalf("allow_insecure_tunnel without a tunnel: %v", err)
 	}
 }
 
@@ -332,7 +348,6 @@ func TestValidateDeploymentMemberRejectsControlDatabase(t *testing.T) {
 func controlOnlyHome() RootConfig {
 	c := Defaults()
 	c.Home = HomeConfig{ID: "home-1", TunnelAddr: ":9090", Members: map[string]string{"member-1": "token-1"}}
-	c.Server.TLS = TLSConfig{Enabled: true, CertFile: "server.crt", KeyFile: "server.key"}
 	return c
 }
 
@@ -400,6 +415,7 @@ func TestValidateMemberRejectsControlPlaneKeys(t *testing.T) {
 		"server.db.control":                  func(c *RootConfig) { c.Server.DB.Control.Path = "x.db" },
 		"home.tunnel_addr":                   func(c *RootConfig) { c.Home.TunnelAddr = ":9090" },
 		"home.members":                       func(c *RootConfig) { c.Home.Members = map[string]string{"m": "t"} },
+		"home.allow_insecure_tunnel":         func(c *RootConfig) { c.Home.AllowInsecureTunnel = true },
 		"mcp.allowed_origins":                func(c *RootConfig) { c.MCP.AllowedOrigins = []string{"https://x"} },
 		"mcp.allowed_hosts":                  func(c *RootConfig) { c.MCP.AllowedHosts = []string{"x"} },
 	} {

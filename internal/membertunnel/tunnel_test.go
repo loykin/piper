@@ -3,6 +3,7 @@ package membertunnel
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"io"
 	"net"
 	"net/http"
@@ -38,25 +39,51 @@ func startTestServerWithKeepalive(t *testing.T, cfg ServerConfig, pingEvery, pin
 	}
 	srv := NewServer(cfg)
 	certFile, keyFile := testutil.TLSCert(t)
-	options, err := serverOptions(certFile, keyFile, pingEvery, pingTimeout)
+	certificate, err := tls.LoadX509KeyPair(certFile, keyFile)
 	if err != nil {
 		t.Fatal(err)
 	}
+	serveTunnel(t, lis, srv, serverOptions(&certificate, pingEvery, pingTimeout))
+	return srv, lis.Addr().String(), certFile
+}
+
+// startPlaintextTestServer starts a Home tunnel server on a loopback
+// plaintext listener, as home.allow_insecure_tunnel does.
+func startPlaintextTestServer(t *testing.T, cfg ServerConfig) (*Server, string) {
+	t.Helper()
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := NewServer(cfg)
+	serveTunnel(t, lis, srv, InsecureServerOptions())
+	return srv, lis.Addr().String()
+}
+
+func serveTunnel(t *testing.T, lis net.Listener, srv *Server, options []grpc.ServerOption) {
+	t.Helper()
 	grpcServer := grpc.NewServer(options...)
 	agentpb.RegisterMemberTunnelServiceServer(grpcServer, srv)
 	go func() { _ = grpcServer.Serve(lis) }()
 	t.Cleanup(grpcServer.Stop)
-	return srv, lis.Addr().String(), certFile
 }
 
-// enrollOnce dials the Home at addr once, as Run does, and serves the
-// connection until it ends.
+// enrollOnce dials the Home at addr once over https, as Run does, and
+// serves the connection until it ends. ca is home.ca_file; empty means no
+// chain verification.
 func enrollOnce(ctx context.Context, t *testing.T, cli *Client, addr, ca string) error {
 	t.Helper()
-	options, err := clientDialOptions("127.0.0.1", ca)
+	return dialOnce(ctx, t, cli, "https", addr, ca)
+}
+
+// dialOnce is enrollOnce for a home.url scheme.
+func dialOnce(ctx context.Context, t *testing.T, cli *Client, scheme, addr, ca string) error {
+	t.Helper()
+	options, err := clientDialOptions(scheme, "127.0.0.1", ca)
 	if err != nil {
 		t.Fatal(err)
 	}
+	cli.scheme = scheme
 	return cli.connectAndServe(ctx, addr, options)
 }
 

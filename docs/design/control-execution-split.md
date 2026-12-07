@@ -388,10 +388,12 @@ that happen to share a process, not one database with a convention.
 - System-scoped calls (§7) carry an empty `ProjectID` and role admin. The
   Home issues them only behind `requireSystemAdmin`. The Member's
   `/system` group accepts only delegations with an empty `ProjectID`.
-- **Step 7 (done)** closed G6: the tunnel is TLS only, the enrollment
-  token is compared in constant time, each connection signs with its own
-  key derived from the token and both sides' nonces (the in-process key
-  stays a per-process random key), a second live enrollment is refused,
+- **Step 7 (done)** closed G6: each connection signs with its own key
+  derived at enrollment (the in-process key stays a per-process random
+  key; the tunnel's transport and enrollment are now a zero-config TLS
+  tunnel and a channel-bound proof that never sends the token,
+  [federation.md#trust-model](federation.md#trust-model)), a second live
+  enrollment is refused,
   and each delegation carries a nonce the endpoint accepts once. It also
   closed G7: each stream direction is flow controlled by a credit window
   ([federation.md#trust-model](federation.md#trust-model)).

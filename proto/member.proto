@@ -13,9 +13,15 @@ option go_package = "github.com/loykin/piper/internal/agentpb";
 // collisions.
 //
 // The Member dials Connect() and keeps the stream open for its lifetime.
-// - First MemberMessage must be a MemberEnrollment (identifies the Member).
-// - First HomeMessage is a MemberEnrollmentAccepted; a rejected enrollment
-//   ends the stream with a gRPC status instead.
+// Enrollment is a mutual proof of the enrollment token bound to this
+// connection's TLS session; the token itself never crosses the wire
+// (docs/design/federation.md#trust-model):
+// 1. Member → Home: MemberEnrollment (home_id, member_id, Member nonce).
+// 2. Home → Member: MemberEnrollmentChallenge (Home nonce, channel binding).
+// 3. Member → Home: MemberEnrollmentProof (the Member's proof).
+// 4. Home → Member: MemberEnrollmentAccepted (the Home's proof); the Member
+//    serves nothing until it has verified it.
+// A rejected enrollment ends the stream with a gRPC status instead.
 // - Home sends fixed project-domain RPC commands or opens a project-scoped
 //   virtual HTTP connection for browser proxy traffic.
 // - Member replies with RPC responses or multiplexed HTTP/WebSocket bytes.
@@ -30,26 +36,46 @@ message MemberMessage {
     MemberEnrollment  enroll   = 1;
     MemberRPCResponse response = 2;
     MemberHTTPStreamData http_stream = 3;
+    MemberEnrollmentProof proof = 4;
   }
 }
 
 // MemberEnrollment is the first message a Member sends after connecting.
-// token is the static per-Member enrollment secret configured on both
-// sides; it only proves the Member's identity at enrollment and never keys
-// a signature. nonce (32 random bytes) is the Member's half of the salt
-// from which both sides derive this connection's delegation key
-// (docs/design/federation.md#trust-model). Rotation/revocation is deferred.
+// nonce is 32 random bytes. It carries no secret.
 message MemberEnrollment {
   string home_id   = 1;
   string member_id = 2;
-  string token     = 3;
-  bytes  nonce     = 4;
+  bytes  nonce     = 3;
 }
 
-// MemberEnrollmentAccepted is the Home's first message on an accepted
-// enrollment. nonce (32 random bytes) is the Home's half of the key salt.
+// MemberChannelBinding names what the enrollment proofs are bound to. The
+// Home chooses it from its own listener; a Member follows it.
+enum MemberChannelBinding {
+  MEMBER_CHANNEL_BINDING_UNSPECIFIED = 0;
+  // The TLS exporter (RFC 9266 tls-exporter) of the Home's TLS session.
+  MEMBER_CHANNEL_BINDING_TLS_EXPORTER = 1;
+  // No channel binding: the Home's listener is plaintext
+  // (home.allow_insecure_tunnel).
+  MEMBER_CHANNEL_BINDING_NONE = 2;
+}
+
+// MemberEnrollmentChallenge is the Home's answer to a MemberEnrollment.
+// nonce is 32 random bytes.
+message MemberEnrollmentChallenge {
+  bytes                nonce           = 1;
+  MemberChannelBinding channel_binding = 2;
+}
+
+// MemberEnrollmentProof is the Member's proof that it holds the enrollment
+// token, bound to the enrollment transcript and channel.
+message MemberEnrollmentProof {
+  bytes proof = 1;
+}
+
+// MemberEnrollmentAccepted is the Home's last enrollment message: its own
+// proof over the same transcript.
 message MemberEnrollmentAccepted {
-  bytes nonce = 1;
+  bytes proof = 1;
 }
 
 // MemberRPCResponse carries the result (or error) for a MemberRPCCommand.
@@ -67,6 +93,7 @@ message HomeMessage {
     MemberHTTPStreamOpen http_open = 2;
     MemberHTTPStreamData http_stream = 3;
     MemberEnrollmentAccepted enrolled = 4;
+    MemberEnrollmentChallenge challenge = 5;
   }
 }
 

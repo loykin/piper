@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/loykin/piper/internal/agentpb"
 	"github.com/loykin/piper/internal/memberclient"
@@ -18,16 +20,19 @@ import (
 
 // Config configures a Member's outbound tunnel to its Home.
 type Config struct {
-	// HomeURL is the Home's tunnel address; it must be https.
+	// HomeURL is the Home's tunnel address: https, or http to reach a Home
+	// whose tunnel listener is plaintext (home.allow_insecure_tunnel).
 	HomeURL  string
 	HomeID   string
 	MemberID string
 	// Token is this Member's static enrollment secret, configured on both
 	// sides — see server.go's ServerConfig.Tokens and the package doc for
-	// why rotation/revocation is deferred.
+	// why rotation/revocation is deferred. It never crosses the wire.
 	Token string
-	// CAFile is a PEM bundle the Home's tunnel certificate is verified
-	// against (home.ca_file); empty means the system roots.
+	// CAFile is a PEM bundle the Home's tunnel certificate chain is
+	// verified against (home.ca_file). Empty: the chain is not verified and
+	// the Home is authenticated by the channel-bound enrollment proof only
+	// (clientDialOptions).
 	CAFile string
 }
 
@@ -43,6 +48,8 @@ type Client struct {
 	member         memberclient.Client
 	project        projectclient.StreamClient
 	reconnectDelay time.Duration
+	// scheme is HomeURL's scheme, for the connection-failure hint.
+	scheme string
 }
 
 // NewClient creates the tunnel transport of Member cfg.MemberID. member
@@ -53,20 +60,22 @@ func NewClient(cfg Config, member memberclient.Client, project projectclient.Str
 }
 
 // Run connects to Home and serves RPC commands, reconnecting on disconnect.
-// Blocks until ctx is cancelled. A HomeURL that is not https fails at once:
-// the tunnel carries the enrollment token and is TLS only.
+// Blocks until ctx is cancelled. The transport follows HomeURL's scheme
+// (clientDialOptions); a scheme that does not match the Home's listener
+// fails each connection attempt with a hint.
 func (c *Client) Run(ctx context.Context) error {
 	if c.cfg.HomeURL == "" || c.cfg.HomeID == "" || c.cfg.MemberID == "" {
 		return fmt.Errorf("membertunnel client: HomeURL, HomeID, and MemberID are required")
 	}
 	u, err := url.Parse(c.cfg.HomeURL)
-	if err != nil || u.Host == "" || u.Scheme != "https" {
-		return fmt.Errorf("membertunnel client: HomeURL %q must be an https URL", c.cfg.HomeURL)
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("membertunnel client: HomeURL %q must be an https or http URL", c.cfg.HomeURL)
 	}
-	dialOptions, err := clientDialOptions(u.Hostname(), c.cfg.CAFile)
+	dialOptions, err := clientDialOptions(u.Scheme, u.Hostname(), c.cfg.CAFile)
 	if err != nil {
 		return err
 	}
+	c.scheme = u.Scheme
 	for {
 		if err := c.connectAndServe(ctx, u.Host, dialOptions); err != nil && ctx.Err() == nil {
 			slog.Warn("member tunnel disconnected, reconnecting", "member_id", c.cfg.MemberID, "in", c.reconnectDelay, "err", err)
@@ -91,15 +100,31 @@ func (c *Client) connectAndServe(ctx context.Context, target string, dialOptions
 	defer cancel()
 	stream, err := stub.Connect(streamCtx)
 	if err != nil {
+		return c.transportHint(err)
+	}
+	return c.transportHint(c.serve(streamCtx, stream))
+}
+
+// transportHint adds to a connection failure what a home.url scheme that
+// does not match the Home's tunnel listener looks like.
+func (c *Client) transportHint(err error) error {
+	if status.Code(err) != codes.Unavailable {
 		return err
 	}
-	return c.serve(streamCtx, stream)
+	switch c.scheme {
+	case "http":
+		return fmt.Errorf("%w (home.url is http, which reaches only a plaintext tunnel, home.allow_insecure_tunnel on the Home; a Home's tunnel serves TLS by default: use https)", err)
+	case "https":
+		return fmt.Errorf("%w (home.url is https: the Home's tunnel, or a proxy in front of it, must serve TLS; a Home with home.allow_insecure_tunnel and no TLS proxy in front needs http)", err)
+	}
+	return err
 }
 
 // memberStream is the subset of agentpb.MemberTunnelService_ConnectClient
 // that serve's frame loop needs, so tests can inject a fake instead of
 // requiring a real network listener.
 type memberStream interface {
+	Context() context.Context
 	Send(*agentpb.MemberMessage) error
 	Recv() (*agentpb.HomeMessage, error)
 }
@@ -115,7 +140,8 @@ type memberConn struct {
 }
 
 // serve runs the enrollment handshake and the command dispatch loop against
-// an already-established stream.
+// an already-established stream. It serves no frame from the Home before
+// enroll has verified the Home's proof.
 func (c *Client) serve(ctx context.Context, stream memberStream) error {
 	var sendMu sync.Mutex
 	send := func(msg *agentpb.MemberMessage) error {
@@ -124,28 +150,7 @@ func (c *Client) serve(ctx context.Context, stream memberStream) error {
 		return stream.Send(msg)
 	}
 
-	memberNonce := newNonce()
-	if err := send(&agentpb.MemberMessage{
-		Payload: &agentpb.MemberMessage_Enroll{
-			Enroll: &agentpb.MemberEnrollment{
-				HomeId:   c.cfg.HomeID,
-				MemberId: c.cfg.MemberID,
-				Token:    c.cfg.Token,
-				Nonce:    memberNonce,
-			},
-		},
-	}); err != nil {
-		return err
-	}
-	first, err := stream.Recv()
-	if err != nil {
-		return err
-	}
-	accepted := first.GetEnrolled()
-	if accepted == nil {
-		return fmt.Errorf("membertunnel client: Home's first frame is not an enrollment acceptance")
-	}
-	key, err := deriveDelegationKey(c.cfg.Token, memberNonce, accepted.Nonce, c.cfg.HomeID, c.cfg.MemberID)
+	key, err := c.enroll(stream, send)
 	if err != nil {
 		return err
 	}
@@ -260,4 +265,66 @@ func (m *memberConn) handle(ctx context.Context, cmd *agentpb.MemberRPCCommand) 
 	}
 	resp.Payload = payload
 	return resp
+}
+
+// enroll runs the Member's side of enrollment (Server.Connect) and returns
+// the connection's delegation key. The Member follows the channel binding
+// the Home names: the Home verifies the Member's proof against its own
+// listener's binding, so a binding changed on the way only fails the
+// enrollment. The Member proves the token first and then verifies the
+// Home's proof in constant time; a Home that cannot prove the token gets
+// nothing but the Member's proof.
+func (c *Client) enroll(stream memberStream, send func(*agentpb.MemberMessage) error) (string, error) {
+	transcript := enrollment{homeID: c.cfg.HomeID, memberID: c.cfg.MemberID, memberNonce: newNonce()}
+	if err := send(&agentpb.MemberMessage{Payload: &agentpb.MemberMessage_Enroll{Enroll: &agentpb.MemberEnrollment{
+		HomeId:   transcript.homeID,
+		MemberId: transcript.memberID,
+		Nonce:    transcript.memberNonce,
+	}}}); err != nil {
+		return "", err
+	}
+	first, err := stream.Recv()
+	if err != nil {
+		return "", err
+	}
+	challenge := first.GetChallenge()
+	if challenge == nil {
+		return "", fmt.Errorf("membertunnel client: Home's first frame is not an enrollment challenge")
+	}
+	transcript.homeNonce = challenge.Nonce
+	transcript.binding = challenge.ChannelBinding
+	exporter, isTLS, err := tlsExporter(stream.Context())
+	if err != nil {
+		return "", err
+	}
+	switch transcript.binding {
+	case agentpb.MemberChannelBinding_MEMBER_CHANNEL_BINDING_TLS_EXPORTER:
+		if !isTLS {
+			return "", fmt.Errorf("membertunnel client: the Home binds enrollment to TLS but this connection is plaintext")
+		}
+		transcript.exporter = exporter
+	case agentpb.MemberChannelBinding_MEMBER_CHANNEL_BINDING_NONE:
+		if isTLS && c.cfg.CAFile == "" {
+			slog.Warn("member tunnel: the Home's tunnel is plaintext behind a TLS-terminating proxy (home.allow_insecure_tunnel), and without home.ca_file the proxy is not authenticated: an on-path attacker could relay this connection", "home_url", c.cfg.HomeURL)
+		}
+	}
+	secrets, err := transcript.derive(c.cfg.Token)
+	if err != nil {
+		return "", err
+	}
+	if err := send(&agentpb.MemberMessage{Payload: &agentpb.MemberMessage_Proof{Proof: &agentpb.MemberEnrollmentProof{Proof: secrets.memberProof}}}); err != nil {
+		return "", err
+	}
+	second, err := stream.Recv()
+	if err != nil {
+		return "", err
+	}
+	accepted := second.GetEnrolled()
+	if accepted == nil {
+		return "", fmt.Errorf("membertunnel client: Home's enrollment answer is not an acceptance")
+	}
+	if !proofMatches(secrets.homeProof, accepted.Proof) {
+		return "", fmt.Errorf("membertunnel client: the Home failed to prove the enrollment token (a wrong token, or a party between the Member and the Home)")
+	}
+	return secrets.delegationKey, nil
 }

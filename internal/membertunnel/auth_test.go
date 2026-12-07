@@ -30,10 +30,7 @@ type boundaryTransport struct {
 
 func boundaryTransports(t *testing.T, member memberclient.Client, projectAPI *fakeProjectClient) []boundaryTransport {
 	t.Helper()
-	key, err := deriveDelegationKey("secret", newNonce(), newNonce(), "home-1", "member-1")
-	if err != nil {
-		t.Fatal(err)
-	}
+	key := testDelegationKey(t, "secret")
 	tunnel := &memberConn{endpoint: NewEndpoint("home-1", "member-1", key, member, projectAPI), streams: map[string]*tunnelStream{}}
 	local := NewInProcess("home-1", member, projectAPI)
 	return []boundaryTransport{

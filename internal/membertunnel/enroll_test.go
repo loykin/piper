@@ -1,7 +1,9 @@
 package membertunnel
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"io"
 	"net"
@@ -12,44 +14,96 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/loykin/piper/internal/agentpb"
 	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/security"
+	"github.com/loykin/piper/internal/testutil"
 )
 
-// Both sides derive the same key from the token and both nonces; another
-// nonce gives another key, and the key is not the token.
-func TestDelegationKeyIsDerivedPerConnection(t *testing.T) {
-	memberNonce, homeNonce := newNonce(), newNonce()
-	key, err := deriveDelegationKey("secret", memberNonce, homeNonce, "home-1", "member-1")
+// testDelegationKey is a connection's delegation key from token, as an
+// enrollment over TLS derives it.
+func testDelegationKey(t *testing.T, token string) string {
+	t.Helper()
+	secrets, err := testTranscript().derive(token)
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, _ := deriveDelegationKey("secret", memberNonce, homeNonce, "home-1", "member-1")
-	if key != again || key == "secret" || strings.Contains(key, "secret") {
-		t.Fatalf("key=%q again=%q", key, again)
+	return secrets.delegationKey
+}
+
+func testTranscript() enrollment {
+	return enrollment{
+		homeID: "home-1", memberID: "member-1",
+		memberNonce: newNonce(), homeNonce: newNonce(),
+		binding:  agentpb.MemberChannelBinding_MEMBER_CHANNEL_BINDING_TLS_EXPORTER,
+		exporter: newNonce(),
 	}
-	for name, other := range map[string]func() (string, error){
-		"another member nonce": func() (string, error) {
-			return deriveDelegationKey("secret", newNonce(), homeNonce, "home-1", "member-1")
+}
+
+// Both sides derive the same proofs and key from the same transcript and
+// token; any other transcript field or token gives others. None of them is
+// the token, and the two proofs and the key differ.
+func TestEnrollmentSecretsAreBoundToTheTranscript(t *testing.T) {
+	base := testTranscript()
+	secrets, err := base.derive("secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, _ := base.derive("secret")
+	if !bytes.Equal(secrets.memberProof, again.memberProof) || !bytes.Equal(secrets.homeProof, again.homeProof) || secrets.delegationKey != again.delegationKey {
+		t.Fatal("the same transcript derived different secrets")
+	}
+	if bytes.Equal(secrets.memberProof, secrets.homeProof) || strings.Contains(secrets.delegationKey, "secret") || bytes.Contains(secrets.memberProof, []byte("secret")) {
+		t.Fatalf("secrets = %+v", secrets)
+	}
+	variants := map[string]func(e *enrollment) string{
+		"another token":        func(*enrollment) string { return "other" },
+		"another member nonce": func(e *enrollment) string { e.memberNonce = newNonce(); return "secret" },
+		"another home nonce":   func(e *enrollment) string { e.homeNonce = newNonce(); return "secret" },
+		"another member":       func(e *enrollment) string { e.memberID = "member-2"; return "secret" },
+		"another home":         func(e *enrollment) string { e.homeID = "home-2"; return "secret" },
+		"another TLS session":  func(e *enrollment) string { e.exporter = newNonce(); return "secret" },
+		"no channel binding": func(e *enrollment) string {
+			e.binding, e.exporter = agentpb.MemberChannelBinding_MEMBER_CHANNEL_BINDING_NONE, nil
+			return "secret"
 		},
-		"another home nonce": func() (string, error) {
-			return deriveDelegationKey("secret", memberNonce, newNonce(), "home-1", "member-1")
-		},
-		"another member": func() (string, error) {
-			return deriveDelegationKey("secret", memberNonce, homeNonce, "home-1", "member-2")
-		},
-	} {
-		if k, err := other(); err != nil || k == key {
-			t.Errorf("%s: key=%q err=%v, want another key", name, k, err)
+	}
+	for name, change := range variants {
+		e := base
+		token := change(&e)
+		other, err := e.derive(token)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if bytes.Equal(other.memberProof, secrets.memberProof) || bytes.Equal(other.homeProof, secrets.homeProof) || other.delegationKey == secrets.delegationKey {
+			t.Errorf("%s: derived the same secrets", name)
 		}
 	}
-	if _, err := deriveDelegationKey("secret", nil, homeNonce, "home-1", "member-1"); err == nil {
-		t.Error("an empty nonce was accepted")
+	for name, change := range map[string]func(e *enrollment){
+		"short nonce":               func(e *enrollment) { e.memberNonce = e.memberNonce[:8] },
+		"TLS binding, no exporter":  func(e *enrollment) { e.exporter = nil },
+		"no binding, with exporter": func(e *enrollment) { e.binding = agentpb.MemberChannelBinding_MEMBER_CHANNEL_BINDING_NONE },
+		"unspecified binding":       func(e *enrollment) { e.binding = agentpb.MemberChannelBinding_MEMBER_CHANNEL_BINDING_UNSPECIFIED },
+	} {
+		e := base
+		change(&e)
+		if _, err := e.derive("secret"); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// NewToken returns 32 random bytes, base64url: 43 characters, at least
+// MinTokenBytes long, and a fresh one each time.
+func TestNewToken(t *testing.T) {
+	token := NewToken()
+	if len(token) != 43 || len(token) < MinTokenBytes || strings.ContainsAny(token, "+/=") || token == NewToken() {
+		t.Fatalf("token = %q", token)
 	}
 }
 
@@ -74,45 +128,331 @@ func TestEndpointPrunesExpiredNonces(t *testing.T) {
 	}
 }
 
-// A Member refuses a Home URL that is not https, before dialing.
-func TestClientRefusesPlaintextHomeURL(t *testing.T) {
-	cli := NewClient(Config{HomeURL: "http://127.0.0.1:1", HomeID: "home-1", MemberID: "member-1", Token: "secret"}, &fakeMember{}, nil)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	if err := cli.Run(ctx); err == nil || !strings.Contains(err.Error(), "https") {
-		t.Fatalf("Run with an http Home URL = %v", err)
+// deleteOver enrolls cli in the background and makes one call over the
+// enrolled connection, which proves the delegation keys of both sides
+// agree.
+func deleteOver(t *testing.T, srv *Server, cli *Client) {
+	t.Helper()
+	deleted := make(chan struct{}, 1)
+	cli.member = &fakeMember{deleteProjectFn: func(context.Context, memberclient.AuthContext, project.ProjectRef) error {
+		deleted <- struct{}{}
+		return nil
+	}}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go func() { _ = cli.Run(ctx) }()
+	var remote Transport
+	if !waitUntilTunnel(5*time.Second, func() bool {
+		var ok bool
+		remote, ok = srv.Client("member-1")
+		return ok
+	}) {
+		t.Fatal("member never enrolled")
 	}
+	ref := project.ProjectRef{HomeID: "home-1", MemberID: "member-1", ProjectID: "p"}
+	if err := remote.DeleteProject(ctx, memberclient.AuthContext{Role: security.ProjectRoleAdmin}, ref); err != nil {
+		t.Fatalf("call over the enrolled connection: %v", err)
+	}
+	<-deleted
 }
 
-// The Home's tunnel listener speaks only TLS, and a Member verifies the
-// Home's certificate.
-func TestTunnelIsTLSOnly(t *testing.T) {
-	srv, addr, _ := startTestServer(t, ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"}})
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+// Zero config: the Home serves its generated certificate (no server.tls),
+// the Member sets no home.ca_file, and enrollment over TLS still succeeds,
+// authenticated by the channel-bound proofs.
+func TestZeroConfigTLSEnrollment(t *testing.T) {
+	certificate, created, err := LoadOrCreateCertificate(t.TempDir())
+	if err != nil || !created {
+		t.Fatalf("LoadOrCreateCertificate: created=%v err=%v", created, err)
+	}
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = conn.Close() }()
-	stream, err := agentpb.NewMemberTunnelServiceClient(conn).Connect(ctx)
-	if err == nil {
-		_ = stream.Send(&agentpb.MemberMessage{Payload: &agentpb.MemberMessage_Enroll{Enroll: &agentpb.MemberEnrollment{HomeId: "home-1", MemberId: "member-1", Token: "secret", Nonce: newNonce()}}})
-		_, err = stream.Recv()
-	}
-	if err == nil {
-		t.Fatal("a plaintext connection reached the tunnel")
-	}
+	srv := NewServer(ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"}})
+	serveTunnel(t, lis, srv, ServerOptions(certificate))
+	deleteOver(t, srv, NewClient(Config{HomeURL: "https://" + lis.Addr().String(), HomeID: "home-1", MemberID: "member-1", Token: "secret"}, nil, nil))
+}
 
-	// Without the CA file the self-signed Home certificate is not trusted.
-	cli := NewClient(Config{HomeID: "home-1", MemberID: "member-1", Token: "secret"}, &fakeMember{}, nil)
-	if err := enrollOnce(ctx, t, cli, addr, ""); err == nil {
-		t.Fatal("an untrusted Home certificate was accepted")
+// With home.ca_file the Member verifies the chain as well: the CA that
+// signed the Home's certificate enrolls, another CA is refused before
+// enrollment.
+func TestCAFileVerifiesTheHomeCertificate(t *testing.T) {
+	srv, addr, ca := startTestServer(t, ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"}})
+	otherCA, _ := testutil.TLSCert(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	cli := NewClient(Config{HomeID: "home-1", MemberID: "member-1", Token: "secret", CAFile: otherCA}, &fakeMember{}, nil)
+	if err := enrollOnce(ctx, t, cli, addr, otherCA); err == nil || !strings.Contains(err.Error(), "certificate") {
+		t.Fatalf("a Home certificate from another CA: %v", err)
 	}
 	if _, ok := srv.Client("member-1"); ok {
-		t.Fatal("a Member enrolled without TLS")
+		t.Fatal("a Member enrolled against an untrusted certificate")
 	}
+	deleteOver(t, srv, NewClient(Config{HomeURL: "https://" + addr, CAFile: ca, HomeID: "home-1", MemberID: "member-1", Token: "secret"}, nil, nil))
+}
+
+// home.allow_insecure_tunnel: a plaintext listener and an http home.url
+// enroll with no channel binding; the token still never crosses the wire.
+func TestPlaintextTunnelEnrolls(t *testing.T) {
+	srv, addr := startPlaintextTestServer(t, ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"}})
+	deleteOver(t, srv, NewClient(Config{HomeURL: "http://" + addr, HomeID: "home-1", MemberID: "member-1", Token: "secret"}, nil, nil))
+}
+
+// A plaintext Home behind a TLS-terminating proxy (an ingress): the Member
+// dials https, the Home names no channel binding, and the Member follows.
+func TestPlaintextHomeBehindATLSTerminatingProxyEnrolls(t *testing.T) {
+	srv, addr := startPlaintextTestServer(t, ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"}})
+	proxy := startTLSTerminatingProxy(t, addr)
+	deleteOver(t, srv, NewClient(Config{HomeURL: "https://" + proxy, HomeID: "home-1", MemberID: "member-1", Token: "secret"}, nil, nil))
+}
+
+// A home.url scheme that does not match the Home's listener fails at
+// connect, with a hint that names the setting.
+func TestMismatchedSchemeFailsClearly(t *testing.T) {
+	tlsHome, tlsAddr, _ := startTestServer(t, ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"}})
+	plainHome, plainAddr := startPlaintextTestServer(t, ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"}})
+	for _, tc := range []struct {
+		name, scheme, addr, want string
+		home                     *Server
+	}{
+		{"http Member, TLS Home", "http", tlsAddr, "home.url is http", tlsHome},
+		{"https Member, plaintext Home", "https", plainAddr, "home.url is https", plainHome},
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		cli := NewClient(Config{HomeID: "home-1", MemberID: "member-1", Token: "secret"}, &fakeMember{}, nil)
+		err := dialOnce(ctx, t, cli, tc.scheme, tc.addr, "")
+		cancel()
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want an error naming %q", tc.name, err, tc.want)
+		}
+		t.Logf("%s: %v", tc.name, err)
+		if _, ok := tc.home.Client("member-1"); ok {
+			t.Errorf("%s: the Member enrolled", tc.name)
+		}
+	}
+}
+
+// fakeHome is a tunnel server that knows the wrong token: it answers the
+// Member's proof with its own (wrong) proof and then sends a command.
+type fakeHome struct {
+	agentpb.UnimplementedMemberTunnelServiceServer
+	token string
+}
+
+func (f *fakeHome) Connect(stream agentpb.MemberTunnelService_ConnectServer) error {
+	first, err := stream.Recv()
+	if err != nil {
+		return err
+	}
+	exporter, _, err := tlsExporter(stream.Context())
+	if err != nil {
+		return err
+	}
+	e := enrollment{homeID: "home-1", memberID: first.GetEnroll().MemberId, memberNonce: first.GetEnroll().Nonce, homeNonce: newNonce(), binding: agentpb.MemberChannelBinding_MEMBER_CHANNEL_BINDING_TLS_EXPORTER, exporter: exporter}
+	if err := stream.Send(&agentpb.HomeMessage{Payload: &agentpb.HomeMessage_Challenge{Challenge: &agentpb.MemberEnrollmentChallenge{Nonce: e.homeNonce, ChannelBinding: e.binding}}}); err != nil {
+		return err
+	}
+	if _, err := stream.Recv(); err != nil {
+		return err
+	}
+	secrets, err := e.derive(f.token)
+	if err != nil {
+		return err
+	}
+	_ = stream.Send(&agentpb.HomeMessage{Payload: &agentpb.HomeMessage_Enrolled{Enrolled: &agentpb.MemberEnrollmentAccepted{Proof: secrets.homeProof}}})
+	_ = stream.Send(&agentpb.HomeMessage{Payload: &agentpb.HomeMessage_RpcCmd{RpcCmd: &agentpb.MemberRPCCommand{RequestId: "1", Method: MethodDeleteProject}}})
+	_, err = stream.Recv()
+	return err
+}
+
+// A wrong token fails in both directions: the Home refuses a Member that
+// cannot prove the token, and a Member refuses a Home that cannot, and
+// then serves none of its commands.
+func TestWrongTokenFailsBothDirections(t *testing.T) {
+	srv, addr, ca := startTestServer(t, ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": "secret"}})
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	cli := NewClient(Config{HomeID: "home-1", MemberID: "member-1", Token: "wrong"}, &fakeMember{}, nil)
+	if err := enrollOnce(ctx, t, cli, addr, ca); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("Member with a wrong token: %v, want PermissionDenied", err)
+	}
+	unknown := NewClient(Config{HomeID: "home-1", MemberID: "member-9", Token: "secret"}, &fakeMember{}, nil)
+	if err := enrollOnce(ctx, t, unknown, addr, ca); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("unknown member id: %v, want PermissionDenied", err)
+	}
+	if _, ok := srv.Client("member-1"); ok {
+		t.Fatal("a Member with a wrong token enrolled")
+	}
+
+	certFile, keyFile := testutil.TLSCert(t)
+	certificate, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grpcServer := grpc.NewServer(ServerOptions(certificate)...)
+	agentpb.RegisterMemberTunnelServiceServer(grpcServer, &fakeHome{token: "wrong"})
+	go func() { _ = grpcServer.Serve(lis) }()
+	t.Cleanup(grpcServer.Stop)
+	called := false
+	member := &fakeMember{deleteProjectFn: func(context.Context, memberclient.AuthContext, project.ProjectRef) error {
+		called = true
+		return nil
+	}}
+	victim := NewClient(Config{HomeID: "home-1", MemberID: "member-1", Token: "secret"}, member, nil)
+	if err := enrollOnce(ctx, t, victim, lis.Addr().String(), ""); err == nil || !strings.Contains(err.Error(), "failed to prove") {
+		t.Fatalf("Home with a wrong token: %v", err)
+	}
+	if called {
+		t.Fatal("the Member served a command from a Home that failed its proof")
+	}
+}
+
+// relayingMITM terminates the Member's TLS with its own certificate,
+// re-dials the Home over TLS and relays every enrollment frame both ways,
+// recording them; downgrade also rewrites the Home's channel binding to
+// none.
+type relayingMITM struct {
+	agentpb.UnimplementedMemberTunnelServiceServer
+	home      string
+	downgrade bool
+
+	mu       sync.Mutex
+	recorded [][]byte
+}
+
+func (m *relayingMITM) record(msg proto.Message) {
+	raw, _ := proto.Marshal(msg)
+	m.mu.Lock()
+	m.recorded = append(m.recorded, raw)
+	m.mu.Unlock()
+}
+
+func (m *relayingMITM) Connect(down agentpb.MemberTunnelService_ConnectServer) error {
+	conn, err := grpc.NewClient(m.home, grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{InsecureSkipVerify: true})))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	up, err := agentpb.NewMemberTunnelServiceClient(conn).Connect(down.Context())
+	if err != nil {
+		return err
+	}
+	errs := make(chan error, 2)
+	go func() {
+		for {
+			msg, err := down.Recv()
+			if err != nil {
+				errs <- err
+				return
+			}
+			m.record(msg)
+			if err := up.Send(msg); err != nil {
+				errs <- err
+				return
+			}
+		}
+	}()
+	go func() {
+		for {
+			msg, err := up.Recv()
+			if err != nil {
+				errs <- err
+				return
+			}
+			m.record(msg)
+			if challenge := msg.GetChallenge(); challenge != nil && m.downgrade {
+				challenge.ChannelBinding = agentpb.MemberChannelBinding_MEMBER_CHANNEL_BINDING_NONE
+			}
+			if err := down.Send(msg); err != nil {
+				errs <- err
+				return
+			}
+		}
+	}()
+	return <-errs
+}
+
+// A party that terminates TLS between a Member without home.ca_file and
+// the Home, and relays every frame, cannot enroll the Member: the proofs
+// are bound to the TLS exporter, which differs on its two TLS sessions,
+// and rewriting the binding to none fails the same way. Nothing it relays
+// contains the token.
+func TestChannelBindingRejectsATLSTerminatingRelay(t *testing.T) {
+	const token = "a-token-the-relay-must-never-see-0123456789"
+	for _, downgrade := range []bool{false, true} {
+		srv, homeAddr, _ := startTestServer(t, ServerConfig{HomeID: "home-1", Tokens: map[string]string{"member-1": token}})
+		mitm := &relayingMITM{home: homeAddr, downgrade: downgrade}
+		certFile, keyFile := testutil.TLSCert(t)
+		certificate, err := tls.LoadX509KeyPair(certFile, keyFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lis, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		grpcServer := grpc.NewServer(ServerOptions(certificate)...)
+		agentpb.RegisterMemberTunnelServiceServer(grpcServer, mitm)
+		go func() { _ = grpcServer.Serve(lis) }()
+		t.Cleanup(grpcServer.Stop)
+
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		cli := NewClient(Config{HomeID: "home-1", MemberID: "member-1", Token: token}, &fakeMember{}, nil)
+		err = enrollOnce(ctx, t, cli, lis.Addr().String(), "")
+		cancel()
+		if status.Code(err) != codes.PermissionDenied {
+			t.Fatalf("downgrade=%v: enrollment through a TLS-terminating relay: %v, want PermissionDenied", downgrade, err)
+		}
+		if _, ok := srv.Client("member-1"); ok {
+			t.Fatalf("downgrade=%v: the relayed Member enrolled", downgrade)
+		}
+		mitm.mu.Lock()
+		if len(mitm.recorded) < 3 {
+			t.Fatalf("downgrade=%v: relayed %d frames, want the enrollment, challenge and proof", downgrade, len(mitm.recorded))
+		}
+		for _, raw := range mitm.recorded {
+			if bytes.Contains(raw, []byte(token)) {
+				t.Fatalf("downgrade=%v: the token crossed the wire", downgrade)
+			}
+		}
+		mitm.mu.Unlock()
+	}
+}
+
+// startTLSTerminatingProxy is an ingress: it terminates TLS (h2) with its
+// own certificate and forwards the plaintext bytes to upstream.
+func startTLSTerminatingProxy(t *testing.T, upstream string) string {
+	t.Helper()
+	certFile, keyFile := testutil.TLSCert(t)
+	certificate, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lis, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{certificate}, NextProtos: []string{"h2"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = lis.Close() })
+	go func() {
+		for {
+			down, err := lis.Accept()
+			if err != nil {
+				return
+			}
+			up, err := net.Dial("tcp", upstream)
+			if err != nil {
+				_ = down.Close()
+				continue
+			}
+			go func() { _, _ = io.Copy(up, down); _ = up.Close() }()
+			go func() { _, _ = io.Copy(down, up); _ = down.Close() }()
+		}
+	}()
+	return lis.Addr().String()
 }
 
 // freezableProxy forwards TCP between a Member and the Home until frozen;

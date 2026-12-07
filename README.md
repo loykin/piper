@@ -24,7 +24,9 @@ not need a full platform such as Kubeflow.
   `deployment.mode: home` and `home.tunnel_addr`, the server accepts enrolled
   Member tunnels and relays each Member-owned project's requests to it;
   `deployment.mode: member` dials a Home outbound and serves no user API or UI,
-  only its workload listener on `runtime.workload_addr` (see
+  only its workload listener on `runtime.workload_addr`. The tunnel serves
+  TLS with no certificate to create, and each Member enrolls with a token
+  from `piper member token` that never crosses the wire (see
   the `deployment:`/`home:` examples in [`config/piper.yaml`](config/piper.yaml)).
   Known gaps are listed in
   [docs/design/federation.md](docs/design/federation.md#gaps-against-the-target)

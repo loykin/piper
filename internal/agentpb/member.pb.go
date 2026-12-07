@@ -21,6 +21,60 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// MemberChannelBinding names what the enrollment proofs are bound to. The
+// Home chooses it from its own listener; a Member follows it.
+type MemberChannelBinding int32
+
+const (
+	MemberChannelBinding_MEMBER_CHANNEL_BINDING_UNSPECIFIED MemberChannelBinding = 0
+	// The TLS exporter (RFC 9266 tls-exporter) of the Home's TLS session.
+	MemberChannelBinding_MEMBER_CHANNEL_BINDING_TLS_EXPORTER MemberChannelBinding = 1
+	// No channel binding: the Home's listener is plaintext
+	// (home.allow_insecure_tunnel).
+	MemberChannelBinding_MEMBER_CHANNEL_BINDING_NONE MemberChannelBinding = 2
+)
+
+// Enum value maps for MemberChannelBinding.
+var (
+	MemberChannelBinding_name = map[int32]string{
+		0: "MEMBER_CHANNEL_BINDING_UNSPECIFIED",
+		1: "MEMBER_CHANNEL_BINDING_TLS_EXPORTER",
+		2: "MEMBER_CHANNEL_BINDING_NONE",
+	}
+	MemberChannelBinding_value = map[string]int32{
+		"MEMBER_CHANNEL_BINDING_UNSPECIFIED":  0,
+		"MEMBER_CHANNEL_BINDING_TLS_EXPORTER": 1,
+		"MEMBER_CHANNEL_BINDING_NONE":         2,
+	}
+)
+
+func (x MemberChannelBinding) Enum() *MemberChannelBinding {
+	p := new(MemberChannelBinding)
+	*p = x
+	return p
+}
+
+func (x MemberChannelBinding) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (MemberChannelBinding) Descriptor() protoreflect.EnumDescriptor {
+	return file_member_proto_enumTypes[0].Descriptor()
+}
+
+func (MemberChannelBinding) Type() protoreflect.EnumType {
+	return &file_member_proto_enumTypes[0]
+}
+
+func (x MemberChannelBinding) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use MemberChannelBinding.Descriptor instead.
+func (MemberChannelBinding) EnumDescriptor() ([]byte, []int) {
+	return file_member_proto_rawDescGZIP(), []int{0}
+}
+
 type MemberMessage struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Payload:
@@ -28,6 +82,7 @@ type MemberMessage struct {
 	//	*MemberMessage_Enroll
 	//	*MemberMessage_Response
 	//	*MemberMessage_HttpStream
+	//	*MemberMessage_Proof
 	Payload       isMemberMessage_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -97,6 +152,15 @@ func (x *MemberMessage) GetHttpStream() *MemberHTTPStreamData {
 	return nil
 }
 
+func (x *MemberMessage) GetProof() *MemberEnrollmentProof {
+	if x != nil {
+		if x, ok := x.Payload.(*MemberMessage_Proof); ok {
+			return x.Proof
+		}
+	}
+	return nil
+}
+
 type isMemberMessage_Payload interface {
 	isMemberMessage_Payload()
 }
@@ -113,24 +177,25 @@ type MemberMessage_HttpStream struct {
 	HttpStream *MemberHTTPStreamData `protobuf:"bytes,3,opt,name=http_stream,json=httpStream,proto3,oneof"`
 }
 
+type MemberMessage_Proof struct {
+	Proof *MemberEnrollmentProof `protobuf:"bytes,4,opt,name=proof,proto3,oneof"`
+}
+
 func (*MemberMessage_Enroll) isMemberMessage_Payload() {}
 
 func (*MemberMessage_Response) isMemberMessage_Payload() {}
 
 func (*MemberMessage_HttpStream) isMemberMessage_Payload() {}
 
+func (*MemberMessage_Proof) isMemberMessage_Payload() {}
+
 // MemberEnrollment is the first message a Member sends after connecting.
-// token is the static per-Member enrollment secret configured on both
-// sides; it only proves the Member's identity at enrollment and never keys
-// a signature. nonce (32 random bytes) is the Member's half of the salt
-// from which both sides derive this connection's delegation key
-// (docs/design/federation.md#trust-model). Rotation/revocation is deferred.
+// nonce is 32 random bytes. It carries no secret.
 type MemberEnrollment struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	HomeId        string                 `protobuf:"bytes,1,opt,name=home_id,json=homeId,proto3" json:"home_id,omitempty"`
 	MemberId      string                 `protobuf:"bytes,2,opt,name=member_id,json=memberId,proto3" json:"member_id,omitempty"`
-	Token         string                 `protobuf:"bytes,3,opt,name=token,proto3" json:"token,omitempty"`
-	Nonce         []byte                 `protobuf:"bytes,4,opt,name=nonce,proto3" json:"nonce,omitempty"`
+	Nonce         []byte                 `protobuf:"bytes,3,opt,name=nonce,proto3" json:"nonce,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -179,13 +244,6 @@ func (x *MemberEnrollment) GetMemberId() string {
 	return ""
 }
 
-func (x *MemberEnrollment) GetToken() string {
-	if x != nil {
-		return x.Token
-	}
-	return ""
-}
-
 func (x *MemberEnrollment) GetNonce() []byte {
 	if x != nil {
 		return x.Nonce
@@ -193,18 +251,118 @@ func (x *MemberEnrollment) GetNonce() []byte {
 	return nil
 }
 
-// MemberEnrollmentAccepted is the Home's first message on an accepted
-// enrollment. nonce (32 random bytes) is the Home's half of the key salt.
+// MemberEnrollmentChallenge is the Home's answer to a MemberEnrollment.
+// nonce is 32 random bytes.
+type MemberEnrollmentChallenge struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Nonce          []byte                 `protobuf:"bytes,1,opt,name=nonce,proto3" json:"nonce,omitempty"`
+	ChannelBinding MemberChannelBinding   `protobuf:"varint,2,opt,name=channel_binding,json=channelBinding,proto3,enum=piper.member.v1.MemberChannelBinding" json:"channel_binding,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *MemberEnrollmentChallenge) Reset() {
+	*x = MemberEnrollmentChallenge{}
+	mi := &file_member_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MemberEnrollmentChallenge) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MemberEnrollmentChallenge) ProtoMessage() {}
+
+func (x *MemberEnrollmentChallenge) ProtoReflect() protoreflect.Message {
+	mi := &file_member_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MemberEnrollmentChallenge.ProtoReflect.Descriptor instead.
+func (*MemberEnrollmentChallenge) Descriptor() ([]byte, []int) {
+	return file_member_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *MemberEnrollmentChallenge) GetNonce() []byte {
+	if x != nil {
+		return x.Nonce
+	}
+	return nil
+}
+
+func (x *MemberEnrollmentChallenge) GetChannelBinding() MemberChannelBinding {
+	if x != nil {
+		return x.ChannelBinding
+	}
+	return MemberChannelBinding_MEMBER_CHANNEL_BINDING_UNSPECIFIED
+}
+
+// MemberEnrollmentProof is the Member's proof that it holds the enrollment
+// token, bound to the enrollment transcript and channel.
+type MemberEnrollmentProof struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Proof         []byte                 `protobuf:"bytes,1,opt,name=proof,proto3" json:"proof,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MemberEnrollmentProof) Reset() {
+	*x = MemberEnrollmentProof{}
+	mi := &file_member_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MemberEnrollmentProof) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MemberEnrollmentProof) ProtoMessage() {}
+
+func (x *MemberEnrollmentProof) ProtoReflect() protoreflect.Message {
+	mi := &file_member_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MemberEnrollmentProof.ProtoReflect.Descriptor instead.
+func (*MemberEnrollmentProof) Descriptor() ([]byte, []int) {
+	return file_member_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *MemberEnrollmentProof) GetProof() []byte {
+	if x != nil {
+		return x.Proof
+	}
+	return nil
+}
+
+// MemberEnrollmentAccepted is the Home's last enrollment message: its own
+// proof over the same transcript.
 type MemberEnrollmentAccepted struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Nonce         []byte                 `protobuf:"bytes,1,opt,name=nonce,proto3" json:"nonce,omitempty"`
+	Proof         []byte                 `protobuf:"bytes,1,opt,name=proof,proto3" json:"proof,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *MemberEnrollmentAccepted) Reset() {
 	*x = MemberEnrollmentAccepted{}
-	mi := &file_member_proto_msgTypes[2]
+	mi := &file_member_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -216,7 +374,7 @@ func (x *MemberEnrollmentAccepted) String() string {
 func (*MemberEnrollmentAccepted) ProtoMessage() {}
 
 func (x *MemberEnrollmentAccepted) ProtoReflect() protoreflect.Message {
-	mi := &file_member_proto_msgTypes[2]
+	mi := &file_member_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -229,12 +387,12 @@ func (x *MemberEnrollmentAccepted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MemberEnrollmentAccepted.ProtoReflect.Descriptor instead.
 func (*MemberEnrollmentAccepted) Descriptor() ([]byte, []int) {
-	return file_member_proto_rawDescGZIP(), []int{2}
+	return file_member_proto_rawDescGZIP(), []int{4}
 }
 
-func (x *MemberEnrollmentAccepted) GetNonce() []byte {
+func (x *MemberEnrollmentAccepted) GetProof() []byte {
 	if x != nil {
-		return x.Nonce
+		return x.Proof
 	}
 	return nil
 }
@@ -251,7 +409,7 @@ type MemberRPCResponse struct {
 
 func (x *MemberRPCResponse) Reset() {
 	*x = MemberRPCResponse{}
-	mi := &file_member_proto_msgTypes[3]
+	mi := &file_member_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -263,7 +421,7 @@ func (x *MemberRPCResponse) String() string {
 func (*MemberRPCResponse) ProtoMessage() {}
 
 func (x *MemberRPCResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_member_proto_msgTypes[3]
+	mi := &file_member_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -276,7 +434,7 @@ func (x *MemberRPCResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MemberRPCResponse.ProtoReflect.Descriptor instead.
 func (*MemberRPCResponse) Descriptor() ([]byte, []int) {
-	return file_member_proto_rawDescGZIP(), []int{3}
+	return file_member_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *MemberRPCResponse) GetRequestId() string {
@@ -308,6 +466,7 @@ type HomeMessage struct {
 	//	*HomeMessage_HttpOpen
 	//	*HomeMessage_HttpStream
 	//	*HomeMessage_Enrolled
+	//	*HomeMessage_Challenge
 	Payload       isHomeMessage_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -315,7 +474,7 @@ type HomeMessage struct {
 
 func (x *HomeMessage) Reset() {
 	*x = HomeMessage{}
-	mi := &file_member_proto_msgTypes[4]
+	mi := &file_member_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -327,7 +486,7 @@ func (x *HomeMessage) String() string {
 func (*HomeMessage) ProtoMessage() {}
 
 func (x *HomeMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_member_proto_msgTypes[4]
+	mi := &file_member_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -340,7 +499,7 @@ func (x *HomeMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HomeMessage.ProtoReflect.Descriptor instead.
 func (*HomeMessage) Descriptor() ([]byte, []int) {
-	return file_member_proto_rawDescGZIP(), []int{4}
+	return file_member_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *HomeMessage) GetPayload() isHomeMessage_Payload {
@@ -386,6 +545,15 @@ func (x *HomeMessage) GetEnrolled() *MemberEnrollmentAccepted {
 	return nil
 }
 
+func (x *HomeMessage) GetChallenge() *MemberEnrollmentChallenge {
+	if x != nil {
+		if x, ok := x.Payload.(*HomeMessage_Challenge); ok {
+			return x.Challenge
+		}
+	}
+	return nil
+}
+
 type isHomeMessage_Payload interface {
 	isHomeMessage_Payload()
 }
@@ -406,6 +574,10 @@ type HomeMessage_Enrolled struct {
 	Enrolled *MemberEnrollmentAccepted `protobuf:"bytes,4,opt,name=enrolled,proto3,oneof"`
 }
 
+type HomeMessage_Challenge struct {
+	Challenge *MemberEnrollmentChallenge `protobuf:"bytes,5,opt,name=challenge,proto3,oneof"`
+}
+
 func (*HomeMessage_RpcCmd) isHomeMessage_Payload() {}
 
 func (*HomeMessage_HttpOpen) isHomeMessage_Payload() {}
@@ -413,6 +585,8 @@ func (*HomeMessage_HttpOpen) isHomeMessage_Payload() {}
 func (*HomeMessage_HttpStream) isHomeMessage_Payload() {}
 
 func (*HomeMessage_Enrolled) isHomeMessage_Payload() {}
+
+func (*HomeMessage_Challenge) isHomeMessage_Payload() {}
 
 // MemberHTTPStreamOpen opens one project-scoped virtual HTTP connection.
 // payload is the same signed delegation envelope used by RPC commands; raw
@@ -427,7 +601,7 @@ type MemberHTTPStreamOpen struct {
 
 func (x *MemberHTTPStreamOpen) Reset() {
 	*x = MemberHTTPStreamOpen{}
-	mi := &file_member_proto_msgTypes[5]
+	mi := &file_member_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -439,7 +613,7 @@ func (x *MemberHTTPStreamOpen) String() string {
 func (*MemberHTTPStreamOpen) ProtoMessage() {}
 
 func (x *MemberHTTPStreamOpen) ProtoReflect() protoreflect.Message {
-	mi := &file_member_proto_msgTypes[5]
+	mi := &file_member_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -452,7 +626,7 @@ func (x *MemberHTTPStreamOpen) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MemberHTTPStreamOpen.ProtoReflect.Descriptor instead.
 func (*MemberHTTPStreamOpen) Descriptor() ([]byte, []int) {
-	return file_member_proto_rawDescGZIP(), []int{5}
+	return file_member_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *MemberHTTPStreamOpen) GetStreamId() string {
@@ -488,7 +662,7 @@ type MemberHTTPStreamData struct {
 
 func (x *MemberHTTPStreamData) Reset() {
 	*x = MemberHTTPStreamData{}
-	mi := &file_member_proto_msgTypes[6]
+	mi := &file_member_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -500,7 +674,7 @@ func (x *MemberHTTPStreamData) String() string {
 func (*MemberHTTPStreamData) ProtoMessage() {}
 
 func (x *MemberHTTPStreamData) ProtoReflect() protoreflect.Message {
-	mi := &file_member_proto_msgTypes[6]
+	mi := &file_member_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -513,7 +687,7 @@ func (x *MemberHTTPStreamData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MemberHTTPStreamData.ProtoReflect.Descriptor instead.
 func (*MemberHTTPStreamData) Descriptor() ([]byte, []int) {
-	return file_member_proto_rawDescGZIP(), []int{6}
+	return file_member_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *MemberHTTPStreamData) GetStreamId() string {
@@ -563,7 +737,7 @@ type MemberRPCCommand struct {
 
 func (x *MemberRPCCommand) Reset() {
 	*x = MemberRPCCommand{}
-	mi := &file_member_proto_msgTypes[7]
+	mi := &file_member_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -575,7 +749,7 @@ func (x *MemberRPCCommand) String() string {
 func (*MemberRPCCommand) ProtoMessage() {}
 
 func (x *MemberRPCCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_member_proto_msgTypes[7]
+	mi := &file_member_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -588,7 +762,7 @@ func (x *MemberRPCCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MemberRPCCommand.ProtoReflect.Descriptor instead.
 func (*MemberRPCCommand) Descriptor() ([]byte, []int) {
-	return file_member_proto_rawDescGZIP(), []int{7}
+	return file_member_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *MemberRPCCommand) GetRequestId() string {
@@ -616,31 +790,37 @@ var File_member_proto protoreflect.FileDescriptor
 
 const file_member_proto_rawDesc = "" +
 	"\n" +
-	"\fmember.proto\x12\x0fpiper.member.v1\"\xe3\x01\n" +
+	"\fmember.proto\x12\x0fpiper.member.v1\"\xa3\x02\n" +
 	"\rMemberMessage\x12;\n" +
 	"\x06enroll\x18\x01 \x01(\v2!.piper.member.v1.MemberEnrollmentH\x00R\x06enroll\x12@\n" +
 	"\bresponse\x18\x02 \x01(\v2\".piper.member.v1.MemberRPCResponseH\x00R\bresponse\x12H\n" +
 	"\vhttp_stream\x18\x03 \x01(\v2%.piper.member.v1.MemberHTTPStreamDataH\x00R\n" +
-	"httpStreamB\t\n" +
-	"\apayload\"t\n" +
+	"httpStream\x12>\n" +
+	"\x05proof\x18\x04 \x01(\v2&.piper.member.v1.MemberEnrollmentProofH\x00R\x05proofB\t\n" +
+	"\apayload\"^\n" +
 	"\x10MemberEnrollment\x12\x17\n" +
 	"\ahome_id\x18\x01 \x01(\tR\x06homeId\x12\x1b\n" +
 	"\tmember_id\x18\x02 \x01(\tR\bmemberId\x12\x14\n" +
-	"\x05token\x18\x03 \x01(\tR\x05token\x12\x14\n" +
-	"\x05nonce\x18\x04 \x01(\fR\x05nonce\"0\n" +
+	"\x05nonce\x18\x03 \x01(\fR\x05nonce\"\x81\x01\n" +
+	"\x19MemberEnrollmentChallenge\x12\x14\n" +
+	"\x05nonce\x18\x01 \x01(\fR\x05nonce\x12N\n" +
+	"\x0fchannel_binding\x18\x02 \x01(\x0e2%.piper.member.v1.MemberChannelBindingR\x0echannelBinding\"-\n" +
+	"\x15MemberEnrollmentProof\x12\x14\n" +
+	"\x05proof\x18\x01 \x01(\fR\x05proof\"0\n" +
 	"\x18MemberEnrollmentAccepted\x12\x14\n" +
-	"\x05nonce\x18\x01 \x01(\fR\x05nonce\"b\n" +
+	"\x05proof\x18\x01 \x01(\fR\x05proof\"b\n" +
 	"\x11MemberRPCResponse\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x18\n" +
 	"\apayload\x18\x02 \x01(\fR\apayload\x12\x14\n" +
-	"\x05error\x18\x03 \x01(\tR\x05error\"\xaf\x02\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\"\xfb\x02\n" +
 	"\vHomeMessage\x12<\n" +
 	"\arpc_cmd\x18\x01 \x01(\v2!.piper.member.v1.MemberRPCCommandH\x00R\x06rpcCmd\x12D\n" +
 	"\thttp_open\x18\x02 \x01(\v2%.piper.member.v1.MemberHTTPStreamOpenH\x00R\bhttpOpen\x12H\n" +
 	"\vhttp_stream\x18\x03 \x01(\v2%.piper.member.v1.MemberHTTPStreamDataH\x00R\n" +
 	"httpStream\x12G\n" +
-	"\benrolled\x18\x04 \x01(\v2).piper.member.v1.MemberEnrollmentAcceptedH\x00R\benrolledB\t\n" +
+	"\benrolled\x18\x04 \x01(\v2).piper.member.v1.MemberEnrollmentAcceptedH\x00R\benrolled\x12J\n" +
+	"\tchallenge\x18\x05 \x01(\v2*.piper.member.v1.MemberEnrollmentChallengeH\x00R\tchallengeB\t\n" +
 	"\apayload\"M\n" +
 	"\x14MemberHTTPStreamOpen\x12\x1b\n" +
 	"\tstream_id\x18\x01 \x01(\tR\bstreamId\x12\x18\n" +
@@ -655,7 +835,11 @@ const file_member_proto_rawDesc = "" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x16\n" +
 	"\x06method\x18\x02 \x01(\tR\x06method\x12\x18\n" +
-	"\apayload\x18\x03 \x01(\fR\apayload2b\n" +
+	"\apayload\x18\x03 \x01(\fR\apayload*\x88\x01\n" +
+	"\x14MemberChannelBinding\x12&\n" +
+	"\"MEMBER_CHANNEL_BINDING_UNSPECIFIED\x10\x00\x12'\n" +
+	"#MEMBER_CHANNEL_BINDING_TLS_EXPORTER\x10\x01\x12\x1f\n" +
+	"\x1bMEMBER_CHANNEL_BINDING_NONE\x10\x022b\n" +
 	"\x13MemberTunnelService\x12K\n" +
 	"\aConnect\x12\x1e.piper.member.v1.MemberMessage\x1a\x1c.piper.member.v1.HomeMessage(\x010\x01B*Z(github.com/loykin/piper/internal/agentpbb\x06proto3"
 
@@ -671,32 +855,39 @@ func file_member_proto_rawDescGZIP() []byte {
 	return file_member_proto_rawDescData
 }
 
-var file_member_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_member_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_member_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_member_proto_goTypes = []any{
-	(*MemberMessage)(nil),            // 0: piper.member.v1.MemberMessage
-	(*MemberEnrollment)(nil),         // 1: piper.member.v1.MemberEnrollment
-	(*MemberEnrollmentAccepted)(nil), // 2: piper.member.v1.MemberEnrollmentAccepted
-	(*MemberRPCResponse)(nil),        // 3: piper.member.v1.MemberRPCResponse
-	(*HomeMessage)(nil),              // 4: piper.member.v1.HomeMessage
-	(*MemberHTTPStreamOpen)(nil),     // 5: piper.member.v1.MemberHTTPStreamOpen
-	(*MemberHTTPStreamData)(nil),     // 6: piper.member.v1.MemberHTTPStreamData
-	(*MemberRPCCommand)(nil),         // 7: piper.member.v1.MemberRPCCommand
+	(MemberChannelBinding)(0),         // 0: piper.member.v1.MemberChannelBinding
+	(*MemberMessage)(nil),             // 1: piper.member.v1.MemberMessage
+	(*MemberEnrollment)(nil),          // 2: piper.member.v1.MemberEnrollment
+	(*MemberEnrollmentChallenge)(nil), // 3: piper.member.v1.MemberEnrollmentChallenge
+	(*MemberEnrollmentProof)(nil),     // 4: piper.member.v1.MemberEnrollmentProof
+	(*MemberEnrollmentAccepted)(nil),  // 5: piper.member.v1.MemberEnrollmentAccepted
+	(*MemberRPCResponse)(nil),         // 6: piper.member.v1.MemberRPCResponse
+	(*HomeMessage)(nil),               // 7: piper.member.v1.HomeMessage
+	(*MemberHTTPStreamOpen)(nil),      // 8: piper.member.v1.MemberHTTPStreamOpen
+	(*MemberHTTPStreamData)(nil),      // 9: piper.member.v1.MemberHTTPStreamData
+	(*MemberRPCCommand)(nil),          // 10: piper.member.v1.MemberRPCCommand
 }
 var file_member_proto_depIdxs = []int32{
-	1, // 0: piper.member.v1.MemberMessage.enroll:type_name -> piper.member.v1.MemberEnrollment
-	3, // 1: piper.member.v1.MemberMessage.response:type_name -> piper.member.v1.MemberRPCResponse
-	6, // 2: piper.member.v1.MemberMessage.http_stream:type_name -> piper.member.v1.MemberHTTPStreamData
-	7, // 3: piper.member.v1.HomeMessage.rpc_cmd:type_name -> piper.member.v1.MemberRPCCommand
-	5, // 4: piper.member.v1.HomeMessage.http_open:type_name -> piper.member.v1.MemberHTTPStreamOpen
-	6, // 5: piper.member.v1.HomeMessage.http_stream:type_name -> piper.member.v1.MemberHTTPStreamData
-	2, // 6: piper.member.v1.HomeMessage.enrolled:type_name -> piper.member.v1.MemberEnrollmentAccepted
-	0, // 7: piper.member.v1.MemberTunnelService.Connect:input_type -> piper.member.v1.MemberMessage
-	4, // 8: piper.member.v1.MemberTunnelService.Connect:output_type -> piper.member.v1.HomeMessage
-	8, // [8:9] is the sub-list for method output_type
-	7, // [7:8] is the sub-list for method input_type
-	7, // [7:7] is the sub-list for extension type_name
-	7, // [7:7] is the sub-list for extension extendee
-	0, // [0:7] is the sub-list for field type_name
+	2,  // 0: piper.member.v1.MemberMessage.enroll:type_name -> piper.member.v1.MemberEnrollment
+	6,  // 1: piper.member.v1.MemberMessage.response:type_name -> piper.member.v1.MemberRPCResponse
+	9,  // 2: piper.member.v1.MemberMessage.http_stream:type_name -> piper.member.v1.MemberHTTPStreamData
+	4,  // 3: piper.member.v1.MemberMessage.proof:type_name -> piper.member.v1.MemberEnrollmentProof
+	0,  // 4: piper.member.v1.MemberEnrollmentChallenge.channel_binding:type_name -> piper.member.v1.MemberChannelBinding
+	10, // 5: piper.member.v1.HomeMessage.rpc_cmd:type_name -> piper.member.v1.MemberRPCCommand
+	8,  // 6: piper.member.v1.HomeMessage.http_open:type_name -> piper.member.v1.MemberHTTPStreamOpen
+	9,  // 7: piper.member.v1.HomeMessage.http_stream:type_name -> piper.member.v1.MemberHTTPStreamData
+	5,  // 8: piper.member.v1.HomeMessage.enrolled:type_name -> piper.member.v1.MemberEnrollmentAccepted
+	3,  // 9: piper.member.v1.HomeMessage.challenge:type_name -> piper.member.v1.MemberEnrollmentChallenge
+	1,  // 10: piper.member.v1.MemberTunnelService.Connect:input_type -> piper.member.v1.MemberMessage
+	7,  // 11: piper.member.v1.MemberTunnelService.Connect:output_type -> piper.member.v1.HomeMessage
+	11, // [11:12] is the sub-list for method output_type
+	10, // [10:11] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_member_proto_init() }
@@ -708,25 +899,28 @@ func file_member_proto_init() {
 		(*MemberMessage_Enroll)(nil),
 		(*MemberMessage_Response)(nil),
 		(*MemberMessage_HttpStream)(nil),
+		(*MemberMessage_Proof)(nil),
 	}
-	file_member_proto_msgTypes[4].OneofWrappers = []any{
+	file_member_proto_msgTypes[6].OneofWrappers = []any{
 		(*HomeMessage_RpcCmd)(nil),
 		(*HomeMessage_HttpOpen)(nil),
 		(*HomeMessage_HttpStream)(nil),
 		(*HomeMessage_Enrolled)(nil),
+		(*HomeMessage_Challenge)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_member_proto_rawDesc), len(file_member_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   8,
+			NumEnums:      1,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_member_proto_goTypes,
 		DependencyIndexes: file_member_proto_depIdxs,
+		EnumInfos:         file_member_proto_enumTypes,
 		MessageInfos:      file_member_proto_msgTypes,
 	}.Build()
 	File_member_proto = out.File

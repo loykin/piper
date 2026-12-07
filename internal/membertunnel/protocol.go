@@ -8,10 +8,13 @@
 // (memberclient.Client: CreateProject, DeleteProject) and the project HTTP
 // stream (MethodProjectHTTP) that carries every other project request.
 //
-// The tunnel is TLS only. Enrollment proves a Member's identity with its
-// static token (compared in constant time) and derives a per-connection
-// delegation key from it and both sides' nonces (enroll.go); a second
-// enrollment for a live member id is refused. Each delegation carries a
+// The tunnel serves TLS by default (server.tls, or a certificate the Home
+// generates, certificate.go), plaintext only with
+// home.allow_insecure_tunnel. Enrollment is a mutual proof of the
+// Member's static token, bound to both sides' nonces and the TLS exporter;
+// the token never crosses the wire. It also derives the connection's
+// delegation key (enroll.go). A second enrollment for a live member id is
+// refused. Each delegation carries a
 // nonce the Endpoint accepts once. Each project HTTP stream is flow
 // controlled per direction (framequeue.go). See
 // docs/design/federation.md#trust-model.

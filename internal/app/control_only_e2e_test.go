@@ -20,7 +20,6 @@ import (
 	"github.com/loykin/piper/internal/execplane"
 	"github.com/loykin/piper/internal/membertunnel"
 	"github.com/loykin/piper/internal/pipeline/run"
-	"github.com/loykin/piper/internal/testutil"
 )
 
 // TestE2E_ControlPlaneOnlyHomeWithMember runs a Home without a runtime (no
@@ -75,12 +74,13 @@ func TestE2E_ControlPlaneOnlyHomeWithMember(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	certFile, keyFile := testutil.TLSCert(t)
-	tunnelOptions, err := membertunnel.ServerOptions(certFile, keyFile)
+	// Zero config: the Home's generated tunnel certificate, and a Member
+	// without home.ca_file.
+	certificate, _, err := membertunnel.LoadOrCreateCertificate(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	grpcServer := grpc.NewServer(tunnelOptions...)
+	grpcServer := grpc.NewServer(membertunnel.ServerOptions(certificate)...)
 	agentpb.RegisterMemberTunnelServiceServer(grpcServer, tunnel)
 	go func() { _ = grpcServer.Serve(lis) }()
 	t.Cleanup(grpcServer.Stop)
@@ -97,7 +97,7 @@ func TestE2E_ControlPlaneOnlyHomeWithMember(t *testing.T) {
 	waitListening(t, base+"/health", serveErr)
 
 	go func() {
-		_ = member.RunMemberTunnel(ctx, membertunnel.Config{HomeURL: "https://" + lis.Addr().String(), CAFile: certFile, HomeID: homeID, MemberID: memberID, Token: token})
+		_ = member.RunMemberTunnel(ctx, membertunnel.Config{HomeURL: "https://" + lis.Addr().String(), HomeID: homeID, MemberID: memberID, Token: token})
 	}()
 	deadline := time.Now().Add(5 * time.Second)
 	for {

@@ -2,11 +2,13 @@ package commands
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"log/slog"
 	"net"
 	"os"
 	"os/signal"
+	"sort"
 	"strings"
 	"syscall"
 
@@ -96,9 +98,10 @@ func runHomeMode(root cliconfig.RootConfig, p *piper.Piper) error {
 			return p.SetFederationMemberConnected(ctx, homeID, memberID, connected)
 		},
 	})
-	// The tunnel is TLS only, with the installation's certificate
-	// (validateHomeFederation requires server.tls).
-	grpcOptions, err := membertunnel.ServerOptions(root.Server.TLS.CertFile, root.Server.TLS.KeyFile)
+	for _, warning := range enrollmentTokenWarnings(root) {
+		slog.Warn(warning)
+	}
+	grpcOptions, err := tunnelServerOptions(root)
 	if err != nil {
 		return err
 	}
@@ -129,6 +132,59 @@ func runHomeMode(root cliconfig.RootConfig, p *piper.Piper) error {
 	return nil
 }
 
+// tunnelServerOptions selects the Home tunnel listener's transport
+// (docs/design/federation.md#trust-model): plaintext with
+// home.allow_insecure_tunnel, otherwise TLS with server.tls when it is
+// enabled, or with the certificate the Home generates once in
+// server.data_dir.
+func tunnelServerOptions(root cliconfig.RootConfig) ([]grpc.ServerOption, error) {
+	if root.Home.AllowInsecureTunnel {
+		slog.Warn("home.allow_insecure_tunnel: the Member tunnel listener serves PLAINTEXT. Its traffic is readable by anyone on the path, and an on-path attacker can relay a Member's enrollment. Use it only behind a TLS-terminating proxy or on a trusted network.", "addr", root.Home.TunnelAddr)
+		return membertunnel.InsecureServerOptions(), nil
+	}
+	if root.Server.TLS.Enabled {
+		certificate, err := tls.LoadX509KeyPair(root.Server.TLS.CertFile, root.Server.TLS.KeyFile)
+		if err != nil {
+			return nil, fmt.Errorf("load member tunnel TLS certificate (server.tls): %w", err)
+		}
+		return membertunnel.ServerOptions(certificate), nil
+	}
+	certificate, created, err := membertunnel.LoadOrCreateCertificate(root.Server.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	if created {
+		slog.Info("generated the member tunnel's self-signed certificate", "dir", root.Server.DataDir)
+	}
+	return membertunnel.ServerOptions(certificate), nil
+}
+
+// enrollmentTokenWarnings names each configured enrollment token shorter
+// than membertunnel.MinTokenBytes: the Home's home.members entries, or a
+// Member's home.enrollment_token. A short token works, but a captured
+// enrollment proof lets an attacker test guesses at it offline.
+func enrollmentTokenWarnings(root cliconfig.RootConfig) []string {
+	const advice = "is shorter than %d bytes, so a captured enrollment proof lets an attacker guess it offline; generate one with `piper member token`"
+	var warnings []string
+	if root.Deployment.Mode == cliconfig.DeploymentModeMember {
+		if len(root.Home.EnrollmentToken) < membertunnel.MinTokenBytes {
+			warnings = append(warnings, fmt.Sprintf("home.enrollment_token "+advice, membertunnel.MinTokenBytes))
+		}
+		return warnings
+	}
+	memberIDs := make([]string, 0, len(root.Home.Members))
+	for memberID := range root.Home.Members {
+		memberIDs = append(memberIDs, memberID)
+	}
+	sort.Strings(memberIDs)
+	for _, memberID := range memberIDs {
+		if len(root.Home.Members[memberID]) < membertunnel.MinTokenBytes {
+			warnings = append(warnings, fmt.Sprintf("home.members[%s] token "+advice, memberID, membertunnel.MinTokenBytes))
+		}
+	}
+	return warnings
+}
+
 // runMemberMode connects p to its configured Home over an outbound tunnel
 // (docs/design/federation.md) and serves the Home's verified calls from it
 // (piper.RunMemberTunnel). Unlike home mode, it never calls p.Serve — a
@@ -150,6 +206,9 @@ func runMemberMode(root cliconfig.RootConfig, p *piper.Piper) error {
 		CAFile:   root.Home.CAFile,
 	}
 
+	for _, warning := range enrollmentTokenWarnings(root) {
+		slog.Warn(warning)
+	}
 	slog.Info("member mode: connecting to home", "home_url", root.Home.URL, "home_id", root.Home.ID, "member_id", memberID)
 	errCh := make(chan error, 2)
 	go func() { errCh <- p.RunMemberTunnel(ctx, tunnel) }()

@@ -72,9 +72,11 @@ type DeploymentConfig struct {
 	MemberID string `mapstructure:"member_id" yaml:"member_id"`
 }
 
-// HomeConfig describes the federation edge. Member mode uses ID, URL, and
-// EnrollmentToken to dial Home. Home mode uses ID, TunnelAddr, and Members to
-// accept Members. A project's owner is chosen when it is created
+// HomeConfig describes the federation edge. Member mode uses ID, URL,
+// EnrollmentToken and CAFile to dial Home. Home mode uses ID, TunnelAddr,
+// Members and AllowInsecureTunnel to accept Members. The tunnel serves TLS
+// (server.tls, or a certificate the Home generates in server.data_dir)
+// unless AllowInsecureTunnel; see docs/design/federation.md#trust-model. A project's owner is chosen when it is created
 // (POST /projects owner_member_id) and never changes.
 type HomeConfig struct {
 	ID              string            `mapstructure:"id" yaml:"id"`
@@ -83,6 +85,9 @@ type HomeConfig struct {
 	CAFile          string            `mapstructure:"ca_file" yaml:"ca_file"`
 	TunnelAddr      string            `mapstructure:"tunnel_addr" yaml:"tunnel_addr"`
 	Members         map[string]string `mapstructure:"members" yaml:"members"`
+	// AllowInsecureTunnel serves the tunnel listener in plaintext (h2c),
+	// for a Home behind a TLS-terminating proxy or on a trusted network.
+	AllowInsecureTunnel bool `mapstructure:"allow_insecure_tunnel" yaml:"allow_insecure_tunnel"`
 }
 
 // RuntimeConfig selects execution owned directly by the Piper server —

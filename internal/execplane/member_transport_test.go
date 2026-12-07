@@ -18,7 +18,6 @@ import (
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/store"
 	sqlitestore "github.com/loykin/piper/internal/store/controlstore/sqlite"
-	"github.com/loykin/piper/internal/testutil"
 )
 
 // testHomeID is the Home id of every test Home that has remote Members.
@@ -28,7 +27,6 @@ const testHomeID = "home-1"
 type tunnelHome struct {
 	server *membertunnel.Server
 	addr   string
-	caFile string // the CA a Member trusts the Home's certificate with
 	tokens map[string]string
 }
 
@@ -41,16 +39,17 @@ func startTunnelHome(t *testing.T, tokens map[string]string) *tunnelHome {
 	if err != nil {
 		t.Fatal(err)
 	}
-	certFile, keyFile := testutil.TLSCert(t)
-	options, err := membertunnel.ServerOptions(certFile, keyFile)
+	// The Home's generated tunnel certificate, as a Home without
+	// server.tls serves; Members dial https without home.ca_file.
+	certificate, _, err := membertunnel.LoadOrCreateCertificate(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	grpcServer := grpc.NewServer(options...)
+	grpcServer := grpc.NewServer(membertunnel.ServerOptions(certificate)...)
 	agentpb.RegisterMemberTunnelServiceServer(grpcServer, srv)
 	go func() { _ = grpcServer.Serve(lis) }()
 	t.Cleanup(grpcServer.Stop)
-	return &tunnelHome{server: srv, addr: lis.Addr().String(), caFile: certFile, tokens: tokens}
+	return &tunnelHome{server: srv, addr: lis.Addr().String(), tokens: tokens}
 }
 
 // enroll connects member to the Home as memberID over the real tunnel
@@ -61,7 +60,7 @@ func (h *tunnelHome) enroll(t *testing.T, member *App, memberID, token string) m
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go func() {
-		_ = member.RunMemberTunnel(ctx, membertunnel.Config{HomeURL: "https://" + h.addr, CAFile: h.caFile, HomeID: testHomeID, MemberID: memberID, Token: token})
+		_ = member.RunMemberTunnel(ctx, membertunnel.Config{HomeURL: "https://" + h.addr, HomeID: testHomeID, MemberID: memberID, Token: token})
 	}()
 	return h.await(t, memberID)
 }
@@ -72,7 +71,7 @@ func (h *tunnelHome) enrollImpl(t *testing.T, member *member, memberID, token st
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	client := membertunnel.NewClient(membertunnel.Config{HomeURL: "https://" + h.addr, CAFile: h.caFile, HomeID: testHomeID, MemberID: memberID, Token: token}, member, member)
+	client := membertunnel.NewClient(membertunnel.Config{HomeURL: "https://" + h.addr, HomeID: testHomeID, MemberID: memberID, Token: token}, member, member)
 	go func() { _ = client.Run(ctx) }()
 	return h.await(t, memberID)
 }

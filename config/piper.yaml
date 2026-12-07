@@ -189,16 +189,34 @@ mcp:
 # Federation is optional. With no deployment block, this remains a standalone
 # Home whose projects execute on its in-process Local Member.
 #
-# Home example — the Member tunnel is TLS only: home.tunnel_addr requires
-# server.tls (enabled, cert_file, key_file), the installation's one
-# certificate, and there is no plaintext opt-out. Each Member enrolls with
-# its token (compared in constant time); a second enrollment for a member id
-# that is still connected is refused, and keepalive drops a dead connection
-# within about 25 s, so a restarted Member is back within about 30 s. A
-# project's owner Member is chosen once, when the project is created
-# (owner_member_id, default member-local), and never changes.
+# Home example — zero config: the Member tunnel serves TLS with a
+# self-signed certificate the Home generates once in server.data_dir
+# (.tunnel-tls.crt/.tunnel-tls.key) and reuses on restart; nothing to create.
+# With server.tls enabled the tunnel uses that certificate instead. Members
+# authenticate the Home, and the Home each Member, by a mutual proof of the
+# member's token bound to the TLS session; the token never crosses the wire,
+# so a party that terminates TLS in between cannot enroll or learn it.
+# Generate each token with `piper member token` (32 random bytes; a shorter
+# token starts with a warning). A second enrollment for a member id that is
+# still connected is refused, and keepalive drops a dead connection within
+# about 25 s, so a restarted Member is back within about 30 s. A project's
+# owner Member is chosen once, when the project is created (owner_member_id,
+# default member-local), and never changes.
+# A LoadBalancer/NodePort Service or a TLS-passthrough ingress (e.g. Traefik
+# IngressRouteTCP with tls.passthrough: true) in front of tunnel_addr works
+# with this default.
 # deployment:
 #   mode: home
+# home:
+#   id: home-prod
+#   tunnel_addr: ":9090"
+#   members:
+#     member-gpu: "output-of-piper-member-token"
+#
+# Home with its own certificate — server.tls is then the tunnel's
+# certificate too, and a Member that sets home.ca_file to the issuing CA
+# (or to this certificate, if self-signed) verifies the chain and name in
+# addition to the channel-bound proof:
 # server:
 #   tls:
 #     enabled: true
@@ -208,13 +226,27 @@ mcp:
 #   id: home-prod
 #   tunnel_addr: ":9090"
 #   members:
-#     member-gpu: "replace-with-a-distinct-secret"
+#     member-gpu: "output-of-piper-member-token"
+#
+# Behind a TLS-terminating ingress (e.g. k3s Traefik with a plain
+# IngressRoute) the Home cannot see the Member's TLS session, so the tunnel
+# listener must be plaintext (h2c). This is the only plaintext opt-out and
+# logs a warning at startup: without TLS end to end, enrollment is not bound
+# to a TLS session and an on-path attacker between the ingress and the Home
+# can read and relay the tunnel. Point the Members at the ingress over https
+# and set their home.ca_file to the ingress's CA. Use plaintext only behind
+# such a proxy or on a trusted network.
+# home:
+#   id: home-prod
+#   tunnel_addr: ":9090"
+#   allow_insecure_tunnel: true
+#   members:
+#     member-gpu: "output-of-piper-member-token"
 #
 # Control-plane-only Home example — no runtime.type, so no Local Member:
 # every project belongs to a remote Member and a project create must name
 # its owner_member_id; the Home starts with an empty project directory. It
-# needs home.tunnel_addr (and so server.tls) and at least one home.members
-# entry, and rejects
+# needs home.tunnel_addr and at least one home.members entry, and rejects
 # the execution-plane keys (runtime, storage, stats, notebook,
 # notebook_execution, integrations, mcp.enabled, mcp.session_ttl,
 # server.workload_key, server.secret_encryption_key,
@@ -231,24 +263,25 @@ mcp:
 # Member example — dials Home outbound and exposes no user API or UI, so it
 # rejects the control-plane keys (server.http_addr, server.auth_signing_key,
 # server.allow_insecure_trusted_mode, server.db.control, home.tunnel_addr,
-# home.members, mcp.allowed_origins, mcp.allowed_hosts). Its only inbound HTTP is the workload listener on
+# home.members, home.allow_insecure_tunnel, mcp.allowed_origins,
+# mcp.allowed_hosts). Its only inbound HTTP is the workload listener on
 # runtime.workload_addr (with server.tls): /store for its own docker/k8s
 # workloads at its own runtime.workload_url, /metrics (server.metrics_token
 # only) and /health.
-# home.url must be https (the tunnel is TLS only). The Home's certificate is
-# verified against the system roots, or against home.ca_file (a PEM bundle)
-# when the Home uses a private CA or, for local development, a self-signed
-# certificate, e.g.:
-#   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
-#     -keyout server.key -out server.crt -days 365 -subj /CN=localhost \
-#     -addext subjectAltName=DNS:localhost,IP:127.0.0.1
-# with server.crt as the Home's server.tls.cert_file and the Member's
-# home.ca_file.
+# home.url follows the Home's tunnel:
+#   - https without home.ca_file (zero config): TLS; the Home's certificate
+#     chain is not verified, the channel-bound enrollment proof
+#     authenticates the Home instead.
+#   - https with home.ca_file (a PEM bundle: a private CA, the Home's
+#     server.tls certificate, or a TLS-terminating ingress's CA): the chain
+#     and name are verified as well.
+#   - http: only for a Home with home.allow_insecure_tunnel reached without
+#     a TLS proxy; a mismatch with the Home fails at connect.
 # deployment:
 #   mode: member
 #   member_id: member-gpu
 # home:
 #   id: home-prod
 #   url: https://home.example.com:9090
-#   enrollment_token: "replace-with-the-same-member-secret"
-#   ca_file: ./certs/home-ca.crt   # optional; default: system roots
+#   enrollment_token: "the-same-token-as-home.members.member-gpu"
+#   ca_file: ./certs/home-ca.crt   # optional; unset: no chain verification

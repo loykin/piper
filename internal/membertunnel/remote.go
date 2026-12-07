@@ -18,7 +18,7 @@ import (
 // it sends an RPC per memberclient.Client method over the tunnel and awaits
 // the correlated response, and relays project HTTP streams (httpstream.go).
 // It signs with the connection's delegation key, derived at enrollment
-// (deriveDelegationKey); the key dies with the connection. Returned by
+// (enrollment.derive); the key dies with the connection. Returned by
 // Server.Client.
 type remoteMemberClient struct {
 	rpcMethods

@@ -46,6 +46,12 @@ For work that needs a design doc ([criteria](../design/README.md#when-a-design-d
 
 Each brief names:
 
+- [ ] A first step, before any code: find every existing implementation of
+      the concept the change touches (the same check, client, page shape,
+      response, config key, history or diagnostic) and report them. The
+      change extends or replaces that owner; it does not add a second one.
+      A comment that justifies a copy ("kept separate because X is
+      unexported") is a finding, not a reason.
 - [ ] Files or area, and which files are off limits (another implementer's).
 - [ ] The design doc, if there is one.
 - [ ] The L1 node(s) in [components.md](../architecture/components.md) and
@@ -54,6 +60,33 @@ Each brief names:
 - [ ] The playbooks (L2 leaves) it must follow.
 - [ ] What done looks like: behavior, tests to add, suites to run
       ([backend](backend/testing.md), [frontend](frontend/testing.md)).
+
+## Definition of done
+
+A change is done only when the system, not just the diff, is in the
+intended state:
+
+1. **One owner.** The concept it touches has one implementation left in the
+   codebase, and the old path is deleted in the same change
+   ([overview P5](../architecture/overview.md#1-principles-and-sources),
+   §9 checklist).
+2. **The whole flow.** A user-visible feature has its screen, API, docs and
+   e2e. An API with no screen, or a screen with no way in, is not done.
+3. **Rules are checked, not only written.** When the change establishes or
+   relies on a structural rule that a script or test can check (an owner
+   package, a forbidden import, a contract), it adds that check to
+   `make lint` or the tests. A rule that exists only in a document comes
+   back.
+4. **Verified.** The suites for the touched area and the sign-off below
+   passed, run by the coordinator.
+
+### Open work
+
+All known open work (findings from QA, reviews, audits and usability
+checks, and decisions waiting on the user) lives in one list,
+`.working/backlog.md`. A finding that is not fixed in the same change goes
+there, not only into its report. An item closes with the commit that meets
+the definition of done above. Finishing the list comes before new features.
 
 ## Before signing off
 

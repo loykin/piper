@@ -49,6 +49,13 @@
   installation: a shared one makes a server adopt another installation's (or
   a killed test run's) service and refuse a deploy as already active
   (`TestRecoverIgnoresAnotherInstallationsDir`).
+  A baremetal service outlives `piper server` on purpose: `App.Close`
+  does not stop services (`Driver.KillAll` is not called on shutdown), and
+  `composeServingRuntime` calls `Recover` at the next start, which reports
+  an adopted process `running` and a dead one `stopped`
+  (`TestServingProcessE2E_DeployStopCrashRecover`). Don't stop services on
+  shutdown; users stop them with the Serving page's Stop (README "Model
+  serving" and the `runtime.baremetal` comment in `config/piper.yaml` say so).
   `deployService` (`service_api.go`, `resolveServiceModel`) resolves the
   source with `artifact.Resolver` (which folder) and plans it with
   `access.Planner.Model` (how this runtime gets it) *before* `Deploy` is

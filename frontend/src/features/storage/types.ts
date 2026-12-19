@@ -1,15 +1,20 @@
 // storage feature types
 
-export interface StorageConfig {
+// The Member's storage: block without its secrets: url is redacted and the
+// bearer token is reported only as set or not.
+export interface StorageConfigView {
   url: string
-  token: string
-  credentialRef?: string
+  token_set: boolean
+  credentialRef: string
 }
 
 export interface StorageSettingsView {
-  config: StorageConfig
+  config: StorageConfigView
+  // The store the Member is running with; url is redacted, and is
+  // file://<server.data_dir>/store for the built-in store.
   effective: {
     backend: 'file' | 's3' | 'http' | 'https'
+    url: string
   }
 }
 

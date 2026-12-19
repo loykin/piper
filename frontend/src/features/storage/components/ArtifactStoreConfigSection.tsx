@@ -65,9 +65,10 @@ export function ArtifactStoreConfigSection({ memberId, storage, isLoading, loadE
     )
   }
 
-  const backendLabel = storage?.effective.backend || '—'
   const cfg = storage?.config
-  const pending = parseStorageURL(cfg?.url ?? '')
+  const effective = storage?.effective
+  const configured = parseStorageURL(cfg?.url ?? '')
+  const builtIn = !cfg?.url
 
   return (
     <DataBodyTemplate.Group
@@ -77,26 +78,31 @@ export function ArtifactStoreConfigSection({ memberId, storage, isLoading, loadE
     >
       <DataBodyTemplate.Field label="Active Store" description="The store this Member is running with.">
         <div className="space-y-1 text-sm">
-          <p><span className="text-muted-foreground">Backend: </span>{backendLabel}</p>
+          <p><span className="text-muted-foreground">Backend: </span>{effective?.backend || '—'}</p>
+          <p className="break-all"><span className="text-muted-foreground">URL: </span><span className="font-mono">{effective?.url || '—'}</span></p>
         </div>
       </DataBodyTemplate.Field>
 
-      <DataBodyTemplate.Field label="Configuration" description="The storage: block of the config this Member started with.">
+      <DataBodyTemplate.Field label="Configuration" description="The storage: block of the config this Member started with. Secrets in the URL are shown as ***.">
         <div className="space-y-1 text-sm">
-          <p><span className="text-muted-foreground">Backend: </span>{BACKEND_LABELS[pending.backend]}</p>
-          {pending.backend === 's3' && (
+          <p><span className="text-muted-foreground">Backend: </span>{builtIn ? 'File (built-in)' : BACKEND_LABELS[configured.backend]}</p>
+          <p className="break-all">
+            <span className="text-muted-foreground">storage.url: </span>
+            {builtIn ? 'not set (the built-in store under server.data_dir)' : <span className="font-mono">{cfg?.url}</span>}
+          </p>
+          {!builtIn && configured.backend === 'file' && (
+            <p className="break-all"><span className="text-muted-foreground">Path: </span><span className="font-mono">{configured.path || '—'}</span></p>
+          )}
+          {configured.backend === 's3' && (
             <>
-              <p><span className="text-muted-foreground">Bucket: </span>{pending.bucket || '—'}</p>
-              <p><span className="text-muted-foreground">Endpoint: </span>{pending.endpoint || '(AWS S3)'}</p>
-              <p><span className="text-muted-foreground">Region: </span>{pending.region || '—'}</p>
-              <p><span className="text-muted-foreground">Force path style: </span>{pending.forcePathStyle ? 'Yes' : 'No'}</p>
+              <p><span className="text-muted-foreground">Bucket: </span>{configured.bucket || '—'}</p>
+              <p><span className="text-muted-foreground">Endpoint: </span>{configured.endpoint || '(AWS S3)'}</p>
+              <p><span className="text-muted-foreground">Region: </span>{configured.region || '—'}</p>
+              <p><span className="text-muted-foreground">Force path style: </span>{configured.forcePathStyle ? 'Yes' : 'No'}</p>
             </>
           )}
-          {pending.backend === 'http' && (
-            <>
-              <p><span className="text-muted-foreground">Base URL: </span>{pending.httpURL || '—'}</p>
-              <p><span className="text-muted-foreground">Bearer token: </span>{cfg?.token ? 'set' : 'not set'}</p>
-            </>
+          {configured.backend === 'http' && (
+            <p><span className="text-muted-foreground">Bearer token: </span>{cfg?.token_set ? 'set' : 'not set'}</p>
           )}
           <p><span className="text-muted-foreground">Credential: </span>{cfg?.credentialRef || 'None'}</p>
         </div>

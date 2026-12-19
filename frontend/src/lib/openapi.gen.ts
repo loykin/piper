@@ -3330,10 +3330,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            config?: components["schemas"]["StorageConfig"];
-                            effective?: components["schemas"]["ArtifactStoreSettings"];
-                        };
+                        "application/json": components["schemas"]["StorageSettingsView"];
                     };
                 };
             };
@@ -5083,6 +5080,23 @@ export interface components {
             url?: string;
             token?: string;
             credentialRef?: string;
+        };
+        StorageSettingsView: {
+            /** @description The Member's storage block without its secrets. */
+            config: {
+                /** @description storage.url with credentials redacted; empty when unset (the built-in store). */
+                url: string;
+                /** @description Whether storage.token is set. The token is never returned. */
+                token_set: boolean;
+                credentialRef: string;
+            };
+            /** @description The store the Member is running with. */
+            effective: {
+                /** @enum {string} */
+                backend: "file" | "s3" | "http" | "https";
+                /** @description The running store's URL with credentials redacted: storage.url, or file://<server.data_dir>/store for the built-in store. */
+                url: string;
+            };
         };
         Upload: {
             project_id: string;

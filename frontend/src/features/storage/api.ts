@@ -1,5 +1,5 @@
 export type {
-  StorageConfig, StorageSettingsView, Upload, UploadDetail, UploadFile, UploadFileInput,
+  StorageConfigView, StorageSettingsView, Upload, UploadDetail, UploadFile, UploadFileInput,
 } from './types'
 
 import type { StorageSettingsView, Upload, UploadDetail, UploadFileInput } from './types'

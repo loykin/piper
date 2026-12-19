@@ -36,6 +36,17 @@ export function useParams<T extends Record<string, string | undefined> = Record<
   return useTanStackParams({ strict: false } as never) as T
 }
 
+// A path param of the rendered route match, or undefined when that route has
+// no such param. Read from the router's matches, not by splitting the
+// pathname: a static route such as `/projects/new` never yields a
+// `project_id`, and while a navigation is still loading its route module the
+// value stays the one of the route on screen.
+export function useRouteParam(name: string): string | undefined {
+  return useRouterState({
+    select: state => (state.matches.at(-1)?.params as Record<string, string | undefined> | undefined)?.[name],
+  })
+}
+
 export function useLocation() {
   return useRouterState({ select: state => state.location })
 }

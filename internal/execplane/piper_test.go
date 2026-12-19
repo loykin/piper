@@ -493,16 +493,53 @@ func TestStorageSettingsGetIsReadOnlyDiagnostic(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
-	var out struct {
-		Effective struct {
-			Backend string `json:"backend"`
-		} `json:"effective"`
-	}
+	var out StorageSettingsView
 	if err := json.NewDecoder(rec.Body).Decode(&out); err != nil {
 		t.Fatal(err)
 	}
 	if out.Effective.Backend != "file" {
 		t.Fatalf("effective.backend = %q, want file (the built-in store)", out.Effective.Backend)
+	}
+	if want := "file://" + filepath.Join(outputDir, "store"); out.Effective.URL != want {
+		t.Fatalf("effective.url = %q, want the built-in store %q", out.Effective.URL, want)
+	}
+	if out.Config.URL != "" {
+		t.Fatalf("config.url = %q, want empty: storage.url is unset", out.Config.URL)
+	}
+}
+
+// TestStorageSettingsGetHidesSecrets confirms the diagnostic identifies the
+// store without returning its secrets: the bearer token only as set, and
+// credentials in storage.url redacted.
+func TestStorageSettingsGetHidesSecrets(t *testing.T) {
+	p := newTestPiper(t, Config{
+		OutputDir: t.TempDir(),
+		Storage:   StorageConfig{URL: "https://ops:url-password@store.example/piper", Token: "bearer-secret"},
+	})
+	router := p.Handler(nil)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/system/federation/members/"+project.LocalMemberID+"/storage/settings", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	for _, secret := range []string{"url-password", "bearer-secret"} {
+		if strings.Contains(body, secret) {
+			t.Fatalf("storage settings leak %q: %s", secret, body)
+		}
+	}
+	var out StorageSettingsView
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	const want = "https://ops:%2A%2A%2A@store.example/piper"
+	if out.Config.URL != want || out.Effective.URL != want {
+		t.Fatalf("config.url = %q, effective.url = %q, want both %q", out.Config.URL, out.Effective.URL, want)
+	}
+	if !out.Config.TokenSet || out.Effective.Backend != "https" {
+		t.Fatalf("token_set = %v, effective.backend = %q, want true and https", out.Config.TokenSet, out.Effective.Backend)
 	}
 }
 

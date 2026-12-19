@@ -10,8 +10,9 @@ import (
 )
 
 // StorageSettingsView is a read-only diagnostic: the storage configuration
-// the server booted with (the server config's storage: block) together with
-// the runtime's own effective capability state.
+// the server booted with (the server config's storage: block) and the store
+// it is running with. It never carries a secret: URLs are redacted
+// (redactStorageURL) and the bearer token is reported only as set or not.
 //
 // The artifact storage backend (bucket/endpoint/region/which-backend) used
 // to be live-editable through PUT /storage/settings, but that write path has
@@ -28,9 +29,28 @@ import (
 // CredentialRef points at stay safely live-editable — same reasoning Airflow's own Connections
 // feature uses.
 type StorageSettingsView struct {
-	Config    StorageConfig         `json:"config"`
-	Effective ArtifactStoreSettings `json:"effective"`
+	Config    StorageConfigView  `json:"config"`
+	Effective EffectiveStoreView `json:"effective"`
 }
+
+// StorageConfigView is the storage: block without its secrets.
+type StorageConfigView struct {
+	// URL is storage.url, redacted; empty when unset (the built-in store).
+	URL string `json:"url"`
+	// TokenSet reports whether storage.token is set; the token itself is
+	// never returned.
+	TokenSet      bool   `json:"token_set"`
+	CredentialRef string `json:"credentialRef"`
+}
+
+// EffectiveStoreView is the store this server is running with.
+type EffectiveStoreView struct {
+	Backend string `json:"backend"` // s3 | file | http | https
+	// URL is the running store's URL, redacted: storage.url, or
+	// file://<server.data_dir>/store for the built-in store.
+	URL string `json:"url"`
+}
+
 
 // StorageTestResult reports whether a candidate storage configuration is
 // actually reachable, without persisting it or restarting the server.
@@ -40,15 +60,26 @@ type StorageTestResult struct {
 }
 
 // StorageSettings returns the read-only storage configuration diagnostic —
-// the configured storage block plus the runtime's own effective capability
-// state. There is deliberately no corresponding "write"/"update" method: see
+// the configured storage block plus the store the server is running with.
+// There is deliberately no corresponding "write"/"update" method: see
 // StorageSettingsView's doc comment for why the backend-connection fields
 // are no longer editable through this API.
 func (p *App) StorageSettings() (StorageSettingsView, error) {
-	return StorageSettingsView{
-		Config:    p.cfg.Storage,
-		Effective: p.Settings().ArtifactStore,
-	}, nil
+	cfg := p.cfg.Storage
+	view := StorageSettingsView{
+		Config: StorageConfigView{
+			TokenSet:      cfg.Token != "",
+			CredentialRef: cfg.CredentialRef,
+		},
+		Effective: EffectiveStoreView{
+			Backend: p.Settings().ArtifactStore.Backend,
+			URL:     redactStorageURL(p.storageURL),
+		},
+	}
+	if cfg.URL != "" {
+		view.Config.URL = redactStorageURL(cfg.URL)
+	}
+	return view, nil
 }
 
 // TestStorageSettings opens the given candidate configuration (without

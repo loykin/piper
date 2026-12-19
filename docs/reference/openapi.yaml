@@ -1326,11 +1326,7 @@ paths:
           description: Configured and effective artifact storage.
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  config: { $ref: "#/components/schemas/StorageConfig" }
-                  effective: { $ref: "#/components/schemas/ArtifactStoreSettings" }
+              schema: { $ref: "#/components/schemas/StorageSettingsView" }
   /api/system/federation/members/{member_id}/storage/settings/test:
     parameters:
       - $ref: "#/components/parameters/MemberID"
@@ -2189,6 +2185,25 @@ components:
         url: { type: string }
         token: { type: string }
         credentialRef: { type: string }
+    StorageSettingsView:
+      type: object
+      required: [config, effective]
+      properties:
+        config:
+          type: object
+          description: The Member's storage block without its secrets.
+          required: [url, token_set, credentialRef]
+          properties:
+            url: { type: string, description: "storage.url with credentials redacted; empty when unset (the built-in store)." }
+            token_set: { type: boolean, description: Whether storage.token is set. The token is never returned. }
+            credentialRef: { type: string }
+        effective:
+          type: object
+          description: The store the Member is running with.
+          required: [backend, url]
+          properties:
+            backend: { type: string, enum: [file, s3, http, https] }
+            url: { type: string, description: "The running store's URL with credentials redacted: storage.url, or file://<server.data_dir>/store for the built-in store." }
     Upload:
       type: object
       required: [project_id, id, name, file_count, size_bytes, created_by, created_at]

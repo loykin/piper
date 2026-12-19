@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, type ReactNode } from 'react'
-import { useLocation } from '@/lib/router'
+import { useRouteParam } from '@/lib/router'
 import { useAuth } from '@/features/auth/context'
 import { useProjects } from '@/features/projects/hooks'
 import type { Project } from '@/features/projects/types'
@@ -18,14 +18,12 @@ const ProjectContext = createContext<ProjectContextValue>({
 })
 
 export function ProjectProvider({ children }: { children: ReactNode }) {
-  const location = useLocation()
   const { user, capabilities, loading: authLoading } = useAuth()
   const loginRequired = capabilities?.authentication &&
     capabilities.login_routes &&
     !user
   const { data: projects = [], isLoading } = useProjects(!authLoading && !loginRequired)
-  const [, projectsSegment, routeProjectId] = location.pathname.split('/')
-  const projectIdFromRoute = projectsSegment === 'projects' ? routeProjectId : undefined
+  const projectIdFromRoute = useRouteParam('project_id')
   // Outside a project route: the default project, or the first one. A Home
   // without a Local Member has no default project, and its directory can be
   // empty: projectId is then '' and pages show their no-project state.

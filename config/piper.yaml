@@ -106,6 +106,12 @@ runtime:
   # Every execution plane serves it, the Home process and a Member alike.
   # runtime.workload_url must reach it. Must differ from server.http_addr.
   workload_addr: ":8081"
+  # Bare-metal model services are host processes that keep running (and
+  # keep their port) after `piper server` exits; the next start with the
+  # same server.data_dir adopts them again from the PID files in
+  # <data_dir>/serving-processes/. Stop a service with Stop on the Serving
+  # page, or, with no server running, stop the PID in
+  # <data_dir>/serving-processes/<project>__<service>.pid.
   baremetal:
     meta_dir: ./piper-data/pipeline-meta
     concurrency: 4
@@ -251,9 +257,14 @@ mcp:
 # notebook_execution, integrations, mcp.enabled, mcp.session_ttl,
 # server.workload_key, server.secret_encryption_key,
 # server.allow_insecure_dev_key, server.retention, server.schedule,
-# server.db.execution). Each Member's settings, storage settings and system
-# credentials are managed from the Home at
-# /api/system/federation/members/{member_id}/….
+# server.db.execution). Those are set in each Member's own config file:
+# a Member's artifact store is its storage: block, and changing it means
+# editing that file and restarting the Member. The Home shows each Member's
+# settings and storage read-only (Storage → Configuration with the Member
+# selected; GET /api/system/federation/members/{member_id}/storage/settings,
+# and POST …/storage/settings/test checks a candidate storage: block without
+# applying it) and manages its system credentials at
+# /api/system/federation/members/{member_id}/credentials.
 # home:
 #   id: home-prod
 #   tunnel_addr: ":9090"

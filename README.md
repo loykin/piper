@@ -463,6 +463,15 @@ Both model sources give the serving process a folder at `$PIPER_MODEL_DIR`:
 - a Kubernetes serving Pod fetches it with an init container and mounts it at
   `/piper/model`
 
+A bare-metal serving process is not a child that dies with the server: it
+keeps running, and keeps its port, after `piper server` exits. The next
+`piper server` start with the same `server.data_dir` adopts it again from the
+PID files in `<server.data_dir>/serving-processes/` and shows it as running;
+one that died meanwhile shows as stopped. To stop a service, use Stop on the
+Serving page. With no server running, stop the process whose PID is in
+`<server.data_dir>/serving-processes/<project>__<service>.pid`; the next
+start reports that service as stopped.
+
 ### Uploaded models
 
 A model that is not a Piper pipeline artifact is uploaded to the project
@@ -623,6 +632,7 @@ container.
 ```text
 piper config validate          Validate effective server configuration
 piper config show              Print redacted effective configuration
+piper member token             Print a new random Member enrollment token
 piper parse pipeline.yaml      Validate a pipeline manifest
 piper run pipeline.yaml        Run a pipeline locally
 piper server                   Start the API and UI

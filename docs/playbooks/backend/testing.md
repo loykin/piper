@@ -93,6 +93,10 @@
 - Driver lint: `make lint` runs `scripts/check-driver-imports.sh`
   ([package-layout](package-layout.md#driver-import-rule)); only the
   composition roots may depend on a runtime driver.
+- Outbound lint: `make lint` runs `scripts/check-outbound.sh`
+  ([api-conventions](api-conventions.md#calling-user-entered-urls)); IP
+  classification outside `internal/outbound`, or an HTTP client built
+  outside its allow-list, fails it.
 - CI job `app-docker-e2e` runs the docker-backed in-process e2e
   (`internal/app`, `internal/execplane`) and the docker pipeline driver e2e.
 - The control-plane-only Home is covered by `TestControlPlaneOnlyHome` and

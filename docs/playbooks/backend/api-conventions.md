@@ -134,6 +134,13 @@ must follow these rules so standalone and federated routing expose the same API.
   not a retryable failure. Tests: `internal/outbound/outbound_test.go`.
 - Endpoints an administrator configures in the server config (storage,
   stats backends, Jupyter, probes) are not user-entered and don't use it.
+- `scripts/check-outbound.sh` (run by `make lint`) fails on IP address
+  classification (`IsPrivate`, `IsLoopback`, …) in non-test Go outside
+  `internal/outbound`, and on an HTTP client, transport or dialer built
+  outside an allow-list of packages that call admin-configured or internal
+  endpoints. A new package that calls a user-entered URL uses
+  `outbound.Policy.Client`; one that calls an admin-configured or internal
+  endpoint is added to the script's allow-list with the endpoint it calls.
 
 ## Proxies to workloads and Members
 

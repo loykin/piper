@@ -39,10 +39,17 @@ const (
 // ErrInUse wrapping it. Register via Store.AddInUseChecker.
 type InUseChecker func(ctx context.Context, projectID, name string) (reason string, inUse bool)
 
+// NotifierOpener opens the notifier for a slack or webhook credential's
+// data (notify.Opener, bound to the installation's outbound policy). Open
+// refuses a destination the policy does not allow.
+type NotifierOpener interface {
+	Open(kind string, data map[string]string) (notify.Notifier, error)
+}
+
 type Store struct {
 	repo          Repository
 	aead          cipher.AEAD
-	notifiers     *notify.Opener
+	notifiers     NotifierOpener
 	inUseCheckers []InUseChecker
 }
 
@@ -58,7 +65,7 @@ func (s *Store) AddInUseChecker(c InUseChecker) {
 // credentials: a destination is accepted at write time only when it can be
 // opened (the installation's outbound policy allows it), and Test delivers
 // through it.
-func NewStore(repo Repository, key string, notifiers *notify.Opener) (*Store, error) {
+func NewStore(repo Repository, key string, notifiers NotifierOpener) (*Store, error) {
 	if repo == nil {
 		return nil, fmt.Errorf("credential repository is required")
 	}

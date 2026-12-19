@@ -183,7 +183,8 @@ Change checklist (answer in the backend PR description; a process step, not enfo
 2. Does this pass anything new to a workload? → Which cell of the §3.1 table, and does it go through `planAccess`? Does it hold for a workload on a remote Member?
 3. Does this hand a value from one stage to another? → Is it immutable, and when is it resolved (§2.2)?
 4. Does this add defensive code (fallback, rollback, sweep, compat branch)? → Why can't the case be removed by structure instead? Does it replace the wrong structure at its owner and remove the old path in the same change (P5)?
-5. Does a table in this document change? → Update the document in the same PR.
+5. Does this add a mode, flag or special case to an existing path (an `if backend == …`, an option only one caller uses, an exception or allow-list)? → Why can't the variation live in its own implementation behind the owner's interface, chosen once at composition, so the shared path stays free of cases? A component that keeps growing cases to support "this and that too" is the wrong structure: split it at the owner instead of adding the next case.
+6. Does a table in this document change? → Update the document in the same PR.
 
 ## 10. References
 - Google AIP-122 Resource names: <https://google.aip.dev/122>

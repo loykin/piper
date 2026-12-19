@@ -12,7 +12,7 @@ This file only points into `docs/`. Keep rules there, not here.
 | Work as the main/coordinator session, or decide where a change belongs | `docs/architecture/README.md` |
 | Design a feature or change that adds state, crosses components or changes a contract | `docs/design/README.md` and `docs/architecture/components.md` |
 | Start any task, delegate, or call a change done | `docs/playbooks/workflow.md` |
-| Add data, pass anything to a workload, cross modules, or add fallback/compat code | `docs/architecture/overview.md` (answer its §9 checklist in the PR) |
+| Add data, pass anything to a workload, cross modules, add fallback/compat code, or add a mode or special case to an existing path | `docs/architecture/overview.md` (answer its §9 checklist in the PR) |
 | Change Go code | `docs/playbooks/backend/README.md`, then the playbooks for your area |
 | Change `frontend/` | `docs/playbooks/frontend/README.md`, then the playbooks for your area |
 | Reverse or work around a past choice | `docs/decisions/` |

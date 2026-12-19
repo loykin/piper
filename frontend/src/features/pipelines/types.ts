@@ -2,6 +2,7 @@
 
 export interface PipelineTemplate {
   id: string
+  project_id: string
   name: string
   version: number
   description: string
@@ -20,5 +21,10 @@ export interface CreatePipelineRequest {
 
 export interface TriggerRunRequest {
   params?: Record<string, unknown>
+}
+
+/** Body of POST /pipeline-templates/{id}/run: the started run's id. */
+export interface PipelineTemplateRunStarted {
+  id: string
 }
 

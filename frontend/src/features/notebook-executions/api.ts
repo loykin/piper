@@ -1,5 +1,5 @@
 import { projectApi } from '@/lib/api'
-import type { ExecutionPolicy, ExecutionPolicyResponse, NotebookExecution } from './types'
+import type { ExecutionPolicy, ExecutionPolicySetting, NotebookExecution } from './types'
 
 export async function listNotebookExecutions(projectId: string, limit: number, offset: number, notebook?: string) {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
@@ -12,11 +12,12 @@ export function getNotebookExecution(projectId: string, id: string) {
 }
 
 export function getExecutionPolicy(projectId: string) {
-  return projectApi(projectId).get<ExecutionPolicyResponse>('/notebook-execution-policy')
+  return projectApi(projectId).get<ExecutionPolicySetting>('/notebook-execution-policy')
 }
 
 export function updateExecutionPolicy(projectId: string, policy: ExecutionPolicy) {
-  return projectApi(projectId).put<void>('/notebook-execution-policy', { mcp_policy: policy })
+  const body: ExecutionPolicySetting = { mcp_policy: policy }
+  return projectApi(projectId).put<void>('/notebook-execution-policy', body)
 }
 
 function executionPath(execution: NotebookExecution, action: string) {

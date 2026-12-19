@@ -27,6 +27,25 @@ export interface MemberCandidate {
   username: string
 }
 
+/** Body of POST /members: the user is named by username (or user_id). */
+export interface AddProjectMemberRequest {
+  user_id?: string
+  username?: string
+  role: ProjectRole
+}
+
+/** Body of PATCH /members/{user_id}. */
+export interface UpdateProjectMemberRequest {
+  role: ProjectRole
+}
+
+// One project membership of a user (GET /api/system/users/{id}/memberships).
+export interface UserMembership {
+  project_id: string
+  user_id: string
+  role: ProjectRole
+}
+
 export interface ProjectMember {
   project_id: string
   user_id: string

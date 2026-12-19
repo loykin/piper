@@ -18,26 +18,26 @@ const (
 // NotebookServer represents a running (or stopped) Jupyter notebook server.
 // Each server is backed by a NotebookVolume that persists independently.
 type NotebookServer struct {
-	ProjectID string `json:"project_id" db:"project_id"`
-	Name      string `json:"name"       db:"name"`
-	Status    string `json:"status"     db:"status"`
-	Env       string `json:"env"        db:"env"`
-	Endpoint  string `json:"endpoint"   db:"endpoint"`
-	PID       int    `json:"pid"        db:"pid"`
-	WorkDir   string `json:"work_dir"   db:"work_dir"`
-	Token     string `json:"token"      db:"token"`
-	RuntimeID string `json:"runtime_id" db:"runtime_id"`
-	VolumeID  string `json:"volume_id"  db:"volume_id"`
+	ProjectID string `db:"project_id"`
+	Name      string `db:"name"`
+	Status    string `db:"status"`
+	Env       string `db:"env"`
+	Endpoint  string `db:"endpoint"`
+	PID       int    `db:"pid"`
+	WorkDir   string `db:"work_dir"`
+	Token     string `db:"token"`
+	RuntimeID string `db:"runtime_id"`
+	VolumeID  string `db:"volume_id"`
 	// Reason is the driver-reported cause of the current status (set when it
 	// failed); every status write replaces it, so it never outlives its status.
-	Reason    string    `json:"reason"     db:"reason"`
-	YAML      string    `json:"yaml"       db:"yaml"`
-	CreatedBy string    `json:"created_by,omitempty" db:"created_by"`
-	CreatedAt time.Time `json:"created_at" db:"created_at"`
+	Reason    string    `db:"reason"`
+	YAML      string    `db:"yaml"`
+	CreatedBy string    `db:"created_by"`
+	CreatedAt time.Time `db:"created_at"`
 	// StartedAt is when the current run began (create or restart); the
 	// history row written when that run ends uses it as deployed_at.
-	StartedAt time.Time `json:"started_at" db:"started_at"`
-	UpdatedAt time.Time `json:"updated_at" db:"updated_at"`
+	StartedAt time.Time `db:"started_at"`
+	UpdatedAt time.Time `db:"updated_at"`
 }
 
 // NotebookServerResponse is the REST-facing (wire) representation of a
@@ -123,23 +123,78 @@ func NewNotebookServerResponses(nbs []*NotebookServer) []*NotebookServerResponse
 // create or restart (DeployedAt) until it stopped or failed (StoppedAt).
 // Token is deliberately omitted — it is a live connection secret, not history.
 type NotebookHistory struct {
-	ID        int    `json:"id"          db:"id"`
-	ProjectID string `json:"project_id"  db:"project_id"`
-	Name      string `json:"name"        db:"name"`
-	Status    string `json:"status"      db:"status"`
-	Env       string `json:"env"         db:"env"`
-	Endpoint  string `json:"endpoint"    db:"endpoint"`
-	PID       int    `json:"pid"         db:"pid"`
-	WorkDir   string `json:"work_dir"    db:"work_dir"`
-	RuntimeID string `json:"runtime_id"  db:"runtime_id"`
-	VolumeID  string `json:"volume_id"   db:"volume_id"`
-	Reason    string `json:"reason" db:"reason"`
-	// Image is read from YAML by the history handler; it is not stored.
-	Image      string    `json:"image"       db:"-"`
-	YAML       string    `json:"yaml"        db:"yaml"`
-	CreatedBy  string    `json:"created_by,omitempty" db:"created_by"`
-	DeployedAt time.Time `json:"deployed_at" db:"deployed_at"`
-	StoppedAt  time.Time `json:"stopped_at"  db:"stopped_at"`
+	ID         int       `db:"id"`
+	ProjectID  string    `db:"project_id"`
+	Name       string    `db:"name"`
+	Status     string    `db:"status"`
+	Env        string    `db:"env"`
+	Endpoint   string    `db:"endpoint"`
+	PID        int       `db:"pid"`
+	WorkDir    string    `db:"work_dir"`
+	RuntimeID  string    `db:"runtime_id"`
+	VolumeID   string    `db:"volume_id"`
+	Reason     string    `db:"reason"`
+	YAML       string    `db:"yaml"`
+	CreatedBy  string    `db:"created_by"`
+	DeployedAt time.Time `db:"deployed_at"`
+	StoppedAt  time.Time `db:"stopped_at"`
+}
+
+// NotebookHistoryResponse is the API shape of a finished notebook run.
+// Every handler that returns history maps through
+// NewNotebookHistoryResponses rather than serializing NotebookHistory.
+type NotebookHistoryResponse struct {
+	ID        int    `json:"id"`
+	ProjectID string `json:"project_id"`
+	Name      string `json:"name"`
+	Status    string `json:"status"`
+	Env       string `json:"env"`
+	Endpoint  string `json:"endpoint"`
+	PID       int    `json:"pid"`
+	WorkDir   string `json:"work_dir"`
+	RuntimeID string `json:"runtime_id"`
+	VolumeID  string `json:"volume_id"`
+	Reason    string `json:"reason"`
+	// Image is read from YAML, the one place it is stored.
+	Image      string    `json:"image"`
+	YAML       string    `json:"yaml"`
+	CreatedBy  string    `json:"created_by,omitempty"`
+	DeployedAt time.Time `json:"deployed_at"`
+	StoppedAt  time.Time `json:"stopped_at"`
+}
+
+// NewNotebookHistoryResponses maps history records to their wire
+// representation; never nil.
+func NewNotebookHistoryResponses(history []*NotebookHistory) []NotebookHistoryResponse {
+	out := make([]NotebookHistoryResponse, 0, len(history))
+	for _, h := range history {
+		out = append(out, NotebookHistoryResponse{
+			ID:         h.ID,
+			ProjectID:  h.ProjectID,
+			Name:       h.Name,
+			Status:     h.Status,
+			Env:        h.Env,
+			Endpoint:   h.Endpoint,
+			PID:        h.PID,
+			WorkDir:    h.WorkDir,
+			RuntimeID:  h.RuntimeID,
+			VolumeID:   h.VolumeID,
+			Reason:     h.Reason,
+			Image:      ManifestImage(h.YAML),
+			YAML:       h.YAML,
+			CreatedBy:  h.CreatedBy,
+			DeployedAt: h.DeployedAt,
+			StoppedAt:  h.StoppedAt,
+		})
+	}
+	return out
+}
+
+// CreateRequest is the body of POST /notebooks; VolumeID reuses an
+// existing volume.
+type CreateRequest struct {
+	YAML     string `json:"yaml"`
+	VolumeID string `json:"volume_id"`
 }
 
 // ManifestImage returns the container image a stored Notebook manifest names

@@ -2,34 +2,21 @@ package schedule
 
 import (
 	"time"
-
-	"github.com/loykin/piper/internal/redact"
 )
 
 type Schedule struct {
-	ID           string     `json:"id"                    db:"id"`
-	ProjectID    string     `json:"project_id"            db:"project_id"`
-	Name         string     `json:"name"                  db:"name"`
-	PipelineYAML string     `json:"pipeline_yaml"         db:"pipeline_yaml"`
-	VersionID    string     `json:"template_version_id,omitempty" db:"template_version_id"`
-	ScheduleType string     `json:"schedule_type"         db:"schedule_type"`
-	CronExpr     string     `json:"cron_expr,omitempty"   db:"cron_expr"`
-	Enabled      bool       `json:"enabled"               db:"enabled"`
-	MaxRuns      int        `json:"max_runs"              db:"max_runs"`
-	LastRunAt    *time.Time `json:"last_run_at,omitempty" db:"last_run_at"`
-	NextRunAt    time.Time  `json:"next_run_at"           db:"next_run_at"`
-	ParamsJSON   string     `json:"params_json,omitempty" db:"params_json"`
-	CreatedAt    time.Time  `json:"created_at"            db:"created_at"`
-	UpdatedAt    time.Time  `json:"updated_at"            db:"updated_at"`
-}
-
-// Redact returns a copy of the Schedule with sensitive fields masked.
-func (s *Schedule) Redact() *Schedule {
-	if s == nil {
-		return nil
-	}
-	cp := *s
-	cp.PipelineYAML = redact.String(cp.PipelineYAML)
-	cp.ParamsJSON = redact.String(cp.ParamsJSON)
-	return &cp
+	ID           string     `db:"id"`
+	ProjectID    string     `db:"project_id"`
+	Name         string     `db:"name"`
+	PipelineYAML string     `db:"pipeline_yaml"`
+	VersionID    string     `db:"template_version_id"`
+	ScheduleType string     `db:"schedule_type"`
+	CronExpr     string     `db:"cron_expr"`
+	Enabled      bool       `db:"enabled"`
+	MaxRuns      int        `db:"max_runs"`
+	LastRunAt    *time.Time `db:"last_run_at"`
+	NextRunAt    time.Time  `db:"next_run_at"`
+	ParamsJSON   string     `db:"params_json"`
+	CreatedAt    time.Time  `db:"created_at"`
+	UpdatedAt    time.Time  `db:"updated_at"`
 }

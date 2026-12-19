@@ -53,7 +53,7 @@ func (p *App) registerSystemRoutes(system *gin.RouterGroup) {
 	// candidate config to confirm it's reachable. It stays as an ops/API
 	// tool for validating a storage: config edit before applying it.
 	system.POST("/storage/settings/test", func(c *gin.Context) {
-		var cfg StorageConfig
+		var cfg StorageTestRequest
 		if !httpx.BindJSON(c, &cfg) {
 			return
 		}

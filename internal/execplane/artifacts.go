@@ -8,28 +8,11 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/loykin/piper/internal/objectkey"
+	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/storage"
 )
-
-type artifactFile struct {
-	Path       string    `json:"path"`
-	Size       int64     `json:"size"`
-	ModifiedAt time.Time `json:"modified_at"`
-}
-
-type artifactEntry struct {
-	Name  string         `json:"name"`
-	Type  string         `json:"type,omitempty"` // viewer hint from pipeline YAML
-	Files []artifactFile `json:"files"`
-}
-
-type stepArtifacts struct {
-	Step      string          `json:"step"`
-	Artifacts []artifactEntry `json:"artifacts"`
-}
 
 func containsDotDot(p string) bool {
 	for _, part := range strings.Split(filepath.ToSlash(p), "/") {
@@ -42,14 +25,14 @@ func containsDotDot(p string) bool {
 
 // listArtifactsStore lists a run's objects (objectkey.Run) grouped by step
 // → artifact → files.
-func listArtifactsStore(ctx context.Context, st storage.Store, projectID, runID string) ([]stepArtifacts, error) {
+func listArtifactsStore(ctx context.Context, st storage.Store, projectID, runID string) ([]run.StepArtifacts, error) {
 	prefix := objectkey.Run(projectID, runID)
 	objs, err := st.List(ctx, prefix, "")
 	if err != nil {
 		return nil, err
 	}
 	type mk struct{ step, artifact string }
-	filesMap := map[mk][]artifactFile{}
+	filesMap := map[mk][]run.ArtifactFile{}
 	var orderedKeys []mk
 	seen := map[mk]bool{}
 	for _, obj := range objs {
@@ -63,13 +46,13 @@ func listArtifactsStore(ctx context.Context, st storage.Store, projectID, runID 
 			seen[key] = true
 			orderedKeys = append(orderedKeys, key)
 		}
-		filesMap[key] = append(filesMap[key], artifactFile{
+		filesMap[key] = append(filesMap[key], run.ArtifactFile{
 			Path:       parts[2],
 			Size:       obj.Size,
 			ModifiedAt: obj.ModifiedAt,
 		})
 	}
-	stepMap := map[string][]artifactEntry{}
+	stepMap := map[string][]run.ArtifactEntry{}
 	var stepOrder []string
 	seenStep := map[string]bool{}
 	for _, k := range orderedKeys {
@@ -77,11 +60,11 @@ func listArtifactsStore(ctx context.Context, st storage.Store, projectID, runID 
 			seenStep[k.step] = true
 			stepOrder = append(stepOrder, k.step)
 		}
-		stepMap[k.step] = append(stepMap[k.step], artifactEntry{Name: k.artifact, Files: filesMap[k]})
+		stepMap[k.step] = append(stepMap[k.step], run.ArtifactEntry{Name: k.artifact, Files: filesMap[k]})
 	}
-	var result []stepArtifacts
+	var result []run.StepArtifacts
 	for _, step := range stepOrder {
-		result = append(result, stepArtifacts{Step: step, Artifacts: stepMap[step]})
+		result = append(result, run.StepArtifacts{Step: step, Artifacts: stepMap[step]})
 	}
 	return result, nil
 }

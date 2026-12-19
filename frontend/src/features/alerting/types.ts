@@ -1,11 +1,15 @@
 export type AlertSource = 'event' | 'metric'
 
+export type AlertEventType =
+  | 'run.completed' | 'service.status'
+  | 'notebook.running' | 'notebook.stopped' | 'notebook.failed'
+
 export interface AlertRule {
   id: string
   project_id: string
   name: string
   on: AlertSource
-  event_type?: string
+  event_type?: AlertEventType
   when?: string
   metric_key?: string
   condition?: string
@@ -24,7 +28,7 @@ export interface AlertRule {
 export interface CreateAlertRuleRequest {
   name: string
   on: AlertSource
-  event_type?: string
+  event_type?: AlertEventType
   when?: string
   metric_key?: string
   condition?: string

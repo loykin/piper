@@ -32,7 +32,7 @@ export interface MLflowRunLink {
   integration_id: string
   mlflow_run_id?: string
   mlflow_run_url?: string
-  sync_status: string
+  sync_status: 'pending' | 'syncing' | 'synced' | 'degraded' | 'disabled'
   last_error_code?: string
   last_error_message?: string
   last_synced_at?: string

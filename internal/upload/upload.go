@@ -29,13 +29,13 @@ func ValidateName(name string) error {
 
 // Upload is one row of the uploads table.
 type Upload struct {
-	ProjectID string    `json:"project_id" db:"project_id"`
-	ID        string    `json:"id"         db:"id"`
-	Name      string    `json:"name"       db:"name"`
-	FileCount int       `json:"file_count" db:"file_count"`
-	SizeBytes int64     `json:"size_bytes" db:"size_bytes"`
-	CreatedBy string    `json:"created_by" db:"created_by"`
-	CreatedAt time.Time `json:"created_at" db:"created_at"`
+	ProjectID string    `db:"project_id"`
+	ID        string    `db:"id"`
+	Name      string    `db:"name"`
+	FileCount int       `db:"file_count"`
+	SizeBytes int64     `db:"size_bytes"`
+	CreatedBy string    `db:"created_by"`
+	CreatedAt time.Time `db:"created_at"`
 }
 
 // Repository persists upload rows. There is no update: an upload never

@@ -65,9 +65,9 @@ func (h *Handler) listMembers(c *gin.Context) {
 		}
 		httpx.SetTotalCountHeader(c, limit, total)
 	}
-	out := make([]MemberStatus, 0, len(members))
+	out := make([]MemberResponse, 0, len(members))
 	for _, member := range members {
-		out = append(out, MemberStatus{Member: member, Connection: h.connection(member.ID)})
+		out = append(out, NewMemberResponse(member, h.connection(member.ID)))
 	}
 	c.JSON(http.StatusOK, out)
 }
@@ -87,5 +87,5 @@ func (h *Handler) listAuditEvents(c *gin.Context) {
 		httpx.InternalError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, events)
+	c.JSON(http.StatusOK, NewAuditEventResponses(events))
 }

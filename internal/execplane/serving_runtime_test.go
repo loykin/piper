@@ -77,7 +77,7 @@ spec:
 	// (never trusting the synchronous deploy response's Status field alone,
 	// matching Manager's own async contract).
 	deadline := time.Now().Add(15 * time.Second)
-	var svc serving.Service
+	var svc serving.ServiceResponse
 	for {
 		getReq := httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/services/direct-svc", nil)
 		getRec := httptest.NewRecorder()

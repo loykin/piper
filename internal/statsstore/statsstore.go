@@ -94,29 +94,27 @@ type MetricBackend interface {
 	PurgeProjectMetrics(ctx context.Context, projectID string) error
 }
 
+// Capabilities is what the configured statistics backends support.
 type Capabilities struct {
-	FullTextSearch  bool   `json:"full_text_search"`
-	TimeRange       bool   `json:"time_range"`
-	MetricKeyFilter bool   `json:"metric_key_filter"`
-	Healthy         bool   `json:"healthy"`
-	Degraded        bool   `json:"degraded"`
-	PendingBytes    int64  `json:"pending_bytes"`
-	LastError       string `json:"last_error,omitempty"`
+	FullTextSearch  bool
+	TimeRange       bool
+	MetricKeyFilter bool
 	// LogsBackend and MetricsBackend name which backend is actually serving
 	// each half of stats right now — "database" for the built-in SQL
 	// fallback, or the external backend's scheme ("elasticsearch",
 	// "clickhouse", "influxdb") when stats.logs.url/stats.metrics.url is
 	// configured. Surfaced so an admin can see which backend is live
 	// without reading piper.yaml on the server.
-	LogsBackend    string `json:"logs_backend"`
-	MetricsBackend string `json:"metrics_backend"`
+	LogsBackend    string
+	MetricsBackend string
 }
 
+// Health is the current state of the store's spool and backends.
 type Health struct {
-	Healthy      bool   `json:"healthy"`
-	Degraded     bool   `json:"degraded"`
-	PendingBytes int64  `json:"pending_bytes"`
-	LastError    string `json:"last_error,omitempty"`
+	Healthy      bool
+	Degraded     bool
+	PendingBytes int64
+	LastError    string
 }
 
 // Store owns the lifecycle shared by its log and metric backends. closeFn is

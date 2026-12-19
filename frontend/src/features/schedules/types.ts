@@ -4,6 +4,7 @@ export type { Run }
 
 export interface Schedule {
   id: string
+  project_id: string
   name: string
   pipeline_yaml: string
   template_version_id?: string
@@ -11,6 +12,7 @@ export interface Schedule {
   cron_expr?: string
   enabled: boolean
   max_runs: number
+  params_json?: string
   last_run_at?: string
   next_run_at: string
   created_at: string
@@ -25,6 +27,28 @@ export interface CreateScheduleOptions {
   run_at?: string
   max_runs?: number
   params?: Record<string, unknown>
+}
+
+/** Body of POST /schedules: the created schedule's id. */
+export interface ScheduleCreated {
+  schedule_id: string
+}
+
+/** Body of PATCH /schedules/{id}; an absent field is left unchanged. */
+export interface PatchScheduleRequest {
+  enabled?: boolean
+  max_runs?: number
+}
+
+/** Body of POST /schedules/{id}/backfill. */
+export interface BackfillRequest {
+  from: string
+  to: string
+}
+
+/** Body of a backfill's response: the runs it created. */
+export interface BackfillResponse {
+  run_ids: string[]
 }
 
 /** Body of POST /pipeline-templates/:id/deploy — a cron schedule bound to one template version. */

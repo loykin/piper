@@ -13,6 +13,7 @@ package execution
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"time"
 )
 
@@ -254,31 +255,31 @@ type NotebookExecution struct {
 // directly) so the wire contract can't silently change just because an
 // internal-only field is added to NotebookExecution later.
 type NotebookExecutionResponse struct {
-	ID              string     `json:"id"`
-	ProjectID       string     `json:"project_id"`
-	NotebookName    string     `json:"notebook_name"`
-	NotebookPath    string     `json:"notebook_path"`
-	ResultPath      string     `json:"result_path,omitempty"`
-	KernelSessionID string     `json:"kernel_session_id,omitempty"`
-	Kind            string     `json:"kind"`
-	Status          string     `json:"status"`
-	RequestedBy     string     `json:"requested_by,omitempty"`
-	ClientID        string     `json:"client_id,omitempty"`
-	SourceSHA256    string     `json:"source_sha256,omitempty"`
-	BaseContentHash string     `json:"base_content_hash,omitempty"`
-	CurrentCell     int        `json:"current_cell"`
-	TotalCells      int        `json:"total_cells"`
-	ErrorCode       string     `json:"error_code,omitempty"`
-	ErrorMessage    string     `json:"error_message,omitempty"`
-	OutputSummary   []byte     `json:"output_summary,omitempty"`
-	ApprovedBy      string     `json:"approved_by,omitempty"`
-	ApprovedAt      *time.Time `json:"approved_at,omitempty"`
-	DeniedBy        string     `json:"denied_by,omitempty"`
-	DeniedAt        *time.Time `json:"denied_at,omitempty"`
-	QueuedAt        time.Time  `json:"queued_at"`
-	StartedAt       *time.Time `json:"started_at,omitempty"`
-	FinishedAt      *time.Time `json:"finished_at,omitempty"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+	ID              string         `json:"id"`
+	ProjectID       string         `json:"project_id"`
+	NotebookName    string         `json:"notebook_name"`
+	NotebookPath    string         `json:"notebook_path"`
+	ResultPath      string         `json:"result_path,omitempty"`
+	KernelSessionID string         `json:"kernel_session_id,omitempty"`
+	Kind            string         `json:"kind"`
+	Status          string         `json:"status"`
+	RequestedBy     string         `json:"requested_by,omitempty"`
+	ClientID        string         `json:"client_id,omitempty"`
+	SourceSHA256    string         `json:"source_sha256,omitempty"`
+	BaseContentHash string         `json:"base_content_hash,omitempty"`
+	CurrentCell     int            `json:"current_cell"`
+	TotalCells      int            `json:"total_cells"`
+	ErrorCode       string         `json:"error_code,omitempty"`
+	ErrorMessage    string         `json:"error_message,omitempty"`
+	OutputSummary   *OutputSummary `json:"output_summary,omitempty"`
+	ApprovedBy      string         `json:"approved_by,omitempty"`
+	ApprovedAt      *time.Time     `json:"approved_at,omitempty"`
+	DeniedBy        string         `json:"denied_by,omitempty"`
+	DeniedAt        *time.Time     `json:"denied_at,omitempty"`
+	QueuedAt        time.Time      `json:"queued_at"`
+	StartedAt       *time.Time     `json:"started_at,omitempty"`
+	FinishedAt      *time.Time     `json:"finished_at,omitempty"`
+	UpdatedAt       time.Time      `json:"updated_at"`
 }
 
 // NewNotebookExecutionResponse maps a NotebookExecution to its wire
@@ -304,7 +305,7 @@ func NewNotebookExecutionResponse(e *NotebookExecution) *NotebookExecutionRespon
 		TotalCells:      e.TotalCells,
 		ErrorCode:       e.ErrorCode,
 		ErrorMessage:    e.ErrorMessage,
-		OutputSummary:   e.OutputSummary,
+		OutputSummary:   decodeOutputSummary(e.OutputSummary),
 		ApprovedBy:      e.ApprovedBy,
 		ApprovedAt:      e.ApprovedAt,
 		DeniedBy:        e.DeniedBy,
@@ -314,6 +315,18 @@ func NewNotebookExecutionResponse(e *NotebookExecution) *NotebookExecutionRespon
 		FinishedAt:      e.FinishedAt,
 		UpdatedAt:       e.UpdatedAt,
 	}
+}
+
+// decodeOutputSummary reads the stored summary; nil when none is stored.
+func decodeOutputSummary(raw []byte) *OutputSummary {
+	if len(raw) == 0 {
+		return nil
+	}
+	var s OutputSummary
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return nil
+	}
+	return &s
 }
 
 // NewNotebookExecutionResponses maps a slice, preserving order.

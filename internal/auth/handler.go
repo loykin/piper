@@ -40,13 +40,37 @@ func (h *Handler) RegisterAuthenticatedRoutes(rg *gin.RouterGroup) {
 	rg.GET("/auth/me", h.me)
 }
 
-type loginRequest struct {
+// Credentials is the body of POST /api/auth/login and POST /api/auth/bootstrap.
+type Credentials struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
 }
 
+// CreateUserRequest is the body of POST /api/system/users.
+type CreateUserRequest struct {
+	Username    string `json:"username"`
+	Password    string `json:"password"`
+	SystemAdmin bool   `json:"system_admin"`
+}
+
+// RefreshRequest is the optional body of POST /api/auth/refresh and
+// /api/auth/logout, for API clients without the refresh cookie.
+type RefreshRequest struct {
+	RefreshToken string `json:"refresh_token"`
+}
+
+// BootstrapStatusResponse is the body of GET /api/auth/bootstrap-status.
+type BootstrapStatusResponse struct {
+	Required bool `json:"required"`
+}
+
+// SessionResponse is the body of a successful login or refresh.
+type SessionResponse struct {
+	User UserView `json:"user"`
+}
+
 func (h *Handler) login(c *gin.Context) {
-	var req loginRequest
+	var req Credentials
 	if !httpx.BindJSON(c, &req) {
 		return
 	}
@@ -56,9 +80,7 @@ func (h *Handler) login(c *gin.Context) {
 		return
 	}
 	h.setTokenCookies(c, result)
-	c.JSON(http.StatusOK, gin.H{
-		"user": persistedUserView(result.User),
-	})
+	c.JSON(http.StatusOK, SessionResponse{User: persistedUserView(result.User)})
 }
 
 func (h *Handler) refresh(c *gin.Context) {
@@ -74,9 +96,7 @@ func (h *Handler) refresh(c *gin.Context) {
 		return
 	}
 	h.setTokenCookies(c, result)
-	c.JSON(http.StatusOK, gin.H{
-		"user": persistedUserView(result.User),
-	})
+	c.JSON(http.StatusOK, SessionResponse{User: persistedUserView(result.User)})
 }
 
 func (h *Handler) logout(c *gin.Context) {
@@ -131,9 +151,7 @@ func refreshTokenFromRequest(c *gin.Context) string {
 		return cookie.Value
 	}
 	// Also accept Bearer in Authorization for API clients.
-	var req struct {
-		RefreshToken string `json:"refresh_token"`
-	}
+	var req RefreshRequest
 	if err := c.ShouldBindJSON(&req); err == nil && req.RefreshToken != "" {
 		return req.RefreshToken
 	}
@@ -181,9 +199,9 @@ func (h *UserHandler) listUserMemberships(c *gin.Context) {
 		httpx.InternalError(c, err)
 		return
 	}
-	out := make([]membershipViewDTO, len(memberships))
+	out := make([]UserMembership, len(memberships))
 	for i, membership := range memberships {
-		out[i] = membershipViewDTO{
+		out[i] = UserMembership{
 			ProjectID: membership.ProjectID,
 			UserID:    membership.UserID,
 			Role:      membership.Role,
@@ -207,7 +225,7 @@ func (h *UserHandler) RegisterBootstrapRoutes(rg *gin.RouterGroup) {
 
 func (h *UserHandler) bootstrapStatus(c *gin.Context) {
 	if h.manager == nil {
-		c.JSON(http.StatusOK, gin.H{"required": false})
+		c.JSON(http.StatusOK, BootstrapStatusResponse{Required: false})
 		return
 	}
 	total, err := h.directory.CountUsers(c.Request.Context())
@@ -215,7 +233,7 @@ func (h *UserHandler) bootstrapStatus(c *gin.Context) {
 		httpx.InternalError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"required": total == 0})
+	c.JSON(http.StatusOK, BootstrapStatusResponse{Required: total == 0})
 }
 
 // bootstrap creates the first system-admin account. It only succeeds once —
@@ -234,10 +252,7 @@ func (h *UserHandler) bootstrap(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": "setup already completed; sign in or ask an existing admin to create your account"})
 		return
 	}
-	var req struct {
-		Username string `json:"username"`
-		Password string `json:"password"`
-	}
+	var req Credentials
 	if !httpx.BindJSON(c, &req) {
 		return
 	}
@@ -268,7 +283,7 @@ func (h *UserHandler) listUsers(c *gin.Context) {
 		}
 		httpx.SetTotalCountHeader(c, limit, total)
 	}
-	out := make([]userViewDTO, len(users))
+	out := make([]UserView, len(users))
 	for i, u := range users {
 		out[i] = securityUserView(u)
 	}
@@ -276,11 +291,7 @@ func (h *UserHandler) listUsers(c *gin.Context) {
 }
 
 func (h *UserHandler) createUser(c *gin.Context) {
-	var req struct {
-		Username    string `json:"username"`
-		Password    string `json:"password"`
-		SystemAdmin bool   `json:"system_admin"`
-	}
+	var req CreateUserRequest
 	if !httpx.BindJSON(c, &req) {
 		return
 	}
@@ -307,21 +318,24 @@ func (h *UserHandler) deleteUser(c *gin.Context) {
 
 // ── DTO helpers ───────────────────────────────────────────────────────────────
 
-type userViewDTO struct {
+// UserView is the API shape of a user account.
+type UserView struct {
 	ID          string `json:"id"`
 	Username    string `json:"username"`
 	SystemAdmin bool   `json:"system_admin"`
 	Disabled    bool   `json:"disabled"`
 }
 
-type membershipViewDTO struct {
+// UserMembership is one project membership of a user
+// (GET /api/system/users/{id}/memberships).
+type UserMembership struct {
 	ProjectID string `json:"project_id"`
 	UserID    string `json:"user_id"`
 	Role      string `json:"role"`
 }
 
-func persistedUserView(u *User) userViewDTO {
-	return userViewDTO{
+func persistedUserView(u *User) UserView {
+	return UserView{
 		ID:          u.ID,
 		Username:    u.Username,
 		SystemAdmin: u.SystemAdmin,
@@ -329,8 +343,8 @@ func persistedUserView(u *User) userViewDTO {
 	}
 }
 
-func securityUserView(u *security.User) userViewDTO {
-	return userViewDTO{
+func securityUserView(u *security.User) UserView {
+	return UserView{
 		ID:          u.ID,
 		Username:    u.Username,
 		SystemAdmin: u.SystemAdmin,

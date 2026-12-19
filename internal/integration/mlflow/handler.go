@@ -96,14 +96,14 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	admin.POST("/mlflow-integrations/:id/test", h.test)
 }
 
-// integrationRequest is the shared create/update request body — every
+// IntegrationRequest is the shared create/update request body — every
 // field MLflowIntegration exposes except identity/audit fields (ID,
 // CreatedBy, CreatedAt, UpdatedAt, DeletedAt), which the server owns.
 // CredentialRef only ever carries a *name* (internal/credential.Store resolves
 // the actual secret separately), so this type — and MLflowIntegration
 // itself — never has a credential value to leak in a response (design doc
 // section 11.1: "list of connections, excluding credentials").
-type integrationRequest struct {
+type IntegrationRequest struct {
 	Name               string `json:"name"`
 	TrackingURI        string `json:"tracking_uri"`
 	CredentialRef      string `json:"credential_ref"`
@@ -140,17 +140,57 @@ func (h *Handler) list(c *gin.Context) {
 			backlogs = b
 		}
 	}
-	details := make([]integrationDetail, 0, len(items))
+	details := make([]IntegrationDetailResponse, 0, len(items))
 	for _, item := range items {
 		details = append(details, h.integrationDetailFromBacklog(item, backlogs[item.ID]))
 	}
 	c.JSON(http.StatusOK, details)
 }
 
-// integrationDetail is the GET-by-id response: the integration plus a small
-// health/backlog snapshot (design doc section 11.1: "connection/health/backlog").
-type integrationDetail struct {
-	*MLflowIntegration
+// IntegrationResponse is the API shape of an MLflow integration, built
+// only by NewIntegrationResponse; handlers never serialize
+// MLflowIntegration itself. CredentialRef is a credential's name, never its
+// value.
+type IntegrationResponse struct {
+	ID                 string    `json:"id"`
+	ProjectID          string    `json:"project_id"`
+	Name               string    `json:"name"`
+	TrackingURI        string    `json:"tracking_uri"`
+	CredentialRef      string    `json:"credential_ref"`
+	Enabled            bool      `json:"enabled"`
+	Default            bool      `json:"default"`
+	ExportPipelines    bool      `json:"export_pipelines"`
+	ExperimentTemplate string    `json:"experiment_template"`
+	ArtifactMode       string    `json:"artifact_mode"`
+	CreatedBy          string    `json:"created_by,omitempty"`
+	CreatedAt          time.Time `json:"created_at"`
+	UpdatedAt          time.Time `json:"updated_at"`
+}
+
+// NewIntegrationResponse builds the API shape of m.
+func NewIntegrationResponse(m *MLflowIntegration) IntegrationResponse {
+	return IntegrationResponse{
+		ID:                 m.ID,
+		ProjectID:          m.ProjectID,
+		Name:               m.Name,
+		TrackingURI:        m.TrackingURI,
+		CredentialRef:      m.CredentialRef,
+		Enabled:            m.Enabled,
+		Default:            m.Default,
+		ExportPipelines:    m.ExportPipelines,
+		ExperimentTemplate: m.ExperimentTemplate,
+		ArtifactMode:       m.ArtifactMode,
+		CreatedBy:          m.CreatedBy,
+		CreatedAt:          m.CreatedAt,
+		UpdatedAt:          m.UpdatedAt,
+	}
+}
+
+// IntegrationDetailResponse is the list and GET-by-id shape: the
+// integration plus a small health/backlog snapshot (design doc section
+// 11.1: "connection/health/backlog").
+type IntegrationDetailResponse struct {
+	IntegrationResponse
 	SystemEnabled       bool    `json:"system_enabled"`
 	Health              string  `json:"health"` // healthy | degraded | disabled
 	PendingEvents       int     `json:"pending_events"`
@@ -163,7 +203,7 @@ type integrationDetail struct {
 // one batched call (Outbox.Backlog) and calls integrationDetailFromBacklog
 // directly, since looping this method per row would reintroduce the same
 // per-row query fan-out Backlog exists to avoid.
-func (h *Handler) integrationDetail(ctx context.Context, item *MLflowIntegration) integrationDetail {
+func (h *Handler) integrationDetail(ctx context.Context, item *MLflowIntegration) IntegrationDetailResponse {
 	backlog := outbox.Backlog{}
 	if h.deps.Outbox != nil {
 		if b, err := h.deps.Outbox.Backlog(ctx, []string{item.ID}); err == nil {
@@ -173,13 +213,13 @@ func (h *Handler) integrationDetail(ctx context.Context, item *MLflowIntegration
 	return h.integrationDetailFromBacklog(item, backlog)
 }
 
-func (h *Handler) integrationDetailFromBacklog(item *MLflowIntegration, backlog outbox.Backlog) integrationDetail {
-	detail := integrationDetail{
-		MLflowIntegration: item,
-		SystemEnabled:     h.deps.DispatcherEnabled,
-		Health:            "disabled",
-		PendingEvents:     backlog.Pending,
-		DeadEvents:        backlog.Dead,
+func (h *Handler) integrationDetailFromBacklog(item *MLflowIntegration, backlog outbox.Backlog) IntegrationDetailResponse {
+	detail := IntegrationDetailResponse{
+		IntegrationResponse: NewIntegrationResponse(item),
+		SystemEnabled:       h.deps.DispatcherEnabled,
+		Health:              "disabled",
+		PendingEvents:       backlog.Pending,
+		DeadEvents:          backlog.Dead,
 	}
 	if backlog.OldestPending != nil {
 		detail.OldestPendingAgeSec = time.Since(*backlog.OldestPending).Seconds()
@@ -210,7 +250,7 @@ func (h *Handler) get(c *gin.Context) {
 
 func (h *Handler) create(c *gin.Context) {
 	projectContext, _ := project.FromContext(c.Request.Context())
-	var req integrationRequest
+	var req IntegrationRequest
 	if !httpx.BindJSON(c, &req) {
 		return
 	}
@@ -240,7 +280,7 @@ func (h *Handler) create(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, m)
+	c.JSON(http.StatusCreated, NewIntegrationResponse(m))
 }
 
 func (h *Handler) update(c *gin.Context) {
@@ -255,7 +295,7 @@ func (h *Handler) update(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "mlflow integration not found"})
 		return
 	}
-	var req integrationRequest
+	var req IntegrationRequest
 	if !httpx.BindJSON(c, &req) {
 		return
 	}
@@ -283,7 +323,7 @@ func (h *Handler) update(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, updated)
+	c.JSON(http.StatusOK, NewIntegrationResponse(updated))
 }
 
 // delete implements design doc section 11.1's deletion semantics exactly:
@@ -311,7 +351,7 @@ func (h *Handler) delete(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-type testResult struct {
+type ConnectionTestResult struct {
 	OK      bool   `json:"ok"`
 	Message string `json:"message"`
 }
@@ -333,7 +373,7 @@ func (h *Handler) test(c *gin.Context) {
 	}
 	client, err := h.deps.Clients(c.Request.Context(), integration)
 	if err != nil {
-		c.JSON(http.StatusOK, testResult{OK: false, Message: redactErr(err)})
+		c.JSON(http.StatusOK, ConnectionTestResult{OK: false, Message: redactErr(err)})
 		return
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
@@ -342,17 +382,17 @@ func (h *Handler) test(c *gin.Context) {
 	// whether the probe name resolves to a real experiment or not, a clean
 	// (possibly not-found) response proves connectivity + auth work.
 	if _, err := client.GetExperimentByName(ctx, "__piper_connection_test__"); err != nil {
-		c.JSON(http.StatusOK, testResult{OK: false, Message: redactErr(err)})
+		c.JSON(http.StatusOK, ConnectionTestResult{OK: false, Message: redactErr(err)})
 		return
 	}
-	c.JSON(http.StatusOK, testResult{OK: true, Message: "connected"})
+	c.JSON(http.StatusOK, ConnectionTestResult{OK: true, Message: "connected"})
 }
 
-// runLinkView is the safe, credential-free projection of MLflowRunLink
+// RunLinkView is the safe, credential-free projection of MLflowRunLink
 // returned by GET /runs/{id}/mlflow-links (design doc section 11.2:
 // "never return MLflow API credentials or raw artifact URIs" — this type
 // already has neither).
-type runLinkView struct {
+type RunLinkView struct {
 	IntegrationID    string     `json:"integration_id"`
 	MLflowRunID      string     `json:"mlflow_run_id,omitempty"`
 	MLflowRunURL     string     `json:"mlflow_run_url,omitempty"`
@@ -383,13 +423,13 @@ func (h *Handler) runLinks(c *gin.Context) {
 		httpx.InternalError(c, err)
 		return
 	}
-	views := make([]runLinkView, 0, len(integrations))
+	views := make([]RunLinkView, 0, len(integrations))
 	for _, integration := range integrations {
 		link, err := h.deps.Repo.GetRunLink(c.Request.Context(), integration.ID, projectContext.ID, string(SourceTypePipeline), runID)
 		if err != nil || link == nil {
 			continue
 		}
-		views = append(views, runLinkView{
+		views = append(views, RunLinkView{
 			IntegrationID:    link.IntegrationID,
 			MLflowRunID:      link.MLflowRunID,
 			MLflowRunURL:     link.MLflowRunURL,

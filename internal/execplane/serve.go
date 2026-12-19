@@ -243,7 +243,7 @@ type piperArtifacts struct {
 	p *App
 }
 
-func (a *piperArtifacts) List(ctx context.Context, projectID, runID string) ([]any, error) {
+func (a *piperArtifacts) List(ctx context.Context, projectID, runID string) ([]run.StepArtifacts, error) {
 	if objectkey.CheckSegment(projectID) != nil || objectkey.CheckSegment(runID) != nil {
 		return nil, run.ErrNotFound
 	}
@@ -263,11 +263,7 @@ func (a *piperArtifacts) List(ctx context.Context, projectID, runID string) ([]a
 		}
 	}
 
-	out := make([]any, len(result))
-	for i, v := range result {
-		out[i] = v
-	}
-	return out, nil
+	return result, nil
 }
 
 // artifactTypeHints parses the run's stored pipeline YAML and returns a map of

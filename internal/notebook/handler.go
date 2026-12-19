@@ -100,10 +100,7 @@ func (h *Handler) listNotebooks(c *gin.Context) {
 // Returns 201 Created immediately with status=provisioning (or starting when reusing a volume).
 // Actual server startup happens asynchronously; poll GET /notebooks/:name for status updates.
 func (h *Handler) createNotebook(c *gin.Context) {
-	var req struct {
-		YAML     string `json:"yaml"`
-		VolumeID string `json:"volume_id"`
-	}
+	var req CreateRequest
 	if !httpx.BindJSON(c, &req) {
 		return
 	}
@@ -170,10 +167,7 @@ func (h *Handler) listNotebookHistory(c *gin.Context) {
 		}
 		httpx.SetTotalCountHeader(c, limit, total)
 	}
-	for _, entry := range history {
-		entry.Image = ManifestImage(entry.YAML)
-	}
-	c.JSON(http.StatusOK, history)
+	c.JSON(http.StatusOK, NewNotebookHistoryResponses(history))
 }
 
 // GET /notebooks/:name
@@ -262,7 +256,7 @@ func (h *Handler) listVolumes(c *gin.Context) {
 		}
 		httpx.SetTotalCountHeader(c, limit, total)
 	}
-	c.JSON(http.StatusOK, vols)
+	c.JSON(http.StatusOK, NewNotebookVolumeResponses(vols))
 }
 
 // GET /notebook-volumes/:id/files — list files inside the volume's workspace.

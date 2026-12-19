@@ -3,7 +3,6 @@ package run
 import (
 	"time"
 
-	"github.com/loykin/piper/internal/redact"
 	"gopkg.in/yaml.v3"
 )
 
@@ -16,24 +15,23 @@ const (
 )
 
 type Run struct {
-	ID              string     `json:"id"                        db:"id"`
-	ProjectID       string     `json:"project_id"                db:"project_id"`
-	ScheduleID      string     `json:"schedule_id,omitempty"     db:"schedule_id"`
-	Experiment      string     `json:"experiment,omitempty"      db:"experiment"`
-	PipelineName    string     `json:"pipeline_name"             db:"pipeline_name"`
-	PipelineVersion int        `json:"pipeline_version,omitempty" db:"-"`
-	Status          string     `json:"status"                    db:"status"`
-	StartedAt       time.Time  `json:"started_at"                db:"started_at"`
-	EndedAt         *time.Time `json:"ended_at,omitempty"        db:"ended_at"`
-	ScheduledAt     *time.Time `json:"scheduled_at,omitempty"    db:"scheduled_at"`
-	PipelineYAML    string     `json:"pipeline_yaml,omitempty"   db:"pipeline_yaml"`
-	ParamsJSON      string     `json:"params_json,omitempty"     db:"params_json"`
-	CreatedBy       string     `json:"created_by,omitempty"      db:"created_by"`
+	ID           string     `db:"id"`
+	ProjectID    string     `db:"project_id"`
+	ScheduleID   string     `db:"schedule_id"`
+	Experiment   string     `db:"experiment"`
+	PipelineName string     `db:"pipeline_name"`
+	Status       string     `db:"status"`
+	StartedAt    time.Time  `db:"started_at"`
+	EndedAt      *time.Time `db:"ended_at"`
+	ScheduledAt  *time.Time `db:"scheduled_at"`
+	PipelineYAML string     `db:"pipeline_yaml"`
+	ParamsJSON   string     `db:"params_json"`
+	CreatedBy    string     `db:"created_by"`
 	// TemplateVersionID is the pipeline template version the run started
 	// from; empty for a raw-YAML run. Not a foreign key: the run keeps its
 	// YAML after the version is deleted, but Rerun, Retry and recovery need
 	// the version for its source snapshot.
-	TemplateVersionID string `json:"template_version_id,omitempty" db:"template_version_id"`
+	TemplateVersionID string `db:"template_version_id"`
 }
 
 // VersionFromYAML extracts metadata.version from the stored pipeline YAML.
@@ -51,25 +49,14 @@ func (r *Run) VersionFromYAML() int {
 }
 
 type Step struct {
-	ProjectID string     `json:"project_id"          db:"project_id"`
-	RunID     string     `json:"run_id"              db:"run_id"`
-	StepName  string     `json:"step_name"           db:"step_name"`
-	Status    string     `json:"status"              db:"status"`
-	StartedAt *time.Time `json:"started_at,omitempty" db:"started_at"`
-	EndedAt   *time.Time `json:"ended_at,omitempty"   db:"ended_at"`
-	Error     string     `json:"error,omitempty"      db:"error"`
-	Attempts  int        `json:"attempts"             db:"attempts"`
-}
-
-// Redact returns a copy of the Run with sensitive fields masked.
-func (r *Run) Redact() *Run {
-	if r == nil {
-		return nil
-	}
-	cp := *r
-	cp.PipelineYAML = redact.String(cp.PipelineYAML)
-	cp.ParamsJSON = redact.String(cp.ParamsJSON)
-	return &cp
+	ProjectID string     `db:"project_id"`
+	RunID     string     `db:"run_id"`
+	StepName  string     `db:"step_name"`
+	Status    string     `db:"status"`
+	StartedAt *time.Time `db:"started_at"`
+	EndedAt   *time.Time `db:"ended_at"`
+	Error     string     `db:"error"`
+	Attempts  int        `db:"attempts"`
 }
 
 type RunFilter struct {
@@ -92,12 +79,12 @@ type RunFilter struct {
 // list. Keeping this in the run domain lets repositories perform GROUP BY
 // and pagination instead of shipping every run to Home/the browser.
 type ExperimentSummary struct {
-	Name    string `json:"name" db:"name"`
-	Runs    int    `json:"runs" db:"runs"`
-	Success int    `json:"success" db:"success"`
-	Failed  int    `json:"failed" db:"failed"`
-	Running int    `json:"running" db:"running"`
-	Latest  string `json:"latest" db:"latest"`
+	Name    string `db:"name"`
+	Runs    int    `db:"runs"`
+	Success int    `db:"success"`
+	Failed  int    `db:"failed"`
+	Running int    `db:"running"`
+	Latest  string `db:"latest"`
 }
 
 type ExperimentFilter struct {
@@ -105,4 +92,25 @@ type ExperimentFilter struct {
 	PipelineName string
 	Limit        int
 	Offset       int
+}
+
+// StepArtifacts is one step's artifacts (GET /runs/{id}/artifacts).
+type StepArtifacts struct {
+	Step      string          `json:"step"`
+	Artifacts []ArtifactEntry `json:"artifacts"`
+}
+
+// ArtifactEntry is one named artifact of a step and its files.
+type ArtifactEntry struct {
+	Name string `json:"name"`
+	// Type is the viewer hint the pipeline YAML declares for the output.
+	Type  string         `json:"type,omitempty"`
+	Files []ArtifactFile `json:"files"`
+}
+
+// ArtifactFile is one file of an artifact.
+type ArtifactFile struct {
+	Path       string    `json:"path"`
+	Size       int64     `json:"size"`
+	ModifiedAt time.Time `json:"modified_at"`
 }

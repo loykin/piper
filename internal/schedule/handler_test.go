@@ -412,7 +412,7 @@ func TestListSchedules_All(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}
-	var out []*Schedule
+	var out []ScheduleResponse
 	_ = json.NewDecoder(rec.Body).Decode(&out)
 	if len(out) != 2 {
 		t.Fatalf("expected 2 schedules, got %d", len(out))

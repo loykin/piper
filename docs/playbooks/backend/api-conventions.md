@@ -81,6 +81,34 @@ must follow these rules so standalone and federated routing expose the same API.
   Expected failures (404, 409, 400 validation) keep their specific message.
 - Decode request bodies with `httpx.BindJSON`, whose 400 names the JSON field
   ("type is required") instead of the validator's Go-side text.
+- Each API resource has one response type owned by its domain package
+  (`serving.ServiceResponse`, `run.RunResponse`, `upload.Response`), built by
+  one constructor (`NewServiceResponse`, `NewRunResponses`). The constructor
+  is the only place the wire shape and redaction are decided; handlers
+  serialize only these types and never call a redaction helper themselves.
+  A persistence model (a struct with `db` tags) carries no `json` tags and
+  never reaches `c.JSON`: a model on the wire leaks every column added later
+  and leaves redaction to each handler.
+- A request body is likewise a dedicated type owned by the handler's domain
+  (`schedule.CreateRequest`, `execplane.StorageTestRequest`), never a config
+  struct or a model.
+- No response field carries a secret value: report a secret as set or not
+  (`token_set`) and redact URLs. Request bodies (login, credential data) are
+  the only place a secret crosses the API.
+  `TestOpenAPIResponsesCarryNoSecrets` fails on a string field named like a
+  secret (token, password, secret, api_key, dsn, …) in any response type;
+  there is no allow-list, so reshape the field rather than exempting it.
+- Every JSON request and response body in `docs/reference/openapi.yaml` is a
+  `$ref` to `components.schemas` (or an array of one), never an inline
+  object: only a component is mapped to a Go type and checked.
+  `TestOpenAPIBodiesAreComponentSchemas` fails on an inline body.
+- Every `components.schemas` entry maps to the Go type its handler
+  serializes or decodes in `openAPISchemaTypes` (`openapi_schemas_test.go`);
+  `TestOpenAPISchemasMatchGoTypes` fails when they differ,
+  `TestOpenAPISchemaTypesAreNotPersistenceModels` when a mapped type reaches
+  a `db`-tagged struct, and `TestPersistenceModelsHaveNoJSONTags` when a
+  struct under `internal/` has both tags. Change the schema, the Go type and
+  the frontend type in the same change.
 - `openapi_routes_test.go` fails when a registered JSON route is missing from
   `docs/reference/openapi.yaml` or the spec documents a route the server no longer
   registers — update both in the same change.

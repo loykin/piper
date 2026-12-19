@@ -8,6 +8,9 @@
   the copy-style test. Test
   pure logic — YAML↔draft conversion, validation, formatters, the list
   contract in `lib/api.ts` — not component markup.
+- Contract: `pnpm exec tsc -b` type-checks `src/openapi.contract.ts`, which
+  fails when a feature type and its OpenAPI schema differ in either direction
+  ([data-and-api](data-and-api.md#types-vs-the-openapi-spec)).
 - End to end: `pnpm test:e2e` (Playwright; starts `examples/frontend-e2e` on
   :18080 and a preview build on :4173, so both ports must be free).
 - Auth-mode end to end: `pnpm test:e2e:auth` runs `e2e-auth/` against a real

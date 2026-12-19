@@ -17,6 +17,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Link, useNavigate } from '@/lib/router'
 import { useCreateAlertRule } from '@/features/alerting/hooks'
+import type { AlertEventType } from '@/features/alerting/types'
 import { useCredentials } from '@/features/credentials/hooks'
 import { useProjectId } from '@/features/projects/context'
 import { errorMessage } from '@/lib/format'
@@ -30,7 +31,7 @@ const EVENT_TYPES = [
   'notebook.running',
   'notebook.stopped',
   'notebook.failed',
-] as const
+] as const satisfies readonly AlertEventType[]
 type EventType = (typeof EVENT_TYPES)[number]
 
 // "No filter" — an empty `when` matches every event of the selected type
@@ -91,14 +92,14 @@ const METRIC_OPERATORS = [
 // accepts is guaranteed to pass the backend's validation too.
 const METRIC_NUMBER_RE = /^-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/
 
-function fieldsFor(eventType: string): FieldSpec[] {
-  return EVENT_FIELDS[eventType as EventType] ?? []
+function fieldsFor(eventType: EventType): FieldSpec[] {
+  return EVENT_FIELDS[eventType] ?? []
 }
 
 const ruleSchema = z.object({
   name: z.string().trim().min(1, 'Name is required.'),
   source: z.enum(['event', 'metric']),
-  eventType: z.string(),
+  eventType: z.enum(EVENT_TYPES),
   whenField: z.string(),
   whenOperator: z.enum(['==', '!=']),
   whenValue: z.string(),
@@ -170,7 +171,7 @@ export default function AlertRuleCreatePage() {
   const currentFields = fieldsFor(eventType)
   const currentFieldSpec = currentFields.find(f => f.field === whenField)
 
-  function handleEventTypeChange(next: string) {
+  function handleEventTypeChange(next: EventType) {
     setValue('eventType', next)
     const fields = fieldsFor(next)
     const stillValid = fields.some(f => f.field === whenField)

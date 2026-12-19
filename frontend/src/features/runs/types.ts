@@ -2,6 +2,7 @@
 
 export interface Run {
   id: string
+  project_id: string
   schedule_id?: string
   experiment?: string
   pipeline_name: string
@@ -12,10 +13,18 @@ export interface Run {
   scheduled_at?: string
   pipeline_yaml: string
   params_json?: string
+  created_by?: string
+  // The template version the run started from; absent for a raw-YAML run.
+  template_version_id?: string
+}
+
+/** A run of GET /runs: its steps are included only with include_steps=true. */
+export interface RunWithSteps extends Run {
   steps?: Step[]
 }
 
 export interface Step {
+  project_id: string
   run_id: string
   step_name: string
   status: 'pending' | 'running' | 'done' | 'failed' | 'skipped' | 'canceled'
@@ -23,6 +32,28 @@ export interface Step {
   ended_at?: string
   attempts: number
   error?: string
+}
+
+/** Body of POST /runs. */
+export interface SubmitRunRequest {
+  yaml: string
+  params?: Record<string, unknown>
+  experiment?: string
+  vars?: {
+    scheduled_at?: string
+    run_started_at?: string
+    data_interval_end?: string
+  }
+}
+
+/** The run a POST started (create, rerun, retry). */
+export interface RunCreated {
+  run_id: string
+}
+
+/** Body of POST /runs/{id}/cancel: the run's status after the request. */
+export interface RunStatus {
+  status: Run['status']
 }
 
 export interface RunDetail {
@@ -33,6 +64,7 @@ export interface RunDetail {
 export interface LogLine {
   id: number
   event_id?: string
+  project_id: string
   run_id: string
   step_name: string
   ts: string
@@ -94,12 +126,16 @@ export interface SweepTrial {
   params: Record<string, unknown>
 }
 
-// A sweep always starts from a saved template version: the server rewrites
-// the template's local sources to its snapshot, as it does for a single Run.
-export interface SweepRequest {
-  templateId: string
+/** Body of POST /pipeline-templates/{id}/sweep. */
+export interface SweepPipelineTemplateRequest {
   experiment: string
   runs: SweepTrial[]
+}
+
+// A sweep always starts from a saved template version: the server rewrites
+// the template's local sources to its snapshot, as it does for a single Run.
+export interface SweepRequest extends SweepPipelineTemplateRequest {
+  templateId: string
 }
 
 export interface SweepResponse {

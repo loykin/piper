@@ -37,7 +37,7 @@ type RunHooks interface {
 // ArtifactProvider lists and serves a run's artifacts from the project's
 // store.
 type ArtifactProvider interface {
-	List(ctx context.Context, projectID, runID string) ([]any, error)
+	List(ctx context.Context, projectID, runID string) ([]StepArtifacts, error)
 	ServeDownload(w http.ResponseWriter, r *http.Request, projectID, runID, step, rest string)
 }
 
@@ -82,22 +82,6 @@ func NewHandler(deps HandlerDeps) *Handler {
 func projectID(c *gin.Context) string {
 	ctx, _ := project.FromContext(c.Request.Context())
 	return ctx.ID
-}
-
-// view is the API shape of a run: secrets redacted, the pipeline version
-// read from the stored YAML.
-func view(r *Run) *Run {
-	version := r.VersionFromYAML()
-	out := r.Redact()
-	out.PipelineVersion = version
-	return out
-}
-
-func nonNilSteps(steps []*Step) []*Step {
-	if steps == nil {
-		return []*Step{}
-	}
-	return steps
 }
 
 // getRun loads a run of the request's project; nil with ErrNotFound when
@@ -225,18 +209,8 @@ func (h *Handler) listExperiments(c *gin.Context) {
 		writeError(c, err)
 		return
 	}
-	if rows == nil {
-		rows = []ExperimentSummary{}
-	}
 	c.Header("X-Total-Count", strconv.Itoa(total))
-	c.JSON(http.StatusOK, rows)
-}
-
-// runWithSteps flattens a run alongside its steps for the include_steps=true
-// list shape: the run's fields are promoted into the outer JSON object.
-type runWithSteps struct {
-	*Run
-	Steps []*Step `json:"steps"`
+	c.JSON(http.StatusOK, NewExperimentSummaryResponses(rows))
 }
 
 // GET /runs
@@ -256,7 +230,7 @@ func (h *Handler) listRuns(c *gin.Context) {
 			if limit, err := strconv.Atoi(c.Query("limit")); err == nil && limit > 0 {
 				c.Header("X-Total-Count", "0")
 			}
-			c.JSON(http.StatusOK, []any{})
+			c.JSON(http.StatusOK, []RunResponse{})
 			return
 		}
 		filter.PipelineName = pipelineName
@@ -285,11 +259,7 @@ func (h *Handler) listRuns(c *gin.Context) {
 	}
 
 	if !includeSteps {
-		out := make([]*Run, 0, len(runs))
-		for _, r := range runs {
-			out = append(out, view(r))
-		}
-		c.JSON(http.StatusOK, out)
+		c.JSON(http.StatusOK, NewRunResponses(runs))
 		return
 	}
 	runIDs := make([]string, 0, len(runs))
@@ -301,9 +271,9 @@ func (h *Handler) listRuns(c *gin.Context) {
 		writeError(c, err)
 		return
 	}
-	out := make([]runWithSteps, 0, len(runs))
+	out := make([]RunWithStepsResponse, 0, len(runs))
 	for _, r := range runs {
-		out = append(out, runWithSteps{Run: view(r), Steps: nonNilSteps(stepsByRun[r.ID])})
+		out = append(out, RunWithStepsResponse{RunResponse: NewRunResponse(r), Steps: NewStepResponses(stepsByRun[r.ID])})
 	}
 	c.JSON(http.StatusOK, out)
 }
@@ -335,7 +305,7 @@ func (h *Handler) createRun(c *gin.Context) {
 		return
 	}
 	c.Header("Idempotency-Key", idempotencyKey)
-	c.JSON(http.StatusCreated, gin.H{"run_id": runID})
+	c.JSON(http.StatusCreated, RunCreatedResponse{RunID: runID})
 }
 
 // POST /experiments — submit a sweep: one run per trial under a shared experiment name
@@ -383,7 +353,7 @@ func (h *Handler) getRunDetail(c *gin.Context) {
 		slog.Warn("list run steps failed", "run_id", runID, "err", err)
 		steps = nil
 	}
-	c.JSON(http.StatusOK, gin.H{"run": view(r), "steps": nonNilSteps(steps)})
+	c.JSON(http.StatusOK, RunDetailResponse{Run: NewRunResponse(r), Steps: NewStepResponses(steps)})
 }
 
 // POST /runs/:id/cancel
@@ -399,22 +369,20 @@ func (h *Handler) cancelRun(c *gin.Context) {
 	}
 	switch r.Status {
 	case StatusCanceled, StatusSuccess, StatusFailed:
-		c.JSON(http.StatusOK, gin.H{"status": r.Status})
+		c.JSON(http.StatusOK, RunStatusResponse{Status: r.Status})
 		return
 	}
 	if err := h.deps.Cancel(ctx, pid, runID); err != nil {
 		writeError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"status": StatusCanceled})
+	c.JSON(http.StatusOK, RunStatusResponse{Status: StatusCanceled})
 }
 
 // POST /runs/:id/rerun
 func (h *Handler) rerunRun(c *gin.Context) {
 	ctx, pid, runID := c.Request.Context(), projectID(c), c.Param("id")
-	var body struct {
-		FailedOnly bool `json:"failed_only"`
-	}
+	var body RerunRequest
 	_ = c.ShouldBindJSON(&body)
 
 	if _, err := h.getRun(ctx, pid, runID); err != nil {
@@ -429,7 +397,7 @@ func (h *Handler) rerunRun(c *gin.Context) {
 		writeError(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"run_id": newRunID})
+	c.JSON(http.StatusCreated, RunCreatedResponse{RunID: newRunID})
 }
 
 // GET /runs/:id/steps
@@ -444,7 +412,7 @@ func (h *Handler) listSteps(c *gin.Context) {
 		writeError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, nonNilSteps(steps))
+	c.JSON(http.StatusOK, NewStepResponses(steps))
 }
 
 // POST /runs/:id/steps/:step/retry
@@ -462,7 +430,7 @@ func (h *Handler) retryStep(c *gin.Context) {
 		writeError(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"run_id": newRunID})
+	c.JSON(http.StatusCreated, RunCreatedResponse{RunID: newRunID})
 }
 
 // GET /runs/:id/steps/:step/logs
@@ -485,13 +453,10 @@ func (h *Handler) getLogs(c *gin.Context) {
 		writeError(c, statsError(err))
 		return
 	}
-	if page.Lines == nil {
-		page.Lines = []statsstore.LogLine{}
-	}
 	if page.NextCursor != "" {
 		c.Header("X-Next-Cursor", page.NextCursor)
 	}
-	c.JSON(http.StatusOK, page.Lines)
+	c.JSON(http.StatusOK, NewLogLineResponses(page.Lines))
 }
 
 func logQueryFromRequest(c *gin.Context, projectID, runID, stepName string) (statsstore.LogQuery, error) {
@@ -520,11 +485,7 @@ func logQueryFromRequest(c *gin.Context, projectID, runID, stepName string) (sta
 
 // GET /stats/capabilities
 func (h *Handler) statsCapabilities(c *gin.Context) {
-	capabilities := h.deps.Stats.Capabilities
-	health := h.deps.Stats.Health()
-	capabilities.Healthy, capabilities.Degraded = health.Healthy, health.Degraded
-	capabilities.PendingBytes, capabilities.LastError = health.PendingBytes, health.LastError
-	c.JSON(http.StatusOK, capabilities)
+	c.JSON(http.StatusOK, NewStatsCapabilitiesResponse(h.deps.Stats.Capabilities, h.deps.Stats.Health()))
 }
 
 // GET /runs/:id/steps/:step/logs/stream  — SSE
@@ -556,7 +517,7 @@ func (h *Handler) streamLogs(c *gin.Context) {
 	base := statsstore.LogQuery{ProjectID: pid, RunID: runID, StepName: stepName}
 	writeLines := func(w io.Writer, lines []statsstore.LogLine) {
 		for _, l := range lines {
-			b, _ := json.Marshal(l)
+			b, _ := json.Marshal(NewLogLineResponse(l))
 			cursor = statsstore.CursorForLogQuery(l.ID, base)
 			_, _ = fmt.Fprintf(w, "id: %s\ndata: %s\n\n", cursor, b)
 		}
@@ -639,7 +600,7 @@ func (h *Handler) getMetrics(c *gin.Context) {
 		return
 	}
 	if h.deps.Stats.Metrics == nil {
-		c.JSON(http.StatusOK, []any{})
+		c.JSON(http.StatusOK, []MetricPointResponse{})
 		return
 	}
 	page, err := h.deps.Stats.Metrics.QueryMetrics(ctx, query)
@@ -650,11 +611,7 @@ func (h *Handler) getMetrics(c *gin.Context) {
 	if page.NextCursor != "" {
 		c.Header("X-Next-Cursor", page.NextCursor)
 	}
-	if page.Points == nil {
-		c.JSON(http.StatusOK, []any{})
-		return
-	}
-	c.JSON(http.StatusOK, page.Points)
+	c.JSON(http.StatusOK, NewMetricPointResponses(page.Points))
 }
 
 // GET /runs/:id/artifacts
@@ -670,7 +627,7 @@ func (h *Handler) listArtifacts(c *gin.Context) {
 		return
 	}
 	if result == nil {
-		result = []any{}
+		result = []StepArtifacts{}
 	}
 	c.JSON(http.StatusOK, result)
 }

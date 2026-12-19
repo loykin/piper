@@ -197,7 +197,7 @@ func TestProjectListUsesAuthorizerForSystemAdmin(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
-	var projects []*Project
+	var projects []Response
 	if err := json.NewDecoder(rec.Body).Decode(&projects); err != nil {
 		t.Fatal(err)
 	}

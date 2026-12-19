@@ -10,6 +10,20 @@ import (
 	"github.com/loykin/piper/internal/security"
 )
 
+// CapabilitiesResponse is the body of GET /api/capabilities: which optional
+// access-control capabilities this server has.
+type CapabilitiesResponse struct {
+	Authentication          bool   `json:"authentication"`
+	LoginRoutes             bool   `json:"login_routes"`
+	LoginMode               string `json:"login_mode"`
+	LoginURL                string `json:"login_url"`
+	UserDirectory           bool   `json:"user_directory"`
+	UserManagement          bool   `json:"user_management"`
+	ProjectMemberManagement bool   `json:"project_member_management"`
+	// Federation reports whether the Home serves its federation directory.
+	Federation bool `json:"federation"`
+}
+
 // registerAuthRoutes registers /api/capabilities and the optional
 // access-control routes. federation reports whether the Home serves its
 // federation directory routes.
@@ -21,15 +35,15 @@ func (p *App) registerAuthRoutes(r *gin.Engine, userAPI *gin.RouterGroup, federa
 		loginURL = routes.LoginURL()
 	}
 	r.GET("/api/capabilities", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{
-			"authentication":            !p.cfg.Auth.Trusted,
-			"login_routes":              p.cfg.Auth.LoginRoutes != nil,
-			"login_mode":                loginMode,
-			"login_url":                 loginURL,
-			"user_directory":            p.cfg.Auth.UserDirectory != nil,
-			"user_management":           p.cfg.Auth.UserManager != nil,
-			"project_member_management": p.cfg.Auth.ProjectMemberManager != nil,
-			"federation":                federation,
+		c.JSON(http.StatusOK, CapabilitiesResponse{
+			Authentication:          !p.cfg.Auth.Trusted,
+			LoginRoutes:             p.cfg.Auth.LoginRoutes != nil,
+			LoginMode:               loginMode,
+			LoginURL:                loginURL,
+			UserDirectory:           p.cfg.Auth.UserDirectory != nil,
+			UserManagement:          p.cfg.Auth.UserManager != nil,
+			ProjectMemberManagement: p.cfg.Auth.ProjectMemberManager != nil,
+			Federation:              federation,
 		})
 	})
 	if routes := p.cfg.Auth.LoginRoutes; routes != nil {

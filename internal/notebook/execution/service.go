@@ -49,8 +49,8 @@ type Actor struct {
 
 // CreateKernelSessionRequest is the input to Service.CreateKernelSession.
 type CreateKernelSessionRequest struct {
-	NotebookPath string
-	KernelName   string // defaults to "python3" when empty
+	NotebookPath string `json:"path"`
+	KernelName   string `json:"kernel_name"` // defaults to "python3" when empty
 }
 
 // CellEdit describes a single-cell execution request (design doc §6.2).

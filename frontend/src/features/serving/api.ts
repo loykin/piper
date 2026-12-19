@@ -1,6 +1,6 @@
-export type { Service, ServiceHistory } from './types'
+export type { CreateServiceRequest, Service, ServiceHistory } from './types'
 
-import type { Service, ServiceHistory } from './types'
+import type { CreateServiceRequest, Service, ServiceHistory } from './types'
 import { projectApi, type Paged } from '@/lib/api'
 
 export async function listServing(projectId: string): Promise<Service[]> {
@@ -24,8 +24,9 @@ export async function getServing(projectId: string, name: string): Promise<Servi
 export async function createServing(
   projectId: string,
   yaml: string,
-): Promise<{ name: string }> {
-  return projectApi(projectId).post<{ name: string }>('/services', { yaml })
+): Promise<Service> {
+  const body: CreateServiceRequest = { yaml }
+  return projectApi(projectId).post<Service>('/services', body)
 }
 
 export async function stopServing(projectId: string, name: string): Promise<void> {

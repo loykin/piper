@@ -182,7 +182,7 @@ spec:
 	}
 
 	deadline = time.Now().Add(20 * time.Second)
-	var svc serving.Service
+	var svc serving.ServiceResponse
 	for {
 		getReq := httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/services/k8s-svc", nil)
 		getRec := httptest.NewRecorder()

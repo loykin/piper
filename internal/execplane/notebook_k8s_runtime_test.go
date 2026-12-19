@@ -103,7 +103,7 @@ spec:
 	}
 
 	deadline = time.Now().Add(20 * time.Second)
-	var nb notebook.NotebookServer
+	var nb notebook.NotebookServerResponse
 	for {
 		getReq := httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/notebooks/k8s-nb", nil)
 		getRec := httptest.NewRecorder()

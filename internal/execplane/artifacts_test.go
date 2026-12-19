@@ -90,7 +90,7 @@ func TestPiperArtifacts_ListAndDownloadUseTheProjectKey(t *testing.T) {
 	if err != nil || len(got) != 1 {
 		t.Fatalf("List(proj-a) = %v, %v; want one step", got, err)
 	}
-	if steps := got[0].(stepArtifacts); steps.Step != "train" || len(steps.Artifacts) != 1 || steps.Artifacts[0].Name != "model" || steps.Artifacts[0].Files[0].Path != "weights.bin" {
+	if steps := got[0]; steps.Step != "train" || len(steps.Artifacts) != 1 || steps.Artifacts[0].Name != "model" || steps.Artifacts[0].Files[0].Path != "weights.bin" {
 		t.Fatalf("List(proj-a) = %+v", steps)
 	}
 	if got, err := a.List(ctx, "proj-b", "run-1"); err != nil || len(got) != 0 {

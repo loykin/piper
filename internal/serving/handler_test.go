@@ -120,7 +120,7 @@ func TestListServices(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 	}
-	var svcs []Service
+	var svcs []ServiceResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &svcs); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
@@ -179,7 +179,7 @@ func TestGetServiceFound(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 	}
-	var svc Service
+	var svc ServiceResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &svc); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}

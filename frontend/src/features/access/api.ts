@@ -1,5 +1,8 @@
 import { api, projectApi, type Paged } from '@/lib/api'
-import type { CreateUserRequest, MemberCandidate, ProjectMember, ProjectRole, User } from './types'
+import type {
+  AddProjectMemberRequest, CreateUserRequest, MemberCandidate, ProjectMember, ProjectRole,
+  UpdateProjectMemberRequest, User, UserMembership,
+} from './types'
 
 export async function listUsers(): Promise<User[]> {
   return api.getList<User>('/api/system/users')
@@ -23,8 +26,8 @@ export function deleteUser(id: string): Promise<void> {
   return api.delete(`/api/system/users/${encodeURIComponent(id)}`)
 }
 
-export async function listUserMemberships(userId: string): Promise<ProjectMember[]> {
-  return api.getList<ProjectMember>(`/api/system/users/${encodeURIComponent(userId)}/memberships`)
+export async function listUserMemberships(userId: string): Promise<UserMembership[]> {
+  return api.getList<UserMembership>(`/api/system/users/${encodeURIComponent(userId)}/memberships`)
 }
 
 export async function listMembers(projectId: string): Promise<ProjectMember[]> {
@@ -42,11 +45,13 @@ export async function listMemberCandidates(projectId: string): Promise<MemberCan
 }
 
 export function addMember(projectId: string, username: string, role: ProjectRole): Promise<ProjectMember> {
-  return projectApi(projectId).post<ProjectMember>('/members', { username, role })
+  const body: AddProjectMemberRequest = { username, role }
+  return projectApi(projectId).post<ProjectMember>('/members', body)
 }
 
 export function updateMember(projectId: string, userId: string, role: ProjectRole): Promise<ProjectMember> {
-  return projectApi(projectId).patch<ProjectMember>(`/members/${encodeURIComponent(userId)}`, { role })
+  const body: UpdateProjectMemberRequest = { role }
+  return projectApi(projectId).patch<ProjectMember>(`/members/${encodeURIComponent(userId)}`, body)
 }
 
 export function removeMember(projectId: string, userId: string): Promise<void> {

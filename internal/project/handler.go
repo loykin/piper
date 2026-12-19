@@ -125,7 +125,7 @@ func (h *Handler) list(c *gin.Context) {
 				return
 			}
 			if len(roles) == 0 {
-				c.JSON(http.StatusOK, []*Project{})
+				c.JSON(http.StatusOK, []Response{})
 				return
 			}
 			// Fetch only accessible projects.
@@ -137,10 +137,7 @@ func (h *Handler) list(c *gin.Context) {
 				}
 				projects = append(projects, p)
 			}
-			if projects == nil {
-				projects = []*Project{}
-			}
-			c.JSON(http.StatusOK, projects)
+			c.JSON(http.StatusOK, NewResponses(projects))
 			return
 		}
 	}
@@ -150,7 +147,7 @@ func (h *Handler) list(c *gin.Context) {
 		httpx.InternalError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, visibleProjects(projects))
+	c.JSON(http.StatusOK, NewResponses(visibleProjects(projects)))
 }
 
 // visibleProjects drops reserved system projects from a listing.
@@ -166,12 +163,7 @@ func visibleProjects(projects []*Project) []*Project {
 }
 
 func (h *Handler) create(c *gin.Context) {
-	var req struct {
-		ID            string `json:"id"`
-		Name          string `json:"name"`
-		Description   string `json:"description"`
-		OwnerMemberID string `json:"owner_member_id"`
-	}
+	var req CreateRequest
 	if !httpx.BindJSON(c, &req) {
 		return
 	}
@@ -224,7 +216,7 @@ func (h *Handler) create(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusCreated, p)
+	c.JSON(http.StatusCreated, NewResponse(p))
 }
 
 func (h *Handler) get(c *gin.Context) {
@@ -253,7 +245,7 @@ func (h *Handler) get(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "project not found"})
 		return
 	}
-	c.JSON(http.StatusOK, p)
+	c.JSON(http.StatusOK, NewResponse(p))
 }
 
 func (h *Handler) delete(c *gin.Context) {

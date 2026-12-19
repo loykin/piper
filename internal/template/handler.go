@@ -18,6 +18,7 @@ import (
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline"
+	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/security"
@@ -82,16 +83,13 @@ func (h *Handler) get(c *gin.Context) {
 	if httpx.LookupFailed(c, err, t != nil, "pipeline template version not found") {
 		return
 	}
-	c.JSON(http.StatusOK, t)
+	c.JSON(http.StatusOK, NewTemplateResponse(t))
 }
 
 // POST /pipeline-templates — submit a new pipeline template
 func (h *Handler) submit(c *gin.Context) {
 	projectContext, _ := project.FromContext(c.Request.Context())
-	var req struct {
-		YAML     string `json:"yaml"`
-		VolumeID string `json:"volume_id"`
-	}
+	var req SubmitRequest
 	if !httpx.BindJSON(c, &req) {
 		return
 	}
@@ -189,7 +187,7 @@ func (h *Handler) submit(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusCreated, t)
+	c.JSON(http.StatusCreated, NewTemplateResponse(t))
 }
 
 // GET /pipeline-templates — list templates
@@ -210,10 +208,7 @@ func (h *Handler) list(c *gin.Context) {
 		}
 		httpx.SetTotalCountHeader(c, f.Limit, total)
 	}
-	if templates == nil {
-		templates = []*Template{}
-	}
-	c.JSON(http.StatusOK, templates)
+	c.JSON(http.StatusOK, NewTemplateResponses(templates))
 }
 
 // DELETE /pipeline-templates/:id — delete template and its S3 snapshot
@@ -264,9 +259,7 @@ func (h *Handler) triggerRun(c *gin.Context) {
 		return
 	}
 
-	var req struct {
-		Params map[string]any `json:"params,omitempty"`
-	}
+	var req RunRequest
 	_ = c.ShouldBindJSON(&req)
 
 	runID, err := h.deps.StartRun(c.Request.Context(), t.ID, req.Params)
@@ -275,7 +268,7 @@ func (h *Handler) triggerRun(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusCreated, gin.H{"id": runID})
+	c.JSON(http.StatusCreated, RunStartedResponse{ID: runID})
 }
 
 // POST /pipeline-templates/:id/sweep — one run per trial of a template version
@@ -290,12 +283,7 @@ func (h *Handler) sweep(c *gin.Context) {
 		return
 	}
 
-	var req struct {
-		Experiment string `json:"experiment"`
-		Runs       []struct {
-			Params map[string]any `json:"params"`
-		} `json:"runs"`
-	}
+	var req SweepRequest
 	if !httpx.BindJSON(c, &req) {
 		return
 	}
@@ -318,7 +306,7 @@ func (h *Handler) sweep(c *gin.Context) {
 		writeStartError(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"experiment": req.Experiment, "run_ids": runIDs})
+	c.JSON(http.StatusCreated, run.SweepResponse{Experiment: req.Experiment, RunIDs: runIDs})
 }
 
 // writeStartError answers a failed run start: 503 when the owning Member is
@@ -359,12 +347,7 @@ func (h *Handler) deploy(c *gin.Context) {
 		return
 	}
 
-	var req struct {
-		Cron    string         `json:"cron"`
-		Enabled bool           `json:"enabled"`
-		MaxRuns int            `json:"max_runs,omitempty"`
-		Params  map[string]any `json:"params,omitempty"`
-	}
+	var req DeployRequest
 	req.Enabled = true
 	if !httpx.BindJSON(c, &req) {
 		return
@@ -421,7 +404,7 @@ func (h *Handler) deploy(c *gin.Context) {
 		_ = h.deps.Sched.Add(sc)
 	}
 
-	c.JSON(http.StatusCreated, sc)
+	c.JSON(http.StatusCreated, schedule.NewScheduleResponse(sc))
 }
 
 // snapshotPaths returns the files a template snapshot holds: the entry

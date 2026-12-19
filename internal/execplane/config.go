@@ -209,16 +209,16 @@ type StorageConfig struct {
 	// URL selects the storage backend.
 	// Supported schemes: s3://, file://, http://, https://
 	// When empty, falls back to the built-in file server.
-	URL string `yaml:"url" mapstructure:"url" json:"url"`
+	URL string `yaml:"url" mapstructure:"url"`
 
 	// Token is an optional Bearer token for HTTP-based stores.
-	Token string `yaml:"token" mapstructure:"token" json:"token"`
+	Token string `yaml:"token" mapstructure:"token"`
 
 	// CredentialRef names a system-scoped s3 credential that supplies the
 	// access key material for an s3:// URL. The URL itself carries only the
 	// non-secret bucket/endpoint/region; the credential injects
 	// accessKey/secretKey/sessionToken at startup.
-	CredentialRef string `yaml:"credentialRef" mapstructure:"credentialRef" json:"credentialRef"`
+	CredentialRef string `yaml:"credentialRef" mapstructure:"credentialRef"`
 }
 
 // ServerConfig holds the execution plane's listener settings and secrets.

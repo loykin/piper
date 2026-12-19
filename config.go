@@ -61,6 +61,7 @@ type (
 	RuntimeSettings       = execplane.RuntimeSettings
 	ArtifactStoreSettings = execplane.ArtifactStoreSettings
 	StorageSettingsView   = execplane.StorageSettingsView
+	StorageTestRequest    = execplane.StorageTestRequest
 	StorageTestResult     = execplane.StorageTestResult
 )
 

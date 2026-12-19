@@ -74,18 +74,12 @@ func (h *Handler) listServices(c *gin.Context) {
 		}
 		httpx.SetTotalCountHeader(c, limit, total)
 	}
-	out := make([]*Service, 0, len(svcs))
-	for _, svc := range svcs {
-		out = append(out, svc.Redact())
-	}
-	c.JSON(http.StatusOK, out)
+	c.JSON(http.StatusOK, NewServiceResponses(svcs))
 }
 
 // POST /services
 func (h *Handler) createService(c *gin.Context) {
-	var req struct {
-		YAML string `json:"yaml"`
-	}
+	var req CreateRequest
 	if !httpx.BindJSON(c, &req) {
 		return
 	}
@@ -102,7 +96,7 @@ func (h *Handler) createService(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusCreated, svc.Redact())
+	c.JSON(http.StatusCreated, NewServiceResponse(svc))
 }
 
 // GET /services/history
@@ -122,7 +116,7 @@ func (h *Handler) listServiceHistory(c *gin.Context) {
 		}
 		httpx.SetTotalCountHeader(c, limit, total)
 	}
-	c.JSON(http.StatusOK, history)
+	c.JSON(http.StatusOK, NewServiceHistoryResponses(history))
 }
 
 // GET /services/:name
@@ -137,7 +131,7 @@ func (h *Handler) getService(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "service not found"})
 		return
 	}
-	c.JSON(http.StatusOK, svc.Redact())
+	c.JSON(http.StatusOK, NewServiceResponse(svc))
 }
 
 // DELETE /services/:name

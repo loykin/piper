@@ -25,18 +25,6 @@ import (
 	"github.com/loykin/piper/internal/upload"
 )
 
-// UploadFile is one file of an upload: its path inside the upload folder.
-type UploadFile struct {
-	Path string `json:"path"`
-	Size int64  `json:"size"`
-}
-
-// UploadDetail is an upload row plus its file list.
-type UploadDetail struct {
-	upload.Upload
-	Files []UploadFile `json:"files"`
-}
-
 // errUploadNameTaken answers 409. The message tells the user the way out:
 // an upload never changes, so a new one needs a new name.
 func errUploadNameTaken(name string) error {
@@ -90,7 +78,7 @@ func (p *App) listUploads(c *gin.Context) {
 		}
 		httpx.SetTotalCountHeader(c, limit, total)
 	}
-	c.JSON(http.StatusOK, list)
+	c.JSON(http.StatusOK, upload.NewResponses(list))
 }
 
 // GET /uploads/:name
@@ -105,11 +93,11 @@ func (p *App) getUpload(c *gin.Context) {
 		httpx.InternalError(c, err)
 		return
 	}
-	files := make([]UploadFile, 0, len(objs))
+	files := make([]upload.File, 0, len(objs))
 	for _, obj := range objs {
-		files = append(files, UploadFile{Path: strings.TrimPrefix(obj.Key, prefix), Size: obj.Size})
+		files = append(files, upload.File{Path: strings.TrimPrefix(obj.Key, prefix), Size: obj.Size})
 	}
-	c.JSON(http.StatusOK, UploadDetail{Upload: *u, Files: files})
+	c.JSON(http.StatusOK, upload.NewDetailResponse(u, files))
 }
 
 // GET /uploads/:name/files/*path
@@ -266,7 +254,7 @@ func (p *App) createUpload(c *gin.Context) {
 		httpx.InternalError(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, u)
+	c.JSON(http.StatusCreated, upload.NewResponse(u))
 }
 
 // partFilename returns a file part's filename as sent. Part.FileName keeps

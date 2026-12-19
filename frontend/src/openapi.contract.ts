@@ -1,57 +1,172 @@
 /**
- * Compile-time drift check between the hand-written feature types and the
- * types generated from docs/reference/openapi.yaml (`pnpm gen:api`). The spec marks
- * few fields required, so features keep their own stricter types; this only
- * fails `tsc` when a feature type has a field the spec doesn't document —
- * i.e. a rename or removal on one side that the other missed.
+ * Compile-time contract between the hand-written feature types and the
+ * types generated from docs/reference/openapi.yaml (`pnpm gen:api`).
+ *
+ * The spec marks few fields required, so features keep their own stricter
+ * types. Each type that mirrors a `components.schemas` entry must still
+ * match it both ways, or `tsc` fails naming the fields:
+ *   - undocumented: a local key the schema lacks;
+ *   - missing: a schema property the local type lacks;
+ *   - mismatched: a shared key whose types differ. Optionality and null are
+ *     ignored (the local type may be stricter); enums, element types and
+ *     nested objects are compared in full.
+ *
+ * Every request and response body is a components.schemas entry
+ * (TestOpenAPIBodiesAreComponentSchemas on the server), so every feature type
+ * that a feature api.ts sends or reads as a body is listed here. Types that
+ * are not listed are UI-only (form drafts, filters, select items, merged
+ * view models).
  */
 import type { components } from '@/lib/openapi.gen'
-import type { ProjectMember, User } from '@/features/access/types'
-import type { AlertRule } from '@/features/alerting/types'
-import type { Credential, TestCredentialResult } from '@/features/credentials/types'
-import type { FederationMember } from '@/features/federation/types'
-import type { NotebookExecution } from '@/features/notebook-executions/types'
-import type { NotebookServer, NotebookVolume } from '@/features/notebooks/types'
-import type { PipelineTemplate } from '@/features/pipelines/types'
-import type { Project } from '@/features/projects/types'
-import type { ExperimentSummary, Run, Step } from '@/features/runs/types'
-import type { Schedule } from '@/features/schedules/types'
-import type { Service } from '@/features/serving/types'
-import type { Upload, UploadDetail, UploadFile } from '@/features/storage/types'
+import type {
+  AddProjectMemberRequest, CreateUserRequest, MemberCandidate, ProjectMember, ProjectRole,
+  UpdateProjectMemberRequest, User, UserMembership,
+} from '@/features/access/types'
+import type { AlertRule, CreateAlertRuleRequest, PatchAlertRuleRequest } from '@/features/alerting/types'
+import type { AuthCapabilities, AuthUser, BootstrapStatus, LoginRequest, SessionUser } from '@/features/auth/types'
+import type {
+  CreateCredentialRequest, Credential, PatchCredentialRequest, RotateCredentialRequest,
+  TestCredentialRequest, TestCredentialResult,
+} from '@/features/credentials/types'
+import type { FederationMember, MemberConnection } from '@/features/federation/types'
+import type {
+  MLflowIntegration, MLflowIntegrationDetail, MLflowIntegrationRequest, MLflowRunLink, MLflowTestResult,
+} from '@/features/mlflow/types'
+import type { ExecutionPolicySetting, NotebookExecution } from '@/features/notebook-executions/types'
+import type { CreateNotebookRequest, NotebookHistory, NotebookServer, NotebookVolume } from '@/features/notebooks/types'
+import type {
+  CreatePipelineRequest, PipelineTemplate, PipelineTemplateRunStarted, TriggerRunRequest,
+} from '@/features/pipelines/types'
+import type { CreateProjectRequest, Project } from '@/features/projects/types'
+import type {
+  ExperimentSummary, LogLine, Run, RunWithSteps, RunCreated, RunDetail, RunMetric, RunStatus, StatsCapabilities, Step,
+  StepArtifacts, SubmitRunRequest, SweepPipelineTemplateRequest, SweepResponse, SweepTrial,
+} from '@/features/runs/types'
+import type {
+  BackfillRequest, BackfillResponse, CreateScheduleOptions, DeployTemplateRequest, PatchScheduleRequest,
+  Schedule, ScheduleCreated,
+} from '@/features/schedules/types'
+import type { CreateServiceRequest, Service, ServiceHistory } from '@/features/serving/types'
+import type { StorageSettingsView, Upload, UploadDetail, UploadFile } from '@/features/storage/types'
 import type { SystemSettings } from '@/features/system/types'
-import type { Viewer } from '@/features/viewers/types'
+import type { OpenViewerRequest, Viewer } from '@/features/viewers/types'
 
 type Schemas = components['schemas']
 
-/** Resolves to `true`, or to the undocumented field names (a type error). */
-type Documented<Local, Name extends keyof Schemas> =
-  Exclude<keyof Local, keyof Schemas[Name]> extends never ? true : Exclude<keyof Local, keyof Schemas[Name]>
+/** Strips optionality and null at every depth, so only shapes compare. */
+type Shape<T> = T extends readonly (infer E)[]
+  ? Shape<NonNullable<E>>[]
+  : T extends object
+    ? { [K in keyof T]-?: Shape<NonNullable<T[K]>> }
+    : T
 
-/** Fails to compile, naming the undocumented fields, unless `T` is `true`. */
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
+
+type Mismatched<L, S> = {
+  [K in keyof L & keyof S]-?: Same<Shape<NonNullable<L[K]>>, Shape<NonNullable<S[K]>>> extends true ? never : K
+}[keyof L & keyof S]
+
+/** `true`, or an object naming the drift (a type error in Check). */
+type Mirrors<Local, Name extends keyof Schemas> =
+  [Exclude<keyof Local, keyof Schemas[Name]>] extends [never]
+    ? [Exclude<keyof Schemas[Name], keyof Local>] extends [never]
+      ? [Mismatched<Local, Schemas[Name]>] extends [never]
+        ? true
+        : { mismatched: Mismatched<Local, Schemas[Name]> }
+      : { missing: Exclude<keyof Schemas[Name], keyof Local> }
+    : { undocumented: Exclude<keyof Local, keyof Schemas[Name]> }
+
+/** For a schema that is not an object (an enum). */
+type MirrorsValue<Local, Name extends keyof Schemas> =
+  Same<Local, Schemas[Name]> extends true ? true : { mismatched: [Local, Schemas[Name]] }
+
+/** Fails to compile, naming the drift, unless `T` is `true`. */
 type Check<T extends true> = T
 
 export type OpenAPIContract = [
-  Check<Documented<User, 'User'>>,
-  Check<Documented<ProjectMember, 'ProjectMember'>>,
-  Check<Documented<AlertRule, 'AlertRule'>>,
-  Check<Documented<Credential, 'Credential'>>,
-  Check<Documented<TestCredentialResult, 'TestCredentialResult'>>,
-  Check<Documented<FederationMember, 'FederationMember'>>,
-  Check<Documented<NotebookExecution, 'NotebookExecution'>>,
-  Check<Documented<NotebookServer, 'NotebookServer'>>,
-  Check<Documented<NotebookVolume, 'NotebookVolume'>>,
-  Check<Documented<PipelineTemplate, 'PipelineTemplate'>>,
-  Check<Documented<Project, 'Project'>>,
-  Check<Documented<ExperimentSummary, 'ExperimentSummary'>>,
-  // Run.steps is present in list responses requested with include_steps=true.
-  Check<Documented<Run, 'RunWithSteps'>>,
-  Check<Documented<Step, 'Step'>>,
-  Check<Documented<Schedule, 'Schedule'>>,
-  Check<Documented<Service, 'Service'>>,
-  Check<Documented<Upload, 'Upload'>>,
-  Check<Documented<UploadDetail, 'UploadDetail'>>,
-  Check<Documented<UploadFile, 'UploadFile'>>,
-  Check<Documented<SystemSettings, 'SystemSettings'>>,
-  Check<Documented<Viewer, 'Viewer'>>,
+  // access, auth
+  Check<Mirrors<AuthCapabilities, 'Capabilities'>>,
+  Check<Mirrors<BootstrapStatus, 'BootstrapStatus'>>,
+  Check<Mirrors<SessionUser, 'SessionUser'>>,
+  Check<Mirrors<User, 'User'>>,
+  Check<Mirrors<AuthUser, 'User'>>,
+  Check<Mirrors<LoginRequest, 'Credentials'>>,
+  Check<Mirrors<CreateUserRequest, 'CreateUserRequest'>>,
+  Check<MirrorsValue<ProjectRole, 'ProjectRole'>>,
+  Check<Mirrors<ProjectMember, 'ProjectMember'>>,
+  Check<Mirrors<MemberCandidate, 'MemberCandidate'>>,
+  Check<Mirrors<AddProjectMemberRequest, 'AddProjectMemberRequest'>>,
+  Check<Mirrors<UpdateProjectMemberRequest, 'UpdateProjectMemberRequest'>>,
+  Check<Mirrors<UserMembership, 'UserMembership'>>,
+  // alerting
+  Check<Mirrors<AlertRule, 'AlertRule'>>,
+  Check<Mirrors<CreateAlertRuleRequest, 'CreateAlertRuleRequest'>>,
+  Check<Mirrors<PatchAlertRuleRequest, 'PatchAlertRuleRequest'>>,
+  // credentials
+  Check<Mirrors<Credential, 'Credential'>>,
+  Check<Mirrors<CreateCredentialRequest, 'CreateCredentialRequest'>>,
+  Check<Mirrors<RotateCredentialRequest, 'RotateCredentialRequest'>>,
+  Check<Mirrors<PatchCredentialRequest, 'PatchCredentialRequest'>>,
+  Check<Mirrors<TestCredentialRequest, 'TestCredentialRequest'>>,
+  Check<Mirrors<TestCredentialResult, 'TestCredentialResult'>>,
+  // federation
+  Check<Mirrors<FederationMember, 'FederationMember'>>,
+  Check<MirrorsValue<MemberConnection, 'MemberConnection'>>,
+  // mlflow
+  Check<Mirrors<MLflowIntegration, 'MlflowIntegration'>>,
+  Check<Mirrors<MLflowIntegrationDetail, 'MlflowIntegrationDetail'>>,
+  Check<Mirrors<MLflowIntegrationRequest, 'CreateOrUpdateMlflowIntegrationRequest'>>,
+  Check<Mirrors<MLflowTestResult, 'MlflowConnectionTestResult'>>,
+  Check<Mirrors<MLflowRunLink, 'MlflowRunLink'>>,
+  // notebooks, executions
+  Check<Mirrors<NotebookServer, 'NotebookServer'>>,
+  Check<Mirrors<CreateNotebookRequest, 'CreateNotebookRequest'>>,
+  Check<Mirrors<NotebookHistory, 'NotebookHistory'>>,
+  Check<Mirrors<NotebookVolume, 'NotebookVolume'>>,
+  Check<Mirrors<NotebookExecution, 'NotebookExecution'>>,
+  Check<Mirrors<ExecutionPolicySetting, 'NotebookExecutionPolicy'>>,
+  // pipelines, projects
+  Check<Mirrors<PipelineTemplate, 'PipelineTemplate'>>,
+  Check<Mirrors<CreatePipelineRequest, 'SubmitPipelineTemplateRequest'>>,
+  Check<Mirrors<TriggerRunRequest, 'RunPipelineTemplateRequest'>>,
+  Check<Mirrors<PipelineTemplateRunStarted, 'PipelineTemplateRunStarted'>>,
+  Check<Mirrors<SweepPipelineTemplateRequest, 'SweepPipelineTemplateRequest'>>,
+  Check<Mirrors<Project, 'Project'>>,
+  Check<Mirrors<CreateProjectRequest, 'CreateProjectRequest'>>,
+  // runs
+  Check<Mirrors<Run, 'Run'>>,
+  Check<Mirrors<RunWithSteps, 'RunWithSteps'>>,
+  Check<Mirrors<RunDetail, 'RunDetail'>>,
+  Check<Mirrors<SubmitRunRequest, 'SubmitRunRequest'>>,
+  Check<Mirrors<RunCreated, 'RunCreated'>>,
+  Check<Mirrors<RunStatus, 'RunStatus'>>,
+  Check<Mirrors<Step, 'Step'>>,
+  Check<Mirrors<LogLine, 'LogLine'>>,
+  Check<Mirrors<RunMetric, 'RunMetric'>>,
+  Check<Mirrors<StatsCapabilities, 'StatsCapabilities'>>,
+  Check<Mirrors<ExperimentSummary, 'ExperimentSummary'>>,
+  Check<Mirrors<SweepTrial, 'SweepTrial'>>,
+  Check<Mirrors<SweepResponse, 'SweepResponse'>>,
+  Check<Mirrors<StepArtifacts, 'StepArtifacts'>>,
+  // schedules
+  Check<Mirrors<Schedule, 'Schedule'>>,
+  Check<Mirrors<CreateScheduleOptions, 'CreateScheduleRequest'>>,
+  Check<Mirrors<ScheduleCreated, 'ScheduleCreated'>>,
+  Check<Mirrors<PatchScheduleRequest, 'PatchScheduleRequest'>>,
+  Check<Mirrors<BackfillRequest, 'BackfillRequest'>>,
+  Check<Mirrors<BackfillResponse, 'BackfillResponse'>>,
+  Check<Mirrors<DeployTemplateRequest, 'DeployPipelineTemplateRequest'>>,
+  // serving
+  Check<Mirrors<Service, 'Service'>>,
+  Check<Mirrors<CreateServiceRequest, 'CreateServiceRequest'>>,
+  Check<Mirrors<ServiceHistory, 'ServiceHistory'>>,
+  // storage, system
+  Check<Mirrors<StorageSettingsView, 'StorageSettingsView'>>,
+  Check<Mirrors<Upload, 'Upload'>>,
+  Check<Mirrors<UploadDetail, 'UploadDetail'>>,
+  Check<Mirrors<UploadFile, 'UploadFile'>>,
+  Check<Mirrors<SystemSettings, 'SystemSettings'>>,
+  // viewers
+  Check<Mirrors<Viewer, 'Viewer'>>,
+  Check<Mirrors<OpenViewerRequest, 'OpenViewerRequest'>>,
 ]
-

@@ -1,10 +1,6 @@
 package serving
 
-import (
-	"time"
-
-	"github.com/loykin/piper/internal/redact"
-)
+import "time"
 
 const (
 	StatusStarting = "starting"
@@ -15,32 +11,22 @@ const (
 
 // Service represents a deployed ModelService record in the database.
 type Service struct {
-	ProjectID string `json:"project_id"          db:"project_id"`
-	Name      string `json:"name"                db:"name"`
-	RunID     string `json:"run_id"              db:"run_id"`
-	Artifact  string `json:"artifact"            db:"artifact"`
-	Status    string `json:"status"              db:"status"`
+	ProjectID string `db:"project_id"`
+	Name      string `db:"name"`
+	RunID     string `db:"run_id"`
+	Artifact  string `db:"artifact"`
+	Status    string `db:"status"`
 	// Reason explains the current status (a failure's cause); replaced by
 	// every status write, empty while healthy.
-	Reason    string    `json:"reason"              db:"reason"`
-	Endpoint  string    `json:"endpoint"            db:"endpoint"`
-	Namespace string    `json:"namespace,omitempty" db:"namespace"`
-	PID       int       `json:"pid"                 db:"pid"`
-	RuntimeID string    `json:"runtime_id,omitempty" db:"runtime_id"`
-	YAML      string    `json:"yaml"                db:"yaml"`
-	CreatedBy string    `json:"created_by,omitempty" db:"created_by"`
-	CreatedAt time.Time `json:"created_at"          db:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"          db:"updated_at"`
-}
-
-// Redact returns a copy of the Service with sensitive fields masked.
-func (s *Service) Redact() *Service {
-	if s == nil {
-		return nil
-	}
-	cp := *s
-	cp.YAML = redact.String(cp.YAML)
-	return &cp
+	Reason    string    `db:"reason"`
+	Endpoint  string    `db:"endpoint"`
+	Namespace string    `db:"namespace"`
+	PID       int       `db:"pid"`
+	RuntimeID string    `db:"runtime_id"`
+	YAML      string    `db:"yaml"`
+	CreatedBy string    `db:"created_by"`
+	CreatedAt time.Time `db:"created_at"`
+	UpdatedAt time.Time `db:"updated_at"`
 }
 
 // K8sNamespace returns the Kubernetes namespace for the service, defaulting to "default".
@@ -53,18 +39,18 @@ func (s *Service) K8sNamespace() string {
 
 // ServiceHistory is an immutable record of a past deployment, written when a service is deleted.
 type ServiceHistory struct {
-	ID         int       `json:"id"          db:"id"`
-	ProjectID  string    `json:"project_id"  db:"project_id"`
-	Name       string    `json:"name"        db:"name"`
-	RunID      string    `json:"run_id"      db:"run_id"`
-	Artifact   string    `json:"artifact"    db:"artifact"`
-	Status     string    `json:"status"      db:"status"`
-	Reason     string    `json:"reason"      db:"reason"`
-	Endpoint   string    `json:"endpoint"    db:"endpoint"`
-	Namespace  string    `json:"namespace,omitempty" db:"namespace"`
-	PID        int       `json:"pid"         db:"pid"`
-	YAML       string    `json:"yaml"        db:"yaml"`
-	CreatedBy  string    `json:"created_by,omitempty" db:"created_by"`
-	DeployedAt time.Time `json:"deployed_at" db:"deployed_at"`
-	StoppedAt  time.Time `json:"stopped_at"  db:"stopped_at"`
+	ID         int       `db:"id"`
+	ProjectID  string    `db:"project_id"`
+	Name       string    `db:"name"`
+	RunID      string    `db:"run_id"`
+	Artifact   string    `db:"artifact"`
+	Status     string    `db:"status"`
+	Reason     string    `db:"reason"`
+	Endpoint   string    `db:"endpoint"`
+	Namespace  string    `db:"namespace"`
+	PID        int       `db:"pid"`
+	YAML       string    `db:"yaml"`
+	CreatedBy  string    `db:"created_by"`
+	DeployedAt time.Time `db:"deployed_at"`
+	StoppedAt  time.Time `db:"stopped_at"`
 }

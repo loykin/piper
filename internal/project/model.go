@@ -15,17 +15,17 @@ func Reserved(id string) bool { return id == SystemID }
 
 // Project is a control-plane directory entry (project_directory).
 type Project struct {
-	ID            string    `json:"id"              db:"id"`
-	Name          string    `json:"name"            db:"name"`
-	Description   string    `json:"description"     db:"description"`
-	OwnerMemberID string    `json:"owner_member_id" db:"owner_member_id"`
-	CreatedAt     time.Time `json:"created_at"      db:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"      db:"updated_at"`
+	ID            string    `db:"id"`
+	Name          string    `db:"name"`
+	Description   string    `db:"description"`
+	OwnerMemberID string    `db:"owner_member_id"`
+	CreatedAt     time.Time `db:"created_at"`
+	UpdatedAt     time.Time `db:"updated_at"`
 }
 
 // ExecutionProject is an execution plane's own row for a project. Name,
 // description and owner live only in the directory (Project).
 type ExecutionProject struct {
-	ID        string    `json:"id"         db:"id"`
-	CreatedAt time.Time `json:"created_at" db:"created_at"`
+	ID        string    `db:"id"`
+	CreatedAt time.Time `db:"created_at"`
 }

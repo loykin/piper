@@ -353,23 +353,13 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [yaml]
-              properties:
-                yaml: { type: string }
-                params: { type: object, additionalProperties: true }
-                experiment: { type: string }
-                vars: { type: object, additionalProperties: true }
+            schema: { $ref: "#/components/schemas/SubmitRunRequest" }
       responses:
         "201":
           description: Created run id.
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  run_id: { type: string }
+              schema: { $ref: "#/components/schemas/RunCreated" }
         "400": { description: "Invalid pipeline. A step with source: local and a path needs a template snapshot: run it from a pipeline template version." }
   /api/projects/{project_id}/runs/{id}:
     parameters:
@@ -382,13 +372,7 @@ paths:
           description: Run detail.
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  run: { $ref: "#/components/schemas/Run" }
-                  steps:
-                    type: array
-                    items: { $ref: "#/components/schemas/Step" }
+              schema: { $ref: "#/components/schemas/RunDetail" }
   /api/projects/{project_id}/runs/{id}/cancel:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -397,23 +381,27 @@ paths:
         - $ref: "#/components/parameters/RunID"
       responses:
         "200":
-          description: Run canceled.
+          description: The run's status after the request (canceled, or the final status it already had).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunStatus" }
   /api/projects/{project_id}/runs/{id}/rerun:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     post:
       parameters:
         - $ref: "#/components/parameters/RunID"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RerunRequest" }
       responses:
         "201":
           description: Replacement run created.
           content:
             application/json:
-              schema:
-                type: object
-                required: [run_id]
-                properties:
-                  run_id: { type: string }
+              schema: { $ref: "#/components/schemas/RunCreated" }
         "400": { description: "The run's template version no longer exists (template version <id> no longer exists)." }
   /api/projects/{project_id}/runs/{id}/steps/{step}/retry:
     parameters:
@@ -430,11 +418,7 @@ paths:
           description: Retry run created.
           content:
             application/json:
-              schema:
-                type: object
-                required: [run_id]
-                properties:
-                  run_id: { type: string }
+              schema: { $ref: "#/components/schemas/RunCreated" }
   /api/projects/{project_id}/runs/{id}/artifacts:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -525,17 +509,7 @@ paths:
           description: Statistics features exposed by the Member that owns this project.
           content:
             application/json:
-              schema:
-                type: object
-                required: [full_text_search, time_range, metric_key_filter, healthy, degraded, pending_bytes]
-                properties:
-                  full_text_search: { type: boolean }
-                  time_range: { type: boolean }
-                  metric_key_filter: { type: boolean }
-                  healthy: { type: boolean }
-                  degraded: { type: boolean }
-                  pending_bytes: { type: integer, format: int64, minimum: 0 }
-                  last_error: { type: string }
+              schema: { $ref: "#/components/schemas/StatsCapabilities" }
   /api/projects/{project_id}/runs/{id}/metrics:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -574,8 +548,7 @@ paths:
             application/json:
               schema:
                 type: array
-                items:
-                  type: object
+                items: { $ref: "#/components/schemas/RunMetric" }
   /api/projects/{project_id}/schedules:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -598,27 +571,13 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [name, yaml, type]
-              properties:
-                name: { type: string }
-                yaml: { type: string }
-                type: { type: string, enum: [immediate, once, cron] }
-                cron: { type: string }
-                run_at: { type: string, format: date-time }
-                params: { type: object, additionalProperties: true }
-                max_runs: { type: integer, minimum: 0 }
+            schema: { $ref: "#/components/schemas/CreateScheduleRequest" }
       responses:
         "201":
           description: Created schedule id.
           content:
             application/json:
-              schema:
-                type: object
-                required: [schedule_id]
-                properties:
-                  schedule_id: { type: string }
+              schema: { $ref: "#/components/schemas/ScheduleCreated" }
         "400": { description: "Invalid schedule. A pipeline with a source: local step must be deployed from a pipeline template version." }
   /api/projects/{project_id}/schedules/{id}:
     parameters:
@@ -639,14 +598,13 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [enabled]
-              properties:
-                enabled: { type: boolean }
+            schema: { $ref: "#/components/schemas/PatchScheduleRequest" }
       responses:
         "200":
-          description: Enabled flag updated.
+          description: Updated schedule.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Schedule" }
     delete:
       parameters:
         - $ref: "#/components/parameters/ScheduleID"
@@ -663,24 +621,13 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [from, to]
-              properties:
-                from: { type: string, format: date-time }
-                to: { type: string, format: date-time }
+            schema: { $ref: "#/components/schemas/BackfillRequest" }
       responses:
         "201":
           description: Backfill runs created.
           content:
             application/json:
-              schema:
-                type: object
-                required: [run_ids]
-                properties:
-                  run_ids:
-                    type: array
-                    items: { type: string }
+              schema: { $ref: "#/components/schemas/BackfillResponse" }
   /api/projects/{project_id}/pipeline-templates:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -703,12 +650,7 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [yaml]
-              properties:
-                yaml: { type: string }
-                volume_id: { type: string }
+            schema: { $ref: "#/components/schemas/SubmitPipelineTemplateRequest" }
       responses:
         "201":
           description: Pipeline template version created.
@@ -755,12 +697,7 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [yaml]
-              properties:
-                yaml: { type: string }
-                volume_id: { type: string }
+            schema: { $ref: "#/components/schemas/CreateNotebookRequest" }
       responses:
         "201":
           description: Notebook server created.
@@ -847,17 +784,7 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [content]
-              properties:
-                content: { type: object, description: "Full .ipynb JSON document." }
-                base_hash:
-                  type: string
-                  description: >-
-                    Content hash the caller last read. If set and the document already
-                    exists with a different current hash, the write is rejected with
-                    content_conflict instead of silently overwriting a concurrent edit.
+            schema: { $ref: "#/components/schemas/PutNotebookDocumentRequest" }
       responses:
         "204": { description: Notebook document created or replaced. }
   /api/projects/{project_id}/notebooks/{name}/kernel-sessions:
@@ -881,12 +808,7 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [path]
-              properties:
-                path: { type: string, description: "Target .ipynb path the session is bound to." }
-                kernel_name: { type: string, description: "Defaults to python3." }
+            schema: { $ref: "#/components/schemas/CreateKernelSessionRequest" }
       responses:
         "201":
           description: Kernel session created.
@@ -1025,20 +947,13 @@ paths:
           description: Effective notebook_execution.mcp_policy for this project (project override, or the system default).
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  mcp_policy: { type: string, enum: [disabled, approval_required, allowed] }
+              schema: { $ref: "#/components/schemas/NotebookExecutionPolicy" }
     put:
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [mcp_policy]
-              properties:
-                mcp_policy: { type: string, enum: [disabled, approval_required, allowed] }
+            schema: { $ref: "#/components/schemas/NotebookExecutionPolicy" }
       responses:
         "204": { description: Project-level policy override set (admin only). }
   /api/projects/{project_id}/services:
@@ -1063,11 +978,7 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [yaml]
-              properties:
-                yaml: { type: string }
+            schema: { $ref: "#/components/schemas/CreateServiceRequest" }
       responses:
         "201":
           description: Deployed service.
@@ -1134,11 +1045,7 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [type]
-              properties:
-                type: { type: string }
+            schema: { $ref: "#/components/schemas/OpenViewerRequest" }
       responses:
         "201":
           description: Viewer created.
@@ -1158,19 +1065,7 @@ paths:
           description: Which optional access-control capabilities this server has.
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  authentication: { type: boolean }
-                  login_routes: { type: boolean }
-                  login_mode: { type: string }
-                  login_url: { type: string }
-                  user_directory: { type: boolean }
-                  user_management: { type: boolean }
-                  project_member_management: { type: boolean }
-                  federation:
-                    type: boolean
-                    description: The Home serves its federation directory (/api/system/federation/…).
+              schema: { $ref: "#/components/schemas/Capabilities" }
   /api/auth/bootstrap-status:
     get:
       security: []
@@ -1179,11 +1074,7 @@ paths:
           description: Whether first-run admin setup is still required.
           content:
             application/json:
-              schema:
-                type: object
-                required: [required]
-                properties:
-                  required: { type: boolean }
+              schema: { $ref: "#/components/schemas/BootstrapStatus" }
   /api/auth/bootstrap:
     post:
       security: []
@@ -1225,10 +1116,7 @@ paths:
       requestBody:
         content:
           application/json:
-            schema:
-              type: object
-              properties:
-                refresh_token: { type: string }
+            schema: { $ref: "#/components/schemas/RefreshRequest" }
       responses:
         "200":
           description: Session refreshed.
@@ -1272,12 +1160,7 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              allOf:
-                - $ref: "#/components/schemas/Credentials"
-                - type: object
-                  properties:
-                    system_admin: { type: boolean }
+            schema: { $ref: "#/components/schemas/CreateUserRequest" }
       responses:
         "201":
           description: Created user.
@@ -1304,7 +1187,7 @@ paths:
             application/json:
               schema:
                 type: array
-                items: { $ref: "#/components/schemas/ProjectMember" }
+                items: { $ref: "#/components/schemas/UserMembership" }
   /api/system/federation/members/{member_id}/settings:
     parameters:
       - $ref: "#/components/parameters/MemberID"
@@ -1323,7 +1206,7 @@ paths:
       description: System admin only. Relayed to Member {member_id}. Read-only diagnostic; the storage backend is deploy-time configuration.
       responses:
         "200":
-          description: Configured and effective artifact storage.
+          description: Configured and effective artifact storage, without secrets.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/StorageSettingsView" }
@@ -1336,17 +1219,13 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/StorageConfig" }
+            schema: { $ref: "#/components/schemas/StorageTestRequest" }
       responses:
         "200":
           description: Reachability result.
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  ok: { type: boolean }
-                  message: { type: string }
+              schema: { $ref: "#/components/schemas/StorageTestResult" }
   /api/system/federation/members/{member_id}/credentials:
     parameters:
       - $ref: "#/components/parameters/MemberID"
@@ -1485,14 +1364,7 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [id, name]
-              properties:
-                id: { type: string, pattern: "^[a-z0-9-]+$" }
-                name: { type: string }
-                description: { type: string }
-                owner_member_id: { type: string }
+            schema: { $ref: "#/components/schemas/CreateProjectRequest" }
       responses:
         "201":
           description: Created project.
@@ -1539,13 +1411,7 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [role]
-              properties:
-                user_id: { type: string }
-                username: { type: string }
-                role: { $ref: "#/components/schemas/ProjectRole" }
+            schema: { $ref: "#/components/schemas/AddProjectMemberRequest" }
       responses:
         "201":
           description: Added member.
@@ -1564,10 +1430,7 @@ paths:
             application/json:
               schema:
                 type: array
-                items:
-                  type: object
-                  properties:
-                    username: { type: string }
+                items: { $ref: "#/components/schemas/MemberCandidate" }
   /api/projects/{project_id}/members/{user_id}:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1581,11 +1444,7 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [role]
-              properties:
-                role: { $ref: "#/components/schemas/ProjectRole" }
+            schema: { $ref: "#/components/schemas/UpdateProjectMemberRequest" }
       responses:
         "200":
           description: Updated member.
@@ -1624,31 +1483,13 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [yaml, experiment, runs]
-              properties:
-                yaml: { type: string }
-                experiment: { type: string }
-                runs:
-                  type: array
-                  minItems: 1
-                  items:
-                    type: object
-                    properties:
-                      params: { type: object, additionalProperties: true }
+            schema: { $ref: "#/components/schemas/SweepRequest" }
       responses:
         "201":
           description: Submitted runs.
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  experiment: { type: string }
-                  run_ids:
-                    type: array
-                    items: { type: string }
+              schema: { $ref: "#/components/schemas/SweepResponse" }
   /api/projects/{project_id}/runs/{id}/steps:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1710,20 +1551,13 @@ paths:
       requestBody:
         content:
           application/json:
-            schema:
-              type: object
-              properties:
-                params: { type: object, additionalProperties: true }
+            schema: { $ref: "#/components/schemas/RunPipelineTemplateRequest" }
       responses:
         "201":
           description: Started run.
           content:
             application/json:
-              schema:
-                type: object
-                required: [id]
-                properties:
-                  id: { type: string }
+              schema: { $ref: "#/components/schemas/PipelineTemplateRunStarted" }
   /api/projects/{project_id}/pipeline-templates/{id}/sweep:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1741,30 +1575,13 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [experiment, runs]
-              properties:
-                experiment: { type: string }
-                runs:
-                  type: array
-                  minItems: 1
-                  items:
-                    type: object
-                    properties:
-                      params: { type: object, additionalProperties: true }
+            schema: { $ref: "#/components/schemas/SweepPipelineTemplateRequest" }
       responses:
         "201":
           description: Submitted runs.
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  experiment: { type: string }
-                  run_ids:
-                    type: array
-                    items: { type: string }
+              schema: { $ref: "#/components/schemas/SweepResponse" }
   /api/projects/{project_id}/pipeline-templates/{id}/deploy:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1782,14 +1599,7 @@ paths:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [cron]
-              properties:
-                cron: { type: string }
-                enabled: { type: boolean }
-                max_runs: { type: integer, minimum: 0 }
-                params: { type: object, additionalProperties: true }
+            schema: { $ref: "#/components/schemas/DeployPipelineTemplateRequest" }
       responses:
         "201":
           description: Created schedule.
@@ -1867,9 +1677,7 @@ paths:
               schema: { type: string, enum: ["true", "false"] }
           content:
             application/json:
-              schema:
-                type: array
-                items: { type: string }
+              schema: { $ref: "#/components/schemas/NotebookVolumeFiles" }
         "409":
           description: The volume's files are not reachable (e.g. no running notebook for a k8s volume).
         "503":
@@ -2009,15 +1817,10 @@ paths:
     get:
       responses:
         "200":
-          description: Viewer plus its browser proxy URL.
+          description: The viewer.
           content:
             application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/Viewer"
-                  - type: object
-                    properties:
-                      url: { type: string }
+              schema: { $ref: "#/components/schemas/Viewer" }
   /api/projects/{project_id}/viewers/{id}/stop:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -2097,6 +1900,13 @@ components:
       properties:
         username: { type: string }
         password: { type: string, format: password }
+    CreateUserRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string }
+        password: { type: string, format: password }
+        system_admin: { type: boolean }
     User:
       type: object
       properties:
@@ -2117,6 +1927,13 @@ components:
         project_id: { type: string }
         user_id: { type: string }
         username: { type: string }
+        role: { $ref: "#/components/schemas/ProjectRole" }
+    UserMembership:
+      type: object
+      description: One project membership of a user.
+      properties:
+        project_id: { type: string }
+        user_id: { type: string }
         role: { $ref: "#/components/schemas/ProjectRole" }
     Project:
       type: object
@@ -2179,12 +1996,19 @@ components:
               type: array
               items: { type: string }
               description: k8s only — runtime.namespaces, the namespaces workloads may use. Forms default to the first.
-    StorageConfig:
+    StorageTestRequest:
       type: object
+      description: A candidate storage block to try. Never persisted.
       properties:
         url: { type: string }
         token: { type: string }
         credentialRef: { type: string }
+    StorageTestResult:
+      type: object
+      required: [ok, message]
+      properties:
+        ok: { type: boolean }
+        message: { type: string }
     StorageSettingsView:
       type: object
       required: [config, effective]
@@ -2265,7 +2089,7 @@ components:
         id: { type: string }
         label: { type: string }
         work_dir: { type: string }
-        status: { type: string }
+        status: { type: string, enum: [bound, released], description: "bound: attached to a notebook server. released: the server was deleted and its data is kept." }
         runtime_id: { type: string }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
@@ -2355,7 +2179,6 @@ components:
         created_by: { type: string }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
-        deleted_at: { type: string, format: date-time }
     CreateOrUpdateMlflowIntegrationRequest:
       type: object
       required: [name, tracking_uri, credential_ref]
@@ -2423,7 +2246,7 @@ components:
       properties:
         name: { type: string }
         on: { type: string, enum: [event, metric] }
-        event_type: { type: string }
+        event_type: { type: string, enum: [run.completed, service.status, notebook.running, notebook.stopped, notebook.failed] }
         when: { type: string }
         metric_key: { type: string }
         condition: { type: string }
@@ -2435,7 +2258,7 @@ components:
       properties:
         name: { type: string }
         on: { type: string, enum: [event, metric] }
-        event_type: { type: string }
+        event_type: { type: string, enum: [run.completed, service.status, notebook.running, notebook.stopped, notebook.failed] }
         when: { type: string }
         metric_key: { type: string }
         condition: { type: string }
@@ -2470,9 +2293,10 @@ components:
     Step:
       type: object
       properties:
+        project_id: { type: string }
         run_id: { type: string }
         step_name: { type: string }
-        status: { type: string }
+        status: { type: string, enum: [pending, running, done, failed, skipped, canceled] }
         started_at: { type: string, format: date-time }
         ended_at: { type: string, format: date-time }
         attempts: { type: integer }
@@ -2572,13 +2396,6 @@ components:
         last_activity_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
         closed_at: { type: string, format: date-time }
-    NotebookExecutionEdit:
-      type: object
-      required: [mode, code]
-      properties:
-        mode: { type: string, enum: [append, replace] }
-        code: { type: string }
-        cell_id: { type: string, description: "Required when mode is replace." }
     NotebookExecution:
       type: object
       description: >-
@@ -2617,7 +2434,7 @@ components:
             - runtime_unavailable
             - recovery_uncertain
         error_message: { type: string }
-        output_summary: { type: object, description: "Capped structured status summary, not the full notebook output." }
+        output_summary: { $ref: "#/components/schemas/NotebookOutputSummary" }
         approved_by: { type: string }
         approved_at: { type: string, format: date-time }
         denied_by: { type: string }
@@ -2626,6 +2443,25 @@ components:
         started_at: { type: string, format: date-time }
         finished_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    NotebookOutputSummary:
+      type: object
+      description: Capped structured status summary of an execution, not the full notebook output.
+      properties:
+        cells:
+          type: array
+          items: { $ref: "#/components/schemas/NotebookCellOutputStatus" }
+        truncated: { type: boolean }
+    NotebookCellOutputStatus:
+      type: object
+      properties:
+        cell_index: { type: integer }
+        cell_id: { type: string }
+        status: { type: string, enum: [ok, error, skipped] }
+        execution_count: { type: integer }
+        preview: { type: string, description: Truncated stdout or result preview. }
+        error_name: { type: string }
+        error_value: { type: string }
+        truncated: { type: boolean }
     Viewer:
       type: object
       properties:
@@ -2662,6 +2498,7 @@ components:
             type: object
             properties:
               name: { type: string }
+              type: { type: string, description: The viewer type the pipeline YAML declares for this output, if any. }
               files:
                 type: array
                 items:
@@ -2670,28 +2507,240 @@ components:
                     path: { type: string }
                     size: { type: integer, format: int64 }
                     modified_at: { type: string, format: date-time }
-    ModelService:
+    Capabilities:
       type: object
       properties:
-        apiVersion: { type: string }
-        kind: { type: string }
-        metadata:
+        authentication: { type: boolean }
+        login_routes: { type: boolean }
+        login_mode: { type: string, enum: ["", password, redirect] }
+        login_url: { type: string }
+        user_directory: { type: boolean }
+        user_management: { type: boolean }
+        project_member_management: { type: boolean }
+        federation:
+          type: boolean
+          description: The Home serves its federation directory (/api/system/federation/…).
+    BootstrapStatus:
+      type: object
+      required: [required]
+      properties:
+        required: { type: boolean }
+    RefreshRequest:
+      type: object
+      properties:
+        refresh_token: { type: string }
+    CreateProjectRequest:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, pattern: "^[a-z0-9-]+$" }
+        name: { type: string }
+        description: { type: string }
+        owner_member_id: { type: string }
+    AddProjectMemberRequest:
+      type: object
+      required: [role]
+      properties:
+        user_id: { type: string }
+        username: { type: string }
+        role: { $ref: "#/components/schemas/ProjectRole" }
+    UpdateProjectMemberRequest:
+      type: object
+      required: [role]
+      properties:
+        role: { $ref: "#/components/schemas/ProjectRole" }
+    MemberCandidate:
+      type: object
+      required: [username]
+      properties:
+        username: { type: string }
+    SubmitRunRequest:
+      type: object
+      required: [yaml]
+      properties:
+        yaml: { type: string }
+        params: { type: object, additionalProperties: true }
+        experiment: { type: string }
+        vars:
           type: object
           properties:
-            name: { type: string }
-        spec:
-          type: object
-          properties:
-            model:
-              type: object
-              properties:
-                from_artifact:
-                  type: object
-                  properties:
-                    pipeline: { type: string }
-                    step: { type: string }
-                    artifact: { type: string }
-                    run: { type: string }
-                from_upload:
-                  type: string
-                  description: The name of an upload in this project. Exactly one of from_artifact and from_upload.
+            scheduled_at: { type: string, format: date-time }
+            run_started_at: { type: string, format: date-time }
+            data_interval_end: { type: string, format: date-time }
+    RunCreated:
+      type: object
+      required: [run_id]
+      properties:
+        run_id: { type: string }
+    RunDetail:
+      type: object
+      required: [run, steps]
+      properties:
+        run: { $ref: "#/components/schemas/Run" }
+        steps:
+          type: array
+          items: { $ref: "#/components/schemas/Step" }
+    RunStatus:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [scheduled, running, success, failed, canceled] }
+    RerunRequest:
+      type: object
+      properties:
+        failed_only: { type: boolean, description: Rerun only the steps that did not succeed. }
+    StatsCapabilities:
+      type: object
+      required: [full_text_search, time_range, metric_key_filter, healthy, degraded, pending_bytes, logs_backend, metrics_backend]
+      properties:
+        full_text_search: { type: boolean }
+        time_range: { type: boolean }
+        metric_key_filter: { type: boolean }
+        healthy: { type: boolean }
+        degraded: { type: boolean }
+        pending_bytes: { type: integer, format: int64, minimum: 0 }
+        last_error: { type: string }
+        logs_backend: { type: string, description: "The backend serving logs: database, or the external backend's scheme." }
+        metrics_backend: { type: string, description: "The backend serving metrics: database, or the external backend's scheme." }
+    RunMetric:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        event_id: { type: string }
+        project_id: { type: string }
+        run_id: { type: string }
+        step_name: { type: string }
+        key: { type: string }
+        value: { type: number }
+        ts: { type: string, format: date-time }
+    SweepTrial:
+      type: object
+      properties:
+        params: { type: object, additionalProperties: true }
+    SweepRequest:
+      type: object
+      required: [yaml, experiment, runs]
+      properties:
+        yaml: { type: string }
+        experiment: { type: string }
+        runs:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/SweepTrial" }
+    SweepResponse:
+      type: object
+      required: [experiment, run_ids]
+      properties:
+        experiment: { type: string }
+        run_ids:
+          type: array
+          items: { type: string }
+    CreateScheduleRequest:
+      type: object
+      required: [name, yaml, type]
+      properties:
+        name: { type: string }
+        yaml: { type: string }
+        type: { type: string, enum: [immediate, once, cron] }
+        cron: { type: string }
+        run_at: { type: string, format: date-time }
+        params: { type: object, additionalProperties: true }
+        max_runs: { type: integer, minimum: 0 }
+    ScheduleCreated:
+      type: object
+      required: [schedule_id]
+      properties:
+        schedule_id: { type: string }
+    PatchScheduleRequest:
+      type: object
+      description: At least one field is required; an absent field is left unchanged.
+      properties:
+        enabled: { type: boolean }
+        max_runs: { type: integer, minimum: 0 }
+    BackfillRequest:
+      type: object
+      required: [from, to]
+      properties:
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+    BackfillResponse:
+      type: object
+      required: [run_ids]
+      properties:
+        run_ids:
+          type: array
+          items: { type: string }
+    SubmitPipelineTemplateRequest:
+      type: object
+      required: [yaml]
+      properties:
+        yaml: { type: string }
+        volume_id: { type: string }
+    RunPipelineTemplateRequest:
+      type: object
+      properties:
+        params: { type: object, additionalProperties: true }
+    PipelineTemplateRunStarted:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string, description: The started run's id. }
+    SweepPipelineTemplateRequest:
+      type: object
+      required: [experiment, runs]
+      properties:
+        experiment: { type: string }
+        runs:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/SweepTrial" }
+    DeployPipelineTemplateRequest:
+      type: object
+      required: [cron]
+      properties:
+        cron: { type: string }
+        enabled: { type: boolean }
+        max_runs: { type: integer, minimum: 0 }
+        params: { type: object, additionalProperties: true }
+    CreateNotebookRequest:
+      type: object
+      required: [yaml]
+      properties:
+        yaml: { type: string }
+        volume_id: { type: string }
+    NotebookVolumeFiles:
+      type: array
+      description: Workspace-relative file paths.
+      items: { type: string }
+    PutNotebookDocumentRequest:
+      type: object
+      required: [content]
+      properties:
+        content: { type: object, description: "Full .ipynb JSON document." }
+        base_hash:
+          type: string
+          description: >-
+            Content hash the caller last read. If set and the document already
+            exists with a different current hash, the write is rejected with
+            content_conflict instead of silently overwriting a concurrent edit.
+    CreateKernelSessionRequest:
+      type: object
+      required: [path]
+      properties:
+        path: { type: string, description: "Target .ipynb path the session is bound to." }
+        kernel_name: { type: string, description: "Defaults to python3." }
+    NotebookExecutionPolicy:
+      type: object
+      required: [mcp_policy]
+      properties:
+        mcp_policy: { type: string, enum: [disabled, approval_required, allowed] }
+    CreateServiceRequest:
+      type: object
+      required: [yaml]
+      properties:
+        yaml: { type: string }
+    OpenViewerRequest:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string }

@@ -1,11 +1,14 @@
 // runs feature API
 export type {
-  Run, RunDetail, Step, LogLine, CreateRunOptions,
+  Run, RunWithSteps, RunDetail, Step, LogLine, CreateRunOptions,
   ArtifactFile, ArtifactEntry, StepArtifacts, RunFilter,
   SweepRequest, SweepResponse, ExperimentSummary, RunMetric, RunMetrics, StatsCapabilities,
 } from './types'
 
-import type { Run, RunDetail, Step, LogLine, StepArtifacts, RunFilter, SweepRequest, SweepResponse, ExperimentSummary, RunMetric, RunMetrics, StatsCapabilities } from './types'
+import type {
+  Run, RunWithSteps, RunCreated, RunDetail, Step, LogLine, StepArtifacts, RunFilter, SubmitRunRequest, SweepPipelineTemplateRequest,
+  SweepRequest, SweepResponse, ExperimentSummary, RunMetric, RunMetrics, StatsCapabilities,
+} from './types'
 import { projectApi, type Paged } from '@/lib/api'
 
 function runListParams(filter?: RunFilter): URLSearchParams {
@@ -23,9 +26,9 @@ function runListParams(filter?: RunFilter): URLSearchParams {
   return params
 }
 
-export async function listRuns(projectId: string, filter?: RunFilter): Promise<Run[]> {
+export async function listRuns(projectId: string, filter?: RunFilter): Promise<RunWithSteps[]> {
   const qs = runListParams(filter).toString()
-  return projectApi(projectId).getList<Run>(`/runs${qs ? `?${qs}` : ''}`)
+  return projectApi(projectId).getList<RunWithSteps>(`/runs${qs ? `?${qs}` : ''}`)
 }
 
 /**
@@ -33,17 +36,19 @@ export async function listRuns(projectId: string, filter?: RunFilter): Promise<R
  * total row count matching the filter (ignoring limit/offset), read from the
  * `X-Total-Count` response header the server only sets when a limit was sent.
  */
-export async function listRunsPaged(projectId: string, filter: RunFilter): Promise<Paged<Run>> {
+export async function listRunsPaged(projectId: string, filter: RunFilter): Promise<Paged<RunWithSteps>> {
   const qs = runListParams(filter).toString()
-  return projectApi(projectId).getPaged<Run>(`/runs${qs ? `?${qs}` : ''}`)
+  return projectApi(projectId).getPaged<RunWithSteps>(`/runs${qs ? `?${qs}` : ''}`)
 }
 
-export async function createRun(projectId: string, yaml: string, params?: Record<string, unknown>): Promise<{ run_id: string }> {
-  return projectApi(projectId).post<{ run_id: string }>('/runs', { yaml, params })
+export async function createRun(projectId: string, yaml: string, params?: Record<string, unknown>): Promise<RunCreated> {
+  const body: SubmitRunRequest = { yaml, params }
+  return projectApi(projectId).post<RunCreated>('/runs', body)
 }
 
 export async function createSweep(projectId: string, req: SweepRequest): Promise<SweepResponse> {
-  const { templateId, ...body } = req
+  const { templateId, ...rest } = req
+  const body: SweepPipelineTemplateRequest = rest
   return projectApi(projectId).post<SweepResponse>(`/pipeline-templates/${encodeURIComponent(templateId)}/sweep`, body)
 }
 
@@ -66,8 +71,8 @@ export async function cancelRun(projectId: string, id: string): Promise<void> {
   return projectApi(projectId).post(`/runs/${encodeURIComponent(id)}/cancel`)
 }
 
-export async function rerunRun(projectId: string, id: string): Promise<{ run_id: string }> {
-  return projectApi(projectId).post<{ run_id: string }>(`/runs/${encodeURIComponent(id)}/rerun`)
+export async function rerunRun(projectId: string, id: string): Promise<RunCreated> {
+  return projectApi(projectId).post<RunCreated>(`/runs/${encodeURIComponent(id)}/rerun`)
 }
 
 export interface RunLogPageOptions {
@@ -134,8 +139,8 @@ export async function retryStep(
   projectId: string,
   runID: string,
   step: string,
-): Promise<{ run_id: string }> {
-  return projectApi(projectId).post<{ run_id: string }>(`/runs/${encodeURIComponent(runID)}/steps/${encodeURIComponent(step)}/retry`)
+): Promise<RunCreated> {
+  return projectApi(projectId).post<RunCreated>(`/runs/${encodeURIComponent(runID)}/steps/${encodeURIComponent(step)}/retry`)
 }
 
 export async function getRunMetrics(projectId: string, runID: string): Promise<RunMetrics> {

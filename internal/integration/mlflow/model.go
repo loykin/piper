@@ -60,19 +60,19 @@ const (
 // must enforce this (see repository.go's Repository.CreateIntegration /
 // UpdateIntegration doc comments).
 type MLflowIntegration struct {
-	ID                 string    `json:"id"                          db:"id"`
-	ProjectID          string    `json:"project_id"                  db:"project_id"`
-	Name               string    `json:"name"                        db:"name"`
-	TrackingURI        string    `json:"tracking_uri"                db:"tracking_uri"`
-	CredentialRef      string    `json:"credential_ref"              db:"credential_ref"`
-	Enabled            bool      `json:"enabled"                     db:"enabled"`
-	Default            bool      `json:"default"                     db:"is_default"`
-	ExportPipelines    bool      `json:"export_pipelines"            db:"export_pipelines"`
-	ExperimentTemplate string    `json:"experiment_template"         db:"experiment_template"`
-	ArtifactMode       string    `json:"artifact_mode"               db:"artifact_mode"`
-	CreatedBy          string    `json:"created_by,omitempty"        db:"created_by"`
-	CreatedAt          time.Time `json:"created_at"                  db:"created_at"`
-	UpdatedAt          time.Time `json:"updated_at"                  db:"updated_at"`
+	ID                 string    `db:"id"`
+	ProjectID          string    `db:"project_id"`
+	Name               string    `db:"name"`
+	TrackingURI        string    `db:"tracking_uri"`
+	CredentialRef      string    `db:"credential_ref"`
+	Enabled            bool      `db:"enabled"`
+	Default            bool      `db:"is_default"`
+	ExportPipelines    bool      `db:"export_pipelines"`
+	ExperimentTemplate string    `db:"experiment_template"`
+	ArtifactMode       string    `db:"artifact_mode"`
+	CreatedBy          string    `db:"created_by"`
+	CreatedAt          time.Time `db:"created_at"`
+	UpdatedAt          time.Time `db:"updated_at"`
 	// DeletedAt is set by DeleteIntegration instead of removing the row
 	// outright (design doc section 11.1: deleting an integration must
 	// preserve its experiment/run mapping history, and both mapping tables'
@@ -83,7 +83,7 @@ type MLflowIntegration struct {
 	// row, since mapping records need to resolve their owning integration's
 	// identity/name regardless of its deletion status; ListIntegrations and
 	// GetIntegrationByName exclude deleted rows.
-	DeletedAt *time.Time `json:"deleted_at,omitempty"        db:"deleted_at"`
+	DeletedAt *time.Time `db:"deleted_at"`
 }
 
 // IsDeleted reports whether this integration has been soft-deleted.
@@ -110,31 +110,31 @@ func (m *MLflowIntegration) Validate(policy SSRFPolicy) error {
 // (design doc section 6.1). Unique key: (IntegrationID, ProjectID,
 // PiperGroupKey).
 type MLflowExperimentLink struct {
-	IntegrationID      string    `json:"integration_id"        db:"integration_id"`
-	ProjectID          string    `json:"project_id"            db:"project_id"`
-	PiperGroupKey      string    `json:"piper_group_key"       db:"piper_group_key"`
-	MLflowExperimentID string    `json:"mlflow_experiment_id"  db:"mlflow_experiment_id"`
-	MLflowName         string    `json:"mlflow_name"           db:"mlflow_name"`
-	CreatedAt          time.Time `json:"created_at"            db:"created_at"`
-	UpdatedAt          time.Time `json:"updated_at"            db:"updated_at"`
+	IntegrationID      string    `db:"integration_id"`
+	ProjectID          string    `db:"project_id"`
+	PiperGroupKey      string    `db:"piper_group_key"`
+	MLflowExperimentID string    `db:"mlflow_experiment_id"`
+	MLflowName         string    `db:"mlflow_name"`
+	CreatedAt          time.Time `db:"created_at"`
+	UpdatedAt          time.Time `db:"updated_at"`
 }
 
 // MLflowRunLink maps a single Piper pipeline run or notebook execution to a
 // single MLflow run, scoped to one integration (design doc section 6.2).
 // Unique key: (IntegrationID, ProjectID, SourceType, SourceID).
 type MLflowRunLink struct {
-	IntegrationID      string     `json:"integration_id"        db:"integration_id"`
-	ProjectID          string     `json:"project_id"            db:"project_id"`
-	SourceType         string     `json:"source_type"           db:"source_type"`
-	SourceID           string     `json:"source_id"             db:"source_id"`
-	MLflowExperimentID string     `json:"mlflow_experiment_id"  db:"mlflow_experiment_id"`
-	MLflowRunID        string     `json:"mlflow_run_id"         db:"mlflow_run_id"`
-	MLflowRunURL       string     `json:"mlflow_run_url"        db:"mlflow_run_url"`
-	SyncStatus         string     `json:"sync_status"           db:"sync_status"`
-	LastSequence       int64      `json:"last_sequence"         db:"last_sequence"`
-	LastErrorCode      string     `json:"last_error_code,omitempty"    db:"last_error_code"`
-	LastErrorMessage   string     `json:"last_error_message,omitempty" db:"last_error_message"`
-	LastSyncedAt       *time.Time `json:"last_synced_at,omitempty"     db:"last_synced_at"`
-	CreatedAt          time.Time  `json:"created_at"            db:"created_at"`
-	UpdatedAt          time.Time  `json:"updated_at"            db:"updated_at"`
+	IntegrationID      string     `db:"integration_id"`
+	ProjectID          string     `db:"project_id"`
+	SourceType         string     `db:"source_type"`
+	SourceID           string     `db:"source_id"`
+	MLflowExperimentID string     `db:"mlflow_experiment_id"`
+	MLflowRunID        string     `db:"mlflow_run_id"`
+	MLflowRunURL       string     `db:"mlflow_run_url"`
+	SyncStatus         string     `db:"sync_status"`
+	LastSequence       int64      `db:"last_sequence"`
+	LastErrorCode      string     `db:"last_error_code"`
+	LastErrorMessage   string     `db:"last_error_message"`
+	LastSyncedAt       *time.Time `db:"last_synced_at"`
+	CreatedAt          time.Time  `db:"created_at"`
+	UpdatedAt          time.Time  `db:"updated_at"`
 }

@@ -37,17 +37,13 @@ func (h *Handler) RegisterProxyRoutes(rg *gin.RouterGroup) {
 	rg.Any("/viewers/:id/proxy/*path", h.proxyViewer)
 }
 
-type openRequest struct {
-	Type string `json:"type" binding:"required"`
-}
-
 func (h *Handler) openViewer(c *gin.Context) {
 	projectID := pid(c)
 	runID := c.Param("id")
 	stepName := c.Param("step")
 	artifact := strings.TrimPrefix(c.Param("artifact"), "/")
 
-	var req openRequest
+	var req OpenRequest
 	if !httpx.BindJSON(c, &req) {
 		return
 	}
@@ -65,18 +61,11 @@ func (h *Handler) openViewer(c *gin.Context) {
 		return
 	}
 
-	type response struct {
-		*Viewer
-		URL string `json:"url"`
-	}
 	status := http.StatusOK
 	if created {
 		status = http.StatusCreated
 	}
-	c.JSON(status, response{
-		Viewer: v,
-		URL:    v.ProxyURL(projectID),
-	})
+	c.JSON(status, NewResponse(projectID, v))
 }
 
 func (h *Handler) listViewers(c *gin.Context) {
@@ -85,7 +74,11 @@ func (h *Handler) listViewers(c *gin.Context) {
 		httpx.InternalError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, viewers)
+	out := make([]Response, 0, len(viewers))
+	for _, v := range viewers {
+		out = append(out, NewResponse(pid(c), v))
+	}
+	c.JSON(http.StatusOK, out)
 }
 
 func (h *Handler) getViewer(c *gin.Context) {
@@ -93,11 +86,7 @@ func (h *Handler) getViewer(c *gin.Context) {
 	if httpx.LookupFailed(c, err, v != nil, "viewer not found") {
 		return
 	}
-	type response struct {
-		*Viewer
-		URL string `json:"url"`
-	}
-	c.JSON(http.StatusOK, response{Viewer: v, URL: v.ProxyURL(pid(c))})
+	c.JSON(http.StatusOK, NewResponse(pid(c), v))
 }
 
 func (h *Handler) stopViewer(c *gin.Context) {

@@ -58,21 +58,21 @@ const (
 // IntegrationOutboxEvent). PayloadJSON is a bounded snapshot the consuming
 // Handler decodes according to EventType — this package never inspects it.
 type Event struct {
-	ID             string     `json:"id"                          db:"id"`
-	IntegrationID  string     `json:"integration_id"               db:"integration_id"`
-	ProjectID      string     `json:"project_id"                   db:"project_id"`
-	AggregateType  string     `json:"aggregate_type"               db:"aggregate_type"`
-	AggregateID    string     `json:"aggregate_id"                 db:"aggregate_id"`
-	Sequence       int64      `json:"sequence"                     db:"sequence"`
-	EventType      string     `json:"event_type"                   db:"event_type"`
-	PayloadJSON    []byte     `json:"payload_json"                 db:"payload_json"`
-	Status         string     `json:"status"                       db:"status"`
-	Attempts       int        `json:"attempts"                     db:"attempts"`
-	NextAttemptAt  time.Time  `json:"next_attempt_at"              db:"next_attempt_at"`
-	LeaseOwner     string     `json:"lease_owner,omitempty"        db:"lease_owner"`
-	LeaseExpiresAt *time.Time `json:"lease_expires_at,omitempty"   db:"lease_expires_at"`
-	LastErrorCode  string     `json:"last_error_code,omitempty"    db:"last_error_code"`
-	LastError      string     `json:"last_error,omitempty"         db:"last_error"`
-	CreatedAt      time.Time  `json:"created_at"                   db:"created_at"`
-	DeliveredAt    *time.Time `json:"delivered_at,omitempty"       db:"delivered_at"`
+	ID             string     `db:"id"`
+	IntegrationID  string     `db:"integration_id"`
+	ProjectID      string     `db:"project_id"`
+	AggregateType  string     `db:"aggregate_type"`
+	AggregateID    string     `db:"aggregate_id"`
+	Sequence       int64      `db:"sequence"`
+	EventType      string     `db:"event_type"`
+	PayloadJSON    []byte     `db:"payload_json"`
+	Status         string     `db:"status"`
+	Attempts       int        `db:"attempts"`
+	NextAttemptAt  time.Time  `db:"next_attempt_at"`
+	LeaseOwner     string     `db:"lease_owner"`
+	LeaseExpiresAt *time.Time `db:"lease_expires_at"`
+	LastErrorCode  string     `db:"last_error_code"`
+	LastError      string     `db:"last_error"`
+	CreatedAt      time.Time  `db:"created_at"`
+	DeliveredAt    *time.Time `db:"delivered_at"`
 }

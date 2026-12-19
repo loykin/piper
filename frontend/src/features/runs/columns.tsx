@@ -1,6 +1,6 @@
 import type { DataGridColumnDef } from '@loykin/gridkit'
 import StatusBadge from '@/shared/components/StatusBadge'
-import type { Run, Step } from './api'
+import type { RunWithSteps, Step } from './api'
 import type { ExperimentSummary } from './types'
 import { statusTone, toneFill, toneText } from '@/shared/status'
 import { fmtDate, fmtTime } from '@/lib/format'
@@ -31,7 +31,7 @@ function StepDots({ steps }: { steps: Step[] }) {
 
 // ── Run columns (no state dependency) ────────────────────────────────────────
 
-export const runColumns: DataGridColumnDef<Run>[] = [
+export const runColumns: DataGridColumnDef<RunWithSteps>[] = [
   {
     accessorKey: 'started_at',
     header: 'Started',

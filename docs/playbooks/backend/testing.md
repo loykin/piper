@@ -25,7 +25,20 @@
 - `go test ./...` and the in-process `go test -tags=e2e ./...` suites
   (`internal/execplane`, `internal/controlplane`, `internal/app`), including the contract tests that must stay green:
   `list_contract_test.go`, `missing_resource_contract_test.go`,
-  `internal_error_contract_test.go`, `openapi_routes_test.go`.
+  `internal_error_contract_test.go`, `openapi_routes_test.go`,
+  `openapi_schemas_test.go`.
+- `openapi_schemas_test.go` (`internal/execplane`) holds `openAPISchemaTypes`,
+  the table from every `components.schemas` entry to the Go type its handler
+  serializes or decodes. `TestOpenAPISchemasMatchGoTypes` compares each
+  schema with the type's JSON encoding both ways (keys, JSON kinds, nested
+  `$ref`s to their mapped type) and fails on an unmapped schema;
+  `TestOpenAPIResponsesCarryNoSecrets` fails on a secret-named string field
+  in any response type; `TestOpenAPIBodiesAreComponentSchemas` fails on a
+  JSON body declared inline in `paths`;
+  `TestOpenAPISchemaTypesAreNotPersistenceModels` fails when a mapped type
+  reaches a field with a `db` tag, and `TestPersistenceModelsHaveNoJSONTags`
+  when a struct under `internal/` has both a `db` and a `json` tag. A new
+  body adds a schema and a row naming the handler's type.
 - `binary_e2e` (`test/e2e`, against the built binary), `example_e2e`
   (`examples/`), `k8s_e2e` (kind cluster), and the docker/process driver
   e2e tests for notebooks and serving. See `.github/workflows/ci.yml` for

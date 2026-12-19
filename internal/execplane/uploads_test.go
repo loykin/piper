@@ -75,7 +75,7 @@ func TestUploadsLifecycle(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create status = %d: %s", rec.Code, rec.Body.String())
 	}
-	var created upload.Upload
+	var created upload.Response
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestUploadsLifecycle(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("get status = %d: %s", rec.Code, rec.Body.String())
 	}
-	var detail UploadDetail
+	var detail upload.DetailResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestUploadsLifecycle(t *testing.T) {
 	}
 
 	rec = serve(router, httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/uploads?limit=10", nil))
-	var list []upload.Upload
+	var list []upload.Response
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || rec.Code != http.StatusOK || len(list) != 1 || rec.Header().Get("X-Total-Count") != "1" {
 		t.Fatalf("list = %d %s (total %q)", rec.Code, rec.Body.String(), rec.Header().Get("X-Total-Count"))
 	}

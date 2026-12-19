@@ -47,7 +47,7 @@ func (h *Handler) list(c *gin.Context) {
 		}
 		httpx.SetTotalCountHeader(c, limit, total)
 	}
-	c.JSON(http.StatusOK, items)
+	c.JSON(http.StatusOK, NewResponses(items))
 }
 
 func (h *Handler) get(c *gin.Context) {
@@ -61,7 +61,7 @@ func (h *Handler) get(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "credential not found"})
 		return
 	}
-	c.JSON(http.StatusOK, item)
+	c.JSON(http.StatusOK, NewResponse(item))
 }
 
 func (h *Handler) create(c *gin.Context) {
@@ -75,7 +75,7 @@ func (h *Handler) create(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, item)
+	c.JSON(http.StatusCreated, NewResponse(item))
 }
 
 func (h *Handler) rotate(c *gin.Context) {
@@ -107,7 +107,7 @@ func (h *Handler) patch(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, item)
+	c.JSON(http.StatusOK, NewResponse(item))
 }
 
 func (h *Handler) test(c *gin.Context) {

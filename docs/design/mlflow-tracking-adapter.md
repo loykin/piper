@@ -445,7 +445,7 @@ Encoding rules:
 - No nested flattening by default, because it can collide with user keys.
 - Values over the length limit are not silently truncated; a hash and a
   sanitized preview are left as tags and an integration warning is recorded.
-- Secret redaction applies a policy equal to or stronger than `Run.Redact()`.
+- Secret redaction applies a policy equal to or stronger than the run response's (`run.NewRunResponse`).
 
 Recommended tags:
 

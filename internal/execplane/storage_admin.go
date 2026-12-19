@@ -51,6 +51,15 @@ type EffectiveStoreView struct {
 	URL string `json:"url"`
 }
 
+// StorageTestRequest is the body of POST /storage/settings/test: a
+// candidate storage: block to try. It is a request type of its own, not
+// StorageConfig, so the server's configuration struct never doubles as a
+// wire type.
+type StorageTestRequest struct {
+	URL           string `json:"url"`
+	Token         string `json:"token"`
+	CredentialRef string `json:"credentialRef"`
+}
 
 // StorageTestResult reports whether a candidate storage configuration is
 // actually reachable, without persisting it or restarting the server.
@@ -89,7 +98,7 @@ func (p *App) StorageSettings() (StorageSettingsView, error) {
 // client (e.g. an S3 client pointed at an unreachable endpoint) only fails
 // on first real use, which is exactly what this forces to happen now,
 // bounded, instead of on some later unbounded request.
-func (p *App) TestStorageSettings(ctx context.Context, cfg StorageConfig) StorageTestResult {
+func (p *App) TestStorageSettings(ctx context.Context, cfg StorageTestRequest) StorageTestResult {
 	rawURL := strings.TrimSpace(cfg.URL)
 	if rawURL == "" {
 		outputDir := p.cfg.OutputDir

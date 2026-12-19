@@ -941,16 +941,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": {
-                        yaml: string;
-                        params?: {
-                            [key: string]: unknown;
-                        };
-                        experiment?: string;
-                        vars?: {
-                            [key: string]: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["SubmitRunRequest"];
                 };
             };
             responses: {
@@ -960,9 +951,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            run_id?: string;
-                        };
+                        "application/json": components["schemas"]["RunCreated"];
                     };
                 };
                 /** @description Invalid pipeline. A step with source: local and a path needs a template snapshot: run it from a pipeline template version. */
@@ -1007,10 +996,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            run?: components["schemas"]["Run"];
-                            steps?: components["schemas"]["Step"][];
-                        };
+                        "application/json": components["schemas"]["RunDetail"];
                     };
                 };
             };
@@ -1046,12 +1032,14 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Run canceled. */
+                /** @description The run's status after the request (canceled, or the final status it already had). */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["RunStatus"];
+                    };
                 };
             };
         };
@@ -1082,7 +1070,11 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["RerunRequest"];
+                };
+            };
             responses: {
                 /** @description Replacement run created. */
                 201: {
@@ -1090,9 +1082,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            run_id: string;
-                        };
+                        "application/json": components["schemas"]["RunCreated"];
                     };
                 };
                 /** @description The run's template version no longer exists (template version <id> no longer exists). */
@@ -1140,9 +1130,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            run_id: string;
-                        };
+                        "application/json": components["schemas"]["RunCreated"];
                     };
                 };
             };
@@ -1317,16 +1305,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            full_text_search: boolean;
-                            time_range: boolean;
-                            metric_key_filter: boolean;
-                            healthy: boolean;
-                            degraded: boolean;
-                            /** Format: int64 */
-                            pending_bytes: number;
-                            last_error?: string;
-                        };
+                        "application/json": components["schemas"]["StatsCapabilities"];
                     };
                 };
             };
@@ -1376,7 +1355,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": Record<string, never>[];
+                        "application/json": components["schemas"]["RunMetric"][];
                     };
                 };
             };
@@ -1438,19 +1417,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": {
-                        name: string;
-                        yaml: string;
-                        /** @enum {string} */
-                        type: "immediate" | "once" | "cron";
-                        cron?: string;
-                        /** Format: date-time */
-                        run_at?: string;
-                        params?: {
-                            [key: string]: unknown;
-                        };
-                        max_runs?: number;
-                    };
+                    "application/json": components["schemas"]["CreateScheduleRequest"];
                 };
             };
             responses: {
@@ -1460,9 +1427,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            schedule_id: string;
-                        };
+                        "application/json": components["schemas"]["ScheduleCreated"];
                     };
                 };
                 /** @description Invalid schedule. A pipeline with a source: local step must be deployed from a pipeline template version. */
@@ -1549,18 +1514,18 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": {
-                        enabled: boolean;
-                    };
+                    "application/json": components["schemas"]["PatchScheduleRequest"];
                 };
             };
             responses: {
-                /** @description Enabled flag updated. */
+                /** @description Updated schedule. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Schedule"];
+                    };
                 };
             };
         };
@@ -1589,12 +1554,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": {
-                        /** Format: date-time */
-                        from: string;
-                        /** Format: date-time */
-                        to: string;
-                    };
+                    "application/json": components["schemas"]["BackfillRequest"];
                 };
             };
             responses: {
@@ -1604,9 +1564,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            run_ids: string[];
-                        };
+                        "application/json": components["schemas"]["BackfillResponse"];
                     };
                 };
             };
@@ -1666,10 +1624,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": {
-                        yaml: string;
-                        volume_id?: string;
-                    };
+                    "application/json": components["schemas"]["SubmitPipelineTemplateRequest"];
                 };
             };
             responses: {
@@ -1807,10 +1762,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": {
-                        yaml: string;
-                        volume_id?: string;
-                    };
+                    "application/json": components["schemas"]["CreateNotebookRequest"];
                 };
             };
             responses: {
@@ -2066,12 +2018,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": {
-                        /** @description Full .ipynb JSON document. */
-                        content: Record<string, never>;
-                        /** @description Content hash the caller last read. If set and the document already exists with a different current hash, the write is rejected with content_conflict instead of silently overwriting a concurrent edit. */
-                        base_hash?: string;
-                    };
+                    "application/json": components["schemas"]["PutNotebookDocumentRequest"];
                 };
             };
             responses: {
@@ -2137,12 +2084,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": {
-                        /** @description Target .ipynb path the session is bound to. */
-                        path: string;
-                        /** @description Defaults to python3. */
-                        kernel_name?: string;
-                    };
+                    "application/json": components["schemas"]["CreateKernelSessionRequest"];
                 };
             };
             responses: {
@@ -2538,10 +2480,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            /** @enum {string} */
-                            mcp_policy?: "disabled" | "approval_required" | "allowed";
-                        };
+                        "application/json": components["schemas"]["NotebookExecutionPolicy"];
                     };
                 };
             };
@@ -2557,10 +2496,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": {
-                        /** @enum {string} */
-                        mcp_policy: "disabled" | "approval_required" | "allowed";
-                    };
+                    "application/json": components["schemas"]["NotebookExecutionPolicy"];
                 };
             };
             responses: {
@@ -2629,9 +2565,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": {
-                        yaml: string;
-                    };
+                    "application/json": components["schemas"]["CreateServiceRequest"];
                 };
             };
             responses: {
@@ -2792,9 +2726,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": {
-                        type: string;
-                    };
+                    "application/json": components["schemas"]["OpenViewerRequest"];
                 };
             };
             responses: {
@@ -2846,17 +2778,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            authentication?: boolean;
-                            login_routes?: boolean;
-                            login_mode?: string;
-                            login_url?: string;
-                            user_directory?: boolean;
-                            user_management?: boolean;
-                            project_member_management?: boolean;
-                            /** @description The Home serves its federation directory (/api/system/federation/…). */
-                            federation?: boolean;
-                        };
+                        "application/json": components["schemas"]["Capabilities"];
                     };
                 };
             };
@@ -2891,9 +2813,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            required: boolean;
-                        };
+                        "application/json": components["schemas"]["BootstrapStatus"];
                     };
                 };
             };
@@ -3019,9 +2939,7 @@ export interface paths {
             };
             requestBody?: {
                 content: {
-                    "application/json": {
-                        refresh_token?: string;
-                    };
+                    "application/json": components["schemas"]["RefreshRequest"];
                 };
             };
             responses: {
@@ -3162,9 +3080,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["Credentials"] & {
-                        system_admin?: boolean;
-                    };
+                    "application/json": components["schemas"]["CreateUserRequest"];
                 };
             };
             responses: {
@@ -3246,7 +3162,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ProjectMember"][];
+                        "application/json": components["schemas"]["UserMembership"][];
                     };
                 };
             };
@@ -3324,7 +3240,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Configured and effective artifact storage. */
+                /** @description Configured and effective artifact storage, without secrets. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -3368,7 +3284,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["StorageConfig"];
+                    "application/json": components["schemas"]["StorageTestRequest"];
                 };
             };
             responses: {
@@ -3378,10 +3294,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            ok?: boolean;
-                            message?: string;
-                        };
+                        "application/json": components["schemas"]["StorageTestResult"];
                     };
                 };
             };
@@ -3768,12 +3681,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": {
-                        id: string;
-                        name: string;
-                        description?: string;
-                        owner_member_id?: string;
-                    };
+                    "application/json": components["schemas"]["CreateProjectRequest"];
                 };
             };
             responses: {
@@ -3910,11 +3818,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": {
-                        user_id?: string;
-                        username?: string;
-                        role: components["schemas"]["ProjectRole"];
-                    };
+                    "application/json": components["schemas"]["AddProjectMemberRequest"];
                 };
             };
             responses: {
@@ -3962,9 +3866,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            username?: string;
-                        }[];
+                        "application/json": components["schemas"]["MemberCandidate"][];
                     };
                 };
             };
@@ -4027,9 +3929,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": {
-                        role: components["schemas"]["ProjectRole"];
-                    };
+                    "application/json": components["schemas"]["UpdateProjectMemberRequest"];
                 };
             };
             responses: {
@@ -4098,15 +3998,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": {
-                        yaml: string;
-                        experiment: string;
-                        runs: {
-                            params?: {
-                                [key: string]: unknown;
-                            };
-                        }[];
-                    };
+                    "application/json": components["schemas"]["SweepRequest"];
                 };
             };
             responses: {
@@ -4116,10 +4008,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            experiment?: string;
-                            run_ids?: string[];
-                        };
+                        "application/json": components["schemas"]["SweepResponse"];
                     };
                 };
             };
@@ -4276,11 +4165,7 @@ export interface paths {
             };
             requestBody?: {
                 content: {
-                    "application/json": {
-                        params?: {
-                            [key: string]: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["RunPipelineTemplateRequest"];
                 };
             };
             responses: {
@@ -4290,9 +4175,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            id: string;
-                        };
+                        "application/json": components["schemas"]["PipelineTemplateRunStarted"];
                     };
                 };
             };
@@ -4327,14 +4210,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": {
-                        experiment: string;
-                        runs: {
-                            params?: {
-                                [key: string]: unknown;
-                            };
-                        }[];
-                    };
+                    "application/json": components["schemas"]["SweepPipelineTemplateRequest"];
                 };
             };
             responses: {
@@ -4344,10 +4220,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            experiment?: string;
-                            run_ids?: string[];
-                        };
+                        "application/json": components["schemas"]["SweepResponse"];
                     };
                 };
             };
@@ -4382,14 +4255,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": {
-                        cron: string;
-                        enabled?: boolean;
-                        max_runs?: number;
-                        params?: {
-                            [key: string]: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["DeployPipelineTemplateRequest"];
                 };
             };
             responses: {
@@ -4574,7 +4440,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": string[];
+                        "application/json": components["schemas"]["NotebookVolumeFiles"];
                     };
                 };
                 /** @description The volume's files are not reachable (e.g. no running notebook for a k8s volume). */
@@ -4931,15 +4797,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Viewer plus its browser proxy URL. */
+                /** @description The viewer. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["Viewer"] & {
-                            url?: string;
-                        };
+                        "application/json": components["schemas"]["Viewer"];
                     };
                 };
             };
@@ -5000,6 +4864,12 @@ export interface components {
             /** Format: password */
             password: string;
         };
+        CreateUserRequest: {
+            username: string;
+            /** Format: password */
+            password: string;
+            system_admin?: boolean;
+        };
         User: {
             id?: string;
             username?: string;
@@ -5015,6 +4885,12 @@ export interface components {
             project_id?: string;
             user_id?: string;
             username?: string;
+            role?: components["schemas"]["ProjectRole"];
+        };
+        /** @description One project membership of a user. */
+        UserMembership: {
+            project_id?: string;
+            user_id?: string;
             role?: components["schemas"]["ProjectRole"];
         };
         Project: {
@@ -5076,10 +4952,15 @@ export interface components {
                 namespaces?: string[];
             };
         };
-        StorageConfig: {
+        /** @description A candidate storage block to try. Never persisted. */
+        StorageTestRequest: {
             url?: string;
             token?: string;
             credentialRef?: string;
+        };
+        StorageTestResult: {
+            ok: boolean;
+            message: string;
         };
         StorageSettingsView: {
             /** @description The Member's storage block without its secrets. */
@@ -5151,7 +5032,11 @@ export interface components {
             id?: string;
             label?: string;
             work_dir?: string;
-            status?: string;
+            /**
+             * @description bound: attached to a notebook server. released: the server was deleted and its data is kept.
+             * @enum {string}
+             */
+            status?: "bound" | "released";
             runtime_id?: string;
             /** Format: date-time */
             created_at?: string;
@@ -5248,8 +5133,6 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
-            /** Format: date-time */
-            deleted_at?: string;
         };
         CreateOrUpdateMlflowIntegrationRequest: {
             name: string;
@@ -5340,7 +5223,8 @@ export interface components {
             name: string;
             /** @enum {string} */
             on: "event" | "metric";
-            event_type?: string;
+            /** @enum {string} */
+            event_type?: "run.completed" | "service.status" | "notebook.running" | "notebook.stopped" | "notebook.failed";
             when?: string;
             metric_key?: string;
             condition?: string;
@@ -5353,7 +5237,8 @@ export interface components {
             name?: string;
             /** @enum {string} */
             on?: "event" | "metric";
-            event_type?: string;
+            /** @enum {string} */
+            event_type?: "run.completed" | "service.status" | "notebook.running" | "notebook.stopped" | "notebook.failed";
             when?: string;
             metric_key?: string;
             condition?: string;
@@ -5387,9 +5272,11 @@ export interface components {
             steps?: components["schemas"]["Step"][];
         };
         Step: {
+            project_id?: string;
             run_id?: string;
             step_name?: string;
-            status?: string;
+            /** @enum {string} */
+            status?: "pending" | "running" | "done" | "failed" | "skipped" | "canceled";
             /** Format: date-time */
             started_at?: string;
             /** Format: date-time */
@@ -5511,13 +5398,6 @@ export interface components {
             /** Format: date-time */
             closed_at?: string;
         };
-        NotebookExecutionEdit: {
-            /** @enum {string} */
-            mode: "append" | "replace";
-            code: string;
-            /** @description Required when mode is replace. */
-            cell_id?: string;
-        };
         /** @description See docs/design/jupyter-mcp-execution.md §5.2 for the full status state machine and §11.3 for the stable error_code values. */
         NotebookExecution: {
             id?: string;
@@ -5542,8 +5422,7 @@ export interface components {
             /** @enum {string} */
             error_code?: "notebook_not_running" | "kernel_unavailable" | "kernel_died" | "execution_timeout" | "execution_cancelled" | "content_conflict" | "path_invalid" | "output_too_large" | "approval_required" | "approval_denied" | "runtime_unavailable" | "recovery_uncertain";
             error_message?: string;
-            /** @description Capped structured status summary, not the full notebook output. */
-            output_summary?: Record<string, never>;
+            output_summary?: components["schemas"]["NotebookOutputSummary"];
             approved_by?: string;
             /** Format: date-time */
             approved_at?: string;
@@ -5558,6 +5437,23 @@ export interface components {
             finished_at?: string;
             /** Format: date-time */
             updated_at?: string;
+        };
+        /** @description Capped structured status summary of an execution, not the full notebook output. */
+        NotebookOutputSummary: {
+            cells?: components["schemas"]["NotebookCellOutputStatus"][];
+            truncated?: boolean;
+        };
+        NotebookCellOutputStatus: {
+            cell_index?: number;
+            cell_id?: string;
+            /** @enum {string} */
+            status?: "ok" | "error" | "skipped";
+            execution_count?: number;
+            /** @description Truncated stdout or result preview. */
+            preview?: string;
+            error_name?: string;
+            error_value?: string;
+            truncated?: boolean;
         };
         Viewer: {
             id?: string;
@@ -5594,6 +5490,8 @@ export interface components {
             step?: string;
             artifacts?: {
                 name?: string;
+                /** @description The viewer type the pipeline YAML declares for this output */
+                type?: string;
                 files?: {
                     path?: string;
                     /** Format: int64 */
@@ -5603,24 +5501,193 @@ export interface components {
                 }[];
             }[];
         };
-        ModelService: {
-            apiVersion?: string;
-            kind?: string;
-            metadata?: {
-                name?: string;
+        Capabilities: {
+            authentication?: boolean;
+            login_routes?: boolean;
+            /** @enum {string} */
+            login_mode?: "" | "password" | "redirect";
+            login_url?: string;
+            user_directory?: boolean;
+            user_management?: boolean;
+            project_member_management?: boolean;
+            /** @description The Home serves its federation directory (/api/system/federation/…). */
+            federation?: boolean;
+        };
+        BootstrapStatus: {
+            required: boolean;
+        };
+        RefreshRequest: {
+            refresh_token?: string;
+        };
+        CreateProjectRequest: {
+            id: string;
+            name: string;
+            description?: string;
+            owner_member_id?: string;
+        };
+        AddProjectMemberRequest: {
+            user_id?: string;
+            username?: string;
+            role: components["schemas"]["ProjectRole"];
+        };
+        UpdateProjectMemberRequest: {
+            role: components["schemas"]["ProjectRole"];
+        };
+        MemberCandidate: {
+            username: string;
+        };
+        SubmitRunRequest: {
+            yaml: string;
+            params?: {
+                [key: string]: unknown;
             };
-            spec?: {
-                model?: {
-                    from_artifact?: {
-                        pipeline?: string;
-                        step?: string;
-                        artifact?: string;
-                        run?: string;
-                    };
-                    /** @description The name of an upload in this project. Exactly one of from_artifact and from_upload. */
-                    from_upload?: string;
-                };
+            experiment?: string;
+            vars?: {
+                /** Format: date-time */
+                scheduled_at?: string;
+                /** Format: date-time */
+                run_started_at?: string;
+                /** Format: date-time */
+                data_interval_end?: string;
             };
+        };
+        RunCreated: {
+            run_id: string;
+        };
+        RunDetail: {
+            run: components["schemas"]["Run"];
+            steps: components["schemas"]["Step"][];
+        };
+        RunStatus: {
+            /** @enum {string} */
+            status: "scheduled" | "running" | "success" | "failed" | "canceled";
+        };
+        RerunRequest: {
+            /** @description Rerun only the steps that did not succeed. */
+            failed_only?: boolean;
+        };
+        StatsCapabilities: {
+            full_text_search: boolean;
+            time_range: boolean;
+            metric_key_filter: boolean;
+            healthy: boolean;
+            degraded: boolean;
+            /** Format: int64 */
+            pending_bytes: number;
+            last_error?: string;
+            /** @description The backend serving logs: database, or the external backend's scheme. */
+            logs_backend: string;
+            /** @description The backend serving metrics: database, or the external backend's scheme. */
+            metrics_backend: string;
+        };
+        RunMetric: {
+            /** Format: int64 */
+            id?: number;
+            event_id?: string;
+            project_id?: string;
+            run_id?: string;
+            step_name?: string;
+            key?: string;
+            value?: number;
+            /** Format: date-time */
+            ts?: string;
+        };
+        SweepTrial: {
+            params?: {
+                [key: string]: unknown;
+            };
+        };
+        SweepRequest: {
+            yaml: string;
+            experiment: string;
+            runs: components["schemas"]["SweepTrial"][];
+        };
+        SweepResponse: {
+            experiment: string;
+            run_ids: string[];
+        };
+        CreateScheduleRequest: {
+            name: string;
+            yaml: string;
+            /** @enum {string} */
+            type: "immediate" | "once" | "cron";
+            cron?: string;
+            /** Format: date-time */
+            run_at?: string;
+            params?: {
+                [key: string]: unknown;
+            };
+            max_runs?: number;
+        };
+        ScheduleCreated: {
+            schedule_id: string;
+        };
+        /** @description At least one field is required; an absent field is left unchanged. */
+        PatchScheduleRequest: {
+            enabled?: boolean;
+            max_runs?: number;
+        };
+        BackfillRequest: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+        };
+        BackfillResponse: {
+            run_ids: string[];
+        };
+        SubmitPipelineTemplateRequest: {
+            yaml: string;
+            volume_id?: string;
+        };
+        RunPipelineTemplateRequest: {
+            params?: {
+                [key: string]: unknown;
+            };
+        };
+        PipelineTemplateRunStarted: {
+            /** @description The started run's id. */
+            id: string;
+        };
+        SweepPipelineTemplateRequest: {
+            experiment: string;
+            runs: components["schemas"]["SweepTrial"][];
+        };
+        DeployPipelineTemplateRequest: {
+            cron: string;
+            enabled?: boolean;
+            max_runs?: number;
+            params?: {
+                [key: string]: unknown;
+            };
+        };
+        CreateNotebookRequest: {
+            yaml: string;
+            volume_id?: string;
+        };
+        /** @description Workspace-relative file paths. */
+        NotebookVolumeFiles: string[];
+        PutNotebookDocumentRequest: {
+            /** @description Full .ipynb JSON document. */
+            content: Record<string, never>;
+            /** @description Content hash the caller last read. If set and the document already exists with a different current hash, the write is rejected with content_conflict instead of silently overwriting a concurrent edit. */
+            base_hash?: string;
+        };
+        CreateKernelSessionRequest: {
+            /** @description Target .ipynb path the session is bound to. */
+            path: string;
+            /** @description Defaults to python3. */
+            kernel_name?: string;
+        };
+        NotebookExecutionPolicy: {
+            /** @enum {string} */
+            mcp_policy: "disabled" | "approval_required" | "allowed";
+        };
+        CreateServiceRequest: {
+            yaml: string;
+        };
+        OpenViewerRequest: {
+            type: string;
         };
     };
     responses: never;

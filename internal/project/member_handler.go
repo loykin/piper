@@ -37,17 +37,6 @@ func (h *MemberHandler) RegisterRoutes(rg *gin.RouterGroup) {
 	admin.DELETE("/members/:user_id", h.remove)
 }
 
-type memberView struct {
-	ProjectID string `json:"project_id"`
-	UserID    string `json:"user_id"`
-	Username  string `json:"username,omitempty"`
-	Role      string `json:"role"`
-}
-
-type memberCandidateView struct {
-	Username string `json:"username"`
-}
-
 func (h *MemberHandler) candidates(c *gin.Context) {
 	if h.users == nil {
 		c.JSON(http.StatusNotImplemented, gin.H{"error": "user directory is unavailable"})
@@ -68,7 +57,7 @@ func (h *MemberHandler) candidates(c *gin.Context) {
 	for _, member := range members {
 		existing[member.UserID] = struct{}{}
 	}
-	out := make([]memberCandidateView, 0, len(users))
+	out := make([]MemberCandidate, 0, len(users))
 	for _, user := range users {
 		if user == nil || user.Disabled || user.SystemAdmin || user.Username == "" {
 			continue
@@ -76,7 +65,7 @@ func (h *MemberHandler) candidates(c *gin.Context) {
 		if _, found := existing[user.ID]; found {
 			continue
 		}
-		out = append(out, memberCandidateView{Username: user.Username})
+		out = append(out, MemberCandidate{Username: user.Username})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Username < out[j].Username })
 	c.JSON(http.StatusOK, out)
@@ -98,7 +87,7 @@ func (h *MemberHandler) list(c *gin.Context) {
 		}
 		httpx.SetTotalCountHeader(c, limit, total)
 	}
-	out := make([]memberView, len(members))
+	out := make([]MemberView, len(members))
 	for i, member := range members {
 		out[i] = h.memberView(c, member)
 	}
@@ -107,11 +96,7 @@ func (h *MemberHandler) list(c *gin.Context) {
 
 func (h *MemberHandler) add(c *gin.Context) {
 	projectContext, _ := FromContext(c.Request.Context())
-	var req struct {
-		UserID   string `json:"user_id"`
-		Username string `json:"username"`
-		Role     string `json:"role"`
-	}
+	var req AddMemberRequest
 	if !httpx.BindJSON(c, &req) {
 		return
 	}
@@ -146,9 +131,7 @@ func (h *MemberHandler) add(c *gin.Context) {
 func (h *MemberHandler) update(c *gin.Context) {
 	projectContext, _ := FromContext(c.Request.Context())
 	userID := c.Param("user_id")
-	var req struct {
-		Role string `json:"role"`
-	}
+	var req UpdateMemberRequest
 	if !httpx.BindJSON(c, &req) {
 		return
 	}
@@ -164,8 +147,8 @@ func (h *MemberHandler) update(c *gin.Context) {
 	c.JSON(http.StatusOK, h.memberView(c, member))
 }
 
-func (h *MemberHandler) memberView(c *gin.Context, member *security.ProjectMember) memberView {
-	view := memberView{ProjectID: member.ProjectID, UserID: member.UserID, Role: member.Role}
+func (h *MemberHandler) memberView(c *gin.Context, member *security.ProjectMember) MemberView {
+	view := MemberView{ProjectID: member.ProjectID, UserID: member.UserID, Role: member.Role}
 	if h.users != nil {
 		if user, err := h.users.GetUser(c.Request.Context(), member.UserID); err == nil && user != nil {
 			view.Username = user.Username

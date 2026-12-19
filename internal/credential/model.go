@@ -14,18 +14,18 @@ const (
 )
 
 type Metadata struct {
-	ProjectID       string     `json:"-"                        db:"project_id"`
-	Name            string     `json:"name"                     db:"name"`
-	Kind            Kind       `json:"kind"                     db:"kind"`
-	Endpoint        string     `json:"endpoint,omitempty"       db:"endpoint"`
-	Keys            []string   `json:"keys,omitempty"           db:"-"`
-	Disabled        bool       `json:"disabled"                 db:"disabled"`
-	LastUsedAt      *time.Time `json:"last_used_at,omitempty"   db:"last_used_at"`
-	LastTestedAt    *time.Time `json:"last_tested_at,omitempty" db:"last_tested_at"`
-	LastTestOK      *bool      `json:"last_test_ok,omitempty"   db:"last_test_ok"`
-	LastTestMessage string     `json:"last_test_message"        db:"last_test_message"`
-	CreatedAt       time.Time  `json:"created_at"               db:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"               db:"updated_at"`
+	ProjectID       string     `db:"project_id"`
+	Name            string     `db:"name"`
+	Kind            Kind       `db:"kind"`
+	Endpoint        string     `db:"endpoint"`
+	Keys            []string   `db:"-"`
+	Disabled        bool       `db:"disabled"`
+	LastUsedAt      *time.Time `db:"last_used_at"`
+	LastTestedAt    *time.Time `db:"last_tested_at"`
+	LastTestOK      *bool      `db:"last_test_ok"`
+	LastTestMessage string     `db:"last_test_message"`
+	CreatedAt       time.Time  `db:"created_at"`
+	UpdatedAt       time.Time  `db:"updated_at"`
 }
 
 type Value struct {

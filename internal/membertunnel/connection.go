@@ -23,14 +23,14 @@ const (
 // Connection is a Member's connection state as the Home knows it. Its JSON
 // fields are part of the federation members API.
 type Connection struct {
-	State ConnectionState `json:"connection"`
+	State ConnectionState
 	// ConnectedAt is when the current connection, or the last one when
 	// disconnected, was accepted. Nil for never_connected and for the Local
 	// Member, which has no tunnel connection.
-	ConnectedAt *time.Time `json:"connected_at"`
+	ConnectedAt *time.Time
 	// DisconnectedAt is when the last connection ended; set only while
 	// disconnected.
-	DisconnectedAt *time.Time `json:"disconnected_at"`
+	DisconnectedAt *time.Time
 }
 
 // LocalConnection is the Local Member's state: it runs in the Home's own

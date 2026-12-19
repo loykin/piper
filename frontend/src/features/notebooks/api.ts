@@ -1,9 +1,9 @@
 // notebooks feature API
 export type {
-  NotebookServer, NotebookVolume, NotebookHistory,
+  CreateNotebookRequest, NotebookServer, NotebookVolume, NotebookHistory,
 } from './types'
 
-import type { NotebookServer, NotebookVolume, NotebookHistory } from './types'
+import type { CreateNotebookRequest, NotebookServer, NotebookVolume, NotebookHistory } from './types'
 import { ApiError, projectApi, type Paged } from '@/lib/api'
 
 export async function listNotebooks(projectId: string): Promise<NotebookServer[]> {
@@ -24,10 +24,8 @@ export async function createNotebook(
   yaml: string,
   volumeId?: string,
 ): Promise<NotebookServer> {
-  return projectApi(projectId).post<NotebookServer>('/notebooks', {
-    yaml,
-    ...(volumeId ? { volume_id: volumeId } : {}),
-  })
+  const body: CreateNotebookRequest = { yaml, ...(volumeId ? { volume_id: volumeId } : {}) }
+  return projectApi(projectId).post<NotebookServer>('/notebooks', body)
 }
 
 export async function stopNotebook(projectId: string, name: string): Promise<void> {

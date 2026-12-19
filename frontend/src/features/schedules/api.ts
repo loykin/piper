@@ -1,7 +1,13 @@
 // schedules feature API
-export type { Schedule, CreateScheduleOptions, DeployTemplateRequest } from './types'
+export type {
+  Schedule, CreateScheduleOptions, DeployTemplateRequest, ScheduleCreated, PatchScheduleRequest,
+  BackfillRequest, BackfillResponse,
+} from './types'
 
-import type { Schedule, CreateScheduleOptions, DeployTemplateRequest } from './types'
+import type {
+  Schedule, CreateScheduleOptions, DeployTemplateRequest, ScheduleCreated, PatchScheduleRequest,
+  BackfillRequest, BackfillResponse,
+} from './types'
 import { projectApi, type Paged } from '@/lib/api'
 
 export async function listSchedules(projectId: string): Promise<Schedule[]> {
@@ -21,8 +27,8 @@ export async function getSchedule(projectId: string, id: string): Promise<Schedu
 export async function createSchedule(
   projectId: string,
   options: CreateScheduleOptions,
-): Promise<{ schedule_id: string }> {
-  return projectApi(projectId).post<{ schedule_id: string }>('/schedules', options)
+): Promise<ScheduleCreated> {
+  return projectApi(projectId).post<ScheduleCreated>('/schedules', options)
 }
 
 export async function setScheduleEnabled(
@@ -30,7 +36,8 @@ export async function setScheduleEnabled(
   id: string,
   enabled: boolean,
 ): Promise<void> {
-  return projectApi(projectId).patch(`/schedules/${encodeURIComponent(id)}`, { enabled })
+  const body: PatchScheduleRequest = { enabled }
+  return projectApi(projectId).patch(`/schedules/${encodeURIComponent(id)}`, body)
 }
 
 export async function deleteSchedule(projectId: string, id: string): Promise<void> {
@@ -42,8 +49,9 @@ export async function backfillSchedule(
   id: string,
   from: string,
   to: string,
-): Promise<{ run_ids: string[] }> {
-  return projectApi(projectId).post<{ run_ids: string[] }>(`/schedules/${encodeURIComponent(id)}/backfill`, { from, to })
+): Promise<BackfillResponse> {
+  const body: BackfillRequest = { from, to }
+  return projectApi(projectId).post<BackfillResponse>(`/schedules/${encodeURIComponent(id)}/backfill`, body)
 }
 
 /** Creates a cron schedule bound to one pipeline template version. */
@@ -52,5 +60,6 @@ export async function deployTemplate(
   templateId: string,
   req: DeployTemplateRequest,
 ): Promise<Schedule> {
-  return projectApi(projectId).post<Schedule>(`/pipeline-templates/${encodeURIComponent(templateId)}/deploy`, { enabled: true, ...req })
+  const body: DeployTemplateRequest = { enabled: true, ...req }
+  return projectApi(projectId).post<Schedule>(`/pipeline-templates/${encodeURIComponent(templateId)}/deploy`, body)
 }

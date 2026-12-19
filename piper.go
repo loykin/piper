@@ -276,7 +276,7 @@ func (p *Piper) StorageSettings() (StorageSettingsView, error) {
 
 // TestStorageSettings opens a candidate storage configuration without
 // applying it and reports whether it works.
-func (p *Piper) TestStorageSettings(ctx context.Context, cfg StorageConfig) (StorageTestResult, error) {
+func (p *Piper) TestStorageSettings(ctx context.Context, cfg StorageTestRequest) (StorageTestResult, error) {
 	e, err := p.exec()
 	if err != nil {
 		return StorageTestResult{}, err

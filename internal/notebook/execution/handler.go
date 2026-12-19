@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -143,13 +144,46 @@ func statusForCode(code string) int {
 
 // --- Contents ----------------------------------------------------------
 
+// ContentEntryResponse is one entry of a notebook server directory listing.
+type ContentEntryResponse struct {
+	Name         string    `json:"name"`
+	Path         string    `json:"path"`
+	Type         string    `json:"type"` // directory | notebook | file
+	Size         int64     `json:"size"`
+	LastModified time.Time `json:"last_modified"`
+}
+
+// DocumentResponse is a notebook document and the hash a later write must
+// name as its base.
+type DocumentResponse struct {
+	Content     *jupyter.Notebook `json:"content"`
+	ContentHash string            `json:"content_hash"`
+}
+
+// PutDocumentRequest is the body of PUT /notebooks/{name}/documents:
+// the full .ipynb document and, optionally, the hash the caller last read.
+type PutDocumentRequest struct {
+	BaseHash string          `json:"base_hash"`
+	Content  json.RawMessage `json:"content"`
+}
+
+// ExecutionPolicy is the project's notebook_execution.mcp_policy: the body of
+// GET and PUT /notebook-execution-policy.
+type ExecutionPolicy struct {
+	MCPPolicy string `json:"mcp_policy"`
+}
+
 func (h *Handler) listContents(c *gin.Context) {
 	entries, err := h.svc.ListContents(c.Request.Context(), currentProjectID(c), c.Param("name"), c.Query("path"))
 	if err != nil {
 		writeExecutionError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, entries)
+	out := make([]ContentEntryResponse, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, ContentEntryResponse{Name: e.Name, Path: e.Path, Type: e.Type, Size: e.Size, LastModified: e.LastModified})
+	}
+	c.JSON(http.StatusOK, out)
 }
 
 func (h *Handler) getDocument(c *gin.Context) {
@@ -158,14 +192,11 @@ func (h *Handler) getDocument(c *gin.Context) {
 		writeExecutionError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"content": doc, "content_hash": hash})
+	c.JSON(http.StatusOK, DocumentResponse{Content: doc, ContentHash: hash})
 }
 
 func (h *Handler) putDocument(c *gin.Context) {
-	var body struct {
-		BaseHash string          `json:"base_hash"`
-		Content  json.RawMessage `json:"content"`
-	}
+	var body PutDocumentRequest
 	if !httpx.BindJSON(c, &body) {
 		return
 	}
@@ -184,17 +215,11 @@ func (h *Handler) putDocument(c *gin.Context) {
 // --- Kernel sessions -----------------------------------------------------
 
 func (h *Handler) createKernelSession(c *gin.Context) {
-	var body struct {
-		Path       string `json:"path"`
-		KernelName string `json:"kernel_name"`
-	}
+	var body CreateKernelSessionRequest
 	if !httpx.BindJSON(c, &body) {
 		return
 	}
-	ks, err := h.svc.CreateKernelSession(c.Request.Context(), actorFrom(c), currentProjectID(c), c.Param("name"), CreateKernelSessionRequest{
-		NotebookPath: body.Path,
-		KernelName:   body.KernelName,
-	})
+	ks, err := h.svc.CreateKernelSession(c.Request.Context(), actorFrom(c), currentProjectID(c), c.Param("name"), body)
 	if err != nil {
 		writeExecutionError(c, err)
 		return
@@ -324,13 +349,11 @@ func (h *Handler) getPolicy(c *gin.Context) {
 		writeExecutionError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"mcp_policy": policy})
+	c.JSON(http.StatusOK, ExecutionPolicy{MCPPolicy: policy})
 }
 
 func (h *Handler) setPolicy(c *gin.Context) {
-	var body struct {
-		MCPPolicy string `json:"mcp_policy"`
-	}
+	var body ExecutionPolicy
 	if !httpx.BindJSON(c, &body) {
 		return
 	}

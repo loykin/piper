@@ -1,5 +1,5 @@
-export type { AuthUser, AuthCapabilities, LoginRequest } from './types'
-import type { AuthUser, AuthCapabilities, LoginRequest } from './types'
+export type { AuthUser, AuthCapabilities, BootstrapStatus, LoginRequest, SessionUser } from './types'
+import type { AuthUser, AuthCapabilities, BootstrapStatus, LoginRequest, SessionUser } from './types'
 import { parseError } from '@/lib/api'
 
 async function handleResponse<T>(res: Response): Promise<T> {
@@ -15,9 +15,9 @@ export async function capabilities(): Promise<AuthCapabilities> {
   return handleResponse<AuthCapabilities>(res)
 }
 
-export async function bootstrapStatus(): Promise<{ required: boolean }> {
+export async function bootstrapStatus(): Promise<BootstrapStatus> {
   const res = await fetch('/api/auth/bootstrap-status', { credentials: 'include' })
-  return handleResponse<{ required: boolean }>(res)
+  return handleResponse<BootstrapStatus>(res)
 }
 
 export async function bootstrap(req: LoginRequest): Promise<AuthUser> {
@@ -37,7 +37,7 @@ export async function login(req: LoginRequest): Promise<AuthUser> {
     body: JSON.stringify(req),
     credentials: 'include',
   })
-  const data = await handleResponse<{ user: AuthUser }>(res)
+  const data = await handleResponse<SessionUser>(res)
   return data.user
 }
 
@@ -52,7 +52,7 @@ export async function refresh(): Promise<AuthUser | null> {
     credentials: 'include',
   })
   if (!res.ok) return null
-  const data = await res.json() as { user: AuthUser }
+  const data = await res.json() as SessionUser
   return data.user
 }
 

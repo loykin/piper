@@ -13,14 +13,37 @@ const (
 // NotebookVolume represents persistent storage for a Jupyter notebook server.
 // It exists independently of NotebookServer, analogous to a Kubernetes PersistentVolume.
 type NotebookVolume struct {
-	ProjectID string    `json:"project_id"  db:"project_id"`
-	ID        string    `json:"id"         db:"id"`
-	Label     string    `json:"label"      db:"label"`
-	WorkDir   string    `json:"work_dir"   db:"work_dir"`
-	Status    string    `json:"status"     db:"status"`
-	RuntimeID string    `json:"runtime_id" db:"runtime_id"` // execution ownership; empty for network storage (e.g. K8s CSI)
-	CreatedAt time.Time `json:"created_at" db:"created_at"`
-	UpdatedAt time.Time `json:"updated_at" db:"updated_at"`
+	ProjectID string    `db:"project_id"`
+	ID        string    `db:"id"`
+	Label     string    `db:"label"`
+	WorkDir   string    `db:"work_dir"`
+	Status    string    `db:"status"`
+	RuntimeID string    `db:"runtime_id"` // execution ownership; empty for network storage (e.g. K8s CSI)
+	CreatedAt time.Time `db:"created_at"`
+	UpdatedAt time.Time `db:"updated_at"`
+}
+
+// NotebookVolumeResponse is the API shape of a notebook volume, built only
+// by NewNotebookVolumeResponses.
+type NotebookVolumeResponse struct {
+	ProjectID string    `json:"project_id"`
+	ID        string    `json:"id"`
+	Label     string    `json:"label"`
+	WorkDir   string    `json:"work_dir"`
+	Status    string    `json:"status"`
+	RuntimeID string    `json:"runtime_id"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// NewNotebookVolumeResponses maps volumes to their wire representation;
+// never nil.
+func NewNotebookVolumeResponses(vols []*NotebookVolume) []NotebookVolumeResponse {
+	out := make([]NotebookVolumeResponse, 0, len(vols))
+	for _, v := range vols {
+		out = append(out, NotebookVolumeResponse(*v))
+	}
+	return out
 }
 
 // VolumeRepository is the persistence interface for NotebookVolume records.

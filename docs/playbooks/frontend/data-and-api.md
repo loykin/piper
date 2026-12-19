@@ -50,9 +50,17 @@ rethrow anything else.
 `lib/openapi.gen.ts` is generated from `docs/reference/openapi.yaml` — never edit it;
 run `pnpm gen:api` after changing the spec. Feature `types.ts` stay
 hand-written (the spec marks few fields required, so generated types would be
-looser), but `src/openapi.contract.ts` makes `tsc` fail when a feature type
-has a field the spec doesn't document. When you add a response type that has a
-spec schema, add one `Check<Documented<…>>` line there.
+looser), but `src/openapi.contract.ts` makes `tsc` fail unless each feature
+type that mirrors a `components.schemas` entry matches it both ways: no key
+the spec lacks, no spec property the type lacks, and the same type for every
+shared key (enums, element types and nested objects in full; only
+optionality and null may differ). Every request and response body is a
+schema, so every type an `api.ts` sends or reads as a body is a named
+feature type with a `Check<Mirrors<…>>` line there: give a body built in
+`api.ts` a type (`const body: PatchScheduleRequest = { enabled }`) rather
+than an inline literal or `{ run_id: string }`. Fix a failure at the owner
+(the feature type, or the spec and the Go type behind it), never with an
+exception.
 
 ## Current Project ID
 

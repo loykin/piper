@@ -39,7 +39,7 @@ func (h *Handler) list(c *gin.Context) {
 		}
 		httpx.SetTotalCountHeader(c, limit, total)
 	}
-	c.JSON(http.StatusOK, items)
+	c.JSON(http.StatusOK, NewRuleResponses(items))
 }
 
 func (h *Handler) get(c *gin.Context) {
@@ -53,7 +53,7 @@ func (h *Handler) get(c *gin.Context) {
 		h.respond(c, ErrNotFound)
 		return
 	}
-	c.JSON(http.StatusOK, rule)
+	c.JSON(http.StatusOK, NewRuleResponse(rule))
 }
 
 func (h *Handler) create(c *gin.Context) {
@@ -71,7 +71,7 @@ func (h *Handler) create(c *gin.Context) {
 		h.respond(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, rule)
+	c.JSON(http.StatusCreated, NewRuleResponse(rule))
 }
 
 func (h *Handler) patch(c *gin.Context) {
@@ -85,7 +85,7 @@ func (h *Handler) patch(c *gin.Context) {
 		h.respond(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, rule)
+	c.JSON(http.StatusOK, NewRuleResponse(rule))
 }
 
 func (h *Handler) delete(c *gin.Context) {

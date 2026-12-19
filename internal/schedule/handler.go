@@ -13,7 +13,6 @@ import (
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
-	"github.com/loykin/piper/internal/redact"
 	"github.com/loykin/piper/internal/security"
 )
 
@@ -89,24 +88,12 @@ func (h *Handler) listSchedules(c *gin.Context) {
 		}
 		httpx.SetTotalCountHeader(c, limit, total)
 	}
-	out := make([]*Schedule, 0, len(schedules))
-	for _, sc := range schedules {
-		out = append(out, sc.Redact())
-	}
-	c.JSON(http.StatusOK, out)
+	c.JSON(http.StatusOK, NewScheduleResponses(schedules))
 }
 
 // POST /schedules
 func (h *Handler) createSchedule(c *gin.Context) {
-	var req struct {
-		Name    string         `json:"name"`
-		YAML    string         `json:"yaml"`
-		Type    string         `json:"type"` // immediate | once | cron
-		Cron    string         `json:"cron"`
-		RunAt   *time.Time     `json:"run_at,omitempty"`
-		MaxRuns int            `json:"max_runs,omitempty"`
-		Params  map[string]any `json:"params,omitempty"`
-	}
+	var req CreateRequest
 	if !httpx.BindJSON(c, &req) {
 		return
 	}
@@ -202,7 +189,7 @@ func (h *Handler) createSchedule(c *gin.Context) {
 		_ = err
 	}
 
-	c.JSON(http.StatusCreated, gin.H{"schedule_id": sc.ID})
+	c.JSON(http.StatusCreated, CreatedResponse{ScheduleID: sc.ID})
 }
 
 // GET /schedules/:id
@@ -212,16 +199,13 @@ func (h *Handler) getSchedule(c *gin.Context) {
 	if httpx.LookupFailed(c, err, sc != nil, "schedule not found") {
 		return
 	}
-	c.JSON(http.StatusOK, sc.Redact())
+	c.JSON(http.StatusOK, NewScheduleResponse(sc))
 }
 
 // PATCH /schedules/:id
 func (h *Handler) patchSchedule(c *gin.Context) {
 	id := c.Param("id")
-	var req struct {
-		Enabled *bool `json:"enabled"`
-		MaxRuns *int  `json:"max_runs"`
-	}
+	var req PatchRequest
 	if !httpx.BindJSON(c, &req) {
 		return
 	}
@@ -257,7 +241,7 @@ func (h *Handler) patchSchedule(c *gin.Context) {
 			h.sched().Remove(id)
 		}
 	}
-	c.JSON(http.StatusOK, sc.Redact())
+	c.JSON(http.StatusOK, NewScheduleResponse(sc))
 }
 
 // DELETE /schedules/:id
@@ -280,10 +264,7 @@ func (h *Handler) backfillSchedule(c *gin.Context) {
 	if sc, err := h.deps.Schedules.Get(c.Request.Context(), currentProjectID(c), id); httpx.LookupFailed(c, err, sc != nil, "schedule not found") {
 		return
 	}
-	var req struct {
-		From time.Time `json:"from"`
-		To   time.Time `json:"to"`
-	}
+	var req BackfillRequest
 	if !httpx.BindJSON(c, &req) {
 		return
 	}
@@ -300,7 +281,7 @@ func (h *Handler) backfillSchedule(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"run_ids": runIDs})
+	c.JSON(http.StatusCreated, BackfillResponse{RunIDs: runIDs})
 }
 
 // GET /schedules/:id/runs
@@ -315,12 +296,5 @@ func (h *Handler) listScheduleRuns(c *gin.Context) {
 		httpx.InternalError(c, err)
 		return
 	}
-	for _, r := range runs {
-		r.PipelineYAML = redact.String(r.PipelineYAML)
-		r.ParamsJSON = redact.String(r.ParamsJSON)
-	}
-	if runs == nil {
-		runs = []*run.Run{}
-	}
-	c.JSON(http.StatusOK, runs)
+	c.JSON(http.StatusOK, run.NewRunResponses(runs))
 }

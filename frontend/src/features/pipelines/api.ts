@@ -1,9 +1,9 @@
 export type {
-  PipelineTemplate, CreatePipelineRequest, TriggerRunRequest,
+  PipelineTemplate, CreatePipelineRequest, PipelineTemplateRunStarted, TriggerRunRequest,
 } from './types'
 
 import type {
-  PipelineTemplate, CreatePipelineRequest, TriggerRunRequest,
+  PipelineTemplate, CreatePipelineRequest, PipelineTemplateRunStarted, TriggerRunRequest,
 } from './types'
 import { projectApi, type Paged } from '@/lib/api'
 
@@ -54,7 +54,7 @@ export async function runPipeline(
   projectId: string,
   id: string,
   req?: TriggerRunRequest,
-): Promise<{ id: string }> {
-  return projectApi(projectId).post<{ id: string }>(`/pipeline-templates/${encodeURIComponent(id)}/run`, req ?? {})
+): Promise<PipelineTemplateRunStarted> {
+  return projectApi(projectId).post<PipelineTemplateRunStarted>(`/pipeline-templates/${encodeURIComponent(id)}/run`, req ?? {})
 }
 

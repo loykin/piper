@@ -17,6 +17,16 @@ export interface AuthCapabilities {
   federation: boolean
 }
 
+/** Body of GET /api/auth/bootstrap-status. */
+export interface BootstrapStatus {
+  required: boolean
+}
+
+/** Body of a successful login or refresh. */
+export interface SessionUser {
+  user: AuthUser
+}
+
 export interface LoginRequest {
   username: string
   password: string

@@ -73,7 +73,7 @@ spec:
 	// jupyter (see internal/notebook/worker/driver/process), matching the
 	// 3-minute budget driver_e2e_test.go gives the same operation.
 	deadline := time.Now().Add(3 * time.Minute)
-	var nb notebook.NotebookServer
+	var nb notebook.NotebookServerResponse
 	for {
 		getReq := httptest.NewRequest(http.MethodGet, "/api/projects/"+projectID+"/notebooks/direct-nb", nil)
 		getRec := httptest.NewRecorder()

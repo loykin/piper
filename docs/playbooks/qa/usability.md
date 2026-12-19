@@ -44,6 +44,16 @@ top-level flow.
 | T4 | Restart a service and confirm it still serves the same model | T2's service | Service restarted from Serving, back to ready, and the participant can show it serves the same artifact/upload as before (detail panel or Serving History) |
 | T5 | Add a remote Member, create a project on it, change that Member's storage settings | A running Home and a second host; README and [`config/piper.yaml`](../../../config/piper.yaml) comments only | Member enrolled with a token from `piper member token` (Home `home.members`, Member `deployment.mode: member`; no certificates), a project created with that Member as Owner Member, and the Member's applied artifact-store settings confirmed on Storage (Configuration) with the Member selected (changing them is done in that Member's config file) |
 | T6 | First visit with an empty project directory | A fresh Home with no projects (as after T5's Home setup) | The participant understands why there is nothing to see and creates a first project without help |
+| T7 | Keep a notebook's files after deleting its server and open them again in a new server | A project with no notebooks | A notebook launched on a volume, a file written there, the server deleted, a new server launched on the same volume and the file found |
+| T8 | Find out when a notebook server was stopped and what it ran with | A project with one notebook server that was stopped and deleted | The participant names the stop time and the image/settings from the notebook history, without reading server logs |
+| T9 | Run an existing pipeline every night at 02:00, then also run it for the last three days | A project with one template | A schedule created from the template with the right cron, and a backfill of three days visible as runs linked to the schedule |
+| T10 | Try three learning rates for one pipeline and pick the best by a metric | A project with a template whose step reads a `lr` param and records a metric | A sweep of three runs started, and the participant names the best run by the metric from the experiment comparison |
+| T11 | Get a notification (webhook) whenever a run of this project fails | A project with a template whose step exits non-zero, and a local HTTP listener to receive the webhook | A credential (or URL) for the webhook, an alert rule for failed runs, a failing run, and the listener receiving the notification |
+| T12 | Send this project's runs to an MLflow Tracking Server | A project with one finished run, and an MLflow Tracking Server URL | An MLflow integration created, its connection test passing, and a run visible in MLflow (or linked from the run detail) |
+| T13 | Give a teammate read-only access to one project and check they cannot change anything | A Home with authentication and an admin user | A second user created, added to the project with a read-only role, and, signed in as that user, the participant confirms they can view runs but not create or delete |
+| T14 | Find out where run logs and metrics are kept and whether that store is healthy | A running installation with one finished run | The participant names the logs and metrics backend and its health from the UI |
+| T15 | Let an AI assistant (MCP client) run a notebook cell, then review what it did | A project with a running notebook server; README only | An MCP client connected as the README describes, a cell executed through it, and the execution reviewed in the UI |
+| T16 | Serve a model file you already have (not produced by a pipeline) | A project and a local model file | The file uploaded, a service deployed from that upload, and a request to its endpoint answered |
 
 Derive each run's concrete expectations (button names, pages, the seeded
 data) from the current UI and README before the session, and seed the
@@ -91,6 +101,9 @@ Run before a release.
   terminal, not Piper's developers.
 - One facilitator per session; a second person taking notes if possible.
 - Same build, same seeded starting states, same task order for everyone.
+- One session does not fit every scenario: give each participant T1 plus
+  four or five others, so that each scenario is run by at least three
+  participants.
 
 ### Facilitator script outline
 
@@ -100,11 +113,11 @@ Run before a release.
    answer questions at the end." Get consent to record screen and voice.
 2. **Background (2 min).** Role, tools they use for pipelines and serving
    today, terminal and Docker/Kubernetes familiarity.
-3. **Tasks (about 45 min).** Read each goal from the table aloud and hand
+3. **Tasks (about 45 min per session).** Read each goal from the table aloud and hand
    it over on paper. Start the timer when they start. Do not hint, point or
    explain. If they go silent, prompt only with "What are you thinking?"
-   or "What are you looking for?". Stop a task at its time limit (T1 and
-   T5: 20 min; others: 10 min) or when they give up, and record it as a
+   or "What are you looking for?". Stop a task at its time limit (T1, T5,
+   T11, T12, T13 and T15: 20 min; others: 10 min) or when they give up, and record it as a
    failure.
 4. **SUS (3 min).** Hand out the questionnaire below right after the last
    task, before any discussion.

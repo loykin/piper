@@ -266,21 +266,25 @@ Pipeline containers, Notebook pods, MCP clients or the browser.
 ### 5.3 Endpoint and SSRF defense
 
 The `TrackingURI` a project admin configures is a target the Piper server
-requests, so it is an SSRF boundary.
+requests, so it is an SSRF boundary. Whether the server may call it is the
+installation's outbound policy (`internal/outbound`, the top-level
+`outbound:` server config block), the same rule that governs webhook and
+Slack alert destinations:
 
-- Allow only `https` in production; allow `http` only explicitly in development.
-- Disallow credentials in URL userinfo and query.
-- The host must pass the system config's host/CIDR allowlist.
-- Reject redirects by default, or allow only limited same-origin redirects.
-- After DNS resolution, apply the private/link-local/metadata address policy,
-  and re-check on every redirect. **However, if the host is exactly in
-  `allowed_hosts` or the resolved address falls within `allowed_cidrs`, the
-  private/link-local rejection is skipped** — self-hosted MLflow (the
-  deployment form the official docs recommend) almost always runs on an
-  internal network/VPC/Kubernetes cluster address, so the allowlist is not for
-  "narrowing already-public addresses to a subset" but for "letting through
-  private endpoints the admin explicitly trusts". With an empty allowlist, the
-  private/loopback/link-local rejection always applies.
+- Only `https`, unless `outbound.allow_http` is set.
+- Loopback, private, link-local, unspecified and multicast addresses and
+  `localhost` names are refused, both when the integration is created or
+  updated (the HTTP handler) and at every connection (every resolved address
+  is re-checked at dial time, so DNS rebinding is refused too). A host listed
+  in `outbound.trusted_hosts` or an address inside `outbound.trusted_cidrs`
+  is exempt: self-hosted MLflow (the deployment form the official docs
+  recommend) almost always runs on an internal network/VPC/Kubernetes
+  cluster address. The trusted lists only exempt; they never restrict public
+  destinations.
+- Redirects are never followed.
+- Credentials in URL userinfo or query are refused by MLflow's own
+  validation, independently of the policy: the tracking URI is stored in
+  plain text.
 - Limit response body size and duration.
 - Log only the canonical host, never the full credential-bearing URL.
 
@@ -869,7 +873,8 @@ Official API references:
 ## 13. Configuration
 
 Per-project connection values are stored in DB resources. Server config holds
-only the dispatcher's operational limits and the SSRF policy.
+only the dispatcher's operational limits; which tracking URIs the server may
+call is the top-level `outbound:` block (§5.3).
 
 ```yaml
 integrations:
@@ -882,18 +887,20 @@ integrations:
     max_backlog_events: 100000
     reconcile_interval: 10m
     lease_duration: 30s
-    allow_insecure_http: false
-    allowed_hosts:
-      - "mlflow.example.com"
-    allowed_cidrs: []
+
+outbound:
+  allow_http: false
+  trusted_hosts:
+    - "mlflow.internal"
+  trusted_cidrs: []
 ```
 
 - With `enabled=false`, project integration CRUD still works but the
   dispatcher does not run, and the UI shows a system-disabled state.
 - `request_timeout` is unrelated to the Pipeline run timeout.
 - `batch_size` must be at most the MLflow Log Batch limit.
-- Config validation rejects public endpoints with an empty allowlist, negative
-  durations, excessive batches and invalid CIDRs.
+- Config validation rejects negative durations, excessive batches, empty
+  `outbound.trusted_hosts` entries and invalid `outbound.trusted_cidrs`.
 
 ## 14. Federation
 

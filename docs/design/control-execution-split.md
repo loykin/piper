@@ -350,7 +350,7 @@ that happen to share a process, not one database with a convention.
   `home.members` entry ("a Home without a runtime needs at least one
   Member"). It rejects the execution-plane keys, which would otherwise be
   silently ignored: `runtime.*`, `storage.*`, `stats.*`, `notebook.*`,
-  `notebook_execution.*`, `integrations.*`, `mcp.enabled` and
+  `notebook_execution.*`, `integrations.*`, `outbound.*`, `mcp.enabled` and
   `mcp.session_ttl`, `server.workload_key`, `server.secret_encryption_key`,
   `server.retention.*` and `server.schedule.*`. Member mode rejects the
   control-plane keys `server.http_addr`, `server.auth_signing_key`,

@@ -2184,7 +2184,7 @@ components:
       required: [name, tracking_uri, credential_ref]
       properties:
         name: { type: string }
-        tracking_uri: { type: string, format: uri, description: "Must be https (http only via a system-level development override); no userinfo/credentials; no private, loopback, or link-local address." }
+        tracking_uri: { type: string, format: uri, description: "No userinfo or credential-bearing query parameters. The server's outbound policy must allow it: https only unless outbound.allow_http; no private, loopback, or link-local address unless listed in outbound.trusted_hosts or outbound.trusted_cidrs." }
         credential_ref: { type: string, description: "Name of an existing mlflow-kind credential (/credentials)." }
         enabled: { type: boolean, default: true }
         default: { type: boolean, default: false, description: "At most one Default=true integration per project." }

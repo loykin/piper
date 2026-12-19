@@ -15,30 +15,20 @@ import (
 
 type mlflowRepo struct {
 	sqlxadapter.Source
-	policy mlflow.SSRFPolicy
 }
 
-// NewMlflowRepo wires the repository's write-time SSRF validation to
-// policy — see mlflow.SSRFPolicy's doc comment: TrackingURI is a genuine
-// SSRF boundary, and this repository is the enforcement floor until a
-// future exporter/dispatcher service layer exists to own
-// `integrations.mlflow.*` server config itself. Callers that don't have an
-// explicit policy yet (which today is every caller — see
-// internal/store/store.go's buildRepos) should pass
-// mlflow.DefaultSSRFPolicy(), not a zero-value SSRFPolicy{} that happens to
-// equal it today: DefaultSSRFPolicy is the one place that decides what
-// "strict" means, and a caller hardcoding the equivalent literal would
-// silently stop tracking that decision if it ever changed.
-func NewMlflowRepo(exec *dbstore.Executor[*sqlx.DB], source string, policy mlflow.SSRFPolicy) mlflow.Repository {
-	return &mlflowRepo{Source: sqlxadapter.NewSource(source, exec), policy: policy}
+// NewMlflowRepo returns the MLflow integration repository. It enforces the
+// integration's structural invariants (MLflowIntegration.Validate); whether
+// the server may call a TrackingURI is the outbound policy's decision, made
+// by the HTTP handler and the MLflow client.
+func NewMlflowRepo(exec *dbstore.Executor[*sqlx.DB], source string) mlflow.Repository {
+	return &mlflowRepo{Source: sqlxadapter.NewSource(source, exec)}
 }
-
-func (r *mlflowRepo) SetSSRFPolicy(policy mlflow.SSRFPolicy) { r.policy = policy }
 
 const mlflowIntegrationCols = `id, project_id, name, tracking_uri, credential_ref, enabled, is_default, export_pipelines, experiment_template, artifact_mode, created_by, created_at, updated_at, deleted_at`
 
 func (r *mlflowRepo) CreateIntegration(ctx context.Context, m *mlflow.MLflowIntegration) error {
-	if err := m.Validate(r.policy); err != nil {
+	if err := m.Validate(); err != nil {
 		return err
 	}
 	now := time.Now().UTC()
@@ -134,7 +124,7 @@ func (r *mlflowRepo) CountIntegrations(ctx context.Context, projectID string) (i
 }
 
 func (r *mlflowRepo) UpdateIntegration(ctx context.Context, m *mlflow.MLflowIntegration) error {
-	if err := m.Validate(r.policy); err != nil {
+	if err := m.Validate(); err != nil {
 		return err
 	}
 	now := time.Now().UTC()

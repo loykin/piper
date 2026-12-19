@@ -6,13 +6,14 @@ import (
 	"github.com/loykin/piper/internal/execplane"
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/membertunnel"
+	"github.com/loykin/piper/internal/outbound"
 	"github.com/loykin/piper/internal/store"
 )
 
 // The configuration and option types are defined next to their owner: the
 // process-wide Config in internal/app (the bundling root), the auth types in
-// internal/controlplane and the runtime, storage and workload types in
-// internal/execplane. These aliases are their public names. Field
+// internal/controlplane, the runtime, storage and workload types in
+// internal/execplane and the outbound URL policy in internal/outbound. These aliases are their public names. Field
 // documentation is on the aliased types.
 
 // Runtime types for RuntimeConfig.Type.
@@ -54,6 +55,7 @@ type (
 	BaremetalRuntimeConfig   = execplane.BaremetalRuntimeConfig
 	IntegrationsConfig       = execplane.IntegrationsConfig
 	MlflowIntegrationsConfig = execplane.MlflowIntegrationsConfig
+	OutboundPolicy           = outbound.Policy
 
 	RunOptions            = execplane.RunOptions
 	BuiltinVars           = execplane.BuiltinVars

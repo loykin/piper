@@ -113,6 +113,28 @@ must follow these rules so standalone and federated routing expose the same API.
   `docs/reference/openapi.yaml` or the spec documents a route the server no longer
   registers — update both in the same change.
 
+## Calling user-entered URLs
+
+- A URL a user enters and the server later calls (a webhook or Slack
+  notification destination, an MLflow tracking URI) is checked only by
+  `internal/outbound`: `Policy.CheckURL` when it is written, and requests go
+  through a client from `Policy.Client`, which re-checks every resolved
+  address at dial time (DNS rebinding), never follows redirects and ignores
+  proxy environment variables. Don't write a scheme/host/IP check or a
+  dialer of your own, because the copies drift and each one needs its own
+  override keys.
+- The policy is the installation's `outbound:` config block
+  (`execplane.Config.Outbound`), passed in at construction from
+  `internal/execplane`, never read from a package global or set later
+  through a setter. Its keys only exempt destinations from the non-public
+  address block (`trusted_hosts`, `trusted_cidrs`) or allow http
+  (`allow_http`); there is no allow-list that restricts public destinations.
+  Every refusal names the key that lifts it, and matches
+  `errors.Is(err, outbound.ErrRefused)`: treat it as a configuration error,
+  not a retryable failure. Tests: `internal/outbound/outbound_test.go`.
+- Endpoints an administrator configures in the server config (storage,
+  stats backends, Jupyter, probes) are not user-entered and don't use it.
+
 ## Proxies to workloads and Members
 
 - Forward a browser request out of Piper only through

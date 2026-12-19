@@ -8,10 +8,7 @@ import (
 
 // ErrNotImplemented is returned by the stub Client until the follow-up
 // exporter task implements the real MLflow Tracking REST calls (design doc
-// section 12). Wiring this up further (auth, SSRF-safe HTTP client reusing
-// internal/notify/http.go's safeHTTPClient pattern, request/response mapping,
-// retry policy per design doc section 10.2) is explicitly out of scope for
-// this foundation phase.
+// section 12). The real client is http_client.go's NewHTTPClient.
 var ErrNotImplemented = errors.New("mlflow: not implemented")
 
 // Client wraps the minimal subset of the official MLflow Tracking REST API

@@ -3,11 +3,9 @@ package notify
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -23,14 +21,11 @@ type httpNotifier struct {
 	client  *http.Client
 }
 
-func newHTTPNotifier(kind, rawURL string, headers map[string]string, client *http.Client) (Notifier, error) {
-	if err := validateDestination(rawURL); err != nil {
+func (o *Opener) newHTTPNotifier(kind, rawURL string, headers map[string]string) (Notifier, error) {
+	if err := o.policy.CheckURL(rawURL); err != nil {
 		return nil, err
 	}
-	if client == nil {
-		client = safeHTTPClient()
-	}
-	return &httpNotifier{kind: kind, url: rawURL, headers: headers, client: client}, nil
+	return &httpNotifier{kind: kind, url: strings.TrimSpace(rawURL), headers: headers, client: o.client}, nil
 }
 
 func (n *httpNotifier) Send(ctx context.Context, msg Message) error {
@@ -71,21 +66,6 @@ func (n *httpNotifier) Send(ctx context.Context, msg Message) error {
 	return nil
 }
 
-func validateDestination(raw string) error {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
-		return fmt.Errorf("notification URL must be an https URL without userinfo")
-	}
-	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
-		return fmt.Errorf("notification URL must not target a private or local address")
-	}
-	if ip := net.ParseIP(u.Hostname()); ip != nil && !publicIP(ip) {
-		return fmt.Errorf("notification URL must not target a private or local address")
-	}
-	return nil
-}
-
 func validHeaderName(name string) bool {
 	name = strings.TrimSpace(name)
 	if name == "" || strings.EqualFold(name, "host") || strings.EqualFold(name, "content-length") {
@@ -97,33 +77,4 @@ func validHeaderName(name string) bool {
 		}
 	}
 	return true
-}
-
-func safeHTTPClient() *http.Client {
-	dialer := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
-	transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: 5 * time.Second, IdleConnTimeout: 30 * time.Second}
-	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		host, port, err := net.SplitHostPort(address)
-		if err != nil {
-			return nil, err
-		}
-		ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-		if err != nil {
-			return nil, err
-		}
-		if len(ips) == 0 {
-			return nil, fmt.Errorf("notification host did not resolve")
-		}
-		for _, resolved := range ips {
-			if !publicIP(resolved.IP) {
-				return nil, fmt.Errorf("notification host resolved to a private or local address")
-			}
-		}
-		return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
-	}
-	return &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
-}
-
-func publicIP(ip net.IP) bool {
-	return ip != nil && !ip.IsLoopback() && !ip.IsPrivate() && !ip.IsLinkLocalUnicast() && !ip.IsLinkLocalMulticast() && !ip.IsUnspecified() && !ip.IsMulticast()
 }

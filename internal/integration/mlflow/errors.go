@@ -16,7 +16,7 @@ var (
 // every failed MLflow Tracking REST call — both remote HTTP-level failures
 // (status >= 300, with a small parsed error_code/message per MLflow's
 // error envelope) and network/transport failures (DNS, connect, TLS,
-// timeout, or this package's own SSRF guard rejecting an address). Message
+// timeout, or the outbound policy refusing an address). Message
 // is always redacted per design doc section 15.2: never the raw response
 // body, never a credential, never a full stack trace.
 type ClientError struct {

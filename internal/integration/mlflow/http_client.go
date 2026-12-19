@@ -3,18 +3,17 @@ package mlflow
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/loykin/piper/internal/outbound"
 )
 
 // maxResponseBytes bounds how much of a remote MLflow response body this
@@ -35,7 +34,9 @@ type HTTPClientConfig struct {
 	// CACertPEM, when set, is trusted in addition to the system root pool
 	// (design doc section 5.2's optional custom CA field).
 	CACertPEM string
-	Policy    SSRFPolicy
+	// Policy is the installation's outbound policy: TrackingURI must pass
+	// it, and every connection is re-checked against it at dial time.
+	Policy outbound.Policy
 	// Timeout bounds each individual HTTP call. Defaults to 10s (design doc
 	// section 13's `request_timeout` default) if zero.
 	Timeout time.Duration
@@ -56,12 +57,12 @@ type httpClient struct {
 }
 
 // NewHTTPClient builds a Client against cfg.TrackingURI. TrackingURI is
-// re-validated against cfg.Policy here (defense in depth — the
-// MLflowIntegration repository already validates it at write time, but a
-// client can in principle be constructed from any URI a caller supplies).
+// checked against cfg.Policy here: the handler checked it when it was
+// written, but the policy may have changed since. The underlying client
+// refuses redirects and re-checks every resolved address at dial time.
 func NewHTTPClient(cfg HTTPClientConfig) (Client, error) {
-	if err := ValidateTrackingURI(cfg.TrackingURI, cfg.Policy); err != nil {
-		return nil, err
+	if err := cfg.Policy.CheckURL(cfg.TrackingURI); err != nil {
+		return nil, fmt.Errorf("mlflow client: tracking_uri: %w", err)
 	}
 	if cfg.Token != "" && (cfg.Username != "" || cfg.Password != "") {
 		return nil, fmt.Errorf("mlflow client: token is mutually exclusive with username/password")
@@ -74,104 +75,21 @@ func NewHTTPClient(cfg HTTPClientConfig) (Client, error) {
 	if timeout <= 0 {
 		timeout = 10 * time.Second
 	}
-	transport, err := newSafeTransport(cfg.Policy, cfg.CACertPEM)
+	client, err := cfg.Policy.Client(outbound.ClientOptions{
+		Timeout:               timeout,
+		ResponseHeaderTimeout: 15 * time.Second,
+		RootCAPEM:             cfg.CACertPEM,
+	})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("mlflow client: invalid ca_cert: %w", err)
 	}
 	return &httpClient{
-		base: base,
-		httpClient: &http.Client{
-			Transport: transport,
-			Timeout:   timeout,
-			// Deny redirects by default (design doc section 5.3: "deny redirects
-			// by default, or allow only limited same-origin redirects") — a
-			// redirect to an attacker-controlled host would bypass every
-			// check above since Go's http.Client otherwise follows it
-			// automatically (re-sending our Authorization header).
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		},
-		token:    cfg.Token,
-		username: cfg.Username,
-		password: cfg.Password,
+		base:       base,
+		httpClient: client,
+		token:      cfg.Token,
+		username:   cfg.Username,
+		password:   cfg.Password,
 	}, nil
-}
-
-// newSafeTransport builds an http.Transport that resolves DNS itself and
-// rejects a connection to any address that fails the policy's
-// private/loopback/link-local + allowlist checks (SSRFPolicy, ssrf.go) —
-// this is what closes the DNS-rebinding gap a plain scheme/host check on
-// the URL alone would leave open (the URL's hostname can resolve to a safe
-// address at validation time and a private one at dial time). Mirrors
-// internal/notify/http.go's safeHTTPClient, the precedent this package's own
-// ssrf.go doc comments point at; kept as a separate implementation since
-// notify's safeHTTPClient is unexported and this package must also honor
-// SSRFPolicy's AllowedHosts/AllowedCIDRs, which notify's equivalent doesn't
-// have.
-func newSafeTransport(policy SSRFPolicy, caCertPEM string) (*http.Transport, error) {
-	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
-	if strings.TrimSpace(caCertPEM) != "" {
-		pool, err := loadCACertPool(caCertPEM)
-		if err != nil {
-			return nil, fmt.Errorf("mlflow client: invalid ca_cert: %w", err)
-		}
-		tlsConfig.RootCAs = pool
-	}
-	dialer := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
-	transport := &http.Transport{
-		TLSClientConfig:       tlsConfig,
-		TLSHandshakeTimeout:   5 * time.Second,
-		ResponseHeaderTimeout: 15 * time.Second,
-		IdleConnTimeout:       30 * time.Second,
-	}
-	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		host, port, err := net.SplitHostPort(address)
-		if err != nil {
-			return nil, err
-		}
-		allowlistedHost := len(policy.AllowedHosts) > 0 && hostAllowed(strings.ToLower(strings.TrimSuffix(host, ".")), policy.AllowedHosts)
-		// A literal IP in the URL is still checked here (LookupIPAddr
-		// accepts and returns it unchanged), so this single path covers
-		// both the hostname and literal-IP cases.
-		ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-		if err != nil {
-			return nil, err
-		}
-		if len(ips) == 0 {
-			return nil, fmt.Errorf("mlflow tracking host did not resolve")
-		}
-		for _, resolved := range ips {
-			allowlistedCIDR := len(policy.AllowedCIDRs) > 0 && ipInAnyCIDR(resolved.IP, policy.AllowedCIDRs)
-			// A host explicitly present in AllowedHosts, or an address
-			// inside an AllowedCIDRs range, is the admin trusting exactly
-			// this private/loopback/link-local endpoint (ssrf.go's
-			// SSRFPolicy doc comment) — self-hosted MLflow is
-			// overwhelmingly deployed at such addresses (a VPC or
-			// Kubernetes cluster), so this is the only way that common
-			// deployment shape can ever be reached.
-			if !publicIP(resolved.IP) && !allowlistedHost && !allowlistedCIDR {
-				return nil, fmt.Errorf("mlflow tracking host resolved to a private or local address")
-			}
-			if len(policy.AllowedCIDRs) > 0 && !allowlistedCIDR {
-				return nil, fmt.Errorf("mlflow tracking host resolved to an address outside the allowed CIDR ranges")
-			}
-		}
-		if len(policy.AllowedHosts) > 0 && !allowlistedHost {
-			return nil, fmt.Errorf("mlflow tracking host %q is not in the allowed host list", host)
-		}
-		return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
-	}
-	return transport, nil
-}
-
-func loadCACertPool(pemData string) (*x509.CertPool, error) {
-	pool, err := x509.SystemCertPool()
-	if err != nil || pool == nil {
-		pool = x509.NewCertPool()
-	}
-	if !pool.AppendCertsFromPEM([]byte(pemData)) {
-		return nil, fmt.Errorf("no valid PEM certificates found")
-	}
-	return pool, nil
 }
 
 // --- wire DTOs (MLflow Tracking REST API JSON shapes) ---
@@ -563,17 +481,12 @@ func newClientError(resp *http.Response, raw []byte) *ClientError {
 func classifyNetworkError(err error) error {
 	// Any transport-level failure (DNS, connect, TLS handshake, timeout,
 	// connection reset) is treated as retryable (design doc section
-	// 10.2's "network timeout/reset") unless it's actually our own SSRF
-	// guard rejecting the address — that is a configuration problem, not a
+	// 10.2's "network timeout/reset") unless it's the outbound policy
+	// refusing the address — that is a configuration problem, not a
 	// transient one, and retrying it endlessly would just hammer a
 	// deliberately-blocked target.
-	msg := err.Error()
-	retryable := true
-	if strings.Contains(msg, "private or local address") || strings.Contains(msg, "not in the allowed host list") ||
-		strings.Contains(msg, "outside the allowed CIDR ranges") || strings.Contains(msg, "did not resolve") {
-		retryable = false
-	}
-	return &ClientError{Message: "mlflow request failed: " + sanitizeNetErr(msg), retryable: retryable}
+	retryable := !errors.Is(err, outbound.ErrRefused)
+	return &ClientError{Message: "mlflow request failed: " + sanitizeNetErr(err.Error()), retryable: retryable}
 }
 
 // sanitizeNetErr strips a *url.Error's redundant "Get \"https://host/path?

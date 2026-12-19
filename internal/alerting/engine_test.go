@@ -29,6 +29,12 @@ func (n captureNotifier) Send(_ context.Context, message notify.Message) error {
 	return nil
 }
 
+type captureOpener struct{ messages chan notify.Message }
+
+func (o captureOpener) Open(string, map[string]string) (notify.Notifier, error) {
+	return captureNotifier(o), nil
+}
+
 type closedBus struct{}
 
 func (closedBus) Publish(event.Event) {}
@@ -39,7 +45,7 @@ func (closedBus) Subscribe() (<-chan event.Event, func()) {
 }
 
 func TestEngineStopsWhenEventSubscriptionCloses(t *testing.T) {
-	engine := alerting.NewEngine(nil, testCredentialResolver{})
+	engine := alerting.NewEngine(nil, testCredentialResolver{}, captureOpener{})
 	done := engine.Start(context.Background(), closedBus{})
 	select {
 	case <-done:
@@ -52,10 +58,7 @@ func TestEngineDeliversPipelineOutcomeTemplate(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	messages := make(chan notify.Message, 1)
-	engine := alerting.NewEngine(nil, testCredentialResolver{})
-	alerting.SetOpenNotifier(engine, func(string, map[string]string) (notify.Notifier, error) {
-		return captureNotifier{messages: messages}, nil
-	})
+	engine := alerting.NewEngine(nil, testCredentialResolver{}, captureOpener{messages: messages})
 	done := engine.Start(ctx, event.NewHub())
 	pl := &pipeline.Pipeline{
 		Spec: pipeline.PipelineSpec{OnFailure: &pipeline.OnOutcome{Notify: []pipeline.NotifyAction{{
@@ -94,10 +97,7 @@ func TestEngineMatchesEventAndPersistsDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	messages := make(chan notify.Message, 1)
-	engine := alerting.NewEngine(repos.AlertRule, testCredentialResolver{})
-	alerting.SetOpenNotifier(engine, func(string, map[string]string) (notify.Notifier, error) {
-		return captureNotifier{messages: messages}, nil
-	})
+	engine := alerting.NewEngine(repos.AlertRule, testCredentialResolver{}, captureOpener{messages: messages})
 	if err := engine.Refresh(ctx); err != nil {
 		t.Fatal(err)
 	}

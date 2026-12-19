@@ -15,6 +15,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/loykin/piper/internal/manifest"
+	"github.com/loykin/piper/internal/notify"
+	"github.com/loykin/piper/internal/outbound"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/security"
 )
@@ -94,6 +96,30 @@ func TestStoreValidatesNotificationCredentialShapeAndDestination(t *testing.T) {
 		Data: map[string]string{"url": "https://example.com/hook", "header_Authorization": "Bearer secret"},
 	}); err != nil {
 		t.Fatalf("Create valid webhook: %v", err)
+	}
+}
+
+// A webhook on a private address is refused by default with an error that
+// names the config keys that allow it, and accepted once the installation's
+// outbound policy trusts it.
+func TestStoreWebhookPrivateAddressFollowsOutboundPolicy(t *testing.T) {
+	req := CreateRequest{Name: "hook", Kind: KindWebhook, Data: map[string]string{"url": "https://10.20.0.5/hook"}}
+	strict, _ := newTestStore(t)
+	_, err := strict.Create(context.Background(), testProjectID, req)
+	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "outbound.trusted_cidrs") {
+		t.Fatalf("Create() error = %v, want ErrInvalid naming outbound.trusted_cidrs", err)
+	}
+	trusting, _ := newTestStoreWithPolicy(t, outbound.Policy{TrustedCIDRs: []string{"10.20.0.0/16"}})
+	if _, err := trusting.Create(context.Background(), testProjectID, req); err != nil {
+		t.Fatalf("Create() with a trusted range: %v", err)
+	}
+	hostReq := CreateRequest{Name: "hook2", Kind: KindSlack, Data: map[string]string{"webhook_url": "https://localhost/hook"}}
+	if _, err := strict.Create(context.Background(), testProjectID, hostReq); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "outbound.trusted_hosts") {
+		t.Fatalf("Create() localhost error = %v, want ErrInvalid naming outbound.trusted_hosts", err)
+	}
+	trustingHost, _ := newTestStoreWithPolicy(t, outbound.Policy{TrustedHosts: []string{"localhost"}})
+	if _, err := trustingHost.Create(context.Background(), testProjectID, hostReq); err != nil {
+		t.Fatalf("Create() with a trusted host: %v", err)
 	}
 }
 
@@ -390,12 +416,21 @@ func TestScrubCredentialsMasksRawAndEncodedToken(t *testing.T) {
 
 func newTestStore(t *testing.T) (*Store, *memoryRepo) {
 	t.Helper()
+	return newTestStoreWithPolicy(t, outbound.Policy{})
+}
+
+func newTestStoreWithPolicy(t *testing.T, policy outbound.Policy) (*Store, *memoryRepo) {
+	t.Helper()
+	notifiers, err := notify.NewOpener(policy)
+	if err != nil {
+		t.Fatal(err)
+	}
 	repo := &memoryRepo{
 		meta:     map[string]*Metadata{},
 		values:   map[string][]byte{},
 		markUsed: map[string]int{},
 	}
-	store, err := NewStore(repo, "pbkdf2:test-key")
+	store, err := NewStore(repo, "pbkdf2:test-key", notifiers)
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}

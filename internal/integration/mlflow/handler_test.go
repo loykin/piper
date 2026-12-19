@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/loykin/piper/internal/credential"
+	"github.com/loykin/piper/internal/outbound"
 )
 
 type fakeCredentials struct {
@@ -86,5 +88,33 @@ func TestIntegrationJSONHasNoNotebookExportField(t *testing.T) {
 	}
 	if _, ok := fields["export_notebook_executions"]; ok {
 		t.Fatalf("integration JSON still carries export_notebook_executions: %s", b)
+	}
+}
+
+// The handler refuses a tracking_uri the outbound policy does not allow,
+// naming the config key that allows it, and reports a missing URI as such.
+func TestCheckTrackingURIFollowsOutboundPolicy(t *testing.T) {
+	t.Parallel()
+	strict := NewHandler(HandlerDeps{})
+	for raw, want := range map[string]string{
+		"":                                    "tracking_uri is required",
+		"https://mlflow.example.com/?token=x": "credentials in the query string",
+		"http://mlflow.example.com":           "outbound.allow_http",
+		"https://10.0.0.5:5000":               "outbound.trusted_cidrs",
+		"https://localhost:5000":              "outbound.trusted_hosts",
+	} {
+		err := strict.checkTrackingURI(raw)
+		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), want) {
+			t.Errorf("checkTrackingURI(%q) = %v, want ErrInvalid naming %q", raw, err, want)
+		}
+	}
+	if err := strict.checkTrackingURI("https://mlflow.example.com"); err != nil {
+		t.Fatalf("public https tracking_uri refused: %v", err)
+	}
+	trusting := NewHandler(HandlerDeps{Outbound: outbound.Policy{AllowHTTP: true, TrustedHosts: []string{"mlflow.internal"}, TrustedCIDRs: []string{"10.0.0.0/8"}}})
+	for _, raw := range []string{"http://mlflow.internal:5000", "https://10.0.0.5:5000", "https://mlflow.example.com"} {
+		if err := trusting.checkTrackingURI(raw); err != nil {
+			t.Errorf("checkTrackingURI(%q) with a trusting policy = %v", raw, err)
+		}
 	}
 }

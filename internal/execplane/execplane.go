@@ -29,6 +29,7 @@ import (
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/execution"
 	notebookmcp "github.com/loykin/piper/internal/notebook/execution/mcp"
+	"github.com/loykin/piper/internal/notify"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
@@ -171,11 +172,6 @@ func New(cfg Config) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open execution store: %w", err)
 	}
-	repos.Mlflow.SetSSRFPolicy(mlflow.SSRFPolicy{
-		AllowInsecureHTTP: cfg.Integrations.Mlflow.AllowInsecureHTTP,
-		AllowedHosts:      cfg.Integrations.Mlflow.AllowedHosts,
-		AllowedCIDRs:      cfg.Integrations.Mlflow.AllowedCIDRs,
-	})
 	// The reserved system project is an execution-plane seed: it owns
 	// system-scoped credentials and has no directory entry.
 	if err := repos.Project.Create(context.Background(), project.SystemID); err != nil {
@@ -191,7 +187,15 @@ func New(cfg Config) (*App, error) {
 		secretKey = "pbkdf2:piper-dev-insecure-key-change-in-production"
 		slog.Warn("server.secret_encryption_key is not set — using an insecure dev key because server.allow_insecure_dev_key=true")
 	}
-	credentialStore, err := credential.NewStore(repos.Credential, secretKey)
+	// cfg.Outbound decides which user-entered URLs the server may call:
+	// notification destinations (credential store writes and tests, alert
+	// delivery) and MLflow tracking URIs (handler, client).
+	notifiers, err := notify.NewOpener(cfg.Outbound)
+	if err != nil {
+		_ = repos.Close()
+		return nil, fmt.Errorf("create notifier: %w", err)
+	}
+	credentialStore, err := credential.NewStore(repos.Credential, secretKey, notifiers)
 	if err != nil {
 		_ = repos.Close()
 		return nil, fmt.Errorf("create credential store: %w", err)
@@ -331,7 +335,7 @@ func New(cfg Config) (*App, error) {
 			Executions: p.notebookExecutions,
 		}, notebookmcp.Config{SessionTTL: cfg.MCP.SessionTTL})
 	}
-	p.alertEngine = ialerting.NewEngine(repos.AlertRule, credentialStore)
+	p.alertEngine = ialerting.NewEngine(repos.AlertRule, credentialStore, notifiers)
 	p.alerts = alerting.NewService(repos.AlertRule, credentialStore, p.alertEngine.Refresh)
 	if err := p.alertEngine.Refresh(context.Background()); err != nil {
 		stopFn()
@@ -390,16 +394,11 @@ func New(cfg Config) (*App, error) {
 
 	// MLflow tracking export (docs/design/mlflow-tracking-adapter.md, Phase 1):
 	// resolve-per-integration Client factory (credential lookup +
-	// SSRF-policy-bound HTTP client), the Exporter (outbox.Handler), and the
+	// outbound-policy-bound HTTP client), the Exporter (outbox.Handler), and the
 	// enqueue closure wired into runlifecycle.Deps below. None of this talks
 	// to MLflow on this synchronous construction/request path — only the
 	// Dispatcher goroutine started further down does, and only once an
 	// event has actually been claimed (design doc section 4.3).
-	mlflowSSRFPolicy := mlflow.SSRFPolicy{
-		AllowInsecureHTTP: cfg.Integrations.Mlflow.AllowInsecureHTTP,
-		AllowedHosts:      cfg.Integrations.Mlflow.AllowedHosts,
-		AllowedCIDRs:      cfg.Integrations.Mlflow.AllowedCIDRs,
-	}
 	mlflowClients := func(ctx context.Context, integration *mlflow.MLflowIntegration) (mlflow.Client, error) {
 		cred, err := credentialStore.ResolveMlflow(ctx, integration.ProjectID, integration.CredentialRef)
 		if err != nil {
@@ -411,7 +410,7 @@ func New(cfg Config) (*App, error) {
 			Username:    cred.Data["username"],
 			Password:    cred.Data["password"],
 			CACertPEM:   cred.Data["ca_cert"],
-			Policy:      mlflowSSRFPolicy,
+			Policy:      cfg.Outbound,
 			Timeout:     cfg.Integrations.Mlflow.RequestTimeout,
 		})
 	}

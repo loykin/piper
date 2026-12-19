@@ -234,6 +234,28 @@ For production:
 - use PostgreSQL and an appropriate availability design before adding server
   replicas
 
+### Outbound URLs
+
+Users enter URLs the server calls: webhook and Slack alert destinations
+(notification credentials) and MLflow tracking URIs. By default Piper calls
+only `https` URLs on public addresses; loopback, private, link-local and
+multicast addresses and `localhost` names are refused when the URL is saved
+and again at every connection. To reach an in-house webhook or a
+self-hosted MLflow server, exempt it:
+
+```yaml
+outbound:
+  allow_http: false          # also allow http:// URLs
+  trusted_hosts: [mlflow.internal]
+  trusted_cidrs: [10.0.0.0/8]
+```
+
+`trusted_hosts` are exact host names allowed to resolve to non-public
+addresses; `trusted_cidrs` are non-public address ranges allowed. Neither
+restricts public destinations. A refused URL's error names the key to set.
+`outbound` is an execution-plane key: on a Member it is set in the Member's
+own configuration.
+
 ### Runtime settings
 
 `runtime.type` selects exactly one execution backend for pipeline, notebook,

@@ -8,11 +8,6 @@ import "context"
 // follow-up task (design doc section 6.3) — nor any exporter/dispatcher
 // behavior; this is the connection/credential/schema foundation only.
 type Repository interface {
-	// SetSSRFPolicy updates the repository's validated MLflow endpoint
-	// policy, used when resolving/dialing a tracking_uri. Called once
-	// during startup wiring (piper.go) after config is loaded.
-	SetSSRFPolicy(policy SSRFPolicy)
-
 	// CreateIntegration persists a new integration. If m.Default is true,
 	// implementations must atomically clear Default on every other
 	// integration in the same project first, so at most one default

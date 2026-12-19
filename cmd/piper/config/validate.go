@@ -64,6 +64,9 @@ func ValidateServer(c RootConfig) error {
 	if err := validateIntegrations(c.Integrations); err != nil {
 		return err
 	}
+	if err := c.Outbound.Validate(); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
 	// With a Local Member the process runs both halves of MCP: the endpoint
 	// (mcp.enabled) and the Home's Origin edge check (mcp.allowed_origins).
 	// Turning MCP on requires an explicit Origin decision.
@@ -118,7 +121,6 @@ func validateIntegrations(c IntegrationsConfig) error {
 	if err := mlflow.ValidateDispatcherConfig(
 		m.DispatcherConcurrency, m.BatchSize, m.MaxAttemptsBeforeDead,
 		m.RequestTimeout, m.LeaseDuration, m.PollInterval,
-		m.AllowedHosts, m.AllowedCIDRs,
 	); err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
@@ -129,7 +131,7 @@ func validateIntegrations(c IntegrationsConfig) error {
 // control-plane-only Home (home mode, empty runtime.type) rejects them
 // instead of ignoring them (docs/design/control-execution-split.md §4).
 var ExecutionPlaneKeys = []string{
-	"runtime", "storage", "stats", "notebook", "notebook_execution", "integrations",
+	"runtime", "storage", "stats", "notebook", "notebook_execution", "integrations", "outbound",
 	"mcp.enabled", "mcp.session_ttl",
 	"server.workload_key", "server.secret_encryption_key", "server.allow_insecure_dev_key",
 	"server.retention", "server.schedule", "server.db.execution",

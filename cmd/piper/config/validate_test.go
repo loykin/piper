@@ -59,11 +59,11 @@ func TestValidateServerRejectsInvalidNotebookExecutionAndMCP(t *testing.T) {
 	}
 }
 
-func TestValidateServerRejectsInvalidMLflowAllowlist(t *testing.T) {
+func TestValidateServerRejectsInvalidOutboundPolicy(t *testing.T) {
 	cfg := RootConfig{Storage: StorageConfig{URL: "s3://bucket"}, Runtime: RuntimeConfig{Type: InfrastructureBaremetal}}
-	cfg.Integrations.MLflow.AllowedCIDRs = []string{"not-a-cidr"}
-	if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "allowed_cidrs") {
-		t.Fatalf("expected allowed_cidrs error, got: %v", err)
+	cfg.Outbound.TrustedCIDRs = []string{"not-a-cidr"}
+	if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "outbound.trusted_cidrs") {
+		t.Fatalf("expected outbound.trusted_cidrs error, got: %v", err)
 	}
 }
 
@@ -379,6 +379,7 @@ func TestValidateControlPlaneOnlyHome(t *testing.T) {
 		"storage":                       func(c *RootConfig) { c.Storage.URL = "s3://bucket" },
 		"stats":                         func(c *RootConfig) { c.Stats.Logs.Retention = time.Hour },
 		"notebook":                      func(c *RootConfig) { c.Notebook.PortRange = "9000-9100" },
+		"outbound":                      func(c *RootConfig) { c.Outbound.AllowHTTP = true },
 		"runtime":                       func(c *RootConfig) { c.Runtime.WorkloadAddr = ":9999" },
 		"mcp.enabled":                   func(c *RootConfig) { c.MCP.Enabled = true; c.MCP.AllowedOrigins = []string{"https://x"} },
 		"mcp.session_ttl":               func(c *RootConfig) { c.MCP.SessionTTL = time.Minute },

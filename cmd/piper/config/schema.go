@@ -1,6 +1,10 @@
 package config
 
-import "time"
+import (
+	"time"
+
+	"github.com/loykin/piper/internal/outbound"
+)
 
 type RootConfig struct {
 	Version           int                     `mapstructure:"version" yaml:"version"`
@@ -12,6 +16,7 @@ type RootConfig struct {
 	Notebook          NotebookConfig          `mapstructure:"notebook" yaml:"notebook"`
 	NotebookExecution NotebookExecutionConfig `mapstructure:"notebook_execution" yaml:"notebook_execution"`
 	Integrations      IntegrationsConfig      `mapstructure:"integrations" yaml:"integrations"`
+	Outbound          outbound.Policy         `mapstructure:"outbound" yaml:"outbound"`
 	MCP               MCPConfig               `mapstructure:"mcp" yaml:"mcp"`
 	Deployment        DeploymentConfig        `mapstructure:"deployment" yaml:"deployment"`
 	Home              HomeConfig              `mapstructure:"home" yaml:"home"`
@@ -49,9 +54,6 @@ type MLflowConfig struct {
 	MaxAttemptsBeforeDead int           `mapstructure:"max_attempts_before_dead" yaml:"max_attempts_before_dead"`
 	LeaseDuration         time.Duration `mapstructure:"lease_duration" yaml:"lease_duration"`
 	PollInterval          time.Duration `mapstructure:"poll_interval" yaml:"poll_interval"`
-	AllowInsecureHTTP     bool          `mapstructure:"allow_insecure_http" yaml:"allow_insecure_http"`
-	AllowedHosts          []string      `mapstructure:"allowed_hosts" yaml:"allowed_hosts"`
-	AllowedCIDRs          []string      `mapstructure:"allowed_cidrs" yaml:"allowed_cidrs"`
 }
 
 type MCPConfig struct {

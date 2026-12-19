@@ -169,7 +169,8 @@ notebook_execution:
   file_read_bytes: 1048576
 
 # MLflow connections themselves are created per project in Integrations.
-# This block controls the durable export dispatcher and outbound policy.
+# This block controls the durable export dispatcher; which tracking URIs the
+# server may call is the outbound block below.
 integrations:
   mlflow:
     enabled: false
@@ -179,9 +180,18 @@ integrations:
     max_attempts_before_dead: 20
     lease_duration: 30s
     poll_interval: 5s
-    allow_insecure_http: false
-    allowed_hosts: []
-    allowed_cidrs: []
+
+# Which user-entered URLs the server may call: webhook and Slack alert
+# destinations (notification credentials) and MLflow tracking URIs. The
+# default allows https to public addresses only; loopback, private,
+# link-local and multicast addresses and "localhost" names are refused,
+# both when the URL is saved and at every connection (each resolved address
+# is checked). The lists below only exempt destinations from that block;
+# public destinations stay allowed.
+outbound:
+  allow_http: false   # also allow http:// URLs
+  trusted_hosts: []   # exact host names allowed to resolve to non-public addresses, e.g. [mlflow.internal]
+  trusted_cidrs: []   # non-public address ranges allowed, e.g. [10.0.0.0/8]
 
 # Notebook MCP transport: read notebooks, and run notebooks or cells under
 # notebook_execution.mcp_policy. Enabling it requires an explicit browser

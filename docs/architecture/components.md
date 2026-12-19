@@ -276,13 +276,17 @@ Artifact store and the workload `/store`.
   `last_*` (`alerting.Engine` through `RecordDelivery`).
 - **Interfaces**: subscribes to the in-process event bus ([contract-events](#contract-events)).
 - **Code**: `internal/alerting` (rules, handler and the
-  delivery engine), `internal/notify`, `internal/event`.
+  delivery engine), `internal/notify`, `internal/event`. Destinations are
+  checked by the outbound policy (`internal/outbound`,
+  [api-conventions](../playbooks/backend/api-conventions.md#calling-user-entered-urls)).
 
 ### integrations
 - **Does**: exports pipeline runs to MLflow through a transactional outbox.
 - **Owns**: `mlflow_integrations`, `mlflow_experiment_links`, `mlflow_run_links`,
   `integration_outbox_events`.
 - **Code**: `internal/integration/mlflow`, `internal/integration/outbox`.
+  Tracking URIs are checked by the outbound policy (`internal/outbound`,
+  [api-conventions](../playbooks/backend/api-conventions.md#calling-user-entered-urls)).
 - **Design**: [mlflow-tracking-adapter](../design/mlflow-tracking-adapter.md).
 
 ### federation
@@ -455,4 +459,5 @@ Every design answers each row ([design template](../design/README.md#template)).
 | Retention | Does it grow without bound? Which TTL job removes it? | [deletion](../playbooks/backend/deletion.md) |
 | Auth / roles | Which project role reads and which writes? Does a workload get anything new? | [api-conventions](../playbooks/backend/api-conventions.md), [notebooks#access](../playbooks/backend/notebooks.md#access), [overview §3.1](overview.md#31-what-a-workload-receives) |
 | Storage backend | Does it work with the built-in store, `file://` and `s3://`, from inside a container? | [storage](../playbooks/backend/storage.md) |
+| Outbound calls | Does the server call a URL a user entered? Is it checked and dialled only through `internal/outbound`? | [api-conventions](../playbooks/backend/api-conventions.md#calling-user-entered-urls) |
 | Remote Member | Does it work when the project is owned by a remote Member: the request relayed, the workload run on that Member's runtime against its database and store? | [design/federation.md](../design/federation.md), [ADR 0006](../decisions/0006-federate-installations-for-several-runtimes.md) |

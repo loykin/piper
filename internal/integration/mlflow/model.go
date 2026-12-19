@@ -96,13 +96,12 @@ func (m *MLflowIntegration) IsDeleted() bool {
 const DefaultExperimentTemplate = "piper/{project_id}/{experiment_or_pipeline}"
 
 // Validate checks the structural invariants this package is responsible for
-// at write time (design doc section 5.3's SSRF boundary plus the basic
-// required-field/enum checks). It does not check credential existence/kind —
-// that requires the credential.Store dependency the future service layer
-// will inject; this is the "at minimum, validate at model/repository write
-// time" floor called out for this phase.
-func (m *MLflowIntegration) Validate(policy SSRFPolicy) error {
-	return validateIntegration(m, policy)
+// at write time (required fields, the enum, and the TrackingURI storage
+// rule). It does not check credential existence/kind or the outbound policy
+// — the HTTP handler does, where the credential store and the policy are
+// available.
+func (m *MLflowIntegration) Validate() error {
+	return validateIntegration(m)
 }
 
 // MLflowExperimentLink maps a Piper "group" (an Experiment name or, absent

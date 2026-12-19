@@ -3,20 +3,24 @@ package mlflow
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/loykin/piper/internal/outbound"
 )
 
 // newTestClient builds an httpClient against srv, bypassing NewHTTPClient's
-// SSRF validation. httptest's 127.0.0.1 could be admitted through
-// SSRFPolicy.AllowedHosts/AllowedCIDRs (see
-// TestNewHTTPClient_AllowsPrivateTrackingURIWhenAllowlisted), but these
-// wire-format/behavior tests aren't exercising the SSRF boundary itself, so
-// this constructs the same *httpClient with a plain transport instead of
+// outbound policy. httptest's 127.0.0.1 could be admitted through
+// outbound.Policy.TrustedCIDRs (see
+// TestNewHTTPClient_AllowsPrivateTrackingURIWhenTrusted), but these
+// wire-format/behavior tests aren't exercising the policy itself, so this
+// constructs the same *httpClient with a plain transport instead of
 // threading a policy through every table-driven server case here.
 func newTestClient(t *testing.T, srv *httptest.Server) Client {
 	t.Helper()
@@ -278,20 +282,19 @@ func TestHTTPClient_ResponseSizeIsBounded(t *testing.T) {
 }
 
 func TestNewHTTPClient_RejectsPrivateTrackingURI(t *testing.T) {
-	_, err := NewHTTPClient(HTTPClientConfig{TrackingURI: "https://192.168.1.10:5000", Policy: DefaultSSRFPolicy()})
-	if err == nil {
-		t.Fatal("expected NewHTTPClient to reject a private-IP tracking URI")
+	_, err := NewHTTPClient(HTTPClientConfig{TrackingURI: "https://192.168.1.10:5000"})
+	if err == nil || !strings.Contains(err.Error(), "outbound.trusted_cidrs") {
+		t.Fatalf("err = %v, want a refusal naming outbound.trusted_cidrs", err)
 	}
 }
 
-// TestNewHTTPClient_AllowsPrivateTrackingURIWhenAllowlisted covers an
+// TestNewHTTPClient_AllowsPrivateTrackingURIWhenTrusted covers an
 // adversarial QA finding (2026-08-31, 2026-09-02): a self-hosted MLflow
 // server living at a private/loopback address (the common self-hosted
 // deployment shape) must be reachable once an admin explicitly trusts it
-// via AllowedHosts or AllowedCIDRs — both the write-time ValidateTrackingURI
-// check and newSafeTransport's dial-time re-check must honor that trust,
-// not just the URL parse.
-func TestNewHTTPClient_AllowsPrivateTrackingURIWhenAllowlisted(t *testing.T) {
+// via outbound.trusted_hosts or outbound.trusted_cidrs — both the URL check
+// and the dial-time re-check must honor that trust.
+func TestNewHTTPClient_AllowsPrivateTrackingURIWhenTrusted(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"experiment": map[string]any{"experiment_id": "1", "name": "x", "lifecycle_stage": "active"},
@@ -303,47 +306,46 @@ func TestNewHTTPClient_AllowsPrivateTrackingURIWhenAllowlisted(t *testing.T) {
 		t.Fatalf("parse httptest URL: %v", err)
 	}
 
-	t.Run("AllowedHosts", func(t *testing.T) {
-		c, err := NewHTTPClient(HTTPClientConfig{
-			TrackingURI: srv.URL,
-			Policy: SSRFPolicy{
-				AllowInsecureHTTP: true,
-				AllowedHosts:      []string{srvURL.Hostname()},
-			},
+	for name, policy := range map[string]outbound.Policy{
+		"TrustedHosts": {AllowHTTP: true, TrustedHosts: []string{srvURL.Hostname()}},
+		"TrustedCIDRs": {AllowHTTP: true, TrustedCIDRs: []string{srvURL.Hostname() + "/32"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, err := NewHTTPClient(HTTPClientConfig{TrackingURI: srv.URL, Policy: policy})
+			if err != nil {
+				t.Fatalf("NewHTTPClient: %v", err)
+			}
+			if _, err := c.GetExperimentByName(context.Background(), "x"); err != nil {
+				t.Fatalf("GetExperimentByName: %v", err)
+			}
 		})
-		if err != nil {
-			t.Fatalf("NewHTTPClient: %v", err)
-		}
-		if _, err := c.GetExperimentByName(context.Background(), "x"); err != nil {
-			t.Fatalf("GetExperimentByName: %v", err)
-		}
-	})
+	}
 
-	t.Run("AllowedCIDRs", func(t *testing.T) {
-		c, err := NewHTTPClient(HTTPClientConfig{
-			TrackingURI: srv.URL,
-			Policy: SSRFPolicy{
-				AllowInsecureHTTP: true,
-				AllowedCIDRs:      []string{srvURL.Hostname() + "/32"},
-			},
-		})
-		if err != nil {
-			t.Fatalf("NewHTTPClient: %v", err)
-		}
-		if _, err := c.GetExperimentByName(context.Background(), "x"); err != nil {
-			t.Fatalf("GetExperimentByName: %v", err)
-		}
-	})
-
-	t.Run("StillRejectedWithoutAllowlist", func(t *testing.T) {
-		_, err := NewHTTPClient(HTTPClientConfig{
-			TrackingURI: srv.URL,
-			Policy:      SSRFPolicy{AllowInsecureHTTP: true},
-		})
+	t.Run("StillRejectedWithoutTrust", func(t *testing.T) {
+		_, err := NewHTTPClient(HTTPClientConfig{TrackingURI: srv.URL, Policy: outbound.Policy{AllowHTTP: true}})
 		if err == nil {
-			t.Fatal("expected NewHTTPClient to reject a private-IP tracking URI with no allowlist")
+			t.Fatal("expected NewHTTPClient to reject a private-IP tracking URI that is not trusted")
 		}
 	})
+
+	t.Run("HTTPNeedsAllowHTTP", func(t *testing.T) {
+		_, err := NewHTTPClient(HTTPClientConfig{TrackingURI: srv.URL, Policy: outbound.Policy{TrustedCIDRs: []string{srvURL.Hostname() + "/32"}}})
+		if err == nil || !strings.Contains(err.Error(), "outbound.allow_http") {
+			t.Fatalf("err = %v, want a refusal naming outbound.allow_http", err)
+		}
+	})
+}
+
+// A connection the outbound policy refuses at dial time is a configuration
+// problem, not a transient failure: the client error is not retryable.
+func TestClassifyNetworkError_PolicyRefusalIsNotRetryable(t *testing.T) {
+	refused := &url.Error{Op: "Get", URL: "https://x", Err: fmt.Errorf("dial: %w", outbound.ErrRefused)}
+	if IsRetryable(classifyNetworkError(refused)) {
+		t.Fatal("policy refusal classified as retryable")
+	}
+	if !IsRetryable(classifyNetworkError(&url.Error{Op: "Get", URL: "https://x", Err: errors.New("connection reset")})) {
+		t.Fatal("connection reset classified as not retryable")
+	}
 }
 
 func TestNewHTTPClient_RejectsTokenAndBasicAuthTogether(t *testing.T) {

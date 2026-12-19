@@ -155,10 +155,8 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 			MaxAttemptsBeforeDead: root.Integrations.MLflow.MaxAttemptsBeforeDead,
 			LeaseDuration:         root.Integrations.MLflow.LeaseDuration,
 			PollInterval:          root.Integrations.MLflow.PollInterval,
-			AllowInsecureHTTP:     root.Integrations.MLflow.AllowInsecureHTTP,
-			AllowedHosts:          root.Integrations.MLflow.AllowedHosts,
-			AllowedCIDRs:          root.Integrations.MLflow.AllowedCIDRs,
 		}},
+		Outbound: root.Outbound,
 		MCP: piper.MCPConfig{
 			Enabled: root.MCP.Enabled, AllowedOrigins: root.MCP.AllowedOrigins,
 			AllowedHosts: root.MCP.AllowedHosts, SessionTTL: root.MCP.SessionTTL,

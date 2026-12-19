@@ -31,7 +31,10 @@ integrations:
   mlflow:
     enabled: true
     batch_size: 25
-    allowed_hosts: [mlflow.example.com]
+outbound:
+  allow_http: true
+  trusted_hosts: [mlflow.example.com]
+  trusted_cidrs: [10.0.0.0/8]
 mcp:
   enabled: true
   allowed_origins: [https://app.example.com]
@@ -44,8 +47,11 @@ mcp:
 	if cfg.NotebookExecution.MCPPolicy != "allowed" || cfg.NotebookExecution.MaxRunningPerNotebook != 3 || cfg.NotebookExecution.ExecutionTimeout != 2*time.Hour {
 		t.Fatalf("unexpected notebook execution config: %#v", cfg.NotebookExecution)
 	}
-	if !cfg.Integrations.MLflow.Enabled || cfg.Integrations.MLflow.BatchSize != 25 || len(cfg.Integrations.MLflow.AllowedHosts) != 1 {
+	if !cfg.Integrations.MLflow.Enabled || cfg.Integrations.MLflow.BatchSize != 25 {
 		t.Fatalf("unexpected MLflow config: %#v", cfg.Integrations.MLflow)
+	}
+	if !cfg.Outbound.AllowHTTP || len(cfg.Outbound.TrustedHosts) != 1 || len(cfg.Outbound.TrustedCIDRs) != 1 {
+		t.Fatalf("unexpected outbound config: %#v", cfg.Outbound)
 	}
 	if !cfg.MCP.Enabled || cfg.MCP.SessionTTL != 45*time.Minute || len(cfg.MCP.AllowedOrigins) != 1 {
 		t.Fatalf("unexpected MCP config: %#v", cfg.MCP)

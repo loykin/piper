@@ -8,6 +8,7 @@ import (
 	"github.com/loykin/piper/internal/controlplane"
 	"github.com/loykin/piper/internal/execplane"
 	"github.com/loykin/piper/internal/httpx"
+	"github.com/loykin/piper/internal/outbound"
 	"github.com/loykin/piper/internal/store"
 )
 
@@ -78,6 +79,11 @@ type Config struct {
 	// Integrations configures external system export adapters (MLflow
 	// today — docs/design/mlflow-tracking-adapter.md).
 	Integrations execplane.IntegrationsConfig `yaml:"integrations" mapstructure:"integrations"`
+
+	// Outbound decides which user-entered URLs the server may call: webhook
+	// and Slack alert destinations and MLflow tracking URIs. Execution
+	// plane.
+	Outbound outbound.Policy `yaml:"outbound" mapstructure:"outbound"`
 
 	// MCP configures the project-scoped MCP endpoint: Enabled and
 	// SessionTTL belong to the execution plane, the Origin/Host allowlists
@@ -193,6 +199,7 @@ func (c Config) execConfig() execplane.Config {
 		NotebookExecution: c.NotebookExecution,
 		Runtime:           c.Runtime,
 		Integrations:      c.Integrations,
+		Outbound:          c.Outbound,
 		MCP:               execplane.MCPConfig{Enabled: c.MCP.Enabled, SessionTTL: c.MCP.SessionTTL},
 	}
 }

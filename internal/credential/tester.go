@@ -32,7 +32,7 @@ func (s *Store) Test(ctx context.Context, projectID, name string, req TestReques
 	if meta.Kind == KindGit {
 		result = testGit(ctx, req.Repo, value)
 	} else {
-		result = testNotification(ctx, meta.Kind, value)
+		result = s.testNotification(ctx, meta.Kind, value)
 	}
 
 	msg := result.Message
@@ -43,8 +43,8 @@ func (s *Store) Test(ctx context.Context, projectID, name string, req TestReques
 	return result, nil
 }
 
-func testNotification(ctx context.Context, kind Kind, value Value) TestResult {
-	n, err := notify.Open(string(kind), value.Data, nil)
+func (s *Store) testNotification(ctx context.Context, kind Kind, value Value) TestResult {
+	n, err := s.notifiers.Open(string(kind), value.Data)
 	if err == nil {
 		err = n.Send(ctx, notify.Message{Title: "Piper notification test", Body: "This test confirms that the notification credential is reachable."})
 	}

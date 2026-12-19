@@ -11,12 +11,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/url"
 	"sort"
 	"strings"
 
 	"github.com/loykin/piper/internal/manifest"
+	"github.com/loykin/piper/internal/notify"
 )
 
 const (
@@ -42,6 +42,7 @@ type InUseChecker func(ctx context.Context, projectID, name string) (reason stri
 type Store struct {
 	repo          Repository
 	aead          cipher.AEAD
+	notifiers     *notify.Opener
 	inUseCheckers []InUseChecker
 }
 
@@ -53,7 +54,11 @@ func (s *Store) AddInUseChecker(c InUseChecker) {
 	s.inUseCheckers = append(s.inUseCheckers, c)
 }
 
-func NewStore(repo Repository, key string) (*Store, error) {
+// NewStore returns the credential store. notifiers opens slack and webhook
+// credentials: a destination is accepted at write time only when it can be
+// opened (the installation's outbound policy allows it), and Test delivers
+// through it.
+func NewStore(repo Repository, key string, notifiers *notify.Opener) (*Store, error) {
 	if repo == nil {
 		return nil, fmt.Errorf("credential repository is required")
 	}
@@ -69,7 +74,7 @@ func NewStore(repo Repository, key string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("credential encryption: %w", err)
 	}
-	return &Store{repo: repo, aead: aead}, nil
+	return &Store{repo: repo, aead: aead, notifiers: notifiers}, nil
 }
 
 func decodeKey(key string) ([]byte, error) {
@@ -104,7 +109,7 @@ func (s *Store) Get(ctx context.Context, projectID, name string) (*Metadata, err
 }
 
 func (s *Store) Create(ctx context.Context, projectID string, req CreateRequest) (*Metadata, error) {
-	meta, value, err := normalizeCreate(projectID, req)
+	meta, value, err := s.normalizeCreate(projectID, req)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
@@ -136,7 +141,7 @@ func (s *Store) Rotate(ctx context.Context, projectID, name string, req RotateRe
 		return ErrDisabled
 	}
 	data := cleanData(req.Data)
-	if err := validateData(meta.Kind, data); err != nil {
+	if err := s.validateData(meta.Kind, data); err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 	encrypted, err := s.encrypt(Value{Data: data})
@@ -340,7 +345,7 @@ func (s *Store) FindGitByRepo(ctx context.Context, projectID, repoURL string) (*
 	return best, nil
 }
 
-func normalizeCreate(projectID string, req CreateRequest) (*Metadata, Value, error) {
+func (s *Store) normalizeCreate(projectID string, req CreateRequest) (*Metadata, Value, error) {
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		return nil, Value{}, fmt.Errorf("name is required")
@@ -355,7 +360,7 @@ func normalizeCreate(projectID string, req CreateRequest) (*Metadata, Value, err
 		return nil, Value{}, err
 	}
 	data := cleanData(req.Data)
-	if err := validateData(req.Kind, data); err != nil {
+	if err := s.validateData(req.Kind, data); err != nil {
 		return nil, Value{}, err
 	}
 	meta := &Metadata{
@@ -368,7 +373,7 @@ func normalizeCreate(projectID string, req CreateRequest) (*Metadata, Value, err
 	return meta, Value{Data: data}, nil
 }
 
-func validateData(kind Kind, data map[string]string) error {
+func (s *Store) validateData(kind Kind, data map[string]string) error {
 	if len(data) == 0 {
 		return fmt.Errorf("data is required")
 	}
@@ -387,25 +392,25 @@ func validateData(kind Kind, data map[string]string) error {
 		if data["webhook_url"] == "" {
 			return fmt.Errorf("slack credential requires webhook_url")
 		}
-		if err := validateNotificationURL(data["webhook_url"]); err != nil {
-			return fmt.Errorf("slack webhook_url: %w", err)
-		}
 		for key := range data {
 			if key != "webhook_url" {
 				return fmt.Errorf("slack credential field %q is not supported", key)
 			}
 		}
+		if _, err := s.notifiers.Open(string(kind), data); err != nil {
+			return fmt.Errorf("slack webhook_url: %w", err)
+		}
 	case KindWebhook:
 		if data["url"] == "" {
 			return fmt.Errorf("webhook credential requires url")
-		}
-		if err := validateNotificationURL(data["url"]); err != nil {
-			return fmt.Errorf("webhook url: %w", err)
 		}
 		for key := range data {
 			if key != "url" && !strings.HasPrefix(key, "header_") {
 				return fmt.Errorf("webhook credential field %q is not supported", key)
 			}
+		}
+		if _, err := s.notifiers.Open(string(kind), data); err != nil {
+			return fmt.Errorf("webhook url: %w", err)
 		}
 	case KindMlflow:
 		hasToken := data["token"] != ""
@@ -423,21 +428,6 @@ func validateData(kind Kind, data map[string]string) error {
 				return fmt.Errorf("mlflow credential field %q is not supported", key)
 			}
 		}
-	}
-	return nil
-}
-
-func validateNotificationURL(raw string) error {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
-		return fmt.Errorf("must be an https URL without userinfo")
-	}
-	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
-		return fmt.Errorf("must not target a private or local address")
-	}
-	if ip := net.ParseIP(u.Hostname()); ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast()) {
-		return fmt.Errorf("must not target a private or local address")
 	}
 	return nil
 }

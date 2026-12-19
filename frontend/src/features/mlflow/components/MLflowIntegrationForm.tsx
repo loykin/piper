@@ -50,7 +50,7 @@ export function MLflowIntegrationForm({ initial, busy, error, onSubmit, onCancel
   const soleCredential = !initial?.credential_ref && mlflowCredentials.length === 1 ? mlflowCredentials[0].name : null
   return <form className="space-y-4" noValidate onSubmit={handleSubmit(value => onSubmit({ ...value, artifact_mode: 'reference' }))}>
     <FormField label="Name" htmlFor="mlflow-name" error={errors.name?.message}><Input id="mlflow-name" {...register('name')} placeholder="production-mlflow" /></FormField>
-    <FormField label="Tracking URI" htmlFor="mlflow-uri" error={errors.tracking_uri?.message} helperText="HTTPS is required unless the server explicitly allows insecure local HTTP."><Input id="mlflow-uri" className="font-mono" {...register('tracking_uri')} placeholder="https://mlflow.example.com" /></FormField>
+    <FormField label="Tracking URI" htmlFor="mlflow-uri" error={errors.tracking_uri?.message} helperText="HTTPS is required unless the server config sets outbound.allow_http. A private or local address must be trusted in the server's outbound config."><Input id="mlflow-uri" className="font-mono" {...register('tracking_uri')} placeholder="https://mlflow.example.com" /></FormField>
     <FormField label="Credential" htmlFor="mlflow-credential" error={errors.credential_ref?.message} helperText={mlflowCredentials.length === 0 ? 'Create an MLflow credential before configuring the integration.' : 'Credential values stay write-only; only this reference is stored here.'}>
       {soleCredential ? (
         <Input id="mlflow-credential" value={soleCredential} disabled readOnly />

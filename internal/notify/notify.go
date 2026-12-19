@@ -7,6 +7,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
+	"time"
+
+	"github.com/loykin/piper/internal/outbound"
 )
 
 type Message struct {
@@ -19,18 +23,35 @@ type Notifier interface {
 	Send(context.Context, Message) error
 }
 
-func Open(kind string, data map[string]string, client *http.Client) (Notifier, error) {
+// Opener opens notifiers whose destinations the installation's outbound
+// policy allows; every delivery goes through one client built from it.
+type Opener struct {
+	policy outbound.Policy
+	client *http.Client
+}
+
+// NewOpener returns an Opener bound to policy.
+func NewOpener(policy outbound.Policy) (*Opener, error) {
+	client, err := policy.Client(outbound.ClientOptions{Timeout: 10 * time.Second, ResponseHeaderTimeout: 5 * time.Second})
+	if err != nil {
+		return nil, err
+	}
+	return &Opener{policy: policy, client: client}, nil
+}
+
+// Open returns the notifier for a slack or webhook credential's data.
+func (o *Opener) Open(kind string, data map[string]string) (Notifier, error) {
 	switch kind {
 	case "slack":
-		return newHTTPNotifier("slack", data["webhook_url"], nil, client)
+		return o.newHTTPNotifier("slack", data["webhook_url"], nil)
 	case "webhook":
 		headers := make(map[string]string)
 		for key, value := range data {
-			if len(key) > len("header_") && key[:len("header_")] == "header_" {
-				headers[key[len("header_"):]] = value
+			if name, ok := strings.CutPrefix(key, "header_"); ok && name != "" {
+				headers[name] = value
 			}
 		}
-		return newHTTPNotifier("webhook", data["url"], headers, client)
+		return o.newHTTPNotifier("webhook", data["url"], headers)
 	default:
 		return nil, fmt.Errorf("unsupported notification kind %q", kind)
 	}

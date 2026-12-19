@@ -25,14 +25,20 @@ type CredentialResolver interface {
 	ResolveNotification(ctx context.Context, projectID, name string) (credential.NotificationCredential, error)
 }
 
+// NotifierOpener opens the notifier for a resolved notification
+// credential (notify.Opener, bound to the installation's outbound policy).
+type NotifierOpener interface {
+	Open(kind string, data map[string]string) (notify.Notifier, error)
+}
+
 type Engine struct {
 	repo        Repository
 	credentials CredentialResolver
+	notifiers   NotifierOpener
 
-	mu           sync.RWMutex
-	rules        map[string][]*Rule
-	jobs         chan deliveryJob
-	openNotifier func(string, map[string]string) (notify.Notifier, error)
+	mu    sync.RWMutex
+	rules map[string][]*Rule
+	jobs  chan deliveryJob
 }
 
 type deliveryJob struct {
@@ -43,10 +49,8 @@ type deliveryJob struct {
 	message       *notify.Message
 }
 
-func NewEngine(repo Repository, credentials CredentialResolver) *Engine {
-	return &Engine{repo: repo, credentials: credentials, rules: make(map[string][]*Rule), jobs: make(chan deliveryJob, deliveryQueueSize), openNotifier: func(kind string, data map[string]string) (notify.Notifier, error) {
-		return notify.Open(kind, data, nil)
-	}}
+func NewEngine(repo Repository, credentials CredentialResolver, notifiers NotifierOpener) *Engine {
+	return &Engine{repo: repo, credentials: credentials, notifiers: notifiers, rules: make(map[string][]*Rule), jobs: make(chan deliveryJob, deliveryQueueSize)}
 }
 
 func (e *Engine) Refresh(ctx context.Context) error {
@@ -167,7 +171,7 @@ func (e *Engine) deliver(ctx context.Context, job deliveryJob) {
 	resolved, err := e.credentials.ResolveNotification(ctx, job.projectID, job.credentialRef)
 	if err == nil {
 		var notifier notify.Notifier
-		notifier, err = e.openNotifier(string(resolved.Kind), resolved.Data)
+		notifier, err = e.notifiers.Open(string(resolved.Kind), resolved.Data)
 		var message notify.Message
 		if job.message != nil {
 			message = *job.message

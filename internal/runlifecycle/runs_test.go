@@ -42,7 +42,7 @@ func TestStartSweepCancelsStartedTrialsThroughQueue(t *testing.T) {
 	if err := repos.Project.Create(ctx, "project-a"); err != nil {
 		t.Fatalf("Project.Create: %v", err)
 	}
-	creds, err := credential.NewStore(repos.Credential, "pbkdf2:test")
+	creds, err := credential.NewStore(repos.Credential, "pbkdf2:test", nil)
 	if err != nil {
 		t.Fatalf("credential.NewStore: %v", err)
 	}

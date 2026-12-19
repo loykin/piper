@@ -2,18 +2,19 @@ package mlflow
 
 import (
 	"fmt"
-	"net"
+	"net/url"
 	"strings"
 	"time"
 )
 
-// validateIntegration is the write-time validation floor for this
-// foundation phase: required fields, a valid ArtifactMode, and the
-// TrackingURI SSRF checks (design doc section 5.3). Credential existence,
-// kind, enabled state, and project scope are checked by the HTTP handler,
-// where the credential store is available; repositories still enforce that
-// the reference itself is non-empty for non-HTTP callers.
-func validateIntegration(m *MLflowIntegration, policy SSRFPolicy) error {
+// validateIntegration is the write-time validation floor: required fields,
+// a valid ArtifactMode, and the TrackingURI storage rule (validateTrackingURI).
+// Whether the server may call the TrackingURI is the installation's outbound
+// policy, checked by the HTTP handler and again by NewHTTPClient; credential
+// existence, kind, enabled state, and project scope are checked by the HTTP
+// handler, where the credential store is available; repositories still
+// enforce that the reference itself is non-empty for non-HTTP callers.
+func validateIntegration(m *MLflowIntegration) error {
 	if m == nil {
 		return fmt.Errorf("%w: integration is required", ErrInvalid)
 	}
@@ -26,7 +27,7 @@ func validateIntegration(m *MLflowIntegration, policy SSRFPolicy) error {
 	if strings.TrimSpace(m.CredentialRef) == "" {
 		return fmt.Errorf("%w: credential_ref is required", ErrInvalid)
 	}
-	if err := ValidateTrackingURI(m.TrackingURI, policy); err != nil {
+	if err := validateTrackingURI(m.TrackingURI); err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 	switch ArtifactMode(m.ArtifactMode) {
@@ -40,12 +41,39 @@ func validateIntegration(m *MLflowIntegration, policy SSRFPolicy) error {
 	return nil
 }
 
+// validateTrackingURI is the storage rule for TrackingURI: it is stored in
+// plain text, so it must be a URL that carries no credentials in its
+// userinfo or query (design doc section 5.3). Whether the server may call
+// it is outbound.Policy.CheckURL's decision.
+func validateTrackingURI(raw string) error {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return fmt.Errorf("tracking_uri is required")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("tracking_uri must be a valid URL: %w", err)
+	}
+	if u.User != nil {
+		return fmt.Errorf("tracking_uri must not include userinfo/credentials")
+	}
+	for key := range u.Query() {
+		lower := strings.ToLower(key)
+		if strings.Contains(lower, "token") || strings.Contains(lower, "password") ||
+			strings.Contains(lower, "secret") || strings.Contains(lower, "apikey") ||
+			strings.Contains(lower, "api_key") {
+			return fmt.Errorf("tracking_uri must not carry credentials in the query string (found %q)", key)
+		}
+	}
+	return nil
+}
+
 // ValidateDispatcherConfig validates the integrations.mlflow.* dispatcher
 // settings both config layers (cmd/piper/config's CLI/viper config and
 // piper.Config's runtime config) accept — a config field mistake must be
 // rejected identically however the server is started, whether piper.New(cfg)
 // is called directly or through the piper CLI's loader/validator.
-func ValidateDispatcherConfig(dispatcherConcurrency, batchSize, maxAttemptsBeforeDead int, requestTimeout, leaseDuration, pollInterval time.Duration, allowedHosts, allowedCIDRs []string) error {
+func ValidateDispatcherConfig(dispatcherConcurrency, batchSize, maxAttemptsBeforeDead int, requestTimeout, leaseDuration, pollInterval time.Duration) error {
 	if dispatcherConcurrency < 0 {
 		return fmt.Errorf("integrations.mlflow.dispatcher_concurrency must not be negative")
 	}
@@ -63,16 +91,6 @@ func ValidateDispatcherConfig(dispatcherConcurrency, batchSize, maxAttemptsBefor
 	}
 	if pollInterval < 0 {
 		return fmt.Errorf("integrations.mlflow.poll_interval must not be negative")
-	}
-	for _, host := range allowedHosts {
-		if strings.TrimSpace(host) == "" {
-			return fmt.Errorf("integrations.mlflow.allowed_hosts must not contain empty values")
-		}
-	}
-	for _, cidr := range allowedCIDRs {
-		if _, _, err := net.ParseCIDR(strings.TrimSpace(cidr)); err != nil {
-			return fmt.Errorf("integrations.mlflow.allowed_cidrs contains invalid CIDR %q", cidr)
-		}
 	}
 	return nil
 }

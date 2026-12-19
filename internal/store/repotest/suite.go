@@ -916,11 +916,19 @@ func MLflowRepoSuite(t *testing.T, repo mlflow.Repository, projectID string) {
 		}
 	})
 
-	t.Run("Create_rejects_invalid_tracking_uri", func(t *testing.T) {
-		bad := newIntegration("insecure", false)
-		bad.TrackingURI = "http://insecure.mlflow.example.com"
+	// The repository enforces the storage rule (no credentials in the
+	// stored URI); whether the server may call it is the handler's outbound
+	// policy check.
+	t.Run("Create_rejects_credential_bearing_tracking_uri", func(t *testing.T) {
+		bad := newIntegration("credentialed", false)
+		bad.TrackingURI = "https://mlflow.example.com/?access_token=secret"
 		if err := repo.CreateIntegration(ctx, bad); !errors.Is(err, mlflow.ErrInvalid) {
-			t.Fatalf("CreateIntegration(http): err = %v, want ErrInvalid", err)
+			t.Fatalf("CreateIntegration(token in query): err = %v, want ErrInvalid", err)
+		}
+		bad = newIntegration("userinfo", false)
+		bad.TrackingURI = "https://user:pass@mlflow.example.com"
+		if err := repo.CreateIntegration(ctx, bad); !errors.Is(err, mlflow.ErrInvalid) {
+			t.Fatalf("CreateIntegration(userinfo): err = %v, want ErrInvalid", err)
 		}
 	})
 

@@ -30,13 +30,13 @@ func TestConfigValidateK8sRuntime(t *testing.T) {
 	}
 }
 
-func TestConfigValidateRejectsInvalidMLflowCIDR(t *testing.T) {
+func TestConfigValidateRejectsInvalidOutboundCIDR(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Storage.URL = "s3://bucket"
 	cfg.Runtime = RuntimeConfig{Type: RuntimeBaremetal}
-	cfg.Integrations.Mlflow.AllowedCIDRs = []string{"invalid"}
-	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "allowed_cidrs") {
-		t.Fatalf("Validate() error = %v, want allowed_cidrs error", err)
+	cfg.Outbound.TrustedCIDRs = []string{"invalid"}
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "outbound.trusted_cidrs") {
+		t.Fatalf("Validate() error = %v, want outbound.trusted_cidrs error", err)
 	}
 }
 

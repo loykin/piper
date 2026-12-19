@@ -8,6 +8,7 @@ import (
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/integration/mlflow"
 	"github.com/loykin/piper/internal/notebook/execution"
+	"github.com/loykin/piper/internal/outbound"
 	"github.com/loykin/piper/internal/statsstore"
 	"github.com/loykin/piper/internal/store"
 	"k8s.io/client-go/kubernetes"
@@ -68,6 +69,11 @@ type Config struct {
 	// today — docs/design/mlflow-tracking-adapter.md).
 	Integrations IntegrationsConfig `yaml:"integrations" mapstructure:"integrations"`
 
+	// Outbound decides which user-entered URLs the server may call: webhook
+	// and Slack alert destinations and MLflow tracking URIs. The zero value
+	// allows https to public addresses only.
+	Outbound outbound.Policy `yaml:"outbound" mapstructure:"outbound"`
+
 	// MCP configures the project-scoped MCP (Model Context Protocol)
 	// Streamable HTTP endpoint on the Member project router
 	// (docs/design/jupyter-mcp-execution.md §8, §15). Its Origin/Host
@@ -75,18 +81,18 @@ type Config struct {
 	MCP MCPConfig `yaml:"mcp" mapstructure:"mcp"`
 }
 
-// IntegrationsConfig holds server-level operational limits and SSRF policy
-// for external integration adapters. Per-project connection details
-// (tracking URI, credential, export toggles) are DB resources
-// (mlflow.MLflowIntegration), not server config — see design doc section
-// 13.
+// IntegrationsConfig holds server-level operational limits for external
+// integration adapters; which URLs they may call is Config.Outbound.
+// Per-project connection details (tracking URI, credential, export toggles)
+// are DB resources (mlflow.MLflowIntegration), not server config — see
+// design doc section 13.
 type IntegrationsConfig struct {
 	Mlflow MlflowIntegrationsConfig `yaml:"mlflow" mapstructure:"mlflow"`
 }
 
 // MlflowIntegrationsConfig mirrors design doc section 13's
 // `integrations.mlflow.*` server config block: dispatcher operational
-// limits and the TrackingURI SSRF policy. It does not include a
+// limits. It does not include a
 // project-level connection — those live in the mlflow_integrations table.
 type MlflowIntegrationsConfig struct {
 	// Enabled gates the dispatcher only — project integration CRUD is
@@ -110,16 +116,6 @@ type MlflowIntegrationsConfig struct {
 	LeaseDuration time.Duration `yaml:"lease_duration" mapstructure:"lease_duration"`
 	// PollInterval is how often the dispatcher polls when idle.
 	PollInterval time.Duration `yaml:"poll_interval" mapstructure:"poll_interval"`
-	// AllowInsecureHTTP permits a project admin to register an http://
-	// (not https://) TrackingURI. Must only ever be true for local/trusted
-	// development (mlflow.SSRFPolicy's doc comment).
-	AllowInsecureHTTP bool `yaml:"allow_insecure_http" mapstructure:"allow_insecure_http"`
-	// AllowedHosts, when non-empty, restricts every project's TrackingURI
-	// to these exact hostnames.
-	AllowedHosts []string `yaml:"allowed_hosts" mapstructure:"allowed_hosts"`
-	// AllowedCIDRs, when non-empty, restricts a literal-IP TrackingURI host
-	// to these ranges.
-	AllowedCIDRs []string `yaml:"allowed_cidrs" mapstructure:"allowed_cidrs"`
 }
 
 // MCPConfig is the execution plane's part of the MCP endpoint (design doc
@@ -445,8 +441,10 @@ func (c Config) Validate() error {
 	if err := mlflow.ValidateDispatcherConfig(
 		c.Integrations.Mlflow.DispatcherConcurrency, c.Integrations.Mlflow.BatchSize, c.Integrations.Mlflow.MaxAttemptsBeforeDead,
 		c.Integrations.Mlflow.RequestTimeout, c.Integrations.Mlflow.LeaseDuration, c.Integrations.Mlflow.PollInterval,
-		c.Integrations.Mlflow.AllowedHosts, c.Integrations.Mlflow.AllowedCIDRs,
 	); err != nil {
+		return err
+	}
+	if err := c.Outbound.Validate(); err != nil {
 		return err
 	}
 

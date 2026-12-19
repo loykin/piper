@@ -17,6 +17,7 @@ import (
 	"github.com/loykin/piper/internal/credential"
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/integration/outbox"
+	"github.com/loykin/piper/internal/outbound"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/security"
 )
@@ -38,6 +39,9 @@ type HandlerDeps struct {
 		Get(ctx context.Context, projectID, id string) (*run.Run, error)
 	}
 	DispatcherEnabled bool
+	// Outbound is the installation's outbound policy; a TrackingURI the
+	// server may not call is refused at create/update.
+	Outbound outbound.Policy
 	// GenID generates a new integration ID. Defaults to uuid.NewString.
 	GenID func() string
 }
@@ -68,6 +72,18 @@ func (h *Handler) validateCredentialRef(ctx context.Context, projectID, ref stri
 	default:
 		return err
 	}
+}
+
+// checkTrackingURI checks the storage rule first, so a missing or malformed
+// URI is reported as such, then whether the server may call it.
+func (h *Handler) checkTrackingURI(raw string) error {
+	if err := validateTrackingURI(raw); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	if err := h.deps.Outbound.CheckURL(raw); err != nil {
+		return fmt.Errorf("%w: tracking_uri: %v", ErrInvalid, err)
+	}
+	return nil
 }
 
 func writeCredentialRefError(c *gin.Context, err error) {
@@ -254,6 +270,10 @@ func (h *Handler) create(c *gin.Context) {
 	if !httpx.BindJSON(c, &req) {
 		return
 	}
+	if err := h.checkTrackingURI(req.TrackingURI); err != nil {
+		respondError(c, err)
+		return
+	}
 	if err := h.validateCredentialRef(c.Request.Context(), projectContext.ID, req.CredentialRef); err != nil {
 		writeCredentialRefError(c, err)
 		return
@@ -297,6 +317,10 @@ func (h *Handler) update(c *gin.Context) {
 	}
 	var req IntegrationRequest
 	if !httpx.BindJSON(c, &req) {
+		return
+	}
+	if err := h.checkTrackingURI(req.TrackingURI); err != nil {
+		respondError(c, err)
 		return
 	}
 	if err := h.validateCredentialRef(c.Request.Context(), projectContext.ID, req.CredentialRef); err != nil {

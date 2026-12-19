@@ -146,6 +146,7 @@ func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup) memberPro
 		Credentials:       p.credentials,
 		Runs:              p.repos.Run,
 		DispatcherEnabled: p.cfg.Integrations.Mlflow.Enabled,
+		Outbound:          p.cfg.Outbound,
 	}).RegisterRoutes(projectAPI)
 
 	template.NewHandler(template.HandlerDeps{

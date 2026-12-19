@@ -5,7 +5,6 @@ package postgres_test
 import (
 	"context"
 	"database/sql"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -24,33 +23,21 @@ import (
 // TestPlaneMigrations_Postgres applies each plane's migration set alone to an
 // empty database, both sets to one database, and both again (a restart).
 func TestPlaneMigrations_Postgres(t *testing.T) {
-	ctx := context.Background()
-	dsn := startPostgres(t, ctx)
-	admin, err := sql.Open("postgres", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = admin.Close() })
-	for _, name := range []string{"control_only", "execution_only"} {
-		if _, err := admin.ExecContext(ctx, "CREATE DATABASE "+name); err != nil {
-			t.Fatalf("create database %s: %v", name, err)
-		}
-	}
-
-	control, err := controlstore.Open(store.DBConfig{Driver: "postgres", DSN: withDatabase(t, dsn, "control_only")})
+	control, err := controlstore.Open(store.DBConfig{Driver: "postgres", DSN: newDatabase(t)})
 	if err != nil {
 		t.Fatalf("control set on an empty database: %v", err)
 	}
 	requireTables(t, control.DB(), []string{"project_directory", "project_members", "users", "goose_control_version"}, []string{"projects", "runs", "goose_execution_version"})
 	_ = control.Close()
 
-	execution, err := execstore.Open(store.DBConfig{Driver: "postgres", DSN: withDatabase(t, dsn, "execution_only")})
+	execution, err := execstore.Open(store.DBConfig{Driver: "postgres", DSN: newDatabase(t)})
 	if err != nil {
 		t.Fatalf("execution set on an empty database: %v", err)
 	}
 	requireTables(t, execution.DB(), []string{"projects", "runs", "uploads", "goose_execution_version"}, []string{"project_directory", "users", "goose_control_version"})
 	_ = execution.Close()
 
+	dsn := newDatabase(t)
 	for round := 0; round < 2; round++ {
 		shared, sharedRepos := openBoth(t, dsn)
 		requireTables(t, shared.DB(), []string{"project_directory", "projects", "runs", "users", "goose_control_version", "goose_execution_version"}, nil)
@@ -64,7 +51,7 @@ func TestPlaneMigrations_Postgres(t *testing.T) {
 // writer each; deleting one leaves the other.
 func TestSharedDSNPlanesWork_Postgres(t *testing.T) {
 	ctx := context.Background()
-	control, repos := openPostgresPlanes(t, ctx)
+	control, repos := openPostgresPlanes(t)
 	const id = "shared-dsn"
 	if err := repos.Project.Create(ctx, id); err != nil {
 		t.Fatal(err)
@@ -90,7 +77,7 @@ func TestSharedDSNPlanesWork_Postgres(t *testing.T) {
 // the directory entry; deleting it removes the memberships.
 func TestProjectMembersReferenceDirectory_Postgres(t *testing.T) {
 	ctx := context.Background()
-	control, _ := openPostgresPlanes(t, ctx)
+	control, _ := openPostgresPlanes(t)
 	users := pgrepo.NewUserRepo(control.Executor(), store.PrimarySource)
 	members := pgrepo.NewMemberRepo(control.Executor(), store.PrimarySource)
 	now := time.Now().UTC()
@@ -126,16 +113,6 @@ func openBoth(t *testing.T, dsn string) (*controlstore.Repos, *execstore.Repos) 
 		t.Fatalf("execution set beside the control set: %v", err)
 	}
 	return control, repos
-}
-
-func withDatabase(t *testing.T, dsn, name string) string {
-	t.Helper()
-	u, err := url.Parse(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	u.Path = "/" + name
-	return u.String()
 }
 
 func requireTables(t *testing.T, db *sql.DB, present, absent []string) {

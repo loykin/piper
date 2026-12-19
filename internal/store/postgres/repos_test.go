@@ -8,9 +8,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/testcontainers/testcontainers-go"
-	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
-	"github.com/testcontainers/testcontainers-go/wait"
 
 	"github.com/loykin/piper/internal/integration/mlflow"
 	"github.com/loykin/piper/internal/store"
@@ -20,18 +17,18 @@ import (
 )
 
 // openPostgresRepos returns the execution plane of openPostgresPlanes.
-func openPostgresRepos(t *testing.T, ctx context.Context) *execstore.Repos {
+func openPostgresRepos(t *testing.T) *execstore.Repos {
 	t.Helper()
-	_, repos := openPostgresPlanes(t, ctx)
+	_, repos := openPostgresPlanes(t)
 	return repos
 }
 
 // openPostgresPlanes opens both planes on one Postgres database, as a
 // bundled process with one shared DSN does: the table sets are disjoint and
 // each migration set has its own version table.
-func openPostgresPlanes(t *testing.T, ctx context.Context) (*controlstore.Repos, *execstore.Repos) {
+func openPostgresPlanes(t *testing.T) (*controlstore.Repos, *execstore.Repos) {
 	t.Helper()
-	dsn := startPostgres(t, ctx)
+	dsn := newDatabase(t)
 	control, err := controlstore.Open(store.DBConfig{Driver: "postgres", DSN: dsn})
 	if err != nil {
 		t.Fatalf("open control store: %v", err)
@@ -45,35 +42,9 @@ func openPostgresPlanes(t *testing.T, ctx context.Context) (*controlstore.Repos,
 	return control, repos
 }
 
-// startPostgres starts a disposable Postgres and returns its DSN.
-func startPostgres(t *testing.T, ctx context.Context) string {
-	t.Helper()
-
-	ctr, err := tcpostgres.Run(ctx, "postgres:16-alpine",
-		tcpostgres.WithDatabase("piper_test"),
-		tcpostgres.WithUsername("piper"),
-		tcpostgres.WithPassword("piper"),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).
-				WithStartupTimeout(30*time.Second),
-		),
-	)
-	if err != nil {
-		t.Fatalf("start postgres container: %v", err)
-	}
-	t.Cleanup(func() { _ = ctr.Terminate(ctx) })
-
-	dsn, err := ctr.ConnectionString(ctx, "sslmode=disable")
-	if err != nil {
-		t.Fatalf("connection string: %v", err)
-	}
-	return dsn
-}
-
 func TestRunRepo_Postgres(t *testing.T) {
 	ctx := context.Background()
-	repos := openPostgresRepos(t, ctx)
+	repos := openPostgresRepos(t)
 
 	const projectID = "run-repo"
 	if err := repos.Project.Create(ctx, projectID); err != nil {
@@ -84,7 +55,7 @@ func TestRunRepo_Postgres(t *testing.T) {
 
 func TestPipelineTemplateRepo_Postgres(t *testing.T) {
 	ctx := context.Background()
-	repos := openPostgresRepos(t, ctx)
+	repos := openPostgresRepos(t)
 
 	const projectID = "template-repo"
 	if err := repos.Project.Create(ctx, projectID); err != nil {
@@ -94,26 +65,23 @@ func TestPipelineTemplateRepo_Postgres(t *testing.T) {
 }
 
 func TestDirectoryRepo_Postgres(t *testing.T) {
-	ctx := context.Background()
-	control, _ := openPostgresPlanes(t, ctx)
+	control, _ := openPostgresPlanes(t)
 	repotest.DirectoryRepoSuite(t, control.Directory)
 }
 
 func TestExecutionProjectRepo_Postgres(t *testing.T) {
-	ctx := context.Background()
-	repos := openPostgresRepos(t, ctx)
+	repos := openPostgresRepos(t)
 	repotest.ExecutionProjectRepoSuite(t, repos.Project)
 }
 
 func TestFederationRepo_Postgres(t *testing.T) {
-	ctx := context.Background()
-	control, _ := openPostgresPlanes(t, ctx)
+	control, _ := openPostgresPlanes(t)
 	repotest.FederationRepoSuite(t, control.Federation, control.Directory)
 }
 
 func TestSubmissionRepo_Postgres(t *testing.T) {
 	ctx := context.Background()
-	repos := openPostgresRepos(t, ctx)
+	repos := openPostgresRepos(t)
 	const projectID = "submission-repo"
 	if err := repos.Project.Create(ctx, projectID); err != nil {
 		t.Fatal(err)
@@ -123,7 +91,7 @@ func TestSubmissionRepo_Postgres(t *testing.T) {
 
 func TestProjectMutationRepo_Postgres(t *testing.T) {
 	ctx := context.Background()
-	repos := openPostgresRepos(t, ctx)
+	repos := openPostgresRepos(t)
 	const projectID = "project-mutation-repo"
 	if err := repos.Project.Create(ctx, projectID); err != nil {
 		t.Fatal(err)
@@ -133,7 +101,7 @@ func TestProjectMutationRepo_Postgres(t *testing.T) {
 
 func TestStepRepo_Postgres(t *testing.T) {
 	ctx := context.Background()
-	repos := openPostgresRepos(t, ctx)
+	repos := openPostgresRepos(t)
 
 	const projectID = "step-repo"
 	if err := repos.Project.Create(ctx, projectID); err != nil {
@@ -144,7 +112,7 @@ func TestStepRepo_Postgres(t *testing.T) {
 
 func TestCredentialRepo_Postgres(t *testing.T) {
 	ctx := context.Background()
-	repos := openPostgresRepos(t, ctx)
+	repos := openPostgresRepos(t)
 
 	const projectID = "secret-repo"
 	if err := repos.Project.Create(ctx, projectID); err != nil {
@@ -155,7 +123,7 @@ func TestCredentialRepo_Postgres(t *testing.T) {
 
 func TestMlflowRepo_Postgres(t *testing.T) {
 	ctx := context.Background()
-	repos := openPostgresRepos(t, ctx)
+	repos := openPostgresRepos(t)
 
 	const projectID = "mlflow-repo"
 	if err := repos.Project.Create(ctx, projectID); err != nil {
@@ -166,7 +134,7 @@ func TestMlflowRepo_Postgres(t *testing.T) {
 
 func TestOutboxRepo_Postgres(t *testing.T) {
 	ctx := context.Background()
-	repos := openPostgresRepos(t, ctx)
+	repos := openPostgresRepos(t)
 
 	const projectID = "outbox-repo"
 	if err := repos.Project.Create(ctx, projectID); err != nil {
@@ -177,7 +145,7 @@ func TestOutboxRepo_Postgres(t *testing.T) {
 
 func TestNotebookExecutionRepo_Postgres(t *testing.T) {
 	ctx := context.Background()
-	repos := openPostgresRepos(t, ctx)
+	repos := openPostgresRepos(t)
 
 	const projectID = "notebook-execution-repo"
 	if err := repos.Project.Create(ctx, projectID); err != nil {
@@ -191,7 +159,7 @@ func TestNotebookExecutionRepo_Postgres(t *testing.T) {
 // Postgres because the migration relies on the implicit constraint name.
 func TestNotebookRepoRuns_Postgres(t *testing.T) {
 	ctx := context.Background()
-	repos := openPostgresRepos(t, ctx)
+	repos := openPostgresRepos(t)
 
 	const projectID = "notebook-run"
 	if err := repos.Project.Create(ctx, projectID); err != nil {
@@ -202,7 +170,7 @@ func TestNotebookRepoRuns_Postgres(t *testing.T) {
 
 func TestNotebookRepoRuntime_Postgres(t *testing.T) {
 	ctx := context.Background()
-	repos := openPostgresRepos(t, ctx)
+	repos := openPostgresRepos(t)
 
 	const projectID = "notebook-runtime"
 	if err := repos.Project.Create(ctx, projectID); err != nil {
@@ -213,7 +181,7 @@ func TestNotebookRepoRuntime_Postgres(t *testing.T) {
 
 func TestNotebookRepoStatusReport_Postgres(t *testing.T) {
 	ctx := context.Background()
-	repos := openPostgresRepos(t, ctx)
+	repos := openPostgresRepos(t)
 
 	const projectID = "notebook-report"
 	if err := repos.Project.Create(ctx, projectID); err != nil {
@@ -224,7 +192,7 @@ func TestNotebookRepoStatusReport_Postgres(t *testing.T) {
 
 func TestNotebookVolumeRepoColumns_Postgres(t *testing.T) {
 	ctx := context.Background()
-	repos := openPostgresRepos(t, ctx)
+	repos := openPostgresRepos(t)
 
 	const projectID = "notebook-volume"
 	if err := repos.Project.Create(ctx, projectID); err != nil {
@@ -235,7 +203,7 @@ func TestNotebookVolumeRepoColumns_Postgres(t *testing.T) {
 
 func TestServingRepoRuntime_Postgres(t *testing.T) {
 	ctx := context.Background()
-	repos := openPostgresRepos(t, ctx)
+	repos := openPostgresRepos(t)
 
 	const projectID = "serving-runtime"
 	if err := repos.Project.Create(ctx, projectID); err != nil {
@@ -246,7 +214,7 @@ func TestServingRepoRuntime_Postgres(t *testing.T) {
 
 func TestProjectDeleteWithOutboxEvents_Postgres(t *testing.T) {
 	ctx := context.Background()
-	repos := openPostgresRepos(t, ctx)
+	repos := openPostgresRepos(t)
 
 	const projectID = "doomed"
 	if err := repos.Project.Create(ctx, projectID); err != nil {
@@ -271,18 +239,18 @@ func TestProjectDeleteWithOutboxEvents_Postgres(t *testing.T) {
 }
 
 func TestTemplateReferences_Postgres(t *testing.T) {
-	repos := openPostgresRepos(t, context.Background())
+	repos := openPostgresRepos(t)
 	repotest.TemplateReferenceSuite(t, repos.Project, repos.PipelineTemplate, repos.Schedule, repos.Run)
 }
 
 func TestUploads_Postgres(t *testing.T) {
-	repos := openPostgresRepos(t, context.Background())
+	repos := openPostgresRepos(t)
 	repotest.UploadSuite(t, repos.Project, repos.Upload)
 }
 
 func TestProjectScope_Postgres(t *testing.T) {
 	ctx := context.Background()
-	repos := openPostgresRepos(t, ctx)
+	repos := openPostgresRepos(t)
 	repotest.ViewerRepoSuite(t, repos.Project, repos.Viewer)
 	projectID := "notebook-scope-" + uuid.NewString()[:8]
 	if err := repos.Project.Create(ctx, projectID); err != nil {
@@ -296,6 +264,6 @@ func TestProjectScope_Postgres(t *testing.T) {
 }
 
 func TestProjectCreatedAt_Postgres(t *testing.T) {
-	repos := openPostgresRepos(t, context.Background())
+	repos := openPostgresRepos(t)
 	repotest.ProjectCreatedAtSuite(t, repos.Project)
 }

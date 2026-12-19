@@ -7,13 +7,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/loykin/piper/internal/execplane"
 	"github.com/loykin/piper/internal/store"
-	"github.com/testcontainers/testcontainers-go"
-	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
-	"github.com/testcontainers/testcontainers-go/wait"
+	"github.com/loykin/piper/internal/testutil/pgtest"
 )
 
 // The bundled process with one PostgreSQL DSN for both planes: each plane
@@ -21,24 +18,12 @@ import (
 // create/delete writes both.
 func TestBundledProcessWithOneSharedPostgresDSN(t *testing.T) {
 	ctx := context.Background()
-	ctr, err := tcpostgres.Run(ctx, "postgres:16-alpine",
-		tcpostgres.WithDatabase("piper"),
-		tcpostgres.WithUsername("piper"),
-		tcpostgres.WithPassword("piper"),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).
-				WithStartupTimeout(30*time.Second),
-		),
-	)
-	if err != nil {
-		t.Fatalf("start postgres container: %v", err)
-	}
-	t.Cleanup(func() { _ = ctr.Terminate(ctx) })
-	dsn, err := ctr.ConnectionString(ctx, "sslmode=disable")
+	server, err := pgtest.Start(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = server.Close(ctx) })
+	dsn := server.NewDatabase(t)
 	shared := store.DBConfig{Driver: "postgres", DSN: dsn}
 	runtime := execplane.RuntimeConfig{Type: RuntimeBaremetal}
 	a := newTestApp(t, Config{OutputDir: t.TempDir(), DB: DBConfig{Control: shared, Execution: shared}, Runtime: runtime})

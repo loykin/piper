@@ -69,6 +69,15 @@
   and runs it against the plane that owns the table (`controlstore.Open` or
   `execstore.Open`). The Postgres tests (tag `integration`) open both
   planes on one database, which is also how a shared DSN runs.
+- A Postgres integration test gets its database from
+  `internal/testutil/pgtest`: the test binary starts one server
+  (`pgtest.Start`, in `TestMain` when several tests share it) and each test
+  takes an empty database on it (`NewDatabase`). Do not start a container
+  per test: every start is a chance to miss the readiness budget on a busy
+  Docker host, and a full integration run multiplies that by the number of
+  tests (about 25 starts per run before; the likely cause of single
+  `_Postgres` tests failing once and passing on rerun). `pgtest` also owns the readiness wait (the second "ready" log line,
+  then the published port answering), so a new suite does not pick its own.
 - A project in an `internal/execplane` test exists the way `POST /projects`
   makes it: the owner's `projects` row (`App.CreateProject`) and then the
   directory entry (`seedProject` does both for an execution plane with a

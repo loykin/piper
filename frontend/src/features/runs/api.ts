@@ -1,14 +1,15 @@
 // runs feature API
 export type {
-  Run, RunWithSteps, RunDetail, Step, LogLine, CreateRunOptions,
+  Run, RunWithSteps, RunDetail, Step, LogLine,
   ArtifactFile, ArtifactEntry, StepArtifacts, RunFilter,
-  SweepRequest, SweepResponse, ExperimentSummary, RunMetric, RunMetrics, StatsCapabilities,
+  CreateSweepInput, SweepRequest, SweepResponse, ExperimentSummary, RunMetric, RunMetrics,
 } from './types'
 
 import type {
-  Run, RunWithSteps, RunCreated, RunDetail, Step, LogLine, StepArtifacts, RunFilter, SubmitRunRequest, SweepPipelineTemplateRequest,
-  SweepRequest, SweepResponse, ExperimentSummary, RunMetric, RunMetrics, StatsCapabilities,
+  Run, RunWithSteps, RunCreated, RunDetail, Step, LogLine, StepArtifacts, RunFilter,
+  CreateSweepInput, SweepRequest, SweepResponse, ExperimentSummary, RunMetric, RunMetrics,
 } from './types'
+import type { StatsStatus } from '@/features/backends/types'
 import { projectApi, type Paged } from '@/lib/api'
 
 function runListParams(filter?: RunFilter): URLSearchParams {
@@ -41,14 +42,9 @@ export async function listRunsPaged(projectId: string, filter: RunFilter): Promi
   return projectApi(projectId).getPaged<RunWithSteps>(`/runs${qs ? `?${qs}` : ''}`)
 }
 
-export async function createRun(projectId: string, yaml: string, params?: Record<string, unknown>): Promise<RunCreated> {
-  const body: SubmitRunRequest = { yaml, params }
-  return projectApi(projectId).post<RunCreated>('/runs', body)
-}
-
-export async function createSweep(projectId: string, req: SweepRequest): Promise<SweepResponse> {
+export async function createSweep(projectId: string, req: CreateSweepInput): Promise<SweepResponse> {
   const { templateId, ...rest } = req
-  const body: SweepPipelineTemplateRequest = rest
+  const body: SweepRequest = rest
   return projectApi(projectId).post<SweepResponse>(`/pipeline-templates/${encodeURIComponent(templateId)}/sweep`, body)
 }
 
@@ -100,8 +96,9 @@ export async function getRunLogPage(
   return { lines: response.items, nextCursor: response.nextCursor }
 }
 
-export async function getStatsCapabilities(projectId: string): Promise<StatsCapabilities> {
-  return projectApi(projectId).get<StatsCapabilities>('/stats/capabilities')
+/** The Member's statistics backends status, for the Log Viewer's degraded notice. */
+export async function getStatsCapabilities(projectId: string): Promise<StatsStatus> {
+  return projectApi(projectId).get<StatsStatus>('/stats/capabilities')
 }
 
 export function runLogsStreamURL(projectId: string, runID: string, step: string, cursor?: string): string {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline/run"
@@ -118,10 +119,12 @@ func (r *cleanupTestNotebookRepo) StartRun(context.Context, string, string) erro
 func (r *cleanupTestNotebookRepo) FinishRun(context.Context, string, string, string, string) (bool, error) {
 	return false, nil
 }
-func (r *cleanupTestNotebookRepo) ListHistory(context.Context, string, int, int) ([]*notebook.NotebookHistory, error) {
+func (r *cleanupTestNotebookRepo) ListHistory(context.Context, string, history.Filter) ([]*notebook.NotebookHistory, error) {
 	return nil, nil
 }
-func (r *cleanupTestNotebookRepo) CountHistory(context.Context, string) (int, error) { return 0, nil }
+func (r *cleanupTestNotebookRepo) CountHistory(context.Context, string, history.Filter) (int, error) {
+	return 0, nil
+}
 func (r *cleanupTestNotebookRepo) PurgeHistoryBefore(context.Context, time.Time) (int64, error) {
 	return 0, nil
 }
@@ -266,10 +269,12 @@ func (r *cleanupTestServiceRepo) Delete(_ context.Context, projectID, name strin
 	return nil
 }
 func (r *cleanupTestServiceRepo) AppendHistory(context.Context, *serving.Service) error { return nil }
-func (r *cleanupTestServiceRepo) ListHistory(context.Context, string, int, int) ([]*serving.ServiceHistory, error) {
+func (r *cleanupTestServiceRepo) ListHistory(context.Context, string, history.Filter) ([]*serving.ServiceHistory, error) {
 	return nil, nil
 }
-func (r *cleanupTestServiceRepo) CountHistory(context.Context, string) (int, error) { return 0, nil }
+func (r *cleanupTestServiceRepo) CountHistory(context.Context, string, history.Filter) (int, error) {
+	return 0, nil
+}
 func (r *cleanupTestServiceRepo) PurgeHistoryBefore(context.Context, time.Time) (int64, error) {
 	return 0, nil
 }

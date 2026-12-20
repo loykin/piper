@@ -1,6 +1,10 @@
 package serving
 
-import "time"
+import (
+	"time"
+
+	"github.com/loykin/piper/internal/history"
+)
 
 const (
 	StatusStarting = "starting"
@@ -37,20 +41,13 @@ func (s *Service) K8sNamespace() string {
 	return "default"
 }
 
-// ServiceHistory is an immutable record of a past deployment, written when a service is deleted.
+// ServiceHistory is an immutable record of a past deployment, written when
+// the deployment ends: a redeploy replaces it or the service is deleted.
 type ServiceHistory struct {
-	ID         int       `db:"id"`
-	ProjectID  string    `db:"project_id"`
-	Name       string    `db:"name"`
-	RunID      string    `db:"run_id"`
-	Artifact   string    `db:"artifact"`
-	Status     string    `db:"status"`
-	Reason     string    `db:"reason"`
-	Endpoint   string    `db:"endpoint"`
-	Namespace  string    `db:"namespace"`
-	PID        int       `db:"pid"`
-	YAML       string    `db:"yaml"`
-	CreatedBy  string    `db:"created_by"`
-	DeployedAt time.Time `db:"deployed_at"`
-	StoppedAt  time.Time `db:"stopped_at"`
+	history.Record
+	RunID    string `db:"run_id"`
+	Artifact string `db:"artifact"`
+	// Endpoint is where the deployment served while it ran.
+	Endpoint  string `db:"endpoint"`
+	Namespace string `db:"namespace"`
 }

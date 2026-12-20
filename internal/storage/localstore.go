@@ -47,13 +47,11 @@ func NewLocal(root string) (*LocalStore, error) {
 //
 // target is expected to already be absolute and filepath.Clean-ed by the
 // caller (NewLocal calls filepath.Abs before invoking this). It legitimately
-// comes from operator/admin-supplied storage configuration (storage.url, or
-// the system-admin-only, non-persisting POST /storage/settings/test — see
-// storage_admin.go's TestStorageSettings) and is intentionally allowed to
-// name any local path the server process can reach; there is no fixed "safe
-// root" to prefix-check it against, which is exactly why the containment
-// guarantee has to come from os.Root itself rather than from validating
-// target against some other trusted path.
+// comes from operator-supplied storage configuration (storage.url) and is
+// intentionally allowed to name any local path the server process can
+// reach; there is no fixed "safe root" to prefix-check it against, which is
+// exactly why the containment guarantee has to come from os.Root itself
+// rather than from validating target against some other trusted path.
 func mkdirAllBeneathExistingRoot(target string, perm os.FileMode) error {
 	if err := validateAbsoluteCleanPath(target); err != nil {
 		return err

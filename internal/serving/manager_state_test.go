@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/project"
 )
@@ -82,10 +83,12 @@ func (r *stateTestRepo) AppendHistory(_ context.Context, svc *Service) error {
 	r.history = append(r.history, cloneService(svc))
 	return nil
 }
-func (r *stateTestRepo) ListHistory(context.Context, string, int, int) ([]*ServiceHistory, error) {
+func (r *stateTestRepo) ListHistory(context.Context, string, history.Filter) ([]*ServiceHistory, error) {
 	return nil, nil
 }
-func (r *stateTestRepo) CountHistory(context.Context, string) (int, error) { return 0, nil }
+func (r *stateTestRepo) CountHistory(context.Context, string, history.Filter) (int, error) {
+	return 0, nil
+}
 func (r *stateTestRepo) PurgeHistoryBefore(context.Context, time.Time) (int64, error) {
 	return 0, nil
 }
@@ -185,7 +188,7 @@ func TestManagerDeployPersistsResolvedRunMetadata(t *testing.T) {
 	spec.Spec.Run = ModelServiceRun{Command: []string{"serve"}, Port: 8080}
 
 	ctx := project.WithContext(context.Background(), project.Context{ID: "project-a"})
-	if err := m.Deploy(ctx, "project-a", spec, ResolvedModel{RunID: "run-1"}, "service-yaml"); err != nil {
+	if err := m.deploy(ctx, "project-a", spec, ResolvedModel{RunID: "run-1"}, "service-yaml"); err != nil {
 		t.Fatalf("Deploy() error: %v", err)
 	}
 	if driver.deploySpec.Metadata.ProjectID != "project-a" {
@@ -215,7 +218,7 @@ func TestManagerDeployRejectsSpecTheDriverRejects(t *testing.T) {
 	spec.Spec.Driver.Placement = manifest.PlacementSpec{Runtime: "k8s"}
 	spec.Spec.Driver.K8s = &manifest.DriverK8sSpec{Image: "serving:test", Namespace: "serving"}
 
-	if err := m.Deploy(context.Background(), "project-a", spec, ResolvedModel{}, "yaml"); err == nil {
+	if err := m.deploy(context.Background(), "project-a", spec, ResolvedModel{}, "yaml"); err == nil {
 		t.Fatal("Deploy() accepted a manifest for another runtime")
 	}
 	if driver.deploySpec.Metadata.Name != "" || repo.service != nil {
@@ -263,42 +266,58 @@ func TestManagerStatusOnlySyncPreservesEndpoint(t *testing.T) {
 	}
 }
 
-func TestManagerDeployArchivesPreviousVersionToHistory(t *testing.T) {
-	repo := &stateTestRepo{service: &Service{
-		Name:     "demo",
-		Status:   StatusRunning,
-		Artifact: "step-a/model-v1",
-		RunID:    "run-1",
-	}}
-	driver := &stateTestDriver{deployRec: &Service{Name: "demo", Status: StatusStarting}}
-	m := New(repo, driver)
+// A redeploy records the deployment it replaces with an end status: a live
+// one as stopped/replaced, a failed one as failed with its reason. A first
+// deploy records nothing.
+func TestManagerReplaceArchivesEndedDeployment(t *testing.T) {
 	spec := ModelService{}
 	spec.Metadata.Name = "demo"
 	spec.Spec.Model.FromUpload = "model-v2"
 	spec.Spec.Run = ModelServiceRun{Command: []string{"serve"}, Port: 8080}
 
-	if err := m.Deploy(context.Background(), "project-a", spec, ResolvedModel{RunID: "run-2"}, "yaml-v2"); err != nil {
-		t.Fatalf("Deploy() error: %v", err)
-	}
-	if len(repo.history) != 1 {
-		t.Fatalf("history len = %d, want 1", len(repo.history))
-	}
-	if repo.history[0].RunID != "run-1" || repo.history[0].Artifact != "step-a/model-v1" {
-		t.Fatalf("archived history = %+v, want the pre-deploy v1 record", repo.history[0])
-	}
-	// The live row now reflects v2, not the archived v1.
-	if repo.service.RunID != "run-2" {
-		t.Fatalf("current run ID = %q, want run-2", repo.service.RunID)
+	for _, tc := range []struct {
+		status, reason         string
+		wantStatus, wantReason string
+	}{
+		{StatusRunning, "", StatusStopped, history.ReasonReplaced},
+		{StatusStarting, "", StatusStopped, history.ReasonReplaced},
+		{StatusFailed, "exit 1", StatusFailed, "exit 1"},
+		{StatusStopped, "", StatusStopped, ""},
+	} {
+		repo := &stateTestRepo{service: &Service{
+			Name:     "demo",
+			Status:   tc.status,
+			Reason:   tc.reason,
+			Artifact: "step-a/model-v1",
+			RunID:    "run-1",
+		}}
+		m := New(repo, &stateTestDriver{deployRec: &Service{Name: "demo", Status: StatusStarting}})
+		if _, err := m.Replace(context.Background(), "project-a", spec, ResolvedModel{RunID: "run-2"}, "yaml-v2"); err != nil {
+			t.Fatalf("%s: Replace() error: %v", tc.status, err)
+		}
+		if len(repo.history) != 1 {
+			t.Fatalf("%s: history len = %d, want 1", tc.status, len(repo.history))
+		}
+		got := repo.history[0]
+		if got.RunID != "run-1" || got.Artifact != "step-a/model-v1" {
+			t.Fatalf("%s: archived history = %+v, want the pre-deploy v1 record", tc.status, got)
+		}
+		if got.Status != tc.wantStatus || got.Reason != tc.wantReason {
+			t.Fatalf("%s: archived status/reason = %q/%q, want %q/%q", tc.status, got.Status, got.Reason, tc.wantStatus, tc.wantReason)
+		}
+		// The live row now reflects v2, not the archived v1.
+		if repo.service.RunID != "run-2" {
+			t.Fatalf("%s: current run ID = %q, want run-2", tc.status, repo.service.RunID)
+		}
 	}
 
-	// A first-ever deploy (no existing row) must not touch history.
-	repo2 := &stateTestRepo{}
-	m2 := New(repo2, &stateTestDriver{deployRec: &Service{Name: "demo", Status: StatusStarting}})
-	if err := m2.Deploy(context.Background(), "project-a", spec, ResolvedModel{RunID: "run-1"}, "yaml-v1"); err != nil {
-		t.Fatalf("Deploy() error: %v", err)
+	repo := &stateTestRepo{}
+	m := New(repo, &stateTestDriver{deployRec: &Service{Name: "demo", Status: StatusStarting}})
+	if _, err := m.Replace(context.Background(), "project-a", spec, ResolvedModel{RunID: "run-1"}, "yaml-v1"); err != nil {
+		t.Fatalf("Replace() error: %v", err)
 	}
-	if len(repo2.history) != 0 {
-		t.Fatalf("history len = %d, want 0 on first deploy", len(repo2.history))
+	if len(repo.history) != 0 {
+		t.Fatalf("history len = %d, want 0 on first deploy", len(repo.history))
 	}
 }
 

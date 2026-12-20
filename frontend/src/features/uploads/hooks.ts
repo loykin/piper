@@ -1,33 +1,19 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import * as api from './api'
 import { useProjectId } from '@/features/projects/context'
-import { ApiError } from '@/lib/api'
 
-export const storageKeys = {
-  settings: (memberId: string) => ['storage', 'settings', memberId] as const,
-  uploadsAll: (projectId: string) => ['storage', projectId, 'uploads'] as const,
+export const uploadKeys = {
+  uploadsAll: (projectId: string) => ['uploads', projectId] as const,
   uploadsPaged: (projectId: string, limit: number, offset: number) =>
-    ['storage', projectId, 'uploads', 'paged', limit, offset] as const,
-  uploadsList: (projectId: string) => ['storage', projectId, 'uploads', 'list'] as const,
-  upload: (projectId: string, name: string) => ['storage', projectId, 'uploads', 'detail', name] as const,
-}
-
-export function useStorageSettings(memberId: string) {
-  return useQuery({
-    queryKey: storageKeys.settings(memberId),
-    queryFn: () => api.getStorageSettings(memberId),
-    enabled: !!memberId,
-    // 403 here means "not a system admin on this instance" — retrying can
-    // never fix that, and unlike a transient 5xx it shouldn't eat a retry
-    // budget or leave the query stuck retrying.
-    retry: (failureCount, error) => !(error instanceof ApiError && error.status >= 400 && error.status < 500) && failureCount < 1,
-  })
+    ['uploads', projectId, 'paged', limit, offset] as const,
+  uploadsList: (projectId: string) => ['uploads', projectId, 'list'] as const,
+  upload: (projectId: string, name: string) => ['uploads', projectId, 'detail', name] as const,
 }
 
 export function useUploadsPaged(limit: number, offset: number) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: storageKeys.uploadsPaged(projectId, limit, offset),
+    queryKey: uploadKeys.uploadsPaged(projectId, limit, offset),
     queryFn: () => api.listUploadsPaged(projectId, limit, offset),
     enabled: !!projectId,
     placeholderData: (prev) => prev,
@@ -57,7 +43,7 @@ export function useUploadsPaged(limit: number, offset: number) {
 export function useUploads() {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: storageKeys.uploadsList(projectId),
+    queryKey: uploadKeys.uploadsList(projectId),
     queryFn: () => api.listUploads(projectId),
     enabled: !!projectId,
   })
@@ -66,7 +52,7 @@ export function useUploads() {
 export function useUpload(name: string) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: storageKeys.upload(projectId, name),
+    queryKey: uploadKeys.upload(projectId, name),
     queryFn: () => api.getUpload(projectId, name),
     enabled: !!projectId && !!name,
     // The file list reads the store; retry: false for the reason given on
@@ -80,7 +66,7 @@ export function useDeleteUpload() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (name: string) => api.deleteUpload(projectId, name),
-    onSuccess: () => qc.invalidateQueries({ queryKey: storageKeys.uploadsAll(projectId) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: uploadKeys.uploadsAll(projectId) }),
   })
 }
 
@@ -90,6 +76,6 @@ export function useCreateUpload() {
   return useMutation({
     mutationFn: ({ name, files }: { name: string; files: api.UploadFileInput[] }) =>
       api.createUpload(projectId, name, files),
-    onSuccess: () => qc.invalidateQueries({ queryKey: storageKeys.uploadsAll(projectId) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: uploadKeys.uploadsAll(projectId) }),
   })
 }

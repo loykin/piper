@@ -1,11 +1,8 @@
 package execplane
 
-import "net/url"
-
 // SystemSettings captures the current server-side capability state exposed to the UI.
 type SystemSettings struct {
-	ArtifactStore ArtifactStoreSettings `json:"artifact_store"`
-	Runtime       RuntimeSettings       `json:"runtime"`
+	Runtime RuntimeSettings `json:"runtime"`
 }
 
 // RuntimeSettings identifies the direct in-process execution runtime this
@@ -17,12 +14,6 @@ type RuntimeSettings struct {
 	Namespaces []string `json:"namespaces,omitempty"`
 }
 
-// ArtifactStoreSettings describes the artifact store the server runs with.
-// The store is required: the server does not start without one.
-type ArtifactStoreSettings struct {
-	Backend string `json:"backend"` // s3 | file | http | https
-}
-
 // Settings returns the current server capability state.
 func (p *App) Settings() SystemSettings {
 	var out SystemSettings
@@ -30,17 +21,5 @@ func (p *App) Settings() SystemSettings {
 		return out
 	}
 	out.Runtime = p.runtimeSettings
-	out.ArtifactStore.Backend = storageScheme(p.storageURL)
 	return out
-}
-
-func storageScheme(raw string) string {
-	if raw == "" {
-		return ""
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return ""
-	}
-	return u.Scheme
 }

@@ -114,20 +114,25 @@
   (background propagation) takes the Pod and Service with it. Stop only
   scales to zero; the PVC is never owned by the workload and survives as a
   released volume.
-- Notebook history (`notebook_history`, "Server History" in the UI) holds
-  one row per finished run. `Repository.FinishRun` writes it in the same
+- Notebook history (`notebook_history`, the History tab of Notebooks in the
+  UI) holds one row per finished run, with the end-status rule both
+  histories follow (`internal/history`: `stopped` or `failed`, never a live
+  status). `Repository.FinishRun` writes it in the same
   transaction that moves the notebook from a live status to `stopped` or
   `failed`, guarded by the current status, so an end reported twice (Delete's
   stop racing the driver's own report) is recorded once. Every path that ends
   a run goes through it: driver reports via `StatusSink`, start failures in
   `Manager`, and Delete of a live notebook. `StartRun` (restart) records nothing and stamps
-  `started_at`, which becomes the row's `deployed_at`; `Repository.Delete`
+  `started_at`, which becomes the row's `deployed_at` column (`started_at` on
+  the wire); `Repository.Delete`
   records nothing. A run has one row: when the runtime revives it on its own
   (K8s restarting a crashed container, `failed` → `starting` → `failed`, no
   `StartRun`), the next `FinishRun` updates the row with the same
   `deployed_at` to the latest end instead of inserting another.
   Serving history archives on redeploy and delete only (see
-  [serving](serving.md)).
+  [serving](serving.md#history)). Both history lists take the same query
+  (`history.FilterFromRequest`: `name`, `limit`, `offset`), and the name
+  filter is applied in the repository query so paging and count agree.
 - `Manager.Stop` calls `Driver.Stop` first and writes status only after it
   succeeds: `Repository.MarkStopping` sets `stopping` only while the row is
   `provisioning`, `starting` or `running`. If the driver fails, nothing is

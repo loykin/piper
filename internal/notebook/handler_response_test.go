@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/security"
 )
@@ -17,6 +18,9 @@ import (
 // stubNotebookRepo is an in-memory Repository for handler response tests.
 type stubNotebookRepo struct {
 	servers map[string]*NotebookServer
+	history []*NotebookHistory
+	// filters lists the history filter of every ListHistory/CountHistory.
+	filters []history.Filter
 }
 
 func newStubNotebookRepo(nbs ...*NotebookServer) *stubNotebookRepo {
@@ -64,11 +68,13 @@ func (r *stubNotebookRepo) StartRun(context.Context, string, string) error { ret
 func (r *stubNotebookRepo) FinishRun(context.Context, string, string, string, string) (bool, error) {
 	return false, nil
 }
-func (r *stubNotebookRepo) ListHistory(_ context.Context, _ string, _, _ int) ([]*NotebookHistory, error) {
-	return nil, nil
+func (r *stubNotebookRepo) ListHistory(_ context.Context, _ string, f history.Filter) ([]*NotebookHistory, error) {
+	r.filters = append(r.filters, f)
+	return r.history, nil
 }
-func (r *stubNotebookRepo) CountHistory(_ context.Context, _ string) (int, error) {
-	return 0, nil
+func (r *stubNotebookRepo) CountHistory(_ context.Context, _ string, f history.Filter) (int, error) {
+	r.filters = append(r.filters, f)
+	return len(r.history), nil
 }
 func (r *stubNotebookRepo) PurgeHistoryBefore(_ context.Context, _ time.Time) (int64, error) {
 	return 0, nil
@@ -277,4 +283,53 @@ func TestNewNotebookServerResponseNilSafe(t *testing.T) {
 func (r *stubNotebookRepo) Count(ctx context.Context, projectID string) (int, error) {
 	items, err := r.List(ctx, projectID, 0, 0)
 	return len(items), err
+}
+
+// GET /notebooks/history passes ?name= to the repository (the filter is
+// applied in the query, not on the page) and answers the common history
+// fields with the YAML redacted, as for a live notebook.
+func TestListNotebookHistoryFiltersByNameAndRedactsYAML(t *testing.T) {
+	repo := newStubNotebookRepo()
+	repo.history = []*NotebookHistory{{
+		Record: history.Record{
+			ID: 1, ProjectID: "test-proj", Name: "train", Status: StatusStopped,
+			YAML:      "kind: Notebook\nspec:\n  env:\n    API_KEY: sk-live-123\n",
+			StartedAt: time.Now().Add(-time.Hour), EndedAt: time.Now(),
+		},
+		WorkDir: "/w",
+	}}
+	r := newNotebookRouter(HandlerDeps{Notebooks: repo})
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/notebooks/history?name=%20tra%20&limit=10&offset=0", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
+	}
+	want := history.Filter{Name: "tra", Limit: 10}
+	if len(repo.filters) != 2 || repo.filters[0] != want || repo.filters[1] != want {
+		t.Fatalf("filters = %+v, want list and count with %+v", repo.filters, want)
+	}
+	if got := w.Header().Get("X-Total-Count"); got != "1" {
+		t.Fatalf("X-Total-Count = %q, want 1", got)
+	}
+	if strings.Contains(w.Body.String(), "sk-live-123") {
+		t.Fatalf("history response leaks the YAML secret: %s", w.Body.String())
+	}
+	var body []map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body) != 1 {
+		t.Fatalf("body = %+v", body)
+	}
+	for _, key := range []string{"id", "project_id", "name", "status", "reason", "yaml", "started_at", "ended_at", "work_dir"} {
+		if _, ok := body[0][key]; !ok {
+			t.Errorf("history entry lacks %q: %+v", key, body[0])
+		}
+	}
+	for _, key := range []string{"deployed_at", "stopped_at", "endpoint", "pid"} {
+		if _, ok := body[0][key]; ok {
+			t.Errorf("history entry still carries %q", key)
+		}
+	}
 }

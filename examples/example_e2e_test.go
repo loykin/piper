@@ -472,12 +472,12 @@ func runPipelineTemplate(t *testing.T, projectAPI, templateID string) string {
 		t.Fatalf("POST /pipeline-templates/:id/run returned %d: %s", resp.StatusCode, payload)
 	}
 	var result struct {
-		ID string `json:"id"`
+		RunID string `json:"run_id"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		t.Fatal(err)
 	}
-	return result.ID
+	return result.RunID
 }
 
 // ─── Example YAML parsing (static) ───────────────────────────────────────────

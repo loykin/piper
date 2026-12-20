@@ -46,6 +46,53 @@ const formActionsImport = {
 }
 const featurePaths = [routerImport, ...alertDialogImports, formActionsImport]
 
+// Syntax banned everywhere (see each entry).
+const restrictedSyntax = [
+  { selector: `Literal[value=/${PALETTE_CLASS}/]`, message: paletteMessage },
+  { selector: `TemplateElement[value.raw=/${PALETTE_CLASS}/]`, message: paletteMessage },
+  ...[MONO_CLASS, ARBITRARY_COLOR_CLASS].flatMap(pattern => [
+    { selector: `Literal[value=/${pattern}/]`, message: paletteMessage },
+    { selector: `TemplateElement[value.raw=/${pattern}/]`, message: paletteMessage },
+  ]),
+  { selector: `Literal[value=/${HEX_COLOR}/]`, message: hexMessage },
+  // no-restricted-globals only sees bare `alert(…)`; this catches
+  // `window.alert(…)` / `globalThis.confirm(…)` too.
+  {
+    selector: "MemberExpression[object.name=/^(?:window|globalThis|self)$/][property.name=/^(?:alert|confirm|prompt)$/]",
+    message: 'Browser dialogs are not allowed — show errors inline (notice, dialog error, MutationErrors) and confirm with ConfirmDialog.',
+  },
+  // Forwarding onOpenChange(true) into state is what let a confirm
+  // dialog reopen itself against a different target (AY). Wire it as
+  // `open => { if (!open) cancel() }` with useDeleteTarget/useConfirmAction.
+  {
+    selector: "JSXOpeningElement[name.name='AlertDialog'] > JSXAttribute[name.name='onOpenChange'] > JSXExpressionContainer > Identifier",
+    message: 'Do not pass a state setter to AlertDialog onOpenChange — use `open => { if (!open) cancel() }` (see docs/playbooks/frontend/resource-pages.md rule 8).',
+  },
+  // A swallowed error is a failed action the user never hears about
+  // (the Serving panel's Restart/Stop did exactly this).
+  {
+    selector: 'CatchClause > BlockStatement[body.length=0]',
+    message: 'Do not swallow errors — show them (dialog `error`, notice) or handle them explicitly.',
+  },
+  // react-hook-form reserves `errors.root` and clears it before deciding
+  // a submit is valid, so a form field named `root` submits with {} when
+  // it is the only invalid field (the pipeline source setup crash).
+  ...[
+    "CallExpression[callee.object.name='z'][callee.property.name='object'] > ObjectExpression > Property[key.name='root']",
+    "CallExpression[callee.name='register'] > Literal:first-child[value='root']",
+    "JSXOpeningElement[name.name='Controller'] > JSXAttribute[name.name='name'] > Literal[value='root']",
+    "Property[key.name='path'] > ArrayExpression > Literal:first-child[value='root']",
+  ].map(selector => ({ selector, message: 'Do not name a form field `root` — react-hook-form reserves errors.root (see docs/playbooks/frontend/forms.md).' })),
+]
+
+// Durations are formatted by fmtDuration in src/lib/format.ts only; the
+// history and run lists each used to carry their own `elapsed` copy, with
+// different units.
+const durationHelpers = [
+  'FunctionDeclaration[id.name=/(?:elapsed|duration)$/i]',
+  'VariableDeclarator[id.name=/(?:elapsed|duration)$/i] > :matches(ArrowFunctionExpression, FunctionExpression)',
+].map(selector => ({ selector, message: 'Format durations with fmtDuration from @/lib/format instead of a local helper.' }))
+
 export default defineConfig([
   globalIgnores(['dist']),
   {
@@ -74,48 +121,16 @@ export default defineConfig([
         { name: 'confirm', message: 'Use ConfirmDialog instead.' },
         { name: 'prompt', message: 'Use a form field instead.' },
       ],
-      'no-restricted-syntax': ['error',
-        { selector: `Literal[value=/${PALETTE_CLASS}/]`, message: paletteMessage },
-        { selector: `TemplateElement[value.raw=/${PALETTE_CLASS}/]`, message: paletteMessage },
-        ...[MONO_CLASS, ARBITRARY_COLOR_CLASS].flatMap(pattern => [
-          { selector: `Literal[value=/${pattern}/]`, message: paletteMessage },
-          { selector: `TemplateElement[value.raw=/${pattern}/]`, message: paletteMessage },
-        ]),
-        { selector: `Literal[value=/${HEX_COLOR}/]`, message: hexMessage },
-        // no-restricted-globals only sees bare `alert(…)`; this catches
-        // `window.alert(…)` / `globalThis.confirm(…)` too.
-        {
-          selector: "MemberExpression[object.name=/^(?:window|globalThis|self)$/][property.name=/^(?:alert|confirm|prompt)$/]",
-          message: 'Browser dialogs are not allowed — show errors inline (notice, dialog error, MutationErrors) and confirm with ConfirmDialog.',
-        },
-        // Forwarding onOpenChange(true) into state is what let a confirm
-        // dialog reopen itself against a different target (AY). Wire it as
-        // `open => { if (!open) cancel() }` with useDeleteTarget/useConfirmAction.
-        {
-          selector: "JSXOpeningElement[name.name='AlertDialog'] > JSXAttribute[name.name='onOpenChange'] > JSXExpressionContainer > Identifier",
-          message: 'Do not pass a state setter to AlertDialog onOpenChange — use `open => { if (!open) cancel() }` (see docs/playbooks/frontend/resource-pages.md rule 8).',
-        },
-        // A swallowed error is a failed action the user never hears about
-        // (the Serving panel's Restart/Stop did exactly this).
-        {
-          selector: 'CatchClause > BlockStatement[body.length=0]',
-          message: 'Do not swallow errors — show them (dialog `error`, notice) or handle them explicitly.',
-        },
-        // react-hook-form reserves `errors.root` and clears it before deciding
-        // a submit is valid, so a form field named `root` submits with {} when
-        // it is the only invalid field (the pipeline source setup crash).
-        ...[
-          "CallExpression[callee.object.name='z'][callee.property.name='object'] > ObjectExpression > Property[key.name='root']",
-          "CallExpression[callee.name='register'] > Literal:first-child[value='root']",
-          "JSXOpeningElement[name.name='Controller'] > JSXAttribute[name.name='name'] > Literal[value='root']",
-          "Property[key.name='path'] > ArrayExpression > Literal:first-child[value='root']",
-        ].map(selector => ({ selector, message: 'Do not name a form field `root` — react-hook-form reserves errors.root (see docs/playbooks/frontend/forms.md).' })),
-      ],
+      'no-restricted-syntax': ['error', ...restrictedSyntax, ...durationHelpers],
     },
   },
   {
     files: ['src/shared/status.ts'],
     rules: { 'no-restricted-syntax': 'off' },
+  },
+  {
+    files: ['src/lib/format.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...restrictedSyntax] },
   },
   // Layering: lib/ components/ shared/ → features/ → pages/. Lower layers
   // never import upward; domain UI that needs a feature's hooks or types

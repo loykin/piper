@@ -3,7 +3,7 @@ import type { Service } from './types'
 /**
  * Which actions a service offers, shared by the list row and the detail panel.
  * A failed service never came up: it can be redeployed from its stored YAML
- * (Retry) or removed to Serving History (Delete) — "Stop" has nothing to stop.
+ * (Retry) or removed to the History tab (Delete) — "Stop" has nothing to stop.
  */
 export function serviceActions(status: Service['status'] | string) {
   const failed = status === 'failed'

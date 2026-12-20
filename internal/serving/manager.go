@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/loykin/piper/internal/event"
+	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/security"
 )
 
@@ -38,8 +39,9 @@ func NewWithStatusSink(repo Repository, driver Driver, status *StatusSink) *Mana
 	return &Manager{repo: repo, driver: driver, status: status}
 }
 
-// Deploy starts a ModelService. Artifact resolution must happen before calling Deploy.
-func (m *Manager) Deploy(ctx context.Context, projectID string, svc ModelService, model ResolvedModel, yamlStr string) error {
+// deploy writes the service row and starts the runtime. Replace is its only
+// caller: it ends and archives any previous deployment first.
+func (m *Manager) deploy(ctx context.Context, projectID string, svc ModelService, model ResolvedModel, yamlStr string) error {
 	if err := m.Validate(svc); err != nil {
 		return err
 	}
@@ -61,15 +63,6 @@ func (m *Manager) Deploy(ctx context.Context, projectID string, svc ModelService
 	}
 	if identity, ok := security.IdentityFromContext(ctx); ok {
 		rec.CreatedBy = identity.ID
-	}
-
-	// A redeploy overwrites the current row (Upsert), so the version it
-	// replaces must be preserved in history first — otherwise "v1 -> v2 ->
-	// v3" leaves no trace that v1/v2 ever ran, only the final delete does.
-	if existing, err := m.repo.Get(ctx, projectID, name); err == nil && existing != nil {
-		if err := m.repo.AppendHistory(ctx, existing); err != nil {
-			return fmt.Errorf("archive previous deployment: %w", err)
-		}
 	}
 
 	// The row exists before the runtime does: a runtime can report status
@@ -94,9 +87,10 @@ func (m *Manager) Deploy(ctx context.Context, projectID string, svc ModelService
 	return nil
 }
 
-// Replace stops an existing service, deploys the replacement, and returns the
-// single record persisted by Deploy. It is the application-level redeploy
-// boundary; callers must resolve the artifact before entering it.
+// Replace deploys svc and returns its record. An existing deployment of the
+// same name is stopped and recorded in history first, with its end status
+// (history.ReasonReplaced if it was live), because the new row overwrites it.
+// It is the only deploy entry point; callers resolve the model first.
 func (m *Manager) Replace(ctx context.Context, projectID string, svc ModelService, model ResolvedModel, yamlStr string) (*Service, error) {
 	// Validate before touching the running version: a redeploy the runtime
 	// would reject must not stop the service it was meant to replace.
@@ -111,8 +105,11 @@ func (m *Manager) Replace(ctx context.Context, projectID string, svc ModelServic
 		if err := m.Stop(ctx, projectID, svc.Metadata.Name); err != nil {
 			return nil, err
 		}
+		if err := m.repo.AppendHistory(ctx, endedBy(existing, history.ReasonReplaced)); err != nil {
+			return nil, fmt.Errorf("archive previous deployment: %w", err)
+		}
 	}
-	if err := m.Deploy(ctx, projectID, svc, model, yamlStr); err != nil {
+	if err := m.deploy(ctx, projectID, svc, model, yamlStr); err != nil {
 		return nil, err
 	}
 	rec, err := m.repo.Get(ctx, projectID, svc.Metadata.Name)
@@ -123,6 +120,18 @@ func (m *Manager) Replace(ctx context.Context, projectID string, svc ModelServic
 		return nil, fmt.Errorf("deployed service %q was not persisted", svc.Metadata.Name)
 	}
 	return rec, nil
+}
+
+// endedBy returns svc as it ended: a live deployment (starting, running)
+// ends stopped with reason; a stopped or failed one keeps its status and
+// reason.
+func endedBy(svc *Service, reason string) *Service {
+	ended := *svc
+	if ended.Status != StatusStopped && ended.Status != StatusFailed {
+		ended.Status = StatusStopped
+		ended.Reason = reason
+	}
+	return &ended
 }
 
 // Validate rejects a spec before any record or runtime object is touched:

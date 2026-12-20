@@ -19,7 +19,9 @@ import { useRunArtifacts, useRuns } from '@/features/runs/hooks'
 import type { Run } from '@/features/runs/api'
 import { useCreateService } from '../hooks'
 import { useProjectSystemSettings } from '@/features/system/hooks'
-import { useUploads } from '@/features/storage/hooks'
+import { useUploads } from '@/features/uploads/hooks'
+import { useProjectId } from '@/features/projects/context'
+import { Link } from '@/lib/router'
 import { buildYAML, DEFAULT_FORM, runtimeTemplates, type FormState, type ModelSource } from '../editor'
 import { errorMessage, fmtDay } from '@/lib/format'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
@@ -136,6 +138,7 @@ const MODEL_SOURCES: { value: ModelSource; label: string }[] = [
 
 function ModelSourceSection(props: ModelSourceSectionProps) {
   const { form, errors, uploads, uploadsError, onRetryUploads, setField } = props
+  const projectId = useProjectId()
   return (
     <DataBodyTemplate.Group layout="stacked" title="Model Source">
       <FormField label="Source" htmlFor="deploy-model-source">
@@ -155,7 +158,9 @@ function ModelSourceSection(props: ModelSourceSectionProps) {
             label="Upload"
             htmlFor="deploy-upload"
             error={errors.upload?.message}
-            helperText={uploads.length === 0 ? 'No uploads in this project yet — add one on the Storage page.' : undefined}
+            helperText={uploads.length === 0
+              ? <>No uploads in this project yet — add one in <Link to={`/projects/${projectId}/uploads`} className="underline">Data → Uploads</Link>.</>
+              : undefined}
           >
             <Select value={form.upload} onValueChange={v => setField('upload', v ?? '')} disabled={uploads.length === 0}>
               <SelectTrigger id="deploy-upload" size="sm" className="h-8 text-sm"><SelectValue placeholder="— select upload —" /></SelectTrigger>

@@ -18,7 +18,7 @@ import { MutationErrors } from '@/shared/components/MutationErrors'
 
 const PAGE_SIZE = 20
 
-function HistoryPageInner() {
+function RunsPageInner() {
   const { open } = useSidePanel()
   const [pageIndex, setPageIndex] = useState(0)
   const runsQuery = useRunsPaged({ include_steps: true, limit: PAGE_SIZE, offset: pageIndex * PAGE_SIZE })
@@ -86,8 +86,8 @@ function HistoryPageInner() {
   )
 
   return (
-    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs items={['Pipelines', 'Run History']} />} />}
-      title="Run History"
+    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs items={['Pipelines', 'Runs']} />} />}
+      title="Runs"
       description="All pipeline run records. Each square in Steps represents one step's status."
     >
       <DataBodyTemplate.Body>
@@ -143,10 +143,10 @@ function HistoryPageInner() {
   )
 }
 
-export default function HistoryPage() {
+export default function RunsPage() {
   return (
     <SidePanelProvider defaultSize={480} defaultMinSize={380} defaultMaxSize={900}>
-      <HistoryPageInner />
+      <RunsPageInner />
     </SidePanelProvider>
   )
 }

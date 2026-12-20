@@ -60,7 +60,6 @@ type HandlerDeps struct {
 	// Submit starts one run; a repeated idempotencyKey with the same
 	// request returns the first run.
 	Submit    func(ctx context.Context, projectID, idempotencyKey string, req SubmitRequest) (string, error)
-	Sweep     func(ctx context.Context, projectID string, req SweepRequest) (SweepResponse, error)
 	Cancel    func(ctx context.Context, projectID, runID string) error
 	Rerun     func(ctx context.Context, projectID, runID string, failedOnly bool) (string, error)
 	RetryStep func(ctx context.Context, projectID, runID, stepName string) (string, error)
@@ -165,14 +164,12 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.GET("/runs/:id/steps/:step/logs", h.getLogs)
 	rg.GET("/runs/:id/steps/:step/logs/stream", h.streamLogs)
 	rg.GET("/runs/:id/metrics", h.getMetrics)
-	rg.GET("/stats/capabilities", h.statsCapabilities)
 	rg.GET("/runs/:id/artifacts", h.listArtifacts)
 	rg.GET("/runs/:id/artifacts/*path", h.downloadArtifact)
 
 	// Member routes
 	member := rg.Group("", project.RequireRole(security.ProjectRoleMember))
 	member.POST("/runs", h.createRun)
-	member.POST("/experiments", h.createSweep)
 	member.POST("/runs/:id/cancel", h.cancelRun)
 	member.POST("/runs/:id/rerun", h.rerunRun)
 	member.POST("/runs/:id/steps/:step/retry", h.retryStep)
@@ -306,35 +303,6 @@ func (h *Handler) createRun(c *gin.Context) {
 	}
 	c.Header("Idempotency-Key", idempotencyKey)
 	c.JSON(http.StatusCreated, RunCreatedResponse{RunID: runID})
-}
-
-// POST /experiments — submit a sweep: one run per trial under a shared experiment name
-func (h *Handler) createSweep(c *gin.Context) {
-	var body SweepRequest
-	if !httpx.BindJSON(c, &body) {
-		return
-	}
-	if body.Experiment == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "experiment is required"})
-		return
-	}
-	if len(body.Runs) == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "runs must not be empty"})
-		return
-	}
-	if body.YAML == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "yaml is required"})
-		return
-	}
-	if !h.hookCreateRun(c, body.YAML) {
-		return
-	}
-	resp, err := h.deps.Sweep(c.Request.Context(), projectID(c), body)
-	if err != nil {
-		writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusCreated, resp)
 }
 
 // GET /runs/:id
@@ -481,11 +449,6 @@ func logQueryFromRequest(c *gin.Context, projectID, runID, stepName string) (sta
 		return query, fmt.Errorf("since must not be after until")
 	}
 	return query, nil
-}
-
-// GET /stats/capabilities
-func (h *Handler) statsCapabilities(c *gin.Context) {
-	c.JSON(http.StatusOK, NewStatsCapabilitiesResponse(h.deps.Stats.Capabilities, h.deps.Stats.Health()))
 }
 
 // GET /runs/:id/steps/:step/logs/stream  — SSE

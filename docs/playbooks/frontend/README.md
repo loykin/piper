@@ -34,6 +34,7 @@ Before signing off, follow the [adversarial QA playbook](../qa/adversarial-qa.md
 ```
 frontend/src/
   App.tsx                  — router, sidebar, auth gate
+  nav.ts                   — sidebar groups and items (pure data; nav.test.ts)
   main.tsx                 — entry point
   openapi.contract.ts      — tsc check that feature types match the spec (see data-and-api)
   lib/
@@ -43,7 +44,7 @@ frontend/src/
     router.tsx             — the only navigation API for pages and features
     copy.ts                — UI copy helpers (titleCase, createCopy, verbs)
     utils.ts               — cn()
-    format.ts              — fmtDate/fmtTime/fmtDay/fmtBytes/errorMessage (never hand-roll these)
+    format.ts              — fmtDate/fmtTime/fmtDay/fmtDuration/fmtBytes/errorMessage (never hand-roll these)
   features/
     <domain>/
       api.ts               — raw fetch functions (no React)
@@ -57,13 +58,15 @@ frontend/src/
     ui/                    — shadcn primitives (Button, Input, Badge, …)
   shared/
     components/            — domain-free UI (StatusBadge, QueryErrorNotice, ConfirmDialog,
-                             CreateButton, RowActions, PageState, MutationErrors, …)
+                             CreateButton, RowActions, PageState, MutationErrors,
+                             HistoryTab, HistoryPanel, …)
     hooks/                 — cross-feature hooks (useDeleteTarget, useConfirmAction,
                              useAutoSelectSole, useTextFilter, useIsDarkTheme)
     queryState.ts          — not-found vs. error classification for queries
     mutationErrors.ts      — hasMutationError() for gating a `notice`
     env.ts                 — env-var draft types shared by credential and step editors
     status.ts              — status → color tones (see Color Policy)
+    history.tsx            — HistoryEntry and historyColumns (see resource-pages, History tabs)
 ```
 
 Dependencies point one way: `lib/`, `components/`, `shared/` → `features/` →

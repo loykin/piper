@@ -270,10 +270,10 @@ mcp:
 # server.db.execution). Those are set in each Member's own config file:
 # a Member's artifact store is its storage: block, and changing it means
 # editing that file and restarting the Member. The Home shows each Member's
-# settings and storage read-only (Storage → Configuration with the Member
-# selected; GET /api/system/federation/members/{member_id}/storage/settings,
-# and POST …/storage/settings/test checks a candidate storage: block without
-# applying it) and manages its system credentials at
+# artifact store and statistics backends and their health read-only
+# (Backends with the Member selected;
+# GET /api/system/federation/members/{member_id}/backends) and manages its
+# system credentials at
 # /api/system/federation/members/{member_id}/credentials.
 # home:
 #   id: home-prod

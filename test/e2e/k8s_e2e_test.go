@@ -566,16 +566,16 @@ spec:
 		t.Fatalf("POST template run status=%d: %s", triggerResp.StatusCode, body)
 	}
 	var triggered struct {
-		ID string `json:"id"`
+		RunID string `json:"run_id"`
 	}
 	if err := json.NewDecoder(triggerResp.Body).Decode(&triggered); err != nil {
 		triggerResp.Body.Close()
 		t.Fatal(err)
 	}
 	triggerResp.Body.Close()
-	if !waitK8sE2ERunStatus(t, serverURL, triggered.ID, "success", 2*time.Minute) {
+	if !waitK8sE2ERunStatus(t, serverURL, triggered.RunID, "success", 2*time.Minute) {
 		dumpK8sE2EDebug(t, ns)
-		t.Fatalf("snapshot-backed run %s did not reach success", triggered.ID)
+		t.Fatalf("snapshot-backed run %s did not reach success", triggered.RunID)
 	}
 
 	k8sE2EPostService(t, serverURL, fmt.Sprintf(`
@@ -599,7 +599,7 @@ spec:
     k8s:
       image: alpine:3.20
       namespace: %s
-`, triggered.ID, servingdriver.ContainerModelDir, ns))
+`, triggered.RunID, servingdriver.ContainerModelDir, ns))
 	servingName := k8sE2EServingResourceName("local-store-serving")
 	waitK8sE2EDeployment(t, ns, servingName, 2*time.Minute)
 	modelContents := strings.TrimSpace(kubectl(t, "-n", ns, "exec", "deployment/"+servingName, "-c", "serving", "--", "cat", servingdriver.ContainerModelDir+"/model.txt"))

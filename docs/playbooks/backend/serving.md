@@ -23,13 +23,33 @@
   Delete archives is the real outcome. If the driver fails, nothing is
   written (`TestManagerStopDriverFailureLeavesStatusUnchanged`).
 
+## History
+
+- `service_history` holds one row per deployment that ended, under the end
+  status rule notebook history follows (`internal/history`): `stopped` or
+  `failed`, never a live status. `Manager.Replace` is the only deploy entry
+  point; when a deployment of the same name exists it stops it and archives
+  it before writing the new row: a live one as `stopped` with reason
+  `replaced` (`history.ReasonReplaced`), a `stopped` or `failed` one as it is
+  (`TestManagerReplaceArchivesEndedDeployment`). `Repository.Delete` archives
+  the row Delete has already stopped.
+- The wire shape is `history.Entry` plus the service's own fields; the
+  columns `deployed_at`/`stopped_at` are `started_at`/`ended_at` on the wire,
+  as for notebook history.
+- `history.Entry` holds only fields every history fills. A field one history
+  leaves empty belongs to the other's own type: `endpoint` (where the
+  deployment served) is a service-history field; a notebook's endpoint is
+  cleared before its run is archived. No history carries a `pid` — the pid of
+  an ended process means nothing. The `pid` columns of both history tables
+  and `notebook_history.endpoint` are no longer written or read.
+
 ## Drivers
 
 - Serving has the same `docker`/`baremetal` direct-runtime treatment:
   `internal/serving/dispatch/localdriver.Driver` implements `serving.Driver`
   directly against `internal/serving/servingdriver`'s docker/process backends,
   selected the same way in `internal/execplane/runtime_composition.go`
-  (`composeServingRuntime`). `serving.Manager.Deploy` is fully
+  (`composeServingRuntime`). The manager's deploy (through `Replace`) is fully
   synchronous: it writes the row as `starting` *before* `Driver.Deploy`, so a
   status the runtime reports while Deploy is still running (a process that
   exits at once, a K8s Deployment the observer already lists) has a row to

@@ -5,7 +5,7 @@ services. It ships as one Go binary with an embedded web UI and executes
 pipeline, notebook, and serving workloads directly and in-process — there is
 no separate worker process and no worker tunnel to operate.
 
-![Piper pipeline run history](docs/assets/piper-history.jpg)
+![Piper pipeline runs](docs/assets/piper-history.jpg)
 
 Piper is intended for teams that have outgrown cron jobs and CI scripts but do
 not need a full platform such as Kubeflow.
@@ -14,7 +14,7 @@ not need a full platform such as Kubeflow.
 
 - DAG-based pipelines with dependencies, retries, and parallel steps
 - Direct in-process execution on bare metal, Docker, or Kubernetes
-- Pipeline templates, versioned snapshots, schedules, and run history
+- Pipeline templates, versioned snapshots, schedules, and runs
 - Logs, metrics, parameters, experiments, and artifacts
 - Jupyter notebook lifecycle management
 - Long-running model service deployment
@@ -497,7 +497,7 @@ start reports that service as stopped.
 ### Uploaded models
 
 A model that is not a Piper pipeline artifact is uploaded to the project
-first (Storage page, or `POST /api/projects/{project}/uploads` with a `name`
+first (Data → Uploads in the UI, or `POST /api/projects/{project}/uploads` with a `name`
 field followed by `files` parts whose filenames are the paths inside the
 folder) and named with `from_upload`:
 
@@ -683,6 +683,7 @@ DELETE /api/projects/{project_id}/services/{name}
 POST   /api/projects/{project_id}/services/{name}/restart
 
 GET    /api/system/federation/members/{member_id}/settings
+GET    /api/system/federation/members/{member_id}/backends
 GET    /health
 ```
 

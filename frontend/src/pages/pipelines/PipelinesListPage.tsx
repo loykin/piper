@@ -66,7 +66,7 @@ function PipelinesListPageInner() {
 
   function handleRun(t: PipelineTemplate) {
     runMutation.mutate({ id: t.id }, {
-      onSuccess: result => navigate(`/projects/${projectId}/runs/${result.id}`),
+      onSuccess: result => navigate(`/projects/${projectId}/runs/${result.run_id}`),
     })
   }
 

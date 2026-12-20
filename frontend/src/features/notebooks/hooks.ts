@@ -10,8 +10,8 @@ export const notebookKeys = {
   listPaged: (projectId: string, limit: number, offset: number) =>
     ['notebooks', projectId, 'list', 'paged', limit, offset] as const,
   one: (projectId: string, name: string) => ['notebooks', projectId, name] as const,
-  historyPaged: (projectId: string, limit: number, offset: number) =>
-    ['notebooks', projectId, 'history', limit, offset] as const,
+  historyPaged: (projectId: string, name: string, limit: number, offset: number) =>
+    ['notebooks', projectId, 'history', name, limit, offset] as const,
   volumes: (projectId: string) => ['notebook-volumes', projectId] as const,
   volumesPaged: (projectId: string, limit: number, offset: number) =>
     ['notebook-volumes', projectId, 'paged', limit, offset] as const,
@@ -55,12 +55,12 @@ export function useNotebook(name: string) {
   })
 }
 
-/** Like `useNotebooks`, but for a `limit`-paginated history page — also returns `total`. */
-export function useNotebookHistoryPaged(limit: number, offset: number) {
+/** One page of ended server runs whose name contains `name` — also returns `total`. */
+export function useNotebookHistoryPaged(name: string, limit: number, offset: number) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: notebookKeys.historyPaged(projectId, limit, offset),
-    queryFn: () => api.listNotebookHistoryPaged(projectId, limit, offset),
+    queryKey: notebookKeys.historyPaged(projectId, name, limit, offset),
+    queryFn: () => api.listNotebookHistoryPaged(projectId, name, limit, offset),
     enabled: !!projectId,
     placeholderData: (prev) => prev,
   })

@@ -3,6 +3,7 @@ package serving
 import (
 	"time"
 
+	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/redact"
 )
 
@@ -58,45 +59,27 @@ func NewServiceResponses(services []*Service) []ServiceResponse {
 	return out
 }
 
-// ServiceHistoryResponse is the API shape of a past deployment: its spec
-// YAML redacted, as for a live service.
+// ServiceHistoryResponse is the API shape of a past deployment: the common
+// history fields plus the service's own.
 type ServiceHistoryResponse struct {
-	ID         int       `json:"id"`
-	ProjectID  string    `json:"project_id"`
-	Name       string    `json:"name"`
-	RunID      string    `json:"run_id"`
-	Artifact   string    `json:"artifact"`
-	Status     string    `json:"status"`
-	Reason     string    `json:"reason"`
-	Endpoint   string    `json:"endpoint"`
-	Namespace  string    `json:"namespace,omitempty"`
-	PID        int       `json:"pid"`
-	YAML       string    `json:"yaml"`
-	CreatedBy  string    `json:"created_by,omitempty"`
-	DeployedAt time.Time `json:"deployed_at"`
-	StoppedAt  time.Time `json:"stopped_at"`
+	history.Entry
+	RunID     string `json:"run_id"`
+	Artifact  string `json:"artifact"`
+	Endpoint  string `json:"endpoint"`
+	Namespace string `json:"namespace,omitempty"`
 }
 
 // NewServiceHistoryResponses builds the API shape of each history entry;
 // never nil.
-func NewServiceHistoryResponses(history []*ServiceHistory) []ServiceHistoryResponse {
-	out := make([]ServiceHistoryResponse, 0, len(history))
-	for _, h := range history {
+func NewServiceHistoryResponses(records []*ServiceHistory) []ServiceHistoryResponse {
+	out := make([]ServiceHistoryResponse, 0, len(records))
+	for _, h := range records {
 		out = append(out, ServiceHistoryResponse{
-			ID:         h.ID,
-			ProjectID:  h.ProjectID,
-			Name:       h.Name,
-			RunID:      h.RunID,
-			Artifact:   h.Artifact,
-			Status:     h.Status,
-			Reason:     h.Reason,
-			Endpoint:   h.Endpoint,
-			Namespace:  h.Namespace,
-			PID:        h.PID,
-			YAML:       redact.String(h.YAML),
-			CreatedBy:  h.CreatedBy,
-			DeployedAt: h.DeployedAt,
-			StoppedAt:  h.StoppedAt,
+			Entry:     history.NewEntry(h.Record),
+			RunID:     h.RunID,
+			Artifact:  h.Artifact,
+			Endpoint:  h.Endpoint,
+			Namespace: h.Namespace,
 		})
 	}
 	return out

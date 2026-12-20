@@ -186,33 +186,3 @@ func NewMetricPointResponses(points []statsstore.MetricPoint) []MetricPointRespo
 	}
 	return out
 }
-
-// StatsCapabilitiesResponse is the body of GET /stats/capabilities: what
-// the Member's statistics backends support and their current health.
-type StatsCapabilitiesResponse struct {
-	FullTextSearch  bool   `json:"full_text_search"`
-	TimeRange       bool   `json:"time_range"`
-	MetricKeyFilter bool   `json:"metric_key_filter"`
-	Healthy         bool   `json:"healthy"`
-	Degraded        bool   `json:"degraded"`
-	PendingBytes    int64  `json:"pending_bytes"`
-	LastError       string `json:"last_error,omitempty"`
-	LogsBackend     string `json:"logs_backend"`
-	MetricsBackend  string `json:"metrics_backend"`
-}
-
-// NewStatsCapabilitiesResponse builds the API shape of a store's
-// capabilities and health.
-func NewStatsCapabilitiesResponse(c statsstore.Capabilities, h statsstore.Health) StatsCapabilitiesResponse {
-	return StatsCapabilitiesResponse{
-		FullTextSearch:  c.FullTextSearch,
-		TimeRange:       c.TimeRange,
-		MetricKeyFilter: c.MetricKeyFilter,
-		Healthy:         h.Healthy,
-		Degraded:        h.Degraded,
-		PendingBytes:    h.PendingBytes,
-		LastError:       h.LastError,
-		LogsBackend:     c.LogsBackend,
-		MetricsBackend:  c.MetricsBackend,
-	}
-}

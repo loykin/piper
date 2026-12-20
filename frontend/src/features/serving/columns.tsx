@@ -2,6 +2,7 @@ import type { DataGridColumnDef } from '@loykin/gridkit'
 import StatusBadge from '@/shared/components/StatusBadge'
 import type { Service, ServiceHistory } from './api'
 import { fmtDate } from '@/lib/format'
+import { historyColumns } from '@/shared/history'
 
 export const serviceColumns: DataGridColumnDef<Service>[] = [
   {
@@ -64,31 +65,9 @@ export const serviceColumns: DataGridColumnDef<Service>[] = [
   },
 ]
 
-function elapsed(deployedAt: string, stoppedAt: string): string {
-  const ms = new Date(stoppedAt).getTime() - new Date(deployedAt).getTime()
-  if (ms < 1000) return `${ms}ms`
-  if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`
-  if (ms < 3_600_000) return `${(ms / 60000).toFixed(1)}m`
-  return `${(ms / 3_600_000).toFixed(1)}h`
-}
-
-export const serviceHistoryColumns: DataGridColumnDef<ServiceHistory>[] = [
+export const serviceHistoryColumns = historyColumns<ServiceHistory>('Service', [
   {
-    accessorKey: 'name',
-    header: 'Service',
-    meta: { minWidth: 140 },
-    cell: ({ row }) => (
-      <span className="block truncate font-medium">{row.original.name}</span>
-    ),
-  },
-  {
-    accessorKey: 'status',
-    header: 'Final Status',
-    meta: { minWidth: 120 },
-    cell: ({ row }) => <StatusBadge status={row.original.status} />,
-  },
-  {
-    accessorKey: 'artifact',
+    id: 'artifact',
     header: 'Artifact',
     meta: { minWidth: 140, flex: 1 },
     cell: ({ row }) => (
@@ -115,34 +94,4 @@ export const serviceHistoryColumns: DataGridColumnDef<ServiceHistory>[] = [
       <span className="text-xs text-muted-foreground">{row.original.namespace || 'local'}</span>
     ),
   },
-  {
-    id: 'deployed_at',
-    header: 'Deployed',
-    meta: { minWidth: 150 },
-    cell: ({ row }) => (
-      <span className="text-xs text-muted-foreground">
-        {fmtDate(row.original.deployed_at)}
-      </span>
-    ),
-  },
-  {
-    id: 'stopped_at',
-    header: 'Stopped',
-    meta: { minWidth: 150 },
-    cell: ({ row }) => (
-      <span className="text-xs text-muted-foreground">
-        {fmtDate(row.original.stopped_at)}
-      </span>
-    ),
-  },
-  {
-    id: 'duration',
-    header: 'Duration',
-    meta: { minWidth: 90 },
-    cell: ({ row }) => (
-      <span className="text-xs text-muted-foreground">
-        {elapsed(row.original.deployed_at, row.original.stopped_at)}
-      </span>
-    ),
-  },
-]
+])

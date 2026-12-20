@@ -95,8 +95,15 @@ task's `project_id` names the project, and the agent needs the task's
 - Template-based execution — Run, Deploy and Sweep — goes through
   `internal/template`'s endpoints, which pass the version id to the run
   lifecycle (`runlifecycle.RunRequest` / `SweepRequest`
-  `TemplateVersionID`); the generic run and sweep APIs (`internal/pipeline/run`)
-  take raw `yaml`, which they require.
+  `TemplateVersionID`). The generic run API (`POST /runs`,
+  `internal/pipeline/run`) takes raw `yaml`, which it requires. A sweep
+  starts only from a template version (`POST /pipeline-templates/{id}/sweep`;
+  the sweep types live in `internal/template`); there is no raw-YAML sweep.
+- Every operation that starts one run — `POST /runs`, `/runs/{id}/rerun`,
+  `/runs/{id}/steps/{step}/retry`, `/pipeline-templates/{id}/run` — answers
+  `201` with `RunCreated {run_id}` (`run.RunCreatedResponse`). A new start
+  path answers the same; `TestRunStartOperationsAnswerRunCreated`
+  (`internal/execplane`) checks the spec.
 
 ## Schedules
 

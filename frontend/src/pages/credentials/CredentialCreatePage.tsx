@@ -36,7 +36,7 @@ const WEBHOOK_FIELDS: DataEntry[] = [
   { key: 'header_Authorization', value: '' },
 ]
 const MLFLOW_FIELDS: DataEntry[] = [{ key: 'token', value: '' }]
-// s3 credentials are system-scoped (managed on the Storage page). This
+// s3 credentials are system-scoped (managed on the Backends page). This
 // project-scoped form creates source, notification, and MLflow credentials.
 function fieldsForKind(kind: CredentialKind): DataEntry[] {
   if (kind === 'git') return GIT_FIELDS.map(e => ({ ...e }))

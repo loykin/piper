@@ -28,8 +28,7 @@ scope=(-- '*.go' ':!*_test.go' ':!internal/outbound/')
 client_allowed() {
   case "$1" in
     # Artifact store: the HTTP store and the S3 endpoint from the server's
-    # storage: config block (or a system admin's candidate config under
-    # POST /system/storage/settings/test).
+    # storage: config block.
     internal/storage) return 0 ;;
     # Statistics backends (Elasticsearch, ClickHouse, InfluxDB) from the
     # server's stats: config block.

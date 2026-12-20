@@ -37,13 +37,10 @@ export async function restartServing(projectId: string, name: string): Promise<v
   return projectApi(projectId).post(`/services/${encodeURIComponent(name)}/restart`)
 }
 
-export async function listServingHistory(projectId: string): Promise<ServiceHistory[]> {
-  return projectApi(projectId).getList<ServiceHistory>('/services/history')
-}
-
-/** Like `listServingHistory`, but for a `limit`-paginated page — see `listServingPaged`. */
-export async function listServingHistoryPaged(projectId: string, limit: number, offset: number): Promise<Paged<ServiceHistory>> {
+/** One page of ended deployments whose name contains `name` (filtered by the server). */
+export async function listServingHistoryPaged(projectId: string, name: string, limit: number, offset: number): Promise<Paged<ServiceHistory>> {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
+  if (name) params.set('name', name)
   return projectApi(projectId).getPaged<ServiceHistory>(`/services/history?${params.toString()}`)
 }
 

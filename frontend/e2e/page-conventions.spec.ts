@@ -35,7 +35,7 @@ for (const flow of createFlows) {
 // user can go back. (A 500 used to say "doesn't exist or may have been
 // deleted" too.)
 const missing = [
-  { path: 'runs/no-such-run', title: 'Run Not Found', back: 'Run History' },
+  { path: 'runs/no-such-run', title: 'Run Not Found', back: 'Runs' },
   { path: 'schedules/no-such-schedule', title: 'Schedule Not Found', back: 'Schedules' },
   { path: 'credentials/no-such-credential/rotate', title: 'Credential Not Found', back: 'Credentials' },
 ]
@@ -66,3 +66,31 @@ test('a failed form submit shows its error in the destructive color', async ({ p
   await expect(status).toBeVisible()
   await expect(status).not.toBeEmpty()
 })
+
+// Every page has one place in the sidebar: the project's files are in Data,
+// and a page's breadcrumbs start with its sidebar group.
+const dataPages = [
+  { item: 'Uploads', path: 'uploads', title: 'Uploads' },
+  { item: 'Volumes', path: 'notebook-volumes', title: 'Notebook Volumes' },
+]
+
+for (const d of dataPages) {
+  test(`${d.item} is reachable from the Data group of the sidebar`, async ({ page }) => {
+    await page.goto(`${uiBase}/schedules`)
+    const data = page.locator('[data-sidebar="group"]').filter({ hasText: /^Data/ })
+    await data.getByRole('button', { name: d.item, exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(`${uiBase}/${d.path}$`))
+    await expect(page.getByRole('heading', { name: d.title, exact: true })).toBeVisible()
+    await expect(page.locator('[data-slot="breadcrumb-list"]')).toContainText('Data')
+  })
+}
+
+// Removed paths are not redirected (ADR 0008): an unknown path, project
+// scoped or not, is a 404.
+for (const path of ['/ui/schedules', `${uiBase}/notebooks/create`, `${uiBase}/storage`]) {
+  test(`removed path ${path} is a 404`, async ({ page }) => {
+    await page.goto(path)
+    await expect(page.getByRole('heading', { name: 'Page Not Found' })).toBeVisible()
+    await expect(page).toHaveURL(new RegExp(`${path}$`))
+  })
+}

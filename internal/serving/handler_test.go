@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/security"
 )
@@ -84,10 +85,10 @@ func (r *stubServingRepo) Delete(_ context.Context, _, name string) error {
 func (r *stubServingRepo) AppendHistory(_ context.Context, _ *Service) error {
 	return nil
 }
-func (r *stubServingRepo) ListHistory(_ context.Context, _ string, _, _ int) ([]*ServiceHistory, error) {
+func (r *stubServingRepo) ListHistory(_ context.Context, _ string, _ history.Filter) ([]*ServiceHistory, error) {
 	return nil, nil
 }
-func (r *stubServingRepo) CountHistory(_ context.Context, _ string) (int, error) {
+func (r *stubServingRepo) CountHistory(_ context.Context, _ string, _ history.Filter) (int, error) {
 	return 0, nil
 }
 func (r *stubServingRepo) PurgeHistoryBefore(_ context.Context, _ time.Time) (int64, error) {

@@ -75,16 +75,16 @@ spec:
 		t.Fatalf("template run: status = %d, body = %s", code, body)
 	}
 	var started struct {
-		ID string `json:"id"`
+		RunID string `json:"run_id"`
 	}
 	_ = json.Unmarshal(body, &started)
-	waitRunStatus(t, srv.URL, started.ID, "success", 30*time.Second)
+	waitRunStatus(t, srv.URL, started.RunID, "success", 30*time.Second)
 
-	r, err := p.repos.Run.Get(ctx, e2eProjectID, started.ID)
+	r, err := p.repos.Run.Get(ctx, e2eProjectID, started.RunID)
 	if err != nil || r == nil || r.TemplateVersionID != version.ID {
 		t.Fatalf("run = %+v, %v; want template_version_id %q", r, err, version.ID)
 	}
-	resp, err := http.Get(api + "/runs/" + started.ID + "/steps/train/logs")
+	resp, err := http.Get(api + "/runs/" + started.RunID + "/steps/train/logs")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ spec:
 		t.Fatalf("delete version: status = %d, body = %s", code, body)
 	}
 
-	code, body = e2ePost(t, api+"/runs/"+started.ID+"/rerun", map[string]any{})
+	code, body = e2ePost(t, api+"/runs/"+started.RunID+"/rerun", map[string]any{})
 	if code != http.StatusBadRequest || !strings.Contains(string(body), "template version "+version.ID+" no longer exists") {
 		t.Fatalf("rerun after version delete: status = %d, body = %s; want 400 with the named error", code, body)
 	}

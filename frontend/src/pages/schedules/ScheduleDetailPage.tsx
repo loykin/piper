@@ -136,7 +136,7 @@ export default function ScheduleDetailPage() {
         />
       </DetailBodyTemplate.Section>
 
-      <DetailBodyTemplate.Section title="Run History" surface="plain">
+      <DetailBodyTemplate.Section title="Runs" surface="plain">
         {runsQuery.isError ? (
           <QueryErrorNotice message="Failed to load runs" error={runsQuery.error} onRetry={() => void runsQuery.refetch()} />
         ) : runsQuery.isLoading ? (

@@ -220,7 +220,7 @@ func goldenRunTemplate(t *testing.T, c *goldenClient, templateID string, body ma
 	t.Helper()
 	api := "/api/projects/" + goldenProject
 	var run struct {
-		ID string `json:"id"`
+		RunID string `json:"run_id"`
 	}
 	c.expect(t, http.MethodPost, api+"/pipeline-templates/"+templateID+"/run", body, http.StatusCreated, &run)
 	var status struct {
@@ -229,16 +229,16 @@ func goldenRunTemplate(t *testing.T, c *goldenClient, templateID string, body ma
 		} `json:"run"`
 	}
 	goldenWait(t, 10*time.Minute, "run finished", func() (bool, string) {
-		c.expect(t, http.MethodGet, api+"/runs/"+run.ID, nil, http.StatusOK, &status)
+		c.expect(t, http.MethodGet, api+"/runs/"+run.RunID, nil, http.StatusOK, &status)
 		s := status.Run.Status
 		return s == "success" || s == "failed" || s == "canceled", s
 	})
 	if status.Run.Status != "success" {
 		var logs bytes.Buffer
-		c.do(t, http.MethodGet, api+"/runs/"+run.ID+"/steps/task-1/logs", nil, &logs)
-		t.Fatalf("run %s = %s\n%s", run.ID, status.Run.Status, logs.String())
+		c.do(t, http.MethodGet, api+"/runs/"+run.RunID+"/steps/task-1/logs", nil, &logs)
+		t.Fatalf("run %s = %s\n%s", run.RunID, status.Run.Status, logs.String())
 	}
-	return run.ID
+	return run.RunID
 }
 
 // goldenExecutedNotebook downloads a run's executed notebook artifact.

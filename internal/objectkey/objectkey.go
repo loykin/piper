@@ -28,6 +28,11 @@ import (
 
 const projectsPrefix = "projects/"
 
+// Projects is the root every project prefix sits under: "projects/".
+func Projects() string {
+	return projectsPrefix
+}
+
 // Project is the prefix of every key a project owns: "projects/<p>/".
 func Project(p string) string {
 	return projectsPrefix + segment(p) + "/"

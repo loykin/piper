@@ -14,8 +14,8 @@ export async function listFederationMembersPaged(limit: number, offset: number):
 }
 
 /**
- * The Home's path for one Member's system routes (settings, storage
- * settings, system credentials), which the Home relays to that Member.
+ * The Home's path for one Member's system routes (settings, backends,
+ * system credentials), which the Home relays to that Member.
  * `path` starts with '/'.
  */
 export function memberSystemPath(memberId: string, path: string): string {

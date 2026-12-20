@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/security"
@@ -101,22 +102,22 @@ func (h *Handler) createService(c *gin.Context) {
 
 // GET /services/history
 func (h *Handler) listServiceHistory(c *gin.Context) {
-	limit, offset := httpx.ParseLimitOffset(c)
+	filter := history.FilterFromRequest(c)
 	projectID := currentProjectID(c)
-	history, err := h.deps.Services.ListHistory(c.Request.Context(), projectID, limit, offset)
+	records, err := h.deps.Services.ListHistory(c.Request.Context(), projectID, filter)
 	if err != nil {
 		httpx.InternalError(c, err)
 		return
 	}
-	if limit > 0 {
-		total, err := h.deps.Services.CountHistory(c.Request.Context(), projectID)
+	if filter.Limit > 0 {
+		total, err := h.deps.Services.CountHistory(c.Request.Context(), projectID, filter)
 		if err != nil {
 			httpx.InternalError(c, err)
 			return
 		}
-		httpx.SetTotalCountHeader(c, limit, total)
+		httpx.SetTotalCountHeader(c, filter.Limit, total)
 	}
-	c.JSON(http.StatusOK, NewServiceHistoryResponses(history))
+	c.JSON(http.StatusOK, NewServiceHistoryResponses(records))
 }
 
 // GET /services/:name

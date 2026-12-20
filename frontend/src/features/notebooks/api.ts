@@ -40,9 +40,10 @@ export async function deleteNotebook(projectId: string, name: string): Promise<v
   return projectApi(projectId).delete(`/notebooks/${encodeURIComponent(name)}`)
 }
 
-/** Like `listNotebooks`, but for a `limit`-paginated page — see `listServingPaged`. */
-export async function listNotebookHistoryPaged(projectId: string, limit: number, offset: number): Promise<Paged<NotebookHistory>> {
+/** One page of ended server runs whose name contains `name` (filtered by the server). */
+export async function listNotebookHistoryPaged(projectId: string, name: string, limit: number, offset: number): Promise<Paged<NotebookHistory>> {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
+  if (name) params.set('name', name)
   return projectApi(projectId).getPaged<NotebookHistory>(`/notebooks/history?${params.toString()}`)
 }
 

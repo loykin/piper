@@ -97,14 +97,16 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
 - **Leaves**: [pipelines](../playbooks/backend/pipelines.md).
 
 #### pipelines-lifecycle
-- **Does**: creates runs (API, template, schedule, sweep, rerun/retry),
+- **Does**: creates runs (API, template, schedule, template sweep, rerun/retry),
   recovers interrupted runs, triggers `on_success.deploy`, deletes runs.
 - **Owns**: `runs` rows (create, delete) including `template_version_id`,
   initial `steps` rows (`pending`), `run_submissions`; local run workspaces
   under `OutputDir/work/projects/<p>/runs/<run>/` (`objectkey`), deleted
   with the run. Derives each task's `source_snapshot` from the
   run's template version (start, rerun, retry, recovery).
-- **Interfaces**: `runlifecycle.Manager.StartRun*`, `DeleteRun(s)WithArtifacts`;
+- **Interfaces**: `runlifecycle.Manager.StartRun*`, `StartSweep` (template
+  version only), `DeleteRun(s)WithArtifacts`; every HTTP operation that starts
+  one run answers `201 RunCreated {run_id}`;
   calls `Queue.Add` / `Recover` with a `queue.RunInput`. `StartRun` first
   applies the runtime's pipeline gate (`Deps.ValidatePipeline`, the
   composed backend's `pipeline.RuntimeValidator`; a rejection is invalid
@@ -174,15 +176,17 @@ Notebook servers, volumes, history, proxy and MCP executions.
   gate, `ValidateNewVolume` on the create-volume path); MCP tools ([contract-mcp](#contract-mcp));
   volume workspace reads used by [templates](#pipelines-templates).
 - **Code**: `internal/notebook`, `internal/notebook/dispatch/localdriver{,/k8s}`,
-  `internal/notebook/notebookdriver/*`, `internal/notebook/execution`, `internal/mcp`.
+  `internal/notebook/notebookdriver/*`, `internal/notebook/execution`, `internal/mcp`;
+  the history fields, end-status rule and list filter it shares with
+  [serving](#serving) are `internal/history`.
 - **Leaves**: [notebooks](../playbooks/backend/notebooks.md). Its browser
   proxy follows [contract-workload-proxy](#contract-workload-proxy).
 - **ADRs**: [0004](../decisions/0004-notebook-execution-is-mcp-only.md).
 
 ### serving
 Model services.
-- **Does**: validates and deploys a ModelService, archives replaced
-  versions, stops/restarts; `StatusSink` applies driver reports. A deploy
+- **Does**: validates and deploys a ModelService, archives the version a
+  redeploy replaces with its end status (`internal/history`), stops/restarts; `StatusSink` applies driver reports. A deploy
   resolves `from_artifact.run` (`latest` or an id) once and records it in
   `services.run_id`; Restart redeploys the stored YAML pinned to that run,
   and `on_success.deploy` pins the run that just finished. Only
@@ -203,7 +207,8 @@ Model services.
   access Secret (`piper-svc-<hash>-access`) is a file on the
   `artifact-download` init container only.
 - **Code**: `internal/serving`, `internal/serving/dispatch/localdriver{,/k8s}`,
-  `internal/serving/servingdriver/*`, `internal/execplane/service_api.go`.
+  `internal/serving/servingdriver/*`, `internal/execplane/service_api.go`,
+  `internal/history` (shared with [notebooks](#notebooks)).
 - **Leaves**: [serving](../playbooks/backend/serving.md). Its predict
   proxy follows [contract-workload-proxy](#contract-workload-proxy).
 
@@ -234,9 +239,17 @@ Artifact store and the workload `/store`.
   `server.workload_key` (never leaves the server). Each prefix's objects
   belong to the component that writes them (above). Changing `storage.url`
   means the old objects are gone: reads answer 404.
+- **Interfaces**: the Member's read-only backend diagnostic
+  `GET /system/backends` (`MemberBackends`, `internal/execplane/backends.go`,
+  system admins through the Home's
+  `/api/system/federation/members/{m}/backends`): the running store
+  (backend, redacted URL, `built_in`, `credential_ref`, `token_set`) and its
+  `BackendHealth`, a bounded (5 s) one-level `List` of the projects root.
+  The store is configured only in the Member's `storage:` block, applied on
+  restart; there is no write or "test a candidate" route.
 - **Code**: `internal/storage`, `internal/artifact`, `internal/objectkey`,
   `internal/access` (`/store`, project tokens, step and model plans),
-  `internal/execplane/storage_admin.go`, `internal/execplane/artifacts.go`.
+  `internal/execplane/backends.go`, `internal/execplane/artifacts.go`.
 - **Leaves**: [storage](../playbooks/backend/storage.md).
 - **ADRs**: [0005](../decisions/0005-storage-configured-in-one-place.md),
   [0009](../decisions/0009-remove-the-legacy-storage-yaml-refusal.md),
@@ -253,7 +266,11 @@ Artifact store and the workload `/store`.
   `execplane.go`, which redact before any backend); read by the run handler
   (`internal/pipeline/run`) on the owner's project router, reached through
   [contract-member-project-relay](#contract-member-project-relay);
-  `PurgeProject*`.
+  `PurgeProject*`. The status of the backends is one type, `StatsStatus`
+  (capabilities, `pending_bytes`, `BackendHealth`), built only by
+  `newStatsStatus` (`internal/execplane/backends.go`): part of the system
+  `GET /system/backends` diagnostic, and the project viewers'
+  `GET /stats/capabilities` for the Log Viewer's degraded notice.
 - **Code**: `internal/statsstore` (contracts, external backends, spool),
   `internal/logstore` (the built-in database backend),
   `internal/logsink`, `internal/processlog`.
@@ -400,6 +417,12 @@ DB repositories and migrations (SQLite, Postgres), one database per plane
 ### ui
 React app embedded in the binary.
 - **Owns**: no server state; current project comes from the URL.
+- **Does**: every page has one place in the sidebar (`frontend/src/nav.ts`).
+  System pages (Users, Federation Members, Backends) are system routes
+  outside a project and sit only in the System group; a Member-scoped page
+  (Backends: a Member's artifact store, its storage credentials and
+  statistics backends) picks the Member with `?member=`. The project's files
+  (Uploads, Volumes) are project pages in the Data group.
 - **Code**: `frontend/`, `internal/ui`.
 - **Leaves**: [frontend README](../playbooks/frontend/README.md),
   [data-and-api](../playbooks/frontend/data-and-api.md),

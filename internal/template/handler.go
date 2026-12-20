@@ -275,7 +275,7 @@ func (h *Handler) triggerRun(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusCreated, RunStartedResponse{ID: runID})
+	c.JSON(http.StatusCreated, run.RunCreatedResponse{RunID: runID})
 }
 
 // POST /pipeline-templates/:id/sweep — one run per trial of a template version
@@ -313,7 +313,7 @@ func (h *Handler) sweep(c *gin.Context) {
 		writeStartError(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, run.SweepResponse{Experiment: req.Experiment, RunIDs: runIDs})
+	c.JSON(http.StatusCreated, SweepResponse{Experiment: req.Experiment, RunIDs: runIDs})
 }
 
 // writeStartError answers a failed run start: 503 when the owning Member is

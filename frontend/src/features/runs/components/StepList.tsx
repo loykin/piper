@@ -8,21 +8,11 @@ import StatusBadge from '@/shared/components/StatusBadge'
 import { RowActions } from '@/shared/components/RowActions'
 import type { Step } from '../types'
 import { toneAction, toneText } from '@/shared/status'
-import { fmtTime } from '@/lib/format'
+import { fmtDuration, fmtTime } from '@/lib/format'
 
 function formatStepTime(value?: string): string {
   if (!value) return '—'
   return fmtTime(value)
-}
-
-function formatStepDuration(step: Step): string {
-  if (!step.started_at) return '—'
-  const start = new Date(step.started_at).getTime()
-  const end = step.ended_at ? new Date(step.ended_at).getTime() : Date.now()
-  const ms = Math.max(0, end - start)
-  if (ms < 1000) return `${ms}ms`
-  if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`
-  return `${(ms / 60000).toFixed(1)}m`
 }
 
 interface StepListProps {
@@ -66,7 +56,7 @@ export function StepList({ steps, selectedId, onSelect, onRetry }: StepListProps
       id: 'duration',
       header: 'Duration',
       meta: { minWidth: 120, align: 'right' },
-      cell: ({ row }) => <span className="text-muted-foreground">{formatStepDuration(row.original)}</span>,
+      cell: ({ row }) => <span className="text-muted-foreground">{fmtDuration(row.original.started_at, row.original.ended_at)}</span>,
     },
     {
       id: 'error',

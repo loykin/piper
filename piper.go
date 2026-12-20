@@ -265,23 +265,14 @@ func (p *Piper) CleanupProjectLiveResources(ctx context.Context, projectID strin
 	return e.CleanupProjectLiveResources(ctx, projectID)
 }
 
-// StorageSettings returns the read-only artifact storage diagnostic.
-func (p *Piper) StorageSettings() (StorageSettingsView, error) {
+// Backends reports this process's execution plane's artifact store and
+// statistics backends and their health.
+func (p *Piper) Backends(ctx context.Context) (MemberBackends, error) {
 	e, err := p.exec()
 	if err != nil {
-		return StorageSettingsView{}, err
+		return MemberBackends{}, err
 	}
-	return e.StorageSettings()
-}
-
-// TestStorageSettings opens a candidate storage configuration without
-// applying it and reports whether it works.
-func (p *Piper) TestStorageSettings(ctx context.Context, cfg StorageTestRequest) (StorageTestResult, error) {
-	e, err := p.exec()
-	if err != nil {
-		return StorageTestResult{}, err
-	}
-	return e.TestStorageSettings(ctx, cfg), nil
+	return e.Backends(ctx), nil
 }
 
 // SyncFederationMembers reconciles a Home's Member directory with memberIDs.

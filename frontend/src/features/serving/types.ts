@@ -1,4 +1,5 @@
 // serving feature types
+import type { HistoryEntry } from '@/shared/history'
 
 export interface Service {
   project_id: string
@@ -18,21 +19,13 @@ export interface Service {
   updated_at: string
 }
 
-export interface ServiceHistory {
-  id: number
-  project_id: string
-  name: string
+/** One ended deployment: the common history fields plus the service's own. */
+export interface ServiceHistory extends HistoryEntry {
   run_id: string
   artifact: string
-  status: string
-  reason: string
+  /** Where the deployment served while it ran. */
   endpoint: string
   namespace?: string
-  pid: number
-  yaml: string
-  created_by?: string
-  deployed_at: string
-  stopped_at: string
 }
 
 /** Body of POST /services. */

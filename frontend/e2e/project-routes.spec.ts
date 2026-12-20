@@ -43,8 +43,10 @@ test('project run and schedule detail routes are directly reachable', async ({ p
   await expect(page.getByRole('heading', { name: 'frontend-route-check' })).toBeVisible()
 })
 
-test('unknown project route falls back to project schedules once', async ({ page }) => {
+test('unknown project route is a 404 with a way back to the project', async ({ page }) => {
   await page.goto(`${uiBase}/missing/route`)
+  await expect(page).toHaveURL(new RegExp(`/ui/projects/${projectID}/missing/route$`))
+  await expect(page.getByRole('heading', { name: 'Page Not Found' })).toBeVisible()
+  await page.getByRole('link', { name: 'Go Back' }).click()
   await expect(page).toHaveURL(new RegExp(`/ui/projects/${projectID}/schedules$`))
-  await expect(page.getByRole('heading', { name: 'Schedules' })).toBeVisible()
 })

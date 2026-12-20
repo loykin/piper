@@ -20,12 +20,12 @@ projectApi(projectId).delete(`/notebooks/${name}`)
 // system-scoped — no project prefix
 import { api } from '@/lib/api'
 const members = await api.getList<FederationMember>('/api/system/federation/members')
-// one Member's system routes (settings, storage settings, system credentials)
+// one Member's system routes (settings, backends, system credentials)
 import { memberSystemPath } from '@/features/federation/api'
 const settings = await api.get<SystemSettings>(memberSystemPath(memberId, '/settings'))
 ```
 
-A Member's settings, storage settings and system credentials belong to that
+A Member's settings, backends and system credentials belong to that
 Member, not to the Home: a page that shows them takes a Member (a
 `MemberSelect` over `useMemberChoices()`) and keys its queries by the
 Member id. The directory carries each Member's connection state, polled:

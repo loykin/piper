@@ -71,13 +71,6 @@ func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup) memberPro
 				YAML: req.YAML, Params: req.Params, Vars: req.Vars, Experiment: req.Experiment,
 			})
 		},
-		Sweep: func(ctx context.Context, projectID string, req run.SweepRequest) (run.SweepResponse, error) {
-			trials := make([]map[string]any, 0, len(req.Runs))
-			for _, trial := range req.Runs {
-				trials = append(trials, trial.Params)
-			}
-			return p.runs.StartSweep(ctx, projectID, runlifecycle.SweepRequest{YAML: req.YAML, Experiment: req.Experiment, Trials: trials})
-		},
 		Cancel:    p.CancelRun,
 		Rerun:     p.RerunRun,
 		RetryStep: p.RetryStep,
@@ -85,6 +78,11 @@ func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup) memberPro
 		Artifacts: &piperArtifacts{p: p},
 		Hooks:     &piperRunHooks{p: p},
 	}).RegisterRoutes(projectAPI)
+	// The Log Viewer's degraded notice: the same StatsStatus the system
+	// GET /system/backends reports, for project viewers.
+	projectAPI.GET("/stats/capabilities", func(c *gin.Context) {
+		c.JSON(http.StatusOK, p.statsStatus())
+	})
 
 	credential.NewHandler(p.credentials).RegisterRoutes(projectAPI)
 	alerting.NewHandler(p.alerts).RegisterRoutes(projectAPI)
@@ -166,8 +164,7 @@ func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup) memberPro
 		},
 		StartSweep: func(ctx context.Context, templateVersionID, experiment string, trials []map[string]any) ([]string, error) {
 			projectContext, _ := project.FromContext(ctx)
-			resp, err := p.runs.StartSweep(ctx, projectContext.ID, runlifecycle.SweepRequest{TemplateVersionID: templateVersionID, Experiment: experiment, Trials: trials})
-			return resp.RunIDs, err
+			return p.runs.StartSweep(ctx, projectContext.ID, runlifecycle.SweepRequest{TemplateVersionID: templateVersionID, Experiment: experiment, Trials: trials})
 		},
 		NextTime: runlifecycle.NextScheduleTime,
 		GenID:    runlifecycle.GenScheduleID,

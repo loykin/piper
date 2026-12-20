@@ -23,6 +23,7 @@ import (
 	"github.com/loykin/piper/internal/controlplane"
 	"github.com/loykin/piper/internal/credential"
 	"github.com/loykin/piper/internal/federation"
+	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/integration/mlflow"
 	"github.com/loykin/piper/internal/membertunnel"
 	"github.com/loykin/piper/internal/notebook"
@@ -82,12 +83,12 @@ var openAPISchemaTypes = []schemaBinding{
 	{"FederationMember", goTypeOf[federation.MemberResponse](), responseSchema},
 	{"MemberConnection", goTypeOf[membertunnel.ConnectionState](), responseSchema},
 	{"FederationAuditEvent", goTypeOf[federation.AuditEventResponse](), responseSchema},
-	// Member system settings (system.go, settings.go, storage_admin.go)
-	{"ArtifactStoreSettings", goTypeOf[ArtifactStoreSettings](), responseSchema},
+	// Member system settings and backends (system.go, settings.go, backends.go)
 	{"SystemSettings", goTypeOf[SystemSettings](), responseSchema},
-	{"StorageTestRequest", goTypeOf[StorageTestRequest](), requestSchema},
-	{"StorageTestResult", goTypeOf[StorageTestResult](), responseSchema},
-	{"StorageSettingsView", goTypeOf[StorageSettingsView](), responseSchema},
+	{"MemberBackends", goTypeOf[MemberBackends](), responseSchema},
+	{"ArtifactStoreStatus", goTypeOf[ArtifactStoreStatus](), responseSchema},
+	{"StatsStatus", goTypeOf[StatsStatus](), responseSchema},
+	{"BackendHealth", goTypeOf[BackendHealth](), responseSchema},
 	// uploads (internal/upload)
 	{"Upload", goTypeOf[upload.Response](), responseSchema},
 	{"UploadDetail", goTypeOf[upload.DetailResponse](), responseSchema},
@@ -119,12 +120,8 @@ var openAPISchemaTypes = []schemaBinding{
 	{"RerunRequest", goTypeOf[run.RerunRequest](), requestSchema},
 	{"Step", goTypeOf[run.StepResponse](), responseSchema},
 	{"ExperimentSummary", goTypeOf[run.ExperimentSummaryResponse](), responseSchema},
-	{"SweepTrial", goTypeOf[run.SweepTrial](), requestSchema},
-	{"SweepRequest", goTypeOf[run.SweepRequest](), requestSchema},
-	{"SweepResponse", goTypeOf[run.SweepResponse](), responseSchema},
 	{"LogLine", goTypeOf[run.LogLineResponse](), responseSchema},
 	{"RunMetric", goTypeOf[run.MetricPointResponse](), responseSchema},
-	{"StatsCapabilities", goTypeOf[run.StatsCapabilitiesResponse](), responseSchema},
 	{"StepArtifacts", goTypeOf[run.StepArtifacts](), responseSchema},
 	// schedules (internal/schedule)
 	{"Schedule", goTypeOf[schedule.ScheduleResponse](), responseSchema},
@@ -133,6 +130,8 @@ var openAPISchemaTypes = []schemaBinding{
 	{"PatchScheduleRequest", goTypeOf[schedule.PatchRequest](), requestSchema},
 	{"BackfillRequest", goTypeOf[schedule.BackfillRequest](), requestSchema},
 	{"BackfillResponse", goTypeOf[schedule.BackfillResponse](), responseSchema},
+	// histories of notebook servers and services (internal/history)
+	{"HistoryEntry", goTypeOf[history.Entry](), responseSchema},
 	// services (internal/serving)
 	{"Service", goTypeOf[serving.ServiceResponse](), responseSchema},
 	{"ServiceHistory", goTypeOf[serving.ServiceHistoryResponse](), responseSchema},
@@ -141,8 +140,9 @@ var openAPISchemaTypes = []schemaBinding{
 	{"PipelineTemplate", goTypeOf[template.TemplateResponse](), responseSchema},
 	{"SubmitPipelineTemplateRequest", goTypeOf[template.SubmitRequest](), requestSchema},
 	{"RunPipelineTemplateRequest", goTypeOf[template.RunRequest](), requestSchema},
-	{"PipelineTemplateRunStarted", goTypeOf[template.RunStartedResponse](), responseSchema},
-	{"SweepPipelineTemplateRequest", goTypeOf[template.SweepRequest](), requestSchema},
+	{"SweepTrial", goTypeOf[template.SweepTrial](), requestSchema},
+	{"SweepRequest", goTypeOf[template.SweepRequest](), requestSchema},
+	{"SweepResponse", goTypeOf[template.SweepResponse](), responseSchema},
 	{"DeployPipelineTemplateRequest", goTypeOf[template.DeployRequest](), requestSchema},
 	// notebooks (internal/notebook)
 	{"NotebookServer", goTypeOf[notebook.NotebookServerResponse](), responseSchema},
@@ -221,6 +221,64 @@ func TestOpenAPIResponsesCarryNoSecrets(t *testing.T) {
 	}
 }
 
+// TestHistoriesShareHistoryEntry keeps one shape for the common history
+// fields: every history schema is HistoryEntry plus its own properties.
+func TestHistoriesShareHistoryEntry(t *testing.T) {
+	schemas := loadOpenAPISchemas(t)
+	for _, name := range []string{"NotebookHistory", "ServiceHistory"} {
+		parts, _ := schemas[name]["allOf"].([]any)
+		if len(parts) == 0 {
+			t.Errorf("%s has no allOf; want $ref HistoryEntry plus its own properties", name)
+			continue
+		}
+		first, _ := parts[0].(map[string]any)
+		if !isRefTo(first, "HistoryEntry") {
+			t.Errorf("%s allOf[0] = %v, want $ref HistoryEntry", name, parts[0])
+		}
+	}
+}
+
+// TestStatsStatusIsOneSchema keeps one shape for the statistics backends'
+// status: the project route the Log Viewer reads and the Member's system
+// backends route both answer StatsStatus.
+func TestStatsStatusIsOneSchema(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repoRoot, "docs", "reference", "openapi.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Paths map[string]map[string]yaml.Node `yaml:"paths"`
+	}
+	if err := yaml.Unmarshal(raw, &spec); err != nil {
+		t.Fatal(err)
+	}
+	okSchema := func(path string) map[string]any {
+		var op struct {
+			Responses map[string]struct {
+				Content map[string]struct {
+					Schema map[string]any `yaml:"schema"`
+				} `yaml:"content"`
+			} `yaml:"responses"`
+		}
+		node := spec.Paths[path]["get"]
+		if err := node.Decode(&op); err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		return op.Responses["200"].Content["application/json"].Schema
+	}
+	if s := okSchema("/api/projects/{project_id}/stats/capabilities"); !isRefTo(s, "StatsStatus") {
+		t.Errorf("GET stats/capabilities 200 = %v, want $ref StatsStatus", s)
+	}
+	if s := okSchema("/api/system/federation/members/{member_id}/backends"); !isRefTo(s, "MemberBackends") {
+		t.Errorf("GET backends 200 = %v, want $ref MemberBackends", s)
+	}
+	props, _ := loadOpenAPISchemas(t)["MemberBackends"]["properties"].(map[string]any)
+	stats, _ := props["stats"].(map[string]any)
+	if !isRefTo(stats, "StatsStatus") {
+		t.Errorf("MemberBackends.stats = %v, want $ref StatsStatus", stats)
+	}
+}
+
 func loadOpenAPISchemas(t *testing.T) map[string]map[string]any {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(repoRoot, "docs", "reference", "openapi.yaml"))
@@ -246,6 +304,11 @@ type schemaComparer struct {
 
 func (c *schemaComparer) errorf(format string, args ...any) {
 	c.errs = append(c.errs, fmt.Sprintf(format, args...))
+}
+
+func isRefTo(s map[string]any, schema string) bool {
+	name, ok := refName(s)
+	return ok && name == schema
 }
 
 func refName(s map[string]any) (string, bool) {

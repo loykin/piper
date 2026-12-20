@@ -103,7 +103,7 @@ const cases: Case[] = [
       }))
       return name
     },
-    listPath: 'storage',
+    listPath: 'uploads',
     panelAction: 'Delete',
     title: 'Delete this upload?',
     confirmLabel: 'Delete Upload',

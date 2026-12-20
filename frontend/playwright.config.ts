@@ -30,7 +30,7 @@ export default defineConfig({
     {
       command: 'PIPER_BACKEND_URL=http://127.0.0.1:18080 pnpm build && PIPER_BACKEND_URL=http://127.0.0.1:18080 pnpm preview --host 127.0.0.1 --port 4173',
       cwd: frontendDir,
-      url: 'http://127.0.0.1:4173/ui/pipelines',
+      url: 'http://127.0.0.1:4173/ui/',
       timeout: 120_000,
       reuseExistingServer: false,
     },

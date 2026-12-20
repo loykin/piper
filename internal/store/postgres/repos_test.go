@@ -168,6 +168,17 @@ func TestNotebookRepoRuns_Postgres(t *testing.T) {
 	repotest.NotebookRunSuite(t, repos.Notebook, projectID)
 }
 
+func TestHistoryFilter_Postgres(t *testing.T) {
+	ctx := context.Background()
+	repos := openPostgresRepos(t)
+
+	const projectID = "history-filter"
+	if err := repos.Project.Create(ctx, projectID); err != nil {
+		t.Fatal(err)
+	}
+	repotest.HistoryFilterSuite(t, repos.Notebook, repos.Serving, projectID)
+}
+
 func TestNotebookRepoRuntime_Postgres(t *testing.T) {
 	ctx := context.Background()
 	repos := openPostgresRepos(t)

@@ -1,6 +1,7 @@
 /**
- * Shared display formatters. Pages and features format dates, byte sizes,
- * and caught errors through these instead of each hand-rolling a variant.
+ * Shared display formatters. Pages and features format dates, durations,
+ * byte sizes, and caught errors through these instead of each hand-rolling
+ * a variant.
  */
 
 /** Go's zero time.Time serializes as 0001-01-01…; treat it like "no value". */
@@ -23,6 +24,21 @@ export function fmtTime(value?: string | null): string {
 /** Locale calendar date, or an em dash when absent. */
 export function fmtDay(value?: string | null): string {
   return parseDate(value)?.toLocaleDateString() ?? '—'
+}
+
+/**
+ * Elapsed time from start to end ("850ms", "12.3s", "4.5m", "2.0h"), or an
+ * em dash without a start. A missing end means still running: until now.
+ */
+export function fmtDuration(start?: string | null, end?: string | null): string {
+  const from = parseDate(start)
+  if (!from) return '—'
+  const to = parseDate(end) ?? new Date()
+  const ms = Math.max(0, to.getTime() - from.getTime())
+  if (ms < 1000) return `${ms}ms`
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`
+  if (ms < 3_600_000) return `${(ms / 60_000).toFixed(1)}m`
+  return `${(ms / 3_600_000).toFixed(1)}h`
 }
 
 /** Binary byte size (1536 → "1.5 KiB"). */

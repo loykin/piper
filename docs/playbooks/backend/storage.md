@@ -24,6 +24,12 @@ Storage keys and what each workload may reach are defined in [the architecture o
   artifacts, snapshots and uploads written under the old store answer 404
   (a plain not found). Nothing records which store a row was written under,
   and there is no mismatch diagnostic.
+- The running store is reported read-only by the Member's
+  `GET /system/backends` (`internal/execplane/backends.go`): backend,
+  redacted URL and a bounded (5 s) one-level `List` of
+  `objectkey.Projects()` as its health. There is no route that writes the
+  storage config or dials a candidate one; `piper config validate` checks a
+  config offline.
 - How a workload reaches the store is planned in one place,
   `internal/access` (the `planAccess` owner;
   [design §6](../../design/project-isolation.md#6-access-path-step-5)), as

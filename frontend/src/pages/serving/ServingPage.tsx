@@ -5,9 +5,12 @@ import { IconButton } from '@/components/ui/icon-button'
 import { DataGrid, DataGridPaginationBar, type DataGridColumnDef } from '@loykin/gridkit'
 import { DataBodyTemplate, PageTopBar } from '@loykin/designkit'
 import { FilterInput } from '@loykin/filter-input'
-import { useServicesPaged, useStopService, useRestartService } from '@/features/serving/hooks'
+import { useServicesPaged, useServingHistoryPaged, useStopService, useRestartService } from '@/features/serving/hooks'
 import { ServingDetailPanel } from '@/features/serving/components/ServingDetailPanel'
-import { serviceColumns } from '@/features/serving/columns'
+import { serviceColumns, serviceHistoryColumns } from '@/features/serving/columns'
+import { ServingHistoryDetailPanel } from '@/features/serving/components/ServingHistoryDetailPanel'
+import { HistoryTab } from '@/shared/components/HistoryTab'
+import { useSearchParams } from '@/lib/router'
 import { serviceActions } from '@/features/serving/actions'
 import { RowActions } from '@/shared/components/RowActions'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
@@ -22,7 +25,7 @@ import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
 
 const PAGE_SIZE = 20
 
-function ServingPageInner() {
+function ServicesTab() {
   const { open, close } = useSidePanel()
   const projectId = useProjectId()
   const [pageIndex, setPageIndex] = useState(0)
@@ -67,85 +70,103 @@ function ServingPageInner() {
 
   return (
     <>
+      <DataBodyTemplate.Resource
+        toolbarLeft={
+          <div className="w-48">
+            <FilterInput
+              config={{
+                key: 'serviceSearch',
+                type: 'text',
+                placeholder: 'Search services…',
+                display: { size: 'sm', leadingIcon: <Search /> },
+              }}
+              value={nameFilter}
+              onChange={v => setNameFilter(typeof v === 'string' ? v : '')}
+            />
+          </div>
+        }
+        toolbarRight={<CreateButton verb="Deploy" noun="Service" to={`/projects/${projectId}/serving/new`} />}
+        notice={(servicesQuery.isError || restart.isError) && (
+          <>
+            {servicesQuery.isError && (
+              <QueryErrorNotice
+                message="Failed to load services"
+                error={servicesQuery.error}
+                onRetry={() => void servicesQuery.refetch()}
+              />
+            )}
+            <MutationErrors of={[restart]} />
+          </>
+        )}
+      >
+        <DataGrid
+          data={filteredServices}
+          columns={columns}
+          emptyContent={!servicesQuery.isError && (
+            <div className="py-12 text-center">
+              <p className="text-sm text-muted-foreground">No services yet.</p>
+              <p className="mt-1 text-xs text-muted-foreground/60">
+                Deploy a ModelService from a pipeline artifact.
+              </p>
+            </div>
+          )}
+          tableWidthMode="fill-last"
+          rowHeight={48}
+          rowCursor
+          onRowClick={(row) => open(<ServingDetailPanel name={row.name} />, { size: 520 })}
+          classNames={{ footer: 'pt-3' }}
+          pagination={{
+            pageSize: PAGE_SIZE,
+            pageIndex,
+            pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
+            onPageChange: setPageIndex,
+          }}
+          footer={(table) => <DataGridPaginationBar table={table} totalCount={total} />}
+        />
+      </DataBodyTemplate.Resource>
+      <ConfirmDialog
+        open={stopTarget.open}
+        onCancel={stopTarget.cancel}
+        verb={stopTarget.target && !serviceActions(stopTarget.target.status).stop ? 'Delete' : 'Stop'}
+        noun="service"
+        description={stopTarget.target && !serviceActions(stopTarget.target.status).stop
+          ? `"${stopTarget.target.name}" will be removed and recorded in History.`
+          : `"${stopTarget.target?.name}" will stop serving requests immediately.`}
+        error={stopTarget.error}
+        pending={stopping}
+        onConfirm={() => void stopTarget.confirm(async svc => {
+          await stopService(svc.name)
+          // A stopped service leaves this list (it moves to the History tab).
+          void close()
+        })}
+      />
+    </>
+  )
+}
+
+function ServingPageInner() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const activeTab = searchParams.get('tab') ?? 'services'
+
+  return (
     <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs items={['Service', 'Serving']} />} />}
       title="Serving"
-      description="Model serving endpoints deployed from pipeline artifacts."
+      description="Model serving endpoints deployed from pipeline artifacts; History lists the deployments that ended."
+      activeTab={activeTab}
+      onTabChange={tab => setSearchParams({ ...Object.fromEntries(searchParams), tab }, { replace: true })}
     >
-      <DataBodyTemplate.Body>
-        <DataBodyTemplate.Resource
-          toolbarLeft={
-            <div className="w-48">
-              <FilterInput
-                config={{
-                  key: 'serviceSearch',
-                  type: 'text',
-                  placeholder: 'Search services…',
-                  display: { size: 'sm', leadingIcon: <Search /> },
-                }}
-                value={nameFilter}
-                onChange={v => setNameFilter(typeof v === 'string' ? v : '')}
-              />
-            </div>
-          }
-          toolbarRight={<CreateButton verb="Deploy" noun="Service" to={`/projects/${projectId}/serving/new`} />}
-          notice={(servicesQuery.isError || restart.isError) && (
-            <>
-              {servicesQuery.isError && (
-                <QueryErrorNotice
-                  message="Failed to load services"
-                  error={servicesQuery.error}
-                  onRetry={() => void servicesQuery.refetch()}
-                />
-              )}
-              <MutationErrors of={[restart]} />
-            </>
-          )}
-        >
-          <DataGrid
-            data={filteredServices}
-            columns={columns}
-            emptyContent={!servicesQuery.isError && (
-              <div className="py-12 text-center">
-                <p className="text-sm text-muted-foreground">No services yet.</p>
-                <p className="mt-1 text-xs text-muted-foreground/60">
-                  Deploy a ModelService from a pipeline artifact.
-                </p>
-              </div>
-            )}
-            tableWidthMode="fill-last"
-            rowHeight={48}
-            rowCursor
-            onRowClick={(row) => open(<ServingDetailPanel name={row.name} />, { size: 520 })}
-            classNames={{ footer: 'pt-3' }}
-            pagination={{
-              pageSize: PAGE_SIZE,
-              pageIndex,
-              pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
-              onPageChange: setPageIndex,
-            }}
-            footer={(table) => <DataGridPaginationBar table={table} totalCount={total} />}
-          />
-        </DataBodyTemplate.Resource>
-      </DataBodyTemplate.Body>
+      <DataBodyTemplate.Tab id="services" label="Services">
+        <ServicesTab />
+      </DataBodyTemplate.Tab>
+      <DataBodyTemplate.Tab id="history" label="History">
+        <HistoryTab
+          useEntries={useServingHistoryPaged}
+          columns={serviceHistoryColumns}
+          renderPanel={entry => <ServingHistoryDetailPanel entry={entry} />}
+          noun="deployments"
+        />
+      </DataBodyTemplate.Tab>
     </DataBodyTemplate>
-
-    <ConfirmDialog
-      open={stopTarget.open}
-      onCancel={stopTarget.cancel}
-      verb={stopTarget.target && !serviceActions(stopTarget.target.status).stop ? 'Delete' : 'Stop'}
-      noun="service"
-      description={stopTarget.target && !serviceActions(stopTarget.target.status).stop
-        ? `"${stopTarget.target.name}" will be removed and recorded in Serving History.`
-        : `"${stopTarget.target?.name}" will stop serving requests immediately.`}
-      error={stopTarget.error}
-      pending={stopping}
-      onConfirm={() => void stopTarget.confirm(async svc => {
-        await stopService(svc.name)
-        // A stopped service leaves this list (it moves to Serving History).
-        void close()
-      })}
-    />
-    </>
   )
 }
 

@@ -9,7 +9,7 @@ const BACKEND_STATUSES = [
   'degraded', 'delivered', 'delivering', 'disabled', 'disconnected', 'done', 'failed', 'idle', 'never_connected', 'pending',
   'provisioning', 'queued', 'ready', 'recovering', 'released', 'restarting', 'retrying', 'running', 'scheduled',
   'skipped', 'starting', 'stopped', 'stopping', 'succeeded', 'success', 'synced', 'syncing', 'timed_out', 'healthy',
-  'unavailable',
+  'unavailable', 'unreachable',
 ]
 
 describe('status tones', () => {

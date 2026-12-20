@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/loykin/piper/internal/history"
 )
 
 const (
@@ -120,71 +122,42 @@ func NewNotebookServerResponses(nbs []*NotebookServer) []*NotebookServerResponse
 }
 
 // NotebookHistory is an immutable record of one finished notebook run: from
-// create or restart (DeployedAt) until it stopped or failed (StoppedAt).
+// create or restart (StartedAt) until it stopped or failed (EndedAt).
 // Token is deliberately omitted — it is a live connection secret, not history.
 type NotebookHistory struct {
-	ID         int       `db:"id"`
-	ProjectID  string    `db:"project_id"`
-	Name       string    `db:"name"`
-	Status     string    `db:"status"`
-	Env        string    `db:"env"`
-	Endpoint   string    `db:"endpoint"`
-	PID        int       `db:"pid"`
-	WorkDir    string    `db:"work_dir"`
-	RuntimeID  string    `db:"runtime_id"`
-	VolumeID   string    `db:"volume_id"`
-	Reason     string    `db:"reason"`
-	YAML       string    `db:"yaml"`
-	CreatedBy  string    `db:"created_by"`
-	DeployedAt time.Time `db:"deployed_at"`
-	StoppedAt  time.Time `db:"stopped_at"`
+	history.Record
+	Env       string `db:"env"`
+	WorkDir   string `db:"work_dir"`
+	RuntimeID string `db:"runtime_id"`
+	VolumeID  string `db:"volume_id"`
 }
 
-// NotebookHistoryResponse is the API shape of a finished notebook run.
-// Every handler that returns history maps through
-// NewNotebookHistoryResponses rather than serializing NotebookHistory.
+// NotebookHistoryResponse is the API shape of a finished notebook run: the
+// common history fields plus the notebook's own. Every handler that returns
+// history maps through NewNotebookHistoryResponses rather than serializing
+// NotebookHistory.
 type NotebookHistoryResponse struct {
-	ID        int    `json:"id"`
-	ProjectID string `json:"project_id"`
-	Name      string `json:"name"`
-	Status    string `json:"status"`
+	history.Entry
 	Env       string `json:"env"`
-	Endpoint  string `json:"endpoint"`
-	PID       int    `json:"pid"`
 	WorkDir   string `json:"work_dir"`
 	RuntimeID string `json:"runtime_id"`
 	VolumeID  string `json:"volume_id"`
-	Reason    string `json:"reason"`
 	// Image is read from YAML, the one place it is stored.
-	Image      string    `json:"image"`
-	YAML       string    `json:"yaml"`
-	CreatedBy  string    `json:"created_by,omitempty"`
-	DeployedAt time.Time `json:"deployed_at"`
-	StoppedAt  time.Time `json:"stopped_at"`
+	Image string `json:"image"`
 }
 
 // NewNotebookHistoryResponses maps history records to their wire
 // representation; never nil.
-func NewNotebookHistoryResponses(history []*NotebookHistory) []NotebookHistoryResponse {
-	out := make([]NotebookHistoryResponse, 0, len(history))
-	for _, h := range history {
+func NewNotebookHistoryResponses(records []*NotebookHistory) []NotebookHistoryResponse {
+	out := make([]NotebookHistoryResponse, 0, len(records))
+	for _, h := range records {
 		out = append(out, NotebookHistoryResponse{
-			ID:         h.ID,
-			ProjectID:  h.ProjectID,
-			Name:       h.Name,
-			Status:     h.Status,
-			Env:        h.Env,
-			Endpoint:   h.Endpoint,
-			PID:        h.PID,
-			WorkDir:    h.WorkDir,
-			RuntimeID:  h.RuntimeID,
-			VolumeID:   h.VolumeID,
-			Reason:     h.Reason,
-			Image:      ManifestImage(h.YAML),
-			YAML:       h.YAML,
-			CreatedBy:  h.CreatedBy,
-			DeployedAt: h.DeployedAt,
-			StoppedAt:  h.StoppedAt,
+			Entry:     history.NewEntry(h.Record),
+			Env:       h.Env,
+			WorkDir:   h.WorkDir,
+			RuntimeID: h.RuntimeID,
+			VolumeID:  h.VolumeID,
+			Image:     ManifestImage(h.YAML),
 		})
 	}
 	return out

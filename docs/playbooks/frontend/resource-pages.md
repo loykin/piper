@@ -8,6 +8,8 @@
 - Pages are thin: fetch via hooks, compose with DesignKit template + DataGrid.
 - No business logic in pages — keep it in `features/<domain>/`.
 - Each page is lazy-loaded in `App.tsx` (see Route Loading — `lazyRouteComponent`).
+- A list page has one sidebar entry in `nav.ts`, in the group that names what
+  it holds ([routing](routing.md#sidebar)); its crumbs start with that group.
 - **Use `DataBodyTemplate`** for data/list/settings pages (see the DesignKit consumer guide loaded by the [frontend index](README.md)).
 
 ## Resource List Interaction Pattern
@@ -103,7 +105,8 @@ documented domain constraint requires an exception:
     >
     ```
     Where the list endpoint supports a server-side name filter (Experiments'
-    `name`, the Templates list), pass the filter to the query instead.
+    `name`, the Templates list, both History tabs' `name`), pass the filter to
+    the query instead and reset to the first page when it changes.
     Otherwise `useTextFilter` filters only the current page — the same
     accepted trade-off as `CredentialsPage`'s `kind` filter. Pass `useTextFilter` the query's own array
     (`query.data?.items`), not a `?? []`-derived local — the latter is a fresh
@@ -129,7 +132,7 @@ is carried by a shared component, so following it is the default:
 | Detail panel data | The panel receives the resource **id** (or name) and reads it through a query — never the row object. The row is a snapshot; a panel holding it shows stale state after any action and computes the next action from old values. Without a single-item endpoint, find the item in the full-list hook (`useMembers`, `useUsers`, `useNotebookVolumes`). Immutable history entries are the only exception. | `PanelPlaceholder` for loading / gone |
 | After an action in a panel | The panel stays open and refreshes itself. It closes only when the resource is gone (delete, purge, and a service stop, which moves it to history) — the page closes it in the confirm handler after success, not before the dialog opens. | `useSidePanel().close()` in `onConfirm` |
 | Loading / missing / failed | Panels render `PanelPlaceholder query={…}`, pages `PageState query={…}`. Only a 404 says "Not Found"; any other error says "Failed to Load" with Retry, so a server error never reads as "deleted". | `shared/queryState.ts` `resourceState` |
-| Status colors | Every backend status string (including storage's `unavailable` → danger) maps to a tone in `shared/status.ts`, the only status→color map; an unlisted one renders neutral grey, so `status.test.ts` lists the backend's statuses and fails on a gap. Settings pages (including Storage) show status with `StatusBadge` and load errors with `QueryErrorNotice`, like list pages. | `StatusBadge`, `QueryErrorNotice` |
+| Status colors | Every backend status string (including storage's `unavailable` → danger) maps to a tone in `shared/status.ts`, the only status→color map; an unlisted one renders neutral grey, so `status.test.ts` lists the backend's statuses and fails on a gap. Settings pages (including Backends, one `BackendSection` per backend) show status with `StatusBadge` and load errors with `QueryErrorNotice`, like list pages. | `StatusBadge`, `QueryErrorNotice` |
 | Panel chrome | Actions are `IconButton`s, then the shared close button. | `PanelCloseButton` |
 | Select labels | When an option's label differs from its value (`admin` → "Admin"), pass the options as the Select's `items` too — Base UI's trigger otherwise shows the raw value after a choice. Shared option lists live with their type (`PROJECT_ROLE_ITEMS`). | — |
 | Popups inside a panel | `@loykin/side-panel` closes on any click outside the panel element, and popups render in a portal outside it. Dialogs are exempt through the `data-state="open"` marker our `DialogContent`/`AlertDialogContent` add; wrap a `Select`/`DropdownMenu`/`Popover`'s content in `PanelGuard`, or choosing an option closes the panel. | `PanelGuard` from `@loykin/side-panel` — a workaround until the library itself ignores clicks inside portaled popups |
@@ -149,22 +152,22 @@ Reference implementations:
 - List + SidePanel: `pages/pipelines/PipelinesListPage.tsx`,
   `pages/notebooks/NotebooksPage.tsx`, `pages/system/UsersPage.tsx`,
   `pages/credentials/CredentialsPage.tsx`, `pages/notebooks/NotebookVolumesPage.tsx`,
-  `pages/serving/ServingHistoryPage.tsx`,
-  `features/storage/components/UploadsSection.tsx` (the Uploads tab
-  of the Storage page)
+  `pages/data/UploadsPage.tsx` (built from
+  `features/uploads/components/UploadsSection.tsx`)
 - Dedicated create page: `pages/credentials/CredentialCreatePage.tsx`,
   `pages/system/UserCreatePage.tsx`
 - Detail panel: `features/pipelines/components/PipelineDetailPanel.tsx`,
   `features/access/components/UserDetailPanel.tsx`,
   `features/credentials/components/CredentialDetailPanel.tsx`,
-  `features/storage/components/UploadDetailPanel.tsx` (read-only file list)
+  `features/uploads/components/UploadDetailPanel.tsx` (read-only file list)
 
 ## Tabs (`DataBodyTemplate.Tab`)
 
 A page with multiple independent resource areas uses `DataBodyTemplate.Tab`,
 one per area, as direct children of the `DataBodyTemplate` root — never
-nested inside `Body`, `Group`, or another layout mode. Reference:
-`pages/system/StoragePage.tsx` (Uploads / Configuration tabs).
+nested inside `Body`, `Group`, or another layout mode. Notebooks (Servers |
+History) and Serving (Services | History) are the reference; each tab's
+content is its own component that calls its own query hooks.
 
 - **Bind the active tab to a URL search param**, not bare `useState`. Left
   uncontrolled, `DataBodyTemplate` defaults to internal state that resets to
@@ -195,6 +198,28 @@ nested inside `Body`, `Group`, or another layout mode. Reference:
 - A tab whose content is a settings form still follows [forms](forms.md)
   (`DataBodyTemplate.Group layout="stacked"`).
 
+## History tabs
+
+"History" means the past instances of a long-running workload (a notebook
+server's runs, a service's deployments), not a resource's own list — the run
+list is **Runs**. A history is a `History` tab on its owner's page
+(`?tab=history`), never a nav item or a route of its own, and is built from
+the shared pieces only:
+
+- `shared/components/HistoryTab.tsx` — paging, the server-side name filter,
+  the grid, the error notice and row → panel. It takes the owner's paged hook
+  (`useEntries(name, limit, offset)`), its columns, `renderPanel` and a noun.
+- `shared/history.tsx` — `HistoryEntry` (the spec's `HistoryEntry` schema;
+  a feature history type `extends` it) and `historyColumns(nameHeader,
+  specific)`: Name, Final Status, the workload's own columns, Started, Ended,
+  Duration, in that order on every tab.
+- `shared/components/HistoryPanel.tsx` — eyebrow "History", the reason, the
+  common rows and the spec; the feature's panel passes only its own rows.
+  Entries are immutable, so the panel shows the row it was opened with.
+
+Durations are formatted by `fmtDuration` in `lib/format.ts` only; ESLint
+rejects a local function named `…elapsed`/`…duration` anywhere else.
+
 ## DataGrid (list pages)
 
 ```ts
@@ -214,7 +239,7 @@ inside a detail view, where the view already needs the full set (a run's
 steps in `features/runs/components/StepList.tsx`), may page on the client
 with `DataGridPaginationCompact`. Anything that grows over time pages on the
 server — a schedule's runs on the schedule detail page and panel use
-`useRunsPaged`. `pages/pipelines/HistoryPage.tsx` /
+`useRunsPaged`. `pages/pipelines/RunsPage.tsx` /
 `features/runs/{api,hooks}.ts` (`useRunsPaged`) is the reference
 implementation — copy its shape for a new list page:
 

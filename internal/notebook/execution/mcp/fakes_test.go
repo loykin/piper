@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/execution"
 	"github.com/loykin/piper/internal/notebook/execution/jupyter"
@@ -84,10 +85,12 @@ func (r *fakeNotebookRepo) StartRun(context.Context, string, string) error { ret
 func (r *fakeNotebookRepo) FinishRun(context.Context, string, string, string, string) (bool, error) {
 	return false, nil
 }
-func (r *fakeNotebookRepo) ListHistory(context.Context, string, int, int) ([]*notebook.NotebookHistory, error) {
+func (r *fakeNotebookRepo) ListHistory(context.Context, string, history.Filter) ([]*notebook.NotebookHistory, error) {
 	return nil, nil
 }
-func (r *fakeNotebookRepo) CountHistory(context.Context, string) (int, error) { return 0, nil }
+func (r *fakeNotebookRepo) CountHistory(context.Context, string, history.Filter) (int, error) {
+	return 0, nil
+}
 func (r *fakeNotebookRepo) PurgeHistoryBefore(context.Context, time.Time) (int64, error) {
 	return 0, nil
 }

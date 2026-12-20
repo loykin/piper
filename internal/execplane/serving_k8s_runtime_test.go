@@ -32,7 +32,7 @@ import (
 // involved) as a Deployment+Service, reach status=running once the
 // Deployment becomes ready (observed by the background Observe loop, not
 // trusted from Deploy's synchronous return — even though
-// serving.Manager.Deploy itself is synchronous, unlike notebook.Manager),
+// serving.Manager.Replace itself is synchronous, unlike notebook.Manager),
 // expose a plain cluster-DNS endpoint, and be cleanly deleted. The model is
 // an upload: whatever the store backend, the pod fetches its folder by key
 // through the init container from this installation's /store with the

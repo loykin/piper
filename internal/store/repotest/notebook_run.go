@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/notebook"
 )
 
@@ -61,7 +62,7 @@ func NotebookRunSuite(t *testing.T, repo notebook.Repository, projectID string) 
 	if err := repo.Delete(ctx, projectID, "nb"); err != nil {
 		t.Fatal(err)
 	}
-	hist, err := repo.ListHistory(ctx, projectID, 0, 0)
+	hist, err := repo.ListHistory(ctx, projectID, history.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,10 +71,10 @@ func NotebookRunSuite(t *testing.T, repo notebook.Repository, projectID string) 
 	}
 	// Most recently stopped first. Compare at microsecond precision (postgres).
 	same := func(a, b time.Time) bool { return a.Sub(b).Abs() < time.Millisecond }
-	if hist[0].Status != notebook.StatusFailed || hist[0].Reason != "exit 1" || !same(hist[0].DeployedAt, secondStart) {
+	if hist[0].Status != notebook.StatusFailed || hist[0].Reason != "exit 1" || !same(hist[0].StartedAt, secondStart) {
 		t.Fatalf("second run = %+v, want failed/exit 1 deployed at %v", hist[0], secondStart)
 	}
-	if hist[1].Status != notebook.StatusStopped || !same(hist[1].DeployedAt, firstStart) || hist[1].Endpoint != "" {
+	if hist[1].Status != notebook.StatusStopped || !same(hist[1].StartedAt, firstStart) {
 		t.Fatalf("first run = %+v, want stopped deployed at %v", hist[1], firstStart)
 	}
 }

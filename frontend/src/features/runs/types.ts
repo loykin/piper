@@ -34,19 +34,7 @@ export interface Step {
   error?: string
 }
 
-/** Body of POST /runs. */
-export interface SubmitRunRequest {
-  yaml: string
-  params?: Record<string, unknown>
-  experiment?: string
-  vars?: {
-    scheduled_at?: string
-    run_started_at?: string
-    data_interval_end?: string
-  }
-}
-
-/** The run a POST started (create, rerun, retry). */
+/** The run a POST started: create, rerun, retry, template run. */
 export interface RunCreated {
   run_id: string
 }
@@ -70,25 +58,6 @@ export interface LogLine {
   ts: string
   stream: 'stdout' | 'stderr'
   line: string
-}
-
-export interface StatsCapabilities {
-  full_text_search: boolean
-  time_range: boolean
-  metric_key_filter: boolean
-  healthy: boolean
-  degraded: boolean
-  pending_bytes: number
-  last_error?: string
-  logs_backend: string
-  metrics_backend: string
-}
-
-export interface CreateRunOptions {
-  params?: Record<string, unknown>
-  vars?: {
-    scheduled_at?: string
-  }
 }
 
 export interface ArtifactFile {
@@ -127,14 +96,14 @@ export interface SweepTrial {
 }
 
 /** Body of POST /pipeline-templates/{id}/sweep. */
-export interface SweepPipelineTemplateRequest {
+export interface SweepRequest {
   experiment: string
   runs: SweepTrial[]
 }
 
 // A sweep always starts from a saved template version: the server rewrites
 // the template's local sources to its snapshot, as it does for a single Run.
-export interface SweepRequest extends SweepPipelineTemplateRequest {
+export interface CreateSweepInput extends SweepRequest {
   templateId: string
 }
 

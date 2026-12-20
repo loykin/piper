@@ -506,10 +506,13 @@ paths:
     get:
       responses:
         "200":
-          description: Statistics features exposed by the Member that owns this project.
+          description: >-
+            The statistics backends of the Member that owns this project, for
+            the Log Viewer's degraded notice. The same StatsStatus the
+            Member's system backends route reports.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/StatsCapabilities" }
+              schema: { $ref: "#/components/schemas/StatsStatus" }
   /api/projects/{project_id}/runs/{id}/metrics:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1199,33 +1202,20 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SystemSettings" }
-  /api/system/federation/members/{member_id}/storage/settings:
+  /api/system/federation/members/{member_id}/backends:
     parameters:
       - $ref: "#/components/parameters/MemberID"
     get:
-      description: System admin only. Relayed to Member {member_id}. Read-only diagnostic; the storage backend is deploy-time configuration.
+      description: >-
+        System admin only. Relayed to Member {member_id}. Read-only diagnostic
+        of the Member's artifact store and statistics backends; they are
+        deploy-time configuration (the Member's storage: and stats: blocks).
       responses:
         "200":
-          description: Configured and effective artifact storage, without secrets.
+          description: The Member's backends and their health, without secrets.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/StorageSettingsView" }
-  /api/system/federation/members/{member_id}/storage/settings/test:
-    parameters:
-      - $ref: "#/components/parameters/MemberID"
-    post:
-      description: System admin only. Relayed to Member {member_id}. Checks a candidate configuration without persisting it.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/StorageTestRequest" }
-      responses:
-        "200":
-          description: Reachability result.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/StorageTestResult" }
+              schema: { $ref: "#/components/schemas/MemberBackends" }
   /api/system/federation/members/{member_id}/credentials:
     parameters:
       - $ref: "#/components/parameters/MemberID"
@@ -1477,19 +1467,6 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/ExperimentSummary" }
-    post:
-      description: Submits one run per trial under a shared experiment name.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/SweepRequest" }
-      responses:
-        "201":
-          description: Submitted runs.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/SweepResponse" }
   /api/projects/{project_id}/runs/{id}/steps:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1557,7 +1534,7 @@ paths:
           description: Started run.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/PipelineTemplateRunStarted" }
+              schema: { $ref: "#/components/schemas/RunCreated" }
   /api/projects/{project_id}/pipeline-templates/{id}/sweep:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1575,7 +1552,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/SweepPipelineTemplateRequest" }
+            schema: { $ref: "#/components/schemas/SweepRequest" }
       responses:
         "201":
           description: Submitted runs.
@@ -1611,11 +1588,12 @@ paths:
       - $ref: "#/components/parameters/ProjectID"
     get:
       parameters:
+        - $ref: "#/components/parameters/HistoryName"
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
       responses:
         "200":
-          description: Notebook launch history.
+          description: Notebook server runs that ended, most recently ended first.
           headers:
             X-Total-Count: { $ref: "#/components/headers/TotalCount" }
           content:
@@ -1687,11 +1665,12 @@ paths:
       - $ref: "#/components/parameters/ProjectID"
     get:
       parameters:
+        - $ref: "#/components/parameters/HistoryName"
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
       responses:
         "200":
-          description: Serving deploy history.
+          description: Service deployments that ended, most recently ended first.
           headers:
             X-Total-Count: { $ref: "#/components/headers/TotalCount" }
           content:
@@ -1849,6 +1828,11 @@ components:
       in: path
       required: true
       schema: { type: string }
+    HistoryName:
+      name: name
+      in: query
+      description: Only entries whose name contains this text, case insensitive. Applied before paging, so X-Total-Count counts the matches.
+      schema: { type: string }
     CredentialName:
       name: name
       in: path
@@ -1979,15 +1963,9 @@ components:
         actor_id: { type: string }
         detail: { type: string }
         created_at: { type: string, format: date-time }
-    ArtifactStoreSettings:
-      type: object
-      required: [backend]
-      properties:
-        backend: { type: string, enum: [file, s3, http, https] }
     SystemSettings:
       type: object
       properties:
-        artifact_store: { $ref: "#/components/schemas/ArtifactStoreSettings" }
         runtime:
           type: object
           properties:
@@ -1996,38 +1974,39 @@ components:
               type: array
               items: { type: string }
               description: k8s only — runtime.namespaces, the namespaces workloads may use. Forms default to the first.
-    StorageTestRequest:
+    BackendHealth:
       type: object
-      description: A candidate storage block to try. Never persisted.
+      required: [state, message]
       properties:
-        url: { type: string }
-        token: { type: string }
-        credentialRef: { type: string }
-    StorageTestResult:
+        state: { type: string, enum: [healthy, degraded, unreachable] }
+        message: { type: string, description: The last failure, redacted; empty when healthy. }
+    ArtifactStoreStatus:
       type: object
-      required: [ok, message]
+      required: [backend, url, built_in, credential_ref, token_set, health]
       properties:
-        ok: { type: boolean }
-        message: { type: string }
-    StorageSettingsView:
+        backend: { type: string, enum: [file, s3, http, https] }
+        url: { type: string, description: "The running store's URL with credentials redacted: storage.url, or file://<output_dir>/store for the built-in store." }
+        built_in: { type: boolean, description: storage.url is unset. }
+        credential_ref: { type: string, description: storage.credentialRef; empty when unset. }
+        token_set: { type: boolean, description: Whether storage.token is set. The token is never returned. }
+        health: { $ref: "#/components/schemas/BackendHealth" }
+    StatsStatus:
       type: object
-      required: [config, effective]
+      required: [logs_backend, metrics_backend, full_text_search, time_range, metric_key_filter, pending_bytes, health]
       properties:
-        config:
-          type: object
-          description: The Member's storage block without its secrets.
-          required: [url, token_set, credentialRef]
-          properties:
-            url: { type: string, description: "storage.url with credentials redacted; empty when unset (the built-in store)." }
-            token_set: { type: boolean, description: Whether storage.token is set. The token is never returned. }
-            credentialRef: { type: string }
-        effective:
-          type: object
-          description: The store the Member is running with.
-          required: [backend, url]
-          properties:
-            backend: { type: string, enum: [file, s3, http, https] }
-            url: { type: string, description: "The running store's URL with credentials redacted: storage.url, or file://<server.data_dir>/store for the built-in store." }
+        logs_backend: { type: string, description: "The backend serving logs: database, or the external backend's scheme." }
+        metrics_backend: { type: string, description: "The backend serving metrics: database, or the external backend's scheme." }
+        full_text_search: { type: boolean }
+        time_range: { type: boolean }
+        metric_key_filter: { type: boolean }
+        pending_bytes: { type: integer, format: int64, minimum: 0 }
+        health: { $ref: "#/components/schemas/BackendHealth" }
+    MemberBackends:
+      type: object
+      required: [artifact_store, stats]
+      properties:
+        artifact_store: { $ref: "#/components/schemas/ArtifactStoreStatus" }
+        stats: { $ref: "#/components/schemas/StatsStatus" }
     Upload:
       type: object
       required: [project_id, id, name, file_count, size_bytes, created_by, created_at]
@@ -2063,25 +2042,34 @@ components:
         failed: { type: integer }
         running: { type: integer }
         latest: { type: string }
-    NotebookHistory:
+    HistoryEntry:
       type: object
+      description: >-
+        The fields every history of a long-running workload shares (notebook
+        server runs, service deployments). An entry is written when the
+        instance ends: status is stopped or failed, never a live status;
+        reason is the failure message for failed, and for stopped it is empty
+        after a user stop and "replaced" when a redeploy ended it.
       properties:
         id: { type: integer }
         project_id: { type: string }
         name: { type: string }
-        status: { type: string }
-        env: { type: string }
-        endpoint: { type: string }
-        pid: { type: integer }
-        work_dir: { type: string }
-        runtime_id: { type: string }
-        volume_id: { type: string }
-        image: { type: string, description: "Read from yaml; not stored." }
+        status: { type: string, enum: [stopped, failed] }
         reason: { type: string }
-        yaml: { type: string }
+        yaml: { type: string, description: "The instance's spec, redacted." }
         created_by: { type: string }
-        deployed_at: { type: string, format: date-time }
-        stopped_at: { type: string, format: date-time }
+        started_at: { type: string, format: date-time }
+        ended_at: { type: string, format: date-time }
+    NotebookHistory:
+      allOf:
+        - $ref: "#/components/schemas/HistoryEntry"
+        - type: object
+          properties:
+            env: { type: string }
+            work_dir: { type: string }
+            runtime_id: { type: string }
+            volume_id: { type: string }
+            image: { type: string, description: "Read from yaml; not stored." }
     NotebookVolume:
       type: object
       properties:
@@ -2094,22 +2082,14 @@ components:
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     ServiceHistory:
-      type: object
-      properties:
-        id: { type: integer }
-        project_id: { type: string }
-        name: { type: string }
-        run_id: { type: string }
-        artifact: { type: string }
-        status: { type: string }
-        reason: { type: string, description: Why the deployment reached its final status. }
-        endpoint: { type: string }
-        namespace: { type: string }
-        pid: { type: integer }
-        yaml: { type: string }
-        created_by: { type: string }
-        deployed_at: { type: string, format: date-time }
-        stopped_at: { type: string, format: date-time }
+      allOf:
+        - $ref: "#/components/schemas/HistoryEntry"
+        - type: object
+          properties:
+            run_id: { type: string }
+            artifact: { type: string }
+            endpoint: { type: string, description: "Where the deployment served while it ran." }
+            namespace: { type: string }
     Credential:
       type: object
       properties:
@@ -2589,19 +2569,6 @@ components:
       type: object
       properties:
         failed_only: { type: boolean, description: Rerun only the steps that did not succeed. }
-    StatsCapabilities:
-      type: object
-      required: [full_text_search, time_range, metric_key_filter, healthy, degraded, pending_bytes, logs_backend, metrics_backend]
-      properties:
-        full_text_search: { type: boolean }
-        time_range: { type: boolean }
-        metric_key_filter: { type: boolean }
-        healthy: { type: boolean }
-        degraded: { type: boolean }
-        pending_bytes: { type: integer, format: int64, minimum: 0 }
-        last_error: { type: string }
-        logs_backend: { type: string, description: "The backend serving logs: database, or the external backend's scheme." }
-        metrics_backend: { type: string, description: "The backend serving metrics: database, or the external backend's scheme." }
     RunMetric:
       type: object
       properties:
@@ -2613,28 +2580,6 @@ components:
         key: { type: string }
         value: { type: number }
         ts: { type: string, format: date-time }
-    SweepTrial:
-      type: object
-      properties:
-        params: { type: object, additionalProperties: true }
-    SweepRequest:
-      type: object
-      required: [yaml, experiment, runs]
-      properties:
-        yaml: { type: string }
-        experiment: { type: string }
-        runs:
-          type: array
-          minItems: 1
-          items: { $ref: "#/components/schemas/SweepTrial" }
-    SweepResponse:
-      type: object
-      required: [experiment, run_ids]
-      properties:
-        experiment: { type: string }
-        run_ids:
-          type: array
-          items: { type: string }
     CreateScheduleRequest:
       type: object
       required: [name, yaml, type]
@@ -2680,12 +2625,11 @@ components:
       type: object
       properties:
         params: { type: object, additionalProperties: true }
-    PipelineTemplateRunStarted:
+    SweepTrial:
       type: object
-      required: [id]
       properties:
-        id: { type: string, description: The started run's id. }
-    SweepPipelineTemplateRequest:
+        params: { type: object, additionalProperties: true }
+    SweepRequest:
       type: object
       required: [experiment, runs]
       properties:
@@ -2694,6 +2638,14 @@ components:
           type: array
           minItems: 1
           items: { $ref: "#/components/schemas/SweepTrial" }
+    SweepResponse:
+      type: object
+      required: [experiment, run_ids]
+      properties:
+        experiment: { type: string }
+        run_ids:
+          type: array
+          items: { type: string }
     DeployPipelineTemplateRequest:
       type: object
       required: [cron]

@@ -45,7 +45,7 @@ function NotebookVolumesPageInner() {
 
   return (
     <>
-    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs items={['Development', 'Volumes']} />} />}
+    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs items={['Data', 'Volumes']} />} />}
       title="Notebook Volumes"
       description="Persistent storage for notebook servers. Volumes survive server deletion."
     >

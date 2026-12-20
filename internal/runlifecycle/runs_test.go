@@ -12,7 +12,19 @@ import (
 	"github.com/loykin/piper/internal/queue"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/execstore"
+	"github.com/loykin/piper/internal/template"
 )
+
+const sweepYAML = `apiVersion: piper/v1
+kind: Pipeline
+metadata:
+  name: sweep
+spec:
+  steps:
+    - name: train
+      run:
+        command: ["echo", "hi"]
+`
 
 // failNthCreateRunRepo fails the n-th Create call (1-based) and delegates
 // everything else to the real repository.
@@ -58,21 +70,14 @@ func TestStartSweepCancelsStartedTrialsThroughQueue(t *testing.T) {
 		Queue:            q,
 		Credentials:      creds,
 		OutputDir:        t.TempDir(),
+		TemplateVersions: func(context.Context, string, string) (*template.Template, error) {
+			return &template.Template{ID: "version-1", YAML: sweepYAML}, nil
+		},
 	})
 
-	yaml := `apiVersion: piper/v1
-kind: Pipeline
-metadata:
-  name: sweep
-spec:
-  steps:
-    - name: train
-      run:
-        command: ["echo", "hi"]
-`
 	_, err = m.StartSweep(ctx, "project-a", SweepRequest{
-		YAML:   yaml,
-		Trials: []map[string]any{{"lr": 1}, {"lr": 2}, {"lr": 3}},
+		TemplateVersionID: "version-1",
+		Trials:            []map[string]any{{"lr": 1}, {"lr": 2}, {"lr": 3}},
 	})
 	if err == nil {
 		t.Fatal("StartSweep: expected error from failing trial")

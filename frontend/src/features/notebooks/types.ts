@@ -1,4 +1,5 @@
 // notebooks feature types
+import type { HistoryEntry } from '@/shared/history'
 
 // NotebookServer mirrors the backend's NotebookServerResponse DTO
 // (internal/notebook/model.go), not the internal storage model — `token` (a live
@@ -23,23 +24,13 @@ export interface NotebookServer {
   updated_at: string
 }
 
-export interface NotebookHistory {
-  id: number
-  project_id: string
-  name: string
-  status: string
+/** One ended notebook server run: the common history fields plus the notebook's own. */
+export interface NotebookHistory extends HistoryEntry {
   env: string
-  endpoint: string
-  pid: number
   work_dir: string
   runtime_id?: string
   volume_id: string
   image: string
-  reason: string
-  yaml: string
-  created_by?: string
-  deployed_at: string
-  stopped_at: string
 }
 
 export interface NotebookVolume {

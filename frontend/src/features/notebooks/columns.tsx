@@ -7,6 +7,7 @@ import { RowActions } from '@/shared/components/RowActions'
 import { notebookProxyURL } from './api'
 import type { NotebookServer, NotebookVolume, NotebookHistory } from './api'
 import { fmtDate } from '@/lib/format'
+import { historyColumns } from '@/shared/history'
 
 // ── Notebook server columns (state-dependent: busy) ────────────────────────
 
@@ -84,31 +85,9 @@ export function getNotebookColumns(
 
 // ── Notebook history columns ────────────────────────────────────────────────
 
-function elapsed(deployedAt: string, stoppedAt: string): string {
-  const ms = new Date(stoppedAt).getTime() - new Date(deployedAt).getTime()
-  if (ms < 1000) return `${ms}ms`
-  if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`
-  if (ms < 3_600_000) return `${(ms / 60000).toFixed(1)}m`
-  return `${(ms / 3_600_000).toFixed(1)}h`
-}
-
-export const notebookHistoryColumns: DataGridColumnDef<NotebookHistory>[] = [
+export const notebookHistoryColumns = historyColumns<NotebookHistory>('Notebook', [
   {
-    accessorKey: 'name',
-    header: 'Notebook',
-    meta: { minWidth: 140 },
-    cell: ({ row }) => (
-      <span className="block truncate font-medium">{row.original.name}</span>
-    ),
-  },
-  {
-    accessorKey: 'status',
-    header: 'Final Status',
-    meta: { minWidth: 120 },
-    cell: ({ row }) => <StatusBadge status={row.original.status} />,
-  },
-  {
-    accessorKey: 'image',
+    id: 'image',
     header: 'Image',
     meta: { minWidth: 140, flex: 1 },
     cell: ({ row }) => (
@@ -125,37 +104,7 @@ export const notebookHistoryColumns: DataGridColumnDef<NotebookHistory>[] = [
       <span className="text-xs text-muted-foreground">{row.original.runtime_id || '—'}</span>
     ),
   },
-  {
-    id: 'deployed_at',
-    header: 'Started',
-    meta: { minWidth: 150 },
-    cell: ({ row }) => (
-      <span className="text-xs text-muted-foreground">
-        {fmtDate(row.original.deployed_at)}
-      </span>
-    ),
-  },
-  {
-    id: 'stopped_at',
-    header: 'Ended',
-    meta: { minWidth: 150 },
-    cell: ({ row }) => (
-      <span className="text-xs text-muted-foreground">
-        {fmtDate(row.original.stopped_at)}
-      </span>
-    ),
-  },
-  {
-    id: 'duration',
-    header: 'Duration',
-    meta: { minWidth: 90 },
-    cell: ({ row }) => (
-      <span className="text-xs text-muted-foreground">
-        {elapsed(row.original.deployed_at, row.original.stopped_at)}
-      </span>
-    ),
-  },
-]
+])
 
 // ── Notebook volume columns (state-dependent: busy) ────────────────────────
 

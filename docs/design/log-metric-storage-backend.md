@@ -1,8 +1,14 @@
 # Log/Metric Storage Backend
 
 > Status: Implemented. Live-verified on 2026-08-29 against Elasticsearch
-> 8.15.0, ClickHouse 24.8 and InfluxDB 2.7.12 (§8). Where this document and
-> the code differ, the code wins. File references to `piper.go` mean
+> 8.15.0, ClickHouse 24.8 and InfluxDB 2.7.12 (§8). Since 2026-12-20 the
+> backends' status is one `StatsStatus` (`health.state`
+> healthy/degraded/unreachable with a redacted `message`), shown to system
+> admins on the Backends page (`GET /api/system/federation/members/{m}/backends`)
+> and to project viewers as the Log Viewer's degraded notice
+> (`GET /api/projects/{p}/stats/capabilities`); §8 records the earlier
+> `healthy`/`degraded`/`last_error` shape as it was verified. Where this
+> document and the code differ, the code wins. File references to `piper.go` mean
 > `internal/app/piper.go`, and `piper.New` means `app.New`.
 
 ## 1. Summary and goals
@@ -264,17 +270,21 @@ union. This is what makes a record visible through the REST API
 immediately after `Append`, even before the background flush loop has run —
 verified live in §8.3.
 
-`Capabilities`/`Health` (exposed at `GET
-/api/projects/{id}/stats/capabilities`) report:
+`Capabilities`/`Health` are reported as one `StatsStatus`
+(`newStatsStatus`, `internal/execplane/backends.go`; `GET
+/api/projects/{id}/stats/capabilities` and the `stats` part of the system
+`GET …/members/{m}/backends`):
 
-- `Healthy`/`Degraded` — `Degraded` is true whenever the last flush attempt
-  failed *or* there is unflushed spool data (`pending_bytes > 0`), even if
-  the backend is currently reachable and the failure was transient.
-- `PendingBytes` — the spool's on-disk size right now.
-- `LastError` — a backend-agnostic string (`"statistics backend
+- `health.state` — `degraded` whenever the last flush attempt failed *or*
+  there is unflushed spool data (`pending_bytes > 0`), even if the backend
+  is currently reachable and the failure was transient (writes still land
+  in the spool or the local database); `unreachable` when the store is not
+  healthy and not degraded; `healthy` otherwise.
+- `pending_bytes` — the spool's on-disk size right now.
+- `health.message` — a backend-agnostic string (`"statistics backend
   unavailable"` or `"statistics spool is full"`), never the raw backend
   error text (which could leak internal hostnames/credentials into a
-  user-facing API response).
+  user-facing API response), redacted again by the constructor.
 
 `ErrSpoolFull` is returned synchronously from `Append*` when
 `stats.spool.max_bytes` would be exceeded — the write fails loudly rather
@@ -523,15 +533,10 @@ aspirational.
 ## 9. Known gaps
 
 - **No frontend configuration UI.** `stats.logs`/`stats.metrics` are
-  `config.yaml`-only. `settings.go` (the persisted-settings API the
-  frontend's Settings pages read/write) has no `Stats` handling at all, and
-  the only frontend code that touches statistics
-  (`frontend/src/features/runs/api.ts`'s `getStatsCapabilities`) only reads
-  `GET /stats/capabilities` for the log/metric viewer's degraded-state
-  banner — there is no page to choose a backend, set a URL, or manage
-  `credential_ref` for logs/metrics the way there is for artifact storage.
-  This was confirmed unchanged during this pass (out of scope to build —
-  see AGENTS.md/task constraints) and remains config-file-only.
+  config-file-only, like `storage:`. The Backends page (system admins,
+  per Member) shows which backend serves logs and metrics, its capabilities
+  and its health; there is no page to choose a backend, set a URL, or
+  change `credential_ref` or retention.
 - **Elasticsearch retention is index-scoped, not row-scoped** (§7.1,
   confirmed live in §8.4) — worth calling out again here because it's easy
   to assume "retention: 24h" means per-row aging the way it does for
@@ -544,14 +549,11 @@ aspirational.
 
 For whoever picks this up next:
 
-1. **Frontend configuration page.** A Settings page (or extension of the
-   existing Storage settings page's pattern) to view/set
+1. **Frontend configuration page.** Viewing the backends and their health
+   is done (the Backends page). Setting
    `stats.logs.url`/`stats.metrics.url`/`credential_ref`/`retention`/
-   `manage_retention`, and to surface `GET .../stats/capabilities` more
-   prominently (it already exists and is read by the log/metric viewer, but
-   there's no dedicated "statistics backend health" view). `settings.go`
-   would need a `Stats` section added to the persisted-settings model,
-   following the same pattern `Storage` already uses there.
+   `manage_retention` stays deploy-time configuration, like `storage:`;
+   making it editable would need its own decision.
 2. **Elasticsearch rollover for real per-document retention.** Move from a
    single fixed index to a rollover alias
    (`<base>-logs` → `<base>-logs-000001`, `-000002`, ...) with an ILM policy

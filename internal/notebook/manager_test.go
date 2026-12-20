@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/loykin/piper/internal/history"
 )
 
 // errDriverUnavailable is a stand-in error for tests exercising the "driver
@@ -199,11 +201,11 @@ func (r *fakeRepo) FinishRun(_ context.Context, _, name, status, reason string) 
 	return true, nil
 }
 
-func (r *fakeRepo) ListHistory(_ context.Context, _ string, _, _ int) ([]*NotebookHistory, error) {
+func (r *fakeRepo) ListHistory(_ context.Context, _ string, _ history.Filter) ([]*NotebookHistory, error) {
 	return nil, nil
 }
 
-func (r *fakeRepo) CountHistory(_ context.Context, _ string) (int, error) {
+func (r *fakeRepo) CountHistory(_ context.Context, _ string, _ history.Filter) (int, error) {
 	return 0, nil
 }
 

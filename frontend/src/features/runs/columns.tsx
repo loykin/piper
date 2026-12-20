@@ -3,16 +3,9 @@ import StatusBadge from '@/shared/components/StatusBadge'
 import type { RunWithSteps, Step } from './api'
 import type { ExperimentSummary } from './types'
 import { statusTone, toneFill, toneText } from '@/shared/status'
-import { fmtDate, fmtTime } from '@/lib/format'
+import { fmtDate, fmtDuration } from '@/lib/format'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-function elapsed(startedAt: string, endedAt?: string): string {
-  const ms = (endedAt ? new Date(endedAt) : new Date()).getTime() - new Date(startedAt).getTime()
-  if (ms < 1000) return `${ms}ms`
-  if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`
-  return `${(ms / 60000).toFixed(1)}m`
-}
 
 function StepDots({ steps }: { steps: Step[] }) {
   if (!steps.length) return <span className="text-xs text-muted-foreground">—</span>
@@ -73,7 +66,7 @@ export const runColumns: DataGridColumnDef<RunWithSteps>[] = [
     meta: { minWidth: 100 },
     cell: ({ row }) => (
       <span className="text-xs text-muted-foreground">
-        {elapsed(row.original.started_at, row.original.ended_at)}
+        {fmtDuration(row.original.started_at, row.original.ended_at)}
       </span>
     ),
   },
@@ -85,57 +78,6 @@ export const runColumns: DataGridColumnDef<RunWithSteps>[] = [
       <span className="block truncate font-mono text-xs text-primary" title={row.original.id}>
         {row.original.id}
       </span>
-    ),
-  },
-]
-
-// ── Step columns (for RunDetailPage) ─────────────────────────────────────────
-
-export const stepColumns: DataGridColumnDef<Step>[] = [
-  {
-    accessorKey: 'step_name',
-    header: 'Step',
-    meta: { minWidth: 220, flex: 1 },
-  },
-  {
-    accessorKey: 'status',
-    header: 'Status',
-    meta: { minWidth: 140 },
-    cell: ({ row }) => <StatusBadge status={row.original.status} />,
-  },
-  {
-    accessorKey: 'started_at',
-    header: 'Started',
-    meta: { minWidth: 140 },
-    cell: ({ row }) => (
-      <span className="text-muted-foreground">
-        {row.original.started_at ? fmtTime(row.original.started_at) : '—'}
-      </span>
-    ),
-  },
-  {
-    id: 'duration',
-    header: 'Duration',
-    meta: { minWidth: 120, align: 'right' },
-    cell: ({ row }) => {
-      const step = row.original
-      if (!step.started_at) return <span className="text-muted-foreground">—</span>
-      const start = new Date(step.started_at).getTime()
-      const end = step.ended_at ? new Date(step.ended_at).getTime() : Date.now()
-      const ms = Math.max(0, end - start)
-      let dur: string
-      if (ms < 1000) dur = `${ms}ms`
-      else if (ms < 60000) dur = `${(ms / 1000).toFixed(1)}s`
-      else dur = `${(ms / 60000).toFixed(1)}m`
-      return <span className="text-muted-foreground">{dur}</span>
-    },
-  },
-  {
-    id: 'error',
-    header: 'Error',
-    meta: { minWidth: 240, flex: 1 },
-    cell: ({ row }) => (
-      <span className={`block truncate text-xs ${toneText.danger}`}>{row.original.error ?? '—'}</span>
     ),
   },
 ]

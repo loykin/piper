@@ -57,14 +57,14 @@ type (
 	MlflowIntegrationsConfig = execplane.MlflowIntegrationsConfig
 	OutboundPolicy           = outbound.Policy
 
-	RunOptions            = execplane.RunOptions
-	BuiltinVars           = execplane.BuiltinVars
-	SystemSettings        = execplane.SystemSettings
-	RuntimeSettings       = execplane.RuntimeSettings
-	ArtifactStoreSettings = execplane.ArtifactStoreSettings
-	StorageSettingsView   = execplane.StorageSettingsView
-	StorageTestRequest    = execplane.StorageTestRequest
-	StorageTestResult     = execplane.StorageTestResult
+	RunOptions          = execplane.RunOptions
+	BuiltinVars         = execplane.BuiltinVars
+	SystemSettings      = execplane.SystemSettings
+	RuntimeSettings     = execplane.RuntimeSettings
+	MemberBackends      = execplane.MemberBackends
+	ArtifactStoreStatus = execplane.ArtifactStoreStatus
+	StatsStatus         = execplane.StatsStatus
+	BackendHealth       = execplane.BackendHealth
 )
 
 // DefaultConfig returns the configuration New fills empty fields from.

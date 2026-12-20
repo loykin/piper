@@ -45,7 +45,7 @@ const STATUS_TONE: Record<string, Tone> = {
   timed_out: 'danger',
   conflicted: 'danger',
   dead: 'danger',
-  unhealthy: 'danger',
+  unreachable: 'danger',
   disconnected: 'danger',
   unavailable: 'danger',
   // needs attention

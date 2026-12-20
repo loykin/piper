@@ -198,10 +198,15 @@ func TestE2E_ControlPlaneOnlyHomeWithMember(t *testing.T) {
 		t.Fatalf("run status through the Home = %q, want success", status)
 	}
 
-	// The Member's system settings, relayed with a system delegation.
+	// The Member's system settings and backends, relayed with a system
+	// delegation.
 	code, body = do(http.MethodGet, "/api/system/federation/members/"+memberID+"/settings", "")
-	if code != http.StatusOK || !strings.Contains(body, `"artifact_store"`) {
+	if code != http.StatusOK || !strings.Contains(body, `"runtime"`) {
 		t.Fatalf("Member system settings = %d: %s", code, body)
+	}
+	code, body = do(http.MethodGet, "/api/system/federation/members/"+memberID+"/backends", "")
+	if code != http.StatusOK || !strings.Contains(body, `"artifact_store"`) || !strings.Contains(body, `"state":"healthy"`) {
+		t.Fatalf("Member backends = %d: %s", code, body)
 	}
 	if code, body := do(http.MethodGet, "/api/system/federation/members/member-local/settings", ""); code != http.StatusNotFound {
 		t.Fatalf("member-local settings on a Home without one = %d: %s, want 404", code, body)

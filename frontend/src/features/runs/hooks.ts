@@ -2,7 +2,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import * as api from './api'
-import type { LogLine, RunFilter, SweepRequest } from './types'
+import type { CreateSweepInput, LogLine, RunFilter } from './types'
 import { useProjectId } from '@/features/projects/context'
 import { backgroundPolling, backgroundPollingNotifications } from '@/lib/query'
 
@@ -145,7 +145,7 @@ export function useCreateSweep() {
   const projectId = useProjectId()
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (req: SweepRequest) => api.createSweep(projectId, req),
+    mutationFn: (req: CreateSweepInput) => api.createSweep(projectId, req),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: runKeys.all(projectId) })
       void qc.invalidateQueries({ queryKey: ['experiments', projectId] })
@@ -161,16 +161,6 @@ export function useRetryStep() {
       api.retryStep(projectId, runId, stepId),
     onSuccess: (_data, { runId }) =>
       qc.invalidateQueries({ queryKey: runKeys.one(projectId, runId) }),
-  })
-}
-
-export function useCreateRun() {
-  const projectId = useProjectId()
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: ({ yaml, params }: { yaml: string; params?: Record<string, unknown> }) =>
-      api.createRun(projectId, yaml, params),
-    onSuccess: () => qc.invalidateQueries({ queryKey: runKeys.all(projectId) }),
   })
 }
 

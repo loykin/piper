@@ -108,7 +108,7 @@ func (d *Driver) ValidateSpec(spec serving.ModelService) error {
 }
 
 // Deploy reserves the service slot and starts the runtime, then launches a
-// background health check — Manager.Deploy is fully synchronous, so the
+// background health check — the serving Manager's deploy is fully synchronous, so the
 // fast path here must itself return status=starting and only report
 // "running" asynchronously once the health check passes.
 func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model serving.ResolvedModel, yamlStr string) (*serving.Service, error) {

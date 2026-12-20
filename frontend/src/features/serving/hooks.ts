@@ -8,8 +8,7 @@ export const servingKeys = {
   list: (projectId: string) => ['serving', projectId, 'list'] as const,
   listPaged: (projectId: string, limit: number, offset: number) => ['serving', projectId, 'list', limit, offset] as const,
   one: (projectId: string, name: string) => ['serving', projectId, name] as const,
-  history: (projectId: string) => ['serving', projectId, 'history'] as const,
-  historyPaged: (projectId: string, limit: number, offset: number) => ['serving', projectId, 'history', limit, offset] as const,
+  historyPaged: (projectId: string, name: string, limit: number, offset: number) => ['serving', projectId, 'history', name, limit, offset] as const,
 }
 
 export function useServices() {
@@ -44,21 +43,12 @@ export function useService(name: string) {
   })
 }
 
-export function useServingHistory() {
+/** One page of ended deployments whose name contains `name` — also returns `total`. */
+export function useServingHistoryPaged(name: string, limit: number, offset: number) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: servingKeys.history(projectId),
-    queryFn: () => api.listServingHistory(projectId),
-    enabled: !!projectId,
-  })
-}
-
-/** Like `useServingHistory`, but for a `limit`-paginated page — also returns `total`. */
-export function useServingHistoryPaged(limit: number, offset: number) {
-  const projectId = useProjectId()
-  return useQuery({
-    queryKey: servingKeys.historyPaged(projectId, limit, offset),
-    queryFn: () => api.listServingHistoryPaged(projectId, limit, offset),
+    queryKey: servingKeys.historyPaged(projectId, name, limit, offset),
+    queryFn: () => api.listServingHistoryPaged(projectId, name, limit, offset),
     enabled: !!projectId,
     placeholderData: (prev) => prev,
   })

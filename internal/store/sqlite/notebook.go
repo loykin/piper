@@ -11,6 +11,7 @@ import (
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
 
+	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/notebook"
 )
 
@@ -264,9 +265,9 @@ func (r *notebookRepo) FinishRun(ctx context.Context, projectID, name, status, r
 			return err
 		} else if n == 0 {
 			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO notebook_history (project_id, name, status, env, endpoint, pid, work_dir, runtime_id, volume_id, reason, yaml, created_by, deployed_at, stopped_at)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				nb.ProjectID, nb.Name, nb.Status, nb.Env, nb.Endpoint, nb.PID, nb.WorkDir, nb.RuntimeID, nb.VolumeID, nb.Reason, nb.YAML, nb.CreatedBy, nb.StartedAt, now); err != nil {
+				`INSERT INTO notebook_history (project_id, name, status, env, work_dir, runtime_id, volume_id, reason, yaml, created_by, deployed_at, stopped_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				nb.ProjectID, nb.Name, nb.Status, nb.Env, nb.WorkDir, nb.RuntimeID, nb.VolumeID, nb.Reason, nb.YAML, nb.CreatedBy, nb.StartedAt, now); err != nil {
 				return fmt.Errorf("append history: %w", err)
 			}
 		}
@@ -279,13 +280,13 @@ func (r *notebookRepo) FinishRun(ctx context.Context, projectID, name, status, r
 	return finished, err
 }
 
-func (r *notebookRepo) ListHistory(ctx context.Context, projectID string, limit, offset int) ([]*notebook.NotebookHistory, error) {
-	query := `SELECT id, project_id, name, status, env, endpoint, pid, work_dir, runtime_id, volume_id, reason, yaml, created_by, deployed_at, stopped_at
-		 FROM notebook_history WHERE project_id=? ORDER BY stopped_at DESC`
-	args := []any{projectID}
-	if limit > 0 {
+func (r *notebookRepo) ListHistory(ctx context.Context, projectID string, f history.Filter) ([]*notebook.NotebookHistory, error) {
+	where, args := historyWhere(projectID, f)
+	query := `SELECT id, project_id, name, status, env, work_dir, runtime_id, volume_id, reason, yaml, created_by, deployed_at, stopped_at
+		 FROM notebook_history WHERE ` + where + ` ORDER BY stopped_at DESC`
+	if f.Limit > 0 {
 		query += " LIMIT ? OFFSET ?"
-		args = append(args, limit, offset)
+		args = append(args, f.Limit, f.Offset)
 	}
 	var out []*notebook.NotebookHistory
 	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
@@ -297,10 +298,12 @@ func (r *notebookRepo) ListHistory(ctx context.Context, projectID string, limit,
 	return out, err
 }
 
-func (r *notebookRepo) CountHistory(ctx context.Context, projectID string) (int, error) {
+func (r *notebookRepo) CountHistory(ctx context.Context, projectID string, f history.Filter) (int, error) {
+	where, args := historyWhere(projectID, f)
+	query := `SELECT COUNT(*) FROM notebook_history WHERE ` + where
 	var count int
 	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.GetContext(ctx, &count, `SELECT COUNT(*) FROM notebook_history WHERE project_id=?`, projectID)
+		return db.GetContext(ctx, &count, query, args...)
 	})
 	return count, err
 }

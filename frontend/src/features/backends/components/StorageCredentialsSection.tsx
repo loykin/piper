@@ -12,22 +12,21 @@ import { Input } from '@/components/ui/input'
 import { useCreateSystemCredential, useDeleteSystemCredential } from '@/features/credentials/hooks'
 import type { Credential, CredentialKind } from '@/features/credentials/types'
 import { errorMessage } from '@/lib/format'
-import { BACKEND_LABELS, type StorageBackendType } from '@/features/storage/backendUrl'
+import { ARTIFACT_STORE_LABELS } from '../labels'
+import type { ArtifactStoreBackend } from '../types'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
-import { MemberScopedBadge } from './ArtifactStoreConfigSection'
+import { MemberScopedBadge } from './BackendSection'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 
-// ── System Credentials ──────────────────────────────────────────────────────
-// The only editable part of this page now that Artifact Store Config above
-// is read-only. Named, live-editable credential entries referenced by name
-// from the diagnostic view above (via storage.credentialRef) are the same
-// safe pattern Airflow's own Connections feature uses — deleting or
-// rotating a credential's keys never risks the artifact-unreachable problem
-// a live backend swap does. The create form is a secondary, collapsed-by-
-// default action so the section itself doesn't read as another editable
-// "S3 settings" card sitting next to the read-only one above it.
+// ── Storage credentials ─────────────────────────────────────────────────────
+// The Member's system credentials of the kind its artifact store resolves
+// storage.credentialRef against: the only editable part of the Backends
+// page. Rotating or deleting a named credential never swaps the running
+// backend; the store reads it again on the Member's next restart. The
+// create form is collapsed by default so the section does not read as an
+// editable store configuration.
 
 // New-credential sub-form fields. Only s3 storage resolves a system
 // credential (storage.credentialRef), so the form is the s3 key pair.
@@ -44,7 +43,7 @@ type CredentialDraft = typeof EMPTY_DRAFT
 interface StorageCredentialsSectionProps {
   /** The Member whose system credentials this manages. */
   memberId: string
-  backend: StorageBackendType
+  backend: ArtifactStoreBackend
   activeCredentialKind: CredentialKind
   backendCredentials: Credential[]
   credentialRef: string
@@ -82,7 +81,7 @@ export function StorageCredentialsSection({
     <>
       <DataBodyTemplate.Group
         layout="stacked"
-        title={<>System {BACKEND_LABELS[backend]} Credentials<MemberScopedBadge memberId={memberId} /></>}
+        title={<>System {ARTIFACT_STORE_LABELS[backend]} Credentials<MemberScopedBadge memberId={memberId} /></>}
         description="Access keys for the artifact store, referenced by name from storage.credentialRef above. Values are write-only."
       >
         {loadError ? (
@@ -150,7 +149,7 @@ export function StorageCredentialsSection({
 
               <FormSubmitBar
                 verb="Add"
-                noun={`${BACKEND_LABELS[backend]} Credential`}
+                noun={`${ARTIFACT_STORE_LABELS[backend]} Credential`}
                 pending={createSystemCredential.isPending}
                 error={credentialError}
                 onCancel={() => setAddOpen(false)}

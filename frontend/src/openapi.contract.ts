@@ -23,6 +23,7 @@ import type {
   UpdateProjectMemberRequest, User, UserMembership,
 } from '@/features/access/types'
 import type { AlertRule, CreateAlertRuleRequest, PatchAlertRuleRequest } from '@/features/alerting/types'
+import type { ArtifactStoreStatus, BackendHealth, MemberBackends, StatsStatus } from '@/features/backends/types'
 import type { AuthCapabilities, AuthUser, BootstrapStatus, LoginRequest, SessionUser } from '@/features/auth/types'
 import type {
   CreateCredentialRequest, Credential, PatchCredentialRequest, RotateCredentialRequest,
@@ -35,19 +36,20 @@ import type {
 import type { ExecutionPolicySetting, NotebookExecution } from '@/features/notebook-executions/types'
 import type { CreateNotebookRequest, NotebookHistory, NotebookServer, NotebookVolume } from '@/features/notebooks/types'
 import type {
-  CreatePipelineRequest, PipelineTemplate, PipelineTemplateRunStarted, TriggerRunRequest,
+  CreatePipelineRequest, PipelineTemplate, TriggerRunRequest,
 } from '@/features/pipelines/types'
 import type { CreateProjectRequest, Project } from '@/features/projects/types'
 import type {
-  ExperimentSummary, LogLine, Run, RunWithSteps, RunCreated, RunDetail, RunMetric, RunStatus, StatsCapabilities, Step,
-  StepArtifacts, SubmitRunRequest, SweepPipelineTemplateRequest, SweepResponse, SweepTrial,
+  ExperimentSummary, LogLine, Run, RunWithSteps, RunCreated, RunDetail, RunMetric, RunStatus, Step,
+  StepArtifacts, SweepRequest, SweepResponse, SweepTrial,
 } from '@/features/runs/types'
 import type {
   BackfillRequest, BackfillResponse, CreateScheduleOptions, DeployTemplateRequest, PatchScheduleRequest,
   Schedule, ScheduleCreated,
 } from '@/features/schedules/types'
 import type { CreateServiceRequest, Service, ServiceHistory } from '@/features/serving/types'
-import type { StorageSettingsView, Upload, UploadDetail, UploadFile } from '@/features/storage/types'
+import type { HistoryEntry } from '@/shared/history'
+import type { Upload, UploadDetail, UploadFile } from '@/features/uploads/types'
 import type { SystemSettings } from '@/features/system/types'
 import type { OpenViewerRequest, Viewer } from '@/features/viewers/types'
 
@@ -121,6 +123,7 @@ export type OpenAPIContract = [
   // notebooks, executions
   Check<Mirrors<NotebookServer, 'NotebookServer'>>,
   Check<Mirrors<CreateNotebookRequest, 'CreateNotebookRequest'>>,
+  Check<Mirrors<HistoryEntry, 'HistoryEntry'>>,
   Check<Mirrors<NotebookHistory, 'NotebookHistory'>>,
   Check<Mirrors<NotebookVolume, 'NotebookVolume'>>,
   Check<Mirrors<NotebookExecution, 'NotebookExecution'>>,
@@ -129,23 +132,20 @@ export type OpenAPIContract = [
   Check<Mirrors<PipelineTemplate, 'PipelineTemplate'>>,
   Check<Mirrors<CreatePipelineRequest, 'SubmitPipelineTemplateRequest'>>,
   Check<Mirrors<TriggerRunRequest, 'RunPipelineTemplateRequest'>>,
-  Check<Mirrors<PipelineTemplateRunStarted, 'PipelineTemplateRunStarted'>>,
-  Check<Mirrors<SweepPipelineTemplateRequest, 'SweepPipelineTemplateRequest'>>,
   Check<Mirrors<Project, 'Project'>>,
   Check<Mirrors<CreateProjectRequest, 'CreateProjectRequest'>>,
   // runs
   Check<Mirrors<Run, 'Run'>>,
   Check<Mirrors<RunWithSteps, 'RunWithSteps'>>,
   Check<Mirrors<RunDetail, 'RunDetail'>>,
-  Check<Mirrors<SubmitRunRequest, 'SubmitRunRequest'>>,
   Check<Mirrors<RunCreated, 'RunCreated'>>,
   Check<Mirrors<RunStatus, 'RunStatus'>>,
   Check<Mirrors<Step, 'Step'>>,
   Check<Mirrors<LogLine, 'LogLine'>>,
   Check<Mirrors<RunMetric, 'RunMetric'>>,
-  Check<Mirrors<StatsCapabilities, 'StatsCapabilities'>>,
   Check<Mirrors<ExperimentSummary, 'ExperimentSummary'>>,
   Check<Mirrors<SweepTrial, 'SweepTrial'>>,
+  Check<Mirrors<SweepRequest, 'SweepRequest'>>,
   Check<Mirrors<SweepResponse, 'SweepResponse'>>,
   Check<Mirrors<StepArtifacts, 'StepArtifacts'>>,
   // schedules
@@ -160,12 +160,15 @@ export type OpenAPIContract = [
   Check<Mirrors<Service, 'Service'>>,
   Check<Mirrors<CreateServiceRequest, 'CreateServiceRequest'>>,
   Check<Mirrors<ServiceHistory, 'ServiceHistory'>>,
-  // storage, system
-  Check<Mirrors<StorageSettingsView, 'StorageSettingsView'>>,
+  // storage, system, backends
   Check<Mirrors<Upload, 'Upload'>>,
   Check<Mirrors<UploadDetail, 'UploadDetail'>>,
   Check<Mirrors<UploadFile, 'UploadFile'>>,
   Check<Mirrors<SystemSettings, 'SystemSettings'>>,
+  Check<Mirrors<MemberBackends, 'MemberBackends'>>,
+  Check<Mirrors<ArtifactStoreStatus, 'ArtifactStoreStatus'>>,
+  Check<Mirrors<StatsStatus, 'StatsStatus'>>,
+  Check<Mirrors<BackendHealth, 'BackendHealth'>>,
   // viewers
   Check<Mirrors<Viewer, 'Viewer'>>,
   Check<Mirrors<OpenViewerRequest, 'OpenViewerRequest'>>,

@@ -44,7 +44,7 @@ export type { MemberChoices } from './members'
 
 /**
  * The Members a system admin can pick for a Member-scoped action (a
- * project's owner, a Member's storage settings and system credentials);
+ * project's owner, a Member's backends and system credentials);
  * see resolveMemberChoices.
  */
 export function useMemberChoices(): MemberChoices {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/loykin/piper/internal/auth"
 	"github.com/loykin/piper/internal/credential"
+	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/serving"
@@ -188,7 +189,7 @@ func TestProjectDeleteDoesNotCascadeToHistory(t *testing.T) {
 		t.Fatalf("delete project: %v", err)
 	}
 
-	nbHist, err := repos.Notebook.ListHistory(ctx, proj.ID, 0, 0)
+	nbHist, err := repos.Notebook.ListHistory(ctx, proj.ID, history.Filter{})
 	if err != nil {
 		t.Fatalf("list notebook history: %v", err)
 	}
@@ -196,7 +197,7 @@ func TestProjectDeleteDoesNotCascadeToHistory(t *testing.T) {
 		t.Fatalf("notebook_history did not survive project deletion: got %d rows, want 1", len(nbHist))
 	}
 
-	svcHist, err := repos.Serving.ListHistory(ctx, proj.ID, 0, 0)
+	svcHist, err := repos.Serving.ListHistory(ctx, proj.ID, history.Filter{})
 	if err != nil {
 		t.Fatalf("list service history: %v", err)
 	}

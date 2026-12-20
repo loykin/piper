@@ -138,7 +138,7 @@ export function ScheduleDetailPanel({ id }: { id: string }) {
         </PanelTemplate.Section>
       )}
 
-      <PanelTemplate.Section title="Run History">
+      <PanelTemplate.Section title="Runs">
         {runsQuery.isError ? (
           <QueryErrorNotice message="Failed to load runs" error={runsQuery.error} onRetry={() => void runsQuery.refetch()} />
         ) : runsTotal === 0 ? (
@@ -153,9 +153,9 @@ export function ScheduleDetailPanel({ id }: { id: string }) {
               tableWidthMode="fill-last"
               rowHeight={40}
               rowCursor
-              onRowClick={() => {
+              onRowClick={(run) => {
                 void close()
-                navigate(`/projects/${projectId}/history`)
+                navigate(`/projects/${projectId}/runs/${encodeURIComponent(run.id)}`)
               }}
               classNames={{ footer: 'pt-3' }}
               pagination={{
@@ -167,11 +167,11 @@ export function ScheduleDetailPanel({ id }: { id: string }) {
               footer={(table) => <DataGridPaginationBar table={table} totalCount={runsTotal} />}
             />
             <Link
-              to={`/projects/${projectId}/history`}
+              to={`/projects/${projectId}/runs`}
               className="mt-2 inline-block text-xs text-primary hover:underline"
               onClick={() => void close()}
             >
-              View all in History →
+              View all runs →
             </Link>
           </>
         )}

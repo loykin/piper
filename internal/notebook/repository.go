@@ -3,6 +3,8 @@ package notebook
 import (
 	"context"
 	"time"
+
+	"github.com/loykin/piper/internal/history"
 )
 
 // Repository is the persistence interface for NotebookServer records.
@@ -52,13 +54,12 @@ type Repository interface {
 	// ended the run, so a run reported ended twice (Delete's stop racing the
 	// driver's own report) is recorded once.
 	FinishRun(ctx context.Context, projectID, name, status, reason string) (finished bool, err error)
-	// ListHistory returns notebook history for projectID, most recently
-	// stopped first. limit 0 means no limit; offset is only meaningful when
-	// limit > 0.
-	ListHistory(ctx context.Context, projectID string, limit, offset int) ([]*NotebookHistory, error)
-	// CountHistory returns the total number of notebook history rows for
-	// projectID, ignoring limit/offset.
-	CountHistory(ctx context.Context, projectID string) (int, error)
+	// ListHistory returns the history rows of projectID that match f, most
+	// recently ended first.
+	ListHistory(ctx context.Context, projectID string, f history.Filter) ([]*NotebookHistory, error)
+	// CountHistory returns the number of history rows of projectID that
+	// match f's name, ignoring its limit and offset.
+	CountHistory(ctx context.Context, projectID string, f history.Filter) (int, error)
 	// PurgeHistoryBefore deletes notebook_history rows whose stopped_at is
 	// strictly before cutoff, across all projects, and returns the number of
 	// rows removed. Used by the retention.TTLPurge job.

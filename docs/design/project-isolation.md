@@ -626,7 +626,7 @@ Member's `/store` → 403. Deleting A empties the Member's rows and
 | `runs.template_version_id` | pipelines-lifecycle (`StartRun`) | `(project, run)` | Rerun, Retry, recovery |
 | `schedules.pipeline_yaml` XOR `template_version_id` | schedule handler, template deploy | `(project, schedule)` | scheduler fire, backfill |
 | `uploads` row (new) | uploads handler (`internal/app`) | `(project, id)`, unique name | serving resolver, uploads routes |
-| `services.run_id` (existing) | `serving.Manager.Deploy` | `(project, service)` | Restart |
+| `services.run_id` (existing) | `serving.Manager.Replace` | `(project, service)` | Restart |
 | `server.workload_key`, `server.metrics_token` | `cmd/piper/config` secrets | installation | `internal/access`, `metricsAuth` |
 | Local `work/`, `cache/` | pipelines-lifecycle (work), `internal/access` (cache) | `…/projects/<p>/…` | agent, viewers, serving |
 

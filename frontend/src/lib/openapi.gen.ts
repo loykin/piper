@@ -1299,13 +1299,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Statistics features exposed by the Member that owns this project. */
+                /** @description The statistics backends of the Member that owns this project, for the Log Viewer's degraded notice. The same StatsStatus the Member's system backends route reports. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["StatsCapabilities"];
+                        "application/json": components["schemas"]["StatsStatus"];
                     };
                 };
             };
@@ -3217,7 +3217,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/system/federation/members/{member_id}/storage/settings": {
+    "/api/system/federation/members/{member_id}/backends": {
         parameters: {
             query?: never;
             header?: never;
@@ -3227,7 +3227,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description System admin only. Relayed to Member {member_id}. Read-only diagnostic; the storage backend is deploy-time configuration. */
+        /** @description System admin only. Relayed to Member {member_id}. Read-only diagnostic of the Member's artifact store and statistics backends; they are deploy-time configuration (the Member's storage: and stats: blocks). */
         get: {
             parameters: {
                 query?: never;
@@ -3240,65 +3240,19 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Configured and effective artifact storage, without secrets. */
+                /** @description The Member's backends and their health, without secrets. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["StorageSettingsView"];
+                        "application/json": components["schemas"]["MemberBackends"];
                     };
                 };
             };
         };
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/system/federation/members/{member_id}/storage/settings/test": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description A Member of this Home (member-local for the Local Member). */
-                member_id: components["parameters"]["MemberID"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description System admin only. Relayed to Member {member_id}. Checks a candidate configuration without persisting it. */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    /** @description A Member of this Home (member-local for the Local Member). */
-                    member_id: components["parameters"]["MemberID"];
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["StorageTestRequest"];
-                };
-            };
-            responses: {
-                /** @description Reachability result. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["StorageTestResult"];
-                    };
-                };
-            };
-        };
         delete?: never;
         options?: never;
         head?: never;
@@ -3986,33 +3940,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** @description Submits one run per trial under a shared experiment name. */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    project_id: components["parameters"]["ProjectID"];
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["SweepRequest"];
-                };
-            };
-            responses: {
-                /** @description Submitted runs. */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["SweepResponse"];
-                    };
-                };
-            };
-        };
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4175,7 +4103,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["PipelineTemplateRunStarted"];
+                        "application/json": components["schemas"]["RunCreated"];
                     };
                 };
             };
@@ -4210,7 +4138,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["SweepPipelineTemplateRequest"];
+                    "application/json": components["schemas"]["SweepRequest"];
                 };
             };
             responses: {
@@ -4288,6 +4216,8 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    /** @description Only entries whose name contains this text, case insensitive. Applied before paging, so X-Total-Count counts the matches. */
+                    name?: components["parameters"]["HistoryName"];
                     /** @description Page size. When set, the response carries `X-Total-Count`. */
                     limit?: components["parameters"]["Limit"];
                     /** @description Rows to skip; only applies together with `limit`. */
@@ -4301,7 +4231,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Notebook launch history. */
+                /** @description Notebook server runs that ended, most recently ended first. */
                 200: {
                     headers: {
                         "X-Total-Count": components["headers"]["TotalCount"];
@@ -4479,6 +4409,8 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    /** @description Only entries whose name contains this text, case insensitive. Applied before paging, so X-Total-Count counts the matches. */
+                    name?: components["parameters"]["HistoryName"];
                     /** @description Page size. When set, the response carries `X-Total-Count`. */
                     limit?: components["parameters"]["Limit"];
                     /** @description Rows to skip; only applies together with `limit`. */
@@ -4492,7 +4424,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Serving deploy history. */
+                /** @description Service deployments that ended, most recently ended first. */
                 200: {
                     headers: {
                         "X-Total-Count": components["headers"]["TotalCount"];
@@ -4939,12 +4871,7 @@ export interface components {
             /** Format: date-time */
             created_at?: string;
         };
-        ArtifactStoreSettings: {
-            /** @enum {string} */
-            backend: "file" | "s3" | "http" | "https";
-        };
         SystemSettings: {
-            artifact_store?: components["schemas"]["ArtifactStoreSettings"];
             runtime?: {
                 /** @enum {string} */
                 type?: "baremetal" | "docker" | "k8s";
@@ -4952,32 +4879,40 @@ export interface components {
                 namespaces?: string[];
             };
         };
-        /** @description A candidate storage block to try. Never persisted. */
-        StorageTestRequest: {
-            url?: string;
-            token?: string;
-            credentialRef?: string;
-        };
-        StorageTestResult: {
-            ok: boolean;
+        BackendHealth: {
+            /** @enum {string} */
+            state: "healthy" | "degraded" | "unreachable";
+            /** @description The last failure */
             message: string;
         };
-        StorageSettingsView: {
-            /** @description The Member's storage block without its secrets. */
-            config: {
-                /** @description storage.url with credentials redacted; empty when unset (the built-in store). */
-                url: string;
-                /** @description Whether storage.token is set. The token is never returned. */
-                token_set: boolean;
-                credentialRef: string;
-            };
-            /** @description The store the Member is running with. */
-            effective: {
-                /** @enum {string} */
-                backend: "file" | "s3" | "http" | "https";
-                /** @description The running store's URL with credentials redacted: storage.url, or file://<server.data_dir>/store for the built-in store. */
-                url: string;
-            };
+        ArtifactStoreStatus: {
+            /** @enum {string} */
+            backend: "file" | "s3" | "http" | "https";
+            /** @description The running store's URL with credentials redacted: storage.url, or file://<output_dir>/store for the built-in store. */
+            url: string;
+            /** @description storage.url is unset. */
+            built_in: boolean;
+            /** @description storage.credentialRef; empty when unset. */
+            credential_ref: string;
+            /** @description Whether storage.token is set. The token is never returned. */
+            token_set: boolean;
+            health: components["schemas"]["BackendHealth"];
+        };
+        StatsStatus: {
+            /** @description The backend serving logs: database, or the external backend's scheme. */
+            logs_backend: string;
+            /** @description The backend serving metrics: database, or the external backend's scheme. */
+            metrics_backend: string;
+            full_text_search: boolean;
+            time_range: boolean;
+            metric_key_filter: boolean;
+            /** Format: int64 */
+            pending_bytes: number;
+            health: components["schemas"]["BackendHealth"];
+        };
+        MemberBackends: {
+            artifact_store: components["schemas"]["ArtifactStoreStatus"];
+            stats: components["schemas"]["StatsStatus"];
         };
         Upload: {
             project_id: string;
@@ -5006,26 +4941,29 @@ export interface components {
             running?: number;
             latest?: string;
         };
-        NotebookHistory: {
+        /** @description The fields every history of a long-running workload shares (notebook server runs, service deployments). An entry is written when the instance ends: status is stopped or failed, never a live status; reason is the failure message for failed, and for stopped it is empty after a user stop and "replaced" when a redeploy ended it. */
+        HistoryEntry: {
             id?: number;
             project_id?: string;
             name?: string;
-            status?: string;
+            /** @enum {string} */
+            status?: "stopped" | "failed";
+            reason?: string;
+            /** @description The instance's spec, redacted. */
+            yaml?: string;
+            created_by?: string;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            ended_at?: string;
+        };
+        NotebookHistory: components["schemas"]["HistoryEntry"] & {
             env?: string;
-            endpoint?: string;
-            pid?: number;
             work_dir?: string;
             runtime_id?: string;
             volume_id?: string;
             /** @description Read from yaml; not stored. */
             image?: string;
-            reason?: string;
-            yaml?: string;
-            created_by?: string;
-            /** Format: date-time */
-            deployed_at?: string;
-            /** Format: date-time */
-            stopped_at?: string;
         };
         NotebookVolume: {
             project_id?: string;
@@ -5043,24 +4981,12 @@ export interface components {
             /** Format: date-time */
             updated_at?: string;
         };
-        ServiceHistory: {
-            id?: number;
-            project_id?: string;
-            name?: string;
+        ServiceHistory: components["schemas"]["HistoryEntry"] & {
             run_id?: string;
             artifact?: string;
-            status?: string;
-            /** @description Why the deployment reached its final status. */
-            reason?: string;
+            /** @description Where the deployment served while it ran. */
             endpoint?: string;
             namespace?: string;
-            pid?: number;
-            yaml?: string;
-            created_by?: string;
-            /** Format: date-time */
-            deployed_at?: string;
-            /** Format: date-time */
-            stopped_at?: string;
         };
         Credential: {
             name?: string;
@@ -5566,20 +5492,6 @@ export interface components {
             /** @description Rerun only the steps that did not succeed. */
             failed_only?: boolean;
         };
-        StatsCapabilities: {
-            full_text_search: boolean;
-            time_range: boolean;
-            metric_key_filter: boolean;
-            healthy: boolean;
-            degraded: boolean;
-            /** Format: int64 */
-            pending_bytes: number;
-            last_error?: string;
-            /** @description The backend serving logs: database, or the external backend's scheme. */
-            logs_backend: string;
-            /** @description The backend serving metrics: database, or the external backend's scheme. */
-            metrics_backend: string;
-        };
         RunMetric: {
             /** Format: int64 */
             id?: number;
@@ -5591,20 +5503,6 @@ export interface components {
             value?: number;
             /** Format: date-time */
             ts?: string;
-        };
-        SweepTrial: {
-            params?: {
-                [key: string]: unknown;
-            };
-        };
-        SweepRequest: {
-            yaml: string;
-            experiment: string;
-            runs: components["schemas"]["SweepTrial"][];
-        };
-        SweepResponse: {
-            experiment: string;
-            run_ids: string[];
         };
         CreateScheduleRequest: {
             name: string;
@@ -5645,13 +5543,18 @@ export interface components {
                 [key: string]: unknown;
             };
         };
-        PipelineTemplateRunStarted: {
-            /** @description The started run's id. */
-            id: string;
+        SweepTrial: {
+            params?: {
+                [key: string]: unknown;
+            };
         };
-        SweepPipelineTemplateRequest: {
+        SweepRequest: {
             experiment: string;
             runs: components["schemas"]["SweepTrial"][];
+        };
+        SweepResponse: {
+            experiment: string;
+            run_ids: string[];
         };
         DeployPipelineTemplateRequest: {
             cron: string;
@@ -5695,6 +5598,8 @@ export interface components {
         /** @description A Member of this Home (member-local for the Local Member). */
         MemberID: string;
         ProjectID: string;
+        /** @description Only entries whose name contains this text, case insensitive. Applied before paging, so X-Total-Count counts the matches. */
+        HistoryName: string;
         CredentialName: string;
         AlertRuleID: string;
         RunID: string;

@@ -42,7 +42,7 @@ func TestStatusReportedDuringDeployIsKept(t *testing.T) {
 	manager := NewWithStatusSink(repo, &reportingDeployDriver{sink: sink, report: StatusRunning}, sink)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := manager.Deploy(ctx, "project", statusTestSpec(), ResolvedModel{}, ""); err != nil {
+	if err := manager.deploy(ctx, "project", statusTestSpec(), ResolvedModel{}, ""); err != nil {
 		t.Fatal(err)
 	}
 	rec, err := repo.Get(ctx, "project", "model")
@@ -57,7 +57,7 @@ func TestFailureReportedDuringDeployStaysFailed(t *testing.T) {
 	manager := NewWithStatusSink(repo, &reportingDeployDriver{sink: sink, report: StatusFailed}, sink)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := manager.Deploy(ctx, "project", statusTestSpec(), ResolvedModel{}, ""); err != nil {
+	if err := manager.deploy(ctx, "project", statusTestSpec(), ResolvedModel{}, ""); err != nil {
 		t.Fatal(err)
 	}
 	rec, err := repo.Get(ctx, "project", "model")
@@ -73,7 +73,7 @@ func TestFailedDeployMarksServiceFailed(t *testing.T) {
 	manager := NewWithStatusSink(repo, &reportingDeployDriver{sink: sink, err: failure}, sink)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if err := manager.Deploy(ctx, "project", statusTestSpec(), ResolvedModel{}, ""); !errors.Is(err, failure) {
+	if err := manager.deploy(ctx, "project", statusTestSpec(), ResolvedModel{}, ""); !errors.Is(err, failure) {
 		t.Fatalf("deploy error = %v", err)
 	}
 	rec, err := repo.Get(ctx, "project", "model")

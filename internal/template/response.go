@@ -1,10 +1,6 @@
 package template
 
-import (
-	"time"
-
-	"github.com/loykin/piper/internal/pipeline/run"
-)
+import "time"
 
 // The template domain's HTTP request and response bodies. A response is
 // built only by its constructor; handlers never serialize Template itself.
@@ -66,17 +62,22 @@ type RunRequest struct {
 	Params map[string]any `json:"params,omitempty"`
 }
 
-// RunStartedResponse names the run POST /pipeline-templates/{id}/run
-// started.
-type RunStartedResponse struct {
-	ID string `json:"id"`
+// SweepTrial is one parameter combination in a sweep.
+type SweepTrial struct {
+	Params map[string]any `json:"params"`
 }
 
-// SweepRequest is the body of POST /pipeline-templates/{id}/sweep; the
-// response is run.SweepResponse, as for POST /experiments.
+// SweepRequest is the body of POST /pipeline-templates/{id}/sweep.
 type SweepRequest struct {
-	Experiment string           `json:"experiment"`
-	Runs       []run.SweepTrial `json:"runs"`
+	Experiment string       `json:"experiment"`
+	Runs       []SweepTrial `json:"runs"`
+}
+
+// SweepResponse names the experiment and the runs POST
+// /pipeline-templates/{id}/sweep started, one per trial in request order.
+type SweepResponse struct {
+	Experiment string   `json:"experiment"`
+	RunIDs     []string `json:"run_ids"`
 }
 
 // DeployRequest is the body of POST /pipeline-templates/{id}/deploy.

@@ -27,7 +27,7 @@ export function ServingDetailPanel({ name }: { name: string }) {
   function handleConfirm() {
     return confirmation.confirm(async () => {
       await stopService(name)
-      // A stopped service leaves the list (it moves to Serving History).
+      // A stopped service leaves the list (it moves to the History tab).
       void close()
     })
   }
@@ -79,7 +79,7 @@ export function ServingDetailPanel({ name }: { name: string }) {
           <PanelTemplate.Row label="Namespace">{service.namespace || 'local'}</PanelTemplate.Row>
           <PanelTemplate.Row label="Source Run">
             {service.run_id ? (
-              <Link to={`/projects/${projectId}/history`} className="text-primary hover:underline">
+              <Link to={`/projects/${projectId}/runs/${encodeURIComponent(service.run_id)}`} className="text-primary hover:underline">
                 {service.run_id.slice(0, 16)}…
               </Link>
             ) : '—'}
@@ -106,7 +106,7 @@ export function ServingDetailPanel({ name }: { name: string }) {
       noun="service"
       description={confirmation.action === 'stop'
         ? `"${name}" will stop serving requests immediately.`
-        : `"${name}" will be removed and recorded in Serving History.`}
+        : `"${name}" will be removed and recorded in History.`}
       error={confirmation.error}
       pending={stopping}
       onConfirm={() => void handleConfirm()}

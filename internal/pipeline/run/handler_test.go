@@ -120,11 +120,6 @@ func newTestRouter(runs *fakeRuns, deps HandlerDeps) *gin.Engine {
 	if deps.Submit == nil {
 		deps.Submit = func(context.Context, string, string, SubmitRequest) (string, error) { return "run-1", nil }
 	}
-	if deps.Sweep == nil {
-		deps.Sweep = func(_ context.Context, _ string, req SweepRequest) (SweepResponse, error) {
-			return SweepResponse{Experiment: req.Experiment}, nil
-		}
-	}
 	if deps.Cancel == nil {
 		deps.Cancel = func(context.Context, string, string) error { return nil }
 	}
@@ -190,15 +185,6 @@ func TestRunSubResourcesOfAnUnknownRunAreNotFound(t *testing.T) {
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("GET %s: status=%d body=%s", path, rec.Code, rec.Body.String())
 		}
-	}
-}
-
-func TestStatsCapabilitiesReportTheMembersBackend(t *testing.T) {
-	router := newTestRouter(&fakeRuns{}, HandlerDeps{Stats: statsstore.NewStore(fakeLogs{}, nil, statsstore.Capabilities{TimeRange: true, MetricKeyFilter: true}, nil)})
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/stats/capabilities", nil))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"metric_key_filter":true`) || !strings.Contains(rec.Body.String(), `"healthy":true`) {
-		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -291,52 +277,6 @@ func TestListRunsMetricFilterPassedToRepo(t *testing.T) {
 	}
 	if f := runs.listFilter; f.MetricStep != "train" || f.MetricKey != "accuracy" || f.MetricOrder != "asc" || f.Experiment != "sweep-1" {
 		t.Errorf("filter = %+v", f)
-	}
-}
-
-// ── sweep ─────────────────────────────────────────────────────────────────────
-
-func TestCreateSweep_Success(t *testing.T) {
-	var gotReq SweepRequest
-	var gotProject string
-	router := newTestRouter(&fakeRuns{}, HandlerDeps{
-		Sweep: func(_ context.Context, projectID string, req SweepRequest) (SweepResponse, error) {
-			gotReq, gotProject = req, projectID
-			return SweepResponse{Experiment: req.Experiment, RunIDs: []string{"r1", "r2"}}, nil
-		},
-	})
-
-	body := `{"yaml":"metadata:\n  name: train\n","experiment":"lr-sweep","runs":[{"params":{"lr":0.01}},{"params":{"lr":0.1}}]}`
-	req := httptest.NewRequest(http.MethodPost, "/experiments", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("status = %d, want 201: %s", rec.Code, rec.Body.String())
-	}
-	if gotReq.Experiment != "lr-sweep" || len(gotReq.Runs) != 2 || gotProject != "test-proj" {
-		t.Errorf("sweep request = %+v project=%q", gotReq, gotProject)
-	}
-	if rec.Body.String() != `{"experiment":"lr-sweep","run_ids":["r1","r2"]}` {
-		t.Errorf("unexpected body: %s", rec.Body.String())
-	}
-}
-
-func TestCreateSweepRejectsIncompleteRequests(t *testing.T) {
-	router := newTestRouter(&fakeRuns{}, HandlerDeps{})
-	for _, body := range []string{
-		`{"yaml":"...","runs":[{"params":{"lr":0.01}}]}`,
-		`{"yaml":"...","experiment":"lr-sweep","runs":[]}`,
-		`{"experiment":"lr-sweep","runs":[{"params":{"lr":0.01}}]}`,
-	} {
-		req := httptest.NewRequest(http.MethodPost, "/experiments", strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, req)
-		if rec.Code != http.StatusBadRequest {
-			t.Errorf("%s: status = %d, want 400", body, rec.Code)
-		}
 	}
 }
 

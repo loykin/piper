@@ -3,6 +3,8 @@ package serving
 import (
 	"context"
 	"time"
+
+	"github.com/loykin/piper/internal/history"
 )
 
 // Repository is the persistence interface for Service records.
@@ -27,18 +29,17 @@ type Repository interface {
 	// limit/offset.
 	Count(ctx context.Context, projectID string) (int, error)
 	Delete(ctx context.Context, projectID, name string) error
-	// AppendHistory records svc as a past deployment in service_history,
-	// stamped with the current time as its stopped_at/replaced-at moment.
-	// Called both when a service is deleted and, before Deploy overwrites the
-	// current row, whenever a redeploy replaces an already-running version —
-	// so no version a service ever ran is silently lost on the next deploy.
+	// AppendHistory records svc, a deployment that has ended, in
+	// service_history, stamped with the current time as its end. svc carries
+	// the end status (history.Record's rule); the manager builds it when a
+	// redeploy replaces the deployment, and Delete archives the stopped row.
 	AppendHistory(ctx context.Context, svc *Service) error
-	// ListHistory returns service history for projectID, most recently
-	// stopped first. Same limit/offset convention as List.
-	ListHistory(ctx context.Context, projectID string, limit, offset int) ([]*ServiceHistory, error)
-	// CountHistory returns the total number of service history rows for
-	// projectID, ignoring limit/offset.
-	CountHistory(ctx context.Context, projectID string) (int, error)
+	// ListHistory returns the history rows of projectID that match f, most
+	// recently ended first.
+	ListHistory(ctx context.Context, projectID string, f history.Filter) ([]*ServiceHistory, error)
+	// CountHistory returns the number of history rows of projectID that
+	// match f's name, ignoring its limit and offset.
+	CountHistory(ctx context.Context, projectID string, f history.Filter) (int, error)
 	// PurgeHistoryBefore deletes service_history rows whose stopped_at is
 	// strictly before cutoff, across all projects, and returns the number of
 	// rows removed. Used by the retention.TTLPurge job.

@@ -34,7 +34,7 @@ func systemOwners(t *testing.T) []systemOwner {
 	localRouter := homeOf(local).router(nil, controlplane.Routing{}).(*gin.Engine)
 
 	home := newTestPiper(t, Config{OutputDir: t.TempDir()})
-	member := newTestMember(t, Config{OutputDir: t.TempDir(), Storage: StorageConfig{URL: "s3://member-bucket"}})
+	member := newTestMember(t, Config{OutputDir: t.TempDir(), Storage: StorageConfig{URL: fakeS3URL(t, healthyS3, "test-access-key", "test-secret-key")}})
 	tunnel := startTunnelHome(t, map[string]string{"member-1": "secret"})
 	tunnel.enroll(t, member, "member-1", "secret")
 	return []systemOwner{
@@ -54,8 +54,8 @@ func serveSystem(router http.Handler, method, path, body string) *httptest.Respo
 }
 
 // The Member-scoped system routes reach the named Member over both
-// transports: its settings, its storage settings and its system
-// credentials, never the Home's Local Member's.
+// transports: its settings, its backends and its system credentials,
+// never the Home's Local Member's.
 func TestMemberSystemRoutesRelayToTheNamedMember(t *testing.T) {
 	for _, owner := range systemOwners(t) {
 		t.Run(owner.name, func(t *testing.T) {
@@ -65,24 +65,30 @@ func TestMemberSystemRoutesRelayToTheNamedMember(t *testing.T) {
 			if rec.Code != http.StatusOK {
 				t.Fatalf("GET settings = %d: %s", rec.Code, rec.Body.String())
 			}
-			var settings struct {
-				ArtifactStore struct {
-					Backend string `json:"backend"`
-				} `json:"artifact_store"`
-			}
+			var settings SystemSettings
 			if err := json.Unmarshal(rec.Body.Bytes(), &settings); err != nil {
 				t.Fatal(err)
 			}
-			wantBackend := owner.member.Settings().ArtifactStore.Backend
-			if settings.ArtifactStore.Backend != wantBackend {
-				t.Fatalf("artifact_store.backend = %q, want the Member's %q", settings.ArtifactStore.Backend, wantBackend)
+			if want := owner.member.Settings().Runtime.Type; settings.Runtime.Type != want {
+				t.Fatalf("runtime.type = %q, want the Member's %q", settings.Runtime.Type, want)
 			}
 
-			if rec := serveSystem(owner.router, http.MethodGet, base+"/storage/settings", ""); rec.Code != http.StatusOK {
-				t.Fatalf("GET storage settings = %d: %s", rec.Code, rec.Body.String())
+			rec = serveSystem(owner.router, http.MethodGet, base+"/backends", "")
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET backends = %d: %s", rec.Code, rec.Body.String())
 			}
-			if rec := serveSystem(owner.router, http.MethodPut, base+"/storage/settings", `{}`); rec.Code != http.StatusNotFound {
-				t.Fatalf("PUT storage settings = %d, want 404 (no such route): %s", rec.Code, rec.Body.String())
+			var backends MemberBackends
+			if err := json.Unmarshal(rec.Body.Bytes(), &backends); err != nil {
+				t.Fatal(err)
+			}
+			if want := storageScheme(owner.member.storageURL); backends.ArtifactStore.Backend != want {
+				t.Fatalf("artifact_store.backend = %q, want the Member's %q", backends.ArtifactStore.Backend, want)
+			}
+			if backends.ArtifactStore.Health.State != BackendHealthy {
+				t.Fatalf("artifact_store.health = %+v, want healthy", backends.ArtifactStore.Health)
+			}
+			if rec := serveSystem(owner.router, http.MethodPut, base+"/backends", `{}`); rec.Code != http.StatusNotFound {
+				t.Fatalf("PUT backends = %d, want 404 (no such route): %s", rec.Code, rec.Body.String())
 			}
 
 			created := serveSystem(owner.router, http.MethodPost, base+"/credentials",
@@ -182,7 +188,7 @@ func TestMemberSystemRoutesRequireSystemAdmin(t *testing.T) {
 	provider := &denySystemProvider{testSecurityProvider{identity: &security.Identity{ID: "user-1"}}}
 	p := newTestPiperWithAuth(t, Config{OutputDir: t.TempDir()}, controlplane.AuthConfig{Authenticator: provider, Authorizer: provider})
 	router := p.Handler(nil)
-	for _, path := range []string{"/settings", "/storage/settings", "/credentials"} {
+	for _, path := range []string{"/settings", "/backends", "/credentials"} {
 		if rec := serveSystem(router, http.MethodGet, "/api/system/federation/members/"+project.LocalMemberID+path, ""); rec.Code != http.StatusForbidden {
 			t.Errorf("GET %s as a non-admin = %d, want 403: %s", path, rec.Code, rec.Body.String())
 		}

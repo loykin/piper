@@ -62,10 +62,8 @@ type RunRequest struct {
 	Experiment        string
 }
 
-// SweepRequest starts one run per trial, from exactly one of YAML or
-// TemplateVersionID.
+// SweepRequest starts one run per trial of a template version.
 type SweepRequest struct {
-	YAML              string
 	TemplateVersionID string
 	Experiment        string
 	Trials            []map[string]any
@@ -211,21 +209,22 @@ func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipe
 	return runID, nil
 }
 
-// StartSweep submits multiple runs from one pipeline with different params.
-// When a trial fails to start, the trials already started are canceled
-// through the queue.
-func (m *Manager) StartSweep(ctx context.Context, projectID string, req SweepRequest) (run.SweepResponse, error) {
-	yamlText, err := m.pipelineText(ctx, projectID, req.YAML, req.TemplateVersionID)
+// StartSweep starts one run of the template version per trial and returns
+// their run IDs in trial order. When a trial fails to start, the trials
+// already started are canceled through the queue.
+func (m *Manager) StartSweep(ctx context.Context, projectID string, req SweepRequest) ([]string, error) {
+	t, err := m.templateVersion(ctx, projectID, req.TemplateVersionID)
 	if err != nil {
-		return run.SweepResponse{}, err
+		return nil, err
 	}
+	yamlText := t.YAML
 	pl, err := pipeline.Parse([]byte(yamlText))
 	if err != nil {
-		return run.SweepResponse{}, fmt.Errorf("parse pipeline: %w", err)
+		return nil, fmt.Errorf("parse pipeline: %w", err)
 	}
 	dag, err := pipeline.BuildDAG(pl)
 	if err != nil {
-		return run.SweepResponse{}, fmt.Errorf("build dag: %w", err)
+		return nil, fmt.Errorf("build dag: %w", err)
 	}
 
 	runIDs := make([]string, 0, len(req.Trials))
@@ -245,11 +244,11 @@ func (m *Manager) StartSweep(ctx context.Context, projectID string, req SweepReq
 					slog.Warn("sweep: cancel started trial failed", "run_id", id, "err", cerr)
 				}
 			}
-			return run.SweepResponse{}, fmt.Errorf("trial %d: %w", i, err)
+			return nil, fmt.Errorf("trial %d: %w", i, err)
 		}
 		runIDs = append(runIDs, runID)
 	}
-	return run.SweepResponse{Experiment: req.Experiment, RunIDs: runIDs}, nil
+	return runIDs, nil
 }
 
 // StartRunFromAPI handles creating a run from the HTTP API, including

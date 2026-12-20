@@ -82,7 +82,7 @@ export function LogViewer({ runId, stepId }: LogViewerProps) {
         </label>
       </div>
       {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
-      {stats?.degraded && (
+      {stats?.health.state === 'degraded' && (
         <p className={`${warningNotice} px-3 py-2 text-sm`} role="status">
           Statistics delivery is degraded. {stats.pending_bytes > 0 ? `${stats.pending_bytes} bytes are safely queued on this Member.` : 'The backend is unavailable.'}
         </p>

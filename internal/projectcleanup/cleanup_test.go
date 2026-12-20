@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline/run"
@@ -85,10 +86,12 @@ func (r *fakeNotebookRepo) StartRun(context.Context, string, string) error { ret
 func (r *fakeNotebookRepo) FinishRun(context.Context, string, string, string, string) (bool, error) {
 	return false, nil
 }
-func (r *fakeNotebookRepo) ListHistory(context.Context, string, int, int) ([]*notebook.NotebookHistory, error) {
+func (r *fakeNotebookRepo) ListHistory(context.Context, string, history.Filter) ([]*notebook.NotebookHistory, error) {
 	return nil, nil
 }
-func (r *fakeNotebookRepo) CountHistory(context.Context, string) (int, error) { return 0, nil }
+func (r *fakeNotebookRepo) CountHistory(context.Context, string, history.Filter) (int, error) {
+	return 0, nil
+}
 func (r *fakeNotebookRepo) PurgeHistoryBefore(context.Context, time.Time) (int64, error) {
 	return 0, nil
 }
@@ -241,10 +244,12 @@ func (r *fakeServiceRepo) Delete(_ context.Context, projectID, name string) erro
 	return nil
 }
 func (r *fakeServiceRepo) AppendHistory(context.Context, *serving.Service) error { return nil }
-func (r *fakeServiceRepo) ListHistory(context.Context, string, int, int) ([]*serving.ServiceHistory, error) {
+func (r *fakeServiceRepo) ListHistory(context.Context, string, history.Filter) ([]*serving.ServiceHistory, error) {
 	return nil, nil
 }
-func (r *fakeServiceRepo) CountHistory(context.Context, string) (int, error) { return 0, nil }
+func (r *fakeServiceRepo) CountHistory(context.Context, string, history.Filter) (int, error) {
+	return 0, nil
+}
 func (r *fakeServiceRepo) PurgeHistoryBefore(context.Context, time.Time) (int64, error) {
 	return 0, nil
 }

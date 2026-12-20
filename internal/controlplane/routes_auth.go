@@ -20,6 +20,9 @@ type CapabilitiesResponse struct {
 	UserDirectory           bool   `json:"user_directory"`
 	UserManagement          bool   `json:"user_management"`
 	ProjectMemberManagement bool   `json:"project_member_management"`
+	// AgentTokens reports whether users can create agent tokens for the
+	// MCP endpoint.
+	AgentTokens bool `json:"agent_tokens"`
 	// Federation reports whether the Home serves its federation directory.
 	Federation bool `json:"federation"`
 }
@@ -43,6 +46,7 @@ func (p *App) registerAuthRoutes(r *gin.Engine, userAPI *gin.RouterGroup, federa
 			UserDirectory:           p.cfg.Auth.UserDirectory != nil,
 			UserManagement:          p.cfg.Auth.UserManager != nil,
 			ProjectMemberManagement: p.cfg.Auth.ProjectMemberManager != nil,
+			AgentTokens:             p.cfg.Auth.AgentTokenManager != nil,
 			Federation:              federation,
 		})
 	})
@@ -56,10 +60,13 @@ func (p *App) registerAuthRoutes(r *gin.Engine, userAPI *gin.RouterGroup, federa
 		userHandler.RegisterRoutes(userAPI.Group("/system", security.RequireSystemAdmin(p.cfg.Auth.Authorizer)))
 		userHandler.RegisterBootstrapRoutes(r.Group("/api"))
 	}
+	projectRoutes := func() *gin.RouterGroup {
+		return userAPI.Group("/projects/:project_id", project.Require(p.repos.Directory, p.cfg.Auth.Authorizer, security.ProjectRoleViewer))
+	}
 	if members := p.cfg.Auth.ProjectMemberManager; members != nil {
-		project.NewMemberHandler(members, p.cfg.Auth.UserDirectory).RegisterRoutes(userAPI.Group(
-			"/projects/:project_id",
-			project.Require(p.repos.Directory, p.cfg.Auth.Authorizer, security.ProjectRoleViewer),
-		))
+		project.NewMemberHandler(members, p.cfg.Auth.UserDirectory).RegisterRoutes(projectRoutes())
+	}
+	if tokens := p.cfg.Auth.AgentTokenManager; tokens != nil {
+		authpkg.NewAgentTokenHandler(tokens, p.cfg.Auth.UserDirectory).RegisterRoutes(projectRoutes())
 	}
 }

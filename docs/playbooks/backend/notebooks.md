@@ -152,9 +152,20 @@
   [api-conventions#proxies-to-workloads-and-members](api-conventions.md#proxies-to-workloads-and-members).
   It still gets its own cookies (`_xsrf`, `username-*`) and the `token`
   query parameter the notebook policy injects.
-- Notebook executions (`internal/notebook/execution`, "MCP Executions" in the UI)
-  are created only through MCP
+- Notebook executions (`internal/notebook/execution`, the AI Agents page in
+  the UI) are created only through MCP
   ([ADR 0004](../../decisions/0004-notebook-execution-is-mcp-only.md)). The
   MCP tools `piper_execute_notebook` / `piper_execute_cell` check the member
   role themselves, because the MCP endpoint admits viewers for its read
   tools.
+- The MCP endpoint is mounted on every execution plane's project router
+  (`member_project.go`); there is no switch to turn it off. Don't add one:
+  who may connect is the agent token or session the Home authenticates
+  ([ADR 0011](../../decisions/0011-agent-tokens-authenticate-only-mcp.md)),
+  and what an agent may run is the project's execution policy
+  (`notebook_execution_policy`, default `notebook_execution.mcp_policy`).
+  The Member never authenticates an agent token or checks Origin/Host; the
+  Home does both before relaying. The Member serves it only at
+  `/api/projects/{p}/mcp` (POST JSON-RPC, GET 405, DELETE ends the caller's
+  session); an MCP session is opened only by a successful `initialize` and
+  is bound to the project and the caller's identity.

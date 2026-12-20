@@ -27,14 +27,14 @@ export type SubmitVerb = 'Create' | 'Add' | 'Deploy' | 'Launch' | 'Save' | 'Rota
  * An action that needs confirmation: irreversible, or it interrupts something
  * running. Reversible toggles (enable/disable) run immediately instead.
  */
-export type ConfirmVerb = 'Delete' | 'Remove' | 'Stop' | 'Cancel' | 'Purge'
+export type ConfirmVerb = 'Delete' | 'Remove' | 'Stop' | 'Cancel' | 'Purge' | 'Revoke'
 
 const SUBMIT_FOR: Record<CreateVerb, SubmitVerb> = { New: 'Create', Add: 'Add', Deploy: 'Deploy', Launch: 'Launch' }
 
 const IN_PROGRESS: Record<SubmitVerb | ConfirmVerb, string> = {
   Create: 'Creating', Add: 'Adding', Deploy: 'Deploying', Launch: 'Launching', Save: 'Saving', Rotate: 'Rotating',
   Upload: 'Uploading', Submit: 'Submitting', Test: 'Testing', Start: 'Starting',
-  Delete: 'Deleting', Remove: 'Removing', Stop: 'Stopping', Cancel: 'Cancelling', Purge: 'Purging',
+  Delete: 'Deleting', Remove: 'Removing', Stop: 'Stopping', Cancel: 'Cancelling', Purge: 'Purging', Revoke: 'Revoking',
 }
 
 /**

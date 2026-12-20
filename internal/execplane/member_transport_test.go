@@ -109,16 +109,10 @@ func (h *tunnelHome) homeRouter(t *testing.T, home *App) *gin.Engine {
 // requested owner_member_id is the owner.
 func acceptRequestedOwner(_, requested string) (string, error) { return requested, nil }
 
-// isProxyRoute reports whether a Member router path is one of the browser
-// proxies, which the Home serves under /projects/{p}/… rather than /api.
-func isProxyRoute(path string) bool {
-	return strings.Contains(path, "/proxy/") || strings.Contains(path, "/services/predict/")
-}
-
 // homeVisibleRoutes is every route a client can reach through the Home:
-// the Home's own routes plus the Member project router's routes at the
-// path the Home relays them from (/api/projects/{p}/… for the JSON API,
-// /projects/{p}/… for the browser proxies) and the Member system router's
+// the Home's own routes plus the Member project router's routes, at the
+// path the Home relays unchanged (/api/projects/{p}/… for the JSON API,
+// /projects/{p}/… for the browser proxies), and the Member system router's
 // routes at /api/system/federation/members/{m}/…. Sorted and deduplicated.
 func homeVisibleRoutes(home *App, engine *gin.Engine) []gin.RouteInfo {
 	seen := map[string]bool{}
@@ -136,9 +130,6 @@ func homeVisibleRoutes(home *App, engine *gin.Engine) []gin.RouteInfo {
 		add(route)
 	}
 	for _, route := range home.newMemberProjectRouter().(*gin.Engine).Routes() {
-		if !isProxyRoute(route.Path) {
-			route.Path = "/api" + route.Path
-		}
 		add(route)
 	}
 	for _, route := range home.newMemberSystemRouter().(*gin.Engine).Routes() {
@@ -160,6 +151,7 @@ func builtInAuthFactory(deps controlplane.AuthDependencies) (controlplane.AuthCo
 	users := sqlitestore.NewUserRepo(deps.Executor, store.PrimarySource)
 	members := sqlitestore.NewMemberRepo(deps.Executor, store.PrimarySource)
 	sessions := sqlitestore.NewSessionRepo(deps.Executor, store.PrimarySource)
-	provider := auth.New(auth.Config{SigningKey: []byte("test-signing-key-0123456789abcdef")}, users, members, sessions)
-	return controlplane.AuthConfig{LoginRoutes: auth.NewHandler(provider, provider, false), Authenticator: provider, Authorizer: provider, UserDirectory: provider, UserManager: provider, ProjectMemberManager: provider}, nil
+	agentTokens := sqlitestore.NewAgentTokenRepo(deps.Executor, store.PrimarySource)
+	provider := auth.New(auth.Config{SigningKey: []byte("test-signing-key-0123456789abcdef")}, users, members, sessions, agentTokens)
+	return controlplane.AuthConfig{LoginRoutes: auth.NewHandler(provider, provider, false), Authenticator: provider, AgentAuthenticator: provider, Authorizer: provider, UserDirectory: provider, UserManager: provider, ProjectMemberManager: provider, AgentTokenManager: provider}, nil
 }

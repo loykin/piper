@@ -29,3 +29,22 @@ type SessionRepository interface {
 	DeleteExpired(ctx context.Context) error
 	RecordLoginAttempt(ctx context.Context, attempt *LoginAttempt) error
 }
+
+// AgentTokenRepository persists agent tokens. A row belongs to one
+// membership (project_id, user_id) and is deleted with it.
+type AgentTokenRepository interface {
+	// Create returns security.ErrAgentTokenNameTaken when the holder
+	// already has a token of that name in the project.
+	Create(ctx context.Context, t *AgentToken) error
+	// GetByHash returns (nil, nil) when no token has hash.
+	GetByHash(ctx context.Context, hash string) (*AgentToken, error)
+	// Get returns (nil, nil) when projectID has no token id.
+	Get(ctx context.Context, projectID, id string) (*AgentToken, error)
+	// List returns projectID's tokens, newest first; userID "" means every
+	// holder's.
+	List(ctx context.Context, projectID, userID string) ([]*AgentToken, error)
+	Delete(ctx context.Context, projectID, id string) error
+	// TouchLastUsed sets last_used_at to at when it is unset or older than
+	// staleBefore: one conditional UPDATE.
+	TouchLastUsed(ctx context.Context, id string, at, staleBefore time.Time) error
+}

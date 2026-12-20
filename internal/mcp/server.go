@@ -160,11 +160,8 @@ func (s *Server) handleInitialize(req Request) *Response {
 			return newErrorResponse(req.ID, CodeInvalidParams, "invalid initialize params")
 		}
 	}
-	if params.ProtocolVersion != "" && !IsSupportedProtocolVersion(params.ProtocolVersion) {
-		return newErrorResponse(req.ID, CodeInvalidParams, (&ErrUnsupportedProtocolVersion{Got: params.ProtocolVersion}).Error())
-	}
 	result := InitializeResult{
-		ProtocolVersion: ProtocolVersion20251125,
+		ProtocolVersion: NegotiateProtocolVersion(params.ProtocolVersion),
 		ServerInfo:      s.Info,
 		Instructions:    s.Instructions,
 		Capabilities: ServerCapabilities{

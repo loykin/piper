@@ -59,6 +59,7 @@ frontend/src/
   shared/
     components/            — domain-free UI (StatusBadge, QueryErrorNotice, ConfirmDialog,
                              CreateButton, RowActions, PageState, MutationErrors,
+                             CopyBlock,
                              HistoryTab, HistoryPanel, …)
     hooks/                 — cross-feature hooks (useDeleteTarget, useConfirmAction,
                              useAutoSelectSole, useTextFilter, useIsDarkTheme)

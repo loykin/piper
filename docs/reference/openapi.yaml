@@ -21,7 +21,10 @@ security:
 # The minimum project role of each project route that is not an operation
 # below: browser routes reached outside /api (every method at the path shares
 # one guard) and the MCP endpoint. Same contract as x-piper-role; the UI's
-# generated role table includes them as "ANY <path below the project>".
+# generated role table includes them as "ANY <path below the project>". The
+# MCP endpoint is the only route that accepts an agent token as well as a
+# session (docs/decisions/0011-agent-tokens-authenticate-only-mcp.md); it is
+# Streamable HTTP: POST JSON-RPC, GET 405, DELETE ends the caller's session.
 x-piper-browser-routes:
   - path: /projects/{project_id}/notebooks/{name}/proxy/{path}
     role: member
@@ -1540,6 +1543,64 @@ paths:
       responses:
         "204":
           description: Removed.
+  /api/projects/{project_id}/agent-tokens:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+    get:
+      x-piper-role: viewer
+      description: >-
+        Agent tokens of the project: every token for a project admin, the
+        caller's own for anyone else. Never carries a secret or its hash.
+        Served by the Home when its authentication issues agent tokens
+        (`agent_tokens` in /api/capabilities).
+      responses:
+        "200":
+          description: Agent tokens, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AgentToken" }
+    post:
+      x-piper-role: viewer
+      description: >-
+        Create an agent token held by the caller: a credential an AI agent
+        uses on this project's MCP endpoint (`/api/projects/{project_id}/mcp`)
+        only, as the caller, with at most `role`. The caller must be a member
+        of the project, and `role` may not exceed the caller's membership
+        role. At each use the token's role is min(`role`, the holder's
+        membership role then).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateAgentTokenRequest" }
+      responses:
+        "201":
+          description: Created token and its secret, which no other response carries.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentTokenCreated" }
+        "400": { description: Invalid name, role or expires_in_days. }
+        "403": { description: The caller is not a member of the project, or the role is above the caller's. }
+        "409": { description: The caller already has a token with this name in the project. }
+  /api/projects/{project_id}/agent-tokens/{token_id}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+      - name: token_id
+        in: path
+        required: true
+        schema: { type: string }
+    delete:
+      x-piper-role: viewer
+      description: >-
+        Revoke an agent token: it stops working at once. The holder or a
+        project admin may revoke it; another holder's token answers 404 for
+        anyone else.
+      responses:
+        "204":
+          description: Revoked.
+        "404": { description: No such token visible to the caller. }
   /api/projects/{project_id}/experiments:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -2026,6 +2087,48 @@ components:
         user_id: { type: string }
         username: { type: string }
         role: { $ref: "#/components/schemas/ProjectRole" }
+    AgentToken:
+      type: object
+      description: An agent token, without its secret.
+      properties:
+        id: { type: string }
+        name: { type: string }
+        role: { $ref: "#/components/schemas/ProjectRole" }
+        display_prefix:
+          type: string
+          description: The first characters after `piper_agent_`, for recognizing the token.
+        user_id: { type: string }
+        username: { type: string }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        last_used_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the token last authenticated a request, to the minute. Null when never used.
+        expired: { type: boolean }
+    AgentTokenCreated:
+      type: object
+      description: The response that creates an agent token; the only one that carries its secret.
+      properties:
+        agent_token: { $ref: "#/components/schemas/AgentToken" }
+        secret:
+          type: string
+          description: >-
+            The token (`piper_agent_` + 64 hex characters), shown once. Send it
+            as `Authorization: Bearer <secret>` to the MCP endpoint.
+    CreateAgentTokenRequest:
+      type: object
+      required: [name, role]
+      properties:
+        name:
+          type: string
+          description: Unique among the caller's tokens in the project.
+        role: { $ref: "#/components/schemas/ProjectRole" }
+        expires_in_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+          default: 90
     UserMembership:
       type: object
       description: One project membership of a user.
@@ -2035,7 +2138,7 @@ components:
         role: { $ref: "#/components/schemas/ProjectRole" }
     Project:
       type: object
-      required: [id, name, description, owner_member_id, role, created_at, updated_at]
+      required: [id, name, description, owner_member_id, role, membership_role, created_at, updated_at]
       properties:
         id: { type: string }
         name: { type: string }
@@ -2044,6 +2147,14 @@ components:
         role:
           $ref: "#/components/schemas/ProjectRole"
           description: The caller's role in the project, the one the server enforces. A system admin, and every caller when authentication is off, is admin.
+        membership_role:
+          type: [string, "null"]
+          enum: [viewer, member, admin, null]
+          description: >-
+            The caller's own membership role in the project, null when the
+            caller is not a member (always null when authentication is off).
+            It differs from `role` for a system admin. What the caller holds
+            in their own name, an agent token, is bounded by it.
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     FederationMember:
@@ -2615,6 +2726,9 @@ components:
         user_directory: { type: boolean }
         user_management: { type: boolean }
         project_member_management: { type: boolean }
+        agent_tokens:
+          type: boolean
+          description: Users can create agent tokens for the MCP endpoint (/api/projects/{project_id}/agent-tokens).
         federation:
           type: boolean
           description: The Home serves its federation directory (/api/system/federation/…).

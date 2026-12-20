@@ -13,6 +13,9 @@ type Identity struct {
 	DisplayName string
 	Username    string
 	SystemAdmin bool
+	// ProjectScope, when set, limits the identity to one project and a
+	// role ceiling (an agent token). The Authorizer applies it.
+	ProjectScope *ProjectScope
 }
 
 // ProjectRole is the access level a caller holds within a project.
@@ -64,6 +67,8 @@ type Authorizer interface {
 
 	// ProjectRole resolves the identity's role in projectID.
 	// It returns an error when the identity cannot access the project.
+	// It is the one place an identity's ProjectScope applies: no access
+	// outside the scope's project, and at most its MaxRole inside it.
 	ProjectRole(ctx context.Context, identity *Identity, projectID string) (ProjectRole, error)
 
 	// AuthorizeSystem checks that the identity is a system admin.

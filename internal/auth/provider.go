@@ -1,7 +1,8 @@
 // Package auth provides Piper's built-in authentication capabilities.
 // It implements password login, request authentication, authorization, user
-// management, and project membership using Argon2id password hashing,
-// HMAC-SHA256 signed JWTs, and opaque refresh tokens stored as SHA-256 hashes.
+// management, project membership and agent tokens using Argon2id password
+// hashing, HMAC-SHA256 signed JWTs, and opaque refresh and agent tokens
+// stored as SHA-256 hashes.
 package auth
 
 import (
@@ -43,10 +44,11 @@ func (c *Config) withDefaults() {
 
 // Provider implements Piper's built-in authentication and identity capabilities.
 type Provider struct {
-	cfg      Config
-	users    UserRepository
-	members  security.ProjectMemberRepository
-	sessions SessionRepository
+	cfg         Config
+	users       UserRepository
+	members     security.ProjectMemberRepository
+	sessions    SessionRepository
+	agentTokens AgentTokenRepository
 }
 
 var (
@@ -69,13 +71,13 @@ type LoginProvider interface {
 	AccessTTL() time.Duration
 }
 
-// New creates a Provider. All three repositories are required.
-func New(cfg Config, users UserRepository, members security.ProjectMemberRepository, sessions SessionRepository) *Provider {
+// New creates a Provider. All four repositories are required.
+func New(cfg Config, users UserRepository, members security.ProjectMemberRepository, sessions SessionRepository, agentTokens AgentTokenRepository) *Provider {
 	cfg.withDefaults()
 	if len(cfg.SigningKey) == 0 {
 		panic("auth.Provider: SigningKey must not be empty")
 	}
-	return &Provider{cfg: cfg, users: users, members: members, sessions: sessions}
+	return &Provider{cfg: cfg, users: users, members: members, sessions: sessions, agentTokens: agentTokens}
 }
 
 // ── security.Authenticator / security.Authorizer ──────────────────────────
@@ -102,6 +104,8 @@ func (p *Provider) Authenticate(ctx context.Context, r *http.Request) (*security
 	return userToIdentity(u), nil
 }
 
+// ListProjectRoles returns identity's memberships. A scoped identity (an
+// agent token) sees only its project, at most at its role ceiling.
 func (p *Provider) ListProjectRoles(ctx context.Context, identity *security.Identity) (map[string]security.ProjectRole, error) {
 	if identity == nil {
 		return nil, nil
@@ -112,18 +116,28 @@ func (p *Provider) ListProjectRoles(ctx context.Context, identity *security.Iden
 	}
 	roles := make(map[string]security.ProjectRole, len(memberships))
 	for _, m := range memberships {
+		if scope := identity.ProjectScope; scope != nil && m.ProjectID != scope.ProjectID {
+			continue
+		}
 		role, err := security.ParseProjectRole(m.Role)
 		if err != nil {
 			return nil, fmt.Errorf("project %q membership: %w", m.ProjectID, err)
 		}
-		roles[m.ProjectID] = role
+		roles[m.ProjectID] = scopedRole(identity, role)
 	}
 	return roles, nil
 }
 
+// ProjectRole resolves identity's role in projectID: admin for a system
+// admin, else the membership's role. A scoped identity (an agent token) has
+// no access outside its project, and its role is min(membership, ceiling),
+// read at each call so a demotion or removal applies at once.
 func (p *Provider) ProjectRole(ctx context.Context, identity *security.Identity, projectID string) (security.ProjectRole, error) {
 	if identity == nil {
 		return 0, errors.New("authentication required")
+	}
+	if scope := identity.ProjectScope; scope != nil && scope.ProjectID != projectID {
+		return 0, fmt.Errorf("no access to project %q", projectID)
 	}
 	if identity.SystemAdmin {
 		return security.ProjectRoleAdmin, nil
@@ -132,7 +146,19 @@ func (p *Provider) ProjectRole(ctx context.Context, identity *security.Identity,
 	if err != nil || m == nil {
 		return 0, fmt.Errorf("no access to project %q", projectID)
 	}
-	return security.ParseProjectRole(m.Role)
+	role, err := security.ParseProjectRole(m.Role)
+	if err != nil {
+		return 0, err
+	}
+	return scopedRole(identity, role), nil
+}
+
+// scopedRole caps role at identity's scope ceiling, if any.
+func scopedRole(identity *security.Identity, role security.ProjectRole) security.ProjectRole {
+	if scope := identity.ProjectScope; scope != nil && scope.MaxRole < role {
+		return scope.MaxRole
+	}
+	return role
 }
 
 func (p *Provider) AuthorizeSystem(_ context.Context, identity *security.Identity) error {

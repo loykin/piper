@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/loykin/piper/internal/alerting"
+	"github.com/loykin/piper/internal/auth"
 	"github.com/loykin/piper/internal/credential"
 	"github.com/loykin/piper/internal/integration/mlflow"
 	"github.com/loykin/piper/internal/notebook"
@@ -22,6 +23,7 @@ import (
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/schedule"
+	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/template"
 	"github.com/loykin/piper/internal/upload"
@@ -43,6 +45,7 @@ var boundaryRequests = map[string]struct{ query, body string }{
 	"POST /api/projects/:project_id/runs/:id/artifacts/:step/:artifact/view": {body: `{"type":"html"}`},
 	"POST /api/projects/:project_id/credentials/:name/rotate":                {body: `{"data":{"token":"x"}}`},
 	"PATCH /api/projects/:project_id/schedules/:id":                          {body: `{"enabled":true}`},
+	"PATCH /api/projects/:project_id/members/:user_id":                       {body: `{"role":"viewer"}`},
 }
 
 // seedBoundaryProject creates one of each project-owned resource in
@@ -172,10 +175,10 @@ func boundaryPath(path, projectID string, ids map[string]string) (string, string
 // requests it under project B through the Home. Each must answer 404: a
 // resource of another project reads as missing
 // (docs/design/project-isolation.md §3). The test runs with a project
-// admin, so the role layer never answers first. A route whose parameter has
-// no seed fails the test, so a new route is covered as soon as it is
-// registered.
-func assertProjectBoundary(t *testing.T, routes []gin.RouteInfo, engine *gin.Engine, ids map[string]string) {
+// admin (bearer, a system admin's session; "" in trusted mode), so the role
+// layer never answers first. A route whose parameter has no seed fails the
+// test, so a new route is covered as soon as it is registered.
+func assertProjectBoundary(t *testing.T, routes []gin.RouteInfo, engine *gin.Engine, ids map[string]string, bearer string) {
 	t.Helper()
 	checked := 0
 	for _, route := range routes {
@@ -196,6 +199,9 @@ func assertProjectBoundary(t *testing.T, routes []gin.RouteInfo, engine *gin.Eng
 		}
 		req := httptest.NewRequest(route.Method, path+input.query, strings.NewReader(input.body))
 		req.Header.Set("Content-Type", "application/json")
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
 		rec := httptest.NewRecorder()
 		engine.ServeHTTP(rec, req)
 		checked++
@@ -211,18 +217,48 @@ func assertProjectBoundary(t *testing.T, routes []gin.RouteInfo, engine *gin.Eng
 // TestProjectBoundaryContract walks the boundary through the Home over
 // both Member transports: the in-process one to the Local Member and the
 // real gRPC tunnel to a remote Member. The owner answers 404 for project
-// A's ids under project B, and the Home relays that answer unchanged.
+// A's ids under project B, and the Home relays that answer unchanged. The
+// in-process walk runs with built-in auth, so it also reaches the Home's
+// own project routes (members, agent tokens).
 func TestProjectBoundaryContract(t *testing.T) {
 	t.Run("in-process Local Member", func(t *testing.T) {
-		p := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
+		ctx := context.Background()
+		var provider *auth.Provider
+		factory := func(deps controlplane.AuthDependencies) (controlplane.AuthConfig, error) {
+			cfg, err := builtInAuthFactory(deps)
+			provider, _ = cfg.Authorizer.(*auth.Provider)
+			return cfg, err
+		}
+		p := newTestPiperWithAuth(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}}, controlplane.AuthConfig{Factory: factory})
 		for _, id := range []string{boundaryProjectA, boundaryProjectB} {
-			if err := p.seedProject(context.Background(), id); err != nil {
+			if err := p.seedProject(ctx, id); err != nil {
 				t.Fatal(err)
 			}
 		}
 		ids := seedBoundaryProject(t, p, boundaryProjectA)
+		// The Home's own: a member of project A and that member's agent token.
+		holder, err := provider.CreateUser(ctx, security.CreateUserInput{Username: "holder", Password: "password-holder"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := provider.AddMember(ctx, &security.ProjectMember{ProjectID: boundaryProjectA, UserID: holder.ID, Role: "member"}); err != nil {
+			t.Fatal(err)
+		}
+		token, _, err := provider.CreateAgentToken(ctx, &security.Identity{ID: holder.ID}, boundaryProjectA, security.CreateAgentTokenInput{Name: "agent", Role: security.ProjectRoleViewer, ExpiresInDays: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids["members/:user_id"] = holder.ID
+		ids["agent-tokens/:token_id"] = token.ID
+		if _, err := provider.CreateUser(ctx, security.CreateUserInput{Username: "root", Password: "password-root", SystemAdmin: true}); err != nil {
+			t.Fatal(err)
+		}
+		login, err := provider.Login(ctx, "root", "password-root")
+		if err != nil {
+			t.Fatal(err)
+		}
 		engine := homeOf(p).router(nil, controlplane.Routing{HomeID: "home-test"}).(*gin.Engine)
-		assertProjectBoundary(t, homeVisibleRoutes(p, engine), engine, ids)
+		assertProjectBoundary(t, homeVisibleRoutes(p, engine), engine, ids, login.AccessToken)
 	})
 	t.Run("remote Member over the tunnel", func(t *testing.T) {
 		const memberID = "member-1"
@@ -240,6 +276,6 @@ func TestProjectBoundaryContract(t *testing.T) {
 		tunnel := startTunnelHome(t, map[string]string{memberID: "secret"})
 		tunnel.enroll(t, member, memberID, "secret")
 		engine := tunnel.homeRouter(t, home)
-		assertProjectBoundary(t, homeVisibleRoutes(home, engine), engine, ids)
+		assertProjectBoundary(t, homeVisibleRoutes(home, engine), engine, ids, "")
 	})
 }

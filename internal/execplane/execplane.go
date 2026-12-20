@@ -90,7 +90,7 @@ type App struct {
 	serving            servingBundle
 	notebookManager    *notebook.Manager
 	notebookExecutions *execution.Service       // docs/design/jupyter-mcp-execution.md Phase 1: Kernel session / NotebookExecution domain service
-	notebookMCP        *notebookmcp.Handler     // docs/design/jupyter-mcp-execution.md Phase 2: read-only MCP endpoint over notebookExecutions; nil unless cfg.MCP.Enabled and notebookExecutions is available
+	notebookMCP        *notebookmcp.Handler     // docs/design/jupyter-mcp-execution.md Phase 2: the MCP endpoint over notebookExecutions
 	viewers            *viewer.Manager          // the one viewer manager: HTTP handlers, TTL cleanup and project delete share it
 	nbWorkspace        notebook.WorkspaceReader // reads a notebook volume's live workspace files, for pipeline template snapshotting
 	store              storage.Store
@@ -312,15 +312,12 @@ func New(cfg Config) (*App, error) {
 		Limits:        executionLimits,
 		PolicyDefault: cfg.NotebookExecution.MCPPolicy,
 	})
-	// docs/design/jupyter-mcp-execution.md Phase 2. Guarded by
-	// cfg.MCP.Enabled (an operator must opt in explicitly, default off —
-	// same convention as Integrations.Mlflow.Enabled).
-	if cfg.MCP.Enabled {
-		p.notebookMCP = notebookmcp.NewHandler(notebookmcp.Deps{
-			Notebooks:  repos.Notebook,
-			Executions: p.notebookExecutions,
-		}, notebookmcp.Config{SessionTTL: cfg.MCP.SessionTTL})
-	}
+	// docs/design/jupyter-mcp-execution.md Phase 2: every execution plane
+	// serves MCP (docs/design/mcp-access-tokens.md).
+	p.notebookMCP = notebookmcp.NewHandler(notebookmcp.Deps{
+		Notebooks:  repos.Notebook,
+		Executions: p.notebookExecutions,
+	}, notebookmcp.Config{SessionTTL: cfg.MCP.SessionTTL})
 	p.alertEngine = ialerting.NewEngine(repos.AlertRule, credentialStore, notifiers)
 	p.alerts = alerting.NewService(repos.AlertRule, credentialStore, p.alertEngine.Refresh)
 	if err := p.alertEngine.Refresh(context.Background()); err != nil {

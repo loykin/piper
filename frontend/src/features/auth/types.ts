@@ -13,6 +13,8 @@ export interface AuthCapabilities {
   user_directory: boolean
   user_management: boolean
   project_member_management: boolean
+  /** Users can create agent tokens for the MCP endpoint. */
+  agent_tokens: boolean
   /** The Home serves its federation directory (/api/system/federation/…). */
   federation: boolean
 }

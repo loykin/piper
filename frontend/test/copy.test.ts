@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { titleCase } from '../src/lib/copy.ts'
+import { actionLabel, titleCase } from '../src/lib/copy.ts'
 
 // Literal UI labels and titles in src/ must be Title Case (see
 // src/lib/copy.ts). Lives outside src/ because it reads source files (Node). Sentences — anything ending in punctuation — are exempt.
@@ -43,5 +43,10 @@ describe('UI copy', () => {
     expect(titleCase('deploy to schedule')).toBe('Deploy to Schedule')
     expect(titleCase('Approved by')).toBe('Approved by')
     expect(titleCase('Notebook YAML')).toBe('Notebook YAML')
+  })
+
+  it('labels confirmed actions with their verb', () => {
+    expect(actionLabel('Revoke', 'agent token', false)).toBe('Revoke Agent Token')
+    expect(actionLabel('Revoke', 'agent token', true)).toBe('Revoking…')
   })
 })

@@ -44,6 +44,25 @@ CREATE TABLE auth_sessions (
 );
 CREATE INDEX idx_auth_sessions_user ON auth_sessions(user_id);
 
+-- An agent token belongs to one membership and goes with it
+-- (docs/design/mcp-access-tokens.md). The secret is stored only as its
+-- SHA-256 hash; role is a ceiling applied at each use.
+CREATE TABLE agent_tokens (
+    id             TEXT PRIMARY KEY,
+    project_id     TEXT NOT NULL,
+    user_id        TEXT NOT NULL,
+    name           TEXT NOT NULL,
+    role           TEXT NOT NULL CHECK (role IN ('viewer', 'member', 'admin')),
+    token_hash     TEXT UNIQUE NOT NULL,
+    display_prefix TEXT NOT NULL,
+    created_at     TIMESTAMP NOT NULL,
+    expires_at     TIMESTAMP NOT NULL,
+    last_used_at   TIMESTAMP,
+    UNIQUE (project_id, user_id, name),
+    FOREIGN KEY (project_id, user_id)
+        REFERENCES project_members(project_id, user_id) ON DELETE CASCADE
+);
+
 CREATE TABLE login_history (
     id             TEXT PRIMARY KEY,
     user_id        TEXT NOT NULL DEFAULT '',

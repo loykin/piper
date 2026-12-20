@@ -150,8 +150,8 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 		}},
 		Outbound: root.Outbound,
 		MCP: piper.MCPConfig{
-			Enabled: root.MCP.Enabled, AllowedOrigins: root.MCP.AllowedOrigins,
-			AllowedHosts: root.MCP.AllowedHosts, SessionTTL: root.MCP.SessionTTL,
+			AllowedOrigins: root.MCP.AllowedOrigins, AllowedHosts: root.MCP.AllowedHosts,
+			SessionTTL: root.MCP.SessionTTL,
 		},
 		Runtime: runtimeCfg,
 	}
@@ -177,17 +177,20 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 			var users auth.UserRepository
 			var members security.ProjectMemberRepository
 			var sessions auth.SessionRepository
+			var agentTokens auth.AgentTokenRepository
 			if deps.Driver == "postgres" {
 				users = postgres.NewUserRepo(deps.Executor, store.PrimarySource)
 				members = postgres.NewMemberRepo(deps.Executor, store.PrimarySource)
 				sessions = postgres.NewSessionRepo(deps.Executor, store.PrimarySource)
+				agentTokens = postgres.NewAgentTokenRepo(deps.Executor, store.PrimarySource)
 			} else {
 				users = sqlitestore.NewUserRepo(deps.Executor, store.PrimarySource)
 				members = sqlitestore.NewMemberRepo(deps.Executor, store.PrimarySource)
 				sessions = sqlitestore.NewSessionRepo(deps.Executor, store.PrimarySource)
+				agentTokens = sqlitestore.NewAgentTokenRepo(deps.Executor, store.PrimarySource)
 			}
-			provider := auth.New(auth.Config{SigningKey: []byte(signingKey)}, users, members, sessions)
-			return piper.AuthConfig{LoginRoutes: auth.NewHandler(provider, provider, deps.SecureCookies), Authenticator: provider, Authorizer: provider, UserDirectory: provider, UserManager: provider, ProjectMemberManager: provider}, nil
+			provider := auth.New(auth.Config{SigningKey: []byte(signingKey)}, users, members, sessions, agentTokens)
+			return piper.AuthConfig{LoginRoutes: auth.NewHandler(provider, provider, deps.SecureCookies), Authenticator: provider, AgentAuthenticator: provider, Authorizer: provider, UserDirectory: provider, UserManager: provider, ProjectMemberManager: provider, AgentTokenManager: provider}, nil
 		}}
 	}
 	return piper.New(cfg)

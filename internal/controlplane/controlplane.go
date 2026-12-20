@@ -56,10 +56,11 @@ type Config struct {
 	TLS          httpx.TLSConfig
 	// MCPAllowedOrigins and MCPAllowedHosts are the MCP endpoint's
 	// DNS-rebinding defense (mcp.allowed_origins, mcp.allowed_hosts). The
-	// Home checks them at its edge on every relayed …/mcp request, against
-	// the request the client sent (docs/design/control-execution-split.md
-	// §7). A request with no Origin header always passes; one that carries
-	// an Origin must match exactly. Empty AllowedHosts accepts any Host.
+	// Home checks them on its MCP route, against the request the client
+	// sent (docs/design/control-execution-split.md §7). A request with no
+	// Origin header always passes; one that carries an Origin must match
+	// exactly, so empty AllowedOrigins admits no browser origin. Empty
+	// AllowedHosts accepts any Host.
 	MCPAllowedOrigins []string
 	MCPAllowedHosts   []string
 }
@@ -85,6 +86,11 @@ type AuthConfig struct {
 	UserDirectory        security.UserDirectory
 	UserManager          security.UserManager
 	ProjectMemberManager security.ProjectMemberManager
+	// AgentAuthenticator authenticates agent tokens, on the MCP route only;
+	// AgentTokenManager serves the agent token API. Both are optional, and
+	// the manager needs the authenticator.
+	AgentAuthenticator security.AgentAuthenticator
+	AgentTokenManager  security.AgentTokenManager
 
 	// Factory creates capabilities after the control plane has opened its
 	// database (AuthDependencies).
@@ -109,7 +115,9 @@ func (c Config) Validate() error {
 		c.Auth.Authorizer != nil ||
 		c.Auth.UserDirectory != nil ||
 		c.Auth.UserManager != nil ||
-		c.Auth.ProjectMemberManager != nil
+		c.Auth.ProjectMemberManager != nil ||
+		c.Auth.AgentAuthenticator != nil ||
+		c.Auth.AgentTokenManager != nil
 	if c.Auth.Factory != nil && hasCapabilities {
 		return fmt.Errorf("auth capabilities and factory are mutually exclusive")
 	}
@@ -126,6 +134,9 @@ func (c Config) Validate() error {
 	}
 	if c.Auth.UserManager != nil && c.Auth.UserDirectory == nil {
 		return fmt.Errorf("auth user directory is required when user manager is configured")
+	}
+	if c.Auth.AgentTokenManager != nil && c.Auth.AgentAuthenticator == nil {
+		return fmt.Errorf("auth agent authenticator is required when agent token manager is configured")
 	}
 	switch c.DB.Driver {
 	case "", "sqlite":

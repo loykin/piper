@@ -86,7 +86,10 @@ same tab never sees the previous user's projects.
 
 The caller's role there is `useProjectRole()` (the `role` field the server
 puts on each listed project); ask `useCan()` rather than comparing it
-([resource-pages](resource-pages.md#role-aware-actions)). If the list fails
+([resource-pages](resource-pages.md#role-aware-actions)). What the caller
+holds in their own name (an agent token) follows `useMembershipRole()`
+instead (the `membership_role` field, `null` when not a member): a system
+admin acts as admin without being a member. If the list fails
 to load, `useProjectContext().error` is set (with `retry`) and the layouts
 show the error, not "no access".
 

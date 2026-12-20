@@ -1,7 +1,8 @@
 //go:build golden_e2e
 
 // Golden-path e2e: the flow a user actually takes — launch a notebook, write
-// ML code in it, turn it into a pipeline template, run it — on each runtime,
+// ML code in it, turn it into a pipeline template, run it, let an AI agent
+// run a cell in the notebook over MCP — on each runtime,
 // against a server configured the way it ships (built-in auth, built-in
 // artifact store, workload_key, non-root jupyter image). The pipeline YAML
 // is testdata/golden/notebook-template.<runtime>.yaml, which
@@ -211,6 +212,10 @@ func runGoldenPath(t *testing.T, env goldenEnv) goldenFlow {
 	if executed := goldenExecutedNotebook(t, c, runID); !strings.Contains(executed, "golden n_estimators 120 int") {
 		t.Fatalf("executed notebook does not show an int parameter:\n%s", executed)
 	}
+
+	// 6. An AI agent works in the running notebook over MCP with an agent
+	// token (golden_mcp_e2e_test.go).
+	goldenAgentOverMCP(t, env.base, c)
 	return goldenFlow{c: c, templateID: tpl.ID, runID: runID, volumeID: nb.VolumeID}
 }
 

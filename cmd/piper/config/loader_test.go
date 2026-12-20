@@ -36,7 +36,6 @@ outbound:
   trusted_hosts: [mlflow.example.com]
   trusted_cidrs: [10.0.0.0/8]
 mcp:
-  enabled: true
   allowed_origins: [https://app.example.com]
   session_ttl: 45m
 `))
@@ -53,7 +52,7 @@ mcp:
 	if !cfg.Outbound.AllowHTTP || len(cfg.Outbound.TrustedHosts) != 1 || len(cfg.Outbound.TrustedCIDRs) != 1 {
 		t.Fatalf("unexpected outbound config: %#v", cfg.Outbound)
 	}
-	if !cfg.MCP.Enabled || cfg.MCP.SessionTTL != 45*time.Minute || len(cfg.MCP.AllowedOrigins) != 1 {
+	if cfg.MCP.SessionTTL != 45*time.Minute || len(cfg.MCP.AllowedOrigins) != 1 {
 		t.Fatalf("unexpected MCP config: %#v", cfg.MCP)
 	}
 }
@@ -166,6 +165,17 @@ func TestLoaderUnknownKeyIncludesFullPath(t *testing.T) {
 	_, err := l.Load()
 	if err == nil || !strings.Contains(err.Error(), "runtime.baremetal.bogus_field") {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// Every execution plane serves MCP; there is no switch to turn it on
+// (docs/design/mcp-access-tokens.md).
+func TestLoaderRejectsMCPEnabled(t *testing.T) {
+	l := NewLoader()
+	l.SetConfigFile(writeConfig(t, "version: 4\nmcp:\n  enabled: true\n"))
+	_, err := l.Load()
+	if err == nil || !strings.Contains(err.Error(), "unknown key mcp.enabled") {
+		t.Fatalf("expected unknown key mcp.enabled, got: %v", err)
 	}
 }
 

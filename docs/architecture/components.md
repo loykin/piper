@@ -49,10 +49,15 @@ bundling root ([ADR 0010](../decisions/0010-separate-control-and-execution-plane
   UI, `/health` and `/metrics` (process registry). Its router registers only
   control-plane routes and the Member-scoped system relay
   (`/api/system/federation/members/{m}/…`, system admins only, relayed to
-  Member `m`'s `/system/…` router with a system delegation); every other
+  Member `m`'s `/system/…` router with a system delegation). The MCP
+  endpoint has its own route, `ANY /api/projects/{p}/mcp`, its only public
+  path: it checks the MCP Origin/Host policy and answers CORS for an allowed
+  origin (`checkMCPEdge`, before any credential is read), authenticates an
+  agent token or the session credential (`authenticateMCP`), authorizes the
+  project and then runs the same relay step. Every other
   `/api/projects/{p}/…` and `/projects/{p}/…` path, the project event
-  stream and `/mcp` included, is relayed to the owning Member by the
-  NoRoute handler ([federation](#federation)).
+  stream included, is relayed to the owning Member by the NoRoute handler,
+  which reads only the session credential ([federation](#federation)).
   The workload listener (`runtime.workload_addr`, `execplane.App.WorkloadHandler`,
   served by `ServeWorkload`): only `/store` ([contract-store](#contract-store);
   docker and k8s), `/metrics` (with the run/queue collector) and `/health`.
@@ -69,20 +74,41 @@ bundling root ([ADR 0010](../decisions/0010-separate-control-and-execution-plane
 
 ### projects-auth
 Projects, members, users, sessions and credentials.
-- **Does**: project CRUD and membership roles; login and sessions;
-  encrypted per-project and system credentials resolved into step env.
+- **Does**: project CRUD and membership roles; login and sessions; agent
+  tokens; encrypted per-project and system credentials resolved into step
+  env.
 - **Owns**: on the control plane, `project_directory` (name, description,
   `owner_member_id`), `project_members` (FK to `project_directory`),
-  `users`, `auth_sessions`, `login_history`; on the execution plane,
+  `users`, `auth_sessions`, `login_history`, `agent_tokens` (FK
+  `(project_id, user_id)` to `project_members`, cascade; stored as a
+  SHA-256 hash; the built-in provider is the only writer); on the execution plane,
   `credentials`, `credential_values`. The execution `projects` row (`id`,
   `created_at`) belongs to the owning Member ([federation](#federation)).
 - **Interfaces**: `project.Require(…, role)` middleware; `security.Identity`
   in the request context; `credential.Store.ResolvePipelineEnv`.
+  An agent token (`piper_agent_…`) is a long-lived credential a member
+  creates for themselves in one project, with a role at most their own and
+  an expiry of 1–365 days. `security.AgentAuthenticator` turns it into an
+  identity of its holder (never a system admin) with
+  `Identity.ProjectScope` (project and role ceiling); the Authorizer
+  (`auth.Provider.ProjectRole`) is the only place the scope applies:
+  another project → 403, otherwise min(current membership, ceiling).
+  `security.AgentTokenManager` serves `…/agent-tokens`
+  ([contract-rest](#contract-rest)); a token name is unique per holder and
+  project (the repository maps the unique-key violation to
+  `security.ErrAgentTokenNameTaken`, 409), at most 128 characters, with no
+  control or text-direction characters. Removing a membership deletes its
+  tokens (cascade), so the next call with one answers 401. Agent tokens authenticate only the MCP
+  route ([api](#api),
+  [ADR 0011](../decisions/0011-agent-tokens-authenticate-only-mcp.md)).
   `security.ProjectRole` owns the role names (`String`,
   `ParseProjectRole`); `security.RequireSystemAdmin` is the one
   system-admin guard. `GET /api/projects` (directory order, filtered to the
   caller's memberships unless system admin) and `GET /api/projects/{p}`
-  carry the caller's `role`. Each project operation's minimum role is
+  carry the caller's `role` (the one the server enforces) and
+  `membership_role` (their own membership, null when not a member; it
+  differs from `role` for a system admin and bounds what they hold in their
+  own name, an agent token). Each project operation's minimum role is
   declared in the REST contract (`x-piper-role`,
   [api-conventions](../playbooks/backend/api-conventions.md#project-roles)).
   `project.Require` reads the directory. Project create calls a
@@ -171,7 +197,7 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
 - **ADRs**: [0003](../decisions/0003-executor-knows-no-tools.md).
 
 ### notebooks
-Notebook servers, volumes, history, proxy and MCP executions.
+Notebook servers, volumes, history, proxy and agent (MCP) executions.
 - **Does**: `notebook.Manager` starts/stops/deletes servers on the runtime;
   `StatusSink` applies driver reports; `execution` runs kernels and cells.
   Stop calls the driver first and then `MarkStopping`; a `failed` notebook
@@ -180,7 +206,11 @@ Notebook servers, volumes, history, proxy and MCP executions.
   `notebook_executions`, `kernel_sessions`, `notebook_execution_policy`;
   StatefulSets / containers / processes it starts.
 - **Interfaces**: `notebook.Driver` (`ValidateSpec` is the runtime's only
-  gate, `ValidateNewVolume` on the create-volume path); MCP tools ([contract-mcp](#contract-mcp));
+  gate, `ValidateNewVolume` on the create-volume path); MCP tools
+  ([contract-mcp](#contract-mcp)), mounted on every execution plane's
+  project router with no switch to turn them off; who may run code is the
+  project's execution policy (`notebook_execution_policy`, shown with the
+  executions on the UI's AI Agents page);
   volume workspace reads used by [templates](#pipelines-templates).
 - **Code**: `internal/notebook`, `internal/notebook/dispatch/localdriver{,/k8s}`,
   `internal/notebook/notebookdriver/*`, `internal/notebook/execution`, `internal/mcp`;
@@ -330,8 +360,10 @@ driving its own single runtime
   transport (`membertunnel.InProcess`) for the Local Member, the gRPC
   tunnel for a remote Member — signing a delegation for each call; local
   and remote differ only in transport and signing key (a per-process random
-  key, or the key the tunnel connection derived at enrollment). Checks the MCP Origin/Host policy at its
-  edge before relaying `…/mcp`. Accepts Member enrollment over the tunnel
+  key, or the key the tunnel connection derived at enrollment). Serves the
+  MCP route itself (the MCP Origin/Host policy and CORS at its edge, agent
+  token or session, project authorization) and then relays `…/mcp` like any
+  project request; the Member never sees an agent token. Accepts Member enrollment over the tunnel
   (TLS by default, with `server.tls` or a self-signed certificate it
   generates in `server.data_dir`; plaintext only with
   `home.allow_insecure_tunnel`) by a mutual, channel-bound proof of the
@@ -437,7 +469,9 @@ React app embedded in the binary.
   in the caller's list and for a create/edit route whose
   `staticData.requires` the role does not allow; `SystemLayout` shows one
   to a non-system-admin on a system route; a page whose sidebar item needs
-  a server capability the server lacks shows one too. The project list and
+  a server capability the server lacks shows one too, as does a page an
+  item gates on its own (`gated`: the agent token pages need
+  `agent_tokens`, which trusted mode lacks). The project list and
   the identity are cached and refetched by one rule (`staleAccess.ts`): a
   403 refetches both, a 404 under `/api/projects/` the list. A different
   signed-in user starts with an empty query cache and a fresh project
@@ -446,7 +480,12 @@ React app embedded in the binary.
   outside a project and sit only in the System group; a Member-scoped page
   (Backends: a Member's artifact store, its storage credentials and
   statistics backends) picks the Member with `?member=`. The project's files
-  (Uploads, Volumes) are project pages in the Data group.
+  (Uploads, Volumes) are project pages in the Data group. AI Agents
+  (Development) holds the agents' notebook executions and, on its Access
+  tab, the project's MCP endpoint, client setup and agent tokens; a token's
+  secret is shown once, on the create page, and kept nowhere. Creating a
+  token follows the caller's `membership_role`, not `role`: a system admin
+  who is not a member is told to add themselves.
 - **Code**: `frontend/`, `internal/ui`.
 - **Leaves**: [frontend README](../playbooks/frontend/README.md),
   [data-and-api](../playbooks/frontend/data-and-api.md),
@@ -485,13 +524,13 @@ there.
 | <a id="contract-manifest"></a>contract-manifest | Pipeline / Notebook / ModelService YAML | user, UI, templates → `internal/manifest`, domain parsers | [manifests](../playbooks/backend/manifests.md); stored specs carry no compatibility: [ADR 0008](../decisions/0008-no-pre-release-compatibility.md) |
 | <a id="contract-step"></a>contract-step | Task file (incl. `access`: store URL + token) + step env; argv carries only file paths and the input/output roots | dispatch backends (composed step planner: `access.DirectSteps` / `StoreSteps`) → agent / user command | [pipelines#step-contract](../playbooks/backend/pipelines.md#step-contract); [ADR 0003](../decisions/0003-executor-knows-no-tools.md) |
 | <a id="contract-store"></a>contract-store | `PUT`/`GET /store/*key`, `GET /store/?list=1&prefix=…` + project token (`ppt1.<p>.<mac>`); key or prefix must be under `projects/<p>/` (else 403), no token 401, no `DELETE` | docker/k8s workloads (steps; the k8s serving `artifact-download` init container) → `internal/access` on the installation that runs them, served only on its workload listener (`runtime.workload_addr`; the Home process's own or a Member's), never on `server.http_addr` | [storage#configuration-and-reachability](../playbooks/backend/storage.md#configuration-and-reachability); [ADR 0005](../decisions/0005-storage-configured-in-one-place.md), [ADR 0007](../decisions/0007-projects-isolate-workload-data.md) |
-| <a id="contract-rest"></a>contract-rest | REST API | `internal/controlplane` (Home routes and relays), `internal/execplane` (Member routers) + domain handlers → UI, CLI, clients. `GET /api/system/federation/members` joins the directory with each Member's connection state from the Home's routing (`membertunnel.Remotes`); the UI disables a Member that is not `connected` | [openapi.yaml](../reference/openapi.yaml), [api-conventions](../playbooks/backend/api-conventions.md) |
+| <a id="contract-rest"></a>contract-rest | REST API | `internal/controlplane` (Home routes and relays), `internal/execplane` (Member routers) + domain handlers → UI, CLI, clients. `GET /api/system/federation/members` joins the directory with each Member's connection state from the Home's routing (`membertunnel.Remotes`); the UI disables a Member that is not `connected`. The Home serves `GET`/`POST /api/projects/{p}/agent-tokens` and `DELETE …/agent-tokens/{id}` when the auth composition issues agent tokens (`GET /api/capabilities` `agent_tokens`); only the create's `201 AgentTokenCreated` carries the secret | [openapi.yaml](../reference/openapi.yaml), [api-conventions](../playbooks/backend/api-conventions.md) |
 | <a id="contract-db"></a>contract-db | DB schema and migrations | [store](#store) → every repository caller | `internal/store/migrations/{control,execution}/{sqlite,postgres}`, one baseline per set with its own goose version table; no cross-plane FK; FK rules in [deletion](../playbooks/backend/deletion.md); no data migration before release: [ADR 0008](../decisions/0008-no-pre-release-compatibility.md) |
 | <a id="contract-runtime-driver"></a>contract-runtime-driver | Pipeline / notebook / serving driver interfaces and result reporting | managers, queue → k8s / docker / baremetal drivers, picked once in `internal/execplane/runtime_composition.go` | [runtime-drivers](../playbooks/backend/runtime-drivers.md); [ADR 0001](../decisions/0001-one-runtime-per-installation.md); [execution model](execution-model.md) |
-| <a id="contract-mcp"></a>contract-mcp | MCP tools and resources for notebook execution | MCP clients → `internal/notebook/execution/mcp` | [ADR 0004](../decisions/0004-notebook-execution-is-mcp-only.md), [notebooks#access](../playbooks/backend/notebooks.md#access) |
-| <a id="contract-events"></a>contract-events | In-process event bus of one execution plane | queue, managers, `internal/execplane` → alerting, and the project event stream `GET /projects/{p}/events` on the Member router (SSE, that project's events only; the Home relays `GET /api/projects/{p}/events` to the owner over the HTTP stream). Infra events have no HTTP consumer | `internal/event` (no playbook yet) |
+| <a id="contract-mcp"></a>contract-mcp | MCP tools and resources for notebook execution over Streamable HTTP at `/api/projects/{p}/mcp` only: POST carries JSON-RPC, GET answers 405 (`Allow: POST`, no standalone SSE stream), DELETE ends the caller's own session (204; any other session id 404); only a successful `initialize` opens a session. Auth: an agent token or the session credential as the bearer, checked on the Home after its Origin/Host edge check; a browser on an `mcp.allowed_origins` origin gets its preflight answered and `Access-Control-Allow-Origin` (no credentials mode). `initialize` negotiates: a supported requested version is answered as is, any other with the newest; supported `2025-11-25` and `2025-06-18`, and every later request carries `MCP-Protocol-Version` from that set | MCP clients → the Home's MCP route → `internal/notebook/execution/mcp` (protocol in `internal/mcp`) | [ADR 0004](../decisions/0004-notebook-execution-is-mcp-only.md), [notebooks#access](../playbooks/backend/notebooks.md#access) |
+| <a id="contract-events"></a>contract-events | In-process event bus of one execution plane | queue, managers, `internal/execplane` → alerting, and the project event stream `GET /api/projects/{p}/events` on the Member router (SSE, that project's events only; the Home relays it to the owner over the HTTP stream). Infra events have no HTTP consumer | `internal/event` (no playbook yet) |
 | <a id="contract-member-rpc"></a>contract-member-rpc | Project lifecycle calls (`memberclient.Client`): `CreateProject` (idempotent: the owner creates its own `projects` row before the Home writes the directory entry; an unreachable Member fails it and the Home answers 503), `DeleteProject` (the whole project delete on the owning Member, including its own `projects` row; an unreachable Member fails it and the Home answers 503), and the per-call delegation signature (`SignDelegation` / `VerifyDelegation`: keyed with the transport's delegation key, bound to a random nonce that the Member endpoint accepts once within the 60 s lifetime). No other typed call exists: every other project request, the run domain included, is HTTP over [contract-member-project-relay](#contract-member-project-relay). Calls are not retried | Home: the project `BeforeCreate` / `BeforeDelete` hooks (`internal/controlplane/router.go`) through `memberclient.RoutingClient` and a Member transport (`membertunnel.InProcess` for the Local Member, the tunnel for a remote one; both sign every call) → Member: `membertunnel.Endpoint` verifies, then the execution plane's `member` (`internal/execplane/member.go`) | `internal/memberclient` (`client.go`, `auth.go`), `internal/membertunnel`; [design/federation.md#trust-model](../design/federation.md#trust-model); home: [federation](#federation) |
-| <a id="contract-member-project-relay"></a>contract-member-project-relay | One project API relay: every project request is one HTTP stream (`projectclient.StreamClient.ServeProjectHTTP`). Bodies, `Range` and other request headers (minus Piper's credentials), response status and headers, downloads and SSE pass through unbuffered; the Home bounds a body only by the 4 GiB blob ceiling and the owner's router applies each route's limit (JSON 1 MiB). Every non-GET/HEAD request carries an `Idempotency-Key` (the caller's, or one the Home adds); the owner's router records it in `project_mutations` (`projectclient.RecordMutations`): same key and request → the stored response, same key with a different request → 409, same key still in progress → 409. Uploads (write-once by name, 409 on a repeat), the event stream and the browser proxies are not recorded. Over the tunnel each stream direction is flow controlled by a 1 MiB credit window, so a slow consumer stalls only its own stream | Home: the NoRoute handler `relayProject` (`internal/controlplane/router.go`) for every project path the Home does not serve, for Local and remote owners alike → Member: `membertunnel.Endpoint` (verifies the delegation, its method, path and query), then `newMemberProjectRouter` (`internal/execplane/member_project.go`), which mounts every project domain, the run domain included | `internal/projectclient`; [design/federation.md#routing](../design/federation.md#routing); home: [federation](#federation) |
+| <a id="contract-member-project-relay"></a>contract-member-project-relay | One project API relay: every project request is one HTTP stream (`projectclient.StreamClient.ServeProjectHTTP`). Bodies, `Range` and other request headers (minus Piper's credentials), response status and headers, downloads and SSE pass through unbuffered; the Home bounds a body only by the 4 GiB blob ceiling and the owner's router applies each route's limit (JSON 1 MiB). Every non-GET/HEAD request carries an `Idempotency-Key` (the caller's, or one the Home adds); the owner's router records it in `project_mutations` (`projectclient.RecordMutations`): same key and request → the stored response, same key with a different request → 409, same key still in progress → 409. Uploads (write-once by name, 409 on a repeat), the event stream and the browser proxies are not recorded. Over the tunnel each stream direction is flow controlled by a 1 MiB credit window, so a slow consumer stalls only its own stream | Home: the relay step `relayToOwner` (`internal/controlplane/router.go`), run by the NoRoute handler `relayProject` for every project path the Home does not serve and by the MCP route, for Local and remote owners alike → Member: `membertunnel.Endpoint` (verifies the delegation, its method, path and query), then `newMemberProjectRouter` (`internal/execplane/member_project.go`), which mounts every project domain, the run domain included, at the public path the Home relays unchanged: the JSON API (MCP and the event stream included) under `/api/projects/{p}/…`, the browser proxies under `/projects/{p}/…`; the other form answers 404 | `internal/projectclient`; [design/federation.md#routing](../design/federation.md#routing); home: [federation](#federation) |
 | <a id="contract-member-tunnel"></a>contract-member-tunnel | gRPC stream `MemberTunnelService.Connect`, TLS by default (the Home's `server.tls` or its generated certificate; the Member verifies the chain only with `home.ca_file`), plaintext (h2c) only with `home.allow_insecure_tunnel`, with keepalive: enrollment in four frames — the Member's `MemberEnrollment` (ids, nonce), the Home's `MemberEnrollmentChallenge` (nonce, channel binding: TLS exporter or none), the Member's `MemberEnrollmentProof`, the Home's `MemberEnrollmentAccepted` (its proof); proofs and the connection's delegation key are derived with HKDF-SHA256 from the token and the transcript, and the token never crosses the wire — or a refusal (`PermissionDenied`, `AlreadyExists` for a member id with a live connection), RPC command/response frames, HTTP stream open/data frames with per-direction credit (`window_update`) | Member: `membertunnel.Client` ↔ Home: `membertunnel.Server` | [`proto/member.proto`](../../proto/member.proto); [design/federation.md#trust-model](../design/federation.md#trust-model); home: [federation](#federation) |
 | <a id="contract-workload-proxy"></a>contract-workload-proxy | What a browser request forwarded out of Piper carries: Piper's credentials (auth cookies, `Authorization`) are removed by `tunnelproxy.StripPiperCredentials`, everything else is kept | notebook, serving and viewer proxies (`tunnelproxy.ServeReverseProxy`) and the streaming relay (`tunnelproxy.ServeHTTP`) → workload / Member | `internal/tunnelproxy`; [api-conventions#proxies-to-workloads-and-members](../playbooks/backend/api-conventions.md#proxies-to-workloads-and-members) |
 

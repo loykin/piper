@@ -225,16 +225,17 @@ func projectRouter(repo Repository, authorizer security.Authorizer) *gin.Engine 
 // TestProjectListIsFilteredOrderedAndCarriesRole: a member sees only its
 // projects, in directory order, each with its role; a system admin (decided
 // by the Authorizer, not by Identity.SystemAdmin) and trusted mode see every
-// project as admin. The reserved project is hidden.
+// project as admin. Each carries the caller's membership role, "-" for
+// none. The reserved project is hidden.
 func TestProjectListIsFilteredOrderedAndCarriesRole(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		authorizer security.Authorizer
 		want       string
 	}{
-		{"member", rolesAuthorizer{roles: map[string]security.ProjectRole{"b": security.ProjectRoleMember, "c": security.ProjectRoleViewer}}, "c:viewer b:member"},
-		{"system admin", rolesAuthorizer{systemAdmin: true, roles: map[string]security.ProjectRole{"b": security.ProjectRoleViewer}}, "c:admin a:admin b:admin"},
-		{"trusted", nil, "c:admin a:admin b:admin"},
+		{"member", rolesAuthorizer{roles: map[string]security.ProjectRole{"b": security.ProjectRoleMember, "c": security.ProjectRoleViewer}}, "c:viewer/viewer b:member/member"},
+		{"system admin", rolesAuthorizer{systemAdmin: true, roles: map[string]security.ProjectRole{"b": security.ProjectRoleViewer}}, "c:admin/- a:admin/- b:admin/viewer"},
+		{"trusted", nil, "c:admin/- a:admin/- b:admin/-"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Repeat: a map-ordered answer would differ between requests.
@@ -253,13 +254,34 @@ func TestProjectListIsFilteredOrderedAndCarriesRole(t *testing.T) {
 					if i > 0 {
 						got += " "
 					}
-					got += p.ID + ":" + p.Role
+					got += p.ID + ":" + p.Role + "/" + membershipOf(p)
 				}
 				if got != tc.want {
 					t.Fatalf("projects = %q, want %q", got, tc.want)
 				}
 			}
 		})
+	}
+}
+
+func membershipOf(p Response) string {
+	if p.MembershipRole == nil {
+		return "-"
+	}
+	return *p.MembershipRole
+}
+
+// A system admin's project carries role admin and their own membership
+// role, or none.
+func TestProjectGetCarriesMembershipRole(t *testing.T) {
+	router := projectRouter(orderedDirectory(), rolesAuthorizer{systemAdmin: true, roles: map[string]security.ProjectRole{"a": security.ProjectRoleViewer}})
+	for path, want := range map[string]string{"/api/projects/a": "admin/viewer", "/api/projects/b": "admin/-"} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		var p Response
+		if err := json.NewDecoder(rec.Body).Decode(&p); err != nil || p.Role+"/"+membershipOf(p) != want {
+			t.Fatalf("GET %s = %d %+v (%v), want %s", path, rec.Code, p, err, want)
+		}
 	}
 }
 

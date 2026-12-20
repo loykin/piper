@@ -57,7 +57,6 @@ type MLflowConfig struct {
 }
 
 type MCPConfig struct {
-	Enabled        bool          `mapstructure:"enabled" yaml:"enabled"`
 	AllowedOrigins []string      `mapstructure:"allowed_origins" yaml:"allowed_origins"`
 	AllowedHosts   []string      `mapstructure:"allowed_hosts" yaml:"allowed_hosts"`
 	SessionTTL     time.Duration `mapstructure:"session_ttl" yaml:"session_ttl"`

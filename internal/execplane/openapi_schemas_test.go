@@ -39,12 +39,15 @@ import (
 
 // schemaUse says which way a schema crosses the API. Response schemas are
 // checked for secret fields; request bodies (a login password, credential
-// data) carry secrets on purpose.
+// data) carry secrets on purpose. A createdSecretSchema is the 201 body of
+// the one create that issues a credential (an agent token): its only
+// secret is the top-level "secret" field, shown once.
 type schemaUse int
 
 const (
 	responseSchema schemaUse = iota
 	requestSchema
+	createdSecretSchema
 )
 
 type schemaBinding struct {
@@ -70,6 +73,10 @@ var openAPISchemaTypes = []schemaBinding{
 	{"User", goTypeOf[auth.UserView](), responseSchema},
 	{"SessionUser", goTypeOf[auth.SessionResponse](), responseSchema},
 	{"UserMembership", goTypeOf[auth.UserMembership](), responseSchema},
+	// agent tokens (internal/auth/agent_token_handler.go)
+	{"AgentToken", goTypeOf[auth.AgentTokenResponse](), responseSchema},
+	{"AgentTokenCreated", goTypeOf[auth.AgentTokenCreated](), createdSecretSchema},
+	{"CreateAgentTokenRequest", goTypeOf[auth.CreateAgentTokenRequest](), requestSchema},
 	{"BootstrapStatus", goTypeOf[auth.BootstrapStatusResponse](), responseSchema},
 	// projects and members (internal/project)
 	{"ProjectRole", goTypeOf[string](), responseSchema},
@@ -212,11 +219,64 @@ func TestOpenAPISchemasMatchGoTypes(t *testing.T) {
 // (token_set), never by its value. See docs/playbooks/backend/api-conventions.md.
 func TestOpenAPIResponsesCarryNoSecrets(t *testing.T) {
 	for _, b := range openAPISchemaTypes {
-		if b.use != responseSchema {
+		switch b.use {
+		case responseSchema:
+			for _, field := range secretFields(b.goType, b.schema, map[reflect.Type]bool{}) {
+				t.Errorf("response schema %s: field %s looks like a secret; return a redacted value or a boolean such as <name>_set instead", b.schema, field)
+			}
+		case createdSecretSchema:
+			if fields := secretFields(b.goType, b.schema, map[reflect.Type]bool{}); len(fields) != 1 || fields[0] != b.schema+".secret" {
+				t.Errorf("created-secret schema %s: secret fields %v, want only %s.secret", b.schema, fields, b.schema)
+			}
+		}
+	}
+	// A created-secret schema answers only the 201 of a POST.
+	raw, err := os.ReadFile(filepath.Join(repoRoot, "docs", "reference", "openapi.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Paths map[string]map[string]yaml.Node `yaml:"paths"`
+	}
+	if err := yaml.Unmarshal(raw, &spec); err != nil {
+		t.Fatal(err)
+	}
+	type operation struct {
+		Responses map[string]struct {
+			Content map[string]struct {
+				Schema map[string]any `yaml:"schema"`
+			} `yaml:"content"`
+		} `yaml:"responses"`
+	}
+	for _, b := range openAPISchemaTypes {
+		if b.use != createdSecretSchema {
 			continue
 		}
-		for _, field := range secretFields(b.goType, b.schema, map[reflect.Type]bool{}) {
-			t.Errorf("response schema %s: field %s looks like a secret; return a redacted value or a boolean such as <name>_set instead", b.schema, field)
+		uses := 0
+		for path, ops := range spec.Paths {
+			for method, node := range ops {
+				if method == "parameters" {
+					continue
+				}
+				var op operation
+				if err := node.Decode(&op); err != nil {
+					t.Fatalf("%s %s: %v", method, path, err)
+				}
+				for status, resp := range op.Responses {
+					for _, content := range resp.Content {
+						if !isRefTo(content.Schema, b.schema) {
+							continue
+						}
+						uses++
+						if method != "post" || status != "201" {
+							t.Errorf("%s %s answers %s with created-secret schema %s; only a POST 201 may", method, path, status, b.schema)
+						}
+					}
+				}
+			}
+		}
+		if uses == 0 {
+			t.Errorf("created-secret schema %s answers no operation", b.schema)
 		}
 	}
 }

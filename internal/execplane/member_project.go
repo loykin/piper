@@ -33,6 +33,11 @@ import (
 // itself here, for a Local and a remote owner alike
 // (docs/design/control-execution-split.md §1).
 //
+// Each route has exactly one public path, the one the Home relays
+// unchanged: the JSON API (the MCP endpoint and the event stream included)
+// under /api/projects/{p}/…, the browser proxies under /projects/{p}/…. The
+// other form of a path answers 404 here.
+//
 // The JSON API domains sit behind the idempotency middleware
 // (projectclient.RecordMutations). Uploads (write-once by name, 409 on a
 // repeat), the event stream and the browser proxies are registered beside
@@ -41,14 +46,15 @@ func (p *App) newMemberProjectRouter() http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(gin.Recovery(), httpx.LimitRequestBody(httpx.MaxRequestBodyBytes, isBlobRoute))
-	projectAPI := r.Group("/projects/:project_id")
+	projectAPI := r.Group("/api/projects/:project_id")
 	recorded := projectAPI.Group("", projectclient.RecordMutations(p.repos.ProjectMutation))
 	handlers := p.registerMemberProjectRoutes(recorded)
 	projectAPI.GET("/events", p.projectEvents)
 	p.registerUploadRoutes(projectAPI)
-	handlers.serving.RegisterProxyRoutes(projectAPI)
-	handlers.notebook.RegisterProxyRoutes(projectAPI)
-	handlers.viewer.RegisterProxyRoutes(projectAPI)
+	browser := r.Group("/projects/:project_id")
+	handlers.serving.RegisterProxyRoutes(browser)
+	handlers.notebook.RegisterProxyRoutes(browser)
+	handlers.viewer.RegisterProxyRoutes(browser)
 	return r
 }
 
@@ -126,13 +132,11 @@ func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup) memberPro
 	// execution REST API (§7). It returns actor ids only; the UI resolves
 	// names from the project's members (the Member reads no user directory).
 	execution.NewHandler(p.notebookExecutions).RegisterRoutes(projectAPI)
-	// docs/design/jupyter-mcp-execution.md Phase 2 — read-only MCP endpoint
-	// (§8). The Home checks the Origin/Host policy at its edge before
-	// relaying; this handler keeps protocol and session handling. nil
-	// unless cfg.MCP.Enabled (piper.go's New only constructs it then).
-	if p.notebookMCP != nil {
-		p.notebookMCP.RegisterRoutes(projectAPI)
-	}
+	// docs/design/jupyter-mcp-execution.md Phase 2 — the MCP endpoint
+	// (§8). The Home authenticates the caller and checks the Origin/Host
+	// policy on its MCP route before relaying; this handler keeps protocol
+	// and session handling.
+	p.notebookMCP.RegisterRoutes(projectAPI)
 
 	viewerHandler := viewer.NewHandler(p.viewers, p.repos.Viewer)
 	viewerHandler.RegisterRoutes(projectAPI)

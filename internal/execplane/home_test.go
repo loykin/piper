@@ -2,6 +2,7 @@ package execplane
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -29,7 +30,10 @@ type testHome struct {
 	// assertions and for seeding entries the API cannot create (an owner
 	// that is unreachable).
 	directory project.Repository
-	local     *App
+	// db is that handle's database, for changing rows no API writes (a
+	// user's disabled flag, a token's expiry).
+	db    *sql.DB
+	local *App
 }
 
 var testHomes sync.Map // *App → *testHome
@@ -61,7 +65,7 @@ func newTestHome(t *testing.T, local *App, cfg controlplane.Config) *testHome {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = repos.Close() })
-	h := &testHome{control: control, directory: repos.Directory, local: local}
+	h := &testHome{control: control, directory: repos.Directory, db: repos.DB(), local: local}
 	if local != nil {
 		testHomes.Store(local, h)
 	}

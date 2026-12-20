@@ -141,13 +141,13 @@ func TestHomeRelayFailsClosedForANewMemberRoute(t *testing.T) {
 	const projectID = "project-1"
 	withFutureRoute := func(p *App) *member {
 		router := p.newMemberProjectRouter().(*gin.Engine)
-		router.GET("/projects/:project_id/future-domain/resource", func(c *gin.Context) {
+		router.GET("/api/projects/:project_id/future-domain/resource", func(c *gin.Context) {
 			projectContext, _ := project.FromContext(c.Request.Context())
 			c.JSON(http.StatusOK, gin.H{"served_by": "owner", "project": projectContext.ID})
 		})
 		// A ranged read: the request's Range reaches the owner and its 206
 		// and Content-Range come back unchanged.
-		router.GET("/projects/:project_id/future-domain/blob", func(c *gin.Context) {
+		router.GET("/api/projects/:project_id/future-domain/blob", func(c *gin.Context) {
 			c.Header("Content-Range", "bytes 2-4/10")
 			c.Data(http.StatusPartialContent, "application/octet-stream", []byte(c.GetHeader("Range")))
 		})
@@ -203,11 +203,13 @@ func TestHomeRelayFailsClosedForANewMemberRoute(t *testing.T) {
 }
 
 // TestHomeRegistersOnlyControlPlaneRoutes lists the Home engine's routes
-// against an explicit allowlist: auth and users, the project directory and
-// its members, federation (the relay to each Member's system routes
-// included), health, metrics, the UI. No execution-plane handler is mounted
-// on the Home; every other project path reaches the owner through the
-// relay, the run API included.
+// against an explicit allowlist: auth and users, the project directory, its
+// members and agent tokens, federation (the relay to each Member's system
+// routes included), the MCP edge route, health, metrics, the UI. No
+// execution-plane handler is mounted on the Home; every other project path
+// reaches the owner through the relay, the run API included. The MCP route
+// is the Home's own chain (agent-token or session authentication, the
+// Origin edge) ending in that same relay.
 func TestHomeRegistersOnlyControlPlaneRoutes(t *testing.T) {
 	p := newTestPiperWithAuth(t, Config{OutputDir: t.TempDir()}, controlplane.AuthConfig{Factory: builtInAuthFactory})
 	engine := homeOf(p).router(nil, controlplane.Routing{HomeID: "home-test"}).(*gin.Engine)
@@ -216,6 +218,7 @@ func TestHomeRegistersOnlyControlPlaneRoutes(t *testing.T) {
 		"/", "/ui", "/ui/", "/custom/", "/health", "/metrics",
 		"/api/capabilities", "/api/auth/", "/api/bootstrap",
 		"/api/projects", "/api/projects/:project_id", "/api/projects/:project_id/members", "/api/projects/:project_id/members/",
+		"/api/projects/:project_id/agent-tokens", "/api/projects/:project_id/agent-tokens/", "/api/projects/:project_id/mcp",
 		"/api/system/users", "/api/system/users/", "/api/system/federation/",
 	}
 	for _, route := range engine.Routes() {
@@ -236,10 +239,11 @@ func TestHomeRegistersOnlyControlPlaneRoutes(t *testing.T) {
 		home[route.Method+" "+route.Path] = true
 	}
 	for _, route := range p.newMemberProjectRouter().(*gin.Engine).Routes() {
-		for _, path := range []string{"/api" + route.Path, route.Path} {
-			if home[route.Method+" "+path] {
-				t.Errorf("Member route %s %s is mounted on the Home", route.Method, path)
-			}
+		if route.Path == "/api/projects/:project_id/mcp" {
+			continue // the Home's MCP edge route relays to it
+		}
+		if home[route.Method+" "+route.Path] {
+			t.Errorf("Member route %s %s is mounted on the Home", route.Method, route.Path)
 		}
 	}
 }
@@ -470,7 +474,7 @@ func TestMemberRouterRecordsMutationsByIdempotencyKey(t *testing.T) {
 
 	// A claim whose request has not completed answers 409 to a retry.
 	inProgress := &projectclient.Mutation{ProjectID: "project-1", Key: "key-2", CreatedAt: time.Now().UTC(),
-		RequestHash: mutationHash(t, http.MethodPost, "/projects/project-1/schedules", "", []byte(`{}`))}
+		RequestHash: mutationHash(t, http.MethodPost, "/api/projects/project-1/schedules", "", []byte(`{}`))}
 	retry := httptest.NewRequest(http.MethodPost, "/api/projects/project-1/schedules", strings.NewReader(`{}`))
 	retry.Header.Set("Idempotency-Key", "key-2")
 	if _, claimed, err := member.repos.ProjectMutation.Claim(ctx, inProgress); err != nil || !claimed {

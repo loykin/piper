@@ -350,7 +350,7 @@ that happen to share a process, not one database with a convention.
   `home.members` entry ("a Home without a runtime needs at least one
   Member"). It rejects the execution-plane keys, which would otherwise be
   silently ignored: `runtime.*`, `storage.*`, `stats.*`, `notebook.*`,
-  `notebook_execution.*`, `integrations.*`, `outbound.*`, `mcp.enabled` and
+  `notebook_execution.*`, `integrations.*`, `outbound.*`,
   `mcp.session_ttl`, `server.workload_key`, `server.secret_encryption_key`,
   `server.retention.*` and `server.schedule.*`. Member mode rejects the
   control-plane keys `server.http_addr`, `server.auth_signing_key`,
@@ -408,7 +408,7 @@ local and remote owners. The only differences are the transport
 ### 7. Remaining crossings
 
 - **Events (closes G8).** `/events` is deleted. The Member router serves
-  `GET /projects/{p}/events` (SSE from its hub, filtered to the project),
+  `GET /api/projects/{p}/events` (SSE from its hub, filtered to the project),
   relayed like any project path. Infra events have no HTTP consumer
   (`eventsStreamURL` in `frontend/src/features/runs/api.ts` is unused) and
   stay in-process for alerting. openapi: `/events` → `/api/projects/{p}/events`.
@@ -793,7 +793,7 @@ topology. Each slice is its own PR and lands with its checks.
     buffered (≤ 1 MiB, 413 above; `Idempotency-Key` added). Other
     unmatched paths keep gin's 404.
   - Events: `/events` is deleted. The Member router serves
-    `GET /projects/{p}/events` (SSE, that project's events, no infra
+    `GET /api/projects/{p}/events` (SSE, that project's events, no infra
     events) and the UI subscribes to `/api/projects/{p}/events`.
     `tunnelproxy` now flushes streamed bodies of unknown length, and the
     tunnel cancels the Member request when the Home's stream ends.
@@ -939,9 +939,9 @@ topology. Each slice is its own PR and lands with its checks.
     credential-key switch). `EnsureServerSecrets` generates only the
     running planes' keys (control: `auth_signing_key` unless trusted,
     `metrics_token`; execution: `secret_encryption_key` unless the dev
-    key, `workload_key`, `metrics_token`). The `mcp.allowed_origins`
-    requirement for `mcp.enabled` applies only to a Home with a Local
-    Member.
+    key, `workload_key`, `metrics_token`). `mcp.enabled` was removed: every
+    execution plane serves MCP, and `mcp.allowed_origins` is optional
+    ([mcp-access-tokens](mcp-access-tokens.md)).
   - Startup: `runHomeMode` lists `member-local` in the federation
     directory only with a Local Member and passes
     `piper.DefaultProjectOwner(hasLocal, remote)`. Without a Local Member
@@ -991,11 +991,9 @@ topology. Each slice is its own PR and lands with its checks.
     `TestValidateMemberRejectsControlPlaneKeys`,
     `TestEnsureServerSecretsPerPlane` (`cmd/piper/config`);
     `members.test.ts`, `e2e/member-system-pages.spec.ts`.
-  - Recorded limitations: a remote Member's `mcp.enabled` is not checked
-    against its Home's `mcp.allowed_origins` (the two configs are
-    separate; with an empty allowlist the Home rejects every request that
-    carries an Origin, so browsers cannot reach the endpoint, while
-    non-browser clients can); the system settings the project pages read
+  - Recorded limitations: with an empty `mcp.allowed_origins` the Home
+    rejects every MCP request that carries an Origin, so browsers cannot
+    reach the endpoint, while non-browser clients can; the system settings the project pages read
     stay system-admin only, as before, so a non-admin sees runtime-specific
     defaults fall back as they did; `internal/project` still depends on
     `internal/statsstore` (shared, plane-neutral); the default project of a

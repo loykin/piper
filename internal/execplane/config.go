@@ -121,13 +121,10 @@ type MlflowIntegrationsConfig struct {
 }
 
 // MCPConfig is the execution plane's part of the MCP endpoint (design doc
-// §8, §15): whether it is mounted and how long its sessions live.
-// Default-off, the same "an operator must opt in explicitly" convention
-// IntegrationsConfig.Mlflow.Enabled uses.
+// §8, §15): how long its sessions live. Every execution plane serves the
+// endpoint; who may connect is the Home's authentication, what an agent may
+// run is the project's execution policy.
 type MCPConfig struct {
-	// Enabled gates whether the /mcp endpoint is registered at all
-	// (member_project.go).
-	Enabled bool `yaml:"enabled" mapstructure:"enabled"`
 	// SessionTTL bounds how long an issued Mcp-Session-Id stays valid
 	// without use (design doc §8.1/§15). Zero/unset defaults to 30m
 	// (internal/mcp.NewSessionStore's own default).
@@ -331,13 +328,7 @@ func DefaultConfig() Config {
 				PollInterval:          5 * time.Second,
 			},
 		},
-		MCP: MCPConfig{
-			// Default off (design doc §15: "both features are disabled by default") —
-			// an operator must opt in explicitly, same as Mlflow.Enabled
-			// above.
-			Enabled:    false,
-			SessionTTL: 30 * time.Minute,
-		},
+		MCP: MCPConfig{SessionTTL: 30 * time.Minute},
 		NotebookExecution: NotebookExecutionConfig{
 			MCPPolicy:             "approval_required",
 			MaxRunningPerNotebook: 1,

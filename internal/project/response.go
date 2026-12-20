@@ -11,20 +11,26 @@ import (
 // serialize Project itself.
 
 // Response is the API shape of a project directory entry, with the role
-// the server enforces for the caller in it.
+// the server enforces for the caller in it (Role) and the caller's own
+// membership role (MembershipRole, nil when the caller is not a member).
+// They differ for a system admin, who acts as admin in every project
+// whatever their membership; what a caller holds in their own name (an
+// agent token) follows the membership.
 type Response struct {
-	ID            string    `json:"id"`
-	Name          string    `json:"name"`
-	Description   string    `json:"description"`
-	OwnerMemberID string    `json:"owner_member_id"`
-	Role          string    `json:"role"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	ID             string    `json:"id"`
+	Name           string    `json:"name"`
+	Description    string    `json:"description"`
+	OwnerMemberID  string    `json:"owner_member_id"`
+	Role           string    `json:"role"`
+	MembershipRole *string   `json:"membership_role"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
-// NewResponse builds the API shape of p for a caller holding role in it.
-func NewResponse(p *Project, role security.ProjectRole) Response {
-	return Response{
+// NewResponse builds the API shape of p for a caller holding role in it,
+// with membership the caller's membership role (0 when not a member).
+func NewResponse(p *Project, role, membership security.ProjectRole) Response {
+	out := Response{
 		ID:            p.ID,
 		Name:          p.Name,
 		Description:   p.Description,
@@ -33,6 +39,11 @@ func NewResponse(p *Project, role security.ProjectRole) Response {
 		CreatedAt:     p.CreatedAt,
 		UpdatedAt:     p.UpdatedAt,
 	}
+	if membership != 0 {
+		name := membership.String()
+		out.MembershipRole = &name
+	}
+	return out
 }
 
 // CreateRequest is the body of POST /api/projects.

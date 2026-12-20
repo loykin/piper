@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { requiredRole, roleAllows } from './access'
+import { requiredRole, roleAllows, rolesUpTo } from './access'
 
 describe('roleAllows', () => {
   it('ranks viewer < member < admin against the operation minimum', () => {
@@ -22,5 +22,14 @@ describe('roleAllows', () => {
 
   it('allows nothing without a role', () => {
     expect(roleAllows(null, 'GET /runs')).toBe(false)
+  })
+})
+
+describe('rolesUpTo', () => {
+  it('lists the roles at or below a role', () => {
+    expect(rolesUpTo('viewer')).toEqual(['viewer'])
+    expect(rolesUpTo('member')).toEqual(['viewer', 'member'])
+    expect(rolesUpTo('admin')).toEqual(['viewer', 'member', 'admin'])
+    expect(rolesUpTo(null)).toEqual([])
   })
 })

@@ -3,7 +3,6 @@ package execplane
 import (
 	"context"
 	"net/http"
-	"strings"
 
 	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/membertunnel"
@@ -67,8 +66,6 @@ func (m *member) DeleteProject(ctx context.Context, _ memberclient.AuthContext, 
 // (docs/design/control-execution-split.md §5, §7).
 func (m *member) ServeProjectHTTP(ctx context.Context, auth memberclient.AuthContext, ref project.ProjectRef, w http.ResponseWriter, req *http.Request) error {
 	clone := req.Clone(ctx)
-	urlCopy := *clone.URL
-	clone.URL = &urlCopy
 	httpCtx := clone.Context()
 	if auth.ActorID != "" {
 		httpCtx = security.WithIdentity(httpCtx, &security.Identity{ID: auth.ActorID})
@@ -86,9 +83,6 @@ func (m *member) ServeProjectHTTP(ctx context.Context, auth memberclient.AuthCon
 	} else if !known {
 		writeJSONError(w, http.StatusNotFound, "project not found")
 		return nil
-	}
-	if strings.HasPrefix(clone.URL.Path, "/api/projects/") {
-		clone.URL.Path = strings.TrimPrefix(clone.URL.Path, "/api")
 	}
 	httpCtx = project.WithContext(httpCtx, project.Context{ID: ref.ProjectID, OwnerMemberID: ref.MemberID, Role: auth.Role})
 	m.projectHandler.ServeHTTP(w, clone.WithContext(httpCtx))

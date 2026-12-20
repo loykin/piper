@@ -29,11 +29,17 @@ func TestOpenAPIMatchesRegisteredRoutes(t *testing.T) {
 
 	// The documented API is the union of the Home's own routes and the
 	// Member project router's routes the Home relays.
+	_, browserRoutes := declaredProjectRoles(t)
 	registered := map[string]bool{}
 	for _, r := range homeVisibleRoutes(p, engine) {
 		// Only the JSON API is contract-documented. Reverse proxies,
-		// the workload /store, the SPA, and scrape/health endpoints are not.
+		// the workload /store, the SPA, and scrape/health endpoints are not,
+		// and the browser routes under /api (MCP) are declared in
+		// x-piper-browser-routes instead.
 		if !strings.HasPrefix(r.Path, "/api/") && r.Path != "/health" {
+			continue
+		}
+		if _, browser := browserRoutes[r.Path]; browser {
 			continue
 		}
 		registered[r.Method+" "+r.Path] = true

@@ -1,7 +1,6 @@
 package app
 
 import (
-	"fmt"
 	"net/http"
 	"time"
 
@@ -85,9 +84,9 @@ type Config struct {
 	// plane.
 	Outbound outbound.Policy `yaml:"outbound" mapstructure:"outbound"`
 
-	// MCP configures the project-scoped MCP endpoint: Enabled and
-	// SessionTTL belong to the execution plane, the Origin/Host allowlists
-	// to the control plane's edge check.
+	// MCP configures the project-scoped MCP endpoint, which every execution
+	// plane serves: SessionTTL belongs to the execution plane, the
+	// Origin/Host allowlists to the control plane's edge check.
 	MCP MCPConfig `yaml:"mcp" mapstructure:"mcp"`
 }
 
@@ -124,15 +123,12 @@ type ServerConfig struct {
 }
 
 // MCPConfig configures the MCP endpoint (docs/design/jupyter-mcp-execution.md
-// §8, §15), default off.
+// §8, §15; docs/design/mcp-access-tokens.md).
 type MCPConfig struct {
-	// Enabled gates whether the Member project router mounts /mcp.
-	// Execution plane.
-	Enabled bool `yaml:"enabled" mapstructure:"enabled"`
 	// AllowedOrigins is the DNS-rebinding-defense Origin allowlist, checked
-	// by the Home at its edge on every relayed …/mcp request. A request
-	// with no Origin header passes; one with an Origin must match exactly.
-	// Control plane.
+	// by the Home at its edge on every …/mcp request. A request with no
+	// Origin header passes; one with an Origin must match exactly, so an
+	// empty list admits no browser origin. Control plane.
 	AllowedOrigins []string `yaml:"allowed_origins" mapstructure:"allowed_origins"`
 	// AllowedHosts, when non-empty, restricts the inbound Host header to an
 	// exact allowlist match. Control plane.
@@ -154,7 +150,7 @@ func DefaultConfig() Config {
 		Runtime:           def.Runtime,
 		Integrations:      def.Integrations,
 		NotebookExecution: def.NotebookExecution,
-		MCP:               MCPConfig{Enabled: def.MCP.Enabled, SessionTTL: def.MCP.SessionTTL},
+		MCP:               MCPConfig{SessionTTL: def.MCP.SessionTTL},
 	}
 }
 
@@ -200,17 +196,6 @@ func (c Config) execConfig() execplane.Config {
 		Runtime:           c.Runtime,
 		Integrations:      c.Integrations,
 		Outbound:          c.Outbound,
-		MCP:               execplane.MCPConfig{Enabled: c.MCP.Enabled, SessionTTL: c.MCP.SessionTTL},
+		MCP:               execplane.MCPConfig{SessionTTL: c.MCP.SessionTTL},
 	}
-}
-
-// validateBundle checks what spans both planes of one process: with a Local
-// Member, an enabled MCP endpoint needs the Home's Origin allowlist, so an
-// operator turning MCP on makes an explicit decision about browser origins
-// (docs/design/jupyter-mcp-execution.md §15).
-func (c Config) validateBundle() error {
-	if c.HasExecutionPlane() && c.MCP.Enabled && len(c.MCP.AllowedOrigins) == 0 {
-		return fmt.Errorf("mcp.allowed_origins must not be empty when mcp.enabled is true")
-	}
-	return nil
 }

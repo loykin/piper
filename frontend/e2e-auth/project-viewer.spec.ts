@@ -81,7 +81,7 @@ test('viewer and member see only the actions their project role allows', async (
     { path: 'alert-rules', heading: 'Alert Rules' },
     { path: 'members', heading: 'Project Members', shows: member.username },
     { path: 'integrations/mlflow', heading: 'MLflow Integrations' },
-    { path: 'notebook-executions', heading: 'MCP Executions' },
+    { path: 'agents', heading: 'AI Agents' },
   ]
   for (const { path, heading, shows } of pages) {
     await page.goto(`/ui/projects/${project}/${path}`)

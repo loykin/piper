@@ -57,3 +57,16 @@ func TestFederationRepo_SQLite(t *testing.T) {
 	t.Cleanup(func() { _ = control.Close() })
 	repotest.FederationRepoSuite(t, control.Federation, control.Directory)
 }
+
+func TestAgentTokenRepo_SQLite(t *testing.T) {
+	control, err := controlstore.Open(store.DBConfig{Path: ":memory:"})
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = control.Close() })
+	exec := control.Executor()
+	repotest.AgentTokenRepoSuite(t, control.Directory,
+		sqliterepo.NewUserRepo(exec, store.PrimarySource),
+		sqliterepo.NewMemberRepo(exec, store.PrimarySource),
+		sqliterepo.NewAgentTokenRepo(exec, store.PrimarySource))
+}

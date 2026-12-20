@@ -3900,6 +3900,140 @@ export interface paths {
         };
         trace?: never;
     };
+    "/api/projects/{project_id}/agent-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+            };
+            cookie?: never;
+        };
+        /** @description Agent tokens of the project: every token for a project admin, the caller's own for anyone else. Never carries a secret or its hash. Served by the Home when its authentication issues agent tokens (`agent_tokens` in /api/capabilities). */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Agent tokens, newest first. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AgentToken"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** @description Create an agent token held by the caller: a credential an AI agent uses on this project's MCP endpoint (`/api/projects/{project_id}/mcp`) only, as the caller, with at most `role`. The caller must be a member of the project, and `role` may not exceed the caller's membership role. At each use the token's role is min(`role`, the holder's membership role then). */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CreateAgentTokenRequest"];
+                };
+            };
+            responses: {
+                /** @description Created token and its secret, which no other response carries. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AgentTokenCreated"];
+                    };
+                };
+                /** @description Invalid name */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The caller is not a member of the project */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The caller already has a token with this name in the project. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/agent-tokens/{token_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+                token_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Revoke an agent token: it stops working at once. The holder or a project admin may revoke it; another holder's token answers 404 for anyone else. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    token_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Revoked. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description No such token visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/experiments": {
         parameters: {
             query?: never;
@@ -4819,6 +4953,39 @@ export interface components {
             username?: string;
             role?: components["schemas"]["ProjectRole"];
         };
+        /** @description An agent token, without its secret. */
+        AgentToken: {
+            id?: string;
+            name?: string;
+            role?: components["schemas"]["ProjectRole"];
+            /** @description The first characters after `piper_agent_`, for recognizing the token. */
+            display_prefix?: string;
+            user_id?: string;
+            username?: string;
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: date-time */
+            expires_at?: string;
+            /**
+             * Format: date-time
+             * @description When the token last authenticated a request, to the minute. Null when never used.
+             */
+            last_used_at?: string | null;
+            expired?: boolean;
+        };
+        /** @description The response that creates an agent token; the only one that carries its secret. */
+        AgentTokenCreated: {
+            agent_token?: components["schemas"]["AgentToken"];
+            /** @description The token (`piper_agent_` + 64 hex characters), shown once. Send it as `Authorization: Bearer <secret>` to the MCP endpoint. */
+            secret?: string;
+        };
+        CreateAgentTokenRequest: {
+            /** @description Unique among the caller's tokens in the project. */
+            name: string;
+            role: components["schemas"]["ProjectRole"];
+            /** @default 90 */
+            expires_in_days: number;
+        };
         /** @description One project membership of a user. */
         UserMembership: {
             project_id?: string;
@@ -4832,6 +4999,11 @@ export interface components {
             owner_member_id: string;
             /** @description The caller's role in the project, the one the server enforces. A system admin, and every caller when authentication is off, is admin. */
             role: components["schemas"]["ProjectRole"];
+            /**
+             * @description The caller's own membership role in the project, null when the caller is not a member (always null when authentication is off). It differs from `role` for a system admin. What the caller holds in their own name, an agent token, is bounded by it.
+             * @enum {string|null}
+             */
+            membership_role: "viewer" | "member" | "admin" | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -5438,6 +5610,8 @@ export interface components {
             user_directory?: boolean;
             user_management?: boolean;
             project_member_management?: boolean;
+            /** @description Users can create agent tokens for the MCP endpoint (/api/projects/{project_id}/agent-tokens). */
+            agent_tokens?: boolean;
             /** @description The Home serves its federation directory (/api/system/federation/…). */
             federation?: boolean;
         };

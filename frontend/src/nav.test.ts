@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import appSource from './App.tsx?raw'
-import { navGroups } from './nav'
+import type { AuthCapabilities } from '@/features/auth/types'
+import { navGroups, unavailablePage } from './nav'
 
 const PROJECT = 'p1'
 const groups = navGroups(PROJECT)
@@ -48,6 +49,26 @@ describe('nav', () => {
         expect(project.has(item.to.slice(prefix.length)), item.to).toBe(true)
       } else {
         expect(app.has(item.to.slice(1)), item.to).toBe(true)
+      }
+    }
+  })
+
+  it('gates the agent token pages, not AI Agents, on agent_tokens', () => {
+    const caps = (agentTokens: boolean) => ({ agent_tokens: agentTokens } as AuthCapabilities)
+    const base = `/projects/${PROJECT}/agents`
+    expect(items.find(i => i.id === 'agents')?.group).toBe('Development')
+    expect(unavailablePage(PROJECT, base, caps(false))).toBeUndefined()
+    expect(unavailablePage(PROJECT, `${base}/tokens/new`, caps(false))).toBe('Agent Tokens')
+    expect(unavailablePage(PROJECT, `${base}/tokens/new`, caps(true))).toBeUndefined()
+  })
+
+  it('gated pages are routes under their item', () => {
+    const project = routePaths('projectRoute')
+    for (const item of items) {
+      for (const page of item.gated ?? []) {
+        expect(page.to.startsWith(item.to + '/'), page.to).toBe(true)
+        const rest = page.to.slice(`/projects/${PROJECT}/`.length)
+        expect([...project].some(path => path === rest || path.startsWith(rest + '/')), page.to).toBe(true)
       }
     }
   })

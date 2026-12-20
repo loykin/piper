@@ -21,12 +21,11 @@ import (
 
 // isBlobRoute reports whether fullPath is one of the artifact-transfer routes
 // that must use httpx.MaxBlobRequestBodyBytes instead of the JSON-API
-// default. Matched by suffix: the store route lives on the workload router
-// and ".../uploads" (create) on the Member project router (behind
-// /projects/:project_id, no /api prefix).
+// default: the store route on the workload router and the upload create on
+// the Member project router.
 func isBlobRoute(fullPath string) bool {
 	return access.IsStoreRoute(fullPath) ||
-		strings.HasSuffix(fullPath, "/projects/:project_id/uploads")
+		fullPath == "/api/projects/:project_id/uploads"
 }
 
 // DefaultWorkloadAddr is the workload listener's bind address

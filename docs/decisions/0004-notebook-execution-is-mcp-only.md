@@ -14,8 +14,8 @@ reason about.
 ## Decision
 
 Only the MCP tools `piper_execute_notebook` and `piper_execute_cell` create
-notebook executions. REST and the UI ("MCP Executions") list, approve, deny
-and cancel them. `POST /notebooks/{name}/executions` was removed. The MCP
+notebook executions. REST and the UI (the AI Agents page) list, approve,
+deny and cancel them. `POST /notebooks/{name}/executions` was removed. The MCP
 endpoint admits viewers for its read tools, so the execute tools check the
 member role themselves.
 

@@ -94,7 +94,7 @@ Frontend:
    under one `SystemLayout` that shows a notice unless `useIsSystemAdmin()`.
    A page whose sidebar item needs a server capability the server lacks
    (users, members in trusted mode) shows a notice when opened by URL; the
-   check is the sidebar's own (`nav.ts` `unavailableNavItem`).
+   check is the sidebar's own (`nav.ts` `unavailablePage`).
 9. When the user id changes, the auth context clears the query cache and the
    project provider is keyed by user id. The provider remembers the last
    project route in memory, so system pages keep the selector. Landing:

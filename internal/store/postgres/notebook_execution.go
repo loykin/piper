@@ -12,6 +12,7 @@ import (
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
 
 	"github.com/loykin/piper/internal/notebook/execution"
+	"github.com/loykin/piper/internal/store"
 )
 
 type executionRepo struct{ sqlxadapter.Source }
@@ -30,10 +31,6 @@ func qmarks(n int) string {
 	}
 	s := strings.Repeat("?, ", n)
 	return s[:len(s)-2]
-}
-
-func isUniqueConstraintErr(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "duplicate key value violates unique constraint")
 }
 
 const kernelSessionCols = `id, project_id, notebook_name, notebook_path, jupyter_session_id, kernel_id, kernel_name, status, created_by, client_id, last_activity_at, created_at, closed_at`
@@ -136,7 +133,7 @@ func (r *executionRepo) CreateExecution(ctx context.Context, e *execution.Notebo
 			e.CurrentCell, e.TotalCells, e.ErrorCode, e.ErrorMessage, e.OutputSummary,
 			e.ApprovedBy, e.ApprovedAt, e.DeniedBy, e.DeniedAt, e.QueuedAt, e.StartedAt, e.FinishedAt, e.UpdatedAt)
 		if err != nil {
-			if isUniqueConstraintErr(err) {
+			if store.IsUniqueViolation(err) {
 				return execution.ErrConflict
 			}
 			return err

@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react'
 import type { AuthCapabilities } from '@/features/auth/types'
-import { BellRing, CalendarClock, Play, Server, BookOpen, HardDrive, Database, GitBranch, FlaskConical, KeyRound, UserRoundCog, UsersRound, Network, ListChecks, Plug, Activity } from 'lucide-react'
+import { BellRing, CalendarClock, Play, Server, BookOpen, HardDrive, Database, GitBranch, FlaskConical, KeyRound, UserRoundCog, UsersRound, Network, Plug, Activity, Bot } from 'lucide-react'
 
 // The sidebar: every page has one place in it. Pure data, so nav.test.ts can
 // check the grouping rules; App.tsx renders it.
@@ -14,14 +14,32 @@ export type NavItem = {
    *  project and shown only to system admins. Lives in the System group. */
   system?: boolean
   /** Server capability the page's API needs; hidden when the server lacks it. */
-  capability?: 'user_directory' | 'project_member_management' | 'federation'
+  capability?: Capability
+  /**
+   * Pages under the item (`to` and everything below it) that need a
+   * capability the item itself does not. The item stays; these pages show
+   * the notice, and the item's page leaves out what links to them.
+   */
+  gated?: { to: string; label: string; capability: Capability }[]
 }
+
+/** A server capability (GET /api/capabilities) that decides whether pages exist. */
+export type Capability = 'user_directory' | 'project_member_management' | 'federation' | 'agent_tokens'
 
 export type NavGroup = { label: string; items: NavItem[] }
 
 /** Whether `pathname` is the item's page or one under it (`/users/new` is under Users). */
 export function navItemContains(item: NavItem, pathname: string): boolean {
-  return pathname === item.to || pathname.startsWith(item.to + '/')
+  return pathUnder(item.to, pathname)
+}
+
+function pathUnder(to: string, pathname: string): boolean {
+  return pathname === to || pathname.startsWith(to + '/')
+}
+
+/** Whether the server reports `capability` (no capability needed → true). */
+function offers(capabilities: AuthCapabilities | null, capability: Capability | undefined): boolean {
+  return !capability || capabilities?.[capability] === true
 }
 
 /**
@@ -30,14 +48,22 @@ export function navItemContains(item: NavItem, pathname: string): boolean {
  * the item and its pages show a notice rather than calls that can only 404.
  */
 export function navItemAvailable(item: NavItem, capabilities: AuthCapabilities | null): boolean {
-  return !item.capability || capabilities?.[item.capability] === true
+  return offers(capabilities, item.capability)
 }
 
-/** The sidebar item whose pages `pathname` is in but the server does not offer, if any. */
-export function unavailableNavItem(projectId: string, pathname: string, capabilities: AuthCapabilities | null): NavItem | undefined {
-  return navGroups(projectId)
-    .flatMap(group => group.items)
-    .find(item => navItemContains(item, pathname) && !navItemAvailable(item, capabilities))
+/**
+ * The name of what `pathname` is in but the server does not offer, if any: a
+ * sidebar item without its capability, or a gated page under an item. The
+ * page notice (App.tsx) and any page that links to a gated page use it.
+ */
+export function unavailablePage(projectId: string, pathname: string, capabilities: AuthCapabilities | null): string | undefined {
+  for (const item of navGroups(projectId).flatMap(group => group.items)) {
+    if (!navItemContains(item, pathname)) continue
+    if (!navItemAvailable(item, capabilities)) return item.label
+    const gated = item.gated?.find(page => pathUnder(page.to, pathname) && !offers(capabilities, page.capability))
+    if (gated) return gated.label
+  }
+  return undefined
 }
 
 export function navGroups(projectId: string): NavGroup[] {
@@ -47,7 +73,12 @@ export function navGroups(projectId: string): NavGroup[] {
       label: 'Development',
       items: [
         { id: 'notebooks',           label: 'Notebooks',      icon: BookOpen,   to: `${base}/notebooks` },
-        { id: 'notebook-executions', label: 'MCP Executions', icon: ListChecks, to: `${base}/notebook-executions` },
+        {
+          id: 'agents', label: 'AI Agents', icon: Bot, to: `${base}/agents`,
+          // The token API exists only where the server issues agent tokens
+          // (not in trusted mode); the endpoint and executions always do.
+          gated: [{ to: `${base}/agents/tokens`, label: 'Agent Tokens', capability: 'agent_tokens' }],
+        },
       ],
     },
     {

@@ -2,15 +2,32 @@ package mcp
 
 import "fmt"
 
-// ProtocolVersion20251125 is the only MCP protocol version Piper implements
-// (design doc §8.1). Phase 4 or later may widen SupportedProtocolVersions
-// when a newer spec revision is adopted.
-const ProtocolVersion20251125 = "2025-11-25"
+// The MCP protocol versions Piper implements. The tools and resources Piper
+// serves have the same shape in both (docs/design/mcp-access-tokens.md).
+const (
+	ProtocolVersion20251125 = "2025-11-25"
+	ProtocolVersion20250618 = "2025-06-18"
+)
 
-// SupportedProtocolVersions is the version-negotiation allowlist checked
-// against both the "MCP-Protocol-Version" HTTP header (design doc §8.1) and
-// an "initialize" request's params.protocolVersion.
-var SupportedProtocolVersions = []string{ProtocolVersion20251125}
+// ProtocolVersionHeader is the Streamable HTTP header that names the
+// negotiated version on every request after initialize.
+const ProtocolVersionHeader = "MCP-Protocol-Version"
+
+// SupportedProtocolVersions is the version-negotiation set, newest first. It
+// is checked against the "MCP-Protocol-Version" HTTP header (design doc
+// §8.1); NegotiateProtocolVersion answers an "initialize" request from it.
+var SupportedProtocolVersions = []string{ProtocolVersion20251125, ProtocolVersion20250618}
+
+// NegotiateProtocolVersion is the version an "initialize" answer carries,
+// following the MCP lifecycle: the requested version when Piper supports
+// it, otherwise the newest one Piper supports, and the client decides
+// whether to continue.
+func NegotiateProtocolVersion(requested string) string {
+	if IsSupportedProtocolVersion(requested) {
+		return requested
+	}
+	return SupportedProtocolVersions[0]
+}
 
 // IsSupportedProtocolVersion reports whether v is one Piper accepts.
 func IsSupportedProtocolVersion(v string) bool {
@@ -33,17 +50,15 @@ func (e *ErrUnsupportedProtocolVersion) Error() string {
 // ValidateProtocolVersionHeader validates the "MCP-Protocol-Version" HTTP
 // header per design doc §8.1's negotiation requirement.
 //
-// Per the MCP Streamable HTTP transport spec, a client that has not yet
-// completed "initialize" may omit the header entirely (the version is
-// instead negotiated through the initialize request/response body); every
-// request after that MUST carry it. isInitialize tells this function which
-// case applies so it can enforce "header must be present and valid" on
-// every non-initialize call while still allowing a bare first request.
+// Per the MCP Streamable HTTP transport spec, the version of an
+// "initialize" request is negotiated through its body
+// (NegotiateProtocolVersion), so the header is not checked there; every
+// request after that MUST carry a supported version.
 func ValidateProtocolVersionHeader(header string, isInitialize bool) error {
+	if isInitialize {
+		return nil
+	}
 	if header == "" {
-		if isInitialize {
-			return nil
-		}
 		return fmt.Errorf("mcp: missing required MCP-Protocol-Version header")
 	}
 	if !IsSupportedProtocolVersion(header) {

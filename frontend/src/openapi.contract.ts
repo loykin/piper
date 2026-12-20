@@ -22,6 +22,7 @@ import type {
   AddProjectMemberRequest, CreateUserRequest, MemberCandidate, ProjectMember, ProjectRole,
   UpdateProjectMemberRequest, User, UserMembership,
 } from '@/features/access/types'
+import type { AgentToken, AgentTokenCreated, CreateAgentTokenRequest } from '@/features/agent-tokens/types'
 import type { AlertRule, CreateAlertRuleRequest, PatchAlertRuleRequest } from '@/features/alerting/types'
 import type { ArtifactStoreStatus, BackendHealth, MemberBackends, StatsStatus } from '@/features/backends/types'
 import type { AuthCapabilities, AuthUser, BootstrapStatus, LoginRequest, SessionUser } from '@/features/auth/types'
@@ -100,6 +101,10 @@ export type OpenAPIContract = [
   Check<Mirrors<AddProjectMemberRequest, 'AddProjectMemberRequest'>>,
   Check<Mirrors<UpdateProjectMemberRequest, 'UpdateProjectMemberRequest'>>,
   Check<Mirrors<UserMembership, 'UserMembership'>>,
+  // agent tokens
+  Check<Mirrors<AgentToken, 'AgentToken'>>,
+  Check<Mirrors<AgentTokenCreated, 'AgentTokenCreated'>>,
+  Check<Mirrors<CreateAgentTokenRequest, 'CreateAgentTokenRequest'>>,
   // alerting
   Check<Mirrors<AlertRule, 'AlertRule'>>,
   Check<Mirrors<CreateAlertRuleRequest, 'CreateAlertRuleRequest'>>,

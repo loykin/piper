@@ -316,8 +316,12 @@ only control-plane routes (the table's "Home only" row); every other
 reaches gin's NoRoute handler `relayProject`, which authenticates, checks
 the project role (viewer floor; the Member re-checks each route's role),
 and relays to the owner — the Local Member over the in-process transport,
-a remote Member over the tunnel. A new Member route is therefore served
-only by the owner, never by a Home handler. On the Member side
+a remote Member over the tunnel. The MCP endpoint is the one project path
+the Home routes explicitly (`ANY /api/projects/{p}/mcp`): it authenticates
+an agent token or the session, authorizes, checks the MCP Origin/Host
+policy and runs the same relay step (`relayToOwner`); the relay strips the
+credential, so the Member never sees an agent token. A new Member route is
+therefore served only by the owner, never by a Home handler. On the Member side
 `membertunnel.Endpoint` verifies each call, then serves it through
 `newMemberProjectRouter` (`internal/execplane/member_project.go`), or for project
 create and delete through `memberclient.Client`
@@ -326,7 +330,7 @@ project HTTP stream; there is no typed run call.
 
 | Path | Transport | Limits | Retry and idempotency |
 |---|---|---|---|
-| Every project API path: runs (submit, sweep, cancel, rerun, retry, logs and their SSE stream, metrics, artifact list and download), schedules, project credentials, alerting, serving, notebooks, notebook executions, MCP, viewers, MLflow, templates, uploads (`/uploads…`), project events (`/events`, SSE), notebook / serving / viewer browser proxies | Project HTTP stream, `relayProject` → `ServeProjectHTTP` ([contract-member-project-relay](../architecture/components.md#contract-member-project-relay)); bodies, `Range`, downloads and SSE pass through unbuffered | The Home bounds a body only by the 4 GiB blob ceiling; the owner's router applies each route's limit (JSON 1 MiB, upload 4 GiB); 32 KiB data frames | Not retried by the Home; a broken stream fails the request. Non-GET requests get an `Idempotency-Key` (the caller's, or one the Home adds); the Member project router records it in `project_mutations` for its JSON API routes (`projectclient.RecordMutations`). Same key with a different request → 409; same key in progress → 409; completed → the stored response. A client that sees a 503 retries with the same key. Uploads (write-once by name, 409 on a repeat), events and proxies are not recorded |
+| Every project API path: runs (submit, sweep, cancel, rerun, retry, logs and their SSE stream, metrics, artifact list and download), schedules, project credentials, alerting, serving, notebooks, notebook executions, MCP, viewers, MLflow, templates, uploads (`/uploads…`), project events (`/events`, SSE), notebook / serving / viewer browser proxies | Project HTTP stream, `relayProject` (MCP: its own route) → `ServeProjectHTTP` ([contract-member-project-relay](../architecture/components.md#contract-member-project-relay)); bodies, `Range`, downloads and SSE pass through unbuffered | The Home bounds a body only by the 4 GiB blob ceiling; the owner's router applies each route's limit (JSON 1 MiB, upload 4 GiB); 32 KiB data frames | Not retried by the Home; a broken stream fails the request. Non-GET requests get an `Idempotency-Key` (the caller's, or one the Home adds); the Member project router records it in `project_mutations` for its JSON API routes (`projectclient.RecordMutations`). Same key with a different request → 409; same key in progress → 409; completed → the stored response. A client that sees a 503 retries with the same key. Uploads (write-once by name, 409 on a repeat), events and proxies are not recorded |
 | Project create (`POST /api/projects`) | Typed RPC `CreateProject` to the owner, then the Home writes its directory entry | — | Not retried; an unreachable Member → 503 and nothing is written. The call is idempotent, so a repeated create adopts the Member's row |
 | Project delete (`DELETE /api/projects/:id`) | Typed RPC `DeleteProject` to the owner ([contract-member-rpc](../architecture/components.md#contract-member-rpc)), then the Home deletes its directory row | — | Not retried; an unreachable Member → 503 and the delete aborts, so it can be repeated |
 | Member system routes: `/api/system/federation/members/{m}/settings`, `…/backends`, `…/credentials…` (system admins only) | Project HTTP stream to Member `m`'s system router (`/system/…`) with a system delegation (empty project id, role admin); the Member serves its system router only to such a delegation | As above | Not retried; a Member the Home does not know → 404, a known one that is not connected → 503 (the UI does not offer it; [connection state](#connection-state)) |
@@ -335,7 +339,7 @@ project HTTP stream; there is no typed run call.
 
 **Fail-closed rule.** The Home mounts no Member handler: every project
 route is registered only on the Member project router, and the Home
-reaches it only through `relayProject`. A new project route therefore
+reaches it only through the relay step (`relayProject`, or the MCP route). A new project route therefore
 cannot be served by the Home; a path the owner does not serve answers 404
 there. An unreachable Member answers 503
 (`memberclient.ErrMemberUnavailable`); other relay failures answer 502.
@@ -396,7 +400,7 @@ other stops too. Checked by `TestE2E_HomeWithDockerMemberWorkloadListener`
 ### Events
 
 `GET /api/projects/{p}/events` is relayed over the streaming relay to the
-project's owner, whose project router (`GET /projects/{p}/events`) streams
+project's owner, whose project router (`GET /api/projects/{p}/events`) streams
 that project's events from its own event bus as SSE. The tunnel flushes
 each chunk, and the Member request ends when the Home request ends.
 There is no installation-wide event stream.

@@ -11,6 +11,8 @@ import (
 	"github.com/lib/pq"
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
+
+	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/template"
 )
 
@@ -68,7 +70,7 @@ func (r *pipelineRepo) Create(ctx context.Context, t *template.Template) error {
 			t.Description, t.TagsJSON, t.YAML, t.SnapshotID, t.VolumeID,
 			t.CreatedAt, t.UpdatedAt)
 		if err != nil {
-			if pgErr, ok := err.(*pq.Error); ok && pgErr.Code == "23505" {
+			if store.IsUniqueViolation(err) {
 				return template.ErrVersionExists
 			}
 		}

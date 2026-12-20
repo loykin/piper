@@ -11,6 +11,7 @@ import (
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
 	"github.com/loykin/piper/internal/auth"
 	"github.com/loykin/piper/internal/security"
+	"github.com/loykin/piper/internal/store"
 )
 
 // ── UserRepository ───────────────────────────────────────────────────────────
@@ -254,6 +255,82 @@ func (r *sessionRepo) RecordLoginAttempt(ctx context.Context, attempt *auth.Logi
 		_, err := db.ExecContext(ctx,
 			`INSERT INTO login_history (id, user_id, username, success, failure_reason, attempted_at) VALUES (?, ?, ?, ?, ?, ?)`,
 			attempt.ID, attempt.UserID, attempt.Username, attempt.Success, attempt.FailureReason, attempt.AttemptedAt)
+		return err
+	})
+}
+
+// ── AgentTokenRepository ─────────────────────────────────────────────────────
+
+type agentTokenRepo struct{ sqlxadapter.Source }
+
+func NewAgentTokenRepo(exec *dbstore.Executor[*sqlx.DB], source string) auth.AgentTokenRepository {
+	return &agentTokenRepo{Source: sqlxadapter.NewSource(source, exec)}
+}
+
+const agentTokenColumns = `id, project_id, user_id, name, role, token_hash, display_prefix, created_at, expires_at, last_used_at`
+
+func (r *agentTokenRepo) Create(ctx context.Context, t *auth.AgentToken) error {
+	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
+		q := db.Rebind(`INSERT INTO agent_tokens (` + agentTokenColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		_, err := db.ExecContext(ctx, q, t.ID, t.ProjectID, t.UserID, t.Name, t.Role, t.TokenHash, t.DisplayPrefix, t.CreatedAt, t.ExpiresAt, t.LastUsedAt)
+		if store.IsUniqueViolation(err) {
+			// (project_id, user_id, name) is the one unique key a caller
+			// can repeat; the id and the hash are random.
+			return security.ErrAgentTokenNameTaken
+		}
+		return err
+	})
+}
+
+func (r *agentTokenRepo) getOne(ctx context.Context, where string, args ...any) (*auth.AgentToken, error) {
+	var t auth.AgentToken
+	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
+		return db.GetContext(ctx, &t, db.Rebind(`SELECT `+agentTokenColumns+` FROM agent_tokens WHERE `+where), args...)
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+func (r *agentTokenRepo) GetByHash(ctx context.Context, hash string) (*auth.AgentToken, error) {
+	return r.getOne(ctx, `token_hash=?`, hash)
+}
+
+func (r *agentTokenRepo) Get(ctx context.Context, projectID, id string) (*auth.AgentToken, error) {
+	return r.getOne(ctx, `project_id=? AND id=?`, projectID, id)
+}
+
+func (r *agentTokenRepo) List(ctx context.Context, projectID, userID string) ([]*auth.AgentToken, error) {
+	query := `SELECT ` + agentTokenColumns + ` FROM agent_tokens WHERE project_id=?`
+	args := []any{projectID}
+	if userID != "" {
+		query += ` AND user_id=?`
+		args = append(args, userID)
+	}
+	query += ` ORDER BY created_at DESC, id`
+	out := []*auth.AgentToken{}
+	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
+		return db.SelectContext(ctx, &out, db.Rebind(query), args...)
+	})
+	return out, err
+}
+
+func (r *agentTokenRepo) Delete(ctx context.Context, projectID, id string) error {
+	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
+		_, err := db.ExecContext(ctx, db.Rebind(`DELETE FROM agent_tokens WHERE project_id=? AND id=?`), projectID, id)
+		return err
+	})
+}
+
+func (r *agentTokenRepo) TouchLastUsed(ctx context.Context, id string, at, staleBefore time.Time) error {
+	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
+		_, err := db.ExecContext(ctx,
+			db.Rebind(`UPDATE agent_tokens SET last_used_at=? WHERE id=? AND (last_used_at IS NULL OR last_used_at < ?)`),
+			at, id, staleBefore)
 		return err
 	})
 }

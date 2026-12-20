@@ -70,15 +70,47 @@ func NewHandler(deps Deps, cfg Config) *Handler {
 // RegisterRoutes mounts the MCP endpoint on rg — a project-scoped router
 // group that already carries :project_id and at least viewer role (see
 // internal/notebook/execution.Handler.RegisterRoutes's doc comment for the
-// sibling convention this mirrors; member_project.go registers this the
-// same way, gated by its own enabled flag).
+// sibling convention this mirrors; member_project.go registers this on
+// every execution plane).
 //
-// Only POST is implemented (design doc's own framing: "GET/SSE is not
-// offered in v1" is explicitly optional, and POST-only JSON-RPC responses
-// are recorded by the Member router's idempotency middleware far more
-// simply than a long-lived SSE stream would be).
+// Streamable HTTP (2025-06-18 and 2025-11-25): POST carries JSON-RPC; the
+// server offers no standalone SSE stream, so GET answers 405 with
+// Allow: POST; DELETE ends the caller's own session (204), and any other
+// session id answers 404.
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/mcp", h.serveMCP)
+	rg.GET("/mcp", func(c *gin.Context) {
+		c.Header("Allow", http.MethodPost)
+		c.JSON(http.StatusMethodNotAllowed, gin.H{"error": "this MCP server offers no SSE stream; send requests with POST"})
+	})
+	rg.DELETE("/mcp", h.deleteSession)
+}
+
+// session returns the caller's session named by the request's
+// Mcp-Session-Id: it must exist, be unexpired, and be bound to this
+// project and this caller's identity. A session id minted for another
+// identity is not usable by a different authenticated caller, even one
+// with access to the same project (a leaked id, or two users behind one
+// proxy).
+func (h *Handler) session(c *gin.Context, projectID string) (*piperMCP.Session, bool) {
+	sess, ok := h.sessions.Get(c.GetHeader(piperMCP.SessionIDHeader))
+	if !ok || sess.ProjectID != projectID || sess.IdentityID != identityIDFrom(c) {
+		return nil, false
+	}
+	return sess, true
+}
+
+// deleteSession ends the caller's session: 204, or 404 for a missing,
+// expired or foreign session id.
+func (h *Handler) deleteSession(c *gin.Context) {
+	pctx, _ := project.FromContext(c.Request.Context())
+	sess, ok := h.session(c, pctx.ID)
+	if !ok {
+		c.JSON(http.StatusNotFound, gin.H{"error": "unknown or expired MCP session"})
+		return
+	}
+	h.sessions.Delete(sess.ID)
+	c.Status(http.StatusNoContent)
 }
 
 func actorFrom(c *gin.Context, clientID string) execution.Actor {
@@ -149,7 +181,7 @@ func (h *Handler) serveMCP(c *gin.Context) {
 	peeked, isSingle := peekInitialize(body)
 	isInitialize := isSingle && peeked.Method == "initialize"
 
-	if err := piperMCP.ValidateProtocolVersionHeader(c.GetHeader("MCP-Protocol-Version"), isInitialize); err != nil {
+	if err := piperMCP.ValidateProtocolVersionHeader(c.GetHeader(piperMCP.ProtocolVersionHeader), isInitialize); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -166,18 +198,10 @@ func (h *Handler) serveMCP(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "missing " + piperMCP.SessionIDHeader + " header"})
 			return
 		}
-		sess, ok := h.sessions.Get(sessionID)
-		if !ok || sess.ProjectID != pctx.ID || sess.IdentityID != identityIDFrom(c) {
-			// design doc §8.1: an invalid/expired session must not silently
-			// fall back to an unauthenticated call — the client must
-			// re-initialize. The identity check additionally enforces the
-			// doc's "bound to the user ..." requirement: a session ID minted
-			// for one identity must not be usable by a different
-			// authenticated caller even when both hold viewer+ on the same
-			// project (e.g. a leaked session id, or two browser tabs
-			// signed in as different users against the same reverse
-			// proxy) — otherwise IdentityID would be recorded on Create
-			// but never actually mean anything.
+		sess, ok := h.session(c, pctx.ID)
+		if !ok {
+			// An invalid or expired session never falls back to a
+			// sessionless call: 404 tells the client to re-initialize.
 			c.JSON(http.StatusNotFound, gin.H{"error": "unknown or expired MCP session"})
 			return
 		}
@@ -191,7 +215,9 @@ func (h *Handler) serveMCP(c *gin.Context) {
 	server := h.buildServer(pctx.ID)
 	out, hasResponse := server.HandleMessage(ctx, body)
 
-	if isInitialize && hasResponse {
+	// Only an initialize that succeeded opens a session; one answered with
+	// a JSON-RPC error leaves nothing behind.
+	if isInitialize && hasResponse && initializeSucceeded(out) {
 		sess, err := h.sessions.Create(actor.ID, pctx.ID, clientID)
 		if err != nil {
 			httpx.InternalError(c, err, "failed to create MCP session")
@@ -207,6 +233,13 @@ func (h *Handler) serveMCP(c *gin.Context) {
 		return
 	}
 	c.Data(http.StatusOK, "application/json", out)
+}
+
+// initializeSucceeded reports whether out, the response to a single
+// initialize request, carries a result rather than an error.
+func initializeSucceeded(out []byte) bool {
+	var resp piperMCP.Response
+	return json.Unmarshal(out, &resp) == nil && resp.Error == nil && len(resp.Result) > 0
 }
 
 func (h *Handler) buildServer(projectID string) *piperMCP.Server {

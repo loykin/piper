@@ -503,6 +503,73 @@ func TestSessionRequiredAndValidated(t *testing.T) {
 	})
 }
 
+// An initialize answered with a JSON-RPC error opens no session.
+func TestFailedInitializeOpensNoSession(t *testing.T) {
+	fx := newTestFixture(t)
+	w, resp := doCall(t, fx.router, callOpts{projectID: "proj-1"}, rpcReq{
+		ID: 1, Method: "initialize", Params: map[string]any{"protocolVersion": 123, "clientInfo": map[string]string{"name": "t"}},
+	})
+	if w.Code != http.StatusOK || resp.Error == nil {
+		t.Fatalf("initialize with a non-string version: status=%d body=%s, want a JSON-RPC error", w.Code, w.Body.String())
+	}
+	if sid := w.Header().Get(piperMCP.SessionIDHeader); sid != "" || fx.handler.sessions.Count() != 0 {
+		t.Fatalf("failed initialize opened a session: header=%q count=%d", sid, fx.handler.sessions.Count())
+	}
+}
+
+// GET answers 405 with Allow: POST (no standalone SSE stream); DELETE ends
+// the caller's own session and answers 404 for any other id.
+func TestMCPGetAndDelete(t *testing.T) {
+	fx := newTestFixture(t)
+	serve := func(r *gin.Engine, method, projectID, sessionID string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "/api/projects/"+projectID+"/mcp", nil)
+		if sessionID != "" {
+			req.Header.Set(piperMCP.SessionIDHeader, sessionID)
+		}
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+	if w := serve(fx.router, http.MethodGet, "proj-1", ""); w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != http.MethodPost {
+		t.Fatalf("GET: status=%d Allow=%q, want 405 and POST", w.Code, w.Header().Get("Allow"))
+	}
+
+	sessionID, version := mustInitialize(t, fx.router, "proj-1")
+	for _, tc := range []struct {
+		name, projectID, sessionID string
+		router                     *gin.Engine
+	}{
+		{"no session id", "proj-1", "", fx.router},
+		{"unknown session id", "proj-1", "does-not-exist", fx.router},
+		{"another project", "proj-2", sessionID, fx.router},
+		{"another identity", "proj-1", sessionID, otherIdentityRouter(fx.handler)},
+	} {
+		if w := serve(tc.router, http.MethodDelete, tc.projectID, tc.sessionID); w.Code != http.StatusNotFound {
+			t.Errorf("DELETE with %s: status=%d, want 404", tc.name, w.Code)
+		}
+	}
+	if w := serve(fx.router, http.MethodDelete, "proj-1", sessionID); w.Code != http.StatusNoContent {
+		t.Fatalf("DELETE own session: status=%d body=%s, want 204", w.Code, w.Body.String())
+	}
+	if w, _ := doCall(t, fx.router, callOpts{projectID: "proj-1", sessionID: sessionID, protocolVersion: version}, rpcReq{ID: 2, Method: "tools/list"}); w.Code != http.StatusNotFound {
+		t.Fatalf("a request on the deleted session: status=%d, want 404", w.Code)
+	}
+	if w := serve(fx.router, http.MethodDelete, "proj-1", sessionID); w.Code != http.StatusNotFound {
+		t.Fatalf("DELETE again: status=%d, want 404", w.Code)
+	}
+}
+
+// otherIdentityRouter mounts h like newTestRouter, as another user.
+func otherIdentityRouter(h *Handler) *gin.Engine {
+	r := gin.New()
+	h.RegisterRoutes(r.Group("/api/projects/:project_id", func(c *gin.Context) {
+		ctx := project.WithContext(c.Request.Context(), project.Context{ID: c.Param("project_id"), Role: security.ProjectRoleViewer})
+		c.Request = c.Request.WithContext(security.WithIdentity(ctx, &security.Identity{ID: "user-2"}))
+		c.Next()
+	}))
+	return r
+}
+
 // TestSessionExpiry proves an issued session stops working once its TTL
 // elapses.
 func TestSessionExpiry(t *testing.T) {

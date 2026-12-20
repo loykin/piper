@@ -33,3 +33,21 @@ type LoginAttempt struct {
 	FailureReason string    `db:"failure_reason"`
 	AttemptedAt   time.Time `db:"attempted_at"`
 }
+
+// AgentToken is the persisted agent token. The secret is stored only as
+// TokenHash (SHA-256, as refresh tokens); DisplayPrefix is the first
+// characters after security.AgentTokenPrefix, for recognition. Role is a
+// ceiling: the effective role at each use is min(Role, the holder's
+// membership role then).
+type AgentToken struct {
+	ID            string     `db:"id"`
+	ProjectID     string     `db:"project_id"`
+	UserID        string     `db:"user_id"`
+	Name          string     `db:"name"`
+	Role          string     `db:"role"`
+	TokenHash     string     `db:"token_hash"`
+	DisplayPrefix string     `db:"display_prefix"`
+	CreatedAt     time.Time  `db:"created_at"`
+	ExpiresAt     time.Time  `db:"expires_at"`
+	LastUsedAt    *time.Time `db:"last_used_at"`
+}

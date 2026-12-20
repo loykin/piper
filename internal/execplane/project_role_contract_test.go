@@ -105,7 +105,6 @@ func TestProjectRoutesEnforceDeclaredRole(t *testing.T) {
 		return cfg, err
 	}
 	cfg := Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}}
-	cfg.MCP.Enabled = true
 	p := newTestPiperWithAuth(t, cfg, controlplane.AuthConfig{Factory: factory})
 	ctx := context.Background()
 	const projectID = "roles"

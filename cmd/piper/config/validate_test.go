@@ -52,10 +52,14 @@ func TestValidateServerRejectsInvalidNotebookExecutionAndMCP(t *testing.T) {
 	if err := ValidateServer(invalidLimit); err == nil || !strings.Contains(err.Error(), "concurrency limits") {
 		t.Fatalf("unexpected limit error: %v", err)
 	}
-	missingOrigin := base
-	missingOrigin.MCP.Enabled = true
-	if err := ValidateServer(missingOrigin); err == nil || !strings.Contains(err.Error(), "allowed_origins") {
-		t.Fatalf("unexpected MCP origin error: %v", err)
+	// mcp.allowed_origins is optional: empty admits no browser origin.
+	if err := ValidateServer(base); err != nil {
+		t.Fatalf("Home with a Local Member and no mcp.allowed_origins rejected: %v", err)
+	}
+	negativeTTL := base
+	negativeTTL.MCP.SessionTTL = -time.Minute
+	if err := ValidateServer(negativeTTL); err == nil || !strings.Contains(err.Error(), "mcp.session_ttl") {
+		t.Fatalf("unexpected MCP session TTL error: %v", err)
 	}
 }
 
@@ -381,7 +385,6 @@ func TestValidateControlPlaneOnlyHome(t *testing.T) {
 		"notebook":                      func(c *RootConfig) { c.Notebook.PortRange = "9000-9100" },
 		"outbound":                      func(c *RootConfig) { c.Outbound.AllowHTTP = true },
 		"runtime":                       func(c *RootConfig) { c.Runtime.WorkloadAddr = ":9999" },
-		"mcp.enabled":                   func(c *RootConfig) { c.MCP.Enabled = true; c.MCP.AllowedOrigins = []string{"https://x"} },
 		"mcp.session_ttl":               func(c *RootConfig) { c.MCP.SessionTTL = time.Minute },
 		"server.workload_key":           func(c *RootConfig) { c.Server.WorkloadKey = "key" },
 		"server.secret_encryption_key":  func(c *RootConfig) { c.Server.SecretEncryptionKey = "key" },
@@ -425,12 +428,5 @@ func TestValidateMemberRejectsControlPlaneKeys(t *testing.T) {
 		if err := ValidateServer(c); err == nil || !strings.Contains(err.Error(), key) || !strings.Contains(err.Error(), "control-plane key") {
 			t.Errorf("%s on a Member: %v", key, err)
 		}
-	}
-	// An enabled MCP endpoint on a Member is the execution half; the
-	// Origin allowlist is its Home's.
-	mcp := member()
-	mcp.MCP.Enabled = true
-	if err := ValidateServer(mcp); err != nil {
-		t.Fatalf("Member with mcp.enabled rejected: %v", err)
 	}
 }

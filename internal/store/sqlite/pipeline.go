@@ -11,6 +11,8 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
+
+	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/template"
 )
 
@@ -67,7 +69,7 @@ func (r *pipelineRepo) Create(ctx context.Context, t *template.Template) error {
 			t.ProjectID, t.ID, t.Name, t.Version,
 			t.Description, t.TagsJSON, t.YAML, t.SnapshotID, t.VolumeID,
 			t.CreatedAt, t.UpdatedAt)
-		if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed") {
+		if store.IsUniqueViolation(err) {
 			return template.ErrVersionExists
 		}
 		return err

@@ -46,10 +46,15 @@ fails to load, `ProjectLayout` and the root redirect show the load error with Re
 the no-access notice.
 
 A page under a sidebar item whose `capability` the server lacks (`nav.ts`
-`unavailableNavItem`, the sidebar's own rule) renders "Not Available on This
+`unavailablePage`, the sidebar's own rule) renders "Not Available on This
 Server" when opened by URL, so it never calls an API the server did not
 register. Give a new page that needs a capability that capability on its
-sidebar item; never a check of its own.
+sidebar item; never a check of its own. When only some pages under an item
+need it, list them in the item's `gated` (`{ to, label, capability }`: `to`
+and everything below it): AI Agents is always there, but its token pages
+(`agents/tokens/…`) need `agent_tokens`. A page that links to a gated page
+asks `unavailablePage` for the link's path and leaves the link and the
+calls behind it out (the Access tab in trusted mode).
 
 ## Sidebar
 

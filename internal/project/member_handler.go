@@ -169,7 +169,11 @@ func (h *MemberHandler) memberView(c *gin.Context, member *security.ProjectMembe
 
 func (h *MemberHandler) remove(c *gin.Context) {
 	projectContext, _ := FromContext(c.Request.Context())
-	if err := h.members.RemoveMember(c.Request.Context(), projectContext.ID, c.Param("user_id")); err != nil {
+	member, err := h.members.GetMember(c.Request.Context(), projectContext.ID, c.Param("user_id"))
+	if httpx.LookupFailed(c, err, member != nil, "member not found") {
+		return
+	}
+	if err := h.members.RemoveMember(c.Request.Context(), projectContext.ID, member.UserID); err != nil {
 		httpx.InternalError(c, err)
 		return
 	}

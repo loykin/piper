@@ -125,7 +125,7 @@ is carried by a shared component, so following it is the default:
 | Concern | Rule | Carried by |
 |---|---|---|
 | Create button | `toolbarRight`, "+ New {Noun}" (e.g. "New Rule"). A resource that is started rather than just created uses its verb: "Deploy Service", "Launch Notebook". | `shared/components/CreateButton` |
-| Which actions confirm | Irreversible or interrupting actions confirm: Delete, Remove, Stop, Cancel, Purge. Reversible ones run immediately: Enable/Disable, Start, Restart, Rerun, Approve/Deny. | `ConfirmVerb` (`lib/copy.ts`), used by `ConfirmDialog` |
+| Which actions confirm | Irreversible or interrupting actions confirm: Delete, Remove, Stop, Cancel, Purge, Revoke. Reversible ones run immediately: Enable/Disable, Start, Restart, Rerun, Approve/Deny. | `ConfirmVerb` (`lib/copy.ts`), used by `ConfirmDialog` |
 | Confirm copy | Title "{Verb} this {noun}?", button "{Verb} {noun}" → "{Verbing}…" while pending, Cancel button ("Back" for the verb Cancel). The description names the specific target. | `ConfirmDialog` (`verb`, `noun`, `description`) |
 | Failed confirmed action | The dialog stays open and shows the error (`error` prop). Never close it before the mutation settles. | `useDeleteTarget` / `useConfirmAction` `.confirm()` |
 | Failed unconfirmed action | Shown in the page `notice` or at the top of the panel — never swallowed, never `alert()`. Empty `catch {}` and browser dialogs (`alert`, `confirm`, `prompt`, bare or via `window.`/`globalThis.`/`self.`) are lint errors. | `shared/components/MutationErrors` |
@@ -160,6 +160,17 @@ Reference implementations:
   `features/access/components/UserDetailPanel.tsx`,
   `features/credentials/components/CredentialDetailPanel.tsx`,
   `features/uploads/components/UploadDetailPanel.tsx` (read-only file list)
+
+## One-time secrets
+
+A create response that carries a secret shown once (an agent token) is
+shown on the create page itself, in place of the form: the secret with a
+`shared/components/CopyBlock`, what to do with it, and a Done button back
+to the list. The secret lives only in that page's state — never in a URL, a
+query key or browser storage — and its mutation hook sets `gcTime: 0`, so
+leaving the page drops it from the mutation cache too
+(`pages/agents/AgentTokenCreatePage.tsx`, `features/agent-tokens/hooks.ts`).
+The list and panel show only the non-secret prefix.
 
 ## Tabs (`DataBodyTemplate.Tab`)
 
@@ -239,7 +250,9 @@ inside a detail view, where the view already needs the full set (a run's
 steps in `features/runs/components/StepList.tsx`), may page on the client
 with `DataGridPaginationCompact`. Anything that grows over time pages on the
 server — a schedule's runs on the schedule detail page and panel use
-`useRunsPaged`. `pages/pipelines/RunsPage.tsx` /
+`useRunsPaged`. Agent tokens are the other exception: the endpoint returns a
+holder's (or, for a project admin, the project's) tokens in full, so the
+Access tab's grid has no pagination. `pages/pipelines/RunsPage.tsx` /
 `features/runs/{api,hooks}.ts` (`useRunsPaged`) is the reference
 implementation — copy its shape for a new list page:
 

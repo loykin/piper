@@ -70,9 +70,6 @@ type ServeOption struct {
 // the Local Member's execution plane, then seeds the default project on
 // the Local Member. A Home without a runtime starts with an empty directory.
 func New(cfg Config) (*App, error) {
-	if err := cfg.validateBundle(); err != nil {
-		return nil, err
-	}
 	control, err := controlplane.New(cfg.controlConfig())
 	if err != nil {
 		return nil, err

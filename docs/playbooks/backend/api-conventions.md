@@ -43,6 +43,13 @@ must follow these rules so standalone and federated routing expose the same API.
   to the owning Member — the Local Member too, over the in-process
   transport. A new Member route therefore needs no Home change, and nothing
   project-scoped is answered from the Home's process.
+- Every project route has exactly one public path, and the Member project
+  router mounts it there; the Home relays the path unchanged. The JSON API
+  (MCP and the event stream included) lives under
+  `/api/projects/{p}/…`, the browser proxies (notebook, viewer, predict)
+  under `/projects/{p}/…`. The other form of a path answers 404 at the
+  owner, so a policy the Home applies on one path's route cannot be
+  bypassed through the other.
 - The relay is one HTTP stream for every project request: bodies, `Range`
   and other headers (minus Piper's credentials), downloads and SSE pass
   through unbuffered. The owner's router applies each route's body limit.
@@ -56,7 +63,16 @@ must follow these rules so standalone and federated routing expose the same API.
   are registered beside it and are not recorded.
 - A route that needs the browser's `Origin`/`Host` (MCP) is checked at the
   Home's edge, against the request the client sent; the Member does not
-  check it.
+  check it. MCP is the one project path the Home routes explicitly (Origin
+  and Host check with CORS, then authenticate, authorize and the same relay
+  step); the NoRoute relay has no MCP case. The edge check runs before
+  authentication: it refuses a disallowed `Origin` or `Host` with 403, and
+  for an allowed origin answers the CORS preflight (204) and adds
+  `Access-Control-Allow-Origin` (no credentials mode) to the response.
+- A create that must be unique relies on the database's unique key, not a
+  read-then-insert check: the repository maps `store.IsUniqueViolation`
+  (SQLite 2067/1555, Postgres 23505; the one place either driver's code is
+  read) to the domain's conflict error, which the handler answers as 409.
 - Renaming or reshaping a published endpoint requires an explicit compatibility
   window in the OpenAPI contract and tests. Do not leave silent aliases or
   frontend-only compatibility branches behind.
@@ -94,10 +110,14 @@ must follow these rules so standalone and federated routing expose the same API.
   struct or a model.
 - No response field carries a secret value: report a secret as set or not
   (`token_set`) and redact URLs. Request bodies (login, credential data) are
-  the only place a secret crosses the API.
+  the only place a secret crosses the API, with one exception: the create
+  that issues a credential answers its secret once (`AgentTokenCreated`, the
+  201 of `POST /agent-tokens`).
   `TestOpenAPIResponsesCarryNoSecrets` fails on a string field named like a
   secret (token, password, secret, api_key, dsn, …) in any response type;
-  there is no allow-list, so reshape the field rather than exempting it.
+  there is no allow-list, so reshape the field rather than exempting it. The
+  issued-credential body is bound as `createdSecretSchema`: its only secret
+  field is the top-level `secret`, and it may answer only a POST 201.
 - Every JSON request and response body in `docs/reference/openapi.yaml` is a
   `$ref` to `components.schemas` (or an array of one), never an inline
   object: only a component is mapped to a Go type and checked.
@@ -128,6 +148,11 @@ must follow these rules so standalone and federated routing expose the same API.
   contract test and the UI's generated role table both read that list; a
   new browser route adds an entry there, never a table in a test or a
   role hard-coded in the UI.
+- Agent tokens (`piper_agent_…`) authenticate only the MCP route
+  (`ANY /api/projects/{project_id}/mcp`, the Home's `authenticateMCP`); every
+  other route reads only the session credential, so an agent token there
+  answers 401. A token's identity is scoped to its project and role ceiling
+  (`security.Identity.ProjectScope`), which only the Authorizer applies.
 - `TestProjectRoutesEnforceDeclaredRole` walks every project route through
   the Home with built-in auth: a route with no declared role fails, a
   caller one role below answers 403 (below viewer: a signed-in non-member;

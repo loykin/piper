@@ -76,14 +76,26 @@ func TestInitialize(t *testing.T) {
 	}
 }
 
-func TestInitializeRejectsUnsupportedVersion(t *testing.T) {
+// initialize negotiates: a supported version is answered as requested, an
+// unsupported one with the newest version Piper supports.
+func TestInitializeNegotiatesVersion(t *testing.T) {
 	s := testServer()
-	resp := mustHandle(t, s, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"1999-01-01","clientInfo":{"name":"tester"}}}`)
-	if resp.Error == nil {
-		t.Fatal("expected an error for unsupported protocol version")
-	}
-	if resp.Error.Code != CodeInvalidParams {
-		t.Errorf("code = %d, want %d", resp.Error.Code, CodeInvalidParams)
+	for requested, want := range map[string]string{
+		ProtocolVersion20250618: ProtocolVersion20250618,
+		ProtocolVersion20251125: ProtocolVersion20251125,
+		"1999-01-01":            ProtocolVersion20251125,
+	} {
+		resp := mustHandle(t, s, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"`+requested+`","clientInfo":{"name":"tester"}}}`)
+		if resp.Error != nil {
+			t.Fatalf("initialize %s: unexpected error %+v", requested, resp.Error)
+		}
+		var result InitializeResult
+		if err := json.Unmarshal(resp.Result, &result); err != nil {
+			t.Fatal(err)
+		}
+		if result.ProtocolVersion != want {
+			t.Errorf("initialize %s: protocolVersion = %q, want %q", requested, result.ProtocolVersion, want)
+		}
 	}
 }
 

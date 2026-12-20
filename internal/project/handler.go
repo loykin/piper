@@ -90,21 +90,22 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 func (h *Handler) list(c *gin.Context) {
 	ctx := c.Request.Context()
 	roleOf := func(string) (security.ProjectRole, bool) { return security.ProjectRoleAdmin, true }
+	var memberships map[string]security.ProjectRole
 	if h.authorizer != nil {
 		identity, _ := security.IdentityFromContext(ctx)
 		if identity == nil {
 			security.RespondUnauthorized(c, "")
 			return
 		}
+		var err error
+		if memberships, err = h.authorizer.ListProjectRoles(ctx, identity); err != nil {
+			httpx.InternalError(c, err, "role lookup failed")
+			return
+		}
 		// The Authorizer owns system-admin policy; do not infer it from identity fields.
 		if err := h.authorizer.AuthorizeSystem(ctx, identity); err != nil {
-			roles, err := h.authorizer.ListProjectRoles(ctx, identity)
-			if err != nil {
-				httpx.InternalError(c, err, "role lookup failed")
-				return
-			}
 			roleOf = func(projectID string) (security.ProjectRole, bool) {
-				role, ok := roles[projectID]
+				role, ok := memberships[projectID]
 				return role, ok
 			}
 		}
@@ -118,7 +119,7 @@ func (h *Handler) list(c *gin.Context) {
 	out := make([]Response, 0, len(projects))
 	for _, p := range visibleProjects(projects) {
 		if role, ok := roleOf(p.ID); ok {
-			out = append(out, NewResponse(p, role))
+			out = append(out, NewResponse(p, role, memberships[p.ID]))
 		}
 	}
 	c.JSON(http.StatusOK, out)
@@ -191,17 +192,40 @@ func (h *Handler) create(c *gin.Context) {
 		return
 	}
 	// Only a system admin (or trusted mode) creates projects: admin in each.
-	c.JSON(http.StatusCreated, NewResponse(p, security.ProjectRoleAdmin))
+	membership, err := h.membershipRole(c, p.ID)
+	if err != nil {
+		httpx.InternalError(c, err, "role lookup failed")
+		return
+	}
+	c.JSON(http.StatusCreated, NewResponse(p, security.ProjectRoleAdmin, membership))
 }
 
-// get answers the project resolved by Require, with the caller's role.
+// get answers the project resolved by Require, with the caller's role and
+// membership role.
 func (h *Handler) get(c *gin.Context) {
 	projectContext, _ := FromContext(c.Request.Context())
 	p, err := h.repo.Get(c.Request.Context(), projectContext.ID)
 	if httpx.LookupFailed(c, err, p != nil, "project not found") {
 		return
 	}
-	c.JSON(http.StatusOK, NewResponse(p, projectContext.Role))
+	membership, err := h.membershipRole(c, p.ID)
+	if err != nil {
+		httpx.InternalError(c, err, "role lookup failed")
+		return
+	}
+	c.JSON(http.StatusOK, NewResponse(p, projectContext.Role, membership))
+}
+
+// membershipRole is the caller's membership role in projectID, 0 when the
+// caller is not a member, and always 0 in trusted mode (no identity, no
+// memberships).
+func (h *Handler) membershipRole(c *gin.Context, projectID string) (security.ProjectRole, error) {
+	identity, _ := security.IdentityFromContext(c.Request.Context())
+	if h.authorizer == nil || identity == nil {
+		return 0, nil
+	}
+	memberships, err := h.authorizer.ListProjectRoles(c.Request.Context(), identity)
+	return memberships[projectID], err
 }
 
 func (h *Handler) delete(c *gin.Context) {

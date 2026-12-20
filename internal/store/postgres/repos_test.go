@@ -12,6 +12,7 @@ import (
 	"github.com/loykin/piper/internal/integration/mlflow"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/controlstore"
+	controlpostgres "github.com/loykin/piper/internal/store/controlstore/postgres"
 	"github.com/loykin/piper/internal/store/execstore"
 	"github.com/loykin/piper/internal/store/repotest"
 )
@@ -77,6 +78,15 @@ func TestExecutionProjectRepo_Postgres(t *testing.T) {
 func TestFederationRepo_Postgres(t *testing.T) {
 	control, _ := openPostgresPlanes(t)
 	repotest.FederationRepoSuite(t, control.Federation, control.Directory)
+}
+
+func TestAgentTokenRepo_Postgres(t *testing.T) {
+	control, _ := openPostgresPlanes(t)
+	exec := control.Executor()
+	repotest.AgentTokenRepoSuite(t, control.Directory,
+		controlpostgres.NewUserRepo(exec, store.PrimarySource),
+		controlpostgres.NewMemberRepo(exec, store.PrimarySource),
+		controlpostgres.NewAgentTokenRepo(exec, store.PrimarySource))
 }
 
 func TestSubmissionRepo_Postgres(t *testing.T) {

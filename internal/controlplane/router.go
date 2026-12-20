@@ -207,68 +207,119 @@ func (p *App) Handler(extra http.Handler, routing Routing) http.Handler {
 	r.GET("/ui", func(c *gin.Context) { c.Redirect(http.StatusMovedPermanently, "/ui/") })
 	r.GET("/ui/*filepath", gin.WrapH(http.StripPrefix("/ui", ui.Handler())))
 
+	// The MCP endpoint is the one project route an agent token opens
+	// (docs/decisions/0011-agent-tokens-authenticate-only-mcp.md): its edge
+	// check (Origin/Host, CORS) runs first, then its own authentication,
+	// then the same relay. It is the endpoint's only public path; the
+	// Member serves no /projects/{p}/mcp.
+	relay := p.relayToOwner(owners, refFor)
+	r.Any("/api/projects/:project_id/mcp", p.checkMCPEdge(), p.authenticateMCP(), p.authorizeProject(), relay)
+
 	// Everything else under a project belongs to its owner.
-	r.NoRoute(p.relayProject(owners, refFor))
+	r.NoRoute(p.relayProject(relay))
 
 	return r
 }
 
-// splitProjectPath splits a project-owned path, /api/projects/{p}/rest or
-// /projects/{p}/rest, into the project id and rest. api reports the /api
-// form. ok is false for any other path, and for the project resource itself
-// (an empty rest), which is the Home's own.
-func splitProjectPath(path string) (projectID, rest string, api, ok bool) {
-	trimmed, api := strings.CutPrefix(path, "/api/projects/")
-	if !api {
-		var found bool
+// projectOfPath is the project id of a project-owned path,
+// /api/projects/{p}/rest or /projects/{p}/rest. ok is false for any other
+// path, and for the project resource itself (an empty rest), which is the
+// Home's own.
+func projectOfPath(path string) (projectID string, ok bool) {
+	trimmed, found := strings.CutPrefix(path, "/api/projects/")
+	if !found {
 		if trimmed, found = strings.CutPrefix(path, "/projects/"); !found {
-			return "", "", false, false
+			return "", false
 		}
 	}
 	projectID, rest, found := strings.Cut(trimmed, "/")
 	if !found || projectID == "" || rest == "" {
-		return "", "", false, false
+		return "", false
 	}
-	return projectID, "/" + rest, api, true
+	return projectID, true
 }
 
 // relayProject is the Home's NoRoute handler. For a project-owned path it
-// authenticates the caller, resolves the project and the caller's role
-// (project.Authorize, viewer floor; the owner's router enforces each
-// route's own role), applies the MCP Origin/Host edge check, and relays the
-// request to the owning Member over its transport's project HTTP stream,
-// with a delegation signed for that call. Every project request takes this
-// one path: bodies, Range requests, downloads and event streams pass
-// through unbuffered. A mutation (any method but GET and HEAD) without an
-// Idempotency-Key gets one, which the owner's router records
-// (projectclient.RecordMutations). It is fail closed by construction: the
-// Home mounts no Member handler, so a path the owner does not serve
-// answers 404 there. Any other unmatched path answers gin's 404.
-func (p *App) relayProject(owners func(memberID string) (membertunnel.Transport, error), refFor func(projectID, memberID string) project.ProjectRef) gin.HandlerFunc {
+// authenticates the caller with the session credential, resolves the
+// project and the caller's role (authorizeProject), and relays the request
+// to the owning Member (relay). Any other unmatched path answers gin's 404.
+// It is fail closed by construction: the Home mounts no Member handler, so
+// a path the owner does not serve answers 404 there.
+func (p *App) relayProject(relay gin.HandlerFunc) gin.HandlerFunc {
 	authenticate := p.authenticateUser()
-	// The MCP endpoint's DNS-rebinding defense is an edge check: it is made
-	// here, against the Origin and Host the client actually sent, not on
-	// the Member, which sees the relayed request.
-	mcpEdge := piperMCP.OriginHostPolicy{AllowedOrigins: p.cfg.MCPAllowedOrigins, AllowedHosts: p.cfg.MCPAllowedHosts}
+	authorize := p.authorizeProject()
 	return func(c *gin.Context) {
-		projectID, rest, api, ok := splitProjectPath(c.Request.URL.Path)
-		if !ok {
+		if _, ok := projectOfPath(c.Request.URL.Path); !ok {
 			c.Abort() // gin writes its default 404
 			return
 		}
-		if authenticate(c); c.IsAborted() {
-			return
-		}
-		if !project.Authorize(c, p.repos.Directory, p.cfg.Auth.Authorizer, projectID, security.ProjectRoleViewer) {
-			return
-		}
-		c.Abort()
-		if api && rest == "/mcp" {
-			if err := mcpEdge.Validate(c.Request); err != nil {
-				c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		for _, step := range []gin.HandlerFunc{authenticate, authorize, relay} {
+			if step(c); c.IsAborted() {
 				return
 			}
 		}
+	}
+}
+
+// authorizeProject resolves the request path's project and the caller's
+// role in it (project.Authorize, viewer floor; the owner's router enforces
+// each route's own role). It runs after an authenticate step.
+func (p *App) authorizeProject() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		projectID, _ := projectOfPath(c.Request.URL.Path)
+		if !project.Authorize(c, p.repos.Directory, p.cfg.Auth.Authorizer, projectID, security.ProjectRoleViewer) {
+			return
+		}
+		c.Next()
+	}
+}
+
+// checkMCPEdge is the MCP endpoint's DNS-rebinding defense and its CORS.
+// It is made on the Home, against the Origin and Host the client actually
+// sent, not on the Member, which sees the relayed request. It runs before
+// authentication, so a browser's preflight (which carries no credential)
+// from an allowed origin is answered here, and a disallowed Origin or Host
+// is refused before any credential is read. A request from an allowed
+// origin gets Access-Control-Allow-Origin and can read Mcp-Session-Id. No
+// Access-Control-Allow-Credentials is sent: a browser client authenticates
+// with an agent token in Authorization, never with the user's cookies.
+func (p *App) checkMCPEdge() gin.HandlerFunc {
+	policy := piperMCP.OriginHostPolicy{AllowedOrigins: p.cfg.MCPAllowedOrigins, AllowedHosts: p.cfg.MCPAllowedHosts}
+	return func(c *gin.Context) {
+		header := c.Writer.Header()
+		header.Add("Vary", "Origin")
+		if err := policy.Validate(c.Request); err != nil {
+			security.RespondForbidden(c, err.Error())
+			return
+		}
+		origin := c.GetHeader("Origin")
+		if origin == "" {
+			c.Next()
+			return
+		}
+		header.Set("Access-Control-Allow-Origin", origin)
+		header.Set("Access-Control-Expose-Headers", piperMCP.SessionIDHeader)
+		if c.Request.Method == http.MethodOptions && c.GetHeader("Access-Control-Request-Method") != "" {
+			header.Set("Access-Control-Allow-Methods", "POST, DELETE")
+			header.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept, "+piperMCP.SessionIDHeader+", "+piperMCP.ProtocolVersionHeader)
+			header.Set("Access-Control-Max-Age", "600")
+			c.AbortWithStatus(http.StatusNoContent)
+			return
+		}
+		c.Next()
+	}
+}
+
+// relayToOwner relays an authorized project request to the owning Member
+// over its transport's project HTTP stream, with a delegation signed for
+// that call: the caller's id and resolved role. Bodies, Range requests,
+// downloads and event streams pass through unbuffered. A mutation (any
+// method but GET and HEAD) without an Idempotency-Key gets one, which the
+// owner's router records (projectclient.RecordMutations). It is the last
+// step of every project request the Home does not serve itself.
+func (p *App) relayToOwner(owners func(memberID string) (membertunnel.Transport, error), refFor func(projectID, memberID string) project.ProjectRef) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Abort()
 		projectContext, _ := project.FromContext(c.Request.Context())
 		owner, err := owners(projectContext.OwnerMemberID)
 		if err != nil {
@@ -381,6 +432,28 @@ func (rw *responseRecorder) Write(b []byte) (int, error) {
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
+
+// authenticateMCP authenticates the MCP route: an agent token when the
+// bearer credential carries the agent prefix and the auth composition
+// authenticates agent tokens, else the session credential
+// (authenticateUser). No other route reads an agent token.
+func (p *App) authenticateMCP() gin.HandlerFunc {
+	user := p.authenticateUser()
+	agents := p.cfg.Auth.AgentAuthenticator
+	return func(c *gin.Context) {
+		if agents == nil || !security.IsAgentToken(c.Request) {
+			user(c)
+			return
+		}
+		identity, err := agents.AuthenticateAgent(c.Request.Context(), c.Request)
+		if err != nil || identity == nil {
+			security.RespondUnauthorized(c, "invalid agent token")
+			return
+		}
+		c.Request = c.Request.WithContext(security.WithIdentity(c.Request.Context(), identity))
+		c.Next()
+	}
+}
 
 func (p *App) authenticateUser() gin.HandlerFunc {
 	return func(c *gin.Context) {

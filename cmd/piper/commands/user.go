@@ -81,21 +81,24 @@ func openAuthProvider(loader *cliconfig.Loader) (*auth.Provider, func() error, e
 
 	executor := repos.Executor()
 	var (
-		users    auth.UserRepository
-		members  security.ProjectMemberRepository
-		sessions auth.SessionRepository
+		users       auth.UserRepository
+		members     security.ProjectMemberRepository
+		sessions    auth.SessionRepository
+		agentTokens auth.AgentTokenRepository
 	)
 	if repos.Driver() == "postgres" {
 		users = postgres.NewUserRepo(executor, storemod.PrimarySource)
 		members = postgres.NewMemberRepo(executor, storemod.PrimarySource)
 		sessions = postgres.NewSessionRepo(executor, storemod.PrimarySource)
+		agentTokens = postgres.NewAgentTokenRepo(executor, storemod.PrimarySource)
 	} else {
 		users = sqlitestore.NewUserRepo(executor, storemod.PrimarySource)
 		members = sqlitestore.NewMemberRepo(executor, storemod.PrimarySource)
 		sessions = sqlitestore.NewSessionRepo(executor, storemod.PrimarySource)
+		agentTokens = sqlitestore.NewAgentTokenRepo(executor, storemod.PrimarySource)
 	}
 
-	provider := auth.New(auth.Config{SigningKey: []byte(signingKey)}, users, members, sessions)
+	provider := auth.New(auth.Config{SigningKey: []byte(signingKey)}, users, members, sessions, agentTokens)
 	closeOnError = false
 	return provider, repos.Close, nil
 }

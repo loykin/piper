@@ -119,3 +119,11 @@ export function useAuth() {
 export function useIsSystemAdmin(): boolean {
   return useContext(AuthContext).isSystemAdmin
 }
+
+/**
+ * Whether the server authenticates callers. False is trusted mode: every
+ * route, the MCP endpoint included, is open to whoever reaches the server.
+ */
+export function useServerAuthenticates(): boolean {
+  return useContext(AuthContext).capabilities?.authentication === true
+}

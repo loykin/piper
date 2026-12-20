@@ -17,6 +17,8 @@ not need a full platform such as Kubeflow.
 - Pipeline templates, versioned snapshots, schedules, and runs
 - Logs, metrics, parameters, experiments, and artifacts
 - Jupyter notebook lifecycle management
+- An MCP endpoint per project, so AI agents can read notebooks and run code
+  under the project's execution policy ([Connect an AI agent](#connect-an-ai-agent-mcp))
 - Long-running model service deployment
 - Local or S3-compatible artifact storage
 - Project membership, local users, and credential management
@@ -567,6 +569,73 @@ Bare-metal notebooks require JupyterLab on the Piper host. Docker notebooks
 use `driver.docker.image`. Kubernetes notebooks are launched directly through
 the in-cluster API — the server needs `runtime.in_cluster: true` (or a
 `kubeconfig` outside the cluster), not a separate worker.
+
+## Connect an AI agent (MCP)
+
+Every project serves an MCP endpoint at `/api/projects/{project_id}/mcp`
+(Streamable HTTP, protocol versions `2025-11-25` and `2025-06-18`). An AI
+agent connected to it reads the project's notebook servers, files, notebooks
+and executions, and asks to run a notebook or a cell on a running notebook
+server. Each run follows the project's execution policy: `disabled`,
+`approval_required` (the default, from `notebook_execution.mcp_policy`) or
+`allowed`. Under `approval_required` a project admin approves or denies each
+run on the project's **AI Agents** page, which also lists everything agents
+ran.
+
+To connect an agent, open **AI Agents → Access → New Token** in the project,
+choose a name, a role and an expiry, and create the token. Its secret is
+shown once, with the client setup filled in. For Claude Code:
+
+```bash
+claude mcp add --transport http piper-<project> https://piper.example.com/api/projects/<project>/mcp --header "Authorization: Bearer <token>"
+```
+
+Or, in a project-level `.mcp.json` for Claude Code. The file is meant to be
+committed, so it holds no secret: Claude Code reads the token from the
+`PIPER_TOKEN` environment variable (`${PIPER_TOKEN}` is expanded in
+`headers`). Set it in the shell that starts Claude Code:
+
+```bash
+export PIPER_TOKEN=<token>
+```
+
+```json
+{
+  "mcpServers": {
+    "piper-<project>": {
+      "type": "http",
+      "url": "https://piper.example.com/api/projects/<project>/mcp",
+      "headers": {
+        "Authorization": "Bearer ${PIPER_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+Agent token rules:
+
+- A token opens only its project's MCP endpoint. The REST API, the UI and
+  every other route reject it. It is a static bearer token, not MCP OAuth.
+- Its role is at most your own membership role in the project, and each
+  use is capped by your role at that moment. A viewer token reads; running
+  code needs `member` or above. A system admin must be a member of the
+  project to create one.
+- Expiry is required: 1–365 days, 90 by default.
+- Revoking the token, or removing you from the project (which deletes your
+  tokens there), stops it at the next request (401).
+
+With authentication off (`server.allow_insecure_trusted_mode: true`) there
+are no tokens: the endpoint is open to anyone who reaches the server, and
+the Access tab shows the setup without an `Authorization` header.
+
+`mcp.allowed_origins` is the browser `Origin` allowlist (empty admits no
+browser origin; clients that send no `Origin`, such as CLI and desktop
+clients, always pass). A browser client on a listed origin gets its CORS
+preflight answered and the `Mcp-Session-Id` header exposed; it sends the
+agent token in `Authorization` (cookies are not used cross-origin).
+`mcp.allowed_hosts` restricts the `Host` header, and `mcp.session_ttl`
+bounds an idle MCP session ([`config/piper.yaml`](config/piper.yaml)).
 
 ## Docker deployment
 

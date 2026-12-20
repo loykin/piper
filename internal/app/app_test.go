@@ -168,16 +168,6 @@ func TestNewMember(t *testing.T) {
 	}
 }
 
-// With a Local Member and MCP enabled, the Home's Origin allowlist is
-// required.
-func TestNewRequiresMCPOriginsWithALocalMember(t *testing.T) {
-	cfg := withTestDefaults(Config{OutputDir: t.TempDir(), Runtime: execplane.RuntimeConfig{Type: RuntimeBaremetal}, MCP: MCPConfig{Enabled: true}})
-	if a, err := New(cfg); err == nil {
-		_ = a.Close()
-		t.Fatal("New accepted mcp.enabled without mcp.allowed_origins")
-	}
-}
-
 // Serve runs two listeners. The workload listener serves only /store,
 // /metrics and /health: /api, the UI and project proxies answer 404 there.
 // The control listener has no /store.

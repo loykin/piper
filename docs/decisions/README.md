@@ -24,6 +24,7 @@ here.
 | [0008](0008-no-pre-release-compatibility.md) | Pre-release: no compatibility for data, config or stored specs | Accepted |
 | [0009](0009-remove-the-legacy-storage-yaml-refusal.md) | Remove the legacy `storage.yaml` startup refusal | Accepted |
 | [0010](0010-separate-control-and-execution-planes.md) | Separate the control plane from the execution plane structurally; the Local Member is reached only through the Member boundary | Accepted |
+| [0011](0011-agent-tokens-authenticate-only-mcp.md) | Agent tokens are project-scoped, role-capped, and authenticate only the MCP endpoint; `mcp.enabled` is removed | Accepted |
 
 The decisions behind the architecture overview's target are listed in
 [architecture/overview.md §7](../architecture/overview.md#7-decisions).

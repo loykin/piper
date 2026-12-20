@@ -83,12 +83,12 @@ export function NotebookDetailPanel({ name, projectId }: { name: string; project
         </dl>
       </PanelTemplate.Section>
 
-      <PanelTemplate.Section title="MCP Executions">
+      <PanelTemplate.Section title="Agent Executions">
         <Link
-          to={`/projects/${projectId}/notebook-executions?notebook=${encodeURIComponent(notebook.name)}`}
+          to={`/projects/${projectId}/agents?notebook=${encodeURIComponent(notebook.name)}`}
           className="text-sm text-primary hover:underline"
         >
-          View MCP executions and approvals
+          View AI agent executions and approvals
         </Link>
       </PanelTemplate.Section>
 

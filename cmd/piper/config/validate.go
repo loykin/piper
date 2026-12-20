@@ -69,12 +69,6 @@ func ValidateServer(c RootConfig) error {
 	if err := c.Outbound.Validate(); err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
-	// With a Local Member the process runs both halves of MCP: the endpoint
-	// (mcp.enabled) and the Home's Origin edge check (mcp.allowed_origins).
-	// Turning MCP on requires an explicit Origin decision.
-	if c.Deployment.Mode != DeploymentModeMember && c.Runtime.Type != "" && c.MCP.Enabled && len(c.MCP.AllowedOrigins) == 0 {
-		return fmt.Errorf("config: mcp.allowed_origins must not be empty when mcp.enabled is true")
-	}
 	if c.MCP.SessionTTL < 0 {
 		return fmt.Errorf("config: mcp.session_ttl must not be negative")
 	}
@@ -134,7 +128,7 @@ func validateIntegrations(c IntegrationsConfig) error {
 // instead of ignoring them (docs/design/control-execution-split.md §4).
 var ExecutionPlaneKeys = []string{
 	"runtime", "storage", "stats", "notebook", "notebook_execution", "integrations", "outbound",
-	"mcp.enabled", "mcp.session_ttl",
+	"mcp.session_ttl",
 	"server.workload_key", "server.secret_encryption_key", "server.allow_insecure_dev_key",
 	"server.retention", "server.schedule", "server.db.execution",
 }

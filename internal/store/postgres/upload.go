@@ -8,6 +8,8 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
+
+	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/upload"
 )
 
@@ -23,7 +25,7 @@ func (r *uploadRepo) Create(ctx context.Context, u *upload.Upload) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		_, err := db.ExecContext(ctx, db.Rebind(`INSERT INTO uploads (`+uploadCols+`) VALUES (?, ?, ?, ?, ?, ?, ?)`),
 			u.ProjectID, u.ID, u.Name, u.FileCount, u.SizeBytes, u.CreatedBy, u.CreatedAt)
-		if isUniqueConstraintErr(err) {
+		if store.IsUniqueViolation(err) {
 			return upload.ErrNameTaken
 		}
 		return err

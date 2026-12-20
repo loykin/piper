@@ -242,7 +242,7 @@ func TestIsBlobRoute(t *testing.T) {
 	for path, want := range map[string]bool{
 		"/store/*key":                                         true,
 		"/api/projects/:project_id/uploads":                   true,
-		"/projects/:project_id/uploads":                       true,
+		"/projects/:project_id/uploads":                       false,
 		"/api/projects/:project_id/uploads/:name/files/*path": false,
 		"/api/projects/:project_id/runs":                      false,
 		"/api/projects/:project_id/credentials":               false,

@@ -155,7 +155,7 @@ notebook:
   port_range: 8888-9900
 
 # Jupyter execution policy and resource bounds for code AI clients run through
-# MCP. Project admins may override mcp_policy from the MCP Executions UI; these
+# MCP. Project admins may override mcp_policy on the AI Agents page; these
 # values are the instance defaults and hard limits.
 notebook_execution:
   mcp_policy: approval_required # disabled | approval_required | allowed
@@ -193,11 +193,12 @@ outbound:
   trusted_hosts: []   # exact host names allowed to resolve to non-public addresses, e.g. [mlflow.internal]
   trusted_cidrs: []   # non-public address ranges allowed, e.g. [10.0.0.0/8]
 
-# Notebook MCP transport: read notebooks, and run notebooks or cells under
-# notebook_execution.mcp_policy. Enabling it requires an explicit browser
-# Origin allowlist; non-browser clients without Origin remain supported.
+# Notebook MCP endpoint, served on every execution plane at
+# /api/projects/{project_id}/mcp: read notebooks, and run notebooks or cells
+# under notebook_execution.mcp_policy. Callers authenticate with an agent
+# token or a session. allowed_origins is the browser Origin allowlist (empty
+# admits no browser origin); clients that send no Origin always pass.
 mcp:
-  enabled: false
   allowed_origins: []
   allowed_hosts: []
   session_ttl: 30m
@@ -264,7 +265,7 @@ mcp:
 # its owner_member_id; the Home starts with an empty project directory. It
 # needs home.tunnel_addr and at least one home.members entry, and rejects
 # the execution-plane keys (runtime, storage, stats, notebook,
-# notebook_execution, integrations, mcp.enabled, mcp.session_ttl,
+# notebook_execution, integrations, mcp.session_ttl,
 # server.workload_key, server.secret_encryption_key,
 # server.allow_insecure_dev_key, server.retention, server.schedule,
 # server.db.execution). Those are set in each Member's own config file:

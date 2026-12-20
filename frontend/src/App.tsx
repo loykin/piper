@@ -32,7 +32,7 @@ import {
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, DropdownMenuCheckboxItem } from '@/components/ui/dropdown-menu'
 import { LogOut, ChevronsUpDown, Moon, Sun, ShieldCheck } from 'lucide-react'
-import { navGroups, navItemAvailable, navItemContains, unavailableNavItem } from '@/nav'
+import { navGroups, navItemAvailable, navItemContains, unavailablePage } from '@/nav'
 import { ProjectSelector } from '@/features/projects/components/ProjectSelector'
 import { ProjectProvider, useProjectContext } from '@/features/projects/context'
 import { AuthProvider, useAuth, useIsSystemAdmin } from '@/features/auth/context'
@@ -45,7 +45,8 @@ const LoginPage              = lazyRouteComponent(() => import('@/pages/LoginPag
 const NotebooksPage          = lazyRouteComponent(() => import('@/pages/notebooks/NotebooksPage'))
 const NotebookCreatePage     = lazyRouteComponent(() => import('@/pages/notebooks/NotebookCreatePage'))
 const NotebookVolumesPage    = lazyRouteComponent(() => import('@/pages/notebooks/NotebookVolumesPage'))
-const NotebookExecutionsPage = lazyRouteComponent(() => import('@/pages/notebooks/NotebookExecutionsPage'))
+const AgentsPage = lazyRouteComponent(() => import('@/pages/agents/AgentsPage'))
+const AgentTokenCreatePage = lazyRouteComponent(() => import('@/pages/agents/AgentTokenCreatePage'))
 const PipelinesListPage      = lazyRouteComponent(() => import('@/pages/pipelines/PipelinesListPage'))
 const PipelineEditorPage     = lazyRouteComponent(() => import('@/pages/pipelines/PipelineEditorPage'))
 const RunsPage               = lazyRouteComponent(() => import('@/pages/pipelines/RunsPage'))
@@ -271,8 +272,8 @@ function CapabilityGate() {
   const { capabilities } = useAuth()
   const { projectId } = useProjectContext()
   const location = useLocation()
-  const unavailable = unavailableNavItem(projectId, location.pathname, capabilities)
-  if (unavailable) return <UnavailableNotice label={unavailable.label} />
+  const unavailable = unavailablePage(projectId, location.pathname, capabilities)
+  if (unavailable) return <UnavailableNotice label={unavailable} />
   return <Outlet />
 }
 
@@ -538,7 +539,8 @@ const projectRoutes = [
   createRoute({ getParentRoute: () => projectRoute, path: 'serving/new', component: ServingCreatePage, staticData: { requires: 'POST /services' } }),
   createRoute({ getParentRoute: () => projectRoute, path: 'notebooks', component: NotebooksPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'notebooks/new', component: NotebookCreatePage, staticData: { requires: 'POST /notebooks' } }),
-  createRoute({ getParentRoute: () => projectRoute, path: 'notebook-executions', component: NotebookExecutionsPage }),
+  createRoute({ getParentRoute: () => projectRoute, path: 'agents', component: AgentsPage }),
+  createRoute({ getParentRoute: () => projectRoute, path: 'agents/tokens/new', component: AgentTokenCreatePage, staticData: { requires: 'POST /agent-tokens' } }),
   createRoute({ getParentRoute: () => projectRoute, path: 'notebook-volumes', component: NotebookVolumesPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'uploads', component: UploadsPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'members', component: MembersPage }),

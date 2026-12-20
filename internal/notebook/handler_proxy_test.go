@@ -108,7 +108,7 @@ func TestListVolumeFilesUsesLocalFilesystemWhenRuntimeIDEmpty(t *testing.T) {
 	if err := vols.Create(context.Background(), &NotebookVolume{ID: "vol-1", ProjectID: "proj", WorkDir: dir}); err != nil {
 		t.Fatal(err)
 	}
-	h := NewHandler(HandlerDeps{Volumes: vols, Notebooks: newFakeRepo()})
+	h := NewHandler(HandlerDeps{Volumes: vols, Notebooks: newFakeRepo(), Workspace: LocalWorkspaceReader{}})
 
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()

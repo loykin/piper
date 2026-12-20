@@ -109,15 +109,7 @@ func (h *Handler) createNotebook(c *gin.Context) {
 		return
 	}
 
-	var spec *Notebook
-	var err error
-	if req.VolumeID != "" {
-		// Reusing an existing volume — spec.volume.size describes
-		// provisioning a new one and isn't required here.
-		spec, err = ParseForExistingVolume([]byte(req.YAML))
-	} else {
-		spec, err = Parse([]byte(req.YAML))
-	}
+	spec, err := Parse([]byte(req.YAML))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid YAML: " + err.Error()})
 		return
@@ -284,11 +276,7 @@ func (h *Handler) listVolumeFiles(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid path"})
 		return
 	}
-	reader := h.deps.Workspace
-	if reader == nil {
-		reader = LocalWorkspaceReader{}
-	}
-	workspaceFiles, err := reader.ListFiles(c.Request.Context(), vol, subPath)
+	workspaceFiles, err := h.deps.Workspace.ListFiles(c.Request.Context(), vol, subPath)
 	if err != nil {
 		h.writeFilesResponse(c, UnavailableResponse(err.Error()))
 		return

@@ -24,7 +24,7 @@ const localDockerRuntimeID = "piper-docker-runtime"
 type DockerBackendConfig struct {
 	Network     string
 	Concurrency int
-	// PlanStep is access.Planner.Step (store access and step roots).
+	// PlanStep is the composed access step planner (store access and step roots).
 	PlanStep    func(ctx context.Context, projectID string) (access.StepPlan, error)
 	LogClient   logsink.PushClient
 	Complete    func(proto.TaskResult) error
@@ -65,7 +65,7 @@ func NewDockerBackend(cfg DockerBackendConfig) (*DockerBackend, error) {
 		Driver:      driver,
 		Concurrency: cfg.Concurrency,
 		ResolveImage: func(task *proto.Task) (string, error) {
-			return pdriver.ResolveImage(task, "docker")
+			return pdriver.ResolveImage(task, pdriver.DockerImage)
 		},
 		PlanStep:     cfg.PlanStep,
 		LogClient:    cfg.LogClient,
@@ -90,10 +90,6 @@ func (b *DockerBackend) Dispatch(ctx context.Context, task *proto.Task) error {
 	if b == nil || b.runtime == nil {
 		return fmt.Errorf("docker runtime backend is not configured")
 	}
-	if err := validateDirectPlacement(task, "docker runtime", "docker"); err != nil {
-		return err
-	}
-
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if _, canceled := b.canceled[task.RunID]; canceled {

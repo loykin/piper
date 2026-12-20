@@ -122,8 +122,8 @@ func (m *Manager) sourceSnapshot(ctx context.Context, projectID, templateVersion
 // HTTP API and the scheduler go through here. It creates the DB record,
 // initialises step rows, enqueues the DAG, and fires OnRunStart.
 func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipeline.DAG, opts StartRunOptions) (string, error) {
-	if err := pipeline.ValidateRuntime(pl, m.deps.RuntimeType); err != nil {
-		return "", err
+	if err := m.deps.ValidatePipeline(pl); err != nil {
+		return "", pipeline.InvalidRunInput(err)
 	}
 	for _, outcome := range []*pipeline.OnOutcome{pl.Spec.OnSuccess, pl.Spec.OnFailure} {
 		if outcome == nil {

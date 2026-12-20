@@ -52,8 +52,11 @@ type Deps struct {
 	Store       storage.Store
 	Scheduler   *ischeduler.Scheduler // wired post-construction, see SetScheduler
 
-	OutputDir          string
-	RuntimeType        string
+	OutputDir string
+	// ValidatePipeline is the installation runtime's gate
+	// (pipeline.RuntimeValidator, picked at composition): StartRun refuses
+	// a pipeline it rejects as invalid run input.
+	ValidatePipeline   func(*pipeline.Pipeline) error
 	RunTTL             time.Duration
 	ArtifactTTL        time.Duration
 	MisfirePolicy      string

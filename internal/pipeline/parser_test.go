@@ -52,26 +52,6 @@ func TestMarshalAddsCanonicalEnvelopeToInProcessPipeline(t *testing.T) {
 	}
 }
 
-func TestParseRejectsIncompleteK8sDriver(t *testing.T) {
-	_, err := Parse([]byte(`
-apiVersion: piper/v1
-kind: Pipeline
-metadata:
-  name: invalid
-spec:
-  steps:
-    - name: step
-      driver:
-        placement: {runtime: k8s}
-        k8s: {image: alpine}
-      run:
-        command: [echo, ok]
-`))
-	if err == nil {
-		t.Fatal("expected missing k8s namespace error")
-	}
-}
-
 func TestParse_invalidYAML(t *testing.T) {
 	_, err := Parse([]byte("not: valid: yaml: ["))
 	if err == nil {

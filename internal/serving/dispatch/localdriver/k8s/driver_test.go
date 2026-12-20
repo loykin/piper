@@ -259,13 +259,28 @@ func TestDeployRejectsDisallowedNamespace(t *testing.T) {
 	}
 }
 
-func TestDeployRejectsMismatchedPlacementRuntime(t *testing.T) {
+// ValidateSpec is the k8s runtime's only serving gate: placement.runtime,
+// driver.k8s.image, and a namespace in runtime.namespaces.
+func TestValidateSpecIsTheK8sGate(t *testing.T) {
 	d, _ := newTestDriver(t, fake.NewSimpleClientset(), time.Second)
-	spec := testSpec("proj", "svc")
-	spec.Spec.Driver.Placement.Runtime = "docker"
-	art := fetchModel("", "k")
-	if _, err := d.Deploy(context.Background(), spec, art, ""); err == nil {
-		t.Fatal("expected placement.runtime mismatch rejection")
+	if err := d.ValidateSpec(testSpec("proj", "svc")); err != nil {
+		t.Fatalf("valid spec rejected: %v", err)
+	}
+	for name, tc := range map[string]struct {
+		edit func(*serving.ModelService)
+		want string
+	}{
+		"other placement": {func(s *serving.ModelService) { s.Spec.Driver.Placement.Runtime = "docker" }, "placement.runtime"},
+		"no block":        {func(s *serving.ModelService) { s.Spec.Driver.K8s = nil }, "driver.k8s.image is required"},
+		"no image":        {func(s *serving.ModelService) { s.Spec.Driver.K8s.Image = "" }, "driver.k8s.image is required"},
+		"no namespace":    {func(s *serving.ModelService) { s.Spec.Driver.K8s.Namespace = "" }, "driver.k8s.namespace is required"},
+		"other namespace": {func(s *serving.ModelService) { s.Spec.Driver.K8s.Namespace = "other" }, "not in runtime.namespaces"},
+	} {
+		spec := testSpec("proj", "svc")
+		tc.edit(&spec)
+		if err := d.ValidateSpec(spec); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%s: err = %v, want containing %q", name, err, tc.want)
+		}
 	}
 }
 

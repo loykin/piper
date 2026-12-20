@@ -44,72 +44,42 @@ func openProjects(t *testing.T, ids ...string) project.ExecutionRepository {
 	return repos.Project
 }
 
-func newPlanner(t *testing.T, runtime string, store storage.Store, projects project.ExecutionRepository) *access.Planner {
-	t.Helper()
-	p, err := access.New(access.Config{
-		Runtime:     runtime,
-		WorkloadURL: "http://piper:8080/",
-		Key:         []byte("test-workload-key"),
-		Store:       store,
-		StoreURL:    "file:///srv/store",
-		StoreToken:  "storage-token",
-		WorkRoot:    "/srv/out/work",
-		CacheRoot:   "/srv/out/cache",
-		Projects:    projects,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return p
+func newTokens(projects project.ExecutionRepository) *access.Tokens {
+	return &access.Tokens{Key: []byte("test-workload-key"), Projects: projects}
 }
 
-func TestStepPlanPerRuntime(t *testing.T) {
+// DirectSteps hands a step the server's own store and the work root;
+// StoreSteps hands it /store with the project token and the container roots.
+func TestStepPlans(t *testing.T) {
 	ctx := context.Background()
 	projects := openProjects(t, "proj-a")
 
-	bm := newPlanner(t, access.RuntimeBaremetal, storage.NewMemStore(), projects)
-	plan, err := bm.Step(ctx, "proj-a")
+	direct := access.DirectSteps{StoreURL: "file:///srv/store", StoreToken: "storage-token", WorkRoot: "/srv/out/work"}
+	plan, err := direct.Step(ctx, "proj-a")
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := access.StepPlan{Access: access.Access{StorageURL: "file:///srv/store", Token: "storage-token"}, InputDir: "/srv/out/work", OutputDir: "/srv/out/work"}
 	if plan != want {
-		t.Fatalf("baremetal plan = %+v, want %+v", plan, want)
+		t.Fatalf("direct plan = %+v, want %+v", plan, want)
 	}
 
-	for _, runtime := range []string{access.RuntimeDocker, access.RuntimeK8s} {
-		p := newPlanner(t, runtime, storage.NewMemStore(), projects)
-		plan, err := p.Step(ctx, "proj-a")
-		if err != nil {
-			t.Fatal(err)
-		}
-		token, err := p.Token(ctx, "proj-a")
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := access.StepPlan{Access: access.Access{StorageURL: "http://piper:8080/store", Token: token}, InputDir: access.ContainerInputDir, OutputDir: access.ContainerOutputDir}
-		if plan != want || !strings.HasPrefix(token, "ppt1.proj-a.") {
-			t.Fatalf("%s plan = %+v, want %+v", runtime, plan, want)
-		}
-		if _, err := p.Step(ctx, "missing"); err == nil {
-			t.Fatalf("%s: Step of an unknown project succeeded", runtime)
-		}
+	tokens := newTokens(projects)
+	steps := access.StoreSteps{WorkloadURL: "http://piper:8080/", Tokens: tokens}
+	plan, err = steps.Step(ctx, "proj-a")
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestNewRequiresWorkloadSettings(t *testing.T) {
-	projects := openProjects(t)
-	for _, cfg := range []access.Config{
-		{Runtime: access.RuntimeDocker, Key: []byte("k"), Store: storage.NewMemStore(), Projects: projects},
-		{Runtime: access.RuntimeK8s, WorkloadURL: "http://piper", Store: storage.NewMemStore(), Projects: projects},
-		{Runtime: access.RuntimeBaremetal, WorkRoot: "/w"},
-		{Runtime: access.RuntimeBaremetal, StoreURL: "file:///s", WorkRoot: "/w", CacheRoot: "/c"},
-		{Runtime: access.RuntimeDocker, WorkloadURL: "http://piper", Key: []byte("k"), Store: storage.NewMemStore(), Projects: projects},
-		{Runtime: "", StoreURL: "file:///s", WorkRoot: "/w"},
-	} {
-		if _, err := access.New(cfg); err == nil {
-			t.Fatalf("New(%+v) succeeded", cfg)
-		}
+	token, err := tokens.Token(ctx, "proj-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = access.StepPlan{Access: access.Access{StorageURL: "http://piper:8080/store", Token: token}, InputDir: access.ContainerInputDir, OutputDir: access.ContainerOutputDir}
+	if plan != want || !strings.HasPrefix(token, "ppt1.proj-a.") {
+		t.Fatalf("store plan = %+v, want %+v", plan, want)
+	}
+	if _, err := steps.Step(ctx, "missing"); err == nil {
+		t.Fatal("Step of an unknown project succeeded")
 	}
 }
 
@@ -118,7 +88,7 @@ func TestNewRequiresWorkloadSettings(t *testing.T) {
 func TestTokenOfRecreatedProjectIsRejected(t *testing.T) {
 	ctx := context.Background()
 	projects := openProjects(t, "proj-a")
-	p := newPlanner(t, access.RuntimeDocker, storage.NewMemStore(), projects)
+	p := newTokens(projects)
 	old, err := p.Token(ctx, "proj-a")
 	if err != nil {
 		t.Fatal(err)
@@ -147,10 +117,7 @@ func TestTokenOfRecreatedProjectIsRejected(t *testing.T) {
 	}
 
 	// A token under another key, a forged project id and garbage are 401.
-	other, err := access.New(access.Config{Runtime: access.RuntimeDocker, WorkloadURL: "http://piper", Key: []byte("other"), Store: storage.NewMemStore(), CacheRoot: "/c", Projects: projects})
-	if err != nil {
-		t.Fatal(err)
-	}
+	other := &access.Tokens{Key: []byte("other"), Projects: projects}
 	otherToken, _ := other.Token(ctx, "proj-a")
 	mac := fresh[strings.LastIndex(fresh, ".")+1:]
 	for _, bad := range []string{otherToken, "ppt1.proj-b." + mac, "ppt1.proj-a", "ppt1..x", "Basic x", "garbage"} {
@@ -160,9 +127,9 @@ func TestTokenOfRecreatedProjectIsRejected(t *testing.T) {
 	}
 }
 
-// Model gives baremetal and docker a host folder: the built-in store's own
-// folder, or a remote store's folder staged once under the cache root and
-// reused. K8s gets a fetch through /store with the project token.
+// HostModels gives a host folder: the built-in store's own folder, or a
+// remote store's folder staged once under the cache root and reused.
+// FetchModels gives a fetch through /store with the project token.
 func TestModelPlanPerRuntime(t *testing.T) {
 	ctx := context.Background()
 	projects := openProjects(t, "proj-a")
@@ -181,75 +148,53 @@ func TestModelPlanPerRuntime(t *testing.T) {
 	if err := ms.Put(ctx, key+"/weights.bin", strings.NewReader("remote"), -1); err != nil {
 		t.Fatal(err)
 	}
-	for _, runtime := range []string{access.RuntimeBaremetal, access.RuntimeDocker} {
-		cacheRoot := filepath.Join(t.TempDir(), "cache")
-		p := plannerWithCache(t, runtime, ls, projects, cacheRoot)
-		plan, err := p.Model(ctx, "proj-a", m)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if want := objectkey.LocalPath(ls.Root(), key); plan.HostDir != want || plan.Fetch != nil {
-			t.Fatalf("%s local store plan = %+v, want HostDir %s", runtime, plan, want)
-		}
-
-		p = plannerWithCache(t, runtime, ms, projects, cacheRoot)
-		plan, err = p.Model(ctx, "proj-a", m)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if want := objectkey.LocalPath(cacheRoot, key); plan.HostDir != want || plan.Fetch != nil {
-			t.Fatalf("%s remote store plan = %+v, want HostDir %s", runtime, plan, want)
-		}
-		if info, err := os.Stat(plan.HostDir); err != nil || info.Mode().Perm() != 0o755 {
-			t.Fatalf("%s staged folder: %v, %v", runtime, info, err)
-		}
-		// Staged once: the cached copy is reused after the source goes away.
-		if err := ms.Delete(ctx, key+"/weights.bin"); err != nil {
-			t.Fatal(err)
-		}
-		again, err := p.Model(ctx, "proj-a", m)
-		if err != nil || again.HostDir != plan.HostDir {
-			t.Fatalf("%s second plan = %+v, %v", runtime, again, err)
-		}
-		if data, err := os.ReadFile(filepath.Join(again.HostDir, "weights.bin")); err != nil || string(data) != "remote" {
-			t.Fatalf("%s cached copy: %q, %v", runtime, data, err)
-		}
-		if err := ms.Put(ctx, key+"/weights.bin", strings.NewReader("remote"), -1); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	k := newPlanner(t, access.RuntimeK8s, ms, projects)
-	plan, err := k.Model(ctx, "proj-a", m)
+	cacheRoot := filepath.Join(t.TempDir(), "cache")
+	local := access.HostModels{Store: ls, CacheRoot: cacheRoot}
+	plan, err := local.Model(ctx, "proj-a", m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _ := k.Token(ctx, "proj-a")
+	if want := objectkey.LocalPath(ls.Root(), key); plan.HostDir != want || plan.Fetch != nil {
+		t.Fatalf("local store plan = %+v, want HostDir %s", plan, want)
+	}
+
+	remote := access.HostModels{Store: ms, CacheRoot: cacheRoot}
+	plan, err = remote.Model(ctx, "proj-a", m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := objectkey.LocalPath(cacheRoot, key); plan.HostDir != want || plan.Fetch != nil {
+		t.Fatalf("remote store plan = %+v, want HostDir %s", plan, want)
+	}
+	if info, err := os.Stat(plan.HostDir); err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("staged folder: %v, %v", info, err)
+	}
+	// Staged once: the cached copy is reused after the source goes away.
+	if err := ms.Delete(ctx, key+"/weights.bin"); err != nil {
+		t.Fatal(err)
+	}
+	again, err := remote.Model(ctx, "proj-a", m)
+	if err != nil || again.HostDir != plan.HostDir {
+		t.Fatalf("second plan = %+v, %v", again, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(again.HostDir, "weights.bin")); err != nil || string(data) != "remote" {
+		t.Fatalf("cached copy: %q, %v", data, err)
+	}
+
+	tokens := newTokens(projects)
+	k := access.FetchModels{WorkloadURL: "http://piper:8080/", Tokens: tokens}
+	plan, err = k.Model(ctx, "proj-a", m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _ := tokens.Token(ctx, "proj-a")
 	if plan.HostDir != "" || plan.Fetch == nil || plan.Fetch.Key != key ||
 		plan.Fetch.Access != (access.Access{StorageURL: "http://piper:8080/store", Token: token}) {
-		t.Fatalf("k8s plan = %+v (fetch %+v)", plan, plan.Fetch)
+		t.Fatalf("fetch plan = %+v (fetch %+v)", plan, plan.Fetch)
 	}
 	if _, err := k.Model(ctx, "missing", m); err == nil {
-		t.Fatal("k8s Model of an unknown project succeeded")
+		t.Fatal("fetch Model of an unknown project succeeded")
 	}
-}
-
-func plannerWithCache(t *testing.T, runtime string, store storage.Store, projects project.ExecutionRepository, cacheRoot string) *access.Planner {
-	t.Helper()
-	p, err := access.New(access.Config{
-		Runtime:     runtime,
-		WorkloadURL: "http://piper:8080",
-		Key:         []byte("test-workload-key"),
-		Store:       store,
-		StoreURL:    "file:///srv/store",
-		WorkRoot:    "/srv/out/work",
-		CacheRoot:   cacheRoot,
-		Projects:    projects,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return p
 }
 
 func bearer(token string) *http.Request {
@@ -278,10 +223,10 @@ func TestStoreRoutesAreProjectScoped(t *testing.T) {
 			ctx := context.Background()
 			store := open(t)
 			projects := openProjects(t, "proj-a", "proj-b")
-			p := newPlanner(t, access.RuntimeK8s, store, projects)
+			p := newTokens(projects)
 			gin.SetMode(gin.TestMode)
 			r := gin.New()
-			p.RegisterStore(r)
+			p.RegisterStore(r, store)
 			srv := httptest.NewServer(r)
 			t.Cleanup(srv.Close)
 

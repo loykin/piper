@@ -91,10 +91,13 @@ func (r *stateTestRepo) PurgeHistoryBefore(context.Context, time.Time) (int64, e
 }
 
 type stateTestDriver struct {
-	stopErr    error
-	deployRec  *Service
-	deploySpec ModelService
+	stopErr     error
+	validateErr error
+	deployRec   *Service
+	deploySpec  ModelService
 }
+
+func (d *stateTestDriver) ValidateSpec(ModelService) error { return d.validateErr }
 
 func (d *stateTestDriver) Deploy(_ context.Context, svc ModelService, _ ResolvedModel, _ string) (*Service, error) {
 	d.deploySpec = svc
@@ -199,11 +202,12 @@ func TestManagerDeployPersistsResolvedRunMetadata(t *testing.T) {
 	}
 }
 
-func TestManagerDeployRejectsRuntimeMismatchBeforeDriver(t *testing.T) {
+// The runtime driver's gate (here: a placement on another runtime) runs
+// before Deploy reaches the driver or the repository.
+func TestManagerDeployRejectsSpecTheDriverRejects(t *testing.T) {
 	repo := &stateTestRepo{}
-	driver := &stateTestDriver{deployRec: &Service{Name: "demo"}}
+	driver := &stateTestDriver{deployRec: &Service{Name: "demo"}, validateErr: errors.New(`placement.runtime must be "docker" or empty`)}
 	m := New(repo, driver)
-	m.SetRuntime("docker")
 	spec := ModelService{}
 	spec.Metadata.Name = "demo"
 	spec.Spec.Model.FromUpload = "model"
@@ -396,8 +400,8 @@ func TestManagerUpdateStatusStoresReason(t *testing.T) {
 // and a rejected redeploy leaves the running version alone.
 func TestManagerReplaceRejectsSpecBeforeTouchingRunningService(t *testing.T) {
 	repo := &stateTestRepo{service: &Service{ProjectID: "project-a", Name: "demo", Status: StatusRunning, Endpoint: "http://x"}}
-	m := New(repo, &stateTestDriver{stopErr: errors.New("stop must not be called")})
-	m.SetRuntime("docker")
+	noImage := errors.New("driver.docker.image is required")
+	m := New(repo, &stateTestDriver{stopErr: errors.New("stop must not be called"), validateErr: noImage})
 	spec := ModelService{
 		TypeMeta: manifest.TypeMeta{APIVersion: "piper/v1", Kind: "ModelService"},
 		Metadata: manifest.ObjectMeta{Name: "demo"},
@@ -414,8 +418,7 @@ func TestManagerReplaceRejectsSpecBeforeTouchingRunningService(t *testing.T) {
 	}
 
 	empty := &stateTestRepo{}
-	m = New(empty, &stateTestDriver{})
-	m.SetRuntime("docker")
+	m = New(empty, &stateTestDriver{validateErr: noImage})
 	if _, err := m.Replace(context.Background(), "project-a", spec, ResolvedModel{}, ""); err == nil {
 		t.Fatal("Replace accepted a docker spec without an image")
 	}

@@ -23,6 +23,10 @@ type fakeRuntime struct {
 	deployed []servingdriver.DeployRequest
 	endpoint string // returned by Deploy; a real httptest server URL for health-check tests
 	stopErr  error
+	// modelDir, when set, is where the backend serves the model folder
+	// (docker: the container mount); empty serves the host folder.
+	modelDir    string
+	validateErr error
 
 	recoverFn func(ctx context.Context, onRecovered func(servingdriver.RecoveredHandle) func(string), onTerminal func(servingdriver.RecoveredHandle, string)) error
 }
@@ -45,6 +49,15 @@ func (r *fakeRuntime) Stop(context.Context, string) error {
 }
 func (r *fakeRuntime) KillAll(context.Context) error         { return nil }
 func (r *fakeRuntime) Status(context.Context, string) string { return serving.StatusStopped }
+
+func (r *fakeRuntime) ValidateSpec(manifest.DriverSpec) error { return r.validateErr }
+
+func (r *fakeRuntime) ModelDir(hostDir string) string {
+	if r.modelDir != "" {
+		return r.modelDir
+	}
+	return hostDir
+}
 
 func (r *fakeRuntime) Recover(
 	ctx context.Context,
@@ -73,7 +86,6 @@ func newTestDriver(t *testing.T, rt servingdriver.Driver, healthTimeout time.Dur
 	d := &Driver{
 		cfg: Config{
 			RuntimeID:          "test-worker",
-			Infrastructure:     "baremetal",
 			HealthCheckTimeout: healthTimeout,
 			ReportStatus: func(projectID, name, status, _, endpoint string) error {
 				reports <- statusReport{projectID, name, status, endpoint}
@@ -132,19 +144,21 @@ func TestDeployRejectsMissingPort(t *testing.T) {
 	}
 }
 
-func TestDeployRejectsMismatchedPlacementRuntime(t *testing.T) {
-	d, _ := newTestDriver(t, &fakeRuntime{}, time.Second)
-	spec := testSpec("proj", "svc", 8080)
-	spec.Spec.Driver.Placement.Runtime = "k8s"
-	if _, err := d.Deploy(context.Background(), spec, artifactResolved(), ""); err == nil {
-		t.Fatal("expected placement.runtime mismatch rejection")
+// The local driver's gate is its backend's: docker and baremetal differ
+// only there.
+func TestValidateSpecIsTheBackends(t *testing.T) {
+	want := errors.New("driver.docker.image is required")
+	d, _ := newTestDriver(t, &fakeRuntime{validateErr: want}, time.Second)
+	if err := d.ValidateSpec(testSpec("proj", "svc", 8080)); !errors.Is(err, want) {
+		t.Fatalf("ValidateSpec() = %v, want the backend's error", err)
 	}
 }
 
-func TestDockerDeployUsesContainerModelPath(t *testing.T) {
-	rt := &fakeRuntime{}
+// PIPER_MODEL_DIR is where the backend serves the folder; the backend still
+// gets the host folder to mount.
+func TestDeployUsesTheBackendsModelDir(t *testing.T) {
+	rt := &fakeRuntime{modelDir: servingdriver.ContainerModelDir}
 	d, _ := newTestDriver(t, rt, 10*time.Millisecond)
-	d.cfg.Infrastructure = "docker"
 	model := artifactResolved()
 	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc", 8080), model, ""); err != nil {
 		t.Fatal(err)
@@ -356,6 +370,9 @@ func TestRecoverNoopWhenDriverNotRecoverable(t *testing.T) {
 }
 
 type nonRecoverableRuntime struct{}
+
+func (nonRecoverableRuntime) ValidateSpec(manifest.DriverSpec) error { return nil }
+func (nonRecoverableRuntime) ModelDir(hostDir string) string         { return hostDir }
 
 func (nonRecoverableRuntime) Deploy(context.Context, servingdriver.DeployRequest) (string, error) {
 	return "", nil

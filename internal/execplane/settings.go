@@ -29,10 +29,7 @@ func (p *App) Settings() SystemSettings {
 	if p == nil {
 		return out
 	}
-	out.Runtime.Type = p.cfg.Runtime.Type
-	if p.cfg.Runtime.Type == RuntimeK8s {
-		out.Runtime.Namespaces = p.cfg.Runtime.K8s.Namespaces
-	}
+	out.Runtime = p.runtimeSettings
 	out.ArtifactStore.Backend = storageScheme(p.storageURL)
 	return out
 }

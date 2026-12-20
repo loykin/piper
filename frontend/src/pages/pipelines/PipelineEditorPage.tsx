@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { useNavigate, useSearchParams } from '@/lib/router'
 import { HardDrive, Upload } from 'lucide-react'
 import {
-  DataBodyTemplate, PageTopBar, WorkbenchBodyTemplate, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+  DataBodyTemplate, PageTopBar, WorkbenchBodyTemplate,
   Tabs, TabsContent, TabsList, TabsTrigger,
 } from '@loykin/designkit'
 import { Button } from '@/components/ui/button'
@@ -22,7 +22,7 @@ import { toneText } from '@/shared/status'
 import { errorMessage } from '@/lib/format'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import {
-  RUNTIME_ITEMS, TASK_LABELS,
+  TASK_LABELS, runtimeLabel,
   buildPositions, designLossMessage, draftProblems, environmentDefaults,
   type ActiveTab, type SourceKind,
 } from '@/features/pipelines/editorModel'
@@ -414,21 +414,10 @@ export default function PipelineEditorPage() {
                <div className="space-y-3">
                 <div>
                   <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Runtime</label>
-                  <Select
-                    items={RUNTIME_ITEMS}
-                    value={defaults.placementRuntime}
-                    onValueChange={value => updateDefaults({ placementRuntime: value ?? '' })}
-                    disabled={!!serverRuntime && (!defaults.placementRuntime || defaults.placementRuntime === serverRuntime)}
-                  >
-                    <SelectTrigger size="sm" className="w-full"><SelectValue placeholder="— select runtime —" /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="baremetal">Bare metal</SelectItem>
-                      <SelectItem value="docker">Docker</SelectItem>
-                      <SelectItem value="k8s">Kubernetes</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <p className="text-sm text-foreground">{serverRuntime ? runtimeLabel(serverRuntime) : 'Loading…'}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">The one runtime this Piper installation runs on.</p>
                 </div>
-                {defaults.placementRuntime === 'k8s' && (
+                {serverRuntime === 'k8s' && (
                   <>
                     <div>
                       <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Container Image</label>
@@ -440,7 +429,7 @@ export default function PipelineEditorPage() {
                     </div>
                   </>
                 )}
-                {defaults.placementRuntime === 'docker' && (
+                {serverRuntime === 'docker' && (
                   <div>
                     <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Container Image</label>
                     <Input value={defaults.dockerImage} onChange={e => updateDefaults({ dockerImage: e.target.value })} />

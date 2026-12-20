@@ -27,6 +27,9 @@ test('source setup waits for a notebook choice before filling environment defaul
   await page.getByRole('button', { name: 'Start Editing', exact: true }).click()
   await expect(page.getByText('Container Image', { exact: true }).locator('..').getByRole('textbox')).toHaveValue(image)
   await expect(page.getByText('Namespace', { exact: true }).locator('..').getByRole('textbox')).toHaveValue('qa-runtime')
+  // The installation owns one runtime: it is shown, not chosen.
+  await expect(page.getByText('Kubernetes', { exact: true })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: /runtime/i })).toHaveCount(0)
 })
 
 test('cached runtime keeps sole pipeline source selection on repeated deployment (KQA-2)', async ({ page }) => {
@@ -57,4 +60,7 @@ test('deployment defaults to the server allowed namespace (KQA-1)', async ({ pag
   await page.goto(`${ui}/serving`)
   await page.getByRole('button', { name: 'Deploy Service', exact: true }).click()
   await expect(page.getByRole('textbox', { name: 'Namespace', exact: true })).toHaveValue('qa-runtime')
+  // k8s fields follow the owned runtime; there is no Mode to pick.
+  await expect(page.getByRole('combobox', { name: 'Mode', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: 'Container Image', exact: true })).toBeVisible()
 })

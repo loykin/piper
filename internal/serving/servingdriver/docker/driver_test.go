@@ -272,3 +272,25 @@ func (c *deployClient) ImageInspect(ctx context.Context, image string, opts ...d
 func (c *deployClient) ImagePull(ctx context.Context, image string, opts dockerclient.ImagePullOptions) (dockerclient.ImagePullResponse, error) {
 	return c.images.ImagePull(ctx, image, opts)
 }
+
+// Docker needs driver.docker.image, also with an empty placement, and serves
+// the model at the read-only container mount.
+func TestValidateSpecAndModelDir(t *testing.T) {
+	d, err := NewWithClient(Config{RuntimeID: "worker-1"}, &recoveryClient{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.ValidateSpec(manifest.DriverSpec{}); err == nil {
+		t.Fatal("spec without an image accepted")
+	}
+	image := &manifest.DriverDockerSpec{Image: "server:test"}
+	if err := d.ValidateSpec(manifest.DriverSpec{Docker: image}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.ValidateSpec(manifest.DriverSpec{Placement: manifest.PlacementSpec{Runtime: "k8s"}, Docker: image}); err == nil {
+		t.Fatal("k8s placement accepted")
+	}
+	if got := d.ModelDir("/host/model"); got != servingdriver.ContainerModelDir {
+		t.Fatalf("ModelDir = %q, want %q", got, servingdriver.ContainerModelDir)
+	}
+}

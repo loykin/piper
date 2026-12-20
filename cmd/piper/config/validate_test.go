@@ -7,7 +7,7 @@ import (
 )
 
 func TestValidateServerAllowsRuntimeGeneratedSecrets(t *testing.T) {
-	baremetal := RuntimeConfig{Type: InfrastructureBaremetal}
+	baremetal := RuntimeConfig{Type: RuntimeBaremetal}
 	if err := ValidateServer(RootConfig{Runtime: baremetal}); err != nil {
 		t.Fatalf("runtime-generated secrets rejected: %v", err)
 	}
@@ -20,7 +20,7 @@ func TestValidateServerAllowsRuntimeGeneratedSecrets(t *testing.T) {
 }
 
 func TestValidateServerRejectsInvalidStatsConfig(t *testing.T) {
-	base := RootConfig{Runtime: RuntimeConfig{Type: InfrastructureBaremetal}}
+	base := RootConfig{Runtime: RuntimeConfig{Type: RuntimeBaremetal}}
 
 	negative := base
 	negative.Stats.Logs.Retention = -time.Second
@@ -41,7 +41,7 @@ func TestValidateServerRejectsInvalidStatsConfig(t *testing.T) {
 }
 
 func TestValidateServerRejectsInvalidNotebookExecutionAndMCP(t *testing.T) {
-	base := RootConfig{Runtime: RuntimeConfig{Type: InfrastructureBaremetal}}
+	base := RootConfig{Runtime: RuntimeConfig{Type: RuntimeBaremetal}}
 	invalidPolicy := base
 	invalidPolicy.NotebookExecution.MCPPolicy = "always"
 	if err := ValidateServer(invalidPolicy); err == nil || !strings.Contains(err.Error(), "notebook_execution.mcp_policy") {
@@ -60,7 +60,7 @@ func TestValidateServerRejectsInvalidNotebookExecutionAndMCP(t *testing.T) {
 }
 
 func TestValidateServerRejectsInvalidOutboundPolicy(t *testing.T) {
-	cfg := RootConfig{Storage: StorageConfig{URL: "s3://bucket"}, Runtime: RuntimeConfig{Type: InfrastructureBaremetal}}
+	cfg := RootConfig{Storage: StorageConfig{URL: "s3://bucket"}, Runtime: RuntimeConfig{Type: RuntimeBaremetal}}
 	cfg.Outbound.TrustedCIDRs = []string{"not-a-cidr"}
 	if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "outbound.trusted_cidrs") {
 		t.Fatalf("expected outbound.trusted_cidrs error, got: %v", err)
@@ -70,7 +70,7 @@ func TestValidateServerRejectsInvalidOutboundPolicy(t *testing.T) {
 func TestValidateServerAcceptsK8sRuntime(t *testing.T) {
 	cfg := RootConfig{
 		Storage: StorageConfig{URL: "s3://bucket"},
-		Runtime: RuntimeConfig{Type: InfrastructureK8s, InCluster: true, Namespaces: []string{"piper"}},
+		Runtime: RuntimeConfig{Type: RuntimeK8s, InCluster: true, Namespaces: []string{"piper"}},
 	}
 	if err := ValidateServer(cfg); err != nil {
 		t.Fatalf("K8s runtime rejected: %v", err)
@@ -81,7 +81,7 @@ func TestValidateDeploymentMemberRequiresHomeFields(t *testing.T) {
 	base := RootConfig{
 		Storage:    StorageConfig{URL: "s3://bucket"},
 		Deployment: DeploymentConfig{Mode: DeploymentModeMember},
-		Runtime:    RuntimeConfig{Type: InfrastructureBaremetal},
+		Runtime:    RuntimeConfig{Type: RuntimeBaremetal},
 	}
 	if err := ValidateServer(base); err == nil || !strings.Contains(err.Error(), "home.id") {
 		t.Fatalf("expected home.id error, got: %v", err)
@@ -112,7 +112,7 @@ func TestValidateDeploymentMemberAccepted(t *testing.T) {
 		Storage:    StorageConfig{URL: "s3://bucket"},
 		Deployment: DeploymentConfig{Mode: DeploymentModeMember, MemberID: "member-1"},
 		Home:       HomeConfig{ID: "home-1", URL: "https://home.example.com", EnrollmentToken: "secret"},
-		Runtime:    RuntimeConfig{Type: InfrastructureBaremetal},
+		Runtime:    RuntimeConfig{Type: RuntimeBaremetal},
 	}
 	if err := ValidateServer(cfg); err != nil {
 		t.Fatalf("valid member config rejected: %v", err)
@@ -125,7 +125,7 @@ func TestValidateDeploymentMemberRejectsHTTPAddr(t *testing.T) {
 	cfg := RootConfig{
 		Deployment: DeploymentConfig{Mode: DeploymentModeMember, MemberID: "member-1"},
 		Home:       HomeConfig{ID: "home-1", URL: "https://home.example.com", EnrollmentToken: "secret"},
-		Runtime:    RuntimeConfig{Type: InfrastructureBaremetal, WorkloadAddr: ":9000"},
+		Runtime:    RuntimeConfig{Type: RuntimeBaremetal, WorkloadAddr: ":9000"},
 		Server:     ServerConfig{HTTPAddr: ":8080"},
 	}
 	if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "server.http_addr") {
@@ -145,14 +145,14 @@ func TestValidateHomeRejectsWorkloadAddrEqualToHTTPAddr(t *testing.T) {
 		{"", DefaultHTTPAddr},
 	} {
 		cfg := RootConfig{
-			Runtime: RuntimeConfig{Type: InfrastructureBaremetal, WorkloadAddr: tc.workload},
+			Runtime: RuntimeConfig{Type: RuntimeBaremetal, WorkloadAddr: tc.workload},
 			Server:  ServerConfig{HTTPAddr: tc.http},
 		}
 		if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "runtime.workload_addr must differ") {
 			t.Fatalf("http=%q workload=%q: expected address clash error, got: %v", tc.http, tc.workload, err)
 		}
 	}
-	cfg := RootConfig{Runtime: RuntimeConfig{Type: InfrastructureBaremetal, WorkloadAddr: DefaultWorkloadAddr}}
+	cfg := RootConfig{Runtime: RuntimeConfig{Type: RuntimeBaremetal, WorkloadAddr: DefaultWorkloadAddr}}
 	if err := ValidateServer(cfg); err != nil {
 		t.Fatalf("default addresses rejected: %v", err)
 	}
@@ -166,7 +166,7 @@ func TestValidateDeploymentMemberHomeURL(t *testing.T) {
 			Storage:    StorageConfig{URL: "s3://bucket"},
 			Deployment: DeploymentConfig{Mode: DeploymentModeMember, MemberID: "member-1"},
 			Home:       HomeConfig{ID: "home-1", URL: homeURL, EnrollmentToken: "secret", CAFile: caFile},
-			Runtime:    RuntimeConfig{Type: InfrastructureBaremetal},
+			Runtime:    RuntimeConfig{Type: RuntimeBaremetal},
 		}
 	}
 	for _, homeURL := range []string{"https://home.example.com:9090", "http://home.example.com:9090"} {
@@ -187,7 +187,7 @@ func TestValidateDeploymentMemberHomeURL(t *testing.T) {
 
 func TestValidateDeploymentRejectsUnknownMode(t *testing.T) {
 	cfg := RootConfig{
-		Runtime:    RuntimeConfig{Type: InfrastructureBaremetal},
+		Runtime:    RuntimeConfig{Type: RuntimeBaremetal},
 		Deployment: DeploymentConfig{Mode: "bogus"},
 	}
 	if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "deployment.mode") {
@@ -198,7 +198,7 @@ func TestValidateDeploymentRejectsUnknownMode(t *testing.T) {
 func TestValidateDeploymentHomeFederation(t *testing.T) {
 	base := RootConfig{
 		Storage:    StorageConfig{URL: "s3://bucket"},
-		Runtime:    RuntimeConfig{Type: InfrastructureBaremetal},
+		Runtime:    RuntimeConfig{Type: RuntimeBaremetal},
 		Deployment: DeploymentConfig{Mode: DeploymentModeHome},
 	}
 	base.Home.Members = map[string]string{"member-1": "token-1"}
@@ -227,7 +227,7 @@ func TestValidateDeploymentHomeFederation(t *testing.T) {
 func TestValidateDeploymentHomeTunnelRequiresMembers(t *testing.T) {
 	cfg := RootConfig{
 		Storage: StorageConfig{URL: "s3://bucket"},
-		Runtime: RuntimeConfig{Type: InfrastructureBaremetal},
+		Runtime: RuntimeConfig{Type: RuntimeBaremetal},
 		Home:    HomeConfig{ID: "home-1", TunnelAddr: ":9090"},
 	}
 	if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "home.members") {
@@ -273,23 +273,23 @@ func TestValidateNotebookPortRangeExcludesListenerPorts(t *testing.T) {
 		cfg  RootConfig
 		want string
 	}{
-		{"workload port in range", RootConfig{Runtime: RuntimeConfig{Type: InfrastructureDocker, WorkloadAddr: ":9001"}, Notebook: NotebookConfig{PortRange: "9000-9010"}}, "runtime.workload_addr port 9001"},
-		{"default workload port in range", RootConfig{Runtime: RuntimeConfig{Type: InfrastructureBaremetal}, Notebook: NotebookConfig{PortRange: "8081-8090"}}, "runtime.workload_addr port 8081"},
-		{"http port in range", RootConfig{Runtime: RuntimeConfig{Type: InfrastructureBaremetal, WorkloadAddr: ":7000"}, Server: ServerConfig{HTTPAddr: "127.0.0.1:9005"}, Notebook: NotebookConfig{PortRange: "9000-9010"}}, "server.http_addr port 9005"},
-		{"default http port in range", RootConfig{Runtime: RuntimeConfig{Type: InfrastructureBaremetal, WorkloadAddr: ":7000"}, Notebook: NotebookConfig{PortRange: "8000-8100"}}, "server.http_addr port 8080"},
-		{"member workload port in range", member(RootConfig{Runtime: RuntimeConfig{Type: InfrastructureDocker, WorkloadAddr: ":9002"}, Notebook: NotebookConfig{PortRange: "9000-9010"}}), "runtime.workload_addr port 9002"},
-		{"malformed range", RootConfig{Runtime: RuntimeConfig{Type: InfrastructureDocker}, Notebook: NotebookConfig{PortRange: "9010-9000"}}, "notebook.port_range must be START-END"},
+		{"workload port in range", RootConfig{Runtime: RuntimeConfig{Type: RuntimeDocker, WorkloadAddr: ":9001"}, Notebook: NotebookConfig{PortRange: "9000-9010"}}, "runtime.workload_addr port 9001"},
+		{"default workload port in range", RootConfig{Runtime: RuntimeConfig{Type: RuntimeBaremetal}, Notebook: NotebookConfig{PortRange: "8081-8090"}}, "runtime.workload_addr port 8081"},
+		{"http port in range", RootConfig{Runtime: RuntimeConfig{Type: RuntimeBaremetal, WorkloadAddr: ":7000"}, Server: ServerConfig{HTTPAddr: "127.0.0.1:9005"}, Notebook: NotebookConfig{PortRange: "9000-9010"}}, "server.http_addr port 9005"},
+		{"default http port in range", RootConfig{Runtime: RuntimeConfig{Type: RuntimeBaremetal, WorkloadAddr: ":7000"}, Notebook: NotebookConfig{PortRange: "8000-8100"}}, "server.http_addr port 8080"},
+		{"member workload port in range", member(RootConfig{Runtime: RuntimeConfig{Type: RuntimeDocker, WorkloadAddr: ":9002"}, Notebook: NotebookConfig{PortRange: "9000-9010"}}), "runtime.workload_addr port 9002"},
+		{"malformed range", RootConfig{Runtime: RuntimeConfig{Type: RuntimeDocker}, Notebook: NotebookConfig{PortRange: "9010-9000"}}, "notebook.port_range must be START-END"},
 	} {
 		if err := ValidateServer(tc.cfg); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want %q", tc.name, err, tc.want)
 		}
 	}
 	for _, cfg := range []RootConfig{
-		{Runtime: RuntimeConfig{Type: InfrastructureBaremetal}, Notebook: NotebookConfig{PortRange: "8888-9900"}},
+		{Runtime: RuntimeConfig{Type: RuntimeBaremetal}, Notebook: NotebookConfig{PortRange: "8888-9900"}},
 		// A member has no control listener, so :8080 inside the range is fine.
-		member(RootConfig{Runtime: RuntimeConfig{Type: InfrastructureDocker, WorkloadAddr: ":7000"}, Notebook: NotebookConfig{PortRange: "8000-8100"}}),
+		member(RootConfig{Runtime: RuntimeConfig{Type: RuntimeDocker, WorkloadAddr: ":7000"}, Notebook: NotebookConfig{PortRange: "8000-8100"}}),
 		// k8s notebooks use a fixed in-pod port; port_range does not apply.
-		{Runtime: RuntimeConfig{Type: InfrastructureK8s, InCluster: true, Namespaces: []string{"ns"}}, Notebook: NotebookConfig{PortRange: "8000-8100"}},
+		{Runtime: RuntimeConfig{Type: RuntimeK8s, InCluster: true, Namespaces: []string{"ns"}}, Notebook: NotebookConfig{PortRange: "8000-8100"}},
 	} {
 		if err := ValidateServer(cfg); err != nil {
 			t.Errorf("valid config rejected: %v", err)
@@ -298,7 +298,7 @@ func TestValidateNotebookPortRangeExcludesListenerPorts(t *testing.T) {
 }
 
 func TestValidateDatabasePlanes(t *testing.T) {
-	base := RootConfig{Runtime: RuntimeConfig{Type: InfrastructureBaremetal}}
+	base := RootConfig{Runtime: RuntimeConfig{Type: RuntimeBaremetal}}
 	for _, tc := range []struct {
 		name string
 		db   DBConfig
@@ -331,7 +331,7 @@ func TestValidateDeploymentMemberRejectsControlDatabase(t *testing.T) {
 		Storage:    StorageConfig{URL: "s3://bucket"},
 		Deployment: DeploymentConfig{Mode: DeploymentModeMember, MemberID: "member-1"},
 		Home:       HomeConfig{ID: "home-1", URL: "https://home.example.com", EnrollmentToken: "secret"},
-		Runtime:    RuntimeConfig{Type: InfrastructureBaremetal},
+		Runtime:    RuntimeConfig{Type: RuntimeBaremetal},
 		Server:     ServerConfig{DB: DBConfig{Control: DatabaseConfig{Path: "/data/control.db"}}},
 	}
 	if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "server.db.control") {
@@ -401,7 +401,7 @@ func TestValidateControlPlaneOnlyHome(t *testing.T) {
 func TestValidateMemberRejectsControlPlaneKeys(t *testing.T) {
 	member := func() RootConfig {
 		c := Defaults()
-		c.Runtime.Type = InfrastructureBaremetal
+		c.Runtime.Type = RuntimeBaremetal
 		c.Deployment = DeploymentConfig{Mode: DeploymentModeMember, MemberID: "member-1"}
 		c.Home = HomeConfig{ID: "home-1", URL: "https://home:9090", EnrollmentToken: "token"}
 		return c

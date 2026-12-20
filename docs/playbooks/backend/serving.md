@@ -5,8 +5,9 @@
 
 ## Manager
 
-- `serving.Manager` validates a ModelService (manifest, placement, and the
-  effective runtime's image/namespace rules via `ValidateForRuntime`) before
+- `serving.Manager` validates a ModelService (manifest rules, then the
+  runtime driver's gate `Driver.ValidateSpec`: placement.runtime and the
+  runtime's image/namespace rules, also with an empty placement) before
   writing any row or stopping the running version, so a rejected redeploy
   answers 400 and leaves the current service untouched. Manager alone marks
   a deployment failed; callers must not.
@@ -58,7 +59,8 @@
   serving" and the `runtime.baremetal` comment in `config/piper.yaml` say so).
   `deployService` (`service_api.go`, `resolveServiceModel`) resolves the
   source with `artifact.Resolver` (which folder) and plans it with
-  `access.Planner.Model` (how this runtime gets it) *before* `Deploy` is
+  the composed model planner (`composeAccess`: `access.HostModels` or
+  `access.FetchModels`, how this runtime gets it) *before* `Deploy` is
   called; the driver gets `ResolvedModel{RunID, ModelPlan}`. For
   baremetal and docker `ModelPlan.HostDir` is the folder under the
   `LocalStore` root or a staged copy under `OutputDir/cache/`

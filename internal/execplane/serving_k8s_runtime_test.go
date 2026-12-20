@@ -152,7 +152,7 @@ spec:
 	if err := json.Unmarshal(secret.Data["access.json"], &got); err != nil {
 		t.Fatalf("access.json: %v", err)
 	}
-	want, err := p.access.Token(context.Background(), projectID)
+	want, err := projectToken(context.Background(), p, projectID)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -85,6 +85,7 @@ func newTemplateSourceFixture(t *testing.T) *templateSourceFixture {
 		t.Fatalf("PipelineTemplate.Create: %v", err)
 	}
 	m := New(Deps{
+		ValidatePipeline: acceptPipeline,
 		RunRepo:          repos.Run,
 		StepRepo:         repos.Step,
 		ScheduleRepo:     repos.Schedule,

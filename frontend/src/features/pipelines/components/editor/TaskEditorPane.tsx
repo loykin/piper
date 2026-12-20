@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, FolderOpen, Plus, Trash2, X } from 'lucide-react'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@loykin/designkit'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { Input } from '@/components/ui/input'
 import { ShellMirror } from '@/components/ui/shell-mirror'
 import { EnvVarEditor } from '@/features/credentials/components/EnvVarEditor'
 import type { PipelineStepDraft } from '../../editor'
-import { applyPreparePreset, RUNTIME_ITEMS, SOURCE_LABELS } from '../../editorModel'
+import { applyPreparePreset, runtimeLabel, SOURCE_LABELS } from '../../editorModel'
 import type { TaskDraft } from '../../useTaskDraft'
 import { ArtifactSection } from './ArtifactSection'
 import { DepBrowseDropdown, FileBrowseDropdown } from './BrowseDropdowns'
@@ -248,28 +247,16 @@ export function TaskEditorPane({
           />
 
           <div>
-           <h2 className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Runtime Override</h2>
+           <h2 className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Runtime</h2>
            <div className="space-y-3">
             <div>
               <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Runtime</label>
-              <Select
-                items={[{ value: '__inherit__', label: 'Inherit' }, ...RUNTIME_ITEMS]}
-                value={task.driver.placementRuntime || '__inherit__'}
-                onValueChange={value => updateTaskDriver(index, {
-                  placementRuntime: value === '__inherit__' ? '' : (value ?? ''),
-                })}
-              >
-                <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__inherit__">Inherit</SelectItem>
-                  <SelectItem value="baremetal">Bare metal</SelectItem>
-                  <SelectItem value="docker">Docker</SelectItem>
-                  <SelectItem value="k8s">Kubernetes</SelectItem>
-                </SelectContent>
-              </Select>
-              <p className="mt-1 text-xs text-muted-foreground">Leave as Inherit to use pipeline defaults.</p>
+              <p className="text-sm text-foreground">{runtime ? runtimeLabel(runtime) : 'Loading…'}</p>
+              {(runtime === 'k8s' || runtime === 'docker') && (
+                <p className="mt-1 text-xs text-muted-foreground">Leave the fields below empty to use the pipeline defaults.</p>
+              )}
             </div>
-            {task.driver.placementRuntime === 'k8s' && (
+            {runtime === 'k8s' && (
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Container Image</label>
@@ -287,7 +274,7 @@ export function TaskEditorPane({
                 </div>
               </div>
             )}
-            {task.driver.placementRuntime === 'docker' && (
+            {runtime === 'docker' && (
               <div>
                 <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Container Image</label>
                 <Input

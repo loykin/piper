@@ -26,8 +26,6 @@ import (
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notebook"
 	notebookdriver "github.com/loykin/piper/internal/notebook/notebookdriver"
-	notebookdocker "github.com/loykin/piper/internal/notebook/notebookdriver/docker"
-	notebookprocess "github.com/loykin/piper/internal/notebook/notebookdriver/process"
 )
 
 // EnvResolver resolves manifest.EnvVar entries (including credentialRef)
@@ -41,20 +39,13 @@ type Config struct {
 	// NotebookServer.RuntimeID and namespace recovery metadata. It does not
 	// identify a separate process.
 	RuntimeID string
-	// Infrastructure selects the underlying notebookdriver.Driver: must be
-	// notebookdriver.ModeDocker or notebookdriver.ModeProcess
-	// ("docker"/"process") — not the same string space as PlacementRuntime.
-	Infrastructure string
-	// PlacementRuntime is the runtime.type value this driver instance owns
-	// ("docker" or "baremetal", matching driver.placement.runtime in
-	// manifests) — used only for ValidateDirectPlacement, kept separate
-	// from Infrastructure because that field's "baremetal" case uses the
-	// low-level driver mode string "process", not "baremetal".
-	PlacementRuntime string
-	Docker           notebookdocker.Config
-	NotebooksRoot    string
-	PortRange        string
-	LogClient        logsink.PushClient
+	// Driver is the backend that runs notebook servers on this host
+	// (notebookdriver/docker or notebookdriver/process), picked by the
+	// composition root. Required.
+	Driver        notebookdriver.Driver
+	NotebooksRoot string
+	PortRange     string
+	LogClient     logsink.PushClient
 	// EnvResolver expands credentialRef entries in spec.Options.Env. Optional.
 	EnvResolver EnvResolver
 	// ReportStatus delivers an async status update once a backgrounded
@@ -92,22 +83,12 @@ func New(cfg Config) (*Driver, error) {
 	if cfg.ReportStatus == nil {
 		return nil, fmt.Errorf("localdriver: ReportStatus is required")
 	}
-	var drv notebookdriver.Driver
-	switch cfg.Infrastructure {
-	case notebookdriver.ModeDocker:
-		d, err := notebookdocker.New(cfg.Docker, cfg.RuntimeID)
-		if err != nil {
-			return nil, fmt.Errorf("localdriver: docker driver: %w", err)
-		}
-		drv = d
-	case notebookdriver.ModeProcess:
-		drv = notebookprocess.New(cfg.NotebooksRoot)
-	default:
-		return nil, fmt.Errorf("localdriver: unsupported infrastructure %q", cfg.Infrastructure)
+	if cfg.Driver == nil {
+		return nil, fmt.Errorf("localdriver: Driver is required")
 	}
 	return &Driver{
 		cfg:           cfg,
-		driver:        drv,
+		driver:        cfg.Driver,
 		notebooks:     make(map[string]*activeNotebook),
 		reservedPorts: make(map[int]struct{}),
 		terminal:      make(map[string]string),
@@ -137,9 +118,12 @@ func (d *Driver) volumeDir(volumeID string) string {
 	return filepath.Join(abs, volumeID)
 }
 
-// ValidateSpec implements notebook.Driver; docker and baremetal have no
-// runtime-specific limits beyond placement, which Manager already checks.
-func (d *Driver) ValidateSpec(notebook.Notebook) error { return nil }
+// ValidateSpec implements notebook.Driver with the backend's rules.
+func (d *Driver) ValidateSpec(spec notebook.Notebook) error { return d.driver.ValidateSpec(spec) }
+
+// ValidateNewVolume implements notebook.Driver: a new volume is a host
+// directory, which needs nothing from the spec.
+func (d *Driver) ValidateNewVolume(notebook.Notebook) error { return nil }
 
 // ProvisionVolume creates the host work directory backing vol.
 //
@@ -204,9 +188,6 @@ func (d *Driver) Start(_ context.Context, spec notebook.Notebook, vol *notebook.
 	}
 	if name == "" {
 		return nil, fmt.Errorf("localdriver: metadata.name is required")
-	}
-	if err := notebook.ValidateDirectPlacement(spec, d.cfg.PlacementRuntime); err != nil {
-		return nil, fmt.Errorf("localdriver: %w", err)
 	}
 	key := notebookKey(projectID, name)
 
@@ -274,7 +255,7 @@ func (d *Driver) startAsync(spec notebook.Notebook, projectID, name, key string,
 	}
 
 	rn := runtimeName(projectID, name)
-	logRuntimeStart(d.cfg.Infrastructure, rn, workDir, port)
+	logRuntimeStart(d.cfg.RuntimeID, rn, workDir, port)
 	var nbSink logsink.LogSink
 	if d.cfg.LogClient != nil {
 		nbSink = logsink.NewRedactingSink(logsink.NewBufferedLogSink(projectID, d.cfg.LogClient), logsink.ValuesFromEnv(extraEnv))
@@ -556,8 +537,8 @@ func buildNotebookEnv(optionsEnv []manifest.EnvVar, resolvedEnv []string) []stri
 	return out
 }
 
-func logRuntimeStart(mode, name, workDir string, port int) {
-	slog.Info("notebook runtime starting", "mode", mode, "name", name, "work_dir", workDir, "port", port)
+func logRuntimeStart(runtimeID, name, workDir string, port int) {
+	slog.Info("notebook runtime starting", "runtime_id", runtimeID, "name", name, "work_dir", workDir, "port", port)
 }
 
 var _ notebook.Driver = (*Driver)(nil)

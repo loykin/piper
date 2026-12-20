@@ -11,15 +11,11 @@ import (
 // Manager handles the lifecycle of ModelService deployments.
 // It delegates actual process/pod management to a Driver.
 type Manager struct {
-	repo    Repository
-	driver  Driver
-	status  *StatusSink
-	runtime string
-	events  event.Publisher // nil means no event publishing
+	repo   Repository
+	driver Driver
+	status *StatusSink
+	events event.Publisher // nil means no event publishing
 }
-
-// SetRuntime sets the one runtime accepted at lifecycle boundaries.
-func (m *Manager) SetRuntime(runtime string) { m.runtime = runtime }
 
 // SetEventPublisher wires an event publisher so the manager can emit service lifecycle events.
 func (m *Manager) SetEventPublisher(p event.Publisher) {
@@ -130,18 +126,15 @@ func (m *Manager) Replace(ctx context.Context, projectID string, svc ModelServic
 }
 
 // Validate rejects a spec before any record or runtime object is touched:
-// manifest rules, placement against this installation, and the effective
-// runtime's own requirements (image, namespace). Callers that do work on the
+// manifest rules, then the runtime driver's gate (placement.runtime and the
+// runtime's own requirements: image, namespace). Callers that do work on the
 // spec's behalf before Replace (resolving or downloading the model) call it
 // first, so a rejected spec costs nothing and changes nothing.
 func (m *Manager) Validate(svc ModelService) error {
 	if err := svc.Validate(); err != nil {
 		return fmt.Errorf("serving: %w", err)
 	}
-	if err := ValidateDirectPlacement(svc, m.runtime); err != nil {
-		return fmt.Errorf("serving: %w", err)
-	}
-	if err := svc.ValidateForRuntime(m.runtime); err != nil {
+	if err := m.driver.ValidateSpec(svc); err != nil {
 		return fmt.Errorf("serving: %w", err)
 	}
 	return nil

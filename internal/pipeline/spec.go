@@ -104,22 +104,6 @@ func (p *Pipeline) Validate() error {
 		if err := s.Driver.K8s.Validate(); err != nil {
 			return fmt.Errorf("step %q: %w", s.Name, err)
 		}
-		switch s.Driver.Placement.Runtime {
-		case "", "baremetal":
-		case "docker":
-			if s.Driver.Docker == nil || s.Driver.Docker.Image == "" {
-				return fmt.Errorf("step %q: driver.docker.image is required", s.Name)
-			}
-		case "k8s":
-			if s.Driver.K8s == nil || s.Driver.K8s.Image == "" {
-				return fmt.Errorf("step %q: driver.k8s.image is required", s.Name)
-			}
-			if s.Driver.K8s.Namespace == "" {
-				return fmt.Errorf("step %q: driver.k8s.namespace is required", s.Name)
-			}
-		default:
-			return fmt.Errorf("step %q: unsupported driver.placement.runtime %q", s.Name, s.Driver.Placement.Runtime)
-		}
 	}
 	if p.Spec.OnFailure != nil && p.Spec.OnFailure.Deploy != nil {
 		return fmt.Errorf("on_failure.deploy is not supported")
@@ -370,4 +354,12 @@ func validateScriptPathUse(s Step) error {
 		return fmt.Errorf("step %q uses $PIPER_SCRIPT_PATH but has no run.path (or git source) to set it", s.Name)
 	}
 	return nil
+}
+
+// RuntimeValidator checks a pipeline against the one runtime this
+// installation runs (placement.runtime and the runtime's own driver block).
+// Each runtime backend implements it; the composition root picks one, and
+// the run lifecycle and template submit call it before accepting a pipeline.
+type RuntimeValidator interface {
+	ValidatePipeline(*Pipeline) error
 }

@@ -58,6 +58,14 @@ describe('draftProblems', () => {
     expect(draftProblems(draft, 'docker')[0]).toMatch(/owns the docker runtime/)
     expect(draftProblems(draft, 'k8s')).toEqual([])
   })
+
+  it('flags a task placement that is not the owned runtime', () => {
+    const draft = sampleDraft()
+    draft.steps[1].driver.placementRuntime = 'docker'
+    expect(draftProblems(draft, 'k8s')[0]).toMatch(/task "fit" placement.runtime must be k8s/)
+    draft.steps[1].driver.placementRuntime = 'k8s'
+    expect(draftProblems(draft, 'k8s')).toEqual([])
+  })
 })
 
 describe('autoMatchGitCredential', () => {

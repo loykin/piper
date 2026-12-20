@@ -17,6 +17,7 @@ import (
 	dockerclient "github.com/moby/moby/client"
 
 	dockerinfra "github.com/loykin/piper/internal/docker"
+	"github.com/loykin/piper/internal/manifest"
 	iprocess "github.com/loykin/piper/internal/process"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/serving/servingdriver"
@@ -74,6 +75,20 @@ func NewWithClient(cfg Config, cli dockerinfra.API) (*Driver, error) {
 	}
 	return &Driver{runtimeID: cfg.RuntimeID, cfg: cfg, client: cli, containers: make(map[string]*containerState)}, nil
 }
+
+// ValidateSpec accepts a service placed on docker with a driver.docker.image.
+func (d *Driver) ValidateSpec(spec manifest.DriverSpec) error {
+	if err := manifest.ValidateRuntimePlacement(spec.Placement, manifest.RuntimeDocker); err != nil {
+		return err
+	}
+	if spec.Docker == nil || spec.Docker.Image == "" {
+		return fmt.Errorf("driver.docker.image is required")
+	}
+	return nil
+}
+
+// ModelDir is the read-only container mount of the host folder.
+func (d *Driver) ModelDir(string) string { return servingdriver.ContainerModelDir }
 
 // Deploy starts a serving container and attaches an exit watcher. The caller
 // must not call Deploy again for the same RuntimeName while the first container

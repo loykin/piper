@@ -117,10 +117,31 @@ func New(cfg Config) (*Driver, error) {
 	}, nil
 }
 
-// ValidateSpec implements notebook.Driver.
+// ValidateSpec implements notebook.Driver: placement.runtime is empty or
+// k8s, an image is set in driver.k8s or on the pod_template's notebook
+// container, and the namespace is in runtime.namespaces.
 func (d *Driver) ValidateSpec(spec notebook.Notebook) error {
+	if err := manifest.ValidateRuntimePlacement(spec.Spec.Driver.Placement, manifest.RuntimeK8s); err != nil {
+		return err
+	}
+	if spec.Spec.Driver.K8s == nil || resolveImage(spec.Spec.Driver.K8s.Image, spec.Spec.Driver.K8s.PodTemplate) == "" {
+		return fmt.Errorf("driver.k8s.image (or a notebook container image in driver.k8s.pod_template) is required")
+	}
 	_, err := d.namespace(spec)
 	return err
+}
+
+// ValidateNewVolume implements notebook.Driver: a new volume is a PVC of
+// volume.size.
+func (d *Driver) ValidateNewVolume(spec notebook.Notebook) error {
+	size := spec.StorageSize()
+	if size == "" {
+		return fmt.Errorf("volume.size is required for k8s")
+	}
+	if _, err := resource.ParseQuantity(size); err != nil {
+		return fmt.Errorf("invalid volume.size %q: %w", size, err)
+	}
+	return nil
 }
 
 // namespace returns the spec's namespace if runtime.namespaces allows it.
@@ -210,9 +231,6 @@ func (d *Driver) Start(ctx context.Context, spec notebook.Notebook, vol *noteboo
 	if name == "" {
 		return nil, fmt.Errorf("k8sdriver: metadata.name is required")
 	}
-	if err := notebook.ValidateDirectPlacement(spec, "k8s"); err != nil {
-		return nil, fmt.Errorf("k8sdriver: %w", err)
-	}
 	ns, err := d.namespace(spec)
 	if err != nil {
 		return nil, err
@@ -265,10 +283,7 @@ func (d *Driver) Start(ctx context.Context, spec notebook.Notebook, vol *noteboo
 		return nil, err
 	}
 	c.Resources = resReqs
-	prepSteps, err := spec.Spec.Prepare.StepsForBackend(notebook.PrepareBackendK8s)
-	if err != nil {
-		return nil, err
-	}
+	prepSteps := spec.Spec.Prepare.RunSteps()
 	baseCommand := notebook.JupyterStartArgs(baseURL, token, notebook.ContainerWorkDir, 8888)
 	if len(prepSteps) > 0 {
 		script, err := notebook.BuildLaunchScript(nil, prepSteps, baseCommand, notebook.ContainerWorkDir)

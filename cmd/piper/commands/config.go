@@ -66,18 +66,10 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 	}
 	var runtimeCfg piper.RuntimeConfig
 	switch root.Runtime.Type {
-	case cliconfig.InfrastructureK8s:
+	case cliconfig.RuntimeK8s:
 		client, restCfg, err := buildK8sClient(root.Runtime.Kubeconfig, root.Runtime.InCluster)
 		if err != nil {
 			return nil, err
-		}
-		runnerImage := root.Runtime.PipelineRunner.Image
-		if runnerImage == "" {
-			runnerImage = "ghcr.io/loykin/piper:latest"
-		}
-		pullPolicy := root.Runtime.PipelineRunner.ImagePullPolicy
-		if pullPolicy == "" {
-			pullPolicy = "IfNotPresent"
 		}
 		runtimeCfg = piper.RuntimeConfig{
 			Type: piper.RuntimeK8s,
@@ -85,11 +77,11 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 				Client:              client,
 				RestConfig:          restCfg,
 				Namespaces:          append([]string(nil), root.Runtime.Namespaces...),
-				PipelineRunnerImage: runnerImage,
-				ImagePullPolicy:     pullPolicy,
+				PipelineRunnerImage: root.Runtime.PipelineRunner.Image,
+				ImagePullPolicy:     root.Runtime.PipelineRunner.ImagePullPolicy,
 			},
 		}
-	case cliconfig.InfrastructureDocker:
+	case cliconfig.RuntimeDocker:
 		var docker cliconfig.RuntimeDockerConfig
 		if root.Runtime.Docker != nil {
 			docker = *root.Runtime.Docker
@@ -101,7 +93,7 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 				Concurrency: docker.Concurrency,
 			},
 		}
-	case cliconfig.InfrastructureBaremetal:
+	case cliconfig.RuntimeBaremetal:
 		var baremetal cliconfig.RuntimeBaremetalConfig
 		if root.Runtime.Baremetal != nil {
 			baremetal = *root.Runtime.Baremetal

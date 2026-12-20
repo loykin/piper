@@ -9,10 +9,18 @@ import (
 // calls this interface, while the direct-runtime driver implements process,
 // Docker, or Kubernetes details for the installation's configured runtime.
 type Driver interface {
-	// ValidateSpec rejects a spec this runtime cannot run, before Manager
-	// creates any record, so the caller gets a 400 instead of a failed
-	// notebook. K8s: the namespace must be in runtime.namespaces.
+	// ValidateSpec is the runtime's only gate for a notebook: it rejects a
+	// spec this runtime cannot run, before Manager creates any record, so
+	// the caller gets a 400 instead of a failed notebook. Every
+	// implementation checks placement.runtime against its own runtime and
+	// what it needs from its driver block (docker: an image; k8s: an image
+	// in driver.k8s or the pod_template, a namespace in runtime.namespaces).
 	ValidateSpec(spec Notebook) error
+
+	// ValidateNewVolume rejects a spec whose new volume this runtime
+	// cannot provision (k8s: volume.size is required). Manager calls it,
+	// synchronously, only on the path that provisions a new volume.
+	ValidateNewVolume(spec Notebook) error
 
 	// ProvisionVolume allocates backing storage for vol.
 	// Bare-metal: creates a host work directory and sets vol.WorkDir.

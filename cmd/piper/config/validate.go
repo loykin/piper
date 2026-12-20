@@ -9,14 +9,16 @@ import (
 	"strings"
 
 	"github.com/loykin/piper/internal/integration/mlflow"
+	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notebook/execution"
 	"github.com/loykin/piper/internal/statsstore"
 )
 
+// Runtime names, as in runtime.type (owned by internal/manifest).
 const (
-	InfrastructureBaremetal = "baremetal"
-	InfrastructureDocker    = "docker"
-	InfrastructureK8s       = "k8s"
+	RuntimeBaremetal = manifest.RuntimeBaremetal
+	RuntimeDocker    = manifest.RuntimeDocker
+	RuntimeK8s       = manifest.RuntimeK8s
 )
 
 const (
@@ -310,7 +312,7 @@ func WorkloadAddr(c RootConfig) string {
 // shadow that listener (for example, containers dialling runtime.workload_url
 // would reach Jupyter instead of /store).
 func validateNotebookPortRange(c RootConfig) error {
-	if c.Runtime.Type != InfrastructureDocker && c.Runtime.Type != InfrastructureBaremetal {
+	if c.Runtime.Type != RuntimeDocker && c.Runtime.Type != RuntimeBaremetal {
 		return nil
 	}
 	if c.Notebook.PortRange == "" {
@@ -356,11 +358,11 @@ func validateRuntime(c RootConfig) error {
 	switch c.Runtime.Type {
 	case "":
 		return nil
-	case InfrastructureK8s:
+	case RuntimeK8s:
 		return validateK8sDirectRuntime(c)
-	case InfrastructureDocker:
+	case RuntimeDocker:
 		return validateDockerDirectRuntime(c)
-	case InfrastructureBaremetal:
+	case RuntimeBaremetal:
 		return validateBaremetalDirectRuntime(c)
 	default:
 		return fmt.Errorf("config: runtime.type must be k8s, docker, or baremetal")

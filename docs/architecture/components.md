@@ -105,7 +105,10 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
   with the run. Derives each task's `source_snapshot` from the
   run's template version (start, rerun, retry, recovery).
 - **Interfaces**: `runlifecycle.Manager.StartRun*`, `DeleteRun(s)WithArtifacts`;
-  calls `Queue.Add` / `Recover` with a `queue.RunInput`.
+  calls `Queue.Add` / `Recover` with a `queue.RunInput`. `StartRun` first
+  applies the runtime's pipeline gate (`Deps.ValidatePipeline`, the
+  composed backend's `pipeline.RuntimeValidator`; a rejection is invalid
+  run input, 400).
 - **Must not**: transition a run once it is queued (see
   [shared writers](#shared-writers-known)).
 - **Code**: `internal/runlifecycle`, `internal/pipeline` (parse, DAG), `internal/pipeline/run`.
@@ -137,7 +140,9 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
   (`objectkey.Snapshot`). Runs (`runs.template_version_id`) and
   schedules (FK) reference a version; deleting one a schedule references
   answers 409.
-- **Interfaces**: calls `StartRun` and schedule create through injected deps.
+- **Interfaces**: calls `StartRun` and schedule create through injected deps;
+  a submitted version passes the runtime's pipeline gate
+  (`HandlerDeps.ValidatePipeline`) before it is stored.
 - **Code**: `internal/template`.
 
 #### pipelines-agent
@@ -165,7 +170,8 @@ Notebook servers, volumes, history, proxy and MCP executions.
 - **Owns**: `notebook_servers`, `notebook_volumes`, `notebook_history`,
   `notebook_executions`, `kernel_sessions`, `notebook_execution_policy`;
   StatefulSets / containers / processes it starts.
-- **Interfaces**: `notebook.Driver`; MCP tools ([contract-mcp](#contract-mcp));
+- **Interfaces**: `notebook.Driver` (`ValidateSpec` is the runtime's only
+  gate, `ValidateNewVolume` on the create-volume path); MCP tools ([contract-mcp](#contract-mcp));
   volume workspace reads used by [templates](#pipelines-templates).
 - **Code**: `internal/notebook`, `internal/notebook/dispatch/localdriver{,/k8s}`,
   `internal/notebook/notebookdriver/*`, `internal/notebook/execution`, `internal/mcp`.
@@ -188,8 +194,9 @@ Model services.
   `server.data_dir/serving-processes/`, which `Recover` adopts at startup.
   Manager writes rows and runtime fields (`Upsert`, `SetRuntime`, `SetStatus`);
   the sink writes status+reason+endpoint only (`SetStatusEndpoint`).
-- **Interfaces**: `serving.Driver` (`Deploy` with a `ResolvedModel`: the
-  run id and the `ModelPlan` from `access.Planner.Model`, a host folder for
+- **Interfaces**: `serving.Driver` (`ValidateSpec`, the runtime's only
+  gate; `Deploy` with a `ResolvedModel`: the
+  run id and the `ModelPlan` from the composed model planner (`access.HostModels` / `FetchModels`), a host folder for
   baremetal/docker or a `/store` fetch for k8s); resolves `from_artifact` /
   `from_upload` through `internal/artifact.Resolver` (which folder).
 - **Must not**: hand a workload the store's own URL or credentials; the k8s
@@ -217,7 +224,7 @@ Artifact store and the workload `/store`.
   fails without it); artifact resolution for serving and viewers (which
   folder, `internal/artifact`); how a workload reaches the store
   (`internal/access`, the `planAccess` owner): a step's store access and
-  input/output roots, a service's model folder (`Planner.Model`: host
+  input/output roots, a service's model folder (`HostModels` / `FetchModels`: host
   folder, staged under the cache root for a remote store, or a `/store`
   fetch on k8s), project tokens, and the project-scoped `/store` endpoint
   for docker/k8s workloads, for every backend.
@@ -418,7 +425,7 @@ these must say how it avoids making it worse.
 | `notebook_servers` | `StatusSink` (`ApplyStatusReport` for live reports, `FinishRun` for stopped/failed; `internal/notebook/status.go`); `Manager` (`SetRuntime`, `SetStatus`, `MarkStopping`, `StartRun`, `FinishRun`; `internal/notebook/manager.go`) | Split by column, as designed: a report writes only the columns it carries, with runtime ownership checked in the same `UPDATE`. Stop writes `stopping` only after `Driver.Stop` succeeds and only over a live status (`MarkStopping`), so `failed` keeps its reason |
 | `notebook_volumes` | `Manager` (`SetStatus`, `SetWorkDir` after provisioning, `SetRuntimeID` after `Driver.Start`); `StatusSink` (`SetWorkDir`) | Split by column, as designed: only `SetStatus` writes `status`, so a volume released while a start is in flight stays released |
 | `services` | `Manager` (`Upsert`, `SetRuntime`, `SetStatus`); `StatusSink` (`SetStatusEndpoint`) | Split by column, as designed |
-| `projects/<p>/runs/<run>/…` artifact keys | agent writes (`uploadOutputs`); a docker/k8s workload of project `p` through `/store` PUT (`access.Planner.RegisterStore`); `internal/execplane/artifacts.go` deletes (`objectkey.Run`); project delete removes `objectkey.Project` | Keys built only in `internal/objectkey`. A baremetal step runs as the server's OS user and is not isolated (overview §3.3) |
+| `projects/<p>/runs/<run>/…` artifact keys | agent writes (`uploadOutputs`); a docker/k8s workload of project `p` through `/store` PUT (`access.Tokens.RegisterStore`); `internal/execplane/artifacts.go` deletes (`objectkey.Run`); project delete removes `objectkey.Project` | Keys built only in `internal/objectkey`. A baremetal step runs as the server's OS user and is not isolated (overview §3.3) |
 | `alert_rules`, `schedules` | Config columns by the handler; runtime columns by the engine / runlifecycle | Split by column, as designed |
 
 ## Contracts
@@ -429,11 +436,11 @@ there.
 | Node | Contract | Producer → consumer | Defined in |
 |---|---|---|---|
 | <a id="contract-manifest"></a>contract-manifest | Pipeline / Notebook / ModelService YAML | user, UI, templates → `internal/manifest`, domain parsers | [manifests](../playbooks/backend/manifests.md); stored specs carry no compatibility: [ADR 0008](../decisions/0008-no-pre-release-compatibility.md) |
-| <a id="contract-step"></a>contract-step | Task file (incl. `access`: store URL + token) + step env; argv carries only file paths and the input/output roots | dispatch backends (`access.Planner.Step`) → agent / user command | [pipelines#step-contract](../playbooks/backend/pipelines.md#step-contract); [ADR 0003](../decisions/0003-executor-knows-no-tools.md) |
+| <a id="contract-step"></a>contract-step | Task file (incl. `access`: store URL + token) + step env; argv carries only file paths and the input/output roots | dispatch backends (composed step planner: `access.DirectSteps` / `StoreSteps`) → agent / user command | [pipelines#step-contract](../playbooks/backend/pipelines.md#step-contract); [ADR 0003](../decisions/0003-executor-knows-no-tools.md) |
 | <a id="contract-store"></a>contract-store | `PUT`/`GET /store/*key`, `GET /store/?list=1&prefix=…` + project token (`ppt1.<p>.<mac>`); key or prefix must be under `projects/<p>/` (else 403), no token 401, no `DELETE` | docker/k8s workloads (steps; the k8s serving `artifact-download` init container) → `internal/access` on the installation that runs them, served only on its workload listener (`runtime.workload_addr`; the Home process's own or a Member's), never on `server.http_addr` | [storage#configuration-and-reachability](../playbooks/backend/storage.md#configuration-and-reachability); [ADR 0005](../decisions/0005-storage-configured-in-one-place.md), [ADR 0007](../decisions/0007-projects-isolate-workload-data.md) |
 | <a id="contract-rest"></a>contract-rest | REST API | `internal/controlplane` (Home routes and relays), `internal/execplane` (Member routers) + domain handlers → UI, CLI, clients. `GET /api/system/federation/members` joins the directory with each Member's connection state from the Home's routing (`membertunnel.Remotes`); the UI disables a Member that is not `connected` | [openapi.yaml](../reference/openapi.yaml), [api-conventions](../playbooks/backend/api-conventions.md) |
 | <a id="contract-db"></a>contract-db | DB schema and migrations | [store](#store) → every repository caller | `internal/store/migrations/{control,execution}/{sqlite,postgres}`, one baseline per set with its own goose version table; no cross-plane FK; FK rules in [deletion](../playbooks/backend/deletion.md); no data migration before release: [ADR 0008](../decisions/0008-no-pre-release-compatibility.md) |
-| <a id="contract-runtime-driver"></a>contract-runtime-driver | Pipeline / notebook / serving driver interfaces and result reporting | managers, queue → k8s / docker / baremetal drivers | [runtime-drivers](../playbooks/backend/runtime-drivers.md); [ADR 0001](../decisions/0001-one-runtime-per-installation.md); [execution model](execution-model.md) |
+| <a id="contract-runtime-driver"></a>contract-runtime-driver | Pipeline / notebook / serving driver interfaces and result reporting | managers, queue → k8s / docker / baremetal drivers, picked once in `internal/execplane/runtime_composition.go` | [runtime-drivers](../playbooks/backend/runtime-drivers.md); [ADR 0001](../decisions/0001-one-runtime-per-installation.md); [execution model](execution-model.md) |
 | <a id="contract-mcp"></a>contract-mcp | MCP tools and resources for notebook execution | MCP clients → `internal/notebook/execution/mcp` | [ADR 0004](../decisions/0004-notebook-execution-is-mcp-only.md), [notebooks#access](../playbooks/backend/notebooks.md#access) |
 | <a id="contract-events"></a>contract-events | In-process event bus of one execution plane | queue, managers, `internal/execplane` → alerting, and the project event stream `GET /projects/{p}/events` on the Member router (SSE, that project's events only; the Home relays `GET /api/projects/{p}/events` to the owner over the HTTP stream). Infra events have no HTTP consumer | `internal/event` (no playbook yet) |
 | <a id="contract-member-rpc"></a>contract-member-rpc | Project lifecycle calls (`memberclient.Client`): `CreateProject` (idempotent: the owner creates its own `projects` row before the Home writes the directory entry; an unreachable Member fails it and the Home answers 503), `DeleteProject` (the whole project delete on the owning Member, including its own `projects` row; an unreachable Member fails it and the Home answers 503), and the per-call delegation signature (`SignDelegation` / `VerifyDelegation`: keyed with the transport's delegation key, bound to a random nonce that the Member endpoint accepts once within the 60 s lifetime). No other typed call exists: every other project request, the run domain included, is HTTP over [contract-member-project-relay](#contract-member-project-relay). Calls are not retried | Home: the project `BeforeCreate` / `BeforeDelete` hooks (`internal/controlplane/router.go`) through `memberclient.RoutingClient` and a Member transport (`membertunnel.InProcess` for the Local Member, the tunnel for a remote one; both sign every call) → Member: `membertunnel.Endpoint` verifies, then the execution plane's `member` (`internal/execplane/member.go`) | `internal/memberclient` (`client.go`, `auth.go`), `internal/membertunnel`; [design/federation.md#trust-model](../design/federation.md#trust-model); home: [federation](#federation) |

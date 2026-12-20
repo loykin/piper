@@ -34,7 +34,7 @@ type Config struct {
 	// Context owns locally-dispatched observers. When nil, Background is used
 	// for compatibility with tests that do not set one.
 	Context context.Context
-	// PlanStep is access.Planner.Step: the step's store access (written into
+	// PlanStep is the composed access step planner: the step's store access (written into
 	// task.Access, delivered in the per-task Secret) and its roots. Required.
 	PlanStep func(ctx context.Context, projectID string) (access.StepPlan, error)
 	K8s      K8sConfig
@@ -72,7 +72,7 @@ func New(cfg Config) *Runtime {
 		RuntimeID:            cfg.RuntimeID,
 		Namespaces:           cfg.K8s.Namespaces,
 		AgentImagePullPolicy: cfg.K8s.AgentImagePullPolicy,
-		AgentImage:           pipelineRuntimeImage(cfg),
+		AgentImage:           cfg.K8s.AgentImage,
 		TTLAfterFinished:     cfg.K8s.TTLAfterFinished,
 		K8sClient:            cfg.K8s.Client,
 		KnownTask:            cfg.KnownTask,
@@ -136,7 +136,7 @@ func (a *Runtime) dispatchPipeline(ctx context.Context, task *proto.Task) error 
 	}
 
 	// Resolve image and namespace here (runtime layer), not inside the driver.
-	image, err := pdriver.ResolveImage(task, "k8s")
+	image, err := pdriver.ResolveImage(task, pdriver.K8sImage)
 	if err != nil {
 		return err
 	}
@@ -403,12 +403,4 @@ func (a *Runtime) ActiveTaskIDs() []string {
 		ids = append(ids, tracked.handle.TaskID)
 	}
 	return ids
-}
-
-// pipelineRuntimeImage returns the piper agent image used in Job init containers.
-func pipelineRuntimeImage(cfg Config) string {
-	if cfg.K8s.AgentImage != "" {
-		return cfg.K8s.AgentImage
-	}
-	return "piper/piper:latest"
 }

@@ -178,11 +178,11 @@ spec:
 
 	// The Member's /store is scoped to the token's project.
 	dataKey := objectkey.Artifact(projectID, submitted.RunID, "produce", "data") + "/data.txt"
-	own, err := memberP.access.Token(context.Background(), projectID)
+	own, err := projectToken(context.Background(), memberP, projectID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := memberP.access.Token(context.Background(), otherProjectID)
+	other, err := projectToken(context.Background(), memberP, otherProjectID)
 	if err != nil {
 		t.Fatal(err)
 	}

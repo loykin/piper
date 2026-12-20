@@ -512,8 +512,9 @@ func TestCreateJobUsesPreparedExecutionContract(t *testing.T) {
 
 	l := &Launcher{
 		cfg: Config{
-			AgentImage: "loykin/piper:agent",
-			Namespace:  "default",
+			AgentImage:           "loykin/piper:agent",
+			AgentImagePullPolicy: "Always",
+			Namespace:            "default",
 		},
 		clientset: fake.NewSimpleClientset(),
 	}

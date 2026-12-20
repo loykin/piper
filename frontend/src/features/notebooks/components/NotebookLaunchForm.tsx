@@ -15,7 +15,7 @@ import { EnvVarEditor } from '@/features/credentials/components/EnvVarEditor'
 import { emptyEnvVarDraft, type EnvVarDraft } from '@/shared/env'
 import type { NotebookVolume } from '../types'
 import {
-  buildK8sYAML, buildWorkerYAMLWithBackend,
+  buildK8sYAML, buildWorkerYAML,
   DEFAULT_K8S, DEFAULT_WORKER,
   type K8sFormState, type WorkerFormState,
 } from '../editor'
@@ -66,7 +66,6 @@ const k8sSchema = z.object({
   cpu: z.string(),
   memory: z.string(),
   gpu: z.string(),
-  prepareBackend: z.literal('k8s'),
   prepare: z.string(),
   env: z.array(envVarSchema),
 }) satisfies z.ZodType<K8sFormState>
@@ -117,7 +116,6 @@ function workerSchema(runtime: NotebookRuntime) {
     dockerImage: z.string(),
     env: z.string(),
     gpus: z.string(),
-    prepareBackend: z.enum(['process', 'docker']),
     prepare: z.string(),
     envVars: z.array(envVarSchema),
   }).superRefine((values, ctx) => {
@@ -128,19 +126,19 @@ function workerSchema(runtime: NotebookRuntime) {
 }
 
 function WorkerLaunchForm({ runtime, releasedVolumes, preselectedVolume = '', onSubmit, submitting, error, onCancel }: NotebookLaunchFormProps) {
-  const backend = runtime === 'docker' ? 'docker' : 'process'
+  const workerRuntime = runtime === 'docker' ? 'docker' : 'baremetal'
   const [volumeId, setVolumeId] = useState(preselectedVolume)
   const form = useForm<WorkerFormState>({
     resolver: zodResolver(workerSchema(runtime)),
-    defaultValues: { ...DEFAULT_WORKER, prepareBackend: backend },
+    defaultValues: DEFAULT_WORKER,
   })
   const { register, control, formState: { errors } } = form
   const env = useEnvVarFields(control, 'envVars')
 
   return (
     <LaunchFrame
-      buildYaml={() => buildWorkerYAMLWithBackend(form.getValues(), backend)}
-      submitForm={form.handleSubmit(values => onSubmit(buildWorkerYAMLWithBackend(values, backend), volumeId || undefined))}
+      buildYaml={() => buildWorkerYAML(form.getValues(), workerRuntime)}
+      submitForm={form.handleSubmit(values => onSubmit(buildWorkerYAML(values, workerRuntime), volumeId || undefined))}
       onSubmitYaml={yaml => onSubmit(yaml, volumeId || undefined)}
       submitting={submitting}
       error={error}

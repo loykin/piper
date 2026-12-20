@@ -1,5 +1,5 @@
 // serving feature — Deploy form component
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   DataBodyTemplate,
   FormField,
@@ -20,10 +20,11 @@ import type { Run } from '@/features/runs/api'
 import { useCreateService } from '../hooks'
 import { useProjectSystemSettings } from '@/features/system/hooks'
 import { useUploads } from '@/features/storage/hooks'
-import { buildYAML, DEFAULT_FORM, RUNTIME_TEMPLATES, type FormState, type ModelSource } from '../editor'
+import { buildYAML, DEFAULT_FORM, runtimeTemplates, type FormState, type ModelSource } from '../editor'
 import { errorMessage, fmtDay } from '@/lib/format'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
+import { resourceState } from '@/shared/queryState'
 
 interface DeployFormProps {
   onClose: () => void
@@ -38,7 +39,9 @@ const envVarSchema = z.object({
   credentialKey: z.string(),
 })
 
-const deployFormSchema = z.object({
+// The installation's runtime decides which fields are required: Kubernetes
+// needs an image and replicas, docker needs an image.
+const deployFormSchema = (runtime: string) => z.object({
   name: z.string().trim().min(1, 'Service name is required.'),
   env: z.array(envVarSchema),
   modelSource: z.enum(['artifact', 'upload']),
@@ -48,7 +51,6 @@ const deployFormSchema = z.object({
   step: z.string(),
   artifact: z.string(),
   templateKey: z.string(),
-  runtimeMode: z.string(),
   k8sImage: z.string(),
   dockerImage: z.string(),
   command: z.string().trim().min(1, 'Command is required.'),
@@ -71,7 +73,10 @@ const deployFormSchema = z.object({
     if (!values.step) context.addIssue({ code: 'custom', path: ['step'], message: 'Step is required.' })
     if (!values.artifact) context.addIssue({ code: 'custom', path: ['artifact'], message: 'Artifact is required.' })
   }
-  if (values.runtimeMode !== 'k8s') return
+  if (runtime === 'docker' && !values.dockerImage.trim()) {
+    context.addIssue({ code: 'custom', path: ['dockerImage'], message: 'Container image is required for a Docker deploy.' })
+  }
+  if (runtime !== 'k8s') return
   if (!values.k8sImage.trim()) {
     context.addIssue({ code: 'custom', path: ['k8sImage'], message: 'Container image is required for Kubernetes.' })
   }
@@ -255,19 +260,18 @@ interface RuntimeSectionProps {
   setField: <K extends keyof FormState>(key: K, value: FormState[K]) => void
   setValue: UseFormSetValue<FormState>
   setYaml: (yaml: string) => void
-  isDockerLocal: boolean
-  modeLocked: boolean
+  runtime: string
   revalidate: boolean
 }
 
 function RuntimeSection({
   form, errors, setField, setValue, setYaml,
-  isDockerLocal, modeLocked, revalidate,
+  runtime, revalidate,
 }: RuntimeSectionProps) {
   return (
     <DataBodyTemplate.Group layout="stacked" title="Runtime">
       <div className="flex flex-wrap gap-1.5">
-        {Object.entries(RUNTIME_TEMPLATES).map(([key, tpl]) => (
+        {runtimeTemplates(runtime).map(([key, tpl]) => (
           <Button
             key={key}
             type="button"
@@ -278,7 +282,6 @@ function RuntimeSection({
               const next = {
                 ...form,
                 templateKey: key,
-                runtimeMode: tpl.runtimeMode,
                 k8sImage: tpl.image,
                 command: tpl.command,
                 port: tpl.port,
@@ -287,7 +290,7 @@ function RuntimeSection({
               for (const [field, fieldValue] of Object.entries(next) as [keyof FormState, FormState[keyof FormState]][]) {
                 setValue(field, fieldValue, { shouldDirty: true, shouldValidate: revalidate })
               }
-              setYaml(buildYAML(next))
+              setYaml(buildYAML(next, runtime))
             }}
             className="rounded-full"
           >
@@ -296,16 +299,7 @@ function RuntimeSection({
         ))}
       </div>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        <FormField label="Mode" htmlFor="deploy-mode">
-          <Select value={form.runtimeMode} onValueChange={v => setField('runtimeMode', v ?? '')} disabled={modeLocked}>
-            <SelectTrigger id="deploy-mode" size="sm" className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="local">local</SelectItem>
-              <SelectItem value="k8s">k8s</SelectItem>
-            </SelectContent>
-          </Select>
-        </FormField>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <FormField label="Port" htmlFor="deploy-port" error={errors.port?.message}>
           <Input
             id="deploy-port"
@@ -320,19 +314,20 @@ function RuntimeSection({
         </FormField>
       </div>
 
-      {isDockerLocal && (
-        <FormField label="Container Image" htmlFor="deploy-docker-image">
+      {runtime === 'docker' && (
+        <FormField label="Container Image" htmlFor="deploy-docker-image" error={errors.dockerImage?.message}>
           <Input
             id="deploy-docker-image"
             className="h-8 text-sm"
             value={form.dockerImage}
             onChange={e => setField('dockerImage', e.target.value)}
             placeholder="registry/image:tag"
+            aria-invalid={!!errors.dockerImage}
           />
         </FormField>
       )}
 
-      {form.runtimeMode === 'k8s' && (
+      {runtime === 'k8s' && (
         <>
           <FormField label="Container Image" htmlFor="deploy-k8s-image" error={errors.k8sImage?.message}>
             <Input
@@ -415,18 +410,39 @@ function EnvironmentSection({ items, onAdd, onRemove, onUpdate }: EnvironmentSec
 
 // ─── DeployForm ─────────────────────────────────────────────────────────────
 
-export function DeployForm({ onClose, onDeployed }: DeployFormProps) {
+/**
+ * The deploy form for the runtime this Piper installation owns. The fields
+ * and the YAML depend on that runtime, so the form waits for the settings
+ * rather than guessing one.
+ */
+export function DeployForm(props: DeployFormProps) {
+  const settingsQuery = useProjectSystemSettings()
+  const runtime = settingsQuery.data?.runtime
+  if (!runtime) {
+    const state = resourceState(settingsQuery)
+    return (
+      <DataBodyTemplate.Group layout="stacked">
+        {state === 'failed' ? (
+          <QueryErrorNotice message="Failed to load system settings" error={settingsQuery.error} onRetry={() => void settingsQuery.refetch()} />
+        ) : (
+          <p className="text-sm text-muted-foreground">{state === 'loading' ? 'Loading…' : 'System settings are not available.'}</p>
+        )}
+      </DataBodyTemplate.Group>
+    )
+  }
+  return <RuntimeDeployForm {...props} runtime={runtime.type} namespace={runtime.namespaces?.[0] ?? DEFAULT_FORM.k8sNamespace} />
+}
+
+function RuntimeDeployForm({ onClose, onDeployed, runtime, namespace }: DeployFormProps & { runtime: string; namespace: string }) {
   const { data: allRuns = [] } = useRuns({ status: 'success' })
-  const { data: systemSettings, isLoading: systemSettingsLoading } = useProjectSystemSettings()
-  const serverRuntime = systemSettings?.runtime?.type ?? ''
-  const serverNamespace = systemSettings?.runtime?.namespaces?.[0] ?? DEFAULT_FORM.k8sNamespace
   const { mutateAsync: deploy, isPending: deploying } = useCreateService()
   const uploadsQuery = useUploads()
   // Stable identity for the Select's option list (see `pipelines` below).
   const uploadNames = useMemo(() => (uploadsQuery.data ?? []).map(u => u.name), [uploadsQuery.data])
 
   const [tab, setTab] = useState<'form' | 'yaml'>('form')
-  const [yaml, setYaml] = useState(() => buildYAML(DEFAULT_FORM))
+  const [defaultValues] = useState<FormState>(() => ({ ...DEFAULT_FORM, k8sNamespace: namespace }))
+  const [yaml, setYaml] = useState(() => buildYAML(defaultValues, runtime))
   const [error, setError] = useState('')
   const {
     control,
@@ -435,10 +451,10 @@ export function DeployForm({ onClose, onDeployed }: DeployFormProps) {
     handleSubmit,
     formState: { errors, isSubmitted },
   } = useForm<FormState>({
-    resolver: zodResolver(deployFormSchema),
-    defaultValues: DEFAULT_FORM,
+    resolver: zodResolver(deployFormSchema(runtime)),
+    defaultValues,
   })
-  const form = useWatch({ control, defaultValue: DEFAULT_FORM }) as FormState
+  const form = useWatch({ control, defaultValue: defaultValues }) as FormState
 
   // Stable array identities, same reasoning as `steps`/`artifactNames` below:
   // DeployForm re-renders on every keystroke/dropdown interaction (useWatch
@@ -462,20 +478,6 @@ export function DeployForm({ onClose, onDeployed }: DeployFormProps) {
   const selectedRunID = form.pipeline
     ? (form.run === 'latest' ? pipelineRuns[0]?.id : form.run)
     : undefined
-  const isDockerLocal = form.runtimeMode === 'local' && serverRuntime === 'docker'
-
-  // This Piper installation owns exactly one runtime — prefill and lock the
-  // Mode selector to match once settings load, mirroring the Pipeline editor.
-  const modeAutofilledRef = useRef(false)
-  useEffect(() => {
-    if (modeAutofilledRef.current) return
-    if (systemSettingsLoading || !serverRuntime) return
-    modeAutofilledRef.current = true
-    const nextMode = serverRuntime === 'k8s' ? 'k8s' : 'local'
-    if (form.runtimeMode !== nextMode) setField('runtimeMode', nextMode)
-    if (nextMode === 'k8s') setField('k8sNamespace', serverNamespace)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serverRuntime, serverNamespace, systemSettingsLoading])
 
   const artifactsQuery = useRunArtifacts(selectedRunID ?? '')
   const artifacts = selectedRunID ? artifactsQuery.data : undefined
@@ -506,7 +508,7 @@ export function DeployForm({ onClose, onDeployed }: DeployFormProps) {
       // drops its error instead of staying red until the next submit.
       setValue(field, fieldValue, { shouldDirty: true, shouldValidate: isSubmitted })
     }
-    setYaml(buildYAML(getValues()))
+    setYaml(buildYAML(getValues(), runtime))
   }
 
   function addEnv() {
@@ -534,11 +536,7 @@ export function DeployForm({ onClose, onDeployed }: DeployFormProps) {
   }
 
   async function handleDeploy(values: FormState) {
-    if (isDockerLocal && !values.dockerImage.trim()) {
-      setError('Container image is required for a local Docker deploy.')
-      return
-    }
-    await deployPayload(buildYAML(values))
+    await deployPayload(buildYAML(values, runtime))
   }
 
   function handleYamlSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -552,7 +550,7 @@ export function DeployForm({ onClose, onDeployed }: DeployFormProps) {
         value={tab}
         onValueChange={value => {
           const nextTab = value as 'form' | 'yaml'
-          if (nextTab === 'yaml') setYaml(buildYAML(form))
+          if (nextTab === 'yaml') setYaml(buildYAML(form, runtime))
           setTab(nextTab)
         }}
       >
@@ -596,8 +594,7 @@ export function DeployForm({ onClose, onDeployed }: DeployFormProps) {
               setField={setField}
               setValue={setValue}
               setYaml={setYaml}
-              isDockerLocal={isDockerLocal}
-              modeLocked={!!serverRuntime}
+              runtime={runtime}
               revalidate={isSubmitted}
             />
 

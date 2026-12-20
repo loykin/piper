@@ -27,7 +27,7 @@ func TestResolveImagePriority(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			task := makeImageTestTask(t, tc.runtime, tc.stepImage, tc.pipelineImage)
-			got, err := ResolveImage(task, tc.runtime)
+			got, err := ResolveImage(task, imageOf[tc.runtime])
 			if tc.wantErr {
 				if err == nil {
 					t.Fatal("expected error, got nil")
@@ -44,13 +44,17 @@ func TestResolveImagePriority(t *testing.T) {
 	}
 }
 
-func TestResolveImageDoesNotCrossRuntimeBoundaries(t *testing.T) {
+// The block selector picks one driver block: a k8s image never resolves
+// for the docker block.
+func TestResolveImageDoesNotCrossDriverBlocks(t *testing.T) {
 	task := makeImageTestTask(t, "k8s", "k8s:step", "k8s:default")
 
-	if _, err := ResolveImage(task, "docker"); err == nil {
+	if _, err := ResolveImage(task, DockerImage); err == nil {
 		t.Fatal("expected missing docker image error")
 	}
 }
+
+var imageOf = map[string]func(manifest.DriverSpec) string{"docker": DockerImage, "k8s": K8sImage}
 
 func TestResolveNamespace(t *testing.T) {
 	cases := []struct {
@@ -104,11 +108,10 @@ func makeImageTestTask(t *testing.T, runtime, stepImage, pipelineImage string) *
 	return &proto.Task{StepName: "train", Step: stepJSON, Pipeline: plJSON}
 }
 
-func setRuntimeImage(spec *manifest.DriverSpec, runtime, image string) {
-	switch runtime {
-	case "docker":
+func setRuntimeImage(spec *manifest.DriverSpec, block, image string) {
+	if block == "docker" {
 		spec.Docker = &manifest.DriverDockerSpec{Image: image}
-	case "k8s":
-		spec.K8s = &manifest.DriverK8sSpec{Image: image}
+		return
 	}
+	spec.K8s = &manifest.DriverK8sSpec{Image: image}
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/loykin/piper/internal/manifest"
 	processinfra "github.com/loykin/piper/internal/process"
 	"github.com/loykin/piper/internal/processlog"
 	"github.com/loykin/piper/internal/serving"
@@ -47,6 +48,15 @@ func New(cfg Config) (*Driver, error) {
 		collectors: make(map[string]func()),
 	}, nil
 }
+
+// ValidateSpec accepts a service placed on baremetal: a host process needs
+// nothing from the manifest's driver blocks.
+func (d *Driver) ValidateSpec(spec manifest.DriverSpec) error {
+	return manifest.ValidateRuntimePlacement(spec.Placement, manifest.RuntimeBaremetal)
+}
+
+// ModelDir is the host folder itself.
+func (d *Driver) ModelDir(hostDir string) string { return hostDir }
 
 func (d *Driver) Deploy(_ context.Context, req servingdriver.DeployRequest) (string, error) {
 	if req.RuntimeName == "" {

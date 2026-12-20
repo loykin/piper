@@ -14,7 +14,8 @@ import (
 var ErrModelNotFound = errors.New("model not found")
 
 // ModelPlan is how a service's workload gets its model folder. It is built
-// only by internal/access (Planner.Model) for the installation's runtime;
+// only by internal/access (HostModels, FetchModels) for the installation's
+// runtime;
 // exactly one field is set.
 type ModelPlan struct {
 	// HostDir is the folder on the Piper host: baremetal serves it as
@@ -44,6 +45,13 @@ type ResolvedModel struct {
 // Piper calls it in-process; implementations talk directly to Kubernetes,
 // Docker, or the local process supervisor.
 type Driver interface {
+	// ValidateSpec is the runtime's only gate for a service: it rejects a
+	// spec this runtime cannot run before Manager touches any record, so
+	// the caller gets a 400 instead of a failed service. Every
+	// implementation checks placement.runtime against its own runtime and
+	// what it needs from its driver block (docker: an image; k8s: an image
+	// and a namespace in runtime.namespaces).
+	ValidateSpec(spec ModelService) error
 	Deploy(ctx context.Context, spec ModelService, model ResolvedModel, yamlStr string) (*Service, error)
 	Stop(ctx context.Context, svc *Service) error
 }

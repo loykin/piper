@@ -5,13 +5,7 @@ import (
 	"strings"
 )
 
-const (
-	PrepareStepCommand = "command"
-
-	PrepareBackendProcess = "process"
-	PrepareBackendDocker  = "docker"
-	PrepareBackendK8s     = "k8s"
-)
+const PrepareStepCommand = "command"
 
 // Validate checks the syntactic structure of the preparation spec.
 func (s *NotebookPrepareSpec) Validate() error {
@@ -30,35 +24,17 @@ func (s *NotebookPrepareSpec) Validate() error {
 		default:
 			return fmt.Errorf("prepare.steps[%d].type %q is not supported", i, step.Type)
 		}
-		if step.Backend != "" &&
-			step.Backend != PrepareBackendProcess &&
-			step.Backend != PrepareBackendDocker &&
-			step.Backend != PrepareBackendK8s {
-			return fmt.Errorf("prepare.steps[%d].backend %q is not supported", i, step.Backend)
-		}
 	}
 	return nil
 }
 
-// StepsForBackend filters the preparation steps for the given backend.
-func (s *NotebookPrepareSpec) StepsForBackend(backend string) ([]NotebookPrepareStep, error) {
-	if err := s.Validate(); err != nil {
-		return nil, err
-	}
+// RunSteps returns the preparation steps a driver runs before the notebook
+// server, in order. Validate has checked them.
+func (s *NotebookPrepareSpec) RunSteps() []NotebookPrepareStep {
 	if s == nil {
-		return nil, nil
+		return nil
 	}
-	out := make([]NotebookPrepareStep, 0, len(s.Steps))
-	for i, step := range s.Steps {
-		if step.Backend != "" && step.Backend != backend {
-			continue
-		}
-		if step.Type != PrepareStepCommand {
-			return nil, fmt.Errorf("prepare.steps[%d].type %q is not supported", i, step.Type)
-		}
-		out = append(out, step)
-	}
-	return out, nil
+	return s.Steps
 }
 
 // BuildLaunchScript converts the selected preparation steps into a shell script

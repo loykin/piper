@@ -21,8 +21,6 @@ import (
 	iprocess "github.com/loykin/piper/internal/process"
 	"github.com/loykin/piper/internal/serving"
 	servingdriver "github.com/loykin/piper/internal/serving/servingdriver"
-	servingdocker "github.com/loykin/piper/internal/serving/servingdriver/docker"
-	servingprocess "github.com/loykin/piper/internal/serving/servingdriver/process"
 )
 
 // EnvResolver resolves manifest.EnvVar entries (including credentialRef)
@@ -39,13 +37,11 @@ type Config struct {
 	// existing ownership-check code (UpdateStatus comparing svc.RuntimeID)
 	// keeps working unchanged.
 	RuntimeID string
-	// Infrastructure selects the underlying servingdriver.Driver: "docker" or "baremetal".
-	Infrastructure string
-	Docker         servingdocker.Config
-	// ProcessDir is the baremetal process driver's directory for PID, meta
-	// and log files (servingprocess.Config.Dir). Required for "baremetal".
-	ProcessDir string
-	LogClient  logsink.PushClient
+	// Driver is the backend that runs services on this host
+	// (servingdriver/docker or servingdriver/process), picked by the
+	// composition root. Required.
+	Driver    servingdriver.Driver
+	LogClient logsink.PushClient
 	// EnvResolver expands credentialRef entries in spec.Options.Env. Optional.
 	EnvResolver EnvResolver
 	// HealthCheckTimeout bounds how long Deploy's background goroutine waits
@@ -85,27 +81,12 @@ func New(cfg Config) (*Driver, error) {
 	if cfg.ReportStatus == nil {
 		return nil, fmt.Errorf("localdriver: ReportStatus is required")
 	}
-	var drv servingdriver.Driver
-	switch cfg.Infrastructure {
-	case "docker":
-		cfg.Docker.RuntimeID = cfg.RuntimeID
-		d, err := servingdocker.New(cfg.Docker)
-		if err != nil {
-			return nil, fmt.Errorf("localdriver: docker driver: %w", err)
-		}
-		drv = d
-	case "baremetal":
-		d, err := servingprocess.New(servingprocess.Config{Dir: cfg.ProcessDir})
-		if err != nil {
-			return nil, fmt.Errorf("localdriver: process driver: %w", err)
-		}
-		drv = d
-	default:
-		return nil, fmt.Errorf("localdriver: unsupported infrastructure %q", cfg.Infrastructure)
+	if cfg.Driver == nil {
+		return nil, fmt.Errorf("localdriver: Driver is required")
 	}
 	return &Driver{
 		cfg:      cfg,
-		driver:   drv,
+		driver:   cfg.Driver,
 		services: make(map[string]*activeService),
 	}, nil
 }
@@ -119,6 +100,11 @@ func runtimeName(projectID, name string) string {
 		return name
 	}
 	return projectID + "__" + name
+}
+
+// ValidateSpec implements serving.Driver with the backend's rules.
+func (d *Driver) ValidateSpec(spec serving.ModelService) error {
+	return d.driver.ValidateSpec(spec.Spec.Driver)
 }
 
 // Deploy reserves the service slot and starts the runtime, then launches a
@@ -135,9 +121,6 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 	if rt.Port == 0 {
 		return nil, fmt.Errorf("localdriver: run.port must be set")
 	}
-	if err := serving.ValidateDirectPlacement(spec, d.cfg.Infrastructure); err != nil {
-		return nil, fmt.Errorf("localdriver: %w", err)
-	}
 
 	key := serviceKey(projectID, name)
 	d.mu.Lock()
@@ -150,9 +133,10 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 	d.services[key] = &activeService{projectID: projectID, name: name, gen: gen}
 	d.mu.Unlock()
 
-	// access.Planner.Model gives docker and baremetal a host folder: under
-	// the store root for the built-in store, or a staged copy under the
-	// cache root. This driver never downloads anything.
+	// The composed model planner (access.HostModels) gives docker and
+	// baremetal a host folder: under the store root for the built-in store,
+	// or a staged copy under the cache root. This driver never downloads
+	// anything.
 	modelDir := model.HostDir
 
 	var image string
@@ -167,13 +151,10 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 	}
 
 	// Merge: base system vars <- plain options.env <- pre-resolved secrets
-	// (highest precedence). Docker sees the read-only container mount path;
-	// baremetal sees the original host path.
-	modelEnvDir := modelDir
-	if d.cfg.Infrastructure == "docker" {
-		modelEnvDir = servingdriver.ContainerModelDir
-	}
-	deployEnv := map[string]string{"PIPER_MODEL_DIR": modelEnvDir, "PIPER_SERVICE_NAME": name}
+	// (highest precedence). PIPER_MODEL_DIR is where the backend serves the
+	// folder (docker: the read-only container mount; a process: the host
+	// path).
+	deployEnv := map[string]string{"PIPER_MODEL_DIR": d.driver.ModelDir(modelDir), "PIPER_SERVICE_NAME": name}
 	for _, e := range spec.Spec.Options.Env {
 		if e.ValueFrom == nil && e.Name != "" && e.Value != "" {
 			deployEnv[e.Name] = e.Value

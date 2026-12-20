@@ -173,7 +173,7 @@ func TestDeployComputesCronNextRunAt(t *testing.T) {
 			},
 		}},
 		Schedules: schedules,
-		Parse:     pipeline.Parse,
+		Parse:     pipeline.Parse, ValidatePipeline: acceptPipeline,
 		NextTime: func(expr string, from time.Time) (time.Time, error) {
 			if expr != "0 2 * * *" {
 				t.Fatalf("cron expr = %q", expr)
@@ -222,7 +222,7 @@ func TestDeleteRefusesVersionReferencedBySchedule(t *testing.T) {
 	handler := NewHandler(HandlerDeps{
 		Templates: &stubTemplateRepo{templates: map[string]*Template{"tpl-1": tpl}, deleteErr: ErrVersionInUse},
 		Schedules: &stubScheduleRepo{list: []*schedule.Schedule{{Name: "via-deploy", VersionID: "tpl-1"}}},
-		Parse:     pipeline.Parse,
+		Parse:     pipeline.Parse, ValidatePipeline: acceptPipeline,
 	})
 	router := gin.New()
 	handler.RegisterRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
@@ -261,7 +261,7 @@ func TestSubmitRejectsAnotherProjectsVolume(t *testing.T) {
 		Templates: &stubTemplateRepo{templates: map[string]*Template{}},
 		Volumes:   oneVolumeRepo{vol: &notebook.NotebookVolume{ID: "vol-b", ProjectID: "proj-b", WorkDir: t.TempDir()}},
 		Store:     store,
-		Parse:     pipeline.Parse,
+		Parse:     pipeline.Parse, ValidatePipeline: acceptPipeline,
 	})
 	router := gin.New()
 	handler.RegisterRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
@@ -289,7 +289,7 @@ func TestRunRejectsStoredYAMLThatNoLongerParses(t *testing.T) {
 		YAML: "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: old\nspec:\n  steps:\n    - name: s\n      run:\n        type: notebook\n        command: [\"true\"]\n"}
 	handler := NewHandler(HandlerDeps{
 		Templates: &stubTemplateRepo{templates: map[string]*Template{"tpl-1": tpl}},
-		Parse:     pipeline.Parse,
+		Parse:     pipeline.Parse, ValidatePipeline: acceptPipeline,
 	})
 	router := gin.New()
 	handler.RegisterRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
@@ -318,13 +318,43 @@ func (r *capturingTemplateRepo) Create(_ context.Context, t *Template) error {
 	return nil
 }
 
+func acceptPipeline(*pipeline.Pipeline) error { return nil }
+
+// A version the installation's runtime gate rejects is a 400 and is not
+// stored.
+func TestSubmitRejectsPipelineTheRuntimeRejects(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := &capturingTemplateRepo{stubTemplateRepo: stubTemplateRepo{templates: map[string]*Template{}}}
+	handler := NewHandler(HandlerDeps{Templates: repo, Parse: pipeline.Parse, ValidatePipeline: func(*pipeline.Pipeline) error {
+		return errors.New(`step "task-1": driver.docker.image is required`)
+	}})
+	router := gin.New()
+	handler.RegisterRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
+		ctx := project.WithContext(c.Request.Context(), project.Context{ID: "proj-1", Role: security.ProjectRoleAdmin})
+		c.Request = c.Request.WithContext(ctx)
+		c.Next()
+	}))
+	submitted := "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: train\nspec:\n  steps:\n    - name: task-1\n      run:\n        command: [echo, hi]\n"
+	body, _ := json.Marshal(map[string]string{"yaml": submitted})
+	req := httptest.NewRequest(http.MethodPost, "/projects/proj-1/pipeline-templates", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "driver.docker.image is required") {
+		t.Fatalf("status = %d: %s, want 400 with the gate's error", rec.Code, rec.Body.String())
+	}
+	if repo.created != nil {
+		t.Fatalf("stored %+v, want nothing", repo.created)
+	}
+}
+
 // The stored template is the submitted text plus metadata.version — not a
 // re-marshalled struct with empty fields the editor would then flag as
 // Design loss on New Version.
 func TestSubmitStoresSubmittedYAMLWithVersion(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := &capturingTemplateRepo{stubTemplateRepo: stubTemplateRepo{templates: map[string]*Template{}}}
-	handler := NewHandler(HandlerDeps{Templates: repo, Parse: pipeline.Parse})
+	handler := NewHandler(HandlerDeps{Templates: repo, Parse: pipeline.Parse, ValidatePipeline: acceptPipeline})
 	router := gin.New()
 	handler.RegisterRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
 		ctx := project.WithContext(c.Request.Context(), project.Context{ID: "proj-1", Role: security.ProjectRoleAdmin})
@@ -379,7 +409,7 @@ func TestRunAndSweepStartFromTheVersion(t *testing.T) {
 	var gotTrials []map[string]any
 	handler := NewHandler(HandlerDeps{
 		Templates: &stubTemplateRepo{templates: map[string]*Template{"tpl-1": tpl}},
-		Parse:     pipeline.Parse,
+		Parse:     pipeline.Parse, ValidatePipeline: acceptPipeline,
 		StartRun: func(_ context.Context, templateVersionID string, _ map[string]any) (string, error) {
 			runVersion = templateVersionID
 			return "r0", nil
@@ -443,7 +473,7 @@ func TestSubmitFailureLeavesNoRow(t *testing.T) {
 		Volumes:   oneVolumeRepo{vol: &notebook.NotebookVolume{ID: "vol-a", ProjectID: "proj-a"}},
 		Workspace: failingWorkspace{},
 		Store:     storage.NewMemStore(),
-		Parse:     pipeline.Parse,
+		Parse:     pipeline.Parse, ValidatePipeline: acceptPipeline,
 	})
 	router := gin.New()
 	handler.RegisterRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {

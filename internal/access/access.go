@@ -1,17 +1,20 @@
 // Package access owns how a workload reaches the artifact store
 // (docs/design/project-isolation.md §6, the planAccess owner): the store URL
-// and project token a step gets, the step's local input and output roots, and
-// the /store routes docker and k8s workloads call back into.
+// and project token a step gets, the step's local input and output roots, a
+// service's model folder, and the /store routes workloads call back into.
 //
-//	           | baremetal                    | docker / k8s
-//	Access     | the server's own store URL   | WorkloadURL + "/store", project token
-//	           | and storage.token            |
-//	InputDir   | WorkRoot                     | /piper-inputs
-//	OutputDir  | WorkRoot                     | /piper-outputs
+// Each concern has one implementation per strategy; the composition root
+// (internal/execplane/runtime_composition.go) picks one of each for the
+// installation's runtime:
 //
-// A service's model folder (Model) is a host folder for baremetal and docker
-// (under the built-in store's root, or a copy staged under CacheRoot) and,
-// for k8s, a fetch through WorkloadURL + "/store" with the project token.
+//	Steps   DirectSteps: the server's own store URL and storage.token,
+//	                     inputs and outputs under WorkRoot
+//	        StoreSteps:  WorkloadURL + "/store" with the project token,
+//	                     inputs and outputs at /piper-inputs, /piper-outputs
+//	Models  HostModels:  a host folder (under the built-in store's root, or
+//	                     a copy staged under CacheRoot)
+//	        FetchModels: a fetch through WorkloadURL + "/store" with the
+//	                     project token
 //
 // A project token is
 //
@@ -51,14 +54,7 @@ import (
 	"github.com/loykin/piper/internal/storage"
 )
 
-// Runtime types, as in runtime.type.
-const (
-	RuntimeBaremetal = "baremetal"
-	RuntimeDocker    = "docker"
-	RuntimeK8s       = "k8s"
-)
-
-// Container-side step roots for docker and k8s. Drivers create and mount
+// Container-side step roots of StoreSteps. Drivers create and mount
 // whatever ExecSpec.InputDir/OutputDir name; these values exist only here.
 const (
 	ContainerInputDir  = "/piper-inputs"
@@ -93,101 +89,90 @@ type StepPlan struct {
 	OutputDir string
 }
 
-// Config configures a Planner.
-type Config struct {
-	Runtime     string // runtime.type
-	WorkloadURL string // runtime.workload_url (docker, k8s)
-	Key         []byte // server.workload_key (docker, k8s)
-	Store       storage.Store
-	StoreURL    string // server-side storage URL incl. injected credential (baremetal)
-	StoreToken  string // storage.token (baremetal)
-	WorkRoot    string // OutputDir/work (baremetal)
-	CacheRoot   string // OutputDir/cache (baremetal, docker): staged model folders
-	Projects    project.ExecutionRepository
+// Tokens issues and checks project tokens and serves /store with them.
+type Tokens struct {
+	Key      []byte // server.workload_key
+	Projects project.ExecutionRepository
 }
 
-// Planner is the planAccess owner.
-type Planner struct {
-	cfg Config
+// workloadStoreURL is the store URL a workload dials: runtime.workload_url
+// + "/store".
+func workloadStoreURL(workloadURL string) string {
+	return strings.TrimRight(strings.TrimSpace(workloadURL), "/") + storePath
 }
 
-// New validates cfg for its runtime.
-func New(cfg Config) (*Planner, error) {
-	switch cfg.Runtime {
-	case RuntimeBaremetal:
-		if cfg.StoreURL == "" {
-			return nil, errors.New("access: the store URL is required for the baremetal runtime")
-		}
-		if cfg.WorkRoot == "" {
-			return nil, errors.New("access: the work root is required for the baremetal runtime")
-		}
-		if cfg.Store == nil || cfg.CacheRoot == "" {
-			return nil, errors.New("access: the store and the cache root are required for the baremetal runtime")
-		}
-	case RuntimeDocker, RuntimeK8s:
-		cfg.WorkloadURL = strings.TrimRight(strings.TrimSpace(cfg.WorkloadURL), "/")
-		if cfg.WorkloadURL == "" {
-			return nil, fmt.Errorf("access: runtime.workload_url is required for the %s runtime", cfg.Runtime)
-		}
-		if len(cfg.Key) == 0 {
-			return nil, fmt.Errorf("access: server.workload_key is required for the %s runtime", cfg.Runtime)
-		}
-		if cfg.Store == nil {
-			return nil, errors.New("access: the store is required")
-		}
-		if cfg.Projects == nil {
-			return nil, errors.New("access: the project repository is required")
-		}
-		if cfg.Runtime == RuntimeDocker && cfg.CacheRoot == "" {
-			return nil, errors.New("access: the cache root is required for the docker runtime")
-		}
-	default:
-		return nil, fmt.Errorf("access: unknown runtime %q", cfg.Runtime)
-	}
-	return &Planner{cfg: cfg}, nil
+// DirectSteps plans steps that run on the server's host and use the
+// server's own store directly (baremetal).
+type DirectSteps struct {
+	StoreURL   string // server-side storage URL incl. injected credential
+	StoreToken string // storage.token
+	WorkRoot   string // OutputDir/work
 }
 
 // Step plans one pipeline step of projectID.
-func (p *Planner) Step(ctx context.Context, projectID string) (StepPlan, error) {
-	if p.cfg.Runtime == RuntimeBaremetal {
-		return StepPlan{
-			Access:    Access{StorageURL: p.cfg.StoreURL, Token: p.cfg.StoreToken},
-			InputDir:  p.cfg.WorkRoot,
-			OutputDir: p.cfg.WorkRoot,
-		}, nil
-	}
-	token, err := p.Token(ctx, projectID)
+func (d DirectSteps) Step(context.Context, string) (StepPlan, error) {
+	return StepPlan{
+		Access:    Access{StorageURL: d.StoreURL, Token: d.StoreToken},
+		InputDir:  d.WorkRoot,
+		OutputDir: d.WorkRoot,
+	}, nil
+}
+
+// StoreSteps plans steps that run isolated (a container or a pod) and reach
+// the store only through /store with their project's token (docker, k8s).
+type StoreSteps struct {
+	WorkloadURL string // runtime.workload_url
+	Tokens      *Tokens
+}
+
+// Step plans one pipeline step of projectID.
+func (s StoreSteps) Step(ctx context.Context, projectID string) (StepPlan, error) {
+	token, err := s.Tokens.Token(ctx, projectID)
 	if err != nil {
 		return StepPlan{}, err
 	}
 	return StepPlan{
-		Access:    Access{StorageURL: p.cfg.WorkloadURL + storePath, Token: token},
+		Access:    Access{StorageURL: workloadStoreURL(s.WorkloadURL), Token: token},
 		InputDir:  ContainerInputDir,
 		OutputDir: ContainerOutputDir,
 	}, nil
 }
 
-// Model plans how a service of projectID gets the model folder m. Baremetal
-// and docker get a host folder: the folder itself under the built-in store's
-// root, or a copy of a remote store's folder staged once under CacheRoot and
-// reused (a key never changes content: run artifacts are written once per
-// run, uploads once per id). K8s gets a fetch of m.Key through /store with
-// the project token; the raw store credentials never reach the workload.
-func (p *Planner) Model(ctx context.Context, projectID string, m artifact.Model) (serving.ModelPlan, error) {
-	if p.cfg.Runtime == RuntimeK8s {
-		token, err := p.Token(ctx, projectID)
-		if err != nil {
-			return serving.ModelPlan{}, err
-		}
-		return serving.ModelPlan{Fetch: &serving.ModelFetch{
-			Access: Access{StorageURL: p.cfg.WorkloadURL + storePath, Token: token},
-			Key:    m.Key,
-		}}, nil
+// FetchModels gives a service a fetch of its model folder through /store
+// with the project token; the raw store credentials never reach the
+// workload (k8s).
+type FetchModels struct {
+	WorkloadURL string // runtime.workload_url
+	Tokens      *Tokens
+}
+
+// Model plans how a service of projectID gets the model folder m.
+func (f FetchModels) Model(ctx context.Context, projectID string, m artifact.Model) (serving.ModelPlan, error) {
+	token, err := f.Tokens.Token(ctx, projectID)
+	if err != nil {
+		return serving.ModelPlan{}, err
 	}
-	if ls, ok := p.cfg.Store.(*storage.LocalStore); ok {
+	return serving.ModelPlan{Fetch: &serving.ModelFetch{
+		Access: Access{StorageURL: workloadStoreURL(f.WorkloadURL), Token: token},
+		Key:    m.Key,
+	}}, nil
+}
+
+// HostModels gives a service a host folder (baremetal, docker): the folder
+// itself under the built-in store's root, or a copy of a remote store's
+// folder staged once under CacheRoot and reused (a key never changes
+// content: run artifacts are written once per run, uploads once per id).
+type HostModels struct {
+	Store     storage.Store
+	CacheRoot string // OutputDir/cache
+}
+
+// Model plans how a service of projectID gets the model folder m.
+func (h HostModels) Model(ctx context.Context, _ string, m artifact.Model) (serving.ModelPlan, error) {
+	if ls, ok := h.Store.(*storage.LocalStore); ok {
 		return serving.ModelPlan{HostDir: objectkey.LocalPath(ls.Root(), m.Key)}, nil
 	}
-	dest := objectkey.LocalPath(p.cfg.CacheRoot, m.Key)
+	dest := objectkey.LocalPath(h.CacheRoot, m.Key)
 	if _, err := os.Stat(dest); err == nil {
 		return serving.ModelPlan{HostDir: dest}, nil
 	}
@@ -205,7 +190,7 @@ func (p *Planner) Model(ctx context.Context, projectID string, m artifact.Model)
 	if err := os.Chmod(tmp, 0o755); err != nil {
 		return serving.ModelPlan{}, fmt.Errorf("stage local copy of %s: %w", m.Key, err)
 	}
-	if err := storage.DownloadDir(ctx, p.cfg.Store, m.Key, tmp); err != nil {
+	if err := storage.DownloadDir(ctx, h.Store, m.Key, tmp); err != nil {
 		return serving.ModelPlan{}, fmt.Errorf("stage local copy of %s: %w", m.Key, err)
 	}
 	if err := os.Rename(tmp, dest); err != nil {
@@ -217,10 +202,7 @@ func (p *Planner) Model(ctx context.Context, projectID string, m artifact.Model)
 }
 
 // Token returns projectID's project token, read from its row now.
-func (p *Planner) Token(ctx context.Context, projectID string) (string, error) {
-	if len(p.cfg.Key) == 0 {
-		return "", errors.New("access: project tokens need server.workload_key")
-	}
+func (p *Tokens) Token(ctx context.Context, projectID string) (string, error) {
 	createdAt, err := p.createdAt(ctx, projectID)
 	if err != nil {
 		return "", err
@@ -231,14 +213,14 @@ func (p *Planner) Token(ctx context.Context, projectID string) (string, error) {
 // Authorize returns the project whose token the request carries as
 // "Authorization: Bearer <token>". Every token failure wraps ErrUnauthorized;
 // any other error is a repository failure.
-func (p *Planner) Authorize(r *http.Request) (string, error) {
+func (p *Tokens) Authorize(r *http.Request) (string, error) {
 	auth := r.Header.Get("Authorization")
 	token, ok := strings.CutPrefix(auth, "Bearer ")
 	if !ok || token == "" {
 		return "", fmt.Errorf("%w: no token", ErrUnauthorized)
 	}
 	rest, ok := strings.CutPrefix(token, tokenPrefix)
-	if !ok || len(p.cfg.Key) == 0 {
+	if !ok || len(p.Key) == 0 {
 		return "", ErrUnauthorized
 	}
 	projectID, sig, ok := strings.Cut(rest, ".")
@@ -262,8 +244,8 @@ func (p *Planner) Authorize(r *http.Request) (string, error) {
 	return projectID, nil
 }
 
-func (p *Planner) createdAt(ctx context.Context, projectID string) (string, error) {
-	row, err := p.cfg.Projects.Get(ctx, projectID)
+func (p *Tokens) createdAt(ctx context.Context, projectID string) (string, error) {
+	row, err := p.Projects.Get(ctx, projectID)
 	if err != nil {
 		return "", fmt.Errorf("access: read project %s: %w", projectID, err)
 	}
@@ -273,8 +255,8 @@ func (p *Planner) createdAt(ctx context.Context, projectID string) (string, erro
 	return row.CreatedAt.UTC().Format(time.RFC3339Nano), nil
 }
 
-func (p *Planner) mac(projectID, createdAt string) []byte {
-	m := hmac.New(sha256.New, p.cfg.Key)
+func (p *Tokens) mac(projectID, createdAt string) []byte {
+	m := hmac.New(sha256.New, p.Key)
 	m.Write([]byte(tokenContext + projectID + "\x00" + createdAt))
 	return m.Sum(nil)
 }
@@ -294,13 +276,13 @@ func IsStoreRoute(fullPath string) bool {
 // Every request needs a project token (401) and may touch only keys under
 // that project's "projects/<p>/" prefix (403). There is no DELETE: no
 // workload deletes objects.
-func (p *Planner) RegisterStore(r gin.IRoutes) {
+func (p *Tokens) RegisterStore(r gin.IRoutes, store storage.Store) {
 	r.PUT(storePath+"/*key", func(c *gin.Context) {
 		key := strings.TrimPrefix(c.Param("key"), "/")
 		if !p.authorizeKey(c, key) {
 			return
 		}
-		if err := p.cfg.Store.Put(c.Request.Context(), key, c.Request.Body, c.Request.ContentLength); err != nil {
+		if err := store.Put(c.Request.Context(), key, c.Request.Body, c.Request.ContentLength); err != nil {
 			httpx.InternalError(c, err)
 			return
 		}
@@ -312,7 +294,7 @@ func (p *Planner) RegisterStore(r gin.IRoutes) {
 			if !p.authorizeKey(c, prefix) {
 				return
 			}
-			objs, err := p.cfg.Store.List(c.Request.Context(), prefix, c.Query("delimiter"))
+			objs, err := store.List(c.Request.Context(), prefix, c.Query("delimiter"))
 			if err != nil {
 				httpx.InternalError(c, err)
 				return
@@ -324,7 +306,7 @@ func (p *Planner) RegisterStore(r gin.IRoutes) {
 		if !p.authorizeKey(c, key) {
 			return
 		}
-		rc, err := p.cfg.Store.Get(c.Request.Context(), key)
+		rc, err := store.Get(c.Request.Context(), key)
 		if errors.Is(err, storage.ErrNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 			return
@@ -341,7 +323,7 @@ func (p *Planner) RegisterStore(r gin.IRoutes) {
 
 // authorizeKey answers 401 or 403 and returns false unless the request's
 // token names the project that owns key (a key or a list prefix).
-func (p *Planner) authorizeKey(c *gin.Context, key string) bool {
+func (p *Tokens) authorizeKey(c *gin.Context, key string) bool {
 	projectID, err := p.Authorize(c.Request)
 	if errors.Is(err, ErrUnauthorized) {
 		security.RespondUnauthorized(c, "a project token is required")

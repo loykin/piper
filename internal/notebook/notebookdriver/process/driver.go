@@ -12,9 +12,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/notebookdriver"
-	driverinternal "github.com/loykin/piper/internal/notebook/notebookdriver/internal"
 	"github.com/loykin/piper/internal/process"
 	"github.com/loykin/piper/internal/processlog"
 )
@@ -68,6 +68,12 @@ func (r *Driver) writeMeta(name string, meta processMeta) error {
 	return os.WriteFile(r.metaFile(name), data, 0o644)
 }
 
+// ValidateSpec accepts a notebook placed on baremetal: a host process needs
+// nothing from the manifest's driver blocks.
+func (r *Driver) ValidateSpec(spec notebook.Notebook) error {
+	return manifest.ValidateRuntimePlacement(spec.Spec.Driver.Placement, manifest.RuntimeBaremetal)
+}
+
 func (r *Driver) Start(_ context.Context, req notebookdriver.StartRequest) (*notebookdriver.StartedHandle, error) {
 	var env, gpus string
 	if req.Spec.Spec.Driver.Process != nil {
@@ -75,10 +81,7 @@ func (r *Driver) Start(_ context.Context, req notebookdriver.StartRequest) (*not
 		gpus = req.Spec.Spec.Driver.Process.GPUs
 	}
 
-	prepSteps, err := driverinternal.PrepareStepsForBackend(req.Spec.Spec.Prepare, notebook.PrepareBackendProcess)
-	if err != nil {
-		return nil, err
-	}
+	prepSteps := req.Spec.Spec.Prepare.RunSteps()
 	bin, extraArgs, envPath, err := prepareProcessEnv(env, req.WorkDir, true)
 	if err != nil {
 		return nil, err

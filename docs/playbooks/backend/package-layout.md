@@ -78,3 +78,21 @@ dependencies of every package with `go list -deps`:
   `TaskOwner`, `RunOwner`, `DispatchError`), which `internal/pipelinedispatch`
   implements; notebooks, serving and viewers through their `Driver`
   interfaces. A new driver package is added to the script's list.
+
+## Runtime name rule
+
+The runtime is chosen once, by `internal/execplane/runtime_composition.go`
+([runtime-drivers](runtime-drivers.md#one-runtime-chosen-once)). The names
+(`manifest.RuntimeBaremetal/Docker/K8s`) live in `internal/manifest/runtime.go`;
+`internal/execplane` and `cmd/piper/config` alias them.
+`scripts/check-runtime-names.sh` (run by `make lint`) fails on a runtime-name
+string literal, a comparison or `case` against a runtime-name constant, or a
+comparison of / switch on `Runtime.Type` or `Placement.Runtime` in any
+non-test Go file except the allow-list in the script: the names file,
+composition, and the two config validators and the CLI config builder. Driver
+packages are not allow-listed: they pass their own name as a value
+(`manifest.ValidateRuntimePlacement(p, manifest.RuntimeDocker)`). For the
+frontend it fails on `runtime.type` or a runtime-name literal outside the
+authoring forms listed in the script. When it fails, move the difference
+into the owner's implementations (a method on its driver or backend) rather
+than extending the allow-list.

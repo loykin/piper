@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/serving"
 	servingdriver "github.com/loykin/piper/internal/serving/servingdriver"
 	"github.com/loykin/piper/internal/serving/servingdriver/drivertest"
@@ -119,3 +120,21 @@ type countingSink struct{ stops int }
 
 func (*countingSink) Append(string, string, string, string, time.Time) {}
 func (s *countingSink) Stop()                                          { s.stops++ }
+
+// A host process needs nothing from the driver blocks and serves the host
+// folder itself.
+func TestValidateSpecAndModelDir(t *testing.T) {
+	d, err := New(Config{Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.ValidateSpec(manifest.DriverSpec{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.ValidateSpec(manifest.DriverSpec{Placement: manifest.PlacementSpec{Runtime: "docker"}}); err == nil {
+		t.Fatal("docker placement accepted")
+	}
+	if got := d.ModelDir("/host/model"); got != "/host/model" {
+		t.Fatalf("ModelDir = %q, want the host folder", got)
+	}
+}

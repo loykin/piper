@@ -276,6 +276,8 @@ func (r *cleanupTestServiceRepo) PurgeHistoryBefore(context.Context, time.Time) 
 
 type cleanupTestServiceDriver struct{}
 
+func (d *cleanupTestServiceDriver) ValidateSpec(serving.ModelService) error { return nil }
+
 func (d *cleanupTestServiceDriver) Deploy(context.Context, serving.ModelService, serving.ResolvedModel, string) (*serving.Service, error) {
 	return nil, errors.New("not implemented")
 }
@@ -453,6 +455,8 @@ func (d *cleanupTestNotebookDriver) Remove(context.Context, *notebook.NotebookSe
 }
 
 func (d *cleanupTestNotebookDriver) ValidateSpec(notebook.Notebook) error { return nil }
+
+func (d *cleanupTestNotebookDriver) ValidateNewVolume(notebook.Notebook) error { return nil }
 
 // In the bundled process the Local Member owns the projects row and the Home
 // owns the directory entry: POST /projects writes both, DELETE removes both.

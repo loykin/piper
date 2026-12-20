@@ -182,6 +182,8 @@ type recordingServiceDriver struct {
 	stops   int
 }
 
+func (d *recordingServiceDriver) ValidateSpec(serving.ModelService) error { return nil }
+
 func (d *recordingServiceDriver) Deploy(_ context.Context, spec serving.ModelService, model serving.ResolvedModel, yaml string) (*serving.Service, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -205,7 +207,6 @@ func newServiceModelTestPiper(t *testing.T) (*App, *recordingServiceDriver, http
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	driver := &recordingServiceDriver{}
 	p.serving.manager = serving.New(p.repos.Serving, driver)
-	p.serving.manager.SetRuntime(RuntimeBaremetal)
 	return p, driver, p.Handler(nil)
 }
 

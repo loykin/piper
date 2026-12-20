@@ -14,16 +14,12 @@ import (
 // Manager handles the lifecycle of NotebookServer instances.
 // It delegates process and volume management to a Driver.
 type Manager struct {
-	repo    Repository
-	vols    VolumeRepository
-	driver  Driver
-	status  *StatusSink
-	runtime string
-	events  event.Publisher
+	repo   Repository
+	vols   VolumeRepository
+	driver Driver
+	status *StatusSink
+	events event.Publisher
 }
-
-// SetRuntime sets the one runtime accepted at lifecycle boundaries.
-func (m *Manager) SetRuntime(runtime string) { m.runtime = runtime }
 
 // New creates a Manager backed by the given repositories and driver.
 func New(repo Repository, vols VolumeRepository, driver Driver) *Manager {
@@ -58,10 +54,12 @@ func (m *Manager) Create(ctx context.Context, projectID string, spec Notebook, y
 	if err := spec.Validate(); err != nil {
 		return nil, fmt.Errorf("notebook: %w", err)
 	}
-	if err := ValidateDirectPlacement(spec, m.runtime); err != nil {
+	if err := m.driver.ValidateSpec(spec); err != nil {
 		return nil, fmt.Errorf("notebook: %w", err)
 	}
-	if err := m.driver.ValidateSpec(spec); err != nil {
+	// Checked now, not in the async provision: a spec that cannot get its
+	// new volume is a 400, not a failed notebook.
+	if err := m.driver.ValidateNewVolume(spec); err != nil {
 		return nil, fmt.Errorf("notebook: %w", err)
 	}
 	if err := spec.Spec.Prepare.Validate(); err != nil {
@@ -170,10 +168,7 @@ func (m *Manager) CreateWithVolume(ctx context.Context, projectID string, spec N
 	if name == "" {
 		return nil, fmt.Errorf("notebook: metadata.name is required")
 	}
-	if err := spec.ValidateForExistingVolume(); err != nil {
-		return nil, fmt.Errorf("notebook: %w", err)
-	}
-	if err := ValidateDirectPlacement(spec, m.runtime); err != nil {
+	if err := spec.Validate(); err != nil {
 		return nil, fmt.Errorf("notebook: %w", err)
 	}
 	if err := m.driver.ValidateSpec(spec); err != nil {
@@ -310,9 +305,6 @@ func (m *Manager) Restart(ctx context.Context, projectID, name string) error {
 			return fmt.Errorf("notebook: parse stored manifest: %w", err)
 		}
 		spec = *parsed
-	}
-	if err := ValidateDirectPlacement(spec, m.runtime); err != nil {
-		return fmt.Errorf("notebook: %w", err)
 	}
 	if err := m.driver.ValidateSpec(spec); err != nil {
 		return fmt.Errorf("notebook: %w", err)

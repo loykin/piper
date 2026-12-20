@@ -26,7 +26,7 @@ type K8sBackendConfig struct {
 	PipelineRunnerImage string
 	ImagePullPolicy     string
 	TTLAfterFinished    *int32
-	// PlanStep is access.Planner.Step (store access and step roots).
+	// PlanStep is the composed access step planner (store access and step roots).
 	PlanStep    func(ctx context.Context, projectID string) (access.StepPlan, error)
 	LogClient   logsink.PushClient
 	Complete    func(proto.TaskResult) error
@@ -37,7 +37,8 @@ type K8sBackendConfig struct {
 // K8sBackend adapts the existing Kubernetes Start/Wait/Stop/Recover lifecycle
 // to Queue's in-process ExecutionBackend contract.
 type K8sBackend struct {
-	runtime *k8spipeline.Runtime
+	runtime    *k8spipeline.Runtime
+	namespaces []string // runtime.namespaces
 
 	// Serialize dispatch with cancellation so a successful cancellation cannot
 	// be followed by a late Job creation from an already-scheduled goroutine.
@@ -70,17 +71,13 @@ func NewK8sBackend(cfg K8sBackendConfig) (*K8sBackend, error) {
 	if err := w.InitError(); err != nil {
 		return nil, err
 	}
-	return &K8sBackend{runtime: w, canceled: make(map[string]*time.Timer)}, nil
+	return &K8sBackend{runtime: w, namespaces: append([]string(nil), cfg.Namespaces...), canceled: make(map[string]*time.Timer)}, nil
 }
 
 func (b *K8sBackend) Dispatch(ctx context.Context, task *proto.Task) error {
 	if b == nil || b.runtime == nil {
 		return fmt.Errorf("k8s runtime backend is not configured")
 	}
-	if err := validateDirectK8sTask(task); err != nil {
-		return err
-	}
-
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if _, canceled := b.canceled[task.RunID]; canceled {
@@ -129,10 +126,6 @@ func (b *K8sBackend) markCanceledLocked(runID string) {
 		b.mu.Unlock()
 	})
 	b.canceled[runID] = timer
-}
-
-func validateDirectK8sTask(task *proto.Task) error {
-	return validateDirectPlacement(task, "k8s runtime", "k8s")
 }
 
 var _ queue.ExecutionBackend = (*K8sBackend)(nil)

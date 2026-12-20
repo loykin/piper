@@ -171,7 +171,7 @@ func TestDockerRuntimePrepWrapsLaunchCommand(t *testing.T) {
 	spec.Spec.Driver.Docker = &manifest.NotebookDockerSpec{DriverDockerSpec: manifest.DriverDockerSpec{Image: "jupyter/scipy-notebook:latest"}}
 	spec.Spec.Prepare = &notebook.NotebookPrepareSpec{
 		Steps: []notebook.NotebookPrepareStep{
-			{Type: notebook.PrepareStepCommand, Backend: notebook.PrepareBackendDocker, Command: []string{"bash", "-lc", "echo docker prep"}},
+			{Type: notebook.PrepareStepCommand, Command: []string{"bash", "-lc", "echo docker prep"}},
 		},
 	}
 
@@ -469,5 +469,26 @@ func TestDockerRuntimeStopTreatsRemovedContainerAsStopped(t *testing.T) {
 	}
 	if err := rt.Stop(context.Background(), "p__nb"); err != nil {
 		t.Fatalf("Stop of an already removed container = %v, want nil", err)
+	}
+}
+
+// The docker backend needs driver.docker.image, also with an empty
+// placement; another runtime's placement is rejected.
+func TestValidateSpecRequiresDockerImage(t *testing.T) {
+	d, err := NewWithClient(Config{}, "worker-test", &fakeDockerClient{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec notebook.Notebook
+	if err := d.ValidateSpec(spec); err == nil || !strings.Contains(err.Error(), "driver.docker.image is required") {
+		t.Fatalf("no image: err = %v, want image required", err)
+	}
+	spec.Spec.Driver.Docker = &manifest.NotebookDockerSpec{DriverDockerSpec: manifest.DriverDockerSpec{Image: "jupyter:test"}}
+	if err := d.ValidateSpec(spec); err != nil {
+		t.Fatalf("image set: %v", err)
+	}
+	spec.Spec.Driver.Placement.Runtime = "k8s"
+	if err := d.ValidateSpec(spec); err == nil || !strings.Contains(err.Error(), "placement.runtime") {
+		t.Fatalf("k8s placement: err = %v, want rejection", err)
 	}
 }

@@ -25,9 +25,14 @@ Storage keys and what each workload may reach are defined in [the architecture o
   (a plain not found). Nothing records which store a row was written under,
   and there is no mismatch diagnostic.
 - How a workload reaches the store is planned in one place,
-  `internal/access` (`Planner`, the `planAccess` owner;
-  [design §6](../../design/project-isolation.md#6-access-path-step-5)).
-  Dispatch backends call `Planner.Step(ctx, task.ProjectID)` right before
+  `internal/access` (the `planAccess` owner;
+  [design §6](../../design/project-isolation.md#6-access-path-step-5)), as
+  one strategy per concern that `composeAccess`
+  (`internal/execplane/runtime_composition.go`) picks for the runtime:
+  steps `DirectSteps` (baremetal) or `StoreSteps` (docker, k8s); models
+  `HostModels` (baremetal, docker) or `FetchModels` (k8s); `/store` mounted
+  for docker and k8s. Dispatch backends call the composed step planner
+  (`PlanStep(ctx, task.ProjectID)`) right before
   `Driver.Start` (recovery re-dispatch goes through the same path) and put
   `plan.Access` into `task.Access` and the roots into
   `ExecSpec.InputDir`/`OutputDir`:
@@ -37,7 +42,7 @@ Storage keys and what each workload may reach are defined in [the architecture o
   | `Access` | the server's own store URL (incl. an injected s3 credential) and `storage.token` | `runtime.workload_url` + `/store`, project token |
   | `InputDir` / `OutputDir` | `OutputDir/work` (`objectkey.WorkRoot`) | `/piper-inputs`, `/piper-outputs` |
 
-  Serving calls `Planner.Model(ctx, p, artifact.Model)` for the model
+  Serving calls the composed model planner (`Model(ctx, p, artifact.Model)`) for the model
   folder (`serving.ModelPlan`, see [Model folders](#model-folders-for-serving)).
   Nothing else builds a store URL for a workload, rewrites `file://`, or
   names the `/store` route: a lint (`scripts/check-store-route.sh`,
@@ -52,8 +57,8 @@ Storage keys and what each workload may reach are defined in [the architecture o
 - **Project token.** `"ppt1." + p + "." + base64url(HMAC-SHA256(server.workload_key, "piper/project-token/v1\x00" + p + "\x00" + created_at))`
   (unpadded base64url), where `created_at` is this installation's
   `projects.created_at` in RFC 3339 UTC with nanoseconds, read from the row
-  both when the token is issued (`Planner.Token`) and when it is verified
-  (`Planner.Authorize`, constant-time compare). A deleted and re-created
+  both when the token is issued (`Tokens.Token`) and when it is verified
+  (`Tokens.Authorize`, constant-time compare). A deleted and re-created
   project gets a new `created_at`, so old tokens answer 401. Both drivers
   read `created_at` back identically (`repotest.ProjectCreatedAtSuite`;
   PostgreSQL keeps microseconds). The token is never stored.
@@ -84,7 +89,7 @@ Storage keys and what each workload may reach are defined in [the architecture o
   ([ADR 0007](../../decisions/0007-projects-isolate-workload-data.md))
   therefore holds only with auth on the control plane, or with a network
   policy that keeps workloads off the control port (`server.http_addr`).
-- **`/store`** (`Planner.RegisterStore`) is mounted on the workload
+- **`/store`** (`Tokens.RegisterStore`) is mounted on the workload
   listener for docker and k8s, for every backend (local, s3, http), and
   not for baremetal. Each installation serves its own store to its own
   workloads, with tokens from its own key and `projects` rows:
@@ -149,7 +154,7 @@ Every key is under its project:
     and k8s the same layout is under `/piper-outputs` inside the container.
     `InputDir` uses the same layout.
   - `OutputDir/cache/` (`objectkey.CacheRoot`): staged copies of
-    remote-store objects at their key, made by `Planner.Model`.
+    remote-store objects at their key, made by `HostModels.Model`.
 - A lint (`scripts/check-objectkey.sh`, run by `make lint` in CI) fails on
   a string literal starting with `projects/` or `snapshots/`, the literal
   `"/runs/"`, or `filepath.Join(…OutputDir…, …RunID…)` outside
@@ -199,8 +204,8 @@ serving API maps to 400 (deploy and restart).
 ### Model folders for serving
 
 `Resolve` answers only "which folder". How the workload gets it is
-`access.Planner.Model(ctx, projectID, m)`, which returns a
-`serving.ModelPlan` per runtime (the types are in `internal/serving`, the driver
+the composed model planner (`access.HostModels` or `access.FetchModels`,
+`Model(ctx, projectID, m)`), which returns a `serving.ModelPlan` per runtime (the types are in `internal/serving`, the driver
 contract):
 
 - baremetal and docker: `HostDir`. With a `*storage.LocalStore` it is the

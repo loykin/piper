@@ -16,7 +16,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/loykin/piper/internal/access"
 	iagent "github.com/loykin/piper/internal/agent"
 	"github.com/loykin/piper/internal/alerting"
 	ialerting "github.com/loykin/piper/internal/alerting"
@@ -30,7 +29,6 @@ import (
 	"github.com/loykin/piper/internal/notebook/execution"
 	notebookmcp "github.com/loykin/piper/internal/notebook/execution/mcp"
 	"github.com/loykin/piper/internal/notify"
-	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
@@ -70,11 +68,6 @@ const notebookK8sLocalRuntimeID = "piper-notebook-k8s-runtime"
 // in-process K8s serving direct-runtime driver.
 const servingK8sLocalRuntimeID = "piper-serving-k8s-runtime"
 
-// defaultK8sJobTTLAfterFinishedSeconds is the fallback applied when
-// runtime.k8s.ttl_after_finished is left unset, so completed pipeline Jobs
-// don't accumulate in the cluster forever by default (24h).
-const defaultK8sJobTTLAfterFinishedSeconds int32 = 24 * 60 * 60
-
 // servingBundle groups the serving manager and proxy together.
 type servingBundle struct {
 	manager *serving.Manager
@@ -104,9 +97,11 @@ type App struct {
 	credentials        *credential.Store
 	alerts             *alerting.Service
 	alertEngine        *ialerting.Engine
-	storageURL         string             // resolved storage URL (settings report, baremetal step access)
-	access             *access.Planner    // planAccess owner: step access, project tokens, /store
-	resolver           *artifact.Resolver // serving model resolver
+	storageURL         string                    // resolved storage URL (settings report)
+	access             workloadAccess            // planAccess: step access, model plans, /store (composeAccess)
+	runtimeSettings    RuntimeSettings           // what Settings reports about the runtime (composeRuntimeSettings)
+	pipelineValidator  pipeline.RuntimeValidator // the runtime's pipeline gate: run start (runlifecycle) and template submit
+	resolver           *artifact.Resolver        // serving model resolver
 	backend            queue.ExecutionBackend
 	events             *event.Hub
 	scheduler          *ischeduler.Scheduler
@@ -150,19 +145,10 @@ func New(cfg Config) (*App, error) {
 	if cfg.Stats.Metrics == (StatsBackendConfig{}) {
 		cfg.Stats.Metrics = def.Stats.Metrics
 	}
-	if cfg.Runtime.Type == RuntimeK8s && cfg.Runtime.K8s.TTLAfterFinished == nil {
-		// Unset (nil) means "not configured", not "operator wants Jobs kept
-		// forever" — default to auto-cleanup so completed Jobs/Pods don't
-		// accumulate in the cluster indefinitely. An operator who explicitly
-		// wants no TTL can still set ttl_after_finished: 0, which is
-		// distinct from nil and is respected as-is by the k8s launcher
-		// (see k8slauncher.Launcher.buildJob).
-		ttl := defaultK8sJobTTLAfterFinishedSeconds
-		cfg.Runtime.K8s.TTLAfterFinished = &ttl
-	}
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
+	cfg.Runtime = cfg.Runtime.withDefaults()
 
 	if err := os.MkdirAll(cfg.OutputDir, 0755); err != nil {
 		return nil, fmt.Errorf("create output dir: %w", err)
@@ -363,27 +349,15 @@ func New(cfg Config) (*App, error) {
 	}
 	p.store = st
 	p.storageURL = storageURL
-	planner, err := access.New(access.Config{
-		Runtime:     cfg.Runtime.Type,
-		WorkloadURL: cfg.Runtime.WorkloadURL,
-		Key:         []byte(cfg.Server.WorkloadKey),
-		Store:       p.store,
-		StoreURL:    p.storageURL,
-		StoreToken:  cfg.Storage.Token,
-		WorkRoot:    objectkey.WorkRoot(cfg.OutputDir),
-		CacheRoot:   objectkey.CacheRoot(cfg.OutputDir),
-		Projects:    repos.Project,
-	})
+	workloads, err := composeAccess(cfg, p.store, p.storageURL, repos.Project)
 	if err != nil {
 		stopFn()
 		_ = stats.Close()
 		_ = repos.Close()
 		return nil, err
 	}
-	p.access = planner
-	if cfg.Runtime.Type == RuntimeBaremetal {
-		slog.Warn("baremetal runtime: workloads run as the server's OS user; projects are not isolated from each other (ADR 0007)")
-	}
+	p.access = workloads
+	p.runtimeSettings = composeRuntimeSettings(cfg)
 	p.resolver = artifact.NewResolver(repos.Run, repos.Upload, p.store)
 	p.viewers = viewer.NewManager(repos.Viewer, repos.Run, p.store)
 	p.viewers.RegisterDriver(viewertb.New())
@@ -437,6 +411,13 @@ func New(cfg Config) (*App, error) {
 		}
 	}
 
+	pipelineRuntime, err := composePipelineRuntime(cfg, bgCtx, p.access.planStep, stats, q, p.events)
+	if err != nil {
+		stopFn()
+		_ = repos.Close()
+		return nil, fmt.Errorf("create %s pipeline runtime: %w", cfg.Runtime.Type, err)
+	}
+	p.pipelineValidator = pipelineRuntime.validator
 	p.runs = runlifecycle.New(runlifecycle.Deps{
 		RunRepo:                repos.Run,
 		StepRepo:               repos.Step,
@@ -450,7 +431,7 @@ func New(cfg Config) (*App, error) {
 		Credentials:            credentialStore,
 		Store:                  p.store,
 		OutputDir:              cfg.OutputDir,
-		RuntimeType:            cfg.Runtime.Type,
+		ValidatePipeline:       pipelineRuntime.validator.ValidatePipeline,
 		RunTTL:                 cfg.Retention.RunTTL,
 		ArtifactTTL:            cfg.Retention.ArtifactTTL,
 		MisfirePolicy:          cfg.Schedule.MisfirePolicy,
@@ -473,13 +454,7 @@ func New(cfg Config) (*App, error) {
 	// plane starts, a Member included, not only in the Home's Serve.
 	p.retention.Register("viewer_expired", retention.JobFunc(p.viewers.CleanupExpired))
 
-	backend, pipelineObserver, err := composePipelineRuntime(cfg, bgCtx, p.access, stats, q, p.events)
-	if err != nil {
-		stopFn()
-		_ = repos.Close()
-		return nil, fmt.Errorf("create %s pipeline runtime: %w", cfg.Runtime.Type, err)
-	}
-	p.SetBackend(backend)
+	p.SetBackend(pipelineRuntime.backend)
 	q.OnRunSuccess = p.runs.HandleRunSuccess
 	// pipeline_run.finished (design doc section 7.4) is wired into
 	// OnRunOutcome — queue.go's finalizeRunLocked fires this only after the
@@ -536,11 +511,11 @@ func New(cfg Config) (*App, error) {
 	if err := p.notebookExecutions.RecoverOnStartup(context.Background()); err != nil {
 		slog.Warn("notebook execution recovery failed", "err", err)
 	}
-	if pipelineObserver != nil {
+	if pipelineRuntime.observer != nil {
 		p.wg.Add(1)
 		go func() {
 			defer p.wg.Done()
-			pipelineObserver.Observe(p.ctx)
+			pipelineRuntime.observer.Observe(p.ctx)
 		}()
 	}
 	if notebookRuntime.observer != nil {

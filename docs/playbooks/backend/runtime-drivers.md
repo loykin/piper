@@ -5,6 +5,29 @@
 
 Rules shared by every direct-runtime driver. Domain-specific rules are in [pipelines](pipelines.md), [notebooks](notebooks.md) and [serving](serving.md); why the runtime is in-process is in [the execution model](../../architecture/execution-model.md).
 
+## One runtime, chosen once
+
+- Each installation runs one runtime. `internal/execplane/runtime_composition.go`
+  picks every runtime-specific implementation once: the pipeline backend
+  (which is also the pipeline gate, `pipeline.RuntimeValidator`), the
+  notebook and serving drivers (for docker and baremetal: the local driver
+  with the docker or process backend), the workload access strategies
+  (`composeAccess`), the runtime defaults (`RuntimeConfig.withDefaults`:
+  k8s Job TTL 24h, runner image `ghcr.io/loykin/piper:latest` with
+  `IfNotPresent`, docker/baremetal concurrency 4) and what the settings API
+  reports (`composeRuntimeSettings`). A difference between runtimes is a
+  method or value on the owner's interface that each implementation
+  provides (`ValidateSpec`, `ValidatePipeline`, `ModelDir`, `DirectSteps` vs
+  `StoreSteps`), never an `if runtime == …` on a shared path.
+- Runtime names live in `internal/manifest/runtime.go`
+  (`manifest.RuntimeBaremetal/Docker/K8s`). Outside composition and config
+  validation (`internal/execplane/config.go`, `cmd/piper/config/validate.go`,
+  `cmd/piper/commands/config.go`) no Go code compares them: a driver passes
+  its own name as a value to `manifest.ValidateRuntimePlacement`.
+  `scripts/check-runtime-names.sh` (`make lint`) fails on a runtime-name
+  literal, comparison or switch elsewhere, and on a frontend file outside
+  the authoring forms that reads `runtime.type` or names a runtime.
+
 ## Lifecycle and reporting
 
 - Direct runtime results still enter through the queue's completion path
@@ -37,7 +60,8 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   `internal/directruntime.Runtime`, not an optional tuning knob.
 - A pipeline driver gets everything about storage from its caller: the
   input/output roots in `ExecSpec.InputDir`/`OutputDir` (planned by
-  `access.Planner.Step`; docker and k8s create or mount exactly those
+  the composed step planner, `access.DirectSteps` for baremetal or
+  `access.StoreSteps` for docker and k8s; docker and k8s create or mount exactly those
   container paths, baremetal uses the host paths) and the store access in
   `task.Access`, which it delivers only inside the task file. A driver never
   puts store access on argv or in env and never derives a store URL itself
@@ -46,8 +70,10 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   installation's workload listener (`runtime.workload_addr`), never the
   control listener (`server.http_addr`).
 - A serving driver gets its model the same way: `ResolvedModel.ModelPlan`
-  from `access.Planner.Model` — a host folder (`HostDir`) for baremetal and
-  docker (docker mounts it read-only at `/piper/model`), a `/store` fetch
+  from the composed model planner — a host folder (`HostDir`,
+  `access.HostModels`) for baremetal and docker (docker mounts it read-only
+  at `/piper/model`; `servingdriver.Driver.ModelDir` says which path
+  `$PIPER_MODEL_DIR` names), a `/store` fetch (`access.FetchModels`)
   (`Fetch`) for k8s, delivered as the `access.json` file of a `piper-*`
   Secret mounted only into the `artifact-download` init container. A
   serving driver never chooses a model path, downloads, or holds store
@@ -56,11 +82,14 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   `placement.worker`, `placement.label` and any other unknown key are rejected
   by strict decoding (`manifest.DecodeStrict`, see [manifests](manifests.md)).
   `placement.runtime` may be empty or match the configured `runtime.type`; any
-  other value must fail before dispatch. Pipelines check it per step and for
-  `defaults` in `pipelinedispatch.validateDirectPlacement`; notebook and
-  serving drivers (docker/baremetal and K8s) check it with
-  `notebook.ValidateDirectPlacement` / `serving.ValidateDirectPlacement`,
-  which have one placement per workload.
+  other value fails before anything is stored or started, in one gate per
+  domain owned by the runtime's implementation: pipelines in the backend's
+  `ValidatePipeline` (defaults and every step, plus the image a docker/k8s
+  step resolves and an allowed k8s namespace), called before a run starts
+  and when a template version is submitted; notebooks in
+  `notebook.Driver.ValidateSpec` (plus `ValidateNewVolume` on the path that
+  provisions a volume); services in `serving.Driver.ValidateSpec`. Dispatch,
+  `Start` and `Deploy` do not check it again.
 
 ## Kubernetes
 

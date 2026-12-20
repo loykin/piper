@@ -6,6 +6,7 @@ import { useProjectSystemSettings } from '@/features/system/hooks'
 import { errorMessage } from '@/lib/format'
 import { useNavigate, useSearchParams } from '@/lib/router'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
+import { PageState } from '@/shared/components/PageState'
 import { toneBadge } from '@/shared/status'
 import { createCopy } from '@/lib/copy'
 
@@ -25,23 +26,31 @@ export default function NotebookCreatePage() {
 
   // This Piper installation owns exactly one runtime (baremetal, docker, or
   // k8s) for direct in-process execution — the notebook always launches on it.
-  const { data: systemSettings } = useProjectSystemSettings()
-  const runtime = (systemSettings?.runtime?.type as NotebookRuntime | undefined) || 'baremetal'
+  // The form is built for that runtime, so it waits for the settings rather
+  // than guessing one.
+  const settingsQuery = useProjectSystemSettings()
+  const systemSettings = settingsQuery.data
 
   async function handleSubmit(yaml: string, volumeId?: string) {
     await createNotebook({ yaml, volumeId })
     navigate(listPath)
   }
 
+  const topBar = <PageTopBar left={<PageCrumbs items={['Development', { label: 'Notebooks', to: listPath }, createCopy('Notebook', 'Launch').crumb]} />} />
+  if (!systemSettings) {
+    return <PageState query={settingsQuery} noun="system settings" template="data" topBar={topBar} />
+  }
+  const runtime: NotebookRuntime = systemSettings.runtime.type
+
   return (
     <DataBodyTemplate
-      topBar={<PageTopBar left={<PageCrumbs items={['Development', { label: 'Notebooks', to: listPath }, createCopy('Notebook', 'Launch').crumb]} />} />}
+      topBar={topBar}
       title={createCopy('Notebook', 'Launch').title}
       description={<span className={`rounded px-2 py-0.5 text-xs font-medium ${RUNTIME_TONE[runtime]}`}>{RUNTIME_LABEL[runtime]}</span>}
     >
       <NotebookLaunchForm
         runtime={runtime}
-        namespaces={systemSettings?.runtime?.namespaces ?? []}
+        namespaces={systemSettings.runtime.namespaces ?? []}
         releasedVolumes={releasedVolumes}
         preselectedVolume={preselectedVolume}
         onSubmit={(yaml, volumeId) => void handleSubmit(yaml, volumeId).catch(() => undefined)}

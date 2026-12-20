@@ -71,7 +71,7 @@ Done (`internal/access`): pipeline steps (S5a) and serving models (S5b). The rul
 | Inputs and outputs | `PIPER_INPUT_DIR` / `PIPER_OUTPUT_DIR`, moved by the platform (agent) | Same | Same |
 | Serving model | Host folder: under the store root, or a copy staged under the cache root | That host folder, mounted read-only at `/piper/model` | Fetched from `/store` with the project token by an init container; the access Secret is a file on that container only |
 
-- One owner, `internal/access` (`Planner`), produces this table: `Planner.Step` for pipeline steps, `Planner.Model` for serving.
+- One owner, `internal/access`, produces this table, one strategy per runtime picked at composition (`composeAccess`): `DirectSteps`/`StoreSteps` for pipeline steps, `HostModels`/`FetchModels` for serving.
 - One key, `runtime.workload_url`, required for docker and k8s. It points at the execution plane's workload listener (`runtime.workload_addr`, default `:8081`), which serves only `/store`, `/metrics` and `/health`; the control listener (`server.http_addr`) serves no `/store`, so the address a workload is given carries no `/api` (S6a).
 - Project token: `HMAC(server.workload_key, project ‖ projects.created_at)`, so a re-created project rejects old tokens. No stored state. Even with an s3 backend, steps go through `/store`; raw access keys never reach a step.
 - `/metrics` takes only its own `server.metrics_token`, on both listeners; never a session or a storage token.
@@ -177,6 +177,7 @@ Current facts that a check will have to change:
 | P4 address translation in one place | **Exists.** `scripts/check-store-route.sh` (`make lint`): no `"/store` literal outside `internal/access` |
 | User-entered URLs checked in one place | **Exists.** `scripts/check-outbound.sh` (`make lint`): no IP address classification outside `internal/outbound`, and no HTTP client, transport or dialer outside an allow-list of packages calling admin-configured or internal endpoints ([api-conventions](../playbooks/backend/api-conventions.md#calling-user-entered-urls)) |
 | P5 no legacy paths or sweeps | Change checklist item 4 below |
+| §9 item 5: the runtime is chosen once | **Exists.** `scripts/check-runtime-names.sh` (`make lint`): no runtime-name literal, comparison against a runtime-name constant, or comparison of/switch on `runtime.type` or `placement.runtime` in Go outside `internal/manifest/runtime.go`, `internal/execplane/runtime_composition.go` and config validation; no `runtime.type` or runtime-name literal in frontend files outside the authoring forms ([runtime-drivers](../playbooks/backend/runtime-drivers.md#one-runtime-chosen-once)) |
 | P6 package direction | **Exists.** `scripts/check-no-pkg-dir.sh` (`make lint`): no `pkg/` directory; `scripts/check-driver-imports.sh` (`make lint`): no package outside the composition roots (`internal/execplane`, `internal/app`, the root package, `cmd/`, `examples/`) depends on a runtime driver ([package-layout](../playbooks/backend/package-layout.md#driver-import-rule)) |
 
 Change checklist (answer in the backend PR description; a process step, not enforced by a template):

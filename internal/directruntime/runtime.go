@@ -35,7 +35,7 @@ type Config struct {
 	// ResolveImage resolves the image for a task. nil when the runtime has
 	// no image concept (baremetal).
 	ResolveImage func(*proto.Task) (string, error)
-	// PlanStep is access.Planner.Step: the step's store access (written into
+	// PlanStep is the composed access step planner: the step's store access (written into
 	// task.Access) and its input/output roots. Required.
 	PlanStep  func(ctx context.Context, projectID string) (access.StepPlan, error)
 	LogClient logsink.PushClient

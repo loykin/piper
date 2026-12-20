@@ -160,6 +160,7 @@ func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup) memberPro
 		Parse: func(yaml []byte) (*pipeline.Pipeline, error) {
 			return p.Parse(yaml)
 		},
+		ValidatePipeline: p.pipelineValidator.ValidatePipeline,
 		StartRun: func(ctx context.Context, templateVersionID string, params map[string]any) (string, error) {
 			return p.runs.StartRunFromAPI(ctx, runlifecycle.RunRequest{TemplateVersionID: templateVersionID, Params: params})
 		},

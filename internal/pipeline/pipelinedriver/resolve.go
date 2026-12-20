@@ -9,44 +9,46 @@ import (
 	"github.com/loykin/piper/internal/proto"
 )
 
-// ResolveImage returns the container image for a task and runtime using the
-// manifest priority order:
+// ResolveImage returns the container image of a task from the driver block
+// image selects (DockerImage, K8sImage), in the manifest priority order:
 //
-//	step.driver.<runtime>.image → pipeline defaults.driver.<runtime>.image
+//	step.driver.<block>.image → pipeline defaults.driver.<block>.image
 //
 // Must be called by the worker layer before passing ExecSpec to a Driver.
-func ResolveImage(task *proto.Task, runtime string) (string, error) {
+func ResolveImage(task *proto.Task, image func(manifest.DriverSpec) string) (string, error) {
 	var step pipeline.Step
 	if len(task.Step) > 0 {
 		_ = json.Unmarshal(task.Step, &step)
 	}
-	if image := runtimeImage(step.Driver, runtime); image != "" {
-		return image, nil
+	if img := image(step.Driver); img != "" {
+		return img, nil
 	}
 	var pl pipeline.Pipeline
 	if len(task.Pipeline) > 0 {
 		_ = json.Unmarshal(task.Pipeline, &pl)
 	}
 	if pl.Spec.Defaults != nil {
-		if image := runtimeImage(pl.Spec.Defaults.Driver, runtime); image != "" {
-			return image, nil
+		if img := image(pl.Spec.Defaults.Driver); img != "" {
+			return img, nil
 		}
 	}
-	return "", fmt.Errorf("step %q: no %s image configured (set step.driver.%s.image or spec.defaults.driver.%s.image)", task.StepName, runtime, runtime, runtime)
+	return "", fmt.Errorf("step %q: no image configured in its driver block or spec.defaults.driver", task.StepName)
 }
 
-func runtimeImage(spec manifest.DriverSpec, runtime string) string {
-	switch runtime {
-	case "docker":
-		if spec.Docker != nil {
-			return spec.Docker.Image
-		}
-	case "k8s":
-		if spec.K8s != nil {
-			return spec.K8s.Image
-		}
+// DockerImage selects driver.docker.image.
+func DockerImage(spec manifest.DriverSpec) string {
+	if spec.Docker == nil {
+		return ""
 	}
-	return ""
+	return spec.Docker.Image
+}
+
+// K8sImage selects driver.k8s.image.
+func K8sImage(spec manifest.DriverSpec) string {
+	if spec.K8s == nil {
+		return ""
+	}
+	return spec.K8s.Image
 }
 
 // ResolveNamespace extracts the required K8s namespace from the task's step

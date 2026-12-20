@@ -7,6 +7,7 @@ import (
 
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/integration/mlflow"
+	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notebook/execution"
 	"github.com/loykin/piper/internal/outbound"
 	"github.com/loykin/piper/internal/statsstore"
@@ -15,10 +16,11 @@ import (
 	"k8s.io/client-go/rest"
 )
 
+// Runtime names, as in runtime.type (owned by internal/manifest).
 const (
-	RuntimeK8s       = "k8s"
-	RuntimeDocker    = "docker"
-	RuntimeBaremetal = "baremetal"
+	RuntimeK8s       = manifest.RuntimeK8s
+	RuntimeDocker    = manifest.RuntimeDocker
+	RuntimeBaremetal = manifest.RuntimeBaremetal
 )
 
 // Config is the execution plane's configuration: its runtime, store,

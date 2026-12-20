@@ -8,9 +8,9 @@
 - Notebook has the same `docker`/`baremetal` direct-runtime treatment as
   pipeline: `internal/notebook/dispatch/localdriver.Driver` implements
   `notebook.Driver` directly against `internal/notebook/notebookdriver`'s
-  docker/process backends, selected in `internal/execplane/runtime_composition.go`
-  (`composeNotebookRuntime`) by the same `cfg.Runtime.Type` switch used for
-  pipeline dispatch. `notebook.Manager` never trusts `Driver.Start`'s
+  docker/process backends; `internal/execplane/runtime_composition.go`
+  (`composeNotebookRuntime`) builds the backend and passes it in
+  (`localdriver.Config.Driver`). `notebook.Manager` never trusts `Driver.Start`'s
   returned status — status changes are persisted only when reported later
   through the driver's `ReportStatus` callback, which is wired to
   `notebook.StatusSink.Update` and carries a `notebook.StatusReport`. So
@@ -32,11 +32,17 @@
   `StatusReport.Reason`): the driver's failure message is stored on the
   record and replaced by the next status, and the UI only displays it. The
   container image is read from the stored manifest (`notebook.ManifestImage`),
-  never stored separately. Runtime limits that can reject a spec (the k8s
-  namespace list) are checked through `Driver.ValidateSpec` before
-  Manager creates any record, so the API answers 400 instead of leaving a
-  failed notebook; the settings API exposes the namespace list so forms
+  never stored separately. `Driver.ValidateSpec` is the runtime's only
+  gate: placement.runtime, and what the runtime needs from its block
+  (docker: an image; k8s: an image in `driver.k8s` or on the pod_template's
+  notebook container, a namespace in `runtime.namespaces`; baremetal:
+  nothing). `Driver.ValidateNewVolume` (k8s: `volume.size`) runs only on
+  `Create`, which provisions a volume. Both run before Manager creates any
+  record, so the API answers 400 instead of leaving a failed notebook; the settings API exposes the namespace list so forms
   default to the server's value.
+- `prepare.steps[]` run on every runtime, in order; a step names no
+  backend (`prepare.steps[].backend` was removed; a stored manifest that
+  still has it fails to parse, [ADR 0008](../../decisions/0008-no-pre-release-compatibility.md)).
 - Docker and baremetal notebooks get a host port from `notebook.port_range`
   (`localdriver.allocatePort`). A port is free only when IPv4 wildcard,
   IPv4 loopback and IPv6 wildcard binds all succeed (`portFree`): docker
@@ -78,7 +84,8 @@
   upload, `internal/template/handler.go`'s `uploadSnapshot`) reads a notebook
   volume's live files through `notebook.WorkspaceReader`
   (`internal/notebook/workspace.go`), wired per `runtime.type` in
-  `internal/execplane/runtime_composition.go`: `LocalWorkspaceReader` for
+  `internal/execplane/runtime_composition.go` (required; the handler has no
+  fallback): `LocalWorkspaceReader` for
   baremetal/docker, which opens the volume directory with `os.OpenRoot` and
   reads through `root.Stat`/`root.Open`, and
   `internal/notebook/dispatch/localdriver/k8s.WorkspaceReader` for K8s, which

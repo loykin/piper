@@ -253,6 +253,8 @@ type fakeServiceDriver struct {
 	stopErr error
 }
 
+func (d *fakeServiceDriver) ValidateSpec(serving.ModelService) error { return nil }
+
 func (d *fakeServiceDriver) Deploy(context.Context, serving.ModelService, serving.ResolvedModel, string) (*serving.Service, error) {
 	return nil, errors.New("not implemented")
 }
@@ -646,3 +648,5 @@ func (r *fakeNotebookRepo) Count(ctx context.Context, projectID string) (int, er
 func (d *fakeNotebookDriver) Remove(context.Context, *notebook.NotebookServer) error { return nil }
 
 func (d *fakeNotebookDriver) ValidateSpec(notebook.Notebook) error { return nil }
+
+func (d *fakeNotebookDriver) ValidateNewVolume(notebook.Notebook) error { return nil }

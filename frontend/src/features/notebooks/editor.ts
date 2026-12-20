@@ -10,7 +10,6 @@ export interface K8sFormState {
   memory: string
   gpu: string
   storageSize: string
-  prepareBackend: 'k8s'
   prepare: string
 }
 
@@ -24,7 +23,6 @@ export const DEFAULT_K8S: K8sFormState = {
   memory: '',
   gpu: '',
   storageSize: '10Gi',
-  prepareBackend: 'k8s',
   prepare: '',
 }
 
@@ -34,7 +32,6 @@ export interface WorkerFormState {
   dockerImage: string
   env: string
   gpus: string
-  prepareBackend: 'process' | 'docker'
   prepare: string
 }
 
@@ -44,7 +41,6 @@ export const DEFAULT_WORKER: WorkerFormState = {
   dockerImage: 'jupyter/minimal-notebook:latest',
   env: '',
   gpus: '',
-  prepareBackend: 'process',
   prepare: '',
 }
 
@@ -61,7 +57,7 @@ export function buildK8sYAML(f: K8sFormState): string {
   appendEnvOptionsYaml(lines, '  ', f.env)
   if (f.storageSize) lines.push(`  volume:`, `    size: "${f.storageSize}"`)
 
-  appendPrepareSteps(lines, f.prepare, f.prepareBackend)
+  appendPrepareSteps(lines, f.prepare)
 
   // driver block
   lines.push(`  driver:`, `    placement:`, `      runtime: k8s`)
@@ -91,14 +87,8 @@ export function buildK8sYAML(f: K8sFormState): string {
   return lines.join('\n') + '\n'
 }
 
-export function buildWorkerYAML(f: WorkerFormState): string {
-  return buildWorkerYAMLWithBackend(f, f.prepareBackend)
-}
-
-export function buildWorkerYAMLWithBackend(
-  f: WorkerFormState,
-  backend: 'process' | 'docker',
-): string {
+/** Notebook YAML for the docker or bare-metal runtime the installation owns. */
+export function buildWorkerYAML(f: WorkerFormState, runtime: 'docker' | 'baremetal'): string {
   const lines: string[] = [
     `apiVersion: piper/v1`,
     `kind: Notebook`,
@@ -107,14 +97,13 @@ export function buildWorkerYAMLWithBackend(
     `spec:`,
   ]
 
-  appendPrepareSteps(lines, f.prepare, backend)
+  appendPrepareSteps(lines, f.prepare)
   appendEnvOptionsYaml(lines, '  ', f.envVars)
 
   // driver block
-  const runtime = backend === 'docker' ? 'docker' : 'baremetal'
   lines.push(`  driver:`, `    placement:`, `      runtime: ${runtime}`)
 
-  if (backend === 'docker') {
+  if (runtime === 'docker') {
     lines.push(`    docker:`, `      image: ${JSON.stringify(f.dockerImage)}`)
     if (f.gpus) {
       lines.push(
@@ -141,7 +130,8 @@ export function buildWorkerYAMLWithBackend(
   return lines.join('\n') + '\n'
 }
 
-export function appendPrepareSteps(lines: string[], text: string, backend: 'process' | 'docker' | 'k8s') {
+// Prepare steps run on the notebook's own runtime; they name no runtime.
+export function appendPrepareSteps(lines: string[], text: string) {
   const commands = text
     .split('\n')
     .map(line => line.trim())
@@ -151,7 +141,6 @@ export function appendPrepareSteps(lines: string[], text: string, backend: 'proc
   for (const cmd of commands) {
     lines.push(
       `      - type: command`,
-      `        backend: ${backend}`,
       `        command: ["sh", "-lc", "${escapeYamlDoubleQuoted(cmd)}"]`,
     )
   }
@@ -161,8 +150,4 @@ export function escapeYamlDoubleQuoted(value: string): string {
   return value
     .replace(/\\/g, '\\\\')
     .replace(/"/g, '\\"')
-}
-
-export function normalizePrepareBackend(mode?: string): 'process' | 'docker' {
-  return mode === 'docker' ? 'docker' : 'process'
 }

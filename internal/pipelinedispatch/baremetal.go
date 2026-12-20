@@ -24,7 +24,7 @@ const localBaremetalRuntimeID = "piper-baremetal-runtime"
 type BaremetalBackendConfig struct {
 	MetaDir     string // directory for metadata + PID sidecar files; default: $TMPDIR/piper-meta
 	Concurrency int
-	// PlanStep is access.Planner.Step (store access and step roots).
+	// PlanStep is the composed access step planner (store access and step roots).
 	PlanStep func(ctx context.Context, projectID string) (access.StepPlan, error)
 	// RemoteStore is true when using S3 or other remote artifact store, for
 	// best-effort crash-residue cleanup logging in the baremetal driver.
@@ -88,10 +88,6 @@ func (b *BaremetalBackend) Dispatch(ctx context.Context, task *proto.Task) error
 	if b == nil || b.runtime == nil {
 		return fmt.Errorf("baremetal runtime backend is not configured")
 	}
-	if err := validateDirectPlacement(task, "baremetal runtime", "baremetal"); err != nil {
-		return err
-	}
-
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if _, canceled := b.canceled[task.RunID]; canceled {

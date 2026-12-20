@@ -5,7 +5,9 @@ import { appendEnvOptionsYaml, type EnvVarDraft } from '@/shared/env'
 export interface RuntimeTemplate {
   label: string
   description: string
-  runtimeMode: string
+  /** Offered only on a Kubernetes installation (true), only on a local one
+   *  (false), or on both (undefined). */
+  k8s?: boolean
   image: string
   imageOptions?: string[]
   command: string
@@ -17,7 +19,6 @@ export const RUNTIME_TEMPLATES: Record<string, RuntimeTemplate> = {
   custom: {
     label: 'Custom',
     description: 'Custom Python script',
-    runtimeMode: 'local',
     image: '',
     command: 'python\nserve.py',
     port: '8000',
@@ -26,7 +27,7 @@ export const RUNTIME_TEMPLATES: Record<string, RuntimeTemplate> = {
   triton: {
     label: 'Triton',
     description: 'NVIDIA Triton Inference Server (local)',
-    runtimeMode: 'local',
+    k8s: false,
     image: '',
     command: 'tritonserver\n--model-repository=$PIPER_MODEL_DIR\n--http-port=8000',
     port: '8000',
@@ -35,7 +36,7 @@ export const RUNTIME_TEMPLATES: Record<string, RuntimeTemplate> = {
   torchserve: {
     label: 'TorchServe',
     description: 'PyTorch model server (local)',
-    runtimeMode: 'local',
+    k8s: false,
     image: '',
     command: 'torchserve\n--start\n--model-store=$PIPER_MODEL_DIR\n--foreground',
     port: '8080',
@@ -44,7 +45,7 @@ export const RUNTIME_TEMPLATES: Record<string, RuntimeTemplate> = {
   mlflow: {
     label: 'MLflow',
     description: 'MLflow built-in model server (local)',
-    runtimeMode: 'local',
+    k8s: false,
     image: '',
     command: 'mlflow\nmodels\nserve\n-m $PIPER_MODEL_DIR\n--port=5000\n--no-conda',
     port: '5000',
@@ -53,7 +54,7 @@ export const RUNTIME_TEMPLATES: Record<string, RuntimeTemplate> = {
   vllm: {
     label: 'vLLM',
     description: 'High-throughput LLM inference engine (local)',
-    runtimeMode: 'local',
+    k8s: false,
     image: '',
     command: 'python\n-m vllm.entrypoints.openai.api_server\n--model=$PIPER_MODEL_DIR\n--port=8000',
     port: '8000',
@@ -62,7 +63,7 @@ export const RUNTIME_TEMPLATES: Record<string, RuntimeTemplate> = {
   ollama: {
     label: 'Ollama',
     description: 'Local LLM runtime',
-    runtimeMode: 'local',
+    k8s: false,
     image: '',
     command: 'ollama\nserve',
     port: '11434',
@@ -71,7 +72,7 @@ export const RUNTIME_TEMPLATES: Record<string, RuntimeTemplate> = {
   triton_k8s: {
     label: 'Triton (k8s)',
     description: 'NVIDIA Triton on Kubernetes',
-    runtimeMode: 'k8s',
+    k8s: true,
     image: 'nvcr.io/nvidia/tritonserver:24.12-py3',
     imageOptions: [
       'nvcr.io/nvidia/tritonserver:24.12-py3',
@@ -84,7 +85,7 @@ export const RUNTIME_TEMPLATES: Record<string, RuntimeTemplate> = {
   vllm_k8s: {
     label: 'vLLM (k8s)',
     description: 'vLLM inference engine on Kubernetes',
-    runtimeMode: 'k8s',
+    k8s: true,
     image: 'vllm/vllm-openai:latest',
     imageOptions: ['vllm/vllm-openai:latest', 'vllm/vllm-openai:v0.6.6'],
     command: 'python\n-m vllm.entrypoints.openai.api_server\n--model=$PIPER_MODEL_DIR\n--port=8000',
@@ -94,7 +95,7 @@ export const RUNTIME_TEMPLATES: Record<string, RuntimeTemplate> = {
   torchserve_k8s: {
     label: 'TorchServe (k8s)',
     description: 'PyTorch TorchServe on Kubernetes',
-    runtimeMode: 'k8s',
+    k8s: true,
     image: 'pytorch/torchserve:latest-gpu',
     imageOptions: ['pytorch/torchserve:latest-gpu', 'pytorch/torchserve:latest'],
     command: 'torchserve\n--start\n--model-store=$PIPER_MODEL_DIR\n--foreground',
@@ -104,7 +105,7 @@ export const RUNTIME_TEMPLATES: Record<string, RuntimeTemplate> = {
   mlflow_k8s: {
     label: 'MLflow (k8s)',
     description: 'MLflow model server on Kubernetes',
-    runtimeMode: 'k8s',
+    k8s: true,
     image: 'ghcr.io/mlflow/mlflow:v2.19.0',
     imageOptions: ['ghcr.io/mlflow/mlflow:v2.19.0', 'ghcr.io/mlflow/mlflow:latest'],
     command: 'mlflow\nmodels\nserve\n-m $PIPER_MODEL_DIR\n--port=5000\n--no-conda\n--host=0.0.0.0',
@@ -127,7 +128,6 @@ export interface FormState {
   step: string
   artifact: string
   templateKey: string
-  runtimeMode: string
   k8sImage: string
   dockerImage: string
   command: string
@@ -151,7 +151,6 @@ export const DEFAULT_FORM: FormState = {
   step: '',
   artifact: '',
   templateKey: 'custom',
-  runtimeMode: 'local',
   k8sImage: '',
   dockerImage: '',
   command: 'python\nserve.py',
@@ -165,9 +164,16 @@ export const DEFAULT_FORM: FormState = {
   k8sImagePullPolicy: 'Always',
 }
 
-export function buildYAML(f: FormState): string {
+/** The templates offered on an installation that owns `runtime`. */
+export function runtimeTemplates(runtime: string): [string, RuntimeTemplate][] {
+  const isK8s = runtime === 'k8s'
+  return Object.entries(RUNTIME_TEMPLATES).filter(([, tpl]) => tpl.k8s === undefined || tpl.k8s === isK8s)
+}
+
+/** The ModelService YAML for `f` on an installation that owns `runtime`. */
+export function buildYAML(f: FormState, runtime: string): string {
   const cmdLines = f.command.split('\n').filter(Boolean).map(c => `      - ${JSON.stringify(c)}`).join('\n')
-  const isK8s = f.runtimeMode === 'k8s'
+  const isK8s = runtime === 'k8s'
   const optionsLines: string[] = []
   appendEnvOptionsYaml(optionsLines, '  ', f.env)
 
@@ -197,7 +203,7 @@ export function buildYAML(f: FormState): string {
       if (f.k8sMemory) driverLines.push(`        memory: ${JSON.stringify(f.k8sMemory)}`)
       if (f.k8sGPU)    driverLines.push(`        gpu: ${JSON.stringify(f.k8sGPU)}`)
     }
-  } else if (f.dockerImage.trim()) {
+  } else if (runtime === 'docker' && f.dockerImage.trim()) {
     driverLines.push(`    docker:`, `      image: ${JSON.stringify(f.dockerImage)}`)
   }
 

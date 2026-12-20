@@ -41,6 +41,9 @@ type HandlerDeps struct {
 	Sched schedule.SchedulerAPI
 
 	Parse func(yaml []byte) (*pipeline.Pipeline, error)
+	// ValidatePipeline is the installation runtime's pipeline gate
+	// (pipeline.RuntimeValidator): a version it rejects is not stored.
+	ValidatePipeline func(*pipeline.Pipeline) error
 	// StartRun starts a run of the template version templateVersionID. The
 	// run records the version, and its source: local steps read the
 	// version's snapshot.
@@ -107,6 +110,10 @@ func (h *Handler) submit(c *gin.Context) {
 	}
 	if strings.TrimSpace(pl.Metadata.Name) == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "metadata.name is required in pipeline yaml"})
+		return
+	}
+	if err := h.deps.ValidatePipeline(pl); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("invalid pipeline for this runtime: %s", err)})
 		return
 	}
 

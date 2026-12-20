@@ -77,6 +77,7 @@ lint:
 	scripts/check-no-pkg-dir.sh
 	scripts/check-driver-imports.sh
 	scripts/check-outbound.sh
+	scripts/check-runtime-names.sh
 	@! git grep --untracked -nE 'storage_backend|StorageIdentity|BackendMismatch|storageIdentity' -- ':!docs' ':!internal/store/migrations' ':!Makefile' || { echo "storage-change stamps were removed (R3); see docs/playbooks/backend/storage.md"; exit 1; }
 
 # Run tests

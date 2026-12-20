@@ -38,7 +38,7 @@
   (0600 under `OutputDir/work/.results` on baremetal, copied into a docker
   container, the per-task Secret volume on k8s). Besides `project_id`, the
   step and pipeline JSON, `env` and `source_snapshot`, it carries
-  `access`: `{storage_url, token}`, planned by `access.Planner.Step` in the
+  `access`: `{storage_url, token}`, planned by the composed step planner (`access.DirectSteps`/`StoreSteps`) in the
   dispatch backend right before `Driver.Start`
   ([storage](storage.md#configuration-and-reachability)). The agent opens
   the store only from `task.Access` and refuses to start without it.

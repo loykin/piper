@@ -8,13 +8,13 @@ import (
 	"github.com/loykin/piper/internal/notebook"
 )
 
-const (
-	ModeProcess = "process"
-	ModeDocker  = "docker"
-)
-
 // Driver controls a notebook execution backend.
 type Driver interface {
+	// ValidateSpec rejects a spec this backend cannot run: placement.runtime
+	// must be empty or name the backend's runtime, plus what the backend
+	// needs from its driver block. It is notebook.Driver.ValidateSpec of the
+	// local driver that wraps the backend.
+	ValidateSpec(notebook.Notebook) error
 	Start(context.Context, StartRequest) (*StartedHandle, error)
 	Stop(context.Context, string) error
 	KillAll(context.Context) error

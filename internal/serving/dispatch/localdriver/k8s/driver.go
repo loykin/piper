@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -122,6 +123,25 @@ func New(cfg Config) (*Driver, error) {
 	}, nil
 }
 
+// ValidateSpec implements serving.Driver: placement.runtime is empty or k8s,
+// driver.k8s.image is set and driver.k8s.namespace is in runtime.namespaces.
+func (d *Driver) ValidateSpec(spec serving.ModelService) error {
+	if err := manifest.ValidateRuntimePlacement(spec.Spec.Driver.Placement, manifest.RuntimeK8s); err != nil {
+		return err
+	}
+	k8s := spec.Spec.Driver.K8s
+	if k8s == nil || k8s.Image == "" {
+		return fmt.Errorf("driver.k8s.image is required")
+	}
+	if k8s.Namespace == "" {
+		return fmt.Errorf("driver.k8s.namespace is required")
+	}
+	if !slices.Contains(d.cfg.Namespaces, k8s.Namespace) {
+		return fmt.Errorf("driver.k8s.namespace %q is not in runtime.namespaces (%s)", k8s.Namespace, strings.Join(d.cfg.Namespaces, ", "))
+	}
+	return nil
+}
+
 // Deploy creates (or updates) the service's Deployment and Service and the
 // access Secret and init container that fetch model.Fetch. Returns immediately with
 // status=starting; the real "running" transition is only ever reported
@@ -132,9 +152,6 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 	rt := spec.Spec.Run
 	if spec.Spec.Driver.K8s == nil || spec.Spec.Driver.K8s.Image == "" {
 		return nil, fmt.Errorf("k8sdriver: driver.k8s.image is required")
-	}
-	if err := serving.ValidateDirectPlacement(spec, "k8s"); err != nil {
-		return nil, fmt.Errorf("k8sdriver: %w", err)
 	}
 
 	if model.Fetch == nil || model.Fetch.Key == "" {

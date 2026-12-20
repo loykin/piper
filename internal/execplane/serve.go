@@ -57,10 +57,8 @@ func (p *App) WorkloadHandler() http.Handler {
 	r.Use(gin.Recovery())
 	r.Use(httpx.LimitRequestBody(httpx.MaxRequestBodyBytes, isBlobRoute))
 	r.Use(httpx.PrometheusMetrics())
-	// Baremetal steps use the store directly, so it has no /store.
-	if p.cfg.Runtime.Type == RuntimeDocker || p.cfg.Runtime.Type == RuntimeK8s {
-		p.access.RegisterStore(r)
-	}
+	// /store, where the runtime's workloads use it (composeAccess).
+	p.access.registerStore(r)
 	httpx.RegisterHealth(r)
 	r.GET("/metrics", httpx.MetricsAuth(p.cfg.Server.MetricsToken), p.newMetricsHandler())
 	return r

@@ -2,6 +2,7 @@ package localdriver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -19,10 +20,11 @@ import (
 // two-phase async start/report contract can be exercised without a real
 // docker/process backend.
 type fakeRuntime struct {
-	mu       sync.Mutex
-	started  []notebookdriver.StartRequest
-	startErr error
-	block    chan struct{} // if set, Start waits on this before returning
+	mu          sync.Mutex
+	started     []notebookdriver.StartRequest
+	startErr    error
+	validateErr error
+	block       chan struct{} // if set, Start waits on this before returning
 
 	recoverFn func(ctx context.Context, onRecovered func(notebookdriver.RecoveredHandle) func(string), onTerminal func(notebookdriver.RecoveredHandle, string)) error
 }
@@ -43,6 +45,8 @@ func (r *fakeRuntime) Start(_ context.Context, req notebookdriver.StartRequest) 
 func (r *fakeRuntime) Stop(context.Context, string) error    { return nil }
 func (r *fakeRuntime) KillAll(context.Context) error         { return nil }
 func (r *fakeRuntime) Status(context.Context, string) string { return notebook.StatusStopped }
+
+func (r *fakeRuntime) ValidateSpec(notebook.Notebook) error { return r.validateErr }
 
 func (r *fakeRuntime) Recover(
 	ctx context.Context,
@@ -72,10 +76,9 @@ func newTestDriver(t *testing.T, rt notebookdriver.Driver) (*Driver, chan status
 	reports := make(chan statusReport, 16)
 	d := &Driver{
 		cfg: Config{
-			RuntimeID:        "test-worker",
-			NotebooksRoot:    t.TempDir(),
-			PortRange:        "18888-18899",
-			PlacementRuntime: "baremetal",
+			RuntimeID:     "test-worker",
+			NotebooksRoot: t.TempDir(),
+			PortRange:     "18888-18899",
 			ReportStatus: func(projectID, name string, r notebook.StatusReport) error {
 				reports <- statusReport{projectID, name, r.Status, r.Endpoint, r.WorkDir, r.Token, r.PID, r.Env, r.Reason}
 				return nil
@@ -198,13 +201,16 @@ func TestStartRejectsDuplicateActiveNotebook(t *testing.T) {
 	awaitReport(t, reports)
 }
 
-func TestStartRejectsMismatchedPlacementRuntime(t *testing.T) {
-	d, _ := newTestDriver(t, &fakeRuntime{})
-	spec := testSpec("proj", "nb")
-	spec.Spec.Driver.Placement.Runtime = "k8s"
-	vol := &notebook.NotebookVolume{ID: "vol-1", WorkDir: t.TempDir()}
-	if _, err := d.Start(context.Background(), spec, vol, ""); err == nil {
-		t.Fatal("expected placement.runtime mismatch rejection")
+// The local driver's gate is its backend's: docker and baremetal differ
+// only there. A new volume is a host directory and needs nothing.
+func TestValidateSpecIsTheBackends(t *testing.T) {
+	want := errors.New("driver.docker.image is required")
+	d, _ := newTestDriver(t, &fakeRuntime{validateErr: want})
+	if err := d.ValidateSpec(testSpec("proj", "nb")); !errors.Is(err, want) {
+		t.Fatalf("ValidateSpec() = %v, want the backend's error", err)
+	}
+	if err := d.ValidateNewVolume(testSpec("proj", "nb")); err != nil {
+		t.Fatalf("ValidateNewVolume() = %v, want nil", err)
 	}
 }
 
@@ -374,6 +380,8 @@ func TestRecoverNoopWhenDriverNotRecoverable(t *testing.T) {
 }
 
 type nonRecoverableRuntime struct{}
+
+func (nonRecoverableRuntime) ValidateSpec(notebook.Notebook) error { return nil }
 
 func (nonRecoverableRuntime) Start(context.Context, notebookdriver.StartRequest) (*notebookdriver.StartedHandle, error) {
 	return &notebookdriver.StartedHandle{}, nil

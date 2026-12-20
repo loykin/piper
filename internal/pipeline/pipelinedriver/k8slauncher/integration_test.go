@@ -11,6 +11,8 @@ import (
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/loykin/piper/internal/pipeline"
 	taskruntime "github.com/loykin/piper/internal/pipeline/worker/agent"
@@ -25,16 +27,19 @@ func newTestLauncher(t *testing.T) *Launcher {
 		t.Skipf("kubeconfig not found at %s: %v", testKubeconfig, err)
 	}
 
-	l, err := New(Config{
-		Kubeconfig: testKubeconfig,
-		InCluster:  false,
-		AgentImage: "piper/agent:latest",
-		Namespace:  "default",
-	})
+	restCfg, err := clientcmd.BuildConfigFromFlags("", testKubeconfig)
 	if err != nil {
-		t.Fatalf("New() failed: %v", err)
+		t.Fatalf("load kubeconfig: %v", err)
 	}
-	return l
+	clientset, err := kubernetes.NewForConfig(restCfg)
+	if err != nil {
+		t.Fatalf("k8s clientset: %v", err)
+	}
+	return NewWithClient(Config{
+		AgentImage:           "piper/agent:latest",
+		AgentImagePullPolicy: "IfNotPresent",
+		Namespace:            "default",
+	}, clientset)
 }
 
 // TestIntegration_ClusterConnectivity verifies cluster connectivity via kubeconfig.

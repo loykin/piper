@@ -278,13 +278,47 @@ func TestStartRejectsMissingImage(t *testing.T) {
 	}
 }
 
-func TestStartRejectsMismatchedPlacementRuntime(t *testing.T) {
+// ValidateSpec is the k8s runtime's only notebook gate: placement.runtime,
+// an image in driver.k8s or on the pod_template's notebook container, and an
+// allowed namespace. ValidateNewVolume needs volume.size.
+func TestValidateSpecIsTheK8sGate(t *testing.T) {
 	d, _ := newTestDriver(t, fake.NewSimpleClientset(), time.Second)
+
 	spec := testSpec("proj", "nb")
+	spec.Spec.Driver.Placement.Runtime = "k8s"
+	if err := d.ValidateSpec(spec); err != nil {
+		t.Fatalf("k8s placement rejected: %v", err)
+	}
 	spec.Spec.Driver.Placement.Runtime = "docker"
-	vol := &notebook.NotebookVolume{ID: "vol-1", WorkDir: notebook.ContainerWorkDir}
-	if _, err := d.Start(context.Background(), spec, vol, ""); err == nil {
-		t.Fatal("expected placement.runtime mismatch rejection")
+	if err := d.ValidateSpec(spec); err == nil || !strings.Contains(err.Error(), "placement.runtime") {
+		t.Fatalf("docker placement: err = %v, want placement rejection", err)
+	}
+
+	spec = testSpec("proj", "nb")
+	spec.Spec.Driver.K8s.Image = ""
+	if err := d.ValidateSpec(spec); err == nil || !strings.Contains(err.Error(), "image") {
+		t.Fatalf("no image: err = %v, want image required", err)
+	}
+	spec.Spec.Driver.K8s.PodTemplate.Spec.Containers = []corev1.Container{{Name: "notebook", Image: "jupyter/pod:latest"}}
+	if err := d.ValidateSpec(spec); err != nil {
+		t.Fatalf("pod_template image rejected: %v", err)
+	}
+	spec.Spec.Driver.K8s = nil
+	if err := d.ValidateSpec(spec); err == nil {
+		t.Fatal("no k8s block accepted")
+	}
+
+	spec = testSpec("proj", "nb")
+	if err := d.ValidateNewVolume(spec); err != nil {
+		t.Fatalf("ValidateNewVolume: %v", err)
+	}
+	spec.Spec.Volume = nil
+	if err := d.ValidateNewVolume(spec); err == nil || !strings.Contains(err.Error(), "volume.size") {
+		t.Fatalf("no size: err = %v, want volume.size required", err)
+	}
+	spec.Spec.Volume = &notebook.VolumeSpec{Size: "lots"}
+	if err := d.ValidateNewVolume(spec); err == nil {
+		t.Fatal("unparsable volume.size accepted")
 	}
 }
 

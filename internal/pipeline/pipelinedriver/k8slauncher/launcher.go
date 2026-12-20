@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,8 +22,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/rest"
-	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/loykin/piper/internal/manifest"
 	k8smanifest "github.com/loykin/piper/internal/manifest/k8s"
@@ -41,14 +38,8 @@ type Config struct {
 	// Namespace: K8s namespace in which to create Jobs
 	Namespace string
 
-	// InCluster: if true, use in-cluster config
-	InCluster bool
-
-	// Kubeconfig: path to kubeconfig file for out-of-cluster execution (defaults to KUBECONFIG or ~/.kube/config)
-	Kubeconfig string
-
-	// AgentImagePullPolicy: image pull policy for the agent initContainer.
-	// Defaults to corev1.PullAlways when empty.
+	// AgentImagePullPolicy: image pull policy for the agent initContainer
+	// (runtime.k8s.image_pull_policy; the composition root sets its default).
 	AgentImagePullPolicy string
 
 	// TTLAfterFinished: seconds after which a finished Job is automatically deleted. nil means no auto-deletion.
@@ -98,39 +89,7 @@ type JobHandle struct {
 	Attempt    int
 }
 
-// New creates a Launcher.
-// If InCluster is true, it uses in-cluster config;
-// otherwise it uses the kubeconfig at Kubeconfig path (or the default location).
-func New(cfg Config) (*Launcher, error) {
-	cfg = normalizeConfig(cfg)
-
-	var restCfg *rest.Config
-	var err error
-	if cfg.InCluster {
-		restCfg, err = rest.InClusterConfig()
-	} else {
-		kubeconfig := cfg.Kubeconfig
-		if kubeconfig == "" {
-			kubeconfig = os.Getenv("KUBECONFIG")
-		}
-		if kubeconfig == "" {
-			home, _ := os.UserHomeDir()
-			kubeconfig = home + "/.kube/config"
-		}
-		restCfg, err = clientcmd.BuildConfigFromFlags("", kubeconfig)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("k8s config: %w", err)
-	}
-
-	clientset, err := kubernetes.NewForConfig(restCfg)
-	if err != nil {
-		return nil, fmt.Errorf("k8s clientset: %w", err)
-	}
-
-	return NewWithClient(cfg, clientset), nil
-}
-
+// NewWithClient creates a Launcher that talks to the cluster through clientset.
 func NewWithClient(cfg Config, clientset kubernetes.Interface) *Launcher {
 	cfg = normalizeConfig(cfg)
 	return &Launcher{cfg: cfg, clientset: clientset, watched: make(map[string]watchedJob)}
@@ -140,18 +99,7 @@ func normalizeConfig(cfg Config) Config {
 	if cfg.Namespace == "" {
 		cfg.Namespace = "default"
 	}
-	if cfg.AgentImage == "" {
-		cfg.AgentImage = "piper/piper:latest"
-	}
 	return cfg
-}
-
-// pullPolicy returns the configured image pull policy, defaulting to PullAlways.
-func (l *Launcher) pullPolicy() corev1.PullPolicy {
-	if l.cfg.AgentImagePullPolicy != "" {
-		return corev1.PullPolicy(l.cfg.AgentImagePullPolicy)
-	}
-	return corev1.PullAlways
 }
 
 // StepDirs are the step container's input and output roots, each an
@@ -719,7 +667,7 @@ func (l *Launcher) buildStepPodTemplate(step pipeline.Step, image string, dirs S
 		{
 			Name:            "agent-init",
 			Image:           l.cfg.AgentImage,
-			ImagePullPolicy: l.pullPolicy(),
+			ImagePullPolicy: corev1.PullPolicy(l.cfg.AgentImagePullPolicy),
 			Command:         []string{"cp", agentBinarySrc, agentBinaryDst},
 			VolumeMounts:    []corev1.VolumeMount{{Name: "piper-tools", MountPath: "/piper-tools"}},
 		},

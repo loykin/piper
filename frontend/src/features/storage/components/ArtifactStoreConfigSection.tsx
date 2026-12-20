@@ -74,7 +74,7 @@ export function ArtifactStoreConfigSection({ memberId, storage, isLoading, loadE
     <DataBodyTemplate.Group
       layout="stacked"
       title={<>Artifact Store Config<MemberScopedBadge memberId={memberId} /></>}
-      description="Read-only. Changing the artifact storage backend requires editing the storage: block of this Member's config file and restarting it — the same as runtime.type or the database driver."
+      description="Read-only. Changing the artifact storage backend requires editing the storage: block of this Member's config file and restarting it — the same as the runtime type or the database driver."
     >
       <DataBodyTemplate.Field label="Active Store" description="The store this Member is running with.">
         <div className="space-y-1 text-sm">

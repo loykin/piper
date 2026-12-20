@@ -59,13 +59,13 @@ func (p *App) deployService(ctx context.Context, projectID string, yamlBytes []b
 }
 
 // resolveServiceModel resolves ref in projectID (which folder) and plans
-// how this runtime's workload gets that folder (access.Planner.Model).
+// how this runtime's workload gets that folder (composeAccess).
 func (p *App) resolveServiceModel(ctx context.Context, projectID string, ref serving.ModelRef) (serving.ResolvedModel, error) {
 	m, err := p.resolver.Resolve(ctx, projectID, ref)
 	if err != nil {
 		return serving.ResolvedModel{}, err
 	}
-	plan, err := p.access.Model(ctx, projectID, m)
+	plan, err := p.access.planModel(ctx, projectID, m)
 	if err != nil {
 		return serving.ResolvedModel{}, err
 	}

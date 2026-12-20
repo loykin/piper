@@ -1,6 +1,7 @@
 package notebook
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/loykin/piper/internal/manifest"
@@ -39,84 +40,25 @@ func TestJupyterArgsConformance(t *testing.T) {
 	}
 }
 
-func TestNotebookValidateRequiresManifestOwnedK8sValues(t *testing.T) {
-	n := Notebook{Metadata: manifest.ObjectMeta{Name: "notebook"}, Spec: NotebookSpec{Driver: manifest.NotebookDriverSpec{Placement: manifest.PlacementSpec{Runtime: "k8s"}, K8s: &manifest.DriverK8sSpec{Image: "jupyter:test", Namespace: "notebooks"}}}}
-	if err := n.Validate(); err == nil {
-		t.Fatal("expected missing volume size error")
-	}
-	n.Spec.Volume = &VolumeSpec{Size: "10Gi"}
-	if err := n.Validate(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestNotebookValidateRuntimeBranches(t *testing.T) {
-	tests := []struct {
-		name    string
-		driver  manifest.NotebookDriverSpec
-		wantErr bool
-	}{
-		{
-			name:   "empty runtime uses auto assignment",
-			driver: manifest.NotebookDriverSpec{},
-		},
-		{
-			name:   "baremetal",
-			driver: manifest.NotebookDriverSpec{Placement: manifest.PlacementSpec{Runtime: "baremetal"}},
-		},
-		{
-			name: "docker",
-			driver: manifest.NotebookDriverSpec{
-				Placement: manifest.PlacementSpec{Runtime: "docker"},
-				Docker:    &manifest.NotebookDockerSpec{DriverDockerSpec: manifest.DriverDockerSpec{Image: "jupyter:test"}},
-			},
-		},
-		{
-			name: "docker image required",
-			driver: manifest.NotebookDriverSpec{
-				Placement: manifest.PlacementSpec{Runtime: "docker"},
-				Docker:    &manifest.NotebookDockerSpec{},
-			},
-			wantErr: true,
-		},
-		{
-			name:    "unknown runtime",
-			driver:  manifest.NotebookDriverSpec{Placement: manifest.PlacementSpec{Runtime: "vm"}},
-			wantErr: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := (Notebook{Metadata: manifest.ObjectMeta{Name: "notebook"}, Spec: NotebookSpec{Driver: tt.driver}}).Validate()
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("Validate() error = %v, wantErr %v", err, tt.wantErr)
-			}
-		})
-	}
-}
-
-func TestNotebookPrepareSpec_StepsForBackend(t *testing.T) {
+// Every driver runs every prepare step; a step names no backend, and a
+// manifest that still has prepare.steps[].backend is rejected (ADR 0008).
+func TestNotebookPrepareStepsRunOnEveryRuntime(t *testing.T) {
 	spec := NotebookPrepareSpec{
 		Steps: []NotebookPrepareStep{
-			{Type: PrepareStepCommand, Backend: PrepareBackendProcess, Command: []string{"uv", "pip", "install", "jupyterlab"}},
-			{Type: PrepareStepCommand, Backend: PrepareBackendDocker, Command: []string{"bash", "-lc", "echo docker"}},
+			{Type: PrepareStepCommand, Command: []string{"uv", "pip", "install", "jupyterlab"}},
 			{Type: PrepareStepCommand, Command: []string{"echo", "all"}},
 		},
 	}
+	if steps := spec.RunSteps(); len(steps) != 2 || steps[0].Command[0] != "uv" || steps[1].Command[0] != "echo" {
+		t.Fatalf("RunSteps() = %+v, want both steps in order", steps)
+	}
+	if steps := (*NotebookPrepareSpec)(nil).RunSteps(); steps != nil {
+		t.Fatalf("nil RunSteps() = %+v, want nil", steps)
+	}
 
-	steps, err := spec.StepsForBackend(PrepareBackendProcess)
-	if err != nil {
-		t.Fatalf("StepsForBackend(process) error: %v", err)
-	}
-	if len(steps) != 2 {
-		t.Fatalf("StepsForBackend(process) len = %d, want 2", len(steps))
-	}
-	if got := steps[0].Command[0]; got != "uv" {
-		t.Fatalf("first process step = %q, want uv", got)
-	}
-	if got := steps[1].Command[0]; got != "echo" {
-		t.Fatalf("second process step = %q, want echo", got)
+	_, err := Parse([]byte("apiVersion: piper/v1\nkind: Notebook\nmetadata:\n  name: nb\nspec:\n  prepare:\n    steps:\n      - type: command\n        backend: docker\n        command: [echo, hi]\n"))
+	if err == nil || !strings.Contains(err.Error(), "backend") {
+		t.Fatalf("Parse() error = %v, want backend rejected as an unknown field", err)
 	}
 }
 

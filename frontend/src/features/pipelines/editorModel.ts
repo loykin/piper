@@ -28,12 +28,16 @@ export const SOURCE_LABELS: Record<PipelineTaskType, string> = {
   command: 'Working path',
 }
 
-// Shared by the pipeline-level and per-step runtime placement Selects below.
-export const RUNTIME_ITEMS = [
-  { value: 'baremetal', label: 'Bare metal' },
-  { value: 'docker', label: 'Docker' },
-  { value: 'k8s', label: 'Kubernetes' },
-]
+const RUNTIME_LABELS: Record<string, string> = {
+  baremetal: 'Bare metal',
+  docker: 'Docker',
+  k8s: 'Kubernetes',
+}
+
+/** Display name of the runtime this installation owns ('' while loading). */
+export function runtimeLabel(runtime: string): string {
+  return RUNTIME_LABELS[runtime] ?? runtime
+}
 
 export function buildPositions(tasks: PipelineStepDraft[]): Record<string, { x: number; y: number }> {
   const depth = new Map<string, number>()
@@ -200,14 +204,25 @@ export function defaultTask(type: PipelineTaskType, index = 0, runtime = ''): Pi
 
 /**
  * Every problem that blocks submitting `draft` on a server that owns
- * `serverRuntime`, runtime-placement mismatch first. The Design tab, the YAML
+ * `serverRuntime`, runtime-placement mismatches first. The Design tab, the YAML
  * tab, Validate, and "Apply YAML to Graph" all check exactly this list.
+ * The Design tab shows the runtime read-only, so a mismatch can only come
+ * from YAML (typed, or loaded from an earlier version) and is fixed there.
  */
 export function draftProblems(draft: PipelineDraft, serverRuntime: string): string[] {
   const messages = validatePipelineDraft(draft)
+  if (!serverRuntime) return messages
+  const mismatches: string[] = []
+  const owned = `This Piper installation owns the ${serverRuntime} runtime`
   const placement = draft.defaults.placementRuntime
-  if (serverRuntime && placement && placement !== serverRuntime) {
-    messages.unshift(`This Piper installation owns the ${serverRuntime} runtime; placement.runtime must be ${serverRuntime} or empty.`)
+  if (placement && placement !== serverRuntime) {
+    mismatches.push(`${owned}; placement.runtime must be ${serverRuntime} or empty.`)
   }
-  return messages
+  for (const step of draft.steps) {
+    const stepPlacement = step.driver.placementRuntime
+    if (stepPlacement && stepPlacement !== serverRuntime) {
+      mismatches.push(`${owned}; task "${step.name}" placement.runtime must be ${serverRuntime} or empty.`)
+    }
+  }
+  return [...mismatches, ...messages]
 }

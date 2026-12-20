@@ -113,28 +113,6 @@ func TestDockerBackendDispatchesDirectlyAndCancels(t *testing.T) {
 	}
 }
 
-func TestDockerBackendRejectsMismatchedRuntime(t *testing.T) {
-	tests := []struct {
-		name      string
-		placement manifest.PlacementSpec
-		want      string
-	}{
-		{name: "other runtime", placement: manifest.PlacementSpec{Runtime: "k8s"}, want: "placement.runtime must be docker or empty"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			backend, err := NewDockerBackend(DockerBackendConfig{Concurrency: 4, PlanStep: testPlanStep, Driver: &fakeDirectDriver{}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			err = backend.Dispatch(context.Background(), directRuntimeTask(t, "run-2", tt.placement, dockerDriverSpec()))
-			if err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Fatalf("Dispatch() error = %v, want %q", err, tt.want)
-			}
-		})
-	}
-}
-
 func TestDockerBackendCancellationTombstoneBlocksLateDispatch(t *testing.T) {
 	backend, err := NewDockerBackend(DockerBackendConfig{Concurrency: 4, PlanStep: testPlanStep, Driver: &fakeDirectDriver{}})
 	if err != nil {

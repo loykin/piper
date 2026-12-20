@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/credential"
+	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/queue"
 	"github.com/loykin/piper/internal/store"
@@ -51,11 +52,12 @@ func TestStartSweepCancelsStartedTrialsThroughQueue(t *testing.T) {
 
 	runRepo := &failNthCreateRunRepo{Repository: repos.Run, n: 3}
 	m := New(Deps{
-		RunRepo:     runRepo,
-		StepRepo:    repos.Step,
-		Queue:       q,
-		Credentials: creds,
-		OutputDir:   t.TempDir(),
+		ValidatePipeline: acceptPipeline,
+		RunRepo:          runRepo,
+		StepRepo:         repos.Step,
+		Queue:            q,
+		Credentials:      creds,
+		OutputDir:        t.TempDir(),
 	})
 
 	yaml := `apiVersion: piper/v1
@@ -109,3 +111,5 @@ spec:
 		}
 	}
 }
+
+func acceptPipeline(*pipeline.Pipeline) error { return nil }

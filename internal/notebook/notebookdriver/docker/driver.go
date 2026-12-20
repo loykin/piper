@@ -21,7 +21,6 @@ import (
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/notebookdriver"
-	driverinternal "github.com/loykin/piper/internal/notebook/notebookdriver/internal"
 )
 
 const (
@@ -83,6 +82,17 @@ func NewWithClient(cfg Config, runtimeID string, cli dockerinfra.API) (*Driver, 
 		return nil, err
 	}
 	return &Driver{runtimeID: runtimeID, cfg: normalized, client: cli, containers: make(map[string]string)}, nil
+}
+
+// ValidateSpec accepts a notebook placed on docker with a driver.docker.image.
+func (r *Driver) ValidateSpec(spec notebook.Notebook) error {
+	if err := manifest.ValidateRuntimePlacement(spec.Spec.Driver.Placement, manifest.RuntimeDocker); err != nil {
+		return err
+	}
+	if spec.Spec.Driver.Docker == nil || spec.Spec.Driver.Docker.Image == "" {
+		return fmt.Errorf("driver.docker.image is required")
+	}
+	return nil
 }
 
 func (r *Driver) Start(ctx context.Context, req notebookdriver.StartRequest) (*notebookdriver.StartedHandle, error) {
@@ -366,10 +376,7 @@ func (r *Driver) containerCreateOptions(req notebookdriver.StartRequest) (docker
 		dockerRuntimeLabel:   req.RuntimeName,
 		dockerRuntimeIDLabel: r.runtimeID,
 	}
-	prepSteps, err := driverinternal.PrepareStepsForBackend(req.Spec.Spec.Prepare, notebook.PrepareBackendDocker)
-	if err != nil {
-		return dockerclient.ContainerCreateOptions{}, err
-	}
+	prepSteps := req.Spec.Spec.Prepare.RunSteps()
 	// umask 0000: the work dir is bind-mounted 0777 (see Start) and what the
 	// image user creates in it must stay writable by the server's uid, which
 	// deletes the volume — Jupyter alone creates .ipynb_checkpoints on save.

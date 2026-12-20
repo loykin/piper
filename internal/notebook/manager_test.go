@@ -3,11 +3,10 @@ package notebook
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/loykin/piper/internal/manifest"
 )
 
 // errDriverUnavailable is a stand-in error for tests exercising the "driver
@@ -353,6 +352,7 @@ func requireVolume(t *testing.T, vols *fakeVols, id string) *NotebookVolume {
 
 type fakeDriver struct {
 	validateErr   error
+	newVolumeErr  error
 	provisionErr  error
 	provisionWork func(*NotebookVolume) // optional side-effect (e.g. set WorkDir)
 	startErr      error
@@ -442,25 +442,6 @@ func (d *fakeDriver) waitProvision(t *testing.T) {
 
 // ─── Create tests ─────────────────────────────────────────────────────────────
 
-func TestManagerCreateRejectsRuntimeMismatchBeforePersistence(t *testing.T) {
-	repo := newFakeRepo()
-	vols := newFakeVols()
-	m := New(repo, vols, newFakeDriver())
-	m.SetRuntime("docker")
-	spec := Notebook{}
-	spec.Metadata.Name = "wrong-runtime"
-	spec.Spec.Driver.Placement.Runtime = "k8s"
-	spec.Spec.Driver.K8s = &manifest.DriverK8sSpec{Image: "notebook:test", Namespace: "notebooks"}
-	spec.Spec.Volume = &VolumeSpec{Size: "1Gi"}
-
-	if _, err := m.Create(context.Background(), "project-a", spec, ""); err == nil {
-		t.Fatal("Create() accepted a manifest for another runtime")
-	}
-	if got, _ := repo.Get(context.Background(), "project-a", "wrong-runtime"); got != nil {
-		t.Fatal("runtime mismatch created a notebook record")
-	}
-}
-
 // A spec the runtime rejects (k8s: namespace outside runtime.namespaces) is
 // refused before any record or volume exists, so the API returns 400 rather
 // than leaving a failed notebook behind.
@@ -481,6 +462,34 @@ func TestManagerCreateRejectsDriverInvalidSpecBeforePersistence(t *testing.T) {
 	}
 	if len(vols.vols) != 0 {
 		t.Fatalf("Create persisted %d volume(s) for a rejected spec", len(vols.vols))
+	}
+}
+
+// The new-volume rule (k8s: volume.size) is checked synchronously on Create,
+// which provisions a volume, and not on CreateWithVolume, which binds an
+// existing one.
+func TestManagerChecksNewVolumeOnlyWhenProvisioning(t *testing.T) {
+	repo := newFakeRepo()
+	vols := newFakeVols()
+	drv := newFakeDriver()
+	drv.newVolumeErr = errors.New("volume.size is required for k8s")
+	drv.startResult = &NotebookServer{RuntimeID: "w-2", Token: "tok-vol"}
+	m := New(repo, vols, drv)
+	ctx := context.Background()
+
+	spec := Notebook{}
+	spec.Metadata.Name = "nb-new"
+	if _, err := m.Create(ctx, "project-a", spec, ""); err == nil || !strings.Contains(err.Error(), "volume.size") {
+		t.Fatalf("Create() error = %v, want the new-volume rule", err)
+	}
+	if repo.get("nb-new") != nil || len(vols.vols) != 0 {
+		t.Fatal("Create persisted records for a spec whose volume cannot be provisioned")
+	}
+
+	_ = vols.Create(ctx, &NotebookVolume{ProjectID: "project-a", ID: "vol-existing", Label: "old", WorkDir: "/data/old", Status: VolumeStatusReleased})
+	spec.Metadata.Name = "nb-attach"
+	if _, err := m.CreateWithVolume(ctx, "project-a", spec, "vol-existing", ""); err != nil {
+		t.Fatalf("CreateWithVolume() error = %v, want the new-volume rule not applied", err)
 	}
 }
 
@@ -1247,6 +1256,8 @@ func (r *fakeRepo) Count(ctx context.Context, projectID string) (int, error) {
 func (d *fakeDriver) Remove(context.Context, *NotebookServer) error { return nil }
 
 func (d *fakeDriver) ValidateSpec(Notebook) error { return d.validateErr }
+
+func (d *fakeDriver) ValidateNewVolume(Notebook) error { return d.newVolumeErr }
 
 // ─── Start result vs. reported status ────────────────────────────────────────
 

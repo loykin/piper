@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/notebookdriver"
 	"github.com/loykin/piper/internal/notebook/notebookdriver/drivertest"
 )
@@ -54,5 +55,22 @@ func TestProcessLaunchCommandRequiresToken(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A host process needs nothing from the driver blocks; only placement.runtime
+// is checked.
+func TestValidateSpecChecksPlacementOnly(t *testing.T) {
+	d := New(t.TempDir())
+	var spec notebook.Notebook
+	for _, runtime := range []string{"", "baremetal"} {
+		spec.Spec.Driver.Placement.Runtime = runtime
+		if err := d.ValidateSpec(spec); err != nil {
+			t.Fatalf("placement %q: %v", runtime, err)
+		}
+	}
+	spec.Spec.Driver.Placement.Runtime = "docker"
+	if err := d.ValidateSpec(spec); err == nil || !strings.Contains(err.Error(), "placement.runtime") {
+		t.Fatalf("docker placement: err = %v, want rejection", err)
 	}
 }

@@ -12,7 +12,17 @@ import (
 // artifact for Docker serving runtimes.
 const ContainerModelDir = "/piper/model"
 
+// Driver runs services on the Piper host (docker or a process). The local
+// serving driver wraps the one the composition root picks.
 type Driver interface {
+	// ValidateSpec rejects a service driver block this backend cannot run:
+	// placement.runtime must be empty or name the backend's runtime, plus
+	// what the backend needs from its own block (docker: an image).
+	ValidateSpec(manifest.DriverSpec) error
+	// ModelDir is the path the service reads its model folder at, given the
+	// folder on the host: docker serves the read-only mount at
+	// ContainerModelDir, a process the host folder itself.
+	ModelDir(hostDir string) string
 	Deploy(context.Context, DeployRequest) (string, error)
 	Stop(context.Context, string) error
 	Status(context.Context, string) string

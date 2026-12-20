@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
-import { useProjectSystemSettings } from '@/features/system/hooks'
 import { useRunLogs, useStatsCapabilities } from '../hooks'
 import { toneFill, toneText, warningNotice } from '@/shared/status'
 import { fmtTime } from '@/lib/format'
@@ -16,13 +15,12 @@ interface LogViewerProps {
 export function LogViewer({ runId, stepId }: LogViewerProps) {
   const { lines, done, error } = useRunLogs(runId, stepId)
   const { data: stats } = useStatsCapabilities()
-  const { data: systemSettings } = useProjectSystemSettings()
-  // Kubernetes exposes container logs as a single combined stream — the
-  // k8s runtime tags every line "combined" (internal/k8sruntime/pipeline/runtime.go),
-  // unlike docker/baremetal, which tag "stdout"/"stderr" separately. The
-  // stdout/stderr filter can't do anything useful there, so hide it rather
-  // than let it silently show "No output." for a stream that was never split.
-  const streamsSeparated = systemSettings?.runtime.type !== 'k8s'
+  // Some runtimes (Kubernetes) expose a container's output as one stream and
+  // tag each line "combined". The stdout/stderr filter can't split those, so
+  // it is offered only while every loaded line is stdout or stderr —
+  // otherwise it would silently show "No output." for a stream that was
+  // never split.
+  const streamsSeparated = lines.every(line => line.stream === 'stdout' || line.stream === 'stderr')
   const [autoScroll, setAutoScroll] = useState(true)
   const [streamFilter, setStreamFilter] = useState<'all' | 'stdout' | 'stderr'>('all')
   const [logSearch, setLogSearch] = useState('')
@@ -34,7 +32,7 @@ export function LogViewer({ runId, stepId }: LogViewerProps) {
   }, [lines, autoScroll])
 
   const visibleLogs = lines.filter((line) => {
-    if (streamFilter !== 'all' && line.stream !== streamFilter) return false
+    if (streamsSeparated && streamFilter !== 'all' && line.stream !== streamFilter) return false
     return !(logSearch && !line.line.toLowerCase().includes(logSearch.toLowerCase()))
   })
 
@@ -69,7 +67,7 @@ export function LogViewer({ runId, stepId }: LogViewerProps) {
         )}
         {!streamsSeparated && (
           <span className="text-xs text-muted-foreground">
-            This runtime does not separate stdout/stderr.
+            These logs do not separate stdout/stderr.
           </span>
         )}
         <Input

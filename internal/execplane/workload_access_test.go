@@ -9,6 +9,7 @@ import (
 
 	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/loykin/piper/internal/access"
 	"github.com/loykin/piper/internal/controlplane"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/project"
@@ -26,6 +27,12 @@ func newK8sTestPiper(t *testing.T, auth controlplane.AuthConfig, metricsToken st
 			K8s:         K8sRuntimeConfig{Client: fake.NewSimpleClientset(), Namespaces: []string{"runs"}, PipelineRunnerImage: "piper:test"},
 		},
 	}, auth)
+}
+
+// projectToken is the project token p's /store accepts for projectID.
+func projectToken(ctx context.Context, p *App, projectID string) (string, error) {
+	tokens := access.Tokens{Key: []byte(p.cfg.Server.WorkloadKey), Projects: p.repos.Project}
+	return tokens.Token(ctx, projectID)
 }
 
 func serveWorkload(h http.Handler, method, path, token, body string) *httptest.ResponseRecorder {
@@ -53,7 +60,7 @@ func TestWorkloadStoreRoutes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	token, err := p.access.Token(ctx, "proj-a")
+	token, err := projectToken(ctx, p, "proj-a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +89,7 @@ func TestWorkloadStoreRoutes(t *testing.T) {
 func TestMetricsAuthAcceptsMetricsTokenOnly(t *testing.T) {
 	admin := &testSecurityProvider{identity: &security.Identity{ID: "admin"}}
 	p := newK8sTestPiper(t, controlplane.AuthConfig{Authenticator: admin, Authorizer: admin}, "metrics-secret")
-	projectToken, err := p.access.Token(context.Background(), project.DefaultID)
+	defaultToken, err := projectToken(context.Background(), p, project.DefaultID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +97,7 @@ func TestMetricsAuthAcceptsMetricsTokenOnly(t *testing.T) {
 		if rec := serveWorkload(h, http.MethodGet, "/metrics", "metrics-secret", ""); rec.Code != http.StatusOK {
 			t.Fatalf("%s: metrics token = %d, want 200", name, rec.Code)
 		}
-		for _, token := range []string{"", projectToken, "test-workload-key", "wrong"} {
+		for _, token := range []string{"", defaultToken, "test-workload-key", "wrong"} {
 			if rec := serveWorkload(h, http.MethodGet, "/metrics", token, ""); rec.Code != http.StatusUnauthorized {
 				t.Fatalf("%s: /metrics with %q (admin session) = %d, want 401", name, token, rec.Code)
 			}

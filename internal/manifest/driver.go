@@ -37,19 +37,6 @@ type PlacementSpec struct {
 	Runtime string `yaml:"runtime,omitempty" json:"runtime,omitempty"`
 }
 
-// ValidateRuntimePlacement requires an explicit manifest runtime to match the
-// single runtime owned by this Piper installation. Empty means use that owned
-// runtime.
-func ValidateRuntimePlacement(p PlacementSpec, ownedRuntime string) error {
-	if ownedRuntime == "" {
-		return nil
-	}
-	if p.Runtime != "" && p.Runtime != ownedRuntime {
-		return fmt.Errorf("placement.runtime must be %q or empty", ownedRuntime)
-	}
-	return nil
-}
-
 // ResourceSpec is a Kubernetes resource hint.
 // Translated to container resource requests and limits by K8s drivers.
 type ResourceSpec struct {

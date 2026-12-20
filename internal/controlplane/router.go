@@ -188,7 +188,7 @@ func (p *App) Handler(extra http.Handler, routing Routing) http.Handler {
 	// Member-scoped system routes: a Member's settings, storage settings
 	// and system credentials, relayed with a system delegation
 	// (docs/design/control-execution-split.md §7).
-	userAPI.Any(memberSystemPrefix+"/*rest", p.requireSystemAdmin(), p.relaySystem(routing, owners, refFor))
+	userAPI.Any(memberSystemPrefix+"/*rest", security.RequireSystemAdmin(p.cfg.Auth.Authorizer), p.relaySystem(routing, owners, refFor))
 
 	// The control listener serves no workload route: /store lives only on
 	// the workload listener (WorkloadHandler), so the address a workload is
@@ -301,7 +301,7 @@ const memberSystemPrefix = "/system/federation/members/:member_id"
 // /api/system/federation/members/{m}/{rest}, to Member m's system router as
 // /system/{rest}, with a system delegation: an empty project id and the
 // admin role (docs/design/control-execution-split.md §5, §7). It runs only
-// behind requireSystemAdmin. Settings, storage settings and system
+// behind security.RequireSystemAdmin. Settings, storage settings and system
 // credentials belong to each Member's execution plane; the Home has none of
 // its own. A Member the Home does not know (neither its Local Member nor in
 // its federation directory) answers 404; a known Member the Home cannot
@@ -398,28 +398,6 @@ func (p *App) authenticateUser() gin.HandlerFunc {
 			c.Request = c.Request.WithContext(
 				security.WithIdentity(c.Request.Context(), identity),
 			)
-		}
-		c.Next()
-	}
-}
-
-// requireSystemAdmin returns a Gin middleware that allows only system admins.
-// In trusted mode all requests pass through.
-func (p *App) requireSystemAdmin() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		authorizer := p.cfg.Auth.Authorizer
-		if authorizer == nil {
-			c.Next()
-			return
-		}
-		identity, _ := security.IdentityFromContext(c.Request.Context())
-		if identity == nil {
-			security.RespondUnauthorized(c, "")
-			return
-		}
-		if err := authorizer.AuthorizeSystem(c.Request.Context(), identity); err != nil {
-			security.RespondForbidden(c, "system admin required")
-			return
 		}
 		c.Next()
 	}

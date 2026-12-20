@@ -6,6 +6,7 @@ import { useUpload } from '@/features/uploads/hooks'
 import { fmtBytes, fmtDate } from '@/lib/format'
 import { PanelCloseButton } from '@/shared/components/PanelPlaceholder'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
+import { useCan } from '@/features/projects/access'
 
 interface UploadDetailPanelProps {
   projectId: string
@@ -16,6 +17,7 @@ interface UploadDetailPanelProps {
 // Read-only: an upload never changes after it is created. Each file can be
 // downloaded; the only mutation is deleting the whole upload.
 export function UploadDetailPanel({ projectId, upload, onDelete }: UploadDetailPanelProps) {
+  const can = useCan()
   const detail = useUpload(upload.name)
   const files = detail.data?.files ?? []
 
@@ -29,12 +31,14 @@ export function UploadDetailPanel({ projectId, upload, onDelete }: UploadDetailP
       title={upload.name}
       actions={
         <div className="flex items-center gap-1">
-          <IconButton
-            icon={<Trash2 />}
-            label="Delete"
-            className="text-destructive hover:bg-destructive/10"
-            onClick={() => onDelete(upload)}
-          />
+          {can('DELETE /uploads/{name}') && (
+            <IconButton
+              icon={<Trash2 />}
+              label="Delete"
+              className="text-destructive hover:bg-destructive/10"
+              onClick={() => onDelete(upload)}
+            />
+          )}
           <PanelCloseButton />
         </div>
       }

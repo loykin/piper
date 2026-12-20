@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/tunnelproxy"
 )
 
@@ -25,11 +26,12 @@ func NewHandler(mgr *Manager, repo Repository) *Handler {
 }
 
 // RegisterRoutes mounts JSON API routes (under /api/projects/:project_id).
+// Opening and reading a viewer is viewer-level; stopping one is member.
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/runs/:id/artifacts/:step/:artifact/view", h.openViewer)
 	rg.GET("/viewers", h.listViewers)
 	rg.GET("/viewers/:id", h.getViewer)
-	rg.POST("/viewers/:id/stop", h.stopViewer)
+	rg.POST("/viewers/:id/stop", project.RequireRole(security.ProjectRoleMember), h.stopViewer)
 }
 
 // RegisterProxyRoutes mounts the browser-facing proxy (outside /api/).

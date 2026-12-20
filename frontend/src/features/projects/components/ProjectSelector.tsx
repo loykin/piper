@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/sidebar'
 import { useDeleteProject } from '@/features/projects/hooks'
 import type { Project } from '@/features/projects/types'
-import { useAuth } from '@/features/auth/context'
+import { useIsSystemAdmin } from '@/features/auth/context'
 import { useProjectContext } from '@/features/projects/context'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
@@ -30,13 +30,12 @@ function memberLabel(project: Project): string {
 
 export function ProjectSelector() {
   const { projectId, projects, loading } = useProjectContext()
-  const { user, capabilities } = useAuth()
   const deleteProject = useDeleteProject()
   const navigate = useNavigate()
   const { target: deleteTarget, open: deleteOpen, error: deleteError, requestDelete, cancel: cancelDelete, confirm: confirmDeleteTarget } = useDeleteTarget<Project>()
 
   const currentProject = projects.find(p => p.id === projectId)
-  const canManageProjects = !capabilities?.authentication || user?.system_admin === true
+  const canManageProjects = useIsSystemAdmin()
 
   const handleSelect = (id: string) => {
     navigate(`/projects/${id}/schedules`, { replace: true })

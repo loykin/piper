@@ -14,6 +14,7 @@ import {
   useTestCredential,
 } from '@/features/credentials/hooks'
 import type { Credential, CredentialKind } from '@/features/credentials/types'
+import { useCan } from '@/features/projects/access'
 import { useProjectId } from '@/features/projects/context'
 import TestCredentialDialog from '@/features/credentials/components/TestCredentialDialog'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
@@ -39,6 +40,11 @@ function CredentialsPageInner() {
   const patchCredential = usePatchCredential()
   const deleteCredential = useDeleteCredential()
   const testCredential = useTestCredential()
+  const can = useCan()
+  const canTest = can('POST /credentials/{name}/test')
+  const canRotate = can('POST /credentials/{name}/rotate')
+  const canToggle = can('PATCH /credentials/{name}')
+  const canDelete = can('DELETE /credentials/{name}')
 
   const [kindFilter, setKindFilter] = useState<KindFilter>('all')
   const [nameFilter, setNameFilter] = useState('')
@@ -69,40 +75,48 @@ function CredentialsPageInner() {
 
   const columns = useMemo<DataGridColumnDef<Credential>[]>(() => [
     ...credentialColumns,
-    {
+    ...(canTest || canRotate || canToggle || canDelete ? [{
       id: 'actions',
       header: '',
       meta: { minWidth: 190, align: 'right' },
       cell: ({ row }) => (
         <RowActions>
-          <IconButton
-            icon={<FlaskConical />}
-            label="Test"
-            onClick={e => { e.stopPropagation(); setTestTarget(row.original) }}
-            disabled={row.original.disabled || !['git', 'slack', 'webhook'].includes(row.original.kind)}
-          />
-          <IconButton
-            icon={<RotateCw />}
-            label="Rotate"
-            onClick={e => { e.stopPropagation(); rotate(row.original) }}
-            disabled={row.original.disabled}
-          />
-          <IconButton
-            icon={<Power />}
-            label={row.original.disabled ? 'Enable' : 'Disable'}
-            onClick={e => { e.stopPropagation(); toggle(row.original) }}
-            className={row.original.disabled ? 'text-primary hover:bg-primary/10' : 'text-muted-foreground hover:bg-muted'}
-          />
-          <IconButton
-            icon={<Trash2 />}
-            label="Delete"
-            onClick={e => { e.stopPropagation(); requestDelete(row.original) }}
-            className="text-destructive hover:bg-destructive/10"
-          />
+          {canTest && (
+            <IconButton
+              icon={<FlaskConical />}
+              label="Test"
+              onClick={e => { e.stopPropagation(); setTestTarget(row.original) }}
+              disabled={row.original.disabled || !['git', 'slack', 'webhook'].includes(row.original.kind)}
+            />
+          )}
+          {canRotate && (
+            <IconButton
+              icon={<RotateCw />}
+              label="Rotate"
+              onClick={e => { e.stopPropagation(); rotate(row.original) }}
+              disabled={row.original.disabled}
+            />
+          )}
+          {canToggle && (
+            <IconButton
+              icon={<Power />}
+              label={row.original.disabled ? 'Enable' : 'Disable'}
+              onClick={e => { e.stopPropagation(); toggle(row.original) }}
+              className={row.original.disabled ? 'text-primary hover:bg-primary/10' : 'text-muted-foreground hover:bg-muted'}
+            />
+          )}
+          {canDelete && (
+            <IconButton
+              icon={<Trash2 />}
+              label="Delete"
+              onClick={e => { e.stopPropagation(); requestDelete(row.original) }}
+              className="text-destructive hover:bg-destructive/10"
+            />
+          )}
         </RowActions>
       ),
-    },
-  ], [rotate, toggle, requestDelete])
+    } satisfies DataGridColumnDef<Credential>] : []),
+  ], [canTest, canRotate, canToggle, canDelete, rotate, toggle, requestDelete])
 
   return (
     <>
@@ -150,7 +164,7 @@ function CredentialsPageInner() {
               </Select>
             </>
           }
-          toolbarRight={<CreateButton noun="Credential" to={`/projects/${projectId}/credentials/new`} />}
+          toolbarRight={can('POST /credentials') ? <CreateButton noun="Credential" to={`/projects/${projectId}/credentials/new`} /> : undefined}
           notice={(credentialsQuery.isError || patchCredential.isError) && (
             <>
               {credentialsQuery.isError && (

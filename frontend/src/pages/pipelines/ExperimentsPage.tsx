@@ -11,12 +11,14 @@ import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import { useProjectId } from '@/features/projects/context'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { CreateButton } from '@/shared/components/CreateButton'
+import { useCan } from '@/features/projects/access'
 
 const PAGE_SIZE = 25
 
 function ExperimentsPageInner() {
   const { open } = useSidePanel()
   const projectId = useProjectId()
+  const can = useCan()
   const [nameFilter, setNameFilter] = useState('')
   const [pageIndex, setPageIndex] = useState(0)
   const query = useExperimentsPaged(nameFilter.trim(), PAGE_SIZE, pageIndex * PAGE_SIZE)
@@ -45,7 +47,7 @@ function ExperimentsPageInner() {
               />
             </div>
           }
-          toolbarRight={<CreateButton noun="Sweep" to={`/projects/${projectId}/experiments/new`} />}
+          toolbarRight={can('POST /pipeline-templates/{id}/sweep') && <CreateButton noun="Sweep" to={`/projects/${projectId}/experiments/new`} />}
           notice={query.isError && (
             <QueryErrorNotice
               message="Failed to load experiments"

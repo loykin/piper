@@ -20,11 +20,15 @@ import { useTextFilter } from '@/shared/hooks/useTextFilter'
 import { CreateButton } from '@/shared/components/CreateButton'
 import { DeleteScheduleDialog } from '@/features/schedules/components/DeleteScheduleDialog'
 import { MutationErrors } from '@/shared/components/MutationErrors'
+import { useCan } from '@/features/projects/access'
 
 const PAGE_SIZE = 20
 
 function WorkflowsPageInner() {
   const projectId = useProjectId()
+  const can = useCan()
+  const canToggle = can('PATCH /schedules/{id}')
+  const canDelete = can('DELETE /schedules/{id}')
   const { open, close } = useSidePanel()
   const [pageIndex, setPageIndex] = useState(0)
   const schedulesQuery = useSchedulesPaged(PAGE_SIZE, pageIndex * PAGE_SIZE)
@@ -66,26 +70,33 @@ function WorkflowsPageInner() {
     size: 72,
     cell: ({ row }) => {
       const s = row.original
+      const isCron = s.schedule_type === 'cron'
+      if (!isCron && !canDelete) return null
       return (
         <RowActions>
-          {s.schedule_type === 'cron' && (
+          {/* The toggle also shows the enabled state, so a role that cannot
+              change it sees it disabled rather than not at all. */}
+          {isCron && (
             <IconButton icon={<Power />} label={s.enabled ? 'Disable' : 'Enable'}
+              disabled={!canToggle}
               onClick={(e) => {
                 e.stopPropagation()
                 toggleSchedule({ id: s.id, enabled: !s.enabled })
               }}
               className={s.enabled ? 'text-primary hover:bg-primary/10' : ''} />
           )}
-          <IconButton icon={<Trash2 />} label="Delete"
-            onClick={(e) => {
-              e.stopPropagation()
-              requestDelete(s)
-            }}
-            className="text-destructive hover:bg-destructive/10" />
+          {canDelete && (
+            <IconButton icon={<Trash2 />} label="Delete"
+              onClick={(e) => {
+                e.stopPropagation()
+                requestDelete(s)
+              }}
+              className="text-destructive hover:bg-destructive/10" />
+          )}
         </RowActions>
       )
     },
-  }), [toggleSchedule, requestDelete])
+  }), [toggleSchedule, requestDelete, canToggle, canDelete])
 
   // Replace base name column with name+version combined column
   const columns = useMemo(
@@ -115,7 +126,7 @@ function WorkflowsPageInner() {
               />
             </div>
           }
-          toolbarRight={<CreateButton noun="Schedule" to={`/projects/${projectId}/schedules/new`} />}
+          toolbarRight={can('POST /schedules') && <CreateButton noun="Schedule" to={`/projects/${projectId}/schedules/new`} />}
           notice={(schedulesQuery.isError || toggle.isError) && (
             <>
               {schedulesQuery.isError && (

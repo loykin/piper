@@ -7,7 +7,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/loykin/piper/internal/security"
@@ -27,11 +29,13 @@ func (r *memoryRepo) Get(_ context.Context, id string) (*Project, error) {
 	return r.projects[id], nil
 }
 
+// List answers in directory order (created_at), as the real repository does.
 func (r *memoryRepo) List(context.Context) ([]*Project, error) {
 	out := make([]*Project, 0, len(r.projects))
 	for _, p := range r.projects {
 		out = append(out, p)
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
 	return out, nil
 }
 
@@ -165,43 +169,124 @@ func TestCreateProjectRejectsInvalidID(t *testing.T) {
 	}
 }
 
-type systemAdminAuthorizer struct{}
-
-func (systemAdminAuthorizer) ListProjectRoles(context.Context, *security.Identity) (map[string]security.ProjectRole, error) {
-	return map[string]security.ProjectRole{}, nil
+// rolesAuthorizer is an Authorizer for one identity: a system admin, or a
+// member of the projects in roles.
+type rolesAuthorizer struct {
+	systemAdmin bool
+	roles       map[string]security.ProjectRole
 }
 
-func (systemAdminAuthorizer) ProjectRole(context.Context, *security.Identity, string) (security.ProjectRole, error) {
-	return security.ProjectRoleAdmin, nil
+func (a rolesAuthorizer) ListProjectRoles(context.Context, *security.Identity) (map[string]security.ProjectRole, error) {
+	return a.roles, nil
 }
 
-func (systemAdminAuthorizer) AuthorizeSystem(context.Context, *security.Identity) error {
-	return nil
+func (a rolesAuthorizer) ProjectRole(_ context.Context, _ *security.Identity, projectID string) (security.ProjectRole, error) {
+	if a.systemAdmin {
+		return security.ProjectRoleAdmin, nil
+	}
+	if role, ok := a.roles[projectID]; ok {
+		return role, nil
+	}
+	return 0, errors.New("no access")
 }
 
-func TestProjectListUsesAuthorizerForSystemAdmin(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	repo := &memoryRepo{projects: map[string]*Project{
-		"project-a": {ID: "project-a", Name: "Project A"},
+func (a rolesAuthorizer) AuthorizeSystem(context.Context, *security.Identity) error {
+	if a.systemAdmin {
+		return nil
+	}
+	return errors.New("system admin access required")
+}
+
+// orderedDirectory holds three projects created in the order c, a, b, plus
+// the reserved system project.
+func orderedDirectory() *memoryRepo {
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	return &memoryRepo{projects: map[string]*Project{
+		"c":      {ID: "c", Name: "C", CreatedAt: base},
+		"a":      {ID: "a", Name: "A", CreatedAt: base.Add(time.Minute)},
+		"b":      {ID: "b", Name: "B", CreatedAt: base.Add(2 * time.Minute)},
+		SystemID: {ID: SystemID, Name: "System", CreatedAt: base.Add(-time.Minute)},
 	}}
-	router := gin.New()
-	router.Use(func(c *gin.Context) {
-		identity := &security.Identity{ID: "external-admin", SystemAdmin: false}
-		c.Request = c.Request.WithContext(security.WithIdentity(c.Request.Context(), identity))
-		c.Next()
-	})
-	NewHandler(repo, systemAdminAuthorizer{}).RegisterRoutes(router.Group("/api"))
+}
 
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/projects", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+func projectRouter(repo Repository, authorizer security.Authorizer) *gin.Engine {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	if authorizer != nil {
+		router.Use(func(c *gin.Context) {
+			c.Request = c.Request.WithContext(security.WithIdentity(c.Request.Context(), &security.Identity{ID: "user-1"}))
+			c.Next()
+		})
 	}
-	var projects []Response
-	if err := json.NewDecoder(rec.Body).Decode(&projects); err != nil {
-		t.Fatal(err)
+	NewHandler(repo, authorizer).RegisterRoutes(router.Group("/api"))
+	return router
+}
+
+// TestProjectListIsFilteredOrderedAndCarriesRole: a member sees only its
+// projects, in directory order, each with its role; a system admin (decided
+// by the Authorizer, not by Identity.SystemAdmin) and trusted mode see every
+// project as admin. The reserved project is hidden.
+func TestProjectListIsFilteredOrderedAndCarriesRole(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		authorizer security.Authorizer
+		want       string
+	}{
+		{"member", rolesAuthorizer{roles: map[string]security.ProjectRole{"b": security.ProjectRoleMember, "c": security.ProjectRoleViewer}}, "c:viewer b:member"},
+		{"system admin", rolesAuthorizer{systemAdmin: true, roles: map[string]security.ProjectRole{"b": security.ProjectRoleViewer}}, "c:admin a:admin b:admin"},
+		{"trusted", nil, "c:admin a:admin b:admin"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Repeat: a map-ordered answer would differ between requests.
+			for range 10 {
+				rec := httptest.NewRecorder()
+				projectRouter(orderedDirectory(), tc.authorizer).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/projects", nil))
+				if rec.Code != http.StatusOK {
+					t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+				}
+				var projects []Response
+				if err := json.NewDecoder(rec.Body).Decode(&projects); err != nil {
+					t.Fatal(err)
+				}
+				got := ""
+				for i, p := range projects {
+					if i > 0 {
+						got += " "
+					}
+					got += p.ID + ":" + p.Role
+				}
+				if got != tc.want {
+					t.Fatalf("projects = %q, want %q", got, tc.want)
+				}
+			}
+		})
 	}
-	if len(projects) != 1 || projects[0].ID != "project-a" {
-		t.Fatalf("projects = %#v, want project-a", projects)
+}
+
+// TestProjectGetCarriesRoleAndAnswersNotFoundFirst: GET /projects/{p}
+// answers the caller's role; an unknown project is 404 before the role
+// check, a project the caller is not a member of is 403.
+func TestProjectGetCarriesRoleAndAnswersNotFoundFirst(t *testing.T) {
+	router := projectRouter(orderedDirectory(), rolesAuthorizer{roles: map[string]security.ProjectRole{"a": security.ProjectRoleMember}})
+	for _, tc := range []struct {
+		path string
+		code int
+		role string
+	}{
+		{"/api/projects/a", http.StatusOK, "member"},
+		{"/api/projects/b", http.StatusForbidden, ""},
+		{"/api/projects/missing", http.StatusNotFound, ""},
+	} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		if rec.Code != tc.code {
+			t.Fatalf("GET %s = %d, want %d: %s", tc.path, rec.Code, tc.code, rec.Body.String())
+		}
+		if tc.role != "" {
+			var p Response
+			if err := json.NewDecoder(rec.Body).Decode(&p); err != nil || p.Role != tc.role {
+				t.Fatalf("GET %s role = %q (%v), want %q", tc.path, p.Role, err, tc.role)
+			}
+		}
 	}
 }

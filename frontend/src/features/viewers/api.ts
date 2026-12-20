@@ -13,15 +13,3 @@ export async function openViewer(
     req,
   )
 }
-
-export async function listViewers(projectId: string): Promise<Viewer[]> {
-  return projectApi(projectId).get<Viewer[]>('/viewers')
-}
-
-export async function getViewer(projectId: string, id: string): Promise<Viewer> {
-  return projectApi(projectId).get<Viewer>(`/viewers/${encodeURIComponent(id)}`)
-}
-
-export async function stopViewer(projectId: string, id: string): Promise<void> {
-  await projectApi(projectId).post(`/viewers/${encodeURIComponent(id)}/stop`, {})
-}

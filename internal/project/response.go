@@ -1,33 +1,38 @@
 package project
 
-import "time"
+import (
+	"time"
+
+	"github.com/loykin/piper/internal/security"
+)
 
 // The project directory's and memberships' HTTP request and response
 // bodies. A response is built only by its constructor; handlers never
 // serialize Project itself.
 
-// Response is the API shape of a project directory entry.
+// Response is the API shape of a project directory entry, with the role
+// the server enforces for the caller in it.
 type Response struct {
 	ID            string    `json:"id"`
 	Name          string    `json:"name"`
 	Description   string    `json:"description"`
 	OwnerMemberID string    `json:"owner_member_id"`
+	Role          string    `json:"role"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
 }
 
-// NewResponse builds the API shape of p.
-func NewResponse(p *Project) Response {
-	return Response(*p)
-}
-
-// NewResponses builds the API shape of each project; never nil.
-func NewResponses(projects []*Project) []Response {
-	out := make([]Response, 0, len(projects))
-	for _, p := range projects {
-		out = append(out, NewResponse(p))
+// NewResponse builds the API shape of p for a caller holding role in it.
+func NewResponse(p *Project, role security.ProjectRole) Response {
+	return Response{
+		ID:            p.ID,
+		Name:          p.Name,
+		Description:   p.Description,
+		OwnerMemberID: p.OwnerMemberID,
+		Role:          role.String(),
+		CreatedAt:     p.CreatedAt,
+		UpdatedAt:     p.UpdatedAt,
 	}
-	return out
 }
 
 // CreateRequest is the body of POST /api/projects.

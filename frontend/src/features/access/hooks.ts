@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/features/auth/context'
 import { useProjectId } from '@/features/projects/context'
+import { projectKeys } from '@/features/projects/hooks'
 import {
   addMember, createUser, deleteUser, listMemberCandidates, listMembers, listMembersPaged,
   listUserMemberships, listUsers, listUsersPaged,
@@ -77,19 +78,6 @@ export function useMembersPaged(limit: number, offset: number) {
   })
 }
 
-/**
- * Whether the current user can perform admin-only actions on the current
- * project: a system admin, a project member with the `admin` role, or a
- * deployment running with authentication disabled (`capabilities.authentication
- * === false`, which trusts every caller).
- */
-export function useCanAdminProject(): boolean {
-  const { user, capabilities } = useAuth()
-  const members = useMembers()
-  const membership = members.data?.find(member => member.user_id === user?.id)
-  return capabilities?.authentication === false || user?.system_admin === true || membership?.role === 'admin'
-}
-
 export function useMemberCandidates() {
   const projectId = useProjectId()
   return useQuery({
@@ -118,7 +106,12 @@ export function useUpdateMember() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ userId, role }: { userId: string, role: ProjectRole }) => updateMember(projectId, userId, role),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: accessKeys.members(projectId) }),
+    // The project list carries the caller's own role: changing it (or
+    // removing themselves) must show at once.
+    onSuccess: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: accessKeys.members(projectId) }),
+      queryClient.invalidateQueries({ queryKey: projectKeys.list() }),
+    ]),
   })
 }
 
@@ -127,6 +120,9 @@ export function useRemoveMember() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (userId: string) => removeMember(projectId, userId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: accessKeys.members(projectId) }),
+    onSuccess: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: accessKeys.members(projectId) }),
+      queryClient.invalidateQueries({ queryKey: projectKeys.list() }),
+    ]),
   })
 }

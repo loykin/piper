@@ -3,6 +3,7 @@ package security
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 )
 
@@ -23,6 +24,30 @@ const (
 	ProjectRoleAdmin
 )
 
+// String is the role's wire and storage name: viewer, member or admin.
+func (r ProjectRole) String() string {
+	switch r {
+	case ProjectRoleViewer:
+		return "viewer"
+	case ProjectRoleMember:
+		return "member"
+	case ProjectRoleAdmin:
+		return "admin"
+	default:
+		return fmt.Sprintf("ProjectRole(%d)", int(r))
+	}
+}
+
+// ParseProjectRole is the inverse of String; any other value is an error.
+func ParseProjectRole(s string) (ProjectRole, error) {
+	for _, role := range []ProjectRole{ProjectRoleViewer, ProjectRoleMember, ProjectRoleAdmin} {
+		if s == role.String() {
+			return role, nil
+		}
+	}
+	return 0, fmt.Errorf("role must be viewer, member or admin, got %q", s)
+}
+
 // Authenticator establishes the identity associated with an HTTP request.
 type Authenticator interface {
 	// Authenticate extracts the caller's identity from the request.
@@ -32,8 +57,9 @@ type Authenticator interface {
 
 // Authorizer decides which system and project operations an identity may use.
 type Authorizer interface {
-	// ListProjectRoles returns all project IDs the identity can access,
-	// mapped to their role. Used to power the project list endpoint.
+	// ListProjectRoles returns the identity's project memberships, mapped
+	// to their role. It does not expand a system admin to every project;
+	// callers decide system-admin access with AuthorizeSystem.
 	ListProjectRoles(ctx context.Context, identity *Identity) (map[string]ProjectRole, error)
 
 	// ProjectRole resolves the identity's role in projectID.

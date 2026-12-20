@@ -113,6 +113,30 @@ must follow these rules so standalone and federated routing expose the same API.
   `docs/reference/openapi.yaml` or the spec documents a route the server no longer
   registers — update both in the same change.
 
+## Project roles
+
+- Every operation under `/api/projects/{project_id}/` declares its minimum
+  project role in `docs/reference/openapi.yaml` as `x-piper-role:
+  viewer|member|admin`, read-only routes included. The route enforces it:
+  the Home's relay and `project.Require` floor every project route at
+  viewer, and a member or admin route adds `project.RequireRole` where it
+  is registered (the Member project router, or the Home's member routes).
+  Browser routes the spec does not document as operations (the notebook,
+  viewer and predict proxies under `/projects/{project_id}/`, and MCP)
+  declare theirs in the spec's top-level `x-piper-browser-routes` list
+  (`path`, `role`; every method at the path shares one guard). The Go
+  contract test and the UI's generated role table both read that list; a
+  new browser route adds an entry there, never a table in a test or a
+  role hard-coded in the UI.
+- `TestProjectRoutesEnforceDeclaredRole` walks every project route through
+  the Home with built-in auth: a route with no declared role fails, a
+  caller one role below answers 403 (below viewer: a signed-in non-member;
+  no identity: 401), a caller at the role does not.
+- Role names are parsed and rendered only by `security.ParseProjectRole`
+  and `ProjectRole.String`; an unknown role in a request answers 400.
+- A system-admin route uses `security.RequireSystemAdmin(authorizer)`
+  (401 without an identity, 403 otherwise; every caller in trusted mode).
+
 ## Calling user-entered URLs
 
 - A URL a user enters and the server later calls (a webhook or Slack

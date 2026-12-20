@@ -1,22 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
+import { signIn } from './helpers'
 
 // Auth-mode screens the trusted-mode suite can't reach: first-run bootstrap,
 // Users, and Project Members. Runs against a fresh database (see
 // playwright.auth.config.ts), so the test creates its own admin account.
 
-const admin = { username: 'e2e-admin', password: 'e2e-admin-password-1' }
 const projectPath = '/ui/projects/default'
-
-async function signIn(page: Page) {
-  await page.goto('/ui/login')
-  const heading = page.getByRole('heading', { name: /Create the admin account|Sign in to piper/ })
-  await expect(heading).toBeVisible()
-  const bootstrap = (await heading.textContent())?.includes('Create the admin account')
-  await page.locator('#username').fill(admin.username)
-  await page.locator('#password').fill(admin.password)
-  await page.getByRole('button', { name: bootstrap ? 'Create Admin Account' : 'Sign In', exact: true }).click()
-  await expect(page).not.toHaveURL(/\/login/)
-}
 
 async function createUser(page: Page, username: string) {
   await page.goto('/ui/users')

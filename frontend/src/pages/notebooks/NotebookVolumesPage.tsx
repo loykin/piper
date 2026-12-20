@@ -13,6 +13,7 @@ import { NotebookVolumeDetailPanel } from '@/features/notebooks/components/Noteb
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { useProjectId } from '@/features/projects/context'
+import { useCan } from '@/features/projects/access'
 import { useTextFilter } from '@/shared/hooks/useTextFilter'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 
@@ -22,6 +23,7 @@ function NotebookVolumesPageInner() {
   const { open, close } = useSidePanel()
   const navigate = useNavigate()
   const projectId = useProjectId()
+  const can = useCan()
   const [pageIndex, setPageIndex] = useState(0)
   const volumesQuery = useNotebookVolumesPaged(PAGE_SIZE, pageIndex * PAGE_SIZE)
   const total = volumesQuery.data?.total ?? 0
@@ -39,8 +41,8 @@ function NotebookVolumesPageInner() {
   const handleAttach = (volId: string) => navigate(`/projects/${projectId}/notebooks/new?volume=${encodeURIComponent(volId)}`)
 
   const columns = useMemo(
-    () => getNotebookVolumeColumns(busy, handleAttach, handlePurge),
-    [busy, handlePurge],
+    () => getNotebookVolumeColumns(busy, handleAttach, handlePurge, can),
+    [busy, handlePurge, can],
   )
 
   return (

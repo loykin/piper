@@ -7,6 +7,7 @@ import StatusBadge from '@/shared/components/StatusBadge'
 import { useService, useStopService, useRestartService } from '@/features/serving/hooks'
 import { serviceActions } from '@/features/serving/actions'
 import { useProjectId } from '@/features/projects/context'
+import { useCan } from '@/features/projects/access'
 import { useConfirmAction } from '@/shared/hooks/useConfirmAction'
 import { errorMessage, fmtDate } from '@/lib/format'
 import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPlaceholder'
@@ -15,6 +16,7 @@ import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 export function ServingDetailPanel({ name }: { name: string }) {
   const { close } = useSidePanel()
   const projectId = useProjectId()
+  const can = useCan()
   const query = useService(name)
   const service = query.data
   const { mutateAsync: stopService, isPending: stopping } = useStopService()
@@ -40,15 +42,15 @@ export function ServingDetailPanel({ name }: { name: string }) {
       status={<StatusBadge status={service.status} />}
       actions={
         <div className="flex items-center gap-1">
-          {actions.restart && (
+          {actions.restart && can('POST /services/{name}/restart') && (
             <IconButton icon={<RefreshCw />} label={actions.restartLabel} disabled={restart.isPending}
               onClick={() => restart.mutate(name)} />
           )}
-          {actions.stop && (
+          {actions.stop && can('DELETE /services/{name}') && (
             <IconButton icon={<Square />} label="Stop" onClick={() => confirmation.requestAction('stop')}
               className="text-destructive hover:bg-destructive/10" />
           )}
-          {actions.remove && (
+          {actions.remove && can('DELETE /services/{name}') && (
             <IconButton icon={<Trash2 />} label="Delete" onClick={() => confirmation.requestAction('delete')}
               className="text-destructive hover:bg-destructive/10" />
           )}

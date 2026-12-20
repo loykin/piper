@@ -18,6 +18,7 @@ import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { MutationErrors } from '@/shared/components/MutationErrors'
 import { hasMutationError } from '@/shared/mutationErrors'
 import { PageState } from '@/shared/components/PageState'
+import { useCan } from '@/features/projects/access'
 
 export default function RunDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -25,6 +26,9 @@ export default function RunDetailPage() {
   const projectId = useProjectId()
   const [selectedStep, setSelectedStep] = useState<string | null>(null)
   const confirmation = useConfirmAction<RunConfirmVerb>()
+  const can = useCan()
+  const canCancel = can('POST /runs/{id}/cancel')
+  const canRerun = can('POST /runs/{id}/rerun')
 
   const runQuery = useRun(id!)
   const run = runQuery.data ?? null
@@ -61,18 +65,22 @@ export default function RunDetailPage() {
       topBar={<PageTopBar left={<PageCrumbs items={['Pipelines', { label: 'Runs', to: `/projects/${projectId}/runs` }, id ?? '']} />} />}
       title={<span className="font-mono">{run.id}</span>}
       status={<StatusBadge status={run.status} />}
-      actions={
+      actions={(canCancel || canRerun) && (
         <div className="flex items-center gap-0.5">
-          <IconButton icon={<XCircle />} label="Cancel Run"
-            disabled={run.status !== 'running' && run.status !== 'scheduled'}
-            onClick={() => confirmation.requestAction('cancel')}
-            className={toneAction.attention} />
-          <IconButton icon={<RotateCcw />} label="Rerun"
-            disabled={run.status === 'running' || run.status === 'scheduled'}
-            onClick={() => rerunRun(run.id, { onSuccess: (data) => navigate(`/projects/${projectId}/runs/${data.run_id}`) })}
-            className={toneAction.accent} />
+          {canCancel && (
+            <IconButton icon={<XCircle />} label="Cancel Run"
+              disabled={run.status !== 'running' && run.status !== 'scheduled'}
+              onClick={() => confirmation.requestAction('cancel')}
+              className={toneAction.attention} />
+          )}
+          {canRerun && (
+            <IconButton icon={<RotateCcw />} label="Rerun"
+              disabled={run.status === 'running' || run.status === 'scheduled'}
+              onClick={() => rerunRun(run.id, { onSuccess: (data) => navigate(`/projects/${projectId}/runs/${data.run_id}`) })}
+              className={toneAction.accent} />
+          )}
         </div>
-      }
+      )}
     >
       {hasMutationError([rerun, retry]) && (
         <DetailBodyTemplate.Section>

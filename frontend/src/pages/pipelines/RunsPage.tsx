@@ -15,6 +15,7 @@ import type { Run } from '@/features/runs/api'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { useTextFilter } from '@/shared/hooks/useTextFilter'
 import { MutationErrors } from '@/shared/components/MutationErrors'
+import { useCan } from '@/features/projects/access'
 
 const PAGE_SIZE = 20
 
@@ -26,6 +27,7 @@ function RunsPageInner() {
   const total = data?.total ?? 0
   const { data: schedules = [] } = useSchedules()
   const rerun = useRerunRun()
+  const canRerun = useCan()('POST /runs/{id}/rerun')
   const [nameFilter, setNameFilter] = useState('')
   // Filters only the current page — not server-side yet, same accepted
   // trade-off as CredentialsPage's kind filter.
@@ -81,8 +83,8 @@ function RunsPageInner() {
   }), [scheduleById])
 
   const columns = useMemo(
-    () => [scheduleColumn, ...runColumns, actionColumn],
-    [scheduleColumn],
+    () => [scheduleColumn, ...runColumns, ...(canRerun ? [actionColumn] : [])],
+    [scheduleColumn, canRerun],
   )
 
   return (

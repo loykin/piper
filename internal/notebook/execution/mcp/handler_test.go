@@ -441,22 +441,6 @@ func TestPathTraversalRejected(t *testing.T) {
 	})
 }
 
-// TestRBACRejectsBelowViewer proves a request context with no/below-viewer
-// project role is rejected before reaching any tool (design doc §9.1).
-func TestRBACRejectsBelowViewer(t *testing.T) {
-	fx := newTestFixture(t)
-	// security.ProjectRole's zero value (no role resolved at all) — the
-	// lowest possible value, below ProjectRoleViewer.
-	r := newTestRouter(fx.handler, security.ProjectRole(0))
-
-	w, _ := doCall(t, r, callOpts{projectID: "proj-1"}, rpcReq{ID: 1, Method: "initialize", Params: map[string]any{
-		"protocolVersion": piperMCP.ProtocolVersion20251125, "clientInfo": map[string]string{"name": "test"},
-	}})
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403", w.Code)
-	}
-}
-
 // The Origin/Host check is the Home's edge check (internal/app's
 // relayProject); the Member's handler serves whatever the Home relays.
 func TestNoOriginAllowedForNonBrowserClient(t *testing.T) {

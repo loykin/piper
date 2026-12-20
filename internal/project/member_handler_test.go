@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -116,5 +117,30 @@ func TestMemberCandidatesUseUsernamesAndExcludeExistingOrDisabledUsers(t *testin
 	}
 	if _, found := got[0]["user_id"]; found {
 		t.Fatalf("candidate exposed internal user_id: %#v", got[0])
+	}
+}
+
+// TestMemberHandlerRejectsUnknownRole: add and update answer 400 for a
+// role that is not viewer, member or admin, before anything is written.
+func TestMemberHandlerRejectsUnknownRole(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	group := router.Group("/projects/:project_id", func(c *gin.Context) {
+		c.Request = c.Request.WithContext(WithContext(c.Request.Context(), Context{ID: c.Param("project_id"), Role: security.ProjectRoleAdmin}))
+		c.Next()
+	})
+	NewMemberHandler(&memberManagerStub{}).RegisterRoutes(group)
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodPost, "/projects/project-a/members", `{"user_id":"user-a","role":"owner"}`},
+		{http.MethodPost, "/projects/project-a/members", `{"user_id":"user-a"}`},
+		{http.MethodPatch, "/projects/project-a/members/user-a", `{"role":"Admin"}`},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s %s %s = %d, want 400: %s", tc.method, tc.path, tc.body, rec.Code, rec.Body.String())
+		}
 	}
 }

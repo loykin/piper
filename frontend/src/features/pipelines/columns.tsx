@@ -4,6 +4,7 @@ import { CalendarClock, CopyPlus, Play, Trash2 } from 'lucide-react'
 import { IconButton } from '@/components/ui/icon-button'
 import { Badge } from '@/components/ui/badge'
 import { RowActions } from '@/shared/components/RowActions'
+import { useCan } from '@/features/projects/access'
 import type { PipelineTemplate } from './types'
 
 function relativeTime(iso: string): string {
@@ -24,6 +25,12 @@ interface PipelineColumnCallbacks {
 }
 
 export function usePipelineColumns(callbacks: PipelineColumnCallbacks): DataGridColumnDef<PipelineTemplate>[] {
+  const can = useCan()
+  const canRun = can('POST /pipeline-templates/{id}/run')
+  const canDeploy = can('POST /pipeline-templates/{id}/deploy')
+  const canSubmit = can('POST /pipeline-templates')
+  const canDelete = can('DELETE /pipeline-templates/{id}')
+  const hasActions = canRun || canDeploy || canSubmit || canDelete
   return useMemo<DataGridColumnDef<PipelineTemplate>[]>(() => [
     {
       // grouping key — hidden via visibilityState
@@ -74,31 +81,37 @@ export function usePipelineColumns(callbacks: PipelineColumnCallbacks): DataGrid
         </span>
       ),
     },
-    {
+    ...(hasActions ? [{
       id: 'actions',
       header: '',
       size: 116,
       cell: ({ row }) => (
         <RowActions>
-          <IconButton icon={<Play />} label="Run" onClick={() => callbacks.onRun(row.original)} />
-          <IconButton
-            icon={<CalendarClock />}
-            label="Deploy to Schedule"
-            onClick={() => callbacks.onDeploy(row.original)}
-          />
-          <IconButton
-            icon={<CopyPlus />}
-            label={`New version from v${row.original.version}`}
-            onClick={() => callbacks.onNewVersion(row.original)}
-          />
-          <IconButton
-            icon={<Trash2 />}
-            label="Delete"
-            onClick={() => callbacks.onDelete(row.original)}
-            className="text-destructive hover:bg-destructive/10"
-          />
+          {canRun && <IconButton icon={<Play />} label="Run" onClick={() => callbacks.onRun(row.original)} />}
+          {canDeploy && (
+            <IconButton
+              icon={<CalendarClock />}
+              label="Deploy to Schedule"
+              onClick={() => callbacks.onDeploy(row.original)}
+            />
+          )}
+          {canSubmit && (
+            <IconButton
+              icon={<CopyPlus />}
+              label={`New version from v${row.original.version}`}
+              onClick={() => callbacks.onNewVersion(row.original)}
+            />
+          )}
+          {canDelete && (
+            <IconButton
+              icon={<Trash2 />}
+              label="Delete"
+              onClick={() => callbacks.onDelete(row.original)}
+              className="text-destructive hover:bg-destructive/10"
+            />
+          )}
         </RowActions>
       ),
-    },
-  ], [callbacks])
+    } satisfies DataGridColumnDef<PipelineTemplate>] : []),
+  ], [callbacks, canRun, canDeploy, canSubmit, canDelete, hasActions])
 }

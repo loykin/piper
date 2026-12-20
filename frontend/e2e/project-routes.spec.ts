@@ -50,3 +50,18 @@ test('unknown project route is a 404 with a way back to the project', async ({ p
   await page.getByRole('link', { name: 'Go Back' }).click()
   await expect(page).toHaveURL(new RegExp(`/ui/projects/${projectID}/schedules$`))
 })
+
+test('a page the server does not offer shows a notice and calls no API it lacks', async ({ page }) => {
+  // This suite's server runs without user accounts (trusted mode), so it
+  // registers no user or member API; the sidebar hides both pages.
+  const notFound: string[] = []
+  page.on('response', response => {
+    if (response.status() === 404 && response.url().includes('/api/')) notFound.push(response.url())
+  })
+  for (const path of [`${uiBase}/members`, '/ui/users']) {
+    await page.goto(path)
+    await expect(page.getByRole('heading', { name: 'Not Available on This Server' })).toBeVisible()
+    await expect(page.getByRole('button', { name: /^(Add Member|New User)$/ })).toHaveCount(0)
+  }
+  expect(notFound).toEqual([])
+})

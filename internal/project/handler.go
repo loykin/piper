@@ -76,44 +76,23 @@ func (h *Handler) WithBeforeDelete(beforeDelete BeforeDelete) *Handler {
 }
 
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
-	// List: any authenticated user (filtered to their memberships in auth mode).
+	// List: any authenticated caller, filtered to the caller's projects.
 	rg.GET("/projects", h.list)
-	// Get: any authenticated user (access verified by the caller having a valid identity).
-	rg.GET("/projects/:project_id", h.get)
-	// Create/Delete: system admin only.
-	admin := rg.Group("/", h.requireSystemAdmin())
+	rg.GET("/projects/:project_id", Require(h.repo, h.authorizer, security.ProjectRoleViewer), h.get)
+	admin := rg.Group("/", security.RequireSystemAdmin(h.authorizer))
 	admin.POST("/projects", h.create)
 	admin.DELETE("/projects/:project_id", h.delete)
 }
 
-// requireSystemAdmin returns a middleware that rejects non-admin callers.
-// In trusted mode all callers pass.
-func (h *Handler) requireSystemAdmin() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if h.authorizer == nil {
-			c.Next()
-			return
-		}
-		identity, _ := security.IdentityFromContext(c.Request.Context())
-		if identity == nil {
-			security.RespondUnauthorized(c, "")
-			return
-		}
-		if err := h.authorizer.AuthorizeSystem(c.Request.Context(), identity); err != nil {
-			security.RespondForbidden(c, "system admin required")
-			return
-		}
-		c.Next()
-	}
-}
-
+// list answers the directory in its own order (oldest first) with the
+// caller's role in each project: every project as admin for a system admin
+// and in trusted mode, otherwise only the caller's memberships.
 func (h *Handler) list(c *gin.Context) {
 	ctx := c.Request.Context()
-
-	// In auth mode, filter to projects the caller is a member of.
+	roleOf := func(string) (security.ProjectRole, bool) { return security.ProjectRoleAdmin, true }
 	if h.authorizer != nil {
-		identity, ok := security.IdentityFromContext(ctx)
-		if !ok || identity == nil {
+		identity, _ := security.IdentityFromContext(ctx)
+		if identity == nil {
 			security.RespondUnauthorized(c, "")
 			return
 		}
@@ -124,21 +103,10 @@ func (h *Handler) list(c *gin.Context) {
 				httpx.InternalError(c, err, "role lookup failed")
 				return
 			}
-			if len(roles) == 0 {
-				c.JSON(http.StatusOK, []Response{})
-				return
+			roleOf = func(projectID string) (security.ProjectRole, bool) {
+				role, ok := roles[projectID]
+				return role, ok
 			}
-			// Fetch only accessible projects.
-			var projects []*Project
-			for projectID := range roles {
-				p, err := h.repo.Get(ctx, projectID)
-				if err != nil || p == nil {
-					continue
-				}
-				projects = append(projects, p)
-			}
-			c.JSON(http.StatusOK, NewResponses(projects))
-			return
 		}
 	}
 
@@ -147,7 +115,13 @@ func (h *Handler) list(c *gin.Context) {
 		httpx.InternalError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, NewResponses(visibleProjects(projects)))
+	out := make([]Response, 0, len(projects))
+	for _, p := range visibleProjects(projects) {
+		if role, ok := roleOf(p.ID); ok {
+			out = append(out, NewResponse(p, role))
+		}
+	}
+	c.JSON(http.StatusOK, out)
 }
 
 // visibleProjects drops reserved system projects from a listing.
@@ -216,36 +190,18 @@ func (h *Handler) create(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusCreated, NewResponse(p))
+	// Only a system admin (or trusted mode) creates projects: admin in each.
+	c.JSON(http.StatusCreated, NewResponse(p, security.ProjectRoleAdmin))
 }
 
+// get answers the project resolved by Require, with the caller's role.
 func (h *Handler) get(c *gin.Context) {
-	projectID := c.Param("project_id")
-
-	// In auth mode, verify the caller has access to this project.
-	if h.authorizer != nil {
-		identity, _ := security.IdentityFromContext(c.Request.Context())
-		if identity == nil {
-			security.RespondUnauthorized(c, "")
-			return
-		}
-		role, err := h.authorizer.ProjectRole(c.Request.Context(), identity, projectID)
-		if err != nil || role < security.ProjectRoleViewer {
-			security.RespondForbidden(c, "forbidden")
-			return
-		}
-	}
-
-	p, err := h.repo.Get(c.Request.Context(), projectID)
-	if err != nil {
-		httpx.InternalError(c, err)
+	projectContext, _ := FromContext(c.Request.Context())
+	p, err := h.repo.Get(c.Request.Context(), projectContext.ID)
+	if httpx.LookupFailed(c, err, p != nil, "project not found") {
 		return
 	}
-	if p == nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "project not found"})
-		return
-	}
-	c.JSON(http.StatusOK, NewResponse(p))
+	c.JSON(http.StatusOK, NewResponse(p, projectContext.Role))
 }
 
 func (h *Handler) delete(c *gin.Context) {

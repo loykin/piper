@@ -78,6 +78,13 @@ Projects, members, users, sessions and credentials.
   `created_at`) belongs to the owning Member ([federation](#federation)).
 - **Interfaces**: `project.Require(…, role)` middleware; `security.Identity`
   in the request context; `credential.Store.ResolvePipelineEnv`.
+  `security.ProjectRole` owns the role names (`String`,
+  `ParseProjectRole`); `security.RequireSystemAdmin` is the one
+  system-admin guard. `GET /api/projects` (directory order, filtered to the
+  caller's memberships unless system admin) and `GET /api/projects/{p}`
+  carry the caller's `role`. Each project operation's minimum role is
+  declared in the REST contract (`x-piper-role`,
+  [api-conventions](../playbooks/backend/api-conventions.md#project-roles)).
   `project.Require` reads the directory. Project create calls a
   `BeforeCreate` hook, which sends `memberclient.Client.CreateProject` to
   the owner before the directory entry is written (an unreachable owner
@@ -218,7 +225,8 @@ Model services.
   processes and work dirs. One `viewer.Manager` per App (`App.viewers`);
   `Open` accepts only a run of the viewer's own project, and every repository
   method takes `projectID`. Project delete stops the project's viewers
-  (`Manager.StopProject`).
+  (`Manager.StopProject`). Opening, reading and proxying a viewer is
+  viewer-level; stopping one is member.
 - **Code**: `internal/viewer`, `internal/viewer/driver/*`.
 - **Interfaces**: its browser proxy follows
   [contract-workload-proxy](#contract-workload-proxy).
@@ -416,8 +424,24 @@ DB repositories and migrations (SQLite, Postgres), one database per plane
 
 ### ui
 React app embedded in the binary.
-- **Owns**: no server state; current project comes from the URL.
+- **Owns**: no server state. The current project is the one in the URL,
+  else the last project route opened (in memory, per signed-in user), else
+  the landing project (`default` if listed, else the first in server order).
 - **Does**: every page has one place in the sidebar (`frontend/src/nav.ts`).
+  Role-aware: the caller's role in a project is the `role` on the project
+  list (`useProjectRole`), and `useCan()(op)` compares it with the
+  operation's minimum role from `src/lib/projectRoles.gen.ts`, generated
+  from openapi.yaml's `x-piper-role` and `x-piper-browser-routes`; an
+  action the role does not allow is not rendered. `useIsSystemAdmin` is the
+  one system-admin check. `ProjectLayout` shows a notice for a project not
+  in the caller's list and for a create/edit route whose
+  `staticData.requires` the role does not allow; `SystemLayout` shows one
+  to a non-system-admin on a system route; a page whose sidebar item needs
+  a server capability the server lacks shows one too. The project list and
+  the identity are cached and refetched by one rule (`staleAccess.ts`): a
+  403 refetches both, a 404 under `/api/projects/` the list. A different
+  signed-in user starts with an empty query cache and a fresh project
+  provider.
   System pages (Users, Federation Members, Backends) are system routes
   outside a project and sit only in the System group; a Member-scoped page
   (Backends: a Member's artifact store, its storage credentials and

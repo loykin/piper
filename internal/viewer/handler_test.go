@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/storage"
 )
 
@@ -57,7 +58,7 @@ func TestViewerRoutesAreScopedToTheURLProject(t *testing.T) {
 	mgr.RegisterDriver(&fakeDriver{typ: "fake"})
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
-		ctx := project.WithContext(c.Request.Context(), project.Context{ID: "project-a"})
+		ctx := project.WithContext(c.Request.Context(), project.Context{ID: "project-a", Role: security.ProjectRoleMember})
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
 	})

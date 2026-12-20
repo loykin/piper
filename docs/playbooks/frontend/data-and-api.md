@@ -47,8 +47,12 @@ rethrow anything else.
 
 ### Types vs. the OpenAPI spec
 
-`lib/openapi.gen.ts` is generated from `docs/reference/openapi.yaml` — never edit it;
-run `pnpm gen:api` after changing the spec. Feature `types.ts` stay
+`lib/openapi.gen.ts` and `lib/projectRoles.gen.ts` are generated from
+`docs/reference/openapi.yaml` — never edit them; run `pnpm gen:api` after
+changing the spec. `projectRoles.gen.ts` (`scripts/gen-project-roles.mjs`)
+holds every project operation's `x-piper-role` and every
+`x-piper-browser-routes` entry (as `ANY <path>`); `test/project-roles.test.ts`
+fails when it is stale. Feature `types.ts` stay
 hand-written (the spec marks few fields required, so generated types would be
 looser), but `src/openapi.contract.ts` makes `tsc` fail unless each feature
 type that mirrors a `components.schemas` entry matches it both ways: no key
@@ -70,11 +74,41 @@ const projectId = useProjectId()
 ```
 
 `useProjectId()` returns the project in the URL. Outside a project route
-(system pages such as Users) it falls back to the `default` project, or the
-first project, and returns `''` only when there is no project at all — a
-Home without a Local Member starts with an empty directory, so pages must
-handle `''`. System
-pages must not use it as "no project"; they call `api` directly.
+(system pages such as Users) it returns the last project route opened in
+this tab (in memory, while it is still in the caller's list), else the
+landing project: `default` if the caller is in it, else the first project in
+the server's order. It returns `''` only when the caller has no project at
+all — a Home without a Local Member starts with an empty directory, so pages
+must handle `''`. System pages must not use it as "no project"; they call
+`api` directly. `ProjectProvider` is keyed by user id and the auth context
+clears the query cache when the user changes, so a second sign-in in the
+same tab never sees the previous user's projects.
+
+The caller's role there is `useProjectRole()` (the `role` field the server
+puts on each listed project); ask `useCan()` rather than comparing it
+([resource-pages](resource-pages.md#role-aware-actions)). If the list fails
+to load, `useProjectContext().error` is set (with `retry`) and the layouts
+show the error, not "no access".
+
+### Stale access
+
+The UI's view of access has two cached sources: the project list (each
+project's `role`) and the identity (`authKeys.me()`, `/api/auth/me`: the
+system-admin flag). Neither is polled. One rule refetches them,
+`refetchAccessOnDenied` in `features/projects/staleAccess.ts`, installed
+on the QueryClient's `QueryCache` and `MutationCache` `onError` in
+`main.tsx`: a 403 from any query or mutation refetches both; a 404 from a
+request under `/api/projects/` (`ApiError.url`) refetches the list, since
+the project may be gone. `ProjectLayout`, `SystemLayout` and `useCan()` then
+follow the new answer. A mutation that can change the caller's own access
+(member update and remove) also invalidates `projectKeys.list()` on success.
+Don't add a refetch, interval or special case of a page's own for roles.
+
+Because the identity is a query, a `setUser` reaches components a render
+later. So nothing navigates right after it: the login page leaves once
+`user` is set, and `RoutedContent` sends a signed-out tab to `/login`.
+`RoutedContent` reads no router state, since `<Navigate>` navigates again on
+every render.
 
 ## Feature Hooks Convention
 

@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/badge'
 import { IconButton } from '@/components/ui/icon-button'
 import { useCredential } from '@/features/credentials/hooks'
 import type { Credential } from '@/features/credentials/types'
+import { useCan } from '@/features/projects/access'
 import { fmtDate } from '@/lib/format'
 import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPlaceholder'
 
@@ -17,6 +18,7 @@ interface CredentialDetailPanelProps {
 
 export function CredentialDetailPanel({ name, onTest, onRotate, onToggle, onDelete }: CredentialDetailPanelProps) {
   const query = useCredential(name)
+  const can = useCan()
   const credential = query.data
   if (!credential) return <PanelPlaceholder query={query} noun="credential" />
 
@@ -35,30 +37,38 @@ export function CredentialDetailPanel({ name, onTest, onRotate, onToggle, onDele
       status={statusBadge}
       actions={
         <div className="flex items-center gap-1">
-          <IconButton
-            icon={<FlaskConical />}
-            label="Test"
-            onClick={() => onTest(credential)}
-            disabled={credential.disabled || !['git', 'slack', 'webhook'].includes(credential.kind)}
-          />
-          <IconButton
-            icon={<RotateCw />}
-            label="Rotate"
-            onClick={() => onRotate(credential)}
-            disabled={credential.disabled}
-          />
-          <IconButton
-            icon={<Power />}
-            label={credential.disabled ? 'Enable' : 'Disable'}
-            onClick={() => onToggle(credential)}
-            className={credential.disabled ? 'text-primary hover:bg-primary/10' : 'text-muted-foreground hover:bg-muted'}
-          />
-          <IconButton
-            icon={<Trash2 />}
-            label="Delete"
-            onClick={() => onDelete(credential)}
-            className="text-destructive hover:bg-destructive/10"
-          />
+          {can('POST /credentials/{name}/test') && (
+            <IconButton
+              icon={<FlaskConical />}
+              label="Test"
+              onClick={() => onTest(credential)}
+              disabled={credential.disabled || !['git', 'slack', 'webhook'].includes(credential.kind)}
+            />
+          )}
+          {can('POST /credentials/{name}/rotate') && (
+            <IconButton
+              icon={<RotateCw />}
+              label="Rotate"
+              onClick={() => onRotate(credential)}
+              disabled={credential.disabled}
+            />
+          )}
+          {can('PATCH /credentials/{name}') && (
+            <IconButton
+              icon={<Power />}
+              label={credential.disabled ? 'Enable' : 'Disable'}
+              onClick={() => onToggle(credential)}
+              className={credential.disabled ? 'text-primary hover:bg-primary/10' : 'text-muted-foreground hover:bg-muted'}
+            />
+          )}
+          {can('DELETE /credentials/{name}') && (
+            <IconButton
+              icon={<Trash2 />}
+              label="Delete"
+              onClick={() => onDelete(credential)}
+              className="text-destructive hover:bg-destructive/10"
+            />
+          )}
           <PanelCloseButton />
         </div>
       }

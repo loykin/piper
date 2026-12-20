@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react'
+import type { AuthCapabilities } from '@/features/auth/types'
 import { BellRing, CalendarClock, Play, Server, BookOpen, HardDrive, Database, GitBranch, FlaskConical, KeyRound, UserRoundCog, UsersRound, Network, ListChecks, Plug, Activity } from 'lucide-react'
 
 // The sidebar: every page has one place in it. Pure data, so nav.test.ts can
@@ -17,6 +18,27 @@ export type NavItem = {
 }
 
 export type NavGroup = { label: string; items: NavItem[] }
+
+/** Whether `pathname` is the item's page or one under it (`/users/new` is under Users). */
+export function navItemContains(item: NavItem, pathname: string): boolean {
+  return pathname === item.to || pathname.startsWith(item.to + '/')
+}
+
+/**
+ * Whether the server offers what the item's pages need. A server without the
+ * capability does not register the page's API at all, so the sidebar hides
+ * the item and its pages show a notice rather than calls that can only 404.
+ */
+export function navItemAvailable(item: NavItem, capabilities: AuthCapabilities | null): boolean {
+  return !item.capability || capabilities?.[item.capability] === true
+}
+
+/** The sidebar item whose pages `pathname` is in but the server does not offer, if any. */
+export function unavailableNavItem(projectId: string, pathname: string, capabilities: AuthCapabilities | null): NavItem | undefined {
+  return navGroups(projectId)
+    .flatMap(group => group.items)
+    .find(item => navItemContains(item, pathname) && !navItemAvailable(item, capabilities))
+}
 
 export function navGroups(projectId: string): NavGroup[] {
   const base = `/projects/${projectId}`

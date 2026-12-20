@@ -10,18 +10,20 @@ import { MutationErrors } from '@/shared/components/MutationErrors'
 import { hasMutationError } from '@/shared/mutationErrors'
 import { useConfirmAction } from '@/shared/hooks/useConfirmAction'
 import { actorDisplayName } from '../actors'
+import { useAuth } from '@/features/auth/context'
+import { useCan, useProjectRole } from '@/features/projects/access'
 
 function date(value?: string) {
   return value ? fmtDate(value) : '—'
 }
 
-export function ExecutionDetailPanel({ id, canAdmin, canCancel, actorNames }: {
+export function ExecutionDetailPanel({ id, actorNames }: {
   id: string
-  canAdmin: boolean
-  /** Whether this viewer may cancel `requestedBy`'s execution. */
-  canCancel: (requestedBy: string | undefined) => boolean
   actorNames: ReadonlyMap<string, string>
 }) {
+  const can = useCan()
+  const role = useProjectRole()
+  const { user } = useAuth()
   const approve = useApproveExecution()
   const deny = useDenyExecution()
   const cancel = useCancelExecution()
@@ -35,6 +37,9 @@ export function ExecutionDetailPanel({ id, canAdmin, canCancel, actorNames }: {
   const deniedBy = actorDisplayName(actorNames, execution.denied_by)
   const awaiting = execution.status === 'awaiting_approval'
   const active = ['queued', 'running'].includes(execution.status)
+  // The server lets an admin cancel any execution and anyone else only their own.
+  const canCancel = can('POST /notebook-executions/{id}/cancel')
+    && (role === 'admin' || (user !== null && execution.requested_by === user.id))
 
   return (
     <>
@@ -43,9 +48,9 @@ export function ExecutionDetailPanel({ id, canAdmin, canCancel, actorNames }: {
       title={execution.id}
       status={<StatusBadge status={execution.status} />}
       actions={<div className="flex items-center gap-1">
-        {awaiting && canAdmin && <Button size="sm" onClick={() => approve.mutate(execution)} disabled={approve.isPending}><Check />Approve</Button>}
-        {awaiting && canAdmin && <Button size="sm" variant="destructive" onClick={() => deny.mutate(execution)} disabled={deny.isPending}><X />Deny</Button>}
-        {active && canCancel(execution.requested_by) && <Button size="sm" variant="outline" onClick={() => cancelConfirmation.requestAction('cancel')}><Square />Cancel</Button>}
+        {awaiting && can('POST /notebook-executions/{id}/approve') && <Button size="sm" onClick={() => approve.mutate(execution)} disabled={approve.isPending}><Check />Approve</Button>}
+        {awaiting && can('POST /notebook-executions/{id}/deny') && <Button size="sm" variant="destructive" onClick={() => deny.mutate(execution)} disabled={deny.isPending}><X />Deny</Button>}
+        {active && canCancel && <Button size="sm" variant="outline" onClick={() => cancelConfirmation.requestAction('cancel')}><Square />Cancel</Button>}
         <PanelCloseButton />
       </div>}
     >

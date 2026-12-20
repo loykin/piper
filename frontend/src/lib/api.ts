@@ -7,10 +7,13 @@
 
 export class ApiError extends Error {
   readonly status: number
-  constructor(status: number, message: string) {
+  /** The request URL that answered `status` ('' when not from a request). */
+  readonly url: string
+  constructor(status: number, message: string, url = '') {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.url = url
   }
 }
 
@@ -54,7 +57,7 @@ async function fetchOk(url: string, init?: RequestInit, retried = false): Promis
     if (ok) return fetchOk(url, init, true)
   }
   if (!res.ok) {
-    throw new ApiError(res.status, await parseError(res))
+    throw new ApiError(res.status, await parseError(res), url)
   }
   return res
 }
@@ -76,7 +79,7 @@ export type Paged<T> = { items: T[]; total: number }
  */
 export class ContractError extends ApiError {
   constructor(url: string, detail: string) {
-    super(0, `Unexpected response from ${url}: ${detail}`)
+    super(0, `Unexpected response from ${url}: ${detail}`, url)
     this.name = 'ContractError'
   }
 }
@@ -123,7 +126,7 @@ async function requestCursorList<T>(url: string): Promise<{ items: T[]; nextCurs
 async function upload<T = unknown>(url: string, form: FormData): Promise<T> {
   const res = await fetch(url, { method: 'POST', body: form })
   if (!res.ok) {
-    throw new ApiError(res.status, await parseError(res))
+    throw new ApiError(res.status, await parseError(res), url)
   }
   return res.json() as Promise<T>
 }

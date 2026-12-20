@@ -16,6 +16,7 @@ import { RowActions } from '@/shared/components/RowActions'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import { MutationErrors } from '@/shared/components/MutationErrors'
 import { useProjectId } from '@/features/projects/context'
+import { useCan } from '@/features/projects/access'
 import type { Service } from '@/features/serving/api'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { useTextFilter } from '@/shared/hooks/useTextFilter'
@@ -28,6 +29,7 @@ const PAGE_SIZE = 20
 function ServicesTab() {
   const { open, close } = useSidePanel()
   const projectId = useProjectId()
+  const can = useCan()
   const [pageIndex, setPageIndex] = useState(0)
   const servicesQuery = useServicesPaged(PAGE_SIZE, pageIndex * PAGE_SIZE)
   const { data } = servicesQuery
@@ -49,11 +51,11 @@ function ServicesTab() {
       const actions = serviceActions(svc.status)
       return (
         <RowActions className="justify-start">
-          {actions.restart && (
+          {actions.restart && can('POST /services/{name}/restart') && (
             <IconButton icon={<RefreshCw />} label={actions.restartLabel}
               onClick={e => { e.stopPropagation(); restart.mutate(svc.name) }} />
           )}
-          {(actions.stop || actions.remove) && (
+          {(actions.stop || actions.remove) && can('DELETE /services/{name}') && (
             <IconButton icon={actions.stop ? <Square /> : <Trash2 />} label={actions.stop ? 'Stop' : 'Delete'}
               onClick={e => {
                 e.stopPropagation()
@@ -85,7 +87,7 @@ function ServicesTab() {
             />
           </div>
         }
-        toolbarRight={<CreateButton verb="Deploy" noun="Service" to={`/projects/${projectId}/serving/new`} />}
+        toolbarRight={can('POST /services') && <CreateButton verb="Deploy" noun="Service" to={`/projects/${projectId}/serving/new`} />}
         notice={(servicesQuery.isError || restart.isError) && (
           <>
             {servicesQuery.isError && (

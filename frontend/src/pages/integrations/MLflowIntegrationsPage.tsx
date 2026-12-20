@@ -5,7 +5,7 @@ import { DataBodyTemplate, PageTopBar } from '@loykin/designkit'
 import { DataGrid, DataGridPaginationBar, type DataGridColumnDef } from '@loykin/gridkit'
 import { FilterInput } from '@loykin/filter-input'
 import { SidePanelProvider, useSidePanel } from '@loykin/side-panel'
-import { useCanAdminProject } from '@/features/access/hooks'
+import { useCan } from '@/features/projects/access'
 import { MLflowIntegrationDetailPanel } from '@/features/mlflow/components/MLflowIntegrationDetailPanel'
 import { mlflowKeys, useMLflowIntegrations } from '@/features/mlflow/hooks'
 import type { MLflowIntegrationDetail } from '@/features/mlflow/types'
@@ -21,7 +21,7 @@ function MLflowIntegrationsPageInner() {
   const projectId = useProjectId()
   const { open } = useSidePanel()
   const queryClient = useQueryClient()
-  const canAdmin = useCanAdminProject()
+  const can = useCan()
   const [pageIndex, setPageIndex] = useState(0)
   const [search, setSearch] = useState('')
   const query = useMLflowIntegrations(PAGE_SIZE, pageIndex * PAGE_SIZE)
@@ -50,7 +50,7 @@ function MLflowIntegrationsPageInner() {
       <DataBodyTemplate.Body>
         <DataBodyTemplate.Resource
           toolbarLeft={<div className="w-56"><FilterInput config={{ key: 'mlflowSearch', type: 'text', placeholder: 'Search current page…', display: { size: 'sm', leadingIcon: <Search /> } }} value={search} onChange={value => setSearch(typeof value === 'string' ? value : '')} /></div>}
-          toolbarRight={canAdmin ? <CreateButton noun="MLflow Integration" to={`/projects/${projectId}/integrations/mlflow/new`} /> : undefined}
+          toolbarRight={can('POST /mlflow-integrations') ? <CreateButton noun="MLflow Integration" to={`/projects/${projectId}/integrations/mlflow/new`} /> : undefined}
           notice={query.isError ? <QueryErrorNotice message="Failed to load MLflow integrations" error={query.error} onRetry={() => void query.refetch()} /> : undefined}
         >
           <DataGrid
@@ -60,7 +60,7 @@ function MLflowIntegrationsPageInner() {
             emptyMessage={query.isError ? undefined : 'No MLflow integrations yet.'}
             tableWidthMode="fill-last"
             rowCursor
-            onRowClick={item => { queryClient.setQueryData(mlflowKeys.detail(projectId, item.id), item); open(<MLflowIntegrationDetailPanel id={item.id} canAdmin={canAdmin} />, { size: 560 }) }}
+            onRowClick={item => { queryClient.setQueryData(mlflowKeys.detail(projectId, item.id), item); open(<MLflowIntegrationDetailPanel id={item.id} />, { size: 560 }) }}
             pagination={{ pageSize: PAGE_SIZE, pageIndex, pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)), onPageChange: setPageIndex }}
             footer={table => <DataGridPaginationBar table={table} totalCount={total} />}
           />

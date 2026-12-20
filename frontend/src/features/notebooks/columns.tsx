@@ -8,6 +8,9 @@ import { notebookProxyURL } from './api'
 import type { NotebookServer, NotebookVolume, NotebookHistory } from './api'
 import { fmtDate } from '@/lib/format'
 import { historyColumns } from '@/shared/history'
+import type { ProjectOperation } from '@/lib/projectRoles.gen'
+
+type Can = (op: ProjectOperation) => boolean
 
 // ── Notebook server columns (state-dependent: busy) ────────────────────────
 
@@ -17,6 +20,7 @@ export function getNotebookColumns(
   onStart: (name: string) => void,
   onDelete: (name: string) => void,
   projectId: string,
+  can: Can,
 ): DataGridColumnDef<NotebookServer>[] {
   return [
     {
@@ -49,33 +53,36 @@ export function getNotebookColumns(
                 {isStarting ? 'Starting…' : 'Stopping…'}
               </span>
             )}
-            {status === 'running' && (
-              <>
-                <Tooltip>
-                  <TooltipTrigger>
-                    <a
-                      href={notebookProxyURL(projectId, name)}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={e => e.stopPropagation()}
-                      className="inline-flex size-7 items-center justify-center rounded-[min(var(--radius-md),12px)] text-primary hover:bg-muted"
-                    >
-                      <ExternalLink size={16} />
-                    </a>
-                  </TooltipTrigger>
-                  <TooltipContent>Open</TooltipContent>
-                </Tooltip>
-                <IconButton icon={<Square />} label="Stop" disabled={isBusy}
-                  onClick={e => { e.stopPropagation(); onStop(name) }} />
-              </>
+            {status === 'running' && can('ANY /notebooks/{name}/proxy/{path}') && (
+              <Tooltip>
+                <TooltipTrigger>
+                  <a
+                    href={notebookProxyURL(projectId, name)}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label="Open"
+                    onClick={e => e.stopPropagation()}
+                    className="inline-flex size-7 items-center justify-center rounded-[min(var(--radius-md),12px)] text-primary hover:bg-muted"
+                  >
+                    <ExternalLink size={16} />
+                  </a>
+                </TooltipTrigger>
+                <TooltipContent>Open</TooltipContent>
+              </Tooltip>
             )}
-            {(status === 'stopped' || status === 'failed') && (
+            {status === 'running' && can('POST /notebooks/{name}/stop') && (
+              <IconButton icon={<Square />} label="Stop" disabled={isBusy}
+                onClick={e => { e.stopPropagation(); onStop(name) }} />
+            )}
+            {(status === 'stopped' || status === 'failed') && can('POST /notebooks/{name}/start') && (
               <IconButton icon={<Play />} label="Start" disabled={isBusy}
                 onClick={e => { e.stopPropagation(); onStart(name) }} />
             )}
-            <IconButton icon={<Trash2 />} label="Delete" disabled={isBusy}
-              onClick={e => { e.stopPropagation(); onDelete(name) }}
-              className="text-muted-foreground hover:text-destructive" />
+            {can('DELETE /notebooks/{name}') && (
+              <IconButton icon={<Trash2 />} label="Delete" disabled={isBusy}
+                onClick={e => { e.stopPropagation(); onDelete(name) }}
+                className="text-muted-foreground hover:text-destructive" />
+            )}
           </RowActions>
         )
       },
@@ -112,6 +119,7 @@ export function getNotebookVolumeColumns(
   busy: string | null,
   onAttach: (volId: string) => void,
   onPurge: (vol: NotebookVolume) => void,
+  can: Can,
 ): DataGridColumnDef<NotebookVolume>[] {
   return [
     {
@@ -170,16 +178,18 @@ export function getNotebookVolumeColumns(
         const isBusy = busy === vol.id
         return (
           <RowActions>
-            {vol.status === 'released' && (
+            {vol.status === 'released' && can('POST /notebooks') && (
               <IconButton icon={<HardDriveDownload />} label="Attach" disabled={isBusy}
                 onClick={e => { e.stopPropagation(); onAttach(vol.id) }} />
             )}
-            <IconButton
-              icon={<Trash2 />}
-              label={vol.status === 'bound' ? 'Delete the notebook server first' : 'Purge'}
-              disabled={isBusy || vol.status === 'bound'}
-              onClick={e => { e.stopPropagation(); onPurge(vol) }}
-              className="text-destructive hover:bg-destructive/10 hover:text-destructive" />
+            {can('DELETE /notebook-volumes/{id}') && (
+              <IconButton
+                icon={<Trash2 />}
+                label={vol.status === 'bound' ? 'Delete the notebook server first' : 'Purge'}
+                disabled={isBusy || vol.status === 'bound'}
+                onClick={e => { e.stopPropagation(); onPurge(vol) }}
+                className="text-destructive hover:bg-destructive/10 hover:text-destructive" />
+            )}
           </RowActions>
         )
       },

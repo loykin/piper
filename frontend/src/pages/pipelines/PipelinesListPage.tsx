@@ -19,6 +19,7 @@ import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { useTextFilter } from '@/shared/hooks/useTextFilter'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { CreateButton } from '@/shared/components/CreateButton'
+import { useCan } from '@/features/projects/access'
 
 const PAGE_SIZE = 20
 
@@ -39,6 +40,7 @@ function GroupHeader({ row }: { row: Row<PipelineTemplate> }) {
 function PipelinesListPageInner() {
   const navigate = useNavigate()
   const projectId = useProjectId()
+  const can = useCan()
   const { open, close } = useSidePanel()
   const [searchParams, setSearchParams] = useSearchParams()
   const filterName = searchParams.get('name') ?? ''
@@ -150,7 +152,7 @@ function PipelinesListPageInner() {
               </div>
               </div>
             }
-            toolbarRight={<CreateButton noun="Template" to={`/projects/${projectId}/pipelines/editor`} />}
+            toolbarRight={can('POST /pipeline-templates') && <CreateButton noun="Template" to={`/projects/${projectId}/pipelines/editor`} />}
             notice={(initialLoadFailed || runMutation.isError) && (
               <>
                 {initialLoadFailed && (

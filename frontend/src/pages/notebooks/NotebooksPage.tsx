@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
 import { useNavigate, useSearchParams } from '@/lib/router'
 import { useProjectId } from '@/features/projects/context'
+import { useCan } from '@/features/projects/access'
 import { SidePanelProvider, useSidePanel } from '@loykin/side-panel'
 import { DataGrid, DataGridPaginationBar } from '@loykin/gridkit'
 import { DataBodyTemplate, PageTopBar } from '@loykin/designkit'
@@ -32,6 +33,7 @@ function ServersTab() {
   const navigate = useNavigate()
   const projectId = useProjectId()
   const { open, close } = useSidePanel()
+  const can = useCan()
   const [pageIndex, setPageIndex] = useState(0)
   const notebooksQuery = useNotebooksPaged(PAGE_SIZE, pageIndex * PAGE_SIZE)
   const total = notebooksQuery.data?.total ?? 0
@@ -58,8 +60,8 @@ function ServersTab() {
   const handleDelete = (name: string) => requestDelete(name)
 
   const columns = useMemo(
-    () => getNotebookColumns(busy, handleStop, handleStart, handleDelete, projectId),
-    [busy, handleDelete],
+    () => getNotebookColumns(busy, handleStop, handleStart, handleDelete, projectId, can),
+    [busy, handleDelete, can],
   )
 
   return (
@@ -79,7 +81,7 @@ function ServersTab() {
             />
           </div>
         }
-        toolbarRight={<CreateButton verb="Launch" noun="Notebook" to={`/projects/${projectId}/notebooks/new`} />}
+        toolbarRight={can('POST /notebooks') && <CreateButton verb="Launch" noun="Notebook" to={`/projects/${projectId}/notebooks/new`} />}
         notice={(notebooksQuery.isError || hasMutationError([stopMutation, startMutation])) && (
           <>
             {notebooksQuery.isError && (
@@ -99,7 +101,7 @@ function ServersTab() {
           emptyContent={!notebooksQuery.isError && (
             <div className="py-12 text-center">
               <p className="text-sm text-muted-foreground">No notebooks yet.</p>
-              {releasedVolumes.length > 0 && (
+              {releasedVolumes.length > 0 && can('POST /notebooks') && (
                 <p className="mt-1 text-xs text-muted-foreground/60">
                   {releasedVolumes.length} released volume{releasedVolumes.length > 1 ? 's' : ''} available — use Launch Notebook to attach one.
                 </p>
@@ -119,7 +121,7 @@ function ServersTab() {
           }}
           footer={(table) => (
             <div className="flex flex-col gap-2">
-              {releasedVolumes.length > 0 && (
+              {releasedVolumes.length > 0 && can('POST /notebooks') && (
                 <div className="text-xs text-muted-foreground">
                   <Button
                     type="button"

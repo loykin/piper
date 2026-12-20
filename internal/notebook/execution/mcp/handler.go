@@ -129,22 +129,16 @@ func peekInitialize(body []byte) (peekedInitialize, bool) {
 	return p, true
 }
 
-// serveMCP implements the Streamable HTTP POST endpoint: role floor,
+// serveMCP implements the Streamable HTTP POST endpoint:
 // MCP-Protocol-Version negotiation, session issuance/validation, then
 // JSON-RPC dispatch. The Origin/Host (DNS-rebinding) check is made by the
 // Home at its edge, against the request the client sent, before the
 // request is relayed here (docs/design/control-execution-split.md §7).
 func (h *Handler) serveMCP(c *gin.Context) {
-	pctx, ok := project.FromContext(c.Request.Context())
-	if !ok || pctx.Role < security.ProjectRoleViewer {
-		// Defensive: every real mount point already floors at viewer
-		// (the Home's project relay authorizes viewer before relaying to
-		// newMemberProjectRouter), but this handler
-		// doesn't rely on that alone — see design doc §9.1's RBAC table
-		// and the task's explicit "RBAC test" requirement.
-		security.RespondForbidden(c, "insufficient project role")
-		return
-	}
+	// The viewer floor is the route's, enforced where the request enters
+	// (TestProjectRoutesEnforceDeclaredRole); tools that run code check
+	// member themselves.
+	pctx, _ := project.FromContext(c.Request.Context())
 
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {

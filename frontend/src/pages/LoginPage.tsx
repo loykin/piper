@@ -18,7 +18,7 @@ type LoginValues = z.infer<typeof loginSchema>
 
 export default function LoginPage() {
   const navigate = useNavigate()
-  const { capabilities, loading: authLoading, setUser } = useAuth()
+  const { capabilities, loading: authLoading, user, setUser } = useAuth()
   const [submitError, setSubmitError] = useState('')
   // undefined while we haven't checked yet — avoids flashing the sign-in
   // form before we know whether this is a fresh install with zero users.
@@ -33,11 +33,15 @@ export default function LoginPage() {
     defaultValues: { username: '', password: '' },
   })
 
+  // Leave for the app once nobody needs to sign in: the server has no
+  // sign-in, or the user is signed in. Not from submit(): the identity is a
+  // query and reaches the app a render after setUser, so the app must not
+  // open before it does (it would send a signed-out caller back here).
   useEffect(() => {
-    if (!authLoading && capabilities && !capabilities.authentication) {
+    if (!authLoading && capabilities && (!capabilities.authentication || user)) {
       navigate('/', { replace: true })
     }
-  }, [authLoading, capabilities, navigate])
+  }, [authLoading, capabilities, user, navigate])
 
   useEffect(() => {
     if (authLoading || !capabilities?.authentication || capabilities.login_mode !== 'password') return
@@ -85,9 +89,7 @@ export default function LoginPage() {
         // Bootstrap only creates the account; sign in with the same
         // credentials to establish a session, same as any other login.
       }
-      const user = await login(values)
-      setUser(user)
-      navigate('/', { replace: true })
+      setUser(await login(values))
     } catch (err: unknown) {
       setSubmitError(err instanceof Error ? err.message : (needsBootstrap ? 'Setup failed' : 'Login failed'))
     }

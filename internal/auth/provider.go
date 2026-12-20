@@ -106,16 +106,17 @@ func (p *Provider) ListProjectRoles(ctx context.Context, identity *security.Iden
 	if identity == nil {
 		return nil, nil
 	}
-	if identity.SystemAdmin {
-		return nil, nil // caller should treat nil as "all projects visible"
-	}
 	memberships, err := p.members.ListByUser(ctx, identity.ID)
 	if err != nil {
 		return nil, err
 	}
 	roles := make(map[string]security.ProjectRole, len(memberships))
 	for _, m := range memberships {
-		roles[m.ProjectID] = roleStringToProjectRole(m.Role)
+		role, err := security.ParseProjectRole(m.Role)
+		if err != nil {
+			return nil, fmt.Errorf("project %q membership: %w", m.ProjectID, err)
+		}
+		roles[m.ProjectID] = role
 	}
 	return roles, nil
 }
@@ -131,7 +132,7 @@ func (p *Provider) ProjectRole(ctx context.Context, identity *security.Identity,
 	if err != nil || m == nil {
 		return 0, fmt.Errorf("no access to project %q", projectID)
 	}
-	return roleStringToProjectRole(m.Role), nil
+	return security.ParseProjectRole(m.Role)
 }
 
 func (p *Provider) AuthorizeSystem(_ context.Context, identity *security.Identity) error {
@@ -388,17 +389,6 @@ func userView(u *User) *security.User {
 		Username:    u.Username,
 		SystemAdmin: u.SystemAdmin,
 		Disabled:    u.Disabled,
-	}
-}
-
-func roleStringToProjectRole(role string) security.ProjectRole {
-	switch role {
-	case "admin":
-		return security.ProjectRoleAdmin
-	case "member":
-		return security.ProjectRoleMember
-	default:
-		return security.ProjectRoleViewer
 	}
 }
 

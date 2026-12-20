@@ -100,6 +100,11 @@ func (h *MemberHandler) add(c *gin.Context) {
 	if !httpx.BindJSON(c, &req) {
 		return
 	}
+	role, err := security.ParseProjectRole(req.Role)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 	userID := req.UserID
 	if userID == "" && req.Username != "" && h.lookup != nil {
 		user, err := h.lookup.FindUser(c.Request.Context(), req.Username)
@@ -117,7 +122,7 @@ func (h *MemberHandler) add(c *gin.Context) {
 	member := &security.ProjectMember{
 		ProjectID: projectContext.ID,
 		UserID:    userID,
-		Role:      req.Role,
+		Role:      role.String(),
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
@@ -135,11 +140,16 @@ func (h *MemberHandler) update(c *gin.Context) {
 	if !httpx.BindJSON(c, &req) {
 		return
 	}
+	role, err := security.ParseProjectRole(req.Role)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 	member, err := h.members.GetMember(c.Request.Context(), projectContext.ID, userID)
 	if httpx.LookupFailed(c, err, member != nil, "member not found") {
 		return
 	}
-	member.Role = req.Role
+	member.Role = role.String()
 	if err := h.members.UpdateMember(c.Request.Context(), member); err != nil {
 		httpx.InternalError(c, err)
 		return

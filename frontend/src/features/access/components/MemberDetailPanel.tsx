@@ -9,6 +9,7 @@ import {
   SelectValue,
 } from '@loykin/designkit'
 import { IconButton } from '@/components/ui/icon-button'
+import { useCan } from '@/features/projects/access'
 import { errorMessage } from '@/lib/format'
 import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPlaceholder'
 import { useMembers, useUpdateMember } from '../hooks'
@@ -25,6 +26,7 @@ export function MemberDetailPanel({ userId, onRemove }: Props) {
   const query = useMembers()
   const members = query.data
   const updateMember = useUpdateMember()
+  const can = useCan()
   const member = members?.find(m => m.user_id === userId)
   if (!member) return <PanelPlaceholder query={query} noun="member" />
 
@@ -34,12 +36,14 @@ export function MemberDetailPanel({ userId, onRemove }: Props) {
       title={member.username || 'Unknown user'}
       actions={
         <div className="flex items-center gap-1">
-          <IconButton
-            icon={<Trash2 />}
-            label={`Remove ${member.username || 'member'}`}
-            className="text-destructive hover:bg-destructive/10"
-            onClick={() => onRemove(member)}
-          />
+          {can('DELETE /members/{user_id}') && (
+            <IconButton
+              icon={<Trash2 />}
+              label={`Remove ${member.username || 'member'}`}
+              className="text-destructive hover:bg-destructive/10"
+              onClick={() => onRemove(member)}
+            />
+          )}
           <PanelCloseButton />
         </div>
       }
@@ -50,6 +54,7 @@ export function MemberDetailPanel({ userId, onRemove }: Props) {
           <Select
             items={PROJECT_ROLE_ITEMS}
             value={member.role}
+            disabled={!can('PATCH /members/{user_id}')}
             onValueChange={value => {
               if (value) {
                 updateMember.mutate({ userId: member.user_id, role: value as ProjectRole })

@@ -4,8 +4,9 @@ import { DataBodyTemplate, Select, SelectContent, SelectItem, SelectTrigger, Sel
 import { DataGrid, DataGridPaginationBar } from '@loykin/gridkit'
 import { FilterInput } from '@loykin/filter-input'
 import { SidePanelProvider, useSidePanel } from '@loykin/side-panel'
-import { useAuth } from '@/features/auth/context'
-import { useCanAdminProject, useMembers, useUsers } from '@/features/access/hooks'
+import { useAuth, useIsSystemAdmin } from '@/features/auth/context'
+import { useMembers, useUsers } from '@/features/access/hooks'
+import { useCan } from '@/features/projects/access'
 import { ExecutionDetailPanel } from '@/features/notebook-executions/components/ExecutionDetailPanel'
 import { useExecutionPolicy, useNotebookExecutions, useUpdateExecutionPolicy } from '@/features/notebook-executions/hooks'
 import type { ExecutionPolicy } from '@/features/notebook-executions/types'
@@ -27,17 +28,19 @@ function NotebookExecutionsPageInner() {
   const { open } = useSidePanel()
   const [searchParams] = useSearchParams()
   const notebookFilter = searchParams.get('notebook')?.trim() || undefined
-  const { user, capabilities } = useAuth()
-  const canAdmin = useCanAdminProject()
+  const { capabilities } = useAuth()
+  const isSystemAdmin = useIsSystemAdmin()
+  const canSetPolicy = useCan()('PUT /notebook-execution-policy')
   const members = useMembers()
-  const users = useUsers(user?.system_admin === true)
+  // The user directory exists only with authentication on; trusted mode is
+  // system admin without it.
+  const users = useUsers(isSystemAdmin && capabilities?.user_directory === true)
   const actorNames = useMemo(() => buildActorNames(members.data, users.data), [members.data, users.data])
   const [pageIndex, setPageIndex] = useState(0)
   const [search, setSearch] = useState('')
   const query = useNotebookExecutions(PAGE_SIZE, pageIndex * PAGE_SIZE, notebookFilter)
   const policy = useExecutionPolicy()
   const updatePolicy = useUpdateExecutionPolicy()
-  const trusted = capabilities?.authentication === false
   const rows = useMemo(() => {
     const values = query.data?.items ?? []
     const needle = search.trim().toLowerCase()
@@ -51,7 +54,7 @@ function NotebookExecutionsPageInner() {
     <DataBodyTemplate.Body>
       <DataBodyTemplate.Resource
         toolbarLeft={<div className="w-56"><FilterInput config={{ key: 'executionSearch', type: 'text', placeholder: 'Search current page…', display: { size: 'sm', leadingIcon: <Search /> } }} value={search} onChange={value => setSearch(typeof value === 'string' ? value : '')} /></div>}
-        toolbarRight={<div className="flex items-center gap-2"><span className="text-xs text-muted-foreground">Execution Policy</span><Select value={policy.data?.mcp_policy ?? 'approval_required'} onValueChange={value => updatePolicy.mutate(value as ExecutionPolicy)} disabled={!canAdmin || policy.isLoading || updatePolicy.isPending}><SelectTrigger className="w-48"><SelectValue>{value => POLICY_LABELS[value as ExecutionPolicy] ?? String(value)}</SelectValue></SelectTrigger><SelectContent><SelectItem value="disabled">Disabled</SelectItem><SelectItem value="approval_required">Approval Required</SelectItem><SelectItem value="allowed">Allowed</SelectItem></SelectContent></Select></div>}
+        toolbarRight={<div className="flex items-center gap-2"><span className="text-xs text-muted-foreground">Execution Policy</span><Select value={policy.data?.mcp_policy ?? 'approval_required'} onValueChange={value => updatePolicy.mutate(value as ExecutionPolicy)} disabled={!canSetPolicy || policy.isLoading || updatePolicy.isPending}><SelectTrigger className="w-48"><SelectValue>{value => POLICY_LABELS[value as ExecutionPolicy] ?? String(value)}</SelectValue></SelectTrigger><SelectContent><SelectItem value="disabled">Disabled</SelectItem><SelectItem value="approval_required">Approval Required</SelectItem><SelectItem value="allowed">Allowed</SelectItem></SelectContent></Select></div>}
         notice={(query.isError || updatePolicy.isError) && (
           <>
             {query.isError && <QueryErrorNotice message="Failed to load MCP executions" error={query.error} onRetry={() => void query.refetch()} />}
@@ -59,7 +62,7 @@ function NotebookExecutionsPageInner() {
           </>
         )}
       >
-        <DataGrid data={rows} columns={columns} emptyMessage={query.isError ? undefined : 'No MCP executions yet.'} tableWidthMode="fill-last" rowCursor onRowClick={execution => open(<ExecutionDetailPanel id={execution.id} canAdmin={canAdmin} canCancel={requestedBy => canAdmin || requestedBy === user?.id || trusted} actorNames={actorNames} />, { size: 580 })} pagination={{ pageSize: PAGE_SIZE, pageIndex, pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)), onPageChange: setPageIndex }} footer={table => <DataGridPaginationBar table={table} totalCount={total} />} />
+        <DataGrid data={rows} columns={columns} emptyMessage={query.isError ? undefined : 'No MCP executions yet.'} tableWidthMode="fill-last" rowCursor onRowClick={execution => open(<ExecutionDetailPanel id={execution.id} actorNames={actorNames} />, { size: 580 })} pagination={{ pageSize: PAGE_SIZE, pageIndex, pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)), onPageChange: setPageIndex }} footer={table => <DataGridPaginationBar table={table} totalCount={total} />} />
       </DataBodyTemplate.Resource>
     </DataBodyTemplate.Body>
   </DataBodyTemplate>

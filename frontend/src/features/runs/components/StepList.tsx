@@ -9,6 +9,7 @@ import { RowActions } from '@/shared/components/RowActions'
 import type { Step } from '../types'
 import { toneAction, toneText } from '@/shared/status'
 import { fmtDuration, fmtTime } from '@/lib/format'
+import { useCan } from '@/features/projects/access'
 
 function formatStepTime(value?: string): string {
   if (!value) return '—'
@@ -23,6 +24,7 @@ interface StepListProps {
 }
 
 export function StepList({ steps, selectedId, onSelect, onRetry }: StepListProps) {
+  const canRetry = useCan()('POST /runs/{id}/steps/{step}/retry')
   const columns: DataGridColumnDef<Step>[] = [
     {
       accessorKey: 'step_name',
@@ -66,7 +68,7 @@ export function StepList({ steps, selectedId, onSelect, onRetry }: StepListProps
         <span className={`block truncate text-xs ${toneText.danger}`}>{row.original.error ?? '—'}</span>
       ),
     },
-    ...(onRetry ? [{
+    ...(onRetry && canRetry ? [{
       id: 'actions',
       header: '',
       meta: { minWidth: 90, align: 'right' as const },

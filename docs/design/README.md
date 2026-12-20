@@ -89,8 +89,8 @@ Migrations, config changes, and what an existing data_dir sees.
 
 ## Existing design docs
 
-Except for federation, these predate the change-request rule and still
-carry full design text. Their status lines say where the code and playbooks
+Except for federation and role-aware-ui, these predate the change-request
+rule and still carry full design text. Their status lines say where the code and playbooks
 win; merge their lasting content into the tree when they are next reworked.
 
 | Doc | Status | Nodes |
@@ -102,3 +102,4 @@ win; merge their lasting content into the tree when they are next reworked.
 | [mlflow-tracking-adapter](mlflow-tracking-adapter.md) | Partially implemented | [integrations](../architecture/components.md#integrations) |
 | [project-isolation](project-isolation.md) | Accepted — implementation in progress | [storage](../architecture/components.md#storage), [pipelines](../architecture/components.md#pipelines), [serving](../architecture/components.md#serving), [notebooks](../architecture/components.md#notebooks), [viewers](../architecture/components.md#viewers), [retention-deletion](../architecture/components.md#retention-deletion), [federation](../architecture/components.md#federation), [contract-store](../architecture/components.md#contract-store), [contract-step](../architecture/components.md#contract-step), [contract-manifest](../architecture/components.md#contract-manifest), [contract-member-rpc](../architecture/components.md#contract-member-rpc) |
 | [pipeline-execution-templates](pipeline-execution-templates.md) | Implemented | [pipelines-agent](../architecture/components.md#pipelines-agent), [contract-step](../architecture/components.md#contract-step) |
+| [role-aware-ui](role-aware-ui.md) | Implemented | [projects-auth](../architecture/components.md#projects-auth), [viewers](../architecture/components.md#viewers), [ui](../architecture/components.md#ui), [contract-rest](../architecture/components.md#contract-rest) |

@@ -11,10 +11,12 @@ import { useConfirmAction } from '@/shared/hooks/useConfirmAction'
 import { toneAction } from '@/shared/status'
 import { fmtDate } from '@/lib/format'
 import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPlaceholder'
+import { useCan } from '@/features/projects/access'
 
 export function RunDetailPanel({ id }: { id: string }) {
   const { close, open } = useSidePanel()
   const projectId = useProjectId()
+  const can = useCan()
 
   const query = useRun(id)
   const run = query.data ?? null
@@ -45,14 +47,18 @@ export function RunDetailPanel({ id }: { id: string }) {
       status={<StatusBadge status={run.status} />}
       actions={
         <div className="flex items-center gap-1">
-          <IconButton icon={<XCircle />} label="Cancel"
-            disabled={run.status !== 'running' && run.status !== 'scheduled'}
-            onClick={() => confirmation.requestAction('cancel')}
-            className={toneAction.attention} />
-          <IconButton icon={<RotateCcw />} label="Rerun"
-            disabled={run.status === 'running' || run.status === 'scheduled'}
-            onClick={rerun}
-            className={toneAction.accent} />
+          {can('POST /runs/{id}/cancel') && (
+            <IconButton icon={<XCircle />} label="Cancel"
+              disabled={run.status !== 'running' && run.status !== 'scheduled'}
+              onClick={() => confirmation.requestAction('cancel')}
+              className={toneAction.attention} />
+          )}
+          {can('POST /runs/{id}/rerun') && (
+            <IconButton icon={<RotateCcw />} label="Rerun"
+              disabled={run.status === 'running' || run.status === 'scheduled'}
+              onClick={rerun}
+              className={toneAction.accent} />
+          )}
           <PanelCloseButton />
         </div>
       }

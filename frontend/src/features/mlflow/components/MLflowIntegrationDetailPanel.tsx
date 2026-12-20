@@ -5,6 +5,7 @@ import { ExternalLink, FlaskConical, Pencil, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import StatusBadge from '@/shared/components/StatusBadge'
+import { useCan } from '@/features/projects/access'
 import { useProjectId } from '@/features/projects/context'
 import { useDeleteMLflowIntegration, useMLflowIntegration, useTestMLflowIntegration } from '../hooks'
 import { toneText, warningNotice } from '@/shared/status'
@@ -12,10 +13,11 @@ import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPlaceholder'
 
-export function MLflowIntegrationDetailPanel({ id, canAdmin }: { id: string; canAdmin: boolean }) {
+export function MLflowIntegrationDetailPanel({ id }: { id: string }) {
   const { close } = useSidePanel()
   const navigate = useNavigate()
   const projectId = useProjectId()
+  const can = useCan()
   const query = useMLflowIntegration(id)
   const test = useTestMLflowIntegration()
   const remove = useDeleteMLflowIntegration()
@@ -32,14 +34,14 @@ export function MLflowIntegrationDetailPanel({ id, canAdmin }: { id: string; can
         status={<StatusBadge status={item.health} />}
         actions={
           <div className="flex items-center gap-1">
-            {canAdmin && (
+            {can('PUT /mlflow-integrations/{id}') && (
               <IconButton
                 icon={<Pencil />}
                 label="Edit"
                 onClick={() => void navigate(`/projects/${projectId}/integrations/mlflow/${id}/edit`)}
               />
             )}
-            {canAdmin && (
+            {can('DELETE /mlflow-integrations/{id}') && (
               <IconButton
                 icon={<Trash2 />}
                 label="Delete"
@@ -78,7 +80,7 @@ export function MLflowIntegrationDetailPanel({ id, canAdmin }: { id: string; can
               {item.oldest_pending_age_seconds ? `${Math.round(item.oldest_pending_age_seconds)}s` : '—'}
             </PanelTemplate.Row>
           </dl>
-          {canAdmin && (
+          {can('POST /mlflow-integrations/{id}/test') && (
             <Button className="mt-3" size="sm" variant="outline" disabled={test.isPending} onClick={() => test.mutate(id)}>
               <FlaskConical />
               {test.isPending ? 'Testing…' : 'Test Connection'}

@@ -53,7 +53,7 @@ func (p *App) registerAuthRoutes(r *gin.Engine, userAPI *gin.RouterGroup, federa
 	if directory := p.cfg.Auth.UserDirectory; directory != nil {
 		memberships, _ := p.cfg.Auth.ProjectMemberManager.(security.UserMembershipDirectory)
 		userHandler := authpkg.NewUserHandler(directory, p.cfg.Auth.UserManager, memberships)
-		userHandler.RegisterRoutes(userAPI.Group("/system", p.requireSystemAdmin()))
+		userHandler.RegisterRoutes(userAPI.Group("/system", security.RequireSystemAdmin(p.cfg.Auth.Authorizer)))
 		userHandler.RegisterBootstrapRoutes(r.Group("/api"))
 	}
 	if members := p.cfg.Auth.ProjectMemberManager; members != nil {

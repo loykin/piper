@@ -40,7 +40,7 @@ describe('nav', () => {
 
   it('links every item to a registered route', () => {
     const project = routePaths('projectRoute')
-    const app = routePaths('appLayoutRoute')
+    const app = new Set([...routePaths('appLayoutRoute'), ...routePaths('systemRoute')])
     expect(project.size).toBeGreaterThan(0)
     for (const item of items) {
       const prefix = `/projects/${PROJECT}/`

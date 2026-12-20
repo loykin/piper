@@ -297,3 +297,34 @@ shape); don't add pagination to only one store backend.
   global and project access are visibly connected.
 - The Project Members page manages memberships for the current project.
   Add members by exact username; never require users to copy an opaque user ID.
+
+## Role-aware actions
+
+The server enforces every role; the UI only stops offering what it would
+refuse. Never restate a role by hand.
+
+- Ask `const can = useCan()` (`features/projects/access.ts`) with the
+  operation the control performs: `can('POST /schedules')`,
+  `can('ANY /notebooks/{name}/proxy/{path}')`. The key is the method and
+  path below the project in `src/lib/projectRoles.gen.ts`, generated from
+  openapi.yaml; a removed or misspelled operation fails `tsc`. Pass `can`
+  into column factories rather than a boolean per action.
+- Hide an action the role does not allow (New, Run, Deploy, Stop, Delete,
+  Edit, Rotate, Add, …): don't render it. Render a control that also shows a
+  value (a member's role, the execution policy) disabled instead, so the
+  value stays readable.
+- Ownership rules stay as the server keeps them:
+  `can(op) && (role === 'admin' || own)` for an execution cancel.
+- A create/edit route declares `staticData: { requires: '<operation>' }`
+  in `App.tsx`; `ProjectLayout` shows "Role Required" instead of the form
+  (see [routing](routing.md#routing)).
+- The role is cached; a refused call refetches it
+  ([data-and-api](data-and-api.md#stale-access)), so a page needs no check
+  of its own for a role that changed while it was open.
+- System pages sit under `SystemLayout` (see [routing](routing.md#routing));
+  system actions (users, project create/delete, Members of
+  the Home) check `useIsSystemAdmin()` from `features/auth/context.tsx`,
+  the only reader of `system_admin` and `capabilities.authentication`
+  outside the Users screens that display the flag.
+- `test/role-gates.test.ts` checks these by reading the source;
+  `e2e-auth/project-viewer.spec.ts` checks the behavior.

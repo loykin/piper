@@ -8,6 +8,7 @@ import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPla
 import { usePipeline } from '../hooks'
 import type { PipelineTemplate } from '../types'
 import { fmtDate } from '@/lib/format'
+import { useCan } from '@/features/projects/access'
 
 interface Props {
   id: string
@@ -19,6 +20,7 @@ interface Props {
 
 export function PipelineDetailPanel({ id, onRun, onDeploy, onNewVersion, onDelete }: Props) {
   const { close } = useSidePanel()
+  const can = useCan()
   const query = usePipeline(id)
   const t = query.data
   if (!t) return <PanelPlaceholder query={query} noun="pipeline template" />
@@ -29,14 +31,22 @@ export function PipelineDetailPanel({ id, onRun, onDeploy, onNewVersion, onDelet
       title={t.name}
       actions={
         <div className="flex items-center gap-1">
-          <IconButton icon={<Play />} label="Run" onClick={() => { onRun(t); void close() }} />
-          <IconButton icon={<CalendarClock />} label="Deploy to Schedule" onClick={() => { onDeploy(t); void close() }} />
-          <IconButton icon={<CopyPlus />} label={`New version from v${t.version}`} onClick={() => { onNewVersion(t); void close() }} />
-          <IconButton
-            icon={<Trash2 />} label="Delete"
-            onClick={() => onDelete(t)}
-            className="text-destructive hover:bg-destructive/10"
-          />
+          {can('POST /pipeline-templates/{id}/run') && (
+            <IconButton icon={<Play />} label="Run" onClick={() => { onRun(t); void close() }} />
+          )}
+          {can('POST /pipeline-templates/{id}/deploy') && (
+            <IconButton icon={<CalendarClock />} label="Deploy to Schedule" onClick={() => { onDeploy(t); void close() }} />
+          )}
+          {can('POST /pipeline-templates') && (
+            <IconButton icon={<CopyPlus />} label={`New version from v${t.version}`} onClick={() => { onNewVersion(t); void close() }} />
+          )}
+          {can('DELETE /pipeline-templates/{id}') && (
+            <IconButton
+              icon={<Trash2 />} label="Delete"
+              onClick={() => onDelete(t)}
+              className="text-destructive hover:bg-destructive/10"
+            />
+          )}
           <PanelCloseButton />
         </div>
       }

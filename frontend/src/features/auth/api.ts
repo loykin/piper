@@ -56,8 +56,9 @@ export async function refresh(): Promise<AuthUser | null> {
   return data.user
 }
 
+/** The signed-in user; null when nobody is (401). Any other failure throws. */
 export async function me(): Promise<AuthUser | null> {
   const res = await fetch('/api/auth/me', { credentials: 'include' })
-  if (!res.ok) return null
-  return res.json() as Promise<AuthUser>
+  if (res.status === 401) return null
+  return handleResponse<AuthUser>(res)
 }

@@ -26,25 +26,9 @@ func NewHandler(repo Repository, homeID string, authorizer security.Authorizer, 
 }
 
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
-	admin := rg.Group("/federation", h.requireSystemAdmin())
+	admin := rg.Group("/federation", security.RequireSystemAdmin(h.authorizer))
 	admin.GET("/members", h.listMembers)
 	admin.GET("/audit-events", h.listAuditEvents)
-}
-
-func (h *Handler) requireSystemAdmin() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if h.authorizer == nil {
-			c.Next()
-			return
-		}
-		identity, _ := security.IdentityFromContext(c.Request.Context())
-		if err := h.authorizer.AuthorizeSystem(c.Request.Context(), identity); err != nil {
-			c.JSON(http.StatusForbidden, gin.H{"error": "system admin required"})
-			c.Abort()
-			return
-		}
-		c.Next()
-	}
 }
 
 // listMembers answers the directory with each Member's connection state,

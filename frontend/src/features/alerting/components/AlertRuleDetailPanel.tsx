@@ -2,6 +2,7 @@ import { PanelTemplate } from '@loykin/designkit'
 import { Power, Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { IconButton } from '@/components/ui/icon-button'
+import { useCan } from '@/features/projects/access'
 import { fmtDate } from '@/lib/format'
 import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPlaceholder'
 import { useAlertRule } from '../hooks'
@@ -13,6 +14,7 @@ export function AlertRuleDetailPanel({ id, onToggle, onDelete }: {
   onDelete: (rule: AlertRule) => void
 }) {
   const query = useAlertRule(id)
+  const can = useCan()
   const rule = query.data
   if (!rule) return <PanelPlaceholder query={query} noun="alert rule" />
 
@@ -23,8 +25,12 @@ export function AlertRuleDetailPanel({ id, onToggle, onDelete }: {
       status={<Badge variant={rule.enabled ? 'default' : 'secondary'}>{rule.enabled ? 'Enabled' : 'Disabled'}</Badge>}
       actions={
         <div className="flex items-center gap-1">
-          <IconButton icon={<Power />} label={rule.enabled ? 'Disable' : 'Enable'} onClick={() => onToggle(rule)} />
-          <IconButton icon={<Trash2 />} label="Delete" className="text-destructive hover:bg-destructive/10" onClick={() => onDelete(rule)} />
+          {can('PATCH /alert-rules/{id}') && (
+            <IconButton icon={<Power />} label={rule.enabled ? 'Disable' : 'Enable'} onClick={() => onToggle(rule)} />
+          )}
+          {can('DELETE /alert-rules/{id}') && (
+            <IconButton icon={<Trash2 />} label="Delete" className="text-destructive hover:bg-destructive/10" onClick={() => onDelete(rule)} />
+          )}
           <PanelCloseButton />
         </div>
       }

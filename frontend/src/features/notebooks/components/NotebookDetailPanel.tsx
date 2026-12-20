@@ -5,6 +5,8 @@ import { IconButton } from '@/components/ui/icon-button'
 import StatusBadge from '@/shared/components/StatusBadge'
 import { YamlMirror } from '@/components/ui/yaml-mirror'
 import { useNotebook, useStopNotebook, useStartNotebook } from '@/features/notebooks/hooks'
+import { notebookProxyURL } from '@/features/notebooks/api'
+import { useCan } from '@/features/projects/access'
 import { Link } from '@/lib/router'
 import { fmtDate } from '@/lib/format'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
@@ -15,6 +17,7 @@ import { hasMutationError } from '@/shared/mutationErrors'
 
 export function NotebookDetailPanel({ name, projectId }: { name: string; projectId: string }) {
   const { close } = useSidePanel()
+  const can = useCan()
   const query = useNotebook(name)
   const notebook = query.data
   const stopMutation = useStopNotebook()
@@ -25,10 +28,7 @@ export function NotebookDetailPanel({ name, projectId }: { name: string; project
 
   const busy = stopping || starting
 
-
   if (!notebook) return <PanelPlaceholder query={query} noun="notebook" />
-
-  const proxyURL = `/api/projects/${encodeURIComponent(projectId)}/notebooks/${encodeURIComponent(notebook.name)}/proxy/`
 
   return (
     <>
@@ -38,24 +38,26 @@ export function NotebookDetailPanel({ name, projectId }: { name: string; project
       status={<StatusBadge status={notebook.status} />}
       actions={
         <div className="flex items-center gap-1">
-          {notebook.status === 'running' && (
-            <a href={proxyURL} target="_blank" rel="noreferrer"
+          {notebook.status === 'running' && can('ANY /notebooks/{name}/proxy/{path}') && (
+            <a href={notebookProxyURL(projectId, notebook.name)} target="_blank" rel="noreferrer" aria-label="Open"
               className="inline-flex h-7 w-7 items-center justify-center rounded-[min(var(--radius-md),12px)] text-primary hover:bg-muted">
               <ExternalLink size={14} />
             </a>
           )}
-          {notebook.status === 'running' && (
+          {notebook.status === 'running' && can('POST /notebooks/{name}/stop') && (
             <IconButton icon={<Square />} label="Stop" disabled={busy}
               onClick={() => stopMutation.mutate(name)}
               className="text-destructive hover:bg-destructive/10" />
           )}
-          {(notebook.status === 'stopped' || notebook.status === 'failed') && (
+          {(notebook.status === 'stopped' || notebook.status === 'failed') && can('POST /notebooks/{name}/start') && (
             <IconButton icon={<RefreshCw />} label="Start" disabled={busy}
               onClick={() => startMutation.mutate(name)} />
           )}
-          <IconButton icon={<Trash2 />} label="Delete" disabled={busy}
-            onClick={() => deleteTarget.requestDelete(name)}
-            className="text-muted-foreground hover:text-destructive" />
+          {can('DELETE /notebooks/{name}') && (
+            <IconButton icon={<Trash2 />} label="Delete" disabled={busy}
+              onClick={() => deleteTarget.requestDelete(name)}
+              className="text-muted-foreground hover:text-destructive" />
+          )}
           <PanelCloseButton />
         </div>
       }

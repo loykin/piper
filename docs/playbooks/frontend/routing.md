@@ -30,8 +30,26 @@
 /login                    — auth
 ```
 
-Project routes are children of `projectRoute` in `App.tsx`. System routes are
-children of `appLayoutRoute` and must not require a project ID.
+Project routes are children of `projectRoute` in `App.tsx`. System routes
+(`projects/new`, `users`, `users/new`, `federation/members`, `backends`) are
+children of `systemRoute` and must not require a project ID. Its component,
+`SystemLayout`, renders "System Admin Required" unless `useIsSystemAdmin()`.
+
+`projectRoute`'s component is `ProjectLayout`: a project not in the caller's
+project list renders "No Access to This Project", and a route whose
+`staticData.requires` (a `ProjectOperation`) the caller's role does not
+allow renders "Role Required". Every create/edit project route (path ending
+`new`, `edit`, `rotate`, `deploy`, `editor`) declares `requires`
+(`test/role-gates.test.ts`); see
+[resource-pages](resource-pages.md#role-aware-actions). If the project list
+fails to load, `ProjectLayout` and the root redirect show the load error with Retry, never
+the no-access notice.
+
+A page under a sidebar item whose `capability` the server lacks (`nav.ts`
+`unavailableNavItem`, the sidebar's own rule) renders "Not Available on This
+Server" when opened by URL, so it never calls an API the server did not
+register. Give a new page that needs a capability that capability on its
+sidebar item; never a check of its own.
 
 ## Sidebar
 

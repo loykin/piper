@@ -7,10 +7,30 @@ info:
     Collection POST operations return `201 Created`, successful mutations with no
     response body return `204 No Content`, JSON field names use snake_case, and
     errors use the shape `{"error":"message"}`.
+
+    Every operation under `/api/projects/{project_id}/` declares `x-piper-role`
+    (`viewer`, `member` or `admin`): the minimum project role the server
+    enforces for it. A caller below it gets `403`
+    (`TestProjectRoutesEnforceDeclaredRole`). The project browser routes this
+    spec does not document as operations (the proxies and MCP) declare theirs
+    in `x-piper-browser-routes`.
 servers:
   - url: http://localhost:8080
 security:
   - bearerAuth: []
+# The minimum project role of each project route that is not an operation
+# below: browser routes reached outside /api (every method at the path shares
+# one guard) and the MCP endpoint. Same contract as x-piper-role; the UI's
+# generated role table includes them as "ANY <path below the project>".
+x-piper-browser-routes:
+  - path: /projects/{project_id}/notebooks/{name}/proxy/{path}
+    role: member
+  - path: /projects/{project_id}/viewers/{id}/proxy/{path}
+    role: viewer
+  - path: /projects/{project_id}/services/predict/{path}
+    role: viewer
+  - path: /api/projects/{project_id}/mcp
+    role: viewer
 paths:
   /health:
     get:
@@ -20,6 +40,7 @@ paths:
           description: Server health.
   /api/projects/{project_id}/events:
     get:
+      x-piper-role: viewer
       parameters:
         - $ref: "#/components/parameters/ProjectID"
       responses:
@@ -31,6 +52,7 @@ paths:
                 type: string
   /api/projects/{project_id}/credentials:
     get:
+      x-piper-role: viewer
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
@@ -46,6 +68,7 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/Credential" }
     post:
+      x-piper-role: member
       parameters:
         - $ref: "#/components/parameters/ProjectID"
       requestBody:
@@ -63,6 +86,7 @@ paths:
           description: Credential already exists.
   /api/projects/{project_id}/credentials/{name}:
     get:
+      x-piper-role: viewer
       parameters:
         - $ref: "#/components/parameters/ProjectID"
         - $ref: "#/components/parameters/CredentialName"
@@ -75,6 +99,7 @@ paths:
         "404":
           description: Credential not found.
     patch:
+      x-piper-role: member
       parameters:
         - $ref: "#/components/parameters/ProjectID"
         - $ref: "#/components/parameters/CredentialName"
@@ -92,6 +117,7 @@ paths:
         "404":
           description: Credential not found.
     delete:
+      x-piper-role: member
       parameters:
         - $ref: "#/components/parameters/ProjectID"
         - $ref: "#/components/parameters/CredentialName"
@@ -102,6 +128,7 @@ paths:
           description: Credential not found.
   /api/projects/{project_id}/credentials/{name}/rotate:
     post:
+      x-piper-role: member
       parameters:
         - $ref: "#/components/parameters/ProjectID"
         - $ref: "#/components/parameters/CredentialName"
@@ -119,6 +146,7 @@ paths:
           description: Credential is disabled.
   /api/projects/{project_id}/credentials/{name}/test:
     post:
+      x-piper-role: member
       parameters:
         - $ref: "#/components/parameters/ProjectID"
         - $ref: "#/components/parameters/CredentialName"
@@ -137,6 +165,7 @@ paths:
           description: Credential test failed.
   /api/projects/{project_id}/mlflow-integrations:
     get:
+      x-piper-role: viewer
       summary: List MLflow tracking integrations (docs/design/mlflow-tracking-adapter.md section 11.1).
       parameters:
         - $ref: "#/components/parameters/Limit"
@@ -159,6 +188,7 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/MlflowIntegrationDetail" }
     post:
+      x-piper-role: admin
       summary: Create an MLflow tracking integration. Requires project admin.
       parameters:
         - $ref: "#/components/parameters/ProjectID"
@@ -178,6 +208,7 @@ paths:
         "409": { description: An integration with this name already exists. }
   /api/projects/{project_id}/mlflow-integrations/{id}:
     get:
+      x-piper-role: viewer
       summary: Get an MLflow integration with its health/backlog snapshot.
       parameters:
         - $ref: "#/components/parameters/ProjectID"
@@ -190,6 +221,7 @@ paths:
               schema: { $ref: "#/components/schemas/MlflowIntegrationDetail" }
         "404": { description: Integration not found. }
     put:
+      x-piper-role: admin
       summary: Replace an MLflow integration's configuration. Requires project admin.
       parameters:
         - $ref: "#/components/parameters/ProjectID"
@@ -210,6 +242,7 @@ paths:
         "404": { description: Integration not found. }
         "409": { description: Another integration already uses this name. }
     delete:
+      x-piper-role: admin
       summary: |
         Delete (soft-delete) an MLflow integration. Requires project admin.
         Stops the dispatcher for this integration, preserves pending outbox
@@ -225,6 +258,7 @@ paths:
         "404": { description: Integration not found. }
   /api/projects/{project_id}/mlflow-integrations/{id}/test:
     post:
+      x-piper-role: admin
       summary: |
         Test connectivity to the integration's TrackingURI. Performs a single
         bounded experiment lookup — never creates an experiment or run.
@@ -242,6 +276,7 @@ paths:
         "404": { description: Integration not found. }
   /api/projects/{project_id}/runs/{id}/mlflow-links:
     get:
+      x-piper-role: viewer
       summary: MLflow sync status and UI link(s) for a pipeline run (docs/design/mlflow-tracking-adapter.md section 11.2).
       parameters:
         - $ref: "#/components/parameters/ProjectID"
@@ -260,6 +295,7 @@ paths:
                 items: { $ref: "#/components/schemas/MlflowRunLink" }
   /api/projects/{project_id}/alert-rules:
     get:
+      x-piper-role: viewer
       parameters:
         - $ref: "#/components/parameters/ProjectID"
         - $ref: "#/components/parameters/Limit"
@@ -273,6 +309,7 @@ paths:
             application/json:
               schema: { type: array, items: { $ref: "#/components/schemas/AlertRule" } }
     post:
+      x-piper-role: member
       parameters:
         - $ref: "#/components/parameters/ProjectID"
       requestBody:
@@ -290,6 +327,7 @@ paths:
         "409": { description: Rule name already exists. }
   /api/projects/{project_id}/alert-rules/{id}:
     get:
+      x-piper-role: viewer
       parameters:
         - $ref: "#/components/parameters/ProjectID"
         - $ref: "#/components/parameters/AlertRuleID"
@@ -301,6 +339,7 @@ paths:
               schema: { $ref: "#/components/schemas/AlertRule" }
         "404": { description: Alert rule not found. }
     patch:
+      x-piper-role: member
       parameters:
         - $ref: "#/components/parameters/ProjectID"
         - $ref: "#/components/parameters/AlertRuleID"
@@ -319,6 +358,7 @@ paths:
         "404": { description: Alert rule not found. }
         "409": { description: Rule name already exists. }
     delete:
+      x-piper-role: member
       parameters:
         - $ref: "#/components/parameters/ProjectID"
         - $ref: "#/components/parameters/AlertRuleID"
@@ -329,6 +369,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
@@ -349,6 +390,7 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/RunWithSteps" }
     post:
+      x-piper-role: member
       requestBody:
         required: true
         content:
@@ -365,6 +407,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       parameters:
         - $ref: "#/components/parameters/RunID"
       responses:
@@ -377,6 +420,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     post:
+      x-piper-role: member
       parameters:
         - $ref: "#/components/parameters/RunID"
       responses:
@@ -389,6 +433,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     post:
+      x-piper-role: member
       parameters:
         - $ref: "#/components/parameters/RunID"
       requestBody:
@@ -407,6 +452,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     post:
+      x-piper-role: member
       parameters:
         - $ref: "#/components/parameters/RunID"
         - name: step
@@ -423,6 +469,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       parameters:
         - $ref: "#/components/parameters/RunID"
       responses:
@@ -437,6 +484,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       parameters:
         - $ref: "#/components/parameters/RunID"
         - name: step
@@ -476,6 +524,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       parameters:
         - $ref: "#/components/parameters/RunID"
         - name: step
@@ -504,6 +553,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       responses:
         "200":
           description: >-
@@ -517,6 +567,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       parameters:
         - $ref: "#/components/parameters/RunID"
         - name: step
@@ -556,6 +607,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
@@ -570,6 +622,7 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/Schedule" }
     post:
+      x-piper-role: member
       requestBody:
         required: true
         content:
@@ -586,6 +639,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       parameters:
         - $ref: "#/components/parameters/ScheduleID"
       responses:
@@ -595,6 +649,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Schedule" }
     patch:
+      x-piper-role: member
       parameters:
         - $ref: "#/components/parameters/ScheduleID"
       requestBody:
@@ -609,6 +664,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Schedule" }
     delete:
+      x-piper-role: member
       parameters:
         - $ref: "#/components/parameters/ScheduleID"
       responses:
@@ -618,6 +674,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     post:
+      x-piper-role: member
       parameters:
         - $ref: "#/components/parameters/ScheduleID"
       requestBody:
@@ -635,6 +692,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
@@ -649,6 +707,7 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/PipelineTemplate" }
     post:
+      x-piper-role: member
       requestBody:
         required: true
         content:
@@ -668,6 +727,7 @@ paths:
         required: true
         schema: { type: string }
     get:
+      x-piper-role: viewer
       responses:
         "200":
           description: Pipeline template version.
@@ -675,6 +735,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/PipelineTemplate" }
     delete:
+      x-piper-role: member
       responses:
         "204": { description: Pipeline template version deleted. }
         "409": { description: "A schedule references the version; the error names it." }
@@ -682,6 +743,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
@@ -696,6 +758,7 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/NotebookServer" }
     post:
+      x-piper-role: member
       requestBody:
         required: true
         content:
@@ -715,6 +778,7 @@ paths:
         required: true
         schema: { type: string }
     get:
+      x-piper-role: viewer
       responses:
         "200":
           description: Notebook server.
@@ -722,6 +786,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/NotebookServer" }
     delete:
+      x-piper-role: member
       responses:
         "204": { description: Notebook server deleted and volume released. }
   /api/projects/{project_id}/notebooks/{name}/start:
@@ -732,6 +797,7 @@ paths:
         required: true
         schema: { type: string }
     post:
+      x-piper-role: member
       responses:
         "204": { description: Notebook start requested. }
   /api/projects/{project_id}/notebooks/{name}/stop:
@@ -742,6 +808,7 @@ paths:
         required: true
         schema: { type: string }
     post:
+      x-piper-role: member
       responses:
         "204": { description: Notebook stop requested. }
   /api/projects/{project_id}/notebooks/{name}/contents:
@@ -756,6 +823,7 @@ paths:
         required: false
         schema: { type: string }
     get:
+      x-piper-role: viewer
       responses:
         "200":
           description: Directory listing (or a single file's metadata) under the notebook's workspace.
@@ -776,6 +844,7 @@ paths:
         required: true
         schema: { type: string, description: "Must end in .ipynb." }
     get:
+      x-piper-role: viewer
       responses:
         "200":
           description: Notebook document and its content hash.
@@ -783,6 +852,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/NotebookDocument" }
     put:
+      x-piper-role: member
       requestBody:
         required: true
         content:
@@ -798,6 +868,7 @@ paths:
         required: true
         schema: { type: string }
     get:
+      x-piper-role: member
       responses:
         "200":
           description: Kernel sessions (own sessions for member; all sessions for admin).
@@ -807,6 +878,7 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/KernelSession" }
     post:
+      x-piper-role: member
       requestBody:
         required: true
         content:
@@ -830,6 +902,7 @@ paths:
         required: true
         schema: { type: string }
     get:
+      x-piper-role: member
       responses:
         "200":
           description: Kernel session.
@@ -837,6 +910,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/KernelSession" }
     delete:
+      x-piper-role: member
       responses:
         "204": { description: Kernel session closed. }
   /api/projects/{project_id}/notebooks/{name}/kernel-sessions/{id}/interrupt:
@@ -851,6 +925,7 @@ paths:
         required: true
         schema: { type: string }
     post:
+      x-piper-role: member
       responses:
         "204": { description: Interrupt sent to the kernel. }
   /api/projects/{project_id}/notebooks/{name}/kernel-sessions/{id}/restart:
@@ -865,12 +940,14 @@ paths:
         required: true
         schema: { type: string }
     post:
+      x-piper-role: member
       responses:
         "204": { description: Kernel restarted in place. }
   /api/projects/{project_id}/notebook-executions:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
@@ -905,6 +982,7 @@ paths:
         required: true
         schema: { type: string }
     get:
+      x-piper-role: viewer
       responses:
         "200":
           description: Execution status, progress, and result location.
@@ -919,6 +997,7 @@ paths:
         required: true
         schema: { type: string }
     post:
+      x-piper-role: member
       responses:
         "204": { description: Cancellation requested (own execution, or any execution for admin). }
   /api/projects/{project_id}/notebook-executions/{id}/approve:
@@ -929,6 +1008,7 @@ paths:
         required: true
         schema: { type: string }
     post:
+      x-piper-role: admin
       responses:
         "204": { description: awaiting_approval execution approved and queued (admin only). }
   /api/projects/{project_id}/notebook-executions/{id}/deny:
@@ -939,12 +1019,14 @@ paths:
         required: true
         schema: { type: string }
     post:
+      x-piper-role: admin
       responses:
         "204": { description: awaiting_approval execution denied and cancelled (admin only). }
   /api/projects/{project_id}/notebook-execution-policy:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       responses:
         "200":
           description: Effective notebook_execution.mcp_policy for this project (project override, or the system default).
@@ -952,6 +1034,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/NotebookExecutionPolicy" }
     put:
+      x-piper-role: admin
       requestBody:
         required: true
         content:
@@ -963,6 +1046,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
@@ -977,6 +1061,7 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/Service" }
     post:
+      x-piper-role: member
       requestBody:
         required: true
         content:
@@ -997,6 +1082,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       parameters:
         - name: name
           in: path
@@ -1009,6 +1095,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Service" }
     delete:
+      x-piper-role: member
       parameters:
         - name: name
           in: path
@@ -1021,6 +1108,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     post:
+      x-piper-role: member
       parameters:
         - name: name
           in: path
@@ -1044,6 +1132,7 @@ paths:
         required: true
         schema: { type: string }
     post:
+      x-piper-role: viewer
       requestBody:
         required: true
         content:
@@ -1339,7 +1428,7 @@ paths:
                 items: { $ref: "#/components/schemas/FederationAuditEvent" }
   /api/projects:
     get:
-      description: Projects visible to the caller (all projects for a system admin).
+      description: The caller's projects in directory order (oldest first), each with the caller's role; every project for a system admin.
       responses:
         "200":
           description: Projects.
@@ -1382,6 +1471,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
@@ -1396,6 +1486,7 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/ProjectMember" }
     post:
+      x-piper-role: admin
       description: Project admin only. Identify the user by `username` (or `user_id`).
       requestBody:
         required: true
@@ -1412,6 +1503,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: admin
       description: Project admin only. Users who are not yet members.
       responses:
         "200":
@@ -1429,6 +1521,7 @@ paths:
         required: true
         schema: { type: string }
     patch:
+      x-piper-role: admin
       description: Project admin only.
       requestBody:
         required: true
@@ -1442,6 +1535,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ProjectMember" }
     delete:
+      x-piper-role: admin
       description: Project admin only.
       responses:
         "204":
@@ -1450,6 +1544,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       description: Aggregates of runs grouped by experiment name. Experiments are not a stored resource.
       parameters:
         - name: name
@@ -1471,6 +1566,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       parameters:
         - $ref: "#/components/parameters/RunID"
       responses:
@@ -1485,6 +1581,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       description: Downloads an artifact file. `path` is `{step}/{artifact path...}` and may contain slashes.
       parameters:
         - $ref: "#/components/parameters/RunID"
@@ -1502,6 +1599,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       parameters:
         - $ref: "#/components/parameters/ScheduleID"
       responses:
@@ -1516,6 +1614,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     post:
+      x-piper-role: member
       description: >-
         Starts a run of this template version. The run records the version
         (template_version_id), and its source: local steps read the version's
@@ -1539,6 +1638,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     post:
+      x-piper-role: member
       description: >-
         Starts one run per trial of this template version under a shared
         experiment name. Each run records the version, and its source: local
@@ -1563,6 +1663,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     post:
+      x-piper-role: member
       description: >-
         Creates a cron schedule that references this template version by id
         (the schedule holds no YAML). The version cannot be deleted while the
@@ -1587,6 +1688,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       parameters:
         - $ref: "#/components/parameters/HistoryName"
         - $ref: "#/components/parameters/Limit"
@@ -1605,6 +1707,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
@@ -1626,6 +1729,7 @@ paths:
         required: true
         schema: { type: string }
     delete:
+      x-piper-role: member
       description: Permanently deletes a released volume and its backing storage.
       responses:
         "204":
@@ -1638,6 +1742,7 @@ paths:
         required: true
         schema: { type: string }
     get:
+      x-piper-role: viewer
       parameters:
         - name: path
           in: query
@@ -1664,6 +1769,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       parameters:
         - $ref: "#/components/parameters/HistoryName"
         - $ref: "#/components/parameters/Limit"
@@ -1682,6 +1788,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       description: The project's uploads, by name.
       parameters:
         - $ref: "#/components/parameters/Limit"
@@ -1697,6 +1804,7 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/Upload" }
     post:
+      x-piper-role: member
       description: >-
         Project member only. Creates a named, write-once folder of files
         (a model a ModelService can name with from_upload). The name field
@@ -1740,6 +1848,7 @@ paths:
         required: true
         schema: { type: string }
     get:
+      x-piper-role: viewer
       responses:
         "200":
           description: The upload and its files.
@@ -1748,6 +1857,7 @@ paths:
               schema: { $ref: "#/components/schemas/UploadDetail" }
         "404": { description: No upload of this name. }
     delete:
+      x-piper-role: member
       description: Project member only. Deletes the upload and its files. A service that names it fails its next Restart with `upload <name> not found`.
       responses:
         "204":
@@ -1766,6 +1876,7 @@ paths:
         description: The file's path inside the upload; may contain slashes.
         schema: { type: string }
     get:
+      x-piper-role: viewer
       responses:
         "200":
           description: File contents, served as an attachment.
@@ -1778,6 +1889,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     get:
+      x-piper-role: viewer
       responses:
         "200":
           description: Artifact viewers.
@@ -1794,6 +1906,7 @@ paths:
         required: true
         schema: { type: string }
     get:
+      x-piper-role: viewer
       responses:
         "200":
           description: The viewer.
@@ -1808,6 +1921,7 @@ paths:
         required: true
         schema: { type: string }
     post:
+      x-piper-role: member
       responses:
         "204":
           description: Stopped.
@@ -1921,11 +2035,15 @@ components:
         role: { $ref: "#/components/schemas/ProjectRole" }
     Project:
       type: object
+      required: [id, name, description, owner_member_id, role, created_at, updated_at]
       properties:
         id: { type: string }
         name: { type: string }
         description: { type: string }
         owner_member_id: { type: string }
+        role:
+          $ref: "#/components/schemas/ProjectRole"
+          description: The caller's role in the project, the one the server enforces. A system admin, and every caller when authentication is off, is admin.
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     FederationMember:

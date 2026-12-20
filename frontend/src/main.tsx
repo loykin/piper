@@ -1,10 +1,14 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import App from './App'
+import { refetchAccessOnDenied } from '@/features/projects/staleAccess'
 import './index.css'
 
-const queryClient = new QueryClient({
+const queryClient: QueryClient = new QueryClient({
+  // A 403/404 means the UI's view of access is stale: refetch its sources.
+  queryCache: new QueryCache({ onError: error => refetchAccessOnDenied(queryClient, error) }),
+  mutationCache: new MutationCache({ onError: error => refetchAccessOnDenied(queryClient, error) }),
   defaultOptions: {
     queries: {
       staleTime: 0,

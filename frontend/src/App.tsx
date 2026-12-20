@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, Suspense, useContext, useEffect, useState } from 'react'
+import { createContext, Suspense, useContext, useEffect, useState, type ReactNode } from 'react'
 import {
   createRootRoute,
   createRoute,
@@ -9,6 +9,7 @@ import {
   Outlet,
   RouterProvider,
   useRouter,
+  useRouterState,
 } from '@tanstack/react-router'
 import { Link, useLocation, useNavigate } from '@/lib/router'
 import { buttonVariants } from '@/components/ui/button'
@@ -31,11 +32,14 @@ import {
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, DropdownMenuCheckboxItem } from '@/components/ui/dropdown-menu'
 import { LogOut, ChevronsUpDown, Moon, Sun, ShieldCheck } from 'lucide-react'
-import { navGroups } from '@/nav'
+import { navGroups, navItemAvailable, navItemContains, unavailableNavItem } from '@/nav'
 import { ProjectSelector } from '@/features/projects/components/ProjectSelector'
 import { ProjectProvider, useProjectContext } from '@/features/projects/context'
-import { AuthProvider, useAuth } from '@/features/auth/context'
+import { AuthProvider, useAuth, useIsSystemAdmin } from '@/features/auth/context'
+import { requiredRole, useCan, useProjectRole } from '@/features/projects/access'
+import type { ProjectOperation } from '@/lib/projectRoles.gen'
 import { Skeleton } from '@/components/ui/skeleton'
+import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 
 const LoginPage              = lazyRouteComponent(() => import('@/pages/LoginPage'))
 const NotebooksPage          = lazyRouteComponent(() => import('@/pages/notebooks/NotebooksPage'))
@@ -96,15 +100,15 @@ function AppSidebar() {
   const navigate = useNavigate()
   const { projectId } = useProjectContext()
   const { user, capabilities, logout } = useAuth()
-  // Trusted-mode servers don't register the user/member APIs at all, so a
-  // menu entry for them would only lead to a 404 page. System pages are for
-  // system admins; a trusted (no-auth) server has no accounts, so everyone is one.
+  const isSystemAdmin = useIsSystemAdmin()
+  // Pages the server does not offer (trusted mode registers no user or
+  // member API) are hidden; RoutedContent shows a notice if one is opened by
+  // URL. System pages are for system admins (SystemLayout).
   const groups = navGroups(projectId)
     .map(group => ({
       ...group,
       items: group.items.filter(item =>
-        (!item.capability || capabilities?.[item.capability]) &&
-        !(item.system && capabilities?.authentication && !user?.system_admin)),
+        navItemAvailable(item, capabilities) && (!item.system || isSystemAdmin)),
     }))
     .filter(group => group.items.length > 0)
 
@@ -130,7 +134,7 @@ function AppSidebar() {
             <SidebarGroupContent>
               <SidebarMenu>
                 {group.items.map((item) => {
-                  const isActive = location.pathname === item.to || location.pathname.startsWith(item.to + '/')
+                  const isActive = navItemContains(item, location.pathname)
                   return (
                     <SidebarMenuItem key={item.id}>
                       <SidebarMenuButton
@@ -167,7 +171,7 @@ function AppSidebar() {
                   </div>
                   <div className="min-w-0 flex-1 text-left">
                     <p className="truncate text-sm font-medium">{user.username}</p>
-                    {user.system_admin && (
+                    {isSystemAdmin && (
                       <p className="truncate text-xs text-muted-foreground">System Admin</p>
                     )}
                   </div>
@@ -178,7 +182,7 @@ function AppSidebar() {
                     <DropdownMenuLabel className="font-normal">
                       <div className="flex flex-col gap-0.5">
                         <span className="truncate text-sm font-medium">{user.username}</span>
-                        {user.system_admin && (
+                        {isSystemAdmin && (
                           <span className="flex items-center gap-1 text-xs text-muted-foreground">
                             <ShieldCheck className="h-3 w-3" /> System Admin
                           </span>
@@ -197,16 +201,15 @@ function AppSidebar() {
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     variant="destructive"
-                    onClick={() => {
-                      void logout().finally(() => navigate('/login', { replace: true }))
-                    }}
+                    // Signed out, RoutedContent sends the tab to the login screen.
+                    onClick={() => void logout()}
                   >
                     <LogOut className="mr-2 h-4 w-4" />
                     Sign Out
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-            ) : capabilities?.authentication && capabilities.login_mode !== '' ? (
+            ) : capabilities?.login_mode ? (
               <SidebarMenuButton onClick={() => navigate('/login')}>
                 Sign In
               </SidebarMenuButton>
@@ -245,23 +248,32 @@ function DelayedPageFallback() {
   return visible ? <PageLoadingSkeleton /> : null
 }
 
+// No router state here: <Navigate> navigates again on every render.
 function RoutedContent() {
-  const { user, capabilities, loading } = useAuth()
+  const { loading, loginRequired } = useAuth()
 
   if (loading) return <PageLoadingSkeleton />
-  if (
-    capabilities?.authentication &&
-    capabilities.login_routes &&
-    !user
-  ) {
+  if (loginRequired) {
     return <Navigate to="/login" replace />
   }
 
   return (
     <Suspense fallback={<DelayedPageFallback />}>
-      <Outlet />
+      <CapabilityGate />
     </Suspense>
   )
+}
+
+// The sidebar's rule, for a page opened by URL: a page the server does not
+// offer (its sidebar item's capability) shows a notice instead of calls that
+// can only 404.
+function CapabilityGate() {
+  const { capabilities } = useAuth()
+  const { projectId } = useProjectContext()
+  const location = useLocation()
+  const unavailable = unavailableNavItem(projectId, location.pathname, capabilities)
+  if (unavailable) return <UnavailableNotice label={unavailable.label} />
+  return <Outlet />
 }
 
 function RootLayout() {
@@ -275,14 +287,21 @@ function RootLayout() {
   return (
     <ThemeContext.Provider value={{ isDark, toggleDark: setIsDark }}>
       <AuthProvider>
-        <ProjectProvider>
+        <IdentityProjectProvider>
           <Suspense fallback={<DelayedPageFallback />}>
             <Outlet />
           </Suspense>
-        </ProjectProvider>
+        </IdentityProjectProvider>
       </AuthProvider>
     </ThemeContext.Provider>
   )
+}
+
+// One ProjectProvider per identity: signing in as someone else starts from
+// their own landing project, never the previous user's.
+function IdentityProjectProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth()
+  return <ProjectProvider key={user?.id ?? 'anonymous'}>{children}</ProjectProvider>
 }
 
 function AppLayout() {
@@ -312,16 +331,57 @@ function AppLayout() {
 }
 
 function RootRedirect() {
-  const { projectId, projects, loading } = useProjectContext()
-  const { user, capabilities } = useAuth()
+  const { projectId, loading, error, retry } = useProjectContext()
+  const isSystemAdmin = useIsSystemAdmin()
   if (loading) return null
+  if (error) return <ProjectListError error={error} retry={retry} />
   if (projectId) return <RedirectTo to={`/projects/${projectId}/schedules`} />
-  const canManageProjects = !capabilities?.authentication || user?.system_admin === true
-  // An empty directory: a Home without a Local Member starts with no
-  // project at all, so whoever may create one is asked to.
-  if (canManageProjects && projects.length === 0) return <NoProjectsNotice />
-  if (user?.system_admin) return <RedirectTo to="/users" />
-  return <NoProjectAccessNotice />
+  // No project to land on. A system admin sees every project, so the
+  // directory is empty (a Home without a Local Member starts that way) and
+  // they are asked to create one; anyone else is in no project yet.
+  return isSystemAdmin ? <NoProjectsNotice /> : <NoProjectAccessNotice />
+}
+
+// The project list did not load: a server error, not "no access".
+function ProjectListError({ error, retry }: { error: unknown; retry: () => void }) {
+  return (
+    <div className="p-6">
+      <QueryErrorNotice message="Failed to load your projects" error={error} onRetry={retry} />
+    </div>
+  )
+}
+
+function UnavailableNotice({ label }: { label: string }) {
+  const { projectId } = useProjectContext()
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+      <h1 className="text-lg font-semibold">Not Available on This Server</h1>
+      <p className="max-w-sm text-sm text-muted-foreground">
+        This server doesn't offer {label} (it is turned off in this server's configuration).
+      </p>
+      <Link to={projectId ? `/projects/${projectId}/schedules` : '/'} className={buttonVariants({ size: 'sm', className: 'mt-2' })}>Go Back</Link>
+    </div>
+  )
+}
+
+// The layout of every system route (users, Members of this Home, backends,
+// project creation): system admins only. The server enforces it; this shows
+// one notice instead of a page of 403s.
+function SystemLayout() {
+  const isSystemAdmin = useIsSystemAdmin()
+  const { projectId } = useProjectContext()
+  if (!isSystemAdmin) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+        <h1 className="text-lg font-semibold">System Admin Required</h1>
+        <p className="max-w-sm text-sm text-muted-foreground">
+          This page is for system admins. Ask a system admin if you need it.
+        </p>
+        <Link to={projectId ? `/projects/${projectId}/schedules` : '/'} className={buttonVariants({ size: 'sm', className: 'mt-2' })}>Go Back</Link>
+      </div>
+    )
+  }
+  return <Outlet />
 }
 
 function NoProjectsNotice() {
@@ -343,6 +403,55 @@ function NoProjectAccessNotice() {
       <p className="max-w-sm text-sm text-muted-foreground">
         Your account isn't a member of any project yet. Ask a project or system admin to add you.
       </p>
+    </div>
+  )
+}
+
+// The layout of every /projects/$project_id route: the route's project must
+// be one of the caller's, and a create/edit route's `staticData.requires`
+// must be allowed by the caller's role there. The server enforces both; this
+// shows one notice instead of a page of 403s.
+function ProjectLayout() {
+  const { projectId, landingProjectId, projects, loading, error, retry } = useProjectContext()
+  const role = useProjectRole()
+  const can = useCan()
+  const requires = useRouterState({ select: state => state.matches.at(-1)?.staticData.requires })
+  if (loading) return <DelayedPageFallback />
+  if (error) return <ProjectListError error={error} retry={retry} />
+  if (!projects.some(project => project.id === projectId)) {
+    return <NoAccessToProjectNotice projectId={projectId} landingProjectId={landingProjectId} />
+  }
+  if (requires && !can(requires)) {
+    return <RoleNotice projectId={projectId} role={role} requires={requires} />
+  }
+  return <Outlet />
+}
+
+function NoAccessToProjectNotice({ projectId, landingProjectId }: { projectId: string; landingProjectId: string }) {
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+      <h1 className="text-lg font-semibold">No Access to This Project</h1>
+      <p className="max-w-sm text-sm text-muted-foreground">
+        Project "{projectId}" doesn't exist or your account isn't a member of it.
+      </p>
+      <Link
+        to={landingProjectId ? `/projects/${landingProjectId}/schedules` : '/'}
+        className={buttonVariants({ size: 'sm', className: 'mt-2' })}
+      >
+        Go to Your Projects
+      </Link>
+    </div>
+  )
+}
+
+function RoleNotice({ projectId, role, requires }: { projectId: string; role: string | null; requires: ProjectOperation }) {
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+      <h1 className="text-lg font-semibold">Role Required</h1>
+      <p className="max-w-sm text-sm text-muted-foreground">
+        This page needs the {requiredRole(requires)} role in project "{projectId}". Your role is {role ?? 'none'}.
+      </p>
+      <Link to={`/projects/${projectId}/schedules`} className={buttonVariants({ size: 'sm', className: 'mt-2' })}>Go Back</Link>
     </div>
   )
 }
@@ -389,39 +498,54 @@ const indexRoute = createRoute({
   component: RootRedirect,
 })
 
+const systemRoute = createRoute({
+  getParentRoute: () => appLayoutRoute,
+  id: 'system',
+  component: SystemLayout,
+})
+
+const systemRoutes = [
+  createRoute({ getParentRoute: () => systemRoute, path: 'projects/new', component: ProjectCreatePage }),
+  createRoute({ getParentRoute: () => systemRoute, path: 'users', component: UsersPage }),
+  createRoute({ getParentRoute: () => systemRoute, path: 'users/new', component: UserCreatePage }),
+  createRoute({ getParentRoute: () => systemRoute, path: 'federation/members', component: FederationMembersPage }),
+  createRoute({ getParentRoute: () => systemRoute, path: 'backends', component: BackendsPage }),
+]
+
 const projectRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   path: 'projects/$project_id',
+  component: ProjectLayout,
 })
 
 const projectRoutes = [
   createRoute({ getParentRoute: () => projectRoute, path: 'schedules', component: WorkflowsPage }),
-  createRoute({ getParentRoute: () => projectRoute, path: 'schedules/new', component: WorkflowCreatePage }),
+  createRoute({ getParentRoute: () => projectRoute, path: 'schedules/new', component: WorkflowCreatePage, staticData: { requires: 'POST /schedules' } }),
   createRoute({ getParentRoute: () => projectRoute, path: 'schedules/$id', component: ScheduleDetailPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'pipelines', component: PipelinesListPage }),
-  createRoute({ getParentRoute: () => projectRoute, path: 'pipelines/editor', component: PipelineEditorPage }),
-  createRoute({ getParentRoute: () => projectRoute, path: 'pipelines/$id/deploy', component: ScheduleDeployPage }),
+  createRoute({ getParentRoute: () => projectRoute, path: 'pipelines/editor', component: PipelineEditorPage, staticData: { requires: 'POST /pipeline-templates' } }),
+  createRoute({ getParentRoute: () => projectRoute, path: 'pipelines/$id/deploy', component: ScheduleDeployPage, staticData: { requires: 'POST /pipeline-templates/{id}/deploy' } }),
   createRoute({ getParentRoute: () => projectRoute, path: 'runs', component: RunsPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'runs/$id', component: RunDetailPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'experiments', component: ExperimentsPage }),
-  createRoute({ getParentRoute: () => projectRoute, path: 'experiments/new', component: ExperimentCreatePage }),
+  createRoute({ getParentRoute: () => projectRoute, path: 'experiments/new', component: ExperimentCreatePage, staticData: { requires: 'POST /pipeline-templates/{id}/sweep' } }),
   createRoute({ getParentRoute: () => projectRoute, path: 'credentials', component: CredentialsPage }),
-  createRoute({ getParentRoute: () => projectRoute, path: 'credentials/new', component: CredentialCreatePage }),
-  createRoute({ getParentRoute: () => projectRoute, path: 'credentials/$name/rotate', component: CredentialRotatePage }),
+  createRoute({ getParentRoute: () => projectRoute, path: 'credentials/new', component: CredentialCreatePage, staticData: { requires: 'POST /credentials' } }),
+  createRoute({ getParentRoute: () => projectRoute, path: 'credentials/$name/rotate', component: CredentialRotatePage, staticData: { requires: 'POST /credentials/{name}/rotate' } }),
   createRoute({ getParentRoute: () => projectRoute, path: 'alert-rules', component: AlertRulesPage }),
-  createRoute({ getParentRoute: () => projectRoute, path: 'alert-rules/new', component: AlertRuleCreatePage }),
+  createRoute({ getParentRoute: () => projectRoute, path: 'alert-rules/new', component: AlertRuleCreatePage, staticData: { requires: 'POST /alert-rules' } }),
   createRoute({ getParentRoute: () => projectRoute, path: 'serving', component: ServingPage }),
-  createRoute({ getParentRoute: () => projectRoute, path: 'serving/new', component: ServingCreatePage }),
+  createRoute({ getParentRoute: () => projectRoute, path: 'serving/new', component: ServingCreatePage, staticData: { requires: 'POST /services' } }),
   createRoute({ getParentRoute: () => projectRoute, path: 'notebooks', component: NotebooksPage }),
-  createRoute({ getParentRoute: () => projectRoute, path: 'notebooks/new', component: NotebookCreatePage }),
+  createRoute({ getParentRoute: () => projectRoute, path: 'notebooks/new', component: NotebookCreatePage, staticData: { requires: 'POST /notebooks' } }),
   createRoute({ getParentRoute: () => projectRoute, path: 'notebook-executions', component: NotebookExecutionsPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'notebook-volumes', component: NotebookVolumesPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'uploads', component: UploadsPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'members', component: MembersPage }),
-  createRoute({ getParentRoute: () => projectRoute, path: 'members/new', component: MemberCreatePage }),
+  createRoute({ getParentRoute: () => projectRoute, path: 'members/new', component: MemberCreatePage, staticData: { requires: 'POST /members' } }),
   createRoute({ getParentRoute: () => projectRoute, path: 'integrations/mlflow', component: MLflowIntegrationsPage }),
-  createRoute({ getParentRoute: () => projectRoute, path: 'integrations/mlflow/new', component: MLflowIntegrationCreatePage }),
-  createRoute({ getParentRoute: () => projectRoute, path: 'integrations/mlflow/$id/edit', component: MLflowIntegrationEditPage }),
+  createRoute({ getParentRoute: () => projectRoute, path: 'integrations/mlflow/new', component: MLflowIntegrationCreatePage, staticData: { requires: 'POST /mlflow-integrations' } }),
+  createRoute({ getParentRoute: () => projectRoute, path: 'integrations/mlflow/$id/edit', component: MLflowIntegrationEditPage, staticData: { requires: 'PUT /mlflow-integrations/{id}' } }),
   createRoute({ getParentRoute: () => projectRoute, path: '$', component: AppNotFoundFallback }),
 ]
 
@@ -429,12 +553,8 @@ const routeTree = rootRoute.addChildren([
   createRoute({ getParentRoute: () => rootRoute, path: 'login', component: LoginPage }),
   appLayoutRoute.addChildren([
     indexRoute,
-    createRoute({ getParentRoute: () => appLayoutRoute, path: 'projects/new', component: ProjectCreatePage }),
+    systemRoute.addChildren(systemRoutes),
     projectRoute.addChildren(projectRoutes),
-    createRoute({ getParentRoute: () => appLayoutRoute, path: 'users', component: UsersPage }),
-    createRoute({ getParentRoute: () => appLayoutRoute, path: 'users/new', component: UserCreatePage }),
-    createRoute({ getParentRoute: () => appLayoutRoute, path: 'federation/members', component: FederationMembersPage }),
-    createRoute({ getParentRoute: () => appLayoutRoute, path: 'backends', component: BackendsPage }),
     createRoute({ getParentRoute: () => appLayoutRoute, path: '$', component: AppNotFoundFallback }),
   ]),
 ])
@@ -449,6 +569,10 @@ export const router = createRouter({
 declare module '@tanstack/react-router' {
   interface Register {
     router: typeof router
+  }
+  interface StaticDataRouteOption {
+    /** The project operation a create/edit route performs; ProjectLayout checks the caller's role allows it. */
+    requires?: ProjectOperation
   }
 }
 

@@ -3603,7 +3603,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Projects visible to the caller (all projects for a system admin). */
+        /** @description The caller's projects in directory order (oldest first), each with the caller's role; every project for a system admin. */
         get: {
             parameters: {
                 query?: never;
@@ -4826,14 +4826,16 @@ export interface components {
             role?: components["schemas"]["ProjectRole"];
         };
         Project: {
-            id?: string;
-            name?: string;
-            description?: string;
-            owner_member_id?: string;
+            id: string;
+            name: string;
+            description: string;
+            owner_member_id: string;
+            /** @description The caller's role in the project, the one the server enforces. A system admin, and every caller when authentication is off, is admin. */
+            role: components["schemas"]["ProjectRole"];
             /** Format: date-time */
-            created_at?: string;
+            created_at: string;
             /** Format: date-time */
-            updated_at?: string;
+            updated_at: string;
         };
         FederationMember: {
             home_id?: string;

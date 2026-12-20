@@ -8,6 +8,7 @@ import { memberColumns } from '@/features/access/memberColumns'
 import { MemberDetailPanel } from '@/features/access/components/MemberDetailPanel'
 import { useMembersPaged, useRemoveMember } from '@/features/access/hooks'
 import type { ProjectMember } from '@/features/access/types'
+import { useCan } from '@/features/projects/access'
 import { useProjectId } from '@/features/projects/context'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
@@ -25,6 +26,7 @@ function MembersPageInner() {
   const membersQuery = useMembersPaged(PAGE_SIZE, pageIndex * PAGE_SIZE)
   const total = membersQuery.data?.total ?? 0
   const removeMember = useRemoveMember()
+  const can = useCan()
   const { target: removeTarget, open: removeOpen, error: actionError, requestDelete: requestRemove, cancel: cancelRemove, confirm: confirmRemoveTarget } = useDeleteTarget<ProjectMember>()
   const [nameFilter, setNameFilter] = useState('')
   // Filters only the current page — not server-side yet, same accepted
@@ -60,7 +62,7 @@ function MembersPageInner() {
                 />
               </div>
             }
-            toolbarRight={<CreateButton verb="Add" noun="Member" to={`/projects/${projectId}/members/new`} />}
+            toolbarRight={can('POST /members') ? <CreateButton verb="Add" noun="Member" to={`/projects/${projectId}/members/new`} /> : undefined}
             notice={membersQuery.isError && (
                   <QueryErrorNotice
                     message="Failed to load project members"

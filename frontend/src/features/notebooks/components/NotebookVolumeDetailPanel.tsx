@@ -6,6 +6,7 @@ import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPla
 import { useNotebookVolumes } from '@/features/notebooks/hooks'
 import type { NotebookVolume } from '@/features/notebooks/types'
 import { fmtDate } from '@/lib/format'
+import { useCan } from '@/features/projects/access'
 
 interface NotebookVolumeDetailPanelProps {
   id: string
@@ -16,6 +17,7 @@ interface NotebookVolumeDetailPanelProps {
 // There is no single-volume endpoint; the (polled) project volume list is
 // small and also keeps the status badge live.
 export function NotebookVolumeDetailPanel({ id, onAttach, onPurge }: NotebookVolumeDetailPanelProps) {
+  const can = useCan()
   const query = useNotebookVolumes()
   const volumes = query.data
   const volume = volumes?.find(v => v.id === id)
@@ -28,20 +30,22 @@ export function NotebookVolumeDetailPanel({ id, onAttach, onPurge }: NotebookVol
       status={<StatusBadge status={volume.status} />}
       actions={
         <div className="flex items-center gap-1">
-          {volume.status === 'released' && (
+          {volume.status === 'released' && can('POST /notebooks') && (
             <IconButton
               icon={<HardDriveDownload />}
               label="Attach"
               onClick={() => onAttach(volume.id)}
             />
           )}
-          <IconButton
-            icon={<Trash2 />}
-            label={volume.status === 'bound' ? 'Delete the notebook server first' : 'Purge'}
-            disabled={volume.status === 'bound'}
-            onClick={() => onPurge(volume)}
-            className="text-destructive hover:bg-destructive/10"
-          />
+          {can('DELETE /notebook-volumes/{id}') && (
+            <IconButton
+              icon={<Trash2 />}
+              label={volume.status === 'bound' ? 'Delete the notebook server first' : 'Purge'}
+              disabled={volume.status === 'bound'}
+              onClick={() => onPurge(volume)}
+              className="text-destructive hover:bg-destructive/10"
+            />
+          )}
           <PanelCloseButton />
         </div>
       }

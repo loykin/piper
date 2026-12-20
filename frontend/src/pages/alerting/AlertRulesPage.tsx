@@ -9,6 +9,7 @@ import { alertRuleColumns } from '@/features/alerting/columns'
 import { AlertRuleDetailPanel } from '@/features/alerting/components/AlertRuleDetailPanel'
 import { useAlertRules, useDeleteAlertRule, usePatchAlertRule } from '@/features/alerting/hooks'
 import type { AlertRule } from '@/features/alerting/types'
+import { useCan } from '@/features/projects/access'
 import { useProjectId } from '@/features/projects/context'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { CreateButton } from '@/shared/components/CreateButton'
@@ -29,6 +30,9 @@ function AlertRulesPageInner() {
   const total = query.data?.total ?? 0
   const patch = usePatchAlertRule()
   const remove = useDeleteAlertRule()
+  const can = useCan()
+  const canToggle = can('PATCH /alert-rules/{id}')
+  const canDelete = can('DELETE /alert-rules/{id}')
   const [search, setSearch] = useState('')
   const rows = useTextFilter(query.data?.items, search, rule => rule.name)
   const deleteTarget = useDeleteTarget<AlertRule>()
@@ -47,27 +51,31 @@ function AlertRulesPageInner() {
       meta: { minWidth: 90 },
       cell: ({ row }) => row.original.enabled ? 'Enabled' : 'Disabled',
     },
-    {
+    ...(canToggle || canDelete ? [{
       id: 'actions',
       header: '',
       meta: { minWidth: 90, align: 'right' },
       cell: ({ row }) => (
         <RowActions>
-          <IconButton
-            icon={<Power />}
-            label={row.original.enabled ? 'Disable' : 'Enable'}
-            onClick={event => { event.stopPropagation(); toggle(row.original) }}
-          />
-          <IconButton
-            icon={<Trash2 />}
-            label="Delete"
-            className="text-destructive hover:bg-destructive/10"
-            onClick={event => { event.stopPropagation(); requestDelete(row.original) }}
-          />
+          {canToggle && (
+            <IconButton
+              icon={<Power />}
+              label={row.original.enabled ? 'Disable' : 'Enable'}
+              onClick={event => { event.stopPropagation(); toggle(row.original) }}
+            />
+          )}
+          {canDelete && (
+            <IconButton
+              icon={<Trash2 />}
+              label="Delete"
+              className="text-destructive hover:bg-destructive/10"
+              onClick={event => { event.stopPropagation(); requestDelete(row.original) }}
+            />
+          )}
         </RowActions>
       ),
-    },
-  ], [toggle, requestDelete])
+    } satisfies DataGridColumnDef<AlertRule>] : []),
+  ], [canToggle, canDelete, toggle, requestDelete])
 
   return (
     <>
@@ -87,7 +95,7 @@ function AlertRulesPageInner() {
                 />
               </div>
             }
-            toolbarRight={<CreateButton noun="Alert Rule" to={`/projects/${projectId}/alert-rules/new`} />}
+            toolbarRight={can('POST /alert-rules') ? <CreateButton noun="Alert Rule" to={`/projects/${projectId}/alert-rules/new`} /> : undefined}
             notice={(query.isError || patch.isError) && (
               <>
                 {query.isError && <QueryErrorNotice message="Failed to load alert rules" error={query.error} onRetry={() => void query.refetch()} />}

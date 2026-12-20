@@ -18,6 +18,7 @@ import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPla
 import { DeleteScheduleDialog } from './DeleteScheduleDialog'
 import { MutationErrors } from '@/shared/components/MutationErrors'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
+import { useCan } from '@/features/projects/access'
 
 const RUNS_PAGE_SIZE = 5
 
@@ -66,6 +67,7 @@ export function ScheduleDetailPanel({ id }: { id: string }) {
   const { yaml: pipelineYaml, templateVersion } = useSchedulePipeline(schedule)
   const toggle = useToggleSchedule()
   const deleteTarget = useDeleteTarget<Schedule>()
+  const can = useCan()
 
   if (!schedule) return <PanelPlaceholder query={query} noun="schedule" />
 
@@ -80,15 +82,18 @@ export function ScheduleDetailPanel({ id }: { id: string }) {
         <div className="flex items-center gap-1">
           {isCron && (
             <IconButton icon={<Power />} label={schedule.enabled ? 'Disable' : 'Enable'}
+              disabled={!can('PATCH /schedules/{id}')}
               onClick={() => toggle.mutate({ id: schedule.id, enabled: !schedule.enabled })}
               className={schedule.enabled ? 'text-primary hover:bg-primary/10' : ''} />
           )}
           <Badge variant="outline" className="text-[10px]">
             {TYPE_LABEL[schedule.schedule_type] ?? schedule.schedule_type}
           </Badge>
-          <IconButton icon={<Trash2 />} label="Delete"
-            onClick={() => deleteTarget.requestDelete(schedule)}
-            className="text-destructive hover:bg-destructive/10" />
+          {can('DELETE /schedules/{id}') && (
+            <IconButton icon={<Trash2 />} label="Delete"
+              onClick={() => deleteTarget.requestDelete(schedule)}
+              className="text-destructive hover:bg-destructive/10" />
+          )}
           <PanelCloseButton />
         </div>
       }

@@ -120,7 +120,7 @@ function CredentialsPageInner() {
 
   return (
     <>
-    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs items={['Infrastructure', 'Credentials']} />} />}
+    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs />} />}
       title="Credentials"
       description="Project-scoped credentials for workload env and Git source access."
     >

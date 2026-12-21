@@ -66,7 +66,7 @@ export default function AgentTokenCreatePage() {
 
   return (
     <DataBodyTemplate
-      topBar={<PageTopBar left={<PageCrumbs items={['Development', { label: 'AI Agents', to: accessPath }, copy.crumb]} />} />}
+      topBar={<PageTopBar left={<PageCrumbs items={[{ label: 'Access', to: accessPath }, copy.crumb]} />} />}
       title={created ? 'Token Created' : copy.title}
       description={created
         ? `"${created.agent_token.name}" is ready. Copy it now: you won't see this token again.`

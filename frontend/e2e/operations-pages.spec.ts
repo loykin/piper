@@ -44,7 +44,8 @@ test('creates an MLflow credential and manages an integration through the UI', a
   const row = page.getByRole('row', { name: /qa-mlflow/ })
   await expect(row).toContainText('disabled')
   await row.click()
-  await expect(page.getByText(/MLflow dispatch is disabled in the server configuration/)).toBeVisible()
+  // Export is off on the fixture server: the list and the detail panel both say so.
+  await expect(page.getByRole('status').filter({ hasText: 'MLflow export is turned off on this server.' })).toHaveCount(2)
   await page.getByRole('button', { name: 'Edit' }).click()
   await expect(page.locator('#mlflow-name')).toHaveValue('qa-mlflow')
   await page.getByRole('button', { name: 'Cancel' }).click()

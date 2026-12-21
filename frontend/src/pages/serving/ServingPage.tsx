@@ -151,7 +151,7 @@ function ServingPageInner() {
   const activeTab = searchParams.get('tab') ?? 'services'
 
   return (
-    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs items={['Service', 'Serving']} />} />}
+    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs />} />}
       title="Serving"
       description="Model serving endpoints deployed from pipeline artifacts; History lists the deployments that ended."
       activeTab={activeTab}

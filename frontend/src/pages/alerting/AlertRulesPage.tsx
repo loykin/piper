@@ -80,7 +80,7 @@ function AlertRulesPageInner() {
   return (
     <>
       <DataBodyTemplate
-        topBar={<PageTopBar left={<PageCrumbs items={['Infrastructure', 'Alert Rules']} />} />}
+        topBar={<PageTopBar left={<PageCrumbs />} />}
         title="Alert Rules"
         description="Project-scoped event and metric notifications."
       >

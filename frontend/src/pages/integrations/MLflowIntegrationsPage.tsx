@@ -7,6 +7,7 @@ import { FilterInput } from '@loykin/filter-input'
 import { SidePanelProvider, useSidePanel } from '@loykin/side-panel'
 import { useCan } from '@/features/projects/access'
 import { MLflowIntegrationDetailPanel } from '@/features/mlflow/components/MLflowIntegrationDetailPanel'
+import { MLflowExportOffNotice } from '@/features/mlflow/components/MLflowExportOffNotice'
 import { mlflowKeys, useMLflowIntegrations } from '@/features/mlflow/hooks'
 import type { MLflowIntegrationDetail } from '@/features/mlflow/types'
 import StatusBadge from '@/shared/components/StatusBadge'
@@ -43,7 +44,7 @@ function MLflowIntegrationsPageInner() {
   const total = query.data?.total ?? 0
 
   return (
-    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs items={['Infrastructure', 'Integrations', 'MLflow']} />} />}
+    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs items={['MLflow']} />} />}
       title="MLflow Integrations"
       description="Export Piper run state to a project-scoped MLflow Tracking Server."
     >
@@ -51,7 +52,10 @@ function MLflowIntegrationsPageInner() {
         <DataBodyTemplate.Resource
           toolbarLeft={<div className="w-56"><FilterInput config={{ key: 'mlflowSearch', type: 'text', placeholder: 'Search current page…', display: { size: 'sm', leadingIcon: <Search /> } }} value={search} onChange={value => setSearch(typeof value === 'string' ? value : '')} /></div>}
           toolbarRight={can('POST /mlflow-integrations') ? <CreateButton noun="MLflow Integration" to={`/projects/${projectId}/integrations/mlflow/new`} /> : undefined}
-          notice={query.isError ? <QueryErrorNotice message="Failed to load MLflow integrations" error={query.error} onRetry={() => void query.refetch()} /> : undefined}
+          notice={<>
+            {query.isError && <QueryErrorNotice message="Failed to load MLflow integrations" error={query.error} onRetry={() => void query.refetch()} />}
+            <MLflowExportOffNotice className="mb-4" />
+          </>}
         >
           <DataGrid
             data={rows}

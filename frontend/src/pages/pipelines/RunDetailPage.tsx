@@ -55,7 +55,7 @@ export default function RunDetailPage() {
       <PageState
         query={runQuery}
         noun="run"
-        topBar={<PageTopBar left={<PageCrumbs items={['Pipelines', { label: 'Runs', to: `/projects/${projectId}/runs` }, id ?? '']} />} />}
+        topBar={<PageTopBar left={<PageCrumbs items={[id ?? '']} />} />}
       />
     )
   }
@@ -63,7 +63,7 @@ export default function RunDetailPage() {
   return (
     <>
     <DetailBodyTemplate
-      topBar={<PageTopBar left={<PageCrumbs items={['Pipelines', { label: 'Runs', to: `/projects/${projectId}/runs` }, id ?? '']} />} />}
+      topBar={<PageTopBar left={<PageCrumbs items={[id ?? '']} />} />}
       title={<span className="font-mono">{run.id}</span>}
       status={<StatusBadge status={run.status} />}
       actions={(canCancel || canRerun) && (

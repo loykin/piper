@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 
 // Table-driven checks of the page-level rules in docs/playbooks/frontend/
@@ -94,3 +95,43 @@ for (const path of ['/ui/schedules', `${uiBase}/notebooks/create`, `${uiBase}/st
     await expect(page).toHaveURL(new RegExp(`${path}$`))
   })
 }
+
+// A page's breadcrumbs start with its sidebar group and item, as the
+// sidebar shows them (PageCrumbs derives both from nav.ts). Every routed
+// page in App.tsx is visited, with an unknown id where the path takes one;
+// a not-found page keeps its breadcrumbs. Project creation has no sidebar
+// item.
+const appSource = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
+function routes(parent: string): string[] {
+  const re = new RegExp(`getParentRoute: \\(\\) => ${parent}, path: '([^']+)'`, 'g')
+  return [...appSource.matchAll(re)].map(m => m[1].replace(/\$[a-z_]+/g, 'no-such-id')).filter(path => path !== '$')
+}
+const crumbPages = [
+  ...routes('projectRoute').map(path => `${uiBase}/${path}`),
+  ...routes('systemRoute').filter(path => path !== 'projects/new').map(path => `/ui/${path}`),
+]
+
+test('every page has routes to check breadcrumbs on', () => {
+  expect(crumbPages.length).toBeGreaterThan(30)
+})
+
+for (const path of crumbPages) {
+  test(`breadcrumbs of ${path} start with its sidebar group and item`, async ({ page }) => {
+    // Offer every capability so every page has its sidebar item.
+    await page.route('**/api/capabilities', async route => {
+      const response = await route.fetch()
+      return route.fulfill({ response, json: { ...(await response.json()), user_directory: true, project_member_management: true, federation: true, agent_tokens: true } })
+    })
+    await page.goto(path)
+    const active = page.locator('[data-sidebar="menu-button"][data-active]')
+    await expect(active).toHaveCount(1)
+    const group = page.locator('[data-sidebar="group"]').filter({ has: active }).locator('[data-slot="sidebar-group-label"]')
+    const crumbs = page.locator('[data-slot="breadcrumb-list"] > [data-slot="breadcrumb-item"]')
+    await expect(crumbs.first()).toBeVisible()
+    await expect(crumbs.nth(0)).toHaveText((await group.innerText()).trim())
+    await expect(crumbs.nth(1)).toHaveText((await active.innerText()).trim())
+    const groupLabels = (await page.locator('[data-slot="sidebar-group-label"]').allInnerTexts()).map(t => t.trim())
+    for (const rest of (await crumbs.allInnerTexts()).slice(1)) expect(groupLabels).not.toContain(rest.trim())
+  })
+}
+

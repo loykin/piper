@@ -15,7 +15,6 @@ export interface MLflowIntegration {
 }
 
 export interface MLflowIntegrationDetail extends MLflowIntegration {
-  system_enabled: boolean
   health: 'healthy' | 'degraded' | 'disabled'
   pending_events: number
   dead_events: number

@@ -25,7 +25,7 @@ function FederationMembersPageInner() {
   const filtered = useTextFilter(query.data?.items, idFilter, m => m.id)
 
   return (
-    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs items={['System', 'Federation Members']} />} />}
+    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs />} />}
       title="Federation Members"
       description="The Members this Home operates and whether each one is connected. A Member that is not connected cannot own new projects or serve its settings."
     >

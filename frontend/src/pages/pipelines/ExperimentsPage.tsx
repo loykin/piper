@@ -27,7 +27,7 @@ function ExperimentsPageInner() {
 
 
   return (
-    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs items={['Pipelines', 'Experiments']} />} />}
+    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs />} />}
       title="Experiments"
       description="Grouped sweep runs. Click an experiment to compare runs by params and metrics."
     >

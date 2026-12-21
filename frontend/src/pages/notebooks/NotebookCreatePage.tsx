@@ -36,7 +36,7 @@ export default function NotebookCreatePage() {
     navigate(listPath)
   }
 
-  const topBar = <PageTopBar left={<PageCrumbs items={['Development', { label: 'Notebooks', to: listPath }, createCopy('Notebook', 'Launch').crumb]} />} />
+  const topBar = <PageTopBar left={<PageCrumbs items={[createCopy('Notebook', 'Launch').crumb]} />} />
   if (!systemSettings) {
     return <PageState query={settingsQuery} noun="system settings" template="data" topBar={topBar} />
   }

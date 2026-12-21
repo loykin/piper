@@ -15,7 +15,7 @@ export default function ServingCreatePage() {
 
   return (
     <DataBodyTemplate
-      topBar={<PageTopBar left={<PageCrumbs items={['Service', { label: 'Serving', to: `/projects/${projectId}/serving` }, createCopy('Service', 'Deploy').crumb]} />} />}
+      topBar={<PageTopBar left={<PageCrumbs items={[createCopy('Service', 'Deploy').crumb]} />} />}
       title={createCopy('Service', 'Deploy').title}
       description="Deploy a pipeline artifact as a managed model serving endpoint."
     >

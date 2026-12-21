@@ -235,7 +235,7 @@ export default function AlertRuleCreatePage() {
 
   return (
     <DataBodyTemplate
-      topBar={<PageTopBar left={<PageCrumbs items={['Infrastructure', { label: 'Alert Rules', to: `/projects/${projectId}/alert-rules` }, createCopy('Alert Rule').crumb]} />} />}
+      topBar={<PageTopBar left={<PageCrumbs items={[createCopy('Alert Rule').crumb]} />} />}
       title={createCopy('Alert Rule').title}
       description="Notify one or more project channels when an event or metric condition matches."
     >

@@ -170,7 +170,9 @@ notebook_execution:
 
 # MLflow connections themselves are created per project in Integrations.
 # This block controls the durable export dispatcher; which tracking URIs the
-# server may call is the outbound block below.
+# server may call is the outbound block below. Export is off by default:
+# integrations can be saved, but no run is exported until enabled is true
+# (the Integrations page says so).
 integrations:
   mlflow:
     enabled: false

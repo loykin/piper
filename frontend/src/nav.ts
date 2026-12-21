@@ -52,18 +52,28 @@ export function navItemAvailable(item: NavItem, capabilities: AuthCapabilities |
 }
 
 /**
+ * The sidebar item `pathname` is in (its page or one under it) and that
+ * item's group, if any. Page breadcrumbs start from it (PageCrumbs), so a
+ * page never names its own group or section.
+ */
+export function navLocation(projectId: string, pathname: string): { group: NavGroup; item: NavItem } | undefined {
+  for (const group of navGroups(projectId)) {
+    const item = group.items.find(candidate => navItemContains(candidate, pathname))
+    if (item) return { group, item }
+  }
+  return undefined
+}
+
+/**
  * The name of what `pathname` is in but the server does not offer, if any: a
  * sidebar item without its capability, or a gated page under an item. The
  * page notice (App.tsx) and any page that links to a gated page use it.
  */
 export function unavailablePage(projectId: string, pathname: string, capabilities: AuthCapabilities | null): string | undefined {
-  for (const item of navGroups(projectId).flatMap(group => group.items)) {
-    if (!navItemContains(item, pathname)) continue
-    if (!navItemAvailable(item, capabilities)) return item.label
-    const gated = item.gated?.find(page => pathUnder(page.to, pathname) && !offers(capabilities, page.capability))
-    if (gated) return gated.label
-  }
-  return undefined
+  const item = navLocation(projectId, pathname)?.item
+  if (!item) return undefined
+  if (!navItemAvailable(item, capabilities)) return item.label
+  return item.gated?.find(page => pathUnder(page.to, pathname) && !offers(capabilities, page.capability))?.label
 }
 
 export function navGroups(projectId: string): NavGroup[] {

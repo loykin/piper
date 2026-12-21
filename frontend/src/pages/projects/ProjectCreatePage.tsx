@@ -70,7 +70,7 @@ export default function ProjectCreatePage() {
 
   return (
     <DataBodyTemplate
-      topBar={<PageTopBar left={<PageCrumbs items={['System', 'Projects', createCopy('Project').crumb]} />} />}
+      topBar={<PageTopBar left={<PageCrumbs items={['Projects', createCopy('Project').crumb]} />} />}
       title={createCopy('Project').title}
       description="Create the Home directory entry and choose the Member that owns its execution state."
     >

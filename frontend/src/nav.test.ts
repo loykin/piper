@@ -1,11 +1,30 @@
 import { describe, expect, it } from 'vitest'
 import appSource from './App.tsx?raw'
 import type { AuthCapabilities } from '@/features/auth/types'
-import { navGroups, unavailablePage } from './nav'
+import { navGroups, navLocation, unavailablePage } from './nav'
 
 const PROJECT = 'p1'
 const groups = navGroups(PROJECT)
 const items = groups.flatMap(g => g.items.map(item => ({ ...item, group: g.label })))
+
+// Every page module's source, for the breadcrumb check below.
+const pageSources = import.meta.glob<string>('./pages/**/*.tsx', { query: '?raw', import: 'default', eager: true })
+
+// The top-level elements of an array literal's source (`['a', f(b, c)]`
+// → `'a'`, `f(b, c)`).
+function topLevelElements(array: string): string[] {
+  const out: string[] = []
+  let depth = 0
+  let current = ''
+  for (const ch of array.slice(1, -1)) {
+    if ('([{'.includes(ch)) depth++
+    if (')]}'.includes(ch)) depth--
+    if (ch === ',' && depth === 0) { out.push(current.trim()); current = ''; continue }
+    current += ch
+  }
+  if (current.trim()) out.push(current.trim())
+  return out
+}
 
 // Route paths registered under a parent route in App.tsx's route tree.
 function routePaths(parent: string): Set<string> {
@@ -69,6 +88,39 @@ describe('nav', () => {
         expect(page.to.startsWith(item.to + '/'), page.to).toBe(true)
         const rest = page.to.slice(`/projects/${PROJECT}/`.length)
         expect([...project].some(path => path === rest || path.startsWith(rest + '/')), page.to).toBe(true)
+      }
+    }
+  })
+
+  // PageCrumbs starts every trail from navLocation (group / item), so a
+  // page's crumbs and the sidebar cannot disagree as long as every routed
+  // page is under exactly one nav item and no page retypes either label.
+  it('puts every routed page under exactly one nav item', () => {
+    // Routes with no sidebar item: project creation is reached from the
+    // project switcher and the empty-directory notice, not the sidebar.
+    const noNavItem = new Set(['projects/new'])
+    const fill = (path: string) => path.replace(/\$[a-z_]+/g, 'x')
+    const pages = [
+      ...[...routePaths('projectRoute')].map(path => `/projects/${PROJECT}/${fill(path)}`),
+      ...[...routePaths('systemRoute')].filter(path => !noNavItem.has(path)).map(path => `/${fill(path)}`),
+    ].filter(path => !path.endsWith('/$'))
+    expect(pages.length).toBeGreaterThan(20)
+    for (const path of pages) {
+      expect(navLocation(PROJECT, path), path).toBeDefined()
+      expect(items.filter(item => path === item.to || path.startsWith(item.to + '/')), path).toHaveLength(1)
+    }
+    for (const path of noNavItem) expect(navLocation(PROJECT, `/${path}`), path).toBeUndefined()
+  })
+
+  it('leaves group and item labels to PageCrumbs: no page passes one', () => {
+    const labels = new Set([...groups.map(g => g.label), ...items.map(i => i.label)])
+    const crumbProps = Object.entries(pageSources).flatMap(([file, source]) =>
+      [...source.matchAll(/<PageCrumbs items=\{(\[[^]*?\])\} \/>/g)].map(m => ({ file, items: m[1] })))
+    expect(crumbProps.length).toBeGreaterThan(20)
+    for (const { file, items: crumbItems } of crumbProps) {
+      for (const element of topLevelElements(crumbItems)) {
+        const label = /^'([^']*)'$/.exec(element)?.[1] ?? /label: '([^']*)'/.exec(element)?.[1]
+        expect(label !== undefined && labels.has(label), `${file}: ${crumbItems}`).toBe(false)
       }
     }
   })

@@ -349,6 +349,10 @@ Artifact store and the workload `/store`.
 - **Code**: `internal/integration/mlflow`, `internal/integration/outbox`.
   Tracking URIs are checked by the outbound policy (`internal/outbound`,
   [api-conventions](../playbooks/backend/api-conventions.md#calling-user-entered-urls)).
+  The dispatcher runs only where the Member's `integrations.mlflow.enabled`
+  is set (off by default); project pages read that switch from the owning
+  Member's settings (`GET /api/projects/{p}/system-settings`) and say when
+  export is off.
 - **Design**: [mlflow-tracking-adapter](../design/mlflow-tracking-adapter.md).
 
 ### federation

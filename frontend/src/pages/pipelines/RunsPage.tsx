@@ -89,7 +89,7 @@ function RunsPageInner() {
   )
 
   return (
-    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs items={['Pipelines', 'Runs']} />} />}
+    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs />} />}
       title="Runs"
       description="All pipeline run records. Each square in Steps represents one step's status."
     >

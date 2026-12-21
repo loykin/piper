@@ -360,7 +360,7 @@ export default function PipelineEditorPage() {
   if (!setupDone) {
     return (
       <DataBodyTemplate
-        topBar={<PageTopBar left={<PageCrumbs items={['Pipelines', { label: 'Templates', to: `/projects/${projectId}/pipelines` }, createCopy('Template').crumb]} />} />}
+        topBar={<PageTopBar left={<PageCrumbs items={[createCopy('Template').crumb]} />} />}
         title={createCopy('Template').title}
         description="A pipeline uses exactly one source workspace. Lock it in before you start editing."
       >
@@ -385,7 +385,7 @@ export default function PipelineEditorPage() {
   return (
     <>
       <WorkbenchBodyTemplate
-        topBar={<PageTopBar left={<PageCrumbs items={['Pipelines', { label: 'Templates', to: `/projects/${projectId}/pipelines` }, editorFromVersion ? 'New Version' : createCopy('Template').title]} />} />}
+        topBar={<PageTopBar left={<PageCrumbs items={[editorFromVersion ? 'New Version' : createCopy('Template').title]} />} />}
         title={editorFromVersion ? 'New Version' : createCopy('Template').title}
         description="Build a Piper Pipeline YAML from a source workspace, a task canvas, and a separate YAML tab."
         actions={

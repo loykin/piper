@@ -50,7 +50,7 @@ export default function ScheduleDetailPage() {
       <PageState
         query={scheduleQuery}
         noun="schedule"
-        topBar={<PageTopBar left={<PageCrumbs items={['Pipelines', { label: 'Schedules', to: `/projects/${projectId}/schedules` }, id ?? '']} />} />}
+        topBar={<PageTopBar left={<PageCrumbs items={[id ?? '']} />} />}
       />
     )
   }
@@ -60,7 +60,7 @@ export default function ScheduleDetailPage() {
   return (
     <>
     <DetailBodyTemplate
-      topBar={<PageTopBar left={<PageCrumbs items={['Pipelines', { label: 'Schedules', to: `/projects/${projectId}/schedules` }, schedule?.name ?? id ?? '']} />} />}
+      topBar={<PageTopBar left={<PageCrumbs items={[schedule?.name ?? id ?? '']} />} />}
       title={schedule?.name ?? '…'}
       description={schedule ? `${TYPE_LABEL[schedule.schedule_type] ?? schedule.schedule_type} schedule` : ''}
       actions={schedule && (

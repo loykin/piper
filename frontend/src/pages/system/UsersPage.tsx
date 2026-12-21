@@ -38,7 +38,7 @@ function UsersPageInner() {
 
   return (
     <>
-      <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs items={['System', 'Users']} />} />}
+      <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs />} />}
         title="Users"
         description="System accounts and administrator access."
       >

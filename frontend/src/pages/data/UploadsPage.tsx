@@ -7,7 +7,7 @@ import { PageCrumbs } from '@/shared/components/PageCrumbs'
 function UploadsPageInner() {
   const projectId = useProjectId()
   return (
-    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs items={['Data', 'Uploads']} />} />}
+    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs />} />}
       title="Uploads"
       description="Named, write-once folders of files in this project. A model service serves one with from_upload."
     >

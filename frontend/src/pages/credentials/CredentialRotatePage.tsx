@@ -45,14 +45,13 @@ export default function CredentialRotatePage() {
   const credential = useCredential(name)
   // Mount the form only once the kind is known, so its defaults and
   // validation rule match the credential being rotated.
-  const projectId = useProjectId()
   if (!credential.data) {
     return (
       <PageState
         query={credential}
         noun="credential"
         template="data"
-        topBar={<PageTopBar left={<PageCrumbs items={['Infrastructure', { label: 'Credentials', to: `/projects/${projectId}/credentials` }, name, 'Rotate']} />} />}
+        topBar={<PageTopBar left={<PageCrumbs items={[name, 'Rotate']} />} />}
       />
     )
   }
@@ -60,10 +59,9 @@ export default function CredentialRotatePage() {
 }
 
 function RotateShell({ name, children }: { name: string; children: ReactNode }) {
-  const projectId = useProjectId()
   return (
     <DataBodyTemplate
-      topBar={<PageTopBar left={<PageCrumbs items={['Infrastructure', { label: 'Credentials', to: `/projects/${projectId}/credentials` }, name, 'Rotate']} />} />}
+      topBar={<PageTopBar left={<PageCrumbs items={[name, 'Rotate']} />} />}
       title={`Rotate ${name}`}
       description="Replace the stored secret values. The previous values are overwritten and cannot be recovered."
     >

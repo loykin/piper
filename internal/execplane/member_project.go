@@ -89,6 +89,11 @@ func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup) memberPro
 	projectAPI.GET("/stats/capabilities", func(c *gin.Context) {
 		c.JSON(http.StatusOK, p.statsStatus())
 	})
+	// The settings of the Member that owns the project (its runtime, its
+	// integrations switches), for the forms and notices of project pages.
+	projectAPI.GET("/system-settings", func(c *gin.Context) {
+		c.JSON(http.StatusOK, p.Settings())
+	})
 
 	credential.NewHandler(p.credentials).RegisterRoutes(projectAPI)
 	alerting.NewHandler(p.alerts).RegisterRoutes(projectAPI)

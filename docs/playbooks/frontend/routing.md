@@ -14,9 +14,16 @@
   old path in the same change — no redirect (pre-release, [ADR
   0008](../../decisions/0008-no-pre-release-compatibility.md)). An unknown
   path, project-scoped or not, renders the 404 page.
-- Every page sets `topBar={<PageTopBar left={<PageCrumbs items={…} />} />}`:
-  the page's sidebar group label from `nav.ts`, then ancestors as `{ label, to }` links, then the
-  current page. Use `shared/components/PageCrumbs` rather than DesignKit's
+- Every page sets `topBar={<PageTopBar left={<PageCrumbs items={…} />} />}`.
+  `PageCrumbs` starts the trail from the sidebar: the current route's nav
+  group and nav item (`nav.ts` `navLocation`), the item linked when the page
+  is below it. `items` is only what is below the nav item: a detail name,
+  "New …", "Edit", a tab, as `{ label, to }` links for ancestors. Never pass
+  a group or item label; `nav.test.ts` fails if a page does, or if a routed
+  page is not under exactly one nav item, and `e2e/page-conventions.spec.ts`
+  checks every route's first two crumbs against the sidebar. Project
+  creation (`/projects/new`) has no nav item, so its crumbs are its `items`
+  alone. Use `shared/components/PageCrumbs` rather than DesignKit's
   `PageBreadcrumb` — the latter renders plain `href`s that ignore the `/ui`
   router basepath.
 

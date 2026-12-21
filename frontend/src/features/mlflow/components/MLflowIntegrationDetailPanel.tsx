@@ -8,7 +8,8 @@ import StatusBadge from '@/shared/components/StatusBadge'
 import { useCan } from '@/features/projects/access'
 import { useProjectId } from '@/features/projects/context'
 import { useDeleteMLflowIntegration, useMLflowIntegration, useTestMLflowIntegration } from '../hooks'
-import { toneText, warningNotice } from '@/shared/status'
+import { toneText } from '@/shared/status'
+import { MLflowExportOffNotice } from './MLflowExportOffNotice'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPlaceholder'
@@ -67,12 +68,7 @@ export function MLflowIntegrationDetailPanel({ id }: { id: string }) {
           </dl>
         </PanelTemplate.Section>
         <PanelTemplate.Section title="Health">
-          {!item.system_enabled && (
-            <p className={`mb-3 p-3 text-xs ${warningNotice}`}>
-              MLflow dispatch is disabled in the server configuration. Connection settings are preserved, but events
-              will not be exported until an operator enables integrations.mlflow.enabled.
-            </p>
-          )}
+          <MLflowExportOffNotice className="mb-3" />
           <dl className="space-y-2">
             <PanelTemplate.Row label="Pending Events">{item.pending_events}</PanelTemplate.Row>
             <PanelTemplate.Row label="Dead Events">{item.dead_events}</PanelTemplate.Row>

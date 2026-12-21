@@ -1,9 +1,8 @@
 export type { SystemSettings } from './types'
 import type { SystemSettings } from './types'
-import { api } from '@/lib/api'
-import { memberSystemPath } from '@/features/federation/api'
+import { projectApi } from '@/lib/api'
 
-/** Member `memberId`'s settings (its runtime), relayed by the Home. System admin only. */
-export async function getSystemSettings(memberId: string): Promise<SystemSettings> {
-  return api.get<SystemSettings>(memberSystemPath(memberId, '/settings'))
+/** The settings of the Member that owns project `projectId`. Any project viewer. */
+export async function getProjectSystemSettings(projectId: string): Promise<SystemSettings> {
+  return projectApi(projectId).get<SystemSettings>('/system-settings')
 }

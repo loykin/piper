@@ -58,7 +58,7 @@ export default function ScheduleDeployPage() {
     }
   }
 
-  const topBar = <PageTopBar left={<PageCrumbs items={['Pipelines', { label: 'Templates', to: templatesPath }, templateLabel, 'Deploy']} />} />
+  const topBar = <PageTopBar left={<PageCrumbs items={[templateLabel, 'Deploy']} />} />
   if (!template.data) {
     return <PageState query={template} noun="pipeline template" template="data" topBar={topBar} />
   }

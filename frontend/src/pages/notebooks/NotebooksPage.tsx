@@ -149,7 +149,7 @@ function NotebooksPageInner() {
   const activeTab = searchParams.get('tab') ?? 'servers'
 
   return (
-    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs items={['Development', 'Notebooks']} />} />}
+    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs />} />}
       title="Notebooks"
       description="Jupyter notebook servers. Open launches a server in a new tab; History lists the runs that ended."
       activeTab={activeTab}

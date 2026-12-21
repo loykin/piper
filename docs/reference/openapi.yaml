@@ -615,6 +615,19 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/StatsStatus" }
+  /api/projects/{project_id}/system-settings:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+    get:
+      x-piper-role: viewer
+      responses:
+        "200":
+          description: >-
+            The settings of the Member that owns this project: its runtime and
+            its integrations switches, for project forms and notices.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SystemSettings" }
   /api/projects/{project_id}/runs/{id}/metrics:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1345,17 +1358,6 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/UserMembership" }
-  /api/system/federation/members/{member_id}/settings:
-    parameters:
-      - $ref: "#/components/parameters/MemberID"
-    get:
-      description: System admin only. Member {member_id}'s settings, relayed to it.
-      responses:
-        "200":
-          description: Server capability state.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/SystemSettings" }
   /api/system/federation/members/{member_id}/backends:
     parameters:
       - $ref: "#/components/parameters/MemberID"
@@ -2289,6 +2291,15 @@ components:
     SystemSettings:
       type: object
       properties:
+        integrations:
+          type: object
+          properties:
+            mlflow:
+              type: object
+              properties:
+                enabled:
+                  type: boolean
+                  description: integrations.mlflow.enabled in the Member's config. When false, MLflow integrations can be saved but nothing is exported.
         runtime:
           type: object
           properties:
@@ -2499,8 +2510,10 @@ components:
         - { $ref: "#/components/schemas/MlflowIntegration" }
         - type: object
           properties:
-            system_enabled: { type: boolean, description: Whether the server-level MLflow dispatcher is enabled. }
-            health: { type: string, enum: [healthy, degraded, disabled] }
+            health:
+              type: string
+              enum: [healthy, degraded, disabled]
+              description: disabled when the integration is off or the owning Member's integrations.mlflow.enabled is false (GET /api/projects/{project_id}/system-settings).
             pending_events: { type: integer }
             dead_events: { type: integer }
             oldest_pending_age_seconds: { type: number }

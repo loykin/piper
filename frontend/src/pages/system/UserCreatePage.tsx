@@ -55,7 +55,7 @@ export default function UserCreatePage() {
 
   return (
     <DataBodyTemplate
-      topBar={<PageTopBar left={<PageCrumbs items={['System', { label: 'Users', to: '/users' }, createCopy('User').crumb]} />} />}
+      topBar={<PageTopBar left={<PageCrumbs items={[createCopy('User').crumb]} />} />}
       title={createCopy('User').title}
       description="Create a local Piper account. Usernames are login identifiers and do not need to be email addresses."
     >

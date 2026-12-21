@@ -85,7 +85,7 @@ export default function ExperimentCreatePage() {
 
   return (
     <DataBodyTemplate
-      topBar={<PageTopBar left={<PageCrumbs items={['Pipelines', { label: 'Experiments', to: `/projects/${projectId}/experiments` }, createCopy('Sweep').crumb]} />} />}
+      topBar={<PageTopBar left={<PageCrumbs items={[createCopy('Sweep').crumb]} />} />}
       title={createCopy('Sweep').title}
       description="Run one saved pipeline with multiple parameter sets under a shared experiment name."
     >

@@ -54,26 +54,14 @@ func serveSystem(router http.Handler, method, path, body string) *httptest.Respo
 }
 
 // The Member-scoped system routes reach the named Member over both
-// transports: its settings, its backends and its system credentials,
+// transports: its backends and its system credentials,
 // never the Home's Local Member's.
 func TestMemberSystemRoutesRelayToTheNamedMember(t *testing.T) {
 	for _, owner := range systemOwners(t) {
 		t.Run(owner.name, func(t *testing.T) {
 			base := "/api/system/federation/members/" + owner.memberID
 
-			rec := serveSystem(owner.router, http.MethodGet, base+"/settings", "")
-			if rec.Code != http.StatusOK {
-				t.Fatalf("GET settings = %d: %s", rec.Code, rec.Body.String())
-			}
-			var settings SystemSettings
-			if err := json.Unmarshal(rec.Body.Bytes(), &settings); err != nil {
-				t.Fatal(err)
-			}
-			if want := owner.member.Settings().Runtime.Type; settings.Runtime.Type != want {
-				t.Fatalf("runtime.type = %q, want the Member's %q", settings.Runtime.Type, want)
-			}
-
-			rec = serveSystem(owner.router, http.MethodGet, base+"/backends", "")
+			rec := serveSystem(owner.router, http.MethodGet, base+"/backends", "")
 			if rec.Code != http.StatusOK {
 				t.Fatalf("GET backends = %d: %s", rec.Code, rec.Body.String())
 			}
@@ -122,16 +110,16 @@ func TestMemberSystemRoutesUnknownAndOfflineMembers(t *testing.T) {
 	home := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	tunnel := startTunnelHome(t, map[string]string{"member-offline": "secret"})
 	router := tunnel.homeRouter(t, home)
-	if rec := serveSystem(router, http.MethodGet, "/api/system/federation/members/no-such-member/settings", ""); rec.Code != http.StatusNotFound {
+	if rec := serveSystem(router, http.MethodGet, "/api/system/federation/members/no-such-member/backends", ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown Member = %d, want 404: %s", rec.Code, rec.Body.String())
 	}
-	if rec := serveSystem(router, http.MethodGet, "/api/system/federation/members/member-offline/settings", ""); rec.Code != http.StatusServiceUnavailable {
+	if rec := serveSystem(router, http.MethodGet, "/api/system/federation/members/member-offline/backends", ""); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("offline Member = %d, want 503: %s", rec.Code, rec.Body.String())
 	}
 
 	// A Home without a Local Member has no member-local.
 	controlOnly := newTestHome(t, nil, controlplane.Config{})
-	if rec := serveSystem(controlOnly.router(nil, controlplane.Routing{}), http.MethodGet, "/api/system/federation/members/"+project.LocalMemberID+"/settings", ""); rec.Code != http.StatusNotFound {
+	if rec := serveSystem(controlOnly.router(nil, controlplane.Routing{}), http.MethodGet, "/api/system/federation/members/"+project.LocalMemberID+"/backends", ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("member-local on a Home without one = %d, want 404: %s", rec.Code, rec.Body.String())
 	}
 }
@@ -188,7 +176,7 @@ func TestMemberSystemRoutesRequireSystemAdmin(t *testing.T) {
 	provider := &denySystemProvider{testSecurityProvider{identity: &security.Identity{ID: "user-1"}}}
 	p := newTestPiperWithAuth(t, Config{OutputDir: t.TempDir()}, controlplane.AuthConfig{Authenticator: provider, Authorizer: provider})
 	router := p.Handler(nil)
-	for _, path := range []string{"/settings", "/backends", "/credentials"} {
+	for _, path := range []string{"/backends", "/credentials"} {
 		if rec := serveSystem(router, http.MethodGet, "/api/system/federation/members/"+project.LocalMemberID+path, ""); rec.Code != http.StatusForbidden {
 			t.Errorf("GET %s as a non-admin = %d, want 403: %s", path, rec.Code, rec.Body.String())
 		}
@@ -214,15 +202,15 @@ func TestMemberSystemRouterAcceptsOnlySystemDelegations(t *testing.T) {
 		return rec
 	}
 	admin := memberclient.AuthContext{ActorID: "admin", Role: security.ProjectRoleAdmin}
-	if rec := serve(admin, "", "/system/settings"); rec.Code != http.StatusOK {
+	if rec := serve(admin, "", "/system/backends"); rec.Code != http.StatusOK {
 		t.Fatalf("system delegation = %d: %s", rec.Code, rec.Body.String())
 	}
 	for _, role := range []security.ProjectRole{security.ProjectRoleMember, security.ProjectRoleViewer, 0} {
-		if rec := serve(memberclient.AuthContext{ActorID: "user", Role: role}, "", "/system/settings"); rec.Code != http.StatusForbidden {
+		if rec := serve(memberclient.AuthContext{ActorID: "user", Role: role}, "", "/system/backends"); rec.Code != http.StatusForbidden {
 			t.Errorf("system delegation with role %d = %d, want 403: %s", role, rec.Code, rec.Body.String())
 		}
 	}
-	if rec := serve(admin, "project-1", "/system/settings"); rec.Code != http.StatusNotFound {
+	if rec := serve(admin, "project-1", "/system/backends"); rec.Code != http.StatusNotFound {
 		t.Fatalf("project delegation on a system path = %d, want 404: %s", rec.Code, rec.Body.String())
 	}
 	if rec := serve(admin, "", "/projects/project-1/runs"); rec.Code != http.StatusNotFound {

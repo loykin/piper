@@ -400,6 +400,46 @@ materialized inputs), `PIPER_RUN_ID`, `PIPER_STEP_NAME` and
 
 More examples are available under [`examples`](examples).
 
+### Step metrics
+
+A step reports numbers (accuracy, loss, row counts) in one of two ways.
+
+**Final metrics file.** Write a flat JSON object of metric name → number to
+`$PIPER_OUTPUT_DIR/.metrics.json`:
+
+```python
+import json
+import os
+
+metrics = {"accuracy": 0.94, "loss": 0.31}
+with open(os.path.join(os.environ["PIPER_OUTPUT_DIR"], ".metrics.json"), "w") as f:
+    json.dump(metrics, f)
+```
+
+- Piper reads the file once, after the step's command exits with status 0.
+  A failed step's file is ignored.
+- Every value must be a JSON number. If the file is not a flat object of
+  numbers (a string, boolean, nested object or list anywhere), or is empty,
+  Piper ignores the whole file and logs a warning on the server.
+- A step with `run.source: git` or `run.path` runs in its fetched source
+  directory; a relative `.metrics.json` written there is read when
+  `$PIPER_OUTPUT_DIR` has none.
+- Each key becomes one metric point of this run and step, stamped with the
+  time Piper stored it. Piper sets no size or key-count limit; keep the
+  file small.
+
+**Streaming markers.** A line on stdout or stderr of the form
+`PIPER_METRIC <name>=<number>` (for example
+`print(f"PIPER_METRIC loss={loss}", flush=True)`) records a point while the
+step runs, stamped with the line's time. The line also stays in the step's
+log.
+
+Both go to the run's metrics (`GET /api/projects/{project_id}/runs/{id}/metrics`,
+stored in the configured metrics backend). The Experiments page compares the
+runs of an experiment by them, one `step/name` column each, using the last
+value; metric Alert Rules match them as they are recorded. MLflow export
+does not send metrics: it exports a run's params, tags and status.
+
 ### Secrets in manifests
 
 A manifest is returned exactly as it was submitted, to every project member

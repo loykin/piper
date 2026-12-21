@@ -20,12 +20,12 @@ projectApi(projectId).delete(`/notebooks/${name}`)
 // system-scoped — no project prefix
 import { api } from '@/lib/api'
 const members = await api.getList<FederationMember>('/api/system/federation/members')
-// one Member's system routes (settings, backends, system credentials)
+// one Member's system routes (backends, system credentials)
 import { memberSystemPath } from '@/features/federation/api'
-const settings = await api.get<SystemSettings>(memberSystemPath(memberId, '/settings'))
+const backends = await api.get<MemberBackends>(memberSystemPath(memberId, '/backends'))
 ```
 
-A Member's settings, backends and system credentials belong to that
+A Member's backends and system credentials belong to that
 Member, not to the Home: a page that shows them takes a Member (a
 `MemberSelect` over `useMemberChoices()`) and keys its queries by the
 Member id. The directory carries each Member's connection state, polled:
@@ -35,8 +35,10 @@ connected one, and a page shows `choices.blockedReason` when none is
 connected. A page that takes a Member from the URL does not call one that
 is not connected (`memberUnavailableReason`); it says why instead
 ([design/federation.md#connection-state](../../design/federation.md#connection-state)). A project
-page that needs the runtime reads the owning Member's settings
-(`useProjectSystemSettings()`).
+page that needs the owning Member's settings (its runtime, whether MLflow
+export is on) reads them through the project, as any viewer
+(`useProjectSystemSettings()`, `GET /system-settings`); it never asks the
+system routes, which are for system admins.
 
 Never construct `/api/projects/${id}/...` URLs by hand — use `projectApi`.
 A list endpoint that returns metadata in response headers (a truncation

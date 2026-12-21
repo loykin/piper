@@ -38,13 +38,13 @@ func TestIntegrationDetailReflectsDispatcherState(t *testing.T) {
 	item := &MLflowIntegration{ID: "ml-1", Enabled: true}
 
 	disabled := NewHandler(HandlerDeps{}).integrationDetail(context.Background(), item)
-	if disabled.SystemEnabled || disabled.Health != "disabled" {
-		t.Fatalf("dispatcher-off detail = system_enabled %v, health %q; want false, disabled", disabled.SystemEnabled, disabled.Health)
+	if disabled.Health != "disabled" {
+		t.Fatalf("dispatcher-off detail health = %q, want disabled", disabled.Health)
 	}
 
 	enabled := NewHandler(HandlerDeps{DispatcherEnabled: true}).integrationDetail(context.Background(), item)
-	if !enabled.SystemEnabled || enabled.Health != "healthy" {
-		t.Fatalf("dispatcher-on detail = system_enabled %v, health %q; want true, healthy", enabled.SystemEnabled, enabled.Health)
+	if enabled.Health != "healthy" {
+		t.Fatalf("dispatcher-on detail health = %q, want healthy", enabled.Health)
 	}
 }
 

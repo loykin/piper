@@ -114,7 +114,7 @@ function PipelinesListPageInner() {
 
   return (
     <>
-      <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs items={['Pipelines', 'Templates']} />} />}
+      <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs />} />}
         title="Pipeline Templates"
         description="Each submit creates a new versioned snapshot. Deploy to schedule or run on demand."
       >

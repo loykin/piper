@@ -1374,6 +1374,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/system-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The settings of the Member that owns this project: its runtime and its integrations switches, for project forms and notices. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SystemSettings"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/runs/{id}/metrics": {
         parameters: {
             query?: never;
@@ -3234,48 +3273,6 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["UserMembership"][];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/system/federation/members/{member_id}/settings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description A Member of this Home (member-local for the Local Member). */
-                member_id: components["parameters"]["MemberID"];
-            };
-            cookie?: never;
-        };
-        /** @description System admin only. Member {member_id}'s settings, relayed to it. */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    /** @description A Member of this Home (member-local for the Local Member). */
-                    member_id: components["parameters"]["MemberID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Server capability state. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["SystemSettings"];
                     };
                 };
             };
@@ -5152,6 +5149,12 @@ export interface components {
             created_at?: string;
         };
         SystemSettings: {
+            integrations?: {
+                mlflow?: {
+                    /** @description integrations.mlflow.enabled in the Member's config. When false, MLflow integrations can be saved but nothing is exported. */
+                    enabled?: boolean;
+                };
+            };
             runtime?: {
                 /** @enum {string} */
                 type?: "baremetal" | "docker" | "k8s";
@@ -5366,9 +5369,10 @@ export interface components {
             artifact_mode: "reference";
         };
         MlflowIntegrationDetail: components["schemas"]["MlflowIntegration"] & {
-            /** @description Whether the server-level MLflow dispatcher is enabled. */
-            system_enabled?: boolean;
-            /** @enum {string} */
+            /**
+             * @description disabled when the integration is off or the owning Member's integrations.mlflow.enabled is false (GET /api/projects/{project_id}/system-settings).
+             * @enum {string}
+             */
             health?: "healthy" | "degraded" | "disabled";
             pending_events?: number;
             dead_events?: number;

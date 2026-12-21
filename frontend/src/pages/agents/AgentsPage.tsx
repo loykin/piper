@@ -214,7 +214,7 @@ function AgentsPageInner() {
 
   return (
     <DataBodyTemplate
-      topBar={<PageTopBar left={<PageCrumbs items={['Development', 'AI Agents']} />} />}
+      topBar={<PageTopBar left={<PageCrumbs />} />}
       title="AI Agents"
       description={notebookFilter
         ? `Notebook code that AI agents ran or asked to run on ${notebookFilter} through Piper's MCP endpoint.`

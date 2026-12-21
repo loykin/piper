@@ -18,7 +18,7 @@ export default function WorkflowCreatePage() {
 
   return (
     <DataBodyTemplate
-      topBar={<PageTopBar left={<PageCrumbs items={['Pipelines', { label: 'Schedules', to: `/projects/${projectId}/schedules` }, createCopy('Schedule').crumb]} />} />}
+      topBar={<PageTopBar left={<PageCrumbs items={[createCopy('Schedule').crumb]} />} />}
       title={createCopy('Schedule').title}
       description="Register a pipeline and choose how it should be triggered."
     >

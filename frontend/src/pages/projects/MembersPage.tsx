@@ -42,7 +42,7 @@ function MembersPageInner() {
 
   return (
     <>
-      <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs items={['Infrastructure', 'Members']} />} />}
+      <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs />} />}
         title="Project Members"
         description="Project-specific access for Piper user accounts."
       >

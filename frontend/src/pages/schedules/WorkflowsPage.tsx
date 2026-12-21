@@ -116,7 +116,7 @@ function WorkflowsPageInner() {
 
   return (
     <>
-    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs items={['Pipelines', 'Schedules']} />} />}
+    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs />} />}
       title="Schedules"
       description="Manage cron and one-time pipeline schedules."
     >

@@ -215,7 +215,6 @@ const (
 // 11.1: "connection/health/backlog").
 type IntegrationDetailResponse struct {
 	IntegrationResponse
-	SystemEnabled       bool    `json:"system_enabled"`
 	Health              string  `json:"health"` // HealthHealthy, HealthDegraded or HealthDisabled
 	PendingEvents       int     `json:"pending_events"`
 	DeadEvents          int     `json:"dead_events"`
@@ -240,7 +239,6 @@ func (h *Handler) integrationDetail(ctx context.Context, item *MLflowIntegration
 func (h *Handler) integrationDetailFromBacklog(item *MLflowIntegration, backlog outbox.Backlog) IntegrationDetailResponse {
 	detail := IntegrationDetailResponse{
 		IntegrationResponse: NewIntegrationResponse(item),
-		SystemEnabled:       h.deps.DispatcherEnabled,
 		Health:              HealthDisabled,
 		PendingEvents:       backlog.Pending,
 		DeadEvents:          backlog.Dead,

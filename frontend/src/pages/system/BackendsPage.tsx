@@ -45,7 +45,7 @@ export default function BackendsPage() {
   }
 
   return (
-    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs items={['System', 'Backends']} />} />}
+    <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs />} />}
       title="Backends"
       description="Each Member runs its own artifact store and statistics backends. They are set in the Member's config file (storage: and stats:) and applied on restart."
     >

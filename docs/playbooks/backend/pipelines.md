@@ -34,6 +34,13 @@
 
   Adding a variable means adding it in the code above and to this table in
   the same change.
+- **Step metrics.** What a step writes to report metrics (`.metrics.json`,
+  `PIPER_METRIC` lines) is documented for users in the README's
+  [Step metrics](../../../README.md#step-metrics); change it there with the
+  code. The file is read by `readFinalMetrics`
+  (`internal/pipeline/worker/agent/runner.go`) and stored by
+  `persistTaskMetrics`; the markers are parsed by `parsePushedMetric`
+  (both `internal/execplane/execplane.go`).
 - **Task file and argv.** The step's `proto.Task` travels only as a file
   (0600 under `OutputDir/work/.results` on baremetal, copied into a docker
   container, the per-task Secret volume on k8s). Besides `project_id`, the

@@ -13,7 +13,7 @@ export default function CredentialCreatePage() {
 
   return (
     <DataBodyTemplate
-      topBar={<PageTopBar left={<PageCrumbs items={['Infrastructure', { label: 'Credentials', to: listPath }, createCopy('Credential').crumb]} />} />}
+      topBar={<PageTopBar left={<PageCrumbs items={[createCopy('Credential').crumb]} />} />}
       title={createCopy('Credential').title}
       description="Create a write-only credential. Stored values are never returned by the API."
     >

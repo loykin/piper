@@ -69,7 +69,7 @@ export default function MemberCreatePage() {
 
   return (
     <DataBodyTemplate
-      topBar={<PageTopBar left={<PageCrumbs items={['Infrastructure', { label: 'Members', to: `/projects/${projectId}/members` }, createCopy('Member', 'Add').crumb]} />} />}
+      topBar={<PageTopBar left={<PageCrumbs items={[createCopy('Member', 'Add').crumb]} />} />}
       title={createCopy('Member', 'Add').title}
       description="Grant an existing Piper account access to this project."
     >

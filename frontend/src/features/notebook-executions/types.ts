@@ -8,24 +8,6 @@ export type NotebookExecutionErrorCode =
   | 'path_invalid' | 'output_too_large' | 'approval_required'
   | 'approval_denied' | 'runtime_unavailable' | 'recovery_uncertain'
 
-// One cell's entry in an execution's output summary.
-export interface NotebookCellOutputStatus {
-  cell_index: number
-  cell_id?: string
-  status: 'ok' | 'error' | 'skipped'
-  execution_count?: number
-  preview?: string
-  error_name?: string
-  error_value?: string
-  truncated?: boolean
-}
-
-// The capped status summary of an execution, not the notebook's output.
-export interface NotebookOutputSummary {
-  cells: NotebookCellOutputStatus[]
-  truncated?: boolean
-}
-
 export interface NotebookExecution {
   id: string
   project_id: string
@@ -45,7 +27,6 @@ export interface NotebookExecution {
   total_cells: number
   error_code?: NotebookExecutionErrorCode
   error_message?: string
-  output_summary?: NotebookOutputSummary
   approved_by?: string
   approved_at?: string
   denied_by?: string

@@ -28,7 +28,8 @@ func NextScheduleTime(expr string, from time.Time) (time.Time, error) {
 }
 
 // BackfillSchedule creates runs for every cron tick a schedule would have
-// fired in [from, to), capped at 1000 runs. HTTP-triggered (schedule.Handler's
+// fired in [from, to] (both ends included), capped at 1000 runs. A range with
+// no tick returns an empty list. HTTP-triggered (schedule.Handler's
 // backfill route), not cron-triggered.
 func (m *Manager) BackfillSchedule(ctx context.Context, projectID, id string, from, to time.Time) ([]string, error) {
 	sc, err := m.deps.ScheduleRepo.Get(ctx, projectID, id)
@@ -64,7 +65,7 @@ func (m *Manager) BackfillSchedule(ctx context.Context, projectID, id string, fr
 		}
 	}
 
-	var runIDs []string
+	runIDs := []string{}
 	for scheduledAt := cronSchedule.Next(from.UTC().Add(-time.Nanosecond)); !scheduledAt.After(to.UTC()); scheduledAt = cronSchedule.Next(scheduledAt) {
 		if len(runIDs) >= 1000 {
 			return nil, fmt.Errorf("backfill range creates more than 1000 runs")

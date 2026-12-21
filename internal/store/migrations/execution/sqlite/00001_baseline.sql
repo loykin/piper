@@ -259,7 +259,6 @@ CREATE TABLE notebook_executions (
     total_cells       INTEGER   NOT NULL DEFAULT 0,
     error_code        TEXT      NOT NULL DEFAULT '',
     error_message     TEXT      NOT NULL DEFAULT '',
-    output_summary    BLOB      NULL,
     approved_by       TEXT      NOT NULL DEFAULT '',
     approved_at       TIMESTAMP NULL,
     denied_by         TEXT      NOT NULL DEFAULT '',

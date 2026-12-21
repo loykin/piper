@@ -95,7 +95,6 @@ var openAPIEnumValues = map[string][]string{
 		execution.ErrCodeContentConflict, execution.ErrCodePathInvalid, execution.ErrCodeOutputTooLarge,
 		execution.ErrCodeApprovalRequired, execution.ErrCodeApprovalDenied, execution.ErrCodeRuntimeUnavailable,
 		execution.ErrCodeRecoveryUncertain),
-	"NotebookCellOutputStatus.status": strs(execution.CellOK, execution.CellError, execution.CellSkipped),
 	"NotebookExecutionPolicy.mcp_policy": strs(execution.PolicyDisabled, execution.PolicyApprovalRequired,
 		execution.PolicyAllowed),
 }

@@ -83,9 +83,6 @@ export function ExecutionDetailPanel({ id, actorNames }: {
         <p className="text-sm text-destructive">{execution.error_code || 'execution_error'}</p>
         <p className="mt-1 whitespace-pre-wrap text-xs text-muted-foreground">{execution.error_message}</p>
       </PanelTemplate.Section>}
-      {execution.output_summary && <PanelTemplate.Section title="Output Summary">
-        <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted p-3 font-mono text-xs text-muted-foreground">{JSON.stringify(execution.output_summary, null, 2)}</pre>
-      </PanelTemplate.Section>}
     </PanelTemplate>
     <ConfirmDialog
       open={cancelConfirmation.open}

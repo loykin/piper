@@ -13,7 +13,6 @@ package execution
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"time"
 )
 
@@ -205,9 +204,8 @@ const MaxIdempotencyKeyLen = 128
 //
 // Storage policy (design doc §5.3): the DB never holds raw code or full
 // rich output — SourceSHA256 is the sha256 of the cell/notebook source that
-// was actually executed, and OutputSummary is a size-capped structured JSON
-// status summary, not the notebook's real outputs (those live in the
-// .ipynb files at NotebookPath / ResultPath).
+// was actually executed. The outputs live only in the executed result
+// notebook at ResultPath.
 type NotebookExecution struct {
 	ID              string `db:"id"`
 	ProjectID       string `db:"project_id"`
@@ -233,7 +231,6 @@ type NotebookExecution struct {
 	TotalCells      int    `db:"total_cells"`
 	ErrorCode       string `db:"error_code"`
 	ErrorMessage    string `db:"error_message"`
-	OutputSummary   []byte `db:"output_summary"`
 	// ApprovedBy/ApprovedAt/DeniedBy/DeniedAt record the approval workflow
 	// (§9.3) — also not in the doc's minimal field list, but needed by the
 	// audit fields §13.2 explicitly requires ("approver and approval time").
@@ -255,31 +252,30 @@ type NotebookExecution struct {
 // directly) so the wire contract can't silently change just because an
 // internal-only field is added to NotebookExecution later.
 type NotebookExecutionResponse struct {
-	ID              string         `json:"id"`
-	ProjectID       string         `json:"project_id"`
-	NotebookName    string         `json:"notebook_name"`
-	NotebookPath    string         `json:"notebook_path"`
-	ResultPath      string         `json:"result_path,omitempty"`
-	KernelSessionID string         `json:"kernel_session_id,omitempty"`
-	Kind            string         `json:"kind"`
-	Status          string         `json:"status"`
-	RequestedBy     string         `json:"requested_by,omitempty"`
-	ClientID        string         `json:"client_id,omitempty"`
-	SourceSHA256    string         `json:"source_sha256,omitempty"`
-	BaseContentHash string         `json:"base_content_hash,omitempty"`
-	CurrentCell     int            `json:"current_cell"`
-	TotalCells      int            `json:"total_cells"`
-	ErrorCode       string         `json:"error_code,omitempty"`
-	ErrorMessage    string         `json:"error_message,omitempty"`
-	OutputSummary   *OutputSummary `json:"output_summary,omitempty"`
-	ApprovedBy      string         `json:"approved_by,omitempty"`
-	ApprovedAt      *time.Time     `json:"approved_at,omitempty"`
-	DeniedBy        string         `json:"denied_by,omitempty"`
-	DeniedAt        *time.Time     `json:"denied_at,omitempty"`
-	QueuedAt        time.Time      `json:"queued_at"`
-	StartedAt       *time.Time     `json:"started_at,omitempty"`
-	FinishedAt      *time.Time     `json:"finished_at,omitempty"`
-	UpdatedAt       time.Time      `json:"updated_at"`
+	ID              string     `json:"id"`
+	ProjectID       string     `json:"project_id"`
+	NotebookName    string     `json:"notebook_name"`
+	NotebookPath    string     `json:"notebook_path"`
+	ResultPath      string     `json:"result_path,omitempty"`
+	KernelSessionID string     `json:"kernel_session_id,omitempty"`
+	Kind            string     `json:"kind"`
+	Status          string     `json:"status"`
+	RequestedBy     string     `json:"requested_by,omitempty"`
+	ClientID        string     `json:"client_id,omitempty"`
+	SourceSHA256    string     `json:"source_sha256,omitempty"`
+	BaseContentHash string     `json:"base_content_hash,omitempty"`
+	CurrentCell     int        `json:"current_cell"`
+	TotalCells      int        `json:"total_cells"`
+	ErrorCode       string     `json:"error_code,omitempty"`
+	ErrorMessage    string     `json:"error_message,omitempty"`
+	ApprovedBy      string     `json:"approved_by,omitempty"`
+	ApprovedAt      *time.Time `json:"approved_at,omitempty"`
+	DeniedBy        string     `json:"denied_by,omitempty"`
+	DeniedAt        *time.Time `json:"denied_at,omitempty"`
+	QueuedAt        time.Time  `json:"queued_at"`
+	StartedAt       *time.Time `json:"started_at,omitempty"`
+	FinishedAt      *time.Time `json:"finished_at,omitempty"`
+	UpdatedAt       time.Time  `json:"updated_at"`
 }
 
 // NewNotebookExecutionResponse maps a NotebookExecution to its wire
@@ -305,7 +301,6 @@ func NewNotebookExecutionResponse(e *NotebookExecution) *NotebookExecutionRespon
 		TotalCells:      e.TotalCells,
 		ErrorCode:       e.ErrorCode,
 		ErrorMessage:    e.ErrorMessage,
-		OutputSummary:   decodeOutputSummary(e.OutputSummary),
 		ApprovedBy:      e.ApprovedBy,
 		ApprovedAt:      e.ApprovedAt,
 		DeniedBy:        e.DeniedBy,
@@ -315,18 +310,6 @@ func NewNotebookExecutionResponse(e *NotebookExecution) *NotebookExecutionRespon
 		FinishedAt:      e.FinishedAt,
 		UpdatedAt:       e.UpdatedAt,
 	}
-}
-
-// decodeOutputSummary reads the stored summary; nil when none is stored.
-func decodeOutputSummary(raw []byte) *OutputSummary {
-	if len(raw) == 0 {
-		return nil
-	}
-	var s OutputSummary
-	if err := json.Unmarshal(raw, &s); err != nil {
-		return nil
-	}
-	return &s
 }
 
 // NewNotebookExecutionResponses maps a slice, preserving order.
@@ -342,32 +325,4 @@ func NewNotebookExecutionResponses(es []*NotebookExecution) []*NotebookExecution
 func SHA256Hex(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
-}
-
-// Cell output statuses, the values CellOutputStatus.Status takes.
-const (
-	CellOK      = "ok"
-	CellError   = "error"
-	CellSkipped = "skipped"
-)
-
-// CellOutputStatus is one cell's entry inside an OutputSummary.
-type CellOutputStatus struct {
-	CellIndex      int    `json:"cell_index"`
-	CellID         string `json:"cell_id,omitempty"`
-	Status         string `json:"status"` // CellOK, CellError or CellSkipped
-	ExecutionCount int    `json:"execution_count,omitempty"`
-	Preview        string `json:"preview,omitempty"` // truncated stdout/result preview
-	ErrorName      string `json:"error_name,omitempty"`
-	ErrorValue     string `json:"error_value,omitempty"`
-	Truncated      bool   `json:"truncated,omitempty"`
-}
-
-// OutputSummary is the capped, structured status summary stored on
-// NotebookExecution.OutputSummary (design doc §5.3 — "OutputSummary is limited to
-// status display, 64 KiB max by default"). It is not the notebook's real
-// output — that lives in the .ipynb file at NotebookPath/ResultPath.
-type OutputSummary struct {
-	Cells     []CellOutputStatus `json:"cells"`
-	Truncated bool               `json:"truncated,omitempty"`
 }

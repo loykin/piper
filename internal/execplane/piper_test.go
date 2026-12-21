@@ -570,6 +570,39 @@ func TestOnRunEndHookReceivesPersistedRunResult(t *testing.T) {
 	}
 }
 
+// A range with no cron tick creates nothing and answers an empty list, not
+// nil (the response's run_ids is a required array).
+func TestBackfillScheduleWithoutTicksReturnsEmptyList(t *testing.T) {
+	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
+	const projectID = "project-a"
+	if err := p.seedProject(context.Background(), projectID); err != nil {
+		t.Fatal(err)
+	}
+	from := time.Date(2026, 5, 29, 10, 0, 30, 0, time.UTC)
+	sc := &schedule.Schedule{
+		ID:           "sch-backfill-empty",
+		ProjectID:    projectID,
+		Name:         "train",
+		PipelineYAML: testScheduleYAML(),
+		ScheduleType: "cron",
+		CronExpr:     "0 0 1 1 *",
+		Enabled:      true,
+		NextRunAt:    from,
+		CreatedAt:    from,
+		UpdatedAt:    from,
+	}
+	if err := p.repos.Schedule.Create(context.Background(), sc); err != nil {
+		t.Fatal(err)
+	}
+	runIDs, err := p.BackfillSchedule(context.Background(), projectID, sc.ID, from, from.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runIDs == nil || len(runIDs) != 0 {
+		t.Fatalf("runIDs = %#v, want an empty, non-nil list", runIDs)
+	}
+}
+
 func TestBackfillScheduleCreatesRunsForCronRange(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	const projectID = "project-a"

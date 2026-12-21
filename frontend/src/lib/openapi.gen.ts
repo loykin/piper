@@ -1600,6 +1600,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description Creates one run for every tick of a cron schedule between from and to, both included, at most 1000. Only cron schedules can be backfilled (400 otherwise). A range with no tick creates nothing. */
         post: {
             parameters: {
                 query?: never;
@@ -5624,7 +5625,6 @@ export interface components {
             /** @enum {string} */
             error_code?: "notebook_not_running" | "kernel_unavailable" | "kernel_died" | "execution_timeout" | "execution_cancelled" | "content_conflict" | "path_invalid" | "output_too_large" | "approval_required" | "approval_denied" | "runtime_unavailable" | "recovery_uncertain";
             error_message?: string;
-            output_summary?: components["schemas"]["NotebookOutputSummary"];
             approved_by?: string;
             /** Format: date-time */
             approved_at?: string;
@@ -5639,23 +5639,6 @@ export interface components {
             finished_at?: string;
             /** Format: date-time */
             updated_at?: string;
-        };
-        /** @description Capped structured status summary of an execution, not the full notebook output. */
-        NotebookOutputSummary: {
-            cells?: components["schemas"]["NotebookCellOutputStatus"][];
-            truncated?: boolean;
-        };
-        NotebookCellOutputStatus: {
-            cell_index?: number;
-            cell_id?: string;
-            /** @enum {string} */
-            status?: "ok" | "error" | "skipped";
-            execution_count?: number;
-            /** @description Truncated stdout or result preview. */
-            preview?: string;
-            error_name?: string;
-            error_value?: string;
-            truncated?: boolean;
         };
         Viewer: {
             id?: string;

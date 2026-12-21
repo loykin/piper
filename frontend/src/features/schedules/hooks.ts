@@ -6,6 +6,7 @@ import { useProjectId } from '@/features/projects/context'
 import { usePipeline } from '@/features/pipelines/hooks'
 import { schedulePipelineYaml } from './source'
 import { backgroundPolling } from '@/lib/query'
+import { runKeys } from '@/features/runs/hooks'
 
 export const scheduleKeys = {
   all: (projectId: string) => ['schedules', projectId] as const,
@@ -87,5 +88,19 @@ export function useDeployTemplate() {
     mutationFn: ({ templateId, req }: { templateId: string; req: DeployTemplateRequest }) =>
       api.deployTemplate(projectId, templateId, req),
     onSuccess: () => qc.invalidateQueries({ queryKey: scheduleKeys.all(projectId) }),
+  })
+}
+
+/** Creates a run for every cron tick of a schedule in [from, to] (ISO timestamps). */
+export function useBackfillSchedule() {
+  const projectId = useProjectId()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, from, to }: { id: string; from: string; to: string }) =>
+      api.backfillSchedule(projectId, id, from, to),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: runKeys.all(projectId) })
+      void qc.invalidateQueries({ queryKey: scheduleKeys.all(projectId) })
+    },
   })
 }

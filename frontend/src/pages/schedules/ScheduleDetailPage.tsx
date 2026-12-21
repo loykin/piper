@@ -1,7 +1,7 @@
 import { useNavigate, useParams } from '@/lib/router'
 import { useMemo, useState } from 'react'
 import { useProjectId } from '@/features/projects/context'
-import { Power, Trash2 } from 'lucide-react'
+import { History, Power, Trash2 } from 'lucide-react'
 import { DataGrid, DataGridPaginationBar } from '@loykin/gridkit'
 import { DetailBodyTemplate, PageTopBar } from '@loykin/designkit'
 import { IconButton } from '@/components/ui/icon-button'
@@ -15,6 +15,7 @@ import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
 import { fmtDate } from '@/lib/format'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { DeleteScheduleDialog } from '@/features/schedules/components/DeleteScheduleDialog'
+import { BackfillScheduleDialog } from '@/features/schedules/components/BackfillScheduleDialog'
 import { MutationErrors } from '@/shared/components/MutationErrors'
 import { PageState } from '@/shared/components/PageState'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
@@ -40,6 +41,7 @@ export default function ScheduleDetailPage() {
   const toggle = useToggleSchedule()
   const runColumns = useMemo(() => makeScheduleRunColumns(projectId), [projectId])
   const deleteTarget = useDeleteTarget<Schedule>()
+  const [backfillTarget, setBackfillTarget] = useState<Schedule | null>(null)
   const can = useCan()
   const { yaml: pipelineYaml, templateVersion } = useSchedulePipeline(schedule)
 
@@ -70,6 +72,10 @@ export default function ScheduleDetailPage() {
               className={schedule.enabled ? 'text-primary hover:bg-primary/10' : ''} />
           )}
           <Badge variant="outline">{TYPE_LABEL[schedule.schedule_type] ?? schedule.schedule_type}</Badge>
+          {isCron && can('POST /schedules/{id}/backfill') && (
+            <IconButton icon={<History />} label="Backfill"
+              onClick={() => setBackfillTarget(schedule)} />
+          )}
           {can('DELETE /schedules/{id}') && (
             <IconButton icon={<Trash2 />} label="Delete"
               onClick={() => deleteTarget.requestDelete(schedule)}
@@ -174,6 +180,7 @@ export default function ScheduleDetailPage() {
     </DetailBodyTemplate>
 
     <DeleteScheduleDialog target={deleteTarget} onDeleted={() => navigate(`/projects/${projectId}/schedules`)} />
+    <BackfillScheduleDialog schedule={backfillTarget} onClose={() => setBackfillTarget(null)} />
     </>
   )
 }

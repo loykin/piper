@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from '@/lib/router'
-import { Power, Trash2 } from 'lucide-react'
+import { History, Power, Trash2 } from 'lucide-react'
 import { DataGrid, DataGridPaginationBar, type DataGridColumnDef } from '@loykin/gridkit'
 import { PanelTemplate } from '@loykin/designkit'
 import { useSidePanel } from '@loykin/side-panel'
@@ -16,6 +16,7 @@ import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
 import type { Schedule } from '../types'
 import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPlaceholder'
 import { DeleteScheduleDialog } from './DeleteScheduleDialog'
+import { BackfillScheduleDialog } from './BackfillScheduleDialog'
 import { MutationErrors } from '@/shared/components/MutationErrors'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import { useCan } from '@/features/projects/access'
@@ -67,6 +68,7 @@ export function ScheduleDetailPanel({ id }: { id: string }) {
   const { yaml: pipelineYaml, templateVersion } = useSchedulePipeline(schedule)
   const toggle = useToggleSchedule()
   const deleteTarget = useDeleteTarget<Schedule>()
+  const [backfillTarget, setBackfillTarget] = useState<Schedule | null>(null)
   const can = useCan()
 
   if (!schedule) return <PanelPlaceholder query={query} noun="schedule" />
@@ -89,6 +91,10 @@ export function ScheduleDetailPanel({ id }: { id: string }) {
           <Badge variant="outline" className="text-[10px]">
             {TYPE_LABEL[schedule.schedule_type] ?? schedule.schedule_type}
           </Badge>
+          {isCron && can('POST /schedules/{id}/backfill') && (
+            <IconButton icon={<History />} label="Backfill"
+              onClick={() => setBackfillTarget(schedule)} />
+          )}
           {can('DELETE /schedules/{id}') && (
             <IconButton icon={<Trash2 />} label="Delete"
               onClick={() => deleteTarget.requestDelete(schedule)}
@@ -190,6 +196,7 @@ export function ScheduleDetailPanel({ id }: { id: string }) {
     </PanelTemplate>
 
     <DeleteScheduleDialog target={deleteTarget} onDeleted={() => void close()} />
+    <BackfillScheduleDialog schedule={backfillTarget} onClose={() => setBackfillTarget(null)} />
     </>
   )
 }

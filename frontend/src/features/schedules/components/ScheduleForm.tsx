@@ -17,6 +17,7 @@ import { useCreateSchedule } from '../hooks'
 import { errorMessage } from '@/lib/format'
 import { maxRunsField, toMaxRuns } from '../maxRuns'
 import { CRON_TIMEZONE_HINT } from '../cronTimezone'
+import { localInputToISO } from '../localTime'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
 
 // Built once at module scope — uiAdapter must be referentially stable, or the
@@ -77,7 +78,7 @@ const scheduleSchema = z.object({
   if (!values.name && !yamlPipelineName(values.yaml)) {
     ctx.addIssue({ code: 'custom', path: ['name'], message: 'Enter a pipeline name or set metadata.name in the YAML.' })
   }
-  if (values.type === 'once' && !toISO(values.runAt)) {
+  if (values.type === 'once' && !localInputToISO(values.runAt)) {
     ctx.addIssue({ code: 'custom', path: ['runAt'], message: 'Run time is required for a one-time schedule.' })
   }
   if (values.type === 'cron' && values.cron.type === 'custom' && !validateCronExpression(values.cron.expression)) {
@@ -86,12 +87,6 @@ const scheduleSchema = z.object({
 })
 
 type ScheduleValues = z.infer<typeof scheduleSchema>
-
-function toISO(local: string): string {
-  if (!local) return ''
-  const d = new Date(local)
-  return Number.isNaN(d.getTime()) ? '' : d.toISOString()
-}
 
 interface ScheduleFormProps {
   initialYaml?: string
@@ -124,7 +119,7 @@ export function ScheduleForm({ initialYaml, onCreated, onCancel }: ScheduleFormP
         yaml: values.name ? withPipelineName(values.yaml, values.name) : values.yaml,
         type: values.type,
         cron: values.type === 'cron' ? toCronExpression(values.cron) : undefined,
-        run_at: values.type === 'once' ? toISO(values.runAt) : undefined,
+        run_at: values.type === 'once' ? localInputToISO(values.runAt) : undefined,
         max_runs: toMaxRuns(values.maxRuns),
       })
       onCreated(result.schedule_id)

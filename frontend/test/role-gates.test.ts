@@ -100,12 +100,15 @@ describe('role gates', () => {
     ]
     const gated = (file: string) => exempt.has(rel(file)) || read(file).includes('useCan(')
     // A dialog or form opened only from gated callers is gated by them: every
-    // file that renders one of its exported components must be gated.
+    // file that renders one of its exported components must be gated, itself
+    // or by its own callers (a form inside a dialog inside a gated page).
     const tsx = files(SRC, '.tsx')
-    const gatedByCallers = (file: string) => {
+    const gatedByCallers = (file: string, seen: Set<string> = new Set()): boolean => {
+      if (seen.has(file)) return false
+      seen.add(file)
       const names = [...read(file).matchAll(/^export (?:default )?function (\w+)/gm)].map(match => match[1])
       const callers = tsx.filter(other => other !== file && names.some(name => read(other).includes(`<${name}`)))
-      return callers.length > 0 && callers.every(gated)
+      return callers.length > 0 && callers.every(caller => gated(caller) || gatedByCallers(caller, seen))
     }
     const offenders: string[] = []
     for (const file of candidates) {

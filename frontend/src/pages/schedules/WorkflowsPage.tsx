@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useProjectId } from '@/features/projects/context'
-import { Power, Search, Trash2 } from 'lucide-react'
+import { History, Power, Search, Trash2 } from 'lucide-react'
 import { SidePanelProvider, useSidePanel } from '@loykin/side-panel'
 import { DataGrid, DataGridPaginationBar } from '@loykin/gridkit'
 import { DataBodyTemplate, PageTopBar } from '@loykin/designkit'
@@ -19,6 +19,7 @@ import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { useTextFilter } from '@/shared/hooks/useTextFilter'
 import { CreateButton } from '@/shared/components/CreateButton'
 import { DeleteScheduleDialog } from '@/features/schedules/components/DeleteScheduleDialog'
+import { BackfillScheduleDialog } from '@/features/schedules/components/BackfillScheduleDialog'
 import { MutationErrors } from '@/shared/components/MutationErrors'
 import { useCan } from '@/features/projects/access'
 
@@ -29,6 +30,8 @@ function WorkflowsPageInner() {
   const can = useCan()
   const canToggle = can('PATCH /schedules/{id}')
   const canDelete = can('DELETE /schedules/{id}')
+  const canBackfill = can('POST /schedules/{id}/backfill')
+  const [backfillTarget, setBackfillTarget] = useState<Schedule | null>(null)
   const { open, close } = useSidePanel()
   const [pageIndex, setPageIndex] = useState(0)
   const schedulesQuery = useSchedulesPaged(PAGE_SIZE, pageIndex * PAGE_SIZE)
@@ -67,7 +70,7 @@ function WorkflowsPageInner() {
   const actionColumn: DataGridColumnDef<Schedule> = useMemo(() => ({
     id: 'actions',
     header: '',
-    size: 72,
+    size: 108,
     cell: ({ row }) => {
       const s = row.original
       const isCron = s.schedule_type === 'cron'
@@ -85,6 +88,13 @@ function WorkflowsPageInner() {
               }}
               className={s.enabled ? 'text-primary hover:bg-primary/10' : ''} />
           )}
+          {isCron && canBackfill && (
+            <IconButton icon={<History />} label="Backfill"
+              onClick={(e) => {
+                e.stopPropagation()
+                setBackfillTarget(s)
+              }} />
+          )}
           {canDelete && (
             <IconButton icon={<Trash2 />} label="Delete"
               onClick={(e) => {
@@ -96,7 +106,7 @@ function WorkflowsPageInner() {
         </RowActions>
       )
     },
-  }), [toggleSchedule, requestDelete, canToggle, canDelete])
+  }), [toggleSchedule, requestDelete, canToggle, canDelete, canBackfill])
 
   // Replace base name column with name+version combined column
   const columns = useMemo(
@@ -162,6 +172,7 @@ function WorkflowsPageInner() {
     </DataBodyTemplate>
 
     <DeleteScheduleDialog target={deleteTarget} onDeleted={() => void close()} />
+    <BackfillScheduleDialog schedule={backfillTarget} onClose={() => setBackfillTarget(null)} />
     </>
   )
 }

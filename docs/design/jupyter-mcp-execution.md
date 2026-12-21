@@ -304,7 +304,6 @@ type NotebookExecution struct {
     TotalCells      int
     ErrorCode       string
     ErrorMessage    string
-    OutputSummary   []byte // bounded structured JSON
     QueuedAt        time.Time
     StartedAt       *time.Time
     FinishedAt      *time.Time
@@ -343,7 +342,11 @@ that case `ResultPath` must hold a recoverable result Notebook.
 - For `cell` executions, the input code is also added to the target Notebook
   as a new cell, or replaces the given `cell_id`, before running. The DB audit
   record stores its SHA-256 instead of the source.
-- `OutputSummary` is limited to status display, 64 KiB by default.
+- There is no per-cell output summary in the DB. An earlier draft had an
+  `OutputSummary` field (a capped per-cell status JSON). Nothing ever wrote it,
+  and the executed result Notebook at `ResultPath` already carries every
+  cell's outputs and errors, so a second summary would have been the same
+  concept stored twice. It was removed (column, API field and UI).
 - Binary/HTML/image outputs are not put whole into MCP responses; a Notebook
   or file resource URI is returned instead.
 

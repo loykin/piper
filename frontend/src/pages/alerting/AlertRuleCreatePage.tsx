@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
+import { Plus } from 'lucide-react'
 import {
   DataBodyTemplate,
   FormField,
@@ -12,13 +13,17 @@ import {
 } from '@loykin/designkit'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import { Link, useNavigate } from '@/lib/router'
+import { useNavigate } from '@/lib/router'
 import { useCreateAlertRule } from '@/features/alerting/hooks'
 import type { AlertEventType } from '@/features/alerting/types'
 import { useCredentials } from '@/features/credentials/hooks'
+import { CreateCredentialDialog } from '@/features/credentials/components/CreateCredentialDialog'
+import { NOTIFICATION_CREDENTIAL_KINDS } from '@/features/credentials/kinds'
+import { useCan } from '@/features/projects/access'
 import { useProjectId } from '@/features/projects/context'
 import { errorMessage } from '@/lib/format'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
@@ -137,6 +142,8 @@ export default function AlertRuleCreatePage() {
   const createRule = useCreateAlertRule()
   const credentials = useCredentials()
   const [submitError, setSubmitError] = useState('')
+  const canCreateChannel = useCan()('POST /credentials')
+  const [creatingChannel, setCreatingChannel] = useState(false)
   const channels = useMemo(
     () => (credentials.data ?? []).filter(item => item.kind === 'slack' || item.kind === 'webhook'),
     [credentials.data],
@@ -377,14 +384,10 @@ export default function AlertRuleCreatePage() {
           </FormField>
           <div className="space-y-2">
             <Label>Notification Channels</Label>
-            {channels.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                No Slack or webhook credential yet.{' '}
-                <Link to={`/projects/${projectId}/credentials/new`} search={{ kind: 'slack' }} className="underline underline-offset-2 hover:text-foreground">
-                  Create one
-                </Link>.
-              </p>
-            ) : channels.map(channel => (
+            {channels.length === 0 && (
+              <p className="text-sm text-muted-foreground">No Slack or webhook credential yet.</p>
+            )}
+            {channels.map(channel => (
               <div key={channel.name} className="flex items-center justify-between rounded-md border p-3">
                 <div>
                   <p className="text-sm font-medium">{channel.name}</p>
@@ -397,6 +400,12 @@ export default function AlertRuleCreatePage() {
                 />
               </div>
             ))}
+            {canCreateChannel && (
+              <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setCreatingChannel(true)}>
+                <Plus className="mr-1.5 size-3.5" />
+                {channels.length === 0 ? 'Create One' : 'New Channel'}
+              </Button>
+            )}
             {errors.notify?.message && <p className="text-sm text-destructive">{errors.notify.message}</p>}
           </div>
           <FormSubmitBar
@@ -408,6 +417,15 @@ export default function AlertRuleCreatePage() {
             onCancel={() => void navigate(listPath)}
           />
         </form>
+        {/* Outside the rule's <form>: the dialog's own form submit would
+            otherwise bubble (through the portal) to the rule form. */}
+        <CreateCredentialDialog
+          open={creatingChannel}
+          kinds={NOTIFICATION_CREDENTIAL_KINDS}
+          description="A Slack or webhook credential this rule can notify. The rule keeps what you entered so far."
+          onCreated={credential => toggleChannel(credential.name, true)}
+          onClose={() => setCreatingChannel(false)}
+        />
       </DataBodyTemplate.Group>
     </DataBodyTemplate>
   )

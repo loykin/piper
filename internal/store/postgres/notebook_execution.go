@@ -122,15 +122,15 @@ func (r *executionRepo) ListStaleKernelSessions(ctx context.Context, cutoff time
 	return out, err
 }
 
-const executionCols = `id, project_id, notebook_name, notebook_path, result_path, kernel_session_id, kind, status, requested_by, client_id, idempotency_key, request_hash, source_sha256, base_content_hash, current_cell, total_cells, error_code, error_message, output_summary, approved_by, approved_at, denied_by, denied_at, queued_at, started_at, finished_at, updated_at`
+const executionCols = `id, project_id, notebook_name, notebook_path, result_path, kernel_session_id, kind, status, requested_by, client_id, idempotency_key, request_hash, source_sha256, base_content_hash, current_cell, total_cells, error_code, error_message, approved_by, approved_at, denied_by, denied_at, queued_at, started_at, finished_at, updated_at`
 
 func (r *executionRepo) CreateExecution(ctx context.Context, e *execution.NotebookExecution) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`INSERT INTO notebook_executions (` + executionCols + `) VALUES (` + qmarks(27) + `)`)
+		q := db.Rebind(`INSERT INTO notebook_executions (` + executionCols + `) VALUES (` + qmarks(26) + `)`)
 		_, err := db.ExecContext(ctx, q,
 			e.ID, e.ProjectID, e.NotebookName, e.NotebookPath, e.ResultPath, e.KernelSessionID, e.Kind, e.Status,
 			e.RequestedBy, e.ClientID, e.IdempotencyKey, e.RequestHash, e.SourceSHA256, e.BaseContentHash,
-			e.CurrentCell, e.TotalCells, e.ErrorCode, e.ErrorMessage, e.OutputSummary,
+			e.CurrentCell, e.TotalCells, e.ErrorCode, e.ErrorMessage,
 			e.ApprovedBy, e.ApprovedAt, e.DeniedBy, e.DeniedAt, e.QueuedAt, e.StartedAt, e.FinishedAt, e.UpdatedAt)
 		if err != nil {
 			if store.IsUniqueViolation(err) {
@@ -211,9 +211,9 @@ func (r *executionRepo) CountExecutions(ctx context.Context, projectID, notebook
 
 func (r *executionRepo) UpdateExecution(ctx context.Context, e *execution.NotebookExecution) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`UPDATE notebook_executions SET kernel_session_id=?, status=?, current_cell=?, total_cells=?, error_code=?, error_message=?, output_summary=?, approved_by=?, approved_at=?, denied_by=?, denied_at=?, started_at=?, finished_at=?, updated_at=? WHERE project_id=? AND id=?`)
+		q := db.Rebind(`UPDATE notebook_executions SET kernel_session_id=?, status=?, current_cell=?, total_cells=?, error_code=?, error_message=?, approved_by=?, approved_at=?, denied_by=?, denied_at=?, started_at=?, finished_at=?, updated_at=? WHERE project_id=? AND id=?`)
 		res, err := db.ExecContext(ctx, q,
-			e.KernelSessionID, e.Status, e.CurrentCell, e.TotalCells, e.ErrorCode, e.ErrorMessage, e.OutputSummary,
+			e.KernelSessionID, e.Status, e.CurrentCell, e.TotalCells, e.ErrorCode, e.ErrorMessage,
 			e.ApprovedBy, e.ApprovedAt, e.DeniedBy, e.DeniedAt, e.StartedAt, e.FinishedAt, e.UpdatedAt, e.ProjectID, e.ID)
 		if err != nil {
 			return err

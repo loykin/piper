@@ -34,3 +34,22 @@
   deploy-from-template) renders `shared/components/PageState` until the data
   is there: loading, **not found only for a 404**, otherwise "Failed to
   Load" with Retry — and it keeps the breadcrumbs.
+
+## Inline create
+
+When a form needs a resource that may not exist yet (an alert rule's
+notification channel), it creates that resource in a dialog over the form
+instead of linking away, so nothing typed is lost:
+
+- The resource's form is one component in its feature
+  (`features/credentials/components/CredentialForm`), rendered both by its
+  create page and by the dialog (`CreateCredentialDialog`). No mode flag:
+  the caller passes data (the kinds it can use, first one preselected) and
+  callbacks (`onCreated`, `onCancel`). The form keeps its own
+  `FormSubmitBar`, in the dialog too.
+- `onCreated` receives the created resource; the caller selects it. The
+  mutation's own invalidation lists it.
+- Render the dialog outside the caller's `<form>`: React bubbles a portal's
+  submit event to its React parents.
+- Gate the button that opens it with `useCan` on the resource's create
+  operation.

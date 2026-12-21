@@ -729,6 +729,10 @@ paths:
       - $ref: "#/components/parameters/ProjectID"
     post:
       x-piper-role: member
+      description: >-
+        Creates one run for every tick of a cron schedule between from and to,
+        both included, at most 1000. Only cron schedules can be backfilled
+        (400 otherwise). A range with no tick creates nothing.
       parameters:
         - $ref: "#/components/parameters/ScheduleID"
       requestBody:
@@ -2725,7 +2729,6 @@ components:
             - runtime_unavailable
             - recovery_uncertain
         error_message: { type: string }
-        output_summary: { $ref: "#/components/schemas/NotebookOutputSummary" }
         approved_by: { type: string }
         approved_at: { type: string, format: date-time }
         denied_by: { type: string }
@@ -2734,25 +2737,6 @@ components:
         started_at: { type: string, format: date-time }
         finished_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
-    NotebookOutputSummary:
-      type: object
-      description: Capped structured status summary of an execution, not the full notebook output.
-      properties:
-        cells:
-          type: array
-          items: { $ref: "#/components/schemas/NotebookCellOutputStatus" }
-        truncated: { type: boolean }
-    NotebookCellOutputStatus:
-      type: object
-      properties:
-        cell_index: { type: integer }
-        cell_id: { type: string }
-        status: { type: string, enum: [ok, error, skipped] }
-        execution_count: { type: integer }
-        preview: { type: string, description: Truncated stdout or result preview. }
-        error_name: { type: string }
-        error_value: { type: string }
-        truncated: { type: boolean }
     Viewer:
       type: object
       properties:

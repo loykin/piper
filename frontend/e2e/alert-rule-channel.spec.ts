@@ -1,0 +1,58 @@
+import { expect, test, type APIRequestContext } from '@playwright/test'
+
+// Inline create (docs/playbooks/frontend/forms.md): the alert rule form
+// creates its notification channel in a dialog over the form. The dialog
+// offers only the kinds a rule can notify through, the rule keeps what was
+// typed, and the new channel is listed and selected.
+
+const backend = 'http://127.0.0.1:18080'
+const projectID = 'e2e'
+const api = `${backend}/api/projects/${projectID}`
+const uiBase = `/ui/projects/${projectID}`
+
+async function ok(res: Awaited<ReturnType<APIRequestContext['get']>>) {
+  expect(res.ok(), `${res.url()} → ${res.status()} ${await res.text()}`).toBeTruthy()
+  return res
+}
+
+test('an alert rule creates its channel inline and keeps its state', async ({ page, request }) => {
+  const suffix = `${Date.now()}`
+  const ruleName = `inline-rule-${suffix}`
+  const channelName = `inline-hook-${suffix}`
+
+  await page.goto(`${uiBase}/alert-rules/new`)
+  await page.locator('#alert-name').fill(ruleName)
+  await page.locator('#alert-cooldown').fill('120')
+
+  await page.getByRole('button', { name: /^(Create One|New Channel)$/ }).click()
+  const dialog = page.getByRole('dialog').filter({ hasText: 'New Credential' })
+  await expect(dialog).toBeVisible()
+
+  // Only notification kinds, Slack preselected.
+  await expect(dialog.getByRole('combobox', { name: 'Kind', exact: true })).toHaveText(/Slack/)
+  await dialog.getByRole('combobox', { name: 'Kind', exact: true }).click()
+  const options = page.getByRole('option')
+  await expect(options).toHaveText(['Slack', 'Webhook'])
+  await page.getByRole('option', { name: 'Webhook', exact: true }).click()
+
+  await dialog.locator('#credential-name').fill(channelName)
+  await dialog.getByLabel('Value 1').fill('https://hooks.example.com/piper')
+  await dialog.getByRole('button', { name: 'Create Credential', exact: true }).click()
+  await expect(dialog).toBeHidden()
+
+  // Still on the rule form, with what was typed, and the channel selected.
+  await expect(page).toHaveURL(/\/alert-rules\/new$/)
+  await expect(page.locator('#alert-name')).toHaveValue(ruleName)
+  await expect(page.locator('#alert-cooldown')).toHaveValue('120')
+  await expect(page.getByRole('switch', { name: `Send notifications to ${channelName}` })).toBeChecked()
+
+  await page.getByRole('button', { name: 'Create Alert Rule', exact: true }).click()
+  await expect(page).toHaveURL(/\/alert-rules$/)
+
+  const creds = await ok(await request.get(`${api}/credentials?limit=200`))
+  expect((await creds.json() as { name: string; kind: string }[]).find(c => c.name === channelName)?.kind).toBe('webhook')
+  const rules = await ok(await request.get(`${api}/alert-rules?limit=200`))
+  const rule = (await rules.json() as { name: string; notify: string[]; cooldown_seconds: number }[]).find(r => r.name === ruleName)
+  expect(rule?.notify).toEqual([channelName])
+  expect(rule?.cooldown_seconds).toBe(120)
+})

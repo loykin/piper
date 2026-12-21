@@ -400,6 +400,38 @@ materialized inputs), `PIPER_RUN_ID`, `PIPER_STEP_NAME` and
 
 More examples are available under [`examples`](examples).
 
+### Secrets in manifests
+
+A manifest is returned exactly as it was submitted, to every project member
+who can read it, so it round-trips through the editor
+([ADR 0012](docs/decisions/0012-definitions-are-returned-as-stored.md)).
+Do not write a secret into it. Create a project credential of kind
+`generic` (Credentials page) and reference one of its keys from an env
+entry; Piper resolves it when the workload starts:
+
+```yaml
+spec:
+  steps:
+    - name: train
+      options:
+        env:
+          - name: LOG_LEVEL
+            value: info
+          - name: DB_PASSWORD
+            valueFrom:
+              credentialRef:
+                name: training-db   # generic credential
+                key: password       # key in its data
+      run:
+        command: ["python", "train.py"]
+```
+
+Notebook and ModelService manifests take the same list under
+`spec.options.env`. A step that clones a git repository names a `git`
+credential with `run.credentialRef` instead. Log lines and error messages are
+still masked: a referenced value that a workload prints is replaced with
+`[REDACTED]`.
+
 ## Artifact storage
 
 Artifact storage is independent of execution mode.

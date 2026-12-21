@@ -45,8 +45,8 @@ type EncodedParams struct {
 //   - string/number/bool/null -> a stable string representation
 //   - object/array -> canonical (sorted-key) JSON
 //   - no automatic flattening of nested structures
-//   - values are redacted at least as strongly as run.NewRunResponse (see
-//     redactParamValue's doc comment for why this is strictly stronger)
+//   - values are redacted (see redactParamValue): params leave Piper for an
+//     external MLflow server, so they get output redaction
 //   - oversized values become an overflow tag (hash + preview) instead of
 //     being silently truncated
 //
@@ -81,17 +81,14 @@ func EncodeParams(params map[string]any) EncodedParams {
 	return out
 }
 
-// redactParamValue redacts a single already-encoded param value at least
-// as strongly as run.NewRunResponse does for the whole ParamsJSON blob:
-// run.NewRunResponse applies internal/redact.String (a "key: value"-shaped
-// pattern scan) to the entire JSON text. Applying the same String() pass to
-// each individual value here catches everything run.NewRunResponse would, plus
-// this adds a key-name check run.NewRunResponse doesn't have: a param whose *key*
-// itself looks like a secret (password/token/secret/api_key/access_key) is
-// fully redacted regardless of what its value looks like, since a value
-// like a bare API key or password often doesn't match the "key: value"
-// text pattern String() looks for (there is no embedded "key:" text — the
-// value *is* the secret).
+// redactParamValue redacts a single already-encoded param value before it
+// is exported to MLflow. It applies internal/redact.String (a "key: value"-
+// shaped pattern scan) to the value, plus a key-name check: a param whose
+// *key* itself looks like a secret (password/token/secret/api_key/
+// access_key) is fully redacted regardless of what its value looks like,
+// since a value like a bare API key or password often doesn't match the
+// "key: value" text pattern String() looks for (there is no embedded "key:"
+// text — the value *is* the secret).
 func redactParamValue(key, value string) string {
 	if secretKeyPattern.MatchString(key) {
 		return "[REDACTED]"

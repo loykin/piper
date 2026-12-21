@@ -110,22 +110,21 @@ must follow these rules so standalone and federated routing expose the same API.
 - Each API resource has one response type owned by its domain package
   (`serving.ServiceResponse`, `run.RunResponse`, `upload.Response`), built by
   one constructor (`NewServiceResponse`, `NewRunResponses`). The constructor
-  is the only place the wire shape and redaction are decided; handlers
-  serialize only these types and never call a redaction helper themselves.
-  Every YAML document in a response (a string field named `yaml` or
-  `*_yaml`: runs, schedules, services, templates, notebook servers,
-  histories) goes out through `redact.String` in that constructor, so a
-  stored spec read back (an editor opening a template version) shows
-  secrets redacted; keep secrets in credentials, not in YAML. The markers
-  are `redact.Marker` and `redact.AWSAccessKeyMarker`, and
-  `manifest.DecodeStrict` (the one gate every submitted manifest enters:
-  template, run, schedule, notebook, service) refuses a document that
-  carries one (`manifest.ErrRedactedCopy`, a 400), so a redacted copy
-  resubmitted from an editor is never stored in place of the values
-  (`TestRedactedYAMLIsRefusedOnSubmit`).
-  `TestResponseYAMLIsRedacted` finds every response type with a YAML field,
-  requires a row building it through its constructor, and fails when a
-  planted secret comes back.
+  is the only place the wire shape is decided; handlers serialize only
+  these types and never call a redaction helper themselves.
+  A definition a user submitted goes out exactly as stored ([ADR
+  0012](../../decisions/0012-definitions-are-returned-as-stored.md)): every
+  YAML document in a response (a string field named `yaml` or `*_yaml`:
+  runs, schedules, services, templates, notebook servers, histories) and a
+  run's or schedule's `params_json`. An editor that opens a definition and
+  saves it again round-trips. Secrets do not belong in a definition: an env
+  entry references a project credential by name (`valueFrom.credentialRef`,
+  see the README's "Secrets in manifests"). `redact` is for runtime output
+  only: log lines, error and diagnostic messages, metric keys, values
+  exported to an outside system.
+  `TestResponseYAMLIsAsStored` finds every response type with a YAML field,
+  requires a row building it through its constructor, and fails unless a
+  planted `password: …` line comes back byte for byte.
   A persistence model (a struct with `db` tags) carries no `json` tags and
   never reaches `c.JSON`: a model on the wire leaks every column added later
   and leaves redaction to each handler.
@@ -136,7 +135,9 @@ must follow these rules so standalone and federated routing expose the same API.
   (`token_set`) and redact URLs. Request bodies (login, credential data) are
   the only place a secret crosses the API, with one exception: the create
   that issues a credential answers its secret once (`AgentTokenCreated`, the
-  201 of `POST /agent-tokens`).
+  201 of `POST /agent-tokens`). A definition is not a secret field: it is
+  returned as the user wrote it, and a secret written inline in it is the
+  user's choice against the credentialRef rule above.
   `TestOpenAPIResponsesCarryNoSecrets` fails on a string field named like a
   secret (token, password, secret, api_key, dsn, …) in any response type;
   there is no allow-list, so reshape the field rather than exempting it. The

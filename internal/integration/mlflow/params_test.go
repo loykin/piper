@@ -85,7 +85,7 @@ func TestEncodeParams_RedactsSecretByKeyName(t *testing.T) {
 func TestEncodeParams_RedactsSecretPatternWithinValue(t *testing.T) {
 	// Same pattern internal/redact.String looks for ("key: value"-shaped
 	// text), embedded inside an otherwise-safe param's string value —
-	// exercises the run.NewRunResponse-equivalent layer, not the key-name layer.
+	// exercises the redact.String layer, not the key-name layer.
 	got := EncodeParams(map[string]any{"notes": "password: hunter2 was used"})
 	if len(got.Params) != 1 {
 		t.Fatalf("expected 1 param, got %d", len(got.Params))

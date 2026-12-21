@@ -16,7 +16,7 @@ export interface HistoryEntry {
   name: string
   status: 'stopped' | 'failed'
   reason: string
-  /** The instance's spec, redacted by the server. */
+  /** The instance's spec as it was submitted. */
   yaml: string
   created_by?: string
   started_at: string

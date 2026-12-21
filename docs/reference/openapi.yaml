@@ -2375,7 +2375,7 @@ components:
         name: { type: string }
         status: { type: string, enum: [stopped, failed] }
         reason: { type: string }
-        yaml: { type: string, description: "The instance's spec, redacted." }
+        yaml: { type: string, description: "The instance's spec as it was submitted." }
         created_by: { type: string }
         started_at: { type: string, format: date-time }
         ended_at: { type: string, format: date-time }

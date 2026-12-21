@@ -306,12 +306,14 @@ func TestListRunsScheduleFilter(t *testing.T) {
 	}
 }
 
-func TestGetRunRedactsAndAlwaysListsSteps(t *testing.T) {
+// GET /runs/{id} returns the pipeline YAML as stored (ADR 0012) and always
+// lists the steps.
+func TestGetRunReturnsStoredYAMLAndAlwaysListsSteps(t *testing.T) {
 	runs := &fakeRuns{run: &Run{ID: "run-1", ProjectID: "test-proj", Status: StatusRunning, PipelineYAML: "env:\n  password: hunter2\n"}}
 	router := newTestRouter(runs, HandlerDeps{})
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs/run-1", nil))
-	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "hunter2") || !strings.Contains(rec.Body.String(), `"steps":[]`) {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"pipeline_yaml":"env:\n  password: hunter2\n"`) || !strings.Contains(rec.Body.String(), `"steps":[]`) {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }

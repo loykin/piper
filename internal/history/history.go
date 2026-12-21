@@ -16,7 +16,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/loykin/piper/internal/httpx"
-	"github.com/loykin/piper/internal/redact"
 )
 
 // End statuses, the values Record.Status takes. The notebook and serving
@@ -58,8 +57,7 @@ type Entry struct {
 	EndedAt   time.Time `json:"ended_at"`
 }
 
-// NewEntry builds the API shape of r, its spec YAML redacted as for a live
-// instance.
+// NewEntry builds the API shape of r, its spec YAML as stored.
 func NewEntry(r Record) Entry {
 	return Entry{
 		ID:        r.ID,
@@ -67,7 +65,7 @@ func NewEntry(r Record) Entry {
 		Name:      r.Name,
 		Status:    r.Status,
 		Reason:    r.Reason,
-		YAML:      redact.String(r.YAML),
+		YAML:      r.YAML,
 		CreatedBy: r.CreatedBy,
 		StartedAt: r.StartedAt,
 		EndedAt:   r.EndedAt,

@@ -3,17 +3,16 @@ package run
 import (
 	"time"
 
-	"github.com/loykin/piper/internal/redact"
 	"github.com/loykin/piper/internal/statsstore"
 )
 
 // The types in this file are the run domain's HTTP request and response
 // bodies. Each response is built by its constructor, the one place its wire
-// shape and redaction are decided; handlers serialize only these types,
+// shape is decided; handlers serialize only these types,
 // never the persistence models.
 
-// RunResponse is the API shape of a run: the stored pipeline YAML and
-// params redacted, the pipeline version read from the YAML.
+// RunResponse is the API shape of a run: the pipeline YAML and params as
+// stored, the pipeline version read from the YAML.
 type RunResponse struct {
 	ID                string     `json:"id"`
 	ProjectID         string     `json:"project_id"`
@@ -44,8 +43,8 @@ func NewRunResponse(r *Run) RunResponse {
 		StartedAt:         r.StartedAt,
 		EndedAt:           r.EndedAt,
 		ScheduledAt:       r.ScheduledAt,
-		PipelineYAML:      redact.String(r.PipelineYAML),
-		ParamsJSON:        redact.String(r.ParamsJSON),
+		PipelineYAML:      r.PipelineYAML,
+		ParamsJSON:        r.ParamsJSON,
 		CreatedBy:         r.CreatedBy,
 		TemplateVersionID: r.TemplateVersionID,
 	}

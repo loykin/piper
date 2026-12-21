@@ -287,8 +287,8 @@ func (r *stubNotebookRepo) Count(ctx context.Context, projectID string) (int, er
 
 // GET /notebooks/history passes ?name= to the repository (the filter is
 // applied in the query, not on the page) and answers the common history
-// fields with the YAML redacted, as for a live notebook.
-func TestListNotebookHistoryFiltersByNameAndRedactsYAML(t *testing.T) {
+// fields with the YAML as stored (ADR 0012).
+func TestListNotebookHistoryFiltersByNameAndReturnsStoredYAML(t *testing.T) {
 	repo := newStubNotebookRepo()
 	repo.history = []*NotebookHistory{{
 		Record: history.Record{
@@ -312,8 +312,8 @@ func TestListNotebookHistoryFiltersByNameAndRedactsYAML(t *testing.T) {
 	if got := w.Header().Get("X-Total-Count"); got != "1" {
 		t.Fatalf("X-Total-Count = %q, want 1", got)
 	}
-	if strings.Contains(w.Body.String(), "sk-live-123") {
-		t.Fatalf("history response leaks the YAML secret: %s", w.Body.String())
+	if !strings.Contains(w.Body.String(), `"yaml":"kind: Notebook\nspec:\n  env:\n    API_KEY: sk-live-123\n"`) {
+		t.Fatalf("history response does not return the YAML as stored: %s", w.Body.String())
 	}
 	var body []map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {

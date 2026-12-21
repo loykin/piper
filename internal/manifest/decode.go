@@ -2,28 +2,17 @@ package manifest
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"io"
 
-	"github.com/loykin/piper/internal/redact"
 	"gopkg.in/yaml.v3"
 )
 
 const APIVersionV1 = "piper/v1"
 
-// ErrRedactedCopy refuses a manifest that carries a redaction marker: it
-// was copied from an API response (every YAML in a response is redacted),
-// and saving it would store the placeholders in place of the values.
-var ErrRedactedCopy = errors.New("the YAML contains " + redact.Marker + " placeholders from a redacted copy; put the real values back or move secrets to credentials")
-
-// DecodeStrict decodes exactly one YAML document and rejects unknown fields
-// and redacted copies (ErrRedactedCopy). Every user-submitted Piper
-// manifest must enter through this function.
+// DecodeStrict decodes exactly one YAML document and rejects unknown fields.
+// Every user-submitted Piper manifest must enter through this function.
 func DecodeStrict(data []byte, dst any) error {
-	if bytes.Contains(data, []byte(redact.Marker)) || bytes.Contains(data, []byte(redact.AWSAccessKeyMarker)) {
-		return ErrRedactedCopy
-	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(dst); err != nil {

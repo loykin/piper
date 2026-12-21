@@ -88,6 +88,16 @@ checks, and decisions waiting on the user) lives in one list,
 there, not only into its report. An item closes with the commit that meets
 the definition of done above. Finishing the list comes before new features.
 
+## Reviewing a change
+
+The coordinator's review asks these before looking at code quality:
+
+1. **Does a fix add a guard against something Piper itself produced?** Examples: refusing input that holds a marker the server wrote, or a check that undoes another change. If so, the earlier rule is wrong. Go back and change that rule at its owner; do not keep the guard ([overview P5](../architecture/overview.md#1-principles-and-sources)).
+2. **Does every value make a clean round trip?** For each field a response changes, trace where the UI or API clients send it back (edit forms, resubmit, copy). A value that cannot come back unchanged is a structure problem.
+3. **What do comparable tools do?** For a rule with an established convention (secrets, data exposure, API shape, auth), name the convention, e.g. Kubernetes or GitHub Actions, and follow it, or record why not in an ADR. "Security" alone is not a reason.
+
+A rule the user decided earlier is still checked against these. If it fails one, take it back to the user with the finding; don't patch around it.
+
 ## Before signing off
 
 A feature or fix counts as verified only after the

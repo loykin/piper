@@ -2,16 +2,14 @@ package schedule
 
 import (
 	"time"
-
-	"github.com/loykin/piper/internal/redact"
 )
 
 // The schedule domain's HTTP request and response bodies. A response is
-// built only by its constructor, which decides the wire shape and
-// redaction; handlers never serialize Schedule itself.
+// built only by its constructor, which decides the wire shape;
+// handlers never serialize Schedule itself.
 
 // ScheduleResponse is the API shape of a schedule: its pipeline YAML and
-// params redacted.
+// params as stored.
 type ScheduleResponse struct {
 	ID                string     `json:"id"`
 	ProjectID         string     `json:"project_id"`
@@ -35,7 +33,7 @@ func NewScheduleResponse(s *Schedule) ScheduleResponse {
 		ID:                s.ID,
 		ProjectID:         s.ProjectID,
 		Name:              s.Name,
-		PipelineYAML:      redact.String(s.PipelineYAML),
+		PipelineYAML:      s.PipelineYAML,
 		TemplateVersionID: s.VersionID,
 		ScheduleType:      s.ScheduleType,
 		CronExpr:          s.CronExpr,
@@ -43,7 +41,7 @@ func NewScheduleResponse(s *Schedule) ScheduleResponse {
 		MaxRuns:           s.MaxRuns,
 		LastRunAt:         s.LastRunAt,
 		NextRunAt:         s.NextRunAt,
-		ParamsJSON:        redact.String(s.ParamsJSON),
+		ParamsJSON:        s.ParamsJSON,
 		CreatedAt:         s.CreatedAt,
 		UpdatedAt:         s.UpdatedAt,
 	}

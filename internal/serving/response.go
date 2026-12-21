@@ -4,15 +4,14 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/history"
-	"github.com/loykin/piper/internal/redact"
 )
 
 // The serving domain's HTTP request and response bodies. A response is
-// built only by its constructor, which decides the wire shape and
-// redaction; handlers never serialize Service or ServiceHistory.
+// built only by its constructor, which decides the wire shape;
+// handlers never serialize Service or ServiceHistory.
 
 // ServiceResponse is the API shape of a deployed service: its spec YAML
-// redacted.
+// as stored.
 type ServiceResponse struct {
 	ProjectID string    `json:"project_id"`
 	Name      string    `json:"name"`
@@ -43,7 +42,7 @@ func NewServiceResponse(s *Service) ServiceResponse {
 		Namespace: s.Namespace,
 		PID:       s.PID,
 		RuntimeID: s.RuntimeID,
-		YAML:      redact.String(s.YAML),
+		YAML:      s.YAML,
 		CreatedBy: s.CreatedBy,
 		CreatedAt: s.CreatedAt,
 		UpdatedAt: s.UpdatedAt,

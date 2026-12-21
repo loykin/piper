@@ -5228,7 +5228,7 @@ export interface components {
             /** @enum {string} */
             status?: "stopped" | "failed";
             reason?: string;
-            /** @description The instance's spec, redacted. */
+            /** @description The instance's spec as it was submitted. */
             yaml?: string;
             created_by?: string;
             /** Format: date-time */

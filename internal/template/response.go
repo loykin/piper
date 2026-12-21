@@ -2,15 +2,13 @@ package template
 
 import (
 	"time"
-
-	"github.com/loykin/piper/internal/redact"
 )
 
 // The template domain's HTTP request and response bodies. A response is
 // built only by its constructor; handlers never serialize Template itself.
 
 // TemplateResponse is the API shape of a pipeline template version: its
-// YAML redacted like every YAML in a response.
+// YAML as stored, like every definition in a response.
 type TemplateResponse struct {
 	ID          string    `json:"id"`
 	ProjectID   string    `json:"project_id"`
@@ -38,7 +36,7 @@ func NewTemplateResponse(t *Template) TemplateResponse {
 		Version:     t.Version,
 		Description: t.Description,
 		Tags:        tags,
-		YAML:        redact.String(t.YAML),
+		YAML:        t.YAML,
 		SnapshotID:  t.SnapshotID,
 		VolumeID:    t.VolumeID,
 		CreatedAt:   t.CreatedAt,

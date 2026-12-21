@@ -6,7 +6,6 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/loykin/piper/internal/history"
-	"github.com/loykin/piper/internal/redact"
 )
 
 const (
@@ -103,7 +102,7 @@ func NewNotebookServerResponse(nb *NotebookServer) *NotebookServerResponse {
 		VolumeID:  nb.VolumeID,
 		Reason:    nb.Reason,
 		Image:     ManifestImage(nb.YAML),
-		YAML:      redact.String(nb.YAML),
+		YAML:      nb.YAML,
 		CreatedBy: nb.CreatedBy,
 		CreatedAt: nb.CreatedAt,
 		UpdatedAt: nb.UpdatedAt,

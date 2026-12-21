@@ -15,45 +15,52 @@ import (
 	"github.com/loykin/piper/internal/template"
 )
 
-// plantedSecret is a value redact.String removes; plantedYAML carries it
-// the way a user writes a secret into a spec.
-const (
-	plantedSecret = "hunter2-planted-secret"
-	plantedYAML   = "env:\n  password: " + plantedSecret + "\n"
-)
+// plantedYAML is a definition with a secret written inline, the way a user
+// may write one. A response returns it as stored, secret included.
+const plantedYAML = "env:\n  password: hunter2-planted-secret\n  token: abc123\n"
 
 // yamlResponseConstructors builds each response type that carries a YAML
 // document from a model holding plantedYAML, through the type's one
-// constructor. A response type with a YAML field (a string named yaml or
-// *_yaml) needs a row here: TestResponseYAMLIsRedacted fails until it has
-// one, and then fails if the constructor sends the YAML out unredacted.
-var yamlResponseConstructors = map[reflect.Type]func() any{
-	goTypeOf[run.RunResponse](): func() any {
-		return run.NewRunResponse(&run.Run{PipelineYAML: plantedYAML})
+// constructor, and returns the YAML fields of the result. A response type
+// with a YAML field (a string named yaml or *_yaml) needs a row here:
+// TestResponseYAMLIsAsStored fails until it has one, and then fails if the
+// constructor changes the YAML.
+var yamlResponseConstructors = map[reflect.Type]func() (any, []string){
+	goTypeOf[run.RunResponse](): func() (any, []string) {
+		r := run.NewRunResponse(&run.Run{PipelineYAML: plantedYAML, ParamsJSON: plantedYAML})
+		return r, []string{r.PipelineYAML, r.ParamsJSON}
 	},
-	goTypeOf[schedule.ScheduleResponse](): func() any {
-		return schedule.NewScheduleResponse(&schedule.Schedule{PipelineYAML: plantedYAML})
+	goTypeOf[schedule.ScheduleResponse](): func() (any, []string) {
+		r := schedule.NewScheduleResponse(&schedule.Schedule{PipelineYAML: plantedYAML, ParamsJSON: plantedYAML})
+		return r, []string{r.PipelineYAML, r.ParamsJSON}
 	},
-	goTypeOf[serving.ServiceResponse](): func() any {
-		return serving.NewServiceResponse(&serving.Service{YAML: plantedYAML})
+	goTypeOf[serving.ServiceResponse](): func() (any, []string) {
+		r := serving.NewServiceResponse(&serving.Service{YAML: plantedYAML})
+		return r, []string{r.YAML}
 	},
-	goTypeOf[history.Entry](): func() any {
-		return history.NewEntry(history.Record{YAML: plantedYAML})
+	goTypeOf[history.Entry](): func() (any, []string) {
+		r := history.NewEntry(history.Record{YAML: plantedYAML})
+		return r, []string{r.YAML}
 	},
-	goTypeOf[template.TemplateResponse](): func() any {
-		return template.NewTemplateResponse(&template.Template{YAML: plantedYAML})
+	goTypeOf[template.TemplateResponse](): func() (any, []string) {
+		r := template.NewTemplateResponse(&template.Template{YAML: plantedYAML})
+		return r, []string{r.YAML}
 	},
-	goTypeOf[notebook.NotebookServerResponse](): func() any {
-		return notebook.NewNotebookServerResponse(&notebook.NotebookServer{YAML: plantedYAML})
+	goTypeOf[notebook.NotebookServerResponse](): func() (any, []string) {
+		r := notebook.NewNotebookServerResponse(&notebook.NotebookServer{YAML: plantedYAML})
+		return r, []string{r.YAML}
 	},
 }
 
-// TestResponseYAMLIsRedacted holds one redaction rule for every YAML in a
-// response: the response type's constructor applies redact.String, and a
-// handler never decides it. It finds every struct reachable from a response
-// schema's Go type that has a YAML field, requires a constructor row for
-// it, and fails when that constructor's JSON carries the planted secret.
-func TestResponseYAMLIsRedacted(t *testing.T) {
+// TestResponseYAMLIsAsStored holds one rule for every definition in a
+// response: it goes out exactly as stored, so what a user opens and saves
+// again round-trips (docs/decisions/0012). Secrets belong in credentialRef,
+// not in the YAML; redaction is for runtime output only. The test finds
+// every struct reachable from a response schema's Go type that has a YAML
+// field, requires a constructor row for it, and fails unless each YAML
+// field the constructor fills, and the JSON it encodes to, carries
+// plantedYAML byte for byte.
+func TestResponseYAMLIsAsStored(t *testing.T) {
 	holders := map[reflect.Type]string{}
 	seen := map[reflect.Type]bool{}
 	for _, b := range openAPISchemaTypes {
@@ -69,23 +76,32 @@ func TestResponseYAMLIsRedacted(t *testing.T) {
 		names = append(names, typ.String())
 	}
 	sort.Strings(names)
+	wantJSON, err := json.Marshal(plantedYAML)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for typ, field := range holders {
 		build, ok := yamlResponseConstructors[typ]
 		if !ok {
 			t.Errorf("%s.%s carries YAML: add a yamlResponseConstructors row that builds it through its constructor", typ, field)
 			continue
 		}
-		resp := build()
+		resp, fields := build()
 		if got := derefType(reflect.TypeOf(resp)); got != typ {
 			t.Errorf("yamlResponseConstructors[%s] builds %s", typ, got)
 			continue
+		}
+		for _, got := range fields {
+			if got != plantedYAML {
+				t.Errorf("%s changes the stored YAML: got %q, want %q; return definitions as stored", typ, got, plantedYAML)
+			}
 		}
 		body, err := json.Marshal(resp)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(body), plantedSecret) {
-			t.Errorf("%s answers the YAML unredacted: %s; apply redact.String in its constructor", typ, body)
+		if !strings.Contains(string(body), string(wantJSON)) {
+			t.Errorf("%s does not encode the stored YAML: %s", typ, body)
 		}
 	}
 	for typ := range yamlResponseConstructors {

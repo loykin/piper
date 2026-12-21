@@ -54,7 +54,7 @@ func (s scheduleRow) toSchedule() *schedule.Schedule {
 		UpdatedAt:    s.UpdatedAt,
 	}
 	if sc.ScheduleType == "" {
-		sc.ScheduleType = "cron"
+		sc.ScheduleType = schedule.TypeCron
 	}
 	return sc
 }

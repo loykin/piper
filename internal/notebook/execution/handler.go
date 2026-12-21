@@ -106,17 +106,17 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 func writeExecutionError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, ErrNotFound):
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusNotFound, err.Error())
 	case errors.Is(err, ErrForbidden):
-		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusForbidden, err.Error())
 	case errors.Is(err, ErrLimitExceeded):
-		c.JSON(http.StatusTooManyRequests, gin.H{"error": err.Error(), "code": ErrCodeRuntimeUnavailable, "retryable": true})
+		c.JSON(http.StatusTooManyRequests, httpx.ErrorResponse{Error: err.Error(), Code: ErrCodeRuntimeUnavailable, Retryable: true})
 	case errors.Is(err, ErrConflict):
-		c.JSON(http.StatusConflict, gin.H{"error": "idempotency key reused with a different request payload", "code": "idempotency_conflict", "retryable": false})
+		c.JSON(http.StatusConflict, httpx.ErrorResponse{Error: "idempotency key reused with a different request payload", Code: "idempotency_conflict"})
 	default:
 		var de *Error
 		if errors.As(err, &de) {
-			c.JSON(statusForCode(de.Code), gin.H{"error": de.Message, "code": de.Code, "retryable": de.Retryable})
+			c.JSON(statusForCode(de.Code), httpx.ErrorResponse{Error: de.Message, Code: de.Code, Retryable: de.Retryable})
 			return
 		}
 		httpx.InternalError(c, err)
@@ -202,7 +202,7 @@ func (h *Handler) putDocument(c *gin.Context) {
 	}
 	doc, err := jupyter.ParseNotebook(body.Content)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid notebook content: " + err.Error()})
+		httpx.Error(c, http.StatusBadRequest, "invalid notebook content: "+err.Error())
 		return
 	}
 	if err := h.svc.WriteDocument(c.Request.Context(), actorFrom(c), currentProjectID(c), c.Param("name"), c.Query("path"), doc, body.BaseHash); err != nil {

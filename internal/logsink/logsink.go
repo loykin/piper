@@ -10,6 +10,15 @@ import (
 	iagent "github.com/loykin/piper/internal/agent"
 )
 
+// Log streams, the values a log line's stream takes: a process's stdout or
+// stderr, or combined when the source (a container log, a process log
+// file) interleaves both.
+const (
+	StreamStdout   = "stdout"
+	StreamStderr   = "stderr"
+	StreamCombined = "combined"
+)
+
 // LogSink receives log lines collected from a running process and forwards them
 // to the master logstore. Append is non-blocking; Stop flushes any buffered
 // lines and waits for the background sender to exit.

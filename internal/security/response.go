@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/loykin/piper/internal/httpx"
 )
 
 // RespondUnauthorized writes a 401 response for a request that carries no
@@ -18,14 +19,12 @@ func RespondUnauthorized(c *gin.Context, msg string) {
 	if msg == "" {
 		msg = "authentication required"
 	}
-	c.JSON(http.StatusUnauthorized, gin.H{"error": msg})
-	c.Abort()
+	httpx.AbortError(c, http.StatusUnauthorized, msg)
 }
 
 // RespondForbidden writes a 403 response for a caller with a resolved
 // identity that lacks the required role/permission, and aborts the gin
 // context.
 func RespondForbidden(c *gin.Context, msg string) {
-	c.JSON(http.StatusForbidden, gin.H{"error": msg})
-	c.Abort()
+	httpx.AbortError(c, http.StatusForbidden, msg)
 }

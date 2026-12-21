@@ -87,6 +87,7 @@ paths:
               schema: { $ref: "#/components/schemas/Credential" }
         "409":
           description: Credential already exists.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/credentials/{name}:
     get:
       x-piper-role: viewer
@@ -101,6 +102,7 @@ paths:
               schema: { $ref: "#/components/schemas/Credential" }
         "404":
           description: Credential not found.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     patch:
       x-piper-role: member
       parameters:
@@ -119,6 +121,7 @@ paths:
               schema: { $ref: "#/components/schemas/Credential" }
         "404":
           description: Credential not found.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     delete:
       x-piper-role: member
       parameters:
@@ -129,6 +132,7 @@ paths:
           description: Credential deleted.
         "404":
           description: Credential not found.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/credentials/{name}/rotate:
     post:
       x-piper-role: member
@@ -145,8 +149,10 @@ paths:
           description: Credential value rotated.
         "404":
           description: Credential not found.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
           description: Credential is disabled.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/credentials/{name}/test:
     post:
       x-piper-role: member
@@ -166,6 +172,7 @@ paths:
               schema: { $ref: "#/components/schemas/TestCredentialResult" }
         "502":
           description: Credential test failed.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/mlflow-integrations:
     get:
       x-piper-role: viewer
@@ -206,9 +213,15 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/MlflowIntegration" }
-        "400": { description: Invalid tracking_uri, artifact_mode, or other field. }
-        "403": { description: Project admin role required. }
-        "409": { description: An integration with this name already exists. }
+        "400":
+          description: Invalid tracking_uri, artifact_mode, or other field.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: Project admin role required.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: An integration with this name already exists.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/mlflow-integrations/{id}:
     get:
       x-piper-role: viewer
@@ -222,7 +235,9 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/MlflowIntegrationDetail" }
-        "404": { description: Integration not found. }
+        "404":
+          description: Integration not found.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     put:
       x-piper-role: admin
       summary: Replace an MLflow integration's configuration. Requires project admin.
@@ -240,10 +255,18 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/MlflowIntegration" }
-        "400": { description: Invalid tracking_uri, artifact_mode, or other field. }
-        "403": { description: Project admin role required. }
-        "404": { description: Integration not found. }
-        "409": { description: Another integration already uses this name. }
+        "400":
+          description: Invalid tracking_uri, artifact_mode, or other field.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: Project admin role required.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: Integration not found.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: Another integration already uses this name.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     delete:
       x-piper-role: admin
       summary: |
@@ -257,8 +280,12 @@ paths:
         - $ref: "#/components/parameters/MlflowIntegrationID"
       responses:
         "204": { description: Integration deleted. }
-        "403": { description: Project admin role required. }
-        "404": { description: Integration not found. }
+        "403":
+          description: Project admin role required.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: Integration not found.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/mlflow-integrations/{id}/test:
     post:
       x-piper-role: admin
@@ -275,8 +302,12 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/MlflowConnectionTestResult" }
-        "403": { description: Project admin role required. }
-        "404": { description: Integration not found. }
+        "403":
+          description: Project admin role required.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: Integration not found.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/runs/{id}/mlflow-links:
     get:
       x-piper-role: viewer
@@ -326,8 +357,12 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AlertRule" }
-        "400": { description: Invalid condition, cooldown, or notification credential. }
-        "409": { description: Rule name already exists. }
+        "400":
+          description: Invalid condition, cooldown, or notification credential.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: Rule name already exists.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/alert-rules/{id}:
     get:
       x-piper-role: viewer
@@ -340,7 +375,9 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AlertRule" }
-        "404": { description: Alert rule not found. }
+        "404":
+          description: Alert rule not found.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     patch:
       x-piper-role: member
       parameters:
@@ -357,9 +394,15 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AlertRule" }
-        "400": { description: Invalid rule. }
-        "404": { description: Alert rule not found. }
-        "409": { description: Rule name already exists. }
+        "400":
+          description: Invalid rule.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: Alert rule not found.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: Rule name already exists.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     delete:
       x-piper-role: member
       parameters:
@@ -367,7 +410,9 @@ paths:
         - $ref: "#/components/parameters/AlertRuleID"
       responses:
         "204": { description: Alert rule deleted. }
-        "404": { description: Alert rule not found. }
+        "404":
+          description: Alert rule not found.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/runs:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -384,14 +429,14 @@ paths:
           schema: { type: string }
       responses:
         "200":
-          description: Runs. Step summaries are included only when include_steps=true.
+          description: Runs. A run's steps are their own collection, GET /runs/{id}/steps.
           headers:
             X-Total-Count: { $ref: "#/components/headers/TotalCount" }
           content:
             application/json:
               schema:
                 type: array
-                items: { $ref: "#/components/schemas/RunWithSteps" }
+                items: { $ref: "#/components/schemas/Run" }
     post:
       x-piper-role: member
       requestBody:
@@ -405,7 +450,9 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/RunCreated" }
-        "400": { description: "Invalid pipeline. A step with source: local and a path needs a template snapshot: run it from a pipeline template version." }
+        "400":
+          description: "Invalid pipeline. A step with source: local and a path needs a template snapshot: run it from a pipeline template version."
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/runs/{id}:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -450,7 +497,9 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/RunCreated" }
-        "400": { description: "The run's template version no longer exists (template version <id> no longer exists)." }
+        "400":
+          description: "The run's template version no longer exists (template version <id> no longer exists)."
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/runs/{id}/steps/{step}/retry:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -637,7 +686,9 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ScheduleCreated" }
-        "400": { description: "Invalid schedule. A pipeline with a source: local step must be deployed from a pipeline template version." }
+        "400":
+          description: "Invalid schedule. A pipeline with a source: local step must be deployed from a pipeline template version."
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/schedules/{id}:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -741,7 +792,9 @@ paths:
       x-piper-role: member
       responses:
         "204": { description: Pipeline template version deleted. }
-        "409": { description: "A schedule references the version; the error names it." }
+        "409":
+          description: "A schedule references the version; the error names it."
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/notebooks:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1081,6 +1134,7 @@ paths:
             Invalid spec, or a model that does not exist in this project
             (`model <pipeline>/<step>/<artifact> of run <id> not found`,
             `upload <name> not found`). A running version is left untouched.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/services/{name}:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1122,6 +1176,7 @@ paths:
           description: Restarted.
         "400":
           description: The stored spec's model no longer exists (for example `upload <name> not found`). The running version is left untouched.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/runs/{id}/artifacts/{step}/{artifact}/view:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1187,6 +1242,7 @@ paths:
               schema: { $ref: "#/components/schemas/User" }
         "409":
           description: Setup was already completed.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/auth/login:
     post:
       security: []
@@ -1204,6 +1260,7 @@ paths:
               schema: { $ref: "#/components/schemas/SessionUser" }
         "401":
           description: Invalid credentials.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/auth/refresh:
     post:
       security: []
@@ -1220,6 +1277,7 @@ paths:
               schema: { $ref: "#/components/schemas/SessionUser" }
         "401":
           description: Missing or invalid refresh token.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/auth/logout:
     post:
       responses:
@@ -1470,6 +1528,7 @@ paths:
           description: Deleted.
         "409":
           description: The last remaining project cannot be deleted.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/members:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1581,9 +1640,15 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AgentTokenCreated" }
-        "400": { description: Invalid name, role or expires_in_days. }
-        "403": { description: The caller is not a member of the project, or the role is above the caller's. }
-        "409": { description: The caller already has a token with this name in the project. }
+        "400":
+          description: Invalid name, role or expires_in_days.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: The caller is not a member of the project, or the role is above the caller's.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: The caller already has a token with this name in the project.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/agent-tokens/{token_id}:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1600,7 +1665,9 @@ paths:
       responses:
         "204":
           description: Revoked.
-        "404": { description: No such token visible to the caller. }
+        "404":
+          description: No such token visible to the caller.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/experiments:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1824,8 +1891,10 @@ paths:
               schema: { $ref: "#/components/schemas/NotebookVolumeFiles" }
         "409":
           description: The volume's files are not reachable (e.g. no running notebook for a k8s volume).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "503":
           description: The volume is transitioning; retry after `Retry-After` seconds.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/services/history:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1896,11 +1965,15 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Upload" }
-        "400": { description: Invalid name, file path, repeated path, or no files. }
+        "400":
+          description: Invalid name, file path, repeated path, or no files.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
           description: "An upload with this name exists: `upload <name> already exists; delete it or choose another name`."
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "503":
           description: No artifact store is configured.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/uploads/{name}:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1916,14 +1989,18 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/UploadDetail" }
-        "404": { description: No upload of this name. }
+        "404":
+          description: No upload of this name.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     delete:
       x-piper-role: member
       description: Project member only. Deletes the upload and its files. A service that names it fails its next Restart with `upload <name> not found`.
       responses:
         "204":
           description: Deleted.
-        "404": { description: No upload of this name. }
+        "404":
+          description: No upload of this name.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/uploads/{name}/files/{path}:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1944,7 +2021,9 @@ paths:
           content:
             application/octet-stream:
               schema: { type: string, format: binary }
-        "404": { description: No upload of this name, or no such file in it. }
+        "404":
+          description: No upload of this name, or no such file in it.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   /api/projects/{project_id}/viewers:
     parameters:
@@ -2053,6 +2132,17 @@ components:
       description: Total rows matching the filter, ignoring limit/offset. Sent whenever `limit` is.
       schema: { type: integer }
   schemas:
+    Error:
+      type: object
+      description: >-
+        The body of every 4xx and 5xx answer (httpx.ErrorResponse). A 500
+        carries only a message and a reference id to search the server log
+        for, e.g. `internal error (ref 3f9a2c1b)`.
+      required: [error]
+      properties:
+        error: { type: string, description: A message for the user. }
+        code: { type: string, description: "A machine-readable failure a client acts on (for example volume_transitioning); absent for most errors." }
+        retryable: { type: boolean, description: The same request may succeed later; absent means false. }
     Credentials:
       type: object
       required: [username, password]
@@ -2491,14 +2581,6 @@ components:
         params_json: { type: string }
         created_by: { type: string }
         template_version_id: { type: string, description: "Pipeline template version the run started from; absent for a raw-YAML run." }
-    RunWithSteps:
-      allOf:
-        - $ref: "#/components/schemas/Run"
-        - type: object
-          properties:
-            steps:
-              type: array
-              items: { $ref: "#/components/schemas/Step" }
     Step:
       type: object
       properties:
@@ -2695,7 +2777,7 @@ components:
         run_id: { type: string }
         step_name: { type: string }
         ts: { type: string, format: date-time }
-        stream: { type: string, enum: [stdout, stderr] }
+        stream: { type: string, enum: [stdout, stderr, combined], description: "combined: the source interleaves stdout and stderr (a container or process log)." }
         line: { type: string }
     StepArtifacts:
       type: object

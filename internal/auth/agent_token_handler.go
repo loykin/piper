@@ -92,7 +92,7 @@ func (h *AgentTokenHandler) create(c *gin.Context) {
 	}
 	role, err := security.ParseProjectRole(req.Role)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	days := security.AgentTokenDefaultDays
@@ -106,13 +106,13 @@ func (h *AgentTokenHandler) create(c *gin.Context) {
 	})
 	switch {
 	case errors.Is(err, security.ErrAgentTokenInvalid):
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusBadRequest, err.Error())
 		return
 	case errors.Is(err, security.ErrAgentTokenForbidden):
 		security.RespondForbidden(c, err.Error())
 		return
 	case errors.Is(err, security.ErrAgentTokenNameTaken):
-		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusConflict, err.Error())
 		return
 	case err != nil:
 		httpx.InternalError(c, err)

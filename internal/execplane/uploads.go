@@ -104,7 +104,7 @@ func (p *App) getUpload(c *gin.Context) {
 func (p *App) downloadUploadFile(c *gin.Context) {
 	rel, err := objectkey.CleanUploadPath(c.Param("path"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	u := p.lookupUpload(c)
@@ -113,7 +113,7 @@ func (p *App) downloadUploadFile(c *gin.Context) {
 	}
 	rc, err := p.store.Get(c.Request.Context(), objectkey.Upload(u.ProjectID, u.ID)+rel)
 	if errors.Is(err, storage.ErrNotFound) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "file not found"})
+		httpx.Error(c, http.StatusNotFound, "file not found")
 		return
 	}
 	if err != nil {
@@ -159,7 +159,7 @@ func (p *App) createUpload(c *gin.Context) {
 	projectID := currentProject(c)
 	reader, err := c.Request.MultipartReader()
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "multipart form body is required"})
+		httpx.Error(c, http.StatusBadRequest, "multipart form body is required")
 		return
 	}
 
@@ -173,23 +173,23 @@ func (p *App) createUpload(c *gin.Context) {
 			break
 		}
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "malformed multipart body"})
+			httpx.Error(c, http.StatusBadRequest, "malformed multipart body")
 			return
 		}
 		switch part.FormName() {
 		case "name":
 			if name != "" {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "name is given more than once"})
+				httpx.Error(c, http.StatusBadRequest, "name is given more than once")
 				return
 			}
 			raw, err := io.ReadAll(io.LimitReader(part, 256))
 			if err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "malformed multipart body"})
+				httpx.Error(c, http.StatusBadRequest, "malformed multipart body")
 				return
 			}
 			name = string(raw)
 			if err := upload.ValidateName(name); err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				httpx.Error(c, http.StatusBadRequest, err.Error())
 				return
 			}
 			existing, err := p.repos.Upload.GetByName(ctx, projectID, name)
@@ -198,22 +198,22 @@ func (p *App) createUpload(c *gin.Context) {
 				return
 			}
 			if existing != nil {
-				c.JSON(http.StatusConflict, gin.H{"error": errUploadNameTaken(name).Error()})
+				httpx.Error(c, http.StatusConflict, errUploadNameTaken(name).Error())
 				return
 			}
 			id = uuid.NewString()
 		case "files":
 			if id == "" {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "the name field must come before the files"})
+				httpx.Error(c, http.StatusBadRequest, "the name field must come before the files")
 				return
 			}
 			rel, err := objectkey.CleanUploadPath(partFilename(part))
 			if err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				httpx.Error(c, http.StatusBadRequest, err.Error())
 				return
 			}
 			if seen[rel] {
-				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("file path %q is given more than once", rel)})
+				httpx.Error(c, http.StatusBadRequest, fmt.Sprintf("file path %q is given more than once", rel))
 				return
 			}
 			seen[rel] = true
@@ -221,7 +221,7 @@ func (p *App) createUpload(c *gin.Context) {
 			if err != nil {
 				var tooLarge *http.MaxBytesError
 				if errors.As(err, &tooLarge) {
-					c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": fmt.Sprintf("request body too large (max %d bytes)", tooLarge.Limit)})
+					httpx.Error(c, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body too large (max %d bytes)", tooLarge.Limit))
 					return
 				}
 				httpx.InternalError(c, err, "store upload file")
@@ -229,16 +229,16 @@ func (p *App) createUpload(c *gin.Context) {
 			}
 			size += n
 		default:
-			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("unexpected form field %q", part.FormName())})
+			httpx.Error(c, http.StatusBadRequest, fmt.Sprintf("unexpected form field %q", part.FormName()))
 			return
 		}
 	}
 	if name == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "name is required"})
+		httpx.Error(c, http.StatusBadRequest, "name is required")
 		return
 	}
 	if len(seen) == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "at least one file is required"})
+		httpx.Error(c, http.StatusBadRequest, "at least one file is required")
 		return
 	}
 
@@ -248,7 +248,7 @@ func (p *App) createUpload(c *gin.Context) {
 	}
 	if err := p.repos.Upload.Create(ctx, u); err != nil {
 		if errors.Is(err, upload.ErrNameTaken) {
-			c.JSON(http.StatusConflict, gin.H{"error": errUploadNameTaken(name).Error()})
+			httpx.Error(c, http.StatusConflict, errUploadNameTaken(name).Error())
 			return
 		}
 		httpx.InternalError(c, err)

@@ -177,7 +177,7 @@ func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipe
 			ProjectID: opts.ProjectID,
 			RunID:     runID,
 			StepName:  s.Name,
-			Status:    "pending",
+			Status:    run.StepPending,
 		}); err != nil {
 			slog.Warn("init step failed", "run_id", runID, "step", s.Name, "err", err)
 		}
@@ -266,12 +266,12 @@ func (m *Manager) StartRunFromAPIWithID(ctx context.Context, runID string, req R
 	}
 	pl, err := pipeline.Parse([]byte(yamlText))
 	if err != nil {
-		return "", fmt.Errorf("parse: %w", err)
+		return "", pipeline.InvalidRunInput(fmt.Errorf("parse: %w", err))
 	}
 
 	dag, err := pipeline.BuildDAG(pl)
 	if err != nil {
-		return "", fmt.Errorf("build dag: %w", err)
+		return "", pipeline.InvalidRunInput(fmt.Errorf("build dag: %w", err))
 	}
 
 	// Future-scheduled runs are stored but not enqueued yet.

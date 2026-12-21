@@ -58,7 +58,7 @@ func (h *Handler) get(c *gin.Context) {
 		return
 	}
 	if item == nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "credential not found"})
+		httpx.Error(c, http.StatusNotFound, "credential not found")
 		return
 	}
 	c.JSON(http.StatusOK, NewResponse(item))
@@ -95,7 +95,7 @@ func (h *Handler) patch(c *gin.Context) {
 	projectContext, _ := project.FromContext(c.Request.Context())
 	name := strings.TrimSpace(c.Param("name"))
 	if name == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "credential name is required"})
+		httpx.Error(c, http.StatusBadRequest, "credential name is required")
 		return
 	}
 	var req PatchRequest
@@ -135,7 +135,7 @@ func (h *Handler) delete(c *gin.Context) {
 	projectContext, _ := project.FromContext(c.Request.Context())
 	name := strings.TrimSpace(c.Param("name"))
 	if name == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "credential name is required"})
+		httpx.Error(c, http.StatusBadRequest, "credential name is required")
 		return
 	}
 	if err := h.store.Delete(c.Request.Context(), projectContext.ID, name); err != nil {
@@ -148,17 +148,17 @@ func (h *Handler) delete(c *gin.Context) {
 func respondError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, ErrAlreadyExists):
-		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusConflict, err.Error())
 	case errors.Is(err, ErrNotFound):
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusNotFound, err.Error())
 	case errors.Is(err, ErrDisabled):
-		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusConflict, err.Error())
 	case errors.Is(err, ErrInUse):
-		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusConflict, err.Error())
 	case errors.Is(err, ErrInvalid):
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusBadRequest, err.Error())
 	case errors.Is(err, ErrScopeViolation):
-		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusForbidden, err.Error())
 	default:
 		httpx.InternalError(c, err)
 	}

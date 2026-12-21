@@ -85,16 +85,16 @@ func (h *Handler) createService(c *gin.Context) {
 		return
 	}
 	if h.deps.Deploy == nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Deploy not configured"})
+		httpx.Error(c, http.StatusInternalServerError, "Deploy not configured")
 		return
 	}
 	if _, err := Parse([]byte(req.YAML)); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	svc, err := h.deps.Deploy(c.Request.Context(), currentProjectID(c), []byte(req.YAML))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	c.JSON(http.StatusCreated, NewServiceResponse(svc))
@@ -129,7 +129,7 @@ func (h *Handler) getService(c *gin.Context) {
 		return
 	}
 	if svc == nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "service not found"})
+		httpx.Error(c, http.StatusNotFound, "service not found")
 		return
 	}
 	c.JSON(http.StatusOK, NewServiceResponse(svc))
@@ -140,7 +140,7 @@ func (h *Handler) deleteService(c *gin.Context) {
 	name := c.Param("name")
 	if err := h.deps.Delete(c.Request.Context(), currentProjectID(c), name); err != nil {
 		if errors.Is(err, ErrNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "service not found"})
+			httpx.Error(c, http.StatusNotFound, "service not found")
 			return
 		}
 		httpx.InternalError(c, err)
@@ -158,7 +158,7 @@ func (h *Handler) restartService(c *gin.Context) {
 		return
 	}
 	if svc == nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "service not found"})
+		httpx.Error(c, http.StatusNotFound, "service not found")
 		return
 	}
 	if h.deps.Restart != nil {
@@ -167,7 +167,7 @@ func (h *Handler) restartService(c *gin.Context) {
 			// upload, an expired artifact) is the caller's to fix: 400 with
 			// the resolver's message, and the running version is untouched.
 			if errors.Is(err, ErrModelNotFound) {
-				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				httpx.Error(c, http.StatusBadRequest, err.Error())
 				return
 			}
 			httpx.InternalError(c, err)

@@ -576,7 +576,7 @@ func (d *Driver) ensureNotebookLogStream(ctx context.Context, projectID, name st
 		defer func() { _ = rc.Close() }()
 		sc := bufio.NewScanner(rc)
 		for sc.Scan() {
-			sink.Append(runID, "runtime", "combined", sc.Text(), time.Now())
+			sink.Append(runID, "runtime", logsink.StreamCombined, sc.Text(), time.Now())
 		}
 	}()
 }

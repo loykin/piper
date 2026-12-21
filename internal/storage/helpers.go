@@ -139,6 +139,14 @@ func UploadPath(ctx context.Context, s Store, localPath, prefix string) error {
 	return UploadDir(ctx, s, localPath, prefix)
 }
 
+// URL schemes Open accepts.
+const (
+	SchemeS3    = "s3"
+	SchemeFile  = "file"
+	SchemeHTTP  = "http"
+	SchemeHTTPS = "https"
+)
+
 // Open creates a Store from a URL string.
 //
 // Supported schemes:
@@ -152,9 +160,9 @@ func Open(rawURL string, token string) (Store, error) {
 		return nil, fmt.Errorf("blobstore: invalid URL %q: %w", rawURL, err)
 	}
 	switch u.Scheme {
-	case "s3":
+	case SchemeS3:
 		return openS3(u)
-	case "file":
+	case SchemeFile:
 		// file:///abs/path  →  u.Host=="", u.Path=="/abs/path"
 		// file://./rel      →  u.Host==".", u.Path=="/rel" — treat host+path
 		root := u.Path
@@ -162,7 +170,7 @@ func Open(rawURL string, token string) (Store, error) {
 			root = u.Host + u.Path
 		}
 		return NewLocal(root)
-	case "http", "https":
+	case SchemeHTTP, SchemeHTTPS:
 		return NewHTTPStore(rawURL, token), nil
 	default:
 		return nil, fmt.Errorf("blobstore: unsupported scheme %q in %q", u.Scheme, rawURL)

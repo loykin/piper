@@ -22,7 +22,7 @@ func StartCollector(logFile, runID, stepName string, sink logsink.LogSink) func(
 		Include:             []string{logFile},
 		StoreOffsets:        false,
 		OnEventFunc: func(e freader.LineEvent) {
-			sink.Append(runID, stepName, "combined", e.Line, e.Ts)
+			sink.Append(runID, stepName, logsink.StreamCombined, e.Line, e.Ts)
 		},
 	}
 	collector, err := freader.NewCollector(cfg)

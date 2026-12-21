@@ -45,6 +45,5 @@ type StepRepository interface {
 	// (not an error) in that case.
 	UpsertCAS(ctx context.Context, s *Step) (applied bool, err error)
 	List(ctx context.Context, projectID, runID string) ([]*Step, error)
-	ListByRuns(ctx context.Context, projectID string, runIDs []string) (map[string][]*Step, error)
 	DeleteByRun(ctx context.Context, projectID, runID string) error
 }

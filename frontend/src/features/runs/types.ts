@@ -18,11 +18,6 @@ export interface Run {
   template_version_id?: string
 }
 
-/** A run of GET /runs: its steps are included only with include_steps=true. */
-export interface RunWithSteps extends Run {
-  steps?: Step[]
-}
-
 export interface Step {
   project_id: string
   run_id: string
@@ -56,7 +51,7 @@ export interface LogLine {
   run_id: string
   step_name: string
   ts: string
-  stream: 'stdout' | 'stderr'
+  stream: 'stdout' | 'stderr' | 'combined'
   line: string
 }
 
@@ -85,7 +80,6 @@ export interface RunFilter {
   metric_key?: string
   metric_order?: string
   schedule_id?: string
-  include_steps?: boolean
   /** Caps the number of rows returned. Omit for "no limit" (existing behavior). */
   limit?: number
   offset?: number

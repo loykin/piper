@@ -24,6 +24,7 @@ import (
 	"github.com/loykin/piper/internal/credential"
 	"github.com/loykin/piper/internal/federation"
 	"github.com/loykin/piper/internal/history"
+	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/integration/mlflow"
 	"github.com/loykin/piper/internal/membertunnel"
 	"github.com/loykin/piper/internal/notebook"
@@ -64,6 +65,8 @@ func goTypeOf[T any]() reflect.Type { return reflect.TypeOf((*T)(nil)).Elem() }
 // schema and secret checks below run on: a new schema needs a row here, and
 // the row names the type the handler actually passes to c.JSON or BindJSON.
 var openAPISchemaTypes = []schemaBinding{
+	// every 4xx/5xx body (internal/httpx/errors.go)
+	{"Error", goTypeOf[httpx.ErrorResponse](), responseSchema},
 	// capabilities (internal/controlplane/routes_auth.go)
 	{"Capabilities", goTypeOf[controlplane.CapabilitiesResponse](), responseSchema},
 	// auth (internal/auth/handler.go)
@@ -121,7 +124,6 @@ var openAPISchemaTypes = []schemaBinding{
 	{"SubmitRunRequest", goTypeOf[run.SubmitRequest](), requestSchema},
 	{"RunCreated", goTypeOf[run.RunCreatedResponse](), responseSchema},
 	{"Run", goTypeOf[run.RunResponse](), responseSchema},
-	{"RunWithSteps", goTypeOf[run.RunWithStepsResponse](), responseSchema},
 	{"RunDetail", goTypeOf[run.RunDetailResponse](), responseSchema},
 	{"RunStatus", goTypeOf[run.RunStatusResponse](), responseSchema},
 	{"RerunRequest", goTypeOf[run.RerunRequest](), requestSchema},

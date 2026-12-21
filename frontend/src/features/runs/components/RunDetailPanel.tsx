@@ -4,6 +4,7 @@ import { useSidePanel } from '@loykin/side-panel'
 import { Link } from '@/lib/router'
 import { useProjectId } from '@/features/projects/context'
 import { IconButton } from '@/components/ui/icon-button'
+import { isRunLive } from '@/features/runs/status'
 import { useRun, useRunSteps, useCancelRun, useRerunRun } from '@/features/runs/hooks'
 import StatusBadge from '@/shared/components/StatusBadge'
 import { RunActionConfirmDialog, type RunConfirmVerb } from '@/features/runs/components/RunActionConfirmDialog'
@@ -20,7 +21,7 @@ export function RunDetailPanel({ id }: { id: string }) {
 
   const query = useRun(id)
   const run = query.data ?? null
-  const { data: steps = [] } = useRunSteps(id)
+  const { data: steps = [] } = useRunSteps(id, isRunLive(run?.status))
 
   const { mutateAsync: cancelRun, isPending: cancelling } = useCancelRun()
   const { mutateAsync: rerunRun } = useRerunRun()
@@ -49,13 +50,13 @@ export function RunDetailPanel({ id }: { id: string }) {
         <div className="flex items-center gap-1">
           {can('POST /runs/{id}/cancel') && (
             <IconButton icon={<XCircle />} label="Cancel"
-              disabled={run.status !== 'running' && run.status !== 'scheduled'}
+              disabled={!isRunLive(run.status)}
               onClick={() => confirmation.requestAction('cancel')}
               className={toneAction.attention} />
           )}
           {can('POST /runs/{id}/rerun') && (
             <IconButton icon={<RotateCcw />} label="Rerun"
-              disabled={run.status === 'running' || run.status === 'scheduled'}
+              disabled={isRunLive(run.status)}
               onClick={rerun}
               className={toneAction.accent} />
           )}

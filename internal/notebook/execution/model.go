@@ -344,11 +344,18 @@ func SHA256Hex(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// Cell output statuses, the values CellOutputStatus.Status takes.
+const (
+	CellOK      = "ok"
+	CellError   = "error"
+	CellSkipped = "skipped"
+)
+
 // CellOutputStatus is one cell's entry inside an OutputSummary.
 type CellOutputStatus struct {
 	CellIndex      int    `json:"cell_index"`
 	CellID         string `json:"cell_id,omitempty"`
-	Status         string `json:"status"` // ok | error | skipped
+	Status         string `json:"status"` // CellOK, CellError or CellSkipped
 	ExecutionCount int    `json:"execution_count,omitempty"`
 	Preview        string `json:"preview,omitempty"` // truncated stdout/result preview
 	ErrorName      string `json:"error_name,omitempty"`

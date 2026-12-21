@@ -24,7 +24,7 @@ func ApplyCron(sc *Schedule, cron string, now time.Time, nextTime func(string, t
 	if err != nil {
 		return ErrInvalidCronExpr
 	}
-	sc.ScheduleType = "cron"
+	sc.ScheduleType = TypeCron
 	sc.CronExpr = cron
 	sc.NextRunAt = nextRunAt
 	return nil

@@ -38,7 +38,7 @@ func (m *Manager) BackfillSchedule(ctx context.Context, projectID, id string, fr
 	if sc == nil {
 		return nil, fmt.Errorf("schedule %q not found", id)
 	}
-	if sc.ScheduleType != "cron" {
+	if sc.ScheduleType != schedule.TypeCron {
 		return nil, fmt.Errorf("backfill requires a cron schedule")
 	}
 	cronSchedule, err := cronParser.Parse(sc.CronExpr)

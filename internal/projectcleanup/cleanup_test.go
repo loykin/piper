@@ -331,10 +331,7 @@ type fakeStepRepo struct{}
 func (fakeStepRepo) Upsert(context.Context, *run.Step) error                   { return nil }
 func (fakeStepRepo) UpsertCAS(context.Context, *run.Step) (bool, error)        { return true, nil }
 func (fakeStepRepo) List(context.Context, string, string) ([]*run.Step, error) { return nil, nil }
-func (fakeStepRepo) ListByRuns(context.Context, string, []string) (map[string][]*run.Step, error) {
-	return nil, nil
-}
-func (fakeStepRepo) DeleteByRun(context.Context, string, string) error { return nil }
+func (fakeStepRepo) DeleteByRun(context.Context, string, string) error         { return nil }
 
 type fakeRunDeleter struct {
 	deletedIDs []string

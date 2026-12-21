@@ -12,6 +12,7 @@ import { useRunsPaged, useRerunRun } from '@/features/runs/hooks'
 import { useSchedules } from '@/features/schedules/hooks'
 import { RowActions } from '@/shared/components/RowActions'
 import type { Run } from '@/features/runs/api'
+import { isRunLive } from '@/features/runs/status'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { useTextFilter } from '@/shared/hooks/useTextFilter'
 import { MutationErrors } from '@/shared/components/MutationErrors'
@@ -22,7 +23,7 @@ const PAGE_SIZE = 20
 function RunsPageInner() {
   const { open } = useSidePanel()
   const [pageIndex, setPageIndex] = useState(0)
-  const runsQuery = useRunsPaged({ include_steps: true, limit: PAGE_SIZE, offset: pageIndex * PAGE_SIZE })
+  const runsQuery = useRunsPaged({ limit: PAGE_SIZE, offset: pageIndex * PAGE_SIZE })
   const { data } = runsQuery
   const total = data?.total ?? 0
   const { data: schedules = [] } = useSchedules()
@@ -64,7 +65,7 @@ function RunsPageInner() {
     cell: ({ row }) => (
       <RowActions>
         <IconButton icon={<RotateCcw />} label="Rerun"
-          disabled={row.original.status === 'running' || row.original.status === 'scheduled'}
+          disabled={isRunLive(row.original.status)}
           onClick={(e) => handleRerun(e, row.original)}
           className="text-primary hover:bg-primary/10" />
       </RowActions>

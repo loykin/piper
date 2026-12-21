@@ -54,9 +54,9 @@ func (h *Handler) openViewer(c *gin.Context) {
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrRunNotFound):
-			c.JSON(http.StatusNotFound, gin.H{"error": "run not found"})
+			httpx.Error(c, http.StatusNotFound, "run not found")
 		case errors.Is(err, ErrInvalidArtifactRef) || strings.Contains(err.Error(), "unsupported viewer type"):
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			httpx.Error(c, http.StatusBadRequest, err.Error())
 		default:
 			httpx.InternalError(c, err)
 		}
@@ -128,7 +128,7 @@ func (h *Handler) proxyViewer(c *gin.Context) {
 
 	// File-based viewer (e.g. HTML): serve from WorkDir.
 	if v.WorkDir == "" {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "viewer has no content"})
+		httpx.Error(c, http.StatusServiceUnavailable, "viewer has no content")
 		return
 	}
 	subPath := filepath.FromSlash(strings.TrimPrefix(c.Param("path"), "/"))
@@ -144,12 +144,12 @@ func (h *Handler) proxyViewer(c *gin.Context) {
 	}
 	absPath, err := filepath.Abs(filepath.Join(absWorkDir, subPath))
 	if err != nil || !(strings.HasPrefix(absPath, absWorkDir+string(os.PathSeparator)) || absPath == absWorkDir) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid path"})
+		httpx.Error(c, http.StatusBadRequest, "invalid path")
 		return
 	}
 	info, statErr := os.Stat(absPath)
 	if statErr == nil && info.IsDir() {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid path"})
+		httpx.Error(c, http.StatusBadRequest, "invalid path")
 		return
 	}
 	http.ServeFile(c.Writer, c.Request, absPath)

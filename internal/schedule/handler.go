@@ -99,36 +99,32 @@ func (h *Handler) createSchedule(c *gin.Context) {
 	}
 
 	if req.Type == "" {
-		req.Type = "immediate"
+		req.Type = TypeImmediate
 	}
-	if req.Type != "immediate" && req.Type != "once" && req.Type != "cron" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "type must be immediate, once, or cron"})
+	if req.Type != TypeImmediate && req.Type != TypeOnce && req.Type != TypeCron {
+		httpx.Error(c, http.StatusBadRequest, "type must be immediate, once, or cron")
 		return
 	}
 	if req.MaxRuns < 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "max_runs must be greater than or equal to 0"})
+		httpx.Error(c, http.StatusBadRequest, "max_runs must be greater than or equal to 0")
 		return
 	}
 
-	var pl *pipeline.Pipeline
-	if h.deps.Parse != nil {
-		var err error
-		pl, err = h.deps.Parse([]byte(req.YAML))
-		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		// A raw schedule has no template snapshot for source: local to read;
-		// deploy a template version instead.
-		if pipeline.UsesSnapshot(pl) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": pipeline.ErrLocalSourceNeedsTemplate.Error()})
-			return
-		}
+	pl, err := h.deps.Parse([]byte(req.YAML))
+	if err != nil {
+		httpx.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	// A raw schedule has no template snapshot for source: local to read;
+	// deploy a template version instead.
+	if pipeline.UsesSnapshot(pl) {
+		httpx.Error(c, http.StatusBadRequest, pipeline.ErrLocalSourceNeedsTemplate.Error())
+		return
 	}
 
 	now := time.Now().UTC()
 	name := strings.TrimSpace(req.Name)
-	if name == "" && pl != nil {
+	if name == "" {
 		name = pl.Metadata.Name
 	}
 
@@ -158,24 +154,24 @@ func (h *Handler) createSchedule(c *gin.Context) {
 	}
 
 	switch req.Type {
-	case "cron":
+	case TypeCron:
 		if err := ApplyCron(sc, req.Cron, now, h.deps.NextTime); err != nil {
 			if errors.Is(err, ErrNextTimeMissing) {
 				httpx.InternalError(c, err)
 			} else {
-				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				httpx.Error(c, http.StatusBadRequest, err.Error())
 			}
 			return
 		}
 
-	case "once":
+	case TypeOnce:
 		if req.RunAt == nil || req.RunAt.IsZero() {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "run_at is required for type=once"})
+			httpx.Error(c, http.StatusBadRequest, "run_at is required for type=once")
 			return
 		}
 		sc.NextRunAt = req.RunAt.UTC()
 
-	case "immediate":
+	case TypeImmediate:
 		sc.NextRunAt = now
 	}
 
@@ -210,11 +206,11 @@ func (h *Handler) patchSchedule(c *gin.Context) {
 		return
 	}
 	if req.Enabled == nil && req.MaxRuns == nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "enabled or max_runs is required"})
+		httpx.Error(c, http.StatusBadRequest, "enabled or max_runs is required")
 		return
 	}
 	if req.MaxRuns != nil && *req.MaxRuns < 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "max_runs must be >= 0"})
+		httpx.Error(c, http.StatusBadRequest, "max_runs must be >= 0")
 		return
 	}
 	projectID := currentProjectID(c)
@@ -269,16 +265,16 @@ func (h *Handler) backfillSchedule(c *gin.Context) {
 		return
 	}
 	if req.From.IsZero() || req.To.IsZero() || req.To.Before(req.From) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "from and to must define a valid range"})
+		httpx.Error(c, http.StatusBadRequest, "from and to must define a valid range")
 		return
 	}
 	if h.deps.Backfill == nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Backfill not configured"})
+		httpx.Error(c, http.StatusInternalServerError, "Backfill not configured")
 		return
 	}
 	runIDs, err := h.deps.Backfill(c.Request.Context(), currentProjectID(c), id, req.From, req.To)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	c.JSON(http.StatusCreated, BackfillResponse{RunIDs: runIDs})

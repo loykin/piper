@@ -15,7 +15,8 @@
  * (TestOpenAPIBodiesAreComponentSchemas on the server), so every feature type
  * that a feature api.ts sends or reads as a body is listed here. Types that
  * are not listed are UI-only (form drafts, filters, select items, merged
- * view models).
+ * view models). The error body needs no row: lib/api.ts parses it as the
+ * generated `Error` schema itself (`ErrorBody`).
  */
 import type { components } from '@/lib/openapi.gen'
 import type {
@@ -41,7 +42,7 @@ import type {
 } from '@/features/pipelines/types'
 import type { CreateProjectRequest, Project } from '@/features/projects/types'
 import type {
-  ExperimentSummary, LogLine, Run, RunWithSteps, RunCreated, RunDetail, RunMetric, RunStatus, Step,
+  ExperimentSummary, LogLine, Run, RunCreated, RunDetail, RunMetric, RunStatus, Step,
   StepArtifacts, SweepRequest, SweepResponse, SweepTrial,
 } from '@/features/runs/types'
 import type {
@@ -141,7 +142,6 @@ export type OpenAPIContract = [
   Check<Mirrors<CreateProjectRequest, 'CreateProjectRequest'>>,
   // runs
   Check<Mirrors<Run, 'Run'>>,
-  Check<Mirrors<RunWithSteps, 'RunWithSteps'>>,
   Check<Mirrors<RunDetail, 'RunDetail'>>,
   Check<Mirrors<RunCreated, 'RunCreated'>>,
   Check<Mirrors<RunStatus, 'RunStatus'>>,

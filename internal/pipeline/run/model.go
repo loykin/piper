@@ -14,6 +14,17 @@ const (
 	StatusCanceled  = "canceled"
 )
 
+// Step statuses, the values Step.Status takes. A worker reports done or
+// failed (proto.TaskStatusDone, proto.TaskStatusFailed: the same values).
+const (
+	StepPending  = "pending"
+	StepRunning  = "running"
+	StepDone     = "done"
+	StepFailed   = "failed"
+	StepSkipped  = "skipped"
+	StepCanceled = "canceled"
+)
+
 type Run struct {
 	ID           string     `db:"id"`
 	ProjectID    string     `db:"project_id"`

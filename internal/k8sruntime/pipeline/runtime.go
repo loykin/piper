@@ -270,7 +270,7 @@ func streamJobLogs(ctx context.Context, client kubernetes.Interface, namespace, 
 		if err == nil {
 			scanner := bufio.NewScanner(stream)
 			for scanner.Scan() {
-				sink.Append(task.RunID, task.StepName, "combined", scanner.Text(), time.Now())
+				sink.Append(task.RunID, task.StepName, logsink.StreamCombined, scanner.Text(), time.Now())
 			}
 			_ = stream.Close()
 			return

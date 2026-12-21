@@ -323,7 +323,7 @@ func (p *App) relayToOwner(owners func(memberID string) (membertunnel.Transport,
 		projectContext, _ := project.FromContext(c.Request.Context())
 		owner, err := owners(projectContext.OwnerMemberID)
 		if err != nil {
-			c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
+			httpx.Error(c, http.StatusServiceUnavailable, err.Error())
 			return
 		}
 		auth := memberclient.AuthContext{Role: projectContext.Role}
@@ -339,7 +339,7 @@ func (p *App) relayToOwner(owners func(memberID string) (membertunnel.Transport,
 			if errors.Is(err, memberclient.ErrMemberUnavailable) {
 				status = http.StatusServiceUnavailable
 			}
-			c.JSON(status, gin.H{"error": err.Error()})
+			httpx.Error(c, status, err.Error())
 		}
 	}
 }
@@ -366,12 +366,12 @@ func (p *App) relaySystem(routing Routing, owners func(memberID string) (membert
 			return
 		}
 		if !known {
-			c.JSON(http.StatusNotFound, gin.H{"error": "member not found"})
+			httpx.Error(c, http.StatusNotFound, "member not found")
 			return
 		}
 		owner, err := owners(memberID)
 		if err != nil {
-			c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
+			httpx.Error(c, http.StatusServiceUnavailable, err.Error())
 			return
 		}
 		auth := memberclient.AuthContext{Role: security.ProjectRoleAdmin}
@@ -388,7 +388,7 @@ func (p *App) relaySystem(routing Routing, owners func(memberID string) (membert
 			if errors.Is(err, memberclient.ErrMemberUnavailable) {
 				status = http.StatusServiceUnavailable
 			}
-			c.JSON(status, gin.H{"error": err.Error()})
+			httpx.Error(c, status, err.Error())
 		}
 	}
 }

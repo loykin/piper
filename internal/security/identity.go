@@ -41,9 +41,14 @@ func (r ProjectRole) String() string {
 	}
 }
 
+// ProjectRoles lists every role, lowest first.
+func ProjectRoles() []ProjectRole {
+	return []ProjectRole{ProjectRoleViewer, ProjectRoleMember, ProjectRoleAdmin}
+}
+
 // ParseProjectRole is the inverse of String; any other value is an error.
 func ParseProjectRole(s string) (ProjectRole, error) {
-	for _, role := range []ProjectRole{ProjectRoleViewer, ProjectRoleMember, ProjectRoleAdmin} {
+	for _, role := range ProjectRoles() {
 		if s == role.String() {
 			return role, nil
 		}

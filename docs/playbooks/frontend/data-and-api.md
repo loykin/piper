@@ -43,7 +43,11 @@ A list endpoint that returns metadata in response headers (a truncation
 flag, for example) uses `projectApi(id).getListWithHeaders<T>()`, never a
 raw `fetch`. Map an expected non-2xx state by catching `ApiError` and
 checking its `status` (`features/notebooks/api.ts` `listVolumeFiles`);
-rethrow anything else.
+rethrow anything else. `lib/api.ts` reads every error body as the
+generated `Error` schema (`ErrorBody`); `ApiError.message` is its `error`.
+A resource the server serves as its own endpoint is read there, not
+folded into another response: a run list row reads its steps through
+`useRunSteps` (`GET /runs/{id}/steps`).
 
 ### Types vs. the OpenAPI spec
 

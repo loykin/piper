@@ -4,6 +4,14 @@ import (
 	"time"
 )
 
+// Schedule types, the values Schedule.ScheduleType takes: a run now, one
+// run at NextRunAt, or runs on CronExpr.
+const (
+	TypeImmediate = "immediate"
+	TypeOnce      = "once"
+	TypeCron      = "cron"
+)
+
 type Schedule struct {
 	ID           string     `db:"id"`
 	ProjectID    string     `db:"project_id"`

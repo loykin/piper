@@ -38,7 +38,7 @@ type MemberBackends struct {
 
 // ArtifactStoreStatus is the artifact store this Member runs with.
 type ArtifactStoreStatus struct {
-	Backend string `json:"backend"` // file | s3 | http | https
+	Backend string `json:"backend"` // a storage.Scheme* value
 	// URL is the running store's URL, redacted: storage.url, or
 	// file://<output_dir>/store for the built-in store.
 	URL string `json:"url"`

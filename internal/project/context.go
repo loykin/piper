@@ -35,7 +35,7 @@ func RequireRole(minRole security.ProjectRole) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		projectContext, ok := FromContext(c.Request.Context())
 		if !ok {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "project context missing"})
+			httpx.Error(c, http.StatusInternalServerError, "project context missing")
 			c.Abort()
 			return
 		}
@@ -71,7 +71,7 @@ func Authorize(c *gin.Context, repo Repository, authorizer security.Authorizer, 
 		return false
 	}
 	if p == nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "project not found"})
+		httpx.Error(c, http.StatusNotFound, "project not found")
 		c.Abort()
 		return false
 	}

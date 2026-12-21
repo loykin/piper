@@ -4,6 +4,7 @@ import { useProjectId } from '@/features/projects/context'
 import { RotateCcw, XCircle } from 'lucide-react'
 import { DetailBodyTemplate, PageTopBar } from '@loykin/designkit'
 import { IconButton } from '@/components/ui/icon-button'
+import { isRunLive } from '@/features/runs/status'
 import { useRun, useRunSteps, useCancelRun, useRerunRun, useRetryStep, useStepArtifacts } from '@/features/runs/hooks'
 import StatusBadge from '@/shared/components/StatusBadge'
 import RunDAG from '@/features/runs/components/RunDAG'
@@ -32,9 +33,9 @@ export default function RunDetailPage() {
 
   const runQuery = useRun(id!)
   const run = runQuery.data ?? null
-  const { data: steps = [] } = useRunSteps(id!)
+  const runLive = isRunLive(run?.status)
+  const { data: steps = [] } = useRunSteps(id!, runLive)
 
-  const runLive = run?.status === 'running' || run?.status === 'scheduled'
   const { data: allArtifacts = [] } = useStepArtifacts(id!, selectedStep, runLive)
 
   const { mutateAsync: cancelRun, isPending: cancellingRun } = useCancelRun()
@@ -69,7 +70,7 @@ export default function RunDetailPage() {
         <div className="flex items-center gap-0.5">
           {canCancel && (
             <IconButton icon={<XCircle />} label="Cancel Run"
-              disabled={run.status !== 'running' && run.status !== 'scheduled'}
+              disabled={!isRunLive(run.status)}
               onClick={() => confirmation.requestAction('cancel')}
               className={toneAction.attention} />
           )}

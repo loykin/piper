@@ -25,12 +25,15 @@ func TestNoRawErrorsIn500Responses(t *testing.T) {
 	if err != nil {
 		t.Skip("git not available:", err)
 	}
-	raw := regexp.MustCompile(`StatusInternalServerError,\s*gin\.H\{"error":\s*[^\s"}][^}]*\}`)
+	raw := regexp.MustCompile(`StatusInternalServerError,\s*(httpx\.ErrorResponse\{Error:\s*[^\s"]|[^\s"])[^\n]*`)
 	for _, file := range strings.Fields(string(out)) {
 		if strings.HasSuffix(file, "_test.go") || strings.HasPrefix(file, "internal/httpx/") || strings.HasPrefix(file, "examples/") {
 			continue
 		}
 		src, err := os.ReadFile(filepath.Join(repoRoot, file))
+		if os.IsNotExist(err) {
+			continue // deleted in the working tree
+		}
 		if err != nil {
 			t.Fatal(err)
 		}

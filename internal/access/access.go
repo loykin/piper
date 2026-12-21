@@ -308,7 +308,7 @@ func (p *Tokens) RegisterStore(r gin.IRoutes, store storage.Store) {
 		}
 		rc, err := store.Get(c.Request.Context(), key)
 		if errors.Is(err, storage.ErrNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+			httpx.Error(c, http.StatusNotFound, "not found")
 			return
 		}
 		if err != nil {

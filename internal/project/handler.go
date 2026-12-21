@@ -145,20 +145,20 @@ func (h *Handler) create(c *gin.Context) {
 	req.ID = strings.TrimSpace(req.ID)
 	req.Name = strings.TrimSpace(req.Name)
 	if !validProjectID.MatchString(req.ID) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "id must contain only lowercase letters, numbers, and hyphens"})
+		httpx.Error(c, http.StatusBadRequest, "id must contain only lowercase letters, numbers, and hyphens")
 		return
 	}
 	if Reserved(req.ID) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "project id is reserved"})
+		httpx.Error(c, http.StatusBadRequest, "project id is reserved")
 		return
 	}
 	if req.Name == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "name is required"})
+		httpx.Error(c, http.StatusBadRequest, "name is required")
 		return
 	}
 	ownerMemberID, err := h.owner(req.ID, strings.TrimSpace(req.OwnerMemberID))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	p := &Project{ID: req.ID, Name: req.Name, Description: strings.TrimSpace(req.Description), OwnerMemberID: ownerMemberID}
@@ -168,14 +168,14 @@ func (h *Handler) create(c *gin.Context) {
 		return
 	}
 	if existing != nil {
-		c.JSON(http.StatusConflict, gin.H{"error": "project already exists"})
+		httpx.Error(c, http.StatusConflict, "project already exists")
 		return
 	}
 	// The owner creates its own row first, so the directory never lists a
 	// project its owner does not know (docs/design/control-execution-split.md §2).
 	if h.beforeCreate != nil {
 		if err := h.beforeCreate(c.Request.Context(), p); err != nil {
-			c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
+			httpx.Error(c, http.StatusServiceUnavailable, err.Error())
 			return
 		}
 	}
@@ -188,7 +188,7 @@ func (h *Handler) create(c *gin.Context) {
 		create = func(ctx context.Context, value *Project) error { return h.creator(ctx, value, actorID) }
 	}
 	if err := create(c.Request.Context(), p); err != nil {
-		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusConflict, err.Error())
 		return
 	}
 	// Only a system admin (or trusted mode) creates projects: admin in each.
@@ -231,11 +231,11 @@ func (h *Handler) membershipRole(c *gin.Context, projectID string) (security.Pro
 func (h *Handler) delete(c *gin.Context) {
 	projectID := c.Param("project_id")
 	if Reserved(projectID) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "project id is reserved"})
+		httpx.Error(c, http.StatusBadRequest, "project id is reserved")
 		return
 	}
 	if projectID == DefaultID {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "the default project cannot be deleted"})
+		httpx.Error(c, http.StatusBadRequest, "the default project cannot be deleted")
 		return
 	}
 	p, err := h.repo.Get(c.Request.Context(), projectID)
@@ -244,7 +244,7 @@ func (h *Handler) delete(c *gin.Context) {
 		return
 	}
 	if p == nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "project not found"})
+		httpx.Error(c, http.StatusNotFound, "project not found")
 		return
 	}
 	projects, err := h.repo.List(c.Request.Context())
@@ -253,7 +253,7 @@ func (h *Handler) delete(c *gin.Context) {
 		return
 	}
 	if len(visibleProjects(projects)) <= 1 {
-		c.JSON(http.StatusConflict, gin.H{"error": "the last project cannot be deleted"})
+		httpx.Error(c, http.StatusConflict, "the last project cannot be deleted")
 		return
 	}
 	if h.beforeDelete != nil {
@@ -262,12 +262,12 @@ func (h *Handler) delete(c *gin.Context) {
 			if errors.Is(err, statsstore.ErrBackendUnavailable) {
 				message = "statistics backend unavailable"
 			}
-			c.JSON(http.StatusServiceUnavailable, gin.H{"error": message})
+			httpx.Error(c, http.StatusServiceUnavailable, message)
 			return
 		}
 	}
 	if err := h.repo.Delete(c.Request.Context(), projectID); err != nil {
-		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusConflict, err.Error())
 		return
 	}
 	c.Status(http.StatusNoContent)

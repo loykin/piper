@@ -108,13 +108,13 @@ func statsError(err error) error {
 func writeError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, ErrNotFound):
-		c.JSON(http.StatusNotFound, gin.H{"error": "run not found"})
+		httpx.Error(c, http.StatusNotFound, "run not found")
 	case errors.Is(err, statsstore.ErrInvalidCursor):
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusBadRequest, err.Error())
 	case errors.Is(err, statsstore.ErrBackendUnavailable):
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "statistics backend unavailable", "code": "stats_backend_unavailable", "retryable": true})
+		c.JSON(http.StatusServiceUnavailable, httpx.ErrorResponse{Error: "statistics backend unavailable", Code: "stats_backend_unavailable", Retryable: true})
 	case errors.Is(err, pipeline.ErrInvalidRunInput):
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusBadRequest, err.Error())
 	default:
 		httpx.InternalError(c, err)
 	}
@@ -125,7 +125,7 @@ func (h *Handler) hookGetRun(c *gin.Context, runID string) bool {
 		return true
 	}
 	if err := h.deps.Hooks.BeforeGetRun(c.Request.Context(), c.Request, runID); err != nil {
-		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusForbidden, err.Error())
 		return false
 	}
 	return true
@@ -136,7 +136,7 @@ func (h *Handler) hookGetLogs(c *gin.Context, runID, step string) bool {
 		return true
 	}
 	if err := h.deps.Hooks.BeforeGetLogs(c.Request.Context(), c.Request, runID, step); err != nil {
-		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusForbidden, err.Error())
 		return false
 	}
 	return true
@@ -147,7 +147,7 @@ func (h *Handler) hookCreateRun(c *gin.Context, yaml string) bool {
 		return true
 	}
 	if err := h.deps.Hooks.BeforeCreateRun(c.Request.Context(), c.Request, yaml); err != nil {
-		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusForbidden, err.Error())
 		return false
 	}
 	return true
@@ -185,7 +185,7 @@ func (h *Handler) listExperiments(c *gin.Context) {
 	if raw := c.Query("limit"); raw != "" {
 		parsed, err := strconv.Atoi(raw)
 		if err != nil || parsed <= 0 || parsed > 100 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "limit must be between 1 and 100"})
+			httpx.Error(c, http.StatusBadRequest, "limit must be between 1 and 100")
 			return
 		}
 		limit = parsed
@@ -194,7 +194,7 @@ func (h *Handler) listExperiments(c *gin.Context) {
 	if raw := c.Query("offset"); raw != "" {
 		parsed, err := strconv.Atoi(raw)
 		if err != nil || parsed < 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "offset must be a non-negative integer"})
+			httpx.Error(c, http.StatusBadRequest, "offset must be a non-negative integer")
 			return
 		}
 		offset = parsed
@@ -238,8 +238,6 @@ func (h *Handler) listRuns(c *gin.Context) {
 			filter.Offset = offset
 		}
 	}
-	includeSteps := c.Query("include_steps") == "true" || c.Query("include_steps") == "1"
-
 	ctx, pid := c.Request.Context(), projectID(c)
 	runs, err := h.deps.Runs.List(ctx, pid, filter)
 	if err != nil {
@@ -255,24 +253,7 @@ func (h *Handler) listRuns(c *gin.Context) {
 		c.Header("X-Total-Count", strconv.Itoa(total))
 	}
 
-	if !includeSteps {
-		c.JSON(http.StatusOK, NewRunResponses(runs))
-		return
-	}
-	runIDs := make([]string, 0, len(runs))
-	for _, r := range runs {
-		runIDs = append(runIDs, r.ID)
-	}
-	stepsByRun, err := h.deps.Steps.ListByRuns(ctx, pid, runIDs)
-	if err != nil {
-		writeError(c, err)
-		return
-	}
-	out := make([]RunWithStepsResponse, 0, len(runs))
-	for _, r := range runs {
-		out = append(out, RunWithStepsResponse{RunResponse: NewRunResponse(r), Steps: NewStepResponses(stepsByRun[r.ID])})
-	}
-	c.JSON(http.StatusOK, out)
+	c.JSON(http.StatusOK, NewRunResponses(runs))
 }
 
 // POST /runs
@@ -282,7 +263,7 @@ func (h *Handler) createRun(c *gin.Context) {
 		return
 	}
 	if body.YAML == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "yaml is required"})
+		httpx.Error(c, http.StatusBadRequest, "yaml is required")
 		return
 	}
 	if !h.hookCreateRun(c, body.YAML) {
@@ -290,7 +271,7 @@ func (h *Handler) createRun(c *gin.Context) {
 	}
 	idempotencyKey := strings.TrimSpace(c.GetHeader("Idempotency-Key"))
 	if len(idempotencyKey) > 128 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Idempotency-Key must be at most 128 characters"})
+		httpx.Error(c, http.StatusBadRequest, "Idempotency-Key must be at most 128 characters")
 		return
 	}
 	if idempotencyKey == "" {
@@ -409,7 +390,7 @@ func (h *Handler) getLogs(c *gin.Context) {
 	}
 	query, err := logQueryFromRequest(c, pid, runID, stepName)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	if _, err := h.getRun(ctx, pid, runID); err != nil {
@@ -539,7 +520,7 @@ func (h *Handler) getMetrics(c *gin.Context) {
 	if raw := c.Query("limit"); raw != "" {
 		limit, err := strconv.Atoi(raw)
 		if err != nil || limit <= 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "limit must be a positive integer"})
+			httpx.Error(c, http.StatusBadRequest, "limit must be a positive integer")
 			return
 		}
 		query.Limit = limit
@@ -548,14 +529,14 @@ func (h *Handler) getMetrics(c *gin.Context) {
 		if value := c.Query(name); value != "" {
 			parsed, err := time.Parse(time.RFC3339Nano, value)
 			if err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("%s must be an RFC3339 timestamp", name)})
+				httpx.Error(c, http.StatusBadRequest, fmt.Sprintf("%s must be an RFC3339 timestamp", name))
 				return
 			}
 			*target = parsed
 		}
 	}
 	if !query.Since.IsZero() && !query.Until.IsZero() && query.Since.After(query.Until) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "since must not be after until"})
+		httpx.Error(c, http.StatusBadRequest, "since must not be after until")
 		return
 	}
 	if _, err := h.getRun(ctx, pid, runID); err != nil {
@@ -619,7 +600,7 @@ func (h *Handler) resolveFilter(c *gin.Context) (RunFilter, bool) {
 	}
 	f, err := h.deps.Hooks.BeforeListRuns(c.Request.Context(), c.Request)
 	if err != nil {
-		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusForbidden, err.Error())
 		return RunFilter{}, false
 	}
 	return RunFilter{PipelineName: f.PipelineName}, true

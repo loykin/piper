@@ -28,8 +28,8 @@ func StreamLogs(cli API, containerID, runID, stepName string, sink logsink.LogSi
 	}
 	defer func() { _ = rc.Close() }()
 
-	stdout := newLineWriter(runID, stepName, "stdout", sink)
-	stderr := newLineWriter(runID, stepName, "stderr", sink)
+	stdout := newLineWriter(runID, stepName, logsink.StreamStdout, sink)
+	stderr := newLineWriter(runID, stepName, logsink.StreamStderr, sink)
 	if _, err := stdcopy.StdCopy(stdout, stderr, rc); err != nil {
 		slog.Warn("docker logs: stream copy failed", "container_id", containerID, "err", err)
 	}

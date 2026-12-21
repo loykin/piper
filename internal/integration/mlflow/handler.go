@@ -88,7 +88,7 @@ func (h *Handler) checkTrackingURI(raw string) error {
 
 func writeCredentialRefError(c *gin.Context, err error) {
 	if errors.Is(err, errInvalidCredentialRef) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	httpx.InternalError(c, err, "failed to validate MLflow credential")
@@ -202,13 +202,21 @@ func NewIntegrationResponse(m *MLflowIntegration) IntegrationResponse {
 	}
 }
 
+// Health values of IntegrationDetailResponse: disabled when the dispatcher
+// or the integration is off, degraded when it has dead events.
+const (
+	HealthHealthy  = "healthy"
+	HealthDegraded = "degraded"
+	HealthDisabled = "disabled"
+)
+
 // IntegrationDetailResponse is the list and GET-by-id shape: the
 // integration plus a small health/backlog snapshot (design doc section
 // 11.1: "connection/health/backlog").
 type IntegrationDetailResponse struct {
 	IntegrationResponse
 	SystemEnabled       bool    `json:"system_enabled"`
-	Health              string  `json:"health"` // healthy | degraded | disabled
+	Health              string  `json:"health"` // HealthHealthy, HealthDegraded or HealthDisabled
 	PendingEvents       int     `json:"pending_events"`
 	DeadEvents          int     `json:"dead_events"`
 	OldestPendingAgeSec float64 `json:"oldest_pending_age_seconds,omitempty"`
@@ -233,7 +241,7 @@ func (h *Handler) integrationDetailFromBacklog(item *MLflowIntegration, backlog 
 	detail := IntegrationDetailResponse{
 		IntegrationResponse: NewIntegrationResponse(item),
 		SystemEnabled:       h.deps.DispatcherEnabled,
-		Health:              "disabled",
+		Health:              HealthDisabled,
 		PendingEvents:       backlog.Pending,
 		DeadEvents:          backlog.Dead,
 	}
@@ -241,9 +249,9 @@ func (h *Handler) integrationDetailFromBacklog(item *MLflowIntegration, backlog 
 		detail.OldestPendingAgeSec = time.Since(*backlog.OldestPending).Seconds()
 	}
 	if h.deps.DispatcherEnabled && item.Enabled {
-		detail.Health = "healthy"
+		detail.Health = HealthHealthy
 		if detail.DeadEvents > 0 {
-			detail.Health = "degraded"
+			detail.Health = HealthDegraded
 		}
 	}
 	return detail
@@ -257,7 +265,7 @@ func (h *Handler) get(c *gin.Context) {
 		return
 	}
 	if item == nil || item.IsDeleted() {
-		c.JSON(http.StatusNotFound, gin.H{"error": "mlflow integration not found"})
+		httpx.Error(c, http.StatusNotFound, "mlflow integration not found")
 		return
 	}
 	detail := h.integrationDetail(c.Request.Context(), item)
@@ -312,7 +320,7 @@ func (h *Handler) update(c *gin.Context) {
 		return
 	}
 	if existing == nil || existing.IsDeleted() {
-		c.JSON(http.StatusNotFound, gin.H{"error": "mlflow integration not found"})
+		httpx.Error(c, http.StatusNotFound, "mlflow integration not found")
 		return
 	}
 	var req IntegrationRequest
@@ -392,7 +400,7 @@ func (h *Handler) test(c *gin.Context) {
 		return
 	}
 	if integration == nil || integration.IsDeleted() {
-		c.JSON(http.StatusNotFound, gin.H{"error": "mlflow integration not found"})
+		httpx.Error(c, http.StatusNotFound, "mlflow integration not found")
 		return
 	}
 	client, err := h.deps.Clients(c.Request.Context(), integration)
@@ -439,7 +447,7 @@ func (h *Handler) runLinks(c *gin.Context) {
 		return
 	}
 	if r == nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "run not found"})
+		httpx.Error(c, http.StatusNotFound, "run not found")
 		return
 	}
 	integrations, err := h.deps.Repo.ListIntegrations(c.Request.Context(), projectContext.ID, 0, 0)
@@ -469,11 +477,11 @@ func (h *Handler) runLinks(c *gin.Context) {
 func respondError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, ErrAlreadyExists):
-		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusConflict, err.Error())
 	case errors.Is(err, ErrNotFound):
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusNotFound, err.Error())
 	case errors.Is(err, ErrInvalid):
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusBadRequest, err.Error())
 	default:
 		httpx.InternalError(c, err)
 	}

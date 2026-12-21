@@ -209,8 +209,8 @@ func (r *Runner) execute(
 	logger *lineLogger,
 ) (string, error) {
 	// io.Writer that intercepts stdout/stderr line by line
-	stdoutW := &lineWriter{stream: "stdout", logger: logger, tee: os.Stdout}
-	stderrW := &lineWriter{stream: "stderr", logger: logger, tee: os.Stderr}
+	stdoutW := &lineWriter{stream: logsink.StreamStdout, logger: logger, tee: os.Stdout}
+	stderrW := &lineWriter{stream: logsink.StreamStderr, logger: logger, tee: os.Stderr}
 
 	cfg := executor.ExecConfig{
 		// Steps without a fetched source must run inside their own isolated

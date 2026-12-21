@@ -5,6 +5,8 @@
  * System-scoped requests (system settings, users) use `api` directly.
  */
 
+import type { components } from '@/lib/openapi.gen'
+
 export class ApiError extends Error {
   readonly status: number
   /** The request URL that answered `status` ('' when not from a request). */
@@ -17,10 +19,13 @@ export class ApiError extends Error {
   }
 }
 
+/** The body of every 4xx/5xx answer (OpenAPI schema Error). */
+export type ErrorBody = components['schemas']['Error']
+
 export async function parseError(res: Response): Promise<string> {
   const body = await res.text().catch(() => '')
   try {
-    const obj = JSON.parse(body) as { error?: string }
+    const obj = JSON.parse(body) as Partial<ErrorBody>
     return obj.error ?? `${res.status} ${res.statusText}`
   } catch {
     return body || `${res.status} ${res.statusText}`

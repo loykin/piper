@@ -39,7 +39,7 @@ func (h *MemberHandler) RegisterRoutes(rg *gin.RouterGroup) {
 
 func (h *MemberHandler) candidates(c *gin.Context) {
 	if h.users == nil {
-		c.JSON(http.StatusNotImplemented, gin.H{"error": "user directory is unavailable"})
+		httpx.Error(c, http.StatusNotImplemented, "user directory is unavailable")
 		return
 	}
 	projectContext, _ := FromContext(c.Request.Context())
@@ -102,20 +102,20 @@ func (h *MemberHandler) add(c *gin.Context) {
 	}
 	role, err := security.ParseProjectRole(req.Role)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	userID := req.UserID
 	if userID == "" && req.Username != "" && h.lookup != nil {
 		user, err := h.lookup.FindUser(c.Request.Context(), req.Username)
 		if err != nil || user == nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "user not found"})
+			httpx.Error(c, http.StatusBadRequest, "user not found")
 			return
 		}
 		userID = user.ID
 	}
 	if userID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "username is required"})
+		httpx.Error(c, http.StatusBadRequest, "username is required")
 		return
 	}
 	now := time.Now().UTC()
@@ -127,7 +127,7 @@ func (h *MemberHandler) add(c *gin.Context) {
 		UpdatedAt: now,
 	}
 	if err := h.members.AddMember(c.Request.Context(), member); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	c.JSON(http.StatusCreated, h.memberView(c, member))
@@ -142,7 +142,7 @@ func (h *MemberHandler) update(c *gin.Context) {
 	}
 	role, err := security.ParseProjectRole(req.Role)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	member, err := h.members.GetMember(c.Request.Context(), projectContext.ID, userID)

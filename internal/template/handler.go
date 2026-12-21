@@ -99,21 +99,21 @@ func (h *Handler) submit(c *gin.Context) {
 
 	req.YAML = strings.TrimSpace(req.YAML)
 	if req.YAML == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "yaml is required"})
+		httpx.Error(c, http.StatusBadRequest, "yaml is required")
 		return
 	}
 
 	pl, err := h.deps.Parse([]byte(req.YAML))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("invalid pipeline yaml: %s", err)})
+		httpx.Error(c, http.StatusBadRequest, fmt.Sprintf("invalid pipeline yaml: %s", err))
 		return
 	}
 	if strings.TrimSpace(pl.Metadata.Name) == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "metadata.name is required in pipeline yaml"})
+		httpx.Error(c, http.StatusBadRequest, "metadata.name is required in pipeline yaml")
 		return
 	}
 	if err := h.deps.ValidatePipeline(pl); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("invalid pipeline for this runtime: %s", err)})
+		httpx.Error(c, http.StatusBadRequest, fmt.Sprintf("invalid pipeline for this runtime: %s", err))
 		return
 	}
 
@@ -135,7 +135,7 @@ func (h *Handler) submit(c *gin.Context) {
 			return
 		}
 		if exists {
-			c.JSON(http.StatusConflict, gin.H{"error": fmt.Sprintf("pipeline template %q version %d already exists", pl.Metadata.Name, version)})
+			httpx.Error(c, http.StatusConflict, fmt.Sprintf("pipeline template %q version %d already exists", pl.Metadata.Name, version))
 			return
 		}
 	}
@@ -145,7 +145,7 @@ func (h *Handler) submit(c *gin.Context) {
 	snapshotID := ""
 	if pipeline.UsesSnapshot(pl) {
 		if req.VolumeID == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "volume_id is required when pipeline has local source steps"})
+			httpx.Error(c, http.StatusBadRequest, "volume_id is required when pipeline has local source steps")
 			return
 		}
 
@@ -187,7 +187,7 @@ func (h *Handler) submit(c *gin.Context) {
 	}
 	if err := h.deps.Templates.Create(c.Request.Context(), t); err != nil {
 		if errors.Is(err, ErrVersionExists) {
-			c.JSON(http.StatusConflict, gin.H{"error": "concurrent submit conflict, please retry"})
+			httpx.Error(c, http.StatusConflict, "concurrent submit conflict, please retry")
 			return
 		}
 		httpx.InternalError(c, err)
@@ -236,7 +236,7 @@ func (h *Handler) delete(c *gin.Context) {
 			if sc, findErr := h.deps.Schedules.FindByTemplateVersion(c.Request.Context(), projectContext.ID, id); findErr == nil && sc != nil {
 				msg = fmt.Sprintf("pipeline template version is still referenced by schedule %q", sc.Name)
 			}
-			c.JSON(http.StatusConflict, gin.H{"error": msg})
+			httpx.Error(c, http.StatusConflict, msg)
 			return
 		}
 		httpx.InternalError(c, err)
@@ -296,11 +296,11 @@ func (h *Handler) sweep(c *gin.Context) {
 	}
 	req.Experiment = strings.TrimSpace(req.Experiment)
 	if req.Experiment == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "experiment is required"})
+		httpx.Error(c, http.StatusBadRequest, "experiment is required")
 		return
 	}
 	if len(req.Runs) == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "runs must not be empty"})
+		httpx.Error(c, http.StatusBadRequest, "runs must not be empty")
 		return
 	}
 
@@ -322,9 +322,9 @@ func (h *Handler) sweep(c *gin.Context) {
 func writeStartError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, memberclient.ErrMemberUnavailable):
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusServiceUnavailable, err.Error())
 	case errors.Is(err, pipeline.ErrInvalidRunInput):
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusBadRequest, err.Error())
 	default:
 		httpx.InternalError(c, err)
 	}
@@ -335,7 +335,7 @@ func writeStartError(c *gin.Context, err error) {
 // removed). That is fixable by submitting a new version, not a server fault.
 func storedYAMLInvalid(c *gin.Context, t *Template) bool {
 	if _, err := pipeline.Parse([]byte(t.YAML)); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("template %s v%d is not valid under the current pipeline spec; submit a new version: %v", t.Name, t.Version, err)})
+		httpx.Error(c, http.StatusBadRequest, fmt.Sprintf("template %s v%d is not valid under the current pipeline spec; submit a new version: %v", t.Name, t.Version, err))
 		return true
 	}
 	return false
@@ -360,11 +360,11 @@ func (h *Handler) deploy(c *gin.Context) {
 		return
 	}
 	if req.Cron == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "cron is required"})
+		httpx.Error(c, http.StatusBadRequest, "cron is required")
 		return
 	}
 	if req.MaxRuns < 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "max_runs must be greater than or equal to 0"})
+		httpx.Error(c, http.StatusBadRequest, "max_runs must be greater than or equal to 0")
 		return
 	}
 
@@ -400,7 +400,7 @@ func (h *Handler) deploy(c *gin.Context) {
 		if err == schedule.ErrNextTimeMissing {
 			status = http.StatusInternalServerError
 		}
-		c.JSON(status, gin.H{"error": err.Error()})
+		httpx.Error(c, status, err.Error())
 		return
 	}
 	if err := h.deps.Schedules.Create(c.Request.Context(), sc); err != nil {

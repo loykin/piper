@@ -170,8 +170,8 @@ func (d *Driver) Start(_ context.Context, task *proto.Task, spec pipelinedriver.
 
 	var logConfig core.LogConfig
 	if spec.LogSink != nil {
-		logConfig.File.StdoutWriter = logsink.NewLineWriter(spec.LogSink, task.RunID, task.StepName, "stdout")
-		logConfig.File.StderrWriter = logsink.NewLineWriter(spec.LogSink, task.RunID, task.StepName, "stderr")
+		logConfig.File.StdoutWriter = logsink.NewLineWriter(spec.LogSink, task.RunID, task.StepName, logsink.StreamStdout)
+		logConfig.File.StderrWriter = logsink.NewLineWriter(spec.LogSink, task.RunID, task.StepName, logsink.StreamStderr)
 	}
 	if regErr := d.manager.Register(core.Spec{
 		Name:        spec.RuntimeKey, // exact name = runtimeKey, exitSink matches this

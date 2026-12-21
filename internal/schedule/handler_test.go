@@ -150,6 +150,7 @@ func newTestRouter(repo *stubScheduleRepo, extraDeps ...func(*HandlerDeps)) *gin
 	deps := HandlerDeps{
 		Schedules: repo,
 		Runs:      stubRunRepo{},
+		Parse:     pipeline.Parse,
 		GenID:     func() string { return "sch-test-id" },
 		NextTime: func(expr string, from time.Time) (time.Time, error) {
 			return from.Add(time.Minute), nil
@@ -191,7 +192,7 @@ func TestCreateSchedule_Immediate(t *testing.T) {
 
 	rec := doJSON(router, http.MethodPost, "/schedules", map[string]any{
 		"name": "my-pipeline",
-		"yaml": "metadata:\n  name: my-pipeline\nspec:\n  steps: []",
+		"yaml": "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: my-pipeline\nspec:\n  steps:\n    - name: s\n      run:\n        command: [echo, hi]\n",
 		"type": "immediate",
 	})
 
@@ -219,7 +220,7 @@ func TestCreateSchedule_Immediate(t *testing.T) {
 // a path is rejected at create (design: project-isolation §2.2).
 func TestCreateSchedule_RejectsLocalSource(t *testing.T) {
 	repo := newStubScheduleRepo()
-	router := newTestRouter(repo, func(d *HandlerDeps) { d.Parse = pipeline.Parse })
+	router := newTestRouter(repo)
 	rec := doJSON(router, http.MethodPost, "/schedules", map[string]any{
 		"yaml": "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: p\nspec:\n  steps:\n    - name: s\n      run:\n        path: train.py\n        command: [python3, train.py]\n",
 		"type": "immediate",
@@ -238,7 +239,7 @@ func TestCreateSchedule_PersistsMaxRuns(t *testing.T) {
 
 	rec := doJSON(router, http.MethodPost, "/schedules", map[string]any{
 		"name":     "my-pipeline",
-		"yaml":     "metadata:\n  name: my-pipeline\nspec:\n  steps: []",
+		"yaml":     "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: my-pipeline\nspec:\n  steps:\n    - name: s\n      run:\n        command: [echo, hi]\n",
 		"type":     "cron",
 		"cron":     "0 * * * *",
 		"max_runs": 5,
@@ -261,7 +262,7 @@ func TestCreateSchedule_RejectsNegativeMaxRuns(t *testing.T) {
 
 	rec := doJSON(router, http.MethodPost, "/schedules", map[string]any{
 		"name":     "my-pipeline",
-		"yaml":     "metadata:\n  name: my-pipeline\nspec:\n  steps: []",
+		"yaml":     "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: my-pipeline\nspec:\n  steps:\n    - name: s\n      run:\n        command: [echo, hi]\n",
 		"type":     "cron",
 		"cron":     "0 * * * *",
 		"max_runs": -1,
@@ -277,7 +278,7 @@ func TestCreateSchedule_Cron_MissingExpr(t *testing.T) {
 
 	rec := doJSON(router, http.MethodPost, "/schedules", map[string]any{
 		"type": "cron",
-		"yaml": "metadata:\n  name: x\nspec:\n  steps: []",
+		"yaml": "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: x\nspec:\n  steps:\n    - name: s\n      run:\n        command: [echo, hi]\n",
 	})
 
 	if rec.Code != http.StatusBadRequest {
@@ -290,7 +291,7 @@ func TestCreateSchedule_Once_MissingRunAt(t *testing.T) {
 
 	rec := doJSON(router, http.MethodPost, "/schedules", map[string]any{
 		"type": "once",
-		"yaml": "metadata:\n  name: x\nspec:\n  steps: []",
+		"yaml": "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: x\nspec:\n  steps:\n    - name: s\n      run:\n        command: [echo, hi]\n",
 	})
 
 	if rec.Code != http.StatusBadRequest {
@@ -303,7 +304,7 @@ func TestCreateSchedule_InvalidType(t *testing.T) {
 
 	rec := doJSON(router, http.MethodPost, "/schedules", map[string]any{
 		"type": "weekly",
-		"yaml": "metadata:\n  name: x\nspec:\n  steps: []",
+		"yaml": "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: x\nspec:\n  steps:\n    - name: s\n      run:\n        command: [echo, hi]\n",
 	})
 
 	if rec.Code != http.StatusBadRequest {
@@ -484,7 +485,7 @@ func TestCreateSchedule_Cron_CallsSchedAdd(t *testing.T) {
 
 	rec := doJSON(router, http.MethodPost, "/schedules", map[string]any{
 		"name": "nightly",
-		"yaml": "metadata:\n  name: nightly\nspec:\n  steps: []",
+		"yaml": "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: nightly\nspec:\n  steps:\n    - name: s\n      run:\n        command: [echo, hi]\n",
 		"type": "cron",
 		"cron": "0 0 * * *",
 	})

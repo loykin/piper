@@ -16,7 +16,7 @@ import (
 type ContentEntry struct {
 	Name         string
 	Path         string
-	Type         string // "directory" | "notebook" | "file"
+	Type         string // a jupyter.Content* value
 	Size         int64
 	LastModified time.Time
 }
@@ -116,7 +116,7 @@ func (g gatewayImpl) ListContents(ctx context.Context, server *notebook.Notebook
 	if err != nil {
 		return nil, mapGatewayErr("list contents", err)
 	}
-	if model.Type != "directory" {
+	if model.Type != jupyter.ContentDirectory {
 		return []ContentEntry{{Name: model.Name, Path: model.Path, Type: model.Type, Size: sizeOf(model), LastModified: parseJupyterTime(model.LastModified)}}, nil
 	}
 	var entries []jupyter.ContentModel
@@ -152,7 +152,7 @@ func (g gatewayImpl) ReadNotebook(ctx context.Context, server *notebook.Notebook
 	if err != nil {
 		return nil, "", mapGatewayErr("read notebook", err)
 	}
-	if model.Type != "notebook" {
+	if model.Type != jupyter.ContentNotebook {
 		return nil, "", newErr(ErrCodePathInvalid, false, "path is not a notebook document")
 	}
 	doc, err := jupyter.ParseNotebook(model.Content)
@@ -196,7 +196,7 @@ func (g gatewayImpl) SaveNotebook(ctx context.Context, server *notebook.Notebook
 	}
 	err = client.PutContents(ctx, path, jupyter.ContentModel{
 		Path:    path,
-		Type:    "notebook",
+		Type:    jupyter.ContentNotebook,
 		Format:  "json",
 		Content: raw,
 	})
@@ -232,7 +232,7 @@ func ensureParentDirs(ctx context.Context, client *jupyter.Client, path string) 
 		} else {
 			built = built + "/" + seg
 		}
-		if err := client.PutContents(ctx, built, jupyter.ContentModel{Path: built, Type: "directory"}); err != nil {
+		if err := client.PutContents(ctx, built, jupyter.ContentModel{Path: built, Type: jupyter.ContentDirectory}); err != nil {
 			return fmt.Errorf("create directory %q: %w", built, err)
 		}
 	}

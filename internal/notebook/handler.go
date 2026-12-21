@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -106,26 +107,26 @@ func (h *Handler) createNotebook(c *gin.Context) {
 		return
 	}
 	if req.YAML == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "yaml field is required"})
+		httpx.Error(c, http.StatusBadRequest, "yaml field is required")
 		return
 	}
 
 	spec, err := Parse([]byte(req.YAML))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid YAML: " + err.Error()})
+		httpx.Error(c, http.StatusBadRequest, "invalid YAML: "+err.Error())
 		return
 	}
 
 	var nb *NotebookServer
 	if req.VolumeID != "" {
 		if h.deps.CreateWithVolume == nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "CreateWithVolume not configured"})
+			httpx.Error(c, http.StatusInternalServerError, "CreateWithVolume not configured")
 			return
 		}
 		nb, err = h.deps.CreateWithVolume(c.Request.Context(), currentProjectID(c), *spec, req.VolumeID, req.YAML)
 	} else {
 		if h.deps.Create == nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Create not configured"})
+			httpx.Error(c, http.StatusInternalServerError, "Create not configured")
 			return
 		}
 		nb, err = h.deps.Create(c.Request.Context(), currentProjectID(c), *spec, req.YAML)
@@ -137,7 +138,7 @@ func (h *Handler) createNotebook(c *gin.Context) {
 		} else if errors.Is(err, ErrConflict) {
 			status = http.StatusConflict
 		}
-		c.JSON(status, gin.H{"error": err.Error()})
+		httpx.Error(c, status, err.Error())
 		return
 	}
 	c.JSON(http.StatusCreated, NewNotebookServerResponse(nb))
@@ -172,7 +173,7 @@ func (h *Handler) getNotebook(c *gin.Context) {
 		return
 	}
 	if nb == nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "notebook not found"})
+		httpx.Error(c, http.StatusNotFound, "notebook not found")
 		return
 	}
 	c.JSON(http.StatusOK, NewNotebookServerResponse(nb))
@@ -182,7 +183,7 @@ func (h *Handler) getNotebook(c *gin.Context) {
 func (h *Handler) stopNotebook(c *gin.Context) {
 	name := c.Param("name")
 	if h.deps.Stop == nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Stop not configured"})
+		httpx.Error(c, http.StatusInternalServerError, "Stop not configured")
 		return
 	}
 	if err := h.deps.Stop(c.Request.Context(), currentProjectID(c), name); err != nil {
@@ -196,7 +197,7 @@ func (h *Handler) stopNotebook(c *gin.Context) {
 func (h *Handler) startNotebook(c *gin.Context) {
 	name := c.Param("name")
 	if h.deps.Restart == nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Restart not configured"})
+		httpx.Error(c, http.StatusInternalServerError, "Restart not configured")
 		return
 	}
 	if err := h.deps.Restart(c.Request.Context(), currentProjectID(c), name); err != nil {
@@ -211,7 +212,7 @@ func (h *Handler) startNotebook(c *gin.Context) {
 func (h *Handler) deleteNotebook(c *gin.Context) {
 	name := c.Param("name")
 	if h.deps.Delete == nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Delete not configured"})
+		httpx.Error(c, http.StatusInternalServerError, "Delete not configured")
 		return
 	}
 	if err := h.deps.Delete(c.Request.Context(), currentProjectID(c), name); err != nil {
@@ -224,9 +225,9 @@ func (h *Handler) deleteNotebook(c *gin.Context) {
 func writeLifecycleError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, ErrNotFound):
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusNotFound, err.Error())
 	case errors.Is(err, ErrConflict):
-		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusConflict, err.Error())
 	default:
 		httpx.InternalError(c, err)
 	}
@@ -274,7 +275,7 @@ func (h *Handler) listVolumeFiles(c *gin.Context) {
 
 	subPath, err := CleanWorkspacePath(c.Query("path"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid path"})
+		httpx.Error(c, http.StatusBadRequest, "invalid path")
 		return
 	}
 	workspaceFiles, err := h.deps.Workspace.ListFiles(c.Request.Context(), vol, subPath)
@@ -316,26 +317,14 @@ func workspacePathHidden(p string) bool {
 }
 
 func (h *Handler) writeFilesResponse(c *gin.Context, resp *FSListFilesResponse) {
-	if resp.Truncated {
-		c.Header("X-Piper-Files-Truncated", "true")
-	} else {
-		c.Header("X-Piper-Files-Truncated", "false")
-	}
+	c.Header("X-Piper-Files-Truncated", strconv.FormatBool(resp.Truncated))
 
 	switch resp.State {
 	case FSAccessTransitioning:
 		c.Header("Retry-After", "2")
-		c.JSON(http.StatusServiceUnavailable, gin.H{
-			"error":     resp.Message,
-			"code":      "volume_transitioning",
-			"retryable": true,
-		})
+		c.JSON(http.StatusServiceUnavailable, httpx.ErrorResponse{Error: resp.Message, Code: "volume_transitioning", Retryable: true})
 	case FSAccessUnavailable:
-		c.JSON(http.StatusConflict, gin.H{
-			"error":     resp.Message,
-			"code":      "volume_unavailable",
-			"retryable": false,
-		})
+		c.JSON(http.StatusConflict, httpx.ErrorResponse{Error: resp.Message, Code: "volume_unavailable"})
 	default:
 		files := resp.Files
 		if files == nil {
@@ -353,11 +342,11 @@ func (h *Handler) purgeVolume(c *gin.Context) {
 		return
 	}
 	if h.deps.PurgeVolume == nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "PurgeVolume not configured"})
+		httpx.Error(c, http.StatusInternalServerError, "PurgeVolume not configured")
 		return
 	}
 	if err := h.deps.PurgeVolume(c.Request.Context(), currentProjectID(c), id); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	c.Status(http.StatusNoContent)
@@ -378,7 +367,7 @@ func (h *Handler) proxyNotebook(c *gin.Context) {
 		return
 	}
 	if nb.Status != StatusRunning || nb.Endpoint == "" {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "notebook is not running"})
+		httpx.Error(c, http.StatusServiceUnavailable, "notebook is not running")
 		return
 	}
 

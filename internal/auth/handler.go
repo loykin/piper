@@ -24,7 +24,15 @@ func NewHandler(login LoginProvider, users security.UserDirectory, secure bool) 
 	return &Handler{sessions: login, users: users, secure: secure}
 }
 
-func (h *Handler) LoginMode() string { return "password" }
+// Login modes a login route provider reports (Capabilities.login_mode):
+// password for a form the UI posts to the login URL, redirect for an
+// external sign-in page the browser is sent to.
+const (
+	LoginModePassword = "password"
+	LoginModeRedirect = "redirect"
+)
+
+func (h *Handler) LoginMode() string { return LoginModePassword }
 
 func (h *Handler) LoginURL() string { return "/api/auth/login" }
 
@@ -249,7 +257,7 @@ func (h *UserHandler) bootstrap(c *gin.Context) {
 		return
 	}
 	if total > 0 {
-		c.JSON(http.StatusConflict, gin.H{"error": "setup already completed; sign in or ask an existing admin to create your account"})
+		httpx.Error(c, http.StatusConflict, "setup already completed; sign in or ask an existing admin to create your account")
 		return
 	}
 	var req Credentials
@@ -262,7 +270,7 @@ func (h *UserHandler) bootstrap(c *gin.Context) {
 		SystemAdmin: true,
 	})
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	c.JSON(http.StatusCreated, securityUserView(u))
@@ -301,7 +309,7 @@ func (h *UserHandler) createUser(c *gin.Context) {
 		SystemAdmin: req.SystemAdmin,
 	})
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	c.JSON(http.StatusCreated, securityUserView(u))

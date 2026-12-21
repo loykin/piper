@@ -33,10 +33,9 @@ type fakeRuns struct {
 	Repository
 	StepRepository
 
-	run       *Run
-	steps     []*Step
-	runs      []*Run
-	runsSteps map[string][]*Step
+	run   *Run
+	steps []*Step
+	runs  []*Run
 
 	listFilter       RunFilter
 	experimentFilter ExperimentFilter
@@ -62,10 +61,6 @@ func (f *fakeRuns) ListExperiments(_ context.Context, _ string, filter Experimen
 	return f.experiments, len(f.experiments), nil
 }
 
-func (f *fakeRuns) ListByRuns(context.Context, string, []string) (map[string][]*Step, error) {
-	return f.runsSteps, nil
-}
-
 // List of steps shadows Repository.List by name, so steps go through
 // stepList.
 type fakeSteps struct {
@@ -74,10 +69,6 @@ type fakeSteps struct {
 }
 
 func (f fakeSteps) List(context.Context, string, string) ([]*Step, error) { return f.runs.steps, nil }
-
-func (f fakeSteps) ListByRuns(ctx context.Context, projectID string, ids []string) (map[string][]*Step, error) {
-	return f.runs.ListByRuns(ctx, projectID, ids)
-}
 
 type fakeLogs struct {
 	statsstore.LogBackend
@@ -294,18 +285,15 @@ func TestListRunsPipelineNameQuery(t *testing.T) {
 	}
 }
 
-func TestListRunsScheduleFilterAndIncludeSteps(t *testing.T) {
+func TestListRunsScheduleFilter(t *testing.T) {
 	runs := &fakeRuns{
 		runs: []*Run{{ID: "run-1", ProjectID: "test-proj", ScheduleID: "sch-1", PipelineName: "train", Status: StatusSuccess,
 			PipelineYAML: "metadata:\n  name: train\n  version: 3\n"}},
-		runsSteps: map[string][]*Step{
-			"run-1": {{RunID: "run-1", StepName: "fit", Status: "done", Attempts: 1}},
-		},
 	}
 	router := newTestRouter(runs, HandlerDeps{})
 
 	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs?schedule_id=sch-1&include_steps=true&limit=10", nil))
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs?schedule_id=sch-1&limit=10", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d: %s", rec.Code, http.StatusOK, rec.Body.String())
 	}
@@ -313,25 +301,8 @@ func TestListRunsScheduleFilterAndIncludeSteps(t *testing.T) {
 		t.Fatalf("filter = %+v total=%q", runs.listFilter, rec.Header().Get("X-Total-Count"))
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, `"steps":[{`) || !strings.Contains(body, `"id":"run-1"`) || !strings.Contains(body, `"pipeline_version":3`) {
+	if strings.Contains(body, `"steps"`) || !strings.Contains(body, `"id":"run-1"`) || !strings.Contains(body, `"pipeline_version":3`) {
 		t.Fatalf("response = %s", body)
-	}
-}
-
-func TestListRunsDefaultOmitsSteps(t *testing.T) {
-	runs := &fakeRuns{
-		runs:      []*Run{{ID: "run-1", ProjectID: "test-proj", PipelineName: "train", Status: StatusSuccess}},
-		runsSteps: map[string][]*Step{"run-1": {{RunID: "run-1", StepName: "fit"}}},
-	}
-	router := newTestRouter(runs, HandlerDeps{})
-
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d: %s", rec.Code, http.StatusOK, rec.Body.String())
-	}
-	if strings.Contains(rec.Body.String(), `"steps"`) {
-		t.Fatalf("response should omit steps by default: %s", rec.Body.String())
 	}
 }
 

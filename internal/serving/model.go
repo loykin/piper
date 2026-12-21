@@ -9,8 +9,8 @@ import (
 const (
 	StatusStarting = "starting"
 	StatusRunning  = "running"
-	StatusStopped  = "stopped"
-	StatusFailed   = "failed"
+	StatusStopped  = history.StatusStopped
+	StatusFailed   = history.StatusFailed
 )
 
 // Service represents a deployed ModelService record in the database.

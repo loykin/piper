@@ -11,9 +11,16 @@ var patterns = []*regexp.Regexp{
 	regexp.MustCompile(`AKIA[0-9A-Z]{16}`),
 }
 
+// The markers String and Values put in place of a secret. A document that
+// still carries one is a redacted copy, which manifest.DecodeStrict refuses.
+const (
+	Marker             = "[REDACTED]"
+	AWSAccessKeyMarker = "[REDACTED_AWS_ACCESS_KEY]"
+)
+
 func String(s string) string {
-	s = patterns[0].ReplaceAllString(s, `$1=[REDACTED]`)
-	s = patterns[1].ReplaceAllString(s, `[REDACTED_AWS_ACCESS_KEY]`)
+	s = patterns[0].ReplaceAllString(s, `$1=`+Marker)
+	s = patterns[1].ReplaceAllString(s, AWSAccessKeyMarker)
 	return s
 }
 
@@ -42,7 +49,7 @@ func Values(s string, values []string) string {
 		return len(filtered[i]) > len(filtered[j])
 	})
 	for _, value := range filtered {
-		s = strings.ReplaceAll(s, value, "[REDACTED]")
+		s = strings.ReplaceAll(s, value, Marker)
 	}
 	return s
 }

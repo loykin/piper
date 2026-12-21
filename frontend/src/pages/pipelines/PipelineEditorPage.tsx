@@ -127,7 +127,10 @@ export default function PipelineEditorPage() {
     seededFromRef.current = template.id
     // Preserve the fetched document before parsing. Even if the Design
     // parser cannot understand a valid server-side feature, the user can
-    // still inspect, edit, and resubmit the exact stored YAML.
+    // still inspect, edit, and resubmit the YAML the server returns. That
+    // YAML is redacted: the server refuses a submit that still carries a
+    // [REDACTED] placeholder, so the user restores the value or moves it to
+    // a credential instead of silently saving the placeholder.
     // Strip the server-stamped metadata.version: submitting it unchanged
     // would collide with the version that already exists (ErrVersionExists)
     // instead of letting the server auto-assign the next one, the same way

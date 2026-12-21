@@ -6,6 +6,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/loykin/piper/internal/history"
+	"github.com/loykin/piper/internal/redact"
 )
 
 const (
@@ -13,8 +14,8 @@ const (
 	StatusStarting     = "starting"     // process/pod starting up; env install may be running
 	StatusRunning      = "running"
 	StatusStopping     = "stopping" // stop requested, waiting for process exit
-	StatusStopped      = "stopped"
-	StatusFailed       = "failed"
+	StatusStopped      = history.StatusStopped
+	StatusFailed       = history.StatusFailed
 )
 
 // NotebookServer represents a running (or stopped) Jupyter notebook server.
@@ -102,7 +103,7 @@ func NewNotebookServerResponse(nb *NotebookServer) *NotebookServerResponse {
 		VolumeID:  nb.VolumeID,
 		Reason:    nb.Reason,
 		Image:     ManifestImage(nb.YAML),
-		YAML:      nb.YAML,
+		YAML:      redact.String(nb.YAML),
 		CreatedBy: nb.CreatedBy,
 		CreatedAt: nb.CreatedAt,
 		UpdatedAt: nb.UpdatedAt,

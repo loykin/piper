@@ -18,7 +18,7 @@ func LookupFailed(c *gin.Context, err error, found bool, message string) bool {
 	case err != nil:
 		InternalError(c, err)
 	case !found:
-		c.JSON(http.StatusNotFound, gin.H{"error": message})
+		Error(c, http.StatusNotFound, message)
 	default:
 		return false
 	}

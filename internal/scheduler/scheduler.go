@@ -71,7 +71,7 @@ func (s *Scheduler) Add(sc *schedule.Schedule) error {
 	s.removeLocked(sc.ID)
 
 	switch sc.ScheduleType {
-	case "cron":
+	case schedule.TypeCron:
 		if !sc.NextRunAt.IsZero() && sc.NextRunAt.Before(time.Now()) {
 			projectID, scheduleID := sc.ProjectID, sc.ID
 			go s.fire(s.ctx, projectID, scheduleID)
@@ -86,7 +86,7 @@ func (s *Scheduler) Add(sc *schedule.Schedule) error {
 		s.entries[sc.ID] = schedEntry{projectID: sc.ProjectID, cronID: id}
 		slog.Info("scheduler: cron registered", "schedule_id", sc.ID, "expr", sc.CronExpr, "next_run_at", sc.NextRunAt)
 
-	case "once":
+	case schedule.TypeOnce:
 		delay := time.Until(sc.NextRunAt)
 		if delay < 0 {
 			delay = 0

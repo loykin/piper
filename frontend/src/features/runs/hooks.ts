@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import * as api from './api'
 import type { CreateSweepInput, LogLine, RunFilter } from './types'
+import { stepsRefetchInterval } from './status'
 import { useProjectId } from '@/features/projects/context'
 import { backgroundPolling, backgroundPollingNotifications } from '@/lib/query'
 
@@ -70,18 +71,27 @@ export function useRun(id: string) {
   })
 }
 
-export function useRunSteps(runId: string) {
+/**
+ * A run's steps, polled only while the run is live (`runLive`, from
+ * isRunLive of the run's status). The run turning terminal triggers one
+ * final fetch so the last step's status shows without a reload.
+ */
+export function useRunSteps(runId: string, runLive: boolean) {
   const projectId = useProjectId()
-  return useQuery({
+  const qc = useQueryClient()
+  const query = useQuery({
     queryKey: runKeys.steps(projectId, runId),
     queryFn: () => api.getRunSteps(projectId, runId),
     enabled: !!projectId && !!runId,
-    refetchInterval: (query) => {
-      const steps = query.state.data ?? []
-      return steps.some(s => s.status === 'running' || s.status === 'pending') ? 2000 : 5000
-    },
+    refetchInterval: (q) => stepsRefetchInterval(runLive, q.state.data),
     ...backgroundPollingNotifications,
   })
+  const wasLive = useRef(runLive)
+  useEffect(() => {
+    if (wasLive.current && !runLive) void qc.invalidateQueries({ queryKey: runKeys.steps(projectId, runId) })
+    wasLive.current = runLive
+  }, [runLive, qc, projectId, runId])
+  return query
 }
 
 // Artifacts are uploaded as each step finishes, so a live run is polled like

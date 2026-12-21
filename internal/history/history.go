@@ -19,6 +19,13 @@ import (
 	"github.com/loykin/piper/internal/redact"
 )
 
+// End statuses, the values Record.Status takes. The notebook and serving
+// domains' stopped and failed statuses are these values.
+const (
+	StatusStopped = "stopped"
+	StatusFailed  = "failed"
+)
+
 // ReasonReplaced is the reason of an instance a redeploy ended.
 const ReasonReplaced = "replaced"
 

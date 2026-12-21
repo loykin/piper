@@ -2,8 +2,10 @@ package execplane
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 
+	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/membertunnel"
 	"github.com/loykin/piper/internal/project"
@@ -92,7 +94,7 @@ func (m *member) ServeProjectHTTP(ctx context.Context, auth memberclient.AuthCon
 func writeJSONError(w http.ResponseWriter, status int, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_, _ = w.Write([]byte(`{"error":"` + message + `"}`))
+	_ = json.NewEncoder(w).Encode(httpx.ErrorResponse{Error: message})
 }
 
 // requireExecutionProject answers whether this Member has a row for

@@ -266,12 +266,19 @@ func (c *Client) do(ctx context.Context, method, p string, body any, out any) er
 	return nil
 }
 
+// Content types of the Contents API, the values ContentModel.Type takes.
+const (
+	ContentDirectory = "directory"
+	ContentNotebook  = "notebook"
+	ContentFile      = "file"
+)
+
 // ContentModel mirrors Jupyter's Contents API resource model
 // (https://jupyter-server.readthedocs.io/en/latest/developers/rest-api.html).
 type ContentModel struct {
 	Name         string          `json:"name"`
 	Path         string          `json:"path"`
-	Type         string          `json:"type"` // "directory" | "notebook" | "file"
+	Type         string          `json:"type"` // a Content* value
 	Size         *int64          `json:"size,omitempty"`
 	LastModified string          `json:"last_modified,omitempty"`
 	Created      string          `json:"created,omitempty"`

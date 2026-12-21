@@ -1,13 +1,20 @@
 import type { DataGridColumnDef } from '@loykin/gridkit'
 import StatusBadge from '@/shared/components/StatusBadge'
-import type { RunWithSteps, Step } from './api'
+import type { Run } from './api'
+import { useRunSteps } from './hooks'
+import { isRunLive } from './status'
 import type { ExperimentSummary } from './types'
 import { statusTone, toneFill, toneText } from '@/shared/status'
 import { fmtDate, fmtDuration } from '@/lib/format'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function StepDots({ steps }: { steps: Step[] }) {
+/**
+ * The run's steps, read from their own resource (GET /runs/{id}/steps);
+ * polled only while the run is live.
+ */
+function StepDots({ run }: { run: Run }) {
+  const { data: steps = [] } = useRunSteps(run.id, isRunLive(run.status))
   if (!steps.length) return <span className="text-xs text-muted-foreground">—</span>
   return (
     <div className="flex flex-wrap items-center gap-1">
@@ -24,7 +31,7 @@ function StepDots({ steps }: { steps: Step[] }) {
 
 // ── Run columns (no state dependency) ────────────────────────────────────────
 
-export const runColumns: DataGridColumnDef<RunWithSteps>[] = [
+export const runColumns: DataGridColumnDef<Run>[] = [
   {
     accessorKey: 'started_at',
     header: 'Started',
@@ -58,7 +65,7 @@ export const runColumns: DataGridColumnDef<RunWithSteps>[] = [
     id: 'steps',
     header: 'Steps',
     meta: { minWidth: 160 },
-    cell: ({ row }) => <StepDots steps={row.original.steps ?? []} />,
+    cell: ({ row }) => <StepDots run={row.original} />,
   },
   {
     id: 'duration',

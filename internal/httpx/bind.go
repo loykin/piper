@@ -35,7 +35,7 @@ func init() {
 // on the 'required' tag"), which is what users used to see in form errors.
 func BindJSON(c *gin.Context, v any) bool {
 	if err := c.ShouldBindJSON(v); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": bindErrorMessage(err)})
+		Error(c, http.StatusBadRequest, bindErrorMessage(err))
 		return false
 	}
 	return true

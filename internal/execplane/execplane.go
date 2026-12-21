@@ -931,7 +931,7 @@ func injectStorageCredential(ctx context.Context, store *credential.Store, stora
 	}
 
 	switch u.Scheme {
-	case "s3":
+	case storage.SchemeS3:
 		val, err := store.ResolveS3(ctx, project.SystemID, credentialRef)
 		if err != nil {
 			return "", err

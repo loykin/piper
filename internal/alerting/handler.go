@@ -100,11 +100,11 @@ func (h *Handler) delete(c *gin.Context) {
 func (h *Handler) respond(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, ErrInvalid):
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusBadRequest, err.Error())
 	case errors.Is(err, ErrNotFound):
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusNotFound, err.Error())
 	case errors.Is(err, ErrAlreadyExists):
-		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusConflict, err.Error())
 	default:
 		httpx.InternalError(c, err)
 	}

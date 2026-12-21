@@ -65,6 +65,10 @@ type Config struct {
 	MCPAllowedHosts   []string
 }
 
+// LoginModeNone is Capabilities.login_mode without login routes; a
+// provider reports auth.LoginModePassword or auth.LoginModeRedirect.
+const LoginModeNone = ""
+
 // LoginRouteProvider registers the login/session endpoints for an auth scheme.
 // OIDC and host-application integrations can provide their own routes.
 type LoginRouteProvider interface {

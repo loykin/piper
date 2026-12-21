@@ -3,6 +3,7 @@ package alerting
 import (
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -18,6 +19,16 @@ var supportedEventTypes = map[string]struct{}{
 	"notebook.running": {},
 	"notebook.stopped": {},
 	"notebook.failed":  {},
+}
+
+// EventTypes lists the event types a rule can match, sorted.
+func EventTypes() []string {
+	out := make([]string, 0, len(supportedEventTypes))
+	for t := range supportedEventTypes {
+		out = append(out, t)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func ValidateRule(rule *Rule) error {

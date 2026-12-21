@@ -1,12 +1,12 @@
 // runs feature API
 export type {
-  Run, RunWithSteps, RunDetail, Step, LogLine,
+  Run, RunDetail, Step, LogLine,
   ArtifactFile, ArtifactEntry, StepArtifacts, RunFilter,
   CreateSweepInput, SweepRequest, SweepResponse, ExperimentSummary, RunMetric, RunMetrics,
 } from './types'
 
 import type {
-  Run, RunWithSteps, RunCreated, RunDetail, Step, LogLine, StepArtifacts, RunFilter,
+  Run, RunCreated, RunDetail, Step, LogLine, StepArtifacts, RunFilter,
   CreateSweepInput, SweepRequest, SweepResponse, ExperimentSummary, RunMetric, RunMetrics,
 } from './types'
 import type { StatsStatus } from '@/features/backends/types'
@@ -21,15 +21,14 @@ function runListParams(filter?: RunFilter): URLSearchParams {
   if (filter?.metric_key) params.set('metric_key', filter.metric_key)
   if (filter?.metric_order) params.set('metric_order', filter.metric_order)
   if (filter?.schedule_id) params.set('schedule_id', filter.schedule_id)
-  if (filter?.include_steps) params.set('include_steps', 'true')
   if (filter?.limit) params.set('limit', String(filter.limit))
   if (filter?.offset) params.set('offset', String(filter.offset))
   return params
 }
 
-export async function listRuns(projectId: string, filter?: RunFilter): Promise<RunWithSteps[]> {
+export async function listRuns(projectId: string, filter?: RunFilter): Promise<Run[]> {
   const qs = runListParams(filter).toString()
-  return projectApi(projectId).getList<RunWithSteps>(`/runs${qs ? `?${qs}` : ''}`)
+  return projectApi(projectId).getList<Run>(`/runs${qs ? `?${qs}` : ''}`)
 }
 
 /**
@@ -37,9 +36,9 @@ export async function listRuns(projectId: string, filter?: RunFilter): Promise<R
  * total row count matching the filter (ignoring limit/offset), read from the
  * `X-Total-Count` response header the server only sets when a limit was sent.
  */
-export async function listRunsPaged(projectId: string, filter: RunFilter): Promise<Paged<RunWithSteps>> {
+export async function listRunsPaged(projectId: string, filter: RunFilter): Promise<Paged<Run>> {
   const qs = runListParams(filter).toString()
-  return projectApi(projectId).getPaged<RunWithSteps>(`/runs${qs ? `?${qs}` : ''}`)
+  return projectApi(projectId).getPaged<Run>(`/runs${qs ? `?${qs}` : ''}`)
 }
 
 export async function createSweep(projectId: string, req: CreateSweepInput): Promise<SweepResponse> {

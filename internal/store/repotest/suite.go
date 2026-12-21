@@ -789,30 +789,6 @@ func StepRepoSuite(t *testing.T, repo run.StepRepository, projectID string) {
 		}
 	})
 
-	t.Run("ListByRuns", func(t *testing.T) {
-		runA := uuid.NewString()
-		runB := uuid.NewString()
-		for _, step := range []*run.Step{
-			{ProjectID: projectID, RunID: runA, StepName: "a1", Status: "pending"},
-			{ProjectID: projectID, RunID: runA, StepName: "a2", Status: "done"},
-			{ProjectID: projectID, RunID: runB, StepName: "b1", Status: "running"},
-		} {
-			if err := repo.Upsert(ctx, step); err != nil {
-				t.Fatalf("Upsert %q: %v", step.StepName, err)
-			}
-		}
-		grouped, err := repo.ListByRuns(ctx, projectID, []string{runA, runB})
-		if err != nil {
-			t.Fatalf("ListByRuns: %v", err)
-		}
-		if len(grouped[runA]) != 2 {
-			t.Fatalf("runA steps = %d, want 2", len(grouped[runA]))
-		}
-		if len(grouped[runB]) != 1 {
-			t.Fatalf("runB steps = %d, want 1", len(grouped[runB]))
-		}
-	})
-
 	t.Run("DeleteByRun", func(t *testing.T) {
 		runID := uuid.NewString()
 		for _, name := range []string{"step-a", "step-b"} {

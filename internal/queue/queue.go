@@ -593,7 +593,7 @@ func (q *Queue) failOrRetryLocked(ctx context.Context, r *runEntry, entry *taskE
 			ProjectID: r.projectID,
 			RunID:     runID,
 			StepName:  stepName,
-			Status:    string(taskRunning),
+			Status:    run.StepRunning,
 			StartedAt: startedAt,
 			EndedAt:   &endedAt,
 			Attempts:  entry.attempts,
@@ -618,7 +618,7 @@ func (q *Queue) failOrRetryLocked(ctx context.Context, r *runEntry, entry *taskE
 		ProjectID: r.projectID,
 		RunID:     runID,
 		StepName:  stepName,
-		Status:    string(taskFailed),
+		Status:    run.StepFailed,
 		StartedAt: startedAt,
 		EndedAt:   &endedAt,
 		Attempts:  entry.attempts,
@@ -734,7 +734,7 @@ func (q *Queue) Cancel(ctx context.Context, projectID, runID string) error {
 					ProjectID: r.projectID,
 					RunID:     runID,
 					StepName:  entry.step.Name,
-					Status:    string(taskCanceled),
+					Status:    run.StepCanceled,
 					StartedAt: startedAt,
 					EndedAt:   &now,
 					Attempts:  entry.attempts,
@@ -822,7 +822,7 @@ func (q *Queue) startTaskLocked(_ context.Context, runID string, entry *taskEntr
 		ProjectID: entry.task.ProjectID,
 		RunID:     runID,
 		StepName:  entry.step.Name,
-		Status:    string(taskRunning),
+		Status:    run.StepRunning,
 		StartedAt: &now,
 		Attempts:  entry.attempts,
 	}
@@ -1159,7 +1159,7 @@ func (q *Queue) skipDownstream(ctx context.Context, r *runEntry, failedStep stri
 					ProjectID: r.projectID,
 					RunID:     r.runID,
 					StepName:  entry.step.Name,
-					Status:    "skipped",
+					Status:    run.StepSkipped,
 				}
 				q.appendWrite("step skipped "+entry.task.ID, func(ctx context.Context) error {
 					return q.stepRepo.Upsert(ctx, skippedStep)
@@ -1233,7 +1233,7 @@ func (q *Queue) cleanupLocked(ttl time.Duration) pendingOutcome {
 						ProjectID: r.projectID,
 						RunID:     runID,
 						StepName:  entry.step.Name,
-						Status:    string(taskFailed),
+						Status:    run.StepFailed,
 						EndedAt:   &now,
 						Attempts:  entry.attempts,
 						Error:     "task lease expired",

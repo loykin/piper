@@ -136,9 +136,6 @@ func (r *memoryStepRepo) UpsertCAS(_ context.Context, step *run.Step) (bool, err
 func (r *memoryStepRepo) List(context.Context, string, string) ([]*run.Step, error) {
 	return nil, nil
 }
-func (r *memoryStepRepo) ListByRuns(context.Context, string, []string) (map[string][]*run.Step, error) {
-	return map[string][]*run.Step{}, nil
-}
 func (r *memoryStepRepo) DeleteByRun(context.Context, string, string) error { return nil }
 
 // stepOf reads a step under the same lock Upsert uses, so tests can inspect

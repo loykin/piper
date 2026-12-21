@@ -81,7 +81,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/mcp", h.serveMCP)
 	rg.GET("/mcp", func(c *gin.Context) {
 		c.Header("Allow", http.MethodPost)
-		c.JSON(http.StatusMethodNotAllowed, gin.H{"error": "this MCP server offers no SSE stream; send requests with POST"})
+		httpx.Error(c, http.StatusMethodNotAllowed, "this MCP server offers no SSE stream; send requests with POST")
 	})
 	rg.DELETE("/mcp", h.deleteSession)
 }
@@ -106,7 +106,7 @@ func (h *Handler) deleteSession(c *gin.Context) {
 	pctx, _ := project.FromContext(c.Request.Context())
 	sess, ok := h.session(c, pctx.ID)
 	if !ok {
-		c.JSON(http.StatusNotFound, gin.H{"error": "unknown or expired MCP session"})
+		httpx.Error(c, http.StatusNotFound, "unknown or expired MCP session")
 		return
 	}
 	h.sessions.Delete(sess.ID)
@@ -174,7 +174,7 @@ func (h *Handler) serveMCP(c *gin.Context) {
 
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "read request body failed"})
+		httpx.Error(c, http.StatusBadRequest, "read request body failed")
 		return
 	}
 
@@ -182,7 +182,7 @@ func (h *Handler) serveMCP(c *gin.Context) {
 	isInitialize := isSingle && peeked.Method == "initialize"
 
 	if err := piperMCP.ValidateProtocolVersionHeader(c.GetHeader(piperMCP.ProtocolVersionHeader), isInitialize); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -195,14 +195,14 @@ func (h *Handler) serveMCP(c *gin.Context) {
 	} else {
 		sessionID := c.GetHeader(piperMCP.SessionIDHeader)
 		if sessionID == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "missing " + piperMCP.SessionIDHeader + " header"})
+			httpx.Error(c, http.StatusBadRequest, "missing "+piperMCP.SessionIDHeader+" header")
 			return
 		}
 		sess, ok := h.session(c, pctx.ID)
 		if !ok {
 			// An invalid or expired session never falls back to a
 			// sessionless call: 404 tells the client to re-initialize.
-			c.JSON(http.StatusNotFound, gin.H{"error": "unknown or expired MCP session"})
+			httpx.Error(c, http.StatusNotFound, "unknown or expired MCP session")
 			return
 		}
 		h.sessions.Touch(sessionID)

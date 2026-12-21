@@ -12,8 +12,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/prometheus/client_golang/prometheus"
-
-	"github.com/loykin/piper/internal/security"
 )
 
 // The listener plumbing both planes share: each plane's composition root
@@ -77,10 +75,7 @@ func LimitRequestBody(maxBytes int64, isBlob func(fullPath string) bool) gin.Han
 				limit = MaxBlobRequestBodyBytes
 			}
 			if c.Request.ContentLength > limit {
-				c.JSON(http.StatusRequestEntityTooLarge, gin.H{
-					"error": fmt.Sprintf("request body too large (max %d bytes)", limit),
-				})
-				c.Abort()
+				AbortError(c, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body too large (max %d bytes)", limit))
 				return
 			}
 			if c.Request.Body != nil {
@@ -110,7 +105,7 @@ func MetricsAuth(token string) gin.HandlerFunc {
 				return
 			}
 		}
-		security.RespondUnauthorized(c, "metrics token required")
+		AbortError(c, http.StatusUnauthorized, "metrics token required")
 	}
 }
 

@@ -90,13 +90,6 @@ func NewStepResponses(steps []*Step) []StepResponse {
 	return out
 }
 
-// RunWithStepsResponse is a run with its steps, the list shape for
-// include_steps=true: the run's fields are promoted into the outer object.
-type RunWithStepsResponse struct {
-	RunResponse
-	Steps []StepResponse `json:"steps"`
-}
-
 // RunDetailResponse is the body of GET /runs/{id}.
 type RunDetailResponse struct {
 	Run   RunResponse    `json:"run"`

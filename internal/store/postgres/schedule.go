@@ -47,7 +47,7 @@ func (r *scheduleRepo) Get(ctx context.Context, projectID, id string) (*schedule
 		return nil, err
 	}
 	if sc.ScheduleType == "" {
-		sc.ScheduleType = "cron"
+		sc.ScheduleType = schedule.TypeCron
 	}
 	return &sc, nil
 }
@@ -68,7 +68,7 @@ func (r *scheduleRepo) List(ctx context.Context, projectID string, limit, offset
 	}
 	for _, sc := range rows {
 		if sc.ScheduleType == "" {
-			sc.ScheduleType = "cron"
+			sc.ScheduleType = schedule.TypeCron
 		}
 	}
 	return rows, nil
@@ -94,7 +94,7 @@ func (r *scheduleRepo) ListWithMaxRuns(ctx context.Context) ([]*schedule.Schedul
 	}
 	for _, sc := range rows {
 		if sc.ScheduleType == "" {
-			sc.ScheduleType = "cron"
+			sc.ScheduleType = schedule.TypeCron
 		}
 	}
 	return rows, nil
@@ -111,7 +111,7 @@ func (r *scheduleRepo) ListEnabled(ctx context.Context) ([]*schedule.Schedule, e
 	}
 	for _, sc := range rows {
 		if sc.ScheduleType == "" {
-			sc.ScheduleType = "cron"
+			sc.ScheduleType = schedule.TypeCron
 		}
 	}
 	return rows, nil
@@ -128,7 +128,7 @@ func (r *scheduleRepo) ListDue(ctx context.Context, now time.Time) ([]*schedule.
 	}
 	for _, sc := range rows {
 		if sc.ScheduleType == "" {
-			sc.ScheduleType = "cron"
+			sc.ScheduleType = schedule.TypeCron
 		}
 	}
 	return rows, nil

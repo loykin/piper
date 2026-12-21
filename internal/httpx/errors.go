@@ -26,7 +26,28 @@ func InternalError(c *gin.Context, err error, message ...string) {
 		attrs = append(attrs, "method", c.Request.Method, "path", c.Request.URL.Path)
 	}
 	slog.Error(msg, attrs...)
-	c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": msg + " (ref " + ref + ")"})
+	AbortError(c, http.StatusInternalServerError, msg+" (ref "+ref+")")
+}
+
+// ErrorResponse is the body of every error answer, 4xx and 5xx (OpenAPI
+// schema Error). Code names a failure a client acts on (for example
+// "volume_transitioning"); Retryable says the same request may succeed
+// later. Handlers write it through Error, AbortError or, with a code,
+// c.JSON(status, ErrorResponse{...}); never as a map.
+type ErrorResponse struct {
+	Error     string `json:"error"`
+	Code      string `json:"code,omitempty"`
+	Retryable bool   `json:"retryable,omitempty"`
+}
+
+// Error answers status with message as the error body.
+func Error(c *gin.Context, status int, message string) {
+	c.JSON(status, ErrorResponse{Error: message})
+}
+
+// AbortError answers status with message and stops the handler chain.
+func AbortError(c *gin.Context, status int, message string) {
+	c.AbortWithStatusJSON(status, ErrorResponse{Error: message})
 }
 
 func newRef() string {

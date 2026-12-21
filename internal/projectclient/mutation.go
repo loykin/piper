@@ -76,10 +76,10 @@ func RecordMutations(repo MutationRepository) gin.HandlerFunc {
 			if err != nil {
 				var tooLarge *http.MaxBytesError
 				if errors.As(err, &tooLarge) {
-					c.AbortWithStatusJSON(http.StatusRequestEntityTooLarge, gin.H{"error": fmt.Sprintf("request body too large (max %d bytes)", tooLarge.Limit)})
+					httpx.AbortError(c, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body too large (max %d bytes)", tooLarge.Limit))
 					return
 				}
-				c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": "read request body failed"})
+				httpx.AbortError(c, http.StatusBadRequest, "read request body failed")
 				return
 			}
 			body = read
@@ -103,12 +103,12 @@ func RecordMutations(repo MutationRepository) gin.HandlerFunc {
 		}
 		c.Header(IdempotencyKeyHeader, key)
 		if existing.RequestHash != mutation.RequestHash {
-			c.AbortWithStatusJSON(http.StatusConflict, gin.H{"error": "idempotency key was already used for a different request"})
+			httpx.AbortError(c, http.StatusConflict, "idempotency key was already used for a different request")
 			return
 		}
 		if !claimed {
 			if !existing.Completed {
-				c.AbortWithStatusJSON(http.StatusConflict, gin.H{"error": "request is already in progress or its outcome is unknown; retry later or reconcile before issuing a new mutation"})
+				httpx.AbortError(c, http.StatusConflict, "request is already in progress or its outcome is unknown; retry later or reconcile before issuing a new mutation")
 				return
 			}
 			var header http.Header

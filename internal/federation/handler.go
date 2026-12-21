@@ -61,7 +61,7 @@ func (h *Handler) listAuditEvents(c *gin.Context) {
 	if raw := c.Query("limit"); raw != "" {
 		parsed, err := strconv.Atoi(raw)
 		if err != nil || parsed < 1 || parsed > 500 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "limit must be between 1 and 500"})
+			httpx.Error(c, http.StatusBadRequest, "limit must be between 1 and 500")
 			return
 		}
 		limit = parsed

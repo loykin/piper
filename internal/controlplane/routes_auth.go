@@ -31,7 +31,7 @@ type CapabilitiesResponse struct {
 // access-control routes. federation reports whether the Home serves its
 // federation directory routes.
 func (p *App) registerAuthRoutes(r *gin.Engine, userAPI *gin.RouterGroup, federation bool) {
-	loginMode := ""
+	loginMode := LoginModeNone
 	loginURL := ""
 	if routes := p.cfg.Auth.LoginRoutes; routes != nil {
 		loginMode = routes.LoginMode()

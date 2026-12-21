@@ -21,8 +21,15 @@ must follow these rules so standalone and federated routing expose the same API.
   segment (`/uploads/{name}/files/{path}`), never a `?key=` query.
 - `PATCH` changes some fields and leaves the rest; `PUT` replaces the whole
   resource or document. Pick by what the handler does, not by habit.
-- JSON fields and query parameters use `snake_case`. Error responses use exactly
-  `{"error":"message"}` unless the OpenAPI contract declares extra fields.
+- JSON fields and query parameters use `snake_case`.
+- Every error answer (4xx, 5xx) is one shape, `httpx.ErrorResponse`
+  (`{"error":"message"}`, plus `code` and `retryable` for a failure a
+  client acts on), the spec's `Error` schema. Write it with
+  `httpx.Error(c, status, msg)`, `httpx.AbortError`, or
+  `c.JSON(status, httpx.ErrorResponse{…})` when it carries a code — never a
+  `gin.H`/map or a JSON literal (`TestErrorBodiesAreErrorResponse`). Every
+  4xx/5xx response an operation documents has the body `$ref Error`
+  (`TestOpenAPIErrorResponsesReferenceError`).
 - `GET` returns `200`; a collection returns a JSON array — `[]` when empty,
   never `null` (`list_contract_test.go`) — and a detail endpoint
   returns its documented resource or detail envelope. Clients must not accept
@@ -76,6 +83,9 @@ must follow these rules so standalone and federated routing expose the same API.
 - Renaming or reshaping a published endpoint requires an explicit compatibility
   window in the OpenAPI contract and tests. Do not leave silent aliases or
   frontend-only compatibility branches behind.
+- An operation has one response shape. A sub-collection is its own
+  endpoint (a run's steps are `GET /runs/{id}/steps`), never a query flag
+  that adds fields to the parent's response.
 - A lookup of an unknown id answers `404` — never `500`, and never `200` with
   an empty list for a sub-collection of a missing parent (`/runs/{id}/steps`).
   Repository convention: a `Get`/`Find` for a missing row returns `(nil, nil)`
@@ -102,6 +112,20 @@ must follow these rules so standalone and federated routing expose the same API.
   one constructor (`NewServiceResponse`, `NewRunResponses`). The constructor
   is the only place the wire shape and redaction are decided; handlers
   serialize only these types and never call a redaction helper themselves.
+  Every YAML document in a response (a string field named `yaml` or
+  `*_yaml`: runs, schedules, services, templates, notebook servers,
+  histories) goes out through `redact.String` in that constructor, so a
+  stored spec read back (an editor opening a template version) shows
+  secrets redacted; keep secrets in credentials, not in YAML. The markers
+  are `redact.Marker` and `redact.AWSAccessKeyMarker`, and
+  `manifest.DecodeStrict` (the one gate every submitted manifest enters:
+  template, run, schedule, notebook, service) refuses a document that
+  carries one (`manifest.ErrRedactedCopy`, a 400), so a redacted copy
+  resubmitted from an editor is never stored in place of the values
+  (`TestRedactedYAMLIsRefusedOnSubmit`).
+  `TestResponseYAMLIsRedacted` finds every response type with a YAML field,
+  requires a row building it through its constructor, and fails when a
+  planted secret comes back.
   A persistence model (a struct with `db` tags) carries no `json` tags and
   never reaches `c.JSON`: a model on the wire leaks every column added later
   and leaves redaction to each handler.
@@ -129,6 +153,12 @@ must follow these rules so standalone and federated routing expose the same API.
   a `db`-tagged struct, and `TestPersistenceModelsHaveNoJSONTags` when a
   struct under `internal/` has both tags. Change the schema, the Go type and
   the frontend type in the same change.
+- Every enum in the spec (schema properties, response headers, query
+  parameters) has a row in `openAPIEnumValues` (`openapi_enums_test.go`)
+  naming the Go constants of the values' owner (`run.StepDone`,
+  `logsink.StreamCombined`); `TestOpenAPIEnumsMatchGo` fails when a value
+  is on one side only or an enum has no row. A new enum value is a Go
+  constant first, written through that constant, then the spec.
 - `openapi_routes_test.go` fails when a registered JSON route is missing from
   `docs/reference/openapi.yaml` or the spec documents a route the server no longer
   registers — update both in the same change.

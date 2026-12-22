@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -187,14 +188,32 @@ func (a rolesAuthorizer) ProjectRole(_ context.Context, _ *security.Identity, pr
 	if role, ok := a.roles[projectID]; ok {
 		return role, nil
 	}
-	return 0, errors.New("no access")
+	return 0, &security.RefusedError{Reason: "no access"}
 }
 
 func (a rolesAuthorizer) AuthorizeSystem(context.Context, *security.Identity) error {
 	if a.systemAdmin {
 		return nil
 	}
-	return errors.New("system admin access required")
+	return &security.RefusedError{Reason: "system admin required"}
+}
+
+// brokenSystemAuthorizer cannot tell whether the caller is a system admin.
+type brokenSystemAuthorizer struct{ rolesAuthorizer }
+
+func (brokenSystemAuthorizer) AuthorizeSystem(context.Context, *security.Identity) error {
+	return errors.New("users: disk I/O error")
+}
+
+// TestProjectListFailsWhenTheAuthorizerDoes: only a refusal makes the caller
+// a plain member; a failed check is a 500, not a shorter list.
+func TestProjectListFailsWhenTheAuthorizerDoes(t *testing.T) {
+	rec := httptest.NewRecorder()
+	projectRouter(orderedDirectory(), brokenSystemAuthorizer{rolesAuthorizer{roles: map[string]security.ProjectRole{"b": security.ProjectRoleMember}}}).
+		ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/projects", nil))
+	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "disk") {
+		t.Fatalf("status=%d body=%s, want 500 without the cause", rec.Code, rec.Body.String())
+	}
 }
 
 // orderedDirectory holds three projects created in the order c, a, b, plus

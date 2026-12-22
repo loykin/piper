@@ -35,26 +35,26 @@ var (
 func (p *Provider) AuthenticateAgent(ctx context.Context, r *http.Request) (*security.Identity, error) {
 	secret := bearerToken(r)
 	if !strings.HasPrefix(secret, security.AgentTokenPrefix) {
-		return nil, errors.New("invalid agent token")
+		return nil, &security.RefusedError{Reason: "invalid agent token"}
 	}
 	token, err := p.agentTokens.GetByHash(ctx, hashToken(secret))
 	if err != nil {
 		return nil, fmt.Errorf("look up agent token: %w", err)
 	}
 	if token == nil {
-		return nil, errors.New("invalid agent token")
+		return nil, &security.RefusedError{Reason: "invalid agent token"}
 	}
 	now := time.Now().UTC()
 	if !now.Before(token.ExpiresAt) {
-		return nil, errors.New("agent token expired")
+		return nil, &security.RefusedError{Reason: "agent token expired"}
 	}
 	role, err := security.ParseProjectRole(token.Role)
 	if err != nil {
 		return nil, fmt.Errorf("agent token role: %w", err)
 	}
-	u, err := p.users.GetByID(ctx, token.UserID)
-	if err != nil || u == nil || u.Disabled {
-		return nil, errors.New("user not found or disabled")
+	u, err := p.enabledUser(ctx, token.UserID)
+	if err != nil {
+		return nil, err
 	}
 	if err := p.agentTokens.TouchLastUsed(ctx, token.ID, now, now.Add(-agentTokenTouchInterval)); err != nil {
 		return nil, fmt.Errorf("record agent token use: %w", err)

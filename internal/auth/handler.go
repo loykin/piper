@@ -102,7 +102,7 @@ func (h *Handler) refresh(c *gin.Context) {
 	if err != nil {
 		// Only a refused token is worthless; after an internal error the
 		// browser can try again with it.
-		if refused := (*RefusedError)(nil); errors.As(err, &refused) {
+		if security.Refused(err) {
 			h.clearTokenCookies(c)
 		}
 		respondError(c, err)
@@ -116,13 +116,12 @@ func (h *Handler) logout(c *gin.Context) {
 	// The browser is signed out either way; a session that could not be
 	// revoked is reported.
 	h.clearTokenCookies(c)
-	// Try to revoke via refresh token (cookie or JSON body).
 	var err error
 	if refreshToken := refreshTokenFromRequest(c); refreshToken != "" {
 		err = h.sessions.Logout(c.Request.Context(), refreshToken)
 	} else {
-		// Cookie path /api/auth/refresh means the cookie is unavailable at /api/auth/logout.
-		// Fall back: revoke all sessions for the authenticated identity.
+		// Without the token the caller's session is unknown: revoke all of
+		// the authenticated identity's.
 		if identity, ok := security.IdentityFromContext(c.Request.Context()); ok && identity != nil {
 			err = h.sessions.RevokeAllSessions(c.Request.Context(), identity.ID)
 		}
@@ -155,19 +154,16 @@ func (h *Handler) me(c *gin.Context) {
 // ── helpers ──────────────────────────────────────────────────────────────────
 
 // respondError answers an error of the login provider or the user manager:
-// what they refuse by its own status and text, anything else as an internal
-// error whose cause only the log carries.
+// a create request they refuse by its own status and text, anything else as
+// security.RespondAuthenticationError does.
 func respondError(c *gin.Context, err error) {
-	var refused *RefusedError
 	switch {
-	case errors.As(err, &refused):
-		security.RespondUnauthorized(c, refused.Reason)
 	case errors.Is(err, security.ErrUserInvalid):
 		httpx.Error(c, http.StatusBadRequest, err.Error())
 	case errors.Is(err, security.ErrUsernameTaken):
 		httpx.Error(c, http.StatusConflict, err.Error())
 	default:
-		httpx.InternalError(c, err)
+		security.RespondAuthenticationError(c, err)
 	}
 }
 

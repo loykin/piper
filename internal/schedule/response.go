@@ -79,6 +79,12 @@ type PatchRequest struct {
 	MaxRuns *int  `json:"max_runs"`
 }
 
+// NextRunsResponse is the body of GET /schedules/next-runs: when a cron
+// expression fires next, soonest first.
+type NextRunsResponse struct {
+	NextRuns []time.Time `json:"next_runs"`
+}
+
 // BackfillRequest is the body of POST /schedules/{id}/backfill.
 type BackfillRequest struct {
 	From time.Time `json:"from"`

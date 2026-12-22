@@ -3,6 +3,7 @@ package execplane
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -85,13 +86,18 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 		Runs:  p.repos.Run,
 		Steps: p.repos.Step,
 		Submit: func(ctx context.Context, req run.SubmitRequest) (string, error) {
-			return p.runs.SubmitRun(ctx, projectclient.OperationID(ctx), runlifecycle.RunRequest{
+			return p.runs.StartRunFromAPI(ctx, runlifecycle.RunRequest{
 				YAML: req.YAML, Params: req.Params, Vars: req.Vars, Experiment: req.Experiment,
+				OperationID: projectclient.OperationID(ctx),
 			})
 		},
-		Cancel:    p.CancelRun,
-		Rerun:     p.RerunRun,
-		RetryStep: p.RetryStep,
+		Cancel: p.CancelRun,
+		Rerun: func(ctx context.Context, projectID, runID string, failedOnly bool) (string, error) {
+			return p.runs.RerunRun(ctx, projectID, runID, failedOnly, projectclient.OperationID(ctx))
+		},
+		RetryStep: func(ctx context.Context, projectID, runID, stepName string) (string, error) {
+			return p.runs.RetryStep(ctx, projectID, runID, stepName, projectclient.OperationID(ctx))
+		},
 		Stats:     p.stats,
 		Artifacts: &piperArtifacts{p: p},
 		Hooks:     &piperRunHooks{p: p},
@@ -118,8 +124,10 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 		},
 		Sched:    p.scheduler,
 		NextTime: runlifecycle.NextScheduleTime,
-		Backfill: p.BackfillSchedule,
-		GenID:    runlifecycle.GenScheduleID,
+		Backfill: func(ctx context.Context, projectID, id string, from, to time.Time) ([]string, error) {
+			return p.runs.BackfillSchedule(ctx, projectID, id, from, to, projectclient.OperationID(ctx))
+		},
+		GenID: runlifecycle.GenScheduleID,
 	}).RegisterRoutes(routes)
 
 	servingHandler := serving.NewHandler(serving.HandlerDeps{
@@ -176,11 +184,11 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 		},
 		ValidatePipeline: p.pipelineValidator.ValidatePipeline,
 		StartRun: func(ctx context.Context, templateVersionID string, params map[string]any) (string, error) {
-			return p.runs.StartRunFromAPI(ctx, runlifecycle.RunRequest{TemplateVersionID: templateVersionID, Params: params})
+			return p.runs.StartRunFromAPI(ctx, runlifecycle.RunRequest{TemplateVersionID: templateVersionID, Params: params, OperationID: projectclient.OperationID(ctx)})
 		},
 		StartSweep: func(ctx context.Context, templateVersionID, experiment string, trials []map[string]any) ([]string, error) {
 			projectContext, _ := project.FromContext(ctx)
-			return p.runs.StartSweep(ctx, projectContext.ID, runlifecycle.SweepRequest{TemplateVersionID: templateVersionID, Experiment: experiment, Trials: trials})
+			return p.runs.StartSweep(ctx, projectContext.ID, runlifecycle.SweepRequest{TemplateVersionID: templateVersionID, Experiment: experiment, Trials: trials, OperationID: projectclient.OperationID(ctx)})
 		},
 		NextTime: runlifecycle.NextScheduleTime,
 		GenID:    runlifecycle.GenScheduleID,

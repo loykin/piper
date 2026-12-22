@@ -103,11 +103,16 @@ func (h *Handler) list(c *gin.Context) {
 			return
 		}
 		// The Authorizer owns system-admin policy; do not infer it from identity fields.
-		if err := h.authorizer.AuthorizeSystem(ctx, identity); err != nil {
+		switch err := h.authorizer.AuthorizeSystem(ctx, identity); {
+		case err == nil:
+		case security.Refused(err):
 			roleOf = func(projectID string) (security.ProjectRole, bool) {
 				role, ok := memberships[projectID]
 				return role, ok
 			}
+		default:
+			security.RespondAuthorizationError(c, err)
+			return
 		}
 	}
 

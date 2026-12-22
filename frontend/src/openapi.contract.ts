@@ -46,7 +46,7 @@ import type {
   StepArtifacts, SweepRequest, SweepResponse, SweepTrial,
 } from '@/features/runs/types'
 import type {
-  BackfillRequest, BackfillResponse, CreateScheduleOptions, DeployTemplateRequest, PatchScheduleRequest,
+  BackfillRequest, BackfillResponse, CreateScheduleOptions, DeployTemplateRequest, NextRuns, PatchScheduleRequest,
   Schedule, ScheduleCreated,
 } from '@/features/schedules/types'
 import type { CreateServiceRequest, Service, ServiceHistory } from '@/features/serving/types'
@@ -157,6 +157,7 @@ export type OpenAPIContract = [
   Check<Mirrors<Schedule, 'Schedule'>>,
   Check<Mirrors<CreateScheduleOptions, 'CreateScheduleRequest'>>,
   Check<Mirrors<ScheduleCreated, 'ScheduleCreated'>>,
+  Check<Mirrors<NextRuns, 'NextRuns'>>,
   Check<Mirrors<PatchScheduleRequest, 'PatchScheduleRequest'>>,
   Check<Mirrors<BackfillRequest, 'BackfillRequest'>>,
   Check<Mirrors<BackfillResponse, 'BackfillResponse'>>,

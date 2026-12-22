@@ -1139,7 +1139,7 @@ export interface paths {
                         "application/json": components["schemas"]["RunCreated"];
                     };
                 };
-                /** @description The run's template version no longer exists (template version <id> no longer exists). */
+                /** @description The run cannot be rerun: its template version no longer exists (template version <id> no longer exists), or failed_only is set and no step failed. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -1187,6 +1187,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["RunCreated"];
+                    };
+                };
+                /** @description The step is not failed in this run, or the run's template version no longer exists. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
                     };
                 };
             };
@@ -1525,7 +1534,7 @@ export interface paths {
                         "application/json": components["schemas"]["ScheduleCreated"];
                     };
                 };
-                /** @description Invalid schedule. A pipeline with a source: local step must be deployed from a pipeline template version. */
+                /** @description Invalid schedule, including a cron expression that never fires. A pipeline with a source: local step must be deployed from a pipeline template version. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -1536,6 +1545,58 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/schedules/next-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+            };
+            cookie?: never;
+        };
+        /** @description The next 5 times a cron expression fires, for a form to show before the schedule is created. The same check as creating a cron schedule: an expression that is empty, invalid or never fires answers 400. */
+        get: {
+            parameters: {
+                query: {
+                    /** @description Five-field cron expression, evaluated in UTC. */
+                    cron: string;
+                };
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Run times in UTC, soonest first. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["NextRuns"];
+                    };
+                };
+                /** @description Empty or invalid cron expression, or one that never fires. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1639,7 +1700,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Creates one run for every tick of a cron schedule between from and to, both included, at most 1000. Only cron schedules can be backfilled (400 otherwise). A range with no tick creates nothing. */
+        /** @description Creates one run for every tick of a cron schedule between from and to, both included. A range with no tick creates nothing. */
         post: {
             parameters: {
                 query?: never;
@@ -1663,6 +1724,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["BackfillResponse"];
+                    };
+                };
+                /** @description Not a cron schedule, an invalid range, one with more than 1000 ticks, or a pipeline the server no longer accepts. No run was created for the first three. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
                     };
                 };
             };
@@ -3046,7 +3116,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Rotates the session using the refresh cookie (or a `refresh_token` JSON body). */
+        /** @description Rotates the session using the refresh cookie (or a `refresh_token` JSON body). The used token works for 10 more seconds after its first use, so two tabs that refresh with the same cookie both get a session. */
         post: {
             parameters: {
                 query?: never;
@@ -3069,7 +3139,7 @@ export interface paths {
                         "application/json": components["schemas"]["SessionUser"];
                     };
                 };
-                /** @description Missing or invalid refresh token. */
+                /** @description Missing, invalid, expired or revoked refresh token. The cookies are cleared. */
                 401: {
                     headers: {
                         [name: string]: unknown;
@@ -3104,7 +3174,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Session revoked and cookies cleared. */
+                /** @description Session revoked, with the one it replaced if that was refreshed in the last 10 seconds, and cookies cleared. */
                 204: {
                     headers: {
                         [name: string]: unknown;
@@ -3880,6 +3950,24 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["ProjectMember"];
+                    };
+                };
+                /** @description Unknown role or user. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The user is a member already. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
                     };
                 };
             };
@@ -5819,6 +5907,9 @@ export interface components {
         PatchScheduleRequest: {
             enabled?: boolean;
             max_runs?: number;
+        };
+        NextRuns: {
+            next_runs: string[];
         };
         BackfillRequest: {
             /** Format: date-time */

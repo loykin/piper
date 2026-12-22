@@ -70,10 +70,10 @@ type MutationRepository interface {
 type operationIDKey struct{}
 
 // OperationID is the id of the recorded mutation ctx runs under, or "" when
-// the request is not recorded. It is a UUID, the format of a run id: a
-// handler that creates one resource uses it as that resource's id, so the
-// same operation run again after a crash finds what the first attempt
-// created.
+// the request is not recorded. It is a UUID and the same on every attempt of
+// the operation. Every route that starts runs passes it to the run lifecycle,
+// which derives the runs' ids from it, so the same operation run again after
+// a crash finds the runs the first attempt created.
 func OperationID(ctx context.Context) string {
 	id, _ := ctx.Value(operationIDKey{}).(string)
 	return id

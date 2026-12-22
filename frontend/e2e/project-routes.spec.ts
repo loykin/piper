@@ -16,6 +16,8 @@ spec:
         command: ["sh", "-c", "echo route-check"]
 `
 
+test.use({ permissions: ['clipboard-read', 'clipboard-write'] })
+
 test('project run and schedule detail routes are directly reachable', async ({ page }) => {
   const runResponse = await page.request.post(`${backend}${projectBase}/runs`, {
     data: { yaml: routeYAML },
@@ -25,7 +27,17 @@ test('project run and schedule detail routes are directly reachable', async ({ p
 
   await page.goto(`${uiBase}/runs/${runBody.run_id}`)
   await expect(page).toHaveURL(new RegExp(`/ui/projects/${projectID}/runs/${runBody.run_id}$`))
-  await expect(page.locator('h1').getByText(runBody.run_id)).toBeVisible()
+  // Titled by its pipeline; the id is in the crumb and, copyable, below.
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('frontend-route-check')
+  await expect(page.locator('[data-slot="breadcrumb-page"]')).toHaveText(runBody.run_id)
+  await page.getByRole('button', { name: 'Copy ID' }).click()
+  expect(await page.evaluate('navigator.clipboard.readText()')).toBe(runBody.run_id)
+
+  await page.goto(`${uiBase}/runs`)
+  await page.getByText(runBody.run_id.slice(0, 8)).first().click()
+  const panel = page.locator('.side-panel-panel')
+  await expect(panel.getByRole('heading', { name: 'frontend-route-check' })).toBeVisible()
+  await expect(panel.getByText(runBody.run_id, { exact: true })).toBeVisible()
 
   const scheduleResponse = await page.request.post(`${backend}${projectBase}/schedules`, {
     data: {

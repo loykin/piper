@@ -80,7 +80,9 @@ Projects, members, users, sessions and credentials.
 - **Owns**: on the control plane, `project_directory` (name, description,
   `owner_member_id`), `project_members` (FK to `project_directory`),
   `users`, `auth_sessions` (each login or refresh adds a row and deletes
-  the expired ones), `login_history`, `agent_tokens` (FK
+  the expired ones; a refresh ends the old session within 10 s through its
+  `expires_at`, `auth.RotationOverlap`, and `revoked_at` means logout or
+  revoke-all), `login_history`, `agent_tokens` (FK
   `(project_id, user_id)` to `project_members`, cascade; stored as a
   SHA-256 hash; the built-in provider is the only writer); on the execution plane,
   `credentials`, `credential_values`. The execution `projects` row (`id`,
@@ -162,6 +164,9 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
 
 #### pipelines-scheduler
 - **Does**: fires cron/one-shot schedules and claims each tick once.
+  Cron is evaluated in UTC; `runlifecycle.NextScheduleTime` is the only
+  parser, behind create, deploy, backfill and `GET /schedules/next-runs`,
+  and refuses an expression that never fires.
 - **Owns**: `schedules` config columns (`internal/schedule` handler);
   `next_run_at`/`last_run_at`/`enabled` via `ClaimRun`, `AdvanceNextRun`,
   `ClaimOneShotRun`, `SetEnabled` (`internal/runlifecycle/schedule.go`).
@@ -391,8 +396,8 @@ driving its own single runtime
   never changed; on a Member (execution plane), `project_mutations`
   (idempotency records for relayed writes, written by the project router's
   `projectclient.RecordMutations` and kept for 24 hours: each claim deletes
-  older ones; each carries an operation id, which `POST /runs` uses as the
-  run id) and its `projects` row, created by
+  older ones; each carries an operation id, from which the runs it starts
+  take their ids) and its `projects` row, created by
   `CreateProject` before the Home writes the directory entry and deleted
   in `DeleteProject`. A relayed request for a project the Member has no
   row for answers 404. Runtime state, not stored: each remote Member's

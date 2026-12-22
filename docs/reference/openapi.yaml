@@ -510,7 +510,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/RunCreated" }
         "400":
-          description: "The run's template version no longer exists (template version <id> no longer exists)."
+          description: "The run cannot be rerun: its template version no longer exists (template version <id> no longer exists), or failed_only is set and no step failed."
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/runs/{id}/steps/{step}/retry:
     parameters:
@@ -529,6 +529,9 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/RunCreated" }
+        "400":
+          description: The step is not failed in this run, or the run's template version no longer exists.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/runs/{id}/artifacts:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -712,7 +715,31 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ScheduleCreated" }
         "400":
-          description: "Invalid schedule. A pipeline with a source: local step must be deployed from a pipeline template version."
+          description: "Invalid schedule, including a cron expression that never fires. A pipeline with a source: local step must be deployed from a pipeline template version."
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /api/projects/{project_id}/schedules/next-runs:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+    get:
+      x-piper-role: viewer
+      description: >-
+        The next 5 times a cron expression fires, for a form to show before
+        the schedule is created. The same check as creating a cron schedule:
+        an expression that is empty, invalid or never fires answers 400.
+      parameters:
+        - name: cron
+          in: query
+          required: true
+          description: Five-field cron expression, evaluated in UTC.
+          schema: { type: string }
+      responses:
+        "200":
+          description: Run times in UTC, soonest first.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NextRuns" }
+        "400":
+          description: Empty or invalid cron expression, or one that never fires.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/schedules/{id}:
     parameters:
@@ -756,8 +783,7 @@ paths:
       x-piper-role: member
       description: >-
         Creates one run for every tick of a cron schedule between from and to,
-        both included, at most 1000. Only cron schedules can be backfilled
-        (400 otherwise). A range with no tick creates nothing.
+        both included. A range with no tick creates nothing.
       parameters:
         - $ref: "#/components/parameters/ScheduleID"
       requestBody:
@@ -771,6 +797,12 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/BackfillResponse" }
+        "400":
+          description: >-
+            Not a cron schedule, an invalid range, one with more than 1000
+            ticks, or a pipeline the server no longer accepts. No run was
+            created for the first three.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/pipeline-templates:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1296,7 +1328,10 @@ paths:
   /api/auth/refresh:
     post:
       security: []
-      description: Rotates the session using the refresh cookie (or a `refresh_token` JSON body).
+      description: >-
+        Rotates the session using the refresh cookie (or a `refresh_token`
+        JSON body). The used token works for 10 more seconds after its first
+        use, so two tabs that refresh with the same cookie both get a session.
       requestBody:
         content:
           application/json:
@@ -1308,13 +1343,13 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/SessionUser" }
         "401":
-          description: Missing or invalid refresh token.
+          description: Missing, invalid, expired or revoked refresh token. The cookies are cleared.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/auth/logout:
     post:
       responses:
         "204":
-          description: Session revoked and cookies cleared.
+          description: Session revoked, with the one it replaced if that was refreshed in the last 10 seconds, and cookies cleared.
   /api/auth/me:
     get:
       responses:
@@ -1588,6 +1623,12 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ProjectMember" }
+        "400":
+          description: Unknown role or user.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: The user is a member already.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/members/candidates:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -2934,6 +2975,13 @@ components:
       properties:
         enabled: { type: boolean }
         max_runs: { type: integer, minimum: 0 }
+    NextRuns:
+      type: object
+      required: [next_runs]
+      properties:
+        next_runs:
+          type: array
+          items: { type: string, format: date-time }
     BackfillRequest:
       type: object
       required: [from, to]

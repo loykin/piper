@@ -16,6 +16,12 @@ export function fmtDate(value?: string | null): string {
   return parseDate(value)?.toLocaleString() ?? '—'
 }
 
+/** Locale date and time in UTC, marked as such, or an em dash when absent. */
+export function fmtDateUTC(value?: string | null): string {
+  const date = parseDate(value)
+  return date ? `${date.toLocaleString(undefined, { timeZone: 'UTC' })} UTC` : '—'
+}
+
 /** Locale time of day, or an em dash when absent. */
 export function fmtTime(value?: string | null): string {
   return parseDate(value)?.toLocaleTimeString() ?? '—'

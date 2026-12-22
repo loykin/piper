@@ -51,10 +51,14 @@ must follow these rules so standalone and federated routing expose the same API.
   middleware's (`projectclient.RecordMutations`): a handler never reads the
   header or keeps a record of its own. When the first attempt died before
   its response was recorded, the retry runs the handler again under the same
-  operation id (`projectclient.OperationID(ctx)`). `POST /runs` uses it as
-  the run id, and the `runs` primary key decides between two attempts, so
-  one run exists (`TestReclaimedRunSubmitStartsOneRun`,
-  `TestSubmitRunRaceStartsOneRun`).
+  operation id (`projectclient.OperationID(ctx)`). Every route that starts
+  runs passes it to the run lifecycle, whose `startOnce` is the one rule: a
+  single run takes the operation id, one of several (sweep, backfill) an id
+  derived from it and its trial index or tick, and a run that exists is the
+  answer and is not dispatched again (`TestOperationStartsItsRunsOnce`,
+  `TestInterruptedOperationContinues`, `TestOperationRaceStartsOneRun`,
+  `TestReclaimedRunSubmitStartsOneRun`). A new way to start runs on request
+  goes through `startOnce` too.
 - A recorded mutation does not depend on its caller's connection: once the
   key is claimed the handler's context is not cancelled when the client or
   the Home goes away, so it finishes and the retry gets its real result
@@ -136,9 +140,16 @@ must follow these rules so standalone and federated routing expose the same API.
   the server log for the ref a user reports instead.
   `internal_error_contract_test.go` fails on a 500 built from a value.
   Expected failures (404, 409, 400 validation) keep their specific message.
+  Every route that starts runs answers through `run.WriteError`: the run
+  lifecycle marks the caller's mistakes with `pipeline.InvalidRunInput`, and
+  an unmarked error is a 500 (`TestRunStartErrorsAnswerWhatTheyAre`).
   A `401` or `403` is an answer about the caller: a store that fails while
-  the credentials are checked is a 500 (`auth.RefusedError` marks a refusal,
-  `TestAuthErrorsAnswerWhatTheyAre`).
+  the credentials, the role or the membership are checked is a 500. An
+  implementation of the `internal/security` interfaces says "no" with
+  `security.RefusedError`; any other error is an internal failure, and
+  `security.RespondAuthenticationError` / `RespondAuthorizationError` are the
+  only mapping to a status. Access is denied either way
+  (`TestStoreFailureIsNotARefusal`, `TestAuthErrorsAnswerWhatTheyAre`).
 - Decode request bodies with `httpx.BindJSON`, whose 400 names the JSON field
   ("type is required") instead of the validator's Go-side text.
 - Each API resource has one response type owned by its domain package

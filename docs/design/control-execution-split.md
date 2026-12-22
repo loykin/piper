@@ -867,8 +867,9 @@ topology. Each slice is its own PR and lands with its checks.
     request, 409 while in progress; the response echoes the key). Uploads,
     MCP, `/events` and the browser proxies are registered outside those groups.
     The record is the only idempotency record: it holds an operation id,
-    kept when a stale claim is reclaimed, and `POST /runs` uses it as the run
-    id, so a reclaimed request that runs again still creates one run.
+    kept when a stale claim is reclaimed, from which every run the request
+    starts takes its id (`runlifecycle` `startOnce`), so a reclaimed request
+    that runs again starts only the runs the first attempt did not.
   - Checks: `TestProjectAPIRelaysToTheOwnerOverBothTransports` (replay,
     conflict, artifact download), `TestHomeRelayFailsClosedForANewMemberRoute`
     (also `Range` and 206 through both transports),

@@ -58,6 +58,12 @@ test('backfill a cron schedule from its detail panel', async ({ page, request })
   await dialog.getByRole('button', { name: 'Create Runs', exact: true }).click()
   await expect(dialog.getByText('End time must not be before the start time.')).toBeVisible()
 
+  // A range over the limit is refused by the server, which says why.
+  await dialog.getByLabel('From').fill('2026-01-01T00:00')
+  await dialog.getByLabel('To').fill('2026-05-29T12:00')
+  await dialog.getByRole('button', { name: 'Create Runs', exact: true }).click()
+  await expect(dialog.getByText('backfill range creates more than 1000 runs; choose a shorter one')).toBeVisible()
+
   await dialog.getByLabel('From').fill('2026-05-29T10:00')
   await dialog.getByLabel('To').fill('2026-05-29T12:00')
   await dialog.getByRole('button', { name: 'Create Runs', exact: true }).click()

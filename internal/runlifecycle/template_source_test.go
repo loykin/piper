@@ -145,7 +145,7 @@ func TestRerunAfterVersionDeleteFailsWithNamedError(t *testing.T) {
 	if err := f.repos.PipelineTemplate.Delete(f.ctx, "project-a", f.version.ID); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
-	_, err = f.m.RerunRun(f.ctx, "project-a", runID, false)
+	_, err = f.m.RerunRun(f.ctx, "project-a", runID, false, "")
 	want := "template version " + f.version.ID + " no longer exists"
 	if !errors.Is(err, pipeline.ErrInvalidRunInput) || err.Error() != want {
 		t.Fatalf("RerunRun err = %v, want %q", err, want)
@@ -190,7 +190,7 @@ func TestBackfillOfTemplateScheduleStartsVersionRuns(t *testing.T) {
 		t.Fatalf("Schedule.Create: %v", err)
 	}
 	from := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	runIDs, err := f.m.BackfillSchedule(f.ctx, "project-a", "sch-1", from, from)
+	runIDs, err := f.m.BackfillSchedule(f.ctx, "project-a", "sch-1", from, from, "")
 	if err != nil || len(runIDs) != 1 {
 		t.Fatalf("BackfillSchedule = %v, %v", runIDs, err)
 	}

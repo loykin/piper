@@ -5,6 +5,7 @@ import StatusBadge from '@/shared/components/StatusBadge'
 import { useApproveExecution, useCancelExecution, useDenyExecution, useExecution } from '../hooks'
 import { fmtDate } from '@/lib/format'
 import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPlaceholder'
+import { CopyableId } from '@/shared/components/CopyableId'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { MutationErrors } from '@/shared/components/MutationErrors'
 import { hasMutationError } from '@/shared/mutationErrors'
@@ -45,7 +46,7 @@ export function ExecutionDetailPanel({ id, actorNames }: {
     <>
     <PanelTemplate
       eyebrow="Notebook Execution"
-      title={execution.id}
+      title={execution.notebook_path || execution.notebook_name}
       status={<StatusBadge status={execution.status} />}
       actions={<div className="flex items-center gap-1">
         {awaiting && can('POST /notebook-executions/{id}/approve') && <Button size="sm" onClick={() => approve.mutate(execution)} disabled={approve.isPending}><Check />Approve</Button>}
@@ -61,6 +62,7 @@ export function ExecutionDetailPanel({ id, actorNames }: {
       )}
       <PanelTemplate.Section title="Target">
         <dl className="space-y-2">
+          <PanelTemplate.Row label="ID"><CopyableId id={execution.id} /></PanelTemplate.Row>
           <PanelTemplate.Row label="Notebook">{execution.notebook_name}</PanelTemplate.Row>
           <PanelTemplate.Row label="Path"><span className="break-all font-mono text-xs">{execution.notebook_path}</span></PanelTemplate.Row>
           <PanelTemplate.Row label="Result"><span className="break-all font-mono text-xs">{execution.result_path || '—'}</span></PanelTemplate.Row>

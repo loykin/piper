@@ -75,18 +75,18 @@ func (p *App) CancelRun(ctx context.Context, projectID, runID string) error {
 
 // RerunRun re-executes a run, optionally limiting to failed steps only.
 func (p *App) RerunRun(ctx context.Context, projectID, runID string, failedOnly bool) (string, error) {
-	return p.runs.RerunRun(ctx, projectID, runID, failedOnly)
+	return p.runs.RerunRun(ctx, projectID, runID, failedOnly, "")
 }
 
 // RetryStep retries a single failed step within a run.
 func (p *App) RetryStep(ctx context.Context, projectID, runID, stepName string) (string, error) {
-	return p.runs.RetryStep(ctx, projectID, runID, stepName)
+	return p.runs.RetryStep(ctx, projectID, runID, stepName, "")
 }
 
 // BackfillSchedule creates runs for every cron tick a schedule would have
 // fired in [from, to).
 func (p *App) BackfillSchedule(ctx context.Context, projectID, id string, from, to time.Time) ([]string, error) {
-	return p.runs.BackfillSchedule(ctx, projectID, id, from, to)
+	return p.runs.BackfillSchedule(ctx, projectID, id, from, to, "")
 }
 
 // metricsCacheTTL bounds how long piperCollector.Collect reuses a

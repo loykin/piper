@@ -815,12 +815,12 @@ func TestAuth_ContextInjectedToDownstreamHooks(t *testing.T) {
 	router.ServeHTTP(rec, req)
 }
 
-// TestAuth_RejectsOnError verifies that an Authenticator returning an error
-// produces 401 and blocks the request.
-func TestAuth_RejectsOnError(t *testing.T) {
+// TestAuth_RejectsOnRefusal verifies that an Authenticator refusing the
+// caller produces 401 and blocks the request.
+func TestAuth_RejectsOnRefusal(t *testing.T) {
 	p := newTestPiperWithAuth(t, Config{OutputDir: t.TempDir()}, controlplane.AuthConfig{
 		Authenticator: &testSecurityProvider{
-			authErr: fmt.Errorf("invalid token"),
+			authErr: &security.RefusedError{Reason: "invalid token"},
 		},
 		Authorizer: &testSecurityProvider{},
 	})

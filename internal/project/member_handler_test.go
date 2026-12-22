@@ -3,6 +3,7 @@ package project
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -141,6 +142,38 @@ func TestMemberHandlerRejectsUnknownRole(t *testing.T) {
 		router.ServeHTTP(rec, req)
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("%s %s %s = %d, want 400: %s", tc.method, tc.path, tc.body, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// brokenUserDirectory is a user store that does not answer.
+type brokenUserDirectory struct{ userDirectoryStub }
+
+func (brokenUserDirectory) GetUser(context.Context, string) (*security.User, error) {
+	return nil, errors.New("users: disk I/O error")
+}
+
+func (brokenUserDirectory) FindUser(context.Context, string) (*security.User, error) {
+	return nil, errors.New("users: disk I/O error")
+}
+
+// TestAddMemberDoesNotCallAStoreFailureAnUnknownUser: a user lookup that
+// fails is a 500 without the cause, by username and by id; it is not
+// "user not found".
+func TestAddMemberDoesNotCallAStoreFailureAnUnknownUser(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	group := router.Group("/projects/:project_id", func(c *gin.Context) {
+		c.Request = c.Request.WithContext(WithContext(c.Request.Context(), Context{ID: c.Param("project_id"), Role: security.ProjectRoleAdmin}))
+	})
+	NewMemberHandler(&memberManagerStub{}, &brokenUserDirectory{}).RegisterRoutes(group)
+	for _, body := range []string{`{"username":"alice","role":"viewer"}`, `{"user_id":"user-a","role":"viewer"}`} {
+		req := httptest.NewRequest(http.MethodPost, "/projects/project-a/members", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "disk") {
+			t.Errorf("add %s: status=%d body=%s, want 500 without the cause", body, rec.Code, rec.Body.String())
 		}
 	}
 }

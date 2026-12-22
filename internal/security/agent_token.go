@@ -73,7 +73,8 @@ var (
 
 // AgentAuthenticator establishes the identity of a request that carries an
 // agent token. The identity is the token's holder, never a system admin,
-// with a ProjectScope.
+// with a ProjectScope. A token it does not accept is a *RefusedError (401);
+// any other error is an internal failure (500). It never returns (nil, nil).
 type AgentAuthenticator interface {
 	AuthenticateAgent(ctx context.Context, r *http.Request) (*Identity, error)
 }

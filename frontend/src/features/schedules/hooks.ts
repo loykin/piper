@@ -7,11 +7,13 @@ import { usePipeline } from '@/features/pipelines/hooks'
 import { schedulePipelineYaml } from './source'
 import { backgroundPolling } from '@/lib/query'
 import { runKeys } from '@/features/runs/hooks'
+import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue'
 
 export const scheduleKeys = {
   all: (projectId: string) => ['schedules', projectId] as const,
   list: (projectId: string) => ['schedules', projectId, 'list'] as const,
   listPaged: (projectId: string, limit: number, offset: number) => ['schedules', projectId, 'list', limit, offset] as const,
+  nextRuns: (projectId: string, cron: string) => ['schedules', projectId, 'next-runs', cron] as const,
   one: (projectId: string, id: string) => ['schedules', projectId, id] as const,
 }
 
@@ -44,6 +46,18 @@ export function useSchedule(id: string) {
     queryFn: () => api.getSchedule(projectId, id),
     enabled: !!projectId && !!id,
     ...backgroundPolling(5000),
+  })
+}
+
+/** The next times the server would fire the expression being typed; idle while it is blank. */
+export function useCronNextRuns(cron: string) {
+  const projectId = useProjectId()
+  const expression = useDebouncedValue(cron.trim())
+  return useQuery({
+    queryKey: scheduleKeys.nextRuns(projectId, expression),
+    queryFn: () => api.getCronNextRuns(projectId, expression),
+    enabled: !!projectId && !!expression,
+    retry: false,
   })
 }
 

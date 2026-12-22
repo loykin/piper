@@ -117,6 +117,9 @@ func (r *memberRepo) Add(ctx context.Context, m *security.ProjectMember) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		q := db.Rebind(`INSERT INTO project_members (project_id, user_id, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`)
 		_, err := db.ExecContext(ctx, q, m.ProjectID, m.UserID, m.Role, m.CreatedAt, m.UpdatedAt)
+		if store.IsUniqueViolation(err) {
+			return security.ErrMemberExists
+		}
 		return err
 	})
 }
@@ -216,10 +219,18 @@ func (r *sessionRepo) GetByTokenHash(ctx context.Context, hash string) (*auth.Se
 	return &s, nil
 }
 
-func (r *sessionRepo) Revoke(ctx context.Context, id string, at time.Time) error {
+func (r *sessionRepo) ExpireBy(ctx context.Context, id string, at time.Time) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`UPDATE auth_sessions SET revoked_at=? WHERE id=?`)
-		_, err := db.ExecContext(ctx, q, at, id)
+		q := db.Rebind(`UPDATE auth_sessions SET expires_at=? WHERE id=? AND expires_at > ?`)
+		_, err := db.ExecContext(ctx, q, at, id, at)
+		return err
+	})
+}
+
+func (r *sessionRepo) Revoke(ctx context.Context, s *auth.Session, at time.Time) error {
+	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
+		q := db.Rebind(`UPDATE auth_sessions SET revoked_at=? WHERE revoked_at IS NULL AND (id=? OR (user_id=? AND expires_at <= ?))`)
+		_, err := db.ExecContext(ctx, q, at, s.ID, s.UserID, at.Add(auth.RotationOverlap))
 		return err
 	})
 }

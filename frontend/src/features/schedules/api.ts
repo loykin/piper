@@ -1,12 +1,12 @@
 // schedules feature API
 export type {
   Schedule, CreateScheduleOptions, DeployTemplateRequest, ScheduleCreated, PatchScheduleRequest,
-  BackfillRequest, BackfillResponse,
+  BackfillRequest, BackfillResponse, NextRuns,
 } from './types'
 
 import type {
   Schedule, CreateScheduleOptions, DeployTemplateRequest, ScheduleCreated, PatchScheduleRequest,
-  BackfillRequest, BackfillResponse,
+  BackfillRequest, BackfillResponse, NextRuns,
 } from './types'
 import { projectApi, type Paged } from '@/lib/api'
 
@@ -22,6 +22,12 @@ export async function listSchedulesPaged(projectId: string, limit: number, offse
 
 export async function getSchedule(projectId: string, id: string): Promise<Schedule> {
   return projectApi(projectId).get<Schedule>(`/schedules/${encodeURIComponent(id)}`)
+}
+
+/** When the server would fire `cron` next; a 400 names an expression it refuses. */
+export async function getCronNextRuns(projectId: string, cron: string): Promise<NextRuns> {
+  const params = new URLSearchParams({ cron })
+  return projectApi(projectId).get<NextRuns>(`/schedules/next-runs?${params.toString()}`)
 }
 
 export async function createSchedule(

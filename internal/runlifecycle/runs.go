@@ -3,9 +3,9 @@ package runlifecycle
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,8 +19,6 @@ import (
 	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/template"
 )
-
-func genRunID() string { return uuid.NewString() }
 
 // GenScheduleID generates a new schedule ID. Exported for member_project.go's
 // schedule.HandlerDeps/template.HandlerDeps wiring.
@@ -59,6 +57,7 @@ type RunRequest struct {
 	Params            map[string]any
 	Vars              proto.BuiltinVars
 	Experiment        string
+	OperationID       string // see startOnce
 }
 
 // SweepRequest starts one run per trial of a template version.
@@ -66,6 +65,7 @@ type SweepRequest struct {
 	TemplateVersionID string
 	Experiment        string
 	Trials            []map[string]any
+	OperationID       string // see startOnce
 }
 
 // templateVersion loads a template version of the project. A missing one is
@@ -138,7 +138,7 @@ func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipe
 	}
 	runID := opts.RunID
 	if runID == "" {
-		runID = genRunID()
+		runID = uuid.NewString()
 	}
 	now := time.Now().UTC()
 	if opts.Vars.RunStartedAt == nil {
@@ -209,8 +209,10 @@ func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipe
 }
 
 // StartSweep starts one run of the template version per trial and returns
-// their run IDs in trial order. When a trial fails to start, the trials
-// already started are canceled through the queue.
+// their run IDs in trial order; a trial's part of the operation is its index
+// (startOnce). When a trial fails to start, the trials already started are
+// canceled through the queue. A sweep whose context ended did not fail: the
+// server is shutting down, and running the operation again continues it.
 func (m *Manager) StartSweep(ctx context.Context, projectID string, req SweepRequest) ([]string, error) {
 	t, err := m.templateVersion(ctx, projectID, req.TemplateVersionID)
 	if err != nil {
@@ -228,13 +230,20 @@ func (m *Manager) StartSweep(ctx context.Context, projectID string, req SweepReq
 
 	runIDs := make([]string, 0, len(req.Trials))
 	for i, params := range req.Trials {
-		runID, err := m.StartRun(ctx, pl, dag, StartRunOptions{
-			ProjectID:         projectID,
-			Experiment:        req.Experiment,
-			Params:            params,
-			YAML:              yamlText,
-			TemplateVersionID: req.TemplateVersionID,
+		runID, err := m.startOnce(ctx, projectID, req.OperationID, strconv.Itoa(i), func(runID string) error {
+			_, err := m.StartRun(ctx, pl, dag, StartRunOptions{
+				RunID:             runID,
+				ProjectID:         projectID,
+				Experiment:        req.Experiment,
+				Params:            params,
+				YAML:              yamlText,
+				TemplateVersionID: req.TemplateVersionID,
+			})
+			return err
 		})
+		if err != nil && ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if err != nil {
 			// Already-started trials are canceled through the queue, the
 			// one path that stops their steps and finalizes the run.
@@ -250,43 +259,41 @@ func (m *Manager) StartSweep(ctx context.Context, projectID string, req SweepReq
 	return runIDs, nil
 }
 
-// StartRunFromAPI handles creating a run from the HTTP API, including
-// future-scheduled runs and immediate dispatch.
+// StartRunFromAPI starts one run in ctx's project, immediately or, when it is
+// scheduled for the future, stored for the scheduler. It is req.OperationID's
+// only run (startOnce).
 func (m *Manager) StartRunFromAPI(ctx context.Context, req RunRequest) (string, error) {
-	return m.startRunFromAPI(ctx, "", req)
+	projectContext, _ := project.FromContext(ctx)
+	return m.startOnce(ctx, projectContext.ID, req.OperationID, "", func(runID string) error {
+		return m.startRequested(ctx, projectContext.ID, runID, req)
+	})
 }
 
-// startRunFromAPI is StartRunFromAPI under runID; an empty one is generated.
-func (m *Manager) startRunFromAPI(ctx context.Context, runID string, req RunRequest) (string, error) {
-	projectContext, _ := project.FromContext(ctx)
-
-	yamlText, err := m.pipelineText(ctx, projectContext.ID, req.YAML, req.TemplateVersionID)
+func (m *Manager) startRequested(ctx context.Context, projectID, runID string, req RunRequest) error {
+	yamlText, err := m.pipelineText(ctx, projectID, req.YAML, req.TemplateVersionID)
 	if err != nil {
-		return "", err
+		return err
 	}
 	pl, err := pipeline.Parse([]byte(yamlText))
 	if err != nil {
-		return "", pipeline.InvalidRunInput(fmt.Errorf("parse: %w", err))
+		return pipeline.InvalidRunInput(fmt.Errorf("parse: %w", err))
 	}
 
 	dag, err := pipeline.BuildDAG(pl)
 	if err != nil {
-		return "", pipeline.InvalidRunInput(fmt.Errorf("build dag: %w", err))
+		return pipeline.InvalidRunInput(fmt.Errorf("build dag: %w", err))
 	}
 
 	// Future-scheduled runs are stored but not enqueued yet.
 	now := time.Now().UTC()
 	vars := req.Vars
 	if vars.ScheduledAt != nil && vars.ScheduledAt.After(now) {
-		if _, err := m.sourceSnapshot(ctx, projectContext.ID, req.TemplateVersionID, pl); err != nil {
-			return "", err
-		}
-		if runID == "" {
-			runID = genRunID()
+		if _, err := m.sourceSnapshot(ctx, projectID, req.TemplateVersionID, pl); err != nil {
+			return err
 		}
 		newRun := &run.Run{
 			ID:                runID,
-			ProjectID:         projectContext.ID,
+			ProjectID:         projectID,
 			Experiment:        req.Experiment,
 			PipelineName:      pl.Metadata.Name,
 			Status:            run.StatusScheduled,
@@ -300,48 +307,26 @@ func (m *Manager) startRunFromAPI(ctx context.Context, runID string, req RunRequ
 			newRun.CreatedBy = identity.ID
 		}
 		if err := m.deps.RunRepo.Create(ctx, newRun); err != nil {
-			return "", err
+			return err
 		}
 		if m.deps.EnqueuePipelineCreated != nil {
 			if err := m.deps.EnqueuePipelineCreated(ctx, newRun, pl.Metadata.Version); err != nil {
 				slog.Warn("mlflow export enqueue failed", "run_id", runID, "err", err)
 			}
 		}
-		return runID, nil
+		return nil
 	}
 
-	return m.StartRun(ctx, pl, dag, StartRunOptions{
+	_, err = m.StartRun(ctx, pl, dag, StartRunOptions{
 		RunID:             runID,
-		ProjectID:         projectContext.ID,
+		ProjectID:         projectID,
 		Experiment:        req.Experiment,
 		Params:            req.Params,
 		Vars:              vars,
 		YAML:              yamlText,
 		TemplateVersionID: req.TemplateVersionID,
 	})
-}
-
-// SubmitRun starts the run with id runID in ctx's project, or returns runID
-// when that run exists already: a request whose first attempt created the
-// run and then died is run again under the same id (POST /runs passes the
-// recorded mutation's operation id). When two attempts run at once, the
-// runs primary key lets one create the run, and the other answers with it.
-// An empty runID starts a new run.
-func (m *Manager) SubmitRun(ctx context.Context, runID string, req RunRequest) (string, error) {
-	if runID == "" {
-		return m.StartRunFromAPI(ctx, req)
-	}
-	projectContext, _ := project.FromContext(ctx)
-	if existing, err := m.deps.RunRepo.Get(ctx, projectContext.ID, runID); err != nil {
-		return "", err
-	} else if existing != nil {
-		return runID, nil
-	}
-	startedID, err := m.startRunFromAPI(ctx, runID, req)
-	if errors.Is(err, run.ErrIDTaken) {
-		return runID, nil
-	}
-	return startedID, err
+	return err
 }
 
 // CancelRun cancels a queued or running run.
@@ -349,14 +334,24 @@ func (m *Manager) CancelRun(ctx context.Context, projectID, runID string) error 
 	return m.deps.Queue.Cancel(ctx, projectID, runID)
 }
 
-// RerunRun re-executes a run, optionally limiting to failed steps only.
-func (m *Manager) RerunRun(ctx context.Context, projectID, runID string, failedOnly bool) (string, error) {
+// RerunRun re-executes a run, optionally limiting to failed steps only. The
+// new run is operationID's only one (startOnce).
+func (m *Manager) RerunRun(ctx context.Context, projectID, runID string, failedOnly bool, operationID string) (string, error) {
+	return m.startOnce(ctx, projectID, operationID, "", func(newRunID string) error {
+		return m.rerun(ctx, projectID, runID, failedOnly, newRunID)
+	})
+}
+
+func (m *Manager) rerun(ctx context.Context, projectID, runID string, failedOnly bool, newRunID string) error {
 	prev, err := m.deps.RunRepo.Get(ctx, projectID, runID)
-	if err != nil || prev == nil {
-		return "", fmt.Errorf("run %q not found", runID)
+	if err != nil {
+		return err
+	}
+	if prev == nil {
+		return run.ErrNotFound
 	}
 	if prev.PipelineYAML == "" {
-		return "", fmt.Errorf("run %q has no stored pipeline yaml", runID)
+		return pipeline.InvalidRunInput(fmt.Errorf("run %q has no stored pipeline yaml", runID))
 	}
 	var params map[string]any
 	if prev.ParamsJSON != "" {
@@ -364,12 +359,12 @@ func (m *Manager) RerunRun(ctx context.Context, projectID, runID string, failedO
 	}
 	pl, err := pipeline.Parse([]byte(prev.PipelineYAML))
 	if err != nil {
-		return "", fmt.Errorf("parse previous run yaml: %w", err)
+		return pipeline.InvalidRunInput(fmt.Errorf("parse previous run yaml: %w", err))
 	}
 	if failedOnly {
 		steps, err := m.deps.StepRepo.List(ctx, projectID, runID)
 		if err != nil {
-			return "", err
+			return err
 		}
 		failed := map[string]bool{}
 		for _, s := range steps {
@@ -378,7 +373,7 @@ func (m *Manager) RerunRun(ctx context.Context, projectID, runID string, failedO
 			}
 		}
 		if len(failed) == 0 {
-			return "", fmt.Errorf("run %q has no failed steps", runID)
+			return pipeline.InvalidRunInput(fmt.Errorf("run %q has no failed steps", runID))
 		}
 		var filtered []pipeline.Step
 		for _, s := range pl.Spec.Steps {
@@ -391,25 +386,37 @@ func (m *Manager) RerunRun(ctx context.Context, projectID, runID string, failedO
 	}
 	dag, err := pipeline.BuildDAG(pl)
 	if err != nil {
-		return "", fmt.Errorf("build dag: %w", err)
+		return pipeline.InvalidRunInput(fmt.Errorf("build dag: %w", err))
 	}
-	return m.StartRun(ctx, pl, dag, StartRunOptions{
+	_, err = m.StartRun(ctx, pl, dag, StartRunOptions{
+		RunID:             newRunID,
 		ProjectID:         prev.ProjectID,
 		Params:            params,
 		YAML:              prev.PipelineYAML,
 		TemplateVersionID: prev.TemplateVersionID,
 	})
+	return err
 }
 
-// RetryStep retries a single failed step within a run.
-func (m *Manager) RetryStep(ctx context.Context, projectID, runID, stepName string) (string, error) {
+// RetryStep retries a single failed step of a run, as a new run that is
+// operationID's only one (startOnce).
+func (m *Manager) RetryStep(ctx context.Context, projectID, runID, stepName, operationID string) (string, error) {
+	return m.startOnce(ctx, projectID, operationID, "", func(newRunID string) error {
+		return m.retryStep(ctx, projectID, runID, stepName, newRunID)
+	})
+}
+
+func (m *Manager) retryStep(ctx context.Context, projectID, runID, stepName, newRunID string) error {
 	prev, err := m.deps.RunRepo.Get(ctx, projectID, runID)
-	if err != nil || prev == nil {
-		return "", fmt.Errorf("run %q not found", runID)
+	if err != nil {
+		return err
+	}
+	if prev == nil {
+		return run.ErrNotFound
 	}
 	steps, err := m.deps.StepRepo.List(ctx, projectID, runID)
 	if err != nil {
-		return "", err
+		return err
 	}
 	foundFailed := false
 	for _, s := range steps {
@@ -419,10 +426,10 @@ func (m *Manager) RetryStep(ctx context.Context, projectID, runID, stepName stri
 		}
 	}
 	if !foundFailed {
-		return "", fmt.Errorf("step %q is not failed in run %q", stepName, runID)
+		return pipeline.InvalidRunInput(fmt.Errorf("step %q is not failed in run %q", stepName, runID))
 	}
 	if prev.PipelineYAML == "" {
-		return "", fmt.Errorf("run %q has no stored pipeline yaml", runID)
+		return pipeline.InvalidRunInput(fmt.Errorf("run %q has no stored pipeline yaml", runID))
 	}
 	var params map[string]any
 	if prev.ParamsJSON != "" {
@@ -430,7 +437,7 @@ func (m *Manager) RetryStep(ctx context.Context, projectID, runID, stepName stri
 	}
 	pl, err := pipeline.Parse([]byte(prev.PipelineYAML))
 	if err != nil {
-		return "", fmt.Errorf("parse previous run yaml: %w", err)
+		return pipeline.InvalidRunInput(fmt.Errorf("parse previous run yaml: %w", err))
 	}
 	for _, s := range pl.Spec.Steps {
 		if s.Name == stepName {
@@ -438,12 +445,13 @@ func (m *Manager) RetryStep(ctx context.Context, projectID, runID, stepName stri
 			pl.Spec.Steps = []pipeline.Step{s}
 			dag, err := pipeline.BuildDAG(pl)
 			if err != nil {
-				return "", fmt.Errorf("build dag: %w", err)
+				return pipeline.InvalidRunInput(fmt.Errorf("build dag: %w", err))
 			}
-			return m.StartRun(ctx, pl, dag, StartRunOptions{ProjectID: prev.ProjectID, Params: params, YAML: prev.PipelineYAML, TemplateVersionID: prev.TemplateVersionID})
+			_, err = m.StartRun(ctx, pl, dag, StartRunOptions{RunID: newRunID, ProjectID: prev.ProjectID, Params: params, YAML: prev.PipelineYAML, TemplateVersionID: prev.TemplateVersionID})
+			return err
 		}
 	}
-	return "", fmt.Errorf("step %q not found in pipeline yaml", stepName)
+	return pipeline.InvalidRunInput(fmt.Errorf("step %q not found in pipeline yaml", stepName))
 }
 
 // DeleteRunWithArtifacts deletes the run record and then its artifacts and

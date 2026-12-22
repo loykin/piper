@@ -22,12 +22,26 @@ type UserRepository interface {
 	Delete(ctx context.Context, id string) error
 }
 
-// SessionRepository manages auth sessions.
+// RotationOverlap is how long a refresh token still works after it was used:
+// long enough for another tab of the same browser, which read the cookie
+// before the first refresh replaced it.
+const RotationOverlap = 10 * time.Second
+
+// SessionRepository manages auth sessions. A session ends in one of two
+// ways: it passes its expires_at (its lifetime ran out, or it was rotated),
+// or revoked_at is set (logout, revoke-all).
 type SessionRepository interface {
 	Create(ctx context.Context, s *Session) error
 	// GetByTokenHash returns (nil, nil) when no session has hash.
 	GetByTokenHash(ctx context.Context, hash string) (*Session, error)
-	Revoke(ctx context.Context, id string, at time.Time) error
+	// ExpireBy ends a session no later than at: one conditional UPDATE that
+	// only ever moves expires_at earlier, so repeating it never extends a
+	// session.
+	ExpireBy(ctx context.Context, id string, at time.Time) error
+	// Revoke ends s at once, and with it every session of the same user that
+	// has at most RotationOverlap left: the ones a refresh has just replaced.
+	Revoke(ctx context.Context, s *Session, at time.Time) error
+	// RevokeAll ends every session of userID at once.
 	RevokeAll(ctx context.Context, userID string) error
 	// DeleteExpired deletes every session past its expiry, revoked or not.
 	DeleteExpired(ctx context.Context) error

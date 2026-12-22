@@ -11,8 +11,9 @@ import (
 )
 
 // SessionRepoSuite runs over the control plane: a session round-trips by its
-// token hash, and DeleteExpired removes exactly the sessions past their
-// expiry, of every user; a live session stays, revoked or not.
+// token hash; DeleteExpired removes exactly the sessions past their expiry,
+// of every user, and keeps a live one, revoked or not; ExpireBy only moves an
+// expiry earlier; Revoke also ends the user's just-rotated sessions.
 func SessionRepoSuite(t *testing.T, users auth.UserRepository, sessions auth.SessionRepository) {
 	t.Helper()
 	ctx := context.Background()
@@ -34,7 +35,7 @@ func SessionRepoSuite(t *testing.T, users auth.UserRepository, sessions auth.Ses
 	alice, bob := newUser(), newUser()
 	live := create(alice, now.Add(time.Hour))
 	revoked := create(alice, now.Add(time.Hour))
-	if err := sessions.Revoke(ctx, revoked.ID, now); err != nil {
+	if err := sessions.Revoke(ctx, revoked, now); err != nil {
 		t.Fatal(err)
 	}
 	expired := []*auth.Session{create(alice, now.Add(-time.Minute)), create(bob, now.Add(-24*time.Hour))}
@@ -52,5 +53,52 @@ func SessionRepoSuite(t *testing.T, users auth.UserRepository, sessions auth.Ses
 	}
 	if got, err := sessions.GetByTokenHash(ctx, revoked.RefreshTokenHash); err != nil || got == nil || got.RevokedAt == nil {
 		t.Fatalf("revoked, unexpired session = %+v, %v; want it kept", got, err)
+	}
+
+	stored := func(s *auth.Session) *auth.Session {
+		t.Helper()
+		got, err := sessions.GetByTokenHash(ctx, s.RefreshTokenHash)
+		if err != nil || got == nil {
+			t.Fatalf("session = %+v, %v", got, err)
+		}
+		return got
+	}
+	// A rotation ends the session at its first use plus the overlap; later
+	// refreshes with the same token, and one on a session about to end
+	// anyway, change nothing.
+	rotated := create(alice, now.Add(time.Hour))
+	end := now.Add(auth.RotationOverlap)
+	for _, at := range []time.Time{end, end.Add(5 * time.Second), end.Add(time.Minute)} {
+		if err := sessions.ExpireBy(ctx, rotated.ID, at); err != nil {
+			t.Fatal(err)
+		}
+		if got := stored(rotated); !got.ExpiresAt.Equal(end) || got.RevokedAt != nil {
+			t.Fatalf("after ExpireBy(%s) the session ends %s, revoked %v; want %s, not revoked", at, got.ExpiresAt, got.RevokedAt, end)
+		}
+	}
+	if got := stored(live); !got.ExpiresAt.Equal(live.ExpiresAt) {
+		t.Fatalf("ExpireBy moved another session's expiry to %s", got.ExpiresAt)
+	}
+
+	// Logging one session out ends it and the one it replaced, not the user's
+	// other sessions or another user's.
+	current := create(alice, now.Add(time.Hour))
+	bobRotated := create(bob, end)
+	if err := sessions.Revoke(ctx, current, now); err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		session *auth.Session
+		revoked bool
+	}{"logged out": {current, true}, "just rotated": {rotated, true}, "other session": {live, false}, "other user's": {bobRotated, false}} {
+		if got := stored(tc.session); (got.RevokedAt != nil) != tc.revoked {
+			t.Errorf("%s session revoked_at = %v, want revoked %v", name, got.RevokedAt, tc.revoked)
+		}
+	}
+	if err := sessions.RevokeAll(ctx, bob); err != nil {
+		t.Fatal(err)
+	}
+	if stored(bobRotated).RevokedAt == nil {
+		t.Error("RevokeAll left a just-rotated session")
 	}
 }

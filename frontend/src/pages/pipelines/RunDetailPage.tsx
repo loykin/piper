@@ -8,6 +8,7 @@ import { isRunLive } from '@/features/runs/status'
 import { useRun, useRunSteps, useCancelRun, useRerunRun, useRetryStep, useStepArtifacts } from '@/features/runs/hooks'
 import StatusBadge from '@/shared/components/StatusBadge'
 import RunDAG from '@/features/runs/components/RunDAG'
+import { RunPipelineName } from '@/features/runs/components/RunPipelineName'
 import { StepList } from '@/features/runs/components/StepList'
 import { LogViewer } from '@/features/runs/components/LogViewer'
 import { ArtifactPanel } from '@/features/runs/components/ArtifactPanel'
@@ -15,6 +16,7 @@ import { MLflowRunLinks } from '@/features/mlflow/components/MLflowRunLinks'
 import { RunActionConfirmDialog, type RunConfirmVerb } from '@/features/runs/components/RunActionConfirmDialog'
 import { useConfirmAction } from '@/shared/hooks/useConfirmAction'
 import { toneAction } from '@/shared/status'
+import { CopyableId } from '@/shared/components/CopyableId'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { MutationErrors } from '@/shared/components/MutationErrors'
 import { hasMutationError } from '@/shared/mutationErrors'
@@ -64,7 +66,8 @@ export default function RunDetailPage() {
     <>
     <DetailBodyTemplate
       topBar={<PageTopBar left={<PageCrumbs items={[id ?? '']} />} />}
-      title={<span className="font-mono">{run.id}</span>}
+      title={<RunPipelineName run={run} />}
+      description={<CopyableId id={run.id} />}
       status={<StatusBadge status={run.status} />}
       actions={(canCancel || canRerun) && (
         <div className="flex items-center gap-0.5">

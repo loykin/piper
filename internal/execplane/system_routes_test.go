@@ -3,7 +3,6 @@ package execplane
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -168,7 +167,7 @@ func TestFederationMembersReportConnectionState(t *testing.T) {
 type denySystemProvider struct{ testSecurityProvider }
 
 func (denySystemProvider) AuthorizeSystem(context.Context, *security.Identity) error {
-	return errors.New("not a system admin")
+	return &security.RefusedError{Reason: "not a system admin"}
 }
 
 // The Home relays Member system routes only for system admins.

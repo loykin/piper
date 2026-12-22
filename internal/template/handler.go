@@ -14,7 +14,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/loykin/piper/internal/httpx"
-	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline"
@@ -51,7 +50,7 @@ type HandlerDeps struct {
 	// experiment name.
 	StartSweep func(ctx context.Context, templateVersionID, experiment string, trials []map[string]any) ([]string, error)
 
-	NextTime func(expr string, from time.Time) (time.Time, error)
+	NextTime schedule.NextTimeFunc
 	GenID    func() string // generates a schedule ID; may be nil
 }
 
@@ -269,7 +268,7 @@ func (h *Handler) triggerRun(c *gin.Context) {
 
 	runID, err := h.deps.StartRun(c.Request.Context(), t.ID, req.Params)
 	if err != nil {
-		writeStartError(c, err)
+		run.WriteError(c, err)
 		return
 	}
 
@@ -308,24 +307,10 @@ func (h *Handler) sweep(c *gin.Context) {
 	}
 	runIDs, err := h.deps.StartSweep(c.Request.Context(), t.ID, req.Experiment, trials)
 	if err != nil {
-		writeStartError(c, err)
+		run.WriteError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, SweepResponse{Experiment: req.Experiment, RunIDs: runIDs})
-}
-
-// writeStartError answers a failed run start: 503 when the owning Member is
-// unreachable, 400 for a request the Member refuses (the version was
-// deleted meanwhile), else 500.
-func writeStartError(c *gin.Context, err error) {
-	switch {
-	case errors.Is(err, memberclient.ErrMemberUnavailable):
-		httpx.Error(c, http.StatusServiceUnavailable, err.Error())
-	case errors.Is(err, pipeline.ErrInvalidRunInput):
-		httpx.Error(c, http.StatusBadRequest, err.Error())
-	default:
-		httpx.InternalError(c, err)
-	}
 }
 
 // storedYAMLInvalid answers 400 when a stored template no longer parses
@@ -394,11 +379,7 @@ func (h *Handler) deploy(c *gin.Context) {
 		UpdatedAt:  now,
 	}
 	if err := schedule.ApplyCron(sc, req.Cron, now, h.deps.NextTime); err != nil {
-		status := http.StatusBadRequest
-		if err == schedule.ErrNextTimeMissing {
-			status = http.StatusInternalServerError
-		}
-		httpx.Error(c, status, err.Error())
+		schedule.WriteCronError(c, err)
 		return
 	}
 	if err := h.deps.Schedules.Create(c.Request.Context(), sc); err != nil {

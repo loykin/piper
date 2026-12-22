@@ -3,6 +3,7 @@ package runlifecycle
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -16,33 +17,61 @@ import (
 
 var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
 
-// NextScheduleTime computes the next fire time for a cron expression after
-// from. Exported for member_project.go's schedule.HandlerDeps/
+// errNeverFires is a well-formed cron expression with no fire time, such as
+// "0 0 31 2 *".
+var errNeverFires = errors.New("it never fires")
+
+// NextScheduleTime computes the next fire time, in UTC, for a cron
+// expression after from. An expression that does not parse or never fires is
+// an error. Exported for member_project.go's schedule.HandlerDeps/
 // template.HandlerDeps wiring (NextTime).
 func NextScheduleTime(expr string, from time.Time) (time.Time, error) {
 	s, err := cronParser.Parse(expr)
 	if err != nil {
 		return time.Time{}, err
 	}
-	return s.Next(from.UTC()), nil
+	next := s.Next(from.UTC())
+	if next.IsZero() {
+		return time.Time{}, errNeverFires
+	}
+	return next, nil
+}
+
+// maxBackfillRuns is how many runs one backfill may start.
+const maxBackfillRuns = 1000
+
+// backfillTicks returns the times cronExpr fires in [from, to] (both ends
+// included) and the first one after to. More than maxBackfillRuns is the
+// caller's error.
+func backfillTicks(cronExpr string, from, to time.Time) (ticks []time.Time, after time.Time, err error) {
+	tick, err := NextScheduleTime(cronExpr, from.Add(-time.Nanosecond))
+	for err == nil && !tick.After(to) {
+		if len(ticks) == maxBackfillRuns {
+			return nil, time.Time{}, pipeline.InvalidRunInput(fmt.Errorf("backfill range creates more than %d runs; choose a shorter one", maxBackfillRuns))
+		}
+		ticks = append(ticks, tick)
+		tick, err = NextScheduleTime(cronExpr, tick)
+	}
+	return ticks, tick, err
 }
 
 // BackfillSchedule creates runs for every cron tick a schedule would have
-// fired in [from, to] (both ends included), capped at 1000 runs. A range with
-// no tick returns an empty list. HTTP-triggered (schedule.Handler's
-// backfill route), not cron-triggered.
-func (m *Manager) BackfillSchedule(ctx context.Context, projectID, id string, from, to time.Time) ([]string, error) {
+// fired in [from, to] (both ends included). A range over maxBackfillRuns is
+// refused before any run starts; one with no tick returns an empty list.
+// HTTP-triggered (schedule.Handler's backfill route), not cron-triggered. A
+// run's part of operationID is its tick (startOnce).
+func (m *Manager) BackfillSchedule(ctx context.Context, projectID, id string, from, to time.Time, operationID string) ([]string, error) {
 	sc, err := m.deps.ScheduleRepo.Get(ctx, projectID, id)
 	if err != nil {
 		return nil, err
 	}
 	if sc == nil {
-		return nil, fmt.Errorf("schedule %q not found", id)
+		return nil, pipeline.InvalidRunInput(fmt.Errorf("schedule %q not found", id))
 	}
 	if sc.ScheduleType != schedule.TypeCron {
-		return nil, fmt.Errorf("backfill requires a cron schedule")
+		return nil, pipeline.InvalidRunInput(errors.New("backfill requires a cron schedule"))
 	}
-	cronSchedule, err := cronParser.Parse(sc.CronExpr)
+	ticks, after, err := backfillTicks(sc.CronExpr, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -52,11 +81,11 @@ func (m *Manager) BackfillSchedule(ctx context.Context, projectID, id string, fr
 	}
 	pl, err := pipeline.Parse([]byte(yamlText))
 	if err != nil {
-		return nil, err
+		return nil, pipeline.InvalidRunInput(fmt.Errorf("parse: %w", err))
 	}
 	dag, err := pipeline.BuildDAG(pl)
 	if err != nil {
-		return nil, err
+		return nil, pipeline.InvalidRunInput(fmt.Errorf("build dag: %w", err))
 	}
 	var params map[string]any
 	if sc.ParamsJSON != "" {
@@ -65,22 +94,26 @@ func (m *Manager) BackfillSchedule(ctx context.Context, projectID, id string, fr
 		}
 	}
 
-	runIDs := []string{}
-	for scheduledAt := cronSchedule.Next(from.UTC().Add(-time.Nanosecond)); !scheduledAt.After(to.UTC()); scheduledAt = cronSchedule.Next(scheduledAt) {
-		if len(runIDs) >= 1000 {
-			return nil, fmt.Errorf("backfill range creates more than 1000 runs")
+	runIDs := make([]string, 0, len(ticks))
+	for i, scheduledAt := range ticks {
+		intervalEnd := after
+		if i+1 < len(ticks) {
+			intervalEnd = ticks[i+1]
 		}
-		intervalEnd := cronSchedule.Next(scheduledAt)
-		runID, err := m.StartRun(ctx, pl, dag, StartRunOptions{
-			ProjectID:  sc.ProjectID,
-			ScheduleID: sc.ID,
-			Params:     params,
-			Vars: proto.BuiltinVars{
-				ScheduledAt:     &scheduledAt,
-				DataIntervalEnd: &intervalEnd,
-			},
-			YAML:              yamlText,
-			TemplateVersionID: sc.VersionID,
+		runID, err := m.startOnce(ctx, sc.ProjectID, operationID, scheduledAt.Format(time.RFC3339), func(runID string) error {
+			_, err := m.StartRun(ctx, pl, dag, StartRunOptions{
+				RunID:      runID,
+				ProjectID:  sc.ProjectID,
+				ScheduleID: sc.ID,
+				Params:     params,
+				Vars: proto.BuiltinVars{
+					ScheduledAt:     &scheduledAt,
+					DataIntervalEnd: &intervalEnd,
+				},
+				YAML:              yamlText,
+				TemplateVersionID: sc.VersionID,
+			})
+			return err
 		})
 		if err != nil {
 			return nil, err

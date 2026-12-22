@@ -1,6 +1,7 @@
-import { Copy, HardDriveDownload, Trash2 } from 'lucide-react'
+import { HardDriveDownload, Trash2 } from 'lucide-react'
 import { PanelTemplate } from '@loykin/designkit'
 import { IconButton } from '@/components/ui/icon-button'
+import { CopyableId } from '@/shared/components/CopyableId'
 import StatusBadge from '@/shared/components/StatusBadge'
 import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPlaceholder'
 import { useNotebookVolumes } from '@/features/notebooks/hooks'
@@ -52,12 +53,7 @@ export function NotebookVolumeDetailPanel({ id, onAttach, onPurge }: NotebookVol
     >
       <PanelTemplate.Section title="Details">
         <dl className="space-y-2">
-          <PanelTemplate.Row label="ID">
-            <div className="flex items-start gap-2">
-              <span className="break-all font-mono text-xs">{volume.id}</span>
-              <IconButton icon={<Copy />} label="Copy ID" onClick={() => void navigator.clipboard.writeText(volume.id)} />
-            </div>
-          </PanelTemplate.Row>
+          <PanelTemplate.Row label="ID"><CopyableId id={volume.id} /></PanelTemplate.Row>
           <PanelTemplate.Row label="Work Dir">
             <span className="break-all font-mono text-xs text-muted-foreground">{volume.work_dir || '—'}</span>
           </PanelTemplate.Row>

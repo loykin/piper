@@ -23,7 +23,7 @@ type HandlerDeps struct {
 	// Sched keeps the in-memory Scheduler in sync with DB changes.
 	// If nil, schedule mutations are persisted to DB only (useful in tests).
 	Sched    SchedulerAPI
-	NextTime func(expr string, from time.Time) (time.Time, error)
+	NextTime NextTimeFunc
 	Backfill func(ctx context.Context, projectID, id string, from, to time.Time) ([]string, error)
 	// GenID generates a unique schedule ID prefix (e.g. "sch-run-xxx").
 	GenID func() string
@@ -60,6 +60,7 @@ func currentProjectID(c *gin.Context) string {
 // RegisterRoutes mounts all /schedules routes onto the given router group.
 func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
 	routes.Viewer.GET("/schedules", h.listSchedules)
+	routes.Viewer.GET("/schedules/next-runs", h.previewNextRuns)
 	routes.Viewer.GET("/schedules/:id", h.getSchedule)
 	routes.Viewer.GET("/schedules/:id/runs", h.listScheduleRuns)
 
@@ -154,11 +155,7 @@ func (h *Handler) createSchedule(c *gin.Context) {
 	switch req.Type {
 	case TypeCron:
 		if err := ApplyCron(sc, req.Cron, now, h.deps.NextTime); err != nil {
-			if errors.Is(err, ErrNextTimeMissing) {
-				httpx.InternalError(c, err)
-			} else {
-				httpx.Error(c, http.StatusBadRequest, err.Error())
-			}
+			WriteCronError(c, err)
 			return
 		}
 
@@ -184,6 +181,29 @@ func (h *Handler) createSchedule(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusCreated, CreatedResponse{ScheduleID: sc.ID})
+}
+
+// WriteCronError answers an error of NextRuns or ApplyCron: 400 for an
+// expression they refuse.
+func WriteCronError(c *gin.Context, err error) {
+	if errors.Is(err, ErrNextTimeMissing) {
+		httpx.InternalError(c, err)
+		return
+	}
+	httpx.Error(c, http.StatusBadRequest, err.Error())
+}
+
+// nextRunsPreviewed is how many run times GET /schedules/next-runs returns.
+const nextRunsPreviewed = 5
+
+// GET /schedules/next-runs?cron=…
+func (h *Handler) previewNextRuns(c *gin.Context) {
+	times, err := NextRuns(c.Query("cron"), time.Now(), nextRunsPreviewed, h.deps.NextTime)
+	if err != nil {
+		WriteCronError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, NextRunsResponse{NextRuns: times})
 }
 
 // GET /schedules/:id
@@ -272,7 +292,7 @@ func (h *Handler) backfillSchedule(c *gin.Context) {
 	}
 	runIDs, err := h.deps.Backfill(c.Request.Context(), currentProjectID(c), id, req.From, req.To)
 	if err != nil {
-		httpx.Error(c, http.StatusBadRequest, err.Error())
+		run.WriteError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, BackfillResponse{RunIDs: runIDs})

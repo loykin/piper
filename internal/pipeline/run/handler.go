@@ -102,7 +102,10 @@ func statsError(err error) error {
 	return fmt.Errorf("%w: %v", statsstore.ErrBackendUnavailable, err)
 }
 
-func writeError(c *gin.Context, err error) {
+// WriteError answers an error of a run route, and of the routes of other
+// domains that start runs: what the caller did wrong keeps its status and
+// text, anything else is a 500 with the cause only in the log.
+func WriteError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, ErrNotFound):
 		httpx.Error(c, http.StatusNotFound, "run not found")
@@ -199,7 +202,7 @@ func (h *Handler) listExperiments(c *gin.Context) {
 		Name: strings.TrimSpace(c.Query("name")), PipelineName: runFilter.PipelineName, Limit: limit, Offset: offset,
 	})
 	if err != nil {
-		writeError(c, err)
+		WriteError(c, err)
 		return
 	}
 	c.Header("X-Total-Count", strconv.Itoa(total))
@@ -237,13 +240,13 @@ func (h *Handler) listRuns(c *gin.Context) {
 	ctx, pid := c.Request.Context(), projectID(c)
 	runs, err := h.deps.Runs.List(ctx, pid, filter)
 	if err != nil {
-		writeError(c, err)
+		WriteError(c, err)
 		return
 	}
 	if filter.Limit > 0 {
 		total, err := h.deps.Runs.Count(ctx, pid, filter)
 		if err != nil {
-			writeError(c, err)
+			WriteError(c, err)
 			return
 		}
 		c.Header("X-Total-Count", strconv.Itoa(total))
@@ -267,7 +270,7 @@ func (h *Handler) createRun(c *gin.Context) {
 	}
 	runID, err := h.deps.Submit(c.Request.Context(), body)
 	if err != nil {
-		writeError(c, err)
+		WriteError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, RunCreatedResponse{RunID: runID})
@@ -278,7 +281,7 @@ func (h *Handler) getRunDetail(c *gin.Context) {
 	ctx, pid, runID := c.Request.Context(), projectID(c), c.Param("id")
 	r, err := h.getRun(ctx, pid, runID)
 	if err != nil {
-		writeError(c, err)
+		WriteError(c, err)
 		return
 	}
 	if !h.hookGetRun(c, runID) {
@@ -297,7 +300,7 @@ func (h *Handler) cancelRun(c *gin.Context) {
 	ctx, pid, runID := c.Request.Context(), projectID(c), c.Param("id")
 	r, err := h.getRun(ctx, pid, runID)
 	if err != nil {
-		writeError(c, err)
+		WriteError(c, err)
 		return
 	}
 	if !h.hookGetRun(c, runID) {
@@ -309,7 +312,7 @@ func (h *Handler) cancelRun(c *gin.Context) {
 		return
 	}
 	if err := h.deps.Cancel(ctx, pid, runID); err != nil {
-		writeError(c, err)
+		WriteError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, RunStatusResponse{Status: StatusCanceled})
@@ -322,7 +325,7 @@ func (h *Handler) rerunRun(c *gin.Context) {
 	_ = c.ShouldBindJSON(&body)
 
 	if _, err := h.getRun(ctx, pid, runID); err != nil {
-		writeError(c, err)
+		WriteError(c, err)
 		return
 	}
 	if !h.hookGetRun(c, runID) {
@@ -330,7 +333,7 @@ func (h *Handler) rerunRun(c *gin.Context) {
 	}
 	newRunID, err := h.deps.Rerun(ctx, pid, runID, body.FailedOnly)
 	if err != nil {
-		writeError(c, err)
+		WriteError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, RunCreatedResponse{RunID: newRunID})
@@ -340,12 +343,12 @@ func (h *Handler) rerunRun(c *gin.Context) {
 func (h *Handler) listSteps(c *gin.Context) {
 	ctx, pid, runID := c.Request.Context(), projectID(c), c.Param("id")
 	if _, err := h.getRun(ctx, pid, runID); err != nil {
-		writeError(c, err)
+		WriteError(c, err)
 		return
 	}
 	steps, err := h.deps.Steps.List(ctx, pid, runID)
 	if err != nil {
-		writeError(c, err)
+		WriteError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, NewStepResponses(steps))
@@ -355,7 +358,7 @@ func (h *Handler) listSteps(c *gin.Context) {
 func (h *Handler) retryStep(c *gin.Context) {
 	ctx, pid, runID := c.Request.Context(), projectID(c), c.Param("id")
 	if _, err := h.getRun(ctx, pid, runID); err != nil {
-		writeError(c, err)
+		WriteError(c, err)
 		return
 	}
 	if !h.hookGetRun(c, runID) {
@@ -363,7 +366,7 @@ func (h *Handler) retryStep(c *gin.Context) {
 	}
 	newRunID, err := h.deps.RetryStep(ctx, pid, runID, c.Param("step"))
 	if err != nil {
-		writeError(c, err)
+		WriteError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, RunCreatedResponse{RunID: newRunID})
@@ -381,12 +384,12 @@ func (h *Handler) getLogs(c *gin.Context) {
 		return
 	}
 	if _, err := h.getRun(ctx, pid, runID); err != nil {
-		writeError(c, err)
+		WriteError(c, err)
 		return
 	}
 	page, err := h.deps.Stats.Logs.QueryLogs(ctx, query)
 	if err != nil {
-		writeError(c, statsError(err))
+		WriteError(c, statsError(err))
 		return
 	}
 	if page.NextCursor != "" {
@@ -429,7 +432,7 @@ func (h *Handler) streamLogs(c *gin.Context) {
 	// A run of another project, or none, answers 404 before the stream
 	// starts, like the run's other sub-resources.
 	if _, err := h.getRun(ctx, pid, runID); err != nil {
-		writeError(c, err)
+		WriteError(c, err)
 		return
 	}
 
@@ -527,7 +530,7 @@ func (h *Handler) getMetrics(c *gin.Context) {
 		return
 	}
 	if _, err := h.getRun(ctx, pid, runID); err != nil {
-		writeError(c, err)
+		WriteError(c, err)
 		return
 	}
 	if h.deps.Stats.Metrics == nil {
@@ -536,7 +539,7 @@ func (h *Handler) getMetrics(c *gin.Context) {
 	}
 	page, err := h.deps.Stats.Metrics.QueryMetrics(ctx, query)
 	if err != nil {
-		writeError(c, statsError(err))
+		WriteError(c, statsError(err))
 		return
 	}
 	if page.NextCursor != "" {
@@ -549,12 +552,12 @@ func (h *Handler) getMetrics(c *gin.Context) {
 func (h *Handler) listArtifacts(c *gin.Context) {
 	ctx, pid, runID := c.Request.Context(), projectID(c), c.Param("id")
 	if _, err := h.getRun(ctx, pid, runID); err != nil {
-		writeError(c, err)
+		WriteError(c, err)
 		return
 	}
 	result, err := h.deps.Artifacts.List(ctx, pid, runID)
 	if err != nil {
-		writeError(c, err)
+		WriteError(c, err)
 		return
 	}
 	if result == nil {
@@ -568,7 +571,7 @@ func (h *Handler) listArtifacts(c *gin.Context) {
 func (h *Handler) downloadArtifact(c *gin.Context) {
 	ctx, pid, runID := c.Request.Context(), projectID(c), c.Param("id")
 	if _, err := h.getRun(ctx, pid, runID); err != nil {
-		writeError(c, err)
+		WriteError(c, err)
 		return
 	}
 	// *path starts with "/": the first segment is the step, the rest the

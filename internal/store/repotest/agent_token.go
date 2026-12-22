@@ -43,6 +43,9 @@ func AgentTokenRepoSuite(t *testing.T, directory project.Repository, users auth.
 			t.Fatalf("add member: %v", err)
 		}
 	}
+	if err := members.Add(ctx, &security.ProjectMember{ProjectID: projectA, UserID: alice, Role: "viewer", CreatedAt: now, UpdatedAt: now}); !errors.Is(err, security.ErrMemberExists) {
+		t.Errorf("adding a member again: %v, want ErrMemberExists", err)
+	}
 	create := func(projectID, userID, name string, created time.Time) *auth.AgentToken {
 		t.Helper()
 		token := &auth.AgentToken{ID: uuid.NewString(), ProjectID: projectID, UserID: userID, Name: name, Role: "viewer",

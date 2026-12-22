@@ -62,16 +62,9 @@ var (
 	_ security.UserMembershipDirectory = (*Provider)(nil)
 )
 
-// RefusedError is a sign-in or refresh the provider refuses because of what
-// the caller presented: wrong credentials, a disabled account, a refresh
-// token that is unknown, revoked or expired. Its text is safe to show.
-type RefusedError struct{ Reason string }
-
-func (e *RefusedError) Error() string { return e.Reason }
-
 // LoginProvider implements the built-in login and session protocol. Login
-// and Refresh refuse the caller with a *RefusedError; any other error is an
-// internal failure.
+// and Refresh refuse the caller with a *security.RefusedError; any other
+// error is an internal failure.
 type LoginProvider interface {
 	Login(ctx context.Context, username, password string) (*LoginResult, error)
 	Refresh(ctx context.Context, refreshToken string) (*LoginResult, error)
@@ -104,13 +97,26 @@ func (p *Provider) Authenticate(ctx context.Context, r *http.Request) (*security
 	}
 	claims, err := parseAccessToken(token, p.cfg.SigningKey)
 	if err != nil {
-		return nil, fmt.Errorf("invalid access token: %w", err)
+		return nil, &security.RefusedError{Reason: "invalid access token: " + err.Error()}
 	}
-	u, err := p.users.GetByID(ctx, claims.UserID)
-	if err != nil || u == nil || u.Disabled {
-		return nil, fmt.Errorf("user not found or disabled")
+	u, err := p.enabledUser(ctx, claims.UserID)
+	if err != nil {
+		return nil, err
 	}
 	return userToIdentity(u), nil
+}
+
+// enabledUser loads the user a credential belongs to, and refuses a user who
+// is gone or disabled.
+func (p *Provider) enabledUser(ctx context.Context, id string) (*User, error) {
+	u, err := p.users.GetByID(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("look up user: %w", err)
+	}
+	if u == nil || u.Disabled {
+		return nil, &security.RefusedError{Reason: "user not found or disabled"}
+	}
+	return u, nil
 }
 
 // ListProjectRoles returns identity's memberships. A scoped identity (an
@@ -143,23 +149,30 @@ func (p *Provider) ListProjectRoles(ctx context.Context, identity *security.Iden
 // read at each call so a demotion or removal applies at once.
 func (p *Provider) ProjectRole(ctx context.Context, identity *security.Identity, projectID string) (security.ProjectRole, error) {
 	if identity == nil {
-		return 0, errors.New("authentication required")
+		return 0, &security.RefusedError{Reason: "authentication required"}
 	}
 	if scope := identity.ProjectScope; scope != nil && scope.ProjectID != projectID {
-		return 0, fmt.Errorf("no access to project %q", projectID)
+		return 0, noProjectAccess(projectID)
 	}
 	if identity.SystemAdmin {
 		return security.ProjectRoleAdmin, nil
 	}
 	m, err := p.members.Get(ctx, projectID, identity.ID)
-	if err != nil || m == nil {
-		return 0, fmt.Errorf("no access to project %q", projectID)
+	if err != nil {
+		return 0, fmt.Errorf("look up membership: %w", err)
+	}
+	if m == nil {
+		return 0, noProjectAccess(projectID)
 	}
 	role, err := security.ParseProjectRole(m.Role)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("project %q membership: %w", projectID, err)
 	}
 	return scopedRole(identity, role), nil
+}
+
+func noProjectAccess(projectID string) error {
+	return &security.RefusedError{Reason: fmt.Sprintf("no access to project %q", projectID)}
 }
 
 // scopedRole caps role at identity's scope ceiling, if any.
@@ -172,10 +185,10 @@ func scopedRole(identity *security.Identity, role security.ProjectRole) security
 
 func (p *Provider) AuthorizeSystem(_ context.Context, identity *security.Identity) error {
 	if identity == nil {
-		return errors.New("authentication required")
+		return &security.RefusedError{Reason: "authentication required"}
 	}
 	if !identity.SystemAdmin {
-		return errors.New("system admin access required")
+		return &security.RefusedError{Reason: "system admin required"}
 	}
 	return nil
 }
@@ -209,16 +222,16 @@ func (p *Provider) Login(ctx context.Context, username, password string) (*Login
 	}
 	if u == nil {
 		record(false, "invalid_credentials")
-		return nil, &RefusedError{"invalid credentials"}
+		return nil, &security.RefusedError{Reason: "invalid credentials"}
 	}
 	attempt.UserID = u.ID
 	if u.Disabled {
 		record(false, "account_disabled")
-		return nil, &RefusedError{"account disabled"}
+		return nil, &security.RefusedError{Reason: "account disabled"}
 	}
 	if !verifyPassword(password, u.PasswordHash) {
 		record(false, "invalid_credentials")
-		return nil, &RefusedError{"invalid credentials"}
+		return nil, &security.RefusedError{Reason: "invalid credentials"}
 	}
 	result, err := p.createSession(ctx, u)
 	if err != nil {
@@ -229,7 +242,10 @@ func (p *Provider) Login(ctx context.Context, username, password string) (*Login
 	return result, nil
 }
 
-// Refresh rotates a refresh token and issues a new access+refresh pair.
+// Refresh rotates a refresh token: it issues a new access+refresh pair and
+// ends the old session RotationOverlap from its first use, so two tabs that
+// refresh with the same cookie both get a session. The expiry check above
+// everything else decides whether an old token still works.
 func (p *Provider) Refresh(ctx context.Context, refreshToken string) (*LoginResult, error) {
 	hash := hashToken(refreshToken)
 	s, err := p.sessions.GetByTokenHash(ctx, hash)
@@ -237,32 +253,27 @@ func (p *Provider) Refresh(ctx context.Context, refreshToken string) (*LoginResu
 		return nil, fmt.Errorf("look up session: %w", err)
 	}
 	if s == nil {
-		return nil, &RefusedError{"invalid refresh token"}
+		return nil, &security.RefusedError{Reason: "invalid refresh token"}
 	}
 	if s.RevokedAt != nil {
-		return nil, &RefusedError{"session revoked"}
+		return nil, &security.RefusedError{Reason: "session revoked"}
 	}
 	if time.Now().After(s.ExpiresAt) {
-		return nil, &RefusedError{"session expired"}
+		return nil, &security.RefusedError{Reason: "session expired"}
 	}
 
-	// Revoke old session before issuing a new one (rotation).
-	now := time.Now().UTC()
-	if err := p.sessions.Revoke(ctx, s.ID, now); err != nil {
-		return nil, fmt.Errorf("revoke old session: %w", err)
+	if err := p.sessions.ExpireBy(ctx, s.ID, time.Now().UTC().Add(RotationOverlap)); err != nil {
+		return nil, fmt.Errorf("end old session: %w", err)
 	}
-
-	u, err := p.users.GetByID(ctx, s.UserID)
+	u, err := p.enabledUser(ctx, s.UserID)
 	if err != nil {
-		return nil, fmt.Errorf("look up user: %w", err)
-	}
-	if u == nil || u.Disabled {
-		return nil, &RefusedError{"user not found or disabled"}
+		return nil, err
 	}
 	return p.createSession(ctx, u)
 }
 
-// Logout revokes the session associated with the given refresh token.
+// Logout ends the session of the given refresh token at once, together with
+// the session it has just replaced (SessionRepository.Revoke).
 func (p *Provider) Logout(ctx context.Context, refreshToken string) error {
 	hash := hashToken(refreshToken)
 	s, err := p.sessions.GetByTokenHash(ctx, hash)
@@ -272,7 +283,7 @@ func (p *Provider) Logout(ctx context.Context, refreshToken string) error {
 	if s == nil {
 		return nil
 	}
-	return p.sessions.Revoke(ctx, s.ID, time.Now().UTC())
+	return p.sessions.Revoke(ctx, s, time.Now().UTC())
 }
 
 // ── User management ───────────────────────────────────────────────────────

@@ -137,6 +137,7 @@ var openAPISchemaTypes = []schemaBinding{
 	{"CreateScheduleRequest", goTypeOf[schedule.CreateRequest](), requestSchema},
 	{"ScheduleCreated", goTypeOf[schedule.CreatedResponse](), responseSchema},
 	{"PatchScheduleRequest", goTypeOf[schedule.PatchRequest](), requestSchema},
+	{"NextRuns", goTypeOf[schedule.NextRunsResponse](), responseSchema},
 	{"BackfillRequest", goTypeOf[schedule.BackfillRequest](), requestSchema},
 	{"BackfillResponse", goTypeOf[schedule.BackfillResponse](), responseSchema},
 	// histories of notebook servers and services (internal/history)

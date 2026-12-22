@@ -27,6 +27,7 @@ import (
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/projectclient"
+	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/statsstore"
 	"github.com/loykin/piper/internal/template"
@@ -597,6 +598,140 @@ func TestReclaimedRunSubmitStartsOneRun(t *testing.T) {
 	if ids := projectRunIDs(t, member); len(ids) != 1 || !ids[first] {
 		t.Fatalf("runs = %v, want only %s", ids, first)
 	}
+}
+
+// TestReclaimedStartsEveryRunOnce: every route that starts runs hands the
+// recorded operation id to the run lifecycle, so the retry of an attempt that
+// died before its response was recorded answers with the same runs and starts
+// no more.
+func TestReclaimedStartsEveryRunOnce(t *testing.T) {
+	member := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
+	ctx := context.Background()
+	if err := member.CreateProject(ctx, "project-1"); err != nil {
+		t.Fatal(err)
+	}
+	post := func(key, path, body string) []byte {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/projects/project-1"+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", key)
+		rec := memberRequest(t, member, security.ProjectRoleAdmin, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("POST %s: status=%d body=%s", path, rec.Code, rec.Body.String())
+		}
+		return rec.Body.Bytes()
+	}
+	field := func(body []byte, name string) string {
+		t.Helper()
+		var fields map[string]any
+		_ = json.Unmarshal(body, &fields)
+		value, _ := fields[name].(string)
+		if value == "" {
+			t.Fatalf("no %s in %s", name, body)
+		}
+		return value
+	}
+	templateID := field(post("template", "/pipeline-templates", recordedRunBody), "id")
+	scheduleID := field(post("schedule", "/pipeline-templates/"+templateID+"/deploy", `{"cron":"0 * * * *","enabled":false}`), "id")
+	now := time.Now().UTC()
+	pipelineYAML := "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: source\nspec:\n  steps:\n    - name: hello\n      run:\n        command: [\"true\"]\n"
+	if err := member.repos.Run.Create(ctx, &run.Run{ID: "source", ProjectID: "project-1", PipelineName: "source", Status: run.StatusFailed, StartedAt: now, EndedAt: &now, PipelineYAML: pipelineYAML}); err != nil {
+		t.Fatal(err)
+	}
+	if err := member.repos.Step.Upsert(ctx, &run.Step{ProjectID: "project-1", RunID: "source", StepName: "hello", Status: run.StepFailed}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		path, body string
+		runs       int
+	}{
+		{"/runs", recordedRunBody, 1},
+		{"/runs/source/rerun", "", 1},
+		{"/runs/source/steps/hello/retry", "", 1},
+		{"/pipeline-templates/" + templateID + "/run", "{}", 1},
+		{"/pipeline-templates/" + templateID + "/sweep", `{"experiment":"e","runs":[{"params":{"lr":1}},{"params":{"lr":2}}]}`, 2},
+		{"/schedules/" + scheduleID + "/backfill", `{"from":"2026-05-29T10:00:00Z","to":"2026-05-29T12:00:00Z"}`, 3},
+	} {
+		before := len(projectRunIDs(t, member))
+		first := post(tc.path, tc.path, tc.body)
+		if started := len(projectRunIDs(t, member)) - before; started != tc.runs {
+			t.Errorf("POST %s started %d runs, want %d", tc.path, started, tc.runs)
+		}
+		if _, err := member.repos.DB().Exec(`UPDATE project_mutations SET completed=?, created_at=? WHERE idempotency_key=?`, false, time.Now().UTC().Add(-projectclient.StaleClaimWindow-time.Second), tc.path); err != nil {
+			t.Fatal(err)
+		}
+		if again := post(tc.path, tc.path, tc.body); !bytes.Equal(again, first) {
+			t.Errorf("the reclaimed POST %s answered %s, want %s", tc.path, again, first)
+		}
+		if started := len(projectRunIDs(t, member)) - before; started != tc.runs {
+			t.Errorf("POST %s run again left %d runs, want %d", tc.path, started, tc.runs)
+		}
+	}
+}
+
+// TestRunStartErrorsAnswerWhatTheyAre: on backfill, rerun and retry-step what
+// the caller did wrong is a 4xx with its text and starts nothing, a backfill
+// over the limit included; a store that fails is a 500 without the cause.
+func TestRunStartErrorsAnswerWhatTheyAre(t *testing.T) {
+	member := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
+	ctx := context.Background()
+	if err := member.CreateProject(ctx, "project-1"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	const pipelineYAML = "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: source\nspec:\n  steps:\n    - name: hello\n      run:\n        command: [\"true\"]\n"
+	if err := member.repos.Run.Create(ctx, &run.Run{ID: "source", ProjectID: "project-1", PipelineName: "source", Status: run.StatusSuccess, StartedAt: now, EndedAt: &now, PipelineYAML: pipelineYAML}); err != nil {
+		t.Fatal(err)
+	}
+	for id, kind := range map[string]string{"cron": schedule.TypeCron, "once": schedule.TypeOnce} {
+		if err := member.repos.Schedule.Create(ctx, &schedule.Schedule{ID: id, ProjectID: "project-1", Name: id, PipelineYAML: pipelineYAML, ScheduleType: kind, CronExpr: "* * * * *", NextRunAt: now, CreatedAt: now, UpdatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect := func(path, body string, status int, text string) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/projects/project-1"+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := memberRequest(t, member, security.ProjectRoleAdmin, req)
+		if rec.Code != status || !strings.Contains(rec.Body.String(), text) || strings.Contains(rec.Body.String(), "no such table") {
+			t.Errorf("POST %s %s: status=%d body=%s, want %d with %q", path, body, rec.Code, rec.Body.String(), status, text)
+		}
+	}
+	const (
+		oneTick  = `{"from":"2026-05-29T10:00:00Z","to":"2026-05-29T10:00:00Z"}`
+		overBy1  = `{"from":"2026-05-29T00:00:00Z","to":"2026-05-29T16:40:00Z"}` // 1001 minutes
+		reversed = `{"from":"2026-05-29T10:00:00Z","to":"2026-05-29T09:00:00Z"}`
+	)
+	expect("/schedules/cron/backfill", overBy1, http.StatusBadRequest, "more than 1000 runs")
+	expect("/schedules/cron/backfill", reversed, http.StatusBadRequest, "valid range")
+	expect("/schedules/once/backfill", oneTick, http.StatusBadRequest, "backfill requires a cron schedule")
+	expect("/schedules/none/backfill", oneTick, http.StatusNotFound, "schedule not found")
+	expect("/runs/none/rerun", "", http.StatusNotFound, "run not found")
+	expect("/runs/source/rerun", `{"failed_only":true}`, http.StatusBadRequest, "has no failed steps")
+	expect("/runs/source/steps/hello/retry", "", http.StatusBadRequest, "is not failed in run")
+	if ids := projectRunIDs(t, member); len(ids) != 1 {
+		t.Errorf("refused requests left runs %v, want only the source", ids)
+	}
+
+	broken := func(table string, check func()) {
+		t.Helper()
+		for i, stmt := range []string{"ALTER TABLE " + table + " RENAME TO gone", "ALTER TABLE gone RENAME TO " + table} {
+			if _, err := member.repos.DB().Exec(stmt); err != nil {
+				t.Fatal(err)
+			}
+			if i == 0 {
+				check()
+			}
+		}
+	}
+	broken("runs", func() {
+		expect("/schedules/cron/backfill", oneTick, http.StatusInternalServerError, "(ref ")
+	})
+	broken("steps", func() {
+		expect("/runs/source/rerun", `{"failed_only":true}`, http.StatusInternalServerError, "(ref ")
+		expect("/runs/source/steps/hello/retry", "", http.StatusInternalServerError, "(ref ")
+	})
 }
 
 // TestRunSubmitAfterRetentionStartsANewRun: once its record has aged out a

@@ -1,6 +1,7 @@
 import type { DataGridColumnDef } from '@loykin/gridkit'
 import StatusBadge from '@/shared/components/StatusBadge'
 import type { Run } from './api'
+import { RunPipelineName } from './components/RunPipelineName'
 import { useRunSteps } from './hooks'
 import { isRunLive } from './status'
 import type { ExperimentSummary } from './types'
@@ -47,12 +48,7 @@ export const runColumns: DataGridColumnDef<Run>[] = [
     header: 'Pipeline',
     meta: { minWidth: 140, flex: 1 },
     cell: ({ row }) => (
-      <span className="flex items-baseline gap-1.5 truncate" title={row.original.pipeline_name}>
-        <span className="truncate text-sm">{row.original.pipeline_name}</span>
-        {row.original.pipeline_version != null && row.original.pipeline_version > 0 && (
-          <span className="shrink-0 text-xs text-muted-foreground">v{row.original.pipeline_version}</span>
-        )}
-      </span>
+      <div className="text-sm"><RunPipelineName run={row.original} /></div>
     ),
   },
   {

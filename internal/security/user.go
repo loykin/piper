@@ -24,6 +24,7 @@ type CreateUserInput struct {
 
 // UserDirectory provides read-only user discovery.
 type UserDirectory interface {
+	// GetUser returns (nil, nil) when there is no such user.
 	GetUser(ctx context.Context, userID string) (*User, error)
 	// ListUsers returns accounts ordered by created_at. limit 0 means no
 	// limit (return everything); offset is only meaningful when limit > 0.
@@ -35,6 +36,7 @@ type UserDirectory interface {
 // UserLookup resolves an exact login username without exposing the full user
 // directory. Project administrators use this capability when adding members.
 type UserLookup interface {
+	// FindUser returns (nil, nil) when there is no such user.
 	FindUser(ctx context.Context, username string) (*User, error)
 }
 

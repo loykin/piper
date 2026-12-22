@@ -73,7 +73,7 @@ test('viewer and member see only the actions their project role allows', async (
     { path: 'pipelines', heading: 'Pipeline Templates', shows: template },
     { path: 'schedules', heading: 'Schedules', shows: schedule },
     { path: 'runs', heading: 'Runs' },
-    { path: `runs/${runId}`, heading: runId },
+    { path: `runs/${runId}`, heading: `run-${suffix}`, shows: runId },
     { path: 'notebooks', heading: 'Notebooks' },
     { path: 'serving', heading: 'Serving' },
     { path: 'uploads', heading: 'Uploads', shows: upload },

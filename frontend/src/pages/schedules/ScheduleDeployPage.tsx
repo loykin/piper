@@ -8,14 +8,14 @@ import {
   PageTopBar,
   Switch,
 } from '@loykin/designkit'
-import { Controller, useForm } from 'react-hook-form'
+import { Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import { usePipeline } from '@/features/pipelines/hooks'
 import { useProjectId } from '@/features/projects/context'
 import { useDeployTemplate } from '@/features/schedules/hooks'
 import { errorMessage } from '@/lib/format'
 import { maxRunsField, toMaxRuns } from '@/features/schedules/maxRuns'
-import { CRON_TIMEZONE_HINT } from '@/features/schedules/cronTimezone'
+import { CronField } from '@/features/schedules/components/CronField'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { useNavigate, useParams } from '@/lib/router'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
@@ -41,6 +41,8 @@ export default function ScheduleDeployPage() {
     resolver: zodResolver(deploySchema),
     defaultValues: { cron: '0 2 * * *', enabled: true, maxRuns: '' },
   })
+
+  const cron = useWatch({ control, name: 'cron' })
 
   const templatesPath = `/projects/${projectId}/pipelines`
   const templateLabel = template.data ? `${template.data.name} v${template.data.version}` : id
@@ -71,14 +73,14 @@ export default function ScheduleDeployPage() {
     >
       <DataBodyTemplate.Group layout="stacked" title="Schedule" description="When the schedule fires and how many completed runs it keeps.">
         <form id="deploy-schedule-form" className="space-y-3" noValidate onSubmit={handleSubmit(submit)}>
-          <FormField label="Cron Expression" htmlFor="deploy-cron" error={errors.cron?.message} helperText={CRON_TIMEZONE_HINT}>
+          <CronField label="Cron Expression" htmlFor="deploy-cron" cron={cron} error={errors.cron?.message}>
             <Input
               id="deploy-cron"
               className="h-8 font-mono text-sm"
               aria-invalid={!!errors.cron}
               {...register('cron')}
             />
-          </FormField>
+          </CronField>
 
           <FormField
             label="Retention"

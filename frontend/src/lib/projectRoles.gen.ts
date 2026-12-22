@@ -41,6 +41,7 @@ export const PROJECT_OPERATION_ROLES = {
   'GET /runs/{id}/metrics': 'viewer',
   'GET /schedules': 'viewer',
   'POST /schedules': 'member',
+  'GET /schedules/next-runs': 'viewer',
   'GET /schedules/{id}': 'viewer',
   'DELETE /schedules/{id}': 'member',
   'PATCH /schedules/{id}': 'member',

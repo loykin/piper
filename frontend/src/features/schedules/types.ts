@@ -40,6 +40,11 @@ export interface PatchScheduleRequest {
   max_runs?: number
 }
 
+/** Body of GET /schedules/next-runs: when a cron expression fires next, soonest first. */
+export interface NextRuns {
+  next_runs: string[]
+}
+
 /** Body of POST /schedules/{id}/backfill. */
 export interface BackfillRequest {
   from: string

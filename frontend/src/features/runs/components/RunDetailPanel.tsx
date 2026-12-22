@@ -8,6 +8,8 @@ import { isRunLive } from '@/features/runs/status'
 import { useRun, useRunSteps, useCancelRun, useRerunRun } from '@/features/runs/hooks'
 import StatusBadge from '@/shared/components/StatusBadge'
 import { RunActionConfirmDialog, type RunConfirmVerb } from '@/features/runs/components/RunActionConfirmDialog'
+import { RunPipelineName } from './RunPipelineName'
+import { CopyableId } from '@/shared/components/CopyableId'
 import { useConfirmAction } from '@/shared/hooks/useConfirmAction'
 import { toneAction } from '@/shared/status'
 import { fmtDate } from '@/lib/format'
@@ -44,7 +46,7 @@ export function RunDetailPanel({ id }: { id: string }) {
     <>
     <PanelTemplate
       eyebrow="Run"
-      title={run.id}
+      title={<RunPipelineName run={run} />}
       status={<StatusBadge status={run.status} />}
       actions={
         <div className="flex items-center gap-1">
@@ -66,6 +68,7 @@ export function RunDetailPanel({ id }: { id: string }) {
     >
       <PanelTemplate.Section title="Details">
         <dl className="space-y-2">
+          <PanelTemplate.Row label="ID"><CopyableId id={run.id} /></PanelTemplate.Row>
           <PanelTemplate.Row label="Started">{fmtDate(run.started_at)}</PanelTemplate.Row>
           <PanelTemplate.Row label="Ended">{run.ended_at ? fmtDate(run.ended_at) : '—'}</PanelTemplate.Row>
           <PanelTemplate.Row label="Steps">{completedSteps} / {steps.length} completed</PanelTemplate.Row>

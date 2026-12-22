@@ -447,8 +447,8 @@ func (p *App) authenticateMCP() gin.HandlerFunc {
 			return
 		}
 		identity, err := agents.AuthenticateAgent(c.Request.Context(), c.Request)
-		if err != nil || identity == nil {
-			security.RespondUnauthorized(c, "invalid agent token")
+		if err != nil {
+			security.RespondAuthenticationError(c, err)
 			return
 		}
 		c.Request = c.Request.WithContext(security.WithIdentity(c.Request.Context(), identity))
@@ -465,7 +465,7 @@ func (p *App) authenticateUser() gin.HandlerFunc {
 		}
 		identity, err := authenticator.Authenticate(c.Request.Context(), c.Request)
 		if err != nil {
-			security.RespondUnauthorized(c, err.Error())
+			security.RespondAuthenticationError(c, err)
 			return
 		}
 		if identity != nil {

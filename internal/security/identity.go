@@ -59,25 +59,30 @@ func ParseProjectRole(s string) (ProjectRole, error) {
 // Authenticator establishes the identity associated with an HTTP request.
 type Authenticator interface {
 	// Authenticate extracts the caller's identity from the request.
-	// Returns (nil, nil) for anonymous requests.
+	// Returns (nil, nil) for anonymous requests. A credential it does not
+	// accept is a *RefusedError (401); any other error is an internal
+	// failure (500).
 	Authenticate(ctx context.Context, r *http.Request) (*Identity, error)
 }
 
 // Authorizer decides which system and project operations an identity may use.
+// It denies access with a *RefusedError (403); any other error means the
+// decision could not be made and is an internal failure (500).
 type Authorizer interface {
 	// ListProjectRoles returns the identity's project memberships, mapped
 	// to their role. It does not expand a system admin to every project;
-	// callers decide system-admin access with AuthorizeSystem.
+	// callers decide system-admin access with AuthorizeSystem. It refuses
+	// nobody: no memberships is an empty map.
 	ListProjectRoles(ctx context.Context, identity *Identity) (map[string]ProjectRole, error)
 
 	// ProjectRole resolves the identity's role in projectID.
-	// It returns an error when the identity cannot access the project.
+	// It refuses an identity that cannot access the project.
 	// It is the one place an identity's ProjectScope applies: no access
 	// outside the scope's project, and at most its MaxRole inside it.
 	ProjectRole(ctx context.Context, identity *Identity, projectID string) (ProjectRole, error)
 
-	// AuthorizeSystem checks that the identity is a system admin.
-	// Returns a non-nil error (403) when access is denied.
+	// AuthorizeSystem returns nil for a system admin and refuses anyone
+	// else.
 	AuthorizeSystem(ctx context.Context, identity *Identity) error
 }
 

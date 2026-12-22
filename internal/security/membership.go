@@ -2,6 +2,7 @@ package security
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -14,8 +15,13 @@ type ProjectMember struct {
 	UpdatedAt time.Time `db:"updated_at"`
 }
 
+// ErrMemberExists is an add of a user who is a member of the project already
+// (409).
+var ErrMemberExists = errors.New("user is already a member of this project")
+
 // ProjectMemberRepository persists project membership records.
 type ProjectMemberRepository interface {
+	// Add returns ErrMemberExists when the user is a member already.
 	Add(ctx context.Context, member *ProjectMember) error
 	Get(ctx context.Context, projectID, userID string) (*ProjectMember, error)
 	ListByUser(ctx context.Context, userID string) ([]*ProjectMember, error)
@@ -34,6 +40,8 @@ type ProjectMemberRepository interface {
 type ProjectMemberManager interface {
 	ListMembers(ctx context.Context, projectID string, limit, offset int) ([]*ProjectMember, error)
 	CountMembers(ctx context.Context, projectID string) (int, error)
+	// AddMember returns ErrMemberExists when the user is a member already;
+	// any other error is an internal failure.
 	AddMember(ctx context.Context, member *ProjectMember) error
 	GetMember(ctx context.Context, projectID, userID string) (*ProjectMember, error)
 	UpdateMember(ctx context.Context, member *ProjectMember) error

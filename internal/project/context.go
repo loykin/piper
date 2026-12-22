@@ -60,7 +60,8 @@ func Require(repo Repository, authorizer security.Authorizer, minRole security.P
 // Authorize resolves projectID from the directory and the caller's role in
 // it, and stores the resulting Context (ID, owner, role) in c's request
 // context. It reports false after answering 404 (no such project), 401 (no
-// identity) or 403 (role below minRole). When authorizer is nil (trusted
+// identity), 403 (no access, or a role below minRole) or 500 (the role could
+// not be read). When authorizer is nil (trusted
 // mode) every caller is treated as ProjectRoleAdmin. Require and the
 // Home's project relay share it, so both resolve a project the same way.
 func Authorize(c *gin.Context, repo Repository, authorizer security.Authorizer, projectID string, minRole security.ProjectRole) bool {
@@ -87,8 +88,12 @@ func Authorize(c *gin.Context, repo Repository, authorizer security.Authorizer, 
 			return false
 		}
 		resolvedRole, err := authorizer.ProjectRole(c.Request.Context(), identity, projectID)
-		if err != nil || resolvedRole < minRole {
-			security.RespondForbidden(c, "forbidden")
+		if err != nil {
+			security.RespondAuthorizationError(c, err)
+			return false
+		}
+		if resolvedRole < minRole {
+			security.RespondForbidden(c, "insufficient project role")
 			return false
 		}
 		role = resolvedRole

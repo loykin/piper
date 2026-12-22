@@ -4,7 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { parseDocument } from 'yaml'
 import { z } from 'zod'
-import { CronInput, toCronExpression, validateCronExpression, type CronValue } from '@loykin/cron-input'
+import { CronInput, toCronExpression, type CronValue } from '@loykin/cron-input'
 import { createShadcnAdapter } from '@loykin/cron-input/adapters/shadcn'
 import { FormField } from '@loykin/designkit'
 import { Button } from '@/components/ui/button'
@@ -16,8 +16,8 @@ import { YamlMirror } from '@/components/ui/yaml-mirror'
 import { useCreateSchedule } from '../hooks'
 import { errorMessage } from '@/lib/format'
 import { maxRunsField, toMaxRuns } from '../maxRuns'
-import { CRON_TIMEZONE_HINT } from '../cronTimezone'
 import { localInputToISO } from '../localTime'
+import { CronField } from './CronField'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
 
 // Built once at module scope — uiAdapter must be referentially stable, or the
@@ -81,9 +81,6 @@ const scheduleSchema = z.object({
   if (values.type === 'once' && !localInputToISO(values.runAt)) {
     ctx.addIssue({ code: 'custom', path: ['runAt'], message: 'Run time is required for a one-time schedule.' })
   }
-  if (values.type === 'cron' && values.cron.type === 'custom' && !validateCronExpression(values.cron.expression)) {
-    ctx.addIssue({ code: 'custom', path: ['cron'], message: 'Cron expression is invalid.' })
-  }
 })
 
 type ScheduleValues = z.infer<typeof scheduleSchema>
@@ -109,6 +106,7 @@ export function ScheduleForm({ initialYaml, onCreated, onCancel }: ScheduleFormP
     },
   })
   const scheduleType = useWatch({ control, name: 'type' })
+  const cron = toCronExpression(useWatch({ control, name: 'cron' }))
   const yamlName = yamlPipelineName(useWatch({ control, name: 'yaml' }))
 
   async function submit(values: ScheduleValues) {
@@ -165,7 +163,7 @@ export function ScheduleForm({ initialYaml, onCreated, onCancel }: ScheduleFormP
       )}
 
       {scheduleType === 'cron' && (
-        <FormField label="Cron Schedule" htmlFor="schedule-cron" error={errors.cron?.message} helperText={CRON_TIMEZONE_HINT}>
+        <CronField label="Cron Schedule" htmlFor="schedule-cron" cron={cron}>
           <Controller
             name="cron"
             control={control}
@@ -173,7 +171,7 @@ export function ScheduleForm({ initialYaml, onCreated, onCancel }: ScheduleFormP
               <CronInput value={field.value} onChange={field.onChange} uiAdapter={cronInputShadcnAdapter} />
             )}
           />
-        </FormField>
+        </CronField>
       )}
 
       <FormField

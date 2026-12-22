@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -283,6 +285,50 @@ func TestCreateSchedule_Cron_MissingExpr(t *testing.T) {
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d: %s", rec.Code, rec.Body)
+	}
+}
+
+// TestCronExpressionIsCheckedOnce: the preview and the create route read an
+// expression the same way. The preview answers the next five times; an
+// expression without a next time (invalid, or never firing) is 400 on both and
+// stores nothing; a missing parser is a 500.
+func TestCronExpressionIsCheckedOnce(t *testing.T) {
+	repo := newStubScheduleRepo()
+	router := newTestRouter(repo, func(d *HandlerDeps) {
+		d.NextTime = func(expr string, from time.Time) (time.Time, error) {
+			if expr != "0 2 * * *" {
+				return time.Time{}, errors.New("no next time")
+			}
+			return from.UTC().Truncate(24 * time.Hour).Add(26 * time.Hour), nil
+		}
+	})
+	preview := func(cron string) *httptest.ResponseRecorder {
+		return doJSON(router, http.MethodGet, "/schedules/next-runs?cron="+url.QueryEscape(cron), nil)
+	}
+	rec := preview(" 0 2 * * * ")
+	var body NextRunsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != http.StatusOK || len(body.NextRuns) != 5 {
+		t.Fatalf("preview: status=%d body=%s err=%v, want 5 times", rec.Code, rec.Body, err)
+	}
+	for i, at := range body.NextRuns {
+		if at.Hour() != 2 || at.Location() != time.UTC || (i > 0 && at.Sub(body.NextRuns[i-1]) != 24*time.Hour) {
+			t.Errorf("next runs = %v, want 02:00 UTC on five days in a row", body.NextRuns)
+		}
+	}
+	for cron, message := range map[string]string{"": ErrCronRequired.Error(), "0 0 31 2 *": ErrInvalidCronExpr.Error()} {
+		create := doJSON(router, http.MethodPost, "/schedules", map[string]any{"type": "cron", "cron": cron, "yaml": "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: x\nspec:\n  steps:\n    - name: s\n      run:\n        command: [echo, hi]\n"})
+		for what, rec := range map[string]*httptest.ResponseRecorder{"preview": preview(cron), "create": create} {
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), message) {
+				t.Errorf("%s of %q: status=%d body=%s, want 400 %q", what, cron, rec.Code, rec.Body, message)
+			}
+		}
+	}
+	if len(repo.schedules) != 0 {
+		t.Errorf("a refused expression stored %d schedules", len(repo.schedules))
+	}
+	broken := newTestRouter(repo, func(d *HandlerDeps) { d.NextTime = nil })
+	if rec := doJSON(broken, http.MethodGet, "/schedules/next-runs?cron=x", nil); rec.Code != http.StatusInternalServerError {
+		t.Errorf("preview without a cron parser: status=%d, want 500", rec.Code)
 	}
 }
 

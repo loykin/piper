@@ -1,6 +1,8 @@
 package project
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"sort"
 	"time"
@@ -105,32 +107,51 @@ func (h *MemberHandler) add(c *gin.Context) {
 		httpx.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	userID := req.UserID
-	if userID == "" && req.Username != "" && h.lookup != nil {
-		user, err := h.lookup.FindUser(c.Request.Context(), req.Username)
-		if err != nil || user == nil {
-			httpx.Error(c, http.StatusBadRequest, "user not found")
-			return
-		}
-		userID = user.ID
-	}
-	if userID == "" {
+	if req.UserID == "" && req.Username == "" {
 		httpx.Error(c, http.StatusBadRequest, "username is required")
+		return
+	}
+	user, err := h.findUser(c.Request.Context(), req)
+	if err != nil {
+		httpx.InternalError(c, err)
+		return
+	}
+	if user == nil {
+		httpx.Error(c, http.StatusBadRequest, "user not found")
 		return
 	}
 	now := time.Now().UTC()
 	member := &security.ProjectMember{
 		ProjectID: projectContext.ID,
-		UserID:    userID,
+		UserID:    user.ID,
 		Role:      role.String(),
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
-	if err := h.members.AddMember(c.Request.Context(), member); err != nil {
-		httpx.Error(c, http.StatusBadRequest, err.Error())
+	if err := h.members.AddMember(c.Request.Context(), member); errors.Is(err, security.ErrMemberExists) {
+		httpx.Error(c, http.StatusConflict, err.Error())
+		return
+	} else if err != nil {
+		httpx.InternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, h.memberView(c, member))
+}
+
+// findUser resolves the user an add names, nil when there is none. Without a
+// user directory (an external identity provider) a user id is taken as given
+// and a username cannot be resolved.
+func (h *MemberHandler) findUser(ctx context.Context, req AddMemberRequest) (*security.User, error) {
+	switch {
+	case req.UserID != "" && h.users != nil:
+		return h.users.GetUser(ctx, req.UserID)
+	case req.UserID != "":
+		return &security.User{ID: req.UserID}, nil
+	case h.lookup != nil:
+		return h.lookup.FindUser(ctx, req.Username)
+	default:
+		return nil, nil
+	}
 }
 
 func (h *MemberHandler) update(c *gin.Context) {

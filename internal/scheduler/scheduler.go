@@ -31,11 +31,13 @@ type Scheduler struct {
 	cancel  context.CancelFunc
 }
 
-// New creates a Scheduler. Call Start before adding schedules.
+// New creates a Scheduler that evaluates cron expressions in UTC, as
+// runlifecycle.NextScheduleTime does, whatever the machine's time zone. Call
+// Start before adding schedules.
 func New(fire schedule.FireFunc) *Scheduler {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Scheduler{
-		cr:      cron.New(),
+		cr:      cron.New(cron.WithLocation(time.UTC)),
 		entries: make(map[string]schedEntry),
 		timers:  make(map[string]*time.Timer),
 		fire:    fire,

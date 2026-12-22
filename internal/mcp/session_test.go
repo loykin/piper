@@ -7,7 +7,7 @@ import (
 
 func TestSessionStoreCreateGet(t *testing.T) {
 	store := NewSessionStore(time.Minute)
-	sess, err := store.Create("user-1", "proj-1", "client-1")
+	sess, err := store.Create("user-1", "proj-1", "client-1", ProtocolVersion20250618)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -18,7 +18,7 @@ func TestSessionStoreCreateGet(t *testing.T) {
 	if !ok {
 		t.Fatal("expected the session to be found")
 	}
-	if got.IdentityID != "user-1" || got.ProjectID != "proj-1" || got.ClientID != "client-1" {
+	if got.IdentityID != "user-1" || got.ProjectID != "proj-1" || got.ClientID != "client-1" || got.ProtocolVersion != ProtocolVersion20250618 {
 		t.Errorf("unexpected session contents: %+v", got)
 	}
 }
@@ -35,7 +35,7 @@ func TestSessionStoreExpiry(t *testing.T) {
 	now := time.Now()
 	store.now = func() time.Time { return now }
 
-	sess, err := store.Create("user-1", "proj-1", "client-1")
+	sess, err := store.Create("user-1", "proj-1", "client-1", ProtocolVersion20250618)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestSessionStoreTouchExtendsExpiry(t *testing.T) {
 	store := NewSessionStore(time.Minute)
 	now := time.Now()
 	store.now = func() time.Time { return now }
-	sess, _ := store.Create("user-1", "proj-1", "client-1")
+	sess, _ := store.Create("user-1", "proj-1", "client-1", ProtocolVersion20250618)
 
 	store.now = func() time.Time { return now.Add(45 * time.Second) }
 	store.Touch(sess.ID)
@@ -77,7 +77,7 @@ func TestSessionStoreTouchExtendsExpiry(t *testing.T) {
 
 func TestSessionStoreDelete(t *testing.T) {
 	store := NewSessionStore(time.Minute)
-	sess, _ := store.Create("user-1", "proj-1", "client-1")
+	sess, _ := store.Create("user-1", "proj-1", "client-1", ProtocolVersion20250618)
 	store.Delete(sess.ID)
 	if _, ok := store.Get(sess.ID); ok {
 		t.Fatal("expected the session to be gone after Delete")
@@ -88,11 +88,11 @@ func TestSessionStoreSweepOnCreate(t *testing.T) {
 	store := NewSessionStore(time.Minute)
 	now := time.Now()
 	store.now = func() time.Time { return now }
-	old, _ := store.Create("user-1", "proj-1", "client-1")
+	old, _ := store.Create("user-1", "proj-1", "client-1", ProtocolVersion20250618)
 
 	store.now = func() time.Time { return now.Add(2 * time.Minute) }
 	// Creating a new session opportunistically sweeps the expired one.
-	if _, err := store.Create("user-2", "proj-1", "client-1"); err != nil {
+	if _, err := store.Create("user-2", "proj-1", "client-1", ProtocolVersion20250618); err != nil {
 		t.Fatal(err)
 	}
 	store.mu.Lock()

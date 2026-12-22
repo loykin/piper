@@ -39,9 +39,37 @@ must follow these rules so standalone and federated routing expose the same API.
   idempotent viewer open that returns an already-running resource returns `200`. A
   successful mutation with no response body returns `204`. `DELETE` returns
   `204` unless it starts an asynchronous operation represented by a resource.
-- Retriable mutations accept `Idempotency-Key`. The key is scoped to the
-  project, repeated identical requests return the original result, and reuse
-  with different content returns `409 Conflict`.
+- Retriable mutations accept `Idempotency-Key`. Within a project the key
+  belongs to the caller who used it: that caller's repeated identical
+  request returns the original result, and reuse with different content, or
+  by another caller, returns `409 Conflict`, never the stored response. The
+  route's role is checked first, on a retry too: a refused request gets its
+  `403`, is not recorded and does not use the key
+  (`TestRefusedMutationsLeaveNoRecord`). A record is kept for 24 hours
+  (`projectclient.MutationRetention`); each new claim deletes older ones.
+  A key is at most 128 characters, longer answers `400`. All of this is the
+  middleware's (`projectclient.RecordMutations`): a handler never reads the
+  header or keeps a record of its own. When the first attempt died before
+  its response was recorded, the retry runs the handler again under the same
+  operation id (`projectclient.OperationID(ctx)`). `POST /runs` uses it as
+  the run id, and the `runs` primary key decides between two attempts, so
+  one run exists (`TestReclaimedRunSubmitStartsOneRun`,
+  `TestSubmitRunRaceStartsOneRun`).
+- A recorded mutation does not depend on its caller's connection: once the
+  key is claimed the handler's context is not cancelled when the client or
+  the Home goes away, so it finishes and the retry gets its real result
+  (`TestMutationOutlivesItsCaller`). A recorded handler must therefore not
+  wait for something that only its caller leaving would end. Shutting the
+  execution plane down does cancel it and leaves the claim incomplete, so a
+  retry after 30 seconds runs it again under the same operation id
+  (`TestShutdownLeavesAMutationUnrecorded`).
+- The first response is stored whatever its status, a `5xx` included, and
+  the same key returns it for 24 hours: a key stands for one attempt, and a
+  new attempt takes a new key (the rule Stripe documents for this header).
+  The Home's own answers are not recorded: after its `503` for an
+  unreachable Member (or a `502` for a relay that broke) the client retries
+  with the same key, and gets the first attempt's result if the Member had
+  received it.
 - Member-owned (execution-plane) project routes are registered only on the
   Member project router (`newMemberProjectRouter`), never on the Home
   router. The Home serves only control-plane routes; every other
@@ -66,8 +94,11 @@ must follow these rules so standalone and federated routing expose the same API.
 - The Home adds an `Idempotency-Key` to every project mutation that lacks
   one. The Member project router records it (`projectclient.RecordMutations`)
   for the JSON API routes, which it registers behind that middleware;
-  uploads (write-once by name), the event stream and the browser proxies
-  are registered beside it and are not recorded.
+  uploads (write-once by name), MCP, the event stream and the browser
+  proxies are registered beside it and are not recorded. MCP is JSON-RPC,
+  not a REST mutation: its responses carry notebook content, which must not
+  be stored, and an MCP tool that creates something takes its own
+  `idempotency_key`, scoped to the requester (`TestMemberRouterDoesNotRecordMCP`).
 - A route that needs the browser's `Origin`/`Host` (MCP) is checked at the
   Home's edge, against the request the client sent; the Member does not
   check it. MCP is the one project path the Home routes explicitly (Origin
@@ -105,6 +136,9 @@ must follow these rules so standalone and federated routing expose the same API.
   the server log for the ref a user reports instead.
   `internal_error_contract_test.go` fails on a 500 built from a value.
   Expected failures (404, 409, 400 validation) keep their specific message.
+  A `401` or `403` is an answer about the caller: a store that fails while
+  the credentials are checked is a 500 (`auth.RefusedError` marks a refusal,
+  `TestAuthErrorsAnswerWhatTheyAre`).
 - Decode request bodies with `httpx.BindJSON`, whose 400 names the JSON field
   ("type is required") instead of the validator's Go-side text.
 - Each API resource has one response type owned by its domain package
@@ -170,8 +204,12 @@ must follow these rules so standalone and federated routing expose the same API.
   project role in `docs/reference/openapi.yaml` as `x-piper-role:
   viewer|member|admin`, read-only routes included. The route enforces it:
   the Home's relay and `project.Require` floor every project route at
-  viewer, and a member or admin route adds `project.RequireRole` where it
-  is registered (the Member project router, or the Home's member routes).
+  viewer, and a Member handler registers each route on the group of its role
+  (`project.RoleRoutes`). The Member router composes those groups in one
+  place, role check first and the idempotency recorder after it; a handler
+  adds no `project.RequireRole` of its own. The Home's member routes and the
+  notebook browser proxy, which have no role groups, add it where they are
+  registered.
   Browser routes the spec does not document as operations (the notebook,
   viewer and predict proxies under `/projects/{project_id}/`, and MCP)
   declare theirs in the spec's top-level `x-piper-browser-routes` list

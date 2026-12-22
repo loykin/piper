@@ -106,7 +106,7 @@ func injectProjectCtx(id string) gin.HandlerFunc {
 func newServingRouter(deps HandlerDeps) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	NewHandler(deps).RegisterRoutes(r.Group("", injectProjectCtx("test-proj")))
+	NewHandler(deps).RegisterRoutes(project.NewRoleRoutes(r.Group("", injectProjectCtx("test-proj"))))
 	return r
 }
 

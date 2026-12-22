@@ -491,7 +491,8 @@ Implemented against MCP 2025-11-25, with these rules:
 
 - One endpoint handles POST and optional GET/SSE.
 - Validate `Origin` and `Host` against an allowlist to block DNS rebinding.
-- Negotiate `MCP-Protocol-Version` and validate supported versions.
+- Negotiate the protocol version once, at `initialize`; the session keeps it
+  and every later request's `MCP-Protocol-Version` must equal it.
 - If the server issues a session ID, bind it to the user, project and client
   ID with a TTL. Domain execution state is not kept in MCP session memory.
 - Executions stay in the DB and keep running even when the HTTP connection or

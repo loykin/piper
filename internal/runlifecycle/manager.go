@@ -8,7 +8,6 @@ package runlifecycle
 
 import (
 	"context"
-	"sync"
 	"time"
 
 	"github.com/loykin/piper/internal/credential"
@@ -25,7 +24,7 @@ import (
 
 // RunDeleter captures *internal/store.Repos's transactional multi-table
 // DeleteRun/DeleteRuns — not part of run.Repository, since it spans the
-// run/step/submission tables together. Declared locally so this package
+// run/step tables together. Declared locally so this package
 // stays decoupled from internal/store's concrete type.
 type RunDeleter interface {
 	DeleteRun(ctx context.Context, projectID, id string) error
@@ -34,13 +33,12 @@ type RunDeleter interface {
 
 // Deps holds every collaborator the Manager needs, injected by piper.New().
 type Deps struct {
-	RunRepo        run.Repository
-	StepRepo       run.StepRepository
-	ScheduleRepo   schedule.Repository
-	SubmissionRepo run.SubmissionRepository // nil-checked before use — idempotent submission is optional
-	ProjectRepo    project.ExecutionRepository
-	ServingRepo    serving.Repository // on_success.deploy lookup only
-	RunDeleter     RunDeleter
+	RunRepo      run.Repository
+	StepRepo     run.StepRepository
+	ScheduleRepo schedule.Repository
+	ProjectRepo  project.ExecutionRepository
+	ServingRepo  serving.Repository // on_success.deploy lookup only
+	RunDeleter   RunDeleter
 	// TemplateVersions loads a pipeline template version of a project
 	// (template.Repository.Get): runs started from a version read its YAML
 	// and snapshot through it, and Rerun, Retry and recovery re-derive the
@@ -89,10 +87,9 @@ type Deps struct {
 }
 
 // Manager owns run creation, mutation, recovery, retention, and scheduled
-// firing. All state beyond Deps is the idempotent-submission lock.
+// firing. It has no state beyond Deps.
 type Manager struct {
-	deps         Deps
-	submissionMu sync.Mutex
+	deps Deps
 }
 
 // New creates a Manager. Deps.Scheduler may be left zero and wired later via

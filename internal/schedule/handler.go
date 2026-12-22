@@ -13,7 +13,6 @@ import (
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
-	"github.com/loykin/piper/internal/security"
 )
 
 // HandlerDeps holds all dependencies required by the schedule handler.
@@ -59,16 +58,15 @@ func currentProjectID(c *gin.Context) string {
 }
 
 // RegisterRoutes mounts all /schedules routes onto the given router group.
-func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
-	rg.GET("/schedules", h.listSchedules)
-	rg.GET("/schedules/:id", h.getSchedule)
-	rg.GET("/schedules/:id/runs", h.listScheduleRuns)
+func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
+	routes.Viewer.GET("/schedules", h.listSchedules)
+	routes.Viewer.GET("/schedules/:id", h.getSchedule)
+	routes.Viewer.GET("/schedules/:id/runs", h.listScheduleRuns)
 
-	member := rg.Group("", project.RequireRole(security.ProjectRoleMember))
-	member.POST("/schedules", h.createSchedule)
-	member.PATCH("/schedules/:id", h.patchSchedule)
-	member.DELETE("/schedules/:id", h.deleteSchedule)
-	member.POST("/schedules/:id/backfill", h.backfillSchedule)
+	routes.Member.POST("/schedules", h.createSchedule)
+	routes.Member.PATCH("/schedules/:id", h.patchSchedule)
+	routes.Member.DELETE("/schedules/:id", h.deleteSchedule)
+	routes.Member.POST("/schedules/:id/backfill", h.backfillSchedule)
 }
 
 // GET /schedules

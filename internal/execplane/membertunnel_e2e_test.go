@@ -100,7 +100,7 @@ func TestMemberTunnelProjectAPIRelayEndToEnd(t *testing.T) {
 // the Member's own projects row first (memberclient.Client.CreateProject),
 // and the project's first request on the Member is POST /runs: nothing seeds
 // the Member's row by hand (problem 4 of
-// docs/design/control-execution-split.md, run_submissions' project FK).
+// docs/design/control-execution-split.md).
 func TestMemberTunnelSubmitRunEndToEnd(t *testing.T) {
 	const projectID = "proj-1"
 

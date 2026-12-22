@@ -28,6 +28,26 @@ func init() {
 	}
 }
 
+// ReadBody reads the whole request body, bounded by the router's body limit
+// (LimitRequestBody). When it returns false it has already aborted with 413
+// for a body over the limit, or 400 for one it could not read.
+func ReadBody(c *gin.Context) ([]byte, bool) {
+	if c.Request.Body == nil {
+		return nil, true
+	}
+	body, err := io.ReadAll(c.Request.Body)
+	if err == nil {
+		return body, true
+	}
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		AbortError(c, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body too large (max %d bytes)", tooLarge.Limit))
+	} else {
+		AbortError(c, http.StatusBadRequest, "read request body failed")
+	}
+	return nil, false
+}
+
 // BindJSON decodes the request body into v and reports whether it succeeded.
 // On failure it writes a 400 whose message names the JSON field ("type is
 // required", "max_runs has the wrong type") instead of the validator's Go-side

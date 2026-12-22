@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"errors"
 	"net/http"
 	"sync"
 	"time"
@@ -84,7 +85,7 @@ func (h *Handler) login(c *gin.Context) {
 	}
 	result, err := h.sessions.Login(c.Request.Context(), req.Username, req.Password)
 	if err != nil {
-		security.RespondUnauthorized(c, err.Error())
+		respondError(c, err)
 		return
 	}
 	h.setTokenCookies(c, result)
@@ -99,8 +100,12 @@ func (h *Handler) refresh(c *gin.Context) {
 	}
 	result, err := h.sessions.Refresh(c.Request.Context(), refreshToken)
 	if err != nil {
-		h.clearTokenCookies(c)
-		security.RespondUnauthorized(c, err.Error())
+		// Only a refused token is worthless; after an internal error the
+		// browser can try again with it.
+		if refused := (*RefusedError)(nil); errors.As(err, &refused) {
+			h.clearTokenCookies(c)
+		}
+		respondError(c, err)
 		return
 	}
 	h.setTokenCookies(c, result)
@@ -108,18 +113,24 @@ func (h *Handler) refresh(c *gin.Context) {
 }
 
 func (h *Handler) logout(c *gin.Context) {
+	// The browser is signed out either way; a session that could not be
+	// revoked is reported.
+	h.clearTokenCookies(c)
 	// Try to revoke via refresh token (cookie or JSON body).
-	refreshToken := refreshTokenFromRequest(c)
-	if refreshToken != "" {
-		_ = h.sessions.Logout(c.Request.Context(), refreshToken)
+	var err error
+	if refreshToken := refreshTokenFromRequest(c); refreshToken != "" {
+		err = h.sessions.Logout(c.Request.Context(), refreshToken)
 	} else {
 		// Cookie path /api/auth/refresh means the cookie is unavailable at /api/auth/logout.
 		// Fall back: revoke all sessions for the authenticated identity.
 		if identity, ok := security.IdentityFromContext(c.Request.Context()); ok && identity != nil {
-			_ = h.sessions.RevokeAllSessions(c.Request.Context(), identity.ID)
+			err = h.sessions.RevokeAllSessions(c.Request.Context(), identity.ID)
 		}
 	}
-	h.clearTokenCookies(c)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
 	c.Status(http.StatusNoContent)
 }
 
@@ -130,7 +141,11 @@ func (h *Handler) me(c *gin.Context) {
 		return
 	}
 	u, err := h.users.GetUser(c.Request.Context(), identity.ID)
-	if err != nil || u == nil {
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	if u == nil {
 		security.RespondUnauthorized(c, "user not found")
 		return
 	}
@@ -138,6 +153,23 @@ func (h *Handler) me(c *gin.Context) {
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
+
+// respondError answers an error of the login provider or the user manager:
+// what they refuse by its own status and text, anything else as an internal
+// error whose cause only the log carries.
+func respondError(c *gin.Context, err error) {
+	var refused *RefusedError
+	switch {
+	case errors.As(err, &refused):
+		security.RespondUnauthorized(c, refused.Reason)
+	case errors.Is(err, security.ErrUserInvalid):
+		httpx.Error(c, http.StatusBadRequest, err.Error())
+	case errors.Is(err, security.ErrUsernameTaken):
+		httpx.Error(c, http.StatusConflict, err.Error())
+	default:
+		httpx.InternalError(c, err)
+	}
+}
 
 func (h *Handler) setTokenCookies(c *gin.Context, result *LoginResult) {
 	accessTTL := int(h.sessions.AccessTTL().Seconds())
@@ -270,7 +302,7 @@ func (h *UserHandler) bootstrap(c *gin.Context) {
 		SystemAdmin: true,
 	})
 	if err != nil {
-		httpx.Error(c, http.StatusBadRequest, err.Error())
+		respondError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, securityUserView(u))
@@ -309,7 +341,7 @@ func (h *UserHandler) createUser(c *gin.Context) {
 		SystemAdmin: req.SystemAdmin,
 	})
 	if err != nil {
-		httpx.Error(c, http.StatusBadRequest, err.Error())
+		respondError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, securityUserView(u))

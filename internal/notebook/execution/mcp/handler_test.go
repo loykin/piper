@@ -454,25 +454,60 @@ func TestNoOriginAllowedForNonBrowserClient(t *testing.T) {
 	}
 }
 
-// TestProtocolVersionRejected proves an unsupported/missing
-// MCP-Protocol-Version header is rejected before any dispatch happens.
-func TestProtocolVersionRejected(t *testing.T) {
+// The version is negotiated once: every later request on the session must
+// name it, so the other supported version is refused as an unknown one is.
+func TestRequestsMustNameTheNegotiatedVersion(t *testing.T) {
 	fx := newTestFixture(t)
-	sessionID, _ := mustInitialize(t, fx.router, "proj-1")
-
-	t.Run("unsupported version", func(t *testing.T) {
-		w, _ := doCall(t, fx.router, callOpts{projectID: "proj-1", sessionID: sessionID, protocolVersion: "1999-01-01"}, rpcReq{ID: 1, Method: "tools/list"})
-		if w.Code != http.StatusBadRequest {
-			t.Fatalf("status = %d, want 400", w.Code)
-		}
+	negotiated, other := piperMCP.ProtocolVersion20250618, piperMCP.ProtocolVersion20251125
+	w, resp := doCall(t, fx.router, callOpts{projectID: "proj-1"}, rpcReq{
+		ID: 1, Method: "initialize", Params: map[string]any{"protocolVersion": negotiated, "clientInfo": map[string]string{"name": "t"}},
 	})
-
-	t.Run("missing header on non-initialize request", func(t *testing.T) {
-		w, _ := doCall(t, fx.router, callOpts{projectID: "proj-1", sessionID: sessionID}, rpcReq{ID: 1, Method: "tools/list"})
-		if w.Code != http.StatusBadRequest {
-			t.Fatalf("status = %d, want 400", w.Code)
+	sessionID := w.Header().Get(piperMCP.SessionIDHeader)
+	if w.Code != http.StatusOK || resp.Error != nil || sessionID == "" {
+		t.Fatalf("initialize: status=%d body=%s", w.Code, w.Body.String())
+	}
+	for _, version := range []string{other, "1999-01-01", ""} {
+		if w, _ := doCall(t, fx.router, callOpts{projectID: "proj-1", sessionID: sessionID, protocolVersion: version}, rpcReq{ID: 2, Method: "tools/list"}); w.Code != http.StatusBadRequest {
+			t.Errorf("POST with version %q on a %s session: status=%d, want 400", version, negotiated, w.Code)
 		}
-	})
+		req := httptest.NewRequest(http.MethodDelete, "/api/projects/proj-1/mcp", nil)
+		req.Header.Set(piperMCP.SessionIDHeader, sessionID)
+		req.Header.Set(piperMCP.ProtocolVersionHeader, version)
+		rec := httptest.NewRecorder()
+		fx.router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("DELETE with version %q on a %s session: status=%d, want 400", version, negotiated, rec.Code)
+		}
+	}
+	if w, resp := doCall(t, fx.router, callOpts{projectID: "proj-1", sessionID: sessionID, protocolVersion: negotiated}, rpcReq{ID: 3, Method: "tools/list"}); w.Code != http.StatusOK || resp.Error != nil {
+		t.Fatalf("POST with the negotiated version: status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
+// A JSON-RPC batch is refused whole, with or without a session: nothing in
+// it runs and an initialize inside it opens no session.
+func TestBatchRejected(t *testing.T) {
+	fx := newTestFixture(t)
+	sessionID, version := mustInitialize(t, fx.router, "proj-1")
+	for _, tc := range []struct{ name, sessionID, body string }{
+		{"on a session", sessionID, `[{"jsonrpc":"2.0","id":1,"method":"ping"},{"jsonrpc":"2.0","id":2,"method":"tools/list"}]`},
+		{"initialize", "", `[{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"t"}}}]`},
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/api/projects/proj-1/mcp", strings.NewReader(tc.body))
+		req.Header.Set(piperMCP.ProtocolVersionHeader, version)
+		if tc.sessionID != "" {
+			req.Header.Set(piperMCP.SessionIDHeader, tc.sessionID)
+		}
+		w := httptest.NewRecorder()
+		fx.router.ServeHTTP(w, req)
+		var resp rpcResp
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil || resp.Error == nil || resp.Error.Code != piperMCP.CodeInvalidRequest || resp.Result != nil {
+			t.Errorf("batch %s: status=%d body=%s, want a single Invalid Request error", tc.name, w.Code, w.Body.String())
+		}
+	}
+	if n := fx.handler.sessions.Count(); n != 1 {
+		t.Fatalf("sessions after a batched initialize = %d, want the 1 opened before it", n)
+	}
 }
 
 // TestSessionRequiredAndValidated covers missing/unknown session id
@@ -503,17 +538,24 @@ func TestSessionRequiredAndValidated(t *testing.T) {
 	})
 }
 
-// An initialize answered with a JSON-RPC error opens no session.
+// An initialize answered with a JSON-RPC error opens no session, a missing
+// protocolVersion included.
 func TestFailedInitializeOpensNoSession(t *testing.T) {
 	fx := newTestFixture(t)
-	w, resp := doCall(t, fx.router, callOpts{projectID: "proj-1"}, rpcReq{
-		ID: 1, Method: "initialize", Params: map[string]any{"protocolVersion": 123, "clientInfo": map[string]string{"name": "t"}},
-	})
-	if w.Code != http.StatusOK || resp.Error == nil {
-		t.Fatalf("initialize with a non-string version: status=%d body=%s, want a JSON-RPC error", w.Code, w.Body.String())
-	}
-	if sid := w.Header().Get(piperMCP.SessionIDHeader); sid != "" || fx.handler.sessions.Count() != 0 {
-		t.Fatalf("failed initialize opened a session: header=%q count=%d", sid, fx.handler.sessions.Count())
+	client := map[string]string{"name": "t"}
+	for name, params := range map[string]map[string]any{
+		"non-string version": {"protocolVersion": 123, "clientInfo": client},
+		"missing version":    {"clientInfo": client},
+		"null version":       {"protocolVersion": nil, "clientInfo": client},
+		"empty version":      {"protocolVersion": "", "clientInfo": client},
+	} {
+		w, resp := doCall(t, fx.router, callOpts{projectID: "proj-1"}, rpcReq{ID: 1, Method: "initialize", Params: params})
+		if w.Code != http.StatusOK || resp.Error == nil || resp.Error.Code != piperMCP.CodeInvalidParams {
+			t.Errorf("initialize with a %s: status=%d body=%s, want JSON-RPC error %d", name, w.Code, w.Body.String(), piperMCP.CodeInvalidParams)
+		}
+		if sid := w.Header().Get(piperMCP.SessionIDHeader); sid != "" || fx.handler.sessions.Count() != 0 {
+			t.Errorf("initialize with a %s opened a session: header=%q count=%d", name, sid, fx.handler.sessions.Count())
+		}
 	}
 }
 
@@ -523,6 +565,7 @@ func TestMCPGetAndDelete(t *testing.T) {
 	fx := newTestFixture(t)
 	serve := func(r *gin.Engine, method, projectID, sessionID string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, "/api/projects/"+projectID+"/mcp", nil)
+		req.Header.Set(piperMCP.ProtocolVersionHeader, piperMCP.ProtocolVersion20251125)
 		if sessionID != "" {
 			req.Header.Set(piperMCP.SessionIDHeader, sessionID)
 		}

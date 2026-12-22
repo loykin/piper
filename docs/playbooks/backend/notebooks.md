@@ -168,4 +168,5 @@
   Home does both before relaying. The Member serves it only at
   `/api/projects/{p}/mcp` (POST JSON-RPC, GET 405, DELETE ends the caller's
   session); an MCP session is opened only by a successful `initialize` and
-  is bound to the project and the caller's identity.
+  is bound to the project, the caller's identity and the negotiated
+  protocol version.

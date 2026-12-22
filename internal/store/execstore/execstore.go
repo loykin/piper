@@ -34,7 +34,6 @@ import (
 type Repos struct {
 	Project           project.ExecutionRepository
 	Run               run.Repository
-	Submission        run.SubmissionRepository
 	ProjectMutation   projectclient.MutationRepository
 	Step              run.StepRepository
 	Schedule          schedule.Repository
@@ -66,7 +65,6 @@ func Open(cfg store.DBConfig) (*Repos, error) {
 		return &Repos{
 			Project:           postgres.NewProjectRepo(exec, src),
 			Run:               postgres.NewRunRepo(exec, src),
-			Submission:        postgres.NewSubmissionRepo(exec, src),
 			ProjectMutation:   postgres.NewProjectMutationRepo(exec, src),
 			Step:              postgres.NewStepRepo(exec, src),
 			Schedule:          postgres.NewScheduleRepo(exec, src),
@@ -88,7 +86,6 @@ func Open(cfg store.DBConfig) (*Repos, error) {
 	return &Repos{
 		Project:           sqlite.NewProjectRepo(exec, src),
 		Run:               sqlite.NewRunRepo(exec, src),
-		Submission:        sqlite.NewSubmissionRepo(exec, src),
 		ProjectMutation:   sqlite.NewProjectMutationRepo(exec, src),
 		Step:              sqlite.NewStepRepo(exec, src),
 		Schedule:          sqlite.NewScheduleRepo(exec, src),

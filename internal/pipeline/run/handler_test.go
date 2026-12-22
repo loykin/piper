@@ -109,7 +109,7 @@ func newTestRouter(runs *fakeRuns, deps HandlerDeps) *gin.Engine {
 		deps.Stats = statsstore.NewStore(fakeLogs{}, nil, statsstore.Capabilities{}, nil)
 	}
 	if deps.Submit == nil {
-		deps.Submit = func(context.Context, string, string, SubmitRequest) (string, error) { return "run-1", nil }
+		deps.Submit = func(context.Context, SubmitRequest) (string, error) { return "run-1", nil }
 	}
 	if deps.Cancel == nil {
 		deps.Cancel = func(context.Context, string, string) error { return nil }
@@ -121,7 +121,7 @@ func newTestRouter(runs *fakeRuns, deps HandlerDeps) *gin.Engine {
 		deps.RetryStep = func(context.Context, string, string, string) (string, error) { return "run-3", nil }
 	}
 	router := gin.New()
-	NewHandler(deps).RegisterRoutes(router.Group("", injectProjectContext("test-proj")))
+	NewHandler(deps).RegisterRoutes(project.NewRoleRoutes(router.Group("", injectProjectContext("test-proj"))))
 	return router
 }
 
@@ -318,30 +318,25 @@ func TestGetRunReturnsStoredYAMLAndAlwaysListsSteps(t *testing.T) {
 	}
 }
 
-func TestCreateRunPassesExperimentAndIdempotencyKey(t *testing.T) {
+func TestCreateRunPassesTheRequest(t *testing.T) {
 	var got SubmitRequest
-	var gotKey, gotProject string
 	router := newTestRouter(&fakeRuns{}, HandlerDeps{
-		Submit: func(_ context.Context, projectID, key string, req SubmitRequest) (string, error) {
-			got, gotKey, gotProject = req, key, projectID
+		Submit: func(_ context.Context, req SubmitRequest) (string, error) {
+			got = req
 			return "run-1", nil
 		},
 	})
 
 	req := httptest.NewRequest(http.MethodPost, "/runs", strings.NewReader(`{"yaml":"metadata:\n  name: train\n","experiment":"exp-v2"}`))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Idempotency-Key", "request-123")
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusCreated || rec.Body.String() != `{"run_id":"run-1"}` {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
-	if got.Experiment != "exp-v2" || gotProject != "test-proj" {
-		t.Fatalf("request = %+v project=%q", got, gotProject)
-	}
-	if gotKey != "request-123" || rec.Header().Get("Idempotency-Key") != "request-123" {
-		t.Fatalf("idempotency key request=%q response=%q", gotKey, rec.Header().Get("Idempotency-Key"))
+	if got.Experiment != "exp-v2" {
+		t.Fatalf("request = %+v", got)
 	}
 }
 

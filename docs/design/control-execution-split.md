@@ -61,7 +61,7 @@ appear on one side only. Evidence:
    (`memberclient_local.go:304`, `:378`). It does not run for the typed run
    RPCs. By code reading (not reproduced), when the first request for a new
    remote project is `POST /runs`, `runs.SubmitRun` writes
-   `run_submissions`, whose `project_id` FK (`00034_run_submissions.sql`)
+   `run_submissions` (since removed), whose `project_id` FK (`00034_run_submissions.sql`)
    has no parent on the Member. The e2e tests hide this because they seed
    the Member's row by hand (`membertunnel_e2e_test.go:31`).
 5. **Execution startup work runs only in the Home's `Serve`.**
@@ -199,7 +199,8 @@ relay; §7). It deletes the most code. Against: it changes
 [contract-member-rpc](../architecture/components.md#contract-member-rpc) and
 [contract-member-project-relay](../architecture/components.md#contract-member-project-relay)
 at once. The lost `SubmitRun` retry is replaced only by the idempotency
-key, so a client that sees a 503 retries with the same key. G7 (unbounded
+key, so a client that gets the Home's 503 for an unreachable Member retries
+with the same key. G7 (unbounded
 frame queues) now covers all remote project traffic.
 
 The alternative keeps the typed run RPC and the buffered relay and only
@@ -252,7 +253,7 @@ writes no directory row. That is by design: it is not a Home path.
 | Plane | Tables |
 |---|---|
 | Control | `project_directory` (new: `id`, `name`, `description`, `owner_member_id`, `created_at`, `updated_at`), `project_members` (FK → `project_directory`), `users`, `auth_sessions`, `login_history`, `federation_members`, `federation_audit_events` |
-| Execution | `projects` (narrowed to `id`, `created_at`; the parent of every project-owned row and the input of the project token), `runs`, `steps`, `run_submissions`, `run_metrics`, `logs`, `schedules`, `pipeline_templates`, `notebook_*`, `kernel_sessions`, `services`, `service_history`, `viewers`, `uploads`, `credentials`, `credential_values`, `alert_rules`, `mlflow_*`, `integration_outbox_events`, `project_mutations` |
+| Execution | `projects` (narrowed to `id`, `created_at`; the parent of every project-owned row and the input of the project token), `runs`, `steps`, `run_metrics`, `logs`, `schedules`, `pipeline_templates`, `notebook_*`, `kernel_sessions`, `services`, `service_history`, `viewers`, `uploads`, `credentials`, `credential_values`, `alert_rules`, `mlflow_*`, `integration_outbox_events`, `project_mutations` |
 
 - **No shared row, no cross-plane FK.** The directory entry and the Member's
   `projects` row are different tables with one writer each. On the Home,
@@ -382,7 +383,7 @@ that happen to share a process, not one database with a convention.
   endpoint code (`verifyCall`, `VerifyDelegation`). The Member injects
   `project.Context{Role: signed role}` and the actor identity, as
   `ServeProjectHTTP` does today. Route roles are enforced on the Member
-  router (`project.RequireRole`), which with decision 1 now includes runs.
+  router (`project.NewRoleRoutes`), which with decision 1 now includes runs.
 - The `AuthContext` comment ("the in-process Local Member does not need a
   network-bound signature", `memberclient/client.go`) is removed.
 - System-scoped calls (§7) carry an empty `ProjectID` and role admin. The
@@ -861,11 +862,13 @@ topology. Each slice is its own PR and lands with its checks.
     `membertunnel.Transport` is that plus `projectclient.StreamClient`, and
     `Endpoint` / `NewClient` / `NewInProcess` take a `StreamClient`.
   - Idempotency is `projectclient.RecordMutations`, middleware on the
-    Member project router's JSON API group (replay, 409 on a changed
+    Member project router's JSON API role groups, after the role check
+    (`project.NewRoleRoutes`), detached from the caller's connection (replay, 409 on a changed
     request, 409 while in progress; the response echoes the key). Uploads,
-    `/events` and the browser proxies are registered outside that group.
-    The run lifecycle keeps its own `run_submissions` dedup, so a reclaimed
-    mutation record that re-runs `POST /runs` still creates one run.
+    MCP, `/events` and the browser proxies are registered outside those groups.
+    The record is the only idempotency record: it holds an operation id,
+    kept when a stale claim is reclaimed, and `POST /runs` uses it as the run
+    id, so a reclaimed request that runs again still creates one run.
   - Checks: `TestProjectAPIRelaysToTheOwnerOverBothTransports` (replay,
     conflict, artifact download), `TestHomeRelayFailsClosedForANewMemberRoute`
     (also `Range` and 206 through both transports),

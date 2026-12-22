@@ -390,7 +390,7 @@ func TestAgentTokenOwnership(t *testing.T) {
 
 // initialize negotiates the protocol version through the Home: both
 // supported versions are answered as asked, an unsupported one with the
-// newest; later requests must name a supported version.
+// newest; later requests must name the negotiated version.
 func TestMCPProtocolNegotiationThroughHome(t *testing.T) {
 	h := newAgentHome(t)
 	_, session := agentUser(t, h.provider, "alice", false, map[string]security.ProjectRole{"p1": security.ProjectRoleViewer})
@@ -407,9 +407,14 @@ func TestMCPProtocolNegotiationThroughHome(t *testing.T) {
 		if rec := s.call("tools/list", `{}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "piper_execute_cell") {
 			t.Fatalf("tools/list at %s: %d %s", s.version, rec.Code, rec.Body.String())
 		}
-		s.version = "2024-11-05"
-		if rec := s.call("tools/list", `{}`); rec.Code != http.StatusBadRequest {
-			t.Fatalf("tools/list with an unsupported header: %d, want 400", rec.Code)
+		for _, other := range []string{piperMCP.ProtocolVersion20250618, piperMCP.ProtocolVersion20251125, "2024-11-05"} {
+			if other == want {
+				continue
+			}
+			s.version = other
+			if rec := s.call("tools/list", `{}`); rec.Code != http.StatusBadRequest {
+				t.Fatalf("tools/list with header %s on a %s session: %d, want 400", other, want, rec.Code)
+			}
 		}
 	}
 }

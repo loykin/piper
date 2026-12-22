@@ -21,7 +21,6 @@ type Session struct {
 	ExpiresAt        time.Time  `db:"expires_at"`
 	RevokedAt        *time.Time `db:"revoked_at"`
 	CreatedAt        time.Time  `db:"created_at"`
-	LastUsedAt       time.Time  `db:"last_used_at"`
 }
 
 // LoginAttempt is an immutable authentication audit record.

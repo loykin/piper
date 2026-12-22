@@ -62,7 +62,16 @@ var (
 	_ security.UserMembershipDirectory = (*Provider)(nil)
 )
 
-// LoginProvider implements the built-in login and session protocol.
+// RefusedError is a sign-in or refresh the provider refuses because of what
+// the caller presented: wrong credentials, a disabled account, a refresh
+// token that is unknown, revoked or expired. Its text is safe to show.
+type RefusedError struct{ Reason string }
+
+func (e *RefusedError) Error() string { return e.Reason }
+
+// LoginProvider implements the built-in login and session protocol. Login
+// and Refresh refuse the caller with a *RefusedError; any other error is an
+// internal failure.
 type LoginProvider interface {
 	Login(ctx context.Context, username, password string) (*LoginResult, error)
 	Refresh(ctx context.Context, refreshToken string) (*LoginResult, error)
@@ -195,18 +204,21 @@ func (p *Provider) Login(ctx context.Context, username, password string) (*Login
 		_ = p.sessions.RecordLoginAttempt(ctx, attempt)
 	}
 	u, err := p.users.GetByUsername(ctx, username)
-	if err != nil || u == nil {
+	if err != nil {
+		return nil, fmt.Errorf("look up user: %w", err)
+	}
+	if u == nil {
 		record(false, "invalid_credentials")
-		return nil, errors.New("invalid credentials")
+		return nil, &RefusedError{"invalid credentials"}
 	}
 	attempt.UserID = u.ID
 	if u.Disabled {
 		record(false, "account_disabled")
-		return nil, errors.New("account disabled")
+		return nil, &RefusedError{"account disabled"}
 	}
 	if !verifyPassword(password, u.PasswordHash) {
 		record(false, "invalid_credentials")
-		return nil, errors.New("invalid credentials")
+		return nil, &RefusedError{"invalid credentials"}
 	}
 	result, err := p.createSession(ctx, u)
 	if err != nil {
@@ -221,14 +233,17 @@ func (p *Provider) Login(ctx context.Context, username, password string) (*Login
 func (p *Provider) Refresh(ctx context.Context, refreshToken string) (*LoginResult, error) {
 	hash := hashToken(refreshToken)
 	s, err := p.sessions.GetByTokenHash(ctx, hash)
-	if err != nil || s == nil {
-		return nil, errors.New("invalid refresh token")
+	if err != nil {
+		return nil, fmt.Errorf("look up session: %w", err)
+	}
+	if s == nil {
+		return nil, &RefusedError{"invalid refresh token"}
 	}
 	if s.RevokedAt != nil {
-		return nil, errors.New("session revoked")
+		return nil, &RefusedError{"session revoked"}
 	}
 	if time.Now().After(s.ExpiresAt) {
-		return nil, errors.New("session expired")
+		return nil, &RefusedError{"session expired"}
 	}
 
 	// Revoke old session before issuing a new one (rotation).
@@ -238,8 +253,11 @@ func (p *Provider) Refresh(ctx context.Context, refreshToken string) (*LoginResu
 	}
 
 	u, err := p.users.GetByID(ctx, s.UserID)
-	if err != nil || u == nil || u.Disabled {
-		return nil, errors.New("user not found or disabled")
+	if err != nil {
+		return nil, fmt.Errorf("look up user: %w", err)
+	}
+	if u == nil || u.Disabled {
+		return nil, &RefusedError{"user not found or disabled"}
 	}
 	return p.createSession(ctx, u)
 }
@@ -248,7 +266,10 @@ func (p *Provider) Refresh(ctx context.Context, refreshToken string) (*LoginResu
 func (p *Provider) Logout(ctx context.Context, refreshToken string) error {
 	hash := hashToken(refreshToken)
 	s, err := p.sessions.GetByTokenHash(ctx, hash)
-	if err != nil || s == nil {
+	if err != nil {
+		return fmt.Errorf("look up session: %w", err)
+	}
+	if s == nil {
 		return nil
 	}
 	return p.sessions.Revoke(ctx, s.ID, time.Now().UTC())
@@ -265,16 +286,16 @@ const MinPasswordLength = 8
 func (p *Provider) CreateUser(ctx context.Context, input security.CreateUserInput) (*security.User, error) {
 	username := strings.ToLower(strings.TrimSpace(input.Username))
 	if username == "" {
-		return nil, errors.New("username is required")
+		return nil, fmt.Errorf("%w: username is required", security.ErrUserInvalid)
 	}
 	if len(username) > 128 {
-		return nil, errors.New("username must be at most 128 characters")
+		return nil, fmt.Errorf("%w: username must be at most 128 characters", security.ErrUserInvalid)
 	}
 	if strings.ContainsAny(username, " \t\r\n") {
-		return nil, errors.New("username must not contain whitespace")
+		return nil, fmt.Errorf("%w: username must not contain whitespace", security.ErrUserInvalid)
 	}
 	if len(input.Password) < MinPasswordLength {
-		return nil, fmt.Errorf("password must be at least %d characters", MinPasswordLength)
+		return nil, fmt.Errorf("%w: password must be at least %d characters", security.ErrUserInvalid, MinPasswordLength)
 	}
 	hash, err := hashPassword(input.Password)
 	if err != nil {
@@ -289,7 +310,9 @@ func (p *Provider) CreateUser(ctx context.Context, input security.CreateUserInpu
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
-	if err := p.users.Create(ctx, u); err != nil {
+	if err := p.users.Create(ctx, u); errors.Is(err, security.ErrUsernameTaken) {
+		return nil, fmt.Errorf("%w: %q", security.ErrUsernameTaken, username)
+	} else if err != nil {
 		return nil, fmt.Errorf("create user: %w", err)
 	}
 	return userView(u), nil
@@ -372,6 +395,9 @@ func (p *Provider) AccessTTL() time.Duration {
 
 // ── helpers ───────────────────────────────────────────────────────────────
 
+// createSession issues a new session for a login or a refresh. It is the one
+// place sessions are added, so it also deletes the expired ones: a refresh
+// token whose session expired is refused whether or not the row is there.
 func (p *Provider) createSession(ctx context.Context, u *User) (*LoginResult, error) {
 	accessToken, err := issueAccessToken(u, p.cfg.SigningKey, p.cfg.Issuer, p.cfg.AccessTTL)
 	if err != nil {
@@ -381,6 +407,9 @@ func (p *Provider) createSession(ctx context.Context, u *User) (*LoginResult, er
 	if err != nil {
 		return nil, fmt.Errorf("generate refresh token: %w", err)
 	}
+	if err := p.sessions.DeleteExpired(ctx); err != nil {
+		return nil, fmt.Errorf("delete expired sessions: %w", err)
+	}
 	now := time.Now().UTC()
 	s := &Session{
 		ID:               uuid.NewString(),
@@ -388,7 +417,6 @@ func (p *Provider) createSession(ctx context.Context, u *User) (*LoginResult, er
 		RefreshTokenHash: hashToken(refreshToken),
 		ExpiresAt:        now.Add(p.cfg.RefreshTTL),
 		CreatedAt:        now,
-		LastUsedAt:       now,
 	}
 	if err := p.sessions.Create(ctx, s); err != nil {
 		return nil, fmt.Errorf("create session: %w", err)

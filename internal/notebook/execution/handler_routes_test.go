@@ -24,12 +24,12 @@ func TestExecutionRoutesAreAddressedByID(t *testing.T) {
 	}
 
 	router := gin.New()
-	NewHandler(h.svc).RegisterRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
+	NewHandler(h.svc).RegisterRoutes(project.NewRoleRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
 		ctx := project.WithContext(c.Request.Context(), project.Context{ID: testProject, Role: security.ProjectRoleAdmin})
 		ctx = security.WithIdentity(ctx, &security.Identity{ID: adminActor.ID})
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
-	}))
+	})))
 	do := func(method, path string) int {
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, httptest.NewRequest(method, "/projects/"+testProject+path, nil))

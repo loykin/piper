@@ -178,37 +178,6 @@ func TestStatsBackendMissingCredentialDegradesInsteadOfBlockingStartup(t *testin
 	}
 }
 
-// TestRunSubmitIsDurablyIdempotent: the run lifecycle dedupes a run
-// submission by its idempotency key (run_submissions), so a reclaimed
-// mutation record re-running POST /runs still creates one run; a changed
-// request under the same key is refused.
-func TestRunSubmitIsDurablyIdempotent(t *testing.T) {
-	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
-	scheduledAt := time.Now().UTC().Add(time.Hour)
-	yaml := "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: idempotent\nspec:\n  steps:\n  - name: proof\n    run:\n      command: [\"echo\", \"ok\"]\n"
-	req := runlifecycle.RunRequest{YAML: yaml, Vars: BuiltinVars{ScheduledAt: &scheduledAt}}
-	ctx := project.WithContext(context.Background(), project.Context{ID: project.DefaultID})
-	first, err := p.runs.SubmitRun(ctx, project.DefaultID, "request-a", req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := p.runs.SubmitRun(ctx, project.DefaultID, "request-a", req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first != second {
-		t.Fatalf("duplicate submission run IDs = %q, %q", first, second)
-	}
-	runs, err := p.repos.Run.List(context.Background(), project.DefaultID, run.RunFilter{})
-	if err != nil || len(runs) != 1 {
-		t.Fatalf("runs = %#v, %v", runs, err)
-	}
-	req.YAML = strings.Replace(req.YAML, "idempotent", "different", 1)
-	if _, err := p.runs.SubmitRun(ctx, project.DefaultID, "request-a", req); err == nil || !strings.Contains(err.Error(), "different Run request") {
-		t.Fatalf("key reuse error = %v", err)
-	}
-}
-
 func TestNewRequiresCredentialEncryptionKeyUnlessDevOptIn(t *testing.T) {
 	_, err := New(Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
 	if err == nil {

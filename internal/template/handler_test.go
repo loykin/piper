@@ -184,11 +184,11 @@ func TestDeployComputesCronNextRunAt(t *testing.T) {
 	})
 
 	router := gin.New()
-	handler.RegisterRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
+	handler.RegisterRoutes(project.NewRoleRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
 		ctx := project.WithContext(c.Request.Context(), project.Context{ID: "proj-1", Role: security.ProjectRoleAdmin})
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
-	}))
+	})))
 
 	body := strings.NewReader(`{"cron":"0 2 * * *","enabled":true}`)
 	req := httptest.NewRequest(http.MethodPost, "/projects/proj-1/pipeline-templates/tpl-1/deploy", body)
@@ -225,11 +225,11 @@ func TestDeleteRefusesVersionReferencedBySchedule(t *testing.T) {
 		Parse:     pipeline.Parse, ValidatePipeline: acceptPipeline,
 	})
 	router := gin.New()
-	handler.RegisterRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
+	handler.RegisterRoutes(project.NewRoleRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
 		ctx := project.WithContext(c.Request.Context(), project.Context{ID: "proj-1", Role: security.ProjectRoleAdmin})
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
-	}))
+	})))
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/projects/proj-1/pipeline-templates/tpl-1", nil))
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "via-deploy") {
@@ -264,11 +264,11 @@ func TestSubmitRejectsAnotherProjectsVolume(t *testing.T) {
 		Parse:     pipeline.Parse, ValidatePipeline: acceptPipeline,
 	})
 	router := gin.New()
-	handler.RegisterRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
+	handler.RegisterRoutes(project.NewRoleRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
 		ctx := project.WithContext(c.Request.Context(), project.Context{ID: "proj-a", Role: security.ProjectRoleAdmin})
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
-	}))
+	})))
 
 	yaml := "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: steal\nspec:\n  steps:\n    - name: s\n      run:\n        source: local\n        path: secret.py\n        command: [python3, secret.py]\n"
 	body, _ := json.Marshal(map[string]string{"yaml": yaml, "volume_id": "vol-b"})
@@ -292,11 +292,11 @@ func TestRunRejectsStoredYAMLThatNoLongerParses(t *testing.T) {
 		Parse:     pipeline.Parse, ValidatePipeline: acceptPipeline,
 	})
 	router := gin.New()
-	handler.RegisterRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
+	handler.RegisterRoutes(project.NewRoleRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
 		ctx := project.WithContext(c.Request.Context(), project.Context{ID: "proj-1", Role: security.ProjectRoleAdmin})
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
-	}))
+	})))
 	for _, path := range []string{"run", "deploy"} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodPost, "/projects/proj-1/pipeline-templates/tpl-1/"+path, strings.NewReader(`{"cron":"0 2 * * *"}`))
@@ -329,11 +329,11 @@ func TestSubmitRejectsPipelineTheRuntimeRejects(t *testing.T) {
 		return errors.New(`step "task-1": driver.docker.image is required`)
 	}})
 	router := gin.New()
-	handler.RegisterRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
+	handler.RegisterRoutes(project.NewRoleRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
 		ctx := project.WithContext(c.Request.Context(), project.Context{ID: "proj-1", Role: security.ProjectRoleAdmin})
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
-	}))
+	})))
 	submitted := "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: train\nspec:\n  steps:\n    - name: task-1\n      run:\n        command: [echo, hi]\n"
 	body, _ := json.Marshal(map[string]string{"yaml": submitted})
 	req := httptest.NewRequest(http.MethodPost, "/projects/proj-1/pipeline-templates", bytes.NewReader(body))
@@ -356,11 +356,11 @@ func TestSubmitStoresSubmittedYAMLWithVersion(t *testing.T) {
 	repo := &capturingTemplateRepo{stubTemplateRepo: stubTemplateRepo{templates: map[string]*Template{}}}
 	handler := NewHandler(HandlerDeps{Templates: repo, Parse: pipeline.Parse, ValidatePipeline: acceptPipeline})
 	router := gin.New()
-	handler.RegisterRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
+	handler.RegisterRoutes(project.NewRoleRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
 		ctx := project.WithContext(c.Request.Context(), project.Context{ID: "proj-1", Role: security.ProjectRoleAdmin})
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
-	}))
+	})))
 
 	submitted := `apiVersion: piper/v1
 kind: Pipeline
@@ -420,11 +420,11 @@ func TestRunAndSweepStartFromTheVersion(t *testing.T) {
 		},
 	})
 	router := gin.New()
-	handler.RegisterRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
+	handler.RegisterRoutes(project.NewRoleRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
 		ctx := project.WithContext(c.Request.Context(), project.Context{ID: "proj-1", Role: security.ProjectRoleMember})
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
-	}))
+	})))
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/projects/proj-1/pipeline-templates/tpl-1/run", strings.NewReader(`{}`)))
@@ -476,11 +476,11 @@ func TestSubmitFailureLeavesNoRow(t *testing.T) {
 		Parse:     pipeline.Parse, ValidatePipeline: acceptPipeline,
 	})
 	router := gin.New()
-	handler.RegisterRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
+	handler.RegisterRoutes(project.NewRoleRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
 		ctx := project.WithContext(c.Request.Context(), project.Context{ID: "proj-a", Role: security.ProjectRoleAdmin})
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
-	}))
+	})))
 	submit := func(yaml string) *httptest.ResponseRecorder {
 		body, _ := json.Marshal(map[string]string{"yaml": yaml, "volume_id": "vol-a"})
 		req := httptest.NewRequest(http.MethodPost, "/projects/proj-a/pipeline-templates", bytes.NewReader(body))

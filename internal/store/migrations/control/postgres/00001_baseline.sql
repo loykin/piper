@@ -40,8 +40,7 @@ CREATE TABLE auth_sessions (
     refresh_token_hash TEXT UNIQUE NOT NULL,
     expires_at         TIMESTAMPTZ NOT NULL,
     revoked_at         TIMESTAMPTZ,
-    created_at         TIMESTAMPTZ NOT NULL,
-    last_used_at       TIMESTAMPTZ NOT NULL
+    created_at         TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX idx_auth_sessions_user ON auth_sessions(user_id);
 

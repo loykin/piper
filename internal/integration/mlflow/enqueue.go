@@ -30,7 +30,7 @@ func resolveExportIntegration(ctx context.Context, repo Repository, projectID st
 // enabled default integration with ExportPipelines=true. This is called
 // from both of internal/runlifecycle's StartRun call sites (the immediate-
 // dispatch path and the future-scheduled-run path in
-// StartRunFromAPIWithID) — mirroring where run.Run.StorageBackend is
+// startRunFromAPI) — mirroring where run.Run.StorageBackend is
 // stamped, per this task's brief — since design doc section 7.1's payload
 // explicitly carries a "start/scheduled time" field, meaning a
 // future-scheduled run's creation is exported too, not only an immediately

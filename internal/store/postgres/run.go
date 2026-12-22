@@ -10,6 +10,7 @@ import (
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
 	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/store"
 )
 
 type runRepo struct{ sqlxadapter.Source }
@@ -26,6 +27,9 @@ func (r *runRepo) Create(ctx context.Context, row *run.Run) error {
 			`INSERT INTO runs (project_id, id, schedule_id, experiment, pipeline_name, status, started_at, scheduled_at, pipeline_yaml, params_json, created_by, template_version_id)
 			 VALUES (:project_id, :id, :schedule_id, :experiment, :pipeline_name, :status, :started_at, :scheduled_at, :pipeline_yaml, :params_json, :created_by, :template_version_id)`,
 			row)
+		if store.IsUniqueViolation(err) {
+			return run.ErrIDTaken
+		}
 		return err
 	})
 }

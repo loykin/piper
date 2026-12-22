@@ -315,7 +315,8 @@ func (p *App) checkMCPEdge() gin.HandlerFunc {
 // that call: the caller's id and resolved role. Bodies, Range requests,
 // downloads and event streams pass through unbuffered. A mutation (any
 // method but GET and HEAD) without an Idempotency-Key gets one, which the
-// owner's router records (projectclient.RecordMutations). It is the last
+// owner's router records on its JSON API routes
+// (projectclient.RecordMutations). It is the last
 // step of every project request the Home does not serve itself.
 func (p *App) relayToOwner(owners func(memberID string) (membertunnel.Transport, error), refFor func(projectID, memberID string) project.ProjectRef) gin.HandlerFunc {
 	return func(c *gin.Context) {

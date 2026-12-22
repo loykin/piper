@@ -45,20 +45,11 @@ CREATE TABLE steps (
 );
 CREATE INDEX idx_steps_run ON steps(project_id, run_id);
 
-CREATE TABLE run_submissions (
-    project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    idempotency_key TEXT NOT NULL,
-    request_hash    TEXT NOT NULL,
-    run_id          TEXT NOT NULL,
-    created_at      TIMESTAMP NOT NULL,
-    PRIMARY KEY (project_id, idempotency_key)
-);
-CREATE INDEX idx_run_submissions_run ON run_submissions(project_id, run_id);
-
 CREATE TABLE project_mutations (
     project_id       TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     idempotency_key  TEXT NOT NULL,
     request_hash     TEXT NOT NULL,
+    operation_id     TEXT NOT NULL,
     response_status  INTEGER NOT NULL DEFAULT 0,
     response_headers BLOB,
     response_body    BLOB,
@@ -66,6 +57,7 @@ CREATE TABLE project_mutations (
     created_at       TIMESTAMP NOT NULL,
     PRIMARY KEY (project_id, idempotency_key)
 );
+CREATE INDEX idx_project_mutations_created ON project_mutations(created_at);
 
 CREATE TABLE logs (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,

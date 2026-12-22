@@ -1,10 +1,9 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"io"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -100,13 +99,16 @@ func (h *Handler) session(c *gin.Context, projectID string) (*piperMCP.Session, 
 	return sess, true
 }
 
-// deleteSession ends the caller's session: 204, or 404 for a missing,
-// expired or foreign session id.
+// deleteSession ends the caller's session: 204, 404 for a missing, expired
+// or foreign session id, or 400 for another protocol version.
 func (h *Handler) deleteSession(c *gin.Context) {
 	pctx, _ := project.FromContext(c.Request.Context())
 	sess, ok := h.session(c, pctx.ID)
 	if !ok {
 		httpx.Error(c, http.StatusNotFound, "unknown or expired MCP session")
+		return
+	}
+	if !requireSessionVersion(c, sess) {
 		return
 	}
 	h.sessions.Delete(sess.ID)
@@ -129,117 +131,104 @@ func identityIDFrom(c *gin.Context) string {
 	return ""
 }
 
-// peekedInitialize is a tolerant, partial decode of a single JSON-RPC
-// request object used only to answer two questions before the real
-// internal/mcp.Server dispatch runs: is this the "initialize" call (which gets
-// the MCP-Protocol-Version-header exemption and mints a new session), and
-// if so, what MCP client id should the new session bind to (design doc
-// §8.1: session bound to "MCP client ID (the clientInfo of the initialize request)").
-type peekedInitialize struct {
-	Method string `json:"method"`
-	Params struct {
-		ClientInfo struct {
-			Name string `json:"name"`
-		} `json:"clientInfo"`
-	} `json:"params"`
-}
-
-// peekInitialize reports whether body is a single (non-batch) JSON-RPC
-// request and, if so, decodes it loosely. A batch request (starts with
-// '[') is never treated as an initialize call — real MCP clients always
-// send "initialize" alone, and design doc §8.1's session bootstrap only
-// needs to special-case that one well-known shape.
-func peekInitialize(body []byte) (peekedInitialize, bool) {
-	trimmed := bytes.TrimSpace(body)
-	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return peekedInitialize{}, false
-	}
-	var p peekedInitialize
-	if err := json.Unmarshal(trimmed, &p); err != nil {
-		return peekedInitialize{}, false
-	}
-	return p, true
-}
-
-// serveMCP implements the Streamable HTTP POST endpoint:
-// MCP-Protocol-Version negotiation, session issuance/validation, then
-// JSON-RPC dispatch. The Origin/Host (DNS-rebinding) check is made by the
-// Home at its edge, against the request the client sent, before the
-// request is relayed here (docs/design/control-execution-split.md §7).
+// serveMCP implements the Streamable HTTP POST endpoint: one JSON-RPC
+// message per request, session issuance/validation, then dispatch. The
+// Origin/Host (DNS-rebinding) check is made by the Home at its edge, against
+// the request the client sent, before the request is relayed here
+// (docs/design/control-execution-split.md §7).
 func (h *Handler) serveMCP(c *gin.Context) {
 	// The viewer floor is the route's, enforced where the request enters
 	// (TestProjectRoutesEnforceDeclaredRole); tools that run code check
 	// member themselves.
 	pctx, _ := project.FromContext(c.Request.Context())
 
-	body, err := io.ReadAll(c.Request.Body)
-	if err != nil {
-		httpx.Error(c, http.StatusBadRequest, "read request body failed")
+	body, ok := httpx.ReadBody(c)
+	if !ok {
+		return
+	}
+	req, invalid := piperMCP.ParseMessage(body)
+	if invalid != nil {
+		c.JSON(http.StatusOK, invalid)
+		return
+	}
+	if req.Method == "initialize" {
+		h.initialize(c, pctx.ID, req)
 		return
 	}
 
-	peeked, isSingle := peekInitialize(body)
-	isInitialize := isSingle && peeked.Method == "initialize"
-
-	if err := piperMCP.ValidateProtocolVersionHeader(c.GetHeader(piperMCP.ProtocolVersionHeader), isInitialize); err != nil {
-		httpx.Error(c, http.StatusBadRequest, err.Error())
+	sessionID := c.GetHeader(piperMCP.SessionIDHeader)
+	if sessionID == "" {
+		httpx.Error(c, http.StatusBadRequest, "missing "+piperMCP.SessionIDHeader+" header")
 		return
 	}
-
-	var clientID string
-	if isInitialize {
-		clientID = strings.TrimSpace(peeked.Params.ClientInfo.Name)
-		if clientID == "" {
-			clientID = "mcp-unknown-client"
-		}
-	} else {
-		sessionID := c.GetHeader(piperMCP.SessionIDHeader)
-		if sessionID == "" {
-			httpx.Error(c, http.StatusBadRequest, "missing "+piperMCP.SessionIDHeader+" header")
-			return
-		}
-		sess, ok := h.session(c, pctx.ID)
-		if !ok {
-			// An invalid or expired session never falls back to a
-			// sessionless call: 404 tells the client to re-initialize.
-			httpx.Error(c, http.StatusNotFound, "unknown or expired MCP session")
-			return
-		}
-		h.sessions.Touch(sessionID)
-		clientID = sess.ClientID
+	sess, ok := h.session(c, pctx.ID)
+	if !ok {
+		// An invalid or expired session never falls back to a
+		// sessionless call: 404 tells the client to re-initialize.
+		httpx.Error(c, http.StatusNotFound, "unknown or expired MCP session")
+		return
 	}
+	if !requireSessionVersion(c, sess) {
+		return
+	}
+	h.sessions.Touch(sessionID)
+	respond(c, h.handle(c, pctx.ID, sess.ClientID, req))
+}
 
-	actor := actorFrom(c, clientID)
-	ctx := withRequestScope(c.Request.Context(), actor, pctx.ID)
-
-	server := h.buildServer(pctx.ID)
-	out, hasResponse := server.HandleMessage(ctx, body)
-
-	// Only an initialize that succeeded opens a session; one answered with
-	// a JSON-RPC error leaves nothing behind.
-	if isInitialize && hasResponse && initializeSucceeded(out) {
-		sess, err := h.sessions.Create(actor.ID, pctx.ID, clientID)
+// initialize answers an initialize request. Only one that succeeded opens a
+// session, bound to the MCP client id (clientInfo.name, design doc §8.1) and
+// the negotiated protocol version; one answered with a JSON-RPC error leaves
+// nothing behind.
+func (h *Handler) initialize(c *gin.Context, projectID string, req piperMCP.Request) {
+	// Params that do not decode are the server's to refuse.
+	var params piperMCP.InitializeParams
+	_ = json.Unmarshal(req.Params, &params)
+	clientID := strings.TrimSpace(params.ClientInfo.Name)
+	if clientID == "" {
+		clientID = "mcp-unknown-client"
+	}
+	resp := h.handle(c, projectID, clientID, req)
+	if resp != nil && resp.Error == nil {
+		var result piperMCP.InitializeResult
+		err := json.Unmarshal(resp.Result, &result)
+		if err != nil {
+			httpx.InternalError(c, err, "failed to create MCP session")
+			return
+		}
+		sess, err := h.sessions.Create(identityIDFrom(c), projectID, clientID, result.ProtocolVersion)
 		if err != nil {
 			httpx.InternalError(c, err, "failed to create MCP session")
 			return
 		}
 		c.Header(piperMCP.SessionIDHeader, sess.ID)
 	}
+	respond(c, resp)
+}
 
-	if !hasResponse {
-		// Pure notification (or all-notification batch): design doc /
-		// Streamable HTTP spec both call for 202 Accepted with no body.
+// handle dispatches one message as the caller, through clientID.
+func (h *Handler) handle(c *gin.Context, projectID, clientID string, req piperMCP.Request) *piperMCP.Response {
+	ctx := withRequestScope(c.Request.Context(), actorFrom(c, clientID), projectID)
+	return h.buildServer(projectID).Handle(ctx, req)
+}
+
+// respond writes resp, or 202 Accepted with no body for a notification.
+func respond(c *gin.Context, resp *piperMCP.Response) {
+	if resp == nil {
 		c.Status(http.StatusAccepted)
 		return
 	}
-	c.Data(http.StatusOK, "application/json", out)
+	c.JSON(http.StatusOK, resp)
 }
 
-// initializeSucceeded reports whether out, the response to a single
-// initialize request, carries a result rather than an error.
-func initializeSucceeded(out []byte) bool {
-	var resp piperMCP.Response
-	return json.Unmarshal(out, &resp) == nil && resp.Error == nil && len(resp.Result) > 0
+// requireSessionVersion checks that the request names the protocol version
+// its session negotiated, and answers 400 when it does not.
+func requireSessionVersion(c *gin.Context, sess *piperMCP.Session) bool {
+	got := c.GetHeader(piperMCP.ProtocolVersionHeader)
+	if got == sess.ProtocolVersion {
+		return true
+	}
+	httpx.Error(c, http.StatusBadRequest, fmt.Sprintf("%s must be %q, the version this session negotiated, got %q", piperMCP.ProtocolVersionHeader, sess.ProtocolVersion, got))
+	return false
 }
 
 func (h *Handler) buildServer(projectID string) *piperMCP.Server {

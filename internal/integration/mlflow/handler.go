@@ -94,22 +94,18 @@ func writeCredentialRefError(c *gin.Context, err error) {
 	httpx.InternalError(c, err, "failed to validate MLflow credential")
 }
 
-// RegisterRoutes mounts the Integrations CRUD/test endpoints and the
-// run-link read endpoint on rg (a project-scoped router group — see
-// member_project.go's registerMemberProjectRoutes for the composition
-// pattern every other project-scoped domain handler in this codebase
-// follows). Read endpoints require only viewer; write endpoints require
-// admin (design doc section 11.1's role column).
-func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
-	rg.GET("/mlflow-integrations", h.list)
-	rg.GET("/mlflow-integrations/:id", h.get)
-	rg.GET("/runs/:id/mlflow-links", h.runLinks)
+// RegisterRoutes mounts the MLflow integration CRUD routes and the
+// run-link read endpoint: reads for a viewer, writes for an admin (design
+// doc section 11.1's role column).
+func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
+	routes.Viewer.GET("/mlflow-integrations", h.list)
+	routes.Viewer.GET("/mlflow-integrations/:id", h.get)
+	routes.Viewer.GET("/runs/:id/mlflow-links", h.runLinks)
 
-	admin := rg.Group("", project.RequireRole(security.ProjectRoleAdmin))
-	admin.POST("/mlflow-integrations", h.create)
-	admin.PUT("/mlflow-integrations/:id", h.update)
-	admin.DELETE("/mlflow-integrations/:id", h.delete)
-	admin.POST("/mlflow-integrations/:id/test", h.test)
+	routes.Admin.POST("/mlflow-integrations", h.create)
+	routes.Admin.PUT("/mlflow-integrations/:id", h.update)
+	routes.Admin.DELETE("/mlflow-integrations/:id", h.delete)
+	routes.Admin.POST("/mlflow-integrations/:id/test", h.test)
 }
 
 // IntegrationRequest is the shared create/update request body — every

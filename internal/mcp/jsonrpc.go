@@ -75,41 +75,18 @@ func newResultResponse(id RequestID, result any) *Response {
 	return &Response{JSONRPC: JSONRPCVersion, ID: id, Result: raw}
 }
 
-// ParseMessage decodes raw into either a single Request or a batch of
-// Requests, matching JSON-RPC 2.0's optional batch form. ok is false when
-// raw is neither a JSON object nor a JSON array (a parse error).
-func ParseMessage(raw []byte) (batch []Request, ok bool) {
-	trimmed := trimLeadingSpace(raw)
-	if len(trimmed) == 0 {
-		return nil, false
+// ParseMessage decodes raw into one JSON-RPC request or notification. On
+// failure it returns the error response to send instead: Parse error for
+// invalid JSON, Invalid Request for JSON that is not one request object. An
+// array is the latter: neither protocol version Piper supports has JSON-RPC
+// batches (removed from MCP in 2025-06-18).
+func ParseMessage(raw []byte) (Request, *Response) {
+	if !json.Valid(raw) {
+		return Request{}, newErrorResponse(nil, CodeParseError, "invalid JSON")
 	}
-	switch trimmed[0] {
-	case '[':
-		var reqs []Request
-		if err := json.Unmarshal(raw, &reqs); err != nil {
-			return nil, false
-		}
-		return reqs, true
-	case '{':
-		var req Request
-		if err := json.Unmarshal(raw, &req); err != nil {
-			return nil, false
-		}
-		return []Request{req}, true
-	default:
-		return nil, false
+	var req Request
+	if err := json.Unmarshal(raw, &req); err != nil || req.Method == "" {
+		return Request{}, newErrorResponse(nil, CodeInvalidRequest, "the body must be a single JSON-RPC request object")
 	}
-}
-
-func trimLeadingSpace(b []byte) []byte {
-	i := 0
-	for i < len(b) {
-		switch b[i] {
-		case ' ', '\t', '\n', '\r':
-			i++
-			continue
-		}
-		break
-	}
-	return b[i:]
+	return req, nil
 }

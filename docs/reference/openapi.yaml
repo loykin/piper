@@ -14,6 +14,18 @@ info:
     (`TestProjectRoutesEnforceDeclaredRole`). The project browser routes this
     spec does not document as operations (the proxies and MCP) declare theirs
     in `x-piper-browser-routes`.
+
+    A non-GET operation under `/api/projects/{project_id}/` that the project's
+    owner serves accepts an `Idempotency-Key` header of at most 128 characters
+    (longer: `400`). For 24 hours the same caller's repeated identical request
+    gets the first response again; the same key with a different request, from
+    another caller, or while the first request is still running gets `409`.
+    The first response is kept whatever its status, `5xx` included, so a new
+    attempt takes a new key. The operation finishes even if the client
+    disconnects; retry with the same key to read its result. Not recorded: a
+    request refused for its role (`403`), the Home's own `503` when the
+    project's Member is unreachable or `502` when the relay to it broke
+    (retry those with the same key), uploads and MCP.
 servers:
   - url: http://localhost:8080
 security:
@@ -1257,6 +1269,9 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/User" }
+        "400":
+          description: The username or password is not acceptable.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
           description: Setup was already completed.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
@@ -1337,6 +1352,12 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/User" }
+        "400":
+          description: The username or password is not acceptable.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: Another account has the username.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/system/users/{id}:
     delete:
       description: System admin only.

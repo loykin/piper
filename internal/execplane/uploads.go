@@ -36,13 +36,12 @@ func errUploadNameTaken(name string) error {
 // streaming relay, so a remote project's uploads live on the Member that
 // owns the project; a remote Member mounts it on its tunnel router. No route
 // changes an existing upload.
-func (p *App) registerUploadRoutes(projectAPI *gin.RouterGroup) {
-	member := projectAPI.Group("", project.RequireRole(security.ProjectRoleMember))
-	projectAPI.GET("/uploads", p.listUploads)
-	projectAPI.GET("/uploads/:name", p.getUpload)
-	projectAPI.GET("/uploads/:name/files/*path", p.downloadUploadFile)
-	member.POST("/uploads", p.createUpload)
-	member.DELETE("/uploads/:name", p.deleteUpload)
+func (p *App) registerUploadRoutes(routes project.RoleRoutes) {
+	routes.Viewer.GET("/uploads", p.listUploads)
+	routes.Viewer.GET("/uploads/:name", p.getUpload)
+	routes.Viewer.GET("/uploads/:name/files/*path", p.downloadUploadFile)
+	routes.Member.POST("/uploads", p.createUpload)
+	routes.Member.DELETE("/uploads/:name", p.deleteUpload)
 }
 
 // lookupUpload answers 404 (or 500) and returns nil when the URL's upload

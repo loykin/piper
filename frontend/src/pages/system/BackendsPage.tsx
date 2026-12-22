@@ -60,8 +60,9 @@ export default function BackendsPage() {
         </FormField>
       </DataBodyTemplate.Group>
 
+      {/* Stands in for the Artifact Store and Statistics sections until they load. */}
       {readMemberId && !backends && (
-        <DataBodyTemplate.Group layout="stacked" title="Backends">
+        <DataBodyTemplate.Group layout="stacked" title="Artifact Store and Statistics">
           {backendsQuery.isError
             ? <QueryErrorNotice message="Failed to load backends" error={backendsQuery.error} onRetry={() => void backendsQuery.refetch()} />
             : <p className="text-sm text-muted-foreground">Loading…</p>}

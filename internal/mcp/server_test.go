@@ -45,17 +45,17 @@ type errTest string
 
 func (e errTest) Error() string { return string(e) }
 
-func mustHandle(t *testing.T, s *Server, req string) *Response {
+func mustHandle(t *testing.T, s *Server, raw string) *Response {
 	t.Helper()
-	out, has := s.HandleMessage(context.Background(), []byte(req))
-	if !has {
-		t.Fatalf("expected a response for: %s", req)
+	req, invalid := ParseMessage([]byte(raw))
+	if invalid != nil {
+		return invalid
 	}
-	var resp Response
-	if err := json.Unmarshal(out, &resp); err != nil {
-		t.Fatalf("invalid JSON response: %v (%s)", err, out)
+	resp := s.Handle(context.Background(), req)
+	if resp == nil {
+		t.Fatalf("expected a response for: %s", raw)
 	}
-	return &resp
+	return resp
 }
 
 func TestInitialize(t *testing.T) {
@@ -99,10 +99,27 @@ func TestInitializeNegotiatesVersion(t *testing.T) {
 	}
 }
 
+// protocolVersion is a required initialize parameter: without it there is
+// no version to negotiate.
+func TestInitializeRequiresProtocolVersion(t *testing.T) {
+	s := testServer()
+	for _, params := range []string{
+		`{"clientInfo":{"name":"tester"}}`,
+		`{"protocolVersion":null,"clientInfo":{"name":"tester"}}`,
+		`{"protocolVersion":"","clientInfo":{"name":"tester"}}`,
+		`null`,
+	} {
+		resp := mustHandle(t, s, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":`+params+`}`)
+		if resp.Error == nil || resp.Error.Code != CodeInvalidParams {
+			t.Errorf("initialize with params %s = %+v, want error %d", params, resp, CodeInvalidParams)
+		}
+	}
+}
+
 func TestNotificationsInitializedNoResponse(t *testing.T) {
 	s := testServer()
-	_, has := s.HandleMessage(context.Background(), []byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}`))
-	if has {
+	resp := s.Handle(context.Background(), Request{JSONRPC: JSONRPCVersion, Method: "notifications/initialized"})
+	if resp != nil {
 		t.Fatal("expected no response for a notification")
 	}
 }
@@ -220,43 +237,23 @@ func TestUnknownMethod(t *testing.T) {
 	}
 }
 
-func TestBatchRequest(t *testing.T) {
-	s := testServer()
-	out, has := s.HandleMessage(context.Background(), []byte(`[
-		{"jsonrpc":"2.0","id":1,"method":"ping"},
-		{"jsonrpc":"2.0","id":2,"method":"tools/list"}
-	]`))
-	if !has {
-		t.Fatal("expected a response")
-	}
-	var resps []Response
-	if err := json.Unmarshal(out, &resps); err != nil {
-		t.Fatalf("expected a batch array response: %v (%s)", err, out)
-	}
-	if len(resps) != 2 {
-		t.Fatalf("expected 2 responses, got %d", len(resps))
-	}
-}
-
-func TestBatchOfOnlyNotificationsHasNoResponse(t *testing.T) {
-	s := testServer()
-	_, has := s.HandleMessage(context.Background(), []byte(`[{"jsonrpc":"2.0","method":"notifications/initialized"}]`))
-	if has {
-		t.Fatal("expected no response for an all-notification batch")
-	}
-}
-
-func TestParseError(t *testing.T) {
-	s := testServer()
-	out, has := s.HandleMessage(context.Background(), []byte(`not json`))
-	if !has {
-		t.Fatal("expected a parse-error response")
-	}
-	var resp Response
-	if err := json.Unmarshal(out, &resp); err != nil {
-		t.Fatal(err)
-	}
-	if resp.Error == nil || resp.Error.Code != CodeParseError {
-		t.Fatalf("expected parse error, got %+v", resp.Error)
+// A body is one request object. A batch array is not one (MCP removed
+// JSON-RPC batching in 2025-06-18), whatever it holds.
+func TestParseMessageErrors(t *testing.T) {
+	for raw, want := range map[string]int{
+		`not json`: CodeParseError,
+		``:         CodeParseError,
+		`[{"jsonrpc":"2.0","id":1,"method":"ping"`:                                                  CodeParseError,
+		`[{"jsonrpc":"2.0","id":1,"method":"ping"},{"jsonrpc":"2.0","id":2,"method":"tools/list"}]`: CodeInvalidRequest,
+		`[{"jsonrpc":"2.0","id":1,"method":"ping"}]`:                                                CodeInvalidRequest,
+		`[{"jsonrpc":"2.0","method":"notifications/initialized"}]`:                                  CodeInvalidRequest,
+		`[]`:   CodeInvalidRequest,
+		`null`: CodeInvalidRequest,
+		`{}`:   CodeInvalidRequest,
+	} {
+		_, resp := ParseMessage([]byte(raw))
+		if resp == nil || resp.Error == nil || resp.Error.Code != want || len(resp.ID) != 0 {
+			t.Errorf("ParseMessage(%s) = %+v, want error %d with no id", raw, resp, want)
+		}
 	}
 }

@@ -1,6 +1,9 @@
 package security
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 // User is the application-facing representation of a user account.
 type User struct {
@@ -35,8 +38,18 @@ type UserLookup interface {
 	FindUser(ctx context.Context, username string) (*User, error)
 }
 
+var (
+	// ErrUserInvalid is a create request the server refuses as malformed
+	// (400).
+	ErrUserInvalid = errors.New("invalid user")
+	// ErrUsernameTaken is a username another account has (409).
+	ErrUsernameTaken = errors.New("username already in use")
+)
+
 // UserManager provides optional user lifecycle management.
-// SSO deployments commonly omit this capability.
+// SSO deployments commonly omit this capability. CreateUser refuses a
+// request with ErrUserInvalid or ErrUsernameTaken; any other error is an
+// internal failure.
 type UserManager interface {
 	CreateUser(ctx context.Context, input CreateUserInput) (*User, error)
 	DeleteUser(ctx context.Context, userID string) error

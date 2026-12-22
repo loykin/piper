@@ -24,7 +24,7 @@ func (p *App) newMemberSystemRouter() http.Handler {
 	r.Use(gin.Recovery(), httpx.LimitRequestBody(httpx.MaxRequestBodyBytes, nil))
 	system := r.Group("/system", project.SystemContext())
 	p.registerSystemRoutes(system)
-	credential.NewHandler(p.credentials).RegisterRoutes(system)
+	credential.NewHandler(p.credentials).RegisterRoutes(project.NewRoleRoutes(system))
 	return r
 }
 

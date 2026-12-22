@@ -8,7 +8,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/project"
-	"github.com/loykin/piper/internal/security"
 )
 
 type Handler struct {
@@ -19,16 +18,15 @@ func NewHandler(store *Store) *Handler {
 	return &Handler{store: store}
 }
 
-func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
-	rg.GET("/credentials", h.list)
-	rg.GET("/credentials/:name", h.get)
+func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
+	routes.Viewer.GET("/credentials", h.list)
+	routes.Viewer.GET("/credentials/:name", h.get)
 
-	member := rg.Group("", project.RequireRole(security.ProjectRoleMember))
-	member.POST("/credentials", h.create)
-	member.PATCH("/credentials/:name", h.patch)
-	member.POST("/credentials/:name/rotate", h.rotate)
-	member.POST("/credentials/:name/test", h.test)
-	member.DELETE("/credentials/:name", h.delete)
+	routes.Member.POST("/credentials", h.create)
+	routes.Member.PATCH("/credentials/:name", h.patch)
+	routes.Member.POST("/credentials/:name/rotate", h.rotate)
+	routes.Member.POST("/credentials/:name/test", h.test)
+	routes.Member.DELETE("/credentials/:name", h.delete)
 }
 
 func (h *Handler) list(c *gin.Context) {

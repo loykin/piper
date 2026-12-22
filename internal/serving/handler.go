@@ -9,7 +9,6 @@ import (
 	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/project"
-	"github.com/loykin/piper/internal/security"
 )
 
 // HandlerDeps holds all dependencies required by the serving handler.
@@ -39,15 +38,14 @@ func currentProjectID(c *gin.Context) string {
 
 // RegisterRoutes mounts the JSON API routes for serving.
 // The browser predict proxy is registered separately via RegisterProxyRoutes.
-func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
-	rg.GET("/services", h.listServices)
-	rg.GET("/services/history", h.listServiceHistory)
-	rg.GET("/services/:name", h.getService)
+func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
+	routes.Viewer.GET("/services", h.listServices)
+	routes.Viewer.GET("/services/history", h.listServiceHistory)
+	routes.Viewer.GET("/services/:name", h.getService)
 
-	member := rg.Group("", project.RequireRole(security.ProjectRoleMember))
-	member.POST("/services", h.createService)
-	member.DELETE("/services/:name", h.deleteService)
-	member.POST("/services/:name/restart", h.restartService)
+	routes.Member.POST("/services", h.createService)
+	routes.Member.DELETE("/services/:name", h.deleteService)
+	routes.Member.POST("/services/:name/restart", h.restartService)
 }
 
 // RegisterProxyRoutes mounts the browser predict proxy at the given router group.

@@ -14,13 +14,12 @@ type Handler struct{ service *Service }
 
 func NewHandler(service *Service) *Handler { return &Handler{service: service} }
 
-func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
-	rg.GET("/alert-rules", h.list)
-	rg.GET("/alert-rules/:id", h.get)
-	member := rg.Group("", project.RequireRole(security.ProjectRoleMember))
-	member.POST("/alert-rules", h.create)
-	member.PATCH("/alert-rules/:id", h.patch)
-	member.DELETE("/alert-rules/:id", h.delete)
+func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
+	routes.Viewer.GET("/alert-rules", h.list)
+	routes.Viewer.GET("/alert-rules/:id", h.get)
+	routes.Member.POST("/alert-rules", h.create)
+	routes.Member.PATCH("/alert-rules/:id", h.patch)
+	routes.Member.DELETE("/alert-rules/:id", h.delete)
 }
 
 func (h *Handler) list(c *gin.Context) {

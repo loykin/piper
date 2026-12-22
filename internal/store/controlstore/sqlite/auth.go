@@ -28,6 +28,9 @@ func (r *userRepo) Create(ctx context.Context, u *auth.User) error {
 			`INSERT INTO users (id, username, password_hash, system_admin, disabled, created_at, updated_at)
 			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 			u.ID, u.Username, u.PasswordHash, u.SystemAdmin, u.Disabled, u.CreatedAt, u.UpdatedAt)
+		if store.IsUniqueViolation(err) {
+			return security.ErrUsernameTaken
+		}
 		return err
 	})
 }
@@ -197,8 +200,8 @@ func NewSessionRepo(exec *dbstore.Executor[*sqlx.DB], source string) auth.Sessio
 func (r *sessionRepo) Create(ctx context.Context, s *auth.Session) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		_, err := db.ExecContext(ctx,
-			`INSERT INTO auth_sessions (id, user_id, refresh_token_hash, expires_at, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?)`,
-			s.ID, s.UserID, s.RefreshTokenHash, s.ExpiresAt, s.CreatedAt, s.LastUsedAt)
+			`INSERT INTO auth_sessions (id, user_id, refresh_token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)`,
+			s.ID, s.UserID, s.RefreshTokenHash, s.ExpiresAt, s.CreatedAt)
 		return err
 	})
 }
@@ -207,7 +210,7 @@ func (r *sessionRepo) GetByTokenHash(ctx context.Context, hash string) (*auth.Se
 	var s auth.Session
 	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		return db.GetContext(ctx, &s,
-			`SELECT id, user_id, refresh_token_hash, expires_at, revoked_at, created_at, last_used_at FROM auth_sessions WHERE refresh_token_hash=?`, hash)
+			`SELECT id, user_id, refresh_token_hash, expires_at, revoked_at, created_at FROM auth_sessions WHERE refresh_token_hash=?`, hash)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -230,14 +233,6 @@ func (r *sessionRepo) RevokeAll(ctx context.Context, userID string) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		_, err := db.ExecContext(ctx,
 			`UPDATE auth_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL`, now, userID)
-		return err
-	})
-}
-
-func (r *sessionRepo) TouchLastUsed(ctx context.Context, id string) error {
-	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		_, err := db.ExecContext(ctx,
-			`UPDATE auth_sessions SET last_used_at=? WHERE id=?`, time.Now().UTC(), id)
 		return err
 	})
 }

@@ -60,41 +60,39 @@ func actorFrom(c *gin.Context) Actor {
 // design doc §9.3's notebook_execution.mcp_policy override; see the design
 // doc §9.3 comment on Service.SetPolicy for why this isn't in the doc's own
 // §7 API table.
-func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
+func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
 	// Contents (§7.1) and execution history/status (§7.3) are readable at
 	// viewer. Kernel sessions (§7.2) are member-and-up for every verb,
 	// including GET/list — unlike executions, the design doc's RBAC table
 	// does not grant viewer any kernel-session visibility.
-	rg.GET("/notebooks/:name/contents", h.listContents)
-	rg.GET("/notebooks/:name/documents", h.getDocument)
+	routes.Viewer.GET("/notebooks/:name/contents", h.listContents)
+	routes.Viewer.GET("/notebooks/:name/documents", h.getDocument)
 	// Executions are created only by MCP tools (piper_execute_notebook /
 	// piper_execute_cell — the feature exists for AI agents), addressed by id
 	// alone, and listed project-wide, optionally filtered with ?notebook=.
 	// REST reviews and controls them: approve/deny/cancel below.
-	rg.GET("/notebook-executions", h.listProjectExecutions)
-	rg.GET("/notebook-executions/:id", h.getExecution)
-	rg.GET("/notebook-execution-policy", h.getPolicy)
+	routes.Viewer.GET("/notebook-executions", h.listProjectExecutions)
+	routes.Viewer.GET("/notebook-executions/:id", h.getExecution)
+	routes.Viewer.GET("/notebook-execution-policy", h.getPolicy)
 
-	member := rg.Group("", project.RequireRole(security.ProjectRoleMember))
-	member.PUT("/notebooks/:name/documents", h.putDocument)
-	member.GET("/notebooks/:name/kernel-sessions", h.listKernelSessions)
-	member.GET("/notebooks/:name/kernel-sessions/:id", h.getKernelSession)
-	member.POST("/notebooks/:name/kernel-sessions", h.createKernelSession)
-	member.POST("/notebooks/:name/kernel-sessions/:id/interrupt", h.interruptKernelSession)
-	member.POST("/notebooks/:name/kernel-sessions/:id/restart", h.restartKernelSession)
-	member.DELETE("/notebooks/:name/kernel-sessions/:id", h.closeKernelSession)
+	routes.Member.PUT("/notebooks/:name/documents", h.putDocument)
+	routes.Member.GET("/notebooks/:name/kernel-sessions", h.listKernelSessions)
+	routes.Member.GET("/notebooks/:name/kernel-sessions/:id", h.getKernelSession)
+	routes.Member.POST("/notebooks/:name/kernel-sessions", h.createKernelSession)
+	routes.Member.POST("/notebooks/:name/kernel-sessions/:id/interrupt", h.interruptKernelSession)
+	routes.Member.POST("/notebooks/:name/kernel-sessions/:id/restart", h.restartKernelSession)
+	routes.Member.DELETE("/notebooks/:name/kernel-sessions/:id", h.closeKernelSession)
 	// Cancel's minimum route role is member — design doc §9.1 grants
 	// "cancel your own execution" to member and reserves cancelling *another actor's*
 	// execution for admin; that ownership distinction is enforced inside
 	// Service.CancelExecution (checkOwnership), not by the route's role
 	// floor, the same split pattern kernel-session interrupt/restart/close
 	// already uses above.
-	member.POST("/notebook-executions/:id/cancel", h.cancelExecution)
+	routes.Member.POST("/notebook-executions/:id/cancel", h.cancelExecution)
 
-	admin := rg.Group("", project.RequireRole(security.ProjectRoleAdmin))
-	admin.POST("/notebook-executions/:id/approve", h.approveExecution)
-	admin.POST("/notebook-executions/:id/deny", h.denyExecution)
-	admin.PUT("/notebook-execution-policy", h.setPolicy)
+	routes.Admin.POST("/notebook-executions/:id/approve", h.approveExecution)
+	routes.Admin.POST("/notebook-executions/:id/deny", h.denyExecution)
+	routes.Admin.PUT("/notebook-execution-policy", h.setPolicy)
 }
 
 // --- error envelope --------------------------------------------------

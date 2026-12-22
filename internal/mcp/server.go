@@ -64,45 +64,10 @@ type Server struct {
 	ReadResource      ResourceReadFunc
 }
 
-// HandleMessage dispatches one raw JSON-RPC message (a single request
-// object or a batch array) and returns the raw JSON response to write back,
-// and whether a response should be written at all (false when the message
-// was purely notifications, per JSON-RPC 2.0 batch semantics — the
-// Streamable HTTP transport returns 202 Accepted with no body in that
-// case).
-func (s *Server) HandleMessage(ctx context.Context, raw []byte) ([]byte, bool) {
-	reqs, ok := ParseMessage(raw)
-	if !ok {
-		resp := newErrorResponse(nil, CodeParseError, "invalid JSON-RPC message")
-		out, _ := json.Marshal(resp)
-		return out, true
-	}
-	if len(reqs) == 0 {
-		resp := newErrorResponse(nil, CodeInvalidRequest, "empty batch")
-		out, _ := json.Marshal(resp)
-		return out, true
-	}
-
-	var responses []*Response
-	for _, req := range reqs {
-		if resp := s.handleOne(ctx, req); resp != nil {
-			responses = append(responses, resp)
-		}
-	}
-	if len(responses) == 0 {
-		return nil, false
-	}
-	// A single top-level (non-batch) request always gets a single top-level
-	// response object, not a one-element array.
-	if len(reqs) == 1 {
-		out, _ := json.Marshal(responses[0])
-		return out, true
-	}
-	out, _ := json.Marshal(responses)
-	return out, true
-}
-
-func (s *Server) handleOne(ctx context.Context, req Request) *Response {
+// Handle dispatches one JSON-RPC message (ParseMessage) and returns its
+// response, or nil for a notification, which the Streamable HTTP transport
+// answers with 202 Accepted and no body.
+func (s *Server) Handle(ctx context.Context, req Request) *Response {
 	if req.JSONRPC != "" && req.JSONRPC != JSONRPCVersion {
 		if req.IsNotification() {
 			return nil
@@ -153,12 +118,21 @@ func (s *Server) handleOne(ctx context.Context, req Request) *Response {
 	}
 }
 
+// handleInitialize negotiates the protocol version. protocolVersion is
+// required: without it (missing, null or empty) there is nothing to
+// negotiate.
 func (s *Server) handleInitialize(req Request) *Response {
+	if req.IsNotification() {
+		return nil
+	}
 	var params InitializeParams
 	if len(req.Params) > 0 {
 		if err := json.Unmarshal(req.Params, &params); err != nil {
 			return newErrorResponse(req.ID, CodeInvalidParams, "invalid initialize params")
 		}
+	}
+	if params.ProtocolVersion == "" {
+		return newErrorResponse(req.ID, CodeInvalidParams, "protocolVersion is required")
 	}
 	result := InitializeResult{
 		ProtocolVersion: NegotiateProtocolVersion(params.ProtocolVersion),
@@ -168,9 +142,6 @@ func (s *Server) handleInitialize(req Request) *Response {
 			Tools:     &ToolsCapability{ListChanged: false},
 			Resources: &ResourcesCapability{Subscribe: false, ListChanged: false},
 		},
-	}
-	if req.IsNotification() {
-		return nil
 	}
 	return newResultResponse(req.ID, result)
 }

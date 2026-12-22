@@ -89,14 +89,11 @@ func TestAgentTokenRepo_Postgres(t *testing.T) {
 		controlpostgres.NewAgentTokenRepo(exec, store.PrimarySource))
 }
 
-func TestSubmissionRepo_Postgres(t *testing.T) {
-	ctx := context.Background()
-	repos := openPostgresRepos(t)
-	const projectID = "submission-repo"
-	if err := repos.Project.Create(ctx, projectID); err != nil {
-		t.Fatal(err)
-	}
-	repotest.SubmissionRepoSuite(t, repos.Submission, projectID)
+func TestUserAndSessionRepos_Postgres(t *testing.T) {
+	control, _ := openPostgresPlanes(t)
+	exec := control.Executor()
+	repotest.UserRepoSuite(t, controlpostgres.NewUserRepo(exec, store.PrimarySource))
+	repotest.SessionRepoSuite(t, controlpostgres.NewUserRepo(exec, store.PrimarySource), controlpostgres.NewSessionRepo(exec, store.PrimarySource))
 }
 
 func TestProjectMutationRepo_Postgres(t *testing.T) {

@@ -46,19 +46,6 @@ func TestExecutionProjectRepo_SQLite(t *testing.T) {
 	repotest.ExecutionProjectRepoSuite(t, repos.Project)
 }
 
-func TestSubmissionRepo_SQLite(t *testing.T) {
-	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	t.Cleanup(func() { _ = repos.Close() })
-	const projectID = "submission-repo"
-	if err := repos.Project.Create(context.Background(), projectID); err != nil {
-		t.Fatal(err)
-	}
-	repotest.SubmissionRepoSuite(t, repos.Submission, projectID)
-}
-
 func TestProjectMutationRepo_SQLite(t *testing.T) {
 	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {

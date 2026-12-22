@@ -19,11 +19,11 @@ func TestOpenViewerStatusDistinguishesCreateFromReuse(t *testing.T) {
 	mgr.RegisterDriver(&fakeDriver{typ: "fake"})
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
-		ctx := project.WithContext(c.Request.Context(), project.Context{ID: "project-a"})
+		ctx := project.WithContext(c.Request.Context(), project.Context{ID: "project-a", Role: security.ProjectRoleViewer})
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
 	})
-	NewHandler(mgr, repo).RegisterRoutes(router.Group(""))
+	NewHandler(mgr, repo).RegisterRoutes(project.NewRoleRoutes(router.Group("")))
 
 	request := func() *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "/runs/run-1/artifacts/train/model/view", strings.NewReader(`{"type":"fake"}`))
@@ -63,7 +63,7 @@ func TestViewerRoutesAreScopedToTheURLProject(t *testing.T) {
 		c.Next()
 	})
 	h := NewHandler(mgr, repo)
-	h.RegisterRoutes(router.Group(""))
+	h.RegisterRoutes(project.NewRoleRoutes(router.Group("")))
 	h.RegisterProxyRoutes(router.Group(""))
 
 	for _, tc := range []struct{ method, path, body string }{

@@ -7,7 +7,10 @@ import (
 
 // UserRepository is the persistence interface for User records.
 type UserRepository interface {
+	// Create returns security.ErrUsernameTaken when another account has the
+	// username.
 	Create(ctx context.Context, u *User) error
+	// GetByID and GetByUsername return (nil, nil) when there is no such user.
 	GetByID(ctx context.Context, id string) (*User, error)
 	GetByUsername(ctx context.Context, username string) (*User, error)
 	// List returns accounts ordered by created_at. limit 0 means no limit
@@ -22,10 +25,11 @@ type UserRepository interface {
 // SessionRepository manages auth sessions.
 type SessionRepository interface {
 	Create(ctx context.Context, s *Session) error
+	// GetByTokenHash returns (nil, nil) when no session has hash.
 	GetByTokenHash(ctx context.Context, hash string) (*Session, error)
 	Revoke(ctx context.Context, id string, at time.Time) error
 	RevokeAll(ctx context.Context, userID string) error
-	TouchLastUsed(ctx context.Context, id string) error
+	// DeleteExpired deletes every session past its expiry, revoked or not.
 	DeleteExpired(ctx context.Context) error
 	RecordLoginAttempt(ctx context.Context, attempt *LoginAttempt) error
 }

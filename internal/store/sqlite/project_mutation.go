@@ -18,7 +18,10 @@ func NewProjectMutationRepo(exec *dbstore.Executor[*sqlx.DB], source string) pro
 func (r *projectMutationRepo) Claim(ctx context.Context, v *projectclient.Mutation) (out *projectclient.Mutation, claimed bool, err error) {
 	out = &projectclient.Mutation{}
 	err = r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		res, e := db.NamedExecContext(ctx, `INSERT INTO project_mutations (project_id,idempotency_key,request_hash,response_status,response_headers,response_body,completed,created_at) VALUES (:project_id,:idempotency_key,:request_hash,:response_status,:response_headers,:response_body,:completed,:created_at) ON CONFLICT(project_id,idempotency_key) DO NOTHING`, v)
+		if _, e := db.ExecContext(ctx, `DELETE FROM project_mutations WHERE created_at<?`, v.CreatedAt.Add(-projectclient.MutationRetention)); e != nil {
+			return e
+		}
+		res, e := db.NamedExecContext(ctx, `INSERT INTO project_mutations (project_id,idempotency_key,request_hash,operation_id,response_status,response_headers,response_body,completed,created_at) VALUES (:project_id,:idempotency_key,:request_hash,:operation_id,:response_status,:response_headers,:response_body,:completed,:created_at) ON CONFLICT(project_id,idempotency_key) DO NOTHING`, v)
 		if e != nil {
 			return e
 		}
@@ -31,19 +34,17 @@ func (r *projectMutationRepo) Claim(ctx context.Context, v *projectclient.Mutati
 			*out = *v
 			return nil
 		}
-		reclaimRes, e := db.ExecContext(ctx, `UPDATE project_mutations SET request_hash=?,response_status=0,response_headers=NULL,response_body=NULL,completed=0,created_at=? WHERE project_id=? AND idempotency_key=? AND completed=0 AND created_at<?`,
-			v.RequestHash, v.CreatedAt, v.ProjectID, v.Key, v.CreatedAt.Add(-projectclient.StaleClaimWindow))
+		reclaimRes, e := db.ExecContext(ctx, `UPDATE project_mutations SET created_at=? WHERE project_id=? AND idempotency_key=? AND request_hash=? AND completed=0 AND created_at<?`,
+			v.CreatedAt, v.ProjectID, v.Key, v.RequestHash, v.CreatedAt.Add(-projectclient.StaleClaimWindow))
 		if e != nil {
 			return e
 		}
-		if reclaimed, e := reclaimRes.RowsAffected(); e != nil {
+		reclaimed, e := reclaimRes.RowsAffected()
+		if e != nil {
 			return e
-		} else if reclaimed == 1 {
-			claimed = true
-			*out = *v
-			return nil
 		}
-		return db.GetContext(ctx, out, `SELECT project_id,idempotency_key,request_hash,response_status,response_headers,response_body,completed,created_at FROM project_mutations WHERE project_id=? AND idempotency_key=?`, v.ProjectID, v.Key)
+		claimed = reclaimed == 1
+		return db.GetContext(ctx, out, `SELECT project_id,idempotency_key,request_hash,operation_id,response_status,response_headers,response_body,completed,created_at FROM project_mutations WHERE project_id=? AND idempotency_key=?`, v.ProjectID, v.Key)
 	})
 	return
 }

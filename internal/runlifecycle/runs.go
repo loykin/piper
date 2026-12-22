@@ -2,9 +2,8 @@ package runlifecycle
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -254,10 +253,11 @@ func (m *Manager) StartSweep(ctx context.Context, projectID string, req SweepReq
 // StartRunFromAPI handles creating a run from the HTTP API, including
 // future-scheduled runs and immediate dispatch.
 func (m *Manager) StartRunFromAPI(ctx context.Context, req RunRequest) (string, error) {
-	return m.StartRunFromAPIWithID(ctx, "", req)
+	return m.startRunFromAPI(ctx, "", req)
 }
 
-func (m *Manager) StartRunFromAPIWithID(ctx context.Context, runID string, req RunRequest) (string, error) {
+// startRunFromAPI is StartRunFromAPI under runID; an empty one is generated.
+func (m *Manager) startRunFromAPI(ctx context.Context, runID string, req RunRequest) (string, error) {
 	projectContext, _ := project.FromContext(ctx)
 
 	yamlText, err := m.pipelineText(ctx, projectContext.ID, req.YAML, req.TemplateVersionID)
@@ -321,46 +321,27 @@ func (m *Manager) StartRunFromAPIWithID(ctx context.Context, runID string, req R
 	})
 }
 
-// SubmitRun is the idempotency-aware entry point used by the Member client
-// boundary (docs/design/federation.md): when idempotencyKey is set and a submission
-// repository is configured, a replayed request with the same key+payload
-// returns the original run instead of creating a duplicate.
-func (m *Manager) SubmitRun(ctx context.Context, projectID, idempotencyKey string, req RunRequest) (string, error) {
-	if idempotencyKey == "" || m.deps.SubmissionRepo == nil {
+// SubmitRun starts the run with id runID in ctx's project, or returns runID
+// when that run exists already: a request whose first attempt created the
+// run and then died is run again under the same id (POST /runs passes the
+// recorded mutation's operation id). When two attempts run at once, the
+// runs primary key lets one create the run, and the other answers with it.
+// An empty runID starts a new run.
+func (m *Manager) SubmitRun(ctx context.Context, runID string, req RunRequest) (string, error) {
+	if runID == "" {
 		return m.StartRunFromAPI(ctx, req)
 	}
-
-	m.submissionMu.Lock()
-	defer m.submissionMu.Unlock()
-	payload, err := json.Marshal(req)
-	if err != nil {
-		return "", fmt.Errorf("encode idempotent submission: %w", err)
-	}
-	sum := sha256.Sum256(payload)
-	requestHash := base64.RawURLEncoding.EncodeToString(sum[:])
-	submission, _, err := m.deps.SubmissionRepo.Claim(ctx, &run.Submission{
-		ProjectID: projectID, Key: idempotencyKey, RequestHash: requestHash,
-		RunID: genRunID(), CreatedAt: time.Now().UTC(),
-	})
-	if err != nil {
-		return "", err
-	}
-	if submission.RequestHash != requestHash {
-		return "", fmt.Errorf("idempotency key was already used for a different Run request")
-	}
-	if existing, err := m.deps.RunRepo.Get(ctx, projectID, submission.RunID); err != nil {
+	projectContext, _ := project.FromContext(ctx)
+	if existing, err := m.deps.RunRepo.Get(ctx, projectContext.ID, runID); err != nil {
 		return "", err
 	} else if existing != nil {
-		return submission.RunID, nil
+		return runID, nil
 	}
-	runID, err := m.StartRunFromAPIWithID(ctx, submission.RunID, req)
-	if err != nil {
-		if existing, getErr := m.deps.RunRepo.Get(ctx, projectID, submission.RunID); getErr == nil && existing == nil {
-			_ = m.deps.SubmissionRepo.Delete(ctx, projectID, idempotencyKey)
-		}
-		return "", err
+	startedID, err := m.startRunFromAPI(ctx, runID, req)
+	if errors.Is(err, run.ErrIDTaken) {
+		return runID, nil
 	}
-	return runID, nil
+	return startedID, err
 }
 
 // CancelRun cancels a queued or running run.

@@ -419,7 +419,6 @@ func New(cfg Config) (*App, error) {
 		RunRepo:                repos.Run,
 		StepRepo:               repos.Step,
 		ScheduleRepo:           repos.Schedule,
-		SubmissionRepo:         repos.Submission,
 		ProjectRepo:            repos.Project,
 		ServingRepo:            repos.Serving,
 		TemplateVersions:       repos.PipelineTemplate.Get,
@@ -733,7 +732,7 @@ func (p *App) Close() error {
 	if err := p.queue.Close(drainCtx); err != nil {
 		slog.Warn("queue drain did not finish before shutdown grace expired", "err", err)
 	}
-	p.stopCtx() // cancel runCleanup and any pending dispatches — also cancels notebookExecutions' background context
+	p.stopCtx() // cancel runCleanup, any pending dispatches and the project mutations still running — also cancels notebookExecutions' background context
 	p.wg.Wait()
 	// Wait for any in-flight NotebookExecution runs to observe the
 	// cancellation above and unwind before the DB closes underneath them.

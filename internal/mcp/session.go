@@ -13,7 +13,8 @@ import (
 const SessionIDHeader = "Mcp-Session-Id"
 
 // Session is transport-level bookkeeping only — which identity, project,
-// and MCP client a session ID belongs to, plus its expiry. It deliberately
+// and MCP client a session ID belongs to, the protocol version its
+// initialize negotiated, plus its expiry. It deliberately
 // carries no Piper domain state (design doc §8.1: "domain execution state is never
 // stored in MCP session memory") — a NotebookExecution lives in the DB and
 // keeps running/is queryable no matter what happens to this session.
@@ -22,8 +23,11 @@ type Session struct {
 	IdentityID string
 	ProjectID  string
 	ClientID   string
-	CreatedAt  time.Time
-	ExpiresAt  time.Time
+	// ProtocolVersion is the negotiated version; every later request's
+	// MCP-Protocol-Version header must equal it.
+	ProtocolVersion string
+	CreatedAt       time.Time
+	ExpiresAt       time.Time
 }
 
 // Expired reports whether the session's TTL has elapsed as of now.
@@ -63,21 +67,22 @@ func NewSessionStore(ttl time.Duration) *SessionStore {
 	return &SessionStore{ttl: ttl, sessions: map[string]*Session{}, now: time.Now}
 }
 
-// Create issues a new session bound to identityID/projectID/clientID and
-// returns it. The session ID is a random 32-byte hex string.
-func (s *SessionStore) Create(identityID, projectID, clientID string) (*Session, error) {
+// Create issues a new session bound to identityID/projectID/clientID that
+// speaks protocolVersion, and returns it. The session ID is a random 32-byte hex string.
+func (s *SessionStore) Create(identityID, projectID, clientID, protocolVersion string) (*Session, error) {
 	id, err := newSessionID()
 	if err != nil {
 		return nil, err
 	}
 	now := s.now()
 	sess := &Session{
-		ID:         id,
-		IdentityID: identityID,
-		ProjectID:  projectID,
-		ClientID:   clientID,
-		CreatedAt:  now,
-		ExpiresAt:  now.Add(s.ttl),
+		ID:              id,
+		IdentityID:      identityID,
+		ProjectID:       projectID,
+		ClientID:        clientID,
+		ProtocolVersion: protocolVersion,
+		CreatedAt:       now,
+		ExpiresAt:       now.Add(s.ttl),
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

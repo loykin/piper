@@ -593,7 +593,7 @@ func newCredentialTestRouter(store *Store) *gin.Engine {
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
 	}
-	NewHandler(store).RegisterRoutes(router.Group("", injectProject))
+	NewHandler(store).RegisterRoutes(project.NewRoleRoutes(router.Group("", injectProject)))
 	return router
 }
 

@@ -42,14 +42,18 @@ type relayOwner struct {
 }
 
 // relayOwners builds one Home per transport and creates projectID on its
-// owner through POST /api/projects.
-func relayOwners(t *testing.T, projectID string) []relayOwner {
+// owner through POST /api/projects. prepare changes an owner's execution
+// plane before its router is built.
+func relayOwners(t *testing.T, projectID string, prepare ...func(member *App)) []relayOwner {
 	t.Helper()
 	local := newTestPiper(t, Config{OutputDir: t.TempDir()})
-	localRouter := local.Handler(nil).(*gin.Engine)
-
 	home := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	member := newTestMember(t, Config{OutputDir: t.TempDir()})
+	for _, fn := range prepare {
+		fn(local)
+		fn(member)
+	}
+	localRouter := local.Handler(nil).(*gin.Engine)
 	tunnel := startTunnelHome(t, map[string]string{"member-1": "secret"})
 	tunnel.enroll(t, member, "member-1", "secret")
 	remoteRouter := tunnel.homeRouter(t, home)
@@ -409,9 +413,15 @@ func TestHomeChecksTheMCPEdge(t *testing.T) {
 // Home signed.
 func memberRequest(t *testing.T, member *App, role security.ProjectRole, req *http.Request) *httptest.ResponseRecorder {
 	t.Helper()
+	return memberRequestAs(t, member, "user-1", role, req)
+}
+
+// memberRequestAs is memberRequest for the given actor.
+func memberRequestAs(t *testing.T, member *App, actorID string, role security.ProjectRole, req *http.Request) *httptest.ResponseRecorder {
+	t.Helper()
 	rec := httptest.NewRecorder()
 	ref := project.ProjectRef{HomeID: "home-1", MemberID: project.LocalMemberID, ProjectID: "project-1"}
-	if err := member.InProcess("home-1").ServeProjectHTTP(context.Background(), memberclient.AuthContext{ActorID: "user-1", Role: role}, ref, rec, req); err != nil {
+	if err := member.InProcess("home-1").ServeProjectHTTP(context.Background(), memberclient.AuthContext{ActorID: actorID, Role: role}, ref, rec, req); err != nil {
 		t.Fatal(err)
 	}
 	return rec
@@ -439,8 +449,10 @@ func TestMemberProjectRouterRechecksDelegatedMutationRole(t *testing.T) {
 // TestMemberRouterRecordsMutationsByIdempotencyKey: on the Member project
 // router a mutation with an Idempotency-Key runs once; a retry replays its
 // response, a changed request under the key and a key whose first request
-// is still in progress answer 409. Reads and uploads (write-once by name)
-// are not recorded.
+// is still in progress answer 409. The key belongs to the actor who used
+// it: another actor gets 409 and never the stored response, while the same
+// actor's retry replays under any role that may use the route. Reads and uploads (write-once
+// by name) are not recorded.
 func TestMemberRouterRecordsMutationsByIdempotencyKey(t *testing.T) {
 	member := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	ctx := context.Background()
@@ -472,9 +484,26 @@ func TestMemberRouterRecordsMutationsByIdempotencyKey(t *testing.T) {
 		t.Fatalf("changed request under the key: status=%d body=%s", conflict.Code, conflict.Body.String())
 	}
 
+	if long := post("/pipeline-templates", strings.Repeat("k", projectclient.MaxIdempotencyKeyLen+1), body); long.Code != http.StatusBadRequest || !strings.Contains(long.Body.String(), "at most 128 characters") {
+		t.Fatalf("an over-long key: status=%d body=%s, want 400", long.Code, long.Body.String())
+	}
+	sameRequest := func(actorID string, role security.ProjectRole) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/projects/project-1/pipeline-templates", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", "key-1")
+		return memberRequestAs(t, member, actorID, role, req)
+	}
+	if other := sameRequest("user-2", security.ProjectRoleAdmin); other.Code != http.StatusConflict ||
+		!strings.Contains(other.Body.String(), "already used for a different request") || strings.Contains(other.Body.String(), "recorded") {
+		t.Fatalf("another actor's identical request: status=%d body=%s, want 409 without the stored response", other.Code, other.Body.String())
+	}
+	if demoted := sameRequest("user-1", security.ProjectRoleMember); demoted.Code != first.Code || demoted.Body.String() != first.Body.String() {
+		t.Fatalf("the actor's retry under another role: status=%d body=%s, want the first answer", demoted.Code, demoted.Body.String())
+	}
+
 	// A claim whose request has not completed answers 409 to a retry.
 	inProgress := &projectclient.Mutation{ProjectID: "project-1", Key: "key-2", CreatedAt: time.Now().UTC(),
-		RequestHash: mutationHash(t, http.MethodPost, "/api/projects/project-1/schedules", "", []byte(`{}`))}
+		RequestHash: mutationHash(t, "user-1", http.MethodPost, "/api/projects/project-1/schedules", "", []byte(`{}`))}
 	retry := httptest.NewRequest(http.MethodPost, "/api/projects/project-1/schedules", strings.NewReader(`{}`))
 	retry.Header.Set("Idempotency-Key", "key-2")
 	if _, claimed, err := member.repos.ProjectMutation.Claim(ctx, inProgress); err != nil || !claimed {
@@ -506,13 +535,131 @@ func TestMemberRouterRecordsMutationsByIdempotencyKey(t *testing.T) {
 	}
 }
 
+// runSubmitter posts one fixed POST /runs under the key "run-key" on
+// member's project router and returns the run id; setRecord rewrites that
+// key's record in between.
+func runSubmitter(t *testing.T, member *App) (submit func(actorID string) string, setRecord func(completed bool, age time.Duration)) {
+	t.Helper()
+	const body = `{"yaml":"apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: once\nspec:\n  steps:\n    - name: hello\n      run:\n        command: [\"true\"]\n"}`
+	submit = func(actorID string) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/projects/project-1/runs", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", "run-key")
+		rec := memberRequestAs(t, member, actorID, security.ProjectRoleAdmin, req)
+		var created run.RunCreatedResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || rec.Code != http.StatusCreated || created.RunID == "" || rec.Header().Get("Idempotency-Key") != "run-key" {
+			t.Fatalf("POST /runs as %s: status=%d headers=%v body=%s", actorID, rec.Code, rec.Header(), rec.Body.String())
+		}
+		return created.RunID
+	}
+	setRecord = func(completed bool, age time.Duration) {
+		t.Helper()
+		result, err := member.repos.DB().Exec(`UPDATE project_mutations SET completed=?, created_at=? WHERE project_id='project-1' AND idempotency_key='run-key'`, completed, time.Now().UTC().Add(-age))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, _ := result.RowsAffected(); n != 1 {
+			t.Fatalf("records rewritten = %d, want 1", n)
+		}
+	}
+	return submit, setRecord
+}
+
+func projectRunIDs(t *testing.T, member *App) map[string]bool {
+	t.Helper()
+	runs, err := member.repos.Run.List(context.Background(), "project-1", run.RunFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, r := range runs {
+		ids[r.ID] = true
+	}
+	return ids
+}
+
+// TestReclaimedRunSubmitStartsOneRun: a POST /runs whose process died after
+// it created the run but before its response was recorded leaves a stale
+// claim. The retry runs again under the claim's operation id and answers
+// with that same run.
+func TestReclaimedRunSubmitStartsOneRun(t *testing.T) {
+	member := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
+	if err := member.CreateProject(context.Background(), "project-1"); err != nil {
+		t.Fatal(err)
+	}
+	submit, setRecord := runSubmitter(t, member)
+	first := submit("user-1")
+	setRecord(false, projectclient.StaleClaimWindow+time.Second)
+	if again := submit("user-1"); again != first {
+		t.Fatalf("the reclaimed submit answered run %s, want %s", again, first)
+	}
+	if ids := projectRunIDs(t, member); len(ids) != 1 || !ids[first] {
+		t.Fatalf("runs = %v, want only %s", ids, first)
+	}
+}
+
+// TestRunSubmitAfterRetentionStartsANewRun: once its record has aged out a
+// key is new, so the same request starts another run, for the actor who used
+// it before and for any other.
+func TestRunSubmitAfterRetentionStartsANewRun(t *testing.T) {
+	member := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
+	if err := member.CreateProject(context.Background(), "project-1"); err != nil {
+		t.Fatal(err)
+	}
+	submit, setRecord := runSubmitter(t, member)
+	ids := []string{submit("user-1")}
+	for _, actorID := range []string{"user-1", "user-2"} {
+		setRecord(true, projectclient.MutationRetention+time.Minute)
+		ids = append(ids, submit(actorID))
+	}
+	if got := projectRunIDs(t, member); len(got) != 3 || !got[ids[0]] || !got[ids[1]] || !got[ids[2]] {
+		t.Fatalf("answers = %v, runs = %v; want three different runs", ids, got)
+	}
+}
+
+// TestMemberRouterDoesNotRecordMCP: MCP is JSON-RPC, not a recorded REST
+// mutation. Its responses (notebook content included) are never stored, so
+// a repeated Idempotency-Key replays nothing, for the caller or anyone else.
+func TestMemberRouterDoesNotRecordMCP(t *testing.T) {
+	member := newTestPiper(t, Config{OutputDir: t.TempDir()})
+	ctx := context.Background()
+	if err := member.CreateProject(ctx, "project-1"); err != nil {
+		t.Fatal(err)
+	}
+	const body = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"t"}}}`
+	initialize := func() string {
+		req := httptest.NewRequest(http.MethodPost, "/api/projects/project-1/mcp", strings.NewReader(body))
+		req.Header.Set("Idempotency-Key", "mcp-key")
+		rec := memberRequest(t, member, security.ProjectRoleViewer, req)
+		sessionID := rec.Header().Get("Mcp-Session-Id")
+		if rec.Code != http.StatusOK || sessionID == "" {
+			t.Fatalf("initialize: status=%d session=%q body=%s", rec.Code, sessionID, rec.Body.String())
+		}
+		return sessionID
+	}
+	if first, second := initialize(), initialize(); first == second {
+		t.Fatalf("the second initialize replayed the first one's response (session %s)", first)
+	}
+	probe := &projectclient.Mutation{ProjectID: "project-1", Key: "mcp-key", RequestHash: "probe", CreatedAt: time.Now().UTC()}
+	if existing, claimed, err := member.repos.ProjectMutation.Claim(ctx, probe); err != nil || !claimed {
+		t.Fatalf("the MCP call left a record: %+v claimed=%v err=%v", existing, claimed, err)
+	}
+
+	// The JSON body limit still answers 413.
+	big := httptest.NewRequest(http.MethodPost, "/api/projects/project-1/mcp", strings.NewReader(strings.Repeat(" ", int(httpx.MaxRequestBodyBytes)+1)))
+	if rec := memberRequest(t, member, security.ProjectRoleViewer, big); rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized MCP body: status=%d body=%s, want 413", rec.Code, rec.Body.String())
+	}
+}
+
 // mutationHash is the request hash projectclient.RecordMutations records.
-func mutationHash(t *testing.T, method, path, query string, body []byte) string {
+func mutationHash(t *testing.T, actor, method, path, query string, body []byte) string {
 	t.Helper()
 	raw, err := json.Marshal(struct {
-		Method, Path, Query string
-		Body                []byte
-	}{method, path, query, body})
+		Actor, Method, Path, Query string
+		Body                       []byte
+	}{actor, method, path, query, body})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -91,7 +91,7 @@ func injectNotebookProjectCtx(id string) gin.HandlerFunc {
 func newNotebookRouter(deps HandlerDeps) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	NewHandler(deps).RegisterRoutes(r.Group("", injectNotebookProjectCtx("test-proj")))
+	NewHandler(deps).RegisterRoutes(project.NewRoleRoutes(r.Group("", injectNotebookProjectCtx("test-proj"))))
 	return r
 }
 

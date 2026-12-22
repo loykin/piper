@@ -13,13 +13,11 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/proto"
-	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/statsstore"
 )
 
@@ -57,9 +55,8 @@ type SubmitRequest struct {
 type HandlerDeps struct {
 	Runs  Repository
 	Steps StepRepository
-	// Submit starts one run; a repeated idempotencyKey with the same
-	// request returns the first run.
-	Submit    func(ctx context.Context, projectID, idempotencyKey string, req SubmitRequest) (string, error)
+	// Submit starts one run in ctx's project.
+	Submit    func(ctx context.Context, req SubmitRequest) (string, error)
 	Cancel    func(ctx context.Context, projectID, runID string) error
 	Rerun     func(ctx context.Context, projectID, runID string, failedOnly bool) (string, error)
 	RetryStep func(ctx context.Context, projectID, runID, stepName string) (string, error)
@@ -155,24 +152,23 @@ func (h *Handler) hookCreateRun(c *gin.Context, yaml string) bool {
 
 // RegisterRoutes mounts all /runs routes onto the given router group.
 // Read routes are accessible to viewers; write routes require member role.
-func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
+func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
 	// Viewer routes
-	rg.GET("/runs", h.listRuns)
-	rg.GET("/experiments", h.listExperiments)
-	rg.GET("/runs/:id", h.getRunDetail)
-	rg.GET("/runs/:id/steps", h.listSteps)
-	rg.GET("/runs/:id/steps/:step/logs", h.getLogs)
-	rg.GET("/runs/:id/steps/:step/logs/stream", h.streamLogs)
-	rg.GET("/runs/:id/metrics", h.getMetrics)
-	rg.GET("/runs/:id/artifacts", h.listArtifacts)
-	rg.GET("/runs/:id/artifacts/*path", h.downloadArtifact)
+	routes.Viewer.GET("/runs", h.listRuns)
+	routes.Viewer.GET("/experiments", h.listExperiments)
+	routes.Viewer.GET("/runs/:id", h.getRunDetail)
+	routes.Viewer.GET("/runs/:id/steps", h.listSteps)
+	routes.Viewer.GET("/runs/:id/steps/:step/logs", h.getLogs)
+	routes.Viewer.GET("/runs/:id/steps/:step/logs/stream", h.streamLogs)
+	routes.Viewer.GET("/runs/:id/metrics", h.getMetrics)
+	routes.Viewer.GET("/runs/:id/artifacts", h.listArtifacts)
+	routes.Viewer.GET("/runs/:id/artifacts/*path", h.downloadArtifact)
 
 	// Member routes
-	member := rg.Group("", project.RequireRole(security.ProjectRoleMember))
-	member.POST("/runs", h.createRun)
-	member.POST("/runs/:id/cancel", h.cancelRun)
-	member.POST("/runs/:id/rerun", h.rerunRun)
-	member.POST("/runs/:id/steps/:step/retry", h.retryStep)
+	routes.Member.POST("/runs", h.createRun)
+	routes.Member.POST("/runs/:id/cancel", h.cancelRun)
+	routes.Member.POST("/runs/:id/rerun", h.rerunRun)
+	routes.Member.POST("/runs/:id/steps/:step/retry", h.retryStep)
 }
 
 // GET /experiments returns repository-aggregated, bounded experiment rows.
@@ -269,20 +265,11 @@ func (h *Handler) createRun(c *gin.Context) {
 	if !h.hookCreateRun(c, body.YAML) {
 		return
 	}
-	idempotencyKey := strings.TrimSpace(c.GetHeader("Idempotency-Key"))
-	if len(idempotencyKey) > 128 {
-		httpx.Error(c, http.StatusBadRequest, "Idempotency-Key must be at most 128 characters")
-		return
-	}
-	if idempotencyKey == "" {
-		idempotencyKey = uuid.NewString()
-	}
-	runID, err := h.deps.Submit(c.Request.Context(), projectID(c), idempotencyKey, body)
+	runID, err := h.deps.Submit(c.Request.Context(), body)
 	if err != nil {
 		writeError(c, err)
 		return
 	}
-	c.Header("Idempotency-Key", idempotencyKey)
 	c.JSON(http.StatusCreated, RunCreatedResponse{RunID: runID})
 }
 

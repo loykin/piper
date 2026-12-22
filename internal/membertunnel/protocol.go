@@ -22,9 +22,10 @@
 // Deliberately excluded from this package, with a documented reattachment
 // point for later: per-Member credential rotation/revocation (today: one
 // static token per Member) and Home HA (exactly one Home process is
-// assumed). Project mutations are durably
-// deduplicated by Idempotency-Key on the owning Member's project router, so
-// a client can retry one across a reconnect.
+// assumed). The owning Member's project router records project mutations by
+// caller and Idempotency-Key for 24 hours (projectclient.RecordMutations;
+// uploads and MCP excepted) and finishes them even when the tunnel drops,
+// so a client can retry one with the same key across a reconnect.
 package membertunnel
 
 import (

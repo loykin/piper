@@ -38,19 +38,31 @@ import (
 // under /api/projects/{p}/…, the browser proxies under /projects/{p}/…. The
 // other form of a path answers 404 here.
 //
-// The JSON API domains sit behind the idempotency middleware
-// (projectclient.RecordMutations). Uploads (write-once by name, 409 on a
-// repeat), the event stream and the browser proxies are registered beside
-// it and are not recorded.
+// The JSON API domains register on role groups composed here once
+// (project.RoleRoutes): each checks the route's role and only then enters
+// the idempotency middleware (projectclient.RecordMutations). Uploads
+// (write-once by name, 409 on a repeat), MCP (JSON-RPC, not a REST mutation:
+// its responses carry notebook content, and the tools that create an
+// execution take their own idempotency_key) and the event stream use role
+// groups without it; the browser proxies are registered on their own group.
 func (p *App) newMemberProjectRouter() http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(gin.Recovery(), httpx.LimitRequestBody(httpx.MaxRequestBodyBytes, isBlobRoute))
 	projectAPI := r.Group("/api/projects/:project_id")
-	recorded := projectAPI.Group("", projectclient.RecordMutations(p.repos.ProjectMutation))
-	handlers := p.registerMemberProjectRoutes(recorded)
-	projectAPI.GET("/events", p.projectEvents)
-	p.registerUploadRoutes(projectAPI)
+	// Role check, then recorder, then handler. A refused request never
+	// reaches the recorder. Recovery sits inside it, so a handler that
+	// panics leaves a recorded 500, like any other failure.
+	handlers := p.registerMemberProjectRoutes(project.NewRoleRoutes(projectAPI,
+		projectclient.RecordMutations(p.ctx, p.repos.ProjectMutation), gin.Recovery()))
+	// docs/design/jupyter-mcp-execution.md Phase 2 — the MCP endpoint
+	// (§8). The Home authenticates the caller and checks the Origin/Host
+	// policy on its MCP route before relaying; this handler keeps protocol
+	// and session handling.
+	unrecorded := project.NewRoleRoutes(projectAPI)
+	p.notebookMCP.RegisterRoutes(unrecorded.Viewer)
+	unrecorded.Viewer.GET("/events", p.projectEvents)
+	p.registerUploadRoutes(unrecorded)
 	browser := r.Group("/projects/:project_id")
 	handlers.serving.RegisterProxyRoutes(browser)
 	handlers.notebook.RegisterProxyRoutes(browser)
@@ -66,14 +78,14 @@ type memberProjectHandlers struct {
 
 // registerMemberProjectRoutes registers the Member-owned JSON API domains
 // (runs, credentials, alerts, schedules, serving, notebooks and their
-// executions and MCP endpoint, viewers, MLflow, templates) on the Member
+// executions, viewers, MLflow, templates) on the Member
 // project router.
-func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup) memberProjectHandlers {
+func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProjectHandlers {
 	run.NewHandler(run.HandlerDeps{
 		Runs:  p.repos.Run,
 		Steps: p.repos.Step,
-		Submit: func(ctx context.Context, projectID, idempotencyKey string, req run.SubmitRequest) (string, error) {
-			return p.runs.SubmitRun(ctx, projectID, idempotencyKey, runlifecycle.RunRequest{
+		Submit: func(ctx context.Context, req run.SubmitRequest) (string, error) {
+			return p.runs.SubmitRun(ctx, projectclient.OperationID(ctx), runlifecycle.RunRequest{
 				YAML: req.YAML, Params: req.Params, Vars: req.Vars, Experiment: req.Experiment,
 			})
 		},
@@ -83,20 +95,20 @@ func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup) memberPro
 		Stats:     p.stats,
 		Artifacts: &piperArtifacts{p: p},
 		Hooks:     &piperRunHooks{p: p},
-	}).RegisterRoutes(projectAPI)
+	}).RegisterRoutes(routes)
 	// The Log Viewer's degraded notice: the same StatsStatus the system
 	// GET /system/backends reports, for project viewers.
-	projectAPI.GET("/stats/capabilities", func(c *gin.Context) {
+	routes.Viewer.GET("/stats/capabilities", func(c *gin.Context) {
 		c.JSON(http.StatusOK, p.statsStatus())
 	})
 	// The settings of the Member that owns the project (its runtime, its
 	// integrations switches), for the forms and notices of project pages.
-	projectAPI.GET("/system-settings", func(c *gin.Context) {
+	routes.Viewer.GET("/system-settings", func(c *gin.Context) {
 		c.JSON(http.StatusOK, p.Settings())
 	})
 
-	credential.NewHandler(p.credentials).RegisterRoutes(projectAPI)
-	alerting.NewHandler(p.alerts).RegisterRoutes(projectAPI)
+	credential.NewHandler(p.credentials).RegisterRoutes(routes)
+	alerting.NewHandler(p.alerts).RegisterRoutes(routes)
 
 	schedule.NewHandler(schedule.HandlerDeps{
 		Schedules: p.repos.Schedule,
@@ -108,7 +120,7 @@ func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup) memberPro
 		NextTime: runlifecycle.NextScheduleTime,
 		Backfill: p.BackfillSchedule,
 		GenID:    runlifecycle.GenScheduleID,
-	}).RegisterRoutes(projectAPI)
+	}).RegisterRoutes(routes)
 
 	servingHandler := serving.NewHandler(serving.HandlerDeps{
 		Services: p.repos.Serving,
@@ -118,7 +130,7 @@ func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup) memberPro
 		Delete:   p.DeleteService,
 		Proxy:    p.serving.proxy,
 	})
-	servingHandler.RegisterRoutes(projectAPI)
+	servingHandler.RegisterRoutes(routes)
 
 	notebookHandler := notebook.NewHandler(notebook.HandlerDeps{
 		Notebooks:        p.repos.Notebook,
@@ -131,20 +143,15 @@ func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup) memberPro
 		Delete:           p.notebookManager.Delete,
 		PurgeVolume:      p.notebookManager.PurgeVolume,
 	})
-	notebookHandler.RegisterRoutes(projectAPI)
+	notebookHandler.RegisterRoutes(routes)
 
 	// docs/design/jupyter-mcp-execution.md Phase 1 — Kernel session / Notebook
 	// execution REST API (§7). It returns actor ids only; the UI resolves
 	// names from the project's members (the Member reads no user directory).
-	execution.NewHandler(p.notebookExecutions).RegisterRoutes(projectAPI)
-	// docs/design/jupyter-mcp-execution.md Phase 2 — the MCP endpoint
-	// (§8). The Home authenticates the caller and checks the Origin/Host
-	// policy on its MCP route before relaying; this handler keeps protocol
-	// and session handling.
-	p.notebookMCP.RegisterRoutes(projectAPI)
+	execution.NewHandler(p.notebookExecutions).RegisterRoutes(routes)
 
 	viewerHandler := viewer.NewHandler(p.viewers, p.repos.Viewer)
-	viewerHandler.RegisterRoutes(projectAPI)
+	viewerHandler.RegisterRoutes(routes)
 
 	mlflow.NewHandler(mlflow.HandlerDeps{
 		Repo:              p.repos.Mlflow,
@@ -154,7 +161,7 @@ func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup) memberPro
 		Runs:              p.repos.Run,
 		DispatcherEnabled: p.cfg.Integrations.Mlflow.Enabled,
 		Outbound:          p.cfg.Outbound,
-	}).RegisterRoutes(projectAPI)
+	}).RegisterRoutes(routes)
 
 	template.NewHandler(template.HandlerDeps{
 		Templates: p.repos.PipelineTemplate,
@@ -177,7 +184,7 @@ func (p *App) registerMemberProjectRoutes(projectAPI *gin.RouterGroup) memberPro
 		},
 		NextTime: runlifecycle.NextScheduleTime,
 		GenID:    runlifecycle.GenScheduleID,
-	}).RegisterRoutes(projectAPI)
+	}).RegisterRoutes(routes)
 
 	return memberProjectHandlers{serving: servingHandler, notebook: notebookHandler, viewer: viewerHandler}
 }

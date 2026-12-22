@@ -73,6 +73,13 @@
   `/api/projects/{p}/`, so no second path reaches it around that check, and
   the edge runs before authentication so a browser preflight from an
   allowed origin can be answered.
+- **MCP calls are not recorded for idempotent replay.** A record would store
+  every response, notebook content included. `piper_execute_notebook` and
+  `piper_execute_cell` take their own `idempotency_key`, scoped to the
+  requester; the other tools are safe to repeat.
+- **The negotiated version is the session's.** It is settled once at
+  `initialize`, so later requests are compared with it, not with the
+  supported set. Neither supported version has JSON-RPC batches.
 - **`.mcp.json` reads the token from the environment.** The file is meant
   to be committed; the one-off `claude mcp add` command keeps the token
   inline because it is run, not stored in the repository.

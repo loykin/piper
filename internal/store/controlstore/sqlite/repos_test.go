@@ -70,3 +70,14 @@ func TestAgentTokenRepo_SQLite(t *testing.T) {
 		sqliterepo.NewMemberRepo(exec, store.PrimarySource),
 		sqliterepo.NewAgentTokenRepo(exec, store.PrimarySource))
 }
+
+func TestUserAndSessionRepos_SQLite(t *testing.T) {
+	control, err := controlstore.Open(store.DBConfig{Path: ":memory:"})
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = control.Close() })
+	exec := control.Executor()
+	repotest.UserRepoSuite(t, sqliterepo.NewUserRepo(exec, store.PrimarySource))
+	repotest.SessionRepoSuite(t, sqliterepo.NewUserRepo(exec, store.PrimarySource), sqliterepo.NewSessionRepo(exec, store.PrimarySource))
+}

@@ -165,7 +165,7 @@ func newTestRouter(repo *stubScheduleRepo, extraDeps ...func(*HandlerDeps)) *gin
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
 	}
-	NewHandler(deps).RegisterRoutes(router.Group("", injectProjCtx))
+	NewHandler(deps).RegisterRoutes(project.NewRoleRoutes(router.Group("", injectProjCtx)))
 	return router
 }
 

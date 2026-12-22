@@ -11,6 +11,24 @@ test('backends page shows each backend with its health', async ({ page }) => {
   await expect(page.getByText('healthy', { exact: true })).toHaveCount(2)
 })
 
+// While the Member's backends load, the page holds one section in their
+// place. It must not repeat the page title: one screen, one "Backends".
+test('the page title is the only "Backends" heading while the backends load', async ({ page }) => {
+  let release = () => {}
+  const held = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/system/federation/members/member-local/backends', async route => {
+    await held
+    await route.continue()
+  })
+  await page.goto('/ui/backends')
+  await expect(page.getByRole('heading', { name: 'Artifact Store and Statistics' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Backends' })).toHaveCount(1)
+  release()
+  await expect(page.getByRole('heading', { name: 'Artifact Store member-local' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Artifact Store and Statistics' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Backends' })).toHaveCount(1)
+})
+
 // V — the "Add S3-compatible Credential" form on the Backends page used to
 // send no request at all and show no error when
 // submitted with an empty Name, because the submit button was simply

@@ -87,33 +87,6 @@ func FederationRepoSuite(t *testing.T, repo federation.Repository, directory pro
 	}
 }
 
-func SubmissionRepoSuite(t *testing.T, repo run.SubmissionRepository, projectID string) {
-	t.Helper()
-	ctx := context.Background()
-	first := &run.Submission{
-		ProjectID: projectID, Key: "request-a", RequestHash: "hash-a",
-		RunID: "run-a", CreatedAt: time.Now().UTC(),
-	}
-	existing, claimed, err := repo.Claim(ctx, first)
-	if err != nil || !claimed || existing.RunID != "run-a" {
-		t.Fatalf("first Claim = %#v, %v, %v", existing, claimed, err)
-	}
-	existing, claimed, err = repo.Claim(ctx, &run.Submission{
-		ProjectID: projectID, Key: "request-a", RequestHash: "different",
-		RunID: "run-b", CreatedAt: time.Now().UTC(),
-	})
-	if err != nil || claimed || existing.RunID != "run-a" || existing.RequestHash != "hash-a" {
-		t.Fatalf("duplicate Claim = %#v, %v, %v", existing, claimed, err)
-	}
-	if err := repo.Delete(ctx, projectID, "request-a"); err != nil {
-		t.Fatalf("Delete: %v", err)
-	}
-	_, claimed, err = repo.Claim(ctx, first)
-	if err != nil || !claimed {
-		t.Fatalf("Claim after Delete = %v, %v", claimed, err)
-	}
-}
-
 func ProjectMutationRepoSuite(t *testing.T, repo projectclient.MutationRepository, projectID string) {
 	t.Helper()
 	ctx := context.Background()
@@ -145,7 +118,7 @@ func ProjectMutationRepoSuite(t *testing.T, repo projectclient.MutationRepositor
 	// the CreatedAt each attempt supplies (matching how the real caller
 	// stamps CreatedAt with time.Now() on every attempt), not by sleeping.
 	t0 := time.Now().UTC()
-	stuck := &projectclient.Mutation{ProjectID: projectID, Key: "mutation-b", RequestHash: "hash-b", CreatedAt: t0}
+	stuck := &projectclient.Mutation{ProjectID: projectID, Key: "mutation-b", RequestHash: "hash-b", OperationID: "op-first", CreatedAt: t0}
 	if _, claimed, err := repo.Claim(ctx, stuck); err != nil || !claimed {
 		t.Fatalf("initial stuck Claim=%v %v", claimed, err)
 	}
@@ -153,10 +126,54 @@ func ProjectMutationRepoSuite(t *testing.T, repo projectclient.MutationRepositor
 	if existing, claimed, err := repo.Claim(ctx, tooSoon); err != nil || claimed || existing.Completed {
 		t.Fatalf("reclaim before stale window elapsed should not happen: claimed=%v existing=%#v err=%v", claimed, existing, err)
 	}
-	reclaim := &projectclient.Mutation{ProjectID: projectID, Key: "mutation-b", RequestHash: "hash-b", CreatedAt: t0.Add(projectclient.StaleClaimWindow + time.Second)}
+	reclaim := &projectclient.Mutation{ProjectID: projectID, Key: "mutation-b", RequestHash: "hash-b", OperationID: "op-retry", CreatedAt: t0.Add(projectclient.StaleClaimWindow + time.Second)}
 	existing, claimed, err = repo.Claim(ctx, reclaim)
 	if err != nil || !claimed || existing.Completed {
 		t.Fatalf("reclaim of stale incomplete claim=%#v %v %v", existing, claimed, err)
+	}
+	// The operation id is the first claim's, in the answer and in the row.
+	if existing.OperationID != "op-first" || !existing.CreatedAt.Equal(reclaim.CreatedAt) {
+		t.Fatalf("reclaimed record = %#v, want operation op-first claimed again at %v", existing, reclaim.CreatedAt)
+	}
+	if existing, claimed, err := repo.Claim(ctx, reclaim); err != nil || claimed || existing.OperationID != "op-first" {
+		t.Fatalf("record after the reclaim=%#v %v %v, want operation op-first", existing, claimed, err)
+	}
+	// Only the same request may reclaim: a different one (another actor's
+	// included) finds the key taken however old the claim is.
+	different := &projectclient.Mutation{ProjectID: projectID, Key: "mutation-b", RequestHash: "hash-other", CreatedAt: reclaim.CreatedAt.Add(projectclient.StaleClaimWindow + time.Second)}
+	if existing, claimed, err := repo.Claim(ctx, different); err != nil || claimed || existing.RequestHash != "hash-b" {
+		t.Fatalf("a different request on a stale claim=%#v %v %v; want hash-b's claim kept", existing, claimed, err)
+	}
+
+	// A record is kept for MutationRetention; the next claim, of any key,
+	// deletes it, and its key is new again.
+	done := &projectclient.Mutation{ProjectID: projectID, Key: "mutation-c", RequestHash: "hash-c", OperationID: "op-c", CreatedAt: t0}
+	if _, claimed, err := repo.Claim(ctx, done); err != nil || !claimed {
+		t.Fatalf("Claim=%v %v", claimed, err)
+	}
+	done.Status, done.Body, done.Completed = 200, []byte("kept a day"), true
+	if err := repo.Complete(ctx, done); err != nil {
+		t.Fatal(err)
+	}
+	claimAt := func(key, hash string, at time.Time) (*projectclient.Mutation, bool) {
+		t.Helper()
+		existing, claimed, err := repo.Claim(ctx, &projectclient.Mutation{ProjectID: projectID, Key: key, RequestHash: hash, OperationID: "op-" + hash, CreatedAt: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return existing, claimed
+	}
+	if existing, claimed := claimAt("mutation-c", "hash-c", t0.Add(projectclient.MutationRetention-time.Minute)); claimed || string(existing.Body) != "kept a day" {
+		t.Fatalf("retry within the retention: claimed=%v existing=%#v, want the stored response", claimed, existing)
+	}
+	if _, claimed := claimAt("mutation-d", "hash-d", t0.Add(projectclient.MutationRetention+time.Minute)); !claimed {
+		t.Fatal("claim of a new key failed")
+	}
+	if err := repo.Complete(ctx, done); err == nil {
+		t.Fatal("a claim of another key left the expired record in place")
+	}
+	if existing, claimed := claimAt("mutation-c", "hash-new", t0.Add(projectclient.MutationRetention+time.Minute)); !claimed || existing.Completed || existing.OperationID != "op-hash-new" {
+		t.Fatalf("an expired key: claimed=%v existing=%#v, want a new claim", claimed, existing)
 	}
 }
 
@@ -311,6 +328,14 @@ func RunRepoSuite(t *testing.T, repo run.Repository, projectID string) {
 		}
 		if got.Status != r.Status {
 			t.Errorf("Status mismatch: got %q want %q", got.Status, r.Status)
+		}
+		again := *r
+		again.PipelineName = "second"
+		if err := repo.Create(ctx, &again); !errors.Is(err, run.ErrIDTaken) {
+			t.Errorf("Create with a taken id = %v, want ErrIDTaken", err)
+		}
+		if got, err := repo.Get(ctx, projectID, r.ID); err != nil || got == nil || got.PipelineName != r.PipelineName {
+			t.Errorf("run after a refused create = %+v, %v; want it unchanged", got, err)
 		}
 	})
 

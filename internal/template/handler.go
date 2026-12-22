@@ -21,7 +21,6 @@ import (
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/schedule"
-	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/storage"
 	"gopkg.in/yaml.v3"
 )
@@ -67,16 +66,15 @@ func NewHandler(deps HandlerDeps) *Handler {
 }
 
 // RegisterRoutes mounts all /pipeline-templates routes.
-func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
-	rg.GET("/pipeline-templates", h.list)
-	rg.GET("/pipeline-templates/:id", h.get)
+func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
+	routes.Viewer.GET("/pipeline-templates", h.list)
+	routes.Viewer.GET("/pipeline-templates/:id", h.get)
 
-	member := rg.Group("", project.RequireRole(security.ProjectRoleMember))
-	member.POST("/pipeline-templates", h.submit)
-	member.DELETE("/pipeline-templates/:id", h.delete)
-	member.POST("/pipeline-templates/:id/run", h.triggerRun)
-	member.POST("/pipeline-templates/:id/deploy", h.deploy)
-	member.POST("/pipeline-templates/:id/sweep", h.sweep)
+	routes.Member.POST("/pipeline-templates", h.submit)
+	routes.Member.DELETE("/pipeline-templates/:id", h.delete)
+	routes.Member.POST("/pipeline-templates/:id/run", h.triggerRun)
+	routes.Member.POST("/pipeline-templates/:id/deploy", h.deploy)
+	routes.Member.POST("/pipeline-templates/:id/sweep", h.sweep)
 }
 
 // GET /pipeline-templates/:id — get one pipeline template version

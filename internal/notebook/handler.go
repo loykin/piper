@@ -47,21 +47,20 @@ func currentProjectID(c *gin.Context) string {
 
 // RegisterRoutes mounts the JSON API routes for notebooks.
 // The browser proxy route is registered separately via RegisterProxyRoutes.
-func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
-	rg.GET("/notebooks", h.listNotebooks)
-	rg.GET("/notebooks/history", h.listNotebookHistory)
-	rg.GET("/notebooks/:name", h.getNotebook)
+func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
+	routes.Viewer.GET("/notebooks", h.listNotebooks)
+	routes.Viewer.GET("/notebooks/history", h.listNotebookHistory)
+	routes.Viewer.GET("/notebooks/:name", h.getNotebook)
 
-	member := rg.Group("", project.RequireRole(security.ProjectRoleMember))
-	member.POST("/notebooks", h.createNotebook)
-	member.POST("/notebooks/:name/stop", h.stopNotebook)
-	member.POST("/notebooks/:name/start", h.startNotebook)
-	member.DELETE("/notebooks/:name", h.deleteNotebook)
+	routes.Member.POST("/notebooks", h.createNotebook)
+	routes.Member.POST("/notebooks/:name/stop", h.stopNotebook)
+	routes.Member.POST("/notebooks/:name/start", h.startNotebook)
+	routes.Member.DELETE("/notebooks/:name", h.deleteNotebook)
 
 	if h.deps.Volumes != nil {
-		rg.GET("/notebook-volumes", h.listVolumes)
-		rg.GET("/notebook-volumes/:id/files", h.listVolumeFiles)
-		member.DELETE("/notebook-volumes/:id", h.purgeVolume)
+		routes.Viewer.GET("/notebook-volumes", h.listVolumes)
+		routes.Viewer.GET("/notebook-volumes/:id/files", h.listVolumeFiles)
+		routes.Member.DELETE("/notebook-volumes/:id", h.purgeVolume)
 	}
 }
 

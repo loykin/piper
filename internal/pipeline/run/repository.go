@@ -2,12 +2,19 @@ package run
 
 import (
 	"context"
+	"errors"
 	"time"
 )
+
+// ErrIDTaken is Repository.Create's answer when the project already has a
+// run with that id.
+var ErrIDTaken = errors.New("run id already exists")
 
 // Repository is the persistence interface for Run records.
 // Implemented by the SQLite store in internal/store/sqlite.
 type Repository interface {
+	// Create returns ErrIDTaken when (ProjectID, ID) exists: the primary key
+	// decides between concurrent creates.
 	Create(ctx context.Context, r *Run) error
 	Get(ctx context.Context, projectID, id string) (*Run, error)
 	List(ctx context.Context, projectID string, filter RunFilter) ([]*Run, error)

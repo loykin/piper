@@ -89,7 +89,7 @@ type App struct {
 	queue              *queue.Queue
 	serving            servingBundle
 	notebookManager    *notebook.Manager
-	notebookExecutions *execution.Service       // docs/design/jupyter-mcp-execution.md Phase 1: Kernel session / NotebookExecution domain service
+	notebookExecutions *execution.Service       // docs/design/jupyter-mcp-execution.md Phase 1: NotebookExecution domain service
 	notebookMCP        *notebookmcp.Handler     // docs/design/jupyter-mcp-execution.md Phase 2: the MCP endpoint over notebookExecutions
 	viewers            *viewer.Manager          // the one viewer manager: HTTP handlers, TTL cleanup and project delete share it
 	nbWorkspace        notebook.WorkspaceReader // reads a notebook volume's live workspace files, for pipeline template snapshotting
@@ -296,9 +296,7 @@ func New(cfg Config) (*App, error) {
 	// other background component here does (see NewService's doc comment).
 	executionLimits := execution.Limits{
 		MaxRunningPerNotebook: cfg.NotebookExecution.MaxRunningPerNotebook,
-		MaxKernelsPerNotebook: cfg.NotebookExecution.MaxKernelsPerNotebook,
 		MaxQueuedPerProject:   cfg.NotebookExecution.MaxQueuedPerProject,
-		KernelIdleTTL:         cfg.NotebookExecution.KernelIdleTTL,
 		CellTimeout:           cfg.NotebookExecution.CellTimeout,
 		ExecutionTimeout:      cfg.NotebookExecution.ExecutionTimeout,
 		InlineOutputBytes:     cfg.NotebookExecution.InlineOutputBytes,
@@ -762,14 +760,9 @@ func planeDB(cfg store.DBConfig, outputDir string) store.DBConfig {
 	return out
 }
 
-// BuiltinVars holds system-injected variables propagated to every pipeline step.
-// Exported here so external callers do not need to import internal/proto.
-type BuiltinVars = proto.BuiltinVars
-
 // RunOptions holds optional parameters for local pipeline execution.
 type RunOptions struct {
 	ProjectID string
-	Vars      BuiltinVars    // system-injected builtin variables (e.g. ScheduledAt)
 	Params    map[string]any // run-level params; override step-level YAML params at runtime
 }
 
@@ -815,7 +808,7 @@ func (p *App) runWithConfiguredBackend(ctx context.Context, yamlBytes []byte, op
 		return nil, fmt.Errorf("run: create project: %w", err)
 	}
 	projectCtx := project.WithContext(ctx, project.Context{ID: projectID})
-	runID, err := p.runs.StartRunFromAPI(projectCtx, runlifecycle.RunRequest{YAML: string(yamlBytes), Params: opts.Params, Vars: opts.Vars})
+	runID, err := p.runs.StartRunFromAPI(projectCtx, runlifecycle.RunRequest{YAML: string(yamlBytes), Params: opts.Params})
 	if err != nil {
 		return nil, err
 	}

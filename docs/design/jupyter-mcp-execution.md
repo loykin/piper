@@ -10,11 +10,11 @@
 >
 > | Area | State |
 > |---|---|
-> | §5 KernelSession, execution state machine, storage policy | Implemented. The code also allows `cancelling → failed`; the `expire` leg of `awaiting_approval` is not implemented |
+> | §5 kernels, execution state machine, storage policy | Implemented. The code also allows `cancelling → failed`; the `expire` leg of `awaiting_approval` is not implemented |
 > | §6 execution semantics, idempotency | Implemented |
-> | §7 REST (contents, kernel sessions, executions list/get/approve/deny/cancel) | Implemented, plus `GET/PUT /notebook-execution-policy` (per-project override) |
+> | §7 REST (contents, executions list/get/approve/deny/cancel) | Implemented, plus `GET/PUT /notebook-execution-policy` (per-project override) |
 > | §8.1 transport | POST only; no GET/SSE. `initialize` negotiates between `2025-11-25` and `2025-06-18` ([mcp-access-tokens](mcp-access-tokens.md)) |
-> | §8.2 tools | 9 of 12. Not implemented: `piper_start_notebook_server`, `piper_create_kernel_session`, `piper_close_kernel_session` |
+> | §8.2 tools | 9 of 10. Not implemented: `piper_start_notebook_server` |
 > | §8.3 resources | Implemented |
 > | §8.4 MCP Tasks | Not implemented (poll model) |
 > | §9.1 RBAC | Implemented |
@@ -133,7 +133,6 @@ The current implementation already has these foundations:
 But the state Piper handles today stops at "is the Jupyter server running".
 It does not manage:
 
-- which Kernel session was created, and by whom
 - which `.ipynb` was executed, and when
 - which Cell is currently running
 - whether execution cancel and Kernel interrupt succeeded
@@ -166,8 +165,8 @@ public model instead of serializing the REST stored model.
 internal/notebook/
   manager.go                     existing server/volume lifecycle
   execution/
-    model.go                     KernelSession, NotebookExecution
-    repository.go                execution/session repository interface
+    model.go                     NotebookExecution
+    repository.go                execution repository interface
     service.go                   domain logic and state transitions after authz
     scheduler.go                 per-notebook/kernel serialization and concurrency limits
     recovery.go                  recovery after a Piper restart
@@ -209,13 +208,11 @@ type NotebookGateway interface {
     ReadNotebook(ctx context.Context, server *notebook.NotebookServer, path string) (*Document, error)
     SaveNotebook(ctx context.Context, server *notebook.NotebookServer, path string, doc *Document) error
 
-    CreateKernelSession(ctx context.Context, server *notebook.NotebookServer, req CreateSessionRequest) (*KernelSessionInfo, error)
-    GetKernelSession(ctx context.Context, server *notebook.NotebookServer, id string) (*KernelSessionInfo, error)
-    DeleteKernelSession(ctx context.Context, server *notebook.NotebookServer, id string) error
+    OpenKernel(ctx context.Context, server *notebook.NotebookServer, notebookPath string) (string, error)
+    FindKernel(ctx context.Context, server *notebook.NotebookServer, notebookPath string) (string, error)
     InterruptKernel(ctx context.Context, server *notebook.NotebookServer, kernelID string) error
-    RestartKernel(ctx context.Context, server *notebook.NotebookServer, kernelID string) error
 
-    Execute(ctx context.Context, server *notebook.NotebookServer, session KernelSessionInfo, req ExecuteRequest, sink OutputSink) error
+    OpenChannel(ctx context.Context, server *notebook.NotebookServer, kernelID, sessionID string) (KernelChannel, error)
 }
 ```
 
@@ -254,34 +251,17 @@ hardening item.
 
 ## 5. Domain model and state machine
 
-### 5.1 KernelSession
+### 5.1 Kernels
 
-To avoid confusion with the MCP protocol session, the API and code always use
-the name `kernel_session`.
+Jupyter owns the kernels. It keeps one session, with one kernel, per notebook
+path; an execution asks for the session of its notebook path
+(`POST /api/sessions` returns the existing one or starts it) and runs on that
+kernel, the same one JupyterLab shows for the notebook.
 
-```go
-type KernelSession struct {
-    ID             string
-    ProjectID      string
-    NotebookName   string
-    NotebookPath   string
-    JupyterSessionID string // need not be exposed in API responses
-    KernelID       string   // need not be exposed in API responses
-    KernelName     string
-    Status         string   // starting | idle | busy | restarting | closed | failed
-    CreatedBy      string
-    ClientID       string
-    LastActivityAt time.Time
-    CreatedAt      time.Time
-    ClosedAt       *time.Time
-}
-```
-
-- Piper IDs and Jupyter IDs are separate. External callers use only the Piper ID.
-- Only one execute request is sent to a Kernel at a time.
-- After the idle TTL, the Kernel is shut down and its status becomes `closed`.
-- Sessions a user created in the Jupyter UI are not managed in v1. Piper owns
-  and closes only the sessions it created.
+- Piper stores no kernel state and never closes a session. A kernel lives until
+  the notebook server stops or someone shuts it down in JupyterLab.
+- Variables survive from one execution of a notebook to the next.
+- Only one execution uses a kernel at a time.
 
 ### 5.2 NotebookExecution
 
@@ -292,7 +272,6 @@ type NotebookExecution struct {
     NotebookName    string
     NotebookPath    string
     ResultPath      string
-    KernelSessionID string
     Kind            string // notebook | cell
     Status          string
     RequestedBy     string
@@ -367,12 +346,12 @@ repository conformance suite covers both backends.
 2. Check for duplicate requests using `Idempotency-Key`.
 3. Read the original Notebook and compute its canonical content SHA-256.
 4. Store the execution record as `queued` or `awaiting_approval`.
-5. The scheduler acquires a Notebook/Kernel concurrency slot.
-6. Create a Kernel session, or check the requested Piper kernel session.
-7. Read the code to run and compare it with `source_sha256`. If it differs
+5. The scheduler acquires a Notebook run slot.
+6. Read the code to run and compare it with `source_sha256`. If it differs
    from what was requested (and shown for approval), nothing runs and the
-   execution ends as `conflicted` / `content_conflict`. Then run code cells in
-   document order; a cell execution runs the one cell it staged.
+   execution ends as `conflicted` / `content_conflict`.
+7. Get the notebook's Kernel from Jupyter (§5.1) and run code cells in document
+   order; a cell execution runs the one cell it staged.
 8. Convert each cell's `stream`, `display_data`, `execute_result` and `error`
    messages into ipynb outputs and update progress.
 9. Apply both the per-cell timeout and the overall execution timeout.
@@ -403,10 +382,6 @@ path are both given.
 - Cancelling a queued/awaiting execution only changes its status, without
   touching the Kernel.
 - Cancelling a running execution first calls Jupyter interrupt.
-- If the Kernel does not become idle within the grace period, Piper restarts
-  only Kernels it owns.
-- Kernels created by other executions or by the Jupyter UI are not shut down
-  during cancellation.
 - A client closing its MCP/HTTP connection is not treated as a cancel. The
   cancel API/tool must be called.
 
@@ -426,17 +401,6 @@ conventions. `docs/reference/openapi.yaml` is updated in the same change as the 
 Paths must pass `CleanWorkspacePath`, and the Notebook document API allows
 only `.ipynb` by default. General file reads have a separate allowlist and
 size limit.
-
-### 7.2 Kernel sessions
-
-| Method | Path | Minimum role | Result |
-|---|---|---:|---|
-| `POST` | `/notebooks/{name}/kernel-sessions` | member | `201 KernelSession` |
-| `GET` | `/notebooks/{name}/kernel-sessions` | member | Sessions owned by the caller; all for admin |
-| `GET` | `/notebooks/{name}/kernel-sessions/{id}` | member | Public session status |
-| `POST` | `/notebooks/{name}/kernel-sessions/{id}/interrupt` | member | `204` |
-| `POST` | `/notebooks/{name}/kernel-sessions/{id}/restart` | member | `204` |
-| `DELETE` | `/notebooks/{name}/kernel-sessions/{id}` | member | `204` |
 
 ### 7.3 Executions
 
@@ -458,7 +422,6 @@ Create request example:
 {
   "kind": "notebook",
   "path": "experiments/train.ipynb",
-  "kernel_session_id": "optional-piper-session-id",
   "timeout_seconds": 1800
 }
 ```
@@ -530,13 +493,11 @@ Tool names are short and show the Piper namespace.
 | `piper_list_notebook_files` | viewer | read | Path/size/modified time |
 | `piper_read_notebook` | viewer | read | Trimmed ipynb or resource URI |
 | `piper_start_notebook_server` | member | mutate | Server status; execution is separate |
-| `piper_create_kernel_session` | member | mutate | Piper kernel session ID |
 | `piper_execute_notebook` | member | mutate/runs code | Execution ID |
 | `piper_execute_cell` | member | mutate/runs code | Execution ID |
 | `piper_get_execution` | viewer | read | Status/progress/result URI |
 | `piper_list_executions` | viewer | read | Paged execution history |
 | `piper_cancel_execution` | owner/admin | mutate | Final/cancelling status |
-| `piper_close_kernel_session` | owner/admin | mutate | Close confirmation |
 
 The initial release offers no tools for server deletion, volume purge or
 package installation. If packages are needed, build the environment from an
@@ -599,10 +560,9 @@ MCP, so Tasks does not replace them.
 | Action | viewer | member | admin |
 |---|:---:|:---:|:---:|
 | View servers/files/execution history | O | O | O |
-| Create Kernels / close own Kernels |  | O | O |
 | Execute Notebook/cell |  | O | O |
 | Cancel own executions |  | O | O |
-| Cancel others' executions/Kernels |  |  | O |
+| Cancel others' executions |  |  | O |
 | Manage MCP policy and unattended execution rights |  |  | O |
 
 Notebook outputs can contain raw data, so the product policy that a project
@@ -662,8 +622,7 @@ A "forbidden function list" cannot make that safe.
 ### 10.1 Common
 
 - Apply the Notebook manifest's CPU/memory/GPU limits as is.
-- Set an overall execution timeout, cell timeout, maximum queued executions
-  and maximum Kernels.
+- Set an overall execution timeout, cell timeout and maximum queued executions.
 - Set an MCP result byte limit and a file read limit.
 - Do not automatically inject secrets/tokens into environment variables or output.
 - Whether outbound network is allowed is decided by runtime policy and
@@ -701,9 +660,7 @@ Default limits:
 ```yaml
 notebook_execution:
   max_running_per_notebook: 1
-  max_kernels_per_notebook: 2
   max_queued_per_project: 20
-  kernel_idle_ttl: 30m
   cell_timeout: 5m
   execution_timeout: 1h
   inline_output_bytes: 65536
@@ -727,7 +684,7 @@ On startup, scan `queued`, `running` and `cancelling` executions.
   and mark it complete
 - If progress cannot be proven, do not automatically re-run the same cell;
   mark it `failed(recovery_uncertain)`
-- cancelling: retry the interrupt and converge to a terminal state
+- cancelling: retry the interrupt on the Kernel of the notebook path, if there is one, and converge to a terminal state
 
 Running arbitrary code twice can cause external side effects, so Piper never
 "re-runs when unsure". The user must explicitly re-run with a new
@@ -794,8 +751,6 @@ Publish these events on the existing `internal/event.Bus`:
 - `notebook.execution.failed`
 - `notebook.execution.cancelled`
 - `notebook.execution.conflicted`
-- `notebook.kernel.created`
-- `notebook.kernel.closed`
 
 Progress events are not published without bound for every cell; they are
 coalesced or rate-limited to a minimum interval. Event payloads never include
@@ -825,7 +780,6 @@ Recommended metrics:
 - `piper_notebook_execution_duration_seconds{runtime,status}`
 - `piper_notebook_execution_queue_depth{project}`, limited or aggregated after
   reviewing project label cardinality
-- `piper_notebook_kernels{runtime,status}`
 - `piper_mcp_requests_total{method,status}`
 - `piper_mcp_tool_calls_total{tool,status}`
 - `piper_mcp_active_sessions`
@@ -843,7 +797,6 @@ Add to the existing `NotebookDetailPanel`:
 
 - Latest execution status and a link to the execution history route
 - Keep "Open Jupyter" while running
-- Number of running Piper kernels/sessions
 - The MCP execution policy
 - Internal endpoints, tokens and host work dirs are not shown to ordinary users
 
@@ -892,9 +845,7 @@ notebook_execution:
   enabled: false
   mcp_policy: approval_required
   max_running_per_notebook: 1
-  max_kernels_per_notebook: 2
   max_queued_per_project: 20
-  kernel_idle_ttl: 30m
   cell_timeout: 5m
   execution_timeout: 1h
   inline_output_bytes: 65536
@@ -922,7 +873,7 @@ execution off must be possible. Config validation rejects:
 ### Phase 1 — Shared Jupyter execution core
 
 - `NotebookGateway` and the Jupyter client
-- KernelSession/NotebookExecution repositories and migrations for both DBs
+- NotebookExecution repository and migrations for both DBs
 - Async scheduler, timeout, interrupt, recovery
 - REST API and OpenAPI
 - Execution history/approval UI
@@ -937,7 +888,7 @@ execution off must be possible. Config validation rejects:
 
 ### Phase 3 — MCP execution
 
-- kernel/execute/get/cancel tools
+- execute/get/cancel tools
 - Approval workflow
 - Idempotency and output/resource limits
 - Audit/metrics

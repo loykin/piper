@@ -301,19 +301,12 @@ each finding, include:
 
 ## Closing the loop
 
-For any finding that reveals a *repeatable class* of bug rather than a
-one-off — a missing `default` case in a switch that exists in multiple
-files, an ignored error return, a manifest that's never applied by CI —
-don't stop at documenting it. Propose (or add) a mechanical, permanent
-check that makes the same class of bug impossible to reintroduce silently:
-a linter rule (e.g., Go's `exhaustive` for unhandled switch cases,
-`errcheck` for discarded errors), a CI job that exercises the real
-deployment artifacts, or a structural refactor (e.g., a single registry
-for driver-specific validation instead of the same hand-written logic
-copied across features) that removes the place the bug could hide in the
-first place.
+A finding is something a normal use breaks, or stored data that is lost or
+wrong. Accepted behaviour (in-memory state gone after a restart, a documented
+limit, a policy choice) is not one: leave it out of the report. The full rule
+is in [Reviewing a change](../workflow.md#reviewing-a-change).
 
-The point of this playbook is to find what testing has missed *so far* —
-not to become the only thing standing between a bug and a release, forever,
-by hand, every time. Anything found once should never need to be found
-this way again.
+Name the cause in the code and what could be deleted; don't propose a
+mechanism to add. When the same class of bug sits in several copies, the
+answer is one owner and the copies deleted. A check in `make lint` keeps such
+a rule once the structure is right; it does not stand in for the structure.

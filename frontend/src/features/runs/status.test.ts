@@ -5,9 +5,8 @@ import type { Step } from './types'
 const step = (status: Step['status']): Step => ({ project_id: 'p', run_id: 'r', step_name: status, status, attempts: 1 })
 
 describe('isRunLive', () => {
-  it('is true only for scheduled and running runs', () => {
+  it('is true only for running runs', () => {
     expect(isRunLive('running')).toBe(true)
-    expect(isRunLive('scheduled')).toBe(true)
     for (const s of ['success', 'failed', 'canceled'] as const) expect(isRunLive(s)).toBe(false)
     expect(isRunLive(undefined)).toBe(false)
   })

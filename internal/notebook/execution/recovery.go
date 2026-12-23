@@ -63,13 +63,15 @@ func (s *Service) recoverQueued(ctx context.Context, exec *NotebookExecution) {
 
 func (s *Service) recoverCancelling(ctx context.Context, exec *NotebookExecution) {
 	server, err := s.deps.Notebooks.Get(ctx, exec.ProjectID, exec.NotebookName)
-	if err == nil && server != nil && server.Status == notebook.StatusRunning && exec.KernelSessionID != "" {
-		if ks, kerr := s.deps.Repo.GetKernelSession(ctx, exec.ProjectID, exec.KernelSessionID); kerr == nil && ks != nil && ks.KernelID != "" {
-			interruptCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			if ierr := s.deps.Gateway.InterruptKernel(interruptCtx, server, ks.KernelID); ierr != nil {
-				slog.Warn("execution: recovery interrupt failed", "execution_id", exec.ID, "err", ierr)
-			}
-			cancel()
+	if err == nil && server != nil && server.Status == notebook.StatusRunning {
+		interruptCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		kernelID, ierr := s.deps.Gateway.FindKernel(interruptCtx, server, exec.NotebookPath)
+		if ierr == nil && kernelID != "" {
+			ierr = s.deps.Gateway.InterruptKernel(interruptCtx, server, kernelID)
+		}
+		cancel()
+		if ierr != nil {
+			slog.Warn("execution: recovery interrupt failed", "execution_id", exec.ID, "err", ierr)
 		}
 	}
 	s.finishExecution(exec, StatusCancelled, ErrCodeExecutionCancelled, "cancelled before piper restart completed")

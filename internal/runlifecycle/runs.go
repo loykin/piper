@@ -55,7 +55,6 @@ type RunRequest struct {
 	YAML              string
 	TemplateVersionID string
 	Params            map[string]any
-	Vars              proto.BuiltinVars
 	Experiment        string
 	OperationID       string // see startOnce
 }
@@ -262,8 +261,7 @@ func (m *Manager) StartSweep(ctx context.Context, projectID string, req SweepReq
 	return runIDs, nil
 }
 
-// StartRunFromAPI starts one run in ctx's project, immediately or, when it is
-// scheduled for the future, stored for the scheduler. It is req.OperationID's
+// StartRunFromAPI starts one run in ctx's project. It is req.OperationID's
 // only run (startOnce).
 func (m *Manager) StartRunFromAPI(ctx context.Context, req RunRequest) (string, error) {
 	projectContext, _ := project.FromContext(ctx)
@@ -287,47 +285,11 @@ func (m *Manager) startRequested(ctx context.Context, projectID, runID string, r
 		return pipeline.InvalidRunInput(fmt.Errorf("build dag: %w", err))
 	}
 
-	// Future-scheduled runs are stored but not enqueued yet.
-	now := time.Now().UTC()
-	vars := req.Vars
-	if vars.ScheduledAt != nil && vars.ScheduledAt.After(now) {
-		_, version, err := m.runSource(ctx, projectID, req.TemplateVersionID, pl)
-		if err != nil {
-			return err
-		}
-		newRun := &run.Run{
-			ID:                runID,
-			ProjectID:         projectID,
-			Experiment:        req.Experiment,
-			PipelineName:      pl.Metadata.Name,
-			PipelineVersion:   version,
-			Status:            run.StatusScheduled,
-			StartedAt:         now,
-			ScheduledAt:       vars.ScheduledAt,
-			PipelineYAML:      yamlText,
-			ParamsJSON:        encodeParams(req.Params),
-			TemplateVersionID: req.TemplateVersionID,
-		}
-		if identity, ok := security.IdentityFromContext(ctx); ok {
-			newRun.CreatedBy = identity.ID
-		}
-		if err := m.deps.RunRepo.Create(ctx, newRun); err != nil {
-			return err
-		}
-		if m.deps.EnqueuePipelineCreated != nil {
-			if err := m.deps.EnqueuePipelineCreated(ctx, newRun); err != nil {
-				slog.Warn("mlflow export enqueue failed", "run_id", runID, "err", err)
-			}
-		}
-		return nil
-	}
-
 	_, err = m.StartRun(ctx, pl, dag, StartRunOptions{
 		RunID:             runID,
 		ProjectID:         projectID,
 		Experiment:        req.Experiment,
 		Params:            req.Params,
-		Vars:              vars,
 		YAML:              yamlText,
 		TemplateVersionID: req.TemplateVersionID,
 	})

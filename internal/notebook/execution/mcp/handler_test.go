@@ -236,7 +236,7 @@ func TestFullMCPFlow(t *testing.T) {
 		"piper_execute_cell":     false,
 		"piper_cancel_execution": false,
 	}
-	notImplemented := []string{"piper_start_notebook_server", "piper_create_kernel_session", "piper_close_kernel_session"}
+	notImplemented := []string{"piper_start_notebook_server"}
 	for _, td := range toolsOut.Tools {
 		for _, missing := range notImplemented {
 			if td.Name == missing {

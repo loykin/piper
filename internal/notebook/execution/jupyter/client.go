@@ -103,8 +103,7 @@ func (c *Client) WithHTTPClient(h *http.Client) *Client {
 // ensureXSRFToken performs Jupyter Server's XSRF handshake exactly once per
 // Client: Tornado (which jupyter_server is built on) rejects every
 // non-idempotent request — POST/PUT/PATCH/DELETE, i.e. every state-changing
-// call this package makes: CreateSession, DeleteSession, InterruptKernel,
-// RestartKernel, PutContents — with 403 "'_xsrf' argument missing" unless
+// call this package makes: CreateSession, InterruptKernel, PutContents — with 403 "'_xsrf' argument missing" unless
 // the caller first obtains the _xsrf cookie Jupyter sets on an HTML page
 // response and echoes its value back as the X-XSRFToken header on the
 // state-changing request. Every runtime (baremetal, docker, k8s) launches
@@ -323,7 +322,8 @@ type SessionModel struct {
 	Kernel SessionKernel `json:"kernel"`
 }
 
-// CreateSession starts a new kernel session bound to notebookPath.
+// CreateSession returns the session bound to notebookPath, starting it and its
+// kernel if there is none: Jupyter keeps one session per path.
 func (c *Client) CreateSession(ctx context.Context, notebookPath, kernelName string) (*SessionModel, error) {
 	req := SessionModel{
 		Path: notebookPath,
@@ -340,38 +340,16 @@ func (c *Client) CreateSession(ctx context.Context, notebookPath, kernelName str
 	return &out, nil
 }
 
-// GetSession fetches the current state of a session by ID.
-func (c *Client) GetSession(ctx context.Context, id string) (*SessionModel, error) {
-	var out SessionModel
-	if err := c.do(ctx, http.MethodGet, "/api/sessions/"+url.PathEscape(id), nil, &out); err != nil {
+// ListSessions returns every open session. Jupyter has no lookup by path.
+func (c *Client) ListSessions(ctx context.Context) ([]SessionModel, error) {
+	var out []SessionModel
+	if err := c.do(ctx, http.MethodGet, "/api/sessions", nil, &out); err != nil {
 		return nil, err
 	}
-	return &out, nil
+	return out, nil
 }
 
-// DeleteSession terminates a session (and, per Jupyter Server default
-// behavior, its kernel unless another session still references it).
-func (c *Client) DeleteSession(ctx context.Context, id string) error {
-	return c.do(ctx, http.MethodDelete, "/api/sessions/"+url.PathEscape(id), nil, nil)
-}
-
-// InterruptKernel sends SIGINT to the kernel's execution — the graceful
-// cancellation path used before Piper considers restarting it (§6.3).
+// InterruptKernel sends SIGINT to the kernel's execution (§6.3).
 func (c *Client) InterruptKernel(ctx context.Context, kernelID string) error {
 	return c.do(ctx, http.MethodPost, "/api/kernels/"+url.PathEscape(kernelID)+"/interrupt", nil, nil)
-}
-
-// RestartKernel restarts a possibly-wedged kernel in place, keeping its ID.
-func (c *Client) RestartKernel(ctx context.Context, kernelID string) error {
-	return c.do(ctx, http.MethodPost, "/api/kernels/"+url.PathEscape(kernelID)+"/restart", nil, nil)
-}
-
-// GetKernel fetches kernel status (used by recovery to check whether a
-// kernel from before a Piper restart is still alive).
-func (c *Client) GetKernel(ctx context.Context, kernelID string) (*SessionKernel, error) {
-	var out SessionKernel
-	if err := c.do(ctx, http.MethodGet, "/api/kernels/"+url.PathEscape(kernelID), nil, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

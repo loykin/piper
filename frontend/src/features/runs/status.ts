@@ -2,7 +2,7 @@ import type { Run, Step } from './types'
 
 /** A run that can still change: its steps run, its artifacts and logs grow. */
 export function isRunLive(status: Run['status'] | undefined): boolean {
-  return status === 'running' || status === 'scheduled'
+  return status === 'running'
 }
 
 /**

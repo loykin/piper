@@ -91,7 +91,7 @@ func (m *Manager) CleanupScheduleRetention(ctx context.Context) {
 		kept := 0
 		deleteIDs := make([]string, 0)
 		for _, r := range runs {
-			if r.EndedAt == nil || r.Status == run.StatusRunning || r.Status == run.StatusScheduled {
+			if r.EndedAt == nil || r.Status == run.StatusRunning {
 				continue
 			}
 			if kept < sc.MaxRuns {

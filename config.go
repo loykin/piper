@@ -58,7 +58,6 @@ type (
 	OutboundPolicy           = outbound.Policy
 
 	RunOptions          = execplane.RunOptions
-	BuiltinVars         = execplane.BuiltinVars
 	SystemSettings      = execplane.SystemSettings
 	RuntimeSettings     = execplane.RuntimeSettings
 	MemberBackends      = execplane.MemberBackends

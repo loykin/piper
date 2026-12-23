@@ -24,17 +24,13 @@ type Repository interface {
 	// FinalizeStatusCAS is the only write of a terminal status, and
 	// Queue.endRunLocked its only caller. It transitions a run to a terminal
 	// status (to must be one of StatusSuccess/StatusFailed/StatusCanceled),
-	// but only if the row isn't already terminal. A run can be created as either StatusScheduled or
-	// StatusRunning depending on the entry path (see startRun vs createRun),
-	// so this guards on "not already finalized" rather than a specific prior
-	// status — a retried write whose earlier attempt already landed, or a
+	// but only if the row isn't already terminal: a retried write whose earlier attempt already landed, or a
 	// second finalize attempt racing the first, gets applied=false (not an
 	// error) instead of clobbering whichever terminal status won first.
 	FinalizeStatusCAS(ctx context.Context, projectID, id, to string, endedAt *time.Time) (applied bool, err error)
-	MarkRunning(ctx context.Context, projectID, id string, startedAt time.Time) error
 	Delete(ctx context.Context, projectID, id string) error
 	GetLatestSuccessful(ctx context.Context, projectID, pipelineName string) (*Run, error)
-	// ListTerminalBefore returns terminal (non-running, non-scheduled) runs
+	// ListTerminalBefore returns terminal (non-running) runs
 	// whose EndedAt is before cutoff, ordered oldest-first. Used by retention
 	// cleanup so it only pulls candidates that might actually be expired,
 	// instead of the project's entire run history.

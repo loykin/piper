@@ -214,32 +214,12 @@ CREATE TABLE notebook_history (
 );
 CREATE INDEX idx_notebook_history_project ON notebook_history(project_id, stopped_at);
 
-CREATE TABLE kernel_sessions (
-    id                 TEXT      NOT NULL,
-    project_id         TEXT      NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    notebook_name      TEXT      NOT NULL,
-    notebook_path      TEXT      NOT NULL DEFAULT '',
-    jupyter_session_id TEXT      NOT NULL DEFAULT '',
-    kernel_id          TEXT      NOT NULL DEFAULT '',
-    kernel_name        TEXT      NOT NULL DEFAULT '',
-    status             TEXT      NOT NULL DEFAULT 'starting',
-    created_by         TEXT      NOT NULL DEFAULT '',
-    client_id          TEXT      NOT NULL DEFAULT '',
-    last_activity_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    created_at         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    closed_at          TIMESTAMP NULL,
-    PRIMARY KEY (project_id, id)
-);
-CREATE INDEX idx_kernel_sessions_notebook ON kernel_sessions(project_id, notebook_name, created_at);
-CREATE INDEX idx_kernel_sessions_status_activity ON kernel_sessions(status, last_activity_at);
-
 CREATE TABLE notebook_executions (
     id                TEXT      NOT NULL,
     project_id        TEXT      NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     notebook_name     TEXT      NOT NULL,
     notebook_path     TEXT      NOT NULL DEFAULT '',
     result_path       TEXT      NOT NULL DEFAULT '',
-    kernel_session_id TEXT      NOT NULL DEFAULT '',
     kind              TEXT      NOT NULL DEFAULT 'notebook',
     edit_mode         TEXT      NOT NULL DEFAULT '',
     cell_index        INTEGER   NOT NULL DEFAULT 0,

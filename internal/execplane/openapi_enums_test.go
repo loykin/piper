@@ -82,10 +82,8 @@ var openAPIEnumValues = map[string][]string{
 	"NotebookVolume.status": strs(notebook.VolumeStatusBound, notebook.VolumeStatusReleased),
 	"GET /api/projects/{project_id}/notebook-volumes/{id}/files header X-Piper-Files-Truncated": strs(
 		strconv.FormatBool(true), strconv.FormatBool(false)),
-	// notebook contents, kernels, executions (internal/notebook/execution)
-	"NotebookContentEntry.type": strs(jupyter.ContentDirectory, jupyter.ContentNotebook, jupyter.ContentFile),
-	"KernelSession.status": strs(execution.KernelStatusStarting, execution.KernelStatusIdle, execution.KernelStatusBusy,
-		execution.KernelStatusRestarting, execution.KernelStatusClosed, execution.KernelStatusFailed),
+	// notebook contents, executions (internal/notebook/execution)
+	"NotebookContentEntry.type":       strs(jupyter.ContentDirectory, jupyter.ContentNotebook, jupyter.ContentFile),
 	"NotebookExecutionCode.edit_mode": strs(execution.CellEditAppend, execution.CellEditReplace),
 	"NotebookExecution.kind":          strs(execution.KindNotebook, execution.KindCell),
 	"NotebookExecution.status": strs(execution.StatusAwaitingApproval, execution.StatusQueued, execution.StatusRunning,
@@ -122,7 +120,7 @@ func credentialKinds() []string {
 }
 
 func runStatuses() []string {
-	return strs(run.StatusScheduled, run.StatusRunning, run.StatusSuccess, run.StatusFailed, run.StatusCanceled)
+	return strs(run.StatusRunning, run.StatusSuccess, run.StatusFailed, run.StatusCanceled)
 }
 
 func scheduleTypes() []string {

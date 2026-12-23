@@ -160,12 +160,10 @@ var openAPISchemaTypes = []schemaBinding{
 	{"NotebookHistory", goTypeOf[notebook.NotebookHistoryResponse](), responseSchema},
 	{"NotebookVolume", goTypeOf[notebook.NotebookVolumeResponse](), responseSchema},
 	{"NotebookVolumeFiles", goTypeOf[[]string](), responseSchema},
-	// notebook contents, kernel sessions, executions (internal/notebook/execution)
+	// notebook contents, executions (internal/notebook/execution)
 	{"NotebookContentEntry", goTypeOf[execution.ContentEntryResponse](), responseSchema},
 	{"NotebookDocument", goTypeOf[execution.DocumentResponse](), responseSchema},
 	{"PutNotebookDocumentRequest", goTypeOf[execution.PutDocumentRequest](), requestSchema},
-	{"KernelSession", goTypeOf[execution.KernelSessionResponse](), responseSchema},
-	{"CreateKernelSessionRequest", goTypeOf[execution.CreateKernelSessionRequest](), requestSchema},
 	{"NotebookExecution", goTypeOf[execution.NotebookExecutionResponse](), responseSchema},
 	{"NotebookExecutionCode", goTypeOf[execution.ExecutionCodeResponse](), responseSchema},
 	{"NotebookExecutionCodeCell", goTypeOf[execution.CodeCellResponse](), responseSchema},

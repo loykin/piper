@@ -91,7 +91,7 @@ func (d Deps) cancelRuns(ctx context.Context, projectID string) error {
 		return fmt.Errorf("list runs: %w", err)
 	}
 	for _, r := range runs {
-		if r.Status == run.StatusRunning || r.Status == run.StatusScheduled {
+		if r.Status == run.StatusRunning {
 			if err := d.Runs.CancelRun(ctx, projectID, r.ID); err != nil {
 				slog.Warn("projectcleanup: cancel run failed", "project_id", projectID, "run_id", r.ID, "err", err)
 			}

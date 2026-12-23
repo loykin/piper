@@ -253,7 +253,7 @@ writes no directory row. That is by design: it is not a Home path.
 | Plane | Tables |
 |---|---|
 | Control | `project_directory` (new: `id`, `name`, `description`, `owner_member_id`, `created_at`, `updated_at`), `project_members` (FK → `project_directory`), `users`, `auth_sessions`, `login_history`, `federation_members`, `federation_audit_events` |
-| Execution | `projects` (narrowed to `id`, `created_at`; the parent of every project-owned row and the input of the project token), `runs`, `steps`, `run_metrics`, `logs`, `schedules`, `pipeline_templates`, `notebook_*`, `kernel_sessions`, `services`, `service_history`, `viewers`, `uploads`, `credentials`, `credential_values`, `alert_rules`, `mlflow_*`, `integration_outbox_events`, `project_mutations` |
+| Execution | `projects` (narrowed to `id`, `created_at`; the parent of every project-owned row and the input of the project token), `runs`, `steps`, `run_metrics`, `logs`, `schedules`, `pipeline_templates`, `notebook_*`, `services`, `service_history`, `viewers`, `uploads`, `credentials`, `credential_values`, `alert_rules`, `mlflow_*`, `integration_outbox_events`, `project_mutations` |
 
 - **No shared row, no cross-plane FK.** The directory entry and the Member's
   `projects` row are different tables with one writer each. On the Home,

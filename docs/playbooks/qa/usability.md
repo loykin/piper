@@ -217,10 +217,9 @@ Nielsen's ten heuristics, phrased for Piper. Tag every finding with one.
 - Write the report to `.working/usability/usability-YYYY-MM-DD.md`
   (gitignored; [docs/README.md](../../README.md) rule 5). This playbook
   never stores results.
-- Every finding of severity 2 or above becomes a task. Fixes land with
-  the usual per-change checks; a finding that is a repeatable class (an
-  unlabeled error path, a missing empty state) also gets a mechanical
-  check where one fits, such as a page-conventions row.
+- A finding becomes a task only after the coordinator's first question in
+  [Reviewing a change](../workflow.md#reviewing-a-change): it breaks a normal
+  use, and the fix removes a cause. Severity alone does not make a task.
 - If a scenario no longer matches the product, fix the table above in the
   same change.
 

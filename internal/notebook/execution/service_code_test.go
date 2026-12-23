@@ -133,7 +133,7 @@ func TestChangedCodeIsNotRun(t *testing.T) {
 			if got := ran(); len(got) != 0 {
 				t.Fatalf("ran %q after the code changed", got)
 			}
-			if final.KernelSessionID != "" {
+			if len(h.gateway.kernels) != 0 {
 				t.Fatal("a kernel was started for a run that was refused")
 			}
 		})

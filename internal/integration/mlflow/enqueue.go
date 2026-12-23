@@ -28,13 +28,7 @@ func resolveExportIntegration(ctx context.Context, repo Repository, projectID st
 // EnqueuePipelineRunCreated durably records a pipeline_run.created outbox
 // event (design doc section 7.1) for runID, if and only if projectID has an
 // enabled default integration with ExportPipelines=true. This is called
-// from both of internal/runlifecycle's StartRun call sites (the immediate-
-// dispatch path and the future-scheduled-run path in
-// startRunFromAPI) — mirroring where run.Run.StorageBackend is
-// stamped, per this task's brief — since design doc section 7.1's payload
-// explicitly carries a "start/scheduled time" field, meaning a
-// future-scheduled run's creation is exported too, not only an immediately
-// dispatched one.
+// from internal/runlifecycle's StartRun.
 //
 // This performs no outbound MLflow call — only a local read (the
 // integration lookup) and a local durable write (the outbox insert) — so it

@@ -103,17 +103,3 @@ type TaskResult struct {
 	Attempt   int                `json:"attempt"`
 	Metrics   map[string]float64 `json:"metrics,omitempty"`
 }
-
-// RunRequest is used by a client to request a pipeline run
-type RunRequest struct {
-	PipelineYAML string         `json:"pipeline_yaml"`
-	Params       map[string]any `json:"params,omitempty"`
-	WorkDir      string         `json:"work_dir,omitempty"`
-	OutputDir    string         `json:"output_dir,omitempty"`
-	Vars         BuiltinVars    `json:"vars,omitempty"`
-}
-
-// RunResponse is the response to a run request
-type RunResponse struct {
-	RunID string `json:"run_id"`
-}

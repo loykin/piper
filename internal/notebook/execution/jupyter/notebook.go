@@ -4,8 +4,7 @@
 // messaging (channels.go), and .ipynb parse/serialize plus Jupyter
 // message -> cell output mapping (this file).
 //
-// This package knows nothing about Piper's domain model (KernelSession,
-// NotebookExecution) or persistence — it only speaks Jupyter's wire
+// This package knows nothing about Piper's domain model (NotebookExecution) or persistence — it only speaks Jupyter's wire
 // protocol. See docs/design/jupyter-mcp-execution.md §4.1 for the package
 // boundary this mirrors.
 package jupyter

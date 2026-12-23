@@ -20,7 +20,7 @@ export type Tone =
   | 'accent'
 
 // Every status string the backend sends (runs, steps, notebooks, services,
-// executions, volumes, integrations, kernels, Member connections). An
+// executions, volumes, integrations, Member connections). An
 // unlisted status renders neutral grey, so `status.test.ts` fails when one
 // the UI shows is missing here.
 const STATUS_TONE: Record<string, Tone> = {
@@ -36,7 +36,6 @@ const STATUS_TONE: Record<string, Tone> = {
   delivered: 'success',
   // in progress
   running: 'info',
-  busy: 'info',
   bound: 'info',
   syncing: 'info',
   delivering: 'info',
@@ -64,13 +63,9 @@ const STATUS_TONE: Record<string, Tone> = {
   stopped: 'neutral',
   released: 'neutral',
   disabled: 'neutral',
-  idle: 'neutral',
-  closed: 'neutral',
   never_connected: 'neutral',
-  scheduled: 'scheduled',
   provisioning: 'scheduled',
   starting: 'starting',
-  restarting: 'starting',
 }
 
 /** Every status the table above knows — for the coverage test. */
@@ -82,7 +77,7 @@ export function statusTone(status: string): Tone {
 }
 
 /** Statuses that are still changing and get a pulsing indicator. */
-export const LIVE_STATUSES = new Set(['running', 'provisioning', 'starting', 'stopping', 'restarting', 'cancelling', 'syncing', 'delivering', 'retrying', 'recovering'])
+export const LIVE_STATUSES = new Set(['running', 'provisioning', 'starting', 'stopping', 'cancelling', 'syncing', 'delivering', 'retrying', 'recovering'])
 
 /** Foreground text. */
 export const toneText: Record<Tone, string> = {

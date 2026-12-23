@@ -40,16 +40,6 @@ type FileContent struct {
 	Size    int64
 }
 
-// KernelSessionInfo is what NotebookGateway returns after creating or
-// looking up a Jupyter-native session — the Jupyter-side identifiers Piper
-// stores internally on KernelSession but never returns to a caller.
-type KernelSessionInfo struct {
-	JupyterSessionID string
-	KernelID         string
-	KernelName       string
-	Status           string
-}
-
 // NotebookGateway abstracts Jupyter Server access behind the runtime
 // boundary (design doc §4.2): every runtime (baremetal/docker/k8s) already
 // exposes the same Jupyter Server REST/WebSocket API through
@@ -71,20 +61,19 @@ type NotebookGateway interface {
 	// doc comment.
 	ReadFile(ctx context.Context, server *notebook.NotebookServer, path string) (*FileContent, error)
 
-	// CreateKernelSession starts a new Jupyter session+kernel bound to
-	// notebookPath. piperSessionID becomes the Jupyter messaging-protocol
-	// "session" field used to correlate kernel channel messages.
-	CreateKernelSession(ctx context.Context, server *notebook.NotebookServer, notebookPath, kernelName string) (*KernelSessionInfo, error)
-	GetKernelSession(ctx context.Context, server *notebook.NotebookServer, jupyterSessionID string) (*KernelSessionInfo, error)
-	DeleteKernelSession(ctx context.Context, server *notebook.NotebookServer, jupyterSessionID string) error
+	// OpenKernel returns the id of the kernel Jupyter runs notebookPath on,
+	// starting one if there is none.
+	OpenKernel(ctx context.Context, server *notebook.NotebookServer, notebookPath string) (string, error)
+	// FindKernel is OpenKernel without starting one: "" when there is none.
+	FindKernel(ctx context.Context, server *notebook.NotebookServer, notebookPath string) (string, error)
 	InterruptKernel(ctx context.Context, server *notebook.NotebookServer, kernelID string) error
-	RestartKernel(ctx context.Context, server *notebook.NotebookServer, kernelID string) error
 
 	// OpenChannel opens the kernel channels WebSocket used to execute
 	// cells. Callers hold it open for the duration of one
 	// NotebookExecution run (across all its cells) and Close it when done —
 	// design doc §5.1: "only one execute request is sent to a kernel at a time".
-	OpenChannel(ctx context.Context, server *notebook.NotebookServer, kernelID, piperSessionID string) (KernelChannel, error)
+	// sessionID is the messaging-protocol "session" the messages carry.
+	OpenChannel(ctx context.Context, server *notebook.NotebookServer, kernelID, sessionID string) (KernelChannel, error)
 }
 
 // KernelChannel is the minimal surface Service needs from an open kernel
@@ -239,37 +228,25 @@ func ensureParentDirs(ctx context.Context, client *jupyter.Client, path string) 
 	return nil
 }
 
-func (g gatewayImpl) CreateKernelSession(ctx context.Context, server *notebook.NotebookServer, notebookPath, kernelName string) (*KernelSessionInfo, error) {
-	session, err := g.client(server).CreateSession(ctx, notebookPath, kernelName)
+func (g gatewayImpl) OpenKernel(ctx context.Context, server *notebook.NotebookServer, notebookPath string) (string, error) {
+	session, err := g.client(server).CreateSession(ctx, notebookPath, "python3")
 	if err != nil {
-		return nil, mapGatewayErr("create kernel session", err)
+		return "", mapGatewayErr("open kernel", err)
 	}
-	return &KernelSessionInfo{
-		JupyterSessionID: session.ID,
-		KernelID:         session.Kernel.ID,
-		KernelName:       session.Kernel.Name,
-		Status:           session.Kernel.State,
-	}, nil
+	return session.Kernel.ID, nil
 }
 
-func (g gatewayImpl) GetKernelSession(ctx context.Context, server *notebook.NotebookServer, jupyterSessionID string) (*KernelSessionInfo, error) {
-	session, err := g.client(server).GetSession(ctx, jupyterSessionID)
+func (g gatewayImpl) FindKernel(ctx context.Context, server *notebook.NotebookServer, notebookPath string) (string, error) {
+	sessions, err := g.client(server).ListSessions(ctx)
 	if err != nil {
-		return nil, mapGatewayErr("get kernel session", err)
+		return "", mapGatewayErr("find kernel", err)
 	}
-	return &KernelSessionInfo{
-		JupyterSessionID: session.ID,
-		KernelID:         session.Kernel.ID,
-		KernelName:       session.Kernel.Name,
-		Status:           session.Kernel.State,
-	}, nil
-}
-
-func (g gatewayImpl) DeleteKernelSession(ctx context.Context, server *notebook.NotebookServer, jupyterSessionID string) error {
-	if err := g.client(server).DeleteSession(ctx, jupyterSessionID); err != nil {
-		return mapGatewayErr("delete kernel session", err)
+	for _, session := range sessions {
+		if session.Path == notebookPath {
+			return session.Kernel.ID, nil
+		}
 	}
-	return nil
+	return "", nil
 }
 
 func (g gatewayImpl) InterruptKernel(ctx context.Context, server *notebook.NotebookServer, kernelID string) error {
@@ -279,15 +256,8 @@ func (g gatewayImpl) InterruptKernel(ctx context.Context, server *notebook.Noteb
 	return nil
 }
 
-func (g gatewayImpl) RestartKernel(ctx context.Context, server *notebook.NotebookServer, kernelID string) error {
-	if err := g.client(server).RestartKernel(ctx, kernelID); err != nil {
-		return mapGatewayErr("restart kernel", err)
-	}
-	return nil
-}
-
-func (g gatewayImpl) OpenChannel(ctx context.Context, server *notebook.NotebookServer, kernelID, piperSessionID string) (KernelChannel, error) {
-	ch, err := jupyter.DialChannel(ctx, server.Endpoint, server.ProjectID, server.Name, kernelID, piperSessionID, server.Token)
+func (g gatewayImpl) OpenChannel(ctx context.Context, server *notebook.NotebookServer, kernelID, sessionID string) (KernelChannel, error) {
+	ch, err := jupyter.DialChannel(ctx, server.Endpoint, server.ProjectID, server.Name, kernelID, sessionID, server.Token)
 	if err != nil {
 		return nil, mapGatewayErr("open kernel channel", err)
 	}

@@ -160,9 +160,7 @@ notebook:
 notebook_execution:
   mcp_policy: approval_required # disabled | approval_required | allowed
   max_running_per_notebook: 1
-  max_kernels_per_notebook: 2
   max_queued_per_project: 20
-  kernel_idle_ttl: 30m
   cell_timeout: 5m
   execution_timeout: 1h
   inline_output_bytes: 65536

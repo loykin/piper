@@ -103,8 +103,8 @@ func validateDatabase(key string, db DatabaseConfig) error {
 func validateNotebookExecution(c NotebookExecutionConfig) error {
 	if err := execution.ValidateConfig(
 		c.MCPPolicy,
-		c.MaxRunningPerNotebook, c.MaxKernelsPerNotebook, c.MaxQueuedPerProject,
-		c.KernelIdleTTL, c.CellTimeout, c.ExecutionTimeout,
+		c.MaxRunningPerNotebook, c.MaxQueuedPerProject,
+		c.CellTimeout, c.ExecutionTimeout,
 		c.InlineOutputBytes, c.FileReadBytes,
 	); err != nil {
 		return fmt.Errorf("config: %w", err)

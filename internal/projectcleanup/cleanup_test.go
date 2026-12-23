@@ -308,7 +308,6 @@ func (r *fakeRunRepo) FinalizeStatusCAS(_ context.Context, _, id, to string, _ *
 	r.finalizedStatus[id] = to
 	return true, nil
 }
-func (r *fakeRunRepo) MarkRunning(context.Context, string, string, time.Time) error { return nil }
 func (r *fakeRunRepo) Delete(_ context.Context, _, id string) error {
 	delete(r.runs, id)
 	return nil
@@ -531,7 +530,6 @@ func TestCleanupRunsCancelsNonTerminalAndDeletesNone(t *testing.T) {
 	const projectID = "proj-a"
 	runRepo := newFakeRunRepo(
 		&run.Run{ID: "run-running", ProjectID: projectID, Status: run.StatusRunning},
-		&run.Run{ID: "run-scheduled", ProjectID: projectID, Status: run.StatusScheduled},
 		&run.Run{ID: "run-done", ProjectID: projectID, Status: run.StatusSuccess},
 	)
 	deleter := &fakeRunDeleter{}
@@ -545,13 +543,10 @@ func TestCleanupRunsCancelsNonTerminalAndDeletesNone(t *testing.T) {
 	if runRepo.finalizedStatus["run-running"] != run.StatusCanceled {
 		t.Fatalf("run-running finalized status = %q, want canceled", runRepo.finalizedStatus["run-running"])
 	}
-	if runRepo.finalizedStatus["run-scheduled"] != run.StatusCanceled {
-		t.Fatalf("run-scheduled finalized status = %q, want canceled", runRepo.finalizedStatus["run-scheduled"])
-	}
 	if _, ok := runRepo.finalizedStatus["run-done"]; ok {
 		t.Fatal("already-terminal run was canceled")
 	}
-	if len(deleter.deletedIDs) != 0 || len(runRepo.runs) != 3 {
+	if len(deleter.deletedIDs) != 0 || len(runRepo.runs) != 2 {
 		t.Fatalf("cleanup deleted runs: deleted=%v remaining=%d", deleter.deletedIDs, len(runRepo.runs))
 	}
 }

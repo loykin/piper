@@ -33,102 +33,13 @@ func qmarks(n int) string {
 	return s[:len(s)-2]
 }
 
-const kernelSessionCols = `id, project_id, notebook_name, notebook_path, jupyter_session_id, kernel_id, kernel_name, status, created_by, client_id, last_activity_at, created_at, closed_at`
-
-func (r *executionRepo) CreateKernelSession(ctx context.Context, k *execution.KernelSession) error {
-	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`INSERT INTO kernel_sessions (` + kernelSessionCols + `) VALUES (` + qmarks(13) + `)`)
-		_, err := db.ExecContext(ctx, q,
-			k.ID, k.ProjectID, k.NotebookName, k.NotebookPath, k.JupyterSessionID, k.KernelID, k.KernelName,
-			k.Status, k.CreatedBy, k.ClientID, k.LastActivityAt, k.CreatedAt, k.ClosedAt)
-		return err
-	})
-}
-
-func (r *executionRepo) GetKernelSession(ctx context.Context, projectID, id string) (*execution.KernelSession, error) {
-	var k execution.KernelSession
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`SELECT ` + kernelSessionCols + ` FROM kernel_sessions WHERE project_id=? AND id=?`)
-		return db.GetContext(ctx, &k, q, projectID, id)
-	})
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &k, nil
-}
-
-func (r *executionRepo) ListKernelSessions(ctx context.Context, projectID, notebookName, createdBy string, limit, offset int) ([]*execution.KernelSession, error) {
-	query := `SELECT ` + kernelSessionCols + ` FROM kernel_sessions WHERE project_id=? AND notebook_name=?`
-	args := []any{projectID, notebookName}
-	if createdBy != "" {
-		query += ` AND created_by=?`
-		args = append(args, createdBy)
-	}
-	query += ` ORDER BY created_at DESC`
-	if limit > 0 {
-		query += ` LIMIT ? OFFSET ?`
-		args = append(args, limit, offset)
-	}
-	var out []*execution.KernelSession
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.SelectContext(ctx, &out, db.Rebind(query), args...)
-	})
-	if out == nil {
-		out = []*execution.KernelSession{}
-	}
-	return out, err
-}
-
-func (r *executionRepo) UpdateKernelSession(ctx context.Context, k *execution.KernelSession) error {
-	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`UPDATE kernel_sessions SET jupyter_session_id=?, kernel_id=?, kernel_name=?, status=?, last_activity_at=?, closed_at=? WHERE project_id=? AND id=?`)
-		res, err := db.ExecContext(ctx, q,
-			k.JupyterSessionID, k.KernelID, k.KernelName, k.Status, k.LastActivityAt, k.ClosedAt, k.ProjectID, k.ID)
-		if err != nil {
-			return err
-		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return execution.ErrNotFound
-		}
-		return nil
-	})
-}
-
-func (r *executionRepo) CountOpenKernelSessions(ctx context.Context, projectID, notebookName string) (int, error) {
-	var count int
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`SELECT COUNT(*) FROM kernel_sessions WHERE project_id=? AND notebook_name=? AND status NOT IN (?, ?)`)
-		return db.GetContext(ctx, &count, q, projectID, notebookName, execution.KernelStatusClosed, execution.KernelStatusFailed)
-	})
-	return count, err
-}
-
-func (r *executionRepo) ListStaleKernelSessions(ctx context.Context, cutoff time.Time) ([]*execution.KernelSession, error) {
-	var out []*execution.KernelSession
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`SELECT ` + kernelSessionCols + ` FROM kernel_sessions WHERE status NOT IN (?, ?) AND last_activity_at < ?`)
-		return db.SelectContext(ctx, &out, q, execution.KernelStatusClosed, execution.KernelStatusFailed, cutoff)
-	})
-	if out == nil {
-		out = []*execution.KernelSession{}
-	}
-	return out, err
-}
-
-const executionCols = `id, project_id, notebook_name, notebook_path, result_path, kernel_session_id, kind, edit_mode, cell_index, status, requested_by, client_id, idempotency_key, request_hash, source_sha256, base_content_hash, current_cell, total_cells, error_code, error_message, approved_by, approved_at, denied_by, denied_at, queued_at, started_at, finished_at, updated_at`
+const executionCols = `id, project_id, notebook_name, notebook_path, result_path, kind, edit_mode, cell_index, status, requested_by, client_id, idempotency_key, request_hash, source_sha256, base_content_hash, current_cell, total_cells, error_code, error_message, approved_by, approved_at, denied_by, denied_at, queued_at, started_at, finished_at, updated_at`
 
 func (r *executionRepo) CreateExecution(ctx context.Context, e *execution.NotebookExecution) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`INSERT INTO notebook_executions (` + executionCols + `) VALUES (` + qmarks(28) + `)`)
+		q := db.Rebind(`INSERT INTO notebook_executions (` + executionCols + `) VALUES (` + qmarks(27) + `)`)
 		_, err := db.ExecContext(ctx, q,
-			e.ID, e.ProjectID, e.NotebookName, e.NotebookPath, e.ResultPath, e.KernelSessionID, e.Kind, e.EditMode, e.CellIndex, e.Status,
+			e.ID, e.ProjectID, e.NotebookName, e.NotebookPath, e.ResultPath, e.Kind, e.EditMode, e.CellIndex, e.Status,
 			e.RequestedBy, e.ClientID, e.IdempotencyKey, e.RequestHash, e.SourceSHA256, e.BaseContentHash,
 			e.CurrentCell, e.TotalCells, e.ErrorCode, e.ErrorMessage,
 			e.ApprovedBy, e.ApprovedAt, e.DeniedBy, e.DeniedAt, e.QueuedAt, e.StartedAt, e.FinishedAt, e.UpdatedAt)
@@ -211,9 +122,9 @@ func (r *executionRepo) CountExecutions(ctx context.Context, projectID, notebook
 
 func (r *executionRepo) UpdateExecution(ctx context.Context, e *execution.NotebookExecution) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`UPDATE notebook_executions SET kernel_session_id=?, status=?, current_cell=?, total_cells=?, error_code=?, error_message=?, approved_by=?, approved_at=?, denied_by=?, denied_at=?, started_at=?, finished_at=?, updated_at=? WHERE project_id=? AND id=?`)
+		q := db.Rebind(`UPDATE notebook_executions SET status=?, current_cell=?, total_cells=?, error_code=?, error_message=?, approved_by=?, approved_at=?, denied_by=?, denied_at=?, started_at=?, finished_at=?, updated_at=? WHERE project_id=? AND id=?`)
 		res, err := db.ExecContext(ctx, q,
-			e.KernelSessionID, e.Status, e.CurrentCell, e.TotalCells, e.ErrorCode, e.ErrorMessage,
+			e.Status, e.CurrentCell, e.TotalCells, e.ErrorCode, e.ErrorMessage,
 			e.ApprovedBy, e.ApprovedAt, e.DeniedBy, e.DeniedAt, e.StartedAt, e.FinishedAt, e.UpdatedAt, e.ProjectID, e.ID)
 		if err != nil {
 			return err

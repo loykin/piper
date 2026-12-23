@@ -77,12 +77,10 @@ type Channel struct {
 }
 
 // DialChannel opens the kernel channels WebSocket for kernelID, scoped to
-// piperSessionID (Piper's own KernelSession.ID, reused as the Jupyter
-// messaging-protocol "session" field so replies can be correlated back to
-// this Channel — distinct from the Jupyter-native session/kernel IDs the
-// REST client deals with).
-func DialChannel(ctx context.Context, endpoint, projectID, notebookName, kernelID, piperSessionID, token string) (*Channel, error) {
-	wsURL, err := BuildWebSocketURL(endpoint, projectID, notebookName, kernelID, piperSessionID)
+// sessionID, the messaging-protocol "session" of this client: the caller picks
+// a unique one. It is not the Jupyter session of the Sessions API.
+func DialChannel(ctx context.Context, endpoint, projectID, notebookName, kernelID, sessionID, token string) (*Channel, error) {
+	wsURL, err := BuildWebSocketURL(endpoint, projectID, notebookName, kernelID, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +93,7 @@ func DialChannel(ctx context.Context, endpoint, projectID, notebookName, kernelI
 	if err != nil {
 		return nil, &opaqueError{op: "kernel channel connect", err: err}
 	}
-	return &Channel{conn: conn, sessionID: piperSessionID, username: "piper"}, nil
+	return &Channel{conn: conn, sessionID: sessionID, username: "piper"}, nil
 }
 
 // Close closes the underlying WebSocket connection.

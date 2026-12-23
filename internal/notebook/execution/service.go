@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -30,7 +29,7 @@ const (
 
 // ErrForbidden is returned when actor lacks ownership/role to act on a
 // resource it otherwise has read access to (e.g. a member trying to cancel
-// another member's execution — design doc §9.1: "cancelling others' executions/kernels" is
+// another member's execution — design doc §9.1: "cancelling others' executions" is
 // admin-only). The REST handler maps this to 403.
 var ErrForbidden = errors.New("execution: forbidden")
 
@@ -47,12 +46,6 @@ type Actor struct {
 	ClientID string
 }
 
-// CreateKernelSessionRequest is the input to Service.CreateKernelSession.
-type CreateKernelSessionRequest struct {
-	NotebookPath string `json:"path"`
-	KernelName   string `json:"kernel_name"` // defaults to "python3" when empty
-}
-
 // CellEdit describes a single-cell execution request (design doc §6.2).
 type CellEdit struct {
 	Mode   string // CellEditAppend | CellEditReplace
@@ -64,7 +57,6 @@ type CellEdit struct {
 type CreateExecutionRequest struct {
 	Kind            string // KindNotebook | KindCell
 	Path            string
-	KernelSessionID string
 	Edit            *CellEdit // required for KindCell
 	CreateIfMissing bool
 	TimeoutSeconds  int
@@ -88,8 +80,8 @@ type Deps struct {
 	NewID func() string
 }
 
-// Service implements the domain logic and state transitions for Kernel
-// sessions and Notebook executions (design doc §4.1's execution.Service).
+// Service implements the domain logic and state transitions for Notebook
+// executions (design doc §4.1's execution.Service).
 // It holds no Gin or MCP type.
 type Service struct {
 	deps      Deps
@@ -115,16 +107,7 @@ func NewService(bgCtx context.Context, deps Deps) *Service {
 	if deps.PolicyDefault == "" {
 		deps.PolicyDefault = PolicyApprovalRequired
 	}
-	s := &Service{deps: deps, scheduler: NewScheduler(deps.Limits), bgCtx: bgCtx}
-	// context.Background has a nil Done channel and is commonly used by
-	// embedders/tests that do not own a lifecycle. Piper passes its
-	// cancellable process context, so only the real long-lived service starts
-	// the idle-kernel reaper.
-	if bgCtx != nil && bgCtx.Done() != nil {
-		s.wg.Add(1)
-		go s.reapIdleKernels()
-	}
-	return s
+	return &Service{deps: deps, scheduler: NewScheduler(deps.Limits), bgCtx: bgCtx}
 }
 
 // Shutdown waits (up to ctx's deadline) for in-flight execution goroutines
@@ -136,66 +119,6 @@ func (s *Service) Shutdown(ctx context.Context) {
 	select {
 	case <-done:
 	case <-ctx.Done():
-	}
-}
-
-func (s *Service) reapIdleKernels() {
-	defer s.wg.Done()
-	ttl := s.scheduler.Limits().KernelIdleTTL
-	interval := ttl / 2
-	if interval > time.Minute {
-		interval = time.Minute
-	}
-	if interval < time.Second {
-		interval = time.Second
-	}
-	s.sweepIdleKernels(s.bgCtx)
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-s.bgCtx.Done():
-			return
-		case <-ticker.C:
-			s.sweepIdleKernels(s.bgCtx)
-		}
-	}
-}
-
-func (s *Service) sweepIdleKernels(ctx context.Context) {
-	cutoff := s.deps.Now().Add(-s.scheduler.Limits().KernelIdleTTL)
-	sessions, err := s.deps.Repo.ListStaleKernelSessions(ctx, cutoff)
-	if err != nil {
-		slog.Warn("execution: list stale kernel sessions failed", "err", err)
-		return
-	}
-	for _, ks := range sessions {
-		// A busy kernel can have an old activity timestamp while a long cell is
-		// still executing. It must never be reaped until the run returns it to
-		// idle and refreshes LastActivityAt.
-		if ks.Status != KernelStatusIdle {
-			continue
-		}
-		if server, serr := s.getRunningServer(ctx, ks.ProjectID, ks.NotebookName); serr == nil {
-			if err := s.deps.Gateway.DeleteKernelSession(ctx, server, ks.JupyterSessionID); err != nil {
-				slog.Warn("execution: delete idle jupyter session failed", "kernel_session_id", ks.ID, "err", err)
-				continue
-			}
-		}
-		now := s.deps.Now()
-		ks.Status = KernelStatusClosed
-		ks.ClosedAt = &now
-		ks.LastActivityAt = now
-		if err := s.deps.Repo.UpdateKernelSession(ctx, ks); err != nil {
-			slog.Warn("execution: persist idle kernel close failed", "kernel_session_id", ks.ID, "err", err)
-			continue
-		}
-		s.scheduler.ReleaseKernel(ks.ID)
-		s.publish(ks.ProjectID, "notebook.kernel.closed", map[string]any{
-			"kernel_session_id": ks.ID,
-			"notebook":          ks.NotebookName,
-			"reason":            "idle_timeout",
-		})
 	}
 }
 
@@ -297,205 +220,19 @@ func isCode(err error, code string) bool {
 	return errors.As(err, &e) && e.Code == code
 }
 
-// --- Kernel sessions ---------------------------------------------------
-
-func (s *Service) createKernelSessionRecord(ctx context.Context, actor Actor, server *notebook.NotebookServer, notebookName, notebookPath, kernelName string) (*KernelSession, error) {
-	if kernelName == "" {
-		kernelName = "python3"
-	}
-	if err := s.scheduler.checkKernelAdmission(ctx, s.deps.Repo, server.ProjectID, notebookName); err != nil {
-		return nil, err
-	}
-	id := s.deps.NewID()
-	info, err := s.deps.Gateway.CreateKernelSession(ctx, server, notebookPath, kernelName)
-	if err != nil {
-		return nil, err
-	}
-	now := s.deps.Now()
-	ks := &KernelSession{
-		ID:               id,
-		ProjectID:        server.ProjectID,
-		NotebookName:     notebookName,
-		NotebookPath:     notebookPath,
-		JupyterSessionID: info.JupyterSessionID,
-		KernelID:         info.KernelID,
-		KernelName:       info.KernelName,
-		Status:           KernelStatusIdle,
-		CreatedBy:        actor.ID,
-		ClientID:         actor.ClientID,
-		LastActivityAt:   now,
-		CreatedAt:        now,
-	}
-	if err := s.deps.Repo.CreateKernelSession(ctx, ks); err != nil {
-		return nil, err
-	}
-	s.publish(server.ProjectID, "notebook.kernel.created", map[string]any{"kernel_session_id": id, "notebook": notebookName})
-	return ks, nil
-}
-
-// CreateKernelSession starts a new Piper-owned Jupyter kernel session for
-// notebookName (design doc §7.2, member role).
-func (s *Service) CreateKernelSession(ctx context.Context, actor Actor, projectID, notebookName string, req CreateKernelSessionRequest) (*KernelSession, error) {
-	cleanPath, err := validateNotebookPath(req.NotebookPath)
-	if err != nil {
-		return nil, err
-	}
-	server, err := s.getRunningServer(ctx, projectID, notebookName)
-	if err != nil {
-		return nil, err
-	}
-	return s.createKernelSessionRecord(ctx, actor, server, notebookName, cleanPath, req.KernelName)
-}
-
-// GetKernelSession returns one kernel session by ID.
-func (s *Service) GetKernelSession(ctx context.Context, projectID, id string) (*KernelSession, error) {
-	ks, err := s.deps.Repo.GetKernelSession(ctx, projectID, id)
-	if err != nil {
-		return nil, err
-	}
-	if ks == nil {
-		return nil, ErrNotFound
-	}
-	return ks, nil
-}
-
-// GetKernelSessionForActor resolves a session through its full nested-resource
-// identity and applies the same ownership rule used by the list endpoint.
-// Returning not-found for a mismatched notebook avoids leaking that an ID
-// belongs to a different parent resource.
-func (s *Service) GetKernelSessionForActor(ctx context.Context, actor Actor, projectID, notebookName, id string) (*KernelSession, error) {
-	ks, err := s.GetKernelSession(ctx, projectID, id)
-	if err != nil {
-		return nil, err
-	}
-	if ks.NotebookName != notebookName {
-		return nil, ErrNotFound
-	}
-	if err := s.checkOwnership(actor, ks.CreatedBy); err != nil {
-		return nil, err
-	}
-	return ks, nil
-}
-
-// ListKernelSessions lists kernel sessions for a notebook. Non-admin actors
-// only see their own sessions (design doc §7.2: "sessions owned by the caller;
-// admin sees all").
-func (s *Service) ListKernelSessions(ctx context.Context, actor Actor, projectID, notebookName string, limit, offset int) ([]*KernelSession, error) {
-	// A notebook that is not in the project answers ErrNotFound (404), like
-	// every other sub-resource of an unknown parent.
-	server, err := s.deps.Notebooks.Get(ctx, projectID, notebookName)
-	if err != nil {
-		return nil, fmt.Errorf("execution: get notebook server: %w", err)
-	}
-	if server == nil {
-		return nil, ErrNotFound
-	}
-	createdBy := actor.ID
-	if actor.Role >= security.ProjectRoleAdmin {
-		createdBy = ""
-	}
-	return s.deps.Repo.ListKernelSessions(ctx, projectID, notebookName, createdBy, limit, offset)
-}
-
-// InterruptKernelSession sends SIGINT to the session's kernel (design doc §6.3).
-// notebookName enforces parent-resource identity the same way
-// GetKernelSessionForActor does — this is the only ownership/parent gate
-// InterruptKernelSession has, so every caller (REST today, a future MCP
-// mutation phase tomorrow) goes through it just by calling this method.
-func (s *Service) InterruptKernelSession(ctx context.Context, actor Actor, projectID, notebookName, id string) error {
-	ks, err := s.GetKernelSession(ctx, projectID, id)
-	if err != nil {
-		return err
-	}
-	if ks.NotebookName != notebookName {
-		return ErrNotFound
-	}
-	if err := s.checkOwnership(actor, ks.CreatedBy); err != nil {
-		return err
-	}
-	server, err := s.getRunningServer(ctx, projectID, ks.NotebookName)
-	if err != nil {
-		return err
-	}
-	if err := s.deps.Gateway.InterruptKernel(ctx, server, ks.KernelID); err != nil {
-		return err
-	}
-	ks.LastActivityAt = s.deps.Now()
-	return s.deps.Repo.UpdateKernelSession(ctx, ks)
-}
-
-// RestartKernelSession restarts the session's kernel in place. notebookName
-// enforces parent-resource identity the same way InterruptKernelSession does.
-func (s *Service) RestartKernelSession(ctx context.Context, actor Actor, projectID, notebookName, id string) error {
-	ks, err := s.GetKernelSession(ctx, projectID, id)
-	if err != nil {
-		return err
-	}
-	if ks.NotebookName != notebookName {
-		return ErrNotFound
-	}
-	if err := s.checkOwnership(actor, ks.CreatedBy); err != nil {
-		return err
-	}
-	server, err := s.getRunningServer(ctx, projectID, ks.NotebookName)
-	if err != nil {
-		return err
-	}
-	if err := s.deps.Gateway.RestartKernel(ctx, server, ks.KernelID); err != nil {
-		return err
-	}
-	ks.Status = KernelStatusIdle
-	ks.LastActivityAt = s.deps.Now()
-	return s.deps.Repo.UpdateKernelSession(ctx, ks)
-}
-
-// CloseKernelSession terminates a Piper-owned kernel session. Only sessions
-// Piper itself created are managed this way (design doc §5.1: "sessions the user
-// created in the Jupyter UI are not managed in v1").
-// notebookName enforces parent-resource identity the same way
-// InterruptKernelSession does.
-func (s *Service) CloseKernelSession(ctx context.Context, actor Actor, projectID, notebookName, id string) error {
-	ks, err := s.GetKernelSession(ctx, projectID, id)
-	if err != nil {
-		return err
-	}
-	if ks.NotebookName != notebookName {
-		return ErrNotFound
-	}
-	if err := s.checkOwnership(actor, ks.CreatedBy); err != nil {
-		return err
-	}
-	if server, serr := s.getRunningServer(ctx, projectID, ks.NotebookName); serr == nil {
-		if err := s.deps.Gateway.DeleteKernelSession(ctx, server, ks.JupyterSessionID); err != nil {
-			slog.Warn("execution: delete jupyter session failed during close", "kernel_session_id", id, "err", err)
-		}
-	}
-	now := s.deps.Now()
-	ks.Status = KernelStatusClosed
-	ks.ClosedAt = &now
-	ks.LastActivityAt = now
-	if err := s.deps.Repo.UpdateKernelSession(ctx, ks); err != nil {
-		return err
-	}
-	s.scheduler.ReleaseKernel(id)
-	s.publish(projectID, "notebook.kernel.closed", map[string]any{"kernel_session_id": id, "notebook": ks.NotebookName})
-	return nil
-}
-
 // --- Executions ----------------------------------------------------------
 
 func hashCreateRequest(req CreateExecutionRequest) string {
 	type canon struct {
 		Kind            string `json:"kind"`
 		Path            string `json:"path"`
-		KernelSessionID string `json:"kernel_session_id"`
 		EditMode        string `json:"edit_mode,omitempty"`
 		EditCode        string `json:"edit_code,omitempty"`
 		EditCellID      string `json:"edit_cell_id,omitempty"`
 		CreateIfMissing bool   `json:"create_if_missing"`
 		TimeoutSeconds  int    `json:"timeout_seconds"`
 	}
-	c := canon{Kind: req.Kind, Path: req.Path, KernelSessionID: req.KernelSessionID, CreateIfMissing: req.CreateIfMissing, TimeoutSeconds: req.TimeoutSeconds}
+	c := canon{Kind: req.Kind, Path: req.Path, CreateIfMissing: req.CreateIfMissing, TimeoutSeconds: req.TimeoutSeconds}
 	if req.Edit != nil {
 		c.EditMode, c.EditCode, c.EditCellID = req.Edit.Mode, req.Edit.Code, req.Edit.CellID
 	}
@@ -569,19 +306,18 @@ func (s *Service) CreateExecution(ctx context.Context, actor Actor, projectID, n
 	id := s.deps.NewID()
 	now := s.deps.Now()
 	exec = &NotebookExecution{
-		ID:              id,
-		ProjectID:       projectID,
-		NotebookName:    notebookName,
-		NotebookPath:    cleanPath,
-		ResultPath:      resultPathFor(id),
-		KernelSessionID: req.KernelSessionID,
-		Kind:            req.Kind,
-		RequestedBy:     actor.ID,
-		ClientID:        actor.ClientID,
-		IdempotencyKey:  idempotencyKey,
-		RequestHash:     requestHash,
-		QueuedAt:        now,
-		UpdatedAt:       now,
+		ID:             id,
+		ProjectID:      projectID,
+		NotebookName:   notebookName,
+		NotebookPath:   cleanPath,
+		ResultPath:     resultPathFor(id),
+		Kind:           req.Kind,
+		RequestedBy:    actor.ID,
+		ClientID:       actor.ClientID,
+		IdempotencyKey: idempotencyKey,
+		RequestHash:    requestHash,
+		QueuedAt:       now,
+		UpdatedAt:      now,
 	}
 
 	if req.Kind == KindNotebook {

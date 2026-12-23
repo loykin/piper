@@ -80,9 +80,6 @@ func (r *memoryRunRepo) statusOf(id string) string {
 	defer r.mu.Unlock()
 	return r.status[id]
 }
-func (r *memoryRunRepo) MarkRunning(context.Context, string, string, time.Time) error {
-	return nil
-}
 func (r *memoryRunRepo) Delete(context.Context, string, string) error { return nil }
 func (r *memoryRunRepo) GetLatestSuccessful(context.Context, string, string) (*run.Run, error) {
 	return nil, nil

@@ -22,12 +22,8 @@ type PipelineRunCreatedPayload struct {
 	Params          map[string]any `json:"params,omitempty"`
 	CreatedBy       string         `json:"created_by,omitempty"`
 	RuntimeType     string         `json:"runtime_type,omitempty"`
-	// StartTime is the run's actual/started time for an immediately
-	// dispatched run, or its future ScheduledAt time for a scheduled run
-	// (design doc section 7.1 payload: "start/scheduled time" — a
-	// scheduled run is durably enqueued at creation time too, carrying its
-	// scheduled time; see enqueue.go's doc comment for why both StartRun
-	// call sites enqueue this event).
+	// StartTime is the ScheduledAt of a run a schedule or backfill started,
+	// else the time the run started (design doc section 7.1).
 	StartTime time.Time `json:"start_time"`
 	// RunURL lets the exporter set the piper.url tag (design doc section
 	// 7.2). Piper has no configured public base URL today (see enqueue.go),

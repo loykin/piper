@@ -4,10 +4,10 @@
 // a project member creates an agent token over REST and gives it to a real
 // MCP client (the official Go SDK, streamable HTTP, the token as a bearer
 // header). The client initializes at 2025-06-18, lists the tools, reads the
-// notebook server the golden path launched and asks to run a cell. Under the
-// default execution policy (approval_required) the cell waits for an admin,
-// who approves it over REST; the client then reads the cell's output from
-// the execution's result document.
+// notebook server the golden path launched and asks to run three cells in a
+// row. Under the default execution policy (approval_required) each waits for
+// an admin, who approves it over REST; the client then reads the cell's output
+// from the execution's result document.
 // Revoking the token makes the client's next call fail with 401.
 package e2e
 
@@ -106,35 +106,42 @@ func goldenAgentOverMCP(t *testing.T, base string, c *goldenClient) {
 		} `json:"execution"`
 		ResultURI string `json:"result_uri"`
 	}
-	var requested executionResult
-	goldenCallTool(ctx, t, session, "piper_execute_cell", map[string]any{
-		"name": goldenNotebook, "path": goldenAgentNotebook, "code": `print("golden agent", 6 * 7)`, "create_if_missing": true,
-	}, &requested)
-	exec := requested.Execution
-	if exec.Status != "awaiting_approval" || exec.ClientID != "piper-golden-e2e" {
-		t.Fatalf("piper_execute_cell = %+v, want awaiting_approval for client piper-golden-e2e", exec)
-	}
-	c.expect(t, http.MethodPost, api+"/notebook-executions/"+exec.ID+"/approve", nil, http.StatusNoContent, nil)
-
-	var done executionResult
-	goldenWait(t, 3*time.Minute, "agent cell executed", func() (bool, string) {
-		goldenCallTool(ctx, t, session, "piper_get_execution", map[string]any{"execution_id": exec.ID}, &done)
-		switch done.Execution.Status {
-		case "succeeded":
-			return true, ""
-		case "failed", "timed_out", "conflicted", "cancelled":
-			t.Fatalf("agent cell execution %s: %s", done.Execution.Status, done.Execution.ErrorMessage)
+	runCell := func(code, want string) {
+		t.Helper()
+		var requested executionResult
+		goldenCallTool(ctx, t, session, "piper_execute_cell", map[string]any{
+			"name": goldenNotebook, "path": goldenAgentNotebook, "code": code, "create_if_missing": true,
+		}, &requested)
+		exec := requested.Execution
+		if exec.Status != "awaiting_approval" || exec.ClientID != "piper-golden-e2e" {
+			t.Fatalf("piper_execute_cell = %+v, want awaiting_approval for client piper-golden-e2e", exec)
 		}
-		return false, done.Execution.Status
-	})
-	// The cell's output is in the result document the execution produced.
-	result, err := session.ReadResource(ctx, &mcp.ReadResourceParams{URI: done.ResultURI})
-	if err != nil {
-		t.Fatalf("resources/read %s: %v", done.ResultURI, err)
+		c.expect(t, http.MethodPost, api+"/notebook-executions/"+exec.ID+"/approve", nil, http.StatusNoContent, nil)
+
+		var done executionResult
+		goldenWait(t, 3*time.Minute, "agent cell executed", func() (bool, string) {
+			goldenCallTool(ctx, t, session, "piper_get_execution", map[string]any{"execution_id": exec.ID}, &done)
+			switch done.Execution.Status {
+			case "succeeded":
+				return true, ""
+			case "failed", "timed_out", "conflicted", "cancelled":
+				t.Fatalf("agent cell execution %s: %s", done.Execution.Status, done.Execution.ErrorMessage)
+			}
+			return false, done.Execution.Status
+		})
+		// The cell's output is in the result document the execution produced.
+		result, err := session.ReadResource(ctx, &mcp.ReadResourceParams{URI: done.ResultURI})
+		if err != nil {
+			t.Fatalf("resources/read %s: %v", done.ResultURI, err)
+		}
+		if len(result.Contents) != 1 || !strings.Contains(result.Contents[0].Text, want) {
+			t.Fatalf("result document of %s lacks the cell output %q: %+v", exec.ID, want, result.Contents)
+		}
 	}
-	if len(result.Contents) != 1 || !strings.Contains(result.Contents[0].Text, "golden agent 42") {
-		t.Fatalf("result document of %s lacks the cell output \"golden agent 42\": %+v", exec.ID, result.Contents)
-	}
+	// Executions of one notebook run on its one kernel: x survives.
+	runCell(`x = 40; print("golden agent", x + 1)`, "golden agent 41")
+	runCell(`x += 1; print("golden agent", x + 1)`, "golden agent 42")
+	runCell(`x += 1; print("golden agent", x + 1)`, "golden agent 43")
 
 	// Revoke: the same client's next call is refused at the Home.
 	c.expect(t, http.MethodDelete, api+"/agent-tokens/"+created.AgentToken.ID, nil, http.StatusNoContent, nil)

@@ -3,11 +3,10 @@ package run
 import "time"
 
 const (
-	StatusRunning   = "running"
-	StatusScheduled = "scheduled"
-	StatusSuccess   = "success"
-	StatusFailed    = "failed"
-	StatusCanceled  = "canceled"
+	StatusRunning  = "running"
+	StatusSuccess  = "success"
+	StatusFailed   = "failed"
+	StatusCanceled = "canceled"
 )
 
 // Step statuses, the values Step.Status takes. A worker reports done or

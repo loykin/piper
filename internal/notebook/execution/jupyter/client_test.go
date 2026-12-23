@@ -89,9 +89,14 @@ func fakeJupyterServerWithXSRF(t *testing.T, xsrfHeaders *[]string) (*httptest.S
 		paths = append(paths, r.URL.Path)
 		authHeaders = append(authHeaders, r.Header.Get("Authorization"))
 		recordXSRF(r)
-		_ = json.NewEncoder(w).Encode(SessionModel{
+		session := SessionModel{
 			ID: "sess-1", Path: "dir/a.ipynb", Kernel: SessionKernel{ID: "kernel-1", Name: "python3", State: "idle"},
-		})
+		}
+		if r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode([]SessionModel{session})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(session)
 	})
 	mux.HandleFunc("/projects/p1/notebooks/nb1/proxy/api/kernels/kernel-1/interrupt", func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.URL.Path)
@@ -165,6 +170,11 @@ func TestClientRoundTripsThroughProxyPrefix(t *testing.T) {
 	}
 	if session.Kernel.ID != "kernel-1" {
 		t.Fatalf("CreateSession kernel id = %q, want kernel-1", session.Kernel.ID)
+	}
+
+	sessions, err := c.ListSessions(ctx)
+	if err != nil || len(sessions) != 1 || sessions[0].Path != "dir/a.ipynb" || sessions[0].Kernel.ID != "kernel-1" {
+		t.Fatalf("ListSessions = %+v, %v; want the session of dir/a.ipynb on kernel-1", sessions, err)
 	}
 
 	if err := c.InterruptKernel(ctx, "kernel-1"); err != nil {

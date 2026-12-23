@@ -131,9 +131,7 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 		NotebookExecution: piper.NotebookExecutionConfig{
 			MCPPolicy:             root.NotebookExecution.MCPPolicy,
 			MaxRunningPerNotebook: root.NotebookExecution.MaxRunningPerNotebook,
-			MaxKernelsPerNotebook: root.NotebookExecution.MaxKernelsPerNotebook,
 			MaxQueuedPerProject:   root.NotebookExecution.MaxQueuedPerProject,
-			KernelIdleTTL:         root.NotebookExecution.KernelIdleTTL,
 			CellTimeout:           root.NotebookExecution.CellTimeout,
 			ExecutionTimeout:      root.NotebookExecution.ExecutionTimeout,
 			InlineOutputBytes:     root.NotebookExecution.InlineOutputBytes,

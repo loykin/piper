@@ -14,7 +14,6 @@ export interface NotebookExecution {
   notebook_name: string
   notebook_path: string
   result_path?: string
-  kernel_session_id?: string
   kind: 'notebook' | 'cell'
   status: NotebookExecutionStatus
   // User ids. The UI resolves names from the project's members (control

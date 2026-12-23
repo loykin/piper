@@ -33,9 +33,7 @@ type NotebookConfig struct {
 type NotebookExecutionConfig struct {
 	MCPPolicy             string        `mapstructure:"mcp_policy" yaml:"mcp_policy"`
 	MaxRunningPerNotebook int           `mapstructure:"max_running_per_notebook" yaml:"max_running_per_notebook"`
-	MaxKernelsPerNotebook int           `mapstructure:"max_kernels_per_notebook" yaml:"max_kernels_per_notebook"`
 	MaxQueuedPerProject   int           `mapstructure:"max_queued_per_project" yaml:"max_queued_per_project"`
-	KernelIdleTTL         time.Duration `mapstructure:"kernel_idle_ttl" yaml:"kernel_idle_ttl"`
 	CellTimeout           time.Duration `mapstructure:"cell_timeout" yaml:"cell_timeout"`
 	ExecutionTimeout      time.Duration `mapstructure:"execution_timeout" yaml:"execution_timeout"`
 	InlineOutputBytes     int           `mapstructure:"inline_output_bytes" yaml:"inline_output_bytes"`

@@ -11,33 +11,6 @@ import (
 	"github.com/loykin/piper/internal/notebook/execution/jupyter"
 )
 
-// ensureKernel resolves the KernelSession an execution runs against: the
-// caller-requested one (exec.KernelSessionID, set at CreateExecution time)
-// if present and usable, otherwise a freshly created one that is then
-// remembered on exec for the rest of this run and for any future recovery
-// pass.
-func (s *Service) ensureKernel(ctx context.Context, server *notebook.NotebookServer, exec *NotebookExecution) (*KernelSession, error) {
-	if exec.KernelSessionID != "" {
-		ks, err := s.deps.Repo.GetKernelSession(ctx, exec.ProjectID, exec.KernelSessionID)
-		if err != nil {
-			return nil, fmt.Errorf("execution: get kernel session: %w", err)
-		}
-		if ks == nil || ks.Status == KernelStatusClosed || ks.Status == KernelStatusFailed {
-			return nil, newErr(ErrCodeKernelUnavailable, false, "requested kernel session is not available")
-		}
-		return ks, nil
-	}
-	ks, err := s.createKernelSessionRecord(ctx, Actor{ID: exec.RequestedBy, ClientID: exec.ClientID}, server, exec.NotebookName, exec.NotebookPath, "")
-	if err != nil {
-		return nil, newErr(ErrCodeKernelUnavailable, true, "could not start a kernel: %v", err)
-	}
-	exec.KernelSessionID = ks.ID
-	if err := s.deps.Repo.UpdateExecution(ctx, exec); err != nil {
-		slog.Warn("execution: failed to persist auto-created kernel session id", "execution_id", exec.ID, "err", err)
-	}
-	return ks, nil
-}
-
 // runExecution is the async body of one NotebookExecution run (design doc
 // §6.1 steps 5-12 for "notebook" kind; §6.2 for "cell" kind, whose edited
 // document was already staged at exec.ResultPath by
@@ -89,34 +62,25 @@ func (s *Service) runExecution(ctx context.Context, exec *NotebookExecution) {
 		return
 	}
 
-	ks, err := s.ensureKernel(runCtx, server, exec)
+	kernelID, err := s.deps.Gateway.OpenKernel(runCtx, server, exec.NotebookPath)
 	if err != nil {
-		s.finishExecution(exec, StatusFailed, ErrCodeKernelUnavailable, err.Error())
+		s.finishExecution(exec, StatusFailed, ErrCodeKernelUnavailable, "could not start a kernel: "+err.Error())
 		return
 	}
 
-	releaseKernel, err := s.scheduler.AcquireKernelLock(runCtx, ks.ID)
+	releaseKernel, err := s.scheduler.AcquireKernelLock(runCtx, kernelID)
 	if err != nil {
 		s.finishExecution(exec, StatusCancelled, ErrCodeExecutionCancelled, "cancelled waiting for kernel")
 		return
 	}
 	defer releaseKernel()
 
-	channel, err := s.deps.Gateway.OpenChannel(runCtx, server, ks.KernelID, ks.ID)
+	channel, err := s.deps.Gateway.OpenChannel(runCtx, server, kernelID, exec.ID)
 	if err != nil {
 		s.finishExecution(exec, StatusFailed, ErrCodeKernelUnavailable, "could not open kernel channel")
 		return
 	}
 	defer func() { _ = channel.Close() }()
-
-	ks.Status = KernelStatusBusy
-	ks.LastActivityAt = s.deps.Now()
-	_ = s.deps.Repo.UpdateKernelSession(context.Background(), ks)
-	defer func() {
-		ks.Status = KernelStatusIdle
-		ks.LastActivityAt = s.deps.Now()
-		_ = s.deps.Repo.UpdateKernelSession(context.Background(), ks)
-	}()
 
 	exec.TotalCells = len(cellIndexes)
 	exec.CurrentCell = 0
@@ -167,7 +131,7 @@ func (s *Service) runExecution(ctx context.Context, exec *NotebookExecution) {
 
 	if runCtx.Err() != nil {
 		interruptCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		_ = s.deps.Gateway.InterruptKernel(interruptCtx, server, ks.KernelID)
+		_ = s.deps.Gateway.InterruptKernel(interruptCtx, server, kernelID)
 		cancel()
 		_ = s.saveResult(context.Background(), server, exec, doc)
 		if ctx.Err() != nil {

@@ -457,7 +457,7 @@ func RunRepoSuite(t *testing.T, repo run.Repository, projectID string) {
 		for _, r := range got {
 			if r.PipelineName == pname {
 				matched++
-				if r.Status == run.StatusRunning || r.Status == run.StatusScheduled {
+				if r.Status == run.StatusRunning {
 					t.Errorf("ListTerminalBefore returned a non-terminal run: %+v", r)
 				}
 				if r.EndedAt == nil || !r.EndedAt.Before(now.Add(-time.Hour)) {

@@ -99,14 +99,12 @@ func (r *fakeNotebookRepo) PurgeHistoryBefore(context.Context, time.Time) (int64
 
 type fakeExecRepo struct {
 	mu       sync.Mutex
-	kernels  map[string]*execution.KernelSession
 	execs    map[string]*execution.NotebookExecution
 	policies map[string]string
 }
 
 func newFakeExecRepo() *fakeExecRepo {
 	return &fakeExecRepo{
-		kernels:  map[string]*execution.KernelSession{},
 		execs:    map[string]*execution.NotebookExecution{},
 		policies: map[string]string{},
 	}
@@ -117,39 +115,6 @@ func (r *fakeExecRepo) seedExecution(e *execution.NotebookExecution) {
 	defer r.mu.Unlock()
 	cp := *e
 	r.execs[e.ID] = &cp
-}
-
-func (r *fakeExecRepo) CreateKernelSession(_ context.Context, k *execution.KernelSession) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	cp := *k
-	r.kernels[k.ID] = &cp
-	return nil
-}
-func (r *fakeExecRepo) GetKernelSession(_ context.Context, projectID, id string) (*execution.KernelSession, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	k, ok := r.kernels[id]
-	if !ok || k.ProjectID != projectID {
-		return nil, nil
-	}
-	cp := *k
-	return &cp, nil
-}
-func (r *fakeExecRepo) ListKernelSessions(context.Context, string, string, string, int, int) ([]*execution.KernelSession, error) {
-	return nil, nil
-}
-func (r *fakeExecRepo) UpdateKernelSession(_ context.Context, k *execution.KernelSession) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.kernels[k.ID] = k
-	return nil
-}
-func (r *fakeExecRepo) CountOpenKernelSessions(context.Context, string, string) (int, error) {
-	return 0, nil
-}
-func (r *fakeExecRepo) ListStaleKernelSessions(context.Context, time.Time) ([]*execution.KernelSession, error) {
-	return nil, nil
 }
 
 func (r *fakeExecRepo) CreateExecution(_ context.Context, e *execution.NotebookExecution) error {
@@ -297,19 +262,13 @@ func (g *fakeGateway) ReadFile(_ context.Context, server *notebook.NotebookServe
 	return &cp, nil
 }
 
-func (g *fakeGateway) CreateKernelSession(context.Context, *notebook.NotebookServer, string, string) (*execution.KernelSessionInfo, error) {
-	return &execution.KernelSessionInfo{JupyterSessionID: "js-1", KernelID: "k-1", KernelName: "python3"}, nil
+func (g *fakeGateway) OpenKernel(context.Context, *notebook.NotebookServer, string) (string, error) {
+	return "k-1", nil
 }
-func (g *fakeGateway) GetKernelSession(context.Context, *notebook.NotebookServer, string) (*execution.KernelSessionInfo, error) {
-	return nil, nil
-}
-func (g *fakeGateway) DeleteKernelSession(context.Context, *notebook.NotebookServer, string) error {
-	return nil
+func (g *fakeGateway) FindKernel(context.Context, *notebook.NotebookServer, string) (string, error) {
+	return "", nil
 }
 func (g *fakeGateway) InterruptKernel(context.Context, *notebook.NotebookServer, string) error {
-	return nil
-}
-func (g *fakeGateway) RestartKernel(context.Context, *notebook.NotebookServer, string) error {
 	return nil
 }
 func (g *fakeGateway) OpenChannel(context.Context, *notebook.NotebookServer, string, string) (execution.KernelChannel, error) {

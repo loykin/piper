@@ -982,89 +982,6 @@ paths:
             schema: { $ref: "#/components/schemas/PutNotebookDocumentRequest" }
       responses:
         "204": { description: Notebook document created or replaced. }
-  /api/projects/{project_id}/notebooks/{name}/kernel-sessions:
-    parameters:
-      - $ref: "#/components/parameters/ProjectID"
-      - name: name
-        in: path
-        required: true
-        schema: { type: string }
-    get:
-      x-piper-role: member
-      responses:
-        "200":
-          description: Kernel sessions (own sessions for member; all sessions for admin).
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: "#/components/schemas/KernelSession" }
-    post:
-      x-piper-role: member
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/CreateKernelSessionRequest" }
-      responses:
-        "201":
-          description: Kernel session created.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/KernelSession" }
-  /api/projects/{project_id}/notebooks/{name}/kernel-sessions/{id}:
-    parameters:
-      - $ref: "#/components/parameters/ProjectID"
-      - name: name
-        in: path
-        required: true
-        schema: { type: string }
-      - name: id
-        in: path
-        required: true
-        schema: { type: string }
-    get:
-      x-piper-role: member
-      responses:
-        "200":
-          description: Kernel session.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/KernelSession" }
-    delete:
-      x-piper-role: member
-      responses:
-        "204": { description: Kernel session closed. }
-  /api/projects/{project_id}/notebooks/{name}/kernel-sessions/{id}/interrupt:
-    parameters:
-      - $ref: "#/components/parameters/ProjectID"
-      - name: name
-        in: path
-        required: true
-        schema: { type: string }
-      - name: id
-        in: path
-        required: true
-        schema: { type: string }
-    post:
-      x-piper-role: member
-      responses:
-        "204": { description: Interrupt sent to the kernel. }
-  /api/projects/{project_id}/notebooks/{name}/kernel-sessions/{id}/restart:
-    parameters:
-      - $ref: "#/components/parameters/ProjectID"
-      - name: name
-        in: path
-        required: true
-        schema: { type: string }
-      - name: id
-        in: path
-        required: true
-        schema: { type: string }
-    post:
-      x-piper-role: member
-      responses:
-        "204": { description: Kernel restarted in place. }
   /api/projects/{project_id}/notebook-executions:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -2710,7 +2627,7 @@ components:
         experiment: { type: string }
         pipeline_name: { type: string }
         pipeline_version: { type: integer, description: "Number of the pipeline template version the run started from; for a raw-YAML run, its metadata.version. Absent when there is neither." }
-        status: { type: string, enum: [scheduled, running, success, failed, canceled] }
+        status: { type: string, enum: [running, success, failed, canceled] }
         started_at: { type: string, format: date-time }
         ended_at: { type: string, format: date-time }
         scheduled_at: { type: string, format: date-time }
@@ -2807,23 +2724,6 @@ components:
       properties:
         content: { type: object, description: "Full .ipynb JSON document (nbformat v4)." }
         content_hash: { type: string, description: "sha256 hex digest of the document's canonical encoding." }
-    KernelSession:
-      type: object
-      description: >-
-        A Piper-owned Jupyter kernel session. Jupyter-native session/kernel
-        IDs are never exposed — see docs/design/jupyter-mcp-execution.md §5.1.
-      properties:
-        id: { type: string }
-        project_id: { type: string }
-        notebook_name: { type: string }
-        notebook_path: { type: string }
-        kernel_name: { type: string }
-        status: { type: string, enum: [starting, idle, busy, restarting, closed, failed] }
-        created_by: { type: string }
-        client_id: { type: string }
-        last_activity_at: { type: string, format: date-time }
-        created_at: { type: string, format: date-time }
-        closed_at: { type: string, format: date-time }
     NotebookExecutionCode:
       type: object
       required: [cells]
@@ -2850,7 +2750,6 @@ components:
         notebook_name: { type: string }
         notebook_path: { type: string }
         result_path: { type: string, description: ".piper/executions/{id}/result.ipynb — always written, even on conflict/failure." }
-        kernel_session_id: { type: string }
         kind: { type: string, enum: [notebook, cell] }
         status:
           type: string
@@ -2987,12 +2886,6 @@ components:
         yaml: { type: string }
         params: { type: object, additionalProperties: true }
         experiment: { type: string }
-        vars:
-          type: object
-          properties:
-            scheduled_at: { type: string, format: date-time }
-            run_started_at: { type: string, format: date-time }
-            data_interval_end: { type: string, format: date-time }
     RunCreated:
       type: object
       required: [run_id]
@@ -3010,7 +2903,7 @@ components:
       type: object
       required: [status]
       properties:
-        status: { type: string, enum: [scheduled, running, success, failed, canceled] }
+        status: { type: string, enum: [running, success, failed, canceled] }
     RerunRequest:
       type: object
       properties:
@@ -3128,12 +3021,6 @@ components:
             Content hash the caller last read. If set and the document already
             exists with a different current hash, the write is rejected with
             content_conflict instead of silently overwriting a concurrent edit.
-    CreateKernelSessionRequest:
-      type: object
-      required: [path]
-      properties:
-        path: { type: string, description: "Target .ipynb path the session is bound to." }
-        kernel_name: { type: string, description: "Defaults to python3." }
     NotebookExecutionPolicy:
       type: object
       required: [mcp_policy]

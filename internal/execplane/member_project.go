@@ -87,7 +87,7 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 		Steps: p.repos.Step,
 		Submit: func(ctx context.Context, req run.SubmitRequest) (string, error) {
 			return p.runs.StartRunFromAPI(ctx, runlifecycle.RunRequest{
-				YAML: req.YAML, Params: req.Params, Vars: req.Vars, Experiment: req.Experiment,
+				YAML: req.YAML, Params: req.Params, Experiment: req.Experiment,
 				OperationID: projectclient.OperationID(ctx),
 			})
 		},
@@ -153,7 +153,7 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 	})
 	notebookHandler.RegisterRoutes(routes)
 
-	// docs/design/jupyter-mcp-execution.md Phase 1 — Kernel session / Notebook
+	// docs/design/jupyter-mcp-execution.md Phase 1 — Notebook
 	// execution REST API (§7). It returns actor ids only; the UI resolves
 	// names from the project's members (the Member reads no user directory).
 	execution.NewHandler(p.notebookExecutions).RegisterRoutes(routes)

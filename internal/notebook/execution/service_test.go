@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -20,86 +21,12 @@ import (
 
 type fakeRepo struct {
 	mu       sync.Mutex
-	kernels  map[string]*KernelSession
 	execs    map[string]*NotebookExecution
 	policies map[string]string
 }
 
 func newFakeRepo() *fakeRepo {
-	return &fakeRepo{kernels: map[string]*KernelSession{}, execs: map[string]*NotebookExecution{}, policies: map[string]string{}}
-}
-
-func (r *fakeRepo) CreateKernelSession(_ context.Context, k *KernelSession) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	cp := *k
-	r.kernels[k.ID] = &cp
-	return nil
-}
-
-func (r *fakeRepo) GetKernelSession(_ context.Context, projectID, id string) (*KernelSession, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	k, ok := r.kernels[id]
-	if !ok || k.ProjectID != projectID {
-		return nil, nil
-	}
-	cp := *k
-	return &cp, nil
-}
-
-func (r *fakeRepo) ListKernelSessions(_ context.Context, projectID, notebookName, createdBy string, _, _ int) ([]*KernelSession, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	var out []*KernelSession
-	for _, k := range r.kernels {
-		if k.ProjectID != projectID || k.NotebookName != notebookName {
-			continue
-		}
-		if createdBy != "" && k.CreatedBy != createdBy {
-			continue
-		}
-		cp := *k
-		out = append(out, &cp)
-	}
-	return out, nil
-}
-
-func (r *fakeRepo) UpdateKernelSession(_ context.Context, k *KernelSession) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	existing, ok := r.kernels[k.ID]
-	if !ok || existing.ProjectID != k.ProjectID {
-		return ErrNotFound
-	}
-	cp := *k
-	r.kernels[k.ID] = &cp
-	return nil
-}
-
-func (r *fakeRepo) CountOpenKernelSessions(_ context.Context, projectID, notebookName string) (int, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	n := 0
-	for _, k := range r.kernels {
-		if k.ProjectID == projectID && k.NotebookName == notebookName && k.Status != KernelStatusClosed && k.Status != KernelStatusFailed {
-			n++
-		}
-	}
-	return n, nil
-}
-
-func (r *fakeRepo) ListStaleKernelSessions(_ context.Context, cutoff time.Time) ([]*KernelSession, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	var out []*KernelSession
-	for _, k := range r.kernels {
-		if k.Status != KernelStatusClosed && k.Status != KernelStatusFailed && k.LastActivityAt.Before(cutoff) {
-			cp := *k
-			out = append(out, &cp)
-		}
-	}
-	return out, nil
+	return &fakeRepo{execs: map[string]*NotebookExecution{}, policies: map[string]string{}}
 }
 
 func (r *fakeRepo) CreateExecution(_ context.Context, e *NotebookExecution) error {
@@ -306,16 +233,17 @@ func (r *fakeNotebookRepo) PurgeHistoryBefore(context.Context, time.Time) (int64
 // Jupyter server or network call involved. executeFn controls what
 // "running a cell" does; nil means "succeed immediately with no output".
 type fakeGateway struct {
-	mu             sync.Mutex
-	docs           map[string]*jupyter.Notebook
-	files          map[string]*FileContent
-	kernelCounter  int
-	interruptCalls int
-	executeFn      func(ctx context.Context, code string, sink jupyter.OutputSink) (*jupyter.ExecuteResult, error)
+	mu          sync.Mutex
+	docs        map[string]*jupyter.Notebook
+	files       map[string]*FileContent
+	kernels     map[string]string // notebook path -> kernel id, as Jupyter keeps them
+	channels    []string          // kernel id of every opened channel
+	interrupted []string
+	executeFn   func(ctx context.Context, code string, sink jupyter.OutputSink) (*jupyter.ExecuteResult, error)
 }
 
 func newFakeGateway() *fakeGateway {
-	return &fakeGateway{docs: map[string]*jupyter.Notebook{}, files: map[string]*FileContent{}}
+	return &fakeGateway{docs: map[string]*jupyter.Notebook{}, files: map[string]*FileContent{}, kernels: map[string]string{}}
 }
 
 func (g *fakeGateway) putDoc(path string, doc *jupyter.Notebook) {
@@ -364,39 +292,32 @@ func (g *fakeGateway) ReadFile(_ context.Context, _ *notebook.NotebookServer, pa
 	return &cp, nil
 }
 
-func (g *fakeGateway) CreateKernelSession(_ context.Context, _ *notebook.NotebookServer, _, kernelName string) (*KernelSessionInfo, error) {
+func (g *fakeGateway) OpenKernel(_ context.Context, _ *notebook.NotebookServer, path string) (string, error) {
 	g.mu.Lock()
-	g.kernelCounter++
-	id := g.kernelCounter
-	g.mu.Unlock()
-	return &KernelSessionInfo{
-		JupyterSessionID: fmt.Sprintf("jsess-%d", id),
-		KernelID:         fmt.Sprintf("kernel-%d", id),
-		KernelName:       kernelName,
-		Status:           "idle",
-	}, nil
+	defer g.mu.Unlock()
+	if g.kernels[path] == "" {
+		g.kernels[path] = fmt.Sprintf("kernel-%d", len(g.kernels)+1)
+	}
+	return g.kernels[path], nil
 }
 
-func (g *fakeGateway) GetKernelSession(_ context.Context, _ *notebook.NotebookServer, jupyterSessionID string) (*KernelSessionInfo, error) {
-	return &KernelSessionInfo{JupyterSessionID: jupyterSessionID, Status: "idle"}, nil
-}
-
-func (g *fakeGateway) DeleteKernelSession(context.Context, *notebook.NotebookServer, string) error {
-	return nil
-}
-
-func (g *fakeGateway) InterruptKernel(context.Context, *notebook.NotebookServer, string) error {
+func (g *fakeGateway) FindKernel(_ context.Context, _ *notebook.NotebookServer, path string) (string, error) {
 	g.mu.Lock()
-	g.interruptCalls++
-	g.mu.Unlock()
+	defer g.mu.Unlock()
+	return g.kernels[path], nil
+}
+
+func (g *fakeGateway) InterruptKernel(_ context.Context, _ *notebook.NotebookServer, kernelID string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.interrupted = append(g.interrupted, kernelID)
 	return nil
 }
 
-func (g *fakeGateway) RestartKernel(context.Context, *notebook.NotebookServer, string) error {
-	return nil
-}
-
-func (g *fakeGateway) OpenChannel(context.Context, *notebook.NotebookServer, string, string) (KernelChannel, error) {
+func (g *fakeGateway) OpenChannel(_ context.Context, _ *notebook.NotebookServer, kernelID, _ string) (KernelChannel, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.channels = append(g.channels, kernelID)
 	return &fakeChannel{gw: g}, nil
 }
 
@@ -433,7 +354,7 @@ func newHarness(t *testing.T, policy string) *harness {
 		Repo:          repo,
 		Notebooks:     notebooks,
 		Gateway:       gw,
-		Limits:        Limits{ExecutionTimeout: 5 * time.Second, CellTimeout: 2 * time.Second, MaxRunningPerNotebook: 1, MaxKernelsPerNotebook: 2, MaxQueuedPerProject: 20, InlineOutputBytes: 65536, FileReadBytes: 1 << 20},
+		Limits:        Limits{ExecutionTimeout: 5 * time.Second, CellTimeout: 2 * time.Second, MaxRunningPerNotebook: 1, MaxQueuedPerProject: 20, InlineOutputBytes: 65536, FileReadBytes: 1 << 20},
 		PolicyDefault: policy,
 	})
 	return &harness{repo: repo, notebooks: notebooks, gateway: gw, svc: svc}
@@ -481,60 +402,10 @@ func waitStatus(t *testing.T, svc *Service, projectID, id, status string, timeou
 	return nil
 }
 
-func TestSweepIdleKernelsClosesOnlyIdleSessions(t *testing.T) {
-	h := newHarness(t, PolicyAllowed)
-	now := time.Date(2026, 8, 30, 12, 0, 0, 0, time.UTC)
-	h.svc.deps.Now = func() time.Time { return now }
-	old := now.Add(-DefaultKernelIdleTTL - time.Minute)
-	h.repo.kernels["idle"] = &KernelSession{
-		ID: "idle", ProjectID: testProject, NotebookName: testNotebook,
-		JupyterSessionID: "j-idle", Status: KernelStatusIdle, LastActivityAt: old,
-	}
-	h.repo.kernels["busy"] = &KernelSession{
-		ID: "busy", ProjectID: testProject, NotebookName: testNotebook,
-		JupyterSessionID: "j-busy", Status: KernelStatusBusy, LastActivityAt: old,
-	}
-
-	h.svc.sweepIdleKernels(context.Background())
-
-	if got := h.repo.kernels["idle"].Status; got != KernelStatusClosed {
-		t.Fatalf("stale idle status = %q; want closed", got)
-	}
-	if h.repo.kernels["idle"].ClosedAt == nil {
-		t.Fatal("stale idle session has no closed_at")
-	}
-	if got := h.repo.kernels["busy"].Status; got != KernelStatusBusy {
-		t.Fatalf("stale busy status = %q; want busy", got)
-	}
-}
-
 var memberActor = Actor{ID: "alice", Role: security.ProjectRoleMember, ClientID: "rest"}
 var adminActor = Actor{ID: "admin-1", Role: security.ProjectRoleAdmin, ClientID: "rest"}
 
 // --- tests ------------------------------------------------------------------
-
-func TestGetKernelSessionForActor_EnforcesParentAndOwnership(t *testing.T) {
-	h := newHarness(t, PolicyAllowed)
-	ctx := context.Background()
-	ks := &KernelSession{
-		ID: "ks-1", ProjectID: testProject, NotebookName: testNotebook,
-		NotebookPath: "nb.ipynb", CreatedBy: memberActor.ID,
-	}
-	if err := h.repo.CreateKernelSession(ctx, ks); err != nil {
-		t.Fatalf("CreateKernelSession: %v", err)
-	}
-
-	if _, err := h.svc.GetKernelSessionForActor(ctx, memberActor, testProject, testNotebook, ks.ID); err != nil {
-		t.Fatalf("owner lookup: %v", err)
-	}
-	other := Actor{ID: "bob", Role: security.ProjectRoleMember, ClientID: "rest"}
-	if _, err := h.svc.GetKernelSessionForActor(ctx, other, testProject, testNotebook, ks.ID); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("other member lookup error = %v, want ErrForbidden", err)
-	}
-	if _, err := h.svc.GetKernelSessionForActor(ctx, adminActor, testProject, "different-notebook", ks.ID); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("wrong parent lookup error = %v, want ErrNotFound", err)
-	}
-}
 
 func TestGetExecutionForNotebook_EnforcesParent(t *testing.T) {
 	h := newHarness(t, PolicyAllowed)
@@ -552,29 +423,14 @@ func TestGetExecutionForNotebook_EnforcesParent(t *testing.T) {
 	}
 }
 
-// TestMutatingMethods_EnforceParentNotebook verifies InterruptKernelSession,
-// CloseKernelSession, CancelExecution, ApproveExecution, and DenyExecution
-// each reject a notebookName that doesn't match the session/execution's
-// actual parent — the same guarantee GetKernelSessionForActor/
-// GetExecutionForNotebook enforce for reads, now built into the mutating
+// TestMutatingMethods_EnforceParentNotebook verifies CancelExecution,
+// ApproveExecution, and DenyExecution each reject a notebookName that doesn't
+// match the execution's actual parent — the same guarantee
+// GetExecutionForNotebook enforces for reads, now built into the mutating
 // methods themselves rather than left to a caller-side precheck.
 func TestMutatingMethods_EnforceParentNotebook(t *testing.T) {
 	h := newHarness(t, PolicyAllowed)
 	ctx := context.Background()
-
-	ks := &KernelSession{
-		ID: "ks-parent", ProjectID: testProject, NotebookName: testNotebook,
-		NotebookPath: "nb.ipynb", CreatedBy: memberActor.ID, Status: KernelStatusIdle,
-	}
-	if err := h.repo.CreateKernelSession(ctx, ks); err != nil {
-		t.Fatalf("CreateKernelSession: %v", err)
-	}
-	if err := h.svc.InterruptKernelSession(ctx, memberActor, testProject, "different-notebook", ks.ID); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("InterruptKernelSession wrong parent error = %v, want ErrNotFound", err)
-	}
-	if err := h.svc.CloseKernelSession(ctx, memberActor, testProject, "different-notebook", ks.ID); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("CloseKernelSession wrong parent error = %v, want ErrNotFound", err)
-	}
 
 	exec := &NotebookExecution{
 		ID: "exec-parent", ProjectID: testProject, NotebookName: testNotebook,
@@ -633,6 +489,24 @@ func TestCreateExecution_PolicyAllowed_RunsToSuccess(t *testing.T) {
 	// A recovery copy must also exist at ResultPath (design doc §6.1 step 10).
 	if _, _, err := h.gateway.ReadNotebook(context.Background(), nil, final.ResultPath); err != nil {
 		t.Fatalf("ReadNotebook(result path): %v", err)
+	}
+}
+
+func TestExecutionsOfOneNotebookShareItsKernel(t *testing.T) {
+	h := newHarness(t, PolicyAllowed)
+	h.seedNotebook("nb.ipynb", 1)
+	const executions = 10
+	for i := range executions {
+		exec, _, err := h.svc.CreateExecution(context.Background(), memberActor, testProject, testNotebook, CreateExecutionRequest{Kind: KindNotebook, Path: "nb.ipynb"}, "")
+		if err != nil {
+			t.Fatalf("CreateExecution %d: %v", i, err)
+		}
+		if final := waitTerminal(t, h.svc, testProject, exec.ID, 2*time.Second); final.Status != StatusSucceeded {
+			t.Fatalf("execution %d = %q (code=%s msg=%s), want succeeded", i, final.Status, final.ErrorCode, final.ErrorMessage)
+		}
+	}
+	if want := slices.Repeat([]string{"kernel-1"}, executions); !slices.Equal(h.gateway.channels, want) {
+		t.Fatalf("kernels used = %v, want kernel-1 for all %d", h.gateway.channels, executions)
 	}
 }
 
@@ -852,7 +726,7 @@ func TestCancelExecution_Running(t *testing.T) {
 	if final.Status != StatusCancelled {
 		t.Fatalf("final status = %q, want cancelled", final.Status)
 	}
-	if h.gateway.interruptCalls == 0 {
+	if len(h.gateway.interrupted) == 0 {
 		t.Fatal("cancel of a running execution did not call InterruptKernel")
 	}
 }
@@ -882,6 +756,37 @@ func TestRecoverOnStartup_RunningIsMarkedUncertain(t *testing.T) {
 	}
 	if got.ErrorCode != ErrCodeRecoveryUncertain {
 		t.Fatalf("ErrorCode = %q, want %q", got.ErrorCode, ErrCodeRecoveryUncertain)
+	}
+}
+
+// The kernel of a cancelling execution is found through its notebook's Jupyter
+// session; without one nothing is started just to be interrupted.
+func TestRecoverOnStartup_CancellingInterruptsTheNotebooksKernel(t *testing.T) {
+	h := newHarness(t, PolicyAllowed)
+	h.gateway.kernels["open.ipynb"] = "kernel-open"
+	for id, path := range map[string]string{"exec-open": "open.ipynb", "exec-closed": "closed.ipynb"} {
+		if err := h.repo.CreateExecution(context.Background(), &NotebookExecution{
+			ID: id, ProjectID: testProject, NotebookName: testNotebook, NotebookPath: path,
+			Kind: KindNotebook, Status: StatusCancelling, RequestedBy: "alice",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := h.svc.RecoverOnStartup(context.Background()); err != nil {
+		t.Fatalf("RecoverOnStartup: %v", err)
+	}
+
+	for _, id := range []string{"exec-open", "exec-closed"} {
+		if got, err := h.svc.GetExecution(context.Background(), testProject, id); err != nil || got.Status != StatusCancelled {
+			t.Fatalf("%s = %+v (err %v), want cancelled", id, got, err)
+		}
+	}
+	if !slices.Equal(h.gateway.interrupted, []string{"kernel-open"}) {
+		t.Fatalf("interrupted kernels = %v, want only kernel-open", h.gateway.interrupted)
+	}
+	if len(h.gateway.kernels) != 1 {
+		t.Fatalf("kernels after recovery = %v, want none started", h.gateway.kernels)
 	}
 }
 

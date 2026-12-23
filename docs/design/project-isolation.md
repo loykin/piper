@@ -842,10 +842,9 @@ unless marked independent.
   - The boundary test runs as an admin, so the role layer never answers 403
     and every route must answer 404. Routes that validate the body or query
     before the lookup get valid input (`boundaryRequests`); no route is
-    exempt. The two sub-collections that answered an empty list for an
-    unknown parent (`runs/:id/mlflow-links`,
-    `notebooks/:name/kernel-sessions` GET) now look the parent up in the
-    request's project first and answer 404. At least 50 routes must be
+    exempt. The sub-collection that answered an empty list for an unknown
+    parent (`runs/:id/mlflow-links`) now looks the parent up in the
+    request's project first and answers 404. At least 50 routes must be
     checked. The relay variant runs the Home with a
     `NewLocalMemberClient(member)` as both member and project member.
 - **S4d R4 removals and A6.** Files: `internal/app/{artifacts,piper}.go`,

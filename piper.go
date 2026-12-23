@@ -146,7 +146,7 @@ func (p *Piper) RunPipeline(ctx context.Context, pl *Pipeline) (*RunResult, erro
 	return e.RunPipeline(ctx, pl)
 }
 
-// RunPipelineOpts is RunPipeline with project, builtin vars and params.
+// RunPipelineOpts is RunPipeline with project and params.
 func (p *Piper) RunPipelineOpts(ctx context.Context, pl *Pipeline, opts RunOptions) (*RunResult, error) {
 	e, err := p.exec()
 	if err != nil {
@@ -156,12 +156,12 @@ func (p *Piper) RunPipelineOpts(ctx context.Context, pl *Pipeline, opts RunOptio
 }
 
 // StartRun queues a run without waiting for it and returns its ID.
-func (p *Piper) StartRun(ctx context.Context, yaml string, params map[string]any, vars BuiltinVars) (string, error) {
+func (p *Piper) StartRun(ctx context.Context, yaml string, params map[string]any) (string, error) {
 	e, err := p.exec()
 	if err != nil {
 		return "", err
 	}
-	return e.StartRun(ctx, yaml, params, vars)
+	return e.StartRun(ctx, yaml, params)
 }
 
 // CancelRun cancels a queued or running run of projectID.

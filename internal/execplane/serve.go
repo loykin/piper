@@ -64,8 +64,8 @@ func (p *App) WorkloadHandler() http.Handler {
 }
 
 // StartRun is the exported entry point for creating a run from the HTTP API.
-func (p *App) StartRun(ctx context.Context, yaml string, params map[string]any, vars BuiltinVars) (string, error) {
-	return p.runs.StartRunFromAPI(ctx, runlifecycle.RunRequest{YAML: yaml, Params: params, Vars: vars})
+func (p *App) StartRun(ctx context.Context, yaml string, params map[string]any) (string, error) {
+	return p.runs.StartRunFromAPI(ctx, runlifecycle.RunRequest{YAML: yaml, Params: params})
 }
 
 // CancelRun cancels a queued or running run.

@@ -79,7 +79,7 @@ export default function RunDetailPage() {
           )}
           {canRerun && (
             <IconButton icon={<RotateCcw />} label="Rerun"
-              disabled={run.status === 'running' || run.status === 'scheduled'}
+              disabled={isRunLive(run.status)}
               onClick={() => rerunRun(run.id, { onSuccess: (data) => navigate(`/projects/${projectId}/runs/${data.run_id}`) })}
               className={toneAction.accent} />
           )}

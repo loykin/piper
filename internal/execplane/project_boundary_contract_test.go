@@ -41,7 +41,6 @@ const (
 var boundaryRequests = map[string]struct{ query, body string }{
 	"GET /api/projects/:project_id/notebooks/:name/documents":                {query: "?path=nb.ipynb"},
 	"PUT /api/projects/:project_id/notebooks/:name/documents":                {query: "?path=nb.ipynb", body: `{"content":{"cells":[],"metadata":{},"nbformat":4,"nbformat_minor":5}}`},
-	"POST /api/projects/:project_id/notebooks/:name/kernel-sessions":         {body: `{"path":"nb.ipynb"}`},
 	"POST /api/projects/:project_id/runs/:id/artifacts/:step/:artifact/view": {body: `{"type":"html"}`},
 	"POST /api/projects/:project_id/credentials/:name/rotate":                {body: `{"data":{"token":"x"}}`},
 	"PATCH /api/projects/:project_id/schedules/:id":                          {body: `{"enabled":true}`},
@@ -64,7 +63,6 @@ func seedBoundaryProject(t *testing.T, p *App, projectID string) map[string]stri
 		"notebook-executions/:id": "exec-a",
 		"notebook-volumes/:id":    "vol-a",
 		"notebooks/:name":         "nb-a",
-		"kernel-sessions/:id":     "kernel-a",
 		"pipeline-templates/:id":  "tpl-a",
 		"runs/:id":                "run-a",
 		"artifacts/:step":         "train",
@@ -99,10 +97,6 @@ func seedBoundaryProject(t *testing.T, p *App, projectID string) map[string]stri
 		},
 		func() error {
 			return p.repos.Notebook.Create(ctx, &notebook.NotebookServer{ProjectID: projectID, Name: ids["notebooks/:name"], Status: notebook.StatusStopped})
-		},
-		func() error {
-			return p.repos.NotebookExecution.CreateKernelSession(ctx, &execution.KernelSession{ID: ids["kernel-sessions/:id"], ProjectID: projectID,
-				NotebookName: ids["notebooks/:name"], NotebookPath: "nb.ipynb", KernelName: "python3", Status: execution.KernelStatusIdle, LastActivityAt: now, CreatedAt: now})
 		},
 		func() error {
 			return p.repos.NotebookExecution.CreateExecution(ctx, &execution.NotebookExecution{ID: ids["notebook-executions/:id"], ProjectID: projectID,

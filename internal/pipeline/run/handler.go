@@ -17,7 +17,6 @@ import (
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/project"
-	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/statsstore"
 )
 
@@ -41,10 +40,9 @@ type ArtifactProvider interface {
 
 // SubmitRequest is the body of POST /runs.
 type SubmitRequest struct {
-	YAML       string            `json:"yaml"`
-	Params     map[string]any    `json:"params,omitempty"`
-	Experiment string            `json:"experiment,omitempty"`
-	Vars       proto.BuiltinVars `json:"vars,omitempty"`
+	YAML       string         `json:"yaml"`
+	Params     map[string]any `json:"params,omitempty"`
+	Experiment string         `json:"experiment,omitempty"`
 }
 
 // HandlerDeps holds the run handler's collaborators. The handler is

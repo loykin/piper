@@ -1,37 +1,11 @@
 package execution
 
-import (
-	"context"
-	"time"
-)
+import "context"
 
-// Repository is the persistence interface for KernelSession and
-// NotebookExecution records. Implementations live in
+// Repository is the persistence interface for NotebookExecution records. Implementations live in
 // internal/store/sqlite and internal/store/postgres, following the same
 // pattern as internal/integration/mlflow.Repository.
 type Repository interface {
-	// CreateKernelSession persists a new kernel session.
-	CreateKernelSession(ctx context.Context, k *KernelSession) error
-	// GetKernelSession returns the session by (projectID, id), or
-	// (nil, nil) if it does not exist.
-	GetKernelSession(ctx context.Context, projectID, id string) (*KernelSession, error)
-	// ListKernelSessions returns sessions for (projectID, notebookName),
-	// most recently created first. createdBy, when non-empty, restricts
-	// results to that actor's own sessions (design doc §7.2: "sessions owned by
-	// the caller; admin sees all" — callers pass "" for admin/list-all).
-	ListKernelSessions(ctx context.Context, projectID, notebookName, createdBy string, limit, offset int) ([]*KernelSession, error)
-	// UpdateKernelSession persists changes to an existing session
-	// (status, LastActivityAt, ClosedAt, ...). Returns ErrNotFound if no
-	// row matches (ProjectID, ID).
-	UpdateKernelSession(ctx context.Context, k *KernelSession) error
-	// CountOpenKernelSessions returns the number of non-closed/failed
-	// sessions for (projectID, notebookName) — the admission check behind
-	// notebook_execution.max_kernels_per_notebook (design doc §11.1).
-	CountOpenKernelSessions(ctx context.Context, projectID, notebookName string) (int, error)
-	// ListStaleKernelSessions returns open sessions whose LastActivityAt is
-	// before cutoff, across every project — feeds the kernel_idle_ttl sweep.
-	ListStaleKernelSessions(ctx context.Context, cutoff time.Time) ([]*KernelSession, error)
-
 	// CreateExecution persists a new execution record.
 	CreateExecution(ctx context.Context, e *NotebookExecution) error
 	// GetExecution returns the execution by (projectID, id), or (nil, nil)

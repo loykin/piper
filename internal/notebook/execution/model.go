@@ -1,6 +1,6 @@
 // Package execution implements docs/design/jupyter-mcp-execution.md Phase 1: the
 // domain layer that lets Piper (via REST today, MCP in a later phase) drive
-// Kernel sessions and Notebook/cell executions against a Jupyter server it
+// Notebook/cell executions against a Jupyter server it
 // already manages the lifecycle of (internal/notebook.Manager). This package
 // owns a separate state machine from internal/notebook's server lifecycle
 // on purpose (design doc §3: "the two state machines are not mixed").
@@ -15,92 +15,6 @@ import (
 	"encoding/hex"
 	"time"
 )
-
-// Kernel session statuses (design doc §5.1).
-const (
-	KernelStatusStarting   = "starting"
-	KernelStatusIdle       = "idle"
-	KernelStatusBusy       = "busy"
-	KernelStatusRestarting = "restarting"
-	KernelStatusClosed     = "closed"
-	KernelStatusFailed     = "failed"
-)
-
-// KernelSession is a Piper-owned Jupyter kernel session. MCP protocol
-// sessions are a completely different concept (an MCP transport session) —
-// API and code always say "kernel_session" for this type to avoid
-// confusing the two (design doc §5.1).
-//
-// JupyterSessionID and KernelID are Piper-internal: external callers only
-// ever see the Piper-generated ID. They are deliberately excluded from
-// KernelSessionResponse, mirroring how NotebookServerResponse
-// (internal/notebook/model.go) excludes NotebookServer.Token.
-type KernelSession struct {
-	ID               string     `db:"id"`
-	ProjectID        string     `db:"project_id"`
-	NotebookName     string     `db:"notebook_name"`
-	NotebookPath     string     `db:"notebook_path"`
-	JupyterSessionID string     `db:"jupyter_session_id"`
-	KernelID         string     `db:"kernel_id"`
-	KernelName       string     `db:"kernel_name"`
-	Status           string     `db:"status"`
-	CreatedBy        string     `db:"created_by"`
-	ClientID         string     `db:"client_id"`
-	LastActivityAt   time.Time  `db:"last_activity_at"`
-	CreatedAt        time.Time  `db:"created_at"`
-	ClosedAt         *time.Time `db:"closed_at"`
-}
-
-// KernelSessionResponse is the public wire representation of a
-// KernelSession — see the KernelSession doc comment for what's excluded and
-// why. Every REST handler that returns a KernelSession MUST map through
-// this rather than serializing *KernelSession directly.
-type KernelSessionResponse struct {
-	ID             string     `json:"id"`
-	ProjectID      string     `json:"project_id"`
-	NotebookName   string     `json:"notebook_name"`
-	NotebookPath   string     `json:"notebook_path"`
-	KernelName     string     `json:"kernel_name"`
-	Status         string     `json:"status"`
-	CreatedBy      string     `json:"created_by,omitempty"`
-	ClientID       string     `json:"client_id,omitempty"`
-	LastActivityAt time.Time  `json:"last_activity_at"`
-	CreatedAt      time.Time  `json:"created_at"`
-	ClosedAt       *time.Time `json:"closed_at,omitempty"`
-}
-
-// NewKernelSessionResponse maps a KernelSession to its public wire
-// representation. Returns nil for nil input, matching
-// notebook.NewNotebookServerResponse's convention.
-func NewKernelSessionResponse(k *KernelSession) *KernelSessionResponse {
-	if k == nil {
-		return nil
-	}
-	return &KernelSessionResponse{
-		ID:             k.ID,
-		ProjectID:      k.ProjectID,
-		NotebookName:   k.NotebookName,
-		NotebookPath:   k.NotebookPath,
-		KernelName:     k.KernelName,
-		Status:         k.Status,
-		CreatedBy:      k.CreatedBy,
-		ClientID:       k.ClientID,
-		LastActivityAt: k.LastActivityAt,
-		CreatedAt:      k.CreatedAt,
-		ClosedAt:       k.ClosedAt,
-	}
-}
-
-// NewKernelSessionResponses maps a slice, preserving order and returning a
-// non-nil empty slice for empty/nil input (so list endpoints return `[]`,
-// never `null`).
-func NewKernelSessionResponses(ks []*KernelSession) []*KernelSessionResponse {
-	out := make([]*KernelSessionResponse, 0, len(ks))
-	for _, k := range ks {
-		out = append(out, NewKernelSessionResponse(k))
-	}
-	return out
-}
 
 // Execution kinds (design doc §6).
 const (
@@ -210,19 +124,18 @@ const MaxIdempotencyKeyLen = 128
 // loadCode refuses to run or show anything else. The outputs live only in the
 // executed result notebook at ResultPath.
 type NotebookExecution struct {
-	ID              string `db:"id"`
-	ProjectID       string `db:"project_id"`
-	NotebookName    string `db:"notebook_name"`
-	NotebookPath    string `db:"notebook_path"`
-	ResultPath      string `db:"result_path"`
-	KernelSessionID string `db:"kernel_session_id"`
-	Kind            string `db:"kind"`       // KindNotebook | KindCell
-	EditMode        string `db:"edit_mode"`  // CellEditAppend | CellEditReplace; "" for KindNotebook
-	CellIndex       int    `db:"cell_index"` // KindCell: the cell to run, in the document at ResultPath
-	Status          string `db:"status"`
-	RequestedBy     string `db:"requested_by"`
-	ClientID        string `db:"client_id"`
-	IdempotencyKey  string `db:"idempotency_key"`
+	ID             string `db:"id"`
+	ProjectID      string `db:"project_id"`
+	NotebookName   string `db:"notebook_name"`
+	NotebookPath   string `db:"notebook_path"`
+	ResultPath     string `db:"result_path"`
+	Kind           string `db:"kind"`       // KindNotebook | KindCell
+	EditMode       string `db:"edit_mode"`  // CellEditAppend | CellEditReplace; "" for KindNotebook
+	CellIndex      int    `db:"cell_index"` // KindCell: the cell to run, in the document at ResultPath
+	Status         string `db:"status"`
+	RequestedBy    string `db:"requested_by"`
+	ClientID       string `db:"client_id"`
+	IdempotencyKey string `db:"idempotency_key"`
 	// RequestHash is the sha256 of the canonicalized create-execution
 	// request payload, stored alongside IdempotencyKey so a replayed key
 	// with a different payload can be told apart from a true retry (design
@@ -250,7 +163,7 @@ type NotebookExecution struct {
 }
 
 // NotebookExecutionResponse is the public wire representation of a
-// NotebookExecution. Unlike KernelSession, every field on NotebookExecution
+// NotebookExecution. Every field on NotebookExecution
 // is already either non-sensitive metadata or an already-capped/hashed
 // value, so the response type is a straight field-for-field mirror — kept
 // as a distinct type (rather than reusing NotebookExecution for JSON
@@ -262,7 +175,6 @@ type NotebookExecutionResponse struct {
 	NotebookName    string     `json:"notebook_name"`
 	NotebookPath    string     `json:"notebook_path"`
 	ResultPath      string     `json:"result_path,omitempty"`
-	KernelSessionID string     `json:"kernel_session_id,omitempty"`
 	Kind            string     `json:"kind"`
 	Status          string     `json:"status"`
 	RequestedBy     string     `json:"requested_by,omitempty"`
@@ -295,7 +207,6 @@ func NewNotebookExecutionResponse(e *NotebookExecution) *NotebookExecutionRespon
 		NotebookName:    e.NotebookName,
 		NotebookPath:    e.NotebookPath,
 		ResultPath:      e.ResultPath,
-		KernelSessionID: e.KernelSessionID,
 		Kind:            e.Kind,
 		Status:          e.Status,
 		RequestedBy:     e.RequestedBy,

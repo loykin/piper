@@ -93,14 +93,25 @@ the definition of done above. Finishing the list comes before new features.
 
 ## Reviewing a change
 
-The coordinator's review asks these before looking at code quality:
+One question comes first, and it is asked **before a finding is reported,
+proposed or delegated**, not only on the finished diff:
 
-1. **Does a fix add a guard against something Piper itself produced?** Examples: refusing input that holds a marker the server wrote, or a check that undoes another change. If so, the earlier rule is wrong. Go back and change that rule at its owner; do not keep the guard ([overview P5](../architecture/overview.md#1-principles-and-sources)).
-2. **Does every value make a clean round trip?** For each field a response changes, trace where the UI or API clients send it back (edit forms, resubmit, copy). A value that cannot come back unchanged is a structure problem.
-3. **What do comparable tools do?** For a rule with an established convention (secrets, data exposure, API shape, auth), name the convention, e.g. Kubernetes or GitHub Actions, and follow it, or record why not in an ADR. "Security" alone is not a reason.
+**Does this add on, or does it take away?** The answer is to do nothing or to
+remove the cause. Adding (a guard, id, flag, retry, record, persistence, limit)
+needs the user's yes first ([overview P5](../architecture/overview.md#1-principles-and-sources)).
+Every finding, from QA, a review, an implementer or the coordinator, passes this:
 
-4. **Is this the second fix for the same mechanism?** When a finding lands on code that was already corrected once, stop fixing. Ask what the mechanism is for and whether a simpler one, or dropping the requirement, removes the whole class. Adding an id, a flag, a mapping or a settle step so that the mechanism guesses better is a patch, whatever the tests say. Report it to the user before any further fix.
-5. **Did the fix grow the requirement?** Restate the original finding in one line and drop everything the fix does beyond it.
+- No normal use breaks and no stored data is lost or wrong → not a finding.
+  In-memory state that ends with the process, a documented limit and a policy
+  choice are accepted behaviour; leave them out of the backlog and the report.
+- It does break something → name the cause in the code and what gets deleted.
+  Nothing to delete, or a second fix to the same mechanism → stop and ask the
+  user; the mechanism or the requirement is wrong.
+
+Then, on the diff:
+
+1. **Does every value make a clean round trip?** For each field a response changes, trace where the UI or API clients send it back (edit forms, resubmit, copy). A value that cannot come back unchanged is a structure problem.
+2. **What do comparable tools do?** For a rule with an established convention (secrets, data exposure, API shape, auth), name the convention, e.g. Kubernetes or GitHub Actions, and follow it, or record why not in an ADR. "Security" alone is not a reason.
 
 A rule the user decided earlier is still checked against these. If it fails one, take it back to the user with the finding; don't patch around it.
 

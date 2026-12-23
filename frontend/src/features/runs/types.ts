@@ -7,7 +7,7 @@ export interface Run {
   experiment?: string
   pipeline_name: string
   pipeline_version?: number
-  status: 'scheduled' | 'running' | 'success' | 'failed' | 'canceled'
+  status: 'running' | 'success' | 'failed' | 'canceled'
   started_at: string
   ended_at?: string
   scheduled_at?: string

@@ -137,7 +137,7 @@ func (r *runRepo) ListTerminalBefore(ctx context.Context, projectID string, cuto
 		return db.SelectContext(ctx, &out,
 			`SELECT `+runSelectCols+` FROM runs
 			 WHERE project_id=? AND ended_at IS NOT NULL AND ended_at<?
-			   AND status NOT IN ('running', 'scheduled')
+			   AND status<>'running'
 			 ORDER BY ended_at ASC`,
 			projectID, cutoff)
 	})
@@ -230,14 +230,6 @@ func (r *runRepo) FinalizeStatusCAS(ctx context.Context, projectID, id, to strin
 		return false, err
 	}
 	return affected == 1, nil
-}
-
-func (r *runRepo) MarkRunning(ctx context.Context, projectID, id string, startedAt time.Time) error {
-	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		_, err := db.ExecContext(ctx,
-			`UPDATE runs SET status='running', started_at=? WHERE project_id=? AND id=?`, startedAt, projectID, id)
-		return err
-	})
 }
 
 func (r *runRepo) Delete(ctx context.Context, projectID, id string) error {

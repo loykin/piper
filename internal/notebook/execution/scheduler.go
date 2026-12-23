@@ -14,9 +14,7 @@ import (
 // NotebookExecutionConfig).
 const (
 	DefaultMaxRunningPerNotebook = 1
-	DefaultMaxKernelsPerNotebook = 2
 	DefaultMaxQueuedPerProject   = 20
-	DefaultKernelIdleTTL         = 30 * time.Minute
 	DefaultCellTimeout           = 5 * time.Minute
 	DefaultExecutionTimeout      = time.Hour
 	DefaultInlineOutputBytes     = 65536
@@ -26,9 +24,7 @@ const (
 // Limits holds the concurrency and size limits from design doc §11.1.
 type Limits struct {
 	MaxRunningPerNotebook int
-	MaxKernelsPerNotebook int
 	MaxQueuedPerProject   int
-	KernelIdleTTL         time.Duration
 	CellTimeout           time.Duration
 	ExecutionTimeout      time.Duration
 	InlineOutputBytes     int
@@ -39,9 +35,7 @@ type Limits struct {
 func DefaultLimits() Limits {
 	return Limits{
 		MaxRunningPerNotebook: DefaultMaxRunningPerNotebook,
-		MaxKernelsPerNotebook: DefaultMaxKernelsPerNotebook,
 		MaxQueuedPerProject:   DefaultMaxQueuedPerProject,
-		KernelIdleTTL:         DefaultKernelIdleTTL,
 		CellTimeout:           DefaultCellTimeout,
 		ExecutionTimeout:      DefaultExecutionTimeout,
 		InlineOutputBytes:     DefaultInlineOutputBytes,
@@ -54,16 +48,16 @@ func DefaultLimits() Limits {
 // config) accept — a config field mistake must be rejected identically
 // however the server is started, whether piper.New(cfg) is called directly
 // or through the piper CLI's loader/validator.
-func ValidateConfig(mcpPolicy string, maxRunningPerNotebook, maxKernelsPerNotebook, maxQueuedPerProject int, kernelIdleTTL, cellTimeout, executionTimeout time.Duration, inlineOutputBytes, fileReadBytes int) error {
+func ValidateConfig(mcpPolicy string, maxRunningPerNotebook, maxQueuedPerProject int, cellTimeout, executionTimeout time.Duration, inlineOutputBytes, fileReadBytes int) error {
 	switch mcpPolicy {
 	case "", PolicyDisabled, PolicyApprovalRequired, PolicyAllowed:
 	default:
 		return fmt.Errorf("notebook_execution.mcp_policy must be disabled, approval_required, or allowed")
 	}
-	if maxRunningPerNotebook < 0 || maxKernelsPerNotebook < 0 || maxQueuedPerProject < 0 {
+	if maxRunningPerNotebook < 0 || maxQueuedPerProject < 0 {
 		return fmt.Errorf("notebook_execution concurrency limits must not be negative")
 	}
-	if kernelIdleTTL < 0 || cellTimeout < 0 || executionTimeout < 0 {
+	if cellTimeout < 0 || executionTimeout < 0 {
 		return fmt.Errorf("notebook_execution durations must not be negative")
 	}
 	if inlineOutputBytes < 0 || fileReadBytes < 0 {
@@ -81,14 +75,8 @@ func (l Limits) normalize() Limits {
 	if l.MaxRunningPerNotebook <= 0 {
 		l.MaxRunningPerNotebook = d.MaxRunningPerNotebook
 	}
-	if l.MaxKernelsPerNotebook <= 0 {
-		l.MaxKernelsPerNotebook = d.MaxKernelsPerNotebook
-	}
 	if l.MaxQueuedPerProject <= 0 {
 		l.MaxQueuedPerProject = d.MaxQueuedPerProject
-	}
-	if l.KernelIdleTTL <= 0 {
-		l.KernelIdleTTL = d.KernelIdleTTL
 	}
 	if l.CellTimeout <= 0 {
 		l.CellTimeout = d.CellTimeout
@@ -115,28 +103,22 @@ var ErrLimitExceeded = newErr(ErrCodeRuntimeUnavailable, true, "concurrency limi
 
 // Scheduler enforces design doc §11.1's concurrency rules:
 //
-//   - same-Kernel executions are always serialized (one execute in flight
-//     per kernel at a time);
-//   - same-notebook-path executions are always serialized (only one
-//     execution may be StatusRunning per notebook at a time, i.e.
-//     max_running_per_notebook, which per the design's default of 1 also
-//     happens to give same-path result-write serialization for free);
-//   - different notebook paths / different kernels may run in parallel up
-//     to the configured limits.
+//   - at most max_running_per_notebook executions run per notebook server;
+//   - executions of the same notebook path share its kernel, so they run one
+//     after the other whatever that limit is: their cells would otherwise
+//     interleave, and an interrupt or a failing cell would hit both.
 //
-// Admission for max_queued_per_project and max_kernels_per_notebook is
-// backed by repository counts (the durable source of truth, correct across
-// a Piper restart); per-notebook run slots and per-kernel execute
-// serialization are simple in-memory semaphores/mutexes scoped to this
-// process, which is sufficient because only one Piper process ever owns a
-// given runtime.type installation (AGENTS.md: "there is no worker process
-// and no worker tunnel").
+// Admission for max_queued_per_project is backed by a repository count (the
+// durable source of truth, correct across a Piper restart); run slots and
+// kernel locks are in-memory semaphores scoped to this process, which is
+// sufficient because only one Piper process ever owns a given runtime.type
+// installation (AGENTS.md: "there is no worker process and no worker tunnel").
 type Scheduler struct {
 	limits Limits
 
 	mu            sync.Mutex
 	notebookSlots map[string]chan struct{} // key: projectID+"/"+notebookName
-	kernelLocks   map[string]*sync.Mutex   // key: kernel session ID
+	kernelLocks   map[string]chan struct{} // key: Jupyter kernel id
 }
 
 // NewScheduler constructs a Scheduler with limits normalized against the
@@ -145,85 +127,40 @@ func NewScheduler(limits Limits) *Scheduler {
 	return &Scheduler{
 		limits:        limits.normalize(),
 		notebookSlots: make(map[string]chan struct{}),
-		kernelLocks:   make(map[string]*sync.Mutex),
+		kernelLocks:   make(map[string]chan struct{}),
 	}
 }
 
 // Limits returns the scheduler's effective (normalized) limits.
 func (s *Scheduler) Limits() Limits { return s.limits }
 
-func notebookKey(projectID, notebookName string) string {
-	return projectID + "/" + notebookName
-}
-
-func (s *Scheduler) notebookSlot(projectID, notebookName string) chan struct{} {
-	key := notebookKey(projectID, notebookName)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	ch, ok := s.notebookSlots[key]
-	if !ok {
-		ch = make(chan struct{}, s.limits.MaxRunningPerNotebook)
-		s.notebookSlots[key] = ch
-	}
-	return ch
-}
-
 // AcquireNotebookSlot blocks until a run slot for (projectID, notebookName)
-// is available or ctx is done, enforcing max_running_per_notebook and the
-// "serialize the same notebook path" rule. The returned release func MUST be
-// called exactly once to free the slot.
+// is available or ctx is done, enforcing max_running_per_notebook. The
+// returned release func MUST be called exactly once to free the slot.
 func (s *Scheduler) AcquireNotebookSlot(ctx context.Context, projectID, notebookName string) (func(), error) {
-	slot := s.notebookSlot(projectID, notebookName)
+	return s.acquire(ctx, s.notebookSlots, projectID+"/"+notebookName, s.limits.MaxRunningPerNotebook)
+}
+
+// AcquireKernelLock blocks until no other execution uses kernelID or ctx is
+// done. The returned release func MUST be called exactly once.
+func (s *Scheduler) AcquireKernelLock(ctx context.Context, kernelID string) (func(), error) {
+	return s.acquire(ctx, s.kernelLocks, kernelID, 1)
+}
+
+func (s *Scheduler) acquire(ctx context.Context, slots map[string]chan struct{}, key string, capacity int) (func(), error) {
+	s.mu.Lock()
+	slot, ok := slots[key]
+	if !ok {
+		slot = make(chan struct{}, capacity)
+		slots[key] = slot
+	}
+	s.mu.Unlock()
 	select {
 	case slot <- struct{}{}:
 		return func() { <-slot }, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-}
-
-// kernelLock returns (creating if necessary) the mutex serializing execute
-// calls against one kernel session.
-func (s *Scheduler) kernelLock(kernelSessionID string) *sync.Mutex {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	m, ok := s.kernelLocks[kernelSessionID]
-	if !ok {
-		m = &sync.Mutex{}
-		s.kernelLocks[kernelSessionID] = m
-	}
-	return m
-}
-
-// AcquireKernelLock blocks until no other execute is in flight against
-// kernelSessionID or ctx is done. The returned release func MUST be called
-// exactly once.
-func (s *Scheduler) AcquireKernelLock(ctx context.Context, kernelSessionID string) (func(), error) {
-	m := s.kernelLock(kernelSessionID)
-	done := make(chan struct{})
-	go func() { m.Lock(); close(done) }()
-	select {
-	case <-done:
-		return m.Unlock, nil
-	case <-ctx.Done():
-		// The goroutine above will still acquire the lock eventually and
-		// leave it held forever with nothing to unlock it — this is an
-		// accepted narrow leak on context cancellation racing a fair
-		// mutex, which in practice only happens under an already-generous
-		// execution/cell timeout being hit at the exact moment a kernel
-		// lock frees up. A future revision could replace this with a
-		// context-aware semaphore if this proves to matter in practice.
-		return nil, ctx.Err()
-	}
-}
-
-// ReleaseKernel removes bookkeeping for a closed kernel session so the
-// in-memory map doesn't grow unbounded across a long-running Piper process.
-// Safe to call even if no lock was ever taken for kernelSessionID.
-func (s *Scheduler) ReleaseKernel(kernelSessionID string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.kernelLocks, kernelSessionID)
 }
 
 // checkQueueAdmission enforces max_queued_per_project using the repository
@@ -236,19 +173,6 @@ func (s *Scheduler) checkQueueAdmission(ctx context.Context, repo Repository, pr
 		return fmt.Errorf("execution: check queue admission: %w", err)
 	}
 	if n >= s.limits.MaxQueuedPerProject {
-		return ErrLimitExceeded
-	}
-	return nil
-}
-
-// checkKernelAdmission enforces max_kernels_per_notebook using the
-// repository count.
-func (s *Scheduler) checkKernelAdmission(ctx context.Context, repo Repository, projectID, notebookName string) error {
-	n, err := repo.CountOpenKernelSessions(ctx, projectID, notebookName)
-	if err != nil {
-		return fmt.Errorf("execution: check kernel admission: %w", err)
-	}
-	if n >= s.limits.MaxKernelsPerNotebook {
 		return ErrLimitExceeded
 	}
 	return nil

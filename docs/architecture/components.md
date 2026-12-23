@@ -214,11 +214,12 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
 ### notebooks
 Notebook servers, volumes, history, proxy and agent (MCP) executions.
 - **Does**: `notebook.Manager` starts/stops/deletes servers on the runtime;
-  `StatusSink` applies driver reports; `execution` runs kernels and cells.
+  `StatusSink` applies driver reports; `execution` runs notebooks
+  and cells on the kernel Jupyter keeps for the notebook path.
   Stop calls the driver first and then `MarkStopping`; a `failed` notebook
   keeps `failed` and its reason.
 - **Owns**: `notebook_servers`, `notebook_volumes`, `notebook_history`,
-  `notebook_executions`, `kernel_sessions`, `notebook_execution_policy`;
+  `notebook_executions`, `notebook_execution_policy`;
   StatefulSets / containers / processes it starts.
 - **Interfaces**: `notebook.Driver` (`ValidateSpec` is the runtime's only
   gate, `ValidateNewVolume` on the create-volume path); MCP tools
@@ -360,7 +361,7 @@ Artifact store and the workload `/store`.
 - **Limit**: alerts pass through in-memory queues (64 events on the bus
   subscription, 256 notifications for 4 delivery workers), so a burst or a
   restart can lose some. A dropped event is logged, a dropped notification is
-  recorded on its rule. A durable outbox is open work.
+  recorded on its rule.
 - **Interfaces**: subscribes to the in-process event bus ([contract-events](#contract-events)).
 - **Code**: `internal/alerting` (rules, handler and the
   delivery engine), `internal/notify`, `internal/event`. Destinations are

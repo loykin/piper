@@ -47,15 +47,9 @@ func startPaths(m *Manager) map[string]func(ctx context.Context, operationID str
 		sc, _ := m.deps.ScheduleRepo.Get(ctx, "project-a", "hourly")
 		return sc.VersionID
 	}
-	future := time.Now().Add(time.Hour)
 	return map[string]func(context.Context, string) ([]string, error){
 		"submit": func(ctx context.Context, op string) ([]string, error) {
 			return one(m.StartRunFromAPI(ctx, RunRequest{YAML: sweepYAML, OperationID: op}))
-		},
-		"future submit": func(ctx context.Context, op string) ([]string, error) {
-			req := RunRequest{YAML: sweepYAML, OperationID: op}
-			req.Vars.ScheduledAt = &future
-			return one(m.StartRunFromAPI(ctx, req))
 		},
 		"template run": func(ctx context.Context, op string) ([]string, error) {
 			return one(m.StartRunFromAPI(ctx, RunRequest{TemplateVersionID: version(ctx), OperationID: op}))

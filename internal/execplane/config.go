@@ -61,7 +61,7 @@ type Config struct {
 	// Notebook configures direct-runtime workspace and port allocation.
 	Notebook NotebookRuntimeConfig `yaml:"notebook" mapstructure:"notebook"`
 
-	// NotebookExecution configures Jupyter kernel execution policy and limits.
+	// NotebookExecution configures notebook execution policy and limits.
 	NotebookExecution NotebookExecutionConfig `yaml:"notebook_execution" mapstructure:"notebook_execution"`
 
 	// Runtime selects the required in-process execution backend.
@@ -137,9 +137,7 @@ type MCPConfig struct {
 type NotebookExecutionConfig struct {
 	MCPPolicy             string        `yaml:"mcp_policy" mapstructure:"mcp_policy"`
 	MaxRunningPerNotebook int           `yaml:"max_running_per_notebook" mapstructure:"max_running_per_notebook"`
-	MaxKernelsPerNotebook int           `yaml:"max_kernels_per_notebook" mapstructure:"max_kernels_per_notebook"`
 	MaxQueuedPerProject   int           `yaml:"max_queued_per_project" mapstructure:"max_queued_per_project"`
-	KernelIdleTTL         time.Duration `yaml:"kernel_idle_ttl" mapstructure:"kernel_idle_ttl"`
 	CellTimeout           time.Duration `yaml:"cell_timeout" mapstructure:"cell_timeout"`
 	ExecutionTimeout      time.Duration `yaml:"execution_timeout" mapstructure:"execution_timeout"`
 	InlineOutputBytes     int           `yaml:"inline_output_bytes" mapstructure:"inline_output_bytes"`
@@ -332,9 +330,7 @@ func DefaultConfig() Config {
 		NotebookExecution: NotebookExecutionConfig{
 			MCPPolicy:             "approval_required",
 			MaxRunningPerNotebook: 1,
-			MaxKernelsPerNotebook: 2,
 			MaxQueuedPerProject:   20,
-			KernelIdleTTL:         30 * time.Minute,
 			CellTimeout:           5 * time.Minute,
 			ExecutionTimeout:      time.Hour,
 			InlineOutputBytes:     65536,
@@ -446,8 +442,8 @@ func (c Config) Validate() error {
 	}
 	if err := execution.ValidateConfig(
 		c.NotebookExecution.MCPPolicy,
-		c.NotebookExecution.MaxRunningPerNotebook, c.NotebookExecution.MaxKernelsPerNotebook, c.NotebookExecution.MaxQueuedPerProject,
-		c.NotebookExecution.KernelIdleTTL, c.NotebookExecution.CellTimeout, c.NotebookExecution.ExecutionTimeout,
+		c.NotebookExecution.MaxRunningPerNotebook, c.NotebookExecution.MaxQueuedPerProject,
+		c.NotebookExecution.CellTimeout, c.NotebookExecution.ExecutionTimeout,
 		c.NotebookExecution.InlineOutputBytes, c.NotebookExecution.FileReadBytes,
 	); err != nil {
 		return err

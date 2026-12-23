@@ -15,8 +15,8 @@ import (
 	"github.com/loykin/piper/internal/security"
 )
 
-// Handler is the Gin REST handler for design doc §7's Contents, Kernel
-// sessions, and Executions API. It only calls into Service — never touches
+// Handler is the Gin REST handler for design doc §7's Contents
+// and Executions API. It only calls into Service — never touches
 // a Repository or NotebookGateway directly (design doc §4.1's dependency
 // direction).
 //
@@ -62,9 +62,7 @@ func actorFrom(c *gin.Context) Actor {
 // §7 API table.
 func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
 	// Contents (§7.1) and execution history/status (§7.3) are readable at
-	// viewer. Kernel sessions (§7.2) are member-and-up for every verb,
-	// including GET/list — unlike executions, the design doc's RBAC table
-	// does not grant viewer any kernel-session visibility.
+	// viewer.
 	routes.Viewer.GET("/notebooks/:name/contents", h.listContents)
 	routes.Viewer.GET("/notebooks/:name/documents", h.getDocument)
 	// Executions are created only by MCP tools (piper_execute_notebook /
@@ -77,18 +75,11 @@ func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
 	routes.Viewer.GET("/notebook-execution-policy", h.getPolicy)
 
 	routes.Member.PUT("/notebooks/:name/documents", h.putDocument)
-	routes.Member.GET("/notebooks/:name/kernel-sessions", h.listKernelSessions)
-	routes.Member.GET("/notebooks/:name/kernel-sessions/:id", h.getKernelSession)
-	routes.Member.POST("/notebooks/:name/kernel-sessions", h.createKernelSession)
-	routes.Member.POST("/notebooks/:name/kernel-sessions/:id/interrupt", h.interruptKernelSession)
-	routes.Member.POST("/notebooks/:name/kernel-sessions/:id/restart", h.restartKernelSession)
-	routes.Member.DELETE("/notebooks/:name/kernel-sessions/:id", h.closeKernelSession)
 	// Cancel's minimum route role is member — design doc §9.1 grants
 	// "cancel your own execution" to member and reserves cancelling *another actor's*
 	// execution for admin; that ownership distinction is enforced inside
 	// Service.CancelExecution (checkOwnership), not by the route's role
-	// floor, the same split pattern kernel-session interrupt/restart/close
-	// already uses above.
+	// floor.
 	routes.Member.POST("/notebook-executions/:id/cancel", h.cancelExecution)
 
 	routes.Admin.POST("/notebook-executions/:id/approve", h.approveExecution)
@@ -205,64 +196,6 @@ func (h *Handler) putDocument(c *gin.Context) {
 		return
 	}
 	if err := h.svc.WriteDocument(c.Request.Context(), actorFrom(c), currentProjectID(c), c.Param("name"), c.Query("path"), doc, body.BaseHash); err != nil {
-		writeExecutionError(c, err)
-		return
-	}
-	c.Status(http.StatusNoContent)
-}
-
-// --- Kernel sessions -----------------------------------------------------
-
-func (h *Handler) createKernelSession(c *gin.Context) {
-	var body CreateKernelSessionRequest
-	if !httpx.BindJSON(c, &body) {
-		return
-	}
-	ks, err := h.svc.CreateKernelSession(c.Request.Context(), actorFrom(c), currentProjectID(c), c.Param("name"), body)
-	if err != nil {
-		writeExecutionError(c, err)
-		return
-	}
-	c.JSON(http.StatusCreated, NewKernelSessionResponse(ks))
-}
-
-func (h *Handler) listKernelSessions(c *gin.Context) {
-	limit, offset := httpx.ParseLimitOffset(c)
-	list, err := h.svc.ListKernelSessions(c.Request.Context(), actorFrom(c), currentProjectID(c), c.Param("name"), limit, offset)
-	if err != nil {
-		writeExecutionError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, NewKernelSessionResponses(list))
-}
-
-func (h *Handler) getKernelSession(c *gin.Context) {
-	ks, err := h.svc.GetKernelSessionForActor(c.Request.Context(), actorFrom(c), currentProjectID(c), c.Param("name"), c.Param("id"))
-	if err != nil {
-		writeExecutionError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, NewKernelSessionResponse(ks))
-}
-
-func (h *Handler) interruptKernelSession(c *gin.Context) {
-	if err := h.svc.InterruptKernelSession(c.Request.Context(), actorFrom(c), currentProjectID(c), c.Param("name"), c.Param("id")); err != nil {
-		writeExecutionError(c, err)
-		return
-	}
-	c.Status(http.StatusNoContent)
-}
-
-func (h *Handler) restartKernelSession(c *gin.Context) {
-	if err := h.svc.RestartKernelSession(c.Request.Context(), actorFrom(c), currentProjectID(c), c.Param("name"), c.Param("id")); err != nil {
-		writeExecutionError(c, err)
-		return
-	}
-	c.Status(http.StatusNoContent)
-}
-
-func (h *Handler) closeKernelSession(c *gin.Context) {
-	if err := h.svc.CloseKernelSession(c.Request.Context(), actorFrom(c), currentProjectID(c), c.Param("name"), c.Param("id")); err != nil {
 		writeExecutionError(c, err)
 		return
 	}

@@ -2217,219 +2217,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/projects/{project_id}/notebooks/{name}/kernel-sessions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: components["parameters"]["ProjectID"];
-                name: string;
-            };
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    project_id: components["parameters"]["ProjectID"];
-                    name: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Kernel sessions (own sessions for member; all sessions for admin). */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["KernelSession"][];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    project_id: components["parameters"]["ProjectID"];
-                    name: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["CreateKernelSessionRequest"];
-                };
-            };
-            responses: {
-                /** @description Kernel session created. */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["KernelSession"];
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/projects/{project_id}/notebooks/{name}/kernel-sessions/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: components["parameters"]["ProjectID"];
-                name: string;
-                id: string;
-            };
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    project_id: components["parameters"]["ProjectID"];
-                    name: string;
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Kernel session. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["KernelSession"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    project_id: components["parameters"]["ProjectID"];
-                    name: string;
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Kernel session closed. */
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/projects/{project_id}/notebooks/{name}/kernel-sessions/{id}/interrupt": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: components["parameters"]["ProjectID"];
-                name: string;
-                id: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    project_id: components["parameters"]["ProjectID"];
-                    name: string;
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Interrupt sent to the kernel. */
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/projects/{project_id}/notebooks/{name}/kernel-sessions/{id}/restart": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: components["parameters"]["ProjectID"];
-                name: string;
-                id: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    project_id: components["parameters"]["ProjectID"];
-                    name: string;
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Kernel restarted in place. */
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/projects/{project_id}/notebook-executions": {
         parameters: {
             query?: never;
@@ -5712,7 +5499,7 @@ export interface components {
             /** @description Number of the pipeline template version the run started from; for a raw-YAML run, its metadata.version. Absent when there is neither. */
             pipeline_version?: number;
             /** @enum {string} */
-            status?: "scheduled" | "running" | "success" | "failed" | "canceled";
+            status?: "running" | "success" | "failed" | "canceled";
             /** Format: date-time */
             started_at?: string;
             /** Format: date-time */
@@ -5834,24 +5621,6 @@ export interface components {
             /** @description sha256 hex digest of the document's canonical encoding. */
             content_hash?: string;
         };
-        /** @description A Piper-owned Jupyter kernel session. Jupyter-native session/kernel IDs are never exposed — see docs/design/jupyter-mcp-execution.md §5.1. */
-        KernelSession: {
-            id?: string;
-            project_id?: string;
-            notebook_name?: string;
-            notebook_path?: string;
-            kernel_name?: string;
-            /** @enum {string} */
-            status?: "starting" | "idle" | "busy" | "restarting" | "closed" | "failed";
-            created_by?: string;
-            client_id?: string;
-            /** Format: date-time */
-            last_activity_at?: string;
-            /** Format: date-time */
-            created_at?: string;
-            /** Format: date-time */
-            closed_at?: string;
-        };
         NotebookExecutionCode: {
             /**
              * @description How a cell execution changes the notebook; absent when the whole notebook runs.
@@ -5875,7 +5644,6 @@ export interface components {
             notebook_path?: string;
             /** @description .piper/executions/{id}/result.ipynb — always written, even on conflict/failure. */
             result_path?: string;
-            kernel_session_id?: string;
             /** @enum {string} */
             kind?: "notebook" | "cell";
             /** @enum {string} */
@@ -5998,14 +5766,6 @@ export interface components {
                 [key: string]: unknown;
             };
             experiment?: string;
-            vars?: {
-                /** Format: date-time */
-                scheduled_at?: string;
-                /** Format: date-time */
-                run_started_at?: string;
-                /** Format: date-time */
-                data_interval_end?: string;
-            };
         };
         RunCreated: {
             run_id: string;
@@ -6016,7 +5776,7 @@ export interface components {
         };
         RunStatus: {
             /** @enum {string} */
-            status: "scheduled" | "running" | "success" | "failed" | "canceled";
+            status: "running" | "success" | "failed" | "canceled";
         };
         RerunRequest: {
             /** @description Rerun only the steps that did not succeed. */
@@ -6108,12 +5868,6 @@ export interface components {
             content: Record<string, never>;
             /** @description Content hash the caller last read. If set and the document already exists with a different current hash, the write is rejected with content_conflict instead of silently overwriting a concurrent edit. */
             base_hash?: string;
-        };
-        CreateKernelSessionRequest: {
-            /** @description Target .ipynb path the session is bound to. */
-            path: string;
-            /** @description Defaults to python3. */
-            kernel_name?: string;
         };
         NotebookExecutionPolicy: {
             /** @enum {string} */

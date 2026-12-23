@@ -102,6 +102,9 @@
 - Driver lint: `make lint` runs `scripts/check-driver-imports.sh`
   ([package-layout](package-layout.md#driver-import-rule)); only the
   composition roots may depend on a runtime driver.
+- Run-end lint: `make lint` runs `scripts/check-run-end.sh`
+  ([pipelines-queue](../../architecture/components.md#pipelines-queue)); a
+  second caller of `FinalizeStatusCAS` fails it.
 - Outbound lint: `make lint` runs `scripts/check-outbound.sh`
   ([api-conventions](api-conventions.md#calling-user-entered-urls)); IP
   classification outside `internal/outbound`, or an HTTP client built

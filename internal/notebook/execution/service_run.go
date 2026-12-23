@@ -78,6 +78,17 @@ func (s *Service) runExecution(ctx context.Context, exec *NotebookExecution) {
 		return
 	}
 
+	// Before the kernel: code that is not what was requested starts nothing.
+	doc, cellIndexes, err := s.loadCode(runCtx, server, exec)
+	if isCode(err, ErrCodeContentConflict) {
+		s.finishExecution(exec, StatusConflicted, ErrCodeContentConflict, "nothing ran: "+err.Error())
+		return
+	}
+	if err != nil {
+		s.finishExecution(exec, StatusFailed, ErrCodeRuntimeUnavailable, "could not load working document")
+		return
+	}
+
 	ks, err := s.ensureKernel(runCtx, server, exec)
 	if err != nil {
 		s.finishExecution(exec, StatusFailed, ErrCodeKernelUnavailable, err.Error())
@@ -107,24 +118,6 @@ func (s *Service) runExecution(ctx context.Context, exec *NotebookExecution) {
 		_ = s.deps.Repo.UpdateKernelSession(context.Background(), ks)
 	}()
 
-	readSrc := exec.NotebookPath
-	if exec.Kind == KindCell {
-		readSrc = exec.ResultPath
-	}
-	doc, _, err := s.deps.Gateway.ReadNotebook(runCtx, server, readSrc)
-	if err != nil {
-		s.finishExecution(exec, StatusFailed, ErrCodeRuntimeUnavailable, "could not load working document")
-		return
-	}
-
-	cellIndexes := doc.CodeCellIndexes()
-	if exec.Kind == KindCell {
-		if len(cellIndexes) == 0 {
-			s.finishExecution(exec, StatusFailed, ErrCodePathInvalid, "staged document has no code cell to execute")
-			return
-		}
-		cellIndexes = cellIndexes[len(cellIndexes)-1:]
-	}
 	exec.TotalCells = len(cellIndexes)
 	exec.CurrentCell = 0
 	_ = s.deps.Repo.UpdateExecution(context.Background(), exec)

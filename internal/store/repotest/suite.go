@@ -304,11 +304,12 @@ func RunRepoSuite(t *testing.T, repo run.Repository, projectID string) {
 
 	t.Run("Create_and_Get", func(t *testing.T) {
 		r := &run.Run{
-			ID:           uuid.NewString(),
-			ProjectID:    projectID,
-			PipelineName: "test-pipeline",
-			Status:       run.StatusRunning,
-			StartedAt:    time.Now().UTC().Truncate(time.Millisecond),
+			ID:              uuid.NewString(),
+			ProjectID:       projectID,
+			PipelineName:    "test-pipeline",
+			PipelineVersion: 3,
+			Status:          run.StatusRunning,
+			StartedAt:       time.Now().UTC().Truncate(time.Millisecond),
 		}
 		if err := repo.Create(ctx, r); err != nil {
 			t.Fatalf("Create: %v", err)
@@ -325,6 +326,9 @@ func RunRepoSuite(t *testing.T, repo run.Repository, projectID string) {
 		}
 		if got.PipelineName != r.PipelineName {
 			t.Errorf("PipelineName mismatch: got %q want %q", got.PipelineName, r.PipelineName)
+		}
+		if got.PipelineVersion != r.PipelineVersion {
+			t.Errorf("PipelineVersion mismatch: got %d want %d", got.PipelineVersion, r.PipelineVersion)
 		}
 		if got.Status != r.Status {
 			t.Errorf("Status mismatch: got %q want %q", got.Status, r.Status)
@@ -371,30 +375,6 @@ func RunRepoSuite(t *testing.T, repo run.Repository, projectID string) {
 		}
 		if !found {
 			t.Errorf("created run %q not found in List by status=failed", id)
-		}
-	})
-
-	t.Run("UpdateStatus", func(t *testing.T) {
-		id := uuid.NewString()
-		if err := repo.Create(ctx, &run.Run{
-			ID:           id,
-			ProjectID:    projectID,
-			PipelineName: "update-test",
-			Status:       run.StatusRunning,
-			StartedAt:    time.Now().UTC(),
-		}); err != nil {
-			t.Fatalf("Create: %v", err)
-		}
-		now := time.Now().UTC().Truncate(time.Millisecond)
-		if err := repo.UpdateStatus(ctx, projectID, id, run.StatusSuccess, &now); err != nil {
-			t.Fatalf("UpdateStatus: %v", err)
-		}
-		got, err := repo.Get(ctx, projectID, id)
-		if err != nil || got == nil {
-			t.Fatalf("Get after UpdateStatus: %v, got=%v", err, got)
-		}
-		if got.Status != run.StatusSuccess {
-			t.Errorf("status mismatch: got %q want %q", got.Status, run.StatusSuccess)
 		}
 	})
 
@@ -452,14 +432,14 @@ func RunRepoSuite(t *testing.T, repo run.Repository, projectID string) {
 				ID:           id,
 				ProjectID:    projectID,
 				PipelineName: pname,
-				Status:       status,
+				Status:       run.StatusRunning,
 				StartedAt:    now,
 			}); err != nil {
 				t.Fatalf("Create %s: %v", id, err)
 			}
 			if endedAt != nil {
-				if err := repo.UpdateStatus(ctx, projectID, id, status, endedAt); err != nil {
-					t.Fatalf("UpdateStatus %s: %v", id, err)
+				if _, err := repo.FinalizeStatusCAS(ctx, projectID, id, status, endedAt); err != nil {
+					t.Fatalf("FinalizeStatusCAS %s: %v", id, err)
 				}
 			}
 		}

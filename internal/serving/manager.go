@@ -73,7 +73,9 @@ func (m *Manager) deploy(ctx context.Context, projectID string, svc ModelService
 	}
 	deployed, err := m.driver.Deploy(ctx, svc, model, yamlStr)
 	if err != nil {
-		if setErr := m.repo.SetStatus(ctx, projectID, name, StatusFailed, err.Error()); setErr != nil {
+		// Through the sink, so this failure is a service.status event like a
+		// failure the runtime reports.
+		if setErr := m.status.Update(ctx, projectID, "", name, StatusFailed, err.Error(), ""); setErr != nil {
 			return fmt.Errorf("%w; mark failed: %v", err, setErr)
 		}
 		return err

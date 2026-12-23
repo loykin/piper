@@ -21,10 +21,10 @@ type Repository interface {
 	// Count returns the number of runs matching filter, ignoring Limit/Offset.
 	Count(ctx context.Context, projectID string, filter RunFilter) (int, error)
 	ListExperiments(ctx context.Context, projectID string, filter ExperimentFilter) ([]ExperimentSummary, int, error)
-	UpdateStatus(ctx context.Context, projectID, id, status string, endedAt *time.Time) error
-	// FinalizeStatusCAS transitions a run to a terminal status (to must be one
-	// of StatusSuccess/StatusFailed/StatusCanceled), but only if the row isn't
-	// already terminal. A run can be created as either StatusScheduled or
+	// FinalizeStatusCAS is the only write of a terminal status, and
+	// Queue.endRunLocked its only caller. It transitions a run to a terminal
+	// status (to must be one of StatusSuccess/StatusFailed/StatusCanceled),
+	// but only if the row isn't already terminal. A run can be created as either StatusScheduled or
 	// StatusRunning depending on the entry path (see startRun vs createRun),
 	// so this guards on "not already finalized" rather than a specific prior
 	// status — a retried write whose earlier attempt already landed, or a

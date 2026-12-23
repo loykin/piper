@@ -82,6 +82,26 @@ export function buildPositions(tasks: PipelineStepDraft[]): Record<string, { x: 
   return positions
 }
 
+/** Why the task at `index` can't be called `name`; '' when it can. */
+export function taskNameProblem(steps: PipelineStepDraft[], index: number, name: string): string {
+  if (!name.trim()) return 'Task name is required.'
+  return steps.some((step, i) => i !== index && step.name === name.trim()) ? `Another task is named "${name.trim()}".` : ''
+}
+
+/** The tasks with one renamed, and what refers to it, unless another task still has the old name. */
+export function renameStep(steps: PipelineStepDraft[], index: number, name: string): PipelineStepDraft[] {
+  const old = steps[index].name
+  const shared = steps.some((step, i) => i !== index && step.name === old)
+  return steps.map((step, i) => {
+    if (i === index) return { ...step, name: name.trim() }
+    return shared ? step : {
+      ...step,
+      dependsOn: step.dependsOn.map(dep => dep === old ? name.trim() : dep),
+      inputs: step.inputs.map(input => input.from.startsWith(`${old}/`) ? { ...input, from: name.trim() + input.from.slice(old.length) } : input),
+    }
+  })
+}
+
 export function emptyPair(): PipelineKeyValueDraft { return { key: '', value: '' } }
 export function emptyArtifact(): PipelineArtifactDraft { return { name: '', path: '', from: '' } }
 
@@ -205,7 +225,7 @@ export function defaultTask(type: PipelineTaskType, index = 0, runtime = ''): Pi
 /**
  * Every problem that blocks submitting `draft` on a server that owns
  * `serverRuntime`, runtime-placement mismatches first. The Design tab, the YAML
- * tab, Validate, and "Apply YAML to Graph" all check exactly this list.
+ * tab, Validate and Submit all check exactly this list.
  * The Design tab shows the runtime read-only, so a mismatch can only come
  * from YAML (typed, or loaded from an earlier version) and is fixed there.
  */

@@ -442,7 +442,7 @@ func (q *Queue) recoverLocked(ctx context.Context, in RunInput, recovered []Reco
 				break
 			}
 		}
-		q.finalizeRunLocked(r, runStatus, "run.completed")
+		q.finalizeRunLocked(r, runStatus)
 		return q.takePendingLocked()
 	}
 
@@ -644,65 +644,87 @@ func (q *Queue) finalizeRunIfAllTerminalLocked(r *runEntry) {
 			break
 		}
 	}
-	q.finalizeRunLocked(r, runStatus, "run.completed")
+	q.finalizeRunLocked(r, runStatus)
 }
 
-// finalizeRunLocked is the single point through which a run reaches a
-// terminal status — the consolidation of what used to be 4 independently
-// implemented termination sites (normal completion, Cancel, TTL expiry, and
-// Recover's all-terminal shortcut), each with its own DB write
-// mechanism (some retried, one synchronous and un-retried), q.runs removal
-// timing, event, and ReleaseRun/OnRunSuccess behavior. Uses
-// FinalizeStatusCAS rather than a plain UPDATE so a second finalize attempt
-// racing this one (e.g. a delayed cleanup sweep) can't clobber whichever
-// terminal status won first — the DB row, not q.runs, is the actual source
-// of truth for "is this run really done". Must be called with q.mu held.
-func (q *Queue) finalizeRunLocked(r *runEntry, status, eventType string) {
-	runID := r.runID
-	projectID := r.projectID
-	pl := r.pl
+// finalizeRunLocked ends a run this queue tracks: it leaves the queue, its
+// backend reservation is released, and endRunLocked does the rest. Must be
+// called with q.mu held.
+func (q *Queue) finalizeRunLocked(r *runEntry, status string) {
+	delete(q.runs, r.runID)
+	if owner, ok := q.backend.(RunOwner); ok {
+		owner.ReleaseRun(r.runID)
+	}
+	q.endRunLocked(r.projectID, r.runID, status, r.pl)
+}
+
+// endRunLocked is the only way a run reaches a terminal status, tracked by
+// this queue or not (scripts/check-run-end.sh). It writes the status with
+// FinalizeStatusCAS, so of two ends racing each other the first one stands,
+// and only the end that was written has effects: one run.completed (success
+// or failed) or run.canceled event, OnRunOutcome, and OnRunSuccess after a
+// success. Must be called with q.mu held.
+func (q *Queue) endRunLocked(projectID, runID, status string, pl *pipeline.Pipeline) {
 	finishedAt := time.Now()
 	applied := false
 	q.appendWrite("run finalized "+runID, func(ctx context.Context) error {
 		var err error
 		applied, err = q.runRepo.FinalizeStatusCAS(ctx, projectID, runID, status, &finishedAt)
-		if err != nil {
-			return err
-		}
-		if !applied {
+		if err == nil && !applied {
 			slog.Warn("queue: run was already terminal, not overwriting", "run_id", runID, "attempted_status", status)
 		}
-		return nil
+		return err
 	})
-	delete(q.runs, runID)
-	if owner, ok := q.backend.(RunOwner); ok {
-		owner.ReleaseRun(runID)
-	}
+	onOutcome, onSuccess := q.OnRunOutcome, q.OnRunSuccess
 	q.appendEffect(func(context.Context) {
-		if applied {
-			q.emit(projectID, eventType, map[string]any{"run_id": runID, "status": status})
+		if !applied {
+			return
+		}
+		eventType := "run.completed"
+		if status == run.StatusCanceled {
+			eventType = "run.canceled"
+		}
+		q.emit(projectID, eventType, map[string]any{"run_id": runID, "status": status})
+		// Detached contexts: the callbacks outlive the request that ended the run.
+		if onOutcome != nil {
+			onOutcome(context.Background(), projectID, runID, status, pl)
+		}
+		if status == run.StatusSuccess && onSuccess != nil {
+			onSuccess(project.WithContext(context.Background(), project.Context{ID: projectID}), runID, pl)
 		}
 	})
-	if q.OnRunOutcome != nil {
-		onOutcome := q.OnRunOutcome
-		q.appendEffect(func(context.Context) {
-			if applied {
-				onOutcome(context.Background(), projectID, runID, status, pl)
-			}
-		})
-	}
+}
 
-	if status == run.StatusSuccess && q.OnRunSuccess != nil {
-		onSuccess := q.OnRunSuccess
-		q.appendEffect(func(context.Context) {
-			if !applied {
-				return
-			}
-			// Use a detached context so the callback isn't cancelled when the
-			// HTTP request context that triggered this call ends.
-			onSuccess(project.WithContext(context.Background(), project.Context{ID: projectID}), runID, pl)
-		})
+// FailRun ends a run that has a row but cannot be queued: it could not start,
+// or could not be recovered after a restart. Its unfinished steps end failed
+// with cause, which is where a run says why it failed.
+func (q *Queue) FailRun(ctx context.Context, projectID, runID string, pl *pipeline.Pipeline, cause error) {
+	q.mu.Lock()
+	q.appendWrite("steps failed "+runID, func(ctx context.Context) error {
+		return q.failUnfinishedSteps(ctx, projectID, runID, cause.Error())
+	})
+	q.endRunLocked(projectID, runID, run.StatusFailed, pl)
+	outcome := q.takePendingLocked()
+	q.mu.Unlock()
+	flushPending(ctx, outcome)
+}
+
+func (q *Queue) failUnfinishedSteps(ctx context.Context, projectID, runID, message string) error {
+	steps, err := q.stepRepo.List(ctx, projectID, runID)
+	if err != nil {
+		return err
 	}
+	now := time.Now()
+	for _, s := range steps {
+		if s.Status != run.StepPending && s.Status != run.StepRunning {
+			continue
+		}
+		s.Status, s.Error, s.EndedAt = run.StepFailed, message, &now
+		if err := q.stepRepo.Upsert(ctx, s); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Cancel stops queue-owned work for a run and marks any non-terminal steps as canceled.
@@ -753,22 +775,11 @@ func (q *Queue) Cancel(ctx context.Context, projectID, runID string) error {
 				}
 			}
 		}
-		q.finalizeRunLocked(r, run.StatusCanceled, "run.canceled")
+		q.finalizeRunLocked(r, run.StatusCanceled)
 	} else {
-		// Not tracked in memory — already finished, or an id that was never
-		// added. Still attempt the write (a genuinely-running-but-untracked
-		// row should still end up canceled), but go through the same CAS
-		// path as everything else: FinalizeStatusCAS's "not already
-		// terminal" guard means a run that already reached success/failed
-		// is left alone instead of being overwritten to "canceled".
-		now := time.Now()
-		q.appendWrite("run canceled (untracked) "+runID, func(ctx context.Context) error {
-			_, err := q.runRepo.FinalizeStatusCAS(ctx, projectID, runID, run.StatusCanceled, &now)
-			return err
-		})
-		q.appendEffect(func(context.Context) {
-			q.emit(projectID, "run.canceled", map[string]any{"run_id": runID})
-		})
+		// Not tracked in memory: already finished (endRunLocked leaves it
+		// alone), or a running row this queue lost.
+		q.endRunLocked(projectID, runID, run.StatusCanceled, &pipeline.Pipeline{})
 	}
 	outcome := q.takePendingLocked()
 	q.mu.Unlock()
@@ -1243,7 +1254,7 @@ func (q *Queue) cleanupLocked(ttl time.Duration) pendingOutcome {
 					})
 				}
 			}
-			q.finalizeRunLocked(r, run.StatusFailed, "run.expired")
+			q.finalizeRunLocked(r, run.StatusFailed)
 		}
 	}
 	return q.takePendingLocked()

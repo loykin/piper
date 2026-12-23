@@ -20,6 +20,12 @@ type Repository interface {
 	ListEnabled(context.Context) ([]*Rule, error)
 	Update(context.Context, *Rule) error
 	Delete(ctx context.Context, projectID, id string) error
+	// RecordMatch notes that an event rule matched at now.
+	RecordMatch(ctx context.Context, projectID, id string, now time.Time) error
+	// TryClaimFire notes a metric rule's match at now and reports true, unless
+	// the rule fired after cooldownBefore.
 	TryClaimFire(ctx context.Context, projectID, id string, now, cooldownBefore time.Time) (bool, error)
+	// RecordDelivery stores the outcome of one notification: the time of the
+	// latest success, or the message and time of the latest failure.
 	RecordDelivery(ctx context.Context, projectID, id string, at time.Time, success bool, message string) error
 }

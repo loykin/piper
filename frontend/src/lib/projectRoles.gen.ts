@@ -67,6 +67,7 @@ export const PROJECT_OPERATION_ROLES = {
   'POST /notebooks/{name}/kernel-sessions/{id}/restart': 'member',
   'GET /notebook-executions': 'viewer',
   'GET /notebook-executions/{id}': 'viewer',
+  'GET /notebook-executions/{id}/code': 'viewer',
   'POST /notebook-executions/{id}/cancel': 'member',
   'POST /notebook-executions/{id}/approve': 'admin',
   'POST /notebook-executions/{id}/deny': 'admin',

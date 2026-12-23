@@ -1,7 +1,10 @@
 package execplane
 
 import (
+	"bytes"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"sort"
 	"strings"
@@ -150,5 +153,107 @@ func collectYAMLHolders(t reflect.Type, holders map[reflect.Type]string, seen ma
 			holders[t] = name
 		}
 		collectYAMLHolders(f.Type, holders, seen)
+	}
+}
+
+// submittedYAML has what a re-encoder loses: comments, a literal block with
+// its final newline, keys out of the usual order, odd quoting and spacing,
+// and blank lines at both ends.
+const submittedYAML = `
+# nightly training
+kind: Pipeline
+apiVersion:   piper/v1
+
+spec:
+  steps:
+  - run:
+      command:
+      - sh
+      - -c
+      - |
+        # inside the script
+        echo "one"   # two
+
+        echo three
+    name: 'train'   # the only step
+metadata: { name: "as-stored" }
+
+`
+
+// TestSubmittedTemplateReadsBackByteForByte follows a template from submit to
+// every place its text comes back: the created version, the version read and
+// listed, and the run started from it. The version number is on the rows, not
+// in the text. A version the author wrote is that version's number.
+func TestSubmittedTemplateReadsBackByteForByte(t *testing.T) {
+	const projectID = "project-1"
+	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
+	p.queue.SetBackend(nil)
+	if err := p.seedProject(t.Context(), projectID); err != nil {
+		t.Fatal(err)
+	}
+	router := p.Handler(nil)
+	call := func(method, path string, body, out any, want int) string {
+		t.Helper()
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(method, "/api/projects/"+projectID+path, bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("%s %s = %d, want %d: %s", method, path, rec.Code, want, rec.Body.String())
+		}
+		if out != nil {
+			if err := json.Unmarshal(rec.Body.Bytes(), out); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return rec.Body.String()
+	}
+	submit := func(yaml string, wantVersion int) template.TemplateResponse {
+		t.Helper()
+		var created, read template.TemplateResponse
+		call(http.MethodPost, "/pipeline-templates", template.SubmitRequest{YAML: yaml}, &created, http.StatusCreated)
+		call(http.MethodGet, "/pipeline-templates/"+created.ID, nil, &read, http.StatusOK)
+		for from, got := range map[string]template.TemplateResponse{"created": created, "read": read} {
+			if got.YAML != yaml {
+				t.Fatalf("%s yaml:\n%q\nsubmitted:\n%q", from, got.YAML, yaml)
+			}
+			if got.SnapshotID != "" {
+				t.Fatalf("%s snapshot = %q; no step reads local source", from, got.SnapshotID)
+			}
+			if got.Version != wantVersion {
+				t.Fatalf("%s version = %d, want %d", from, got.Version, wantVersion)
+			}
+		}
+		return created
+	}
+
+	submit(submittedYAML, 1)
+	second := submit(submittedYAML, 2) // the text read back submits as a new version
+
+	var started run.RunCreatedResponse
+	call(http.MethodPost, "/pipeline-templates/"+second.ID+"/run", template.RunRequest{}, &started, http.StatusCreated)
+	r, err := p.repos.Run.Get(t.Context(), projectID, started.RunID)
+	if err != nil || r == nil {
+		t.Fatalf("run = %v, %v", r, err)
+	}
+	if got := run.NewRunResponse(r); got.PipelineYAML != submittedYAML || got.PipelineVersion != 2 {
+		t.Fatalf("run version = %d, yaml = %q; want 2 and the submitted text", got.PipelineVersion, got.PipelineYAML)
+	}
+
+	own := strings.Replace(submittedYAML, `name: "as-stored"`, `name: "as-stored", version: 7`, 1)
+	submit(own, 7)
+	refused := call(http.MethodPost, "/pipeline-templates", template.SubmitRequest{YAML: own}, nil, http.StatusConflict)
+	if !strings.Contains(refused, "metadata.version") {
+		t.Fatalf("conflict = %s, want it to name metadata.version", refused)
+	}
+
+	// The text the author versioned is a raw run's version too.
+	call(http.MethodPost, "/runs", map[string]string{"yaml": own}, &started, http.StatusCreated)
+	if r, err := p.repos.Run.Get(t.Context(), projectID, started.RunID); err != nil || r == nil || r.PipelineVersion != 7 || r.PipelineYAML != own {
+		t.Fatalf("raw run = %+v, %v; want version 7 and the submitted text", r, err)
 	}
 }

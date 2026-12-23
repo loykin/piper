@@ -5,12 +5,40 @@ import { IconButton } from '@/components/ui/icon-button'
 import { Input } from '@/components/ui/input'
 import { ShellMirror } from '@/components/ui/shell-mirror'
 import { EnvVarEditor } from '@/features/credentials/components/EnvVarEditor'
+import { emptyEnvVarDraft } from '@/shared/env'
+import { CommandInput } from '@/shared/components/CommandInput'
 import type { PipelineStepDraft } from '../../editor'
-import { applyPreparePreset, runtimeLabel, SOURCE_LABELS } from '../../editorModel'
-import type { TaskDraft } from '../../useTaskDraft'
+import { applyPreparePreset, emptyArtifact, emptyPair, runtimeLabel, SOURCE_LABELS, taskNameProblem } from '../../editorModel'
+import type { TemplateDraftEditor } from '../../useTemplateDraft'
 import { ArtifactSection } from './ArtifactSection'
 import { DepBrowseDropdown, FileBrowseDropdown } from './BrowseDropdowns'
 import { PairSection } from './PairSection'
+
+/** The task's name, which other tasks refer to: a typed name counts on blur or Enter, and one that is refused goes back. */
+function TaskNameField({ task, index, draft }: { task: PipelineStepDraft; index: number; draft: TemplateDraftEditor }) {
+  const [name, setName] = useState(task.name)
+  const [problem, setProblem] = useState('')
+  function commit() {
+    if (name.trim() === task.name) return
+    const refusal = taskNameProblem(draft.tasks, index, name)
+    setProblem(refusal)
+    if (refusal) setName(task.name)
+    else draft.renameTask(index, name)
+  }
+  return (
+    <div>
+      <label htmlFor="task-name" className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Task Name</label>
+      <Input
+        id="task-name"
+        value={name}
+        onChange={e => { setName(e.target.value); setProblem('') }}
+        onBlur={commit}
+        onKeyDown={e => { if (e.key === 'Enter') commit() }}
+      />
+      {problem && <p className="mt-1 text-xs text-destructive">{problem}</p>}
+    </div>
+  )
+}
 
 /** The editor's right pane: every field of the step being edited. */
 export function TaskEditorPane({
@@ -21,15 +49,13 @@ export function TaskEditorPane({
   runtime: string
   index: number
   taskCount: number
-  draft: TaskDraft
+  draft: TemplateDraftEditor
   canBrowse: boolean
   volumeFiles: string[]
   onClose: () => void
 }) {
   const {
-    updateTask, updateTaskDriver, updateDep, addDep, removeDep, removeTask, moveTask,
-    updateArtifactField, updateParamField, updateEnvField,
-    addArtifactRow, removeArtifactRow, addParamRow, addEnvRow, removeParamRow, removeEnvRow,
+    updateTask, updateTaskDriver, addRow, updateRow, removeRow, removeTask, moveTask,
   } = draft
   const [fileBrowserOpen, setFileBrowserOpen] = useState(false)
   const fileBrowserRef = useRef<HTMLDivElement>(null)
@@ -64,10 +90,7 @@ export function TaskEditorPane({
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
-          <div>
-            <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Task Name</label>
-            <Input value={task.name} onChange={e => updateTask(index, { name: e.target.value })} />
-          </div>
+          <TaskNameField task={task} index={index} draft={draft} />
 
           {(task.type === 'notebook' || task.type === 'python' || task.type === 'command') && (
             <div>
@@ -138,11 +161,9 @@ export function TaskEditorPane({
 
           <div>
             <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Command</label>
-            <ShellMirror
+            <CommandInput
               value={task.command.join('\n')}
-              onChange={e => updateTask(index, { command: e.target.value.split('\n') })}
-              minHeight="6rem"
-              placeholder={'echo\nhello'}
+              onChange={value => updateTask(index, { command: value.split('\n') })}
             />
           </div>
 
@@ -150,7 +171,7 @@ export function TaskEditorPane({
             <div>
               <div className="mb-2 flex items-center justify-between">
                 <label className="block text-[11px] uppercase tracking-wider text-muted-foreground">Source Dependencies</label>
-                <Button variant="outline" size="sm" onClick={() => addDep(index)}><Plus size={14} className="mr-1.5" /> Add</Button>
+                <Button variant="outline" size="sm" onClick={() => addRow(index, 'deps', '')}><Plus size={14} className="mr-1.5" /> Add</Button>
               </div>
               {task.deps.length === 0 ? (
                 <p className="text-xs text-muted-foreground">No extra files or directories. Entry point only.</p>
@@ -165,7 +186,7 @@ export function TaskEditorPane({
                           <Input
                             value={dep}
                             placeholder="models/  or  utils/helper.py"
-                            onChange={e => updateDep(index, di, e.target.value)}
+                            onChange={e => updateRow(index, 'deps', di, () => e.target.value)}
                           />
                           {canBrowse && (
                             <IconButton
@@ -174,14 +195,14 @@ export function TaskEditorPane({
                               onClick={() => { setBrowseQuery(''); setArtifactBrowseKey(k => k === browseKey ? null : browseKey) }}
                             />
                           )}
-                          <IconButton icon={<Trash2 />} label="Remove" onClick={() => removeDep(index, di)} className="text-destructive hover:bg-destructive/10" />
+                          <IconButton icon={<Trash2 />} label="Remove" onClick={() => removeRow(index, 'deps', di)} className="text-destructive hover:bg-destructive/10" />
                         </div>
                         {isBrowseOpen && (
                           <DepBrowseDropdown
                             files={volumeFiles}
                             query={browseQuery}
                             onQueryChange={setBrowseQuery}
-                            onSelect={f => { updateDep(index, di, f); setArtifactBrowseKey(null) }}
+                            onSelect={f => { updateRow(index, 'deps', di, () => f); setArtifactBrowseKey(null) }}
                           />
                         )}
                       </div>
@@ -198,18 +219,18 @@ export function TaskEditorPane({
             emptyText="No parameters."
             keyPlaceholder="name"
             items={task.params}
-            onAdd={() => addParamRow(index)}
-            onRemove={i => removeParamRow(index, i)}
-            onUpdate={(i, patch) => updateParamField(index, i, patch)}
+            onAdd={() => addRow(index, 'params', emptyPair())}
+            onRemove={i => removeRow(index, 'params', i)}
+            onUpdate={(i, patch) => updateRow(index, 'params', i, row => ({ ...row, ...patch }))}
           />
 
           <EnvVarEditor
             label="Environment"
             emptyText="No env overrides."
             items={task.env}
-            onAdd={() => addEnvRow(index)}
-            onRemove={i => removeEnvRow(index, i)}
-            onUpdate={(i, patch) => updateEnvField(index, i, patch)}
+            onAdd={() => addRow(index, 'env', emptyEnvVarDraft())}
+            onRemove={i => removeRow(index, 'env', i)}
+            onUpdate={(i, patch) => updateRow(index, 'env', i, row => ({ ...row, ...patch }))}
           />
 
           <ArtifactSection
@@ -221,12 +242,12 @@ export function TaskEditorPane({
             activeBrowseKey={artifactBrowseKey}
             browseQuery={browseQuery}
             browseRef={artifactBrowseRef}
-            onAdd={() => addArtifactRow(index, 'inputs')}
-            onRemove={i => removeArtifactRow(index, 'inputs', i)}
-            onUpdate={(i, patch) => updateArtifactField(index, 'inputs', i, patch)}
+            onAdd={() => addRow(index, 'inputs', emptyArtifact())}
+            onRemove={i => removeRow(index, 'inputs', i)}
+            onUpdate={(i, patch) => updateRow(index, 'inputs', i, row => ({ ...row, ...patch }))}
             onBrowseToggle={key => { setBrowseQuery(''); setArtifactBrowseKey(k => k === key ? null : key) }}
             onBrowseQueryChange={setBrowseQuery}
-            onBrowseSelect={(i, f) => { updateArtifactField(index, 'inputs', i, { path: f }); setArtifactBrowseKey(null) }}
+            onBrowseSelect={(i, f) => { updateRow(index, 'inputs', i, row => ({ ...row, path: f })); setArtifactBrowseKey(null) }}
           />
 
           <ArtifactSection
@@ -238,12 +259,12 @@ export function TaskEditorPane({
             activeBrowseKey={artifactBrowseKey}
             browseQuery={browseQuery}
             browseRef={artifactBrowseRef}
-            onAdd={() => addArtifactRow(index, 'outputs')}
-            onRemove={i => removeArtifactRow(index, 'outputs', i)}
-            onUpdate={(i, patch) => updateArtifactField(index, 'outputs', i, patch)}
+            onAdd={() => addRow(index, 'outputs', emptyArtifact())}
+            onRemove={i => removeRow(index, 'outputs', i)}
+            onUpdate={(i, patch) => updateRow(index, 'outputs', i, row => ({ ...row, ...patch }))}
             onBrowseToggle={key => { setBrowseQuery(''); setArtifactBrowseKey(k => k === key ? null : key) }}
             onBrowseQueryChange={setBrowseQuery}
-            onBrowseSelect={(i, f) => { updateArtifactField(index, 'outputs', i, { path: f }); setArtifactBrowseKey(null) }}
+            onBrowseSelect={(i, f) => { updateRow(index, 'outputs', i, row => ({ ...row, path: f })); setArtifactBrowseKey(null) }}
           />
 
           <div>

@@ -4,7 +4,6 @@ import {
   defaultPipelineDraft,
   findPipelineDraftYamlDifference,
   parsePipelineDraftYaml,
-  stripMetadataVersion,
 } from './editor'
 import { applyPreparePreset, autoMatchGitCredential, defaultTask, draftProblems, environmentDefaults, preparePresetLines } from './editorModel'
 
@@ -134,33 +133,24 @@ describe('params', () => {
     task.sourcePath = 'train.ipynb'
     task.params = [{ key: 'n_estimators', value: '120' }, { key: 'lr', value: '0.5' }, { key: 'name', value: 'iris' }, { key: 'flag', value: 'true' }]
     const yaml = buildPipelineDraftYaml({ ...defaultPipelineDraft(), name: 'p', steps: [task] })
-    expect(yaml).toContain('n_estimators: 120\n')
-    expect(yaml).toContain('lr: 0.5\n')
-    expect(yaml).toContain('name: "iris"\n')
-    expect(yaml).toContain('flag: true\n')
+    expect(yaml).toContain('"n_estimators": 120\n')
+    expect(yaml).toContain('"lr": 0.5\n')
+    expect(yaml).toContain('"name": "iris"\n')
+    expect(yaml).toContain('"flag": true\n')
     expect(findPipelineDraftYamlDifference(yaml, parsePipelineDraftYaml(yaml))).toBeNull()
   })
 })
 
-describe('stripMetadataVersion', () => {
-  it('drops only metadata.version and keeps the rest of the text', () => {
-    const stored = 'apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: "train" # keep\n  version: 3\nspec:\n  steps: []\n'
-    expect(stripMetadataVersion(stored)).toBe('apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: "train" # keep\nspec:\n  steps: []\n')
-  })
-})
-
 describe('New Version of a template the editor made', () => {
-  // The server stores the submitted text plus metadata.version; New Version
-  // strips that and must reopen in Design with nothing to lose.
+  // The server stores the submitted text and New Version opens it as stored,
+  // so it must reopen in Design with nothing to lose.
   it('reopens without a Design-loss warning', () => {
     const task = defaultTask('notebook', 0, 'baremetal')
     task.sourcePath = 'train.ipynb'
     task.prepare.push('.venv/bin/python -m pip install -q scikit-learn')
     task.params = [{ key: 'n_estimators', value: '120' }]
     const submitted = buildPipelineDraftYaml({ ...defaultPipelineDraft(), name: 'iris', steps: [task] })
-    const stored = submitted.replace('  name: "iris"\n', '  name: "iris"\n  version: 1\n')
-    const reopened = stripMetadataVersion(stored)
-    expect(findPipelineDraftYamlDifference(reopened, parsePipelineDraftYaml(reopened))).toBeNull()
+    expect(findPipelineDraftYamlDifference(submitted, parsePipelineDraftYaml(submitted))).toBeNull()
   })
 })
 

@@ -888,7 +888,7 @@ func TestRecoverOnStartup_RunningIsMarkedUncertain(t *testing.T) {
 func TestRecoverOnStartup_QueuedIsRedispatched(t *testing.T) {
 	h := newHarness(t, PolicyAllowed)
 	h.seedNotebook("nb.ipynb", 1)
-	_, baseHash, err := h.gateway.ReadNotebook(context.Background(), nil, "nb.ipynb")
+	doc, baseHash, err := h.gateway.ReadNotebook(context.Background(), nil, "nb.ipynb")
 	if err != nil {
 		t.Fatalf("read seeded notebook hash: %v", err)
 	}
@@ -898,6 +898,7 @@ func TestRecoverOnStartup_QueuedIsRedispatched(t *testing.T) {
 		ID: id, ProjectID: testProject, NotebookName: testNotebook, NotebookPath: "nb.ipynb",
 		ResultPath: resultPathFor(id), Kind: KindNotebook, Status: StatusQueued,
 		RequestedBy: "alice", QueuedAt: now, UpdatedAt: now, BaseContentHash: baseHash,
+		SourceSHA256: sourceHash(doc, doc.CodeCellIndexes()),
 	}); err != nil {
 		t.Fatalf("seed queued execution: %v", err)
 	}

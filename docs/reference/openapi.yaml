@@ -370,7 +370,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/AlertRule" }
         "400":
-          description: Invalid condition, cooldown, or notification credential.
+          description: Invalid condition or notification credential, a cooldown below 10 seconds, or a cooldown on an event rule.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
           description: Rule name already exists.
@@ -830,10 +830,15 @@ paths:
             schema: { $ref: "#/components/schemas/SubmitPipelineTemplateRequest" }
       responses:
         "201":
-          description: Pipeline template version created.
+          description: Pipeline template version created. The YAML is stored as submitted.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/PipelineTemplate" }
+        "409":
+          description: The metadata.version in the YAML already exists. Without one the server assigns the next version.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /api/projects/{project_id}/pipeline-templates/{id}:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1106,6 +1111,38 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/NotebookExecution" }
+  /api/projects/{project_id}/notebook-executions/{id}/code:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      x-piper-role: viewer
+      description: >-
+        The code an execution awaiting approval would run, read from the
+        notebook server and checked against source_sha256. The run makes the
+        same check before its first cell, so an approval runs exactly the code
+        returned here or nothing.
+      responses:
+        "200":
+          description: The execution's code cells, in order, as written.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotebookExecutionCode" }
+        "400":
+          description: The notebook was deleted or moved since, or the path is no longer a notebook (path_invalid).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: No such execution.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: The execution is not awaiting approval (status_conflict), or the document no longer has the requested code (content_conflict) and approving would run nothing.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503":
+          description: The notebook server is not running (notebook_not_running), so its files cannot be read.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/notebook-executions/{id}/cancel:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1117,6 +1154,9 @@ paths:
       x-piper-role: member
       responses:
         "204": { description: Cancellation requested (own execution, or any execution for admin). }
+        "409":
+          description: The execution has already ended (status_conflict).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/notebook-executions/{id}/approve:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1128,6 +1168,9 @@ paths:
       x-piper-role: admin
       responses:
         "204": { description: awaiting_approval execution approved and queued (admin only). }
+        "409":
+          description: The execution is no longer awaiting approval (status_conflict).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/notebook-executions/{id}/deny:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1139,6 +1182,9 @@ paths:
       x-piper-role: admin
       responses:
         "204": { description: awaiting_approval execution denied and cancelled (admin only). }
+        "409":
+          description: The execution is no longer awaiting approval (status_conflict).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/notebook-execution-policy:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1179,6 +1225,14 @@ paths:
                 items: { $ref: "#/components/schemas/Service" }
     post:
       x-piper-role: member
+      description: >-
+        Deploys the service named by metadata.name. A name in use answers 409
+        unless replace=true, which stops the existing deployment, records it in
+        the history (a live one with reason: replaced) and deploys this one.
+      parameters:
+        - name: replace
+          in: query
+          schema: { type: boolean, default: false }
       requestBody:
         required: true
         content:
@@ -1195,6 +1249,9 @@ paths:
             Invalid spec, or a model that does not exist in this project
             (`model <pipeline>/<step>/<artifact> of run <id> not found`,
             `upload <name> not found`). A running version is left untouched.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: The name is in use (service_exists). The message gives the service's status and endpoint; nothing was changed.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/services/{name}:
     parameters:
@@ -2562,9 +2619,9 @@ components:
         name: { type: string }
         tracking_uri: { type: string, format: uri, description: "No userinfo or credential-bearing query parameters. The server's outbound policy must allow it: https only unless outbound.allow_http; no private, loopback, or link-local address unless listed in outbound.trusted_hosts or outbound.trusted_cidrs." }
         credential_ref: { type: string, description: "Name of an existing mlflow-kind credential (/credentials)." }
-        enabled: { type: boolean, default: true }
+        enabled: { type: boolean, default: false }
         default: { type: boolean, default: false, description: "At most one Default=true integration per project." }
-        export_pipelines: { type: boolean, default: true }
+        export_pipelines: { type: boolean, default: false }
         experiment_template: { type: string }
         artifact_mode: { type: string, enum: [reference], default: reference }
     MlflowIntegrationDetail:
@@ -2598,7 +2655,7 @@ components:
         last_synced_at: { type: string, format: date-time }
     AlertRule:
       type: object
-      required: [id, project_id, name, on, notify, cooldown_seconds, enabled, created_at, updated_at]
+      required: [id, project_id, name, on, notify, enabled, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         project_id: { type: string }
@@ -2609,13 +2666,14 @@ components:
         metric_key: { type: string }
         condition: { type: string, description: "Numeric comparison such as < 0.8." }
         notify: { type: array, minItems: 1, items: { type: string } }
-        cooldown_seconds: { type: integer, minimum: 10 }
+        cooldown_seconds: { type: integer, minimum: 10, description: "Metric rules only: the least time between two notifications (default 300). An event rule has none and notifies every matching event; sending one is a 400." }
         enabled: { type: boolean }
         created_by: { type: string }
         last_matched_at: { type: string, format: date-time }
         last_attempted_at: { type: string, format: date-time }
         last_success_at: { type: string, format: date-time }
-        last_error: { type: string }
+        last_error: { type: string, description: "The latest notification that failed or was dropped because the delivery queue was full. A later success does not clear it; compare last_error_at with last_success_at." }
+        last_error_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     CreateAlertRuleRequest:
@@ -2629,7 +2687,7 @@ components:
         metric_key: { type: string }
         condition: { type: string }
         notify: { type: array, minItems: 1, items: { type: string } }
-        cooldown_seconds: { type: integer, minimum: 10 }
+        cooldown_seconds: { type: integer, minimum: 10, description: "Metric rules only: the least time between two notifications (default 300). An event rule has none and notifies every matching event; sending one is a 400." }
         enabled: { type: boolean, default: true }
     PatchAlertRuleRequest:
       type: object
@@ -2641,7 +2699,7 @@ components:
         metric_key: { type: string }
         condition: { type: string }
         notify: { type: array, minItems: 1, items: { type: string } }
-        cooldown_seconds: { type: integer, minimum: 10 }
+        cooldown_seconds: { type: integer, minimum: 10, description: "Metric rules only: the least time between two notifications (default 300). An event rule has none and notifies every matching event; sending one is a 400." }
         enabled: { type: boolean }
     Run:
       type: object
@@ -2651,7 +2709,7 @@ components:
         schedule_id: { type: string }
         experiment: { type: string }
         pipeline_name: { type: string }
-        pipeline_version: { type: integer, description: Template version the run was started from, when it came from a pipeline template. }
+        pipeline_version: { type: integer, description: "Number of the pipeline template version the run started from; for a raw-YAML run, its metadata.version. Absent when there is neither." }
         status: { type: string, enum: [scheduled, running, success, failed, canceled] }
         started_at: { type: string, format: date-time }
         ended_at: { type: string, format: date-time }
@@ -2766,6 +2824,21 @@ components:
         last_activity_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
         closed_at: { type: string, format: date-time }
+    NotebookExecutionCode:
+      type: object
+      required: [cells]
+      properties:
+        edit_mode: { type: string, enum: [append, replace], description: "How a cell execution changes the notebook; absent when the whole notebook runs." }
+        cells:
+          type: array
+          items: { $ref: "#/components/schemas/NotebookExecutionCodeCell" }
+    NotebookExecutionCodeCell:
+      type: object
+      required: [index, id, source]
+      properties:
+        index: { type: integer, description: "Position in the notebook, counting every cell from 0." }
+        id: { type: string, description: The notebook's cell id. }
+        source: { type: string }
     NotebookExecution:
       type: object
       description: >-
@@ -2784,7 +2857,7 @@ components:
           enum: [awaiting_approval, queued, running, succeeded, conflicted, failed, timed_out, cancelling, cancelled]
         requested_by: { type: string, description: "User id. The UI resolves display names from the project's members." }
         client_id: { type: string }
-        source_sha256: { type: string, description: "sha256 of the executed source — raw code is never stored." }
+        source_sha256: { type: string, description: "Identifies the requested code (GET …/code); a run whose code no longer matches ends conflicted without running. The code itself is not stored in the database." }
         base_content_hash: { type: string }
         current_cell: { type: integer }
         total_cells: { type: integer }

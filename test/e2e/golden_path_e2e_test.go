@@ -198,11 +198,9 @@ func runGoldenPath(t *testing.T, env goldenEnv) goldenFlow {
 	}
 	c.expect(t, http.MethodPost, api+"/pipeline-templates",
 		map[string]string{"yaml": templateYAML, "volume_id": nb.VolumeID}, http.StatusCreated, &tpl)
-	// Stored text is the submitted text plus metadata.version — what New
-	// Version reopens without a Design-loss warning.
-	want := strings.Replace(templateYAML, "  name: \"iris\"\n", "  name: \"iris\"\n  version: 1\n", 1)
-	if tpl.YAML != want {
-		t.Fatalf("stored template yaml:\n%s\nwant:\n%s", tpl.YAML, want)
+	// The template is stored as submitted (ADR 0012).
+	if tpl.YAML != templateYAML {
+		t.Fatalf("stored template yaml:\n%s\nwant:\n%s", tpl.YAML, templateYAML)
 	}
 
 	// 4. Run it.

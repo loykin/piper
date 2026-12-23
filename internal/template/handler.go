@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -21,7 +20,6 @@ import (
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/storage"
-	"gopkg.in/yaml.v3"
 )
 
 // HandlerDeps holds all external dependencies for the pipeline template handler.
@@ -94,8 +92,7 @@ func (h *Handler) submit(c *gin.Context) {
 		return
 	}
 
-	req.YAML = strings.TrimSpace(req.YAML)
-	if req.YAML == "" {
+	if strings.TrimSpace(req.YAML) == "" {
 		httpx.Error(c, http.StatusBadRequest, "yaml is required")
 		return
 	}
@@ -118,6 +115,9 @@ func (h *Handler) submit(c *gin.Context) {
 	// snapshot, then create the row. The row is the commit point; a failure
 	// before it leaves at most unreferenced objects under the project's
 	// snapshot prefix, which project delete removes.
+	// A version the author wrote (metadata.version) is taken as given;
+	// otherwise the template gets its next one. The number lives on the row
+	// only: the YAML is stored as submitted.
 	version := pl.Metadata.Version
 	if version == 0 {
 		version, err = h.deps.Templates.NextVersion(c.Request.Context(), projectContext.ID, pl.Metadata.Name)
@@ -132,7 +132,7 @@ func (h *Handler) submit(c *gin.Context) {
 			return
 		}
 		if exists {
-			httpx.Error(c, http.StatusConflict, fmt.Sprintf("pipeline template %q version %d already exists", pl.Metadata.Name, version))
+			httpx.Error(c, http.StatusConflict, fmt.Sprintf("pipeline template %q version %d already exists; change metadata.version, or remove it to get the next version", pl.Metadata.Name, version))
 			return
 		}
 	}
@@ -158,18 +158,6 @@ func (h *Handler) submit(c *gin.Context) {
 		}
 	}
 
-	// Store the submitted text as-is, with only the assigned version added so
-	// the record is self-contained. Re-marshalling the parsed struct rewrote
-	// the whole document (empty fields everywhere), which the editor then
-	// could not reopen without a Design-loss warning.
-	versionedYAML, err := pipeline.EditYAML(req.YAML, func(root *yaml.Node) {
-		pipeline.YAMLSet(pipeline.YAMLMapping(root, "metadata"), "version", strconv.Itoa(version), "!!int")
-	})
-	if err != nil {
-		httpx.InternalError(c, err)
-		return
-	}
-
 	t := &Template{
 		ProjectID:   projectContext.ID,
 		ID:          uuid.New().String(),
@@ -177,7 +165,7 @@ func (h *Handler) submit(c *gin.Context) {
 		Version:     version,
 		Description: pl.Metadata.Description,
 		Tags:        pl.Metadata.Tags,
-		YAML:        string(versionedYAML),
+		YAML:        req.YAML,
 		SnapshotID:  snapshotID,
 		VolumeID:    req.VolumeID,
 		CreatedAt:   time.Now().UTC(),

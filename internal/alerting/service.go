@@ -61,8 +61,9 @@ func (s *Service) Patch(ctx context.Context, projectID, id string, req PatchRequ
 	if req.Name != nil {
 		rule.Name = *req.Name
 	}
-	if req.Source != nil {
+	if req.Source != nil && *req.Source != rule.Source {
 		rule.Source = *req.Source
+		rule.CooldownSeconds = nil // the new source's own rule applies (ValidateRule)
 	}
 	if req.EventType != nil {
 		rule.EventType = *req.EventType
@@ -80,7 +81,7 @@ func (s *Service) Patch(ctx context.Context, projectID, id string, req PatchRequ
 		rule.Notify = append([]string(nil), (*req.Notify)...)
 	}
 	if req.CooldownSeconds != nil {
-		rule.CooldownSeconds = *req.CooldownSeconds
+		rule.CooldownSeconds = req.CooldownSeconds
 	}
 	if req.Enabled != nil {
 		rule.Enabled = *req.Enabled

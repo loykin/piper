@@ -98,24 +98,9 @@ func (e *Engine) run(ctx context.Context, events <-chan event.Event) {
 			if !ok {
 				return
 			}
-			e.evaluate(ctx, normalizeEvent(value))
+			e.evaluate(ctx, value)
 		}
 	}
-}
-
-func normalizeEvent(value event.Event) event.Event {
-	if value.Fields == nil {
-		value.Fields = make(map[string]any)
-	}
-	switch value.Type {
-	case "notebook.running":
-		value.Fields["status"] = "running"
-	case "notebook.stopped":
-		value.Fields["status"] = "stopped"
-	case "notebook.failed":
-		value.Fields["status"] = "failed"
-	}
-	return value
 }
 
 func (e *Engine) evaluate(ctx context.Context, value event.Event) {
@@ -132,28 +117,39 @@ func (e *Engine) evaluate(ctx context.Context, value event.Event) {
 		if !matched {
 			continue
 		}
-		now := time.Now().UTC()
-		before := now.Add(-time.Duration(rule.CooldownSeconds) * time.Second)
-		claimCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		claimed, err := e.repo.TryClaimFire(claimCtx, rule.ProjectID, rule.ID, now, before)
-		cancel()
-		if err != nil {
-			slog.Error("alerting: claim rule failed", "rule_id", rule.ID, "err", err)
-			continue
-		}
-		if !claimed {
+		if !e.fires(ctx, rule) {
 			continue
 		}
 		for _, ref := range rule.Notify {
 			select {
 			case e.jobs <- deliveryJob{rule: rule, projectID: rule.ProjectID, credentialRef: ref, event: value}:
 			default:
-				msg := "notification delivery queue is full"
+				msg := fmt.Sprintf("notification to %q dropped: the delivery queue is full", ref)
 				e.recordDelivery(rule.ProjectID, rule.ID, time.Now().UTC(), false, msg)
 				slog.Warn("alerting: delivery dropped", "rule_id", rule.ID, "credential_ref", ref)
 			}
 		}
 	}
+}
+
+// fires records that rule matched and reports whether to notify: always for
+// an event rule, at most once per cooldown for a metric rule.
+func (e *Engine) fires(ctx context.Context, rule *Rule) bool {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	now := time.Now().UTC()
+	if rule.Source == SourceEvent {
+		if err := e.repo.RecordMatch(ctx, rule.ProjectID, rule.ID, now); err != nil {
+			slog.Error("alerting: record match failed", "rule_id", rule.ID, "err", err)
+		}
+		return true
+	}
+	before := now.Add(-time.Duration(*rule.CooldownSeconds) * time.Second)
+	claimed, err := e.repo.TryClaimFire(ctx, rule.ProjectID, rule.ID, now, before)
+	if err != nil {
+		slog.Error("alerting: claim rule failed", "rule_id", rule.ID, "err", err)
+	}
+	return claimed && err == nil
 }
 
 func (e *Engine) deliveryWorker(ctx context.Context) {

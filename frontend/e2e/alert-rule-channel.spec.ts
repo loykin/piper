@@ -22,7 +22,13 @@ test('an alert rule creates its channel inline and keeps its state', async ({ pa
 
   await page.goto(`${uiBase}/alert-rules/new`)
   await page.locator('#alert-name').fill(ruleName)
+  // An event rule has no cooldown; a metric rule does, and the form says what it is for.
+  await expect(page.locator('#alert-cooldown')).toHaveCount(0)
+  await page.locator('#alert-source').click()
+  await page.getByRole('option', { name: 'Metric', exact: true }).click()
+  await page.locator('#metric-key').fill('accuracy')
   await page.locator('#alert-cooldown').fill('120')
+  await expect(page.getByText(/further matches of this rule are not sent until this long has passed/)).toBeVisible()
 
   await page.getByRole('button', { name: /^(Create One|New Channel)$/ }).click()
   const dialog = page.getByRole('dialog').filter({ hasText: 'New Credential' })
@@ -55,4 +61,27 @@ test('an alert rule creates its channel inline and keeps its state', async ({ pa
   const rule = (await rules.json() as { name: string; notify: string[]; cooldown_seconds: number }[]).find(r => r.name === ruleName)
   expect(rule?.notify).toEqual([channelName])
   expect(rule?.cooldown_seconds).toBe(120)
+})
+
+test('an event rule is created without a cooldown and shows none', async ({ page, request }) => {
+  const suffix = `${Date.now()}`
+  const channel = `event-hook-${suffix}`
+  const ruleName = `event-rule-${suffix}`
+  await ok(await request.post(`${api}/credentials`, {
+    data: { name: channel, kind: 'webhook', data: { url: 'https://hooks.example.com/piper' } },
+  }))
+  await page.goto(`${uiBase}/alert-rules/new`)
+  await page.locator('#alert-name').fill(ruleName)
+  await page.getByRole('switch', { name: `Send notifications to ${channel}` }).click()
+  await page.getByRole('button', { name: 'Create Alert Rule', exact: true }).click()
+  await expect(page).toHaveURL(/\/alert-rules$/)
+  const rules = await ok(await request.get(`${api}/alert-rules?limit=200`))
+  const rule = (await rules.json() as { name: string }[]).find(r => r.name === ruleName)
+  expect(rule).toBeTruthy()
+  expect(rule).not.toHaveProperty('cooldown_seconds')
+
+  await page.getByText(ruleName, { exact: true }).click()
+  const panel = page.locator('.side-panel-panel')
+  await expect(panel.getByText('Channels', { exact: true })).toBeVisible()
+  await expect(panel.getByText('Cooldown', { exact: true })).toHaveCount(0)
 })

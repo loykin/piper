@@ -22,7 +22,8 @@ func TestAlertRuleRepositoryCooldownAndDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	notifyJSON, _ := json.Marshal([]string{"ops"})
-	rule := &alerting.Rule{ID: "rule-1", ProjectID: "alerts", Name: "failures", Source: alerting.SourceEvent, EventType: "run.completed", When: `fields.status == "failed"`, Notify: []string{"ops"}, NotifyJSON: string(notifyJSON), CooldownSeconds: 60, Enabled: true}
+	cooldown := int64(60)
+	rule := &alerting.Rule{ID: "rule-1", ProjectID: "alerts", Name: "low", Source: alerting.SourceMetric, MetricKey: "acc", Condition: "< 0.8", Notify: []string{"ops"}, NotifyJSON: string(notifyJSON), CooldownSeconds: &cooldown, Enabled: true}
 	if err := repos.AlertRule.Create(ctx, rule); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +40,7 @@ func TestAlertRuleRepositoryCooldownAndDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := repos.AlertRule.Get(ctx, "alerts", rule.ID)
-	if err != nil || got == nil || got.LastSuccessAt == nil || len(got.Notify) != 1 {
+	if err != nil || got == nil || got.LastSuccessAt == nil || got.CooldownSeconds == nil || *got.CooldownSeconds != cooldown || len(got.Notify) != 1 {
 		t.Fatalf("got=%+v err=%v", got, err)
 	}
 }

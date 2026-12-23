@@ -19,7 +19,7 @@ func NewAlertRuleRepo(exec *dbstore.Executor[*sqlx.DB], source string) alerting.
 	return &alertRuleRepo{Source: sqlxadapter.NewSource(source, exec)}
 }
 
-const pgAlertRuleCols = `id, project_id, name, source, event_type, when_expr, metric_key, condition_expr, notify_json, cooldown_seconds, enabled, created_by, last_matched_at, last_attempted_at, last_success_at, last_error, created_at, updated_at`
+const pgAlertRuleCols = `id, project_id, name, source, event_type, when_expr, metric_key, condition_expr, notify_json, cooldown_seconds, enabled, created_by, last_matched_at, last_attempted_at, last_success_at, last_error, last_error_at, created_at, updated_at`
 
 func decodePGAlertRule(rule *alerting.Rule) *alerting.Rule {
 	_ = json.Unmarshal([]byte(rule.NotifyJSON), &rule.Notify)
@@ -33,7 +33,7 @@ func (r *alertRuleRepo) Create(ctx context.Context, rule *alerting.Rule) error {
 	now := time.Now().UTC()
 	rule.CreatedAt, rule.UpdatedAt = now, now
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		_, err := db.ExecContext(ctx, db.Rebind(`INSERT INTO alert_rules (`+pgAlertRuleCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, '', ?, ?)`), rule.ID, rule.ProjectID, rule.Name, rule.Source, rule.EventType, rule.When, rule.MetricKey, rule.Condition, rule.NotifyJSON, rule.CooldownSeconds, rule.Enabled, rule.CreatedBy, now, now)
+		_, err := db.ExecContext(ctx, db.Rebind(`INSERT INTO alert_rules (`+pgAlertRuleCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, '', NULL, ?, ?)`), rule.ID, rule.ProjectID, rule.Name, rule.Source, rule.EventType, rule.When, rule.MetricKey, rule.Condition, rule.NotifyJSON, rule.CooldownSeconds, rule.Enabled, rule.CreatedBy, now, now)
 		if err != nil && strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return alerting.ErrAlreadyExists
 		}
@@ -120,10 +120,17 @@ func (r *alertRuleRepo) Delete(ctx context.Context, projectID, id string) error 
 		return nil
 	})
 }
+func (r *alertRuleRepo) RecordMatch(ctx context.Context, projectID, id string, now time.Time) error {
+	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
+		_, err := db.ExecContext(ctx, db.Rebind(`UPDATE alert_rules SET last_matched_at=?, last_attempted_at=?, updated_at=? WHERE project_id=? AND id=?`), now, now, now, projectID, id)
+		return err
+	})
+}
+
 func (r *alertRuleRepo) TryClaimFire(ctx context.Context, projectID, id string, now, cooldownBefore time.Time) (bool, error) {
 	var affected int64
 	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		res, err := db.ExecContext(ctx, db.Rebind(`UPDATE alert_rules SET last_matched_at=?, last_attempted_at=?, last_error='', updated_at=? WHERE project_id=? AND id=? AND enabled=TRUE AND (last_attempted_at IS NULL OR last_attempted_at<=?)`), now, now, now, projectID, id, cooldownBefore)
+		res, err := db.ExecContext(ctx, db.Rebind(`UPDATE alert_rules SET last_matched_at=?, last_attempted_at=?, updated_at=? WHERE project_id=? AND id=? AND enabled=TRUE AND (last_attempted_at IS NULL OR last_attempted_at<=?)`), now, now, now, projectID, id, cooldownBefore)
 		if err != nil {
 			return err
 		}
@@ -135,10 +142,10 @@ func (r *alertRuleRepo) TryClaimFire(ctx context.Context, projectID, id string, 
 func (r *alertRuleRepo) RecordDelivery(ctx context.Context, projectID, id string, at time.Time, success bool, message string) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		if success {
-			_, err := db.ExecContext(ctx, db.Rebind(`UPDATE alert_rules SET last_success_at=?, last_error='', updated_at=? WHERE project_id=? AND id=?`), at, at, projectID, id)
+			_, err := db.ExecContext(ctx, db.Rebind(`UPDATE alert_rules SET last_success_at=?, updated_at=? WHERE project_id=? AND id=?`), at, at, projectID, id)
 			return err
 		}
-		_, err := db.ExecContext(ctx, db.Rebind(`UPDATE alert_rules SET last_error=?, updated_at=? WHERE project_id=? AND id=?`), message, at, projectID, id)
+		_, err := db.ExecContext(ctx, db.Rebind(`UPDATE alert_rules SET last_error=?, last_error_at=?, updated_at=? WHERE project_id=? AND id=?`), message, at, at, projectID, id)
 		return err
 	})
 }

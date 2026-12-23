@@ -40,12 +40,6 @@ func ValidateRule(rule *Rule) error {
 	if rule.Name == "" {
 		return fmt.Errorf("%w: name is required", ErrInvalid)
 	}
-	if rule.CooldownSeconds == 0 {
-		rule.CooldownSeconds = DefaultCooldownSeconds
-	}
-	if rule.CooldownSeconds < MinCooldownSeconds {
-		return fmt.Errorf("%w: cooldown_seconds must be at least %d", ErrInvalid, MinCooldownSeconds)
-	}
 	if len(rule.Notify) == 0 {
 		return fmt.Errorf("%w: notify requires at least one credential reference", ErrInvalid)
 	}
@@ -68,6 +62,9 @@ func ValidateRule(rule *Rule) error {
 		if rule.When != "" && !eventConditionRE.MatchString(rule.When) {
 			return fmt.Errorf("%w: when must use fields.<name> == \"value\" or !=", ErrInvalid)
 		}
+		if rule.CooldownSeconds != nil {
+			return fmt.Errorf("%w: cooldown_seconds is for metric rules; an event rule notifies every matching event", ErrInvalid)
+		}
 		rule.MetricKey, rule.Condition = "", ""
 	case SourceMetric:
 		if rule.MetricKey == "" {
@@ -75,6 +72,13 @@ func ValidateRule(rule *Rule) error {
 		}
 		if !metricConditionRE.MatchString(rule.Condition) {
 			return fmt.Errorf("%w: condition must be a numeric comparison such as < 0.8", ErrInvalid)
+		}
+		if rule.CooldownSeconds == nil {
+			cooldown := DefaultCooldownSeconds
+			rule.CooldownSeconds = &cooldown
+		}
+		if *rule.CooldownSeconds < MinCooldownSeconds {
+			return fmt.Errorf("%w: cooldown_seconds must be at least %d", ErrInvalid, MinCooldownSeconds)
 		}
 		rule.EventType, rule.When = "", ""
 	default:

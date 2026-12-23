@@ -387,7 +387,7 @@ func New(cfg Config) (*App, error) {
 	}
 	p.mlflowClients = mlflowClients
 	mlflowExporter := mlflow.NewExporter(repos.Mlflow, mlflowClients)
-	enqueuePipelineCreated := func(ctx context.Context, r *run.Run, version int) error {
+	enqueuePipelineCreated := func(ctx context.Context, r *run.Run) error {
 		var params map[string]any
 		if r.ParamsJSON != "" {
 			_ = json.Unmarshal([]byte(r.ParamsJSON), &params)
@@ -400,7 +400,7 @@ func New(cfg Config) (*App, error) {
 		// a relative API path, matching mlflow.PipelineRunCreatedPayload's
 		// RunURL doc comment.
 		runURL := fmt.Sprintf("/api/projects/%s/runs/%s", r.ProjectID, r.ID)
-		return mlflow.EnqueuePipelineRunCreated(ctx, repos.Mlflow, repos.Outbox, r.ProjectID, r.ID, params, r.PipelineName, version, r.Experiment, r.CreatedBy, cfg.Runtime.Type, runURL, startTime)
+		return mlflow.EnqueuePipelineRunCreated(ctx, repos.Mlflow, repos.Outbox, r.ProjectID, r.ID, params, r.PipelineName, r.PipelineVersion, r.Experiment, r.CreatedBy, cfg.Runtime.Type, runURL, startTime)
 	}
 	enqueuePipelineFinished := func(ctx context.Context, projectID, runID, status string) {
 		if err := mlflow.EnqueuePipelineRunFinished(ctx, repos.Mlflow, repos.Outbox, projectID, runID, status, time.Now().UTC()); err != nil {
@@ -453,9 +453,9 @@ func New(cfg Config) (*App, error) {
 	p.SetBackend(pipelineRuntime.backend)
 	q.OnRunSuccess = p.runs.HandleRunSuccess
 	// pipeline_run.finished (design doc section 7.4) is wired into
-	// OnRunOutcome — queue.go's finalizeRunLocked fires this only after the
+	// OnRunOutcome — queue.go's endRunLocked fires this only after the
 	// DB CAS committing the terminal status has already applied
-	// (finalizeRunLocked's `applied` check), asynchronously via
+	// (its `applied` check), asynchronously via
 	// appendEffect, so this is fully decoupled from the synchronous run
 	// lifecycle path (design doc section 4.3) the same way the alerting/
 	// OnRunEnd hooks below already are — composed into the same closure
@@ -501,6 +501,7 @@ func New(cfg Config) (*App, error) {
 			mlflowDispatcher.Run(p.ctx)
 		}()
 	}
+	// After alertEngine.Start: a run that recovery ends failed is an event too.
 	p.runs.RecoverInterruptedRuns(context.Background())
 	// Viewers left in starting/running by a previous process are failed.
 	p.viewers.MarkStaleFailed(context.Background())

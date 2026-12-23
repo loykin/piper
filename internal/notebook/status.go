@@ -90,13 +90,11 @@ func (s *StatusSink) publish(projectID, name string, r StatusReport) {
 	switch r.Status {
 	case StatusRunning:
 		eventType = "notebook.running"
-		fields = map[string]any{"name": name}
 	case StatusStopped:
 		eventType = "notebook.stopped"
-		fields = map[string]any{"name": name}
 	case StatusFailed:
 		eventType = "notebook.failed"
-		fields = map[string]any{"name": name, "error": r.Reason}
+		fields["error"] = r.Reason
 	}
 	s.mu.RLock()
 	publisher := s.events

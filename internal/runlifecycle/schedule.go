@@ -248,11 +248,16 @@ func (m *Manager) fireSchedule(ctx context.Context, sc *schedule.Schedule, vars 
 			time.Sleep(delays[attempt-1])
 			slog.Info("scheduler: retrying run creation", "schedule_id", sc.ID, "attempt", attempt+1)
 		}
-		if _, err := m.StartRun(ctx, pl, dag, opts); err != nil {
-			lastErr = err
-			continue
+		runID, err := m.StartRun(ctx, pl, dag, opts)
+		if err == nil {
+			return
 		}
-		return
+		if runID != "" {
+			// The tick has its run, and it failed; another try would be a second run.
+			slog.Warn("scheduler: run failed to start", "schedule_id", sc.ID, "run_id", runID, "err", err)
+			return
+		}
+		lastErr = err
 	}
 	slog.Error("scheduler: run creation failed after retries", "schedule_id", sc.ID, "err", lastErr)
 }

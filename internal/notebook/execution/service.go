@@ -585,11 +585,12 @@ func (s *Service) CreateExecution(ctx context.Context, actor Actor, projectID, n
 	}
 
 	if req.Kind == KindNotebook {
-		_, hash, rerr := s.deps.Gateway.ReadNotebook(ctx, server, cleanPath)
+		doc, hash, rerr := s.deps.Gateway.ReadNotebook(ctx, server, cleanPath)
 		if rerr != nil {
 			return nil, false, rerr
 		}
 		exec.BaseContentHash = hash
+		exec.SourceSHA256 = sourceHash(doc, doc.CodeCellIndexes())
 	} else {
 		if err := s.stageCellExecution(ctx, server, exec, req); err != nil {
 			return nil, false, err
@@ -636,9 +637,10 @@ func (s *Service) CreateExecution(ctx context.Context, actor Actor, projectID, n
 // document is written to exec.ResultPath (a location already earmarked as
 // this execution's private, execution-scoped file) as soon as the request
 // is created, before either approval or scheduling. The DB only ever
-// stores its SHA-256 (SourceSHA256). runExecution (service_run.go) then
-// treats ResultPath as its working copy for a "cell" kind execution instead
-// of re-reading NotebookPath.
+// stores its SHA-256 (SourceSHA256) and which cell it is (CellIndex: a cell
+// id read from a pre-4.5 notebook is new on every read). loadCode
+// (service_code.go) then reads ResultPath, not NotebookPath, for a "cell"
+// kind execution.
 func (s *Service) stageCellExecution(ctx context.Context, server *notebook.NotebookServer, exec *NotebookExecution, req CreateExecutionRequest) error {
 	doc, origHash, err := s.deps.Gateway.ReadNotebook(ctx, server, exec.NotebookPath)
 	if err != nil {
@@ -650,17 +652,18 @@ func (s *Service) stageCellExecution(ctx context.Context, server *notebook.Noteb
 		}
 	}
 	exec.BaseContentHash = origHash
-	exec.SourceSHA256 = SHA256Hex([]byte(req.Edit.Code))
+	exec.EditMode = req.Edit.Mode
 
 	switch req.Edit.Mode {
 	case CellEditAppend:
 		newID := "piper-" + uuid.NewString()
-		doc.AppendCodeCell(newID, req.Edit.Code)
+		exec.CellIndex = doc.AppendCodeCell(newID, req.Edit.Code)
 	case CellEditReplace:
-		if _, err := doc.ReplaceCellSource(req.Edit.CellID, req.Edit.Code); err != nil {
+		if exec.CellIndex, err = doc.ReplaceCellSource(req.Edit.CellID, req.Edit.Code); err != nil {
 			return newErr(ErrCodePathInvalid, false, "cell %q not found", req.Edit.CellID)
 		}
 	}
+	exec.SourceSHA256 = sourceHash(doc, []int{exec.CellIndex})
 
 	if err := s.deps.Gateway.SaveNotebook(ctx, server, exec.ResultPath, doc); err != nil {
 		return err
@@ -749,8 +752,12 @@ func (s *Service) CancelExecution(ctx context.Context, actor Actor, projectID, n
 	case StatusCancelling:
 		return nil
 	default:
-		return ErrConflict
+		return newErr(ErrCodeStatusConflict, false, "this execution has already ended (%s); there is nothing to cancel", exec.Status)
 	}
+}
+
+func errNotAwaitingApproval(exec *NotebookExecution) error {
+	return newErr(ErrCodeStatusConflict, false, "this execution is no longer waiting for approval (it is %s)", exec.Status)
 }
 
 // ApproveExecution moves an awaiting_approval execution to queued and
@@ -765,7 +772,7 @@ func (s *Service) ApproveExecution(ctx context.Context, actor Actor, projectID, 
 		return ErrNotFound
 	}
 	if exec.Status != StatusAwaitingApproval {
-		return ErrConflict
+		return errNotAwaitingApproval(exec)
 	}
 	if err := s.scheduler.checkQueueAdmission(ctx, s.deps.Repo, projectID); err != nil {
 		return err
@@ -795,7 +802,7 @@ func (s *Service) DenyExecution(ctx context.Context, actor Actor, projectID, not
 		return ErrNotFound
 	}
 	if exec.Status != StatusAwaitingApproval {
-		return ErrConflict
+		return errNotAwaitingApproval(exec)
 	}
 	now := s.deps.Now()
 	exec.Status = StatusCancelled

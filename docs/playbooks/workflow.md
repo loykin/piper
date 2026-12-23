@@ -58,6 +58,9 @@ Each brief names:
       the state it may write there.
 - [ ] Contracts touched ([components.md#contracts](../architecture/components.md#contracts)).
 - [ ] The playbooks (L2 leaves) it must follow.
+- [ ] The original problem in one line, the simplest change that removes it,
+      and what gets deleted. The user sees these before coding starts; a
+      change larger than the simplest one needs their approval first.
 - [ ] What done looks like: behavior, tests to add, suites to run
       ([backend](backend/testing.md), [frontend](frontend/testing.md)).
 
@@ -95,6 +98,9 @@ The coordinator's review asks these before looking at code quality:
 1. **Does a fix add a guard against something Piper itself produced?** Examples: refusing input that holds a marker the server wrote, or a check that undoes another change. If so, the earlier rule is wrong. Go back and change that rule at its owner; do not keep the guard ([overview P5](../architecture/overview.md#1-principles-and-sources)).
 2. **Does every value make a clean round trip?** For each field a response changes, trace where the UI or API clients send it back (edit forms, resubmit, copy). A value that cannot come back unchanged is a structure problem.
 3. **What do comparable tools do?** For a rule with an established convention (secrets, data exposure, API shape, auth), name the convention, e.g. Kubernetes or GitHub Actions, and follow it, or record why not in an ADR. "Security" alone is not a reason.
+
+4. **Is this the second fix for the same mechanism?** When a finding lands on code that was already corrected once, stop fixing. Ask what the mechanism is for and whether a simpler one, or dropping the requirement, removes the whole class. Adding an id, a flag, a mapping or a settle step so that the mechanism guesses better is a patch, whatever the tests say. Report it to the user before any further fix.
+5. **Did the fix grow the requirement?** Restate the original finding in one line and drop everything the fix does beyond it.
 
 A rule the user decided earlier is still checked against these. If it fails one, take it back to the user with the finding; don't patch around it.
 

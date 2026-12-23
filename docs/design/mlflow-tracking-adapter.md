@@ -501,7 +501,7 @@ any gaps.
 ### 7.4 Run end
 
 `pipeline_run.finished` is enqueued only when the Queue's
-`finalizeRunLocked` succeeds in the DB's terminal status CAS.
+`endRunLocked` succeeds in the DB's terminal status CAS.
 
 Status mapping:
 

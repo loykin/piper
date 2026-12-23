@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/event"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
@@ -56,16 +58,6 @@ func (r *memoryRunRepo) Get(_ context.Context, projectID, id string) (*run.Run, 
 func (r *memoryRunRepo) List(context.Context, string, run.RunFilter) ([]*run.Run, error) {
 	return nil, nil
 }
-func (r *memoryRunRepo) UpdateStatus(_ context.Context, _, id, status string, _ *time.Time) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.status == nil {
-		r.status = map[string]string{}
-	}
-	r.status[id] = status
-	return nil
-}
-
 func (r *memoryRunRepo) FinalizeStatusCAS(_ context.Context, _, id, to string, _ *time.Time) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -80,7 +72,7 @@ func (r *memoryRunRepo) FinalizeStatusCAS(_ context.Context, _, id, to string, _
 	return true, nil
 }
 
-// statusOf reads a run's status under the same lock UpdateStatus uses, so
+// statusOf reads a run's status under the same lock FinalizeStatusCAS uses, so
 // tests can poll it from the main goroutine while dispatch runs in the
 // background without racing on the underlying map.
 func (r *memoryRunRepo) statusOf(id string) string {
@@ -158,13 +150,6 @@ func (r *memoryStepRepo) stepOf(runID, stepName string) *run.Step {
 // back to the caller's ctx actually fail a test instead of passing silently.
 type ctxCheckingRunRepo struct {
 	*memoryRunRepo
-}
-
-func (r *ctxCheckingRunRepo) UpdateStatus(ctx context.Context, projectID, id, status string, t *time.Time) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	return r.memoryRunRepo.UpdateStatus(ctx, projectID, id, status, t)
 }
 
 func (r *ctxCheckingRunRepo) FinalizeStatusCAS(ctx context.Context, projectID, id, to string, t *time.Time) (bool, error) {
@@ -1006,6 +991,11 @@ func TestCleanupBackstopFailsOrphanedRecoveringStep(t *testing.T) {
 	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover-backstop"},
 		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}})
 
+	hub := event.NewHub()
+	events, unsubscribe := hub.Subscribe()
+	defer unsubscribe()
+	q.SetEventPublisher(hub)
+
 	entry := q.runs["run-recover-backstop"].tasks["first"]
 	// Simulate the grace timer having been lost (e.g. a second crash) by
 	// stopping it directly and backdating the lease past the Cleanup TTL.
@@ -1016,6 +1006,16 @@ func TestCleanupBackstopFailsOrphanedRecoveringStep(t *testing.T) {
 	q.Cleanup(ctx, time.Second)
 	if runRepo.statusOf("run-recover-backstop") != run.StatusFailed {
 		t.Fatalf("run status = %q, want failed via Cleanup backstop", runRepo.statusOf("run-recover-backstop"))
+	}
+	// An expired run failed: it is the same event as any other failed run.
+	var completed []any
+	for len(events) > 0 {
+		if e := <-events; strings.HasPrefix(e.Type, "run.") {
+			completed = append(completed, e.Type, e.Fields["status"])
+		}
+	}
+	if !slices.Equal(completed, []any{"run.completed", run.StatusFailed}) {
+		t.Fatalf("run events = %v, want one run.completed failed", completed)
 	}
 }
 
@@ -1407,7 +1407,7 @@ func TestFinalizeCASNoOpDoesNotEmitOutcomeCallback(t *testing.T) {
 		pl:        singleStepPipeline("already-done"),
 	}
 	q.mu.Lock()
-	q.finalizeRunLocked(entry, run.StatusFailed, "run.completed")
+	q.finalizeRunLocked(entry, run.StatusFailed)
 	out := q.takePendingLocked()
 	q.mu.Unlock()
 	flushPending(ctx, out)

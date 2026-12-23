@@ -84,10 +84,13 @@ task's `project_id` names the project, and the agent needs the task's
 
 ## Stored pipelines and templates
 
-- A stored pipeline is the text the user submitted. When the server must add
-  a field (template `metadata.version`), edit the YAML node tree with
-  `pipeline.EditYAML` — never re-marshal the parsed struct for storage,
-  which rewrites the whole document. The server never rewrites step sources.
+- A stored pipeline is the text the user submitted, byte for byte
+  (`TestSubmittedTemplateReadsBackByteForByte`, `internal/execplane`). The
+  server never writes into it: what it assigns goes in a column. A
+  template's version number is `pipeline_templates.version`; a run copies
+  it to `runs.pipeline_version` when it starts (`runSource`,
+  `internal/runlifecycle`). A `metadata.version` the author wrote is that
+  number: a template takes it (409 when it exists), a raw-YAML run shows it.
 - Step sources are `git` or `local` (`run.source`; empty means `local`). A
   `local` step with `run.path` reads a template snapshot
   (`pipeline.UsesSnapshot`), so it runs only from a template version: a raw

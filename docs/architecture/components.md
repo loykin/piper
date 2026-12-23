@@ -135,7 +135,8 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
 #### pipelines-lifecycle
 - **Does**: creates runs (API, template, schedule, template sweep, rerun/retry),
   recovers interrupted runs, triggers `on_success.deploy`, deletes runs.
-- **Owns**: `runs` rows (create, delete) including `template_version_id`,
+- **Owns**: `runs` rows (create, delete) including `template_version_id`
+  and `pipeline_version` (the version's number, fixed at start),
   initial `steps` rows (`pending`); local run workspaces
   under `OutputDir/work/projects/<p>/runs/<run>/` (`objectkey`), deleted
   with the run. Derives each task's `source_snapshot` from the
@@ -147,8 +148,8 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
   applies the runtime's pipeline gate (`Deps.ValidatePipeline`, the
   composed backend's `pipeline.RuntimeValidator`; a rejection is invalid
   run input, 400).
-- **Must not**: transition a run once it is queued (see
-  [shared writers](#shared-writers-known)).
+- **Must not**: end a run itself; it asks the queue (`Queue.FailRun`,
+  `Queue.Cancel`).
 - **Code**: `internal/runlifecycle`, `internal/pipeline` (parse, DAG), `internal/pipeline/run`.
 
 #### pipelines-queue
@@ -156,6 +157,14 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
   run finalization.
 - **Owns**: `steps.status`/attempts after creation; the terminal `runs.status`
   through `FinalizeStatusCAS`. How: [execution model](execution-model.md#state-ownership--the-server-is-authoritative).
+- **How a run ends**: `Queue.endRunLocked` is the only writer of a terminal
+  status and emits what hangs on it, once and only when the write applied:
+  the `run.completed`/`run.canceled` event, `OnRunOutcome` (pipeline
+  notifications, MLflow finish, `OnRunEnd`) and, after a success,
+  `OnRunSuccess` (`on_success.deploy`). A run the queue never got ends
+  through `Queue.FailRun` (failed start, failed recovery), which also puts
+  the cause on its unfinished steps. `scripts/check-run-end.sh` (`make lint`)
+  fails on a second writer.
 - **Interfaces**: `Queue.Complete`/`CompleteApplied` (the only result path);
   calls `queue.ExecutionBackend.Dispatch` (implemented by `internal/pipelinedispatch`).
 - **Must not**: know runtime placement details (backends own them).
@@ -233,7 +242,8 @@ Model services.
   resolves `from_artifact.run` (`latest` or an id) once and records it in
   `services.run_id`; Restart redeploys the stored YAML pinned to that run,
   and `on_success.deploy` pins the run that just finished. Only
-  `POST /services` re-resolves `latest`. Stop calls
+  `POST /services` re-resolves `latest`; it answers 409 for a name in use
+  unless the request says `?replace=true`. Stop calls
   the driver first and writes `stopped` only after it succeeds (`failed`
   stays `failed`); there is no `stopping` status.
 - **Owns**: `services`, `service_history`; Deployments / containers / processes;
@@ -341,7 +351,16 @@ Artifact store and the workload `/store`.
 - **Does**: matches events against project alert rules and delivers
   notifications.
 - **Owns**: `alert_rules` config columns (`alerting.Service`); delivery columns
-  `last_*` (`alerting.Engine` through `RecordDelivery`).
+  `last_*` (`alerting.Engine` through `RecordMatch`, `TryClaimFire` and
+  `RecordDelivery`).
+- **Rules**: an event rule notifies every matching event, so each emitter
+  publishes an event once per occurrence and alerting never deduplicates. A
+  metric rule matches recorded points and has a cooldown. `last_error` keeps
+  the latest failed or dropped notification; a later success does not clear it.
+- **Limit**: alerts pass through in-memory queues (64 events on the bus
+  subscription, 256 notifications for 4 delivery workers), so a burst or a
+  restart can lose some. A dropped event is logged, a dropped notification is
+  recorded on its rule. A durable outbox is open work.
 - **Interfaces**: subscribes to the in-process event bus ([contract-events](#contract-events)).
 - **Code**: `internal/alerting` (rules, handler and the
   delivery engine), `internal/notify`, `internal/event`. Destinations are
@@ -519,7 +538,6 @@ these must say how it avoids making it worse.
 
 | State | Writers | Note |
 |---|---|---|
-| `runs.status` | queue: `FinalizeStatusCAS` (`internal/queue/queue.go:687`, `:785`), the only path that ends a queued run (`StartSweep` cancels already-started trials through `Queue.Cancel`); runlifecycle: plain `UpdateStatus` (`internal/runlifecycle/runs.go:125`; `recovery.go:86`, `:94`, `:100`, `:125`) | The runlifecycle writes apply only to runs the queue does not track: one that failed before it was enqueued, and untracked runs at recovery |
 | `notebook_servers` | `StatusSink` (`ApplyStatusReport` for live reports, `FinishRun` for stopped/failed; `internal/notebook/status.go`); `Manager` (`SetRuntime`, `SetStatus`, `MarkStopping`, `StartRun`, `FinishRun`; `internal/notebook/manager.go`) | Split by column, as designed: a report writes only the columns it carries, with runtime ownership checked in the same `UPDATE`. Stop writes `stopping` only after `Driver.Stop` succeeds and only over a live status (`MarkStopping`), so `failed` keeps its reason |
 | `notebook_volumes` | `Manager` (`SetStatus`, `SetWorkDir` after provisioning, `SetRuntimeID` after `Driver.Start`); `StatusSink` (`SetWorkDir`) | Split by column, as designed: only `SetStatus` writes `status`, so a volume released while a start is in flight stays released |
 | `services` | `Manager` (`Upsert`, `SetRuntime`, `SetStatus`); `StatusSink` (`SetStatusEndpoint`) | Split by column, as designed |
@@ -540,7 +558,7 @@ there.
 | <a id="contract-db"></a>contract-db | DB schema and migrations | [store](#store) → every repository caller | `internal/store/migrations/{control,execution}/{sqlite,postgres}`, one baseline per set with its own goose version table; no cross-plane FK; FK rules in [deletion](../playbooks/backend/deletion.md); no data migration before release: [ADR 0008](../decisions/0008-no-pre-release-compatibility.md) |
 | <a id="contract-runtime-driver"></a>contract-runtime-driver | Pipeline / notebook / serving driver interfaces and result reporting | managers, queue → k8s / docker / baremetal drivers, picked once in `internal/execplane/runtime_composition.go` | [runtime-drivers](../playbooks/backend/runtime-drivers.md); [ADR 0001](../decisions/0001-one-runtime-per-installation.md); [execution model](execution-model.md) |
 | <a id="contract-mcp"></a>contract-mcp | MCP tools and resources for notebook execution over Streamable HTTP at `/api/projects/{p}/mcp` only: POST carries JSON-RPC, GET answers 405 (`Allow: POST`, no standalone SSE stream), DELETE ends the caller's own session (204; any other session id 404); only a successful `initialize` opens a session. Auth: an agent token or the session credential as the bearer, checked on the Home after its Origin/Host edge check; a browser on an `mcp.allowed_origins` origin gets its preflight answered and `Access-Control-Allow-Origin` (no credentials mode). `initialize` negotiates: a supported requested version is answered as is, any other with the newest; a missing, null or empty `protocolVersion` is refused (-32602) and opens no session; supported `2025-11-25` and `2025-06-18`. The session keeps the negotiated version, and every later request (POST, DELETE) must carry exactly it in `MCP-Protocol-Version`, else 400. A POST body is one JSON-RPC message; a batch array answers Invalid Request (-32600) | MCP clients → the Home's MCP route → `internal/notebook/execution/mcp` (protocol in `internal/mcp`) | [ADR 0004](../decisions/0004-notebook-execution-is-mcp-only.md), [notebooks#access](../playbooks/backend/notebooks.md#access) |
-| <a id="contract-events"></a>contract-events | In-process event bus of one execution plane | queue, managers, `internal/execplane` → alerting, and the project event stream `GET /api/projects/{p}/events` on the Member router (SSE, that project's events only; the Home relays it to the owner over the HTTP stream). Infra events have no HTTP consumer | `internal/event` (no playbook yet) |
+| <a id="contract-events"></a>contract-events | In-process event bus of one execution plane | queue, managers, `internal/execplane` → alerting, and the project event stream `GET /api/projects/{p}/events` on the Member router (SSE, that project's events only; the Home relays it to the owner over the HTTP stream). Infra events have no HTTP consumer. Publishing never waits: a subscriber more than 64 events behind loses the event, and the bus logs its type | `internal/event` (no playbook yet) |
 | <a id="contract-member-rpc"></a>contract-member-rpc | Project lifecycle calls (`memberclient.Client`): `CreateProject` (idempotent: the owner creates its own `projects` row before the Home writes the directory entry; an unreachable Member fails it and the Home answers 503), `DeleteProject` (the whole project delete on the owning Member, including its own `projects` row; an unreachable Member fails it and the Home answers 503), and the per-call delegation signature (`SignDelegation` / `VerifyDelegation`: keyed with the transport's delegation key, bound to a random nonce that the Member endpoint accepts once within the 60 s lifetime). No other typed call exists: every other project request, the run domain included, is HTTP over [contract-member-project-relay](#contract-member-project-relay). Calls are not retried | Home: the project `BeforeCreate` / `BeforeDelete` hooks (`internal/controlplane/router.go`) through `memberclient.RoutingClient` and a Member transport (`membertunnel.InProcess` for the Local Member, the tunnel for a remote one; both sign every call) → Member: `membertunnel.Endpoint` verifies, then the execution plane's `member` (`internal/execplane/member.go`) | `internal/memberclient` (`client.go`, `auth.go`), `internal/membertunnel`; [design/federation.md#trust-model](../design/federation.md#trust-model); home: [federation](#federation) |
 | <a id="contract-member-project-relay"></a>contract-member-project-relay | One project API relay: every project request is one HTTP stream (`projectclient.StreamClient.ServeProjectHTTP`). Bodies, `Range` and other request headers (minus Piper's credentials), response status and headers, downloads and SSE pass through unbuffered; the Home bounds a body only by the 4 GiB blob ceiling and the owner's router applies each route's limit (JSON 1 MiB). Every non-GET/HEAD request carries an `Idempotency-Key` (the caller's, or one the Home adds); the owner's router checks the route's role (`project.NewRoleRoutes`), then records it in `project_mutations` (`projectclient.RecordMutations`): same actor, key and request → the stored response, whatever its status, same key with a different request or from another actor → 409, same key still in progress → 409; a record lives 24 hours; a key over 128 characters → 400. A refused request leaves no record. A claimed request runs to its end even when the client, the Home or the tunnel goes away. The Home's own 503 and 502 are not recorded. A request whose first attempt died is run again under the same operation id (`projectclient.OperationID`), which `POST /runs` uses as the run id. Uploads (write-once by name, 409 on a repeat), MCP (its creating tools carry their own `idempotency_key`), the event stream and the browser proxies are not recorded. Over the tunnel each stream direction is flow controlled by a 1 MiB credit window, so a slow consumer stalls only its own stream | Home: the relay step `relayToOwner` (`internal/controlplane/router.go`), run by the NoRoute handler `relayProject` for every project path the Home does not serve and by the MCP route, for Local and remote owners alike → Member: `membertunnel.Endpoint` (verifies the delegation, its method, path and query), then `newMemberProjectRouter` (`internal/execplane/member_project.go`), which mounts every project domain, the run domain included, at the public path the Home relays unchanged: the JSON API (MCP and the event stream included) under `/api/projects/{p}/…`, the browser proxies under `/projects/{p}/…`; the other form answers 404 | `internal/projectclient`; [design/federation.md#routing](../design/federation.md#routing); home: [federation](#federation) |
 | <a id="contract-member-tunnel"></a>contract-member-tunnel | gRPC stream `MemberTunnelService.Connect`, TLS by default (the Home's `server.tls` or its generated certificate; the Member verifies the chain only with `home.ca_file`), plaintext (h2c) only with `home.allow_insecure_tunnel`, with keepalive: enrollment in four frames — the Member's `MemberEnrollment` (ids, nonce), the Home's `MemberEnrollmentChallenge` (nonce, channel binding: TLS exporter or none), the Member's `MemberEnrollmentProof`, the Home's `MemberEnrollmentAccepted` (its proof); proofs and the connection's delegation key are derived with HKDF-SHA256 from the token and the transcript, and the token never crosses the wire — or a refusal (`PermissionDenied`, `AlreadyExists` for a member id with a live connection), RPC command/response frames, HTTP stream open/data frames with per-direction credit (`window_update`) | Member: `membertunnel.Client` ↔ Home: `membertunnel.Server` | [`proto/member.proto`](../../proto/member.proto); [design/federation.md#trust-model](../design/federation.md#trust-model); home: [federation](#federation) |

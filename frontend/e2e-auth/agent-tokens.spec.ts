@@ -112,4 +112,32 @@ test('a token is shown once, listed by prefix, revoked, and limited by role and 
   await page.locator('.side-panel-panel').getByRole('button', { name: 'Revoke ci' }).click()
   await page.getByRole('button', { name: 'Revoke Agent Token', exact: true }).click()
   await expect(main.getByText('ci', { exact: true })).toHaveCount(0)
+
+  // The way in is the one the hint names: they are a candidate like anyone
+  // else, and as a member they hold a token, are listed and can be removed.
+  await page.goto(`/ui/projects/${project}/members/new`)
+  const username = page.locator('#member-username')
+  await username.click()
+  await page.getByRole('option', { name: admin.username, exact: true }).click()
+  await page.getByRole('button', { name: 'Add Member', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/ui/projects/${project}/members$`))
+  await expect(main.getByText(admin.username, { exact: true })).toBeVisible()
+  await createToken(page, project, 'admin-agent')
+  const membersPath = `/api/projects/${project}/members`
+  const listed = await (await page.request.get(membersPath)).json() as { user_id: string; username: string }[]
+  const self = listed.find(m => m.username === admin.username)!
+  expect((await page.request.delete(`${membersPath}/${self.user_id}`)).ok()).toBeTruthy()
+  await page.goto(`/ui/projects/${project}/agents?tab=access`)
+  await expect(main.getByText(/Add yourself to the project to create a token/)).toBeVisible()
+})
+
+// With every account already a member the form says where accounts come from.
+test('a project whose accounts are all members points to System > Users', async ({ page }) => {
+  await signIn(page, admin)
+  const project = `full-${Date.now()}`
+  expect((await page.request.post('/api/projects', { data: { id: project, name: project } })).ok()).toBeTruthy()
+  await page.route(`**/api/projects/${project}/members/candidates`, route => route.fulfill({ json: [] }))
+  await page.goto(`/ui/projects/${project}/members/new`)
+  await page.getByRole('main').getByRole('link', { name: 'System > Users' }).click()
+  await expect(page).toHaveURL(/\/ui\/users$/)
 })

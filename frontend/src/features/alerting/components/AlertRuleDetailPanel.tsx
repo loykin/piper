@@ -45,7 +45,9 @@ export function AlertRuleDetailPanel({ id, onToggle, onDelete }: {
                 : `${rule.metric_key} ${rule.condition}`}
             </span>
           </PanelTemplate.Row>
-          <PanelTemplate.Row label="Cooldown">{rule.cooldown_seconds}s</PanelTemplate.Row>
+          {rule.cooldown_seconds !== undefined && (
+            <PanelTemplate.Row label="Cooldown">{rule.cooldown_seconds}s</PanelTemplate.Row>
+          )}
           <PanelTemplate.Row label="Channels">{rule.notify.join(', ')}</PanelTemplate.Row>
         </dl>
       </PanelTemplate.Section>
@@ -55,7 +57,9 @@ export function AlertRuleDetailPanel({ id, onToggle, onDelete }: {
           <PanelTemplate.Row label="Last Attempted">{fmtDate(rule.last_attempted_at)}</PanelTemplate.Row>
           <PanelTemplate.Row label="Last Success">{fmtDate(rule.last_success_at)}</PanelTemplate.Row>
           {rule.last_error && (
-            <PanelTemplate.Row label="Last Error"><span className="text-destructive">{rule.last_error}</span></PanelTemplate.Row>
+            <PanelTemplate.Row label="Last Error">
+              <span className="text-destructive">{fmtDate(rule.last_error_at)}: {rule.last_error}</span>
+            </PanelTemplate.Row>
           )}
         </dl>
       </PanelTemplate.Section>

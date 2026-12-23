@@ -1,10 +1,6 @@
 package run
 
-import (
-	"time"
-
-	"gopkg.in/yaml.v3"
-)
+import "time"
 
 const (
 	StatusRunning   = "running"
@@ -26,37 +22,27 @@ const (
 )
 
 type Run struct {
-	ID           string     `db:"id"`
-	ProjectID    string     `db:"project_id"`
-	ScheduleID   string     `db:"schedule_id"`
-	Experiment   string     `db:"experiment"`
-	PipelineName string     `db:"pipeline_name"`
-	Status       string     `db:"status"`
-	StartedAt    time.Time  `db:"started_at"`
-	EndedAt      *time.Time `db:"ended_at"`
-	ScheduledAt  *time.Time `db:"scheduled_at"`
-	PipelineYAML string     `db:"pipeline_yaml"`
-	ParamsJSON   string     `db:"params_json"`
-	CreatedBy    string     `db:"created_by"`
+	ID           string `db:"id"`
+	ProjectID    string `db:"project_id"`
+	ScheduleID   string `db:"schedule_id"`
+	Experiment   string `db:"experiment"`
+	PipelineName string `db:"pipeline_name"`
+	// PipelineVersion is the number of the template version the run started
+	// from, or the metadata.version the author wrote in a raw-YAML run; 0
+	// when there is neither. Fixed at start: the version may be deleted.
+	PipelineVersion int        `db:"pipeline_version"`
+	Status          string     `db:"status"`
+	StartedAt       time.Time  `db:"started_at"`
+	EndedAt         *time.Time `db:"ended_at"`
+	ScheduledAt     *time.Time `db:"scheduled_at"`
+	PipelineYAML    string     `db:"pipeline_yaml"`
+	ParamsJSON      string     `db:"params_json"`
+	CreatedBy       string     `db:"created_by"`
 	// TemplateVersionID is the pipeline template version the run started
 	// from; empty for a raw-YAML run. Not a foreign key: the run keeps its
 	// YAML after the version is deleted, but Rerun, Retry and recovery need
 	// the version for its source snapshot.
 	TemplateVersionID string `db:"template_version_id"`
-}
-
-// VersionFromYAML extracts metadata.version from the stored pipeline YAML.
-// Returns 0 if absent or parsing fails.
-func (r *Run) VersionFromYAML() int {
-	var doc struct {
-		Metadata struct {
-			Version int `yaml:"version"`
-		} `yaml:"metadata"`
-	}
-	if err := yaml.Unmarshal([]byte(r.PipelineYAML), &doc); err != nil {
-		return 0
-	}
-	return doc.Metadata.Version
 }
 
 type Step struct {

@@ -34,10 +34,7 @@ requests between separate Piper installations, not workload dispatch
 ## State ownership — the server is authoritative
 
 Which component writes which run, step and other state today is in
-[components.md](components.md#pipelines). Today `runs.status` has a second
-writer that bypasses the CAS below (`internal/runlifecycle`, listed under
-[shared writers](components.md#shared-writers-known)); the rules below are
-the intended ownership.
+[components.md](components.md#pipelines). The rules:
 
 - All run/step state is owned by the server and persisted to SQLite/Postgres
   through `internal/pipeline/run` (`Repository`, `StepRepository`, implemented in
@@ -47,10 +44,10 @@ the intended ownership.
   `transitionTaskLocked` is the only point through which a task/step status
   changes. A run reaches a terminal status only through the repository's
   compare-and-swap `FinalizeStatusCAS`, so the DB row — not the in-memory
-  map — is the source of truth for "is this run done". `finalizeRunLocked`
-  is the normal path; cancelling a run that is not tracked in memory calls
-  `FinalizeStatusCAS` directly, and the CAS leaves an already-terminal run
-  alone.
+  map — is the source of truth for "is this run done". `endRunLocked`
+  is its only caller, for a tracked run (`finalizeRunLocked`) and for one the
+  queue does not have (`FailRun`, and `Cancel` of an untracked run); the CAS
+  leaves an already-terminal run alone, and then nothing is emitted.
 - Every runtime (`k8s`, `docker`, `baremetal`) reports task completion through
   the same `Queue.Complete` / `CompleteApplied` validation path — there is no
   second, looser path to mutate state. `completeLocked` rejects a report that

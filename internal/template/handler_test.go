@@ -348,55 +348,6 @@ func TestSubmitRejectsPipelineTheRuntimeRejects(t *testing.T) {
 	}
 }
 
-// The stored template is the submitted text plus metadata.version — not a
-// re-marshalled struct with empty fields the editor would then flag as
-// Design loss on New Version.
-func TestSubmitStoresSubmittedYAMLWithVersion(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	repo := &capturingTemplateRepo{stubTemplateRepo: stubTemplateRepo{templates: map[string]*Template{}}}
-	handler := NewHandler(HandlerDeps{Templates: repo, Parse: pipeline.Parse, ValidatePipeline: acceptPipeline})
-	router := gin.New()
-	handler.RegisterRoutes(project.NewRoleRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
-		ctx := project.WithContext(c.Request.Context(), project.Context{ID: "proj-1", Role: security.ProjectRoleAdmin})
-		c.Request = c.Request.WithContext(ctx)
-		c.Next()
-	})))
-
-	submitted := `apiVersion: piper/v1
-kind: Pipeline
-metadata:
-  name: "train"
-spec:
-  steps:
-    - name: "task-1"
-      run:
-        prepare:
-          - ["sh", "-c", "pip install x"]
-        command:
-          - "echo"
-          - "hi"
-      outputs:
-        - name: "model"
-          path: "model.pkl"
-`
-	body, _ := json.Marshal(map[string]string{"yaml": submitted})
-	req := httptest.NewRequest(http.MethodPost, "/projects/proj-1/pipeline-templates", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
-	}
-	want := strings.Replace(submitted, "  name: \"train\"\n", "  name: \"train\"\n  version: 1\n", 1)
-	if repo.created.YAML != want {
-		t.Fatalf("stored yaml:\n%s\nwant:\n%s", repo.created.YAML, want)
-	}
-	// No step reads source: local, so the version has no snapshot.
-	if repo.created.SnapshotID != "" {
-		t.Fatalf("snapshot id = %q, want none", repo.created.SnapshotID)
-	}
-}
-
 // Run and Sweep start runs of the version by id: the run lifecycle reads
 // the version's YAML and snapshot. Regression for adversarial QA 2026-11-18
 // F11 (a sweep of a notebook-volume template must run from the snapshot,

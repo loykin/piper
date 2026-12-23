@@ -67,6 +67,15 @@ async function replaceYaml(page: Page, yaml: string) {
   await page.keyboard.insertText(yaml)
 }
 
+// A task opens in the editor pane on a double click in the canvas, which may
+// still be moving its nodes into view.
+async function openLastTask(page: Page) {
+  await expect(async () => {
+    await page.locator('.react-flow__node').last().dblclick()
+    await expect(page.getByRole('button', { name: 'Delete Task', exact: true })).toBeVisible({ timeout: 1000 })
+  }).toPass()
+}
+
 test('submits and runs a mixed template with dependency files in S3', async ({ page }) => {
   await page.goto(`${uiBase}/pipelines/editor?source=notebook-volume&volume=frontend-e2e-volume&name=frontend-mixed`)
   await expect(page.getByRole('heading', { name: 'New Template' })).toBeVisible()
@@ -74,7 +83,8 @@ test('submits and runs a mixed template with dependency files in S3', async ({ p
 
   await page.getByRole('tab', { name: 'YAML' }).click()
   await replaceYaml(page, pipelineYAML)
-  await page.getByRole('button', { name: 'Apply YAML to Graph' }).click()
+  await page.getByRole('tab', { name: 'Design' }).click()
+  await expect(page.getByRole('tab', { name: 'Design' })).toHaveAttribute('aria-selected', 'true')
 
   await page.getByRole('tab', { name: 'YAML' }).click()
   await expect(page.locator('.cm-content')).toContainText('notebooks/build_features.ipynb')
@@ -230,6 +240,137 @@ spec:
   await expect(page.locator('.cm-content')).toContainText('timeout: 15')
 })
 
+const commented = (name: string) => `# owner: data team
+kind: Pipeline
+apiVersion: piper/v1
+metadata:
+  name: ${name}   # shown in the list
+spec:
+  steps:
+    # the only step
+    - name: train
+      run:
+        prepare:
+          - [sh, -c, 'true']
+        command: [echo, "hello"]
+      params: {lr: 0.10}
+`
+
+/** Stores `yaml` as a template's first version and opens New Version on it, in Design. */
+async function openNewVersion(page: Page, name: string, yaml: string) {
+  const created = await page.request.post(`${backend}${projectBase}/pipeline-templates`, { data: { yaml } })
+  expect(created.ok(), await created.text()).toBeTruthy()
+  await page.goto(`${uiBase}/pipelines?name=${name}`)
+  await page.getByRole('row', { name: new RegExp(name) }).first().getByRole('button', { name: 'Expand group' }).click()
+  await page.getByRole('row', { name: /v1\b/ }).getByRole('button', { name: 'New Version' }).click()
+  await expect(page.getByRole('tab', { name: 'Design' })).toHaveAttribute('aria-selected', 'true')
+}
+
+async function submitVersion(page: Page, name: string) {
+  await page.getByRole('button', { name: 'Submit', exact: true }).click()
+  await page.getByRole('button', { name: 'Submit Template' }).click()
+  await page.waitForURL(new RegExp(`/pipelines\\?name=${name}`))
+  const response = await page.request.get(`${backend}${projectBase}/pipeline-templates?name=${name}`)
+  const versions = await response.json() as Array<{ version: number; yaml: string }>
+  return versions.find(v => v.version === 2)!.yaml
+}
+
+// Opening a task mounts every field of it, which must not count as an edit.
+test('a new version is submitted as it was stored when nothing is edited', async ({ page }) => {
+  const name = `kept-text-${Date.now()}`
+  await openNewVersion(page, name, commented(name))
+  await openLastTask(page)
+  await page.getByRole('tab', { name: 'YAML' }).click()
+  await page.getByRole('tab', { name: 'Design' }).click()
+  await openLastTask(page)
+  await page.getByRole('button', { name: 'Validate' }).click()
+  expect(await submitVersion(page, name)).toBe(commented(name))
+})
+
+test('Design says that an edit rewrites the YAML before the first one does', async ({ page }) => {
+  const name = `rewritten-${Date.now()}`
+  const notice = page.getByText(/An edit here rewrites the YAML and drops its comments/)
+  await openNewVersion(page, name, commented(name))
+  await openLastTask(page)
+  await expect(notice).toBeVisible()
+  await page.getByPlaceholder('500m').fill('250m')
+  await expect(notice).toHaveCount(0)
+  const yaml = await submitVersion(page, name)
+  expect(yaml).toContain('cpu: "250m"')
+  expect(yaml).not.toContain('#')
+})
+
+// The notice goes away with the edit, which the click itself commits.
+test('one click on the YAML tab opens it while a task name is typed', async ({ page }) => {
+  const name = `half-typed-${Date.now()}`
+  await openNewVersion(page, name, commented(name))
+  await openLastTask(page)
+  await page.getByRole('textbox', { name: 'Task Name', exact: true }).fill('fit')
+  await page.getByRole('tab', { name: 'YAML' }).click()
+  await expect(page.getByRole('tab', { name: 'YAML' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.cm-content').first()).toContainText('name: "fit"')
+})
+
+// Design's model of such a text is incomplete, so only the server judges it.
+test('a text Design cannot represent is submitted as typed from the YAML tab', async ({ page }) => {
+  const name = `merged-${Date.now()}`
+  const yaml = `apiVersion: piper/v1
+kind: Pipeline
+metadata:
+  name: ${name}
+spec:
+  steps:
+    - &base
+      name: prep
+      run: {command: [echo, hi]}
+    - <<: *base
+      name: fit
+`
+  await page.goto(`${uiBase}/pipelines/editor?source=none&name=merged`)
+  await page.getByRole('tab', { name: 'YAML' }).click()
+  await replaceYaml(page, yaml)
+  await expect(page.getByText(/Design cannot preserve/)).toBeVisible()
+  await page.getByRole('button', { name: 'Submit', exact: true }).click()
+  await page.getByRole('button', { name: 'Submit Template' }).click()
+  await page.waitForURL(new RegExp(`/pipelines\\?name=${name}`))
+  const response = await page.request.get(`${backend}${projectBase}/pipeline-templates?name=${name}`)
+  expect((await response.json() as Array<{ yaml: string }>).map(version => version.yaml)).toEqual([yaml])
+})
+
+test('an incomplete task blocks the submit, not the way back from the YAML tab', async ({ page }) => {
+  await page.goto(`${uiBase}/pipelines/editor?source=none&name=incomplete`)
+  await page.getByRole('button', { name: 'Command Task', exact: true }).click()
+  await openLastTask(page)
+  await page.locator('.cm-content').last().click()
+  await page.keyboard.press('ControlOrMeta+A')
+  await page.keyboard.press('Delete')
+  await page.getByRole('tab', { name: 'YAML' }).click()
+  await page.getByRole('tab', { name: 'Design' }).click()
+  await expect(page.getByRole('tab', { name: 'Design' })).toHaveAttribute('aria-selected', 'true')
+  await page.getByRole('button', { name: 'Submit', exact: true }).click()
+  await expect(page.getByText('Task "task-1" needs a command.')).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('tab', { name: 'YAML' }).click()
+  await page.getByRole('button', { name: 'Submit', exact: true }).click()
+  await expect(page.getByText('Task "task-1" needs a command.').first()).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('the palette disables tasks the source cannot run and says why', async ({ page }) => {
+  await page.goto(`${uiBase}/pipelines/editor?source=none&name=commands-only`)
+  await expect(page.getByRole('button', { name: 'Notebook Task', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Python Task', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Command Task', exact: true })).toBeEnabled()
+  await expect(page.getByText(/this template has none/)).toBeVisible()
+})
+
+test('the task command explains how to run a shell line', async ({ page }) => {
+  await page.goto(`${uiBase}/pipelines/editor?source=none&name=shell-line`)
+  await page.getByRole('button', { name: 'Command Task', exact: true }).click()
+  await openLastTask(page)
+  await expect(page.getByText(/One argument per line\. To run a shell line/)).toBeVisible()
+})
+
 // "Local Directory" and "Object Store Prefix" asked for a root path that
 // nothing ever used; commands-only pipelines now say so. Changing the Source
 // Type and then failing validation is also the path that once crashed submit
@@ -248,4 +389,43 @@ test('source setup offers only real source types', async ({ page }) => {
   await page.getByRole('button', { name: 'Start Editing', exact: true }).click()
   await expect(page).toHaveURL(/source=none/)
   await expect(page.getByText('None — commands only')).toBeVisible()
+})
+
+test('a name another task has is refused in the field, and a rename keeps the dependency', async ({ page }) => {
+  await page.goto(`${uiBase}/pipelines/editor?source=none&name=renamed`)
+  await page.getByRole('tab', { name: 'YAML' }).click()
+  await replaceYaml(page, `apiVersion: piper/v1
+kind: Pipeline
+metadata:
+  name: renamed
+spec:
+  steps:
+    - name: prep
+      run:
+        command: [echo, prep]
+    - name: fit
+      depends_on: [prep]
+      run:
+        command: [echo, fit]
+`)
+  await page.getByRole('tab', { name: 'Design' }).click()
+  const edges = page.locator('.react-flow__edge')
+  await expect(edges).toHaveCount(1)
+  const taskName = page.getByRole('textbox', { name: 'Task Name' })
+  await expect(async () => {
+    await page.locator('.react-flow__node').first().dblclick()
+    await expect(taskName).toHaveValue('prep', { timeout: 1000 })
+  }).toPass()
+
+  await taskName.fill('fit')
+  await taskName.blur()
+  await expect(page.getByText('Another task is named "fit".')).toBeVisible()
+  await expect(taskName).toHaveValue('prep')
+
+  await taskName.fill('')
+  await taskName.pressSequentially('fitures')
+  await taskName.press('Enter')
+  await expect(edges).toHaveCount(1)
+  await page.getByRole('tab', { name: 'YAML' }).click()
+  await expect(page.locator('.cm-content').first()).toContainText('depends_on: ["fitures"]')
 })

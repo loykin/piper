@@ -4,12 +4,15 @@ package event
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 )
 
 // Event is a structured event emitted by the piper server.
 // ProjectID is empty for infrastructure events (worker/agent connect).
+// Every subscriber gets the same Fields map, so nobody changes it once the
+// event is published.
 type Event struct {
 	ID        string         `json:"id"`
 	Type      string         `json:"type"`
@@ -30,7 +33,8 @@ type Bus interface {
 }
 
 // Hub is a fan-out in-process event bus.
-// It implements Bus. Slow subscribers are dropped (non-blocking send).
+// It implements Bus. Publish never waits: an event a subscriber has no room
+// for is lost to that subscriber, and logged.
 type Hub struct {
 	mu          sync.Mutex
 	subscribers map[chan Event]struct{}
@@ -67,6 +71,7 @@ func (h *Hub) Publish(e Event) {
 		select {
 		case ch <- e:
 		default:
+			slog.Warn("event: subscriber is behind, event dropped", "type", e.Type, "project_id", e.ProjectID, "event_id", e.ID)
 		}
 	}
 }

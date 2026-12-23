@@ -26,6 +26,7 @@ here.
 | [0010](0010-separate-control-and-execution-planes.md) | Separate the control plane from the execution plane structurally; the Local Member is reached only through the Member boundary | Accepted |
 | [0011](0011-agent-tokens-authenticate-only-mcp.md) | Agent tokens are project-scoped, role-capped, and authenticate only the MCP endpoint; `mcp.enabled` is removed | Accepted |
 | [0012](0012-definitions-are-returned-as-stored.md) | Definitions are returned as stored; secrets go in `credentialRef`, redaction is for runtime output only | Accepted |
+| [0013](0013-a-design-edit-rewrites-the-template-yaml.md) | A Design edit rewrites the whole template YAML; the text is untouched otherwise | Accepted |
 
 The decisions behind the architecture overview's target are listed in
 [architecture/overview.md §7](../architecture/overview.md#7-decisions).

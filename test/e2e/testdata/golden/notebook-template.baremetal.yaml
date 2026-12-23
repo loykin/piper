@@ -23,7 +23,7 @@ spec:
         deps:
           - "requirements.txt"
       params:
-        n_estimators: 120
+        "n_estimators": 120
       outputs:
         - name: "executed-notebook"
           path: "executed.ipynb"

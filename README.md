@@ -651,8 +651,10 @@ and executions, and asks to run a notebook or a cell on a running notebook
 server. Each run follows the project's execution policy: `disabled`,
 `approval_required` (the default, from `notebook_execution.mcp_policy`) or
 `allowed`. Under `approval_required` a project admin approves or denies each
-run on the project's **AI Agents** page, which also lists everything agents
-ran.
+run on the project's **AI Agents** page, which shows the code the run would
+execute and also lists everything agents ran. The notebook server must be
+running for the code to be shown. If the code changes between the request and
+the run, nothing runs.
 
 To connect an agent, open **AI Agents → Access → New Token** in the project,
 choose a name, a role and an expiry, and create the token. Its secret is
@@ -818,7 +820,7 @@ GET    /api/projects/{project_id}/runs
 GET    /api/projects/{project_id}/runs/{run_id}
 
 GET    /api/projects/{project_id}/services
-POST   /api/projects/{project_id}/services
+POST   /api/projects/{project_id}/services          # 409 when the name is in use; ?replace=true replaces it
 GET    /api/projects/{project_id}/services/{name}
 DELETE /api/projects/{project_id}/services/{name}
 POST   /api/projects/{project_id}/services/{name}/restart

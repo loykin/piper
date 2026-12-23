@@ -21,12 +21,10 @@ export async function getServing(projectId: string, name: string): Promise<Servi
   return projectApi(projectId).get<Service>(`/services/${encodeURIComponent(name)}`)
 }
 
-export async function createServing(
-  projectId: string,
-  yaml: string,
-): Promise<Service> {
+/** Deploys `yaml`. A name in use answers 409 unless `replace` is set. */
+export async function createServing(projectId: string, yaml: string, replace: boolean): Promise<Service> {
   const body: CreateServiceRequest = { yaml }
-  return projectApi(projectId).post<Service>('/services', body)
+  return projectApi(projectId).post<Service>(`/services${replace ? '?replace=true' : ''}`, body)
 }
 
 export async function stopServing(projectId: string, name: string): Promise<void> {

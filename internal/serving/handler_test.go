@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/loykin/piper/internal/history"
+	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/security"
 )
@@ -130,6 +131,8 @@ func TestListServices(t *testing.T) {
 	}
 }
 
+const createServiceBody = `{"yaml":"apiVersion: piper/v1\nkind: ModelService\nmetadata:\n  name: my-model\nspec:\n  model:\n    from_upload: model\n  run:\n    command: [serve]\n    port: 8080\n  driver: {}\n"}`
+
 func TestCreateService(t *testing.T) {
 	repo := newStubServingRepo()
 	deployed := false
@@ -143,8 +146,7 @@ func TestCreateService(t *testing.T) {
 		},
 	})
 
-	body := `{"yaml":"apiVersion: piper/v1\nkind: ModelService\nmetadata:\n  name: my-model\nspec:\n  model:\n    from_upload: model\n  run:\n    command: [serve]\n    port: 8080\n  driver: {}\n"}`
-	req := httptest.NewRequest(http.MethodPost, "/services", strings.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, "/services", strings.NewReader(createServiceBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
@@ -154,6 +156,37 @@ func TestCreateService(t *testing.T) {
 	}
 	if !deployed {
 		t.Fatal("Deploy was not called")
+	}
+}
+
+// A name in use is replaced only when the request says so.
+func TestCreateServiceOverExistingNeedsReplace(t *testing.T) {
+	deploys := 0
+	router := newServingRouter(HandlerDeps{
+		Services: newStubServingRepo(&Service{Name: "my-model", Status: StatusRunning, Endpoint: "http://h:1"}),
+		Deploy: func(context.Context, string, []byte) (*Service, error) {
+			deploys++
+			return &Service{Name: "my-model"}, nil
+		},
+	})
+	post := func(query string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/services"+query, strings.NewReader(createServiceBody))
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	rec := post("")
+	var answer httpx.ErrorResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
+		t.Fatal(err)
+	}
+	want := `service "my-model" already exists (running, http://h:1); replacing it stops it and records it in the service history`
+	if rec.Code != http.StatusConflict || answer.Code != "service_exists" || answer.Error != want || deploys != 0 {
+		t.Fatalf("deploy over a service = %d %+v, %d deploys", rec.Code, answer, deploys)
+	}
+	if rec := post("?replace=true"); rec.Code != http.StatusCreated || deploys != 1 {
+		t.Fatalf("replace = %d %s, %d deploys", rec.Code, rec.Body.String(), deploys)
 	}
 }
 

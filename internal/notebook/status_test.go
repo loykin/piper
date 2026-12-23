@@ -3,7 +3,36 @@ package notebook
 import (
 	"context"
 	"testing"
+
+	"github.com/loykin/piper/internal/event"
 )
+
+type publishedEvents []event.Event
+
+func (p *publishedEvents) Publish(e event.Event) { *p = append(*p, e) }
+
+// A subscriber matches on Fields alone (an alert rule's condition), so every
+// status event carries the status, not only its type.
+func TestStatusSink_EventsCarryTheStatus(t *testing.T) {
+	for status, eventType := range map[string]string{
+		StatusStarting: "notebook.status",
+		StatusRunning:  "notebook.running",
+		StatusStopped:  "notebook.stopped",
+		StatusFailed:   "notebook.failed",
+	} {
+		repo := newFakeRepo()
+		sink := NewStatusSink(repo, newFakeVols())
+		var events publishedEvents
+		sink.SetEventPublisher(&events)
+		_ = repo.Create(t.Context(), &NotebookServer{Name: "nb", Status: "before"})
+		if err := sink.Update(t.Context(), "project-a", "", "nb", StatusReport{Status: status}); err != nil {
+			t.Fatal(err)
+		}
+		if len(events) != 1 || events[0].Type != eventType || events[0].Fields["status"] != status || events[0].Fields["name"] != "nb" {
+			t.Errorf("%s: events = %+v", status, events)
+		}
+	}
+}
 
 // A run is recorded in history when it ends — stopped or failed — and only
 // once, however many times the end is reported.

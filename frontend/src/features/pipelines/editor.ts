@@ -1,4 +1,4 @@
-import { parse as parseYAML, parseDocument, stringify as stringifyYAML } from 'yaml'
+import { parse as parseYAML } from 'yaml'
 import {
   appendEnvOptionsYaml,
   envVarDraftFromYamlEntry,
@@ -188,7 +188,7 @@ function prepareLineFromYaml(value: unknown): string {
 }
 
 export function parsePipelineDraftYaml(yaml: string): PipelineDraft {
-  const document = parseYAML(yaml || '') as {
+  const document = parseYAML(yaml || '', { stringKeys: true }) as {
     metadata?: { name?: unknown }
     spec?: { defaults?: { driver?: unknown }, steps?: unknown[] }
   } | null
@@ -223,10 +223,12 @@ export function parsePipelineDraftYaml(yaml: string): PipelineDraft {
       name: String(step.name ?? nextStepName(index)),
       type,
       sourcePath: String(run.path ?? ''),
-      prepare: Array.isArray(run.prepare) ? run.prepare.map(prepareLineFromYaml) : [],
+      // The fields hold one entry per line, so one with a line break is read as
+      // several, which the Design-loss check flags.
+      prepare: Array.isArray(run.prepare) ? run.prepare.flatMap(argv => prepareLineFromYaml(argv).split('\n')) : [],
       deps: Array.isArray(run.deps) ? run.deps.map(String) : [],
       dependsOn: Array.isArray(step.depends_on) ? step.depends_on.map(String) : [],
-      command: Array.isArray(run.command) ? run.command.map(String) : [],
+      command: Array.isArray(run.command) ? run.command.flatMap(arg => String(arg).split('\n')) : [],
       inputs: artifacts('inputs'),
       outputs: artifacts('outputs'),
       params: Object.entries(paramsObject).map(([key, value]) => ({ key, value: String(value) })),
@@ -254,20 +256,6 @@ export function parsePipelineDraftYaml(yaml: string): PipelineDraft {
     source,
     defaults: parseDriver(document?.spec?.defaults?.driver),
   }
-}
-
-/**
- * Removes `metadata.version` from stored template YAML. The server stamps it
- * into every stored template (internal/template/handler.go); resubmitting it
- * unchanged would collide with the existing version, so "New Version" drops
- * it and the server assigns the next one. Everything else — comments,
- * quoting, order — is left as stored.
- */
-export function stripMetadataVersion(yaml: string): string {
-  const doc = parseDocument(yaml)
-  if (doc.errors.length > 0 || !doc.hasIn(['metadata', 'version'])) return yaml
-  doc.deleteIn(['metadata', 'version'])
-  return doc.toString()
 }
 
 function firstYamlDifference(source: unknown, generated: unknown, path = '$'): string | null {
@@ -312,11 +300,13 @@ function firstYamlDifference(source: unknown, generated: unknown, path = '$'): s
 /**
  * Returns the first semantic value that the Design editor would change or
  * discard when it regenerates YAML. Formatting, comments, quoting, and map
- * key order are intentionally ignored by comparing parsed YAML values.
+ * key order are intentionally ignored by comparing parsed YAML values. Read
+ * as YAML 1.1, 0777, 1_000 and an unquoted date have the types the server
+ * gives them.
  */
 export function findPipelineDraftYamlDifference(yaml: string, draft: PipelineDraft): string | null {
-  const source = parseYAML(yaml || '') as unknown
-  const generated = parseYAML(buildPipelineDraftYaml(draft)) as unknown
+  const source = parseYAML(yaml || '', { version: '1.1', stringKeys: true }) as unknown
+  const generated = parseYAML(buildPipelineDraftYaml(draft), { version: '1.1', stringKeys: true }) as unknown
   return firstYamlDifference(source, generated)
 }
 
@@ -331,22 +321,16 @@ function formatArtifactBlock(key: 'inputs' | 'outputs', items: PipelineArtifactD
   return lines
 }
 
-// A parameter value is written as the YAML scalar the user typed: `120` is a
-// number and `iris` a string, by YAML's own rules. Quoting everything turned
-// every number into a string in the step's params file.
+// A parameter that is a JSON number or boolean is written as one, so the
+// step's params file (JSON) gets that type; any other text is a string.
 function paramScalar(value: string): string {
-  const doc = parseDocument(value)
-  const parsed = doc.errors.length === 0 ? doc.toJS() as unknown : undefined
-  if (typeof parsed === 'number' || typeof parsed === 'boolean') {
-    return stringifyYAML(parsed).trim()
-  }
-  return JSON.stringify(value)
+  return /^(?:true|false|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][-+]?\d+)?)$/.test(value) ? value : JSON.stringify(value)
 }
 
 function formatParamsBlock(items: Record<string, string>): string[] {
   const keys = Object.keys(items).filter(k => k.trim())
   if (keys.length === 0) return []
-  return ['      params:', ...keys.sort().map(key => `        ${key}: ${paramScalar(items[key])}`)]
+  return ['      params:', ...keys.sort().map(key => `        ${JSON.stringify(key)}: ${paramScalar(items[key])}`)]
 }
 
 function appendDriverYaml(
@@ -509,6 +493,9 @@ export function validatePipelineDraft(draft: PipelineDraft): string[] {
     if (step.command.every(arg => !arg.trim())) {
       messages.push(`Task "${step.name}" needs a command.`)
     }
+    const keys = step.params.map(param => param.key.trim())
+    const repeated = keys.find((key, index) => key && keys.indexOf(key) < index)
+    if (repeated) messages.push(`Task "${step.name}" has two parameters named "${repeated}".`)
   }
 
   for (const step of draft.steps) {

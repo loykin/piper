@@ -64,7 +64,7 @@ const cases: Case[] = [
       await createWebhookCredential(request, hook)
       const name = `smoke-rule-${suffix}`
       await ok(await request.post(`${api}/alert-rules`, {
-        data: { name, on: 'event', event_type: 'run.completed', notify: [hook], cooldown_seconds: 60 },
+        data: { name, on: 'event', event_type: 'run.completed', notify: [hook] },
       }))
       return name
     },

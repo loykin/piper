@@ -1,6 +1,9 @@
 package event
 
 import (
+	"bytes"
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -83,6 +86,28 @@ func TestHub_CancelOneDoesNotAffectOthers(t *testing.T) {
 		t.Fatal("remaining subscriber did not receive event")
 	}
 	_ = ch1
+}
+
+// A subscriber that does not receive loses events, and the log says which.
+func TestHub_LogsDroppedEvents(t *testing.T) {
+	var out bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+	defer slog.SetDefault(previous)
+
+	h := NewHub()
+	ch, cancel := h.Subscribe()
+	defer cancel()
+	for range cap(ch) {
+		h.Publish(New("proj-1", "run.completed", nil))
+	}
+	if out.Len() != 0 {
+		t.Fatalf("logged before the buffer was full: %s", out.String())
+	}
+	h.Publish(New("proj-1", "run.completed", nil))
+	if !strings.Contains(out.String(), "type=run.completed") || !strings.Contains(out.String(), "project_id=proj-1") {
+		t.Fatalf("log = %q, want the dropped event's type and project", out.String())
+	}
 }
 
 func TestHub_ConcurrentPublish(t *testing.T) {

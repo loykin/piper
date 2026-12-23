@@ -81,9 +81,8 @@ type Deps struct {
 	// never call piper.New's MLflow wiring path). Must be fast (a local DB
 	// read + durable write only, never an outbound MLflow call — see design
 	// doc section 4.3) and must never fail run creation: runs.go's call
-	// sites only log a returned error. version is the pipeline's
-	// metadata.version (0 if absent — see run.Run.VersionFromYAML).
-	EnqueuePipelineCreated func(ctx context.Context, r *run.Run, version int) error
+	// sites only log a returned error.
+	EnqueuePipelineCreated func(ctx context.Context, r *run.Run) error
 }
 
 // Manager owns run creation, mutation, recovery, retention, and scheduled

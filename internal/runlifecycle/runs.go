@@ -94,30 +94,33 @@ func (m *Manager) pipelineText(ctx context.Context, projectID, yamlText, templat
 	return t.YAML, nil
 }
 
-// sourceSnapshot returns the storage key prefix that steps with source:
-// local read (proto.Task.SourceSnapshot): the run's template version's
-// snapshot, or "" when the version has none. A raw-YAML run (no version)
-// may not use source: local, because it has no snapshot to read.
-func (m *Manager) sourceSnapshot(ctx context.Context, projectID, templateVersionID string, pl *pipeline.Pipeline) (string, error) {
+// runSource returns what a run takes from the template version it starts
+// from: the storage key prefix that steps with source: local read
+// (proto.Task.SourceSnapshot, "" when the version has no snapshot) and the
+// version number. A raw-YAML run (no version) may not use source: local,
+// because it has no snapshot to read; its number is the metadata.version its
+// author wrote, if any.
+func (m *Manager) runSource(ctx context.Context, projectID, templateVersionID string, pl *pipeline.Pipeline) (snapshot string, version int, err error) {
 	if templateVersionID == "" {
 		if pipeline.UsesSnapshot(pl) {
-			return "", pipeline.InvalidRunInput(pipeline.ErrLocalSourceNeedsTemplate)
+			return "", 0, pipeline.InvalidRunInput(pipeline.ErrLocalSourceNeedsTemplate)
 		}
-		return "", nil
+		return "", pl.Metadata.Version, nil
 	}
 	t, err := m.templateVersion(ctx, projectID, templateVersionID)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	if t.SnapshotID == "" {
-		return "", nil
+		return "", t.Version, nil
 	}
-	return objectkey.Snapshot(projectID, t.SnapshotID), nil
+	return objectkey.Snapshot(projectID, t.SnapshotID), t.Version, nil
 }
 
 // StartRun is the single entry point for enqueuing a pipeline run. Both the
 // HTTP API and the scheduler go through here. It creates the DB record,
-// initialises step rows, enqueues the DAG, and fires OnRunStart.
+// initialises step rows, enqueues the DAG, and fires OnRunStart. An error with
+// a run id means the run was created and has ended failed.
 func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipeline.DAG, opts StartRunOptions) (string, error) {
 	if err := m.deps.ValidatePipeline(pl); err != nil {
 		return "", pipeline.InvalidRunInput(err)
@@ -132,7 +135,7 @@ func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipe
 			}
 		}
 	}
-	sourceSnapshot, err := m.sourceSnapshot(ctx, opts.ProjectID, opts.TemplateVersionID, pl)
+	sourceSnapshot, version, err := m.runSource(ctx, opts.ProjectID, opts.TemplateVersionID, pl)
 	if err != nil {
 		return "", err
 	}
@@ -146,16 +149,17 @@ func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipe
 	}
 
 	r := &run.Run{
-		ID:           runID,
-		ProjectID:    opts.ProjectID,
-		ScheduleID:   opts.ScheduleID,
-		Experiment:   opts.Experiment,
-		PipelineName: pl.Metadata.Name,
-		Status:       run.StatusRunning,
-		StartedAt:    now,
-		ScheduledAt:  opts.Vars.ScheduledAt,
-		PipelineYAML: opts.YAML,
-		ParamsJSON:   encodeParams(opts.Params),
+		ID:              runID,
+		ProjectID:       opts.ProjectID,
+		ScheduleID:      opts.ScheduleID,
+		Experiment:      opts.Experiment,
+		PipelineName:    pl.Metadata.Name,
+		PipelineVersion: version,
+		Status:          run.StatusRunning,
+		StartedAt:       now,
+		ScheduledAt:     opts.Vars.ScheduledAt,
+		PipelineYAML:    opts.YAML,
+		ParamsJSON:      encodeParams(opts.Params),
 
 		TemplateVersionID: opts.TemplateVersionID,
 	}
@@ -166,7 +170,7 @@ func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipe
 		return "", fmt.Errorf("create run: %w", err)
 	}
 	if m.deps.EnqueuePipelineCreated != nil {
-		if err := m.deps.EnqueuePipelineCreated(ctx, r, pl.Metadata.Version); err != nil {
+		if err := m.deps.EnqueuePipelineCreated(ctx, r); err != nil {
 			slog.Warn("mlflow export enqueue failed", "run_id", runID, "err", err)
 		}
 	}
@@ -184,9 +188,8 @@ func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipe
 
 	envByStep, err := m.deps.Credentials.ResolvePipelineEnv(ctx, opts.ProjectID, runID, pl)
 	if err != nil {
-		now := time.Now().UTC()
-		_ = m.deps.RunRepo.UpdateStatus(ctx, opts.ProjectID, runID, run.StatusFailed, &now)
-		return "", err
+		m.deps.Queue.FailRun(ctx, opts.ProjectID, runID, pl, err)
+		return runID, err
 	}
 
 	m.deps.Queue.Add(ctx, queue.RunInput{
@@ -288,7 +291,8 @@ func (m *Manager) startRequested(ctx context.Context, projectID, runID string, r
 	now := time.Now().UTC()
 	vars := req.Vars
 	if vars.ScheduledAt != nil && vars.ScheduledAt.After(now) {
-		if _, err := m.sourceSnapshot(ctx, projectID, req.TemplateVersionID, pl); err != nil {
+		_, version, err := m.runSource(ctx, projectID, req.TemplateVersionID, pl)
+		if err != nil {
 			return err
 		}
 		newRun := &run.Run{
@@ -296,6 +300,7 @@ func (m *Manager) startRequested(ctx context.Context, projectID, runID string, r
 			ProjectID:         projectID,
 			Experiment:        req.Experiment,
 			PipelineName:      pl.Metadata.Name,
+			PipelineVersion:   version,
 			Status:            run.StatusScheduled,
 			StartedAt:         now,
 			ScheduledAt:       vars.ScheduledAt,
@@ -310,7 +315,7 @@ func (m *Manager) startRequested(ctx context.Context, projectID, runID string, r
 			return err
 		}
 		if m.deps.EnqueuePipelineCreated != nil {
-			if err := m.deps.EnqueuePipelineCreated(ctx, newRun, pl.Metadata.Version); err != nil {
+			if err := m.deps.EnqueuePipelineCreated(ctx, newRun); err != nil {
 				slog.Warn("mlflow export enqueue failed", "run_id", runID, "err", err)
 			}
 		}

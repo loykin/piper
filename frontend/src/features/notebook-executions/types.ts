@@ -37,6 +37,20 @@ export interface NotebookExecution {
   updated_at: string
 }
 
+export interface NotebookExecutionCodeCell {
+  /** Position in the notebook, counting every cell from 0. */
+  index: number
+  id: string
+  source: string
+}
+
+/** The code an execution awaiting approval would run, read from the notebook server. */
+export interface NotebookExecutionCode {
+  /** How a cell execution changes the notebook; absent when the whole notebook runs. */
+  edit_mode?: 'append' | 'replace'
+  cells: NotebookExecutionCodeCell[]
+}
+
 export type ExecutionPolicy = 'disabled' | 'approval_required' | 'allowed'
 
 /** Body of GET and PUT /notebook-execution-policy. */

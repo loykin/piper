@@ -130,9 +130,6 @@ func (r stubRunRepo) List(_ context.Context, _ string, _ run.RunFilter) ([]*run.
 func (r stubRunRepo) FinalizeStatusCAS(context.Context, string, string, string, *time.Time) (bool, error) {
 	return true, nil
 }
-func (r stubRunRepo) UpdateStatus(context.Context, string, string, string, *time.Time) error {
-	return nil
-}
 func (r stubRunRepo) MarkRunning(context.Context, string, string, time.Time) error { return nil }
 func (r stubRunRepo) Delete(context.Context, string, string) error                 { return nil }
 func (r stubRunRepo) GetLatestSuccessful(context.Context, string, string) (*run.Run, error) {

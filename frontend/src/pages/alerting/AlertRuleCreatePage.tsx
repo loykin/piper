@@ -52,7 +52,7 @@ type FieldSpec =
 // populates into event.Event.Fields for each type — not a guess:
 //   run.completed    -> {run_id, status}        (internal/queue/queue.go finalizeRunLocked)
 //   service.status   -> {name, status}          (internal/serving/status.go)
-//   notebook.running/stopped/failed -> {name}   (internal/notebook/status.go — status is implied by the event type itself)
+//   notebook.running/stopped/failed -> {name, status} (internal/notebook/status.go — the event type already says the status, so only the name is offered)
 // Status enums mirror each domain's actual terminal/status constants
 // (internal/pipeline/run, internal/serving, internal/notebook model.go).
 const EVENT_FIELDS: Record<EventType, FieldSpec[]> = {
@@ -111,7 +111,8 @@ const ruleSchema = z.object({
   metricKey: z.string(),
   conditionOperator: z.enum(['<', '<=', '>', '>=', '==', '!=']),
   conditionValue: z.string(),
-  cooldown: z.number().int().min(10, 'Cooldown must be at least 10 seconds.'),
+  // Checked below: an event rule has no cooldown, whatever the field holds.
+  cooldown: z.number().or(z.nan()),
   notify: z.array(z.string()).min(1, 'Select at least one notification channel.'),
 }).superRefine((values, ctx) => {
   if (values.source === 'event' && values.whenField !== NO_FILTER) {
@@ -130,6 +131,9 @@ const ruleSchema = z.object({
     }
     if (!METRIC_NUMBER_RE.test(values.conditionValue.trim())) {
       ctx.addIssue({ code: 'custom', path: ['conditionValue'], message: 'Enter a number, e.g. 0.8' })
+    }
+    if (!Number.isInteger(values.cooldown) || values.cooldown < 10) {
+      ctx.addIssue({ code: 'custom', path: ['cooldown'], message: 'Cooldown must be a whole number of at least 10 seconds.' })
     }
   }
 })
@@ -217,7 +221,7 @@ export default function AlertRuleCreatePage() {
         metric_key: values.source === 'metric' ? values.metricKey.trim() : undefined,
         condition: values.source === 'metric' ? condition : undefined,
         notify: values.notify,
-        cooldown_seconds: values.cooldown,
+        cooldown_seconds: values.source === 'metric' ? values.cooldown : undefined,
         enabled: true,
       })
       void navigate(listPath)
@@ -281,7 +285,7 @@ export default function AlertRuleCreatePage() {
                   </SelectContent>
                 </Select>
               </FormField>
-              <FormField label="When" htmlFor="when-field" helperText="Leave as “Any” to alert on every event of this type.">
+              <FormField label="When" htmlFor="when-field" helperText="Every matching event sends its own notification. Leave as “Any” to alert on every event of this type.">
                 <div className="flex items-center gap-2">
                   <Select
                     items={[{ value: NO_FILTER, label: 'Any' }, ...currentFields.map(f => ({ value: f.field, label: f.label }))]}
@@ -377,11 +381,16 @@ export default function AlertRuleCreatePage() {
                   />
                 </div>
               </FormField>
+              <FormField
+                label="Cooldown (seconds)"
+                htmlFor="alert-cooldown"
+                error={errors.cooldown?.message}
+                helperText="The condition is checked at every recorded value. After a notification, further matches of this rule are not sent until this long has passed, whichever run or step they come from."
+              >
+                <Input id="alert-cooldown" type="number" min={10} aria-invalid={!!errors.cooldown} {...register('cooldown', { valueAsNumber: true })} />
+              </FormField>
             </>
           )}
-          <FormField label="Cooldown (seconds)" htmlFor="alert-cooldown" error={errors.cooldown?.message}>
-            <Input id="alert-cooldown" type="number" min={10} aria-invalid={!!errors.cooldown} {...register('cooldown', { valueAsNumber: true })} />
-          </FormField>
           <div className="space-y-2">
             <Label>Notification Channels</Label>
             {channels.length === 0 && (

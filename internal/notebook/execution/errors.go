@@ -5,12 +5,12 @@ import (
 	"fmt"
 )
 
-// ErrNotFound and ErrConflict follow the same sentinel-error convention
-// internal/notebook uses (internal/notebook/errors.go) for resource-not-found and
-// generic conflict cases that don't need a structured error code.
+// ErrNotFound follows the sentinel-error convention internal/notebook uses
+// (internal/notebook/errors.go). ErrConflict is an idempotency key reused for
+// another request.
 var (
 	ErrNotFound = errors.New("execution resource not found")
-	ErrConflict = errors.New("execution resource conflict")
+	ErrConflict = errors.New("idempotency key reused with a different request payload")
 )
 
 // Error is a structured domain error carrying one of the stable error codes

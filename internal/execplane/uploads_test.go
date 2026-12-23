@@ -224,6 +224,12 @@ spec:
 `
 }
 
+func replaceRequest(projectID, yaml string) *http.Request {
+	req := deployRequest(projectID, yaml)
+	req.URL.RawQuery = "replace=true"
+	return req
+}
+
 func deployRequest(projectID, yaml string) *http.Request {
 	body, _ := json.Marshal(map[string]string{"yaml": yaml})
 	req := httptest.NewRequest(http.MethodPost, "/api/projects/"+projectID+"/services", bytes.NewReader(body))
@@ -281,7 +287,7 @@ func TestServiceRedeployWithMissingArtifactKeepsRunningVersion(t *testing.T) {
 	}
 
 	artifact := "    from_artifact: {pipeline: train, step: fit, artifact: model, run: latest}"
-	rec := serve(router, deployRequest(projectID, serviceYAML("predictor", artifact)))
+	rec := serve(router, replaceRequest(projectID, serviceYAML("predictor", artifact)))
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "model train/fit/model of run run-1 not found") {
 		t.Fatalf("redeploy = %d %s, want 400 model not found", rec.Code, rec.Body.String())
 	}
@@ -293,7 +299,7 @@ func TestServiceRedeployWithMissingArtifactKeepsRunningVersion(t *testing.T) {
 	if err := p.store.Put(context.Background(), objectkey.Artifact(projectID, "run-1", "fit", "model")+"/w.bin", strings.NewReader("w"), 1); err != nil {
 		t.Fatal(err)
 	}
-	if rec := serve(router, deployRequest(projectID, serviceYAML("predictor", artifact))); rec.Code != http.StatusCreated {
+	if rec := serve(router, replaceRequest(projectID, serviceYAML("predictor", artifact))); rec.Code != http.StatusCreated {
 		t.Fatalf("redeploy with artifact = %d %s", rec.Code, rec.Body.String())
 	}
 	if deploys, stops := driver.counts(); deploys != 2 || stops != 1 || driver.deploys[1].RunID != "run-1" {

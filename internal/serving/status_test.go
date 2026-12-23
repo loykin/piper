@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/event"
 	"github.com/loykin/piper/internal/manifest"
 )
 
@@ -79,5 +80,30 @@ func TestFailedDeployMarksServiceFailed(t *testing.T) {
 	rec, err := repo.Get(ctx, "project", "model")
 	if err != nil || rec == nil || rec.Status != StatusFailed {
 		t.Fatalf("failed deploy left %+v, %v", rec, err)
+	}
+}
+
+// A deploy the runtime refuses is a service.status event like a failure the
+// runtime reports later, so an alert on failed services sees both.
+func TestFailedDeployIsAServiceStatusEvent(t *testing.T) {
+	hub := event.NewHub()
+	events, cancel := hub.Subscribe()
+	defer cancel()
+	m := New(&stateTestRepo{}, &stateTestDriver{}) // Deploy answers an error
+	m.SetEventPublisher(hub)
+	svc := ModelService{}
+	svc.Metadata.Name = "demo"
+	svc.Spec.Model.FromUpload = "model"
+	svc.Spec.Run = ModelServiceRun{Command: []string{"serve"}, Port: 8080}
+	if err := m.deploy(context.Background(), "project-a", svc, ResolvedModel{}, ""); err == nil {
+		t.Fatal("deploy succeeded")
+	}
+	select {
+	case e := <-events:
+		if e.Type != "service.status" || e.Fields["name"] != "demo" || e.Fields["status"] != StatusFailed {
+			t.Fatalf("event = %+v, want service.status failed", e)
+		}
+	default:
+		t.Fatal("no event")
 	}
 }

@@ -3,6 +3,8 @@ package runlifecycle
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -72,23 +74,22 @@ func (m *Manager) RecoverInterruptedRuns(ctx context.Context) {
 			// would re-add a live run and corrupt its in-memory state.
 			continue
 		}
+		fail := func(pl *pipeline.Pipeline, cause error) {
+			slog.Warn("recover run failed", "run_id", r.ID, "err", cause)
+			m.deps.Queue.FailRun(ctx, r.ProjectID, r.ID, pl, fmt.Errorf("the run could not continue after a server restart: %w", cause))
+		}
 		if r.PipelineYAML == "" {
-			// No YAML — can't reconstruct DAG, mark failed.
-			if err := m.deps.RunRepo.UpdateStatus(ctx, r.ProjectID, r.ID, run.StatusFailed, &now); err != nil {
-				slog.Warn("recover run failed", "run_id", r.ID, "err", err)
-			}
+			fail(&pipeline.Pipeline{}, errors.New("the run has no pipeline YAML"))
 			continue
 		}
 		pl, err := pipeline.Parse([]byte(r.PipelineYAML))
 		if err != nil {
-			slog.Warn("recover: parse pipeline failed", "run_id", r.ID, "err", err)
-			_ = m.deps.RunRepo.UpdateStatus(ctx, r.ProjectID, r.ID, run.StatusFailed, &now)
+			fail(&pipeline.Pipeline{}, fmt.Errorf("parse pipeline: %w", err))
 			continue
 		}
 		dag, err := pipeline.BuildDAG(pl)
 		if err != nil {
-			slog.Warn("recover: build dag failed", "run_id", r.ID, "err", err)
-			_ = m.deps.RunRepo.UpdateStatus(ctx, r.ProjectID, r.ID, run.StatusFailed, &now)
+			fail(pl, fmt.Errorf("build dag: %w", err))
 			continue
 		}
 		steps, _ := m.deps.StepRepo.List(ctx, r.ProjectID, r.ID)
@@ -111,14 +112,12 @@ func (m *Manager) RecoverInterruptedRuns(ctx context.Context) {
 		}
 		envByStep, err := m.deps.Credentials.ResolvePipelineEnv(ctx, r.ProjectID, r.ID, pl)
 		if err != nil {
-			slog.Warn("recover: resolve credential env failed", "run_id", r.ID, "err", err)
-			_ = m.deps.RunRepo.UpdateStatus(ctx, r.ProjectID, r.ID, run.StatusFailed, &now)
+			fail(pl, err)
 			continue
 		}
-		sourceSnapshot, err := m.sourceSnapshot(ctx, r.ProjectID, r.TemplateVersionID, pl)
+		sourceSnapshot, _, err := m.runSource(ctx, r.ProjectID, r.TemplateVersionID, pl)
 		if err != nil {
-			slog.Warn("recover: source snapshot failed", "run_id", r.ID, "err", err)
-			_ = m.deps.RunRepo.UpdateStatus(ctx, r.ProjectID, r.ID, run.StatusFailed, &now)
+			fail(pl, err)
 			continue
 		}
 		m.deps.Queue.Recover(ctx, queue.RunInput{

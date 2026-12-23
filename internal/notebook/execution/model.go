@@ -193,6 +193,9 @@ const (
 	ErrCodeApprovalDenied     = "approval_denied"
 	ErrCodeRuntimeUnavailable = "runtime_unavailable"
 	ErrCodeRecoveryUncertain  = "recovery_uncertain"
+	// ErrCodeStatusConflict: the execution is past the step the caller asked
+	// for. It answers a request; an execution never ends with it.
+	ErrCodeStatusConflict = "status_conflict"
 )
 
 // MaxIdempotencyKeyLen is the maximum accepted length of an Idempotency-Key
@@ -203,9 +206,9 @@ const MaxIdempotencyKeyLen = 128
 // cell against a Jupyter kernel. See the state machine above.
 //
 // Storage policy (design doc §5.3): the DB never holds raw code or full
-// rich output — SourceSHA256 is the sha256 of the cell/notebook source that
-// was actually executed. The outputs live only in the executed result
-// notebook at ResultPath.
+// rich output — SourceSHA256 identifies the requested source (sourceHash);
+// loadCode refuses to run or show anything else. The outputs live only in the
+// executed result notebook at ResultPath.
 type NotebookExecution struct {
 	ID              string `db:"id"`
 	ProjectID       string `db:"project_id"`
@@ -213,7 +216,9 @@ type NotebookExecution struct {
 	NotebookPath    string `db:"notebook_path"`
 	ResultPath      string `db:"result_path"`
 	KernelSessionID string `db:"kernel_session_id"`
-	Kind            string `db:"kind"` // KindNotebook | KindCell
+	Kind            string `db:"kind"`       // KindNotebook | KindCell
+	EditMode        string `db:"edit_mode"`  // CellEditAppend | CellEditReplace; "" for KindNotebook
+	CellIndex       int    `db:"cell_index"` // KindCell: the cell to run, in the document at ResultPath
 	Status          string `db:"status"`
 	RequestedBy     string `db:"requested_by"`
 	ClientID        string `db:"client_id"`
@@ -310,6 +315,29 @@ func NewNotebookExecutionResponse(e *NotebookExecution) *NotebookExecutionRespon
 		FinishedAt:      e.FinishedAt,
 		UpdatedAt:       e.UpdatedAt,
 	}
+}
+
+// CodeCellResponse is one code cell an execution runs.
+type CodeCellResponse struct {
+	Index  int    `json:"index"`
+	ID     string `json:"id"`
+	Source string `json:"source"`
+}
+
+// ExecutionCodeResponse is the code an approval would run, as written: no
+// redaction (docs/decisions/0012), a reviewer must see what runs.
+type ExecutionCodeResponse struct {
+	EditMode string             `json:"edit_mode,omitempty"`
+	Cells    []CodeCellResponse `json:"cells"`
+}
+
+// NewExecutionCodeResponse maps a Code to its wire representation.
+func NewExecutionCodeResponse(code *Code) *ExecutionCodeResponse {
+	out := &ExecutionCodeResponse{EditMode: code.EditMode, Cells: make([]CodeCellResponse, 0, len(code.Cells))}
+	for _, cell := range code.Cells {
+		out.Cells = append(out.Cells, CodeCellResponse(cell))
+	}
+	return out
 }
 
 // NewNotebookExecutionResponses maps a slice, preserving order.

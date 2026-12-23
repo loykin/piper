@@ -3,7 +3,7 @@ import { backgroundPollingNotifications } from '@/lib/query'
 import { useProjectId } from '@/features/projects/context'
 import {
   approveNotebookExecution, cancelNotebookExecution, denyNotebookExecution,
-  getExecutionPolicy, getNotebookExecution, listNotebookExecutions, updateExecutionPolicy,
+  getExecutionPolicy, getNotebookExecution, getNotebookExecutionCode, listNotebookExecutions, updateExecutionPolicy,
 } from './api'
 import type { ExecutionPolicy, NotebookExecution, NotebookExecutionStatus } from './types'
 
@@ -11,6 +11,7 @@ export const notebookExecutionKeys = {
   all: (projectId: string) => ['notebook-executions', projectId] as const,
   list: (projectId: string, limit: number, offset: number, notebook?: string) => ['notebook-executions', projectId, limit, offset, notebook ?? 'all'] as const,
   one: (projectId: string, id: string) => ['notebook-executions', projectId, 'one', id] as const,
+  code: (projectId: string, id: string) => ['notebook-executions', projectId, 'code', id] as const,
   policy: (projectId: string) => ['notebook-executions', projectId, 'policy'] as const,
 }
 
@@ -31,6 +32,20 @@ export function useExecution(id: string) {
     enabled: !!projectId && !!id,
     refetchInterval: query => (query.state.data && TERMINAL_STATUSES.includes(query.state.data.status) ? false : 2000),
     ...backgroundPollingNotifications,
+  })
+}
+
+/**
+ * The code an execution awaiting approval would run. The server returns only
+ * code that is still the requested one, so an answer never goes out of date.
+ */
+export function useExecutionCode(id: string, awaiting: boolean) {
+  const projectId = useProjectId()
+  return useQuery({
+    queryKey: notebookExecutionKeys.code(projectId, id),
+    queryFn: () => getNotebookExecutionCode(projectId, id),
+    enabled: !!projectId && awaiting,
+    staleTime: Infinity,
   })
 }
 

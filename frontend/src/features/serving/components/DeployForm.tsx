@@ -23,9 +23,12 @@ import { useUploads } from '@/features/uploads/hooks'
 import { useProjectId } from '@/features/projects/context'
 import { Link } from '@/lib/router'
 import { buildYAML, DEFAULT_FORM, runtimeTemplates, type FormState, type ModelSource } from '../editor'
+import { ApiError } from '@/lib/api'
 import { errorMessage, fmtDay } from '@/lib/format'
+import { CommandInput } from '@/shared/components/CommandInput'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
+import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { resourceState } from '@/shared/queryState'
 
 interface DeployFormProps {
@@ -384,12 +387,11 @@ function RuntimeSection({
         </>
       )}
 
-      <FormField label="Command" htmlFor="deploy-command" error={errors.command?.message} helperText="One argument per line. $PIPER_MODEL_DIR points to the model folder.">
-        <YamlMirror
-          className="bg-background"
-          rows={4}
+      <FormField label="Command" htmlFor="deploy-command" error={errors.command?.message}>
+        <CommandInput
           value={form.command}
-          onChange={e => setField('command', e.target.value)}
+          onChange={value => setField('command', value)}
+          note={<><code>$PIPER_MODEL_DIR</code> points to the model folder.</>}
         />
       </FormField>
     </DataBodyTemplate.Group>
@@ -449,6 +451,8 @@ function RuntimeDeployForm({ onClose, onDeployed, runtime, namespace }: DeployFo
   const [defaultValues] = useState<FormState>(() => ({ ...DEFAULT_FORM, k8sNamespace: namespace }))
   const [yaml, setYaml] = useState(() => buildYAML(defaultValues, runtime))
   const [error, setError] = useState('')
+  // A deploy the server refused because its name is in use, with its message.
+  const [replacing, setReplacing] = useState<{ payload: string; message: string } | null>(null)
   const {
     control,
     setValue,
@@ -528,15 +532,16 @@ function RuntimeDeployForm({ onClose, onDeployed, runtime, namespace }: DeployFo
     setField('env', form.env.filter((_, i) => i !== rowIndex))
   }
 
-  async function deployPayload(payload: string) {
+  async function deployPayload(payload: string, replace = false) {
     setError('')
     if (!payload.trim()) { setError('YAML is required.'); return }
     try {
-      await deploy(payload.trim())
+      await deploy({ yaml: payload.trim(), replace })
       onDeployed()
       onClose()
     } catch (e: unknown) {
-      setError(errorMessage(e))
+      if (!replace && e instanceof ApiError && e.status === 409) setReplacing({ payload, message: e.message })
+      else setError(errorMessage(e))
     }
   }
 
@@ -625,10 +630,21 @@ function RuntimeDeployForm({ onClose, onDeployed, runtime, namespace }: DeployFo
           verb="Deploy"
           noun="Service"
           pending={deploying}
-          error={error}
+          error={replacing ? '' : error}
           onCancel={onClose}
         />
       </form>
+
+      <ConfirmDialog
+        open={replacing !== null}
+        onCancel={() => { setReplacing(null); setError('') }}
+        verb="Replace"
+        noun="service"
+        description={replacing?.message}
+        error={error}
+        pending={deploying}
+        onConfirm={() => { if (replacing) void deployPayload(replacing.payload, true) }}
+      />
     </>
   )
 }

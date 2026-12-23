@@ -287,8 +287,7 @@ func TestListRunsPipelineNameQuery(t *testing.T) {
 
 func TestListRunsScheduleFilter(t *testing.T) {
 	runs := &fakeRuns{
-		runs: []*Run{{ID: "run-1", ProjectID: "test-proj", ScheduleID: "sch-1", PipelineName: "train", Status: StatusSuccess,
-			PipelineYAML: "metadata:\n  name: train\n  version: 3\n"}},
+		runs: []*Run{{ID: "run-1", ProjectID: "test-proj", ScheduleID: "sch-1", PipelineName: "train", PipelineVersion: 3, Status: StatusSuccess}},
 	}
 	router := newTestRouter(runs, HandlerDeps{})
 

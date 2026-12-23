@@ -35,6 +35,19 @@
   is there: loading, **not found only for a 404**, otherwise "Failed to
   Load" with Retry — and it keeps the breadcrumbs.
 
+- A command that runs without a shell is entered through
+  `shared/components/CommandInput`, which owns the help text (one argument per
+  line, how to run a shell line). Pass what is particular to the field in `note`.
+- The server decides whether a submit would replace something (a deploy under
+  a name in use answers 409). The form shows that message in `ConfirmDialog`
+  and, on confirm, resends with `replace`; it never works it out itself.
+
+- The template editor's draft is the YAML text and the Design model read from
+  it (`features/pipelines/draft.ts`). Only a Design edit changes the text, and
+  it writes all of it ([ADR 0013](../../decisions/0013-a-design-edit-rewrites-the-template-yaml.md)).
+  A field whose value names something else, like a task's name, takes effect on
+  blur or Enter, not per key.
+
 ## Inline create
 
 When a form needs a resource that may not exist yet (an alert rule's

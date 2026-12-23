@@ -61,7 +61,7 @@ func (h *MemberHandler) candidates(c *gin.Context) {
 	}
 	out := make([]MemberCandidate, 0, len(users))
 	for _, user := range users {
-		if user == nil || user.Disabled || user.SystemAdmin || user.Username == "" {
+		if user == nil || user.Disabled || user.Username == "" {
 			continue
 		}
 		if _, found := existing[user.ID]; found {

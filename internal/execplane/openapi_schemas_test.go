@@ -167,6 +167,8 @@ var openAPISchemaTypes = []schemaBinding{
 	{"KernelSession", goTypeOf[execution.KernelSessionResponse](), responseSchema},
 	{"CreateKernelSessionRequest", goTypeOf[execution.CreateKernelSessionRequest](), requestSchema},
 	{"NotebookExecution", goTypeOf[execution.NotebookExecutionResponse](), responseSchema},
+	{"NotebookExecutionCode", goTypeOf[execution.ExecutionCodeResponse](), responseSchema},
+	{"NotebookExecutionCodeCell", goTypeOf[execution.CodeCellResponse](), responseSchema},
 	// The policy is read and written whole: one type is both bodies, checked
 	// as a response.
 	{"NotebookExecutionPolicy", goTypeOf[execution.ExecutionPolicy](), responseSchema},

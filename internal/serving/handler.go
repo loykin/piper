@@ -3,6 +3,7 @@ package serving
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -76,7 +77,8 @@ func (h *Handler) listServices(c *gin.Context) {
 	c.JSON(http.StatusOK, NewServiceResponses(svcs))
 }
 
-// POST /services
+// POST /services answers 409 service_exists for a name in use, unless the
+// caller asks for the replacement with ?replace=true.
 func (h *Handler) createService(c *gin.Context) {
 	var req CreateRequest
 	if !httpx.BindJSON(c, &req) {
@@ -86,9 +88,28 @@ func (h *Handler) createService(c *gin.Context) {
 		httpx.Error(c, http.StatusInternalServerError, "Deploy not configured")
 		return
 	}
-	if _, err := Parse([]byte(req.YAML)); err != nil {
+	spec, err := Parse([]byte(req.YAML))
+	if err != nil {
 		httpx.Error(c, http.StatusBadRequest, err.Error())
 		return
+	}
+	if c.Query("replace") != "true" {
+		existing, err := h.deps.Services.Get(c.Request.Context(), currentProjectID(c), spec.Metadata.Name)
+		if err != nil {
+			httpx.InternalError(c, err)
+			return
+		}
+		if existing != nil {
+			state := existing.Status
+			if existing.Endpoint != "" {
+				state += ", " + existing.Endpoint
+			}
+			c.JSON(http.StatusConflict, httpx.ErrorResponse{
+				Error: fmt.Sprintf("service %q already exists (%s); replacing it stops it and records it in the service history", existing.Name, state),
+				Code:  "service_exists",
+			})
+			return
+		}
 	}
 	svc, err := h.deps.Deploy(c.Request.Context(), currentProjectID(c), []byte(req.YAML))
 	if err != nil {

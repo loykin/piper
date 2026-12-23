@@ -90,8 +90,10 @@
   model, and a source that does not exist (`serving.ErrModelNotFound`) is a
   400 before anything is stopped or replaced; keep that order.
   `deployService(ctx, projectID, yaml, pinnedRunID)` is the only deploy
-  path (overview §2.2, A3). `POST /services` passes `""` and resolves the
-  YAML's `run`; `RestartService` passes the stored `services.run_id`;
+  path (overview §2.2, A3), and it replaces. Only the `POST /services` handler
+  refuses a name in use: 409 `service_exists` unless `?replace=true`
+  (`TestCreateServiceOverExistingNeedsReplace`). `POST /services` passes `""`
+  and resolves the YAML's `run`; `RestartService` passes the stored `services.run_id`;
   `on_success.deploy` (`runlifecycle.HandleRunSuccess`) passes the run that
   just finished. A pin replaces only the `from_artifact.run` handed to the
   resolver: the stored YAML is always the bytes the user sent (never

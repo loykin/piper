@@ -2,9 +2,10 @@ import { Button } from '@/components/ui/button'
 import { PanelTemplate } from '@loykin/designkit'
 import { Check, Square, X } from 'lucide-react'
 import StatusBadge from '@/shared/components/StatusBadge'
-import { useApproveExecution, useCancelExecution, useDenyExecution, useExecution } from '../hooks'
+import { useApproveExecution, useCancelExecution, useDenyExecution, useExecution, useExecutionCode } from '../hooks'
 import { fmtDate } from '@/lib/format'
 import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPlaceholder'
+import { ExecutionCode } from './ExecutionCode'
 import { CopyableId } from '@/shared/components/CopyableId'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { MutationErrors } from '@/shared/components/MutationErrors'
@@ -32,11 +33,12 @@ export function ExecutionDetailPanel({ id, actorNames }: {
   // Polls while the execution is still running — see useExecution.
   const query = useExecution(id)
   const execution = query.data
+  const awaiting = execution?.status === 'awaiting_approval'
+  const code = useExecutionCode(id, awaiting)
   if (!execution) return <PanelPlaceholder query={query} noun="execution" />
   const requestedBy = actorDisplayName(actorNames, execution.requested_by)
   const approvedBy = actorDisplayName(actorNames, execution.approved_by)
   const deniedBy = actorDisplayName(actorNames, execution.denied_by)
-  const awaiting = execution.status === 'awaiting_approval'
   const active = ['queued', 'running'].includes(execution.status)
   // The server lets an admin cancel any execution and anyone else only their own.
   const canCancel = can('POST /notebook-executions/{id}/cancel')
@@ -49,17 +51,29 @@ export function ExecutionDetailPanel({ id, actorNames }: {
       title={execution.notebook_path || execution.notebook_name}
       status={<StatusBadge status={execution.status} />}
       actions={<div className="flex items-center gap-1">
-        {awaiting && can('POST /notebook-executions/{id}/approve') && <Button size="sm" onClick={() => approve.mutate(execution)} disabled={approve.isPending}><Check />Approve</Button>}
-        {awaiting && can('POST /notebook-executions/{id}/deny') && <Button size="sm" variant="destructive" onClick={() => deny.mutate(execution)} disabled={deny.isPending}><X />Deny</Button>}
         {active && canCancel && <Button size="sm" variant="outline" onClick={() => cancelConfirmation.requestAction('cancel')}><Square />Cancel</Button>}
         <PanelCloseButton />
       </div>}
     >
-      {hasMutationError([approve, deny]) && (
-        <PanelTemplate.Section>
-          <MutationErrors of={[approve, deny]} />
-        </PanelTemplate.Section>
-      )}
+      {awaiting && <PanelTemplate.Section title="Code">
+        <ExecutionCode query={code} />
+        {(can('POST /notebook-executions/{id}/approve') || can('POST /notebook-executions/{id}/deny')) && (
+          <div className="mt-3 space-y-2">
+            <div className="flex items-center gap-2">
+              {can('POST /notebook-executions/{id}/approve') && (
+                <Button size="sm" onClick={() => approve.mutate(execution)} disabled={!code.data || approve.isPending}><Check />Approve</Button>
+              )}
+              {can('POST /notebook-executions/{id}/deny') && (
+                <Button size="sm" variant="destructive" onClick={() => deny.mutate(execution)} disabled={deny.isPending}><X />Deny</Button>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Approving runs exactly this code. If it changes before the run starts, nothing runs.
+            </p>
+            {hasMutationError([approve, deny]) && <MutationErrors of={[approve, deny]} />}
+          </div>
+        )}
+      </PanelTemplate.Section>}
       <PanelTemplate.Section title="Target">
         <dl className="space-y-2">
           <PanelTemplate.Row label="ID"><CopyableId id={execution.id} /></PanelTemplate.Row>

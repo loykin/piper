@@ -14,13 +14,15 @@ export interface AlertRule {
   metric_key?: string
   condition?: string
   notify: string[]
-  cooldown_seconds: number
+  /** Metric rules only; an event rule notifies every matching event. */
+  cooldown_seconds?: number
   enabled: boolean
   created_by?: string
   last_matched_at?: string
   last_attempted_at?: string
   last_success_at?: string
   last_error?: string
+  last_error_at?: string
   created_at: string
   updated_at: string
 }
@@ -33,7 +35,7 @@ export interface CreateAlertRuleRequest {
   metric_key?: string
   condition?: string
   notify: string[]
-  cooldown_seconds: number
+  cooldown_seconds?: number
   enabled?: boolean
 }
 

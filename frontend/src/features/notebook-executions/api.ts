@@ -1,5 +1,5 @@
 import { projectApi } from '@/lib/api'
-import type { ExecutionPolicy, ExecutionPolicySetting, NotebookExecution } from './types'
+import type { ExecutionPolicy, ExecutionPolicySetting, NotebookExecution, NotebookExecutionCode } from './types'
 
 export async function listNotebookExecutions(projectId: string, limit: number, offset: number, notebook?: string) {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
@@ -9,6 +9,10 @@ export async function listNotebookExecutions(projectId: string, limit: number, o
 
 export function getNotebookExecution(projectId: string, id: string) {
   return projectApi(projectId).get<NotebookExecution>(`/notebook-executions/${encodeURIComponent(id)}`)
+}
+
+export function getNotebookExecutionCode(projectId: string, id: string) {
+  return projectApi(projectId).get<NotebookExecutionCode>(`/notebook-executions/${encodeURIComponent(id)}/code`)
 }
 
 export function getExecutionPolicy(projectId: string) {

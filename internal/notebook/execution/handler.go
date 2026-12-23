@@ -73,6 +73,7 @@ func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
 	// REST reviews and controls them: approve/deny/cancel below.
 	routes.Viewer.GET("/notebook-executions", h.listProjectExecutions)
 	routes.Viewer.GET("/notebook-executions/:id", h.getExecution)
+	routes.Viewer.GET("/notebook-executions/:id/code", h.getExecutionCode)
 	routes.Viewer.GET("/notebook-execution-policy", h.getPolicy)
 
 	routes.Member.PUT("/notebooks/:name/documents", h.putDocument)
@@ -110,7 +111,7 @@ func writeExecutionError(c *gin.Context, err error) {
 	case errors.Is(err, ErrLimitExceeded):
 		c.JSON(http.StatusTooManyRequests, httpx.ErrorResponse{Error: err.Error(), Code: ErrCodeRuntimeUnavailable, Retryable: true})
 	case errors.Is(err, ErrConflict):
-		c.JSON(http.StatusConflict, httpx.ErrorResponse{Error: "idempotency key reused with a different request payload", Code: "idempotency_conflict"})
+		c.JSON(http.StatusConflict, httpx.ErrorResponse{Error: err.Error(), Code: "idempotency_conflict"})
 	default:
 		var de *Error
 		if errors.As(err, &de) {
@@ -127,7 +128,7 @@ func statusForCode(code string) int {
 		return http.StatusServiceUnavailable
 	case ErrCodeExecutionTimeout:
 		return http.StatusGatewayTimeout
-	case ErrCodeExecutionCancelled, ErrCodeContentConflict, ErrCodeRecoveryUncertain:
+	case ErrCodeExecutionCancelled, ErrCodeContentConflict, ErrCodeRecoveryUncertain, ErrCodeStatusConflict:
 		return http.StatusConflict
 	case ErrCodePathInvalid:
 		return http.StatusBadRequest
@@ -290,6 +291,15 @@ func (h *Handler) getExecution(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, NewNotebookExecutionResponse(exec))
+}
+
+func (h *Handler) getExecutionCode(c *gin.Context) {
+	code, err := h.svc.ExecutionCode(c.Request.Context(), currentProjectID(c), c.Param("id"))
+	if err != nil {
+		writeExecutionError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, NewExecutionCodeResponse(code))
 }
 
 func (h *Handler) cancelExecution(c *gin.Context) {

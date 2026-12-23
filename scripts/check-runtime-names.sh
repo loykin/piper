@@ -53,6 +53,7 @@ fe_allow=(
   ':!frontend/src/features/pipelines/editorModel.ts'
   ':!frontend/src/features/pipelines/components/editor/TaskEditorPane.tsx'
   ':!frontend/src/pages/pipelines/PipelineEditorPage.tsx'
+  ':!frontend/src/features/pipelines/components/editor/TemplateEditor.tsx'
   ':!frontend/src/features/notebooks/editor.ts'
   ':!frontend/src/features/notebooks/components/NotebookLaunchForm.tsx'
   ':!frontend/src/pages/notebooks/NotebookCreatePage.tsx'

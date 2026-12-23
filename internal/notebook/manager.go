@@ -115,9 +115,8 @@ func (m *Manager) provisionAndStart(ctx context.Context, projectID string, vol *
 	// Phase 1: provision storage
 	if err := m.driver.ProvisionVolume(ctx, vol, spec); err != nil {
 		slog.Error("notebook: provision volume failed", "name", name, "err", err)
-		_, _ = m.repo.FinishRun(ctx, projectID, name, StatusFailed, err.Error())
+		m.failStart(ctx, projectID, name, err)
 		_ = m.vols.Delete(ctx, projectID, vol.ID)
-		m.emit(projectID, "notebook.failed", map[string]any{"name": name, "error": err.Error()})
 		return
 	}
 	if err := m.vols.SetWorkDir(ctx, projectID, vol.ID, vol.WorkDir); err != nil {
@@ -130,16 +129,24 @@ func (m *Manager) provisionAndStart(ctx context.Context, projectID string, vol *
 	fresh, err := m.driver.Start(ctx, spec, vol, yamlStr)
 	if err != nil {
 		slog.Error("notebook: start failed", "name", name, "err", err)
-		_, _ = m.repo.FinishRun(ctx, projectID, name, StatusFailed, err.Error())
+		m.failStart(ctx, projectID, name, err)
 		_ = m.driver.DeprovisionVolume(ctx, vol)
 		_ = m.vols.Delete(ctx, projectID, vol.ID)
-		m.emit(projectID, "notebook.failed", map[string]any{"name": name, "error": err.Error()})
 		return
 	}
 
 	// Record what Start assigned. Status is the runtime's to report (it may
 	// already have), so this write never touches it.
 	_ = m.recordStart(ctx, projectID, name, fresh)
+}
+
+// failStart ends a run that never started, through the status sink like every
+// other end: the driver may have reported the same failure already, and a run
+// ends (history row, notebook.failed event) once.
+func (m *Manager) failStart(ctx context.Context, projectID, name string, cause error) {
+	if err := m.status.Update(ctx, projectID, "", name, StatusReport{Status: StatusFailed, Reason: cause.Error()}); err != nil {
+		slog.Error("notebook: record failed start", "name", name, "err", err)
+	}
 }
 
 // recordStart stores the runtime fields Driver.Start returned for the
@@ -221,9 +228,8 @@ func (m *Manager) CreateWithVolume(ctx context.Context, projectID string, spec N
 		fresh, err := m.driver.Start(bgCtx, spec, &volCopy, yamlStr)
 		if err != nil {
 			slog.Error("notebook: start with volume failed", "name", name, "err", err)
-			_, _ = m.repo.FinishRun(bgCtx, projectID, name, StatusFailed, err.Error())
+			m.failStart(bgCtx, projectID, name, err)
 			_ = m.vols.SetStatus(bgCtx, projectID, vol.ID, VolumeStatusReleased)
-			m.emit(projectID, "notebook.failed", map[string]any{"name": name, "error": err.Error()})
 			return
 		}
 		if !m.recordStart(bgCtx, projectID, name, fresh) {
@@ -327,7 +333,7 @@ func (m *Manager) Restart(ctx context.Context, projectID, name string) error {
 		fresh, err := m.driver.Start(bgCtx, spec, &volCopy, restartYAML)
 		if err != nil {
 			slog.Error("notebook: restart failed", "name", name, "err", err)
-			_, _ = m.repo.FinishRun(bgCtx, projectID, name, StatusFailed, err.Error())
+			m.failStart(bgCtx, projectID, name, err)
 			return
 		}
 		if !m.recordStart(bgCtx, projectID, name, fresh) {

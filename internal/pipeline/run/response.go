@@ -12,7 +12,7 @@ import (
 // never the persistence models.
 
 // RunResponse is the API shape of a run: the pipeline YAML and params as
-// stored, the pipeline version read from the YAML.
+// stored.
 type RunResponse struct {
 	ID                string     `json:"id"`
 	ProjectID         string     `json:"project_id"`
@@ -38,7 +38,7 @@ func NewRunResponse(r *Run) RunResponse {
 		ScheduleID:        r.ScheduleID,
 		Experiment:        r.Experiment,
 		PipelineName:      r.PipelineName,
-		PipelineVersion:   r.VersionFromYAML(),
+		PipelineVersion:   r.PipelineVersion,
 		Status:            r.Status,
 		StartedAt:         r.StartedAt,
 		EndedAt:           r.EndedAt,

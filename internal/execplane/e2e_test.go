@@ -584,11 +584,11 @@ func newE2EServerWithDirAndStorage(t *testing.T, outputDir, storageURL string) (
 	return p, srv
 }
 
-// postService submits a ModelService YAML to POST /services.
-func postService(t *testing.T, serverURL, yaml string) {
+// postService submits a ModelService YAML to POST /services{query}.
+func postService(t *testing.T, serverURL, query, yaml string) {
 	t.Helper()
 	body, _ := json.Marshal(map[string]any{"yaml": yaml})
-	resp, err := http.Post(serverURL+e2eBase()+"/services", "application/json", bytes.NewReader(body))
+	resp, err := http.Post(serverURL+e2eBase()+"/services"+query, "application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -703,7 +703,7 @@ spec:
 	// Now the pipeline has a successful run: deploy the service manually.
 	// This is necessary so that handleRunSuccess (triggered by the second run)
 	// can find an existing service record with a stored YAML.
-	postService(t, srv.URL, serviceYAML)
+	postService(t, srv.URL, "", serviceYAML)
 
 	// Verify the service now records the first run's ID.
 	waitServiceRunID(t, srv.URL, serviceName, firstRunID, 15*time.Second)
@@ -746,7 +746,7 @@ spec:
 	waitServiceRunID(t, srv.URL, serviceName, secondRunID, 5*time.Second)
 
 	// A redeploy re-resolves "latest".
-	postService(t, srv.URL, serviceYAML)
+	postService(t, srv.URL, "?replace=true", serviceYAML)
 	waitServiceRunID(t, srv.URL, serviceName, thirdRunID, 15*time.Second)
 }
 
@@ -994,7 +994,7 @@ spec:
 	firstRunID := postRun(t, srv.URL, pipelineYAML)
 	waitRunStatus(t, srv.URL, firstRunID, "success", 30*time.Second)
 
-	postService(t, srv.URL, serviceYAML)
+	postService(t, srv.URL, "", serviceYAML)
 	waitServiceRunID(t, srv.URL, serviceName, firstRunID, 15*time.Second)
 
 	// Second run triggers on_success.deploy → service run_id updates.

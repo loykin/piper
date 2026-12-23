@@ -14,13 +14,14 @@ type RuleResponse struct {
 	MetricKey       string     `json:"metric_key,omitempty"`
 	Condition       string     `json:"condition,omitempty"`
 	Notify          []string   `json:"notify"`
-	CooldownSeconds int64      `json:"cooldown_seconds"`
+	CooldownSeconds *int64     `json:"cooldown_seconds,omitempty"`
 	Enabled         bool       `json:"enabled"`
 	CreatedBy       string     `json:"created_by,omitempty"`
 	LastMatchedAt   *time.Time `json:"last_matched_at,omitempty"`
 	LastAttemptedAt *time.Time `json:"last_attempted_at,omitempty"`
 	LastSuccessAt   *time.Time `json:"last_success_at,omitempty"`
 	LastError       string     `json:"last_error,omitempty"`
+	LastErrorAt     *time.Time `json:"last_error_at,omitempty"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
 }
@@ -44,6 +45,7 @@ func NewRuleResponse(r *Rule) RuleResponse {
 		LastAttemptedAt: r.LastAttemptedAt,
 		LastSuccessAt:   r.LastSuccessAt,
 		LastError:       r.LastError,
+		LastErrorAt:     r.LastErrorAt,
 		CreatedAt:       r.CreatedAt,
 		UpdatedAt:       r.UpdatedAt,
 	}

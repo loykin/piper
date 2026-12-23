@@ -38,7 +38,7 @@ export function PipelineSourceSetup({
 }: {
   initial: PipelineSourceSetupValues
   volumes: NotebookVolume[]
-  onStart: (params: Record<string, string>, name: string) => void
+  onStart: (params: Record<string, string>) => void
   onCancel: () => void
 }) {
   const { control, register, handleSubmit, setValue, getValues, formState: { errors } } = useForm<PipelineSourceSetupValues>({
@@ -63,15 +63,14 @@ export function PipelineSourceSetup({
   const autoMatched = credential ? undefined : autoMatchGitCredential(gitCredentials, repo)
 
   function submit(v: PipelineSourceSetupValues) {
-    const name = v.name.trim() || 'my-pipeline'
-    const params: Record<string, string> = { source: v.sourceKind, name }
+    const params: Record<string, string> = { source: v.sourceKind, name: v.name.trim() || 'my-pipeline' }
     if (v.sourceKind === 'notebook-volume') params.volume = v.volumeId
     else if (v.sourceKind === 'git') {
       if (v.credential.trim()) params.credential = v.credential.trim()
       params.repo = v.repo.trim()
       if (v.branch.trim()) params.branch = v.branch.trim()
     }
-    onStart(params, name)
+    onStart(params)
   }
 
   return (

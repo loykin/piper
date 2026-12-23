@@ -13,9 +13,10 @@ import {
 } from '@loykin/designkit'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
+import { useIsSystemAdmin } from '@/features/auth/context'
 import { useAddMember, useMemberCandidates } from '@/features/access/hooks'
 import { useProjectId } from '@/features/projects/context'
-import { useNavigate } from '@/lib/router'
+import { Link, useNavigate } from '@/lib/router'
 import { useAutoSelectSole } from '@/shared/hooks/useAutoSelectSole'
 import { errorMessage } from '@/lib/format'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
@@ -30,11 +31,19 @@ const memberSchema = z.object({
 
 type MemberValues = z.infer<typeof memberSchema>
 
+// Accounts are created on the system Users page, which only a system admin opens.
+function NoAccounts({ isSystemAdmin }: { isSystemAdmin: boolean }) {
+  return isSystemAdmin
+    ? <>Every account is already a member. Create another in <Link to="/users" className="underline">System &gt; Users</Link>.</>
+    : <>Every account is already a member. A system admin can create another in System &gt; Users.</>
+}
+
 export default function MemberCreatePage() {
   const projectId = useProjectId()
   const navigate = useNavigate()
   const addMember = useAddMember()
   const { data: candidates = [], isLoading: candidatesLoading } = useMemberCandidates()
+  const isSystemAdmin = useIsSystemAdmin()
   const [submitError, setSubmitError] = useState('')
   const {
     control,
@@ -83,7 +92,7 @@ export default function MemberCreatePage() {
             label="Username"
             htmlFor="member-username"
             error={errors.username?.message}
-            helperText={!candidatesLoading && candidates.length === 0 ? 'No accounts are available to add.' : undefined}
+            helperText={!candidatesLoading && candidates.length === 0 ? <NoAccounts isSystemAdmin={isSystemAdmin} /> : undefined}
           >
             {soleCandidate ? (
               <Input id="member-username" value={soleCandidate} disabled readOnly />

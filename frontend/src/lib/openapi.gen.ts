@@ -787,7 +787,7 @@ export interface paths {
                         "application/json": components["schemas"]["AlertRule"];
                     };
                 };
-                /** @description Invalid condition, cooldown, or notification credential. */
+                /** @description Invalid condition or notification credential, a cooldown below 10 seconds, or a cooldown on an event rule. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -1796,13 +1796,22 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Pipeline template version created. */
+                /** @description Pipeline template version created. The YAML is stored as submitted. */
                 201: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": components["schemas"]["PipelineTemplate"];
+                    };
+                };
+                /** @description The metadata.version in the YAML already exists. Without one the server assigns the next version. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
                     };
                 };
             };
@@ -2507,6 +2516,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/notebook-executions/{id}/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The code an execution awaiting approval would run, read from the notebook server and checked against source_sha256. The run makes the same check before its first cell, so an approval runs exactly the code returned here or nothing. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The execution's code cells, in order, as written. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["NotebookExecutionCode"];
+                    };
+                };
+                /** @description The notebook was deleted or moved since, or the path is no longer a notebook (path_invalid). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description No such execution. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The execution is not awaiting approval (status_conflict), or the document no longer has the requested code (content_conflict) and approving would run nothing. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The notebook server is not running (notebook_not_running), so its files cannot be read. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/notebook-executions/{id}/cancel": {
         parameters: {
             query?: never;
@@ -2537,6 +2624,15 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content?: never;
+                };
+                /** @description The execution has already ended (status_conflict). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
                 };
             };
         };
@@ -2577,6 +2673,15 @@ export interface paths {
                     };
                     content?: never;
                 };
+                /** @description The execution is no longer awaiting approval (status_conflict). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
             };
         };
         delete?: never;
@@ -2615,6 +2720,15 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content?: never;
+                };
+                /** @description The execution is no longer awaiting approval (status_conflict). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
                 };
             };
         };
@@ -2724,9 +2838,12 @@ export interface paths {
             };
         };
         put?: never;
+        /** @description Deploys the service named by metadata.name. A name in use answers 409 unless replace=true, which stops the existing deployment, records it in the history (a live one with reason: replaced) and deploys this one. */
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    replace?: boolean;
+                };
                 header?: never;
                 path: {
                     project_id: components["parameters"]["ProjectID"];
@@ -2750,6 +2867,15 @@ export interface paths {
                 };
                 /** @description Invalid spec, or a model that does not exist in this project (`model <pipeline>/<step>/<artifact> of run <id> not found`, `upload <name> not found`). A running version is left untouched. */
                 400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The name is in use (service_exists). The message gives the service's status and endpoint; nothing was changed. */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -5467,14 +5593,14 @@ export interface components {
             tracking_uri: string;
             /** @description Name of an existing mlflow-kind credential (/credentials). */
             credential_ref: string;
-            /** @default true */
+            /** @default false */
             enabled: boolean;
             /**
              * @description At most one Default=true integration per project.
              * @default false
              */
             default: boolean;
-            /** @default true */
+            /** @default false */
             export_pipelines: boolean;
             experiment_template?: string;
             /**
@@ -5529,7 +5655,8 @@ export interface components {
             /** @description Numeric comparison such as < 0.8. */
             condition?: string;
             notify: string[];
-            cooldown_seconds: number;
+            /** @description Metric rules only: the least time between two notifications (default 300). An event rule has none and notifies every matching event; sending one is a 400. */
+            cooldown_seconds?: number;
             enabled: boolean;
             created_by?: string;
             /** Format: date-time */
@@ -5538,7 +5665,10 @@ export interface components {
             last_attempted_at?: string;
             /** Format: date-time */
             last_success_at?: string;
+            /** @description The latest notification that failed or was dropped because the delivery queue was full. A later success does not clear it; compare last_error_at with last_success_at. */
             last_error?: string;
+            /** Format: date-time */
+            last_error_at?: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -5554,6 +5684,7 @@ export interface components {
             metric_key?: string;
             condition?: string;
             notify: string[];
+            /** @description Metric rules only: the least time between two notifications (default 300). An event rule has none and notifies every matching event; sending one is a 400. */
             cooldown_seconds?: number;
             /** @default true */
             enabled: boolean;
@@ -5568,6 +5699,7 @@ export interface components {
             metric_key?: string;
             condition?: string;
             notify?: string[];
+            /** @description Metric rules only: the least time between two notifications (default 300). An event rule has none and notifies every matching event; sending one is a 400. */
             cooldown_seconds?: number;
             enabled?: boolean;
         };
@@ -5577,7 +5709,7 @@ export interface components {
             schedule_id?: string;
             experiment?: string;
             pipeline_name?: string;
-            /** @description Template version the run was started from */
+            /** @description Number of the pipeline template version the run started from; for a raw-YAML run, its metadata.version. Absent when there is neither. */
             pipeline_version?: number;
             /** @enum {string} */
             status?: "scheduled" | "running" | "success" | "failed" | "canceled";
@@ -5720,6 +5852,21 @@ export interface components {
             /** Format: date-time */
             closed_at?: string;
         };
+        NotebookExecutionCode: {
+            /**
+             * @description How a cell execution changes the notebook; absent when the whole notebook runs.
+             * @enum {string}
+             */
+            edit_mode?: "append" | "replace";
+            cells: components["schemas"]["NotebookExecutionCodeCell"][];
+        };
+        NotebookExecutionCodeCell: {
+            /** @description Position in the notebook, counting every cell from 0. */
+            index: number;
+            /** @description The notebook's cell id. */
+            id: string;
+            source: string;
+        };
         /** @description See docs/design/jupyter-mcp-execution.md §5.2 for the full status state machine and §11.3 for the stable error_code values. */
         NotebookExecution: {
             id?: string;
@@ -5736,7 +5883,7 @@ export interface components {
             /** @description User id. The UI resolves display names from the project's members. */
             requested_by?: string;
             client_id?: string;
-            /** @description sha256 of the executed source — raw code is never stored. */
+            /** @description Identifies the requested code (GET …/code); a run whose code no longer matches ends conflicted without running. The code itself is not stored in the database. */
             source_sha256?: string;
             base_content_hash?: string;
             current_cell?: number;

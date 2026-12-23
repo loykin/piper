@@ -364,7 +364,7 @@ func TestAlertRuleAPIUsesProjectNotificationCredentials(t *testing.T) {
 	router := p.Handler(nil)
 	req := httptest.NewRequest(http.MethodPost, "/api/projects/"+projectID+"/alert-rules", strings.NewReader(`{
 		"name":"failed-runs","on":"event","event_type":"run.completed",
-		"when":"fields.status == \"failed\"","notify":["ops"],"cooldown_seconds":60
+		"when":"fields.status == \"failed\"","notify":["ops"]
 	}`))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
@@ -865,7 +865,7 @@ func TestCleanupScheduleRetentionKeepsNewestTerminalRuns(t *testing.T) {
 			ID:           id,
 			ScheduleID:   sc.ID,
 			PipelineName: "retention-pipeline",
-			Status:       status,
+			Status:       run.StatusRunning,
 			StartedAt:    startedAt,
 			ScheduledAt:  &startedAt,
 			PipelineYAML: "metadata:\n  name: retention-pipeline\nspec:\n  steps: []",
@@ -875,7 +875,7 @@ func TestCleanupScheduleRetentionKeepsNewestTerminalRuns(t *testing.T) {
 			t.Fatalf("create run %s: %v", id, err)
 		}
 		if endedAt != nil {
-			if err := p.repos.Run.UpdateStatus(ctx, projectID, id, status, endedAt); err != nil {
+			if _, err := p.repos.Run.FinalizeStatusCAS(ctx, projectID, id, status, endedAt); err != nil {
 				t.Fatalf("finish run %s: %v", id, err)
 			}
 		}
@@ -943,7 +943,7 @@ func TestCleanupScheduleRetentionNonTerminalNewestDoesNotConsumeQuota(t *testing
 			ID:           id,
 			ScheduleID:   sc.ID,
 			PipelineName: "retention-pipeline",
-			Status:       status,
+			Status:       run.StatusRunning,
 			StartedAt:    startedAt,
 			ScheduledAt:  &startedAt,
 			PipelineYAML: "metadata:\n  name: retention-pipeline\nspec:\n  steps: []",
@@ -953,7 +953,7 @@ func TestCleanupScheduleRetentionNonTerminalNewestDoesNotConsumeQuota(t *testing
 			t.Fatalf("create run %s: %v", id, err)
 		}
 		if endedAt != nil {
-			if err := p.repos.Run.UpdateStatus(ctx, projectID, id, status, endedAt); err != nil {
+			if _, err := p.repos.Run.FinalizeStatusCAS(ctx, projectID, id, status, endedAt); err != nil {
 				t.Fatalf("finish run %s: %v", id, err)
 			}
 		}
@@ -1006,7 +1006,7 @@ func TestCleanupRetentionDeletesExpiredRunsByTTL(t *testing.T) {
 			ProjectID:    projectID,
 			ID:           id,
 			PipelineName: "ttl-pipeline",
-			Status:       status,
+			Status:       run.StatusRunning,
 			StartedAt:    startedAt,
 			PipelineYAML: "metadata:\n  name: ttl-pipeline\nspec:\n  steps: []",
 			ParamsJSON:   "{}",
@@ -1015,7 +1015,7 @@ func TestCleanupRetentionDeletesExpiredRunsByTTL(t *testing.T) {
 			t.Fatalf("create run %s: %v", id, err)
 		}
 		if endedAt != nil {
-			if err := p.repos.Run.UpdateStatus(ctx, projectID, id, status, endedAt); err != nil {
+			if _, err := p.repos.Run.FinalizeStatusCAS(ctx, projectID, id, status, endedAt); err != nil {
 				t.Fatalf("finish run %s: %v", id, err)
 			}
 		}

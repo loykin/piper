@@ -70,7 +70,7 @@ func TestServiceRestartKeepsDeployedRun(t *testing.T) {
 	}
 
 	// A redeploy of the same YAML re-resolves "latest".
-	if rec := serve(router, deployRequest(projectID, yaml)); rec.Code != http.StatusCreated {
+	if rec := serve(router, replaceRequest(projectID, yaml)); rec.Code != http.StatusCreated {
 		t.Fatalf("redeploy = %d %s", rec.Code, rec.Body.String())
 	}
 	if got := serviceRunID(t, p, projectID, "predictor"); got != "run-2" {

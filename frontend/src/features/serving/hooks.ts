@@ -58,7 +58,7 @@ export function useCreateService() {
   const projectId = useProjectId()
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (yaml: string) => api.createServing(projectId, yaml),
+    mutationFn: ({ yaml, replace }: { yaml: string; replace: boolean }) => api.createServing(projectId, yaml, replace),
     onSuccess: () => qc.invalidateQueries({ queryKey: servingKeys.all(projectId) }),
   })
 }

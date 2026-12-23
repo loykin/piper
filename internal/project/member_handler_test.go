@@ -113,8 +113,10 @@ func TestMemberCandidatesUseUsernamesAndExcludeExistingOrDisabledUsers(t *testin
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	if len(got) != 1 || got[0]["username"] != "available-user" {
-		t.Fatalf("candidates = %#v, want available username only", got)
+	// A system admin is an account like any other here: membership is what
+	// gives them agent tokens and a place in the member list.
+	if len(got) != 2 || got[0]["username"] != "available-user" || got[1]["username"] != "system-admin" {
+		t.Fatalf("candidates = %#v, want available-user and system-admin", got)
 	}
 	if _, found := got[0]["user_id"]; found {
 		t.Fatalf("candidate exposed internal user_id: %#v", got[0])

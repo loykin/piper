@@ -2,16 +2,13 @@ package runlifecycle
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
-	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/queue"
 )
 
@@ -55,80 +52,74 @@ func (m *Manager) ListRunsAcrossProjects(ctx context.Context, filter run.RunFilt
 	return runs, nil
 }
 
-// RecoverInterruptedRuns re-attaches DB-"running" runs the in-memory queue
-// lost track of (server restart, or a periodic reconcile pass — see
-// piper.go's runCleanup): rebuilds the DAG, replays step state, resolves
-// credential env, and re-adds the run to the queue.
+// RecoverInterruptedRuns continues the DB-"running" runs the in-memory queue
+// does not have: after a server restart, and in the periodic reconcile pass
+// (execplane's runCleanup), which leaves the runs the queue tracks alone.
 func (m *Manager) RecoverInterruptedRuns(ctx context.Context) {
 	runs, err := m.ListRunsAcrossProjects(ctx, run.RunFilter{Status: run.StatusRunning})
 	if err != nil {
 		slog.Warn("recover running runs failed", "err", err)
 		return
 	}
-	now := time.Now().UTC()
 	for _, r := range runs {
-		if m.deps.Queue.IsTracking(r.ID) {
-			// Still actively being processed by this queue instance — leave
-			// it alone. Without this guard, calling this function again
-			// after startup (see runCleanup's periodic reconciler pass)
-			// would re-add a live run and corrupt its in-memory state.
-			continue
+		if !m.deps.Queue.IsTracking(r.ID) {
+			m.continueRun(ctx, r)
 		}
-		fail := func(pl *pipeline.Pipeline, cause error) {
-			slog.Warn("recover run failed", "run_id", r.ID, "err", cause)
-			m.deps.Queue.FailRun(ctx, r.ProjectID, r.ID, pl, fmt.Errorf("the run could not continue after a server restart: %w", cause))
-		}
-		if r.PipelineYAML == "" {
-			fail(&pipeline.Pipeline{}, errors.New("the run has no pipeline YAML"))
-			continue
-		}
-		pl, err := pipeline.Parse([]byte(r.PipelineYAML))
-		if err != nil {
-			fail(&pipeline.Pipeline{}, fmt.Errorf("parse pipeline: %w", err))
-			continue
-		}
-		dag, err := pipeline.BuildDAG(pl)
-		if err != nil {
-			fail(pl, fmt.Errorf("build dag: %w", err))
-			continue
-		}
-		steps, _ := m.deps.StepRepo.List(ctx, r.ProjectID, r.ID)
-		var recovered []queue.RecoveredStep
-		for _, s := range steps {
-			switch s.Status {
-			case "done", "skipped":
-				recovered = append(recovered, queue.RecoveredStep{Name: s.StepName, Done: true})
-			case "running":
-				startedAt := now
-				if s.StartedAt != nil {
-					startedAt = *s.StartedAt
-				}
-				recovered = append(recovered, queue.RecoveredStep{Name: s.StepName, StartedAt: startedAt, Attempts: s.Attempts})
-			}
-		}
-		var params map[string]any
-		if r.ParamsJSON != "" {
-			_ = json.Unmarshal([]byte(r.ParamsJSON), &params)
-		}
-		envByStep, err := m.deps.Credentials.ResolvePipelineEnv(ctx, r.ProjectID, r.ID, pl)
-		if err != nil {
-			fail(pl, err)
-			continue
-		}
-		sourceSnapshot, _, err := m.runSource(ctx, r.ProjectID, r.TemplateVersionID, pl)
-		if err != nil {
-			fail(pl, err)
-			continue
-		}
-		m.deps.Queue.Recover(ctx, queue.RunInput{
-			ProjectID:      r.ProjectID,
-			Pipeline:       pl,
-			DAG:            dag,
-			RunID:          r.ID,
-			Vars:           proto.BuiltinVars{ScheduledAt: r.ScheduledAt},
-			Params:         params,
-			EnvByStep:      envByStep,
-			SourceSnapshot: sourceSnapshot,
-		}, recovered)
 	}
+}
+
+// continueRun hands a running run the queue does not have to the queue, with
+// its steps as their rows say: after a restart, and for a retry. A run that
+// cannot continue ends failed, with the cause on its unfinished steps.
+func (m *Manager) continueRun(ctx context.Context, r *run.Run) {
+	fail := func(pl *pipeline.Pipeline, cause error) {
+		slog.Warn("continue run failed", "run_id", r.ID, "err", cause)
+		m.deps.Queue.FailRun(ctx, r.ProjectID, r.ID, pl, fmt.Errorf("the run could not continue: %w", cause))
+	}
+	if r.PipelineYAML == "" {
+		fail(&pipeline.Pipeline{}, errors.New("the run has no pipeline YAML"))
+		return
+	}
+	pl, err := pipeline.Parse([]byte(r.PipelineYAML))
+	if err != nil {
+		fail(&pipeline.Pipeline{}, fmt.Errorf("parse pipeline: %w", err))
+		return
+	}
+	dag, err := pipeline.BuildDAG(pl)
+	if err != nil {
+		fail(pl, fmt.Errorf("build dag: %w", err))
+		return
+	}
+	steps, err := m.deps.StepRepo.List(ctx, r.ProjectID, r.ID)
+	if err != nil {
+		// Without its rows every step would run again, the done ones too.
+		// The run stays running for the next reconcile pass.
+		slog.Warn("continue run: list steps failed", "run_id", r.ID, "err", err)
+		return
+	}
+	recovered := make([]queue.RecoveredStep, 0, len(steps))
+	for _, s := range steps {
+		recovered = append(recovered, queue.RecoveredStep{Name: s.StepName, Status: s.Status, StartedAt: s.StartedAt, Attempts: s.Attempts})
+	}
+	envByStep, err := m.deps.Credentials.ResolvePipelineEnv(ctx, r.ProjectID, r.ID, pl)
+	if err != nil {
+		fail(pl, err)
+		return
+	}
+	sourceSnapshot, _, err := m.runSource(ctx, r.ProjectID, r.TemplateVersionID, pl)
+	if err != nil {
+		fail(pl, err)
+		return
+	}
+	params, vars := runInputs(r)
+	m.deps.Queue.Recover(ctx, queue.RunInput{
+		ProjectID:      r.ProjectID,
+		Pipeline:       pl,
+		DAG:            dag,
+		RunID:          r.ID,
+		Vars:           vars,
+		Params:         params,
+		EnvByStep:      envByStep,
+		SourceSnapshot: sourceSnapshot,
+	}, recovered)
 }

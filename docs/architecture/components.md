@@ -133,17 +133,20 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
 - **Leaves**: [pipelines](../playbooks/backend/pipelines.md).
 
 #### pipelines-lifecycle
-- **Does**: creates runs (API, template, schedule, template sweep, rerun/retry),
-  recovers interrupted runs, triggers `on_success.deploy`, deletes runs.
-- **Owns**: `runs` rows (create, delete) including `template_version_id`
-  and `pipeline_version` (the version's number, fixed at start),
-  initial `steps` rows (`pending`); local run workspaces
+- **Does**: creates runs (API, template, schedule, template sweep, rerun),
+  continues interrupted runs and, on a retry, failed ones
+  ([Retry and Rerun](../playbooks/backend/pipelines.md#retry-and-rerun)), triggers `on_success.deploy`, deletes runs.
+- **Owns**: `runs` rows (create, delete) including `template_version_id`,
+  `pipeline_version` (the version's number) and `data_interval_end`, all fixed
+  at start; initial `steps` rows (`pending`); the way back on a retry, `runs.status`
+  `failed` → `running` and its unfinished steps → `pending`
+  (`ReopenFailed`, one transaction); local run workspaces
   under `OutputDir/work/projects/<p>/runs/<run>/` (`objectkey`), deleted
   with the run. Derives each task's `source_snapshot` from the
   run's template version (start, rerun, retry, recovery).
 - **Interfaces**: `runlifecycle.Manager.StartRun*`, `StartSweep` (template
   version only), `DeleteRun(s)WithArtifacts`; every HTTP operation that starts
-  one run answers `201 RunCreated {run_id}`;
+  one run answers `201 RunCreated {run_id}`, a retry `200 RunStatus`;
   calls `Queue.Add` / `Recover` with a `queue.RunInput`. `StartRun` first
   applies the runtime's pipeline gate (`Deps.ValidatePipeline`, the
   composed backend's `pipeline.RuntimeValidator`; a rejection is invalid
@@ -161,11 +164,12 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
   status and emits what hangs on it, once and only when the write applied:
   the `run.completed`/`run.canceled` event, `OnRunOutcome` (pipeline
   notifications, MLflow finish, `OnRunEnd`) and, after a success,
-  `OnRunSuccess` (`on_success.deploy`). A run the queue never got ends
-  through `Queue.FailRun` (failed start, failed recovery), which also puts
-  the cause on its unfinished steps. `scripts/check-run-end.sh` (`make lint`)
+  `OnRunSuccess` (`on_success.deploy`). A retried run ends again, with all of
+  that again. A run the queue never got ends through `Queue.FailRun` (it could
+  not start or continue), which also puts the cause on its unfinished steps. `scripts/check-run-end.sh` (`make lint`)
   fails on a second writer.
-- **Interfaces**: `Queue.Complete`/`CompleteApplied` (the only result path);
+- **Interfaces**: `Queue.Add`/`Recover` (a run the queue already tracks is
+  left as it is); `Queue.Complete`/`CompleteApplied` (the only result path);
   calls `queue.ExecutionBackend.Dispatch` (implemented by `internal/pipelinedispatch`).
 - **Must not**: know runtime placement details (backends own them).
 - **Code**: `internal/queue`, `internal/pipelinedispatch`, `internal/directruntime`,

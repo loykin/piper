@@ -22,6 +22,7 @@ CREATE TABLE runs (
     started_at          DATETIME NOT NULL,
     ended_at            DATETIME,
     scheduled_at        DATETIME,
+    data_interval_end   DATETIME,
     pipeline_yaml       TEXT NOT NULL DEFAULT '',
     params_json         TEXT NOT NULL DEFAULT '{}',
     experiment          TEXT NOT NULL DEFAULT '',

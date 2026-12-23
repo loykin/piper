@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -95,6 +96,11 @@ func (r *Runner) Run(ctx context.Context, task *proto.Task) proto.TaskResult {
 	if err := checkTaskNames(task, step.Name); err != nil {
 		return r.failedResult(task, err, startedAt)
 	}
+	// An attempt starts from an empty workspace. Cleared here, not only when an
+	// attempt ends: a killed one never gets that far.
+	if err := r.cleanLocalWorkdir(task, step.Name); err != nil {
+		return r.failedResult(task, fmt.Errorf("clear step workspace: %w", err), startedAt)
+	}
 	stepOutputDir := r.workspace(task, step.Name)
 	if err := os.MkdirAll(stepOutputDir, 0755); err != nil {
 		return r.failedResult(task, err, startedAt)
@@ -103,7 +109,7 @@ func (r *Runner) Run(ctx context.Context, task *proto.Task) proto.TaskResult {
 	// When using a remote store, local dirs are transient staging areas only.
 	// Registered before the logFile defer so it executes after logFile.Close() (LIFO).
 	if r.cleanWorkdir {
-		defer r.cleanLocalWorkdir(task, step.Name)
+		defer func() { _ = r.cleanLocalWorkdir(task, step.Name) }()
 	}
 
 	// Download input artifacts from the store
@@ -352,11 +358,10 @@ func (r *Runner) inputDir(task *proto.Task, stepName string) string {
 	return objectkey.StepWorkspace(r.cfg.InputDir, task.ProjectID, task.RunID, stepName)
 }
 
-// cleanLocalWorkdir removes the step's local output and input staging dirs.
-// Called only when using a remote store; local dirs are transient staging areas.
-func (r *Runner) cleanLocalWorkdir(task *proto.Task, stepName string) {
-	_ = os.RemoveAll(r.workspace(task, stepName))
-	_ = os.RemoveAll(r.inputDir(task, stepName))
+// cleanLocalWorkdir removes the step's local output and input staging dirs
+// (one directory on baremetal).
+func (r *Runner) cleanLocalWorkdir(task *proto.Task, stepName string) error {
+	return errors.Join(os.RemoveAll(r.workspace(task, stepName)), os.RemoveAll(r.inputDir(task, stepName)))
 }
 
 // downloadInputs downloads step input artifacts from the store to the local filesystem.

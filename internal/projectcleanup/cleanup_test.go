@@ -296,6 +296,7 @@ func (r *fakeRunRepo) Count(context.Context, string, run.RunFilter) (int, error)
 func (r *fakeRunRepo) ListExperiments(context.Context, string, run.ExperimentFilter) ([]run.ExperimentSummary, int, error) {
 	return nil, 0, nil
 }
+func (r *fakeRunRepo) ReopenFailed(context.Context, string, string) (bool, error) { return false, nil }
 func (r *fakeRunRepo) FinalizeStatusCAS(_ context.Context, _, id, to string, _ *time.Time) (bool, error) {
 	rn, ok := r.runs[id]
 	if !ok {

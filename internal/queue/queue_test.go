@@ -2,6 +2,7 @@ package queue
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -57,6 +58,9 @@ func (r *memoryRunRepo) Get(_ context.Context, projectID, id string) (*run.Run, 
 }
 func (r *memoryRunRepo) List(context.Context, string, run.RunFilter) ([]*run.Run, error) {
 	return nil, nil
+}
+func (r *memoryRunRepo) ReopenFailed(context.Context, string, string) (bool, error) {
+	return false, nil
 }
 func (r *memoryRunRepo) FinalizeStatusCAS(_ context.Context, _, id, to string, _ *time.Time) (bool, error) {
 	r.mu.Lock()
@@ -812,7 +816,7 @@ func TestRecoverMarksInFlightStepRecoveringNotPending(t *testing.T) {
 	pl, dag := recoverySinglePipeline("recover-inflight")
 	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
 	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover"},
-		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}})
+		[]RecoveredStep{{Name: "first", Status: run.StepRunning, StartedAt: ptrTime(time.Now().Add(-time.Minute)), Attempts: 1}})
 
 	entry := q.runs["run-recover"].tasks["first"]
 	if entry.status != taskRecovering {
@@ -830,7 +834,7 @@ func TestRecoverLeaseRenewalPromotesRecoveringToRunning(t *testing.T) {
 	q := NewQueue(context.Background(), runRepo, &memoryStepRepo{})
 	q.SetRecoveryGracePeriod(200 * time.Millisecond)
 	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover-lease"},
-		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}})
+		[]RecoveredStep{{Name: "first", Status: run.StepRunning, StartedAt: ptrTime(time.Now().Add(-time.Minute)), Attempts: 1}})
 
 	taskID := MakeTaskID("run-recover-lease", "first")
 	q.RenewLeases("worker-a", []string{taskID})
@@ -856,7 +860,7 @@ func TestRecoveryGraceExpiryFailsStepWithoutRetryPolicy(t *testing.T) {
 	q := NewQueue(context.Background(), runRepo, stepRepo)
 	q.SetRecoveryGracePeriod(100 * time.Millisecond)
 	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover-fail"},
-		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}})
+		[]RecoveredStep{{Name: "first", Status: run.StepRunning, StartedAt: ptrTime(time.Now().Add(-time.Minute)), Attempts: 1}})
 
 	if !waitUntil(2*time.Second, func() bool {
 		return runRepo.statusOf("run-recover-fail") == run.StatusFailed
@@ -885,7 +889,7 @@ func TestRecoveryGraceExpiryCommitsStatusAfterCallerContextCanceled(t *testing.T
 	q := NewQueue(context.Background(), runRepo, stepRepo)
 	q.SetRecoveryGracePeriod(100 * time.Millisecond)
 	q.Recover(recoverCtx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover-grace-canceled-caller"},
-		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}})
+		[]RecoveredStep{{Name: "first", Status: run.StepRunning, StartedAt: ptrTime(time.Now().Add(-time.Minute)), Attempts: 1}})
 
 	// Simulate the recovery-triggering context ending (e.g. server startup
 	// completing) well before the grace period expires.
@@ -911,7 +915,7 @@ func TestRecoveryGraceExpiryRetriesWhenRetryPolicyConfigured(t *testing.T) {
 	q.SetRetryPolicy(2, 0)
 	q.SetBackend(taskBackend)
 	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover-retry"},
-		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}})
+		[]RecoveredStep{{Name: "first", Status: run.StepRunning, StartedAt: ptrTime(time.Now().Add(-time.Minute)), Attempts: 1}})
 
 	if !waitUntil(2*time.Second, func() bool {
 		return len(taskBackend.snapshot()) == 1
@@ -940,7 +944,7 @@ func TestRecoveryGraceExpiryReleasesRouterCapacity(t *testing.T) {
 	q.SetRecoveryGracePeriod(100 * time.Millisecond)
 	q.SetBackend(taskBackend)
 	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover-grace-release"},
-		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}})
+		[]RecoveredStep{{Name: "first", Status: run.StepRunning, StartedAt: ptrTime(time.Now().Add(-time.Minute)), Attempts: 1}})
 
 	wantTaskID := MakeTaskID("run-recover-grace-release", "first")
 	if !waitUntil(2*time.Second, func() bool {
@@ -958,7 +962,7 @@ func TestLateResultAfterRecoveryGraceExpiryIsIgnored(t *testing.T) {
 	q := NewQueue(context.Background(), runRepo, stepRepo)
 	q.SetRecoveryGracePeriod(100 * time.Millisecond)
 	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover-late"},
-		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}})
+		[]RecoveredStep{{Name: "first", Status: run.StepRunning, StartedAt: ptrTime(time.Now().Add(-time.Minute)), Attempts: 1}})
 
 	if !waitUntil(2*time.Second, func() bool {
 		return runRepo.statusOf("run-recover-late") == run.StatusFailed
@@ -986,7 +990,7 @@ func TestCleanupBackstopFailsOrphanedRecoveringStep(t *testing.T) {
 	// this isolates the Cleanup TTL sweep as the thing that must catch it.
 	q.SetRecoveryGracePeriod(time.Hour)
 	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover-backstop"},
-		[]RecoveredStep{{Name: "first", StartedAt: time.Now().Add(-time.Minute), Attempts: 1}})
+		[]RecoveredStep{{Name: "first", Status: run.StepRunning, StartedAt: ptrTime(time.Now().Add(-time.Minute)), Attempts: 1}})
 
 	hub := event.NewHub()
 	events, unsubscribe := hub.Subscribe()
@@ -1013,6 +1017,147 @@ func TestCleanupBackstopFailsOrphanedRecoveringStep(t *testing.T) {
 	}
 	if !slices.Equal(completed, []any{"run.completed", run.StatusFailed}) {
 		t.Fatalf("run events = %v, want one run.completed failed", completed)
+	}
+}
+
+// recoveryPipeline has one step per entry of deps, each depending on the
+// steps it names.
+func recoveryPipeline(t *testing.T, name string, deps map[string][]string) (*pipeline.Pipeline, *pipeline.DAG) {
+	t.Helper()
+	pl := &pipeline.Pipeline{Metadata: manifest.ObjectMeta{Name: name}}
+	for step, dependsOn := range deps {
+		pl.Spec.Steps = append(pl.Spec.Steps, pipeline.Step{Name: step, Run: pipeline.Run{Command: []string{"true"}}, DependsOn: dependsOn})
+	}
+	dag, err := pipeline.BuildDAG(pl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pl, dag
+}
+
+func dispatchedSteps(b *recordingBackend) map[string]int {
+	attempts := map[string]int{}
+	for _, task := range b.snapshot() {
+		attempts[task.StepName] = task.Attempt
+	}
+	return attempts
+}
+
+// TestRecoverContinuesAttemptsOfPendingStep: a step waiting to start after a
+// retry runs as its next attempt, and has the whole automatic retry budget
+// again; a done step does not run.
+func TestRecoverContinuesAttemptsOfPendingStep(t *testing.T) {
+	ctx := context.Background()
+	pl, dag := recoveryPipeline(t, "retried", map[string][]string{"prep": nil, "train": {"prep"}})
+	runRepo, backend := &memoryRunRepo{}, &recordingBackend{}
+	q := NewQueue(ctx, runRepo, &memoryStepRepo{})
+	q.SetRetryPolicy(2, 0)
+	q.SetBackend(backend)
+	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-retried"}, []RecoveredStep{
+		{Name: "prep", Status: run.StepDone, Attempts: 1},
+		{Name: "train", Status: run.StepPending, Attempts: 2},
+	})
+	for i, attempt := range []int{3, 4} {
+		if !waitUntil(2*time.Second, func() bool { return len(backend.snapshot()) == i+1 }) {
+			t.Fatalf("attempt %d was not dispatched", attempt)
+		}
+		if task := backend.snapshot()[i]; task.StepName != "train" || task.Attempt != attempt {
+			t.Fatalf("dispatch %d = %s attempt %d, want train attempt %d", i, task.StepName, task.Attempt, attempt)
+		}
+		now := time.Now()
+		if err := q.Complete(ctx, proto.TaskResult{TaskID: MakeTaskID("run-retried", "train"), Status: proto.TaskStatusFailed, StartedAt: now, EndedAt: now, Attempt: attempt}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := runRepo.statusOf("run-retried"); got != run.StatusFailed {
+		t.Fatalf("run = %q after the budget of two attempts, want failed", got)
+	}
+	if n := len(backend.snapshot()); n != 2 {
+		t.Fatalf("%d dispatches, want 2", n)
+	}
+}
+
+// TestRecoverKeepsFailedStepFailed: the server stopped after a's failure was
+// written, and b's skip or none of the skips. Nothing downstream of a runs,
+// a does not run again, the independent sibling does, and the run fails.
+func TestRecoverKeepsFailedStepFailed(t *testing.T) {
+	for name, recovered := range map[string][]RecoveredStep{
+		"no skip written":  {{Name: "a", Status: run.StepFailed, Attempts: 1}, {Name: "b", Status: run.StepPending}, {Name: "c", Status: run.StepPending}},
+		"one skip written": {{Name: "a", Status: run.StepFailed, Attempts: 1}, {Name: "b", Status: run.StepSkipped}, {Name: "c", Status: run.StepPending}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			pl, dag := recoveryPipeline(t, "failed-step", map[string][]string{"a": nil, "b": {"a"}, "c": {"b"}, "sibling": nil})
+			runRepo, stepRepo, backend := &memoryRunRepo{}, &memoryStepRepo{}, &recordingBackend{}
+			q := NewQueue(ctx, runRepo, stepRepo)
+			q.SetBackend(backend)
+			q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "r"}, recovered)
+			if !waitUntil(2*time.Second, func() bool { return len(backend.snapshot()) == 1 }) {
+				t.Fatal("the sibling was not dispatched")
+			}
+			now := time.Now()
+			if err := q.Complete(ctx, proto.TaskResult{TaskID: MakeTaskID("r", "sibling"), Status: proto.TaskStatusDone, StartedAt: now, EndedAt: now, Attempt: 1}); err != nil {
+				t.Fatal(err)
+			}
+			if got := runRepo.statusOf("r"); got != run.StatusFailed {
+				t.Fatalf("run = %q, want failed", got)
+			}
+			if got := dispatchedSteps(backend); len(got) != 1 || got["sibling"] != 1 {
+				t.Fatalf("dispatched %v, want only the sibling", got)
+			}
+			if c := stepRepo.stepOf("r", "c"); c == nil || c.Status != run.StepSkipped {
+				t.Fatalf("step c = %+v, want skipped", c)
+			}
+		})
+	}
+}
+
+// TestRecoverKeepsCanceledStepCanceled: the server stopped between the step
+// writes of a cancel and the run's own end.
+func TestRecoverKeepsCanceledStepCanceled(t *testing.T) {
+	ctx := context.Background()
+	pl, dag := recoverySinglePipeline("canceled-step")
+	runRepo, backend := &memoryRunRepo{}, &recordingBackend{}
+	q := NewQueue(ctx, runRepo, &memoryStepRepo{})
+	q.SetBackend(backend)
+	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "r"}, []RecoveredStep{{Name: "first", Status: run.StepCanceled, Attempts: 1}})
+	if got := runRepo.statusOf("r"); got != run.StatusCanceled || q.IsTracking("r") {
+		t.Fatalf("run = %q, tracked %v; want canceled and gone", got, q.IsTracking("r"))
+	}
+	if n := len(backend.snapshot()); n != 0 {
+		t.Fatalf("%d dispatches, want none", n)
+	}
+}
+
+// TestTrackedRunIsNotAddedAgain: a retry and the periodic reconciler can both
+// find a run untracked. The second Recover, and a second caller that could
+// not continue the run, change nothing.
+func TestTrackedRunIsNotAddedAgain(t *testing.T) {
+	ctx := context.Background()
+	pl, dag := recoverySinglePipeline("twice")
+	runRepo, backend := &memoryRunRepo{}, &recordingBackend{}
+	q := NewQueue(ctx, runRepo, &memoryStepRepo{})
+	q.SetBackend(backend)
+	in := RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "r"}
+	pending := []RecoveredStep{{Name: "first", Status: run.StepPending, Attempts: 1}}
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			q.Recover(ctx, in, pending)
+		}()
+	}
+	wg.Wait()
+	q.FailRun(ctx, "project-a", "r", pl, errors.New("credential store unavailable"))
+	if err := q.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := backend.snapshot(); len(got) != 1 || got[0].Attempt != 2 {
+		t.Fatalf("dispatched %+v, want attempt 2 once", got)
+	}
+	if got := runRepo.statusOf("r"); got != "" || !q.IsTracking("r") {
+		t.Fatalf("run = %q, tracked %v; want it still running", got, q.IsTracking("r"))
 	}
 }
 

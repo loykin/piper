@@ -100,8 +100,9 @@ task's `project_id` names the project, and the agent needs the task's
   carries `source_snapshot`, the snapshot key derived from the version
   (`objectkey.Snapshot(p, id)`) at start,
   rerun, retry and recovery. The YAML on the run is the version's text
-  verbatim. If the version was deleted, rerun and retry answer 400
-  `template version <id> no longer exists`, and recovery fails the run.
+  verbatim. If the version was deleted, rerun answers 400
+  `template version <id> no longer exists`; recovery and retry end the run
+  failed with that cause on its steps.
 - Template-based execution — Run, Deploy and Sweep — goes through
   `internal/template`'s endpoints, which pass the version id to the run
   lifecycle (`runlifecycle.RunRequest` / `SweepRequest`
@@ -110,10 +111,31 @@ task's `project_id` names the project, and the agent needs the task's
   starts only from a template version (`POST /pipeline-templates/{id}/sweep`;
   the sweep types live in `internal/template`); there is no raw-YAML sweep.
 - Every operation that starts one run — `POST /runs`, `/runs/{id}/rerun`,
-  `/runs/{id}/steps/{step}/retry`, `/pipeline-templates/{id}/run` — answers
-  `201` with `RunCreated {run_id}` (`run.RunCreatedResponse`). A new start
-  path answers the same; `TestRunStartOperationsAnswerRunCreated`
-  (`internal/execplane`) checks the spec.
+  `/pipeline-templates/{id}/run` — answers `201` with `RunCreated {run_id}`
+  (`run.RunCreatedResponse`). A new start path answers the same;
+  `TestRunStartOperationsAnswerRunCreated` (`internal/execplane`) checks the
+  spec.
+
+## Retry and Rerun
+
+- **Retry** (`POST /runs/{id}/retry`) continues a failed run from where it
+  failed; **Rerun** starts the same thing again from the beginning, as a new
+  run. Neither takes a subset of the steps.
+- Retry creates no run and copies nothing. `run.Repository.ReopenFailed` puts
+  the run back to `running` and every step that is not `done` back to
+  `pending` with its `attempts`, only when the run is `failed` (else 409 with
+  its status). `continueRun` (`internal/runlifecycle/recovery.go`) then hands
+  it to the queue: the same function that continues a run after a restart.
+  Change that function, never add a second path.
+- A step's attempt number never starts again: the runtime key contains it,
+  and a reused key returns the earlier attempt's stored result. The automatic
+  retries (`maxAttempts`) are counted from the retry.
+- What a run hands its steps is on its record. `runInputs` turns the record
+  into parameters and `proto.BuiltinVars` for retry, recovery and rerun; a
+  new input needs a column on `runs` and a line there, or it is lost on all
+  three (`TestRunInputsSurvive`). A rerun has its own `RunStartedAt`, keeps
+  the experiment and has no `schedule_id`: it would use up the schedule's
+  `max_runs`.
 
 ## Schedules
 

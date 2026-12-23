@@ -125,7 +125,7 @@ is carried by a shared component, so following it is the default:
 | Concern | Rule | Carried by |
 |---|---|---|
 | Create button | `toolbarRight`, "+ New {Noun}" (e.g. "New Rule"). A resource that is started rather than just created uses its verb: "Deploy Service", "Launch Notebook". | `shared/components/CreateButton` |
-| Which actions confirm | Irreversible or interrupting actions confirm: Delete, Remove, Stop, Cancel, Purge, Revoke. Reversible ones run immediately: Enable/Disable, Start, Restart, Rerun, Approve/Deny. | `ConfirmVerb` (`lib/copy.ts`), used by `ConfirmDialog` |
+| Which actions confirm | Irreversible or interrupting actions confirm: Delete, Remove, Stop, Cancel, Purge, Revoke. Reversible ones run immediately: Enable/Disable, Start, Restart, Retry, Rerun, Approve/Deny. | `ConfirmVerb` (`lib/copy.ts`), used by `ConfirmDialog` |
 | Confirm copy | Title "{Verb} this {noun}?", button "{Verb} {noun}" → "{Verbing}…" while pending, Cancel button ("Back" for the verb Cancel). The description names the specific target. | `ConfirmDialog` (`verb`, `noun`, `description`) |
 | Failed confirmed action | The dialog stays open and shows the error (`error` prop). Never close it before the mutation settles. | `useDeleteTarget` / `useConfirmAction` `.confirm()` |
 | Failed unconfirmed action | Shown in the page `notice` or at the top of the panel — never swallowed, never `alert()`. Empty `catch {}` and browser dialogs (`alert`, `confirm`, `prompt`, bare or via `window.`/`globalThis.`/`self.`) are lint errors. | `shared/components/MutationErrors` |

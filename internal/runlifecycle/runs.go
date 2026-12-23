@@ -157,6 +157,7 @@ func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipe
 		Status:          run.StatusRunning,
 		StartedAt:       now,
 		ScheduledAt:     opts.Vars.ScheduledAt,
+		DataIntervalEnd: opts.Vars.DataIntervalEnd,
 		PipelineYAML:    opts.YAML,
 		ParamsJSON:      encodeParams(opts.Params),
 
@@ -301,15 +302,30 @@ func (m *Manager) CancelRun(ctx context.Context, projectID, runID string) error 
 	return m.deps.Queue.Cancel(ctx, projectID, runID)
 }
 
-// RerunRun re-executes a run, optionally limiting to failed steps only. The
+// runInputs returns what a run hands its steps, read back from its record.
+func runInputs(r *run.Run) (map[string]any, proto.BuiltinVars) {
+	var params map[string]any
+	if r.ParamsJSON != "" {
+		_ = json.Unmarshal([]byte(r.ParamsJSON), &params)
+	}
+	return params, proto.BuiltinVars{
+		ScheduledAt:     r.ScheduledAt,
+		RunStartedAt:    &r.StartedAt,
+		DataIntervalEnd: r.DataIntervalEnd,
+	}
+}
+
+// RerunRun starts a new run with the inputs of runID, from the beginning. The
 // new run is operationID's only one (startOnce).
-func (m *Manager) RerunRun(ctx context.Context, projectID, runID string, failedOnly bool, operationID string) (string, error) {
+func (m *Manager) RerunRun(ctx context.Context, projectID, runID, operationID string) (string, error) {
 	return m.startOnce(ctx, projectID, operationID, "", func(newRunID string) error {
-		return m.rerun(ctx, projectID, runID, failedOnly, newRunID)
+		return m.rerun(ctx, projectID, runID, newRunID)
 	})
 }
 
-func (m *Manager) rerun(ctx context.Context, projectID, runID string, failedOnly bool, newRunID string) error {
+// rerun does not keep the schedule: a person started the new run, and it
+// would use up the schedule's max_runs.
+func (m *Manager) rerun(ctx context.Context, projectID, runID, newRunID string) error {
 	prev, err := m.deps.RunRepo.Get(ctx, projectID, runID)
 	if err != nil {
 		return err
@@ -320,105 +336,48 @@ func (m *Manager) rerun(ctx context.Context, projectID, runID string, failedOnly
 	if prev.PipelineYAML == "" {
 		return pipeline.InvalidRunInput(fmt.Errorf("run %q has no stored pipeline yaml", runID))
 	}
-	var params map[string]any
-	if prev.ParamsJSON != "" {
-		_ = json.Unmarshal([]byte(prev.ParamsJSON), &params)
-	}
 	pl, err := pipeline.Parse([]byte(prev.PipelineYAML))
 	if err != nil {
 		return pipeline.InvalidRunInput(fmt.Errorf("parse previous run yaml: %w", err))
-	}
-	if failedOnly {
-		steps, err := m.deps.StepRepo.List(ctx, projectID, runID)
-		if err != nil {
-			return err
-		}
-		failed := map[string]bool{}
-		for _, s := range steps {
-			if s.Status == "failed" {
-				failed[s.StepName] = true
-			}
-		}
-		if len(failed) == 0 {
-			return pipeline.InvalidRunInput(fmt.Errorf("run %q has no failed steps", runID))
-		}
-		var filtered []pipeline.Step
-		for _, s := range pl.Spec.Steps {
-			if failed[s.Name] {
-				s.DependsOn = nil
-				filtered = append(filtered, s)
-			}
-		}
-		pl.Spec.Steps = filtered
 	}
 	dag, err := pipeline.BuildDAG(pl)
 	if err != nil {
 		return pipeline.InvalidRunInput(fmt.Errorf("build dag: %w", err))
 	}
+	params, vars := runInputs(prev)
+	vars.RunStartedAt = nil // the new run's own
 	_, err = m.StartRun(ctx, pl, dag, StartRunOptions{
 		RunID:             newRunID,
 		ProjectID:         prev.ProjectID,
+		Experiment:        prev.Experiment,
 		Params:            params,
+		Vars:              vars,
 		YAML:              prev.PipelineYAML,
 		TemplateVersionID: prev.TemplateVersionID,
 	})
 	return err
 }
 
-// RetryStep retries a single failed step of a run, as a new run that is
-// operationID's only one (startOnce).
-func (m *Manager) RetryStep(ctx context.Context, projectID, runID, stepName, operationID string) (string, error) {
-	return m.startOnce(ctx, projectID, operationID, "", func(newRunID string) error {
-		return m.retryStep(ctx, projectID, runID, stepName, newRunID)
-	})
-}
-
-func (m *Manager) retryStep(ctx context.Context, projectID, runID, stepName, newRunID string) error {
-	prev, err := m.deps.RunRepo.Get(ctx, projectID, runID)
+// RetryRun continues a failed run from where it failed: its done steps stay,
+// the others run again as their next attempt. If the process ends after the
+// run is reopened, recovery continues it like any interrupted run.
+func (m *Manager) RetryRun(ctx context.Context, projectID, runID string) error {
+	reopened, err := m.deps.RunRepo.ReopenFailed(ctx, projectID, runID)
 	if err != nil {
 		return err
 	}
-	if prev == nil {
+	r, err := m.deps.RunRepo.Get(ctx, projectID, runID)
+	if err != nil {
+		return err
+	}
+	if r == nil {
 		return run.ErrNotFound
 	}
-	steps, err := m.deps.StepRepo.List(ctx, projectID, runID)
-	if err != nil {
-		return err
+	if !reopened {
+		return fmt.Errorf("the run is %s: %w", r.Status, run.ErrNotFailed)
 	}
-	foundFailed := false
-	for _, s := range steps {
-		if s.StepName == stepName && s.Status == "failed" {
-			foundFailed = true
-			break
-		}
-	}
-	if !foundFailed {
-		return pipeline.InvalidRunInput(fmt.Errorf("step %q is not failed in run %q", stepName, runID))
-	}
-	if prev.PipelineYAML == "" {
-		return pipeline.InvalidRunInput(fmt.Errorf("run %q has no stored pipeline yaml", runID))
-	}
-	var params map[string]any
-	if prev.ParamsJSON != "" {
-		_ = json.Unmarshal([]byte(prev.ParamsJSON), &params)
-	}
-	pl, err := pipeline.Parse([]byte(prev.PipelineYAML))
-	if err != nil {
-		return pipeline.InvalidRunInput(fmt.Errorf("parse previous run yaml: %w", err))
-	}
-	for _, s := range pl.Spec.Steps {
-		if s.Name == stepName {
-			s.DependsOn = nil
-			pl.Spec.Steps = []pipeline.Step{s}
-			dag, err := pipeline.BuildDAG(pl)
-			if err != nil {
-				return pipeline.InvalidRunInput(fmt.Errorf("build dag: %w", err))
-			}
-			_, err = m.StartRun(ctx, pl, dag, StartRunOptions{RunID: newRunID, ProjectID: prev.ProjectID, Params: params, YAML: prev.PipelineYAML, TemplateVersionID: prev.TemplateVersionID})
-			return err
-		}
-	}
-	return pipeline.InvalidRunInput(fmt.Errorf("step %q not found in pipeline yaml", stepName))
+	m.continueRun(ctx, r)
+	return nil
 }
 
 // DeleteRunWithArtifacts deletes the run record and then its artifacts and

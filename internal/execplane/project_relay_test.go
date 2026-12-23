@@ -648,7 +648,6 @@ func TestReclaimedStartsEveryRunOnce(t *testing.T) {
 	}{
 		{"/runs", recordedRunBody, 1},
 		{"/runs/source/rerun", "", 1},
-		{"/runs/source/steps/hello/retry", "", 1},
 		{"/pipeline-templates/" + templateID + "/run", "{}", 1},
 		{"/pipeline-templates/" + templateID + "/sweep", `{"experiment":"e","runs":[{"params":{"lr":1}},{"params":{"lr":2}}]}`, 2},
 		{"/schedules/" + scheduleID + "/backfill", `{"from":"2026-05-29T10:00:00Z","to":"2026-05-29T12:00:00Z"}`, 3},
@@ -670,7 +669,7 @@ func TestReclaimedStartsEveryRunOnce(t *testing.T) {
 	}
 }
 
-// TestRunStartErrorsAnswerWhatTheyAre: on backfill, rerun and retry-step what
+// TestRunStartErrorsAnswerWhatTheyAre: on backfill, rerun and retry what
 // the caller did wrong is a 4xx with its text and starts nothing, a backfill
 // over the limit included; a store that fails is a 500 without the cause.
 func TestRunStartErrorsAnswerWhatTheyAre(t *testing.T) {
@@ -708,8 +707,8 @@ func TestRunStartErrorsAnswerWhatTheyAre(t *testing.T) {
 	expect("/schedules/once/backfill", oneTick, http.StatusBadRequest, "backfill requires a cron schedule")
 	expect("/schedules/none/backfill", oneTick, http.StatusNotFound, "schedule not found")
 	expect("/runs/none/rerun", "", http.StatusNotFound, "run not found")
-	expect("/runs/source/rerun", `{"failed_only":true}`, http.StatusBadRequest, "has no failed steps")
-	expect("/runs/source/steps/hello/retry", "", http.StatusBadRequest, "is not failed in run")
+	expect("/runs/none/retry", "", http.StatusNotFound, "run not found")
+	expect("/runs/source/retry", "", http.StatusConflict, "the run is success: only a failed run can be retried")
 	if ids := projectRunIDs(t, member); len(ids) != 1 {
 		t.Errorf("refused requests left runs %v, want only the source", ids)
 	}
@@ -728,10 +727,15 @@ func TestRunStartErrorsAnswerWhatTheyAre(t *testing.T) {
 	broken("runs", func() {
 		expect("/schedules/cron/backfill", oneTick, http.StatusInternalServerError, "(ref ")
 	})
+	if _, err := member.repos.DB().Exec("UPDATE runs SET status='failed'"); err != nil {
+		t.Fatal(err)
+	}
 	broken("steps", func() {
-		expect("/runs/source/rerun", `{"failed_only":true}`, http.StatusInternalServerError, "(ref ")
-		expect("/runs/source/steps/hello/retry", "", http.StatusInternalServerError, "(ref ")
+		expect("/runs/source/retry", "", http.StatusInternalServerError, "(ref ")
 	})
+	if r, err := member.repos.Run.Get(ctx, "project-1", "source"); err != nil || r.Status != run.StatusFailed {
+		t.Errorf("run after a retry that could not reopen its steps = %+v, %v; want it still failed", r, err)
+	}
 }
 
 // TestRunSubmitAfterRetentionStartsANewRun: once its record has aged out a

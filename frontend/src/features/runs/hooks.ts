@@ -151,6 +151,16 @@ export function useRerunRun() {
   })
 }
 
+/** Continues a failed run; its status, steps and artifacts are read again. */
+export function useRetryRun() {
+  const projectId = useProjectId()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api.retryRun(projectId, id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: runKeys.all(projectId) }),
+  })
+}
+
 export function useCreateSweep() {
   const projectId = useProjectId()
   const qc = useQueryClient()
@@ -163,19 +173,9 @@ export function useCreateSweep() {
   })
 }
 
-export function useRetryStep() {
-  const projectId = useProjectId()
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: ({ runId, stepId }: { runId: string; stepId: string }) =>
-      api.retryStep(projectId, runId, stepId),
-    onSuccess: (_data, { runId }) =>
-      qc.invalidateQueries({ queryKey: runKeys.one(projectId, runId) }),
-  })
-}
-
-// Streaming log hook using SSE
-export function useRunLogs(runId: string, stepId: string | null) {
+// Streaming log hook using SSE. The stream ends with the run, so a new attempt
+// of the step (`attempts`) opens a new one.
+export function useRunLogs(runId: string, stepId: string | null, attempts: number | undefined) {
   const projectId = useProjectId()
   const [lines, setLines] = useState<LogLine[]>([])
   const [done, setDone] = useState(false)
@@ -219,7 +219,7 @@ export function useRunLogs(runId: string, stepId: string | null) {
     }
     connect()
     return () => { closed = true; es?.close(); if (retry) clearTimeout(retry) }
-  }, [projectId, runId, stepId])
+  }, [projectId, runId, stepId, attempts])
 
   return { lines, done, error }
 }

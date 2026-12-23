@@ -14,7 +14,6 @@ import (
 func runStartOperation(path string) bool {
 	return path == "/api/projects/{project_id}/runs" ||
 		strings.HasSuffix(path, "/rerun") ||
-		strings.HasSuffix(path, "/retry") ||
 		strings.HasSuffix(path, "/pipeline-templates/{id}/run")
 }
 
@@ -68,7 +67,6 @@ func TestRunStartOperationsAnswerRunCreated(t *testing.T) {
 		"/api/projects/{project_id}/pipeline-templates/{id}/run",
 		"/api/projects/{project_id}/runs",
 		"/api/projects/{project_id}/runs/{id}/rerun",
-		"/api/projects/{project_id}/runs/{id}/steps/{step}/retry",
 	}
 	if strings.Join(starts, "\n") != strings.Join(want, "\n") {
 		t.Errorf("run-start operations = %v, want %v", starts, want)

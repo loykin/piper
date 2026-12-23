@@ -1,11 +1,11 @@
-import { RotateCcw, XCircle } from 'lucide-react'
+import { RefreshCw, RotateCcw, XCircle } from 'lucide-react'
 import { PanelTemplate } from '@loykin/designkit'
 import { useSidePanel } from '@loykin/side-panel'
 import { Link } from '@/lib/router'
 import { useProjectId } from '@/features/projects/context'
 import { IconButton } from '@/components/ui/icon-button'
 import { isRunLive } from '@/features/runs/status'
-import { useRun, useRunSteps, useCancelRun, useRerunRun } from '@/features/runs/hooks'
+import { useRun, useRunSteps, useCancelRun, useRerunRun, useRetryRun } from '@/features/runs/hooks'
 import StatusBadge from '@/shared/components/StatusBadge'
 import { RunActionConfirmDialog, type RunConfirmVerb } from '@/features/runs/components/RunActionConfirmDialog'
 import { RunPipelineName } from './RunPipelineName'
@@ -14,6 +14,8 @@ import { useConfirmAction } from '@/shared/hooks/useConfirmAction'
 import { toneAction } from '@/shared/status'
 import { fmtDate } from '@/lib/format'
 import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPlaceholder'
+import { MutationErrors } from '@/shared/components/MutationErrors'
+import { hasMutationError } from '@/shared/mutationErrors'
 import { useCan } from '@/features/projects/access'
 
 export function RunDetailPanel({ id }: { id: string }) {
@@ -26,7 +28,8 @@ export function RunDetailPanel({ id }: { id: string }) {
   const { data: steps = [] } = useRunSteps(id, isRunLive(run?.status))
 
   const { mutateAsync: cancelRun, isPending: cancelling } = useCancelRun()
-  const { mutateAsync: rerunRun } = useRerunRun()
+  const rerun = useRerunRun()
+  const retry = useRetryRun()
   const confirmation = useConfirmAction<RunConfirmVerb>()
 
 
@@ -35,10 +38,12 @@ export function RunDetailPanel({ id }: { id: string }) {
   const failedSteps = steps.filter(s => s.status === 'failed' && s.error)
   const completedSteps = steps.filter(s => s.status === 'done').length
 
-  function rerun() {
-    void rerunRun(run!.id).then((data) => {
-      void close()
-      open(<RunDetailPanel id={data.run_id} />, { size: 480 })
+  function rerunRun() {
+    rerun.mutate(run!.id, {
+      onSuccess: (data) => {
+        void close()
+        open(<RunDetailPanel id={data.run_id} />, { size: 480 })
+      },
     })
   }
 
@@ -56,16 +61,28 @@ export function RunDetailPanel({ id }: { id: string }) {
               onClick={() => confirmation.requestAction('cancel')}
               className={toneAction.attention} />
           )}
+          {can('POST /runs/{id}/retry') && (
+            <IconButton icon={<RefreshCw />} label="Retry"
+              disabled={run.status !== 'failed' || retry.isPending}
+              onClick={() => retry.mutate(run.id)}
+              className={toneAction.warning} />
+          )}
           {can('POST /runs/{id}/rerun') && (
             <IconButton icon={<RotateCcw />} label="Rerun"
               disabled={isRunLive(run.status)}
-              onClick={rerun}
+              onClick={rerunRun}
               className={toneAction.accent} />
           )}
           <PanelCloseButton />
         </div>
       }
     >
+      {hasMutationError([rerun, retry]) && (
+        <PanelTemplate.Section>
+          <MutationErrors of={[rerun, retry]} />
+        </PanelTemplate.Section>
+      )}
+
       <PanelTemplate.Section title="Details">
         <dl className="space-y-2">
           <PanelTemplate.Row label="ID"><CopyableId id={run.id} /></PanelTemplate.Row>

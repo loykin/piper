@@ -177,7 +177,9 @@ it means:
 
 - **Workspace** (`OutputDir/work/projects/<p>/runs/<run>/<step>/`): the
   ephemeral directory a step's own process/container writes to while
-  running. Tied to the run's lifecycle — cleaned up by `runTTL`
+  running. Every attempt starts with it empty: `Runner.Run`
+  (`internal/pipeline/worker/agent/runner.go`) clears it and the input
+  staging first. Tied to the run's lifecycle — cleaned up by `runTTL`
   (`runlifecycle.Manager.DeleteRunWithArtifacts` /
   `DeleteRunsWithArtifacts`, which call `deleteRunWorkspace` through
   `Deps.DeleteWorkspace`).

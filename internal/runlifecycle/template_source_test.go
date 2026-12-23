@@ -133,8 +133,8 @@ func TestRawRunWithLocalSourceIsRejected(t *testing.T) {
 	}
 }
 
-// Runs keep their YAML, but Rerun and Retry re-derive the snapshot from the
-// version: once it is deleted they fail with a named error.
+// Runs keep their YAML, but Rerun re-derives the snapshot from the version:
+// once it is deleted it fails with a named error.
 func TestRerunAfterVersionDeleteFailsWithNamedError(t *testing.T) {
 	f := newTemplateSourceFixture(t)
 	runID, err := f.m.StartRunFromAPI(f.ctx, RunRequest{TemplateVersionID: f.version.ID})
@@ -145,7 +145,7 @@ func TestRerunAfterVersionDeleteFailsWithNamedError(t *testing.T) {
 	if err := f.repos.PipelineTemplate.Delete(f.ctx, "project-a", f.version.ID); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
-	_, err = f.m.RerunRun(f.ctx, "project-a", runID, false, "")
+	_, err = f.m.RerunRun(f.ctx, "project-a", runID, "")
 	want := "template version " + f.version.ID + " no longer exists"
 	if !errors.Is(err, pipeline.ErrInvalidRunInput) || err.Error() != want {
 		t.Fatalf("RerunRun err = %v, want %q", err, want)

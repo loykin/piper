@@ -34,6 +34,9 @@ type Run struct {
 	StartedAt       time.Time  `db:"started_at"`
 	EndedAt         *time.Time `db:"ended_at"`
 	ScheduledAt     *time.Time `db:"scheduled_at"`
+	// DataIntervalEnd is proto.BuiltinVars.DataIntervalEnd, fixed at start:
+	// the schedule it came from may change.
+	DataIntervalEnd *time.Time `db:"data_interval_end"`
 	PipelineYAML    string     `db:"pipeline_yaml"`
 	ParamsJSON      string     `db:"params_json"`
 	CreatedBy       string     `db:"created_by"`

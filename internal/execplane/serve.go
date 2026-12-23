@@ -73,14 +73,14 @@ func (p *App) CancelRun(ctx context.Context, projectID, runID string) error {
 	return p.runs.CancelRun(ctx, projectID, runID)
 }
 
-// RerunRun re-executes a run, optionally limiting to failed steps only.
-func (p *App) RerunRun(ctx context.Context, projectID, runID string, failedOnly bool) (string, error) {
-	return p.runs.RerunRun(ctx, projectID, runID, failedOnly, "")
+// RerunRun starts a new run with the inputs of an earlier one.
+func (p *App) RerunRun(ctx context.Context, projectID, runID string) (string, error) {
+	return p.runs.RerunRun(ctx, projectID, runID, "")
 }
 
-// RetryStep retries a single failed step within a run.
-func (p *App) RetryStep(ctx context.Context, projectID, runID, stepName string) (string, error) {
-	return p.runs.RetryStep(ctx, projectID, runID, stepName, "")
+// RetryRun continues a failed run from where it failed.
+func (p *App) RetryRun(ctx context.Context, projectID, runID string) error {
+	return p.runs.RetryRun(ctx, projectID, runID)
 }
 
 // BackfillSchedule creates runs for every cron tick a schedule would have

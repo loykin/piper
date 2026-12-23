@@ -6,7 +6,7 @@ export type {
 } from './types'
 
 import type {
-  Run, RunCreated, RunDetail, Step, LogLine, StepArtifacts, RunFilter,
+  Run, RunCreated, RunDetail, RunStatus, Step, LogLine, StepArtifacts, RunFilter,
   CreateSweepInput, SweepRequest, SweepResponse, ExperimentSummary, RunMetric, RunMetrics,
 } from './types'
 import type { StatsStatus } from '@/features/backends/types'
@@ -70,6 +70,10 @@ export async function rerunRun(projectId: string, id: string): Promise<RunCreate
   return projectApi(projectId).post<RunCreated>(`/runs/${encodeURIComponent(id)}/rerun`)
 }
 
+export async function retryRun(projectId: string, id: string): Promise<RunStatus> {
+  return projectApi(projectId).post<RunStatus>(`/runs/${encodeURIComponent(id)}/retry`)
+}
+
 export interface RunLogPageOptions {
   cursor?: string
   limit?: number
@@ -129,14 +133,6 @@ export function artifactDownloadURL({
     .map(encodeURIComponent)
     .join('/')
   return `/api/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(runId)}/artifacts/${encodeURIComponent(step)}/${path}`
-}
-
-export async function retryStep(
-  projectId: string,
-  runID: string,
-  step: string,
-): Promise<RunCreated> {
-  return projectApi(projectId).post<RunCreated>(`/runs/${encodeURIComponent(runID)}/steps/${encodeURIComponent(step)}/retry`)
 }
 
 export async function getRunMetrics(projectId: string, runID: string): Promise<RunMetrics> {

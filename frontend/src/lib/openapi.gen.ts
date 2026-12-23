@@ -1124,13 +1124,9 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody?: {
-                content: {
-                    "application/json": components["schemas"]["RerunRequest"];
-                };
-            };
+            requestBody?: never;
             responses: {
-                /** @description Replacement run created. */
+                /** @description A new run with the same pipeline, parameters, experiment and scheduled interval was started from the beginning. */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -1139,7 +1135,7 @@ export interface paths {
                         "application/json": components["schemas"]["RunCreated"];
                     };
                 };
-                /** @description The run cannot be rerun: its template version no longer exists (template version <id> no longer exists), or failed_only is set and no step failed. */
+                /** @description The run cannot be rerun: its template version no longer exists (template version <id> no longer exists). */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -1156,7 +1152,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/projects/{project_id}/runs/{id}/steps/{step}/retry": {
+    "/api/projects/{project_id}/runs/{id}/retry": {
         parameters: {
             query?: never;
             header?: never;
@@ -1174,23 +1170,31 @@ export interface paths {
                 path: {
                     project_id: components["parameters"]["ProjectID"];
                     id: components["parameters"]["RunID"];
-                    step: string;
                 };
                 cookie?: never;
             };
             requestBody?: never;
             responses: {
-                /** @description Retry run created. */
-                201: {
+                /** @description The failed run continues from where it failed. Its done steps are kept; the others run again as their next attempt. */
+                200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["RunCreated"];
+                        "application/json": components["schemas"]["RunStatus"];
                     };
                 };
-                /** @description The step is not failed in this run, or the run's template version no longer exists. */
-                400: {
+                /** @description No such run in the project. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The run is not failed; the message names its status. */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -5777,10 +5781,6 @@ export interface components {
         RunStatus: {
             /** @enum {string} */
             status: "running" | "success" | "failed" | "canceled";
-        };
-        RerunRequest: {
-            /** @description Rerun only the steps that did not succeed. */
-            failed_only?: boolean;
         };
         RunMetric: {
             /** Format: int64 */

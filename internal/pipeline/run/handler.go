@@ -23,6 +23,10 @@ import (
 // ErrNotFound reports a run that does not exist in the project.
 var ErrNotFound = errors.New("run not found")
 
+// ErrNotFailed refuses a retry of a run that is not failed. The run
+// lifecycle wraps it with the run's status.
+var ErrNotFailed = errors.New("only a failed run can be retried")
+
 // RunHooks provides pre-request authorization hooks.
 type RunHooks interface {
 	BeforeListRuns(ctx context.Context, r *http.Request) (RunFilter, error)
@@ -56,8 +60,8 @@ type HandlerDeps struct {
 	// Submit starts one run in ctx's project.
 	Submit    func(ctx context.Context, req SubmitRequest) (string, error)
 	Cancel    func(ctx context.Context, projectID, runID string) error
-	Rerun     func(ctx context.Context, projectID, runID string, failedOnly bool) (string, error)
-	RetryStep func(ctx context.Context, projectID, runID, stepName string) (string, error)
+	Rerun     func(ctx context.Context, projectID, runID string) (string, error)
+	Retry     func(ctx context.Context, projectID, runID string) error
 	Stats     *statsstore.Store
 	Artifacts ArtifactProvider
 	Hooks     RunHooks
@@ -107,6 +111,8 @@ func WriteError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, ErrNotFound):
 		httpx.Error(c, http.StatusNotFound, "run not found")
+	case errors.Is(err, ErrNotFailed):
+		httpx.Error(c, http.StatusConflict, err.Error())
 	case errors.Is(err, statsstore.ErrInvalidCursor):
 		httpx.Error(c, http.StatusBadRequest, err.Error())
 	case errors.Is(err, statsstore.ErrBackendUnavailable):
@@ -169,7 +175,7 @@ func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
 	routes.Member.POST("/runs", h.createRun)
 	routes.Member.POST("/runs/:id/cancel", h.cancelRun)
 	routes.Member.POST("/runs/:id/rerun", h.rerunRun)
-	routes.Member.POST("/runs/:id/steps/:step/retry", h.retryStep)
+	routes.Member.POST("/runs/:id/retry", h.retryRun)
 }
 
 // GET /experiments returns repository-aggregated, bounded experiment rows.
@@ -319,9 +325,6 @@ func (h *Handler) cancelRun(c *gin.Context) {
 // POST /runs/:id/rerun
 func (h *Handler) rerunRun(c *gin.Context) {
 	ctx, pid, runID := c.Request.Context(), projectID(c), c.Param("id")
-	var body RerunRequest
-	_ = c.ShouldBindJSON(&body)
-
 	if _, err := h.getRun(ctx, pid, runID); err != nil {
 		WriteError(c, err)
 		return
@@ -329,12 +332,29 @@ func (h *Handler) rerunRun(c *gin.Context) {
 	if !h.hookGetRun(c, runID) {
 		return
 	}
-	newRunID, err := h.deps.Rerun(ctx, pid, runID, body.FailedOnly)
+	newRunID, err := h.deps.Rerun(ctx, pid, runID)
 	if err != nil {
 		WriteError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, RunCreatedResponse{RunID: newRunID})
+}
+
+// POST /runs/:id/retry
+func (h *Handler) retryRun(c *gin.Context) {
+	ctx, pid, runID := c.Request.Context(), projectID(c), c.Param("id")
+	if _, err := h.getRun(ctx, pid, runID); err != nil {
+		WriteError(c, err)
+		return
+	}
+	if !h.hookGetRun(c, runID) {
+		return
+	}
+	if err := h.deps.Retry(ctx, pid, runID); err != nil {
+		WriteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, RunStatusResponse{Status: StatusRunning})
 }
 
 // GET /runs/:id/steps
@@ -350,24 +370,6 @@ func (h *Handler) listSteps(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, NewStepResponses(steps))
-}
-
-// POST /runs/:id/steps/:step/retry
-func (h *Handler) retryStep(c *gin.Context) {
-	ctx, pid, runID := c.Request.Context(), projectID(c), c.Param("id")
-	if _, err := h.getRun(ctx, pid, runID); err != nil {
-		WriteError(c, err)
-		return
-	}
-	if !h.hookGetRun(c, runID) {
-		return
-	}
-	newRunID, err := h.deps.RetryStep(ctx, pid, runID, c.Param("step"))
-	if err != nil {
-		WriteError(c, err)
-		return
-	}
-	c.JSON(http.StatusCreated, RunCreatedResponse{RunID: newRunID})
 }
 
 // GET /runs/:id/steps/:step/logs

@@ -55,10 +55,7 @@ func startPaths(m *Manager) map[string]func(ctx context.Context, operationID str
 			return one(m.StartRunFromAPI(ctx, RunRequest{TemplateVersionID: version(ctx), OperationID: op}))
 		},
 		"rerun": func(ctx context.Context, op string) ([]string, error) {
-			return one(m.RerunRun(ctx, "project-a", "source", false, op))
-		},
-		"retry step": func(ctx context.Context, op string) ([]string, error) {
-			return one(m.RetryStep(ctx, "project-a", "source", "train", op))
+			return one(m.RerunRun(ctx, "project-a", "source", op))
 		},
 		"sweep": func(ctx context.Context, op string) ([]string, error) {
 			return m.StartSweep(ctx, "project-a", SweepRequest{TemplateVersionID: version(ctx), Experiment: "e", Trials: sweepTrials, OperationID: op})
@@ -286,16 +283,13 @@ func (brokenRunRepo) Get(context.Context, string, string) (*run.Run, error) {
 	return nil, errRunsUnavailable
 }
 
-// TestRerunKeepsALookupFailure: a source run that could not be read is not a
+// TestSourceRunLookupFailure: a source run that could not be read is not a
 // run that does not exist.
-func TestRerunKeepsALookupFailure(t *testing.T) {
+func TestSourceRunLookupFailure(t *testing.T) {
 	f := newOperationFixture(t)
 	rerun := map[string]func(runID string) error{
-		"rerun": func(runID string) error { _, err := f.m.RerunRun(f.ctx, "project-a", runID, false, ""); return err },
-		"retry step": func(runID string) error {
-			_, err := f.m.RetryStep(f.ctx, "project-a", runID, "train", "")
-			return err
-		},
+		"rerun": func(runID string) error { _, err := f.m.RerunRun(f.ctx, "project-a", runID, ""); return err },
+		"retry": func(runID string) error { return f.m.RetryRun(f.ctx, "project-a", runID) },
 	}
 	for name, start := range rerun {
 		f.m.deps.RunRepo = f.repos.Run

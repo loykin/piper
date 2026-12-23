@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/loykin/piper/internal/pipeline"
@@ -300,6 +301,70 @@ func TestRun_gitSourceCommandStep_bothLocationsPrefersStepOutputDir(t *testing.T
 	uploaded := storeKey(store, "run-git-conflict", "task-1", "out", "out.txt")
 	if got := readFile(t, uploaded); got != "step-output-dir-content\n" {
 		t.Fatalf("artifact content = %q, want the stepOutputDir copy to win", got)
+	}
+}
+
+// TestRun_attemptStartsFromAnEmptyWorkspace runs a step twice in one
+// workspace, as a retry does: the second attempt runs the new commit and
+// neither sees nor uploads what the first one left.
+func TestRun_attemptStartsFromAnEmptyWorkspace(t *testing.T) {
+	repoDir := initGitRepoWithCommit(t)
+	commit := func(script string) {
+		if err := os.WriteFile(filepath.Join(repoDir, "step.sh"), []byte(script), 0644); err != nil {
+			t.Fatal(err)
+		}
+		runGit(t, repoDir, "add", "step.sh")
+		runGit(t, repoDir, "commit", "-m", "step")
+	}
+	out, in, store := t.TempDir(), t.TempDir(), t.TempDir()
+	r, err := agent.New(agent.Config{OutputDir: out, InputDir: in, Access: proto.Access{StorageURL: "file://" + store}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := makeTask(t, pipeline.Step{
+		Name:    "train",
+		Run:     pipeline.Run{Source: "git", Repo: repoDir, Branch: "main", Command: []string{"sh", "step.sh"}},
+		Outputs: []pipeline.Artifact{{Name: "model", Path: "model"}},
+	})
+
+	commit(`mkdir -p "$PIPER_OUTPUT_DIR/model" "$PIPER_INPUT_DIR" && touch "$PIPER_OUTPUT_DIR/model/part-2" "$PIPER_INPUT_DIR/stale"; exit 1`)
+	if result := r.Run(context.Background(), task); result.Status != proto.TaskStatusFailed {
+		t.Fatalf("first attempt = %+v, want failed", result)
+	}
+	for _, left := range []string{filepath.Join(stepDir(out, "run-test", "train"), "model", "part-2"), filepath.Join(stepDir(in, "run-test", "train"), "stale")} {
+		if _, err := os.Stat(left); err != nil {
+			t.Fatalf("the first attempt left nothing, so the second proves nothing: %v", err)
+		}
+	}
+
+	commit(`test ! -e "$PIPER_INPUT_DIR/stale" && mkdir "$PIPER_OUTPUT_DIR/model" && echo new > "$PIPER_OUTPUT_DIR/model/part-1"`)
+	if result := r.Run(context.Background(), task); result.Status != proto.TaskStatusDone {
+		t.Fatalf("second attempt = %+v, want done", result)
+	}
+	if got := readFile(t, storeKey(store, "run-test", "train", "model", "part-1")); got != "new\n" {
+		t.Fatalf("part-1 = %q", got)
+	}
+	if _, err := os.Stat(storeKey(store, "run-test", "train", "model", "part-2")); !os.IsNotExist(err) {
+		t.Fatalf("the first attempt's part-2 was uploaded: %v", err)
+	}
+}
+
+func TestRun_workspaceThatCannotBeClearedFailsTheStep(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	out := t.TempDir()
+	locked := filepath.Join(stepDir(out, "run-test", "echo"), "locked")
+	if err := os.MkdirAll(filepath.Join(locked, "old"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0755) })
+	result := newRunner(t, out).Run(context.Background(), makeTask(t, pipeline.Step{Name: "echo", Run: pipeline.Run{Command: []string{"echo", "ok"}}}))
+	if result.Status != proto.TaskStatusFailed || !strings.Contains(result.Error, "clear step workspace") {
+		t.Fatalf("result = %+v, want the failed removal", result)
 	}
 }
 

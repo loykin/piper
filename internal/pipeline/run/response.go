@@ -95,20 +95,15 @@ type RunDetailResponse struct {
 	Steps []StepResponse `json:"steps"`
 }
 
-// RunCreatedResponse names the run a POST started (create, rerun, retry).
+// RunCreatedResponse names the run a POST started (create, rerun).
 type RunCreatedResponse struct {
 	RunID string `json:"run_id"`
 }
 
-// RunStatusResponse is the body of POST /runs/{id}/cancel: the run's
-// status after the request.
+// RunStatusResponse is the body of POST /runs/{id}/cancel and
+// /runs/{id}/retry: the run's status after the request.
 type RunStatusResponse struct {
 	Status string `json:"status"`
-}
-
-// RerunRequest is the optional body of POST /runs/{id}/rerun.
-type RerunRequest struct {
-	FailedOnly bool `json:"failed_only"`
 }
 
 // ExperimentSummaryResponse is the API shape of one experiment aggregate.

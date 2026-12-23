@@ -498,39 +498,33 @@ paths:
       x-piper-role: member
       parameters:
         - $ref: "#/components/parameters/RunID"
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/RerunRequest" }
       responses:
         "201":
-          description: Replacement run created.
+          description: A new run with the same pipeline, parameters, experiment and scheduled interval was started from the beginning.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/RunCreated" }
         "400":
-          description: "The run cannot be rerun: its template version no longer exists (template version <id> no longer exists), or failed_only is set and no step failed."
+          description: "The run cannot be rerun: its template version no longer exists (template version <id> no longer exists)."
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-  /api/projects/{project_id}/runs/{id}/steps/{step}/retry:
+  /api/projects/{project_id}/runs/{id}/retry:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
     post:
       x-piper-role: member
       parameters:
         - $ref: "#/components/parameters/RunID"
-        - name: step
-          in: path
-          required: true
-          schema: { type: string }
       responses:
-        "201":
-          description: Retry run created.
+        "200":
+          description: The failed run continues from where it failed. Its done steps are kept; the others run again as their next attempt.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/RunCreated" }
-        "400":
-          description: The step is not failed in this run, or the run's template version no longer exists.
+              schema: { $ref: "#/components/schemas/RunStatus" }
+        "404":
+          description: No such run in the project.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: The run is not failed; the message names its status.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/runs/{id}/artifacts:
     parameters:
@@ -2904,10 +2898,6 @@ components:
       required: [status]
       properties:
         status: { type: string, enum: [running, success, failed, canceled] }
-    RerunRequest:
-      type: object
-      properties:
-        failed_only: { type: boolean, description: Rerun only the steps that did not succeed. }
     RunMetric:
       type: object
       properties:

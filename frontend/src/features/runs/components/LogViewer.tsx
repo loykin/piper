@@ -10,10 +10,11 @@ import { fmtTime } from '@/lib/format'
 interface LogViewerProps {
   runId: string
   stepId: string | null
+  attempts: number | undefined
 }
 
-export function LogViewer({ runId, stepId }: LogViewerProps) {
-  const { lines, done, error } = useRunLogs(runId, stepId)
+export function LogViewer({ runId, stepId, attempts }: LogViewerProps) {
+  const { lines, done, error } = useRunLogs(runId, stepId, attempts)
   const { data: stats } = useStatsCapabilities()
   // Some runtimes (Kubernetes) expose a container's output as one stream and
   // tag each line "combined". The stdout/stderr filter can't split those, so

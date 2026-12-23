@@ -32,7 +32,7 @@ export const PROJECT_OPERATION_ROLES = {
   'GET /runs/{id}': 'viewer',
   'POST /runs/{id}/cancel': 'member',
   'POST /runs/{id}/rerun': 'member',
-  'POST /runs/{id}/steps/{step}/retry': 'member',
+  'POST /runs/{id}/retry': 'member',
   'GET /runs/{id}/artifacts': 'viewer',
   'GET /runs/{id}/steps/{step}/logs': 'viewer',
   'GET /runs/{id}/steps/{step}/logs/stream': 'viewer',

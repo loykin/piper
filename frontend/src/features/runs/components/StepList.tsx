@@ -1,15 +1,11 @@
 // runs feature — Step list component
-import { RefreshCw } from 'lucide-react'
 import { DataGrid, DataGridPaginationCompact, type DataGridColumnDef } from '@loykin/gridkit'
 import { PanelTemplate } from '@loykin/designkit'
-import { IconButton } from '@/components/ui/icon-button'
 import { Button } from '@/components/ui/button'
 import StatusBadge from '@/shared/components/StatusBadge'
-import { RowActions } from '@/shared/components/RowActions'
 import type { Step } from '../types'
-import { toneAction, toneText } from '@/shared/status'
+import { toneText } from '@/shared/status'
 import { fmtDuration, fmtTime } from '@/lib/format'
-import { useCan } from '@/features/projects/access'
 
 function formatStepTime(value?: string): string {
   if (!value) return '—'
@@ -20,11 +16,9 @@ interface StepListProps {
   steps: Step[]
   selectedId: string | null
   onSelect: (id: string) => void
-  onRetry?: (stepName: string) => void
 }
 
-export function StepList({ steps, selectedId, onSelect, onRetry }: StepListProps) {
-  const canRetry = useCan()('POST /runs/{id}/steps/{step}/retry')
+export function StepList({ steps, selectedId, onSelect }: StepListProps) {
   const columns: DataGridColumnDef<Step>[] = [
     {
       accessorKey: 'step_name',
@@ -68,22 +62,6 @@ export function StepList({ steps, selectedId, onSelect, onRetry }: StepListProps
         <span className={`block truncate text-xs ${toneText.danger}`}>{row.original.error ?? '—'}</span>
       ),
     },
-    ...(onRetry && canRetry ? [{
-      id: 'actions',
-      header: '',
-      meta: { minWidth: 90, align: 'right' as const },
-      cell: ({ row }: { row: { original: Step } }) => (
-        <RowActions>
-          <IconButton icon={<RefreshCw />} label="Retry"
-            disabled={row.original.status !== 'failed'}
-            onClick={(e) => {
-              e.stopPropagation()
-              onRetry(row.original.step_name)
-            }}
-            className={toneAction.warning} />
-        </RowActions>
-      ),
-    }] : []),
   ]
 
   return (

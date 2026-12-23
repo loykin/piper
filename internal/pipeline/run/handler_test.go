@@ -115,10 +115,10 @@ func newTestRouter(runs *fakeRuns, deps HandlerDeps) *gin.Engine {
 		deps.Cancel = func(context.Context, string, string) error { return nil }
 	}
 	if deps.Rerun == nil {
-		deps.Rerun = func(context.Context, string, string, bool) (string, error) { return "run-2", nil }
+		deps.Rerun = func(context.Context, string, string) (string, error) { return "run-2", nil }
 	}
-	if deps.RetryStep == nil {
-		deps.RetryStep = func(context.Context, string, string, string) (string, error) { return "run-3", nil }
+	if deps.Retry == nil {
+		deps.Retry = func(context.Context, string, string) error { return nil }
 	}
 	router := gin.New()
 	NewHandler(deps).RegisterRoutes(project.NewRoleRoutes(router.Group("", injectProjectContext("test-proj"))))
@@ -357,10 +357,9 @@ func TestCancelRunUsesCancelDependency(t *testing.T) {
 
 func TestRerunUsesRerunDependency(t *testing.T) {
 	var gotRunID string
-	var gotFailedOnly bool
 	router := newTestRouter(knownRun(StatusFailed), HandlerDeps{
-		Rerun: func(_ context.Context, _, runID string, failedOnly bool) (string, error) {
-			gotRunID, gotFailedOnly = runID, failedOnly
+		Rerun: func(_ context.Context, _, runID string) (string, error) {
+			gotRunID = runID
 			return "run-2", nil
 		},
 	})
@@ -370,27 +369,34 @@ func TestRerunUsesRerunDependency(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusCreated)
 	}
-	if gotRunID != "run-1" || gotFailedOnly {
-		t.Fatalf("rerun args = %q, %v; want run-1, false", gotRunID, gotFailedOnly)
+	if gotRunID != "run-1" {
+		t.Fatalf("rerun run = %q, want run-1", gotRunID)
 	}
 }
 
-func TestRetryStepCreatesRun(t *testing.T) {
-	var gotRunID, gotStep string
-	router := newTestRouter(knownRun(StatusFailed), HandlerDeps{
-		RetryStep: func(_ context.Context, _, runID, step string) (string, error) {
-			gotRunID, gotStep = runID, step
-			return "run-2", nil
-		},
-	})
-
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/runs/run-1/steps/train/retry", nil))
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("status = %d, want %d: %s", rec.Code, http.StatusCreated, rec.Body.String())
-	}
-	if gotRunID != "run-1" || gotStep != "train" {
-		t.Fatalf("retry args = %q, %q", gotRunID, gotStep)
+// TestRetryAnswersTheRunsStatus: a retry creates no run; a run that is not
+// failed is a conflict that names its status.
+func TestRetryAnswersTheRunsStatus(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		status int
+		body   string
+	}{
+		{nil, http.StatusOK, `{"status":"running"}`},
+		{fmt.Errorf("the run is success: %w", ErrNotFailed), http.StatusConflict, `{"error":"the run is success: only a failed run can be retried"}`},
+	} {
+		var gotRunID string
+		router := newTestRouter(knownRun(StatusFailed), HandlerDeps{
+			Retry: func(_ context.Context, _, runID string) error {
+				gotRunID = runID
+				return tc.err
+			},
+		})
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/runs/run-1/retry", nil))
+		if rec.Code != tc.status || rec.Body.String() != tc.body || gotRunID != "run-1" {
+			t.Errorf("retry of %q = %d %s, want %d %s", gotRunID, rec.Code, rec.Body.String(), tc.status, tc.body)
+		}
 	}
 }
 
@@ -422,6 +428,7 @@ func TestBeforeGetRunHookRejectsTheRequest(t *testing.T) {
 	for _, req := range []*http.Request{
 		httptest.NewRequest(http.MethodGet, "/runs/run-1", nil),
 		httptest.NewRequest(http.MethodPost, "/runs/run-1/cancel", nil),
+		httptest.NewRequest(http.MethodPost, "/runs/run-1/retry", nil),
 	} {
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)

@@ -186,6 +186,7 @@ func goldenOtherProjectIDs(t *testing.T, env goldenEnv, flow goldenFlow) {
 		{http.MethodGet, run + "/artifacts/task-1/executed-notebook/executed.ipynb"},
 		{http.MethodGet, run + "/metrics"},
 		{http.MethodPost, run + "/rerun"},
+		{http.MethodPost, run + "/retry"},
 		{http.MethodPost, run + "/cancel"},
 		{http.MethodGet, tpl},
 		{http.MethodPost, tpl + "/run"},

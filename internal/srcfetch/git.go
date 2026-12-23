@@ -45,7 +45,7 @@ func (f *GitFetcher) Fetch(ctx context.Context, run pipeline.Run, destDir string
 	}
 
 	_, err := git.PlainCloneContext(ctx, destDir, false, cloneOpts)
-	if err != nil && err != git.ErrRepositoryAlreadyExists {
+	if err != nil {
 		return "", fmt.Errorf("git clone failed: %w", err)
 	}
 

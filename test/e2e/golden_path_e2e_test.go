@@ -211,7 +211,10 @@ func runGoldenPath(t *testing.T, env goldenEnv) goldenFlow {
 		t.Fatalf("executed notebook does not show an int parameter:\n%s", executed)
 	}
 
-	// 6. An AI agent works in the running notebook over MCP with an agent
+	// 6. A run whose second step failed is retried once its cause is fixed.
+	goldenRetry(t, c, templateYAML)
+
+	// 7. An AI agent works in the running notebook over MCP with an agent
 	// token (golden_mcp_e2e_test.go).
 	goldenAgentOverMCP(t, env.base, c)
 	return goldenFlow{c: c, templateID: tpl.ID, runID: runID, volumeID: nb.VolumeID}
@@ -242,6 +245,91 @@ func goldenRunTemplate(t *testing.T, c *goldenClient, templateID string, body ma
 		t.Fatalf("run %s = %s\n%s", run.RunID, status.Run.Status, logs.String())
 	}
 	return run.RunID
+}
+
+// goldenRetry runs two steps on the runtime of templateYAML's defaults. The
+// second fails while the credential says "closed"; after a rotation, Retry
+// continues the same run: the first step does not run again and the second
+// reads its artifact.
+func goldenRetry(t *testing.T, c *goldenClient, templateYAML string) {
+	t.Helper()
+	api := "/api/projects/" + goldenProject
+	defaults, _, ok := strings.Cut(templateYAML, "  steps:\n")
+	if !ok {
+		t.Fatalf("no steps in the template:\n%s", templateYAML)
+	}
+	// A pipeline of its own: the service deployed later takes iris's latest run.
+	yaml := strings.Replace(defaults, `name: "iris"`, `name: "retried"`, 1) + `  steps:
+    - name: prep
+      run:
+        command: ["sh", "-c", "echo from-prep > $PIPER_OUTPUT_DIR/data.txt"]
+      outputs:
+        - name: data
+          path: data.txt
+    - name: train
+      depends_on: [prep]
+      run:
+        command: ["sh", "-c", "test $GATE = open && cp $PIPER_INPUT_DIR/data/data.txt $PIPER_OUTPUT_DIR/model.txt"]
+      inputs:
+        - name: data
+          from: prep/data
+      outputs:
+        - name: model
+          path: model.txt
+      options:
+        env:
+          - name: GATE
+            valueFrom:
+              credentialRef:
+                name: retry-gate
+                key: gate
+`
+	c.expect(t, http.MethodPost, api+"/credentials",
+		map[string]any{"name": "retry-gate", "kind": "generic", "data": map[string]string{"gate": "closed"}}, http.StatusCreated, nil)
+	var created struct {
+		RunID string `json:"run_id"`
+	}
+	c.expect(t, http.MethodPost, api+"/runs", map[string]string{"yaml": yaml}, http.StatusCreated, &created)
+	run := api + "/runs/" + created.RunID
+
+	// ended waits for the run's end and checks each step's status and attempts.
+	ended := func(want string, steps map[string]string) {
+		t.Helper()
+		var detail struct {
+			Run struct {
+				Status string `json:"status"`
+			} `json:"run"`
+			Steps []struct {
+				Name     string `json:"step_name"`
+				Status   string `json:"status"`
+				Attempts int    `json:"attempts"`
+				Error    string `json:"error"`
+			} `json:"steps"`
+		}
+		goldenWait(t, 5*time.Minute, "retried run "+want, func() (bool, string) {
+			c.expect(t, http.MethodGet, run, nil, http.StatusOK, &detail)
+			return detail.Run.Status != "running", detail.Run.Status
+		})
+		if detail.Run.Status != want || len(detail.Steps) != len(steps) {
+			t.Fatalf("run %s = %+v, want %s", created.RunID, detail, want)
+		}
+		for _, s := range detail.Steps {
+			if got := fmt.Sprintf("%s attempt %d", s.Status, s.Attempts); got != steps[s.Name] {
+				t.Fatalf("step %s = %s (%s), want %s", s.Name, got, s.Error, steps[s.Name])
+			}
+		}
+	}
+	ended("failed", map[string]string{"prep": "done attempt 1", "train": "failed attempt 1"})
+
+	c.expect(t, http.MethodPost, api+"/credentials/retry-gate/rotate",
+		map[string]any{"data": map[string]string{"gate": "open"}}, http.StatusNoContent, nil)
+	c.expect(t, http.MethodPost, run+"/retry", nil, http.StatusOK, nil)
+	ended("success", map[string]string{"prep": "done attempt 1", "train": "done attempt 2"})
+	var model bytes.Buffer
+	if code := c.do(t, http.MethodGet, run+"/artifacts/train/model/model.txt", nil, &model); code != http.StatusOK || model.String() != "from-prep\n" {
+		t.Fatalf("model of the retried run = %d %q, want what prep wrote", code, model.String())
+	}
+	c.expect(t, http.MethodPost, run+"/retry", nil, http.StatusConflict, nil)
 }
 
 // goldenExecutedNotebook downloads a run's executed notebook artifact.

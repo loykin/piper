@@ -19,13 +19,13 @@ func NewRunRepo(exec *dbstore.Executor[*sqlx.DB], source string) run.Repository 
 	return &runRepo{Source: sqlxadapter.NewSource(source, exec)}
 }
 
-const pgRunSelectCols = `project_id, id, schedule_id, experiment, pipeline_name, pipeline_version, status, started_at, ended_at, scheduled_at, pipeline_yaml, params_json, created_by, template_version_id`
+const pgRunSelectCols = `project_id, id, schedule_id, experiment, pipeline_name, pipeline_version, status, started_at, ended_at, scheduled_at, data_interval_end, pipeline_yaml, params_json, created_by, template_version_id`
 
 func (r *runRepo) Create(ctx context.Context, row *run.Run) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		_, err := db.NamedExecContext(ctx,
-			`INSERT INTO runs (project_id, id, schedule_id, experiment, pipeline_name, pipeline_version, status, started_at, scheduled_at, pipeline_yaml, params_json, created_by, template_version_id)
-			 VALUES (:project_id, :id, :schedule_id, :experiment, :pipeline_name, :pipeline_version, :status, :started_at, :scheduled_at, :pipeline_yaml, :params_json, :created_by, :template_version_id)`,
+			`INSERT INTO runs (project_id, id, schedule_id, experiment, pipeline_name, pipeline_version, status, started_at, scheduled_at, data_interval_end, pipeline_yaml, params_json, created_by, template_version_id)
+			 VALUES (:project_id, :id, :schedule_id, :experiment, :pipeline_name, :pipeline_version, :status, :started_at, :scheduled_at, :data_interval_end, :pipeline_yaml, :params_json, :created_by, :template_version_id)`,
 			row)
 		if store.IsUniqueViolation(err) {
 			return run.ErrIDTaken
@@ -56,7 +56,7 @@ func (r *runRepo) List(ctx context.Context, projectID string, filter run.RunFilt
 	var where []string
 
 	if metricSort {
-		query = `SELECT r.project_id, r.id, r.schedule_id, r.experiment, r.pipeline_name, r.pipeline_version, r.status, r.started_at, r.ended_at, r.scheduled_at, r.pipeline_yaml, r.params_json, r.created_by, r.template_version_id
+		query = `SELECT r.project_id, r.id, r.schedule_id, r.experiment, r.pipeline_name, r.pipeline_version, r.status, r.started_at, r.ended_at, r.scheduled_at, r.data_interval_end, r.pipeline_yaml, r.params_json, r.created_by, r.template_version_id
 FROM runs r
 LEFT JOIN (SELECT project_id, run_id, MAX(value) AS mv FROM run_metrics WHERE project_id=? AND step_name=? AND key=? GROUP BY project_id, run_id) m
 	ON m.project_id=r.project_id AND m.run_id=r.id`
@@ -228,6 +228,38 @@ func (r *runRepo) FinalizeStatusCAS(ctx context.Context, projectID, id, to strin
 		return false, err
 	}
 	return affected == 1, nil
+}
+
+func (r *runRepo) ReopenFailed(ctx context.Context, projectID, id string) (bool, error) {
+	var applied bool
+	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
+		tx, err := db.BeginTxx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		res, err := tx.ExecContext(ctx,
+			tx.Rebind(`UPDATE runs SET status='running', ended_at=NULL WHERE project_id=? AND id=? AND status='failed'`),
+			projectID, id)
+		if err != nil {
+			return err
+		}
+		reopened, err := res.RowsAffected()
+		if err != nil || reopened == 0 {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx,
+			tx.Rebind(`UPDATE steps SET status='pending', started_at=NULL, ended_at=NULL, error='' WHERE project_id=? AND run_id=? AND status<>'done'`),
+			projectID, id); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		applied = true
+		return nil
+	})
+	return applied, err
 }
 
 func (r *runRepo) Delete(ctx context.Context, projectID, id string) error {

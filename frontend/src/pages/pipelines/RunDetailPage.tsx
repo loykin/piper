@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from '@/lib/router'
 import { useProjectId } from '@/features/projects/context'
-import { RotateCcw, XCircle } from 'lucide-react'
+import { RefreshCw, RotateCcw, XCircle } from 'lucide-react'
 import { DetailBodyTemplate, PageTopBar } from '@loykin/designkit'
 import { IconButton } from '@/components/ui/icon-button'
 import { isRunLive } from '@/features/runs/status'
-import { useRun, useRunSteps, useCancelRun, useRerunRun, useRetryStep, useStepArtifacts } from '@/features/runs/hooks'
+import { useRun, useRunSteps, useCancelRun, useRerunRun, useRetryRun, useStepArtifacts } from '@/features/runs/hooks'
 import StatusBadge from '@/shared/components/StatusBadge'
 import RunDAG from '@/features/runs/components/RunDAG'
 import { RunPipelineName } from '@/features/runs/components/RunPipelineName'
@@ -31,6 +31,7 @@ export default function RunDetailPage() {
   const confirmation = useConfirmAction<RunConfirmVerb>()
   const can = useCan()
   const canCancel = can('POST /runs/{id}/cancel')
+  const canRetry = can('POST /runs/{id}/retry')
   const canRerun = can('POST /runs/{id}/rerun')
 
   const runQuery = useRun(id!)
@@ -42,9 +43,8 @@ export default function RunDetailPage() {
 
   const { mutateAsync: cancelRun, isPending: cancellingRun } = useCancelRun()
   const rerun = useRerunRun()
-  const retry = useRetryStep()
+  const retry = useRetryRun()
   const { mutate: rerunRun } = rerun
-  const { mutate: retryStep } = retry
 
   useEffect(() => {
     if (steps.length && !selectedStep) {
@@ -69,13 +69,19 @@ export default function RunDetailPage() {
       title={<RunPipelineName run={run} />}
       description={<CopyableId id={run.id} />}
       status={<StatusBadge status={run.status} />}
-      actions={(canCancel || canRerun) && (
+      actions={(canCancel || canRetry || canRerun) && (
         <div className="flex items-center gap-0.5">
           {canCancel && (
             <IconButton icon={<XCircle />} label="Cancel Run"
               disabled={!isRunLive(run.status)}
               onClick={() => confirmation.requestAction('cancel')}
               className={toneAction.attention} />
+          )}
+          {canRetry && (
+            <IconButton icon={<RefreshCw />} label="Retry"
+              disabled={run.status !== 'failed' || retry.isPending}
+              onClick={() => retry.mutate(run.id)}
+              className={toneAction.warning} />
           )}
           {canRerun && (
             <IconButton icon={<RotateCcw />} label="Rerun"
@@ -105,11 +111,6 @@ export default function RunDetailPage() {
           steps={steps}
           selectedId={selectedStep}
           onSelect={setSelectedStep}
-          onRetry={(stepName) => {
-            retryStep({ runId: run.id, stepId: stepName }, {
-              onSuccess: (data) => navigate(`/projects/${projectId}/runs/${data.run_id}`),
-            })
-          }}
         />
       </DetailBodyTemplate.Section>
 
@@ -122,7 +123,7 @@ export default function RunDetailPage() {
       </DetailBodyTemplate.Section>
 
       <DetailBodyTemplate.Section>
-        <LogViewer runId={id!} stepId={selectedStep} />
+        <LogViewer runId={id!} stepId={selectedStep} attempts={steps.find(s => s.step_name === selectedStep)?.attempts} />
       </DetailBodyTemplate.Section>
     </DetailBodyTemplate>
 

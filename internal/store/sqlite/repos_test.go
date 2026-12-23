@@ -21,7 +21,7 @@ func TestRunRepo_SQLite(t *testing.T) {
 	if err := repos.Project.Create(context.Background(), projectID); err != nil {
 		t.Fatal(err)
 	}
-	repotest.RunRepoSuite(t, repos.Run, projectID)
+	repotest.RunRepoSuite(t, repos.Run, repos.Step, projectID)
 }
 
 func TestPipelineTemplateRepo_SQLite(t *testing.T) {

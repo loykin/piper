@@ -298,7 +298,7 @@ func CredentialRepoSuite(t *testing.T, repo credential.Repository, projectID str
 }
 
 // RunRepoSuite runs a full CRUD contract test against any run.Repository implementation.
-func RunRepoSuite(t *testing.T, repo run.Repository, projectID string) {
+func RunRepoSuite(t *testing.T, repo run.Repository, steps run.StepRepository, projectID string) {
 	t.Helper()
 	ctx := context.Background()
 
@@ -421,6 +421,76 @@ func RunRepoSuite(t *testing.T, repo run.Repository, projectID string) {
 		}
 		if got.Status != run.StatusSuccess {
 			t.Errorf("status changed by a losing CAS: got %q want %q", got.Status, run.StatusSuccess)
+		}
+	})
+
+	t.Run("ReopenFailed", func(t *testing.T) {
+		now := time.Now().UTC().Truncate(time.Millisecond)
+		seed := func(status string) string {
+			id := uuid.NewString()
+			if err := repo.Create(ctx, &run.Run{ID: id, ProjectID: projectID, PipelineName: "reopen", Status: run.StatusRunning, StartedAt: now, ScheduledAt: &now, DataIntervalEnd: &now}); err != nil {
+				t.Fatalf("Create: %v", err)
+			}
+			if status != run.StatusRunning {
+				if _, err := repo.FinalizeStatusCAS(ctx, projectID, id, status, &now); err != nil {
+					t.Fatalf("FinalizeStatusCAS: %v", err)
+				}
+			}
+			for name, stepStatus := range map[string]string{"done": run.StepDone, "failed": run.StepFailed, "skipped": run.StepSkipped} {
+				if err := steps.Upsert(ctx, &run.Step{ProjectID: projectID, RunID: id, StepName: name, Status: stepStatus, StartedAt: &now, EndedAt: &now, Error: "because", Attempts: 2}); err != nil {
+					t.Fatalf("Upsert: %v", err)
+				}
+			}
+			return id
+		}
+		statuses := func(id string) map[string]run.Step {
+			rows, err := steps.List(ctx, projectID, id)
+			if err != nil {
+				t.Fatalf("List: %v", err)
+			}
+			out := map[string]run.Step{}
+			for _, s := range rows {
+				out[s.StepName] = *s
+			}
+			return out
+		}
+
+		other := seed(run.StatusFailed)
+		id := seed(run.StatusFailed)
+		if applied, err := repo.ReopenFailed(ctx, projectID, id); err != nil || !applied {
+			t.Fatalf("ReopenFailed of a failed run = %v, %v; want applied", applied, err)
+		}
+		got, err := repo.Get(ctx, projectID, id)
+		if err != nil || got == nil || got.Status != run.StatusRunning || got.EndedAt != nil || !got.StartedAt.Equal(now) {
+			t.Fatalf("reopened run = %+v, %v; want running, no end, its start kept", got, err)
+		}
+		if got.DataIntervalEnd == nil || !got.DataIntervalEnd.Equal(now) {
+			t.Errorf("DataIntervalEnd = %v, want %v", got.DataIntervalEnd, now)
+		}
+		rows := statuses(id)
+		if s := rows["done"]; s.Status != run.StepDone || s.EndedAt == nil || s.Attempts != 2 {
+			t.Errorf("done step = %+v, want it unchanged", s)
+		}
+		for _, name := range []string{"failed", "skipped"} {
+			if s := rows[name]; s.Status != run.StepPending || s.StartedAt != nil || s.EndedAt != nil || s.Error != "" || s.Attempts != 2 {
+				t.Errorf("%s step = %+v, want pending with only its attempts", name, s)
+			}
+		}
+		if s := statuses(other)["failed"]; s.Status != run.StepFailed {
+			t.Errorf("a step of another run = %+v, want it failed", s)
+		}
+
+		for name, id := range map[string]string{"the reopened run": id, "a successful run": seed(run.StatusSuccess), "a canceled run": seed(run.StatusCanceled), "no run": uuid.NewString()} {
+			before := statuses(id)
+			if applied, err := repo.ReopenFailed(ctx, projectID, id); err != nil || applied {
+				t.Errorf("ReopenFailed of %s = %v, %v; want not applied", name, applied, err)
+			}
+			if after := statuses(id); after["failed"].Status != before["failed"].Status {
+				t.Errorf("ReopenFailed of %s changed its steps", name)
+			}
+		}
+		if applied, err := repo.ReopenFailed(ctx, "another-project", other); err != nil || applied {
+			t.Errorf("ReopenFailed from another project = %v, %v; want not applied", applied, err)
 		}
 	})
 

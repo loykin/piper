@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { RotateCcw, Search } from 'lucide-react'
+import { RefreshCw, RotateCcw, Search } from 'lucide-react'
 import { SidePanelProvider, useSidePanel } from '@loykin/side-panel'
 import { DataGrid, DataGridPaginationBar, type DataGridColumnDef } from '@loykin/gridkit'
 import { DataBodyTemplate, PageTopBar } from '@loykin/designkit'
@@ -8,7 +8,7 @@ import { IconButton } from '@/components/ui/icon-button'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import { runColumns } from '@/features/runs/columns'
 import { RunDetailPanel } from '@/features/runs/components/RunDetailPanel'
-import { useRunsPaged, useRerunRun } from '@/features/runs/hooks'
+import { useRunsPaged, useRerunRun, useRetryRun } from '@/features/runs/hooks'
 import { useSchedules } from '@/features/schedules/hooks'
 import { RowActions } from '@/shared/components/RowActions'
 import type { Run } from '@/features/runs/api'
@@ -16,6 +16,8 @@ import { isRunLive } from '@/features/runs/status'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { useTextFilter } from '@/shared/hooks/useTextFilter'
 import { MutationErrors } from '@/shared/components/MutationErrors'
+import { hasMutationError } from '@/shared/mutationErrors'
+import { toneAction } from '@/shared/status'
 import { useCan } from '@/features/projects/access'
 
 const PAGE_SIZE = 20
@@ -28,7 +30,10 @@ function RunsPageInner() {
   const total = data?.total ?? 0
   const { data: schedules = [] } = useSchedules()
   const rerun = useRerunRun()
-  const canRerun = useCan()('POST /runs/{id}/rerun')
+  const retry = useRetryRun()
+  const can = useCan()
+  const canRerun = can('POST /runs/{id}/rerun')
+  const canRetry = can('POST /runs/{id}/retry')
   const [nameFilter, setNameFilter] = useState('')
   // Filters only the current page — not server-side yet, same accepted
   // trade-off as CredentialsPage's kind filter.
@@ -64,10 +69,18 @@ function RunsPageInner() {
     meta: { minWidth: 140, align: 'right' },
     cell: ({ row }) => (
       <RowActions>
-        <IconButton icon={<RotateCcw />} label="Rerun"
-          disabled={isRunLive(row.original.status)}
-          onClick={(e) => handleRerun(e, row.original)}
-          className="text-primary hover:bg-primary/10" />
+        {canRetry && (
+          <IconButton icon={<RefreshCw />} label="Retry"
+            disabled={row.original.status !== 'failed'}
+            onClick={(e) => { e.stopPropagation(); retry.mutate(row.original.id) }}
+            className={toneAction.warning} />
+        )}
+        {canRerun && (
+          <IconButton icon={<RotateCcw />} label="Rerun"
+            disabled={isRunLive(row.original.status)}
+            onClick={(e) => handleRerun(e, row.original)}
+            className="text-primary hover:bg-primary/10" />
+        )}
       </RowActions>
     ),
   }
@@ -84,8 +97,8 @@ function RunsPageInner() {
   }), [scheduleById])
 
   const columns = useMemo(
-    () => [scheduleColumn, ...runColumns, ...(canRerun ? [actionColumn] : [])],
-    [scheduleColumn, canRerun],
+    () => [scheduleColumn, ...runColumns, ...(canRetry || canRerun ? [actionColumn] : [])],
+    [scheduleColumn, canRetry, canRerun],
   )
 
   return (
@@ -109,7 +122,7 @@ function RunsPageInner() {
               />
             </div>
           }
-          notice={(runsQuery.isError || rerun.isError) && (
+          notice={(runsQuery.isError || hasMutationError([rerun, retry])) && (
             <>
               {runsQuery.isError && (
                 <QueryErrorNotice
@@ -118,7 +131,7 @@ function RunsPageInner() {
                   onRetry={() => void runsQuery.refetch()}
                 />
               )}
-              <MutationErrors of={[rerun]} />
+              <MutationErrors of={[rerun, retry]} />
             </>
           )}
         >

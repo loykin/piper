@@ -104,6 +104,9 @@ func TestGitFetcher_localRepo(t *testing.T) {
 	if _, err := os.Stat(got); err != nil {
 		t.Errorf("fetched file does not exist: %v", err)
 	}
+	if _, err := f.Fetch(context.Background(), run, destDir); err == nil {
+		t.Error("a checkout into an existing one succeeded; it would run the old commit")
+	}
 }
 
 func TestGitFetcher_httpBasicAuth(t *testing.T) {

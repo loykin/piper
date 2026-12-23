@@ -173,22 +173,23 @@ func (p *Piper) CancelRun(ctx context.Context, projectID, runID string) error {
 	return e.CancelRun(ctx, projectID, runID)
 }
 
-// RerunRun re-executes a run of projectID, optionally limited to its failed steps.
-func (p *Piper) RerunRun(ctx context.Context, projectID, runID string, failedOnly bool) (string, error) {
+// RerunRun starts a new run with the inputs of a run of projectID and returns
+// its ID.
+func (p *Piper) RerunRun(ctx context.Context, projectID, runID string) (string, error) {
 	e, err := p.exec()
 	if err != nil {
 		return "", err
 	}
-	return e.RerunRun(ctx, projectID, runID, failedOnly)
+	return e.RerunRun(ctx, projectID, runID)
 }
 
-// RetryStep retries a single failed step within a run of projectID.
-func (p *Piper) RetryStep(ctx context.Context, projectID, runID, stepName string) (string, error) {
+// RetryRun continues a failed run of projectID from where it failed.
+func (p *Piper) RetryRun(ctx context.Context, projectID, runID string) error {
 	e, err := p.exec()
 	if err != nil {
-		return "", err
+		return err
 	}
-	return e.RetryStep(ctx, projectID, runID, stepName)
+	return e.RetryRun(ctx, projectID, runID)
 }
 
 // BackfillSchedule creates runs for every cron tick of a schedule of

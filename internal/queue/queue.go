@@ -319,58 +319,24 @@ func (q *Queue) newTask(in RunInput, s *pipeline.Step, stepJSON, pipelineJSON []
 	}
 }
 
-// Add registers a run in the queue and immediately marks steps with no dependencies as ready.
+// Add registers a new run and dispatches the steps with no dependencies.
 func (q *Queue) Add(ctx context.Context, in RunInput) {
-	outcome := q.addLocked(ctx, in)
-	flushPending(ctx, outcome)
+	q.Recover(ctx, in, nil)
 }
 
-func (q *Queue) addLocked(ctx context.Context, in RunInput) pendingOutcome {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-
-	pl := in.Pipeline.ApplyDefaults()
-	pipelineJSON, _ := json.Marshal(pl)
-
-	r := &runEntry{
-		projectID: in.ProjectID,
-		runID:     in.RunID,
-		pl:        pl,
-		dag:       in.DAG,
-		tasks:     make(map[string]*taskEntry),
-		addedAt:   time.Now(),
-	}
-
-	for i := range pl.Spec.Steps {
-		s := pl.Spec.Steps[i] // copy to avoid sharing pointer into the slice
-		stepJSON, err := json.Marshal(&s)
-		if err != nil {
-			slog.Error("queue: marshal step failed", "run_id", in.RunID, "step", s.Name, "err", err)
-			continue
-		}
-		task := q.newTask(in, &s, stepJSON, pipelineJSON)
-		sCopy := s
-		r.tasks[s.Name] = &taskEntry{task: task, step: &sCopy, status: taskPending, maxAttempts: q.maxAttempts}
-	}
-
-	q.promoteReady(ctx, r)
-	q.runs[in.RunID] = r
-	return q.takePendingLocked()
-}
-
-// RecoveredStep describes the persisted state of a step from a previous server session.
-// Done == true means the step finished (done or skipped).
-// Done == false with a non-zero StartedAt means the step was running when the server crashed.
-// Steps absent from the slice are treated as pending.
+// RecoveredStep is a step's row as an earlier attempt or server session left
+// it (Status is one of the run.Step* constants).
 type RecoveredStep struct {
 	Name      string
-	Done      bool
-	StartedAt time.Time // meaningful only when !Done
-	Attempts  int       // meaningful only when !Done; historical attempt count before the crash
+	Status    string
+	StartedAt *time.Time
+	Attempts  int
 }
 
-// Recover re-adds an interrupted run from a previous server session.
-// recovered lists every step whose state was persisted; absent steps are treated as pending.
+// Recover registers a run that has already run in part: one interrupted by a
+// restart, or a retried one. Steps absent from recovered are pending. A run
+// the queue already tracks is left as it is: the reconciler and a retry may
+// both find the same run untracked, and only the first of them adds it.
 func (q *Queue) Recover(ctx context.Context, in RunInput, recovered []RecoveredStep) {
 	outcome := q.recoverLocked(ctx, in, recovered)
 	flushPending(ctx, outcome)
@@ -380,8 +346,11 @@ func (q *Queue) recoverLocked(ctx context.Context, in RunInput, recovered []Reco
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
-	pl := in.Pipeline.ApplyDefaults()
 	projectID, runID := in.ProjectID, in.RunID
+	if _, tracked := q.runs[runID]; tracked {
+		return pendingOutcome{}
+	}
+	pl := in.Pipeline.ApplyDefaults()
 	recoveredByName := make(map[string]RecoveredStep, len(recovered))
 	for _, rs := range recovered {
 		recoveredByName[rs.Name] = rs
@@ -398,57 +367,52 @@ func (q *Queue) recoverLocked(ctx context.Context, in RunInput, recovered []Reco
 	}
 
 	for i := range pl.Spec.Steps {
-		s := pl.Spec.Steps[i]
+		s := pl.Spec.Steps[i] // copy to avoid sharing pointer into the slice
 		stepJSON, _ := json.Marshal(&s)
-		task := q.newTask(in, &s, stepJSON, pipelineJSON)
-		sCopy := s
-		entry := &taskEntry{task: task, step: &sCopy, status: taskPending, maxAttempts: q.maxAttempts}
-		if rs, ok := recoveredByName[s.Name]; ok {
-			if rs.Done {
-				q.transitionTaskLocked(entry, taskDone)
-			} else if !rs.StartedAt.IsZero() {
-				// Step was in-flight when the server crashed. Rather than
-				// re-dispatching immediately (which risks a duplicate
-				// side-effecting workload racing the original, still-running
-				// one), wait up to recoveryGrace for the owning worker to
-				// reconnect and renew its lease — see RenewLeases and
-				// scheduleRecoveryGraceLocked.
-				q.transitionTaskLocked(entry, taskRecovering)
-				entry.attempts = rs.Attempts
-				startedAt := rs.StartedAt
-				entry.startedAt = &startedAt
-				now := time.Now()
-				entry.leaseAt = &now
-				q.emit(projectID, "step.recovering", map[string]any{"run_id": runID, "step": s.Name})
-				q.scheduleRecoveryGraceLocked(runID, entry)
-			}
+		rs := recoveredByName[s.Name]
+		entry := &taskEntry{task: q.newTask(in, &s, stepJSON, pipelineJSON), step: &s, status: taskPending, attempts: rs.Attempts, maxAttempts: q.maxAttempts}
+		switch rs.Status {
+		case run.StepDone, run.StepFailed, run.StepSkipped, run.StepCanceled:
+			q.transitionTaskLocked(entry, taskStatus(rs.Status))
+		case run.StepRunning:
+			// Step was in-flight when the server crashed. Rather than
+			// re-dispatching immediately (which risks a duplicate
+			// side-effecting workload racing the original, still-running
+			// one), wait up to recoveryGrace for the owning worker to
+			// reconnect and renew its lease — see RenewLeases and
+			// scheduleRecoveryGraceLocked.
+			q.transitionTaskLocked(entry, taskRecovering)
+			entry.startedAt = rs.StartedAt
+			now := time.Now()
+			entry.leaseAt = &now
+			q.emit(projectID, "step.recovering", map[string]any{"run_id": runID, "step": s.Name})
+			q.scheduleRecoveryGraceLocked(runID, entry)
+		default:
+			// Waiting to start. Attempts on it are from before a retry: the
+			// next one continues the number, because the runtime key contains
+			// it, and the automatic retries count from here.
+			entry.maxAttempts += rs.Attempts
 		}
 		r.tasks[s.Name] = entry
 	}
+	// The server may have stopped after a step's failure was written and
+	// before all the skips that follow from it were.
+	for name, entry := range r.tasks {
+		switch entry.status {
+		case taskFailed, taskCanceled, taskSkipped:
+			q.skipDownstream(ctx, r, name)
+		}
+	}
 
 	if q.allTerminal(r) {
-		// All steps already in terminal state — finalise the run without
-		// re-queuing. Goes through the same finalizeRunLocked as every other
-		// termination path now, so this recovered run also gets its
-		// run.completed event and OnRunSuccess trigger (a real gap before
-		// this consolidation: a run that finished between its last write and
-		// the crash used to be silently finalized with no event at all) and
-		// a ReleaseRun call (cleans up a stale router reservation this run
-		// may still hold from before the crash).
-		runStatus := run.StatusSuccess
-		for _, e := range r.tasks {
-			if e.status == taskFailed {
-				runStatus = run.StatusFailed
-				break
-			}
-		}
-		q.finalizeRunLocked(r, runStatus)
+		// Everything had finished but the run's own end was not written.
+		q.finalizeRunLocked(r, runOutcome(r))
 		return q.takePendingLocked()
 	}
 
 	q.promoteReady(ctx, r)
 	q.runs[runID] = r
-	slog.Info("run recovered into queue", "run_id", runID, "recovered_steps", len(recovered))
+	slog.Info("run queued", "run_id", runID, "recovered_steps", len(recovered))
 	return q.takePendingLocked()
 }
 
@@ -637,14 +601,22 @@ func (q *Queue) finalizeRunIfAllTerminalLocked(r *runEntry) {
 	if !q.allTerminal(r) {
 		return
 	}
-	runStatus := run.StatusSuccess
+	q.finalizeRunLocked(r, runOutcome(r))
+}
+
+// runOutcome is the terminal status of a run whose steps are all terminal. A
+// canceled step means the run was being canceled.
+func runOutcome(r *runEntry) string {
+	status := run.StatusSuccess
 	for _, e := range r.tasks {
-		if e.status == taskFailed {
-			runStatus = run.StatusFailed
-			break
+		switch e.status {
+		case taskCanceled:
+			return run.StatusCanceled
+		case taskFailed:
+			status = run.StatusFailed
 		}
 	}
-	q.finalizeRunLocked(r, runStatus)
+	return status
 }
 
 // finalizeRunLocked ends a run this queue tracks: it leaves the queue, its
@@ -696,10 +668,15 @@ func (q *Queue) endRunLocked(projectID, runID, status string, pl *pipeline.Pipel
 }
 
 // FailRun ends a run that has a row but cannot be queued: it could not start,
-// or could not be recovered after a restart. Its unfinished steps end failed
-// with cause, which is where a run says why it failed.
+// or could not continue after a restart or a retry. Its unfinished steps end
+// failed with cause, which is where a run says why it failed. Like Recover it
+// leaves a run the queue tracks alone.
 func (q *Queue) FailRun(ctx context.Context, projectID, runID string, pl *pipeline.Pipeline, cause error) {
 	q.mu.Lock()
+	if _, tracked := q.runs[runID]; tracked {
+		q.mu.Unlock()
+		return
+	}
 	q.appendWrite("steps failed "+runID, func(ctx context.Context) error {
 		return q.failUnfinishedSteps(ctx, projectID, runID, cause.Error())
 	})
@@ -1199,7 +1176,7 @@ func (q *Queue) doneNames(r *runEntry) map[string]bool {
 func (q *Queue) allTerminal(r *runEntry) bool {
 	for _, entry := range r.tasks {
 		switch entry.status {
-		case taskDone, taskFailed, taskSkipped:
+		case taskDone, taskFailed, taskSkipped, taskCanceled:
 		default:
 			return false
 		}
@@ -1278,7 +1255,7 @@ func (q *Queue) runExpiredLocked(r *runEntry, cutoff time.Time) bool {
 
 // IsTracking reports whether runID is currently tracked in memory (added,
 // recovered, and not yet finalized/canceled/expired). Used by a periodic
-// DB-truth reconciler (see piper.go's recoverInterruptedRuns) to skip a run
+// DB-truth reconciler (runlifecycle's RecoverInterruptedRuns) to skip a run
 // this Queue instance is still actively processing, so it doesn't get
 // double-added — the reconciler only needs to act on rows the DB says are
 // non-terminal but that no longer show up here.

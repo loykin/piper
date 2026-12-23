@@ -28,6 +28,11 @@ type Repository interface {
 	// second finalize attempt racing the first, gets applied=false (not an
 	// error) instead of clobbering whichever terminal status won first.
 	FinalizeStatusCAS(ctx context.Context, projectID, id, to string, endedAt *time.Time) (applied bool, err error)
+	// ReopenFailed takes a failed run back to running, in one transaction:
+	// the run loses its end time and every step that is not done is pending
+	// again, without error and times but with its attempts. It applies only
+	// to a failed run; for any other, or none, applied is false.
+	ReopenFailed(ctx context.Context, projectID, id string) (applied bool, err error)
 	Delete(ctx context.Context, projectID, id string) error
 	GetLatestSuccessful(ctx context.Context, projectID, pipelineName string) (*Run, error)
 	// ListTerminalBefore returns terminal (non-running) runs

@@ -35,8 +35,9 @@ must follow these rules so standalone and federated routing expose the same API.
   returns its documented resource or detail envelope. Clients must not accept
   undocumented legacy response unions.
 - A `POST` that creates one or more resources returns `201`, including action
-  endpoints such as rerun, retry, backfill, and new viewer creation. An
-  idempotent viewer open that returns an already-running resource returns `200`. A
+  endpoints such as rerun, backfill, and new viewer creation. An
+  idempotent viewer open that returns an already-running resource returns `200`,
+  and so does an action on an existing resource (cancel, retry). A
   successful mutation with no response body returns `204`. `DELETE` returns
   `204` unless it starts an asynchronous operation represented by a resource.
 - Retriable mutations accept `Idempotency-Key`. Within a project the key

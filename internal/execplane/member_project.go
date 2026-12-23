@@ -92,12 +92,10 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 			})
 		},
 		Cancel: p.CancelRun,
-		Rerun: func(ctx context.Context, projectID, runID string, failedOnly bool) (string, error) {
-			return p.runs.RerunRun(ctx, projectID, runID, failedOnly, projectclient.OperationID(ctx))
+		Rerun: func(ctx context.Context, projectID, runID string) (string, error) {
+			return p.runs.RerunRun(ctx, projectID, runID, projectclient.OperationID(ctx))
 		},
-		RetryStep: func(ctx context.Context, projectID, runID, stepName string) (string, error) {
-			return p.runs.RetryStep(ctx, projectID, runID, stepName, projectclient.OperationID(ctx))
-		},
+		Retry:     p.RetryRun,
 		Stats:     p.stats,
 		Artifacts: &piperArtifacts{p: p},
 		Hooks:     &piperRunHooks{p: p},

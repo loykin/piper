@@ -6,6 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
 )
 
 func TestBuildBaseURLIncludesProxyPrefix(t *testing.T) {
@@ -257,6 +260,40 @@ func TestClientErrorDoesNotLeakEndpointOrToken(t *testing.T) {
 	}
 	if containsSubstring(err.Error(), srv.URL) {
 		t.Fatalf("error message leaked the endpoint: %q", err.Error())
+	}
+}
+
+func TestExecuteCellDoesNotAbortWaitingRequests(t *testing.T) {
+	var content map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		var req wireMessage
+		if err := conn.ReadJSON(&req); err != nil {
+			return
+		}
+		_ = json.Unmarshal(req.Content, &content)
+		parent, _ := json.Marshal(req.Header)
+		_ = conn.WriteJSON(wireMessage{Header: msgHeader{MsgType: "execute_reply"}, ParentHeader: parent, Content: json.RawMessage(`{"status":"ok"}`), Channel: "shell"})
+		_ = conn.WriteJSON(wireMessage{Header: msgHeader{MsgType: "status"}, ParentHeader: parent, Content: json.RawMessage(`{"execution_state":"idle"}`), Channel: "iopub"})
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ch, err := DialChannel(ctx, srv.URL, "p1", "nb1", "kernel-1", "sess-1", "")
+	if err != nil {
+		t.Fatalf("DialChannel: %v", err)
+	}
+	defer func() { _ = ch.Close() }()
+	if _, err := ch.ExecuteCell(ctx, "x = 1", nil); err != nil {
+		t.Fatalf("ExecuteCell: %v", err)
+	}
+	// The kernel treats an absent field as true, so it must be sent.
+	if got, sent := content["stop_on_error"]; !sent || got != false {
+		t.Fatalf("stop_on_error = %v (sent=%v), want false on the wire", got, sent)
 	}
 }
 

@@ -651,6 +651,31 @@ func TestCreateExecution_ConflictDetection(t *testing.T) {
 	}
 }
 
+func TestAbortedCellFailsTheExecution(t *testing.T) {
+	h := newHarness(t, PolicyAllowed)
+	h.seedNotebook("nb.ipynb", 1)
+	h.gateway.executeFn = func(context.Context, string, jupyter.OutputSink) (*jupyter.ExecuteResult, error) {
+		return &jupyter.ExecuteResult{Status: "aborted"}, nil
+	}
+
+	exec, _, err := h.svc.CreateExecution(context.Background(), memberActor, testProject, testNotebook, CreateExecutionRequest{Kind: KindNotebook, Path: "nb.ipynb"}, "")
+	if err != nil {
+		t.Fatalf("CreateExecution: %v", err)
+	}
+	final := waitTerminal(t, h.svc, testProject, exec.ID, 2*time.Second)
+	const want = "the cell did not run because another cell on the kernel failed or was stopped"
+	if final.Status != StatusFailed || final.ErrorMessage != want {
+		t.Errorf("final = %q (msg=%q), want failed (msg=%q)", final.Status, final.ErrorMessage, want)
+	}
+	original, _, err := h.gateway.ReadNotebook(context.Background(), nil, "nb.ipynb")
+	if err != nil {
+		t.Fatalf("ReadNotebook(original): %v", err)
+	}
+	if original.Cells[0].ExecutionCount != nil {
+		t.Error("original notebook was written")
+	}
+}
+
 func TestCancelExecution_AwaitingApproval(t *testing.T) {
 	h := newHarness(t, PolicyApprovalRequired)
 	h.seedNotebook("nb.ipynb", 1)

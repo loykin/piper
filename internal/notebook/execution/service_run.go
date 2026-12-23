@@ -122,9 +122,13 @@ func (s *Service) runExecution(ctx context.Context, exec *NotebookExecution) {
 			s.publish(exec.ProjectID, "notebook.execution.progress", execFields(exec))
 			lastProgress = time.Now()
 		}
-		if result.Status == "error" {
+		if result.Status != "ok" {
 			cellFailed = true
-			exec.ErrorMessage = truncateStr(result.ErrorName+": "+result.ErrorValue, 500)
+			if result.Status == "error" {
+				exec.ErrorMessage = truncateStr(result.ErrorName+": "+result.ErrorValue, 500)
+			} else {
+				exec.ErrorMessage = "the cell did not run because another cell on the kernel failed or was stopped"
+			}
 			break
 		}
 	}

@@ -28,7 +28,7 @@ type OutputSink interface {
 // ExecuteResult summarizes a completed (or aborted) execute_request.
 type ExecuteResult struct {
 	ExecutionCount int
-	Status         string // "ok" | "error" | "abort"
+	Status         string // "ok" | "error" | "aborted"
 	ErrorName      string
 	ErrorValue     string
 	Traceback      []string
@@ -117,7 +117,9 @@ func (ch *Channel) ExecuteCell(ctx context.Context, code string, sink OutputSink
 		StoreHistory:    true,
 		UserExpressions: map[string]string{},
 		AllowStdin:      false,
-		StopOnError:     true,
+		// Sent explicitly: the kernel's default is true, which aborts every
+		// request waiting in its queue, other clients' included, when this cell fails.
+		StopOnError: false,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("jupyter: encode execute_request: %w", err)

@@ -15,6 +15,8 @@ import (
 	"log"
 	"log/slog"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/loykin/piper/internal/logsink"
 	pdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
@@ -46,6 +48,12 @@ func runEmbeddedAgentExec() int {
 		slog.Error("agent exec: unexpected positional arguments", "args", fs.Args())
 		return 1
 	}
+
+	// A stop signals the whole process group, the step's command included, and
+	// kills the group when this process has not ended in time. So the agent
+	// ends only after its command: received and dropped, not ignored, because
+	// the command would inherit that.
+	signal.Notify(make(chan os.Signal, 1), os.Interrupt, syscall.SIGTERM)
 
 	task, err := agentpkg.DecodeTaskFile(*taskFile)
 	if err != nil {

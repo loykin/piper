@@ -3,6 +3,8 @@ package agent
 import (
 	"strings"
 	"testing"
+
+	"github.com/loykin/piper/internal/proto"
 )
 
 func TestBuildAgentExecRequiresResultAndTaskFile(t *testing.T) {
@@ -32,5 +34,15 @@ func TestBuildAgentExecPassesTheTaskOnlyAsAFile(t *testing.T) {
 		if strings.Contains(joined, flag) {
 			t.Fatalf("child args contain %s: %s", flag, joined)
 		}
+	}
+}
+
+func TestTruncateForTerminationLogStaysReadable(t *testing.T) {
+	data, err := WriteAgentResult(truncateForTerminationLog(proto.TaskResult{TaskID: "r:s", Error: "boom " + strings.Repeat("\"\n", 5000)}))
+	if err != nil || len(data) > 4096 {
+		t.Fatalf("len = %d, err = %v", len(data), err)
+	}
+	if got, err := ReadAgentResult(data); err != nil || got.TaskID != "r:s" || !strings.HasPrefix(got.Error, "boom ") {
+		t.Fatalf("result = %+v, %v", got, err)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 
 	"github.com/loykin/piper/internal/proto"
 )
@@ -98,6 +99,8 @@ type AgentResult struct {
 
 const agentResultVersion = 1
 
+const terminationLog = "/dev/termination-log"
+
 // WriteAgentResult serializes result to JSON for use in AgentResult files.
 func WriteAgentResult(result proto.TaskResult) ([]byte, error) {
 	ar := AgentResult{Version: agentResultVersion, Result: result}
@@ -122,13 +125,17 @@ func DeliverResult(result proto.TaskResult, resultFile string) error {
 }
 
 // WriteResultFile atomically writes an AgentResult JSON to path.
-// For /dev/termination-log (K8s) atomic rename is skipped (char device).
+// On k8s path is the termination log: a device, so it is not renamed into
+// place, and limited in size, so the result is cut to fit.
 func WriteResultFile(path string, result proto.TaskResult) error {
+	if path == terminationLog {
+		result = truncateForTerminationLog(result)
+	}
 	data, err := WriteAgentResult(result)
 	if err != nil {
 		return err
 	}
-	if path == "/dev/termination-log" {
+	if path == terminationLog {
 		return writeFile(path, data)
 	}
 	return writeFileAtomic(path, data)
@@ -155,4 +162,54 @@ func writeFileAtomic(path string, data []byte) error {
 		return err
 	}
 	return os.Rename(tmpName, path)
+}
+
+// truncateForTerminationLog trims an AgentResult JSON to fit within
+// Kubernetes termination message limit (4096 bytes).
+func truncateForTerminationLog(result proto.TaskResult) proto.TaskResult {
+	const (
+		maxError  = 2048
+		softLimit = 3584
+		hardLimit = 4096
+	)
+	if len(result.Error) > maxError {
+		result.Error = result.Error[:maxError] + "... [truncated]"
+	}
+	data, err := json.Marshal(AgentResult{Version: agentResultVersion, Result: result})
+	if err != nil || len(data) <= softLimit {
+		return result
+	}
+	// Shrink error further until it fits.
+	for len(result.Error) > 0 && len(data) > softLimit {
+		cut := len(result.Error) / 2
+		if cut == 0 {
+			break
+		}
+		result.Error = result.Error[:cut] + "... [truncated]"
+		data, err = json.Marshal(AgentResult{Version: agentResultVersion, Result: result})
+		if err != nil {
+			break
+		}
+	}
+	if len(data) > softLimit && len(result.Metrics) > 0 {
+		metrics := make(map[string]float64, len(result.Metrics))
+		keys := make([]string, 0, len(result.Metrics))
+		for key, value := range result.Metrics {
+			metrics[key] = value
+			keys = append(keys, key)
+		}
+		result.Metrics = metrics
+		sort.Strings(keys)
+		for i := len(keys) - 1; i >= 0 && len(data) > softLimit; i-- {
+			delete(result.Metrics, keys[i])
+			data, err = json.Marshal(AgentResult{Version: agentResultVersion, Result: result})
+			if err != nil {
+				break
+			}
+		}
+	}
+	if len(data) > hardLimit {
+		result.Error = "task failed; detail exceeded termination message limit"
+	}
+	return result
 }

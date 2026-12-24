@@ -140,7 +140,8 @@ func (s *ProcessSupervisor) Start(spec ProcessSpec, onExit ExitHandler) (pid int
 		// Truncate (>) rather than append (>>) so that a restarted process starts
 		// with a fresh log file: processlog follows it from the start, so appending would re-deliver old lines on every restart.
 		// Using `"$@"` with `--` correctly handles args that contain spaces or quotes.
-		args = append([]string{"sh", "-c", `"$@" > "$PIPER_LOG_FILE" 2>&1`, "--"}, args...)
+		// exec, so the process a stop waits for is the command, not the shell.
+		args = append([]string{"sh", "-c", `exec "$@" > "$PIPER_LOG_FILE" 2>&1`, "--"}, args...)
 		// Copy Env to avoid mutating the caller's map.
 		newEnv := make(map[string]string, len(spec.Env)+1)
 		for k, v := range spec.Env {

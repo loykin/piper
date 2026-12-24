@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"syscall"
 
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/redact"
@@ -84,35 +83,8 @@ func (e *CommandExecutor) Execute(ctx context.Context, step *pipeline.Step, cfg 
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	cmd.Env = env
-	// Deliberately NOT Setpgid: true. When this executor runs inside "piper
-	// agent exec" (the baremetal driver's subprocess wrapper, see
-	// cmd/piper/commands/agent.go), giving this command its own process
-	// group means provisr's Stop() — which sends SIGTERM/SIGKILL to the
-	// *wrapper's* process group — never reaches it: the wrapper can be
-	// killed by the raw signal before its own Go-level ctx.Done() handler
-	// gets scheduled, orphaning this command. Leaving it in the wrapper's
-	// group means the OS itself delivers that same group signal here too,
-	// with no dependency on any Go code running in between. The ctx.Done()
-	// branch below still kills it directly as a second line of defense for
-	// cancellation that isn't accompanied by a process-group signal (e.g.
-	// local "piper run").
-	if err := cmd.Start(); err != nil {
-		return "", err
-	}
-	done := make(chan error, 1)
-	go func() {
-		done <- cmd.Wait()
-	}()
-	select {
-	case err := <-done:
-		return workDir, err
-	case <-ctx.Done():
-		if cmd.Process != nil {
-			_ = syscall.Kill(cmd.Process.Pid, syscall.SIGKILL)
-		}
-		<-done
-		return workDir, ctx.Err()
-	}
+	// The command stays in the agent's process group, so a stop reaches it.
+	return workDir, cmd.Run()
 }
 
 func redactArgs(args []string) []string {

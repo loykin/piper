@@ -29,7 +29,6 @@ import (
 
 	piper "github.com/loykin/piper"
 	"github.com/loykin/piper/internal/notebook"
-	"github.com/loykin/piper/internal/pipeline/worker/agent"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/store"
 )
@@ -40,10 +39,6 @@ const (
 )
 
 func main() {
-	if len(os.Args) >= 3 && os.Args[1] == "agent" && os.Args[2] == "exec" {
-		os.Exit(runAgentExec(os.Args[3:]))
-	}
-
 	addr := flag.String("addr", "127.0.0.1:18080", "HTTP listen address (UI and /api)")
 	workloadAddr := flag.String("workload-addr", "127.0.0.1:18081", "workload listener address (/metrics, /health)")
 	flag.Parse()
@@ -277,53 +272,4 @@ func waitHTTP(ctx context.Context, url string) error {
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-}
-
-func runAgentExec(args []string) int {
-	var (
-		taskFile   string
-		outputDir  string
-		inputDir   string
-		resultFile string
-	)
-	fs := flag.NewFlagSet("agent exec", flag.ContinueOnError)
-	fs.StringVar(&taskFile, "task-file", "", "")
-	fs.StringVar(&outputDir, "output-dir", "", "")
-	fs.StringVar(&inputDir, "input-dir", "", "")
-	fs.StringVar(&resultFile, "result-file", "", "")
-	if err := fs.Parse(args); err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "agent exec parse flags: %v\n", err)
-		return 1
-	}
-
-	if len(fs.Args()) != 0 {
-		_, _ = fmt.Fprintf(os.Stderr, "agent exec unexpected args: %v\n", fs.Args())
-		return 1
-	}
-	task, err := agent.DecodeTaskFile(taskFile)
-	if err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "agent exec decode task: %v\n", err)
-		return 1
-	}
-	runner, err := agent.New(agent.Config{
-		Access:    task.Access,
-		OutputDir: outputDir,
-		InputDir:  inputDir,
-	})
-	if err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "agent exec runner init: %v\n", err)
-		return 1
-	}
-	// See cmd/piper/commands/agent.go for why this needs a SIGTERM handler:
-	// without it, the baremetal driver's Stop()/cancelRun/timeout signal
-	// kills this process before its child (its own process group) can be
-	// cleaned up by internal/pipeline/executor/command.go's ctx.Done() branch.
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
-	result := runner.Run(ctx, task)
-	if err := agent.DeliverResult(result, resultFile); err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "agent exec deliver result: %v\n", err)
-		return 1
-	}
-	return 0
 }

@@ -200,21 +200,6 @@ func TestCommandExecutor_nonZeroExit(t *testing.T) {
 	}
 }
 
-func TestCommandExecutor_contextCancel(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	step := &pipeline.Step{
-		Name: "sleep",
-		Run:  pipeline.Run{Command: []string{"sleep", "10"}},
-	}
-	ex := &CommandExecutor{}
-	_, err := ex.Execute(ctx, step, cfg(t))
-	if err == nil {
-		t.Fatal("expected error from cancelled context")
-	}
-}
-
 func TestCommandExecutor_nilWriters(t *testing.T) {
 	step := &pipeline.Step{
 		Name: "ok",

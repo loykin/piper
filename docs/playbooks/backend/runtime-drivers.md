@@ -79,6 +79,14 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   from the attempt's start time, also when it hands the step over after a
   restart, so nothing else stores it. A step that ended while the server was
   down is recovered without a deadline: its own result counts.
+- On baremetal provisr is the only one that stops a process: SIGTERM to the
+  group, then SIGKILL to the group if the process it started is still there
+  when the grace period ends. So the process given to it must not end before
+  the command it runs: `piper agent exec` waits for the step's command, and a
+  shell wrapper uses `exec`. Neither kills anything itself. A process that a
+  command leaves behind and that ignores SIGTERM is not stopped.
+- `piper agent exec` has one implementation, `internal/execplane/agent_exec.go`.
+  It runs in every binary that imports Piper, tests included, before `main`.
 - Host files a driver recovers from (PID files, meta sidecars, logs) live in
   a directory owned by the installation — under `server.data_dir` or another
   installation-owned root such as `notebook.notebooks_root` — and the

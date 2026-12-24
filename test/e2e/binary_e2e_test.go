@@ -262,6 +262,9 @@ func TestBinaryE2E_TimeoutStopsTheCommand(t *testing.T) {
 	command := func(name string) string {
 		return fmt.Sprintf(`["sh", "-c", "sleep 300 & echo $$ $! > %s; wait"]`, filepath.Join(workDir, name+".pids"))
 	}
+	ignoresTerm := func(name string) string {
+		return fmt.Sprintf(`["sh", "-c", "trap '' TERM; sleep 300 & echo $$ $! > %s; wait"]`, filepath.Join(workDir, name+".pids"))
+	}
 	runID := binaryE2EPostRun(t, serverURL, fmt.Sprintf(`
 apiVersion: piper/v1
 kind: Pipeline
@@ -275,7 +278,7 @@ spec:
     - name: over-restart
       run: {command: %s}
       options: {timeout: 8}
-`, command("short"), command("over-restart")))
+`, ignoresTerm("short"), command("over-restart")))
 
 	waitTimedOut := func(name string) {
 		t.Helper()

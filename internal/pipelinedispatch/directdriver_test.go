@@ -12,7 +12,7 @@ import (
 // fakeDirectDriver is a minimal pdriver.Driver double shared by
 // DockerBackend/BaremetalBackend tests, which can't use a real Docker daemon
 // or spawn real subprocesses the way the driver-level contract tests
-// (internal/pipeline/worker/driver/{docker,baremetal}) do.
+// (internal/pipeline/pipelinedriver/{docker,baremetal}) do.
 type fakeDirectDriver struct {
 	startFn func(ctx context.Context, task *proto.Task, spec pdriver.ExecSpec) (pdriver.Handle, error)
 	waitFn  func(ctx context.Context, handle pdriver.Handle) (pdriver.Exit, error)

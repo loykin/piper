@@ -15,6 +15,7 @@ import (
 	k8sdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver/k8s"
 	"github.com/loykin/piper/internal/proto"
 	corev1 "k8s.io/api/core/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 )
@@ -54,13 +55,15 @@ type Runtime struct {
 	initErr    error
 
 	mu      sync.Mutex
-	handles map[string]*trackedTask // runtimeKey → task
+	handles map[string]*trackedTask // runtimeKey → step, from Dispatch or Resume to its end
+	starts  sync.WaitGroup          // Jobs being created
 }
 
 type trackedTask struct {
-	handle pdriver.Handle
-	cancel context.CancelFunc
-	logs   logsink.LogSink
+	runID    string
+	cancel   context.CancelFunc
+	logs     logsink.LogSink
+	canceled bool
 }
 
 func New(cfg Config) *Runtime {
@@ -90,14 +93,108 @@ func (a *Runtime) InitError() error {
 	return a.initErr
 }
 
-// Dispatch starts a pipeline task without going through the gRPC dispatcher.
-// It is used by the in-process Kubernetes runtime backend.
-func (a *Runtime) Dispatch(ctx context.Context, task *proto.Task) error {
-	return a.dispatchPipeline(ctx, task)
+// Dispatch takes over a step to start; it never refuses one, because the
+// cluster schedules the Jobs. The step is registered before Dispatch returns,
+// so a cancel finds it, and its Job is created after that.
+func (a *Runtime) Dispatch(task *proto.Task) error {
+	key := a.runtimeKey(task)
+	ctx := a.track(task, key)
+	a.starts.Add(1)
+	go func() {
+		defer a.starts.Done()
+		a.start(ctx, task, key)
+	}()
+	return nil
 }
 
-// CancelRun stops every Kubernetes Job for runID in the configured namespace
-// scope, tracked in memory or not.
+func (a *Runtime) runtimeKey(task *proto.Task) string {
+	return pdriver.RuntimeKey(a.cfg.RuntimeID, task.RunID, task.StepName, task.Attempt)
+}
+
+func (a *Runtime) start(ctx context.Context, task *proto.Task, key string) {
+	handle, namespace, logs, err := a.createJob(task, key)
+	a.mu.Lock()
+	tracked := a.handles[key]
+	tracked.logs = logs
+	canceled := tracked.canceled
+	a.mu.Unlock()
+	if err != nil {
+		if !a.untrack(key).canceled {
+			a.report(pdriver.TaskHandle(task, key), pdriver.Exit{InfraFailure: err})
+		}
+		return
+	}
+	if canceled { // CancelRun may have looked before the Job was there
+		a.untrack(key)
+		if err := a.driver.Stop(context.Background(), handle, 0); err != nil && !k8serrors.IsNotFound(err) {
+			slog.Warn("k8s pipeline: stop canceled step failed", "task_id", handle.TaskID, "err", err)
+		}
+		return
+	}
+	go a.observe(ctx, handle)
+	if logs != nil {
+		go streamJobLogs(ctx, a.cfg.K8s.Client, namespace, handle.RuntimeKey, task, logs)
+	}
+}
+
+// createJob prepares the step and creates its Job. A cancel or a server stop
+// does not interrupt it: a request cut off halfway could leave a Job behind.
+// The returned sink must be stopped, also after an error.
+func (a *Runtime) createJob(task *proto.Task, key string) (handle pdriver.Handle, namespace string, logs logsink.LogSink, err error) {
+	// Resolve image and namespace here (runtime layer), not inside the driver.
+	image, err := pdriver.ResolveImage(task, pdriver.K8sImage)
+	if err != nil {
+		return handle, "", nil, err
+	}
+	namespace, err = pdriver.ResolveNamespace(task)
+	if err != nil {
+		return handle, "", nil, err
+	}
+	if len(a.cfg.K8s.Namespaces) > 0 && !slices.Contains(a.cfg.K8s.Namespaces, namespace) {
+		return handle, "", nil, fmt.Errorf("k8s pipeline runtime: namespace %q is not in the allowed list", namespace)
+	}
+
+	if a.cfg.PlanStep == nil {
+		return handle, "", nil, fmt.Errorf("k8s pipeline runtime: PlanStep is required")
+	}
+	ctx := context.Background()
+	plan, err := a.cfg.PlanStep(ctx, task.ProjectID)
+	if err != nil {
+		return handle, "", nil, fmt.Errorf("plan step access: %w", err)
+	}
+	task.Access = plan.Access
+	if a.cfg.LogClient != nil {
+		logs = logsink.NewRedactingSink(logsink.NewBufferedLogSink(task.ProjectID, a.cfg.LogClient), logsink.ValuesFromEnv(task.Env))
+	}
+	handle, err = a.driver.Start(ctx, task, pdriver.ExecSpec{
+		RuntimeKey: key,
+		Image:      image,
+		Namespace:  namespace,
+		InputDir:   plan.InputDir,
+		OutputDir:  plan.OutputDir,
+		LogSink:    logs,
+	})
+	return handle, namespace, logs, err
+}
+
+// Close waits, bounded by ctx, for the Jobs being created, so that a restart
+// finds each step's Job or its recorded failure. Created Jobs run on.
+func (a *Runtime) Close(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		a.starts.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// CancelRun stops every Kubernetes Job for runID in the configured namespaces.
+// A Job that is still being created is deleted by start.
 func (a *Runtime) CancelRun(ctx context.Context, runID string) error {
 	if runID == "" {
 		return nil
@@ -108,71 +205,18 @@ func (a *Runtime) CancelRun(ctx context.Context, runID string) error {
 	if len(a.cfg.K8s.Namespaces) == 0 {
 		return fmt.Errorf("k8s pipeline runtime: at least one namespace is required for run cancellation")
 	}
+	a.mu.Lock()
+	for _, tracked := range a.handles {
+		if tracked.runID == runID {
+			tracked.canceled = true
+			tracked.cancel()
+		}
+	}
+	a.mu.Unlock()
 	for _, namespace := range a.cfg.K8s.Namespaces {
-		if err := a.cancelPipelineRun(ctx, pipelineCancelRunRequest{RunID: runID, Namespace: namespace}); err != nil {
+		if err := a.runStopper.StopRun(ctx, runID, namespace); err != nil {
 			return err
 		}
-	}
-	return nil
-}
-
-type pipelineCancelRunRequest struct {
-	RunID     string `json:"run_id"`
-	Namespace string `json:"namespace,omitempty"`
-}
-
-func (a *Runtime) dispatchPipeline(ctx context.Context, task *proto.Task) error {
-	if task == nil {
-		return fmt.Errorf("task is required")
-	}
-	if a.initErr != nil {
-		return a.initErr
-	}
-
-	// Resolve image and namespace here (runtime layer), not inside the driver.
-	image, err := pdriver.ResolveImage(task, pdriver.K8sImage)
-	if err != nil {
-		return err
-	}
-	namespace, err := pdriver.ResolveNamespace(task)
-	if err != nil {
-		return err
-	}
-	if len(a.cfg.K8s.Namespaces) > 0 && !slices.Contains(a.cfg.K8s.Namespaces, namespace) {
-		return fmt.Errorf("k8s pipeline runtime: namespace %q is not in the allowed list", namespace)
-	}
-
-	if a.cfg.PlanStep == nil {
-		return fmt.Errorf("k8s pipeline runtime: PlanStep is required")
-	}
-	plan, err := a.cfg.PlanStep(ctx, task.ProjectID)
-	if err != nil {
-		return fmt.Errorf("plan step access: %w", err)
-	}
-	task.Access = plan.Access
-	execEnv := append([]string{}, task.Env...)
-	spec := pdriver.ExecSpec{
-		RuntimeKey: pdriver.RuntimeKey(a.cfg.RuntimeID, task.RunID, task.StepName, task.Attempt),
-		Image:      image,
-		Namespace:  namespace,
-		InputDir:   plan.InputDir,
-		OutputDir:  plan.OutputDir,
-	}
-	if a.cfg.LogClient != nil {
-		spec.LogSink = logsink.NewRedactingSink(logsink.NewBufferedLogSink(task.ProjectID, a.cfg.LogClient), logsink.ValuesFromEnv(execEnv))
-	}
-
-	handle, err := a.driver.Start(ctx, task, spec)
-	if err != nil {
-		if spec.LogSink != nil {
-			spec.LogSink.Stop()
-		}
-		return err
-	}
-
-	waitCtx := a.track(handle, spec.LogSink)
-	if spec.LogSink != nil {
-		go streamJobLogs(waitCtx, a.cfg.K8s.Client, spec.Namespace, handle.RuntimeKey, task, spec.LogSink)
 	}
 	return nil
 }
@@ -180,42 +224,46 @@ func (a *Runtime) dispatchPipeline(ctx context.Context, task *proto.Task) error 
 // Resume takes over the Job an earlier server process created for the task's
 // attempt. Its result is reported like a dispatched one's.
 func (a *Runtime) Resume(task *proto.Task) {
-	handle, err := a.driver.Recover(context.Background(), task, pdriver.RuntimeKey(a.cfg.RuntimeID, task.RunID, task.StepName, task.Attempt))
+	key := a.runtimeKey(task)
+	ctx := a.track(task, key)
+	handle, err := a.driver.Recover(context.Background(), task, key)
 	if err != nil {
-		go a.report(pdriver.TaskHandle(task, ""), pdriver.Exit{InfraFailure: err}) // the caller holds the queue's lock
+		a.untrack(key)
+		go a.report(pdriver.TaskHandle(task, key), pdriver.Exit{InfraFailure: err}) // the caller holds the queue's lock
 		return
 	}
-	a.track(handle, nil)
+	go a.observe(ctx, handle)
 }
 
-// track registers the Job for cancellation and observes it to its end. The
-// returned context ends when the Job is over or canceled.
-func (a *Runtime) track(handle pdriver.Handle, logs logsink.LogSink) context.Context {
+// track registers the step for cancellation. The returned context ends when
+// the step is over or canceled.
+func (a *Runtime) track(task *proto.Task, key string) context.Context {
 	parentCtx := a.cfg.Context
 	if parentCtx == nil {
 		parentCtx = context.Background()
 	}
 	waitCtx, cancel := context.WithCancel(parentCtx)
 	a.mu.Lock()
-	a.handles[handle.RuntimeKey] = &trackedTask{handle: handle, cancel: cancel, logs: logs}
+	a.handles[key] = &trackedTask{runID: task.RunID, cancel: cancel}
 	a.mu.Unlock()
-	go a.observe(waitCtx, handle)
 	return waitCtx
 }
 
+// untrack undoes track and stops the step's log sink.
+func (a *Runtime) untrack(key string) *trackedTask {
+	a.mu.Lock()
+	tracked := a.handles[key]
+	delete(a.handles, key)
+	a.mu.Unlock()
+	tracked.cancel()
+	if tracked.logs != nil {
+		tracked.logs.Stop()
+	}
+	return tracked
+}
+
 func (a *Runtime) observe(ctx context.Context, handle pdriver.Handle) {
-	defer func() {
-		a.mu.Lock()
-		tracked := a.handles[handle.RuntimeKey]
-		if tracked != nil {
-			tracked.cancel()
-		}
-		delete(a.handles, handle.RuntimeKey)
-		a.mu.Unlock()
-		if tracked != nil && tracked.logs != nil {
-			tracked.logs.Stop()
-		}
-	}()
+	defer a.untrack(handle.RuntimeKey)
 
 	exit, err := a.driver.Wait(ctx, handle)
 	if err != nil {
@@ -305,27 +353,6 @@ func containerStarted(pod *corev1.Pod) bool {
 		}
 	}
 	return false
-}
-
-func (a *Runtime) cancelPipelineRun(ctx context.Context, req pipelineCancelRunRequest) error {
-	if req.RunID == "" {
-		return nil
-	}
-	a.mu.Lock()
-	for _, tracked := range a.handles {
-		if tracked.handle.RunID == req.RunID {
-			tracked.cancel()
-		}
-	}
-	a.mu.Unlock()
-
-	if a.runStopper == nil {
-		return fmt.Errorf("pipeline driver does not support run cancellation")
-	}
-	if err := a.runStopper.StopRun(ctx, req.RunID, req.Namespace); err != nil {
-		return err
-	}
-	return nil
 }
 
 // Observe runs the K8s Job reconcile loop (implements the outer Observe contract).

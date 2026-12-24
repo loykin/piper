@@ -74,9 +74,8 @@ dependencies of every package with `go list -deps`:
   on it (`internal/app`, the root package, `cmd/`, `examples/`). Drivers
   may depend on each other.
 - A domain package names only the contract it owns or consumes: the
-  queue dispatches through `queue.ExecutionBackend` (with `CancelableBackend`,
-  `RunOwner`, `DispatchError`), which `internal/pipelinedispatch`
-  implements; notebooks, serving and viewers through their `Driver`
+  queue dispatches through `queue.ExecutionBackend`, which
+  `internal/pipelinedispatch` implements; notebooks, serving and viewers through their `Driver`
   interfaces. A new driver package is added to the script's list.
 
 ## Runtime name rule

@@ -49,7 +49,7 @@ func TestPipelineDispatchCreatesJob(t *testing.T) {
 	stepJSON, _ := json.Marshal(step)
 	pipelineJSON, _ := json.Marshal(pl)
 
-	if err := a.dispatchPipeline(context.Background(), &proto.Task{
+	if err := a.Dispatch(&proto.Task{
 		ProjectID: "proj-a",
 		ID:        "run-1:train",
 		RunID:     "run-1",
@@ -57,7 +57,10 @@ func TestPipelineDispatchCreatesJob(t *testing.T) {
 		Step:      stepJSON,
 		Pipeline:  pipelineJSON,
 	}); err != nil {
-		t.Fatalf("dispatchPipeline returned error: %v", err)
+		t.Fatalf("Dispatch returned error: %v", err)
+	}
+	if err := a.Close(context.Background()); err != nil { // the Job is being created
+		t.Fatal(err)
 	}
 	jobs, err := client.BatchV1().Jobs("run-placement").List(context.Background(), metav1.ListOptions{})
 	if err != nil {
@@ -107,8 +110,8 @@ func TestPipelineCancelDeletesJobs(t *testing.T) {
 	})
 	a := New(Config{K8s: K8sConfig{Client: client, Namespaces: []string{"runs"}}})
 
-	if err := a.cancelPipelineRun(context.Background(), pipelineCancelRunRequest{RunID: "run-1", Namespace: "runs"}); err != nil {
-		t.Fatalf("cancelPipelineRun returned error: %v", err)
+	if err := a.CancelRun(context.Background(), "run-1"); err != nil {
+		t.Fatalf("CancelRun returned error: %v", err)
 	}
 	jobs, err := client.BatchV1().Jobs("runs").List(context.Background(), metav1.ListOptions{})
 	if err != nil {
@@ -116,6 +119,53 @@ func TestPipelineCancelDeletesJobs(t *testing.T) {
 	}
 	if len(jobs.Items) != 0 {
 		t.Fatalf("jobs = %d, want 0", len(jobs.Items))
+	}
+}
+
+// A step that is slow to start holds up neither another step nor a cancel. A
+// cancel meanwhile finds no Job yet, so the Job is deleted once it is there,
+// and nothing is reported.
+func TestCancelWhileJobIsCreated(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	release := make(chan struct{})
+	creating := make(chan struct{}, 2)
+	a := New(Config{
+		RuntimeID: "k8s",
+		PlanStep: func(context.Context, string) (access.StepPlan, error) {
+			creating <- struct{}{}
+			<-release
+			return access.StepPlan{InputDir: access.ContainerInputDir, OutputDir: access.ContainerOutputDir}, nil
+		},
+		K8s:          K8sConfig{Client: client, Namespaces: []string{"runs"}},
+		ReportResult: func(result proto.TaskResult) error { t.Errorf("reported %+v", result); return nil },
+	})
+	step := pipeline.Step{Name: "train", Driver: manifest.DriverSpec{K8s: &manifest.DriverK8sSpec{Image: "python:3.12", Namespace: "runs"}}}
+	stepJSON, _ := json.Marshal(step)
+	for _, run := range []string{"run-1", "run-2"} {
+		if err := a.Dispatch(&proto.Task{ID: run + ":train", RunID: run, StepName: "train", Attempt: 1, Step: stepJSON}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		select {
+		case <-creating:
+		case <-time.After(5 * time.Second):
+			t.Fatal("a slow start held up another step")
+		}
+	}
+	if err := a.CancelRun(context.Background(), "run-1"); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if err := a.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := client.BatchV1().Jobs("runs").List(context.Background(), metav1.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs.Items) != 1 || jobs.Items[0].Labels["piper.io/run-id"] != "run-2" {
+		t.Fatalf("jobs = %+v, want only run-2's", jobs.Items)
 	}
 }
 

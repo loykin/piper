@@ -2,13 +2,9 @@ package pipelinedispatch
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"sync"
-	"time"
 
 	"github.com/loykin/piper/internal/access"
-	iagent "github.com/loykin/piper/internal/agent"
 	"github.com/loykin/piper/internal/directruntime"
 	"github.com/loykin/piper/internal/logsink"
 	pdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
@@ -20,7 +16,7 @@ import (
 const localBaremetalRuntimeID = "piper-baremetal-runtime"
 
 // BaremetalBackendConfig configures direct, in-process baremetal (subprocess)
-// pipeline execution. No worker tunnel is involved.
+// pipeline execution.
 type BaremetalBackendConfig struct {
 	MetaDir     string // directory for metadata + PID sidecar files; required
 	Concurrency int
@@ -37,15 +33,9 @@ type BaremetalBackendConfig struct {
 	Driver pdriver.Driver
 }
 
-// BaremetalBackend adapts the existing baremetal Start/Wait/Stop/Recover
-// lifecycle to Queue's in-process ExecutionBackend contract, mirroring
-// K8sBackend/DockerBackend.
+// BaremetalBackend is directruntime.Runtime on the baremetal driver.
 type BaremetalBackend struct {
-	runtime *directruntime.Runtime
-	driver  pdriver.Driver
-
-	mu       sync.Mutex
-	canceled map[string]*time.Timer
+	*directruntime.Runtime
 }
 
 func NewBaremetalBackend(cfg BaremetalBackendConfig) (*BaremetalBackend, error) {
@@ -73,65 +63,7 @@ func NewBaremetalBackend(cfg BaremetalBackendConfig) (*BaremetalBackend, error) 
 	if err != nil {
 		return nil, err
 	}
-	return &BaremetalBackend{runtime: w, driver: driver, canceled: make(map[string]*time.Timer)}, nil
+	return &BaremetalBackend{Runtime: w}, nil
 }
 
-func (b *BaremetalBackend) Dispatch(ctx context.Context, task *proto.Task) error {
-	if b == nil || b.runtime == nil {
-		return fmt.Errorf("baremetal runtime backend is not configured")
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if _, canceled := b.canceled[task.RunID]; canceled {
-		return fmt.Errorf("baremetal runtime dispatch: run %s was canceled before dispatch", task.RunID)
-	}
-	err := b.runtime.Dispatch(ctx, task)
-	var busy *iagent.BusyError
-	if errors.As(err, &busy) {
-		return &queue.DispatchError{Retryable: true, Err: err}
-	}
-	return err
-}
-
-// Resume takes no lock: Dispatch holds it while an image is pulled.
-func (b *BaremetalBackend) Resume(task *proto.Task) { b.runtime.Resume(task) }
-
-func (b *BaremetalBackend) CancelRun(ctx context.Context, runID string) error {
-	if b == nil || b.runtime == nil || runID == "" {
-		return nil
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.markCanceledLocked(runID)
-	return b.runtime.CancelRun(ctx, runID)
-}
-
-func (b *BaremetalBackend) ReleaseRun(runID string) {
-	b.mu.Lock()
-	if timer := b.canceled[runID]; timer != nil {
-		timer.Stop()
-		delete(b.canceled, runID)
-	}
-	b.mu.Unlock()
-}
-
-func (b *BaremetalBackend) markCanceledLocked(runID string) {
-	if old := b.canceled[runID]; old != nil {
-		old.Stop()
-	}
-	var timer *time.Timer
-	timer = time.AfterFunc(time.Minute, func() {
-		b.mu.Lock()
-		if b.canceled[runID] == timer {
-			delete(b.canceled, runID)
-		}
-		b.mu.Unlock()
-	})
-	b.canceled[runID] = timer
-}
-
-var (
-	_ queue.ExecutionBackend  = (*BaremetalBackend)(nil)
-	_ queue.CancelableBackend = (*BaremetalBackend)(nil)
-	_ queue.RunOwner          = (*BaremetalBackend)(nil)
-)
+var _ queue.ExecutionBackend = (*BaremetalBackend)(nil)

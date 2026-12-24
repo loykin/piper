@@ -183,9 +183,20 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
   failed result at once; unable to look, it keeps looking and the step stays
   running. The queue never infers a loss from silence: no lease, grace
   period or maximum age.
+- **Cancelling a step**: the queue decides that a run is canceled, and the
+  runtime alone stops its steps. The queue hands a step over
+  (`Dispatch`, `Resume`) and marks it running under one lock, and the runtime
+  registers it before that call returns, so `CancelRun` finds every step that
+  was handed over, one that is still starting included. Nothing else
+  remembers a cancel. Starting a step (an image pull) happens after the
+  hand-over and holds up no other step and no cancel.
 - **Interfaces**: `Queue.Add`/`Recover` (a run the queue already tracks is
   left as it is); `Queue.Complete`/`CompleteApplied` (the only result path);
-  calls `queue.ExecutionBackend.Dispatch`/`Resume` (implemented by `internal/pipelinedispatch`).
+  calls `queue.ExecutionBackend` (`Dispatch`, `Resume`, `CancelRun`),
+  implemented by `internal/pipelinedispatch`. `Dispatch` answers at once: an
+  error means only that the runtime has no room now, and the step stays ready
+  and is offered again. A step that cannot start comes back as a failed
+  result, like any other failure.
 - **Must not**: know runtime placement details (backends own them).
 - **Code**: `internal/queue`, `internal/pipelinedispatch`, `internal/directruntime`,
   `internal/k8sruntime/pipeline`, `internal/pipeline/pipelinedriver/*`.

@@ -2,9 +2,6 @@ package pipelinedispatch
 
 import (
 	"context"
-	"fmt"
-	"sync"
-	"time"
 
 	"github.com/loykin/piper/internal/access"
 	k8spipeline "github.com/loykin/piper/internal/k8sruntime/pipeline"
@@ -18,7 +15,7 @@ const localK8sRuntimeID = "piper-k8s-runtime"
 
 // K8sBackendConfig configures direct, in-process Kubernetes pipeline
 // execution. The client is expected to target the cluster owned by this Piper
-// installation; no worker tunnel is involved.
+// installation.
 type K8sBackendConfig struct {
 	Context             context.Context
 	Client              kubernetes.Interface
@@ -32,16 +29,10 @@ type K8sBackendConfig struct {
 	Complete  func(proto.TaskResult) error
 }
 
-// K8sBackend adapts the existing Kubernetes Start/Wait/Stop/Recover lifecycle
-// to Queue's in-process ExecutionBackend contract.
+// K8sBackend is the Kubernetes pipeline runtime.
 type K8sBackend struct {
-	runtime    *k8spipeline.Runtime
-	namespaces []string // runtime.namespaces
-
-	// Serialize dispatch with cancellation so a successful cancellation cannot
-	// be followed by a late Job creation from an already-scheduled goroutine.
-	mu       sync.Mutex
-	canceled map[string]*time.Timer
+	*k8spipeline.Runtime
+	namespaces []string
 }
 
 func NewK8sBackend(cfg K8sBackendConfig) (*K8sBackend, error) {
@@ -62,64 +53,7 @@ func NewK8sBackend(cfg K8sBackendConfig) (*K8sBackend, error) {
 	if err := w.InitError(); err != nil {
 		return nil, err
 	}
-	return &K8sBackend{runtime: w, namespaces: append([]string(nil), cfg.Namespaces...), canceled: make(map[string]*time.Timer)}, nil
-}
-
-func (b *K8sBackend) Dispatch(ctx context.Context, task *proto.Task) error {
-	if b == nil || b.runtime == nil {
-		return fmt.Errorf("k8s runtime backend is not configured")
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if _, canceled := b.canceled[task.RunID]; canceled {
-		return fmt.Errorf("k8s runtime dispatch: run %s was canceled before dispatch", task.RunID)
-	}
-	return b.runtime.Dispatch(ctx, task)
-}
-
-func (b *K8sBackend) Resume(task *proto.Task) { b.runtime.Resume(task) }
-
-func (b *K8sBackend) CancelRun(ctx context.Context, runID string) error {
-	if b == nil || b.runtime == nil || runID == "" {
-		return nil
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.markCanceledLocked(runID)
-	return b.runtime.CancelRun(ctx, runID)
-}
-
-func (b *K8sBackend) ReleaseRun(runID string) {
-	b.mu.Lock()
-	if timer := b.canceled[runID]; timer != nil {
-		timer.Stop()
-		delete(b.canceled, runID)
-	}
-	b.mu.Unlock()
-}
-
-// Observe polls the state of the watched Jobs until ctx is canceled.
-func (b *K8sBackend) Observe(ctx context.Context) {
-	if b != nil && b.runtime != nil {
-		b.runtime.Observe(ctx)
-	}
-}
-
-func (b *K8sBackend) markCanceledLocked(runID string) {
-	if old := b.canceled[runID]; old != nil {
-		old.Stop()
-	}
-	var timer *time.Timer
-	timer = time.AfterFunc(time.Minute, func() {
-		b.mu.Lock()
-		if b.canceled[runID] == timer {
-			delete(b.canceled, runID)
-		}
-		b.mu.Unlock()
-	})
-	b.canceled[runID] = timer
+	return &K8sBackend{Runtime: w, namespaces: append([]string(nil), cfg.Namespaces...)}, nil
 }
 
 var _ queue.ExecutionBackend = (*K8sBackend)(nil)
-var _ queue.CancelableBackend = (*K8sBackend)(nil)
-var _ queue.RunOwner = (*K8sBackend)(nil)

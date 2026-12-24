@@ -221,6 +221,9 @@ func (d *Driver) Start(ctx context.Context, task *proto.Task, spec pipelinedrive
 	if err := dockerinfra.EnsureImage(ctx, d.client, image); err != nil {
 		return pipelinedriver.Handle{}, err
 	}
+	// Only the pull can be interrupted. A create request cut off halfway could
+	// leave a container behind; the runtime stops a step canceled meanwhile.
+	ctx = context.WithoutCancel(ctx)
 	resp, err := d.client.ContainerCreate(ctx, dockerclient.ContainerCreateOptions{
 		Config: &container.Config{
 			Image: image,

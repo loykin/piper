@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -90,7 +89,7 @@ func TestDockerBackendDispatchesDirectlyAndCancels(t *testing.T) {
 	}
 
 	task := directRuntimeTask(t, "run-1", manifest.PlacementSpec{Runtime: "docker"}, dockerDriverSpec())
-	if err := backend.Dispatch(context.Background(), task); err != nil {
+	if err := backend.Dispatch(task); err != nil {
 		t.Fatalf("Dispatch() error = %v", err)
 	}
 	if !waitUntilTrue(2*time.Second, func() bool {
@@ -110,19 +109,5 @@ func TestDockerBackendDispatchesDirectlyAndCancels(t *testing.T) {
 		return len(stopped) == 1
 	}) {
 		t.Fatal("container was not stopped after cancel")
-	}
-}
-
-func TestDockerBackendCancellationTombstoneBlocksLateDispatch(t *testing.T) {
-	backend, err := NewDockerBackend(DockerBackendConfig{Concurrency: 4, PlanStep: testPlanStep, Driver: &fakeDirectDriver{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := backend.CancelRun(context.Background(), "run-3"); err != nil {
-		t.Fatal(err)
-	}
-	err = backend.Dispatch(context.Background(), directRuntimeTask(t, "run-3", manifest.PlacementSpec{Runtime: "docker"}, dockerDriverSpec()))
-	if err == nil || !strings.Contains(err.Error(), "canceled before dispatch") {
-		t.Fatalf("Dispatch() error = %v, want cancellation tombstone", err)
 	}
 }

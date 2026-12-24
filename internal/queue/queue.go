@@ -1,6 +1,6 @@
 package queue
 
-// Internal task queue — DAG-aware, for distributed worker execution.
+// Internal task queue — DAG-aware; steps run on the installation's runtime.
 // Task ID: "{runID}:{stepName}" (colon separator; step names must not contain a colon).
 //
 // When an ExecutionBackend is configured, Dispatch is called immediately when a task becomes ready.
@@ -8,7 +8,6 @@ package queue
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -29,7 +28,7 @@ const (
 	taskReady    taskStatus = "ready"
 	taskRunning  taskStatus = "running"
 	taskRetrying taskStatus = "retrying"
-	// taskDone and taskFailed use proto constants to stay in sync with worker/agent reporting.
+	// taskDone and taskFailed use proto constants to stay in sync with agent reporting.
 	taskDone     taskStatus = proto.TaskStatusDone
 	taskFailed   taskStatus = proto.TaskStatusFailed
 	taskSkipped  taskStatus = "skipped"
@@ -58,14 +57,14 @@ type runEntry struct {
 	addedAt   time.Time
 }
 
-// Queue is the DAG-aware task queue for distributed worker execution.
+// Queue is the DAG-aware task queue.
 type Queue struct {
 	mu           sync.Mutex
 	runs         map[string]*runEntry // runID → entry
 	runRepo      run.Repository
 	stepRepo     run.StepRepository
 	backend      ExecutionBackend // nil means dispatch is disabled
-	serverCtx    context.Context  // cancelled on server shutdown; used for backend dispatch
+	serverCtx    context.Context  // cancelled on server shutdown
 	maxAttempts  int              // total attempts, including the first try
 	retryDelay   time.Duration
 	OnRunSuccess func(ctx context.Context, runID string, pl *pipeline.Pipeline) // called (async) when a run succeeds
@@ -88,21 +87,20 @@ type Queue struct {
 	// observe a state-transition event before the DB row backing it is
 	// durable.
 	pendingEffects []func(ctx context.Context)
-	// wg tracks every ephemeral goroutine the queue spawns on its own
-	// initiative — the dispatch goroutine in dispatchIfNeeded and each armed
-	// entry.timer's AfterFunc callback (retry, requeue). Close blocks until
+	// wg tracks each armed entry.timer's AfterFunc callback (retry, a step
+	// offered again). Close blocks until
 	// this drains (or its context expires) so a caller tearing down the server
 	// never closes the DB out from under a write one of these goroutines is
 	// still in the middle of flushing.
-	// Add(1) always happens under q.mu, at the same point the goroutine/timer
+	// Add(1) always happens under q.mu, at the same point the timer
 	// is created; Done() is called exactly once per Add — either by the
-	// goroutine/callback itself, or by stopEntryTimerLocked when it manages
+	// callback itself, or by stopEntryTimerLocked when it manages
 	// to cancel the timer before it fires (see the comment there).
 	wg sync.WaitGroup
 }
 
-// Close waits for every in-flight queue-initiated goroutine (dispatch calls,
-// armed retry/requeue timers) to finish, bounded by ctx. Call this — with
+// Close waits for every armed timer (retry, a step offered again) to fire and
+// finish, bounded by ctx. Call this — with
 // serverCtx (the context passed to NewQueue) still live — before cancelling that context or closing the repositories it writes to: a
 // goroutine that's mid-flush needs both to still be alive to complete
 // durably. Returns ctx.Err() if the deadline/cancellation won first.
@@ -121,8 +119,8 @@ func (q *Queue) Close(ctx context.Context) error {
 }
 
 // NewQueue creates a new Queue backed by the given repositories.
-// serverCtx is the server's lifetime context: dispatch goroutines are tied to it
-// so they are cancelled on shutdown but not on individual HTTP request completion.
+// serverCtx is the server's lifetime context: once it ends, no step is offered
+// to the backend again.
 func NewQueue(serverCtx context.Context, runRepo run.Repository, stepRepo run.StepRepository) *Queue {
 	return &Queue{
 		runs:        make(map[string]*runEntry),
@@ -352,10 +350,10 @@ func (q *Queue) recoverLocked(ctx context.Context, in RunInput, recovered []Reco
 			// whether it still runs, ended or is gone.
 			q.transitionTaskLocked(entry, taskRunning)
 			entry.startedAt = rs.StartedAt
-			entry.task.Attempt = rs.Attempts
-			entry.task.Deadline = stepDeadline(&s, rs.StartedAt)
 			if q.backend != nil {
-				task := *entry.task // the queue changes its own on a retry
+				task := *entry.task
+				task.Attempt = rs.Attempts
+				task.Deadline = stepDeadline(&s, rs.StartedAt)
 				q.backend.Resume(&task)
 			}
 		default:
@@ -381,7 +379,7 @@ func (q *Queue) recoverLocked(ctx context.Context, in RunInput, recovered []Reco
 		return q.takePendingLocked()
 	}
 
-	q.promoteReady(ctx, r)
+	q.promoteReady(r)
 	q.runs[runID] = r
 	slog.Info("run queued", "run_id", runID, "recovered_steps", len(recovered))
 	return q.takePendingLocked()
@@ -477,11 +475,11 @@ func (q *Queue) completeLocked(ctx context.Context, result proto.TaskResult) (er
 		q.appendWrite("step done "+result.TaskID, func(ctx context.Context) error {
 			return q.stepRepo.Upsert(ctx, step)
 		})
-		q.promoteReady(ctx, r)
+		q.promoteReady(r)
 		q.finalizeRunIfAllTerminalLocked(r)
 	} else {
 		// The queue's own start time: a result the runtime made itself (time
-		// limit, lost container) or a failed dispatch does not know it.
+		// limit, lost container, failed start) does not know it.
 		q.failOrRetryLocked(ctx, r, entry, result.Error, entry.startedAt, endedAt)
 	}
 
@@ -512,7 +510,7 @@ func (q *Queue) failOrRetryLocked(ctx context.Context, r *runEntry, entry *taskE
 		q.appendWrite("step retrying "+entry.task.ID, func(ctx context.Context) error {
 			return q.stepRepo.Upsert(ctx, retryingStep)
 		})
-		q.scheduleRetryLocked(ctx, entry)
+		q.scheduleRetryLocked(entry)
 		return
 	}
 
@@ -564,14 +562,10 @@ func runOutcome(r *runEntry) string {
 	return status
 }
 
-// finalizeRunLocked ends a run this queue tracks: it leaves the queue, its
-// backend reservation is released, and endRunLocked does the rest. Must be
-// called with q.mu held.
+// finalizeRunLocked ends a run this queue tracks: it leaves the queue,
+// and endRunLocked does the rest. Must be called with q.mu held.
 func (q *Queue) finalizeRunLocked(r *runEntry, status string) {
 	delete(q.runs, r.runID)
-	if owner, ok := q.backend.(RunOwner); ok {
-		owner.ReleaseRun(r.runID)
-	}
 	q.endRunLocked(r.projectID, r.runID, status, r.pl)
 }
 
@@ -650,10 +644,10 @@ func (q *Queue) failUnfinishedSteps(ctx context.Context, projectID, runID, messa
 }
 
 // Cancel stops queue-owned work for a run and marks any non-terminal steps as canceled.
-// Active backends may also receive a cancellation request to stop in-flight work.
+// The backend then stops the steps it took over.
 // The local terminal state is committed unconditionally: Piper's cancel
-// contract is "stop dispatch/retry and confirm locally," not "remote stop
-// succeeded" — the remote CancelRun call below is best-effort observability,
+// contract is "stop dispatch/retry and confirm locally," not "the runtime
+// stopped it" — the backend's CancelRun call below is best-effort observability,
 // not a precondition, and (like every other termination path since the
 // finalizeRunLocked consolidation) the run-status write itself is retried in
 // the background rather than blocking this call on it.
@@ -697,9 +691,9 @@ func (q *Queue) Cancel(ctx context.Context, projectID, runID string) error {
 	q.mu.Unlock()
 	flushPending(ctx, outcome)
 
-	if cb, ok := b.(CancelableBackend); ok {
-		if err := cb.CancelRun(ctx, runID); err != nil {
-			slog.Warn("remote cancel best-effort failed", "run_id", runID, "err", err)
+	if b != nil {
+		if err := b.CancelRun(ctx, runID); err != nil {
+			slog.Warn("runtime cancel best-effort failed", "run_id", runID, "err", err)
 			q.emit(projectID, "run.cancel_remote_failed", map[string]any{"run_id": runID, "err": err.Error()})
 		}
 	}
@@ -707,7 +701,7 @@ func (q *Queue) Cancel(ctx context.Context, projectID, runID string) error {
 	return nil
 }
 
-func (q *Queue) promoteReady(ctx context.Context, r *runEntry) {
+func (q *Queue) promoteReady(r *runEntry) {
 	done := q.doneNames(r)
 	for _, entry := range r.tasks {
 		if entry.status != taskPending {
@@ -716,7 +710,7 @@ func (q *Queue) promoteReady(ctx context.Context, r *runEntry) {
 		if depsAllDone(entry.step.DependsOn, done) {
 			q.transitionTaskLocked(entry, taskReady)
 			q.emit(r.projectID, "step.ready", map[string]any{"run_id": r.runID, "step": entry.step.Name, "task_id": entry.task.ID})
-			q.dispatchIfNeeded(ctx, entry)
+			q.dispatchIfNeeded(entry)
 		}
 	}
 }
@@ -731,13 +725,12 @@ func stepDeadline(step *pipeline.Step, startedAt *time.Time) *time.Time {
 	return &deadline
 }
 
-func (q *Queue) startTaskLocked(_ context.Context, runID string, entry *taskEntry) {
+// startTaskLocked records that the step's next attempt started at now.
+func (q *Queue) startTaskLocked(entry *taskEntry, now time.Time) {
+	runID := entry.task.RunID
 	entry.attempts++
-	entry.task.Attempt = entry.attempts
 	q.transitionTaskLocked(entry, taskRunning)
-	now := time.Now()
 	entry.startedAt = &now
-	entry.task.Deadline = stepDeadline(entry.step, &now)
 	// Emitted immediately (not deferred via appendEffect like the terminal
 	// events below): a crash between this event and its write below just
 	// means the step is recovered as never-started on restart — safe, no
@@ -767,90 +760,30 @@ func (q *Queue) emit(projectID, eventType string, fields map[string]any) {
 	}
 }
 
-// dispatchIfNeeded immediately dispatches a task if an ExecutionBackend is configured.
-// A nil backend leaves tasks ready until a backend is configured.
-// Called while holding the lock; captures the backend reference before launching
-// the goroutine to avoid a race with SetBackend.
-func (q *Queue) dispatchIfNeeded(ctx context.Context, entry *taskEntry) {
-	b := q.backend // capture while holding the lock
-	if b == nil {
+// dispatchIfNeeded hands a ready step to the backend. The step is running once
+// the backend has taken it; one it has no room for stays ready, with nothing
+// counted or written, and is offered again after a short fixed delay. Without
+// a backend steps stay ready. Must be called with q.mu held.
+func (q *Queue) dispatchIfNeeded(entry *taskEntry) {
+	if q.backend == nil {
 		return
 	}
-	runID := entry.task.RunID
-	q.startTaskLocked(ctx, runID, entry)
-	// Copy rather than alias entry.task: the goroutine below reads task
-	// fields without holding q.mu, and entry.task is mutated in place by a
-	// later startTaskLocked call if this same entry gets retried (e.g. after
-	// a fast timeout/failure with zero retry delay) before this goroutine's
-	// Dispatch call has finished reading it.
-	taskCopy := *entry.task
-	task := &taskCopy
-	dispatchCtx := q.serverCtx
-	q.wg.Add(1)
-	go func() {
-		defer q.wg.Done()
-		// entry may have been canceled between this goroutine's scheduling and
-		// its run (Cancel() removes the run from q.runs but the entry pointer
-		// stays valid). Re-check right before the actual dispatch call to close
-		// the window where a cancel arrives before any run-worker binding exists.
-		q.mu.Lock()
-		canceled := entry.status == taskCanceled
-		q.mu.Unlock()
-		if canceled {
-			return
-		}
-		if err := b.Dispatch(dispatchCtx, task); err != nil {
-			var de *DispatchError
-			if errors.As(err, &de) && de.Retryable {
-				q.mu.Lock()
-				q.requeueBusyLocked(task.RunID, task.StepName, err)
-				q.mu.Unlock()
-				return
-			}
-			slog.Error("dispatch failed", "task_id", task.ID, "err", err)
-			now := time.Now()
-			if completeErr := q.Complete(dispatchCtx, proto.TaskResult{
-				TaskID:    task.ID,
-				Status:    proto.TaskStatusFailed,
-				Error:     err.Error(),
-				StartedAt: now,
-				EndedAt:   now,
-				Attempt:   task.Attempt,
-			}); completeErr != nil {
-				slog.Error("record dispatch failure", "task_id", task.ID, "err", completeErr)
-			}
-		}
-	}()
-}
-
-// requeueBusyLocked undoes startTaskLocked and puts the task back to ready
-// without consuming a retry attempt. Called when dispatch returns a retryable error
-// (for example, worker busy or no matching worker currently connected).
-// Re-dispatches after a short fixed delay.
-func (q *Queue) requeueBusyLocked(runID, stepName string, reason error) {
-	r := q.runs[runID]
-	if r == nil {
+	now := time.Now()
+	task := *entry.task // the attempt's own copy, the backend's to fill in
+	task.Attempt = entry.attempts + 1
+	task.Deadline = stepDeadline(entry.step, &now)
+	if err := q.backend.Dispatch(&task); err != nil {
+		slog.Info("no room for the step now, offering it again", "task_id", task.ID, "err", err)
+		q.stopEntryTimerLocked(entry)
+		q.wg.Add(1)
+		entry.timer = time.AfterFunc(2*time.Second, func() {
+			defer q.wg.Done()
+			outcome := q.requeuedDispatchFiredLocked(entry)
+			flushPending(context.Background(), outcome)
+		})
 		return
 	}
-	entry := r.tasks[stepName]
-	if entry == nil || entry.status != taskRunning {
-		return
-	}
-	entry.attempts--
-	if entry.attempts < 0 {
-		entry.attempts = 0
-	}
-	entry.task.Attempt = entry.attempts
-	q.transitionTaskLocked(entry, taskReady)
-	entry.startedAt = nil
-	slog.Info("task requeued after retryable dispatch failure", "task_id", entry.task.ID, "err", reason)
-	q.stopEntryTimerLocked(entry)
-	q.wg.Add(1)
-	entry.timer = time.AfterFunc(2*time.Second, func() {
-		defer q.wg.Done()
-		outcome := q.requeuedDispatchFiredLocked(entry)
-		flushPending(context.Background(), outcome)
-	})
+	q.startTaskLocked(entry, now)
 }
 
 func (q *Queue) requeuedDispatchFiredLocked(entry *taskEntry) pendingOutcome {
@@ -863,16 +796,16 @@ func (q *Queue) requeuedDispatchFiredLocked(entry *taskEntry) pendingOutcome {
 	if q.serverCtx.Err() != nil || entry.status != taskReady {
 		return pendingOutcome{}
 	}
-	q.dispatchIfNeeded(context.Background(), entry)
+	q.dispatchIfNeeded(entry)
 	return q.takePendingLocked()
 }
 
-func (q *Queue) scheduleRetryLocked(ctx context.Context, entry *taskEntry) {
+func (q *Queue) scheduleRetryLocked(entry *taskEntry) {
 	if q.retryDelay <= 0 {
 		q.transitionTaskLocked(entry, taskReady)
 		entry.timer = nil
 		slog.Info("task retry ready", "task_id", entry.task.ID, "attempt", entry.attempts+1, "max_attempts", entry.maxAttempts)
-		q.dispatchIfNeeded(ctx, entry)
+		q.dispatchIfNeeded(entry)
 		return
 	}
 	q.stopEntryTimerLocked(entry)
@@ -893,7 +826,7 @@ func (q *Queue) retryFiredLocked(entry *taskEntry) pendingOutcome {
 	entry.timer = nil
 	q.transitionTaskLocked(entry, taskReady)
 	slog.Info("task retry ready", "task_id", entry.task.ID, "attempt", entry.attempts+1, "max_attempts", entry.maxAttempts)
-	q.dispatchIfNeeded(context.Background(), entry)
+	q.dispatchIfNeeded(entry)
 	return q.takePendingLocked()
 }
 

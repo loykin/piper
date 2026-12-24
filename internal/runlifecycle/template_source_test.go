@@ -36,12 +36,14 @@ spec:
 // capturingBackend records every dispatched task.
 type capturingBackend struct{ tasks chan *proto.Task }
 
-func (b *capturingBackend) Dispatch(_ context.Context, task *proto.Task) error {
+func (b *capturingBackend) Dispatch(task *proto.Task) error {
 	b.tasks <- task
 	return nil
 }
 
 func (b *capturingBackend) Resume(*proto.Task) {}
+
+func (b *capturingBackend) CancelRun(context.Context, string) error { return nil }
 
 func (b *capturingBackend) next(t *testing.T) *proto.Task {
 	t.Helper()

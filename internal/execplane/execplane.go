@@ -703,8 +703,8 @@ const queueDrainGrace = 20 * time.Second
 // Close stops background goroutines and closes the store.
 func (p *App) Close() error {
 	p.scheduler.Stop()
-	// Drain the queue's own goroutines *before* cancelling p.ctx (== the
-	// queue's serverCtx) and closing the DB: several of them persist a
+	// Drain the queue's timers *before* cancelling p.ctx (== the
+	// queue's serverCtx) and closing the DB: they persist a
 	// write using that same ctx/repos, and cutting either out from under a
 	// goroutine that's mid-flush would silently drop the write. Bounded so a
 	// goroutine that's genuinely stuck can't hang shutdown forever.
@@ -713,7 +713,7 @@ func (p *App) Close() error {
 	if err := p.queue.Close(drainCtx); err != nil {
 		slog.Warn("queue drain did not finish before shutdown grace expired", "err", err)
 	}
-	p.stopCtx() // cancel runCleanup, any pending dispatches and the project mutations still running — also cancels notebookExecutions' background context
+	p.stopCtx() // cancel runCleanup and the project mutations still running — also cancels notebookExecutions' background context
 	p.wg.Wait()
 	// Wait for any in-flight NotebookExecution runs to observe the
 	// cancellation above and unwind before the DB closes underneath them.
@@ -724,10 +724,12 @@ func (p *App) Close() error {
 	execShutdownCtx, execCancel := context.WithTimeout(context.Background(), queueDrainGrace)
 	p.notebookExecutions.Shutdown(execShutdownCtx)
 	execCancel()
-	// DockerBackend holds a real Docker daemon client connection that must be
-	// closed explicitly (unlike kubernetes.Interface, which needs no closing).
-	if closer, ok := p.backend.(interface{ Close() error }); ok {
-		_ = closer.Close()
+	// The runtime finishes the steps it is starting, within the same grace:
+	// one that fails to start is still recorded. Running steps run on.
+	if closer, ok := p.backend.(interface{ Close(context.Context) error }); ok {
+		if err := closer.Close(drainCtx); err != nil {
+			slog.Warn("pipeline runtime did not close cleanly", "err", err)
+		}
 	}
 	return errors.Join(p.stats.Close(), p.repos.Close())
 }

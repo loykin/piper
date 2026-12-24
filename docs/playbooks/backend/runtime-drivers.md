@@ -47,6 +47,10 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   adopts it: installations can share a Docker daemon or a namespace. "Could
   not look" is an error to try again, never "gone". A workload whose run is
   no longer running is not picked up.
+- The runtime is the only place that remembers a canceled step
+  ([pipelines-queue](../../architecture/components.md#pipelines-queue)):
+  never add a record of canceled runs, or a lock around `Dispatch` and
+  `CancelRun`, in the queue or a backend.
 - Notebook and serving local drivers' `Recover` is called once, right after
   construction in `internal/execplane/runtime_composition.go`. Without it a
   restart leaves records `running` for workloads that died meanwhile.
@@ -58,8 +62,10 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   `OutputDir/work/.results/<runtimeKey>.log`, and `directruntime.Runtime`
   stores them and keeps its read offset beside the file, so a step that runs
   through a server restart keeps its result and its whole log. A batch stored
-  right before the server is killed can appear twice. Docker and k8s
-  steps, services and notebooks are not followed again after a restart.
+  right before the server is killed can appear twice. Accepted
+  limits: docker and k8s steps, services and notebooks are not followed again
+  after a restart, and lines they print faster than the server stores them
+  can be missing from the stored log. A step's result does not depend on it.
 - `Recover` returns work that ended while the server was down like work that
   still runs, so its result is collected. It never drops it as "not running".
 - The runtime is the only owner of a step's time limit

@@ -63,6 +63,7 @@ type Runtime struct {
 	mu       sync.Mutex
 	active   map[string]*trackedTask // runtimeKey → trackedTask
 	inFlight int
+	starts   sync.WaitGroup // steps being started; Add under mu
 }
 
 // New validates cfg and constructs a Runtime. It does not construct or own
@@ -83,29 +84,51 @@ func New(cfg Config) (*Runtime, error) {
 	return &Runtime{cfg: cfg, active: make(map[string]*trackedTask)}, nil
 }
 
-// Dispatch starts a pipeline task directly via the configured driver.
-func (w *Runtime) Dispatch(ctx context.Context, task *proto.Task) error {
-	if task == nil {
-		return fmt.Errorf("directruntime: task is required")
-	}
+// Dispatch takes over a step to start, or fails when all slots are taken. The
+// step is registered before Dispatch returns, so a cancel finds it, and is
+// started after that: an image pull holds up nothing else.
+func (w *Runtime) Dispatch(task *proto.Task) error {
 	runtimeKey := pdriver.RuntimeKey(w.cfg.RuntimeID, task.RunID, task.StepName, task.Attempt)
-
-	taskCtx, cancel := stepContext(context.Background(), task.Deadline)
-
-	// Reserved atomically with the capacity check.
 	w.mu.Lock()
+	defer w.mu.Unlock()
 	if w.inFlight >= w.cfg.Concurrency {
-		w.mu.Unlock()
-		cancel()
-		return &iagent.BusyError{Reason: "runtime at capacity"}
+		return fmt.Errorf("all %d slots are taken", w.cfg.Concurrency)
 	}
+	ctx, cancel := stepContext(context.Background(), task.Deadline)
 	w.reserveLocked(runtimeKey, task.RunID, cancel)
-	w.mu.Unlock()
+	w.starts.Add(1)
+	go func() {
+		defer w.starts.Done()
+		w.start(ctx, task, runtimeKey)
+	}()
+	return nil
+}
 
+func (w *Runtime) start(ctx context.Context, task *proto.Task, runtimeKey string) {
+	handle, logs, err := w.startStep(ctx, task, runtimeKey)
+	if err == nil {
+		if w.attach(handle, logs) {
+			go w.observe(ctx, handle)
+		}
+		return
+	}
+	if logs != nil {
+		logs.Stop()
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		err = errTimeout
+	}
+	if !w.release(runtimeKey).canceled {
+		w.report(pdriver.TaskHandle(task, runtimeKey), pdriver.Exit{InfraFailure: err})
+	}
+}
+
+// startStep prepares the step and starts it. The caller stops the returned
+// sink, also after an error.
+func (w *Runtime) startStep(ctx context.Context, task *proto.Task, runtimeKey string) (pdriver.Handle, logsink.LogSink, error) {
 	plan, err := w.cfg.PlanStep(ctx, task.ProjectID)
 	if err != nil {
-		w.release(runtimeKey)
-		return fmt.Errorf("plan step access: %w", err)
+		return pdriver.Handle{}, nil, fmt.Errorf("plan step access: %w", err)
 	}
 	task.Access = plan.Access
 	spec := pdriver.ExecSpec{
@@ -113,35 +136,38 @@ func (w *Runtime) Dispatch(ctx context.Context, task *proto.Task) error {
 		InputDir:   plan.InputDir,
 		OutputDir:  plan.OutputDir,
 	}
+	if w.cfg.ResolveImage != nil {
+		if spec.Image, err = w.cfg.ResolveImage(task); err != nil {
+			return pdriver.Handle{}, nil, err
+		}
+	}
 	if w.cfg.LogClient != nil {
 		spec.LogSink = logsink.NewRedactingSink(logsink.NewBufferedLogSink(task.ProjectID, w.cfg.LogClient), logsink.ValuesFromEnv(task.Env))
 	}
-	if w.cfg.ResolveImage != nil {
-		image, err := w.cfg.ResolveImage(task)
-		if err != nil {
-			w.release(runtimeKey)
-			if spec.LogSink != nil {
-				spec.LogSink.Stop()
-			}
-			return err
-		}
-		spec.Image = image
-	}
-
-	handle, err := w.cfg.Driver.Start(taskCtx, task, spec)
+	handle, err := w.cfg.Driver.Start(ctx, task, spec)
 	if err != nil {
-		w.release(runtimeKey)
-		if spec.LogSink != nil {
-			spec.LogSink.Stop()
-		}
-		return fmt.Errorf("start job: %w", err)
+		return pdriver.Handle{}, spec.LogSink, fmt.Errorf("start job: %w", err)
 	}
-
-	if w.attach(handle, spec.LogSink) {
-		go w.observe(taskCtx, handle)
-	}
-	return nil
+	return handle, spec.LogSink, nil
 }
+
+// Close waits, bounded by ctx, for the steps being started, so that a restart
+// finds each of them started or recorded as failed. Started steps run on.
+func (w *Runtime) Close(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		w.starts.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+var errTimeout = errors.New("task execution timeout")
 
 // recoverRetryEvery is how long Resume waits after the driver could not look.
 var recoverRetryEvery = 5 * time.Second
@@ -217,13 +243,8 @@ func stepContext(parent context.Context, deadline *time.Time) (context.Context, 
 	return context.WithDeadline(parent, *deadline)
 }
 
-// CancelRun stops all active jobs for the given run. Unlike the direct K8s
-// path (whose CancelRun additionally scans the cluster by namespace via
-// pdriver.RunStopper, catching Jobs not yet tracked in runtime memory),
-// neither dockerdriver.Driver nor baremetaldriver.Driver implements
-// RunStopper, so this only covers tasks tracked in memory. The queue resumes
-// a run's running steps in the same step that starts to track the run, so a
-// restart-then-cancel sequence is still covered.
+// CancelRun stops the run's steps. One that is still starting has its start
+// interrupted; if it starts all the same, attach stops it.
 func (w *Runtime) CancelRun(_ context.Context, runID string) error {
 	if runID == "" {
 		return nil
@@ -262,7 +283,7 @@ func (w *Runtime) observe(ctx context.Context, handle pdriver.Handle) {
 		if err := w.cfg.Driver.Stop(context.Background(), handle, 10*time.Second); err != nil {
 			slog.Warn("directruntime: stop at deadline failed", "task_id", handle.TaskID, "err", err)
 		}
-		exit, err = pdriver.Exit{InfraFailure: errors.New("task execution timeout")}, nil
+		exit, err = pdriver.Exit{InfraFailure: errTimeout}, nil
 	}
 	drainLog()
 	defer removeLog(handle)
@@ -278,6 +299,10 @@ func (w *Runtime) observe(ctx context.Context, handle pdriver.Handle) {
 		return
 	}
 
+	w.report(handle, exit)
+}
+
+func (w *Runtime) report(handle pdriver.Handle, exit pdriver.Exit) {
 	if w.cfg.ReportResult == nil {
 		return
 	}

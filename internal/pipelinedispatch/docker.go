@@ -4,11 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
-	"time"
 
 	"github.com/loykin/piper/internal/access"
-	iagent "github.com/loykin/piper/internal/agent"
 	"github.com/loykin/piper/internal/directruntime"
 	"github.com/loykin/piper/internal/logsink"
 	pdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
@@ -20,7 +17,7 @@ import (
 const localDockerRuntimeID = "piper-docker-runtime"
 
 // DockerBackendConfig configures direct, in-process Docker pipeline
-// execution. No worker tunnel is involved.
+// execution.
 type DockerBackendConfig struct {
 	Network     string
 	Concurrency int
@@ -34,16 +31,10 @@ type DockerBackendConfig struct {
 	Driver pdriver.Driver
 }
 
-// DockerBackend adapts the existing Docker Start/Wait/Stop/Recover lifecycle
-// to Queue's in-process ExecutionBackend contract, mirroring K8sBackend.
+// DockerBackend is directruntime.Runtime on the docker driver.
 type DockerBackend struct {
-	runtime *directruntime.Runtime
-	driver  pdriver.Driver
-
-	// Serialize dispatch with cancellation so a successful cancellation cannot
-	// be followed by a late container creation from an already-scheduled call.
-	mu       sync.Mutex
-	canceled map[string]*time.Timer
+	*directruntime.Runtime
+	driver pdriver.Driver
 }
 
 func NewDockerBackend(cfg DockerBackendConfig) (*DockerBackend, error) {
@@ -76,78 +67,17 @@ func NewDockerBackend(cfg DockerBackendConfig) (*DockerBackend, error) {
 		}
 		return nil, err
 	}
-	return &DockerBackend{runtime: w, driver: driver, canceled: make(map[string]*time.Timer)}, nil
+	return &DockerBackend{Runtime: w, driver: driver}, nil
 }
 
-func (b *DockerBackend) Dispatch(ctx context.Context, task *proto.Task) error {
-	if b == nil || b.runtime == nil {
-		return fmt.Errorf("docker runtime backend is not configured")
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if _, canceled := b.canceled[task.RunID]; canceled {
-		return fmt.Errorf("docker runtime dispatch: run %s was canceled before dispatch", task.RunID)
-	}
-	err := b.runtime.Dispatch(ctx, task)
-	var busy *iagent.BusyError
-	if errors.As(err, &busy) {
-		return &queue.DispatchError{Retryable: true, Err: err}
+// Close waits for the steps being started, then releases the Docker client,
+// which, unlike kubernetes.Interface, holds an open connection.
+func (b *DockerBackend) Close(ctx context.Context) error {
+	err := b.Runtime.Close(ctx)
+	if closer, ok := b.driver.(interface{ Close() error }); ok {
+		err = errors.Join(err, closer.Close())
 	}
 	return err
 }
 
-// Resume takes no lock: Dispatch holds it while an image is pulled.
-func (b *DockerBackend) Resume(task *proto.Task) { b.runtime.Resume(task) }
-
-func (b *DockerBackend) CancelRun(ctx context.Context, runID string) error {
-	if b == nil || b.runtime == nil || runID == "" {
-		return nil
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.markCanceledLocked(runID)
-	return b.runtime.CancelRun(ctx, runID)
-}
-
-func (b *DockerBackend) ReleaseRun(runID string) {
-	b.mu.Lock()
-	if timer := b.canceled[runID]; timer != nil {
-		timer.Stop()
-		delete(b.canceled, runID)
-	}
-	b.mu.Unlock()
-}
-
-// Close releases the underlying Docker daemon client connection. Unlike
-// kubernetes.Interface, a real dockerclient.APIClient holds an open
-// connection that must be closed on shutdown.
-func (b *DockerBackend) Close() error {
-	if b == nil || b.driver == nil {
-		return nil
-	}
-	if closer, ok := b.driver.(interface{ Close() error }); ok {
-		return closer.Close()
-	}
-	return nil
-}
-
-func (b *DockerBackend) markCanceledLocked(runID string) {
-	if old := b.canceled[runID]; old != nil {
-		old.Stop()
-	}
-	var timer *time.Timer
-	timer = time.AfterFunc(time.Minute, func() {
-		b.mu.Lock()
-		if b.canceled[runID] == timer {
-			delete(b.canceled, runID)
-		}
-		b.mu.Unlock()
-	})
-	b.canceled[runID] = timer
-}
-
-var (
-	_ queue.ExecutionBackend  = (*DockerBackend)(nil)
-	_ queue.CancelableBackend = (*DockerBackend)(nil)
-	_ queue.RunOwner          = (*DockerBackend)(nil)
-)
+var _ queue.ExecutionBackend = (*DockerBackend)(nil)

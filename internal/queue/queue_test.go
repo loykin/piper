@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/event"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
@@ -26,8 +27,9 @@ func (q *Queue) takeReadyTask(label string) *proto.Task {
 			if entry.task.Label != "" && entry.task.Label != label {
 				continue
 			}
-			q.startTaskLocked(context.Background(), r.runID, entry)
+			q.startTaskLocked(entry, time.Now())
 			task := *entry.task
+			task.Attempt = entry.attempts
 			return &task
 		}
 	}
@@ -136,7 +138,8 @@ func (r *memoryStepRepo) stepOf(runID, stepName string) *run.Step {
 // noResume is for backends of tests that recover no running step.
 type noResume struct{}
 
-func (noResume) Resume(*proto.Task) { panic("unexpected Resume") }
+func (noResume) Resume(*proto.Task)                      { panic("unexpected Resume") }
+func (noResume) CancelRun(context.Context, string) error { return nil }
 
 type recordingBackend struct {
 	mu      sync.Mutex
@@ -155,13 +158,15 @@ func (b *recordingBackend) Resume(task *proto.Task) {
 	}
 }
 
-func (b *recordingBackend) Dispatch(_ context.Context, task *proto.Task) error {
+func (b *recordingBackend) Dispatch(task *proto.Task) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	cp := *task
 	b.tasks = append(b.tasks, &cp)
 	return nil
 }
+
+func (b *recordingBackend) CancelRun(context.Context, string) error { return nil }
 
 func (b *recordingBackend) snapshot() []*proto.Task {
 	b.mu.Lock()
@@ -189,13 +194,18 @@ func (b *cancelRecordingBackend) canceledRun() string {
 	return b.canceled
 }
 
+// failingBackend is a runtime that takes a step and cannot start it.
 type failingBackend struct {
 	noResume
+	q   *Queue
 	err error
 }
 
-func (b *failingBackend) Dispatch(context.Context, *proto.Task) error {
-	return b.err
+func (b *failingBackend) Dispatch(task *proto.Task) error {
+	go func() {
+		_ = b.q.Complete(context.Background(), proto.TaskResult{TaskID: task.ID, Status: proto.TaskStatusFailed, Error: b.err.Error(), EndedAt: time.Now(), Attempt: task.Attempt})
+	}()
+	return nil
 }
 
 func TestNextUnlabeledTaskMatchesAnyWorker(t *testing.T) {
@@ -392,7 +402,7 @@ func timeoutStepPipeline(name string, timeoutSeconds int) *pipeline.Pipeline {
 	}
 }
 
-func TestStartTaskComputesDeadlineFromStepTimeout(t *testing.T) {
+func TestDispatchComputesDeadlineFromStepTimeout(t *testing.T) {
 	ctx := context.Background()
 	pl := timeoutStepPipeline("deadline", 5)
 	dag, err := pipeline.BuildDAG(pl)
@@ -400,13 +410,16 @@ func TestStartTaskComputesDeadlineFromStepTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
+	backend := &recordingBackend{}
+	q.SetBackend(backend)
+	before := time.Now()
 	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-deadline"})
 
-	before := time.Now()
-	task := q.takeReadyTask("")
-	if task == nil {
-		t.Fatal("expected task")
+	tasks := backend.snapshot()
+	if len(tasks) != 1 {
+		t.Fatalf("dispatched %d steps, want 1", len(tasks))
 	}
+	task := tasks[0]
 	if task.Deadline == nil {
 		t.Fatal("task.Deadline is nil, want computed from step.options.timeout")
 	}
@@ -425,18 +438,21 @@ func TestZeroTimeoutHasNoDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
+	backend := &recordingBackend{}
+	q.SetBackend(backend)
 	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-no-timeout"})
 
-	task := q.takeReadyTask("")
-	if task == nil {
-		t.Fatal("expected task")
+	tasks := backend.snapshot()
+	if len(tasks) != 1 {
+		t.Fatalf("dispatched %d steps, want 1", len(tasks))
 	}
+	task := tasks[0]
 	if task.Deadline != nil {
 		t.Fatalf("task.Deadline = %v, want nil for options.timeout=0", task.Deadline)
 	}
 }
 
-func TestPermanentDispatchFailureFailsTheStep(t *testing.T) {
+func TestStartFailureFailsTheStep(t *testing.T) {
 	ctx := context.Background()
 	pl := singleStepPipeline("dispatch-failure")
 	dag, err := pipeline.BuildDAG(pl)
@@ -447,6 +463,7 @@ func TestPermanentDispatchFailureFailsTheStep(t *testing.T) {
 	stepRepo := &memoryStepRepo{}
 	q := NewQueue(context.Background(), runRepo, stepRepo)
 	q.SetBackend(&failingBackend{
+		q:   q,
 		err: fmt.Errorf("container create: image not found"),
 	})
 	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-dispatch-failure"})
@@ -825,14 +842,14 @@ func TestIsTrackingReflectsRunsMap(t *testing.T) {
 	}
 }
 
-// erroringCancelBackend always fails the remote CancelRun call, simulating a
-// disconnected/unreachable worker.
+// erroringCancelBackend always fails CancelRun, like an unreachable Docker
+// daemon or Kubernetes API.
 type erroringCancelBackend struct {
 	recordingBackend
 }
 
 func (b *erroringCancelBackend) CancelRun(context.Context, string) error {
-	return fmt.Errorf("worker unreachable")
+	return fmt.Errorf("runtime unreachable")
 }
 
 func TestCancelCommitsLocalStatusEvenWhenBackendCancelFails(t *testing.T) {
@@ -867,127 +884,50 @@ func TestCancelCommitsLocalStatusEvenWhenBackendCancelFails(t *testing.T) {
 	}
 }
 
-// blockingDispatchBackend blocks in Dispatch until released, and records
-// whether Dispatch was ever actually invoked.
-type blockingDispatchBackend struct {
-	noResume
-	mu      sync.Mutex
-	called  bool
-	release chan struct{}
-}
-
-func (b *blockingDispatchBackend) Dispatch(_ context.Context, _ *proto.Task) error {
-	b.mu.Lock()
-	b.called = true
-	b.mu.Unlock()
-	<-b.release
-	return nil
-}
-
-func (b *blockingDispatchBackend) wasCalled() bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.called
-}
-
-// TestCancelRaceWithInFlightDispatchGoroutineSkipsSend exercises the race
-// between dispatchIfNeeded's goroutine (spawned by Add, which re-checks
-// entry.status == taskCanceled right before calling Dispatch) and an
-// immediately-following Cancel() with no intervening blocking call. Which
-// side's q.mu.Lock() call actually wins is a goroutine-scheduling outcome,
-// not something the mutex alone makes deterministic — it depends on
-// GOMAXPROCS, current scheduler load, and (empirically, observed while
-// developing unrelated changes to Locked-function costs elsewhere in this
-// file) even small amounts of added work on either side, so this asserts
-// the safe outcome for *either* ordering rather than asserting cancel always
-// wins. dispatchIfNeeded's own comment already documents this as a
-// best-effort race *narrowing*, not a guarantee: a stray Dispatch call after
-// cancel is handled by the backend (CancelRun).
-// Run with -race — the data-race check is this test's main remaining value.
-func TestCancelRaceWithInFlightDispatchGoroutineSkipsSend(t *testing.T) {
+// A step the backend has no room for has not started: it stays ready, nothing
+// is counted, written or published, and once its run is canceled it is never
+// offered again. Close waits for its timer, bounded by the context.
+func TestRefusedStepStaysReadyUntilCanceled(t *testing.T) {
 	ctx := context.Background()
-	pl := singleStepPipeline("cancel-race")
+	pl := singleStepPipeline("refused")
 	dag, err := pipeline.BuildDAG(pl)
 	if err != nil {
 		t.Fatal(err)
 	}
-	backend := &blockingDispatchBackend{release: make(chan struct{})}
-	defer close(backend.release)
-	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
-	q.SetBackend(backend)
+	var dispatches atomic.Int32
+	stepRepo := &memoryStepRepo{}
+	q := NewQueue(ctx, &memoryRunRepo{}, stepRepo)
+	events := event.NewHub()
+	received, stop := events.Subscribe()
+	defer stop()
+	q.SetEventPublisher(events)
+	q.SetBackend(&busyBackend{busyCount: 1000, onDispatch: func() { dispatches.Add(1) }})
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-refused"})
 
-	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-race"})
-	if err := q.Cancel(ctx, "project-a", "run-race"); err != nil {
-		t.Fatalf("Cancel returned error: %v", err)
+	if s := q.Stats(); s.Ready != 1 || s.Running != 0 {
+		t.Fatalf("stats = %+v, want 1 ready step", s)
 	}
-
-	// Give the dispatch goroutine a chance to run either branch.
-	time.Sleep(100 * time.Millisecond)
-	if backend.wasCalled() {
-		t.Log("dispatch won the race (accepted — see comment above); confirming cleanup still happened")
+	if step := stepRepo.stepOf("run-refused", "step"); step != nil {
+		t.Fatalf("step row = %+v, want none", step)
 	}
-}
-
-func TestCloseWaitsForInFlightDispatchGoroutine(t *testing.T) {
-	ctx := context.Background()
-	pl := singleStepPipeline("close-wait")
-	dag, err := pipeline.BuildDAG(pl)
-	if err != nil {
-		t.Fatal(err)
-	}
-	backend := &blockingDispatchBackend{release: make(chan struct{})}
-	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
-	q.SetBackend(backend)
-	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-close-wait"})
-
-	if !waitUntil(time.Second, backend.wasCalled) {
-		t.Fatal("dispatch goroutine never reached Dispatch")
-	}
-
-	closeErr := make(chan error, 1)
-	go func() {
-		closeErr <- q.Close(context.Background())
-	}()
-
-	select {
-	case err := <-closeErr:
-		t.Fatalf("Close returned before the in-flight dispatch goroutine finished: %v", err)
-	case <-time.After(100 * time.Millisecond):
-		// Still blocked, as expected — Dispatch hasn't returned yet.
-	}
-
-	close(backend.release)
-	select {
-	case err := <-closeErr:
-		if err != nil {
-			t.Fatalf("Close returned error after dispatch finished: %v", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("Close did not return after the in-flight dispatch goroutine finished")
-	}
-}
-
-func TestCloseTimesOutIfGoroutineNeverFinishes(t *testing.T) {
-	ctx := context.Background()
-	pl := singleStepPipeline("close-timeout")
-	dag, err := pipeline.BuildDAG(pl)
-	if err != nil {
-		t.Fatal(err)
-	}
-	backend := &blockingDispatchBackend{release: make(chan struct{})}
-	defer close(backend.release)
-	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
-	q.SetBackend(backend)
-	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-close-timeout"})
-
-	if !waitUntil(time.Second, backend.wasCalled) {
-		t.Fatal("dispatch goroutine never reached Dispatch")
-	}
-
-	shortCtx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	closeCtx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
 	defer cancel()
-	if err := q.Close(shortCtx); err == nil {
-		t.Fatal("expected Close to time out while the dispatch goroutine is still blocked")
+	if err := q.Close(closeCtx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Close = %v, want it to wait for the armed timer", err)
+	}
+	if err := q.Cancel(ctx, "project-a", "run-refused"); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := dispatches.Load(); got != 1 {
+		t.Fatalf("dispatches = %d, want 1", got)
+	}
+	for len(received) > 0 {
+		if e := <-received; e.Type == "step.running" {
+			t.Fatal("step.running was published for a refused step")
+		}
 	}
 }
 
@@ -1007,7 +947,7 @@ func TestTimerWaitGroupBalance(t *testing.T) {
 	// Retry timer: fires naturally (retryDelay elapses).
 	q1 := NewQueue(context.Background(), runRepo, stepRepo)
 	q1.SetRetryPolicy(2, 10*time.Millisecond)
-	q1.SetBackend(&failingBackend{err: fmt.Errorf("dispatch failed")})
+	q1.SetBackend(&failingBackend{q: q1, err: fmt.Errorf("dispatch failed")})
 	pl := singleStepPipeline("balance-retry")
 	dag, _ := pipeline.BuildDAG(pl)
 	q1.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-balance-retry"})
@@ -1016,7 +956,7 @@ func TestTimerWaitGroupBalance(t *testing.T) {
 	// Retry timer: stopped before firing (Cancel while retrying).
 	q2 := NewQueue(context.Background(), runRepo, stepRepo)
 	q2.SetRetryPolicy(2, time.Hour)
-	q2.SetBackend(&failingBackend{err: fmt.Errorf("dispatch failed")})
+	q2.SetBackend(&failingBackend{q: q2, err: fmt.Errorf("dispatch failed")})
 	q2.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-balance-retry-stop"})
 	time.Sleep(20 * time.Millisecond)
 	if err := q2.Cancel(ctx, "project-a", "run-balance-retry-stop"); err != nil {
@@ -1152,7 +1092,7 @@ func TestDispatchRetryableErrorRequeuesWithoutConsumingAttempt(t *testing.T) {
 }
 
 // TestBusyRequeueTimerNoopsAfterServerCtxCancel guards against a shutdown race:
-// requeueBusyLocked schedules a 2s time.AfterFunc to re-dispatch. If the Queue's
+// dispatchIfNeeded arms a 2s time.AfterFunc to re-dispatch. If the Queue's
 // serverCtx is cancelled (server/test teardown) before that timer fires, the
 // callback used to redispatch anyway and hit a torn-down store — surfacing as
 // "dbstore: \"primary\" not found" noise well after the owning test had returned.
@@ -1182,7 +1122,7 @@ func TestBusyRequeueTimerNoopsAfterServerCtxCancel(t *testing.T) {
 	}
 }
 
-// busyBackend returns a retryable DispatchError for the first busyCount dispatches.
+// busyBackend has no room for the first busyCount dispatches.
 type busyBackend struct {
 	noResume
 	mu          sync.Mutex
@@ -1192,7 +1132,7 @@ type busyBackend struct {
 	onDispatch  func()
 }
 
-func (b *busyBackend) Dispatch(_ context.Context, task *proto.Task) error {
+func (b *busyBackend) Dispatch(task *proto.Task) error {
 	b.mu.Lock()
 	b.dispatched++
 	b.lastAttempt = task.Attempt
@@ -1202,7 +1142,7 @@ func (b *busyBackend) Dispatch(_ context.Context, task *proto.Task) error {
 		b.onDispatch()
 	}
 	if busy {
-		return &DispatchError{Retryable: true, Err: fmt.Errorf("worker busy")}
+		return fmt.Errorf("busy")
 	}
 	return nil
 }

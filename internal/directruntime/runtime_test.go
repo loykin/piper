@@ -10,13 +10,11 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/access"
-	iagent "github.com/loykin/piper/internal/agent"
 	pdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
 	"github.com/loykin/piper/internal/proto"
 )
 
-// fakeDriver mirrors internal/pipeline/worker's white-box test double for the
-// same pdriver.Driver interface, plus a recoverFn hook for Resume.
+// fakeDriver is a pdriver.Driver test double.
 type fakeDriver struct {
 	mu       sync.Mutex
 	stopErrs map[string]error
@@ -101,129 +99,130 @@ func TestNewRequiresConcurrencyAndPlanStep(t *testing.T) {
 	}
 }
 
-func TestDispatchReservesCapacityAtomicallyUnderConcurrency(t *testing.T) {
+func (w *Runtime) idle() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.inFlight == 0 && len(w.active) == 0
+}
+
+// A step that is slow to start (an image pull) holds up neither another step
+// nor a cancel, and it counts against the capacity.
+func TestSlowStartHoldsUpNothingElse(t *testing.T) {
 	release := make(chan struct{})
-	var startCount atomic.Int32
+	started := make(chan string, 2)
 	driver := &fakeDriver{
 		startFn: func(_ context.Context, task *proto.Task, spec pdriver.ExecSpec) (pdriver.Handle, error) {
-			startCount.Add(1)
+			started <- task.RunID
 			<-release
-			return pdriver.Handle{RuntimeKey: spec.RuntimeKey, RunID: task.RunID}, nil
+			return pdriver.TaskHandle(task, spec.RuntimeKey), nil
 		},
 		waitFn: func(ctx context.Context, _ pdriver.Handle) (pdriver.Exit, error) {
 			<-ctx.Done()
 			return pdriver.Exit{}, ctx.Err()
 		},
 	}
-	w := newTestRuntime(t, driver, 1)
-
-	task1 := &proto.Task{ProjectID: "p", RunID: "run-1", StepName: "a", Attempt: 1}
-	task2 := &proto.Task{ProjectID: "p", RunID: "run-2", StepName: "b", Attempt: 1}
-
-	var wg sync.WaitGroup
-	results := make([]error, 2)
-	wg.Add(2)
-	go func() { defer wg.Done(); results[0] = w.Dispatch(context.Background(), task1) }()
-	go func() { defer wg.Done(); results[1] = w.Dispatch(context.Background(), task2) }()
-
-	time.Sleep(150 * time.Millisecond)
-	close(release)
-	wg.Wait()
-
-	busyCount, okCount := 0, 0
-	for _, err := range results {
-		var busy *iagent.BusyError
-		switch {
-		case err == nil:
-			okCount++
-		case errors.As(err, &busy):
-			busyCount++
-		default:
-			t.Fatalf("unexpected error: %v", err)
+	w := newTestRuntime(t, driver, 2)
+	for _, run := range []string{"run-1", "run-2"} {
+		if err := w.Dispatch(&proto.Task{ID: run + ":a", RunID: run, StepName: "a", Attempt: 1}); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if okCount != 1 || busyCount != 1 {
-		t.Fatalf("okCount=%d busyCount=%d, want exactly one ok and one busy", okCount, busyCount)
+	for range 2 {
+		select {
+		case <-started:
+		case <-time.After(2 * time.Second):
+			t.Fatal("a slow start held up another step")
+		}
 	}
-	if got := startCount.Load(); got != 1 {
-		t.Fatalf("driver.Start called %d times, want exactly 1 (capacity=1 must not be exceeded)", got)
+	if err := w.Dispatch(&proto.Task{ID: "run-3:a", RunID: "run-3", StepName: "a", Attempt: 1}); err == nil {
+		t.Fatal("Dispatch took a step beyond the capacity")
 	}
-
-	w.mu.Lock()
-	for _, tt := range w.active {
-		tt.cancel()
+	if err := w.CancelRun(context.Background(), "run-other"); err != nil {
+		t.Fatal(err)
 	}
-	w.mu.Unlock()
-}
-
-func TestDispatchDecrementsInFlightOnStartFailure(t *testing.T) {
-	driver := &fakeDriver{
-		startFn: func(context.Context, *proto.Task, pdriver.ExecSpec) (pdriver.Handle, error) {
-			return pdriver.Handle{}, errors.New("start failed")
-		},
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := w.Close(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Close = %v, want it to wait for the starting steps", err)
 	}
-	w := newTestRuntime(t, driver, 4)
-	task := &proto.Task{ProjectID: "p", RunID: "run-1", StepName: "a", Attempt: 1}
-
-	if err := w.Dispatch(context.Background(), task); err == nil {
-		t.Fatal("expected Dispatch to return the Start error")
+	close(release)
+	if err := w.Close(context.Background()); err != nil {
+		t.Fatal(err)
 	}
-
-	w.mu.Lock()
-	inFlight := w.inFlight
-	activeCount := len(w.active)
-	w.mu.Unlock()
-	if inFlight != 0 {
-		t.Fatalf("inFlight = %d, want 0 after Start failure", inFlight)
+	if w.idle() {
+		t.Fatal("Close ended the started steps")
 	}
-	if activeCount != 0 {
-		t.Fatalf("active entries = %d, want 0 after Start failure", activeCount)
+	for _, run := range []string{"run-1", "run-2"} {
+		if err := w.CancelRun(context.Background(), run); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
-func TestCancelDuringStartInterruptsBeforeHandleRegistered(t *testing.T) {
-	startEntered := make(chan struct{})
-	driver := &fakeDriver{
-		startFn: func(ctx context.Context, task *proto.Task, spec pdriver.ExecSpec) (pdriver.Handle, error) {
-			close(startEntered)
-			<-ctx.Done()
-			return pdriver.Handle{}, ctx.Err()
-		},
+func TestStartFailureIsReported(t *testing.T) {
+	past := time.Now().Add(-time.Second)
+	for want, deadline := range map[string]*time.Time{"start job: no image": nil, "task execution timeout": &past} {
+		w := newTestRuntime(t, &fakeDriver{
+			startFn: func(context.Context, *proto.Task, pdriver.ExecSpec) (pdriver.Handle, error) {
+				return pdriver.Handle{}, errors.New("no image")
+			},
+		}, 1)
+		var got []proto.TaskResult
+		w.cfg.ReportResult = func(result proto.TaskResult) error {
+			if !w.idle() {
+				t.Error("reported before the slot was free")
+			}
+			got = append(got, result)
+			return nil
+		}
+		if err := w.Dispatch(&proto.Task{ID: "run-1:a", RunID: "run-1", StepName: "a", Attempt: 2, Deadline: deadline}); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || got[0].TaskID != "run-1:a" || got[0].Attempt != 2 || got[0].Status != proto.TaskStatusFailed || got[0].Error != want {
+			t.Fatalf("results = %+v, want failed with %q", got, want)
+		}
 	}
-	w := newTestRuntime(t, driver, 4)
-	task := &proto.Task{ProjectID: "p", RunID: "run-1", StepName: "a", Attempt: 1}
+}
 
-	dispatchDone := make(chan error, 1)
-	go func() { dispatchDone <- w.Dispatch(context.Background(), task) }()
-
-	select {
-	case <-startEntered:
-	case <-time.After(2 * time.Second):
-		t.Fatal("driver.Start was never called")
-	}
-
-	if err := w.CancelRun(context.Background(), "run-1"); err != nil {
-		t.Fatalf("CancelRun during Start returned error: %v", err)
-	}
-
-	select {
-	case <-dispatchDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("Dispatch did not return after CancelRun interrupted Start")
-	}
-
-	w.mu.Lock()
-	activeCount := len(w.active)
-	inFlight := w.inFlight
-	w.mu.Unlock()
-	if activeCount != 0 {
-		t.Fatalf("active entries = %d, want 0 after canceled mid-start", activeCount)
-	}
-	if inFlight != 0 {
-		t.Fatalf("inFlight = %d, want 0 after canceled mid-start", inFlight)
-	}
-	if got := driver.stopCallCount(); got != 0 {
-		t.Fatalf("driver.Stop call count = %d, want 0 (nothing to stop before Start returned)", got)
+// A cancel during the start interrupts it. A step that starts all the same is
+// stopped. Nothing is reported either way.
+func TestCancelDuringStart(t *testing.T) {
+	for _, startsAnyway := range []bool{false, true} {
+		t.Run(fmt.Sprintf("startsAnyway=%v", startsAnyway), func(t *testing.T) {
+			driver := &fakeDriver{
+				startFn: func(ctx context.Context, task *proto.Task, spec pdriver.ExecSpec) (pdriver.Handle, error) {
+					<-ctx.Done()
+					if startsAnyway {
+						return pdriver.TaskHandle(task, spec.RuntimeKey), nil
+					}
+					return pdriver.Handle{}, ctx.Err()
+				},
+			}
+			w := newTestRuntime(t, driver, 1)
+			w.cfg.ReportResult = func(result proto.TaskResult) error {
+				t.Errorf("reported %+v", result)
+				return nil
+			}
+			if err := w.Dispatch(&proto.Task{ID: "run-1:a", RunID: "run-1", StepName: "a", Attempt: 1}); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.CancelRun(context.Background(), "run-1"); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Close(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			want := 0
+			if startsAnyway {
+				want = 1
+			}
+			if got := driver.stopCallCount(); got != want || !w.idle() {
+				t.Fatalf("stops = %d, want %d; idle = %v", got, want, w.idle())
+			}
+		})
 	}
 }
 
@@ -271,9 +270,8 @@ func TestResumeReportsResult(t *testing.T) {
 	w.cfg.ReportResult = func(result proto.TaskResult) error { reported <- result; return nil }
 	w.Resume(&proto.Task{ID: "run-1:a", RunID: "run-1", StepName: "a", Attempt: 2})
 	w.Resume(&proto.Task{ID: "run-1:b", RunID: "run-1", StepName: "b", Attempt: 2})
-	var busy *iagent.BusyError
-	if err := w.Dispatch(context.Background(), &proto.Task{ID: "run-2:a", RunID: "run-2", StepName: "a", Attempt: 1}); !errors.As(err, &busy) {
-		t.Fatalf("Dispatch = %v, want busy", err)
+	if err := w.Dispatch(&proto.Task{ID: "run-2:a", RunID: "run-2", StepName: "a", Attempt: 1}); err == nil {
+		t.Fatal("Dispatch took a step beyond the capacity")
 	}
 	close(release)
 	for range 2 {
@@ -362,14 +360,14 @@ func TestDeadlineStopsStepBeforeReportingIt(t *testing.T) {
 				if result.TaskID != "run-1:a" || result.Attempt != 1 || result.Status != proto.TaskStatusFailed || result.Error != "task execution timeout" {
 					t.Errorf("result = %+v", result)
 				}
-				reported <- w.Dispatch(context.Background(), &proto.Task{ID: "run-1:a", RunID: "run-1", StepName: "a", Attempt: 2})
+				reported <- w.Dispatch(&proto.Task{ID: "run-1:a", RunID: "run-1", StepName: "a", Attempt: 2})
 				return nil
 			}
 			ctx := context.Background()
 			task := &proto.Task{ID: "run-1:a", RunID: "run-1", StepName: "a", Attempt: 1, Deadline: &deadline}
 			if recovered {
 				w.Resume(task)
-			} else if err := w.Dispatch(ctx, task); err != nil {
+			} else if err := w.Dispatch(task); err != nil {
 				t.Fatal(err)
 			}
 			select {

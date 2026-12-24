@@ -1,8 +1,9 @@
 // Package k8s provides prepared Kubernetes Job lifecycle primitives.
 //
-// Execution policy such as image resolution and agent argument construction
-// belongs to internal/pipeline/pipelinedriver/k8s.Driver. Launcher only creates, observes,
-// recovers, and deletes Jobs from already prepared execution inputs.
+// Execution policy such as image resolution and agent argument construction,
+// and the record of the steps that run, belong to
+// internal/k8sruntime/pipeline.Runtime. Launcher only makes API calls: it
+// creates, reads and deletes Jobs and remembers none.
 package k8s
 
 import (
@@ -14,8 +15,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
-	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -34,9 +33,6 @@ import (
 type Config struct {
 	// AgentImage: image containing the piper CLI binary (used as initContainer)
 	AgentImage string
-
-	// Namespace: K8s namespace in which to create Jobs
-	Namespace string
 
 	// AgentImagePullPolicy: image pull policy for the agent initContainer
 	// (runtime.k8s.image_pull_policy; the composition root sets its default).
@@ -62,29 +58,11 @@ const (
 type Launcher struct {
 	cfg       Config
 	clientset kubernetes.Interface
-	mu        sync.Mutex
-	watched   map[string]watchedJob
-}
-
-type watchedJob struct {
-	TaskID    string
-	RunID     string
-	StepName  string
-	Attempt   int
-	StartedAt time.Time
 }
 
 // NewWithClient creates a Launcher that talks to the cluster through clientset.
 func NewWithClient(cfg Config, clientset kubernetes.Interface) *Launcher {
-	cfg = normalizeConfig(cfg)
-	return &Launcher{cfg: cfg, clientset: clientset, watched: make(map[string]watchedJob)}
-}
-
-func normalizeConfig(cfg Config) Config {
-	if cfg.Namespace == "" {
-		cfg.Namespace = "default"
-	}
-	return cfg
+	return &Launcher{cfg: cfg, clientset: clientset}
 }
 
 // StepDirs are the step container's input and output roots, each an
@@ -94,50 +72,46 @@ type StepDirs struct {
 	Output string
 }
 
-// CreateJob creates a Job from execution inputs already resolved by a runtime Driver.
-func (l *Launcher) CreateJob(ctx context.Context, task *proto.Task, runtimeKey, image string, dirs StepDirs, agentArgs, env []string) (string, error) {
+// CreateJob creates a Job in namespace from execution inputs already resolved
+// by the runtime.
+func (l *Launcher) CreateJob(ctx context.Context, namespace string, task *proto.Task, runtimeKey, image string, dirs StepDirs, agentArgs, env []string) (string, error) {
 	if task == nil {
 		return "", fmt.Errorf("task is required")
 	}
 	if image == "" {
 		return "", fmt.Errorf("container image is required")
 	}
-	job, err := l.buildJob(task, image, dirs, agentArgs, env)
+	job, err := l.buildJob(namespace, task, image, dirs, agentArgs, env)
 	if err != nil {
 		return "", err
 	}
 	if runtimeKey != "" {
 		job.Name = k8smanifest.SafeName(runtimeKey)
 	}
-	taskSecret, err := l.createTaskSecret(ctx, job.Name, task)
+	taskSecret, err := l.createTaskSecret(ctx, namespace, job.Name, task)
 	if err != nil {
 		return "", err
 	}
 	addTaskSecretVolume(&job.Spec.Template, taskSecret.Name)
 
-	created, err := l.clientset.BatchV1().Jobs(l.cfg.Namespace).Create(ctx, job, metav1.CreateOptions{})
+	created, err := l.clientset.BatchV1().Jobs(namespace).Create(ctx, job, metav1.CreateOptions{})
 	if err != nil {
-		_ = l.clientset.CoreV1().Secrets(l.cfg.Namespace).Delete(ctx, taskSecret.Name, metav1.DeleteOptions{})
+		_ = l.clientset.CoreV1().Secrets(namespace).Delete(ctx, taskSecret.Name, metav1.DeleteOptions{})
 		return "", fmt.Errorf("create job %s: %w", job.Name, err)
 	}
-	if err := l.attachTaskSecretOwner(ctx, taskSecret.Name, created); err != nil {
-		_ = l.deleteJobAndDependents(ctx, created.Name)
+	if err := l.attachTaskSecretOwner(ctx, namespace, taskSecret.Name, created); err != nil {
+		_ = l.deleteJobAndDependents(ctx, namespace, created.Name)
 		return "", fmt.Errorf("attach task secret owner reference for job %s: %w", created.Name, err)
 	}
-	l.WatchJob(job.Name, task)
 	return job.Name, nil
 }
 
-// DeleteJob deletes one Job and removes it from the launcher's watch set.
-func (l *Launcher) DeleteJob(ctx context.Context, name string) error {
+// DeleteJob deletes one Job.
+func (l *Launcher) DeleteJob(ctx context.Context, namespace, name string) error {
 	if name == "" {
 		return fmt.Errorf("job name is required")
 	}
-	if err := l.deleteJobAndDependents(ctx, name); err != nil {
-		return err
-	}
-	l.unwatchJob(name)
-	return nil
+	return l.deleteJobAndDependents(ctx, namespace, name)
 }
 
 // jobDeleteOptions must be used for every Job delete. The API server's
@@ -155,77 +129,60 @@ func jobDeleteOptions() metav1.DeleteOptions {
 // go with it) and its task Secret. The Secret is normally GC'd through its
 // Job ownerReference; deleting it here covers CreateJob's rollback, where
 // attaching that ownerReference is what failed.
-func (l *Launcher) deleteJobAndDependents(ctx context.Context, name string) error {
-	if err := l.clientset.BatchV1().Jobs(l.cfg.Namespace).Delete(ctx, name, jobDeleteOptions()); err != nil {
+func (l *Launcher) deleteJobAndDependents(ctx context.Context, namespace, name string) error {
+	if err := l.clientset.BatchV1().Jobs(namespace).Delete(ctx, name, jobDeleteOptions()); err != nil {
 		return err
 	}
-	_ = l.clientset.CoreV1().Secrets(l.cfg.Namespace).Delete(ctx, taskSecretName(name), metav1.DeleteOptions{})
+	_ = l.clientset.CoreV1().Secrets(namespace).Delete(ctx, taskSecretName(name), metav1.DeleteOptions{})
 	return nil
 }
 
-// ReconcileJobs polls dispatched K8s Jobs and reports failed or disappeared Jobs
-// back to the queue. Successful Jobs are expected to report completion through
-// the piper agent before Kubernetes TTL cleanup removes them.
-func (l *Launcher) ReconcileJobs(ctx context.Context, report func(context.Context, proto.TaskResult) error) {
-	if report == nil {
-		return
-	}
-	l.mu.Lock()
-	if len(l.watched) == 0 {
-		l.mu.Unlock()
-		return
-	}
-	watched := make(map[string]watchedJob, len(l.watched))
-	for name, rec := range l.watched {
-		watched[name] = rec
-	}
-	l.mu.Unlock()
-
-	jobs, err := l.clientset.BatchV1().Jobs(l.cfg.Namespace).List(ctx, metav1.ListOptions{
+// Jobs lists the piper Jobs of namespace by name.
+func (l *Launcher) Jobs(ctx context.Context, namespace string) (map[string]batchv1.Job, error) {
+	list, err := l.clientset.BatchV1().Jobs(namespace).List(ctx, metav1.ListOptions{
 		LabelSelector: k8smanifest.ManagedSelector(),
 	})
 	if err != nil {
-		return
+		return nil, err
 	}
-	present := make(map[string]batchv1.Job, len(jobs.Items))
-	for _, job := range jobs.Items {
-		present[job.Name] = job
+	jobs := make(map[string]batchv1.Job, len(list.Items))
+	for _, job := range list.Items {
+		jobs[job.Name] = job
 	}
-
-	for name, rec := range watched {
-		job, ok := present[name]
-		switch {
-		case !ok:
-			// Job disappeared before TTL cleanup — infra failure, no termination log.
-			l.reportWatchedJob(ctx, report, name, rec, proto.TaskStatusFailed, "k8s job disappeared before reporting completion")
-		case jobSucceeded(job) || jobFailed(job):
-			// Try to read the AgentResult from the pod termination log first.
-			if result, ok := l.readTerminationResult(ctx, job, rec); ok {
-				if err := report(ctx, result); err == nil || strings.Contains(err.Error(), "not found in queue") {
-					l.unwatchJob(name)
-				}
-			} else if jobFailed(job) {
-				l.reportWatchedJob(ctx, report, name, rec, proto.TaskStatusFailed, k8sJobFailureMessage(job))
-			} else {
-				// Job succeeded but no valid termination log — infra issue.
-				l.reportWatchedJob(ctx, report, name, rec, proto.TaskStatusFailed, "termination_result_invalid: missing or unreadable result")
-			}
-		}
-	}
+	return jobs, nil
 }
 
-// readTerminationResult reads the AgentResult JSON from the pod termination message.
-// Returns (result, true) on success, (zero, false) if the message is missing or invalid.
-func (l *Launcher) readTerminationResult(ctx context.Context, job batchv1.Job, rec watchedJob) (proto.TaskResult, bool) {
-	pods, err := l.clientset.CoreV1().Pods(l.cfg.Namespace).List(ctx, metav1.ListOptions{
+// JobEnded reports whether the Job succeeded or failed.
+func JobEnded(job batchv1.Job) bool { return jobSucceeded(job) || jobFailed(job) }
+
+// JobResult reads the result of an ended Job from its pod's termination
+// message. Without a valid one the result is nil and failure says why. An
+// error means that the API did not answer.
+func (l *Launcher) JobResult(ctx context.Context, job batchv1.Job) (result *proto.TaskResult, failure string, err error) {
+	pods, err := l.clientset.CoreV1().Pods(job.Namespace).List(ctx, metav1.ListOptions{
 		LabelSelector: "job-name=" + job.Name,
 	})
-	if err != nil || len(pods.Items) == 0 {
-		return proto.TaskResult{}, false
+	if err != nil {
+		return nil, "", err
 	}
-	// Use the most recently created pod.
-	pod := pods.Items[0]
-	for _, p := range pods.Items[1:] {
+	if result := terminationResult(job.Name, pods.Items); result != nil {
+		return result, "", nil
+	}
+	if jobFailed(job) {
+		return nil, k8sJobFailureMessage(job), nil
+	}
+	// Job succeeded but no valid termination log — infra issue.
+	return nil, "termination_result_invalid: missing or unreadable result", nil
+}
+
+// terminationResult parses the AgentResult in the termination message of the
+// most recently created pod. Nil when it is missing or invalid.
+func terminationResult(jobName string, pods []corev1.Pod) *proto.TaskResult {
+	if len(pods) == 0 {
+		return nil
+	}
+	pod := pods[0]
+	for _, p := range pods[1:] {
 		if p.CreationTimestamp.After(pod.CreationTimestamp.Time) {
 			pod = p
 		}
@@ -236,58 +193,12 @@ func (l *Launcher) readTerminationResult(ctx context.Context, job batchv1.Job, r
 		}
 		result, err := agent.ReadAgentResult([]byte(cs.State.Terminated.Message))
 		if err != nil {
-			slog.Warn("k8s: termination message parse failed", "job", job.Name, "err", err)
-			return proto.TaskResult{}, false
+			slog.Warn("k8s: termination message parse failed", "job", jobName, "err", err)
+			return nil
 		}
-		if result.TaskID == "" {
-			result.TaskID = rec.TaskID
-		}
-		if result.Attempt == 0 {
-			result.Attempt = rec.Attempt
-		}
-		return result, true
+		return &result
 	}
-	return proto.TaskResult{}, false
-}
-
-// WatchJob makes ReconcileJobs report the end of the Job name, which runs task.
-func (l *Launcher) WatchJob(name string, task *proto.Task) {
-	attempt := task.Attempt
-	if attempt < 1 {
-		attempt = 1
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.watched == nil {
-		l.watched = make(map[string]watchedJob)
-	}
-	l.watched[name] = watchedJob{
-		TaskID:    task.ID,
-		RunID:     task.RunID,
-		StepName:  task.StepName,
-		Attempt:   attempt,
-		StartedAt: time.Now().UTC(),
-	}
-}
-
-func (l *Launcher) unwatchJob(name string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	delete(l.watched, name)
-}
-
-func (l *Launcher) reportWatchedJob(ctx context.Context, report func(context.Context, proto.TaskResult) error, name string, rec watchedJob, status, msg string) {
-	now := time.Now().UTC()
-	if err := report(ctx, proto.TaskResult{
-		TaskID:    rec.TaskID,
-		Status:    status,
-		Error:     msg,
-		StartedAt: rec.StartedAt,
-		EndedAt:   now,
-		Attempt:   rec.Attempt,
-	}); err == nil || strings.Contains(err.Error(), "not found in queue") {
-		l.unwatchJob(name)
-	}
+	return nil
 }
 
 func jobSucceeded(job batchv1.Job) bool {
@@ -326,10 +237,10 @@ func k8sJobFailureMessage(job batchv1.Job) string {
 	return "k8s job failed"
 }
 
-// CancelRun deletes all piper Jobs associated with a run.
-func (l *Launcher) CancelRun(ctx context.Context, runID string) error {
+// CancelRun deletes all piper Jobs of a run in namespace.
+func (l *Launcher) CancelRun(ctx context.Context, namespace, runID string) error {
 	selector := k8smanifest.LabelRunID + "=" + k8smanifest.LabelValue(runID)
-	jobs, err := l.clientset.BatchV1().Jobs(l.cfg.Namespace).List(ctx, metav1.ListOptions{
+	jobs, err := l.clientset.BatchV1().Jobs(namespace).List(ctx, metav1.ListOptions{
 		LabelSelector: selector,
 	})
 	if err != nil {
@@ -337,14 +248,14 @@ func (l *Launcher) CancelRun(ctx context.Context, runID string) error {
 	}
 	var errs []error
 	for _, job := range jobs.Items {
-		if err := l.deleteJobAndDependents(ctx, job.Name); err != nil {
+		if err := l.deleteJobAndDependents(ctx, namespace, job.Name); err != nil {
 			errs = append(errs, fmt.Errorf("delete job %s: %w", job.Name, err))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-func (l *Launcher) createTaskSecret(ctx context.Context, jobName string, task *proto.Task) (*corev1.Secret, error) {
+func (l *Launcher) createTaskSecret(ctx context.Context, namespace, jobName string, task *proto.Task) (*corev1.Secret, error) {
 	data, err := json.Marshal(task)
 	if err != nil {
 		return nil, fmt.Errorf("marshal task secret: %w", err)
@@ -352,21 +263,21 @@ func (l *Launcher) createTaskSecret(ctx context.Context, jobName string, task *p
 	secret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      taskSecretName(jobName),
-			Namespace: l.cfg.Namespace,
+			Namespace: namespace,
 			Labels:    l.jobLabels(task),
 		},
 		Type: corev1.SecretTypeOpaque,
 		Data: map[string][]byte{taskSecretKey: data},
 	}
-	created, err := l.clientset.CoreV1().Secrets(l.cfg.Namespace).Create(ctx, secret, metav1.CreateOptions{})
+	created, err := l.clientset.CoreV1().Secrets(namespace).Create(ctx, secret, metav1.CreateOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("create task secret %s: %w", secret.Name, err)
 	}
 	return created, nil
 }
 
-func (l *Launcher) attachTaskSecretOwner(ctx context.Context, secretName string, job *batchv1.Job) error {
-	secret, err := l.clientset.CoreV1().Secrets(l.cfg.Namespace).Get(ctx, secretName, metav1.GetOptions{})
+func (l *Launcher) attachTaskSecretOwner(ctx context.Context, namespace, secretName string, job *batchv1.Job) error {
+	secret, err := l.clientset.CoreV1().Secrets(namespace).Get(ctx, secretName, metav1.GetOptions{})
 	if err != nil {
 		return err
 	}
@@ -376,7 +287,7 @@ func (l *Launcher) attachTaskSecretOwner(ctx context.Context, secretName string,
 		Name:       job.Name,
 		UID:        job.UID,
 	})
-	_, err = l.clientset.CoreV1().Secrets(l.cfg.Namespace).Update(ctx, secret, metav1.UpdateOptions{})
+	_, err = l.clientset.CoreV1().Secrets(namespace).Update(ctx, secret, metav1.UpdateOptions{})
 	return err
 }
 
@@ -418,7 +329,7 @@ func (l *Launcher) jobLabels(task *proto.Task) map[string]string {
 	}
 }
 
-func (l *Launcher) buildJob(task *proto.Task, image string, dirs StepDirs, agentArgs []string, extraEnv ...[]string) (*batchv1.Job, error) {
+func (l *Launcher) buildJob(namespace string, task *proto.Task, image string, dirs StepDirs, agentArgs []string, extraEnv ...[]string) (*batchv1.Job, error) {
 	backoffLimit := int32(0) // piper queue manages retries
 	var ttl *int32
 	if l.cfg.TTLAfterFinished != nil && *l.cfg.TTLAfterFinished > 0 {
@@ -433,7 +344,7 @@ func (l *Launcher) buildJob(task *proto.Task, image string, dirs StepDirs, agent
 	return &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      jobName(task),
-			Namespace: l.cfg.Namespace,
+			Namespace: namespace,
 			Annotations: map[string]string{
 				k8smanifest.AnnotationTaskID:   task.ID,
 				k8smanifest.AnnotationAttempt:  strconv.Itoa(max(task.Attempt, 1)),
@@ -453,7 +364,7 @@ func (l *Launcher) buildJob(task *proto.Task, image string, dirs StepDirs, agent
 
 // activeDeadlineSeconds converts step.options.timeout (seconds, 0 = unlimited)
 // into a Job-level deadline. On k8s Kubernetes is the only owner of the limit:
-// it stops the pod and marks the Job failed, which ReconcileJobs reports.
+// it stops the pod and marks the Job failed, which the runtime then reports.
 func activeDeadlineSeconds(timeoutSeconds int) *int64 {
 	if timeoutSeconds <= 0 {
 		return nil

@@ -158,7 +158,7 @@ func composeServingRuntime(cfg Config, repos *execstore.Repos, stats *statsstore
 	local := func(backend servingdriver.Driver) (serving.Driver, error) {
 		d, err := servinglocaldriver.New(servinglocaldriver.Config{
 			Driver:      backend,
-			LogClient:   localLogPushClient{stats: stats},
+			LogStore:    logStore{stats: stats},
 			EnvResolver: credentials.ResolveEnv,
 			ReportStatus: func(projectID, name, status, reason, endpoint string) error {
 				return statusSink.Update(context.Background(), projectID, name, status, reason, endpoint)
@@ -198,7 +198,7 @@ func composeServingRuntime(cfg Config, repos *execstore.Repos, stats *statsstore
 			Client:               cfg.Runtime.K8s.Client,
 			ArtifactFetcherImage: cfg.Runtime.K8s.PipelineRunnerImage,
 			ArtifactPullPolicy:   corev1.PullPolicy(cfg.Runtime.K8s.ImagePullPolicy),
-			LogClient:            localLogPushClient{stats: stats},
+			LogStore:             logStore{stats: stats},
 			ReportStatus: func(projectID, name, status, reason, endpoint string) error {
 				return statusSink.Update(context.Background(), projectID, name, status, reason, endpoint)
 			},
@@ -236,7 +236,7 @@ func composeNotebookRuntime(cfg Config, repos *execstore.Repos, stats *statsstor
 			Driver:        backend,
 			NotebooksRoot: cfg.Notebook.NotebooksRoot,
 			PortRange:     cfg.Notebook.PortRange,
-			LogClient:     localLogPushClient{stats: stats},
+			LogStore:      logStore{stats: stats},
 			EnvResolver:   credentials.ResolveEnv,
 			ReportStatus: func(projectID, name string, r notebook.StatusReport) error {
 				return statusSink.Update(context.Background(), projectID, name, r)
@@ -274,7 +274,7 @@ func composeNotebookRuntime(cfg Config, repos *execstore.Repos, stats *statsstor
 		}
 		k8s, err := notebookk8sdriver.New(notebookk8sdriver.Config{
 			Namespaces: cfg.Runtime.K8s.Namespaces,
-			Client:     cfg.Runtime.K8s.Client, LogClient: localLogPushClient{stats: stats},
+			Client:     cfg.Runtime.K8s.Client, LogStore: logStore{stats: stats},
 			ReportStatus: func(projectID, name string, r notebook.StatusReport) error {
 				return statusSink.Update(context.Background(), projectID, name, r)
 			},
@@ -312,7 +312,7 @@ func composePipelineRuntime(cfg Config, ctx context.Context, planStep func(conte
 		}
 		return err
 	}
-	logClient := localLogPushClient{stats: stats, events: publisher}
+	logs := logStore{stats: stats, events: publisher}
 
 	switch cfg.Runtime.Type {
 	case RuntimeK8s:
@@ -320,19 +320,19 @@ func composePipelineRuntime(cfg Config, ctx context.Context, planStep func(conte
 			Context: ctx, Client: cfg.Runtime.K8s.Client, Namespaces: cfg.Runtime.K8s.Namespaces,
 			PipelineRunnerImage: cfg.Runtime.K8s.PipelineRunnerImage, ImagePullPolicy: cfg.Runtime.K8s.ImagePullPolicy,
 			TTLAfterFinished: cfg.Runtime.K8s.TTLAfterFinished, PlanStep: planStep,
-			LogClient: logClient, Complete: complete,
+			LogStore: logs, Complete: complete,
 		})
 		return pipelineRuntime{backend: backend, validator: backend, observer: backend}, err
 	case RuntimeDocker:
 		backend, err := pipelinedispatch.NewDockerBackend(pipelinedispatch.DockerBackendConfig{
 			Network: cfg.Runtime.Docker.Network, Concurrency: cfg.Runtime.Docker.Concurrency, PlanStep: planStep,
-			LogClient: logClient, Complete: complete,
+			LogStore: logs, Complete: complete,
 		})
 		return pipelineRuntime{backend: backend, validator: backend}, err
 	case RuntimeBaremetal:
 		backend, err := pipelinedispatch.NewBaremetalBackend(pipelinedispatch.BaremetalBackendConfig{
 			MetaDir: pipelineMetaDir(cfg), Concurrency: cfg.Runtime.Baremetal.Concurrency, PlanStep: planStep,
-			LogClient: logClient, Complete: complete,
+			LogStore: logs, Complete: complete,
 		})
 		return pipelineRuntime{backend: backend, validator: backend}, err
 	default:

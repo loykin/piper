@@ -38,7 +38,6 @@ func newTestLauncher(t *testing.T) *Launcher {
 	return NewWithClient(Config{
 		AgentImage:           "piper/agent:latest",
 		AgentImagePullPolicy: "IfNotPresent",
-		Namespace:            "default",
 	}, clientset)
 }
 
@@ -77,6 +76,7 @@ func TestIntegration_SimpleJob(t *testing.T) {
 
 	// registry:2: already pulled in K8s, Alpine-based → sh is available
 	job, err := l.buildJob(
+		"default",
 		&proto.Task{RunID: runID, StepName: "hello"},
 		"registry:2",
 		StepDirs{Input: "/piper-inputs", Output: "/piper-outputs"},
@@ -91,14 +91,14 @@ func TestIntegration_SimpleJob(t *testing.T) {
 	job.Spec.Template.Spec.Containers[0].Args = nil
 	job.Spec.Template.Spec.Containers[0].ImagePullPolicy = "IfNotPresent"
 
-	_, err = l.clientset.BatchV1().Jobs(l.cfg.Namespace).Create(ctx, job, metav1.CreateOptions{})
+	_, err = l.clientset.BatchV1().Jobs("default").Create(ctx, job, metav1.CreateOptions{})
 	if err != nil {
 		t.Fatalf("create job: %v", err)
 	}
 	jobID := job.Name
 	t.Logf("job created: %s", jobID)
 	defer func() {
-		_ = l.clientset.BatchV1().Jobs(l.cfg.Namespace).Delete(ctx, jobID, metav1.DeleteOptions{})
+		_ = l.clientset.BatchV1().Jobs("default").Delete(ctx, jobID, metav1.DeleteOptions{})
 	}()
 
 	if err := waitForJob(ctx, t, l, jobID); err != nil {
@@ -157,26 +157,26 @@ func TestIntegration_DispatchJob(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build agent args: %v", err)
 	}
-	if _, err := l.CreateJob(ctx, task, "", "alpine:3.20", StepDirs{Input: "/piper-inputs", Output: "/piper-outputs"}, args, nil); err != nil {
+	if _, err := l.CreateJob(ctx, "default", task, "", "alpine:3.20", StepDirs{Input: "/piper-inputs", Output: "/piper-outputs"}, args, nil); err != nil {
 		t.Fatalf("CreateJob failed: %v", err)
 	}
 	jobID := jobName(task)
 	t.Logf("job created: %s", jobID)
 	defer func() {
-		_ = l.clientset.BatchV1().Jobs(l.cfg.Namespace).Delete(ctx, jobID, metav1.DeleteOptions{})
+		_ = l.clientset.BatchV1().Jobs("default").Delete(ctx, jobID, metav1.DeleteOptions{})
 	}()
 
 	if err := waitForJob(ctx, t, l, jobID); err != nil {
 		t.Fatal(err)
 	}
 
-	var got proto.TaskResult
-	l.ReconcileJobs(ctx, func(_ context.Context, result proto.TaskResult) error {
-		got = result
-		return nil
-	})
-	if got.TaskID != task.ID || got.Status != proto.TaskStatusDone {
-		t.Fatalf("termination result = %+v", got)
+	jobs, err := l.Jobs(ctx, "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, failure, err := l.JobResult(ctx, jobs[jobID])
+	if err != nil || got == nil || got.TaskID != task.ID || got.Status != proto.TaskStatusDone {
+		t.Fatalf("termination result = %+v, %q, %v", got, failure, err)
 	}
 }
 
@@ -188,7 +188,7 @@ func waitForJob(ctx context.Context, t *testing.T, l *Launcher, jobID string) er
 			return fmt.Errorf("job timed out")
 		case <-time.After(2 * time.Second):
 		}
-		job, err := l.clientset.BatchV1().Jobs(l.cfg.Namespace).Get(ctx, jobID, metav1.GetOptions{})
+		job, err := l.clientset.BatchV1().Jobs("default").Get(ctx, jobID, metav1.GetOptions{})
 		if err != nil {
 			return fmt.Errorf("get job: %w", err)
 		}

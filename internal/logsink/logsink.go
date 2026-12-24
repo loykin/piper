@@ -1,13 +1,11 @@
-// Package logsink provides buffered, transport-neutral delivery of runtime
-// logs to Piper's log store.
+// Package logsink batches the log lines of the runtimes on their way to the
+// log store.
 package logsink
 
 import (
 	"log/slog"
 	"sync"
 	"time"
-
-	iagent "github.com/loykin/piper/internal/agent"
 )
 
 // Log streams, the values a log line's stream takes: a process's stdout or
@@ -19,33 +17,33 @@ const (
 	StreamCombined = "combined"
 )
 
-// LogSink receives log lines collected from a running process and forwards them
-// to the master logstore. Append is non-blocking; Stop flushes any buffered
-// lines and waits for the background sender to exit.
+// LogSink receives log lines collected from a running process and hands them
+// to the Store. Append is non-blocking; Stop flushes any buffered lines and
+// waits for the background goroutine to exit.
 type LogSink interface {
 	Append(runID, stepName, stream, line string, ts time.Time)
 	Stop()
 }
 
-// PushClient is the delivery boundary used by BufferedLogSink. Direct runtimes
-// provide an in-process implementation.
-type PushClient interface {
-	SendPush(method string, payload any) error
+// Store writes log lines to the installation's log store
+// (internal/execplane's logStore).
+type Store interface {
+	AppendLog(LogBatch) error
 }
 
-// LogBatch is the batched payload for MethodLogAppend.
+// LogBatch is a group of lines of one step, service or notebook.
 type LogBatch struct {
-	ProjectID string    `json:"project_id"`
-	RunID     string    `json:"run_id"`
-	StepName  string    `json:"step_name"`
-	Lines     []LogLine `json:"lines"`
+	ProjectID string
+	RunID     string
+	StepName  string
+	Lines     []LogLine
 }
 
 // LogLine is a single log entry within a LogBatch.
 type LogLine struct {
-	Stream string    `json:"stream"`
-	Text   string    `json:"text"`
-	Ts     time.Time `json:"ts"`
+	Stream string
+	Text   string
+	Ts     time.Time
 }
 
 type pendingLine struct {
@@ -56,11 +54,11 @@ type pendingLine struct {
 	ts       time.Time
 }
 
-// BufferedLogSink buffers log lines and forwards them through PushClient.
+// BufferedLogSink buffers log lines and hands them to the Store.
 // Lines are flushed every 500 ms or when the internal buffer reaches 256 lines.
 type BufferedLogSink struct {
 	projectID string
-	client    PushClient
+	store     Store
 	ch        chan pendingLine
 	stopOnce  sync.Once
 	stopCh    chan struct{}
@@ -74,10 +72,10 @@ const (
 )
 
 // NewBufferedLogSink creates a BufferedLogSink and starts its background flush goroutine.
-func NewBufferedLogSink(projectID string, client PushClient) *BufferedLogSink {
+func NewBufferedLogSink(projectID string, store Store) *BufferedLogSink {
 	s := &BufferedLogSink{
 		projectID: projectID,
-		client:    client,
+		store:     store,
 		ch:        make(chan pendingLine, logSinkBufSize),
 		stopCh:    make(chan struct{}),
 	}
@@ -86,7 +84,7 @@ func NewBufferedLogSink(projectID string, client PushClient) *BufferedLogSink {
 	return s
 }
 
-// Append enqueues a log line for delivery. Drops the line if the internal
+// Append enqueues a log line. Drops the line if the internal
 // channel is full to avoid blocking the caller.
 func (s *BufferedLogSink) Append(runID, stepName, stream, line string, ts time.Time) {
 	select {
@@ -115,7 +113,7 @@ func (s *BufferedLogSink) run() {
 		if len(buf) == 0 {
 			return
 		}
-		s.send(buf)
+		s.write(buf)
 		buf = buf[:0]
 	}
 
@@ -143,8 +141,8 @@ func (s *BufferedLogSink) run() {
 	}
 }
 
-// send groups lines by (runID, stepName) and issues one push per group.
-func (s *BufferedLogSink) send(lines []pendingLine) {
+// write groups lines by (runID, stepName) and appends one batch per group.
+func (s *BufferedLogSink) write(lines []pendingLine) {
 	type key struct{ runID, stepName string }
 	groups := make(map[key][]LogLine, 2)
 	for _, l := range lines {
@@ -152,14 +150,14 @@ func (s *BufferedLogSink) send(lines []pendingLine) {
 		groups[k] = append(groups[k], LogLine{Stream: l.stream, Text: l.text, Ts: l.ts})
 	}
 	for k, ll := range groups {
-		payload := LogBatch{
+		batch := LogBatch{
 			ProjectID: s.projectID,
 			RunID:     k.runID,
 			StepName:  k.stepName,
 			Lines:     ll,
 		}
-		if err := s.client.SendPush(iagent.MethodLogAppend, payload); err != nil {
-			slog.Debug("logsink: push failed", "run_id", k.runID, "err", err)
+		if err := s.store.AppendLog(batch); err != nil {
+			slog.Debug("logsink: append failed", "run_id", k.runID, "err", err)
 		}
 	}
 }

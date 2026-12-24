@@ -25,7 +25,7 @@ type BaremetalBackendConfig struct {
 	// RemoteStore is true when using S3 or other remote artifact store, for
 	// best-effort crash-residue cleanup logging in the baremetal driver.
 	RemoteStore bool
-	LogClient   logsink.PushClient
+	LogStore    logsink.Store
 	Complete    func(proto.TaskResult) error
 
 	// Driver overrides the constructed baremetaldriver.Driver. Test-only; nil
@@ -57,7 +57,7 @@ func NewBaremetalBackend(cfg BaremetalBackendConfig) (*BaremetalBackend, error) 
 		Concurrency: cfg.Concurrency,
 		// No ResolveImage: baremetal subprocesses have no image concept.
 		PlanStep:     cfg.PlanStep,
-		LogClient:    cfg.LogClient,
+		LogStore:     cfg.LogStore,
 		ReportResult: cfg.Complete,
 	})
 	if err != nil {

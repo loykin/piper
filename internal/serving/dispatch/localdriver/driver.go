@@ -34,8 +34,8 @@ type Config struct {
 	// Driver is the backend that runs services on this host
 	// (servingdriver/docker or servingdriver/process), picked by the
 	// composition root. Required.
-	Driver    servingdriver.Driver
-	LogClient logsink.PushClient
+	Driver   servingdriver.Driver
+	LogStore logsink.Store
 	// EnvResolver expands credentialRef entries in spec.Options.Env. Optional.
 	EnvResolver EnvResolver
 	// HealthCheckTimeout bounds how long Deploy's background goroutine waits
@@ -168,8 +168,8 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 
 	rn := runtimeName(projectID, name)
 	var buffered logsink.LogSink
-	if d.cfg.LogClient != nil {
-		buffered = logsink.NewBufferedLogSink(projectID, d.cfg.LogClient)
+	if d.cfg.LogStore != nil {
+		buffered = logsink.NewBufferedLogSink(projectID, d.cfg.LogStore)
 	}
 	tail := newTailSink(buffered)
 	var sink logsink.LogSink = tail

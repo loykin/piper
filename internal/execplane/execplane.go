@@ -16,7 +16,6 @@ import (
 
 	"github.com/google/uuid"
 
-	iagent "github.com/loykin/piper/internal/agent"
 	"github.com/loykin/piper/internal/alerting"
 	ialerting "github.com/loykin/piper/internal/alerting"
 	"github.com/loykin/piper/internal/artifact"
@@ -575,22 +574,15 @@ func (p *App) cleanupStats(ctx context.Context) {
 	}
 }
 
-// localLogPushClient writes the batched log lines the runtime drivers push,
+// logStore is the logsink.Store of every runtime: it writes the log lines,
 // and the PIPER_METRIC markers in them, to the installation's statistics
 // store.
-type localLogPushClient struct {
+type logStore struct {
 	stats  *statsstore.Store
 	events event.Publisher
 }
 
-func (c localLogPushClient) SendPush(method string, payload any) error {
-	if method != iagent.MethodLogAppend {
-		return fmt.Errorf("local runtime: unsupported push method %q", method)
-	}
-	batch, ok := payload.(logsink.LogBatch)
-	if !ok {
-		return fmt.Errorf("local runtime: invalid log payload %T", payload)
-	}
+func (c logStore) AppendLog(batch logsink.LogBatch) error {
 	lines := make([]statsstore.LogLine, 0, len(batch.Lines))
 	var metricRows []statsstore.MetricPoint
 	for _, line := range batch.Lines {
@@ -602,7 +594,7 @@ func (c localLogPushClient) SendPush(method string, payload any) error {
 			Stream:    line.Stream,
 			Line:      redact.String(line.Text),
 		})
-		if key, value, ok := parsePushedMetric(line.Text); ok {
+		if key, value, ok := parseMetricLine(line.Text); ok {
 			metricRows = append(metricRows, statsstore.MetricPoint{ProjectID: batch.ProjectID, RunID: batch.RunID, StepName: batch.StepName, Key: key, Value: value, Ts: line.Ts})
 		}
 	}
@@ -658,9 +650,9 @@ func appendMetrics(ctx context.Context, stats *statsstore.Store, publisher event
 	return nil
 }
 
-// parsePushedMetric extracts a PIPER_METRIC key=value marker from a log
+// parseMetricLine extracts a PIPER_METRIC key=value marker from a log
 // line, e.g. "PIPER_METRIC loss=0.312".
-func parsePushedMetric(line string) (string, float64, bool) {
+func parseMetricLine(line string) (string, float64, bool) {
 	line = strings.TrimSpace(line)
 	if !strings.HasPrefix(line, "PIPER_METRIC ") {
 		return "", 0, false

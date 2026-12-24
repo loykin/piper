@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/access"
-	iagent "github.com/loykin/piper/internal/agent"
 	"github.com/loykin/piper/internal/logsink"
 	pdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
 	agentutil "github.com/loykin/piper/internal/pipeline/worker/agent"
@@ -38,8 +37,8 @@ type Config struct {
 	ResolveImage func(*proto.Task) (string, error)
 	// PlanStep is the composed access step planner: the step's store access (written into
 	// task.Access) and its input/output roots. Required.
-	PlanStep  func(ctx context.Context, projectID string) (access.StepPlan, error)
-	LogClient logsink.PushClient
+	PlanStep func(ctx context.Context, projectID string) (access.StepPlan, error)
+	LogStore logsink.Store
 	// ReportResult is called with the final TaskResult for each completed step.
 	ReportResult func(proto.TaskResult) error
 }
@@ -141,8 +140,8 @@ func (w *Runtime) startStep(ctx context.Context, task *proto.Task, runtimeKey st
 			return pdriver.Handle{}, nil, err
 		}
 	}
-	if w.cfg.LogClient != nil {
-		spec.LogSink = logsink.NewRedactingSink(logsink.NewBufferedLogSink(task.ProjectID, w.cfg.LogClient), logsink.ValuesFromEnv(task.Env))
+	if w.cfg.LogStore != nil {
+		spec.LogSink = logsink.NewRedactingSink(logsink.NewBufferedLogSink(task.ProjectID, w.cfg.LogStore), logsink.ValuesFromEnv(task.Env))
 	}
 	handle, err := w.cfg.Driver.Start(ctx, task, spec)
 	if err != nil {
@@ -316,7 +315,7 @@ func (w *Runtime) report(handle pdriver.Handle, exit pdriver.Exit) {
 // which returns once the file is read to its end. The read offset is kept next
 // to the file, so after a restart following continues where it was.
 func (w *Runtime) followLog(handle pdriver.Handle) (stop func()) {
-	if handle.LogPath == "" || w.cfg.LogClient == nil {
+	if handle.LogPath == "" || w.cfg.LogStore == nil {
 		return func() {}
 	}
 	stop, err := processlog.Follow(handle.LogPath, readLogOffset(handle), func(lines []string, offset int64) error {
@@ -324,7 +323,7 @@ func (w *Runtime) followLog(handle pdriver.Handle) (stop func()) {
 		for _, line := range lines {
 			batch.Lines = append(batch.Lines, agentutil.ParseLogLine(line))
 		}
-		if err := w.cfg.LogClient.SendPush(iagent.MethodLogAppend, batch); err != nil {
+		if err := w.cfg.LogStore.AppendLog(batch); err != nil {
 			return err
 		}
 		if err := writeLogOffset(handle, offset); err != nil {

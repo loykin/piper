@@ -34,7 +34,7 @@ var testDirs = StepDirs{Input: "/piper-inputs", Output: "/piper-outputs"}
 
 func mustBuildJob(t *testing.T, l *Launcher, task *proto.Task, image string, agentArgs []string, extraEnv ...[]string) *batchv1.Job {
 	t.Helper()
-	job, err := l.buildJob(task, image, testDirs, agentArgs, extraEnv...)
+	job, err := l.buildJob("default", task, image, testDirs, agentArgs, extraEnv...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,14 +118,13 @@ func TestBuildJob_structure(t *testing.T) {
 	ttl := int32(300)
 	l := &Launcher{cfg: Config{
 		AgentImage:       "piper/agent:latest",
-		Namespace:        "ml",
 		TTLAfterFinished: &ttl,
 	}}
 	task := &proto.Task{RunID: "run-1", StepName: "train"}
 	job := mustBuildJob(t, l, task, "pytorch:latest", []string{agentSubcmd, agentExecSubcmd, "--result-file=/dev/termination-log"})
 
-	if job.Namespace != "ml" {
-		t.Errorf("namespace = %q, want ml", job.Namespace)
+	if job.Namespace != "default" {
+		t.Errorf("namespace = %q, want default", job.Namespace)
 	}
 	if *job.Spec.TTLSecondsAfterFinished != 300 {
 		t.Errorf("TTL = %v, want 300", job.Spec.TTLSecondsAfterFinished)
@@ -297,14 +296,14 @@ func TestBuildJob_invalidResourcesReturnsError(t *testing.T) {
 	}
 	task := makeTask("run-1", "train", step, pipeline.Pipeline{})
 
-	if _, err := l.buildJob(task, "python:3.11", testDirs, nil); err == nil {
+	if _, err := l.buildJob("default", task, "python:3.11", testDirs, nil); err == nil {
 		t.Fatal("buildJob returned nil error for invalid k8s resources")
 	}
 }
 
 func TestCancelRunDeletesJobsByRunLabel(t *testing.T) {
 	clientset := fake.NewSimpleClientset()
-	l := &Launcher{cfg: Config{Namespace: "default"}, clientset: clientset}
+	l := &Launcher{clientset: clientset}
 
 	runTask := &proto.Task{RunID: "run-1", StepName: "train"}
 	otherTask := &proto.Task{RunID: "run-2", StepName: "train"}
@@ -315,7 +314,7 @@ func TestCancelRunDeletesJobsByRunLabel(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := l.CancelRun(context.Background(), "run-1"); err != nil {
+	if err := l.CancelRun(context.Background(), "default", "run-1"); err != nil {
 		t.Fatal(err)
 	}
 	jobs, err := clientset.BatchV1().Jobs("default").List(context.Background(), metav1.ListOptions{})
@@ -335,12 +334,12 @@ func TestJobDeletesUseBackgroundPropagation(t *testing.T) {
 		name string
 		del  func(l *Launcher, jobName string) error
 	}{
-		{"DeleteJob", func(l *Launcher, jobName string) error { return l.DeleteJob(context.Background(), jobName) }},
-		{"CancelRun", func(l *Launcher, _ string) error { return l.CancelRun(context.Background(), "run-1") }},
+		{"DeleteJob", func(l *Launcher, jobName string) error { return l.DeleteJob(context.Background(), "default", jobName) }},
+		{"CancelRun", func(l *Launcher, _ string) error { return l.CancelRun(context.Background(), "default", "run-1") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			clientset := fake.NewSimpleClientset()
-			l := &Launcher{cfg: Config{Namespace: "default"}, clientset: clientset}
+			l := &Launcher{clientset: clientset}
 			job := mustBuildJob(t, l, &proto.Task{RunID: "run-1", StepName: "train"}, "python:3.11", nil)
 			if _, err := clientset.BatchV1().Jobs("default").Create(context.Background(), job, metav1.CreateOptions{}); err != nil {
 				t.Fatal(err)
@@ -369,7 +368,7 @@ func TestJobDeletesUseBackgroundPropagation(t *testing.T) {
 
 func TestCancelRunContinuesAfterOneJobDeleteFails(t *testing.T) {
 	clientset := fake.NewSimpleClientset()
-	l := &Launcher{cfg: Config{Namespace: "default"}, clientset: clientset}
+	l := &Launcher{clientset: clientset}
 
 	task1 := &proto.Task{RunID: "run-1", StepName: "train"}
 	task2 := &proto.Task{RunID: "run-1", StepName: "evaluate"}
@@ -390,7 +389,7 @@ func TestCancelRunContinuesAfterOneJobDeleteFails(t *testing.T) {
 		return false, nil, nil
 	})
 
-	err := l.CancelRun(context.Background(), "run-1")
+	err := l.CancelRun(context.Background(), "default", "run-1")
 	if err == nil {
 		t.Fatal("expected CancelRun to return the accumulated delete error")
 	}
@@ -404,34 +403,22 @@ func TestCancelRunContinuesAfterOneJobDeleteFails(t *testing.T) {
 	}
 }
 
-func TestReconcileJobsReportsFailedJob(t *testing.T) {
-	clientset := fake.NewSimpleClientset()
-	l := &Launcher{cfg: Config{Namespace: "default"}, clientset: clientset}
-	task := &proto.Task{ID: "run-1:train", RunID: "run-1", StepName: "train", Attempt: 1}
-	job := mustBuildJob(t, l, task, "python:3.11", nil)
+// A failed Job without a result of its own fails with the Job's message.
+func TestJobResultOfFailedJob(t *testing.T) {
+	l := &Launcher{clientset: fake.NewSimpleClientset()}
+	job := mustBuildJob(t, l, &proto.Task{RunID: "run-1", StepName: "train"}, "python:3.11", nil)
 	job.Status.Conditions = []batchv1.JobCondition{{
 		Type:    batchv1.JobFailed,
 		Status:  corev1.ConditionTrue,
 		Reason:  "BackoffLimitExceeded",
 		Message: "job failed",
 	}}
-	if _, err := clientset.BatchV1().Jobs("default").Create(context.Background(), job, metav1.CreateOptions{}); err != nil {
-		t.Fatal(err)
+	if !JobEnded(*job) {
+		t.Fatal("a failed Job has ended")
 	}
-	l.WatchJob(job.Name, task)
-
-	var gotTaskID, gotStatus, gotErr string
-	l.ReconcileJobs(context.Background(), func(_ context.Context, result proto.TaskResult) error {
-		gotTaskID = result.TaskID
-		gotStatus = result.Status
-		gotErr = result.Error
-		return nil
-	})
-	if gotTaskID != task.ID || gotStatus != proto.TaskStatusFailed || gotErr != "job failed" {
-		t.Fatalf("report = (%q, %q, %q), want (%q, %q, %q)", gotTaskID, gotStatus, gotErr, task.ID, proto.TaskStatusFailed, "job failed")
-	}
-	if len(l.watched) != 0 {
-		t.Fatalf("failed job remained watched: %#v", l.watched)
+	result, failure, err := l.JobResult(context.Background(), *job)
+	if result != nil || failure != "job failed" || err != nil {
+		t.Fatalf("JobResult = %+v, %q, %v", result, failure, err)
 	}
 }
 
@@ -450,7 +437,6 @@ func TestCreateJobUsesPreparedExecutionContract(t *testing.T) {
 		cfg: Config{
 			AgentImage:           "loykin/piper:agent",
 			AgentImagePullPolicy: "Always",
-			Namespace:            "default",
 		},
 		clientset: fake.NewSimpleClientset(),
 	}
@@ -460,7 +446,7 @@ func TestCreateJobUsesPreparedExecutionContract(t *testing.T) {
 		"--task-file=/piper-task/task.json",
 		"--result-file=/dev/termination-log",
 	}
-	if _, err := l.CreateJob(context.Background(), task, "", "python:3.11", testDirs, preparedArgs, nil); err != nil {
+	if _, err := l.CreateJob(context.Background(), "default", task, "", "python:3.11", testDirs, preparedArgs, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -520,12 +506,12 @@ func TestCreateJobOwnerReferenceFailureRollsBackSecretAndJob(t *testing.T) {
 		return true, nil, errors.New("update secret failed")
 	})
 	l := &Launcher{
-		cfg:       Config{AgentImage: "loykin/piper:agent", Namespace: "default"},
+		cfg:       Config{AgentImage: "loykin/piper:agent"},
 		clientset: client,
 	}
 	task := makeTask("run-1", "train", pipeline.Step{Name: "train"}, pipeline.Pipeline{})
 
-	if _, err := l.CreateJob(context.Background(), task, "", "python:3.11", testDirs, []string{"agent", "exec", "--task-file=/piper-task/task.json"}, nil); err == nil {
+	if _, err := l.CreateJob(context.Background(), "default", task, "", "python:3.11", testDirs, []string{"agent", "exec", "--task-file=/piper-task/task.json"}, nil); err == nil {
 		t.Fatal("CreateJob returned nil error")
 	}
 	jobs, err := client.BatchV1().Jobs("default").List(context.Background(), metav1.ListOptions{})

@@ -63,7 +63,7 @@ Domain packages do not depend on runtime drivers
 dependencies of every package with `go list -deps`:
 
 - Runtime drivers are the implementations behind a driver contract and
-  what composes them: `internal/pipeline/pipelinedriver/{baremetal,docker,k8s,k8slauncher}`,
+  what composes them: `internal/pipeline/pipelinedriver/{baremetal,docker,k8slauncher}`,
   `internal/notebook/notebookdriver/{docker,process}`,
   `internal/notebook/dispatch/…`, `internal/serving/servingdriver/{docker,process}`,
   `internal/serving/dispatch/…`, `internal/viewer/driver/…`,

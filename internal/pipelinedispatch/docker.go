@@ -22,9 +22,9 @@ type DockerBackendConfig struct {
 	Network     string
 	Concurrency int
 	// PlanStep is the composed access step planner (store access and step roots).
-	PlanStep  func(ctx context.Context, projectID string) (access.StepPlan, error)
-	LogClient logsink.PushClient
-	Complete  func(proto.TaskResult) error
+	PlanStep func(ctx context.Context, projectID string) (access.StepPlan, error)
+	LogStore logsink.Store
+	Complete func(proto.TaskResult) error
 
 	// Driver overrides the constructed dockerdriver.Driver. Test-only; nil
 	// in production builds the real driver via dockerdriver.New.
@@ -58,7 +58,7 @@ func NewDockerBackend(cfg DockerBackendConfig) (*DockerBackend, error) {
 			return pdriver.ResolveImage(task, pdriver.DockerImage)
 		},
 		PlanStep:     cfg.PlanStep,
-		LogClient:    cfg.LogClient,
+		LogStore:     cfg.LogStore,
 		ReportResult: cfg.Complete,
 	})
 	if err != nil {

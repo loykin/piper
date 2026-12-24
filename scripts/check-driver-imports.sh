@@ -19,7 +19,7 @@ module=$(go list -m)
 # pipeline backends and runtimes that compose them, and the Docker client
 # they share.
 driver_pattern="^$module/internal/("
-driver_pattern+="pipeline/pipelinedriver/(baremetal|docker|k8s|k8slauncher)"
+driver_pattern+="pipeline/pipelinedriver/(baremetal|docker|k8slauncher)"
 driver_pattern+="|notebook/notebookdriver/(docker|process)"
 driver_pattern+="|notebook/dispatch"
 driver_pattern+="|serving/servingdriver/(docker|process)"

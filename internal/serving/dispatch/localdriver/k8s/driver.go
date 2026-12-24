@@ -70,7 +70,7 @@ type Config struct {
 	// (cfg.Runtime.K8s.PipelineRunnerImage) — it's the same piper binary.
 	ArtifactFetcherImage string
 	ArtifactPullPolicy   corev1.PullPolicy
-	LogClient            logsink.PushClient
+	LogStore             logsink.Store
 	// ObserveInterval controls how often Observe polls Deployment status.
 	// Zero means 2s.
 	ObserveInterval time.Duration
@@ -490,10 +490,10 @@ func replicaFailureReason(deployment *appsv1.Deployment) string {
 }
 
 // ensureServingLogStream starts a PodLogs stream for the first running pod
-// of a serving Deployment. A no-op when LogClient is not configured or a
+// of a serving Deployment. A no-op when LogStore is not configured or a
 // stream for the same key is already active.
 func (d *Driver) ensureServingLogStream(ctx context.Context, projectID, name string, deployment *appsv1.Deployment) {
-	if d.cfg.LogClient == nil {
+	if d.cfg.LogStore == nil {
 		return
 	}
 	key := servingKey(projectID, name)
@@ -508,7 +508,7 @@ func (d *Driver) ensureServingLogStream(ctx context.Context, projectID, name str
 	d.logCancels[key] = cancel
 	d.logMu.Unlock()
 
-	sink := logsink.NewBufferedLogSink(projectID, d.cfg.LogClient)
+	sink := logsink.NewBufferedLogSink(projectID, d.cfg.LogStore)
 	ns := deployment.Namespace
 	labelSelector := metav1.FormatLabelSelector(deployment.Spec.Selector)
 	runID := "svc:" + name

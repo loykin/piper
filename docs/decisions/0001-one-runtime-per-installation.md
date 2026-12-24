@@ -37,10 +37,9 @@ no worker process, no worker tunnel and no placement among candidates.
 ## Consequences
 
 - `internal/grpcagent`, the remote worker, the worker CLI and
-  `WorkerPodPolicy` were removed. `internal/agent` lost its registry, router,
-  handler and pod-policy code; the package remains only for the
-  log-push method name used by the in-process backends. The multi-worker QA requirement was dropped from
-  the QA playbook.
+  `WorkerPodPolicy` were removed. `internal/agent` (registry, router, handler,
+  pod policy, log-push method name) is gone too. The multi-worker QA
+  requirement was dropped from the QA playbook.
 - `placement.worker` and `placement.label` are rejected (strict manifest
   decoding). `placement.runtime` must be empty or equal the configured
   runtime.

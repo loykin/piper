@@ -56,8 +56,8 @@ type Config struct {
 	ClusterName string
 	Namespaces  []string
 	Client      kubernetes.Interface
-	// LogClient enables pod log streaming for running notebooks. Optional.
-	LogClient logsink.PushClient
+	// LogStore enables pod log streaming for running notebooks. Optional.
+	LogStore logsink.Store
 	// ObserveInterval controls how often Observe polls StatefulSet status.
 	// Zero means 2s.
 	ObserveInterval time.Duration
@@ -528,9 +528,9 @@ func (d *Driver) markOrphaned(key string) { d.orphans.MarkOrphaned(key) }
 func (d *Driver) statusChanged(key, status string) bool { return d.orphans.StatusChanged(key, status) }
 
 // ensureNotebookLogStream starts a PodLogs stream for a running notebook if
-// one is not already active. A no-op when LogClient is not configured.
+// one is not already active. A no-op when LogStore is not configured.
 func (d *Driver) ensureNotebookLogStream(ctx context.Context, projectID, name string, sts *appsv1.StatefulSet) {
-	if d.cfg.LogClient == nil {
+	if d.cfg.LogStore == nil {
 		return
 	}
 	key := notebookStatusKey(projectID, name)
@@ -547,7 +547,7 @@ func (d *Driver) ensureNotebookLogStream(ctx context.Context, projectID, name st
 
 	ns := sts.Namespace
 	podName := sts.Name + "-0" // StatefulSet pod naming convention
-	sink := logsink.NewBufferedLogSink(projectID, d.cfg.LogClient)
+	sink := logsink.NewBufferedLogSink(projectID, d.cfg.LogStore)
 	runID := "nb:" + name
 
 	go func() {

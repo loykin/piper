@@ -6,50 +6,49 @@ import (
 	"time"
 )
 
-type mockPushClient struct {
-	mu     sync.Mutex
-	pushes []LogBatch
+type mockStore struct {
+	mu      sync.Mutex
+	batches []LogBatch
 }
 
-func (m *mockPushClient) SendPush(_ string, payload any) error {
-	p := payload.(LogBatch)
+func (m *mockStore) AppendLog(batch LogBatch) error {
 	m.mu.Lock()
-	m.pushes = append(m.pushes, p)
+	m.batches = append(m.batches, batch)
 	m.mu.Unlock()
 	return nil
 }
 
-func (m *mockPushClient) received() []LogBatch {
+func (m *mockStore) received() []LogBatch {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	out := make([]LogBatch, len(m.pushes))
-	copy(out, m.pushes)
+	out := make([]LogBatch, len(m.batches))
+	copy(out, m.batches)
 	return out
 }
 
-func (m *mockPushClient) totalLines() int {
+func (m *mockStore) totalLines() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	n := 0
-	for _, p := range m.pushes {
+	for _, p := range m.batches {
 		n += len(p.Lines)
 	}
 	return n
 }
 
 func TestBufferedLogSink_StopFlushesPendingLines(t *testing.T) {
-	client := &mockPushClient{}
-	sink := NewBufferedLogSink("proj-1", client)
+	store := &mockStore{}
+	sink := NewBufferedLogSink("proj-1", store)
 
 	now := time.Now()
 	sink.Append("run-1", "runtime", "stdout", "line1", now)
 	sink.Append("run-1", "runtime", "stdout", "line2", now)
 	sink.Stop()
 
-	if got := client.totalLines(); got != 2 {
+	if got := store.totalLines(); got != 2 {
 		t.Fatalf("total lines after Stop = %d, want 2", got)
 	}
-	for _, p := range client.received() {
+	for _, p := range store.received() {
 		if p.ProjectID != "proj-1" || p.RunID != "run-1" || p.StepName != "runtime" {
 			t.Fatalf("unexpected push metadata: %+v", p)
 		}
@@ -57,15 +56,15 @@ func TestBufferedLogSink_StopFlushesPendingLines(t *testing.T) {
 }
 
 func TestBufferedLogSink_FlushesOnTimer(t *testing.T) {
-	client := &mockPushClient{}
-	sink := NewBufferedLogSink("proj-2", client)
+	store := &mockStore{}
+	sink := NewBufferedLogSink("proj-2", store)
 	defer sink.Stop()
 
 	sink.Append("run-2", "runtime", "stdout", "hello", time.Now())
 
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if client.totalLines() >= 1 {
+		if store.totalLines() >= 1 {
 			return
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -74,8 +73,8 @@ func TestBufferedLogSink_FlushesOnTimer(t *testing.T) {
 }
 
 func TestBufferedLogSink_GroupsByRunIDAndStep(t *testing.T) {
-	client := &mockPushClient{}
-	sink := NewBufferedLogSink("proj-3", client)
+	store := &mockStore{}
+	sink := NewBufferedLogSink("proj-3", store)
 
 	now := time.Now()
 	sink.Append("run-a", "step-1", "stdout", "a1", now)
@@ -83,12 +82,12 @@ func TestBufferedLogSink_GroupsByRunIDAndStep(t *testing.T) {
 	sink.Append("run-a", "step-1", "stdout", "a2", now)
 	sink.Stop()
 
-	if client.totalLines() != 3 {
-		t.Fatalf("total lines = %d, want 3", client.totalLines())
+	if store.totalLines() != 3 {
+		t.Fatalf("total lines = %d, want 3", store.totalLines())
 	}
 
 	counts := map[string]int{}
-	for _, p := range client.received() {
+	for _, p := range store.received() {
 		counts[p.RunID] += len(p.Lines)
 	}
 	if counts["run-a"] != 2 {
@@ -100,16 +99,16 @@ func TestBufferedLogSink_GroupsByRunIDAndStep(t *testing.T) {
 }
 
 func TestBufferedLogSink_StopIsIdempotent(t *testing.T) {
-	client := &mockPushClient{}
-	sink := NewBufferedLogSink("proj-5", client)
+	store := &mockStore{}
+	sink := NewBufferedLogSink("proj-5", store)
 	sink.Append("run-5", "runtime", "stdout", "x", time.Now())
 	sink.Stop()
 	sink.Stop() // must not panic
 }
 
 func TestBufferedLogSink_AppendDoesNotBlockWhenFull(t *testing.T) {
-	client := &mockPushClient{}
-	sink := NewBufferedLogSink("proj-4", client)
+	store := &mockStore{}
+	sink := NewBufferedLogSink("proj-4", store)
 	defer sink.Stop()
 
 	done := make(chan struct{})

@@ -34,9 +34,10 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   (`Queue.CompleteApplied`, wired in `internal/execplane/runtime_composition.go`);
   the runtime must not write run/step repositories or finalize runs itself.
   This applies uniformly across `internal/pipelinedispatch`'s `K8sBackend`,
-  `DockerBackend`, and `BaremetalBackend` — all three wrap a driver-agnostic
-  `internal/directruntime.Runtime` (docker/baremetal) or
-  `internal/k8sruntime/pipeline.Runtime` (k8s) whose `ReportResult` callback
+  `DockerBackend`, and `BaremetalBackend`: they wrap
+  `internal/directruntime.Runtime` (docker and baremetal, through
+  `pipelinedriver.Driver`) or `internal/k8sruntime/pipeline.Runtime` (k8s,
+  which calls `k8slauncher` directly), whose `ReportResult` callback
   is the only path into the queue. Gate side effects (metrics, events) on the
   `applied` result, so a duplicate or stale report does not repeat them.
 - The runtime is the only judge of whether a running step still exists
@@ -51,6 +52,10 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   ([pipelines-queue](../../architecture/components.md#pipelines-queue)):
   never add a record of canceled runs, or a lock around `Dispatch` and
   `CancelRun`, in the queue or a backend.
+- The runtime's record of a step is the only one
+  ([pipelines-queue](../../architecture/components.md#pipelines-queue)): a
+  driver or the K8s launcher is given what it needs in each call and never
+  keeps its own map of the same steps.
 - Notebook and serving local drivers' `Recover` is called once, right after
   construction in `internal/execplane/runtime_composition.go`. Without it a
   restart leaves records `running` for workloads that died meanwhile.

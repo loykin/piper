@@ -190,6 +190,11 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
   was handed over, one that is still starting included. Nothing else
   remembers a cancel. Starting a step (an image pull) happens after the
   hand-over and holds up no other step and no cancel.
+- **Following a step**: the runtime keeps one record per step, from the
+  hand-over to its end, and nothing below it keeps another. On k8s,
+  `k8sruntime/pipeline.Runtime` looks at the Jobs of its recorded steps
+  every 10 s and reports each one that ended or is gone; `k8slauncher` only
+  makes API calls and remembers nothing.
 - **Interfaces**: `Queue.Add`/`Recover` (a run the queue already tracks is
   left as it is); `Queue.Complete`/`CompleteApplied` (the only result path);
   calls `queue.ExecutionBackend` (`Dispatch`, `Resume`, `CancelRun`),
@@ -346,9 +351,11 @@ Artifact store and the workload `/store`.
   an external backend (Elasticsearch, ClickHouse, InfluxDB), behind one
   `statsstore.Store`; queries page with an opaque, query-bound cursor.
 - **Owns**: `logs`, `run_metrics` or the configured external backend.
-- **Interfaces**: `statsstore.LogBackend` / `MetricBackend`; written by
-  `internal/execplane` (`localLogPushClient` and `persistTaskMetrics` in
-  `execplane.go`, which redact before any backend); read by the run handler
+- **Interfaces**: `statsstore.LogBackend` / `MetricBackend`; written only by
+  `internal/execplane` (`logStore` and `persistTaskMetrics` in
+  `execplane.go`, which redact before any backend). The runtimes and drivers
+  hand it their lines through `logsink.Store`, a direct call in the same
+  process; `logsink` only batches them. Read by the run handler
   (`internal/pipeline/run`) on the owner's project router, reached through
   [contract-member-project-relay](#contract-member-project-relay);
   `PurgeProject*`. The status of the backends is one type, `StatsStatus`

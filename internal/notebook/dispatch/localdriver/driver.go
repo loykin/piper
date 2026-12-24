@@ -41,7 +41,7 @@ type Config struct {
 	Driver        notebookdriver.Driver
 	NotebooksRoot string
 	PortRange     string
-	LogClient     logsink.PushClient
+	LogStore      logsink.Store
 	// EnvResolver expands credentialRef entries in spec.Options.Env. Optional.
 	EnvResolver EnvResolver
 	// ReportStatus delivers an async status update once a backgrounded
@@ -241,8 +241,8 @@ func (d *Driver) startAsync(spec notebook.Notebook, projectID, name, key string,
 	rn := runtimeName(projectID, name)
 	logRuntimeStart(rn, workDir, port)
 	var nbSink logsink.LogSink
-	if d.cfg.LogClient != nil {
-		nbSink = logsink.NewRedactingSink(logsink.NewBufferedLogSink(projectID, d.cfg.LogClient), logsink.ValuesFromEnv(extraEnv))
+	if d.cfg.LogStore != nil {
+		nbSink = logsink.NewRedactingSink(logsink.NewBufferedLogSink(projectID, d.cfg.LogStore), logsink.ValuesFromEnv(extraEnv))
 	}
 
 	started, err := d.driver.Start(context.Background(), notebookdriver.StartRequest{

@@ -39,7 +39,7 @@
   [Step metrics](../../../README.md#step-metrics); change it there with the
   code. The file is read by `readFinalMetrics`
   (`internal/pipeline/worker/agent/runner.go`) and stored by
-  `persistTaskMetrics`; the markers are parsed by `parsePushedMetric`
+  `persistTaskMetrics`; the markers are parsed by `parseMetricLine`
   (both `internal/execplane/execplane.go`).
 - **Task file and argv.** The step's `proto.Task` travels only as a file
   (0600 under `OutputDir/work/.results` on baremetal, copied into a docker

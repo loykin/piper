@@ -19,7 +19,6 @@ import (
 	"github.com/loykin/piper/internal/store"
 
 	"github.com/gin-gonic/gin"
-	iagent "github.com/loykin/piper/internal/agent"
 	"github.com/loykin/piper/internal/credential"
 	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/manifest"
@@ -128,8 +127,8 @@ func TestExternalStatsBackendReceivesRuntimeWritesThroughDurableIngress(t *testi
 	backendURL := strings.Replace(server.URL, "http://", "elasticsearch://", 1) + "/piper"
 	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}, Stats: StatsConfig{Spool: StatsSpoolConfig{MaxBytes: 1 << 20}, Logs: StatsBackendConfig{URL: backendURL, ManageRetention: false}, Metrics: StatsBackendConfig{ManageRetention: false}}})
 	secret := "ghp_abcdefghijklmnopqrstuvwxyz123456"
-	push := localLogPushClient{stats: p.stats}
-	if err := push.SendPush(iagent.MethodLogAppend, logsink.LogBatch{ProjectID: "default", RunID: "run", StepName: "step", Lines: []logsink.LogLine{{Ts: time.Now().UTC(), Stream: "stdout", Text: "token=" + secret}}}); err != nil {
+	store := logStore{stats: p.stats}
+	if err := store.AppendLog(logsink.LogBatch{ProjectID: "default", RunID: "run", StepName: "step", Lines: []logsink.LogLine{{Ts: time.Now().UTC(), Stream: "stdout", Text: "token=" + secret}}}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -288,8 +287,8 @@ func TestHandlerRoutesUIRequestsToUIHandler(t *testing.T) {
 func TestLocalLogPushRedactsBeforeTheDatabaseBackend(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	ctx := context.Background()
-	push := localLogPushClient{stats: p.stats}
-	if err := push.SendPush(iagent.MethodLogAppend, logsink.LogBatch{ProjectID: project.DefaultID, RunID: "run", StepName: "step", Lines: []logsink.LogLine{{Ts: time.Now().UTC(), Stream: "stdout", Text: "token=supersecret"}}}); err != nil {
+	store := logStore{stats: p.stats}
+	if err := store.AppendLog(logsink.LogBatch{ProjectID: project.DefaultID, RunID: "run", StepName: "step", Lines: []logsink.LogLine{{Ts: time.Now().UTC(), Stream: "stdout", Text: "token=supersecret"}}}); err != nil {
 		t.Fatal(err)
 	}
 	page, err := p.stats.Logs.QueryLogs(ctx, statsstore.LogQuery{ProjectID: project.DefaultID, RunID: "run", StepName: "step"})
@@ -318,9 +317,9 @@ func TestHandlerParsesMetricsFromIngestedLogs(t *testing.T) {
 	}
 	events, unsubscribe := p.events.Subscribe()
 	defer unsubscribe()
-	push := localLogPushClient{stats: p.stats, events: p.events}
+	store := logStore{stats: p.stats, events: p.events}
 	batch := logsink.LogBatch{ProjectID: projectID, RunID: "run-metric", StepName: "train", Lines: []logsink.LogLine{{Ts: time.Date(2026, 5, 29, 10, 0, 0, 0, time.UTC), Stream: "stdout", Text: "PIPER_METRIC loss=0.312"}}}
-	if err := push.SendPush(iagent.MethodLogAppend, batch); err != nil {
+	if err := store.AppendLog(batch); err != nil {
 		t.Fatal(err)
 	}
 	select {

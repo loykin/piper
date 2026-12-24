@@ -168,6 +168,12 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
   that again. A run the queue never got ends through `Queue.FailRun` (it could
   not start or continue), which also puts the cause on its unfinished steps. `scripts/check-run-end.sh` (`make lint`)
   fails on a second writer.
+- **Step time limit** (`options.timeout`): the user sets it, the queue turns
+  it into the attempt's deadline, and the runtime alone enforces it, because
+  only the runtime can stop the command: `directruntime.Runtime` on baremetal
+  and docker, Kubernetes (`activeDeadlineSeconds`) on k8s. It stops the
+  command, then reports the attempt as failed. The queue has no timer of its
+  own: it records that result and decides on a retry, like for any failure.
 - **Interfaces**: `Queue.Add`/`Recover` (a run the queue already tracks is
   left as it is); `Queue.Complete`/`CompleteApplied` (the only result path);
   calls `queue.ExecutionBackend.Dispatch` (implemented by `internal/pipelinedispatch`).

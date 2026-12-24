@@ -19,6 +19,10 @@ type Handle struct {
 	RunID      string
 	StepName   string
 	Attempt    int
+	// Deadline is when the runtime stops the step (proto.Task.Deadline). Nil
+	// means no limit, also for a step Recover finds already ended: its own
+	// result counts. K8s leaves it nil and enforces the limit itself.
+	Deadline *time.Time
 	// ResultPath is the HOST-side path to the AgentResult JSON.
 	// Empty for K8s (result is in the pod termination log, read via K8s API)
 	// and Docker (result is copied out of the exited container).

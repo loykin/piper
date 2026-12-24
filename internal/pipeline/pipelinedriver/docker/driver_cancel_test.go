@@ -72,9 +72,12 @@ func (c *blockingDockerClient) ContainerStart(context.Context, string, dockercli
 	return dockerclient.ContainerStartResult{}, nil
 }
 
-func (c *blockingDockerClient) ContainerWait(context.Context, string, dockerclient.ContainerWaitOptions) dockerclient.ContainerWaitResult {
+// The real client also reports the end of ctx on its error channel.
+func (c *blockingDockerClient) ContainerWait(ctx context.Context, _ string, _ dockerclient.ContainerWaitOptions) dockerclient.ContainerWaitResult {
+	errCh := make(chan error, 1)
+	context.AfterFunc(ctx, func() { errCh <- ctx.Err() })
 	return dockerclient.ContainerWaitResult{
-		Error:  make(chan error),
+		Error:  errCh,
 		Result: make(chan container.WaitResponse),
 	}
 }

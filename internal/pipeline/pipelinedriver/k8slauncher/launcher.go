@@ -556,10 +556,8 @@ func (l *Launcher) buildJob(task *proto.Task, image string, dirs StepDirs, agent
 }
 
 // activeDeadlineSeconds converts step.options.timeout (seconds, 0 = unlimited)
-// into a Job-level deadline. Reading the raw user-declared value directly
-// (rather than a master-computed absolute deadline) means Kubernetes itself
-// enforces the same timeout as an independent layer even if master/worker
-// deadline propagation were ever wrong or unreachable.
+// into a Job-level deadline. On k8s Kubernetes is the only owner of the limit:
+// it stops the pod and marks the Job failed, which ReconcileJobs reports.
 func activeDeadlineSeconds(timeoutSeconds int) *int64 {
 	if timeoutSeconds <= 0 {
 		return nil

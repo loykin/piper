@@ -74,11 +74,10 @@ type Task struct {
 	// it travels only in the task file, never on argv or in env.
 	Access Access `json:"access"`
 
-	// Deadline is the absolute time by which this task must complete, derived
-	// from step.options.timeout by the master. Nil/zero means unlimited. The
-	// worker enforces this locally (so it can stop the process/container even
-	// if the master tunnel is down) in addition to the master's own
-	// authoritative enforcement.
+	// Deadline is the absolute time by which this attempt must complete, set
+	// by the queue from step.options.timeout. Nil means unlimited. The docker
+	// and baremetal runtime (directruntime) enforces it; a K8s Job gets the
+	// timeout itself (activeDeadlineSeconds).
 	Deadline *time.Time `json:"deadline,omitempty"`
 }
 

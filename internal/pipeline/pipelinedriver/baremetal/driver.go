@@ -27,18 +27,19 @@ const metadataVersion = 1
 // runtimeMetadata is persisted alongside each job so it can be recovered
 // after a process restart.
 type runtimeMetadata struct {
-	Version    int    `json:"version"`
-	RuntimeKey string `json:"runtime_key"`
-	RuntimeID  string `json:"runtime_id"`
-	TaskID     string `json:"task_id"`
-	RunID      string `json:"run_id"`
-	StepName   string `json:"step_name"`
-	ProjectID  string `json:"project_id"`
-	Attempt    int    `json:"attempt"`
-	ResultPath string `json:"result_path"`
-	LogPath    string `json:"log_path"`
-	TaskPath   string `json:"task_path"`
-	PIDFile    string `json:"pid_file"`
+	Version    int        `json:"version"`
+	RuntimeKey string     `json:"runtime_key"`
+	RuntimeID  string     `json:"runtime_id"`
+	TaskID     string     `json:"task_id"`
+	RunID      string     `json:"run_id"`
+	StepName   string     `json:"step_name"`
+	ProjectID  string     `json:"project_id"`
+	Attempt    int        `json:"attempt"`
+	Deadline   *time.Time `json:"deadline,omitempty"`
+	ResultPath string     `json:"result_path"`
+	LogPath    string     `json:"log_path"`
+	TaskPath   string     `json:"task_path"`
+	PIDFile    string     `json:"pid_file"`
 }
 
 // activeJob tracks an in-flight subprocess.
@@ -149,6 +150,7 @@ func (d *Driver) Start(_ context.Context, task *proto.Task, spec pipelinedriver.
 		RunID:      task.RunID,
 		StepName:   task.StepName,
 		Attempt:    task.Attempt,
+		Deadline:   task.Deadline,
 		ResultPath: resultPath,
 		TaskPath:   taskPath,
 		LogPath:    logPath,
@@ -269,6 +271,7 @@ func (d *Driver) Recover(_ context.Context) ([]pipelinedriver.Handle, error) {
 			RunID:      meta.RunID,
 			StepName:   meta.StepName,
 			Attempt:    meta.Attempt,
+			Deadline:   meta.Deadline,
 			ResultPath: meta.ResultPath,
 			TaskPath:   meta.TaskPath,
 			LogPath:    meta.LogPath,
@@ -297,6 +300,7 @@ func (d *Driver) Recover(_ context.Context) ([]pipelinedriver.Handle, error) {
 		status, statusErr := d.manager.Status(runtimeKey)
 		if err != nil || statusErr != nil || !status.Running {
 			d.onJobExit(runtimeKey, "failed")
+			handle.Deadline = nil // it ended by itself: its own result counts
 		}
 		handles = append(handles, handle)
 		slog.Info("recovered baremetal job", "runtime_key", runtimeKey, "task_id", meta.TaskID)
@@ -348,6 +352,7 @@ func (d *Driver) writeMetadata(runtimeKey string, h pipelinedriver.Handle, resul
 		StepName:   h.StepName,
 		ProjectID:  h.ProjectID,
 		Attempt:    h.Attempt,
+		Deadline:   h.Deadline,
 		ResultPath: resultPath,
 		LogPath:    h.LogPath,
 		TaskPath:   h.TaskPath,

@@ -247,7 +247,9 @@ func TestBaremetalDriverRecoverReattachesRunningProcess(t *testing.T) {
 		t.Fatalf("Register: %v", err)
 	}
 
+	deadline := time.Now().Add(time.Minute)
 	handle := pipelinedriver.Handle{
+		Deadline:   &deadline,
 		RuntimeKey: runtimeKey,
 		RuntimeID:  "worker-1",
 		TaskID:     "run-1:step",
@@ -279,12 +281,14 @@ func TestBaremetalDriverRecoverReattachesRunningProcess(t *testing.T) {
 	if got.RuntimeKey != handle.RuntimeKey || got.TaskID != handle.TaskID ||
 		got.RunID != handle.RunID || got.StepName != handle.StepName ||
 		got.Attempt != handle.Attempt || got.ResultPath != handle.ResultPath ||
-		got.TaskPath != handle.TaskPath {
+		got.TaskPath != handle.TaskPath ||
+		got.Deadline == nil || !got.Deadline.Equal(deadline) {
 		t.Fatalf("recovered handle = %#v, want %#v", got, handle)
 	}
 }
 
-// A step that ended while the server was down keeps the result it wrote.
+// A step that ended while the server was down keeps the result it wrote, also
+// when its deadline has passed since.
 func TestBaremetalDriverRecoverCollectsFinishedProcess(t *testing.T) {
 	for name, tc := range map[string]struct {
 		body      string
@@ -302,10 +306,13 @@ func TestBaremetalDriverRecoverCollectsFinishedProcess(t *testing.T) {
 			d1.manager.SetHistorySinks() // the server that started it is gone
 			task, spec := testTask("worker-1-run-1-step-a1")
 			spec.OutputDir = t.TempDir()
+			deadline := time.Now()
+			task.Deadline = &deadline
 			handle, err := d1.Start(context.Background(), task, spec)
 			if err != nil {
 				t.Fatal(err)
 			}
+			handle.Deadline = nil
 			if !pollUntil(terminalWaitTimeout, func() bool {
 				st, err := d1.manager.Status(handle.RuntimeKey)
 				return err == nil && !st.Running

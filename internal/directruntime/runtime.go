@@ -95,13 +95,7 @@ func (w *Runtime) Dispatch(ctx context.Context, task *proto.Task) error {
 	}
 	runtimeKey := pdriver.RuntimeKey(w.cfg.RuntimeID, task.RunID, task.StepName, task.Attempt)
 
-	var taskCtx context.Context
-	var cancel context.CancelFunc
-	if task.Deadline != nil && !task.Deadline.IsZero() {
-		taskCtx, cancel = context.WithDeadline(context.Background(), *task.Deadline)
-	} else {
-		taskCtx, cancel = context.WithCancel(context.Background())
-	}
+	taskCtx, cancel := stepContext(task.Deadline)
 
 	// Reserve capacity and a "starting" placeholder atomically with the
 	// capacity check, before the potentially-slow driver.Start call below —
@@ -122,6 +116,7 @@ func (w *Runtime) Dispatch(ctx context.Context, task *proto.Task) error {
 	w.mu.Unlock()
 
 	rollback := func() {
+		cancel()
 		w.mu.Lock()
 		delete(w.active, runtimeKey)
 		w.inFlight--
@@ -189,6 +184,15 @@ func (w *Runtime) Dispatch(ctx context.Context, task *proto.Task) error {
 	return nil
 }
 
+// stepContext ends at the step's deadline, or when the step is canceled. It is
+// not tied to the server: a step may run on after the server stops.
+func stepContext(deadline *time.Time) (context.Context, context.CancelFunc) {
+	if deadline == nil {
+		return context.WithCancel(context.Background())
+	}
+	return context.WithDeadline(context.Background(), *deadline)
+}
+
 // CancelRun stops all active jobs for the given run. Unlike the direct K8s
 // path (whose CancelRun additionally scans the cluster by namespace via
 // pdriver.RunStopper, catching Jobs not yet tracked in runtime memory),
@@ -224,24 +228,35 @@ func (w *Runtime) CancelRun(_ context.Context, runID string) error {
 	return errors.Join(errs...)
 }
 
+// observe waits for the step to end, stopping it at its deadline, and reports
+// its result. The report comes last: the queue may start the next attempt at
+// once, so by then the command has stopped and its capacity slot is free.
 func (w *Runtime) observe(ctx context.Context, handle pdriver.Handle) {
-	defer func() {
-		w.mu.Lock()
-		tracked := w.active[handle.RuntimeKey]
-		delete(w.active, handle.RuntimeKey)
-		w.inFlight--
-		w.mu.Unlock()
-		if tracked != nil && tracked.logs != nil {
-			tracked.logs.Stop()
-		}
-	}()
-
 	drainLog := w.followLog(handle)
 	exit, err := w.cfg.Driver.Wait(ctx, handle)
+	if errors.Is(err, context.DeadlineExceeded) {
+		if err := w.cfg.Driver.Stop(context.Background(), handle, 10*time.Second); err != nil {
+			slog.Warn("directruntime: stop at deadline failed", "task_id", handle.TaskID, "err", err)
+		}
+		exit, err = pdriver.Exit{InfraFailure: errors.New("task execution timeout")}, nil
+	}
 	drainLog()
 	defer removeLog(handle)
+
+	w.mu.Lock()
+	tracked := w.active[handle.RuntimeKey]
+	delete(w.active, handle.RuntimeKey)
+	w.inFlight--
+	w.mu.Unlock()
+	if tracked != nil {
+		tracked.cancel()
+		if tracked.logs != nil {
+			defer tracked.logs.Stop()
+		}
+	}
+
 	if err != nil {
-		if ctx.Err() == nil {
+		if !errors.Is(err, context.Canceled) {
 			slog.Warn("directruntime: wait failed", "task_id", handle.TaskID, "err", err)
 		}
 		return
@@ -361,9 +376,7 @@ func (w *Runtime) Observe(ctx context.Context) {
 		slog.Warn("directruntime: recover failed", "err", err)
 	}
 	for _, h := range handles {
-		// Not ctx: like a dispatched step, it is over when it ends or is
-		// canceled, not when this server stops.
-		taskCtx, cancel := context.WithCancel(context.Background())
+		taskCtx, cancel := stepContext(h.Deadline)
 		w.mu.Lock()
 		w.active[h.RuntimeKey] = &trackedTask{runID: h.RunID, handle: h, cancel: cancel}
 		w.inFlight++

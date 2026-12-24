@@ -7,10 +7,9 @@ package manifest
 //   - Pipeline step env: injected into the step process environment.
 //   - Notebook env: injected into the notebook server process/container.
 //   - Serving env: injected into the serving deployment process/container.
-//   - Pipeline step timeout: enforced by the master queue (authoritative),
-//     the worker's local task context (backstop when the tunnel is down),
-//     and the K8s Job's activeDeadlineSeconds (independent cluster-level
-//     backstop). Zero means unlimited.
+//   - Pipeline step timeout: enforced by the runtime that runs the step
+//     (directruntime on baremetal and docker, the Job's
+//     activeDeadlineSeconds on k8s). Zero means unlimited.
 //
 // Not yet enforced:
 //   - Notebook/serving timeout: not applied to those kinds yet.

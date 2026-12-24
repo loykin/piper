@@ -58,6 +58,12 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   steps, services and notebooks are not followed again after a restart.
 - `Recover` returns work that ended while the server was down like work that
   still runs, so its result is collected. It never drops it as "not running".
+- The runtime is the only owner of a step's time limit
+  ([pipelines-queue](../../architecture/components.md#pipelines-queue)): never
+  add a second timer elsewhere as a backstop. The deadline is part of the
+  `Handle` and is persisted with it, so it still holds after a restart. A
+  step that ended while the server was down is recovered without a deadline:
+  its own result counts.
 - Host files a driver recovers from (PID files, meta sidecars, logs) live in
   a directory owned by the installation — under `server.data_dir` or another
   installation-owned root such as `notebook.notebooks_root` — and the

@@ -172,33 +172,7 @@ spec:
 // print. Each result and each line must be recorded as it really was, whether
 // the step ended while the server was down or after it came back.
 func TestBinaryE2E_StepsSurviveServerRestart(t *testing.T) {
-	binary := requireBinary(t)
-	workDir := t.TempDir()
-	port := freeLocalPort(t)
-	serverURL := fmt.Sprintf("http://127.0.0.1:%d", port)
-	configPath := filepath.Join(workDir, "piper.yaml")
-	writeBinaryE2EFile(t, configPath, fmt.Sprintf(`
-version: 4
-server:
-  http_addr: "127.0.0.1:%d"
-  allow_insecure_trusted_mode: true
-  allow_insecure_dev_key: true
-runtime:
-  type: baremetal
-  workload_addr: "127.0.0.1:%d"
-`, port, freeLocalPort(t)))
-	start := func() *exec.Cmd {
-		cmd := exec.Command(binary, "server", "--config", configPath)
-		cmd.Dir = workDir
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-		if err := cmd.Start(); err != nil {
-			t.Fatalf("start server: %v", err)
-		}
-		t.Cleanup(func() { _ = cmd.Process.Kill() })
-		waitHTTPReady(t, serverURL+"/health", 15*time.Second)
-		return cmd
-	}
-
+	start, serverURL, workDir := binaryE2EBaremetalServer(t)
 	server := start()
 	binaryE2ECreateProject(t, serverURL, binaryE2EProjectID)
 	runID := binaryE2EPostRun(t, serverURL, `
@@ -276,6 +250,114 @@ spec:
 	if left, _ := filepath.Glob(filepath.Join(workDir, "*", "*", ".results", "*.log*")); len(left) != 0 {
 		t.Errorf("log files left behind: %v", left)
 	}
+}
+
+// TestBinaryE2E_TimeoutStopsTheCommand checks that a step over its
+// options.timeout is reported only once its processes are gone, and that the
+// limit still holds after the server was killed and started again.
+func TestBinaryE2E_TimeoutStopsTheCommand(t *testing.T) {
+	start, serverURL, workDir := binaryE2EBaremetalServer(t)
+	server := start()
+	binaryE2ECreateProject(t, serverURL, binaryE2EProjectID)
+	command := func(name string) string {
+		return fmt.Sprintf(`["sh", "-c", "sleep 300 & echo $$ $! > %s; wait"]`, filepath.Join(workDir, name+".pids"))
+	}
+	runID := binaryE2EPostRun(t, serverURL, fmt.Sprintf(`
+apiVersion: piper/v1
+kind: Pipeline
+metadata:
+  name: timeout
+spec:
+  steps:
+    - name: short
+      run: {command: %s}
+      options: {timeout: 2}
+    - name: over-restart
+      run: {command: %s}
+      options: {timeout: 8}
+`, command("short"), command("over-restart")))
+
+	waitTimedOut := func(name string) {
+		t.Helper()
+		for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+			var body struct {
+				Steps []struct {
+					StepName  string    `json:"step_name"`
+					Status    string    `json:"status"`
+					Error     string    `json:"error"`
+					StartedAt time.Time `json:"started_at"`
+					EndedAt   time.Time `json:"ended_at"`
+				} `json:"steps"`
+			}
+			binaryE2EGetJSON(t, serverURL+binaryE2EProjectBase()+"/runs/"+runID, &body)
+			for _, step := range body.Steps {
+				if step.StepName != name || step.Status != "failed" {
+					continue
+				}
+				if step.Error != "task execution timeout" {
+					t.Errorf("step %s error = %q", name, step.Error)
+				}
+				if ran := step.EndedAt.Sub(step.StartedAt); ran < 2*time.Second || ran > 15*time.Second {
+					t.Errorf("step %s ran for %s", name, ran)
+				}
+				pids, err := os.ReadFile(filepath.Join(workDir, name+".pids"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var shell, child int
+				if _, err := fmt.Sscan(string(pids), &shell, &child); err != nil {
+					t.Fatal(err)
+				}
+				for _, pid := range []int{shell, child} {
+					if err := syscall.Kill(pid, 0); err != syscall.ESRCH {
+						t.Errorf("step %s: process %d still exists: %v", name, pid, err)
+					}
+				}
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("step %s did not time out: %+v", name, body)
+			}
+		}
+	}
+	waitTimedOut("short")
+	_ = server.Process.Kill()
+	_ = server.Wait()
+	start()
+	waitTimedOut("over-restart")
+}
+
+// binaryE2EBaremetalServer returns a function that starts the server, and starts
+// it again on the same data after it was stopped.
+func binaryE2EBaremetalServer(t *testing.T) (start func() *exec.Cmd, serverURL, workDir string) {
+	t.Helper()
+	binary := requireBinary(t)
+	workDir = t.TempDir()
+	port := freeLocalPort(t)
+	serverURL = fmt.Sprintf("http://127.0.0.1:%d", port)
+	configPath := filepath.Join(workDir, "piper.yaml")
+	writeBinaryE2EFile(t, configPath, fmt.Sprintf(`
+version: 4
+server:
+  http_addr: "127.0.0.1:%d"
+  allow_insecure_trusted_mode: true
+  allow_insecure_dev_key: true
+runtime:
+  type: baremetal
+  workload_addr: "127.0.0.1:%d"
+`, port, freeLocalPort(t)))
+	start = func() *exec.Cmd {
+		cmd := exec.Command(binary, "server", "--config", configPath)
+		cmd.Dir = workDir
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		if err := cmd.Start(); err != nil {
+			t.Fatalf("start server: %v", err)
+		}
+		t.Cleanup(func() { _ = cmd.Process.Kill() })
+		waitHTTPReady(t, serverURL+"/health", 15*time.Second)
+		return cmd
+	}
+	return start, serverURL, workDir
 }
 
 func binaryE2EGetJSON(t *testing.T, url string, into any) {

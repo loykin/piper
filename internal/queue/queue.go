@@ -50,12 +50,9 @@ type taskEntry struct {
 	assignedRuntimeID string
 	startedAt         *time.Time
 	leaseAt           *time.Time
-	// deadline is the absolute time by which a running task must complete,
-	// derived from step.options.timeout. Nil means unlimited.
-	deadline *time.Time
-	// timer is the single per-entry timer slot: retry-delay, timeout-deadline,
-	// and recovery-grace are mutually exclusive (an entry is only ever in one
-	// of those states at a time), so one slot is enough.
+	// timer is the single per-entry timer slot: retry-delay, busy-requeue and
+	// recovery-grace are mutually exclusive (an entry is only ever in one of
+	// those states at a time), so one slot is enough.
 	timer *time.Timer
 }
 
@@ -101,7 +98,7 @@ type Queue struct {
 	pendingEffects []func(ctx context.Context)
 	// wg tracks every ephemeral goroutine the queue spawns on its own
 	// initiative — the dispatch goroutine in dispatchIfNeeded and each armed
-	// entry.timer's AfterFunc callback (timeout, retry, requeue, recovery
+	// entry.timer's AfterFunc callback (retry, requeue, recovery
 	// grace). Close blocks until this drains (or its context expires) so a
 	// caller tearing down the server never closes the DB out from under a
 	// write one of these goroutines is still in the middle of flushing.
@@ -113,7 +110,7 @@ type Queue struct {
 }
 
 // Close waits for every in-flight queue-initiated goroutine (dispatch calls,
-// armed timeout/retry/recovery-grace timers) to finish, bounded by ctx. Call
+// armed retry/requeue/recovery-grace timers) to finish, bounded by ctx. Call
 // this — with serverCtx (the context passed to NewQueue) still live — before
 // cancelling that context or closing the repositories it writes to: a
 // goroutine that's mid-flush needs both to still be alive to complete
@@ -531,7 +528,9 @@ func (q *Queue) completeLocked(ctx context.Context, result proto.TaskResult) (er
 		q.promoteReady(ctx, r)
 		q.finalizeRunIfAllTerminalLocked(r)
 	} else {
-		q.failOrRetryLocked(ctx, r, entry, result.Error, &result.StartedAt, endedAt)
+		// The queue's own start time: a result the runtime made itself (time
+		// limit, lost container) or a failed dispatch does not know it.
+		q.failOrRetryLocked(ctx, r, entry, result.Error, entry.startedAt, endedAt)
 	}
 
 	return nil, true, q.takePendingLocked()
@@ -540,9 +539,8 @@ func (q *Queue) completeLocked(ctx context.Context, result proto.TaskResult) (er
 // failOrRetryLocked marks entry retrying (if attempts remain) or terminally
 // failed (skipping downstream steps and finalizing the run if that was the
 // last non-terminal step). It mirrors Complete()'s non-done branch so
-// callers outside a real Complete() call — step timeout expiry, recovery
-// grace expiry — get identical retry/finalize semantics instead of
-// duplicating this decision. Called with q.mu held.
+// recovery grace expiry, which has no result, gets identical retry/finalize
+// semantics instead of duplicating this decision. Called with q.mu held.
 func (q *Queue) failOrRetryLocked(ctx context.Context, r *runEntry, entry *taskEntry, errMsg string, startedAt *time.Time, endedAt time.Time) {
 	runID := r.runID
 	stepName := entry.step.Name
@@ -793,13 +791,10 @@ func (q *Queue) startTaskLocked(_ context.Context, runID string, entry *taskEntr
 	now := time.Now()
 	entry.startedAt = &now
 	entry.leaseAt = &now
-	entry.deadline = nil
 	entry.task.Deadline = nil
 	if timeout := entry.step.Options.Timeout; timeout > 0 {
 		deadline := now.Add(time.Duration(timeout) * time.Second)
-		entry.deadline = &deadline
 		entry.task.Deadline = &deadline
-		q.scheduleTimeoutLocked(runID, entry, deadline)
 	}
 	// Emitted immediately (not deferred via appendEffect like the terminal
 	// events below): a crash between this event and its write below just
@@ -817,49 +812,6 @@ func (q *Queue) startTaskLocked(_ context.Context, runID string, entry *taskEntr
 	q.appendWrite("step running "+entry.task.ID, func(ctx context.Context) error {
 		return q.stepRepo.Upsert(ctx, runningStep)
 	})
-}
-
-// scheduleTimeoutLocked arms entry.timer to fail (or retry) the step once
-// its declared step.options.timeout deadline passes. Late real results are
-// unaffected: Complete()'s terminal-idempotency check silently ignores a
-// success that arrives after the step has already been marked failed here.
-// Called with q.mu held.
-func (q *Queue) scheduleTimeoutLocked(runID string, entry *taskEntry, deadline time.Time) {
-	q.stopEntryTimerLocked(entry)
-	q.wg.Add(1)
-	entry.timer = time.AfterFunc(time.Until(deadline), func() {
-		defer q.wg.Done()
-		outcome := q.timeoutFiredLocked(runID, entry)
-		// Use a fresh context, not the caller's: the ctx that originally
-		// scheduled this timer (an HTTP request or dispatch-result context)
-		// is long since canceled by the time this fires, which would make
-		// the DB writes below fail immediately (matches the established
-		// pattern in scheduleRetryLocked/requeue below).
-		flushPending(context.Background(), outcome)
-	})
-}
-
-func (q *Queue) timeoutFiredLocked(runID string, entry *taskEntry) pendingOutcome {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if q.serverCtx.Err() != nil || entry.status != taskRunning {
-		return pendingOutcome{}
-	}
-	r, ok := q.runs[runID]
-	if !ok {
-		return pendingOutcome{}
-	}
-	entry.timer = nil
-	// Unlike Complete(), this path never goes through a result, so it
-	// must release the router-level capacity reservation itself —
-	// otherwise the agent's reserved-slot count leaks by one on every
-	// timeout, eventually starving all future dispatches to it even
-	// though nothing is actually running.
-	if owner, ok := q.backend.(TaskOwner); ok {
-		owner.ReleaseTask(entry.task.ID)
-	}
-	q.failOrRetryLocked(context.Background(), r, entry, "task execution timeout", entry.startedAt, time.Now())
-	return q.takePendingLocked()
 }
 
 // scheduleRecoveryGraceLocked arms entry.timer to fail (or retry, if a
@@ -893,9 +845,9 @@ func (q *Queue) recoveryGraceFiredLocked(runID string, entry *taskEntry) pending
 		return pendingOutcome{}
 	}
 	entry.timer = nil
-	// See scheduleTimeoutLocked: release the router-level reservation
-	// ourselves (no Complete() result on this path) and use a fresh
-	// context (the caller's is long dead by the time this fires).
+	// Release the router-level reservation ourselves (no Complete() result on
+	// this path) and use a fresh context (the caller's is long dead by the
+	// time this fires).
 	if owner, ok := q.backend.(TaskOwner); ok {
 		owner.ReleaseTask(entry.task.ID)
 	}
@@ -1126,7 +1078,7 @@ func (q *Queue) stopEntryTimerLocked(entry *taskEntry) {
 	}
 	if entry.timer.Stop() {
 		// Stop() reported it prevented the fire: the timer's own callback
-		// (and the q.wg.Done it owns, see scheduleTimeoutLocked et al.) will
+		// (and the q.wg.Done it owns) will
 		// never run, so balance the wg.Add made when the timer was armed
 		// here instead. If Stop() returns false the callback already fired
 		// or is running and will call q.wg.Done() itself — never both.

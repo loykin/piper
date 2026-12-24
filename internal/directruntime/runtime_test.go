@@ -308,3 +308,78 @@ func TestObserveRecoversAndReportsResult(t *testing.T) {
 		t.Fatalf("reported result = %#v", got)
 	}
 }
+
+// The queue may start the next attempt from inside the report, so by then the
+// command must be stopped and its slot free. A recovered step keeps its limit.
+func TestDeadlineStopsStepBeforeReportingIt(t *testing.T) {
+	for _, recovered := range []bool{false, true} {
+		t.Run(fmt.Sprintf("recovered=%v", recovered), func(t *testing.T) {
+			deadline := time.Now().Add(100 * time.Millisecond)
+			var stopped atomic.Bool
+			driver := &fakeDriver{
+				startFn: func(_ context.Context, task *proto.Task, spec pdriver.ExecSpec) (pdriver.Handle, error) {
+					return pdriver.Handle{RuntimeKey: spec.RuntimeKey, TaskID: task.ID, RunID: task.RunID, Attempt: task.Attempt, Deadline: task.Deadline}, nil
+				},
+				waitFn: func(ctx context.Context, _ pdriver.Handle) (pdriver.Exit, error) {
+					<-ctx.Done()
+					return pdriver.Exit{}, ctx.Err()
+				},
+				stopFn: func(context.Context, pdriver.Handle) error {
+					time.Sleep(50 * time.Millisecond)
+					stopped.Store(true)
+					return nil
+				},
+				recoverFn: func(context.Context) ([]pdriver.Handle, error) {
+					if !recovered {
+						return nil, nil
+					}
+					return []pdriver.Handle{{RuntimeKey: "key-a", TaskID: "run-1:a", RunID: "run-1", Attempt: 1, Deadline: &deadline}}, nil
+				},
+			}
+			w := newTestRuntime(t, driver, 1)
+			var reports atomic.Int32
+			reported := make(chan error, 1)
+			w.cfg.ReportResult = func(result proto.TaskResult) error {
+				reports.Add(1)
+				if !stopped.Load() || time.Now().Before(deadline) {
+					t.Error("reported before the deadline had stopped the command")
+				}
+				if result.TaskID != "run-1:a" || result.Attempt != 1 || result.Status != proto.TaskStatusFailed || result.Error != "task execution timeout" {
+					t.Errorf("result = %+v", result)
+				}
+				reported <- w.Dispatch(context.Background(), &proto.Task{ID: "run-1:a", RunID: "run-1", StepName: "a", Attempt: 2})
+				return nil
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			go w.Observe(ctx)
+			if !recovered {
+				if err := w.Dispatch(ctx, &proto.Task{ID: "run-1:a", RunID: "run-1", StepName: "a", Attempt: 1, Deadline: &deadline}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			select {
+			case err := <-reported:
+				if err != nil {
+					t.Fatalf("next attempt was not accepted: %v", err)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("timeout was not reported")
+			}
+			// Canceling the second attempt reports nothing.
+			if err := w.CancelRun(ctx, "run-1"); err != nil {
+				t.Fatal(err)
+			}
+			if !waitUntil(2*time.Second, func() bool {
+				w.mu.Lock()
+				defer w.mu.Unlock()
+				return w.inFlight == 0
+			}) {
+				t.Fatal("slot of the canceled attempt was not freed")
+			}
+			if got := reports.Load(); got != 1 {
+				t.Fatalf("reports = %d, want 1", got)
+			}
+		})
+	}
+}

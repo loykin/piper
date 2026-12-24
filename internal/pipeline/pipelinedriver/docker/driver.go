@@ -39,6 +39,7 @@ const (
 	labelRunID      = "piper.run-id"
 	labelStepName   = "piper.step-name"
 	labelAttempt    = "piper.attempt"
+	labelDeadline   = "piper.deadline"
 )
 
 // Config configures the DockerDriver.
@@ -177,6 +178,7 @@ func (d *Driver) Start(ctx context.Context, task *proto.Task, spec pipelinedrive
 		RunID:      task.RunID,
 		StepName:   task.StepName,
 		Attempt:    task.Attempt,
+		Deadline:   task.Deadline,
 	}
 
 	// Container command: piper agent exec with container-side paths.
@@ -205,6 +207,9 @@ func (d *Driver) Start(ctx context.Context, task *proto.Task, spec pipelinedrive
 		labelRunID:      task.RunID,
 		labelStepName:   task.StepName,
 		labelAttempt:    strconv.Itoa(task.Attempt),
+	}
+	if task.Deadline != nil {
+		labels[labelDeadline] = task.Deadline.Format(time.RFC3339Nano)
 	}
 
 	networkMode := container.NetworkMode("bridge")
@@ -250,11 +255,11 @@ func (d *Driver) Start(ctx context.Context, task *proto.Task, spec pipelinedrive
 	}
 
 	if err := d.copyRuntimeFiles(ctx, resp.ID, spec, task); err != nil {
-		_, _ = d.client.ContainerRemove(ctx, resp.ID, dockerclient.ContainerRemoveOptions{Force: true})
+		_, _ = d.client.ContainerRemove(context.Background(), resp.ID, dockerclient.ContainerRemoveOptions{Force: true})
 		return pipelinedriver.Handle{}, fmt.Errorf("copy task file into container: %w", err)
 	}
 	if _, err := d.client.ContainerStart(ctx, resp.ID, dockerclient.ContainerStartOptions{}); err != nil {
-		_, _ = d.client.ContainerRemove(ctx, resp.ID, dockerclient.ContainerRemoveOptions{Force: true})
+		_, _ = d.client.ContainerRemove(context.Background(), resp.ID, dockerclient.ContainerRemoveOptions{Force: true})
 		return pipelinedriver.Handle{}, fmt.Errorf("container start: %w", err)
 	}
 	if spec.LogSink != nil {
@@ -286,13 +291,16 @@ func (d *Driver) Wait(ctx context.Context, handle pipelinedriver.Handle) (pipeli
 	case <-ctx.Done():
 		return pipelinedriver.Exit{}, ctx.Err()
 	case err := <-waitResult.Error:
+		if ctx.Err() != nil { // the client reports the end of ctx here too
+			return pipelinedriver.Exit{}, ctx.Err()
+		}
 		d.cleanupContainer(containerID, handle)
 		return pipelinedriver.Exit{InfraFailure: fmt.Errorf("container wait: %w", err)}, nil
 	case body := <-waitResult.Result:
 		var exit pipelinedriver.Exit
 		if body.Error != nil && body.Error.Message != "" {
 			exit.InfraFailure = fmt.Errorf("container exit: %s", body.Error.Message)
-		} else if result, err := d.readResult(ctx, containerID, handle.RuntimeKey); err != nil {
+		} else if result, err := d.readResult(context.Background(), containerID, handle.RuntimeKey); err != nil {
 			exit.InfraFailure = fmt.Errorf("container exited %d without result file: %w", body.StatusCode, err)
 		} else {
 			exit.Result = result
@@ -354,6 +362,10 @@ func (d *Driver) Recover(ctx context.Context) ([]pipelinedriver.Handle, error) {
 			RunID:      c.Labels[labelRunID],
 			StepName:   c.Labels[labelStepName],
 			Attempt:    attempt,
+		}
+		// One that already ended has no deadline: its own result counts.
+		if deadline, err := time.Parse(time.RFC3339Nano, c.Labels[labelDeadline]); err == nil && c.State == container.StateRunning {
+			handle.Deadline = &deadline
 		}
 		d.mu.Lock()
 		d.active[runtimeKey] = c.ID

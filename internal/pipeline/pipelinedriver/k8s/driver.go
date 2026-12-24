@@ -19,7 +19,6 @@ import (
 
 // Config configures the K8sDriver.
 type Config struct {
-	RuntimeID            string
 	Namespaces           []string
 	AgentImage           string
 	AgentImagePullPolicy string
@@ -231,7 +230,6 @@ func (d *Driver) launcher(namespace string) *k8slauncher.Launcher {
 		Namespace:            namespace,
 		AgentImagePullPolicy: d.cfg.AgentImagePullPolicy,
 		TTLAfterFinished:     d.cfg.TTLAfterFinished,
-		RuntimeID:            d.cfg.RuntimeID,
 	}, d.cfg.K8sClient)
 	d.launchers[namespace] = l
 	return l

@@ -24,7 +24,7 @@ const tabs = [
     endpoint: `${api}/notebooks/history`,
     nameHeader: 'Notebook',
     specTitle: 'Notebook YAML',
-    entry: { ...common, id: 1, name: 'nb-history-e2e', env: '', work_dir: '/w', runtime_id: '', volume_id: 'v1', image: 'jupyter:1' },
+    entry: { ...common, id: 1, name: 'nb-history-e2e', env: '', work_dir: '/w', volume_id: 'v1', image: 'jupyter:1' },
     panelEndpoint: undefined,
   },
   {

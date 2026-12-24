@@ -25,7 +25,7 @@ func TestStatusSink_EventsCarryTheStatus(t *testing.T) {
 		var events publishedEvents
 		sink.SetEventPublisher(&events)
 		_ = repo.Create(t.Context(), &NotebookServer{Name: "nb", Status: "before"})
-		if err := sink.Update(t.Context(), "project-a", "", "nb", StatusReport{Status: status}); err != nil {
+		if err := sink.Update(t.Context(), "project-a", "nb", StatusReport{Status: status}); err != nil {
 			t.Fatal(err)
 		}
 		if len(events) != 1 || events[0].Type != eventType || events[0].Fields["status"] != status || events[0].Fields["name"] != "nb" {
@@ -51,7 +51,7 @@ func TestStatusSink_RecordsRunWhenItEnds(t *testing.T) {
 			_ = repo.Create(ctx, &NotebookServer{Name: "nb", Status: StatusRunning, Endpoint: "http://x", Token: "t", PID: 7})
 
 			for i := 0; i < 2; i++ {
-				if err := sink.Update(ctx, "project-a", "", "nb", tc.report); err != nil {
+				if err := sink.Update(ctx, "project-a", "nb", tc.report); err != nil {
 					t.Fatalf("Update #%d: %v", i, err)
 				}
 			}
@@ -78,7 +78,7 @@ func TestStatusSink_NonTerminalReportsRecordNothing(t *testing.T) {
 	ctx := context.Background()
 	_ = repo.Create(ctx, &NotebookServer{Name: "nb", Status: StatusStarting})
 
-	if err := sink.Update(ctx, "project-a", "", "nb", StatusReport{Status: StatusRunning, Endpoint: "http://x"}); err != nil {
+	if err := sink.Update(ctx, "project-a", "nb", StatusReport{Status: StatusRunning, Endpoint: "http://x"}); err != nil {
 		t.Fatal(err)
 	}
 	if history := repo.historySnapshot(); len(history) != 0 {
@@ -91,14 +91,14 @@ func TestStatusSink_NonTerminalReportsRecordNothing(t *testing.T) {
 func TestManager_StopThenDeleteRecordsOneRun(t *testing.T) {
 	repo := newFakeRepo()
 	drv := newFakeDriver()
-	m := New(repo, newFakeVols(), drv)
+	m := NewWithStatusSink(repo, newFakeVols(), drv, nil)
 	ctx := context.Background()
 	_ = repo.Create(ctx, &NotebookServer{Name: "nb", Status: StatusRunning})
 
 	if err := m.Stop(ctx, "project-a", "nb"); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.UpdateStatus(ctx, "project-a", "", "nb", StatusReport{Status: StatusStopped}); err != nil {
+	if err := m.UpdateStatus(ctx, "project-a", "nb", StatusReport{Status: StatusStopped}); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.Delete(ctx, "project-a", "nb"); err != nil {
@@ -116,7 +116,7 @@ func TestManager_StopThenDeleteRecordsOneRun(t *testing.T) {
 func TestStatusSink_CrashLoopKeepsOneRowPerRun(t *testing.T) {
 	repo := newFakeRepo()
 	drv := newFakeDriver()
-	m := New(repo, newFakeVols(), drv)
+	m := NewWithStatusSink(repo, newFakeVols(), drv, nil)
 	ctx := context.Background()
 	_ = repo.Create(ctx, &NotebookServer{Name: "nb", Status: StatusStarting})
 
@@ -126,7 +126,7 @@ func TestStatusSink_CrashLoopKeepsOneRowPerRun(t *testing.T) {
 		{Status: StatusFailed, Reason: "back-off 20s"},
 		{Status: StatusStarting},
 	} {
-		if err := m.UpdateStatus(ctx, "project-a", "", "nb", r); err != nil {
+		if err := m.UpdateStatus(ctx, "project-a", "nb", r); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -142,30 +142,30 @@ func TestStatusSink_CrashLoopKeepsOneRowPerRun(t *testing.T) {
 }
 
 // A status report writes only what it carries: what the Manager recorded
-// after Start (runtime_id, token) and a stopping status it set stay.
+// after Start (token) and a stopping status it set stay.
 func TestStatusSink_ReportLeavesManagerWrittenColumns(t *testing.T) {
 	repo := newFakeRepo()
 	vols := newFakeVols()
-	m := New(repo, vols, newFakeDriver())
+	m := NewWithStatusSink(repo, vols, newFakeDriver(), nil)
 	ctx := context.Background()
 	_ = vols.Create(ctx, &NotebookVolume{ProjectID: "project-a", ID: "vol-c", WorkDir: "/old", Status: VolumeStatusBound})
 	_ = repo.Create(ctx, &NotebookServer{Name: "nb-c", Status: StatusStarting, VolumeID: "vol-c"})
-	if err := repo.SetRuntime(ctx, &NotebookServer{Name: "nb-c", RuntimeID: "w-c", Token: "tok-c", WorkDir: "/data/c"}); err != nil {
+	if err := repo.SetRuntime(ctx, &NotebookServer{Name: "nb-c", Token: "tok-c", WorkDir: "/data/c"}); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := m.UpdateStatus(ctx, "project-a", "w-c", "nb-c", StatusReport{Status: StatusRunning, Endpoint: "http://w:8888"}); err != nil {
+	if err := m.UpdateStatus(ctx, "project-a", "nb-c", StatusReport{Status: StatusRunning, Endpoint: "http://w:8888"}); err != nil {
 		t.Fatal(err)
 	}
 	nb := requireNotebook(t, repo, "nb-c")
-	if nb.Status != StatusRunning || nb.Endpoint != "http://w:8888" || nb.RuntimeID != "w-c" || nb.Token != "tok-c" || nb.WorkDir != "/data/c" {
+	if nb.Status != StatusRunning || nb.Endpoint != "http://w:8888" || nb.Token != "tok-c" || nb.WorkDir != "/data/c" {
 		t.Fatalf("after running report = %+v", nb)
 	}
 
 	if err := repo.SetStatus(ctx, "project-a", "nb-c", StatusStopping, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.UpdateStatus(ctx, "project-a", "w-c", "nb-c", StatusReport{WorkDir: "/data/c2", PID: 9}); err != nil {
+	if err := m.UpdateStatus(ctx, "project-a", "nb-c", StatusReport{WorkDir: "/data/c2", PID: 9}); err != nil {
 		t.Fatal(err)
 	}
 	nb = requireNotebook(t, repo, "nb-c")

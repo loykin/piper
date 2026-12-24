@@ -48,26 +48,6 @@ import (
 	viewertb "github.com/loykin/piper/internal/viewer/driver/tensorboard"
 )
 
-// notebookLocalRuntimeID is the fixed identity used by the in-process
-// notebook direct-runtime driver (docker/baremetal), matching the
-// localDockerRuntimeID/localBaremetalRuntimeID convention already used by
-// internal/pipelinedispatch for pipeline direct-runtime.
-const notebookLocalRuntimeID = "piper-notebook-runtime"
-
-// servingLocalRuntimeID is the equivalent fixed identity for the in-process
-// serving direct-runtime driver.
-const servingLocalRuntimeID = "piper-serving-runtime"
-
-// notebookK8sLocalRuntimeID is the fixed identity for the in-process K8s
-// notebook direct-runtime driver — distinct from notebookLocalRuntimeID
-// (docker/baremetal) even though only one is ever active per Piper
-// instance, matching internal/pipelinedispatch's per-infra constant convention.
-const notebookK8sLocalRuntimeID = "piper-notebook-k8s-runtime"
-
-// servingK8sLocalRuntimeID is the equivalent fixed identity for the
-// in-process K8s serving direct-runtime driver.
-const servingK8sLocalRuntimeID = "piper-serving-k8s-runtime"
-
 // servingBundle groups the serving manager and proxy together.
 type servingBundle struct {
 	manager *serving.Manager

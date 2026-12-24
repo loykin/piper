@@ -94,45 +94,6 @@ func TestProcessSupervisorFailedExitReportsFailed(t *testing.T) {
 	}
 }
 
-func TestProcessSupervisorKillAllStopsAll(t *testing.T) {
-	s := NewProcessSupervisor()
-	ch1 := make(chan string, 1)
-	ch2 := make(chan string, 1)
-
-	for _, tc := range []struct {
-		name string
-		port int
-		ch   chan string
-	}{
-		{"kill-all-a", 18083, ch1},
-		{"kill-all-b", 18084, ch2},
-	} {
-		if _, _, err := s.Start(ProcessSpec{
-			Name:    tc.name,
-			Command: []string{"sh", "-c", "sleep 30"},
-			Port:    tc.port,
-		}, func(status string) { tc.ch <- status }); err != nil {
-			t.Fatalf("start %s: %v", tc.name, err)
-		}
-	}
-
-	if err := s.KillAll(); err != nil {
-		t.Fatalf("KillAll: %v", err)
-	}
-
-	for _, ch := range []chan string{ch1, ch2} {
-		select {
-		case <-ch:
-		case <-time.After(5 * time.Second):
-			t.Fatal("timed out waiting for KillAll exit")
-		}
-	}
-
-	if got := s.Active(); len(got) != 0 {
-		t.Fatalf("active after KillAll = %v, want empty", got)
-	}
-}
-
 func TestProcessSupervisorRestartSameName(t *testing.T) {
 	s := NewProcessSupervisor()
 
@@ -209,28 +170,6 @@ func TestExitSinkBindsCallbackToProcessPID(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("matching PID event was not delivered")
-	}
-}
-
-func TestProcessSupervisorStatusWhileRunning(t *testing.T) {
-	s := NewProcessSupervisor()
-
-	if _, _, err := s.Start(ProcessSpec{
-		Name:    "status-check",
-		Command: []string{"sh", "-c", "sleep 30"},
-		Port:    18086,
-	}, nil); err != nil {
-		t.Fatalf("start: %v", err)
-	}
-	defer func() { _ = s.Stop("status-check") }() //nolint:errcheck
-
-	time.Sleep(100 * time.Millisecond)
-	status, ok := s.Status("status-check")
-	if !ok {
-		t.Fatal("Status returned ok=false for running process")
-	}
-	if status == "stopped" || status == "failed" {
-		t.Fatalf("status = %q, expected running/starting", status)
 	}
 }
 

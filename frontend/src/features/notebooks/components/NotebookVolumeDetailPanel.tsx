@@ -57,7 +57,6 @@ export function NotebookVolumeDetailPanel({ id, onAttach, onPurge }: NotebookVol
           <PanelTemplate.Row label="Work Dir">
             <span className="break-all font-mono text-xs text-muted-foreground">{volume.work_dir || '—'}</span>
           </PanelTemplate.Row>
-          <PanelTemplate.Row label="Runtime">{volume.runtime_id || '—'}</PanelTemplate.Row>
           <PanelTemplate.Row label="Created">{fmtDate(volume.created_at)}</PanelTemplate.Row>
           <PanelTemplate.Row label="Updated">{fmtDate(volume.updated_at)}</PanelTemplate.Row>
         </dl>

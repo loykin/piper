@@ -27,7 +27,6 @@ func newTestDriver(t *testing.T, client kubernetes.Interface, observeInterval ti
 	t.Helper()
 	reports := make(chan statusReport, 16)
 	d, err := New(Config{
-		RuntimeID:            "test-k8s-worker",
 		Namespaces:           []string{"svc-ns"},
 		Client:               client,
 		ArtifactFetcherImage: "piper:test",
@@ -77,7 +76,6 @@ func awaitReport(t *testing.T, reports chan statusReport) statusReport {
 
 func TestNewRejectsMissingConfig(t *testing.T) {
 	base := Config{
-		RuntimeID:    "w",
 		Namespaces:   []string{"ns"},
 		Client:       fake.NewSimpleClientset(),
 		ReportStatus: func(string, string, string, string, string) error { return nil },
@@ -86,7 +84,6 @@ func TestNewRejectsMissingConfig(t *testing.T) {
 		name string
 		mut  func(*Config)
 	}{
-		{"worker id", func(c *Config) { c.RuntimeID = "" }},
 		{"client", func(c *Config) { c.Client = nil }},
 		{"namespaces", func(c *Config) { c.Namespaces = nil }},
 		{"report status", func(c *Config) { c.ReportStatus = nil }},
@@ -111,7 +108,7 @@ func TestDeployCreatesDeploymentAndService(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	if svc.Status != serving.StatusStarting || svc.RuntimeID != "test-k8s-worker" || svc.YAML != "yaml-body" {
+	if svc.Status != serving.StatusStarting || svc.YAML != "yaml-body" {
 		t.Fatalf("unexpected service: %+v", svc)
 	}
 	wantEndpoint := "http://" + servingResourceName("proj", "svc") + ".svc-ns.svc.cluster.local:8080"
@@ -224,7 +221,6 @@ func TestDeployFetchesThroughStoreWithAccessSecretOnInitOnly(t *testing.T) {
 func TestDeployRequiresArtifactFetcherImage(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	d, err := New(Config{
-		RuntimeID:    "w",
 		Namespaces:   []string{"svc-ns"},
 		Client:       client,
 		ReportStatus: func(string, string, string, string, string) error { return nil },
@@ -390,7 +386,7 @@ func TestObserveRetriesMissingDBService(t *testing.T) {
 		Spec: appsv1.DeploymentSpec{Replicas: &one, Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "orphan"}}},
 	})
 	calls, rowExists := 0, false
-	d, err := New(Config{RuntimeID: "runtime", Namespaces: []string{"svc-ns"}, Client: client, ReportStatus: func(string, string, string, string, string) error {
+	d, err := New(Config{Namespaces: []string{"svc-ns"}, Client: client, ReportStatus: func(string, string, string, string, string) error {
 		calls++
 		if !rowExists {
 			return serving.ErrNotFound

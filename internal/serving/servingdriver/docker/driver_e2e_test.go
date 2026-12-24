@@ -5,7 +5,6 @@ package docker
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -29,7 +28,6 @@ func TestServingDockerE2E_CrashHelper(t *testing.T) {
 		t.Skip("crash helper is only run as a subprocess")
 	}
 	image := os.Getenv("PIPER_SERVING_DOCKER_E2E_IMAGE")
-	runtimeID := os.Getenv("PIPER_SERVING_DOCKER_E2E_RUNTIME_ID")
 	stateFile := os.Getenv("PIPER_SERVING_DOCKER_E2E_STATE_FILE")
 	port, err := strconv.Atoi(os.Getenv("PIPER_SERVING_DOCKER_E2E_PORT"))
 	if err != nil {
@@ -40,7 +38,7 @@ func TestServingDockerE2E_CrashHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := NewWithClient(Config{RuntimeID: runtimeID}, cli)
+	d, err := NewWithClient(Config{}, cli)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,12 +84,11 @@ func TestServingDockerE2E_DeployStopCrashRecover(t *testing.T) {
 	}
 
 	// ── Phase 1: Deploy + Stop ────────────────────────────────────────────────
-	runtimeID1 := fmt.Sprintf("serving-docker-e2e-%d", time.Now().UnixNano())
-	d, err := NewWithClient(Config{RuntimeID: runtimeID1}, cli)
+	d, err := NewWithClient(Config{}, cli)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = d.KillAll(context.Background()) })
+	t.Cleanup(func() { _ = d.Stop(context.Background(), "project-a__test-service") })
 
 	port1 := freeServingDockerE2EPort(t)
 	exitCh := make(chan string, 1)
@@ -118,7 +115,6 @@ func TestServingDockerE2E_DeployStopCrashRecover(t *testing.T) {
 	waitServingDockerExitStatus(t, exitCh, serving.StatusStopped)
 
 	// ── Phase 2: Crash + Recover ──────────────────────────────────────────────
-	runtimeID2 := fmt.Sprintf("serving-docker-crash-%d", time.Now().UnixNano())
 	port2 := freeServingDockerE2EPort(t)
 	stateFile := t.TempDir() + "/state.json"
 
@@ -130,7 +126,6 @@ func TestServingDockerE2E_DeployStopCrashRecover(t *testing.T) {
 	crashCmd.Env = append(os.Environ(),
 		"PIPER_SERVING_DOCKER_E2E_CRASH_HELPER=1",
 		"PIPER_SERVING_DOCKER_E2E_IMAGE="+image,
-		"PIPER_SERVING_DOCKER_E2E_RUNTIME_ID="+runtimeID2,
 		"PIPER_SERVING_DOCKER_E2E_PORT="+strconv.Itoa(port2),
 		"PIPER_SERVING_DOCKER_E2E_STATE_FILE="+stateFile,
 	)
@@ -146,12 +141,12 @@ func TestServingDockerE2E_DeployStopCrashRecover(t *testing.T) {
 
 	waitServingDockerReady(t, crashState.Endpoint+"/")
 
-	// New driver instance with same runtimeID — simulates process restart.
-	recovered, err := NewWithClient(Config{RuntimeID: runtimeID2}, cli)
+	// New driver instance — simulates process restart.
+	recovered, err := NewWithClient(Config{}, cli)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = recovered.KillAll(context.Background()) })
+	t.Cleanup(func() { _ = recovered.Stop(context.Background(), "project-a__crash-service") })
 
 	recoverCh := make(chan servingdriver.RecoveredHandle, 1)
 	recoverExitCh := make(chan string, 1)

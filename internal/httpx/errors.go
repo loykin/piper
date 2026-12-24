@@ -31,7 +31,7 @@ func InternalError(c *gin.Context, err error, message ...string) {
 
 // ErrorResponse is the body of every error answer, 4xx and 5xx (OpenAPI
 // schema Error). Code names a failure a client acts on (for example
-// "volume_transitioning"); Retryable says the same request may succeed
+// "volume_unavailable"); Retryable says the same request may succeed
 // later. Handlers write it through Error, AbortError or, with a code,
 // c.JSON(status, ErrorResponse{...}); never as a map.
 type ErrorResponse struct {

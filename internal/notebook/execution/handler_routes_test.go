@@ -66,7 +66,7 @@ func TestExecutionRoutesAreAddressedByID(t *testing.T) {
 		t.Fatalf("POST deny = %d, want 204", code)
 	}
 	got, err := h.svc.GetExecution(context.Background(), testProject, exec.ID)
-	if err != nil || got.Status == StatusAwaitingApproval || !IsTerminalExecutionStatus(got.Status) {
+	if err != nil || got.Status == StatusAwaitingApproval || len(executionTransitions[got.Status]) != 0 {
 		t.Fatalf("status after deny = %v (err %v), want a terminal status", got, err)
 	}
 	if code := do(http.MethodGet, "/notebook-executions/"+exec.ID+"/code"); code != http.StatusConflict {

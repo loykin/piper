@@ -18,7 +18,7 @@ import (
 
 func TestDockerDriverContract(t *testing.T) {
 	drivertest.RunContract(t, func() servingdriver.Driver {
-		d, err := NewWithClient(Config{RuntimeID: "contract-test"}, &recoveryClient{})
+		d, err := NewWithClient(Config{}, &recoveryClient{})
 		if err != nil {
 			t.Fatalf("NewWithClient: %v", err)
 		}
@@ -31,7 +31,7 @@ func TestDockerRecoverableContract(t *testing.T) {
 		servingdriver.Driver
 		servingdriver.Recoverable
 	} {
-		d, err := NewWithClient(Config{RuntimeID: "contract-test"}, &recoveryClient{})
+		d, err := NewWithClient(Config{}, &recoveryClient{})
 		if err != nil {
 			t.Fatalf("NewWithClient: %v", err)
 		}
@@ -62,10 +62,10 @@ func TestRecoverReportsTerminalContainer(t *testing.T) {
 		ID: "container-1", State: container.StateExited,
 		Labels: map[string]string{
 			dockerManagedLabel: "true", dockerServingLabel: "demo", dockerProjectLabel: "project-a",
-			dockerRuntimeLabel: "project-a__demo", dockerRuntimeIDLabel: "worker-1",
+			dockerRuntimeLabel: "project-a__demo",
 		},
 	}}}
-	d, err := NewWithClient(Config{RuntimeID: "worker-1"}, cli)
+	d, err := NewWithClient(Config{}, cli)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestRecoverReportsTerminalContainer(t *testing.T) {
 // created, as kubelet does for the k8s runtime.
 func TestDeployPullsMissingImage(t *testing.T) {
 	cli := &deployClient{images: dockertest.Images{Missing: map[string]bool{"model:test": true}}}
-	d, err := NewWithClient(Config{RuntimeID: "worker-1"}, cli)
+	d, err := NewWithClient(Config{}, cli)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestDeployPullsMissingImage(t *testing.T) {
 
 func TestDeployAppliesDockerResourcesAndGPUs(t *testing.T) {
 	cli := &deployClient{}
-	d, err := NewWithClient(Config{RuntimeID: "worker-1"}, cli)
+	d, err := NewWithClient(Config{}, cli)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestDeployAppliesDockerResourcesAndGPUs(t *testing.T) {
 
 func TestDeployAppliesProcessGPUSelectorWhenDockerHasNoDeviceRequests(t *testing.T) {
 	cli := &deployClient{}
-	d, err := NewWithClient(Config{RuntimeID: "worker-1"}, cli)
+	d, err := NewWithClient(Config{}, cli)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestDeployAppliesProcessGPUSelectorWhenDockerHasNoDeviceRequests(t *testing
 
 func TestDeployMountsModelDirectoryReadOnly(t *testing.T) {
 	cli := &deployClient{}
-	d, err := NewWithClient(Config{RuntimeID: "worker-1"}, cli)
+	d, err := NewWithClient(Config{}, cli)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestDeployMountsModelDirectoryReadOnly(t *testing.T) {
 // baremetal supervisor and the k8s driver.
 func TestDeployExpandsCommandPlaceholders(t *testing.T) {
 	cli := &deployClient{}
-	d, err := NewWithClient(Config{RuntimeID: "worker-1"}, cli)
+	d, err := NewWithClient(Config{}, cli)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func (c *deployClient) ImagePull(ctx context.Context, image string, opts dockerc
 // Docker needs driver.docker.image, also with an empty placement, and serves
 // the model at the read-only container mount.
 func TestValidateSpecAndModelDir(t *testing.T) {
-	d, err := NewWithClient(Config{RuntimeID: "worker-1"}, &recoveryClient{})
+	d, err := NewWithClient(Config{}, &recoveryClient{})
 	if err != nil {
 		t.Fatal(err)
 	}

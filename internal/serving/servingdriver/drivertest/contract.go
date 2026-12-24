@@ -7,7 +7,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/loykin/piper/internal/serving"
 	servingdriver "github.com/loykin/piper/internal/serving/servingdriver"
 )
 
@@ -19,18 +18,6 @@ func RunContract(t *testing.T, newDriver func() servingdriver.Driver) {
 	t.Run("Stop/unknown_name_is_not_error", func(t *testing.T) {
 		if err := newDriver().Stop(context.Background(), "nonexistent"); err != nil {
 			t.Fatalf("Stop on unknown name: %v", err)
-		}
-	})
-
-	t.Run("Status/unknown_name_returns_stopped", func(t *testing.T) {
-		if got := newDriver().Status(context.Background(), "nonexistent"); got != serving.StatusStopped {
-			t.Fatalf("Status = %q, want %q", got, serving.StatusStopped)
-		}
-	})
-
-	t.Run("KillAll/empty_state_is_not_error", func(t *testing.T) {
-		if err := newDriver().KillAll(context.Background()); err != nil {
-			t.Fatalf("KillAll on empty state: %v", err)
 		}
 	})
 }

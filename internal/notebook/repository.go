@@ -12,8 +12,8 @@ type Repository interface {
 	Create(ctx context.Context, nb *NotebookServer) error
 	Get(ctx context.Context, projectID, name string) (*NotebookServer, error)
 	GetByVolumeID(ctx context.Context, projectID, volumeID string) (*NotebookServer, error)
-	// SetRuntime records what Driver.Start assigned (runtime_id, work_dir,
-	// endpoint, token) on the row the manager wrote before starting. It never
+	// SetRuntime records what Driver.Start assigned (work_dir, endpoint,
+	// token) on the row the manager wrote before starting. It never
 	// touches status, which the runtime may already have reported; endpoint
 	// and token stay cleared when that report ended the run (stopped/failed).
 	// It returns ErrNotFound when the row is gone (deleted during Start).
@@ -21,12 +21,10 @@ type Repository interface {
 	// ApplyStatusReport writes what a runtime observed, column by column:
 	// status and reason when r.Status is set, and each non-empty field of
 	// endpoint, work_dir, token, pid and env. Columns the report does not
-	// carry are left as they are. The write applies only when runtimeID owns
-	// the row (runtimeID empty, the row's runtime_id empty, or equal);
-	// otherwise it returns ErrRuntimeMismatch. It returns the status the row
-	// had before the write and the row's volume ID, and ErrNotFound when the
-	// row is gone.
-	ApplyStatusReport(ctx context.Context, projectID, name, runtimeID string, r StatusReport) (previousStatus, volumeID string, err error)
+	// carry are left as they are. It returns the status
+	// the row had before the write and the row's volume ID, and ErrNotFound
+	// when the row is gone.
+	ApplyStatusReport(ctx context.Context, projectID, name string, r StatusReport) (previousStatus, volumeID string, err error)
 	// SetStatus sets status and the reason for it ("" when there is none).
 	SetStatus(ctx context.Context, projectID, name, status, reason string) error
 	// MarkStopping sets status stopping and clears the reason, only while

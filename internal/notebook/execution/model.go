@@ -75,17 +75,6 @@ func CanTransitionExecution(from, to string) bool {
 	return next[to]
 }
 
-// IsTerminalExecutionStatus reports whether status is a terminal
-// NotebookExecution status — no further transition is possible.
-func IsTerminalExecutionStatus(status string) bool {
-	switch status {
-	case StatusSucceeded, StatusConflicted, StatusFailed, StatusTimedOut, StatusCancelled:
-		return true
-	default:
-		return false
-	}
-}
-
 // ActiveExecutionStatuses are the non-terminal statuses recovery scans at
 // startup (design doc §11.2).
 var ActiveExecutionStatuses = []string{StatusQueued, StatusRunning, StatusCancelling}

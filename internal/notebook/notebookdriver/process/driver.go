@@ -20,7 +20,7 @@ import (
 )
 
 // processMeta stores the workload identity alongside the PID file so that a
-// restarting worker can map from a PID file back to its project and notebook name.
+// restarting server can map from a PID file back to its project and notebook name.
 type processMeta struct {
 	ProjectID   string `json:"project_id"`
 	Name        string `json:"name"`
@@ -226,9 +226,9 @@ func launchCommand(req notebookdriver.StartRequest, bin string, extraArgs []stri
 }
 
 // Recover scans the PID metadata directory for notebooks left from a previous
-// worker instance. For each found workload the process liveness is validated
+// server instance. For each found workload the process liveness is validated
 // using its PID file; living processes are re-attached, dead ones are reported
-// as terminal so the master receives an up-to-date stopped status.
+// as terminal so the record gets an up-to-date stopped status.
 func (r *Driver) Recover(_ context.Context, onRecovered func(notebookdriver.RecoveredHandle) func(string), onTerminal func(notebookdriver.RecoveredHandle, string)) error {
 	entries, err := os.ReadDir(r.pidDir)
 	if err != nil {
@@ -285,17 +285,6 @@ func (r *Driver) Recover(_ context.Context, onRecovered func(notebookdriver.Reco
 
 func (r *Driver) Stop(_ context.Context, name string) error {
 	return r.supervisor.Stop(name)
-}
-
-func (r *Driver) KillAll(_ context.Context) error {
-	return r.supervisor.KillAll()
-}
-
-func (r *Driver) Status(_ context.Context, name string) string {
-	if status, ok := r.supervisor.Status(name); ok {
-		return status
-	}
-	return notebook.StatusStopped
 }
 
 // prepareProcessEnv resolves or auto-creates the Python environment for a notebook.

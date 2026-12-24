@@ -104,12 +104,6 @@ func Authorize(c *gin.Context, repo Repository, authorizer security.Authorizer, 
 	return true
 }
 
-// RequireTrusted resolves the project for an already-authenticated
-// infrastructure caller. It performs no user membership lookup.
-func RequireTrusted(repo Repository) gin.HandlerFunc {
-	return Require(repo, nil, security.ProjectRoleAdmin)
-}
-
 // SystemContext injects the reserved system project into the request context
 // with admin role, so project-scoped handlers can serve system-scoped
 // resources. Callers MUST gate this behind a system-admin authorization check.

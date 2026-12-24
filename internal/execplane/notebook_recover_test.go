@@ -26,7 +26,7 @@ func TestNotebookLocalRuntimeRecoversOnStartup(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := repos.Notebook.Create(ctx, &notebook.NotebookServer{
-		ProjectID: "default", Name: "nb", Status: notebook.StatusRunning, RuntimeID: notebookLocalRuntimeID,
+		ProjectID: "default", Name: "nb", Status: notebook.StatusRunning,
 	}); err != nil {
 		t.Fatal(err)
 	}

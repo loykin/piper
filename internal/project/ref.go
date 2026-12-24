@@ -17,9 +17,3 @@ const (
 	LocalHomeID   = "home-local"
 	LocalMemberID = "member-local"
 )
-
-// LocalRef builds the ProjectRef for the single-install case, where the Home
-// always routes to its one Local Member.
-func LocalRef(projectID string) ProjectRef {
-	return ProjectRef{HomeID: LocalHomeID, MemberID: LocalMemberID, ProjectID: projectID}
-}

@@ -4626,15 +4626,6 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description The volume is transitioning; retry after `Retry-After` seconds. */
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"];
-                    };
-                };
             };
         };
         put?: never;
@@ -5055,7 +5046,7 @@ export interface components {
         Error: {
             /** @description A message for the user. */
             error: string;
-            /** @description A machine-readable failure a client acts on (for example volume_transitioning); absent for most errors. */
+            /** @description A machine-readable failure a client acts on (for example volume_unavailable); absent for most errors. */
             code?: string;
             /** @description The same request may succeed later; absent means false. */
             retryable?: boolean;
@@ -5275,7 +5266,6 @@ export interface components {
         NotebookHistory: components["schemas"]["HistoryEntry"] & {
             env?: string;
             work_dir?: string;
-            runtime_id?: string;
             volume_id?: string;
             /** @description Read from yaml; not stored. */
             image?: string;
@@ -5290,7 +5280,6 @@ export interface components {
              * @enum {string}
              */
             status?: "bound" | "released";
-            runtime_id?: string;
             /** Format: date-time */
             created_at?: string;
             /** Format: date-time */
@@ -5564,7 +5553,6 @@ export interface components {
             endpoint?: string;
             namespace?: string;
             pid?: number;
-            runtime_id?: string;
             yaml?: string;
             created_by?: string;
             /** Format: date-time */
@@ -5600,7 +5588,6 @@ export interface components {
             reason?: string;
             endpoint?: string;
             work_dir?: string;
-            runtime_id?: string;
             volume_id?: string;
             yaml?: string;
             created_by?: string;

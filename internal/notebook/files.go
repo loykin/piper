@@ -67,16 +67,6 @@ func ReadyResponse(files []string, truncated bool) *FSListFilesResponse {
 	}
 }
 
-// TransitioningResponse returns a transitioning response with retry hint.
-func TransitioningResponse(msg string) *FSListFilesResponse {
-	return &FSListFilesResponse{
-		Files:             []string{},
-		State:             FSAccessTransitioning,
-		RetryAfterSeconds: 2,
-		Message:           msg,
-	}
-}
-
 // UnavailableResponse returns an unavailable response.
 func UnavailableResponse(msg string) *FSListFilesResponse {
 	return &FSListFilesResponse{

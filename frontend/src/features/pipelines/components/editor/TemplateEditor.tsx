@@ -248,9 +248,6 @@ export function TemplateEditor({ title, initialYaml, volumeId, source, serverRun
                   <span className="text-xs text-muted-foreground">None — commands only</span>
                 )}
               </div>
-              {canBrowse && volumeFilesStatus === 'transitioning' && (
-                <span className="animate-pulse text-xs text-muted-foreground">Loading files…</span>
-              )}
               {canBrowse && volumeFilesStatus === 'unavailable' && (
                 <span className="text-xs text-destructive">Volume unavailable</span>
               )}

@@ -127,14 +127,6 @@ func TestResponseHelpers(t *testing.T) {
 		t.Fatalf("state = %s", r.State)
 	}
 
-	tr := TransitioningResponse("pod pending")
-	if tr.State != FSAccessTransitioning {
-		t.Fatalf("state = %s", tr.State)
-	}
-	if tr.RetryAfterSeconds == 0 {
-		t.Fatal("expected non-zero retry_after_seconds")
-	}
-
 	u := UnavailableResponse("PVC lost")
 	if u.State != FSAccessUnavailable {
 		t.Fatalf("state = %s", u.State)

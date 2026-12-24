@@ -27,7 +27,6 @@ func newTestDriver(t *testing.T, client kubernetes.Interface, observeInterval ti
 	t.Helper()
 	reports := make(chan statusReport, 16)
 	d, err := New(Config{
-		RuntimeID:       "test-k8s-worker",
 		Namespaces:      []string{"nb-ns"},
 		Client:          client,
 		ObserveInterval: observeInterval,
@@ -104,7 +103,6 @@ func TestNotebookWorkloadNameTruncationStaysUnique(t *testing.T) {
 
 func TestNewRejectsMissingConfig(t *testing.T) {
 	base := Config{
-		RuntimeID:    "w",
 		Namespaces:   []string{"ns"},
 		Client:       fake.NewSimpleClientset(),
 		ReportStatus: func(string, string, notebook.StatusReport) error { return nil },
@@ -113,7 +111,6 @@ func TestNewRejectsMissingConfig(t *testing.T) {
 		name string
 		mut  func(*Config)
 	}{
-		{"worker id", func(c *Config) { c.RuntimeID = "" }},
 		{"client", func(c *Config) { c.Client = nil }},
 		{"namespaces", func(c *Config) { c.Namespaces = nil }},
 		{"report status", func(c *Config) { c.ReportStatus = nil }},
@@ -199,7 +196,7 @@ func TestStartCreatesStatefulSetAndService(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	if srv.RuntimeID != "test-k8s-worker" || srv.Token == "" {
+	if srv.Token == "" {
 		t.Fatalf("unexpected server: %+v", srv)
 	}
 	wantEndpoint := "http://" + notebookWorkloadName("proj", "nb") + ".nb-ns.svc.cluster.local:8888"
@@ -498,7 +495,7 @@ func TestObserveQuarantinesMissingDBNotebook(t *testing.T) {
 		Spec: appsv1.StatefulSetSpec{Replicas: &one, Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "orphan"}}},
 	})
 	calls := 0
-	d, err := New(Config{RuntimeID: "runtime", Namespaces: []string{"nb-ns"}, Client: client, ReportStatus: func(string, string, notebook.StatusReport) error {
+	d, err := New(Config{Namespaces: []string{"nb-ns"}, Client: client, ReportStatus: func(string, string, notebook.StatusReport) error {
 		calls++
 		return notebook.ErrNotFound
 	}})

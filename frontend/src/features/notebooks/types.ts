@@ -16,7 +16,6 @@ export interface NotebookServer {
   reason: string
   endpoint: string
   work_dir: string
-  runtime_id?: string
   volume_id: string
   yaml: string
   created_by?: string
@@ -28,7 +27,6 @@ export interface NotebookServer {
 export interface NotebookHistory extends HistoryEntry {
   env: string
   work_dir: string
-  runtime_id?: string
   volume_id: string
   image: string
 }
@@ -39,7 +37,6 @@ export interface NotebookVolume {
   label: string
   work_dir: string
   status: 'bound' | 'released'
-  runtime_id: string
   created_at: string
   updated_at: string
 }

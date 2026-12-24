@@ -14,9 +14,7 @@ describe('listVolumeFiles', () => {
     await expect(listVolumeFiles('p', 'v')).resolves.toEqual({ files: ['a.ipynb'], truncated: true, state: 'ready' })
   })
 
-  it('maps 503 to transitioning and 409 to unavailable', async () => {
-    mockResponse(503, { error: 'starting' })
-    await expect(listVolumeFiles('p', 'v')).resolves.toMatchObject({ state: 'transitioning' })
+  it('maps 409 to unavailable', async () => {
     mockResponse(409, { error: 'gone' })
     await expect(listVolumeFiles('p', 'v')).resolves.toMatchObject({ state: 'unavailable' })
   })

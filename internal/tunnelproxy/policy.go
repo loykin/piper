@@ -27,44 +27,6 @@ func (p PolicyFunc) RewriteResponse(resp *http.Response) error {
 	return nil
 }
 
-// Chain combines multiple policies. Request hooks run in order; response hooks
-// run in reverse order so the outermost policy sees the response last.
-func Chain(policies ...Policy) Policy {
-	nonNil := make([]Policy, 0, len(policies))
-	for _, p := range policies {
-		if p != nil {
-			nonNil = append(nonNil, p)
-		}
-	}
-	if len(nonNil) == 0 {
-		return nil
-	}
-	if len(nonNil) == 1 {
-		return nonNil[0]
-	}
-	return chainPolicy(nonNil)
-}
-
-type chainPolicy []Policy
-
-func (p chainPolicy) RewriteRequest(req *http.Request) error {
-	for _, policy := range p {
-		if err := policy.RewriteRequest(req); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (p chainPolicy) RewriteResponse(resp *http.Response) error {
-	for i := len(p) - 1; i >= 0; i-- {
-		if err := p[i].RewriteResponse(resp); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // RewriteLocationPrefix rewrites an upstream Location header so it stays on the
 // current proxy prefix. Query parameters matching stripKeys are removed.
 func RewriteLocationPrefix(resp *http.Response, proxyPrefix string, stripKeys ...string) error {

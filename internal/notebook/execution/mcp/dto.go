@@ -37,7 +37,6 @@ type NotebookServerPublic struct {
 	Name      string    `json:"name"`
 	Status    string    `json:"status"`
 	Env       string    `json:"env"`
-	RuntimeID string    `json:"runtime_id"`
 	VolumeID  string    `json:"volume_id"`
 	Image     string    `json:"image"`
 	CreatedBy string    `json:"created_by,omitempty"`
@@ -56,7 +55,6 @@ func NewNotebookServerPublic(nb *notebook.NotebookServer) *NotebookServerPublic 
 		Name:      nb.Name,
 		Status:    nb.Status,
 		Env:       nb.Env,
-		RuntimeID: nb.RuntimeID,
 		VolumeID:  nb.VolumeID,
 		Image:     notebook.ManifestImage(nb.YAML),
 		CreatedBy: nb.CreatedBy,

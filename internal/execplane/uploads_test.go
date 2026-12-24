@@ -206,7 +206,7 @@ func newServiceModelTestPiper(t *testing.T) (*App, *recordingServiceDriver, http
 	t.Helper()
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	driver := &recordingServiceDriver{}
-	p.serving.manager = serving.New(p.repos.Serving, driver)
+	p.serving.manager = serving.NewWithStatusSink(p.repos.Serving, driver, nil)
 	return p, driver, p.Handler(nil)
 }
 

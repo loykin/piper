@@ -55,19 +55,6 @@ func (e *ClientError) Retryable() bool {
 	return e != nil && e.retryable
 }
 
-// IsRetryable reports whether err should be retried by an outbox
-// Dispatcher, per design doc section 10.2. A non-*ClientError (a bug, or a
-// Handler-internal error like a JSON decode failure on our own payload) is
-// treated as non-retryable — retrying a programming error indefinitely
-// would just hide it.
-func IsRetryable(err error) bool {
-	var ce *ClientError
-	if errors.As(err, &ce) {
-		return ce.Retryable()
-	}
-	return false
-}
-
 // ErrorCode returns the MLflow error_code (or a short synthetic code for a
 // network-level failure) for use in outbox.Outcome.ErrorCode /
 // MLflowRunLink.LastErrorCode. Never empty for a *ClientError.

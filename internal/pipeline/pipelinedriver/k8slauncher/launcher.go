@@ -44,10 +44,6 @@ type Config struct {
 
 	// TTLAfterFinished: seconds after which a finished Job is automatically deleted. nil means no auto-deletion.
 	TTLAfterFinished *int32
-
-	// RuntimeID is the stable identity of this K8s runtime driver.
-	// Jobs are labeled piper.io/runtime-id=RuntimeID.
-	RuntimeID string
 }
 
 const (
@@ -415,15 +411,11 @@ func taskSecretName(jobName string) string {
 }
 
 func (l *Launcher) jobLabels(task *proto.Task) map[string]string {
-	labels := map[string]string{
+	return map[string]string{
 		k8smanifest.LabelManagedBy: k8smanifest.ManagedByPiper,
 		k8smanifest.LabelRunID:     k8smanifest.LabelValue(task.RunID),
 		k8smanifest.LabelStepName:  k8smanifest.LabelValue(task.StepName),
 	}
-	if l.cfg.RuntimeID != "" {
-		labels[k8smanifest.LabelRuntimeID] = k8smanifest.LabelValue(l.cfg.RuntimeID)
-	}
-	return labels
 }
 
 func (l *Launcher) buildJob(task *proto.Task, image string, dirs StepDirs, agentArgs []string, extraEnv ...[]string) (*batchv1.Job, error) {

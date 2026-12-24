@@ -33,7 +33,7 @@ func NotebookRuntimeSuite(t *testing.T, repo notebook.Repository, projectID stri
 			t.Fatal(err)
 		}
 		if err := repo.SetRuntime(ctx, &notebook.NotebookServer{ProjectID: projectID, Name: tc.name, Status: notebook.StatusStarting,
-			Endpoint: "http://started", Token: "tok", WorkDir: "/work", RuntimeID: "runtime"}); err != nil {
+			Endpoint: "http://started", Token: "tok", WorkDir: "/work"}); err != nil {
 			t.Fatal(err)
 		}
 		got, err := repo.Get(ctx, projectID, tc.name)
@@ -41,11 +41,11 @@ func NotebookRuntimeSuite(t *testing.T, repo notebook.Repository, projectID stri
 			t.Fatalf("get %s: %+v, %v", tc.name, got, err)
 		}
 		if got.Status != tc.reported || got.Reason != tc.reason || got.Endpoint != tc.wantEndpoint || got.Token != tc.wantTok ||
-			got.WorkDir != "/work" || got.RuntimeID != "runtime" {
+			got.WorkDir != "/work" {
 			t.Fatalf("%s after SetRuntime = %+v", tc.name, got)
 		}
 	}
-	if err := repo.SetRuntime(ctx, &notebook.NotebookServer{ProjectID: projectID, Name: "nb-rt-missing", RuntimeID: "runtime"}); !errors.Is(err, notebook.ErrNotFound) {
+	if err := repo.SetRuntime(ctx, &notebook.NotebookServer{ProjectID: projectID, Name: "nb-rt-missing"}); !errors.Is(err, notebook.ErrNotFound) {
 		t.Fatalf("SetRuntime on a missing row = %v, want ErrNotFound", err)
 	}
 }

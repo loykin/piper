@@ -103,14 +103,6 @@ export const notebookHistoryColumns = historyColumns<NotebookHistory>('Notebook'
       </span>
     ),
   },
-  {
-    id: 'runtime_id',
-    header: 'Runtime',
-    meta: { minWidth: 140 },
-    cell: ({ row }) => (
-      <span className="text-xs text-muted-foreground">{row.original.runtime_id || '—'}</span>
-    ),
-  },
 ])
 
 // ── Notebook volume columns (state-dependent: busy) ────────────────────────
@@ -143,15 +135,6 @@ export function getNotebookVolumeColumns(
       cell: ({ row }) => (
         <span className="font-mono text-xs text-muted-foreground">{row.original.work_dir || '—'}</span>
       ),
-    },
-    {
-      accessorKey: 'runtime_id',
-      header: 'Runtime',
-      meta: { minWidth: 140 },
-      cell: ({ row }) => {
-        const runtimeID = row.original.runtime_id
-        return <span className="text-xs text-muted-foreground">{runtimeID || '—'}</span>
-      },
     },
     {
       accessorKey: 'status',

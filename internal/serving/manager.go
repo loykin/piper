@@ -24,12 +24,6 @@ func (m *Manager) SetEventPublisher(p event.Publisher) {
 	m.status.SetEventPublisher(p)
 }
 
-// New creates a Manager with the given driver.
-// driver must not be nil.
-func New(repo Repository, driver Driver) *Manager {
-	return NewWithStatusSink(repo, driver, NewStatusSink(repo))
-}
-
 // NewWithStatusSink creates a Manager sharing the sink used by runtime
 // drivers for observed status updates.
 func NewWithStatusSink(repo Repository, driver Driver, status *StatusSink) *Manager {
@@ -75,7 +69,7 @@ func (m *Manager) deploy(ctx context.Context, projectID string, svc ModelService
 	if err != nil {
 		// Through the sink, so this failure is a service.status event like a
 		// failure the runtime reports.
-		if setErr := m.status.Update(ctx, projectID, "", name, StatusFailed, err.Error(), ""); setErr != nil {
+		if setErr := m.status.Update(ctx, projectID, name, StatusFailed, err.Error(), ""); setErr != nil {
 			return fmt.Errorf("%w; mark failed: %v", err, setErr)
 		}
 		return err
@@ -207,8 +201,8 @@ func (m *Manager) Delete(ctx context.Context, projectID, name string) error {
 }
 
 // UpdateStatus applies backend-observed state through the shared runtime sink.
-func (m *Manager) UpdateStatus(ctx context.Context, projectID, runtimeID, name, status, reason, endpoint string) error {
-	return m.status.Update(ctx, projectID, runtimeID, name, status, reason, endpoint)
+func (m *Manager) UpdateStatus(ctx context.Context, projectID, name, status, reason, endpoint string) error {
+	return m.status.Update(ctx, projectID, name, status, reason, endpoint)
 }
 
 func (m *Manager) emit(projectID, eventType string, fields map[string]any) {

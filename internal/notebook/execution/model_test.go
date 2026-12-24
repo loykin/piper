@@ -40,21 +40,6 @@ func TestCanTransitionExecution(t *testing.T) {
 	}
 }
 
-func TestIsTerminalExecutionStatus(t *testing.T) {
-	terminal := []string{StatusSucceeded, StatusConflicted, StatusFailed, StatusTimedOut, StatusCancelled}
-	for _, s := range terminal {
-		if !IsTerminalExecutionStatus(s) {
-			t.Errorf("IsTerminalExecutionStatus(%q) = false, want true", s)
-		}
-	}
-	nonTerminal := []string{StatusAwaitingApproval, StatusQueued, StatusRunning, StatusCancelling, "bogus"}
-	for _, s := range nonTerminal {
-		if IsTerminalExecutionStatus(s) {
-			t.Errorf("IsTerminalExecutionStatus(%q) = true, want false", s)
-		}
-	}
-}
-
 func TestActiveExecutionStatusesMatchesTerminalComplement(t *testing.T) {
 	// Every status is either terminal or in ActiveExecutionStatuses (plus
 	// awaiting_approval, which is neither — it hasn't entered the
@@ -66,7 +51,7 @@ func TestActiveExecutionStatusesMatchesTerminalComplement(t *testing.T) {
 	}
 	all := []string{StatusAwaitingApproval, StatusQueued, StatusRunning, StatusCancelling, StatusSucceeded, StatusConflicted, StatusFailed, StatusTimedOut, StatusCancelled}
 	for _, s := range all {
-		terminal := IsTerminalExecutionStatus(s)
+		terminal := len(executionTransitions[s]) == 0
 		isActive := active[s]
 		if terminal && isActive {
 			t.Errorf("%q is both terminal and in ActiveExecutionStatuses", s)

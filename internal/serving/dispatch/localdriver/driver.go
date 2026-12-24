@@ -31,12 +31,6 @@ type EnvResolver func(ctx context.Context, projectID string, env []manifest.EnvV
 
 // Config configures a direct, in-process serving driver.
 type Config struct {
-	// RuntimeID is a fixed low-level identity used to populate Service.RuntimeID.
-	// A real per-runtime ID is meaningless once dispatch is in-process (there
-	// is only ever one owner), but the field stays populated so Manager's
-	// existing ownership-check code (UpdateStatus comparing svc.RuntimeID)
-	// keeps working unchanged.
-	RuntimeID string
 	// Driver is the backend that runs services on this host
 	// (servingdriver/docker or servingdriver/process), picked by the
 	// composition root. Required.
@@ -75,9 +69,6 @@ type Driver struct {
 
 // New constructs a Driver. cfg.ReportStatus is required.
 func New(cfg Config) (*Driver, error) {
-	if cfg.RuntimeID == "" {
-		return nil, fmt.Errorf("localdriver: RuntimeID is required")
-	}
 	if cfg.ReportStatus == nil {
 		return nil, fmt.Errorf("localdriver: ReportStatus is required")
 	}
@@ -261,7 +252,6 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 		Artifact:  spec.Spec.Model.Label(),
 		Status:    serving.StatusStarting,
 		Endpoint:  endpoint,
-		RuntimeID: d.cfg.RuntimeID,
 		YAML:      yamlStr,
 	}, nil
 }

@@ -65,13 +65,12 @@ export async function listNotebookVolumesPaged(projectId: string, limit: number,
 export type VolumeFilesResult = {
   files: string[]
   truncated: boolean
-  state: 'ready' | 'transitioning' | 'unavailable'
+  state: 'ready' | 'unavailable'
 }
 
 /**
- * Lists a volume's files. A 503 (volume transitioning) and a 409 (volume
- * unavailable) are expected states, not errors; any other failure — and a
- * body that isn't a JSON array — throws.
+ * Lists a volume's files. A 409 (volume unavailable) is an expected state, not
+ * an error; any other failure — and a body that isn't a JSON array — throws.
  */
 export async function listVolumeFiles(
   projectId: string,
@@ -85,7 +84,6 @@ export async function listVolumeFiles(
     const { items, headers } = await projectApi(projectId).getListWithHeaders<string>(path)
     return { files: items, truncated: headers.get('X-Piper-Files-Truncated') === 'true', state: 'ready' }
   } catch (err) {
-    if (err instanceof ApiError && err.status === 503) return { files: [], truncated: false, state: 'transitioning' }
     if (err instanceof ApiError && err.status === 409) return { files: [], truncated: false, state: 'unavailable' }
     throw err
   }

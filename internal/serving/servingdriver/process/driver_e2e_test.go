@@ -124,7 +124,7 @@ func TestServingProcessE2E_DeployStopCrashRecover(t *testing.T) {
 
 	// ── Phase 1: Deploy + log collection + Stop ───────────────────────────────
 	d := newDriver(t, dir)
-	t.Cleanup(func() { _ = d.KillAll(context.Background()) })
+	t.Cleanup(func() { _ = d.Stop(context.Background(), "project-a__test-service") })
 
 	port1 := freeServingE2EPort(t)
 	exitCh := make(chan string, 1)
@@ -186,7 +186,7 @@ func TestServingProcessE2E_DeployStopCrashRecover(t *testing.T) {
 
 	// New driver instance, same dir — simulates worker restart.
 	recovered := newDriver(t, dir)
-	t.Cleanup(func() { _ = recovered.KillAll(context.Background()) })
+	t.Cleanup(func() { _ = recovered.Stop(context.Background(), "project-a__crash-service") })
 
 	recoverCh := make(chan servingdriver.RecoveredHandle, 1)
 	recoverExitCh := make(chan string, 1)

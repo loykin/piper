@@ -239,21 +239,6 @@ func isNotFound(err error) bool {
 	return strings.Contains(msg, "not found") || strings.Contains(msg, "not registered")
 }
 
-// KillAll stops all tracked processes and waits for their exit handlers.
-func (s *ProcessSupervisor) KillAll() error {
-	return s.manager.Shutdown()
-}
-
-// Status reports the current state of a tracked process.
-// Returns ok=false when the process is not tracked or is stopped.
-func (s *ProcessSupervisor) Status(name string) (status string, ok bool) {
-	st, err := s.manager.Status(name)
-	if err != nil || st.State == "stopped" || st.State == "failed" || st.State == "" {
-		return "", false
-	}
-	return st.State, true
-}
-
 // Active returns the names of all currently running or starting processes.
 func (s *ProcessSupervisor) Active() []string {
 	statuses, err := s.manager.StatusAll("")

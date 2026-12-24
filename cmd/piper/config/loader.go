@@ -13,22 +13,19 @@ import (
 	"time"
 
 	mapstructure "github.com/go-viper/mapstructure/v2"
-	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
 	"gopkg.in/yaml.v3"
 )
 
 type Loader struct {
-	v        *viper.Viper
-	mu       sync.Mutex
-	loadMu   sync.Mutex
-	path     string
-	loaded   bool
-	readErr  error
-	cached   *RootConfig
-	loadErr  error
-	flags    map[string]*pflag.Flag
-	explicit map[string]struct{}
+	v       *viper.Viper
+	mu      sync.Mutex
+	loadMu  sync.Mutex
+	path    string
+	loaded  bool
+	readErr error
+	cached  *RootConfig
+	loadErr error
 }
 
 func NewLoader() *Loader {
@@ -36,7 +33,7 @@ func NewLoader() *Loader {
 	v.SetEnvPrefix("PIPER")
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	v.AutomaticEnv()
-	l := &Loader{v: v, flags: make(map[string]*pflag.Flag), explicit: make(map[string]struct{})}
+	l := &Loader{v: v}
 	registerDefaults(v, reflect.ValueOf(Defaults()), "")
 	for _, key := range schemaKeys(reflect.TypeOf(RootConfig{}), "") {
 		_ = v.BindEnv(key)
@@ -52,26 +49,6 @@ func DefaultConfigPath() string {
 
 func (l *Loader) SetConfigFile(path string) { l.path = path }
 
-func (l *Loader) BindFlag(key string, flag *pflag.Flag) error {
-	if flag == nil {
-		return fmt.Errorf("config: flag for %s is nil", key)
-	}
-	l.loadMu.Lock()
-	alreadyLoaded := l.cached != nil || l.loadErr != nil
-	l.loadMu.Unlock()
-	if alreadyLoaded {
-		return fmt.Errorf("config: BindFlag(%q) called after Load; binding has no effect", key)
-	}
-	l.flags[key] = flag
-	return l.v.BindPFlag(key, flag)
-}
-
-func (l *Loader) MustBindFlag(key string, flag *pflag.Flag) {
-	if err := l.BindFlag(key, flag); err != nil {
-		panic(err)
-	}
-}
-
 func (l *Loader) Read() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -81,10 +58,6 @@ func (l *Loader) Read() error {
 	l.loaded = true
 	if l.path != "" {
 		if err := strictFile(l.path); err != nil {
-			l.readErr = err
-			return err
-		}
-		if err := l.recordExplicitFileKeys(l.path); err != nil {
 			l.readErr = err
 			return err
 		}
@@ -103,10 +76,6 @@ func (l *Loader) Read() error {
 		return l.readErr
 	}
 	if err := strictFile(defaultPath); err != nil {
-		l.readErr = err
-		return err
-	}
-	if err := l.recordExplicitFileKeys(defaultPath); err != nil {
 		l.readErr = err
 		return err
 	}
@@ -147,73 +116,9 @@ func (l *Loader) Load() (RootConfig, error) {
 	return cfg, nil
 }
 
-func (l *Loader) explicitPrefix(prefix string) bool {
-	for key := range l.explicit {
-		if key == prefix || strings.HasPrefix(key, prefix+".") {
-			return true
-		}
-	}
-	for _, key := range schemaKeys(reflect.TypeOf(RootConfig{}), "") {
-		if key != prefix && !strings.HasPrefix(key, prefix+".") {
-			continue
-		}
-		if flag, ok := l.flags[key]; ok && flag.Changed {
-			return true
-		}
-		envKey := "PIPER_" + strings.ToUpper(strings.ReplaceAll(key, ".", "_"))
-		if _, ok := os.LookupEnv(envKey); ok {
-			return true
-		}
-		if l.v.InConfig(key) {
-			return true
-		}
-	}
-	return false
-}
-
-func (l *Loader) recordExplicitFileKeys(path string) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return fmt.Errorf("config: read %s: %w", path, err)
-	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return fmt.Errorf("config file %s: %w", path, err)
-	}
-	if len(doc.Content) > 0 {
-		recordYAMLKeys(doc.Content[0], "", l.explicit)
-	}
-	return nil
-}
-
-func recordYAMLKeys(node *yaml.Node, prefix string, out map[string]struct{}) {
-	if node.Kind == yaml.DocumentNode && len(node.Content) > 0 {
-		recordYAMLKeys(node.Content[0], prefix, out)
-		return
-	}
-	if node.Kind != yaml.MappingNode {
-		return
-	}
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		key, value := node.Content[i].Value, node.Content[i+1]
-		path := key
-		if prefix != "" {
-			path = prefix + "." + key
-		}
-		out[path] = struct{}{}
-		recordYAMLKeys(value, path, out)
-	}
-}
-
-func (l *Loader) ConfigFileUsed() string { return l.v.ConfigFileUsed() }
-
 func (l *Loader) Sources() map[string]string {
 	out := make(map[string]string)
 	for _, key := range schemaKeys(reflect.TypeOf(RootConfig{}), "") {
-		if flag, ok := l.flags[key]; ok && flag.Changed {
-			out[key] = "flag"
-			continue
-		}
 		envKey := "PIPER_" + strings.ToUpper(strings.ReplaceAll(key, ".", "_"))
 		if _, ok := os.LookupEnv(envKey); ok {
 			out[key] = "environment"

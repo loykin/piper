@@ -77,7 +77,6 @@ export function NotebookDetailPanel({ name, projectId }: { name: string; project
           <PanelTemplate.Row label="Environment">{notebook.env || notebook.image || '—'}</PanelTemplate.Row>
           <PanelTemplate.Row label="Work Dir">{notebook.work_dir || '—'}</PanelTemplate.Row>
           <PanelTemplate.Row label="Volume">{notebook.volume_id || '—'}</PanelTemplate.Row>
-          <PanelTemplate.Row label="Runtime">{notebook.runtime_id || '—'}</PanelTemplate.Row>
           <PanelTemplate.Row label="Endpoint">{notebook.endpoint || '—'}</PanelTemplate.Row>
           <PanelTemplate.Row label="Created">{fmtDate(notebook.created_at)}</PanelTemplate.Row>
         </dl>

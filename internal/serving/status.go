@@ -25,7 +25,7 @@ func (s *StatusSink) SetEventPublisher(p event.Publisher) {
 	s.mu.Unlock()
 }
 
-func (s *StatusSink) Update(ctx context.Context, projectID, runtimeID, name, status, reason, endpoint string) error {
+func (s *StatusSink) Update(ctx context.Context, projectID, name, status, reason, endpoint string) error {
 	if projectID == "" {
 		return fmt.Errorf("serving: project ID is required")
 	}
@@ -35,9 +35,6 @@ func (s *StatusSink) Update(ctx context.Context, projectID, runtimeID, name, sta
 	}
 	if svc == nil {
 		return fmt.Errorf("%w: service %q", ErrNotFound, name)
-	}
-	if runtimeID != "" && svc.RuntimeID != "" && svc.RuntimeID != runtimeID {
-		return fmt.Errorf("service %q owned by runtime %q, update from %q rejected", name, svc.RuntimeID, runtimeID)
 	}
 	previousStatus := svc.Status
 	if status == "" {

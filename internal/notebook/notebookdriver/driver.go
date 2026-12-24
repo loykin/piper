@@ -1,4 +1,4 @@
-// Package driver defines the runtime-driver contract used by notebook workers.
+// Package notebookdriver defines the runtime-driver contract for notebooks.
 package notebookdriver
 
 import (
@@ -17,12 +17,10 @@ type Driver interface {
 	ValidateSpec(notebook.Notebook) error
 	Start(context.Context, StartRequest) (*StartedHandle, error)
 	Stop(context.Context, string) error
-	KillAll(context.Context) error
-	Status(context.Context, string) string
 }
 
 // Recoverable is implemented by drivers that can rediscover workloads after a
-// worker restart.
+// server restart.
 type Recoverable interface {
 	Recover(
 		context.Context,

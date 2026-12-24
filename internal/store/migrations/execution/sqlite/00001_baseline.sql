@@ -141,7 +141,6 @@ CREATE TABLE services (
     created_at DATETIME NOT NULL,
     updated_at DATETIME NOT NULL,
     namespace  TEXT NOT NULL DEFAULT '',
-    runtime_id TEXT NOT NULL DEFAULT '',
     created_by TEXT NOT NULL DEFAULT '',
     reason     TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (project_id, name)
@@ -175,7 +174,6 @@ CREATE TABLE notebook_servers (
     pid        INTEGER   NOT NULL DEFAULT 0,
     work_dir   TEXT      NOT NULL DEFAULT '',
     token      TEXT      NOT NULL DEFAULT '',
-    runtime_id TEXT      NOT NULL DEFAULT '',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     volume_id  TEXT      NOT NULL DEFAULT '',
@@ -193,8 +191,7 @@ CREATE TABLE notebook_volumes (
     work_dir   TEXT      NOT NULL DEFAULT '',
     status     TEXT      NOT NULL DEFAULT 'bound',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    runtime_id TEXT      NOT NULL DEFAULT ''
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX idx_notebook_volumes_project ON notebook_volumes(project_id);
 
@@ -205,7 +202,6 @@ CREATE TABLE notebook_history (
     status      TEXT      NOT NULL DEFAULT '',
     env         TEXT      NOT NULL DEFAULT '',
     work_dir    TEXT      NOT NULL DEFAULT '',
-    runtime_id  TEXT      NOT NULL DEFAULT '',
     volume_id   TEXT      NOT NULL DEFAULT '',
     yaml        TEXT      NOT NULL DEFAULT '',
     created_by  TEXT      NOT NULL DEFAULT '',

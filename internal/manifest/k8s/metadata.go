@@ -11,7 +11,6 @@ const (
 	LabelCluster      = "piper.io/cluster"
 	LabelWorkloadKind = "piper.io/workload-kind"
 	LabelWorkloadID   = "piper.io/workload-id"
-	LabelRuntimeID    = "piper.io/runtime-id"
 	LabelRunID        = "piper.io/run-id"
 	LabelStepName     = "piper.io/step-name"
 

@@ -2,14 +2,8 @@ package mlflow
 
 import (
 	"context"
-	"errors"
 	"io"
 )
-
-// ErrNotImplemented is returned by the stub Client until the follow-up
-// exporter task implements the real MLflow Tracking REST calls (design doc
-// section 12). The real client is http_client.go's NewHTTPClient.
-var ErrNotImplemented = errors.New("mlflow: not implemented")
 
 // Client wraps the minimal subset of the official MLflow Tracking REST API
 // the exporter needs (design doc section 12). It intentionally does not
@@ -154,52 +148,4 @@ type UpdateRunRequest struct {
 	Status  RunStatus
 	EndTime int64
 	RunName string
-}
-
-// stubClient is a placeholder Client that returns ErrNotImplemented for
-// every operation. It exists so callers in this phase (repository/model
-// tests, future dependency wiring) have something satisfying the Client
-// interface without a real MLflow Tracking Server; the actual HTTP
-// implementation is a follow-up task (design doc section 12's client.go /
-// exporter.go).
-type stubClient struct{}
-
-// NewStubClient returns a Client whose every method returns
-// ErrNotImplemented. It deliberately does not take a TrackingURI or
-// credential — this phase only needs the shape of the dependency, not a
-// working one.
-func NewStubClient() Client {
-	return stubClient{}
-}
-
-func (stubClient) GetExperimentByName(context.Context, string) (*Experiment, error) {
-	return nil, ErrNotImplemented
-}
-
-func (stubClient) CreateExperiment(context.Context, CreateExperimentRequest) (*Experiment, error) {
-	return nil, ErrNotImplemented
-}
-
-func (stubClient) CreateRun(context.Context, CreateRunRequest) (*Run, error) {
-	return nil, ErrNotImplemented
-}
-
-func (stubClient) GetRun(context.Context, string) (*Run, error) {
-	return nil, ErrNotImplemented
-}
-
-func (stubClient) SearchRuns(context.Context, SearchRunsRequest) (RunPage, error) {
-	return RunPage{}, ErrNotImplemented
-}
-
-func (stubClient) LogBatch(context.Context, LogBatchRequest) error {
-	return ErrNotImplemented
-}
-
-func (stubClient) UpdateRun(context.Context, UpdateRunRequest) error {
-	return ErrNotImplemented
-}
-
-func (stubClient) UploadArtifact(context.Context, string, string, io.Reader, int64) error {
-	return ErrNotImplemented
 }

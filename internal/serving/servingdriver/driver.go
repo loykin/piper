@@ -1,4 +1,4 @@
-// Package driver defines the runtime-driver contract used by serving workers.
+// Package servingdriver defines the runtime-driver contract for services.
 package servingdriver
 
 import (
@@ -25,8 +25,6 @@ type Driver interface {
 	ModelDir(hostDir string) string
 	Deploy(context.Context, DeployRequest) (string, error)
 	Stop(context.Context, string) error
-	Status(context.Context, string) string
-	KillAll(context.Context) error
 }
 
 type Recoverable interface {

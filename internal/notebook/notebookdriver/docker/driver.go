@@ -24,13 +24,12 @@ import (
 )
 
 const (
-	dockerNotebookPort   = "8888/tcp"
-	dockerNotebookUmask  = "umask 0000"
-	dockerManagedLabel   = "piper.managed"
-	dockerNotebookLabel  = "piper.notebook"
-	dockerProjectLabel   = "piper.project-id"
-	dockerRuntimeLabel   = "piper.runtime-name"
-	dockerRuntimeIDLabel = "piper.runtime-id"
+	dockerNotebookPort  = "8888/tcp"
+	dockerNotebookUmask = "umask 0000"
+	dockerManagedLabel  = "piper.managed"
+	dockerNotebookLabel = "piper.notebook"
+	dockerProjectLabel  = "piper.project-id"
+	dockerRuntimeLabel  = "piper.runtime-name"
 )
 
 type Config struct {
@@ -46,17 +45,13 @@ type Volume struct {
 }
 
 type Driver struct {
-	runtimeID  string
 	cfg        Config
 	client     dockerinfra.API
 	mu         sync.Mutex
 	containers map[string]string // name -> containerID cache; Docker daemon is source of truth
 }
 
-func New(cfg Config, runtimeID string) (*Driver, error) {
-	if runtimeID == "" {
-		return nil, fmt.Errorf("docker notebook runtime requires a stable runtime ID")
-	}
+func New(cfg Config) (*Driver, error) {
 	normalized, err := normalizeDockerConfig(cfg)
 	if err != nil {
 		return nil, err
@@ -66,22 +61,18 @@ func New(cfg Config, runtimeID string) (*Driver, error) {
 		return nil, err
 	}
 	return &Driver{
-		runtimeID:  runtimeID,
 		cfg:        normalized,
 		client:     cli,
 		containers: make(map[string]string),
 	}, nil
 }
 
-func NewWithClient(cfg Config, runtimeID string, cli dockerinfra.API) (*Driver, error) {
-	if runtimeID == "" {
-		return nil, fmt.Errorf("docker notebook runtime requires a stable runtime ID")
-	}
+func NewWithClient(cfg Config, cli dockerinfra.API) (*Driver, error) {
 	normalized, err := normalizeDockerConfig(cfg)
 	if err != nil {
 		return nil, err
 	}
-	return &Driver{runtimeID: runtimeID, cfg: normalized, client: cli, containers: make(map[string]string)}, nil
+	return &Driver{cfg: normalized, client: cli, containers: make(map[string]string)}, nil
 }
 
 // ValidateSpec accepts a notebook placed on docker with a driver.docker.image.
@@ -197,55 +188,6 @@ func (r *Driver) Stop(ctx context.Context, name string) error {
 	return nil
 }
 
-func (r *Driver) KillAll(ctx context.Context) error {
-	ids, err := r.findManagedContainer(ctx, "")
-	if err != nil {
-		return err
-	}
-	r.mu.Lock()
-	for _, id := range r.containers {
-		ids = append(ids, id)
-	}
-	r.containers = make(map[string]string)
-	r.mu.Unlock()
-
-	seen := make(map[string]bool, len(ids))
-	timeout := 3
-	for _, id := range ids {
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
-		_, _ = r.client.ContainerStop(ctx, id, dockerclient.ContainerStopOptions{Timeout: &timeout})
-		if err := r.removeContainer(ctx, id); err != nil {
-			slog.Warn("remove notebook container failed", "container_id", id, "err", err)
-		}
-	}
-	return nil
-}
-
-func (r *Driver) Status(ctx context.Context, name string) string {
-	items, err := r.listManagedContainers(ctx, name)
-	if err != nil {
-		r.mu.Lock()
-		_, tracked := r.containers[name]
-		r.mu.Unlock()
-		if tracked {
-			return notebook.StatusRunning
-		}
-		return notebook.StatusStopped
-	}
-	if len(items) == 0 {
-		return notebook.StatusStopped
-	}
-	for _, item := range items {
-		if item.State == container.StateRunning || item.State == container.StateRestarting {
-			return notebook.StatusRunning
-		}
-	}
-	return notebook.StatusStopped
-}
-
 // Recover reconnects to containers left running by a previous runtime instance.
 // onRecovered is called synchronously before the exit watcher is attached.
 func (r *Driver) Recover(
@@ -268,12 +210,6 @@ func (r *Driver) Recover(
 			Name:        name,
 			RuntimeName: runtimeName,
 			Port:        dockerHostPort(item),
-		}
-		// Docker applies the runtime label filter server-side. Recheck ownership at
-		// this boundary so a non-conforming client or daemon response cannot attach
-		// another runtime's container to this one.
-		if item.Labels[dockerRuntimeIDLabel] != r.runtimeID {
-			continue
 		}
 		id := item.ID
 		if item.State == container.StateRunning || item.State == container.StateRestarting {
@@ -370,11 +306,10 @@ func (r *Driver) containerCreateOptions(req notebookdriver.StartRequest) (docker
 	readOnly := ds.ReadOnly
 
 	labels := map[string]string{
-		dockerManagedLabel:   "true",
-		dockerNotebookLabel:  req.Name,
-		dockerProjectLabel:   req.ProjectID,
-		dockerRuntimeLabel:   req.RuntimeName,
-		dockerRuntimeIDLabel: r.runtimeID,
+		dockerManagedLabel:  "true",
+		dockerNotebookLabel: req.Name,
+		dockerProjectLabel:  req.ProjectID,
+		dockerRuntimeLabel:  req.RuntimeName,
 	}
 	prepSteps := req.Spec.Spec.Prepare.RunSteps()
 	// umask 0000: the work dir is bind-mounted 0777 (see Start) and what the
@@ -432,11 +367,10 @@ func (r *Driver) removeContainer(ctx context.Context, id string) error {
 }
 
 func (r *Driver) listManagedContainers(ctx context.Context, name string) ([]container.Summary, error) {
-	filters := dockerclient.Filters{}.Add("label", dockerManagedLabel+"=true")
+	filters := dockerclient.Filters{}.Add("label", dockerManagedLabel+"=true", dockerNotebookLabel)
 	if name != "" {
 		filters = filters.Add("label", dockerRuntimeLabel+"="+name)
 	}
-	filters = filters.Add("label", dockerRuntimeIDLabel+"="+r.runtimeID)
 	list, err := r.client.ContainerList(ctx, dockerclient.ContainerListOptions{All: true, Filters: filters})
 	if err != nil {
 		return nil, fmt.Errorf("list notebook containers: %w", err)

@@ -22,11 +22,8 @@ import (
 
 // WorkspaceReader implements notebook.WorkspaceReader for K8s direct-runtime
 // notebook volumes by exec'ing into the volume's currently-running notebook
-// pod (kubectl-exec equivalent, via client-go's remotecommand) — the
-// counterpart to the tunnel-based FSListFiles/FSUploadSnapshot the deleted
-// remote K8s worker (internal/notebook/worker/driver/k8s/volume_browser.go) used
-// to provide. A K8s notebook volume has no meaning outside of a pod mounting
-// it (see NotebookVolume.RuntimeID's doc comment), so this requires the
+// pod (kubectl-exec equivalent, via client-go's remotecommand). A K8s notebook volume has no meaning outside of a pod mounting
+// it, so this requires the
 // notebook to be running; there is no fallback for a stopped notebook.
 type WorkspaceReader struct {
 	Client kubernetes.Interface

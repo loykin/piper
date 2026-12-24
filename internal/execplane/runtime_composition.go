@@ -157,12 +157,11 @@ func composeServingRuntime(cfg Config, repos *execstore.Repos, stats *statsstore
 	// backend that runs the service.
 	local := func(backend servingdriver.Driver) (serving.Driver, error) {
 		d, err := servinglocaldriver.New(servinglocaldriver.Config{
-			RuntimeID:   servingLocalRuntimeID,
 			Driver:      backend,
 			LogClient:   localLogPushClient{stats: stats},
 			EnvResolver: credentials.ResolveEnv,
 			ReportStatus: func(projectID, name, status, reason, endpoint string) error {
-				return statusSink.Update(context.Background(), projectID, servingLocalRuntimeID, name, status, reason, endpoint)
+				return statusSink.Update(context.Background(), projectID, name, status, reason, endpoint)
 			},
 		})
 		if err != nil {
@@ -178,7 +177,7 @@ func composeServingRuntime(cfg Config, repos *execstore.Repos, stats *statsstore
 
 	switch cfg.Runtime.Type {
 	case RuntimeDocker:
-		backend, err := servingdocker.New(servingdocker.Config{RuntimeID: servingLocalRuntimeID, Network: cfg.Runtime.Docker.Network})
+		backend, err := servingdocker.New(servingdocker.Config{Network: cfg.Runtime.Docker.Network})
 		if err != nil {
 			return result, fmt.Errorf("create serving docker driver: %w", err)
 		}
@@ -195,14 +194,13 @@ func composeServingRuntime(cfg Config, repos *execstore.Repos, stats *statsstore
 		}
 	case RuntimeK8s:
 		k8s, err := servingk8sdriver.New(servingk8sdriver.Config{
-			RuntimeID:            servingK8sLocalRuntimeID,
 			Namespaces:           cfg.Runtime.K8s.Namespaces,
 			Client:               cfg.Runtime.K8s.Client,
 			ArtifactFetcherImage: cfg.Runtime.K8s.PipelineRunnerImage,
 			ArtifactPullPolicy:   corev1.PullPolicy(cfg.Runtime.K8s.ImagePullPolicy),
 			LogClient:            localLogPushClient{stats: stats},
 			ReportStatus: func(projectID, name, status, reason, endpoint string) error {
-				return statusSink.Update(context.Background(), projectID, servingK8sLocalRuntimeID, name, status, reason, endpoint)
+				return statusSink.Update(context.Background(), projectID, name, status, reason, endpoint)
 			},
 		})
 		if err != nil {
@@ -235,14 +233,13 @@ func composeNotebookRuntime(cfg Config, repos *execstore.Repos, stats *statsstor
 	// backend that runs the server.
 	local := func(backend notebookdriver.Driver) (notebook.Driver, error) {
 		d, err := localdriver.New(localdriver.Config{
-			RuntimeID:     notebookLocalRuntimeID,
 			Driver:        backend,
 			NotebooksRoot: cfg.Notebook.NotebooksRoot,
 			PortRange:     cfg.Notebook.PortRange,
 			LogClient:     localLogPushClient{stats: stats},
 			EnvResolver:   credentials.ResolveEnv,
 			ReportStatus: func(projectID, name string, r notebook.StatusReport) error {
-				return statusSink.Update(context.Background(), projectID, notebookLocalRuntimeID, name, r)
+				return statusSink.Update(context.Background(), projectID, name, r)
 			},
 		})
 		if err != nil {
@@ -258,7 +255,7 @@ func composeNotebookRuntime(cfg Config, repos *execstore.Repos, stats *statsstor
 
 	switch cfg.Runtime.Type {
 	case RuntimeDocker:
-		backend, err := notebookdocker.New(notebookdocker.Config{Network: cfg.Runtime.Docker.Network}, notebookLocalRuntimeID)
+		backend, err := notebookdocker.New(notebookdocker.Config{Network: cfg.Runtime.Docker.Network})
 		if err != nil {
 			return result, fmt.Errorf("create notebook docker driver: %w", err)
 		}
@@ -276,10 +273,10 @@ func composeNotebookRuntime(cfg Config, repos *execstore.Repos, stats *statsstor
 			Client: cfg.Runtime.K8s.Client, RestConfig: cfg.Runtime.K8s.RestConfig, Namespaces: cfg.Runtime.K8s.Namespaces,
 		}
 		k8s, err := notebookk8sdriver.New(notebookk8sdriver.Config{
-			RuntimeID: notebookK8sLocalRuntimeID, Namespaces: cfg.Runtime.K8s.Namespaces,
-			Client: cfg.Runtime.K8s.Client, LogClient: localLogPushClient{stats: stats},
+			Namespaces: cfg.Runtime.K8s.Namespaces,
+			Client:     cfg.Runtime.K8s.Client, LogClient: localLogPushClient{stats: stats},
 			ReportStatus: func(projectID, name string, r notebook.StatusReport) error {
-				return statusSink.Update(context.Background(), projectID, notebookK8sLocalRuntimeID, name, r)
+				return statusSink.Update(context.Background(), projectID, name, r)
 			},
 		})
 		if err != nil {

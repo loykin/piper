@@ -67,7 +67,7 @@ func TestProcessRuntimeE2E_WorkerCrashRecoverRestart(t *testing.T) {
 	waitProcessNotebookStatus(t, childState.Endpoint+"/notebooks/"+name+"/proxy/api/status")
 
 	recovered := New(root)
-	t.Cleanup(func() { _ = recovered.KillAll(context.Background()) })
+	t.Cleanup(func() { _ = recovered.Stop(context.Background(), name) })
 	recoveredExit := make(chan string, 1)
 	foundRunning := false
 	if err := recovered.Recover(ctx, func(rec notebookdriver.RecoveredHandle) func(string) {

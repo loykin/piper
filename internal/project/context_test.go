@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/loykin/piper/internal/security"
 )
 
 func TestRequireProjectContext(t *testing.T) {
@@ -14,7 +16,7 @@ func TestRequireProjectContext(t *testing.T) {
 		"team-a": {ID: "team-a", Name: "Team A"},
 	}}
 	router := gin.New()
-	group := router.Group("/api/projects/:project_id", RequireTrusted(repo))
+	group := router.Group("/api/projects/:project_id", Require(repo, nil, security.ProjectRoleAdmin))
 	group.GET("/check", func(c *gin.Context) {
 		project, ok := FromContext(c.Request.Context())
 		if !ok {

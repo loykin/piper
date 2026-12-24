@@ -56,9 +56,6 @@ type Hooks struct {
 
 	OnRunStart func(ctx context.Context, runID string, pl *pipeline.Pipeline)
 	OnRunEnd   func(ctx context.Context, runID string, result *pipeline.RunResult)
-
-	OnStepStart func(ctx context.Context, runID, stepName string)
-	OnStepEnd   func(ctx context.Context, runID, stepName string, result *pipeline.StepResult)
 }
 
 // RunFilter is the list filter returned by BeforeListRuns.
@@ -95,28 +92,4 @@ func (h *Hooks) callBeforeGetLogs(ctx context.Context, r *http.Request, runID, s
 		return nil
 	}
 	return h.BeforeGetLogs(ctx, r, runID, stepName)
-}
-
-func (h *Hooks) callOnRunStart(ctx context.Context, runID string, pl *pipeline.Pipeline) {
-	if h.OnRunStart != nil {
-		h.OnRunStart(ctx, runID, pl)
-	}
-}
-
-func (h *Hooks) callOnRunEnd(ctx context.Context, runID string, result *pipeline.RunResult) {
-	if h.OnRunEnd != nil {
-		h.OnRunEnd(ctx, runID, result)
-	}
-}
-
-func (h *Hooks) callOnStepStart(ctx context.Context, runID, stepName string) {
-	if h.OnStepStart != nil {
-		h.OnStepStart(ctx, runID, stepName)
-	}
-}
-
-func (h *Hooks) callOnStepEnd(ctx context.Context, runID, stepName string, result *pipeline.StepResult) {
-	if h.OnStepEnd != nil {
-		h.OnStepEnd(ctx, runID, stepName, result)
-	}
 }

@@ -40,7 +40,7 @@ type StatusReport struct {
 	Env      string
 }
 
-func (s *StatusSink) Update(ctx context.Context, projectID, runtimeID, name string, r StatusReport) error {
+func (s *StatusSink) Update(ctx context.Context, projectID, name string, r StatusReport) error {
 	if projectID == "" {
 		return fmt.Errorf("notebook: project ID is required")
 	}
@@ -56,9 +56,6 @@ func (s *StatusSink) Update(ctx context.Context, projectID, runtimeID, name stri
 		if nb == nil {
 			return fmt.Errorf("%w: notebook %q", ErrNotFound, name)
 		}
-		if runtimeID != "" && nb.RuntimeID != "" && nb.RuntimeID != runtimeID {
-			return fmt.Errorf("%w: notebook %q owned by runtime %q, update from %q rejected", ErrRuntimeMismatch, name, nb.RuntimeID, runtimeID)
-		}
 		finished, err := s.repo.FinishRun(ctx, projectID, name, r.Status, r.Reason)
 		if err != nil {
 			return fmt.Errorf("notebook: finish run: %w", err)
@@ -69,8 +66,8 @@ func (s *StatusSink) Update(ctx context.Context, projectID, runtimeID, name stri
 		return nil
 	}
 	// Every other report writes only the columns it carries, so what the
-	// Manager wrote meanwhile (runtime_id, token, a stopping status) stays.
-	previousStatus, volumeID, err := s.repo.ApplyStatusReport(ctx, projectID, name, runtimeID, r)
+	// Manager wrote meanwhile (token, a stopping status) stays.
+	previousStatus, volumeID, err := s.repo.ApplyStatusReport(ctx, projectID, name, r)
 	if err != nil {
 		return fmt.Errorf("notebook: apply status report: %w", err)
 	}

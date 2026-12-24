@@ -51,7 +51,7 @@ func TestProjectCRUD(t *testing.T) {
 		DefaultID: {ID: DefaultID, Name: "Default"},
 	}}
 	router := gin.New()
-	NewHandler(repo, nil).RegisterRoutes(router.Group("/api"))
+	NewHandlerWithDirectory(repo, nil, nil, nil).RegisterRoutes(router.Group("/api"))
 
 	body, _ := json.Marshal(map[string]string{"id": "team-a", "name": "Team A"})
 	create := httptest.NewRecorder()
@@ -77,12 +77,12 @@ func TestProjectCreateResolvesOwnerMember(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := &memoryRepo{projects: map[string]*Project{DefaultID: {ID: DefaultID, Name: "Default"}}}
 	router := gin.New()
-	NewHandlerWithOwner(repo, nil, func(projectID, requested string) (string, error) {
+	NewHandlerWithDirectory(repo, nil, func(projectID, requested string) (string, error) {
 		if projectID != "team-gpu" || requested != "member-gpu" {
 			t.Fatalf("owner resolver args = %q, %q", projectID, requested)
 		}
 		return requested, nil
-	}).RegisterRoutes(router.Group("/api"))
+	}, nil).RegisterRoutes(router.Group("/api"))
 	body := []byte(`{"id":"team-gpu","name":"GPU","owner_member_id":"member-gpu"}`)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/projects", bytes.NewReader(body)))
@@ -120,7 +120,7 @@ func TestDeleteProjectProtectsDefaultAndLastProject(t *testing.T) {
 		"team-a":  {ID: "team-a", Name: "Team A"},
 	}}
 	router := gin.New()
-	NewHandler(repo, nil).RegisterRoutes(router.Group("/api"))
+	NewHandlerWithDirectory(repo, nil, nil, nil).RegisterRoutes(router.Group("/api"))
 
 	defaultRec := httptest.NewRecorder()
 	router.ServeHTTP(defaultRec, httptest.NewRequest(http.MethodDelete, "/api/projects/default", nil))
@@ -143,7 +143,7 @@ func TestDeleteProjectRequiresStatsPurgeSuccess(t *testing.T) {
 		"team-a":  {ID: "team-a", Name: "Team A", OwnerMemberID: "member-a"},
 	}}
 	router := gin.New()
-	handler := NewHandler(repo, nil).WithBeforeDelete(func(_ context.Context, value *Project) error {
+	handler := NewHandlerWithDirectory(repo, nil, nil, nil).WithBeforeDelete(func(_ context.Context, value *Project) error {
 		if value.ID != "team-a" || value.OwnerMemberID != "member-a" {
 			t.Fatalf("purge project = %+v", value)
 		}
@@ -160,7 +160,7 @@ func TestDeleteProjectRequiresStatsPurgeSuccess(t *testing.T) {
 func TestCreateProjectRejectsInvalidID(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	NewHandler(&memoryRepo{projects: map[string]*Project{}}, nil).RegisterRoutes(router.Group("/api"))
+	NewHandlerWithDirectory(&memoryRepo{projects: map[string]*Project{}}, nil, nil, nil).RegisterRoutes(router.Group("/api"))
 
 	body, _ := json.Marshal(map[string]string{"id": "../team", "name": "Team"})
 	rec := httptest.NewRecorder()
@@ -237,7 +237,7 @@ func projectRouter(repo Repository, authorizer security.Authorizer) *gin.Engine 
 			c.Next()
 		})
 	}
-	NewHandler(repo, authorizer).RegisterRoutes(router.Group("/api"))
+	NewHandlerWithDirectory(repo, authorizer, nil, nil).RegisterRoutes(router.Group("/api"))
 	return router
 }
 

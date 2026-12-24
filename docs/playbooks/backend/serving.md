@@ -54,7 +54,7 @@
   status the runtime reports while Deploy is still running (a process that
   exits at once, a K8s Deployment the observer already lists) has a row to
   land on, then records only the runtime fields Deploy returned
-  (`Repository.SetRuntime` — endpoint, namespace, pid, runtime_id, never
+  (`Repository.SetRuntime` — endpoint, namespace, pid, never
   status); a `Driver.Deploy` error marks the row `failed`. So
   `localdriver.Driver.Deploy` itself must return fast with `status=starting`
   and only report `running`/`failed` asynchronously once a background health
@@ -71,7 +71,7 @@
   a killed test run's) service and refuse a deploy as already active
   (`TestRecoverIgnoresAnotherInstallationsDir`).
   A baremetal service outlives `piper server` on purpose: `App.Close`
-  does not stop services (`Driver.KillAll` is not called on shutdown), and
+  does not stop services, and
   `composeServingRuntime` calls `Recover` at the next start, which reports
   an adopted process `running` and a dead one `stopped`
   (`TestServingProcessE2E_DeployStopCrashRecover`). Don't stop services on

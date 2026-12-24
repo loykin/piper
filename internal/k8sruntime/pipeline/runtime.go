@@ -68,7 +68,6 @@ type trackedTask struct {
 
 func New(cfg Config) *Runtime {
 	driver, err := k8sdriver.New(k8sdriver.Config{
-		RuntimeID:            cfg.RuntimeID,
 		Namespaces:           cfg.K8s.Namespaces,
 		AgentImagePullPolicy: cfg.K8s.AgentImagePullPolicy,
 		AgentImage:           cfg.K8s.AgentImage,

@@ -186,14 +186,14 @@ func (r *fakeNotebookRepo) Get(_ context.Context, projectID, name string) (*note
 func (r *fakeNotebookRepo) GetByVolumeID(context.Context, string, string) (*notebook.NotebookServer, error) {
 	return nil, nil
 }
-func (r *fakeNotebookRepo) ApplyStatusReport(context.Context, string, string, string, notebook.StatusReport) (string, string, error) {
+func (r *fakeNotebookRepo) ApplyStatusReport(context.Context, string, string, notebook.StatusReport) (string, string, error) {
 	return "", "", nil
 }
 func (r *fakeNotebookRepo) SetRuntime(_ context.Context, rt *notebook.NotebookServer) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if s, ok := r.servers[nbKey(rt.ProjectID, rt.Name)]; ok {
-		s.RuntimeID, s.WorkDir, s.Endpoint, s.Token = rt.RuntimeID, rt.WorkDir, rt.Endpoint, rt.Token
+		s.WorkDir, s.Endpoint, s.Token = rt.WorkDir, rt.Endpoint, rt.Token
 	}
 	return nil
 }
@@ -376,7 +376,7 @@ func waitTerminal(t *testing.T, svc *Service, projectID, id string, timeout time
 		if err != nil {
 			t.Fatalf("GetExecution: %v", err)
 		}
-		if IsTerminalExecutionStatus(e.Status) {
+		if len(executionTransitions[e.Status]) == 0 {
 			return e
 		}
 		time.Sleep(5 * time.Millisecond)

@@ -18,7 +18,6 @@ type NotebookVolume struct {
 	Label     string    `db:"label"`
 	WorkDir   string    `db:"work_dir"`
 	Status    string    `db:"status"`
-	RuntimeID string    `db:"runtime_id"` // execution ownership; empty for network storage (e.g. K8s CSI)
 	CreatedAt time.Time `db:"created_at"`
 	UpdatedAt time.Time `db:"updated_at"`
 }
@@ -31,7 +30,6 @@ type NotebookVolumeResponse struct {
 	Label     string    `json:"label"`
 	WorkDir   string    `json:"work_dir"`
 	Status    string    `json:"status"`
-	RuntimeID string    `json:"runtime_id"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -62,8 +60,5 @@ type VolumeRepository interface {
 	// SetWorkDir records where the volume's storage lives. It returns
 	// ErrNotFound when the row is gone.
 	SetWorkDir(ctx context.Context, projectID, id, workDir string) error
-	// SetRuntimeID records the runtime the volume's notebook was started
-	// on. It returns ErrNotFound when the row is gone.
-	SetRuntimeID(ctx context.Context, projectID, id, runtimeID string) error
 	Delete(ctx context.Context, projectID, id string) error
 }

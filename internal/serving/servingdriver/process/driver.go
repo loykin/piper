@@ -171,17 +171,6 @@ func (d *Driver) Stop(_ context.Context, runtimeName string) error {
 	return d.supervisor.Stop(runtimeName)
 }
 
-func (d *Driver) Status(_ context.Context, runtimeName string) string {
-	if status, ok := d.supervisor.Status(runtimeName); ok {
-		return status
-	}
-	return serving.StatusStopped
-}
-
-func (d *Driver) KillAll(_ context.Context) error {
-	return d.supervisor.KillAll()
-}
-
 func (d *Driver) pidFile(runtimeName string) string {
 	return filepath.Join(d.dir, runtimeName+".pid")
 }

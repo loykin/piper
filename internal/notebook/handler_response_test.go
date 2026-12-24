@@ -43,7 +43,7 @@ func (r *stubNotebookRepo) Get(_ context.Context, _, name string) (*NotebookServ
 func (r *stubNotebookRepo) GetByVolumeID(_ context.Context, _, _ string) (*NotebookServer, error) {
 	return nil, nil
 }
-func (r *stubNotebookRepo) ApplyStatusReport(context.Context, string, string, string, StatusReport) (string, string, error) {
+func (r *stubNotebookRepo) ApplyStatusReport(context.Context, string, string, StatusReport) (string, string, error) {
 	return "", "", nil
 }
 func (r *stubNotebookRepo) SetRuntime(context.Context, *NotebookServer) error { return nil }
@@ -107,7 +107,6 @@ func secretNotebookServer(name string) *NotebookServer {
 		PID:       424242,
 		WorkDir:   "/data/notebooks/" + name,
 		Token:     "super-secret-jupyter-token",
-		RuntimeID: "rt-1",
 		VolumeID:  "vol-1",
 		YAML:      "apiVersion: piper/v1\nkind: Notebook\n",
 		CreatedBy: "alice",
@@ -237,7 +236,7 @@ func TestNotebookServerResponseFieldSet(t *testing.T) {
 	}
 	want := map[string]bool{
 		"project_id": true, "name": true, "status": true, "env": true,
-		"endpoint": true, "work_dir": true, "runtime_id": true,
+		"endpoint": true, "work_dir": true,
 		"volume_id": true, "image": true, "yaml": true, "created_by": true,
 		"reason": true, "created_at": true, "updated_at": true,
 	}

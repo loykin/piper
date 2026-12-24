@@ -48,12 +48,12 @@ func (r *fakeNotebookRepo) GetByVolumeID(_ context.Context, projectID, volumeID 
 	}
 	return nil, nil
 }
-func (r *fakeNotebookRepo) ApplyStatusReport(context.Context, string, string, string, notebook.StatusReport) (string, string, error) {
+func (r *fakeNotebookRepo) ApplyStatusReport(context.Context, string, string, notebook.StatusReport) (string, string, error) {
 	return "", "", nil
 }
 func (r *fakeNotebookRepo) SetRuntime(_ context.Context, rt *notebook.NotebookServer) error {
 	if nb, ok := r.servers[r.key(rt.ProjectID, rt.Name)]; ok {
-		nb.RuntimeID, nb.WorkDir, nb.Endpoint, nb.Token = rt.RuntimeID, rt.WorkDir, rt.Endpoint, rt.Token
+		nb.WorkDir, nb.Endpoint, nb.Token = rt.WorkDir, rt.Endpoint, rt.Token
 	}
 	return nil
 }
@@ -140,12 +140,6 @@ func (r *fakeVolumeRepo) Count(_ context.Context, projectID string) (int, error)
 func (r *fakeVolumeRepo) SetWorkDir(_ context.Context, _, id, workDir string) error {
 	if v, ok := r.volumes[id]; ok {
 		v.WorkDir = workDir
-	}
-	return nil
-}
-func (r *fakeVolumeRepo) SetRuntimeID(_ context.Context, _, id, runtimeID string) error {
-	if v, ok := r.volumes[id]; ok {
-		v.RuntimeID = runtimeID
 	}
 	return nil
 }
@@ -429,13 +423,13 @@ func testDeps(d Deps) Deps {
 		d.Volumes = newFakeVolumeRepo()
 	}
 	if d.Notebooks == nil {
-		d.Notebooks = notebook.New(d.NotebookRepo, d.Volumes, &fakeNotebookDriver{})
+		d.Notebooks = notebook.NewWithStatusSink(d.NotebookRepo, d.Volumes, &fakeNotebookDriver{}, nil)
 	}
 	if d.ServiceRepo == nil {
 		d.ServiceRepo = newFakeServiceRepo()
 	}
 	if d.Services == nil {
-		d.Services = serving.New(d.ServiceRepo, &fakeServiceDriver{})
+		d.Services = serving.NewWithStatusSink(d.ServiceRepo, &fakeServiceDriver{}, nil)
 	}
 	if d.Viewers == nil {
 		d.Viewers = viewer.NewManager(newFakeViewerRepo(), d.RunRepo, d.Store)
@@ -454,7 +448,7 @@ func TestCleanupNotebooksDeletesRunningNotebookAndPurgesReleasedVolume(t *testin
 		ProjectID: projectID, ID: "vol-1", Status: notebook.VolumeStatusReleased,
 	})
 	driver := &fakeNotebookDriver{}
-	nbMgr := notebook.New(nbRepo, volRepo, driver)
+	nbMgr := notebook.NewWithStatusSink(nbRepo, volRepo, driver, nil)
 
 	d := testDeps(Deps{Notebooks: nbMgr, NotebookRepo: nbRepo, Volumes: volRepo})
 	if err := d.CleanupLiveResources(context.Background(), projectID); err != nil {
@@ -475,9 +469,9 @@ func TestCleanupNotebooksAbortsOnDriverStopFailure(t *testing.T) {
 	})
 	volRepo := newFakeVolumeRepo()
 	stopErr := errors.New("driver unavailable")
-	nbMgr := notebook.New(nbRepo, volRepo, &fakeNotebookDriver{stopErr: stopErr})
+	nbMgr := notebook.NewWithStatusSink(nbRepo, volRepo, &fakeNotebookDriver{stopErr: stopErr}, nil)
 	svcRepo := newFakeServiceRepo(&serving.Service{ProjectID: projectID, Name: "svc1", Status: serving.StatusRunning})
-	svcMgr := serving.New(svcRepo, &fakeServiceDriver{})
+	svcMgr := serving.NewWithStatusSink(svcRepo, &fakeServiceDriver{}, nil)
 
 	d := testDeps(Deps{Notebooks: nbMgr, NotebookRepo: nbRepo, Volumes: volRepo, Services: svcMgr, ServiceRepo: svcRepo})
 	err := d.CleanupLiveResources(context.Background(), projectID)
@@ -498,7 +492,7 @@ func TestCleanupNotebooksAbortsOnDriverStopFailure(t *testing.T) {
 func TestCleanupServicesDeletesRunningService(t *testing.T) {
 	const projectID = "proj-a"
 	svcRepo := newFakeServiceRepo(&serving.Service{ProjectID: projectID, Name: "svc1", Status: serving.StatusRunning})
-	svcMgr := serving.New(svcRepo, &fakeServiceDriver{})
+	svcMgr := serving.NewWithStatusSink(svcRepo, &fakeServiceDriver{}, nil)
 
 	d := testDeps(Deps{Services: svcMgr, ServiceRepo: svcRepo})
 	if err := d.CleanupLiveResources(context.Background(), projectID); err != nil {
@@ -513,7 +507,7 @@ func TestCleanupServicesAbortsOnDriverStopFailure(t *testing.T) {
 	const projectID = "proj-a"
 	stopErr := errors.New("driver unavailable")
 	svcRepo := newFakeServiceRepo(&serving.Service{ProjectID: projectID, Name: "svc1", Status: serving.StatusRunning})
-	svcMgr := serving.New(svcRepo, &fakeServiceDriver{stopErr: stopErr})
+	svcMgr := serving.NewWithStatusSink(svcRepo, &fakeServiceDriver{stopErr: stopErr}, nil)
 
 	d := testDeps(Deps{Services: svcMgr, ServiceRepo: svcRepo})
 	err := d.CleanupLiveResources(context.Background(), projectID)

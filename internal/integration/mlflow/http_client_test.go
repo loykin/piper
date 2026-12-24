@@ -191,7 +191,7 @@ func TestHTTPClient_5xxIsRetryable(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error")
 	}
-	if !IsRetryable(err) {
+	if !err.(*ClientError).Retryable() {
 		t.Errorf("503 should be retryable: %v", err)
 	}
 }
@@ -208,7 +208,7 @@ func TestHTTPClient_401IsNotRetryable(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error")
 	}
-	if IsRetryable(err) {
+	if err.(*ClientError).Retryable() {
 		t.Errorf("401 should not be retryable: %v", err)
 	}
 	if ErrorCode(err) != "UNAUTHENTICATED" {
@@ -340,10 +340,10 @@ func TestNewHTTPClient_AllowsPrivateTrackingURIWhenTrusted(t *testing.T) {
 // problem, not a transient failure: the client error is not retryable.
 func TestClassifyNetworkError_PolicyRefusalIsNotRetryable(t *testing.T) {
 	refused := &url.Error{Op: "Get", URL: "https://x", Err: fmt.Errorf("dial: %w", outbound.ErrRefused)}
-	if IsRetryable(classifyNetworkError(refused)) {
+	if classifyNetworkError(refused).(*ClientError).Retryable() {
 		t.Fatal("policy refusal classified as retryable")
 	}
-	if !IsRetryable(classifyNetworkError(&url.Error{Op: "Get", URL: "https://x", Err: errors.New("connection reset")})) {
+	if !classifyNetworkError(&url.Error{Op: "Get", URL: "https://x", Err: errors.New("connection reset")}).(*ClientError).Retryable() {
 		t.Fatal("connection reset classified as not retryable")
 	}
 }

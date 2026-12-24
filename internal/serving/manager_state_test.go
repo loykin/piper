@@ -62,7 +62,7 @@ func (r *stateTestRepo) SetRuntime(_ context.Context, svc *Service) error {
 		if r.service.Status != StatusStopped && r.service.Status != StatusFailed {
 			r.service.Endpoint, r.service.PID = svc.Endpoint, svc.PID
 		}
-		r.service.Namespace, r.service.RuntimeID = svc.Namespace, svc.RuntimeID
+		r.service.Namespace = svc.Namespace
 	}
 	return nil
 }
@@ -117,9 +117,9 @@ func (d *stateTestDriver) Restart(_ context.Context, _ ModelService, _ ResolvedM
 // Stop calls the driver first and writes status only after it succeeds,
 // so a driver failure leaves the row as it was: no write, nothing restored.
 func TestManagerStopDriverFailureLeavesStatusUnchanged(t *testing.T) {
-	repo := &stateTestRepo{service: &Service{Name: "demo", Status: StatusRunning, Reason: "", RuntimeID: "worker-a"}}
+	repo := &stateTestRepo{service: &Service{Name: "demo", Status: StatusRunning, Reason: ""}}
 	stopErr := errors.New("worker unavailable")
-	m := New(repo, &stateTestDriver{stopErr: stopErr})
+	m := NewWithStatusSink(repo, &stateTestDriver{stopErr: stopErr}, nil)
 
 	if err := m.Stop(context.Background(), "project-a", "demo"); !errors.Is(err, stopErr) {
 		t.Fatalf("Stop() error = %v, want %v", err, stopErr)
@@ -133,8 +133,8 @@ func TestManagerStopDriverFailureLeavesStatusUnchanged(t *testing.T) {
 // terminal "stopped" once, so a caller that deletes the service right after
 // Stop (the UI's delete flow) archives a terminal status in history.
 func TestManagerStopRecordsStoppedOnSuccess(t *testing.T) {
-	repo := &stateTestRepo{service: &Service{Name: "demo", Status: StatusRunning, RuntimeID: "worker-a"}}
-	m := New(repo, &stateTestDriver{})
+	repo := &stateTestRepo{service: &Service{Name: "demo", Status: StatusRunning}}
+	m := NewWithStatusSink(repo, &stateTestDriver{}, nil)
 
 	if err := m.Stop(context.Background(), "project-a", "demo"); err != nil {
 		t.Fatalf("Stop() error: %v", err)
@@ -144,23 +144,11 @@ func TestManagerStopRecordsStoppedOnSuccess(t *testing.T) {
 	}
 }
 
-func TestManagerUpdateStatusRejectsDifferentRuntime(t *testing.T) {
-	repo := &stateTestRepo{service: &Service{Name: "demo", Status: StatusRunning, RuntimeID: "worker-a"}}
-	m := New(repo, &stateTestDriver{})
-
-	if err := m.UpdateStatus(context.Background(), "project-a", "worker-b", "demo", StatusStopped, "", ""); err == nil {
-		t.Fatal("UpdateStatus accepted non-owner")
-	}
-	if repo.service.Status != StatusRunning {
-		t.Fatalf("status = %q, want unchanged", repo.service.Status)
-	}
-}
-
 func TestManagerReplaceDoesNotDeployWhenStopFails(t *testing.T) {
 	stopErr := errors.New("runtime unavailable")
 	repo := &stateTestRepo{service: &Service{Name: "demo", Status: StatusRunning}}
 	driver := &stateTestDriver{stopErr: stopErr, deployRec: &Service{Name: "demo"}}
-	m := New(repo, driver)
+	m := NewWithStatusSink(repo, driver, nil)
 	spec := ModelService{}
 	spec.Metadata.Name = "demo"
 	spec.Spec.Model.FromUpload = "model"
@@ -177,11 +165,10 @@ func TestManagerReplaceDoesNotDeployWhenStopFails(t *testing.T) {
 func TestManagerDeployPersistsResolvedRunMetadata(t *testing.T) {
 	repo := &stateTestRepo{}
 	driver := &stateTestDriver{deployRec: &Service{
-		Name:      "demo",
-		Status:    StatusStarting,
-		RuntimeID: "worker-a",
+		Name:   "demo",
+		Status: StatusStarting,
 	}}
-	m := New(repo, driver)
+	m := NewWithStatusSink(repo, driver, nil)
 	spec := ModelService{}
 	spec.Metadata.Name = "demo"
 	spec.Spec.Model.FromUpload = "model"
@@ -210,7 +197,7 @@ func TestManagerDeployPersistsResolvedRunMetadata(t *testing.T) {
 func TestManagerDeployRejectsSpecTheDriverRejects(t *testing.T) {
 	repo := &stateTestRepo{}
 	driver := &stateTestDriver{deployRec: &Service{Name: "demo"}, validateErr: errors.New(`placement.runtime must be "docker" or empty`)}
-	m := New(repo, driver)
+	m := NewWithStatusSink(repo, driver, nil)
 	spec := ModelService{}
 	spec.Metadata.Name = "demo"
 	spec.Spec.Model.FromUpload = "model"
@@ -228,17 +215,16 @@ func TestManagerDeployRejectsSpecTheDriverRejects(t *testing.T) {
 
 func TestManagerUpdateStatusPreservesDeploymentMetadata(t *testing.T) {
 	repo := &stateTestRepo{service: &Service{
-		Name:      "demo",
-		RunID:     "run-1",
-		YAML:      "service-yaml",
-		Status:    StatusStarting,
-		Endpoint:  "http://old",
-		PID:       42,
-		RuntimeID: "worker-a",
+		Name:     "demo",
+		RunID:    "run-1",
+		YAML:     "service-yaml",
+		Status:   StatusStarting,
+		Endpoint: "http://old",
+		PID:      42,
 	}}
-	m := New(repo, &stateTestDriver{})
+	m := NewWithStatusSink(repo, &stateTestDriver{}, nil)
 
-	if err := m.UpdateStatus(context.Background(), "project-a", "worker-a", "demo", StatusStopped, "", ""); err != nil {
+	if err := m.UpdateStatus(context.Background(), "project-a", "demo", StatusStopped, "", ""); err != nil {
 		t.Fatalf("UpdateStatus() error: %v", err)
 	}
 	if repo.service.RunID != "run-1" || repo.service.YAML != "service-yaml" {
@@ -251,14 +237,13 @@ func TestManagerUpdateStatusPreservesDeploymentMetadata(t *testing.T) {
 
 func TestManagerStatusOnlySyncPreservesEndpoint(t *testing.T) {
 	repo := &stateTestRepo{service: &Service{
-		Name:      "demo",
-		Status:    StatusStarting,
-		Endpoint:  "http://worker:8080",
-		RuntimeID: "worker-a",
+		Name:     "demo",
+		Status:   StatusStarting,
+		Endpoint: "http://worker:8080",
 	}}
-	m := New(repo, &stateTestDriver{})
+	m := NewWithStatusSink(repo, &stateTestDriver{}, nil)
 
-	if err := m.UpdateStatus(context.Background(), "project-a", "worker-a", "demo", StatusRunning, "", ""); err != nil {
+	if err := m.UpdateStatus(context.Background(), "project-a", "demo", StatusRunning, "", ""); err != nil {
 		t.Fatalf("UpdateStatus() error: %v", err)
 	}
 	if repo.service.Endpoint != "http://worker:8080" {
@@ -291,7 +276,7 @@ func TestManagerReplaceArchivesEndedDeployment(t *testing.T) {
 			Artifact: "step-a/model-v1",
 			RunID:    "run-1",
 		}}
-		m := New(repo, &stateTestDriver{deployRec: &Service{Name: "demo", Status: StatusStarting}})
+		m := NewWithStatusSink(repo, &stateTestDriver{deployRec: &Service{Name: "demo", Status: StatusStarting}}, nil)
 		if _, err := m.Replace(context.Background(), "project-a", spec, ResolvedModel{RunID: "run-2"}, "yaml-v2"); err != nil {
 			t.Fatalf("%s: Replace() error: %v", tc.status, err)
 		}
@@ -312,7 +297,7 @@ func TestManagerReplaceArchivesEndedDeployment(t *testing.T) {
 	}
 
 	repo := &stateTestRepo{}
-	m := New(repo, &stateTestDriver{deployRec: &Service{Name: "demo", Status: StatusStarting}})
+	m := NewWithStatusSink(repo, &stateTestDriver{deployRec: &Service{Name: "demo", Status: StatusStarting}}, nil)
 	if _, err := m.Replace(context.Background(), "project-a", spec, ResolvedModel{RunID: "run-1"}, "yaml-v1"); err != nil {
 		t.Fatalf("Replace() error: %v", err)
 	}
@@ -323,7 +308,7 @@ func TestManagerReplaceArchivesEndedDeployment(t *testing.T) {
 
 func TestManagerDeleteStopsRunningServiceThenDeletes(t *testing.T) {
 	repo := &stateTestRepo{service: &Service{Name: "demo", Status: StatusRunning}}
-	m := New(repo, &stateTestDriver{})
+	m := NewWithStatusSink(repo, &stateTestDriver{}, nil)
 
 	if err := m.Delete(context.Background(), "project-a", "demo"); err != nil {
 		t.Fatalf("Delete() error: %v", err)
@@ -336,7 +321,7 @@ func TestManagerDeleteStopsRunningServiceThenDeletes(t *testing.T) {
 func TestManagerDeleteSkipsStopWhenAlreadyStopped(t *testing.T) {
 	repo := &stateTestRepo{service: &Service{Name: "demo", Status: StatusStopped}}
 	driver := &stateTestDriver{}
-	m := New(repo, driver)
+	m := NewWithStatusSink(repo, driver, nil)
 
 	if err := m.Delete(context.Background(), "project-a", "demo"); err != nil {
 		t.Fatalf("Delete() error: %v", err)
@@ -348,7 +333,7 @@ func TestManagerDeleteSkipsStopWhenAlreadyStopped(t *testing.T) {
 
 func TestManagerDeleteNotFound(t *testing.T) {
 	repo := &stateTestRepo{}
-	m := New(repo, &stateTestDriver{})
+	m := NewWithStatusSink(repo, &stateTestDriver{}, nil)
 
 	err := m.Delete(context.Background(), "project-a", "missing")
 	if !errors.Is(err, ErrNotFound) {
@@ -359,7 +344,7 @@ func TestManagerDeleteNotFound(t *testing.T) {
 func TestManagerDeletePropagatesStopFailureAndKeepsRecord(t *testing.T) {
 	stopErr := errors.New("driver unavailable")
 	repo := &stateTestRepo{service: &Service{Name: "demo", Status: StatusRunning}}
-	m := New(repo, &stateTestDriver{stopErr: stopErr})
+	m := NewWithStatusSink(repo, &stateTestDriver{stopErr: stopErr}, nil)
 
 	if err := m.Delete(context.Background(), "project-a", "demo"); !errors.Is(err, stopErr) {
 		t.Fatalf("Delete() error = %v, want %v", err, stopErr)
@@ -386,7 +371,7 @@ func cloneService(svc *Service) *Service {
 // or its history row reads like an ordinary stop.
 func TestManagerStopKeepsFailedStatusAndReason(t *testing.T) {
 	repo := &stateTestRepo{service: &Service{ProjectID: "project-a", Name: "demo", Status: StatusFailed, Reason: "exited; last output: command not found"}}
-	m := New(repo, &stateTestDriver{})
+	m := NewWithStatusSink(repo, &stateTestDriver{}, nil)
 	if err := m.Stop(context.Background(), "project-a", "demo"); err != nil {
 		t.Fatalf("Stop() error: %v", err)
 	}
@@ -398,15 +383,15 @@ func TestManagerStopKeepsFailedStatusAndReason(t *testing.T) {
 // F12: a runtime report's reason is stored with the status it explains and
 // cleared by the next status.
 func TestManagerUpdateStatusStoresReason(t *testing.T) {
-	repo := &stateTestRepo{service: &Service{ProjectID: "project-a", Name: "demo", Status: StatusStarting, RuntimeID: "worker-a"}}
-	m := New(repo, &stateTestDriver{})
-	if err := m.UpdateStatus(context.Background(), "project-a", "worker-a", "demo", StatusFailed, "health check / did not succeed within 30s", ""); err != nil {
+	repo := &stateTestRepo{service: &Service{ProjectID: "project-a", Name: "demo", Status: StatusStarting}}
+	m := NewWithStatusSink(repo, &stateTestDriver{}, nil)
+	if err := m.UpdateStatus(context.Background(), "project-a", "demo", StatusFailed, "health check / did not succeed within 30s", ""); err != nil {
 		t.Fatal(err)
 	}
 	if repo.service.Reason != "health check / did not succeed within 30s" {
 		t.Fatalf("reason = %q", repo.service.Reason)
 	}
-	if err := m.UpdateStatus(context.Background(), "project-a", "worker-a", "demo", StatusRunning, "", "http://x"); err != nil {
+	if err := m.UpdateStatus(context.Background(), "project-a", "demo", StatusRunning, "", "http://x"); err != nil {
 		t.Fatal(err)
 	}
 	if repo.service.Reason != "" {
@@ -420,7 +405,7 @@ func TestManagerUpdateStatusStoresReason(t *testing.T) {
 func TestManagerReplaceRejectsSpecBeforeTouchingRunningService(t *testing.T) {
 	repo := &stateTestRepo{service: &Service{ProjectID: "project-a", Name: "demo", Status: StatusRunning, Endpoint: "http://x"}}
 	noImage := errors.New("driver.docker.image is required")
-	m := New(repo, &stateTestDriver{stopErr: errors.New("stop must not be called"), validateErr: noImage})
+	m := NewWithStatusSink(repo, &stateTestDriver{stopErr: errors.New("stop must not be called"), validateErr: noImage}, nil)
 	spec := ModelService{
 		TypeMeta: manifest.TypeMeta{APIVersion: "piper/v1", Kind: "ModelService"},
 		Metadata: manifest.ObjectMeta{Name: "demo"},
@@ -437,7 +422,7 @@ func TestManagerReplaceRejectsSpecBeforeTouchingRunningService(t *testing.T) {
 	}
 
 	empty := &stateTestRepo{}
-	m = New(empty, &stateTestDriver{validateErr: noImage})
+	m = NewWithStatusSink(empty, &stateTestDriver{validateErr: noImage}, nil)
 	if _, err := m.Replace(context.Background(), "project-a", spec, ResolvedModel{}, ""); err == nil {
 		t.Fatal("Replace accepted a docker spec without an image")
 	}

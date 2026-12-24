@@ -35,10 +35,6 @@ type EnvResolver func(ctx context.Context, projectID string, env []manifest.EnvV
 
 // Config configures a direct, in-process notebook driver.
 type Config struct {
-	// RuntimeID is the fixed runtime identity used to populate
-	// NotebookServer.RuntimeID and namespace recovery metadata. It does not
-	// identify a separate process.
-	RuntimeID string
 	// Driver is the backend that runs notebook servers on this host
 	// (notebookdriver/docker or notebookdriver/process), picked by the
 	// composition root. Required.
@@ -71,15 +67,11 @@ type Driver struct {
 	mu            sync.Mutex
 	notebooks     map[string]*activeNotebook // "projectID:name" → active
 	reservedPorts map[int]struct{}
-	terminal      map[string]string
 	nextGen       uint64
 }
 
 // New constructs a Driver. cfg.ReportStatus is required.
 func New(cfg Config) (*Driver, error) {
-	if cfg.RuntimeID == "" {
-		return nil, fmt.Errorf("localdriver: RuntimeID is required")
-	}
 	if cfg.ReportStatus == nil {
 		return nil, fmt.Errorf("localdriver: ReportStatus is required")
 	}
@@ -91,7 +83,6 @@ func New(cfg Config) (*Driver, error) {
 		driver:        cfg.Driver,
 		notebooks:     make(map[string]*activeNotebook),
 		reservedPorts: make(map[int]struct{}),
-		terminal:      make(map[string]string),
 	}, nil
 }
 
@@ -126,11 +117,6 @@ func (d *Driver) ValidateSpec(spec notebook.Notebook) error { return d.driver.Va
 func (d *Driver) ValidateNewVolume(notebook.Notebook) error { return nil }
 
 // ProvisionVolume creates the host work directory backing vol.
-//
-// vol.RuntimeID is deliberately left empty rather than set to cfg.RuntimeID.
-// internal/notebook/handler.go's listVolumeFiles and internal/template/handler.go's
-// Direct-runtime volumes are owned by the Piper installation rather than by
-// a separately addressable runtime, so no runtime identity is persisted.
 // File access is selected through the configured WorkspaceReader.
 func (d *Driver) ProvisionVolume(_ context.Context, vol *notebook.NotebookVolume, _ notebook.Notebook) error {
 	if vol.ID == "" {
@@ -222,17 +208,15 @@ func (d *Driver) Start(_ context.Context, spec notebook.Notebook, vol *notebook.
 	}
 	d.nextGen++
 	gen := d.nextGen
-	delete(d.terminal, key)
 	d.notebooks[key] = &activeNotebook{projectID: projectID, name: name, port: port, gen: gen}
 	d.mu.Unlock()
 
 	go d.startAsync(spec, projectID, name, key, gen, workDir, port, token, baseURL, endpoint, yamlStr)
 
 	return &notebook.NotebookServer{
-		RuntimeID: d.cfg.RuntimeID,
-		Token:     token,
-		WorkDir:   workDir,
-		Endpoint:  endpoint,
+		Token:    token,
+		WorkDir:  workDir,
+		Endpoint: endpoint,
 	}, nil
 }
 
@@ -255,7 +239,7 @@ func (d *Driver) startAsync(spec notebook.Notebook, projectID, name, key string,
 	}
 
 	rn := runtimeName(projectID, name)
-	logRuntimeStart(d.cfg.RuntimeID, rn, workDir, port)
+	logRuntimeStart(rn, workDir, port)
 	var nbSink logsink.LogSink
 	if d.cfg.LogClient != nil {
 		nbSink = logsink.NewRedactingSink(logsink.NewBufferedLogSink(projectID, d.cfg.LogClient), logsink.ValuesFromEnv(extraEnv))
@@ -278,7 +262,6 @@ func (d *Driver) startAsync(spec notebook.Notebook, projectID, name, key string,
 			current := nb != nil && nb.gen == gen
 			if current {
 				delete(d.notebooks, key)
-				d.terminal[key] = status
 				delete(d.reservedPorts, port)
 			}
 			d.mu.Unlock()
@@ -320,7 +303,6 @@ func (d *Driver) failStart(key string, gen uint64, port int, projectID, name, wo
 	current := d.notebooks[key] != nil && d.notebooks[key].gen == gen
 	if current {
 		delete(d.notebooks, key)
-		d.terminal[key] = notebook.StatusFailed
 		delete(d.reservedPorts, port)
 	}
 	d.mu.Unlock()
@@ -371,7 +353,6 @@ func (d *Driver) Stop(_ context.Context, nb *notebook.NotebookServer) error {
 	current := d.notebooks[key] != nil && d.notebooks[key].gen == active.gen
 	if current {
 		delete(d.notebooks, key)
-		d.terminal[key] = notebook.StatusStopped
 		delete(d.reservedPorts, active.port)
 	}
 	d.mu.Unlock()
@@ -395,7 +376,6 @@ func (d *Driver) Recover(ctx context.Context) error {
 		d.mu.Lock()
 		d.nextGen++
 		gen := d.nextGen
-		delete(d.terminal, key)
 		d.notebooks[key] = &activeNotebook{projectID: rec.ProjectID, name: rec.Name, port: rec.Port, gen: gen}
 		if rec.Port > 0 {
 			d.reservedPorts[rec.Port] = struct{}{}
@@ -408,7 +388,6 @@ func (d *Driver) Recover(ctx context.Context) error {
 			current := nb != nil && nb.gen == gen
 			if current {
 				delete(d.notebooks, key)
-				d.terminal[key] = status
 				delete(d.reservedPorts, rec.Port)
 			}
 			d.mu.Unlock()
@@ -421,9 +400,6 @@ func (d *Driver) Recover(ctx context.Context) error {
 		key := notebookKey(rec.ProjectID, rec.Name)
 		d.mu.Lock()
 		_, active := d.notebooks[key]
-		if !active {
-			d.terminal[key] = status
-		}
 		d.mu.Unlock()
 		if !active {
 			d.report(rec.ProjectID, rec.Name, notebook.StatusReport{Status: status})
@@ -537,8 +513,8 @@ func buildNotebookEnv(optionsEnv []manifest.EnvVar, resolvedEnv []string) []stri
 	return out
 }
 
-func logRuntimeStart(runtimeID, name, workDir string, port int) {
-	slog.Info("notebook runtime starting", "runtime_id", runtimeID, "name", name, "work_dir", workDir, "port", port)
+func logRuntimeStart(name, workDir string, port int) {
+	slog.Info("notebook runtime starting", "name", name, "work_dir", workDir, "port", port)
 }
 
 var _ notebook.Driver = (*Driver)(nil)

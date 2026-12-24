@@ -51,7 +51,7 @@ func NotebookRunSuite(t *testing.T, repo notebook.Repository, projectID string) 
 	// The runtime revives the same run on its own (K8s restarting a crashed
 	// container: failed -> starting, no StartRun) and it fails again. Still
 	// one row for the run, holding the latest end.
-	if _, _, err := repo.ApplyStatusReport(ctx, projectID, "nb", "", notebook.StatusReport{Status: notebook.StatusStarting}); err != nil {
+	if _, _, err := repo.ApplyStatusReport(ctx, projectID, "nb", notebook.StatusReport{Status: notebook.StatusStarting}); err != nil {
 		t.Fatal(err)
 	}
 	if finished, err := repo.FinishRun(ctx, projectID, "nb", notebook.StatusFailed, "exit 1"); err != nil || !finished {

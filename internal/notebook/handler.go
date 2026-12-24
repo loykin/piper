@@ -319,9 +319,6 @@ func (h *Handler) writeFilesResponse(c *gin.Context, resp *FSListFilesResponse) 
 	c.Header("X-Piper-Files-Truncated", strconv.FormatBool(resp.Truncated))
 
 	switch resp.State {
-	case FSAccessTransitioning:
-		c.Header("Retry-After", "2")
-		c.JSON(http.StatusServiceUnavailable, httpx.ErrorResponse{Error: resp.Message, Code: "volume_transitioning", Retryable: true})
 	case FSAccessUnavailable:
 		c.JSON(http.StatusConflict, httpx.ErrorResponse{Error: resp.Message, Code: "volume_unavailable"})
 	default:

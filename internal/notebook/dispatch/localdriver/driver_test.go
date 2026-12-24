@@ -42,9 +42,7 @@ func (r *fakeRuntime) Start(_ context.Context, req notebookdriver.StartRequest) 
 	return &notebookdriver.StartedHandle{Endpoint: "http://127.0.0.1:0", PID: 4242}, nil
 }
 
-func (r *fakeRuntime) Stop(context.Context, string) error    { return nil }
-func (r *fakeRuntime) KillAll(context.Context) error         { return nil }
-func (r *fakeRuntime) Status(context.Context, string) string { return notebook.StatusStopped }
+func (r *fakeRuntime) Stop(context.Context, string) error { return nil }
 
 func (r *fakeRuntime) ValidateSpec(notebook.Notebook) error { return r.validateErr }
 
@@ -76,7 +74,6 @@ func newTestDriver(t *testing.T, rt notebookdriver.Driver) (*Driver, chan status
 	reports := make(chan statusReport, 16)
 	d := &Driver{
 		cfg: Config{
-			RuntimeID:     "test-worker",
 			NotebooksRoot: t.TempDir(),
 			PortRange:     "18888-18899",
 			ReportStatus: func(projectID, name string, r notebook.StatusReport) error {
@@ -87,7 +84,6 @@ func newTestDriver(t *testing.T, rt notebookdriver.Driver) (*Driver, chan status
 		driver:        rt,
 		notebooks:     make(map[string]*activeNotebook),
 		reservedPorts: make(map[int]struct{}),
-		terminal:      make(map[string]string),
 	}
 	return d, reports
 }
@@ -117,12 +113,6 @@ func TestProvisionVolumeCreatesWorkDir(t *testing.T) {
 	}
 	if _, err := os.Stat(vol.WorkDir); err != nil {
 		t.Fatalf("work dir not created: %v", err)
-	}
-	// RuntimeID is deliberately left empty so notebook/template handler code
-	// takes the local-filesystem path instead of RPCing a worker ID with no
-	// real connection registered for it (see ProvisionVolume's doc comment).
-	if vol.RuntimeID != "" {
-		t.Fatalf("RuntimeID = %q, want empty", vol.RuntimeID)
 	}
 }
 
@@ -166,7 +156,7 @@ func TestStartReturnsFastThenReportsRunningAsync(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	if srv.RuntimeID != "test-worker" || srv.Token == "" || srv.Endpoint == "" {
+	if srv.Token == "" || srv.Endpoint == "" {
 		t.Fatalf("unexpected placeholder server: %+v", srv)
 	}
 
@@ -386,9 +376,7 @@ func (nonRecoverableRuntime) ValidateSpec(notebook.Notebook) error { return nil 
 func (nonRecoverableRuntime) Start(context.Context, notebookdriver.StartRequest) (*notebookdriver.StartedHandle, error) {
 	return &notebookdriver.StartedHandle{}, nil
 }
-func (nonRecoverableRuntime) Stop(context.Context, string) error    { return nil }
-func (nonRecoverableRuntime) KillAll(context.Context) error         { return nil }
-func (nonRecoverableRuntime) Status(context.Context, string) string { return notebook.StatusStopped }
+func (nonRecoverableRuntime) Stop(context.Context, string) error { return nil }
 
 func TestRecoveredNotebookLateExitKeepsReplacementPort(t *testing.T) {
 	rt := &fakeRuntime{}

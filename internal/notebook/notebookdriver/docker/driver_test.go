@@ -27,7 +27,7 @@ var _ notebookdriver.Recoverable = (*Driver)(nil)
 
 func TestDockerDriverContract(t *testing.T) {
 	drivertest.RunContract(t, func() notebookdriver.Driver {
-		d, err := NewWithClient(Config{}, "worker-test", &fakeDockerClient{})
+		d, err := NewWithClient(Config{}, &fakeDockerClient{})
 		if err != nil {
 			t.Fatalf("NewWithClient: %v", err)
 		}
@@ -40,7 +40,7 @@ func TestDockerRecoverableContract(t *testing.T) {
 		notebookdriver.Driver
 		notebookdriver.Recoverable
 	} {
-		d, err := NewWithClient(Config{}, "worker-test", &fakeDockerClient{})
+		d, err := NewWithClient(Config{}, &fakeDockerClient{})
 		if err != nil {
 			t.Fatalf("NewWithClient: %v", err)
 		}
@@ -62,7 +62,7 @@ func TestDockerRuntimeContainerCreateOptions(t *testing.T) {
 			ContainerPath: "/mnt/datasets",
 			ReadOnly:      true,
 		}},
-	}, "test-agent", &fakeDockerClient{})
+	}, &fakeDockerClient{})
 	if err != nil {
 		t.Fatalf("new runtime: %v", err)
 	}
@@ -138,7 +138,7 @@ func TestDockerRuntimeContainerCreateOptions(t *testing.T) {
 }
 
 func TestDockerRuntimeRejectsUnallowedVolume(t *testing.T) {
-	rt, err := NewWithClient(Config{}, "test-agent", &fakeDockerClient{})
+	rt, err := NewWithClient(Config{}, &fakeDockerClient{})
 	if err != nil {
 		t.Fatalf("new runtime: %v", err)
 	}
@@ -162,7 +162,7 @@ func TestDockerRuntimeRejectsUnallowedVolume(t *testing.T) {
 }
 
 func TestDockerRuntimePrepWrapsLaunchCommand(t *testing.T) {
-	rt, err := NewWithClient(Config{}, "test-agent", &fakeDockerClient{})
+	rt, err := NewWithClient(Config{}, &fakeDockerClient{})
 	if err != nil {
 		t.Fatalf("new runtime: %v", err)
 	}
@@ -279,16 +279,15 @@ func TestDockerRecoverRegistersBeforeWatching(t *testing.T) {
 			ID:    "running-id",
 			State: container.StateRunning,
 			Labels: map[string]string{
-				dockerManagedLabel:   "true",
-				dockerNotebookLabel:  "demo",
-				dockerProjectLabel:   "project-a",
-				dockerRuntimeLabel:   "project-a__demo",
-				dockerRuntimeIDLabel: "worker-1",
+				dockerManagedLabel:  "true",
+				dockerNotebookLabel: "demo",
+				dockerProjectLabel:  "project-a",
+				dockerRuntimeLabel:  "project-a__demo",
 			},
 			Ports: []container.PortSummary{{PrivatePort: 8888, PublicPort: 18888, Type: "tcp"}},
 		}},
 	}
-	rt, err := NewWithClient(Config{}, "worker-1", cli)
+	rt, err := NewWithClient(Config{}, cli)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,22 +309,22 @@ func TestDockerRecoverRegistersBeforeWatching(t *testing.T) {
 	}
 }
 
-func TestDockerRecoverOnlyUsesCurrentWorkerContainers(t *testing.T) {
+func TestDockerRecoverOnlyUsesNotebookContainers(t *testing.T) {
 	cli := &recoveryDockerClient{
 		items: []container.Summary{
-			{ID: "other", State: container.StateRunning, Labels: map[string]string{
-				dockerManagedLabel: "true", dockerNotebookLabel: "other", dockerRuntimeLabel: "project-b__other", dockerRuntimeIDLabel: "worker-2",
+			{ID: "service", State: container.StateRunning, Labels: map[string]string{
+				dockerManagedLabel: "true", "piper.serving": "other", dockerRuntimeLabel: "project-b__other",
 			}},
 		},
 	}
-	rt, err := NewWithClient(Config{}, "worker-1", cli)
+	rt, err := NewWithClient(Config{}, cli)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	var exits []string
 	if err := rt.Recover(context.Background(), func(notebookdriver.RecoveredHandle) func(string) {
-		t.Fatal("another worker's container should not be recovered")
+		t.Fatal("a service's container should not be recovered")
 		return func(string) {}
 	}, func(rec notebookdriver.RecoveredHandle, status string) {
 		exits = append(exits, rec.Name+":"+status)
@@ -345,7 +344,7 @@ func TestDockerRecoverOnlyUsesCurrentWorkerContainers(t *testing.T) {
 func TestDockerStartPullsMissingImage(t *testing.T) {
 	const image = "quay.io/jupyter/minimal-notebook:latest"
 	cli := &fakeDockerClient{Images: dockertest.Images{Missing: map[string]bool{image: true}}}
-	d, err := NewWithClient(Config{}, "worker-test", cli)
+	d, err := NewWithClient(Config{}, cli)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,12 +357,6 @@ func TestDockerStartPullsMissingImage(t *testing.T) {
 	}
 	if got := cli.PulledImages(); len(got) != 1 || got[0] != image {
 		t.Fatalf("pulled = %v, want [%s]", got, image)
-	}
-}
-
-func TestDockerRuntimeRequiresRuntimeID(t *testing.T) {
-	if _, err := NewWithClient(Config{}, "", &fakeDockerClient{}); err == nil {
-		t.Fatal("expected empty worker ID to be rejected")
 	}
 }
 
@@ -463,7 +456,7 @@ func (f *goneContainerClient) ContainerStop(_ context.Context, id string, _ dock
 }
 
 func TestDockerRuntimeStopTreatsRemovedContainerAsStopped(t *testing.T) {
-	rt, err := NewWithClient(Config{Network: "bridge"}, "worker-1", &goneContainerClient{})
+	rt, err := NewWithClient(Config{Network: "bridge"}, &goneContainerClient{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -475,7 +468,7 @@ func TestDockerRuntimeStopTreatsRemovedContainerAsStopped(t *testing.T) {
 // The docker backend needs driver.docker.image, also with an empty
 // placement; another runtime's placement is rejected.
 func TestValidateSpecRequiresDockerImage(t *testing.T) {
-	d, err := NewWithClient(Config{}, "worker-test", &fakeDockerClient{})
+	d, err := NewWithClient(Config{}, &fakeDockerClient{})
 	if err != nil {
 		t.Fatal(err)
 	}

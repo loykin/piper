@@ -86,12 +86,12 @@ func (r *cleanupTestNotebookRepo) GetByVolumeID(_ context.Context, projectID, vo
 	}
 	return nil, nil
 }
-func (r *cleanupTestNotebookRepo) ApplyStatusReport(context.Context, string, string, string, notebook.StatusReport) (string, string, error) {
+func (r *cleanupTestNotebookRepo) ApplyStatusReport(context.Context, string, string, notebook.StatusReport) (string, string, error) {
 	return "", "", nil
 }
 func (r *cleanupTestNotebookRepo) SetRuntime(_ context.Context, rt *notebook.NotebookServer) error {
 	if nb, ok := r.servers[r.key(rt.ProjectID, rt.Name)]; ok {
-		nb.RuntimeID, nb.WorkDir, nb.Endpoint, nb.Token = rt.RuntimeID, rt.WorkDir, rt.Endpoint, rt.Token
+		nb.WorkDir, nb.Endpoint, nb.Token = rt.WorkDir, rt.Endpoint, rt.Token
 	}
 	return nil
 }
@@ -164,12 +164,6 @@ func (r *cleanupTestVolumeRepo) Count(_ context.Context, projectID string) (int,
 func (r *cleanupTestVolumeRepo) SetWorkDir(_ context.Context, _, id, workDir string) error {
 	if v, ok := r.volumes[id]; ok {
 		v.WorkDir = workDir
-	}
-	return nil
-}
-func (r *cleanupTestVolumeRepo) SetRuntimeID(_ context.Context, _, id, runtimeID string) error {
-	if v, ok := r.volumes[id]; ok {
-		v.RuntimeID = runtimeID
 	}
 	return nil
 }
@@ -310,12 +304,12 @@ func TestProjectDeleteAbortsWhenNotebookCleanupFails(t *testing.T) {
 	})
 	volRepo := newCleanupTestVolumeRepo()
 	stopErr := errors.New("driver unavailable")
-	nbMgr := notebook.New(nbRepo, volRepo, &cleanupTestNotebookDriver{stopErr: stopErr})
+	nbMgr := notebook.NewWithStatusSink(nbRepo, volRepo, &cleanupTestNotebookDriver{stopErr: stopErr}, nil)
 
 	svcRepo := newCleanupTestServiceRepo(&serving.Service{
 		ProjectID: projectID, Name: "live-svc", Status: serving.StatusRunning,
 	})
-	svcMgr := serving.New(svcRepo, &cleanupTestServiceDriver{})
+	svcMgr := serving.NewWithStatusSink(svcRepo, &cleanupTestServiceDriver{}, nil)
 
 	cleanupDeps := newTestPiper(t, Config{OutputDir: t.TempDir()}).projectCleanupDeps()
 	cleanupDeps.Notebooks, cleanupDeps.NotebookRepo, cleanupDeps.Volumes = nbMgr, nbRepo, volRepo

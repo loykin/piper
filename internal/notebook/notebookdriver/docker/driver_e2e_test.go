@@ -43,7 +43,7 @@ func TestDockerRuntimeE2E_StartStopNotebook(t *testing.T) {
 		t.Skipf("Docker image %q is not available locally; pull it before running this e2e: %v", image, err)
 	}
 
-	rt, err := NewWithClient(Config{Network: "bridge"}, "docker-e2e-agent", cli)
+	rt, err := NewWithClient(Config{Network: "bridge"}, cli)
 	if err != nil {
 		t.Fatalf("docker runtime: %v", err)
 	}
@@ -123,7 +123,6 @@ func TestDockerRuntimeE2E_WorkerCrashRecoverRestart(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 
-	workerID := "docker-crash-e2e-" + strconv.FormatInt(time.Now().UnixNano(), 10)
 	name := "docker-crash-recover"
 	port := freeDockerE2EPort(t)
 	workDir := t.TempDir()
@@ -136,7 +135,6 @@ func TestDockerRuntimeE2E_WorkerCrashRecoverRestart(t *testing.T) {
 	cmd := exec.CommandContext(ctx, executable, "-test.run=^TestDockerRuntimeE2E_CrashHelper$")
 	cmd.Env = append(os.Environ(),
 		"PIPER_DOCKER_E2E_CRASH_HELPER=1",
-		"PIPER_DOCKER_E2E_WORKER_ID="+workerID,
 		"PIPER_DOCKER_E2E_NOTEBOOK_NAME="+name,
 		"PIPER_DOCKER_E2E_PORT="+strconv.Itoa(port),
 		"PIPER_DOCKER_E2E_WORK_DIR="+workDir,
@@ -163,14 +161,14 @@ func TestDockerRuntimeE2E_WorkerCrashRecoverRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recovered, err := NewWithClient(Config{Network: "bridge"}, workerID, cli)
+	recovered, err := NewWithClient(Config{Network: "bridge"}, cli)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cleanupCancel()
-		_ = recovered.KillAll(cleanupCtx)
+		_ = recovered.Stop(cleanupCtx, name)
 	})
 
 	recoveredCh := make(chan notebookdriver.RecoveredHandle, 1)
@@ -245,7 +243,6 @@ func TestDockerRuntimeE2E_CrashHelper(t *testing.T) {
 		t.Skip("crash helper is only run as a subprocess")
 	}
 	image := os.Getenv("PIPER_NOTEBOOK_DOCKER_E2E_IMAGE")
-	workerID := os.Getenv("PIPER_DOCKER_E2E_WORKER_ID")
 	name := os.Getenv("PIPER_DOCKER_E2E_NOTEBOOK_NAME")
 	workDir := os.Getenv("PIPER_DOCKER_E2E_WORK_DIR")
 	stateFile := os.Getenv("PIPER_DOCKER_E2E_STATE_FILE")
@@ -258,7 +255,7 @@ func TestDockerRuntimeE2E_CrashHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt, err := NewWithClient(Config{Network: "bridge"}, workerID, cli)
+	rt, err := NewWithClient(Config{Network: "bridge"}, cli)
 	if err != nil {
 		t.Fatal(err)
 	}

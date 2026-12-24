@@ -2,16 +2,15 @@
 // a Kubernetes cluster — no remote runtime/tunnel involved, mirroring
 // the Pipeline direct-runtime treatment (docs/architecture/execution-model.md) and the docker/baremetal
 // internal/notebook/dispatch/localdriver package's shape. It is a separate
-// package (not a third case in that package's driver) because the K8s
-// worker never implemented the shared low-level notebookdriver.Driver
+// package (not a third case in that package's driver) because K8s
+// does not implement the shared low-level notebookdriver.Driver
 // interface docker/process share — it talks to kubernetes.Interface
 // directly, same split as internal/notebook/notebookdriver/{docker,process} vs.
 // this package.
 //
 // Workspace file access (reading a running notebook's files for pipeline
 // template snapshotting) is handled by the separate WorkspaceReader in
-// workspace.go, using pod exec rather than the deleted remote worker's
-// tunnel-based volume_browser.go.
+// workspace.go, using pod exec.
 //
 // Endpoint resolution assumes Piper itself runs with network reachability
 // to the target namespaces' cluster-internal service DNS (e.g. deployed as
@@ -52,9 +51,6 @@ const piperDataVolume = "piper-data"
 
 // Config configures a direct, in-process K8s notebook driver.
 type Config struct {
-	// RuntimeID is a fixed local identity used to populate
-	// NotebookServer.RuntimeID and as the ReportStatus runtime identity.
-	RuntimeID string
 	// ClusterName is an informational label only (piper.io/cluster) — not
 	// used in any selector, so it's safe to leave empty.
 	ClusterName string
@@ -77,8 +73,7 @@ type Config struct {
 // detect StatefulSet readiness transitions and stream pod logs — there is
 // no Recover: unlike docker/process's in-memory generation-counter state,
 // StatefulSets/PVCs are external K8s objects Observe rediscovers on its own
-// on every tick, so a restart needs no special reattachment step (the
-// remote K8s worker doesn't implement Recoverable either).
+// on every tick, so a restart needs no special reattachment step.
 type Driver struct {
 	cfg Config
 
@@ -94,9 +89,6 @@ type Driver struct {
 
 // New constructs a Driver. cfg.Client, cfg.Namespaces, and cfg.ReportStatus are required.
 func New(cfg Config) (*Driver, error) {
-	if cfg.RuntimeID == "" {
-		return nil, fmt.Errorf("k8sdriver: RuntimeID is required")
-	}
 	if cfg.Client == nil {
 		return nil, fmt.Errorf("k8sdriver: Client is required")
 	}
@@ -382,10 +374,9 @@ func (d *Driver) Start(ctx context.Context, spec notebook.Notebook, vol *noteboo
 	// have cluster-internal network reachability to ns (see package doc).
 	endpoint := fmt.Sprintf("http://%s.%s.svc.cluster.local:8888", resourceName, ns)
 	return &notebook.NotebookServer{
-		RuntimeID: d.cfg.RuntimeID,
-		Token:     token,
-		WorkDir:   workDir,
-		Endpoint:  endpoint,
+		Token:    token,
+		WorkDir:  workDir,
+		Endpoint: endpoint,
 	}, nil
 }
 
@@ -458,7 +449,7 @@ func statefulSetOwner(sts *appsv1.StatefulSet) metav1.OwnerReference {
 // status transitions and reports changes via cfg.ReportStatus. Call once at
 // startup as a long-running background goroutine (see piper.go's
 // runtimeObserver wiring for the established pattern) — independent of any
-// connection lifecycle, matching the remote K8s worker's own Observe.
+// connection lifecycle.
 func (d *Driver) Observe(ctx context.Context) {
 	ticker := time.NewTicker(d.cfg.ObserveInterval)
 	defer ticker.Stop()

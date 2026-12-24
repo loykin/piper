@@ -31,7 +31,6 @@ var _ pdriver.Driver = (*Driver)(nil)
 func TestDriverStartWaitUsesDriverResolvedExecution(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	drv, err := New(Config{
-		RuntimeID:  "worker-1",
 		Namespaces: []string{"jobs"},
 		AgentImage: "piper:test",
 		K8sClient:  client,
@@ -171,7 +170,7 @@ func TestDriverRecoverWaitsForTheAPI(t *testing.T) {
 			client.PrependReactor("list", "jobs", func(k8stesting.Action) (bool, runtime.Object, error) {
 				return down, nil, errors.New("api unreachable")
 			})
-			drv, err := New(Config{RuntimeID: "worker-1", Namespaces: []string{"jobs"}, K8sClient: client})
+			drv, err := New(Config{Namespaces: []string{"jobs"}, K8sClient: client})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -209,7 +208,6 @@ func TestDriverRejectsUnsafeTTL(t *testing.T) {
 func TestK8sDriverCancelDuringStartDeletesJustCreatedJob(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	drv, err := New(Config{
-		RuntimeID:  "worker-1",
 		Namespaces: []string{"jobs"},
 		AgentImage: "piper:test",
 		K8sClient:  client,
@@ -258,7 +256,6 @@ func TestK8sDriverCancelDuringStartDeletesJustCreatedJob(t *testing.T) {
 func TestK8sDriverCancelWhileRunningForgetsHandleBeforeStopCanActOnIt(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	drv, err := New(Config{
-		RuntimeID:  "worker-1",
 		Namespaces: []string{"jobs"},
 		AgentImage: "piper:test",
 		K8sClient:  client,

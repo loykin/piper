@@ -21,11 +21,6 @@ type Manager struct {
 	events event.Publisher
 }
 
-// New creates a Manager backed by the given repositories and driver.
-func New(repo Repository, vols VolumeRepository, driver Driver) *Manager {
-	return NewWithStatusSink(repo, vols, driver, NewStatusSink(repo, vols))
-}
-
 func NewWithStatusSink(repo Repository, vols VolumeRepository, driver Driver, status *StatusSink) *Manager {
 	if status == nil {
 		status = NewStatusSink(repo, vols)
@@ -41,7 +36,7 @@ func (m *Manager) SetEventPublisher(p event.Publisher) {
 
 // Create provisions new storage and launches a new notebook server asynchronously.
 // Returns immediately with status=provisioning; background goroutine handles
-// volume allocation and server start. Worker status push sets final status.
+// volume allocation and server start. The runtime's status report sets the final status.
 func (m *Manager) Create(ctx context.Context, projectID string, spec Notebook, yamlStr string) (*NotebookServer, error) {
 	if projectID == "" {
 		return nil, fmt.Errorf("notebook: project ID is required")
@@ -107,7 +102,7 @@ func (m *Manager) Create(ctx context.Context, projectID string, spec Notebook, y
 }
 
 // provisionAndStart handles the async two-phase startup: volume provisioning then server start.
-// Status transitions: provisioning → starting → (running or failed via worker status push).
+// Status transitions: provisioning → starting → (running or failed via the runtime's status report).
 func (m *Manager) provisionAndStart(ctx context.Context, projectID string, vol *NotebookVolume, spec Notebook, yamlStr string) {
 	spec.Metadata.ProjectID = projectID
 	name := spec.Metadata.Name
@@ -125,7 +120,7 @@ func (m *Manager) provisionAndStart(ctx context.Context, projectID string, vol *
 	_ = m.repo.SetStatus(ctx, projectID, name, StatusStarting, "")
 
 	// Phase 2: start the server process/pod (driver.Start returns quickly; actual
-	// startup is async on the worker, which will call back with status=running).
+	// startup is async; the driver reports status=running later).
 	fresh, err := m.driver.Start(ctx, spec, vol, yamlStr)
 	if err != nil {
 		slog.Error("notebook: start failed", "name", name, "err", err)
@@ -137,31 +132,28 @@ func (m *Manager) provisionAndStart(ctx context.Context, projectID string, vol *
 
 	// Record what Start assigned. Status is the runtime's to report (it may
 	// already have), so this write never touches it.
-	_ = m.recordStart(ctx, projectID, name, fresh)
+	m.recordStart(ctx, projectID, name, fresh)
 }
 
 // failStart ends a run that never started, through the status sink like every
 // other end: the driver may have reported the same failure already, and a run
 // ends (history row, notebook.failed event) once.
 func (m *Manager) failStart(ctx context.Context, projectID, name string, cause error) {
-	if err := m.status.Update(ctx, projectID, "", name, StatusReport{Status: StatusFailed, Reason: cause.Error()}); err != nil {
+	if err := m.status.Update(ctx, projectID, name, StatusReport{Status: StatusFailed, Reason: cause.Error()}); err != nil {
 		slog.Error("notebook: record failed start", "name", name, "err", err)
 	}
 }
 
 // recordStart stores the runtime fields Driver.Start returned for the
-// notebook's current run and reports whether the notebook row still exists.
-// It writes no status: a status the driver reported while Start was still
-// running must survive (see StatusSink).
-func (m *Manager) recordStart(ctx context.Context, projectID, name string, fresh *NotebookServer) bool {
+// notebook's current run. It writes no status: a status the driver reported
+// while Start was still running must survive (see StatusSink).
+func (m *Manager) recordStart(ctx context.Context, projectID, name string, fresh *NotebookServer) {
 	rt := *fresh
 	rt.ProjectID = projectID
 	rt.Name = name
 	if err := m.repo.SetRuntime(ctx, &rt); err != nil {
 		slog.Error("notebook: record start failed", "name", name, "err", err)
-		return false
 	}
-	return true
 }
 
 // CreateWithVolume launches a new notebook server backed by an existing released volume.
@@ -232,14 +224,7 @@ func (m *Manager) CreateWithVolume(ctx context.Context, projectID string, spec N
 			_ = m.vols.SetStatus(bgCtx, projectID, vol.ID, VolumeStatusReleased)
 			return
 		}
-		if !m.recordStart(bgCtx, projectID, name, fresh) {
-			return
-		}
-		// The volume was bound before Start; record only the runtime, so a
-		// volume released meanwhile (Delete) stays released.
-		if fresh.RuntimeID != "" {
-			_ = m.vols.SetRuntimeID(bgCtx, projectID, vol.ID, fresh.RuntimeID)
-		}
+		m.recordStart(bgCtx, projectID, name, fresh)
 	}()
 
 	m.emit(projectID, "notebook.creating", map[string]any{"name": name, "volume_id": vol.ID})
@@ -336,14 +321,7 @@ func (m *Manager) Restart(ctx context.Context, projectID, name string) error {
 			m.failStart(bgCtx, projectID, name, err)
 			return
 		}
-		if !m.recordStart(bgCtx, projectID, name, fresh) {
-			return
-		}
-		// The volume was bound before Start; record only the runtime, so a
-		// volume released meanwhile (Delete) stays released.
-		if fresh.RuntimeID != "" {
-			_ = m.vols.SetRuntimeID(bgCtx, projectID, vol.ID, fresh.RuntimeID)
-		}
+		m.recordStart(bgCtx, projectID, name, fresh)
 	}()
 	return nil
 }
@@ -430,8 +408,8 @@ func (m *Manager) PurgeVolume(ctx context.Context, projectID, volumeID string) e
 }
 
 // UpdateStatus applies runtime-observed state through the shared status sink.
-func (m *Manager) UpdateStatus(ctx context.Context, projectID, runtimeID, name string, r StatusReport) error {
-	return m.status.Update(ctx, projectID, runtimeID, name, r)
+func (m *Manager) UpdateStatus(ctx context.Context, projectID, name string, r StatusReport) error {
+	return m.status.Update(ctx, projectID, name, r)
 }
 
 func (m *Manager) emit(projectID, eventType string, fields map[string]any) {

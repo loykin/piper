@@ -48,11 +48,11 @@ func TestFailedStartIsOneEvent(t *testing.T) {
 			fake.provisionWork = func(vol *NotebookVolume) { vol.WorkDir = "/work/nb" }
 			fake.startErr = errors.New("no runtime")
 			drv := &reportThenFailDriver{fakeDriver: fake, report: func() {}}
-			m := New(newFakeRepo(), newFakeVols(), drv)
+			m := NewWithStatusSink(newFakeRepo(), newFakeVols(), drv, nil)
 			m.SetEventPublisher(hub)
 			if driverReports {
 				drv.report = func() {
-					_ = m.UpdateStatus(ctx, "project-a", "", "nb", StatusReport{Status: StatusFailed, Reason: "exited"})
+					_ = m.UpdateStatus(ctx, "project-a", "nb", StatusReport{Status: StatusFailed, Reason: "exited"})
 				}
 			}
 
@@ -65,7 +65,7 @@ func TestFailedStartIsOneEvent(t *testing.T) {
 				t.Fatalf("create: %d notebook.failed events, want 1", n)
 			}
 			// The failed create removed its volume; the work directory stays.
-			if _, _, err := m.repo.ApplyStatusReport(ctx, "project-a", "nb", "", StatusReport{WorkDir: "/work/nb"}); err != nil {
+			if _, _, err := m.repo.ApplyStatusReport(ctx, "project-a", "nb", StatusReport{WorkDir: "/work/nb"}); err != nil {
 				t.Fatal(err)
 			}
 			if err := m.Restart(ctx, "project-a", "nb"); err != nil {

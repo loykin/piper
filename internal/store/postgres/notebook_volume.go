@@ -20,7 +20,7 @@ func NewNotebookVolumeRepo(exec *dbstore.Executor[*sqlx.DB], source string) note
 	return &notebookVolumeRepo{Source: sqlxadapter.NewSource(source, exec)}
 }
 
-const pgVolumeCols = `project_id, id, label, work_dir, status, runtime_id, created_at, updated_at`
+const pgVolumeCols = `project_id, id, label, work_dir, status, created_at, updated_at`
 
 func (r *notebookVolumeRepo) Create(ctx context.Context, v *notebook.NotebookVolume) error {
 	now := time.Now()
@@ -28,10 +28,10 @@ func (r *notebookVolumeRepo) Create(ctx context.Context, v *notebook.NotebookVol
 	v.UpdatedAt = now
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		q := db.Rebind(
-			`INSERT INTO notebook_volumes (project_id, id, label, work_dir, status, runtime_id, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+			`INSERT INTO notebook_volumes (project_id, id, label, work_dir, status, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?)`)
 		_, err := db.ExecContext(ctx, q,
-			v.ProjectID, v.ID, v.Label, v.WorkDir, v.Status, v.RuntimeID, v.CreatedAt, v.UpdatedAt)
+			v.ProjectID, v.ID, v.Label, v.WorkDir, v.Status, v.CreatedAt, v.UpdatedAt)
 		return err
 	})
 }
@@ -86,10 +86,6 @@ func (r *notebookVolumeRepo) SetStatus(ctx context.Context, projectID, id, statu
 
 func (r *notebookVolumeRepo) SetWorkDir(ctx context.Context, projectID, id, workDir string) error {
 	return r.setColumn(ctx, projectID, id, "work_dir", workDir)
-}
-
-func (r *notebookVolumeRepo) SetRuntimeID(ctx context.Context, projectID, id, runtimeID string) error {
-	return r.setColumn(ctx, projectID, id, "runtime_id", runtimeID)
 }
 
 // setColumn writes one column of a volume row; col is a constant chosen by

@@ -47,8 +47,6 @@ func (r *fakeRuntime) Stop(context.Context, string) error {
 	defer r.mu.Unlock()
 	return r.stopErr
 }
-func (r *fakeRuntime) KillAll(context.Context) error         { return nil }
-func (r *fakeRuntime) Status(context.Context, string) string { return serving.StatusStopped }
 
 func (r *fakeRuntime) ValidateSpec(manifest.DriverSpec) error { return r.validateErr }
 
@@ -85,7 +83,6 @@ func newTestDriver(t *testing.T, rt servingdriver.Driver, healthTimeout time.Dur
 	reports := make(chan statusReport, 16)
 	d := &Driver{
 		cfg: Config{
-			RuntimeID:          "test-worker",
 			HealthCheckTimeout: healthTimeout,
 			ReportStatus: func(projectID, name, status, _, endpoint string) error {
 				reports <- statusReport{projectID, name, status, endpoint}
@@ -188,7 +185,7 @@ func TestDeployReturnsFastWithStartingThenReportsRunning(t *testing.T) {
 	if svc.Status != serving.StatusStarting {
 		t.Fatalf("Status = %q, want starting", svc.Status)
 	}
-	if svc.RuntimeID != "test-worker" || svc.Endpoint == "" || svc.YAML != "yaml-body" {
+	if svc.Endpoint == "" || svc.YAML != "yaml-body" {
 		t.Fatalf("unexpected placeholder service: %+v", svc)
 	}
 
@@ -377,9 +374,7 @@ func (nonRecoverableRuntime) ModelDir(hostDir string) string         { return ho
 func (nonRecoverableRuntime) Deploy(context.Context, servingdriver.DeployRequest) (string, error) {
 	return "", nil
 }
-func (nonRecoverableRuntime) Stop(context.Context, string) error    { return nil }
-func (nonRecoverableRuntime) KillAll(context.Context) error         { return nil }
-func (nonRecoverableRuntime) Status(context.Context, string) string { return serving.StatusStopped }
+func (nonRecoverableRuntime) Stop(context.Context, string) error { return nil }
 
 func artifactResolved() serving.ResolvedModel {
 	return serving.ResolvedModel{ModelPlan: serving.ModelPlan{HostDir: "/models/proj"}}

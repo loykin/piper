@@ -127,24 +127,10 @@ export function useNotebookVolumesPaged(limit: number, offset: number) {
 
 export function useVolumeFiles(volumeId: string, ext?: string) {
   const projectId = useProjectId()
-  const qc = useQueryClient()
-  const queryKey = notebookKeys.volumeFiles(projectId, volumeId)
   return useQuery({
-    queryKey,
-    queryFn: async () => {
-      const result = await api.listVolumeFiles(projectId, volumeId, ext)
-      // A transitioning volume (notebook starting/stopping) answers with no
-      // files; keep showing the last known list instead of flashing empty.
-      if (result.state === 'transitioning') {
-        const previous = qc.getQueryData<typeof result>(queryKey)
-        return { ...result, files: previous?.files ?? [] }
-      }
-      return result
-    },
+    queryKey: notebookKeys.volumeFiles(projectId, volumeId),
+    queryFn: () => api.listVolumeFiles(projectId, volumeId, ext),
     enabled: !!projectId && !!volumeId,
-    refetchInterval: (query) =>
-      query.state.data?.state === 'transitioning' ? 2000 : false,
-    ...backgroundPollingNotifications,
   })
 }
 

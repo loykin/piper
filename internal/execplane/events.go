@@ -10,17 +10,6 @@ import (
 	"github.com/loykin/piper/internal/project"
 )
 
-func (p *App) emitEvent(projectID, eventType string, fields map[string]any) {
-	if p.events == nil {
-		return
-	}
-	if projectID == "" {
-		p.events.Publish(event.NewInfra(eventType, fields))
-	} else {
-		p.events.Publish(event.New(projectID, eventType, fields))
-	}
-}
-
 // projectEvents streams this Member's events of one project as SSE
 // (GET /projects/{p}/events on the Member router; the Home relays
 // GET /api/projects/{p}/events to the owner). Infra events (no project)

@@ -24,17 +24,15 @@ import (
 )
 
 const (
-	dockerManagedLabel   = "piper.managed"
-	dockerServingLabel   = "piper.serving"
-	dockerProjectLabel   = "piper.project-id"
-	dockerRuntimeLabel   = "piper.runtime-name"
-	dockerRuntimeIDLabel = "piper.runtime-id"
+	dockerManagedLabel = "piper.managed"
+	dockerServingLabel = "piper.serving"
+	dockerProjectLabel = "piper.project-id"
+	dockerRuntimeLabel = "piper.runtime-name"
 )
 
 // Config holds the Docker serving runtime configuration.
 type Config struct {
-	RuntimeID string
-	Network   string // docker network name (default: "bridge")
+	Network string // docker network name (default: "bridge")
 }
 
 type containerState struct {
@@ -44,7 +42,6 @@ type containerState struct {
 
 // Driver manages serving containers via the Docker API.
 type Driver struct {
-	runtimeID  string
 	cfg        Config
 	client     dockerinfra.API
 	mu         sync.Mutex
@@ -53,9 +50,6 @@ type Driver struct {
 
 // New creates a Driver connected to the local Docker daemon.
 func New(cfg Config) (*Driver, error) {
-	if cfg.RuntimeID == "" {
-		return nil, fmt.Errorf("docker serving runtime requires a stable runtime ID")
-	}
 	if cfg.Network == "" {
 		cfg.Network = "bridge"
 	}
@@ -67,13 +61,10 @@ func New(cfg Config) (*Driver, error) {
 }
 
 func NewWithClient(cfg Config, cli dockerinfra.API) (*Driver, error) {
-	if cfg.RuntimeID == "" {
-		return nil, fmt.Errorf("docker serving runtime requires a stable runtime ID")
-	}
 	if cfg.Network == "" {
 		cfg.Network = "bridge"
 	}
-	return &Driver{runtimeID: cfg.RuntimeID, cfg: cfg, client: cli, containers: make(map[string]*containerState)}, nil
+	return &Driver{cfg: cfg, client: cli, containers: make(map[string]*containerState)}, nil
 }
 
 // ValidateSpec accepts a service placed on docker with a driver.docker.image.
@@ -130,11 +121,10 @@ func (d *Driver) Deploy(ctx context.Context, req servingdriver.DeployRequest) (e
 	portSpec := fmt.Sprintf("%d/tcp", req.Port)
 	exposedPort := network_.MustParsePort(portSpec)
 	labels := map[string]string{
-		dockerManagedLabel:   "true",
-		dockerServingLabel:   req.Name,
-		dockerProjectLabel:   req.ProjectID,
-		dockerRuntimeLabel:   req.RuntimeName,
-		dockerRuntimeIDLabel: d.runtimeID,
+		dockerManagedLabel: "true",
+		dockerServingLabel: req.Name,
+		dockerProjectLabel: req.ProjectID,
+		dockerRuntimeLabel: req.RuntimeName,
 	}
 	resources, err := dockerinfra.ResourcesFromDriverDocker(req.Docker)
 	if err != nil {
@@ -296,26 +286,6 @@ func (d *Driver) Stop(ctx context.Context, runtimeName string) error {
 	return nil
 }
 
-// Status returns the current status of a serving container.
-func (d *Driver) Status(ctx context.Context, runtimeName string) string {
-	d.mu.Lock()
-	_, tracked := d.containers[runtimeName]
-	d.mu.Unlock()
-	if tracked {
-		return serving.StatusRunning
-	}
-	items, err := d.listManagedContainers(ctx, runtimeName)
-	if err != nil || len(items) == 0 {
-		return serving.StatusStopped
-	}
-	for _, item := range items {
-		if item.State == container.StateRunning || item.State == container.StateRestarting {
-			return serving.StatusRunning
-		}
-	}
-	return serving.StatusStopped
-}
-
 // Recover scans for serving containers from a previous runtime instance and
 // re-attaches exit watchers. Running containers call onRecovered; dead ones call onTerminal.
 func (d *Driver) Recover(
@@ -331,9 +301,6 @@ func (d *Driver) Recover(
 		name := item.Labels[dockerServingLabel]
 		rn := item.Labels[dockerRuntimeLabel]
 		if name == "" || rn == "" {
-			continue
-		}
-		if item.Labels[dockerRuntimeIDLabel] != d.runtimeID {
 			continue
 		}
 		rec := servingdriver.RecoveredHandle{
@@ -394,40 +361,8 @@ func (d *Driver) Recover(
 	return nil
 }
 
-// KillAll stops all tracked serving containers.
-func (d *Driver) KillAll(ctx context.Context) error {
-	ids, listErr := d.findManagedContainers(ctx, "")
-	d.mu.Lock()
-	for _, state := range d.containers {
-		ids = append(ids, state.id)
-	}
-	d.containers = make(map[string]*containerState)
-	d.mu.Unlock()
-
-	seen := make(map[string]bool)
-	timeout := 3
-	var firstErr error
-	for _, id := range ids {
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
-		if _, err := d.client.ContainerStop(ctx, id, dockerclient.ContainerStopOptions{Timeout: &timeout}); err != nil && firstErr == nil {
-			firstErr = err
-		}
-		if _, err := d.client.ContainerRemove(ctx, id, dockerclient.ContainerRemoveOptions{Force: true}); err != nil && firstErr == nil {
-			firstErr = err
-		}
-	}
-	if listErr != nil {
-		return listErr
-	}
-	return firstErr
-}
-
 func (d *Driver) listManagedContainers(ctx context.Context, runtimeName string) ([]container.Summary, error) {
-	filters := dockerclient.Filters{}.Add("label", dockerManagedLabel+"=true")
-	filters = filters.Add("label", dockerRuntimeIDLabel+"="+d.runtimeID)
+	filters := dockerclient.Filters{}.Add("label", dockerManagedLabel+"=true", dockerServingLabel)
 	if runtimeName != "" {
 		filters = filters.Add("label", dockerRuntimeLabel+"="+runtimeName)
 	}

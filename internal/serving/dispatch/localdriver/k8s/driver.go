@@ -61,7 +61,6 @@ const (
 
 // Config configures a direct, in-process K8s serving driver.
 type Config struct {
-	RuntimeID   string
 	ClusterName string
 	Namespaces  []string
 	Client      kubernetes.Interface
@@ -100,9 +99,6 @@ type Driver struct {
 
 // New constructs a Driver. cfg.Client, cfg.Namespaces, and cfg.ReportStatus are required.
 func New(cfg Config) (*Driver, error) {
-	if cfg.RuntimeID == "" {
-		return nil, fmt.Errorf("k8sdriver: RuntimeID is required")
-	}
 	if cfg.Client == nil {
 		return nil, fmt.Errorf("k8sdriver: Client is required")
 	}
@@ -295,7 +291,6 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 		Artifact:  spec.Spec.Model.Label(),
 		Status:    serving.StatusStarting,
 		Endpoint:  fmt.Sprintf("http://%s.%s.svc.cluster.local:%d", resourceName, ns, rt.Port),
-		RuntimeID: d.cfg.RuntimeID,
 		YAML:      yamlStr,
 		Namespace: ns,
 	}, nil

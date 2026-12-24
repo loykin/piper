@@ -44,14 +44,14 @@ func (r *fakeNotebookRepo) Get(_ context.Context, projectID, name string) (*note
 func (r *fakeNotebookRepo) GetByVolumeID(context.Context, string, string) (*notebook.NotebookServer, error) {
 	return nil, nil
 }
-func (r *fakeNotebookRepo) ApplyStatusReport(context.Context, string, string, string, notebook.StatusReport) (string, string, error) {
+func (r *fakeNotebookRepo) ApplyStatusReport(context.Context, string, string, notebook.StatusReport) (string, string, error) {
 	return "", "", nil
 }
 func (r *fakeNotebookRepo) SetRuntime(_ context.Context, rt *notebook.NotebookServer) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if nb, ok := r.servers[key(rt.ProjectID, rt.Name)]; ok {
-		nb.RuntimeID, nb.WorkDir, nb.Endpoint, nb.Token = rt.RuntimeID, rt.WorkDir, rt.Endpoint, rt.Token
+		nb.WorkDir, nb.Endpoint, nb.Token = rt.WorkDir, rt.Endpoint, rt.Token
 	}
 	return nil
 }

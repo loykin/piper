@@ -21,7 +21,7 @@ func NewNotebookRepo(exec *dbstore.Executor[*sqlx.DB], source string) notebook.R
 	return &notebookRepo{Source: sqlxadapter.NewSource(source, exec)}
 }
 
-const notebookCols = `project_id, name, status, env, endpoint, pid, work_dir, token, runtime_id, volume_id, reason, yaml, created_by, created_at, started_at, updated_at`
+const notebookCols = `project_id, name, status, env, endpoint, pid, work_dir, token, volume_id, reason, yaml, created_by, created_at, started_at, updated_at`
 
 func (r *notebookRepo) Create(ctx context.Context, nb *notebook.NotebookServer) error {
 	now := time.Now()
@@ -30,9 +30,9 @@ func (r *notebookRepo) Create(ctx context.Context, nb *notebook.NotebookServer) 
 	nb.UpdatedAt = now
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		_, err := db.ExecContext(ctx,
-			`INSERT INTO notebook_servers (project_id, name, status, env, endpoint, pid, work_dir, token, runtime_id, volume_id, reason, yaml, created_by, created_at, started_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			nb.ProjectID, nb.Name, nb.Status, nb.Env, nb.Endpoint, nb.PID, nb.WorkDir, nb.Token, nb.RuntimeID, nb.VolumeID, nb.Reason, nb.YAML,
+			`INSERT INTO notebook_servers (project_id, name, status, env, endpoint, pid, work_dir, token, volume_id, reason, yaml, created_by, created_at, started_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			nb.ProjectID, nb.Name, nb.Status, nb.Env, nb.Endpoint, nb.PID, nb.WorkDir, nb.Token, nb.VolumeID, nb.Reason, nb.YAML,
 			nb.CreatedBy, nb.CreatedAt, nb.StartedAt, nb.UpdatedAt)
 		return err
 	})
@@ -59,11 +59,11 @@ func (r *notebookRepo) SetRuntime(ctx context.Context, nb *notebook.NotebookServ
 			`UPDATE notebook_servers
 			 SET endpoint=CASE WHEN status IN (?, ?) THEN '' ELSE ? END,
 			     token=CASE WHEN status IN (?, ?) THEN '' ELSE ? END,
-			     work_dir=?, runtime_id=?, updated_at=?
+			     work_dir=?, updated_at=?
 			 WHERE project_id=? AND name=?`,
 			notebook.StatusStopped, notebook.StatusFailed, nb.Endpoint,
 			notebook.StatusStopped, notebook.StatusFailed, nb.Token,
-			nb.WorkDir, nb.RuntimeID, time.Now(), nb.ProjectID, nb.Name)
+			nb.WorkDir, time.Now(), nb.ProjectID, nb.Name)
 		if err != nil {
 			return err
 		}
@@ -78,17 +78,15 @@ func (r *notebookRepo) SetRuntime(ctx context.Context, nb *notebook.NotebookServ
 }
 
 // ApplyStatusReport locks the row (the transaction) to read the status it
-// replaces, then writes only the columns the report carries, guarded by
-// runtime ownership in the UPDATE itself.
-func (r *notebookRepo) ApplyStatusReport(ctx context.Context, projectID, name, runtimeID string, rep notebook.StatusReport) (string, string, error) {
+// replaces, then writes only the columns the report carries.
+func (r *notebookRepo) ApplyStatusReport(ctx context.Context, projectID, name string, rep notebook.StatusReport) (string, string, error) {
 	var prev struct {
-		Status    string `db:"status"`
-		VolumeID  string `db:"volume_id"`
-		RuntimeID string `db:"runtime_id"`
+		Status   string `db:"status"`
+		VolumeID string `db:"volume_id"`
 	}
 	err := r.RunTx(ctx, func(ctx context.Context, tx *sqlx.Tx) error {
 		if err := tx.GetContext(ctx, &prev,
-			`SELECT status, volume_id, runtime_id FROM notebook_servers WHERE project_id=? AND name=?`, projectID, name); err != nil {
+			`SELECT status, volume_id FROM notebook_servers WHERE project_id=? AND name=?`, projectID, name); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return fmt.Errorf("%w: notebook %q", notebook.ErrNotFound, name)
 			}
@@ -97,22 +95,8 @@ func (r *notebookRepo) ApplyStatusReport(ctx context.Context, projectID, name, r
 		set, args := statusReportColumns(rep)
 		query := `UPDATE notebook_servers SET ` + set + ` WHERE project_id=? AND name=?`
 		args = append(args, projectID, name)
-		if runtimeID != "" {
-			query += ` AND (runtime_id='' OR runtime_id=?)`
-			args = append(args, runtimeID)
-		}
-		res, err := tx.ExecContext(ctx, query, args...)
-		if err != nil {
-			return err
-		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return fmt.Errorf("%w: notebook %q owned by runtime %q, update from %q rejected", notebook.ErrRuntimeMismatch, name, prev.RuntimeID, runtimeID)
-		}
-		return nil
+		_, err := tx.ExecContext(ctx, query, args...)
+		return err
 	})
 	if err != nil {
 		return "", "", err
@@ -265,9 +249,9 @@ func (r *notebookRepo) FinishRun(ctx context.Context, projectID, name, status, r
 			return err
 		} else if n == 0 {
 			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO notebook_history (project_id, name, status, env, work_dir, runtime_id, volume_id, reason, yaml, created_by, deployed_at, stopped_at)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				nb.ProjectID, nb.Name, nb.Status, nb.Env, nb.WorkDir, nb.RuntimeID, nb.VolumeID, nb.Reason, nb.YAML, nb.CreatedBy, nb.StartedAt, now); err != nil {
+				`INSERT INTO notebook_history (project_id, name, status, env, work_dir, volume_id, reason, yaml, created_by, deployed_at, stopped_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				nb.ProjectID, nb.Name, nb.Status, nb.Env, nb.WorkDir, nb.VolumeID, nb.Reason, nb.YAML, nb.CreatedBy, nb.StartedAt, now); err != nil {
 				return fmt.Errorf("append history: %w", err)
 			}
 		}
@@ -282,7 +266,7 @@ func (r *notebookRepo) FinishRun(ctx context.Context, projectID, name, status, r
 
 func (r *notebookRepo) ListHistory(ctx context.Context, projectID string, f history.Filter) ([]*notebook.NotebookHistory, error) {
 	where, args := historyWhere(projectID, f)
-	query := `SELECT id, project_id, name, status, env, work_dir, runtime_id, volume_id, reason, yaml, created_by, deployed_at, stopped_at
+	query := `SELECT id, project_id, name, status, env, work_dir, volume_id, reason, yaml, created_by, deployed_at, stopped_at
 		 FROM notebook_history WHERE ` + where + ` ORDER BY stopped_at DESC`
 	if f.Limit > 0 {
 		query += " LIMIT ? OFFSET ?"

@@ -18,7 +18,7 @@ type Repository interface {
 	SetStatus(ctx context.Context, projectID, name, status, reason string) error
 	SetStatusEndpoint(ctx context.Context, projectID, name, status, reason, endpoint string) error
 	// SetRuntime records what Driver.Deploy assigned (endpoint, namespace,
-	// pid, runtime_id) on the row Manager wrote before deploying. It never
+	// pid) on the row Manager wrote before deploying. It never
 	// touches status, which the runtime may already have reported; endpoint
 	// and pid stay cleared when that report was stopped or failed.
 	SetRuntime(ctx context.Context, svc *Service) error

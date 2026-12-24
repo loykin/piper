@@ -28,7 +28,6 @@ type NotebookServer struct {
 	PID       int    `db:"pid"`
 	WorkDir   string `db:"work_dir"`
 	Token     string `db:"token"`
-	RuntimeID string `db:"runtime_id"`
 	VolumeID  string `db:"volume_id"`
 	// Reason is the driver-reported cause of the current status (set when it
 	// failed); every status write replaces it, so it never outlives its status.
@@ -72,7 +71,6 @@ type NotebookServerResponse struct {
 	Env       string `json:"env"`
 	Endpoint  string `json:"endpoint"`
 	WorkDir   string `json:"work_dir"`
-	RuntimeID string `json:"runtime_id"`
 	VolumeID  string `json:"volume_id"`
 	Reason    string `json:"reason"`
 	// Image is read from YAML, the one place it is stored.
@@ -98,7 +96,6 @@ func NewNotebookServerResponse(nb *NotebookServer) *NotebookServerResponse {
 		Env:       nb.Env,
 		Endpoint:  nb.Endpoint,
 		WorkDir:   nb.WorkDir,
-		RuntimeID: nb.RuntimeID,
 		VolumeID:  nb.VolumeID,
 		Reason:    nb.Reason,
 		Image:     ManifestImage(nb.YAML),
@@ -126,10 +123,9 @@ func NewNotebookServerResponses(nbs []*NotebookServer) []*NotebookServerResponse
 // Token is deliberately omitted — it is a live connection secret, not history.
 type NotebookHistory struct {
 	history.Record
-	Env       string `db:"env"`
-	WorkDir   string `db:"work_dir"`
-	RuntimeID string `db:"runtime_id"`
-	VolumeID  string `db:"volume_id"`
+	Env      string `db:"env"`
+	WorkDir  string `db:"work_dir"`
+	VolumeID string `db:"volume_id"`
 }
 
 // NotebookHistoryResponse is the API shape of a finished notebook run: the
@@ -138,10 +134,9 @@ type NotebookHistory struct {
 // NotebookHistory.
 type NotebookHistoryResponse struct {
 	history.Entry
-	Env       string `json:"env"`
-	WorkDir   string `json:"work_dir"`
-	RuntimeID string `json:"runtime_id"`
-	VolumeID  string `json:"volume_id"`
+	Env      string `json:"env"`
+	WorkDir  string `json:"work_dir"`
+	VolumeID string `json:"volume_id"`
 	// Image is read from YAML, the one place it is stored.
 	Image string `json:"image"`
 }
@@ -152,12 +147,11 @@ func NewNotebookHistoryResponses(records []*NotebookHistory) []NotebookHistoryRe
 	out := make([]NotebookHistoryResponse, 0, len(records))
 	for _, h := range records {
 		out = append(out, NotebookHistoryResponse{
-			Entry:     history.NewEntry(h.Record),
-			Env:       h.Env,
-			WorkDir:   h.WorkDir,
-			RuntimeID: h.RuntimeID,
-			VolumeID:  h.VolumeID,
-			Image:     ManifestImage(h.YAML),
+			Entry:    history.NewEntry(h.Record),
+			Env:      h.Env,
+			WorkDir:  h.WorkDir,
+			VolumeID: h.VolumeID,
+			Image:    ManifestImage(h.YAML),
 		})
 	}
 	return out

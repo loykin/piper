@@ -19,11 +19,10 @@
   goroutine.
 - The sink writes a stopped/failed report through `FinishRun` and any other
   report through `Repository.ApplyStatusReport`, which sets only the columns
-  the report carries and checks runtime ownership in the same `UPDATE`. It
-  never reads the row and writes it back, so what `Manager` wrote meanwhile
-  (`SetRuntime`, `MarkStopping`) stays. Volume rows are written one
-  column per method (`VolumeRepository.SetStatus`, `SetWorkDir`,
-  `SetRuntimeID`); only `SetStatus` changes `status`, so a volume released
+  the report carries. It never reads the row and writes it back, so what
+  `Manager` wrote meanwhile (`SetRuntime`, `MarkStopping`) stays. Volume rows
+  are written one column per method (`VolumeRepository.SetStatus`,
+  `SetWorkDir`); only `SetStatus` changes `status`, so a volume released
   while a start is in flight stays released.
 - Notebook runtimes differ only in providing the environment. Every driver
   launches Jupyter with a per-start token that Piper's proxy injects
@@ -69,16 +68,14 @@
   reverse-proxies directly to `Endpoint` (mirroring `internal/serving/proxy.go`).
 - `Manager` records what `Driver.Start` returned with `Repository.SetRuntime`
   (`recordStart` in `internal/notebook/manager.go`), the same pattern as serving:
-  it writes runtime fields only (runtime ID, work dir, endpoint, token),
+  it writes runtime fields only (work dir, endpoint, token),
   never status, so a status the driver already reported survives. Endpoint
   and token stay cleared when that report already ended the run
   (`stopped`/`failed`). `SetRuntime` returns `ErrNotFound` when the row is
   gone (deleted during Start). The PID is not written here; it arrives only
   through status reports. Don't add a full-row `Update` after `Start`.
-- `Manager.CreateWithVolume` / `Manager.Restart` copy the driver's
-  `RuntimeID` onto the `NotebookVolume` and mark it bound only if the
-  notebook row still exists; `ProvisionVolume` leaves `RuntimeID` empty until
-  a notebook starts on the volume.
+- `Manager.CreateWithVolume` marks the volume bound before `Driver.Start`;
+  neither it nor `Manager.Restart` writes to the volume afterwards.
 
   Template snapshot capture (pipeline-template creation's local-source
   upload, `internal/template/handler.go`'s `uploadSnapshot`) reads a notebook

@@ -43,16 +43,6 @@ type BeforeCreate func(ctx context.Context, value *Project) error
 // project metadata is removed, such as purging statistics on the owning Member.
 type BeforeDelete func(ctx context.Context, value *Project) error
 
-// NewHandler creates a project Handler.
-// authorizer may be nil only in trusted mode.
-func NewHandler(repo Repository, authorizer security.Authorizer) *Handler {
-	return NewHandlerWithOwner(repo, authorizer, nil)
-}
-
-func NewHandlerWithOwner(repo Repository, authorizer security.Authorizer, owner OwnerResolver) *Handler {
-	return NewHandlerWithDirectory(repo, authorizer, owner, nil)
-}
-
 func NewHandlerWithDirectory(repo Repository, authorizer security.Authorizer, owner OwnerResolver, creator Creator) *Handler {
 	if owner == nil {
 		owner = func(_, requested string) (string, error) {

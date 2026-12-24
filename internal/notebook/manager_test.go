@@ -65,7 +65,7 @@ func (r *fakeRepo) SetRuntime(_ context.Context, rt *NotebookServer) error {
 	if !ok {
 		return ErrNotFound
 	}
-	nb.RuntimeID, nb.WorkDir = rt.RuntimeID, rt.WorkDir
+	nb.WorkDir = rt.WorkDir
 	if nb.Status != StatusStopped && nb.Status != StatusFailed {
 		nb.Endpoint, nb.Token = rt.Endpoint, rt.Token
 	}
@@ -73,16 +73,13 @@ func (r *fakeRepo) SetRuntime(_ context.Context, rt *NotebookServer) error {
 }
 
 // ApplyStatusReport mirrors the real store: only the columns the report
-// carries, rejected when another runtime owns the row.
-func (r *fakeRepo) ApplyStatusReport(_ context.Context, _, name, runtimeID string, rep StatusReport) (string, string, error) {
+// carries.
+func (r *fakeRepo) ApplyStatusReport(_ context.Context, _, name string, rep StatusReport) (string, string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	nb, ok := r.servers[name]
 	if !ok {
 		return "", "", ErrNotFound
-	}
-	if runtimeID != "" && nb.RuntimeID != "" && nb.RuntimeID != runtimeID {
-		return "", "", ErrRuntimeMismatch
 	}
 	prev := nb.Status
 	if rep.Status != "" {
@@ -292,17 +289,6 @@ func (v *fakeVols) SetWorkDir(_ context.Context, _, id, workDir string) error {
 	return nil
 }
 
-func (v *fakeVols) SetRuntimeID(_ context.Context, _, id, runtimeID string) error {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	vol, ok := v.vols[id]
-	if !ok {
-		return ErrNotFound
-	}
-	vol.RuntimeID = runtimeID
-	return nil
-}
-
 func (v *fakeVols) SetStatus(_ context.Context, _, id, status string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -452,7 +438,7 @@ func TestManagerCreateRejectsDriverInvalidSpecBeforePersistence(t *testing.T) {
 	vols := newFakeVols()
 	drv := newFakeDriver()
 	drv.validateErr = errors.New(`namespace "notebooks" is not allowed`)
-	m := New(repo, vols, drv)
+	m := NewWithStatusSink(repo, vols, drv, nil)
 	spec := Notebook{}
 	spec.Metadata.Name = "nb-bad-ns"
 
@@ -475,8 +461,8 @@ func TestManagerChecksNewVolumeOnlyWhenProvisioning(t *testing.T) {
 	vols := newFakeVols()
 	drv := newFakeDriver()
 	drv.newVolumeErr = errors.New("volume.size is required for k8s")
-	drv.startResult = &NotebookServer{RuntimeID: "w-2", Token: "tok-vol"}
-	m := New(repo, vols, drv)
+	drv.startResult = &NotebookServer{Token: "tok-vol"}
+	m := NewWithStatusSink(repo, vols, drv, nil)
 	ctx := context.Background()
 
 	spec := Notebook{}
@@ -499,10 +485,10 @@ func TestManager_Create_HappyPath(t *testing.T) {
 	repo := newFakeRepo()
 	vols := newFakeVols()
 	drv := newFakeDriver()
-	drv.provisionWork = func(vol *NotebookVolume) { vol.WorkDir = "/work/vol1"; vol.RuntimeID = "w-1" }
-	drv.startResult = &NotebookServer{RuntimeID: "w-1", Token: "tok-abc", WorkDir: "/work/vol1"}
+	drv.provisionWork = func(vol *NotebookVolume) { vol.WorkDir = "/work/vol1" }
+	drv.startResult = &NotebookServer{Token: "tok-abc", WorkDir: "/work/vol1"}
 
-	m := New(repo, vols, drv)
+	m := NewWithStatusSink(repo, vols, drv, nil)
 	spec := Notebook{}
 	spec.Metadata.Name = "nb-create"
 
@@ -528,9 +514,6 @@ func TestManager_Create_HappyPath(t *testing.T) {
 	if stored == nil {
 		t.Fatal("server record not found after Create()")
 	}
-	if stored.RuntimeID != "w-1" {
-		t.Errorf("RuntimeID = %q, want %q", stored.RuntimeID, "w-1")
-	}
 	if stored.Token != "tok-abc" {
 		t.Errorf("Token = %q, want %q", stored.Token, "tok-abc")
 	}
@@ -548,7 +531,7 @@ func TestManager_Create_DuplicateName(t *testing.T) {
 	repo := newFakeRepo()
 	vols := newFakeVols()
 	drv := newFakeDriver()
-	m := New(repo, vols, drv)
+	m := NewWithStatusSink(repo, vols, drv, nil)
 
 	spec := Notebook{}
 	spec.Metadata.Name = "dup"
@@ -562,7 +545,7 @@ func TestManager_Create_DuplicateName(t *testing.T) {
 }
 
 func TestManager_Create_EmptyName(t *testing.T) {
-	m := New(newFakeRepo(), newFakeVols(), newFakeDriver())
+	m := NewWithStatusSink(newFakeRepo(), newFakeVols(), newFakeDriver(), nil)
 	_, err := m.Create(context.Background(), "project-a", Notebook{}, "")
 	if err == nil {
 		t.Fatal("Create() with empty name expected error")
@@ -573,7 +556,7 @@ func TestManager_Create_InvalidPrepareSpec(t *testing.T) {
 	repo := newFakeRepo()
 	vols := newFakeVols()
 	drv := newFakeDriver()
-	m := New(repo, vols, drv)
+	m := NewWithStatusSink(repo, vols, drv, nil)
 
 	spec := Notebook{}
 	spec.Metadata.Name = "nb-prepare-invalid"
@@ -595,7 +578,7 @@ func TestManager_Create_ProvisionFails(t *testing.T) {
 	drv := newFakeDriver()
 	drv.provisionErr = errors.New("disk full")
 
-	m := New(repo, vols, drv)
+	m := NewWithStatusSink(repo, vols, drv, nil)
 	spec := Notebook{}
 	spec.Metadata.Name = "nb-prov-fail"
 
@@ -625,7 +608,7 @@ func TestManager_Create_StartFails(t *testing.T) {
 	drv.provisionWork = func(vol *NotebookVolume) { vol.WorkDir = "/work/fail-start" }
 	drv.startErr = errors.New("no worker available")
 
-	m := New(repo, vols, drv)
+	m := NewWithStatusSink(repo, vols, drv, nil)
 	spec := Notebook{}
 	spec.Metadata.Name = "nb-start-fail"
 
@@ -654,9 +637,9 @@ func TestManager_CreateWithVolume_HappyPath(t *testing.T) {
 	repo := newFakeRepo()
 	vols := newFakeVols()
 	drv := newFakeDriver()
-	drv.startResult = &NotebookServer{RuntimeID: "w-2", Token: "tok-vol"}
+	drv.startResult = &NotebookServer{Token: "tok-vol"}
 
-	m := New(repo, vols, drv)
+	m := NewWithStatusSink(repo, vols, drv, nil)
 	ctx := context.Background()
 
 	vol := &NotebookVolume{ProjectID: "project-a", ID: "vol-existing", Label: "old-nb", WorkDir: "/data/old-nb", Status: VolumeStatusReleased}
@@ -690,7 +673,7 @@ func TestManager_CreateWithVolume_HappyPath(t *testing.T) {
 }
 
 func TestManager_CreateWithVolume_VolumeNotFound(t *testing.T) {
-	m := New(newFakeRepo(), newFakeVols(), newFakeDriver())
+	m := NewWithStatusSink(newFakeRepo(), newFakeVols(), newFakeDriver(), nil)
 	spec := Notebook{}
 	spec.Metadata.Name = "nb-no-vol"
 	_, err := m.CreateWithVolume(context.Background(), "project-a", spec, "missing-vol", "")
@@ -702,7 +685,7 @@ func TestManager_CreateWithVolume_VolumeNotFound(t *testing.T) {
 func TestManager_CreateWithVolume_VolumeNotReleased(t *testing.T) {
 	repo := newFakeRepo()
 	vols := newFakeVols()
-	m := New(repo, vols, newFakeDriver())
+	m := NewWithStatusSink(repo, vols, newFakeDriver(), nil)
 	ctx := context.Background()
 
 	vol := &NotebookVolume{ProjectID: "project-a", ID: "vol-bound", Label: "nb", Status: VolumeStatusBound}
@@ -722,7 +705,7 @@ func TestManager_CreateWithVolume_StartFails(t *testing.T) {
 	drv := newFakeDriver()
 	drv.startErr = errors.New("worker down")
 
-	m := New(repo, vols, drv)
+	m := NewWithStatusSink(repo, vols, drv, nil)
 	ctx := context.Background()
 
 	vol := &NotebookVolume{ProjectID: "project-a", ID: "vol-sfail", Label: "sfail", Status: VolumeStatusReleased}
@@ -758,7 +741,7 @@ func TestManager_Stop_RunningServer(t *testing.T) {
 	repo := newFakeRepo()
 	vols := newFakeVols()
 	drv := newFakeDriver()
-	m := New(repo, vols, drv)
+	m := NewWithStatusSink(repo, vols, drv, nil)
 	ctx := context.Background()
 
 	_ = repo.Create(ctx, &NotebookServer{Name: "nb-stop", Status: StatusRunning})
@@ -787,7 +770,7 @@ func TestManager_Stop_DriverFailureLeavesStatusUnchanged(t *testing.T) {
 	repo := newFakeRepo()
 	drv := newFakeDriver()
 	drv.stopErr = errDriverUnavailable
-	m := New(repo, newFakeVols(), drv)
+	m := NewWithStatusSink(repo, newFakeVols(), drv, nil)
 	ctx := context.Background()
 	_ = repo.Create(ctx, &NotebookServer{Name: "nb-offline", Status: StatusRunning})
 
@@ -808,7 +791,7 @@ func TestManager_Stop_DriverFailureLeavesStatusUnchanged(t *testing.T) {
 func TestManager_Stop_FailedNotebookKeepsFailedAndReason(t *testing.T) {
 	repo := newFakeRepo()
 	drv := newFakeDriver()
-	m := New(repo, newFakeVols(), drv)
+	m := NewWithStatusSink(repo, newFakeVols(), drv, nil)
 	ctx := context.Background()
 	_ = repo.Create(ctx, &NotebookServer{Name: "nb-failed", Status: StatusFailed, Reason: "image pull failed"})
 
@@ -828,7 +811,7 @@ func TestManager_Stop_FailedNotebookKeepsFailedAndReason(t *testing.T) {
 
 func TestManager_Stop_AlreadyStopped(t *testing.T) {
 	repo := newFakeRepo()
-	m := New(repo, newFakeVols(), newFakeDriver())
+	m := NewWithStatusSink(repo, newFakeVols(), newFakeDriver(), nil)
 	ctx := context.Background()
 	_ = repo.Create(ctx, &NotebookServer{Name: "nb-already-stopped", Status: StatusStopped})
 
@@ -838,7 +821,7 @@ func TestManager_Stop_AlreadyStopped(t *testing.T) {
 }
 
 func TestManager_Stop_NotFound(t *testing.T) {
-	m := New(newFakeRepo(), newFakeVols(), newFakeDriver())
+	m := NewWithStatusSink(newFakeRepo(), newFakeVols(), newFakeDriver(), nil)
 	if err := m.Stop(context.Background(), "project-a", "no-such"); err == nil {
 		t.Fatal("Stop() on missing server expected error")
 	}
@@ -850,9 +833,9 @@ func TestManager_Restart_StoppedServer(t *testing.T) {
 	repo := newFakeRepo()
 	vols := newFakeVols()
 	drv := newFakeDriver()
-	drv.startResult = &NotebookServer{RuntimeID: "w-rst", Token: "tok-rst"}
+	drv.startResult = &NotebookServer{Token: "tok-rst"}
 
-	m := New(repo, vols, drv)
+	m := NewWithStatusSink(repo, vols, drv, nil)
 	ctx := context.Background()
 
 	vol := &NotebookVolume{ID: "vol-rst", Label: "nb-rst", WorkDir: "/data/rst", Status: VolumeStatusBound}
@@ -873,8 +856,8 @@ func TestManager_Restart_StoppedServer(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 
 	nb = requireNotebook(t, repo, "nb-rst")
-	if nb.RuntimeID != "w-rst" {
-		t.Errorf("RuntimeID = %q, want %q", nb.RuntimeID, "w-rst")
+	if nb.Token != "tok-rst" {
+		t.Errorf("Token = %q, want %q", nb.Token, "tok-rst")
 	}
 }
 
@@ -884,15 +867,14 @@ func TestManager_Restart_StartsNewRunWithoutArchiving(t *testing.T) {
 	repo := newFakeRepo()
 	vols := newFakeVols()
 	drv := newFakeDriver()
-	drv.startResult = &NotebookServer{RuntimeID: "w-rst"}
 
-	m := New(repo, vols, drv)
+	m := NewWithStatusSink(repo, vols, drv, nil)
 	ctx := context.Background()
 
 	vol := &NotebookVolume{ID: "vol-rst", Label: "nb-rst", WorkDir: "/data/rst", Status: VolumeStatusBound}
 	_ = vols.Create(ctx, vol)
 	before := time.Now().Add(-time.Hour)
-	_ = repo.Create(ctx, &NotebookServer{Name: "nb-rst", Status: StatusFailed, VolumeID: "vol-rst", WorkDir: "/data/rst", RuntimeID: "w-old", StartedAt: before})
+	_ = repo.Create(ctx, &NotebookServer{Name: "nb-rst", Status: StatusFailed, VolumeID: "vol-rst", WorkDir: "/data/rst", StartedAt: before})
 
 	if err := m.Restart(ctx, "project-a", "nb-rst"); err != nil {
 		t.Fatalf("Restart() error: %v", err)
@@ -909,7 +891,7 @@ func TestManager_Restart_StartsNewRunWithoutArchiving(t *testing.T) {
 
 func TestManager_Restart_AlreadyRunning(t *testing.T) {
 	repo := newFakeRepo()
-	m := New(repo, newFakeVols(), newFakeDriver())
+	m := NewWithStatusSink(repo, newFakeVols(), newFakeDriver(), nil)
 	ctx := context.Background()
 	_ = repo.Create(ctx, &NotebookServer{Name: "nb-running", Status: StatusRunning})
 
@@ -920,7 +902,7 @@ func TestManager_Restart_AlreadyRunning(t *testing.T) {
 
 func TestManager_Restart_NoVolumeNoWorkDir(t *testing.T) {
 	repo := newFakeRepo()
-	m := New(repo, newFakeVols(), newFakeDriver())
+	m := NewWithStatusSink(repo, newFakeVols(), newFakeDriver(), nil)
 	ctx := context.Background()
 	// Server with empty VolumeID and empty WorkDir — cannot restart.
 	_ = repo.Create(ctx, &NotebookServer{Name: "nb-nodir", Status: StatusStopped})
@@ -936,7 +918,7 @@ func TestManager_Delete_StoppedServer(t *testing.T) {
 	repo := newFakeRepo()
 	vols := newFakeVols()
 	drv := newFakeDriver()
-	m := New(repo, vols, drv)
+	m := NewWithStatusSink(repo, vols, drv, nil)
 	ctx := context.Background()
 
 	vol := &NotebookVolume{ID: "vol-del", Label: "nb-del", Status: VolumeStatusBound}
@@ -963,7 +945,7 @@ func TestManager_Delete_RunningServerCallsStop(t *testing.T) {
 	repo := newFakeRepo()
 	vols := newFakeVols()
 	drv := newFakeDriver()
-	m := New(repo, vols, drv)
+	m := NewWithStatusSink(repo, vols, drv, nil)
 	ctx := context.Background()
 
 	vol := &NotebookVolume{ID: "vol-del-run", Label: "nb-del-run", Status: VolumeStatusBound}
@@ -989,7 +971,7 @@ func TestManager_Delete_NonRunningServerCallsStop(t *testing.T) {
 		t.Run(status, func(t *testing.T) {
 			repo := newFakeRepo()
 			drv := newFakeDriver()
-			m := New(repo, newFakeVols(), drv)
+			m := NewWithStatusSink(repo, newFakeVols(), drv, nil)
 			ctx := context.Background()
 			_ = repo.Create(ctx, &NotebookServer{Name: "nb", Status: status})
 
@@ -1027,7 +1009,7 @@ func TestManager_Delete_ArchivesStoppedNotRunning(t *testing.T) {
 	repo := newFakeRepo()
 	vols := newFakeVols()
 	drv := newFakeDriver()
-	m := New(repo, vols, drv)
+	m := NewWithStatusSink(repo, vols, drv, nil)
 	ctx := context.Background()
 
 	_ = repo.Create(ctx, &NotebookServer{Name: "nb-del-status", Status: StatusRunning})
@@ -1050,7 +1032,7 @@ func TestManager_Delete_DoesNotRemoveRecordWhenStopFails(t *testing.T) {
 	vols := newFakeVols()
 	drv := newFakeDriver()
 	drv.stopErr = errDriverUnavailable
-	m := New(repo, vols, drv)
+	m := NewWithStatusSink(repo, vols, drv, nil)
 	ctx := context.Background()
 
 	_ = repo.Create(ctx, &NotebookServer{Name: "nb-orphan", Status: StatusRunning})
@@ -1064,7 +1046,7 @@ func TestManager_Delete_DoesNotRemoveRecordWhenStopFails(t *testing.T) {
 }
 
 func TestManager_Delete_NotFound(t *testing.T) {
-	m := New(newFakeRepo(), newFakeVols(), newFakeDriver())
+	m := NewWithStatusSink(newFakeRepo(), newFakeVols(), newFakeDriver(), nil)
 	if err := m.Delete(context.Background(), "project-a", "ghost"); err == nil {
 		t.Fatal("Delete() on missing server expected error")
 	}
@@ -1076,7 +1058,7 @@ func TestManager_PurgeVolume_ReleasedVolume(t *testing.T) {
 	repo := newFakeRepo()
 	vols := newFakeVols()
 	drv := newFakeDriver()
-	m := New(repo, vols, drv)
+	m := NewWithStatusSink(repo, vols, drv, nil)
 	ctx := context.Background()
 
 	vol := &NotebookVolume{ProjectID: "project-a", ID: "vol-purge", Label: "old", WorkDir: "/data/old", Status: VolumeStatusReleased}
@@ -1098,7 +1080,7 @@ func TestManager_PurgeVolume_ReleasedVolume(t *testing.T) {
 
 func TestManager_PurgeVolume_BoundVolume(t *testing.T) {
 	vols := newFakeVols()
-	m := New(newFakeRepo(), vols, newFakeDriver())
+	m := NewWithStatusSink(newFakeRepo(), vols, newFakeDriver(), nil)
 	ctx := context.Background()
 
 	vol := &NotebookVolume{ID: "vol-bound-purge", Status: VolumeStatusBound}
@@ -1110,7 +1092,7 @@ func TestManager_PurgeVolume_BoundVolume(t *testing.T) {
 }
 
 func TestManager_PurgeVolume_NotFound(t *testing.T) {
-	m := New(newFakeRepo(), newFakeVols(), newFakeDriver())
+	m := NewWithStatusSink(newFakeRepo(), newFakeVols(), newFakeDriver(), nil)
 	if err := m.PurgeVolume(context.Background(), "project-a", "no-vol"); err == nil {
 		t.Fatal("PurgeVolume() on missing volume expected error")
 	}
@@ -1121,14 +1103,14 @@ func TestManager_PurgeVolume_NotFound(t *testing.T) {
 func TestManager_UpdateStatus_FullUpdate(t *testing.T) {
 	repo := newFakeRepo()
 	vols := newFakeVols()
-	m := New(repo, vols, newFakeDriver())
+	m := NewWithStatusSink(repo, vols, newFakeDriver(), nil)
 	ctx := context.Background()
 
 	vol := &NotebookVolume{ID: "vol-us", Label: "nb-us", WorkDir: "/old", Status: VolumeStatusBound}
 	_ = vols.Create(ctx, vol)
 	_ = repo.Create(ctx, &NotebookServer{Name: "nb-us", Status: StatusStarting, VolumeID: "vol-us"})
 
-	err := m.UpdateStatus(ctx, "project-a", "", "nb-us", StatusReport{Status: StatusRunning, Endpoint: "http://worker:8888", WorkDir: "/new/workdir", Token: "new-token", PID: 42, Env: "base"})
+	err := m.UpdateStatus(ctx, "project-a", "nb-us", StatusReport{Status: StatusRunning, Endpoint: "http://worker:8888", WorkDir: "/new/workdir", Token: "new-token", PID: 42, Env: "base"})
 	if err != nil {
 		t.Fatalf("UpdateStatus() error: %v", err)
 	}
@@ -1158,34 +1140,15 @@ func TestManager_UpdateStatus_FullUpdate(t *testing.T) {
 }
 
 func TestManager_UpdateStatus_NotFound(t *testing.T) {
-	m := New(newFakeRepo(), newFakeVols(), newFakeDriver())
-	if err := m.UpdateStatus(context.Background(), "project-a", "", "ghost", StatusReport{Status: StatusRunning}); err == nil {
+	m := NewWithStatusSink(newFakeRepo(), newFakeVols(), newFakeDriver(), nil)
+	if err := m.UpdateStatus(context.Background(), "project-a", "ghost", StatusReport{Status: StatusRunning}); err == nil {
 		t.Fatal("UpdateStatus() on missing server expected error")
-	}
-}
-
-func TestManagerUpdateStatusRejectsDifferentWorker(t *testing.T) {
-	repo := newFakeRepo()
-	m := New(repo, newFakeVols(), newFakeDriver())
-	ctx := context.Background()
-	_ = repo.Create(ctx, &NotebookServer{Name: "nb-owned", RuntimeID: "worker-a", Status: StatusRunning})
-
-	err := m.UpdateStatus(ctx, "project-a", "worker-b", "nb-owned", StatusReport{Status: StatusStopped})
-	if err == nil {
-		t.Fatal("UpdateStatus() accepted update from non-owner")
-	}
-	nbOwned := repo.get("nb-owned")
-	if nbOwned == nil {
-		t.Fatal("notebook not found")
-	}
-	if nbOwned.Status != StatusRunning {
-		t.Fatalf("status = %q, want unchanged %q", nbOwned.Status, StatusRunning)
 	}
 }
 
 func TestManagerUpdateStatusClearsRuntimeFieldsWhenStopped(t *testing.T) {
 	repo := newFakeRepo()
-	m := New(repo, newFakeVols(), newFakeDriver())
+	m := NewWithStatusSink(repo, newFakeVols(), newFakeDriver(), nil)
 	ctx := context.Background()
 	_ = repo.Create(ctx, &NotebookServer{
 		Name:     "nb-stale-runtime",
@@ -1195,7 +1158,7 @@ func TestManagerUpdateStatusClearsRuntimeFieldsWhenStopped(t *testing.T) {
 		Token:    "secret",
 	})
 
-	if err := m.UpdateStatus(ctx, "project-a", "", "nb-stale-runtime", StatusReport{Status: StatusStopped}); err != nil {
+	if err := m.UpdateStatus(ctx, "project-a", "nb-stale-runtime", StatusReport{Status: StatusStopped}); err != nil {
 		t.Fatalf("UpdateStatus() error: %v", err)
 	}
 	nb := repo.get("nb-stale-runtime")
@@ -1212,17 +1175,17 @@ func TestManagerUpdateStatusClearsRuntimeFieldsWhenStopped(t *testing.T) {
 // its old failure.
 func TestManager_UpdateStatus_ReasonTravelsWithStatus(t *testing.T) {
 	repo := newFakeRepo()
-	m := New(repo, newFakeVols(), newFakeDriver())
+	m := NewWithStatusSink(repo, newFakeVols(), newFakeDriver(), nil)
 	ctx := context.Background()
 	_ = repo.Create(ctx, &NotebookServer{Name: "nb-reason", Status: StatusStarting})
 
-	if err := m.UpdateStatus(ctx, "project-a", "", "nb-reason", StatusReport{Status: StatusFailed, Reason: "No such image: jupyter/x"}); err != nil {
+	if err := m.UpdateStatus(ctx, "project-a", "nb-reason", StatusReport{Status: StatusFailed, Reason: "No such image: jupyter/x"}); err != nil {
 		t.Fatal(err)
 	}
 	if nb := requireNotebook(t, repo, "nb-reason"); nb.Reason != "No such image: jupyter/x" {
 		t.Fatalf("Reason = %q after failure", nb.Reason)
 	}
-	if err := m.UpdateStatus(ctx, "project-a", "", "nb-reason", StatusReport{Status: StatusRunning}); err != nil {
+	if err := m.UpdateStatus(ctx, "project-a", "nb-reason", StatusReport{Status: StatusRunning}); err != nil {
 		t.Fatal(err)
 	}
 	if nb := requireNotebook(t, repo, "nb-reason"); nb.Reason != "" {
@@ -1232,12 +1195,12 @@ func TestManager_UpdateStatus_ReasonTravelsWithStatus(t *testing.T) {
 
 func TestManager_UpdateStatus_PartialUpdate(t *testing.T) {
 	repo := newFakeRepo()
-	m := New(repo, newFakeVols(), newFakeDriver())
+	m := NewWithStatusSink(repo, newFakeVols(), newFakeDriver(), nil)
 	ctx := context.Background()
 	_ = repo.Create(ctx, &NotebookServer{Name: "nb-partial", Status: StatusStarting, Token: "keep-me", PID: 0})
 
 	// Only update status; other fields should be preserved.
-	if err := m.UpdateStatus(ctx, "project-a", "", "nb-partial", StatusReport{Status: StatusRunning}); err != nil {
+	if err := m.UpdateStatus(ctx, "project-a", "nb-partial", StatusReport{Status: StatusRunning}); err != nil {
 		t.Fatalf("UpdateStatus() error: %v", err)
 	}
 
@@ -1263,16 +1226,16 @@ func (d *fakeDriver) ValidateNewVolume(Notebook) error { return d.newVolumeErr }
 
 // ─── Start result vs. reported status ────────────────────────────────────────
 
-// waitRuntimeID polls until the manager recorded Start's result.
-func waitRuntimeID(t *testing.T, repo *fakeRepo, name, want string) *NotebookServer {
+// waitStarted polls until the manager recorded Start's result.
+func waitStarted(t *testing.T, repo *fakeRepo, name, want string) *NotebookServer {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		if nb := repo.get(name); nb != nil && nb.RuntimeID == want {
+		if nb := repo.get(name); nb != nil && nb.WorkDir == want {
 			return nb
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("Start's runtime_id %q was not recorded for %q", want, name)
+			t.Fatalf("Start's work dir %q was not recorded for %q", want, name)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -1285,14 +1248,14 @@ func TestManager_Restart_StatusReportedDuringStartIsKept(t *testing.T) {
 	repo := newFakeRepo()
 	vols := newFakeVols()
 	drv := newFakeDriver()
-	m := New(repo, vols, drv)
+	m := NewWithStatusSink(repo, vols, drv, nil)
 	ctx := context.Background()
 
 	_ = vols.Create(ctx, &NotebookVolume{ProjectID: "project-a", ID: "vol-f", WorkDir: "/data/f", Status: VolumeStatusBound})
 	_ = repo.Create(ctx, &NotebookServer{Name: "nb-f", Status: StatusStopped, VolumeID: "vol-f", WorkDir: "/data/f"})
-	drv.startResult = &NotebookServer{RuntimeID: "w-f", Endpoint: "http://w:8888", Token: "tok-f", WorkDir: "/data/f"}
+	drv.startResult = &NotebookServer{Endpoint: "http://w:8888", Token: "tok-f", WorkDir: "/data/f/started"}
 	drv.onStart = func() {
-		if err := m.UpdateStatus(ctx, "project-a", "", "nb-f", StatusReport{Status: StatusFailed, Reason: "exited: boom"}); err != nil {
+		if err := m.UpdateStatus(ctx, "project-a", "nb-f", StatusReport{Status: StatusFailed, Reason: "exited: boom"}); err != nil {
 			t.Errorf("report failed status: %v", err)
 		}
 	}
@@ -1300,7 +1263,7 @@ func TestManager_Restart_StatusReportedDuringStartIsKept(t *testing.T) {
 	if err := m.Restart(ctx, "project-a", "nb-f"); err != nil {
 		t.Fatal(err)
 	}
-	nb := waitRuntimeID(t, repo, "nb-f", "w-f")
+	nb := waitStarted(t, repo, "nb-f", "/data/f/started")
 	if nb.Status != StatusFailed || nb.Reason != "exited: boom" {
 		t.Fatalf("status/reason = %q/%q, want the reported failed/exited: boom", nb.Status, nb.Reason)
 	}
@@ -1315,10 +1278,10 @@ func TestManager_Create_StatusReportedWhileRecordingStartIsKept(t *testing.T) {
 	repo := newFakeRepo()
 	vols := newFakeVols()
 	drv := newFakeDriver()
-	m := New(repo, vols, drv)
+	m := NewWithStatusSink(repo, vols, drv, nil)
 	ctx := context.Background()
 
-	drv.startResult = &NotebookServer{RuntimeID: "w-r", Endpoint: "http://w:8888", Token: "tok-r", WorkDir: "/data/r"}
+	drv.startResult = &NotebookServer{Endpoint: "http://w:8888", Token: "tok-r", WorkDir: "/data/r/started"}
 	var once sync.Once
 	report := func() {
 		once.Do(func() {
@@ -1339,7 +1302,7 @@ func TestManager_Create_StatusReportedWhileRecordingStartIsKept(t *testing.T) {
 	if _, err := m.Create(ctx, "project-a", spec, ""); err != nil {
 		t.Fatal(err)
 	}
-	waitRuntimeID(t, repo, "nb-r", "w-r")
+	waitStarted(t, repo, "nb-r", "/data/r/started")
 	report() // no-op if it already landed during recording
 	if nb := repo.get("nb-r"); nb.Status != StatusRunning {
 		t.Fatalf("status = %q, want the reported %q", nb.Status, StatusRunning)
@@ -1347,16 +1310,16 @@ func TestManager_Create_StatusReportedWhileRecordingStartIsKept(t *testing.T) {
 }
 
 // The volume is released (the notebook deleted) while Start is still
-// running. Recording Start's runtime must not bind it again.
+// running. Recording Start's result must not bind it again.
 func TestManager_CreateWithVolume_VolumeReleasedDuringStartStaysReleased(t *testing.T) {
 	repo := newFakeRepo()
 	vols := newFakeVols()
 	drv := newFakeDriver()
-	m := New(repo, vols, drv)
+	m := NewWithStatusSink(repo, vols, drv, nil)
 	ctx := context.Background()
 
 	_ = vols.Create(ctx, &NotebookVolume{ProjectID: "project-a", ID: "vol-rel", WorkDir: "/data/rel", Status: VolumeStatusReleased})
-	drv.startResult = &NotebookServer{RuntimeID: "w-rel"}
+	drv.startResult = &NotebookServer{WorkDir: "/data/rel/started"}
 	drv.onStart = func() {
 		if err := vols.SetStatus(ctx, "project-a", "vol-rel", VolumeStatusReleased); err != nil {
 			t.Errorf("release volume: %v", err)
@@ -1368,14 +1331,7 @@ func TestManager_CreateWithVolume_VolumeReleasedDuringStartStaysReleased(t *test
 	if _, err := m.CreateWithVolume(ctx, "project-a", spec, "vol-rel", ""); err != nil {
 		t.Fatal(err)
 	}
-	waitRuntimeID(t, repo, "nb-rel", "w-rel")
-	deadline := time.Now().Add(2 * time.Second)
-	for requireVolume(t, vols, "vol-rel").RuntimeID != "w-rel" {
-		if time.Now().After(deadline) {
-			t.Fatal("volume runtime_id was not recorded")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitStarted(t, repo, "nb-rel", "/data/rel/started")
 	if v := requireVolume(t, vols, "vol-rel"); v.Status != VolumeStatusReleased || v.WorkDir != "/data/rel" {
 		t.Fatalf("volume = %+v, want still released with its work dir", v)
 	}
@@ -1386,12 +1342,12 @@ func TestManager_Restart_VolumeReleasedDuringStartStaysReleased(t *testing.T) {
 	repo := newFakeRepo()
 	vols := newFakeVols()
 	drv := newFakeDriver()
-	m := New(repo, vols, drv)
+	m := NewWithStatusSink(repo, vols, drv, nil)
 	ctx := context.Background()
 
 	_ = vols.Create(ctx, &NotebookVolume{ProjectID: "project-a", ID: "vol-rr", WorkDir: "/data/rr", Status: VolumeStatusBound})
 	_ = repo.Create(ctx, &NotebookServer{Name: "nb-rr", Status: StatusStopped, VolumeID: "vol-rr", WorkDir: "/data/rr"})
-	drv.startResult = &NotebookServer{RuntimeID: "w-rr"}
+	drv.startResult = &NotebookServer{WorkDir: "/data/rr/started"}
 	drv.onStart = func() {
 		if err := vols.SetStatus(ctx, "project-a", "vol-rr", VolumeStatusReleased); err != nil {
 			t.Errorf("release volume: %v", err)
@@ -1401,14 +1357,7 @@ func TestManager_Restart_VolumeReleasedDuringStartStaysReleased(t *testing.T) {
 	if err := m.Restart(ctx, "project-a", "nb-rr"); err != nil {
 		t.Fatal(err)
 	}
-	waitRuntimeID(t, repo, "nb-rr", "w-rr")
-	deadline := time.Now().Add(2 * time.Second)
-	for requireVolume(t, vols, "vol-rr").RuntimeID != "w-rr" {
-		if time.Now().After(deadline) {
-			t.Fatal("volume runtime_id was not recorded")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitStarted(t, repo, "nb-rr", "/data/rr/started")
 	if v := requireVolume(t, vols, "vol-rr"); v.Status != VolumeStatusReleased {
 		t.Fatalf("volume status = %q, want still released", v.Status)
 	}

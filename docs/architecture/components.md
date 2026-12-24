@@ -174,9 +174,18 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
   and docker, Kubernetes (`activeDeadlineSeconds`) on k8s. It stops the
   command, then reports the attempt as failed. The queue has no timer of its
   own: it records that result and decides on a retry, like for any failure.
+- **Is a running step still there**: the runtime alone decides, because only
+  it can look. When the queue takes over a run with a running step (after a
+  restart, or in the reconcile pass), it hands the step to the runtime with
+  `ExecutionBackend.Resume`, and the step is running like any other. The
+  runtime looks for that one workload by its runtime key: still running, it
+  follows it; ended, it reports the workload's own result; gone, it reports a
+  failed result at once; unable to look, it keeps looking and the step stays
+  running. The queue never infers a loss from silence: no lease, grace
+  period or maximum age.
 - **Interfaces**: `Queue.Add`/`Recover` (a run the queue already tracks is
   left as it is); `Queue.Complete`/`CompleteApplied` (the only result path);
-  calls `queue.ExecutionBackend.Dispatch` (implemented by `internal/pipelinedispatch`).
+  calls `queue.ExecutionBackend.Dispatch`/`Resume` (implemented by `internal/pipelinedispatch`).
 - **Must not**: know runtime placement details (backends own them).
 - **Code**: `internal/queue`, `internal/pipelinedispatch`, `internal/directruntime`,
   `internal/k8sruntime/pipeline`, `internal/pipeline/pipelinedriver/*`.

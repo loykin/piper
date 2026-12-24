@@ -119,6 +119,37 @@ func TestPipelineCancelDeletesJobs(t *testing.T) {
 	}
 }
 
+// A step whose Job is gone, or in a namespace no longer configured, fails.
+func TestResumeReportsMissingJob(t *testing.T) {
+	for namespace, want := range map[string]string{
+		"runs":    "k8s job disappeared before reporting completion",
+		"dropped": `k8s driver: namespace "dropped" is not allowed`,
+	} {
+		t.Run(namespace, func(t *testing.T) {
+			reported := make(chan proto.TaskResult, 1)
+			a := New(Config{
+				RuntimeID:    "k8s",
+				K8s:          K8sConfig{Client: fake.NewSimpleClientset(), Namespaces: []string{"runs"}},
+				ReportResult: func(result proto.TaskResult) error { reported <- result; return nil },
+			})
+			step := pipeline.Step{Name: "train", Driver: manifest.DriverSpec{K8s: &manifest.DriverK8sSpec{Namespace: namespace}}}
+			stepJSON, _ := json.Marshal(step)
+			a.Resume(&proto.Task{ID: "run-1:train", RunID: "run-1", StepName: "train", Attempt: 2, Step: stepJSON})
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			go a.Observe(ctx)
+			select {
+			case got := <-reported:
+				if got.TaskID != "run-1:train" || got.Attempt != 2 || got.Status != proto.TaskStatusFailed || got.Error != want {
+					t.Fatalf("result = %+v", got)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("nothing was reported")
+			}
+		})
+	}
+}
+
 type recordingSink struct {
 	mu    sync.Mutex
 	lines []string

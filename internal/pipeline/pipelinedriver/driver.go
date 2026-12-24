@@ -10,10 +10,8 @@ import (
 )
 
 // Handle identifies a running runtime resource (subprocess, container, or K8s Job).
-// All fields must survive a process restart so Recover() can re-attach.
 type Handle struct {
 	RuntimeKey string // sanitized unique key: runtimeID-runID-stepName-aAttempt
-	RuntimeID  string
 	ProjectID  string
 	TaskID     string
 	RunID      string
@@ -111,10 +109,25 @@ type Driver interface {
 	// clean exit before force-killing.
 	Stop(ctx context.Context, handle Handle, grace time.Duration) error
 
-	// Recover re-attaches to execution units that survived a driver restart.
-	// Returns handles for all units that are still running or whose results
-	// have not yet been collected.
-	Recover(ctx context.Context) ([]Handle, error)
+	// Recover re-attaches to the execution unit an earlier process started for
+	// this attempt under runtimeKey (Start's ExecSpec.RuntimeKey). Wait on the
+	// returned Handle gives the result of a unit that ended meanwhile, and an
+	// InfraFailure for one that is gone. An error only means that the driver
+	// could not look; the caller asks again.
+	Recover(ctx context.Context, task *proto.Task, runtimeKey string) (Handle, error)
+}
+
+// TaskHandle is the Handle of task's current attempt, without what only the
+// driver knows (its paths, and whether a recovered unit still has a deadline).
+func TaskHandle(task *proto.Task, runtimeKey string) Handle {
+	return Handle{
+		RuntimeKey: runtimeKey,
+		ProjectID:  task.ProjectID,
+		TaskID:     task.ID,
+		RunID:      task.RunID,
+		StepName:   task.StepName,
+		Attempt:    max(task.Attempt, 1),
+	}
 }
 
 // EnvValue returns the value for key from KEY=value env entries.
@@ -136,7 +149,7 @@ type Observable interface {
 }
 
 // RunStopper is implemented by runtimes that can atomically stop all execution
-// units for a run, including units not yet recovered into worker memory.
+// units for a run, including units the runtime does not track.
 type RunStopper interface {
 	StopRun(ctx context.Context, runID, namespace string) error
 }

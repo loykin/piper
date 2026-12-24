@@ -39,13 +39,17 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   `internal/k8sruntime/pipeline.Runtime` (k8s) whose `ReportResult` callback
   is the only path into the queue. Gate side effects (metrics, events) on the
   `applied` result, so a duplicate or stale report does not repeat them.
-- Every docker/baremetal driver that implements `Recover` must have it called
-  once at startup, before new work is tracked. Notebook and serving local
-  drivers are recovered right after construction in
-  `internal/execplane/runtime_composition.go`; pipeline docker/baremetal drivers are
-  recovered by `directruntime.Runtime.Observe`, which `app.New` starts in a
-  goroutine. This is what k8s's `Observe` does for k8s. Without it a restart
-  leaves records `running` for workloads that died meanwhile.
+- The runtime is the only judge of whether a running step still exists
+  ([pipelines-queue](../../architecture/components.md#pipelines-queue)): never
+  add a lease, grace period or age limit elsewhere as a backstop. A pipeline
+  driver's `Recover` re-attaches to one attempt, the one the queue asks for
+  through `Resume`, by its runtime key. It never lists what is there and
+  adopts it: installations can share a Docker daemon or a namespace. "Could
+  not look" is an error to try again, never "gone". A workload whose run is
+  no longer running is not picked up.
+- Notebook and serving local drivers' `Recover` is called once, right after
+  construction in `internal/execplane/runtime_composition.go`. Without it a
+  restart leaves records `running` for workloads that died meanwhile.
 - A process on the host never writes to a pipe held by the server: once the
   server is gone, its next write kills it. It writes to a file and the server
   follows that file (`internal/processlog`, on `freader.TailReader`), which
@@ -60,10 +64,10 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   still runs, so its result is collected. It never drops it as "not running".
 - The runtime is the only owner of a step's time limit
   ([pipelines-queue](../../architecture/components.md#pipelines-queue)): never
-  add a second timer elsewhere as a backstop. The deadline is part of the
-  `Handle` and is persisted with it, so it still holds after a restart. A
-  step that ended while the server was down is recovered without a deadline:
-  its own result counts.
+  add a second timer elsewhere as a backstop. The queue derives the deadline
+  from the attempt's start time, also when it hands the step over after a
+  restart, so nothing else stores it. A step that ended while the server was
+  down is recovered without a deadline: its own result counts.
 - Host files a driver recovers from (PID files, meta sidecars, logs) live in
   a directory owned by the installation — under `server.data_dir` or another
   installation-owned root such as `notebook.notebooks_root` — and the

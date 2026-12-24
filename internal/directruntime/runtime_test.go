@@ -16,8 +16,7 @@ import (
 )
 
 // fakeDriver mirrors internal/pipeline/worker's white-box test double for the
-// same pdriver.Driver interface, plus a recoverFn hook this package's
-// Observe() needs to exercise.
+// same pdriver.Driver interface, plus a recoverFn hook for Resume.
 type fakeDriver struct {
 	mu       sync.Mutex
 	stopErrs map[string]error
@@ -25,7 +24,7 @@ type fakeDriver struct {
 	startFn   func(ctx context.Context, task *proto.Task, spec pdriver.ExecSpec) (pdriver.Handle, error)
 	waitFn    func(ctx context.Context, handle pdriver.Handle) (pdriver.Exit, error)
 	stopFn    func(ctx context.Context, handle pdriver.Handle) error
-	recoverFn func(ctx context.Context) ([]pdriver.Handle, error)
+	recoverFn func(task *proto.Task, runtimeKey string) (pdriver.Handle, error)
 
 	stopCalls []pdriver.Handle
 }
@@ -62,11 +61,8 @@ func (d *fakeDriver) stopCallCount() int {
 	return len(d.stopCalls)
 }
 
-func (d *fakeDriver) Recover(ctx context.Context) ([]pdriver.Handle, error) {
-	if d.recoverFn != nil {
-		return d.recoverFn(ctx)
-	}
-	return nil, nil
+func (d *fakeDriver) Recover(_ context.Context, task *proto.Task, runtimeKey string) (pdriver.Handle, error) {
+	return d.recoverFn(task, runtimeKey)
 }
 
 func newTestRuntime(t *testing.T, driver pdriver.Driver, concurrency int) *Runtime {
@@ -258,54 +254,74 @@ func TestCancelRunJoinsDriverStopErrors(t *testing.T) {
 	}
 }
 
-// TestObserveRecoversAndReportsResult is new coverage this package's Observe
-// needs — internal/k8sworker/pipeline/worker_test.go has no equivalent
-// Observe/Recover-on-startup test to mirror.
-func TestObserveRecoversAndReportsResult(t *testing.T) {
-	waitCh := make(chan pdriver.Exit, 1)
-	recovered := pdriver.Handle{RuntimeKey: "key-a", TaskID: "run-1:step", RunID: "run-1", StepName: "step", Attempt: 1}
+// A resumed step is over the capacity but runs on, and its result is reported.
+func TestResumeReportsResult(t *testing.T) {
+	release := make(chan struct{})
 	driver := &fakeDriver{
-		recoverFn: func(context.Context) ([]pdriver.Handle, error) {
-			return []pdriver.Handle{recovered}, nil
+		recoverFn: func(task *proto.Task, key string) (pdriver.Handle, error) {
+			return pdriver.TaskHandle(task, key), nil
 		},
-		waitFn: func(ctx context.Context, _ pdriver.Handle) (pdriver.Exit, error) {
-			select {
-			case exit := <-waitCh:
-				return exit, nil
-			case <-ctx.Done():
-				return pdriver.Exit{}, ctx.Err()
-			}
+		waitFn: func(_ context.Context, handle pdriver.Handle) (pdriver.Exit, error) {
+			<-release
+			return pdriver.Exit{Result: &proto.TaskResult{TaskID: handle.TaskID, Status: proto.TaskStatusDone, Attempt: handle.Attempt}}, nil
 		},
 	}
+	w := newTestRuntime(t, driver, 1)
+	reported := make(chan proto.TaskResult, 2)
+	w.cfg.ReportResult = func(result proto.TaskResult) error { reported <- result; return nil }
+	w.Resume(&proto.Task{ID: "run-1:a", RunID: "run-1", StepName: "a", Attempt: 2})
+	w.Resume(&proto.Task{ID: "run-1:b", RunID: "run-1", StepName: "b", Attempt: 2})
+	var busy *iagent.BusyError
+	if err := w.Dispatch(context.Background(), &proto.Task{ID: "run-2:a", RunID: "run-2", StepName: "a", Attempt: 1}); !errors.As(err, &busy) {
+		t.Fatalf("Dispatch = %v, want busy", err)
+	}
+	close(release)
+	for range 2 {
+		select {
+		case got := <-reported:
+			if got.Status != proto.TaskStatusDone || got.Attempt != 2 {
+				t.Fatalf("result = %+v", got)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("result was not reported")
+		}
+	}
+}
 
-	var reported atomic.Pointer[proto.TaskResult]
+// While the driver cannot look, the step stays tracked and nothing is
+// reported. A cancel in that time stops what is found afterwards.
+func TestCancelWhileResumeCannotLook(t *testing.T) {
+	defer func(d time.Duration) { recoverRetryEvery = d }(recoverRetryEvery)
+	recoverRetryEvery = time.Millisecond
+	var reachable atomic.Bool
+	var looked atomic.Int32
+	driver := &fakeDriver{recoverFn: func(task *proto.Task, key string) (pdriver.Handle, error) {
+		looked.Add(1)
+		if !reachable.Load() {
+			return pdriver.Handle{}, errors.New("daemon unreachable")
+		}
+		return pdriver.TaskHandle(task, key), nil
+	}}
 	w := newTestRuntime(t, driver, 1)
 	w.cfg.ReportResult = func(result proto.TaskResult) error {
-		reported.Store(&result)
+		t.Errorf("reported %+v", result)
 		return nil
 	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go w.Observe(ctx)
-
-	if !waitUntil(2*time.Second, func() bool {
-		w.mu.Lock()
-		defer w.mu.Unlock()
-		_, ok := w.active["key-a"]
-		return ok
-	}) {
-		t.Fatal("recovered handle was not registered")
+	w.Resume(&proto.Task{ID: "run-1:a", RunID: "run-1", StepName: "a", Attempt: 1})
+	if !waitUntil(2*time.Second, func() bool { return looked.Load() > 2 }) {
+		t.Fatal("the driver was not asked again")
 	}
-
-	waitCh <- pdriver.Exit{Result: &proto.TaskResult{TaskID: recovered.TaskID, Status: proto.TaskStatusDone, Attempt: 1}}
-
-	if !waitUntil(2*time.Second, func() bool { return reported.Load() != nil }) {
-		t.Fatal("ReportResult was not called after recovered handle completed")
+	if err := w.CancelRun(context.Background(), "run-1"); err != nil {
+		t.Fatal(err)
 	}
-	got := reported.Load()
-	if got.TaskID != recovered.TaskID || got.RuntimeID != "test-worker" {
-		t.Fatalf("reported result = %#v", got)
+	reachable.Store(true)
+	if !waitUntil(2*time.Second, func() bool { return driver.stopCallCount() == 1 }) {
+		t.Fatal("the canceled step was not stopped")
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.inFlight != 0 || len(w.active) != 0 {
+		t.Fatalf("inFlight = %d, active = %d, want none", w.inFlight, len(w.active))
 	}
 }
 
@@ -329,11 +345,10 @@ func TestDeadlineStopsStepBeforeReportingIt(t *testing.T) {
 					stopped.Store(true)
 					return nil
 				},
-				recoverFn: func(context.Context) ([]pdriver.Handle, error) {
-					if !recovered {
-						return nil, nil
-					}
-					return []pdriver.Handle{{RuntimeKey: "key-a", TaskID: "run-1:a", RunID: "run-1", Attempt: 1, Deadline: &deadline}}, nil
+				recoverFn: func(task *proto.Task, key string) (pdriver.Handle, error) {
+					handle := pdriver.TaskHandle(task, key)
+					handle.Deadline = task.Deadline
+					return handle, nil
 				},
 			}
 			w := newTestRuntime(t, driver, 1)
@@ -350,13 +365,12 @@ func TestDeadlineStopsStepBeforeReportingIt(t *testing.T) {
 				reported <- w.Dispatch(context.Background(), &proto.Task{ID: "run-1:a", RunID: "run-1", StepName: "a", Attempt: 2})
 				return nil
 			}
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			go w.Observe(ctx)
-			if !recovered {
-				if err := w.Dispatch(ctx, &proto.Task{ID: "run-1:a", RunID: "run-1", StepName: "a", Attempt: 1, Deadline: &deadline}); err != nil {
-					t.Fatal(err)
-				}
+			ctx := context.Background()
+			task := &proto.Task{ID: "run-1:a", RunID: "run-1", StepName: "a", Attempt: 1, Deadline: &deadline}
+			if recovered {
+				w.Resume(task)
+			} else if err := w.Dispatch(ctx, task); err != nil {
+				t.Fatal(err)
 			}
 			select {
 			case err := <-reported:

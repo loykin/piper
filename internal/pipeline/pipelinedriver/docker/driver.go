@@ -8,6 +8,7 @@ import (
 	"context"
 	"debug/elf"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -19,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
 	dockerclient "github.com/moby/moby/client"
@@ -39,7 +41,6 @@ const (
 	labelRunID      = "piper.run-id"
 	labelStepName   = "piper.step-name"
 	labelAttempt    = "piper.attempt"
-	labelDeadline   = "piper.deadline"
 )
 
 // Config configures the DockerDriver.
@@ -171,15 +172,8 @@ func (d *Driver) Start(ctx context.Context, task *proto.Task, spec pipelinedrive
 		return pipelinedriver.Handle{}, fmt.Errorf("build agent args: %w", err)
 	}
 
-	handle := pipelinedriver.Handle{
-		RuntimeKey: spec.RuntimeKey,
-		RuntimeID:  d.cfg.RuntimeID,
-		TaskID:     task.ID,
-		RunID:      task.RunID,
-		StepName:   task.StepName,
-		Attempt:    task.Attempt,
-		Deadline:   task.Deadline,
-	}
+	handle := pipelinedriver.TaskHandle(task, spec.RuntimeKey)
+	handle.Deadline = task.Deadline
 
 	// Container command: piper agent exec with container-side paths.
 	cmd := append([]string{pipelinedriver.ContainerPiperBin}, agentArgs...)
@@ -207,9 +201,6 @@ func (d *Driver) Start(ctx context.Context, task *proto.Task, spec pipelinedrive
 		labelRunID:      task.RunID,
 		labelStepName:   task.StepName,
 		labelAttempt:    strconv.Itoa(task.Attempt),
-	}
-	if task.Deadline != nil {
-		labels[labelDeadline] = task.Deadline.Format(time.RFC3339Nano)
 	}
 
 	networkMode := container.NetworkMode("bridge")
@@ -281,7 +272,7 @@ func (d *Driver) Wait(ctx context.Context, handle pipelinedriver.Handle) (pipeli
 	d.mu.Unlock()
 
 	if containerID == "" {
-		return pipelinedriver.Exit{InfraFailure: fmt.Errorf("container %q not tracked", handle.RuntimeKey)}, nil
+		return pipelinedriver.Exit{InfraFailure: errors.New("the step's container no longer exists")}, nil
 	}
 
 	waitResult := d.client.ContainerWait(ctx, containerID, dockerclient.ContainerWaitOptions{
@@ -335,45 +326,24 @@ func (d *Driver) Stop(ctx context.Context, handle pipelinedriver.Handle, grace t
 	return nil
 }
 
-// Recover re-attaches to running and exited containers. Exited containers are
-// returned so Wait can immediately collect their result before removal.
-func (d *Driver) Recover(ctx context.Context) ([]pipelinedriver.Handle, error) {
-	f := make(dockerclient.Filters).
-		Add("label", labelManaged+"=true").
-		Add("label", labelPipeline+"=true").
-		Add("label", labelRuntimeID+"="+d.cfg.RuntimeID)
-	listResult, err := d.client.ContainerList(ctx, dockerclient.ContainerListOptions{All: true, Filters: f})
+// Recover re-attaches to the step's container, running or exited.
+func (d *Driver) Recover(ctx context.Context, task *proto.Task, runtimeKey string) (pipelinedriver.Handle, error) {
+	handle := pipelinedriver.TaskHandle(task, runtimeKey)
+	inspect, err := d.client.ContainerInspect(ctx, runtimeKey, dockerclient.ContainerInspectOptions{})
+	if cerrdefs.IsNotFound(err) {
+		return handle, nil
+	}
 	if err != nil {
-		return nil, fmt.Errorf("docker recover: list containers: %w", err)
+		return pipelinedriver.Handle{}, fmt.Errorf("docker recover: inspect container: %w", err)
 	}
-	containers := listResult.Items
-
-	var handles []pipelinedriver.Handle
-	for _, c := range containers {
-		runtimeKey := c.Labels[labelRuntimeKey]
-		if runtimeKey == "" {
-			continue
-		}
-		attempt, _ := strconv.Atoi(c.Labels[labelAttempt])
-		handle := pipelinedriver.Handle{
-			RuntimeKey: runtimeKey,
-			RuntimeID:  d.cfg.RuntimeID,
-			TaskID:     c.Labels[labelTaskID],
-			RunID:      c.Labels[labelRunID],
-			StepName:   c.Labels[labelStepName],
-			Attempt:    attempt,
-		}
-		// One that already ended has no deadline: its own result counts.
-		if deadline, err := time.Parse(time.RFC3339Nano, c.Labels[labelDeadline]); err == nil && c.State == container.StateRunning {
-			handle.Deadline = &deadline
-		}
-		d.mu.Lock()
-		d.active[runtimeKey] = c.ID
-		d.mu.Unlock()
-		handles = append(handles, handle)
-		slog.Info("docker: recovered container", "runtime_key", runtimeKey, "container_id", c.ID[:12])
+	// One that already ended has no deadline: its own result counts.
+	if inspect.Container.State != nil && inspect.Container.State.Running {
+		handle.Deadline = task.Deadline
 	}
-	return handles, nil
+	d.mu.Lock()
+	d.active[runtimeKey] = inspect.Container.ID
+	d.mu.Unlock()
+	return handle, nil
 }
 
 func containerTaskFile(runtimeKey string) string {

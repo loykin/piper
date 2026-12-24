@@ -31,7 +31,6 @@ type BaremetalBackendConfig struct {
 	RemoteStore bool
 	LogClient   logsink.PushClient
 	Complete    func(proto.TaskResult) error
-	RenewLeases func(runtimeID string, taskIDs []string)
 
 	// Driver overrides the constructed baremetaldriver.Driver. Test-only; nil
 	// in production builds the real driver via baremetaldriver.New.
@@ -53,7 +52,6 @@ func NewBaremetalBackend(cfg BaremetalBackendConfig) (*BaremetalBackend, error) 
 	driver := cfg.Driver
 	if driver == nil {
 		d, err := baremetaldriver.New(baremetaldriver.Config{
-			RuntimeID:   localBaremetalRuntimeID,
 			MetaDir:     cfg.MetaDir,
 			RemoteStore: cfg.RemoteStore,
 		})
@@ -71,12 +69,6 @@ func NewBaremetalBackend(cfg BaremetalBackendConfig) (*BaremetalBackend, error) 
 		PlanStep:     cfg.PlanStep,
 		LogClient:    cfg.LogClient,
 		ReportResult: cfg.Complete,
-		RenewLeases: func(taskIDs []string) error {
-			if cfg.RenewLeases != nil {
-				cfg.RenewLeases(localBaremetalRuntimeID, taskIDs)
-			}
-			return nil
-		},
 	})
 	if err != nil {
 		return nil, err
@@ -101,6 +93,9 @@ func (b *BaremetalBackend) Dispatch(ctx context.Context, task *proto.Task) error
 	return err
 }
 
+// Resume takes no lock: Dispatch holds it while an image is pulled.
+func (b *BaremetalBackend) Resume(task *proto.Task) { b.runtime.Resume(task) }
+
 func (b *BaremetalBackend) CancelRun(ctx context.Context, runID string) error {
 	if b == nil || b.runtime == nil || runID == "" {
 		return nil
@@ -118,14 +113,6 @@ func (b *BaremetalBackend) ReleaseRun(runID string) {
 		delete(b.canceled, runID)
 	}
 	b.mu.Unlock()
-}
-
-// Observe recovers processes from a previous Piper process and renews leases
-// until ctx is canceled.
-func (b *BaremetalBackend) Observe(ctx context.Context) {
-	if b != nil && b.runtime != nil {
-		b.runtime.Observe(ctx)
-	}
 }
 
 func (b *BaremetalBackend) markCanceledLocked(runID string) {

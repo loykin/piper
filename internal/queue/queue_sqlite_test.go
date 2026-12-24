@@ -63,7 +63,7 @@ func TestQueueCompleteFinalizesRunAgainstRealSQLite(t *testing.T) {
 	}
 	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: runID})
 
-	task := q.takeReadyTask("", "")
+	task := q.takeReadyTask("")
 	if task == nil {
 		t.Fatal("expected a ready task")
 	}
@@ -155,7 +155,7 @@ func TestQueueDuplicateStaleFutureResultAgainstRealSQLite(t *testing.T) {
 		pl := singleStepPipeline("sqlite-dup")
 		dag, _ := pipeline.BuildDAG(pl)
 		q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: runID})
-		task := q.takeReadyTask("", "")
+		task := q.takeReadyTask("")
 		if task == nil {
 			t.Fatal("expected a ready task")
 		}
@@ -184,7 +184,7 @@ func TestQueueDuplicateStaleFutureResultAgainstRealSQLite(t *testing.T) {
 		pl := singleStepPipeline("sqlite-stale")
 		dag, _ := pipeline.BuildDAG(pl)
 		q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: runID})
-		task := q.takeReadyTask("", "")
+		task := q.takeReadyTask("")
 		if task == nil {
 			t.Fatal("expected a ready task")
 		}
@@ -193,7 +193,7 @@ func TestQueueDuplicateStaleFutureResultAgainstRealSQLite(t *testing.T) {
 		if err := q.Complete(ctx, proto.TaskResult{TaskID: task.ID, Status: proto.TaskStatusFailed, StartedAt: now, EndedAt: now, Attempt: 1}); err != nil {
 			t.Fatalf("fail attempt 1: %v", err)
 		}
-		task2 := q.takeReadyTask("", "")
+		task2 := q.takeReadyTask("")
 		if task2 == nil {
 			t.Fatal("no retry task available")
 		}
@@ -214,7 +214,7 @@ func TestQueueDuplicateStaleFutureResultAgainstRealSQLite(t *testing.T) {
 		pl := singleStepPipeline("sqlite-future")
 		dag, _ := pipeline.BuildDAG(pl)
 		q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: runID})
-		task := q.takeReadyTask("", "")
+		task := q.takeReadyTask("")
 		if task == nil {
 			t.Fatal("expected a ready task")
 		}

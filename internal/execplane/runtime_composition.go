@@ -296,7 +296,7 @@ func composeNotebookRuntime(cfg Config, repos *execstore.Repos, stats *statsstor
 }
 
 // pipelineRuntime is the composed pipeline runtime: the queue's backend,
-// its pipeline gate, and the observer that recovers and reconciles its work.
+// its pipeline gate, and, for a runtime that needs one, its reconcile loop.
 type pipelineRuntime struct {
 	backend   queue.ExecutionBackend
 	validator pipeline.RuntimeValidator
@@ -309,9 +309,7 @@ func composePipelineRuntime(cfg Config, ctx context.Context, planStep func(conte
 		if applied {
 			// Only persist metrics/publish metric.recorded for a report that
 			// actually transitioned the step — a duplicate report for an
-			// already-terminal step (e.g. k8s Job recovery re-observing a
-			// Job that finished before the last server restart, see
-			// k8slauncher.RecoverJobs) must not re-insert metrics or
+			// already-terminal step must not re-insert metrics or
 			// re-trigger metric-based Alert Rule notifications.
 			persistTaskMetrics(context.Background(), stats, publisher, result)
 		}
@@ -325,22 +323,21 @@ func composePipelineRuntime(cfg Config, ctx context.Context, planStep func(conte
 			Context: ctx, Client: cfg.Runtime.K8s.Client, Namespaces: cfg.Runtime.K8s.Namespaces,
 			PipelineRunnerImage: cfg.Runtime.K8s.PipelineRunnerImage, ImagePullPolicy: cfg.Runtime.K8s.ImagePullPolicy,
 			TTLAfterFinished: cfg.Runtime.K8s.TTLAfterFinished, PlanStep: planStep,
-			LogClient: logClient, Complete: complete, RenewLeases: q.RenewLeases,
-			KnownTask: q.IsTrackingTask,
+			LogClient: logClient, Complete: complete,
 		})
 		return pipelineRuntime{backend: backend, validator: backend, observer: backend}, err
 	case RuntimeDocker:
 		backend, err := pipelinedispatch.NewDockerBackend(pipelinedispatch.DockerBackendConfig{
 			Network: cfg.Runtime.Docker.Network, Concurrency: cfg.Runtime.Docker.Concurrency, PlanStep: planStep,
-			LogClient: logClient, Complete: complete, RenewLeases: q.RenewLeases,
+			LogClient: logClient, Complete: complete,
 		})
-		return pipelineRuntime{backend: backend, validator: backend, observer: backend}, err
+		return pipelineRuntime{backend: backend, validator: backend}, err
 	case RuntimeBaremetal:
 		backend, err := pipelinedispatch.NewBaremetalBackend(pipelinedispatch.BaremetalBackendConfig{
 			MetaDir: pipelineMetaDir(cfg), Concurrency: cfg.Runtime.Baremetal.Concurrency, PlanStep: planStep,
-			LogClient: logClient, Complete: complete, RenewLeases: q.RenewLeases,
+			LogClient: logClient, Complete: complete,
 		})
-		return pipelineRuntime{backend: backend, validator: backend, observer: backend}, err
+		return pipelineRuntime{backend: backend, validator: backend}, err
 	default:
 		return pipelineRuntime{}, fmt.Errorf("runtime.type must be k8s, docker, or baremetal")
 	}

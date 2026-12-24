@@ -41,8 +41,8 @@ func (d *fakeDirectDriver) Stop(ctx context.Context, handle pdriver.Handle, _ ti
 	return nil
 }
 
-func (d *fakeDirectDriver) Recover(context.Context) ([]pdriver.Handle, error) {
-	return nil, nil
+func (d *fakeDirectDriver) Recover(_ context.Context, task *proto.Task, runtimeKey string) (pdriver.Handle, error) {
+	return pdriver.TaskHandle(task, runtimeKey), nil
 }
 
 // testPlanStep stands in for access.Planner.Step.

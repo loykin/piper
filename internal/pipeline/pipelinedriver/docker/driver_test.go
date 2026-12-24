@@ -26,16 +26,8 @@ var _ pipelinedriver.Driver = (*Driver)(nil)
 
 func TestDockerDriverContract(t *testing.T) {
 	drivertest.RunContract(t, func() pipelinedriver.Driver {
-		return NewWithClient(Config{RuntimeID: "contract-test"}, &emptyDockerClient{})
+		return NewWithClient(Config{RuntimeID: "contract-test"}, &inspectDockerClient{})
 	})
-}
-
-// emptyDockerClient implements only the methods exercised by the contract tests
-// (ContainerList for Recover on empty state). All other methods panic if called.
-type emptyDockerClient struct{ dockerclient.APIClient }
-
-func (c *emptyDockerClient) ContainerList(_ context.Context, _ dockerclient.ContainerListOptions) (dockerclient.ContainerListResult, error) {
-	return dockerclient.ContainerListResult{}, nil
 }
 
 func TestDockerDriverAppliesStepResources(t *testing.T) {

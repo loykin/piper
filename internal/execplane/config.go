@@ -255,19 +255,13 @@ type StatsBackendConfig struct {
 	ManageRetention bool          `yaml:"manage_retention" mapstructure:"manage_retention"`
 }
 
-// QueueConfig controls the master's run/step state machine: retry policy and
-// the grace period a "running" step gets after a server restart before it's
-// treated as failed/retried instead of being re-dispatched immediately.
+// QueueConfig is the queue's retry policy.
 type QueueConfig struct {
 	// MaxAttempts is the total attempts per step, including the first try.
 	// Zero/unset means 1 (no automatic retry).
 	MaxAttempts int `yaml:"max_attempts"   mapstructure:"max_attempts"`
 	// RetryDelay is the delay before a retried step becomes ready again.
 	RetryDelay time.Duration `yaml:"retry_delay"    mapstructure:"retry_delay"`
-	// RecoveryGrace is how long a step that was "running" when the server
-	// crashed waits for the owned runtime to recover it before being failed or
-	// retried. Zero/unset means a built-in default.
-	RecoveryGrace time.Duration `yaml:"recovery_grace" mapstructure:"recovery_grace"`
 }
 
 type ScheduleConfig struct {

@@ -18,6 +18,11 @@ import (
 // orchestration policy such as retry, dependency skip, or run finalization.
 type ExecutionBackend interface {
 	Dispatch(ctx context.Context, task *proto.Task) error
+	// Resume takes over a step an earlier server process dispatched: it still
+	// runs, has ended, or is gone. Whatever is found comes back as the step's
+	// result, like for a dispatched one. It must not block: the queue calls it
+	// under its lock, so that a cancel always finds the step taken over.
+	Resume(task *proto.Task)
 }
 
 // CancelableBackend is implemented by active backends that can stop in-flight
@@ -25,14 +30,6 @@ type ExecutionBackend interface {
 type CancelableBackend interface {
 	ExecutionBackend
 	CancelRun(ctx context.Context, runID string) error
-}
-
-// TaskOwner reports the worker selected by an active backend for a task.
-// It lets the queue validate worker-originated completion without owning
-// backend placement details.
-type TaskOwner interface {
-	OwnerForTask(taskID string) string
-	ReleaseTask(taskID string)
 }
 
 // RunOwner releases backend-side placement state once a run is terminal.

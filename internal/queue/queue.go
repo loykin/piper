@@ -29,11 +29,6 @@ const (
 	taskReady    taskStatus = "ready"
 	taskRunning  taskStatus = "running"
 	taskRetrying taskStatus = "retrying"
-	// taskRecovering is a transient post-restart state for a step that was
-	// running when the server crashed: it waits up to Queue.recoveryGrace for
-	// the owning worker to reconnect and renew its lease before falling back
-	// to failOrRetryLocked, instead of being re-dispatched immediately.
-	taskRecovering taskStatus = "recovering"
 	// taskDone and taskFailed use proto constants to stay in sync with worker/agent reporting.
 	taskDone     taskStatus = proto.TaskStatusDone
 	taskFailed   taskStatus = proto.TaskStatusFailed
@@ -42,17 +37,15 @@ const (
 )
 
 type taskEntry struct {
-	task              *proto.Task
-	step              *pipeline.Step
-	status            taskStatus
-	attempts          int
-	maxAttempts       int
-	assignedRuntimeID string
-	startedAt         *time.Time
-	leaseAt           *time.Time
-	// timer is the single per-entry timer slot: retry-delay, busy-requeue and
-	// recovery-grace are mutually exclusive (an entry is only ever in one of
-	// those states at a time), so one slot is enough.
+	task        *proto.Task
+	step        *pipeline.Step
+	status      taskStatus
+	attempts    int
+	maxAttempts int
+	startedAt   *time.Time
+	// timer is the single per-entry timer slot: retry-delay and busy-requeue
+	// are mutually exclusive (an entry is only ever in one of those states at
+	// a time), so one slot is enough.
 	timer *time.Timer
 }
 
@@ -67,23 +60,22 @@ type runEntry struct {
 
 // Queue is the DAG-aware task queue for distributed worker execution.
 type Queue struct {
-	mu            sync.Mutex
-	runs          map[string]*runEntry // runID → entry
-	runRepo       run.Repository
-	stepRepo      run.StepRepository
-	backend       ExecutionBackend // nil means dispatch is disabled
-	serverCtx     context.Context  // cancelled on server shutdown; used for backend dispatch
-	maxAttempts   int              // total attempts, including the first try
-	retryDelay    time.Duration
-	recoveryGrace time.Duration                                                  // how long a recovered "running" step waits for the worker to reconnect
-	OnRunSuccess  func(ctx context.Context, runID string, pl *pipeline.Pipeline) // called (async) when a run succeeds
-	OnRunOutcome  func(ctx context.Context, projectID, runID, status string, pl *pipeline.Pipeline)
-	events        event.Publisher
+	mu           sync.Mutex
+	runs         map[string]*runEntry // runID → entry
+	runRepo      run.Repository
+	stepRepo     run.StepRepository
+	backend      ExecutionBackend // nil means dispatch is disabled
+	serverCtx    context.Context  // cancelled on server shutdown; used for backend dispatch
+	maxAttempts  int              // total attempts, including the first try
+	retryDelay   time.Duration
+	OnRunSuccess func(ctx context.Context, runID string, pl *pipeline.Pipeline) // called (async) when a run succeeds
+	OnRunOutcome func(ctx context.Context, projectID, runID, status string, pl *pipeline.Pipeline)
+	events       event.Publisher
 	// pendingWrites accumulates repository writes decided by the current
 	// locked call while q.mu is held (see appendWrite). Only ever touched
 	// under q.mu, same as every other field on Queue — no separate
 	// synchronization needed. Each top-level entry point (Complete, Cancel,
-	// Cleanup, a fired timer, ...) drains it into a local slice and calls
+	// a fired timer, ...) drains it into a local slice and calls
 	// flushPending *after* releasing q.mu, so the DB I/O itself never happens
 	// while the lock is held. There is no owned goroutine or background
 	// queue: the write runs synchronously, on whatever goroutine triggered
@@ -98,10 +90,10 @@ type Queue struct {
 	pendingEffects []func(ctx context.Context)
 	// wg tracks every ephemeral goroutine the queue spawns on its own
 	// initiative — the dispatch goroutine in dispatchIfNeeded and each armed
-	// entry.timer's AfterFunc callback (retry, requeue, recovery
-	// grace). Close blocks until this drains (or its context expires) so a
-	// caller tearing down the server never closes the DB out from under a
-	// write one of these goroutines is still in the middle of flushing.
+	// entry.timer's AfterFunc callback (retry, requeue). Close blocks until
+	// this drains (or its context expires) so a caller tearing down the server
+	// never closes the DB out from under a write one of these goroutines is
+	// still in the middle of flushing.
 	// Add(1) always happens under q.mu, at the same point the goroutine/timer
 	// is created; Done() is called exactly once per Add — either by the
 	// goroutine/callback itself, or by stopEntryTimerLocked when it manages
@@ -110,9 +102,8 @@ type Queue struct {
 }
 
 // Close waits for every in-flight queue-initiated goroutine (dispatch calls,
-// armed retry/requeue/recovery-grace timers) to finish, bounded by ctx. Call
-// this — with serverCtx (the context passed to NewQueue) still live — before
-// cancelling that context or closing the repositories it writes to: a
+// armed retry/requeue timers) to finish, bounded by ctx. Call this — with
+// serverCtx (the context passed to NewQueue) still live — before cancelling that context or closing the repositories it writes to: a
 // goroutine that's mid-flush needs both to still be alive to complete
 // durably. Returns ctx.Err() if the deadline/cancellation won first.
 func (q *Queue) Close(ctx context.Context) error {
@@ -254,22 +245,6 @@ func (q *Queue) SetRetryPolicy(maxAttempts int, retryDelay time.Duration) {
 	q.retryDelay = retryDelay
 }
 
-// defaultRecoveryGrace is used when SetRecoveryGracePeriod is never called
-// (or called with d<=0). It must comfortably exceed the worker's lease
-// renewal interval (10s, see leaseLoop) so a single missed tick doesn't
-// spuriously fail an otherwise-healthy recovered run.
-const defaultRecoveryGrace = 45 * time.Second
-
-// SetRecoveryGracePeriod configures how long a step that was "running" when
-// the server crashed waits, after restart, for its owning worker to
-// reconnect and renew its lease before failOrRetryLocked runs. d<=0 resets
-// to defaultRecoveryGrace.
-func (q *Queue) SetRecoveryGracePeriod(d time.Duration) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	q.recoveryGrace = d
-}
-
 // MakeTaskID creates a task ID from runID and stepName.
 func MakeTaskID(runID, stepName string) string {
 	return runID + ":" + stepName
@@ -331,7 +306,8 @@ type RecoveredStep struct {
 }
 
 // Recover registers a run that has already run in part: one interrupted by a
-// restart, or a retried one. Steps absent from recovered are pending. A run
+// restart, or a retried one. Steps absent from recovered are pending; a
+// running one is handed to the backend (ExecutionBackend.Resume). A run
 // the queue already tracks is left as it is: the reconciler and a retry may
 // both find the same run untracked, and only the first of them adds it.
 func (q *Queue) Recover(ctx context.Context, in RunInput, recovered []RecoveredStep) {
@@ -372,18 +348,16 @@ func (q *Queue) recoverLocked(ctx context.Context, in RunInput, recovered []Reco
 		case run.StepDone, run.StepFailed, run.StepSkipped, run.StepCanceled:
 			q.transitionTaskLocked(entry, taskStatus(rs.Status))
 		case run.StepRunning:
-			// Step was in-flight when the server crashed. Rather than
-			// re-dispatching immediately (which risks a duplicate
-			// side-effecting workload racing the original, still-running
-			// one), wait up to recoveryGrace for the owning worker to
-			// reconnect and renew its lease — see RenewLeases and
-			// scheduleRecoveryGraceLocked.
-			q.transitionTaskLocked(entry, taskRecovering)
+			// It was started before the restart. Only the runtime can tell
+			// whether it still runs, ended or is gone.
+			q.transitionTaskLocked(entry, taskRunning)
 			entry.startedAt = rs.StartedAt
-			now := time.Now()
-			entry.leaseAt = &now
-			q.emit(projectID, "step.recovering", map[string]any{"run_id": runID, "step": s.Name})
-			q.scheduleRecoveryGraceLocked(runID, entry)
+			entry.task.Attempt = rs.Attempts
+			entry.task.Deadline = stepDeadline(&s, rs.StartedAt)
+			if q.backend != nil {
+				task := *entry.task // the queue changes its own on a retry
+				q.backend.Resume(&task)
+			}
 		default:
 			// Waiting to start. Attempts on it are from before a retry: the
 			// next one continues the number, because the runtime key contains
@@ -422,11 +396,9 @@ func (q *Queue) Complete(ctx context.Context, result proto.TaskResult) error {
 
 // CompleteApplied is like Complete but additionally reports whether the
 // result produced a real state transition, as opposed to being ignored
-// because the step was already terminal (a duplicate/stale report — e.g.
-// from k8s Job recovery re-observing an already-finished Job after a server
-// restart, see RecoverJobs). Callers that perform side effects alongside
-// completion (persisting metrics, publishing events) must gate those side
-// effects on `applied` so they stay idempotent the same way step/run state
+// because the step was already terminal (a duplicate/stale report).
+// Callers that perform side effects alongside completion (persisting metrics,
+// publishing events) must gate those side effects on `applied` so they stay idempotent the same way step/run state
 // already is — persisting unconditionally before calling Complete lets a
 // duplicate report re-trigger those side effects even though Complete
 // itself correctly no-ops.
@@ -455,21 +427,6 @@ func (q *Queue) completeLocked(ctx context.Context, result proto.TaskResult) (er
 	if !ok {
 		return fmt.Errorf("step %s not found in run %s", stepName, runID), false, q.takePendingLocked()
 	}
-	ownerID := entry.assignedRuntimeID
-	if ownerID == "" {
-		ownerID = entry.task.RuntimeID
-	}
-	if ownerID == "" {
-		if owner, ok := q.backend.(TaskOwner); ok {
-			ownerID = owner.OwnerForTask(result.TaskID)
-		}
-	}
-	if ownerID != "" && result.RuntimeID == "" {
-		return fmt.Errorf("task %s completion missing runtime identity", result.TaskID), false, q.takePendingLocked()
-	}
-	if result.RuntimeID != "" && ownerID != "" && result.RuntimeID != ownerID {
-		return fmt.Errorf("task %s owned by runtime %q, result from %q rejected", result.TaskID, ownerID, result.RuntimeID), false, q.takePendingLocked()
-	}
 	resultAttempt := result.Attempt
 	if resultAttempt == 0 {
 		resultAttempt = 1
@@ -492,10 +449,6 @@ func (q *Queue) completeLocked(ctx context.Context, result proto.TaskResult) (er
 		return fmt.Errorf("task %s: result attempt %d exceeds current attempt %d", result.TaskID, resultAttempt, entry.attempts), false, q.takePendingLocked()
 	}
 
-	if owner, ok := q.backend.(TaskOwner); ok {
-		owner.ReleaseTask(result.TaskID)
-	}
-
 	if entry.attempts == 0 {
 		entry.attempts = resultAttempt
 	}
@@ -507,7 +460,6 @@ func (q *Queue) completeLocked(ctx context.Context, result proto.TaskResult) (er
 		q.stopEntryTimerLocked(entry)
 		q.transitionTaskLocked(entry, taskDone)
 		entry.startedAt = nil
-		entry.leaseAt = nil
 		projectID, attempts := r.projectID, entry.attempts
 		q.appendEffect(func(context.Context) {
 			q.emit(projectID, "step.done", map[string]any{"run_id": runID, "step": stepName, "attempts": attempts})
@@ -538,9 +490,7 @@ func (q *Queue) completeLocked(ctx context.Context, result proto.TaskResult) (er
 
 // failOrRetryLocked marks entry retrying (if attempts remain) or terminally
 // failed (skipping downstream steps and finalizing the run if that was the
-// last non-terminal step). It mirrors Complete()'s non-done branch so
-// recovery grace expiry, which has no result, gets identical retry/finalize
-// semantics instead of duplicating this decision. Called with q.mu held.
+// last non-terminal step). Called with q.mu held.
 func (q *Queue) failOrRetryLocked(ctx context.Context, r *runEntry, entry *taskEntry, errMsg string, startedAt *time.Time, endedAt time.Time) {
 	runID := r.runID
 	stepName := entry.step.Name
@@ -548,9 +498,7 @@ func (q *Queue) failOrRetryLocked(ctx context.Context, r *runEntry, entry *taskE
 	if entry.attempts < entry.maxAttempts {
 		q.stopEntryTimerLocked(entry)
 		q.transitionTaskLocked(entry, taskRetrying)
-		entry.assignedRuntimeID = ""
 		entry.startedAt = nil
-		entry.leaseAt = nil
 		retryingStep := &run.Step{
 			ProjectID: r.projectID,
 			RunID:     runID,
@@ -571,7 +519,6 @@ func (q *Queue) failOrRetryLocked(ctx context.Context, r *runEntry, entry *taskE
 	q.stopEntryTimerLocked(entry)
 	q.transitionTaskLocked(entry, taskFailed)
 	entry.startedAt = nil
-	entry.leaseAt = nil
 	projectID, attempts := r.projectID, entry.attempts
 	q.appendEffect(func(context.Context) {
 		q.emit(projectID, "step.failed", map[string]any{"run_id": runID, "step": stepName, "attempts": attempts, "error": errMsg})
@@ -714,7 +661,6 @@ func (q *Queue) Cancel(ctx context.Context, projectID, runID string) error {
 	q.mu.Lock()
 	r, ok := q.runs[runID]
 	b := q.backend
-	owner, hasOwner := b.(TaskOwner)
 	if ok {
 		projectID = r.projectID
 		for _, entry := range r.tasks {
@@ -739,15 +685,6 @@ func (q *Queue) Cancel(ctx context.Context, projectID, runID string) error {
 				q.appendWrite("step canceled "+entry.task.ID, func(ctx context.Context) error {
 					return q.stepRepo.Upsert(ctx, canceledStep)
 				})
-				// A dispatched-but-never-Complete()'d task (the normal case
-				// for a cancel: the worker stops it without reporting a
-				// result) would otherwise never release its router-level
-				// capacity reservation, permanently starving future
-				// dispatches to this agent. Safe to call unconditionally —
-				// ReleaseTask no-ops for tasks that were never dispatched.
-				if hasOwner {
-					owner.ReleaseTask(entry.task.ID)
-				}
 			}
 		}
 		q.finalizeRunLocked(r, run.StatusCanceled)
@@ -784,18 +721,23 @@ func (q *Queue) promoteReady(ctx context.Context, r *runEntry) {
 	}
 }
 
+// stepDeadline is when an attempt started at startedAt reaches the step's
+// options.timeout; nil without a limit.
+func stepDeadline(step *pipeline.Step, startedAt *time.Time) *time.Time {
+	if step.Options.Timeout <= 0 || startedAt == nil {
+		return nil
+	}
+	deadline := startedAt.Add(time.Duration(step.Options.Timeout) * time.Second)
+	return &deadline
+}
+
 func (q *Queue) startTaskLocked(_ context.Context, runID string, entry *taskEntry) {
 	entry.attempts++
 	entry.task.Attempt = entry.attempts
 	q.transitionTaskLocked(entry, taskRunning)
 	now := time.Now()
 	entry.startedAt = &now
-	entry.leaseAt = &now
-	entry.task.Deadline = nil
-	if timeout := entry.step.Options.Timeout; timeout > 0 {
-		deadline := now.Add(time.Duration(timeout) * time.Second)
-		entry.task.Deadline = &deadline
-	}
+	entry.task.Deadline = stepDeadline(entry.step, &now)
 	// Emitted immediately (not deferred via appendEffect like the terminal
 	// events below): a crash between this event and its write below just
 	// means the step is recovered as never-started on restart — safe, no
@@ -812,89 +754,6 @@ func (q *Queue) startTaskLocked(_ context.Context, runID string, entry *taskEntr
 	q.appendWrite("step running "+entry.task.ID, func(ctx context.Context) error {
 		return q.stepRepo.Upsert(ctx, runningStep)
 	})
-}
-
-// scheduleRecoveryGraceLocked arms entry.timer to fail (or retry, if a
-// retry policy is configured) a step that was "running" when the server
-// crashed, unless the owning worker reconnects and renews its lease for it
-// within the grace period (see RenewLeases, which promotes a matching
-// taskRecovering entry back to taskRunning and stops this timer). Called
-// with q.mu held.
-func (q *Queue) scheduleRecoveryGraceLocked(runID string, entry *taskEntry) {
-	grace := q.recoveryGrace
-	if grace <= 0 {
-		grace = defaultRecoveryGrace
-	}
-	q.stopEntryTimerLocked(entry)
-	q.wg.Add(1)
-	entry.timer = time.AfterFunc(grace, func() {
-		defer q.wg.Done()
-		outcome := q.recoveryGraceFiredLocked(runID, entry)
-		flushPending(context.Background(), outcome)
-	})
-}
-
-func (q *Queue) recoveryGraceFiredLocked(runID string, entry *taskEntry) pendingOutcome {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if q.serverCtx.Err() != nil || entry.status != taskRecovering {
-		return pendingOutcome{}
-	}
-	r, ok := q.runs[runID]
-	if !ok {
-		return pendingOutcome{}
-	}
-	entry.timer = nil
-	// Release the router-level reservation ourselves (no Complete() result on
-	// this path) and use a fresh context (the caller's is long dead by the
-	// time this fires).
-	if owner, ok := q.backend.(TaskOwner); ok {
-		owner.ReleaseTask(entry.task.ID)
-	}
-	q.failOrRetryLocked(context.Background(), r, entry, "recovery grace period expired without worker reconnect", entry.startedAt, time.Now())
-	return q.takePendingLocked()
-}
-
-// RenewLeases records that runtimeID is still executing the given tasks.
-// Runtime liveness and task state remain separate: only explicit task IDs renew leases.
-func (q *Queue) RenewLeases(runtimeID string, taskIDs []string) {
-	if runtimeID == "" || len(taskIDs) == 0 {
-		return
-	}
-	now := time.Now()
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	for _, taskID := range taskIDs {
-		runID, stepName, err := SplitTaskID(taskID)
-		if err != nil {
-			continue
-		}
-		r := q.runs[runID]
-		if r == nil {
-			continue
-		}
-		entry := r.tasks[stepName]
-		if entry == nil || (entry.status != taskRunning && entry.status != taskRecovering) {
-			continue
-		}
-		if entry.assignedRuntimeID == "" {
-			if entry.task.RuntimeID != "" && entry.task.RuntimeID != runtimeID {
-				continue
-			}
-			entry.assignedRuntimeID = runtimeID
-		}
-		if entry.assignedRuntimeID != runtimeID {
-			continue
-		}
-		if entry.status == taskRecovering {
-			// The owning worker reconnected and is still executing this task:
-			// stop waiting out the grace period and resume normal running state.
-			q.stopEntryTimerLocked(entry)
-			q.transitionTaskLocked(entry, taskRunning)
-			q.emit(r.projectID, "step.recovered", map[string]any{"run_id": runID, "step": stepName})
-		}
-		entry.leaseAt = &now
-	}
 }
 
 func (q *Queue) emit(projectID, eventType string, fields map[string]any) {
@@ -950,15 +809,8 @@ func (q *Queue) dispatchIfNeeded(ctx context.Context, entry *taskEntry) {
 			}
 			slog.Error("dispatch failed", "task_id", task.ID, "err", err)
 			now := time.Now()
-			runtimeID := task.RuntimeID
-			if owner, ok := b.(TaskOwner); ok {
-				if selectedRuntimeID := owner.OwnerForTask(task.ID); selectedRuntimeID != "" {
-					runtimeID = selectedRuntimeID
-				}
-			}
 			if completeErr := q.Complete(dispatchCtx, proto.TaskResult{
 				TaskID:    task.ID,
-				RuntimeID: runtimeID,
 				Status:    proto.TaskStatusFailed,
 				Error:     err.Error(),
 				StartedAt: now,
@@ -990,9 +842,7 @@ func (q *Queue) requeueBusyLocked(runID, stepName string, reason error) {
 	}
 	entry.task.Attempt = entry.attempts
 	q.transitionTaskLocked(entry, taskReady)
-	entry.assignedRuntimeID = ""
 	entry.startedAt = nil
-	entry.leaseAt = nil
 	slog.Info("task requeued after retryable dispatch failure", "task_id", entry.task.ID, "err", reason)
 	q.stopEntryTimerLocked(entry)
 	q.wg.Add(1)
@@ -1052,10 +902,10 @@ func (q *Queue) retryFiredLocked(entry *taskEntry) pendingOutcome {
 // scattered `entry.status = X` assignments across this file. It refuses to
 // move a terminal entry (done/failed/skipped/canceled) to anything else:
 // every terminal-state idempotency check already scattered across
-// Complete/Cancel/Cleanup guards this before ever calling in, so this branch
+// Complete/Cancel guards this before ever calling in, so this branch
 // should never actually trigger — it exists as a hard backstop against a
 // future call site that forgets to check first, rather than a real
-// transition table (cancel/expiry are deliberately reachable from almost
+// transition table (cancel is deliberately reachable from almost
 // every non-terminal state, so a fully enumerated legal-edges list would
 // mostly just restate that). Returns the prior status. Must be called with
 // q.mu held.
@@ -1145,68 +995,8 @@ func depsAllDone(deps []string, done map[string]bool) bool {
 	return true
 }
 
-// Cleanup fails runs with actively running tasks older than ttl without reaching a terminal state.
-// This guards against orphaned runs (e.g. a K8s job that never reports back).
-func (q *Queue) Cleanup(ctx context.Context, ttl time.Duration) {
-	outcome := q.cleanupLocked(ttl)
-	flushPending(ctx, outcome)
-}
-
-func (q *Queue) cleanupLocked(ttl time.Duration) pendingOutcome {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-
-	cutoff := time.Now().Add(-ttl)
-	for runID, r := range q.runs {
-		if q.runExpiredLocked(r, cutoff) {
-			now := time.Now()
-			for _, entry := range r.tasks {
-				switch entry.status {
-				case taskDone, taskFailed, taskSkipped, taskCanceled:
-					continue
-				default:
-					q.stopEntryTimerLocked(entry)
-					q.transitionTaskLocked(entry, taskFailed)
-					entry.startedAt = nil
-					entry.leaseAt = nil
-					expiredStep := &run.Step{
-						ProjectID: r.projectID,
-						RunID:     runID,
-						StepName:  entry.step.Name,
-						Status:    run.StepFailed,
-						EndedAt:   &now,
-						Attempts:  entry.attempts,
-						Error:     "task lease expired",
-					}
-					q.appendWrite("step expired "+entry.task.ID, func(ctx context.Context) error {
-						return q.stepRepo.Upsert(ctx, expiredStep)
-					})
-				}
-			}
-			q.finalizeRunLocked(r, run.StatusFailed)
-		}
-	}
-	return q.takePendingLocked()
-}
-
-func (q *Queue) runExpiredLocked(r *runEntry, cutoff time.Time) bool {
-	for _, entry := range r.tasks {
-		// taskRecovering is included as a backstop in case its own grace
-		// timer is ever lost (e.g. a second server restart racing the
-		// timer); the normal path is scheduleRecoveryGraceLocked's own
-		// shorter timer, not this coarser TTL sweep.
-		if (entry.status != taskRunning && entry.status != taskRecovering) || entry.leaseAt == nil {
-			continue
-		}
-		if entry.leaseAt.Before(cutoff) {
-			return true
-		}
-	}
-	return false
-}
-
 // IsTracking reports whether runID is currently tracked in memory (added,
-// recovered, and not yet finalized/canceled/expired). Used by a periodic
+// recovered, and not yet finalized/canceled). Used by a periodic
 // DB-truth reconciler (runlifecycle's RecoverInterruptedRuns) to skip a run
 // this Queue instance is still actively processing, so it doesn't get
 // double-added — the reconciler only needs to act on rows the DB says are
@@ -1216,25 +1006,6 @@ func (q *Queue) IsTracking(runID string) bool {
 	defer q.mu.Unlock()
 	_, ok := q.runs[runID]
 	return ok
-}
-
-// IsTrackingTask reports whether taskID belongs to a non-terminal task that
-// DB recovery restored into this Queue. Runtime recovery uses it to diagnose
-// Kubernetes Jobs whose owning DB state no longer exists without deleting
-// the external resource automatically.
-func (q *Queue) IsTrackingTask(taskID string) bool {
-	runID, stepName, err := SplitTaskID(taskID)
-	if err != nil {
-		return false
-	}
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	r := q.runs[runID]
-	if r == nil {
-		return false
-	}
-	entry := r.tasks[stepName]
-	return entry != nil && (entry.status == taskRunning || entry.status == taskRecovering)
 }
 
 type Stats struct {

@@ -57,7 +57,6 @@ type Task struct {
 	Pipeline  []byte         `json:"pipeline"` // pipeline.Pipeline JSON
 	CreatedAt time.Time      `json:"created_at"`
 	Label     string         `json:"label"` // runtime label that should handle this task
-	RuntimeID string         `json:"runtime_id,omitempty"`
 	Attempt   int            `json:"attempt,omitempty"`
 	Vars      BuiltinVars    `json:"vars,omitempty"`
 	RunParams map[string]any `json:"run_params,omitempty"` // run-level params; override step-level YAML params
@@ -94,7 +93,6 @@ type Access struct {
 type TaskResult struct {
 	ProjectID string             `json:"project_id,omitempty"`
 	TaskID    string             `json:"task_id"`
-	RuntimeID string             `json:"runtime_id,omitempty"`
 	Status    string             `json:"status"` // done | failed
 	Error     string             `json:"error,omitempty"`
 	StartedAt time.Time          `json:"started_at"`

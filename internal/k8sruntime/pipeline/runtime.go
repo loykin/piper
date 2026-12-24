@@ -40,10 +40,7 @@ type Config struct {
 	K8s      K8sConfig
 	// ReportResult is called with the final TaskResult for each completed step.
 	ReportResult func(proto.TaskResult) error
-	// RenewLeases pushes active task IDs to the master for lease renewal.
-	RenewLeases func([]string) error
-	KnownTask   func(taskID string) bool
-	LogClient   logsink.PushClient
+	LogClient    logsink.PushClient
 }
 
 // Runtime manages K8s pipeline workloads dispatched directly in-process.
@@ -74,7 +71,6 @@ func New(cfg Config) *Runtime {
 		AgentImage:           cfg.K8s.AgentImage,
 		TTLAfterFinished:     cfg.K8s.TTLAfterFinished,
 		K8sClient:            cfg.K8s.Client,
-		KnownTask:            cfg.KnownTask,
 	})
 	return &Runtime{
 		cfg:        cfg,
@@ -101,8 +97,7 @@ func (a *Runtime) Dispatch(ctx context.Context, task *proto.Task) error {
 }
 
 // CancelRun stops every Kubernetes Job for runID in the configured namespace
-// scope. Scanning the configured scope also covers jobs recovered after a
-// Piper restart, before any new dispatch has rebuilt local run metadata.
+// scope, tracked in memory or not.
 func (a *Runtime) CancelRun(ctx context.Context, runID string) error {
 	if runID == "" {
 		return nil
@@ -175,20 +170,37 @@ func (a *Runtime) dispatchPipeline(ctx context.Context, task *proto.Task) error 
 		return err
 	}
 
+	waitCtx := a.track(handle, spec.LogSink)
+	if spec.LogSink != nil {
+		go streamJobLogs(waitCtx, a.cfg.K8s.Client, spec.Namespace, handle.RuntimeKey, task, spec.LogSink)
+	}
+	return nil
+}
+
+// Resume takes over the Job an earlier server process created for the task's
+// attempt. Its result is reported like a dispatched one's.
+func (a *Runtime) Resume(task *proto.Task) {
+	handle, err := a.driver.Recover(context.Background(), task, pdriver.RuntimeKey(a.cfg.RuntimeID, task.RunID, task.StepName, task.Attempt))
+	if err != nil {
+		go a.report(pdriver.TaskHandle(task, ""), pdriver.Exit{InfraFailure: err}) // the caller holds the queue's lock
+		return
+	}
+	a.track(handle, nil)
+}
+
+// track registers the Job for cancellation and observes it to its end. The
+// returned context ends when the Job is over or canceled.
+func (a *Runtime) track(handle pdriver.Handle, logs logsink.LogSink) context.Context {
 	parentCtx := a.cfg.Context
 	if parentCtx == nil {
 		parentCtx = context.Background()
 	}
 	waitCtx, cancel := context.WithCancel(parentCtx)
 	a.mu.Lock()
-	a.handles[handle.RuntimeKey] = &trackedTask{handle: handle, cancel: cancel, logs: spec.LogSink}
+	a.handles[handle.RuntimeKey] = &trackedTask{handle: handle, cancel: cancel, logs: logs}
 	a.mu.Unlock()
-	if spec.LogSink != nil {
-		go streamJobLogs(waitCtx, a.cfg.K8s.Client, spec.Namespace, handle.RuntimeKey, task, spec.LogSink)
-	}
-
 	go a.observe(waitCtx, handle)
-	return nil
+	return waitCtx
 }
 
 func (a *Runtime) observe(ctx context.Context, handle pdriver.Handle) {
@@ -213,15 +225,14 @@ func (a *Runtime) observe(ctx context.Context, handle pdriver.Handle) {
 		return
 	}
 
+	a.report(handle, exit)
+}
+
+func (a *Runtime) report(handle pdriver.Handle, exit pdriver.Exit) {
 	if a.cfg.ReportResult == nil {
 		return
 	}
-
-	result := buildResult(handle, exit)
-	if result.RuntimeID == "" {
-		result.RuntimeID = a.cfg.RuntimeID
-	}
-	if err := a.cfg.ReportResult(result); err != nil {
+	if err := a.cfg.ReportResult(buildResult(handle, exit)); err != nil {
 		slog.Warn("k8s pipeline: report result failed", "task_id", handle.TaskID, "err", err)
 	}
 }
@@ -324,49 +335,9 @@ func (a *Runtime) Observe(ctx context.Context) {
 		slog.Error("k8s pipeline: driver initialization failed", "err", a.initErr)
 		return
 	}
-	// Recover any jobs from before a process restart.
-	handles, err := a.driver.Recover(ctx)
-	if err != nil {
-		slog.Warn("k8s pipeline: recover failed", "err", err)
-	}
-	for _, h := range handles {
-		waitCtx, cancel := context.WithCancel(ctx)
-		a.mu.Lock()
-		a.handles[h.RuntimeKey] = &trackedTask{handle: h, cancel: cancel}
-		a.mu.Unlock()
-		go a.observe(waitCtx, h)
-	}
-
-	// Renew leases on recovered + active tasks.
-	go a.leaseLoop(ctx)
-
 	// Drive the K8s reconcile loop (signals Wait channels).
 	if a.observable != nil {
 		a.observable.Observe(ctx)
-	}
-}
-
-func (a *Runtime) leaseLoop(ctx context.Context) {
-	if a.cfg.RenewLeases == nil {
-		return
-	}
-	ticker := time.NewTicker(10 * time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			a.mu.Lock()
-			ids := make([]string, 0, len(a.handles))
-			for _, tracked := range a.handles {
-				ids = append(ids, tracked.handle.TaskID)
-			}
-			a.mu.Unlock()
-			if len(ids) > 0 {
-				_ = a.cfg.RenewLeases(ids)
-			}
-		}
 	}
 }
 
@@ -391,15 +362,4 @@ func buildResult(handle pdriver.Handle, exit pdriver.Exit) proto.TaskResult {
 		EndedAt: time.Now(),
 		Attempt: handle.Attempt,
 	}
-}
-
-// ActiveTaskIDs returns task IDs currently tracked by this runtime.
-func (a *Runtime) ActiveTaskIDs() []string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	ids := make([]string, 0, len(a.handles))
-	for _, tracked := range a.handles {
-		ids = append(ids, tracked.handle.TaskID)
-	}
-	return ids
 }

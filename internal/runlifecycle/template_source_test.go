@@ -41,6 +41,8 @@ func (b *capturingBackend) Dispatch(_ context.Context, task *proto.Task) error {
 	return nil
 }
 
+func (b *capturingBackend) Resume(*proto.Task) {}
+
 func (b *capturingBackend) next(t *testing.T) *proto.Task {
 	t.Helper()
 	select {

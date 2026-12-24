@@ -74,8 +74,8 @@
 - `internal/manifest/k8s` is a **separate, unrelated** helper package for the
   real Kubernetes objects Piper creates: label/annotation constants
   (`LabelManagedBy`, `LabelWorkloadID`, `AnnotationRunID`, etc.), selector
-  and label builders (`ManagedSelector`, `RuntimeSelector`,
-  `WorkloadLabels`, `WorkloadAnnotations`, `LabelValue`), object-name
+  and label builders (`ManagedSelector`, `WorkloadLabels`,
+  `WorkloadAnnotations`, `LabelValue`), object-name
   helpers (`SafeName`, `SafeNameMax`), and the `orphantrack` subpackage. It
   is not a schema and has no `Validate()` — do not confuse it with the YAML
   manifest kinds above.

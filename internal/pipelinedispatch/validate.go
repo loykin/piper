@@ -1,3 +1,5 @@
+// Package pipelinedispatch holds the execution backends that run dispatched
+// pipeline tasks on a runtime; each implements queue.ExecutionBackend.
 package pipelinedispatch
 
 import (

@@ -56,7 +56,6 @@ const STATUS_TONE: Record<string, Tone> = {
   cancelled: 'attention',
   cancelling: 'attention',
   stopping: 'attention',
-  recovering: 'attention',
   // waiting / at rest
   pending: 'neutral',
   queued: 'neutral',
@@ -77,7 +76,7 @@ export function statusTone(status: string): Tone {
 }
 
 /** Statuses that are still changing and get a pulsing indicator. */
-export const LIVE_STATUSES = new Set(['running', 'provisioning', 'starting', 'stopping', 'cancelling', 'syncing', 'delivering', 'retrying', 'recovering'])
+export const LIVE_STATUSES = new Set(['running', 'provisioning', 'starting', 'stopping', 'cancelling', 'syncing', 'delivering', 'retrying'])
 
 /** Foreground text. */
 export const toneText: Record<Tone, string> = {

@@ -4,21 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/loykin/piper/internal/event"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/proto"
 )
 
-func (q *Queue) takeReadyTask(runtimeID, label string) *proto.Task {
+func (q *Queue) takeReadyTask(label string) *proto.Task {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	for _, r := range q.runs {
@@ -26,16 +23,11 @@ func (q *Queue) takeReadyTask(runtimeID, label string) *proto.Task {
 			if entry.status != taskReady {
 				continue
 			}
-			if entry.task.RuntimeID != "" && entry.task.RuntimeID != runtimeID {
-				continue
-			}
 			if entry.task.Label != "" && entry.task.Label != label {
 				continue
 			}
-			entry.assignedRuntimeID = runtimeID
 			q.startTaskLocked(context.Background(), r.runID, entry)
 			task := *entry.task
-			task.RuntimeID = runtimeID
 			return &task
 		}
 	}
@@ -141,46 +133,26 @@ func (r *memoryStepRepo) stepOf(runID, stepName string) *run.Step {
 	return r.steps[runID+":"+stepName]
 }
 
-// ctxCheckingRunRepo/ctxCheckingStepRepo wrap the in-memory repos to fail
-// like a real database/sql-backed repo would when handed an already-canceled
-// context, instead of silently ignoring ctx the way memoryRunRepo/
-// memoryStepRepo do. Timer-fired code paths
-// (scheduleRecoveryGraceLocked) must use a fresh context for their DB writes
-// rather than the caller's original request context, which is long dead by
-// the time an AfterFunc fires — these wrappers are what makes a regression
-// back to the caller's ctx actually fail a test instead of passing silently.
-type ctxCheckingRunRepo struct {
-	*memoryRunRepo
-}
+// noResume is for backends of tests that recover no running step.
+type noResume struct{}
 
-func (r *ctxCheckingRunRepo) FinalizeStatusCAS(ctx context.Context, projectID, id, to string, t *time.Time) (bool, error) {
-	if err := ctx.Err(); err != nil {
-		return false, err
-	}
-	return r.memoryRunRepo.FinalizeStatusCAS(ctx, projectID, id, to, t)
-}
-
-type ctxCheckingStepRepo struct {
-	*memoryStepRepo
-}
-
-func (r *ctxCheckingStepRepo) Upsert(ctx context.Context, step *run.Step) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	return r.memoryStepRepo.Upsert(ctx, step)
-}
-
-func (r *ctxCheckingStepRepo) UpsertCAS(ctx context.Context, step *run.Step) (bool, error) {
-	if err := ctx.Err(); err != nil {
-		return false, err
-	}
-	return r.memoryStepRepo.UpsertCAS(ctx, step)
-}
+func (noResume) Resume(*proto.Task) { panic("unexpected Resume") }
 
 type recordingBackend struct {
-	mu    sync.Mutex
-	tasks []*proto.Task
+	mu      sync.Mutex
+	tasks   []*proto.Task
+	resumed []*proto.Task
+	// resume, when set, is what the runtime does with a resumed step.
+	resume func(*proto.Task)
+}
+
+func (b *recordingBackend) Resume(task *proto.Task) {
+	b.mu.Lock()
+	b.resumed = append(b.resumed, task)
+	b.mu.Unlock()
+	if b.resume != nil {
+		go b.resume(task)
+	}
 }
 
 func (b *recordingBackend) Dispatch(_ context.Context, task *proto.Task) error {
@@ -217,50 +189,13 @@ func (b *cancelRecordingBackend) canceledRun() string {
 	return b.canceled
 }
 
-type failingOwnedBackend struct {
-	runtimeID string
-	err       error
+type failingBackend struct {
+	noResume
+	err error
 }
 
-func (b *failingOwnedBackend) Dispatch(context.Context, *proto.Task) error {
+func (b *failingBackend) Dispatch(context.Context, *proto.Task) error {
 	return b.err
-}
-
-func (b *failingOwnedBackend) OwnerForTask(string) string {
-	return b.runtimeID
-}
-
-func (b *failingOwnedBackend) ReleaseTask(string) {}
-
-// releaseTrackingBackend records every ReleaseTask/ReleaseRun call so tests
-// can assert that a task's router-level capacity reservation was actually
-// released. Without this, a leaked reservation is invisible to a test that
-// only checks step/run status — it only manifests later as spurious "no
-// agent has available capacity" errors on unrelated dispatches.
-type releaseTrackingBackend struct {
-	recordingBackend
-	releasedTasks []string
-	releasedRuns  []string
-}
-
-func (b *releaseTrackingBackend) OwnerForTask(string) string { return "worker-1" }
-
-func (b *releaseTrackingBackend) ReleaseTask(taskID string) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.releasedTasks = append(b.releasedTasks, taskID)
-}
-
-func (b *releaseTrackingBackend) ReleaseRun(runID string) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.releasedRuns = append(b.releasedRuns, runID)
-}
-
-func (b *releaseTrackingBackend) releasedTaskIDs() []string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return append([]string(nil), b.releasedTasks...)
 }
 
 func TestNextUnlabeledTaskMatchesAnyWorker(t *testing.T) {
@@ -278,7 +213,7 @@ func TestNextUnlabeledTaskMatchesAnyWorker(t *testing.T) {
 	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
 	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-any"})
 
-	task := q.takeReadyTask("", "gpu")
+	task := q.takeReadyTask("gpu")
 	if task == nil {
 		t.Fatal("labeled worker did not get unlabeled task")
 	}
@@ -306,7 +241,7 @@ func TestCompleteRetriesBeforeSkippingDownstream(t *testing.T) {
 	q.SetRetryPolicy(2, 0)
 	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-retry"})
 
-	firstAttempt := q.takeReadyTask("", "")
+	firstAttempt := q.takeReadyTask("")
 	if firstAttempt == nil || firstAttempt.Attempt != 1 {
 		t.Fatalf("first attempt = %#v, want attempt 1", firstAttempt)
 	}
@@ -318,7 +253,7 @@ func TestCompleteRetriesBeforeSkippingDownstream(t *testing.T) {
 		t.Fatalf("downstream skipped before retry exhausted: %#v", skipped)
 	}
 
-	secondAttempt := q.takeReadyTask("", "")
+	secondAttempt := q.takeReadyTask("")
 	if secondAttempt == nil {
 		t.Fatal("retry attempt was not requeued")
 	}
@@ -363,7 +298,7 @@ func TestCompleteCanSucceedAfterRetry(t *testing.T) {
 	q.SetRetryPolicy(2, 0)
 	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-retry-success"})
 
-	firstAttempt := q.takeReadyTask("", "")
+	firstAttempt := q.takeReadyTask("")
 	if firstAttempt == nil {
 		t.Fatal("first attempt was not dispatched")
 	}
@@ -371,14 +306,14 @@ func TestCompleteCanSucceedAfterRetry(t *testing.T) {
 	if err := q.Complete(ctx, proto.TaskResult{TaskID: firstAttempt.ID, Status: proto.TaskStatusFailed, Error: "temporary", StartedAt: now, EndedAt: now, Attempt: 1}); err != nil {
 		t.Fatal(err)
 	}
-	secondAttempt := q.takeReadyTask("", "")
+	secondAttempt := q.takeReadyTask("")
 	if secondAttempt == nil {
 		t.Fatal("retry attempt was not dispatched")
 	}
 	if err := q.Complete(ctx, proto.TaskResult{TaskID: secondAttempt.ID, Status: proto.TaskStatusDone, StartedAt: now, EndedAt: now, Attempt: 2}); err != nil {
 		t.Fatal(err)
 	}
-	child := q.takeReadyTask("", "")
+	child := q.takeReadyTask("")
 	if child == nil || child.StepName != "second" {
 		t.Fatalf("child task = %#v, want second ready after retry success", child)
 	}
@@ -468,7 +403,7 @@ func TestStartTaskComputesDeadlineFromStepTimeout(t *testing.T) {
 	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-deadline"})
 
 	before := time.Now()
-	task := q.takeReadyTask("", "")
+	task := q.takeReadyTask("")
 	if task == nil {
 		t.Fatal("expected task")
 	}
@@ -492,7 +427,7 @@ func TestZeroTimeoutHasNoDeadline(t *testing.T) {
 	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
 	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-no-timeout"})
 
-	task := q.takeReadyTask("", "")
+	task := q.takeReadyTask("")
 	if task == nil {
 		t.Fatal("expected task")
 	}
@@ -501,7 +436,7 @@ func TestZeroTimeoutHasNoDeadline(t *testing.T) {
 	}
 }
 
-func TestPermanentDispatchFailureCompletesOwnedTask(t *testing.T) {
+func TestPermanentDispatchFailureFailsTheStep(t *testing.T) {
 	ctx := context.Background()
 	pl := singleStepPipeline("dispatch-failure")
 	dag, err := pipeline.BuildDAG(pl)
@@ -511,9 +446,8 @@ func TestPermanentDispatchFailureCompletesOwnedTask(t *testing.T) {
 	runRepo := &memoryRunRepo{}
 	stepRepo := &memoryStepRepo{}
 	q := NewQueue(context.Background(), runRepo, stepRepo)
-	q.SetBackend(&failingOwnedBackend{
-		runtimeID: "docker-worker",
-		err:       fmt.Errorf("container create: image not found"),
+	q.SetBackend(&failingBackend{
+		err: fmt.Errorf("container create: image not found"),
 	})
 	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-dispatch-failure"})
 
@@ -572,69 +506,6 @@ func TestCancelStopsPendingRetryTimer(t *testing.T) {
 	}
 }
 
-func TestCleanupUsesRunningStartTimeNotQueueAddedAt(t *testing.T) {
-	ctx := context.Background()
-	pl := &pipeline.Pipeline{
-		Metadata: manifest.ObjectMeta{Name: "cleanup"},
-		Spec: pipeline.PipelineSpec{Steps: []pipeline.Step{
-			{Name: "first", Run: pipeline.Run{Command: []string{"sleep", "60"}}},
-		}},
-	}
-	dag, err := pipeline.BuildDAG(pl)
-	if err != nil {
-		t.Fatal(err)
-	}
-	runRepo := &memoryRunRepo{}
-	q := NewQueue(context.Background(), runRepo, &memoryStepRepo{})
-	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-cleanup"})
-
-	q.runs["run-cleanup"].addedAt = time.Now().Add(-time.Hour)
-	q.Cleanup(ctx, time.Second)
-	if runRepo.statusOf("run-cleanup") == run.StatusFailed {
-		t.Fatal("ready task expired before it started running")
-	}
-	if stats := q.Stats(); stats.Ready != 1 {
-		t.Fatalf("stats after cleanup = %+v, want one ready task", stats)
-	}
-
-	task := q.takeReadyTask("", "")
-	if task == nil {
-		t.Fatal("expected task to start")
-	}
-	q.runs["run-cleanup"].tasks["first"].leaseAt = ptrTime(time.Now().Add(-time.Hour))
-	q.Cleanup(ctx, time.Second)
-	if runRepo.statusOf("run-cleanup") != run.StatusFailed {
-		t.Fatalf("run status = %q, want failed", runRepo.statusOf("run-cleanup"))
-	}
-}
-
-func TestRenewLeasesPreventsRunningTaskExpiry(t *testing.T) {
-	ctx := context.Background()
-	pl := &pipeline.Pipeline{
-		Metadata: manifest.ObjectMeta{Name: "lease"},
-		Spec: pipeline.PipelineSpec{Steps: []pipeline.Step{
-			{Name: "first", Run: pipeline.Run{Command: []string{"sleep", "60"}}},
-		}},
-	}
-	dag, err := pipeline.BuildDAG(pl)
-	if err != nil {
-		t.Fatal(err)
-	}
-	runRepo := &memoryRunRepo{}
-	q := NewQueue(context.Background(), runRepo, &memoryStepRepo{})
-	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-lease"})
-	task := q.takeReadyTask("worker-a", "")
-	if task == nil {
-		t.Fatal("expected task")
-	}
-	q.runs["run-lease"].tasks["first"].leaseAt = ptrTime(time.Now().Add(-time.Hour))
-	q.RenewLeases("worker-a", []string{task.ID})
-	q.Cleanup(ctx, time.Second)
-	if runRepo.statusOf("run-lease") == run.StatusFailed {
-		t.Fatal("renewed task lease expired")
-	}
-}
-
 func recoverySinglePipeline(name string) (*pipeline.Pipeline, *pipeline.DAG) {
 	pl := &pipeline.Pipeline{
 		Metadata: manifest.ObjectMeta{Name: name},
@@ -649,44 +520,72 @@ func recoverySinglePipeline(name string) (*pipeline.Pipeline, *pipeline.DAG) {
 	return pl, dag
 }
 
-func TestRecoverMarksInFlightStepRecoveringNotPending(t *testing.T) {
-	ctx := context.Background()
-	pl, dag := recoverySinglePipeline("recover-inflight")
-	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
-	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover"},
-		[]RecoveredStep{{Name: "first", Status: run.StepRunning, StartedAt: ptrTime(time.Now().Add(-time.Minute)), Attempts: 1}})
-
-	entry := q.runs["run-recover"].tasks["first"]
-	if entry.status != taskRecovering {
-		t.Fatalf("status = %q, want %q", entry.status, taskRecovering)
+// A step that was running before the restart is handed to the runtime with
+// its attempt and what is left of its time limit, and is not started again.
+func TestRecoverResumesRunningStep(t *testing.T) {
+	pl, dag := recoverySinglePipeline("resume")
+	pl.Spec.Steps[0].Options.Timeout = 90
+	runRepo, stepRepo, backend := &memoryRunRepo{}, &memoryStepRepo{}, &recordingBackend{}
+	q := NewQueue(context.Background(), runRepo, stepRepo)
+	q.SetBackend(backend)
+	startedAt := time.Now().Add(-time.Minute)
+	q.Recover(context.Background(), RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "r"},
+		[]RecoveredStep{{Name: "first", Status: run.StepRunning, StartedAt: &startedAt, Attempts: 2}})
+	if len(backend.resumed) != 1 {
+		t.Fatalf("resumed %d steps, want 1", len(backend.resumed))
 	}
-	if task := q.takeReadyTask("", ""); task != nil {
-		t.Fatalf("recovering step was immediately re-dispatched: %#v", task)
+	task := backend.resumed[0]
+	if task.ID != MakeTaskID("r", "first") || task.Attempt != 2 || task.Deadline == nil || !task.Deadline.Equal(startedAt.Add(90*time.Second)) {
+		t.Fatalf("resumed task = %+v", task)
+	}
+	if got := q.runs["r"].tasks["first"].status; got != taskRunning {
+		t.Fatalf("status = %q, want running", got)
+	}
+	now := time.Now()
+	if err := q.Complete(context.Background(), proto.TaskResult{TaskID: task.ID, Status: proto.TaskStatusDone, StartedAt: startedAt, EndedAt: now, Attempt: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(backend.snapshot()); n != 0 || runRepo.statusOf("r") != run.StatusSuccess {
+		t.Fatalf("%d dispatches, run %q; want none and success", n, runRepo.statusOf("r"))
 	}
 }
 
-func TestRecoverLeaseRenewalPromotesRecoveringToRunning(t *testing.T) {
-	ctx := context.Background()
-	pl, dag := recoverySinglePipeline("recover-lease")
-	runRepo := &memoryRunRepo{}
-	q := NewQueue(context.Background(), runRepo, &memoryStepRepo{})
-	q.SetRecoveryGracePeriod(200 * time.Millisecond)
-	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover-lease"},
-		[]RecoveredStep{{Name: "first", Status: run.StepRunning, StartedAt: ptrTime(time.Now().Add(-time.Minute)), Attempts: 1}})
-
-	taskID := MakeTaskID("run-recover-lease", "first")
-	q.RenewLeases("worker-a", []string{taskID})
-
-	entry := q.runs["run-recover-lease"].tasks["first"]
-	if entry.status != taskRunning {
-		t.Fatalf("status after lease renewal = %q, want %q", entry.status, taskRunning)
-	}
-
-	// Wait past the (short) grace period: the timer must have been stopped
-	// by the lease renewal, so the run must not fail.
-	time.Sleep(400 * time.Millisecond)
-	if runRepo.statusOf("run-recover-lease") == run.StatusFailed {
-		t.Fatal("run failed after recovery grace expired even though the lease was renewed")
+// A step the runtime finds gone fails like any other: at once, or it runs as
+// its next attempt when a retry is configured.
+func TestRecoveredStepThatIsGone(t *testing.T) {
+	for _, retry := range []bool{false, true} {
+		t.Run(fmt.Sprintf("retry=%v", retry), func(t *testing.T) {
+			pl, dag := recoverySinglePipeline("gone")
+			runRepo, stepRepo := &memoryRunRepo{}, &memoryStepRepo{}
+			q := NewQueue(context.Background(), runRepo, stepRepo)
+			backend := &recordingBackend{resume: func(task *proto.Task) {
+				_ = q.Complete(context.Background(), proto.TaskResult{TaskID: task.ID, Status: proto.TaskStatusFailed, Error: "gone", EndedAt: time.Now(), Attempt: task.Attempt})
+			}}
+			if retry {
+				q.SetRetryPolicy(2, 0)
+			}
+			q.SetBackend(backend)
+			q.Recover(context.Background(), RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "r"},
+				[]RecoveredStep{{Name: "first", Status: run.StepRunning, StartedAt: ptrTime(time.Now()), Attempts: 1}})
+			if retry {
+				if !waitUntil(2*time.Second, func() bool { return len(backend.snapshot()) == 1 }) {
+					t.Fatal("no next attempt")
+				}
+				if got := backend.snapshot()[0].Attempt; got != 2 {
+					t.Fatalf("next attempt = %d, want 2", got)
+				}
+				return
+			}
+			if !waitUntil(2*time.Second, func() bool { return runRepo.statusOf("r") == run.StatusFailed }) {
+				t.Fatal("run did not fail")
+			}
+			if step := stepRepo.stepOf("r", "first"); step.Status != run.StepFailed || step.Error != "gone" {
+				t.Fatalf("step = %+v", step)
+			}
+		})
 	}
 }
 
@@ -705,172 +604,6 @@ func TestFailedStepKeepsItsStartTime(t *testing.T) {
 	step := stepRepo.stepOf("run-start-time", "first")
 	if step == nil || step.StartedAt == nil || !step.StartedAt.Equal(startedAt) {
 		t.Fatalf("step = %+v, want started at %v", step, startedAt)
-	}
-}
-
-func TestRecoveryGraceExpiryFailsStepWithoutRetryPolicy(t *testing.T) {
-	ctx := context.Background()
-	pl, dag := recoverySinglePipeline("recover-grace-fail")
-	runRepo := &memoryRunRepo{}
-	stepRepo := &memoryStepRepo{}
-	q := NewQueue(context.Background(), runRepo, stepRepo)
-	q.SetRecoveryGracePeriod(100 * time.Millisecond)
-	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover-fail"},
-		[]RecoveredStep{{Name: "first", Status: run.StepRunning, StartedAt: ptrTime(time.Now().Add(-time.Minute)), Attempts: 1}})
-
-	if !waitUntil(2*time.Second, func() bool {
-		return runRepo.statusOf("run-recover-fail") == run.StatusFailed
-	}) {
-		t.Fatalf("run status = %q, want failed after grace expiry", runRepo.statusOf("run-recover-fail"))
-	}
-	step := stepRepo.stepOf("run-recover-fail", "first")
-	if step == nil || step.Status != string(taskFailed) {
-		t.Fatalf("step = %#v, want failed", step)
-	}
-	if step.Error != "recovery grace period expired without worker reconnect" {
-		t.Fatalf("step error = %q", step.Error)
-	}
-}
-
-// TestRecoveryGraceExpiryCommitsStatusAfterCallerContextCanceled: Recover's ctx (the server-startup context that invoked
-// recovery) must not be reused by scheduleRecoveryGraceLocked's timer body,
-// since it can be long since canceled by the time the grace period elapses.
-func TestRecoveryGraceExpiryCommitsStatusAfterCallerContextCanceled(t *testing.T) {
-	recoverCtx, cancelRecover := context.WithCancel(context.Background())
-	pl, dag := recoverySinglePipeline("recover-grace-canceled-caller")
-	runRepo := &ctxCheckingRunRepo{&memoryRunRepo{}}
-	stepRepo := &ctxCheckingStepRepo{&memoryStepRepo{}}
-	q := NewQueue(context.Background(), runRepo, stepRepo)
-	q.SetRecoveryGracePeriod(100 * time.Millisecond)
-	q.Recover(recoverCtx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover-grace-canceled-caller"},
-		[]RecoveredStep{{Name: "first", Status: run.StepRunning, StartedAt: ptrTime(time.Now().Add(-time.Minute)), Attempts: 1}})
-
-	// Simulate the recovery-triggering context ending (e.g. server startup
-	// completing) well before the grace period expires.
-	cancelRecover()
-
-	if !waitUntil(2*time.Second, func() bool {
-		return runRepo.statusOf("run-recover-grace-canceled-caller") == run.StatusFailed
-	}) {
-		t.Fatalf("run status = %q, want failed after grace expiry even though the caller's ctx was canceled", runRepo.statusOf("run-recover-grace-canceled-caller"))
-	}
-	step := stepRepo.stepOf("run-recover-grace-canceled-caller", "first")
-	if step == nil || step.Status != string(taskFailed) {
-		t.Fatalf("step = %#v, want failed", step)
-	}
-}
-
-func TestRecoveryGraceExpiryRetriesWhenRetryPolicyConfigured(t *testing.T) {
-	ctx := context.Background()
-	pl, dag := recoverySinglePipeline("recover-grace-retry")
-	taskBackend := &recordingBackend{}
-	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
-	q.SetRecoveryGracePeriod(100 * time.Millisecond)
-	q.SetRetryPolicy(2, 0)
-	q.SetBackend(taskBackend)
-	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover-retry"},
-		[]RecoveredStep{{Name: "first", Status: run.StepRunning, StartedAt: ptrTime(time.Now().Add(-time.Minute)), Attempts: 1}})
-
-	if !waitUntil(2*time.Second, func() bool {
-		return len(taskBackend.snapshot()) == 1
-	}) {
-		t.Fatal("expected a retry dispatch after recovery grace expiry")
-	}
-	dispatched := taskBackend.snapshot()
-	if dispatched[0].Attempt != 2 {
-		t.Fatalf("retry dispatch attempt = %d, want 2", dispatched[0].Attempt)
-	}
-}
-
-// TestRecoveryGraceExpiryReleasesRouterCapacity mirrors
-// TestCancelReleasesRouterCapacityForInFlightTask for the recovery-grace path:
-// scheduleRecoveryGraceLocked's timer never goes through Complete() either,
-// so it must release the router-level reservation the recovered step is
-// implicitly holding (Recover marks it taskRecovering directly,
-// bypassing Dispatch's own Reserve call, but downstream code — including
-// this release — treats a recovering step as if it holds one, matching a
-// step that really was dispatched before the crash).
-func TestRecoveryGraceExpiryReleasesRouterCapacity(t *testing.T) {
-	ctx := context.Background()
-	pl, dag := recoverySinglePipeline("recover-grace-release")
-	taskBackend := &releaseTrackingBackend{}
-	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
-	q.SetRecoveryGracePeriod(100 * time.Millisecond)
-	q.SetBackend(taskBackend)
-	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover-grace-release"},
-		[]RecoveredStep{{Name: "first", Status: run.StepRunning, StartedAt: ptrTime(time.Now().Add(-time.Minute)), Attempts: 1}})
-
-	wantTaskID := MakeTaskID("run-recover-grace-release", "first")
-	if !waitUntil(2*time.Second, func() bool {
-		return slices.Contains(taskBackend.releasedTaskIDs(), wantTaskID)
-	}) {
-		t.Fatalf("released task IDs = %v, want to contain %q after grace expiry", taskBackend.releasedTaskIDs(), wantTaskID)
-	}
-}
-
-func TestLateResultAfterRecoveryGraceExpiryIsIgnored(t *testing.T) {
-	ctx := context.Background()
-	pl, dag := recoverySinglePipeline("recover-grace-late")
-	runRepo := &memoryRunRepo{}
-	stepRepo := &memoryStepRepo{}
-	q := NewQueue(context.Background(), runRepo, stepRepo)
-	q.SetRecoveryGracePeriod(100 * time.Millisecond)
-	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover-late"},
-		[]RecoveredStep{{Name: "first", Status: run.StepRunning, StartedAt: ptrTime(time.Now().Add(-time.Minute)), Attempts: 1}})
-
-	if !waitUntil(2*time.Second, func() bool {
-		return runRepo.statusOf("run-recover-late") == run.StatusFailed
-	}) {
-		t.Fatal("run did not fail after grace expiry")
-	}
-
-	now := time.Now()
-	taskID := MakeTaskID("run-recover-late", "first")
-	if err := q.Complete(ctx, proto.TaskResult{TaskID: taskID, Status: proto.TaskStatusDone, StartedAt: now, EndedAt: now, Attempt: 1}); err != nil {
-		t.Fatalf("late completion after recovery grace expiry returned error: %v", err)
-	}
-	step := stepRepo.stepOf("run-recover-late", "first")
-	if step == nil || step.Status != string(taskFailed) {
-		t.Fatalf("step = %#v, want to remain failed after late success", step)
-	}
-}
-
-func TestCleanupBackstopFailsOrphanedRecoveringStep(t *testing.T) {
-	ctx := context.Background()
-	pl, dag := recoverySinglePipeline("recover-cleanup-backstop")
-	runRepo := &memoryRunRepo{}
-	q := NewQueue(context.Background(), runRepo, &memoryStepRepo{})
-	// A long grace period so the timer itself would never fire during the test;
-	// this isolates the Cleanup TTL sweep as the thing that must catch it.
-	q.SetRecoveryGracePeriod(time.Hour)
-	q.Recover(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-recover-backstop"},
-		[]RecoveredStep{{Name: "first", Status: run.StepRunning, StartedAt: ptrTime(time.Now().Add(-time.Minute)), Attempts: 1}})
-
-	hub := event.NewHub()
-	events, unsubscribe := hub.Subscribe()
-	defer unsubscribe()
-	q.SetEventPublisher(hub)
-
-	entry := q.runs["run-recover-backstop"].tasks["first"]
-	// Simulate the grace timer having been lost (e.g. a second crash) by
-	// stopping it directly and backdating the lease past the Cleanup TTL.
-	entry.timer.Stop()
-	entry.timer = nil
-	entry.leaseAt = ptrTime(time.Now().Add(-time.Hour))
-
-	q.Cleanup(ctx, time.Second)
-	if runRepo.statusOf("run-recover-backstop") != run.StatusFailed {
-		t.Fatalf("run status = %q, want failed via Cleanup backstop", runRepo.statusOf("run-recover-backstop"))
-	}
-	// An expired run failed: it is the same event as any other failed run.
-	var completed []any
-	for len(events) > 0 {
-		if e := <-events; strings.HasPrefix(e.Type, "run.") {
-			completed = append(completed, e.Type, e.Fields["status"])
-		}
-	}
-	if !slices.Equal(completed, []any{"run.completed", run.StatusFailed}) {
-		t.Fatalf("run events = %v, want one run.completed failed", completed)
 	}
 }
 
@@ -1015,37 +748,6 @@ func TestTrackedRunIsNotAddedAgain(t *testing.T) {
 	}
 }
 
-func TestCompleteRejectsDifferentRuntime(t *testing.T) {
-	ctx := context.Background()
-	pl := &pipeline.Pipeline{
-		Metadata: manifest.ObjectMeta{Name: "owner"},
-		Spec: pipeline.PipelineSpec{Steps: []pipeline.Step{
-			{Name: "first", Run: pipeline.Run{Command: []string{"true"}}},
-		}},
-	}
-	dag, err := pipeline.BuildDAG(pl)
-	if err != nil {
-		t.Fatal(err)
-	}
-	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
-	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-owner"})
-	task := q.takeReadyTask("worker-a", "")
-	if task == nil {
-		t.Fatal("expected task")
-	}
-	now := time.Now()
-	err = q.Complete(ctx, proto.TaskResult{
-		TaskID: task.ID, RuntimeID: "worker-b", Status: proto.TaskStatusDone,
-		StartedAt: now, EndedAt: now, Attempt: 1,
-	})
-	if err == nil {
-		t.Fatal("completion from non-owner was accepted")
-	}
-	if stats := q.Stats(); stats.Running != 1 {
-		t.Fatalf("stats = %+v, want task still running", stats)
-	}
-}
-
 func TestCancelRemovesQueuedRunAndMarksStepsCanceled(t *testing.T) {
 	ctx := context.Background()
 	pl := &pipeline.Pipeline{
@@ -1086,7 +788,7 @@ func TestCancelRemovesQueuedRunAndMarksStepsCanceled(t *testing.T) {
 			t.Fatalf("%s step = %#v, want canceled", stepName, step)
 		}
 	}
-	if task := q.takeReadyTask("", ""); task != nil {
+	if task := q.takeReadyTask(""); task != nil {
 		t.Fatalf("got task after cancel: %#v", task)
 	}
 	now := time.Now()
@@ -1165,47 +867,10 @@ func TestCancelCommitsLocalStatusEvenWhenBackendCancelFails(t *testing.T) {
 	}
 }
 
-// TestCancelReleasesRouterCapacityForInFlightTask reproduces a leak found via
-// live manual verification: canceling a run with an in-flight (dispatched
-// but never Complete()'d — the normal shape of a cancel, since the worker
-// stops the process without reporting a TaskResult) task must release that
-// task's router-level capacity reservation. Before this fix, Cancel() only
-// cleared AgentBackend's own bookkeeping and never called owner.ReleaseTask,
-// so every canceled run permanently leaked one reserved slot on its agent —
-// eventually every future dispatch failed with "no agent has available
-// capacity" even though nothing was actually running.
-func TestCancelReleasesRouterCapacityForInFlightTask(t *testing.T) {
-	ctx := context.Background()
-	pl := singleStepPipeline("cancel-release")
-	dag, err := pipeline.BuildDAG(pl)
-	if err != nil {
-		t.Fatal(err)
-	}
-	taskBackend := &releaseTrackingBackend{}
-	q := NewQueue(context.Background(), &memoryRunRepo{}, &memoryStepRepo{})
-	q.SetBackend(taskBackend)
-	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-cancel-release"})
-
-	if !waitUntil(2*time.Second, func() bool {
-		return len(taskBackend.snapshot()) == 1
-	}) {
-		t.Fatal("task was not dispatched")
-	}
-
-	if err := q.Cancel(ctx, "project-a", "run-cancel-release"); err != nil {
-		t.Fatalf("Cancel error: %v", err)
-	}
-
-	released := taskBackend.releasedTaskIDs()
-	wantTaskID := MakeTaskID("run-cancel-release", "step")
-	if !slices.Contains(released, wantTaskID) {
-		t.Fatalf("released task IDs = %v, want to contain %q (in-flight task's router reservation must be released on cancel)", released, wantTaskID)
-	}
-}
-
 // blockingDispatchBackend blocks in Dispatch until released, and records
 // whether Dispatch was ever actually invoked.
 type blockingDispatchBackend struct {
+	noResume
 	mu      sync.Mutex
 	called  bool
 	release chan struct{}
@@ -1237,8 +902,7 @@ func (b *blockingDispatchBackend) wasCalled() bool {
 // the safe outcome for *either* ordering rather than asserting cancel always
 // wins. dispatchIfNeeded's own comment already documents this as a
 // best-effort race *narrowing*, not a guarantee: a stray Dispatch call after
-// cancel is handled defensively elsewhere (ReleaseTask/ownership checks,
-// remote cancelRun as a backstop — see TestCancelReleasesRouterCapacityForInFlightTask).
+// cancel is handled by the backend (CancelRun).
 // Run with -race — the data-race check is this test's main remaining value.
 func TestCancelRaceWithInFlightDispatchGoroutineSkipsSend(t *testing.T) {
 	ctx := context.Background()
@@ -1328,7 +992,7 @@ func TestCloseTimesOutIfGoroutineNeverFinishes(t *testing.T) {
 }
 
 // TestTimerWaitGroupBalance exercises every entry.timer AfterFunc site
-// (retry, requeue, recovery grace) both letting it fire and
+// (retry, requeue) both letting it fire and
 // stopping it before it fires, then calls Close with a short-but-nonzero
 // deadline — a missed q.wg.Done() (fired-but-uncounted, or stopped-but-not-
 // balanced) would leave a stuck counter and make this hang past the
@@ -1343,7 +1007,7 @@ func TestTimerWaitGroupBalance(t *testing.T) {
 	// Retry timer: fires naturally (retryDelay elapses).
 	q1 := NewQueue(context.Background(), runRepo, stepRepo)
 	q1.SetRetryPolicy(2, 10*time.Millisecond)
-	q1.SetBackend(&failingOwnedBackend{err: fmt.Errorf("dispatch failed")})
+	q1.SetBackend(&failingBackend{err: fmt.Errorf("dispatch failed")})
 	pl := singleStepPipeline("balance-retry")
 	dag, _ := pipeline.BuildDAG(pl)
 	q1.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-balance-retry"})
@@ -1352,7 +1016,7 @@ func TestTimerWaitGroupBalance(t *testing.T) {
 	// Retry timer: stopped before firing (Cancel while retrying).
 	q2 := NewQueue(context.Background(), runRepo, stepRepo)
 	q2.SetRetryPolicy(2, time.Hour)
-	q2.SetBackend(&failingOwnedBackend{err: fmt.Errorf("dispatch failed")})
+	q2.SetBackend(&failingBackend{err: fmt.Errorf("dispatch failed")})
 	q2.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-balance-retry-stop"})
 	time.Sleep(20 * time.Millisecond)
 	if err := q2.Cancel(ctx, "project-a", "run-balance-retry-stop"); err != nil {
@@ -1374,12 +1038,12 @@ func TestCompleteDuplicateResultIsIgnored(t *testing.T) {
 	dag, _ := pipeline.BuildDAG(pl)
 	q := NewQueue(ctx, &memoryRunRepo{}, &memoryStepRepo{})
 	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-dup"})
-	task := q.takeReadyTask("", "")
+	task := q.takeReadyTask("")
 	if task == nil {
 		t.Fatal("expected task")
 	}
 	now := time.Now()
-	result := proto.TaskResult{TaskID: task.ID, RuntimeID: "", Status: proto.TaskStatusDone, StartedAt: now, EndedAt: now, Attempt: 1}
+	result := proto.TaskResult{TaskID: task.ID, Status: proto.TaskStatusDone, StartedAt: now, EndedAt: now, Attempt: 1}
 	if err := q.Complete(ctx, result); err != nil {
 		t.Fatalf("first complete: %v", err)
 	}
@@ -1419,7 +1083,7 @@ func TestCompleteStaleAttemptIsIgnored(t *testing.T) {
 	q := NewQueue(ctx, &memoryRunRepo{}, &memoryStepRepo{})
 	q.SetRetryPolicy(2, 0)
 	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-stale"})
-	task := q.takeReadyTask("", "")
+	task := q.takeReadyTask("")
 	if task == nil {
 		t.Fatal("expected task")
 	}
@@ -1429,7 +1093,7 @@ func TestCompleteStaleAttemptIsIgnored(t *testing.T) {
 		t.Fatalf("fail attempt 1: %v", err)
 	}
 	// attempt 2 is now in progress
-	task2 := q.takeReadyTask("", "")
+	task2 := q.takeReadyTask("")
 	if task2 == nil {
 		t.Fatal("no retry task available")
 	}
@@ -1448,7 +1112,7 @@ func TestCompleteFutureAttemptIsRejected(t *testing.T) {
 	dag, _ := pipeline.BuildDAG(pl)
 	q := NewQueue(ctx, &memoryRunRepo{}, &memoryStepRepo{})
 	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-future"})
-	task := q.takeReadyTask("", "")
+	task := q.takeReadyTask("")
 	if task == nil {
 		t.Fatal("expected task")
 	}
@@ -1520,6 +1184,7 @@ func TestBusyRequeueTimerNoopsAfterServerCtxCancel(t *testing.T) {
 
 // busyBackend returns a retryable DispatchError for the first busyCount dispatches.
 type busyBackend struct {
+	noResume
 	mu          sync.Mutex
 	busyCount   int
 	dispatched  int

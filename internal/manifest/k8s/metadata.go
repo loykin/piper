@@ -51,10 +51,6 @@ func ManagedSelector() string {
 	return LabelManagedBy + "=" + ManagedByPiper
 }
 
-func RuntimeSelector(runtimeID string) string {
-	return ManagedSelector() + "," + LabelRuntimeID + "=" + LabelValue(runtimeID)
-}
-
 func WorkloadLabels(clusterName, kind, id string) map[string]string {
 	return map[string]string{
 		LabelManagedBy:    ManagedByPiper,

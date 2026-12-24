@@ -2,8 +2,7 @@
 // retry, deletion, recovery-after-restart, TTL/retention cleanup, and the
 // cron-schedule firing path — the thin layer of DB-row bookkeeping and
 // validation that sits above internal/queue.Queue (which owns the actual
-// DAG-aware execution engine: retries, timeouts, crash-recovery grace,
-// cancellation, event emission).
+// DAG-aware execution engine: retries, cancellation, event emission).
 package runlifecycle
 
 import (

@@ -1,9 +1,8 @@
 // Package directruntime implements a driver-agnostic, in-process pipeline
 // runtime shared by the Docker and baremetal direct runtime backends
-// (internal/pipelinedispatch.DockerBackend/BaremetalBackend). It has no gRPC
-// tunnel and no lease renewal over a tunnel: it drives a
+// (internal/pipelinedispatch.DockerBackend/BaremetalBackend). It drives a
 // internal/pipeline/pipelinedriver.Driver's Start/Wait/Stop/Recover lifecycle
-// directly and reports results/leases through injected callbacks, mirroring
+// directly and reports results through an injected callback, mirroring
 // internal/k8sruntime/pipeline.Runtime's shape.
 package directruntime
 
@@ -43,14 +42,11 @@ type Config struct {
 	LogClient logsink.PushClient
 	// ReportResult is called with the final TaskResult for each completed step.
 	ReportResult func(proto.TaskResult) error
-	// RenewLeases pushes active task IDs for lease renewal. May be nil.
-	RenewLeases func(taskIDs []string) error
 }
 
-// trackedTask is registered (starting=true, no handle yet) atomically with
-// the capacity reservation,
-// before the potentially-slow driver.Start call, so a CancelRun arriving
-// mid-Start can find and cancel it instead of finding nothing.
+// trackedTask is registered (starting=true, no handle yet) before the
+// potentially-slow driver.Start or Recover call, so a CancelRun arriving
+// meanwhile can find and cancel it instead of finding nothing.
 type trackedTask struct {
 	runID    string
 	handle   pdriver.Handle
@@ -67,7 +63,6 @@ type Runtime struct {
 	mu       sync.Mutex
 	active   map[string]*trackedTask // runtimeKey → trackedTask
 	inFlight int
-	draining bool
 }
 
 // New validates cfg and constructs a Runtime. It does not construct or own
@@ -95,37 +90,21 @@ func (w *Runtime) Dispatch(ctx context.Context, task *proto.Task) error {
 	}
 	runtimeKey := pdriver.RuntimeKey(w.cfg.RuntimeID, task.RunID, task.StepName, task.Attempt)
 
-	taskCtx, cancel := stepContext(task.Deadline)
+	taskCtx, cancel := stepContext(context.Background(), task.Deadline)
 
-	// Reserve capacity and a "starting" placeholder atomically with the
-	// capacity check, before the potentially-slow driver.Start call below —
-	// this closes a race between CancelRun and a slow driver.Start.
+	// Reserved atomically with the capacity check.
 	w.mu.Lock()
-	if w.draining {
-		w.mu.Unlock()
-		cancel()
-		return &iagent.BusyError{Reason: "runtime draining"}
-	}
 	if w.inFlight >= w.cfg.Concurrency {
 		w.mu.Unlock()
 		cancel()
 		return &iagent.BusyError{Reason: "runtime at capacity"}
 	}
-	w.inFlight++
-	w.active[runtimeKey] = &trackedTask{runID: task.RunID, cancel: cancel, starting: true}
+	w.reserveLocked(runtimeKey, task.RunID, cancel)
 	w.mu.Unlock()
-
-	rollback := func() {
-		cancel()
-		w.mu.Lock()
-		delete(w.active, runtimeKey)
-		w.inFlight--
-		w.mu.Unlock()
-	}
 
 	plan, err := w.cfg.PlanStep(ctx, task.ProjectID)
 	if err != nil {
-		rollback()
+		w.release(runtimeKey)
 		return fmt.Errorf("plan step access: %w", err)
 	}
 	task.Access = plan.Access
@@ -140,7 +119,7 @@ func (w *Runtime) Dispatch(ctx context.Context, task *proto.Task) error {
 	if w.cfg.ResolveImage != nil {
 		image, err := w.cfg.ResolveImage(task)
 		if err != nil {
-			rollback()
+			w.release(runtimeKey)
 			if spec.LogSink != nil {
 				spec.LogSink.Stop()
 			}
@@ -151,55 +130,100 @@ func (w *Runtime) Dispatch(ctx context.Context, task *proto.Task) error {
 
 	handle, err := w.cfg.Driver.Start(taskCtx, task, spec)
 	if err != nil {
-		rollback()
+		w.release(runtimeKey)
 		if spec.LogSink != nil {
 			spec.LogSink.Stop()
 		}
 		return fmt.Errorf("start job: %w", err)
 	}
 
-	w.mu.Lock()
-	tt, stillTracked := w.active[runtimeKey]
-	canceledMidStart := !stillTracked || tt.canceled
-	if canceledMidStart {
-		// CancelRun marked this "starting" entry canceled (or, defensively,
-		// it's altogether missing) while Start was in flight. Stop what was
-		// just started instead of publishing it as active.
-		delete(w.active, runtimeKey)
-		w.inFlight--
-		w.mu.Unlock()
-		_ = w.cfg.Driver.Stop(context.Background(), handle, 10*time.Second)
-		removeLog(handle)
-		if spec.LogSink != nil {
-			spec.LogSink.Stop()
-		}
-		return nil
+	if w.attach(handle, spec.LogSink) {
+		go w.observe(taskCtx, handle)
 	}
-	tt.handle = handle
-	tt.logs = spec.LogSink
-	tt.starting = false
-	w.mu.Unlock()
-
-	go w.observe(taskCtx, handle)
 	return nil
+}
+
+// recoverRetryEvery is how long Resume waits after the driver could not look.
+var recoverRetryEvery = 5 * time.Second
+
+// Resume takes over the step an earlier server process started for the task's
+// attempt and returns at once; its result is reported like a dispatched
+// one's. It counts against the capacity but is never refused: it already runs.
+func (w *Runtime) Resume(task *proto.Task) {
+	runtimeKey := pdriver.RuntimeKey(w.cfg.RuntimeID, task.RunID, task.StepName, task.Attempt)
+	canceled, cancel := context.WithCancel(context.Background())
+	w.mu.Lock()
+	w.reserveLocked(runtimeKey, task.RunID, cancel)
+	w.mu.Unlock()
+	go func() {
+		handle, err := w.cfg.Driver.Recover(context.Background(), task, runtimeKey)
+		for err != nil {
+			slog.Warn("directruntime: could not look for a step started before the restart, trying again", "task_id", task.ID, "err", err)
+			time.Sleep(recoverRetryEvery)
+			handle, err = w.cfg.Driver.Recover(context.Background(), task, runtimeKey)
+		}
+		if w.attach(handle, nil) {
+			ctx, stop := stepContext(canceled, handle.Deadline)
+			defer stop()
+			w.observe(ctx, handle)
+		}
+	}()
+}
+
+// reserveLocked takes a capacity slot and registers the step before it has a
+// handle. Must be called with w.mu held.
+func (w *Runtime) reserveLocked(runtimeKey, runID string, cancel context.CancelFunc) {
+	w.inFlight++
+	w.active[runtimeKey] = &trackedTask{runID: runID, cancel: cancel, starting: true}
+}
+
+// release undoes reserveLocked once the step is over or did not start.
+func (w *Runtime) release(runtimeKey string) *trackedTask {
+	w.mu.Lock()
+	tracked := w.active[runtimeKey]
+	delete(w.active, runtimeKey)
+	w.inFlight--
+	w.mu.Unlock()
+	tracked.cancel()
+	return tracked
+}
+
+// attach gives the reserved step its handle. When CancelRun came first, it
+// stops the step instead and returns false.
+func (w *Runtime) attach(handle pdriver.Handle, logs logsink.LogSink) bool {
+	w.mu.Lock()
+	tracked := w.active[handle.RuntimeKey]
+	if !tracked.canceled {
+		tracked.handle, tracked.logs, tracked.starting = handle, logs, false
+		w.mu.Unlock()
+		return true
+	}
+	w.mu.Unlock()
+	w.release(handle.RuntimeKey)
+	_ = w.cfg.Driver.Stop(context.Background(), handle, 10*time.Second)
+	removeLog(handle)
+	if logs != nil {
+		logs.Stop()
+	}
+	return false
 }
 
 // stepContext ends at the step's deadline, or when the step is canceled. It is
 // not tied to the server: a step may run on after the server stops.
-func stepContext(deadline *time.Time) (context.Context, context.CancelFunc) {
+func stepContext(parent context.Context, deadline *time.Time) (context.Context, context.CancelFunc) {
 	if deadline == nil {
-		return context.WithCancel(context.Background())
+		return context.WithCancel(parent)
 	}
-	return context.WithDeadline(context.Background(), *deadline)
+	return context.WithDeadline(parent, *deadline)
 }
 
 // CancelRun stops all active jobs for the given run. Unlike the direct K8s
 // path (whose CancelRun additionally scans the cluster by namespace via
 // pdriver.RunStopper, catching Jobs not yet tracked in runtime memory),
 // neither dockerdriver.Driver nor baremetaldriver.Driver implements
-// RunStopper, so this only covers tasks already tracked in memory. Observe's
-// startup Recover() call re-populates that map from persisted state before
-// any new dispatch, so a restart-then-cancel sequence is still covered.
+// RunStopper, so this only covers tasks tracked in memory. The queue resumes
+// a run's running steps in the same step that starts to track the run, so a
+// restart-then-cancel sequence is still covered.
 func (w *Runtime) CancelRun(_ context.Context, runID string) error {
 	if runID == "" {
 		return nil
@@ -243,16 +267,8 @@ func (w *Runtime) observe(ctx context.Context, handle pdriver.Handle) {
 	drainLog()
 	defer removeLog(handle)
 
-	w.mu.Lock()
-	tracked := w.active[handle.RuntimeKey]
-	delete(w.active, handle.RuntimeKey)
-	w.inFlight--
-	w.mu.Unlock()
-	if tracked != nil {
-		tracked.cancel()
-		if tracked.logs != nil {
-			defer tracked.logs.Stop()
-		}
+	if logs := w.release(handle.RuntimeKey).logs; logs != nil {
+		defer logs.Stop()
 	}
 
 	if err != nil {
@@ -327,15 +343,12 @@ func removeLog(handle pdriver.Handle) {
 // the result itself (see internal/k8sruntime/pipeline's buildResult).
 func (w *Runtime) buildResult(handle pdriver.Handle, exit pdriver.Exit) proto.TaskResult {
 	if exit.Result != nil {
-		r := *exit.Result
-		r.RuntimeID = w.cfg.RuntimeID
-		return r
+		return *exit.Result
 	}
 
 	if exit.InfraFailure != nil {
 		return proto.TaskResult{
 			TaskID:    handle.TaskID,
-			RuntimeID: w.cfg.RuntimeID,
 			Status:    proto.TaskStatusFailed,
 			Error:     exit.InfraFailure.Error(),
 			StartedAt: time.Now(),
@@ -347,70 +360,16 @@ func (w *Runtime) buildResult(handle pdriver.Handle, exit pdriver.Exit) proto.Ta
 	if exit.ResultPath != "" {
 		if data, err := os.ReadFile(exit.ResultPath); err == nil {
 			if r, err := agentutil.ReadAgentResult(data); err == nil {
-				r.RuntimeID = w.cfg.RuntimeID
 				return r
 			}
 		}
 	}
 
 	return proto.TaskResult{
-		TaskID:    handle.TaskID,
-		RuntimeID: w.cfg.RuntimeID,
-		Status:    proto.TaskStatusFailed,
-		Error:     "result unavailable after job completion",
-		EndedAt:   time.Now(),
-		Attempt:   handle.Attempt,
-	}
-}
-
-// Observe recovers state from a previous process, re-registers any
-// still-running handles, and blocks running lease renewal until ctx is
-// canceled. Unlike internal/k8sruntime/pipeline.Runtime.Observe, it never
-// calls a driver Observable reconcile loop: neither dockerdriver.Driver nor
-// baremetaldriver.Driver implements pdriver.Observable — both Wait() calls
-// block synchronously on the real process/container (confirmed by the
-// driver contract tests, docs/playbooks/backend/runtime-drivers.md), so there is nothing to poll.
-func (w *Runtime) Observe(ctx context.Context) {
-	handles, err := w.cfg.Driver.Recover(ctx)
-	if err != nil {
-		slog.Warn("directruntime: recover failed", "err", err)
-	}
-	for _, h := range handles {
-		taskCtx, cancel := stepContext(h.Deadline)
-		w.mu.Lock()
-		w.active[h.RuntimeKey] = &trackedTask{runID: h.RunID, handle: h, cancel: cancel}
-		w.inFlight++
-		w.mu.Unlock()
-		go w.observe(taskCtx, h)
-	}
-	if len(handles) > 0 {
-		slog.Info("directruntime: recovered jobs", "count", len(handles))
-	}
-
-	w.leaseLoop(ctx)
-}
-
-func (w *Runtime) leaseLoop(ctx context.Context) {
-	if w.cfg.RenewLeases == nil {
-		<-ctx.Done()
-		return
-	}
-	ticker := time.NewTicker(10 * time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			w.mu.Lock()
-			ids := make([]string, 0, len(w.active))
-			for _, tt := range w.active {
-				ids = append(ids, tt.handle.TaskID)
-			}
-			w.mu.Unlock()
-			if len(ids) > 0 {
-				_ = w.cfg.RenewLeases(ids)
-			}
-		}
+		TaskID:  handle.TaskID,
+		Status:  proto.TaskStatusFailed,
+		Error:   "result unavailable after job completion",
+		EndedAt: time.Now(),
+		Attempt: handle.Attempt,
 	}
 }

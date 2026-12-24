@@ -7,11 +7,11 @@ package baremetaldriver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -24,22 +24,15 @@ import (
 
 const metadataVersion = 1
 
-// runtimeMetadata is persisted alongside each job so it can be recovered
-// after a process restart.
+// runtimeMetadata is persisted for each job, in a file named by its runtime
+// key, so it can be recovered after a server restart. Whose job it is and its
+// deadline come from the queue's task.
 type runtimeMetadata struct {
-	Version    int        `json:"version"`
-	RuntimeKey string     `json:"runtime_key"`
-	RuntimeID  string     `json:"runtime_id"`
-	TaskID     string     `json:"task_id"`
-	RunID      string     `json:"run_id"`
-	StepName   string     `json:"step_name"`
-	ProjectID  string     `json:"project_id"`
-	Attempt    int        `json:"attempt"`
-	Deadline   *time.Time `json:"deadline,omitempty"`
-	ResultPath string     `json:"result_path"`
-	LogPath    string     `json:"log_path"`
-	TaskPath   string     `json:"task_path"`
-	PIDFile    string     `json:"pid_file"`
+	Version    int    `json:"version"`
+	ResultPath string `json:"result_path"`
+	LogPath    string `json:"log_path"`
+	TaskPath   string `json:"task_path"`
+	PIDFile    string `json:"pid_file"`
 }
 
 // activeJob tracks an in-flight subprocess.
@@ -55,7 +48,6 @@ type activeJob struct {
 // It uses core.Manager directly so that the process name equals runtimeKey
 // and history.Sink exit events can be matched without ambiguity.
 type Driver struct {
-	runtimeID   string
 	metaDir     string
 	piperBin    string
 	manager     *core.Manager
@@ -67,7 +59,6 @@ type Driver struct {
 
 // Config configures the BaremetalDriver.
 type Config struct {
-	RuntimeID   string
 	MetaDir     string // directory for metadata + PID files; required, owned by the installation
 	RemoteStore bool   // true when using S3 or other remote artifact store
 	// PiperBin overrides the executable Start execs as piper agent exec.
@@ -96,7 +87,6 @@ func New(cfg Config) (*Driver, error) {
 	mgr := core.New()
 
 	d := &Driver{
-		runtimeID:   cfg.RuntimeID,
 		metaDir:     cfg.MetaDir,
 		piperBin:    piperBin,
 		manager:     mgr,
@@ -142,19 +132,9 @@ func (d *Driver) Start(_ context.Context, task *proto.Task, spec pipelinedriver.
 
 	args := append([]string{d.piperBin}, agentArgs...)
 
-	handle := pipelinedriver.Handle{
-		RuntimeKey: spec.RuntimeKey,
-		RuntimeID:  d.runtimeID,
-		ProjectID:  task.ProjectID,
-		TaskID:     task.ID,
-		RunID:      task.RunID,
-		StepName:   task.StepName,
-		Attempt:    task.Attempt,
-		Deadline:   task.Deadline,
-		ResultPath: resultPath,
-		TaskPath:   taskPath,
-		LogPath:    logPath,
-	}
+	handle := pipelinedriver.TaskHandle(task, spec.RuntimeKey)
+	handle.Deadline = task.Deadline
+	handle.ResultPath, handle.TaskPath, handle.LogPath = resultPath, taskPath, logPath
 
 	// Created here, not by the agent, so it can be followed from the start.
 	if err := os.WriteFile(logPath, nil, 0o600); err != nil {
@@ -212,7 +192,7 @@ func (d *Driver) Wait(ctx context.Context, handle pipelinedriver.Handle) (pipeli
 	d.mu.Unlock()
 
 	if aj == nil {
-		return pipelinedriver.Exit{InfraFailure: fmt.Errorf("job %q not tracked", handle.RuntimeKey)}, nil
+		return pipelinedriver.Exit{InfraFailure: errors.New("the step's process no longer exists")}, nil
 	}
 
 	select {
@@ -240,72 +220,50 @@ func (d *Driver) Stop(_ context.Context, handle pipelinedriver.Handle, grace tim
 	return err
 }
 
-// Recover re-attaches to the processes a previous server started
-// by reading metadata sidecars and calling manager.Recover().
-func (d *Driver) Recover(_ context.Context) ([]pipelinedriver.Handle, error) {
-	entries, err := os.ReadDir(d.metaDir)
+// Recover re-attaches to the step's process through its metadata file.
+func (d *Driver) Recover(_ context.Context, task *proto.Task, runtimeKey string) (pipelinedriver.Handle, error) {
+	handle := pipelinedriver.TaskHandle(task, runtimeKey)
+	data, err := os.ReadFile(d.metaPath(runtimeKey))
+	if errors.Is(err, os.ErrNotExist) {
+		return handle, nil
+	}
 	if err != nil {
-		return nil, fmt.Errorf("read meta dir: %w", err)
+		return pipelinedriver.Handle{}, fmt.Errorf("baremetal recover: %w", err)
 	}
-
-	var handles []pipelinedriver.Handle
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".meta.json") {
-			continue
-		}
-		runtimeKey := strings.TrimSuffix(e.Name(), ".meta.json")
-		meta, err := d.readMetadata(runtimeKey)
-		if err != nil {
-			slog.Warn("recover: skip unreadable metadata", "key", runtimeKey, "err", err)
-			continue
-		}
-		if meta.RuntimeID != d.runtimeID {
-			continue
-		}
-
-		handle := pipelinedriver.Handle{
-			RuntimeKey: meta.RuntimeKey,
-			RuntimeID:  meta.RuntimeID,
-			ProjectID:  meta.ProjectID,
-			TaskID:     meta.TaskID,
-			RunID:      meta.RunID,
-			StepName:   meta.StepName,
-			Attempt:    meta.Attempt,
-			Deadline:   meta.Deadline,
-			ResultPath: meta.ResultPath,
-			TaskPath:   meta.TaskPath,
-			LogPath:    meta.LogPath,
-		}
-
-		doneCh := make(chan pipelinedriver.Exit, 1)
-		d.mu.Lock()
-		d.active[runtimeKey] = &activeJob{
-			handle:      handle,
-			doneCh:      doneCh,
-			resultPath:  meta.ResultPath,
-			taskPath:    meta.TaskPath,
-			remoteStore: d.remoteStore,
-		}
-		d.mu.Unlock()
-
-		// Re-attach to the process via provisr's Recover (PID file based). One
-		// that ended while the server was down exits here like any other, so
-		// its result file is read.
-		err = d.manager.Recover(core.Spec{
-			Name:        runtimeKey,
-			Args:        []string{d.piperBin}, // placeholder; not re-exec'd
-			AutoRestart: false,
-			PIDFile:     meta.PIDFile,
-		})
-		status, statusErr := d.manager.Status(runtimeKey)
-		if err != nil || statusErr != nil || !status.Running {
-			d.onJobExit(runtimeKey, "failed")
-			handle.Deadline = nil // it ended by itself: its own result counts
-		}
-		handles = append(handles, handle)
-		slog.Info("recovered baremetal job", "runtime_key", runtimeKey, "task_id", meta.TaskID)
+	var meta runtimeMetadata
+	if err := json.Unmarshal(data, &meta); err != nil {
+		// The file is written before the process starts, so there is none.
+		slog.Warn("baremetal recover: unreadable metadata", "runtime_key", runtimeKey, "err", err)
+		return handle, nil
 	}
-	return handles, nil
+	handle.ResultPath, handle.TaskPath, handle.LogPath = meta.ResultPath, meta.TaskPath, meta.LogPath
+
+	d.mu.Lock()
+	d.active[runtimeKey] = &activeJob{
+		handle:      handle,
+		doneCh:      make(chan pipelinedriver.Exit, 1),
+		resultPath:  meta.ResultPath,
+		taskPath:    meta.TaskPath,
+		remoteStore: d.remoteStore,
+	}
+	d.mu.Unlock()
+
+	// Re-attach through provisr's Recover (PID file based). One that ended
+	// while the server was down exits here like any other, so its result file
+	// is read, and it has no deadline: its own result counts.
+	err = d.manager.Recover(core.Spec{
+		Name:        runtimeKey,
+		Args:        []string{d.piperBin}, // placeholder; not re-exec'd
+		AutoRestart: false,
+		PIDFile:     meta.PIDFile,
+	})
+	status, statusErr := d.manager.Status(runtimeKey)
+	if err != nil || statusErr != nil || !status.Running {
+		d.onJobExit(runtimeKey, "failed")
+	} else {
+		handle.Deadline = task.Deadline
+	}
+	return handle, nil
 }
 
 // onJobExit is called by exitSink when a managed process exits.
@@ -345,14 +303,6 @@ func (d *Driver) onJobExit(runtimeKey, status string) {
 func (d *Driver) writeMetadata(runtimeKey string, h pipelinedriver.Handle, resultPath, pidFile string) error {
 	meta := runtimeMetadata{
 		Version:    metadataVersion,
-		RuntimeKey: runtimeKey,
-		RuntimeID:  h.RuntimeID,
-		TaskID:     h.TaskID,
-		RunID:      h.RunID,
-		StepName:   h.StepName,
-		ProjectID:  h.ProjectID,
-		Attempt:    h.Attempt,
-		Deadline:   h.Deadline,
 		ResultPath: resultPath,
 		LogPath:    h.LogPath,
 		TaskPath:   h.TaskPath,
@@ -363,18 +313,6 @@ func (d *Driver) writeMetadata(runtimeKey string, h pipelinedriver.Handle, resul
 		return err
 	}
 	return os.WriteFile(d.metaPath(runtimeKey), data, 0644)
-}
-
-func (d *Driver) readMetadata(runtimeKey string) (*runtimeMetadata, error) {
-	data, err := os.ReadFile(d.metaPath(runtimeKey))
-	if err != nil {
-		return nil, err
-	}
-	var meta runtimeMetadata
-	if err := json.Unmarshal(data, &meta); err != nil {
-		return nil, err
-	}
-	return &meta, nil
 }
 
 func (d *Driver) removeMetadata(runtimeKey string) error {

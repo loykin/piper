@@ -27,11 +27,9 @@ type K8sBackendConfig struct {
 	ImagePullPolicy     string
 	TTLAfterFinished    *int32
 	// PlanStep is the composed access step planner (store access and step roots).
-	PlanStep    func(ctx context.Context, projectID string) (access.StepPlan, error)
-	LogClient   logsink.PushClient
-	Complete    func(proto.TaskResult) error
-	RenewLeases func(runtimeID string, taskIDs []string)
-	KnownTask   func(taskID string) bool
+	PlanStep  func(ctx context.Context, projectID string) (access.StepPlan, error)
+	LogClient logsink.PushClient
+	Complete  func(proto.TaskResult) error
 }
 
 // K8sBackend adapts the existing Kubernetes Start/Wait/Stop/Recover lifecycle
@@ -59,14 +57,7 @@ func NewK8sBackend(cfg K8sBackendConfig) (*K8sBackend, error) {
 			TTLAfterFinished:     cfg.TTLAfterFinished,
 		},
 		ReportResult: cfg.Complete,
-		KnownTask:    cfg.KnownTask,
-		RenewLeases: func(taskIDs []string) error {
-			if cfg.RenewLeases != nil {
-				cfg.RenewLeases(localK8sRuntimeID, taskIDs)
-			}
-			return nil
-		},
-		LogClient: cfg.LogClient,
+		LogClient:    cfg.LogClient,
 	})
 	if err := w.InitError(); err != nil {
 		return nil, err
@@ -85,6 +76,8 @@ func (b *K8sBackend) Dispatch(ctx context.Context, task *proto.Task) error {
 	}
 	return b.runtime.Dispatch(ctx, task)
 }
+
+func (b *K8sBackend) Resume(task *proto.Task) { b.runtime.Resume(task) }
 
 func (b *K8sBackend) CancelRun(ctx context.Context, runID string) error {
 	if b == nil || b.runtime == nil || runID == "" {
@@ -105,8 +98,7 @@ func (b *K8sBackend) ReleaseRun(runID string) {
 	b.mu.Unlock()
 }
 
-// Observe recovers Jobs from a previous Piper process and reconciles terminal
-// state until ctx is canceled.
+// Observe polls the state of the watched Jobs until ctx is canceled.
 func (b *K8sBackend) Observe(ctx context.Context) {
 	if b != nil && b.runtime != nil {
 		b.runtime.Observe(ctx)

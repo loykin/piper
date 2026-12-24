@@ -118,9 +118,8 @@ spec:
 
 // TestK8sE2E_ServerRestartDoesNotDuplicateMetrics is a real-cluster
 // reproduction of an adversarial QA finding (2026-08-31): a
-// piper-server restart used to make k8slauncher.Launcher.RecoverJobs()
-// re-observe every already-Succeeded Job in the namespace with no terminal-
-// status check, and ReconcileJobs() would then re-report that stale success
+// piper-server restart used to re-observe every already-Succeeded Job in
+// the namespace with no terminal-status check and re-report that stale success
 // through the same `complete` closure (runtime_composition.go) that a live
 // completion uses — which called persistTaskMetrics unconditionally, before
 // Queue.Complete's own idempotency check, so a duplicate metric row (and a
@@ -131,8 +130,7 @@ spec:
 // The fix (Queue.CompleteApplied, wired into the `complete` closure) gates
 // persistTaskMetrics on whether Complete actually transitioned the step —
 // this test runs a pipeline step to success, records the metric row count,
-// restarts piper-server (forcing a real RecoverJobs + ReconcileJobs pass
-// against the still-Succeeded Job, the same as AA's manual repro), and
+// restarts piper-server while the Succeeded Job is still there, and
 // asserts the count is unchanged.
 func TestK8sE2E_ServerRestartDoesNotDuplicateMetrics(t *testing.T) {
 	requireKubectlCluster(t)
@@ -225,8 +223,7 @@ spec:
 		t.Fatalf("acc metric rows before restart = %d, want exactly 1: run did the step actually write .metrics.json?", before)
 	}
 
-	// Force a real RecoverJobs (at driver startup) + ReconcileJobs (every 15s
-	// via runCleanup's reconcileBackend) pass against the Job that is
+	// Restart against the Job that is
 	// already Succeeded and still present in the cluster — this is the
 	// exact sequence AA's manual repro used ("reproduces 100% on every
 	// piper-server restart").
@@ -277,14 +274,14 @@ spec:
 	t.Cleanup(func() { pfCancel(); _ = pf.Wait() })
 	waitK8sE2EHTTP(t, serverURL+"/health", 30*time.Second)
 
-	// Give reconcileBackend at least two 15s ticks to run ReconcileJobs
-	// against the still-Succeeded Job.
+	// Give the driver's 10s reconcile loop a few passes against the
+	// still-Succeeded Job.
 	time.Sleep(35 * time.Second)
 
 	after := countAccMetrics()
 	if after != before {
 		dumpK8sE2EDebug(t, ns)
-		t.Fatalf("acc metric rows: before restart=%d, after restart=%d — RecoverJobs/ReconcileJobs re-reported an already-terminal step and persistTaskMetrics ran again (AA regression)", before, after)
+		t.Fatalf("acc metric rows: before restart=%d, after restart=%d — an already-terminal step was re-reported and persistTaskMetrics ran again (AA regression)", before, after)
 	}
 }
 

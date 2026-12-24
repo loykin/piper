@@ -46,8 +46,7 @@ type Config struct {
 	TTLAfterFinished *int32
 
 	// RuntimeID is the stable identity of this K8s runtime driver.
-	// Jobs are labeled piper.io/runtime-id=RuntimeID so RecoverJobs only observes
-	// workloads owned by this worker in a shared namespace.
+	// Jobs are labeled piper.io/runtime-id=RuntimeID.
 	RuntimeID string
 }
 
@@ -73,20 +72,10 @@ type Launcher struct {
 
 type watchedJob struct {
 	TaskID    string
-	RuntimeID string
 	RunID     string
 	StepName  string
 	Attempt   int
 	StartedAt time.Time
-}
-
-// JobHandle is the runtime metadata needed to recover a K8s Job.
-type JobHandle struct {
-	RuntimeKey string
-	TaskID     string
-	RunID      string
-	StepName   string
-	Attempt    int
 }
 
 // NewWithClient creates a Launcher that talks to the cluster through clientset.
@@ -139,7 +128,7 @@ func (l *Launcher) CreateJob(ctx context.Context, task *proto.Task, runtimeKey, 
 		_ = l.deleteJobAndDependents(ctx, created.Name)
 		return "", fmt.Errorf("attach task secret owner reference for job %s: %w", created.Name, err)
 	}
-	l.watchJob(job.Name, task)
+	l.WatchJob(job.Name, task)
 	return job.Name, nil
 }
 
@@ -216,7 +205,6 @@ func (l *Launcher) ReconcileJobs(ctx context.Context, report func(context.Contex
 		case jobSucceeded(job) || jobFailed(job):
 			// Try to read the AgentResult from the pod termination log first.
 			if result, ok := l.readTerminationResult(ctx, job, rec); ok {
-				result.RuntimeID = rec.RuntimeID
 				if err := report(ctx, result); err == nil || strings.Contains(err.Error(), "not found in queue") {
 					l.unwatchJob(name)
 				}
@@ -266,7 +254,8 @@ func (l *Launcher) readTerminationResult(ctx context.Context, job batchv1.Job, r
 	return proto.TaskResult{}, false
 }
 
-func (l *Launcher) watchJob(name string, task *proto.Task) {
+// WatchJob makes ReconcileJobs report the end of the Job name, which runs task.
+func (l *Launcher) WatchJob(name string, task *proto.Task) {
 	attempt := task.Attempt
 	if attempt < 1 {
 		attempt = 1
@@ -278,7 +267,6 @@ func (l *Launcher) watchJob(name string, task *proto.Task) {
 	}
 	l.watched[name] = watchedJob{
 		TaskID:    task.ID,
-		RuntimeID: task.RuntimeID,
 		RunID:     task.RunID,
 		StepName:  task.StepName,
 		Attempt:   attempt,
@@ -292,94 +280,10 @@ func (l *Launcher) unwatchJob(name string) {
 	delete(l.watched, name)
 }
 
-func (l *Launcher) ActiveTaskIDs() []string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	taskIDs := make([]string, 0, len(l.watched))
-	for _, rec := range l.watched {
-		taskIDs = append(taskIDs, rec.TaskID)
-	}
-	return taskIDs
-}
-
-// ActiveJobs returns recoverable metadata for every watched Job.
-func (l *Launcher) ActiveJobs() []JobHandle {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	handles := make([]JobHandle, 0, len(l.watched))
-	for runtimeKey, rec := range l.watched {
-		handles = append(handles, JobHandle{
-			RuntimeKey: runtimeKey,
-			TaskID:     rec.TaskID,
-			RunID:      rec.RunID,
-			StepName:   rec.StepName,
-			Attempt:    rec.Attempt,
-		})
-	}
-	return handles
-}
-
-// RecoverJobs rebuilds the in-memory watch set after a worker restart. When
-// known is provided, jobs absent from the DB-restored Queue are diagnosed as
-// orphans and deliberately left in Kubernetes but not counted as recovered.
-func (l *Launcher) RecoverJobs(ctx context.Context, known func(taskID string) bool) {
-	selector := k8smanifest.ManagedSelector()
-	if l.cfg.RuntimeID != "" {
-		selector = k8smanifest.RuntimeSelector(l.cfg.RuntimeID)
-	}
-	jobs, err := l.clientset.BatchV1().Jobs(l.cfg.Namespace).List(ctx, metav1.ListOptions{
-		LabelSelector: selector,
-	})
-	if err != nil {
-		return
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	for i := range jobs.Items {
-		job := &jobs.Items[i]
-		taskID := job.Annotations[k8smanifest.AnnotationTaskID]
-		if taskID == "" {
-			continue
-		}
-		if _, exists := l.watched[job.Name]; exists {
-			continue
-		}
-		if known != nil && !known(taskID) {
-			slog.Warn("k8s: orphan pipeline job ignored", "namespace", l.cfg.Namespace, "job", job.Name, "task_id", taskID)
-			continue
-		}
-		startedAt := job.CreationTimestamp.Time
-		if startedAt.IsZero() {
-			startedAt = time.Now().UTC()
-		}
-		attempt, _ := strconv.Atoi(job.Annotations[k8smanifest.AnnotationAttempt])
-		if attempt < 1 {
-			attempt = 1
-		}
-		runID := job.Annotations[k8smanifest.AnnotationRunID]
-		if runID == "" {
-			runID = job.Labels[k8smanifest.LabelRunID]
-		}
-		stepName := job.Annotations[k8smanifest.AnnotationStepName]
-		if stepName == "" {
-			stepName = job.Labels[k8smanifest.LabelStepName]
-		}
-		l.watched[job.Name] = watchedJob{
-			TaskID:    taskID,
-			RuntimeID: l.cfg.RuntimeID,
-			RunID:     runID,
-			StepName:  stepName,
-			Attempt:   attempt,
-			StartedAt: startedAt,
-		}
-	}
-}
-
 func (l *Launcher) reportWatchedJob(ctx context.Context, report func(context.Context, proto.TaskResult) error, name string, rec watchedJob, status, msg string) {
 	now := time.Now().UTC()
 	if err := report(ctx, proto.TaskResult{
 		TaskID:    rec.TaskID,
-		RuntimeID: rec.RuntimeID,
 		Status:    status,
 		Error:     msg,
 		StartedAt: rec.StartedAt,

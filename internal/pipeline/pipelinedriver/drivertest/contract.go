@@ -9,6 +9,7 @@ import (
 	"time"
 
 	pipelinedriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
+	"github.com/loykin/piper/internal/proto"
 )
 
 // RunContract verifies the core behavioral contract every pipeline driver.Driver must satisfy.
@@ -19,13 +20,19 @@ import (
 func RunContract(t *testing.T, newDriver func() pipelinedriver.Driver) {
 	t.Helper()
 
-	t.Run("Recover/empty_state_returns_empty_slice", func(t *testing.T) {
-		handles, err := newDriver().Recover(context.Background())
+	t.Run("Recover/gone_unit_fails_the_step", func(t *testing.T) {
+		drv := newDriver()
+		task := &proto.Task{ProjectID: "project-a", ID: "run-1:train", RunID: "run-1", StepName: "train", Attempt: 2}
+		handle, err := drv.Recover(context.Background(), task, "key")
 		if err != nil {
-			t.Fatalf("Recover on empty state: %v", err)
+			t.Fatalf("Recover: %v", err)
 		}
-		if len(handles) != 0 {
-			t.Fatalf("Recover on empty state: got %d handles, want 0", len(handles))
+		if handle != pipelinedriver.TaskHandle(task, "key") {
+			t.Fatalf("handle = %+v", handle)
+		}
+		exit, err := MustWait(t, context.Background(), drv, handle, 5*time.Second)
+		if err != nil || exit.InfraFailure == nil {
+			t.Fatalf("Wait = %+v, %v, want an infra failure", exit, err)
 		}
 	})
 }

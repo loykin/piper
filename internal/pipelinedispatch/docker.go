@@ -25,10 +25,9 @@ type DockerBackendConfig struct {
 	Network     string
 	Concurrency int
 	// PlanStep is the composed access step planner (store access and step roots).
-	PlanStep    func(ctx context.Context, projectID string) (access.StepPlan, error)
-	LogClient   logsink.PushClient
-	Complete    func(proto.TaskResult) error
-	RenewLeases func(runtimeID string, taskIDs []string)
+	PlanStep  func(ctx context.Context, projectID string) (access.StepPlan, error)
+	LogClient logsink.PushClient
+	Complete  func(proto.TaskResult) error
 
 	// Driver overrides the constructed dockerdriver.Driver. Test-only; nil
 	// in production builds the real driver via dockerdriver.New.
@@ -70,12 +69,6 @@ func NewDockerBackend(cfg DockerBackendConfig) (*DockerBackend, error) {
 		PlanStep:     cfg.PlanStep,
 		LogClient:    cfg.LogClient,
 		ReportResult: cfg.Complete,
-		RenewLeases: func(taskIDs []string) error {
-			if cfg.RenewLeases != nil {
-				cfg.RenewLeases(localDockerRuntimeID, taskIDs)
-			}
-			return nil
-		},
 	})
 	if err != nil {
 		if closer, ok := driver.(interface{ Close() error }); ok {
@@ -103,6 +96,9 @@ func (b *DockerBackend) Dispatch(ctx context.Context, task *proto.Task) error {
 	return err
 }
 
+// Resume takes no lock: Dispatch holds it while an image is pulled.
+func (b *DockerBackend) Resume(task *proto.Task) { b.runtime.Resume(task) }
+
 func (b *DockerBackend) CancelRun(ctx context.Context, runID string) error {
 	if b == nil || b.runtime == nil || runID == "" {
 		return nil
@@ -120,14 +116,6 @@ func (b *DockerBackend) ReleaseRun(runID string) {
 		delete(b.canceled, runID)
 	}
 	b.mu.Unlock()
-}
-
-// Observe recovers containers from a previous Piper process and renews leases
-// until ctx is canceled.
-func (b *DockerBackend) Observe(ctx context.Context) {
-	if b != nil && b.runtime != nil {
-		b.runtime.Observe(ctx)
-	}
 }
 
 // Close releases the underlying Docker daemon client connection. Unlike

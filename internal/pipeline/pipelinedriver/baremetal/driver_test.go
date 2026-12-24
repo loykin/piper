@@ -18,7 +18,7 @@ var _ pipelinedriver.Driver = (*Driver)(nil)
 
 func TestBaremetalDriverContract(t *testing.T) {
 	drivertest.RunContract(t, func() pipelinedriver.Driver {
-		d, err := New(Config{RuntimeID: "contract-test", MetaDir: t.TempDir()})
+		d, err := New(Config{MetaDir: t.TempDir()})
 		if err != nil {
 			t.Fatalf("New: %v", err)
 		}
@@ -88,7 +88,7 @@ func testTask(runtimeKey string) (*proto.Task, pipelinedriver.ExecSpec) {
 // InfraFailure and cleans up metadata/task files.
 func TestBaremetalDriverStartWaitTerminalCompletion(t *testing.T) {
 	agentPath := newFakeAgent(t, fakeAgentSuccessBody)
-	d, err := New(Config{RuntimeID: "worker-1", MetaDir: t.TempDir(), PiperBin: agentPath})
+	d, err := New(Config{MetaDir: t.TempDir(), PiperBin: agentPath})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -125,7 +125,7 @@ func TestBaremetalDriverStartWaitTerminalCompletion(t *testing.T) {
 // must surface as InfraFailure (onJobExit's currently-untested "failed" path).
 func TestBaremetalDriverStartWaitInfraFailureWithoutResultFile(t *testing.T) {
 	agentPath := newFakeAgent(t, fakeAgentCrashBody)
-	d, err := New(Config{RuntimeID: "worker-1", MetaDir: t.TempDir(), PiperBin: agentPath})
+	d, err := New(Config{MetaDir: t.TempDir(), PiperBin: agentPath})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -153,7 +153,7 @@ func TestBaremetalDriverStartWaitInfraFailureWithoutResultFile(t *testing.T) {
 // by Stop) and freezes the driver contract's "cancel during start" behavior.
 func TestBaremetalDriverCancelDuringStartStopsJustStartedProcess(t *testing.T) {
 	agentPath := newFakeAgent(t, fakeAgentSleepBody)
-	d, err := New(Config{RuntimeID: "worker-1", MetaDir: t.TempDir(), PiperBin: agentPath})
+	d, err := New(Config{MetaDir: t.TempDir(), PiperBin: agentPath})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -177,7 +177,7 @@ func TestBaremetalDriverCancelDuringStartStopsJustStartedProcess(t *testing.T) {
 // cleanup.
 func TestBaremetalDriverCancelWhileRunningUnblocksWaitAndCleansUp(t *testing.T) {
 	agentPath := newFakeAgent(t, fakeAgentSleepBody)
-	d, err := New(Config{RuntimeID: "worker-1", MetaDir: t.TempDir(), PiperBin: agentPath})
+	d, err := New(Config{MetaDir: t.TempDir(), PiperBin: agentPath})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -231,7 +231,7 @@ func assertBaremetalCleanedUp(t *testing.T, d *Driver, handle pipelinedriver.Han
 // process that survived via its metadata sidecar and PID file.
 func TestBaremetalDriverRecoverReattachesRunningProcess(t *testing.T) {
 	metaDir := t.TempDir()
-	d1, err := New(Config{RuntimeID: "worker-1", MetaDir: metaDir})
+	d1, err := New(Config{MetaDir: metaDir})
 	if err != nil {
 		t.Fatalf("New (d1): %v", err)
 	}
@@ -251,7 +251,6 @@ func TestBaremetalDriverRecoverReattachesRunningProcess(t *testing.T) {
 	handle := pipelinedriver.Handle{
 		Deadline:   &deadline,
 		RuntimeKey: runtimeKey,
-		RuntimeID:  "worker-1",
 		TaskID:     "run-1:step",
 		RunID:      "run-1",
 		StepName:   "step",
@@ -264,25 +263,17 @@ func TestBaremetalDriverRecoverReattachesRunningProcess(t *testing.T) {
 	}
 
 	// Simulate a worker restart: a brand new Driver instance, same metaDir.
-	d2, err := New(Config{RuntimeID: "worker-1", MetaDir: metaDir})
+	d2, err := New(Config{MetaDir: metaDir})
 	if err != nil {
 		t.Fatalf("New (d2): %v", err)
 	}
 	t.Cleanup(func() { _ = d2.Stop(context.Background(), handle, time.Second) })
 
-	handles, err := d2.Recover(context.Background())
+	got, err := d2.Recover(context.Background(), &proto.Task{ID: "run-1:step", RunID: "run-1", StepName: "step", Attempt: 1, Deadline: &deadline}, runtimeKey)
 	if err != nil {
 		t.Fatalf("Recover: %v", err)
 	}
-	if len(handles) != 1 {
-		t.Fatalf("handles = %d, want 1", len(handles))
-	}
-	got := handles[0]
-	if got.RuntimeKey != handle.RuntimeKey || got.TaskID != handle.TaskID ||
-		got.RunID != handle.RunID || got.StepName != handle.StepName ||
-		got.Attempt != handle.Attempt || got.ResultPath != handle.ResultPath ||
-		got.TaskPath != handle.TaskPath ||
-		got.Deadline == nil || !got.Deadline.Equal(deadline) {
+	if got != handle {
 		t.Fatalf("recovered handle = %#v, want %#v", got, handle)
 	}
 }
@@ -299,7 +290,7 @@ func TestBaremetalDriverRecoverCollectsFinishedProcess(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			metaDir := t.TempDir()
-			d1, err := New(Config{RuntimeID: "worker-1", MetaDir: metaDir, PiperBin: newFakeAgent(t, tc.body)})
+			d1, err := New(Config{MetaDir: metaDir, PiperBin: newFakeAgent(t, tc.body)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -320,17 +311,17 @@ func TestBaremetalDriverRecoverCollectsFinishedProcess(t *testing.T) {
 				t.Fatal("process did not end")
 			}
 
-			d2, err := New(Config{RuntimeID: "worker-1", MetaDir: metaDir})
+			d2, err := New(Config{MetaDir: metaDir})
 			if err != nil {
 				t.Fatal(err)
 			}
-			handles, err := d2.Recover(context.Background())
-			if err != nil || len(handles) != 1 || handles[0] != handle {
-				t.Fatalf("Recover = %+v, %v, want %+v", handles, err, handle)
+			got, err := d2.Recover(context.Background(), task, handle.RuntimeKey)
+			if err != nil || got != handle {
+				t.Fatalf("Recover = %+v, %v, want %+v", got, err, handle)
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), terminalWaitTimeout)
 			defer cancel()
-			exit, err := d2.Wait(ctx, handles[0])
+			exit, err := d2.Wait(ctx, got)
 			if err != nil || exit.ResultPath != handle.ResultPath || (exit.InfraFailure != nil) != tc.wantInfra {
 				t.Fatalf("Wait = %+v, %v", exit, err)
 			}

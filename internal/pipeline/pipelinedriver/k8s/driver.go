@@ -6,17 +6,14 @@ package k8sdriver
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"slices"
 	"sync"
 	"time"
 
-	k8smanifest "github.com/loykin/piper/internal/manifest/k8s"
 	"github.com/loykin/piper/internal/pipeline/pipelinedriver"
 	k8slauncher "github.com/loykin/piper/internal/pipeline/pipelinedriver/k8slauncher"
 	"github.com/loykin/piper/internal/pipeline/worker/agent"
 	"github.com/loykin/piper/internal/proto"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 )
 
@@ -28,7 +25,6 @@ type Config struct {
 	AgentImagePullPolicy string
 	TTLAfterFinished     *int32
 	K8sClient            kubernetes.Interface
-	KnownTask            func(taskID string) bool
 }
 
 // Driver wraps k8s.Launcher to implement pipelinedriver.Driver.
@@ -61,7 +57,6 @@ func New(cfg Config) (*Driver, error) {
 		namespaceByKey: make(map[string]string),
 		taskToKey:      make(map[string]string),
 	}
-	// Register launchers for every namespace that recovery must scan.
 	namespaces := append([]string{}, cfg.Namespaces...)
 	if len(namespaces) == 0 {
 		namespaces = append(namespaces, "default")
@@ -106,24 +101,7 @@ func (d *Driver) Start(ctx context.Context, task *proto.Task, spec pipelinedrive
 		return pipelinedriver.Handle{}, fmt.Errorf("k8s dispatch: %w", err)
 	}
 
-	handle := pipelinedriver.Handle{
-		RuntimeKey: runtimeKey,
-		RuntimeID:  d.cfg.RuntimeID,
-		TaskID:     task.ID,
-		RunID:      task.RunID,
-		StepName:   task.StepName,
-		Attempt:    max(task.Attempt, 1),
-		// ResultPath is empty for K8s; result comes from termination log via K8s API.
-	}
-
-	ch := make(chan pipelinedriver.Exit, 1)
-	d.mu.Lock()
-	d.waiters[runtimeKey] = ch
-	d.taskToKey[task.ID] = runtimeKey
-	d.namespaceByKey[runtimeKey] = namespace
-	d.mu.Unlock()
-
-	return handle, nil
+	return d.track(task, runtimeKey, namespace), nil
 }
 
 // Wait blocks until the K8s Job completes or ctx is cancelled.
@@ -160,7 +138,7 @@ func (d *Driver) Stop(ctx context.Context, handle pipelinedriver.Handle, _ time.
 	return err
 }
 
-// StopRun deletes all Jobs for a run, including Jobs not yet recovered in memory.
+// StopRun deletes all Jobs for a run, including Jobs not tracked in memory.
 func (d *Driver) StopRun(ctx context.Context, runID, namespace string) error {
 	if runID == "" {
 		return fmt.Errorf("k8s driver: run ID is required")
@@ -174,47 +152,31 @@ func (d *Driver) StopRun(ctx context.Context, runID, namespace string) error {
 	return d.launcher(namespace).CancelRun(ctx, runID)
 }
 
-// Recover rebuilds the in-memory watch set from K8s Job annotations after restart.
-func (d *Driver) Recover(ctx context.Context) ([]pipelinedriver.Handle, error) {
-	if len(d.cfg.Namespaces) == 0 {
-		selector := k8smanifest.ManagedSelector()
-		if d.cfg.RuntimeID != "" {
-			selector = k8smanifest.RuntimeSelector(d.cfg.RuntimeID)
-		}
-		jobs, err := d.cfg.K8sClient.BatchV1().Jobs("").List(ctx, metav1.ListOptions{LabelSelector: selector})
-		if err != nil {
-			return nil, fmt.Errorf("k8s driver: discover recovery namespaces: %w", err)
-		}
-		for i := range jobs.Items {
-			d.launcher(jobs.Items[i].Namespace)
-		}
+// Recover watches the step's Job again without looking it up: the reconcile
+// loop (Observe) collects its result, reports it missing, and tries again
+// while the API does not answer. It fails only for a namespace this
+// installation may not use.
+func (d *Driver) Recover(_ context.Context, task *proto.Task, runtimeKey string) (pipelinedriver.Handle, error) {
+	namespace, err := pipelinedriver.ResolveNamespace(task)
+	if err != nil {
+		return pipelinedriver.Handle{}, err
 	}
+	if len(d.cfg.Namespaces) > 0 && !slices.Contains(d.cfg.Namespaces, namespace) {
+		return pipelinedriver.Handle{}, fmt.Errorf("k8s driver: namespace %q is not allowed", namespace)
+	}
+	handle := d.track(task, runtimeKey, namespace) // before the loop may report the Job
+	d.launcher(namespace).WatchJob(runtimeKey, task)
+	return handle, nil
+}
 
-	var handles []pipelinedriver.Handle
-	for namespace, launcher := range d.snapshotLaunchers() {
-		launcher.RecoverJobs(ctx, d.cfg.KnownTask)
-		for _, job := range launcher.ActiveJobs() {
-			handle := pipelinedriver.Handle{
-				RuntimeKey: job.RuntimeKey,
-				RuntimeID:  d.cfg.RuntimeID,
-				TaskID:     job.TaskID,
-				RunID:      job.RunID,
-				StepName:   job.StepName,
-				Attempt:    job.Attempt,
-			}
-			ch := make(chan pipelinedriver.Exit, 1)
-			d.mu.Lock()
-			d.taskToKey[job.TaskID] = job.RuntimeKey
-			d.waiters[job.RuntimeKey] = ch
-			d.namespaceByKey[job.RuntimeKey] = namespace
-			d.mu.Unlock()
-			handles = append(handles, handle)
-		}
-	}
-	if len(handles) > 0 {
-		slog.Info("k8s driver: recovered jobs", "count", len(handles))
-	}
-	return handles, nil
+// track registers the Job as one Wait can wait for.
+func (d *Driver) track(task *proto.Task, runtimeKey, namespace string) pipelinedriver.Handle {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.waiters[runtimeKey] = make(chan pipelinedriver.Exit, 1)
+	d.taskToKey[task.ID] = runtimeKey
+	d.namespaceByKey[runtimeKey] = namespace
+	return pipelinedriver.TaskHandle(task, runtimeKey)
 }
 
 // Observe implements pipelinedriver.Observable. The Worker calls this in a

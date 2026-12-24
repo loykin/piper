@@ -239,7 +239,6 @@ func New(cfg Config) (*App, error) {
 	if cfg.Queue.MaxAttempts > 0 || cfg.Queue.RetryDelay > 0 {
 		q.SetRetryPolicy(cfg.Queue.MaxAttempts, cfg.Queue.RetryDelay)
 	}
-	q.SetRecoveryGracePeriod(cfg.Queue.RecoveryGrace)
 
 	p := &App{
 		cfg:         cfg,
@@ -550,14 +549,13 @@ func New(cfg Config) (*App, error) {
 // every 5 minutes. This is what closes the durability gap a permanently
 // failed run-finalizing write would otherwise leave open indefinitely: a run
 // whose terminal DB write exhausted all of persistWithRetry's attempts is
-// gone from Queue.runs (so Cleanup's TTL sweep never sees it again) and
-// would otherwise stay stuck non-terminal in the DB until the next process
-// restart. recoverInterruptedRuns's IsTracking guard makes it safe to call
+// gone from Queue.runs and would otherwise stay stuck non-terminal in the DB
+// until the next process restart. recoverInterruptedRuns's IsTracking guard makes it safe to call
 // repeatedly — it only acts on rows the DB says are still running but that
 // this Queue instance is no longer actively tracking.
 const recoveryReconcileEvery = 20
 
-// runCleanup periodically reconciles workers and removes stuck queue entries.
+// runCleanup periodically applies retention and continues runs the queue lost.
 func (p *App) runCleanup(ctx context.Context) {
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
@@ -568,8 +566,6 @@ func (p *App) runCleanup(ctx context.Context) {
 			return
 		case <-ticker.C:
 			tick++
-			p.reconcileBackend(ctx)
-			p.queue.Cleanup(ctx, 4*time.Hour)
 			p.retention.Run(ctx)
 			if tick%recoveryReconcileEvery == 0 {
 				p.runs.RecoverInterruptedRuns(ctx)
@@ -597,10 +593,6 @@ func (p *App) cleanupStats(ctx context.Context) {
 			slog.Warn("stats metric retention sweep failed", "err", err)
 		}
 	}
-}
-
-type jobReconciler interface {
-	ReconcileJobs(ctx context.Context, report func(context.Context, proto.TaskResult) error)
 }
 
 // localLogPushClient writes the batched log lines the runtime drivers push,
@@ -702,18 +694,8 @@ func parsePushedMetric(line string) (string, float64, bool) {
 	return key, value, key != "" && err == nil
 }
 
-func (p *App) reconcileBackend(ctx context.Context) {
-	reconciler, ok := p.backend.(jobReconciler)
-	if !ok {
-		return
-	}
-	reconciler.ReconcileJobs(ctx, func(ctx context.Context, result proto.TaskResult) error {
-		return p.queue.Complete(ctx, result)
-	})
-}
-
 // queueDrainGrace bounds how long Close waits for the queue's own in-flight
-// goroutines (dispatch calls, fired timeout/retry/recovery-grace timers) to
+// goroutines (dispatch calls, fired retry/requeue timers) to
 // finish flushing before giving up and tearing down the DB out from under
 // them anyway.
 const queueDrainGrace = 20 * time.Second

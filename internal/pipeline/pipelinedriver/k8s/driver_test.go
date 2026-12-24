@@ -13,7 +13,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/loykin/piper/internal/manifest"
 	k8smanifest "github.com/loykin/piper/internal/manifest/k8s"
@@ -25,16 +27,6 @@ import (
 )
 
 var _ pdriver.Driver = (*Driver)(nil)
-
-func TestK8sDriverContract(t *testing.T) {
-	drivertest.RunContract(t, func() pdriver.Driver {
-		d, err := New(Config{RuntimeID: "contract-test", K8sClient: fake.NewSimpleClientset()})
-		if err != nil {
-			t.Fatalf("New: %v", err)
-		}
-		return d
-	})
-}
 
 func TestDriverStartWaitUsesDriverResolvedExecution(t *testing.T) {
 	client := fake.NewSimpleClientset()
@@ -148,43 +140,56 @@ func TestDriverStartWaitUsesDriverResolvedExecution(t *testing.T) {
 	}
 }
 
-func TestDriverRecoverScansAllowedNamespaceAndMetadata(t *testing.T) {
-	client := fake.NewSimpleClientset(&batchv1.Job{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "piper-run-step-a2",
-			Namespace: "dynamic-jobs",
-			Labels: map[string]string{
-				k8smanifest.LabelManagedBy: k8smanifest.ManagedByPiper,
-				k8smanifest.LabelRuntimeID: "worker-1",
-			},
-			Annotations: map[string]string{
-				k8smanifest.AnnotationTaskID:   "run/1:step",
-				k8smanifest.AnnotationRunID:    "run/1",
-				k8smanifest.AnnotationStepName: "step",
-				k8smanifest.AnnotationAttempt:  "2",
-			},
-		},
-	})
-	drv, err := New(Config{
-		RuntimeID:  "worker-1",
-		Namespaces: []string{"dynamic-jobs"},
-		K8sClient:  client,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	handles, err := drv.Recover(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(handles) != 1 {
-		t.Fatalf("handles = %d, want 1", len(handles))
-	}
-	got := handles[0]
-	if got.RuntimeKey != "piper-run-step-a2" || got.TaskID != "run/1:step" ||
-		got.RunID != "run/1" || got.StepName != "step" || got.Attempt != 2 {
-		t.Fatalf("recovered handle = %#v", got)
+// A Job is only gone when the API says so: while it does not answer, the step
+// is still waited for, and its result is collected once it does.
+func TestDriverRecoverWaitsForTheAPI(t *testing.T) {
+	const key = "worker-1-run-1-train-a1"
+	for name, tc := range map[string]struct {
+		job  bool
+		want string
+	}{"job succeeded meanwhile": {true, proto.TaskStatusDone}, "job is gone": {false, proto.TaskStatusFailed}} {
+		t.Run(name, func(t *testing.T) {
+			client := fake.NewSimpleClientset()
+			if tc.job {
+				result, err := agentpkg.WriteAgentResult(proto.TaskResult{TaskID: "run-1:train", Attempt: 1, Status: proto.TaskStatusDone})
+				if err != nil {
+					t.Fatal(err)
+				}
+				client = fake.NewSimpleClientset(
+					&batchv1.Job{
+						ObjectMeta: metav1.ObjectMeta{Name: key, Namespace: "jobs", Labels: map[string]string{k8smanifest.LabelManagedBy: k8smanifest.ManagedByPiper}},
+						Status:     batchv1.JobStatus{Succeeded: 1},
+					},
+					&corev1.Pod{
+						ObjectMeta: metav1.ObjectMeta{Name: "pod", Namespace: "jobs", Labels: map[string]string{"job-name": key}},
+						Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
+							State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Message: string(result)}},
+						}}},
+					})
+			}
+			down := true
+			client.PrependReactor("list", "jobs", func(k8stesting.Action) (bool, runtime.Object, error) {
+				return down, nil, errors.New("api unreachable")
+			})
+			drv, err := New(Config{RuntimeID: "worker-1", Namespaces: []string{"jobs"}, K8sClient: client})
+			if err != nil {
+				t.Fatal(err)
+			}
+			handle, err := drv.Recover(context.Background(), testTask(t, "jobs"), key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			drv.reconcileOnce(context.Background())
+			if n := len(drv.waiters[key]); n != 0 {
+				t.Fatal("the step ended although the API did not answer")
+			}
+			down = false
+			drv.reconcileOnce(context.Background())
+			exit, err := drivertest.MustWait(t, context.Background(), drv, handle, 5*time.Second)
+			if err != nil || exit.Result == nil || exit.Result.Status != tc.want {
+				t.Fatalf("Wait = %+v, %v, want %s", exit.Result, err, tc.want)
+			}
+		})
 	}
 }
 
@@ -319,12 +324,11 @@ func testTask(t *testing.T, namespace string) *proto.Task {
 		t.Fatal(err)
 	}
 	return &proto.Task{
-		ID:        "run-1:train",
-		RunID:     "run-1",
-		StepName:  "train",
-		Attempt:   1,
-		RuntimeID: "worker-1",
-		Step:      stepJSON,
-		Pipeline:  pipelineJSON,
+		ID:       "run-1:train",
+		RunID:    "run-1",
+		StepName: "train",
+		Attempt:  1,
+		Step:     stepJSON,
+		Pipeline: pipelineJSON,
 	}
 }

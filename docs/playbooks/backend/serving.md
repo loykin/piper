@@ -35,7 +35,8 @@
   the row Delete has already stopped.
 - The wire shape is `history.Entry` plus the service's own fields; the
   columns `deployed_at`/`stopped_at` are `started_at`/`ended_at` on the wire,
-  as for notebook history.
+  as for notebook history. `deployed_at` is the row's `created_at`, which every
+  deployment sets anew.
 - `history.Entry` holds only fields every history fills. A field one history
   leaves empty belongs to the other's own type: `endpoint` (where the
   deployment served) is a service-history field; a notebook's endpoint is

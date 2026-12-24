@@ -56,7 +56,9 @@ func openPlane(cfg DBConfig, plane Plane) (Conn, error) {
 		if cfg.Path == "" {
 			return Conn{}, fmt.Errorf("%s database: sqlite path is required", plane)
 		}
-		dsn, pool = cfg.Path+"?_journal=WAL&_timeout=5000&_foreign_keys=on", sqlitePoolConfig()
+		// Times are stored as text and compared as text, so every one is
+		// written in UTC, whatever zone the caller's value has.
+		dsn, pool = cfg.Path+"?_journal=WAL&_timeout=5000&_foreign_keys=on&_timezone=UTC", sqlitePoolConfig()
 	case "postgres":
 		if cfg.DSN == "" {
 			return Conn{}, fmt.Errorf("%s database: postgres dsn is required", plane)

@@ -513,8 +513,9 @@ func RunRepoSuite(t *testing.T, repo run.Repository, steps run.StepRepository, p
 				}
 			}
 		}
-		expired := now.Add(-2 * time.Hour)
-		fresh := now.Add(-10 * time.Minute)
+		// Written in the server's own zone: the comparison is about the moment.
+		expired := now.Add(-2 * time.Hour).In(time.FixedZone("", -9*3600))
+		fresh := now.Add(-10 * time.Minute).In(time.FixedZone("", -9*3600))
 		mk(uuid.NewString(), run.StatusSuccess, &expired) // expired, terminal -> should match
 		mk(uuid.NewString(), run.StatusSuccess, &fresh)   // not expired -> should not match
 		mk(uuid.NewString(), run.StatusRunning, nil)      // non-terminal, no EndedAt -> should not match

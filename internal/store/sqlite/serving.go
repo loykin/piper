@@ -70,7 +70,7 @@ func (r *servingRepo) Upsert(ctx context.Context, svc *serving.Service) error {
 			 ON CONFLICT(project_id, name) DO UPDATE SET
 			 	run_id=excluded.run_id, artifact=excluded.artifact, status=excluded.status, reason=excluded.reason,
 				endpoint=excluded.endpoint, namespace=excluded.namespace, pid=excluded.pid, yaml=excluded.yaml,
-				created_by=excluded.created_by, updated_at=excluded.updated_at`,
+				created_by=excluded.created_by, created_at=excluded.created_at, updated_at=excluded.updated_at`,
 			svc.ProjectID, svc.Name, svc.RunID, svc.Artifact, svc.Status, svc.Reason, svc.Endpoint, svc.Namespace, svc.PID, svc.YAML, svc.CreatedBy, now, now)
 		return err
 	})

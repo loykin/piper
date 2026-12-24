@@ -3,6 +3,7 @@ package repotest
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/loykin/piper/internal/serving"
 )
@@ -41,5 +42,23 @@ func ServingRuntimeSuite(t *testing.T, repo serving.Repository, projectID string
 			got.Namespace != "ns" {
 			t.Fatalf("%s after SetRuntime = %+v", tc.name, got)
 		}
+	}
+
+	// The row describes the current deployment, so a redeploy starts anew.
+	const name = "svc-redeployed"
+	deploy := func() *serving.Service {
+		if err := repo.Upsert(ctx, &serving.Service{ProjectID: projectID, Name: name, Status: serving.StatusStarting}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := repo.Get(ctx, projectID, name)
+		if err != nil || got == nil {
+			t.Fatalf("get %s: %+v, %v", name, got, err)
+		}
+		return got
+	}
+	first := deploy()
+	time.Sleep(5 * time.Millisecond)
+	if second := deploy(); !second.CreatedAt.After(first.CreatedAt) {
+		t.Fatalf("redeploy kept the first deployment's start %v", second.CreatedAt)
 	}
 }

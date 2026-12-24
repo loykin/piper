@@ -46,6 +46,18 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   recovered by `directruntime.Runtime.Observe`, which `app.New` starts in a
   goroutine. This is what k8s's `Observe` does for k8s. Without it a restart
   leaves records `running` for workloads that died meanwhile.
+- A process on the host never writes to a pipe held by the server: once the
+  server is gone, its next write kills it. It writes to a file and the server
+  follows that file (`internal/processlog`, on `freader.TailReader`), which
+  reads to the end before the process counts as over. A baremetal step's
+  agent writes masked lines with their time and stream (`agent.LogFile`) to
+  `OutputDir/work/.results/<runtimeKey>.log`, and `directruntime.Runtime`
+  stores them and keeps its read offset beside the file, so a step that runs
+  through a server restart keeps its result and its whole log. A batch stored
+  right before the server is killed can appear twice. Docker and k8s
+  steps, services and notebooks are not followed again after a restart.
+- `Recover` returns work that ended while the server was down like work that
+  still runs, so its result is collected. It never drops it as "not running".
 - Host files a driver recovers from (PID files, meta sidecars, logs) live in
   a directory owned by the installation — under `server.data_dir` or another
   installation-owned root such as `notebook.notebooks_root` — and the

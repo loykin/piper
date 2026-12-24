@@ -50,7 +50,8 @@
   ([storage](storage.md#configuration-and-reachability)). The agent opens
   the store only from `task.Access` and refuses to start without it.
   `piper agent exec` argv is only `--task-file`, `--result-file`,
-  `--input-dir` and `--output-dir` (`agent.BuildAgentExec`); no store URL
+  `--input-dir`, `--output-dir` and, on baremetal, `--log-file`
+  (`agent.BuildAgentExec`); no store URL
   or token is ever on argv or in the container's env.
 - A step using `$PIPER_SCRIPT_PATH` needs `run.path` or a git source
   (`validateScriptPathUse`); the executor exports it only then. The agent

@@ -283,3 +283,51 @@ func TestBaremetalDriverRecoverReattachesRunningProcess(t *testing.T) {
 		t.Fatalf("recovered handle = %#v, want %#v", got, handle)
 	}
 }
+
+// A step that ended while the server was down keeps the result it wrote.
+func TestBaremetalDriverRecoverCollectsFinishedProcess(t *testing.T) {
+	for name, tc := range map[string]struct {
+		body      string
+		wantInfra bool
+	}{
+		"with result file":    {fakeAgentSuccessBody, false},
+		"without result file": {fakeAgentCrashBody, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			metaDir := t.TempDir()
+			d1, err := New(Config{RuntimeID: "worker-1", MetaDir: metaDir, PiperBin: newFakeAgent(t, tc.body)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			d1.manager.SetHistorySinks() // the server that started it is gone
+			task, spec := testTask("worker-1-run-1-step-a1")
+			spec.OutputDir = t.TempDir()
+			handle, err := d1.Start(context.Background(), task, spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !pollUntil(terminalWaitTimeout, func() bool {
+				st, err := d1.manager.Status(handle.RuntimeKey)
+				return err == nil && !st.Running
+			}) {
+				t.Fatal("process did not end")
+			}
+
+			d2, err := New(Config{RuntimeID: "worker-1", MetaDir: metaDir})
+			if err != nil {
+				t.Fatal(err)
+			}
+			handles, err := d2.Recover(context.Background())
+			if err != nil || len(handles) != 1 || handles[0] != handle {
+				t.Fatalf("Recover = %+v, %v, want %+v", handles, err, handle)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), terminalWaitTimeout)
+			defer cancel()
+			exit, err := d2.Wait(ctx, handles[0])
+			if err != nil || exit.ResultPath != handle.ResultPath || (exit.InfraFailure != nil) != tc.wantInfra {
+				t.Fatalf("Wait = %+v, %v", exit, err)
+			}
+			assertBaremetalCleanedUp(t, d2, handle)
+		})
+	}
+}

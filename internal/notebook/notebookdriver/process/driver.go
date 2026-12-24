@@ -32,7 +32,7 @@ type Driver struct {
 	supervisor *process.ProcessSupervisor
 	pidDir     string
 	mu         sync.Mutex
-	collectors map[string]func() // runtime name -> freader stop function
+	collectors map[string]func() // runtime name -> stop function of its log follower
 }
 
 func New(notebooksRoot string) *Driver {
@@ -127,7 +127,7 @@ func (r *Driver) Start(_ context.Context, req notebookdriver.StartRequest) (*not
 		// Register the collector before starting the process to eliminate the
 		// race where a fast-exiting process fires OnExit before we store the
 		// stop function — which would leak the collector goroutine.
-		stop := processlog.StartCollector(logFile, "nb:"+req.Name, "runtime", req.LogSink)
+		stop := processlog.FollowToSink(logFile, "nb:"+req.Name, "runtime", req.LogSink)
 		r.mu.Lock()
 		r.collectors[req.RuntimeName] = stop
 		r.mu.Unlock()

@@ -22,7 +22,7 @@ const localBaremetalRuntimeID = "piper-baremetal-runtime"
 // BaremetalBackendConfig configures direct, in-process baremetal (subprocess)
 // pipeline execution. No worker tunnel is involved.
 type BaremetalBackendConfig struct {
-	MetaDir     string // directory for metadata + PID sidecar files; default: $TMPDIR/piper-meta
+	MetaDir     string // directory for metadata + PID sidecar files; required
 	Concurrency int
 	// PlanStep is the composed access step planner (store access and step roots).
 	PlanStep func(ctx context.Context, projectID string) (access.StepPlan, error)

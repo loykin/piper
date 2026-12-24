@@ -12,9 +12,11 @@ package execplane
 import (
 	"context"
 	"flag"
+	"log"
 	"log/slog"
 	"os"
 
+	"github.com/loykin/piper/internal/logsink"
 	pdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
 	agentpkg "github.com/loykin/piper/internal/pipeline/worker/agent"
 )
@@ -32,6 +34,7 @@ func runEmbeddedAgentExec() int {
 	outputDir := fs.String("output-dir", "", "")
 	inputDir := fs.String("input-dir", "", "")
 	resultFile := fs.String("result-file", "", "")
+	logFile := fs.String("log-file", "", "")
 
 	args := os.Args[3:] // strip "agent exec"
 	if err := fs.Parse(args); err != nil {
@@ -50,7 +53,20 @@ func runEmbeddedAgentExec() int {
 		return 1
 	}
 
+	var stepLog *agentpkg.LogFile
+	if *logFile != "" {
+		stepLog, err = agentpkg.OpenLogFile(*logFile, task.Env)
+		if err != nil {
+			slog.Error("agent exec: open log file", "err", err)
+			return 1
+		}
+		// The agent's own messages (slog's default handler) belong to the
+		// step's log too.
+		log.SetOutput(stepLog.Writer(logsink.StreamStderr))
+	}
+
 	r, err := agentpkg.New(agentpkg.Config{
+		LogFile:   stepLog,
 		Access:    task.Access,
 		OutputDir: *outputDir,
 		InputDir:  *inputDir,

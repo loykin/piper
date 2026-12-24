@@ -1,7 +1,7 @@
 // Package directruntime implements a driver-agnostic, in-process pipeline
 // runtime shared by the Docker and baremetal direct runtime backends
 // (internal/pipelinedispatch.DockerBackend/BaremetalBackend). It has no gRPC
-// tunnel, no result outbox, and no lease renewal over a tunnel: it drives a
+// tunnel and no lease renewal over a tunnel: it drives a
 // internal/pipeline/pipelinedriver.Driver's Start/Wait/Stop/Recover lifecycle
 // directly and reports results/leases through injected callbacks, mirroring
 // internal/k8sruntime/pipeline.Runtime's shape.
@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
 	"sync"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/loykin/piper/internal/logsink"
 	pdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
 	agentutil "github.com/loykin/piper/internal/pipeline/worker/agent"
+	"github.com/loykin/piper/internal/processlog"
 	"github.com/loykin/piper/internal/proto"
 )
 
@@ -172,6 +174,7 @@ func (w *Runtime) Dispatch(ctx context.Context, task *proto.Task) error {
 		w.inFlight--
 		w.mu.Unlock()
 		_ = w.cfg.Driver.Stop(context.Background(), handle, 10*time.Second)
+		removeLog(handle)
 		if spec.LogSink != nil {
 			spec.LogSink.Stop()
 		}
@@ -233,7 +236,10 @@ func (w *Runtime) observe(ctx context.Context, handle pdriver.Handle) {
 		}
 	}()
 
+	drainLog := w.followLog(handle)
 	exit, err := w.cfg.Driver.Wait(ctx, handle)
+	drainLog()
+	defer removeLog(handle)
 	if err != nil {
 		if ctx.Err() == nil {
 			slog.Warn("directruntime: wait failed", "task_id", handle.TaskID, "err", err)
@@ -247,6 +253,57 @@ func (w *Runtime) observe(ctx context.Context, handle pdriver.Handle) {
 	result := w.buildResult(handle, exit)
 	if err := w.cfg.ReportResult(result); err != nil {
 		slog.Warn("directruntime: report result failed", "task_id", handle.TaskID, "err", err)
+	}
+}
+
+// followLog stores the lines of the step's log file until the returned stop,
+// which returns once the file is read to its end. The read offset is kept next
+// to the file, so after a restart following continues where it was.
+func (w *Runtime) followLog(handle pdriver.Handle) (stop func()) {
+	if handle.LogPath == "" || w.cfg.LogClient == nil {
+		return func() {}
+	}
+	stop, err := processlog.Follow(handle.LogPath, readLogOffset(handle), func(lines []string, offset int64) error {
+		batch := logsink.LogBatch{ProjectID: handle.ProjectID, RunID: handle.RunID, StepName: handle.StepName}
+		for _, line := range lines {
+			batch.Lines = append(batch.Lines, agentutil.ParseLogLine(line))
+		}
+		if err := w.cfg.LogClient.SendPush(iagent.MethodLogAppend, batch); err != nil {
+			return err
+		}
+		if err := writeLogOffset(handle, offset); err != nil {
+			slog.Warn("directruntime: keep log offset failed", "task_id", handle.TaskID, "err", err)
+		}
+		return nil
+	})
+	if err != nil {
+		slog.Warn("directruntime: cannot follow step log", "task_id", handle.TaskID, "err", err)
+		return func() {}
+	}
+	return stop
+}
+
+func logOffsetPath(handle pdriver.Handle) string { return handle.LogPath + ".offset" }
+
+// readLogOffset is 0 for a step whose log has not been read yet.
+func readLogOffset(handle pdriver.Handle) int64 {
+	data, _ := os.ReadFile(logOffsetPath(handle))
+	offset, _ := strconv.ParseInt(string(data), 10, 64)
+	return offset
+}
+
+func writeLogOffset(handle pdriver.Handle, offset int64) error {
+	tmp := logOffsetPath(handle) + ".tmp"
+	if err := os.WriteFile(tmp, strconv.AppendInt(nil, offset, 10), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, logOffsetPath(handle))
+}
+
+func removeLog(handle pdriver.Handle) {
+	if handle.LogPath != "" {
+		_ = os.Remove(handle.LogPath)
+		_ = os.Remove(logOffsetPath(handle))
 	}
 }
 
@@ -304,7 +361,9 @@ func (w *Runtime) Observe(ctx context.Context) {
 		slog.Warn("directruntime: recover failed", "err", err)
 	}
 	for _, h := range handles {
-		taskCtx, cancel := context.WithCancel(ctx)
+		// Not ctx: like a dispatched step, it is over when it ends or is
+		// canceled, not when this server stops.
+		taskCtx, cancel := context.WithCancel(context.Background())
 		w.mu.Lock()
 		w.active[h.RuntimeKey] = &trackedTask{runID: h.RunID, handle: h, cancel: cancel}
 		w.inFlight++

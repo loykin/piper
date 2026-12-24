@@ -138,6 +138,15 @@ func servingProcessDir(outputDir string) string {
 	return filepath.Join(outputDir, "serving-processes")
 }
 
+// pipelineMetaDir is the same for the baremetal pipeline driver:
+// runtime.baremetal.meta_dir, or a directory under this installation's own.
+func pipelineMetaDir(cfg Config) string {
+	if cfg.Runtime.Baremetal.MetaDir != "" {
+		return cfg.Runtime.Baremetal.MetaDir
+	}
+	return filepath.Join(cfg.OutputDir, "pipeline-meta")
+}
+
 func composeServingRuntime(cfg Config, repos *execstore.Repos, stats *statsstore.Store, credentials *credential.Store) (servingRuntime, error) {
 	var result servingRuntime
 	var driver serving.Driver
@@ -328,7 +337,7 @@ func composePipelineRuntime(cfg Config, ctx context.Context, planStep func(conte
 		return pipelineRuntime{backend: backend, validator: backend, observer: backend}, err
 	case RuntimeBaremetal:
 		backend, err := pipelinedispatch.NewBaremetalBackend(pipelinedispatch.BaremetalBackendConfig{
-			MetaDir: cfg.Runtime.Baremetal.MetaDir, Concurrency: cfg.Runtime.Baremetal.Concurrency, PlanStep: planStep,
+			MetaDir: pipelineMetaDir(cfg), Concurrency: cfg.Runtime.Baremetal.Concurrency, PlanStep: planStep,
 			LogClient: logClient, Complete: complete, RenewLeases: q.RenewLeases,
 		})
 		return pipelineRuntime{backend: backend, validator: backend, observer: backend}, err

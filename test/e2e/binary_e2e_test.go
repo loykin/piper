@@ -24,7 +24,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -163,6 +165,132 @@ spec:
 		t.Errorf("no S3 objects found under %q\n"+
 			"this indicates the server did not read S3 config from the config file\n"+
 			"(regression: buildConfig() ran before initConfig() loaded the YAML)", prefix)
+	}
+}
+
+// TestBinaryE2E_StepsSurviveServerRestart restarts the server while steps
+// print. Each result and each line must be recorded as it really was, whether
+// the step ended while the server was down or after it came back.
+func TestBinaryE2E_StepsSurviveServerRestart(t *testing.T) {
+	binary := requireBinary(t)
+	workDir := t.TempDir()
+	port := freeLocalPort(t)
+	serverURL := fmt.Sprintf("http://127.0.0.1:%d", port)
+	configPath := filepath.Join(workDir, "piper.yaml")
+	writeBinaryE2EFile(t, configPath, fmt.Sprintf(`
+version: 4
+server:
+  http_addr: "127.0.0.1:%d"
+  allow_insecure_trusted_mode: true
+  allow_insecure_dev_key: true
+runtime:
+  type: baremetal
+  workload_addr: "127.0.0.1:%d"
+`, port, freeLocalPort(t)))
+	start := func() *exec.Cmd {
+		cmd := exec.Command(binary, "server", "--config", configPath)
+		cmd.Dir = workDir
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		if err := cmd.Start(); err != nil {
+			t.Fatalf("start server: %v", err)
+		}
+		t.Cleanup(func() { _ = cmd.Process.Kill() })
+		waitHTTPReady(t, serverURL+"/health", 15*time.Second)
+		return cmd
+	}
+
+	server := start()
+	binaryE2ECreateProject(t, serverURL, binaryE2EProjectID)
+	runID := binaryE2EPostRun(t, serverURL, `
+apiVersion: piper/v1
+kind: Pipeline
+metadata:
+  name: restart
+spec:
+  steps:
+    - name: ends-while-down
+      run: {command: ["sh", "-c", "for i in 1 2 3 4; do echo line $i; sleep 1; done"]}
+    - name: ends-after
+      run: {command: ["sh", "-c", "for i in $(seq 1 40); do echo line $i; sleep 0.25; done"]}
+    - name: fails-after
+      run: {command: ["sh", "-c", "for i in $(seq 1 40); do echo line $i; sleep 0.25; done; exit 3"]}
+`)
+	time.Sleep(2 * time.Second)
+	_ = server.Process.Signal(syscall.SIGTERM)
+	_ = server.Wait()
+	time.Sleep(4 * time.Second)
+	start()
+
+	var body struct {
+		Run struct {
+			Status string `json:"status"`
+		} `json:"run"`
+		Steps []struct {
+			StepName string `json:"step_name"`
+			Status   string `json:"status"`
+			Error    string `json:"error"`
+		} `json:"steps"`
+	}
+	for deadline := time.Now().Add(30 * time.Second); body.Run.Status != "failed" && body.Run.Status != "success"; time.Sleep(200 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("run did not finish: %+v", body)
+		}
+		binaryE2EGetJSON(t, serverURL+binaryE2EProjectBase()+"/runs/"+runID, &body)
+	}
+	want := map[string]struct {
+		status, err string
+		lines       int
+	}{
+		"ends-while-down": {"done", "", 4},
+		"ends-after":      {"done", "", 40},
+		"fails-after":     {"failed", "exit status 3", 40},
+	}
+	for _, step := range body.Steps {
+		w := want[step.StepName]
+		if step.Status != w.status || step.Error != w.err {
+			t.Errorf("step %s = %s %q, want %s %q", step.StepName, step.Status, step.Error, w.status, w.err)
+		}
+		var logs []struct {
+			Line   string `json:"line"`
+			Stream string `json:"stream"`
+		}
+		binaryE2EGetJSON(t, serverURL+binaryE2EProjectBase()+"/runs/"+runID+"/steps/"+step.StepName+"/logs", &logs)
+		var got, wantLines []string
+		for _, l := range logs {
+			if l.Stream == "stdout" {
+				got = append(got, l.Line)
+			}
+		}
+		for i := 1; i <= w.lines; i++ {
+			wantLines = append(wantLines, fmt.Sprintf("line %d", i))
+		}
+		if !slices.Equal(got, wantLines) {
+			t.Errorf("step %s log = %q, want lines 1..%d once and in order", step.StepName, got, w.lines)
+		}
+	}
+	// Recovery state shared with another installation on the host would let
+	// each adopt the other's steps.
+	if own, _ := filepath.Glob(filepath.Join(workDir, "*", "pipeline-meta")); len(own) != 1 {
+		t.Errorf("pipeline-meta is not in the installation's own directory: %v", own)
+	}
+	if left, _ := filepath.Glob(filepath.Join(workDir, "*", "*", ".results", "*.log*")); len(left) != 0 {
+		t.Errorf("log files left behind: %v", left)
+	}
+}
+
+func binaryE2EGetJSON(t *testing.T, url string, into any) {
+	t.Helper()
+	resp, err := http.Get(url) //nolint:noctx
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("GET %s: %d %s", url, resp.StatusCode, b)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(into); err != nil {
+		t.Fatalf("GET %s: %v", url, err)
 	}
 }
 

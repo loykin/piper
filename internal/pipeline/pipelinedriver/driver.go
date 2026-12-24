@@ -14,6 +14,7 @@ import (
 type Handle struct {
 	RuntimeKey string // sanitized unique key: runtimeID-runID-stepName-aAttempt
 	RuntimeID  string
+	ProjectID  string
 	TaskID     string
 	RunID      string
 	StepName   string
@@ -25,6 +26,11 @@ type Handle struct {
 	// TaskPath is the HOST-side path to the task JSON file, when a driver
 	// stages one for piper agent exec. It may contain resolved secrets.
 	TaskPath string
+	// LogPath is the HOST-side file the agent writes the step's output to
+	// (agent.LogFile). The runtime follows it and removes it with its read
+	// offset once the step is over. Empty when the driver streams the
+	// container's output to ExecSpec.LogSink instead.
+	LogPath string
 }
 
 // Exit is the terminal state returned by Wait.
@@ -74,8 +80,8 @@ type ExecSpec struct {
 	InputDir  string
 	OutputDir string
 
-	// LogSink is owned by the parent worker and forwards runtime output through
-	// the existing master tunnel. Child processes never connect to master.
+	// LogSink receives the output of drivers that stream it (docker, k8s). A
+	// driver that returns a Handle.LogPath does not use it.
 	LogSink logsink.LogSink
 }
 

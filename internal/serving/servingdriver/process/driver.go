@@ -88,7 +88,7 @@ func (d *Driver) Deploy(_ context.Context, req servingdriver.DeployRequest) (str
 	_ = f.Close()
 
 	if req.LogSink != nil {
-		stop := processlog.StartCollector(logFile, "svc:"+req.Name, "runtime", req.LogSink)
+		stop := processlog.FollowToSink(logFile, "svc:"+req.Name, "runtime", req.LogSink)
 		d.mu.Lock()
 		d.collectors[req.RuntimeName] = stop
 		d.mu.Unlock()

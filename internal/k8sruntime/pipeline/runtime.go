@@ -39,7 +39,6 @@ type Config struct {
 	PlanStep func(ctx context.Context, projectID string) (access.StepPlan, error)
 	K8s      K8sConfig
 	// ReportResult is called with the final TaskResult for each completed step.
-	// Typically enqueues into a ResultOutbox for durable delivery.
 	ReportResult func(proto.TaskResult) error
 	// RenewLeases pushes active task IDs to the master for lease renewal.
 	RenewLeases func([]string) error

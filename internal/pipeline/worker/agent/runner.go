@@ -17,7 +17,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/loykin/piper/internal/logsink"
@@ -25,7 +24,6 @@ import (
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/executor"
 	"github.com/loykin/piper/internal/proto"
-	"github.com/loykin/piper/internal/redact"
 	"github.com/loykin/piper/internal/srcfetch"
 	"github.com/loykin/piper/internal/storage"
 )
@@ -47,6 +45,10 @@ type Config struct {
 	// Git auth for source: git steps
 	GitToken string
 	GitUser  string
+
+	// LogFile receives the step's output (baremetal). When nil it goes to
+	// the agent's own stdout and stderr, which docker and k8s keep.
+	LogFile *LogFile
 }
 
 // Runner executes a single task.
@@ -107,7 +109,6 @@ func (r *Runner) Run(ctx context.Context, task *proto.Task) proto.TaskResult {
 	}
 
 	// When using a remote store, local dirs are transient staging areas only.
-	// Registered before the logFile defer so it executes after logFile.Close() (LIFO).
 	if r.cleanWorkdir {
 		defer func() { _ = r.cleanLocalWorkdir(task, step.Name) }()
 	}
@@ -119,17 +120,6 @@ func (r *Runner) Run(ctx context.Context, task *proto.Task) proto.TaskResult {
 			return r.failedResult(task, err, startedAt)
 		}
 	}
-
-	// Local log file (fallback)
-	logFile := openLogFile(stepOutputDir, step.Name)
-	if logFile != nil {
-		defer func() { _ = logFile.Close() }()
-	}
-
-	// The local log file gets the same redaction the server applies to the
-	// streamed lines: credential values injected into the step's env must
-	// not land on disk in plain text.
-	logger := newLineLogger(logFile, logsink.ValuesFromEnv(task.Env))
 
 	// Execute the command. execDir is the directory the command's process
 	// actually ran in — for a git/s3/http-sourced step this is the fetch/
@@ -143,7 +133,7 @@ func (r *Runner) Run(ctx context.Context, task *proto.Task) proto.TaskResult {
 	// documented contract) and fall back to execDir only when the file
 	// isn't there, rather than picking just one root and silently breaking
 	// the other convention.
-	execDir, execErr := r.execute(ctx, &step, task, stepOutputDir, logger)
+	execDir, execErr := r.execute(ctx, &step, task, stepOutputDir)
 	if execDir == "" {
 		execDir = stepOutputDir
 	}
@@ -212,11 +202,12 @@ func (r *Runner) execute(
 	step *pipeline.Step,
 	task *proto.Task,
 	outputDir string,
-	logger *lineLogger,
 ) (string, error) {
 	// io.Writer that intercepts stdout/stderr line by line
-	stdoutW := &lineWriter{stream: logsink.StreamStdout, logger: logger, tee: os.Stdout}
-	stderrW := &lineWriter{stream: logsink.StreamStderr, logger: logger, tee: os.Stderr}
+	stdoutW, stderrW := linesTo(os.Stdout), linesTo(os.Stderr)
+	if r.cfg.LogFile != nil {
+		stdoutW, stderrW = r.cfg.LogFile.Writer(logsink.StreamStdout), r.cfg.LogFile.Writer(logsink.StreamStderr)
+	}
 
 	cfg := executor.ExecConfig{
 		// Steps without a fetched source must run inside their own isolated
@@ -251,13 +242,14 @@ func (r *Runner) execute(
 	return execDir, err
 }
 
-// lineWriter writes complete lines locally while teeing stdout/stderr to the
-// parent worker process, which owns remote log delivery.
+// lineWriter hands what is written to it to writeLine, one line at a time.
 type lineWriter struct {
-	stream string
-	logger *lineLogger
-	tee    io.Writer
-	buf    []byte
+	writeLine func(line string)
+	buf       []byte
+}
+
+func linesTo(w io.Writer) *lineWriter {
+	return &lineWriter{writeLine: func(line string) { _, _ = fmt.Fprintln(w, line) }}
 }
 
 func (w *lineWriter) Write(p []byte) (int, error) {
@@ -269,8 +261,7 @@ func (w *lineWriter) Write(p []byte) (int, error) {
 		}
 		line := string(w.buf[:idx])
 		w.buf = w.buf[idx+1:]
-		_, _ = fmt.Fprintln(w.tee, line)
-		w.logger.append(w.stream, line)
+		w.writeLine(line)
 	}
 	return len(p), nil
 }
@@ -281,26 +272,7 @@ func (w *lineWriter) Close() {
 	}
 	line := string(w.buf)
 	w.buf = nil
-	_, _ = fmt.Fprintln(w.tee, line)
-	w.logger.append(w.stream, line)
-}
-
-type lineLogger struct {
-	mu      sync.Mutex
-	file    *os.File
-	secrets []string
-}
-
-func newLineLogger(file *os.File, secrets []string) *lineLogger {
-	return &lineLogger{file: file, secrets: secrets}
-}
-
-func (l *lineLogger) append(stream, line string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.file != nil {
-		_, _ = fmt.Fprintf(l.file, "[%s] %s\n", stream, redact.Values(line, l.secrets))
-	}
+	w.writeLine(line)
 }
 
 // ─── Reporting ────────────────────────────────────────────────────────────────
@@ -431,13 +403,4 @@ func stepGPUs(step *pipeline.Step) string {
 		return step.Driver.Process.GPUs
 	}
 	return ""
-}
-
-func openLogFile(outputDir, stepName string) *os.File {
-	path := filepath.Join(outputDir, stepName+".log")
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
-	if err != nil {
-		return nil
-	}
-	return f
 }

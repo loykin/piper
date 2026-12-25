@@ -91,6 +91,22 @@ checks, and decisions waiting on the user) lives in one list,
 there, not only into its report. An item closes with the commit that meets
 the definition of done above. Finishing the list comes before new features.
 
+## Fixing a bug
+
+Top-down, always in this order. Do not start at the line that shows the
+symptom.
+
+1. **Purpose**: say in one line what the user expects the feature to do.
+2. **Owner**: find the node in [components.md](../architecture/components.md)
+   that does this, what state it alone writes and what it must not do.
+3. **Path**: follow the whole flow through its owners in the code, and look
+   for a second owner, a second path or code that never runs.
+4. **Fix** at the owner by removing what does not belong. If the map and the
+   code disagree, settle the owner in the document first.
+
+A fix that names no owner, or sits where the symptom is and not at the owner,
+is not reviewed further.
+
 ## Reviewing a change
 
 One question comes first, and it is asked **before a finding is reported,

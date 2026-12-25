@@ -11,6 +11,7 @@ This file only points into `docs/`. Keep rules there, not here.
 |---|---|
 | Work as the main/coordinator session, or decide where a change belongs | `docs/architecture/README.md` |
 | Design a feature or change that adds state, crosses components or changes a contract | `docs/design/README.md` and `docs/architecture/components.md` |
+| Fix a bug | `docs/architecture/components.md` (whose job is it?), then `docs/playbooks/workflow.md` "Fixing a bug" |
 | Start any task, delegate, call a change done, or look for open work | `docs/playbooks/workflow.md` |
 | Add data, pass anything to a workload, cross modules, add fallback/compat code, or add a mode or special case to an existing path | `docs/architecture/overview.md` (answer its §9 checklist in the PR) |
 | Change Go code | `docs/playbooks/backend/README.md`, then the playbooks for your area |

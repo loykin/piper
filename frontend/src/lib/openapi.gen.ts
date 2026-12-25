@@ -4617,7 +4617,7 @@ export interface paths {
                         "application/json": components["schemas"]["NotebookVolumeFiles"];
                     };
                 };
-                /** @description The volume's files are not reachable (e.g. no running notebook for a k8s volume). */
+                /** @description The volume's files are not reachable (e.g. on k8s, the notebook using the volume is still starting). */
                 409: {
                     headers: {
                         [name: string]: unknown;

@@ -1926,7 +1926,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/NotebookVolumeFiles" }
         "409":
-          description: The volume's files are not reachable (e.g. no running notebook for a k8s volume).
+          description: The volume's files are not reachable (e.g. on k8s, the notebook using the volume is still starting).
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/services/history:
     parameters:

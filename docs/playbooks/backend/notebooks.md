@@ -88,17 +88,24 @@
   baremetal/docker, which opens the volume directory with `os.OpenRoot` and
   reads through `root.Stat`/`root.Open`, and
   `internal/notebook/dispatch/localdriver/k8s.WorkspaceReader` for K8s, which
-  execs into the volume's currently-running notebook pod (`remotecommand`,
-  the kubectl-exec equivalent; the notebook must be running, there is no
-  stopped-notebook fallback). The `piper-job-launcher` Role bound to the
-  `piper` ServiceAccount therefore needs `pods/exec` (`create`) — see
-  `deploy/k8s/rbac.yaml`.
+  execs (`remotecommand`, the kubectl-exec equivalent) into the pod that
+  mounts the volume. While a notebook uses the volume that is the notebook's
+  pod: a volume is ReadWriteOnce, so a second pod would have to fit on the
+  same node. When none does, the reader starts a Job,
+  `piper-nb-reader-<volume>`, whose pod mounts the volume read-only, and waits
+  for it; a stopped notebook's volume can be browsed and made into a template
+  like a running one's. Kubernetes removes the Job after 15 minutes, a read
+  within that time uses the same pod, and nothing about it is stored.
+  `Driver.Start` and `DeprovisionVolume` delete it first, as it would hold the
+  volume. A notebook that is still starting is an error, not a reason for a
+  reader. The `piper-job-launcher` Role bound to the `piper` ServiceAccount
+  therefore needs `pods/exec` (`create`) and Jobs — see `deploy/k8s/rbac.yaml`.
 
   The **separate** `GET /notebook-volumes/:id/files` volume file browser
   endpoint (`internal/notebook/handler.go`'s `listVolumeFiles`, used by the
   frontend's local-source file picker) uses the same `WorkspaceReader`, so a
-  K8s volume is listed through the running notebook pod rather than treating
-  its container path as a host path. Workspace-relative paths are validated
+  K8s volume is listed through a pod rather than treating its container path
+  as a host path. Workspace-relative paths are validated
   before either local filesystem access or pod exec, and local reads reject
   symlink escapes outside the volume.
 

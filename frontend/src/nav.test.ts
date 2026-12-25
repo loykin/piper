@@ -45,9 +45,9 @@ describe('nav', () => {
     }
   })
 
-  it('keeps Files and Volumes only in Data', () => {
-    const data = items.filter(i => i.label === 'Files' || i.label === 'Volumes')
-    expect(data.map(i => i.label).sort()).toEqual(['Files', 'Volumes'])
+  it('keeps Files and Notebook Volumes only in Data', () => {
+    const data = items.filter(i => i.label === 'Files' || i.label === 'Notebook Volumes')
+    expect(data.map(i => i.label).sort()).toEqual(['Files', 'Notebook Volumes'])
     for (const item of data) expect(item.group, item.id).toBe('Data')
   })
 

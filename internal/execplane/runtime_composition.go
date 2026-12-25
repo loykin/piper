@@ -272,6 +272,7 @@ func composeNotebookRuntime(cfg Config, repos *execstore.Repos, stats *statsstor
 	case RuntimeK8s:
 		result.workspace = &notebookk8sdriver.WorkspaceReader{
 			Client: cfg.Runtime.K8s.Client, RestConfig: cfg.Runtime.K8s.RestConfig, Namespaces: cfg.Runtime.K8s.Namespaces,
+			ReaderImage: cfg.Runtime.K8s.PipelineRunnerImage, ImagePullPolicy: cfg.Runtime.K8s.ImagePullPolicy,
 		}
 		k8s, err := notebookk8sdriver.New(notebookk8sdriver.Config{
 			Namespaces: cfg.Runtime.K8s.Namespaces,

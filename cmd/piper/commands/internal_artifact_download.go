@@ -12,6 +12,16 @@ import (
 	"github.com/spf13/cobra"
 )
 
+func newInternalCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:    "internal",
+		Short:  "Internal piper subcommands (not for direct user use)",
+		Hidden: true,
+	}
+	cmd.AddCommand(newInternalArtifactDownloadCmd())
+	return cmd
+}
+
 // newInternalArtifactDownloadCmd is the k8s serving init container: it
 // downloads one model folder through the store access in --access-file (the
 // per-service access Secret, a JSON proto.Access: the installation's /store

@@ -200,11 +200,14 @@ func (d *Driver) DeprovisionVolume(ctx context.Context, vol *notebook.NotebookVo
 	if vol.ID == "" {
 		return nil
 	}
-	ns, err := d.findVolumeNamespace(ctx, vol.ID)
+	ns, err := findVolumeNamespace(ctx, d.cfg.Client, d.cfg.Namespaces, vol.ID)
 	if err != nil {
 		if k8serrors.IsNotFound(err) {
 			return nil
 		}
+		return err
+	}
+	if err := deleteReader(ctx, d.cfg.Client, ns, vol.ID); err != nil {
 		return err
 	}
 	if err := d.cfg.Client.CoreV1().PersistentVolumeClaims(ns).Delete(ctx, notebookPVCName(vol.ID), metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
@@ -334,6 +337,9 @@ func (d *Driver) Start(ctx context.Context, spec notebook.Notebook, vol *noteboo
 		},
 	}
 
+	if err := deleteReader(ctx, d.cfg.Client, ns, vol.ID); err != nil {
+		return nil, err
+	}
 	created, err := d.cfg.Client.AppsV1().StatefulSets(ns).Create(ctx, sts, metav1.CreateOptions{})
 	if err == nil {
 		sts = created
@@ -631,10 +637,10 @@ func (d *Driver) findNotebookNamespace(ctx context.Context, name string) (string
 	return "", k8serrors.NewNotFound(appsv1.Resource("statefulsets"), name)
 }
 
-func (d *Driver) findVolumeNamespace(ctx context.Context, volumeID string) (string, error) {
+func findVolumeNamespace(ctx context.Context, client kubernetes.Interface, namespaces []string, volumeID string) (string, error) {
 	name := notebookPVCName(volumeID)
-	for _, ns := range d.cfg.Namespaces {
-		if _, err := d.cfg.Client.CoreV1().PersistentVolumeClaims(ns).Get(ctx, name, metav1.GetOptions{}); err == nil {
+	for _, ns := range namespaces {
+		if _, err := client.CoreV1().PersistentVolumeClaims(ns).Get(ctx, name, metav1.GetOptions{}); err == nil {
 			return ns, nil
 		} else if !k8serrors.IsNotFound(err) {
 			return "", err

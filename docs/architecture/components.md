@@ -259,7 +259,8 @@ Notebook servers, volumes, history, proxy and agent (MCP) executions.
   keeps `failed` and its reason.
 - **Owns**: `notebook_servers`, `notebook_volumes`, `notebook_history`,
   `notebook_executions`, `notebook_execution_policy`;
-  StatefulSets / containers / processes it starts.
+  StatefulSets / containers / processes it starts, and on k8s the Job that
+  reads the volume of a stopped notebook.
 - **Interfaces**: `notebook.Driver` (`ValidateSpec` is the runtime's only
   gate, `ValidateNewVolume` on the create-volume path); MCP tools
   ([contract-mcp](#contract-mcp)), mounted on every execution plane's
@@ -561,7 +562,7 @@ React app embedded in the binary.
   outside a project and sit only in the System group; a Member-scoped page
   (Backends: a Member's artifact store, its storage credentials and
   statistics backends) picks the Member with `?member=`. The project's files
-  (Files, Volumes) are project pages in the Data group; Files
+  (Files, Notebook Volumes) are project pages in the Data group; Files
   is for project admins. Models (Service) lists the project's uploads: models made
   outside Piper, which only a service reads. The API and YAML call them uploads. A run's artifact opens the deploy form filled in from
   the address. The example pipeline (`features/pipelines/example.ts`) is an

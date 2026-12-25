@@ -115,7 +115,7 @@ export function navGroups(projectId: string): NavGroup[] {
       label: 'Data',
       items: [
         { id: 'files',            label: 'Files',   icon: FolderOpen, to: `${base}/files`, requires: 'GET /files' },
-        { id: 'notebook-volumes', label: 'Volumes', icon: HardDrive, to: `${base}/notebook-volumes` },
+        { id: 'notebook-volumes', label: 'Notebook Volumes', icon: HardDrive, to: `${base}/notebook-volumes` },
       ],
     },
     {

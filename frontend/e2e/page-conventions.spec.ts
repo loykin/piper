@@ -73,7 +73,7 @@ test('a failed form submit shows its error in the destructive color', async ({ p
 const groupedPages = [
   { group: 'Service', item: 'Models', path: 'uploads', title: 'Models' },
   { group: 'Data', item: 'Files', path: 'files', title: 'Files' },
-  { group: 'Data', item: 'Volumes', path: 'notebook-volumes', title: 'Notebook Volumes' },
+  { group: 'Data', item: 'Notebook Volumes', path: 'notebook-volumes', title: 'Notebook Volumes' },
 ]
 
 for (const d of groupedPages) {

@@ -542,7 +542,7 @@ React app embedded in the binary.
   item gates on its own (`gated`: the agent token pages need
   `agent_tokens`, which trusted mode lacks). The project list and
   the identity are cached and refetched by one rule (`staleAccess.ts`): a
-  403 refetches both, a 404 under `/api/projects/` the list. A different
+  403 refetches both, a 401 the identity, a 404 under `/api/projects/` the list. A different
   signed-in user starts with an empty query cache and a fresh project
   provider.
   System pages (Users, Federation Members, Backends) are system routes

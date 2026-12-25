@@ -59,7 +59,11 @@ func NewHandler(deps HandlerDeps) *Handler {
 	return &Handler{deps: deps}
 }
 
+// validateCredentialRef accepts no reference: the server needs no login then.
 func (h *Handler) validateCredentialRef(ctx context.Context, projectID, ref string) error {
+	if strings.TrimSpace(ref) == "" {
+		return nil
+	}
 	if h.deps.Credentials == nil {
 		return errors.New("credential store is unavailable")
 	}
@@ -67,7 +71,7 @@ func (h *Handler) validateCredentialRef(ctx context.Context, projectID, ref stri
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, credential.ErrNotFound), errors.Is(err, credential.ErrDisabled), errors.Is(err, credential.ErrInvalid):
+	case credential.IsRefusal(err):
 		return fmt.Errorf("%w: %s", errInvalidCredentialRef, err.Error())
 	default:
 		return err

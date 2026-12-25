@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useParams, useNavigate } from '@/lib/router'
 import { useProjectId } from '@/features/projects/context'
 import { RefreshCw, RotateCcw, XCircle } from 'lucide-react'
@@ -27,7 +27,7 @@ export default function RunDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const projectId = useProjectId()
-  const [selectedStep, setSelectedStep] = useState<string | null>(null)
+  const [chosenStep, setChosenStep] = useState<string | null>(null)
   const confirmation = useConfirmAction<RunConfirmVerb>()
   const can = useCan()
   const canCancel = can('POST /runs/{id}/cancel')
@@ -38,6 +38,8 @@ export default function RunDetailPage() {
   const run = runQuery.data ?? null
   const runLive = isRunLive(run?.status)
   const { data: steps = [] } = useRunSteps(id!, runLive)
+  // Until the user picks one: the step that failed, else the first.
+  const selectedStep = chosenStep ?? (steps.find(s => s.status === 'failed') ?? steps[0])?.step_name ?? null
 
   const { data: allArtifacts = [] } = useStepArtifacts(id!, selectedStep, runLive)
 
@@ -45,12 +47,6 @@ export default function RunDetailPage() {
   const rerun = useRerunRun()
   const retry = useRetryRun()
   const { mutate: rerunRun } = rerun
-
-  useEffect(() => {
-    if (steps.length && !selectedStep) {
-      setSelectedStep(steps[0].step_name)
-    }
-  }, [steps, selectedStep])
 
   if (!run) {
     return (
@@ -102,7 +98,7 @@ export default function RunDetailPage() {
           pipelineYaml={run.pipeline_yaml}
           steps={steps}
           selected={selectedStep}
-          onSelectStep={setSelectedStep}
+          onSelectStep={setChosenStep}
         />
       </DetailBodyTemplate.Section>
 
@@ -110,7 +106,7 @@ export default function RunDetailPage() {
         <StepList
           steps={steps}
           selectedId={selectedStep}
-          onSelect={setSelectedStep}
+          onSelect={setChosenStep}
         />
       </DetailBodyTemplate.Section>
 

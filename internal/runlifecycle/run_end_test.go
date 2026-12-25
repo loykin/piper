@@ -151,8 +151,8 @@ func TestRunThatCannotStartEndsFailed(t *testing.T) {
 		t.Fatal(err)
 	}
 	id, err := f.m.StartRun(t.Context(), pl, dag, StartRunOptions{ProjectID: "project-a", YAML: missingCredentialYAML})
-	if err == nil || id == "" {
-		t.Fatalf("StartRun = %q, %v; want the failed run's id and the error", id, err)
+	if err != nil {
+		t.Fatalf("StartRun = %q, %v; want the failed run", id, err)
 	}
 	f.wantFailedOnce(t, id, "train", "gone")
 
@@ -162,6 +162,22 @@ func TestRunThatCannotStartEndsFailed(t *testing.T) {
 	}
 	if len(f.events) != 0 {
 		t.Fatalf("cancel of an ended run emitted %+v", <-f.events)
+	}
+}
+
+func TestMissingNotificationCredentialIsRefused(t *testing.T) {
+	f := newRunEndFixture(t)
+	yamlText := strings.Replace(missingCredentialYAML, "spec:\n", "spec:\n  on_failure:\n    notify:\n      - credential_ref: gone\n", 1)
+	pl, err := pipeline.Parse([]byte(yamlText))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dag, err := pipeline.BuildDAG(pl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, err := f.m.StartRun(t.Context(), pl, dag, StartRunOptions{ProjectID: "project-a", YAML: yamlText}); id != "" || !errors.Is(err, pipeline.ErrInvalidRunInput) {
+		t.Fatalf("StartRun = %q, %v; want no run and the caller's error", id, err)
 	}
 }
 

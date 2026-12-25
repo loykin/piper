@@ -347,9 +347,12 @@ func New(cfg Config) (*App, error) {
 	// Dispatcher goroutine started further down does, and only once an
 	// event has actually been claimed (design doc section 4.3).
 	mlflowClients := func(ctx context.Context, integration *mlflow.MLflowIntegration) (mlflow.Client, error) {
-		cred, err := credentialStore.ResolveMlflow(ctx, integration.ProjectID, integration.CredentialRef)
-		if err != nil {
-			return nil, err
+		var cred credential.Value // empty: the server needs no login
+		if integration.CredentialRef != "" {
+			var err error
+			if cred, err = credentialStore.ResolveMlflow(ctx, integration.ProjectID, integration.CredentialRef); err != nil {
+				return nil, err
+			}
 		}
 		return mlflow.NewHTTPClient(mlflow.HTTPClientConfig{
 			TrackingURI: integration.TrackingURI,

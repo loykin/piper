@@ -112,7 +112,7 @@ func (d toolDeps) tools() map[string]piperMCP.Tool {
 				Name:        "piper_execute_notebook",
 				Title:       "Execute a notebook",
 				Description: "Run every cell of a notebook on the running notebook server's kernel. Returns an execution id at once; poll piper_get_execution for progress and the result. The project's execution policy may hold it for admin approval first.",
-				InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"Notebook server name"},"path":{"type":"string","description":"Notebook path relative to the work directory"},"timeout_seconds":{"type":"integer","minimum":1},"idempotency_key":{"type":"string","maxLength":128,"description":"Repeat a call with the same key to get the same execution instead of a new one"}},"required":["name","path"],"additionalProperties":false}`),
+				InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"Notebook server name"},"path":{"type":"string","description":"Notebook path relative to the work directory"},"idempotency_key":{"type":"string","maxLength":128,"description":"Repeat a call with the same key to get the same execution instead of a new one"}},"required":["name","path"],"additionalProperties":false}`),
 				Annotations: executeAnnotations("Execute a notebook"),
 			},
 			Handler: d.executeNotebook,
@@ -122,7 +122,7 @@ func (d toolDeps) tools() map[string]piperMCP.Tool {
 				Name:        "piper_execute_cell",
 				Title:       "Execute a cell",
 				Description: "Append a code cell to a notebook (or replace an existing one) and run it on the running notebook server's kernel. Returns an execution id at once; poll piper_get_execution for the output. The project's execution policy may hold it for admin approval first.",
-				InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"Notebook server name"},"path":{"type":"string","description":"Notebook path relative to the work directory"},"code":{"type":"string","description":"Cell source"},"mode":{"type":"string","enum":["append","replace"],"default":"append"},"cell_id":{"type":"string","description":"Cell to replace (mode=replace)"},"create_if_missing":{"type":"boolean","description":"Create the notebook if it does not exist"},"timeout_seconds":{"type":"integer","minimum":1},"idempotency_key":{"type":"string","maxLength":128}},"required":["name","path","code"],"additionalProperties":false}`),
+				InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"Notebook server name"},"path":{"type":"string","description":"Notebook path relative to the work directory"},"code":{"type":"string","description":"Cell source"},"mode":{"type":"string","enum":["append","replace"],"default":"append"},"cell_id":{"type":"string","description":"Cell to replace (mode=replace)"},"create_if_missing":{"type":"boolean","description":"Create the notebook if it does not exist"},"idempotency_key":{"type":"string","maxLength":128}},"required":["name","path","code"],"additionalProperties":false}`),
 				Annotations: executeAnnotations("Execute a cell"),
 			},
 			Handler: d.executeCell,
@@ -351,7 +351,6 @@ func executionCreated(projectID string, exec *execution.NotebookExecution, repla
 type executeNotebookArgs struct {
 	Name           string `json:"name"`
 	Path           string `json:"path"`
-	TimeoutSeconds int    `json:"timeout_seconds"`
 	IdempotencyKey string `json:"idempotency_key"`
 }
 
@@ -365,9 +364,8 @@ func (d toolDeps) executeNotebook(ctx context.Context, args json.RawMessage) (*p
 	}
 	projectID := projectIDFrom(ctx)
 	exec, replayed, err := d.Executions.CreateExecution(ctx, actorFromCtx(ctx), projectID, a.Name, execution.CreateExecutionRequest{
-		Kind:           execution.KindNotebook,
-		Path:           a.Path,
-		TimeoutSeconds: a.TimeoutSeconds,
+		Kind: execution.KindNotebook,
+		Path: a.Path,
 	}, a.IdempotencyKey)
 	audit(ctx, "piper_execute_notebook", err, false)
 	if err != nil {
@@ -383,7 +381,6 @@ type executeCellArgs struct {
 	Mode            string `json:"mode"`
 	CellID          string `json:"cell_id"`
 	CreateIfMissing bool   `json:"create_if_missing"`
-	TimeoutSeconds  int    `json:"timeout_seconds"`
 	IdempotencyKey  string `json:"idempotency_key"`
 }
 
@@ -404,7 +401,6 @@ func (d toolDeps) executeCell(ctx context.Context, args json.RawMessage) (*piper
 		Path:            a.Path,
 		Edit:            &execution.CellEdit{Mode: a.Mode, Code: a.Code, CellID: a.CellID},
 		CreateIfMissing: a.CreateIfMissing,
-		TimeoutSeconds:  a.TimeoutSeconds,
 	}, a.IdempotencyKey)
 	audit(ctx, "piper_execute_cell", err, false)
 	if err != nil {

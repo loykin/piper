@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { useRunLogs, useStatsCapabilities } from '../hooks'
-import { toneFill, toneText, warningNotice } from '@/shared/status'
+import { toneFill, warningNotice } from '@/shared/status'
 import { fmtTime } from '@/lib/format'
 
 interface LogViewerProps {
@@ -96,7 +96,7 @@ export function LogViewer({ runId, stepId, attempts }: LogViewerProps) {
         {visibleLogs.map((line, index) => (
           <div
             key={index}
-            className={`flex gap-3 ${line.stream === 'stderr' ? toneText.danger : 'text-foreground'}`}
+            className="flex gap-3 text-foreground"
           >
             <span className="w-20 shrink-0 select-none text-muted-foreground">
               {fmtTime(line.ts)}

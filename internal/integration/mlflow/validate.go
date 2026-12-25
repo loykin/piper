@@ -24,9 +24,6 @@ func validateIntegration(m *MLflowIntegration) error {
 	if strings.TrimSpace(m.Name) == "" {
 		return fmt.Errorf("%w: name is required", ErrInvalid)
 	}
-	if strings.TrimSpace(m.CredentialRef) == "" {
-		return fmt.Errorf("%w: credential_ref is required", ErrInvalid)
-	}
 	if err := validateTrackingURI(m.TrackingURI); err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalid, err)
 	}

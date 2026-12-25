@@ -5371,8 +5371,8 @@ export interface components {
              * @description No userinfo or credential-bearing query parameters. The server's outbound policy must allow it: https only unless outbound.allow_http; no private, loopback, or link-local address unless listed in outbound.trusted_hosts or outbound.trusted_cidrs.
              */
             tracking_uri: string;
-            /** @description Name of an existing mlflow-kind credential (/credentials). */
-            credential_ref: string;
+            /** @description Name of an existing mlflow-kind credential (/credentials); empty for a server that needs no login. */
+            credential_ref?: string;
             /** @default false */
             enabled: boolean;
             /**

@@ -83,8 +83,8 @@ Frontend:
 7. A stale view of access refetches itself, by one rule
    (`features/projects/staleAccess.ts`, installed on the QueryClient's query
    and mutation caches in `main.tsx`): any 403 refetches the project list
-   and the identity (`/api/auth/me`, a query under `authKeys.me()`); a 404
-   on a request under `/api/projects/` refetches the project list. A role
+   and the identity (`/api/auth/me`, a query under `authKeys.me()`); a 401
+   refetches the identity, which leads to the login page; a 404 on a request under `/api/projects/` refetches the project list. A role
    change, a removal or a deleted project therefore shows at the caller's
    next refused call — the buttons go, or `ProjectLayout` shows its notice —
    with no polling. Member update and remove also refetch the list, for a

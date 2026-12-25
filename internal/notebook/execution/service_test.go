@@ -725,7 +725,7 @@ func TestCancelExecution_Running(t *testing.T) {
 	h.gateway.executeFn = func(ctx context.Context, _ string, _ jupyter.OutputSink) (*jupyter.ExecuteResult, error) {
 		close(started)
 		<-ctx.Done()
-		return nil, ctx.Err()
+		return &jupyter.ExecuteResult{Started: true}, ctx.Err()
 	}
 
 	exec, _, err := h.svc.CreateExecution(context.Background(), memberActor, testProject, testNotebook, CreateExecutionRequest{
@@ -753,6 +753,30 @@ func TestCancelExecution_Running(t *testing.T) {
 	}
 	if len(h.gateway.interrupted) == 0 {
 		t.Fatal("cancel of a running execution did not call InterruptKernel")
+	}
+}
+
+// A cell over its limit is stopped in the kernel, except when it has not begun:
+// then the kernel runs another client's cell, which is not ours to stop.
+func TestCellTimeoutInterruptsOnlyItsOwnCell(t *testing.T) {
+	for _, begun := range []bool{true, false} {
+		h := newHarness(t, PolicyAllowed)
+		h.seedNotebook("nb.ipynb", 1)
+		h.gateway.executeFn = func(ctx context.Context, _ string, _ jupyter.OutputSink) (*jupyter.ExecuteResult, error) {
+			<-ctx.Done()
+			return &jupyter.ExecuteResult{Started: begun}, ctx.Err()
+		}
+		exec, _, err := h.svc.CreateExecution(context.Background(), memberActor, testProject, testNotebook, CreateExecutionRequest{Kind: KindNotebook, Path: "nb.ipynb"}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		final := waitTerminal(t, h.svc, testProject, exec.ID, 4*time.Second)
+		if final.Status != StatusTimedOut || final.ErrorMessage != "cell 0 timed out" {
+			t.Fatalf("execution = %s %q", final.Status, final.ErrorMessage)
+		}
+		if got := len(h.gateway.interrupted) == 1; got != begun {
+			t.Fatalf("interrupted = %v with the cell begun = %v", h.gateway.interrupted, begun)
+		}
 	}
 }
 

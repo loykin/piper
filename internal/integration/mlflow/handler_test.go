@@ -69,8 +69,10 @@ func TestValidateCredentialRef(t *testing.T) {
 		})
 	}
 	h := NewHandler(HandlerDeps{Credentials: fakeCredentials{meta: &credential.Metadata{Kind: credential.KindMlflow}}})
-	if err := h.validateCredentialRef(context.Background(), "p", "cred"); err != nil {
-		t.Fatalf("valid MLflow credential: %v", err)
+	for _, ref := range []string{"cred", ""} {
+		if err := h.validateCredentialRef(context.Background(), "p", ref); err != nil {
+			t.Fatalf("credential_ref %q: %v", ref, err)
+		}
 	}
 }
 

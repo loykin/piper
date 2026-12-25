@@ -381,7 +381,11 @@ path are both given.
 
 - Cancelling a queued/awaiting execution only changes its status, without
   touching the Kernel.
-- Cancelling a running execution first calls Jupyter interrupt.
+- A cancel, the per-cell timeout and the overall timeout stop a running
+  execution the same way: the Kernel is interrupted if it has started the
+  execution's cell (it reports `busy` for it). A cell still waiting behind
+  another client's is not a reason to interrupt that client; Jupyter cannot
+  withdraw it, so it may still run later.
 - A client closing its MCP/HTTP connection is not treated as a cancel. The
   cancel API/tool must be called.
 
@@ -421,8 +425,7 @@ Create request example:
 ```json
 {
   "kind": "notebook",
-  "path": "experiments/train.ipynb",
-  "timeout_seconds": 1800
+  "path": "experiments/train.ipynb"
 }
 ```
 
@@ -436,8 +439,7 @@ Cell request example:
     "mode": "append",
     "code": "df.describe()"
   },
-  "create_if_missing": true,
-  "timeout_seconds": 300
+  "create_if_missing": true
 }
 ```
 

@@ -2520,11 +2520,11 @@ components:
         updated_at: { type: string, format: date-time }
     CreateOrUpdateMlflowIntegrationRequest:
       type: object
-      required: [name, tracking_uri, credential_ref]
+      required: [name, tracking_uri]
       properties:
         name: { type: string }
         tracking_uri: { type: string, format: uri, description: "No userinfo or credential-bearing query parameters. The server's outbound policy must allow it: https only unless outbound.allow_http; no private, loopback, or link-local address unless listed in outbound.trusted_hosts or outbound.trusted_cidrs." }
-        credential_ref: { type: string, description: "Name of an existing mlflow-kind credential (/credentials)." }
+        credential_ref: { type: string, description: "Name of an existing mlflow-kind credential (/credentials); empty for a server that needs no login." }
         enabled: { type: boolean, default: false }
         default: { type: boolean, default: false, description: "At most one Default=true integration per project." }
         export_pipelines: { type: boolean, default: false }

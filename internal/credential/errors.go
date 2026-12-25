@@ -14,3 +14,9 @@ var (
 	// reason string, so callers/logs see *what* still references it.
 	ErrInUse = errors.New("credential is still in use")
 )
+
+// IsRefusal reports that the named credential cannot be used: the caller's
+// mistake, not a failure of the store.
+func IsRefusal(err error) bool {
+	return errors.Is(err, ErrNotFound) || errors.Is(err, ErrDisabled) || errors.Is(err, ErrInvalid)
+}

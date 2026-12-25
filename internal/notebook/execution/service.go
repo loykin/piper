@@ -59,7 +59,6 @@ type CreateExecutionRequest struct {
 	Path            string
 	Edit            *CellEdit // required for KindCell
 	CreateIfMissing bool
-	TimeoutSeconds  int
 }
 
 // Deps are Service's constructor dependencies.
@@ -230,9 +229,8 @@ func hashCreateRequest(req CreateExecutionRequest) string {
 		EditCode        string `json:"edit_code,omitempty"`
 		EditCellID      string `json:"edit_cell_id,omitempty"`
 		CreateIfMissing bool   `json:"create_if_missing"`
-		TimeoutSeconds  int    `json:"timeout_seconds"`
 	}
-	c := canon{Kind: req.Kind, Path: req.Path, CreateIfMissing: req.CreateIfMissing, TimeoutSeconds: req.TimeoutSeconds}
+	c := canon{Kind: req.Kind, Path: req.Path, CreateIfMissing: req.CreateIfMissing}
 	if req.Edit != nil {
 		c.EditMode, c.EditCode, c.EditCellID = req.Edit.Mode, req.Edit.Code, req.Edit.CellID
 	}

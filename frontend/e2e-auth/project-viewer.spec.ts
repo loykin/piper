@@ -180,3 +180,13 @@ test('a role change, removal or project deletion shows in the open tab', async (
   await expect(page.getByRole('heading', { name: 'System Admin Required' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'New User' })).toHaveCount(0)
 })
+
+test('signing out in one tab leads the other to the login page', async ({ page, context }) => {
+  await signIn(page, admin)
+  const other = await context.newPage()
+  await other.goto('/ui/projects/default/runs')
+  await expect(other.getByRole('heading', { name: 'Runs' }).first()).toBeVisible()
+  await signOut(page, admin)
+  await other.getByRole('button', { name: 'Credentials', exact: true }).click()
+  await expect(other.getByRole('heading', { name: 'Sign in to piper' })).toBeVisible()
+})

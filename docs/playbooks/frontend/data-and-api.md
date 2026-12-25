@@ -106,7 +106,9 @@ project's `role`) and the identity (`authKeys.me()`, `/api/auth/me`: the
 system-admin flag). Neither is polled. One rule refetches them,
 `refetchAccessOnDenied` in `features/projects/staleAccess.ts`, installed
 on the QueryClient's `QueryCache` and `MutationCache` `onError` in
-`main.tsx`: a 403 from any query or mutation refetches both; a 404 from a
+`main.tsx`: a 403 from any query or mutation refetches both; a 401 (signed
+out in another tab) refetches the identity, which leads to the login page; a
+404 from a
 request under `/api/projects/` (`ApiError.url`) refetches the list, since
 the project may be gone. `ProjectLayout`, `SystemLayout` and `useCan()` then
 follow the new answer. A mutation that can change the caller's own access

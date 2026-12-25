@@ -3,6 +3,7 @@ package jupyter
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -294,6 +295,45 @@ func TestExecuteCellDoesNotAbortWaitingRequests(t *testing.T) {
 	// The kernel treats an absent field as true, so it must be sent.
 	if got, sent := content["stop_on_error"]; !sent || got != false {
 		t.Fatalf("stop_on_error = %v (sent=%v), want false on the wire", got, sent)
+	}
+}
+
+// A cell that prints nothing ends when it is cancelled, not at its timeout, and
+// the result says whether the kernel had begun it.
+func TestExecuteCellEndsWithItsContext(t *testing.T) {
+	for _, begun := range []bool{true, false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer func() { _ = conn.Close() }()
+			var req wireMessage
+			if err := conn.ReadJSON(&req); err != nil {
+				return
+			}
+			if begun {
+				parent, _ := json.Marshal(req.Header)
+				_ = conn.WriteJSON(wireMessage{Header: msgHeader{MsgType: "status"}, ParentHeader: parent, Content: json.RawMessage(`{"execution_state":"busy"}`), Channel: "iopub"})
+			}
+			_, _, _ = conn.ReadMessage() // until the client leaves
+		}))
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		ch, err := DialChannel(ctx, srv.URL, "p1", "nb1", "kernel-1", "sess-1", "")
+		if err != nil {
+			t.Fatalf("DialChannel: %v", err)
+		}
+		time.AfterFunc(200*time.Millisecond, cancel)
+		start := time.Now()
+		result, err := ch.ExecuteCell(ctx, "while True: pass", nil)
+		if !errors.Is(err, context.Canceled) || time.Since(start) > 5*time.Second {
+			t.Fatalf("ExecuteCell: %v after %s, want canceled at once", err, time.Since(start))
+		}
+		if result.Started != begun {
+			t.Fatalf("Started = %v, want %v", result.Started, begun)
+		}
+		_ = ch.Close()
+		srv.Close()
 	}
 }
 

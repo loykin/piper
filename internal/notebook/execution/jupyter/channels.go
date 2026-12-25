@@ -27,6 +27,9 @@ type OutputSink interface {
 
 // ExecuteResult summarizes a completed (or aborted) execute_request.
 type ExecuteResult struct {
+	// Started reports that the kernel began this request. Until then it waits
+	// behind another client's, and an interrupt would stop that one.
+	Started        bool
 	ExecutionCount int
 	Status         string // "ok" | "error" | "aborted"
 	ErrorName      string
@@ -103,7 +106,8 @@ func (ch *Channel) Close() error {
 
 // ExecuteCell sends one execute_request on the shell channel and blocks
 // until the kernel reports both the shell execute_reply and the iopub
-// "idle" status for that request (or ctx is done), routing every
+// "idle" status for that request, or until ctx is done (the channel cannot be
+// used again after that; the result says what is known so far), routing every
 // stream/display_data/execute_result/error/clear_output message produced in
 // between to sink. Messages whose parent_header doesn't match this
 // request's msg_id are drained and ignored — they belong to another
@@ -147,14 +151,10 @@ func (ch *Channel) ExecuteCell(ctx context.Context, code string, sink OutputSink
 	}
 
 	result := &ExecuteResult{Status: "ok"}
+	// A read ends only at its deadline, so the end of ctx sets one.
+	defer context.AfterFunc(ctx, func() { _ = ch.conn.NetConn().SetReadDeadline(time.Now()) })()
 	shellReplyReceived, idleReceived := false, false
 	for !(shellReplyReceived && idleReceived) {
-		if ctx.Err() != nil {
-			return result, ctx.Err()
-		}
-		if dl, ok := ctx.Deadline(); ok {
-			_ = ch.conn.SetReadDeadline(dl)
-		}
 		var msg wireMessage
 		if err := ch.conn.ReadJSON(&msg); err != nil {
 			if ctx.Err() != nil {
@@ -187,7 +187,10 @@ func (ch *Channel) handleIOPub(msg wireMessage, sink OutputSink, result *Execute
 			ExecutionState string `json:"execution_state"`
 		}
 		_ = json.Unmarshal(msg.Content, &c)
-		if c.ExecutionState == "idle" {
+		switch c.ExecutionState {
+		case "busy":
+			result.Started = true
+		case "idle":
 			*idleReceived = true
 		}
 	case "stream":

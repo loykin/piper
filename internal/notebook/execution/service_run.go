@@ -89,25 +89,29 @@ func (s *Service) runExecution(ctx context.Context, exec *NotebookExecution) {
 	cellFailed := false
 	lastProgress := time.Time{}
 	for i, idx := range cellIndexes {
-		if runCtx.Err() != nil {
-			break
-		}
 		cell := &doc.Cells[idx]
 		sink := &collectingSink{limit: limits.InlineOutputBytes}
 		cellCtx, cancelCell := context.WithTimeout(runCtx, limits.CellTimeout)
 		result, execErr := channel.ExecuteCell(cellCtx, cell.Source.String(), sink)
-		timedOut := cellCtx.Err() == context.DeadlineExceeded
+		stopped := cellCtx.Err() != nil
 		cancelCell()
 		cell.Outputs = sink.outputs
 
 		if execErr != nil {
-			if runCtx.Err() != nil {
-				break
+			if stopped && result != nil && result.Started {
+				interruptCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				_ = s.deps.Gateway.InterruptKernel(interruptCtx, server, kernelID)
+				cancel()
 			}
 			_ = s.saveResult(context.Background(), server, exec, doc)
-			if timedOut {
+			switch {
+			case ctx.Err() != nil:
+				s.finishExecution(exec, StatusCancelled, ErrCodeExecutionCancelled, "execution cancelled")
+			case runCtx.Err() != nil:
+				s.finishExecution(exec, StatusTimedOut, ErrCodeExecutionTimeout, "execution timed out")
+			case stopped:
 				s.finishExecution(exec, StatusTimedOut, ErrCodeExecutionTimeout, fmt.Sprintf("cell %d timed out", i))
-			} else {
+			default:
 				s.finishExecution(exec, StatusFailed, ErrCodeKernelDied, "lost communication with the kernel")
 			}
 			return
@@ -131,19 +135,6 @@ func (s *Service) runExecution(ctx context.Context, exec *NotebookExecution) {
 			}
 			break
 		}
-	}
-
-	if runCtx.Err() != nil {
-		interruptCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		_ = s.deps.Gateway.InterruptKernel(interruptCtx, server, kernelID)
-		cancel()
-		_ = s.saveResult(context.Background(), server, exec, doc)
-		if ctx.Err() != nil {
-			s.finishExecution(exec, StatusCancelled, ErrCodeExecutionCancelled, "execution cancelled")
-		} else {
-			s.finishExecution(exec, StatusTimedOut, ErrCodeExecutionTimeout, "execution timed out")
-		}
-		return
 	}
 
 	if err := s.saveResult(context.Background(), server, exec, doc); err != nil {

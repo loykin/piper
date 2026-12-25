@@ -33,11 +33,11 @@ test('creates an MLflow credential and manages an integration through the UI', a
   await page.getByRole('button', { name: 'New MLflow Integration' }).click()
   await page.locator('#mlflow-name').fill('qa-mlflow')
   await page.locator('#mlflow-uri').fill('https://mlflow.example.com')
-  // Exactly one MLflow credential exists at this point, so the form
-  // auto-selects it into a disabled display input instead of an
-  // interactive combobox (see the `soleCredential` handling in
-  // MLflowIntegrationForm.tsx) — assert the auto-fill rather than clicking.
-  await expect(page.locator('#mlflow-credential')).toHaveValue('qa-mlflow-credential')
+  // No credential is a valid choice; the only one there is can be picked.
+  await expect(page.locator('#mlflow-credential')).toContainText('None (server without login)')
+  await page.locator('#mlflow-credential').click()
+  await page.getByRole('option', { name: 'qa-mlflow-credential' }).click()
+  await expect(page.locator('#mlflow-credential')).toContainText('qa-mlflow-credential')
   await page.getByRole('button', { name: 'Create MLflow Integration' }).click()
   await page.waitForURL(new RegExp(`${uiBase}/integrations/mlflow$`))
 

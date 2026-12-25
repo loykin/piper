@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/loykin/piper/internal/credential"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
@@ -118,8 +119,9 @@ func (m *Manager) runSource(ctx context.Context, projectID, templateVersionID st
 
 // StartRun is the single entry point for enqueuing a pipeline run. Both the
 // HTTP API and the scheduler go through here. It creates the DB record,
-// initialises step rows, enqueues the DAG, and fires OnRunStart. An error with
-// a run id means the run was created and has ended failed.
+// initialises step rows, enqueues the DAG, and fires OnRunStart. An error means
+// there is no run; a run that cannot begin its steps is a failed run, and its
+// steps say why.
 func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipeline.DAG, opts StartRunOptions) (string, error) {
 	if err := m.deps.ValidatePipeline(pl); err != nil {
 		return "", pipeline.InvalidRunInput(err)
@@ -130,7 +132,11 @@ func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipe
 		}
 		for _, action := range outcome.Notify {
 			if err := m.deps.Credentials.ValidateNotificationCredential(ctx, opts.ProjectID, action.CredentialRef); err != nil {
-				return "", fmt.Errorf("notification credential %q: %w", action.CredentialRef, err)
+				err = fmt.Errorf("notification credential %q: %w", action.CredentialRef, err)
+				if credential.IsRefusal(err) {
+					err = pipeline.InvalidRunInput(err)
+				}
+				return "", err
 			}
 		}
 	}
@@ -189,7 +195,7 @@ func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipe
 	envByStep, err := m.deps.Credentials.ResolvePipelineEnv(ctx, opts.ProjectID, runID, pl)
 	if err != nil {
 		m.deps.Queue.FailRun(ctx, opts.ProjectID, runID, pl, err)
-		return runID, err
+		return runID, nil
 	}
 
 	m.deps.Queue.Add(ctx, queue.RunInput{

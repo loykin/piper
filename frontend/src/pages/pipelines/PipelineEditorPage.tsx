@@ -49,13 +49,14 @@ function NewTemplate() {
 
   const param = (key: string) => searchParams.get(key) ?? ''
   const sourceParam = param('source')
-  const sourceKind: SourceKind = sourceParam === 'git' || sourceParam === 'none' ? sourceParam : 'notebook-volume'
+  // Starts at the one source every project has.
+  const sourceKind: SourceKind = sourceParam === 'git' || sourceParam === 'notebook-volume' ? sourceParam : 'none'
   const name = searchParams.get('name') ?? defaultPipelineDraft().name
   const volumeId = sourceKind === 'notebook-volume' ? param('volume') : ''
   const repo = param('repo')
   const branch = param('branch')
   const credentialRef = param('credential')
-  const setupDone = sourceKind === 'none' || (sourceKind === 'git' ? !!repo : !!volumeId)
+  const setupDone = sourceParam === 'none' || (sourceKind === 'git' ? !!repo : !!volumeId)
 
   const source = useMemo(
     () => sourceKind === 'git' ? { type: 'git' as const, repo, branch, credentialRef } : undefined,

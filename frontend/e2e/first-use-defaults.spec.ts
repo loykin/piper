@@ -22,6 +22,10 @@ test('source setup waits for a notebook choice before filling environment defaul
   await page.goto(`${ui}/pipelines`)
   await page.getByRole('button', { name: 'New Template', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Start Editing', exact: true })).toBeVisible()
+  // The preselected source works in every project; a volume is a choice.
+  await expect(page.locator('#pipeline-source-type')).toContainText('None (commands only)')
+  await page.locator('#pipeline-source-type').click()
+  await page.getByRole('option', { name: 'Notebook Volume' }).click()
   // Let both queries resolve while the source setup is still mounted.
   await expect(page.locator('#pipeline-volume')).toContainText('Frontend E2E Workspace')
   await page.getByRole('button', { name: 'Start Editing', exact: true }).click()

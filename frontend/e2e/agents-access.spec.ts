@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-// AI Agents → Access in trusted mode (authentication off): the server issues
+// Agent Access → Connect in trusted mode (authentication off): the server issues
 // no agent tokens, so the tab shows the endpoint and client setup without an
 // Authorization header and never calls the token API.
 
@@ -13,10 +13,10 @@ test('trusted mode shows the endpoint and setup without a token', async ({ page 
   })
 
   await page.goto(`${uiBase}/schedules`)
-  await page.getByRole('button', { name: 'AI Agents', exact: true }).click()
+  await page.getByRole('button', { name: 'Agent Access', exact: true }).click()
   await expect(page).toHaveURL(/\/ui\/projects\/e2e\/agents$/)
-  await page.getByText('Connect an agent from the').getByRole('button', { name: 'Access tab' }).click()
-  await expect(page).toHaveURL(/tab=access/)
+  await page.getByText('Connect an agent from the').getByRole('button', { name: 'Connect tab' }).click()
+  await expect(page).toHaveURL(/tab=connect/)
 
   const main = page.getByRole('main')
   await expect(main.getByText('This server has no authentication')).toBeVisible()

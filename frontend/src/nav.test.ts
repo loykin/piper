@@ -72,7 +72,7 @@ describe('nav', () => {
     }
   })
 
-  it('gates the agent token pages, not AI Agents, on agent_tokens', () => {
+  it('gates the agent token pages, not Agent Access, on agent_tokens', () => {
     const caps = (agentTokens: boolean) => ({ agent_tokens: agentTokens } as AuthCapabilities)
     const base = `/projects/${PROJECT}/agents`
     expect(items.find(i => i.id === 'agents')?.group).toBe('Development')

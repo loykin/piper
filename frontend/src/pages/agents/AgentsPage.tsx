@@ -80,7 +80,7 @@ function ExecutionsTab({ notebookFilter, onConnect }: { notebookFilter?: string;
           <div className="py-12 text-center">
             <p className="text-sm text-muted-foreground">No agent executions yet.</p>
             <p className="mt-1 text-xs text-muted-foreground/60">
-              Connect an agent from the <button type="button" className="text-primary hover:underline" onClick={onConnect}>Access tab</button>.
+              Connect an agent from the <button type="button" className="text-primary hover:underline" onClick={onConnect}>Connect tab</button>.
             </p>
           </div>
         )}
@@ -95,7 +95,7 @@ function ExecutionsTab({ notebookFilter, onConnect }: { notebookFilter?: string;
 }
 
 /** The endpoint and client setup: always; the token list where the server issues tokens. */
-function AccessTab() {
+function ConnectTab() {
   const projectId = useProjectId()
   const { capabilities } = useAuth()
   const authenticates = useServerAuthenticates()
@@ -215,7 +215,7 @@ function AgentsPageInner() {
   return (
     <DataBodyTemplate
       topBar={<PageTopBar left={<PageCrumbs />} />}
-      title="AI Agents"
+      title="Agent Access"
       description={notebookFilter
         ? `Notebook code that AI agents ran or asked to run on ${notebookFilter} through Piper's MCP endpoint.`
         : "Notebook code that AI agents ran or asked to run through Piper's MCP endpoint."}
@@ -223,10 +223,10 @@ function AgentsPageInner() {
       onTabChange={showTab}
     >
       <DataBodyTemplate.Tab id="executions" label="Executions">
-        <ExecutionsTab notebookFilter={notebookFilter} onConnect={() => showTab('access')} />
+        <ExecutionsTab notebookFilter={notebookFilter} onConnect={() => showTab('connect')} />
       </DataBodyTemplate.Tab>
-      <DataBodyTemplate.Tab id="access" label="Access">
-        <AccessTab />
+      <DataBodyTemplate.Tab id="connect" label="Connect">
+        <ConnectTab />
       </DataBodyTemplate.Tab>
     </DataBodyTemplate>
   )

@@ -155,7 +155,7 @@ notebook:
   port_range: 8888-9900
 
 # Jupyter execution policy and resource bounds for code AI clients run through
-# MCP. Project admins may override mcp_policy on the AI Agents page; these
+# MCP. Project admins may override mcp_policy on the Agent Access page; these
 # values are the instance defaults and hard limits.
 notebook_execution:
   mcp_policy: approval_required # disabled | approval_required | allowed

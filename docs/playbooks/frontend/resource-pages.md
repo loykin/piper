@@ -252,7 +252,7 @@ with `DataGridPaginationCompact`. Anything that grows over time pages on the
 server — a schedule's runs on the schedule detail page and panel use
 `useRunsPaged`. Agent tokens are the other exception: the endpoint returns a
 holder's (or, for a project admin, the project's) tokens in full, so the
-Access tab's grid has no pagination. `pages/pipelines/RunsPage.tsx` /
+Connect tab's grid has no pagination. `pages/pipelines/RunsPage.tsx` /
 `features/runs/{api,hooks}.ts` (`useRunsPaged`) is the reference
 implementation — copy its shape for a new list page:
 

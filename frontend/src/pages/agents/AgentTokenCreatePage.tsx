@@ -51,7 +51,7 @@ export default function AgentTokenCreatePage() {
     resolver: zodResolver(tokenSchema),
     defaultValues: { name: '', role: roles.includes('member') ? 'member' : 'viewer', expiresInDays: '' },
   })
-  const accessPath = `/projects/${projectId}/agents?tab=access`
+  const connectPath = `/projects/${projectId}/agents?tab=connect`
 
   async function submit(values: TokenValues) {
     setSubmitError('')
@@ -66,7 +66,7 @@ export default function AgentTokenCreatePage() {
 
   return (
     <DataBodyTemplate
-      topBar={<PageTopBar left={<PageCrumbs items={[{ label: 'Access', to: accessPath }, copy.crumb]} />} />}
+      topBar={<PageTopBar left={<PageCrumbs items={[{ label: 'Connect', to: connectPath }, copy.crumb]} />} />}
       title={created ? 'Token Created' : copy.title}
       description={created
         ? `"${created.agent_token.name}" is ready. Copy it now: you won't see this token again.`
@@ -81,7 +81,7 @@ export default function AgentTokenCreatePage() {
             <CopyBlock text={created.secret} label="Copy Token" />
             <ClientSnippets url={mcpEndpoint(window.location.origin, projectId)} name={mcpServerName(projectId)} token={created.secret} />
             <div className="flex justify-end">
-              <Button size="sm" onClick={() => void navigate(accessPath)}>Done</Button>
+              <Button size="sm" onClick={() => void navigate(connectPath)}>Done</Button>
             </div>
           </div>
         </DataBodyTemplate.Group>
@@ -90,7 +90,7 @@ export default function AgentTokenCreatePage() {
           <div className="space-y-4">
             <p className={`p-3 text-xs ${warningNotice}`}>{NOT_A_MEMBER_HINT}</p>
             <div className="flex justify-end">
-              <Button size="sm" variant="outline" onClick={() => void navigate(accessPath)}>Back</Button>
+              <Button size="sm" variant="outline" onClick={() => void navigate(connectPath)}>Back</Button>
             </div>
           </div>
         </DataBodyTemplate.Group>
@@ -131,7 +131,7 @@ export default function AgentTokenCreatePage() {
               noun="Token"
               pending={create.isPending}
               error={submitError}
-              onCancel={() => void navigate(accessPath)}
+              onCancel={() => void navigate(connectPath)}
             />
           </form>
         </DataBodyTemplate.Group>

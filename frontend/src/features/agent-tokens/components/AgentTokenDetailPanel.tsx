@@ -11,7 +11,7 @@ import { useAgentTokens } from '../hooks'
 import type { AgentToken } from '../types'
 
 // There is no single-token endpoint; the list is small and already loaded by
-// the Access tab.
+// the Connect tab.
 export function AgentTokenDetailPanel({ id, onRevoke }: { id: string; onRevoke: (token: AgentToken) => void }) {
   const query = useAgentTokens()
   const can = useCan()

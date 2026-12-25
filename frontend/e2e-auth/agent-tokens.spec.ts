@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { addMemberViaAPI, admin, createUserViaAPI, signIn, signOut, type Account } from './helpers'
 
-// Agent tokens on AI Agents → Access (docs/design/mcp-access-tokens.md): the
+// Agent tokens on Agent Access → Connect (docs/design/mcp-access-tokens.md): the
 // secret is shown once with the client setup, only its prefix afterwards;
 // a token's role is at most its holder's; a non-admin sees only their own
 // tokens, a project admin everyone's.
@@ -9,7 +9,7 @@ import { addMemberViaAPI, admin, createUserViaAPI, signIn, signOut, type Account
 const SECRET = /piper_agent_[0-9a-f]{64}/
 
 async function createToken(page: Page, project: string, name: string): Promise<string> {
-  await page.goto(`/ui/projects/${project}/agents?tab=access`)
+  await page.goto(`/ui/projects/${project}/agents?tab=connect`)
   await page.getByRole('button', { name: 'New Token', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/ui/projects/${project}/agents/tokens/new$`))
   await page.locator('#token-name').fill(name)
@@ -53,12 +53,12 @@ test('a token is shown once, listed by prefix, revoked, and limited by role and 
 
   // Leave and come back: the secret is gone everywhere; the list shows its prefix.
   await page.getByRole('button', { name: 'Done', exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/ui/projects/${project}/agents\\?tab=access$`))
+  await expect(page).toHaveURL(new RegExp(`/ui/projects/${project}/agents\\?tab=connect$`))
   const prefix = `piper_agent_${secret.slice('piper_agent_'.length, 'piper_agent_'.length + 8)}…`
   await expect(main.getByText(prefix, { exact: true })).toBeVisible()
   await page.goBack()
   await expect(page.getByRole('heading', { name: 'New Token' })).toBeVisible()
-  await page.goto(`/ui/projects/${project}/agents?tab=access`)
+  await page.goto(`/ui/projects/${project}/agents?tab=connect`)
   await expect(main.getByText('laptop', { exact: true })).toBeVisible()
   expect(await page.content()).not.toContain(secret)
   const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }))
@@ -66,7 +66,7 @@ test('a token is shown once, listed by prefix, revoked, and limited by role and 
 
   // A second token stays for the visibility checks below; revoke the first.
   await createToken(page, project, 'ci')
-  await page.goto(`/ui/projects/${project}/agents?tab=access`)
+  await page.goto(`/ui/projects/${project}/agents?tab=connect`)
   await main.getByText('laptop', { exact: true }).click()
   await page.locator('.side-panel-panel').getByRole('button', { name: 'Revoke laptop' }).click()
   await page.getByRole('button', { name: 'Revoke Agent Token', exact: true }).click()
@@ -90,7 +90,7 @@ test('a token is shown once, listed by prefix, revoked, and limited by role and 
 
   // Another member sees neither the member's nor the viewer's token.
   await signIn(page, other)
-  await page.goto(`/ui/projects/${project}/agents?tab=access`)
+  await page.goto(`/ui/projects/${project}/agents?tab=connect`)
   await expect(main.getByText('No agent tokens yet.')).toBeVisible()
   await expect(main.getByText('ci', { exact: true })).toHaveCount(0)
   await signOut(page, other)
@@ -98,13 +98,13 @@ test('a token is shown once, listed by prefix, revoked, and limited by role and 
   // The project admin (a system admin) sees every holder's token and revokes one.
   // Not a member, they cannot create a token and are told why.
   await signIn(page, admin)
-  await page.goto(`/ui/projects/${project}/agents?tab=access`)
+  await page.goto(`/ui/projects/${project}/agents?tab=connect`)
   await expect(main.getByText(/Add yourself to the project to create a token/)).toBeVisible()
   await expect(main.getByRole('button', { name: 'New Token', exact: true })).toHaveCount(0)
   await page.goto(`/ui/projects/${project}/agents/tokens/new`)
   await expect(main.getByText(/Add yourself to the project to create a token/)).toBeVisible()
   await expect(page.locator('#token-name')).toHaveCount(0)
-  await page.goto(`/ui/projects/${project}/agents?tab=access`)
+  await page.goto(`/ui/projects/${project}/agents?tab=connect`)
   await expect(main.getByRole('columnheader', { name: 'Holder' })).toBeVisible()
   await expect(main.getByText(member.username, { exact: true })).toBeVisible()
   await expect(main.getByText('viewer-agent', { exact: true })).toBeVisible()
@@ -127,7 +127,7 @@ test('a token is shown once, listed by prefix, revoked, and limited by role and 
   const listed = await (await page.request.get(membersPath)).json() as { user_id: string; username: string }[]
   const self = listed.find(m => m.username === admin.username)!
   expect((await page.request.delete(`${membersPath}/${self.user_id}`)).ok()).toBeTruthy()
-  await page.goto(`/ui/projects/${project}/agents?tab=access`)
+  await page.goto(`/ui/projects/${project}/agents?tab=connect`)
   await expect(main.getByText(/Add yourself to the project to create a token/)).toBeVisible()
 })
 

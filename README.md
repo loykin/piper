@@ -655,13 +655,13 @@ and executions, and asks to run a notebook or a cell on a running notebook
 server. Each run follows the project's execution policy: `disabled`,
 `approval_required` (the default, from `notebook_execution.mcp_policy`) or
 `allowed`. Under `approval_required` a project admin approves or denies each
-run on the project's **AI Agents** page, which shows the code the run would
+run on the project's **Agent Access** page, which shows the code the run would
 execute, lists everything agents ran, and shows the output of each ended run
 (text and images; HTML only in JupyterLab). The notebook server must be
 running for code and output to be shown. If the code changes between the request and
 the run, nothing runs.
 
-To connect an agent, open **AI Agents → Access → New Token** in the project,
+To connect an agent, open **Agent Access → Connect → New Token** in the project,
 choose a name, a role and an expiry, and create the token. Its secret is
 shown once, with the client setup filled in. For Claude Code:
 
@@ -706,7 +706,7 @@ Agent token rules:
 
 With authentication off (`server.allow_insecure_trusted_mode: true`) there
 are no tokens: the endpoint is open to anyone who reaches the server, and
-the Access tab shows the setup without an `Authorization` header.
+the Connect tab shows the setup without an `Authorization` header.
 
 `mcp.allowed_origins` is the browser `Origin` allowlist (empty admits no
 browser origin; clients that send no `Origin`, such as CLI and desktop

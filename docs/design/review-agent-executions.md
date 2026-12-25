@@ -4,7 +4,7 @@
 
 ## Problem
 
-An admin approves an agent's code on the AI Agents page and can then no longer
+An admin approves an agent's code on the Agent Access page and can then no longer
 see it: `GET /notebook-executions/{id}/code` answers 409 for every status but
 `awaiting_approval`, and the page shows only the path of the result notebook,
 in a hidden folder JupyterLab does not list. A succeeded cell can be found in

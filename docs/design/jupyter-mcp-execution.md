@@ -27,7 +27,7 @@
 > | §13.3 metrics | Not implemented (no `piper_notebook_*` or `piper_mcp_*` collectors) |
 > | §14.1 notebook detail | Link to executions only |
 > | §14.2 execution history UI | Implemented |
-> | §14.3 MCP connection guide and token management UI | Implemented as the AI Agents page's Access tab (endpoint, client snippets, agent tokens) |
+> | §14.3 MCP connection guide and token management UI | Implemented as the Agent Access page's Connect tab (endpoint, client snippets, agent tokens) |
 > | §15 config | `mcp.enabled` removed (MCP is always served); `allowed_origins` (optional), `allowed_hosts` (not in this design), `session_ttl`, and `notebook_execution.*` except `enabled`. Not implemented: `mcp.public_url`, `mcp.auth_mode`, `mcp.protocol_versions`, `notebook_execution.enabled`, and the HTTPS/auth/baremetal-risk validations |
 > | §18.2 v1 token | Decided: an agent token separate from user sessions ([ADR 0011](../decisions/0011-agent-tokens-authenticate-only-mcp.md)) |
 > | Phase 4 (production auth) | Not implemented |

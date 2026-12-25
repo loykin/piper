@@ -10,7 +10,7 @@
 > its edge check and CORS, one public path per project route),
 > [contract-mcp](../architecture/components.md#contract-mcp) (methods,
 > sessions, versions), [notebooks#access](../playbooks/backend/notebooks.md#access),
-> [components#ui](../architecture/components.md#ui) (the AI Agents page),
+> [components#ui](../architecture/components.md#ui) (the Agent Access page),
 > and the README section "Connect an AI agent (MCP)". This doc keeps only
 > why.
 

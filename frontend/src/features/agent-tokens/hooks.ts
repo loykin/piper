@@ -9,8 +9,8 @@ export const agentTokenKeys = {
 
 /**
  * The project's agent tokens the caller may see (all for an admin, their own
- * otherwise). Call only where the server issues tokens (the AI Agents
- * Access tab checks the capability through nav.ts).
+ * otherwise). Call only where the server issues tokens (the Agent Access
+ * Connect tab checks the capability through nav.ts).
  */
 export function useAgentTokens() {
   const projectId = useProjectId()

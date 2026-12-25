@@ -4,9 +4,9 @@ const projectID = 'e2e'
 const uiBase = `/ui/projects/${projectID}`
 const backend = 'http://127.0.0.1:18080'
 
-test('AI Agents executions tab exposes empty state and persisted policy', async ({ page }) => {
+test('Agent Access executions tab exposes empty state and persisted policy', async ({ page }) => {
   await page.goto(`${uiBase}/agents`)
-  await expect(page.getByRole('heading', { name: 'AI Agents' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Agent Access' })).toBeVisible()
   await expect(page.getByText('No agent executions yet.')).toBeVisible()
 
   const policy = page.getByText('Execution Policy').locator('..').locator('[role="combobox"]')

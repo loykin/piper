@@ -149,7 +149,7 @@
   [api-conventions#proxies-to-workloads-and-members](api-conventions.md#proxies-to-workloads-and-members).
   It still gets its own cookies (`_xsrf`, `username-*`) and the `token`
   query parameter the notebook policy injects.
-- Notebook executions (`internal/notebook/execution`, the AI Agents page in
+- Notebook executions (`internal/notebook/execution`, the Agent Access page in
   the UI) are created only through MCP
   ([ADR 0004](../../decisions/0004-notebook-execution-is-mcp-only.md)). The
   MCP tools `piper_execute_notebook` / `piper_execute_cell` check the member

@@ -180,7 +180,7 @@ func goldenCallTool(ctx context.Context, t *testing.T, session *mcp.ClientSessio
 }
 
 // goldenBearer sends the agent token as the bearer credential, as the
-// client configurations the AI Agents page offers do, and records the
+// client configurations the Agent Access page offers do, and records the
 // status of the last response.
 type goldenBearer struct {
 	token string

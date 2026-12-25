@@ -84,7 +84,7 @@ export function navGroups(projectId: string): NavGroup[] {
       items: [
         { id: 'notebooks',           label: 'Notebooks',      icon: BookOpen,   to: `${base}/notebooks` },
         {
-          id: 'agents', label: 'AI Agents', icon: Bot, to: `${base}/agents`,
+          id: 'agents', label: 'Agent Access', icon: Bot, to: `${base}/agents`,
           // The token API exists only where the server issues agent tokens
           // (not in trusted mode); the endpoint and executions always do.
           gated: [{ to: `${base}/agents/tokens`, label: 'Agent Tokens', capability: 'agent_tokens' }],

@@ -1,6 +1,6 @@
 // Client setup for the project's MCP endpoint: the endpoint URL and
-// ready-to-paste snippets for the clients the AI Agents page offers. Pure, so
-// connect.test.ts pins the exact commands. The Access tab passes a
+// ready-to-paste snippets for the clients the Agent Access page offers. Pure, so
+// connect.test.ts pins the exact commands. The Connect tab passes a
 // placeholder token, the create page the real secret once, trusted mode none.
 
 /** The project's MCP endpoint on this server. */
@@ -13,7 +13,7 @@ export function mcpServerName(projectId: string): string {
   return `piper-${projectId}`
 }
 
-/** What the Access tab shows in place of a secret it never has. */
+/** What the Connect tab shows in place of a secret it never has. */
 export const TOKEN_PLACEHOLDER = '<token>'
 
 /**

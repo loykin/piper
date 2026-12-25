@@ -261,7 +261,7 @@ Notebook servers, volumes, history, proxy and agent (MCP) executions.
   ([contract-mcp](#contract-mcp)), mounted on every execution plane's
   project router with no switch to turn them off; who may run code is the
   project's execution policy (`notebook_execution_policy`, shown with the
-  executions on the UI's AI Agents page);
+  executions on the UI's Agent Access page);
   `GET /notebook-executions/{id}/cells`, the code of an execution in every
   status and its outputs once it ended;
   volume workspace reads used by [templates](#pipelines-templates).
@@ -551,7 +551,7 @@ React app embedded in the binary.
   outside a project and sit only in the System group; a Member-scoped page
   (Backends: a Member's artifact store, its storage credentials and
   statistics backends) picks the Member with `?member=`. The project's files
-  (Uploads, Volumes) are project pages in the Data group. AI Agents
+  (Uploads, Volumes) are project pages in the Data group. Agent Access
   (Development) holds the agents' notebook executions and, on its Access
   tab, the project's MCP endpoint, client setup and agent tokens; a token's
   secret is shown once, on the create page, and kept nowhere. Creating a

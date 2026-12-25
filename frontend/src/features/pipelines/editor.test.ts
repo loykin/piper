@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildPipelineDraftYaml,
+  commandText,
   defaultPipelineDraft,
   findPipelineDraftYamlDifference,
   parsePipelineDraftYaml,
+  shellCommand,
 } from './editor'
 import { applyPreparePreset, autoMatchGitCredential, defaultTask, draftProblems, environmentDefaults, preparePresetLines } from './editorModel'
 
@@ -29,6 +31,29 @@ describe('pipeline draft YAML', () => {
     expect(parsed.steps.map(s => s.name)).toEqual(['prep', 'fit'])
     expect(parsed.steps[1].dependsOn).toEqual(['prep'])
     expect(findPipelineDraftYamlDifference(yaml, parsed)).toBeNull()
+  })
+})
+
+describe('the Command field', () => {
+  it('shows a stored command as the shell text that runs the same', () => {
+    expect(commandText(['echo', 'hi there', "it's", '$HOME', ''])).toBe(`echo 'hi there' 'it'\\''s' '$HOME' ''`)
+    expect(commandText(['python3', 'train.py', '--lr=0.1'])).toBe('python3 train.py --lr=0.1')
+    expect(commandText(['sh', '-c', 'a && b'])).toBe('a && b')
+  })
+
+  it('writes what is typed as one shell script, kept as typed', () => {
+    const text = 'echo "hello command"\n  ls | wc -l\n'
+    expect(shellCommand(text)).toEqual(['sh', '-ec', text])
+    expect(commandText(shellCommand(text))).toBe(text)
+    expect(shellCommand(' \n')).toEqual([])
+  })
+
+  it('leaves a command nobody edited as the YAML has it', () => {
+    for (const command of [['echo', 'a b', ''], ['sh', '-c', 'one\ntwo\n']]) {
+      const draft = sampleDraft()
+      draft.steps[0].command = command
+      expect(parsePipelineDraftYaml(buildPipelineDraftYaml(draft)).steps[0].command).toEqual(command)
+    }
   })
 })
 

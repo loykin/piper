@@ -18,7 +18,7 @@ spec:
           - ["sh", "-c", ".venv/bin/python -m pip install -q -r requirements.txt"]
         command:
           - "sh"
-          - "-c"
+          - "-ec"
           - ".venv/bin/papermill -k piper-step --log-output \"$PIPER_SCRIPT_PATH\" \"$PIPER_OUTPUT_DIR/executed.ipynb\" -f \"$PIPER_PARAMS_FILE\""
         deps:
           - "requirements.txt"

@@ -321,6 +321,7 @@ export function TemplateEditor({ title, initialYaml, volumeId, source, serverRun
             index={editingIndex}
             taskCount={tasks.length}
             draft={editor}
+            gitSource={!!gitSource}
             canBrowse={canBrowse}
             volumeFiles={volumeFiles}
             runtime={serverRuntime}

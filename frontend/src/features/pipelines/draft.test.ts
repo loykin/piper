@@ -60,9 +60,9 @@ describe('what Design can open', () => {
     expect(draftProblems(draft.design, '')).toEqual(['Task "prep" needs a command.'])
   })
 
-  it('refuses a version the author wrote, an argument of several lines, and a value the server types differently', () => {
+  it('refuses a version the author wrote, a prepare line of several lines, and a value the server types differently', () => {
     expect(draftFromYaml(TEXT.replace('\nspec', '\n  version: 3\nspec'), undefined).difference).toBe('metadata.version')
-    expect(draftFromYaml(TEXT.replace('fit.py]', '"a\\nb"]'), undefined).difference).toBe('spec.steps[1].run.command')
+    expect(draftFromYaml(TEXT.replace('fit.py]', 'fit.py]\n        prepare: [[sh, -c, "a\\nb"]]'), undefined).difference).toMatch(/^spec\.steps\[1\]\.run\.prepare/)
     for (const value of ['0777', '1_000', '2026-12-22', 'null', '"120"']) {
       expect(draftFromYaml(TEXT.replace('0.10', value), undefined).difference, value).toBe('spec.steps[1].params.lr')
     }

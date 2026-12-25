@@ -22,7 +22,7 @@ import {
 import '@xyflow/react/dist/style.css'
 import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import type { PipelineStepDraft } from '@/features/pipelines/editor'
+import { commandText, type PipelineStepDraft } from '@/features/pipelines/editor'
 import type { DragEvent } from 'react'
 import { useIsDarkTheme } from '@/shared/hooks/useIsDarkTheme'
 
@@ -149,7 +149,7 @@ function buildNodeData(step: PipelineStepDraft, selectedId: string | null): Step
         ? (step.sourcePath || 'notebook task')
         : step.type === 'python'
           ? (step.sourcePath || 'python task')
-          : (step.command.length > 0 ? step.command.join(' ') : 'command task'),
+          : (commandText(step.command) || 'command task'),
     badge: step.type,
     selected: selectedId === step.id,
   }

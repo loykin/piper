@@ -67,6 +67,13 @@ async function replaceYaml(page: Page, yaml: string) {
   await page.keyboard.insertText(yaml)
 }
 
+// The Command field is the last editor on the page; Prepare is above it.
+async function replaceLastEditor(page: Page, text: string) {
+  await page.locator('.cm-content').last().click()
+  await page.keyboard.press('ControlOrMeta+A')
+  await page.keyboard.insertText(text)
+}
+
 // A task opens in the editor pane on a double click in the canvas, which may
 // still be moving its nodes into view.
 async function openLastTask(page: Page) {
@@ -104,7 +111,7 @@ test('submits and runs a mixed template with dependency files in S3', async ({ p
   const templates = await templatesResponse.json() as Array<{ id: string; snapshot_id: string }>
   expect(templates).toHaveLength(1)
 
-  // No API lists a snapshot's files, so the check reads the store directly
+  // The check reads every key of the snapshot, so it asks the store directly
   // (internal/objectkey: projects/<p>/snapshots/<id>/).
   const snapshotPrefix = `projects/${projectID}/snapshots/${templates[0].snapshot_id}/`
   const snapshotResponse = await page.request.get(
@@ -363,11 +370,35 @@ test('the palette disables tasks the source cannot run and says why', async ({ p
   await expect(page.getByText(/this template has none/)).toBeVisible()
 })
 
-test('the task command explains how to run a shell line', async ({ page }) => {
+test('the task command is a shell line, run as typed', async ({ page }) => {
   await page.goto(`${uiBase}/pipelines/editor?source=none&name=shell-line`)
   await page.getByRole('button', { name: 'Command Task', exact: true }).click()
   await openLastTask(page)
-  await expect(page.getByText(/One argument per line\. To run a shell line/)).toBeVisible()
+  await expect(page.getByText('File or folder', { exact: true })).toBeVisible()
+  await replaceLastEditor(page, 'echo "hello command" | tr a-z A-Z')
+  await page.getByRole('button', { name: 'Submit', exact: true }).click()
+  await page.getByRole('button', { name: 'Submit Template' }).click()
+  await page.waitForURL(new RegExp(`${uiBase}/pipelines\\?name=shell-line`))
+  await page.getByRole('row', { name: /shell-line.*1 version/ }).getByRole('button', { name: 'Expand group' }).click()
+  await page.getByRole('row', { name: /v1/ }).getByRole('button', { name: 'Run' }).click()
+  await page.waitForURL(new RegExp(`${uiBase}/runs/[^/]+$`))
+  await expect(page.getByText('HELLO COMMAND', { exact: true })).toBeVisible({ timeout: 30_000 })
+})
+
+test('a command task gets the volume folder picked for it', async ({ page }) => {
+  await page.goto(`${uiBase}/pipelines/editor?source=notebook-volume&volume=frontend-e2e-volume&name=volume-folder`)
+  await page.getByRole('button', { name: 'Command Task', exact: true }).click()
+  await openLastTask(page)
+  await page.getByRole('button', { name: 'Browse Files in Volume' }).click()
+  await page.getByRole('button', { name: 'support/', exact: false }).first().click()
+  await replaceLastEditor(page, 'ls "$PIPER_SCRIPT_PATH"')
+  await page.getByRole('button', { name: 'Submit', exact: true }).click()
+  await page.getByRole('button', { name: 'Submit Template' }).click()
+  await page.waitForURL(new RegExp(`${uiBase}/pipelines\\?name=volume-folder`))
+  await page.getByRole('row', { name: /volume-folder.*1 version/ }).getByRole('button', { name: 'Expand group' }).click()
+  await page.getByRole('row', { name: /v1/ }).getByRole('button', { name: 'Run' }).click()
+  await page.waitForURL(new RegExp(`${uiBase}/runs/[^/]+$`))
+  await expect(page.getByText('math_utils.py', { exact: true })).toBeVisible({ timeout: 30_000 })
 })
 
 // "Local Directory" and "Object Store Prefix" asked for a root path that

@@ -35,7 +35,11 @@
   is there: loading, **not found only for a 404**, otherwise "Failed to
   Load" with Retry — and it keeps the breadcrumbs.
 
-- A command that runs without a shell is entered through
+- A pipeline task's Command field is shell text, like Prepare. The draft keeps
+  `run.command` as the YAML has it; `commandText` shows it and `shellCommand`
+  writes an edit as `[sh, -ec, text]` (`features/pipelines/editor.ts`), so a
+  command nobody edited is not rewritten.
+- A model service's command runs without a shell and is entered through
   `shared/components/CommandInput`, which owns the help text (one argument per
   line, how to run a shell line). Pass what is particular to the field in `note`.
 - The server decides whether a submit would replace something (a deploy under

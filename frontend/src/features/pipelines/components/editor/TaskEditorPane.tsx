@@ -6,8 +6,7 @@ import { Input } from '@/components/ui/input'
 import { ShellMirror } from '@/components/ui/shell-mirror'
 import { EnvVarEditor } from '@/features/credentials/components/EnvVarEditor'
 import { emptyEnvVarDraft } from '@/shared/env'
-import { CommandInput } from '@/shared/components/CommandInput'
-import type { PipelineStepDraft } from '../../editor'
+import { commandText, shellCommand, type PipelineStepDraft } from '../../editor'
 import { applyPreparePreset, emptyArtifact, emptyPair, runtimeLabel, SOURCE_LABELS, taskNameProblem } from '../../editorModel'
 import type { TemplateDraftEditor } from '../../useTemplateDraft'
 import { ArtifactSection } from './ArtifactSection'
@@ -42,7 +41,7 @@ function TaskNameField({ task, index, draft }: { task: PipelineStepDraft; index:
 
 /** The editor's right pane: every field of the step being edited. */
 export function TaskEditorPane({
-  task, index, taskCount, draft, canBrowse, volumeFiles, runtime, onClose,
+  task, index, taskCount, draft, gitSource, canBrowse, volumeFiles, runtime, onClose,
 }: {
   task: PipelineStepDraft
   /** The installation's runtime; prepare presets follow its environment. */
@@ -50,6 +49,8 @@ export function TaskEditorPane({
   index: number
   taskCount: number
   draft: TemplateDraftEditor
+  /** The files come from a git repository, not a notebook volume. */
+  gitSource: boolean
   canBrowse: boolean
   volumeFiles: string[]
   onClose: () => void
@@ -99,7 +100,9 @@ export function TaskEditorPane({
               </label>
               {task.type === 'command' && (
                 <p className="mb-1 text-xs text-muted-foreground">
-                  Optional. Path within the repo the command should treat as $PIPER_SCRIPT_PATH — a directory is fine. Leave empty to run from the repo root.
+                  {gitSource
+                    ? 'Optional. Passed to the command as $PIPER_SCRIPT_PATH. The command runs in the repository root either way.'
+                    : 'Copied from the notebook volume for the command to use, and passed as $PIPER_SCRIPT_PATH. Leave empty to run without files.'}
                 </p>
               )}
               <div ref={fileBrowserRef} className="relative">
@@ -118,7 +121,14 @@ export function TaskEditorPane({
                     />
                   )}
                 </div>
-                {fileBrowserOpen && canBrowse && (
+                {fileBrowserOpen && canBrowse && (task.type === 'command' ? (
+                  <DepBrowseDropdown
+                    files={volumeFiles}
+                    query={browseQuery}
+                    onQueryChange={setBrowseQuery}
+                    onSelect={f => { updateTask(index, { sourcePath: f }); setFileBrowserOpen(false) }}
+                  />
+                ) : (
                   <FileBrowseDropdown
                     ext={task.type === 'notebook' ? '.ipynb' : '.py'}
                     files={volumeFiles.filter(f => f.endsWith(task.type === 'notebook' ? '.ipynb' : '.py'))}
@@ -126,7 +136,7 @@ export function TaskEditorPane({
                     onQueryChange={setBrowseQuery}
                     onSelect={f => { updateTask(index, { sourcePath: f }); setFileBrowserOpen(false) }}
                   />
-                )}
+                ))}
               </div>
               {(task.type === 'notebook' || task.type === 'python') && !task.sourcePath.trim() && (
                 <p className="mt-1 text-xs text-destructive">{SOURCE_LABELS[task.type]} is required.</p>
@@ -161,9 +171,13 @@ export function TaskEditorPane({
 
           <div>
             <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Command</label>
-            <CommandInput
-              value={task.command.join('\n')}
-              onChange={value => updateTask(index, { command: value.split('\n') })}
+            <p className="mb-1 text-xs text-muted-foreground">
+              Shell commands, as in a terminal. The task fails at the first line that fails.
+            </p>
+            <ShellMirror
+              value={commandText(task.command)}
+              onChange={e => updateTask(index, { command: shellCommand(e.target.value) })}
+              placeholder={'python3 train.py'}
             />
           </div>
 

@@ -49,6 +49,7 @@ export interface PipelineStepDraft {
   prepare: string[]
   deps: string[]
   dependsOn: string[]
+  // run.command as the YAML has it; the form shows it through commandText.
   command: string[]
   inputs: PipelineArtifactDraft[]
   outputs: PipelineArtifactDraft[]
@@ -74,7 +75,17 @@ export interface PipelineDraft {
   defaults: PipelineDefaultsDraft
 }
 
-const DEFAULT_STEP_COMMAND = ['echo', 'hello from piper']
+/** The argv that runs what the Command field holds; -e stops it at the first line that fails. */
+export function shellCommand(text: string): string[] {
+  return text.trim() ? ['sh', '-ec', text] : []
+}
+
+/** An argv as the shell text that runs the same: the script of sh -c, or else its quoted arguments. */
+export function commandText(argv: string[]): string {
+  if (argv.length === 3 && argv[0] === 'sh' && (argv[1] === '-c' || argv[1] === '-ec')) return argv[2]
+  return argv.map(arg => /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", `'\\''`)}'`).join(' ')
+}
+
 let nextStepSeq = 0
 
 function nextStepId(): string {
@@ -128,7 +139,7 @@ export function defaultPipelineStep(index = 0, type: PipelineTaskType = 'command
     prepare: [],
     deps: [],
     dependsOn: index > 0 ? [nextStepName(index - 1)] : [],
-    command: type === 'command' ? [...DEFAULT_STEP_COMMAND, name] : [],
+    command: [],
     inputs: defaultArtifacts(),
     outputs: defaultArtifacts(),
     params: defaultParams(),
@@ -223,12 +234,12 @@ export function parsePipelineDraftYaml(yaml: string): PipelineDraft {
       name: String(step.name ?? nextStepName(index)),
       type,
       sourcePath: String(run.path ?? ''),
-      // The fields hold one entry per line, so one with a line break is read as
+      // The field holds one entry per line, so one with a line break is read as
       // several, which the Design-loss check flags.
       prepare: Array.isArray(run.prepare) ? run.prepare.flatMap(argv => prepareLineFromYaml(argv).split('\n')) : [],
       deps: Array.isArray(run.deps) ? run.deps.map(String) : [],
       dependsOn: Array.isArray(step.depends_on) ? step.depends_on.map(String) : [],
-      command: Array.isArray(run.command) ? run.command.flatMap(arg => String(arg).split('\n')) : [],
+      command: Array.isArray(run.command) ? run.command.map(String) : [],
       inputs: artifacts('inputs'),
       outputs: artifacts('outputs'),
       params: Object.entries(paramsObject).map(([key, value]) => ({ key, value: String(value) })),
@@ -424,7 +435,6 @@ export function buildPipelineDraftYaml(draft: PipelineDraft): string {
   for (const step of steps) {
     const stepName = step.name.trim() || 'task'
     const dependsOn = step.dependsOn.map(dep => dep.trim()).filter(Boolean)
-    const command = step.command.map(arg => arg.trim()).filter(Boolean)
     const params = Object.fromEntries(step.params.map(param => [param.key.trim(), param.value]))
     lines.push(`    - name: ${JSON.stringify(stepName)}`)
     if (dependsOn.length > 0) {
@@ -446,9 +456,9 @@ export function buildPipelineDraftYaml(draft: PipelineDraft): string {
         lines.push(`          - ["sh", "-c", ${JSON.stringify(line)}]`)
       }
     }
-    if (command.length > 0) {
+    if (step.command.length > 0) {
       lines.push('        command:')
-      for (const arg of command) {
+      for (const arg of step.command) {
         lines.push(`          - ${JSON.stringify(arg)}`)
       }
     }
@@ -490,7 +500,7 @@ export function validatePipelineDraft(draft: PipelineDraft): string[] {
       // server rejects $PIPER_SCRIPT_PATH without one; say so before submit.
       messages.push(`Task "${step.name}" uses $PIPER_SCRIPT_PATH but has no source file.`)
     }
-    if (step.command.every(arg => !arg.trim())) {
+    if (!commandText(step.command).trim()) {
       messages.push(`Task "${step.name}" needs a command.`)
     }
     const keys = step.params.map(param => param.key.trim())

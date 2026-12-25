@@ -1,7 +1,7 @@
 // Pure helpers for the pipeline editor page: task defaults, canvas layout,
 // git credential auto-match preview, and submit-time validation.
 import {
-  defaultPipelineStep, validatePipelineDraft,
+  defaultPipelineStep, shellCommand, validatePipelineDraft,
   type PipelineArtifactDraft, type PipelineDefaultsDraft, type PipelineDraft,
   type PipelineKeyValueDraft, type PipelineStepDraft, type PipelineTaskType,
 } from './editor'
@@ -25,7 +25,7 @@ export const TASK_LABELS: Record<PipelineTaskType, string> = {
 export const SOURCE_LABELS: Record<PipelineTaskType, string> = {
   notebook: 'Notebook file',
   python: 'Script file',
-  command: 'Working path',
+  command: 'File or folder',
 }
 
 const RUNTIME_LABELS: Record<string, string> = {
@@ -149,21 +149,21 @@ export function taskTemplate(type: PipelineTaskType, runtime: string): Pick<Pipe
             '.venv/bin/python -m pip install -q papermill ipykernel',
             '.venv/bin/python -m ipykernel install --prefix .venv --name piper-step',
           ],
-          command: ['sh', '-c', `.venv/bin/papermill -k piper-step ${PAPERMILL_RUN}`],
+          command: shellCommand(`.venv/bin/papermill -k piper-step ${PAPERMILL_RUN}`),
           outputs: [{ name: 'executed-notebook', path: 'executed.ipynb', from: '' }],
         }
       : {
           prepare: ['python3 -m pip install -q papermill ipykernel'],
-          command: ['sh', '-c', `papermill ${PAPERMILL_RUN}`],
+          command: shellCommand(`papermill ${PAPERMILL_RUN}`),
           outputs: [{ name: 'executed-notebook', path: 'executed.ipynb', from: '' }],
         }
   }
   if (type === 'python') {
     return venv
-      ? { prepare: ['python3 -m venv .venv'], command: ['sh', '-c', '.venv/bin/python "$PIPER_SCRIPT_PATH"'], outputs: [] }
-      : { prepare: [], command: ['sh', '-c', 'python3 "$PIPER_SCRIPT_PATH"'], outputs: [] }
+      ? { prepare: ['python3 -m venv .venv'], command: shellCommand('.venv/bin/python "$PIPER_SCRIPT_PATH"'), outputs: [] }
+      : { prepare: [], command: shellCommand('python3 "$PIPER_SCRIPT_PATH"'), outputs: [] }
   }
-  return { prepare: [], command: ['echo', 'hello from piper'], outputs: [] }
+  return { prepare: [], command: shellCommand('echo "hello from piper"'), outputs: [] }
 }
 
 // Prepare presets: buttons that append these lines as visible text. They
@@ -217,9 +217,7 @@ export function environmentDefaults(
 export function defaultTask(type: PipelineTaskType, index = 0, runtime = ''): PipelineStepDraft {
   const draft = defaultPipelineStep(index, type)
   draft.dependsOn = []
-  const template = taskTemplate(type, runtime)
-  if (type !== 'command') Object.assign(draft, template)
-  return draft
+  return Object.assign(draft, taskTemplate(type, runtime))
 }
 
 /**

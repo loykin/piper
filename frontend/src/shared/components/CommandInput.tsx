@@ -3,8 +3,8 @@ import { ShellMirror } from '@/components/ui/shell-mirror'
 
 /**
  * The input for a command that runs without a shell, with its rules: one
- * argument per line. Every form that asks for such a command uses it; the
- * caller supplies the label and, in `note`, what is particular to its command.
+ * argument per line. The caller supplies the label and, in `note`, what is
+ * particular to its command.
  */
 export function CommandInput({ value, onChange, note }: {
   value: string

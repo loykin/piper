@@ -19,7 +19,7 @@ spec:
           - ["sh", "-c", "python3 -m pip install -q -r requirements.txt"]
         command:
           - "sh"
-          - "-c"
+          - "-ec"
           - "papermill --log-output \"$PIPER_SCRIPT_PATH\" \"$PIPER_OUTPUT_DIR/executed.ipynb\" -f \"$PIPER_PARAMS_FILE\""
         deps:
           - "requirements.txt"

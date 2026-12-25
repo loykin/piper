@@ -75,7 +75,7 @@ There are two independent kinds, so the number of combinations does not grow.
 |---|---|
 | Notebook (papermill) | prepare: `python3 -m pip install -q papermill ipykernel`<br>command: `papermill --log-output "$PIPER_SCRIPT_PATH" "$PIPER_OUTPUT_DIR/executed.ipynb" -f "$PIPER_PARAMS_FILE"`<br>outputs: `executed-notebook: executed.ipynb` |
 | Python script | command: `python3 "$PIPER_SCRIPT_PATH"` |
-| Command | command: empty |
+| Command | command: `echo "hello from piper"` |
 
 **Prepare presets** (append text to `prepare` only)
 

@@ -20,6 +20,8 @@ import (
 // docker/process backend.
 type fakeRuntime struct {
 	mu       sync.Mutex
+	deploy   func(context.Context) error // the start itself, e.g. an image pull
+	onStop   func()
 	deployed []servingdriver.DeployRequest
 	endpoint string // returned by Deploy; a real httptest server URL for health-check tests
 	stopErr  error
@@ -31,7 +33,12 @@ type fakeRuntime struct {
 	recoverFn func(ctx context.Context, onRecovered func(servingdriver.RecoveredHandle) func(string), onTerminal func(servingdriver.RecoveredHandle, string)) error
 }
 
-func (r *fakeRuntime) Deploy(_ context.Context, req servingdriver.DeployRequest) (string, error) {
+func (r *fakeRuntime) Deploy(ctx context.Context, req servingdriver.DeployRequest) (string, error) {
+	if r.deploy != nil {
+		if err := r.deploy(ctx); err != nil {
+			return "", err
+		}
+	}
 	r.mu.Lock()
 	r.deployed = append(r.deployed, req)
 	ep := r.endpoint
@@ -43,6 +50,9 @@ func (r *fakeRuntime) Deploy(_ context.Context, req servingdriver.DeployRequest)
 }
 
 func (r *fakeRuntime) Stop(context.Context, string) error {
+	if r.onStop != nil {
+		r.onStop()
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.stopErr
@@ -155,11 +165,13 @@ func TestValidateSpecIsTheBackends(t *testing.T) {
 // gets the host folder to mount.
 func TestDeployUsesTheBackendsModelDir(t *testing.T) {
 	rt := &fakeRuntime{modelDir: servingdriver.ContainerModelDir}
-	d, _ := newTestDriver(t, rt, 10*time.Millisecond)
+	d, reports := newTestDriver(t, rt, 10*time.Millisecond)
+	rt.stopErr = errors.New("not running") // so that the failed health check is reported at once
 	model := artifactResolved()
 	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc", 8080), model, ""); err != nil {
 		t.Fatal(err)
 	}
+	awaitReport(t, reports)
 	req := rt.lastRequest()
 	if req.ModelDir != model.HostDir {
 		t.Fatalf("ModelDir = %q, want %q", req.ModelDir, model.HostDir)
@@ -265,6 +277,74 @@ func TestHealthCheckFailureSetsExitAsFailedForLaterOnExit(t *testing.T) {
 	r := awaitReport(t, reports)
 	if r.status != serving.StatusFailed {
 		t.Fatalf("status = %q, want failed (exitAs override), got report: %+v", r.status, r)
+	}
+}
+
+// A start that fails is the driver's to report; Deploy has returned by then.
+func TestDeployFailureReportsFailed(t *testing.T) {
+	rt := &fakeRuntime{deploy: func(context.Context) error { return errors.New("no such image") }}
+	d, reports := newTestDriver(t, rt, time.Second)
+	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc", 8080), artifactResolved(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if r := awaitReport(t, reports); r.status != serving.StatusFailed {
+		t.Fatalf("status = %q, want failed", r.status)
+	}
+}
+
+// The states of docs/architecture/execution-model.md, "State ownership": in
+// each of them a stop leaves nothing running and is the last thing reported.
+func TestStopEndsTheServiceInEveryState(t *testing.T) {
+	healthy := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer healthy.Close()
+	pulling := make(chan struct{})
+	for _, tc := range []struct {
+		name    string
+		prepare func(context.Context) error
+		reach   func(*fakeRuntime, chan statusReport)
+	}{
+		{"being prepared", func(ctx context.Context) error {
+			pulling <- struct{}{}
+			<-ctx.Done()
+			return ctx.Err()
+		}, func(*fakeRuntime, chan statusReport) { <-pulling }},
+		{"being prepared, started all the same", func(ctx context.Context) error {
+			pulling <- struct{}{}
+			<-ctx.Done()
+			return nil
+		}, func(*fakeRuntime, chan statusReport) { <-pulling }},
+		{"running", nil, func(_ *fakeRuntime, reports chan statusReport) { awaitReport(t, reports) }},
+		{"over", nil, func(rt *fakeRuntime, reports chan statusReport) {
+			awaitReport(t, reports)
+			rt.lastRequest().OnExit(serving.StatusFailed)
+			awaitReport(t, reports)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rt := &fakeRuntime{endpoint: healthy.URL, deploy: tc.prepare}
+			started, stoppedAt := func() int { rt.mu.Lock(); defer rt.mu.Unlock(); return len(rt.deployed) }, -1
+			rt.onStop = func() { stoppedAt = started() }
+			d, reports := newTestDriver(t, rt, time.Second)
+			if _, err := d.Deploy(context.Background(), testSpec("proj", "svc", 8080), artifactResolved(), ""); err != nil {
+				t.Fatal(err)
+			}
+			tc.reach(rt, reports)
+			if err := d.Stop(context.Background(), &serving.Service{ProjectID: "proj", Name: "svc"}); err != nil {
+				t.Fatal(err)
+			}
+			if len(reports) == 0 {
+				t.Fatal("Stop returned without a report")
+			}
+			for len(reports) > 0 {
+				if r := <-reports; r.status != serving.StatusStopped {
+					t.Fatalf("status = %q, want stopped", r.status)
+				}
+			}
+			expectNoReport(t, reports, 50*time.Millisecond)
+			if n := started(); n != stoppedAt {
+				t.Fatalf("%d started, the backend was stopped after %d", n, stoppedAt)
+			}
+		})
 	}
 }
 

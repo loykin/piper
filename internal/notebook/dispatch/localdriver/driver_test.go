@@ -24,13 +24,19 @@ type fakeRuntime struct {
 	started     []notebookdriver.StartRequest
 	startErr    error
 	validateErr error
+	prepare     func(context.Context) error // the start itself, e.g. an image pull
 	onStop      func()
 	block       chan struct{} // if set, Start waits on this before returning
 
 	recoverFn func(ctx context.Context, onRecovered func(notebookdriver.RecoveredHandle) func(string), onTerminal func(notebookdriver.RecoveredHandle, string)) error
 }
 
-func (r *fakeRuntime) Start(_ context.Context, req notebookdriver.StartRequest) (*notebookdriver.StartedHandle, error) {
+func (r *fakeRuntime) Start(ctx context.Context, req notebookdriver.StartRequest) (*notebookdriver.StartedHandle, error) {
+	if r.prepare != nil {
+		if err := r.prepare(ctx); err != nil {
+			return nil, err
+		}
+	}
 	if r.block != nil {
 		<-r.block
 	}
@@ -258,27 +264,68 @@ func TestStopReleasesPortForReuse(t *testing.T) {
 	}
 }
 
-// A container that a stop kills exits with an error code. That is no failure,
-// and it is reported before Stop returns.
-func TestStopReportsStoppedHoweverTheRuntimeExits(t *testing.T) {
-	rt := &fakeRuntime{}
-	d, reports := newTestDriver(t, rt)
-	vol := &notebook.NotebookVolume{ID: "vol-1", WorkDir: t.TempDir()}
-	if _, err := d.Start(context.Background(), testSpec("proj", "nb"), vol, ""); err != nil {
-		t.Fatal(err)
-	}
-	awaitReport(t, reports)
-	rt.onStop = func() { rt.lastRequest().OnExit(notebook.StatusFailed) }
-	if err := d.Stop(context.Background(), &notebook.NotebookServer{ProjectID: "proj", Name: "nb"}); err != nil {
-		t.Fatal(err)
-	}
-	if len(reports) == 0 {
-		t.Fatal("Stop returned without a report")
-	}
-	for len(reports) > 0 {
-		if r := <-reports; r.status != notebook.StatusStopped {
-			t.Fatalf("status = %q, want stopped", r.status)
-		}
+// The states of docs/architecture/execution-model.md, "State ownership": in
+// each of them a stop leaves nothing running and is the last thing reported,
+// as stopped even when the kill makes the workload exit with an error code.
+func TestStopEndsTheNotebookInEveryState(t *testing.T) {
+	pulling := make(chan struct{})
+	for _, tc := range []struct {
+		name    string
+		prepare func(context.Context) error
+		reach   func(*fakeRuntime, chan statusReport)
+		killed  bool
+	}{
+		{"being prepared", func(ctx context.Context) error {
+			pulling <- struct{}{}
+			<-ctx.Done()
+			return ctx.Err()
+		}, func(*fakeRuntime, chan statusReport) { <-pulling }, false},
+		{"being prepared, started all the same", func(ctx context.Context) error {
+			pulling <- struct{}{}
+			<-ctx.Done()
+			return nil
+		}, func(*fakeRuntime, chan statusReport) { <-pulling }, true},
+		{"running", nil, func(_ *fakeRuntime, reports chan statusReport) { awaitReport(t, reports) }, true},
+		{"over", nil, func(rt *fakeRuntime, reports chan statusReport) {
+			awaitReport(t, reports)
+			rt.lastRequest().OnExit(notebook.StatusFailed)
+			awaitReport(t, reports)
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rt := &fakeRuntime{prepare: tc.prepare}
+			started, stoppedAt := func() int { rt.mu.Lock(); defer rt.mu.Unlock(); return len(rt.started) }, -1
+			rt.onStop = func() {
+				stoppedAt = started()
+				if tc.killed {
+					rt.lastRequest().OnExit(notebook.StatusFailed)
+				}
+			}
+			d, reports := newTestDriver(t, rt)
+			vol := &notebook.NotebookVolume{ID: "vol-1", WorkDir: t.TempDir()}
+			if _, err := d.Start(context.Background(), testSpec("proj", "nb"), vol, ""); err != nil {
+				t.Fatal(err)
+			}
+			tc.reach(rt, reports)
+			if err := d.Stop(context.Background(), &notebook.NotebookServer{ProjectID: "proj", Name: "nb"}); err != nil {
+				t.Fatal(err)
+			}
+			if len(reports) == 0 {
+				t.Fatal("Stop returned without a report")
+			}
+			for len(reports) > 0 {
+				if r := <-reports; r.status != notebook.StatusStopped {
+					t.Fatalf("status = %q, want stopped", r.status)
+				}
+			}
+			time.Sleep(50 * time.Millisecond)
+			if len(reports) != 0 {
+				t.Fatalf("reported after its stop: %+v", <-reports)
+			}
+			if n := started(); n != stoppedAt {
+				t.Fatalf("%d started, the backend was stopped after %d", n, stoppedAt)
+			}
+		})
 	}
 }
 

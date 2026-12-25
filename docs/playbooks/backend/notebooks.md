@@ -16,7 +16,7 @@
   `notebook.StatusSink.Update` and carries a `notebook.StatusReport`. So
   `localdriver.Driver.Start` must return fast with placeholder connection
   info and report the real outcome asynchronously from a background
-  goroutine.
+  goroutine, which `Stop` interrupts and waits for.
 - The sink writes a stopped/failed report through `FinishRun` and any other
   report through `Repository.ApplyStatusReport`, which sets only the columns
   the report carries. It never reads the row and writes it back, so what

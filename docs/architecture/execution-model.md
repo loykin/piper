@@ -48,6 +48,17 @@ Which component writes which run, step and other state today is in
   or redeploy stops first and then creates. So a name has one workload or
   none, what the driver sees of it is always about the present run, and no
   driver keeps a copy of what it reported.
+- A stop ends the workload in whatever state it is, and the driver that starts
+  it is the one that knows the state. All three kinds do the same:
+
+  | The workload is | A stop, cancel or delete |
+  |---|---|
+  | being prepared (image pull, `pip install`; on k8s a pending pod) | ends the preparation and waits until it has ended; what started all the same is stopped |
+  | running | stops it, by force after the grace period |
+  | over | removes what is left |
+
+  So a start runs in the driver's own goroutine, never in the request that
+  asked for it, and nothing of a run exists once its stop has returned.
 - All run/step state is owned by the server and persisted to SQLite/Postgres
   through `internal/pipeline/run` (`Repository`, `StepRepository`, implemented in
   `internal/store/sqlite` and `internal/store/postgres`). Direct-runtime

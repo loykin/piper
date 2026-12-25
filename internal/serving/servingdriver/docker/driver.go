@@ -166,6 +166,8 @@ func (d *Driver) Deploy(ctx context.Context, req servingdriver.DeployRequest) (e
 		}
 		return "", err
 	}
+	// Past the pull a stop takes the container down instead of interrupting.
+	ctx = context.WithoutCancel(ctx)
 	// Expand $VAR / ${VAR} / $(VAR) against the container's own env, as the
 	// baremetal supervisor and the k8s driver do, so one run.command works on
 	// every runtime (PIPER_MODEL_DIR is the container mount path here).

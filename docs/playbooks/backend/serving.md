@@ -69,8 +69,11 @@
   land on, then records only the runtime fields Deploy returned
   (`Repository.SetRuntime` — endpoint, namespace, pid, never
   status); a `Driver.Deploy` error marks the row `failed`. So
-  `localdriver.Driver.Deploy` itself must return fast with `status=starting`
-  and only report `running`/`failed` asynchronously once a background health
+  `localdriver.Driver.Deploy` itself must return fast with `status=starting`:
+  it starts the runtime in its own goroutine, image pull included, and `Stop`
+  interrupts and waits for that goroutine. A start that fails is reported
+  `failed` with its reason, not returned to the deploy request. It must
+  only report `running`/`failed` asynchronously once a background health
   check (`process.WaitReady` against `spec.run.health_path`) resolves, with a
   `failDeploy`/`exitAs` override so a health-check failure reports `failed`
   (not the runtime's raw exit status) once the stopped process/container's

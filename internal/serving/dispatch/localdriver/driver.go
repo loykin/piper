@@ -53,6 +53,8 @@ type activeService struct {
 	gen             uint64 // distinguishes stale OnExit callbacks from a superseded deploy
 	exitAs          string // overrides the exit status OnExit reports (see failDeploy, Stop)
 	exitReason      string // reason reported with exitAs (see failDeploy)
+	interrupt       context.CancelFunc
+	started         chan struct{} // closed when the backend's Deploy has returned
 }
 
 // Driver implements serving.Driver directly against a local
@@ -93,15 +95,17 @@ func runtimeName(projectID, name string) string {
 	return projectID + "__" + name
 }
 
+// localEndpoint is where every backend serves a port: on this host only.
+func localEndpoint(port int) string { return fmt.Sprintf("http://127.0.0.1:%d", port) }
+
 // ValidateSpec implements serving.Driver with the backend's rules.
 func (d *Driver) ValidateSpec(spec serving.ModelService) error {
 	return d.driver.ValidateSpec(spec.Spec.Driver)
 }
 
-// Deploy reserves the service slot and starts the runtime, then launches a
-// background health check — the serving Manager's deploy is fully synchronous, so the
-// fast path here must itself return status=starting and only report
-// "running" asynchronously once the health check passes.
+// Deploy registers the service and returns it as starting. Its own goroutine
+// starts the runtime, image pull included, and reports running once the
+// health check passes, or failed.
 func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model serving.ResolvedModel, yamlStr string) (*serving.Service, error) {
 	projectID := spec.Metadata.ProjectID
 	name := spec.Metadata.Name
@@ -112,17 +116,6 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 	if rt.Port == 0 {
 		return nil, fmt.Errorf("localdriver: run.port must be set")
 	}
-
-	key := serviceKey(projectID, name)
-	d.mu.Lock()
-	if _, exists := d.services[key]; exists {
-		d.mu.Unlock()
-		return nil, fmt.Errorf("service %q is already active", name)
-	}
-	d.nextGen++
-	gen := d.nextGen
-	d.services[key] = &activeService{projectID: projectID, name: name, gen: gen}
-	d.mu.Unlock()
 
 	// The composed model planner (access.HostModels) gives docker and
 	// baremetal a host folder: under the store root for the built-in store,
@@ -156,7 +149,6 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 		var err error
 		resolvedEnv, err = d.cfg.EnvResolver(ctx, projectID, spec.Spec.Options.Env)
 		if err != nil {
-			d.removeService(key, gen)
 			return nil, fmt.Errorf("serving env resolution: %w", err)
 		}
 		for _, kv := range resolvedEnv {
@@ -165,6 +157,20 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 			}
 		}
 	}
+
+	key := serviceKey(projectID, name)
+	starting, interrupt := context.WithCancel(context.Background())
+	started := make(chan struct{})
+	d.mu.Lock()
+	if _, exists := d.services[key]; exists {
+		d.mu.Unlock()
+		interrupt()
+		return nil, fmt.Errorf("service %q is already active", name)
+	}
+	d.nextGen++
+	gen := d.nextGen
+	d.services[key] = &activeService{projectID: projectID, name: name, gen: gen, interrupt: interrupt, started: started}
+	d.mu.Unlock()
 
 	rn := runtimeName(projectID, name)
 	var buffered logsink.LogSink
@@ -177,8 +183,7 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 		sink = logsink.NewRedactingSink(tail, values)
 	}
 
-	starting, exited := context.WithCancel(context.Background())
-	endpoint, err := d.driver.Deploy(ctx, servingdriver.DeployRequest{
+	req := servingdriver.DeployRequest{
 		ProjectID:   projectID,
 		Name:        name,
 		RuntimeName: rn,
@@ -197,13 +202,8 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 				reason = exitReason(tail.lastLine())
 			}
 			d.observed(key, gen, status, reason, "")
-			exited()
+			interrupt()
 		},
-	})
-	if err != nil {
-		exited()
-		d.removeService(key, gen)
-		return nil, err
 	}
 
 	healthPath := rt.HealthPath
@@ -215,7 +215,18 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 		healthTimeout = 10 * time.Minute
 	}
 	go func() {
+		defer interrupt()
+		endpoint, err := d.driver.Deploy(starting, req)
+		close(started)
+		if err != nil {
+			slog.Error("localdriver: serving start failed", "name", name, "err", err)
+			d.observed(key, gen, serving.StatusFailed, err.Error(), "")
+			return
+		}
 		if err := iprocess.WaitReady(starting, endpoint+healthPath, healthTimeout); err != nil {
+			if starting.Err() != nil {
+				return // stopped, or it exited: reported there
+			}
 			reason := fmt.Sprintf("health check %s did not succeed within %s", healthPath, healthTimeout)
 			if last := tail.lastLine(); last != "" {
 				reason += "; last output: " + last
@@ -240,22 +251,33 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 		ProjectID: projectID,
 		Artifact:  spec.Spec.Model.Label(),
 		Status:    serving.StatusStarting,
-		Endpoint:  endpoint,
+		Endpoint:  localEndpoint(rt.Port),
 		YAML:      yamlStr,
 	}, nil
 }
 
-// Stop implements serving.Driver. It releases the active slot before
-// returning, so Manager can redeploy at once; a late OnExit of this generation
-// is not current any more and says nothing about the replacement.
+// Stop implements serving.Driver. It ends a start that is still under way
+// first, so that nothing can come up after it. It releases the active slot
+// before returning, so Manager can redeploy at once; a late OnExit of this
+// generation is not current any more and says nothing about the replacement.
 func (d *Driver) Stop(ctx context.Context, svc *serving.Service) error {
 	key := serviceKey(svc.ProjectID, svc.Name)
 	d.mu.Lock()
 	active := d.services[key]
-	if active != nil && active.exitAs == "" {
-		active.exitAs = serving.StatusStopped // however the runtime ends it
+	if active != nil {
+		if active.exitAs == "" {
+			active.exitAs = serving.StatusStopped // however the runtime ends it
+		}
+		active.interrupt()
 	}
 	d.mu.Unlock()
+	if active != nil {
+		select {
+		case <-active.started:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	if err := d.driver.Stop(ctx, runtimeName(svc.ProjectID, svc.Name)); err != nil {
 		return err
 	}
@@ -276,11 +298,13 @@ func (d *Driver) Recover(ctx context.Context) error {
 	}
 	onRecovered := func(rec servingdriver.RecoveredHandle) func(status string) {
 		key := serviceKey(rec.ProjectID, rec.Name)
-		endpoint := fmt.Sprintf("http://127.0.0.1:%d", rec.Port)
+		endpoint := localEndpoint(rec.Port)
+		started := make(chan struct{})
+		close(started)
 		d.mu.Lock()
 		d.nextGen++
 		gen := d.nextGen
-		d.services[key] = &activeService{projectID: rec.ProjectID, name: rec.Name, gen: gen}
+		d.services[key] = &activeService{projectID: rec.ProjectID, name: rec.Name, gen: gen, interrupt: func() {}, started: started}
 		d.mu.Unlock()
 		d.report(rec.ProjectID, rec.Name, serving.StatusRunning, "", endpoint)
 
@@ -300,21 +324,13 @@ func (d *Driver) Recover(ctx context.Context) error {
 	return recoverable.Recover(ctx, onRecovered, onTerminal)
 }
 
-func (d *Driver) removeService(key string, gen uint64) {
-	d.mu.Lock()
-	if svc := d.services[key]; svc != nil && svc.gen == gen {
-		delete(d.services, key)
-	}
-	d.mu.Unlock()
-}
-
 // observed reports what the runtime did with deployment gen, unless that
 // deployment is over. It holds mu, so nothing follows Stop's own report.
 func (d *Driver) observed(key string, gen uint64, status, reason, endpoint string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	svc := d.services[key]
-	if svc == nil || svc.gen != gen {
+	if svc == nil || svc.gen != gen || (svc.exitAs != "" && status == serving.StatusRunning) {
 		return
 	}
 	if status != serving.StatusRunning {
@@ -333,7 +349,7 @@ func (d *Driver) failDeploy(key string, gen uint64, reason string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	svc := d.services[key]
-	if svc == nil || svc.gen != gen {
+	if svc == nil || svc.gen != gen || svc.exitAs != "" {
 		return false
 	}
 	svc.exitAs = serving.StatusFailed

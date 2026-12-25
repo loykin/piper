@@ -110,6 +110,8 @@ func (r *Driver) Start(ctx context.Context, req notebookdriver.StartRequest) (*n
 	if err := dockerinfra.EnsureImage(ctx, r.client, options.Config.Image); err != nil {
 		return nil, err
 	}
+	// Past the pull a stop takes the container down instead of interrupting.
+	ctx = context.WithoutCancel(ctx)
 	created, err := r.client.ContainerCreate(ctx, options)
 	if err != nil {
 		return nil, fmt.Errorf("create notebook container: %w", err)

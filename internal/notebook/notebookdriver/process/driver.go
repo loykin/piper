@@ -74,7 +74,7 @@ func (r *Driver) ValidateSpec(spec notebook.Notebook) error {
 	return manifest.ValidateRuntimePlacement(spec.Spec.Driver.Placement, manifest.RuntimeBaremetal)
 }
 
-func (r *Driver) Start(_ context.Context, req notebookdriver.StartRequest) (*notebookdriver.StartedHandle, error) {
+func (r *Driver) Start(ctx context.Context, req notebookdriver.StartRequest) (*notebookdriver.StartedHandle, error) {
 	var env, gpus string
 	if req.Spec.Spec.Driver.Process != nil {
 		env = req.Spec.Spec.Driver.Process.Env
@@ -82,7 +82,7 @@ func (r *Driver) Start(_ context.Context, req notebookdriver.StartRequest) (*not
 	}
 
 	prepSteps := req.Spec.Spec.Prepare.RunSteps()
-	bin, extraArgs, envPath, err := prepareProcessEnv(env, req.WorkDir, true)
+	bin, extraArgs, envPath, err := prepareProcessEnv(ctx, env, req.WorkDir, true)
 	if err != nil {
 		return nil, err
 	}
@@ -292,7 +292,7 @@ func (r *Driver) Stop(_ context.Context, name string) error {
 //   - empty        -> auto-create venv at {workDir}/.venv, install jupyterlab/ipykernel if needed
 //   - conda:name   -> use existing conda env
 //   - /path/to/venv -> use existing venv, installing missing jupyterlab/ipykernel if needed
-func prepareProcessEnv(specEnv, workDir string, bootstrap bool) (bin string, extraArgs []string, envPath string, err error) {
+func prepareProcessEnv(ctx context.Context, specEnv, workDir string, bootstrap bool) (bin string, extraArgs []string, envPath string, err error) {
 	if strings.HasPrefix(specEnv, "conda:") {
 		condaName := strings.TrimPrefix(specEnv, "conda:")
 		if condaName == "" {
@@ -310,7 +310,7 @@ func prepareProcessEnv(specEnv, workDir string, bootstrap bool) (bin string, ext
 		venvPath = filepath.Join(workDir, ".venv")
 	}
 
-	if err := ensureVenv(venvPath, bootstrap); err != nil {
+	if err := ensureVenv(ctx, venvPath, bootstrap); err != nil {
 		return "", nil, "", err
 	}
 
@@ -330,7 +330,10 @@ func prepareProcessEnv(specEnv, workDir string, bootstrap bool) (bin string, ext
 	return "", nil, "", fmt.Errorf("jupyter not found in venv %q after setup", venvPath)
 }
 
-func ensureVenv(venvPath string, bootstrap bool) error {
+// ensureVenv creates and fills venvPath. ctx ends the installs, which can run
+// again, but not the few seconds of creating the venv: half of one would pass
+// for a whole one the next time.
+func ensureVenv(ctx context.Context, venvPath string, bootstrap bool) error {
 	python := filepath.Join(venvPath, "bin", "python")
 	if _, err := os.Stat(python); err != nil {
 		slog.Info("creating venv", "path", venvPath)
@@ -347,11 +350,11 @@ func ensureVenv(venvPath string, bootstrap bool) error {
 	}
 	slog.Info("installing notebook process dependencies", "venv", venvPath)
 	pip := filepath.Join(venvPath, "bin", "pip")
-	out, err := exec.Command(pip, "install", "--quiet", "jupyterlab", "ipykernel").CombinedOutput()
+	out, err := exec.CommandContext(ctx, pip, "install", "--quiet", "jupyterlab", "ipykernel").CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("install notebook dependencies in %q: %w: %s", venvPath, err, strings.TrimSpace(string(out)))
 	}
-	out, err = exec.Command(python, "-m", "ipykernel", "install", "--sys-prefix", "--name", "python3", "--display-name", "Python 3").CombinedOutput()
+	out, err = exec.CommandContext(ctx, python, "-m", "ipykernel", "install", "--sys-prefix", "--name", "python3", "--display-name", "Python 3").CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("install ipykernel spec in %q: %w: %s", venvPath, err, strings.TrimSpace(string(out)))
 	}

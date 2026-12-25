@@ -61,6 +61,8 @@
   detected by a long-running `Observe` goroutine (started once in `app.New`,
   independent of any connection lifecycle) that polls StatefulSet readiness
   and reports through the same `ReportStatus` callback.
+  When it is `failed` is decided as for services
+  ([serving](serving.md#drivers), `k8smanifest.PodFailureReason`).
   `Endpoint` is a plain `http://<svc>.<ns>.svc.cluster.local:8888` URL. This
   requires Piper to have cluster-internal network reachability to the target
   namespaces (e.g. deployed as a pod in the same cluster with
@@ -123,7 +125,7 @@
   `started_at`, which becomes the row's `deployed_at` column (`started_at` on
   the wire); `Repository.Delete`
   records nothing. A run has one row: when the runtime revives it on its own
-  (K8s restarting a crashed container, `failed` → `starting` → `failed`, no
+  (K8s restarting a crashed container, `failed` → `running` → `failed`, no
   `StartRun`), the next `FinishRun` updates the row with the same
   `deployed_at` to the latest end instead of inserting another.
   Serving history archives on redeploy and delete only (see

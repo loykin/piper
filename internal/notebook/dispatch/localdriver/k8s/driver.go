@@ -492,7 +492,7 @@ func (d *Driver) observeNamespace(ctx context.Context, ns string) {
 		}
 		status, reason := observedStatefulSetStatus(sts), ""
 		if status == notebook.StatusStarting {
-			if reason = d.podFailureReason(ctx, sts); reason != "" {
+			if reason = k8smanifest.PodFailureReason(ctx, d.cfg.Client, ns, sts.Spec.Selector); reason != "" {
 				status = notebook.StatusFailed
 			}
 		}
@@ -570,35 +570,6 @@ func (d *Driver) ensureNotebookLogStream(ctx context.Context, projectID, name st
 			sink.Append(runID, "runtime", logsink.StreamCombined, sc.Text(), time.Now())
 		}
 	}()
-}
-
-// podFailureReason reports why a pod backing sts is stuck restart-looping
-// (CrashLoopBackOff) or failing to pull its image (ImagePullBackOff/
-// ErrImagePull), or "" when none is — signals ReadyReplicas/Conditions never
-// surface, since ReadyReplicas simply stays below desired indefinitely in
-// both cases and observedStatefulSetStatus falls back to StatusStarting.
-func (d *Driver) podFailureReason(ctx context.Context, sts *appsv1.StatefulSet) string {
-	selector := metav1.FormatLabelSelector(sts.Spec.Selector)
-	pods, err := d.cfg.Client.CoreV1().Pods(sts.Namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
-	if err != nil {
-		return ""
-	}
-	for _, pod := range pods.Items {
-		for _, cs := range pod.Status.ContainerStatuses {
-			w := cs.State.Waiting
-			if w == nil {
-				continue
-			}
-			switch w.Reason {
-			case "CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull":
-				if w.Message == "" {
-					return w.Reason
-				}
-				return w.Reason + ": " + w.Message
-			}
-		}
-	}
-	return ""
 }
 
 func observedStatefulSetStatus(sts *appsv1.StatefulSet) string {

@@ -461,7 +461,7 @@ spec:
   model:
     from_upload: e2e-model
   run:
-    command: ["sh", "-c", "sleep 3600"]
+    command: ["nc", "-lk", "-p", "8080", "-e", "true"]
     port: 8080
   driver:
     placement:
@@ -588,7 +588,7 @@ spec:
       artifact: model
       run: %s
   run:
-    command: ["sh", "-c", "test -f %s/model.txt && sleep 3600"]
+    command: ["sh", "-c", "test -f %s/model.txt && nc -lk -p 8080 -e true"]
     port: 8080
   driver:
     placement:
@@ -1112,6 +1112,76 @@ func waitK8sE2EDeployment(t *testing.T, ns, name string, timeout time.Duration) 
 //	kind load docker-image jupyter/minimal-notebook:latest
 //
 // Set PIPER_K8S_E2E_NOTEBOOK_IMAGE to override the Jupyter image.
+// A workload that keeps crashing is failed, with why, and stays so while
+// Kubernetes restarts it: the kubelet shows such a container now as
+// terminated, now as waiting, now as running.
+func TestK8sE2E_CrashingWorkloadsStayFailed(t *testing.T) {
+	requireKubectlCluster(t)
+	piperImage := os.Getenv("PIPER_K8S_E2E_IMAGE")
+	if piperImage == "" {
+		piperImage = "piper/piper:e2e"
+	}
+	ns := fmt.Sprintf("piper-crash-e2e-%d", time.Now().UnixNano())
+	kubectl(t, "create", "namespace", ns)
+	t.Cleanup(func() {
+		_, _ = kubectlContext(context.Background(), nil, "delete", "namespace", ns, "--ignore-not-found=true", "--wait=false")
+	})
+	applyK8sE2EServerManifests(t, ns, piperImage)
+	waitK8sE2EDeployment(t, ns, "piper-server", 90*time.Second)
+	kubectl(t, "-n", ns, "rollout", "status", "deployment/seaweedfs", "--timeout=60s")
+	waitK8sE2ES3Setup(t, ns)
+
+	localPort := freeK8sE2EPort(t)
+	pf := exec.Command("kubectl", "-n", ns, "port-forward", "svc/piper-server", fmt.Sprintf("%d:8080", localPort))
+	if err := pf.Start(); err != nil {
+		t.Fatalf("start port-forward: %v", err)
+	}
+	t.Cleanup(func() { _ = pf.Process.Kill(); _ = pf.Wait() })
+	serverURL := fmt.Sprintf("http://127.0.0.1:%d", localPort)
+	waitK8sE2EHTTP(t, serverURL+"/health", 30*time.Second)
+	k8sE2ECreateProject(t, serverURL)
+	k8sE2EPostUpload(t, serverURL, "crash-model", "model.txt", "m")
+
+	const driver = "  driver:\n    placement:\n      runtime: k8s\n    k8s:\n      image: alpine:3.20\n      namespace: %s\n"
+	k8sE2EPostService(t, serverURL, fmt.Sprintf("apiVersion: piper/v1\nkind: ModelService\nmetadata:\n  name: crash\nspec:\n  model:\n    from_upload: crash-model\n  run:\n    command: [\"sh\", \"-c\", \"sleep 3; exit 3\"]\n    port: 8080\n"+driver, ns))
+	// The image has no Jupyter, so its container cannot start.
+	k8sE2EPostNotebook(t, serverURL, fmt.Sprintf("apiVersion: piper/v1\nkind: Notebook\nmetadata:\n  name: crash\nspec:\n  volume:\n    size: 1Gi\n"+driver, ns), "")
+
+	get := func(t *testing.T, path string) (status, reason string) {
+		resp, err := http.Get(serverURL + k8sE2EProjectBase() + path) //nolint:noctx
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var row struct{ Status, Reason string }
+		if err := json.NewDecoder(resp.Body).Decode(&row); err != nil {
+			t.Fatal(err)
+		}
+		return row.Status, row.Reason
+	}
+	for path, want := range map[string]string{"/services/crash": "exited with code 3", "/notebooks/crash": "StartError"} {
+		t.Run(strings.Trim(path, "/"), func(t *testing.T) {
+			t.Parallel()
+			failed := false
+			for end := time.Now().Add(75 * time.Second); time.Now().Before(end); time.Sleep(500 * time.Millisecond) {
+				status, reason := get(t, path)
+				switch {
+				case status == "failed":
+					if !strings.Contains(reason, want) {
+						t.Fatalf("reason = %q, want %q in it", reason, want)
+					}
+					failed = true
+				case failed || status == "running":
+					t.Fatalf("status = %q (failed before: %v)", status, failed)
+				}
+			}
+			if !failed {
+				t.Fatal("never failed")
+			}
+		})
+	}
+}
+
 func TestK8sE2E_NotebookLifecycle(t *testing.T) {
 	requireKubectlCluster(t)
 

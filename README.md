@@ -556,6 +556,9 @@ Piper expands `$PIPER_MODEL_DIR`, `${PIPER_MODEL_DIR}`, and
 The process itself must listen on `spec.run.port`: Piper does not pass the port,
 so give it to the command or configure it there.
 
+A service is `running` once `health_path` answers. On Kubernetes that means a
+2xx or 3xx answer; without `health_path`, or with `/`, an open port is enough.
+
 Both model sources give the serving process a folder at `$PIPER_MODEL_DIR`:
 
 - a bare-metal serving process receives the folder on the host

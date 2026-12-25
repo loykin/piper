@@ -405,10 +405,10 @@ func TestObserveRetriesMissingDBService(t *testing.T) {
 	}
 }
 
-// Adversarial QA 2026-11-18 F12: a crash-looping serving pod is reported
-// failed with the container's waiting reason and last termination message,
-// not a bare "failed".
-func TestObserveReportsCrashLoopReason(t *testing.T) {
+// Adversarial QA 2026-11-18 F12: a crashing serving pod is reported failed
+// with the container's exit and termination message, not a bare "failed".
+// Which pod states count is TestPodFailureReason's (internal/manifest/k8s).
+func TestObserveReportsWhyAServiceFailed(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	d, reports := newTestDriver(t, client, 30*time.Millisecond)
 	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc"), fetchModel("", "k"), ""); err != nil {
@@ -438,8 +438,37 @@ func TestObserveReportsCrashLoopReason(t *testing.T) {
 	t.Cleanup(func() { cancel(); <-done })
 
 	r := awaitReport(t, reports)
-	want := `container serving: CrashLoopBackOff: back-off 10s (last exit code 128, StartError): exec: "serve": executable file not found in $PATH`
+	want := `container serving exited with code 128 (StartError): exec: "serve": executable file not found in $PATH`
 	if r.status != serving.StatusFailed || r.reason != want {
 		t.Fatalf("report = %+v, want failed with %q", r, want)
+	}
+}
+
+// The health check runs once after a start, as on the other runtimes: a
+// readiness probe would take a busy server out of service.
+func TestDeployHandsTheHealthCheckToAStartupProbe(t *testing.T) {
+	for path, want := range map[string]string{"": "port", "/": "port", "/v2/ready": "/v2/ready"} {
+		client := fake.NewSimpleClientset()
+		d, _ := newTestDriver(t, client, time.Hour)
+		spec := testSpec("proj", "svc")
+		spec.Spec.Run.HealthPath = path
+		if _, err := d.Deploy(context.Background(), spec, fetchModel("", "k"), ""); err != nil {
+			t.Fatal(err)
+		}
+		dep, err := client.AppsV1().Deployments("svc-ns").Get(context.Background(), servingResourceName("proj", "svc"), metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := dep.Spec.Template.Spec.Containers[0]
+		if c.StartupProbe == nil || c.ReadinessProbe != nil || c.LivenessProbe != nil {
+			t.Fatalf("health_path %q: probes startup=%v readiness=%v liveness=%v", path, c.StartupProbe, c.ReadinessProbe, c.LivenessProbe)
+		}
+		got := "port"
+		if c.StartupProbe.HTTPGet != nil {
+			got = c.StartupProbe.HTTPGet.Path
+		}
+		if got != want {
+			t.Fatalf("health_path %q checks %q, want %q", path, got, want)
+		}
 	}
 }

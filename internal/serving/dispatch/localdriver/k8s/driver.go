@@ -209,6 +209,7 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 				{Name: "PIPER_SERVICE_NAME", Value: name},
 			},
 			Ports:        []corev1.ContainerPort{{ContainerPort: int32(rt.Port)}},
+			StartupProbe: startupProbe(rt),
 			VolumeMounts: []corev1.VolumeMount{{Name: "model", MountPath: modelDir, ReadOnly: true}},
 		}},
 		InitContainers: []corev1.Container{{
@@ -322,6 +323,21 @@ func accessSecretName(projectID, name string) string {
 	return "piper-svc-" + hex.EncodeToString(sum[:])[:16] + "-access"
 }
 
+// startupProbe is the health check the other runtimes make once after a start
+// (process.WaitReady). A probe accepts only 2xx and 3xx, so for the default
+// path, which any answer satisfies there, it asks for an open port. The limit,
+// 10 minutes, is a Deployment's own progress deadline.
+func startupProbe(rt serving.ModelServiceRun) *corev1.Probe {
+	port := intstr.FromInt32(int32(rt.Port))
+	probe := &corev1.Probe{PeriodSeconds: 2, TimeoutSeconds: 2, FailureThreshold: 300}
+	if rt.HealthPath == "" || rt.HealthPath == "/" {
+		probe.TCPSocket = &corev1.TCPSocketAction{Port: port}
+	} else {
+		probe.HTTPGet = &corev1.HTTPGetAction{Path: rt.HealthPath, Port: port}
+	}
+	return probe
+}
+
 func ptrInt32(v int32) *int32 { return &v }
 
 func (d *Driver) upsertAccessSecret(ctx context.Context, namespace, name string, labels map[string]string, a proto.Access) error {
@@ -382,8 +398,8 @@ func (d *Driver) observeOnce(ctx context.Context) {
 			status := observedDeploymentStatus(deployment)
 			reason := ""
 			if status == serving.StatusStarting {
-				if why := d.podsCrashLooping(ctx, deployment); why != "" {
-					status, reason = serving.StatusFailed, why
+				if reason = k8smanifest.PodFailureReason(ctx, d.cfg.Client, ns, deployment.Spec.Selector); reason != "" {
+					status = serving.StatusFailed
 				}
 			} else if status == serving.StatusFailed {
 				reason = replicaFailureReason(deployment)
@@ -435,49 +451,6 @@ func observedDeploymentStatus(deployment *appsv1.Deployment) string {
 		return serving.StatusRunning
 	}
 	return serving.StatusStarting
-}
-
-// podsCrashLooping reports whether any pod backing deployment is stuck
-// restart-looping (CrashLoopBackOff) or failing to pull its image
-// (ImagePullBackOff/ErrImagePull) — signals ReadyReplicas/Conditions never
-// surface, since ReadyReplicas simply stays below desired indefinitely in
-// both cases and observedDeploymentStatus falls back to StatusStarting.
-//
-// It returns the failure's explanation ("container serve: CrashLoopBackOff:
-// back-off restarting failed container…"), or "" when nothing is failing.
-func (d *Driver) podsCrashLooping(ctx context.Context, deployment *appsv1.Deployment) string {
-	selector := metav1.FormatLabelSelector(deployment.Spec.Selector)
-	pods, err := d.cfg.Client.CoreV1().Pods(deployment.Namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
-	if err != nil {
-		return ""
-	}
-	for _, pod := range pods.Items {
-		statuses := append(append([]corev1.ContainerStatus{}, pod.Status.InitContainerStatuses...), pod.Status.ContainerStatuses...)
-		for _, cs := range statuses {
-			if cs.State.Waiting == nil {
-				continue
-			}
-			switch cs.State.Waiting.Reason {
-			case "CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull":
-				reason := fmt.Sprintf("container %s: %s", cs.Name, cs.State.Waiting.Reason)
-				if cs.State.Waiting.Message != "" {
-					reason += ": " + cs.State.Waiting.Message
-				}
-				if t := cs.LastTerminationState.Terminated; t != nil {
-					reason += fmt.Sprintf(" (last exit code %d", t.ExitCode)
-					if t.Reason != "" {
-						reason += ", " + t.Reason
-					}
-					reason += ")"
-					if t.Message != "" {
-						reason += ": " + t.Message
-					}
-				}
-				return reason
-			}
-		}
-	}
-	return ""
 }
 
 func replicaFailureReason(deployment *appsv1.Deployment) string {

@@ -413,7 +413,7 @@ func TestObserveReportsFailedOnImagePullBackOff(t *testing.T) {
 
 	// Simulate the pod being stuck pulling its image — ReadyReplicas never
 	// moves, so observedStatefulSetStatus alone would report "starting"
-	// forever; podFailureReason must catch this and report "failed" with
+	// forever; PodFailureReason must catch this and report "failed" with
 	// kubelet's message as the reason.
 	name := notebookWorkloadName("proj", "nb")
 	sts, err := client.AppsV1().StatefulSets("nb-ns").Get(context.Background(), name, metav1.GetOptions{})
@@ -439,7 +439,7 @@ func TestObserveReportsFailedOnImagePullBackOff(t *testing.T) {
 	if r.status != notebook.StatusFailed {
 		t.Fatalf("status = %q, want failed", r.status)
 	}
-	if want := `ImagePullBackOff: Back-off pulling image "jupyter/missing:latest"`; r.reason != want {
+	if want := `container notebook: ImagePullBackOff: Back-off pulling image "jupyter/missing:latest"`; r.reason != want {
 		t.Fatalf("reason = %q, want %q", r.reason, want)
 	}
 }

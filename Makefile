@@ -1,4 +1,4 @@
-.PHONY: lint test-golden-e2e build ui docker build-linux build-linux-arm64 build-linux-native test test-ui test-notebook-conformance test-e2e test-frontend-e2e test-process-notebook-e2e test-docker-pipeline-e2e test-docker-notebook-e2e test-docker-serving-e2e test-k8s-e2e test-integration demo clean proto check-deps
+.PHONY: lint test-golden-e2e build ui docker build-linux build-linux-arm64 build-linux-native test test-ui test-notebook-conformance test-e2e test-frontend-e2e test-process-notebook-e2e test-docker-pipeline-e2e test-docker-notebook-e2e test-docker-serving-e2e test-k8s-e2e demo clean proto check-deps
 
 ARCH ?= $(shell uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
 IMAGE ?= piper/piper:latest
@@ -125,10 +125,6 @@ test-k8s-e2e:
 	PIPER_K8S_E2E_IMAGE=$(IMAGE) \
 	PIPER_K8S_E2E_NOTEBOOK_IMAGE=$(NOTEBOOK_IMAGE) \
 	go test -tags=k8s_e2e -v -timeout=60m ./test/e2e
-
-# Integration tests (requires a K8s cluster)
-test-integration:
-	go test ./internal/pipeline/pipelinedriver/k8slauncher/... -tags=integration -v
 
 # Full MLOps demo: SeaweedFS (S3) + piper server + worker + schedule + auto-deploy
 # Prerequisites: Docker, Python 3.9+, pip install scikit-learn

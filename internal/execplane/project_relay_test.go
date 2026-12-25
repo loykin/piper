@@ -598,6 +598,7 @@ func TestReclaimedRunSubmitStartsOneRun(t *testing.T) {
 	if ids := projectRunIDs(t, member); len(ids) != 1 || !ids[first] {
 		t.Fatalf("runs = %v, want only %s", ids, first)
 	}
+	waitRunTerminal(t, member, "project-1", first, 10*time.Second)
 }
 
 // TestReclaimedStartsEveryRunOnce: every route that starts runs hands the
@@ -666,6 +667,9 @@ func TestReclaimedStartsEveryRunOnce(t *testing.T) {
 		if started := len(projectRunIDs(t, member)) - before; started != tc.runs {
 			t.Errorf("POST %s run again left %d runs, want %d", tc.path, started, tc.runs)
 		}
+	}
+	for id := range projectRunIDs(t, member) {
+		waitRunTerminal(t, member, "project-1", id, 10*time.Second)
 	}
 }
 

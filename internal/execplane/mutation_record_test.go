@@ -118,17 +118,17 @@ func TestRoleChangeAppliesToARetry(t *testing.T) {
 }
 
 // heldMutations stops each claimed mutation right after its claim until
-// release is closed.
+// release is closed. claimed hands out the context the mutation runs under.
 type heldMutations struct {
 	projectclient.MutationRepository
-	claimed chan struct{}
+	claimed chan context.Context
 	release chan struct{}
 }
 
 func (h *heldMutations) Claim(ctx context.Context, m *projectclient.Mutation) (*projectclient.Mutation, bool, error) {
 	stored, claimed, err := h.MutationRepository.Claim(ctx, m)
 	if claimed {
-		h.claimed <- struct{}{}
+		h.claimed <- ctx
 		<-h.release
 	}
 	return stored, claimed, err
@@ -141,7 +141,7 @@ func TestMutationOutlivesItsCaller(t *testing.T) {
 	const projectID = "project-1"
 	held := map[*App]*heldMutations{}
 	hold := func(member *App) {
-		h := &heldMutations{MutationRepository: member.repos.ProjectMutation, claimed: make(chan struct{}, 1), release: make(chan struct{})}
+		h := &heldMutations{MutationRepository: member.repos.ProjectMutation, claimed: make(chan context.Context, 1), release: make(chan struct{})}
 		member.repos.ProjectMutation = h
 		held[member] = h
 	}
@@ -202,6 +202,7 @@ func TestMutationOutlivesItsCaller(t *testing.T) {
 			if ids := projectRunIDs(t, owner.member); len(ids) != 1 || !ids[created.RunID] {
 				t.Fatalf("runs = %v, want only %s", ids, created.RunID)
 			}
+			waitRunTerminal(t, owner.member, projectID, created.RunID, 10*time.Second)
 		})
 	}
 }
@@ -233,7 +234,7 @@ func TestShutdownLeavesAMutationUnrecorded(t *testing.T) {
 	if err := member.CreateProject(context.Background(), "project-1"); err != nil {
 		t.Fatal(err)
 	}
-	held := &heldMutations{MutationRepository: member.repos.ProjectMutation, claimed: make(chan struct{}, 1), release: make(chan struct{})}
+	held := &heldMutations{MutationRepository: member.repos.ProjectMutation, claimed: make(chan context.Context, 1), release: make(chan struct{})}
 	member.repos.ProjectMutation = held
 	answered := make(chan int, 1)
 	go func() {
@@ -242,8 +243,9 @@ func TestShutdownLeavesAMutationUnrecorded(t *testing.T) {
 		req.Header.Set(projectclient.IdempotencyKeyHeader, "run-key")
 		answered <- memberRequest(t, member, security.ProjectRoleMember, req).Code
 	}()
-	<-held.claimed
+	mutation := <-held.claimed
 	member.stopCtx() // as Close does before it closes the store
+	<-mutation.Done()
 	close(held.release)
 	if status := <-answered; status != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want the cancelled operation's 500", status)

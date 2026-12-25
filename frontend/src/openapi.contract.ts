@@ -35,7 +35,9 @@ import type { FederationMember, MemberConnection } from '@/features/federation/t
 import type {
   MLflowIntegration, MLflowIntegrationDetail, MLflowIntegrationRequest, MLflowRunLink, MLflowTestResult,
 } from '@/features/mlflow/types'
-import type { ExecutionPolicySetting, NotebookExecution, NotebookExecutionCode } from '@/features/notebook-executions/types'
+import type {
+  ExecutionPolicySetting, NotebookExecution, NotebookExecutionCell, NotebookExecutionCells, NotebookOutput,
+} from '@/features/notebook-executions/types'
 import type { CreateNotebookRequest, NotebookHistory, NotebookServer, NotebookVolume } from '@/features/notebooks/types'
 import type {
   CreatePipelineRequest, PipelineTemplate, TriggerRunRequest,
@@ -133,7 +135,9 @@ export type OpenAPIContract = [
   Check<Mirrors<NotebookHistory, 'NotebookHistory'>>,
   Check<Mirrors<NotebookVolume, 'NotebookVolume'>>,
   Check<Mirrors<NotebookExecution, 'NotebookExecution'>>,
-  Check<Mirrors<NotebookExecutionCode, 'NotebookExecutionCode'>>,
+  Check<Mirrors<NotebookExecutionCells, 'NotebookExecutionCells'>>,
+  Check<Mirrors<NotebookExecutionCell, 'NotebookExecutionCell'>>,
+  Check<Mirrors<NotebookOutput, 'NotebookOutput'>>,
   Check<Mirrors<ExecutionPolicySetting, 'NotebookExecutionPolicy'>>,
   // pipelines, projects
   Check<Mirrors<PipelineTemplate, 'PipelineTemplate'>>,

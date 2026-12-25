@@ -62,6 +62,13 @@ func (s *Service) runExecution(ctx context.Context, exec *NotebookExecution) {
 		return
 	}
 
+	// The result holds only what this execution produces: a cell it does not
+	// reach must not keep an earlier run's output.
+	for _, idx := range cellIndexes {
+		doc.Cells[idx].Outputs = nil
+		doc.Cells[idx].ExecutionCount = nil
+	}
+
 	kernelID, err := s.deps.Gateway.OpenKernel(runCtx, server, exec.NotebookPath)
 	if err != nil {
 		s.finishExecution(exec, StatusFailed, ErrCodeKernelUnavailable, "could not start a kernel: "+err.Error())
@@ -239,7 +246,8 @@ func (s *Service) finishExecution(exec *NotebookExecution, status, code, message
 // collectingSink implements jupyter.OutputSink, buffering outputs for one
 // cell up to limit bytes (notebook_execution.inline_output_bytes, design
 // doc §5.3/§11.1) before appending a truncation marker and dropping the
-// rest.
+// rest. The kernel sends one stream in many messages; they are one output of
+// the document, as when JupyterLab saves it.
 type collectingSink struct {
 	outputs   []jupyter.Output
 	bytes     int
@@ -262,6 +270,10 @@ func (c *collectingSink) OnOutput(o jupyter.Output) {
 		return
 	}
 	c.bytes += len(raw)
+	if n := len(c.outputs); n > 0 && o.OutputType == "stream" && c.outputs[n-1].OutputType == "stream" && c.outputs[n-1].Name == o.Name {
+		c.outputs[n-1].Text = append(c.outputs[n-1].Text, o.Text...)
+		return
+	}
 	c.outputs = append(c.outputs, o)
 }
 

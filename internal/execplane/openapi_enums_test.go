@@ -82,9 +82,9 @@ var openAPIEnumValues = map[string][]string{
 	"GET /api/projects/{project_id}/notebook-volumes/{id}/files header X-Piper-Files-Truncated": strs(
 		strconv.FormatBool(true), strconv.FormatBool(false)),
 	// notebook contents, executions (internal/notebook/execution)
-	"NotebookContentEntry.type":       strs(jupyter.ContentDirectory, jupyter.ContentNotebook, jupyter.ContentFile),
-	"NotebookExecutionCode.edit_mode": strs(execution.CellEditAppend, execution.CellEditReplace),
-	"NotebookExecution.kind":          strs(execution.KindNotebook, execution.KindCell),
+	"NotebookContentEntry.type":        strs(jupyter.ContentDirectory, jupyter.ContentNotebook, jupyter.ContentFile),
+	"NotebookExecutionCells.edit_mode": strs(execution.CellEditAppend, execution.CellEditReplace),
+	"NotebookExecution.kind":           strs(execution.KindNotebook, execution.KindCell),
 	"NotebookExecution.status": strs(execution.StatusAwaitingApproval, execution.StatusQueued, execution.StatusRunning,
 		execution.StatusSucceeded, execution.StatusConflicted, execution.StatusFailed, execution.StatusTimedOut,
 		execution.StatusCancelling, execution.StatusCancelled),

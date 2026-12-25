@@ -2307,7 +2307,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/projects/{project_id}/notebook-executions/{id}/code": {
+    "/api/projects/{project_id}/notebook-executions/{id}/cells": {
         parameters: {
             query?: never;
             header?: never;
@@ -2317,7 +2317,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description The code an execution awaiting approval would run, read from the notebook server and checked against source_sha256. The run makes the same check before its first cell, so an approval runs exactly the code returned here or nothing. */
+        /** @description The code an execution runs and, once it ended, what that produced, read from the notebook server and checked against source_sha256. A run makes the same check before its first cell, so an approval runs exactly the code returned here or nothing. */
         get: {
             parameters: {
                 query?: never;
@@ -2336,10 +2336,10 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["NotebookExecutionCode"];
+                        "application/json": components["schemas"]["NotebookExecutionCells"];
                     };
                 };
-                /** @description The notebook was deleted or moved since, or the path is no longer a notebook (path_invalid). */
+                /** @description The notebook to run was deleted or moved since, or the path is no longer a notebook (path_invalid). */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -2348,7 +2348,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description No such execution. */
+                /** @description No such execution, or it ended without a result (denied, cancelled or failed before a cell ran). */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -2357,7 +2357,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description The execution is not awaiting approval (status_conflict), or the document no longer has the requested code (content_conflict) and approving would run nothing. */
+                /** @description The document no longer has the requested code (content_conflict); approving would run nothing. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -5607,20 +5607,43 @@ export interface components {
             /** @description sha256 hex digest of the document's canonical encoding. */
             content_hash?: string;
         };
-        NotebookExecutionCode: {
+        NotebookExecutionCells: {
             /**
              * @description How a cell execution changes the notebook; absent when the whole notebook runs.
              * @enum {string}
              */
             edit_mode?: "append" | "replace";
-            cells: components["schemas"]["NotebookExecutionCodeCell"][];
+            cells: components["schemas"]["NotebookExecutionCell"][];
         };
-        NotebookExecutionCodeCell: {
+        NotebookExecutionCell: {
             /** @description Position in the notebook, counting every cell from 0. */
             index: number;
             /** @description The notebook's cell id. */
             id: string;
             source: string;
+            /** @description What the cell produced, only once the execution ended; capped per cell by notebook_execution.inline_output_bytes. */
+            outputs?: components["schemas"]["NotebookOutput"][];
+        };
+        /** @description A cell output of the notebook format (nbformat v4); output_type says which fields it has. */
+        NotebookOutput: {
+            /** @description stream, display_data, execute_result or error */
+            output_type: string;
+            /** @description stream: stdout or stderr */
+            name?: string;
+            /** @description stream: the text, in pieces to be joined */
+            text?: string[];
+            /** @description display_data, execute_result: content by MIME type; text is a string or an array of strings, an image is base64 */
+            data?: {
+                [key: string]: unknown;
+            };
+            metadata?: {
+                [key: string]: unknown;
+            };
+            execution_count?: number;
+            ename?: string;
+            evalue?: string;
+            /** @description error: the lines, with terminal color codes */
+            traceback?: string[];
         };
         /** @description See docs/design/jupyter-mcp-execution.md §5.2 for the full status state machine and §11.3 for the stable error_code values. */
         NotebookExecution: {
@@ -5637,7 +5660,7 @@ export interface components {
             /** @description User id. The UI resolves display names from the project's members. */
             requested_by?: string;
             client_id?: string;
-            /** @description Identifies the requested code (GET …/code); a run whose code no longer matches ends conflicted without running. The code itself is not stored in the database. */
+            /** @description Identifies the requested code (GET …/cells); a run whose code no longer matches ends conflicted without running. The code itself is not stored in the database. */
             source_sha256?: string;
             base_content_hash?: string;
             current_cell?: number;

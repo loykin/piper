@@ -46,31 +46,36 @@ func TestExecutionRoutesAreAddressedByID(t *testing.T) {
 	if code := do(http.MethodGet, "/notebook-executions/missing"); code != http.StatusNotFound {
 		t.Fatalf("GET unknown id = %d, want 404", code)
 	}
-	if code := do(http.MethodGet, "/notebook-executions/"+exec.ID+"/code"); code != http.StatusOK {
-		t.Fatalf("GET code = %d, want 200", code)
+	if code := do(http.MethodGet, "/notebook-executions/"+exec.ID+"/cells"); code != http.StatusOK {
+		t.Fatalf("GET cells = %d, want 200", code)
 	}
-	if code := do(http.MethodGet, "/notebook-executions/missing/code"); code != http.StatusNotFound {
-		t.Fatalf("GET code of unknown id = %d, want 404", code)
+	if code := do(http.MethodGet, "/notebook-executions/missing/cells"); code != http.StatusNotFound {
+		t.Fatalf("GET cells of unknown id = %d, want 404", code)
 	}
 	h.seedNotebook("nb.ipynb", 2)
-	if code := do(http.MethodGet, "/notebook-executions/"+exec.ID+"/code"); code != http.StatusConflict {
-		t.Fatalf("GET code that changed = %d, want 409", code)
+	if code := do(http.MethodGet, "/notebook-executions/"+exec.ID+"/cells"); code != http.StatusConflict {
+		t.Fatalf("GET cells that changed = %d, want 409", code)
 	}
 	if err := h.notebooks.SetStatus(context.Background(), testProject, testNotebook, notebook.StatusStopped, ""); err != nil {
 		t.Fatal(err)
 	}
-	if code := do(http.MethodGet, "/notebook-executions/"+exec.ID+"/code"); code != http.StatusServiceUnavailable {
-		t.Fatalf("GET code of a stopped notebook = %d, want 503", code)
+	if code := do(http.MethodGet, "/notebook-executions/"+exec.ID+"/cells"); code != http.StatusServiceUnavailable {
+		t.Fatalf("GET cells of a stopped notebook = %d, want 503", code)
 	}
 	if code := do(http.MethodPost, "/notebook-executions/"+exec.ID+"/deny"); code != http.StatusNoContent {
 		t.Fatalf("POST deny = %d, want 204", code)
 	}
 	got, err := h.svc.GetExecution(context.Background(), testProject, exec.ID)
-	if err != nil || got.Status == StatusAwaitingApproval || len(executionTransitions[got.Status]) != 0 {
+	if err != nil || !executionEnded(got.Status) {
 		t.Fatalf("status after deny = %v (err %v), want a terminal status", got, err)
 	}
-	if code := do(http.MethodGet, "/notebook-executions/"+exec.ID+"/code"); code != http.StatusConflict {
-		t.Fatalf("GET code after the decision = %d, want 409", code)
+	// Ended without running: there is no result to show.
+	if err := h.notebooks.SetStatus(context.Background(), testProject, testNotebook, notebook.StatusRunning, ""); err != nil {
+		t.Fatal(err)
+	}
+	rec := send(http.MethodGet, "/notebook-executions/"+exec.ID+"/cells")
+	if want := `{"error":"this execution ended without a result"}`; rec.Code != http.StatusNotFound || rec.Body.String() != want {
+		t.Fatalf("GET cells of a denied execution = %d %s, want 404 %s", rec.Code, rec.Body, want)
 	}
 	// Too late: the answer says so.
 	for action, want := range map[string]string{

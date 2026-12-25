@@ -373,7 +373,7 @@ func (s *Service) CreateExecution(ctx context.Context, actor Actor, projectID, n
 // is created, before either approval or scheduling. The DB only ever
 // stores its SHA-256 (SourceSHA256) and which cell it is (CellIndex: a cell
 // id read from a pre-4.5 notebook is new on every read). loadCode
-// (service_code.go) then reads ResultPath, not NotebookPath, for a "cell"
+// (service_cells.go) then reads ResultPath, not NotebookPath, for a "cell"
 // kind execution.
 func (s *Service) stageCellExecution(ctx context.Context, server *notebook.NotebookServer, exec *NotebookExecution, req CreateExecutionRequest) error {
 	doc, origHash, err := s.deps.Gateway.ReadNotebook(ctx, server, exec.NotebookPath)

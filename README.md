@@ -656,8 +656,9 @@ server. Each run follows the project's execution policy: `disabled`,
 `approval_required` (the default, from `notebook_execution.mcp_policy`) or
 `allowed`. Under `approval_required` a project admin approves or denies each
 run on the project's **AI Agents** page, which shows the code the run would
-execute and also lists everything agents ran. The notebook server must be
-running for the code to be shown. If the code changes between the request and
+execute, lists everything agents ran, and shows the output of each ended run
+(text and images; HTML only in JupyterLab). The notebook server must be
+running for code and output to be shown. If the code changes between the request and
 the run, nothing runs.
 
 To connect an agent, open **AI Agents → Access → New Token** in the project,

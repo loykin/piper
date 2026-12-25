@@ -3,7 +3,7 @@ import { backgroundPollingNotifications } from '@/lib/query'
 import { useProjectId } from '@/features/projects/context'
 import {
   approveNotebookExecution, cancelNotebookExecution, denyNotebookExecution,
-  getExecutionPolicy, getNotebookExecution, getNotebookExecutionCode, listNotebookExecutions, updateExecutionPolicy,
+  getExecutionPolicy, getNotebookExecution, getNotebookExecutionCells, listNotebookExecutions, updateExecutionPolicy,
 } from './api'
 import type { ExecutionPolicy, NotebookExecution, NotebookExecutionStatus } from './types'
 
@@ -11,7 +11,7 @@ export const notebookExecutionKeys = {
   all: (projectId: string) => ['notebook-executions', projectId] as const,
   list: (projectId: string, limit: number, offset: number, notebook?: string) => ['notebook-executions', projectId, limit, offset, notebook ?? 'all'] as const,
   one: (projectId: string, id: string) => ['notebook-executions', projectId, 'one', id] as const,
-  code: (projectId: string, id: string) => ['notebook-executions', projectId, 'code', id] as const,
+  cells: (projectId: string, id: string, ended: boolean) => ['notebook-executions', projectId, 'cells', id, ended] as const,
   policy: (projectId: string) => ['notebook-executions', projectId, 'policy'] as const,
 }
 
@@ -36,15 +36,17 @@ export function useExecution(id: string) {
 }
 
 /**
- * The code an execution awaiting approval would run. The server returns only
- * code that is still the requested one, so an answer never goes out of date.
+ * The cells of an execution. The server returns only code that is still the
+ * requested one, so an answer goes out of date once: when the execution ends
+ * and its outputs are there.
  */
-export function useExecutionCode(id: string, awaiting: boolean) {
+export function useExecutionCells(id: string, status: NotebookExecutionStatus | undefined) {
   const projectId = useProjectId()
+  const ended = status !== undefined && TERMINAL_STATUSES.includes(status)
   return useQuery({
-    queryKey: notebookExecutionKeys.code(projectId, id),
-    queryFn: () => getNotebookExecutionCode(projectId, id),
-    enabled: !!projectId && awaiting,
+    queryKey: notebookExecutionKeys.cells(projectId, id, ended),
+    queryFn: () => getNotebookExecutionCells(projectId, id),
+    enabled: !!projectId && status !== undefined,
     staleTime: Infinity,
   })
 }

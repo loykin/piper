@@ -51,7 +51,7 @@ func TestActiveExecutionStatusesMatchesTerminalComplement(t *testing.T) {
 	}
 	all := []string{StatusAwaitingApproval, StatusQueued, StatusRunning, StatusCancelling, StatusSucceeded, StatusConflicted, StatusFailed, StatusTimedOut, StatusCancelled}
 	for _, s := range all {
-		terminal := len(executionTransitions[s]) == 0
+		terminal := executionEnded(s)
 		isActive := active[s]
 		if terminal && isActive {
 			t.Errorf("%q is both terminal and in ActiveExecutionStatuses", s)

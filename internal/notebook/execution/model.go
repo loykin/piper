@@ -14,6 +14,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"time"
+
+	"github.com/loykin/piper/internal/notebook/execution/jupyter"
 )
 
 // Execution kinds (design doc §6).
@@ -74,6 +76,9 @@ func CanTransitionExecution(from, to string) bool {
 	}
 	return next[to]
 }
+
+// executionEnded reports whether status is terminal.
+func executionEnded(status string) bool { return len(executionTransitions[status]) == 0 }
 
 // ActiveExecutionStatuses are the non-terminal statuses recovery scans at
 // startup (design doc §11.2).
@@ -217,25 +222,27 @@ func NewNotebookExecutionResponse(e *NotebookExecution) *NotebookExecutionRespon
 	}
 }
 
-// CodeCellResponse is one code cell an execution runs.
-type CodeCellResponse struct {
-	Index  int    `json:"index"`
-	ID     string `json:"id"`
-	Source string `json:"source"`
+// ExecutionCellResponse is one code cell an execution runs or ran. Outputs are
+// the notebook format's own output objects, only once the execution ended.
+type ExecutionCellResponse struct {
+	Index   int              `json:"index"`
+	ID      string           `json:"id"`
+	Source  string           `json:"source"`
+	Outputs []jupyter.Output `json:"outputs,omitempty"`
 }
 
-// ExecutionCodeResponse is the code an approval would run, as written: no
+// ExecutionCellsResponse is what an execution runs or ran, as written: no
 // redaction (docs/decisions/0012), a reviewer must see what runs.
-type ExecutionCodeResponse struct {
-	EditMode string             `json:"edit_mode,omitempty"`
-	Cells    []CodeCellResponse `json:"cells"`
+type ExecutionCellsResponse struct {
+	EditMode string                  `json:"edit_mode,omitempty"`
+	Cells    []ExecutionCellResponse `json:"cells"`
 }
 
-// NewExecutionCodeResponse maps a Code to its wire representation.
-func NewExecutionCodeResponse(code *Code) *ExecutionCodeResponse {
-	out := &ExecutionCodeResponse{EditMode: code.EditMode, Cells: make([]CodeCellResponse, 0, len(code.Cells))}
-	for _, cell := range code.Cells {
-		out.Cells = append(out.Cells, CodeCellResponse(cell))
+// NewExecutionCellsResponse maps ExecutionCells to its wire representation.
+func NewExecutionCellsResponse(cells *ExecutionCells) *ExecutionCellsResponse {
+	out := &ExecutionCellsResponse{EditMode: cells.EditMode, Cells: make([]ExecutionCellResponse, 0, len(cells.Cells))}
+	for _, cell := range cells.Cells {
+		out.Cells = append(out.Cells, ExecutionCellResponse(cell))
 	}
 	return out
 }

@@ -2,10 +2,10 @@ import { Button } from '@/components/ui/button'
 import { PanelTemplate } from '@loykin/designkit'
 import { Check, Square, X } from 'lucide-react'
 import StatusBadge from '@/shared/components/StatusBadge'
-import { useApproveExecution, useCancelExecution, useDenyExecution, useExecution, useExecutionCode } from '../hooks'
+import { useApproveExecution, useCancelExecution, useDenyExecution, useExecution, useExecutionCells } from '../hooks'
 import { fmtDate } from '@/lib/format'
 import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPlaceholder'
-import { ExecutionCode } from './ExecutionCode'
+import { ExecutionCells } from './ExecutionCells'
 import { CopyableId } from '@/shared/components/CopyableId'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { MutationErrors } from '@/shared/components/MutationErrors'
@@ -34,7 +34,7 @@ export function ExecutionDetailPanel({ id, actorNames }: {
   const query = useExecution(id)
   const execution = query.data
   const awaiting = execution?.status === 'awaiting_approval'
-  const code = useExecutionCode(id, awaiting)
+  const cells = useExecutionCells(id, execution?.status)
   if (!execution) return <PanelPlaceholder query={query} noun="execution" />
   const requestedBy = actorDisplayName(actorNames, execution.requested_by)
   const approvedBy = actorDisplayName(actorNames, execution.approved_by)
@@ -55,13 +55,13 @@ export function ExecutionDetailPanel({ id, actorNames }: {
         <PanelCloseButton />
       </div>}
     >
-      {awaiting && <PanelTemplate.Section title="Code">
-        <ExecutionCode query={code} />
-        {(can('POST /notebook-executions/{id}/approve') || can('POST /notebook-executions/{id}/deny')) && (
+      <PanelTemplate.Section title="Cells">
+        <ExecutionCells query={cells} />
+        {awaiting && (can('POST /notebook-executions/{id}/approve') || can('POST /notebook-executions/{id}/deny')) && (
           <div className="mt-3 space-y-2">
             <div className="flex items-center gap-2">
               {can('POST /notebook-executions/{id}/approve') && (
-                <Button size="sm" onClick={() => approve.mutate(execution)} disabled={!code.data || approve.isPending}><Check />Approve</Button>
+                <Button size="sm" onClick={() => approve.mutate(execution)} disabled={!cells.data || approve.isPending}><Check />Approve</Button>
               )}
               {can('POST /notebook-executions/{id}/deny') && (
                 <Button size="sm" variant="destructive" onClick={() => deny.mutate(execution)} disabled={deny.isPending}><X />Deny</Button>
@@ -73,7 +73,7 @@ export function ExecutionDetailPanel({ id, actorNames }: {
             {hasMutationError([approve, deny]) && <MutationErrors of={[approve, deny]} />}
           </div>
         )}
-      </PanelTemplate.Section>}
+      </PanelTemplate.Section>
       <PanelTemplate.Section title="Target">
         <dl className="space-y-2">
           <PanelTemplate.Row label="ID"><CopyableId id={execution.id} /></PanelTemplate.Row>

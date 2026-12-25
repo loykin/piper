@@ -324,9 +324,10 @@ that case `ResultPath` must hold a recoverable result Notebook.
   as a new cell, or replaces the given `cell_id`, before running. The DB audit
   record stores its SHA-256 instead of the source. `source_sha256` covers the
   code of either kind, as a hash of the ordered code-cell sources.
-- The code is not in the DB. While an execution awaits approval,
-  `GET /notebook-executions/{id}/code` reads it from the document that would
-  run, on the notebook server.
+- The code and outputs are not in the DB. `GET /notebook-executions/{id}/cells`
+  reads them on the notebook server: from the document that will run, and once
+  the execution ended from its result Notebook
+  ([review-agent-executions](review-agent-executions.md)).
 - There is no per-cell output summary in the DB. An earlier draft had an
   `OutputSummary` field (a capped per-cell status JSON). Nothing ever wrote it,
   and the executed result Notebook at `ResultPath` already carries every
@@ -349,11 +350,14 @@ repository conformance suite covers both backends.
 5. The scheduler acquires a Notebook run slot.
 6. Read the code to run and compare it with `source_sha256`. If it differs
    from what was requested (and shown for approval), nothing runs and the
-   execution ends as `conflicted` / `content_conflict`.
+   execution ends as `conflicted` / `content_conflict`. Otherwise the old
+   outputs of the cells to run are cleared, so a cell this
+   execution does not reach carries no earlier run's.
 7. Get the notebook's Kernel from Jupyter (§5.1) and run code cells in document
    order; a cell execution runs the one cell it staged.
 8. Convert each cell's `stream`, `display_data`, `execute_result` and `error`
-   messages into ipynb outputs and update progress.
+   messages into ipynb outputs (consecutive messages of one stream are one
+   output) and update progress.
 9. Apply both the per-cell timeout and the overall execution timeout.
 10. Save the result recovery copy to a unique `ResultPath` first.
 11. Write the result back to the target Notebook only if the original content
@@ -412,7 +416,7 @@ size limit.
 |---|---|---:|---|
 | `GET` | `/notebook-executions?notebook={name}&limit=&offset=` | viewer | Execution history + `X-Total-Count` |
 | `GET` | `/notebook-executions/{id}` | viewer | Status/progress/summary |
-| `GET` | `/notebook-executions/{id}/code` | viewer | The code an approval would run: the cell and its `edit_mode`, or the notebook's code cells; `409` when the execution is not awaiting approval or the document no longer has the requested code, `503` when the notebook server is not running |
+| `GET` | `/notebook-executions/{id}/cells` | viewer | The cell and its `edit_mode`, or the notebook's code cells, with `outputs` once the execution ended; `404` when it ended without a result, `409` when the document no longer has the requested code, `503` when the notebook server is not running |
 | `POST` | `/notebook-executions/{id}/cancel` | owner/admin | `204` |
 | `POST` | `/notebook-executions/{id}/approve` | admin | `204` |
 | `POST` | `/notebook-executions/{id}/deny` | admin | `204` |
@@ -607,8 +611,9 @@ notebook_execution:
   and enters the queue only after an admin approves it in the UI/API
 - `allowed`: members can execute immediately; suited to isolated automation projects
 
-An approver sees the code: while the execution awaits approval, its detail
-shows the code above Approve/Deny, complete and unredacted ([ADR 0012](../decisions/0012-definitions-are-returned-as-stored.md)), and Approve
+An approver sees the code: the execution's detail shows it above Approve/Deny,
+complete and unredacted
+([ADR 0012](../decisions/0012-definitions-are-returned-as-stored.md)), and Approve
 stays disabled while it cannot be read. What was shown is what runs, because
 the run checks the hash (§6.1 step 7).
 
@@ -810,8 +815,9 @@ Add Notebook execution history to the project routes.
 - Search follows the existing pattern of targeting notebook/path/id on the current page
 - Row click opens the detail panel through `SidePanelProvider`.
 - Detail shows cell progress, requester, source, result path, error code and approval info.
-- `awaiting_approval` shows the code, or why it cannot be read (notebook server
-  stopped), and offers approve/deny actions to admins below it.
+- Every status shows the cells: the code, and once the execution ended its
+  outputs, or why they cannot be read (notebook server stopped).
+  `awaiting_approval` offers approve/deny actions to admins below them.
 - Notebook content editing and code writing happen in JupyterLab; Piper does
   not build a separate code editor.
 

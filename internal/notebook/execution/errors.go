@@ -7,9 +7,11 @@ import (
 
 // ErrNotFound follows the sentinel-error convention internal/notebook uses
 // (internal/notebook/errors.go). ErrConflict is an idempotency key reused for
-// another request.
+// another request. ErrNoResult: the execution ended before it saved a
+// result notebook, or that notebook is gone.
 var (
 	ErrNotFound = errors.New("execution resource not found")
+	ErrNoResult = errors.New("this execution ended without a result")
 	ErrConflict = errors.New("idempotency key reused with a different request payload")
 )
 

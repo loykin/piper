@@ -29,6 +29,7 @@ import (
 	"github.com/loykin/piper/internal/membertunnel"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/execution"
+	"github.com/loykin/piper/internal/notebook/execution/jupyter"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/schedule"
@@ -164,8 +165,9 @@ var openAPISchemaTypes = []schemaBinding{
 	{"NotebookDocument", goTypeOf[execution.DocumentResponse](), responseSchema},
 	{"PutNotebookDocumentRequest", goTypeOf[execution.PutDocumentRequest](), requestSchema},
 	{"NotebookExecution", goTypeOf[execution.NotebookExecutionResponse](), responseSchema},
-	{"NotebookExecutionCode", goTypeOf[execution.ExecutionCodeResponse](), responseSchema},
-	{"NotebookExecutionCodeCell", goTypeOf[execution.CodeCellResponse](), responseSchema},
+	{"NotebookExecutionCells", goTypeOf[execution.ExecutionCellsResponse](), responseSchema},
+	{"NotebookExecutionCell", goTypeOf[execution.ExecutionCellResponse](), responseSchema},
+	{"NotebookOutput", goTypeOf[jupyter.Output](), responseSchema},
 	// The policy is read and written whole: one type is both bodies, checked
 	// as a response.
 	{"NotebookExecutionPolicy", goTypeOf[execution.ExecutionPolicy](), responseSchema},

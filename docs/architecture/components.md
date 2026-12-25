@@ -262,6 +262,8 @@ Notebook servers, volumes, history, proxy and agent (MCP) executions.
   project router with no switch to turn them off; who may run code is the
   project's execution policy (`notebook_execution_policy`, shown with the
   executions on the UI's AI Agents page);
+  `GET /notebook-executions/{id}/cells`, the code of an execution in every
+  status and its outputs once it ended;
   volume workspace reads used by [templates](#pipelines-templates).
 - **Code**: `internal/notebook`, `internal/notebook/dispatch/localdriver{,/k8s}`,
   `internal/notebook/notebookdriver/*`, `internal/notebook/execution`, `internal/mcp`;

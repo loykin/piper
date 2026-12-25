@@ -1022,7 +1022,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/NotebookExecution" }
-  /api/projects/{project_id}/notebook-executions/{id}/code:
+  /api/projects/{project_id}/notebook-executions/{id}/cells:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
       - name: id
@@ -1032,24 +1032,24 @@ paths:
     get:
       x-piper-role: viewer
       description: >-
-        The code an execution awaiting approval would run, read from the
-        notebook server and checked against source_sha256. The run makes the
-        same check before its first cell, so an approval runs exactly the code
-        returned here or nothing.
+        The code an execution runs and, once it ended, what that produced,
+        read from the notebook server and checked against source_sha256. A run
+        makes the same check before its first cell, so an approval runs exactly
+        the code returned here or nothing.
       responses:
         "200":
           description: The execution's code cells, in order, as written.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/NotebookExecutionCode" }
+              schema: { $ref: "#/components/schemas/NotebookExecutionCells" }
         "400":
-          description: The notebook was deleted or moved since, or the path is no longer a notebook (path_invalid).
+          description: The notebook to run was deleted or moved since, or the path is no longer a notebook (path_invalid).
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "404":
-          description: No such execution.
+          description: No such execution, or it ended without a result (denied, cancelled or failed before a cell ran).
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
-          description: The execution is not awaiting approval (status_conflict), or the document no longer has the requested code (content_conflict) and approving would run nothing.
+          description: The document no longer has the requested code (content_conflict); approving would run nothing.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "503":
           description: The notebook server is not running (notebook_not_running), so its files cannot be read.
@@ -2707,21 +2707,39 @@ components:
       properties:
         content: { type: object, description: "Full .ipynb JSON document (nbformat v4)." }
         content_hash: { type: string, description: "sha256 hex digest of the document's canonical encoding." }
-    NotebookExecutionCode:
+    NotebookExecutionCells:
       type: object
       required: [cells]
       properties:
         edit_mode: { type: string, enum: [append, replace], description: "How a cell execution changes the notebook; absent when the whole notebook runs." }
         cells:
           type: array
-          items: { $ref: "#/components/schemas/NotebookExecutionCodeCell" }
-    NotebookExecutionCodeCell:
+          items: { $ref: "#/components/schemas/NotebookExecutionCell" }
+    NotebookExecutionCell:
       type: object
       required: [index, id, source]
       properties:
         index: { type: integer, description: "Position in the notebook, counting every cell from 0." }
         id: { type: string, description: The notebook's cell id. }
         source: { type: string }
+        outputs:
+          type: array
+          description: "What the cell produced, only once the execution ended; capped per cell by notebook_execution.inline_output_bytes."
+          items: { $ref: "#/components/schemas/NotebookOutput" }
+    NotebookOutput:
+      type: object
+      description: "A cell output of the notebook format (nbformat v4); output_type says which fields it has."
+      required: [output_type]
+      properties:
+        output_type: { type: string, description: "stream, display_data, execute_result or error" }
+        name: { type: string, description: "stream: stdout or stderr" }
+        text: { type: array, items: { type: string }, description: "stream: the text, in pieces to be joined" }
+        data: { type: object, additionalProperties: {}, description: "display_data, execute_result: content by MIME type; text is a string or an array of strings, an image is base64" }
+        metadata: { type: object, additionalProperties: {} }
+        execution_count: { type: integer }
+        ename: { type: string }
+        evalue: { type: string }
+        traceback: { type: array, items: { type: string }, description: "error: the lines, with terminal color codes" }
     NotebookExecution:
       type: object
       description: >-
@@ -2739,7 +2757,7 @@ components:
           enum: [awaiting_approval, queued, running, succeeded, conflicted, failed, timed_out, cancelling, cancelled]
         requested_by: { type: string, description: "User id. The UI resolves display names from the project's members." }
         client_id: { type: string }
-        source_sha256: { type: string, description: "Identifies the requested code (GET …/code); a run whose code no longer matches ends conflicted without running. The code itself is not stored in the database." }
+        source_sha256: { type: string, description: "Identifies the requested code (GET …/cells); a run whose code no longer matches ends conflicted without running. The code itself is not stored in the database." }
         base_content_hash: { type: string }
         current_cell: { type: integer }
         total_cells: { type: integer }

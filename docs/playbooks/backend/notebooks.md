@@ -155,6 +155,15 @@
   MCP tools `piper_execute_notebook` / `piper_execute_cell` check the member
   role themselves, because the MCP endpoint admits viewers for its read
   tools.
+- The cells of an execution (`…/notebook-executions/{id}/cells`) are read from
+  one document through `loadCode`, which `runExecution` uses too, so the code
+  is always checked against `source_sha256`: the document that will run, and
+  once the execution ended its result notebook. Outputs are returned only then;
+  nothing checks them, since the notebook's user can write the file.
+  `runExecution` clears the outputs of the cells it is about to run, so a
+  cell it does not reach carries no earlier run's (`TestCellsOfAnEndedExecution`).
+- The UI never renders HTML or scripts from a cell's output: an agent wrote
+  it and the page has the reader's session. It shows text and PNG/JPEG only.
 - The MCP endpoint is mounted on every execution plane's project router
   (`member_project.go`); there is no switch to turn it off. Don't add one:
   who may connect is the agent token or session the Home authenticates

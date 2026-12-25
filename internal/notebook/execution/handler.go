@@ -71,7 +71,7 @@ func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
 	// REST reviews and controls them: approve/deny/cancel below.
 	routes.Viewer.GET("/notebook-executions", h.listProjectExecutions)
 	routes.Viewer.GET("/notebook-executions/:id", h.getExecution)
-	routes.Viewer.GET("/notebook-executions/:id/code", h.getExecutionCode)
+	routes.Viewer.GET("/notebook-executions/:id/cells", h.getExecutionCells)
 	routes.Viewer.GET("/notebook-execution-policy", h.getPolicy)
 
 	routes.Member.PUT("/notebooks/:name/documents", h.putDocument)
@@ -95,7 +95,7 @@ func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
 // internal/memberclient/errors.go use elsewhere in this codebase.
 func writeExecutionError(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, ErrNotFound):
+	case errors.Is(err, ErrNotFound), errors.Is(err, ErrNoResult):
 		httpx.Error(c, http.StatusNotFound, err.Error())
 	case errors.Is(err, ErrForbidden):
 		httpx.Error(c, http.StatusForbidden, err.Error())
@@ -226,13 +226,13 @@ func (h *Handler) getExecution(c *gin.Context) {
 	c.JSON(http.StatusOK, NewNotebookExecutionResponse(exec))
 }
 
-func (h *Handler) getExecutionCode(c *gin.Context) {
-	code, err := h.svc.ExecutionCode(c.Request.Context(), currentProjectID(c), c.Param("id"))
+func (h *Handler) getExecutionCells(c *gin.Context) {
+	cells, err := h.svc.ExecutionCells(c.Request.Context(), currentProjectID(c), c.Param("id"))
 	if err != nil {
 		writeExecutionError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, NewExecutionCodeResponse(code))
+	c.JSON(http.StatusOK, NewExecutionCellsResponse(cells))
 }
 
 func (h *Handler) cancelExecution(c *gin.Context) {

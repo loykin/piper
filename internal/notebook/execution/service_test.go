@@ -376,7 +376,7 @@ func waitTerminal(t *testing.T, svc *Service, projectID, id string, timeout time
 		if err != nil {
 			t.Fatalf("GetExecution: %v", err)
 		}
-		if len(executionTransitions[e.Status]) == 0 {
+		if executionEnded(e.Status) {
 			return e
 		}
 		time.Sleep(5 * time.Millisecond)

@@ -61,7 +61,7 @@ export const PROJECT_OPERATION_ROLES = {
   'PUT /notebooks/{name}/documents': 'member',
   'GET /notebook-executions': 'viewer',
   'GET /notebook-executions/{id}': 'viewer',
-  'GET /notebook-executions/{id}/code': 'viewer',
+  'GET /notebook-executions/{id}/cells': 'viewer',
   'POST /notebook-executions/{id}/cancel': 'member',
   'POST /notebook-executions/{id}/approve': 'admin',
   'POST /notebook-executions/{id}/deny': 'admin',

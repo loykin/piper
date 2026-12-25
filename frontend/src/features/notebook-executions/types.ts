@@ -36,18 +36,34 @@ export interface NotebookExecution {
   updated_at: string
 }
 
-export interface NotebookExecutionCodeCell {
+/** A cell output of the notebook format (nbformat v4); output_type says which fields it has. */
+export interface NotebookOutput {
+  output_type: string
+  name?: string
+  text?: string[]
+  /** Content by MIME type: a string or an array of strings, or JSON for a JSON type. */
+  data?: Record<string, unknown>
+  metadata?: Record<string, unknown>
+  execution_count?: number
+  ename?: string
+  evalue?: string
+  traceback?: string[]
+}
+
+export interface NotebookExecutionCell {
   /** Position in the notebook, counting every cell from 0. */
   index: number
   id: string
   source: string
+  /** What the cell produced, only once the execution ended. */
+  outputs?: NotebookOutput[]
 }
 
-/** The code an execution awaiting approval would run, read from the notebook server. */
-export interface NotebookExecutionCode {
+/** The cells an execution runs or ran, read from the notebook server. */
+export interface NotebookExecutionCells {
   /** How a cell execution changes the notebook; absent when the whole notebook runs. */
   edit_mode?: 'append' | 'replace'
-  cells: NotebookExecutionCodeCell[]
+  cells: NotebookExecutionCell[]
 }
 
 export type ExecutionPolicy = 'disabled' | 'approval_required' | 'allowed'

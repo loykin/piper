@@ -126,8 +126,8 @@ spec:
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	if !strings.HasPrefix(nb.Endpoint, "http://") || !strings.HasSuffix(nb.Endpoint, ".svc.cluster.local:8888") {
-		t.Fatalf("Endpoint = %q, want a plain cluster-DNS endpoint (no tunnel:// scheme in direct mode)", nb.Endpoint)
+	if !strings.HasPrefix(nb.Endpoint, "http://") || !strings.HasSuffix(nb.Endpoint, ":8888") {
+		t.Fatalf("Endpoint = %q, want the Service's address (no tunnel:// scheme in direct mode)", nb.Endpoint)
 	}
 
 	delReq := httptest.NewRequest(http.MethodDelete, "/api/projects/"+projectID+"/notebooks/k8s-nb", nil)

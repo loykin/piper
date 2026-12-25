@@ -51,7 +51,7 @@
   (`validateNotebookPortRange`).
 - Notebook additionally has a K8s direct-runtime path:
   `internal/notebook/dispatch/localdriver/k8s.Driver` implements `notebook.Driver`
-  directly against `kubernetes.Interface` (StatefulSet + PVC + headless
+  directly against `kubernetes.Interface` (StatefulSet + PVC +
   Service), selected by the same `cfg.Runtime.Type` switch. It is a separate
   package from the docker/process `localdriver` because K8s notebooks need a
   different lifecycle (StatefulSet + PVC + polling-based readiness) than the
@@ -63,7 +63,9 @@
   and reports through the same `ReportStatus` callback.
   When it is `failed` is decided as for services
   ([serving](serving.md#drivers), `k8smanifest.PodFailureReason`).
-  `Endpoint` is a plain `http://<svc>.<ns>.svc.cluster.local:8888` URL. This
+  `Endpoint` is a plain `http://<Service address>:8888` URL. It is not the
+  Service's name: each start creates the Service anew, and the name still
+  resolves to the deleted one for some seconds. This
   requires Piper to have cluster-internal network reachability to the target
   namespaces (e.g. deployed as a pod in the same cluster with
   `runtime.in_cluster: true`). `internal/notebook/handler.go`'s `proxyNotebook`

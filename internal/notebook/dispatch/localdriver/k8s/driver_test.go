@@ -10,8 +10,10 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notebook"
@@ -187,6 +189,13 @@ func TestDeprovisionVolumeDeletesPVC(t *testing.T) {
 
 func TestStartCreatesStatefulSetAndService(t *testing.T) {
 	client := fake.NewSimpleClientset()
+	client.PrependReactor("create", "services", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		svc := a.(k8stesting.CreateAction).GetObject().(*corev1.Service)
+		if svc.Spec.ClusterIP == "" {
+			svc.Spec.ClusterIP = "10.43.0.7" // as the cluster does
+		}
+		return false, nil, nil
+	})
 	d, _ := newTestDriver(t, client, time.Second)
 
 	vol := &notebook.NotebookVolume{ID: "vol-1", WorkDir: notebook.ContainerWorkDir}
@@ -197,7 +206,7 @@ func TestStartCreatesStatefulSetAndService(t *testing.T) {
 	if srv.Token == "" {
 		t.Fatalf("unexpected server: %+v", srv)
 	}
-	wantEndpoint := "http://" + notebookWorkloadName("proj", "nb") + ".nb-ns.svc.cluster.local:8888"
+	wantEndpoint := "http://10.43.0.7:8888" // of this start's Service, not a name that may resolve to the last one's
 	if srv.Endpoint != wantEndpoint {
 		t.Fatalf("Endpoint = %q, want %q", srv.Endpoint, wantEndpoint)
 	}

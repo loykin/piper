@@ -13,7 +13,7 @@
 // workspace.go, using pod exec.
 //
 // Endpoint resolution assumes Piper itself runs with network reachability
-// to the target namespaces' cluster-internal service DNS (e.g. deployed as
+// to the target namespaces' cluster-internal Service addresses (e.g. deployed as
 // a pod in the same cluster it manages via runtime.k8s.in_cluster) —
 // already an existing, supported deployment mode for runtime.type: k8s, not
 // a new constraint introduced here.
@@ -27,6 +27,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"slices"
 	"strings"
 	"sync"
@@ -212,8 +213,8 @@ func (d *Driver) DeprovisionVolume(ctx context.Context, vol *notebook.NotebookVo
 	return nil
 }
 
-// Start creates the notebook's StatefulSet and headless
-// Service and returns immediately with status=starting — Manager never
+// Start creates the notebook's StatefulSet and Service
+// and returns immediately with status=starting — Manager never
 // trusts Start's returned status for any runtime, K8s included; Observe
 // reports the real "running" transition once the StatefulSet actually
 // becomes ready.
@@ -343,18 +344,20 @@ func (d *Driver) Start(ctx context.Context, spec notebook.Notebook, vol *noteboo
 	svc := &corev1.Service{
 		ObjectMeta: metav1.ObjectMeta{Name: resourceName, Namespace: ns, Labels: labels},
 		Spec: corev1.ServiceSpec{
-			Selector:  labels,
-			ClusterIP: "None",
-			Ports:     []corev1.ServicePort{{Name: "notebook", Port: 8888}},
+			Selector: labels,
+			Ports:    []corev1.ServicePort{{Name: "notebook", Port: 8888}},
 		},
 	}
-	if _, err := d.cfg.Client.CoreV1().Services(ns).Create(ctx, svc, metav1.CreateOptions{}); err != nil {
+	svc, err = d.cfg.Client.CoreV1().Services(ns).Create(ctx, svc, metav1.CreateOptions{})
+	if err != nil {
 		return nil, fmt.Errorf("k8sdriver: create service: %w", err)
 	}
 
 	// Plain, directly reachable URL — no tunnel:// scheme. Requires Piper to
 	// have cluster-internal network reachability to ns (see package doc).
-	endpoint := fmt.Sprintf("http://%s.%s.svc.cluster.local:8888", resourceName, ns)
+	// The address, not the name: every start creates the Service anew, and
+	// for some seconds the name still resolves to the one that was deleted.
+	endpoint := "http://" + net.JoinHostPort(svc.Spec.ClusterIP, "8888")
 	return &notebook.NotebookServer{
 		Token:    token,
 		WorkDir:  workDir,

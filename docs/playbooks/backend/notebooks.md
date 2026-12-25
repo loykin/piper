@@ -164,6 +164,12 @@
   nothing checks them, since the notebook's user can write the file.
   `runExecution` clears the outputs of the cells it is about to run, so a
   cell it does not reach carries no earlier run's (`TestCellsOfAnEndedExecution`).
+- A cell execution stages and writes one cell, never a copy of the notebook
+  (`stageCellExecution`, `writeBack`): the cell goes into the notebook as it is
+  when the cell has run. `conflicted` means that what would be overwritten
+  changed: the replaced cell since the request, or the whole notebook during
+  its run ([§6.2](../../design/jupyter-mcp-execution.md),
+  `TestCellExecutionWritesOnlyItsCell`).
 - The UI never renders HTML or scripts from a cell's output: an agent wrote
   it and the page has the reader's session. It shows text and PNG/JPEG only.
 - The MCP endpoint is mounted on every execution plane's project router

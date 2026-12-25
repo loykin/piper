@@ -125,7 +125,7 @@ type NotebookExecution struct {
 	ResultPath     string `db:"result_path"`
 	Kind           string `db:"kind"`       // KindNotebook | KindCell
 	EditMode       string `db:"edit_mode"`  // CellEditAppend | CellEditReplace; "" for KindNotebook
-	CellIndex      int    `db:"cell_index"` // KindCell: the cell to run, in the document at ResultPath
+	CellIndex      int    `db:"cell_index"` // KindCell: where the cell was, or would go, in the notebook on request
 	Status         string `db:"status"`
 	RequestedBy    string `db:"requested_by"`
 	ClientID       string `db:"client_id"`
@@ -136,8 +136,11 @@ type NotebookExecution struct {
 	// doc §7.3: "a different payload returns 409 Conflict"). Not part of the design
 	// doc's NotebookExecution field list — added because the payload-match
 	// check it requires needs somewhere durable to compare against.
-	RequestHash     string `db:"request_hash"`
-	SourceSHA256    string `db:"source_sha256"`
+	RequestHash  string `db:"request_hash"`
+	SourceSHA256 string `db:"source_sha256"`
+	// BaseContentHash is what writeBack must still find: for KindNotebook the
+	// notebook as the run found it, for replace the cell's source on request,
+	// for append the notebook on request ("" if the execution creates it).
 	BaseContentHash string `db:"base_content_hash"`
 	CurrentCell     int    `db:"current_cell"`
 	TotalCells      int    `db:"total_cells"`

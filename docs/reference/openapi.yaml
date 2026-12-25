@@ -2719,7 +2719,7 @@ components:
       type: object
       required: [index, id, source]
       properties:
-        index: { type: integer, description: "Position in the notebook, counting every cell from 0." }
+        index: { type: integer, description: "Position in the notebook, counting every cell from 0; for a cell execution, as of its request." }
         id: { type: string, description: The notebook's cell id. }
         source: { type: string }
         outputs:

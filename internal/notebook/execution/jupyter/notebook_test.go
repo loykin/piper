@@ -175,32 +175,16 @@ func TestContentHashIgnoresCellID(t *testing.T) {
 	}
 }
 
-func TestAppendAndReplaceCodeCell(t *testing.T) {
+func TestCodeCellIsFoundByID(t *testing.T) {
 	nb := EmptyNotebook()
-	idx := nb.AppendCodeCell("cell-1", "x = 1")
-	if idx != 0 {
-		t.Fatalf("AppendCodeCell index = %d, want 0", idx)
+	nb.Cells = append(nb.Cells, Cell{ID: "text", CellType: "markdown"})
+	if idx := nb.AppendCodeCell("cell-1", "x = 1"); idx != 1 || nb.Cells[1].Source.String() != "x = 1" {
+		t.Fatalf("AppendCodeCell = %d, cells %+v", idx, nb.Cells)
 	}
-	if nb.Cells[0].Source.String() != "x = 1" {
-		t.Fatalf("appended source = %q, want %q", nb.Cells[0].Source.String(), "x = 1")
-	}
-
-	replacedIdx, err := nb.ReplaceCellSource("cell-1", "x = 2")
-	if err != nil {
-		t.Fatalf("ReplaceCellSource: %v", err)
-	}
-	if replacedIdx != 0 {
-		t.Fatalf("ReplaceCellSource index = %d, want 0", replacedIdx)
-	}
-	if nb.Cells[0].Source.String() != "x = 2" {
-		t.Fatalf("replaced source = %q, want %q", nb.Cells[0].Source.String(), "x = 2")
-	}
-	if nb.Cells[0].Outputs != nil {
-		t.Fatal("ReplaceCellSource did not clear stale outputs")
-	}
-
-	if _, err := nb.ReplaceCellSource("does-not-exist", "y = 1"); err == nil {
-		t.Fatal("ReplaceCellSource accepted an unknown cell id")
+	for id, want := range map[string]int{"cell-1": 1, "text": -1, "does-not-exist": -1} {
+		if got := nb.CodeCell(id); got != want {
+			t.Errorf("CodeCell(%q) = %d, want %d", id, got, want)
+		}
 	}
 }
 

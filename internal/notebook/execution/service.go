@@ -319,11 +319,10 @@ func (s *Service) CreateExecution(ctx context.Context, actor Actor, projectID, n
 	}
 
 	if req.Kind == KindNotebook {
-		doc, hash, rerr := s.deps.Gateway.ReadNotebook(ctx, server, cleanPath)
+		doc, _, rerr := s.deps.Gateway.ReadNotebook(ctx, server, cleanPath)
 		if rerr != nil {
 			return nil, false, rerr
 		}
-		exec.BaseContentHash = hash
 		exec.SourceSHA256 = sourceHash(doc, doc.CodeCellIndexes())
 	} else {
 		if err := s.stageCellExecution(ctx, server, exec, req); err != nil {
@@ -357,49 +356,39 @@ func (s *Service) CreateExecution(ctx context.Context, actor Actor, projectID, n
 	return exec, false, nil
 }
 
-// stageCellExecution implements the "cell" kind of §6.2: it reads (or, with
-// create_if_missing, synthesizes) the target notebook, applies the
-// append/replace edit, and immediately persists the edited-but-not-yet-executed
-// document to exec.ResultPath via the Gateway.
-//
-// Judgment call: design doc §5.3 says code text must never be duplicated
-// into the DB ("never copy the full source code and rich output into the DB"), but the
-// code has to live somewhere durable enough to survive an awaiting_approval
-// row sitting through a Piper restart before it's ever approved. Rather
-// than inventing a second storage mechanism, this reuses the same
-// Contents API the notebook itself is already stored through: the edited
-// document is written to exec.ResultPath (a location already earmarked as
-// this execution's private, execution-scoped file) as soon as the request
-// is created, before either approval or scheduling. The DB only ever
-// stores its SHA-256 (SourceSHA256) and which cell it is (CellIndex: a cell
-// id read from a pre-4.5 notebook is new on every read). loadCode
-// (service_cells.go) then reads ResultPath, not NotebookPath, for a "cell"
-// kind execution.
+// stageCellExecution stages the one cell of a "cell" kind execution (design
+// doc §6.2) at exec.ResultPath, before either approval or scheduling. The code
+// has to survive a Piper restart while it waits for approval and is not copied
+// into the DB (§5.3), so it waits where its result will be; loadCode reads it
+// from there. The notebook itself is not touched until the cell has run
+// (writeBack).
 func (s *Service) stageCellExecution(ctx context.Context, server *notebook.NotebookServer, exec *NotebookExecution, req CreateExecutionRequest) error {
-	doc, origHash, err := s.deps.Gateway.ReadNotebook(ctx, server, exec.NotebookPath)
+	doc, hash, err := s.deps.Gateway.ReadNotebook(ctx, server, exec.NotebookPath)
 	if err != nil {
-		if req.CreateIfMissing && isCode(err, ErrCodePathInvalid) {
-			doc = jupyter.EmptyNotebook()
-			origHash = ""
-		} else {
+		if !req.CreateIfMissing || !isCode(err, ErrCodePathInvalid) {
 			return err
 		}
+		doc, hash = jupyter.EmptyNotebook(), ""
 	}
-	exec.BaseContentHash = origHash
 	exec.EditMode = req.Edit.Mode
 
+	staged := jupyter.EmptyNotebook()
 	switch req.Edit.Mode {
 	case CellEditAppend:
-		newID := "piper-" + uuid.NewString()
-		exec.CellIndex = doc.AppendCodeCell(newID, req.Edit.Code)
+		exec.CellIndex = len(doc.Cells)
+		exec.BaseContentHash = hash
+		staged.AppendCodeCell("piper-"+uuid.NewString(), req.Edit.Code)
 	case CellEditReplace:
-		if exec.CellIndex, err = doc.ReplaceCellSource(req.Edit.CellID, req.Edit.Code); err != nil {
+		exec.CellIndex = doc.CodeCell(req.Edit.CellID)
+		if exec.CellIndex < 0 {
 			return newErr(ErrCodePathInvalid, false, "cell %q not found", req.Edit.CellID)
 		}
+		exec.BaseContentHash = sourceHash(doc, []int{exec.CellIndex})
+		staged.AppendCodeCell(req.Edit.CellID, req.Edit.Code)
 	}
-	exec.SourceSHA256 = sourceHash(doc, []int{exec.CellIndex})
+	exec.SourceSHA256 = sourceHash(staged, staged.CodeCellIndexes())
 
-	if err := s.deps.Gateway.SaveNotebook(ctx, server, exec.ResultPath, doc); err != nil {
+	if err := s.deps.Gateway.SaveNotebook(ctx, server, exec.ResultPath, staged); err != nil {
 		return err
 	}
 	exec.TotalCells = 1

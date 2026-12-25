@@ -279,8 +279,8 @@ type NotebookExecution struct {
     IdempotencyKey  string
     SourceSHA256    string // of the code to run: the ordered cell sources
     EditMode        string // append | replace for a cell, empty for a notebook
-    CellIndex       int    // the cell a cell execution runs
-    BaseContentHash string
+    CellIndex       int    // where a cell execution's cell was, or would go, when requested
+    BaseContentHash string // what the write-back must still find (§6.1 step 11, §6.2)
     CurrentCell     int
     TotalCells      int
     ErrorCode       string
@@ -310,8 +310,8 @@ awaiting_approval ── deny/expire ──> cancelled
 
 Terminal states are `succeeded`, `conflicted`, `failed`, `timed_out` and
 `cancelled`. `conflicted` means the code finished running but the result could
-not be safely written back to an original Notebook that a person modified. In
-that case `ResultPath` must hold a recoverable result Notebook.
+not be safely written back, because what it would overwrite was changed
+meanwhile. In that case `ResultPath` must hold a recoverable result Notebook.
 
 ### 5.3 Storage policy
 
@@ -320,10 +320,11 @@ that case `ResultPath` must hold a recoverable result Notebook.
 - Notebook execution results are written back to the target `.ipynb`.
 - Even when the target conflicted or the execution failed midway, a recovery
   copy is left at `.piper/executions/{execution_id}/result.ipynb`.
-- For `cell` executions, the input code is also added to the target Notebook
-  as a new cell, or replaces the given `cell_id`, before running. The DB audit
-  record stores its SHA-256 instead of the source. `source_sha256` covers the
-  code of either kind, as a hash of the ordered code-cell sources.
+- For `cell` executions, the code goes into the target Notebook with its
+  outputs once it has run, as a new cell or in place of the given `cell_id`
+  (§6.2). The DB audit record stores its SHA-256 instead of the source.
+  `source_sha256` covers the code of either kind, as a hash of the ordered
+  code-cell sources.
 - The code and outputs are not in the DB. `GET /notebook-executions/{id}/cells`
   reads them on the notebook server: from the document that will run, and once
   the execution ended from its result Notebook
@@ -345,12 +346,13 @@ repository conformance suite covers both backends.
 
 1. Validate project permission, server state, path and extension.
 2. Check for duplicate requests using `Idempotency-Key`.
-3. Read the original Notebook and compute its canonical content SHA-256.
+3. Read the original Notebook and compute the SHA-256 of its code.
 4. Store the execution record as `queued` or `awaiting_approval`.
 5. The scheduler acquires a Notebook run slot.
 6. Read the code to run and compare it with `source_sha256`. If it differs
    from what was requested (and shown for approval), nothing runs and the
-   execution ends as `conflicted` / `content_conflict`. Otherwise the old
+   execution ends as `conflicted` / `content_conflict`. Otherwise the content
+   hash of the Notebook as it is now is kept for step 11, and the old
    outputs of the cells to run are cleared, so a cell this
    execution does not reach carries no earlier run's.
 7. Get the notebook's Kernel from Jupyter (§5.1) and run code cells in document
@@ -360,8 +362,10 @@ repository conformance suite covers both backends.
    output) and update progress.
 9. Apply both the per-cell timeout and the overall execution timeout.
 10. Save the result recovery copy to a unique `ResultPath` first.
-11. Write the result back to the target Notebook only if the original content
-    hash has not changed.
+11. Write the result back to the target Notebook only if its content hash is
+    still the one of step 6: what changed before the run is in the result, what
+    changed during it would be lost. A cell execution writes only its cell
+    (§6.2).
 12. Move the status and summary to a terminal state and publish an event.
 
 The Jupyter UI does not know about Piper's lock, so the hash check is not a
@@ -380,6 +384,23 @@ Replacing by cell index alone is not allowed, because the index's meaning
 changes when a person inserts a cell. When the target Notebook does not exist,
 a new Notebook is created only when `create_if_missing=true` and an `.ipynb`
 path are both given.
+
+An execution holds only its own cell. On request the cell is staged alone at
+`ResultPath`, where it waits for approval and its turn, and gets its outputs.
+When it has run, the target Notebook is read as it is then, and the cell goes
+into it. Other cells are never written, so they may change in between, whether
+by a person or by another execution:
+
+- `append` adds the cell at the end. It conflicts only when a Notebook that
+  existed on request is gone.
+- `replace` conflicts when the cell with that `cell_id` is gone, or its source
+  is not the one it had on request. An id that is not found is never replaced by
+  a position.
+
+Staging a copy of the whole Notebook instead made the second of two requests
+for one Notebook always end `conflicted`: its copy lacked the cell the first one
+had written. Jupyter MCP servers (Datalayer's, for example) also write one cell
+into the Notebook as it is at that moment.
 
 ### 6.3 Cancel and timeout
 

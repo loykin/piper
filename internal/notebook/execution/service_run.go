@@ -12,8 +12,8 @@ import (
 )
 
 // runExecution is the async body of one NotebookExecution run (design doc
-// §6.1 steps 5-12 for "notebook" kind; §6.2 for "cell" kind, whose edited
-// document was already staged at exec.ResultPath by
+// §6.1 steps 5-12 for "notebook" kind; §6.2 for "cell" kind, whose cell
+// was already staged at exec.ResultPath by
 // service.go's stageCellExecution). ctx is derived from Service's
 // long-lived background context via dispatch, and is cancelled either by
 // CancelExecution or by Service shutdown — never by the HTTP request that
@@ -60,6 +60,10 @@ func (s *Service) runExecution(ctx context.Context, exec *NotebookExecution) {
 	if err != nil {
 		s.finishExecution(exec, StatusFailed, ErrCodeRuntimeUnavailable, "could not load working document")
 		return
+	}
+
+	if exec.Kind == KindNotebook {
+		exec.BaseContentHash = doc.ContentHash()
 	}
 
 	// The result holds only what this execution produces: a cell it does not
@@ -154,13 +158,13 @@ func (s *Service) runExecution(ctx context.Context, exec *NotebookExecution) {
 		return
 	}
 
-	conflict, err := s.checkConflictAndSave(context.Background(), server, exec, doc)
-	if err != nil {
-		s.finishExecution(exec, StatusFailed, ErrCodeRuntimeUnavailable, "failed to finalize notebook")
+	err = s.writeBack(context.Background(), server, exec, doc)
+	if isCode(err, ErrCodeContentConflict) {
+		s.finishExecution(exec, StatusConflicted, ErrCodeContentConflict, err.Error()+"; result preserved at result_path")
 		return
 	}
-	if conflict {
-		s.finishExecution(exec, StatusConflicted, ErrCodeContentConflict, "original notebook changed since this execution started; result preserved at result_path")
+	if err != nil {
+		s.finishExecution(exec, StatusFailed, ErrCodeRuntimeUnavailable, "failed to finalize notebook")
 		return
 	}
 	s.finishExecution(exec, StatusSucceeded, "", "")
@@ -173,39 +177,41 @@ func (s *Service) saveResult(ctx context.Context, server *notebook.NotebookServe
 	return s.deps.Gateway.SaveNotebook(ctx, server, exec.ResultPath, doc)
 }
 
-// checkConflictAndSave implements design doc §6.1 step 11: only write the
-// executed document back to exec.NotebookPath if the original's content
-// hash is unchanged from when this execution started (or, for a
-// create_if_missing cell execution, the original still doesn't exist).
-// Returns conflict=true without writing when that check fails; the caller
-// is responsible for the .ipynb at ResultPath already being saved by then.
-func (s *Service) checkConflictAndSave(ctx context.Context, server *notebook.NotebookServer, exec *NotebookExecution, doc *jupyter.Notebook) (bool, error) {
-	_, currentHash, err := s.deps.Gateway.ReadNotebook(ctx, server, exec.NotebookPath)
-	originalMissing := false
-	if err != nil {
-		if isCode(err, ErrCodePathInvalid) {
-			originalMissing = true
-		} else {
-			return false, err
+// writeBack puts the result into the notebook (design doc §6.1 step 11, §6.2):
+// the whole document, or a cell execution's one cell into the notebook as it is
+// now. It answers ErrCodeContentConflict and writes nothing when what it would
+// overwrite is not what exec.BaseContentHash says.
+func (s *Service) writeBack(ctx context.Context, server *notebook.NotebookServer, exec *NotebookExecution, result *jupyter.Notebook) error {
+	current, hash, err := s.deps.Gateway.ReadNotebook(ctx, server, exec.NotebookPath)
+	if isCode(err, ErrCodePathInvalid) {
+		if exec.BaseContentHash != "" {
+			return newErr(ErrCodeContentConflict, false, "the notebook no longer exists")
 		}
+		current, err = jupyter.EmptyNotebook(), nil // create_if_missing
+	}
+	if err != nil {
+		return err
 	}
 
-	var conflict bool
-	if exec.BaseContentHash == "" {
-		// The original did not exist when this execution was created
-		// (create_if_missing). If it exists now, something else created it
-		// first — do not clobber it.
-		conflict = !originalMissing
-	} else {
-		conflict = originalMissing || currentHash != exec.BaseContentHash
+	switch {
+	case exec.Kind == KindNotebook:
+		if hash != exec.BaseContentHash {
+			return newErr(ErrCodeContentConflict, false, "the notebook changed while it ran")
+		}
+		current = result
+	case exec.EditMode == CellEditAppend:
+		current.Cells = append(current.Cells, result.Cells[0])
+	default:
+		cell := result.Cells[0]
+		i := current.CodeCell(cell.ID)
+		if i < 0 || sourceHash(current, []int{i}) != exec.BaseContentHash {
+			return newErr(ErrCodeContentConflict, false, "the cell to replace changed since this execution was requested")
+		}
+		current.Cells[i].Source = cell.Source
+		current.Cells[i].Outputs = cell.Outputs
+		current.Cells[i].ExecutionCount = cell.ExecutionCount
 	}
-	if conflict {
-		return true, nil
-	}
-	if err := s.deps.Gateway.SaveNotebook(ctx, server, exec.NotebookPath, doc); err != nil {
-		return false, err
-	}
-	return false, nil
+	return s.deps.Gateway.SaveNotebook(ctx, server, exec.NotebookPath, current)
 }
 
 // finishExecution transitions exec to a terminal status and persists it

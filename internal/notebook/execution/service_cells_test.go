@@ -267,10 +267,117 @@ func TestCellsOfAnEndedExecution(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			doc.Cells[tc.want[0].Index].Source = jupyter.NewSource("swapped()")
+			doc.Cells[0].Source = jupyter.NewSource("swapped()")
 			h.gateway.putDoc(exec.ResultPath, doc)
 			if _, err := h.svc.ExecutionCells(t.Context(), testProject, exec.ID); !isCode(err, ErrCodeContentConflict) {
 				t.Fatalf("cells of a changed result = %v, want content_conflict", err)
+			}
+		})
+	}
+}
+
+// A cell execution writes its own cell into the notebook as it is when the cell
+// has run, so nothing that happens to other cells while it waits for approval
+// gets in its way or is lost. It conflicts only over the cell it replaces.
+func TestCellExecutionWritesOnlyItsCell(t *testing.T) {
+	appendCell := func(code string) CreateExecutionRequest {
+		return CreateExecutionRequest{Kind: KindCell, Path: "nb.ipynb", CreateIfMissing: true, Edit: &CellEdit{Mode: CellEditAppend, Code: code}}
+	}
+	replace := func(id, code string) CreateExecutionRequest {
+		return CreateExecutionRequest{Kind: KindCell, Path: "nb.ipynb", Edit: &CellEdit{Mode: CellEditReplace, CellID: id, Code: code}}
+	}
+	whole := CreateExecutionRequest{Kind: KindNotebook, Path: "nb.ipynb"}
+	edit := func(change func(*jupyter.Notebook)) func(*testing.T, *harness) {
+		return func(t *testing.T, h *harness) {
+			doc, _, err := h.gateway.ReadNotebook(t.Context(), nil, "nb.ipynb")
+			if err != nil {
+				t.Fatal(err)
+			}
+			change(doc)
+			h.gateway.putDoc("nb.ipynb", doc)
+		}
+	}
+	cases := map[string]struct {
+		cells     int // in the notebook at first; none: it does not exist
+		reqs      []CreateExecutionRequest
+		meanwhile func(*testing.T, *harness) // between the requests and the approvals
+		status    string                     // of the last one; the others succeed
+		want      []string                   // the notebook's cells afterwards; nil: it does not exist
+	}{
+		"two appends":                     {cells: 1, reqs: []CreateExecutionRequest{appendCell("a"), appendCell("b")}, status: StatusSucceeded, want: []string{"x = 0", "a", "b"}},
+		"two appends create the notebook": {reqs: []CreateExecutionRequest{appendCell("a"), appendCell("b")}, status: StatusSucceeded, want: []string{"a", "b"}},
+		"two replaced cells":              {cells: 2, reqs: []CreateExecutionRequest{replace("cell-0", "a"), replace("cell-1", "b")}, status: StatusSucceeded, want: []string{"a", "b"}},
+		"the same cell twice":             {cells: 2, reqs: []CreateExecutionRequest{replace("cell-0", "a"), replace("cell-0", "b")}, status: StatusConflicted, want: []string{"a", "x = 1"}},
+		"the notebook twice":              {cells: 2, reqs: []CreateExecutionRequest{whole, whole}, status: StatusSucceeded, want: []string{"x = 0", "x = 1"}},
+		"a person edits another cell": {cells: 2, reqs: []CreateExecutionRequest{replace("cell-1", "b")}, status: StatusSucceeded, want: []string{"mine", "b"},
+			meanwhile: edit(func(doc *jupyter.Notebook) { doc.Cells[0].Source = jupyter.NewSource("mine") })},
+		"a person inserts a cell above": {cells: 1, reqs: []CreateExecutionRequest{replace("cell-0", "b")}, status: StatusSucceeded, want: []string{"mine", "b"},
+			meanwhile: edit(func(doc *jupyter.Notebook) {
+				doc.AppendCodeCell("mine", "mine")
+				doc.Cells[0], doc.Cells[1] = doc.Cells[1], doc.Cells[0]
+			})},
+		"a person edits the cell to replace": {cells: 1, reqs: []CreateExecutionRequest{replace("cell-0", "b")}, status: StatusConflicted, want: []string{"mine"},
+			meanwhile: edit(func(doc *jupyter.Notebook) { doc.Cells[0].Source = jupyter.NewSource("mine") })},
+		"a person deletes the cell to replace": {cells: 2, reqs: []CreateExecutionRequest{replace("cell-0", "b")}, status: StatusConflicted, want: []string{"x = 1"},
+			meanwhile: edit(func(doc *jupyter.Notebook) { doc.Cells = doc.Cells[1:] })},
+		"a person deletes the notebook": {cells: 1, reqs: []CreateExecutionRequest{appendCell("a")}, status: StatusConflicted,
+			meanwhile: func(_ *testing.T, h *harness) {
+				h.gateway.mu.Lock()
+				defer h.gateway.mu.Unlock()
+				delete(h.gateway.docs, "nb.ipynb")
+			}},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, PolicyApprovalRequired)
+			if tc.cells > 0 {
+				h.seedNotebook("nb.ipynb", tc.cells)
+			}
+			h.gateway.executeFn = printThen("")
+			var ids []string
+			for _, req := range tc.reqs {
+				exec, _, err := h.svc.CreateExecution(t.Context(), memberActor, testProject, testNotebook, req, "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				ids = append(ids, exec.ID)
+			}
+			if tc.meanwhile != nil {
+				tc.meanwhile(t, h)
+			}
+			for i, id := range ids {
+				if err := h.svc.ApproveExecution(t.Context(), adminActor, testProject, testNotebook, id); err != nil {
+					t.Fatal(err)
+				}
+				want := StatusSucceeded
+				if i == len(ids)-1 {
+					want = tc.status
+				}
+				if final := waitTerminal(t, h.svc, testProject, id, 2*time.Second); final.Status != want {
+					t.Fatalf("execution %d ended %s (%s), want %s", i, final.Status, final.ErrorMessage, want)
+				}
+				// What ran and its output stay readable either way.
+				cells, err := h.svc.ExecutionCells(t.Context(), testProject, id)
+				if err != nil || len(cells.Cells[0].Outputs) != 1 {
+					t.Fatalf("cells of execution %d = %+v (err %v)", i, cells, err)
+				}
+			}
+			doc, _, err := h.gateway.ReadNotebook(t.Context(), nil, "nb.ipynb")
+			if tc.want == nil {
+				if !isCode(err, ErrCodePathInvalid) {
+					t.Fatalf("the deleted notebook is back: %+v (err %v)", doc, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, cell := range doc.Cells {
+				got = append(got, cell.Source.String())
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("notebook = %q, want %q", got, tc.want)
 			}
 		})
 	}

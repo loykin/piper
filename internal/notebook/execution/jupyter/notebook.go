@@ -15,6 +15,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 )
 
 // Source is an ipynb "source" field, which the Jupyter format allows to be
@@ -175,7 +176,7 @@ func (n *Notebook) Marshal() ([]byte, error) {
 // ContentHash returns the sha256 hex digest of the notebook's canonical
 // JSON encoding, with every cell's ID field zeroed out first — see below
 // for why this must not hash the ID field as read. Used both for
-// NotebookExecution.SourceSHA256/BaseContentHash bookkeeping and for the
+// NotebookExecution.BaseContentHash and for the
 // conflict check in docs/design/jupyter-mcp-execution.md §6.1 step 11: comparing a
 // freshly-read original's hash against the hash recorded when the
 // execution started.
@@ -245,19 +246,9 @@ func (n *Notebook) AppendCodeCell(id, code string) int {
 	return len(n.Cells) - 1
 }
 
-// ReplaceCellSource finds the code cell with the given stable cellID and
-// replaces its source (the "replace" cell-edit mode, §6.2). Cell index is
-// deliberately not accepted as an identifier — see the design doc's
-// rationale: a human inserting cells in the Jupyter UI shifts what an index
-// means, but a cell's `id` (nbformat 4.5+) is stable.
-func (n *Notebook) ReplaceCellSource(cellID, code string) (int, error) {
-	for i := range n.Cells {
-		if n.Cells[i].ID == cellID && n.Cells[i].CellType == CellTypeCode {
-			n.Cells[i].Source = NewSource(code)
-			n.Cells[i].Outputs = nil
-			n.Cells[i].ExecutionCount = nil
-			return i, nil
-		}
-	}
-	return -1, fmt.Errorf("jupyter: no code cell with id %q", cellID)
+// CodeCell returns the index of the code cell with the given id, or -1. A cell
+// is never looked up by position: a person inserting cells in the Jupyter UI
+// shifts what an index means, but a cell's `id` (nbformat 4.5+) is stable.
+func (n *Notebook) CodeCell(id string) int {
+	return slices.IndexFunc(n.Cells, func(c Cell) bool { return c.ID == id && c.CellType == CellTypeCode })
 }

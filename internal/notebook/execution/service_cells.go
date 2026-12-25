@@ -3,7 +3,6 @@ package execution
 import (
 	"context"
 	"encoding/json"
-	"slices"
 
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/execution/jupyter"
@@ -11,7 +10,7 @@ import (
 
 // ExecutionCell is one code cell an execution runs or ran.
 type ExecutionCell struct {
-	Index   int    // position in the notebook, counting every cell from 0
+	Index   int    // position in the notebook, counting every cell from 0; a cell execution's as of its request
 	ID      string // nbformat cell id
 	Source  string
 	Outputs []jupyter.Output // what the execution produced; nil until it ended
@@ -49,6 +48,9 @@ func (s *Service) ExecutionCells(ctx context.Context, projectID, id string) (*Ex
 	out := &ExecutionCells{EditMode: exec.EditMode}
 	for _, i := range cells {
 		cell := ExecutionCell{Index: i, ID: doc.Cells[i].ID, Source: doc.Cells[i].Source.String()}
+		if exec.Kind == KindCell {
+			cell.Index = exec.CellIndex // it is staged alone
+		}
 		if ended {
 			cell.Outputs = doc.Cells[i].Outputs
 		}
@@ -60,7 +62,7 @@ func (s *Service) ExecutionCells(ctx context.Context, projectID, id string) (*Ex
 // loadCode reads the document that holds exec's code and returns it with the
 // indexes of the cells exec runs, after checking that their source is the one
 // that was requested (SourceSHA256). That document is the result notebook,
-// where a cell execution's code is staged on request, except for a whole
+// where a cell execution's cell is staged on request, except for a whole
 // notebook that has not ended: it runs from the notebook itself.
 func (s *Service) loadCode(ctx context.Context, server *notebook.NotebookServer, exec *NotebookExecution) (*jupyter.Notebook, []int, error) {
 	path := exec.ResultPath
@@ -72,9 +74,6 @@ func (s *Service) loadCode(ctx context.Context, server *notebook.NotebookServer,
 		return nil, nil, err
 	}
 	cells := doc.CodeCellIndexes()
-	if exec.Kind == KindCell {
-		cells = slices.DeleteFunc(cells, func(i int) bool { return i != exec.CellIndex })
-	}
 	if sourceHash(doc, cells) != exec.SourceSHA256 {
 		return nil, nil, newErr(ErrCodeContentConflict, false, "%s no longer has the code this execution was requested with; a new request runs its current code", path)
 	}

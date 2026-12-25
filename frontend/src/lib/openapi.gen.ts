@@ -5616,7 +5616,7 @@ export interface components {
             cells: components["schemas"]["NotebookExecutionCell"][];
         };
         NotebookExecutionCell: {
-            /** @description Position in the notebook, counting every cell from 0. */
+            /** @description Position in the notebook, counting every cell from 0; for a cell execution, as of its request. */
             index: number;
             /** @description The notebook's cell id. */
             id: string;

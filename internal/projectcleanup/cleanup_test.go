@@ -63,12 +63,6 @@ func (r *fakeNotebookRepo) SetStatus(_ context.Context, projectID, name, status,
 	}
 	return nil
 }
-func (r *fakeNotebookRepo) MarkStopping(_ context.Context, projectID, name string) error {
-	if nb, ok := r.servers[r.key(projectID, name)]; ok && (nb.Status == notebook.StatusRunning || nb.Status == notebook.StatusStarting || nb.Status == notebook.StatusProvisioning) {
-		nb.Status = notebook.StatusStopping
-	}
-	return nil
-}
 func (r *fakeNotebookRepo) List(_ context.Context, projectID string, _, _ int) ([]*notebook.NotebookServer, error) {
 	var out []*notebook.NotebookServer
 	for _, nb := range r.servers {
@@ -198,12 +192,6 @@ func (r *fakeServiceRepo) Update(_ context.Context, svc *serving.Service) error 
 }
 func (r *fakeServiceRepo) Upsert(_ context.Context, svc *serving.Service) error {
 	r.services[r.key(svc.ProjectID, svc.Name)] = svc
-	return nil
-}
-func (r *fakeServiceRepo) SetStatus(_ context.Context, projectID, name, status, _ string) error {
-	if s, ok := r.services[r.key(projectID, name)]; ok {
-		s.Status = status
-	}
 	return nil
 }
 func (r *fakeServiceRepo) SetStatusEndpoint(_ context.Context, projectID, name, status, _, endpoint string) error {
@@ -630,8 +618,6 @@ func (r *fakeNotebookRepo) Count(ctx context.Context, projectID string) (int, er
 	items, err := r.List(ctx, projectID, 0, 0)
 	return len(items), err
 }
-
-func (d *fakeNotebookDriver) Remove(context.Context, *notebook.NotebookServer) error { return nil }
 
 func (d *fakeNotebookDriver) ValidateSpec(notebook.Notebook) error { return nil }
 

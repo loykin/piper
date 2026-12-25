@@ -18,6 +18,7 @@ var errDriverUnavailable = errors.New("notebook: driver unavailable")
 // ─── In-memory fakes ──────────────────────────────────────────────────────────
 
 type fakeRepo struct {
+	reports int // ApplyStatusReport calls
 	mu      sync.Mutex
 	servers map[string]*NotebookServer
 	history []*NotebookServer
@@ -56,8 +57,7 @@ func (r *fakeRepo) Get(_ context.Context, _, name string) (*NotebookServer, erro
 	return &cp, nil
 }
 
-// SetRuntime mirrors the real store: runtime fields only, never status, and
-// endpoint/token stay cleared once the run ended.
+// SetRuntime mirrors the real store: runtime fields only, never status.
 func (r *fakeRepo) SetRuntime(_ context.Context, rt *NotebookServer) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -66,9 +66,7 @@ func (r *fakeRepo) SetRuntime(_ context.Context, rt *NotebookServer) error {
 		return ErrNotFound
 	}
 	nb.WorkDir = rt.WorkDir
-	if nb.Status != StatusStopped && nb.Status != StatusFailed {
-		nb.Endpoint, nb.Token = rt.Endpoint, rt.Token
-	}
+	nb.Endpoint, nb.Token = rt.Endpoint, rt.Token
 	return nil
 }
 
@@ -77,6 +75,7 @@ func (r *fakeRepo) SetRuntime(_ context.Context, rt *NotebookServer) error {
 func (r *fakeRepo) ApplyStatusReport(_ context.Context, _, name string, rep StatusReport) (string, string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.reports++
 	nb, ok := r.servers[name]
 	if !ok {
 		return "", "", ErrNotFound
@@ -112,22 +111,6 @@ func (r *fakeRepo) SetStatus(_ context.Context, _, name, status, reason string) 
 	}
 	nb.Status = status
 	nb.Reason = reason
-	return nil
-}
-
-// MarkStopping mirrors the real store: it writes only while the notebook
-// is live, so a stopped or failed notebook keeps its status and reason.
-func (r *fakeRepo) MarkStopping(_ context.Context, _, name string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	nb, ok := r.servers[name]
-	if !ok {
-		return nil
-	}
-	switch nb.Status {
-	case StatusProvisioning, StatusStarting, StatusRunning:
-		nb.Status, nb.Reason = StatusStopping, ""
-	}
 	return nil
 }
 
@@ -186,7 +169,6 @@ func (r *fakeRepo) FinishRun(_ context.Context, _, name, status, reason string) 
 	}
 	nb.Status = status
 	nb.Reason = reason
-	nb.Endpoint, nb.PID, nb.Token = "", 0, ""
 	cp := *nb
 	for i, h := range r.history {
 		if h.Name == name && h.StartedAt.Equal(nb.StartedAt) {
@@ -347,6 +329,7 @@ type fakeDriver struct {
 	startResult   *NotebookServer // returned by Start (nil → empty &NotebookServer{})
 	onStart       func()          // optional side-effect inside Start (e.g. a status report)
 	stopErr       error
+	onStop        func(name string) // what the runtime does when it stops one
 	deprovErr     error
 
 	provisionDone chan struct{} // closed when ProvisionVolume returns
@@ -392,7 +375,10 @@ func (d *fakeDriver) Start(_ context.Context, _ Notebook, _ *NotebookVolume, _ s
 	return &NotebookServer{}, nil
 }
 
-func (d *fakeDriver) Stop(_ context.Context, _ *NotebookServer) error {
+func (d *fakeDriver) Stop(_ context.Context, nb *NotebookServer) error {
+	if d.onStop != nil && d.stopErr == nil {
+		d.onStop(nb.Name)
+	}
 	select {
 	case d.stopCalled <- struct{}{}:
 	default:
@@ -756,11 +742,9 @@ func TestManager_Stop_RunningServer(t *testing.T) {
 		t.Error("driver.Stop not called")
 	}
 
-	// The driver accepted the stop: status is "stopping" until the runtime
-	// reports the final "stopped" through UpdateStatus.
-	nb := repo.get("nb-stop")
-	if nb.Status != StatusStopping {
-		t.Errorf("status = %q, want %q", nb.Status, StatusStopping)
+	// The end is the driver's to report, and this one said nothing.
+	if nb := repo.get("nb-stop"); nb.Status != StatusRunning {
+		t.Errorf("status = %q, want what the driver last reported", nb.Status)
 	}
 }
 
@@ -963,8 +947,8 @@ func TestManager_Delete_RunningServerCallsStop(t *testing.T) {
 	}
 }
 
-// A failed or still-starting K8s notebook keeps a crash-looping Pod (and a
-// pinned PVC) until its StatefulSet is scaled down, so Delete must stop it
+// A failed or still-starting K8s notebook has a crash-looping Pod (and a
+// pinned PVC) until it is stopped, so Delete must stop it
 // too — a live QA pass found project deletion leaving exactly that behind.
 func TestManager_Delete_NonRunningServerCallsStop(t *testing.T) {
 	for _, status := range []string{StatusFailed, StatusStarting, StatusProvisioning} {
@@ -974,6 +958,9 @@ func TestManager_Delete_NonRunningServerCallsStop(t *testing.T) {
 			m := NewWithStatusSink(repo, newFakeVols(), drv, nil)
 			ctx := context.Background()
 			_ = repo.Create(ctx, &NotebookServer{Name: "nb", Status: status})
+			drv.onStop = func(name string) {
+				_ = m.UpdateStatus(ctx, "project-a", name, StatusReport{Status: StatusStopped})
+			}
 
 			if err := m.Delete(ctx, "project-a", "nb"); err != nil {
 				t.Fatalf("Delete() error: %v", err)
@@ -1013,6 +1000,9 @@ func TestManager_Delete_ArchivesStoppedNotRunning(t *testing.T) {
 	ctx := context.Background()
 
 	_ = repo.Create(ctx, &NotebookServer{Name: "nb-del-status", Status: StatusRunning})
+	drv.onStop = func(name string) {
+		_ = m.UpdateStatus(ctx, "project-a", name, StatusReport{Status: StatusStopped})
+	}
 
 	if err := m.Delete(ctx, "project-a", "nb-del-status"); err != nil {
 		t.Fatalf("Delete() error: %v", err)
@@ -1146,30 +1136,6 @@ func TestManager_UpdateStatus_NotFound(t *testing.T) {
 	}
 }
 
-func TestManagerUpdateStatusClearsRuntimeFieldsWhenStopped(t *testing.T) {
-	repo := newFakeRepo()
-	m := NewWithStatusSink(repo, newFakeVols(), newFakeDriver(), nil)
-	ctx := context.Background()
-	_ = repo.Create(ctx, &NotebookServer{
-		Name:     "nb-stale-runtime",
-		Status:   StatusRunning,
-		Endpoint: "tunnel://worker-a?target=127.0.0.1:8888",
-		PID:      123,
-		Token:    "secret",
-	})
-
-	if err := m.UpdateStatus(ctx, "project-a", "nb-stale-runtime", StatusReport{Status: StatusStopped}); err != nil {
-		t.Fatalf("UpdateStatus() error: %v", err)
-	}
-	nb := repo.get("nb-stale-runtime")
-	if nb == nil {
-		t.Fatal("notebook not found")
-	}
-	if nb.Endpoint != "" || nb.PID != 0 || nb.Token != "" {
-		t.Fatalf("runtime fields not cleared: endpoint=%q pid=%d token=%q", nb.Endpoint, nb.PID, nb.Token)
-	}
-}
-
 // The driver-reported failure reason is kept on the record with its status and
 // replaced by the next status report, so a restarted notebook does not show
 // its old failure.
@@ -1218,8 +1184,6 @@ func (r *fakeRepo) Count(ctx context.Context, projectID string) (int, error) {
 	return len(items), err
 }
 
-func (d *fakeDriver) Remove(context.Context, *NotebookServer) error { return nil }
-
 func (d *fakeDriver) ValidateSpec(Notebook) error { return d.validateErr }
 
 func (d *fakeDriver) ValidateNewVolume(Notebook) error { return d.newVolumeErr }
@@ -1241,9 +1205,37 @@ func waitStarted(t *testing.T, repo *fakeRepo, name, want string) *NotebookServe
 	}
 }
 
+// A failed notebook still has a workload on K8s, which the driver goes on
+// seeing: it must be gone before the row says starting.
+func TestManager_Restart_StopsThePreviousRunFirst(t *testing.T) {
+	repo, vols, drv := newFakeRepo(), newFakeVols(), newFakeDriver()
+	m := NewWithStatusSink(repo, vols, drv, nil)
+	ctx := context.Background()
+	_ = vols.Create(ctx, &NotebookVolume{ProjectID: "project-a", ID: "vol", WorkDir: "/data", Status: VolumeStatusBound})
+	_ = repo.Create(ctx, &NotebookServer{Name: "nb", Status: StatusFailed, VolumeID: "vol"})
+	statusAtStop := ""
+	drv.onStop = func(name string) { statusAtStop = repo.get(name).Status }
+
+	if err := m.Restart(ctx, "project-a", "nb"); err != nil {
+		t.Fatal(err)
+	}
+	drv.waitStart(t)
+	if statusAtStop != StatusFailed {
+		t.Fatalf("status when the previous run was stopped = %q, want failed", statusAtStop)
+	}
+
+	drv.stopErr = errDriverUnavailable
+	_ = repo.SetStatus(ctx, "project-a", "nb", StatusFailed, "exit 1")
+	if err := m.Restart(ctx, "project-a", "nb"); err == nil {
+		t.Fatal("restarted although the previous run could not be stopped")
+	}
+	if nb := repo.get("nb"); nb.Status != StatusFailed || nb.Reason != "exit 1" {
+		t.Fatalf("notebook = %+v, want it left as it was", nb)
+	}
+}
+
 // The runtime reports the notebook failed before Start returns (the process
-// exits at once). Recording Start's result must keep that status and must not
-// bring back the endpoint/token the failure cleared.
+// exits at once). Recording Start's result must keep that status.
 func TestManager_Restart_StatusReportedDuringStartIsKept(t *testing.T) {
 	repo := newFakeRepo()
 	vols := newFakeVols()
@@ -1266,9 +1258,6 @@ func TestManager_Restart_StatusReportedDuringStartIsKept(t *testing.T) {
 	nb := waitStarted(t, repo, "nb-f", "/data/f/started")
 	if nb.Status != StatusFailed || nb.Reason != "exited: boom" {
 		t.Fatalf("status/reason = %q/%q, want the reported failed/exited: boom", nb.Status, nb.Reason)
-	}
-	if nb.Endpoint != "" || nb.Token != "" {
-		t.Fatalf("a failed notebook got a live endpoint/token back: %q/%q", nb.Endpoint, nb.Token)
 	}
 }
 

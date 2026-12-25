@@ -53,8 +53,8 @@ type Driver interface {
 	// and a namespace in runtime.namespaces).
 	ValidateSpec(spec ModelService) error
 	Deploy(ctx context.Context, spec ModelService, model ResolvedModel, yamlStr string) (*Service, error)
-	// Stop ends the deployment. Once it returns nil the driver reports no
-	// status for that deployment any more: Manager writes "stopped" then, and
-	// the next Deploy of the name is a new deployment.
+	// Stop ends the deployment and reports it stopped before returning nil.
+	// That is the driver's last report for this deployment; the next Deploy of
+	// the name is a new one.
 	Stop(ctx context.Context, svc *Service) error
 }

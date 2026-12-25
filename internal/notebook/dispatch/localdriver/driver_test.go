@@ -24,6 +24,7 @@ type fakeRuntime struct {
 	started     []notebookdriver.StartRequest
 	startErr    error
 	validateErr error
+	onStop      func()
 	block       chan struct{} // if set, Start waits on this before returning
 
 	recoverFn func(ctx context.Context, onRecovered func(notebookdriver.RecoveredHandle) func(string), onTerminal func(notebookdriver.RecoveredHandle, string)) error
@@ -42,7 +43,12 @@ func (r *fakeRuntime) Start(_ context.Context, req notebookdriver.StartRequest) 
 	return &notebookdriver.StartedHandle{Endpoint: "http://127.0.0.1:0", PID: 4242}, nil
 }
 
-func (r *fakeRuntime) Stop(context.Context, string) error { return nil }
+func (r *fakeRuntime) Stop(context.Context, string) error {
+	if r.onStop != nil {
+		r.onStop()
+	}
+	return nil
+}
 
 func (r *fakeRuntime) ValidateSpec(notebook.Notebook) error { return r.validateErr }
 
@@ -249,6 +255,30 @@ func TestStopReleasesPortForReuse(t *testing.T) {
 	d.mu.Unlock()
 	if stillReserved {
 		t.Fatal("port still reserved after Stop")
+	}
+}
+
+// A container that a stop kills exits with an error code. That is no failure,
+// and it is reported before Stop returns.
+func TestStopReportsStoppedHoweverTheRuntimeExits(t *testing.T) {
+	rt := &fakeRuntime{}
+	d, reports := newTestDriver(t, rt)
+	vol := &notebook.NotebookVolume{ID: "vol-1", WorkDir: t.TempDir()}
+	if _, err := d.Start(context.Background(), testSpec("proj", "nb"), vol, ""); err != nil {
+		t.Fatal(err)
+	}
+	awaitReport(t, reports)
+	rt.onStop = func() { rt.lastRequest().OnExit(notebook.StatusFailed) }
+	if err := d.Stop(context.Background(), &notebook.NotebookServer{ProjectID: "proj", Name: "nb"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(reports) == 0 {
+		t.Fatal("Stop returned without a report")
+	}
+	for len(reports) > 0 {
+		if r := <-reports; r.status != notebook.StatusStopped {
+			t.Fatalf("status = %q, want stopped", r.status)
+		}
 	}
 }
 

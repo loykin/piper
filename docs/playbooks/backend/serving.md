@@ -12,22 +12,25 @@
   answers 400 and leaves the current service untouched. Manager alone marks
   a deployment failed; callers must not.
 - Serving status writes carry a reason the same way
-  (`Repository.SetStatus/SetStatusEndpoint(…, status, reason, …)`,
+  (`Repository.SetStatusEndpoint(…, status, reason, …)`,
   `services.reason` / `service_history.reason`): a deploy error, the local
   driver's health-check timeout or the last output line before the process or
   container exited (`localdriver.tailSink`), and on K8s the exited container's
   exit code, reason and termination message, or why its image cannot be pulled.
-- `Manager.Stop` calls `Driver.Stop` first and writes status only after it
-  succeeds; there is no `stopping` status. A live service becomes `stopped`.
-  A `failed` service keeps `failed` and its reason, so the history row
-  Delete archives is the real outcome. If the driver fails, nothing is
-  written (`TestManagerStopDriverFailureLeavesStatusUnchanged`). Once
-  `Driver.Stop` has returned, the driver reports nothing for that deployment
-  and remembers nothing of it: the local driver drops its slot, the K8s driver
-  does not stop within an `Observe` tick. A late report would leave a stopped
-  service `running`, and a remembered `running` would leave the next deployment
-  of the name `starting` (`TestObserveDoesNotReviveAStoppedService`,
-  `TestObserveReportsARedeployedService`).
+- `Driver.Stop` ends the deployment and reports `stopped`, its last report for
+  that deployment; `Manager.Stop` only calls it. There is no `stopping`
+  status, and a `failed` service keeps `failed` and its reason
+  (`StatusSink.Update`), so the history row Delete archives is the real
+  outcome. If the driver fails, nothing is written
+  (`TestManagerStopDriverFailureLeavesStatusUnchanged`). A report after Stop's
+  would leave a stopped service `running`, so each driver makes them under one
+  lock: the local driver checks that the deployment is still current, the K8s
+  driver does not stop within an `Observe` tick
+  (`TestObserveDoesNotReviveAStoppedService`).
+
+- No status clears the address (`endpoint`) Deploy assigned: a failed service
+  on K8s may run again at it. Whether a service can be reached is its status,
+  which the proxy checks and the UI follows.
 
 ## History
 
@@ -49,8 +52,7 @@
   deployment sets anew.
 - `history.Entry` holds only fields every history fills. A field one history
   leaves empty belongs to the other's own type: `endpoint` (where the
-  deployment served) is a service-history field; a notebook's endpoint is
-  cleared before its run is archived. No history carries a `pid` — the pid of
+  deployment served) is a service-history field. No history carries a `pid` — the pid of
   an ended process means nothing. The `pid` columns of both history tables
   and `notebook_history.endpoint` are no longer written or read.
 
@@ -151,18 +153,16 @@
   Same constraint the docker/baremetal serving driver has — `Deploy` returns
   fast with `status=starting`, and the real `running`/`failed` transition is
   detected by the same kind of long-running `Observe` background goroutine
-  notebook's K8s driver uses. A Deployment whose row is missing is skipped
-  for that tick only (its last status is forgotten so the next tick reports
-  again), never remembered as an orphan: a delete and redeploy reuses the
-  name.
+  notebook's K8s driver uses. It reports what it sees on every tick and keeps
+  no copy of what it reported: the row is what a report is compared with.
   `running` means what it means on the other runtimes: the container answered
   the health check once after it started. The driver hands `health_path` to
   Kubernetes as a `startupProbe`, not a readiness probe, which would keep
   asking and take a server busy with a long request out of service. A probe
   accepts only 2xx and 3xx, so for the default path `/`, which on the other
   runtimes any answer below 500 satisfies, it checks that the port is open.
-  A container that has not answered after 10 minutes is killed, and so
-  `failed`.
+  On every runtime a service that has not answered after 10 minutes is
+  stopped, and so `failed`: loading a large model takes minutes.
 - `failed` on K8s, for services and notebooks, is decided by one function,
   `k8smanifest.PodFailureReason`: the workload is not ready and a container of
   it has exited (now, or before its present restart), or its image cannot be

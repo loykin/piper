@@ -101,7 +101,7 @@ func (h *Handler) createService(c *gin.Context) {
 		}
 		if existing != nil {
 			state := existing.Status
-			if existing.Endpoint != "" {
+			if existing.Status == StatusRunning {
 				state += ", " + existing.Endpoint
 			}
 			c.JSON(http.StatusConflict, httpx.ErrorResponse{

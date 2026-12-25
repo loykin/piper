@@ -40,7 +40,6 @@ import (
 	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/manifest"
 	k8smanifest "github.com/loykin/piper/internal/manifest/k8s"
-	"github.com/loykin/piper/internal/manifest/k8s/reported"
 	iprocess "github.com/loykin/piper/internal/process"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/serving/servingdriver"
@@ -97,11 +96,9 @@ type Driver struct {
 	// report what it listed before the Deployment was deleted.
 	observeMu sync.Mutex
 
-	// reported drops repeated status reports per "projectID:name".
-	reported *reported.Tracker
-
+	// logCancels has the log stream of each running "projectID:name", also
+	// after the stream ended: a running service's log is read once.
 	logMu      sync.Mutex
-	logGens    map[string]uint64
 	logCancels map[string]context.CancelFunc
 }
 
@@ -121,8 +118,6 @@ func New(cfg Config) (*Driver, error) {
 	}
 	return &Driver{
 		cfg:        cfg,
-		reported:   reported.New(),
-		logGens:    make(map[string]uint64),
 		logCancels: make(map[string]context.CancelFunc),
 	}, nil
 }
@@ -314,7 +309,7 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 }
 
 // Stop deletes the service's Deployment, Service, and access Secret, and
-// forgets the deployment, so the next one of this name reports its own status.
+// reports it stopped.
 func (d *Driver) Stop(ctx context.Context, svc *serving.Service) error {
 	name := servingResourceName(svc.ProjectID, svc.Name)
 	ns := svc.Namespace
@@ -332,10 +327,8 @@ func (d *Driver) Stop(ctx context.Context, svc *serving.Service) error {
 	if err := d.cfg.Client.CoreV1().Secrets(ns).Delete(ctx, accessSecretName(svc.ProjectID, svc.Name), metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
 		return err
 	}
-	key := servingKey(svc.ProjectID, svc.Name)
-	d.reported.Forget(key)
-	d.stopLogStream(key)
-	return nil
+	d.stopLogStream(servingKey(svc.ProjectID, svc.Name))
+	return d.cfg.ReportStatus(svc.ProjectID, svc.Name, serving.StatusStopped, "", "")
 }
 
 // accessSecretName is the per-service access Secret. Every Secret Piper
@@ -375,8 +368,8 @@ func argEnv(env []corev1.EnvVar) map[string]string {
 	return out
 }
 
-// Observe polls each configured namespace's serving Deployments for status
-// transitions and reports changes via cfg.ReportStatus. Call once at
+// Observe polls each configured namespace's serving Deployments and
+// reports their status via cfg.ReportStatus. Call once at
 // startup as a long-running background goroutine.
 func (d *Driver) Observe(ctx context.Context) {
 	ticker := time.NewTicker(d.cfg.ObserveInterval)
@@ -415,14 +408,11 @@ func (d *Driver) observeOnce(ctx context.Context) {
 			} else if status == serving.StatusFailed {
 				reason = replicaFailureReason(deployment)
 			}
-			if projectID == "" || name == "" || status == "" || !d.statusChanged(key, status) {
+			if projectID == "" || name == "" {
 				continue
 			}
 			if err := d.cfg.ReportStatus(projectID, name, status, reason, ""); err != nil {
 				if errors.Is(err, serving.ErrNotFound) {
-					// No row this tick; report again next tick in case one
-					// appears (a delete and redeploy reuses the name).
-					d.reported.Forget(key)
 					slog.Debug("k8sdriver: serving workload has no service row", "project_id", projectID, "name", name, "namespace", ns, "deployment", deployment.Name)
 					continue
 				}
@@ -436,8 +426,6 @@ func (d *Driver) observeOnce(ctx context.Context) {
 		}
 	}
 }
-
-func (d *Driver) statusChanged(key, status string) bool { return d.reported.StatusChanged(key, status) }
 
 func observedDeploymentStatus(deployment *appsv1.Deployment) string {
 	desired := int32(1)
@@ -468,8 +456,8 @@ func replicaFailureReason(deployment *appsv1.Deployment) string {
 }
 
 // ensureServingLogStream starts a PodLogs stream for the first running pod
-// of a serving Deployment. A no-op when LogStore is not configured or a
-// stream for the same key is already active.
+// of a serving Deployment. A no-op when LogStore is not configured or this
+// deployment's log has a stream already.
 func (d *Driver) ensureServingLogStream(ctx context.Context, projectID, name string, deployment *appsv1.Deployment) {
 	if d.cfg.LogStore == nil {
 		return
@@ -481,8 +469,6 @@ func (d *Driver) ensureServingLogStream(ctx context.Context, projectID, name str
 		return
 	}
 	streamCtx, cancel := context.WithCancel(ctx)
-	d.logGens[key]++
-	gen := d.logGens[key]
 	d.logCancels[key] = cancel
 	d.logMu.Unlock()
 
@@ -491,13 +477,6 @@ func (d *Driver) ensureServingLogStream(ctx context.Context, projectID, name str
 	runID := "svc:" + name
 
 	go func() {
-		defer func() {
-			d.logMu.Lock()
-			if d.logGens[key] == gen {
-				delete(d.logCancels, key)
-			}
-			d.logMu.Unlock()
-		}()
 		secrets, err := k8smanifest.SecretEnvValues(streamCtx, d.cfg.Client, ns, accessSecretName(projectID, name))
 		if err != nil {
 			return

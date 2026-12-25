@@ -231,11 +231,9 @@ func (m *Manager) CreateWithVolume(ctx context.Context, projectID string, spec N
 	return nb, nil
 }
 
-// Stop halts the server process but keeps the DB record and volume. The
-// driver goes first and the status is written only after it succeeds, so a
-// driver failure leaves the row as it was. The status write is guarded: a
-// failed notebook keeps failed and its reason, and a stop the driver already
-// reported is not overwritten. Driver status reports then set stopped.
+// Stop ends the server but keeps the DB record and volume. The driver reports
+// the end; if it fails the row stays as it was. A failed notebook keeps failed
+// and its reason.
 func (m *Manager) Stop(ctx context.Context, projectID, name string) error {
 	if projectID == "" {
 		return fmt.Errorf("notebook: project ID is required")
@@ -247,14 +245,11 @@ func (m *Manager) Stop(ctx context.Context, projectID, name string) error {
 	if nb == nil {
 		return fmt.Errorf("%w: notebook %q", ErrNotFound, name)
 	}
-	if nb.Status == StatusStopped || nb.Status == StatusStopping {
+	if nb.Status == StatusStopped {
 		return nil
 	}
 	if err := m.driver.Stop(ctx, nb); err != nil {
 		return fmt.Errorf("notebook: stop: %w", err)
-	}
-	if err := m.repo.MarkStopping(ctx, projectID, name); err != nil {
-		return fmt.Errorf("notebook: mark stopping: %w", err)
 	}
 	return nil
 }
@@ -305,6 +300,12 @@ func (m *Manager) Restart(ctx context.Context, projectID, name string) error {
 	}
 	spec.Metadata.ProjectID = projectID
 
+	// A failed notebook still has a workload on K8s; nothing of the previous
+	// run may be seen once the row says starting.
+	if err := m.driver.Stop(ctx, nb); err != nil {
+		return fmt.Errorf("notebook: stop before restart: %w", err)
+	}
+
 	// A new run begins; the previous one was recorded in history when it
 	// ended (FinishRun).
 	if err := m.repo.StartRun(ctx, projectID, name); err != nil {
@@ -341,26 +342,11 @@ func (m *Manager) Delete(ctx context.Context, projectID, name string) error {
 		return fmt.Errorf("%w: notebook %q", ErrNotFound, name)
 	}
 
-	// Stop every non-stopped workload, not just "running" ones: a failed or
-	// still-starting K8s notebook keeps a StatefulSet whose Pod crash-loops
-	// (and pins its PVC) until scaled down. Driver Stop is idempotent when
-	// the workload is already gone.
-	if nb.Status != StatusStopped {
-		if err := m.driver.Stop(ctx, nb); err != nil {
-			return fmt.Errorf("notebook: stop before delete: %w", err)
-		}
-		// End the run here so it is recorded before the row goes away. The
-		// driver may report the same stop concurrently; FinishRun records it
-		// once, and a failed notebook's run was already recorded as failed.
-		if _, err := m.repo.FinishRun(ctx, projectID, name, StatusStopped, ""); err != nil {
-			return fmt.Errorf("notebook: mark stopped before delete: %w", err)
-		}
-	}
-
-	// Delete the runtime objects before the record, so a failure leaves the
-	// record in place for a retry instead of an untracked workload.
-	if err := m.driver.Remove(ctx, nb); err != nil {
-		return fmt.Errorf("notebook: remove runtime objects: %w", err)
+	// Before the record goes: the driver reports the end, which records the run,
+	// and a failure leaves the record in place for a retry instead of an
+	// untracked workload.
+	if err := m.driver.Stop(ctx, nb); err != nil {
+		return fmt.Errorf("notebook: stop before delete: %w", err)
 	}
 
 	// Remove the server record.

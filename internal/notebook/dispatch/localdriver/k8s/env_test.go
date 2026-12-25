@@ -48,7 +48,7 @@ func TestStartKeepsTemplateResourcesAndPassesEnv(t *testing.T) {
 	if len(c.Env) != 2 || c.Env[0].Value != "v" || c.Env[1].ValueFrom.SecretKeyRef.Name != secretName {
 		t.Fatalf("env = %+v", c.Env)
 	}
-	if err := d.Remove(ctx, &notebook.NotebookServer{ProjectID: "proj", Name: "nb"}); err != nil {
+	if err := d.Stop(ctx, &notebook.NotebookServer{ProjectID: "proj", Name: "nb"}); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
 	if _, err := client.CoreV1().Secrets("nb-ns").Get(ctx, secretName, metav1.GetOptions{}); !k8serrors.IsNotFound(err) {

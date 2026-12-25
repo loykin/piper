@@ -45,13 +45,10 @@ export function getNotebookColumns(
         const { name, status } = row.original
         const isBusy = busy === name
         const isStarting = status === 'provisioning' || status === 'starting'
-        const isStopping = status === 'stopping'
         return (
           <RowActions>
-            {(isStarting || isStopping) && (
-              <span className="text-xs text-muted-foreground animate-pulse px-2">
-                {isStarting ? 'Starting…' : 'Stopping…'}
-              </span>
+            {isStarting && (
+              <span className="text-xs text-muted-foreground animate-pulse px-2">Starting…</span>
             )}
             {status === 'running' && can('ANY /notebooks/{name}/proxy/{path}') && (
               <Tooltip>

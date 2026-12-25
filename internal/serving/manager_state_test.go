@@ -3,6 +3,7 @@ package serving
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -36,22 +37,12 @@ func (r *stateTestRepo) Upsert(_ context.Context, svc *Service) error {
 	r.service = cloneService(svc)
 	return nil
 }
-func (r *stateTestRepo) SetStatus(_ context.Context, _, name, status, reason string) error {
+func (r *stateTestRepo) SetStatusEndpoint(_ context.Context, _, name, status, reason, endpoint string) error {
 	r.statusWrites = append(r.statusWrites, status)
 	if r.service != nil && r.service.Name == name {
 		r.service.Status = status
 		r.service.Reason = reason
-	}
-	return nil
-}
-func (r *stateTestRepo) SetStatusEndpoint(_ context.Context, _, name, status, reason, endpoint string) error {
-	if r.service != nil && r.service.Name == name {
-		r.service.Status = status
-		r.service.Reason = reason
-		if status == StatusStopped || status == StatusFailed {
-			r.service.Endpoint = ""
-			r.service.PID = 0
-		} else if endpoint != "" {
+		if endpoint != "" {
 			r.service.Endpoint = endpoint
 		}
 	}
@@ -59,9 +50,7 @@ func (r *stateTestRepo) SetStatusEndpoint(_ context.Context, _, name, status, re
 }
 func (r *stateTestRepo) SetRuntime(_ context.Context, svc *Service) error {
 	if r.service != nil && r.service.Name == svc.Name {
-		if r.service.Status != StatusStopped && r.service.Status != StatusFailed {
-			r.service.Endpoint, r.service.PID = svc.Endpoint, svc.PID
-		}
+		r.service.Endpoint, r.service.PID = svc.Endpoint, svc.PID
 		r.service.Namespace = svc.Namespace
 	}
 	return nil
@@ -129,18 +118,24 @@ func TestManagerStopDriverFailureLeavesStatusUnchanged(t *testing.T) {
 	}
 }
 
-// TestManagerStopRecordsStoppedOnSuccess: a successful Stop writes the
-// terminal "stopped" once, so a caller that deletes the service right after
-// Stop (the UI's delete flow) archives a terminal status in history.
-func TestManagerStopRecordsStoppedOnSuccess(t *testing.T) {
-	repo := &stateTestRepo{service: &Service{Name: "demo", Status: StatusRunning}}
-	m := NewWithStatusSink(repo, &stateTestDriver{}, nil)
-
-	if err := m.Stop(context.Background(), "project-a", "demo"); err != nil {
-		t.Fatalf("Stop() error: %v", err)
+// A stop's end is the driver's report, stored once; a caller that deletes the
+// service right after Stop (the UI's delete flow) archives a terminal status.
+// Drivers report on every look, so a repeated report writes nothing, and the
+// stop of a failed service does not hide that it failed.
+func TestStatusSinkStoresOnlyChanges(t *testing.T) {
+	ctx := context.Background()
+	repo := &stateTestRepo{service: &Service{Name: "demo", Status: StatusStarting}}
+	sink := NewStatusSink(repo)
+	for _, r := range [][2]string{
+		{StatusRunning, ""}, {StatusRunning, ""},
+		{StatusFailed, "exit 1"}, {StatusFailed, "exit 1; restarted twice"}, {StatusStopped, ""},
+	} {
+		if err := sink.Update(ctx, "project-a", "demo", r[0], r[1], ""); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if repo.service.Status != StatusStopped || len(repo.statusWrites) != 1 {
-		t.Fatalf("status = %q, writes = %v; want one write of %q", repo.service.Status, repo.statusWrites, StatusStopped)
+	if got := strings.Join(repo.statusWrites, " "); got != "running failed" || repo.service.Reason != "exit 1" {
+		t.Fatalf("writes = %q, reason = %q; want running and failed once, with the first reason", got, repo.service.Reason)
 	}
 }
 
@@ -224,14 +219,11 @@ func TestManagerUpdateStatusPreservesDeploymentMetadata(t *testing.T) {
 	}}
 	m := NewWithStatusSink(repo, &stateTestDriver{}, nil)
 
-	if err := m.UpdateStatus(context.Background(), "project-a", "demo", StatusStopped, "", ""); err != nil {
+	if err := m.status.Update(context.Background(), "project-a", "demo", StatusStopped, "", ""); err != nil {
 		t.Fatalf("UpdateStatus() error: %v", err)
 	}
 	if repo.service.RunID != "run-1" || repo.service.YAML != "service-yaml" {
 		t.Fatalf("deployment metadata changed: run=%q yaml=%q", repo.service.RunID, repo.service.YAML)
-	}
-	if repo.service.Endpoint != "" || repo.service.PID != 0 {
-		t.Fatalf("terminal runtime state not cleared: endpoint=%q pid=%d", repo.service.Endpoint, repo.service.PID)
 	}
 }
 
@@ -243,7 +235,7 @@ func TestManagerStatusOnlySyncPreservesEndpoint(t *testing.T) {
 	}}
 	m := NewWithStatusSink(repo, &stateTestDriver{}, nil)
 
-	if err := m.UpdateStatus(context.Background(), "project-a", "demo", StatusRunning, "", ""); err != nil {
+	if err := m.status.Update(context.Background(), "project-a", "demo", StatusRunning, "", ""); err != nil {
 		t.Fatalf("UpdateStatus() error: %v", err)
 	}
 	if repo.service.Endpoint != "http://worker:8080" {
@@ -396,13 +388,13 @@ func TestManagerStopKeepsFailedStatusAndReason(t *testing.T) {
 func TestManagerUpdateStatusStoresReason(t *testing.T) {
 	repo := &stateTestRepo{service: &Service{ProjectID: "project-a", Name: "demo", Status: StatusStarting}}
 	m := NewWithStatusSink(repo, &stateTestDriver{}, nil)
-	if err := m.UpdateStatus(context.Background(), "project-a", "demo", StatusFailed, "health check / did not succeed within 30s", ""); err != nil {
+	if err := m.status.Update(context.Background(), "project-a", "demo", StatusFailed, "health check / did not succeed within 30s", ""); err != nil {
 		t.Fatal(err)
 	}
 	if repo.service.Reason != "health check / did not succeed within 30s" {
 		t.Fatalf("reason = %q", repo.service.Reason)
 	}
-	if err := m.UpdateStatus(context.Background(), "project-a", "demo", StatusRunning, "", "http://x"); err != nil {
+	if err := m.status.Update(context.Background(), "project-a", "demo", StatusRunning, "", "http://x"); err != nil {
 		t.Fatal(err)
 	}
 	if repo.service.Reason != "" {

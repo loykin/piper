@@ -57,13 +57,9 @@ func (r *notebookRepo) SetRuntime(ctx context.Context, nb *notebook.NotebookServ
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		res, err := db.ExecContext(ctx,
 			`UPDATE notebook_servers
-			 SET endpoint=CASE WHEN status IN (?, ?) THEN '' ELSE ? END,
-			     token=CASE WHEN status IN (?, ?) THEN '' ELSE ? END,
-			     work_dir=?, updated_at=?
+			 SET endpoint=?, token=?, work_dir=?, updated_at=?
 			 WHERE project_id=? AND name=?`,
-			notebook.StatusStopped, notebook.StatusFailed, nb.Endpoint,
-			notebook.StatusStopped, notebook.StatusFailed, nb.Token,
-			nb.WorkDir, time.Now(), nb.ProjectID, nb.Name)
+			nb.Endpoint, nb.Token, nb.WorkDir, time.Now(), nb.ProjectID, nb.Name)
 		if err != nil {
 			return err
 		}
@@ -144,16 +140,6 @@ func (r *notebookRepo) SetStatus(ctx context.Context, projectID, name, status, r
 	})
 }
 
-// MarkStopping moves a live notebook to stopping. The status guard leaves
-// a notebook that is already stopped or failed as it is.
-func (r *notebookRepo) MarkStopping(ctx context.Context, projectID, name string) error {
-	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		_, err := db.ExecContext(ctx,
-			`UPDATE notebook_servers SET status='stopping', reason='', updated_at=? WHERE project_id=? AND name=? AND status IN ('provisioning','starting','running')`, time.Now(), projectID, name)
-		return err
-	})
-}
-
 func (r *notebookRepo) List(ctx context.Context, projectID string, limit, offset int) ([]*notebook.NotebookServer, error) {
 	query := `SELECT ` + notebookCols + ` FROM notebook_servers WHERE project_id=? ORDER BY created_at DESC`
 	args := []any{projectID}
@@ -222,7 +208,7 @@ func (r *notebookRepo) FinishRun(ctx context.Context, projectID, name, status, r
 	err := r.RunTx(ctx, func(ctx context.Context, tx *sqlx.Tx) error {
 		now := time.Now()
 		res, err := tx.ExecContext(ctx,
-			`UPDATE notebook_servers SET status=?, reason=?, endpoint='', pid=0, token='', updated_at=?
+			`UPDATE notebook_servers SET status=?, reason=?, updated_at=?
 			 WHERE project_id=? AND name=? AND status NOT IN (?, ?)`,
 			status, reason, now, projectID, name, notebook.StatusStopped, notebook.StatusFailed)
 		if err != nil {

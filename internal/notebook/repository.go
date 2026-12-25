@@ -14,8 +14,9 @@ type Repository interface {
 	GetByVolumeID(ctx context.Context, projectID, volumeID string) (*NotebookServer, error)
 	// SetRuntime records what Driver.Start assigned (work_dir, endpoint,
 	// token) on the row the manager wrote before starting. It never
-	// touches status, which the runtime may already have reported; endpoint
-	// and token stay cleared when that report ended the run (stopped/failed).
+	// touches status, which the runtime may already have reported. They are the
+	// run's until the next start: a failed notebook on K8s may run again at the
+	// same address with the same token.
 	// It returns ErrNotFound when the row is gone (deleted during Start).
 	SetRuntime(ctx context.Context, nb *NotebookServer) error
 	// ApplyStatusReport writes what a runtime observed, column by column:
@@ -27,10 +28,6 @@ type Repository interface {
 	ApplyStatusReport(ctx context.Context, projectID, name string, r StatusReport) (previousStatus, volumeID string, err error)
 	// SetStatus sets status and the reason for it ("" when there is none).
 	SetStatus(ctx context.Context, projectID, name, status, reason string) error
-	// MarkStopping sets status stopping and clears the reason, only while
-	// the notebook is live (provisioning, starting or running). A stopped or
-	// failed notebook keeps its status and reason.
-	MarkStopping(ctx context.Context, projectID, name string) error
 	// List returns notebooks for projectID, newest first. limit 0 means no
 	// limit; offset is only meaningful when limit > 0.
 	List(ctx context.Context, projectID string, limit, offset int) ([]*NotebookServer, error)
@@ -44,7 +41,7 @@ type Repository interface {
 	// current time: a new run begins (restart).
 	StartRun(ctx context.Context, projectID, name string) error
 	// FinishRun ends the current run: it sets status (stopped or failed) and
-	// reason, clears the live connection fields, and records the run in
+	// reason, and records the run in
 	// notebook_history — all in one transaction, and only if the notebook
 	// was not already stopped or failed. A run has one history row: if the
 	// runtime revived it on its own (K8s restarting a crashed container)

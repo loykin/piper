@@ -55,6 +55,7 @@ type activeNotebook struct {
 	name      string
 	port      int
 	gen       uint64 // distinguishes stale OnExit callbacks from a superseded start
+	stopping  bool   // Stop ends it, however the runtime calls that end
 }
 
 // Driver implements notebook.Driver directly against a local
@@ -132,12 +133,6 @@ func (d *Driver) ProvisionVolume(_ context.Context, vol *notebook.NotebookVolume
 }
 
 // DeprovisionVolume removes the host work directory backing vol.
-// Remove is Stop: the docker/process backends already delete the container
-// or process when stopping, leaving no other runtime objects.
-func (d *Driver) Remove(ctx context.Context, nb *notebook.NotebookServer) error {
-	return d.Stop(ctx, nb)
-}
-
 func (d *Driver) DeprovisionVolume(_ context.Context, vol *notebook.NotebookVolume) error {
 	if vol.ID == "" {
 		return nil
@@ -223,7 +218,7 @@ func (d *Driver) Start(_ context.Context, spec notebook.Notebook, vol *notebook.
 func (d *Driver) startAsync(spec notebook.Notebook, projectID, name, key string, gen uint64, workDir string, port int, token, baseURL, endpoint, _ string) {
 	if err := os.MkdirAll(workDir, 0755); err != nil {
 		slog.Error("localdriver: cannot create work dir", "name", name, "err", err)
-		d.failStart(key, gen, port, projectID, name, workDir, err)
+		d.observed(key, gen, notebook.StatusReport{Status: notebook.StatusFailed, Reason: err.Error()})
 		return
 	}
 
@@ -232,7 +227,7 @@ func (d *Driver) startAsync(spec notebook.Notebook, projectID, name, key string,
 		resolved, err := d.cfg.EnvResolver(context.Background(), projectID, spec.Spec.Options.Env)
 		if err != nil {
 			slog.Error("localdriver: env resolution failed", "name", name, "err", err)
-			d.failStart(key, gen, port, projectID, name, workDir, err)
+			d.observed(key, gen, notebook.StatusReport{Status: notebook.StatusFailed, Reason: err.Error()})
 			return
 		}
 		extraEnv = buildNotebookEnv(spec.Spec.Options.Env, resolved)
@@ -257,17 +252,7 @@ func (d *Driver) startAsync(spec notebook.Notebook, projectID, name, key string,
 		ExtraEnv:    extraEnv,
 		LogSink:     nbSink,
 		OnExit: func(status string) {
-			d.mu.Lock()
-			nb := d.notebooks[key]
-			current := nb != nil && nb.gen == gen
-			if current {
-				delete(d.notebooks, key)
-				delete(d.reservedPorts, port)
-			}
-			d.mu.Unlock()
-			if current {
-				d.report(projectID, name, exitReport(status))
-			}
+			d.observed(key, gen, exitReport(status))
 		},
 	})
 	if err != nil {
@@ -275,16 +260,7 @@ func (d *Driver) startAsync(spec notebook.Notebook, projectID, name, key string,
 			nbSink.Stop()
 		}
 		slog.Error("localdriver: start failed", "name", name, "err", err)
-		d.failStart(key, gen, port, projectID, name, workDir, err)
-		return
-	}
-
-	// Guard against a fast exit that already fired OnExit before we get here.
-	d.mu.Lock()
-	nb := d.notebooks[key]
-	stillCurrent := nb != nil && nb.gen == gen
-	d.mu.Unlock()
-	if !stillCurrent {
+		d.observed(key, gen, notebook.StatusReport{Status: notebook.StatusFailed, Reason: err.Error()})
 		return
 	}
 
@@ -292,23 +268,29 @@ func (d *Driver) startAsync(spec notebook.Notebook, projectID, name, key string,
 	if statusToken == "" {
 		statusToken = token
 	}
-	d.report(projectID, name, notebook.StatusReport{
+	d.observed(key, gen, notebook.StatusReport{
 		Status: notebook.StatusRunning, Endpoint: endpoint, WorkDir: workDir,
 		Token: statusToken, PID: started.PID, Env: started.EnvPath,
 	})
 }
 
-func (d *Driver) failStart(key string, gen uint64, port int, projectID, name, workDir string, cause error) {
+// observed reports what the runtime did with run gen, unless that run is over.
+// It holds mu, so nothing follows Stop's own report.
+func (d *Driver) observed(key string, gen uint64, r notebook.StatusReport) {
 	d.mu.Lock()
-	current := d.notebooks[key] != nil && d.notebooks[key].gen == gen
-	if current {
+	defer d.mu.Unlock()
+	nb := d.notebooks[key]
+	if nb == nil || nb.gen != gen {
+		return
+	}
+	if r.Status != notebook.StatusRunning {
+		if nb.stopping {
+			r = notebook.StatusReport{Status: notebook.StatusStopped}
+		}
 		delete(d.notebooks, key)
-		delete(d.reservedPorts, port)
+		delete(d.reservedPorts, nb.port)
 	}
-	d.mu.Unlock()
-	if current {
-		d.report(projectID, name, notebook.StatusReport{Status: notebook.StatusFailed, Reason: cause.Error(), WorkDir: workDir})
-	}
+	d.report(nb.projectID, nb.name, r)
 }
 
 // exitReport describes a notebook server that exited on its own. The driver
@@ -327,39 +309,26 @@ func (d *Driver) report(projectID, name string, r notebook.StatusReport) {
 	}
 }
 
-// Stop terminates the runtime instance without touching storage.
-func (d *Driver) Stop(_ context.Context, nb *notebook.NotebookServer) error {
+// Stop implements notebook.Driver. The backends remove the container or
+// process when they stop it.
+func (d *Driver) Stop(ctx context.Context, nb *notebook.NotebookServer) error {
 	key := notebookKey(nb.ProjectID, nb.Name)
-
 	d.mu.Lock()
-	active, ok := d.notebooks[key]
-	d.mu.Unlock()
-
-	if !ok {
-		// Best-effort stop: it may be running but missing from our map
-		// after a recovery miss. If it's already stopped, Stop is a no-op.
-		if err := d.driver.Stop(context.Background(), runtimeName(nb.ProjectID, nb.Name)); err != nil {
-			return err
-		}
-		d.report(nb.ProjectID, nb.Name, notebook.StatusReport{Status: notebook.StatusStopped})
-		return nil
+	active := d.notebooks[key]
+	if active != nil {
+		active.stopping = true
 	}
-
-	if err := d.driver.Stop(context.Background(), runtimeName(active.projectID, active.name)); err != nil {
+	d.mu.Unlock()
+	if err := d.driver.Stop(ctx, runtimeName(nb.ProjectID, nb.Name)); err != nil {
 		return err
 	}
-
 	d.mu.Lock()
-	current := d.notebooks[key] != nil && d.notebooks[key].gen == active.gen
-	if current {
+	defer d.mu.Unlock()
+	if active != nil && d.notebooks[key] == active {
 		delete(d.notebooks, key)
 		delete(d.reservedPorts, active.port)
 	}
-	d.mu.Unlock()
-	if current {
-		d.report(active.projectID, active.name, notebook.StatusReport{Status: notebook.StatusStopped})
-	}
-	return nil
+	return d.cfg.ReportStatus(nb.ProjectID, nb.Name, notebook.StatusReport{Status: notebook.StatusStopped})
 }
 
 // Recover reattaches to notebooks that survived a process restart. Call
@@ -383,17 +352,7 @@ func (d *Driver) Recover(ctx context.Context) error {
 		d.mu.Unlock()
 
 		return func(status string) {
-			d.mu.Lock()
-			nb := d.notebooks[key]
-			current := nb != nil && nb.gen == gen
-			if current {
-				delete(d.notebooks, key)
-				delete(d.reservedPorts, rec.Port)
-			}
-			d.mu.Unlock()
-			if current {
-				d.report(rec.ProjectID, rec.Name, notebook.StatusReport{Status: status})
-			}
+			d.observed(key, gen, notebook.StatusReport{Status: status})
 		}
 	}
 	onTerminal := func(rec notebookdriver.RecoveredHandle, status string) {

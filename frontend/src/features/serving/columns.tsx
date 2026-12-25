@@ -42,7 +42,7 @@ export const serviceColumns: DataGridColumnDef<Service>[] = [
     header: 'Endpoint',
     meta: { minWidth: 160 },
     cell: ({ row }) => {
-      const ep = row.original.endpoint
+      const ep = row.original.status === 'running' && row.original.endpoint
       return ep ? (
         <a href={ep} target="_blank" rel="noreferrer"
           className="block truncate font-mono text-xs text-primary hover:underline"

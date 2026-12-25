@@ -5771,7 +5771,7 @@ export interface components {
             project_id?: string;
             name?: string;
             /** @enum {string} */
-            status?: "provisioning" | "starting" | "running" | "stopping" | "stopped" | "failed";
+            status?: "provisioning" | "starting" | "running" | "stopped" | "failed";
             env?: string;
             /** @description Read from yaml (the container image the manifest names); empty for baremetal. */
             image?: string;

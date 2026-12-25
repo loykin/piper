@@ -3,14 +3,12 @@ package k8sdriver
 import (
 	"context"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
-	k8stesting "k8s.io/client-go/testing"
-
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
@@ -217,12 +215,10 @@ func TestStartCreatesStatefulSetAndService(t *testing.T) {
 	}
 }
 
-// Deleting a notebook must leave no workload objects behind (only its
-// volume): the Service is owned by the StatefulSet, and Remove deletes the
-// StatefulSet with background propagation.
-func TestRemoveDeletesWorkloadButKeepsVolume(t *testing.T) {
+// A stop leaves no workload objects behind, only the volume.
+func TestStopDeletesWorkloadButKeepsVolume(t *testing.T) {
 	client := fake.NewSimpleClientset()
-	d, _ := newTestDriver(t, client, time.Second)
+	d, reports := newTestDriver(t, client, time.Second)
 	ctx := context.Background()
 
 	vol := &notebook.NotebookVolume{ID: "vol-1", WorkDir: notebook.ContainerWorkDir}
@@ -233,33 +229,22 @@ func TestRemoveDeletesWorkloadButKeepsVolume(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 	name := notebookWorkloadName("proj", "nb")
-	svc, err := client.CoreV1().Services("nb-ns").Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		t.Fatalf("get service: %v", err)
-	}
-	if len(svc.OwnerReferences) != 1 || svc.OwnerReferences[0].Kind != "StatefulSet" || svc.OwnerReferences[0].Name != name {
-		t.Fatalf("service ownerReferences = %+v, want the StatefulSet", svc.OwnerReferences)
-	}
-
-	if err := d.Remove(ctx, &notebook.NotebookServer{ProjectID: "proj", Name: "nb"}); err != nil {
-		t.Fatalf("Remove: %v", err)
-	}
-	if _, err := client.AppsV1().StatefulSets("nb-ns").Get(ctx, name, metav1.GetOptions{}); err == nil {
-		t.Fatal("statefulset still exists after Remove")
-	}
-	if _, err := client.CoreV1().PersistentVolumeClaims("nb-ns").Get(ctx, notebookPVCName("vol-1"), metav1.GetOptions{}); err != nil {
-		t.Fatalf("volume must survive Remove: %v", err)
-	}
-	for _, action := range client.Actions() {
-		if da, ok := action.(k8stesting.DeleteAction); ok && action.GetResource().Resource == "statefulsets" {
-			if p := da.GetDeleteOptions().PropagationPolicy; p == nil || *p != metav1.DeletePropagationBackground {
-				t.Fatalf("statefulset delete PropagationPolicy = %v, want Background", p)
-			}
+	for range 2 { // stopping it again is a no-op
+		if err := d.Stop(ctx, &notebook.NotebookServer{ProjectID: "proj", Name: "nb"}); err != nil {
+			t.Fatalf("Stop: %v", err)
+		}
+		if r := <-reports; r.status != notebook.StatusStopped {
+			t.Fatalf("status = %q, want stopped", r.status)
 		}
 	}
-	// Removing an already-removed notebook is a no-op.
-	if err := d.Remove(ctx, &notebook.NotebookServer{ProjectID: "proj", Name: "nb"}); err != nil {
-		t.Fatalf("second Remove: %v", err)
+	if _, err := client.AppsV1().StatefulSets("nb-ns").Get(ctx, name, metav1.GetOptions{}); !k8serrors.IsNotFound(err) {
+		t.Fatalf("statefulset after Stop: %v", err)
+	}
+	if _, err := client.CoreV1().Services("nb-ns").Get(ctx, name, metav1.GetOptions{}); !k8serrors.IsNotFound(err) {
+		t.Fatalf("service after Stop: %v", err)
+	}
+	if _, err := client.CoreV1().PersistentVolumeClaims("nb-ns").Get(ctx, notebookPVCName("vol-1"), metav1.GetOptions{}); err != nil {
+		t.Fatalf("volume must survive Stop: %v", err)
 	}
 }
 
@@ -319,27 +304,6 @@ func TestValidateSpecIsTheK8sGate(t *testing.T) {
 	}
 }
 
-func TestStopScalesReplicasToZero(t *testing.T) {
-	client := fake.NewSimpleClientset()
-	d, _ := newTestDriver(t, client, time.Second)
-
-	vol := &notebook.NotebookVolume{ID: "vol-1", WorkDir: notebook.ContainerWorkDir}
-	if _, err := d.Start(context.Background(), testSpec("proj", "nb"), vol, ""); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	if err := d.Stop(context.Background(), &notebook.NotebookServer{ProjectID: "proj", Name: "nb"}); err != nil {
-		t.Fatalf("Stop: %v", err)
-	}
-	name := notebookWorkloadName("proj", "nb")
-	sts, err := client.AppsV1().StatefulSets("nb-ns").Get(context.Background(), name, metav1.GetOptions{})
-	if err != nil {
-		t.Fatalf("get statefulset: %v", err)
-	}
-	if sts.Spec.Replicas == nil || *sts.Spec.Replicas != 0 {
-		t.Fatalf("replicas = %v, want 0", sts.Spec.Replicas)
-	}
-}
-
 func TestStopUnknownNotebookIsNotError(t *testing.T) {
 	d, _ := newTestDriver(t, fake.NewSimpleClientset(), time.Second)
 	if err := d.Stop(context.Background(), &notebook.NotebookServer{ProjectID: "proj", Name: "missing"}); err != nil {
@@ -356,14 +320,8 @@ func TestObserveReportsRunningOnceReady(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		d.Observe(ctx)
-	}()
-	t.Cleanup(func() { cancel(); wg.Wait() })
+	ctx := context.Background()
+	d.observeOnce(ctx)
 
 	// First tick observes desired=1, readyReplicas=0 -> starting.
 	r := awaitReport(t, reports)
@@ -374,6 +332,7 @@ func TestObserveReportsRunningOnceReady(t *testing.T) {
 	// Simulate the pod becoming ready.
 	name := notebookWorkloadName("proj", "nb")
 	setReadyReplicas(t, client, "nb-ns", name, 1)
+	d.observeOnce(ctx)
 
 	r = awaitReport(t, reports)
 	if r.status != notebook.StatusRunning {
@@ -382,9 +341,6 @@ func TestObserveReportsRunningOnceReady(t *testing.T) {
 	if r.projectID != "proj" || r.name != "nb" {
 		t.Fatalf("unexpected report target: %+v", r)
 	}
-
-	// No further report until status actually changes again.
-	expectNoReport(t, reports, 150*time.Millisecond)
 }
 
 func TestObserveReportsFailedOnImagePullBackOff(t *testing.T) {
@@ -396,14 +352,8 @@ func TestObserveReportsFailedOnImagePullBackOff(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		d.Observe(ctx)
-	}()
-	t.Cleanup(func() { cancel(); wg.Wait() })
+	ctx := context.Background()
+	d.observeOnce(ctx)
 
 	// First tick observes desired=1, readyReplicas=0 -> starting.
 	r := awaitReport(t, reports)
@@ -434,6 +384,7 @@ func TestObserveReportsFailedOnImagePullBackOff(t *testing.T) {
 	if _, err := client.CoreV1().Pods("nb-ns").Create(context.Background(), pod, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
+	d.observeOnce(ctx)
 
 	r = awaitReport(t, reports)
 	if r.status != notebook.StatusFailed {
@@ -486,61 +437,39 @@ func TestObservedStatefulSetStatus(t *testing.T) {
 	}
 }
 
-// A run that is ready before the next tick looks to Observe just like the one
-// before it. It must be reported anyway: its row says starting. That holds for
-// a restart, for a new notebook of a deleted one's name, and when a tick saw
-// the workload while no row existed.
+// Every look is reported, so a run is seen whatever the one before it did.
 func TestObserveReportsTheNextRunOfAName(t *testing.T) {
 	ctx := context.Background()
 	client := fake.NewSimpleClientset()
 	d, reports := newTestDriver(t, client, time.Hour)
 	spec := testSpec("proj", "nb")
-	nb := &notebook.NotebookServer{ProjectID: "proj", Name: "nb"}
 	vol := &notebook.NotebookVolume{ProjectID: "proj", ID: "vol-1"}
-	if err := d.ProvisionVolume(ctx, vol, spec); err != nil {
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "crashing", Namespace: "nb-ns", Labels: d.k8sLabels("notebook", "nb")},
+		Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
+			Name: "notebook", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1}},
+		}}},
+	}
+	if _, err := client.CoreV1().Pods("nb-ns").Create(ctx, pod, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	startReady := func() {
-		t.Helper()
+	for run := range 2 {
 		if _, err := d.Start(ctx, spec, vol, ""); err != nil {
 			t.Fatal(err)
 		}
-		sets := client.AppsV1().StatefulSets("nb-ns")
-		list, err := sets.List(ctx, metav1.ListOptions{})
-		if err != nil || len(list.Items) != 1 {
-			t.Fatalf("statefulsets = %d, %v", len(list.Items), err)
+		d.observeOnce(ctx)
+		if r := <-reports; r.status != notebook.StatusFailed {
+			t.Fatalf("run %d: status = %q, want failed", run, r.status)
 		}
-		list.Items[0].Status.ReadyReplicas = 1
-		if _, err := sets.UpdateStatus(ctx, &list.Items[0], metav1.UpdateOptions{}); err != nil {
+		if err := d.Stop(ctx, &notebook.NotebookServer{ProjectID: "proj", Name: "nb"}); err != nil {
 			t.Fatal(err)
 		}
-	}
-	wantRunning := func(run string) {
-		t.Helper()
+		if r := <-reports; r.status != notebook.StatusStopped {
+			t.Fatalf("run %d: status = %q, want stopped", run, r.status)
+		}
 		d.observeOnce(ctx)
-		if len(reports) != 1 {
-			t.Fatalf("%s: %d reports, want running", run, len(reports))
-		}
-		if r := <-reports; r.status != notebook.StatusRunning {
-			t.Fatalf("%s: status = %q, want running", run, r.status)
+		if len(reports) != 0 {
+			t.Fatalf("run %d: reported after its stop: %+v", run, <-reports)
 		}
 	}
-
-	startReady()
-	wantRunning("first run")
-	if err := d.Stop(ctx, nb); err != nil {
-		t.Fatal(err)
-	}
-	startReady()
-	wantRunning("restart")
-	if err := d.Remove(ctx, nb); err != nil {
-		t.Fatal(err)
-	}
-
-	startReady()
-	report := d.cfg.ReportStatus
-	d.cfg.ReportStatus = func(string, string, notebook.StatusReport) error { return notebook.ErrNotFound }
-	d.observeOnce(ctx)
-	d.cfg.ReportStatus = report
-	wantRunning("new notebook")
 }

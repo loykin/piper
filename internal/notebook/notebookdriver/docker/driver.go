@@ -180,8 +180,8 @@ func (r *Driver) Stop(ctx context.Context, name string) error {
 	}
 	timeout := 10
 	// The exit watcher started in Start removes the container once it stops,
-	// so a second Stop (Manager.Delete stops, then Remove stops again) can
-	// find it listed and lose the race to that removal: it is already gone.
+	// so a Stop can find it listed and lose the race to that removal: it is
+	// already gone.
 	if _, err := r.client.ContainerStop(ctx, id, dockerclient.ContainerStopOptions{Timeout: &timeout}); err != nil && !strings.Contains(err.Error(), "No such container") {
 		return fmt.Errorf("stop notebook container: %w", err)
 	}

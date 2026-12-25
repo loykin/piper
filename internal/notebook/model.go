@@ -12,7 +12,6 @@ const (
 	StatusProvisioning = "provisioning" // volume being allocated
 	StatusStarting     = "starting"     // process/pod starting up; env install may be running
 	StatusRunning      = "running"
-	StatusStopping     = "stopping" // stop requested, waiting for process exit
 	StatusStopped      = history.StatusStopped
 	StatusFailed       = history.StatusFailed
 )

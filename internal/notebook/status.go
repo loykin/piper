@@ -44,18 +44,22 @@ func (s *StatusSink) Update(ctx context.Context, projectID, name string, r Statu
 	if projectID == "" {
 		return fmt.Errorf("notebook: project ID is required")
 	}
+	nb, err := s.repo.Get(ctx, projectID, name)
+	if err != nil {
+		return fmt.Errorf("notebook: get status target: %w", err)
+	}
+	if nb == nil {
+		return fmt.Errorf("%w: notebook %q", ErrNotFound, name)
+	}
+	// The K8s driver reports what it sees on every look.
+	if r == (StatusReport{Status: nb.Status, Reason: nb.Reason}) {
+		return nil
+	}
 	// A stopped/failed report ends the run: FinishRun alone writes it (status,
-	// reason, cleared connection fields) and records the run in history once.
+	// reason) and records the run in history once.
 	// The only other field such a report carries, the work dir, was stored
 	// when the run started.
 	if r.Status == StatusStopped || r.Status == StatusFailed {
-		nb, err := s.repo.Get(ctx, projectID, name)
-		if err != nil {
-			return fmt.Errorf("notebook: get status target: %w", err)
-		}
-		if nb == nil {
-			return fmt.Errorf("%w: notebook %q", ErrNotFound, name)
-		}
 		finished, err := s.repo.FinishRun(ctx, projectID, name, r.Status, r.Reason)
 		if err != nil {
 			return fmt.Errorf("notebook: finish run: %w", err)
@@ -66,7 +70,7 @@ func (s *StatusSink) Update(ctx context.Context, projectID, name string, r Statu
 		return nil
 	}
 	// Every other report writes only the columns it carries, so what the
-	// Manager wrote meanwhile (token, a stopping status) stays.
+	// Manager wrote meanwhile (token) stays.
 	previousStatus, volumeID, err := s.repo.ApplyStatusReport(ctx, projectID, name, r)
 	if err != nil {
 		return fmt.Errorf("notebook: apply status report: %w", err)

@@ -42,19 +42,19 @@ func NotebookStatusReportSuite(t *testing.T, repo notebook.Repository, projectID
 	}
 
 	// A report without status leaves status and reason alone (e.g. the
-	// Manager's stopping) and writes the fields it carries.
-	if err := repo.SetStatus(ctx, projectID, "nb-report", notebook.StatusStopping, "user"); err != nil {
+	// Manager's starting) and writes the fields it carries.
+	if err := repo.SetStatus(ctx, projectID, "nb-report", notebook.StatusStarting, "user"); err != nil {
 		t.Fatal(err)
 	}
 	prev, _, err = repo.ApplyStatusReport(ctx, projectID, "nb-report", notebook.StatusReport{Endpoint: "http://moved", WorkDir: "/work2", Token: "tok2", Env: "py"})
 	if err != nil {
 		t.Fatalf("ApplyStatusReport without status: %v", err)
 	}
-	if prev != notebook.StatusStopping {
-		t.Fatalf("previous status = %q, want %q", prev, notebook.StatusStopping)
+	if prev != notebook.StatusStarting {
+		t.Fatalf("previous status = %q, want %q", prev, notebook.StatusStarting)
 	}
 	got, _ = repo.Get(ctx, projectID, "nb-report")
-	if got.Status != notebook.StatusStopping || got.Reason != "user" || got.Endpoint != "http://moved" ||
+	if got.Status != notebook.StatusStarting || got.Reason != "user" || got.Endpoint != "http://moved" ||
 		got.WorkDir != "/work2" || got.Token != "tok2" || got.Env != "py" || got.PID != 42 {
 		t.Fatalf("after field-only report = %+v", got)
 	}

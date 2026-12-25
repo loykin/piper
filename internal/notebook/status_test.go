@@ -64,8 +64,8 @@ func TestStatusSink_RecordsRunWhenItEnds(t *testing.T) {
 				t.Fatalf("history row = %+v, want status %q reason %q", history[0], tc.report.Status, tc.report.Reason)
 			}
 			nb, _ := repo.Get(ctx, "project-a", "nb")
-			if nb.Status != tc.report.Status || nb.Endpoint != "" || nb.Token != "" || nb.PID != 0 {
-				t.Fatalf("notebook = %+v, want ended with connection fields cleared", nb)
+			if nb.Status != tc.report.Status {
+				t.Fatalf("notebook = %+v, want ended", nb)
 			}
 		})
 	}
@@ -133,6 +133,9 @@ func TestStatusSink_CrashLoopKeepsOneRowPerRun(t *testing.T) {
 	if history := repo.historySnapshot(); len(history) != 1 || history[0].Reason != "back-off 20s" {
 		t.Fatalf("history = %+v, want one row with the latest failure", history)
 	}
+	drv.onStop = func(name string) {
+		_ = m.UpdateStatus(ctx, "project-a", name, StatusReport{Status: StatusStopped})
+	}
 	if err := m.Delete(ctx, "project-a", "nb"); err != nil {
 		t.Fatal(err)
 	}
@@ -141,8 +144,24 @@ func TestStatusSink_CrashLoopKeepsOneRowPerRun(t *testing.T) {
 	}
 }
 
+// The K8s driver reports what it sees every two seconds.
+func TestStatusSink_UnchangedReportWritesNothing(t *testing.T) {
+	repo := newFakeRepo()
+	sink := NewStatusSink(repo, newFakeVols())
+	ctx := context.Background()
+	_ = repo.Create(ctx, &NotebookServer{Name: "nb", Status: StatusStarting})
+	for range 3 {
+		if err := sink.Update(ctx, "project-a", "nb", StatusReport{Status: StatusRunning}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if repo.reports != 1 {
+		t.Fatalf("writes = %d, want 1", repo.reports)
+	}
+}
+
 // A status report writes only what it carries: what the Manager recorded
-// after Start (token) and a stopping status it set stay.
+// after Start (token) and the status stay.
 func TestStatusSink_ReportLeavesManagerWrittenColumns(t *testing.T) {
 	repo := newFakeRepo()
 	vols := newFakeVols()
@@ -162,14 +181,14 @@ func TestStatusSink_ReportLeavesManagerWrittenColumns(t *testing.T) {
 		t.Fatalf("after running report = %+v", nb)
 	}
 
-	if err := repo.SetStatus(ctx, "project-a", "nb-c", StatusStopping, ""); err != nil {
+	if err := repo.SetStatus(ctx, "project-a", "nb-c", StatusStarting, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.UpdateStatus(ctx, "project-a", "nb-c", StatusReport{WorkDir: "/data/c2", PID: 9}); err != nil {
 		t.Fatal(err)
 	}
 	nb = requireNotebook(t, repo, "nb-c")
-	if nb.Status != StatusStopping || nb.PID != 9 || nb.WorkDir != "/data/c2" || nb.Token != "tok-c" {
+	if nb.Status != StatusStarting || nb.PID != 9 || nb.WorkDir != "/data/c2" || nb.Token != "tok-c" {
 		t.Fatalf("after field-only report = %+v", nb)
 	}
 	if v := requireVolume(t, vols, "vol-c"); v.WorkDir != "/data/c2" || v.Status != VolumeStatusBound {

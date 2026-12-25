@@ -8,7 +8,7 @@ import type { HistoryEntry } from '@/shared/history'
 export interface NotebookServer {
   project_id: string
   name: string
-  status: 'provisioning' | 'starting' | 'running' | 'stopping' | 'stopped' | 'failed'
+  status: 'provisioning' | 'starting' | 'running' | 'stopped' | 'failed'
   env: string
   /** Read by the server from `yaml`; empty for baremetal. */
   image: string

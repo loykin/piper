@@ -39,12 +39,10 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/util/retry"
 
 	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/manifest"
 	k8smanifest "github.com/loykin/piper/internal/manifest/k8s"
-	"github.com/loykin/piper/internal/manifest/k8s/reported"
 	"github.com/loykin/piper/internal/notebook"
 )
 
@@ -81,15 +79,13 @@ type Config struct {
 type Driver struct {
 	cfg Config
 
-	// observeMu keeps Stop and Remove out of an Observe tick, which would
-	// otherwise report what it listed before them.
+	// observeMu keeps Stop out of an Observe tick, which would otherwise
+	// report what it listed before.
 	observeMu sync.Mutex
 
-	// reported drops repeated status reports per "projectID:name".
-	reported *reported.Tracker
-
+	// logCancels has one entry per running notebook whose log is read, until
+	// it stops running, so that its log is read once.
 	logMu      sync.Mutex
-	logGens    map[string]uint64
 	logCancels map[string]context.CancelFunc
 }
 
@@ -109,8 +105,6 @@ func New(cfg Config) (*Driver, error) {
 	}
 	return &Driver{
 		cfg:        cfg,
-		reported:   reported.New(),
-		logGens:    make(map[string]uint64),
 		logCancels: make(map[string]context.CancelFunc),
 	}, nil
 }
@@ -218,7 +212,7 @@ func (d *Driver) DeprovisionVolume(ctx context.Context, vol *notebook.NotebookVo
 	return nil
 }
 
-// Start creates (or updates) the notebook's StatefulSet and headless
+// Start creates the notebook's StatefulSet and headless
 // Service and returns immediately with status=starting — Manager never
 // trusts Start's returned status for any runtime, K8s included; Observe
 // reports the real "running" transition once the StatefulSet actually
@@ -342,50 +336,19 @@ func (d *Driver) Start(ctx context.Context, spec notebook.Notebook, vol *noteboo
 	if err := deleteReader(ctx, d.cfg.Client, ns, vol.ID); err != nil {
 		return nil, err
 	}
-	created, err := d.cfg.Client.AppsV1().StatefulSets(ns).Create(ctx, sts, metav1.CreateOptions{})
-	if err == nil {
-		sts = created
-	} else {
-		if !k8serrors.IsAlreadyExists(err) {
-			return nil, fmt.Errorf("k8sdriver: create statefulset: %w", err)
-		}
-		if err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
-			existing, err := d.cfg.Client.AppsV1().StatefulSets(ns).Get(ctx, resourceName, metav1.GetOptions{})
-			if err != nil {
-				return err
-			}
-			existing.Spec.Replicas = sts.Spec.Replicas
-			existing.Spec.Template = sts.Spec.Template
-			if existing.Annotations == nil {
-				existing.Annotations = make(map[string]string)
-			}
-			existing.Annotations[k8smanifest.AnnotationProjectID] = projectID
-			existing.Annotations[k8smanifest.AnnotationVolumeID] = vol.ID
-			updated, err := d.cfg.Client.AppsV1().StatefulSets(ns).Update(ctx, existing, metav1.UpdateOptions{})
-			if err == nil {
-				sts = updated
-			}
-			return err
-		}); err != nil {
-			return nil, fmt.Errorf("k8sdriver: update statefulset: %w", err)
-		}
+	if _, err := d.cfg.Client.AppsV1().StatefulSets(ns).Create(ctx, sts, metav1.CreateOptions{}); err != nil {
+		return nil, fmt.Errorf("k8sdriver: create statefulset: %w", err)
 	}
 
 	svc := &corev1.Service{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: resourceName, Namespace: ns, Labels: labels,
-			// Owned by the StatefulSet (the same ownerReferences cascade
-			// Kubeflow gets from its Notebook CR, without a CRD): deleting
-			// the StatefulSet lets GC remove the Service too.
-			OwnerReferences: []metav1.OwnerReference{statefulSetOwner(sts)},
-		},
+		ObjectMeta: metav1.ObjectMeta{Name: resourceName, Namespace: ns, Labels: labels},
 		Spec: corev1.ServiceSpec{
 			Selector:  labels,
 			ClusterIP: "None",
 			Ports:     []corev1.ServicePort{{Name: "notebook", Port: 8888}},
 		},
 	}
-	if _, err := d.cfg.Client.CoreV1().Services(ns).Create(ctx, svc, metav1.CreateOptions{}); err != nil && !k8serrors.IsAlreadyExists(err) {
+	if _, err := d.cfg.Client.CoreV1().Services(ns).Create(ctx, svc, metav1.CreateOptions{}); err != nil {
 		return nil, fmt.Errorf("k8sdriver: create service: %w", err)
 	}
 
@@ -399,43 +362,25 @@ func (d *Driver) Start(ctx context.Context, spec notebook.Notebook, vol *noteboo
 	}, nil
 }
 
-// Stop scales the notebook's StatefulSet to zero replicas and cancels any
-// active log stream. The final "stopped" status is reported asynchronously
-// by Observe once ReadyReplicas reaches zero, matching Manager.Stop's
-// contract (it only persists StatusStopping itself).
+// Stop deletes the notebook's Service, env Secret and StatefulSet, whose pod
+// goes with it, and reports it stopped. The PVC stays.
 func (d *Driver) Stop(ctx context.Context, nb *notebook.NotebookServer) error {
 	name := notebookWorkloadName(nb.ProjectID, nb.Name)
 	d.observeMu.Lock()
 	defer d.observeMu.Unlock()
-	d.forget(notebookStatusKey(nb.ProjectID, nb.Name))
-
-	ns, err := d.findNotebookNamespace(ctx, name)
-	if err != nil {
-		if k8serrors.IsNotFound(err) {
-			return nil
+	for _, ns := range d.cfg.Namespaces {
+		if err := d.cfg.Client.CoreV1().Services(ns).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
+			return fmt.Errorf("k8sdriver: delete service: %w", err)
 		}
-		return err
+		if err := d.cfg.Client.CoreV1().Secrets(ns).Delete(ctx, envSecretName(nb.ProjectID, nb.Name), metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
+			return fmt.Errorf("k8sdriver: delete env secret: %w", err)
+		}
+		if err := d.cfg.Client.AppsV1().StatefulSets(ns).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
+			return fmt.Errorf("k8sdriver: delete statefulset: %w", err)
+		}
 	}
-	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
-		current, err := d.cfg.Client.AppsV1().StatefulSets(ns).Get(ctx, name, metav1.GetOptions{})
-		if err != nil {
-			if k8serrors.IsNotFound(err) {
-				return nil
-			}
-			return err
-		}
-		zero := int32(0)
-		current.Spec.Replicas = &zero
-		_, err = d.cfg.Client.AppsV1().StatefulSets(ns).Update(ctx, current, metav1.UpdateOptions{})
-		return err
-	})
-}
-
-// forget ends what the driver remembers of a run, so the next run of this name
-// reports its own status.
-func (d *Driver) forget(key string) {
-	d.reported.Forget(key)
-	d.stopLogStream(key)
+	d.stopLogStream(notebookStatusKey(nb.ProjectID, nb.Name))
+	return d.cfg.ReportStatus(nb.ProjectID, nb.Name, notebook.StatusReport{Status: notebook.StatusStopped})
 }
 
 func (d *Driver) stopLogStream(key string) {
@@ -447,32 +392,6 @@ func (d *Driver) stopLogStream(key string) {
 	}
 }
 
-// Remove deletes the notebook's StatefulSet with background propagation; its
-// Pod and Service (owned by the StatefulSet) are garbage-collected with it.
-// The PVC is never touched — volumes outlive the notebook until purged.
-func (d *Driver) Remove(ctx context.Context, nb *notebook.NotebookServer) error {
-	name := notebookWorkloadName(nb.ProjectID, nb.Name)
-	d.observeMu.Lock()
-	defer d.observeMu.Unlock()
-	d.forget(notebookStatusKey(nb.ProjectID, nb.Name))
-
-	ns, err := d.findNotebookNamespace(ctx, name)
-	if err != nil {
-		if k8serrors.IsNotFound(err) {
-			return nil
-		}
-		return err
-	}
-	background := metav1.DeletePropagationBackground
-	if err := d.cfg.Client.AppsV1().StatefulSets(ns).Delete(ctx, name, metav1.DeleteOptions{PropagationPolicy: &background}); err != nil && !k8serrors.IsNotFound(err) {
-		return fmt.Errorf("k8sdriver: delete statefulset: %w", err)
-	}
-	if err := d.cfg.Client.CoreV1().Secrets(ns).Delete(ctx, envSecretName(nb.ProjectID, nb.Name), metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
-		return fmt.Errorf("k8sdriver: delete env secret: %w", err)
-	}
-	return nil
-}
-
 // envSecretName is the Secret holding a notebook's credential env. Every
 // Secret Piper creates starts with "piper-", which a user pod_template may not
 // reference.
@@ -481,17 +400,8 @@ func envSecretName(projectID, name string) string {
 	return "piper-nb-" + hex.EncodeToString(sum[:])[:16] + "-env"
 }
 
-func statefulSetOwner(sts *appsv1.StatefulSet) metav1.OwnerReference {
-	return metav1.OwnerReference{
-		APIVersion: "apps/v1",
-		Kind:       "StatefulSet",
-		Name:       sts.Name,
-		UID:        sts.UID,
-	}
-}
-
 // Observe polls each configured namespace's notebook StatefulSets for
-// status transitions and reports changes via cfg.ReportStatus. Call once at
+// status and reports it via cfg.ReportStatus. Call once at
 // startup as a long-running background goroutine (see piper.go's
 // runtimeObserver wiring for the established pattern) — independent of any
 // connection lifecycle.
@@ -540,14 +450,8 @@ func (d *Driver) observeNamespace(ctx context.Context, ns string) {
 				status = notebook.StatusFailed
 			}
 		}
-		if status == "" || !d.statusChanged(key, status) {
-			continue
-		}
 		if err := d.cfg.ReportStatus(projectID, name, notebook.StatusReport{Status: status, Reason: reason}); err != nil {
 			if errors.Is(err, notebook.ErrNotFound) {
-				// No row this tick; report again next tick in case one
-				// appears (a new notebook reuses the name).
-				d.reported.Forget(key)
 				slog.Debug("k8sdriver: notebook workload has no notebook row", "project_id", projectID, "name", name, "namespace", ns, "statefulset", sts.Name)
 				continue
 			}
@@ -560,8 +464,6 @@ func (d *Driver) observeNamespace(ctx context.Context, ns string) {
 		}
 	}
 }
-
-func (d *Driver) statusChanged(key, status string) bool { return d.reported.StatusChanged(key, status) }
 
 // ensureNotebookLogStream starts a PodLogs stream for a running notebook if
 // one is not already active. A no-op when LogStore is not configured.
@@ -576,8 +478,6 @@ func (d *Driver) ensureNotebookLogStream(ctx context.Context, projectID, name st
 		return
 	}
 	streamCtx, cancel := context.WithCancel(ctx)
-	d.logGens[key]++
-	gen := d.logGens[key]
 	d.logCancels[key] = cancel
 	d.logMu.Unlock()
 
@@ -586,13 +486,6 @@ func (d *Driver) ensureNotebookLogStream(ctx context.Context, projectID, name st
 	runID := "nb:" + name
 
 	go func() {
-		defer func() {
-			d.logMu.Lock()
-			if d.logGens[key] == gen {
-				delete(d.logCancels, key)
-			}
-			d.logMu.Unlock()
-		}()
 		secrets, err := k8smanifest.SecretEnvValues(streamCtx, d.cfg.Client, ns, envSecretName(projectID, name))
 		if err != nil {
 			return
@@ -617,7 +510,7 @@ func observedStatefulSetStatus(sts *appsv1.StatefulSet) string {
 	if sts.Spec.Replicas != nil {
 		desired = *sts.Spec.Replicas
 	}
-	if desired == 0 && sts.Status.ReadyReplicas == 0 {
+	if desired == 0 {
 		return notebook.StatusStopped
 	}
 	for _, condition := range sts.Status.Conditions {
@@ -625,24 +518,10 @@ func observedStatefulSetStatus(sts *appsv1.StatefulSet) string {
 			return notebook.StatusFailed
 		}
 	}
-	if desired > 0 && sts.Status.ReadyReplicas >= desired {
+	if sts.Status.ReadyReplicas >= desired {
 		return notebook.StatusRunning
 	}
-	if desired > 0 {
-		return notebook.StatusStarting
-	}
-	return ""
-}
-
-func (d *Driver) findNotebookNamespace(ctx context.Context, name string) (string, error) {
-	for _, ns := range d.cfg.Namespaces {
-		if _, err := d.cfg.Client.AppsV1().StatefulSets(ns).Get(ctx, name, metav1.GetOptions{}); err == nil {
-			return ns, nil
-		} else if !k8serrors.IsNotFound(err) {
-			return "", err
-		}
-	}
-	return "", k8serrors.NewNotFound(appsv1.Resource("statefulsets"), name)
+	return notebook.StatusStarting
 }
 
 func findVolumeNamespace(ctx context.Context, client kubernetes.Interface, namespaces []string, volumeID string) (string, error) {

@@ -76,32 +76,17 @@ func (r *servingRepo) Upsert(ctx context.Context, svc *serving.Service) error {
 	})
 }
 
-func (r *servingRepo) SetStatus(ctx context.Context, projectID, name, status, reason string) error {
-	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		_, err := db.ExecContext(ctx,
-			`UPDATE services SET status=?, reason=?, updated_at=? WHERE project_id=? AND name=?`, status, reason, time.Now(), projectID, name)
-		return err
-	})
-}
-
 func (r *servingRepo) SetStatusEndpoint(ctx context.Context, projectID, name, status, reason, endpoint string) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		_, err := db.ExecContext(ctx,
 			`UPDATE services
 			 SET status=?, reason=?,
-			     endpoint=CASE
-			         WHEN ? IN (?, ?) THEN ''
-			         WHEN ? <> '' THEN ?
-			         ELSE endpoint
-			     END,
-			     pid=CASE WHEN ? IN (?, ?) THEN 0 ELSE pid END,
+			     endpoint=CASE WHEN ? <> '' THEN ? ELSE endpoint END,
 			     updated_at=?
 			 WHERE project_id=? AND name=?`,
 			status,
 			reason,
-			status, serving.StatusStopped, serving.StatusFailed,
 			endpoint, endpoint,
-			status, serving.StatusStopped, serving.StatusFailed,
 			time.Now(), projectID, name)
 		return err
 	})
@@ -111,13 +96,9 @@ func (r *servingRepo) SetRuntime(ctx context.Context, svc *serving.Service) erro
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		_, err := db.ExecContext(ctx,
 			`UPDATE services
-			 SET endpoint=CASE WHEN status IN (?, ?) THEN '' ELSE ? END,
-			     pid=CASE WHEN status IN (?, ?) THEN 0 ELSE ? END,
-			     namespace=?, updated_at=?
+			 SET endpoint=?, pid=?, namespace=?, updated_at=?
 			 WHERE project_id=? AND name=?`,
-			serving.StatusStopped, serving.StatusFailed, svc.Endpoint,
-			serving.StatusStopped, serving.StatusFailed, svc.PID,
-			svc.Namespace, time.Now(), svc.ProjectID, svc.Name)
+			svc.Endpoint, svc.PID, svc.Namespace, time.Now(), svc.ProjectID, svc.Name)
 		return err
 	})
 }

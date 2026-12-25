@@ -48,7 +48,7 @@ export function useNotebook(name: string) {
     enabled: !!projectId && !!name,
     refetchInterval: (query) => {
       const status = query.state.data?.status
-      return status === 'running' || status === 'provisioning' || status === 'starting' || status === 'stopping'
+      return status === 'running' || status === 'provisioning' || status === 'starting'
         ? 3000 : 5000
     },
     ...backgroundPollingNotifications,

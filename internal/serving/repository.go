@@ -13,14 +13,14 @@ type Repository interface {
 	Get(ctx context.Context, projectID, name string) (*Service, error)
 	Update(ctx context.Context, svc *Service) error
 	Upsert(ctx context.Context, svc *Service) error
-	// SetStatus and SetStatusEndpoint always write reason alongside status:
-	// a status's explanation never outlives the status it explains.
-	SetStatus(ctx context.Context, projectID, name, status, reason string) error
+	// SetStatusEndpoint always writes reason alongside status: a status's
+	// explanation never outlives the status it explains.
 	SetStatusEndpoint(ctx context.Context, projectID, name, status, reason, endpoint string) error
 	// SetRuntime records what Driver.Deploy assigned (endpoint, namespace,
 	// pid) on the row Manager wrote before deploying. It never
-	// touches status, which the runtime may already have reported; endpoint
-	// and pid stay cleared when that report was stopped or failed.
+	// touches status, which the runtime may already have reported. They are
+	// the deployment's until the next one: a failed service on K8s may run
+	// again at the same address.
 	SetRuntime(ctx context.Context, svc *Service) error
 	// List returns services for projectID, newest first. limit 0 means no
 	// limit (return everything); offset is only meaningful when limit > 0.

@@ -31,7 +31,7 @@ func NotebookRunSuite(t *testing.T, repo notebook.Repository, projectID string) 
 		}
 	}
 	got, _ := repo.Get(ctx, projectID, "nb")
-	if got.Status != notebook.StatusStopped || got.Endpoint != "" || got.Token != "" || got.PID != 0 {
+	if got.Status != notebook.StatusStopped {
 		t.Fatalf("notebook after FinishRun = %+v", got)
 	}
 

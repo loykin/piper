@@ -81,50 +81,6 @@ func ViewerRepoSuite(t *testing.T, projects project.ExecutionRepository, viewers
 	}
 }
 
-// NotebookMarkStoppingSuite proves MarkStopping is a status-guarded write
-// (docs/design/project-isolation.md §4, A6): it moves a live notebook to
-// stopping and clears the reason, and leaves a failed or stopped notebook,
-// and another project's notebook, as they are.
-func NotebookMarkStoppingSuite(t *testing.T, repo notebook.Repository, projectID string) {
-	t.Helper()
-	ctx := context.Background()
-	for _, nb := range []*notebook.NotebookServer{
-		{ProjectID: projectID, Name: "nb-ms-running", Status: notebook.StatusRunning},
-		{ProjectID: projectID, Name: "nb-ms-failed", Status: notebook.StatusFailed, Reason: "image pull failed"},
-		{ProjectID: projectID, Name: "nb-ms-stopped", Status: notebook.StatusStopped},
-	} {
-		if err := repo.Create(ctx, nb); err != nil {
-			t.Fatal(err)
-		}
-		if nb.Reason != "" {
-			if err := repo.SetStatus(ctx, projectID, nb.Name, nb.Status, nb.Reason); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	if err := repo.MarkStopping(ctx, "other-project", "nb-ms-running"); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := repo.Get(ctx, projectID, "nb-ms-running"); got == nil || got.Status != notebook.StatusRunning {
-		t.Fatalf("another project's MarkStopping changed the row: %+v", got)
-	}
-	for _, name := range []string{"nb-ms-running", "nb-ms-failed", "nb-ms-stopped"} {
-		if err := repo.MarkStopping(ctx, projectID, name); err != nil {
-			t.Fatalf("MarkStopping(%s): %v", name, err)
-		}
-	}
-	for name, want := range map[string][2]string{
-		"nb-ms-running": {notebook.StatusStopping, ""},
-		"nb-ms-failed":  {notebook.StatusFailed, "image pull failed"},
-		"nb-ms-stopped": {notebook.StatusStopped, ""},
-	} {
-		got, err := repo.Get(ctx, projectID, name)
-		if err != nil || got == nil || got.Status != want[0] || got.Reason != want[1] {
-			t.Errorf("%s after MarkStopping = %+v, %v; want status %q reason %q", name, got, err, want[0], want[1])
-		}
-	}
-}
-
 // ProjectDeleteRepos is the set of project-owned repositories
 // ProjectDeleteSuite seeds.
 type ProjectDeleteRepos struct {

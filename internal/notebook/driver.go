@@ -30,19 +30,14 @@ type Driver interface {
 	// Start launches a notebook server with vol mounted.
 	// Process: starts JupyterLab on the Piper host.
 	// Docker: starts a managed notebook container on the Piper host.
-	// K8s: creates or updates StatefulSet/Service resources in the cluster.
+	// K8s: creates a StatefulSet and a Service in the cluster.
+	// The previous run of the name was ended with Stop.
 	Start(ctx context.Context, spec Notebook, vol *NotebookVolume, yamlStr string) (*NotebookServer, error)
 
-	// Stop terminates the server without touching storage.
-	// Process/Docker: stops the runtime instance. K8s: scales the StatefulSet down.
+	// Stop ends the server and deletes every runtime object it has, never its
+	// volume, and reports it stopped before returning nil; that is the run's
+	// last report. Without a server it only reports.
 	Stop(ctx context.Context, nb *NotebookServer) error
-
-	// Remove deletes every runtime object the notebook server owns (never its
-	// volume). Called after Stop when the notebook record is deleted, so a
-	// deleted notebook leaves nothing behind in the runtime.
-	// Process/Docker: Stop already removes the process/container.
-	// K8s: deletes the StatefulSet (Service is owned by it and GC'd).
-	Remove(ctx context.Context, nb *NotebookServer) error
 
 	// DeprovisionVolume permanently removes the backing storage.
 	// Bare-metal: removes the host work directory. K8s: deletes the PVC.

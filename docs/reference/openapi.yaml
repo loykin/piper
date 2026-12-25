@@ -2766,7 +2766,7 @@ components:
       properties:
         project_id: { type: string }
         name: { type: string }
-        status: { type: string, enum: [provisioning, starting, running, stopping, stopped, failed] }
+        status: { type: string, enum: [provisioning, starting, running, stopped, failed] }
         env: { type: string }
         image: { type: string, description: "Read from yaml (the container image the manifest names); empty for baremetal." }
         reason: { type: string, description: "Why the notebook reached its current status, as reported by the runtime driver (set when failed)." }

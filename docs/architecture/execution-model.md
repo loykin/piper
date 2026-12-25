@@ -36,6 +36,18 @@ requests between separate Piper installations, not workload dispatch
 Which component writes which run, step and other state today is in
 [components.md](components.md#pipelines). The rules:
 
+- A step, a notebook and a service follow one rule: the runtime's driver alone
+  judges what state the workload is in and reports it, its end included; the
+  server's one writer for that kind (`Queue`, `notebook.StatusSink`,
+  `serving.StatusSink`) stores the report and ignores one that changes
+  nothing. A manager asks the driver to start or stop; it does not record what
+  the driver would report. It writes only what no driver sees: that a start was
+  asked for (`starting`), and that the driver refused it (`failed`).
+- A notebook or a service is replaced, never changed in place: a stop deletes
+  everything the runtime has for it (a notebook's volume stays), and a restart
+  or redeploy stops first and then creates. So a name has one workload or
+  none, what the driver sees of it is always about the present run, and no
+  driver keeps a copy of what it reported.
 - All run/step state is owned by the server and persisted to SQLite/Postgres
   through `internal/pipeline/run` (`Repository`, `StepRepository`, implemented in
   `internal/store/sqlite` and `internal/store/postgres`). Direct-runtime

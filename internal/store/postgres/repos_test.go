@@ -274,7 +274,6 @@ func TestProjectScope_Postgres(t *testing.T) {
 	if err := repos.Project.Create(ctx, projectID); err != nil {
 		t.Fatal(err)
 	}
-	repotest.NotebookMarkStoppingSuite(t, repos.Notebook, projectID)
 	repotest.ProjectDeleteSuite(t, repotest.ProjectDeleteRepos{
 		Projects: repos.Project, Runs: repos.Run, Steps: repos.Step, Schedules: repos.Schedule, Services: repos.Serving,
 		Notebooks: repos.Notebook, Volumes: repos.NotebookVolume, Templates: repos.PipelineTemplate, Uploads: repos.Upload, Viewers: repos.Viewer,

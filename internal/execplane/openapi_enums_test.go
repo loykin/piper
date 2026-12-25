@@ -77,7 +77,7 @@ var openAPIEnumValues = map[string][]string{
 	"Viewer.status":       strs(viewer.StatusStarting, viewer.StatusRunning, viewer.StatusFailed, viewer.StatusStopped),
 	// notebooks (internal/notebook)
 	"NotebookServer.status": strs(notebook.StatusProvisioning, notebook.StatusStarting, notebook.StatusRunning,
-		notebook.StatusStopping, notebook.StatusStopped, notebook.StatusFailed),
+		notebook.StatusStopped, notebook.StatusFailed),
 	"NotebookVolume.status": strs(notebook.VolumeStatusBound, notebook.VolumeStatusReleased),
 	"GET /api/projects/{project_id}/notebook-volumes/{id}/files header X-Piper-Files-Truncated": strs(
 		strconv.FormatBool(true), strconv.FormatBool(false)),

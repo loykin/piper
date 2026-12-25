@@ -20,7 +20,7 @@
 - The sink writes a stopped/failed report through `FinishRun` and any other
   report through `Repository.ApplyStatusReport`, which sets only the columns
   the report carries. It never reads the row and writes it back, so what
-  `Manager` wrote meanwhile (`SetRuntime`, `MarkStopping`) stays. Volume rows
+  `Manager` wrote meanwhile (`SetRuntime`) stays. Volume rows
   are written one column per method (`VolumeRepository.SetStatus`,
   `SetWorkDir`); only `SetStatus` changes `status`, so a volume released
   while a start is in flight stays released.
@@ -71,9 +71,10 @@
 - `Manager` records what `Driver.Start` returned with `Repository.SetRuntime`
   (`recordStart` in `internal/notebook/manager.go`), the same pattern as serving:
   it writes runtime fields only (work dir, endpoint, token),
-  never status, so a status the driver already reported survives. Endpoint
-  and token stay cleared when that report already ended the run
-  (`stopped`/`failed`). `SetRuntime` returns `ErrNotFound` when the row is
+  never status, so a status the driver already reported survives. An end does
+  not clear them either: Kubernetes may restart a failed container, and the
+  notebook then runs at the same address with the same token. Whether a
+  notebook can be reached is its status, which the proxy checks. `SetRuntime` returns `ErrNotFound` when the row is
   gone (deleted during Start). The PID is not written here; it arrives only
   through status reports. Don't add a full-row `Update` after `Start`.
 - `Manager.CreateWithVolume` marks the volume bound before `Driver.Start`;
@@ -97,8 +98,10 @@
   like a running one's. Kubernetes removes the Job after 15 minutes, a read
   within that time uses the same pod, and nothing about it is stored.
   `Driver.Start` and `DeprovisionVolume` delete it first, as it would hold the
-  volume. A notebook that is still starting is an error, not a reason for a
-  reader. The `piper-job-launcher` Role bound to the `piper` ServiceAccount
+  volume. Kubernetes puts the pod where the volume is; the reader tolerates
+  `NoSchedule` taints, since that may be a GPU node. It uses the namespace's
+  default image pull secrets. A notebook that is still starting is an error,
+  not a reason for a reader. The `piper-job-launcher` Role bound to the `piper` ServiceAccount
   therefore needs `pods/exec` (`create`) and Jobs — see `deploy/k8s/rbac.yaml`.
 
   The **separate** `GET /notebook-volumes/:id/files` volume file browser
@@ -111,15 +114,12 @@
 
 ## Lifecycle and history
 
-- `notebook.Manager.Delete` stops every notebook that isn't already
-  `stopped` — a `failed` or `starting` K8s notebook still has a StatefulSet
-  whose Pod crash-loops and pins its PVC until scaled down — then calls
-  `Driver.Remove` so no runtime object outlives the record. On K8s this is
-  ownerReference-based, like Kubeflow's Notebook CR but without a CRD: the
-  Service is owned by the StatefulSet, and deleting the StatefulSet
-  (background propagation) takes the Pod and Service with it. Stop only
-  scales to zero; the PVC is never owned by the workload and survives as a
-  released volume.
+- `Driver.Stop` deletes everything the runtime has for the notebook (on K8s
+  the Service, the env Secret and the StatefulSet with its pod) and reports
+  `stopped` before it returns; only the volume stays. `Manager.Restart` and
+  `Manager.Delete` call it first whatever the status is: a `failed` notebook
+  still has a workload on K8s. `Driver.Start` therefore only creates. On K8s a
+  new pod waits until the old one is gone, because both have the same name.
 - Notebook history (`notebook_history`, the History tab of Notebooks in the
   UI) holds one row per finished run, with the end-status rule both
   histories follow (`internal/history`: `stopped` or `failed`, never a live
@@ -139,9 +139,7 @@
   [serving](serving.md#history)). Both history lists take the same query
   (`history.FilterFromRequest`: `name`, `limit`, `offset`), and the name
   filter is applied in the repository query so paging and count agree.
-- `Manager.Stop` calls `Driver.Stop` first and writes status only after it
-  succeeds: `Repository.MarkStopping` sets `stopping` only while the row is
-  `provisioning`, `starting` or `running`. If the driver fails, nothing is
+- `Manager.Stop` only calls `Driver.Stop`. If the driver fails, nothing is
   written (`TestManager_Stop_DriverFailureLeavesStatusUnchanged`). Stop of a
   `failed` notebook cleans up the runtime and keeps `failed` and its reason,
   the same rule as serving

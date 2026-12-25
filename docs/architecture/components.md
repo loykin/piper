@@ -257,7 +257,7 @@ Notebook servers, volumes, history, proxy and agent (MCP) executions.
   and cells on the kernel Jupyter keeps for the notebook path. A queued or
   running execution's row has one writer, the goroutine that runs it; a
   cancel signals it.
-  Stop calls the driver first and then `MarkStopping`; a `failed` notebook
+  Stop only calls the driver, which reports the end; a `failed` notebook
   keeps `failed` and its reason.
 - **Owns**: `notebook_servers`, `notebook_volumes`, `notebook_history`,
   `notebook_executions`, `notebook_execution_policy`;
@@ -288,13 +288,13 @@ Model services.
   `services.run_id`; Restart redeploys the stored YAML pinned to that run,
   and `on_success.deploy` pins the run that just finished. Only
   `POST /services` re-resolves `latest`; it answers 409 for a name in use
-  unless the request says `?replace=true`. Stop calls
-  the driver first and writes `stopped` only after it succeeds (`failed`
-  stays `failed`); there is no `stopping` status.
+  unless the request says `?replace=true`. The
+  driver reports `stopped` when it has stopped a service (`failed` stays
+  `failed`); there is no `stopping` status.
 - **Owns**: `services`, `service_history`; Deployments / containers / processes;
   on baremetal, the process driver's PID, meta and log files in
   `server.data_dir/serving-processes/`, which `Recover` adopts at startup.
-  Manager writes rows and runtime fields (`Upsert`, `SetRuntime`, `SetStatus`);
+  Manager writes rows and runtime fields (`Upsert`, `SetRuntime`);
   the sink writes status+reason+endpoint only (`SetStatusEndpoint`).
 - **Interfaces**: `serving.Driver` (`ValidateSpec`, the runtime's only
   gate; `Deploy` with a `ResolvedModel`: the
@@ -596,9 +596,9 @@ these must say how it avoids making it worse.
 
 | State | Writers | Note |
 |---|---|---|
-| `notebook_servers` | `StatusSink` (`ApplyStatusReport` for live reports, `FinishRun` for stopped/failed; `internal/notebook/status.go`); `Manager` (`SetRuntime`, `SetStatus`, `MarkStopping`, `StartRun`, `FinishRun`; `internal/notebook/manager.go`) | Split by column, as designed: a report writes only the columns it carries, with runtime ownership checked in the same `UPDATE`. Stop writes `stopping` only after `Driver.Stop` succeeds and only over a live status (`MarkStopping`), so `failed` keeps its reason |
+| `notebook_servers` | `StatusSink` (`ApplyStatusReport` for live reports, `FinishRun` for stopped/failed; `internal/notebook/status.go`); `Manager` (`SetRuntime`, `SetStatus`, `StartRun`; `internal/notebook/manager.go`) | Split by column, as designed: a report writes only the columns it carries, with runtime ownership checked in the same `UPDATE`. `Manager` writes `starting` and nothing after it; `FinishRun` ends only a live run, so `failed` keeps its reason |
 | `notebook_volumes` | `Manager` (`SetStatus`, `SetWorkDir` after provisioning); `StatusSink` (`SetWorkDir`) | Split by column, as designed: only `SetStatus` writes `status`, so a volume released while a start is in flight stays released |
-| `services` | `Manager` (`Upsert`, `SetRuntime`, `SetStatus`); `StatusSink` (`SetStatusEndpoint`) | Both write `status`, one after the other: a driver reports nothing for a deployment once its `Stop` has returned, and only then does the Manager write `stopped` or a new deployment |
+| `services` | `Manager` (`Upsert`, `SetRuntime`); `StatusSink` (`SetStatusEndpoint`) | Split by column, as designed: after the row is written `starting`, only the sink writes `status` |
 | `projects/<p>/runs/<run>/…` artifact keys | agent writes (`uploadOutputs`); a docker/k8s workload of project `p` through `/store` PUT (`access.Tokens.RegisterStore`); `internal/execplane/artifacts.go` deletes (`objectkey.Run`); project delete removes `objectkey.Project` | Keys built only in `internal/objectkey`. A baremetal step runs as the server's OS user and is not isolated (overview §3.3) |
 | `alert_rules`, `schedules` | Config columns by the handler; runtime columns by the engine / runlifecycle | Split by column, as designed |
 

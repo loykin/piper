@@ -147,11 +147,10 @@ func (m *Manager) Validate(svc ModelService) error {
 	return nil
 }
 
-// Stop terminates a running service. The driver goes first and the status
-// is written only after it succeeds, so a driver failure leaves the row as
-// it was. A failed service is already terminal: Stop cleans up whatever
-// runtime object is left and keeps "failed" and its reason (adversarial QA
-// 2026-11-18 F13).
+// Stop terminates a running service. The driver reports the end; if it fails
+// the row stays as it was. A failed service is already terminal: Stop cleans
+// up whatever runtime object is left, and StatusSink keeps "failed" and its
+// reason (adversarial QA 2026-11-18 F13).
 func (m *Manager) Stop(ctx context.Context, projectID, name string) error {
 	if projectID == "" {
 		return fmt.Errorf("serving: project ID is required")
@@ -168,12 +167,6 @@ func (m *Manager) Stop(ctx context.Context, projectID, name string) error {
 	}
 	if err := m.driver.Stop(ctx, svc); err != nil {
 		return fmt.Errorf("stop service: %w", err)
-	}
-	if svc.Status == StatusFailed {
-		return nil
-	}
-	if err := m.repo.SetStatus(ctx, projectID, name, StatusStopped, ""); err != nil {
-		return fmt.Errorf("stop service: mark stopped: %w", err)
 	}
 	return nil
 }
@@ -200,11 +193,6 @@ func (m *Manager) Delete(ctx context.Context, projectID, name string) error {
 	}
 	m.emit(projectID, "service.deleted", map[string]any{"name": name})
 	return nil
-}
-
-// UpdateStatus applies backend-observed state through the shared runtime sink.
-func (m *Manager) UpdateStatus(ctx context.Context, projectID, name, status, reason, endpoint string) error {
-	return m.status.Update(ctx, projectID, name, status, reason, endpoint)
 }
 
 func (m *Manager) emit(projectID, eventType string, fields map[string]any) {

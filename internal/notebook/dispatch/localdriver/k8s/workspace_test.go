@@ -21,16 +21,12 @@ import (
 
 const readVolumeID = "3d0aca1a-4767-4924-a32c-382281eaef4a"
 
-func notebookSet(name string, replicas, ready int32) *appsv1.StatefulSet {
+func notebookSet(name string, ready int32) *appsv1.StatefulSet {
 	return &appsv1.StatefulSet{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: name, Namespace: "nb-ns", Labels: k8smanifest.WorkloadLabels("", "notebook", name),
 			Annotations: map[string]string{k8smanifest.AnnotationVolumeID: readVolumeID},
 		},
-		Spec: appsv1.StatefulSetSpec{Replicas: &replicas, Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{
-			NodeSelector: map[string]string{"disk": "local"},
-			Tolerations:  []corev1.Toleration{{Key: "gpu", Operator: corev1.TolerationOpExists}},
-		}}},
 		Status: appsv1.StatefulSetStatus{ReadyReplicas: ready},
 	}
 }
@@ -52,10 +48,9 @@ func readerFixture(objs ...runtime.Object) (*fake.Clientset, *WorkspaceReader) {
 }
 
 func TestResolvePodUsesTheRunningNotebook(t *testing.T) {
-	// "old" used the volume before and is stopped; it must not hide "new".
-	client, r := readerFixture(notebookSet("old", 0, 0), notebookSet("zz-new", 1, 1))
+	client, r := readerFixture(notebookSet("nb", 1))
 	pod, err := r.resolvePod(context.Background(), &notebook.NotebookVolume{ID: readVolumeID})
-	if err != nil || pod != (mountingPod{"nb-ns", "zz-new-0", "notebook"}) {
+	if err != nil || pod != (mountingPod{"nb-ns", "nb-0", "notebook"}) {
 		t.Fatalf("resolvePod = %+v, %v", pod, err)
 	}
 	if jobs, _ := client.BatchV1().Jobs("nb-ns").List(context.Background(), metav1.ListOptions{}); len(jobs.Items) != 0 {
@@ -64,7 +59,7 @@ func TestResolvePodUsesTheRunningNotebook(t *testing.T) {
 }
 
 func TestResolvePodRefusesWhileTheNotebookStarts(t *testing.T) {
-	client, r := readerFixture(notebookSet("nb", 1, 0))
+	client, r := readerFixture(notebookSet("nb", 0))
 	_, err := r.resolvePod(context.Background(), &notebook.NotebookVolume{ID: readVolumeID})
 	if err == nil || !strings.Contains(err.Error(), "not ready") {
 		t.Fatalf("err = %v, want not ready", err)
@@ -76,7 +71,7 @@ func TestResolvePodRefusesWhileTheNotebookStarts(t *testing.T) {
 
 func TestResolvePodStartsAReaderForAStoppedNotebook(t *testing.T) {
 	ctx := context.Background()
-	client, r := readerFixture(notebookSet("nb", 0, 0))
+	client, r := readerFixture()
 	vol := &notebook.NotebookVolume{ID: readVolumeID, WorkDir: notebook.ContainerWorkDir}
 	for range 2 { // the second read uses the same pod
 		pod, err := r.resolvePod(ctx, vol)
@@ -93,8 +88,8 @@ func TestResolvePodStartsAReaderForAStoppedNotebook(t *testing.T) {
 	if !mount.ReadOnly || mount.MountPath != notebook.ContainerWorkDir || spec.Volumes[0].PersistentVolumeClaim.ClaimName != notebookPVCName(readVolumeID) {
 		t.Fatalf("mount = %+v, volumes = %+v", mount, spec.Volumes)
 	}
-	if spec.NodeSelector["disk"] != "local" || len(spec.Tolerations) != 1 {
-		t.Fatalf("the reader cannot run where the notebook did: %+v", spec)
+	if len(spec.Tolerations) != 1 || spec.Tolerations[0].Effect != corev1.TaintEffectNoSchedule {
+		t.Fatalf("the reader cannot follow the volume to a tainted node: %+v", spec.Tolerations)
 	}
 	if job.Spec.TTLSecondsAfterFinished == nil {
 		t.Fatal("nothing would remove the Job")

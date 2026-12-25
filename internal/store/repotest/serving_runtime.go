@@ -11,7 +11,7 @@ import (
 
 // ServingRuntimeSuite exercises serving.Repository.SetRuntime: it records the
 // fields Driver.Deploy assigned without touching the status the runtime has
-// already reported, and keeps endpoint/pid cleared once that status ended.
+// already reported.
 func ServingRuntimeSuite(t *testing.T, repo serving.Repository, projectID string) {
 	t.Helper()
 	ctx := context.Background()
@@ -19,11 +19,9 @@ func ServingRuntimeSuite(t *testing.T, repo serving.Repository, projectID string
 	for _, tc := range []struct {
 		name, reported string
 		reason         string
-		wantEndpoint   string
-		wantPID        int
 	}{
-		{"svc-running", serving.StatusRunning, "", "http://deployed", 42},
-		{"svc-failed", serving.StatusFailed, "exited; last output: boom", "", 0},
+		{"svc-running", serving.StatusRunning, ""},
+		{"svc-failed", serving.StatusFailed, "exited; last output: boom"},
 	} {
 		if err := repo.Upsert(ctx, &serving.Service{ProjectID: projectID, Name: tc.name, Status: serving.StatusStarting}); err != nil {
 			t.Fatal(err)
@@ -39,7 +37,7 @@ func ServingRuntimeSuite(t *testing.T, repo serving.Repository, projectID string
 		if err != nil || got == nil {
 			t.Fatalf("get %s: %+v, %v", tc.name, got, err)
 		}
-		if got.Status != tc.reported || got.Reason != tc.reason || got.Endpoint != tc.wantEndpoint || got.PID != tc.wantPID ||
+		if got.Status != tc.reported || got.Reason != tc.reason || got.Endpoint != "http://deployed" || got.PID != 42 ||
 			got.Namespace != "ns" {
 			t.Fatalf("%s after SetRuntime = %+v", tc.name, got)
 		}
@@ -82,14 +80,17 @@ func ServingRuntimeSuite(t *testing.T, repo serving.Repository, projectID string
 		t.Fatalf("history = %+v, %v, want one row ended at %v", ended, err, failed.UpdatedAt)
 	}
 
-	// A stop leaves the endpoint for the runtime's own report to clear.
-	if err := repo.SetStatus(ctx, projectID, "svc-running", serving.StatusStopped, ""); err != nil {
-		t.Fatal(err)
-	}
 	if err := sink.Update(ctx, projectID, "svc-running", serving.StatusStopped, "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := repo.Get(ctx, projectID, "svc-running"); err != nil || got.Endpoint != "" || got.PID != 0 {
-		t.Fatalf("stopped service = %+v, %v, want endpoint and pid cleared", got, err)
+
+	// A service Kubernetes restarted after a crash is reached where it was.
+	for _, status := range []string{serving.StatusRunning, serving.StatusFailed, serving.StatusRunning} {
+		if err := sink.Update(ctx, projectID, "svc-running", status, "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := repo.Get(ctx, projectID, "svc-running"); err != nil || got.Status != serving.StatusRunning || got.Endpoint != "http://deployed" {
+		t.Fatalf("revived service = %+v, %v, want running at its address", got, err)
 	}
 }

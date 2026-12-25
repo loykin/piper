@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"testing"
 	"time"
 
@@ -401,8 +401,8 @@ func TestObserveRetriesMissingDBService(t *testing.T) {
 	rowExists = true
 	d.observeOnce(context.Background())
 	d.observeOnce(context.Background())
-	if calls != 2 {
-		t.Fatalf("status reports = %d, want a retry once the row exists and no repeat after", calls)
+	if calls != 3 {
+		t.Fatalf("status reports = %d, want one on every tick", calls)
 	}
 }
 
@@ -444,40 +444,42 @@ func TestObserveReportsARedeployedService(t *testing.T) {
 		if err := d.Stop(ctx, svc); err != nil {
 			t.Fatal(err)
 		}
+		if r := <-reports; r.status != serving.StatusStopped {
+			t.Fatalf("Stop reported %q, want stopped", r.status)
+		}
 	}
 }
 
-// A tick that has already listed the Deployment reports it before Stop
-// returns, never after: the Manager writes stopped then.
+// A tick that has already listed the Deployment reports it before Stop reports
+// it stopped, never after.
 func TestObserveDoesNotReviveAStoppedService(t *testing.T) {
 	ctx := context.Background()
 	client := fake.NewSimpleClientset()
-	d, _ := newTestDriver(t, client, time.Hour)
+	d, reports := newTestDriver(t, client, time.Hour)
 	svc, err := d.Deploy(ctx, testSpec("proj", "svc"), fetchModel("run", "key"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	setReady(t, client)
 
-	var stopped, late atomic.Bool
+	report := d.cfg.ReportStatus
 	stopDone := make(chan error, 1)
-	d.cfg.ReportStatus = func(string, string, string, string, string) error {
+	var once sync.Once
+	d.cfg.ReportStatus = func(projectID, name, status, reason, endpoint string) error {
 		// The tick has its list; a stop arrives now.
-		go func() {
-			err := d.Stop(ctx, svc)
-			stopped.Store(true)
-			stopDone <- err
-		}()
-		time.Sleep(50 * time.Millisecond)
-		late.Store(stopped.Load())
-		return nil
+		once.Do(func() {
+			go func() { stopDone <- d.Stop(ctx, svc) }()
+			time.Sleep(50 * time.Millisecond)
+		})
+		return report(projectID, name, status, reason, endpoint)
 	}
 	d.observeOnce(ctx)
 	if err := <-stopDone; err != nil {
 		t.Fatal(err)
 	}
-	if late.Load() {
-		t.Fatal("status was still being reported after Stop returned")
+	d.observeOnce(ctx)
+	if first, last := <-reports, <-reports; first.status != serving.StatusRunning || last.status != serving.StatusStopped || len(reports) != 0 {
+		t.Fatalf("reports = %q, %q and %d more; want running, then stopped as the last", first.status, last.status, len(reports))
 	}
 }
 

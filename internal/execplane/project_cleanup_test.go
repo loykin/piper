@@ -101,7 +101,6 @@ func (r *cleanupTestNotebookRepo) SetStatus(_ context.Context, projectID, name, 
 	}
 	return nil
 }
-func (r *cleanupTestNotebookRepo) MarkStopping(context.Context, string, string) error { return nil }
 func (r *cleanupTestNotebookRepo) List(_ context.Context, projectID string, _, _ int) ([]*notebook.NotebookServer, error) {
 	var out []*notebook.NotebookServer
 	for _, nb := range r.servers {
@@ -223,12 +222,6 @@ func (r *cleanupTestServiceRepo) Update(_ context.Context, svc *serving.Service)
 }
 func (r *cleanupTestServiceRepo) Upsert(_ context.Context, svc *serving.Service) error {
 	r.services[r.key(svc.ProjectID, svc.Name)] = svc
-	return nil
-}
-func (r *cleanupTestServiceRepo) SetStatus(_ context.Context, projectID, name, status, _ string) error {
-	if s, ok := r.services[r.key(projectID, name)]; ok {
-		s.Status = status
-	}
 	return nil
 }
 func (r *cleanupTestServiceRepo) SetStatusEndpoint(_ context.Context, projectID, name, status, _, endpoint string) error {
@@ -447,10 +440,6 @@ func TestProjectDeleteRemovesRowsAndPrefixes(t *testing.T) {
 func (r *cleanupTestNotebookRepo) Count(ctx context.Context, projectID string) (int, error) {
 	items, err := r.List(ctx, projectID, 0, 0)
 	return len(items), err
-}
-
-func (d *cleanupTestNotebookDriver) Remove(context.Context, *notebook.NotebookServer) error {
-	return nil
 }
 
 func (d *cleanupTestNotebookDriver) ValidateSpec(notebook.Notebook) error { return nil }

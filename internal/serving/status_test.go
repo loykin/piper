@@ -62,7 +62,7 @@ func TestFailureReportedDuringDeployStaysFailed(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec, err := repo.Get(ctx, "project", "model")
-	if err != nil || rec == nil || rec.Status != StatusFailed || rec.PID != 0 {
+	if err != nil || rec == nil || rec.Status != StatusFailed {
 		t.Fatalf("fast exit not kept as failed: %+v, %v", rec, err)
 	}
 }

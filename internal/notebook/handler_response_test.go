@@ -31,8 +31,6 @@ func newStubNotebookRepo(nbs ...*NotebookServer) *stubNotebookRepo {
 	return &stubNotebookRepo{servers: m}
 }
 
-func (r *stubNotebookRepo) MarkStopping(context.Context, string, string) error { return nil }
-
 func (r *stubNotebookRepo) Create(_ context.Context, nb *NotebookServer) error {
 	r.servers[nb.Name] = nb
 	return nil

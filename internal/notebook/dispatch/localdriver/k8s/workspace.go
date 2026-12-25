@@ -134,13 +134,11 @@ func (w *WorkspaceReader) ListFiles(ctx context.Context, vol *notebook.NotebookV
 	return files, nil
 }
 
-// resolvePod finds the running notebook that has vol mounted, via the
+// resolvePod finds the notebook that has vol mounted, via the
 // piper.io/volume-id annotation Start stamps on the StatefulSet, or else the
 // volume's reader pod.
 func (w *WorkspaceReader) resolvePod(ctx context.Context, vol *notebook.NotebookVolume) (mountingPod, error) {
 	selector := k8smanifest.ManagedSelector() + "," + k8smanifest.LabelWorkloadKind + "=notebook"
-	var stopped *corev1.PodSpec // the notebook that last used vol
-	starting := false
 	for _, ns := range w.Namespaces {
 		items, err := w.Client.AppsV1().StatefulSets(ns).List(ctx, metav1.ListOptions{LabelSelector: selector})
 		if err != nil {
@@ -148,31 +146,26 @@ func (w *WorkspaceReader) resolvePod(ctx context.Context, vol *notebook.Notebook
 		}
 		for i := range items.Items {
 			sts := &items.Items[i]
-			switch {
-			case sts.Annotations[k8smanifest.AnnotationVolumeID] != vol.ID:
-			case sts.Spec.Replicas != nil && *sts.Spec.Replicas == 0:
-				stopped = &sts.Spec.Template.Spec
-			case sts.Status.ReadyReplicas > 0:
-				return mountingPod{namespace: ns, name: sts.Name + "-0", container: "notebook"}, nil
-			default:
-				starting = true
+			if sts.Annotations[k8smanifest.AnnotationVolumeID] != vol.ID {
+				continue
 			}
+			if sts.Status.ReadyReplicas == 0 {
+				return mountingPod{}, fmt.Errorf("k8sdriver: the notebook using volume %q is not ready; wait until it runs, or stop it", vol.ID)
+			}
+			return mountingPod{namespace: ns, name: sts.Name + "-0", container: "notebook"}, nil
 		}
 	}
-	if starting {
-		return mountingPod{}, fmt.Errorf("k8sdriver: the notebook using volume %q is not ready; wait until it runs, or stop it", vol.ID)
-	}
-	return w.readerPod(ctx, vol, stopped)
+	return w.readerPod(ctx, vol)
 }
 
 // readerPod returns the volume's reader pod once it runs, starting it when
 // there is none. A reader whose time ends meanwhile is replaced.
-func (w *WorkspaceReader) readerPod(ctx context.Context, vol *notebook.NotebookVolume, notebookPod *corev1.PodSpec) (mountingPod, error) {
+func (w *WorkspaceReader) readerPod(ctx context.Context, vol *notebook.NotebookVolume) (mountingPod, error) {
 	ns, err := findVolumeNamespace(ctx, w.Client, w.Namespaces, vol.ID)
 	if err != nil {
 		return mountingPod{}, fmt.Errorf("k8sdriver: find volume %q: %w", vol.ID, err)
 	}
-	job := w.readerJob(ns, vol, notebookPod)
+	job := w.readerJob(ns, vol)
 	byJob := &metav1.LabelSelector{MatchLabels: map[string]string{batchv1.JobNameLabel: job.Name}}
 	var found mountingPod
 	err = wait.PollUntilContextTimeout(ctx, 500*time.Millisecond, readerWait, true, func(ctx context.Context) (bool, error) {
@@ -200,10 +193,10 @@ func (w *WorkspaceReader) readerPod(ctx context.Context, vol *notebook.NotebookV
 	return found, nil
 }
 
-// readerJob is a pod that only holds vol mounted, read-only. It runs where the
-// stopped notebook could, since a local volume is on that node. Root with
+// readerJob is a pod that only holds vol mounted, read-only. Kubernetes puts it
+// where the volume is, which may be a tainted (GPU) node. Root with
 // CAP_DAC_OVERRIDE alone reads files of whatever user the notebook image has.
-func (w *WorkspaceReader) readerJob(ns string, vol *notebook.NotebookVolume, notebookPod *corev1.PodSpec) *batchv1.Job {
+func (w *WorkspaceReader) readerJob(ns string, vol *notebook.NotebookVolume) *batchv1.Job {
 	mountPath := vol.WorkDir
 	if mountPath == "" {
 		mountPath = notebook.ContainerWorkDir
@@ -213,6 +206,7 @@ func (w *WorkspaceReader) readerJob(ns string, vol *notebook.NotebookVolume, not
 		RestartPolicy:                 corev1.RestartPolicyNever,
 		TerminationGracePeriodSeconds: new(int64(1)),
 		AutomountServiceAccountToken:  new(false),
+		Tolerations:                   []corev1.Toleration{{Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoSchedule}},
 		Containers: []corev1.Container{{
 			Name:            "reader",
 			Image:           w.ReaderImage,
@@ -229,11 +223,6 @@ func (w *WorkspaceReader) readerJob(ns string, vol *notebook.NotebookVolume, not
 		Volumes: []corev1.Volume{{Name: piperDataVolume, VolumeSource: corev1.VolumeSource{
 			PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: notebookPVCName(vol.ID)},
 		}}},
-	}
-	if notebookPod != nil {
-		pod.NodeSelector = notebookPod.NodeSelector
-		pod.Tolerations = notebookPod.Tolerations
-		pod.ImagePullSecrets = notebookPod.ImagePullSecrets
 	}
 	return &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{Name: readerJobName(vol.ID), Namespace: ns, Labels: labels},

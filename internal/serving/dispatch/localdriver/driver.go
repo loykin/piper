@@ -40,7 +40,7 @@ type Config struct {
 	EnvResolver EnvResolver
 	// HealthCheckTimeout bounds how long Deploy's background goroutine waits
 	// for the service to answer its health path before reporting it failed.
-	// Zero means 30s.
+	// Zero means 10 minutes, the K8s driver's limit.
 	HealthCheckTimeout time.Duration
 	// ReportStatus delivers an async status update once a backgrounded
 	// health check actually completes or fails, called in-process instead of
@@ -51,7 +51,7 @@ type Config struct {
 type activeService struct {
 	projectID, name string
 	gen             uint64 // distinguishes stale OnExit callbacks from a superseded deploy
-	exitAs          string // overrides the exit status OnExit reports (see failDeploy)
+	exitAs          string // overrides the exit status OnExit reports (see failDeploy, Stop)
 	exitReason      string // reason reported with exitAs (see failDeploy)
 }
 
@@ -177,6 +177,7 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 		sink = logsink.NewRedactingSink(tail, values)
 	}
 
+	starting, exited := context.WithCancel(context.Background())
 	endpoint, err := d.driver.Deploy(ctx, servingdriver.DeployRequest{
 		ProjectID:   projectID,
 		Name:        name,
@@ -191,26 +192,16 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 		GPUs:        gpus,
 		LogSink:     sink,
 		OnExit: func(status string) {
-			d.mu.Lock()
-			svc := d.services[key]
-			current := svc != nil && svc.gen == gen
 			reason := ""
-			if current {
-				if svc.exitAs != "" {
-					status, reason = svc.exitAs, svc.exitReason
-				}
-				delete(d.services, key)
+			if status == serving.StatusFailed {
+				reason = exitReason(tail.lastLine())
 			}
-			d.mu.Unlock()
-			if current {
-				if status == serving.StatusFailed && reason == "" {
-					reason = exitReason(tail.lastLine())
-				}
-				d.report(projectID, name, status, reason, "")
-			}
+			d.observed(key, gen, status, reason, "")
+			exited()
 		},
 	})
 	if err != nil {
+		exited()
 		d.removeService(key, gen)
 		return nil, err
 	}
@@ -221,16 +212,16 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 	}
 	healthTimeout := d.cfg.HealthCheckTimeout
 	if healthTimeout <= 0 {
-		healthTimeout = 30 * time.Second
+		healthTimeout = 10 * time.Minute
 	}
 	go func() {
-		if err := iprocess.WaitReady(context.Background(), endpoint+healthPath, healthTimeout); err != nil {
-			slog.Warn("localdriver: serving health check timed out", "name", name, "endpoint", endpoint)
+		if err := iprocess.WaitReady(starting, endpoint+healthPath, healthTimeout); err != nil {
 			reason := fmt.Sprintf("health check %s did not succeed within %s", healthPath, healthTimeout)
 			if last := tail.lastLine(); last != "" {
 				reason += "; last output: " + last
 			}
 			if d.failDeploy(key, gen, reason) {
+				slog.Warn("localdriver: serving health check timed out", "name", name, "endpoint", endpoint)
 				if stopErr := d.driver.Stop(context.Background(), rn); stopErr != nil {
 					slog.Warn("localdriver: serving stop after health failure failed", "name", name, "err", stopErr)
 					d.report(projectID, name, serving.StatusFailed, reason, "")
@@ -241,9 +232,7 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 			}
 			return
 		}
-		if d.updateEndpoint(key, gen) {
-			d.report(projectID, name, serving.StatusRunning, "", endpoint)
-		}
+		d.observed(key, gen, serving.StatusRunning, "", endpoint)
 	}()
 
 	return &serving.Service{
@@ -256,21 +245,26 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 	}, nil
 }
 
-// Stop releases the active slot before returning so Manager can immediately
-// redeploy. Manager persists the stopped status; a late OnExit from this
-// generation must not affect the replacement.
+// Stop implements serving.Driver. It releases the active slot before
+// returning, so Manager can redeploy at once; a late OnExit of this generation
+// is not current any more and says nothing about the replacement.
 func (d *Driver) Stop(ctx context.Context, svc *serving.Service) error {
 	key := serviceKey(svc.ProjectID, svc.Name)
 	d.mu.Lock()
 	active := d.services[key]
+	if active != nil && active.exitAs == "" {
+		active.exitAs = serving.StatusStopped // however the runtime ends it
+	}
 	d.mu.Unlock()
 	if err := d.driver.Stop(ctx, runtimeName(svc.ProjectID, svc.Name)); err != nil {
 		return err
 	}
-	if active != nil {
-		d.removeService(key, active.gen)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.services[key] == active {
+		delete(d.services, key)
 	}
-	return nil
+	return d.cfg.ReportStatus(svc.ProjectID, svc.Name, serving.StatusStopped, "", "")
 }
 
 // Recover reattaches to services that survived a process restart. Call once
@@ -291,16 +285,7 @@ func (d *Driver) Recover(ctx context.Context) error {
 		d.report(rec.ProjectID, rec.Name, serving.StatusRunning, "", endpoint)
 
 		return func(status string) {
-			d.mu.Lock()
-			svc := d.services[key]
-			current := svc != nil && svc.gen == gen
-			if current {
-				delete(d.services, key)
-			}
-			d.mu.Unlock()
-			if current {
-				d.report(rec.ProjectID, rec.Name, status, recoveredExitReason(status), "")
-			}
+			d.observed(key, gen, status, recoveredExitReason(status), "")
 		}
 	}
 	onTerminal := func(rec servingdriver.RecoveredHandle, status string) {
@@ -323,14 +308,22 @@ func (d *Driver) removeService(key string, gen uint64) {
 	d.mu.Unlock()
 }
 
-// updateEndpoint confirms gen is still current without mutating anything
-// (the endpoint itself is only carried through to ReportStatus, there is no
-// local record of it to update).
-func (d *Driver) updateEndpoint(key string, gen uint64) bool {
+// observed reports what the runtime did with deployment gen, unless that
+// deployment is over. It holds mu, so nothing follows Stop's own report.
+func (d *Driver) observed(key string, gen uint64, status, reason, endpoint string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	svc := d.services[key]
-	return svc != nil && svc.gen == gen
+	if svc == nil || svc.gen != gen {
+		return
+	}
+	if status != serving.StatusRunning {
+		if svc.exitAs != "" {
+			status, reason = svc.exitAs, svc.exitReason
+		}
+		delete(d.services, key)
+	}
+	d.report(svc.projectID, svc.name, status, reason, endpoint)
 }
 
 // failDeploy marks the active service's next OnExit report as "failed"

@@ -71,7 +71,7 @@ export function ServingDetailPanel({ name }: { name: string }) {
       <PanelTemplate.Section title="Details">
         <dl className="space-y-2">
           <PanelTemplate.Row label="Endpoint">
-            {service.endpoint ? (
+            {service.status === 'running' && service.endpoint ? (
               <a href={service.endpoint} target="_blank" rel="noreferrer" className="text-primary hover:underline">
                 {service.endpoint}
               </a>

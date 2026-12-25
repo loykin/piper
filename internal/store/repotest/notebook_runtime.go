@@ -10,17 +10,16 @@ import (
 
 // NotebookRuntimeSuite exercises notebook.Repository.SetRuntime: it records
 // the fields Driver.Start assigned without touching the status the runtime
-// has already reported, and keeps endpoint/token cleared once the run ended.
+// has already reported, and a run the runtime revives keeps them.
 func NotebookRuntimeSuite(t *testing.T, repo notebook.Repository, projectID string) {
 	t.Helper()
 	ctx := context.Background()
 
 	for _, tc := range []struct {
 		name, reported, reason string
-		wantEndpoint, wantTok  string
 	}{
-		{"nb-rt-running", notebook.StatusRunning, "", "http://started", "tok"},
-		{"nb-rt-failed", notebook.StatusFailed, "exited: boom", "", ""},
+		{"nb-rt-running", notebook.StatusRunning, ""},
+		{"nb-rt-failed", notebook.StatusFailed, "exited: boom"},
 	} {
 		if err := repo.Create(ctx, &notebook.NotebookServer{ProjectID: projectID, Name: tc.name, Status: notebook.StatusStarting}); err != nil {
 			t.Fatal(err)
@@ -36,11 +35,18 @@ func NotebookRuntimeSuite(t *testing.T, repo notebook.Repository, projectID stri
 			Endpoint: "http://started", Token: "tok", WorkDir: "/work"}); err != nil {
 			t.Fatal(err)
 		}
+		// Kubernetes restarted the failed container.
+		if tc.reported == notebook.StatusFailed {
+			if _, _, err := repo.ApplyStatusReport(ctx, projectID, tc.name, notebook.StatusReport{Status: notebook.StatusRunning}); err != nil {
+				t.Fatal(err)
+			}
+			tc.reported, tc.reason = notebook.StatusRunning, ""
+		}
 		got, err := repo.Get(ctx, projectID, tc.name)
 		if err != nil || got == nil {
 			t.Fatalf("get %s: %+v, %v", tc.name, got, err)
 		}
-		if got.Status != tc.reported || got.Reason != tc.reason || got.Endpoint != tc.wantEndpoint || got.Token != tc.wantTok ||
+		if got.Status != tc.reported || got.Reason != tc.reason || got.Endpoint != "http://started" || got.Token != "tok" ||
 			got.WorkDir != "/work" {
 			t.Fatalf("%s after SetRuntime = %+v", tc.name, got)
 		}

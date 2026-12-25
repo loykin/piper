@@ -297,6 +297,9 @@ func TestStaleOnExitCallbackIgnoredAfterRedeploy(t *testing.T) {
 	if err := d.Stop(context.Background(), &serving.Service{ProjectID: "proj", Name: "svc"}); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
+	if r := awaitReport(t, reports); r.status != serving.StatusStopped {
+		t.Fatalf("Stop reported %q, want stopped", r.status)
+	}
 	if _, err := d.Deploy(context.Background(), testSpec("proj", "svc", 8080), artifactResolved(), ""); err != nil {
 		t.Fatalf("second Deploy: %v", err)
 	}

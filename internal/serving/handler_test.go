@@ -45,12 +45,6 @@ func (r *stubServingRepo) Upsert(_ context.Context, svc *Service) error {
 	r.services[svc.Name] = svc
 	return nil
 }
-func (r *stubServingRepo) SetStatus(_ context.Context, _, name, status, _ string) error {
-	if s, ok := r.services[name]; ok {
-		s.Status = status
-	}
-	return nil
-}
 func (r *stubServingRepo) SetStatusEndpoint(_ context.Context, _, name, status, _, endpoint string) error {
 	if s, ok := r.services[name]; ok {
 		s.Status = status
@@ -62,9 +56,7 @@ func (r *stubServingRepo) SetStatusEndpoint(_ context.Context, _, name, status, 
 }
 func (r *stubServingRepo) SetRuntime(_ context.Context, svc *Service) error {
 	if s, ok := r.services[svc.Name]; ok {
-		if s.Status != StatusStopped && s.Status != StatusFailed {
-			s.Endpoint, s.PID = svc.Endpoint, svc.PID
-		}
+		s.Endpoint, s.PID = svc.Endpoint, svc.PID
 		s.Namespace = svc.Namespace
 	}
 	return nil

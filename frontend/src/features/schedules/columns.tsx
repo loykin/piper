@@ -32,11 +32,9 @@ export const scheduleColumns: DataGridColumnDef<Schedule>[] = [
     meta: { minWidth: 130 },
     cell: ({ row }) => (
       <span className="text-xs text-muted-foreground">
-        {row.original.schedule_type === 'once' && !row.original.enabled
-          ? 'Done'
-          : row.original.next_run_at
-            ? fmtDate(row.original.next_run_at)
-            : '—'}
+        {row.original.enabled
+          ? fmtDate(row.original.next_run_at)
+          : row.original.schedule_type === 'once' ? 'Done' : '—'}
       </span>
     ),
   },
@@ -62,15 +60,15 @@ export const scheduleColumns: DataGridColumnDef<Schedule>[] = [
   },
 ]
 
-/** Runs created by one schedule, linking each to its run detail page. */
-export function makeScheduleRunColumns(projectId: string): DataGridColumnDef<Run>[] {
+/** Runs created by one schedule, linking each to its run detail page; onOpen runs when a link is followed. */
+export function makeScheduleRunColumns(projectId: string, onOpen?: () => void): DataGridColumnDef<Run>[] {
   return [
     {
       id: 'id',
       header: 'Run ID',
-      meta: { minWidth: 200, flex: 1 },
+      meta: { minWidth: 160, flex: 1 },
       cell: ({ row }) => (
-        <Link to={`/projects/${projectId}/runs/${row.original.id}`} className="font-mono text-xs text-primary hover:underline">
+        <Link to={`/projects/${projectId}/runs/${row.original.id}`} onClick={onOpen} className="block truncate font-mono text-xs text-primary hover:underline">
           {row.original.id}
         </Link>
       ),
@@ -78,19 +76,29 @@ export function makeScheduleRunColumns(projectId: string): DataGridColumnDef<Run
     {
       id: 'status',
       header: 'Status',
-      meta: { minWidth: 110 },
+      meta: { minWidth: 100 },
       cell: ({ row }) => <StatusBadge status={row.original.status} />,
+    },
+    {
+      id: 'scheduled_at',
+      header: 'Scheduled',
+      meta: { minWidth: 140 },
+      cell: ({ row }) => (
+        <span className="text-xs text-muted-foreground">
+          {fmtDate(row.original.scheduled_at)}
+        </span>
+      ),
     },
     {
       id: 'started_at',
       header: 'Started',
-      meta: { minWidth: 180 },
+      meta: { minWidth: 140 },
       cell: ({ row }) => <span className="text-xs text-muted-foreground">{fmtDate(row.original.started_at)}</span>,
     },
     {
       id: 'ended_at',
       header: 'Ended',
-      meta: { minWidth: 180 },
+      meta: { minWidth: 140 },
       cell: ({ row }) => (
         <span className="text-xs text-muted-foreground">
           {row.original.ended_at ? fmtDate(row.original.ended_at) : '-'}

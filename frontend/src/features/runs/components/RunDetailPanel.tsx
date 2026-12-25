@@ -86,6 +86,7 @@ export function RunDetailPanel({ id }: { id: string }) {
       <PanelTemplate.Section title="Details">
         <dl className="space-y-2">
           <PanelTemplate.Row label="ID"><CopyableId id={run.id} /></PanelTemplate.Row>
+          {run.scheduled_at && <PanelTemplate.Row label="Scheduled">{fmtDate(run.scheduled_at)}</PanelTemplate.Row>}
           <PanelTemplate.Row label="Started">{fmtDate(run.started_at)}</PanelTemplate.Row>
           <PanelTemplate.Row label="Ended">{run.ended_at ? fmtDate(run.ended_at) : '—'}</PanelTemplate.Row>
           <PanelTemplate.Row label="Steps">{completedSteps} / {steps.length} completed</PanelTemplate.Row>

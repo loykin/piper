@@ -225,7 +225,7 @@ export function defaultTask(type: PipelineTaskType, index = 0, runtime = ''): Pi
 /**
  * Every problem that blocks submitting `draft` on a server that owns
  * `serverRuntime`, runtime-placement mismatches first. The Design tab, the YAML
- * tab, Validate and Submit all check exactly this list.
+ * tab and Submit all check exactly this list.
  * The Design tab shows the runtime read-only, so a mismatch can only come
  * from YAML (typed, or loaded from an earlier version) and is fixed there.
  */

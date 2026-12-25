@@ -59,7 +59,7 @@ export function TemplateEditor({ title, initialYaml, volumeId, source, serverRun
 
   const [activeTab, setActiveTab] = useState<ActiveTab>(canDesign ? 'design' : 'yaml')
   const [error, setError] = useState('')
-  // Design shows what blocks a submit once asked (Validate, Submit) or when
+  // Design shows what blocks a submit once asked or when
   // it opens a typed text, not while a new template is still empty.
   const [designChecked, setDesignChecked] = useState(false)
   const [submitModalOpen, setSubmitModalOpen] = useState(false)
@@ -97,15 +97,12 @@ export function TemplateEditor({ title, initialYaml, volumeId, source, serverRun
     setActiveTab(nextTab)
   }
 
-  /** Shows what is wrong with the draft on the open tab; returns whether it can be submitted. */
-  function check(): boolean {
-    if (activeTab === 'design') {
-      setError('')
-      setDesignChecked(true)
-      return !problem
-    }
-    setError(draft.parseError || problem)
-    return !draft.parseError && !problem
+  /** Opens the submit dialog, or shows on the open tab what is wrong with the draft. */
+  function openSubmit() {
+    const blocking = draft.parseError || problem
+    setDesignChecked(true)
+    setError(activeTab === 'yaml' ? blocking : '')
+    if (!blocking) setSubmitModalOpen(true)
   }
 
   async function confirmSubmit() {
@@ -147,12 +144,9 @@ export function TemplateEditor({ title, initialYaml, volumeId, source, serverRun
         title={title}
         description="Build a Piper Pipeline YAML from a source workspace, a task canvas, and a separate YAML tab."
         actions={
-          <>
-            <Button variant="outline" size="sm" onClick={check}>Validate</Button>
-            <Button size="sm" onClick={() => { if (check()) setSubmitModalOpen(true) }} disabled={submitting}>
-              <Upload size={14} className="mr-1.5" /> Submit
-            </Button>
-          </>
+          <Button size="sm" onClick={openSubmit} disabled={submitting}>
+            <Upload size={14} className="mr-1.5" /> Submit
+          </Button>
         }
         leftPaneWidth={320}
         minLeftPaneWidth={240}

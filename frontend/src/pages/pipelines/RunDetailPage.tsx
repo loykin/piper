@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useParams, useNavigate } from '@/lib/router'
 import { useProjectId } from '@/features/projects/context'
+import { fmtDate } from '@/lib/format'
 import { RefreshCw, RotateCcw, XCircle } from 'lucide-react'
 import { DetailBodyTemplate, PageTopBar } from '@loykin/designkit'
 import { IconButton } from '@/components/ui/icon-button'
@@ -63,7 +64,12 @@ export default function RunDetailPage() {
     <DetailBodyTemplate
       topBar={<PageTopBar left={<PageCrumbs items={[id ?? '']} />} />}
       title={<RunPipelineName run={run} />}
-      description={<CopyableId id={run.id} />}
+      description={
+        <span className="flex flex-wrap items-center gap-x-3">
+          <CopyableId id={run.id} />
+          {run.scheduled_at && <span>Scheduled {fmtDate(run.scheduled_at)}</span>}
+        </span>
+      }
       status={<StatusBadge status={run.status} />}
       actions={(canCancel || canRetry || canRerun) && (
         <div className="flex items-center gap-0.5">

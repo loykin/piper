@@ -52,7 +52,7 @@ export default function ExperimentCreatePage() {
   const listPath = `/projects/${projectId}/experiments`
   const { control, register, handleSubmit, setValue, formState: { errors } } = useForm<Values>({
     resolver: zodResolver(schema),
-    defaultValues: { experiment: '', pipelineId: '', trials: '[\n  {"learning_rate": 0.01},\n  {"learning_rate": 0.1}\n]' },
+    defaultValues: { experiment: '', pipelineId: '', trials: '' },
   })
   const pipelineId = useWatch({ control, name: 'pipelineId' })
   useAutoSelectSole(
@@ -112,7 +112,7 @@ export default function ExperimentCreatePage() {
           </FormField>
           <FormField label="Trial Parameters" htmlFor="sweep-trials" error={errors.trials?.message}>
             <div className="space-y-2">
-              <Textarea id="sweep-trials" className="min-h-44 font-mono" spellCheck={false} aria-invalid={!!errors.trials} {...register('trials')} />
+              <Textarea id="sweep-trials" className="min-h-44 font-mono" spellCheck={false} placeholder={'[\n  {"learning_rate": 0.01},\n  {"learning_rate": 0.1}\n]'} aria-invalid={!!errors.trials} {...register('trials')} />
               <p className="text-xs text-muted-foreground">JSON array; each object becomes one run&apos;s params.</p>
             </div>
           </FormField>

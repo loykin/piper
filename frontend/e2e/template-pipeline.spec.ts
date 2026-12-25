@@ -283,7 +283,6 @@ test('a new version is submitted as it was stored when nothing is edited', async
   await page.getByRole('tab', { name: 'YAML' }).click()
   await page.getByRole('tab', { name: 'Design' }).click()
   await openLastTask(page)
-  await page.getByRole('button', { name: 'Validate' }).click()
   expect(await submitVersion(page, name)).toBe(commented(name))
 })
 

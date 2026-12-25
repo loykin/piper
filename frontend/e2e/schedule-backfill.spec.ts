@@ -82,4 +82,15 @@ test('backfill a cron schedule from its detail panel', async ({ page, request })
   await expect(page).toHaveURL(new RegExp(`/schedules/${cronID}$`))
   await expect(page.getByRole('heading', { name: cronName, level: 1 })).toBeVisible()
   await expect(page.locator('dt', { hasText: 'Total Runs' }).locator('xpath=following-sibling::dd')).toHaveText('3')
+  // Each run names the tick it covers.
+  for (const tick of ['5/29/2026, 10:00:00 AM', '5/29/2026, 11:00:00 AM', '5/29/2026, 12:00:00 PM']) {
+    await expect(page.getByRole('row').filter({ hasText: tick })).toHaveCount(1)
+  }
+
+  // A disabled cron schedule has no next run; its last run is a dash already.
+  await page.goto(`${uiBase}/schedules`)
+  const dashes = cronRow.getByText('—', { exact: true })
+  await expect(dashes).toHaveCount(1)
+  await cronRow.getByRole('button', { name: 'Disable', exact: true }).click()
+  await expect(dashes).toHaveCount(2)
 })

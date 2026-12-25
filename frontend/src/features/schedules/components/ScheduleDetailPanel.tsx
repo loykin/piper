@@ -1,16 +1,15 @@
-import { useState } from 'react'
-import { Link, useNavigate } from '@/lib/router'
+import { useMemo, useState } from 'react'
+import { Link } from '@/lib/router'
 import { History, Power, Trash2 } from 'lucide-react'
-import { DataGrid, DataGridPaginationBar, type DataGridColumnDef } from '@loykin/gridkit'
+import { DataGrid, DataGridPaginationBar } from '@loykin/gridkit'
 import { PanelTemplate } from '@loykin/designkit'
 import { useSidePanel } from '@loykin/side-panel'
 import { Badge } from '@/components/ui/badge'
 import { IconButton } from '@/components/ui/icon-button'
-import StatusBadge from '@/shared/components/StatusBadge'
 import { useSchedule, useSchedulePipeline, useToggleSchedule } from '@/features/schedules/hooks'
 import { useRunsPaged } from '@/features/runs/hooks'
 import { useProjectId } from '@/features/projects/context'
-import type { Run } from '@/features/runs/api'
+import { makeScheduleRunColumns } from '@/features/schedules/columns'
 import { fmtDate } from '@/lib/format'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
 import type { Schedule } from '../types'
@@ -29,42 +28,15 @@ const TYPE_LABEL: Record<string, string> = {
   cron: 'Cron',
 }
 
-const runColumns: DataGridColumnDef<Run>[] = [
-  {
-    id: 'id',
-    header: 'Run ID',
-    meta: { minWidth: 180, flex: 1 },
-    cell: ({ row }) => (
-      <span className="font-mono text-xs text-primary">{row.original.id.slice(0, 20)}…</span>
-    ),
-  },
-  {
-    id: 'status',
-    header: 'Status',
-    meta: { minWidth: 100 },
-    cell: ({ row }) => <StatusBadge status={row.original.status} />,
-  },
-  {
-    id: 'started_at',
-    header: 'Started',
-    meta: { minWidth: 140 },
-    cell: ({ row }) => (
-      <span className="text-xs text-muted-foreground">
-        {fmtDate(row.original.started_at)}
-      </span>
-    ),
-  },
-]
-
 export function ScheduleDetailPanel({ id }: { id: string }) {
   const { close } = useSidePanel()
-  const navigate = useNavigate()
   const projectId = useProjectId()
   const query = useSchedule(id)
   const schedule = query.data
   const [runsPageIndex, setRunsPageIndex] = useState(0)
   const runsQuery = useRunsPaged({ schedule_id: id, limit: RUNS_PAGE_SIZE, offset: runsPageIndex * RUNS_PAGE_SIZE })
   const runsTotal = runsQuery.data?.total ?? 0
+  const runColumns = useMemo(() => makeScheduleRunColumns(projectId, () => void close()), [projectId, close])
   const { yaml: pipelineYaml, templateVersion } = useSchedulePipeline(schedule)
   const toggle = useToggleSchedule()
   const deleteTarget = useDeleteTarget<Schedule>()
@@ -163,11 +135,6 @@ export function ScheduleDetailPanel({ id }: { id: string }) {
               columns={runColumns}
               tableWidthMode="fill-last"
               rowHeight={40}
-              rowCursor
-              onRowClick={(run) => {
-                void close()
-                navigate(`/projects/${projectId}/runs/${encodeURIComponent(run.id)}`)
-              }}
               classNames={{ footer: 'pt-3' }}
               pagination={{
                 pageSize: RUNS_PAGE_SIZE,

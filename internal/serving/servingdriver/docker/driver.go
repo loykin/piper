@@ -183,7 +183,7 @@ func (d *Driver) Deploy(ctx context.Context, req servingdriver.DeployRequest) (e
 		HostConfig: &container.HostConfig{
 			NetworkMode: container.NetworkMode(d.cfg.Network),
 			// Loopback only, like the notebook driver: the endpoint Piper
-			// records and proxies is http://localhost:<port>. Docker's default
+			// records and proxies is http://127.0.0.1:<port>. Docker's default
 			// (no HostIP) publishes on every host interface, which exposes the
 			// model to the network without Piper's authentication.
 			PortBindings: network_.PortMap{exposedPort: []network_.PortBinding{{HostIP: netip.MustParseAddr("127.0.0.1"), HostPort: fmt.Sprintf("%d", req.Port)}}},
@@ -212,7 +212,7 @@ func (d *Driver) Deploy(ctx context.Context, req servingdriver.DeployRequest) (e
 	d.containers[req.RuntimeName] = state
 	d.mu.Unlock()
 
-	endpoint = fmt.Sprintf("http://localhost:%d", req.Port)
+	endpoint = fmt.Sprintf("http://127.0.0.1:%d", req.Port)
 
 	if req.LogSink != nil {
 		go dockerinfra.StreamLogs(d.client, created.ID, "svc:"+req.Name, "runtime", req.LogSink)

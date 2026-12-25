@@ -73,7 +73,7 @@ func TestDockerRuntimeE2E_StartStopNotebook(t *testing.T) {
 		defer stopCancel()
 		_ = rt.Stop(stopCtx, name)
 	})
-	if started.Endpoint != fmt.Sprintf("http://localhost:%d", port) {
+	if started.Endpoint != fmt.Sprintf("http://127.0.0.1:%d", port) {
 		t.Fatalf("endpoint = %q", started.Endpoint)
 	}
 	waitDockerNotebookStatus(t, started.Endpoint+"/notebooks/"+name+"/proxy/api/status?token="+token)

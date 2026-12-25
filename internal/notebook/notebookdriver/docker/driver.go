@@ -156,7 +156,7 @@ func (r *Driver) Start(ctx context.Context, req notebookdriver.StartRequest) (*n
 		}
 	}()
 
-	endpoint := fmt.Sprintf("http://localhost:%d", req.Port)
+	endpoint := fmt.Sprintf("http://127.0.0.1:%d", req.Port)
 	slog.Info("notebook docker container started", "name", req.Name, "container_id", created.ID, "endpoint", endpoint)
 	return &notebookdriver.StartedHandle{Endpoint: endpoint, ContainerID: created.ID}, nil
 }

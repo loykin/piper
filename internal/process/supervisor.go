@@ -193,7 +193,7 @@ func (s *ProcessSupervisor) Start(spec ProcessSpec, onExit ExitHandler) (pid int
 	}
 	s.sink.bindPID(spec.Name, st.PID)
 
-	endpoint = fmt.Sprintf("http://localhost:%d", spec.Port)
+	endpoint = fmt.Sprintf("http://127.0.0.1:%d", spec.Port)
 	return st.PID, endpoint, nil
 }
 

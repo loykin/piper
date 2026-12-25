@@ -117,7 +117,7 @@ export default function RunDetailPage() {
       </DetailBodyTemplate.Section>
 
       <DetailBodyTemplate.Section>
-        <ArtifactPanel projectId={projectId} runId={id!} artifacts={allArtifacts} />
+        <ArtifactPanel projectId={projectId} run={run} artifacts={allArtifacts} />
       </DetailBodyTemplate.Section>
 
       <DetailBodyTemplate.Section>

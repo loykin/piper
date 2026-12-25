@@ -28,6 +28,14 @@ import (
 
 const projectsPrefix = "projects/"
 
+// The folders of a project. Each has one owner, which alone deletes from it:
+// runs the run lifecycle, snapshots the templates, uploads the uploads.
+const (
+	RunsFolder      = "runs"
+	SnapshotsFolder = "snapshots"
+	UploadsFolder   = "uploads"
+)
+
 // Projects is the root every project prefix sits under: "projects/".
 func Projects() string {
 	return projectsPrefix
@@ -41,7 +49,7 @@ func Project(p string) string {
 // Run is the prefix of every artifact of one run: "projects/<p>/runs/<run>/".
 // It is also the run's step workspace path relative to the work root.
 func Run(p, run string) string {
-	return Project(p) + "runs/" + segment(run) + "/"
+	return Project(p) + RunsFolder + "/" + segment(run) + "/"
 }
 
 // Artifact is the key of one step output artifact, without a trailing slash:
@@ -54,13 +62,13 @@ func Artifact(p, run, step, artifact string) string {
 // Snapshot is the folder of one template source snapshot:
 // "projects/<p>/snapshots/<id>/".
 func Snapshot(p, snapshotID string) string {
-	return Project(p) + "snapshots/" + segment(snapshotID) + "/"
+	return Project(p) + SnapshotsFolder + "/" + segment(snapshotID) + "/"
 }
 
 // Upload is the folder of one upload: "projects/<p>/uploads/<id>/". The id
 // is server-generated per upload request, so two uploads never share it.
 func Upload(p, uploadID string) string {
-	return Project(p) + "uploads/" + segment(uploadID) + "/"
+	return Project(p) + UploadsFolder + "/" + segment(uploadID) + "/"
 }
 
 // CleanUploadPath validates and normalizes a file's path inside an upload
@@ -79,6 +87,26 @@ func CleanUploadPath(rel string) (string, error) {
 		return "", errors.New("file path is required")
 	}
 	return cleaned, nil
+}
+
+// File is the key of a path inside project p that a request names, such as
+// "runs/<run>/train/model"; a folder may end in "/". It rejects an empty
+// path and an empty, "." or ".." segment.
+func File(p, rel string) (string, error) {
+	key := Project(p) + rel
+	if _, ok := ProjectOf(key); !ok || rel == "" {
+		return "", fmt.Errorf("invalid file path %q", rel)
+	}
+	return key, nil
+}
+
+// SplitFile splits a path inside a project into its folder (RunsFolder, …),
+// the id under it, and the rest: "runs/r1/train/model" is runs, r1 and
+// train/model. A missing part is empty.
+func SplitFile(rel string) (folder, id, rest string) {
+	folder, rest, _ = strings.Cut(rel, "/")
+	id, rest, _ = strings.Cut(rest, "/")
+	return folder, id, strings.TrimSuffix(rest, "/")
 }
 
 // ProjectOf returns the project that owns key, for scoping a request on a

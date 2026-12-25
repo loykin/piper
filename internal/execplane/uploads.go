@@ -10,7 +10,6 @@ import (
 	"mime/multipart"
 	"net/http"
 	"os"
-	"path"
 	"strings"
 	"time"
 
@@ -21,6 +20,7 @@ import (
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/security"
+	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/upload"
 )
@@ -110,39 +110,65 @@ func (p *App) downloadUploadFile(c *gin.Context) {
 	if u == nil {
 		return
 	}
-	rc, err := p.store.Get(c.Request.Context(), objectkey.Upload(u.ProjectID, u.ID)+rel)
-	if errors.Is(err, storage.ErrNotFound) {
-		httpx.Error(c, http.StatusNotFound, "file not found")
-		return
-	}
-	if err != nil {
-		httpx.InternalError(c, err)
-		return
-	}
-	defer func() { _ = rc.Close() }()
-	c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(rel)}))
-	c.Status(http.StatusOK)
-	_, _ = io.Copy(c.Writer, rc)
+	p.downloadStored(c, objectkey.Upload(u.ProjectID, u.ID)+rel)
 }
 
-// DELETE /uploads/:name removes the row, then the files under its id. The
-// row is the only "this upload exists" fact, so once it is gone nothing
-// reads the files; a failure to delete them is logged, and project delete
-// removes them with the project prefix.
+// DELETE /uploads/:name
 func (p *App) deleteUpload(c *gin.Context) {
 	u := p.lookupUpload(c)
 	if u == nil {
 		return
 	}
-	ctx := c.Request.Context()
-	if err := p.repos.Upload.Delete(ctx, u.ProjectID, u.ID); err != nil {
-		httpx.InternalError(c, err)
+	if err := p.removeUpload(c.Request.Context(), u); err != nil {
+		writeDeleteError(c, err)
 		return
 	}
-	if err := storage.DeletePrefix(ctx, p.store, objectkey.Upload(u.ProjectID, u.ID)); err != nil {
+	c.Status(http.StatusNoContent)
+}
+
+// removeUpload is the one delete of an upload. It refuses one a service
+// names, whatever the service's status: a running service reads the files and
+// Restart deploys them again. The row goes first: it is the only "this
+// upload exists" fact, so once it is gone nothing reads the files. A failure
+// to delete them is logged; they show as unused on the Files page.
+func (p *App) removeUpload(ctx context.Context, u *upload.Upload) error {
+	services, err := p.repos.Serving.List(ctx, u.ProjectID, 0, 0)
+	if err != nil {
+		return err
+	}
+	label := serving.ModelRef{FromUpload: u.Name}.Label()
+	for _, svc := range services {
+		if svc.Artifact == label {
+			return &storage.InUseError{Reason: fmt.Sprintf("service %q uses upload %q; delete the service or deploy another model first", svc.Name, u.Name)}
+		}
+	}
+	if err := p.repos.Upload.Delete(ctx, u.ProjectID, u.ID); err != nil {
+		return err
+	}
+	if _, err := deleteStored(ctx, p.store, p.cfg.OutputDir, objectkey.Upload(u.ProjectID, u.ID)); err != nil {
 		slog.Warn("delete upload files failed", "project_id", u.ProjectID, "upload", u.Name, "upload_id", u.ID, "err", err)
 	}
-	c.Status(http.StatusNoContent)
+	return nil
+}
+
+// deleteUploadFiles deletes rel inside the files of upload id for the Files
+// page: the whole upload, or anything whose upload is gone. An upload never
+// changes, so a part of one is refused.
+func (p *App) deleteUploadFiles(ctx context.Context, projectID, id, rel string) (found bool, err error) {
+	uploads, err := p.repos.Upload.List(ctx, projectID, 0, 0)
+	if err != nil {
+		return false, err
+	}
+	for _, u := range uploads {
+		if u.ID != id {
+			continue
+		}
+		if rel != "" {
+			return false, &storage.InUseError{Reason: fmt.Sprintf("an upload never changes; delete the whole upload %q instead", u.Name)}
+		}
+		return true, p.removeUpload(ctx, u)
+	}
+	return deleteStored(ctx, p.store, p.cfg.OutputDir, objectkey.Upload(projectID, id)+rel)
 }
 
 // POST /uploads (multipart): a "name" field, then one or more "files"

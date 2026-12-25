@@ -54,7 +54,9 @@ make build
 ```
 
 Open <http://localhost:8080>. On the first visit, Piper asks you to create the
-initial system administrator.
+initial system administrator and offers to add an example pipeline. To see the
+whole way once: run `example-house-price` from Templates, open the run, choose
+Deploy on its `model` artifact, and deploy the service.
 
 The checked-in [`config/piper.yaml`](config/piper.yaml) configures a
 single-node bare-metal runtime. The server:

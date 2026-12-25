@@ -238,9 +238,9 @@ func deployRequest(projectID, yaml string) *http.Request {
 }
 
 // A from_upload service gets the upload's folder, keeps serving it, and a
-// Restart after the upload is deleted answers 400 without touching the
-// running version (§7 A5).
-func TestServiceFromUploadRestartAfterUploadDelete(t *testing.T) {
+// Restart without the upload answers 400 and does not touch the running
+// version (§7 A5).
+func TestServiceFromUploadRestartWithoutUpload(t *testing.T) {
 	p, driver, router := newServiceModelTestPiper(t)
 	projectID := project.DefaultID
 	createTestUpload(t, router, projectID, "resnet50", uploadFilePart{"weights/w.bin", "weights"})
@@ -261,8 +261,17 @@ func TestServiceFromUploadRestartAfterUploadDelete(t *testing.T) {
 		t.Fatalf("service row = %+v, %v", svc, err)
 	}
 
-	if rec := serve(router, httptest.NewRequest(http.MethodDelete, "/api/projects/"+projectID+"/uploads/resnet50", nil)); rec.Code != http.StatusNoContent {
-		t.Fatalf("delete upload = %d", rec.Code)
+	// The upload's delete refuses while the service names it, so only a lost
+	// row can leave the service without its upload.
+	if rec := serve(router, httptest.NewRequest(http.MethodDelete, "/api/projects/"+projectID+"/uploads/resnet50", nil)); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "predictor") {
+		t.Fatalf("delete a served upload = %d %s, want 409 naming the service", rec.Code, rec.Body.String())
+	}
+	u, err := p.repos.Upload.GetByName(context.Background(), projectID, "resnet50")
+	if err != nil || u == nil {
+		t.Fatalf("upload = %+v, %v", u, err)
+	}
+	if err := p.repos.Upload.Delete(context.Background(), projectID, u.ID); err != nil {
+		t.Fatal(err)
 	}
 	rec = serve(router, httptest.NewRequest(http.MethodPost, "/api/projects/"+projectID+"/services/predictor/restart", nil))
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"upload resnet50 not found"`) {

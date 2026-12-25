@@ -16,7 +16,7 @@ import (
 	"github.com/loykin/piper/internal/storage"
 )
 
-// ─── deleteArtifactsFromStore / deleteRunWorkspace (docs/playbooks/backend/storage.md) ──
+// ─── deleteStored / deleteRunWorkspace (docs/playbooks/backend/storage.md) ──
 
 // deleteRunWorkspace removes the run's step workspaces under OutputDir/work,
 // independent of the store, and leaves other runs alone.
@@ -45,7 +45,7 @@ func TestDeleteRunWorkspace_IndependentOfStore(t *testing.T) {
 	}
 }
 
-func TestDeleteArtifactsFromStore_RemovesOnlyThatRunsKeys(t *testing.T) {
+func TestDeleteStored_RemovesOnlyThatRunsKeys(t *testing.T) {
 	ctx := context.Background()
 	ms := storage.NewMemStore()
 	keep := []string{
@@ -58,8 +58,19 @@ func TestDeleteArtifactsFromStore_RemovesOnlyThatRunsKeys(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := deleteArtifactsFromStore(ctx, ms, "proj-a", "run-1"); err != nil {
+	outputDir := t.TempDir()
+	cached := objectkey.LocalPath(objectkey.CacheRoot(outputDir), objectkey.Artifact("proj-a", "run-1", "step", "artifact"))
+	if err := os.MkdirAll(cached, 0o755); err != nil {
 		t.Fatal(err)
+	}
+	if found, err := deleteStored(ctx, ms, outputDir, objectkey.Run("proj-a", "run-1")); err != nil || !found {
+		t.Fatalf("deleteStored = %v, %v", found, err)
+	}
+	if _, err := os.Stat(cached); !os.IsNotExist(err) {
+		t.Fatalf("the staged copy should be gone, err=%v", err)
+	}
+	if found, err := deleteStored(ctx, ms, outputDir, objectkey.Run("proj-a", "run-1")); err != nil || found {
+		t.Fatalf("second deleteStored = %v, %v; want nothing found", found, err)
 	}
 	if _, err := ms.Get(ctx, gone); err == nil {
 		t.Fatal("run-1's artifact should be gone")

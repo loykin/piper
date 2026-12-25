@@ -31,6 +31,8 @@ import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { resourceState } from '@/shared/queryState'
 
 interface DeployFormProps {
+  /** The run artifact to deploy, and the image its task ran in, filled in to start with. */
+  source?: Pick<FormState, 'pipeline' | 'run' | 'step' | 'artifact'> & { image: string }
   onClose: () => void
   onDeployed: () => void
 }
@@ -421,7 +423,7 @@ export function DeployForm(props: DeployFormProps) {
   return <RuntimeDeployForm {...props} runtime={runtime.type} namespace={runtime.namespaces?.[0] ?? DEFAULT_FORM.k8sNamespace} />
 }
 
-function RuntimeDeployForm({ onClose, onDeployed, runtime, namespace }: DeployFormProps & { runtime: string; namespace: string }) {
+function RuntimeDeployForm({ source, onClose, onDeployed, runtime, namespace }: DeployFormProps & { runtime: string; namespace: string }) {
   const { data: allRuns = [] } = useRuns({ status: 'success' })
   const { mutateAsync: deploy, isPending: deploying } = useCreateService()
   const uploadsQuery = useUploads()
@@ -429,7 +431,12 @@ function RuntimeDeployForm({ onClose, onDeployed, runtime, namespace }: DeployFo
   const uploadNames = useMemo(() => (uploadsQuery.data ?? []).map(u => u.name), [uploadsQuery.data])
 
   const [tab, setTab] = useState<'form' | 'yaml'>('form')
-  const [defaultValues] = useState<FormState>(() => ({ ...DEFAULT_FORM, k8sNamespace: namespace }))
+  const [defaultValues] = useState<FormState>(() => {
+    const blank = { ...DEFAULT_FORM, k8sNamespace: namespace }
+    if (!source) return blank
+    const { image, ...artifact } = source
+    return { ...blank, ...artifact, dockerImage: image, k8sImage: image }
+  })
   const [yaml, setYaml] = useState(() => buildYAML(defaultValues, runtime))
   const [error, setError] = useState('')
   // A deploy the server refused because its name is in use, with its message.

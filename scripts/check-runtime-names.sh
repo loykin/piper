@@ -51,6 +51,8 @@ go_hits=$(
 # runtimes) and the settings type that carries runtime.type.
 fe_allow=(
   ':!frontend/src/features/pipelines/editorModel.ts'
+  # Writes the example's manifest for the owned runtime, as the editor does.
+  ':!frontend/src/features/pipelines/example.ts'
   ':!frontend/src/features/pipelines/components/editor/TaskEditorPane.tsx'
   ':!frontend/src/pages/pipelines/PipelineEditorPage.tsx'
   ':!frontend/src/features/pipelines/components/editor/TemplateEditor.tsx'

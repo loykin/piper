@@ -153,8 +153,8 @@ spec:
   - Replacing a model means a new upload under a new name, or deleting the
     old one and uploading again; a new upload gets a new id either way.
   - A `from_upload` service serves the same bytes after Restart and k8s
-    Pod recreation. If the upload is deleted, Restart fails with
-    `upload <name> not found` (§7 A5).
+    Pod recreation. An upload a service names cannot be deleted
+    ([project-files](project-files.md)).
 - Both sources give the serving process the same shape: a folder at
   `$PIPER_MODEL_DIR`. No serving command unpacks anything.
 - The resolver becomes `artifact.Resolve(ctx, projectID string, ref serving.ModelRef) (artifact.Model, error)`
@@ -735,7 +735,7 @@ unless marked independent.
   - an explicit `run:` of another project → 400 not found (A8);
   - a second upload with the same name → 409; a path with `..` or a
     repeated path → 400; repotest for the unique name and the cascade;
-  - deleting a referenced upload → Restart answers 400 `upload … not found`;
+  - deleting a referenced upload → 409 ([project-files](project-files.md));
   - a missing artifact → 400 before the running version is touched.
 
   As built: the not-found sentinel is `serving.ErrModelNotFound`
@@ -1069,8 +1069,8 @@ Taken in coordinator review, 2026-12-05, and folded into the sections above.
 2. An upload is a named, write-once folder (user decision, 2026-12-05):
    one request creates it, an existing name answers 409, nothing changes
    it afterwards. `from_upload` names it, so a service serves the same
-   bytes after Restart and Pod recreation. If a referenced upload is deleted,
-   Restart fails with a named not-found error (§2.1, §7, S3a).
+   bytes after Restart and Pod recreation. A referenced upload cannot be
+   deleted ([project-files](project-files.md)).
 3. Runs keep their YAML. Rerun or recovery of a run whose template version
    is gone fails with a named error. A schedule references its version
    through a foreign key, which blocks deleting that version: 409 naming

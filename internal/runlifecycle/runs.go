@@ -18,6 +18,7 @@ import (
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/queue"
 	"github.com/loykin/piper/internal/security"
+	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/template"
 )
 
@@ -386,6 +387,48 @@ func (m *Manager) RetryRun(ctx context.Context, projectID, runID string) error {
 	return nil
 }
 
+// servedRuns maps every run a service of the project was deployed from to
+// that service's name. Such a run's files are never deleted, whatever the
+// service's status: a running service reads them (its host folder on
+// baremetal and docker, the next pod's download on k8s), and Restart deploys
+// the same run again.
+func (m *Manager) servedRuns(ctx context.Context, projectID string) (map[string]string, error) {
+	services, err := m.deps.ServingRepo.List(ctx, projectID, 0, 0)
+	if err != nil {
+		return nil, fmt.Errorf("list services: %w", err)
+	}
+	served := make(map[string]string, len(services))
+	for _, svc := range services {
+		if svc.RunID != "" {
+			served[svc.RunID] = svc.Name
+		}
+	}
+	return served, nil
+}
+
+// DeleteRunFiles deletes rel inside a run's stored files (a file or a
+// folder; "" is all of them). The run, its logs and its metrics stay. A run
+// that has not ended or that a service uses is refused with a
+// storage.InUseError; files whose run is gone are deleted. found is false
+// when there is nothing at rel.
+func (m *Manager) DeleteRunFiles(ctx context.Context, projectID, runID, rel string) (found bool, err error) {
+	served, err := m.servedRuns(ctx, projectID)
+	if err != nil {
+		return false, err
+	}
+	if service, ok := served[runID]; ok {
+		return false, &storage.InUseError{Reason: fmt.Sprintf("service %q was deployed from this run; delete the service or deploy another run first", service)}
+	}
+	r, err := m.deps.RunRepo.Get(ctx, projectID, runID)
+	if err != nil {
+		return false, err
+	}
+	if r != nil && r.Status == run.StatusRunning {
+		return false, &storage.InUseError{Reason: "the run has not ended; cancel it or wait until it ends"}
+	}
+	return m.deps.DeleteFiles(ctx, objectkey.Run(projectID, runID)+rel)
+}
+
 // DeleteRunWithArtifacts deletes the run record and then its artifacts and
 // workspace. The DB row goes first: it's the authoritative reference, and
 // losing it after a successful artifact delete would just mean a 404 on a
@@ -396,7 +439,7 @@ func (m *Manager) DeleteRunWithArtifacts(ctx context.Context, projectID, runID s
 	if err := m.deps.RunDeleter.DeleteRun(ctx, projectID, runID); err != nil {
 		return err
 	}
-	if err := m.deps.DeleteArtifacts(ctx, m.deps.Store, projectID, runID); err != nil {
+	if _, err := m.deps.DeleteFiles(ctx, objectkey.Run(projectID, runID)); err != nil {
 		slog.Warn("delete artifacts failed", "run_id", runID, "err", err)
 	}
 	if err := m.deps.DeleteWorkspace(m.deps.OutputDir, projectID, runID); err != nil {
@@ -411,7 +454,7 @@ func (m *Manager) DeleteRunsWithArtifacts(ctx context.Context, projectID string,
 		return err
 	}
 	for _, runID := range runIDs {
-		if err := m.deps.DeleteArtifacts(ctx, m.deps.Store, projectID, runID); err != nil {
+		if _, err := m.deps.DeleteFiles(ctx, objectkey.Run(projectID, runID)); err != nil {
 			slog.Warn("delete artifacts failed", "run_id", runID, "err", err)
 		}
 		if err := m.deps.DeleteWorkspace(m.deps.OutputDir, projectID, runID); err != nil {

@@ -26,12 +26,29 @@ exists.
 When a resource has no independent reason to survive at all, prefer
 removing the ability to delete it manually over adding a soft-delete escape
 hatch. Runs, notebook history and serving history have no manual delete
-route; their lifecycle is governed solely by automatic retention. Before adding
+route; their lifecycle is governed solely by automatic retention. A run's
+stored files do: see [Stored files](#stored-files). Before adding
 `deleted_at` to a table, check whether the actual requirement is "another
 table's FK needs this row to keep existing" (soft-delete fits) or "this data
 should outlive a different parent resource" (drop that FK instead) or
 "nothing needs this to be deletable by a user at all" (remove the delete
 path, lean on retention).
+
+## Stored files
+
+`DELETE /projects/{p}/files/{path}` (project admins, `internal/execplane/files.go`)
+deletes a file or a folder, for good. It deletes nothing itself: the owner of
+the prefix does, and answers `storage.InUseError` (409) while something uses it.
+
+| Prefix | Owner | Refuses |
+|---|---|---|
+| `runs/<run>/…` | `runlifecycle.Manager.DeleteRunFiles` | the run has not ended, or a service (running or stopped) was deployed from it |
+| `uploads/<id>` | `removeUpload` / `deleteUploadFiles` (`uploads.go`) | part of an upload; a service's YAML names it |
+| `snapshots/<id>` | `template.DeleteSnapshotFiles` | a template version has it; delete the version |
+
+A folder no row names has no user and is deleted. A new prefix needs an owner
+here before it can be deleted. Retention (`run_ttl`, `artifact_ttl`,
+`max_runs`) follows the same rule for a run in use: it stays.
 
 ## Project delete
 
@@ -82,9 +99,11 @@ Recorded limitations, with no sweep to cover them:
 
 - Template submit writes the snapshot before the row. A submit that fails
   after the snapshot leaves unreferenced objects under
-  `projects/<p>/snapshots/<id>/`; project delete removes them.
+  `projects/<p>/snapshots/<id>/`. Files shows the folder as "Not in use";
+  it goes from there or with the project.
 - A run delete that fails to remove the run's objects or workspace leaves
-  them in place; project delete removes them.
+  them in place. The objects can be deleted in Files; project delete
+  removes both.
 - A project create whose directory write fails after the owner has created
   its `projects` row leaves an empty row on the owner. A repeated create
   with the same id adopts it (`CreateProject` is idempotent and keeps

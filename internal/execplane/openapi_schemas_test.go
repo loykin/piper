@@ -103,6 +103,7 @@ var openAPISchemaTypes = []schemaBinding{
 	// uploads (internal/upload)
 	{"Upload", goTypeOf[upload.Response](), responseSchema},
 	{"UploadDetail", goTypeOf[upload.DetailResponse](), responseSchema},
+	{"FileEntry", goTypeOf[FileEntry](), responseSchema},
 	{"UploadFile", goTypeOf[upload.File](), responseSchema},
 	// credentials (internal/credential)
 	{"Credential", goTypeOf[credential.Response](), responseSchema},

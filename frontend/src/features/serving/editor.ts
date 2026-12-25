@@ -15,12 +15,14 @@ export interface RuntimeTemplate {
   healthPath: string
 }
 
+const CUSTOM_COMMAND = 'python3\n$PIPER_MODEL_DIR/serve.py'
+
 export const RUNTIME_TEMPLATES: Record<string, RuntimeTemplate> = {
   custom: {
     label: 'Custom',
-    description: 'Custom Python script',
+    description: 'A Python script in the model folder',
     image: '',
-    command: 'python\nserve.py',
+    command: CUSTOM_COMMAND,
     port: '8000',
     healthPath: '/',
   },
@@ -153,7 +155,7 @@ export const DEFAULT_FORM: FormState = {
   templateKey: 'custom',
   k8sImage: '',
   dockerImage: '',
-  command: 'python\nserve.py',
+  command: CUSTOM_COMMAND,
   port: '8000',
   healthPath: '/',
   k8sNamespace: 'default',

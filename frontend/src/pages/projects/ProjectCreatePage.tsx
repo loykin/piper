@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
 import {
+  Checkbox,
   DataBodyTemplate,
   FormField,
   Input,
@@ -11,7 +12,9 @@ import { z } from 'zod'
 import { useMemberChoices } from '@/features/federation/hooks'
 import { memberUnavailableReason } from '@/features/federation/members'
 import { MemberSelect } from '@/features/federation/components/MemberSelect'
+import { addExamplePipeline } from '@/features/pipelines/example'
 import { useCreateProject } from '@/features/projects/hooks'
+import { Label } from '@/components/ui/label'
 import { useNavigate } from '@/lib/router'
 import { errorMessage } from '@/lib/format'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
@@ -32,6 +35,7 @@ export default function ProjectCreatePage() {
   const createProject = useCreateProject()
   const memberChoices = useMemberChoices()
   const [submitError, setSubmitError] = useState('')
+  const [withExample, setWithExample] = useState(true)
   const {
     control,
     register,
@@ -62,7 +66,10 @@ export default function ProjectCreatePage() {
         description: values.description,
         owner_member_id: values.ownerMemberID,
       })
-      void navigate(`/projects/${project.id}/schedules`, { replace: true })
+      // The project stands without its example: the Templates page, where this
+      // lands, offers it again when adding it failed.
+      if (withExample) await addExamplePipeline(project.id).catch(() => undefined)
+      void navigate(`/projects/${project.id}/${withExample ? 'pipelines' : 'schedules'}`, { replace: true })
     } catch (cause) {
       setSubmitError(errorMessage(cause))
     }
@@ -109,6 +116,10 @@ export default function ProjectCreatePage() {
               )}
             />
           </FormField>
+          <Label className="flex items-center gap-2 text-sm font-normal">
+            <Checkbox checked={withExample} onCheckedChange={checked => setWithExample(checked === true)} />
+            Add an Example Pipeline
+          </Label>
           <FormSubmitBar
             verb="Create"
             noun="Project"

@@ -1,7 +1,7 @@
 export type { Upload, UploadDetail, UploadFile, UploadFileInput } from './types'
 
 import type { Upload, UploadDetail, UploadFileInput } from './types'
-import { projectApi, type Paged } from '@/lib/api'
+import { encodePath, projectApi, type Paged } from '@/lib/api'
 
 /** Paginated upload listing — see `listNotebookVolumesPaged` for the shared shape. */
 export async function listUploadsPaged(projectId: string, limit: number, offset: number): Promise<Paged<Upload>> {
@@ -18,13 +18,8 @@ export async function getUpload(projectId: string, name: string): Promise<Upload
   return projectApi(projectId).get<UploadDetail>(`/uploads/${encodeURIComponent(name)}`)
 }
 
-/** A file path inside an upload: escape each segment, keep the slashes. */
-function filePath(path: string): string {
-  return path.split('/').map(encodeURIComponent).join('/')
-}
-
 export function uploadFileURL(projectId: string, name: string, path: string): string {
-  return `/api/projects/${encodeURIComponent(projectId)}/uploads/${encodeURIComponent(name)}/files/${filePath(path)}`
+  return `/api/projects/${encodeURIComponent(projectId)}/uploads/${encodeURIComponent(name)}/files/${encodePath(path)}`
 }
 
 export async function deleteUpload(projectId: string, name: string): Promise<void> {

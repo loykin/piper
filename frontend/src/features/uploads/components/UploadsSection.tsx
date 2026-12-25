@@ -166,7 +166,7 @@ export function UploadsSection({ projectId }: { projectId: string }) {
         onCancel={deleteTarget.cancel}
         verb="Delete"
         noun="upload"
-        description={`Upload "${deleteTarget.target}" and its files will be permanently deleted. A service that serves it fails its next restart.`}
+        description={`Upload "${deleteTarget.target}" and its files will be permanently deleted. An upload a service uses cannot be deleted.`}
         error={deleteTarget.error}
         pending={deleteUpload.isPending}
         onConfirm={() => void deleteTarget.confirm(async name => {

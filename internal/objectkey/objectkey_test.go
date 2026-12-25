@@ -131,3 +131,24 @@ func TestLocalRoots(t *testing.T) {
 	}
 	mustPanic(t, "StepWorkspace step=..", func() { StepWorkspace("/o", "p", "r", "..") })
 }
+
+func TestFileAndSplitFile(t *testing.T) {
+	if key, err := File("p", "runs/r1/train/model/"); err != nil || key != "projects/p/runs/r1/train/model/" {
+		t.Fatalf("File = %q, %v", key, err)
+	}
+	for _, rel := range []string{"", "/", "/runs", "runs//x", "../q", "runs/../../q", "runs/."} {
+		if key, err := File("p", rel); err == nil {
+			t.Errorf("File(%q) = %q, want an error", rel, key)
+		}
+	}
+	for rel, want := range map[string][3]string{
+		"runs":                 {"runs", "", ""},
+		"runs/r1/":             {"runs", "r1", ""},
+		"runs/r1/train/model/": {"runs", "r1", "train/model"},
+	} {
+		folder, id, rest := SplitFile(rel)
+		if got := [3]string{folder, id, rest}; got != want {
+			t.Errorf("SplitFile(%q) = %v, want %v", rel, got, want)
+		}
+	}
+}

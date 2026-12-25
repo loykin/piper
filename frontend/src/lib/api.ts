@@ -141,6 +141,11 @@ async function requestRaw(url: string, init?: RequestInit): Promise<Response> {
   return fetch(url, init)
 }
 
+/** A path as a URL: each segment escaped, the slashes kept. */
+export function encodePath(path: string): string {
+  return path.split('/').map(encodeURIComponent).join('/')
+}
+
 // ── system-scoped endpoints (no project prefix) ──────────────────────────────
 
 export const api = {

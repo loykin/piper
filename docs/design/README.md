@@ -89,13 +89,14 @@ Migrations, config changes, and what an existing data_dir sees.
 
 ## Existing design docs
 
-Except for federation, review-agent-executions and role-aware-ui, these predate the change-request
+Except for example-pipeline, federation, project-files, review-agent-executions and role-aware-ui, these predate the change-request
 rule and still carry full design text. Their status lines say where the code and playbooks
 win; merge their lasting content into the tree when they are next reworked.
 
 | Doc | Status | Nodes |
 |---|---|---|
 | [control-execution-split](control-execution-split.md) | Accepted — implementation in progress | [api](../architecture/components.md#api), [projects-auth](../architecture/components.md#projects-auth), [federation](../architecture/components.md#federation), [store](../architecture/components.md#store), [retention-deletion](../architecture/components.md#retention-deletion), [notebooks](../architecture/components.md#notebooks), [contract-member-rpc](../architecture/components.md#contract-member-rpc), [contract-member-project-relay](../architecture/components.md#contract-member-project-relay), [contract-store](../architecture/components.md#contract-store), [contract-events](../architecture/components.md#contract-events), [contract-rest](../architecture/components.md#contract-rest) |
+| [example-pipeline](example-pipeline.md) | Implemented | [ui](../architecture/components.md#ui) |
 | [federation](federation.md) | Partially implemented | [federation](../architecture/components.md#federation), [contract-member-rpc](../architecture/components.md#contract-member-rpc), [contract-member-project-relay](../architecture/components.md#contract-member-project-relay), [contract-member-tunnel](../architecture/components.md#contract-member-tunnel) |
 | [jupyter-mcp-execution](jupyter-mcp-execution.md) | Partially implemented | [notebooks](../architecture/components.md#notebooks), [contract-mcp](../architecture/components.md#contract-mcp) |
 | [log-metric-storage-backend](log-metric-storage-backend.md) | Implemented | [logs-metrics](../architecture/components.md#logs-metrics) |
@@ -103,6 +104,7 @@ win; merge their lasting content into the tree when they are next reworked.
 | [mlflow-tracking-adapter](mlflow-tracking-adapter.md) | Partially implemented | [integrations](../architecture/components.md#integrations) |
 | [project-isolation](project-isolation.md) | Accepted — implementation in progress | [storage](../architecture/components.md#storage), [pipelines](../architecture/components.md#pipelines), [serving](../architecture/components.md#serving), [notebooks](../architecture/components.md#notebooks), [viewers](../architecture/components.md#viewers), [retention-deletion](../architecture/components.md#retention-deletion), [federation](../architecture/components.md#federation), [contract-store](../architecture/components.md#contract-store), [contract-step](../architecture/components.md#contract-step), [contract-manifest](../architecture/components.md#contract-manifest), [contract-member-rpc](../architecture/components.md#contract-member-rpc) |
 | [pipeline-execution-templates](pipeline-execution-templates.md) | Implemented | [pipelines-agent](../architecture/components.md#pipelines-agent), [contract-step](../architecture/components.md#contract-step) |
+| [project-files](project-files.md) | Implemented | [storage](../architecture/components.md#storage), [pipelines-lifecycle](../architecture/components.md#pipelines-lifecycle), [pipelines-templates](../architecture/components.md#pipelines-templates), [retention-deletion](../architecture/components.md#retention-deletion), [ui](../architecture/components.md#ui), [contract-rest](../architecture/components.md#contract-rest) |
 | [retry-continues-the-run](retry-continues-the-run.md) | Implemented | [pipelines-lifecycle](../architecture/components.md#pipelines-lifecycle), [pipelines-queue](../architecture/components.md#pipelines-queue), [contract-rest](../architecture/components.md#contract-rest) |
 | [review-agent-executions](review-agent-executions.md) | Implemented | [notebooks](../architecture/components.md#notebooks), [ui](../architecture/components.md#ui), [contract-rest](../architecture/components.md#contract-rest) |
 | [role-aware-ui](role-aware-ui.md) | Implemented | [projects-auth](../architecture/components.md#projects-auth), [viewers](../architecture/components.md#viewers), [ui](../architecture/components.md#ui), [contract-rest](../architecture/components.md#contract-rest) |

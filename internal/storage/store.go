@@ -51,3 +51,9 @@ type ObjectInfo struct {
 
 // ErrNotFound is returned by Get when the key does not exist.
 var ErrNotFound = errors.New("blobstore: key not found")
+
+// InUseError is the refusal of a delete by the objects' owner: something
+// still uses them. Reason is for the user; the API answers it as 409.
+type InUseError struct{ Reason string }
+
+func (e *InUseError) Error() string { return e.Reason }

@@ -341,7 +341,7 @@ func newTestRunlifecycleManager(runRepo run.Repository, deleter runlifecycle.Run
 		StepRepo:        fakeStepRepo{},
 		RunDeleter:      deleter,
 		Queue:           q,
-		DeleteArtifacts: func(context.Context, storage.Store, string, string) error { return nil },
+		DeleteFiles:     func(context.Context, string) (bool, error) { return true, nil },
 		DeleteWorkspace: func(string, string, string) error { return nil },
 	})
 }

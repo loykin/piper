@@ -17,7 +17,6 @@ import (
 	"github.com/loykin/piper/internal/schedule"
 	ischeduler "github.com/loykin/piper/internal/scheduler"
 	"github.com/loykin/piper/internal/serving"
-	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/template"
 )
 
@@ -36,7 +35,7 @@ type Deps struct {
 	StepRepo     run.StepRepository
 	ScheduleRepo schedule.Repository
 	ProjectRepo  project.ExecutionRepository
-	ServingRepo  serving.Repository // on_success.deploy lookup only
+	ServingRepo  serving.Repository // reads: on_success.deploy, and the runs services use
 	RunDeleter   RunDeleter
 	// TemplateVersions loads a pipeline template version of a project
 	// (template.Repository.Get): runs started from a version read its YAML
@@ -46,7 +45,6 @@ type Deps struct {
 
 	Queue       *queue.Queue
 	Credentials *credential.Store
-	Store       storage.Store
 	Scheduler   *ischeduler.Scheduler // wired post-construction, see SetScheduler
 
 	OutputDir string
@@ -65,10 +63,10 @@ type Deps struct {
 	// DeployService deploys yamlBytes pinned to runID (empty resolves the
 	// YAML's run).
 	DeployService func(ctx context.Context, projectID string, yamlBytes []byte, runID string) (*serving.Service, error)
-	// DeleteArtifacts removes a run's objects from Store
-	// (objectkey.Run(projectID, runID)); DeleteWorkspace removes its step
-	// workspaces under OutputDir/work.
-	DeleteArtifacts func(ctx context.Context, store storage.Store, projectID, runID string) error
+	// DeleteFiles removes the stored file or folder a key names, with its
+	// local copies; found is false when there is none. DeleteWorkspace removes
+	// a run's step workspaces under OutputDir/work.
+	DeleteFiles     func(ctx context.Context, key string) (found bool, err error)
 	DeleteWorkspace func(outputDir, projectID, runID string) error
 	// EnqueuePipelineCreated durably records a pipeline_run.created MLflow
 	// export event (docs/design/mlflow-tracking-adapter.md section 7.1) for a

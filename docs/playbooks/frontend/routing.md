@@ -44,8 +44,8 @@ children of `systemRoute` and must not require a project ID. Its component,
 
 `projectRoute`'s component is `ProjectLayout`: a project not in the caller's
 project list renders "No Access to This Project", and a route whose
-`staticData.requires` (a `ProjectOperation`) the caller's role does not
-allow renders "Role Required". Every create/edit project route (path ending
+`staticData.requires` (a `ProjectOperation`), or else its sidebar item's
+`requires`, the caller's role does not allow renders "Role Required". Every create/edit project route (path ending
 `new`, `edit`, `rotate`, `deploy`, `editor`) declares `requires`
 (`test/role-gates.test.ts`); see
 [resource-pages](resource-pages.md#role-aware-actions). If the project list

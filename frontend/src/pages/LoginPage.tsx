@@ -1,13 +1,22 @@
 import { useEffect, useState } from 'react'
-import { FormField, LoginBodyTemplate } from '@loykin/designkit'
+import { Checkbox, FormField, LoginBodyTemplate } from '@loykin/designkit'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { useNavigate } from '@/lib/router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { login, bootstrap, bootstrapStatus } from '@/features/auth/api'
 import { useAuth } from '@/features/auth/context'
+import { addExamplePipeline } from '@/features/pipelines/example'
+import { listProjects } from '@/features/projects/api'
+
+/** Adds the example to the installation's first project, if it has one. */
+async function addExample(): Promise<void> {
+  const [project] = await listProjects()
+  if (project) await addExamplePipeline(project.id)
+}
 
 const loginSchema = z.object({
   username: z.string().trim().min(1, 'Username is required.').max(128, 'Username must be at most 128 characters.').regex(/^\S+$/, 'Username must not contain spaces.'),
@@ -20,6 +29,7 @@ export default function LoginPage() {
   const navigate = useNavigate()
   const { capabilities, loading: authLoading, user, setUser } = useAuth()
   const [submitError, setSubmitError] = useState('')
+  const [withExample, setWithExample] = useState(true)
   // undefined while we haven't checked yet — avoids flashing the sign-in
   // form before we know whether this is a fresh install with zero users.
   const [needsBootstrap, setNeedsBootstrap] = useState<boolean | undefined>(undefined)
@@ -89,7 +99,11 @@ export default function LoginPage() {
         // Bootstrap only creates the account; sign in with the same
         // credentials to establish a session, same as any other login.
       }
-      setUser(await login(values))
+      const signedIn = await login(values)
+      // The account stands without the example: an empty Templates page
+      // offers it again when adding it failed.
+      if (needsBootstrap && withExample) await addExample().catch(() => undefined)
+      setUser(signedIn)
     } catch (err: unknown) {
       setSubmitError(err instanceof Error ? err.message : (needsBootstrap ? 'Setup failed' : 'Login failed'))
     }
@@ -134,6 +148,12 @@ export default function LoginPage() {
               {...register('password')}
             />
           </FormField>
+          {needsBootstrap && (
+            <Label className="flex items-center gap-2 text-sm font-normal">
+              <Checkbox checked={withExample} onCheckedChange={checked => setWithExample(checked === true)} />
+              Add an Example Pipeline
+            </Label>
+          )}
           {submitError && (
             <p className="text-sm text-destructive" role="alert">{submitError}</p>
           )}

@@ -41,6 +41,10 @@ func DeletePrefix(ctx context.Context, s Store, prefix string) error {
 	if err != nil {
 		return fmt.Errorf("list %s: %w", prefix, err)
 	}
+	return deleteObjects(ctx, s, prefix, objs)
+}
+
+func deleteObjects(ctx context.Context, s Store, name string, objs []ObjectInfo) error {
 	keys := make([]string, 0, len(objs))
 	for _, o := range objs {
 		if !o.IsDir {
@@ -50,11 +54,39 @@ func DeletePrefix(ctx context.Context, s Store, prefix string) error {
 	for len(keys) > 0 {
 		n := min(len(keys), deleteBatch)
 		if err := s.Delete(ctx, keys[:n]...); err != nil {
-			return fmt.Errorf("delete under %s: %w", prefix, err)
+			return fmt.Errorf("delete under %s: %w", name, err)
 		}
 		keys = keys[n:]
 	}
 	return nil
+}
+
+// ListPath lists the object whose key is path and every object under
+// path + "/": path names whole segments, so "run/step/model" never matches
+// a sibling such as "run/step/model-v2/…".
+func ListPath(ctx context.Context, s Store, path string) ([]ObjectInfo, error) {
+	path = strings.TrimSuffix(path, "/")
+	listed, err := s.List(ctx, path, "")
+	if err != nil {
+		return nil, err
+	}
+	var objs []ObjectInfo
+	for _, obj := range listed {
+		if obj.Key == path || strings.HasPrefix(obj.Key, path+"/") {
+			objs = append(objs, obj)
+		}
+	}
+	return objs, nil
+}
+
+// DeletePath deletes the file or folder path names (ListPath). found is
+// false when there is none.
+func DeletePath(ctx context.Context, s Store, path string) (found bool, err error) {
+	objs, err := ListPath(ctx, s, path)
+	if err != nil {
+		return false, fmt.Errorf("list %s: %w", path, err)
+	}
+	return len(objs) > 0, deleteObjects(ctx, s, path, objs)
 }
 
 // DownloadDir downloads the object or directory named by prefix into localDir.
@@ -65,16 +97,9 @@ func DeletePrefix(ctx context.Context, s Store, prefix string) error {
 // sibling such as "run/step/model-v2/…" that merely shares the string prefix.
 // Returns an error if nothing matches.
 func DownloadDir(ctx context.Context, s Store, prefix, localDir string) error {
-	listed, err := s.List(ctx, prefix, "")
+	objs, err := ListPath(ctx, s, prefix)
 	if err != nil {
 		return err
-	}
-	dirPrefix := strings.TrimSuffix(prefix, "/") + "/"
-	var objs []ObjectInfo
-	for _, obj := range listed {
-		if obj.Key == prefix || strings.HasPrefix(obj.Key, dirPrefix) {
-			objs = append(objs, obj)
-		}
 	}
 	if len(objs) == 0 {
 		return fmt.Errorf("no objects found at prefix %q", prefix)

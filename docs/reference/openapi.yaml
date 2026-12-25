@@ -2027,10 +2027,13 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     delete:
       x-piper-role: member
-      description: Project member only. Deletes the upload and its files. A service that names it fails its next Restart with `upload <name> not found`.
+      description: Project member only. Deletes the upload and its files, unless a service (running or not) uses it.
       responses:
         "204":
           description: Deleted.
+        "409":
+          description: A service uses the upload; the error names it.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "404":
           description: No upload of this name.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
@@ -2056,6 +2059,77 @@ paths:
               schema: { type: string, format: binary }
         "404":
           description: No upload of this name, or no such file in it.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /api/projects/{project_id}/files:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+    get:
+      x-piper-role: admin
+      description: >-
+        One level of what the project keeps in the store: run artifacts under
+        runs/, uploads under uploads/, template sources under snapshots/.
+        Runs come newest first, uploads and snapshots by name with unused
+        ones last, everything else by path with folders first.
+      parameters:
+        - name: prefix
+          in: query
+          description: The folder to list, relative to the project; the project's own folder when empty.
+          schema: { type: string }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: The folder's entries.
+          headers:
+            X-Total-Count: { $ref: "#/components/headers/TotalCount" }
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/FileEntry" }
+        "400":
+          description: The prefix is not a valid path.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: No such folder.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /api/projects/{project_id}/files/{path}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+      - name: path
+        in: path
+        required: true
+        description: The path relative to the project; may contain slashes.
+        schema: { type: string }
+    get:
+      x-piper-role: admin
+      responses:
+        "200":
+          description: File contents, served as an attachment.
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "404":
+          description: No such file.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    delete:
+      x-piper-role: admin
+      description: >-
+        Deletes a file, or a folder and everything in it, permanently. The run,
+        its logs and its metrics stay when its artifacts are deleted. An upload
+        is deleted whole; the files of a template version go with the version.
+      responses:
+        "204":
+          description: Deleted.
+        "400":
+          description: The path is not valid, or names a whole area (runs, uploads, snapshots).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: Nothing is stored at the path.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: The files are in use (by a service, a run that has not ended, or a template version); the error says by what.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   /api/projects/{project_id}/viewers:
@@ -2388,6 +2462,16 @@ components:
             files:
               type: array
               items: { $ref: "#/components/schemas/UploadFile" }
+    FileEntry:
+      type: object
+      description: One row of a project folder.
+      properties:
+        path: { type: string, description: "Relative to the project; a folder's ends in /." }
+        is_dir: { type: boolean }
+        size: { type: integer, format: int64, description: A folder's is the sum of what is in it. }
+        modified_at: { type: string, format: date-time, description: A folder's is the newest in it. }
+        label: { type: string, description: "The pipeline, upload or template version an id folder belongs to; empty otherwise." }
+        unused: { type: boolean, description: The id folder belongs to nothing any more. }
     UploadFile:
       type: object
       required: [path, size]

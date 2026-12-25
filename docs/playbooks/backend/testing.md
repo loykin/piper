@@ -11,7 +11,8 @@
   agent, executor, snapshot/template handling, or a runtime driver; the
   narrower e2e suites use trusted mode and root images and miss those paths.
 - `make test-golden-e2e` also runs the boundary e2e (`runGoldenBoundary`:
-  serve → Restart keeps the deployed run; another project's ids → 404;
+  serve → Restart keeps the deployed run; the example pipeline is served and
+  its files answer 409 to a delete; another project's ids → 404;
   project delete removes rows and `projects/<p>/` objects) as subtests of
   `TestGoldenPath_*`, in a project `golden` that it creates.
 - `TestGoldenPath_HomeMember{Baremetal,Docker}` run the same flow and

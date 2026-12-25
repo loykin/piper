@@ -184,6 +184,17 @@ function parseDriver(value: unknown): PipelineDefaultsDraft {
   }
 }
 
+/** The container image a task of the pipeline runs in; '' without one, or when the YAML does not parse. */
+export function taskImage(yaml: string, task: string): string {
+  try {
+    const { steps, defaults } = parsePipelineDraftYaml(yaml)
+    const driver = steps.find(step => step.name === task)?.driver
+    return driver?.dockerImage || driver?.k8sImage || defaults.dockerImage || defaults.k8sImage
+  } catch {
+    return ''
+  }
+}
+
 /** The palette kind a task's entry file implies; only the editor uses it. */
 export function taskTypeFromPath(path: string): PipelineTaskType {
   if (path.endsWith('.ipynb')) return 'notebook'

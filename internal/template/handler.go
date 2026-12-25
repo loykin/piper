@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -409,6 +410,28 @@ func snapshotPaths(pl *pipeline.Pipeline) []string {
 // deleteSnapshot removes a snapshot's objects (best-effort).
 func (h *Handler) deleteSnapshot(ctx context.Context, projectID, snapshotID string) {
 	_ = storage.DeletePrefix(ctx, h.deps.Store, objectkey.Snapshot(projectID, snapshotID))
+}
+
+// DeleteSnapshotFiles deletes rel inside the files of snapshot id ("" is all
+// of them) for the Files page. Files of a snapshot a version has are refused
+// with a storage.InUseError: they go with the version. found is false when
+// there is nothing at rel.
+func DeleteSnapshotFiles(ctx context.Context, templates Repository, store storage.Store, projectID, id, rel string) (found bool, err error) {
+	versions, err := AllVersions(ctx, templates, projectID)
+	if err != nil {
+		return false, err
+	}
+	for _, t := range versions {
+		if t.SnapshotID == id {
+			return false, &storage.InUseError{Reason: fmt.Sprintf("template %s v%d runs from these files; delete that version instead", t.Name, t.Version)}
+		}
+	}
+	return storage.DeletePath(ctx, store, objectkey.Snapshot(projectID, id)+rel)
+}
+
+// AllVersions returns every template version of the project.
+func AllVersions(ctx context.Context, templates Repository, projectID string) ([]*Template, error) {
+	return templates.List(ctx, projectID, Filter{Limit: math.MaxInt32})
 }
 
 // uploadSnapshot copies local source files/directories into object storage under the snapshot prefix.

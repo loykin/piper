@@ -159,6 +159,11 @@ Reference implementations:
   `features/credentials/components/CredentialDetailPanel.tsx`,
   `features/uploads/components/UploadDetailPanel.tsx` (read-only file list)
 
+- File browser: `pages/data/FilesPage.tsx`. A folder is not a resource with a
+  detail panel: clicking one opens it (its path is in the URL, one crumb per
+  level) and clicking a file previews it. Rows are selected with the grid's
+  `checkboxConfig` and deleted together through one `ConfirmDialog`.
+
 ## One-time secrets
 
 A create response that carries a secret shown once (an agent token) is
@@ -328,7 +333,9 @@ refuse. Never restate a role by hand.
   `can(op) && (role === 'admin' || own)` for an execution cancel.
 - A create/edit route declares `staticData: { requires: '<operation>' }`
   in `App.tsx`; `ProjectLayout` shows "Role Required" instead of the form
-  (see [routing](routing.md#routing)).
+  (see [routing](routing.md#routing)). When every page under a sidebar item is
+  for one role (Files), the item declares `requires` in `nav.ts` instead: the
+  sidebar hides it and `ProjectLayout` applies it to its pages.
 - The role is cached; a refused call refetches it
   ([data-and-api](data-and-api.md#stale-access)), so a page needs no check
   of its own for a role that changed while it was open.

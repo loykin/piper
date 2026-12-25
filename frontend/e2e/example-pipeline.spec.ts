@@ -1,0 +1,46 @@
+import { expect, test, type Page } from '@playwright/test'
+
+// The way a new user takes through the example (docs/design/example-pipeline.md):
+// template → run → Deploy on the model → a filled-in deploy form. Serving it
+// is the golden e2e's part.
+
+async function createProject(page: Page, id: string, withExample: boolean) {
+  await page.goto('/ui/projects/new')
+  await page.locator('#project-id').fill(id)
+  await page.locator('#project-name').fill(id)
+  const checkbox = page.getByRole('checkbox', { name: 'Add an Example Pipeline' })
+  await expect(checkbox).toBeChecked()
+  if (!withExample) await checkbox.click()
+  await page.getByRole('button', { name: 'Create Project', exact: true }).click()
+}
+
+test('a new project starts with the example, which leads to a filled-in deploy form', async ({ page }) => {
+  const id = `example-${Date.now()}`
+  await createProject(page, id, true)
+  await expect(page).toHaveURL(new RegExp(`/ui/projects/${id}/pipelines$`))
+  await expect(page.getByRole('button', { name: 'Add Example', exact: true })).toHaveCount(0)
+  await page.getByRole('row', { name: /example-house-price.*1 version/ }).getByRole('button', { name: 'Expand group' }).click()
+  await page.getByRole('row', { name: /v1/ }).getByRole('button', { name: 'Run' }).click()
+  await page.waitForURL(new RegExp(`/ui/projects/${id}/runs/[^/]+$`))
+  const run = page.url().split('/').pop()!
+
+  await page.getByRole('button', { name: 'Deploy train/model', exact: true }).click({ timeout: 60_000 })
+  await expect(page.getByRole('heading', { name: 'Deploy Service', exact: true })).toBeVisible()
+  await expect(page.locator('form').getByRole('combobox').filter({ hasText: 'example-house-price' })).toBeVisible()
+  await page.getByRole('textbox', { name: 'Service Name', exact: true }).fill('house-price')
+  await page.getByRole('tab', { name: 'YAML', exact: true }).click()
+  const manifest = page.locator('.cm-content')
+  for (const line of ['pipeline: "example-house-price"', `run: "${run}"`, 'step: "train"', 'artifact: "model"', '$PIPER_MODEL_DIR/serve.py', 'port: 8000']) {
+    await expect(manifest).toContainText(line)
+  }
+})
+
+test('a project created without the example can add it from the empty Templates page', async ({ page }) => {
+  const id = `plain-${Date.now()}`
+  await createProject(page, id, false)
+  await expect(page).toHaveURL(new RegExp(`/ui/projects/${id}/schedules$`))
+  await page.goto(`/ui/projects/${id}/pipelines`)
+  await page.getByRole('button', { name: 'Add Example', exact: true }).click()
+  await expect(page.getByRole('row', { name: /example-house-price.*1 version/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add Example', exact: true })).toHaveCount(0)
+})

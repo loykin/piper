@@ -32,5 +32,7 @@
 - Golden-path fixtures: `test/e2e/testdata/golden/notebook-template.<runtime>.yaml` is
   the YAML the editor emits for "Notebook Task + pip preset + a numeric
   param"; `test/golden-templates.test.ts` keeps it equal to the editor's
-  output and `make test-golden-e2e` submits and runs it on each runtime. After
+  output and `make test-golden-e2e` submits and runs it on each runtime.
+  `example.<runtime>.yaml` is the example pipeline, which the same e2e runs,
+  deploys and asks for a prediction. After
   an intended template change, regenerate with `GOLDEN_UPDATE=1 pnpm test`.

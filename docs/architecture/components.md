@@ -135,7 +135,9 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
 #### pipelines-lifecycle
 - **Does**: creates runs (API, template, schedule, template sweep, rerun),
   continues interrupted runs and, on a retry, failed ones
-  ([Retry and Rerun](../playbooks/backend/pipelines.md#retry-and-rerun)), triggers `on_success.deploy`, deletes runs.
+  ([Retry and Rerun](../playbooks/backend/pipelines.md#retry-and-rerun)), triggers `on_success.deploy`, deletes runs,
+  and an ended run's stored files on request. A run a service was deployed from
+  keeps its files: the request is refused and retention skips it.
 - **Owns**: `runs` rows (create, delete) including `template_version_id`,
   `pipeline_version` (the version's number) and `data_interval_end`, all fixed
   at start; initial `steps` rows (`pending`); the way back on a retry, `runs.status`
@@ -145,7 +147,8 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
   with the run. Derives each task's `source_snapshot` from the
   run's template version (start, rerun, retry, recovery).
 - **Interfaces**: `runlifecycle.Manager.StartRun*`, `StartSweep` (template
-  version only), `DeleteRun(s)WithArtifacts`; every HTTP operation that starts
+  version only), `DeleteRun(s)WithArtifacts`,
+  `DeleteRunFiles`; every HTTP operation that starts
   one run answers `201 RunCreated {run_id}`, a retry `200 RunStatus`;
   calls `Queue.Add` / `Recover` with a `queue.RunInput`. `StartRun` first
   applies the runtime's pipeline gate (`Deps.ValidatePipeline`, the
@@ -224,7 +227,8 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
 - **Owns**: `pipeline_templates`; storage keys `projects/<p>/snapshots/<id>/…`
   (`objectkey.Snapshot`). Runs (`runs.template_version_id`) and
   schedules (FK) reference a version; deleting one a schedule references
-  answers 409.
+  answers 409. A snapshot goes with its version; `DeleteSnapshotFiles` removes only
+  one that no version has.
 - **Interfaces**: calls `StartRun` and schedule create through injected deps;
   a submitted version passes the runtime's pipeline gate
   (`HandlerDeps.ValidatePipeline`) before it is stored.
@@ -339,9 +343,14 @@ Artifact store and the workload `/store`.
   `BackendHealth`, a bounded (5 s) one-level `List` of the projects root.
   The store is configured only in the Member's `storage:` block, applied on
   restart; there is no write or "test a candidate" route.
+  Project files (`internal/execplane/files.go`, project admins): browse one
+  folder level, download, delete. The route owns no files; it hands a delete
+  to the owner of the prefix (runs, uploads, snapshots), which answers 409
+  while the files are in use.
 - **Code**: `internal/storage`, `internal/artifact`, `internal/objectkey`,
   `internal/access` (`/store`, project tokens, step and model plans),
-  `internal/execplane/backends.go`, `internal/execplane/artifacts.go`.
+  `internal/execplane/backends.go`, `internal/execplane/artifacts.go`,
+  `internal/execplane/files.go`.
 - **Leaves**: [storage](../playbooks/backend/storage.md).
 - **ADRs**: [0005](../decisions/0005-storage-configured-in-one-place.md),
   [0009](../decisions/0009-remove-the-legacy-storage-yaml-refusal.md),
@@ -377,7 +386,8 @@ Artifact store and the workload `/store`.
 - **Owns**: no rows of its own; it calls the owners' delete methods.
   Jobs: `runs`, `stats`, `notebook_history`, `service_history`,
   `viewer_expired`, all registered in `execplane.New` (`internal/execplane/execplane.go`),
-  which also fails viewers a previous process left running
+  a run a service was deployed from is kept past its TTL and `max_runs`;
+  `New` also fails viewers a previous process left running
   (`MarkStaleFailed`). They are execution-plane startup work, so a Member
   runs them too; nothing is registered in `App.Serve`. There is no
   orphan sweep: project delete removes the project's rows and its
@@ -537,8 +547,8 @@ React app embedded in the binary.
   from openapi.yaml's `x-piper-role` and `x-piper-browser-routes`; an
   action the role does not allow is not rendered. `useIsSystemAdmin` is the
   one system-admin check. `ProjectLayout` shows a notice for a project not
-  in the caller's list and for a create/edit route whose
-  `staticData.requires` the role does not allow; `SystemLayout` shows one
+  in the caller's list and for a route whose operation
+  (`staticData.requires`, else its sidebar item's `requires`) the role does not allow; `SystemLayout` shows one
   to a non-system-admin on a system route; a page whose sidebar item needs
   a server capability the server lacks shows one too, as does a page an
   item gates on its own (`gated`: the agent token pages need
@@ -551,7 +561,11 @@ React app embedded in the binary.
   outside a project and sit only in the System group; a Member-scoped page
   (Backends: a Member's artifact store, its storage credentials and
   statistics backends) picks the Member with `?member=`. The project's files
-  (Uploads, Volumes) are project pages in the Data group. Agent Access
+  (Files, Uploads, Volumes) are project pages in the Data group; Files
+  is for project admins. A run's artifact opens the deploy form filled in from
+  the address. The example pipeline (`features/pipelines/example.ts`) is an
+  ordinary template the UI submits: from the first account screen, New Project
+  or an empty Templates page. Agent Access
   (Development) holds the agents' notebook executions and, on its Access
   tab, the project's MCP endpoint, client setup and agent tokens; a token's
   secret is shown once, on the create page, and kept nowhere. Creating a

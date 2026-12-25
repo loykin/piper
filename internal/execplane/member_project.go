@@ -191,5 +191,7 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 		GenID:    runlifecycle.GenScheduleID,
 	}).RegisterRoutes(routes)
 
+	p.registerFileRoutes(routes)
+
 	return memberProjectHandlers{serving: servingHandler, notebook: notebookHandler, viewer: viewerHandler}
 }

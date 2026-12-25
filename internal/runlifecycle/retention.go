@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline/run"
 )
 
@@ -15,7 +16,8 @@ import (
 const retentionScheduleBatch = 200
 
 // CleanupRetention applies RunTTL/ArtifactTTL: deletes expired runs (with
-// artifacts) or just artifacts. Called periodically from piper.go's
+// artifacts) or just artifacts. A run a service was deployed from is kept
+// whole (servedRuns). Called periodically from piper.go's
 // runCleanup ticker.
 func (m *Manager) CleanupRetention(ctx context.Context) {
 	runTTL := m.deps.RunTTL
@@ -42,7 +44,15 @@ func (m *Manager) CleanupRetention(ctx context.Context) {
 				slog.Warn("retention list terminal runs failed", "project_id", projectRecord.ID, "err", err)
 				continue
 			}
+			served, err := m.servedRuns(ctx, projectRecord.ID)
+			if err != nil {
+				slog.Warn("retention skipped project", "project_id", projectRecord.ID, "err", err)
+				continue
+			}
 			for _, r := range runs {
+				if served[r.ID] != "" {
+					continue
+				}
 				if runTTL > 0 && r.EndedAt.Before(now.Add(-runTTL)) {
 					if err := m.DeleteRunWithArtifacts(ctx, r.ProjectID, r.ID); err != nil {
 						slog.Warn("retention delete run failed", "run_id", r.ID, "err", err)
@@ -53,7 +63,7 @@ func (m *Manager) CleanupRetention(ctx context.Context) {
 					// Store only: artifactTTL retires the artifact repository
 					// copy, not the run's own workspace/record — that's
 					// runTTL's job, above (docs/playbooks/backend/storage.md).
-					if err := m.deps.DeleteArtifacts(ctx, m.deps.Store, r.ProjectID, r.ID); err != nil {
+					if _, err := m.deps.DeleteFiles(ctx, objectkey.Run(r.ProjectID, r.ID)); err != nil {
 						slog.Warn("retention delete artifacts failed", "run_id", r.ID, "err", err)
 					}
 				}
@@ -88,6 +98,11 @@ func (m *Manager) CleanupScheduleRetention(ctx context.Context) {
 			slog.Warn("retention list schedule runs failed", "project_id", sc.ProjectID, "schedule_id", sc.ID, "err", err)
 			continue
 		}
+		served, err := m.servedRuns(ctx, sc.ProjectID)
+		if err != nil {
+			slog.Warn("retention skipped schedule", "project_id", sc.ProjectID, "schedule_id", sc.ID, "err", err)
+			continue
+		}
 		kept := 0
 		deleteIDs := make([]string, 0)
 		for _, r := range runs {
@@ -98,7 +113,9 @@ func (m *Manager) CleanupScheduleRetention(ctx context.Context) {
 				kept++
 				continue
 			}
-			deleteIDs = append(deleteIDs, r.ID)
+			if served[r.ID] == "" {
+				deleteIDs = append(deleteIDs, r.ID)
+			}
 		}
 		if len(deleteIDs) > 0 {
 			if err := m.DeleteRunsWithArtifacts(ctx, sc.ProjectID, deleteIDs); err != nil {

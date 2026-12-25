@@ -69,12 +69,16 @@ func listArtifactsStore(ctx context.Context, st storage.Store, projectID, runID 
 	return result, nil
 }
 
-// deleteArtifactsFromStore removes a run's objects (objectkey.Run) from the
-// artifact repository only — used by artifactTTL retention, which retires a
-// run's artifacts without touching the run's record or workspace
-// (docs/playbooks/backend/storage.md: the two have independent lifecycles).
-func deleteArtifactsFromStore(ctx context.Context, st storage.Store, projectID, runID string) error {
-	return storage.DeletePrefix(ctx, st, objectkey.Run(projectID, runID))
+// deleteStored deletes the file or folder key names from the store, and the
+// copy of it staged for services under OutputDir/cache. found is false when
+// the store has none. Only the owner of the key's folder calls it, after its
+// own check that nothing uses the files.
+func deleteStored(ctx context.Context, st storage.Store, outputDir, key string) (found bool, err error) {
+	found, err = storage.DeletePath(ctx, st, key)
+	if err != nil {
+		return found, err
+	}
+	return found, os.RemoveAll(objectkey.LocalPath(objectkey.CacheRoot(outputDir), key))
 }
 
 // deleteRunWorkspace removes a run's step workspaces,

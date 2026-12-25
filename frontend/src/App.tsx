@@ -32,7 +32,7 @@ import {
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, DropdownMenuCheckboxItem } from '@/components/ui/dropdown-menu'
 import { LogOut, ChevronsUpDown, Moon, Sun, ShieldCheck } from 'lucide-react'
-import { navGroups, navItemAvailable, navItemContains, unavailablePage } from '@/nav'
+import { navGroups, navItemAvailable, navItemContains, navLocation, unavailablePage } from '@/nav'
 import { ProjectSelector } from '@/features/projects/components/ProjectSelector'
 import { ProjectProvider, useProjectContext } from '@/features/projects/context'
 import { AuthProvider, useAuth, useIsSystemAdmin } from '@/features/auth/context'
@@ -65,6 +65,7 @@ const CredentialRotatePage   = lazyRouteComponent(() => import('@/pages/credenti
 const AlertRulesPage         = lazyRouteComponent(() => import('@/pages/alerting/AlertRulesPage'))
 const AlertRuleCreatePage    = lazyRouteComponent(() => import('@/pages/alerting/AlertRuleCreatePage'))
 const UploadsPage            = lazyRouteComponent(() => import('@/pages/data/UploadsPage'))
+const FilesPage              = lazyRouteComponent(() => import('@/pages/data/FilesPage'))
 const BackendsPage           = lazyRouteComponent(() => import('@/pages/system/BackendsPage'))
 const UsersPage              = lazyRouteComponent(() => import('@/pages/system/UsersPage'))
 const FederationMembersPage  = lazyRouteComponent(() => import('@/pages/system/FederationMembersPage'))
@@ -102,6 +103,7 @@ function AppSidebar() {
   const { projectId } = useProjectContext()
   const { user, capabilities, logout } = useAuth()
   const isSystemAdmin = useIsSystemAdmin()
+  const can = useCan()
   // Pages the server does not offer (trusted mode registers no user or
   // member API) are hidden; RoutedContent shows a notice if one is opened by
   // URL. System pages are for system admins (SystemLayout).
@@ -109,7 +111,7 @@ function AppSidebar() {
     .map(group => ({
       ...group,
       items: group.items.filter(item =>
-        navItemAvailable(item, capabilities) && (!item.system || isSystemAdmin)),
+        navItemAvailable(item, capabilities) && (!item.system || isSystemAdmin) && (!item.requires || can(item.requires))),
     }))
     .filter(group => group.items.length > 0)
 
@@ -416,7 +418,10 @@ function ProjectLayout() {
   const { projectId, landingProjectId, projects, loading, error, retry } = useProjectContext()
   const role = useProjectRole()
   const can = useCan()
-  const requires = useRouterState({ select: state => state.matches.at(-1)?.staticData.requires })
+  const { pathname } = useLocation()
+  // The route's own operation, else the one its whole sidebar item needs.
+  const routeRequires = useRouterState({ select: state => state.matches.at(-1)?.staticData.requires })
+  const requires = routeRequires ?? navLocation(projectId, pathname)?.item.requires
   if (loading) return <DelayedPageFallback />
   if (error) return <ProjectListError error={error} retry={retry} />
   if (!projects.some(project => project.id === projectId)) {
@@ -543,6 +548,8 @@ const projectRoutes = [
   createRoute({ getParentRoute: () => projectRoute, path: 'agents/tokens/new', component: AgentTokenCreatePage, staticData: { requires: 'POST /agent-tokens' } }),
   createRoute({ getParentRoute: () => projectRoute, path: 'notebook-volumes', component: NotebookVolumesPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'uploads', component: UploadsPage }),
+  createRoute({ getParentRoute: () => projectRoute, path: 'files', component: FilesPage }),
+  createRoute({ getParentRoute: () => projectRoute, path: 'files/$', component: FilesPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'members', component: MembersPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'members/new', component: MemberCreatePage, staticData: { requires: 'POST /members' } }),
   createRoute({ getParentRoute: () => projectRoute, path: 'integrations/mlflow', component: MLflowIntegrationsPage }),

@@ -53,6 +53,7 @@ import type {
 } from '@/features/schedules/types'
 import type { CreateServiceRequest, Service, ServiceHistory } from '@/features/serving/types'
 import type { HistoryEntry } from '@/shared/history'
+import type { FileEntry } from '@/features/files/types'
 import type { Upload, UploadDetail, UploadFile } from '@/features/uploads/types'
 import type { SystemSettings } from '@/features/system/types'
 import type { OpenViewerRequest, Viewer } from '@/features/viewers/types'
@@ -172,6 +173,7 @@ export type OpenAPIContract = [
   Check<Mirrors<CreateServiceRequest, 'CreateServiceRequest'>>,
   Check<Mirrors<ServiceHistory, 'ServiceHistory'>>,
   // storage, system, backends
+  Check<Mirrors<FileEntry, 'FileEntry'>>,
   Check<Mirrors<Upload, 'Upload'>>,
   Check<Mirrors<UploadDetail, 'UploadDetail'>>,
   Check<Mirrors<UploadFile, 'UploadFile'>>,

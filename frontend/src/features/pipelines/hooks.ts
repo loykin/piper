@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import * as api from './api'
+import { addExamplePipeline } from './example'
 import type { CreatePipelineRequest, TriggerRunRequest } from './types'
 import { useProjectId } from '@/features/projects/context'
 
@@ -38,6 +39,16 @@ export function useCreatePipeline() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (req: CreatePipelineRequest) => api.createPipeline(projectId, req),
+    onSuccess: () => qc.invalidateQueries({ queryKey: pipelineKeys.all(projectId) }),
+  })
+}
+
+/** Adds the example pipeline (example.ts) to the current project. */
+export function useAddExamplePipeline() {
+  const projectId = useProjectId()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => addExamplePipeline(projectId),
     onSuccess: () => qc.invalidateQueries({ queryKey: pipelineKeys.all(projectId) }),
   })
 }

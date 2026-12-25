@@ -4829,7 +4829,7 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        /** @description Project member only. Deletes the upload and its files. A service that names it fails its next Restart with `upload <name> not found`. */
+        /** @description Project member only. Deletes the upload and its files, unless a service (running or not) uses it. */
         delete: {
             parameters: {
                 query?: never;
@@ -4851,6 +4851,15 @@ export interface paths {
                 };
                 /** @description No upload of this name. */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description A service uses the upload; the error names it. */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -4914,6 +4923,173 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+            };
+            cookie?: never;
+        };
+        /** @description One level of what the project keeps in the store: run artifacts under runs/, uploads under uploads/, template sources under snapshots/. Runs come newest first, uploads and snapshots by name with unused ones last, everything else by path with folders first. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The folder to list, relative to the project; the project's own folder when empty. */
+                    prefix?: string;
+                    /** @description Page size. When set, the response carries `X-Total-Count`. */
+                    limit?: components["parameters"]["Limit"];
+                    /** @description Rows to skip; only applies together with `limit`. */
+                    offset?: components["parameters"]["Offset"];
+                };
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The folder's entries. */
+                200: {
+                    headers: {
+                        "X-Total-Count": components["headers"]["TotalCount"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FileEntry"][];
+                    };
+                };
+                /** @description The prefix is not a valid path. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description No such folder. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/files/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+                /** @description The path relative to the project; may contain slashes. */
+                path: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    /** @description The path relative to the project; may contain slashes. */
+                    path: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description File contents, served as an attachment. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/octet-stream": string;
+                    };
+                };
+                /** @description No such file. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        /** @description Deletes a file, or a folder and everything in it, permanently. The run, its logs and its metrics stay when its artifacts are deleted. An upload is deleted whole; the files of a template version go with the version. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    /** @description The path relative to the project; may contain slashes. */
+                    path: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deleted. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The path is not valid, or names a whole area (runs, uploads, snapshots). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Nothing is stored at the path. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The files are in use (by a service, a run that has not ended, or a template version); the error says by what. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -5233,6 +5409,26 @@ export interface components {
         };
         UploadDetail: components["schemas"]["Upload"] & {
             files: components["schemas"]["UploadFile"][];
+        };
+        /** @description One row of a project folder. */
+        FileEntry: {
+            /** @description Relative to the project; a folder's ends in /. */
+            path?: string;
+            is_dir?: boolean;
+            /**
+             * Format: int64
+             * @description A folder's is the sum of what is in it.
+             */
+            size?: number;
+            /**
+             * Format: date-time
+             * @description A folder's is the newest in it.
+             */
+            modified_at?: string;
+            /** @description The pipeline, upload or template version an id folder belongs to; empty otherwise. */
+            label?: string;
+            /** @description The id folder belongs to nothing any more. */
+            unused?: boolean;
         };
         UploadFile: {
             path: string;

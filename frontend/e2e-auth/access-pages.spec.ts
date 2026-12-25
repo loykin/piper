@@ -19,6 +19,9 @@ async function createUser(page: Page, username: string) {
 
 test('bootstrap, then manage users and project members through the UI', async ({ page }) => {
   await signIn(page)
+  // The first account's screen offered to add the example.
+  await page.goto(`${projectPath}/pipelines`)
+  await expect(page.getByRole('row', { name: /example-house-price/ })).toBeVisible()
   const suffix = Date.now()
   const member = `e2e-member-${suffix}`
   const temp = `e2e-temp-${suffix}`

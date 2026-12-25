@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react'
 import type { AuthCapabilities } from '@/features/auth/types'
-import { BellRing, CalendarClock, Play, Server, BookOpen, HardDrive, Database, GitBranch, FlaskConical, KeyRound, UserRoundCog, UsersRound, Network, Plug, Activity, Bot } from 'lucide-react'
+import type { ProjectOperation } from '@/lib/projectRoles.gen'
+import { BellRing, CalendarClock, Play, Server, BookOpen, HardDrive, Database, GitBranch, FlaskConical, KeyRound, UserRoundCog, UsersRound, Network, Plug, Activity, Bot, FolderOpen } from 'lucide-react'
 
 // The sidebar: every page has one place in it. Pure data, so nav.test.ts can
 // check the grouping rules; App.tsx renders it.
@@ -15,6 +16,8 @@ export type NavItem = {
   system?: boolean
   /** Server capability the page's API needs; hidden when the server lacks it. */
   capability?: Capability
+  /** The operation the item's pages are for; hidden from a role that may not do it. */
+  requires?: ProjectOperation
   /**
    * Pages under the item (`to` and everything below it) that need a
    * capability the item itself does not. The item stays; these pages show
@@ -109,6 +112,7 @@ export function navGroups(projectId: string): NavGroup[] {
     {
       label: 'Data',
       items: [
+        { id: 'files',            label: 'Files',   icon: FolderOpen, to: `${base}/files`, requires: 'GET /files' },
         { id: 'uploads',          label: 'Uploads', icon: Database,  to: `${base}/uploads` },
         { id: 'notebook-volumes', label: 'Volumes', icon: HardDrive, to: `${base}/notebook-volumes` },
       ],

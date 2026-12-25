@@ -116,8 +116,12 @@ test('viewer and member see only the actions their project role allows', async (
   await page.goto(`/ui/projects/${project}/integrations/mlflow`)
   await expect(page.getByRole('heading', { name: 'MLflow Integrations' }).first()).toBeVisible()
   await expect(page.getByRole('button', { name: 'New MLflow Integration', exact: true })).toHaveCount(0)
-  await page.goto(`/ui/projects/${project}/members/new`)
-  await expect(page.getByRole('heading', { name: 'Role Required' })).toBeVisible()
+  for (const adminPage of ['members/new', 'files', 'files/uploads']) {
+    await page.goto(`/ui/projects/${project}/${adminPage}`)
+    await expect(page.getByRole('heading', { name: 'Role Required' })).toBeVisible()
+  }
+  await expect(page.getByRole('button', { name: 'Uploads', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Files', exact: true })).toHaveCount(0)
 })
 
 // The UI's view of access (the project list's roles) is cached; a 403 or 404

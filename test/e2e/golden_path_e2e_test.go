@@ -145,7 +145,7 @@ func runGoldenPath(t *testing.T, env goldenEnv) goldenFlow {
 	c := newGoldenClient(t, env.base)
 	api := "/api/projects/" + goldenProject
 	notebookYAML := goldenNotebookYAML(env)
-	templateYAML := goldenTemplate(t, env.runtime, env.namespace)
+	templateYAML := goldenTemplate(t, "notebook-template", env)
 
 	// 0. Create the project, on the remote Member when the env names one,
 	// once the Home lists that Member as connected.
@@ -366,17 +366,18 @@ spec:
 %s`, goldenNotebook, volume, env.runtime, driver)
 }
 
-// goldenTemplate reads the editor-generated fixture; for k8s it swaps in the
-// test namespace for the placeholder the frontend test uses.
-func goldenTemplate(t *testing.T, runtimeType, namespace string) string {
+// goldenTemplate reads the frontend-generated fixture name.<runtime>.yaml;
+// for k8s it swaps in the test namespace for the placeholder the frontend
+// test uses.
+func goldenTemplate(t *testing.T, name string, env goldenEnv) string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("testdata", "golden", "notebook-template."+runtimeType+".yaml"))
+	data, err := os.ReadFile(filepath.Join("testdata", "golden", name+"."+env.runtime+".yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	yaml := string(data)
-	if namespace != "" {
-		yaml = strings.ReplaceAll(yaml, `"piper-golden"`, fmt.Sprintf("%q", namespace))
+	if env.namespace != "" {
+		yaml = strings.ReplaceAll(yaml, `"piper-golden"`, fmt.Sprintf("%q", env.namespace))
 	}
 	return yaml
 }

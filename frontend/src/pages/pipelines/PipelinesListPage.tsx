@@ -8,12 +8,13 @@ import { DataBodyTemplate, PageTopBar } from '@loykin/designkit'
 import { FilterInput } from '@loykin/filter-input'
 import { DataGrid, DataGridPaginationBar } from '@loykin/gridkit'
 import { SidePanelProvider, useSidePanel } from '@loykin/side-panel'
-import { usePipelinesPaged, useDeletePipeline, useRunPipeline } from '@/features/pipelines/hooks'
+import { useAddExamplePipeline, usePipelinesPaged, useDeletePipeline, useRunPipeline } from '@/features/pipelines/hooks'
 import { usePipelineColumns } from '@/features/pipelines/columns'
 import { PipelineDetailPanel } from '@/features/pipelines/components/PipelineDetailPanel'
 import type { PipelineTemplate } from '@/features/pipelines/types'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import { MutationErrors } from '@/shared/components/MutationErrors'
+import { hasMutationError } from '@/shared/mutationErrors'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { useTextFilter } from '@/shared/hooks/useTextFilter'
@@ -63,6 +64,8 @@ function PipelinesListPageInner() {
   const filteredTemplates = useTextFilter(templateData?.items, searchFilter, t => t.name)
   const { mutateAsync: deletePipeline, isPending: deleting } = useDeletePipeline()
   const runMutation = useRunPipeline()
+  const addExample = useAddExamplePipeline()
+  const noTemplates = templateData?.total === 0 && !filterName
 
   const { target: deleteTarget, open: deleteOpen, error: deleteError, requestDelete, cancel: cancelDelete, confirm: confirmDeleteTarget } = useDeleteTarget<PipelineTemplate>()
 
@@ -147,8 +150,17 @@ function PipelinesListPageInner() {
               </div>
               </div>
             }
-            toolbarRight={can('POST /pipeline-templates') && <CreateButton noun="Template" to={`/projects/${projectId}/pipelines/editor`} />}
-            notice={(initialLoadFailed || runMutation.isError) && (
+            toolbarRight={can('POST /pipeline-templates') && (
+              <>
+                {noTemplates && (
+                  <Button variant="outline" size="sm" disabled={addExample.isPending} onClick={() => addExample.mutate()}>
+                    {addExample.isPending ? 'Adding…' : 'Add Example'}
+                  </Button>
+                )}
+                <CreateButton noun="Template" to={`/projects/${projectId}/pipelines/editor`} />
+              </>
+            )}
+            notice={(initialLoadFailed || hasMutationError([runMutation, addExample])) && (
               <>
                 {initialLoadFailed && (
                   <QueryErrorNotice
@@ -157,7 +169,7 @@ function PipelinesListPageInner() {
                     onRetry={() => void refetchTemplates()}
                   />
                 )}
-                <MutationErrors of={[runMutation]} />
+                <MutationErrors of={[runMutation, addExample]} />
               </>
             )}
           >

@@ -188,7 +188,8 @@ it means:
   the durable copy under `objectkey.Artifact(p, run, step, artifact)` that
   `uploadOutputs` (`internal/pipeline/worker/agent/runner.go`) writes after each
   step completes, for every runtime including baremetal. Cleaned up by
-  `artifactTTL` (`deleteArtifactsFromStore`, `objectkey.Run(p, run)`) —
+  `artifactTTL` (`deleteStored`, `objectkey.Run(p, run)`, which also removes
+  the copy a service may have staged under `CacheRoot`) —
   independently of `runTTL`, so an expired artifact doesn't have to take
   the run record with it, and vice versa. Artifact list and download
   (`piperArtifacts`) and viewer materialization read only the store, under
@@ -236,13 +237,15 @@ is a named, write-once file set of one project, stored under
 `objectkey.Upload(project, id)` = `projects/<p>/uploads/<id>/`. The id is
 random, so a deleted and re-created name never reuses old objects. There is
 no update: creating an existing name is 409; to change it, delete and
-create again. Delete removes the row first (services that reference the
-name then fail with 400 at the next deploy/restart), then the prefix.
+create again. Delete answers 409 while a service's YAML names the upload (on
+baremetal and docker it reads those very files); otherwise it removes the row
+first, then the prefix.
 Project delete removes `objectkey.Project(p)`. Keys are built only through
 `internal/objectkey`.
 
 There is no orphan sweep: everything a project owns is under its
-`projects/<p>/` key (store, work root, cache root), and project delete
+`projects/<p>/` key (store, work root, cache root), project admins can delete
+what nothing uses ([deletion](deletion.md#stored-files)), and project delete
 removes those prefixes ([deletion](deletion.md#project-delete)).
 
 **`OutputDir` is resolved to an absolute path once, in `app.New`**, right
@@ -254,13 +257,14 @@ breaks `filepath.Rel` against the `LocalStore`'s always-absolute `Root()`
 bind-mount source. Don't add a relative-`OutputDir` code path downstream —
 use the already-absolute `cfg.OutputDir`.
 
-## `storage.DownloadDir` — whole path segments
+## `ListPath`, `DownloadDir`, `DeletePath` — whole path segments
 
 `storage.DownloadDir(ctx, store, prefix, dir)` treats `prefix` as a whole
 path segment: it downloads the object whose key is exactly `prefix`, or the
 objects under `prefix/` — never keys that merely start with the same string
 (artifact `model` does not pull `model-v2/…`). Callers may pass the prefix
-with or without a trailing slash.
+with or without a trailing slash. `storage.ListPath` is that rule, and
+`storage.DeletePath` deletes by it and says whether anything was there.
 
 ## `storage.Store.List` — Delimiter-Scoped Listing
 
@@ -275,9 +279,8 @@ distinct modes, and callers must pick the right one deliberately:
   consoles use to render a folder tree from a flat key namespace).
   Keys deeper than one segment past `prefix` collapse into a single
   `ObjectInfo{IsDir: true}` per immediate subfolder; drill in by calling
-  `List` again with that entry's `Key` as the new `prefix`. No server code
-  uses this mode today (the uploads list reads the recursive mode); keep it
-  correct in every backend.
+  `List` again with that entry's `Key` as the new `prefix`. The
+  project's file browser uses it (`internal/execplane/files.go`).
 
 All 4 backends (`S3Store`, `LocalStore`, `HTTPStore`, `MemStore`)
 implement both modes natively: S3 uses its delimiter primitive; `LocalStore` walks an

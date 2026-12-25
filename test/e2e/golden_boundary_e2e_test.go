@@ -6,6 +6,8 @@
 //
 //   - P2: the run's model is served, and a Restart keeps serving the run it
 //     was deployed with although a newer successful run exists;
+//   - the example pipeline the UI offers trains, deploys and answers, and the
+//     files a service uses cannot be deleted while the rest can;
 //   - P1: another project's ids answer 404 over HTTP, through the API and
 //     the browser proxies, and a deploy naming another project's run is
 //     400 not found;
@@ -37,6 +39,7 @@ import (
 const (
 	goldenService = "iris-svc"
 	goldenUpload  = "iris-weights"
+	goldenExample = "house-price"
 )
 
 // goldenEnv is where a golden installation runs and how to read its data
@@ -61,9 +64,12 @@ func runGoldenBoundary(t *testing.T, env goldenEnv, flow goldenFlow) {
 	}
 	// Stops the service if the project delete below does not get to it.
 	t.Cleanup(func() {
-		flow.c.do(t, http.MethodDelete, "/api/projects/"+goldenProject+"/services/"+goldenService, nil, nil)
+		for _, name := range []string{goldenService, goldenExample} {
+			flow.c.do(t, http.MethodDelete, "/api/projects/"+goldenProject+"/services/"+name, nil, nil)
+		}
 	})
 	t.Run("ServeRestartKeepsDeployedRun", func(t *testing.T) { goldenServeRestart(t, env, flow) })
+	t.Run("ExampleIsServedAndItsFilesKept", func(t *testing.T) { goldenExampleServed(t, env, flow) })
 	t.Run("OtherProjectIDsAreNotFound", func(t *testing.T) { goldenOtherProjectIDs(t, env, flow) })
 	t.Run("ProjectDeleteRemovesRowsAndObjects", func(t *testing.T) { goldenProjectDelete(t, env, flow) })
 }
@@ -82,7 +88,7 @@ func goldenServeRestart(t *testing.T, env goldenEnv, flow goldenFlow) {
 	if svc.RunID != flow.runID {
 		t.Fatalf("service run_id after deploy = %q, want the golden run %q", svc.RunID, flow.runID)
 	}
-	if served := goldenServedModel(t, c); !strings.Contains(served, "golden n_estimators 120 int") {
+	if served := goldenServed(t, c, goldenService, "/executed.ipynb"); !strings.Contains(served, "golden n_estimators 120 int") {
 		t.Fatalf("service does not serve the golden run's model:\n%s", served)
 	}
 
@@ -96,15 +102,15 @@ func goldenServeRestart(t *testing.T, env goldenEnv, flow goldenFlow) {
 	if svc.RunID != flow.runID {
 		t.Fatalf("service run_id after restart = %q, want the deployed run %q (newer run %s)", svc.RunID, flow.runID, newer)
 	}
-	served := goldenServedModel(t, c)
+	served := goldenServed(t, c, goldenService, "/executed.ipynb")
 	if !strings.Contains(served, "golden n_estimators 120 int") || strings.Contains(served, "golden n_estimators 7 ") {
 		t.Fatalf("service serves another model after restart:\n%s", served)
 	}
 }
 
-// goldenServedModel waits until the golden service is running and returns
-// the model file it serves, read through the predict proxy.
-func goldenServedModel(t *testing.T, c *goldenClient) string {
+// goldenServed waits until a service is running and returns what it answers
+// at path, read through the predict proxy.
+func goldenServed(t *testing.T, c *goldenClient, service, path string) string {
 	t.Helper()
 	api := "/api/projects/" + goldenProject
 	var svc struct {
@@ -113,7 +119,7 @@ func goldenServedModel(t *testing.T, c *goldenClient) string {
 	}
 	var body bytes.Buffer
 	goldenWait(t, 10*time.Minute, "service serving", func() (bool, string) {
-		c.expect(t, http.MethodGet, api+"/services/"+goldenService, nil, http.StatusOK, &svc)
+		c.expect(t, http.MethodGet, api+"/services/"+service, nil, http.StatusOK, &svc)
 		if svc.Status == "failed" {
 			t.Fatalf("service failed: %s", svc.Reason)
 		}
@@ -121,10 +127,69 @@ func goldenServedModel(t *testing.T, c *goldenClient) string {
 			return false, svc.Status
 		}
 		body.Reset()
-		code := c.do(t, http.MethodGet, "/projects/"+goldenProject+"/services/predict/"+goldenService+"/executed.ipynb", nil, &body)
+		code := c.do(t, http.MethodGet, "/projects/"+goldenProject+"/services/predict/"+service+path, nil, &body)
 		return code == http.StatusOK, fmt.Sprintf("running, proxy %d", code)
 	})
 	return body.String()
+}
+
+// goldenExampleServed takes the example's way: submit the YAML the UI adds,
+// run it, deploy its model with the deploy form's Custom command, ask for a
+// price. The run's files then answer 409 to a delete and the service still
+// answers; an artifact folder of a run no service uses is deleted.
+func goldenExampleServed(t *testing.T, env goldenEnv, flow goldenFlow) {
+	c := flow.c
+	api := "/api/projects/" + goldenProject
+	var tpl struct {
+		ID string `json:"id"`
+	}
+	c.expect(t, http.MethodPost, api+"/pipeline-templates",
+		map[string]string{"yaml": goldenTemplate(t, "example", env)}, http.StatusCreated, &tpl)
+	run := goldenRunTemplate(t, c, tpl.ID, map[string]any{})
+
+	driver := ""
+	switch env.runtime {
+	case "docker":
+		driver = "    docker:\n      image: \"python:3.12-slim\"\n"
+	case "k8s":
+		driver = fmt.Sprintf("    k8s:\n      image: \"python:3.12-slim\"\n      namespace: %q\n", env.namespace)
+	}
+	c.expect(t, http.MethodPost, api+"/services", map[string]string{"yaml": fmt.Sprintf(`apiVersion: piper/v1
+kind: ModelService
+metadata:
+  name: %s
+spec:
+  model:
+    from_artifact: {pipeline: example-house-price, step: train, artifact: model, run: %q}
+  run:
+    command: ["python3", "$PIPER_MODEL_DIR/serve.py"]
+    port: 8000
+    health_path: /
+  driver:
+    placement:
+      runtime: %s
+%s`, goldenExample, run, env.runtime, driver)}, http.StatusCreated, nil)
+	const want = `{"size": 90.0, "price": 271.1}`
+	if got := goldenServed(t, c, goldenExample, "/?size=90"); got != want {
+		t.Fatalf("the example answers %q, want %q", got, want)
+	}
+
+	for _, path := range []string{"/runs/" + run, "/runs/" + run + "/train/model/model.json"} {
+		var refused bytes.Buffer
+		if code := c.do(t, http.MethodDelete, api+"/files"+path, nil, &refused); code != http.StatusConflict || !strings.Contains(refused.String(), goldenExample) {
+			t.Fatalf("delete %s of a served run = %d %s, want 409 naming %s", path, code, refused.String(), goldenExample)
+		}
+	}
+	if got := goldenServed(t, c, goldenExample, "/?size=90"); got != want {
+		t.Fatalf("the example answers %q after a refused delete, want %q", got, want)
+	}
+
+	unused := goldenRunTemplate(t, c, tpl.ID, map[string]any{})
+	folder := api + "/files/runs/" + unused + "/train"
+	c.expect(t, http.MethodDelete, folder, nil, http.StatusNoContent, nil)
+	c.expect(t, http.MethodGet, folder+"/model/model.json", nil, http.StatusNotFound, nil)
+	c.expect(t, http.MethodGet, api+"/files/runs/"+unused+"/prepare/data/houses.csv", nil, http.StatusOK, nil)
+	c.expect(t, http.MethodGet, api+"/runs/"+unused, nil, http.StatusOK, nil)
 }
 
 // goldenServiceYAML serves the iris pipeline's executed notebook artifact of
@@ -199,6 +264,8 @@ func goldenOtherProjectIDs(t *testing.T, env goldenEnv, flow goldenFlow) {
 		{http.MethodGet, other + "/uploads/" + goldenUpload},
 		{http.MethodGet, other + "/uploads/" + goldenUpload + "/files/weights.txt"},
 		{http.MethodDelete, other + "/uploads/" + goldenUpload},
+		{http.MethodGet, other + "/files/runs/" + flow.runID + "/task-1/executed-notebook/executed.ipynb"},
+		{http.MethodDelete, other + "/files/runs/" + flow.runID},
 		{http.MethodGet, other + "/schedules/" + schedule.ID},
 		{http.MethodGet, other + "/schedules/" + schedule.ID + "/runs"},
 		{http.MethodDelete, other + "/schedules/" + schedule.ID},

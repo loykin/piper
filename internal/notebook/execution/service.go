@@ -451,7 +451,7 @@ func (s *Service) CancelExecution(ctx context.Context, actor Actor, projectID, n
 		return err
 	}
 	switch exec.Status {
-	case StatusAwaitingApproval, StatusQueued:
+	case StatusAwaitingApproval:
 		now := s.deps.Now()
 		exec.Status = StatusCancelled
 		exec.ErrorCode = ErrCodeExecutionCancelled
@@ -462,17 +462,11 @@ func (s *Service) CancelExecution(ctx context.Context, actor Actor, projectID, n
 		}
 		s.publish(projectID, "notebook.execution.cancelled", execFields(exec))
 		return nil
-	case StatusRunning:
+	case StatusQueued, StatusRunning, StatusCancelling:
+		// runExecution owns the row from dispatch on and records the outcome.
 		if cancel, ok := s.inflight.Load(id); ok {
 			cancel.(context.CancelFunc)()
 		}
-		if CanTransitionExecution(exec.Status, StatusCancelling) {
-			exec.Status = StatusCancelling
-			exec.UpdatedAt = s.deps.Now()
-			_ = s.deps.Repo.UpdateExecution(ctx, exec)
-		}
-		return nil
-	case StatusCancelling:
 		return nil
 	default:
 		return newErr(ErrCodeStatusConflict, false, "this execution has already ended (%s); there is nothing to cancel", exec.Status)

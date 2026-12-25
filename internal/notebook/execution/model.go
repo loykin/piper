@@ -53,32 +53,14 @@ const (
 	StatusCancelled        = "cancelled"
 )
 
-var executionTransitions = map[string]map[string]bool{
-	StatusAwaitingApproval: {StatusQueued: true, StatusCancelled: true},
-	StatusQueued:           {StatusRunning: true, StatusCancelled: true},
-	StatusRunning: {
-		StatusSucceeded:  true,
-		StatusConflicted: true,
-		StatusFailed:     true,
-		StatusTimedOut:   true,
-		StatusCancelling: true,
-		StatusCancelled:  true,
-	},
-	StatusCancelling: {StatusCancelled: true, StatusFailed: true},
-}
-
-// CanTransitionExecution reports whether from -> to is an allowed
-// NotebookExecution state transition.
-func CanTransitionExecution(from, to string) bool {
-	next, ok := executionTransitions[from]
-	if !ok {
+// executionEnded reports whether status is terminal.
+func executionEnded(status string) bool {
+	switch status {
+	case StatusAwaitingApproval, StatusQueued, StatusRunning, StatusCancelling:
 		return false
 	}
-	return next[to]
+	return true
 }
-
-// executionEnded reports whether status is terminal.
-func executionEnded(status string) bool { return len(executionTransitions[status]) == 0 }
 
 // ActiveExecutionStatuses are the non-terminal statuses recovery scans at
 // startup (design doc §11.2).

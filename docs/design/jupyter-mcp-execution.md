@@ -404,8 +404,11 @@ into the Notebook as it is at that moment.
 
 ### 6.3 Cancel and timeout
 
-- Cancelling a queued/awaiting execution only changes its status, without
-  touching the Kernel.
+- Cancelling an execution that awaits approval changes its status; nothing
+  runs for it yet. From `queued` on, the goroutine that runs the execution is
+  the only writer of its row: a cancel tells it to stop, and it records
+  `cancelled`, without touching the Kernel when it was still waiting its turn,
+  or `cancelling` while it interrupts a cell.
 - A cancel, the per-cell timeout and the overall timeout stop a running
   execution the same way: the Kernel is interrupted if it has started the
   execution's cell (it reports `busy` for it). A cell still waiting behind

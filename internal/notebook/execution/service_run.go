@@ -17,7 +17,7 @@ import (
 // service.go's stageCellExecution). ctx is derived from Service's
 // long-lived background context via dispatch, and is cancelled either by
 // CancelExecution or by Service shutdown — never by the HTTP request that
-// triggered this run.
+// triggered this run. From here on this is the only writer of exec's row.
 func (s *Service) runExecution(ctx context.Context, exec *NotebookExecution) {
 	release, err := s.scheduler.AcquireNotebookSlot(ctx, exec.ProjectID, exec.NotebookName)
 	if err != nil {
@@ -39,15 +39,24 @@ func (s *Service) runExecution(ctx context.Context, exec *NotebookExecution) {
 	exec.Status = StatusRunning
 	exec.StartedAt = &now
 	exec.UpdatedAt = now
-	if err := s.deps.Repo.UpdateExecution(runCtx, exec); err != nil {
+	if err := s.deps.Repo.UpdateExecution(context.Background(), exec); err != nil {
 		slog.Error("execution: failed to mark running", "execution_id", exec.ID, "err", err)
 		return
 	}
 	s.publish(exec.ProjectID, "notebook.execution.started", execFields(exec))
 
+	// A cancel makes whatever is being prepared fail; it is still a cancel.
+	fail := func(code, message string) {
+		if ctx.Err() != nil {
+			s.finishExecution(exec, StatusCancelled, ErrCodeExecutionCancelled, "cancelled before its code started")
+			return
+		}
+		s.finishExecution(exec, StatusFailed, code, message)
+	}
+
 	server, err := s.deps.Notebooks.Get(runCtx, exec.ProjectID, exec.NotebookName)
 	if err != nil || server == nil || server.Status != notebook.StatusRunning {
-		s.finishExecution(exec, StatusFailed, ErrCodeNotebookNotRunning, "notebook server is not running")
+		fail(ErrCodeNotebookNotRunning, "notebook server is not running")
 		return
 	}
 
@@ -58,7 +67,7 @@ func (s *Service) runExecution(ctx context.Context, exec *NotebookExecution) {
 		return
 	}
 	if err != nil {
-		s.finishExecution(exec, StatusFailed, ErrCodeRuntimeUnavailable, "could not load working document")
+		fail(ErrCodeRuntimeUnavailable, "could not load working document")
 		return
 	}
 
@@ -75,7 +84,7 @@ func (s *Service) runExecution(ctx context.Context, exec *NotebookExecution) {
 
 	kernelID, err := s.deps.Gateway.OpenKernel(runCtx, server, exec.NotebookPath)
 	if err != nil {
-		s.finishExecution(exec, StatusFailed, ErrCodeKernelUnavailable, "could not start a kernel: "+err.Error())
+		fail(ErrCodeKernelUnavailable, "could not start a kernel: "+err.Error())
 		return
 	}
 
@@ -88,7 +97,7 @@ func (s *Service) runExecution(ctx context.Context, exec *NotebookExecution) {
 
 	channel, err := s.deps.Gateway.OpenChannel(runCtx, server, kernelID, exec.ID)
 	if err != nil {
-		s.finishExecution(exec, StatusFailed, ErrCodeKernelUnavailable, "could not open kernel channel")
+		fail(ErrCodeKernelUnavailable, "could not open kernel channel")
 		return
 	}
 	defer func() { _ = channel.Close() }()
@@ -109,6 +118,11 @@ func (s *Service) runExecution(ctx context.Context, exec *NotebookExecution) {
 		cell.Outputs = sink.outputs
 
 		if execErr != nil {
+			if ctx.Err() != nil {
+				exec.Status = StatusCancelling
+				exec.UpdatedAt = s.deps.Now()
+				_ = s.deps.Repo.UpdateExecution(context.Background(), exec)
+			}
 			if stopped && result != nil && result.Started {
 				interruptCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				_ = s.deps.Gateway.InterruptKernel(interruptCtx, server, kernelID)

@@ -254,7 +254,9 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
 Notebook servers, volumes, history, proxy and agent (MCP) executions.
 - **Does**: `notebook.Manager` starts/stops/deletes servers on the runtime;
   `StatusSink` applies driver reports; `execution` runs notebooks
-  and cells on the kernel Jupyter keeps for the notebook path.
+  and cells on the kernel Jupyter keeps for the notebook path. A queued or
+  running execution's row has one writer, the goroutine that runs it; a
+  cancel signals it.
   Stop calls the driver first and then `MarkStopping`; a `failed` notebook
   keeps `failed` and its reason.
 - **Owns**: `notebook_servers`, `notebook_volumes`, `notebook_history`,

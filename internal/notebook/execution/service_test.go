@@ -756,6 +756,43 @@ func TestCancelExecution_Running(t *testing.T) {
 	}
 }
 
+// A cancelled execution that waits behind another must not run when its turn
+// comes.
+func TestCancelExecution_QueuedNeverRuns(t *testing.T) {
+	h := newHarness(t, PolicyAllowed) // one at a time per notebook
+	h.seedNotebook("nb.ipynb", 1)
+	ran, release := make(chan struct{}, 2), make(chan struct{})
+	h.gateway.executeFn = func(_ context.Context, _ string, _ jupyter.OutputSink) (*jupyter.ExecuteResult, error) {
+		ran <- struct{}{}
+		<-release
+		return &jupyter.ExecuteResult{Started: true, Status: "ok"}, nil
+	}
+	create := func() string {
+		exec, _, err := h.svc.CreateExecution(context.Background(), memberActor, testProject, testNotebook, CreateExecutionRequest{Kind: KindNotebook, Path: "nb.ipynb"}, "")
+		if err != nil {
+			t.Fatalf("CreateExecution: %v", err)
+		}
+		return exec.ID
+	}
+	first := create()
+	<-ran
+	second := create()
+	if err := h.svc.CancelExecution(context.Background(), memberActor, testProject, testNotebook, second); err != nil {
+		t.Fatalf("CancelExecution: %v", err)
+	}
+	// Recorded at once, while the first still runs.
+	if final := waitTerminal(t, h.svc, testProject, second, 2*time.Second); final.Status != StatusCancelled {
+		t.Fatalf("status = %q, want cancelled", final.Status)
+	}
+	close(release)
+	if final := waitTerminal(t, h.svc, testProject, first, 2*time.Second); final.Status != StatusSucceeded {
+		t.Fatalf("first = %q, want succeeded", final.Status)
+	}
+	if len(ran) != 0 {
+		t.Fatal("the cancelled execution ran")
+	}
+}
+
 // A cell over its limit is stopped in the kernel, except when it has not begun:
 // then the kernel runs another client's cell, which is not ours to stop.
 func TestCellTimeoutInterruptsOnlyItsOwnCell(t *testing.T) {

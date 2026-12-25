@@ -105,8 +105,8 @@ const cases: Case[] = [
     },
     listPath: 'uploads',
     panelAction: 'Delete',
-    title: 'Delete this upload?',
-    confirmLabel: 'Delete Upload',
+    title: 'Delete this model?',
+    confirmLabel: 'Delete Model',
     remaining: request => listNames(request, '/uploads', 'name'),
   },
 ]

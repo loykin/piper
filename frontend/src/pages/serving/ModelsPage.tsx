@@ -4,12 +4,12 @@ import { useProjectId } from '@/features/projects/context'
 import { UploadsSection } from '@/features/uploads/components/UploadsSection'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 
-function UploadsPageInner() {
+function ModelsPageInner() {
   const projectId = useProjectId()
   return (
     <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs />} />}
-      title="Uploads"
-      description="Named, write-once folders of files in this project. A model service serves one with from_upload."
+      title="Models"
+      description="Models made outside Piper: upload one here, then deploy it as a service. A model a pipeline made is deployed from its run."
     >
       <DataBodyTemplate.Body>
         <UploadsSection projectId={projectId} />
@@ -18,10 +18,10 @@ function UploadsPageInner() {
   )
 }
 
-export default function UploadsPage() {
+export default function ModelsPage() {
   return (
     <SidePanelProvider defaultSize={480} defaultMinSize={380} defaultMaxSize={800}>
-      <UploadsPageInner />
+      <ModelsPageInner />
     </SidePanelProvider>
   )
 }

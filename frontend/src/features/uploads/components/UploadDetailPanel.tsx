@@ -27,7 +27,7 @@ export function UploadDetailPanel({ projectId, upload, onDelete }: UploadDetailP
 
   return (
     <PanelTemplate
-      eyebrow="Upload"
+      eyebrow="Model"
       title={upload.name}
       actions={
         <div className="flex items-center gap-1">

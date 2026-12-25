@@ -25,7 +25,7 @@ test('upload file list shows an explicit error instead of hanging when the backe
   const panel = page.locator('.side-panel-panel')
   try {
     await page.goto(`${uiBase}/uploads`)
-    await expect(page.getByRole('heading', { name: 'Uploads' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Models' })).toBeVisible()
     await page.getByText(name, { exact: true }).click()
 
     await expect(panel.getByText(/Failed to load files/)).toBeVisible()

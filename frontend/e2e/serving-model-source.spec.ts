@@ -4,7 +4,7 @@ const api = '/api/projects/e2e'
 const ui = '/ui/projects/e2e'
 
 // A ModelService serves either a pipeline artifact or an upload of the
-// project (docs/design/project-isolation.md §2.1). Choosing Upload in the
+// project (docs/design/project-isolation.md §2.1). Choosing Uploaded Model in the
 // form must emit only from_upload with the picked name.
 test('deploy form emits from_upload for an upload source', async ({ page }) => {
   await page.route(`**${api}/uploads`, route => route.fulfill({ json: [{
@@ -15,8 +15,8 @@ test('deploy form emits from_upload for an upload source', async ({ page }) => {
   await page.getByRole('button', { name: 'Deploy Service', exact: true }).click()
 
   await page.getByRole('combobox', { name: 'Source', exact: true }).click()
-  await page.getByRole('option', { name: 'Upload', exact: true }).click()
-  await page.getByRole('combobox', { name: 'Upload', exact: true }).click()
+  await page.getByRole('option', { name: 'Uploaded Model', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Model', exact: true }).click()
   await page.getByRole('option', { name: 'resnet50', exact: true }).click()
   await page.getByRole('textbox', { name: 'Service Name', exact: true }).fill('upload-service')
 
@@ -51,8 +51,8 @@ test('deploying over an existing service asks before replacing it', async ({ pag
   await page.goto(`${ui}/serving`)
   await page.getByRole('button', { name: 'Deploy Service', exact: true }).click()
   await page.getByRole('combobox', { name: 'Source', exact: true }).click()
-  await page.getByRole('option', { name: 'Upload', exact: true }).click()
-  await page.getByRole('combobox', { name: 'Upload', exact: true }).click()
+  await page.getByRole('option', { name: 'Uploaded Model', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Model', exact: true }).click()
   await page.getByRole('option', { name: 'resnet50', exact: true }).click()
 
   await page.getByRole('textbox', { name: 'Service Name', exact: true }).fill('live-model')

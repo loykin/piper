@@ -76,7 +76,7 @@ test('viewer and member see only the actions their project role allows', async (
     { path: `runs/${runId}`, heading: `run-${suffix}`, shows: runId },
     { path: 'notebooks', heading: 'Notebooks' },
     { path: 'serving', heading: 'Serving' },
-    { path: 'uploads', heading: 'Uploads', shows: upload },
+    { path: 'uploads', heading: 'Models', shows: upload },
     { path: 'credentials', heading: 'Credentials', shows: credential },
     { path: 'alert-rules', heading: 'Alert Rules' },
     { path: 'members', heading: 'Project Members', shows: member.username },
@@ -120,7 +120,7 @@ test('viewer and member see only the actions their project role allows', async (
     await page.goto(`/ui/projects/${project}/${adminPage}`)
     await expect(page.getByRole('heading', { name: 'Role Required' })).toBeVisible()
   }
-  await expect(page.getByRole('button', { name: 'Uploads', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Models', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Files', exact: true })).toHaveCount(0)
 })
 

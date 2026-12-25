@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react'
 import type { AuthCapabilities } from '@/features/auth/types'
 import type { ProjectOperation } from '@/lib/projectRoles.gen'
-import { BellRing, CalendarClock, Play, Server, BookOpen, HardDrive, Database, GitBranch, FlaskConical, KeyRound, UserRoundCog, UsersRound, Network, Plug, Activity, Bot, FolderOpen } from 'lucide-react'
+import { BellRing, CalendarClock, Play, Server, BookOpen, HardDrive, Package, GitBranch, FlaskConical, KeyRound, UserRoundCog, UsersRound, Network, Plug, Activity, Bot, FolderOpen } from 'lucide-react'
 
 // The sidebar: every page has one place in it. Pure data, so nav.test.ts can
 // check the grouping rules; App.tsx renders it.
@@ -106,14 +106,15 @@ export function navGroups(projectId: string): NavGroup[] {
     {
       label: 'Service',
       items: [
-        { id: 'serving', label: 'Serving', icon: Server, to: `${base}/serving` },
+        { id: 'serving', label: 'Serving', icon: Server,  to: `${base}/serving` },
+        // Uploads (the API's name): models people bring, for a service to serve.
+        { id: 'models',  label: 'Models',  icon: Package, to: `${base}/uploads` },
       ],
     },
     {
       label: 'Data',
       items: [
         { id: 'files',            label: 'Files',   icon: FolderOpen, to: `${base}/files`, requires: 'GET /files' },
-        { id: 'uploads',          label: 'Uploads', icon: Database,  to: `${base}/uploads` },
         { id: 'notebook-volumes', label: 'Volumes', icon: HardDrive, to: `${base}/notebook-volumes` },
       ],
     },

@@ -580,7 +580,7 @@ start reports that service as stopped.
 ### Uploaded models
 
 A model that is not a Piper pipeline artifact is uploaded to the project
-first (Data → Uploads in the UI, or `POST /api/projects/{project}/uploads` with a `name`
+first (Service → Models in the UI, or `POST /api/projects/{project}/uploads` with a `name`
 field followed by `files` parts whose filenames are the paths inside the
 folder) and named with `from_upload`:
 

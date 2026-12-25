@@ -561,8 +561,9 @@ React app embedded in the binary.
   outside a project and sit only in the System group; a Member-scoped page
   (Backends: a Member's artifact store, its storage credentials and
   statistics backends) picks the Member with `?member=`. The project's files
-  (Files, Uploads, Volumes) are project pages in the Data group; Files
-  is for project admins. A run's artifact opens the deploy form filled in from
+  (Files, Volumes) are project pages in the Data group; Files
+  is for project admins. Models (Service) lists the project's uploads: models made
+  outside Piper, which only a service reads. The API and YAML call them uploads. A run's artifact opens the deploy form filled in from
   the address. The example pipeline (`features/pipelines/example.ts`) is an
   ordinary template the UI submits: from the first account screen, New Project
   or an empty Templates page. Agent Access

@@ -96,7 +96,7 @@ export function UploadsSection({ projectId }: { projectId: string }) {
               config={{
                 key: 'uploadSearch',
                 type: 'text',
-                placeholder: 'Search uploads…',
+                placeholder: 'Search models…',
                 display: { size: 'sm', leadingIcon: <Search /> },
               }}
               value={nameFilter}
@@ -117,14 +117,14 @@ export function UploadsSection({ projectId }: { projectId: string }) {
             {can('POST /uploads') && (
               <Button size="sm" onClick={() => setCreateOpen(true)}>
                 <Plus className="mr-1.5 size-3.5" />
-                New Upload
+                Upload Model
               </Button>
             )}
           </>
         }
         notice={uploadsQuery.isError && (
           <QueryErrorNotice
-            message="Failed to load uploads"
+            message="Failed to load models"
             error={uploadsQuery.error}
             onRetry={() => void uploadsQuery.refetch()}
           />
@@ -134,7 +134,7 @@ export function UploadsSection({ projectId }: { projectId: string }) {
           data={filtered}
           columns={columns}
           isLoading={uploadsQuery.isPending}
-          emptyMessage={uploadsQuery.isError ? undefined : 'No uploads yet.'}
+          emptyMessage={uploadsQuery.isError ? undefined : 'No models yet.'}
           tableWidthMode="fill-last"
           rowHeight={44}
           rowCursor
@@ -165,8 +165,8 @@ export function UploadsSection({ projectId }: { projectId: string }) {
         open={deleteTarget.open}
         onCancel={deleteTarget.cancel}
         verb="Delete"
-        noun="upload"
-        description={`Upload "${deleteTarget.target}" and its files will be permanently deleted. An upload a service uses cannot be deleted.`}
+        noun="model"
+        description={`"${deleteTarget.target}" and its files will be permanently deleted. A model a service uses cannot be deleted.`}
         error={deleteTarget.error}
         pending={deleteUpload.isPending}
         onConfirm={() => void deleteTarget.confirm(async name => {

@@ -64,7 +64,7 @@ const CredentialCreatePage   = lazyRouteComponent(() => import('@/pages/credenti
 const CredentialRotatePage   = lazyRouteComponent(() => import('@/pages/credentials/CredentialRotatePage'))
 const AlertRulesPage         = lazyRouteComponent(() => import('@/pages/alerting/AlertRulesPage'))
 const AlertRuleCreatePage    = lazyRouteComponent(() => import('@/pages/alerting/AlertRuleCreatePage'))
-const UploadsPage            = lazyRouteComponent(() => import('@/pages/data/UploadsPage'))
+const ModelsPage             = lazyRouteComponent(() => import('@/pages/serving/ModelsPage'))
 const FilesPage              = lazyRouteComponent(() => import('@/pages/data/FilesPage'))
 const BackendsPage           = lazyRouteComponent(() => import('@/pages/system/BackendsPage'))
 const UsersPage              = lazyRouteComponent(() => import('@/pages/system/UsersPage'))
@@ -547,7 +547,7 @@ const projectRoutes = [
   createRoute({ getParentRoute: () => projectRoute, path: 'agents', component: AgentsPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'agents/tokens/new', component: AgentTokenCreatePage, staticData: { requires: 'POST /agent-tokens' } }),
   createRoute({ getParentRoute: () => projectRoute, path: 'notebook-volumes', component: NotebookVolumesPage }),
-  createRoute({ getParentRoute: () => projectRoute, path: 'uploads', component: UploadsPage }),
+  createRoute({ getParentRoute: () => projectRoute, path: 'uploads', component: ModelsPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'files', component: FilesPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'files/$', component: FilesPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'members', component: MembersPage }),

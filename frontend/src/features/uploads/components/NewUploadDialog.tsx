@@ -67,13 +67,13 @@ export function NewUploadDialog({ open, onOpenChange }: { open: boolean; onOpenC
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>New Upload</DialogTitle>
+          <DialogTitle>Upload Model</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           <FormField
             label="Name"
             htmlFor="upload-name"
-            helperText="Lowercase letters, digits, '.', '_' and '-'. A ModelService names it with from_upload. An upload can't be changed later."
+            helperText="Lowercase letters, digits, '.', '_' and '-'. A service's YAML names it with from_upload. A model can't be changed after it is uploaded."
           >
             <Input
               id="upload-name"
@@ -137,7 +137,7 @@ export function NewUploadDialog({ open, onOpenChange }: { open: boolean; onOpenC
         </div>
         <DialogSubmitFooter
           verb="Upload"
-          noun="Files"
+          noun="Model"
           icon={<Upload />}
           pending={createUpload.isPending}
           disabled={!NAME_RULE.test(name) || files.length === 0 || tooLarge}

@@ -70,19 +70,20 @@ test('a failed form submit shows its error in the destructive color', async ({ p
 
 // Every page has one place in the sidebar: the project's files are in Data,
 // and a page's breadcrumbs start with its sidebar group.
-const dataPages = [
-  { item: 'Uploads', path: 'uploads', title: 'Uploads' },
-  { item: 'Volumes', path: 'notebook-volumes', title: 'Notebook Volumes' },
+const groupedPages = [
+  { group: 'Service', item: 'Models', path: 'uploads', title: 'Models' },
+  { group: 'Data', item: 'Files', path: 'files', title: 'Files' },
+  { group: 'Data', item: 'Volumes', path: 'notebook-volumes', title: 'Notebook Volumes' },
 ]
 
-for (const d of dataPages) {
-  test(`${d.item} is reachable from the Data group of the sidebar`, async ({ page }) => {
+for (const d of groupedPages) {
+  test(`${d.item} is reachable from the ${d.group} group of the sidebar`, async ({ page }) => {
     await page.goto(`${uiBase}/schedules`)
-    const data = page.locator('[data-sidebar="group"]').filter({ hasText: /^Data/ })
-    await data.getByRole('button', { name: d.item, exact: true }).click()
+    const group = page.locator('[data-sidebar="group"]').filter({ hasText: new RegExp(`^${d.group}`) })
+    await group.getByRole('button', { name: d.item, exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`${uiBase}/${d.path}$`))
     await expect(page.getByRole('heading', { name: d.title, exact: true })).toBeVisible()
-    await expect(page.locator('[data-slot="breadcrumb-list"]')).toContainText('Data')
+    await expect(page.locator('[data-slot="breadcrumb-list"]')).toContainText(d.group)
   })
 }
 

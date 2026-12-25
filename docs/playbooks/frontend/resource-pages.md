@@ -150,7 +150,7 @@ Reference implementations:
 - List + SidePanel: `pages/pipelines/PipelinesListPage.tsx`,
   `pages/notebooks/NotebooksPage.tsx`, `pages/system/UsersPage.tsx`,
   `pages/credentials/CredentialsPage.tsx`, `pages/notebooks/NotebookVolumesPage.tsx`,
-  `pages/data/UploadsPage.tsx` (built from
+  `pages/serving/ModelsPage.tsx` (built from
   `features/uploads/components/UploadsSection.tsx`)
 - Dedicated create page: `pages/credentials/CredentialCreatePage.tsx`,
   `pages/system/UserCreatePage.tsx`

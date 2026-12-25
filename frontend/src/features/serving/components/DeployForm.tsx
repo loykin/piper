@@ -73,7 +73,7 @@ const deployFormSchema = (runtime: string) => z.object({
   k8sImagePullPolicy: z.string(),
 }).superRefine((values, context) => {
   if (values.modelSource === 'upload') {
-    if (!values.upload) context.addIssue({ code: 'custom', path: ['upload'], message: 'Upload is required.' })
+    if (!values.upload) context.addIssue({ code: 'custom', path: ['upload'], message: 'Model is required.' })
   } else {
     if (!values.pipeline) context.addIssue({ code: 'custom', path: ['pipeline'], message: 'Pipeline is required.' })
     if (!values.step) context.addIssue({ code: 'custom', path: ['step'], message: 'Step is required.' })
@@ -136,8 +136,8 @@ interface ModelSourceSectionProps {
 }
 
 const MODEL_SOURCES: { value: ModelSource; label: string }[] = [
-  { value: 'artifact', label: 'Pipeline artifact' },
-  { value: 'upload', label: 'Upload' },
+  { value: 'artifact', label: 'Pipeline Artifact' },
+  { value: 'upload', label: 'Uploaded Model' },
 ]
 
 function ModelSourceSection(props: ModelSourceSectionProps) {
@@ -156,18 +156,18 @@ function ModelSourceSection(props: ModelSourceSectionProps) {
       {form.modelSource === 'upload' ? (
         <>
           {uploadsError ? (
-            <QueryErrorNotice message="Failed to load uploads" error={uploadsError} onRetry={onRetryUploads} />
+            <QueryErrorNotice message="Failed to load models" error={uploadsError} onRetry={onRetryUploads} />
           ) : null}
           <FormField
-            label="Upload"
+            label="Model"
             htmlFor="deploy-upload"
             error={errors.upload?.message}
             helperText={uploads.length === 0
-              ? <>No uploads in this project yet — add one in <Link to={`/projects/${projectId}/uploads`} className="underline">Data → Uploads</Link>.</>
+              ? <>No uploaded models in this project yet — add one in <Link to={`/projects/${projectId}/uploads`} className="underline">Service → Models</Link>.</>
               : undefined}
           >
             <Select value={form.upload} onValueChange={v => setField('upload', v ?? '')} disabled={uploads.length === 0}>
-              <SelectTrigger id="deploy-upload" size="sm" className="h-8 text-sm"><SelectValue placeholder="— select upload —" /></SelectTrigger>
+              <SelectTrigger id="deploy-upload" size="sm" className="h-8 text-sm"><SelectValue placeholder="— select model —" /></SelectTrigger>
               <SelectContent>
                 {uploads.map(u => <SelectItem key={u} value={u}>{u}</SelectItem>)}
               </SelectContent>

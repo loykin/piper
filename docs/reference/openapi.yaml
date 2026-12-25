@@ -2428,8 +2428,8 @@ components:
       type: object
       required: [logs_backend, metrics_backend, full_text_search, time_range, metric_key_filter, pending_bytes, health]
       properties:
-        logs_backend: { type: string, description: "The backend serving logs: database, or the external backend's scheme." }
-        metrics_backend: { type: string, description: "The backend serving metrics: database, or the external backend's scheme." }
+        logs_backend: { type: string, description: "The backend serving logs: the built-in database (sqlite or postgres), or the external backend's scheme." }
+        metrics_backend: { type: string, description: "The backend serving metrics: the built-in database (sqlite or postgres), or the external backend's scheme." }
         full_text_search: { type: boolean }
         time_range: { type: boolean }
         metric_key_filter: { type: boolean }

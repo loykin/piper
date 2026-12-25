@@ -79,7 +79,7 @@ func Open(cfg store.DBConfig) (*Repos, error) {
 			Mlflow:            postgres.NewMlflowRepo(exec, src),
 			Outbox:            postgres.NewOutboxRepo(exec, src),
 			Viewer:            postgres.NewViewerRepo(exec, src),
-			Stats:             logstore.New(exec, src),
+			Stats:             logstore.New(exec, src, "postgres"),
 			Conn:              c,
 		}, nil
 	}
@@ -100,7 +100,7 @@ func Open(cfg store.DBConfig) (*Repos, error) {
 		Mlflow:            sqlite.NewMlflowRepo(exec, src),
 		Outbox:            sqlite.NewOutboxRepo(exec, src),
 		Viewer:            sqlite.NewViewerRepo(exec, src),
-		Stats:             logstore.New(exec, src),
+		Stats:             logstore.New(exec, src, "sqlite"),
 		Conn:              c,
 	}, nil
 }

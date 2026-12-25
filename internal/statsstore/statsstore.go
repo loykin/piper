@@ -100,8 +100,8 @@ type Capabilities struct {
 	TimeRange       bool
 	MetricKeyFilter bool
 	// LogsBackend and MetricsBackend name which backend is actually serving
-	// each half of stats right now — "database" for the built-in SQL
-	// fallback, or the external backend's scheme ("elasticsearch",
+	// each half of stats right now — "sqlite" or "postgres" for the
+	// built-in database, or the external backend's scheme ("elasticsearch",
 	// "clickhouse", "influxdb") when stats.logs.url/stats.metrics.url is
 	// configured. Surfaced so an admin can see which backend is live
 	// without reading piper.yaml on the server.

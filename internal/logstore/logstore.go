@@ -26,12 +26,14 @@ import (
 type DB struct {
 	exec   *dbstore.Executor[*sqlx.DB]
 	source string
+	driver string
 }
 
-// New returns the database statistics backend for exec. Queries are written
-// with ? placeholders and rebound for the executor's driver.
-func New(exec *dbstore.Executor[*sqlx.DB], source string) *DB {
-	return &DB{exec: exec, source: source}
+// New returns the database statistics backend for exec, whose database is
+// driver ("sqlite" or "postgres"). Queries are written with ? placeholders and
+// rebound for the executor's driver.
+func New(exec *dbstore.Executor[*sqlx.DB], source, driver string) *DB {
+	return &DB{exec: exec, source: source, driver: driver}
 }
 
 var (
@@ -41,7 +43,7 @@ var (
 
 // Capabilities describes what the database backend supports.
 func (s *DB) Capabilities() statsstore.Capabilities {
-	return statsstore.Capabilities{TimeRange: true, MetricKeyFilter: true, LogsBackend: "database", MetricsBackend: "database"}
+	return statsstore.Capabilities{TimeRange: true, MetricKeyFilter: true, LogsBackend: s.driver, MetricsBackend: s.driver}
 }
 
 func (s *DB) AppendLogs(ctx context.Context, lines []statsstore.LogLine) error {

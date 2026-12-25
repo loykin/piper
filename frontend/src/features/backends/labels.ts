@@ -17,7 +17,8 @@ export const BACKEND_CREDENTIAL_KIND: Partial<Record<ArtifactStoreBackend, Crede
 // The statistics backends the server names in logs_backend/metrics_backend.
 export function statsBackendLabel(kind: string): string {
   switch (kind) {
-    case 'database':      return 'Built-in database'
+    case 'sqlite':        return 'SQLite (built-in)'
+    case 'postgres':      return 'PostgreSQL (built-in)'
     case 'elasticsearch': return 'Elasticsearch'
     case 'clickhouse':    return 'ClickHouse'
     case 'influxdb':      return 'InfluxDB'

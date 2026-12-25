@@ -63,8 +63,8 @@ func TestMemberBackendsBuiltInStoreIsHealthy(t *testing.T) {
 	if store.Health != (BackendHealth{State: BackendHealthy}) {
 		t.Fatalf("artifact_store.health = %+v, want healthy", store.Health)
 	}
-	if out.Stats.LogsBackend != "database" || out.Stats.MetricsBackend != "database" || out.Stats.Health.State != BackendHealthy {
-		t.Fatalf("stats = %+v, want the healthy database backends", out.Stats)
+	if out.Stats.LogsBackend != "sqlite" || out.Stats.MetricsBackend != "sqlite" || out.Stats.Health.State != BackendHealthy {
+		t.Fatalf("stats = %+v, want the healthy sqlite backends", out.Stats)
 	}
 }
 

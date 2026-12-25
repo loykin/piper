@@ -5381,9 +5381,9 @@ export interface components {
             health: components["schemas"]["BackendHealth"];
         };
         StatsStatus: {
-            /** @description The backend serving logs: database, or the external backend's scheme. */
+            /** @description The backend serving logs: the built-in database (sqlite or postgres), or the external backend's scheme. */
             logs_backend: string;
-            /** @description The backend serving metrics: database, or the external backend's scheme. */
+            /** @description The backend serving metrics: the built-in database (sqlite or postgres), or the external backend's scheme. */
             metrics_backend: string;
             full_text_search: boolean;
             time_range: boolean;

@@ -1,7 +1,7 @@
 import { useNavigate } from '@/lib/router'
 import { useMemo, useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Controller, useForm, useWatch } from 'react-hook-form'
+import { Controller, useForm } from 'react-hook-form'
 import { z } from 'zod'
 import {
   DataBodyTemplate,
@@ -18,7 +18,6 @@ import { Textarea } from '@/components/ui/textarea'
 import { usePipelines } from '@/features/pipelines/hooks'
 import { useCreateSweep } from '@/features/runs/hooks'
 import { useProjectId } from '@/features/projects/context'
-import { useAutoSelectSole } from '@/shared/hooks/useAutoSelectSole'
 import { errorMessage } from '@/lib/format'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
@@ -50,18 +49,10 @@ export default function ExperimentCreatePage() {
   const pipelines = useMemo(() => pipelinesQuery.data ?? [], [pipelinesQuery.data])
   const items = useMemo(() => pipelines.map(pipeline => ({ value: pipeline.id, label: `${pipeline.name} v${pipeline.version}` })), [pipelines])
   const listPath = `/projects/${projectId}/experiments`
-  const { control, register, handleSubmit, setValue, formState: { errors } } = useForm<Values>({
+  const { control, register, handleSubmit, formState: { errors } } = useForm<Values>({
     resolver: zodResolver(schema),
     defaultValues: { experiment: '', pipelineId: '', trials: '' },
   })
-  const pipelineId = useWatch({ control, name: 'pipelineId' })
-  useAutoSelectSole(
-    pipelines,
-    pipelineId,
-    pipeline => pipeline.id,
-    v => setValue('pipelineId', v, { shouldValidate: true }),
-  )
-  const solePipeline = pipelines.length === 1 ? pipelines[0].id : null
 
   async function submit(values: Values) {
     setSubmitError('')
@@ -95,20 +86,16 @@ export default function ExperimentCreatePage() {
             <Input id="experiment-name" placeholder="learning-rate-search" aria-invalid={!!errors.experiment} {...register('experiment')} />
           </FormField>
           <FormField label="Pipeline" htmlFor="sweep-pipeline" error={errors.pipelineId?.message}>
-            {solePipeline ? (
-              <Input id="sweep-pipeline" value={`${pipelines[0].name} v${pipelines[0].version}`} disabled readOnly />
-            ) : (
-              <Controller
-                name="pipelineId"
-                control={control}
-                render={({ field }) => (
-                  <Select items={items} value={field.value || null} onValueChange={value => field.onChange(value ?? '')}>
-                    <SelectTrigger id="sweep-pipeline" aria-invalid={!!errors.pipelineId}><SelectValue placeholder={pipelinesQuery.isPending ? 'Loading pipelines…' : 'Select a pipeline'} /></SelectTrigger>
-                    <SelectContent>{pipelines.map(pipeline => <SelectItem key={pipeline.id} value={pipeline.id}>{pipeline.name} v{pipeline.version}</SelectItem>)}</SelectContent>
-                  </Select>
-                )}
-              />
-            )}
+            <Controller
+              name="pipelineId"
+              control={control}
+              render={({ field }) => (
+                <Select items={items} value={field.value || null} onValueChange={value => field.onChange(value ?? '')}>
+                  <SelectTrigger id="sweep-pipeline" aria-invalid={!!errors.pipelineId}><SelectValue placeholder={pipelinesQuery.isPending ? 'Loading pipelines…' : 'Select a pipeline'} /></SelectTrigger>
+                  <SelectContent>{pipelines.map(pipeline => <SelectItem key={pipeline.id} value={pipeline.id}>{pipeline.name} v{pipeline.version}</SelectItem>)}</SelectContent>
+                </Select>
+              )}
+            />
           </FormField>
           <FormField label="Trial Parameters" htmlFor="sweep-trials" error={errors.trials?.message}>
             <div className="space-y-2">

@@ -8,7 +8,6 @@ import { z } from 'zod'
 import { Input } from '@/components/ui/input'
 import { useCredentials } from '@/features/credentials/hooks'
 import type { NotebookVolume } from '@/features/notebooks/types'
-import { useAutoSelectSole } from '@/shared/hooks/useAutoSelectSole'
 import { autoMatchGitCredential, type SourceKind } from '../../editorModel'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
 
@@ -45,11 +44,7 @@ export function PipelineSourceSetup({
     resolver: zodResolver(setupSchema),
     defaultValues: initial,
   })
-  const [sourceKind, volumeId, credential, repo] = useWatch({ control, name: ['sourceKind', 'volumeId', 'credential', 'repo'] })
-
-  // Auto-apply the sole volume instead of relying on an interaction
-  // @base-ui/react's Select won't commit when it has exactly one item.
-  useAutoSelectSole(volumes, volumeId, v => v.id, id => setValue('volumeId', id), { skip: sourceKind !== 'notebook-volume' })
+  const [sourceKind, credential, repo] = useWatch({ control, name: ['sourceKind', 'credential', 'repo'] })
 
   const { data: credentials = [] } = useCredentials()
   // Keep the chosen credential listed even if it has since been disabled, so
@@ -116,7 +111,7 @@ export function PipelineSourceSetup({
                 items={volumes.length === 0
                   ? [{ value: '__none__', label: 'No released volumes' }]
                   : volumes.map(v => ({ value: v.id, label: `${v.label} · ${v.work_dir}` }))}
-                value={field.value}
+                value={field.value || null}
                 onValueChange={v => field.onChange(v ?? '')}
               >
                 <SelectTrigger id="pipeline-volume" className="w-full" aria-invalid={!!errors.volumeId}><SelectValue placeholder="— select a volume —" /></SelectTrigger>

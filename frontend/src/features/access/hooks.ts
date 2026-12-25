@@ -87,42 +87,31 @@ export function useMemberCandidates() {
   })
 }
 
-export function useAddMember() {
+/**
+ * A change to who is in the project. The member list, who can still be added,
+ * and the project list, which carries the caller's own role, all follow it.
+ */
+function useMembershipMutation<Variables, Result>(change: (projectId: string, variables: Variables) => Promise<Result>) {
   const projectId = useProjectId()
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ username, role }: { username: string, role: ProjectRole }) => addMember(projectId, username, role),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: accessKeys.members(projectId) }),
-        queryClient.invalidateQueries({ queryKey: accessKeys.memberCandidates(projectId) }),
-      ])
-    },
+    mutationFn: (variables: Variables) => change(projectId, variables),
+    onSuccess: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: accessKeys.members(projectId) }),
+      queryClient.invalidateQueries({ queryKey: accessKeys.memberCandidates(projectId) }),
+      queryClient.invalidateQueries({ queryKey: projectKeys.list() }),
+    ]),
   })
+}
+
+export function useAddMember() {
+  return useMembershipMutation((projectId, { username, role }: { username: string, role: ProjectRole }) => addMember(projectId, username, role))
 }
 
 export function useUpdateMember() {
-  const projectId = useProjectId()
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: ({ userId, role }: { userId: string, role: ProjectRole }) => updateMember(projectId, userId, role),
-    // The project list carries the caller's own role: changing it (or
-    // removing themselves) must show at once.
-    onSuccess: () => Promise.all([
-      queryClient.invalidateQueries({ queryKey: accessKeys.members(projectId) }),
-      queryClient.invalidateQueries({ queryKey: projectKeys.list() }),
-    ]),
-  })
+  return useMembershipMutation((projectId, { userId, role }: { userId: string, role: ProjectRole }) => updateMember(projectId, userId, role))
 }
 
 export function useRemoveMember() {
-  const projectId = useProjectId()
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (userId: string) => removeMember(projectId, userId),
-    onSuccess: () => Promise.all([
-      queryClient.invalidateQueries({ queryKey: accessKeys.members(projectId) }),
-      queryClient.invalidateQueries({ queryKey: projectKeys.list() }),
-    ]),
-  })
+  return useMembershipMutation((projectId, userId: string) => removeMember(projectId, userId))
 }

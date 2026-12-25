@@ -187,7 +187,7 @@ export function ScheduleForm({ initialYaml, onCreated, onCancel }: ScheduleFormP
         label="Pipeline YAML"
         htmlFor="schedule-yaml"
         error={errors.yaml?.message}
-        helperText="Steps with a script path (source: local) run from a pipeline template's snapshot: deploy them from the Pipelines page instead."
+        helperText="Steps with a script path (source: local) run from a pipeline template's snapshot: deploy them from the Templates page instead."
       >
         <Controller
           name="yaml"

@@ -26,11 +26,8 @@ spec:
   await page.getByRole('button', { name: 'New Sweep' }).click()
   await expect(page).toHaveURL(new RegExp(`${uiBase}/experiments/new$`))
   await page.locator('#experiment-name').fill(experimentName)
-  // The project has exactly one pipeline at this point, so the form
-  // auto-selects it into a disabled display input instead of an
-  // interactive combobox (see the `solePipeline` handling in
-  // ExperimentCreatePage.tsx) — assert the auto-fill rather than clicking.
-  await expect(page.locator('#sweep-pipeline')).toHaveValue(`${pipelineName} v1`)
+  await page.locator('#sweep-pipeline').click()
+  await page.getByRole('option', { name: `${pipelineName} v1`, exact: true }).click()
   await page.locator('#sweep-trials').fill('[{"rate":0.1},{"rate":0.2}]')
   await page.getByRole('button', { name: 'Create Sweep' }).click()
 
@@ -45,4 +42,17 @@ spec:
   expect(rows[0].runs).toBe(2)
   expect(rows[0].success + rows[0].failed + rows[0].running).toBeLessThanOrEqual(2)
   expect(rows[0].latest).not.toBe('')
+})
+
+test('the only pipeline is chosen like any other, not preselected', async ({ page }) => {
+  await page.route(`**${projectBase}/pipeline-templates*`, route => route.fulfill({
+    json: [{ id: 'only', name: 'only', version: 1, created_at: '2026-10-21T00:00:00Z' }], headers: { 'X-Total-Count': '1' },
+  }))
+  await page.goto(`${uiBase}/experiments/new`)
+  const pipeline = page.locator('#sweep-pipeline')
+  await expect(pipeline).toBeEnabled()
+  await expect(pipeline).toContainText('Select a pipeline')
+  await pipeline.click()
+  await page.getByRole('option', { name: 'only v1', exact: true }).click()
+  await expect(pipeline).toContainText('only v1')
 })

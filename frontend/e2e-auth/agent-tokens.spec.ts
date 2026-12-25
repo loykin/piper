@@ -20,6 +20,29 @@ async function createToken(page: Page, project: string, name: string): Promise<s
   return secret!
 }
 
+test('Connect offers a token as soon as you add yourself to the project', async ({ page }) => {
+  const project = `join-${Date.now()}`
+  await signIn(page, admin)
+  const created = await page.request.post('/api/projects', { data: { id: project, name: project } })
+  expect(created.ok(), await created.text()).toBeTruthy()
+
+  await page.goto(`/ui/projects/${project}/agents?tab=connect`)
+  await expect(page.getByText('Add yourself to the project to create a token')).toBeVisible()
+
+  // By the menu, as a user goes: a page load would hide a stale list.
+  const sidebar = page.locator('[data-sidebar="content"]')
+  await sidebar.getByRole('button', { name: 'Members', exact: true }).click()
+  await page.getByRole('button', { name: 'Add Member', exact: true }).click()
+  await page.locator('#member-username').click()
+  await page.getByRole('option', { name: admin.username, exact: true }).click()
+  await page.getByRole('button', { name: 'Add Member', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/ui/projects/${project}/members$`))
+  await sidebar.getByRole('button', { name: 'Agent Access', exact: true }).click()
+  await page.getByRole('button', { name: 'Connect', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'New Token', exact: true })).toBeVisible()
+  await signOut(page, admin)
+})
+
 test('a token is shown once, listed by prefix, revoked, and limited by role and holder', async ({ page }) => {
   const suffix = Date.now()
   const project = `agents-${suffix}`

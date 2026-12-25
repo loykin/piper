@@ -62,7 +62,7 @@ frontend/src/
                              CopyBlock,
                              HistoryTab, HistoryPanel, …)
     hooks/                 — cross-feature hooks (useDeleteTarget, useConfirmAction,
-                             useAutoSelectSole, useTextFilter, useIsDarkTheme)
+                             useTextFilter, useIsDarkTheme)
     queryState.ts          — not-found vs. error classification for queries
     mutationErrors.ts      — hasMutationError() for gating a `notice`
     env.ts                 — env-var draft types shared by credential and step editors

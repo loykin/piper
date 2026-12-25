@@ -42,9 +42,7 @@ documented domain constraint requires an exception:
    hand-rolled `useState`. When the same confirmation appears on a list page,
    a panel, and a detail page, give it one per-domain component
    (`features/schedules/components/DeleteScheduleDialog.tsx`) that owns the
-   mutation and takes an `onDeleted` callback. A single-candidate
-   `Select`/dropdown that would otherwise need a manual choice should use
-   `useAutoSelectSole.ts`.
+   mutation and takes an `onDeleted` callback.
 9. Surface a failed list query with `shared/components/QueryErrorNotice.tsx`
    in `DataBodyTemplate.Resource`'s `notice` prop — `message`, `error`, and
    `onRetry={() => void query.refetch()}`. Don't hand-roll an error `<p>`;

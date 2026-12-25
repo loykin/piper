@@ -3,7 +3,6 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import {
   DataBodyTemplate,
   FormField,
-  Input,
   PageTopBar,
   Select,
   SelectContent,
@@ -11,13 +10,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@loykin/designkit'
-import { Controller, useForm, useWatch } from 'react-hook-form'
+import { Controller, useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { useIsSystemAdmin } from '@/features/auth/context'
 import { useAddMember, useMemberCandidates } from '@/features/access/hooks'
 import { useProjectId } from '@/features/projects/context'
 import { Link, useNavigate } from '@/lib/router'
-import { useAutoSelectSole } from '@/shared/hooks/useAutoSelectSole'
 import { errorMessage } from '@/lib/format'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
@@ -48,7 +46,6 @@ export default function MemberCreatePage() {
   const {
     control,
     handleSubmit,
-    setValue,
     formState: { errors },
   } = useForm<MemberValues>({
     resolver: zodResolver(memberSchema),
@@ -56,15 +53,6 @@ export default function MemberCreatePage() {
   })
 
   const listPath = `/projects/${projectId}/members`
-
-  const username = useWatch({ control, name: 'username' })
-  useAutoSelectSole(
-    candidates,
-    username,
-    candidate => candidate.username,
-    v => setValue('username', v, { shouldValidate: true }),
-  )
-  const soleCandidate = candidates.length === 1 ? candidates[0].username : null
 
   async function submit(values: MemberValues) {
     setSubmitError('')
@@ -94,37 +82,33 @@ export default function MemberCreatePage() {
             error={errors.username?.message}
             helperText={!candidatesLoading && candidates.length === 0 ? <NoAccounts isSystemAdmin={isSystemAdmin} /> : undefined}
           >
-            {soleCandidate ? (
-              <Input id="member-username" value={soleCandidate} disabled readOnly />
-            ) : (
-              <Controller
-                name="username"
-                control={control}
-                render={({ field }) => (
-                  // value must never be '' here — see MLflowIntegrationForm.tsx's
-                  // Credential Select for the full explanation. `field.value`
-                  // starts as '' (RHF's defaultValue), and @base-ui/react's
-                  // Select decides controlled-vs-uncontrolled on first render
-                  // only; feeding it a value later that differs from that
-                  // first-render sentinel desyncs its display from onValueChange,
-                  // so a selection appears to take but Add Member submits
-                  // nothing. `null` is Base UI's real "controlled, no value"
-                  // sentinel.
-                  <Select value={field.value || null} onValueChange={v => field.onChange(v ?? '')} disabled={candidatesLoading}>
-                    <SelectTrigger id="member-username" size="sm" aria-invalid={!!errors.username}>
-                      <SelectValue placeholder={candidatesLoading ? 'Loading users…' : 'Select a user'} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {candidates.map(candidate => (
-                        <SelectItem key={candidate.username} value={candidate.username}>
-                          {candidate.username}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              />
-            )}
+            <Controller
+              name="username"
+              control={control}
+              render={({ field }) => (
+                // value must never be '' here — see MLflowIntegrationForm.tsx's
+                // Credential Select for the full explanation. `field.value`
+                // starts as '' (RHF's defaultValue), and @base-ui/react's
+                // Select decides controlled-vs-uncontrolled on first render
+                // only; feeding it a value later that differs from that
+                // first-render sentinel desyncs its display from onValueChange,
+                // so a selection appears to take but Add Member submits
+                // nothing. `null` is Base UI's real "controlled, no value"
+                // sentinel.
+                <Select value={field.value || null} onValueChange={v => field.onChange(v ?? '')} disabled={candidatesLoading}>
+                  <SelectTrigger id="member-username" size="sm" aria-invalid={!!errors.username}>
+                    <SelectValue placeholder={candidatesLoading ? 'Loading users…' : 'Select a user'} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {candidates.map(candidate => (
+                      <SelectItem key={candidate.username} value={candidate.username}>
+                        {candidate.username}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            />
           </FormField>
           <FormField
             label="Project Role"

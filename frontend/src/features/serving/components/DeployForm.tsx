@@ -14,7 +14,6 @@ import { Input } from '@/components/ui/input'
 import { YamlMirror } from '@/components/ui/yaml-mirror'
 import { EnvVarEditor } from '@/features/credentials/components/EnvVarEditor'
 import { emptyEnvVarDraft, type EnvVarDraft } from '@/shared/env'
-import { useAutoSelectSole } from '@/shared/hooks/useAutoSelectSole'
 import { useRunArtifacts, useRuns } from '@/features/runs/hooks'
 import type { Run } from '@/features/runs/api'
 import { useCreateService } from '../hooks'
@@ -181,12 +180,6 @@ function ModelSourceSection(props: ModelSourceSectionProps) {
 }
 
 function ArtifactSourceFields({ form, errors, pipelines, pipelineRuns, steps, artifactNames, artifactsError, onRetryArtifacts, setField }: ModelSourceSectionProps) {
-  // Auto-apply the sole option instead of relying on an interaction the
-  // Select component won't commit — a pipeline with one step producing one
-  // artifact is an entirely ordinary shape (see useAutoSelectSole).
-  useAutoSelectSole(pipelines, form.pipeline, p => p, v => setField('pipeline', v))
-  useAutoSelectSole(steps, form.step, s => s, v => setField('step', v))
-  useAutoSelectSole(artifactNames, form.artifact, a => a, v => setField('artifact', v))
   return (
     <>
       {artifactsError ? (
@@ -194,16 +187,12 @@ function ArtifactSourceFields({ form, errors, pipelines, pipelineRuns, steps, ar
       ) : null}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <FormField label="Pipeline" htmlFor="deploy-pipeline" error={errors.pipeline?.message}>
-          {pipelines.length === 1 ? (
-            <Input id="deploy-pipeline" className="h-8 text-sm" value={pipelines[0]} disabled readOnly />
-          ) : (
-            <Select value={form.pipeline} onValueChange={v => setField('pipeline', v ?? '')}>
-              <SelectTrigger id="deploy-pipeline" size="sm" className="h-8 text-sm"><SelectValue placeholder="— select pipeline —" /></SelectTrigger>
-              <SelectContent>
-                {pipelines.map(p => <SelectItem key={p} value={p}>{p}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          )}
+          <Select value={form.pipeline || null} onValueChange={v => setField('pipeline', v ?? '')}>
+            <SelectTrigger id="deploy-pipeline" size="sm" className="h-8 text-sm"><SelectValue placeholder="— select pipeline —" /></SelectTrigger>
+            <SelectContent>
+              {pipelines.map(p => <SelectItem key={p} value={p}>{p}</SelectItem>)}
+            </SelectContent>
+          </Select>
         </FormField>
         <FormField label="Run" htmlFor="deploy-run">
           <Select
@@ -232,28 +221,20 @@ function ArtifactSourceFields({ form, errors, pipelines, pipelineRuns, steps, ar
       </div>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <FormField label="Step" htmlFor="deploy-step" error={errors.step?.message}>
-          {steps.length === 1 ? (
-            <Input id="deploy-step" className="h-8 text-sm" value={steps[0]} disabled readOnly />
-          ) : (
-            <Select value={form.step} onValueChange={v => setField('step', v ?? '')} disabled={steps.length === 0}>
-              <SelectTrigger id="deploy-step" size="sm" className="h-8 text-sm"><SelectValue placeholder="— select step —" /></SelectTrigger>
-              <SelectContent>
-                {steps.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          )}
+          <Select value={form.step || null} onValueChange={v => setField('step', v ?? '')} disabled={steps.length === 0}>
+            <SelectTrigger id="deploy-step" size="sm" className="h-8 text-sm"><SelectValue placeholder="— select step —" /></SelectTrigger>
+            <SelectContent>
+              {steps.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+            </SelectContent>
+          </Select>
         </FormField>
         <FormField label="Artifact" htmlFor="deploy-artifact" error={errors.artifact?.message}>
-          {artifactNames.length === 1 ? (
-            <Input id="deploy-artifact" className="h-8 text-sm" value={artifactNames[0]} disabled readOnly />
-          ) : (
-          <Select value={form.artifact} onValueChange={v => setField('artifact', v ?? '')} disabled={artifactNames.length === 0}>
+          <Select value={form.artifact || null} onValueChange={v => setField('artifact', v ?? '')} disabled={artifactNames.length === 0}>
             <SelectTrigger id="deploy-artifact" size="sm" className="h-8 text-sm"><SelectValue placeholder="— select artifact —" /></SelectTrigger>
             <SelectContent>
               {artifactNames.map(a => <SelectItem key={a} value={a}>{a}</SelectItem>)}
             </SelectContent>
           </Select>
-          )}
         </FormField>
       </div>
     </>
@@ -505,8 +486,7 @@ function RuntimeDeployForm({ onClose, onDeployed, runtime, namespace }: DeployFo
   )
 
   function setField<K extends keyof FormState>(key: K, value: FormState[K]) {
-    // Effects can select the sole pipeline and initialize the runtime in the
-    // same render. Write only changed fields, never replay a stale form copy.
+    // Write only changed fields, never replay a stale form copy.
     const changes: Partial<FormState> = { [key]: value }
     if (key === 'pipeline') { changes.run = 'latest'; changes.step = ''; changes.artifact = '' }
     if (key === 'run') { changes.step = ''; changes.artifact = '' }

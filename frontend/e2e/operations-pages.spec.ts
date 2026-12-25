@@ -42,7 +42,7 @@ test('creates an MLflow credential and manages an integration through the UI', a
   await page.waitForURL(new RegExp(`${uiBase}/integrations/mlflow$`))
 
   const row = page.getByRole('row', { name: /qa-mlflow/ })
-  await expect(row).toContainText('disabled')
+  await expect(row).toContainText('enabled')
   await row.click()
   // Export is off on the fixture server: the list and the detail panel both say so.
   await expect(page.getByRole('status').filter({ hasText: 'MLflow export is turned off on this server.' })).toHaveCount(2)

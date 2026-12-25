@@ -38,7 +38,6 @@ type HandlerDeps struct {
 	Runs interface {
 		Get(ctx context.Context, projectID, id string) (*run.Run, error)
 	}
-	DispatcherEnabled bool
 	// Outbound is the installation's outbound policy; a TrackingURI the
 	// server may not call is refused at create/update.
 	Outbound outbound.Policy
@@ -202,20 +201,10 @@ func NewIntegrationResponse(m *MLflowIntegration) IntegrationResponse {
 	}
 }
 
-// Health values of IntegrationDetailResponse: disabled when the dispatcher
-// or the integration is off, degraded when it has dead events.
-const (
-	HealthHealthy  = "healthy"
-	HealthDegraded = "degraded"
-	HealthDisabled = "disabled"
-)
-
 // IntegrationDetailResponse is the list and GET-by-id shape: the
-// integration plus a small health/backlog snapshot (design doc section
-// 11.1: "connection/health/backlog").
+// integration plus its backlog (design doc section 11.1).
 type IntegrationDetailResponse struct {
 	IntegrationResponse
-	Health              string  `json:"health"` // HealthHealthy, HealthDegraded or HealthDisabled
 	PendingEvents       int     `json:"pending_events"`
 	DeadEvents          int     `json:"dead_events"`
 	OldestPendingAgeSec float64 `json:"oldest_pending_age_seconds,omitempty"`
@@ -239,18 +228,11 @@ func (h *Handler) integrationDetail(ctx context.Context, item *MLflowIntegration
 func (h *Handler) integrationDetailFromBacklog(item *MLflowIntegration, backlog outbox.Backlog) IntegrationDetailResponse {
 	detail := IntegrationDetailResponse{
 		IntegrationResponse: NewIntegrationResponse(item),
-		Health:              HealthDisabled,
 		PendingEvents:       backlog.Pending,
 		DeadEvents:          backlog.Dead,
 	}
 	if backlog.OldestPending != nil {
 		detail.OldestPendingAgeSec = time.Since(*backlog.OldestPending).Seconds()
-	}
-	if h.deps.DispatcherEnabled && item.Enabled {
-		detail.Health = HealthHealthy
-		if detail.DeadEvents > 0 {
-			detail.Health = HealthDegraded
-		}
 	}
 	return detail
 }

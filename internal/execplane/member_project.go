@@ -160,13 +160,12 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 	viewerHandler.RegisterRoutes(routes)
 
 	mlflow.NewHandler(mlflow.HandlerDeps{
-		Repo:              p.repos.Mlflow,
-		Outbox:            p.repos.Outbox,
-		Clients:           p.mlflowClients,
-		Credentials:       p.credentials,
-		Runs:              p.repos.Run,
-		DispatcherEnabled: p.cfg.Integrations.Mlflow.Enabled,
-		Outbound:          p.cfg.Outbound,
+		Repo:        p.repos.Mlflow,
+		Outbox:      p.repos.Outbox,
+		Clients:     p.mlflowClients,
+		Credentials: p.credentials,
+		Runs:        p.repos.Run,
+		Outbound:    p.cfg.Outbound,
 	}).RegisterRoutes(routes)
 
 	template.NewHandler(template.HandlerDeps{

@@ -5390,11 +5390,6 @@ export interface components {
             artifact_mode: "reference";
         };
         MlflowIntegrationDetail: components["schemas"]["MlflowIntegration"] & {
-            /**
-             * @description disabled when the integration is off or the owning Member's integrations.mlflow.enabled is false (GET /api/projects/{project_id}/system-settings).
-             * @enum {string}
-             */
-            health?: "healthy" | "degraded" | "disabled";
             pending_events?: number;
             dead_events?: number;
             oldest_pending_age_seconds?: number;

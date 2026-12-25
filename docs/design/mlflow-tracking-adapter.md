@@ -193,7 +193,7 @@ created in the MLflow UI are never deleted or overwritten.
 
 - MLflow API calls are not on the synchronous Pipeline/Notebook lifecycle path.
 - MLflow create/log/update failures do not fail the Piper run.
-- Endpoint outages show up as outbox backlog and integration health, and are retried.
+- Endpoint outages show up as outbox backlog and are retried.
 - Exceeding the backlog limit does not reject new Piper executions; it marks
   the adapter degraded. An admission limit and operator warnings keep it from
   filling the disk/DB.
@@ -711,8 +711,10 @@ Not retried:
 - validation/length errors
 
 Retries use exponential backoff + jitter and honor `Retry-After` when present.
-401/403 mark the integration degraded and probe at low frequency until the
-credential is updated.
+An event that is not retried becomes a dead event, and its run link, if any,
+`degraded` with the error. There is no health verdict on the integration: its
+backlog (pending, dead, oldest pending) and the connection test say how it is
+doing.
 
 ### 10.3 Ordering
 
@@ -767,7 +769,7 @@ resync is never performed inside the HTTP handler.
 |---|---|---:|---|
 | `GET` | `/mlflow-integrations` | viewer | Connection list without credentials |
 | `POST` | `/mlflow-integrations` | admin | Create a connection, `201` |
-| `GET` | `/mlflow-integrations/{id}` | viewer | Connection/health/backlog |
+| `GET` | `/mlflow-integrations/{id}` | viewer | Connection/backlog |
 | `PUT` | `/mlflow-integrations/{id}` | admin | Replace connection settings |
 | `DELETE` | `/mlflow-integrations/{id}` | admin | Disable/delete the connection, `204` |
 | `POST` | `/mlflow-integrations/{id}/test` | admin | Sanitized connection test result |
@@ -965,7 +967,6 @@ Columns:
 - tracking host
 - enabled/default
 - pipeline/notebook export scope
-- health (`healthy`, `degraded`, `disabled`)
 - pending/dead event counts
 - oldest pending age
 - last successful sync

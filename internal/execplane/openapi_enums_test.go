@@ -60,7 +60,6 @@ var openAPIEnumValues = map[string][]string{
 	// MLflow (internal/integration/mlflow); v1 accepts only the reference mode
 	"MlflowIntegration.artifact_mode":                      strs(mlflow.ArtifactModeReference),
 	"CreateOrUpdateMlflowIntegrationRequest.artifact_mode": strs(mlflow.ArtifactModeReference),
-	"MlflowIntegrationDetail.health":                       strs(mlflow.HealthHealthy, mlflow.HealthDegraded, mlflow.HealthDisabled),
 	"MlflowRunLink.sync_status": strs(mlflow.SyncStatusPending, mlflow.SyncStatusSyncing, mlflow.SyncStatusSynced,
 		mlflow.SyncStatusDegraded, mlflow.SyncStatusDisabled),
 	// runs (internal/pipeline/run, internal/logsink)

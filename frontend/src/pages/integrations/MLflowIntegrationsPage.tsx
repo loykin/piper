@@ -37,7 +37,7 @@ function MLflowIntegrationsPageInner() {
     { accessorKey: 'name', header: 'Name' },
     { accessorKey: 'tracking_uri', header: 'Tracking host' },
     { id: 'scope', header: 'Export', cell: ({ row }) => row.original.export_pipelines ? 'Pipelines' : 'None' },
-    { id: 'state', header: 'Health', cell: ({ row }) => <StatusBadge status={row.original.health} /> },
+    { id: 'state', header: 'Status', cell: ({ row }) => <StatusBadge status={row.original.enabled ? 'enabled' : 'disabled'} /> },
     { id: 'backlog', header: 'Backlog', cell: ({ row }) => `${row.original.pending_events} pending · ${row.original.dead_events} dead` },
     { id: 'default', header: 'Default', cell: ({ row }) => row.original.default ? 'Yes' : 'No' },
   ], [])

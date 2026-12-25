@@ -32,7 +32,7 @@ export function MLflowIntegrationDetailPanel({ id }: { id: string }) {
       <PanelTemplate
         eyebrow="MLflow Integration"
         title={item.name}
-        status={<StatusBadge status={item.health} />}
+        status={<StatusBadge status={item.enabled ? 'enabled' : 'disabled'} />}
         actions={
           <div className="flex items-center gap-1">
             {can('PUT /mlflow-integrations/{id}') && (
@@ -67,7 +67,7 @@ export function MLflowIntegrationDetailPanel({ id }: { id: string }) {
             <PanelTemplate.Row label="Pipeline Export">{item.export_pipelines ? 'Enabled' : 'Disabled'}</PanelTemplate.Row>
           </dl>
         </PanelTemplate.Section>
-        <PanelTemplate.Section title="Health">
+        <PanelTemplate.Section title="Backlog">
           <MLflowExportOffNotice className="mb-3" />
           <dl className="space-y-2">
             <PanelTemplate.Row label="Pending Events">{item.pending_events}</PanelTemplate.Row>

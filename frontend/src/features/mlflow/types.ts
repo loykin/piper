@@ -15,7 +15,6 @@ export interface MLflowIntegration {
 }
 
 export interface MLflowIntegrationDetail extends MLflowIntegration {
-  health: 'healthy' | 'degraded' | 'disabled'
   pending_events: number
   dead_events: number
   oldest_pending_age_seconds?: number

@@ -2535,10 +2535,6 @@ components:
         - { $ref: "#/components/schemas/MlflowIntegration" }
         - type: object
           properties:
-            health:
-              type: string
-              enum: [healthy, degraded, disabled]
-              description: disabled when the integration is off or the owning Member's integrations.mlflow.enabled is false (GET /api/projects/{project_id}/system-settings).
             pending_events: { type: integer }
             dead_events: { type: integer }
             oldest_pending_age_seconds: { type: number }

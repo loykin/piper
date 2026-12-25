@@ -112,16 +112,16 @@ func TestFilesListAndDownload(t *testing.T) {
 		t.Fatalf("root = %q", got)
 	}
 	runs := listEntries(t, router, "?prefix=runs/")
-	if got := labels(runs); got != "runs/run-new=iris runs/run-old=iris runs/gone=unused" {
+	if got := labels(runs); got != "runs/gone=unused runs/run-new=iris runs/run-old=iris" {
 		t.Fatalf("runs = %q", got)
 	}
-	if runs[0].Size != 8 || runs[0].ModifiedAt.IsZero() {
-		t.Fatalf("run folder total = %+v, want 8 bytes and a time", runs[0])
+	if runs[1].Size != 8 || runs[1].ModifiedAt.IsZero() {
+		t.Fatalf("run folder total = %+v, want 8 bytes and a time", runs[1])
 	}
 	if got := listEntries(t, router, "?prefix=uploads"); len(got) != 1 || got[0].Label != "weights" {
 		t.Fatalf("uploads = %+v", got)
 	}
-	rec := serve(router, httptest.NewRequest(http.MethodGet, filesPath("?prefix=runs&limit=1&offset=1"), nil))
+	rec := serve(router, httptest.NewRequest(http.MethodGet, filesPath("?prefix=runs&limit=1&offset=2"), nil))
 	if rec.Header().Get("X-Total-Count") != "3" || !strings.Contains(rec.Body.String(), "run-old") || strings.Contains(rec.Body.String(), "run-new") {
 		t.Fatalf("page 2 = %s (total %s)", rec.Body.String(), rec.Header().Get("X-Total-Count"))
 	}

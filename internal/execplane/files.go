@@ -82,7 +82,22 @@ func (p *App) listFiles(c *gin.Context) {
 		httpx.InternalError(c, err)
 		return
 	}
-	sortFiles(entries, names)
+	if names != nil {
+		for i := range entries {
+			label, known := names[entries[i].Path]
+			entries[i].Label, entries[i].Unused = label, !known
+		}
+	}
+	// By name, folders first.
+	slices.SortFunc(entries, func(a, b FileEntry) int {
+		if a.IsDir != b.IsDir {
+			if a.IsDir {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.Path, b.Path)
+	})
 
 	limit, offset := httpx.ParseLimitOffset(c)
 	httpx.SetTotalCountHeader(c, limit, len(entries))
@@ -98,19 +113,12 @@ func (p *App) listFiles(c *gin.Context) {
 	c.JSON(http.StatusOK, entries)
 }
 
-// folderName is what an id folder belongs to and its place in the list.
-type folderName struct {
-	label string
-	order int
-}
-
-// folderNames names the id folders of folder (runs, uploads or snapshots)
-// by their path; nil for any other folder. Runs come newest first, the
-// others by name.
-func (p *App) folderNames(ctx context.Context, projectID, folder string) (map[string]folderName, error) {
-	names := map[string]folderName{}
+// folderNames says what the id folders of folder (runs, uploads or snapshots)
+// belong to, by their path; nil for any other folder.
+func (p *App) folderNames(ctx context.Context, projectID, folder string) (map[string]string, error) {
+	names := map[string]string{}
 	add := func(id, label string) {
-		names[folder+"/"+id+"/"] = folderName{label: label, order: len(names)}
+		names[folder+"/"+id+"/"] = label
 	}
 	switch folder {
 	case objectkey.RunsFolder:
@@ -143,38 +151,6 @@ func (p *App) folderNames(ctx context.Context, projectID, folder string) (map[st
 		return nil, nil
 	}
 	return names, nil
-}
-
-// sortFiles labels the entries and orders them. Id folders keep the order of
-// names, those that belong to nothing last; elsewhere folders come before
-// files, by path.
-func sortFiles(entries []FileEntry, names map[string]folderName) {
-	if names != nil {
-		for i := range entries {
-			name, known := names[entries[i].Path]
-			entries[i].Label = name.label
-			entries[i].Unused = !known
-		}
-	}
-	slices.SortFunc(entries, func(a, b FileEntry) int {
-		switch {
-		case a.Unused != b.Unused:
-			return boolOrder(b.Unused)
-		case names != nil && !a.Unused:
-			return names[a.Path].order - names[b.Path].order
-		case a.IsDir != b.IsDir:
-			return boolOrder(a.IsDir)
-		}
-		return strings.Compare(a.Path, b.Path)
-	})
-}
-
-// boolOrder sorts the entry first is true for before the other.
-func boolOrder(first bool) int {
-	if first {
-		return -1
-	}
-	return 1
 }
 
 func (p *App) measureFolder(ctx context.Context, root string, entry *FileEntry) error {

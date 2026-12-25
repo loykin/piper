@@ -36,16 +36,17 @@ Actions deletes artifacts by hand from the run, plus expiry.
 ## Design
 
 **Page.** Data → Files, for project admins: a folder browser over the project's
-prefix, one level at a time, with a breadcrumb.
+prefix, one level at a time, with a breadcrumb. A row's name is the folder's or file's
+own name, in name order.
 
-| Folder | Holds | Shown as |
+| Folder | Holds | Belongs To |
 |---|---|---|
-| `runs/` | `<run>/<step>/<artifact>/…` | the pipeline's name, newest run first |
+| `runs/` | `<run>/<step>/<artifact>/…` | the pipeline's name |
 | `uploads/` | `<id>/…` | the upload's name |
 | `snapshots/` | `<id>/…` | template name and version |
 
-The first level under each is an id, so the server adds the name it knows; a
-folder with no row says "Not in use". Rows show size and time; a folder's size is
+The first level under each is an id, so a Belongs To column gives the name the
+server knows, or "Not in use" for a folder with no row. Rows show size and time; a folder's size is
 the sum of what is in it, read for the folders on the page. A file has preview and
 download. Rows can be selected and deleted together, after a confirm that names
 them and says it cannot be undone.
@@ -130,6 +131,9 @@ delete that is needed.
 
 - **A list of artifacts by run instead of a browser.** It shows neither snapshots nor
   leftovers, and frees only whole runs.
+- **A tree beside or instead of the list.** Google Cloud Storage has both; S3's console
+  and JupyterLab show one level at a time. Here one branch holds every run by id, which
+  a tree would unfold into hundreds of nodes, and size, time and selection need a list.
 - **Delete raw keys directly in the store.** Simplest, and it breaks running services
   and leaves upload and template rows that point at nothing.
 - **Only retention.** It cannot free space now, and one age does not suit every

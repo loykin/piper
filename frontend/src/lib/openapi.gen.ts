@@ -4937,7 +4937,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description One level of what the project keeps in the store: run artifacts under runs/, uploads under uploads/, template sources under snapshots/. Runs come newest first, uploads and snapshots by name with unused ones last, everything else by path with folders first. */
+        /** @description One level of what the project keeps in the store: run artifacts under runs/, uploads under uploads/, template sources under snapshots/. Ordered by path, folders first. */
         get: {
             parameters: {
                 query?: {

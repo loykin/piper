@@ -20,12 +20,7 @@ import { resourceState } from '@/shared/queryState'
 
 const PAGE_SIZE = 20
 
-// What the project's own folders hold; everything below has its own name.
-const FOLDER_NOTES: Record<string, string> = {
-  'runs/': 'Run artifacts',
-  'uploads/': 'Uploads',
-  'snapshots/': 'Template sources',
-}
+const ID_FOLDERS = new Set(['runs', 'uploads', 'snapshots'])
 
 function baseName(entry: FileEntry): string {
   return entry.path.replace(/\/$/, '').split('/').at(-1) ?? ''
@@ -66,20 +61,26 @@ export function FileBrowser({ projectId, folder, onOpenFolder }: {
     {
       accessorKey: 'path',
       header: 'Name',
-      size: 480,
+      size: 340,
       cell: ({ row: { original: entry } }) => {
         const Icon = entry.is_dir ? Folder : File
-        const note = entry.unused ? 'Not in use' : FOLDER_NOTES[entry.path]
         return (
           <span className="flex min-w-0 items-center gap-2">
             <Icon className="size-4 shrink-0 text-muted-foreground" />
-            {entry.label && <span className="shrink-0 text-sm">{entry.label}</span>}
-            <span className="truncate font-mono text-xs text-muted-foreground" title={entry.path}>{baseName(entry)}</span>
-            {note && <span className="shrink-0 text-xs text-muted-foreground">{note}</span>}
+            <span className="truncate font-mono text-xs" title={entry.path}>{baseName(entry)}</span>
           </span>
         )
       },
     },
+    // Only the folders named by an id belong to something the server can name.
+    ...(ID_FOLDERS.has(folder) ? [{
+      accessorKey: 'label',
+      header: 'Belongs To',
+      size: 160,
+      cell: ({ row: { original: entry } }) => (
+        <span className="truncate text-xs text-muted-foreground" title={entry.label}>{entry.unused ? 'Not in use' : entry.label}</span>
+      ),
+    } satisfies DataGridColumnDef<FileEntry>] : []),
     {
       accessorKey: 'size',
       header: 'Size',
@@ -115,7 +116,7 @@ export function FileBrowser({ projectId, folder, onOpenFolder }: {
         </RowActions>
       ),
     },
-  ], [projectId, canDelete, requestDelete])
+  ], [projectId, folder, canDelete, requestDelete])
 
   const targets = deleteTarget.target ?? []
   const only = targets.length === 1 ? targets[0] : undefined

@@ -2069,8 +2069,7 @@ paths:
       description: >-
         One level of what the project keeps in the store: run artifacts under
         runs/, uploads under uploads/, template sources under snapshots/.
-        Runs come newest first, uploads and snapshots by name with unused
-        ones last, everything else by path with folders first.
+        Ordered by path, folders first.
       parameters:
         - name: prefix
           in: query

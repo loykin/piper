@@ -65,7 +65,7 @@
   `sigs.k8s.io/yaml` (`internal/manifest/driver.go`), so unknown keys inside a
   pod template are not rejected by Piper.
 - `manifest.DriverK8sSpec.Validate` (called by `Pipeline.Validate` for each
-  resolved step and by `Notebook.Validate`) rejects a `pod_template` that
+  resolved step, by `Notebook.Validate` and by `ModelService.Validate`) rejects a `pod_template` that
   references a Secret named `piper-*` (`volumes[].secret`,
   `projected.sources[].secret`, `env[].valueFrom.secretKeyRef`,
   `envFrom[].secretRef`, in containers and init containers) or mounts a

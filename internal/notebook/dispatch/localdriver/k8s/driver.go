@@ -22,6 +22,8 @@ package k8sdriver
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -58,6 +60,8 @@ type Config struct {
 	Client      kubernetes.Interface
 	// LogStore enables pod log streaming for running notebooks. Optional.
 	LogStore logsink.Store
+	// EnvResolver expands credentialRef entries in spec.Options.Env. Optional.
+	EnvResolver k8smanifest.EnvResolver
 	// ObserveInterval controls how often Observe polls StatefulSet status.
 	// Zero means 2s.
 	ObserveInterval time.Duration
@@ -259,13 +263,18 @@ func (d *Driver) Start(ctx context.Context, spec notebook.Notebook, vol *noteboo
 		podTemplate.Labels[k] = v
 	}
 
-	nbIdx := containerIndex(podTemplate.Spec.Containers, "notebook")
-	if nbIdx < 0 {
-		podTemplate.Spec.Containers = append(podTemplate.Spec.Containers, corev1.Container{Name: "notebook"})
-		nbIdx = len(podTemplate.Spec.Containers) - 1
-	}
-	c := &podTemplate.Spec.Containers[nbIdx]
+	c := k8smanifest.NamedContainer(&podTemplate, "notebook")
 	c.Image = image
+	env, secretData, err := k8smanifest.WorkloadEnv(ctx, d.cfg.EnvResolver, projectID, spec.Spec.Options.Env, envSecretName(projectID, name))
+	if err != nil {
+		return nil, fmt.Errorf("notebook env resolution: %w", err)
+	}
+	c.Env = append(c.Env, env...)
+	if len(secretData) > 0 {
+		if err := k8smanifest.UpsertSecret(ctx, d.cfg.Client, ns, envSecretName(projectID, name), labels, secretData); err != nil {
+			return nil, fmt.Errorf("k8sdriver: %w", err)
+		}
+	}
 	var res manifest.ResourceSpec
 	if spec.Spec.Driver.K8s != nil {
 		res = spec.Spec.Driver.K8s.Resources
@@ -274,7 +283,9 @@ func (d *Driver) Start(ctx context.Context, spec notebook.Notebook, vol *noteboo
 	if err != nil {
 		return nil, err
 	}
-	c.Resources = resReqs
+	if res != (manifest.ResourceSpec{}) {
+		c.Resources = resReqs
+	}
 	prepSteps := spec.Spec.Prepare.RunSteps()
 	baseCommand := notebook.JupyterStartArgs(baseURL, token, notebook.ContainerWorkDir, 8888)
 	if len(prepSteps) > 0 {
@@ -433,7 +444,18 @@ func (d *Driver) Remove(ctx context.Context, nb *notebook.NotebookServer) error 
 	if err := d.cfg.Client.AppsV1().StatefulSets(ns).Delete(ctx, name, metav1.DeleteOptions{PropagationPolicy: &background}); err != nil && !k8serrors.IsNotFound(err) {
 		return fmt.Errorf("k8sdriver: delete statefulset: %w", err)
 	}
+	if err := d.cfg.Client.CoreV1().Secrets(ns).Delete(ctx, envSecretName(nb.ProjectID, nb.Name), metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
+		return fmt.Errorf("k8sdriver: delete env secret: %w", err)
+	}
 	return nil
+}
+
+// envSecretName is the Secret holding a notebook's credential env. Every
+// Secret Piper creates starts with "piper-", which a user pod_template may not
+// reference.
+func envSecretName(projectID, name string) string {
+	sum := sha256.Sum256([]byte(projectID + "\x00" + name))
+	return "piper-nb-" + hex.EncodeToString(sum[:])[:16] + "-env"
 }
 
 func statefulSetOwner(sts *appsv1.StatefulSet) metav1.OwnerReference {
@@ -547,18 +569,22 @@ func (d *Driver) ensureNotebookLogStream(ctx context.Context, projectID, name st
 
 	ns := sts.Namespace
 	podName := sts.Name + "-0" // StatefulSet pod naming convention
-	sink := logsink.NewBufferedLogSink(projectID, d.cfg.LogStore)
 	runID := "nb:" + name
 
 	go func() {
 		defer func() {
-			sink.Stop()
 			d.logMu.Lock()
 			if d.logGens[key] == gen {
 				delete(d.logCancels, key)
 			}
 			d.logMu.Unlock()
 		}()
+		secrets, err := k8smanifest.SecretEnvValues(streamCtx, d.cfg.Client, ns, envSecretName(projectID, name))
+		if err != nil {
+			return
+		}
+		sink := logsink.NewRedactingSink(logsink.NewBufferedLogSink(projectID, d.cfg.LogStore), secrets)
+		defer sink.Stop()
 		req := d.cfg.Client.CoreV1().Pods(ns).GetLogs(podName, &corev1.PodLogOptions{Container: "notebook", Follow: true})
 		rc, err := req.Stream(streamCtx)
 		if err != nil {

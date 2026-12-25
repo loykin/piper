@@ -1,0 +1,105 @@
+package k8sdriver
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
+
+	"github.com/loykin/piper/internal/manifest"
+	k8smanifest "github.com/loykin/piper/internal/manifest/k8s"
+)
+
+func TestDeployStartsFromPodTemplate(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	d, _ := newTestDriver(t, client, time.Second)
+	class := "nvidia"
+	limits := corev1.ResourceList{"example.com/fpga": resource.MustParse("1")}
+	spec := testSpec("proj", "svc")
+	tpl := &spec.Spec.Driver.K8s.PodTemplate
+	tpl.Labels = map[string]string{"team": "ml", k8smanifest.LabelWorkloadID: "someone-else"}
+	tpl.Spec.RuntimeClassName = &class
+	tpl.Spec.NodeSelector = map[string]string{"gpu": "yes"}
+	tpl.Spec.Volumes = []corev1.Volume{{Name: "shm"}}
+	tpl.Spec.Containers = []corev1.Container{
+		{Name: "sidecar", Image: "proxy:1"},
+		{Name: "serving", Image: "ignored", Resources: corev1.ResourceRequirements{Limits: limits},
+			VolumeMounts: []corev1.VolumeMount{{Name: "shm", MountPath: "/dev/shm"}}},
+	}
+	if _, err := d.Deploy(context.Background(), spec, fetchModel("", "k/"), "yaml"); err != nil {
+		t.Fatalf("Deploy: %v", err)
+	}
+	dep, err := client.AppsV1().Deployments("svc-ns").Get(context.Background(), servingResourceName("proj", "svc"), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pod := dep.Spec.Template
+	if pod.Spec.RuntimeClassName == nil || *pod.Spec.RuntimeClassName != "nvidia" || pod.Spec.NodeSelector["gpu"] != "yes" || pod.Labels["team"] != "ml" {
+		t.Fatalf("pod_template fields lost: %+v", pod)
+	}
+	for k, v := range dep.Spec.Selector.MatchLabels {
+		if pod.Labels[k] != v {
+			t.Fatalf("label %s = %q, want the selector's %q", k, pod.Labels[k], v)
+		}
+	}
+	if len(pod.Spec.Containers) != 2 {
+		t.Fatalf("containers = %+v, want the sidecar and one serving container", pod.Spec.Containers)
+	}
+	c := pod.Spec.Containers[1]
+	if c.Image != "model-server:latest" || c.Command[0] != "serve" || c.StartupProbe == nil {
+		t.Fatalf("serving container = %+v", c)
+	}
+	if _, ok := c.Resources.Limits["example.com/fpga"]; !ok {
+		t.Fatalf("resources of the template lost: %+v", c.Resources)
+	}
+	if len(c.VolumeMounts) != 2 || c.VolumeMounts[0].Name != "shm" {
+		t.Fatalf("mounts = %+v", c.VolumeMounts)
+	}
+}
+
+func TestDeployPassesOptionsEnv(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	d, _ := newTestDriver(t, client, time.Second)
+	d.cfg.EnvResolver = func(_ context.Context, projectID string, env []manifest.EnvVar) ([]string, error) {
+		return []string{env[0].Name + "=s3cret-" + projectID}, nil
+	}
+	spec := testSpec("proj", "svc")
+	spec.Spec.Run.Command = []string{"serve", "--model=$PIPER_MODEL_DIR", "--name=$MODEL_NAME", "--key=$API_KEY"}
+	spec.Spec.Options.Env = []manifest.EnvVar{
+		{Name: "MODEL_NAME", Value: "iris"},
+		{Name: "API_KEY", ValueFrom: &manifest.EnvVarSource{CredentialRef: &manifest.CredentialRef{Name: "c", Key: "k"}}},
+	}
+	if _, err := d.Deploy(context.Background(), spec, fetchModel("", "k/"), "yaml"); err != nil {
+		t.Fatalf("Deploy: %v", err)
+	}
+	dep, _ := client.AppsV1().Deployments("svc-ns").Get(context.Background(), servingResourceName("proj", "svc"), metav1.GetOptions{})
+	c := dep.Spec.Template.Spec.Containers[0]
+	if want := []string{"--model=/piper/model", "--name=iris", "--key=$(API_KEY)"}; !slices.Equal(c.Args, want) {
+		t.Fatalf("args = %q, want %q", c.Args, want)
+	}
+	secretName := accessSecretName("proj", "svc")
+	last := c.Env[len(c.Env)-1]
+	if last.Name != "API_KEY" || last.ValueFrom.SecretKeyRef.Name != secretName {
+		t.Fatalf("API_KEY = %+v, want a reference to %s", last, secretName)
+	}
+	if raw, _ := json.Marshal(dep); strings.Contains(string(raw), "s3cret-proj") {
+		t.Fatal("the Deployment holds the credential value")
+	}
+	values, err := k8smanifest.SecretEnvValues(context.Background(), client, "svc-ns", secretName)
+	if err != nil || !slices.Equal(values, []string{"s3cret-proj"}) {
+		t.Fatalf("values to redact = %q, %v", values, err)
+	}
+	// The access file stays the init container's alone.
+	for _, v := range dep.Spec.Template.Spec.Volumes {
+		if v.Secret != nil && (len(v.Secret.Items) != 1 || v.Secret.Items[0].Key != accessFileKey) {
+			t.Fatalf("access volume = %+v, want only %s", v.Secret, accessFileKey)
+		}
+	}
+}

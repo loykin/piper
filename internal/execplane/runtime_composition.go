@@ -199,6 +199,7 @@ func composeServingRuntime(cfg Config, repos *execstore.Repos, stats *statsstore
 			ArtifactFetcherImage: cfg.Runtime.K8s.PipelineRunnerImage,
 			ArtifactPullPolicy:   corev1.PullPolicy(cfg.Runtime.K8s.ImagePullPolicy),
 			LogStore:             logStore{stats: stats},
+			EnvResolver:          credentials.ResolveEnv,
 			ReportStatus: func(projectID, name, status, reason, endpoint string) error {
 				return statusSink.Update(context.Background(), projectID, name, status, reason, endpoint)
 			},
@@ -275,6 +276,7 @@ func composeNotebookRuntime(cfg Config, repos *execstore.Repos, stats *statsstor
 		k8s, err := notebookk8sdriver.New(notebookk8sdriver.Config{
 			Namespaces: cfg.Runtime.K8s.Namespaces,
 			Client:     cfg.Runtime.K8s.Client, LogStore: logStore{stats: stats},
+			EnvResolver: credentials.ResolveEnv,
 			ReportStatus: func(projectID, name string, r notebook.StatusReport) error {
 				return statusSink.Update(context.Background(), projectID, name, r)
 			},

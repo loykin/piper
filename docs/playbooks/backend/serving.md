@@ -126,11 +126,20 @@
   fetcher image, the same binary Pipeline's K8s runtime uses for runner
   pods) that populates an `EmptyDir` volume mounted read-only into the
   serving container. The access travels in one Secret per service,
-  `piper-svc-<16 hex of sha256(project, name)>-access`, whose only key
+  `piper-svc-<16 hex of sha256(project, name)>-access`, whose key
   `access.json` (a JSON `proto.Access`) is a 0444 file volume mounted into
   the init container alone: never env, never on the serving container,
   and never the store's own URL or credentials, whatever the backend. Stop
   deletes it with the Deployment and Service.
+  The pod starts from the user's `driver.k8s.pod_template`, as on Pipeline
+  steps and notebooks, and the driver sets its own fields on top: the
+  container named `serving` in the template is the service's, others are
+  sidecars, and `driver.k8s.resources` replaces that container's resources only
+  when given. `options.env` reaches it through `k8smanifest.WorkloadEnv`, shared
+  with notebooks: a plain value is literal, and a credentialRef's value is an
+  `env.<NAME>` key of the same Secret, which the container refers to and the
+  log stream redacts. In `run.command` such a variable expands in the kubelet,
+  so its value is not in the Deployment.
   `Endpoint` is a plain `http://<name>.<ns>.svc.cluster.local:<port>` URL;
   `internal/serving/proxy.go` reverse-proxies directly to whatever URL is stored.
   Same constraint the docker/baremetal serving driver has — `Deploy` returns

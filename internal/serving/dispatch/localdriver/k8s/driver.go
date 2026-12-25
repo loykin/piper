@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -41,7 +42,6 @@ import (
 	k8smanifest "github.com/loykin/piper/internal/manifest/k8s"
 	"github.com/loykin/piper/internal/manifest/k8s/orphantrack"
 	iprocess "github.com/loykin/piper/internal/process"
-	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/serving/servingdriver"
 )
@@ -57,6 +57,8 @@ const artifactDownloadDir = "/piper-artifact"
 const (
 	accessMountDir = "/piper-access"
 	accessFileKey  = "access.json"
+	accessVolume   = "piper-access"
+	modelVolume    = "model"
 )
 
 // Config configures a direct, in-process K8s serving driver.
@@ -71,6 +73,8 @@ type Config struct {
 	ArtifactFetcherImage string
 	ArtifactPullPolicy   corev1.PullPolicy
 	LogStore             logsink.Store
+	// EnvResolver expands credentialRef entries in spec.Options.Env. Optional.
+	EnvResolver k8smanifest.EnvResolver
 	// ObserveInterval controls how often Observe polls Deployment status.
 	// Zero means 2s.
 	ObserveInterval time.Duration
@@ -158,11 +162,7 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 	}
 	modelDir := servingdriver.ContainerModelDir
 
-	command := iprocess.ExpandArgs(rt.Command, map[string]string{
-		"PIPER_MODEL_DIR":    modelDir,
-		"PIPER_SERVICE_NAME": name,
-	})
-	if len(command) == 0 {
+	if len(rt.Command) == 0 {
 		return nil, fmt.Errorf("k8sdriver: run.command is required")
 	}
 	if rt.Port == 0 {
@@ -192,62 +192,74 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 		return nil, err
 	}
 
-	if err := d.upsertAccessSecret(ctx, ns, accessSecret, labels, model.Fetch.Access); err != nil {
-		return nil, err
+	env, secretData, err := k8smanifest.WorkloadEnv(ctx, d.cfg.EnvResolver, projectID, spec.Spec.Options.Env, accessSecret)
+	if err != nil {
+		return nil, fmt.Errorf("serving env resolution: %w", err)
+	}
+	if secretData[accessFileKey], err = json.Marshal(model.Fetch.Access); err != nil {
+		return nil, fmt.Errorf("k8sdriver: marshal access: %w", err)
+	}
+	if err := k8smanifest.UpsertSecret(ctx, d.cfg.Client, ns, accessSecret, labels, secretData); err != nil {
+		return nil, fmt.Errorf("k8sdriver: %w", err)
 	}
 
-	podSpec := corev1.PodSpec{
-		Containers: []corev1.Container{{
-			Name:            "serving",
-			Image:           spec.Spec.Driver.K8s.Image,
-			ImagePullPolicy: corev1.PullPolicy(spec.Spec.Driver.K8s.ImagePullPolicy),
-			Command:         []string{command[0]},
-			Args:            command[1:],
-			Resources:       resReqs,
-			Env: []corev1.EnvVar{
-				{Name: "PIPER_MODEL_DIR", Value: modelDir},
-				{Name: "PIPER_SERVICE_NAME", Value: name},
-			},
-			Ports:        []corev1.ContainerPort{{ContainerPort: int32(rt.Port)}},
-			StartupProbe: startupProbe(rt),
-			VolumeMounts: []corev1.VolumeMount{{Name: "model", MountPath: modelDir, ReadOnly: true}},
-		}},
-		InitContainers: []corev1.Container{{
-			Name:            "artifact-download",
-			Image:           d.cfg.ArtifactFetcherImage,
-			ImagePullPolicy: d.cfg.ArtifactPullPolicy,
-			Command:         []string{"/piper"},
-			Args: []string{
-				"internal", "artifact-download",
-				"--access-file", accessMountDir + "/" + accessFileKey,
-				"--prefix", model.Fetch.Key,
-				"--destination", artifactDownloadDir,
-			},
-			VolumeMounts: []corev1.VolumeMount{
-				{Name: "model", MountPath: artifactDownloadDir},
-				{Name: "piper-access", MountPath: accessMountDir, ReadOnly: true},
-			},
-		}},
-		Volumes: []corev1.Volume{
-			{Name: "model", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
-			// 0444: the fetcher runs as whatever user its image declares and
-			// secret files are root-owned. Only the init container mounts it.
-			{Name: "piper-access", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{
-				SecretName:  accessSecret,
-				DefaultMode: ptrInt32(0o444),
-			}}},
-		},
+	// The user's pod_template is the start; Piper sets what makes the pod
+	// this service on top of it.
+	podTemplate := *spec.Spec.Driver.K8s.PodTemplate.DeepCopy()
+	if podTemplate.Labels == nil {
+		podTemplate.Labels = map[string]string{}
 	}
+	maps.Copy(podTemplate.Labels, labels)
+
+	c := k8smanifest.NamedContainer(&podTemplate, "serving")
+	c.Image = spec.Spec.Driver.K8s.Image
+	c.ImagePullPolicy = corev1.PullPolicy(spec.Spec.Driver.K8s.ImagePullPolicy)
+	c.Env = append(append([]corev1.EnvVar{
+		{Name: "PIPER_MODEL_DIR", Value: modelDir},
+		{Name: "PIPER_SERVICE_NAME", Value: name},
+	}, c.Env...), env...)
+	command := iprocess.ExpandArgs(rt.Command, argEnv(c.Env))
+	c.Command, c.Args = []string{command[0]}, command[1:]
+	if spec.Spec.Driver.K8s.Resources != (manifest.ResourceSpec{}) {
+		c.Resources = resReqs
+	}
+	c.Ports = []corev1.ContainerPort{{ContainerPort: int32(rt.Port)}}
+	c.StartupProbe = startupProbe(rt)
+	c.VolumeMounts = append(c.VolumeMounts, corev1.VolumeMount{Name: modelVolume, MountPath: modelDir, ReadOnly: true})
+
+	podTemplate.Spec.InitContainers = append([]corev1.Container{{
+		Name:            "artifact-download",
+		Image:           d.cfg.ArtifactFetcherImage,
+		ImagePullPolicy: d.cfg.ArtifactPullPolicy,
+		Command:         []string{"/piper"},
+		Args: []string{
+			"internal", "artifact-download",
+			"--access-file", accessMountDir + "/" + accessFileKey,
+			"--prefix", model.Fetch.Key,
+			"--destination", artifactDownloadDir,
+		},
+		VolumeMounts: []corev1.VolumeMount{
+			{Name: modelVolume, MountPath: artifactDownloadDir},
+			{Name: accessVolume, MountPath: accessMountDir, ReadOnly: true},
+		},
+	}}, podTemplate.Spec.InitContainers...)
+	podTemplate.Spec.Volumes = append(podTemplate.Spec.Volumes,
+		corev1.Volume{Name: modelVolume, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
+		// 0444: the fetcher runs as whatever user its image declares and
+		// secret files are root-owned. Only the init container mounts it.
+		corev1.Volume{Name: accessVolume, VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{
+			SecretName:  accessSecret,
+			Items:       []corev1.KeyToPath{{Key: accessFileKey, Path: accessFileKey}},
+			DefaultMode: ptrInt32(0o444),
+		}}},
+	)
 
 	deployment := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{Name: resourceName, Namespace: ns, Labels: labels, Annotations: annotations},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &replicas,
 			Selector: &metav1.LabelSelector{MatchLabels: labels},
-			Template: corev1.PodTemplateSpec{
-				ObjectMeta: metav1.ObjectMeta{Labels: labels},
-				Spec:       podSpec,
-			},
+			Template: podTemplate,
 		},
 	}
 	apiDeployments := d.cfg.Client.AppsV1().Deployments(ns)
@@ -340,30 +352,17 @@ func startupProbe(rt serving.ModelServiceRun) *corev1.Probe {
 
 func ptrInt32(v int32) *int32 { return &v }
 
-func (d *Driver) upsertAccessSecret(ctx context.Context, namespace, name string, labels map[string]string, a proto.Access) error {
-	data, err := json.Marshal(a)
-	if err != nil {
-		return fmt.Errorf("k8sdriver: marshal access: %w", err)
-	}
-	secret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Labels: labels},
-		Type:       corev1.SecretTypeOpaque,
-		Data:       map[string][]byte{accessFileKey: data},
-	}
-	secrets := d.cfg.Client.CoreV1().Secrets(namespace)
-	if existing, err := secrets.Get(ctx, name, metav1.GetOptions{}); err == nil {
-		secret.ResourceVersion = existing.ResourceVersion
-		if _, err := secrets.Update(ctx, secret, metav1.UpdateOptions{}); err != nil {
-			return fmt.Errorf("k8sdriver: update access secret: %w", err)
+// argEnv is what $VAR in run.command expands to. A value kept in a Secret
+// becomes $(VAR), which the kubelet expands, so it is not written into the pod.
+func argEnv(env []corev1.EnvVar) map[string]string {
+	out := make(map[string]string, len(env))
+	for _, e := range env {
+		out[e.Name] = e.Value
+		if e.ValueFrom != nil {
+			out[e.Name] = "$(" + e.Name + ")"
 		}
-		return nil
-	} else if !k8serrors.IsNotFound(err) {
-		return fmt.Errorf("k8sdriver: get access secret: %w", err)
 	}
-	if _, err := secrets.Create(ctx, secret, metav1.CreateOptions{}); err != nil {
-		return fmt.Errorf("k8sdriver: create access secret: %w", err)
-	}
-	return nil
+	return out
 }
 
 // Observe polls each configured namespace's serving Deployments for status
@@ -481,20 +480,22 @@ func (d *Driver) ensureServingLogStream(ctx context.Context, projectID, name str
 	d.logCancels[key] = cancel
 	d.logMu.Unlock()
 
-	sink := logsink.NewBufferedLogSink(projectID, d.cfg.LogStore)
 	ns := deployment.Namespace
 	labelSelector := metav1.FormatLabelSelector(deployment.Spec.Selector)
 	runID := "svc:" + name
 
 	go func() {
 		defer func() {
-			sink.Stop()
 			d.logMu.Lock()
 			if d.logGens[key] == gen {
 				delete(d.logCancels, key)
 			}
 			d.logMu.Unlock()
 		}()
+		secrets, err := k8smanifest.SecretEnvValues(streamCtx, d.cfg.Client, ns, accessSecretName(projectID, name))
+		if err != nil {
+			return
+		}
 		pods, err := d.cfg.Client.CoreV1().Pods(ns).List(streamCtx, metav1.ListOptions{LabelSelector: labelSelector})
 		if err != nil || len(pods.Items) == 0 {
 			return
@@ -506,6 +507,8 @@ func (d *Driver) ensureServingLogStream(ctx context.Context, projectID, name str
 			return
 		}
 		defer func() { _ = rc.Close() }()
+		sink := logsink.NewRedactingSink(logsink.NewBufferedLogSink(projectID, d.cfg.LogStore), secrets)
+		defer sink.Stop()
 		sc := bufio.NewScanner(rc)
 		for sc.Scan() {
 			sink.Append(runID, "runtime", logsink.StreamCombined, sc.Text(), time.Now())

@@ -43,7 +43,7 @@ func (s ModelService) Validate() error {
 	if s.Spec.Run.Port < 1 || s.Spec.Run.Port > 65535 {
 		return fmt.Errorf("run.port must be between 1 and 65535")
 	}
-	return nil
+	return s.Spec.Driver.K8s.Validate()
 }
 
 type ModelServiceSpec struct {

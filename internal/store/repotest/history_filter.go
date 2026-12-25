@@ -24,7 +24,7 @@ func HistoryFilterSuite(t *testing.T, notebooks notebook.Repository, services se
 		if finished, err := notebooks.FinishRun(ctx, projectID, name, notebook.StatusStopped, ""); err != nil || !finished {
 			t.Fatalf("FinishRun(%s) = %v, %v", name, finished, err)
 		}
-		if err := services.AppendHistory(ctx, &serving.Service{ProjectID: projectID, Name: name, Status: serving.StatusStopped, Endpoint: "http://" + name, CreatedAt: time.Now().UTC()}); err != nil {
+		if err := services.AppendHistory(ctx, &serving.Service{ProjectID: projectID, Name: name, Status: serving.StatusStopped, Endpoint: "http://" + name, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}); err != nil {
 			t.Fatal(err)
 		}
 	}

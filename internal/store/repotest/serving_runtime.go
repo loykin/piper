@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/serving"
 )
 
@@ -60,5 +61,35 @@ func ServingRuntimeSuite(t *testing.T, repo serving.Repository, projectID string
 	time.Sleep(5 * time.Millisecond)
 	if second := deploy(); !second.CreatedAt.After(first.CreatedAt) {
 		t.Fatalf("redeploy kept the first deployment's start %v", second.CreatedAt)
+	}
+
+	// A failed service ended when it failed: neither the same report again
+	// nor the later delete moves that.
+	sink := serving.NewStatusSink(repo)
+	failed, err := repo.Get(ctx, projectID, "svc-failed")
+	if err != nil || failed == nil {
+		t.Fatalf("get svc-failed: %+v, %v", failed, err)
+	}
+	time.Sleep(5 * time.Millisecond)
+	if err := sink.Update(ctx, projectID, failed.Name, failed.Status, failed.Reason, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Delete(ctx, projectID, failed.Name); err != nil {
+		t.Fatal(err)
+	}
+	ended, err := repo.ListHistory(ctx, projectID, history.Filter{Name: failed.Name})
+	if err != nil || len(ended) != 1 || !ended[0].EndedAt.Equal(failed.UpdatedAt) {
+		t.Fatalf("history = %+v, %v, want one row ended at %v", ended, err, failed.UpdatedAt)
+	}
+
+	// A stop leaves the endpoint for the runtime's own report to clear.
+	if err := repo.SetStatus(ctx, projectID, "svc-running", serving.StatusStopped, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := sink.Update(ctx, projectID, "svc-running", serving.StatusStopped, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := repo.Get(ctx, projectID, "svc-running"); err != nil || got.Endpoint != "" || got.PID != 0 {
+		t.Fatalf("stopped service = %+v, %v, want endpoint and pid cleared", got, err)
 	}
 }

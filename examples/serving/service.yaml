@@ -19,6 +19,7 @@ spec:
     command:
       - python3
       - examples/serving/serve.py
+      - "9080"  # the port to listen on, the same as run.port
     port: 9080
     health_path: /health  # Piper polls this until 200 before marking service "running"
 

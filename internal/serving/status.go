@@ -40,6 +40,15 @@ func (s *StatusSink) Update(ctx context.Context, projectID, name, status, reason
 	if status == "" {
 		status = previousStatus
 	}
+	// A report that changes nothing is not written, because updated_at is when
+	// the service last changed: the end of one that stopped or failed. Drivers
+	// report a service's state again after a server restart.
+	if status == svc.Status && reason == svc.Reason && (endpoint == "" || endpoint == svc.Endpoint) {
+		ended := status == StatusStopped || status == StatusFailed
+		if !ended || (svc.Endpoint == "" && svc.PID == 0) {
+			return nil
+		}
+	}
 	if err := s.repo.SetStatusEndpoint(ctx, projectID, name, status, reason, endpoint); err != nil {
 		return err
 	}

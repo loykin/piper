@@ -553,6 +553,9 @@ spec:
 Piper expands `$PIPER_MODEL_DIR`, `${PIPER_MODEL_DIR}`, and
 `$(PIPER_MODEL_DIR)` in command arguments.
 
+The process itself must listen on `spec.run.port`: Piper does not pass the port,
+so give it to the command or configure it there.
+
 Both model sources give the serving process a folder at `$PIPER_MODEL_DIR`:
 
 - a bare-metal serving process receives the folder on the host

@@ -30,9 +30,9 @@ type Repository interface {
 	Count(ctx context.Context, projectID string) (int, error)
 	Delete(ctx context.Context, projectID, name string) error
 	// AppendHistory records svc, a deployment that has ended, in
-	// service_history, stamped with the current time as its end. svc carries
-	// the end status (history.Record's rule); the manager builds it when a
-	// redeploy replaces the deployment, and Delete archives the stopped row.
+	// service_history. svc carries the end status (history.Record's rule) and
+	// ended at its UpdatedAt; the manager builds it when a redeploy replaces
+	// the deployment, and Delete archives the stopped row.
 	AppendHistory(ctx context.Context, svc *Service) error
 	// ListHistory returns the history rows of projectID that match f, most
 	// recently ended first.

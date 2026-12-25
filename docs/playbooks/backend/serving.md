@@ -33,6 +33,10 @@
   `replaced` (`history.ReasonReplaced`), a `stopped` or `failed` one as it is
   (`TestManagerReplaceArchivesEndedDeployment`). `Repository.Delete` archives
   the row Delete has already stopped.
+- A row's end is the service's `updated_at`, the moment it stopped or failed,
+  not the later delete or redeploy that archives it; a live deployment that a
+  redeploy replaces ends then. So a report that changes nothing (drivers
+  repeat them after a server restart) is not written (`StatusSink.Update`).
 - The wire shape is `history.Entry` plus the service's own fields; the
   columns `deployed_at`/`stopped_at` are `started_at`/`ended_at` on the wire,
   as for notebook history. `deployed_at` is the row's `created_at`, which every

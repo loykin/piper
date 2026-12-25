@@ -24,19 +24,12 @@ func TestServingRepo_PurgeHistoryBefore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	old := &serving.Service{ProjectID: projectID, Name: "old-svc", Status: "stopped", CreatedAt: time.Now().UTC()}
-	recent := &serving.Service{ProjectID: projectID, Name: "recent-svc", Status: "stopped", CreatedAt: time.Now().UTC()}
+	old := &serving.Service{ProjectID: projectID, Name: "old-svc", Status: "stopped", UpdatedAt: time.Now().UTC().Add(-48 * time.Hour)}
+	recent := &serving.Service{ProjectID: projectID, Name: "recent-svc", Status: "stopped", UpdatedAt: time.Now().UTC()}
 	if err := repos.Serving.AppendHistory(ctx, old); err != nil {
 		t.Fatal(err)
 	}
 	if err := repos.Serving.AppendHistory(ctx, recent); err != nil {
-		t.Fatal(err)
-	}
-
-	// AppendHistory always stamps stopped_at with time.Now(); backdate the
-	// "old" row directly so the TTL cutoff actually has something to catch.
-	backdated := time.Now().UTC().Add(-48 * time.Hour)
-	if _, err := repos.DB().ExecContext(ctx, `UPDATE service_history SET stopped_at = ? WHERE name = ?`, backdated, "old-svc"); err != nil {
 		t.Fatal(err)
 	}
 

@@ -181,7 +181,7 @@ func appendServiceHistory(ctx context.Context, execer sqlx.ExtContext, svc *serv
 	q := execer.Rebind(`INSERT INTO service_history (project_id, name, run_id, artifact, status, reason, endpoint, namespace, yaml, created_by, deployed_at, stopped_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	_, err := execer.ExecContext(ctx, q,
-		svc.ProjectID, svc.Name, svc.RunID, svc.Artifact, svc.Status, svc.Reason, svc.Endpoint, svc.Namespace, svc.YAML, svc.CreatedBy, svc.CreatedAt, time.Now())
+		svc.ProjectID, svc.Name, svc.RunID, svc.Artifact, svc.Status, svc.Reason, svc.Endpoint, svc.Namespace, svc.YAML, svc.CreatedBy, svc.CreatedAt, svc.UpdatedAt)
 	return err
 }
 

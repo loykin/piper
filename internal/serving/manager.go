@@ -3,6 +3,7 @@ package serving
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/loykin/piper/internal/event"
 	"github.com/loykin/piper/internal/history"
@@ -119,13 +120,14 @@ func (m *Manager) Replace(ctx context.Context, projectID string, svc ModelServic
 }
 
 // endedBy returns svc as it ended: a live deployment (starting, running)
-// ends stopped with reason; a stopped or failed one keeps its status and
-// reason.
+// ends stopped with reason, now; a stopped or failed one keeps its status,
+// reason and end (UpdatedAt).
 func endedBy(svc *Service, reason string) *Service {
 	ended := *svc
 	if ended.Status != StatusStopped && ended.Status != StatusFailed {
 		ended.Status = StatusStopped
 		ended.Reason = reason
+		ended.UpdatedAt = time.Now()
 	}
 	return &ended
 }

@@ -260,6 +260,7 @@ func TestManagerReplaceArchivesEndedDeployment(t *testing.T) {
 	spec.Spec.Model.FromUpload = "model-v2"
 	spec.Spec.Run = ModelServiceRun{Command: []string{"serve"}, Port: 8080}
 
+	failedAt := time.Now().Add(-24 * time.Hour)
 	for _, tc := range []struct {
 		status, reason         string
 		wantStatus, wantReason string
@@ -275,6 +276,8 @@ func TestManagerReplaceArchivesEndedDeployment(t *testing.T) {
 			Reason:   tc.reason,
 			Artifact: "step-a/model-v1",
 			RunID:    "run-1",
+
+			UpdatedAt: failedAt,
 		}}
 		m := NewWithStatusSink(repo, &stateTestDriver{deployRec: &Service{Name: "demo", Status: StatusStarting}}, nil)
 		if _, err := m.Replace(context.Background(), "project-a", spec, ResolvedModel{RunID: "run-2"}, "yaml-v2"); err != nil {
@@ -289,6 +292,14 @@ func TestManagerReplaceArchivesEndedDeployment(t *testing.T) {
 		}
 		if got.Status != tc.wantStatus || got.Reason != tc.wantReason {
 			t.Fatalf("%s: archived status/reason = %q/%q, want %q/%q", tc.status, got.Status, got.Reason, tc.wantStatus, tc.wantReason)
+		}
+		// One that had already ended keeps its end; a live one ends now.
+		if tc.status == tc.wantStatus {
+			if !got.UpdatedAt.Equal(failedAt) {
+				t.Fatalf("%s: archived end = %v, want %v", tc.status, got.UpdatedAt, failedAt)
+			}
+		} else if time.Since(got.UpdatedAt) > time.Minute {
+			t.Fatalf("%s: archived end = %v, want now", tc.status, got.UpdatedAt)
 		}
 		// The live row now reflects v2, not the archived v1.
 		if repo.service.RunID != "run-2" {

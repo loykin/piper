@@ -486,25 +486,61 @@ func TestObservedStatefulSetStatus(t *testing.T) {
 	}
 }
 
-func TestObserveQuarantinesMissingDBNotebook(t *testing.T) {
-	one := int32(1)
-	client := fake.NewSimpleClientset(&appsv1.StatefulSet{
-		ObjectMeta: metav1.ObjectMeta{Name: "orphan-sts", Namespace: "nb-ns", Labels: map[string]string{
-			"app.kubernetes.io/managed-by": "piper", "piper.io/workload-kind": "notebook",
-		}, Annotations: map[string]string{"piper.io/project-id": "lost", "piper.io/workload-id": "orphan"}},
-		Spec: appsv1.StatefulSetSpec{Replicas: &one, Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "orphan"}}},
-	})
-	calls := 0
-	d, err := New(Config{Namespaces: []string{"nb-ns"}, Client: client, ReportStatus: func(string, string, notebook.StatusReport) error {
-		calls++
-		return notebook.ErrNotFound
-	}})
-	if err != nil {
+// A run that is ready before the next tick looks to Observe just like the one
+// before it. It must be reported anyway: its row says starting. That holds for
+// a restart, for a new notebook of a deleted one's name, and when a tick saw
+// the workload while no row existed.
+func TestObserveReportsTheNextRunOfAName(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset()
+	d, reports := newTestDriver(t, client, time.Hour)
+	spec := testSpec("proj", "nb")
+	nb := &notebook.NotebookServer{ProjectID: "proj", Name: "nb"}
+	vol := &notebook.NotebookVolume{ProjectID: "proj", ID: "vol-1"}
+	if err := d.ProvisionVolume(ctx, vol, spec); err != nil {
 		t.Fatal(err)
 	}
-	d.observeOnce(context.Background())
-	d.observeOnce(context.Background())
-	if calls != 1 {
-		t.Fatalf("status reports = %d, want one orphan diagnosis", calls)
+	startReady := func() {
+		t.Helper()
+		if _, err := d.Start(ctx, spec, vol, ""); err != nil {
+			t.Fatal(err)
+		}
+		sets := client.AppsV1().StatefulSets("nb-ns")
+		list, err := sets.List(ctx, metav1.ListOptions{})
+		if err != nil || len(list.Items) != 1 {
+			t.Fatalf("statefulsets = %d, %v", len(list.Items), err)
+		}
+		list.Items[0].Status.ReadyReplicas = 1
+		if _, err := sets.UpdateStatus(ctx, &list.Items[0], metav1.UpdateOptions{}); err != nil {
+			t.Fatal(err)
+		}
 	}
+	wantRunning := func(run string) {
+		t.Helper()
+		d.observeOnce(ctx)
+		if len(reports) != 1 {
+			t.Fatalf("%s: %d reports, want running", run, len(reports))
+		}
+		if r := <-reports; r.status != notebook.StatusRunning {
+			t.Fatalf("%s: status = %q, want running", run, r.status)
+		}
+	}
+
+	startReady()
+	wantRunning("first run")
+	if err := d.Stop(ctx, nb); err != nil {
+		t.Fatal(err)
+	}
+	startReady()
+	wantRunning("restart")
+	if err := d.Remove(ctx, nb); err != nil {
+		t.Fatal(err)
+	}
+
+	startReady()
+	report := d.cfg.ReportStatus
+	d.cfg.ReportStatus = func(string, string, notebook.StatusReport) error { return notebook.ErrNotFound }
+	d.observeOnce(ctx)
+	d.cfg.ReportStatus = report
+	wantRunning("new notebook")
 }

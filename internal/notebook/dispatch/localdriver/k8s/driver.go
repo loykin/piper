@@ -44,7 +44,7 @@ import (
 	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/manifest"
 	k8smanifest "github.com/loykin/piper/internal/manifest/k8s"
-	"github.com/loykin/piper/internal/manifest/k8s/orphantrack"
+	"github.com/loykin/piper/internal/manifest/k8s/reported"
 	"github.com/loykin/piper/internal/notebook"
 )
 
@@ -81,10 +81,12 @@ type Config struct {
 type Driver struct {
 	cfg Config
 
-	// orphans deduplicates repeated status reports and remembers
-	// "projectID:name" workloads whose DB row is gone (diagnosed once and
-	// ignored until restart).
-	orphans *orphantrack.Tracker
+	// observeMu keeps Stop and Remove out of an Observe tick, which would
+	// otherwise report what it listed before them.
+	observeMu sync.Mutex
+
+	// reported drops repeated status reports per "projectID:name".
+	reported *reported.Tracker
 
 	logMu      sync.Mutex
 	logGens    map[string]uint64
@@ -107,7 +109,7 @@ func New(cfg Config) (*Driver, error) {
 	}
 	return &Driver{
 		cfg:        cfg,
-		orphans:    orphantrack.New(),
+		reported:   reported.New(),
 		logGens:    make(map[string]uint64),
 		logCancels: make(map[string]context.CancelFunc),
 	}, nil
@@ -403,14 +405,9 @@ func (d *Driver) Start(ctx context.Context, spec notebook.Notebook, vol *noteboo
 // contract (it only persists StatusStopping itself).
 func (d *Driver) Stop(ctx context.Context, nb *notebook.NotebookServer) error {
 	name := notebookWorkloadName(nb.ProjectID, nb.Name)
-	key := notebookStatusKey(nb.ProjectID, nb.Name)
-
-	d.logMu.Lock()
-	if cancel, ok := d.logCancels[key]; ok {
-		cancel()
-		delete(d.logCancels, key)
-	}
-	d.logMu.Unlock()
+	d.observeMu.Lock()
+	defer d.observeMu.Unlock()
+	d.forget(notebookStatusKey(nb.ProjectID, nb.Name))
 
 	ns, err := d.findNotebookNamespace(ctx, name)
 	if err != nil {
@@ -434,11 +431,31 @@ func (d *Driver) Stop(ctx context.Context, nb *notebook.NotebookServer) error {
 	})
 }
 
+// forget ends what the driver remembers of a run, so the next run of this name
+// reports its own status.
+func (d *Driver) forget(key string) {
+	d.reported.Forget(key)
+	d.stopLogStream(key)
+}
+
+func (d *Driver) stopLogStream(key string) {
+	d.logMu.Lock()
+	defer d.logMu.Unlock()
+	if cancel, ok := d.logCancels[key]; ok {
+		cancel()
+		delete(d.logCancels, key)
+	}
+}
+
 // Remove deletes the notebook's StatefulSet with background propagation; its
 // Pod and Service (owned by the StatefulSet) are garbage-collected with it.
 // The PVC is never touched — volumes outlive the notebook until purged.
 func (d *Driver) Remove(ctx context.Context, nb *notebook.NotebookServer) error {
 	name := notebookWorkloadName(nb.ProjectID, nb.Name)
+	d.observeMu.Lock()
+	defer d.observeMu.Unlock()
+	d.forget(notebookStatusKey(nb.ProjectID, nb.Name))
+
 	ns, err := d.findNotebookNamespace(ctx, name)
 	if err != nil {
 		if k8serrors.IsNotFound(err) {
@@ -493,6 +510,8 @@ func (d *Driver) Observe(ctx context.Context) {
 }
 
 func (d *Driver) observeOnce(ctx context.Context) {
+	d.observeMu.Lock()
+	defer d.observeMu.Unlock()
 	for _, ns := range d.cfg.Namespaces {
 		d.observeNamespace(ctx, ns)
 	}
@@ -515,9 +534,6 @@ func (d *Driver) observeNamespace(ctx context.Context, ns string) {
 			continue
 		}
 		key := notebookStatusKey(projectID, name)
-		if d.isOrphaned(key) {
-			continue
-		}
 		status, reason := observedStatefulSetStatus(sts), ""
 		if status == notebook.StatusStarting {
 			if reason = k8smanifest.PodFailureReason(ctx, d.cfg.Client, ns, sts.Spec.Selector); reason != "" {
@@ -529,8 +545,10 @@ func (d *Driver) observeNamespace(ctx context.Context, ns string) {
 		}
 		if err := d.cfg.ReportStatus(projectID, name, notebook.StatusReport{Status: status, Reason: reason}); err != nil {
 			if errors.Is(err, notebook.ErrNotFound) {
-				d.markOrphaned(key)
-				slog.Warn("k8sdriver: orphan notebook workload ignored", "project_id", projectID, "name", name, "namespace", ns, "statefulset", sts.Name)
+				// No row this tick; report again next tick in case one
+				// appears (a new notebook reuses the name).
+				d.reported.Forget(key)
+				slog.Debug("k8sdriver: notebook workload has no notebook row", "project_id", projectID, "name", name, "namespace", ns, "statefulset", sts.Name)
 				continue
 			}
 			slog.Warn("k8sdriver: report status failed", "name", name, "status", status, "err", err)
@@ -538,22 +556,12 @@ func (d *Driver) observeNamespace(ctx context.Context, ns string) {
 		if status == notebook.StatusRunning {
 			d.ensureNotebookLogStream(ctx, projectID, name, sts)
 		} else {
-			key := notebookStatusKey(projectID, name)
-			d.logMu.Lock()
-			if cancel, ok := d.logCancels[key]; ok {
-				cancel()
-				delete(d.logCancels, key)
-			}
-			d.logMu.Unlock()
+			d.stopLogStream(key)
 		}
 	}
 }
 
-func (d *Driver) isOrphaned(key string) bool { return d.orphans.IsOrphaned(key) }
-
-func (d *Driver) markOrphaned(key string) { d.orphans.MarkOrphaned(key) }
-
-func (d *Driver) statusChanged(key, status string) bool { return d.orphans.StatusChanged(key, status) }
+func (d *Driver) statusChanged(key, status string) bool { return d.reported.StatusChanged(key, status) }
 
 // ensureNotebookLogStream starts a PodLogs stream for a running notebook if
 // one is not already active. A no-op when LogStore is not configured.

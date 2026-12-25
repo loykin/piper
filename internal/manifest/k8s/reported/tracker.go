@@ -1,38 +1,18 @@
-// Package orphantrack deduplicates repeated "workload observed" status
-// reports and remembers workloads whose DB row is gone (an orphan, until
-// process restart), shared by the notebook and serving k8s drivers' Observe
-// loops.
-package orphantrack
+// Package reported remembers the status last reported for each workload, so
+// the notebook and serving k8s drivers' Observe loops report only changes.
+package reported
 
 import "sync"
 
-// Tracker holds per-workload-key orphan and last-reported-status state,
-// guarded by its own mutex. The zero value is not usable — construct with
-// New.
+// Tracker holds the last reported status per workload key, guarded by its
+// own mutex. The zero value is not usable — construct with New.
 type Tracker struct {
 	mu         sync.Mutex
-	orphaned   map[string]bool
 	lastStatus map[string]string
 }
 
 // New returns an empty Tracker.
-func New() *Tracker {
-	return &Tracker{orphaned: map[string]bool{}, lastStatus: map[string]string{}}
-}
-
-// IsOrphaned reports whether key was previously marked orphaned.
-func (t *Tracker) IsOrphaned(key string) bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.orphaned[key]
-}
-
-// MarkOrphaned marks key as orphaned until process restart.
-func (t *Tracker) MarkOrphaned(key string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.orphaned[key] = true
-}
+func New() *Tracker { return &Tracker{lastStatus: map[string]string{}} }
 
 // Forget drops the last status recorded for key, so the next StatusChanged
 // call for it reports again.

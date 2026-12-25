@@ -21,7 +21,13 @@
   succeeds; there is no `stopping` status. A live service becomes `stopped`.
   A `failed` service keeps `failed` and its reason, so the history row
   Delete archives is the real outcome. If the driver fails, nothing is
-  written (`TestManagerStopDriverFailureLeavesStatusUnchanged`).
+  written (`TestManagerStopDriverFailureLeavesStatusUnchanged`). Once
+  `Driver.Stop` has returned, the driver reports nothing for that deployment
+  and remembers nothing of it: the local driver drops its slot, the K8s driver
+  does not stop within an `Observe` tick. A late report would leave a stopped
+  service `running`, and a remembered `running` would leave the next deployment
+  of the name `starting` (`TestObserveDoesNotReviveAStoppedService`,
+  `TestObserveReportsARedeployedService`).
 
 ## History
 

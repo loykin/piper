@@ -76,7 +76,7 @@
   (`LabelManagedBy`, `LabelWorkloadID`, `AnnotationRunID`, etc.), selector
   and label builders (`ManagedSelector`, `WorkloadLabels`,
   `WorkloadAnnotations`, `LabelValue`), object-name
-  helpers (`SafeName`, `SafeNameMax`), and the `orphantrack` subpackage. It
+  helpers (`SafeName`, `SafeNameMax`), and the `reported` subpackage. It
   is not a schema and has no `Validate()` — do not confuse it with the YAML
   manifest kinds above.
 

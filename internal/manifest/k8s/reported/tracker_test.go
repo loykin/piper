@@ -1,23 +1,6 @@
-package orphantrack
+package reported
 
 import "testing"
-
-func TestTracker_OrphanLifecycle(t *testing.T) {
-	tr := New()
-
-	if tr.IsOrphaned("a") {
-		t.Fatalf("new tracker should not report any key as orphaned")
-	}
-
-	tr.MarkOrphaned("a")
-
-	if !tr.IsOrphaned("a") {
-		t.Fatalf("expected key %q to be orphaned after MarkOrphaned", "a")
-	}
-	if tr.IsOrphaned("b") {
-		t.Fatalf("marking one key orphaned should not affect other keys")
-	}
-}
 
 func TestTracker_StatusChanged(t *testing.T) {
 	tr := New()

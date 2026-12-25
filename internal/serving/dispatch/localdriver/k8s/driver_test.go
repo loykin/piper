@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -402,6 +403,81 @@ func TestObserveRetriesMissingDBService(t *testing.T) {
 	d.observeOnce(context.Background())
 	if calls != 2 {
 		t.Fatalf("status reports = %d, want a retry once the row exists and no repeat after", calls)
+	}
+}
+
+// setReady makes every Deployment ready, as the cluster would.
+func setReady(t *testing.T, client kubernetes.Interface) {
+	t.Helper()
+	deployments := client.AppsV1().Deployments("svc-ns")
+	list, err := deployments.List(context.Background(), metav1.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range list.Items {
+		list.Items[i].Status.ReadyReplicas = 1
+		if _, err := deployments.UpdateStatus(context.Background(), &list.Items[i], metav1.UpdateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A redeploy that is ready before the next tick looks to Observe just like the
+// deployment it replaced. It must be reported anyway: its row says starting.
+func TestObserveReportsARedeployedService(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset()
+	d, reports := newTestDriver(t, client, time.Hour)
+	for i := range 2 {
+		svc, err := d.Deploy(ctx, testSpec("proj", "svc"), fetchModel("run", "key"), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		setReady(t, client)
+		d.observeOnce(ctx)
+		if len(reports) != 1 {
+			t.Fatalf("deployment %d: %d reports, want running", i+1, len(reports))
+		}
+		if r := <-reports; r.status != serving.StatusRunning {
+			t.Fatalf("deployment %d: status = %q, want running", i+1, r.status)
+		}
+		if err := d.Stop(ctx, svc); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A tick that has already listed the Deployment reports it before Stop
+// returns, never after: the Manager writes stopped then.
+func TestObserveDoesNotReviveAStoppedService(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset()
+	d, _ := newTestDriver(t, client, time.Hour)
+	svc, err := d.Deploy(ctx, testSpec("proj", "svc"), fetchModel("run", "key"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	setReady(t, client)
+
+	var stopped, late atomic.Bool
+	stopDone := make(chan error, 1)
+	d.cfg.ReportStatus = func(string, string, string, string, string) error {
+		// The tick has its list; a stop arrives now.
+		go func() {
+			err := d.Stop(ctx, svc)
+			stopped.Store(true)
+			stopDone <- err
+		}()
+		time.Sleep(50 * time.Millisecond)
+		late.Store(stopped.Load())
+		return nil
+	}
+	d.observeOnce(ctx)
+	if err := <-stopDone; err != nil {
+		t.Fatal(err)
+	}
+	if late.Load() {
+		t.Fatal("status was still being reported after Stop returned")
 	}
 }
 

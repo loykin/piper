@@ -2,118 +2,69 @@
 // Extracted from ServingPage
 import { appendEnvOptionsYaml, type EnvVarDraft } from '@/shared/env'
 
-export interface RuntimeTemplate {
+export interface ServerTemplate {
   label: string
   description: string
-  /** Offered only on a Kubernetes installation (true), only on a local one
-   *  (false), or on both (undefined). */
-  k8s?: boolean
+  /** The container image on docker and k8s; the command runs on the host otherwise. */
   image: string
-  imageOptions?: string[]
+  /** One argument per line. */
   command: string
   port: string
   healthPath: string
 }
 
-const CUSTOM_COMMAND = 'python3\n$PIPER_MODEL_DIR/serve.py'
+const CUSTOM: ServerTemplate = {
+  label: 'Custom',
+  description: 'A Python script in the model folder',
+  image: '',
+  command: 'python3\n$PIPER_MODEL_DIR/serve.py',
+  port: '8000',
+  healthPath: '/',
+}
 
-export const RUNTIME_TEMPLATES: Record<string, RuntimeTemplate> = {
-  custom: {
-    label: 'Custom',
-    description: 'A Python script in the model folder',
-    image: '',
-    command: CUSTOM_COMMAND,
-    port: '8000',
-    healthPath: '/',
-  },
-  triton: {
-    label: 'Triton',
-    description: 'NVIDIA Triton Inference Server (local)',
-    k8s: false,
-    image: '',
-    command: 'tritonserver\n--model-repository=$PIPER_MODEL_DIR\n--http-port=8000',
-    port: '8000',
-    healthPath: '/v2/health/ready',
-  },
-  torchserve: {
-    label: 'TorchServe',
-    description: 'PyTorch model server (local)',
-    k8s: false,
-    image: '',
-    command: 'torchserve\n--start\n--model-store=$PIPER_MODEL_DIR\n--foreground',
-    port: '8080',
-    healthPath: '/ping',
-  },
-  mlflow: {
-    label: 'MLflow',
-    description: 'MLflow built-in model server (local)',
-    k8s: false,
-    image: '',
-    command: 'mlflow\nmodels\nserve\n-m $PIPER_MODEL_DIR\n--port=5000\n--no-conda',
-    port: '5000',
-    healthPath: '/health',
-  },
-  vllm: {
-    label: 'vLLM',
-    description: 'High-throughput LLM inference engine (local)',
-    k8s: false,
-    image: '',
-    command: 'python\n-m vllm.entrypoints.openai.api_server\n--model=$PIPER_MODEL_DIR\n--port=8000',
-    port: '8000',
-    healthPath: '/health',
-  },
-  ollama: {
-    label: 'Ollama',
-    description: 'Local LLM runtime',
-    k8s: false,
-    image: '',
-    command: 'ollama\nserve',
-    port: '11434',
-    healthPath: '/api/version',
-  },
-  triton_k8s: {
-    label: 'Triton (k8s)',
-    description: 'NVIDIA Triton on Kubernetes',
-    k8s: true,
-    image: 'nvcr.io/nvidia/tritonserver:24.12-py3',
-    imageOptions: [
-      'nvcr.io/nvidia/tritonserver:24.12-py3',
-      'nvcr.io/nvidia/tritonserver:24.09-py3',
-    ],
-    command: 'tritonserver\n--model-repository=$PIPER_MODEL_DIR\n--http-port=8000',
-    port: '8000',
-    healthPath: '/v2/health/ready',
-  },
-  vllm_k8s: {
-    label: 'vLLM (k8s)',
-    description: 'vLLM inference engine on Kubernetes',
-    k8s: true,
-    image: 'vllm/vllm-openai:latest',
-    imageOptions: ['vllm/vllm-openai:latest', 'vllm/vllm-openai:v0.6.6'],
-    command: 'python\n-m vllm.entrypoints.openai.api_server\n--model=$PIPER_MODEL_DIR\n--port=8000',
-    port: '8000',
-    healthPath: '/health',
-  },
-  torchserve_k8s: {
-    label: 'TorchServe (k8s)',
-    description: 'PyTorch TorchServe on Kubernetes',
-    k8s: true,
-    image: 'pytorch/torchserve:latest-gpu',
-    imageOptions: ['pytorch/torchserve:latest-gpu', 'pytorch/torchserve:latest'],
-    command: 'torchserve\n--start\n--model-store=$PIPER_MODEL_DIR\n--foreground',
-    port: '8080',
-    healthPath: '/ping',
-  },
-  mlflow_k8s: {
-    label: 'MLflow (k8s)',
-    description: 'MLflow model server on Kubernetes',
-    k8s: true,
-    image: 'ghcr.io/mlflow/mlflow:v2.19.0',
-    imageOptions: ['ghcr.io/mlflow/mlflow:v2.19.0', 'ghcr.io/mlflow/mlflow:latest'],
-    command: 'mlflow\nmodels\nserve\n-m $PIPER_MODEL_DIR\n--port=5000\n--no-conda\n--host=0.0.0.0',
-    port: '5000',
-    healthPath: '/health',
-  },
+/** The templates for an installation that owns `runtime`. Each follows the
+ *  server's own documentation and serves the model folder. They differ only in
+ *  the address: a container's own localhost is not reachable from outside it,
+ *  while on the host a server without sign-in must not be open to the network. */
+export function serverTemplates(runtime: string): Record<string, ServerTemplate> {
+  const host = runtime === 'baremetal' ? '127.0.0.1' : '0.0.0.0'
+  return {
+    custom: CUSTOM,
+    triton: {
+      label: 'Triton',
+      description: 'NVIDIA Triton; the folder is a Triton model repository',
+      image: 'nvcr.io/nvidia/tritonserver:24.12-py3',
+      command: `tritonserver\n--model-repository=$PIPER_MODEL_DIR\n--http-address=${host}\n--http-port=8000`,
+      port: '8000',
+      healthPath: '/v2/health/ready',
+    },
+    torchserve: {
+      label: 'TorchServe',
+      description: 'PyTorch TorchServe; the folder holds .mar files',
+      image: 'pytorch/torchserve:latest',
+      // Without --models it loads none; its own token check would refuse every
+      // request that comes through Piper, which has checked the caller.
+      command: 'torchserve\n--start\n--foreground\n--model-store=$PIPER_MODEL_DIR\n--models=all\n--disable-token-auth',
+      port: '8080',
+      healthPath: '/ping',
+    },
+    mlflow: {
+      label: 'MLflow',
+      description: 'MLflow model server; the folder is a saved MLflow model (MLmodel)',
+      image: 'ghcr.io/mlflow/mlflow:v2.19.0',
+      command: `mlflow\nmodels\nserve\n--model-uri=$PIPER_MODEL_DIR\n--env-manager=local\n--host=${host}\n--port=5000`,
+      port: '5000',
+      healthPath: '/health',
+    },
+    vllm: {
+      label: 'vLLM',
+      description: 'vLLM, OpenAI-compatible; the folder is a Hugging Face model',
+      image: 'vllm/vllm-openai:latest',
+      command: `vllm\nserve\n$PIPER_MODEL_DIR\n--host=${host}\n--port=8000`,
+      port: '8000',
+      healthPath: '/health',
+    },
+  }
 }
 
 // Where the served model folder comes from: an artifact of a pipeline run
@@ -130,8 +81,8 @@ export interface FormState {
   step: string
   artifact: string
   templateKey: string
-  k8sImage: string
-  dockerImage: string
+  /** The container image, on docker and k8s. */
+  image: string
   command: string
   port: string
   healthPath: string
@@ -153,23 +104,16 @@ export const DEFAULT_FORM: FormState = {
   step: '',
   artifact: '',
   templateKey: 'custom',
-  k8sImage: '',
-  dockerImage: '',
-  command: CUSTOM_COMMAND,
-  port: '8000',
-  healthPath: '/',
+  image: CUSTOM.image,
+  command: CUSTOM.command,
+  port: CUSTOM.port,
+  healthPath: CUSTOM.healthPath,
   k8sNamespace: 'default',
   k8sReplicas: '1',
   k8sCPU: '',
   k8sMemory: '',
   k8sGPU: '',
   k8sImagePullPolicy: 'Always',
-}
-
-/** The templates offered on an installation that owns `runtime`. */
-export function runtimeTemplates(runtime: string): [string, RuntimeTemplate][] {
-  const isK8s = runtime === 'k8s'
-  return Object.entries(RUNTIME_TEMPLATES).filter(([, tpl]) => tpl.k8s === undefined || tpl.k8s === isK8s)
 }
 
 /** The ModelService YAML for `f` on an installation that owns `runtime`. */
@@ -194,7 +138,7 @@ export function buildYAML(f: FormState, runtime: string): string {
   if (isK8s) {
     driverLines.push(
       `    k8s:`,
-      `      image: ${JSON.stringify(f.k8sImage)}`,
+      `      image: ${JSON.stringify(f.image)}`,
       `      namespace: ${JSON.stringify(f.k8sNamespace || 'default')}`,
       `      replicas: ${f.k8sReplicas || '1'}`,
       `      image_pull_policy: ${JSON.stringify(f.k8sImagePullPolicy || 'Always')}`,
@@ -205,8 +149,8 @@ export function buildYAML(f: FormState, runtime: string): string {
       if (f.k8sMemory) driverLines.push(`        memory: ${JSON.stringify(f.k8sMemory)}`)
       if (f.k8sGPU)    driverLines.push(`        gpu: ${JSON.stringify(f.k8sGPU)}`)
     }
-  } else if (runtime === 'docker' && f.dockerImage.trim()) {
-    driverLines.push(`    docker:`, `      image: ${JSON.stringify(f.dockerImage)}`)
+  } else if (runtime === 'docker' && f.image.trim()) {
+    driverLines.push(`    docker:`, `      image: ${JSON.stringify(f.image)}`)
   }
 
   const modelLines = f.modelSource === 'upload'
@@ -229,7 +173,7 @@ ${optionsLines.length ? `${optionsLines.join('\n')}\n` : ''}
 ${modelLines.join('\n')}
   run:
     command:
-${cmdLines || '      - "python"\n      - "serve.py"'}
+${cmdLines}
     port: ${f.port || '8000'}
     health_path: ${JSON.stringify(f.healthPath || '/')}
 ${driverLines.join('\n')}

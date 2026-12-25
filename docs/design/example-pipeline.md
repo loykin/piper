@@ -42,7 +42,8 @@ Today's default, `python serve.py`, names a file no model folder is searched for
 
 - the first account screen and New Project have a checkbox, "Add an Example Pipeline",
   on by default;
-- an empty Templates page has "Add Example" beside New Template, for whoever said no,
+- the Templates page has "Add Example" beside New Template until the project has it, for
+  existing projects, for whoever said no,
   for trusted mode, and for unattended installs.
 
 All three submit the same YAML through `POST /pipeline-templates`; the server does not
@@ -52,7 +53,7 @@ adds nothing and New Project asks.
 
 ## Tree nodes changed
 
-- [ui](../architecture/components.md#ui): the example, the two checkboxes, the empty
+- [ui](../architecture/components.md#ui): the example, the two checkboxes, the
   Templates page, and the Custom command.
 
 ## State: new or changed owners
@@ -88,8 +89,8 @@ None. The tool knowledge is visible template text
 
 - Vitest: the example has no draft problems on any runtime and opens in Design.
 - Golden e2e on each runtime: the same file is submitted, run, deployed, and answers.
-- Playwright: checkbox on and off, and Add Example on the empty page.
+- Playwright: checkbox on and off, and Add Example on the Templates page.
 
 ## Rollout notes
 
-Existing projects get nothing by themselves; the empty Templates page offers it.
+Existing projects get nothing by themselves; the Templates page offers it.

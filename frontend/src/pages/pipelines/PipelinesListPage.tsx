@@ -8,7 +8,8 @@ import { DataBodyTemplate, PageTopBar } from '@loykin/designkit'
 import { FilterInput } from '@loykin/filter-input'
 import { DataGrid, DataGridPaginationBar } from '@loykin/gridkit'
 import { SidePanelProvider, useSidePanel } from '@loykin/side-panel'
-import { useAddExamplePipeline, usePipelinesPaged, useDeletePipeline, useRunPipeline } from '@/features/pipelines/hooks'
+import { useAddExamplePipeline, usePipelines, usePipelinesPaged, useDeletePipeline, useRunPipeline } from '@/features/pipelines/hooks'
+import { EXAMPLE_NAME } from '@/features/pipelines/example'
 import { usePipelineColumns } from '@/features/pipelines/columns'
 import { PipelineDetailPanel } from '@/features/pipelines/components/PipelineDetailPanel'
 import type { PipelineTemplate } from '@/features/pipelines/types'
@@ -65,7 +66,8 @@ function PipelinesListPageInner() {
   const { mutateAsync: deletePipeline, isPending: deleting } = useDeletePipeline()
   const runMutation = useRunPipeline()
   const addExample = useAddExamplePipeline()
-  const noTemplates = templateData?.total === 0 && !filterName
+  // Offered until the project has it.
+  const exampleMissing = usePipelines(EXAMPLE_NAME).data?.length === 0
 
   const { target: deleteTarget, open: deleteOpen, error: deleteError, requestDelete, cancel: cancelDelete, confirm: confirmDeleteTarget } = useDeleteTarget<PipelineTemplate>()
 
@@ -152,7 +154,7 @@ function PipelinesListPageInner() {
             }
             toolbarRight={can('POST /pipeline-templates') && (
               <>
-                {noTemplates && (
+                {exampleMissing && (
                   <Button variant="outline" size="sm" disabled={addExample.isPending} onClick={() => addExample.mutate()}>
                     {addExample.isPending ? 'Adding…' : 'Add Example'}
                   </Button>

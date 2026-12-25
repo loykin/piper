@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildYAML, DEFAULT_FORM, runtimeTemplates } from './editor'
+import { buildYAML, DEFAULT_FORM, serverTemplates } from './editor'
 
 describe('serving form YAML', () => {
   it('leaves unchosen identity fields empty instead of inventing example values', () => {
@@ -32,13 +32,13 @@ describe('serving form YAML', () => {
   })
 
   it('derives k8s placement and settings from the owned runtime', () => {
-    const yaml = buildYAML({ ...DEFAULT_FORM, k8sImage: 'img:1', dockerImage: 'ignored' }, 'k8s')
+    const yaml = buildYAML({ ...DEFAULT_FORM, image: 'img:1' }, 'k8s')
     expect(yaml).toContain('    placement:\n      runtime: k8s\n    k8s:\n      image: "img:1"')
     expect(yaml).not.toContain('docker:')
   })
 
   it('writes the docker image only on a docker installation', () => {
-    const form = { ...DEFAULT_FORM, dockerImage: 'img:2', k8sImage: 'ignored' }
+    const form = { ...DEFAULT_FORM, image: 'img:2' }
     expect(buildYAML(form, 'docker')).toContain('    docker:\n      image: "img:2"')
     for (const runtime of ['docker', 'baremetal']) {
       const yaml = buildYAML(form, runtime)
@@ -48,14 +48,23 @@ describe('serving form YAML', () => {
     expect(buildYAML(form, 'baremetal')).not.toContain('docker:')
   })
 
-  it('offers only the templates for the owned runtime', () => {
-    const k8s = runtimeTemplates('k8s').map(([key]) => key)
-    const local = runtimeTemplates('docker').map(([key]) => key)
-    expect(k8s).toContain('custom')
-    expect(k8s).toContain('triton_k8s')
-    expect(k8s).not.toContain('triton')
-    expect(local).toContain('custom')
-    expect(local).toContain('triton')
-    expect(local).not.toContain('triton_k8s')
+  // Each line is one argument: "-m value" on a line reaches the server as a
+  // single unknown word.
+  it('writes template commands one argument per line, on the port they listen on', () => {
+    for (const [key, tpl] of Object.entries(serverTemplates('docker'))) {
+      const args = tpl.command.split('\n')
+      for (const arg of args) expect(arg, key).not.toMatch(/\s/)
+      expect(tpl.command, key).toContain('$PIPER_MODEL_DIR')
+      const port = /(?:port=|:)(\d+)$/m.exec(tpl.command)?.[1]
+      if (port) expect(tpl.port, key).toBe(port)
+    }
+  })
+  it('opens a server to the network only inside a container', () => {
+    for (const runtime of ['docker', 'k8s']) {
+      expect(serverTemplates(runtime).mlflow.command).toContain('--host=0.0.0.0')
+    }
+    for (const [key, tpl] of Object.entries(serverTemplates('baremetal'))) {
+      expect(tpl.command, key).not.toContain('0.0.0.0')
+    }
   })
 })

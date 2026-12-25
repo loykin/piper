@@ -9,6 +9,7 @@ import { buildPipelineDraftYaml, defaultPipelineDraft, defaultPipelineStep, shel
 import { environmentDefaults } from './editorModel'
 import type { PipelineTemplate } from './types'
 
+export const EXAMPLE_NAME = 'example-house-price'
 const EXAMPLE_IMAGE = 'python:3.12-slim'
 
 const PREPARE = `cat > "$PIPER_OUTPUT_DIR/houses.csv" <<'CSV'
@@ -60,7 +61,7 @@ export function examplePipelineYaml(runtime: string, namespaces: string[]): stri
   const draft = defaultPipelineDraft()
   return buildPipelineDraftYaml({
     ...draft,
-    name: 'example-house-price',
+    name: EXAMPLE_NAME,
     defaults: environmentDefaults(draft.defaults, runtime, EXAMPLE_IMAGE, namespaces),
     steps: [
       {

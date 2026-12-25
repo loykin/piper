@@ -35,11 +35,14 @@ test('a new project starts with the example, which leads to a filled-in deploy f
   }
 })
 
-test('a project created without the example can add it from the empty Templates page', async ({ page }) => {
+test('a project without the example can add it from its Templates page, also beside other templates', async ({ page, request }) => {
   const id = `plain-${Date.now()}`
   await createProject(page, id, false)
   await expect(page).toHaveURL(new RegExp(`/ui/projects/${id}/schedules$`))
+  const yaml = 'apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: own\nspec:\n  steps:\n    - name: a\n      run:\n        command: [echo, hi]\n'
+  expect((await request.post(`/api/projects/${id}/pipeline-templates`, { data: { yaml } })).ok()).toBe(true)
   await page.goto(`/ui/projects/${id}/pipelines`)
+  await expect(page.getByRole('row', { name: /own.*1 version/ })).toBeVisible()
   await page.getByRole('button', { name: 'Add Example', exact: true }).click()
   await expect(page.getByRole('row', { name: /example-house-price.*1 version/ })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Add Example', exact: true })).toHaveCount(0)

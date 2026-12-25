@@ -566,7 +566,7 @@ React app embedded in the binary.
   outside Piper, which only a service reads. The API and YAML call them uploads. A run's artifact opens the deploy form filled in from
   the address. The example pipeline (`features/pipelines/example.ts`) is an
   ordinary template the UI submits: from the first account screen, New Project
-  or an empty Templates page. Agent Access
+  or the Templates page of a project without it. Agent Access
   (Development) holds the agents' notebook executions and, on its Access
   tab, the project's MCP endpoint, client setup and agent tokens; a token's
   secret is shown once, on the create page, and kept nowhere. Creating a

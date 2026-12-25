@@ -21,7 +21,7 @@ import { useProjectSystemSettings } from '@/features/system/hooks'
 import { useUploads } from '@/features/uploads/hooks'
 import { useProjectId } from '@/features/projects/context'
 import { Link } from '@/lib/router'
-import { buildYAML, DEFAULT_FORM, runtimeTemplates, type FormState, type ModelSource } from '../editor'
+import { buildYAML, DEFAULT_FORM, serverTemplates, type FormState, type ModelSource } from '../editor'
 import { ApiError } from '@/lib/api'
 import { errorMessage, fmtDay } from '@/lib/format'
 import { CommandInput } from '@/shared/components/CommandInput'
@@ -32,7 +32,7 @@ import { resourceState } from '@/shared/queryState'
 
 interface DeployFormProps {
   /** The run artifact to deploy, and the image its task ran in, filled in to start with. */
-  source?: Pick<FormState, 'pipeline' | 'run' | 'step' | 'artifact'> & { image: string }
+  source?: Pick<FormState, 'pipeline' | 'run' | 'step' | 'artifact' | 'image'>
   onClose: () => void
   onDeployed: () => void
 }
@@ -57,8 +57,7 @@ const deployFormSchema = (runtime: string) => z.object({
   step: z.string(),
   artifact: z.string(),
   templateKey: z.string(),
-  k8sImage: z.string(),
-  dockerImage: z.string(),
+  image: z.string(),
   command: z.string().trim().min(1, 'Command is required.'),
   port: z.string().regex(/^\d+$/, 'Port must be a number.').refine(value => {
     const port = Number(value)
@@ -79,13 +78,10 @@ const deployFormSchema = (runtime: string) => z.object({
     if (!values.step) context.addIssue({ code: 'custom', path: ['step'], message: 'Step is required.' })
     if (!values.artifact) context.addIssue({ code: 'custom', path: ['artifact'], message: 'Artifact is required.' })
   }
-  if (runtime === 'docker' && !values.dockerImage.trim()) {
-    context.addIssue({ code: 'custom', path: ['dockerImage'], message: 'Container image is required for a Docker deploy.' })
+  if ((runtime === 'docker' || runtime === 'k8s') && !values.image.trim()) {
+    context.addIssue({ code: 'custom', path: ['image'], message: 'Container image is required.' })
   }
   if (runtime !== 'k8s') return
-  if (!values.k8sImage.trim()) {
-    context.addIssue({ code: 'custom', path: ['k8sImage'], message: 'Container image is required for Kubernetes.' })
-  }
   if (!/^[1-9]\d*$/.test(values.k8sReplicas)) {
     context.addIssue({ code: 'custom', path: ['k8sReplicas'], message: 'Replicas must be at least 1.' })
   }
@@ -262,7 +258,7 @@ function RuntimeSection({
   return (
     <DataBodyTemplate.Group layout="stacked" title="Runtime">
       <div className="flex flex-wrap gap-1.5">
-        {runtimeTemplates(runtime).map(([key, tpl]) => (
+        {Object.entries(serverTemplates(runtime)).map(([key, tpl]) => (
           <Button
             key={key}
             type="button"
@@ -273,7 +269,7 @@ function RuntimeSection({
               const next = {
                 ...form,
                 templateKey: key,
-                k8sImage: tpl.image,
+                image: tpl.image,
                 command: tpl.command,
                 port: tpl.port,
                 healthPath: tpl.healthPath,
@@ -305,31 +301,21 @@ function RuntimeSection({
         </FormField>
       </div>
 
-      {runtime === 'docker' && (
-        <FormField label="Container Image" htmlFor="deploy-docker-image" error={errors.dockerImage?.message}>
+      {(runtime === 'docker' || runtime === 'k8s') && (
+        <FormField label="Container Image" htmlFor="deploy-image" error={errors.image?.message}>
           <Input
-            id="deploy-docker-image"
+            id="deploy-image"
             className="h-8 text-sm"
-            value={form.dockerImage}
-            onChange={e => setField('dockerImage', e.target.value)}
+            value={form.image}
+            onChange={e => setField('image', e.target.value)}
             placeholder="registry/image:tag"
-            aria-invalid={!!errors.dockerImage}
+            aria-invalid={!!errors.image}
           />
         </FormField>
       )}
 
       {runtime === 'k8s' && (
         <>
-          <FormField label="Container Image" htmlFor="deploy-k8s-image" error={errors.k8sImage?.message}>
-            <Input
-              id="deploy-k8s-image"
-              className="h-8 text-sm"
-              value={form.k8sImage}
-              onChange={e => setField('k8sImage', e.target.value)}
-              placeholder="registry/image:tag"
-              aria-invalid={!!errors.k8sImage}
-            />
-          </FormField>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
             <FormField label="Namespace" htmlFor="deploy-k8s-namespace">
               <Input id="deploy-k8s-namespace" className="h-8 text-sm" value={form.k8sNamespace} onChange={e => setField('k8sNamespace', e.target.value)} placeholder="default" />
@@ -434,8 +420,7 @@ function RuntimeDeployForm({ source, onClose, onDeployed, runtime, namespace }: 
   const [defaultValues] = useState<FormState>(() => {
     const blank = { ...DEFAULT_FORM, k8sNamespace: namespace }
     if (!source) return blank
-    const { image, ...artifact } = source
-    return { ...blank, ...artifact, dockerImage: image, k8sImage: image }
+    return { ...blank, ...source }
   })
   const [yaml, setYaml] = useState(() => buildYAML(defaultValues, runtime))
   const [error, setError] = useState('')

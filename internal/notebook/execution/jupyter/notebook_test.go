@@ -2,6 +2,8 @@ package jupyter
 
 import (
 	"encoding/json"
+	"errors"
+	"reflect"
 	"testing"
 )
 
@@ -197,5 +199,34 @@ func TestSHA256HexDeterministic(t *testing.T) {
 	}
 	if a == c {
 		t.Fatal("SHA256Hex produced the same digest for different input")
+	}
+}
+
+// A document with every field of nbformat v4 is saved as it was read: a dropped
+// attachment is a lost image, a dropped required field an invalid notebook.
+func TestMarshalKeepsTheWholeFormat(t *testing.T) {
+	raw := []byte(`{"nbformat":4,"nbformat_minor":5,"metadata":{"kernelspec":{"name":"python3","display_name":"P"}},"cells":[
+{"id":"m","cell_type":"markdown","metadata":{},"source":["![x](attachment:x.png)"],"attachments":{"x.png":{"image/png":"YWJj"}}},
+{"id":"r","cell_type":"raw","metadata":{"format":"text/html"},"source":["<b>"]},
+{"id":"n","cell_type":"code","metadata":{"tags":["parameters"]},"source":["x=1"],"outputs":[],"execution_count":null},
+{"id":"c","cell_type":"code","metadata":{},"source":["1"],"execution_count":3,"outputs":[
+{"output_type":"stream","name":"stdout","text":["a\n"]},
+{"output_type":"display_data","data":{"text/plain":["1"]},"metadata":{}},
+{"output_type":"execute_result","data":{"text/plain":["1"]},"metadata":{},"execution_count":3},
+{"output_type":"error","ename":"E","evalue":"","traceback":[]}]}]}`)
+	nb, err := ParseNotebook(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := nb.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want, got any
+	if err := errors.Join(json.Unmarshal(raw, &want), json.Unmarshal(out, &got)); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("saved notebook = %s", out)
 	}
 }

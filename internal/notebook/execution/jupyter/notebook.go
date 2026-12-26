@@ -81,8 +81,8 @@ func (s Source) MarshalJSON() ([]byte, error) {
 // nbformat v4 defines across the four output_type variants are kept on one
 // struct (matching how upstream nbformat itself is commonly modeled in Go)
 // rather than a sum type, since round-tripping through JSON is simplest
-// this way; MarshalJSON below drops fields that don't apply to the actual
-// output_type so the serialized form still matches nbformat.
+// this way; MarshalJSON writes the fields nbformat requires of the
+// output_type, the empty ones too.
 type Output struct {
 	OutputType     string                     `json:"output_type"`
 	Name           string                     `json:"name,omitempty"`            // stream
@@ -95,27 +95,46 @@ type Output struct {
 	Traceback      []string                   `json:"traceback,omitempty"`       // error
 }
 
-// Cell is one ipynb cell. Only "code" cells are executed; other cell types
-// round-trip unchanged.
+func (o Output) MarshalJSON() ([]byte, error) {
+	fields := map[string]any{"output_type": o.OutputType}
+	switch o.OutputType {
+	case "stream":
+		fields["name"], fields["text"] = o.Name, o.Text
+	case "execute_result":
+		fields["execution_count"] = o.ExecutionCount
+		fallthrough
+	case "display_data":
+		fields["data"], fields["metadata"] = orEmpty(o.Data), orEmpty(o.Metadata)
+	case "error":
+		fields["ename"], fields["evalue"], fields["traceback"] = o.Ename, o.Evalue, append([]string{}, o.Traceback...)
+	}
+	return json.Marshal(fields)
+}
+
+func orEmpty(m map[string]json.RawMessage) map[string]json.RawMessage {
+	if m == nil {
+		return map[string]json.RawMessage{}
+	}
+	return m
+}
+
+// Cell is one ipynb cell, with every field nbformat v4 has (its schema allows
+// no other), so a document is saved as it was read apart from what Piper
+// changes. Only "code" cells are executed.
 type Cell struct {
 	ID             string                     `json:"id,omitempty"`
 	CellType       string                     `json:"cell_type"`
 	Source         Source                     `json:"source"`
 	Metadata       map[string]json.RawMessage `json:"metadata"`
+	Attachments    map[string]json.RawMessage `json:"attachments,omitempty"` // markdown, raw: pasted images
 	Outputs        []Output                   `json:"outputs,omitempty"`
 	ExecutionCount *int                       `json:"execution_count,omitempty"`
 }
 
-// MarshalJSON forces "outputs" to serialize as [] rather than being omitted
-// for code cells with no outputs yet. nbformat requires a code cell to
-// always carry the outputs array, even empty — jupyter_server's own parser
-// raises KeyError('outputs') otherwise — but encoding/json's `omitempty`
-// treats a nil and a zero-length slice identically, so a plain struct tag
-// can't express "omit only for non-code cells." Non-code cells (markdown,
-// raw) must NOT carry an outputs field at all, so they keep the embedded
-// alias's normal omitempty behavior; the outer Outputs field below only
-// takes over — shadowing the alias's own field at JSON-encode time — for
-// code cells.
+// MarshalJSON writes "outputs" and "execution_count" on every code cell, also
+// without a value: nbformat requires both ([] and null), and jupyter_server's
+// parser raises KeyError('outputs') otherwise. Other cells must not carry
+// them. The outer fields below shadow the alias's own.
 func (c Cell) MarshalJSON() ([]byte, error) {
 	type alias Cell
 	if c.CellType != CellTypeCode {
@@ -127,8 +146,9 @@ func (c Cell) MarshalJSON() ([]byte, error) {
 	}
 	return json.Marshal(struct {
 		alias
-		Outputs []Output `json:"outputs"`
-	}{alias: alias(c), Outputs: outputs})
+		Outputs        []Output `json:"outputs"`
+		ExecutionCount *int     `json:"execution_count"`
+	}{alias: alias(c), Outputs: outputs, ExecutionCount: c.ExecutionCount})
 }
 
 const CellTypeCode = "code"

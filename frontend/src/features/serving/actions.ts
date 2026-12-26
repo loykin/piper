@@ -9,7 +9,7 @@ export function serviceActions(status: Service['status'] | string) {
   const failed = status === 'failed'
   return {
     restart: status === 'running' || failed,
-    restartLabel: failed ? 'Retry' : 'Restart',
+    restartLabel: failed ? 'Retry' : 'Restart Same Model',
     stop: status !== 'stopped' && !failed,
     remove: status === 'stopped' || failed,
   }

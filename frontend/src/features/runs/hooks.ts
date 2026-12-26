@@ -71,6 +71,16 @@ export function useRun(id: string) {
   })
 }
 
+/** Fetches `queryKey` once more when the run turns terminal: what its last step left comes with that. */
+function useFetchWhenOver(runLive: boolean, queryKey: readonly unknown[]) {
+  const qc = useQueryClient()
+  const wasLive = useRef(runLive)
+  useEffect(() => {
+    if (wasLive.current && !runLive) void qc.invalidateQueries({ queryKey })
+    wasLive.current = runLive
+  }, [runLive, qc, queryKey])
+}
+
 /**
  * A run's steps, polled only while the run is live (`runLive`, from
  * isRunLive of the run's status). The run turning terminal triggers one
@@ -78,7 +88,6 @@ export function useRun(id: string) {
  */
 export function useRunSteps(runId: string, runLive: boolean) {
   const projectId = useProjectId()
-  const qc = useQueryClient()
   const query = useQuery({
     queryKey: runKeys.steps(projectId, runId),
     queryFn: () => api.getRunSteps(projectId, runId),
@@ -86,11 +95,7 @@ export function useRunSteps(runId: string, runLive: boolean) {
     refetchInterval: (q) => stepsRefetchInterval(runLive, q.state.data),
     ...backgroundPollingNotifications,
   })
-  const wasLive = useRef(runLive)
-  useEffect(() => {
-    if (wasLive.current && !runLive) void qc.invalidateQueries({ queryKey: runKeys.steps(projectId, runId) })
-    wasLive.current = runLive
-  }, [runLive, qc, projectId, runId])
+  useFetchWhenOver(runLive, runKeys.steps(projectId, runId))
   return query
 }
 
@@ -99,18 +104,13 @@ export function useRunSteps(runId: string, runLive: boolean) {
 // the last step's outputs appear without a reload.
 export function useStepArtifacts(runId: string, stepId: string | null, live: boolean) {
   const projectId = useProjectId()
-  const qc = useQueryClient()
   const query = useQuery({
     queryKey: runKeys.artifacts(projectId, runId),
     queryFn: () => api.listArtifacts(projectId, runId),
     enabled: !!projectId && !!stepId,
     ...(live ? backgroundPolling(5000) : backgroundPollingNotifications),
   })
-  const wasLive = useRef(live)
-  useEffect(() => {
-    if (wasLive.current && !live) void qc.invalidateQueries({ queryKey: runKeys.artifacts(projectId, runId) })
-    wasLive.current = live
-  }, [live, qc, projectId, runId])
+  useFetchWhenOver(live, runKeys.artifacts(projectId, runId))
   return query
 }
 
@@ -124,13 +124,17 @@ export function useRunArtifacts(runId: string) {
   })
 }
 
-export function useRunMetrics(runId: string) {
+/** A run's metrics, polled while the run is live, as its artifacts are. */
+export function useRunMetrics(runId: string, live: boolean) {
   const projectId = useProjectId()
-  return useQuery({
+  const query = useQuery({
     queryKey: runKeys.metrics(projectId, runId),
     queryFn: () => api.getRunMetrics(projectId, runId),
     enabled: !!projectId && !!runId,
+    ...(live ? backgroundPolling(5000) : backgroundPollingNotifications),
   })
+  useFetchWhenOver(live, runKeys.metrics(projectId, runId))
+  return query
 }
 
 export function useCancelRun() {

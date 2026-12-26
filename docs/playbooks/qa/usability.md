@@ -56,6 +56,7 @@ top-level flow.
 | T16 | Serve a model file you already have (not produced by a pipeline) | A project and a local model file | The file uploaded in Service → Models, a service deployed from that upload, and a request to its endpoint answered |
 | T17 | Change one value of a commented pipeline and submit it as a new version | A project with a template whose YAML carries comments and one step | "New version" opened from the template, the value changed in the YAML tab, the new version submitted with its comments still in it, and the participant says, from the notice in Design, what an edit there would have done to them |
 | T18 | Replace a running service with a new version of the model | A project with a running service and a second upload | The deploy asks for confirmation, and the participant says from it what will stop; the new deployment runs under the same name and the previous one is in Serving's History tab |
+| T19 | Build a pipeline of your own in the editor: one task writes data, the next trains on it and keeps a model, then serve that model | A project without templates; the example pipeline may be looked at, not submitted as the result | Two tasks made and connected in Design, the first one's output taken as the second one's input, the run `succeeded`, a service deployed from the second one's output and answering, and the participant says which files are in `$PIPER_MODEL_DIR` and why |
 
 Derive each run's concrete expectations (button names, pages, the seeded
 data) from the current UI and README before the session, and seed the

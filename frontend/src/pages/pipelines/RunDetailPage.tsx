@@ -12,6 +12,7 @@ import RunDAG from '@/features/runs/components/RunDAG'
 import { RunPipelineName } from '@/features/runs/components/RunPipelineName'
 import { StepList } from '@/features/runs/components/StepList'
 import { LogViewer } from '@/features/runs/components/LogViewer'
+import { MetricsPanel } from '@/features/runs/components/MetricsPanel'
 import { ArtifactPanel } from '@/features/runs/components/ArtifactPanel'
 import { MLflowRunLinks } from '@/features/mlflow/components/MLflowRunLinks'
 import { RunActionConfirmDialog, type RunConfirmVerb } from '@/features/runs/components/RunActionConfirmDialog'
@@ -114,6 +115,10 @@ export default function RunDetailPage() {
           selectedId={selectedStep}
           onSelect={setChosenStep}
         />
+      </DetailBodyTemplate.Section>
+
+      <DetailBodyTemplate.Section>
+        <MetricsPanel runId={id!} live={runLive} />
       </DetailBodyTemplate.Section>
 
       <DetailBodyTemplate.Section>

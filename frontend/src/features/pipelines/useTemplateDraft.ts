@@ -10,18 +10,15 @@ type RowKind = 'params' | 'env' | 'inputs' | 'outputs' | 'deps'
 type Row<K extends RowKind> = PipelineStepDraft[K][number]
 
 /**
- * The template editor's one draft (draft.ts) plus canvas layout and
- * selection, with every change the YAML tab and Design make to it.
+ * The template editor's one draft (draft.ts) plus canvas layout and the
+ * task open in the Task Editor, with every change the YAML tab and Design make to it.
  */
 export function useTemplateDraft(initialYaml: string, source: PipelineSourceDraft | undefined) {
   const [draft, setDraft] = useState(() => draftFromYaml(initialYaml, source))
   const tasks = draft.design.steps
   const [positions, setPositions] = useState<Record<string, Position>>(() => buildPositions(tasks))
-  const [selected, setSelectedId] = useState('')
-  const [editing, setEditingId] = useState<string | null>(null)
-  // A YAML edit reads the tasks anew; what was selected or open is gone then.
-  const selectedId = tasks.some(t => t.id === selected) ? selected : tasks[0]?.id ?? ''
-  const editingId = tasks.some(t => t.id === editing) ? editing : null
+  // A YAML edit reads the tasks anew, so this may name one that is gone.
+  const [openId, openTask] = useState<string | null>(null)
 
   useEffect(() => {
     setPositions(prev => {
@@ -84,7 +81,7 @@ export function useTemplateDraft(initialYaml: string, source: PipelineSourceDraf
   function addTask(type: PipelineTaskType = 'command', position?: { x: number; y: number }, runtime = '') {
     const created = defaultTask(type, tasks.length, runtime)
     editSteps(current => [...current, created])
-    setSelectedId(created.id)
+    openTask(created.id)
     if (position) setPositions(pos => ({ ...pos, [created.id]: position }))
   }
 
@@ -107,7 +104,6 @@ export function useTemplateDraft(initialYaml: string, source: PipelineSourceDraf
   }
 
   function connectTasks(sourceId: string, targetId: string) {
-    setSelectedId(targetId)
     editSteps(current => {
       const source = current.find(task => task.id === sourceId)
       const target = current.find(task => task.id === targetId)
@@ -125,7 +121,7 @@ export function useTemplateDraft(initialYaml: string, source: PipelineSourceDraf
 
   return {
     draft, setYaml, editDesign,
-    tasks, positions, setPositions, selectedId, setSelectedId, editingId, setEditingId,
+    tasks, positions, setPositions, openId, openTask,
     updateTask, renameTask, updateTaskDriver, addRow, updateRow, removeRow, addTask, removeTask, moveTask,
     connectTasks, disconnectTasks,
   }

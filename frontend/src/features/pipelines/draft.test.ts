@@ -100,6 +100,29 @@ describe('parameters', () => {
   })
 })
 
+describe('a script', () => {
+  const written = (script: string) => {
+    const draft = open(TEXT)
+    const steps = draft.design.steps.map((step, i) => i === 0 ? { ...step, command: ['sh', '-ec', script] } : step)
+    const { yaml } = editDraft(draft, { ...draft.design, steps })
+    expect(open(yaml).design.steps[0].command[2]).toBe(script)
+    return yaml
+  }
+
+  it('is written line by line', () => {
+    expect(written("cat <<'X'\n  a: \"b\"\n\nX")).toContain(`          - |-
+            cat <<'X'
+              a: "b"
+
+            X
+`)
+  })
+
+  it('that starts with a tab stays quoted, as the server reads no such block', () => {
+    expect(written('\techo a\necho b')).toContain('- "\\techo a\\necho b"')
+  })
+})
+
 describe('inputs and outputs', () => {
   it('have only the fields the server uses, and another one keeps the text out of Design', () => {
     const io = `${TEXT}      inputs:\n        - {name: raw, from: prep/raw}\n      outputs:\n        - {name: model, path: out}\n`

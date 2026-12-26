@@ -48,7 +48,7 @@ export function TemplateEditor({ title, initialYaml, volumeId, source, serverRun
   const editor = useTemplateDraft(initialYaml, source)
   const {
     draft, setYaml, editDesign,
-    tasks, positions, setPositions, selectedId, setSelectedId, editingId, setEditingId,
+    tasks, positions, setPositions, openId, openTask,
     addTask, connectTasks, disconnectTasks,
   } = editor
   const canDesign = designable(draft)
@@ -67,7 +67,7 @@ export function TemplateEditor({ title, initialYaml, volumeId, source, serverRun
   const draggingTaskTypeRef = useRef<PipelineTaskType | null>(null)
   const dragDropHandledRef = useRef(false)
 
-  const editingIndex = tasks.findIndex(t => t.id === editingId)
+  const editingIndex = tasks.findIndex(t => t.id === openId)
   const editingTask = editingIndex >= 0 ? tasks[editingIndex] : null
   const canBrowse = !!volumeId
   const designProblem = designChecked && activeTab === 'design' ? problem : ''
@@ -81,7 +81,6 @@ export function TemplateEditor({ title, initialYaml, volumeId, source, serverRun
   }
 
   function resetLayout() { setPositions(buildPositions(tasks)); setResetKey(k => k + 1) }
-  function openTaskEditor(id: string) { setSelectedId(id); setEditingId(id) }
 
   /** Why Design cannot open the text; '' when it can. */
   function designRefusal(): string {
@@ -273,10 +272,9 @@ export function TemplateEditor({ title, initialYaml, volumeId, source, serverRun
                     <PipelineCanvas
                       steps={tasks}
                       positions={positions}
-                      selectedId={selectedId}
+                      openId={openId}
                       resetKey={resetKey}
-                      onSelectStep={setSelectedId}
-                      onDoubleClickStep={openTaskEditor}
+                      onOpenStep={openTask}
                       onAddStep={(type, position) => { dragDropHandledRef.current = true; addTask(type, position, serverRuntime) }}
                       onMoveStep={(id, position) => setPositions(pos => ({ ...pos, [id]: position }))}
                       onConnectSteps={connectTasks}
@@ -328,7 +326,7 @@ export function TemplateEditor({ title, initialYaml, volumeId, source, serverRun
             canBrowse={canBrowse}
             volumeFiles={volumeFiles}
             runtime={serverRuntime}
-            onClose={() => setEditingId(null)}
+            onClose={() => openTask(null)}
           />
         ) : undefined}
       />

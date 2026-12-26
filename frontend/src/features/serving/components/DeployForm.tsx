@@ -360,7 +360,7 @@ function RuntimeSection({
         <CommandInput
           value={form.command}
           onChange={value => setField('command', value)}
-          note={<><code>$PIPER_MODEL_DIR</code> is the folder with the files of the model selected above.</>}
+          note={<><code>$PIPER_MODEL_DIR</code> is the folder with the files of the model selected above. Piper adds no server to it: a script the command starts, such as <code>serve.py</code>, is one you put there.</>}
         />
       </FormField>
     </DataBodyTemplate.Group>

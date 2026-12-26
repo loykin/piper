@@ -1,4 +1,4 @@
-import { parse as parseYAML } from 'yaml'
+import { parse as parseYAML, stringify as stringifyYAML } from 'yaml'
 import {
   appendEnvOptionsYaml,
   envVarDraftFromYamlEntry,
@@ -422,6 +422,15 @@ function appendDriverYaml(
   }
 }
 
+// A script keeps its lines, as a YAML block, so it can be read and edited there.
+// Not one that starts with a blank: the server's YAML reader refuses a block
+// whose first line starts with a tab.
+function commandArgLines(arg: string): string[] {
+  if (!/^\S.*\n/.test(arg)) return [`          - ${JSON.stringify(arg)}`]
+  const block = stringifyYAML([arg], { version: '1.1', lineWidth: 0 }).replace(/\n$/, '')
+  return block.split('\n').map(line => line && `          ${line}`)
+}
+
 export function buildPipelineDraftYaml(draft: PipelineDraft): string {
   const name = draft.name.trim() || 'my-pipeline'
   const steps = draft.steps
@@ -466,7 +475,7 @@ export function buildPipelineDraftYaml(draft: PipelineDraft): string {
     if (step.command.length > 0) {
       lines.push('        command:')
       for (const arg of step.command) {
-        lines.push(`          - ${JSON.stringify(arg)}`)
+        lines.push(...commandArgLines(arg))
       }
     }
     if (deps.length > 0) {

@@ -29,10 +29,10 @@ import { useIsDarkTheme } from '@/shared/hooks/useIsDarkTheme'
 interface PipelineCanvasProps {
   steps: PipelineStepDraft[]
   positions: Record<string, { x: number; y: number }>
-  selectedId: string | null
+  /** The task open in the Task Editor, shown highlighted. */
+  openId: string | null
   resetKey?: number
-  onSelectStep: (id: string) => void
-  onDoubleClickStep: (id: string) => void
+  onOpenStep: (id: string) => void
   onAddStep: (type?: PipelineStepDraft['type'], position?: { x: number; y: number }) => void
   onMoveStep: (id: string, position: { x: number; y: number }) => void
   onConnectSteps: (sourceId: string, targetId: string) => void
@@ -43,7 +43,7 @@ interface StepNodeData extends Record<string, unknown> {
   title: string
   subtitle: string
   badge: string
-  selected: boolean
+  open: boolean
 }
 
 function StepNode({ data }: { data: StepNodeData }) {
@@ -51,7 +51,7 @@ function StepNode({ data }: { data: StepNodeData }) {
     <div
       className={[
         'relative w-56 rounded-xl border px-3 py-2 shadow-sm transition',
-        data.selected
+        data.open
           ? 'border-primary bg-primary/10 ring-2 ring-primary/30'
           : 'border-border bg-card hover:border-primary/60 hover:bg-accent',
       ].join(' ')}
@@ -141,7 +141,7 @@ function layoutSeed(index: number): { x: number; y: number } {
   }
 }
 
-function buildNodeData(step: PipelineStepDraft, selectedId: string | null): StepNodeData {
+function buildNodeData(step: PipelineStepDraft, openId: string | null): StepNodeData {
   return {
     title: step.name,
     subtitle:
@@ -151,17 +151,16 @@ function buildNodeData(step: PipelineStepDraft, selectedId: string | null): Step
           ? (step.sourcePath || 'python task')
           : (commandText(step.command) || 'command task'),
     badge: step.type,
-    selected: selectedId === step.id,
+    open: openId === step.id,
   }
 }
 
 function PipelineCanvasInner({
   steps,
   positions,
-  selectedId,
+  openId,
   resetKey,
-  onSelectStep,
-  onDoubleClickStep,
+  onOpenStep,
   onAddStep,
   onMoveStep,
   onConnectSteps,
@@ -190,11 +189,11 @@ function PipelineCanvasInner({
           position: prevNode
             ? prevNode.position
             : (positions[step.id] ?? layoutSeed(i)),
-          data: buildNodeData(step, selectedId),
+          data: buildNodeData(step, openId),
         }
       })
     })
-  }, [steps, selectedId])
+  }, [steps, openId])
 
   // When resetKey changes, force-apply all positions from prop (layout reset).
   useEffect(() => {
@@ -290,8 +289,7 @@ function PipelineCanvasInner({
         onEdgesChange={handleEdgesChange}
         onConnect={handleConnect}
         onNodeDragStop={handleNodeDragStop}
-        onNodeClick={(_event, node) => onSelectStep(node.id)}
-        onNodeDoubleClick={(_event, node) => onDoubleClickStep(node.id)}
+        onNodeClick={(_event, node) => onOpenStep(node.id)}
         onDrop={onDrop}
         onDragOver={onDragOver}
         deleteKeyCode="Delete"

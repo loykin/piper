@@ -74,11 +74,11 @@ async function replaceLastEditor(page: Page, text: string) {
   await page.keyboard.insertText(text)
 }
 
-// A task opens in the editor pane on a double click in the canvas, which may
+// A task opens in the editor pane on a click in the canvas, which may
 // still be moving its nodes into view.
 async function openLastTask(page: Page) {
   await expect(async () => {
-    await page.locator('.react-flow__node').last().dblclick()
+    await page.locator('.react-flow__node').last().click()
     await expect(page.getByRole('button', { name: 'Delete Task', exact: true })).toBeVisible({ timeout: 1000 })
   }).toPass()
 }
@@ -396,7 +396,7 @@ test('an output typed in the editor is kept, and a later task gets it as an inpu
   await rows('Outputs').getByPlaceholder('file or folder').fill('out')
   await page.getByRole('button', { name: 'Command Task', exact: true }).click()
   await openLastTask(page)
-  await replaceLastEditor(page, 'cat "$PIPER_INPUT_DIR/got/w.txt"')
+  await replaceLastEditor(page, 'cat "$PIPER_INPUT_DIR/got/w.txt"\necho \'{"accuracy": 0.91}\' > "$PIPER_OUTPUT_DIR/.metrics.json"')
   await expect(rows('Inputs').locator('datalist option')).toHaveCount(0)
   const nodes = page.locator('.react-flow__node')
   await nodes.first().locator('.react-flow__handle.source').dragTo(nodes.last().locator('.react-flow__handle.target'))
@@ -411,6 +411,7 @@ test('an output typed in the editor is kept, and a later task gets it as an inpu
   await page.getByRole('row', { name: /hand-over.*1 version/ }).getByRole('button', { name: 'Expand group' }).click()
   await page.getByRole('row', { name: /v1/ }).getByRole('button', { name: 'Run' }).click()
   await page.waitForURL(new RegExp(`${uiBase}/runs/[^/]+$`))
+  await expect(page.getByText('task-2/accuracy').locator('xpath=..')).toContainText('0.91', { timeout: 30_000 })
   await page.getByRole('button', { name: 'task-2', exact: true }).click()
   await expect(page.getByText('weights-7', { exact: true })).toBeVisible({ timeout: 30_000 })
 })
@@ -473,7 +474,7 @@ spec:
   await expect(edges).toHaveCount(1)
   const taskName = page.getByRole('textbox', { name: 'Task Name' })
   await expect(async () => {
-    await page.locator('.react-flow__node').first().dblclick()
+    await page.locator('.react-flow__node').first().click()
     await expect(taskName).toHaveValue('prep', { timeout: 1000 })
   }).toPass()
 

@@ -228,6 +228,7 @@ export function TaskEditorPane({
 
           <PairSection
             label="Parameters"
+            help={<>The command reads each as <code>$PIPER_PARAM_name</code>.</>}
             emptyText="No parameters."
             keyPlaceholder="name"
             items={task.params}
@@ -260,7 +261,7 @@ export function TaskEditorPane({
 
           <PairSection
             label="Outputs"
-            help={<>Files or folders to keep, as paths under <code>$PIPER_OUTPUT_DIR</code>. Later tasks can take them as inputs, and a service can serve one as its model.</>}
+            help={<>Files or folders to keep, as paths under <code>$PIPER_OUTPUT_DIR</code>. Later tasks can take them as inputs, and a service can serve one as its model. Numbers go to <code>$PIPER_OUTPUT_DIR/.metrics.json</code> as a JSON object instead, and show as the run&apos;s metrics.</>}
             emptyText="No outputs."
             keyPlaceholder="name"
             valuePlaceholder="file or folder"

@@ -86,6 +86,9 @@ func (p *Pipeline) Validate() error {
 			if !names[parts[0]] {
 				return fmt.Errorf("step %q inputs[%d] references unknown step %q", s.Name, i, parts[0])
 			}
+			if !runsBefore(p.Spec.Steps, parts[0], s.Name) {
+				return fmt.Errorf("step %q takes an input from step %q but may start before it ends: connect them (depends_on: [%s])", s.Name, parts[0], parts[0])
+			}
 			if err := validatePathComponent(fmt.Sprintf("step %q inputs[%d] artifact", s.Name, i), parts[1]); err != nil {
 				return err
 			}

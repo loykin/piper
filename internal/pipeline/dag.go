@@ -1,6 +1,9 @@
 package pipeline
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // DAG determines the execution order of steps
 type DAG struct {
@@ -56,6 +59,29 @@ func (d *DAG) depsReady(s *Step, done map[string]bool) bool {
 		}
 	}
 	return true
+}
+
+// runsBefore reports whether depends_on, direct or through other steps, makes
+// step wait for earlier.
+func runsBefore(steps []Step, earlier, step string) bool {
+	deps := make(map[string][]string, len(steps))
+	for _, s := range steps {
+		deps[s.Name] = s.DependsOn
+	}
+	seen := make(map[string]bool)
+	next := slices.Clone(deps[step])
+	for len(next) > 0 {
+		name := next[0]
+		next = next[1:]
+		if name == earlier {
+			return true
+		}
+		if !seen[name] {
+			seen[name] = true
+			next = append(next, deps[name]...)
+		}
+	}
+	return false
 }
 
 func topoSort(steps []Step) ([]string, error) {

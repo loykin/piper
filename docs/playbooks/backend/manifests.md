@@ -36,7 +36,9 @@
   The main checks, as a guide rather than a complete list:
   - Pipeline: `metadata.name` required; ≥1 step; unique step names that are
     valid path components; `depends_on` and `inputs[].from`
-    (`step/artifact`) must reference known steps; non-empty `run.command`
+    (`step/artifact`) must reference known steps, and the step an input comes
+    from must run before it by `depends_on`, direct or through other steps
+    (an input alone sets no order); non-empty `run.command`
     and `prepare` entries; `run.source` is `git` or `local` (there is no
     `run.url` or `run.snapshot_prefix`; the snapshot of a `local` step is
     found through the run's template version, see

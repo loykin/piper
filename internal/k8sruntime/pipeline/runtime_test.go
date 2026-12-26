@@ -37,9 +37,9 @@ func mustNew(t *testing.T, cfg Config) *Runtime {
 func TestPipelineDispatchCreatesJob(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	a := mustNew(t, Config{
-		PlanStep: func(_ context.Context, projectID string) (access.StepPlan, error) {
+		PrepareStep: func(_ context.Context, task *proto.Task) (access.StepPlan, error) {
 			return access.StepPlan{
-				Access:    access.Access{StorageURL: "http://piper:8080/store", Token: "ppt1." + projectID + ".mac"},
+				Access:    access.Access{StorageURL: "http://piper:8080/store", Token: "ppt1." + task.ProjectID + ".mac"},
 				InputDir:  access.ContainerInputDir,
 				OutputDir: access.ContainerOutputDir,
 			}, nil
@@ -160,7 +160,7 @@ func TestCancelWhileJobIsCreated(t *testing.T) {
 	creating := make(chan struct{}, 2)
 	a := mustNew(t, Config{
 		RuntimeID: "k8s",
-		PlanStep: func(context.Context, string) (access.StepPlan, error) {
+		PrepareStep: func(context.Context, *proto.Task) (access.StepPlan, error) {
 			creating <- struct{}{}
 			<-release
 			return access.StepPlan{InputDir: access.ContainerInputDir, OutputDir: access.ContainerOutputDir}, nil

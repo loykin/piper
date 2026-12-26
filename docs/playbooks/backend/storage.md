@@ -185,7 +185,9 @@ it means:
   `Deps.DeleteWorkspace`).
 - **Artifact repository** (`p.store`, a `storage.Store` — `LocalStore`
   rooted at `OutputDir/store` by default, or S3/HTTP/cloud when configured):
-  the durable copy under `objectkey.Artifact(p, run, step, artifact)` that
+  the durable copy under `objectkey.Artifact(p, run, step, artifact)`. The
+  server clears the step's prefix (`objectkey.Step`) right before each attempt
+  starts (`access.PrepareStep`), so two attempts never mix. It holds what
   `uploadOutputs` (`internal/pipeline/worker/agent/runner.go`) writes after each
   step completes, for every runtime including baremetal. Cleaned up by
   `artifactTTL` (`deleteStored`, `objectkey.Run(p, run)`, which also removes

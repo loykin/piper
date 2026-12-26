@@ -20,8 +20,8 @@ const localBaremetalRuntimeID = "piper-baremetal-runtime"
 type BaremetalBackendConfig struct {
 	MetaDir     string // directory for metadata + PID sidecar files; required
 	Concurrency int
-	// PlanStep is the composed access step planner (store access and step roots).
-	PlanStep func(ctx context.Context, projectID string) (access.StepPlan, error)
+	// PrepareStep is access.PrepareStep, called right before an attempt starts.
+	PrepareStep func(ctx context.Context, task *proto.Task) (access.StepPlan, error)
 	// RemoteStore is true when using S3 or other remote artifact store, for
 	// best-effort crash-residue cleanup logging in the baremetal driver.
 	RemoteStore bool
@@ -56,7 +56,7 @@ func NewBaremetalBackend(cfg BaremetalBackendConfig) (*BaremetalBackend, error) 
 		Driver:      driver,
 		Concurrency: cfg.Concurrency,
 		// No ResolveImage: baremetal subprocesses have no image concept.
-		PlanStep:     cfg.PlanStep,
+		PrepareStep:  cfg.PrepareStep,
 		LogStore:     cfg.LogStore,
 		ReportResult: cfg.Complete,
 	})

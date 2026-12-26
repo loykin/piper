@@ -97,7 +97,7 @@ func composeRuntimeSettings(cfg Config) RuntimeSettings {
 // store (internal/access): one step strategy, one model strategy, and the
 // /store routes, chosen here once for the runtime.
 type workloadAccess struct {
-	planStep      func(ctx context.Context, projectID string) (access.StepPlan, error)
+	prepareStep   func(ctx context.Context, task *proto.Task) (access.StepPlan, error)
 	planModel     func(ctx context.Context, projectID string, m artifact.Model) (serving.ModelPlan, error)
 	registerStore func(gin.IRoutes)
 }
@@ -115,12 +115,12 @@ func composeAccess(cfg Config, store storage.Store, storeURL string, projects pr
 	case RuntimeBaremetal:
 		slog.Warn("baremetal runtime: workloads run as the server's OS user; projects are not isolated from each other (ADR 0007)")
 		steps := access.DirectSteps{StoreURL: storeURL, StoreToken: cfg.Storage.Token, WorkRoot: objectkey.WorkRoot(cfg.OutputDir)}
-		return workloadAccess{planStep: steps.Step, planModel: hostModels.Model, registerStore: func(gin.IRoutes) {}}, nil
+		return workloadAccess{prepareStep: access.PrepareStep(store, steps.Step), planModel: hostModels.Model, registerStore: func(gin.IRoutes) {}}, nil
 	case RuntimeDocker:
-		return workloadAccess{planStep: storeSteps.Step, planModel: hostModels.Model, registerStore: mountStore}, nil
+		return workloadAccess{prepareStep: access.PrepareStep(store, storeSteps.Step), planModel: hostModels.Model, registerStore: mountStore}, nil
 	case RuntimeK8s:
 		models := access.FetchModels{WorkloadURL: cfg.Runtime.WorkloadURL, Tokens: tokens}
-		return workloadAccess{planStep: storeSteps.Step, planModel: models.Model, registerStore: mountStore}, nil
+		return workloadAccess{prepareStep: access.PrepareStep(store, storeSteps.Step), planModel: models.Model, registerStore: mountStore}, nil
 	default:
 		return workloadAccess{}, fmt.Errorf("runtime.type must be k8s, docker, or baremetal")
 	}
@@ -303,7 +303,7 @@ type pipelineRuntime struct {
 	observer  runtimeObserver
 }
 
-func composePipelineRuntime(cfg Config, ctx context.Context, planStep func(context.Context, string) (access.StepPlan, error), stats *statsstore.Store, q *queue.Queue, publisher event.Publisher) (pipelineRuntime, error) {
+func composePipelineRuntime(cfg Config, ctx context.Context, prepareStep func(context.Context, *proto.Task) (access.StepPlan, error), stats *statsstore.Store, q *queue.Queue, publisher event.Publisher) (pipelineRuntime, error) {
 	complete := func(result proto.TaskResult) error {
 		applied, err := q.CompleteApplied(context.Background(), result)
 		if applied {
@@ -322,19 +322,19 @@ func composePipelineRuntime(cfg Config, ctx context.Context, planStep func(conte
 		backend, err := pipelinedispatch.NewK8sBackend(pipelinedispatch.K8sBackendConfig{
 			Context: ctx, Client: cfg.Runtime.K8s.Client, Namespaces: cfg.Runtime.K8s.Namespaces,
 			PipelineRunnerImage: cfg.Runtime.K8s.PipelineRunnerImage, ImagePullPolicy: cfg.Runtime.K8s.ImagePullPolicy,
-			TTLAfterFinished: cfg.Runtime.K8s.TTLAfterFinished, PlanStep: planStep,
+			TTLAfterFinished: cfg.Runtime.K8s.TTLAfterFinished, PrepareStep: prepareStep,
 			LogStore: logs, Complete: complete,
 		})
 		return pipelineRuntime{backend: backend, validator: backend, observer: backend}, err
 	case RuntimeDocker:
 		backend, err := pipelinedispatch.NewDockerBackend(pipelinedispatch.DockerBackendConfig{
-			Network: cfg.Runtime.Docker.Network, Concurrency: cfg.Runtime.Docker.Concurrency, PlanStep: planStep,
+			Network: cfg.Runtime.Docker.Network, Concurrency: cfg.Runtime.Docker.Concurrency, PrepareStep: prepareStep,
 			LogStore: logs, Complete: complete,
 		})
 		return pipelineRuntime{backend: backend, validator: backend}, err
 	case RuntimeBaremetal:
 		backend, err := pipelinedispatch.NewBaremetalBackend(pipelinedispatch.BaremetalBackendConfig{
-			MetaDir: pipelineMetaDir(cfg), Concurrency: cfg.Runtime.Baremetal.Concurrency, PlanStep: planStep,
+			MetaDir: pipelineMetaDir(cfg), Concurrency: cfg.Runtime.Baremetal.Concurrency, PrepareStep: prepareStep,
 			LogStore: logs, Complete: complete,
 		})
 		return pipelineRuntime{backend: backend, validator: backend}, err

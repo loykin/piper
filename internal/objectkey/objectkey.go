@@ -13,6 +13,7 @@
 //
 //	projects/<p>/                                 Project
 //	projects/<p>/runs/<run>/                      Run
+//	projects/<p>/runs/<run>/<step>/               Step
 //	projects/<p>/runs/<run>/<step>/<artifact>     Artifact (+ "/…")
 //	projects/<p>/snapshots/<id>/                  Snapshot
 //	projects/<p>/uploads/<id>/                    Upload
@@ -52,11 +53,17 @@ func Run(p, run string) string {
 	return Project(p) + RunsFolder + "/" + segment(run) + "/"
 }
 
+// Step is the prefix of every artifact of one step:
+// "projects/<p>/runs/<run>/<step>/".
+func Step(p, run, step string) string {
+	return Run(p, run) + segment(step) + "/"
+}
+
 // Artifact is the key of one step output artifact, without a trailing slash:
 // "projects/<p>/runs/<run>/<step>/<artifact>". A directory artifact's files
 // are under Artifact(...) + "/"; a single-file artifact is the key itself.
 func Artifact(p, run, step, artifact string) string {
-	return Run(p, run) + segment(step) + "/" + segment(artifact)
+	return Step(p, run, step) + segment(artifact)
 }
 
 // Snapshot is the folder of one template source snapshot:

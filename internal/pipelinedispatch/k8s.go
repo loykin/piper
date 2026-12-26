@@ -23,10 +23,10 @@ type K8sBackendConfig struct {
 	PipelineRunnerImage string
 	ImagePullPolicy     string
 	TTLAfterFinished    *int32
-	// PlanStep is the composed access step planner (store access and step roots).
-	PlanStep func(ctx context.Context, projectID string) (access.StepPlan, error)
-	LogStore logsink.Store
-	Complete func(proto.TaskResult) error
+	// PrepareStep is access.PrepareStep, called right before an attempt starts.
+	PrepareStep func(ctx context.Context, task *proto.Task) (access.StepPlan, error)
+	LogStore    logsink.Store
+	Complete    func(proto.TaskResult) error
 }
 
 // K8sBackend is the Kubernetes pipeline runtime.
@@ -37,9 +37,9 @@ type K8sBackend struct {
 
 func NewK8sBackend(cfg K8sBackendConfig) (*K8sBackend, error) {
 	w, err := k8spipeline.New(k8spipeline.Config{
-		RuntimeID: localK8sRuntimeID,
-		Context:   cfg.Context,
-		PlanStep:  cfg.PlanStep,
+		RuntimeID:   localK8sRuntimeID,
+		Context:     cfg.Context,
+		PrepareStep: cfg.PrepareStep,
 		K8s: k8spipeline.K8sConfig{
 			Client:               cfg.Client,
 			Namespaces:           append([]string(nil), cfg.Namespaces...),

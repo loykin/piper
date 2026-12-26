@@ -49,7 +49,7 @@ func TestBaremetalBackendDispatchesDirectlyAndCancels(t *testing.T) {
 		},
 	}
 
-	backend, err := NewBaremetalBackend(BaremetalBackendConfig{Concurrency: 4, PlanStep: testPlanStep, Driver: driver})
+	backend, err := NewBaremetalBackend(BaremetalBackendConfig{Concurrency: 4, PrepareStep: testPrepareStep, Driver: driver})
 	if err != nil {
 		t.Fatal(err)
 	}

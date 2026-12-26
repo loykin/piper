@@ -24,6 +24,7 @@ import (
 	"github.com/loykin/piper/internal/artifact"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/storage"
 	storemod "github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/testutil"
@@ -332,4 +333,31 @@ func fakeS3(t *testing.T) storage.Store {
 		t.Fatal(err)
 	}
 	return store
+}
+
+// The next attempt of a step starts without what an earlier one stored; other
+// steps, a name that only shares the prefix included, keep theirs.
+func TestPrepareStepClearsTheStepsOutputs(t *testing.T) {
+	ctx := context.Background()
+	store := storage.NewMemStore()
+	old := objectkey.Artifact("p", "r", "train", "model") + "/part-2"
+	kept := []string{objectkey.Artifact("p", "r", "prep", "data") + "/x", objectkey.Artifact("p", "r", "train-2", "model") + "/x", objectkey.Artifact("p", "r2", "train", "model") + "/x"}
+	for _, key := range append([]string{old}, kept...) {
+		if err := store.Put(ctx, key, strings.NewReader("x"), 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prepare := access.PrepareStep(store, access.DirectSteps{StoreURL: "file:///s"}.Step)
+	plan, err := prepare(ctx, &proto.Task{ProjectID: "p", RunID: "r", StepName: "train"})
+	if err != nil || plan.Access.StorageURL != "file:///s" {
+		t.Fatalf("PrepareStep = %+v, %v", plan, err)
+	}
+	if _, err := store.Get(ctx, old); err == nil {
+		t.Error("the earlier attempt's file is still there")
+	}
+	for _, key := range kept {
+		if _, err := store.Get(ctx, key); err != nil {
+			t.Errorf("%s: %v", key, err)
+		}
+	}
 }

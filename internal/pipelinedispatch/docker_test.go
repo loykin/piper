@@ -83,7 +83,7 @@ func TestDockerBackendDispatchesDirectlyAndCancels(t *testing.T) {
 		},
 	}
 
-	backend, err := NewDockerBackend(DockerBackendConfig{Concurrency: 4, PlanStep: testPlanStep, Driver: driver})
+	backend, err := NewDockerBackend(DockerBackendConfig{Concurrency: 4, PrepareStep: testPrepareStep, Driver: driver})
 	if err != nil {
 		t.Fatal(err)
 	}

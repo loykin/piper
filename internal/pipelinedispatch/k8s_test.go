@@ -44,7 +44,7 @@ func TestK8sBackendDispatchesDirectlyAndCancels(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	backend, err := NewK8sBackend(K8sBackendConfig{
 		Context: ctx, Client: client, Namespaces: []string{"runs"}, PipelineRunnerImage: "piper:test",
-		PlanStep: testPlanStep,
+		PrepareStep: testPrepareStep,
 	})
 	if err != nil {
 		t.Fatal(err)

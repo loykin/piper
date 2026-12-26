@@ -35,10 +35,12 @@ type Config struct {
 	// ResolveImage resolves the image for a task. nil when the runtime has
 	// no image concept (baremetal).
 	ResolveImage func(*proto.Task) (string, error)
-	// PlanStep is the composed access step planner: the step's store access (written into
-	// task.Access) and its input/output roots. Required.
-	PlanStep func(ctx context.Context, projectID string) (access.StepPlan, error)
-	LogStore logsink.Store
+	// PrepareStep is access.PrepareStep, called right before an attempt starts
+	// and never for one that is resumed. It clears what an earlier attempt
+	// stored and answers the step's store access (written into task.Access)
+	// and its input/output roots. Required.
+	PrepareStep func(ctx context.Context, task *proto.Task) (access.StepPlan, error)
+	LogStore    logsink.Store
 	// ReportResult is called with the final TaskResult for each completed step.
 	ReportResult func(proto.TaskResult) error
 }
@@ -77,8 +79,8 @@ func New(cfg Config) (*Runtime, error) {
 	if cfg.Concurrency <= 0 {
 		return nil, fmt.Errorf("directruntime: Concurrency must be > 0")
 	}
-	if cfg.PlanStep == nil {
-		return nil, fmt.Errorf("directruntime: PlanStep is required")
+	if cfg.PrepareStep == nil {
+		return nil, fmt.Errorf("directruntime: PrepareStep is required")
 	}
 	return &Runtime{cfg: cfg, active: make(map[string]*trackedTask)}, nil
 }
@@ -125,9 +127,9 @@ func (w *Runtime) start(ctx context.Context, task *proto.Task, runtimeKey string
 // startStep prepares the step and starts it. The caller stops the returned
 // sink, also after an error.
 func (w *Runtime) startStep(ctx context.Context, task *proto.Task, runtimeKey string) (pdriver.Handle, logsink.LogSink, error) {
-	plan, err := w.cfg.PlanStep(ctx, task.ProjectID)
+	plan, err := w.cfg.PrepareStep(ctx, task)
 	if err != nil {
-		return pdriver.Handle{}, nil, fmt.Errorf("plan step access: %w", err)
+		return pdriver.Handle{}, nil, fmt.Errorf("prepare step: %w", err)
 	}
 	task.Access = plan.Access
 	spec := pdriver.ExecSpec{

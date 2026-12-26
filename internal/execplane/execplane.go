@@ -387,7 +387,7 @@ func New(cfg Config) (*App, error) {
 		}
 	}
 
-	pipelineRuntime, err := composePipelineRuntime(cfg, bgCtx, p.access.planStep, stats, q, p.events)
+	pipelineRuntime, err := composePipelineRuntime(cfg, bgCtx, p.access.prepareStep, stats, q, p.events)
 	if err != nil {
 		stopFn()
 		_ = repos.Close()

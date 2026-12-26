@@ -36,10 +36,12 @@ type Config struct {
 	// Context owns locally-dispatched observers. When nil, Background is used
 	// for compatibility with tests that do not set one.
 	Context context.Context
-	// PlanStep is the composed access step planner: the step's store access (written into
-	// task.Access, delivered in the per-task Secret) and its roots. Required.
-	PlanStep func(ctx context.Context, projectID string) (access.StepPlan, error)
-	K8s      K8sConfig
+	// PrepareStep is access.PrepareStep, called right before an attempt starts
+	// and never for one that is resumed. It clears what an earlier attempt
+	// stored and answers the step's store access (written into task.Access,
+	// delivered in the per-task Secret) and its roots. Required.
+	PrepareStep func(ctx context.Context, task *proto.Task) (access.StepPlan, error)
+	K8s         K8sConfig
 	// ReportResult is called with the final TaskResult for each completed step.
 	ReportResult func(proto.TaskResult) error
 	LogStore     logsink.Store
@@ -137,13 +139,13 @@ func (a *Runtime) createJob(task *proto.Task, key string) (namespace string, log
 	if err != nil {
 		return "", nil, err
 	}
-	if a.cfg.PlanStep == nil {
-		return "", nil, fmt.Errorf("k8s pipeline runtime: PlanStep is required")
+	if a.cfg.PrepareStep == nil {
+		return "", nil, fmt.Errorf("k8s pipeline runtime: PrepareStep is required")
 	}
 	ctx := context.Background()
-	plan, err := a.cfg.PlanStep(ctx, task.ProjectID)
+	plan, err := a.cfg.PrepareStep(ctx, task)
 	if err != nil {
-		return "", nil, fmt.Errorf("plan step access: %w", err)
+		return "", nil, fmt.Errorf("prepare step: %w", err)
 	}
 	task.Access = plan.Access
 	args, err := agent.BuildAgentExec(agent.AgentExecConfig{

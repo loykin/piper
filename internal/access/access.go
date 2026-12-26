@@ -89,6 +89,19 @@ type StepPlan struct {
 	OutputDir string
 }
 
+// PrepareStep returns what a runtime calls right before it starts an attempt of
+// a step: it deletes what an earlier attempt stored, so the outputs of two
+// attempts never mix, and answers the step's plan. The server deletes, not the
+// step: /store has no DELETE.
+func PrepareStep(store storage.Store, plan func(ctx context.Context, projectID string) (StepPlan, error)) func(context.Context, *proto.Task) (StepPlan, error) {
+	return func(ctx context.Context, task *proto.Task) (StepPlan, error) {
+		if err := storage.DeletePrefix(ctx, store, objectkey.Step(task.ProjectID, task.RunID, task.StepName)); err != nil {
+			return StepPlan{}, fmt.Errorf("clear outputs of an earlier attempt: %w", err)
+		}
+		return plan(ctx, task.ProjectID)
+	}
+}
+
 // Tokens issues and checks project tokens and serves /store with them.
 type Tokens struct {
 	Key      []byte // server.workload_key

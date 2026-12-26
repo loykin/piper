@@ -123,7 +123,6 @@ func TestNewDefaultsK8sRuntime(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.OutputDir = t.TempDir()
 	cfg.Server.AllowInsecureDevKey = true
-	cfg.Storage.URL = "s3://bucket"
 	cfg.Server.WorkloadKey = "test-workload-key"
 	cfg.Runtime = RuntimeConfig{Type: RuntimeK8s, WorkloadURL: "http://piper:8080", K8s: K8sRuntimeConfig{
 		Client: client, Namespaces: []string{"runs"},
@@ -189,7 +188,6 @@ func TestPiperK8sRuntimeDispatchesWithoutRegisteredPipelineWorker(t *testing.T) 
 	cfg := DefaultConfig()
 	cfg.OutputDir = t.TempDir()
 	cfg.Server.AllowInsecureDevKey = true
-	cfg.Storage.URL = "s3://bucket"
 	cfg.Server.WorkloadKey = "test-workload-key"
 	cfg.Runtime = RuntimeConfig{Type: RuntimeK8s, WorkloadURL: "http://piper:8080", K8s: K8sRuntimeConfig{
 		Client: client, Namespaces: []string{"runs"}, PipelineRunnerImage: "piper:test",

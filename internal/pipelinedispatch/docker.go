@@ -21,10 +21,10 @@ const localDockerRuntimeID = "piper-docker-runtime"
 type DockerBackendConfig struct {
 	Network     string
 	Concurrency int
-	// PlanStep is the composed access step planner (store access and step roots).
-	PlanStep func(ctx context.Context, projectID string) (access.StepPlan, error)
-	LogStore logsink.Store
-	Complete func(proto.TaskResult) error
+	// PrepareStep is access.PrepareStep, called right before an attempt starts.
+	PrepareStep func(ctx context.Context, task *proto.Task) (access.StepPlan, error)
+	LogStore    logsink.Store
+	Complete    func(proto.TaskResult) error
 
 	// Driver overrides the constructed dockerdriver.Driver. Test-only; nil
 	// in production builds the real driver via dockerdriver.New.
@@ -57,7 +57,7 @@ func NewDockerBackend(cfg DockerBackendConfig) (*DockerBackend, error) {
 		ResolveImage: func(task *proto.Task) (string, error) {
 			return pdriver.ResolveImage(task, pdriver.DockerImage)
 		},
-		PlanStep:     cfg.PlanStep,
+		PrepareStep:  cfg.PrepareStep,
 		LogStore:     cfg.LogStore,
 		ReportResult: cfg.Complete,
 	})

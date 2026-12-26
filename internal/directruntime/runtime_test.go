@@ -69,7 +69,7 @@ func newTestRuntime(t *testing.T, driver pdriver.Driver, concurrency int) *Runti
 		RuntimeID:   "test-worker",
 		Driver:      driver,
 		Concurrency: concurrency,
-		PlanStep: func(context.Context, string) (access.StepPlan, error) {
+		PrepareStep: func(context.Context, *proto.Task) (access.StepPlan, error) {
 			return access.StepPlan{Access: access.Access{StorageURL: "file:///store"}, InputDir: "/work", OutputDir: "/work"}, nil
 		},
 	})
@@ -90,12 +90,12 @@ func waitUntil(timeout time.Duration, cond func() bool) bool {
 	return cond()
 }
 
-func TestNewRequiresConcurrencyAndPlanStep(t *testing.T) {
+func TestNewRequiresConcurrencyAndPrepareStep(t *testing.T) {
 	if _, err := New(Config{RuntimeID: "w", Driver: &fakeDriver{}}); err == nil {
 		t.Fatal("expected error when Concurrency is unset")
 	}
 	if _, err := New(Config{RuntimeID: "w", Driver: &fakeDriver{}, Concurrency: 1}); err == nil {
-		t.Fatal("expected error when PlanStep is unset")
+		t.Fatal("expected error when PrepareStep is unset")
 	}
 }
 

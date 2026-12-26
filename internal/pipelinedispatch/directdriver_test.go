@@ -45,10 +45,10 @@ func (d *fakeDirectDriver) Recover(_ context.Context, task *proto.Task, runtimeK
 	return pdriver.TaskHandle(task, runtimeKey), nil
 }
 
-// testPlanStep stands in for access.Planner.Step.
-func testPlanStep(_ context.Context, projectID string) (access.StepPlan, error) {
+// testPrepareStep stands in for access.Planner.Step.
+func testPrepareStep(_ context.Context, task *proto.Task) (access.StepPlan, error) {
 	return access.StepPlan{
-		Access:    access.Access{StorageURL: "http://piper:8080/store", Token: "ppt1." + projectID + ".mac"},
+		Access:    access.Access{StorageURL: "http://piper:8080/store", Token: "ppt1." + task.ProjectID + ".mac"},
 		InputDir:  access.ContainerInputDir,
 		OutputDir: access.ContainerOutputDir,
 	}, nil

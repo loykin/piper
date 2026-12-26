@@ -28,15 +28,15 @@ func onePipeline(defaults *manifest.DriverSpec, step manifest.DriverSpec) *pipel
 // resolved with spec.defaults, carry what that runtime needs, also with an
 // empty placement.
 func TestBackendsValidatePipeline(t *testing.T) {
-	baremetal, err := NewBaremetalBackend(BaremetalBackendConfig{Concurrency: 1, PlanStep: testPlanStep, Driver: &fakeDirectDriver{}})
+	baremetal, err := NewBaremetalBackend(BaremetalBackendConfig{Concurrency: 1, PrepareStep: testPrepareStep, Driver: &fakeDirectDriver{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	docker, err := NewDockerBackend(DockerBackendConfig{Concurrency: 1, PlanStep: testPlanStep, Driver: &fakeDirectDriver{}})
+	docker, err := NewDockerBackend(DockerBackendConfig{Concurrency: 1, PrepareStep: testPrepareStep, Driver: &fakeDirectDriver{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	k8s, err := NewK8sBackend(K8sBackendConfig{Client: fake.NewSimpleClientset(), Namespaces: []string{"runs"}, PlanStep: testPlanStep})
+	k8s, err := NewK8sBackend(K8sBackendConfig{Client: fake.NewSimpleClientset(), Namespaces: []string{"runs"}, PrepareStep: testPrepareStep})
 	if err != nil {
 		t.Fatal(err)
 	}

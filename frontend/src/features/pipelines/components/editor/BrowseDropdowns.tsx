@@ -3,7 +3,7 @@ import { Input } from '@/components/ui/input'
 
 interface FileBrowseDropdownProps {
   files: string[]
-  ext?: string
+  ext: string
   query: string
   onQueryChange: (q: string) => void
   onSelect: (file: string) => void
@@ -18,7 +18,7 @@ export function FileBrowseDropdown({ files, ext, query, onQueryChange, onSelect 
         <Input
           autoFocus
           className="h-7 text-xs"
-          placeholder={ext ? `Search ${ext} files…` : 'Search files…'}
+          placeholder={`Search ${ext} files…`}
           value={query}
           onChange={e => onQueryChange(e.target.value)}
         />
@@ -36,7 +36,7 @@ export function FileBrowseDropdown({ files, ext, query, onQueryChange, onSelect 
               className="w-full justify-start rounded-none px-3 font-normal"
               onClick={() => onSelect(f)}
             >
-              {ext && <span className="font-mono text-muted-foreground">{ext}</span>}
+              <span className="font-mono text-muted-foreground">{ext}</span>
               <span className="truncate font-mono">{f}</span>
             </Button>
           ))}

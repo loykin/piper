@@ -2,7 +2,7 @@
 // git credential auto-match preview, and submit-time validation.
 import {
   defaultPipelineStep, shellCommand, validatePipelineDraft,
-  type PipelineArtifactDraft, type PipelineDefaultsDraft, type PipelineDraft,
+  type PipelineDefaultsDraft, type PipelineDraft,
   type PipelineKeyValueDraft, type PipelineStepDraft, type PipelineTaskType,
 } from './editor'
 
@@ -103,7 +103,6 @@ export function renameStep(steps: PipelineStepDraft[], index: number, name: stri
 }
 
 export function emptyPair(): PipelineKeyValueDraft { return { key: '', value: '' } }
-export function emptyArtifact(): PipelineArtifactDraft { return { name: '', path: '', from: '' } }
 
 // Mirrors the backend credential endpoint scope check (scheme + host match,
 // then path-boundary prefix). Used only to preview which credential the backend
@@ -150,12 +149,12 @@ export function taskTemplate(type: PipelineTaskType, runtime: string): Pick<Pipe
             '.venv/bin/python -m ipykernel install --prefix .venv --name piper-step',
           ],
           command: shellCommand(`.venv/bin/papermill -k piper-step ${PAPERMILL_RUN}`),
-          outputs: [{ name: 'executed-notebook', path: 'executed.ipynb', from: '' }],
+          outputs: [{ name: 'executed-notebook', path: 'executed.ipynb' }],
         }
       : {
           prepare: ['python3 -m pip install -q papermill ipykernel'],
           command: shellCommand(`papermill ${PAPERMILL_RUN}`),
-          outputs: [{ name: 'executed-notebook', path: 'executed.ipynb', from: '' }],
+          outputs: [{ name: 'executed-notebook', path: 'executed.ipynb' }],
         }
   }
   if (type === 'python') {

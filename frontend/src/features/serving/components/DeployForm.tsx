@@ -360,7 +360,7 @@ function RuntimeSection({
         <CommandInput
           value={form.command}
           onChange={value => setField('command', value)}
-          note={<><code>$PIPER_MODEL_DIR</code> points to the model folder.</>}
+          note={<><code>$PIPER_MODEL_DIR</code> is the folder with the files of the model selected above.</>}
         />
       </FormField>
     </DataBodyTemplate.Group>

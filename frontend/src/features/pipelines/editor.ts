@@ -7,10 +7,16 @@ import {
 
 export type PipelineTaskType = 'command' | 'python' | 'notebook'
 
-export interface PipelineArtifactDraft {
+/** An output of an earlier task, as `task/output`. */
+export interface PipelineInputDraft {
+  name: string
+  from: string
+}
+
+/** A file or folder the task keeps, relative to its $PIPER_OUTPUT_DIR. */
+export interface PipelineOutputDraft {
   name: string
   path: string
-  from: string
 }
 
 export interface PipelineKeyValueDraft {
@@ -51,8 +57,8 @@ export interface PipelineStepDraft {
   dependsOn: string[]
   // run.command as the YAML has it; the form shows it through commandText.
   command: string[]
-  inputs: PipelineArtifactDraft[]
-  outputs: PipelineArtifactDraft[]
+  inputs: PipelineInputDraft[]
+  outputs: PipelineOutputDraft[]
   params: PipelineKeyValueDraft[]
   env: EnvVarDraft[]
   cpu: string
@@ -105,10 +111,6 @@ function defaultEnv(): EnvVarDraft[] {
   return []
 }
 
-function defaultArtifacts(): PipelineArtifactDraft[] {
-  return []
-}
-
 export function defaultPipelineDriver(): PipelineDriverDraft {
   return {
     placementRuntime: '',
@@ -140,8 +142,8 @@ export function defaultPipelineStep(index = 0, type: PipelineTaskType = 'command
     deps: [],
     dependsOn: index > 0 ? [nextStepName(index - 1)] : [],
     command: [],
-    inputs: defaultArtifacts(),
-    outputs: defaultArtifacts(),
+    inputs: [],
+    outputs: [],
     params: defaultParams(),
     env: defaultEnv(),
     cpu: '',
@@ -220,20 +222,15 @@ export function parsePipelineDraftYaml(yaml: string): PipelineDraft {
     const run = (step.run ?? {}) as Record<string, unknown>
     const type = taskTypeFromPath(String(run.path ?? ''))
     const stepLabel = String(step.name ?? nextStepName(index))
-    const artifacts = (key: 'inputs' | 'outputs'): PipelineArtifactDraft[] => {
+    const artifacts = (key: 'inputs' | 'outputs'): Record<string, unknown>[] => {
       const values = Array.isArray(step[key]) ? step[key] : []
       return values.map((value, artifactIndex) => {
         if (value === null || typeof value !== 'object' || Array.isArray(value)) {
           throw new Error(
-            `Step "${stepLabel}": ${key}[${artifactIndex}] must be an artifact object ({ name, path, from }), not a bare value like ${JSON.stringify(value)}.`,
+            `Step "${stepLabel}": ${key}[${artifactIndex}] must be an artifact object ({ name, ${key === 'inputs' ? 'from' : 'path'} }), not a bare value like ${JSON.stringify(value)}.`,
           )
         }
-        const artifact = value as Record<string, unknown>
-        return {
-          name: String(artifact.name ?? ''),
-          path: String(artifact.path ?? ''),
-          from: String(artifact.from ?? ''),
-        }
+        return value as Record<string, unknown>
       })
     }
     const paramsObject = (step.params ?? {}) as Record<string, unknown>
@@ -251,8 +248,8 @@ export function parsePipelineDraftYaml(yaml: string): PipelineDraft {
       deps: Array.isArray(run.deps) ? run.deps.map(String) : [],
       dependsOn: Array.isArray(step.depends_on) ? step.depends_on.map(String) : [],
       command: Array.isArray(run.command) ? run.command.map(String) : [],
-      inputs: artifacts('inputs'),
-      outputs: artifacts('outputs'),
+      inputs: artifacts('inputs').map(input => ({ name: stringValue(input.name), from: stringValue(input.from) })),
+      outputs: artifacts('outputs').map(output => ({ name: stringValue(output.name), path: stringValue(output.path) })),
       params: Object.entries(paramsObject).map(([key, value]) => ({ key, value: String(value) })),
       env: envValues.map(envVarDraftFromYamlEntry),
       cpu: parsedDriver.cpu,
@@ -332,13 +329,12 @@ export function findPipelineDraftYamlDifference(yaml: string, draft: PipelineDra
   return firstYamlDifference(source, generated)
 }
 
-function formatArtifactBlock(key: 'inputs' | 'outputs', items: PipelineArtifactDraft[]): string[] {
+function formatArtifactBlock<F extends 'from' | 'path'>(key: string, field: F, items: ({ name: string } & Record<F, string>)[]): string[] {
   if (items.length === 0) return []
   const lines = [`      ${key}:`]
   for (const item of items) {
     lines.push(`        - name: ${JSON.stringify(item.name.trim() || 'item')}`)
-    if (item.path.trim()) lines.push(`          path: ${JSON.stringify(item.path.trim())}`)
-    if (item.from.trim()) lines.push(`          from: ${JSON.stringify(item.from.trim())}`)
+    if (item[field].trim()) lines.push(`          ${field}: ${JSON.stringify(item[field].trim())}`)
   }
   return lines
 }
@@ -481,8 +477,8 @@ export function buildPipelineDraftYaml(draft: PipelineDraft): string {
     }
     lines.push(...formatParamsBlock(params))
     appendEnvOptionsYaml(lines, '      ', step.env)
-    lines.push(...formatArtifactBlock('inputs', step.inputs))
-    lines.push(...formatArtifactBlock('outputs', step.outputs))
+    lines.push(...formatArtifactBlock('inputs', 'from', step.inputs))
+    lines.push(...formatArtifactBlock('outputs', 'path', step.outputs))
     appendDriverYaml(lines, '      ', step.driver, step)
   }
 

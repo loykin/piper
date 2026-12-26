@@ -68,15 +68,15 @@ export function examplePipelineYaml(runtime: string, namespaces: string[]): stri
         ...defaultPipelineStep(),
         name: 'prepare',
         command: shellCommand(PREPARE),
-        outputs: [{ name: 'data', path: 'houses.csv', from: '' }],
+        outputs: [{ name: 'data', path: 'houses.csv' }],
       },
       {
         ...defaultPipelineStep(),
         name: 'train',
         dependsOn: ['prepare'],
         command: shellCommand(TRAIN),
-        inputs: [{ name: 'data', path: '', from: 'prepare/data' }],
-        outputs: [{ name: 'model', path: 'model', from: '' }],
+        inputs: [{ name: 'data', from: 'prepare/data' }],
+        outputs: [{ name: 'model', path: 'model' }],
       },
     ],
   })

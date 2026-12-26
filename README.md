@@ -561,7 +561,9 @@ so give it to the command or configure it there.
 A service is `running` once `health_path` answers. On Kubernetes that means a
 2xx or 3xx answer; without `health_path`, or with `/`, an open port is enough.
 
-Both model sources give the serving process a folder at `$PIPER_MODEL_DIR`:
+Both model sources give the serving process a folder with the model's files at
+`$PIPER_MODEL_DIR`. The files of an artifact are what the step wrote to that
+output's `path`; the name of the artifact is not part of the folder:
 
 - a bare-metal serving process receives the folder on the host
 - a Docker serving container gets it bind-mounted read-only at `/piper/model`

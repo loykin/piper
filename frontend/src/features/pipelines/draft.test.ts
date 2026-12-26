@@ -100,6 +100,14 @@ describe('parameters', () => {
   })
 })
 
+describe('inputs and outputs', () => {
+  it('have only the fields the server uses, and another one keeps the text out of Design', () => {
+    const io = `${TEXT}      inputs:\n        - {name: raw, from: prep/raw}\n      outputs:\n        - {name: model, path: out}\n`
+    expect(open(io).design.steps[1]).toMatchObject({ inputs: [{ name: 'raw', from: 'prep/raw' }], outputs: [{ name: 'model', path: 'out' }] })
+    expect(draftFromYaml(io.replace('from: prep/raw', 'from: prep/raw, path: x'), undefined).difference).toBe('spec.steps[1].inputs[0].path')
+  })
+})
+
 describe('renaming a task', () => {
   it('takes what refers to it along and refuses a name in use', () => {
     const { steps } = open(`${TEXT}      inputs:\n        - {name: raw, from: prep/raw}\n`).design

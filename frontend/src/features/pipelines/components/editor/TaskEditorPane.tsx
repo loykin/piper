@@ -7,9 +7,8 @@ import { ShellMirror } from '@/components/ui/shell-mirror'
 import { EnvVarEditor } from '@/features/credentials/components/EnvVarEditor'
 import { emptyEnvVarDraft } from '@/shared/env'
 import { commandText, shellCommand, type PipelineStepDraft } from '../../editor'
-import { applyPreparePreset, emptyArtifact, emptyPair, runtimeLabel, SOURCE_LABELS, taskNameProblem } from '../../editorModel'
+import { applyPreparePreset, emptyPair, runtimeLabel, SOURCE_LABELS, taskNameProblem } from '../../editorModel'
 import type { TemplateDraftEditor } from '../../useTemplateDraft'
-import { ArtifactSection } from './ArtifactSection'
 import { DepBrowseDropdown, FileBrowseDropdown } from './BrowseDropdowns'
 import { PairSection } from './PairSection'
 
@@ -60,20 +59,20 @@ export function TaskEditorPane({
   } = draft
   const [fileBrowserOpen, setFileBrowserOpen] = useState(false)
   const fileBrowserRef = useRef<HTMLDivElement>(null)
-  const [artifactBrowseKey, setArtifactBrowseKey] = useState<string | null>(null)
-  const artifactBrowseRef = useRef<HTMLDivElement>(null)
+  const [depBrowseIndex, setDepBrowseIndex] = useState<number | null>(null)
+  const depBrowseRef = useRef<HTMLDivElement>(null)
   const [browseQuery, setBrowseQuery] = useState('')
 
   // Close whichever file browser is open on a click outside it.
   useEffect(() => {
-    if (!fileBrowserOpen && !artifactBrowseKey) return
+    if (!fileBrowserOpen && depBrowseIndex === null) return
     const handler = (e: MouseEvent) => {
       if (fileBrowserRef.current && !fileBrowserRef.current.contains(e.target as Node)) setFileBrowserOpen(false)
-      if (artifactBrowseRef.current && !artifactBrowseRef.current.contains(e.target as Node)) setArtifactBrowseKey(null)
+      if (depBrowseRef.current && !depBrowseRef.current.contains(e.target as Node)) setDepBrowseIndex(null)
     }
     document.addEventListener('mousedown', handler)
     return () => document.removeEventListener('mousedown', handler)
-  }, [fileBrowserOpen, artifactBrowseKey])
+  }, [fileBrowserOpen, depBrowseIndex])
 
   return (
       <div className="flex h-full flex-col">
@@ -192,10 +191,9 @@ export function TaskEditorPane({
               ) : (
                 <div className="space-y-2">
                   {task.deps.map((dep, di) => {
-                    const browseKey = `dep-${di}`
-                    const isBrowseOpen = artifactBrowseKey === browseKey
+                    const isBrowseOpen = depBrowseIndex === di
                     return (
-                      <div key={di} ref={isBrowseOpen ? artifactBrowseRef : null} className="relative">
+                      <div key={di} ref={isBrowseOpen ? depBrowseRef : null} className="relative">
                         <div className="flex gap-2">
                           <Input
                             value={dep}
@@ -206,7 +204,7 @@ export function TaskEditorPane({
                             <IconButton
                               icon={<FolderOpen />}
                               label="Browse Volume Files"
-                              onClick={() => { setBrowseQuery(''); setArtifactBrowseKey(k => k === browseKey ? null : browseKey) }}
+                              onClick={() => { setBrowseQuery(''); setDepBrowseIndex(open => open === di ? null : di) }}
                             />
                           )}
                           <IconButton icon={<Trash2 />} label="Remove" onClick={() => removeRow(index, 'deps', di)} className="text-destructive hover:bg-destructive/10" />
@@ -216,7 +214,7 @@ export function TaskEditorPane({
                             files={volumeFiles}
                             query={browseQuery}
                             onQueryChange={setBrowseQuery}
-                            onSelect={f => { updateRow(index, 'deps', di, () => f); setArtifactBrowseKey(null) }}
+                            onSelect={f => { updateRow(index, 'deps', di, () => f); setDepBrowseIndex(null) }}
                           />
                         )}
                       </div>
@@ -247,38 +245,29 @@ export function TaskEditorPane({
             onUpdate={(i, patch) => updateRow(index, 'env', i, row => ({ ...row, ...patch }))}
           />
 
-          <ArtifactSection
+          <PairSection
             label="Inputs"
-            kind="inputs"
-            items={task.inputs}
-            canBrowse={canBrowse}
-            volumeFiles={volumeFiles}
-            activeBrowseKey={artifactBrowseKey}
-            browseQuery={browseQuery}
-            browseRef={artifactBrowseRef}
-            onAdd={() => addRow(index, 'inputs', emptyArtifact())}
+            help={<>Outputs of the tasks connected before this one. The command finds each in the folder <code>$PIPER_INPUT_DIR/name</code>.</>}
+            emptyText="No inputs."
+            keyPlaceholder="name"
+            valuePlaceholder="task/output"
+            valueSuggestions={draft.tasks.filter(t => task.dependsOn.includes(t.name)).flatMap(t => t.outputs.map(output => `${t.name}/${output.name}`))}
+            items={task.inputs.map(input => ({ key: input.name, value: input.from }))}
+            onAdd={() => addRow(index, 'inputs', { name: '', from: '' })}
             onRemove={i => removeRow(index, 'inputs', i)}
-            onUpdate={(i, patch) => updateRow(index, 'inputs', i, row => ({ ...row, ...patch }))}
-            onBrowseToggle={key => { setBrowseQuery(''); setArtifactBrowseKey(k => k === key ? null : key) }}
-            onBrowseQueryChange={setBrowseQuery}
-            onBrowseSelect={(i, f) => { updateRow(index, 'inputs', i, row => ({ ...row, path: f })); setArtifactBrowseKey(null) }}
+            onUpdate={(i, { key, value }) => updateRow(index, 'inputs', i, row => ({ name: key ?? row.name, from: value ?? row.from }))}
           />
 
-          <ArtifactSection
+          <PairSection
             label="Outputs"
-            kind="outputs"
-            items={task.outputs}
-            canBrowse={canBrowse}
-            volumeFiles={volumeFiles}
-            activeBrowseKey={artifactBrowseKey}
-            browseQuery={browseQuery}
-            browseRef={artifactBrowseRef}
-            onAdd={() => addRow(index, 'outputs', emptyArtifact())}
+            help={<>Files or folders to keep, as paths under <code>$PIPER_OUTPUT_DIR</code>. Later tasks can take them as inputs, and a service can serve one as its model.</>}
+            emptyText="No outputs."
+            keyPlaceholder="name"
+            valuePlaceholder="file or folder"
+            items={task.outputs.map(output => ({ key: output.name, value: output.path }))}
+            onAdd={() => addRow(index, 'outputs', { name: '', path: '' })}
             onRemove={i => removeRow(index, 'outputs', i)}
-            onUpdate={(i, patch) => updateRow(index, 'outputs', i, row => ({ ...row, ...patch }))}
-            onBrowseToggle={key => { setBrowseQuery(''); setArtifactBrowseKey(k => k === key ? null : key) }}
-            onBrowseQueryChange={setBrowseQuery}
-            onBrowseSelect={(i, f) => { updateRow(index, 'outputs', i, row => ({ ...row, path: f })); setArtifactBrowseKey(null) }}
+            onUpdate={(i, { key, value }) => updateRow(index, 'outputs', i, row => ({ name: key ?? row.name, path: value ?? row.path }))}
           />
 
           <div>

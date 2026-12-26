@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,7 +49,8 @@ func (e *CommandExecutor) Execute(ctx context.Context, step *pipeline.Step, cfg 
 		}
 	}
 
-	paramsFile, err := writeParamsFile(cfg)
+	params := wholeNumbers(cfg.Params).(map[string]any)
+	paramsFile, err := writeParamsFile(cfg.OutputDir, params)
 	if err != nil {
 		return "", err
 	}
@@ -60,7 +62,7 @@ func (e *CommandExecutor) Execute(ctx context.Context, step *pipeline.Step, cfg 
 	if scriptPath != "" {
 		env = setEnv(env, "PIPER_SCRIPT_PATH="+scriptPath)
 	}
-	for k, v := range cfg.Params {
+	for k, v := range params {
 		env = setEnv(env, fmt.Sprintf("PIPER_PARAM_%s=%v", k, v))
 	}
 
@@ -95,18 +97,40 @@ func redactArgs(args []string) []string {
 	return out
 }
 
+// wholeNumbers returns a parameter value with its whole numbers as integers.
+// Parameters reach the step through JSON, which reads every number as a
+// float64, and Go prints one million of those as 1e+06.
+func wholeNumbers(value any) any {
+	switch v := value.(type) {
+	case float64:
+		// Up to 2^53 a float64 holds every integer exactly.
+		if v == math.Trunc(v) && math.Abs(v) <= 1<<53 {
+			return int64(v)
+		}
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = wholeNumbers(item)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for key, item := range v {
+			out[key] = wholeNumbers(item)
+		}
+		return out
+	}
+	return value
+}
+
 // writeParamsFile writes the step's parameters as YAML (types preserved) to
 // a file the step reads through $PIPER_PARAMS_FILE — e.g. papermill -f.
-func writeParamsFile(cfg ExecConfig) (string, error) {
-	params := cfg.Params
-	if params == nil {
-		params = map[string]any{}
-	}
+func writeParamsFile(outputDir string, params map[string]any) (string, error) {
 	data, err := yaml.Marshal(params)
 	if err != nil {
 		return "", fmt.Errorf("marshal params: %w", err)
 	}
-	dir, err := filepath.Abs(cfg.OutputDir)
+	dir, err := filepath.Abs(outputDir)
 	if err != nil {
 		return "", fmt.Errorf("resolve params dir: %w", err)
 	}

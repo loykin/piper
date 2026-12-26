@@ -3,6 +3,7 @@ package executor
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -480,6 +481,29 @@ func TestCommandExecutor_paramsFilePreservesTypes(t *testing.T) {
 	for _, want := range []string{"n_estimators: 120", "lr: 0.5", "name: iris"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("params file missing %q:\n%s", want, out)
+		}
+	}
+}
+
+// Parameters arrive through JSON, where every number is a float64.
+func TestCommandExecutor_wholeNumbersStayWhole(t *testing.T) {
+	var buf bytes.Buffer
+	step := &pipeline.Step{
+		Name: "p",
+		Run:  pipeline.Run{Command: []string{"sh", "-c", `echo "rows=$PIPER_PARAM_rows lr=$PIPER_PARAM_lr"; cat "$PIPER_PARAMS_FILE"`}},
+	}
+	c := cfg(t)
+	c.Stdout = &buf
+	if err := json.Unmarshal([]byte(`{"rows": 1000000, "lr": 0.5, "sizes": [2000000], "opt": {"steps": 3000000}}`), &c.Params); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&CommandExecutor{}).Execute(context.Background(), step, c); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	for _, want := range []string{"rows=1000000 lr=0.5", "rows: 1000000", "- 2000000", "steps: 3000000"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("step did not get %q:\n%s", want, out)
 		}
 	}
 }

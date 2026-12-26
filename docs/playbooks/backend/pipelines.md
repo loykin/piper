@@ -29,7 +29,7 @@
   | `PIPER_SCHEDULED_AT`, `PIPER_RUN_STARTED_AT`, `PIPER_DATA_INTERVAL_END` | when the run carries that value (RFC 3339, UTC) | same |
   | `CUDA_VISIBLE_DEVICES` | when GPUs are assigned | same |
   | `PIPER_PARAMS_FILE` | always; YAML file of the run's params, types preserved | `CommandExecutor` (`internal/pipeline/executor/command.go`) |
-  | `PIPER_PARAM_<name>` | one per param, name as given | same |
+  | `PIPER_PARAM_<name>` | one per param, name as given; a string as is, anything else as JSON (`proto.ParamText`, which the MLflow export uses too) | same |
   | `PIPER_SCRIPT_PATH` | only when the step has `run.path` or a fetched source | same |
 
   Adding a variable means adding it in the code above and to this table in

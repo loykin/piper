@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 
 	"github.com/loykin/piper/internal/pipeline"
+	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/redact"
 	"github.com/loykin/piper/internal/srcfetch"
 	"gopkg.in/yaml.v3"
@@ -49,7 +49,7 @@ func (e *CommandExecutor) Execute(ctx context.Context, step *pipeline.Step, cfg 
 		}
 	}
 
-	params := wholeNumbers(cfg.Params).(map[string]any)
+	params := proto.WholeNumbers(cfg.Params).(map[string]any)
 	paramsFile, err := writeParamsFile(cfg.OutputDir, params)
 	if err != nil {
 		return "", err
@@ -63,7 +63,7 @@ func (e *CommandExecutor) Execute(ctx context.Context, step *pipeline.Step, cfg 
 		env = setEnv(env, "PIPER_SCRIPT_PATH="+scriptPath)
 	}
 	for k, v := range params {
-		env = setEnv(env, fmt.Sprintf("PIPER_PARAM_%s=%v", k, v))
+		env = setEnv(env, "PIPER_PARAM_"+k+"="+proto.ParamText(v))
 	}
 
 	slog.Info("running command", "step", step.Name, "cmd", redactArgs(step.Run.Command), "workDir", workDir)
@@ -95,32 +95,6 @@ func redactArgs(args []string) []string {
 		out[i] = redact.String(arg)
 	}
 	return out
-}
-
-// wholeNumbers returns a parameter value with its whole numbers as integers.
-// Parameters reach the step through JSON, which reads every number as a
-// float64, and Go prints one million of those as 1e+06.
-func wholeNumbers(value any) any {
-	switch v := value.(type) {
-	case float64:
-		// Up to 2^53 a float64 holds every integer exactly.
-		if v == math.Trunc(v) && math.Abs(v) <= 1<<53 {
-			return int64(v)
-		}
-	case []any:
-		out := make([]any, len(v))
-		for i, item := range v {
-			out[i] = wholeNumbers(item)
-		}
-		return out
-	case map[string]any:
-		out := make(map[string]any, len(v))
-		for key, item := range v {
-			out[key] = wholeNumbers(item)
-		}
-		return out
-	}
-	return value
 }
 
 // writeParamsFile writes the step's parameters as YAML (types preserved) to

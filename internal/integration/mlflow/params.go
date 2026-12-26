@@ -3,14 +3,13 @@ package mlflow
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
-	"math"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/redact"
 )
 
@@ -42,8 +41,7 @@ type EncodedParams struct {
 }
 
 // EncodeParams applies design doc section 7.2's canonical param encoding:
-//   - string/number/bool/null -> a stable string representation
-//   - object/array -> canonical (sorted-key) JSON
+//   - the text of a value is proto.ParamText's, as a step gets it
 //   - no automatic flattening of nested structures
 //   - values are redacted (see redactParamValue): params leave Piper for an
 //     external MLflow server, so they get output redaction
@@ -64,7 +62,7 @@ func EncodeParams(params map[string]any) EncodedParams {
 	}
 	sort.Strings(keys)
 	for _, key := range keys {
-		encoded := canonicalScalarOrJSON(params[key])
+		encoded := proto.ParamText(params[key])
 		redacted := redactParamValue(key, encoded)
 		if len(redacted) <= maxParamValueLen {
 			out.Params = append(out.Params, Param{Key: key, Value: redacted})
@@ -94,45 +92,6 @@ func redactParamValue(key, value string) string {
 		return "[REDACTED]"
 	}
 	return redact.String(value)
-}
-
-// canonicalScalarOrJSON implements the encoding rule for a single decoded
-// JSON value (design doc section 7.2).
-func canonicalScalarOrJSON(v any) string {
-	switch t := v.(type) {
-	case nil:
-		return "null"
-	case bool:
-		return strconv.FormatBool(t)
-	case string:
-		return t
-	case float64:
-		return formatJSONNumber(t)
-	case json.Number:
-		return t.String()
-	case map[string]any, []any:
-		// encoding/json sorts map[string]any keys alphabetically at every
-		// level, so a plain Marshal is already canonical/deterministic.
-		b, err := json.Marshal(t)
-		if err != nil {
-			return fmt.Sprintf("%v", t)
-		}
-		return string(b)
-	default:
-		return fmt.Sprintf("%v", t)
-	}
-}
-
-// formatJSONNumber renders a decoded JSON number (always float64 via
-// encoding/json's default decoding) as an integer string when it has no
-// fractional part, matching how the value was almost certainly authored
-// (e.g. a param `{"epochs": 10}` should log as "10", not "1e+01" or
-// "10.000000") — otherwise the shortest round-tripping decimal form.
-func formatJSONNumber(f float64) string {
-	if !math.IsInf(f, 0) && !math.IsNaN(f) && f == math.Trunc(f) && math.Abs(f) < 1e15 {
-		return strconv.FormatInt(int64(f), 10)
-	}
-	return strconv.FormatFloat(f, 'g', -1, 64)
 }
 
 // runTags builds the design doc section 7.2 recommended `piper.*` tag set

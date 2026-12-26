@@ -38,7 +38,7 @@ function RunBody({ template, onClose, onStarted }: {
   function start() {
     if (run.isPending) return
     run.mutate(
-      { id: template.id, req: { params: runParams(entered) } },
+      { id: template.id, req: { params: runParams(params, entered) } },
       { onSuccess: result => onStarted(result.run_id) },
     )
   }

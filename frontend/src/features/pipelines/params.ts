@@ -1,16 +1,11 @@
 import { parse as parseYAML } from 'yaml'
 
-const JSON_SCALAR = /^(?:true|false|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][-+]?\d+)?)$/
-
-/** Whether a typed parameter is a number or boolean, which the step's params file keeps as one; any other text is a string. */
-export function isJSONScalar(text: string): boolean {
-  return JSON_SCALAR.test(text)
-}
-
 export interface TemplateParam {
   name: string
   /** The values the template's tasks give it; more than one when they differ. */
   values: string[]
+  /** Every one of them is a string, so an entered value is one too. */
+  isText: boolean
 }
 
 /** The parameters of a template's tasks, by name. */
@@ -18,19 +13,27 @@ export function templateParams(yaml: string): TemplateParam[] {
   const document = parseYAML(yaml, { stringKeys: true }) as {
     spec?: { steps?: { params?: Record<string, unknown> | null }[] }
   } | null
-  const values = new Map<string, Set<string>>()
+  const params = new Map<string, unknown[]>()
   for (const step of document?.spec?.steps ?? []) {
     for (const [name, value] of Object.entries(step.params ?? {})) {
-      const known = values.get(name) ?? new Set()
-      values.set(name, known.add(typeof value === 'string' ? value : JSON.stringify(value)))
+      params.set(name, [...params.get(name) ?? [], value])
     }
   }
-  return [...values].map(([name, known]) => ({ name, values: [...known] }))
+  return [...params].map(([name, values]) => ({
+    name,
+    values: [...new Set(values.map(value => typeof value === 'string' ? value : JSON.stringify(value)))],
+    isText: values.every(value => typeof value === 'string'),
+  }))
 }
 
 /** What a run is started with: the entered values, without the fields left empty. */
-export function runParams(entered: Record<string, string>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(entered)
-    .filter(([, text]) => text !== '')
-    .map(([name, text]) => [name, isJSONScalar(text) ? JSON.parse(text) as unknown : text]))
+export function runParams(params: TemplateParam[], entered: Record<string, string>): Record<string, unknown> {
+  return Object.fromEntries(params
+    .filter(({ name }) => entered[name])
+    .map(({ name, isText }) => [name, isText ? entered[name] : parsed(entered[name])]))
+}
+
+/** The number, boolean, list or object that text is in JSON, as the fields show them; else the text. */
+function parsed(text: string): unknown {
+  try { return JSON.parse(text) } catch { return text }
 }

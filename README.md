@@ -398,7 +398,8 @@ Piper injects `PIPER_*` environment variables into every step, such as
 `PIPER_OUTPUT_DIR` (this step's output directory), `PIPER_INPUT_DIR` (root of
 materialized inputs), `PIPER_RUN_ID` and `PIPER_STEP_NAME`. A parameter reaches
 the step as `PIPER_PARAM_<name>` (`$PIPER_PARAM_epochs`), and all of them are in
-the YAML file `PIPER_PARAMS_FILE` names. The full list is the
+the YAML file `PIPER_PARAMS_FILE` names. **Run** on a template asks for values to
+use in that run instead; each goes to every step. The full list is the
 [step contract](docs/playbooks/backend/pipelines.md#step-contract).
 
 More examples are available under [`examples`](examples).

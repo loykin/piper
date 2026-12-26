@@ -12,6 +12,8 @@ import RunDAG from '@/features/runs/components/RunDAG'
 import { RunPipelineName } from '@/features/runs/components/RunPipelineName'
 import { StepList } from '@/features/runs/components/StepList'
 import { LogViewer } from '@/features/runs/components/LogViewer'
+import { parseParams } from '@/features/runs/params'
+import { ValuesPanel } from '@/features/runs/components/ValuesPanel'
 import { MetricsPanel } from '@/features/runs/components/MetricsPanel'
 import { ArtifactPanel } from '@/features/runs/components/ArtifactPanel'
 import { MLflowRunLinks } from '@/features/mlflow/components/MLflowRunLinks'
@@ -114,6 +116,14 @@ export default function RunDetailPage() {
           steps={steps}
           selectedId={selectedStep}
           onSelect={setChosenStep}
+        />
+      </DetailBodyTemplate.Section>
+
+      <DetailBodyTemplate.Section>
+        <ValuesPanel
+          title="Parameters Given for This Run"
+          values={Object.entries(parseParams(run.params_json)).map(([name, value]) =>
+            [name, typeof value === 'string' ? value : JSON.stringify(value)])}
         />
       </DetailBodyTemplate.Section>
 

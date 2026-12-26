@@ -127,6 +127,7 @@ test('submits and runs a mixed template with dependency files in S3', async ({ p
 
   await page.getByRole('row', { name: /frontend-mixed.*1 version/ }).getByRole('button', { name: 'Expand group' }).click()
   await page.getByRole('row', { name: /v1/ }).getByRole('button', { name: 'Run' }).click()
+  await page.getByRole('button', { name: 'Start Run', exact: true }).click()
   await page.waitForURL(new RegExp(`/ui/projects/${projectID}/runs/[^/]+$`))
   const runID = page.url().split('/').pop()!
 
@@ -381,6 +382,7 @@ test('the task command is a shell line, run as typed', async ({ page }) => {
   await page.waitForURL(new RegExp(`${uiBase}/pipelines\\?name=shell-line`))
   await page.getByRole('row', { name: /shell-line.*1 version/ }).getByRole('button', { name: 'Expand group' }).click()
   await page.getByRole('row', { name: /v1/ }).getByRole('button', { name: 'Run' }).click()
+  await page.getByRole('button', { name: 'Start Run', exact: true }).click()
   await page.waitForURL(new RegExp(`${uiBase}/runs/[^/]+$`))
   await expect(page.getByText('HELLO COMMAND', { exact: true })).toBeVisible({ timeout: 30_000 })
 })
@@ -410,6 +412,7 @@ test('an output typed in the editor is kept, and a later task gets it as an inpu
   await page.waitForURL(new RegExp(`${uiBase}/pipelines\\?name=hand-over`))
   await page.getByRole('row', { name: /hand-over.*1 version/ }).getByRole('button', { name: 'Expand group' }).click()
   await page.getByRole('row', { name: /v1/ }).getByRole('button', { name: 'Run' }).click()
+  await page.getByRole('button', { name: 'Start Run', exact: true }).click()
   await page.waitForURL(new RegExp(`${uiBase}/runs/[^/]+$`))
   await expect(page.getByText('task-2/accuracy').locator('xpath=..')).toContainText('0.91', { timeout: 30_000 })
   await page.getByRole('button', { name: 'task-2', exact: true }).click()
@@ -428,8 +431,41 @@ test('a command task gets the volume folder picked for it', async ({ page }) => 
   await page.waitForURL(new RegExp(`${uiBase}/pipelines\\?name=volume-folder`))
   await page.getByRole('row', { name: /volume-folder.*1 version/ }).getByRole('button', { name: 'Expand group' }).click()
   await page.getByRole('row', { name: /v1/ }).getByRole('button', { name: 'Run' }).click()
+  await page.getByRole('button', { name: 'Start Run', exact: true }).click()
   await page.waitForURL(new RegExp(`${uiBase}/runs/[^/]+$`))
   await expect(page.getByText('math_utils.py', { exact: true })).toBeVisible({ timeout: 30_000 })
+})
+
+test('a run is started with other parameter values, and only those are its own', async ({ page }) => {
+  const created = await page.request.post(`${backend}${projectBase}/pipeline-templates`, { data: { yaml: `apiVersion: piper/v1
+kind: Pipeline
+metadata:
+  name: run-params
+spec:
+  steps:
+    - name: fit
+      run:
+        command: ["sh", "-c", "echo lr=$PIPER_PARAM_lr mode=$PIPER_PARAM_mode"]
+      params:
+        lr: 0.1
+        mode: fast
+` } })
+  expect(created.ok(), await created.text()).toBeTruthy()
+
+  await page.goto(`${uiBase}/pipelines?name=run-params`)
+  await page.getByRole('row', { name: /run-params.*1 version/ }).getByRole('button', { name: 'Expand group' }).click()
+  await page.getByRole('row', { name: /v1/ }).getByRole('button', { name: 'Run' }).click()
+  await expect(page.getByLabel('mode', { exact: true })).toHaveAttribute('placeholder', 'fast')
+  await page.getByLabel('lr', { exact: true }).fill('0.5')
+  const request = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/run'))
+  await page.getByRole('button', { name: 'Start Run', exact: true }).click()
+  expect((await request).postDataJSON()).toEqual({ params: { lr: 0.5 } })
+
+  await page.waitForURL(new RegExp(`${uiBase}/runs/[^/]+$`))
+  await expect(page.getByText('lr=0.5 mode=fast', { exact: true })).toBeVisible({ timeout: 30_000 })
+  const own = page.locator('dl').filter({ has: page.getByText('lr', { exact: true }) })
+  await expect(own).toContainText('0.5')
+  await expect(own).not.toContainText('mode')
 })
 
 // "Local Directory" and "Object Store Prefix" asked for a root path that

@@ -9,6 +9,7 @@ import StatusBadge from '@/shared/components/StatusBadge'
 import { useRuns, runKeys } from '@/features/runs/hooks'
 import { getRunMetrics } from '@/features/runs/api'
 import { groupRunMetrics } from '@/features/runs/metrics'
+import { parseParams } from '@/features/runs/params'
 import type { Run, RunMetricValues } from '@/features/runs/types'
 import { useProjectId } from '@/features/projects/context'
 import { RunDetailPanel } from './RunDetailPanel'
@@ -16,11 +17,6 @@ import { fmtDate } from '@/lib/format'
 import { PanelCloseButton } from '@/shared/components/PanelPlaceholder'
 
 interface SortState { step: string; key: string; order: 'asc' | 'desc' }
-
-function parseParams(json?: string): Record<string, unknown> {
-  if (!json) return {}
-  try { return JSON.parse(json) as Record<string, unknown> } catch { return {} }
-}
 
 export function ExperimentDetailPanel({ experiment }: { experiment: string }) {
   const { open } = useSidePanel()

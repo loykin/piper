@@ -21,6 +21,7 @@ test('a new project starts with the example, which leads to a filled-in deploy f
   await expect(page.getByRole('button', { name: 'Add Example', exact: true })).toHaveCount(0)
   await page.getByRole('row', { name: /example-house-price.*1 version/ }).getByRole('button', { name: 'Expand group' }).click()
   await page.getByRole('row', { name: /v1/ }).getByRole('button', { name: 'Run' }).click()
+  await page.getByRole('button', { name: 'Start Run', exact: true }).click()
   await page.waitForURL(new RegExp(`/ui/projects/${id}/runs/[^/]+$`))
   const run = page.url().split('/').pop()!
 

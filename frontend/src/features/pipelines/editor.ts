@@ -4,6 +4,7 @@ import {
   envVarDraftFromYamlEntry,
   type EnvVarDraft,
 } from '@/shared/env'
+import { isJSONScalar } from './params'
 
 export type PipelineTaskType = 'command' | 'python' | 'notebook'
 
@@ -339,10 +340,8 @@ function formatArtifactBlock<F extends 'from' | 'path'>(key: string, field: F, i
   return lines
 }
 
-// A parameter that is a JSON number or boolean is written as one, so the
-// step's params file (JSON) gets that type; any other text is a string.
 function paramScalar(value: string): string {
-  return /^(?:true|false|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][-+]?\d+)?)$/.test(value) ? value : JSON.stringify(value)
+  return isJSONScalar(value) ? value : JSON.stringify(value)
 }
 
 function formatParamsBlock(items: Record<string, string>): string[] {

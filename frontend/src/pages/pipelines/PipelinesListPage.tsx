@@ -8,9 +8,10 @@ import { DataBodyTemplate, PageTopBar } from '@loykin/designkit'
 import { FilterInput } from '@loykin/filter-input'
 import { DataGrid, DataGridPaginationBar } from '@loykin/gridkit'
 import { SidePanelProvider, useSidePanel } from '@loykin/side-panel'
-import { useAddExamplePipeline, usePipelines, usePipelinesPaged, useDeletePipeline, useRunPipeline } from '@/features/pipelines/hooks'
+import { useAddExamplePipeline, usePipelines, usePipelinesPaged, useDeletePipeline } from '@/features/pipelines/hooks'
 import { EXAMPLE_NAME } from '@/features/pipelines/example'
 import { usePipelineColumns } from '@/features/pipelines/columns'
+import { RunPipelineDialog } from '@/features/pipelines/components/RunPipelineDialog'
 import { PipelineDetailPanel } from '@/features/pipelines/components/PipelineDetailPanel'
 import type { PipelineTemplate } from '@/features/pipelines/types'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
@@ -64,18 +65,12 @@ function PipelinesListPageInner() {
   // by the "jump back to this template after create" flow, not a search box.
   const filteredTemplates = useTextFilter(templateData?.items, searchFilter, t => t.name)
   const { mutateAsync: deletePipeline, isPending: deleting } = useDeletePipeline()
-  const runMutation = useRunPipeline()
+  const [runTarget, setRunTarget] = useState<PipelineTemplate | null>(null)
   const addExample = useAddExamplePipeline()
   // Offered until the project has it.
   const exampleMissing = usePipelines(EXAMPLE_NAME).data?.length === 0
 
   const { target: deleteTarget, open: deleteOpen, error: deleteError, requestDelete, cancel: cancelDelete, confirm: confirmDeleteTarget } = useDeleteTarget<PipelineTemplate>()
-
-  function handleRun(t: PipelineTemplate) {
-    runMutation.mutate({ id: t.id }, {
-      onSuccess: result => navigate(`/projects/${projectId}/runs/${result.run_id}`),
-    })
-  }
 
   function confirmDelete() {
     return confirmDeleteTarget(async t => {
@@ -96,7 +91,7 @@ function PipelinesListPageInner() {
     open(
       <PipelineDetailPanel
         id={t.id}
-        onRun={(x) => handleRun(x)}
+        onRun={setRunTarget}
         onDeploy={openDeploy}
         onNewVersion={openNewVersionFrom}
         onDelete={requestDelete}
@@ -106,7 +101,7 @@ function PipelinesListPageInner() {
   }
 
   const columns = usePipelineColumns({
-    onRun: (t) => handleRun(t),
+    onRun: setRunTarget,
     onDeploy: openDeploy,
     onNewVersion: openNewVersionFrom,
     onDelete: requestDelete,
@@ -162,7 +157,7 @@ function PipelinesListPageInner() {
                 <CreateButton noun="Template" to={`/projects/${projectId}/pipelines/editor`} />
               </>
             )}
-            notice={(initialLoadFailed || hasMutationError([runMutation, addExample])) && (
+            notice={(initialLoadFailed || hasMutationError([addExample])) && (
               <>
                 {initialLoadFailed && (
                   <QueryErrorNotice
@@ -171,7 +166,7 @@ function PipelinesListPageInner() {
                     onRetry={() => void refetchTemplates()}
                   />
                 )}
-                <MutationErrors of={[runMutation, addExample]} />
+                <MutationErrors of={[addExample]} />
               </>
             )}
           >
@@ -200,6 +195,12 @@ function PipelinesListPageInner() {
           </DataBodyTemplate.Resource>
         </DataBodyTemplate.Body>
       </DataBodyTemplate>
+
+      <RunPipelineDialog
+        template={runTarget}
+        onClose={() => setRunTarget(null)}
+        onStarted={runId => navigate(`/projects/${projectId}/runs/${runId}`)}
+      />
 
       <ConfirmDialog
         open={deleteOpen}

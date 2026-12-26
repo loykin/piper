@@ -68,6 +68,17 @@ export function navLocation(projectId: string, pathname: string): { group: NavGr
 }
 
 /**
+ * Where choosing project `nextId` leads from `pathname`: the page of the same
+ * sidebar item, since a run or notebook open now is not in the other project.
+ * Schedules, the landing page, from a page that belongs to no project.
+ */
+export function pathInProject(projectId: string, pathname: string, nextId: string): string {
+  const id = navLocation(projectId, pathname)?.item.id
+  const item = navGroups(nextId).flatMap(group => group.items).find(candidate => candidate.id === id)
+  return item && !item.system ? item.to : `/projects/${nextId}/schedules`
+}
+
+/**
  * The name of what `pathname` is in but the server does not offer, if any: a
  * sidebar item without its capability, or a gated page under an item. The
  * page notice (App.tsx) and any page that links to a gated page use it.

@@ -55,6 +55,17 @@ test('project run and schedule detail routes are directly reachable', async ({ p
   await expect(page.getByRole('heading', { name: 'frontend-route-check' })).toBeVisible()
 })
 
+test('choosing another project stays on the same page', async ({ page, request }) => {
+  const other = `other-${Date.now()}`
+  expect((await request.post(`${backend}/api/projects`, { data: { id: other, name: other } })).ok()).toBeTruthy()
+  for (const section of ['notebooks', 'runs', 'files']) {
+    await page.goto(`${uiBase}/${section}`)
+    await page.getByRole('button', { name: `${projectID} (local)` }).click()
+    await page.getByRole('menuitem', { name: other }).click()
+    await expect(page).toHaveURL(new RegExp(`/ui/projects/${other}/${section}$`))
+  }
+})
+
 test('unknown project route is a 404 with a way back to the project', async ({ page }) => {
   await page.goto(`${uiBase}/missing/route`)
   await expect(page).toHaveURL(new RegExp(`/ui/projects/${projectID}/missing/route$`))

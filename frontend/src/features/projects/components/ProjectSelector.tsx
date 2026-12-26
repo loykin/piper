@@ -1,4 +1,4 @@
-import { useNavigate } from '@/lib/router'
+import { useLocation, useNavigate } from '@/lib/router'
 import { Check, ChevronsUpDown, FolderKanban, Plus, Trash2 } from 'lucide-react'
 import {
   DropdownMenu,
@@ -20,6 +20,7 @@ import { useIsSystemAdmin } from '@/features/auth/context'
 import { useProjectContext } from '@/features/projects/context'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
+import { pathInProject } from '@/nav'
 
 // internal/project/ref.go: LocalMemberID = "member-local" — every other value is a
 // remote federation Member with its own separate config (including its own
@@ -32,13 +33,14 @@ export function ProjectSelector() {
   const { projectId, projects, loading } = useProjectContext()
   const deleteProject = useDeleteProject()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const { target: deleteTarget, open: deleteOpen, error: deleteError, requestDelete, cancel: cancelDelete, confirm: confirmDeleteTarget } = useDeleteTarget<Project>()
 
   const currentProject = projects.find(p => p.id === projectId)
   const canManageProjects = useIsSystemAdmin()
 
   const handleSelect = (id: string) => {
-    navigate(`/projects/${id}/schedules`, { replace: true })
+    navigate(pathInProject(projectId, pathname, id), { replace: true })
   }
 
   const handleDelete = () => confirmDeleteTarget(async (project) => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import appSource from './App.tsx?raw'
 import type { AuthCapabilities } from '@/features/auth/types'
-import { navGroups, navLocation, unavailablePage } from './nav'
+import { navGroups, navLocation, pathInProject, unavailablePage } from './nav'
 
 const PROJECT = 'p1'
 const groups = navGroups(PROJECT)
@@ -110,6 +110,16 @@ describe('nav', () => {
       expect(items.filter(item => path === item.to || path.startsWith(item.to + '/')), path).toHaveLength(1)
     }
     for (const path of noNavItem) expect(navLocation(PROJECT, `/${path}`), path).toBeUndefined()
+  })
+
+  it('stays on the same sidebar item when another project is chosen', () => {
+    for (const item of items.filter(i => !i.system)) {
+      const there = item.to.replace(`/${PROJECT}/`, '/p2/')
+      expect(pathInProject(PROJECT, item.to, 'p2')).toBe(there)
+      expect(pathInProject(PROJECT, `${item.to}/x`, 'p2')).toBe(there)
+    }
+    expect(pathInProject(PROJECT, '/users', 'p2')).toBe('/projects/p2/schedules')
+    expect(pathInProject(PROJECT, '/projects/new', 'p2')).toBe('/projects/p2/schedules')
   })
 
   it('leaves group and item labels to PageCrumbs: no page passes one', () => {

@@ -46,7 +46,8 @@ type Exit struct {
 
 // Launch is one start of a server.
 type Launch struct {
-	// Run starts the server. ctx ends when the start is stopped.
+	// Run starts the server. ctx ends when the start is stopped. After an error
+	// nothing of it runs.
 	Run          func(ctx context.Context, onExit func(Exit)) error
 	Secrets      []string      // masked in a reported reason
 	ReadyTimeout time.Duration // from the end of Run on; zero: no limit
@@ -123,43 +124,38 @@ func (r *Runtime) Start(s Server, prepare func(context.Context) (Launch, error))
 
 // Stop ends the server and reports it stopped. It ends a start that is under way
 // first, so that nothing can come up after it. When the engine fails, the server is
-// still there and its state is reported on.
+// still there and its state is reported on. One that is not active does not run, so
+// the engine, which would stop whatever has the name by then, is not asked.
 func (r *Runtime) Stop(ctx context.Context, projectID, name string) error {
-	id := ID(projectID, name)
 	r.mu.Lock()
-	a := r.servers[id]
-	if a != nil {
-		if a.end == nil {
-			a.end = &outcome{status: StatusStopped}
-		}
-		a.interrupt()
+	a := r.servers[ID(projectID, name)]
+	if a == nil {
+		defer r.mu.Unlock()
+		return r.report(Server{ProjectID: projectID, Name: name}, StatusStopped, "")
 	}
+	if a.end == nil {
+		a.end = &outcome{status: StatusStopped}
+	}
+	a.interrupt()
 	r.mu.Unlock()
-	if a != nil {
-		select {
-		case <-a.started:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-		a.ending.Lock()
-		defer a.ending.Unlock()
-		if !r.has(a) {
-			return nil // it ended meanwhile: reported there
-		}
+	select {
+	case <-a.started:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	a.ending.Lock()
+	defer a.ending.Unlock()
+	if !r.has(a) {
+		return nil // it ended meanwhile: reported there
 	}
 	if err := r.engine.Stop(ctx, projectID, name); err != nil {
 		return err
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.servers[id] != a {
-		return nil // there was none, and one was started meanwhile
-	}
-	if a != nil {
-		a.over()
-		delete(r.servers, id)
-	}
-	return r.report(Server{ProjectID: projectID, Name: name}, StatusStopped, "")
+	a.over()
+	delete(r.servers, a.ID())
+	return r.report(a.Server, StatusStopped, "")
 }
 
 // Recover takes over the servers a former Piper started. Call it once, at startup.

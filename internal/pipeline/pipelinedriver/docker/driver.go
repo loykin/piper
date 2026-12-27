@@ -264,7 +264,8 @@ func (d *Driver) Start(ctx context.Context, task *proto.Task, spec pipelinedrive
 	return handle, nil
 }
 
-// Wait blocks until the container exits or ctx is cancelled.
+// Wait blocks until the container exits or ctx ends. The step's limit, which ctx has,
+// is over with the exit: reading the result does not count.
 func (d *Driver) Wait(ctx context.Context, handle pipelinedriver.Handle) (pipelinedriver.Exit, error) {
 	d.mu.Lock()
 	containerID := d.active[handle.RuntimeKey]
@@ -275,7 +276,7 @@ func (d *Driver) Wait(ctx context.Context, handle pipelinedriver.Handle) (pipeli
 	}
 
 	body, err := dockerinfra.WaitExit(ctx, d.client, containerID)
-	if ctx.Err() != nil {
+	if err != nil && ctx.Err() != nil {
 		return pipelinedriver.Exit{}, ctx.Err()
 	}
 	var exit pipelinedriver.Exit
@@ -283,14 +284,15 @@ func (d *Driver) Wait(ctx context.Context, handle pipelinedriver.Handle) (pipeli
 		exit.InfraFailure = fmt.Errorf("container wait: %w", err)
 	} else if body.Error != nil && body.Error.Message != "" {
 		exit.InfraFailure = fmt.Errorf("container exit: %s", body.Error.Message)
-	} else if result, err := d.readResult(ctx, containerID, handle.RuntimeKey); ctx.Err() != nil {
-		return pipelinedriver.Exit{}, ctx.Err()
-	} else if err != nil {
+	} else if result, err := d.readResult(context.WithoutCancel(ctx), containerID, handle.RuntimeKey); err != nil {
 		exit.InfraFailure = fmt.Errorf("container exited %d without result file: %w", body.StatusCode, err)
 	} else {
 		exit.Result = result
 	}
 	d.cleanupContainer(containerID, handle)
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return pipelinedriver.Exit{}, ctx.Err()
+	}
 	return exit, nil
 }
 
@@ -298,8 +300,8 @@ func (d *Driver) cleanupContainer(containerID string, handle pipelinedriver.Hand
 	d.mu.Lock()
 	delete(d.active, handle.RuntimeKey)
 	d.mu.Unlock()
-	if containerID != "" {
-		_, _ = d.client.ContainerRemove(context.Background(), containerID, dockerclient.ContainerRemoveOptions{Force: true})
+	if err := dockerinfra.RemoveContainer(context.Background(), d.client, containerID); err != nil {
+		slog.Warn("docker: cannot remove a step's container", "container_id", containerID, "err", err)
 	}
 }
 

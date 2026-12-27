@@ -163,6 +163,7 @@ type captureDockerClient struct {
 	copied     map[string]*tar.Header
 	copiedTask []byte
 	copiedFrom string
+	onCopy     func()
 	result     []byte // result file in the container; nil = absent
 	waitStatus int64
 	waitErr    error
@@ -196,6 +197,9 @@ func (c *captureDockerClient) CopyToContainer(_ context.Context, _ string, opts 
 
 func (c *captureDockerClient) CopyFromContainer(_ context.Context, _ string, opts dockerclient.CopyFromContainerOptions) (dockerclient.CopyFromContainerResult, error) {
 	c.copiedFrom = opts.SourcePath
+	if c.onCopy != nil {
+		c.onCopy()
+	}
 	if c.result == nil {
 		return dockerclient.CopyFromContainerResult{}, fmt.Errorf("Could not find the file %s in container: %w", opts.SourcePath, cerrdefs.ErrNotFound)
 	}
@@ -388,5 +392,30 @@ func TestDockerDriverStopAfterAFailedStart(t *testing.T) {
 	}
 	if err := d.Stop(t.Context(), pipelinedriver.TaskHandle(task, "key"), time.Second); err != nil || cli.removedID != "container-123456789" {
 		t.Fatalf("Stop = %v, removed %q", err, cli.removedID)
+	}
+}
+
+// The limit is the command's: one that ended in time has its result, however long
+// reading that takes. A canceled step has none.
+func TestDockerDriverReadsTheResultPastTheLimit(t *testing.T) {
+	for _, canceled := range []bool{false, true} {
+		cli := &captureDockerClient{result: []byte(`{"version":1,"result":{"task_id":"run-1:train","status":"done","attempt":1}}`)}
+		d := NewWithClient(Config{RuntimeID: "worker-1"}, cli)
+		d.active["key"] = "container-1"
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		defer cancel()
+		cli.onCopy = func() {
+			if canceled {
+				cancel()
+			}
+			<-ctx.Done()
+		}
+		exit, err := d.Wait(ctx, pipelinedriver.Handle{RuntimeKey: "key"})
+		if canceled != errors.Is(err, context.Canceled) || canceled == (exit.Result != nil) {
+			t.Fatalf("canceled %v: exit = %+v, err = %v", canceled, exit, err)
+		}
+		if cli.removedID != "container-1" {
+			t.Fatal("the container is left")
+		}
 	}
 }

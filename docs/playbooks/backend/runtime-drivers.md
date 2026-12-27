@@ -78,7 +78,10 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   only then, because a next attempt writes to the same outputs. A user's cancel is recorded
   at once and stops the step once; if that fails, the event `run.cancel_remote_failed` says so.
 - `hostserver` gives a server's name free only when its stop has returned, also when the
-  server is seen to exit before, because an engine stops by name.
+  server is seen to exit before, because an engine stops by name. For the same reason it
+  does not ask the engine to stop a server that is not active; so an engine's `Run` that
+  fails must leave nothing running.
+- A step's time limit is its command's. Reading the result after the exit does not count.
 - Notebook and serving local drivers' `Recover` is called once, right after
   construction in `internal/execplane/runtime_composition.go`. Without it a
   restart leaves records `running` for workloads that died meanwhile. It finds

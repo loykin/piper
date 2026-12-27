@@ -64,7 +64,8 @@ func (e *Engine) Run(ctx context.Context, s hostserver.Server, options dockercli
 		return fmt.Errorf("create container: %w", err)
 	}
 	if _, err := e.client.ContainerStart(ctx, created.ID, dockerclient.ContainerStartOptions{}); err != nil {
-		_ = dockerinfra.RemoveContainer(ctx, e.client, created.ID)
+		// It can run all the same, when only the answer was lost.
+		_ = dockerinfra.Ask(ctx, created.ID, func() error { return dockerinfra.RemoveContainer(ctx, e.client, created.ID) })
 		return fmt.Errorf("start container: %w", err)
 	}
 	slog.Info("host server container started", "container", options.Name, "container_id", created.ID, "endpoint", s.Endpoint())

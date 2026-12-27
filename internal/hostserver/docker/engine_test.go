@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -191,5 +192,38 @@ func TestLostConnectionIsNotAnExit(t *testing.T) {
 	}
 	if _, err := d.find("piper-kind-p__s"); err != nil {
 		t.Fatalf("the container that runs was removed: %v", err)
+	}
+}
+
+// cutStart is a daemon whose connection is lost while a container starts.
+type cutStart struct {
+	*daemon
+	removals atomic.Int32
+}
+
+func (d *cutStart) ContainerStart(ctx context.Context, ref string, options dockerclient.ContainerStartOptions) (dockerclient.ContainerStartResult, error) {
+	if _, err := d.daemon.ContainerStart(ctx, ref, options); err != nil {
+		return dockerclient.ContainerStartResult{}, err
+	}
+	return dockerclient.ContainerStartResult{}, errors.New("connection reset")
+}
+
+func (d *cutStart) ContainerRemove(ctx context.Context, ref string, options dockerclient.ContainerRemoveOptions) (dockerclient.ContainerRemoveResult, error) {
+	if ref == "id-1" && d.removals.Add(1) == 1 {
+		return dockerclient.ContainerRemoveResult{}, errors.New("connection refused")
+	}
+	return d.daemon.ContainerRemove(ctx, ref, options)
+}
+
+// Nobody knows of a server whose start failed, so nothing of it may run.
+func TestFailedRunLeavesNothingRunning(t *testing.T) {
+	t.Parallel()
+	d := &cutStart{daemon: newDaemon(t)}
+	err := New(d, "kind").Run(t.Context(), demo, shell(image, "sleep 600", "127.0.0.1", demo.Port), func(hostserver.Exit) {})
+	if err == nil {
+		t.Fatal("Run succeeded")
+	}
+	if _, err := d.find("piper-kind-p__s"); err == nil {
+		t.Fatal("the container runs on")
 	}
 }

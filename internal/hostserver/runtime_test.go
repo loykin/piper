@@ -185,8 +185,13 @@ func TestStopEndsTheServerInEveryState(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
 			s, startedAtStop := f.server("a"), 0
-			f.engine.OnStop = func(hostserver.Server) { startedAtStop = len(f.engine.Started()) }
 			tc.start(f, s)
+			f.engine.OnStop = func(hostserver.Server) { startedAtStop = len(f.engine.Started()) }
+			if len(f.Active()) == 0 {
+				// By the time it acts, the name can be the next server's.
+				startedAtStop = len(f.engine.Started())
+				f.engine.OnStop = func(hostserver.Server) { t.Error("the engine was asked to stop one that does not run") }
+			}
 			if err := f.Stop(t.Context(), s.ProjectID, s.Name); err != nil {
 				t.Fatal(err)
 			}

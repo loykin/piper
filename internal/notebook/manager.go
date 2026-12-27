@@ -9,6 +9,7 @@ import (
 
 	"github.com/loykin/piper/internal/event"
 	"github.com/loykin/piper/internal/security"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 // Manager handles the lifecycle of NotebookServer instances.
@@ -327,7 +328,12 @@ func (m *Manager) Restart(ctx context.Context, projectID, name string) error {
 	return nil
 }
 
-// Delete stops the server (if running), removes the server record, and
+// Logs reads the server's log where its runtime keeps it.
+func (m *Manager) Logs(ctx context.Context, nb *NotebookServer, cursor string, follow bool, emit func(workloadlog.Line) error) error {
+	return m.driver.Logs(ctx, nb, cursor, follow, emit)
+}
+
+// Delete stops the server (if running), removes its log and record, and
 // sets the backing volume status to "released". The work directory is preserved
 // so the volume can be attached to a new server later.
 func (m *Manager) Delete(ctx context.Context, projectID, name string) error {
@@ -347,6 +353,10 @@ func (m *Manager) Delete(ctx context.Context, projectID, name string) error {
 	// untracked workload.
 	if err := m.driver.Stop(ctx, nb); err != nil {
 		return fmt.Errorf("notebook: stop before delete: %w", err)
+	}
+
+	if err := m.driver.RemoveLog(ctx, nb); err != nil {
+		return fmt.Errorf("notebook: remove log: %w", err)
 	}
 
 	// Remove the server record.

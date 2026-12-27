@@ -14,7 +14,7 @@ export const BACKEND_CREDENTIAL_KIND: Partial<Record<ArtifactStoreBackend, Crede
   s3: 's3',
 }
 
-// The statistics backends the server names in logs_backend/metrics_backend.
+// The metric backend the server names in metrics_backend.
 export function statsBackendLabel(kind: string): string {
   switch (kind) {
     case 'sqlite':        return 'SQLite (built-in)'

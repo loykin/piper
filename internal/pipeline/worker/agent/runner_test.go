@@ -1,7 +1,6 @@
 package agent_test
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -27,28 +26,26 @@ func makeTaskWithRunID(t *testing.T, step pipeline.Step, runID string) *proto.Ta
 	return &proto.Task{ProjectID: "project-a", ID: runID + ":" + step.Name, RunID: runID, StepName: step.Name, Step: b}
 }
 
-func TestNew_requiresStorageAccessAndRoots(t *testing.T) {
+func TestNew_requiresStorageAccessRootsAndLog(t *testing.T) {
 	dir := t.TempDir()
-	if r, err := agent.New(agent.Config{OutputDir: dir, InputDir: dir}); err == nil {
-		t.Fatalf("New() = %v, nil; want an error without store access", r)
-	}
-	if r, err := agent.New(agent.Config{Access: proto.Access{StorageURL: "file://" + t.TempDir()}}); err == nil {
-		t.Fatalf("New() = %v, nil; want an error without the step roots", r)
-	}
-	r, err := agent.New(agent.Config{Access: proto.Access{StorageURL: "file://" + t.TempDir()}, OutputDir: dir, InputDir: dir})
-	if err != nil || r == nil {
+	valid := agent.Config{Access: proto.Access{StorageURL: "file://" + t.TempDir()}, OutputDir: dir, InputDir: dir,
+		Log: openLog(t, dir, makeTask(t, pipeline.Step{Name: "s"}))}
+	if r, err := agent.New(valid); err != nil || r == nil {
 		t.Fatalf("New() = %v, %v", r, err)
+	}
+	noAccess, noRoots, noLog := valid, valid, valid
+	noAccess.Access, noRoots.OutputDir, noLog.Log = proto.Access{}, "", nil
+	for name, cfg := range map[string]agent.Config{"store access": noAccess, "the step roots": noRoots, "a log": noLog} {
+		if r, err := agent.New(cfg); err == nil {
+			t.Errorf("New() = %v, nil; want an error without %s", r, name)
+		}
 	}
 }
 
-// newRunner is a Runner with OutputDir out and a file store in a temp dir.
-func newRunner(t *testing.T, out string) *agent.Runner {
+// localConfig is a Config with OutputDir out and a file store in a temp dir.
+func localConfig(t *testing.T, out string) agent.Config {
 	t.Helper()
-	r, err := agent.New(agent.Config{OutputDir: out, InputDir: out, Access: proto.Access{StorageURL: "file://" + t.TempDir()}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return r
+	return agent.Config{OutputDir: out, InputDir: out, Access: proto.Access{StorageURL: "file://" + t.TempDir()}}
 }
 
 // stepDir is the step workspace the agent uses for makeTask tasks.
@@ -62,8 +59,8 @@ func storeKey(store, runID, step, artifact, file string) string {
 }
 
 func TestRun_successReturnsResultWithoutMasterConnection(t *testing.T) {
-	r := newRunner(t, t.TempDir())
-	result := r.Run(context.Background(), makeTask(t, pipeline.Step{Name: "echo", Run: pipeline.Run{Command: []string{"echo", "ok"}}}))
+	cfg := localConfig(t, t.TempDir())
+	result := runTask(t, cfg, makeTask(t, pipeline.Step{Name: "echo", Run: pipeline.Run{Command: []string{"echo", "ok"}}}))
 	if result.Status != proto.TaskStatusDone || result.ProjectID != "project-a" {
 		t.Fatalf("result = %+v", result)
 	}
@@ -71,25 +68,25 @@ func TestRun_successReturnsResultWithoutMasterConnection(t *testing.T) {
 
 func TestRun_createsOutputDirectory(t *testing.T) {
 	out := t.TempDir()
-	r := newRunner(t, out)
-	r.Run(context.Background(), makeTask(t, pipeline.Step{Name: "mkdir", Run: pipeline.Run{Command: []string{"echo", "ok"}}}))
+	cfg := localConfig(t, out)
+	runTask(t, cfg, makeTask(t, pipeline.Step{Name: "mkdir", Run: pipeline.Run{Command: []string{"echo", "ok"}}}))
 	if _, err := os.Stat(stepDir(out, "run-test", "mkdir")); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestRun_failureReturnedLocally(t *testing.T) {
-	r := newRunner(t, t.TempDir())
-	result := r.Run(context.Background(), makeTask(t, pipeline.Step{Name: "fail", Run: pipeline.Run{Command: []string{"__missing_command__"}}}))
+	cfg := localConfig(t, t.TempDir())
+	result := runTask(t, cfg, makeTask(t, pipeline.Step{Name: "fail", Run: pipeline.Run{Command: []string{"__missing_command__"}}}))
 	if result.Status != proto.TaskStatusFailed {
 		t.Fatalf("status = %q", result.Status)
 	}
 }
 
 func TestRun_includesFinalMetricsInResult(t *testing.T) {
-	r := newRunner(t, t.TempDir())
+	cfg := localConfig(t, t.TempDir())
 	task := makeTask(t, pipeline.Step{Name: "train", Run: pipeline.Run{Command: []string{"sh", "-c", `echo '{"accuracy":0.94}' > "$PIPER_OUTPUT_DIR/.metrics.json"`}}})
-	result := r.Run(context.Background(), task)
+	result := runTask(t, cfg, task)
 	if got := result.Metrics["accuracy"]; got != 0.94 {
 		t.Fatalf("accuracy = %v", got)
 	}
@@ -99,7 +96,7 @@ func TestRun_includesFinalMetricsInResult(t *testing.T) {
 // it in its own prepare (the editor's templates do that visibly).
 func TestRun_agentDoesNotManagePythonEnv(t *testing.T) {
 	out := t.TempDir()
-	r := newRunner(t, out)
+	cfg := localConfig(t, out)
 	step := pipeline.Step{
 		Name: "shell",
 		Run: pipeline.Run{
@@ -108,7 +105,7 @@ func TestRun_agentDoesNotManagePythonEnv(t *testing.T) {
 		},
 	}
 
-	result := r.Run(context.Background(), makeTask(t, step))
+	result := runTask(t, cfg, makeTask(t, step))
 	if result.Status != proto.TaskStatusDone {
 		t.Fatalf("status = %q, error = %s", result.Status, result.Error)
 	}
@@ -123,9 +120,9 @@ func TestRun_agentDoesNotManagePythonEnv(t *testing.T) {
 }
 
 func TestRun_failedStepOmitsFinalMetrics(t *testing.T) {
-	r := newRunner(t, t.TempDir())
+	cfg := localConfig(t, t.TempDir())
 	task := makeTask(t, pipeline.Step{Name: "fail", Run: pipeline.Run{Command: []string{"sh", "-c", `echo '{"x":1}' > "$PIPER_OUTPUT_DIR/.metrics.json"; exit 1`}}})
-	result := r.Run(context.Background(), task)
+	result := runTask(t, cfg, task)
 	if len(result.Metrics) != 0 {
 		t.Fatalf("failed result metrics = %v", result.Metrics)
 	}
@@ -140,10 +137,7 @@ func TestRun_failedStepOmitsFinalMetrics(t *testing.T) {
 func TestRun_commandCwdMatchesWorkspaceOutputDir(t *testing.T) {
 	out := t.TempDir()
 	store := t.TempDir()
-	r, err := agent.New(agent.Config{OutputDir: out, InputDir: out, Access: proto.Access{StorageURL: "file://" + store}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := agent.Config{OutputDir: out, InputDir: out, Access: proto.Access{StorageURL: "file://" + store}}
 
 	step := pipeline.Step{
 		Name: "task-1",
@@ -154,7 +148,7 @@ func TestRun_commandCwdMatchesWorkspaceOutputDir(t *testing.T) {
 	}
 	task := makeTaskWithRunID(t, step, "run-workdir")
 
-	result := r.Run(context.Background(), task)
+	result := runTask(t, cfg, task)
 	if result.Status != proto.TaskStatusDone {
 		t.Fatalf("run failed: %+v", result)
 	}
@@ -180,10 +174,7 @@ func TestRun_gitSourceCommandStep_metricsAndOutputsFoundInFetchDir(t *testing.T)
 
 	out := t.TempDir()
 	store := t.TempDir()
-	r, err := agent.New(agent.Config{OutputDir: out, InputDir: out, Access: proto.Access{StorageURL: "file://" + store}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := agent.Config{OutputDir: out, InputDir: out, Access: proto.Access{StorageURL: "file://" + store}}
 
 	step := pipeline.Step{
 		Name: "task-1",
@@ -200,7 +191,7 @@ func TestRun_gitSourceCommandStep_metricsAndOutputsFoundInFetchDir(t *testing.T)
 	}
 	task := makeTaskWithRunID(t, step, "run-git")
 
-	result := r.Run(context.Background(), task)
+	result := runTask(t, cfg, task)
 	if result.Status != proto.TaskStatusDone {
 		t.Fatalf("run failed: %+v", result)
 	}
@@ -227,10 +218,7 @@ func TestRun_gitSourceCommandStep_explicitPiperOutputDirStillWorks(t *testing.T)
 
 	out := t.TempDir()
 	store := t.TempDir()
-	r, err := agent.New(agent.Config{OutputDir: out, InputDir: out, Access: proto.Access{StorageURL: "file://" + store}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := agent.Config{OutputDir: out, InputDir: out, Access: proto.Access{StorageURL: "file://" + store}}
 
 	step := pipeline.Step{
 		Name: "task-1",
@@ -247,7 +235,7 @@ func TestRun_gitSourceCommandStep_explicitPiperOutputDirStillWorks(t *testing.T)
 	}
 	task := makeTaskWithRunID(t, step, "run-git-explicit")
 
-	result := r.Run(context.Background(), task)
+	result := runTask(t, cfg, task)
 	if result.Status != proto.TaskStatusDone {
 		t.Fatalf("run failed: %+v", result)
 	}
@@ -273,10 +261,7 @@ func TestRun_gitSourceCommandStep_bothLocationsPrefersStepOutputDir(t *testing.T
 
 	out := t.TempDir()
 	store := t.TempDir()
-	r, err := agent.New(agent.Config{OutputDir: out, InputDir: out, Access: proto.Access{StorageURL: "file://" + store}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := agent.Config{OutputDir: out, InputDir: out, Access: proto.Access{StorageURL: "file://" + store}}
 
 	step := pipeline.Step{
 		Name: "task-1",
@@ -293,7 +278,7 @@ func TestRun_gitSourceCommandStep_bothLocationsPrefersStepOutputDir(t *testing.T
 	}
 	task := makeTaskWithRunID(t, step, "run-git-conflict")
 
-	result := r.Run(context.Background(), task)
+	result := runTask(t, cfg, task)
 	if result.Status != proto.TaskStatusDone {
 		t.Fatalf("run failed: %+v", result)
 	}
@@ -317,10 +302,7 @@ func TestRun_attemptStartsFromAnEmptyWorkspace(t *testing.T) {
 		runGit(t, repoDir, "commit", "-m", "step")
 	}
 	out, in, store := t.TempDir(), t.TempDir(), t.TempDir()
-	r, err := agent.New(agent.Config{OutputDir: out, InputDir: in, Access: proto.Access{StorageURL: "file://" + store}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := agent.Config{OutputDir: out, InputDir: in, Access: proto.Access{StorageURL: "file://" + store}}
 	task := makeTask(t, pipeline.Step{
 		Name:    "train",
 		Run:     pipeline.Run{Source: "git", Repo: repoDir, Branch: "main", Command: []string{"sh", "step.sh"}},
@@ -328,7 +310,7 @@ func TestRun_attemptStartsFromAnEmptyWorkspace(t *testing.T) {
 	})
 
 	commit(`mkdir -p "$PIPER_OUTPUT_DIR/model" "$PIPER_INPUT_DIR" && touch "$PIPER_OUTPUT_DIR/model/part-2" "$PIPER_INPUT_DIR/stale"; exit 1`)
-	if result := r.Run(context.Background(), task); result.Status != proto.TaskStatusFailed {
+	if result := runTask(t, cfg, task); result.Status != proto.TaskStatusFailed {
 		t.Fatalf("first attempt = %+v, want failed", result)
 	}
 	for _, left := range []string{filepath.Join(stepDir(out, "run-test", "train"), "model", "part-2"), filepath.Join(stepDir(in, "run-test", "train"), "stale")} {
@@ -338,7 +320,7 @@ func TestRun_attemptStartsFromAnEmptyWorkspace(t *testing.T) {
 	}
 
 	commit(`test ! -e "$PIPER_INPUT_DIR/stale" && mkdir "$PIPER_OUTPUT_DIR/model" && echo new > "$PIPER_OUTPUT_DIR/model/part-1"`)
-	if result := r.Run(context.Background(), task); result.Status != proto.TaskStatusDone {
+	if result := runTask(t, cfg, task); result.Status != proto.TaskStatusDone {
 		t.Fatalf("second attempt = %+v, want done", result)
 	}
 	if got := readFile(t, storeKey(store, "run-test", "train", "model", "part-1")); got != "new\n" {
@@ -362,7 +344,7 @@ func TestRun_workspaceThatCannotBeClearedFailsTheStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(locked, 0755) })
-	result := newRunner(t, out).Run(context.Background(), makeTask(t, pipeline.Step{Name: "echo", Run: pipeline.Run{Command: []string{"echo", "ok"}}}))
+	result := runTask(t, localConfig(t, out), makeTask(t, pipeline.Step{Name: "echo", Run: pipeline.Run{Command: []string{"echo", "ok"}}}))
 	if result.Status != proto.TaskStatusFailed || !strings.Contains(result.Error, "clear step workspace") {
 		t.Fatalf("result = %+v, want the failed removal", result)
 	}

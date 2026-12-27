@@ -28,9 +28,6 @@ type AgentExecConfig struct {
 	// ResultFile is the path inside the execution environment where the agent
 	// writes the AgentResult JSON.
 	ResultFile string
-	// LogFile is where the agent writes the step's output instead of its own
-	// stdout and stderr. Only the baremetal driver sets it.
-	LogFile string
 }
 
 // BuildAgentExec returns the argv slice for `piper agent exec`, not including
@@ -53,9 +50,6 @@ func BuildAgentExec(cfg AgentExecConfig) ([]string, error) {
 	}
 	if cfg.InputDir != "" {
 		args = append(args, "--input-dir="+cfg.InputDir)
-	}
-	if cfg.LogFile != "" {
-		args = append(args, "--log-file="+cfg.LogFile)
 	}
 	return args, nil
 }

@@ -1263,15 +1263,7 @@ export interface paths {
         };
         get: {
             parameters: {
-                query?: {
-                    /** @description Opaque cursor returned by X-Next-Cursor. */
-                    cursor?: components["parameters"]["LogCursor"];
-                    limit?: components["parameters"]["LogLimit"];
-                    since?: components["parameters"]["LogSince"];
-                    until?: components["parameters"]["LogUntil"];
-                    /** @description Available only when the project Member advertises full_text_search. */
-                    search?: components["parameters"]["LogSearch"];
-                };
+                query?: never;
                 header?: never;
                 path: {
                     project_id: components["parameters"]["ProjectID"];
@@ -1282,15 +1274,22 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Step logs. */
+                /** @description The log of the step's current attempt, oldest line first, with the values of its env hidden: the stored one once the attempt has ended, else what the runtime has now. Empty when there is none. */
                 200: {
                     headers: {
-                        /** @description Opaque cursor for the next page; absent on the final page. */
-                        "X-Next-Cursor"?: string;
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["LogLine"][];
+                        "text/plain": string;
+                    };
+                };
+                /** @description The store or the runtime did not answer (log_unavailable, retryable). */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
                     };
                 };
             };
@@ -1333,52 +1332,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Server-sent step log stream. Default messages contain LogLine JSON; each log frame has an SSE id for automatic resume; done marks normal completion; stats_error contains {code,message,retryable} JSON for statistics backend failures. */
+                /** @description Server-sent log stream of the step's current attempt. Default messages contain LogLine JSON; the SSE id of a frame is an opaque cursor for automatic resume; reset means that the stored log follows, whole, in place of the lines sent so far; done marks that the attempt has ended, with the step's status; stats_error contains {code,message,retryable} JSON when the store or the runtime did not answer. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "text/event-stream": string;
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/projects/{project_id}/stats/capabilities": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: components["parameters"]["ProjectID"];
-            };
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    project_id: components["parameters"]["ProjectID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description The statistics backends of the Member that owns this project, for the Log Viewer's degraded notice. The same StatsStatus the Member's system backends route reports. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["StatsStatus"];
                     };
                 };
             };
@@ -2043,15 +2003,7 @@ export interface paths {
         };
         get: {
             parameters: {
-                query?: {
-                    /** @description Opaque cursor returned by X-Next-Cursor. */
-                    cursor?: components["parameters"]["LogCursor"];
-                    limit?: components["parameters"]["LogLimit"];
-                    since?: components["parameters"]["LogSince"];
-                    until?: components["parameters"]["LogUntil"];
-                    /** @description Available only when the project Member advertises full_text_search. */
-                    search?: components["parameters"]["LogSearch"];
-                };
+                query?: never;
                 header?: never;
                 path: {
                     project_id: components["parameters"]["ProjectID"];
@@ -2061,15 +2013,22 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The notebook server's log, one across its starts, oldest line first. */
+                /** @description All lines the runtime keeps of the server's log now, oldest first, with its token and the values of its env hidden. Empty when the runtime keeps none. */
                 200: {
                     headers: {
-                        /** @description Opaque cursor for the next page; absent on the final page. */
-                        "X-Next-Cursor"?: string;
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["LogLine"][];
+                        "text/plain": string;
+                    };
+                };
+                /** @description The runtime did not answer (log_unavailable, retryable). */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
                     };
                 };
             };
@@ -2110,7 +2069,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Server-sent notebook server log stream. Default messages contain LogLine JSON; each log frame has an SSE id for automatic resume; done marks normal completion; stats_error contains {code,message,retryable} JSON for statistics backend failures. */
+                /** @description Server-sent notebook server log stream, read from where the runtime keeps the log. Default messages contain LogLine JSON; the SSE id of a frame is an opaque cursor for automatic resume; done marks that the notebook server has ended, with its status; stats_error contains {code,message,retryable} JSON when the runtime did not answer. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -2856,15 +2815,7 @@ export interface paths {
         };
         get: {
             parameters: {
-                query?: {
-                    /** @description Opaque cursor returned by X-Next-Cursor. */
-                    cursor?: components["parameters"]["LogCursor"];
-                    limit?: components["parameters"]["LogLimit"];
-                    since?: components["parameters"]["LogSince"];
-                    until?: components["parameters"]["LogUntil"];
-                    /** @description Available only when the project Member advertises full_text_search. */
-                    search?: components["parameters"]["LogSearch"];
-                };
+                query?: never;
                 header?: never;
                 path: {
                     project_id: components["parameters"]["ProjectID"];
@@ -2874,15 +2825,22 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The service's log, one across its deployments, oldest line first. */
+                /** @description All lines the runtime keeps of the service's log now, oldest first, with the values of its env hidden. Empty when the runtime keeps none. */
                 200: {
                     headers: {
-                        /** @description Opaque cursor for the next page; absent on the final page. */
-                        "X-Next-Cursor"?: string;
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["LogLine"][];
+                        "text/plain": string;
+                    };
+                };
+                /** @description The runtime did not answer (log_unavailable, retryable). */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
                     };
                 };
             };
@@ -2923,7 +2881,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Server-sent service log stream. Default messages contain LogLine JSON; each log frame has an SSE id for automatic resume; done marks normal completion; stats_error contains {code,message,retryable} JSON for statistics backend failures. */
+                /** @description Server-sent service log stream, read from where the runtime keeps the log. Default messages contain LogLine JSON; the SSE id of a frame is an opaque cursor for automatic resume; done marks that the service has ended, with its status; stats_error contains {code,message,retryable} JSON when the runtime did not answer. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -3509,7 +3467,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description System admin only. Relayed to Member {member_id}. Read-only diagnostic of the Member's artifact store and statistics backends; they are deploy-time configuration (the Member's storage: and stats: blocks). */
+        /** @description System admin only. Relayed to Member {member_id}. Read-only diagnostic of the Member's artifact store and metric backend; they are deploy-time configuration (the Member's storage: and stats: blocks). */
         get: {
             parameters: {
                 query?: never;
@@ -5240,7 +5198,7 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        /** @description Deletes a file, or a folder and everything in it, permanently. The run, its logs and its metrics stay when its artifacts are deleted. An upload is deleted whole; the files of a template version go with the version. */
+        /** @description Deletes a file, or a folder and everything in it, permanently. The run and its metrics stay when its files, its steps' logs among them, are deleted. An upload is deleted whole; the files of a template version go with the version. */
         delete: {
             parameters: {
                 query?: never;
@@ -5581,11 +5539,8 @@ export interface components {
             health: components["schemas"]["BackendHealth"];
         };
         StatsStatus: {
-            /** @description The backend serving logs: the built-in database (sqlite or postgres), or the external backend's scheme. */
-            logs_backend: string;
             /** @description The backend serving metrics: the built-in database (sqlite or postgres), or the external backend's scheme. */
             metrics_backend: string;
-            full_text_search: boolean;
             time_range: boolean;
             metric_key_filter: boolean;
             /** Format: int64 */
@@ -6098,11 +6053,10 @@ export interface components {
             expires_at?: string;
         };
         LogLine: {
-            /** Format: int64 */
-            id?: number;
-            event_id?: string;
-            project_id?: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description Absent where the source has no time for a line (a host process's file).
+             */
             ts?: string;
             /**
              * @description combined: the source interleaves stdout and stderr (a container or process log).
@@ -6281,13 +6235,6 @@ export interface components {
     };
     responses: never;
     parameters: {
-        /** @description Opaque cursor returned by X-Next-Cursor. */
-        LogCursor: string;
-        LogLimit: number;
-        LogSince: string;
-        LogUntil: string;
-        /** @description Available only when the project Member advertises full_text_search. */
-        LogSearch: string;
         /** @description Opaque resume cursor (the id of the last frame received), used when Last-Event-ID is not present. */
         LogStreamCursor: string;
         /** @description Opaque SSE resume cursor sent automatically by EventSource. */

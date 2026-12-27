@@ -105,11 +105,8 @@ export default function BackendsPage() {
           )}
 
           <BackendSection title="Statistics" memberId={memberId} health={stats.health}
-            description="Run logs and metrics. While the backend is degraded, writes queue on this Member and are delivered when it recovers."
+            description="Metrics of runs. While the backend is degraded, writes queue on this Member and are delivered when it recovers."
           >
-            <DataBodyTemplate.Field label="Logs Backend">
-              <span className="text-sm">{statsBackendLabel(stats.logs_backend)}</span>
-            </DataBodyTemplate.Field>
             <DataBodyTemplate.Field label="Metrics Backend">
               <span className="text-sm">{statsBackendLabel(stats.metrics_backend)}</span>
             </DataBodyTemplate.Field>
@@ -118,7 +115,6 @@ export default function BackendsPage() {
             </DataBodyTemplate.Field>
             <DataBodyTemplate.Field label="Query Capabilities">
               <div className="flex flex-wrap gap-1.5">
-                <Badge variant={stats.full_text_search ? 'default' : 'outline'}>Full-text search</Badge>
                 <Badge variant={stats.time_range ? 'default' : 'outline'}>Time range</Badge>
                 <Badge variant={stats.metric_key_filter ? 'default' : 'outline'}>Metric key filter</Badge>
               </div>

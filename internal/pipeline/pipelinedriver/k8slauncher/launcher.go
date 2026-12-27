@@ -42,6 +42,9 @@ type Config struct {
 	TTLAfterFinished *int32
 }
 
+// StepContainer is the container of a step's pod that runs the agent.
+const StepContainer = "step"
+
 const (
 	// agentBinarySrc is the path of the piper CLI binary inside the agent image.
 	agentBinarySrc = "/piper"
@@ -481,7 +484,7 @@ func (l *Launcher) buildStepPodTemplate(step pipeline.Step, image string, dirs S
 	// Stage 3: step container (prepend; user may add sidecars in PodTemplate).
 	tpl.Spec.Containers = append([]corev1.Container{
 		{
-			Name:            "step",
+			Name:            StepContainer,
 			Image:           image,
 			ImagePullPolicy: corev1.PullIfNotPresent,
 			Command:         []string{agentBinaryDst},

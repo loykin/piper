@@ -5,9 +5,11 @@ package drivertest
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	servingdriver "github.com/loykin/piper/internal/serving/servingdriver"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 // RunContract verifies the core behavioral contract every servingdriver.Driver must satisfy.
@@ -18,6 +20,17 @@ func RunContract(t *testing.T, newDriver func() servingdriver.Driver) {
 	t.Run("Stop/unknown_name_is_not_error", func(t *testing.T) {
 		if err := newDriver().Stop(context.Background(), "nonexistent"); err != nil {
 			t.Fatalf("Stop on unknown name: %v", err)
+		}
+	})
+	t.Run("Logs/unknown_name_has_no_lines", func(t *testing.T) {
+		d := newDriver()
+		if err := d.Logs(context.Background(), "nonexistent", "", true, func(l workloadlog.Line) error {
+			return fmt.Errorf("line %q", l.Text)
+		}); err != nil {
+			t.Fatalf("Logs on unknown name: %v", err)
+		}
+		if err := d.RemoveLog("nonexistent"); err != nil {
+			t.Fatalf("RemoveLog on unknown name: %v", err)
 		}
 	})
 }

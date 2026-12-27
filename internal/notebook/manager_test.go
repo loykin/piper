@@ -3,6 +3,7 @@ package notebook
 import (
 	"context"
 	"errors"
+	"github.com/loykin/piper/internal/workloadlog"
 	"strings"
 	"sync"
 	"testing"
@@ -375,6 +376,10 @@ func (d *fakeDriver) Start(_ context.Context, _ Notebook, _ *NotebookVolume, _ s
 	return &NotebookServer{}, nil
 }
 
+func (*fakeDriver) Logs(context.Context, *NotebookServer, string, bool, func(workloadlog.Line) error) error {
+	return nil
+}
+func (*fakeDriver) RemoveLog(context.Context, *NotebookServer) error { return nil }
 func (d *fakeDriver) Stop(_ context.Context, nb *NotebookServer) error {
 	if d.onStop != nil && d.stopErr == nil {
 		d.onStop(nb.Name)

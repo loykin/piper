@@ -2,9 +2,15 @@ package docker
 
 import (
 	"context"
+	"io"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
+	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/api/types/container"
 	dockerclient "github.com/moby/moby/client"
 
@@ -292,5 +298,59 @@ func TestValidateSpecAndModelDir(t *testing.T) {
 	}
 	if got := d.ModelDir("/host/model"); got != servingdriver.ContainerModelDir {
 		t.Fatalf("ModelDir = %q, want %q", got, servingdriver.ContainerModelDir)
+	}
+}
+
+// exitedClient has a container that failed, until it is removed.
+type exitedClient struct {
+	deployClient
+	mu      sync.Mutex
+	removed bool
+}
+
+func (c *exitedClient) ContainerWait(context.Context, string, dockerclient.ContainerWaitOptions) dockerclient.ContainerWaitResult {
+	result := make(chan container.WaitResponse, 1)
+	result <- container.WaitResponse{StatusCode: 1}
+	return dockerclient.ContainerWaitResult{Result: result, Error: make(chan error)}
+}
+
+func (c *exitedClient) ContainerRemove(context.Context, string, dockerclient.ContainerRemoveOptions) (dockerclient.ContainerRemoveResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.removed = true
+	return dockerclient.ContainerRemoveResult{}, nil
+}
+
+func (c *exitedClient) ContainerLogs(context.Context, string, dockerclient.ContainerLogsOptions) (dockerclient.ContainerLogsResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.removed {
+		return nil, cerrdefs.ErrNotFound
+	}
+	text := "2026-12-27T00:00:01Z no such module\n"
+	return io.NopCloser(strings.NewReader(string([]byte{byte(stdcopy.Stderr), 0, 0, 0, 0, 0, 0, byte(len(text))}) + text)), nil
+}
+
+// The log goes with the container, so the last line is read before it does.
+func TestExitHandsOverTheLastLine(t *testing.T) {
+	d, err := NewWithClient(Config{}, &exitedClient{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exits := make(chan [2]string, 1)
+	if _, err := d.Deploy(t.Context(), servingdriver.DeployRequest{
+		ProjectID: "project-a", Name: "demo", RuntimeName: "project-a__demo",
+		Image: "model:test", Command: []string{"serve"}, Port: 18080,
+		OnExit: func(status, lastLine string) { exits <- [2]string{status, lastLine} },
+	}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-exits:
+		if got != [2]string{serving.StatusFailed, "no such module"} {
+			t.Fatalf("exit = %q", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no exit")
 	}
 }

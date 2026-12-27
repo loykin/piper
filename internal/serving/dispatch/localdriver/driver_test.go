@@ -3,6 +3,7 @@ package localdriver
 import (
 	"context"
 	"errors"
+	"github.com/loykin/piper/internal/workloadlog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -26,6 +27,7 @@ type fakeRuntime struct {
 	deployed []servingdriver.DeployRequest
 	endpoint string // returned by Deploy; a real httptest server URL for health-check tests
 	stopErr  error
+	printed  []string // the workload's log
 	// modelDir, when set, is where the backend serves the model folder
 	// (docker: the container mount); empty serves the host folder.
 	modelDir    string
@@ -49,6 +51,17 @@ func (r *fakeRuntime) Deploy(ctx context.Context, req servingdriver.DeployReques
 	}
 	return ep, nil
 }
+
+func (r *fakeRuntime) Logs(_ context.Context, _, _ string, _ bool, emit func(workloadlog.Line) error) error {
+	for _, text := range r.printed {
+		if err := emit(workloadlog.Line{Text: text}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *fakeRuntime) RemoveLog(string) error { return nil }
 
 func (r *fakeRuntime) Stop(context.Context, string) error {
 	if r.onStop != nil {
@@ -273,7 +286,7 @@ func TestHealthCheckFailureSetsExitAsFailedForLaterOnExit(t *testing.T) {
 	expectNoReport(t, reports, 900*time.Millisecond)
 
 	req := rt.lastRequest()
-	req.OnExit("stopped")
+	req.OnExit("stopped", "")
 
 	r := awaitReport(t, reports)
 	if r.status != serving.StatusFailed {
@@ -317,7 +330,7 @@ func TestStopEndsTheServiceInEveryState(t *testing.T) {
 		{"running", nil, func(_ *fakeRuntime, reports chan statusReport) { awaitReport(t, reports) }},
 		{"over", nil, func(rt *fakeRuntime, reports chan statusReport) {
 			awaitReport(t, reports)
-			rt.lastRequest().OnExit(serving.StatusFailed)
+			rt.lastRequest().OnExit(serving.StatusFailed, "")
 			awaitReport(t, reports)
 		}},
 	} {
@@ -387,7 +400,7 @@ func TestStaleOnExitCallbackIgnoredAfterRedeploy(t *testing.T) {
 	awaitReport(t, reports) // running report for gen 2
 
 	// The stale gen-1 OnExit must not clobber gen-2's active registration.
-	firstReq.OnExit("stopped")
+	firstReq.OnExit("stopped", "")
 	expectNoReport(t, reports, 200*time.Millisecond)
 
 	d.mu.Lock()
@@ -458,6 +471,10 @@ func (nonRecoverableRuntime) ModelDir(hostDir string) string         { return ho
 func (nonRecoverableRuntime) Deploy(context.Context, servingdriver.DeployRequest) (string, error) {
 	return "", nil
 }
+func (nonRecoverableRuntime) Logs(context.Context, string, string, bool, func(workloadlog.Line) error) error {
+	return nil
+}
+func (nonRecoverableRuntime) RemoveLog(string) error             { return nil }
 func (nonRecoverableRuntime) Stop(context.Context, string) error { return nil }
 
 func artifactResolved() serving.ResolvedModel {

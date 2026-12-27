@@ -12,7 +12,7 @@ async function serve(page: Page, path: string, resource: { name: string, [field:
     json: [resource], headers: { 'X-Total-Count': '1' },
   }))
   await page.route(`**${api}/${path}/${resource.name}`, route => route.fulfill({ json: resource }))
-  const frames = lines.map((line, i) => `id: c${i}\ndata: ${JSON.stringify({ id: i + 1, project_id: 'e2e', ts: at, stream: 'combined', line })}\n\n`)
+  const frames = lines.map((line, i) => `id: c${i}\ndata: ${JSON.stringify({ stream: 'combined', line })}\n\n`)
   await page.route(`**${api}/${path}/${resource.name}/logs/stream`, route => route.fulfill({
     contentType: 'text/event-stream', body: `${frames.join('')}event: done\ndata: {"status":"running"}\n\n`,
   }))
@@ -53,4 +53,21 @@ test('the notebook panel shows the log of the server', async ({ page }) => {
   await page.getByText('log-nb', { exact: true }).first().click()
   await expect(page.getByText('Jupyter Server is running', { exact: true })).toBeVisible()
   await expectToolbarFits(page)
+})
+
+test('a stored log takes the place of the lines read live', async ({ page }) => {
+  await serve(page, 'services', {
+    name: 'reset-model', project_id: 'e2e', status: 'stopped', reason: '', endpoint: '', artifact: 'upload:m',
+    run_id: '', namespace: '', pid: 0, yaml: 'kind: ModelService\n', created_at: at, updated_at: at,
+  }, [])
+  const frame = (line: string) => `id: c\ndata: ${JSON.stringify({ stream: 'stdout', line })}\n\n`
+  await page.route(`**${api}/services/reset-model/logs/stream`, route => route.fulfill({
+    contentType: 'text/event-stream',
+    body: `${frame('read live')}event: reset\ndata: {}\n\n${frame('stored line')}event: done\ndata: {"status":"stopped"}\n\n`,
+  }))
+
+  await page.goto('/ui/projects/e2e/serving')
+  await page.getByText('reset-model', { exact: true }).first().click()
+  await expect(page.getByText('stored line', { exact: true })).toBeVisible()
+  await expect(page.getByText('read live', { exact: true })).toHaveCount(0)
 })

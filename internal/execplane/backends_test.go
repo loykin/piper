@@ -1,7 +1,6 @@
 package execplane
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -63,8 +62,8 @@ func TestMemberBackendsBuiltInStoreIsHealthy(t *testing.T) {
 	if store.Health != (BackendHealth{State: BackendHealthy}) {
 		t.Fatalf("artifact_store.health = %+v, want healthy", store.Health)
 	}
-	if out.Stats.LogsBackend != "sqlite" || out.Stats.MetricsBackend != "sqlite" || out.Stats.Health.State != BackendHealthy {
-		t.Fatalf("stats = %+v, want the healthy sqlite backends", out.Stats)
+	if out.Stats.MetricsBackend != "sqlite" || out.Stats.Health.State != BackendHealthy {
+		t.Fatalf("stats = %+v, want the healthy sqlite backend", out.Stats)
 	}
 }
 
@@ -97,27 +96,13 @@ func TestMemberBackendsDegradedStatsIsDegraded(t *testing.T) {
 	p := newTestPiper(t, Config{
 		OutputDir: t.TempDir(),
 		Stats: StatsConfig{
-			Spool: StatsSpoolConfig{MaxBytes: 1 << 20},
-			Logs:  StatsBackendConfig{URL: "elasticsearch://unreachable.invalid/piper", CredentialRef: "missing-cred"},
+			Spool:   StatsSpoolConfig{MaxBytes: 1 << 20},
+			Metrics: StatsBackendConfig{URL: "elasticsearch://unreachable.invalid/piper", CredentialRef: "missing-cred"},
 		},
 	})
 	out, _ := getMemberBackends(t, p)
 	if out.Stats.Health.State != BackendDegraded || out.Stats.Health.Message == "" {
 		t.Fatalf("stats.health = %+v, want degraded with a message", out.Stats.Health)
-	}
-
-	// The Log Viewer's project route reports the same status.
-	const projectID = "stats-project"
-	if err := p.seedProject(context.Background(), projectID); err != nil {
-		t.Fatal(err)
-	}
-	rec := serveSystem(p.Handler(nil), http.MethodGet, "/api/projects/"+projectID+"/stats/capabilities", "")
-	var stats StatsStatus
-	if err := json.Unmarshal(rec.Body.Bytes(), &stats); rec.Code != http.StatusOK || err != nil {
-		t.Fatalf("GET stats/capabilities = %d: %s (%v)", rec.Code, rec.Body.String(), err)
-	}
-	if stats != out.Stats {
-		t.Fatalf("stats/capabilities = %+v, want the backends' stats %+v", stats, out.Stats)
 	}
 }
 

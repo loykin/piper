@@ -21,11 +21,13 @@ import (
 	"syscall"
 
 	"github.com/google/uuid"
+	"gopkg.in/yaml.v3"
 
-	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notebook"
 	notebookdriver "github.com/loykin/piper/internal/notebook/notebookdriver"
+	"github.com/loykin/piper/internal/redact"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 // EnvResolver resolves manifest.EnvVar entries (including credentialRef)
@@ -41,7 +43,6 @@ type Config struct {
 	Driver        notebookdriver.Driver
 	NotebooksRoot string
 	PortRange     string
-	LogStore      logsink.Store
 	// EnvResolver expands credentialRef entries in spec.Options.Env. Optional.
 	EnvResolver EnvResolver
 	// ReportStatus delivers an async status update once a backgrounded
@@ -230,25 +231,15 @@ func (d *Driver) startAsync(ctx context.Context, spec notebook.Notebook, project
 		return
 	}
 
-	extraEnv := buildNotebookEnv(spec.Spec.Options.Env, nil)
-	if d.cfg.EnvResolver != nil && len(spec.Spec.Options.Env) > 0 {
-		resolved, err := d.cfg.EnvResolver(ctx, projectID, spec.Spec.Options.Env)
-		if err != nil {
-			slog.Error("localdriver: env resolution failed", "name", name, "err", err)
-			d.observed(key, gen, notebook.StatusReport{Status: notebook.StatusFailed, Reason: err.Error()})
-			return
-		}
-		extraEnv = buildNotebookEnv(spec.Spec.Options.Env, resolved)
+	extraEnv, err := d.notebookEnv(ctx, projectID, spec)
+	if err != nil {
+		slog.Error("localdriver: env resolution failed", "name", name, "err", err)
+		d.observed(key, gen, notebook.StatusReport{Status: notebook.StatusFailed, Reason: err.Error()})
+		return
 	}
 
 	rn := runtimeName(projectID, name)
 	logRuntimeStart(rn, workDir, port)
-	var nbSink logsink.LogSink
-	if d.cfg.LogStore != nil {
-		// The server prints its start arguments, the token among them.
-		secrets := append(logsink.ValuesFromEnv(extraEnv), token)
-		nbSink = logsink.NewRedactingSink(logsink.NewBufferedLogSink(projectID, d.cfg.LogStore), secrets)
-	}
 
 	started, err := d.driver.Start(ctx, notebookdriver.StartRequest{
 		RuntimeName: rn,
@@ -260,15 +251,11 @@ func (d *Driver) startAsync(ctx context.Context, spec notebook.Notebook, project
 		Token:       token,
 		BaseURL:     baseURL,
 		ExtraEnv:    extraEnv,
-		LogSink:     nbSink,
 		OnExit: func(status string) {
 			d.observed(key, gen, exitReport(status))
 		},
 	})
 	if err != nil {
-		if nbSink != nil {
-			nbSink.Stop()
-		}
 		slog.Error("localdriver: start failed", "name", name, "err", err)
 		d.observed(key, gen, notebook.StatusReport{Status: notebook.StatusFailed, Reason: err.Error()})
 		return
@@ -282,6 +269,42 @@ func (d *Driver) startAsync(ctx context.Context, spec notebook.Notebook, project
 		Status: notebook.StatusRunning, Endpoint: endpoint, WorkDir: workDir,
 		Token: statusToken, PID: started.PID, Env: started.EnvPath,
 	})
+}
+
+// notebookEnv returns the notebook's options.env as "KEY=value".
+func (d *Driver) notebookEnv(ctx context.Context, projectID string, spec notebook.Notebook) ([]string, error) {
+	var resolved []string
+	if d.cfg.EnvResolver != nil && len(spec.Spec.Options.Env) > 0 {
+		var err error
+		if resolved, err = d.cfg.EnvResolver(ctx, projectID, spec.Spec.Options.Env); err != nil {
+			return nil, err
+		}
+	}
+	return buildNotebookEnv(spec.Spec.Options.Env, resolved), nil
+}
+
+// Logs implements notebook.Driver. It masks the values of the notebook's env and
+// its token, which the server prints with its start arguments.
+func (d *Driver) Logs(ctx context.Context, nb *notebook.NotebookServer, cursor string, follow bool, emit func(workloadlog.Line) error) error {
+	secrets := func() ([]string, error) {
+		// Not notebook.Parse: a rule that is newer than the notebook must not
+		// hide its log.
+		var spec notebook.Notebook
+		if err := yaml.Unmarshal([]byte(nb.YAML), &spec); err != nil {
+			return nil, fmt.Errorf("read the stored YAML: %w", err)
+		}
+		env, err := d.notebookEnv(ctx, nb.ProjectID, spec)
+		if err != nil {
+			return nil, fmt.Errorf("notebook env resolution: %w", err)
+		}
+		return append(redact.ValuesFromEnv(env), nb.Token), nil
+	}
+	return d.driver.Logs(ctx, runtimeName(nb.ProjectID, nb.Name), cursor, follow, workloadlog.Masked(emit, secrets))
+}
+
+// RemoveLog implements notebook.Driver.
+func (d *Driver) RemoveLog(_ context.Context, nb *notebook.NotebookServer) error {
+	return d.driver.RemoveLog(runtimeName(nb.ProjectID, nb.Name))
 }
 
 // observed reports what the runtime did with run gen, unless that run is over.

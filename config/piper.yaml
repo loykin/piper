@@ -15,21 +15,16 @@ log:
 #   token: ""
 #   credentialRef: ""
 
-# Run logs and ML metrics use the primary database when url is empty. Their
-# retention is independent from server.retention.run_ttl and schedule max_runs.
-# Each Member may independently select external statistics backends. Supported
-# schemes are elasticsearch[+https], clickhouse[+https], and (metrics only)
-# influxdb[+https]. Loki is intentionally unsupported. Put secrets in a
-# system-project generic credential and reference it by name.
+# Run metrics use the primary database when url is empty. Their retention is
+# independent from server.retention.run_ttl and schedule max_runs. Each Member
+# may select an external backend: elasticsearch[+https], clickhouse[+https] or
+# influxdb[+https]. Put secrets in a system-project generic credential and
+# reference it by name. A step's log is a file of its run in the artifact store
+# and is deleted with the run or its artifacts.
 # stats:
 #   spool:
 #     dir: ./piper-data/stats-spool
 #     max_bytes: 1073741824
-#   logs:
-#     url: ""
-#     credential_ref: ""
-#     retention: 0s
-#     manage_retention: true
 #   metrics:
 #     url: ""
 #     credential_ref: ""
@@ -271,7 +266,7 @@ mcp:
 # server.db.execution). Those are set in each Member's own config file:
 # a Member's artifact store is its storage: block, and changing it means
 # editing that file and restarting the Member. The Home shows each Member's
-# artifact store and statistics backends and their health read-only
+# artifact store and metric backend and their health read-only
 # (Backends with the Member selected;
 # GET /api/system/federation/members/{member_id}/backends) and manages its
 # system credentials at

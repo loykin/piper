@@ -1,7 +1,6 @@
 package pipeline
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"log/slog"
@@ -10,12 +9,12 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/access"
-	"github.com/loykin/piper/internal/logsink"
+	k8smanifest "github.com/loykin/piper/internal/manifest/k8s"
 	pdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
 	k8slauncher "github.com/loykin/piper/internal/pipeline/pipelinedriver/k8slauncher"
 	"github.com/loykin/piper/internal/pipeline/worker/agent"
 	"github.com/loykin/piper/internal/proto"
-	corev1 "k8s.io/api/core/v1"
+	"github.com/loykin/piper/internal/workloadlog"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -33,9 +32,6 @@ type K8sConfig struct {
 // Config holds K8s pipeline runtime configuration grouped by layer.
 type Config struct {
 	RuntimeID string
-	// Context owns locally-dispatched observers. When nil, Background is used
-	// for compatibility with tests that do not set one.
-	Context context.Context
 	// PrepareStep is access.PrepareStep, called right before an attempt starts
 	// and never for one that is resumed. It clears what an earlier attempt
 	// stored and answers the step's store access (written into task.Access,
@@ -44,7 +40,6 @@ type Config struct {
 	K8s         K8sConfig
 	// ReportResult is called with the final TaskResult for each completed step.
 	ReportResult func(proto.TaskResult) error
-	LogStore     logsink.Store
 }
 
 // Runtime runs pipeline steps as Kubernetes Jobs. handles is the only record
@@ -63,9 +58,7 @@ type trackedTask struct {
 	task      *proto.Task
 	namespace string
 	startedAt time.Time // when its Job was there to follow; zero before
-	cancel    context.CancelFunc
-	logs      logsink.LogSink
-	canceled  bool // canceled while its Job was being created
+	canceled  bool      // canceled while its Job was being created
 }
 
 func New(cfg Config) (*Runtime, error) {
@@ -90,19 +83,19 @@ func New(cfg Config) (*Runtime, error) {
 // cluster schedules the Jobs. The step is registered before Dispatch returns,
 // so a cancel finds it, and its Job is created after that.
 func (a *Runtime) Dispatch(task *proto.Task) error {
-	ctx, step := a.track(task, "", time.Time{})
+	step := a.track(task, "", time.Time{})
 	a.starts.Add(1)
 	go func() {
 		defer a.starts.Done()
-		a.start(ctx, step)
+		a.start(step)
 	}()
 	return nil
 }
 
-func (a *Runtime) start(ctx context.Context, step *trackedTask) {
-	namespace, logs, err := a.createJob(step.task, step.key)
+func (a *Runtime) start(step *trackedTask) {
+	namespace, err := a.createJob(step.task, step.key)
 	a.mu.Lock()
-	step.namespace, step.logs = namespace, logs
+	step.namespace = namespace
 	canceled := step.canceled
 	if err == nil && !canceled {
 		step.startedAt = time.Now().UTC()
@@ -120,32 +113,27 @@ func (a *Runtime) start(ctx context.Context, step *trackedTask) {
 		if err := a.launcher.DeleteJob(context.Background(), namespace, step.key); err != nil && !k8serrors.IsNotFound(err) {
 			slog.Warn("k8s pipeline: stop canceled step failed", "task_id", step.task.ID, "err", err)
 		}
-		return
-	}
-	if logs != nil {
-		go streamJobLogs(ctx, a.cfg.K8s.Client, namespace, step.key, step.task, logs)
 	}
 }
 
 // createJob prepares the step and creates its Job. A cancel or a server stop
 // does not interrupt it: a request cut off halfway could leave a Job behind.
-// The returned sink must be stopped, also after an error.
-func (a *Runtime) createJob(task *proto.Task, key string) (namespace string, logs logsink.LogSink, err error) {
+func (a *Runtime) createJob(task *proto.Task, key string) (namespace string, err error) {
 	image, err := pdriver.ResolveImage(task, pdriver.K8sImage)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	namespace, err = a.resolveNamespace(task)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	if a.cfg.PrepareStep == nil {
-		return "", nil, fmt.Errorf("k8s pipeline runtime: PrepareStep is required")
+		return "", fmt.Errorf("k8s pipeline runtime: PrepareStep is required")
 	}
 	ctx := context.Background()
 	plan, err := a.cfg.PrepareStep(ctx, task)
 	if err != nil {
-		return "", nil, fmt.Errorf("prepare step: %w", err)
+		return "", fmt.Errorf("prepare step: %w", err)
 	}
 	task.Access = plan.Access
 	args, err := agent.BuildAgentExec(agent.AgentExecConfig{
@@ -155,15 +143,12 @@ func (a *Runtime) createJob(task *proto.Task, key string) (namespace string, log
 		ResultFile: "/dev/termination-log",
 	})
 	if err != nil {
-		return "", nil, fmt.Errorf("build agent args: %w", err)
-	}
-	if a.cfg.LogStore != nil {
-		logs = logsink.NewRedactingSink(logsink.NewBufferedLogSink(task.ProjectID, a.cfg.LogStore), logsink.ValuesFromEnv(task.Env))
+		return "", fmt.Errorf("build agent args: %w", err)
 	}
 	if _, err := a.launcher.CreateJob(ctx, namespace, task, key, image, k8slauncher.StepDirs{Input: plan.InputDir, Output: plan.OutputDir}, args, nil); err != nil {
-		return namespace, logs, fmt.Errorf("k8s dispatch: %w", err)
+		return namespace, fmt.Errorf("k8s dispatch: %w", err)
 	}
-	return namespace, logs, nil
+	return namespace, nil
 }
 
 func (a *Runtime) resolveNamespace(task *proto.Task) (string, error) {
@@ -239,36 +224,25 @@ func (a *Runtime) Resume(task *proto.Task) {
 	a.track(task, namespace, time.Now().UTC())
 }
 
-// track records the step. The returned context ends when the step is over or
-// canceled.
-func (a *Runtime) track(task *proto.Task, namespace string, startedAt time.Time) (context.Context, *trackedTask) {
-	parentCtx := a.cfg.Context
-	if parentCtx == nil {
-		parentCtx = context.Background()
-	}
-	ctx, cancel := context.WithCancel(parentCtx)
+// track records the step.
+func (a *Runtime) track(task *proto.Task, namespace string, startedAt time.Time) *trackedTask {
 	step := &trackedTask{
 		key:       pdriver.RuntimeKey(a.cfg.RuntimeID, task.RunID, task.StepName, task.Attempt),
 		task:      task,
 		namespace: namespace,
 		startedAt: startedAt,
-		cancel:    cancel,
 	}
 	a.mu.Lock()
 	a.handles[step.key] = step
 	a.mu.Unlock()
-	return ctx, step
+	return step
 }
 
-// untrack forgets the step and stops its log sink.
+// untrack forgets the step.
 func (a *Runtime) untrack(step *trackedTask) {
 	a.mu.Lock()
 	delete(a.handles, step.key)
 	a.mu.Unlock()
-	step.cancel()
-	if step.logs != nil {
-		step.logs.Stop()
-	}
 }
 
 // Observe follows the recorded steps' Jobs until ctx ends: every 10 seconds it
@@ -280,11 +254,6 @@ func (a *Runtime) Observe(ctx context.Context) {
 		a.collect(ctx)
 		select {
 		case <-ctx.Done():
-			for _, steps := range a.running() {
-				for _, step := range steps {
-					a.untrack(step) // stores the log lines read so far
-				}
-			}
 			return
 		case <-ticker.C:
 		}
@@ -352,6 +321,7 @@ func (a *Runtime) report(result proto.TaskResult) {
 // failed is the result of a step that has none of its own.
 func (s *trackedTask) failed(reason string) proto.TaskResult {
 	return proto.TaskResult{
+		ProjectID: s.task.ProjectID,
 		TaskID:    s.task.ID,
 		Status:    proto.TaskStatusFailed,
 		Error:     reason,
@@ -373,72 +343,20 @@ func (s *trackedTask) identify(result proto.TaskResult) proto.TaskResult {
 	return result
 }
 
-// logRetryWarnEvery bounds how often streamJobLogs logs a retrying failure —
-// often enough that a persistent problem (missing pods/log RBAC, a
-// NetworkPolicy blocking the kubelet log fetch, the pod evicted before the
-// stream opens) is visible in server logs within a few seconds, rare enough
-// that the expected handful of retries during normal pod/container startup
-// doesn't spam them.
-const logRetryWarnEvery = 10
-
-func streamJobLogs(ctx context.Context, client kubernetes.Interface, namespace, jobName string, task *proto.Task, sink logsink.LogSink) {
-	if client == nil || sink == nil {
-		return
-	}
-	var podName string
-	for attempt := 0; podName == ""; attempt++ {
-		pods, err := client.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{LabelSelector: "job-name=" + jobName})
-		// Wait for a started container: a follow stream opened on a pod that
-		// was just created (not yet scheduled) can succeed with an empty body
-		// and end at once, which lost every line of a short Job.
-		if err == nil && len(pods.Items) > 0 && containerStarted(&pods.Items[0]) {
-			podName = pods.Items[0].Name
-			break
+// Logs reads the log of a step's attempt as workloadlog.Read does, from the
+// newest pod of its Job.
+func (a *Runtime) Logs(ctx context.Context, step proto.StepAttempt, cursor string, follow bool, emit func(workloadlog.Line) error) error {
+	job := &metav1.LabelSelector{MatchLabels: map[string]string{
+		"job-name": pdriver.RuntimeKey(a.cfg.RuntimeID, step.RunID, step.StepName, step.Attempt),
+	}}
+	for _, namespace := range a.cfg.K8s.Namespaces {
+		pod, err := k8smanifest.NewestPod(ctx, a.cfg.K8s.Client, namespace, job)
+		if err != nil {
+			return err
 		}
-		if err != nil && attempt%logRetryWarnEvery == 0 {
-			slog.Warn("k8s pipeline: list job pod failed, retrying", "run_id", task.RunID, "step", task.StepName, "job", jobName, "err", err)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(500 * time.Millisecond):
+		if pod != nil {
+			return k8smanifest.ReadPodLog(ctx, a.cfg.K8s.Client, pod, k8slauncher.StepContainer, cursor, follow, emit)
 		}
 	}
-	// Pod discovery can win the race with container startup. Opening logs once
-	// in that window returns PodInitializing/ContainerCreating and used to make
-	// short Jobs permanently lose all UI logs. Retry until the container is
-	// readable or the task observer is canceled — but surface a persistent
-	// failure instead of retrying forever in silence (this used to be exactly
-	// how a run could complete with zero rows ever written to logs/run_metrics
-	// and no trace of why anywhere).
-	for attempt := 0; ; attempt++ {
-		stream, err := client.CoreV1().Pods(namespace).GetLogs(podName, &corev1.PodLogOptions{Follow: true}).Stream(ctx)
-		if err == nil {
-			scanner := bufio.NewScanner(stream)
-			for scanner.Scan() {
-				sink.Append(task.RunID, task.StepName, logsink.StreamCombined, scanner.Text(), time.Now())
-			}
-			_ = stream.Close()
-			return
-		}
-		if attempt%logRetryWarnEvery == 0 {
-			slog.Warn("k8s pipeline: open pod log stream failed, retrying", "run_id", task.RunID, "step", task.StepName, "pod", podName, "err", err)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(500 * time.Millisecond):
-		}
-	}
-}
-
-// containerStarted reports whether any of the pod's (non-init) containers is
-// running or has finished, i.e. has logs to follow.
-func containerStarted(pod *corev1.Pod) bool {
-	for _, status := range pod.Status.ContainerStatuses {
-		if status.State.Running != nil || status.State.Terminated != nil {
-			return true
-		}
-	}
-	return false
+	return nil
 }

@@ -97,14 +97,10 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 		},
 		Retry:     p.RetryRun,
 		Stats:     p.stats,
+		StepLog:   p.stepLog,
 		Artifacts: &piperArtifacts{p: p},
 		Hooks:     &piperRunHooks{p: p},
 	}).RegisterRoutes(routes)
-	// The Log Viewer's degraded notice: the same StatsStatus the system
-	// GET /system/backends reports, for project viewers.
-	routes.Viewer.GET("/stats/capabilities", func(c *gin.Context) {
-		c.JSON(http.StatusOK, p.statsStatus())
-	})
 	// The settings of the Member that owns the project (its runtime, its
 	// integrations switches), for the forms and notices of project pages.
 	routes.Viewer.GET("/system-settings", func(c *gin.Context) {
@@ -135,7 +131,7 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 		Restart:  p.RestartService,
 		Delete:   p.DeleteService,
 		Proxy:    p.serving.proxy,
-		Stats:    p.stats,
+		Logs:     p.serving.manager.Logs,
 	})
 	servingHandler.RegisterRoutes(routes)
 
@@ -149,7 +145,7 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 		Restart:          p.notebookManager.Restart,
 		Delete:           p.notebookManager.Delete,
 		PurgeVolume:      p.notebookManager.PurgeVolume,
-		Stats:            p.stats,
+		Logs:             p.notebookManager.Logs,
 	})
 	notebookHandler.RegisterRoutes(routes)
 

@@ -1,5 +1,5 @@
-// backends feature types — one Member's artifact store and statistics
-// backends (GET /api/system/federation/members/{member_id}/backends).
+// backends feature types — one Member's artifact store and metric
+// backend (GET /api/system/federation/members/{member_id}/backends).
 
 export type BackendState = 'healthy' | 'degraded' | 'unreachable'
 
@@ -22,12 +22,9 @@ export interface ArtifactStoreStatus {
   health: BackendHealth
 }
 
-// The statistics backends' capabilities and health. Also the body of the
-// project route GET /stats/capabilities (the Log Viewer's degraded notice).
+// The metric backend's capabilities and health.
 export interface StatsStatus {
-  logs_backend: string
   metrics_backend: string
-  full_text_search: boolean
   time_range: boolean
   metric_key_filter: boolean
   pending_bytes: number

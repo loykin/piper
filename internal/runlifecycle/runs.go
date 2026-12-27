@@ -407,7 +407,7 @@ func (m *Manager) servedRuns(ctx context.Context, projectID string) (map[string]
 }
 
 // DeleteRunFiles deletes rel inside a run's stored files (a file or a
-// folder; "" is all of them). The run, its logs and its metrics stay. A run
+// folder; "" is all of them). The run and its metrics stay. A run
 // that has not ended or that a service uses is refused with a
 // storage.InUseError; files whose run is gone are deleted. found is false
 // when there is nothing at rel.

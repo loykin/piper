@@ -7,6 +7,7 @@ import (
 	"github.com/loykin/piper/internal/access"
 	pdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
 	"github.com/loykin/piper/internal/proto"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 // fakeDirectDriver is a minimal pdriver.Driver double shared by
@@ -43,6 +44,10 @@ func (d *fakeDirectDriver) Stop(ctx context.Context, handle pdriver.Handle, _ ti
 
 func (d *fakeDirectDriver) Recover(_ context.Context, task *proto.Task, runtimeKey string) (pdriver.Handle, error) {
 	return pdriver.TaskHandle(task, runtimeKey), nil
+}
+
+func (d *fakeDirectDriver) Logs(context.Context, proto.StepAttempt, string, string, bool, func(workloadlog.Line) error) error {
+	return nil
 }
 
 // testPrepareStep stands in for access.Planner.Step.

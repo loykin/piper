@@ -36,7 +36,6 @@ export const PROJECT_OPERATION_ROLES = {
   'GET /runs/{id}/artifacts': 'viewer',
   'GET /runs/{id}/steps/{step}/logs': 'viewer',
   'GET /runs/{id}/steps/{step}/logs/stream': 'viewer',
-  'GET /stats/capabilities': 'viewer',
   'GET /system-settings': 'viewer',
   'GET /runs/{id}/metrics': 'viewer',
   'GET /schedules': 'viewer',

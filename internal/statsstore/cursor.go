@@ -17,14 +17,8 @@ var ErrInvalidCursor = errors.New("invalid statistics cursor")
 // a different query.
 const queryCursorVersion byte = 2
 
-func CursorForLogQuery(id int64, query LogQuery) string {
-	return cursorForQuery(id, logFingerprint(query))
-}
 func CursorForMetricQuery(id int64, query MetricQuery) string {
 	return cursorForQuery(id, metricFingerprint(query))
-}
-func LogIDFromCursor(cursor string, query LogQuery) (int64, error) {
-	return idFromQueryCursor(cursor, logFingerprint(query))
 }
 func MetricIDFromCursor(cursor string, query MetricQuery) (int64, error) {
 	return idFromQueryCursor(cursor, metricFingerprint(query))
@@ -67,16 +61,13 @@ func equalBytes(a, b []byte) bool {
 	}
 	return diff == 0
 }
-func logFingerprint(q LogQuery) [16]byte {
-	return fingerprint(q.ProjectID, q.RunID, q.StepName, q.Since, q.Until, q.Search, nil)
-}
 func metricFingerprint(q MetricQuery) [16]byte {
 	keys := append([]string(nil), q.Keys...)
 	sort.Strings(keys)
-	return fingerprint(q.ProjectID, q.RunID, q.StepName, q.Since, q.Until, "", keys)
+	return fingerprint(q.ProjectID, q.RunID, q.StepName, q.Since, q.Until, keys)
 }
-func fingerprint(projectID, runID, step string, since, until time.Time, search string, keys []string) [16]byte {
-	raw := strings.Join([]string{projectID, runID, step, since.UTC().Format(time.RFC3339Nano), until.UTC().Format(time.RFC3339Nano), search, strings.Join(keys, "\x00")}, "\x1f")
+func fingerprint(projectID, runID, step string, since, until time.Time, keys []string) [16]byte {
+	raw := strings.Join([]string{projectID, runID, step, since.UTC().Format(time.RFC3339Nano), until.UTC().Format(time.RFC3339Nano), strings.Join(keys, "\x00")}, "\x1f")
 	sum := sha256.Sum256([]byte(raw))
 	var short [16]byte
 	copy(short[:], sum[:16])

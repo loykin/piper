@@ -196,10 +196,17 @@
 
 ## Logs
 
-- A service's lines are read through `GET /services/{name}/logs` and
-  `…/logs/stream` (viewer), answered by `internal/statsapi` like a step's. A name has
-  one log across its deployments. What a restart of Piper does to it, per runtime:
-  [service-notebook-logs, Limits](../../design/service-notebook-logs.md#limits).
+- `GET /services/{name}/logs` (all there is now, as text) and `…/logs/stream`
+  (viewer) read the log of the current deployment through `Driver.Logs`
+  ([runtime-drivers](runtime-drivers.md#lifecycle-and-reporting)). Nothing is
+  stored: on docker and k8s it is gone with the container or pod, on baremetal it
+  stays until the service is deployed again or deleted.
+- While the row is not `stopped` or `failed`, the stream reads on from its last
+  line whenever the source ends, so a replaced pod or a broken connection does
+  not end it.
+- A backend's `OnExit` hands over the last line of a failed service, read before the
+  container is removed: it is the failure's reason
+  (`TestFailureReasonHasTheLastLine`).
 
 ## Predict proxy
 

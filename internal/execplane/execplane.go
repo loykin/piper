@@ -23,7 +23,6 @@ import (
 	"github.com/loykin/piper/internal/event"
 	"github.com/loykin/piper/internal/integration/mlflow"
 	"github.com/loykin/piper/internal/integration/outbox"
-	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/execution"
 	notebookmcp "github.com/loykin/piper/internal/notebook/execution/mcp"
@@ -82,6 +81,7 @@ type App struct {
 	pipelineValidator  pipeline.RuntimeValidator // the runtime's pipeline gate: run start (runlifecycle) and template submit
 	resolver           *artifact.Resolver        // serving model resolver
 	backend            queue.ExecutionBackend
+	liveStepLogs       stepLogReader
 	events             *event.Hub
 	scheduler          *ischeduler.Scheduler
 	startedAt          time.Time // wall-clock when New() ran; used for misfire detection
@@ -117,9 +117,6 @@ func New(cfg Config) (*App, error) {
 	}
 	if cfg.Stats.Spool == (StatsSpoolConfig{}) {
 		cfg.Stats.Spool = def.Stats.Spool
-	}
-	if cfg.Stats.Logs == (StatsBackendConfig{}) {
-		cfg.Stats.Logs = def.Stats.Logs
 	}
 	if cfg.Stats.Metrics == (StatsBackendConfig{}) {
 		cfg.Stats.Metrics = def.Stats.Metrics
@@ -169,10 +166,9 @@ func New(cfg Config) (*App, error) {
 	if spoolDir == "" {
 		spoolDir = filepath.Join(cfg.OutputDir, "stats-spool")
 	}
-	statsFallback := statsstore.Fallback{Logs: repos.Stats, Metrics: repos.Stats, Capabilities: repos.Stats.Capabilities()}
+	statsFallback := statsstore.Fallback{Metrics: repos.Stats, Capabilities: repos.Stats.Capabilities()}
 	stats, err := statsstore.Open(statsstore.Config{
 		SpoolDir: spoolDir, SpoolMaxBytes: cfg.Stats.Spool.MaxBytes,
-		Logs:    statsstore.BackendConfig{URL: cfg.Stats.Logs.URL, CredentialRef: cfg.Stats.Logs.CredentialRef, Retention: cfg.Stats.Logs.Retention, ManageRetention: cfg.Stats.Logs.ManageRetention},
 		Metrics: statsstore.BackendConfig{URL: cfg.Stats.Metrics.URL, CredentialRef: cfg.Stats.Metrics.CredentialRef, Retention: cfg.Stats.Metrics.Retention, ManageRetention: cfg.Stats.Metrics.ManageRetention},
 		Resolve: func(ctx context.Context, ref string) (map[string]string, error) {
 			value, resolveErr := credentialStore.Resolve(ctx, project.SystemID, ref)
@@ -201,13 +197,13 @@ func New(cfg Config) (*App, error) {
 		slog.Warn("stats backend credential could not be resolved — starting with statistics degraded instead of refusing to start", "err", err)
 		stats = statsstore.NewDegradedStore(statsFallback, err.Error())
 	}
-	servingRuntime, err := composeServingRuntime(cfg, repos, stats, credentialStore)
+	servingRuntime, err := composeServingRuntime(cfg, repos, credentialStore)
 	if err != nil {
 		_ = stats.Close()
 		_ = repos.Close()
 		return nil, err
 	}
-	notebookRuntime, err := composeNotebookRuntime(cfg, repos, stats, credentialStore)
+	notebookRuntime, err := composeNotebookRuntime(cfg, repos, credentialStore)
 	if err != nil {
 		_ = stats.Close()
 		_ = repos.Close()
@@ -387,7 +383,7 @@ func New(cfg Config) (*App, error) {
 		}
 	}
 
-	pipelineRuntime, err := composePipelineRuntime(cfg, bgCtx, p.access.prepareStep, stats, q, p.events)
+	pipelineRuntime, err := composePipelineRuntime(cfg, p.access.prepareStep, p.store, stats, q, p.events)
 	if err != nil {
 		stopFn()
 		_ = repos.Close()
@@ -431,6 +427,7 @@ func New(cfg Config) (*App, error) {
 	p.retention.Register("viewer_expired", retention.JobFunc(p.viewers.CleanupExpired))
 
 	p.SetBackend(pipelineRuntime.backend)
+	p.liveStepLogs = pipelineRuntime.logs
 	q.OnRunSuccess = p.runs.HandleRunSuccess
 	// pipeline_run.finished (design doc section 7.4) is wired into
 	// OnRunOutcome — queue.go's endRunLocked fires this only after the
@@ -559,56 +556,17 @@ func (p *App) runCleanup(ctx context.Context) {
 
 const statsRetentionBatch = 1000
 
-// cleanupStats applies log/metric retention to the built-in database backend,
-// strictly by the stats rows' own timestamps. It never consults run existence,
-// RunTTL, or schedule max_runs. An external backend (stats.*.url) applies its
-// own retention when it is opened.
+// cleanupStats applies metric retention to the built-in database backend,
+// strictly by the rows' own timestamps. It never consults run existence, RunTTL,
+// or schedule max_runs. An external backend (stats.metrics.url) applies its own
+// retention when it is opened.
 func (p *App) cleanupStats(ctx context.Context) {
-	now := time.Now().UTC()
-	logs, metrics := p.cfg.Stats.Logs, p.cfg.Stats.Metrics
-	if logs.URL == "" && logs.Retention > 0 && logs.ManageRetention {
-		if _, err := p.repos.Stats.SweepLogs(ctx, now.Add(-logs.Retention), statsRetentionBatch); err != nil {
-			slog.Warn("stats log retention sweep failed", "err", err)
-		}
-	}
+	metrics := p.cfg.Stats.Metrics
 	if metrics.URL == "" && metrics.Retention > 0 && metrics.ManageRetention {
-		if _, err := p.repos.Stats.SweepMetrics(ctx, now.Add(-metrics.Retention), statsRetentionBatch); err != nil {
+		if _, err := p.repos.Stats.SweepMetrics(ctx, time.Now().UTC().Add(-metrics.Retention), statsRetentionBatch); err != nil {
 			slog.Warn("stats metric retention sweep failed", "err", err)
 		}
 	}
-}
-
-// logStore is the logsink.Store of every runtime: it writes the log lines,
-// and the PIPER_METRIC markers in them, to the installation's statistics
-// store.
-type logStore struct {
-	stats  *statsstore.Store
-	events event.Publisher
-}
-
-func (c logStore) AppendLog(batch logsink.LogBatch) error {
-	lines := make([]statsstore.LogLine, 0, len(batch.Lines))
-	var metricRows []statsstore.MetricPoint
-	for _, line := range batch.Lines {
-		lines = append(lines, statsstore.LogLine{
-			ProjectID: batch.ProjectID,
-			RunID:     batch.RunID,
-			StepName:  batch.StepName,
-			Ts:        line.Ts,
-			Stream:    line.Stream,
-			Line:      redact.String(line.Text),
-		})
-		if key, value, ok := parseMetricLine(line.Text); ok {
-			metricRows = append(metricRows, statsstore.MetricPoint{ProjectID: batch.ProjectID, RunID: batch.RunID, StepName: batch.StepName, Key: key, Value: value, Ts: line.Ts})
-		}
-	}
-	if err := appendMetrics(context.Background(), c.stats, c.events, metricRows); err != nil {
-		slog.Warn("metric append failed", "run_id", batch.RunID, "err", err)
-	}
-	if len(lines) == 0 {
-		return nil
-	}
-	return c.stats.Logs.AppendLogs(context.Background(), lines)
 }
 
 // persistTaskMetrics writes a completed task's structured metrics (populated

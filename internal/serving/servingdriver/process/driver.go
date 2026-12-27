@@ -7,14 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 
-	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/manifest"
 	processinfra "github.com/loykin/piper/internal/process"
 	"github.com/loykin/piper/internal/processlog"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/serving/servingdriver"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 type Config struct {
@@ -35,8 +34,6 @@ type processMeta struct {
 type Driver struct {
 	supervisor *processinfra.ProcessSupervisor
 	dir        string
-	mu         sync.Mutex
-	collectors map[string]func()
 }
 
 func New(cfg Config) (*Driver, error) {
@@ -46,7 +43,6 @@ func New(cfg Config) (*Driver, error) {
 	return &Driver{
 		supervisor: processinfra.NewProcessSupervisor(),
 		dir:        cfg.Dir,
-		collectors: make(map[string]func()),
 	}, nil
 }
 
@@ -61,39 +57,26 @@ func (d *Driver) ModelDir(hostDir string) string { return hostDir }
 
 func (d *Driver) Deploy(_ context.Context, req servingdriver.DeployRequest) (string, error) {
 	if req.RuntimeName == "" {
-		d.stopSink(req)
 		return "", fmt.Errorf("serving process: runtime name is required")
 	}
 	if len(req.Command) == 0 {
-		d.stopSink(req)
 		return "", fmt.Errorf("serving process: command is required")
 	}
 	if req.Port == 0 {
-		d.stopSink(req)
 		return "", fmt.Errorf("serving process: port is required")
 	}
 
 	meta := processMeta{ProjectID: req.ProjectID, Name: req.Name, RuntimeName: req.RuntimeName, Port: req.Port}
 	if err := d.writeMeta(req.RuntimeName, meta); err != nil {
-		d.stopSink(req)
 		return "", fmt.Errorf("write serving process meta for %q: %w", req.Name, err)
 	}
 	metaPath := d.metaFile(req.RuntimeName)
 	logFile := d.logFile(req.RuntimeName)
-	f, err := os.OpenFile(logFile, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-	if err != nil {
+	if err := processlog.Reset(logFile); err != nil {
 		_ = os.Remove(metaPath)
-		d.stopSink(req)
-		return "", fmt.Errorf("truncate serving log for %q: %w", req.Name, err)
+		return "", fmt.Errorf("empty serving log for %q: %w", req.Name, err)
 	}
-	_ = f.Close()
-
-	if req.LogSink != nil {
-		stop := processlog.FollowToSink(logFile, logsink.ServiceRunID(req.Name), logsink.RuntimeStep, req.LogSink)
-		d.mu.Lock()
-		d.collectors[req.RuntimeName] = stop
-		d.mu.Unlock()
-	}
+	stopLimit := processlog.KeepUnderLimit(logFile)
 
 	_, endpoint, err := d.supervisor.Start(processinfra.ProcessSpec{
 		Name:       req.RuntimeName,
@@ -106,16 +89,20 @@ func (d *Driver) Deploy(_ context.Context, req servingdriver.DeployRequest) (str
 		PIDFile:    d.pidFile(req.RuntimeName),
 	}, func(status string) {
 		_ = os.Remove(metaPath)
-		d.stopCollector(req.RuntimeName)
-		d.stopSink(req)
+		stopLimit()
 		if req.OnExit != nil {
-			req.OnExit(status)
+			last := ""
+			if status == serving.StatusFailed {
+				last = workloadlog.Last(func(emit func(workloadlog.Line) error) error {
+					return processlog.Read(context.Background(), logFile, "", nil, emit)
+				})
+			}
+			req.OnExit(status, last)
 		}
 	})
 	if err != nil {
 		_ = os.Remove(metaPath)
-		d.stopCollector(req.RuntimeName)
-		d.stopSink(req)
+		stopLimit()
 		return "", err
 	}
 	return endpoint, nil
@@ -147,10 +134,12 @@ func (d *Driver) Recover(_ context.Context, onRecovered func(servingdriver.Recov
 		handle := servingdriver.RecoveredHandle{ProjectID: meta.ProjectID, Name: meta.Name, RuntimeName: meta.RuntimeName, Port: meta.Port}
 		var onExit func(string)
 		onExitReady := make(chan struct{})
+		stopLimit := processlog.KeepUnderLimit(d.logFile(meta.RuntimeName))
 		_, running, recoverErr := d.supervisor.Recover(processinfra.ProcessSpec{
 			Name: meta.RuntimeName, Port: meta.Port, PIDFile: d.pidFile(meta.RuntimeName),
 		}, func(status string) {
 			_ = os.Remove(metaPath)
+			stopLimit()
 			<-onExitReady
 			if onExit != nil {
 				onExit(status)
@@ -158,6 +147,7 @@ func (d *Driver) Recover(_ context.Context, onRecovered func(servingdriver.Recov
 		})
 		if recoverErr != nil || !running {
 			_ = os.Remove(metaPath)
+			stopLimit()
 			close(onExitReady)
 			onTerminal(handle, serving.StatusStopped)
 			continue
@@ -170,6 +160,20 @@ func (d *Driver) Recover(_ context.Context, onRecovered func(servingdriver.Recov
 
 func (d *Driver) Stop(_ context.Context, runtimeName string) error {
 	return d.supervisor.Stop(runtimeName)
+}
+
+// Logs reads the service's log file.
+func (d *Driver) Logs(ctx context.Context, runtimeName, cursor string, follow bool, emit func(workloadlog.Line) error) error {
+	var running func() bool
+	if follow {
+		running = d.supervisor.Running(runtimeName)
+	}
+	return processlog.Read(ctx, d.logFile(runtimeName), cursor, running, emit)
+}
+
+// RemoveLog deletes the service's log file.
+func (d *Driver) RemoveLog(runtimeName string) error {
+	return processlog.Remove(d.logFile(runtimeName))
 }
 
 func (d *Driver) pidFile(runtimeName string) string {
@@ -193,20 +197,4 @@ func (d *Driver) writeMeta(runtimeName string, meta processMeta) error {
 		return err
 	}
 	return os.WriteFile(d.metaFile(runtimeName), data, 0o644)
-}
-
-func (d *Driver) stopCollector(runtimeName string) {
-	d.mu.Lock()
-	stop := d.collectors[runtimeName]
-	delete(d.collectors, runtimeName)
-	d.mu.Unlock()
-	if stop != nil {
-		stop()
-	}
-}
-
-func (d *Driver) stopSink(req servingdriver.DeployRequest) {
-	if req.LogSink != nil {
-		req.LogSink.Stop()
-	}
 }

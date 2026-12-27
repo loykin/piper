@@ -39,11 +39,9 @@ func directK8sTask(t *testing.T, runID string, placement manifest.PlacementSpec)
 }
 
 func TestK8sBackendDispatchesDirectlyAndCancels(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	client := fake.NewSimpleClientset()
 	backend, err := NewK8sBackend(K8sBackendConfig{
-		Context: ctx, Client: client, Namespaces: []string{"runs"}, PipelineRunnerImage: "piper:test",
+		Client: client, Namespaces: []string{"runs"}, PipelineRunnerImage: "piper:test",
 		PrepareStep: testPrepareStep,
 	})
 	if err != nil {
@@ -53,20 +51,20 @@ func TestK8sBackendDispatchesDirectlyAndCancels(t *testing.T) {
 	if err := backend.Dispatch(task); err != nil {
 		t.Fatalf("Dispatch() error = %v", err)
 	}
-	if err := backend.Close(ctx); err != nil { // the Job is being created
+	if err := backend.Close(context.Background()); err != nil { // the Job is being created
 		t.Fatal(err)
 	}
-	jobs, err := client.BatchV1().Jobs("runs").List(ctx, metav1.ListOptions{})
+	jobs, err := client.BatchV1().Jobs("runs").List(context.Background(), metav1.ListOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(jobs.Items) != 1 {
 		t.Fatalf("jobs after dispatch = %d, want 1", len(jobs.Items))
 	}
-	if err := backend.CancelRun(ctx, "run-1"); err != nil {
+	if err := backend.CancelRun(context.Background(), "run-1"); err != nil {
 		t.Fatalf("CancelRun() error = %v", err)
 	}
-	jobs, err = client.BatchV1().Jobs("runs").List(ctx, metav1.ListOptions{})
+	jobs, err = client.BatchV1().Jobs("runs").List(context.Background(), metav1.ListOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

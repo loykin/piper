@@ -6,16 +6,13 @@ import (
 	"log/slog"
 	"sort"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 )
 
 type spooledBackend struct {
-	logs                    LogBackend
-	metrics                 MetricBackend
-	spool                   *diskSpool
-	spoolLogs, spoolMetrics bool
+	metrics MetricBackend
+	spool   *diskSpool
 
 	ctx        context.Context
 	cancel     context.CancelFunc
@@ -28,46 +25,24 @@ type spooledBackend struct {
 	errGen  uint64
 }
 
-func newSpooledBackend(logs LogBackend, metrics MetricBackend, spool *diskSpool, spoolLogs, spoolMetrics bool) *spooledBackend {
+func newSpooledBackend(metrics MetricBackend, spool *diskSpool) *spooledBackend {
 	ctx, cancel := context.WithCancel(context.Background())
-	b := &spooledBackend{logs: logs, metrics: metrics, spool: spool, spoolLogs: spoolLogs, spoolMetrics: spoolMetrics, ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1)}
+	b := &spooledBackend{metrics: metrics, spool: spool, ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1)}
 	b.wg.Add(1)
 	go b.loop()
 	b.signal()
 	return b
 }
 
-func (b *spooledBackend) AppendLogs(ctx context.Context, lines []LogLine) error {
-	if len(lines) == 0 {
-		return nil
-	}
-	if !b.spoolLogs {
-		return b.logs.AppendLogs(ctx, lines)
-	}
-	if err := b.spool.assignLogs(lines); err != nil {
-		return err
-	}
-	values := append([]LogLine(nil), lines...)
-	if _, err := b.spool.put(spoolRecord{Kind: "logs", Logs: values}); err != nil {
-		b.setError(err)
-		return err
-	}
-	b.signal()
-	return nil
-}
-
 func (b *spooledBackend) AppendMetrics(ctx context.Context, points []MetricPoint) error {
 	if len(points) == 0 {
 		return nil
 	}
-	if !b.spoolMetrics {
-		return b.metrics.AppendMetrics(ctx, points)
-	}
-	if err := b.spool.assignMetrics(points); err != nil {
+	if err := b.spool.assign(points); err != nil {
 		return err
 	}
 	values := append([]MetricPoint(nil), points...)
-	if _, err := b.spool.put(spoolRecord{Kind: "metrics", Metrics: values}); err != nil {
+	if _, err := b.spool.put(spoolRecord{Metrics: values}); err != nil {
 		b.setError(err)
 		return err
 	}
@@ -75,54 +50,10 @@ func (b *spooledBackend) AppendMetrics(ctx context.Context, points []MetricPoint
 	return nil
 }
 
-func (b *spooledBackend) QueryLogs(ctx context.Context, query LogQuery) (LogPage, error) {
-	if !b.spoolLogs {
-		return b.logs.QueryLogs(ctx, query)
-	}
+func (b *spooledBackend) QueryMetrics(ctx context.Context, query MetricQuery) (MetricPage, error) {
 	// Keep the backend read and spool snapshot in the same delivery epoch. Without
 	// this lock, flush can insert a record into the backend and acknowledge its
 	// spool file between the two reads, making the record temporarily invisible.
-	b.deliveryMu.Lock()
-	defer b.deliveryMu.Unlock()
-	page, err := b.logs.QueryLogs(ctx, withLogLimit(query, MaxPageLimit))
-	backendErr := err
-	if err != nil {
-		if !errors.Is(err, ErrBackendUnavailable) {
-			err = errors.Join(ErrBackendUnavailable, err)
-		}
-		b.setError(err)
-		page = LogPage{}
-	}
-	records, spoolErr := b.spool.records("logs")
-	if spoolErr != nil {
-		return LogPage{}, spoolErr
-	}
-	byEvent := make(map[string]LogLine, len(page.Lines))
-	for _, line := range page.Lines {
-		byEvent[logDedupKey(line)] = line
-	}
-	for _, record := range records {
-		for _, line := range record.record.Logs {
-			if matchLog(line, query) {
-				byEvent[logDedupKey(line)] = line
-			}
-		}
-	}
-	lines := make([]LogLine, 0, len(byEvent))
-	for _, line := range byEvent {
-		lines = append(lines, line)
-	}
-	if backendErr != nil && len(lines) == 0 {
-		return LogPage{}, backendErr
-	}
-	sort.Slice(lines, func(i, j int) bool { return lines[i].ID < lines[j].ID })
-	return logPageFrom(lines, query), nil
-}
-
-func (b *spooledBackend) QueryMetrics(ctx context.Context, query MetricQuery) (MetricPage, error) {
-	if !b.spoolMetrics {
-		return b.metrics.QueryMetrics(ctx, query)
-	}
 	b.deliveryMu.Lock()
 	defer b.deliveryMu.Unlock()
 	page, err := b.metrics.QueryMetrics(ctx, withMetricLimit(query, MaxPageLimit))
@@ -134,7 +65,7 @@ func (b *spooledBackend) QueryMetrics(ctx context.Context, query MetricQuery) (M
 		b.setError(err)
 		page = MetricPage{}
 	}
-	records, spoolErr := b.spool.records("metrics")
+	records, spoolErr := b.spool.records()
 	if spoolErr != nil {
 		return MetricPage{}, spoolErr
 	}
@@ -172,14 +103,7 @@ func (b *spooledBackend) loop() {
 		case <-ticker.C:
 		}
 		errGen := b.errorGeneration()
-		var flushErrors []error
-		if b.spoolLogs {
-			flushErrors = append(flushErrors, b.flushKind("logs"))
-		}
-		if b.spoolMetrics {
-			flushErrors = append(flushErrors, b.flushKind("metrics"))
-		}
-		if err := errors.Join(flushErrors...); err != nil {
+		if err := b.flush(); err != nil {
 			b.setError(err)
 		} else {
 			b.clearErrorIfGeneration(errGen)
@@ -187,20 +111,16 @@ func (b *spooledBackend) loop() {
 	}
 }
 
-func (b *spooledBackend) flushKind(kind string) error {
+func (b *spooledBackend) flush() error {
 	b.deliveryMu.Lock()
 	defer b.deliveryMu.Unlock()
-	records, err := b.spool.records(kind)
+	records, err := b.spool.records()
 	if err != nil {
 		return err
 	}
 	for _, record := range records {
 		ctx, cancel := context.WithTimeout(b.ctx, 10*time.Second)
-		if kind == "logs" {
-			err = b.logs.AppendLogs(ctx, record.record.Logs)
-		} else {
-			err = b.metrics.AppendMetrics(ctx, record.record.Metrics)
-		}
+		err = b.metrics.AppendMetrics(ctx, record.record.Metrics)
 		cancel()
 		if err != nil {
 			return errors.Join(ErrBackendUnavailable, err)
@@ -221,22 +141,13 @@ func (b *spooledBackend) signal() {
 
 func (b *spooledBackend) close() { b.cancel(); b.wg.Wait() }
 
-func (b *spooledBackend) PurgeProjectLogs(ctx context.Context, projectID string) error {
-	b.deliveryMu.Lock()
-	defer b.deliveryMu.Unlock()
-	if err := b.logs.PurgeProjectLogs(ctx, projectID); err != nil {
-		return err
-	}
-	return b.spool.purge("logs", projectID)
-}
-
 func (b *spooledBackend) PurgeProjectMetrics(ctx context.Context, projectID string) error {
 	b.deliveryMu.Lock()
 	defer b.deliveryMu.Unlock()
 	if err := b.metrics.PurgeProjectMetrics(ctx, projectID); err != nil {
 		return err
 	}
-	return b.spool.purge("metrics", projectID)
+	return b.spool.purge(projectID)
 }
 
 func (b *spooledBackend) setError(err error) {
@@ -296,15 +207,7 @@ func publicStatsError(err error) string {
 	return "statistics backend unavailable"
 }
 
-func withLogLimit(q LogQuery, limit int) LogQuery          { q.Limit = limit; return q }
 func withMetricLimit(q MetricQuery, limit int) MetricQuery { q.Limit = limit; return q }
-
-func matchLog(line LogLine, q LogQuery) bool {
-	after, err := LogIDFromCursor(q.Cursor, q)
-	return err == nil && line.ID > after && line.ProjectID == q.ProjectID && line.RunID == q.RunID && line.StepName == q.StepName &&
-		(q.Since.IsZero() || !line.Ts.Before(q.Since)) && (q.Until.IsZero() || !line.Ts.After(q.Until)) &&
-		(q.Search == "" || strings.Contains(line.Line, q.Search))
-}
 
 func matchMetric(point MetricPoint, q MetricQuery) bool {
 	after, err := MetricIDFromCursor(q.Cursor, q)
@@ -323,16 +226,6 @@ func matchMetric(point MetricPoint, q MetricQuery) bool {
 	return false
 }
 
-func logPageFrom(lines []LogLine, query LogQuery) LogPage {
-	limit := NormalizeLimit(query.Limit)
-	page := LogPage{Lines: lines}
-	if len(lines) > limit {
-		page.Lines = lines[:limit]
-		page.NextCursor = CursorForLogQuery(page.Lines[limit-1].ID, query)
-	}
-	return page
-}
-
 func metricPageFrom(points []MetricPoint, query MetricQuery) MetricPage {
 	limit := NormalizeLimit(query.Limit)
 	page := MetricPage{Points: points}
@@ -343,12 +236,6 @@ func metricPageFrom(points []MetricPoint, query MetricQuery) MetricPage {
 	return page
 }
 
-func logDedupKey(line LogLine) string {
-	if line.EventID != "" {
-		return "event:" + line.EventID
-	}
-	return "id:" + strconv.FormatInt(line.ID, 10)
-}
 func metricDedupKey(point MetricPoint) string {
 	if point.EventID != "" {
 		return "event:" + point.EventID

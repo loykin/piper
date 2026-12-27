@@ -1,12 +1,13 @@
 # Log/Metric Storage Backend
 
-> Status: Implemented. Live-verified on 2026-08-29 against Elasticsearch
+> Status: Implemented for metrics. The log half is superseded by
+> [workload-logs](workload-logs.md): `LogBackend`, `stats.logs.*`, the `logs` table and the
+> external log indexes and tables are gone, and `internal/logstore` is `internal/metricstore`.
+> What this document says about logs is history. Live-verified on 2026-08-29 against Elasticsearch
 > 8.15.0, ClickHouse 24.8 and InfluxDB 2.7.12 (§8). Since 2026-12-20 the
 > backends' status is one `StatsStatus` (`health.state`
 > healthy/degraded/unreachable with a redacted `message`), shown to system
-> admins on the Backends page (`GET /api/system/federation/members/{m}/backends`)
-> and to project viewers as the Log Viewer's degraded notice
-> (`GET /api/projects/{p}/stats/capabilities`); §8 records the earlier
+> admins on the Backends page (`GET /api/system/federation/members/{m}/backends`); §8 records the earlier
 > `healthy`/`degraded`/`last_error` shape as it was verified. Where this
 > document and the code differ, the code wins. File references to `piper.go` mean
 > `internal/app/piper.go`, and `piper.New` means `app.New`.

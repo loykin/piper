@@ -13,7 +13,7 @@ import (
 	"github.com/loykin/piper/internal/credential"
 	"github.com/loykin/piper/internal/integration/mlflow"
 	"github.com/loykin/piper/internal/integration/outbox"
-	"github.com/loykin/piper/internal/logstore"
+	"github.com/loykin/piper/internal/metricstore"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/execution"
 	"github.com/loykin/piper/internal/pipeline/run"
@@ -50,7 +50,7 @@ type Repos struct {
 	Outbox            outbox.Repository
 	// Stats is the built-in database backend for logs and metrics
 	// (internal/statsstore). The execution plane opens the statsstore.Store over it.
-	Stats *logstore.DB
+	Stats *metricstore.DB
 	store.Conn
 }
 
@@ -79,7 +79,7 @@ func Open(cfg store.DBConfig) (*Repos, error) {
 			Mlflow:            postgres.NewMlflowRepo(exec, src),
 			Outbox:            postgres.NewOutboxRepo(exec, src),
 			Viewer:            postgres.NewViewerRepo(exec, src),
-			Stats:             logstore.New(exec, src, "postgres"),
+			Stats:             metricstore.New(exec, src, "postgres"),
 			Conn:              c,
 		}, nil
 	}
@@ -100,13 +100,13 @@ func Open(cfg store.DBConfig) (*Repos, error) {
 		Mlflow:            sqlite.NewMlflowRepo(exec, src),
 		Outbox:            sqlite.NewOutboxRepo(exec, src),
 		Viewer:            sqlite.NewViewerRepo(exec, src),
-		Stats:             logstore.New(exec, src, "sqlite"),
+		Stats:             metricstore.New(exec, src, "sqlite"),
 		Conn:              c,
 	}, nil
 }
 
-// DeleteRun removes a run and all its steps atomically. Logs and metrics have
-// their own retention lifecycle and deliberately survive run deletion.
+// DeleteRun removes a run and all its steps atomically. Metrics have their
+// own retention lifecycle and deliberately survive run deletion.
 func (r *Repos) DeleteRun(ctx context.Context, projectID, id string) error {
 	db := r.SQLX()
 	return sqlxadapter.RunTx(r.Executor(), ctx, store.PrimarySource, func(ctx context.Context, tx *sqlx.Tx) error {

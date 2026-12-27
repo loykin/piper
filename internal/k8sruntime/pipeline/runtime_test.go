@@ -6,7 +6,6 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -21,8 +20,11 @@ import (
 	"github.com/loykin/piper/internal/manifest"
 	k8smanifest "github.com/loykin/piper/internal/manifest/k8s"
 	"github.com/loykin/piper/internal/pipeline"
+	k8slauncher "github.com/loykin/piper/internal/pipeline/pipelinedriver/k8slauncher"
 	"github.com/loykin/piper/internal/pipeline/worker/agent"
 	"github.com/loykin/piper/internal/proto"
+	"github.com/loykin/piper/internal/workloadlog"
+	"github.com/loykin/piper/internal/workloadlog/logtest"
 )
 
 func mustNew(t *testing.T, cfg Config) *Runtime {
@@ -285,65 +287,26 @@ func TestNewRejectsUnsafeTTL(t *testing.T) {
 	}
 }
 
-type recordingSink struct {
-	mu    sync.Mutex
-	lines []string
-}
-
-func (s *recordingSink) Append(_, _, _, line string, _ time.Time) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.lines = append(s.lines, line)
-}
-
-func (s *recordingSink) Stop() {}
-
-func (s *recordingSink) count() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return len(s.lines)
-}
-
-// A follow stream opened on a just-created pod can succeed with an empty body
-// and end at once; streamJobLogs must wait for a started container instead of
-// returning with nothing, which lost every log line of a short Job.
-func TestStreamJobLogsWaitsForStartedContainer(t *testing.T) {
-	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
-		Name: "job-a-pod", Namespace: "runs", Labels: map[string]string{"job-name": "job-a"},
-	}}
-	client := fake.NewSimpleClientset(pod)
-	sink := &recordingSink{}
-	task := &proto.Task{RunID: "run-1", StepName: "step"}
-	done := make(chan struct{})
-	go func() {
-		streamJobLogs(context.Background(), client, "runs", "job-a", task, sink)
-		close(done)
-	}()
-
-	time.Sleep(700 * time.Millisecond)
-	select {
-	case <-done:
-		t.Fatal("streamJobLogs returned before the container started")
-	default:
+// The runtime finds a step's log by the Job's name alone, in whichever run
+// namespace its newest pod is.
+func TestLogsReadsTheJobsNewestPod(t *testing.T) {
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "job-a-pod", Namespace: "runs"},
+		Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
+			Name: k8slauncher.StepContainer, State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{}},
+		}}},
 	}
-	for _, action := range client.Actions() {
-		if action.GetSubresource() == "log" {
-			t.Fatal("opened a log stream before the container started")
-		}
-	}
-
-	pod.Status.ContainerStatuses = []corev1.ContainerStatus{{
-		Name: "step", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{}},
-	}}
-	if _, err := client.CoreV1().Pods("runs").UpdateStatus(context.Background(), pod, metav1.UpdateOptions{}); err != nil {
+	a := mustNew(t, Config{K8s: K8sConfig{Client: logtest.Kube(t, map[string]any{
+		"other/pods": &corev1.PodList{}, "runs/pods": &corev1.PodList{Items: []corev1.Pod{*pod}}, "pods/job-a-pod": pod,
+	}, "2026-01-02T03:04:05Z epoch 1\n"), Namespaces: []string{"other", "runs"}}})
+	var got []string
+	if err := a.Logs(context.Background(), proto.StepAttempt{ProjectID: "p", RunID: "run-1", StepName: "train", Attempt: 1}, "", false, func(l workloadlog.Line) error {
+		got = append(got, l.Text)
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("streamJobLogs did not finish after the container terminated")
-	}
-	if sink.count() == 0 {
-		t.Fatal("no log lines were streamed after the container started")
+	if !slices.Equal(got, []string{"epoch 1"}) {
+		t.Fatalf("lines = %q", got)
 	}
 }

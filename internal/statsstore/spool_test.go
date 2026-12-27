@@ -11,7 +11,6 @@ import (
 type memoryBackend struct {
 	mu      sync.Mutex
 	fail    bool
-	logs    map[string]LogLine
 	metrics map[string]MetricPoint
 }
 
@@ -24,38 +23,27 @@ type queryBarrierBackend struct {
 	appendOnce   sync.Once
 }
 
-func (b *queryBarrierBackend) AppendLogs(ctx context.Context, lines []LogLine) error {
-	err := b.memoryBackend.AppendLogs(ctx, lines)
+func (b *queryBarrierBackend) AppendMetrics(ctx context.Context, points []MetricPoint) error {
+	err := b.memoryBackend.AppendMetrics(ctx, points)
 	if err == nil {
 		b.appendOnce.Do(func() { close(b.appendDone) })
 	}
 	return err
 }
 
-func (b *queryBarrierBackend) QueryLogs(ctx context.Context, q LogQuery) (LogPage, error) {
-	page, err := b.memoryBackend.QueryLogs(ctx, q)
+func (b *queryBarrierBackend) QueryMetrics(ctx context.Context, q MetricQuery) (MetricPage, error) {
+	page, err := b.memoryBackend.QueryMetrics(ctx, q)
 	b.queryOnce.Do(func() { close(b.queryStarted) })
 	select {
 	case <-b.releaseQuery:
 	case <-ctx.Done():
-		return LogPage{}, ctx.Err()
+		return MetricPage{}, ctx.Err()
 	}
 	return page, err
 }
 
 func newMemoryBackend() *memoryBackend {
-	return &memoryBackend{logs: map[string]LogLine{}, metrics: map[string]MetricPoint{}}
-}
-func (b *memoryBackend) AppendLogs(_ context.Context, lines []LogLine) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.fail {
-		return errors.New("offline")
-	}
-	for _, line := range lines {
-		b.logs[line.EventID] = line
-	}
-	return nil
+	return &memoryBackend{metrics: map[string]MetricPoint{}}
 }
 func (b *memoryBackend) AppendMetrics(_ context.Context, points []MetricPoint) error {
 	b.mu.Lock()
@@ -67,20 +55,6 @@ func (b *memoryBackend) AppendMetrics(_ context.Context, points []MetricPoint) e
 		b.metrics[point.EventID] = point
 	}
 	return nil
-}
-func (b *memoryBackend) QueryLogs(_ context.Context, q LogQuery) (LogPage, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.fail {
-		return LogPage{}, errors.New("offline")
-	}
-	lines := make([]LogLine, 0, len(b.logs))
-	for _, line := range b.logs {
-		if matchLog(line, q) {
-			lines = append(lines, line)
-		}
-	}
-	return logPageFrom(lines, q), nil
 }
 func (b *memoryBackend) QueryMetrics(_ context.Context, q MetricQuery) (MetricPage, error) {
 	b.mu.Lock()
@@ -96,23 +70,7 @@ func (b *memoryBackend) QueryMetrics(_ context.Context, q MetricQuery) (MetricPa
 	}
 	return metricPageFrom(points, q), nil
 }
-func (b *memoryBackend) PurgeProjectLogs(_ context.Context, projectID string) error {
-	return b.purgeLogs(projectID)
-}
 func (b *memoryBackend) PurgeProjectMetrics(_ context.Context, projectID string) error {
-	return b.purgeMetrics(projectID)
-}
-func (b *memoryBackend) purgeLogs(projectID string) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for id, line := range b.logs {
-		if line.ProjectID == projectID {
-			delete(b.logs, id)
-		}
-	}
-	return nil
-}
-func (b *memoryBackend) purgeMetrics(projectID string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for id, point := range b.metrics {
@@ -123,43 +81,27 @@ func (b *memoryBackend) purgeMetrics(projectID string) error {
 	return nil
 }
 
-func TestSpooledBackendPurgesSignalsIndependently(t *testing.T) {
+func TestSpooledBackendPurgesPendingRecords(t *testing.T) {
 	backend := newMemoryBackend()
 	backend.fail = true
 	spool, err := openDiskSpool(t.TempDir(), 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wrapped := newSpooledBackend(backend, backend, spool, true, true)
+	wrapped := newSpooledBackend(backend, spool)
 	defer wrapped.close()
 	ctx := context.Background()
-	now := time.Now().UTC()
-	if err = wrapped.AppendLogs(ctx, []LogLine{{ProjectID: "project-a", RunID: "run-a", Ts: now, Line: "pending"}}); err != nil {
-		t.Fatal(err)
-	}
-	if err = wrapped.AppendMetrics(ctx, []MetricPoint{{ProjectID: "project-a", RunID: "run-a", Ts: now, Key: "loss", Value: 1}}); err != nil {
-		t.Fatal(err)
-	}
-	if err = wrapped.PurgeProjectLogs(ctx, "project-a"); err != nil {
-		t.Fatal(err)
-	}
-	logRecords, err := spool.records("logs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	metricRecords, err := spool.records("metrics")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(logRecords) != 0 || len(metricRecords) != 1 {
-		t.Fatalf("after log purge: logs=%d metrics=%d", len(logRecords), len(metricRecords))
+	for _, project := range []string{"project-a", "project-b"} {
+		if err = wrapped.AppendMetrics(ctx, []MetricPoint{{ProjectID: project, RunID: "run", Ts: time.Now().UTC(), Key: "loss", Value: 1}}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err = wrapped.PurgeProjectMetrics(ctx, "project-a"); err != nil {
 		t.Fatal(err)
 	}
-	metricRecords, err = spool.records("metrics")
-	if err != nil || len(metricRecords) != 0 {
-		t.Fatalf("after metric purge: metrics=%d err=%v", len(metricRecords), err)
+	records, err := spool.records()
+	if err != nil || len(records) != 1 || records[0].record.Metrics[0].ProjectID != "project-b" {
+		t.Fatalf("after purge: records=%+v err=%v", records, err)
 	}
 }
 
@@ -171,45 +113,45 @@ func TestSpoolRecoversMergesAndDeduplicates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wrapped := newSpooledBackend(backend, backend, spool, true, true)
+	wrapped := newSpooledBackend(backend, spool)
 	now := time.Now().UTC()
-	if err := wrapped.AppendLogs(context.Background(), []LogLine{{ProjectID: "p", RunID: "r", StepName: "s", Ts: now, Line: "queued"}}); err != nil {
+	if err := wrapped.AppendMetrics(context.Background(), []MetricPoint{{ProjectID: "p", RunID: "r", StepName: "s", Ts: now, Key: "queued"}}); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, func() bool {
 		health := wrapped.health()
 		return health.Degraded && health.PendingBytes > 0
 	})
-	page, err := wrapped.QueryLogs(context.Background(), LogQuery{ProjectID: "p", RunID: "r", StepName: "s"})
-	if err != nil || len(page.Lines) != 1 || page.Lines[0].EventID == "" || page.Lines[0].ID == 0 {
+	page, err := wrapped.QueryMetrics(context.Background(), MetricQuery{ProjectID: "p", RunID: "r", StepName: "s"})
+	if err != nil || len(page.Points) != 1 || page.Points[0].EventID == "" || page.Points[0].ID == 0 {
 		t.Fatalf("merged page=%+v err=%v", page, err)
 	}
-	eventID := page.Lines[0].EventID
-	id := page.Lines[0].ID
+	eventID := page.Points[0].EventID
+	id := page.Points[0].ID
 	wrapped.close()
 	backend.fail = false
 	reopened, err := openDiskSpool(dir, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
-	replay := newSpooledBackend(backend, backend, reopened, true, true)
+	replay := newSpooledBackend(backend, reopened)
 	defer replay.close()
 	replay.signal()
-	eventually(t, func() bool { backend.mu.Lock(); defer backend.mu.Unlock(); return len(backend.logs) == 1 })
+	eventually(t, func() bool { backend.mu.Lock(); defer backend.mu.Unlock(); return len(backend.metrics) == 1 })
 	eventually(t, func() bool {
 		health := replay.health()
 		return !health.Degraded && health.PendingBytes == 0
 	})
-	page, err = replay.QueryLogs(context.Background(), LogQuery{ProjectID: "p", RunID: "r", StepName: "s"})
-	if err != nil || len(page.Lines) != 1 || page.Lines[0].EventID != eventID || page.Lines[0].ID != id {
+	page, err = replay.QueryMetrics(context.Background(), MetricQuery{ProjectID: "p", RunID: "r", StepName: "s"})
+	if err != nil || len(page.Points) != 1 || page.Points[0].EventID != eventID || page.Points[0].ID != id {
 		t.Fatalf("replayed page=%+v err=%v", page, err)
 	}
-	if err := replay.AppendLogs(context.Background(), []LogLine{{ProjectID: "p", RunID: "r", StepName: "s", Ts: now, Line: "next"}}); err != nil {
+	if err := replay.AppendMetrics(context.Background(), []MetricPoint{{ProjectID: "p", RunID: "r", StepName: "s", Ts: now, Key: "next"}}); err != nil {
 		t.Fatal(err)
 	}
-	next, _ := replay.QueryLogs(context.Background(), LogQuery{ProjectID: "p", RunID: "r", StepName: "s"})
-	if len(next.Lines) != 2 || next.Lines[1].ID <= id {
-		t.Fatalf("sequence did not survive restart: %+v", next.Lines)
+	next, _ := replay.QueryMetrics(context.Background(), MetricQuery{ProjectID: "p", RunID: "r", StepName: "s"})
+	if len(next.Points) != 2 || next.Points[1].ID <= id {
+		t.Fatalf("sequence did not survive restart: %+v", next.Points)
 	}
 }
 
@@ -220,9 +162,9 @@ func TestSpoolFullIsExplicitAndDegraded(t *testing.T) {
 	}
 	backend := newMemoryBackend()
 	backend.fail = true
-	wrapped := newSpooledBackend(backend, backend, spool, true, false)
+	wrapped := newSpooledBackend(backend, spool)
 	defer wrapped.close()
-	err = wrapped.AppendLogs(context.Background(), []LogLine{{ProjectID: "p", RunID: "r", StepName: "s", Ts: time.Now(), Line: "too large"}})
+	err = wrapped.AppendMetrics(context.Background(), []MetricPoint{{ProjectID: "p", RunID: "r", StepName: "s", Ts: time.Now(), Key: "too large"}})
 	if !errors.Is(err, ErrSpoolFull) {
 		t.Fatalf("error=%v", err)
 	}
@@ -244,9 +186,9 @@ func TestQueryDoesNotLoseRecordMovedFromSpoolToBackend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wrapped := newSpooledBackend(backend, backend, spool, true, false)
+	wrapped := newSpooledBackend(backend, spool)
 	defer wrapped.close()
-	if err := wrapped.AppendLogs(context.Background(), []LogLine{{ProjectID: "p", RunID: "r", StepName: "s", Ts: time.Now(), Line: "queued"}}); err != nil {
+	if err := wrapped.AppendMetrics(context.Background(), []MetricPoint{{ProjectID: "p", RunID: "r", StepName: "s", Ts: time.Now(), Key: "queued"}}); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, func() bool { return wrapped.health().LastError == "statistics backend unavailable" })
@@ -254,9 +196,9 @@ func TestQueryDoesNotLoseRecordMovedFromSpoolToBackend(t *testing.T) {
 	backend.fail = false
 	backend.mu.Unlock()
 
-	result := make(chan LogPage, 1)
+	result := make(chan MetricPage, 1)
 	go func() {
-		page, _ := wrapped.QueryLogs(context.Background(), LogQuery{ProjectID: "p", RunID: "r", StepName: "s"})
+		page, _ := wrapped.QueryMetrics(context.Background(), MetricQuery{ProjectID: "p", RunID: "r", StepName: "s"})
 		result <- page
 	}()
 	<-backend.queryStarted
@@ -269,8 +211,8 @@ func TestQueryDoesNotLoseRecordMovedFromSpoolToBackend(t *testing.T) {
 	}
 	close(backend.releaseQuery)
 	page := <-result
-	if len(page.Lines) != 1 || page.Lines[0].Line != "queued" {
-		t.Fatalf("record disappeared during delivery: %+v", page.Lines)
+	if len(page.Points) != 1 || page.Points[0].Key != "queued" {
+		t.Fatalf("record disappeared during delivery: %+v", page.Points)
 	}
 }
 

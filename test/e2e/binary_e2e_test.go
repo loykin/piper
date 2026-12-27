@@ -224,15 +224,11 @@ spec:
 		if step.Status != w.status || step.Error != w.err {
 			t.Errorf("step %s = %s %q, want %s %q", step.StepName, step.Status, step.Error, w.status, w.err)
 		}
-		var logs []struct {
-			Line   string `json:"line"`
-			Stream string `json:"stream"`
-		}
-		binaryE2EGetJSON(t, serverURL+binaryE2EProjectBase()+"/runs/"+runID+"/steps/"+step.StepName+"/logs", &logs)
+		// The log also has the agent's own messages, on stderr.
 		var got, wantLines []string
-		for _, l := range logs {
-			if l.Stream == "stdout" {
-				got = append(got, l.Line)
+		for _, l := range strings.Split(binaryE2EGetText(t, serverURL+binaryE2EProjectBase()+"/runs/"+runID+"/steps/"+step.StepName+"/logs"), "\n") {
+			if strings.HasPrefix(l, "line ") {
+				got = append(got, l)
 			}
 		}
 		for i := 1; i <= w.lines; i++ {
@@ -365,18 +361,23 @@ runtime:
 
 func binaryE2EGetJSON(t *testing.T, url string, into any) {
 	t.Helper()
+	if err := json.Unmarshal([]byte(binaryE2EGetText(t, url)), into); err != nil {
+		t.Fatalf("GET %s: %v", url, err)
+	}
+}
+
+func binaryE2EGetText(t *testing.T, url string) string {
+	t.Helper()
 	resp, err := http.Get(url) //nolint:noctx
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(resp.Body)
-		t.Fatalf("GET %s: %d %s", url, resp.StatusCode, b)
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s: %d %s %v", url, resp.StatusCode, body, err)
 	}
-	if err := json.NewDecoder(resp.Body).Decode(into); err != nil {
-		t.Fatalf("GET %s: %v", url, err)
-	}
+	return string(body)
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────

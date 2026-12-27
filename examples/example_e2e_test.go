@@ -150,18 +150,11 @@ func fetchStepLogs(t *testing.T, serverURL, runID, stepName string) string {
 		return fmt.Sprintf("fetch logs: %v", err)
 	}
 	defer resp.Body.Close()
-	var lines []struct {
-		Stream string `json:"stream"`
-		Line   string `json:"line"`
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return fmt.Sprintf("read logs: %v", err)
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&lines); err != nil {
-		return fmt.Sprintf("decode logs: %v", err)
-	}
-	var out strings.Builder
-	for _, line := range lines {
-		fmt.Fprintf(&out, "[%s] %s\n", line.Stream, line.Line)
-	}
-	return out.String()
+	return string(body)
 }
 
 // startBareMetalFixture builds and starts the bare-metal server example

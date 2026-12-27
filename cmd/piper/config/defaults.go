@@ -16,7 +16,6 @@ func Defaults() RootConfig {
 		Log:     LogConfig{Format: "text", Level: "info"},
 		Stats: StatsConfig{
 			Spool:   StatsSpoolConfig{MaxBytes: 1 << 30},
-			Logs:    StatsBackendConfig{ManageRetention: true},
 			Metrics: StatsBackendConfig{ManageRetention: true},
 		},
 		Runtime: RuntimeConfig{WorkloadAddr: DefaultWorkloadAddr},

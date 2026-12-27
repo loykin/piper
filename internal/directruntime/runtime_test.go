@@ -12,6 +12,7 @@ import (
 	"github.com/loykin/piper/internal/access"
 	pdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
 	"github.com/loykin/piper/internal/proto"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 // fakeDriver is a pdriver.Driver test double.
@@ -51,6 +52,10 @@ func (d *fakeDriver) Stop(ctx context.Context, handle pdriver.Handle, _ time.Dur
 		return stopFn(ctx, handle)
 	}
 	return err
+}
+
+func (d *fakeDriver) Logs(context.Context, proto.StepAttempt, string, string, bool, func(workloadlog.Line) error) error {
+	return nil
 }
 
 func (d *fakeDriver) stopCallCount() int {

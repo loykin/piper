@@ -1,9 +1,11 @@
 package process
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"github.com/loykin/piper/internal/serving"
 	servingdriver "github.com/loykin/piper/internal/serving/servingdriver"
 	"github.com/loykin/piper/internal/serving/servingdriver/drivertest"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 func TestProcessDriverContract(t *testing.T) {
@@ -105,21 +108,108 @@ func TestRecoverReportsTerminalWithoutRegisteringRecovered(t *testing.T) {
 	}
 }
 
-func TestDeployValidationStopsSink(t *testing.T) {
-	sink := &countingSink{}
-	d := newDriver(t, t.TempDir())
-	if _, err := d.Deploy(context.Background(), servingdriver.DeployRequest{LogSink: sink}); err == nil {
-		t.Fatal("expected validation error")
-	}
-	if sink.stops != 1 {
-		t.Fatalf("sink stopped %d times, want 1", sink.stops)
+// waitFor polls until ok.
+func waitFor(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(15 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
 	}
 }
 
-type countingSink struct{ stops int }
+func fileSize(path string) int64 {
+	info, err := os.Stat(path)
+	if err != nil {
+		return -1
+	}
+	return info.Size()
+}
 
-func (*countingSink) Append(string, string, string, string, time.Time) {}
-func (s *countingSink) Stop()                                          { s.stops++ }
+// A service that exits hands over its last line; its log stays until it is
+// deployed again, which starts a fresh one, or deleted.
+func TestLogOfAService(t *testing.T) {
+	d := newDriver(t, t.TempDir())
+	deploy := func(script string) (status, lastLine string) {
+		type exit struct{ status, lastLine string }
+		exits := make(chan exit, 1)
+		if _, err := d.Deploy(t.Context(), servingdriver.DeployRequest{
+			ProjectID: "p", Name: "s", RuntimeName: "p__s", Port: 18080, Command: []string{"sh", "-c", script},
+			OnExit: func(status, lastLine string) { exits <- exit{status, lastLine} },
+		}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case e := <-exits:
+			return e.status, e.lastLine
+		case <-time.After(15 * time.Second):
+			t.Fatal("the service did not exit")
+			return "", ""
+		}
+	}
+	logged := func() []string {
+		var lines []string
+		if err := d.Logs(t.Context(), "p__s", "", true, func(l workloadlog.Line) error {
+			lines = append(lines, l.Text)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return lines
+	}
+	if status, last := deploy("echo one; echo no such module >&2; exit 3"); status != serving.StatusFailed || last != "no such module" {
+		t.Fatalf("exit = %q %q", status, last)
+	}
+	if got := logged(); !slices.Equal(got, []string{"one", "no such module"}) {
+		t.Fatalf("log = %q", got)
+	}
+	deploy("echo again; exit 3")
+	if got := logged(); !slices.Equal(got, []string{"again"}) {
+		t.Fatalf("log after the second deploy = %q", got)
+	}
+	if err := d.RemoveLog("p__s"); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(d.dir, "*.log*")); len(left) != 0 {
+		t.Fatalf("left behind: %v", left)
+	}
+}
+
+// The process goes on at the new end of a file that was cut under it.
+func TestLogFileStaysUnderItsLimit(t *testing.T) {
+	d := newDriver(t, t.TempDir())
+	if _, err := d.Deploy(t.Context(), servingdriver.DeployRequest{
+		ProjectID: "p", Name: "s", RuntimeName: "p__s", Port: 18080,
+		Command: []string{"sh", "-c", "yes 0123456789 | head -c 11000000; while :; do echo alive; sleep 0.1; done"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Stop(context.Background(), "p__s") })
+	file := d.logFile("p__s")
+	waitFor(t, "the cut", func() bool { return fileSize(file+".1") > 1<<20 })
+	waitFor(t, "lines after the cut", func() bool { return fileSize(file) > 0 })
+	if n := fileSize(file); n > 1<<20 {
+		t.Fatalf("the file has %d bytes after the cut", n)
+	}
+}
+
+// A file that grew while Piper was down is cut when it finds the service again.
+func TestRecoverCutsTheLog(t *testing.T) {
+	d := newDriver(t, t.TempDir())
+	meta := processMeta{ProjectID: "p", Name: "s", RuntimeName: "p__s", Port: 18080}
+	if err := d.writeMeta(meta.RuntimeName, meta); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(d.logFile(meta.RuntimeName), bytes.Repeat([]byte("0123456789\n"), 1<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Recover(t.Context(), func(servingdriver.RecoveredHandle) func(string) { return func(string) {} }, func(servingdriver.RecoveredHandle, string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if n := fileSize(d.logFile(meta.RuntimeName)); n != 0 {
+		t.Fatalf("the file has %d bytes", n)
+	}
+}
 
 // A host process needs nothing from the driver blocks and serves the host
 // folder itself.

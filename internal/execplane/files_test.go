@@ -244,6 +244,7 @@ func TestRetentionKeepsRunsServicesUse(t *testing.T) {
 			}
 			for id, age := range map[string]time.Duration{"newest": time.Minute, "served": 3 * time.Hour, "stopped": 4 * time.Hour, "old": 5 * time.Hour} {
 				seedRun(t, p, id, run.StatusSuccess, age)
+				putStepLog(t, p, id, "train", 1, "hello")
 			}
 			if name == "max_runs" {
 				if _, err := p.repos.DB().Exec(`UPDATE runs SET schedule_id='sch'`); err != nil {
@@ -256,6 +257,9 @@ func TestRetentionKeepsRunsServicesUse(t *testing.T) {
 			for id, keep := range map[string]bool{"newest": true, "served": true, "stopped": true, "old": false} {
 				if got := stored(t, p, objectkey.Run(filesProject, id)); got != keep {
 					t.Errorf("files of %s kept = %v, want %v", id, got, keep)
+				}
+				if got := stored(t, p, objectkey.StepLog(filesProject, id, "train", 1)); got != keep {
+					t.Errorf("log of %s kept = %v, want %v", id, got, keep)
 				}
 				r, err := p.repos.Run.Get(ctx, filesProject, id)
 				if err != nil {

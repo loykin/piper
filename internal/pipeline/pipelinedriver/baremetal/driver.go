@@ -15,9 +15,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline/pipelinedriver"
 	"github.com/loykin/piper/internal/pipeline/worker/agent"
+	"github.com/loykin/piper/internal/processlog"
 	"github.com/loykin/piper/internal/proto"
+	"github.com/loykin/piper/internal/workloadlog"
 	"github.com/loykin/provisr/core"
 	"github.com/loykin/provisr/core/history"
 )
@@ -30,7 +33,6 @@ const metadataVersion = 1
 type runtimeMetadata struct {
 	Version    int    `json:"version"`
 	ResultPath string `json:"result_path"`
-	LogPath    string `json:"log_path"`
 	TaskPath   string `json:"task_path"`
 	PIDFile    string `json:"pid_file"`
 }
@@ -49,6 +51,7 @@ type activeJob struct {
 // and history.Sink exit events can be matched without ambiguity.
 type Driver struct {
 	metaDir     string
+	workRoot    string
 	piperBin    string
 	manager     *core.Manager
 	remoteStore bool
@@ -60,6 +63,7 @@ type Driver struct {
 // Config configures the BaremetalDriver.
 type Config struct {
 	MetaDir     string // directory for metadata + PID files; required, owned by the installation
+	WorkRoot    string // the steps' output root (ExecSpec.OutputDir), where the agents write their logs
 	RemoteStore bool   // true when using S3 or other remote artifact store
 	// PiperBin overrides the executable Start execs as piper agent exec.
 	// Test-only; empty (the default) preserves the real os.Executable() behavior.
@@ -88,6 +92,7 @@ func New(cfg Config) (*Driver, error) {
 
 	d := &Driver{
 		metaDir:     cfg.MetaDir,
+		workRoot:    cfg.WorkRoot,
 		piperBin:    piperBin,
 		manager:     mgr,
 		remoteStore: cfg.RemoteStore,
@@ -113,7 +118,6 @@ func (d *Driver) Start(_ context.Context, task *proto.Task, spec pipelinedriver.
 	}
 	resultPath := filepath.Join(resultDir, spec.RuntimeKey+".result.json")
 	taskPath := filepath.Join(resultDir, spec.RuntimeKey+".task.json")
-	logPath := filepath.Join(resultDir, spec.RuntimeKey+".log")
 	if err := agent.WriteTaskFile(taskPath, task); err != nil {
 		return pipelinedriver.Handle{}, fmt.Errorf("write task file: %w", err)
 	}
@@ -123,7 +127,6 @@ func (d *Driver) Start(_ context.Context, task *proto.Task, spec pipelinedriver.
 		InputDir:   spec.InputDir,
 		TaskFile:   taskPath,
 		ResultFile: resultPath,
-		LogFile:    logPath,
 	})
 	if err != nil {
 		_ = os.Remove(taskPath)
@@ -134,17 +137,10 @@ func (d *Driver) Start(_ context.Context, task *proto.Task, spec pipelinedriver.
 
 	handle := pipelinedriver.TaskHandle(task, spec.RuntimeKey)
 	handle.Deadline = task.Deadline
-	handle.ResultPath, handle.TaskPath, handle.LogPath = resultPath, taskPath, logPath
-
-	// Created here, not by the agent, so it can be followed from the start.
-	if err := os.WriteFile(logPath, nil, 0o600); err != nil {
-		_ = os.Remove(taskPath)
-		return pipelinedriver.Handle{}, fmt.Errorf("create log file: %w", err)
-	}
+	handle.ResultPath, handle.TaskPath = resultPath, taskPath
 
 	if werr := d.writeMetadata(spec.RuntimeKey, handle, resultPath, pidFile); werr != nil {
 		_ = os.Remove(taskPath)
-		_ = os.Remove(logPath)
 		return pipelinedriver.Handle{}, fmt.Errorf("write metadata: %w", werr)
 	}
 
@@ -167,7 +163,8 @@ func (d *Driver) Start(_ context.Context, task *proto.Task, spec pipelinedriver.
 		AutoRestart: false,
 		PIDFile:     pidFile,
 		// Without it the process writes to a pipe held by this server and
-		// dies on its next write once the server is gone.
+		// dies on its next write once the server is gone. With it, its own
+		// stdout and stderr go nowhere: its log is the agent's file (Logs).
 		Detached: true,
 	}); regErr != nil {
 		err = regErr
@@ -178,7 +175,6 @@ func (d *Driver) Start(_ context.Context, task *proto.Task, spec pipelinedriver.
 		d.mu.Unlock()
 		_ = d.removeMetadata(spec.RuntimeKey)
 		_ = os.Remove(taskPath)
-		_ = os.Remove(logPath)
 		return pipelinedriver.Handle{}, fmt.Errorf("register process: %w", err)
 	}
 
@@ -236,7 +232,7 @@ func (d *Driver) Recover(_ context.Context, task *proto.Task, runtimeKey string)
 		slog.Warn("baremetal recover: unreadable metadata", "runtime_key", runtimeKey, "err", err)
 		return handle, nil
 	}
-	handle.ResultPath, handle.TaskPath, handle.LogPath = meta.ResultPath, meta.TaskPath, meta.LogPath
+	handle.ResultPath, handle.TaskPath = meta.ResultPath, meta.TaskPath
 
 	d.mu.Lock()
 	d.active[runtimeKey] = &activeJob{
@@ -264,6 +260,25 @@ func (d *Driver) Recover(_ context.Context, task *proto.Task, runtimeKey string)
 		handle.Deadline = task.Deadline
 	}
 	return handle, nil
+}
+
+// Logs reads the file the step's agent writes. It has the lines' own time and
+// stream.
+func (d *Driver) Logs(ctx context.Context, step proto.StepAttempt, runtimeKey, cursor string, follow bool, emit func(workloadlog.Line) error) error {
+	var running func() bool
+	if follow {
+		running = func() bool {
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			return d.active[runtimeKey] != nil
+		}
+	}
+	path := objectkey.LocalPath(d.workRoot, objectkey.StepLog(step.ProjectID, step.RunID, step.StepName, step.Attempt))
+	return processlog.Read(ctx, path, cursor, running, func(raw workloadlog.Line) error {
+		l := workloadlog.Parse(raw.Text)
+		l.Cursor = raw.Cursor
+		return emit(l)
+	})
 }
 
 // onJobExit is called by exitSink when a managed process exits.
@@ -304,7 +319,6 @@ func (d *Driver) writeMetadata(runtimeKey string, h pipelinedriver.Handle, resul
 	meta := runtimeMetadata{
 		Version:    metadataVersion,
 		ResultPath: resultPath,
-		LogPath:    h.LogPath,
 		TaskPath:   h.TaskPath,
 		PIDFile:    pidFile,
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/loykin/piper/internal/workloadlog"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -190,6 +191,10 @@ func (d *recordingServiceDriver) Deploy(_ context.Context, spec serving.ModelSer
 	d.deploys = append(d.deploys, model)
 	return &serving.Service{Status: serving.StatusRunning, Endpoint: "http://127.0.0.1:1", YAML: yaml}, nil
 }
+func (*recordingServiceDriver) Logs(context.Context, *serving.Service, string, bool, func(workloadlog.Line) error) error {
+	return nil
+}
+func (*recordingServiceDriver) RemoveLog(context.Context, *serving.Service) error { return nil }
 func (d *recordingServiceDriver) Stop(context.Context, *serving.Service) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()

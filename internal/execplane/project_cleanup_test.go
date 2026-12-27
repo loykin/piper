@@ -3,6 +3,7 @@ package execplane
 import (
 	"context"
 	"errors"
+	"github.com/loykin/piper/internal/workloadlog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -187,6 +188,12 @@ func (d *cleanupTestNotebookDriver) ProvisionVolume(context.Context, *notebook.N
 func (d *cleanupTestNotebookDriver) Start(context.Context, notebook.Notebook, *notebook.NotebookVolume, string) (*notebook.NotebookServer, error) {
 	return nil, errors.New("not implemented")
 }
+func (*cleanupTestNotebookDriver) Logs(context.Context, *notebook.NotebookServer, string, bool, func(workloadlog.Line) error) error {
+	return nil
+}
+func (*cleanupTestNotebookDriver) RemoveLog(context.Context, *notebook.NotebookServer) error {
+	return nil
+}
 func (d *cleanupTestNotebookDriver) Stop(context.Context, *notebook.NotebookServer) error {
 	return d.stopErr
 }
@@ -273,7 +280,11 @@ func (d *cleanupTestServiceDriver) ValidateSpec(serving.ModelService) error { re
 func (d *cleanupTestServiceDriver) Deploy(context.Context, serving.ModelService, serving.ResolvedModel, string) (*serving.Service, error) {
 	return nil, errors.New("not implemented")
 }
-func (d *cleanupTestServiceDriver) Stop(context.Context, *serving.Service) error { return nil }
+func (*cleanupTestServiceDriver) Logs(context.Context, *serving.Service, string, bool, func(workloadlog.Line) error) error {
+	return nil
+}
+func (*cleanupTestServiceDriver) RemoveLog(context.Context, *serving.Service) error { return nil }
+func (d *cleanupTestServiceDriver) Stop(context.Context, *serving.Service) error    { return nil }
 
 // TestProjectDeleteAbortsWhenNotebookCleanupFails proves BE-1's finalizer
 // contract end to end through the real HTTP DELETE /projects/:project_id

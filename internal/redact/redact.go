@@ -49,3 +49,14 @@ func Values(s string, values []string) string {
 	}
 	return s
 }
+
+// ValuesFromEnv returns the values of KEY=value entries, for Values.
+func ValuesFromEnv(env []string) []string {
+	values := make([]string, 0, len(env))
+	for _, entry := range env {
+		if key, value, ok := strings.Cut(entry, "="); ok && key != "" {
+			values = append(values, value)
+		}
+	}
+	return values
+}

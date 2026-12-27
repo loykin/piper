@@ -28,7 +28,7 @@ spec:
     - name: train
       depends_on: [prep]
       run:
-        command: ["sh", "-c", "echo attempt starts; sleep ${seconds}; test $GATE = open && cat $PIPER_INPUT_DIR/data/data.txt"]
+        command: ["sh", "-c", "echo attempt starts $(date +%s); sleep ${seconds}; test $GATE = open && cat $PIPER_INPUT_DIR/data/data.txt"]
       inputs:
         - name: data
           from: prep/data
@@ -53,8 +53,9 @@ test('retry continues the run on its page', async ({ page, request }) => {
   const id = await failedRun(request, gate)
   await page.goto(`/ui/projects/e2e/runs/${id}`)
   await page.getByRole('button', { name: 'train', exact: true }).click()
-  const starts = page.getByText('attempt starts', { exact: true })
+  const starts = page.getByText(/^attempt starts \d+$/)
   await expect(starts).toHaveCount(1)
+  const first = (await starts.textContent())!
   const retry = page.getByRole('button', { name: 'Retry', exact: true })
   await expect(retry).toHaveCount(1)
   await expect(retry).toBeEnabled()
@@ -62,7 +63,9 @@ test('retry continues the run on its page', async ({ page, request }) => {
   await ok(await request.post(`${api}/credentials/${gate}/rotate`, { data: { data: { gate: 'open' } } }))
   await retry.click()
   await expect(retry).toBeDisabled()
-  await expect(starts).toHaveCount(2)
+  // The log is the current attempt's.
+  await expect(page.getByText(first, { exact: true })).toHaveCount(0)
+  await expect(starts).toHaveCount(1)
   await expect(page.getByText('from-prep', { exact: true })).toBeVisible()
   await expect(page.getByText('failed', { exact: true })).toHaveCount(0)
   await expect(page.getByText('running', { exact: true })).toHaveCount(0)
@@ -79,13 +82,15 @@ test('a retry sent from elsewhere reaches the log of an open page', async ({ pag
   const id = await failedRun(request, `retry-elsewhere-${Date.now()}`, 7)
   await page.goto(`/ui/projects/e2e/runs/${id}`)
   await page.getByRole('button', { name: 'train', exact: true }).click()
-  const starts = page.getByText('attempt starts', { exact: true })
+  const starts = page.getByText(/^attempt starts \d+$/)
   await expect(starts).toHaveCount(1)
+  const first = (await starts.textContent())!
   const search = page.getByPlaceholder('Search logs')
   await search.fill('attempt')
 
   await ok(await request.post(`${api}/runs/${id}/retry`))
-  await expect(starts).toHaveCount(2, { timeout: 20_000 })
+  await expect(page.getByText(first, { exact: true })).toHaveCount(0, { timeout: 20_000 })
+  await expect(starts).toHaveCount(1)
   await expect(search).toHaveValue('attempt')
 })
 

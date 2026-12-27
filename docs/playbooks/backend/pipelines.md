@@ -39,8 +39,9 @@
   [Step metrics](../../../README.md#step-metrics); change it there with the
   code. The file is read by `readFinalMetrics`
   (`internal/pipeline/worker/agent/runner.go`) and stored by
-  `persistTaskMetrics`; the markers are parsed by `parseMetricLine`
-  (both `internal/execplane/execplane.go`).
+  `persistTaskMetrics`; the lines are read from the attempt's stored log by
+  `persistLogMetrics` (`internal/execplane/steplog.go`). Both run once, when the
+  attempt's result was applied; nothing reads metrics while a step runs.
 - **Task file and argv.** The step's `proto.Task` travels only as a file
   (0600 under `OutputDir/work/.results` on baremetal, copied into a docker
   container, the per-task Secret volume on k8s). Besides `project_id`, the
@@ -50,7 +51,7 @@
   ([storage](storage.md#configuration-and-reachability)). The agent opens
   the store only from `task.Access` and refuses to start without it.
   `piper agent exec` argv is only `--task-file`, `--result-file`,
-  `--input-dir`, `--output-dir` and, on baremetal, `--log-file`
+  `--input-dir` and `--output-dir`
   (`agent.BuildAgentExec`); no store URL
   or token is ever on argv or in the container's env.
 - A step using `$PIPER_SCRIPT_PATH` needs `run.path` or a git source

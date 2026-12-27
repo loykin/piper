@@ -90,7 +90,7 @@ Migrations, config changes, and what an existing data_dir sees.
 ## Existing design docs
 
 Except for example-pipeline, federation, project-files, review-agent-executions,
-role-aware-ui, service-port, service-exposure-templates and service-notebook-logs, these predate the change-request
+role-aware-ui, service-port, service-exposure-templates, service-notebook-logs and workload-logs, these predate the change-request
 rule and still carry full design text. Their status lines say where the code and playbooks
 win; merge their lasting content into the tree when they are next reworked.
 
@@ -100,7 +100,7 @@ win; merge their lasting content into the tree when they are next reworked.
 | [example-pipeline](example-pipeline.md) | Implemented | [ui](../architecture/components.md#ui) |
 | [federation](federation.md) | Partially implemented | [federation](../architecture/components.md#federation), [contract-member-rpc](../architecture/components.md#contract-member-rpc), [contract-member-project-relay](../architecture/components.md#contract-member-project-relay), [contract-member-tunnel](../architecture/components.md#contract-member-tunnel) |
 | [jupyter-mcp-execution](jupyter-mcp-execution.md) | Partially implemented | [notebooks](../architecture/components.md#notebooks), [contract-mcp](../architecture/components.md#contract-mcp) |
-| [log-metric-storage-backend](log-metric-storage-backend.md) | Implemented | [logs-metrics](../architecture/components.md#logs-metrics) |
+| [log-metric-storage-backend](log-metric-storage-backend.md) | Implemented (metrics); its log half is superseded by workload-logs | [logs-metrics](../architecture/components.md#logs-metrics) |
 | [mcp-access-tokens](mcp-access-tokens.md) | Implemented | [projects-auth](../architecture/components.md#projects-auth), [api](../architecture/components.md#api), [federation](../architecture/components.md#federation), [notebooks](../architecture/components.md#notebooks), [ui](../architecture/components.md#ui), [contract-mcp](../architecture/components.md#contract-mcp), [contract-rest](../architecture/components.md#contract-rest) |
 | [mlflow-tracking-adapter](mlflow-tracking-adapter.md) | Partially implemented | [integrations](../architecture/components.md#integrations) |
 | [project-isolation](project-isolation.md) | Accepted — implementation in progress | [storage](../architecture/components.md#storage), [pipelines](../architecture/components.md#pipelines), [serving](../architecture/components.md#serving), [notebooks](../architecture/components.md#notebooks), [viewers](../architecture/components.md#viewers), [retention-deletion](../architecture/components.md#retention-deletion), [federation](../architecture/components.md#federation), [contract-store](../architecture/components.md#contract-store), [contract-step](../architecture/components.md#contract-step), [contract-manifest](../architecture/components.md#contract-manifest), [contract-member-rpc](../architecture/components.md#contract-member-rpc) |
@@ -111,4 +111,5 @@ win; merge their lasting content into the tree when they are next reworked.
 | [role-aware-ui](role-aware-ui.md) | Implemented | [projects-auth](../architecture/components.md#projects-auth), [viewers](../architecture/components.md#viewers), [ui](../architecture/components.md#ui), [contract-rest](../architecture/components.md#contract-rest) |
 | [service-port](service-port.md) | Implemented | [serving](../architecture/components.md#serving) |
 | [service-exposure-templates](service-exposure-templates.md) | Implemented | [serving](../architecture/components.md#serving), [contract-manifest](../architecture/components.md#contract-manifest) |
-| [service-notebook-logs](service-notebook-logs.md) | Implemented | [logs-metrics](../architecture/components.md#logs-metrics), [serving](../architecture/components.md#serving), [notebooks](../architecture/components.md#notebooks), [ui](../architecture/components.md#ui), [contract-rest](../architecture/components.md#contract-rest) |
+| [service-notebook-logs](service-notebook-logs.md) | Superseded by workload-logs | [logs-metrics](../architecture/components.md#logs-metrics), [serving](../architecture/components.md#serving), [notebooks](../architecture/components.md#notebooks), [ui](../architecture/components.md#ui), [contract-rest](../architecture/components.md#contract-rest) |
+| [workload-logs](workload-logs.md) | Implemented | [logs-metrics](../architecture/components.md#logs-metrics), [pipelines-queue](../architecture/components.md#pipelines-queue), [serving](../architecture/components.md#serving), [notebooks](../architecture/components.md#notebooks), [storage](../architecture/components.md#storage), [ui](../architecture/components.md#ui), [contract-rest](../architecture/components.md#contract-rest) |

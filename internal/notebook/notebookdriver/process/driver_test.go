@@ -1,12 +1,18 @@
 package process
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/notebookdriver"
 	"github.com/loykin/piper/internal/notebook/notebookdriver/drivertest"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 var _ notebookdriver.Driver = (*Driver)(nil)
@@ -72,5 +78,51 @@ func TestValidateSpecChecksPlacementOnly(t *testing.T) {
 	spec.Spec.Driver.Placement.Runtime = "docker"
 	if err := d.ValidateSpec(spec); err == nil || !strings.Contains(err.Error(), "placement.runtime") {
 		t.Fatalf("docker placement: err = %v, want rejection", err)
+	}
+}
+
+// Each start has a fresh log, which stays after the server's end until the
+// notebook is deleted.
+func TestLogOfANotebook(t *testing.T) {
+	d, venv := New(t.TempDir()), t.TempDir()
+	if err := os.Mkdir(filepath.Join(venv, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, script := range map[string]string{"python": "exit 0", "jupyter-lab": "echo started by $RUN; exit 3"} {
+		if err := os.WriteFile(filepath.Join(venv, "bin", name), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var spec notebook.Notebook
+	spec.Spec.Driver.Process = &manifest.DriverProcessSpec{Env: venv}
+	for _, run := range []string{"one", "two"} {
+		exited := make(chan string, 1)
+		if _, err := d.Start(t.Context(), notebookdriver.StartRequest{
+			RuntimeName: "p__nb", Name: "nb", Spec: spec, WorkDir: t.TempDir(), Port: 18888, Token: "tok",
+			ExtraEnv: []string{"RUN=" + run}, OnExit: func(status string) { exited <- status },
+		}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-exited:
+		case <-time.After(15 * time.Second):
+			t.Fatal("the server did not exit")
+		}
+		var got []string
+		if err := d.Logs(t.Context(), "p__nb", "", true, func(l workloadlog.Line) error {
+			got = append(got, l.Text)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got, []string{"started by " + run}) {
+			t.Fatalf("log of start %s = %q", run, got)
+		}
+	}
+	if err := d.RemoveLog("p__nb"); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(d.pidDir, "*.log*")); len(left) != 0 {
+		t.Fatalf("left behind: %v", left)
 	}
 }

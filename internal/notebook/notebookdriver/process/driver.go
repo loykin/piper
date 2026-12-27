@@ -10,14 +10,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 
-	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/notebookdriver"
 	"github.com/loykin/piper/internal/process"
 	"github.com/loykin/piper/internal/processlog"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 // processMeta stores the workload identity alongside the PID file so that a
@@ -31,9 +30,7 @@ type processMeta struct {
 
 type Driver struct {
 	supervisor *process.ProcessSupervisor
-	pidDir     string
-	mu         sync.Mutex
-	collectors map[string]func() // runtime name -> stop function of its log follower
+	pidDir     string // PID, meta and log files
 }
 
 func New(notebooksRoot string) *Driver {
@@ -44,7 +41,6 @@ func New(notebooksRoot string) *Driver {
 	return &Driver{
 		supervisor: process.NewProcessSupervisor(),
 		pidDir:     filepath.Join(absRoot, ".piper", "processes"),
-		collectors: make(map[string]func()),
 	}
 }
 
@@ -56,6 +52,11 @@ func (r *Driver) pidFile(name string) string {
 func (r *Driver) metaFile(name string) string {
 	sum := sha256.Sum256([]byte(name))
 	return filepath.Join(r.pidDir, fmt.Sprintf("%x.meta.json", sum[:16]))
+}
+
+func (r *Driver) logFile(name string) string {
+	sum := sha256.Sum256([]byte(name))
+	return filepath.Join(r.pidDir, fmt.Sprintf("%x.log", sum[:16]))
 }
 
 func (r *Driver) writeMeta(name string, meta processMeta) error {
@@ -82,6 +83,13 @@ func (r *Driver) Start(ctx context.Context, req notebookdriver.StartRequest) (*n
 		gpus = req.Spec.Spec.Driver.Process.GPUs
 	}
 
+	// Before the environment is prepared, which can take minutes: the previous
+	// run's log must not pass for this one's.
+	logFile := r.logFile(req.RuntimeName)
+	if err := processlog.Reset(logFile); err != nil {
+		return nil, fmt.Errorf("empty log file for %q: %w", req.RuntimeName, err)
+	}
+
 	prepSteps := req.Spec.Spec.Prepare.RunSteps()
 	bin, extraArgs, envPath, err := prepareProcessEnv(ctx, env, req.WorkDir, true)
 	if err != nil {
@@ -101,37 +109,7 @@ func (r *Driver) Start(ctx context.Context, req notebookdriver.StartRequest) (*n
 		Port:        req.Port,
 	}
 	if err := r.writeMeta(req.RuntimeName, meta); err != nil {
-		if req.LogSink != nil {
-			req.LogSink.Stop()
-		}
 		return nil, fmt.Errorf("write process meta for %q: %w", req.RuntimeName, err)
-	}
-
-	var logFile string
-	if req.LogSink != nil {
-		logFile = filepath.Join(req.WorkDir, ".piper", "logs", req.RuntimeName+".log")
-		if mkErr := os.MkdirAll(filepath.Dir(logFile), 0o755); mkErr != nil {
-			_ = os.Remove(r.metaFile(req.RuntimeName))
-			req.LogSink.Stop()
-			return nil, fmt.Errorf("create log dir for %q: %w", req.RuntimeName, mkErr)
-		}
-		// Truncate before starting the collector. supervisor.Start also truncates
-		// via '>', but there is a window between collector start and process start
-		// where freader could read stale bytes from a previous run.
-		f, mkErr := os.OpenFile(logFile, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-		if mkErr != nil {
-			_ = os.Remove(r.metaFile(req.RuntimeName))
-			req.LogSink.Stop()
-			return nil, fmt.Errorf("truncate log file for %q: %w", req.RuntimeName, mkErr)
-		}
-		_ = f.Close()
-		// Register the collector before starting the process to eliminate the
-		// race where a fast-exiting process fires OnExit before we store the
-		// stop function — which would leak the collector goroutine.
-		stop := processlog.FollowToSink(logFile, logsink.NotebookRunID(req.Name), logsink.RuntimeStep, req.LogSink)
-		r.mu.Lock()
-		r.collectors[req.RuntimeName] = stop
-		r.mu.Unlock()
 	}
 
 	extraEnvMap := make(map[string]string, len(req.ExtraEnv)+3)
@@ -158,6 +136,7 @@ func (r *Driver) Start(ctx context.Context, req notebookdriver.StartRequest) (*n
 	}
 
 	metaPath := r.metaFile(req.RuntimeName)
+	stopLimit := processlog.KeepUnderLimit(logFile)
 	pid, endpoint, err := r.supervisor.Start(process.ProcessSpec{
 		Name:    req.RuntimeName,
 		Command: command,
@@ -169,33 +148,14 @@ func (r *Driver) Start(ctx context.Context, req notebookdriver.StartRequest) (*n
 		LogFile: logFile,
 	}, func(status string) {
 		_ = os.Remove(metaPath)
-		r.mu.Lock()
-		stop := r.collectors[req.RuntimeName]
-		delete(r.collectors, req.RuntimeName)
-		r.mu.Unlock()
-		if stop != nil {
-			stop()
-		}
-		if req.LogSink != nil {
-			req.LogSink.Stop()
-		}
+		stopLimit()
 		if req.OnExit != nil {
 			req.OnExit(status)
 		}
 	})
 	if err != nil {
-		// Process failed to start: clean up the pre-registered collector, sink, and meta file.
 		_ = os.Remove(metaPath)
-		r.mu.Lock()
-		stop := r.collectors[req.RuntimeName]
-		delete(r.collectors, req.RuntimeName)
-		r.mu.Unlock()
-		if stop != nil {
-			stop()
-		}
-		if req.LogSink != nil {
-			req.LogSink.Stop()
-		}
+		stopLimit()
 		return nil, err
 	}
 
@@ -261,12 +221,14 @@ func (r *Driver) Recover(_ context.Context, onRecovered func(notebookdriver.Reco
 		}
 		var onExit func(string)
 		onExitReady := make(chan struct{})
+		stopLimit := processlog.KeepUnderLimit(r.logFile(meta.RuntimeName))
 		_, running, recoverErr := r.supervisor.Recover(process.ProcessSpec{
 			Name:    meta.RuntimeName,
 			Port:    meta.Port,
 			PIDFile: r.pidFile(meta.RuntimeName),
 		}, func(status string) {
 			_ = os.Remove(metaPath)
+			stopLimit()
 			<-onExitReady
 			if onExit != nil {
 				onExit(status)
@@ -274,6 +236,7 @@ func (r *Driver) Recover(_ context.Context, onRecovered func(notebookdriver.Reco
 		})
 		if recoverErr != nil || !running {
 			_ = os.Remove(metaPath)
+			stopLimit()
 			close(onExitReady)
 			onTerminal(rec, notebook.StatusStopped)
 			continue
@@ -287,6 +250,18 @@ func (r *Driver) Recover(_ context.Context, onRecovered func(notebookdriver.Reco
 func (r *Driver) Stop(_ context.Context, name string) error {
 	return r.supervisor.Stop(name)
 }
+
+// Logs reads the server's log file.
+func (r *Driver) Logs(ctx context.Context, name, cursor string, follow bool, emit func(workloadlog.Line) error) error {
+	var running func() bool
+	if follow {
+		running = r.supervisor.Running(name)
+	}
+	return processlog.Read(ctx, r.logFile(name), cursor, running, emit)
+}
+
+// RemoveLog deletes the server's log file.
+func (r *Driver) RemoveLog(name string) error { return processlog.Remove(r.logFile(name)) }
 
 // prepareProcessEnv resolves or auto-creates the Python environment for a notebook.
 //

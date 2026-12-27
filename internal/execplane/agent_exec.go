@@ -18,9 +18,9 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/loykin/piper/internal/logsink"
 	pdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
 	agentpkg "github.com/loykin/piper/internal/pipeline/worker/agent"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 func init() {
@@ -36,7 +36,6 @@ func runEmbeddedAgentExec() int {
 	outputDir := fs.String("output-dir", "", "")
 	inputDir := fs.String("input-dir", "", "")
 	resultFile := fs.String("result-file", "", "")
-	logFile := fs.String("log-file", "", "")
 
 	args := os.Args[3:] // strip "agent exec"
 	if err := fs.Parse(args); err != nil {
@@ -53,7 +52,17 @@ func runEmbeddedAgentExec() int {
 	// kills the group when this process has not ended in time. So the agent
 	// ends only after its command: received and dropped, not ignored, because
 	// the command would inherit that.
-	signal.Notify(make(chan os.Signal, 1), os.Interrupt, syscall.SIGTERM)
+	stops := make(chan os.Signal, 1)
+	signal.Notify(stops, os.Interrupt, syscall.SIGTERM)
+	if os.Getpid() == 1 {
+		// In a container a stop signals only this process. Passed on, the
+		// command can end, and its log is stored within the grace period.
+		go func() {
+			for s := range stops {
+				signalOthers(s)
+			}
+		}()
+	}
 
 	task, err := agentpkg.DecodeTaskFile(*taskFile)
 	if err != nil {
@@ -61,20 +70,17 @@ func runEmbeddedAgentExec() int {
 		return 1
 	}
 
-	var stepLog *agentpkg.LogFile
-	if *logFile != "" {
-		stepLog, err = agentpkg.OpenLogFile(*logFile, task.Env)
-		if err != nil {
-			slog.Error("agent exec: open log file", "err", err)
-			return 1
-		}
-		// The agent's own messages (slog's default handler) belong to the
-		// step's log too.
-		log.SetOutput(stepLog.Writer(logsink.StreamStderr))
+	stepLog, err := agentpkg.OpenStepLog(*outputDir, task)
+	if err != nil {
+		slog.Error("agent exec: open step log", "err", err)
+		return 1
 	}
+	// The agent's own messages (slog's default handler) belong to the step's
+	// log too.
+	log.SetOutput(stepLog.Writer(workloadlog.StreamStderr))
 
 	r, err := agentpkg.New(agentpkg.Config{
-		LogFile:   stepLog,
+		Log:       stepLog,
 		Access:    task.Access,
 		OutputDir: *outputDir,
 		InputDir:  *inputDir,

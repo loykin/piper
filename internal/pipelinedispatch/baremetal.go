@@ -6,7 +6,6 @@ import (
 
 	"github.com/loykin/piper/internal/access"
 	"github.com/loykin/piper/internal/directruntime"
-	"github.com/loykin/piper/internal/logsink"
 	pdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
 	baremetaldriver "github.com/loykin/piper/internal/pipeline/pipelinedriver/baremetal"
 	"github.com/loykin/piper/internal/proto"
@@ -25,8 +24,9 @@ type BaremetalBackendConfig struct {
 	// RemoteStore is true when using S3 or other remote artifact store, for
 	// best-effort crash-residue cleanup logging in the baremetal driver.
 	RemoteStore bool
-	LogStore    logsink.Store
-	Complete    func(proto.TaskResult) error
+	// WorkRoot is the steps' output root (objectkey.WorkRoot).
+	WorkRoot string
+	Complete func(proto.TaskResult) error
 
 	// Driver overrides the constructed baremetaldriver.Driver. Test-only; nil
 	// in production builds the real driver via baremetaldriver.New.
@@ -43,6 +43,7 @@ func NewBaremetalBackend(cfg BaremetalBackendConfig) (*BaremetalBackend, error) 
 	if driver == nil {
 		d, err := baremetaldriver.New(baremetaldriver.Config{
 			MetaDir:     cfg.MetaDir,
+			WorkRoot:    cfg.WorkRoot,
 			RemoteStore: cfg.RemoteStore,
 		})
 		if err != nil {
@@ -57,7 +58,6 @@ func NewBaremetalBackend(cfg BaremetalBackendConfig) (*BaremetalBackend, error) 
 		Concurrency: cfg.Concurrency,
 		// No ResolveImage: baremetal subprocesses have no image concept.
 		PrepareStep:  cfg.PrepareStep,
-		LogStore:     cfg.LogStore,
 		ReportResult: cfg.Complete,
 	})
 	if err != nil {

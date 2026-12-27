@@ -239,7 +239,9 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
   step command, uploads outputs, reports the result.
 - **Owns**: run artifact keys `projects/<p>/runs/<run>/<step>/<artifact>/…`
   (writes them through `objectkey.Artifact`, `uploadOutputs` in
-  `internal/pipeline/worker/agent/runner.go`); its step workspace under
+  `internal/pipeline/worker/agent/runner.go`), and each attempt's log
+  `projects/<p>/runs/<run>/<step>.<attempt>.log` (`objectkey.StepLog`,
+  `steplog.go`); its step workspace under
   `projects/<p>/runs/<run>/<step>` under its output root. Reads the store
   only from the task file's `access` and refuses to start without it.
 - **Interfaces**: task file + step env ([contract-step](#contract-step));
@@ -247,7 +249,7 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
   server's own store (baremetal) ([contract-store](#contract-store)).
 - **Must not**: know tools or package managers.
 - **Code**: `internal/pipeline/worker/agent`, `internal/pipeline/executor`, `internal/srcfetch`,
-  `internal/logsink`.
+  `internal/redact`.
 - **ADRs**: [0003](../decisions/0003-executor-knows-no-tools.md).
 
 ### notebooks
@@ -261,10 +263,12 @@ Notebook servers, volumes, history, proxy and agent (MCP) executions.
   keeps `failed` and its reason.
 - **Owns**: `notebook_servers`, `notebook_volumes`, `notebook_history`,
   `notebook_executions`, `notebook_execution_policy`;
-  StatefulSets / containers / processes it starts, and on k8s the Job that
-  reads the volume of a stopped notebook.
+  StatefulSets / containers / processes it starts, on k8s the Job that
+  reads the volume of a stopped notebook, and on baremetal the process
+  driver's PID, meta and log files in `<notebooks_root>/.piper/processes/`.
 - **Interfaces**: `notebook.Driver` (`ValidateSpec` is the runtime's only
-  gate, `ValidateNewVolume` on the create-volume path); MCP tools
+  gate, `ValidateNewVolume` on the create-volume path; `Logs`, see
+  [logs-metrics](#logs-metrics)); MCP tools
   ([contract-mcp](#contract-mcp)), mounted on every execution plane's
   project router with no switch to turn them off; who may run code is the
   project's execution policy (`notebook_execution_policy`, shown with the
@@ -300,7 +304,8 @@ Model services.
 - **Interfaces**: `serving.Driver` (`ValidateSpec`, the runtime's only
   gate; `Deploy` with a `ResolvedModel`: the
   run id and the `ModelPlan` from the composed model planner (`access.HostModels` / `FetchModels`), a host folder for
-  baremetal/docker or a `/store` fetch for k8s); resolves `from_artifact` /
+  baremetal/docker or a `/store` fetch for k8s; `Logs`, see
+  [logs-metrics](#logs-metrics)); resolves `from_artifact` /
   `from_upload` through `internal/artifact.Resolver` (which folder).
 - **Must not**: hand a workload the store's own URL or credentials; the k8s
   access Secret (`piper-svc-<hash>-access`) is a file on the
@@ -362,31 +367,38 @@ Artifact store and the workload `/store`.
   (project-scoped keys and token, `/store` for every backend).
 
 ### logs-metrics
-- **Does**: collects the log lines of steps, services and notebook servers,
-  and step metrics, and stores them in the DB or
-  an external backend (Elasticsearch, ClickHouse, InfluxDB), behind one
-  `statsstore.Store`; queries page with an opaque, query-bound cursor.
-- **Owns**: `logs`, `run_metrics` or the configured external backend.
-- **Interfaces**: `statsstore.LogBackend` / `MetricBackend`; written only by
-  `internal/execplane` (`logStore` and `persistTaskMetrics` in
-  `execplane.go`, which redact before any backend). The runtimes and drivers
-  hand it their lines through `logsink.Store`, a direct call in the same
-  process; `logsink` batches them, redacts the values a driver names and owns
-  the ids service and notebook lines are stored under (`ServiceRunID`,
-  `NotebookRunID`, `RuntimeStep`), which no response carries. `statsapi`
-  answers a page or the SSE stream of one log for the run, service and
+- **Does**: shows the log of a step, service or notebook server from where its
+  runtime keeps it: the pod's, the container's, or on baremetal the file. Only a
+  step's log is stored, by its agent, as a file of the run
+  ([pipelines-agent](#pipelines-agent)); once stored it is the one shown. Stores
+  the metrics of steps in the DB or an external backend (Elasticsearch,
+  ClickHouse, InfluxDB), behind one `statsstore.Store`; queries page with an
+  opaque, query-bound cursor.
+- **Owns**: `run_metrics` or the configured external backend. No log lines.
+- **Interfaces**: `workloadlog.Read` is the one contract for reading a log: a
+  line has the reader's opaque cursor, and reading goes on after one. Each
+  runtime has one reader: `k8smanifest.ReadPodLog`, `docker.ReadLogs`,
+  `processlog.Read`. `Driver.Logs` finds the workload for it.
+  `statsapi` answers a log as text and as an SSE stream, for the run, service and
   notebook handlers, which first find their resource in the project; they run
   on the owner's project router, reached through
-  [contract-member-project-relay](#contract-member-project-relay);
-  `PurgeProject*`. The status of the backends is one type, `StatsStatus`
-  (capabilities, `pending_bytes`, `BackendHealth`), built only by
-  `newStatsStatus` (`internal/execplane/backends.go`): part of the system
-  `GET /system/backends` diagnostic, and the project viewers'
-  `GET /stats/capabilities` for the Log Viewer's degraded notice.
-- **Code**: `internal/statsstore` (contracts, external backends, spool),
-  `internal/logstore` (the built-in database backend),
-  `internal/logsink`, `internal/processlog`, `internal/statsapi` (HTTP reads).
-- **Design**: [log-metric-storage-backend](../design/log-metric-storage-backend.md).
+  [contract-member-project-relay](#contract-member-project-relay).
+  Which log a step shows is decided by `App.stepLog`.
+  `statsstore.MetricBackend` is written only by `internal/execplane`, when a step's
+  result was applied: `persistTaskMetrics` (`.metrics.json`) and
+  `persistLogMetrics` (the `PIPER_METRIC` lines of the stored log), which redact
+  before any backend; `PurgeProjectMetrics`. The backend's status is one type,
+  `StatsStatus` (capabilities, `pending_bytes`, `BackendHealth`), built only by
+  `newStatsStatus` (`internal/execplane/backends.go`), part of the system
+  `GET /system/backends` diagnostic.
+- **Code**: `internal/statsstore` (contract, external backends, spool),
+  `internal/metricstore` (the built-in database backend),
+  `internal/workloadlog` (contract, the stored line's format, and `logtest`, its
+  contract test), `internal/processlog`, `internal/docker` and
+  `internal/manifest/k8s` (the readers), `internal/statsapi` (HTTP reads),
+  `internal/execplane/steplog.go`.
+- **Design**: [workload-logs](../design/workload-logs.md),
+  [log-metric-storage-backend](../design/log-metric-storage-backend.md).
 
 ### retention-deletion
 - **Does**: periodic TTL jobs and the project delete of the owning
@@ -569,7 +581,7 @@ React app embedded in the binary.
   System pages (Users, Federation Members, Backends) are system routes
   outside a project and sit only in the System group; a Member-scoped page
   (Backends: a Member's artifact store, its storage credentials and
-  statistics backends) picks the Member with `?member=`. The project's files
+  metric backend) picks the Member with `?member=`. The project's files
   (Files, Notebook Volumes) are project pages in the Data group; Files
   is for project admins. Models (Service) lists the project's uploads: models made
   outside Piper, which only a service reads. The API and YAML call them uploads. A run's artifact opens the deploy form filled in from

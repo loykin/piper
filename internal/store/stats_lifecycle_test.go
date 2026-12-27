@@ -11,7 +11,7 @@ import (
 	"github.com/loykin/piper/internal/store/execstore"
 )
 
-func TestDeleteRunPreservesLogsAndMetrics(t *testing.T) {
+func TestDeleteRunPreservesMetrics(t *testing.T) {
 	ctx := context.Background()
 	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
@@ -27,9 +27,6 @@ func TestDeleteRunPreservesLogsAndMetrics(t *testing.T) {
 	if err := repos.Run.Create(ctx, &run.Run{ID: runID, ProjectID: projectID, PipelineName: "pipeline", Status: run.StatusSuccess, StartedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := repos.Stats.AppendLogs(ctx, []statsstore.LogLine{{ProjectID: projectID, RunID: runID, StepName: "step", Ts: time.Now().UTC(), Stream: "stdout", Line: "kept"}}); err != nil {
-		t.Fatal(err)
-	}
 	if err := repos.Stats.AppendMetrics(ctx, []statsstore.MetricPoint{{ProjectID: projectID, RunID: runID, StepName: "step", Key: "loss", Value: 0.5, Ts: time.Now().UTC()}}); err != nil {
 		t.Fatal(err)
 	}
@@ -39,10 +36,6 @@ func TestDeleteRunPreservesLogsAndMetrics(t *testing.T) {
 	}
 	if got, err := repos.Run.Get(ctx, projectID, runID); err != nil || got != nil {
 		t.Fatalf("run still exists: got=%#v err=%v", got, err)
-	}
-	logs, err := repos.Stats.QueryLogs(ctx, statsstore.LogQuery{ProjectID: projectID, RunID: runID, StepName: "step"})
-	if err != nil || len(logs.Lines) != 1 || logs.Lines[0].Line != "kept" {
-		t.Fatalf("logs were not preserved: logs=%#v err=%v", logs, err)
 	}
 	metrics, err := repos.Stats.QueryMetrics(ctx, statsstore.MetricQuery{ProjectID: projectID, RunID: runID, StepName: "step"})
 	if err != nil || len(metrics.Points) != 1 || metrics.Points[0].Key != "loss" {

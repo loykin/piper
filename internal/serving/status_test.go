@@ -3,6 +3,7 @@ package serving
 import (
 	"context"
 	"errors"
+	"github.com/loykin/piper/internal/workloadlog"
 	"testing"
 	"time"
 
@@ -31,7 +32,11 @@ func (d *reportingDeployDriver) Deploy(ctx context.Context, spec ModelService, _
 	}
 	return &Service{Status: StatusStarting, Endpoint: "http://model:8000", PID: 42}, nil
 }
-func (*reportingDeployDriver) Stop(context.Context, *Service) error { return nil }
+func (*reportingDeployDriver) Logs(context.Context, *Service, string, bool, func(workloadlog.Line) error) error {
+	return nil
+}
+func (*reportingDeployDriver) RemoveLog(context.Context, *Service) error { return nil }
+func (*reportingDeployDriver) Stop(context.Context, *Service) error      { return nil }
 
 func statusTestSpec() ModelService {
 	return ModelService{Metadata: manifest.ObjectMeta{Name: "model"}, Spec: ModelServiceSpec{Model: ModelRef{FromUpload: "model"}, Run: ModelServiceRun{Command: []string{"serve"}, Port: 8000}}}

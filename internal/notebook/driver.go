@@ -2,6 +2,8 @@ package notebook
 
 import (
 	"context"
+
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 // Driver abstracts notebook lifecycle from the server's perspective. The
@@ -38,6 +40,14 @@ type Driver interface {
 	// volume, and reports it stopped before returning nil; that is the run's
 	// last report. Without a server it only reports.
 	Stop(ctx context.Context, nb *NotebookServer) error
+
+	// Logs reads the log the runtime keeps of nb as workloadlog.Read does, with
+	// its token and the values of its env masked.
+	Logs(ctx context.Context, nb *NotebookServer, cursor string, follow bool, emit func(workloadlog.Line) error) error
+
+	// RemoveLog deletes what the runtime still keeps of a stopped server's log;
+	// Manager calls it when the notebook is deleted.
+	RemoveLog(ctx context.Context, nb *NotebookServer) error
 
 	// DeprovisionVolume permanently removes the backing storage.
 	// Bare-metal: removes the host work directory. K8s: deletes the PVC.

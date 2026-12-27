@@ -30,6 +30,7 @@ import (
 	"github.com/loykin/piper/internal/pipeline/pipelinedriver" //nolint:depguard
 	"github.com/loykin/piper/internal/pipeline/worker/agent"
 	"github.com/loykin/piper/internal/proto"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 const (
@@ -256,9 +257,6 @@ func (d *Driver) Start(ctx context.Context, task *proto.Task, spec pipelinedrive
 		_, _ = d.client.ContainerRemove(context.Background(), resp.ID, dockerclient.ContainerRemoveOptions{Force: true})
 		return pipelinedriver.Handle{}, fmt.Errorf("container start: %w", err)
 	}
-	if spec.LogSink != nil {
-		go dockerinfra.StreamLogs(d.client, resp.ID, task.RunID, task.StepName, spec.LogSink)
-	}
 
 	d.mu.Lock()
 	d.active[spec.RuntimeKey] = resp.ID
@@ -347,6 +345,11 @@ func (d *Driver) Recover(ctx context.Context, task *proto.Task, runtimeKey strin
 	d.active[runtimeKey] = inspect.Container.ID
 	d.mu.Unlock()
 	return handle, nil
+}
+
+// Logs reads the log of the step's container.
+func (d *Driver) Logs(ctx context.Context, _ proto.StepAttempt, runtimeKey, cursor string, follow bool, emit func(workloadlog.Line) error) error {
+	return dockerinfra.ReadLogs(ctx, d.client, runtimeKey, cursor, follow, emit)
 }
 
 func containerTaskFile(runtimeKey string) string {

@@ -136,7 +136,6 @@ type StorageConfig struct {
 
 type StatsConfig struct {
 	Spool   StatsSpoolConfig   `mapstructure:"spool" yaml:"spool"`
-	Logs    StatsBackendConfig `mapstructure:"logs" yaml:"logs"`
 	Metrics StatsBackendConfig `mapstructure:"metrics" yaml:"metrics"`
 }
 

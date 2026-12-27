@@ -10,6 +10,7 @@ func TestConstructors(t *testing.T) {
 		"Project":  {Project("p1"), "projects/p1/"},
 		"Run":      {Run("p1", "r1"), "projects/p1/runs/r1/"},
 		"Artifact": {Artifact("p1", "r1", "train", "model"), "projects/p1/runs/r1/train/model"},
+		"StepLog":  {StepLog("p1", "r1", "train", 2), "projects/p1/runs/r1/train.2.log"},
 		"Snapshot": {Snapshot("p1", "s1"), "projects/p1/snapshots/s1/"},
 		"Upload":   {Upload("p1", "u1"), "projects/p1/uploads/u1/"},
 	}

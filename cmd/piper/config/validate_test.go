@@ -23,18 +23,18 @@ func TestValidateServerRejectsInvalidStatsConfig(t *testing.T) {
 	base := RootConfig{Runtime: RuntimeConfig{Type: RuntimeBaremetal}}
 
 	negative := base
-	negative.Stats.Logs.Retention = -time.Second
-	if err := ValidateServer(negative); err == nil || !strings.Contains(err.Error(), "stats.logs.retention") {
+	negative.Stats.Metrics.Retention = -time.Second
+	if err := ValidateServer(negative); err == nil || !strings.Contains(err.Error(), "stats.metrics.retention") {
 		t.Fatalf("unexpected negative retention error: %v", err)
 	}
 
 	external := base
-	external.Stats.Logs.URL = "loki://stats.example.com"
+	external.Stats.Metrics.URL = "loki://stats.example.com"
 	if err := ValidateServer(external); err == nil || !strings.Contains(err.Error(), "unsupported scheme") {
 		t.Fatalf("unexpected Loki URL error: %v", err)
 	}
 	valid := base
-	valid.Stats.Logs.URL = "elasticsearch://stats.example.com/piper"
+	valid.Stats.Metrics.URL = "elasticsearch://stats.example.com/piper"
 	if err := ValidateServer(valid); err != nil {
 		t.Fatalf("valid external URL rejected: %v", err)
 	}
@@ -381,7 +381,7 @@ func TestValidateControlPlaneOnlyHome(t *testing.T) {
 
 	for key, set := range map[string]func(*RootConfig){
 		"storage":                       func(c *RootConfig) { c.Storage.URL = "s3://bucket" },
-		"stats":                         func(c *RootConfig) { c.Stats.Logs.Retention = time.Hour },
+		"stats":                         func(c *RootConfig) { c.Stats.Metrics.Retention = time.Hour },
 		"notebook":                      func(c *RootConfig) { c.Notebook.PortRange = "9000-9100" },
 		"outbound":                      func(c *RootConfig) { c.Outbound.AllowHTTP = true },
 		"runtime":                       func(c *RootConfig) { c.Runtime.WorkloadAddr = ":9999" },

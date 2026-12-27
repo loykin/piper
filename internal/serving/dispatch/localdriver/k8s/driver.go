@@ -15,7 +15,6 @@
 package k8sdriver
 
 import (
-	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -38,12 +37,12 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes"
 
-	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/manifest"
 	k8smanifest "github.com/loykin/piper/internal/manifest/k8s"
 	iprocess "github.com/loykin/piper/internal/process"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/serving/servingdriver"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 // artifactDownloadDir is the artifact volume mount inside the fetcher image.
@@ -72,7 +71,6 @@ type Config struct {
 	// (cfg.Runtime.K8s.PipelineRunnerImage) — it's the same piper binary.
 	ArtifactFetcherImage string
 	ArtifactPullPolicy   corev1.PullPolicy
-	LogStore             logsink.Store
 	// EnvResolver expands credentialRef entries in spec.Options.Env. Optional.
 	EnvResolver k8smanifest.EnvResolver
 	// ObserveInterval controls how often Observe polls Deployment status.
@@ -86,7 +84,7 @@ type Config struct {
 
 // Driver implements serving.Driver directly against a Kubernetes cluster.
 // Call Observe once at startup (as a long-running background goroutine) to
-// detect Deployment readiness transitions and stream pod logs. There is no
+// detect Deployment readiness transitions. There is no
 // Recover: Deployments/Services/Secrets are external K8s objects Observe
 // rediscovers on its own on every tick (same reasoning as the notebook K8s
 // driver; the remote K8s runtime doesn't implement Recoverable either).
@@ -96,11 +94,6 @@ type Driver struct {
 	// observeMu keeps Stop out of an Observe tick, which would otherwise
 	// report what it listed before the Deployment was deleted.
 	observeMu sync.Mutex
-
-	// logCancels has the log stream of each running "projectID:name", also
-	// after the stream ended: a running service's log is read once.
-	logMu      sync.Mutex
-	logCancels map[string]context.CancelFunc
 }
 
 // New constructs a Driver. cfg.Client, cfg.Namespaces, and cfg.ReportStatus are required.
@@ -117,10 +110,7 @@ func New(cfg Config) (*Driver, error) {
 	if cfg.ObserveInterval <= 0 {
 		cfg.ObserveInterval = 2 * time.Second
 	}
-	return &Driver{
-		cfg:        cfg,
-		logCancels: make(map[string]context.CancelFunc),
-	}, nil
+	return &Driver{cfg: cfg}, nil
 }
 
 // ValidateSpec implements serving.Driver: placement.runtime is empty or k8s,
@@ -306,18 +296,10 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 // then deletes its Deployment and access Secret and reports it stopped.
 func (d *Driver) Stop(ctx context.Context, svc *serving.Service) error {
 	name := servingResourceName(svc.ProjectID, svc.Name)
-	// The YAML says what Deploy made, also when Deploy failed and recorded no
-	// namespace. Not serving.Parse: a rule that is newer than the service must
-	// not keep it from being stopped.
-	var spec serving.ModelService
-	if err := yaml.Unmarshal([]byte(svc.YAML), &spec); err != nil {
-		return fmt.Errorf("k8sdriver: read the stored YAML: %w", err)
+	ns, err := storedNamespace(svc)
+	if err != nil {
+		return err
 	}
-	k8s := spec.Spec.Driver.K8s
-	if k8s == nil || k8s.Namespace == "" {
-		return fmt.Errorf("k8sdriver: service namespace is required")
-	}
-	ns := k8s.Namespace
 	if err := d.removeAddress(ctx, ns, name); err != nil {
 		return err
 	}
@@ -329,9 +311,53 @@ func (d *Driver) Stop(ctx context.Context, svc *serving.Service) error {
 	if err := d.cfg.Client.CoreV1().Secrets(ns).Delete(ctx, accessSecretName(svc.ProjectID, svc.Name), metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
 		return err
 	}
-	d.stopLogStream(servingKey(svc.ProjectID, svc.Name))
 	return d.cfg.ReportStatus(svc.ProjectID, svc.Name, serving.StatusStopped, "", "")
 }
+
+// storedNamespace is where Deploy put svc. The YAML says it also when Deploy
+// failed and recorded no namespace. Not serving.Parse: a rule that is newer than
+// the service must not keep it from being stopped.
+func storedNamespace(svc *serving.Service) (string, error) {
+	var spec serving.ModelService
+	if err := yaml.Unmarshal([]byte(svc.YAML), &spec); err != nil {
+		return "", fmt.Errorf("k8sdriver: read the stored YAML: %w", err)
+	}
+	k8s := spec.Spec.Driver.K8s
+	if k8s == nil || k8s.Namespace == "" {
+		return "", fmt.Errorf("k8sdriver: service namespace is required")
+	}
+	return k8s.Namespace, nil
+}
+
+// Logs reads the log of the service's newest pod.
+func (d *Driver) Logs(ctx context.Context, svc *serving.Service, cursor string, follow bool, emit func(workloadlog.Line) error) error {
+	ns, err := storedNamespace(svc)
+	if err != nil {
+		return err
+	}
+	// Before the Deployment: Stop deletes the Secret after it, so the values of
+	// a Deployment that is still there have been read.
+	secrets, err := k8smanifest.SecretEnvValues(ctx, d.cfg.Client, ns, accessSecretName(svc.ProjectID, svc.Name))
+	if err != nil {
+		return fmt.Errorf("k8sdriver: read env values: %w", err)
+	}
+	deployment, err := d.cfg.Client.AppsV1().Deployments(ns).Get(ctx, servingResourceName(svc.ProjectID, svc.Name), metav1.GetOptions{})
+	if k8serrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("k8sdriver: get deployment: %w", err)
+	}
+	pod, err := k8smanifest.NewestPod(ctx, d.cfg.Client, ns, deployment.Spec.Selector)
+	if err != nil || pod == nil {
+		return err
+	}
+	return k8smanifest.ReadPodLog(ctx, d.cfg.Client, pod, "serving", cursor, follow,
+		workloadlog.Masked(emit, func() ([]string, error) { return secrets, nil }))
+}
+
+// RemoveLog has nothing to do: the log is gone with the pod.
+func (d *Driver) RemoveLog(context.Context, *serving.Service) error { return nil }
 
 // accessSecretName is the per-service access Secret. Every Secret Piper
 // creates starts with "piper-", which a user pod_template may not reference.
@@ -400,7 +426,6 @@ func (d *Driver) observeOnce(ctx context.Context) {
 			deployment := &items.Items[i]
 			name := deployment.Annotations[k8smanifest.AnnotationWorkloadID]
 			projectID := deployment.Annotations[k8smanifest.AnnotationProjectID]
-			key := servingKey(projectID, name)
 			status := observedDeploymentStatus(deployment)
 			reason := ""
 			if status == serving.StatusStarting {
@@ -419,11 +444,6 @@ func (d *Driver) observeOnce(ctx context.Context) {
 					continue
 				}
 				slog.Warn("k8sdriver: report status failed", "name", name, "status", status, "err", err)
-			}
-			if status == serving.StatusRunning {
-				d.ensureServingLogStream(ctx, projectID, name, deployment)
-			} else {
-				d.stopLogStream(key)
 			}
 		}
 	}
@@ -455,61 +475,6 @@ func replicaFailureReason(deployment *appsv1.Deployment) string {
 		}
 	}
 	return ""
-}
-
-// ensureServingLogStream starts a PodLogs stream for the first running pod
-// of a serving Deployment. A no-op when LogStore is not configured or this
-// deployment's log has a stream already.
-func (d *Driver) ensureServingLogStream(ctx context.Context, projectID, name string, deployment *appsv1.Deployment) {
-	if d.cfg.LogStore == nil {
-		return
-	}
-	key := servingKey(projectID, name)
-	d.logMu.Lock()
-	if _, active := d.logCancels[key]; active {
-		d.logMu.Unlock()
-		return
-	}
-	streamCtx, cancel := context.WithCancel(ctx)
-	d.logCancels[key] = cancel
-	d.logMu.Unlock()
-
-	ns := deployment.Namespace
-	labelSelector := metav1.FormatLabelSelector(deployment.Spec.Selector)
-	runID := logsink.ServiceRunID(name)
-
-	go func() {
-		secrets, err := k8smanifest.SecretEnvValues(streamCtx, d.cfg.Client, ns, accessSecretName(projectID, name))
-		if err != nil {
-			return
-		}
-		pods, err := d.cfg.Client.CoreV1().Pods(ns).List(streamCtx, metav1.ListOptions{LabelSelector: labelSelector})
-		if err != nil || len(pods.Items) == 0 {
-			return
-		}
-		podName := pods.Items[0].Name
-		req := d.cfg.Client.CoreV1().Pods(ns).GetLogs(podName, &corev1.PodLogOptions{Container: "serving", Follow: true})
-		rc, err := req.Stream(streamCtx)
-		if err != nil {
-			return
-		}
-		defer func() { _ = rc.Close() }()
-		sink := logsink.NewRedactingSink(logsink.NewBufferedLogSink(projectID, d.cfg.LogStore), secrets)
-		defer sink.Stop()
-		sc := bufio.NewScanner(rc)
-		for sc.Scan() {
-			sink.Append(runID, logsink.RuntimeStep, logsink.StreamCombined, sc.Text(), time.Now())
-		}
-	}()
-}
-
-func (d *Driver) stopLogStream(key string) {
-	d.logMu.Lock()
-	defer d.logMu.Unlock()
-	if cancel, ok := d.logCancels[key]; ok {
-		cancel()
-		delete(d.logCancels, key)
-	}
 }
 
 func servingKey(projectID, name string) string { return projectID + ":" + name }

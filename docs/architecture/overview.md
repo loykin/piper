@@ -38,6 +38,7 @@ Target names. Today's owner of each table and key prefix: [components.md](compon
 | Object | Row lookup | Storage key |
 |---|---|---|
 | Run artifact | `(project, run, step, artifact)` | `projects/<p>/runs/<run>/<step>/<artifact>/…` |
+| Step attempt's log | `(project, run, step, attempt)` | `projects/<p>/runs/<run>/<step>.<attempt>.log` |
 | Template snapshot | `(project, snapshot)` | `projects/<p>/snapshots/<id>/…` |
 | Upload | `(project, key)` | `projects/<p>/uploads/<key>` |
 

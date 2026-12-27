@@ -61,20 +61,6 @@ CREATE TABLE project_mutations (
 );
 CREATE INDEX idx_project_mutations_created ON project_mutations(created_at);
 
-CREATE TABLE logs (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    run_id     TEXT NOT NULL,
-    step_name  TEXT NOT NULL,
-    ts         DATETIME NOT NULL,
-    stream     TEXT NOT NULL,
-    line       TEXT NOT NULL,
-    event_id   TEXT NOT NULL DEFAULT ''
-);
-CREATE INDEX idx_logs_step ON logs(project_id, run_id, step_name);
-CREATE INDEX idx_logs_retention ON logs(ts, id);
-CREATE UNIQUE INDEX idx_logs_event_id ON logs(event_id) WHERE event_id <> '';
-
 CREATE TABLE run_metrics (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,

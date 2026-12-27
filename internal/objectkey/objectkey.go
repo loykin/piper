@@ -15,6 +15,7 @@
 //	projects/<p>/runs/<run>/                      Run
 //	projects/<p>/runs/<run>/<step>/               Step
 //	projects/<p>/runs/<run>/<step>/<artifact>     Artifact (+ "/…")
+//	projects/<p>/runs/<run>/<step>.<attempt>.log  StepLog
 //	projects/<p>/snapshots/<id>/                  Snapshot
 //	projects/<p>/uploads/<id>/                    Upload
 package objectkey
@@ -24,6 +25,7 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -64,6 +66,13 @@ func Step(p, run, step string) string {
 // are under Artifact(...) + "/"; a single-file artifact is the key itself.
 func Artifact(p, run, step, artifact string) string {
 	return Step(p, run, step) + segment(artifact)
+}
+
+// StepLog is the key of one attempt's log: "projects/<p>/runs/<run>/
+// <step>.<attempt>.log". It is beside the step's folder, which is cleared
+// before each attempt.
+func StepLog(p, run, step string, attempt int) string {
+	return Run(p, run) + segment(step) + "." + strconv.Itoa(attempt) + ".log"
 }
 
 // Snapshot is the folder of one template source snapshot:

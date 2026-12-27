@@ -4,8 +4,8 @@ package servingdriver
 import (
 	"context"
 
-	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/manifest"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 // ContainerModelDir is the stable in-container location of a resolved model
@@ -25,6 +25,11 @@ type Driver interface {
 	ModelDir(hostDir string) string
 	Deploy(context.Context, DeployRequest) (string, error)
 	Stop(context.Context, string) error
+	// Logs reads the log of the service with this runtime name as
+	// workloadlog.Read does, unmasked.
+	Logs(ctx context.Context, runtimeName, cursor string, follow bool, emit func(workloadlog.Line) error) error
+	// RemoveLog deletes what is kept of the log of a stopped service.
+	RemoveLog(runtimeName string) error
 }
 
 type Recoverable interface {
@@ -57,6 +62,6 @@ type DeployRequest struct {
 	Port       int
 	HealthPath string
 	GPUs       string
-	LogSink    logsink.LogSink
-	OnExit     func(status string)
+	// OnExit gets the last line the service printed when it failed, unmasked.
+	OnExit func(status, lastLine string)
 }

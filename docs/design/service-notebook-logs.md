@@ -1,6 +1,6 @@
 # Read the logs of services and notebook servers
 
-> Status: Implemented
+> Status: Superseded by [workload-logs](workload-logs.md)
 
 ## Problem
 

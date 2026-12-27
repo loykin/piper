@@ -7,7 +7,6 @@ import (
 
 	"github.com/loykin/piper/internal/access"
 	"github.com/loykin/piper/internal/directruntime"
-	"github.com/loykin/piper/internal/logsink"
 	pdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
 	dockerdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver/docker"
 	"github.com/loykin/piper/internal/proto"
@@ -23,7 +22,6 @@ type DockerBackendConfig struct {
 	Concurrency int
 	// PrepareStep is access.PrepareStep, called right before an attempt starts.
 	PrepareStep func(ctx context.Context, task *proto.Task) (access.StepPlan, error)
-	LogStore    logsink.Store
 	Complete    func(proto.TaskResult) error
 
 	// Driver overrides the constructed dockerdriver.Driver. Test-only; nil
@@ -58,7 +56,6 @@ func NewDockerBackend(cfg DockerBackendConfig) (*DockerBackend, error) {
 			return pdriver.ResolveImage(task, pdriver.DockerImage)
 		},
 		PrepareStep:  cfg.PrepareStep,
-		LogStore:     cfg.LogStore,
 		ReportResult: cfg.Complete,
 	})
 	if err != nil {

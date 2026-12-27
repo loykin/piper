@@ -9,10 +9,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/httpx"
-	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/statsapi"
-	"github.com/loykin/piper/internal/statsstore"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 // HandlerDeps holds all dependencies required by the serving handler.
@@ -23,8 +22,8 @@ type HandlerDeps struct {
 	Restart  func(ctx context.Context, projectID, name string) error
 	Delete   func(ctx context.Context, projectID, name string) error
 	Proxy    http.Handler
-	// Stats holds the services' logs.
-	Stats *statsstore.Store
+	// Logs reads the log of a service, as workloadlog.Read does.
+	Logs func(ctx context.Context, svc *Service, cursor string, follow bool, emit func(workloadlog.Line) error) error
 }
 
 // Handler is the Gin HTTP handler for the /services domain.
@@ -161,42 +160,43 @@ func (h *Handler) getService(c *gin.Context) {
 	c.JSON(http.StatusOK, NewServiceResponse(svc))
 }
 
-// serviceLog finds the log of the service the request names; another project's or
-// a missing one answers 404. It returns false when the response is already
-// written.
-func (h *Handler) serviceLog(c *gin.Context) (statsapi.Log, bool) {
-	projectID, name := currentProjectID(c), c.Param("name")
-	svc, err := h.deps.Services.Get(c.Request.Context(), projectID, name)
-	if httpx.LookupFailed(c, err, svc != nil, "service not found") {
-		return statsapi.Log{}, false
+// serviceLog is the log of svc.
+func (h *Handler) serviceLog(svc *Service) workloadlog.Read {
+	return func(ctx context.Context, cursor string, follow bool, emit func(workloadlog.Line) error) error {
+		return h.deps.Logs(ctx, svc, cursor, follow, emit)
 	}
-	return statsapi.Log{ProjectID: projectID, RunID: logsink.ServiceRunID(name), StepName: logsink.RuntimeStep}, true
 }
 
 // GET /services/:name/logs
 func (h *Handler) getLogs(c *gin.Context) {
-	if log, ok := h.serviceLog(c); ok {
-		statsapi.ListLogs(c, h.deps.Stats, log)
+	svc, err := h.deps.Services.Get(c.Request.Context(), currentProjectID(c), c.Param("name"))
+	if httpx.LookupFailed(c, err, svc != nil, "service not found") {
+		return
 	}
+	statsapi.ServeWorkloadLog(c, h.serviceLog(svc))
 }
 
 // GET /services/:name/logs/stream  — SSE, ends when the service has stopped,
 // failed or been deleted
 func (h *Handler) streamLogs(c *gin.Context) {
-	log, ok := h.serviceLog(c)
-	if !ok {
+	projectID, name := currentProjectID(c), c.Param("name")
+	svc, err := h.deps.Services.Get(c.Request.Context(), projectID, name)
+	if httpx.LookupFailed(c, err, svc != nil, "service not found") {
 		return
 	}
-	name := c.Param("name")
-	statsapi.StreamLogs(c, h.deps.Stats, log, func(ctx context.Context) (string, bool) {
-		svc, err := h.deps.Services.Get(ctx, log.ProjectID, name)
+	statsapi.StreamWorkloadLog(c, func(ctx context.Context) statsapi.WorkloadState {
+		svc, err := h.deps.Services.Get(ctx, projectID, name)
 		if err != nil {
-			return "", false
+			return statsapi.WorkloadState{} // ask again
 		}
 		if svc == nil {
-			return StatusStopped, true
+			return statsapi.WorkloadState{Status: StatusStopped, Ended: true}
 		}
-		return svc.Status, svc.Status == StatusStopped || svc.Status == StatusFailed
+		return statsapi.WorkloadState{
+			Read:   h.serviceLog(svc),
+			Status: svc.Status,
+			Ended:  svc.Status == StatusStopped || svc.Status == StatusFailed,
+		}
 	})
 }
 

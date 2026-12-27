@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
-import { useLogStream, useStatsCapabilities } from '../hooks'
-import { toneFill, warningNotice } from '@/shared/status'
+import { useLogStream } from '../hooks'
+import { toneFill } from '@/shared/status'
 import { fmtTime } from '@/lib/format'
 
 interface LogViewerProps {
@@ -17,7 +17,6 @@ interface LogViewerProps {
 
 export function LogViewer({ title, streamURL, reloadKey }: LogViewerProps) {
   const { lines, done, error } = useLogStream(streamURL, reloadKey)
-  const { data: stats } = useStatsCapabilities()
   // Some runtimes (Kubernetes) expose a container's output as one stream and
   // tag each line "combined". The stdout/stderr filter can't split those, so
   // it is offered only while every loaded line is stdout or stderr —
@@ -83,11 +82,6 @@ export function LogViewer({ title, streamURL, reloadKey }: LogViewerProps) {
         </label>
       </div>
       {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
-      {stats?.health.state === 'degraded' && (
-        <p className={`${warningNotice} px-3 py-2 text-sm`} role="status">
-          Statistics delivery is degraded. {stats.pending_bytes > 0 ? `${stats.pending_bytes} bytes are safely queued on this Member.` : 'The backend is unavailable.'}
-        </p>
-      )}
 
       <div ref={logRef} className="h-130 overflow-y-auto rounded-xl border border-border bg-muted/20 p-4 font-mono text-xs leading-5">
         {visibleLogs.length === 0 && (
@@ -98,9 +92,11 @@ export function LogViewer({ title, streamURL, reloadKey }: LogViewerProps) {
             key={index}
             className="flex gap-3 text-foreground"
           >
-            <span className="w-20 shrink-0 select-none text-muted-foreground">
-              {fmtTime(line.ts)}
-            </span>
+            {line.ts && (
+              <span className="w-20 shrink-0 select-none text-muted-foreground">
+                {fmtTime(line.ts)}
+              </span>
+            )}
             <span className="break-all">{line.line}</span>
           </div>
         ))}

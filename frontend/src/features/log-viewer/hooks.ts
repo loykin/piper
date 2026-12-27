@@ -1,28 +1,13 @@
 import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import * as api from './api'
 import type { LogLine } from './types'
-import { useProjectId } from '@/features/projects/context'
-import { backgroundPolling } from '@/lib/query'
 
-export const logKeys = {
-  statsCapabilities: (projectId: string) => ['logs', projectId, 'stats-capabilities'] as const,
-}
-
-export function useStatsCapabilities() {
-  const projectId = useProjectId()
-  return useQuery({
-    queryKey: logKeys.statsCapabilities(projectId),
-    queryFn: () => api.getStatsCapabilities(projectId),
-    enabled: !!projectId,
-    ...backgroundPolling(5000),
-  })
-}
+/** How long lines that arrive together are gathered before the log renders. */
+const renderInterval = 100
 
 /**
  * The log at `streamURL`, followed over SSE. The stream ends with what writes
  * it, so a new `reloadKey` (a step's attempt, a service's last status write)
- * opens it again.
+ * opens it again. A reconnect goes on after the last line.
  */
 export function useLogStream(streamURL: string, reloadKey: string | number | undefined) {
   const [lines, setLines] = useState<LogLine[]>([])
@@ -38,6 +23,15 @@ export function useLogStream(streamURL: string, reloadKey: string | number | und
     let cursor = ''
     let es: EventSource | null = null
     let retry: ReturnType<typeof setTimeout> | null = null
+    let arrived: LogLine[] = []
+    let render: ReturnType<typeof setTimeout> | null = null
+    const show = () => {
+      if (render) clearTimeout(render)
+      render = null
+      const batch = arrived
+      arrived = []
+      if (batch.length > 0) setLines(prev => [...prev, ...batch])
+    }
     const connect = () => {
       if (closed) return
       es = new EventSource(cursor ? `${streamURL}?cursor=${encodeURIComponent(cursor)}` : streamURL)
@@ -45,19 +39,21 @@ export function useLogStream(streamURL: string, reloadKey: string | number | und
       es.onmessage = (ev) => {
         if (ev.lastEventId) cursor = ev.lastEventId
         try {
-          const line = JSON.parse(ev.data as string) as LogLine
-          setLines(prev => [...prev, line])
+          arrived.push(JSON.parse(ev.data as string) as LogLine)
+          render ??= setTimeout(show, renderInterval)
         } catch {
           return // skip a malformed log line; the stream carries on
         }
       }
-      es.addEventListener('done', () => { setDone(true); es?.close() })
+      // The stored log follows, whole, in place of the lines read live.
+      es.addEventListener('reset', () => { arrived = []; setLines([]) })
+      es.addEventListener('done', () => { show(); setDone(true); es?.close() })
       es.addEventListener('stats_error', (event) => {
         try {
           const payload = JSON.parse((event as MessageEvent<string>).data) as { message?: string }
-          setError(payload.message ?? 'The statistics backend is unavailable.')
+          setError(payload.message ?? 'The log is unavailable.')
         } catch {
-          setError('The statistics backend is unavailable.')
+          setError('The log is unavailable.')
         }
         es?.close()
         retry = setTimeout(connect, 2000)
@@ -65,7 +61,7 @@ export function useLogStream(streamURL: string, reloadKey: string | number | und
       es.onerror = () => setError(prev => prev ?? 'The log stream was disconnected.')
     }
     connect()
-    return () => { closed = true; es?.close(); if (retry) clearTimeout(retry) }
+    return () => { closed = true; es?.close(); if (retry) clearTimeout(retry); if (render) clearTimeout(render) }
   }, [streamURL, reloadKey])
 
   return { lines, done, error }

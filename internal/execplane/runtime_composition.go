@@ -35,6 +35,7 @@ import (
 	"github.com/loykin/piper/internal/statsstore"
 	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/store/execstore"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 // runtimeObserver is implemented by runtimes that reconcile infrastructure
@@ -147,7 +148,7 @@ func pipelineMetaDir(cfg Config) string {
 	return filepath.Join(cfg.OutputDir, "pipeline-meta")
 }
 
-func composeServingRuntime(cfg Config, repos *execstore.Repos, stats *statsstore.Store, credentials *credential.Store) (servingRuntime, error) {
+func composeServingRuntime(cfg Config, repos *execstore.Repos, credentials *credential.Store) (servingRuntime, error) {
 	var result servingRuntime
 	var driver serving.Driver
 	statusSink := serving.NewStatusSink(repos.Serving)
@@ -158,7 +159,6 @@ func composeServingRuntime(cfg Config, repos *execstore.Repos, stats *statsstore
 	local := func(backend servingdriver.Driver) (serving.Driver, error) {
 		d, err := servinglocaldriver.New(servinglocaldriver.Config{
 			Driver:      backend,
-			LogStore:    logStore{stats: stats},
 			EnvResolver: credentials.ResolveEnv,
 			ReportStatus: func(projectID, name, status, reason, endpoint string) error {
 				return statusSink.Update(context.Background(), projectID, name, status, reason, endpoint)
@@ -198,7 +198,6 @@ func composeServingRuntime(cfg Config, repos *execstore.Repos, stats *statsstore
 			Client:               cfg.Runtime.K8s.Client,
 			ArtifactFetcherImage: cfg.Runtime.K8s.PipelineRunnerImage,
 			ArtifactPullPolicy:   corev1.PullPolicy(cfg.Runtime.K8s.ImagePullPolicy),
-			LogStore:             logStore{stats: stats},
 			EnvResolver:          credentials.ResolveEnv,
 			ReportStatus: func(projectID, name, status, reason, endpoint string) error {
 				return statusSink.Update(context.Background(), projectID, name, status, reason, endpoint)
@@ -223,7 +222,7 @@ type notebookRuntime struct {
 	observer  runtimeObserver
 }
 
-func composeNotebookRuntime(cfg Config, repos *execstore.Repos, stats *statsstore.Store, credentials *credential.Store) (notebookRuntime, error) {
+func composeNotebookRuntime(cfg Config, repos *execstore.Repos, credentials *credential.Store) (notebookRuntime, error) {
 	var result notebookRuntime
 	var driver notebook.Driver
 	var err error
@@ -237,7 +236,6 @@ func composeNotebookRuntime(cfg Config, repos *execstore.Repos, stats *statsstor
 			Driver:        backend,
 			NotebooksRoot: cfg.Notebook.NotebooksRoot,
 			PortRange:     cfg.Notebook.PortRange,
-			LogStore:      logStore{stats: stats},
 			EnvResolver:   credentials.ResolveEnv,
 			ReportStatus: func(projectID, name string, r notebook.StatusReport) error {
 				return statusSink.Update(context.Background(), projectID, name, r)
@@ -275,8 +273,8 @@ func composeNotebookRuntime(cfg Config, repos *execstore.Repos, stats *statsstor
 			ReaderImage: cfg.Runtime.K8s.PipelineRunnerImage, ImagePullPolicy: cfg.Runtime.K8s.ImagePullPolicy,
 		}
 		k8s, err := notebookk8sdriver.New(notebookk8sdriver.Config{
-			Namespaces: cfg.Runtime.K8s.Namespaces,
-			Client:     cfg.Runtime.K8s.Client, LogStore: logStore{stats: stats},
+			Namespaces:  cfg.Runtime.K8s.Namespaces,
+			Client:      cfg.Runtime.K8s.Client,
 			EnvResolver: credentials.ResolveEnv,
 			ReportStatus: func(projectID, name string, r notebook.StatusReport) error {
 				return statusSink.Update(context.Background(), projectID, name, r)
@@ -295,15 +293,22 @@ func composeNotebookRuntime(cfg Config, repos *execstore.Repos, stats *statsstor
 	return result, nil
 }
 
+// stepLogReader reads the log a pipeline runtime keeps of a step's attempt, as
+// workloadlog.Read does.
+type stepLogReader interface {
+	Logs(ctx context.Context, step proto.StepAttempt, cursor string, follow bool, emit func(workloadlog.Line) error) error
+}
+
 // pipelineRuntime is the composed pipeline runtime: the queue's backend,
-// its pipeline gate, and, for a runtime that needs one, its reconcile loop.
+// the reader of its steps' logs, its pipeline gate, and, for a runtime that needs one, its reconcile loop.
 type pipelineRuntime struct {
 	backend   queue.ExecutionBackend
+	logs      stepLogReader
 	validator pipeline.RuntimeValidator
 	observer  runtimeObserver
 }
 
-func composePipelineRuntime(cfg Config, ctx context.Context, prepareStep func(context.Context, *proto.Task) (access.StepPlan, error), stats *statsstore.Store, q *queue.Queue, publisher event.Publisher) (pipelineRuntime, error) {
+func composePipelineRuntime(cfg Config, prepareStep func(context.Context, *proto.Task) (access.StepPlan, error), store storage.Store, stats *statsstore.Store, q *queue.Queue, publisher event.Publisher) (pipelineRuntime, error) {
 	complete := func(result proto.TaskResult) error {
 		applied, err := q.CompleteApplied(context.Background(), result)
 		if applied {
@@ -312,32 +317,32 @@ func composePipelineRuntime(cfg Config, ctx context.Context, prepareStep func(co
 			// already-terminal step must not re-insert metrics or
 			// re-trigger metric-based Alert Rule notifications.
 			persistTaskMetrics(context.Background(), stats, publisher, result)
+			persistLogMetrics(context.Background(), store, stats, publisher, result)
 		}
 		return err
 	}
-	logs := logStore{stats: stats, events: publisher}
 
 	switch cfg.Runtime.Type {
 	case RuntimeK8s:
 		backend, err := pipelinedispatch.NewK8sBackend(pipelinedispatch.K8sBackendConfig{
-			Context: ctx, Client: cfg.Runtime.K8s.Client, Namespaces: cfg.Runtime.K8s.Namespaces,
+			Client: cfg.Runtime.K8s.Client, Namespaces: cfg.Runtime.K8s.Namespaces,
 			PipelineRunnerImage: cfg.Runtime.K8s.PipelineRunnerImage, ImagePullPolicy: cfg.Runtime.K8s.ImagePullPolicy,
 			TTLAfterFinished: cfg.Runtime.K8s.TTLAfterFinished, PrepareStep: prepareStep,
-			LogStore: logs, Complete: complete,
+			Complete: complete,
 		})
-		return pipelineRuntime{backend: backend, validator: backend, observer: backend}, err
+		return pipelineRuntime{backend: backend, logs: backend, validator: backend, observer: backend}, err
 	case RuntimeDocker:
 		backend, err := pipelinedispatch.NewDockerBackend(pipelinedispatch.DockerBackendConfig{
 			Network: cfg.Runtime.Docker.Network, Concurrency: cfg.Runtime.Docker.Concurrency, PrepareStep: prepareStep,
-			LogStore: logs, Complete: complete,
+			Complete: complete,
 		})
-		return pipelineRuntime{backend: backend, validator: backend}, err
+		return pipelineRuntime{backend: backend, logs: backend, validator: backend}, err
 	case RuntimeBaremetal:
 		backend, err := pipelinedispatch.NewBaremetalBackend(pipelinedispatch.BaremetalBackendConfig{
-			MetaDir: pipelineMetaDir(cfg), Concurrency: cfg.Runtime.Baremetal.Concurrency, PrepareStep: prepareStep,
-			LogStore: logs, Complete: complete,
+			MetaDir: pipelineMetaDir(cfg), WorkRoot: objectkey.WorkRoot(cfg.OutputDir), Concurrency: cfg.Runtime.Baremetal.Concurrency, PrepareStep: prepareStep,
+			Complete: complete,
 		})
-		return pipelineRuntime{backend: backend, validator: backend}, err
+		return pipelineRuntime{backend: backend, logs: backend, validator: backend}, err
 	default:
 		return pipelineRuntime{}, fmt.Errorf("runtime.type must be k8s, docker, or baremetal")
 	}

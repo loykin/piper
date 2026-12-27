@@ -20,7 +20,6 @@
 package k8sdriver
 
 import (
-	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -41,10 +40,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
-	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/manifest"
 	k8smanifest "github.com/loykin/piper/internal/manifest/k8s"
 	"github.com/loykin/piper/internal/notebook"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 // piperDataVolume is the fixed name for the piper-managed PVC volume and mount.
@@ -57,8 +56,6 @@ type Config struct {
 	ClusterName string
 	Namespaces  []string
 	Client      kubernetes.Interface
-	// LogStore enables pod log streaming for running notebooks. Optional.
-	LogStore logsink.Store
 	// EnvResolver expands credentialRef entries in spec.Options.Env. Optional.
 	EnvResolver k8smanifest.EnvResolver
 	// ObserveInterval controls how often Observe polls StatefulSet status.
@@ -73,7 +70,7 @@ type Config struct {
 
 // Driver implements notebook.Driver directly against a Kubernetes cluster.
 // Call Observe once at startup (as a long-running background goroutine) to
-// detect StatefulSet readiness transitions and stream pod logs — there is
+// detect StatefulSet readiness transitions — there is
 // no Recover: unlike docker/process's in-memory generation-counter state,
 // StatefulSets/PVCs are external K8s objects Observe rediscovers on its own
 // on every tick, so a restart needs no special reattachment step.
@@ -83,11 +80,6 @@ type Driver struct {
 	// observeMu keeps Stop out of an Observe tick, which would otherwise
 	// report what it listed before.
 	observeMu sync.Mutex
-
-	// logCancels has one entry per running notebook whose log is read, until
-	// it stops running, so that its log is read once.
-	logMu      sync.Mutex
-	logCancels map[string]context.CancelFunc
 }
 
 // New constructs a Driver. cfg.Client, cfg.Namespaces, and cfg.ReportStatus are required.
@@ -104,10 +96,7 @@ func New(cfg Config) (*Driver, error) {
 	if cfg.ObserveInterval <= 0 {
 		cfg.ObserveInterval = 2 * time.Second
 	}
-	return &Driver{
-		cfg:        cfg,
-		logCancels: make(map[string]context.CancelFunc),
-	}, nil
+	return &Driver{cfg: cfg}, nil
 }
 
 // ValidateSpec implements notebook.Driver: placement.runtime is empty or
@@ -365,8 +354,8 @@ func (d *Driver) Start(ctx context.Context, spec notebook.Notebook, vol *noteboo
 	}, nil
 }
 
-// Stop deletes the notebook's Service, env Secret and StatefulSet, whose pod
-// goes with it, and reports it stopped. The PVC stays.
+// Stop deletes the notebook's Service, StatefulSet, whose pod goes with it,
+// and env Secret, and reports it stopped. The PVC stays.
 func (d *Driver) Stop(ctx context.Context, nb *notebook.NotebookServer) error {
 	name := notebookWorkloadName(nb.ProjectID, nb.Name)
 	d.observeMu.Lock()
@@ -375,25 +364,53 @@ func (d *Driver) Stop(ctx context.Context, nb *notebook.NotebookServer) error {
 		if err := d.cfg.Client.CoreV1().Services(ns).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
 			return fmt.Errorf("k8sdriver: delete service: %w", err)
 		}
-		if err := d.cfg.Client.CoreV1().Secrets(ns).Delete(ctx, envSecretName(nb.ProjectID, nb.Name), metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
-			return fmt.Errorf("k8sdriver: delete env secret: %w", err)
-		}
 		if err := d.cfg.Client.AppsV1().StatefulSets(ns).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
 			return fmt.Errorf("k8sdriver: delete statefulset: %w", err)
 		}
+		// After the StatefulSet: Logs masks with it.
+		if err := d.cfg.Client.CoreV1().Secrets(ns).Delete(ctx, envSecretName(nb.ProjectID, nb.Name), metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
+			return fmt.Errorf("k8sdriver: delete env secret: %w", err)
+		}
 	}
-	d.stopLogStream(notebookStatusKey(nb.ProjectID, nb.Name))
 	return d.cfg.ReportStatus(nb.ProjectID, nb.Name, notebook.StatusReport{Status: notebook.StatusStopped})
 }
 
-func (d *Driver) stopLogStream(key string) {
-	d.logMu.Lock()
-	defer d.logMu.Unlock()
-	if cancel, ok := d.logCancels[key]; ok {
-		cancel()
-		delete(d.logCancels, key)
+// Logs reads the log of the notebook's pod.
+func (d *Driver) Logs(ctx context.Context, nb *notebook.NotebookServer, cursor string, follow bool, emit func(workloadlog.Line) error) error {
+	name := notebookWorkloadName(nb.ProjectID, nb.Name)
+	for _, ns := range d.cfg.Namespaces {
+		// Before the StatefulSet: Stop deletes the Secret after it, so the values
+		// of a StatefulSet that is still there have been read.
+		secrets, err := k8smanifest.SecretEnvValues(ctx, d.cfg.Client, ns, envSecretName(nb.ProjectID, nb.Name))
+		if err != nil {
+			return fmt.Errorf("k8sdriver: read env values: %w", err)
+		}
+		sts, err := d.cfg.Client.AppsV1().StatefulSets(ns).Get(ctx, name, metav1.GetOptions{})
+		if k8serrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("k8sdriver: get statefulset: %w", err)
+		}
+		// The server prints its start arguments, the token among them.
+		for _, c := range sts.Spec.Template.Spec.Containers {
+			secrets = append(secrets, notebook.TokensInArgs(c.Args)...)
+		}
+		pod, err := d.cfg.Client.CoreV1().Pods(ns).Get(ctx, name+"-0", metav1.GetOptions{}) // StatefulSet pod naming
+		if k8serrors.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("k8sdriver: get pod: %w", err)
+		}
+		return k8smanifest.ReadPodLog(ctx, d.cfg.Client, pod, "notebook", cursor, follow,
+			workloadlog.Masked(emit, func() ([]string, error) { return secrets, nil }))
 	}
+	return nil
 }
+
+// RemoveLog has nothing to do: the log is gone with the pod.
+func (d *Driver) RemoveLog(context.Context, *notebook.NotebookServer) error { return nil }
 
 // envSecretName is the Secret holding a notebook's credential env. Every
 // Secret Piper creates starts with "piper-", which a user pod_template may not
@@ -446,7 +463,6 @@ func (d *Driver) observeNamespace(ctx context.Context, ns string) {
 		if projectID == "" {
 			continue
 		}
-		key := notebookStatusKey(projectID, name)
 		status, reason := observedStatefulSetStatus(sts), ""
 		if status == notebook.StatusStarting {
 			if reason = k8smanifest.PodFailureReason(ctx, d.cfg.Client, ns, sts.Spec.Selector); reason != "" {
@@ -460,58 +476,7 @@ func (d *Driver) observeNamespace(ctx context.Context, ns string) {
 			}
 			slog.Warn("k8sdriver: report status failed", "name", name, "status", status, "err", err)
 		}
-		if status == notebook.StatusRunning {
-			d.ensureNotebookLogStream(ctx, projectID, name, sts)
-		} else {
-			d.stopLogStream(key)
-		}
 	}
-}
-
-// ensureNotebookLogStream starts a PodLogs stream for a running notebook if
-// one is not already active. A no-op when LogStore is not configured.
-func (d *Driver) ensureNotebookLogStream(ctx context.Context, projectID, name string, sts *appsv1.StatefulSet) {
-	if d.cfg.LogStore == nil {
-		return
-	}
-	key := notebookStatusKey(projectID, name)
-	d.logMu.Lock()
-	if _, active := d.logCancels[key]; active {
-		d.logMu.Unlock()
-		return
-	}
-	streamCtx, cancel := context.WithCancel(ctx)
-	d.logCancels[key] = cancel
-	d.logMu.Unlock()
-
-	ns := sts.Namespace
-	podName := sts.Name + "-0" // StatefulSet pod naming convention
-	runID := logsink.NotebookRunID(name)
-	// The server prints its start arguments, the token among them. They are
-	// read from the workload, which is all there is after a restart of Piper.
-	var tokens []string
-	for _, c := range sts.Spec.Template.Spec.Containers {
-		tokens = append(tokens, notebook.TokensInArgs(c.Args)...)
-	}
-
-	go func() {
-		secrets, err := k8smanifest.SecretEnvValues(streamCtx, d.cfg.Client, ns, envSecretName(projectID, name))
-		if err != nil {
-			return
-		}
-		sink := logsink.NewRedactingSink(logsink.NewBufferedLogSink(projectID, d.cfg.LogStore), append(secrets, tokens...))
-		defer sink.Stop()
-		req := d.cfg.Client.CoreV1().Pods(ns).GetLogs(podName, &corev1.PodLogOptions{Container: "notebook", Follow: true})
-		rc, err := req.Stream(streamCtx)
-		if err != nil {
-			return
-		}
-		defer func() { _ = rc.Close() }()
-		sc := bufio.NewScanner(rc)
-		for sc.Scan() {
-			sink.Append(runID, logsink.RuntimeStep, logsink.StreamCombined, sc.Text(), time.Now())
-		}
-	}()
 }
 
 func observedStatefulSetStatus(sts *appsv1.StatefulSet) string {
@@ -571,8 +536,6 @@ func notebookPVCName(volumeID string) string {
 	}
 	return "piper-nb-vol-" + clean
 }
-
-func notebookStatusKey(projectID, name string) string { return projectID + ":" + name }
 
 // resolveImage returns the image to use for the notebook container.
 // Priority: spec.k8s.image > pod_template notebook container image.

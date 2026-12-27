@@ -16,11 +16,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/loykin/piper/internal/logsink"
+	"gopkg.in/yaml.v3"
+
 	"github.com/loykin/piper/internal/manifest"
 	iprocess "github.com/loykin/piper/internal/process"
+	"github.com/loykin/piper/internal/redact"
 	"github.com/loykin/piper/internal/serving"
 	servingdriver "github.com/loykin/piper/internal/serving/servingdriver"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 // EnvResolver resolves manifest.EnvVar entries (including credentialRef)
@@ -34,8 +37,7 @@ type Config struct {
 	// Driver is the backend that runs services on this host
 	// (servingdriver/docker or servingdriver/process), picked by the
 	// composition root. Required.
-	Driver   servingdriver.Driver
-	LogStore logsink.Store
+	Driver servingdriver.Driver
 	// EnvResolver expands credentialRef entries in spec.Options.Env. Optional.
 	EnvResolver EnvResolver
 	// HealthCheckTimeout bounds how long Deploy's background goroutine waits
@@ -144,17 +146,13 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 			deployEnv[e.Name] = e.Value
 		}
 	}
-	var resolvedEnv []string
-	if d.cfg.EnvResolver != nil && len(spec.Spec.Options.Env) > 0 {
-		var err error
-		resolvedEnv, err = d.cfg.EnvResolver(ctx, projectID, spec.Spec.Options.Env)
-		if err != nil {
-			return nil, fmt.Errorf("serving env resolution: %w", err)
-		}
-		for _, kv := range resolvedEnv {
-			if idx := strings.IndexByte(kv, '='); idx > 0 {
-				deployEnv[kv[:idx]] = kv[idx+1:]
-			}
+	resolvedEnv, err := d.resolveEnv(ctx, projectID, spec)
+	if err != nil {
+		return nil, err
+	}
+	for _, kv := range resolvedEnv {
+		if idx := strings.IndexByte(kv, '='); idx > 0 {
+			deployEnv[kv[:idx]] = kv[idx+1:]
 		}
 	}
 
@@ -173,15 +171,7 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 	d.mu.Unlock()
 
 	rn := runtimeName(projectID, name)
-	var buffered logsink.LogSink
-	if d.cfg.LogStore != nil {
-		buffered = logsink.NewBufferedLogSink(projectID, d.cfg.LogStore)
-	}
-	tail := newTailSink(buffered)
-	var sink logsink.LogSink = tail
-	if values := logsink.ValuesFromEnv(resolvedEnv); len(values) > 0 {
-		sink = logsink.NewRedactingSink(tail, values)
-	}
+	secrets := redact.ValuesFromEnv(resolvedEnv)
 
 	req := servingdriver.DeployRequest{
 		ProjectID:   projectID,
@@ -195,11 +185,10 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 		Port:        rt.Port,
 		HealthPath:  rt.HealthPath,
 		GPUs:        gpus,
-		LogSink:     sink,
-		OnExit: func(status string) {
+		OnExit: func(status, lastLine string) {
 			reason := ""
 			if status == serving.StatusFailed {
-				reason = exitReason(tail.lastLine())
+				reason = exitReason(redact.Values(lastLine, secrets))
 			}
 			d.observed(key, gen, status, reason, "")
 			interrupt()
@@ -228,8 +217,11 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 				return // stopped, or it exited: reported there
 			}
 			reason := fmt.Sprintf("health check %s did not succeed within %s", healthPath, healthTimeout)
-			if last := tail.lastLine(); last != "" {
-				reason += "; last output: " + last
+			last := workloadlog.Last(func(emit func(workloadlog.Line) error) error {
+				return d.driver.Logs(starting, rn, "", false, emit)
+			})
+			if last != "" {
+				reason += "; last output: " + redact.Values(last, secrets)
 			}
 			if d.failDeploy(key, gen, reason) {
 				slog.Warn("localdriver: serving health check timed out", "name", name, "endpoint", endpoint)
@@ -254,6 +246,38 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 		Endpoint:  localEndpoint(rt.Port),
 		YAML:      yamlStr,
 	}, nil
+}
+
+// resolveEnv returns the service's options.env as "KEY=value".
+func (d *Driver) resolveEnv(ctx context.Context, projectID string, spec serving.ModelService) ([]string, error) {
+	if d.cfg.EnvResolver == nil || len(spec.Spec.Options.Env) == 0 {
+		return nil, nil
+	}
+	env, err := d.cfg.EnvResolver(ctx, projectID, spec.Spec.Options.Env)
+	if err != nil {
+		return nil, fmt.Errorf("serving env resolution: %w", err)
+	}
+	return env, nil
+}
+
+// Logs implements serving.Driver. It masks the values of the service's env.
+func (d *Driver) Logs(ctx context.Context, svc *serving.Service, cursor string, follow bool, emit func(workloadlog.Line) error) error {
+	secrets := func() ([]string, error) {
+		// Not serving.Parse: a rule that is newer than the service must not
+		// hide its log.
+		var spec serving.ModelService
+		if err := yaml.Unmarshal([]byte(svc.YAML), &spec); err != nil {
+			return nil, fmt.Errorf("read the stored YAML: %w", err)
+		}
+		env, err := d.resolveEnv(ctx, svc.ProjectID, spec)
+		return redact.ValuesFromEnv(env), err
+	}
+	return d.driver.Logs(ctx, runtimeName(svc.ProjectID, svc.Name), cursor, follow, workloadlog.Masked(emit, secrets))
+}
+
+// RemoveLog implements serving.Driver.
+func (d *Driver) RemoveLog(_ context.Context, svc *serving.Service) error {
+	return d.driver.RemoveLog(runtimeName(svc.ProjectID, svc.Name))
 }
 
 // Stop implements serving.Driver. It ends a start that is still under way

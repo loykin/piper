@@ -139,6 +139,7 @@ Every key is under its project:
 | Object | Key | Built by |
 |---|---|---|
 | Run artifact | `projects/<p>/runs/<run>/<step>/<artifact>/…` | `objectkey.Artifact` |
+| A step attempt's log, beside the step's folder | `projects/<p>/runs/<run>/<step>.<attempt>.log` | `objectkey.StepLog` |
 | A run's objects (TTL, run delete) | `projects/<p>/runs/<run>/` | `objectkey.Run` |
 | Template snapshot | `projects/<p>/snapshots/<id>/…` | `objectkey.Snapshot` |
 | Upload | `projects/<p>/uploads/<id>/…` | `objectkey.Upload` |

@@ -18,10 +18,10 @@ import (
 	dockerclient "github.com/moby/moby/client"
 
 	dockerinfra "github.com/loykin/piper/internal/docker"
-	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/notebookdriver"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 const (
@@ -126,13 +126,6 @@ func (r *Driver) Start(ctx context.Context, req notebookdriver.StartRequest) (*n
 	r.containers[req.RuntimeName] = created.ID
 	r.mu.Unlock()
 
-	// Stream container logs to the LogSink. The goroutine owns the sink's
-	// lifetime: it calls Stop() after the stream closes so that all buffered
-	// lines are flushed before the sink is torn down.
-	if req.LogSink != nil {
-		go dockerinfra.StreamLogs(r.client, created.ID, logsink.NotebookRunID(req.Name), logsink.RuntimeStep, req.LogSink)
-	}
-
 	wait := r.client.ContainerWait(context.Background(), created.ID, dockerclient.ContainerWaitOptions{
 		Condition: container.WaitConditionNotRunning,
 	})
@@ -190,6 +183,18 @@ func (r *Driver) Stop(ctx context.Context, name string) error {
 	}
 	return nil
 }
+
+// Logs reads the log of the server's container.
+func (r *Driver) Logs(ctx context.Context, name, cursor string, follow bool, emit func(workloadlog.Line) error) error {
+	ids, err := r.findManagedContainer(ctx, name)
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	return dockerinfra.ReadLogs(ctx, r.client, ids[0], cursor, follow, emit)
+}
+
+// RemoveLog has nothing to do: the log is gone with the container.
+func (r *Driver) RemoveLog(string) error { return nil }
 
 // Recover reconnects to containers left running by a previous runtime instance.
 // onRecovered is called synchronously before the exit watcher is attached.

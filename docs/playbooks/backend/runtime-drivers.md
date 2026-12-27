@@ -60,17 +60,34 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   construction in `internal/execplane/runtime_composition.go`. Without it a
   restart leaves records `running` for workloads that died meanwhile.
 - A process on the host never writes to a pipe held by the server: once the
-  server is gone, its next write kills it. It writes to a file and the server
-  follows that file (`internal/processlog`, on `freader.TailReader`), which
-  reads to the end before the process counts as over. A baremetal step's
-  agent writes masked lines with their time and stream (`agent.LogFile`) to
-  `OutputDir/work/.results/<runtimeKey>.log`, and `directruntime.Runtime`
-  stores them and keeps its read offset beside the file, so a step that runs
-  through a server restart keeps its result and its whole log. A batch stored
-  right before the server is killed can appear twice. Accepted
-  limits: docker and k8s steps, services and notebooks are not followed again
-  after a restart, and lines they print faster than the server stores them
-  can be missing from the stored log. A step's result does not depend on it.
+  server is gone, its next write kills it. It writes to a file.
+- Never copy a workload's log: `Driver.Logs` reads what the runtime keeps, when
+  somebody looks. A runtime has one reader (`k8smanifest.ReadPodLog`,
+  `docker.ReadLogs`, `processlog.Read`), which passes `logtest.RunContract`; a
+  driver only finds the workload. It finds a step by its attempt's runtime key,
+  so a step from before a restart needs nothing picked up. How long a log lives
+  is the kubelet's and the Docker daemon's setting; Piper does not override it.
+- The driver of a service or notebook server masks the lines it reads
+  (`workloadlog.Masked`): on k8s with the values in the workload's Secret and
+  arguments, elsewhere with the row's `options.env` resolved again. If the values
+  cannot be told, no line is shown.
+- A step's log has one writer, its agent (`agent.StepLog`), on every runtime. It
+  masks each line, prints it, and writes it with its time and stream to
+  `objectkey.StepLog` under its output root. When the command has ended it uploads
+  the file, before it delivers the result, and removes it. A log that cannot be
+  stored does not fail the step. On docker and k8s the printed lines are the live
+  log; on baremetal the file is, and nothing reads the agent's output.
+- In a container a stop signals only PID 1, the agent, which passes it on to the
+  step's command (`signalOthers`); otherwise the command runs until the whole
+  container is killed, and its log is not stored.
+- On baremetal the process driver limits the file of a service or notebook
+  server: the process appends to it, and `processlog.KeepUnderLimit` moves the
+  whole lines of its last 10 MB to `<file>.1` whenever it is larger, while Piper
+  runs and when it recovers the process. A start empties the log
+  (`processlog.Reset`), a delete removes it (`Driver.RemoveLog`). The cursor is an
+  offset in the current file, negative in `<file>.1`, and a file shorter than it
+  is read from its start. Accepted limit: a viewer that follows across a cut can
+  miss the lines written right before it; reading again shows them.
 - `Recover` returns work that ended while the server was down like work that
   still runs, so its result is collected. It never drops it as "not running".
 - The runtime is the only owner of a step's time limit
@@ -145,10 +162,6 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   Jobs is `OrphanDependents`: an empty `DeleteOptions` leaves the Pods running
   and strips their ownerReferences. `kubectl delete job` hides this because it
   sends `--cascade=background`, so reproduce with the client, not kubectl.
-- Open a K8s pod log stream only once a container is running or terminated
-  (`streamJobLogs` checks `containerStarted`). A follow stream opened on a
-  just-created pod can succeed with an empty body and end at once, which
-  drops every log line of a short Job.
 
 ## Docker
 

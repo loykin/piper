@@ -203,7 +203,7 @@ must follow these rules so standalone and federated routing expose the same API.
 - Every enum in the spec (schema properties, response headers, query
   parameters) has a row in `openAPIEnumValues` (`openapi_enums_test.go`)
   naming the Go constants of the values' owner (`run.StepDone`,
-  `logsink.StreamCombined`); `TestOpenAPIEnumsMatchGo` fails when a value
+  `workloadlog.StreamCombined`); `TestOpenAPIEnumsMatchGo` fails when a value
   is on one side only or an enum has no row. A new enum value is a Go
   constant first, written through that constant, then the spec.
 - `openapi_routes_test.go` fails when a registered JSON route is missing from

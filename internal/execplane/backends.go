@@ -49,30 +49,22 @@ type ArtifactStoreStatus struct {
 	Health        BackendHealth `json:"health"`
 }
 
-// StatsStatus is what the Member's statistics backends support and their
-// health. It is the body of GET /stats/capabilities (project viewers, for
-// the Log Viewer's degraded notice) and the stats part of MemberBackends;
+// StatsStatus is what the Member's metric backend supports and its health.
 // newStatsStatus is its only constructor.
 type StatsStatus struct {
-	LogsBackend     string        `json:"logs_backend"`
 	MetricsBackend  string        `json:"metrics_backend"`
-	FullTextSearch  bool          `json:"full_text_search"`
 	TimeRange       bool          `json:"time_range"`
 	MetricKeyFilter bool          `json:"metric_key_filter"`
 	PendingBytes    int64         `json:"pending_bytes"`
 	Health          BackendHealth `json:"health"`
 }
 
-// Backends reports this Member's artifact store and statistics backends.
+// Backends reports this Member's artifact store and metric backend.
 func (p *App) Backends(ctx context.Context) MemberBackends {
 	return MemberBackends{
 		ArtifactStore: p.artifactStoreStatus(ctx),
-		Stats:         p.statsStatus(),
+		Stats:         newStatsStatus(p.stats.Capabilities, p.stats.Health()),
 	}
-}
-
-func (p *App) statsStatus() StatsStatus {
-	return newStatsStatus(p.stats.Capabilities, p.stats.Health())
 }
 
 // newStatsStatus builds the API shape of a statistics store's capabilities
@@ -88,9 +80,7 @@ func newStatsStatus(c statsstore.Capabilities, h statsstore.Health) StatsStatus 
 		state = BackendUnreachable
 	}
 	return StatsStatus{
-		LogsBackend:     c.LogsBackend,
 		MetricsBackend:  c.MetricsBackend,
-		FullTextSearch:  c.FullTextSearch,
 		TimeRange:       c.TimeRange,
 		MetricKeyFilter: c.MetricKeyFilter,
 		PendingBytes:    h.PendingBytes,

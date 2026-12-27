@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/loykin/piper/internal/workloadlog"
 	"net"
 	"os"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notebook"
 	notebookdriver "github.com/loykin/piper/internal/notebook/notebookdriver"
@@ -24,6 +25,7 @@ type fakeRuntime struct {
 	mu          sync.Mutex
 	started     []notebookdriver.StartRequest
 	startErr    error
+	printed     []string // the log of every server
 	validateErr error
 	prepare     func(context.Context) error // the start itself, e.g. an image pull
 	onStop      func()
@@ -49,6 +51,17 @@ func (r *fakeRuntime) Start(ctx context.Context, req notebookdriver.StartRequest
 	}
 	return &notebookdriver.StartedHandle{Endpoint: "http://127.0.0.1:0", PID: 4242}, nil
 }
+
+func (r *fakeRuntime) Logs(_ context.Context, _, _ string, _ bool, emit func(workloadlog.Line) error) error {
+	for _, text := range r.printed {
+		if err := emit(workloadlog.Line{Text: text}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *fakeRuntime) RemoveLog(string) error { return nil }
 
 func (r *fakeRuntime) Stop(context.Context, string) error {
 	if r.onStop != nil {
@@ -454,6 +467,10 @@ func (nonRecoverableRuntime) ValidateSpec(notebook.Notebook) error { return nil 
 func (nonRecoverableRuntime) Start(context.Context, notebookdriver.StartRequest) (*notebookdriver.StartedHandle, error) {
 	return &notebookdriver.StartedHandle{}, nil
 }
+func (nonRecoverableRuntime) Logs(context.Context, string, string, bool, func(workloadlog.Line) error) error {
+	return nil
+}
+func (nonRecoverableRuntime) RemoveLog(string) error             { return nil }
 func (nonRecoverableRuntime) Stop(context.Context, string) error { return nil }
 
 func TestRecoveredNotebookLateExitKeepsReplacementPort(t *testing.T) {
@@ -482,28 +499,22 @@ func TestRecoveredNotebookLateExitKeepsReplacementPort(t *testing.T) {
 	}
 }
 
-type logStoreFunc func(logsink.LogBatch) error
-
-func (f logStoreFunc) AppendLog(b logsink.LogBatch) error { return f(b) }
-
-// The server prints its start arguments, so its token must not reach the
-// stored log. The backends (docker, process) write to the sink given here.
-func TestNotebookLogHasNoToken(t *testing.T) {
-	rt := &fakeRuntime{}
-	d, reports := newTestDriver(t, rt)
-	var stored []logsink.LogLine
-	d.cfg.LogStore = logStoreFunc(func(b logsink.LogBatch) error {
-		stored = append(stored, b.Lines...)
+// The server prints its start arguments, so its token must not reach the log, nor
+// may the values of its env. The backends hand out what it printed.
+func TestNotebookLogHidesTokenAndEnv(t *testing.T) {
+	d, _ := newTestDriver(t, &fakeRuntime{printed: []string{"started with tok-1234567890", "logging in with hunter2-secret", "ready"}})
+	d.cfg.EnvResolver = func(context.Context, string, []manifest.EnvVar) ([]string, error) {
+		return []string{"PASSWORD=hunter2-secret"}, nil
+	}
+	nb := &notebook.NotebookServer{ProjectID: "proj", Name: "nb", Token: "tok-1234567890", YAML: "spec: {options: {env: [{name: PASSWORD, value: x}]}}"}
+	var got []string
+	if err := d.Logs(t.Context(), nb, "", false, func(l workloadlog.Line) error {
+		got = append(got, l.Text)
 		return nil
-	})
-	if _, err := d.Start(context.Background(), testSpec("proj", "nb"), &notebook.NotebookVolume{ID: "vol-1"}, ""); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
-	awaitReport(t, reports)
-	req := rt.lastRequest()
-	req.LogSink.Append(logsink.NotebookRunID("nb"), logsink.RuntimeStep, logsink.StreamStdout, "started with "+req.Token, time.Now())
-	req.LogSink.Stop()
-	if len(stored) != 1 || stored[0].Text != "started with [REDACTED]" {
-		t.Fatalf("stored = %+v, want the token redacted", stored)
+	if want := []string{"started with [REDACTED]", "logging in with [REDACTED]", "ready"}; !slices.Equal(got, want) {
+		t.Fatalf("log = %q, want %q", got, want)
 	}
 }

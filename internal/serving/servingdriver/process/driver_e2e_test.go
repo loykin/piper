@@ -12,13 +12,13 @@ import (
 	"os/exec"
 	"os/signal"
 	"strconv"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/loykin/piper/internal/serving"
 	servingdriver "github.com/loykin/piper/internal/serving/servingdriver"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 // TestServingProcessE2EHttpHelper runs as a subprocess acting as the model
@@ -128,7 +128,6 @@ func TestServingProcessE2E_DeployStopCrashRecover(t *testing.T) {
 
 	port1 := freeServingE2EPort(t)
 	exitCh := make(chan string, 1)
-	sink := newE2ECaptureSink()
 
 	endpoint1, err := d.Deploy(ctx, servingdriver.DeployRequest{
 		ProjectID:   "project-a",
@@ -138,8 +137,7 @@ func TestServingProcessE2E_DeployStopCrashRecover(t *testing.T) {
 		Env:         helperEnv(port1),
 		Port:        port1,
 		HealthPath:  "/",
-		LogSink:     sink,
-		OnExit:      func(status string) { exitCh <- status },
+		OnExit:      func(status, _ string) { exitCh <- status },
 	})
 	if err != nil {
 		t.Fatalf("deploy: %v", err)
@@ -147,18 +145,14 @@ func TestServingProcessE2E_DeployStopCrashRecover(t *testing.T) {
 
 	waitServingReady(t, endpoint1+"/")
 
-	// Generate a log line and let the 200 ms collector pick it up.
-	if _, getErr := http.Get(endpoint1 + "/probe"); getErr != nil { //nolint:noctx
-		t.Logf("probe: %v (ignored)", getErr)
-	}
-	time.Sleep(500 * time.Millisecond)
-
 	if err := d.Stop(ctx, "project-a__test-service"); err != nil {
 		t.Fatalf("stop: %v", err)
 	}
 	waitServingExitStatus(t, exitCh, serving.StatusStopped)
 
-	if lines := sink.Lines(); len(lines) == 0 {
+	if last := workloadlog.Last(func(emit func(workloadlog.Line) error) error {
+		return d.Logs(ctx, "project-a__test-service", "", false, emit)
+	}); last == "" {
 		t.Error("expected log lines from serving process, got none")
 	}
 
@@ -259,25 +253,4 @@ func freeServingE2EPort(t *testing.T) int {
 	}
 	defer func() { _ = ln.Close() }()
 	return ln.Addr().(*net.TCPAddr).Port
-}
-
-type e2eCaptureSink struct {
-	mu    sync.Mutex
-	lines []string
-}
-
-func newE2ECaptureSink() *e2eCaptureSink { return &e2eCaptureSink{} }
-
-func (s *e2eCaptureSink) Append(_, _, _, line string, _ time.Time) {
-	s.mu.Lock()
-	s.lines = append(s.lines, line)
-	s.mu.Unlock()
-}
-
-func (s *e2eCaptureSink) Stop() {}
-
-func (s *e2eCaptureSink) Lines() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return append([]string{}, s.lines...)
 }

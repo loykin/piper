@@ -17,11 +17,11 @@ import (
 	dockerclient "github.com/moby/moby/client"
 
 	dockerinfra "github.com/loykin/piper/internal/docker"
-	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/manifest"
 	iprocess "github.com/loykin/piper/internal/process"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/serving/servingdriver"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 const (
@@ -88,21 +88,12 @@ func (d *Driver) ModelDir(string) string { return servingdriver.ContainerModelDi
 func (d *Driver) Deploy(ctx context.Context, req servingdriver.DeployRequest) (endpoint string, err error) {
 	image := req.Image
 	if image == "" {
-		if req.LogSink != nil {
-			req.LogSink.Stop()
-		}
 		return "", fmt.Errorf("docker serving: image is required")
 	}
 	if req.Port == 0 {
-		if req.LogSink != nil {
-			req.LogSink.Stop()
-		}
 		return "", fmt.Errorf("docker serving: port is required")
 	}
 	if len(req.Command) == 0 {
-		if req.LogSink != nil {
-			req.LogSink.Stop()
-		}
 		return "", fmt.Errorf("docker serving: command is required")
 	}
 
@@ -129,17 +120,11 @@ func (d *Driver) Deploy(ctx context.Context, req servingdriver.DeployRequest) (e
 	}
 	resources, err := dockerinfra.ResourcesFromDriverDocker(req.Docker)
 	if err != nil {
-		if req.LogSink != nil {
-			req.LogSink.Stop()
-		}
 		return "", err
 	}
 	if req.GPUs != "" && len(resources.Resources.DeviceRequests) == 0 {
 		gpuRequest, err := dockerinfra.GPUDeviceRequestFromSelector(req.GPUs)
 		if err != nil {
-			if req.LogSink != nil {
-				req.LogSink.Stop()
-			}
 			return "", err
 		}
 		resources.Resources.DeviceRequests = append(resources.Resources.DeviceRequests, gpuRequest)
@@ -148,9 +133,6 @@ func (d *Driver) Deploy(ctx context.Context, req servingdriver.DeployRequest) (e
 	if req.ModelDir != "" {
 		modelDir, absErr := filepath.Abs(req.ModelDir)
 		if absErr != nil {
-			if req.LogSink != nil {
-				req.LogSink.Stop()
-			}
 			return "", fmt.Errorf("docker serving: resolve model directory: %w", absErr)
 		}
 		mounts = append(mounts, mount.Mount{
@@ -162,9 +144,6 @@ func (d *Driver) Deploy(ctx context.Context, req servingdriver.DeployRequest) (e
 	}
 
 	if err := dockerinfra.EnsureImage(ctx, d.client, image); err != nil {
-		if req.LogSink != nil {
-			req.LogSink.Stop()
-		}
 		return "", err
 	}
 	// Past the pull a stop takes the container down instead of interrupting.
@@ -196,17 +175,11 @@ func (d *Driver) Deploy(ctx context.Context, req servingdriver.DeployRequest) (e
 		},
 	})
 	if createErr != nil {
-		if req.LogSink != nil {
-			req.LogSink.Stop()
-		}
 		return "", fmt.Errorf("docker serving: create container: %w", createErr)
 	}
 
 	if _, startErr := d.client.ContainerStart(ctx, created.ID, dockerclient.ContainerStartOptions{}); startErr != nil {
 		_, _ = d.client.ContainerRemove(context.Background(), created.ID, dockerclient.ContainerRemoveOptions{Force: true})
-		if req.LogSink != nil {
-			req.LogSink.Stop()
-		}
 		return "", fmt.Errorf("docker serving: start container: %w", startErr)
 	}
 
@@ -216,10 +189,6 @@ func (d *Driver) Deploy(ctx context.Context, req servingdriver.DeployRequest) (e
 	d.mu.Unlock()
 
 	endpoint = fmt.Sprintf("http://127.0.0.1:%d", req.Port)
-
-	if req.LogSink != nil {
-		go dockerinfra.StreamLogs(d.client, created.ID, logsink.ServiceRunID(req.Name), logsink.RuntimeStep, req.LogSink)
-	}
 
 	wait := d.client.ContainerWait(context.Background(), created.ID, dockerclient.ContainerWaitOptions{
 		Condition: container.WaitConditionNotRunning,
@@ -244,6 +213,10 @@ func (d *Driver) Deploy(ctx context.Context, req servingdriver.DeployRequest) (e
 				}
 			}
 		}
+		last := ""
+		if status == serving.StatusFailed { // the log goes with the container
+			last = dockerinfra.LastLine(context.Background(), d.client, created.ID)
+		}
 		_, _ = d.client.ContainerRemove(context.Background(), created.ID, dockerclient.ContainerRemoveOptions{Force: true})
 		d.mu.Lock()
 		if cs, ok := d.containers[req.RuntimeName]; ok && cs.id == created.ID {
@@ -251,7 +224,7 @@ func (d *Driver) Deploy(ctx context.Context, req servingdriver.DeployRequest) (e
 		}
 		d.mu.Unlock()
 		if req.OnExit != nil {
-			req.OnExit(status)
+			req.OnExit(status, last)
 		}
 	}()
 
@@ -288,6 +261,18 @@ func (d *Driver) Stop(ctx context.Context, runtimeName string) error {
 	}
 	return nil
 }
+
+// Logs reads the log of the service's container.
+func (d *Driver) Logs(ctx context.Context, runtimeName, cursor string, follow bool, emit func(workloadlog.Line) error) error {
+	ids, err := d.findManagedContainers(ctx, runtimeName)
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	return dockerinfra.ReadLogs(ctx, d.client, ids[0], cursor, follow, emit)
+}
+
+// RemoveLog has nothing to do: the log is gone with the container.
+func (d *Driver) RemoveLog(string) error { return nil }
 
 // Recover scans for serving containers from a previous runtime instance and
 // re-attaches exit watchers. Running containers call onRecovered; dead ones call onTerminal.

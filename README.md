@@ -432,16 +432,21 @@ with open(os.path.join(os.environ["PIPER_OUTPUT_DIR"], ".metrics.json"), "w") as
   time Piper stored it. Piper sets no size or key-count limit; keep the
   file small.
 
-**Streaming markers.** A line on stdout or stderr of the form
+**Log lines.** Each line on stdout or stderr of the form
 `PIPER_METRIC <name>=<number>` (for example
-`print(f"PIPER_METRIC loss={loss}", flush=True)`) records a point while the
-step runs, stamped with the line's time. The line also stays in the step's
-log.
+`print(f"PIPER_METRIC loss={loss}", flush=True)`) becomes a point, stamped with
+the time it was printed.
+
+- Piper reads the lines from the step's stored log when the step ends, failed
+  steps included. While the step runs they are only in its log.
+- A step whose log was not stored has none of them, for example one whose
+  container was killed for using too much memory.
 
 Both go to the run's metrics (`GET /api/projects/{project_id}/runs/{id}/metrics`,
 stored in the configured metrics backend). The Experiments page compares the
 runs of an experiment by them, one `step/name` column each, using the last
-value; metric Alert Rules match them as they are recorded. MLflow export
+value. Metric Alert Rules match them when they are recorded, so for both ways a
+rule fires when the step ends. MLflow export
 does not send metrics: it exports a run's params, tags and status.
 
 ### Secrets in manifests

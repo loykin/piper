@@ -73,3 +73,10 @@ func TestValuesIgnoresShortValues(t *testing.T) {
 		t.Fatalf("Values() = %q", got)
 	}
 }
+
+func TestValuesFromEnv(t *testing.T) {
+	got := ValuesFromEnv([]string{"A=one", "NO_VALUE", "B=two=still-value"})
+	if len(got) != 2 || got[0] != "one" || got[1] != "two=still-value" {
+		t.Fatalf("ValuesFromEnv() = %#v", got)
+	}
+}

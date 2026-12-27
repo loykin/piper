@@ -551,24 +551,18 @@ paths:
         schema: { type: string }
     get:
       x-piper-role: viewer
-      parameters:
-        - $ref: "#/components/parameters/LogCursor"
-        - $ref: "#/components/parameters/LogLimit"
-        - $ref: "#/components/parameters/LogSince"
-        - $ref: "#/components/parameters/LogUntil"
-        - $ref: "#/components/parameters/LogSearch"
       responses:
         "200":
-          description: Step logs.
-          headers:
-            X-Next-Cursor:
-              description: Opaque cursor for the next page; absent on the final page.
-              schema: { type: string }
+          description: >-
+            The log of the step's current attempt, oldest line first, with the values of its
+            env hidden: the stored one once the attempt has ended, else what the runtime has
+            now. Empty when there is none.
           content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: "#/components/schemas/LogLine" }
+            text/plain:
+              schema: { type: string }
+        "503":
+          description: The store or the runtime did not answer (log_unavailable, retryable).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/runs/{id}/steps/{step}/logs/stream:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -585,27 +579,14 @@ paths:
       responses:
         "200":
           description: >-
-            Server-sent step log stream. Default messages contain LogLine JSON;
-            each log frame has an SSE id for automatic resume;
-            done marks normal completion; stats_error contains
-            {code,message,retryable} JSON for statistics backend failures.
+            Server-sent log stream of the step's current attempt. Default messages contain
+            LogLine JSON; the SSE id of a frame is an opaque cursor for automatic resume; reset
+            means that the stored log follows, whole, in place of the lines sent so far; done
+            marks that the attempt has ended, with the step's status; stats_error contains
+            {code,message,retryable} JSON when the store or the runtime did not answer.
           content:
             text/event-stream:
               schema: { type: string }
-  /api/projects/{project_id}/stats/capabilities:
-    parameters:
-      - $ref: "#/components/parameters/ProjectID"
-    get:
-      x-piper-role: viewer
-      responses:
-        "200":
-          description: >-
-            The statistics backends of the Member that owns this project, for
-            the Log Viewer's degraded notice. The same StatsStatus the
-            Member's system backends route reports.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/StatsStatus" }
   /api/projects/{project_id}/system-settings:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -896,24 +877,17 @@ paths:
         schema: { type: string }
     get:
       x-piper-role: member
-      parameters:
-        - $ref: "#/components/parameters/LogCursor"
-        - $ref: "#/components/parameters/LogLimit"
-        - $ref: "#/components/parameters/LogSince"
-        - $ref: "#/components/parameters/LogUntil"
-        - $ref: "#/components/parameters/LogSearch"
       responses:
         "200":
-          description: The notebook server's log, one across its starts, oldest line first.
-          headers:
-            X-Next-Cursor:
-              description: Opaque cursor for the next page; absent on the final page.
-              schema: { type: string }
+          description: >-
+            All lines the runtime keeps of the server's log now, oldest first, with its token
+            and the values of its env hidden. Empty when the runtime keeps none.
           content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: "#/components/schemas/LogLine" }
+            text/plain:
+              schema: { type: string }
+        "503":
+          description: The runtime did not answer (log_unavailable, retryable).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/notebooks/{name}/logs/stream:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -929,10 +903,10 @@ paths:
       responses:
         "200":
           description: >-
-            Server-sent notebook server log stream. Default messages contain LogLine JSON;
-            each log frame has an SSE id for automatic resume;
-            done marks normal completion; stats_error contains
-            {code,message,retryable} JSON for statistics backend failures.
+            Server-sent notebook server log stream, read from where the runtime keeps the log. Default
+            messages contain LogLine JSON; the SSE id of a frame is an opaque cursor for
+            automatic resume; done marks that the notebook server has ended, with its status; stats_error
+            contains {code,message,retryable} JSON when the runtime did not answer.
           content:
             text/event-stream:
               schema: { type: string }
@@ -1230,24 +1204,17 @@ paths:
         schema: { type: string }
     get:
       x-piper-role: viewer
-      parameters:
-        - $ref: "#/components/parameters/LogCursor"
-        - $ref: "#/components/parameters/LogLimit"
-        - $ref: "#/components/parameters/LogSince"
-        - $ref: "#/components/parameters/LogUntil"
-        - $ref: "#/components/parameters/LogSearch"
       responses:
         "200":
-          description: The service's log, one across its deployments, oldest line first.
-          headers:
-            X-Next-Cursor:
-              description: Opaque cursor for the next page; absent on the final page.
-              schema: { type: string }
+          description: >-
+            All lines the runtime keeps of the service's log now, oldest first, with the
+            values of its env hidden. Empty when the runtime keeps none.
           content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: "#/components/schemas/LogLine" }
+            text/plain:
+              schema: { type: string }
+        "503":
+          description: The runtime did not answer (log_unavailable, retryable).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/services/{name}/logs/stream:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1263,10 +1230,10 @@ paths:
       responses:
         "200":
           description: >-
-            Server-sent service log stream. Default messages contain LogLine JSON;
-            each log frame has an SSE id for automatic resume;
-            done marks normal completion; stats_error contains
-            {code,message,retryable} JSON for statistics backend failures.
+            Server-sent service log stream, read from where the runtime keeps the log. Default
+            messages contain LogLine JSON; the SSE id of a frame is an opaque cursor for
+            automatic resume; done marks that the service has ended, with its status; stats_error
+            contains {code,message,retryable} JSON when the runtime did not answer.
           content:
             text/event-stream:
               schema: { type: string }
@@ -1468,8 +1435,8 @@ paths:
     get:
       description: >-
         System admin only. Relayed to Member {member_id}. Read-only diagnostic
-        of the Member's artifact store and statistics backends; they are
-        deploy-time configuration (the Member's storage: and stats: blocks).
+        of the Member's artifact store and metric backend; they are deploy-time
+        configuration (the Member's storage: and stats: blocks).
       responses:
         "200":
           description: The Member's backends and their health, without secrets.
@@ -2195,8 +2162,8 @@ paths:
     delete:
       x-piper-role: admin
       description: >-
-        Deletes a file, or a folder and everything in it, permanently. The run,
-        its logs and its metrics stay when its artifacts are deleted. An upload
+        Deletes a file, or a folder and everything in it, permanently. The run
+        and its metrics stay when its files, its steps' logs among them, are deleted. An upload
         is deleted whole; the files of a template version go with the version.
       responses:
         "204":
@@ -2257,28 +2224,6 @@ components:
       type: http
       scheme: bearer
   parameters:
-    LogCursor:
-      name: cursor
-      in: query
-      description: Opaque cursor returned by X-Next-Cursor.
-      schema: { type: string }
-    LogLimit:
-      name: limit
-      in: query
-      schema: { type: integer, minimum: 1, maximum: 5000, default: 1000 }
-    LogSince:
-      name: since
-      in: query
-      schema: { type: string, format: date-time }
-    LogUntil:
-      name: until
-      in: query
-      schema: { type: string, format: date-time }
-    LogSearch:
-      name: search
-      in: query
-      description: Available only when the project Member advertises full_text_search.
-      schema: { type: string }
     LogStreamCursor:
       name: cursor
       in: query
@@ -2538,11 +2483,9 @@ components:
         health: { $ref: "#/components/schemas/BackendHealth" }
     StatsStatus:
       type: object
-      required: [logs_backend, metrics_backend, full_text_search, time_range, metric_key_filter, pending_bytes, health]
+      required: [metrics_backend, time_range, metric_key_filter, pending_bytes, health]
       properties:
-        logs_backend: { type: string, description: "The backend serving logs: the built-in database (sqlite or postgres), or the external backend's scheme." }
         metrics_backend: { type: string, description: "The backend serving metrics: the built-in database (sqlite or postgres), or the external backend's scheme." }
-        full_text_search: { type: boolean }
         time_range: { type: boolean }
         metric_key_filter: { type: boolean }
         pending_bytes: { type: integer, format: int64, minimum: 0 }
@@ -2998,10 +2941,7 @@ components:
     LogLine:
       type: object
       properties:
-        id: { type: integer, format: int64 }
-        event_id: { type: string }
-        project_id: { type: string }
-        ts: { type: string, format: date-time }
+        ts: { type: string, format: date-time, description: Absent where the source has no time for a line (a host process's file). }
         stream: { type: string, enum: [stdout, stderr, combined], description: "combined: the source interleaves stdout and stderr (a container or process log)." }
         line: { type: string }
     StepArtifacts:

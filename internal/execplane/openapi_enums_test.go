@@ -15,7 +15,6 @@ import (
 	"github.com/loykin/piper/internal/credential"
 	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/integration/mlflow"
-	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/membertunnel"
 	"github.com/loykin/piper/internal/notebook"
@@ -27,6 +26,7 @@ import (
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/viewer"
+	"github.com/loykin/piper/internal/workloadlog"
 	"gopkg.in/yaml.v3"
 )
 
@@ -62,12 +62,12 @@ var openAPIEnumValues = map[string][]string{
 	"CreateOrUpdateMlflowIntegrationRequest.artifact_mode": strs(mlflow.ArtifactModeReference),
 	"MlflowRunLink.sync_status": strs(mlflow.SyncStatusPending, mlflow.SyncStatusSyncing, mlflow.SyncStatusSynced,
 		mlflow.SyncStatusDegraded, mlflow.SyncStatusDisabled),
-	// runs (internal/pipeline/run, internal/logsink)
+	// runs (internal/pipeline/run, internal/workloadlog)
 	"Run.status":       runStatuses(),
 	"RunStatus.status": runStatuses(),
 	"Step.status": strs(run.StepPending, run.StepRunning, run.StepDone, run.StepFailed, run.StepSkipped,
 		run.StepCanceled),
-	"LogLine.stream": strs(logsink.StreamStdout, logsink.StreamStderr, logsink.StreamCombined),
+	"LogLine.stream": strs(workloadlog.StreamStdout, workloadlog.StreamStderr, workloadlog.StreamCombined),
 	// schedules (internal/schedule)
 	"Schedule.schedule_type":     scheduleTypes(),
 	"CreateScheduleRequest.type": scheduleTypes(),

@@ -38,7 +38,7 @@ func TestElasticsearchAdapterBulkSearchAndCredential(t *testing.T) {
 			mu.Unlock()
 			_, _ = w.Write([]byte(`{"errors":false}`))
 		case strings.HasSuffix(r.URL.Path, "/_search"):
-			_, _ = w.Write([]byte(`{"hits":{"hits":[{"_source":{"id":7,"event_id":"e7","project_id":"p","run_id":"r","step_name":"s","ts":"2026-08-27T00:00:00Z","stream":"stdout","line":"hello"}}]}}`))
+			_, _ = w.Write([]byte(`{"hits":{"hits":[{"_source":{"id":7,"event_id":"e7","project_id":"p","run_id":"r","step_name":"s","ts":"2026-08-27T00:00:00Z","key":"loss","value":0.5}}]}}`))
 		case strings.HasPrefix(r.URL.Path, "/_index_template/"):
 			// Field mappings are applied unconditionally on Open, regardless
 			// of manage — see openElasticsearch.
@@ -49,12 +49,12 @@ func TestElasticsearchAdapterBulkSearchAndCredential(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	b, err := openElasticsearch(backendURL(server.URL, "elasticsearch", "piper"), map[string]string{"token": "secret"}, 0, 0, false)
+	b, err := openElasticsearch(backendURL(server.URL, "elasticsearch", "piper"), map[string]string{"token": "secret"}, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	line := LogLine{ID: 7, EventID: "e7", ProjectID: "p", RunID: "r", StepName: "s", Ts: time.Date(2026, 8, 27, 0, 0, 0, 0, time.UTC), Stream: "stdout", Line: "hello"}
-	if err = b.AppendLogs(context.Background(), []LogLine{line}); err != nil {
+	point := MetricPoint{ID: 7, EventID: "e7", ProjectID: "p", RunID: "r", StepName: "s", Ts: time.Date(2026, 8, 27, 0, 0, 0, 0, time.UTC), Key: "loss", Value: .5}
+	if err = b.AppendMetrics(context.Background(), []MetricPoint{point}); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()
@@ -63,13 +63,13 @@ func TestElasticsearchAdapterBulkSearchAndCredential(t *testing.T) {
 	if !strings.Contains(gotBulk, `"_id":"e7"`) || !strings.Contains(gotBulk, `"project_id":"p"`) {
 		t.Fatalf("bulk=%s", gotBulk)
 	}
-	page, err := b.QueryLogs(context.Background(), LogQuery{ProjectID: "p", RunID: "r", StepName: "s", Limit: 10})
-	if err != nil || len(page.Lines) != 1 || page.Lines[0].EventID != "e7" {
+	page, err := b.QueryMetrics(context.Background(), MetricQuery{ProjectID: "p", RunID: "r", StepName: "s", Limit: 10})
+	if err != nil || len(page.Points) != 1 || page.Points[0].EventID != "e7" {
 		t.Fatalf("page=%+v err=%v", page, err)
 	}
 }
 
-func TestElasticsearchPurgeTargetsOnlyRequestedSignal(t *testing.T) {
+func TestElasticsearchPurgesTheProjectsMetrics(t *testing.T) {
 	var deleted []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/_delete_by_query") {
@@ -81,20 +81,14 @@ func TestElasticsearchPurgeTargetsOnlyRequestedSignal(t *testing.T) {
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	defer server.Close()
-	b, err := openElasticsearch(backendURL(server.URL, "elasticsearch", "piper"), nil, 0, 0, false)
+	b, err := openElasticsearch(backendURL(server.URL, "elasticsearch", "piper"), nil, 0, false)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if err = b.PurgeProjectLogs(context.Background(), "project-a"); err != nil {
-		t.Fatal(err)
-	}
-	if len(deleted) != 1 || deleted[0] != "/piper-logs/_delete_by_query" {
-		t.Fatalf("log purge paths = %v", deleted)
 	}
 	if err = b.PurgeProjectMetrics(context.Background(), "project-a"); err != nil {
 		t.Fatal(err)
 	}
-	if len(deleted) != 2 || deleted[1] != "/piper-metrics/_delete_by_query" {
+	if len(deleted) != 1 || deleted[0] != "/piper-metrics/_delete_by_query" {
 		t.Fatalf("metric purge paths = %v", deleted)
 	}
 }
@@ -123,7 +117,7 @@ func TestClickHouseAdapterUsesJSONEachRowAndBoundedQuery(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	b, err := openClickHouse(backendURL(server.URL, "clickhouse", "db?metrics_table=metrics"), nil, 0, 0, false)
+	b, err := openClickHouse(backendURL(server.URL, "clickhouse", "db?metrics_table=metrics"), nil, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +131,7 @@ func TestClickHouseAdapterUsesJSONEachRowAndBoundedQuery(t *testing.T) {
 	}
 }
 
-func TestClickHousePurgeTargetsOnlyRequestedSignal(t *testing.T) {
+func TestClickHousePurgesTheProjectsMetrics(t *testing.T) {
 	var deletes []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query().Get("query")
@@ -146,20 +140,14 @@ func TestClickHousePurgeTargetsOnlyRequestedSignal(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	b, err := openClickHouse(backendURL(server.URL, "clickhouse", "stats?logs_table=log_rows&metrics_table=metric_rows"), nil, 0, 0, false)
+	b, err := openClickHouse(backendURL(server.URL, "clickhouse", "stats?metrics_table=metric_rows"), nil, 0, false)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if err = b.PurgeProjectLogs(context.Background(), "project-a"); err != nil {
-		t.Fatal(err)
-	}
-	if len(deletes) != 1 || !strings.Contains(deletes[0], "ALTER TABLE stats.log_rows DELETE") {
-		t.Fatalf("log purge queries = %v", deletes)
 	}
 	if err = b.PurgeProjectMetrics(context.Background(), "project-a"); err != nil {
 		t.Fatal(err)
 	}
-	if len(deletes) != 2 || !strings.Contains(deletes[1], "ALTER TABLE stats.metric_rows DELETE") {
+	if len(deletes) != 1 || !strings.Contains(deletes[0], "ALTER TABLE stats.metric_rows DELETE") {
 		t.Fatalf("metric purge queries = %v", deletes)
 	}
 }
@@ -193,12 +181,12 @@ func TestInfluxAdapterWritesLineProtocolWithoutURLSecrets(t *testing.T) {
 }
 
 func TestBackendURLValidationRejectsLokiAndSecrets(t *testing.T) {
-	for _, tc := range []struct{ kind, url string }{{"logs", "loki://host/x"}, {"logs", "elasticsearch://user:pass@host/x"}, {"metrics", "influxdb://host/b?org=o&token=secret"}, {"logs", "influxdb://host/b?org=o"}} {
-		if err := ValidateBackendURL(tc.kind, tc.url); err == nil {
-			t.Errorf("accepted %s", tc.url)
+	for _, url := range []string{"loki://host/x", "elasticsearch://user:pass@host/x", "influxdb://host/b?org=o&token=secret"} {
+		if err := ValidateBackendURL(url); err == nil {
+			t.Errorf("accepted %s", url)
 		}
 	}
-	if err := ValidateBackendURL("metrics", "influxdb+https://host/bucket?org=acme"); err != nil {
+	if err := ValidateBackendURL("influxdb+https://host/bucket?org=acme"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -211,12 +199,12 @@ func TestManagedRetentionConfiguresNativePolicies(t *testing.T) {
 			_, _ = w.Write([]byte(`{}`))
 		}))
 		defer server.Close()
-		_, err := openElasticsearch(backendURL(server.URL, "elasticsearch", "piper"), nil, 24*time.Hour, 48*time.Hour, true)
+		_, err := openElasticsearch(backendURL(server.URL, "elasticsearch", "piper"), nil, 48*time.Hour, true)
 		if err != nil {
 			t.Fatal(err)
 		}
 		joined := strings.Join(paths, " ")
-		for _, want := range []string{"/_ilm/policy/piper-logs-retention", "/_ilm/policy/piper-metrics-retention", "/_index_template/piper-logs-template", "/_index_template/piper-metrics-template"} {
+		for _, want := range []string{"/_ilm/policy/piper-metrics-retention", "/_index_template/piper-metrics-template"} {
 			if !strings.Contains(joined, want) {
 				t.Fatalf("paths=%v missing %s", paths, want)
 			}
@@ -226,12 +214,12 @@ func TestManagedRetentionConfiguresNativePolicies(t *testing.T) {
 		var queries []string
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { queries = append(queries, r.URL.Query().Get("query")) }))
 		defer server.Close()
-		_, err := openClickHouse(backendURL(server.URL, "clickhouse", "db"), nil, time.Hour, 2*time.Hour, true)
+		_, err := openClickHouse(backendURL(server.URL, "clickhouse", "db"), nil, 2*time.Hour, true)
 		if err != nil {
 			t.Fatal(err)
 		}
 		joined := strings.Join(queries, " ")
-		if !strings.Contains(joined, "TTL toDateTime(ts) + INTERVAL 3600 SECOND") || !strings.Contains(joined, "TTL toDateTime(ts) + INTERVAL 7200 SECOND") {
+		if !strings.Contains(joined, "TTL toDateTime(ts) + INTERVAL 7200 SECOND") {
 			t.Fatalf("queries=%v", queries)
 		}
 	})
@@ -265,9 +253,9 @@ func TestManagedRetentionConfiguresNativePolicies(t *testing.T) {
 // applied its index template, so dynamic mapping turned project_id/run_id/
 // step_name into analyzed "text" fields — the standard analyzer then splits
 // a hyphenated UUID run_id into multiple tokens, silently breaking every
-// term/range filter QueryLogs/QueryMetrics relies on, even though writes
+// term/range filter QueryMetrics relies on, even though writes
 // kept succeeding. Symmetrically, ClickHouse never ran CREATE
-// DATABASE/TABLE, so AppendLogs/AppendMetrics failed outright with "Database
+// DATABASE/TABLE, so AppendMetrics failed outright with "Database
 // ... does not exist". Both must set up schema/mappings unconditionally and
 // gate only the retention policy (ILM policy / TTL clause) on manage.
 func TestSchemaSetupIsUnconditionalOnManage(t *testing.T) {
@@ -286,7 +274,7 @@ func TestSchemaSetupIsUnconditionalOnManage(t *testing.T) {
 			_, _ = w.Write([]byte(`{}`))
 		}))
 		defer server.Close()
-		_, err := openElasticsearch(backendURL(server.URL, "elasticsearch", "piper"), nil, 0, 0, false)
+		_, err := openElasticsearch(backendURL(server.URL, "elasticsearch", "piper"), nil, 0, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -309,7 +297,7 @@ func TestSchemaSetupIsUnconditionalOnManage(t *testing.T) {
 			}
 		}))
 		defer server.Close()
-		_, err := openClickHouse(backendURL(server.URL, "clickhouse", "db"), nil, time.Hour, time.Hour, false)
+		_, err := openClickHouse(backendURL(server.URL, "clickhouse", "db"), nil, time.Hour, false)
 		if err != nil {
 			t.Fatal(err)
 		}

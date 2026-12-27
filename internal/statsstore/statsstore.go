@@ -1,6 +1,6 @@
-// Package statsstore defines Piper's backend-neutral contracts for execution
-// logs and metrics. A Member owns the statistics produced by its runs; Home
-// routes queries to that Member and does not replicate the underlying data.
+// Package statsstore defines Piper's backend-neutral contracts for run
+// metrics. A Member owns the metrics of its runs; Home routes queries to that
+// Member and does not replicate the underlying data.
 package statsstore
 
 import (
@@ -28,17 +28,6 @@ func NormalizeLimit(limit int) int {
 	return limit
 }
 
-type LogLine struct {
-	ID        int64     `json:"id"`
-	EventID   string    `json:"event_id,omitempty"`
-	ProjectID string    `json:"project_id"`
-	RunID     string    `json:"run_id"`
-	StepName  string    `json:"step_name"`
-	Ts        time.Time `json:"ts"`
-	Stream    string    `json:"stream"`
-	Line      string    `json:"line"`
-}
-
 type MetricPoint struct {
 	ID        int64     `json:"id"`
 	EventID   string    `json:"event_id,omitempty"`
@@ -48,17 +37,6 @@ type MetricPoint struct {
 	Key       string    `json:"key"`
 	Value     float64   `json:"value"`
 	Ts        time.Time `json:"ts"`
-}
-
-type LogQuery struct {
-	ProjectID string
-	RunID     string
-	StepName  string
-	Cursor    string
-	Since     time.Time
-	Until     time.Time
-	Search    string
-	Limit     int
 }
 
 type MetricQuery struct {
@@ -72,20 +50,9 @@ type MetricQuery struct {
 	Limit     int
 }
 
-type LogPage struct {
-	Lines      []LogLine `json:"lines"`
-	NextCursor string    `json:"next_cursor,omitempty"`
-}
-
 type MetricPage struct {
 	Points     []MetricPoint `json:"points"`
 	NextCursor string        `json:"next_cursor,omitempty"`
-}
-
-type LogBackend interface {
-	AppendLogs(ctx context.Context, lines []LogLine) error
-	QueryLogs(ctx context.Context, query LogQuery) (LogPage, error)
-	PurgeProjectLogs(ctx context.Context, projectID string) error
 }
 
 type MetricBackend interface {
@@ -94,18 +61,14 @@ type MetricBackend interface {
 	PurgeProjectMetrics(ctx context.Context, projectID string) error
 }
 
-// Capabilities is what the configured statistics backends support.
+// Capabilities is what the configured metric backend supports.
 type Capabilities struct {
-	FullTextSearch  bool
 	TimeRange       bool
 	MetricKeyFilter bool
-	// LogsBackend and MetricsBackend name which backend is actually serving
-	// each half of stats right now — "sqlite" or "postgres" for the
-	// built-in database, or the external backend's scheme ("elasticsearch",
-	// "clickhouse", "influxdb") when stats.logs.url/stats.metrics.url is
-	// configured. Surfaced so an admin can see which backend is live
-	// without reading piper.yaml on the server.
-	LogsBackend    string
+	// MetricsBackend names the backend that serves metrics: "sqlite" or
+	// "postgres" for the built-in database, or the external backend's scheme
+	// ("elasticsearch", "clickhouse", "influxdb") when stats.metrics.url is
+	// set.
 	MetricsBackend string
 }
 
@@ -117,10 +80,9 @@ type Health struct {
 	LastError    string
 }
 
-// Store owns the lifecycle shared by its log and metric backends. closeFn is
-// invoked at most once even when both interfaces share one physical client.
+// Store owns the lifecycle of the metric backend. closeFn is invoked at most
+// once.
 type Store struct {
-	Logs         LogBackend
 	Metrics      MetricBackend
 	Capabilities Capabilities
 
@@ -130,17 +92,12 @@ type Store struct {
 	healthFn  func() Health
 }
 
-func NewStore(logs LogBackend, metrics MetricBackend, capabilities Capabilities, closeFn func() error) *Store {
-	return &Store{Logs: logs, Metrics: metrics, Capabilities: capabilities, closeFn: closeFn}
+func NewStore(metrics MetricBackend, capabilities Capabilities, closeFn func() error) *Store {
+	return &Store{Metrics: metrics, Capabilities: capabilities, closeFn: closeFn}
 }
 
-// PurgeProject removes both signal types through their owning backends. The
-// signal-specific contracts prevent a backend selected only for logs from
-// reaching into metrics storage, and vice versa.
+// PurgeProject removes the project's metrics.
 func (s *Store) PurgeProject(ctx context.Context, projectID string) error {
-	if err := s.Logs.PurgeProjectLogs(ctx, projectID); err != nil {
-		return fmt.Errorf("%w: purge project logs: %w", ErrBackendUnavailable, err)
-	}
 	if err := s.Metrics.PurgeProjectMetrics(ctx, projectID); err != nil {
 		return fmt.Errorf("%w: purge project metrics: %w", ErrBackendUnavailable, err)
 	}

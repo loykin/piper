@@ -29,8 +29,8 @@ import (
 	"github.com/loykin/piper/internal/projectclient"
 	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/security"
-	"github.com/loykin/piper/internal/statsstore"
 	"github.com/loykin/piper/internal/template"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 // relayOwner is a project owner reached through the Home: the Local Member
@@ -821,9 +821,11 @@ func TestRunLogStreamThroughTheHome(t *testing.T) {
 			if err := owner.member.repos.Run.Create(ctx, &run.Run{ID: "run-1", ProjectID: projectID, PipelineName: "p", Status: run.StatusSuccess, StartedAt: time.Now()}); err != nil {
 				t.Fatal(err)
 			}
-			if err := owner.member.stats.Logs.AppendLogs(ctx, []statsstore.LogLine{
-				{ProjectID: projectID, RunID: "run-1", StepName: "train", Ts: time.Now().UTC(), Stream: "stdout", Line: "epoch 1"},
-			}); err != nil {
+			if err := owner.member.repos.Step.Upsert(ctx, &run.Step{ProjectID: projectID, RunID: "run-1", StepName: "train", Status: run.StepDone, Attempts: 1}); err != nil {
+				t.Fatal(err)
+			}
+			line := workloadlog.Format(workloadlog.Line{Ts: time.Now(), Stream: workloadlog.StreamStdout, Text: "epoch 1"}) + "\n"
+			if err := owner.member.store.Put(ctx, objectkey.StepLog(projectID, "run-1", "train", 1), strings.NewReader(line), int64(len(line))); err != nil {
 				t.Fatal(err)
 			}
 			// An unknown run answers 404 before any stream starts.

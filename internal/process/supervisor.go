@@ -129,7 +129,7 @@ func NewProcessSupervisor() *ProcessSupervisor {
 
 // Start launches a process and tracks its lifecycle under spec.Name.
 // If a process with the same name is already running it is stopped first.
-// When spec.LogFile is set, stdout and stderr are redirected to that file.
+// When spec.LogFile is set, stdout and stderr are appended to that file.
 func (s *ProcessSupervisor) Start(spec ProcessSpec, onExit ExitHandler) (pid int, endpoint string, err error) {
 	args := ExpandArgs(spec.Command, spec.Env)
 
@@ -137,11 +137,11 @@ func (s *ProcessSupervisor) Start(spec ProcessSpec, onExit ExitHandler) (pid int
 		if mkErr := os.MkdirAll(filepath.Dir(spec.LogFile), 0o755); mkErr != nil {
 			return 0, "", fmt.Errorf("create log dir for %q: %w", spec.LogFile, mkErr)
 		}
-		// Truncate (>) rather than append (>>) so that a restarted process starts
-		// with a fresh log file: processlog follows it from the start, so appending would re-deliver old lines on every restart.
+		// Append (>>), so that the process goes on at the new end of the file
+		// when processlog has cut it.
 		// Using `"$@"` with `--` correctly handles args that contain spaces or quotes.
 		// exec, so the process a stop waits for is the command, not the shell.
-		args = append([]string{"sh", "-c", `exec "$@" > "$PIPER_LOG_FILE" 2>&1`, "--"}, args...)
+		args = append([]string{"sh", "-c", `exec "$@" >> "$PIPER_LOG_FILE" 2>&1`, "--"}, args...)
 		// Copy Env to avoid mutating the caller's map.
 		newEnv := make(map[string]string, len(spec.Env)+1)
 		for k, v := range spec.Env {
@@ -230,6 +230,16 @@ func (s *ProcessSupervisor) Stop(name string) error {
 		return nil
 	}
 	return err
+}
+
+// Running returns whether the process that has the name now still runs. It
+// answers false for a later process of the same name.
+func (s *ProcessSupervisor) Running(name string) func() bool {
+	now, _ := s.manager.Status(name)
+	return func() bool {
+		st, err := s.manager.Status(name)
+		return err == nil && st.Running && st.PID == now.PID
+	}
 }
 
 func isNotFound(err error) bool {

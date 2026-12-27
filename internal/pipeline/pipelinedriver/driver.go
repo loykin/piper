@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/proto"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 // Handle identifies a running runtime resource (subprocess or container).
@@ -27,11 +27,6 @@ type Handle struct {
 	// TaskPath is the HOST-side path to the task JSON file, when a driver
 	// stages one for piper agent exec. It may contain resolved secrets.
 	TaskPath string
-	// LogPath is the HOST-side file the agent writes the step's output to
-	// (agent.LogFile). The runtime follows it and removes it with its read
-	// offset once the step is over. Empty when the driver streams the
-	// container's output to ExecSpec.LogSink instead.
-	LogPath string
 }
 
 // Exit is the terminal state returned by Wait.
@@ -75,10 +70,6 @@ type ExecSpec struct {
 	// are not here: they travel only in the task file (task.Access).
 	InputDir  string
 	OutputDir string
-
-	// LogSink receives the output of drivers that stream it (docker). A
-	// driver that returns a Handle.LogPath does not use it.
-	LogSink logsink.LogSink
 }
 
 // Driver manages the lifecycle of execution environments for pipeline steps
@@ -111,6 +102,10 @@ type Driver interface {
 	// InfraFailure for one that is gone. An error only means that the driver
 	// could not look; the caller asks again.
 	Recover(ctx context.Context, task *proto.Task, runtimeKey string) (Handle, error)
+
+	// Logs reads the log of the attempt running under runtimeKey as
+	// workloadlog.Read does. It needs no earlier Start or Recover.
+	Logs(ctx context.Context, step proto.StepAttempt, runtimeKey, cursor string, follow bool, emit func(workloadlog.Line) error) error
 }
 
 // TaskHandle is the Handle of task's current attempt, without what only the

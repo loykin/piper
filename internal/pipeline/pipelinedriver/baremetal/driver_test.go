@@ -8,9 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/objectkey"
 	pipelinedriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
 	"github.com/loykin/piper/internal/pipeline/pipelinedriver/drivertest"
 	"github.com/loykin/piper/internal/proto"
+	"github.com/loykin/piper/internal/workloadlog"
 	"github.com/loykin/provisr/core"
 )
 
@@ -327,5 +329,36 @@ func TestBaremetalDriverRecoverCollectsFinishedProcess(t *testing.T) {
 			}
 			assertBaremetalCleanedUp(t, d2, handle)
 		})
+	}
+}
+
+// A driver that never started the step reads its file as the one that did.
+func TestBaremetalDriverLogsReadsTheAgentsFile(t *testing.T) {
+	root := t.TempDir()
+	d, err := New(Config{MetaDir: t.TempDir(), WorkRoot: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := proto.StepAttempt{ProjectID: "p", RunID: "run-1", StepName: "train", Attempt: 2}
+	want := workloadlog.Line{Ts: time.Date(2026, 1, 2, 3, 4, 5, 6, time.UTC), Stream: workloadlog.StreamStderr, Text: "loss went up"}
+	path := objectkey.LocalPath(root, objectkey.StepLog("p", "run-1", "train", 2))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(workloadlog.Format(want)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, follow := range []bool{false, true} {
+		var got []workloadlog.Line
+		if err := d.Logs(context.Background(), step, "key", "", follow, func(l workloadlog.Line) error {
+			l.Cursor = ""
+			got = append(got, l)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || !got[0].Ts.Equal(want.Ts) || got[0].Stream != want.Stream || got[0].Text != want.Text {
+			t.Errorf("follow=%t: lines = %+v, want %+v", follow, got, want)
+		}
 	}
 }

@@ -89,6 +89,14 @@ type Access struct {
 	Token      string `json:"token,omitempty"`
 }
 
+// StepAttempt names one attempt of a step.
+type StepAttempt struct {
+	ProjectID string
+	RunID     string
+	StepName  string
+	Attempt   int
+}
+
 // TaskResult is the result a worker reports back to the server
 type TaskResult struct {
 	ProjectID string             `json:"project_id,omitempty"`

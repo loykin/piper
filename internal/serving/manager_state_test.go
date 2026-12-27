@@ -3,6 +3,7 @@ package serving
 import (
 	"context"
 	"errors"
+	"github.com/loykin/piper/internal/workloadlog"
 	"strings"
 	"testing"
 	"time"
@@ -98,7 +99,11 @@ func (d *stateTestDriver) Deploy(_ context.Context, svc ModelService, _ Resolved
 	}
 	return nil, errors.New("not implemented")
 }
-func (d *stateTestDriver) Stop(context.Context, *Service) error { return d.stopErr }
+func (*stateTestDriver) Logs(context.Context, *Service, string, bool, func(workloadlog.Line) error) error {
+	return nil
+}
+func (*stateTestDriver) RemoveLog(context.Context, *Service) error { return nil }
+func (d *stateTestDriver) Stop(context.Context, *Service) error    { return d.stopErr }
 func (d *stateTestDriver) Restart(_ context.Context, _ ModelService, _ ResolvedModel, _ string) error {
 	return errors.New("not implemented")
 }

@@ -2,6 +2,7 @@ package run
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/statsstore"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 // injectProjectContext is a test middleware that injects a project context with admin role.
@@ -70,16 +72,6 @@ type fakeSteps struct {
 
 func (f fakeSteps) List(context.Context, string, string) ([]*Step, error) { return f.runs.steps, nil }
 
-type fakeLogs struct {
-	statsstore.LogBackend
-	query statsstore.LogQuery // the last one
-}
-
-func (f *fakeLogs) QueryLogs(_ context.Context, q statsstore.LogQuery) (statsstore.LogPage, error) {
-	f.query = q
-	return statsstore.LogPage{}, nil
-}
-
 type fakeMetrics struct {
 	statsstore.MetricBackend
 	query func(statsstore.MetricQuery) (statsstore.MetricPage, error)
@@ -96,7 +88,7 @@ func newTestRouter(runs *fakeRuns, deps HandlerDeps) *gin.Engine {
 	deps.Runs = runs
 	deps.Steps = fakeSteps{runs: runs}
 	if deps.Stats == nil {
-		deps.Stats = statsstore.NewStore(&fakeLogs{}, nil, statsstore.Capabilities{}, nil)
+		deps.Stats = statsstore.NewStore(nil, statsstore.Capabilities{}, nil)
 	}
 	if deps.Submit == nil {
 		deps.Submit = func(context.Context, SubmitRequest) (string, error) { return "run-1", nil }
@@ -119,16 +111,63 @@ func knownRun(status string) *fakeRuns {
 	return &fakeRuns{run: &Run{ID: "run-1", ProjectID: "test-proj", Status: status}}
 }
 
-// A step's log is the run's and the step's; its stream ends with the run.
-func TestStepLogRoutesReadTheStepsLog(t *testing.T) {
-	for _, path := range []string{"/runs/run-1/steps/train/logs", "/runs/run-1/steps/train/logs/stream"} {
-		logs := &fakeLogs{}
-		router := newTestRouter(knownRun(StatusSuccess), HandlerDeps{Stats: statsstore.NewStore(logs, nil, statsstore.Capabilities{}, nil)})
-		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
-		if rec.Code != http.StatusOK || logs.query != (statsstore.LogQuery{ProjectID: "test-proj", RunID: "run-1", StepName: "train"}) {
-			t.Errorf("GET %s: status=%d query=%+v", path, rec.Code, logs.query)
+// A step's log is the one of its current attempt. Its stream ends when the
+// attempt has: with the stored log, or with the step. A step without a stored log
+// that ended before this process started is read from the runtime, not followed.
+func TestStepLogRoutesReadTheCurrentAttemptsLog(t *testing.T) {
+	for name, tc := range map[string]struct {
+		step   Step
+		stored bool
+		text   string
+		done   string // the status in the stream's end
+	}{
+		"stored":            {Step{Status: StepDone, Attempts: 2}, true, "attempt 2 follow false\n", StepDone},
+		"stored, no result": {Step{Status: StepRunning, Attempts: 1}, true, "attempt 1 follow false\n", StepRunning},
+		"ended, not stored": {Step{Status: StepFailed, Attempts: 1}, false, "attempt 1 follow false\n", StepFailed},
+		"never started":     {Step{Status: StepSkipped}, false, "", StepSkipped},
+	} {
+		runs := knownRun(StatusRunning)
+		step := tc.step
+		step.StepName = "train"
+		runs.steps = []*Step{{StepName: "prep", Status: StepDone, Attempts: 7}, &step}
+		router := newTestRouter(runs, HandlerDeps{StepLog: func(_ context.Context, s *Step) (workloadlog.Read, bool, error) {
+			return func(_ context.Context, _ string, follow bool, emit func(workloadlog.Line) error) error {
+				return emit(workloadlog.Line{Text: fmt.Sprintf("attempt %d follow %t", s.Attempts, follow)})
+			}, tc.stored, nil
+		}})
+		get := func(path string) string {
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%s: GET %s = %d: %s", name, path, rec.Code, rec.Body)
+			}
+			return rec.Body.String()
 		}
+		if got := get("/runs/run-1/steps/train/logs"); got != tc.text {
+			t.Errorf("%s: log = %q, want %q", name, got, tc.text)
+		}
+		stream := get("/runs/run-1/steps/train/logs/stream")
+		if !strings.Contains(stream, strings.TrimSuffix(tc.text, "\n")) || !strings.HasSuffix(stream, `data: {"status":"`+tc.done+"\"}\n\n") {
+			t.Errorf("%s: stream = %q", name, stream)
+		}
+	}
+}
+
+func TestStepLogOfAnUnreadableStoreIsUnavailable(t *testing.T) {
+	runs := knownRun(StatusSuccess)
+	runs.steps = []*Step{{StepName: "train", Status: StepDone, Attempts: 1}}
+	router := newTestRouter(runs, HandlerDeps{StepLog: func(context.Context, *Step) (workloadlog.Read, bool, error) {
+		return nil, false, errors.New("store is down")
+	}})
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs/run-1/steps/train/logs", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("GET logs = %d, want 503", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs/run-1/steps/train/logs/stream", nil))
+	if body := rec.Body.String(); !strings.Contains(body, "event: stats_error") || strings.Contains(body, "event: done") {
+		t.Errorf("stream = %q", body)
 	}
 }
 
@@ -156,7 +195,7 @@ func TestGetMetricsReturnsCursorPageWithLegacyArrayBody(t *testing.T) {
 		}
 		return statsstore.MetricPage{Points: []statsstore.MetricPoint{{ID: 2, Key: "loss"}}, NextCursor: next}, nil
 	}}
-	router := newTestRouter(knownRun(StatusRunning), HandlerDeps{Stats: statsstore.NewStore(&fakeLogs{}, metrics, statsstore.Capabilities{}, nil)})
+	router := newTestRouter(knownRun(StatusRunning), HandlerDeps{Stats: statsstore.NewStore(metrics, statsstore.Capabilities{}, nil)})
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs/run-1/metrics?step=train&key=loss&limit=1", nil))
 	if rec.Code != http.StatusOK || rec.Header().Get("X-Next-Cursor") != next || !strings.HasPrefix(rec.Body.String(), "[") {

@@ -25,7 +25,7 @@ type ProcessSpec struct {
 	// Sets CUDA_VISIBLE_DEVICES and ROCR_VISIBLE_DEVICES.
 	// Empty string leaves the host defaults unchanged.
 	GPUs string
-	// LogFile redirects stdout and stderr of the process to this file path.
+	// LogFile is the file stdout and stderr of the process are appended to.
 	// The file and its parent directory are created if they do not exist.
 	// Empty means no redirection (inherit parent's stdout/stderr).
 	LogFile string

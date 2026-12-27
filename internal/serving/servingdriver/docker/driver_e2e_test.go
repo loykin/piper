@@ -101,7 +101,7 @@ func TestServingDockerE2E_DeployStopCrashRecover(t *testing.T) {
 		Command:     servingDockerHTTPCommand(port1),
 		Port:        port1,
 		HealthPath:  "/",
-		OnExit:      func(status string) { exitCh <- status },
+		OnExit:      func(status, _ string) { exitCh <- status },
 	})
 	if err != nil {
 		t.Fatalf("deploy: %v", err)

@@ -15,7 +15,7 @@ function backends(storeURL: string, credentialRef: string) {
       health: { state: 'healthy', message: '' },
     },
     stats: {
-      logs_backend: 'database', metrics_backend: 'database', full_text_search: false, time_range: true,
+      metrics_backend: 'sqlite', time_range: true,
       metric_key_filter: true, pending_bytes: 0, health: { state: 'healthy', message: '' },
     },
   }

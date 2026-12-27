@@ -15,9 +15,10 @@ import (
 
 var ErrSpoolFull = errors.New("statistics spool is full")
 
+// spoolSuffix ends the name of every record's file.
+const spoolSuffix = "-metrics.json"
+
 type spoolRecord struct {
-	Kind    string        `json:"kind"`
-	Logs    []LogLine     `json:"logs,omitempty"`
 	Metrics []MetricPoint `json:"metrics,omitempty"`
 }
 
@@ -47,7 +48,7 @@ func openDiskSpool(dir string, maxBytes int64) (*diskSpool, error) {
 		return nil, fmt.Errorf("scan statistics spool: %w", err)
 	}
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), spoolSuffix) {
 			continue
 		}
 		info, err := entry.Info()
@@ -64,24 +65,7 @@ func openDiskSpool(dir string, maxBytes int64) (*diskSpool, error) {
 	return s, nil
 }
 
-func (s *diskSpool) assignLogs(lines []LogLine) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for i := range lines {
-		if lines[i].ID <= 0 {
-			s.nextID++
-			lines[i].ID = s.nextID
-		} else if lines[i].ID > s.nextID {
-			s.nextID = lines[i].ID
-		}
-		if lines[i].EventID == "" {
-			lines[i].EventID = newEventID()
-		}
-	}
-	return s.persistSequenceLocked()
-}
-
-func (s *diskSpool) assignMetrics(points []MetricPoint) error {
+func (s *diskSpool) assign(points []MetricPoint) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range points {
@@ -116,7 +100,7 @@ func (s *diskSpool) put(record spoolRecord) (string, error) {
 		return "", ErrSpoolFull
 	}
 	s.serial++
-	name := fmt.Sprintf("%020d-%06d-%s.json", time.Now().UTC().UnixNano(), s.serial, record.Kind)
+	name := fmt.Sprintf("%020d-%06d%s", time.Now().UTC().UnixNano(), s.serial, spoolSuffix)
 	tmp := filepath.Join(s.dir, "."+name+".tmp")
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -144,7 +128,7 @@ func (s *diskSpool) put(record spoolRecord) (string, error) {
 	return name, nil
 }
 
-func (s *diskSpool) records(kind string) ([]namedSpoolRecord, error) {
+func (s *diskSpool) records() ([]namedSpoolRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entries, err := os.ReadDir(s.dir)
@@ -153,7 +137,7 @@ func (s *diskSpool) records(kind string) ([]namedSpoolRecord, error) {
 	}
 	var result []namedSpoolRecord
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), "-"+kind+".json") {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), spoolSuffix) {
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(s.dir, entry.Name()))
@@ -189,7 +173,7 @@ func (s *diskSpool) ack(record namedSpoolRecord) error {
 	return syncDir(s.dir)
 }
 
-func (s *diskSpool) purge(kind, projectID string) error {
+func (s *diskSpool) purge(projectID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entries, err := os.ReadDir(s.dir)
@@ -197,7 +181,7 @@ func (s *diskSpool) purge(kind, projectID string) error {
 		return err
 	}
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), spoolSuffix) {
 			continue
 		}
 		path := filepath.Join(s.dir, entry.Name())
@@ -209,25 +193,14 @@ func (s *diskSpool) purge(kind, projectID string) error {
 		if err := json.Unmarshal(data, &record); err != nil {
 			return err
 		}
-		if kind == "logs" {
-			logs := record.Logs[:0]
-			for _, line := range record.Logs {
-				if line.ProjectID != projectID {
-					logs = append(logs, line)
-				}
+		metrics := record.Metrics[:0]
+		for _, point := range record.Metrics {
+			if point.ProjectID != projectID {
+				metrics = append(metrics, point)
 			}
-			record.Logs = logs
 		}
-		if kind == "metrics" {
-			metrics := record.Metrics[:0]
-			for _, point := range record.Metrics {
-				if point.ProjectID != projectID {
-					metrics = append(metrics, point)
-				}
-			}
-			record.Metrics = metrics
-		}
-		if len(record.Logs) == 0 && len(record.Metrics) == 0 {
+		record.Metrics = metrics
+		if len(record.Metrics) == 0 {
 			if err := os.Remove(path); err != nil {
 				return err
 			}

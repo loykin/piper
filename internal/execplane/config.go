@@ -42,7 +42,7 @@ type Config struct {
 	// When empty, falls back to the built-in file server.
 	Storage StorageConfig `yaml:"storage" mapstructure:"storage"`
 
-	// Stats controls retention and future external backends for run logs and metrics.
+	// Stats controls retention and the external backend of run metrics.
 	// Empty backend URLs use the execution database.
 	Stats StatsConfig `yaml:"stats" mapstructure:"stats"`
 
@@ -239,7 +239,6 @@ type RetentionConfig struct {
 
 type StatsConfig struct {
 	Spool   StatsSpoolConfig   `yaml:"spool" mapstructure:"spool"`
-	Logs    StatsBackendConfig `yaml:"logs" mapstructure:"logs"`
 	Metrics StatsBackendConfig `yaml:"metrics" mapstructure:"metrics"`
 }
 
@@ -293,7 +292,6 @@ func DefaultConfig() Config {
 		},
 		Stats: StatsConfig{
 			Spool:   StatsSpoolConfig{MaxBytes: 1 << 30},
-			Logs:    StatsBackendConfig{ManageRetention: true},
 			Metrics: StatsBackendConfig{ManageRetention: true},
 		},
 		Schedule: ScheduleConfig{
@@ -337,16 +335,10 @@ func (c Config) Validate() error {
 	if c.Stats.Spool.MaxBytes < 0 {
 		return fmt.Errorf("stats.spool.max_bytes must not be negative")
 	}
-	if c.Stats.Logs.Retention < 0 {
-		return fmt.Errorf("stats.logs.retention must not be negative")
-	}
 	if c.Stats.Metrics.Retention < 0 {
 		return fmt.Errorf("stats.metrics.retention must not be negative")
 	}
-	if err := statsstore.ValidateBackendURL("logs", c.Stats.Logs.URL); err != nil {
-		return err
-	}
-	if err := statsstore.ValidateBackendURL("metrics", c.Stats.Metrics.URL); err != nil {
+	if err := statsstore.ValidateBackendURL(c.Stats.Metrics.URL); err != nil {
 		return err
 	}
 	switch c.DB.Driver {

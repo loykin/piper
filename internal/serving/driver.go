@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/loykin/piper/internal/proto"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 // ErrModelNotFound marks a model reference that names nothing: a run, an
@@ -69,4 +70,10 @@ type Driver interface {
 	// That is the driver's last report for this deployment; the next Deploy of
 	// the name is a new one.
 	Stop(ctx context.Context, svc *Service) error
+	// Logs reads the log the runtime keeps of svc as workloadlog.Read does,
+	// with the values of its env masked.
+	Logs(ctx context.Context, svc *Service, cursor string, follow bool, emit func(workloadlog.Line) error) error
+	// RemoveLog deletes what the runtime still keeps of a stopped service's
+	// log; Manager calls it when the service is deleted.
+	RemoveLog(ctx context.Context, svc *Service) error
 }

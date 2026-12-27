@@ -5,7 +5,6 @@ import (
 
 	"github.com/loykin/piper/internal/access"
 	k8spipeline "github.com/loykin/piper/internal/k8sruntime/pipeline"
-	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/queue"
 	"k8s.io/client-go/kubernetes"
@@ -17,7 +16,6 @@ const localK8sRuntimeID = "piper-k8s-runtime"
 // execution. The client is expected to target the cluster owned by this Piper
 // installation.
 type K8sBackendConfig struct {
-	Context             context.Context
 	Client              kubernetes.Interface
 	Namespaces          []string
 	PipelineRunnerImage string
@@ -25,7 +23,6 @@ type K8sBackendConfig struct {
 	TTLAfterFinished    *int32
 	// PrepareStep is access.PrepareStep, called right before an attempt starts.
 	PrepareStep func(ctx context.Context, task *proto.Task) (access.StepPlan, error)
-	LogStore    logsink.Store
 	Complete    func(proto.TaskResult) error
 }
 
@@ -38,7 +35,6 @@ type K8sBackend struct {
 func NewK8sBackend(cfg K8sBackendConfig) (*K8sBackend, error) {
 	w, err := k8spipeline.New(k8spipeline.Config{
 		RuntimeID:   localK8sRuntimeID,
-		Context:     cfg.Context,
 		PrepareStep: cfg.PrepareStep,
 		K8s: k8spipeline.K8sConfig{
 			Client:               cfg.Client,
@@ -48,7 +44,6 @@ func NewK8sBackend(cfg K8sBackendConfig) (*K8sBackend, error) {
 			TTLAfterFinished:     cfg.TTLAfterFinished,
 		},
 		ReportResult: cfg.Complete,
-		LogStore:     cfg.LogStore,
 	})
 	if err != nil {
 		return nil, err

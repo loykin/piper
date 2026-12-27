@@ -3,6 +3,7 @@ package projectcleanup
 import (
 	"context"
 	"errors"
+	"github.com/loykin/piper/internal/workloadlog"
 	"os"
 	"strings"
 	"testing"
@@ -159,7 +160,11 @@ func (d *fakeNotebookDriver) ProvisionVolume(context.Context, *notebook.Notebook
 func (d *fakeNotebookDriver) Start(context.Context, notebook.Notebook, *notebook.NotebookVolume, string) (*notebook.NotebookServer, error) {
 	return nil, errors.New("not implemented")
 }
-func (d *fakeNotebookDriver) Stop(context.Context, *notebook.NotebookServer) error { return d.stopErr }
+func (*fakeNotebookDriver) Logs(context.Context, *notebook.NotebookServer, string, bool, func(workloadlog.Line) error) error {
+	return nil
+}
+func (*fakeNotebookDriver) RemoveLog(context.Context, *notebook.NotebookServer) error { return nil }
+func (d *fakeNotebookDriver) Stop(context.Context, *notebook.NotebookServer) error    { return d.stopErr }
 func (d *fakeNotebookDriver) DeprovisionVolume(context.Context, *notebook.NotebookVolume) error {
 	return nil
 }
@@ -245,7 +250,11 @@ func (d *fakeServiceDriver) ValidateSpec(serving.ModelService) error { return ni
 func (d *fakeServiceDriver) Deploy(context.Context, serving.ModelService, serving.ResolvedModel, string) (*serving.Service, error) {
 	return nil, errors.New("not implemented")
 }
-func (d *fakeServiceDriver) Stop(context.Context, *serving.Service) error { return d.stopErr }
+func (*fakeServiceDriver) Logs(context.Context, *serving.Service, string, bool, func(workloadlog.Line) error) error {
+	return nil
+}
+func (*fakeServiceDriver) RemoveLog(context.Context, *serving.Service) error { return nil }
+func (d *fakeServiceDriver) Stop(context.Context, *serving.Service) error    { return d.stopErr }
 
 // ---- run fakes ----
 

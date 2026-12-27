@@ -302,47 +302,6 @@ func TestHistoriesShareHistoryEntry(t *testing.T) {
 	}
 }
 
-// TestStatsStatusIsOneSchema keeps one shape for the statistics backends'
-// status: the project route the Log Viewer reads and the Member's system
-// backends route both answer StatsStatus.
-func TestStatsStatusIsOneSchema(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot, "docs", "reference", "openapi.yaml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var spec struct {
-		Paths map[string]map[string]yaml.Node `yaml:"paths"`
-	}
-	if err := yaml.Unmarshal(raw, &spec); err != nil {
-		t.Fatal(err)
-	}
-	okSchema := func(path string) map[string]any {
-		var op struct {
-			Responses map[string]struct {
-				Content map[string]struct {
-					Schema map[string]any `yaml:"schema"`
-				} `yaml:"content"`
-			} `yaml:"responses"`
-		}
-		node := spec.Paths[path]["get"]
-		if err := node.Decode(&op); err != nil {
-			t.Fatalf("GET %s: %v", path, err)
-		}
-		return op.Responses["200"].Content["application/json"].Schema
-	}
-	if s := okSchema("/api/projects/{project_id}/stats/capabilities"); !isRefTo(s, "StatsStatus") {
-		t.Errorf("GET stats/capabilities 200 = %v, want $ref StatsStatus", s)
-	}
-	if s := okSchema("/api/system/federation/members/{member_id}/backends"); !isRefTo(s, "MemberBackends") {
-		t.Errorf("GET backends 200 = %v, want $ref MemberBackends", s)
-	}
-	props, _ := loadOpenAPISchemas(t)["MemberBackends"]["properties"].(map[string]any)
-	stats, _ := props["stats"].(map[string]any)
-	if !isRefTo(stats, "StatsStatus") {
-		t.Errorf("MemberBackends.stats = %v, want $ref StatsStatus", stats)
-	}
-}
-
 func loadOpenAPISchemas(t *testing.T) map[string]map[string]any {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(repoRoot, "docs", "reference", "openapi.yaml"))

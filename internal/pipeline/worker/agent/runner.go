@@ -12,20 +12,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/executor"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/srcfetch"
 	"github.com/loykin/piper/internal/storage"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 // Config holds Runner configuration.
@@ -46,9 +45,8 @@ type Config struct {
 	GitToken string
 	GitUser  string
 
-	// LogFile receives the step's output (baremetal). When nil it goes to
-	// the agent's own stdout and stderr, which docker and k8s keep.
-	LogFile *LogFile
+	// Log takes the step's output. Required.
+	Log *StepLog
 }
 
 // Runner executes a single task.
@@ -63,6 +61,9 @@ type Runner struct {
 func New(cfg Config) (*Runner, error) {
 	if cfg.OutputDir == "" || cfg.InputDir == "" {
 		return nil, fmt.Errorf("agent: --output-dir and --input-dir are required")
+	}
+	if cfg.Log == nil {
+		return nil, fmt.Errorf("agent: a step log is required")
 	}
 
 	r := &Runner{
@@ -85,9 +86,17 @@ func New(cfg Config) (*Runner, error) {
 	return r, nil
 }
 
-// Run executes a task and returns the TaskResult.
+// Run executes a task, stores its log and returns the TaskResult.
 // The caller is responsible for reporting the result (HTTP or result file).
 func (r *Runner) Run(ctx context.Context, task *proto.Task) proto.TaskResult {
+	result := r.run(ctx, task)
+	if err := r.cfg.Log.store(ctx, r.store); err != nil {
+		slog.Warn("the step's log could not be stored", "task_id", task.ID, "err", err)
+	}
+	return result
+}
+
+func (r *Runner) run(ctx context.Context, task *proto.Task) proto.TaskResult {
 	startedAt := time.Now()
 
 	var step pipeline.Step
@@ -203,11 +212,7 @@ func (r *Runner) execute(
 	task *proto.Task,
 	outputDir string,
 ) (string, error) {
-	// io.Writer that intercepts stdout/stderr line by line
-	stdoutW, stderrW := linesTo(os.Stdout), linesTo(os.Stderr)
-	if r.cfg.LogFile != nil {
-		stdoutW, stderrW = r.cfg.LogFile.Writer(logsink.StreamStdout), r.cfg.LogFile.Writer(logsink.StreamStderr)
-	}
+	stdoutW, stderrW := r.cfg.Log.Writer(workloadlog.StreamStdout), r.cfg.Log.Writer(workloadlog.StreamStderr)
 
 	cfg := executor.ExecConfig{
 		// Steps without a fetched source must run inside their own isolated
@@ -246,10 +251,6 @@ func (r *Runner) execute(
 type lineWriter struct {
 	writeLine func(line string)
 	buf       []byte
-}
-
-func linesTo(w io.Writer) *lineWriter {
-	return &lineWriter{writeLine: func(line string) { _, _ = fmt.Fprintln(w, line) }}
 }
 
 func (w *lineWriter) Write(p []byte) (int, error) {

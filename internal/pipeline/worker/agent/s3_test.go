@@ -66,13 +66,10 @@ func TestRun_s3_artifact_upload(t *testing.T) {
 	srv, store := fakeS3(t)
 	dir := t.TempDir()
 
-	r, err := agent.New(agent.Config{
+	cfg := agent.Config{
 		OutputDir: dir,
 		InputDir:  dir,
 		Access:    proto.Access{StorageURL: fakeS3StorageURL(srv)},
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 
 	task := makeTask(t, pipeline.Step{
@@ -84,7 +81,7 @@ func TestRun_s3_artifact_upload(t *testing.T) {
 			{Name: "result", Path: "result.txt"},
 		},
 	})
-	r.Run(context.Background(), task)
+	runTask(t, cfg, task)
 
 	// Verify that the file was uploaded to the store
 	prefix := objectkey.Artifact("project-a", task.RunID, "upload-step", "result") + "/"
@@ -115,13 +112,10 @@ func TestRun_s3_artifact_input_output(t *testing.T) {
 	}
 
 	outDir := t.TempDir()
-	r, err := agent.New(agent.Config{
+	cfg := agent.Config{
 		OutputDir: outDir,
 		InputDir:  outDir,
 		Access:    proto.Access{StorageURL: fakeS3StorageURL(srv)},
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 
 	task := makeTaskWithRunID(t, pipeline.Step{
@@ -136,7 +130,7 @@ func TestRun_s3_artifact_input_output(t *testing.T) {
 			{Name: "out", Path: "out.txt"},
 		},
 	}, runID)
-	r.Run(context.Background(), task)
+	runTask(t, cfg, task)
 
 	// Verify that the output was uploaded to the store
 	outPrefix := objectkey.Artifact("project-a", runID, "consume-step", "out") + "/"
@@ -156,13 +150,10 @@ func TestRun_s3_cleansLocalWorkdirAfterRun(t *testing.T) {
 	srv, _ := fakeS3(t)
 
 	outDir := t.TempDir()
-	r, err := agent.New(agent.Config{
+	cfg := agent.Config{
 		OutputDir: outDir,
 		InputDir:  outDir,
 		Access:    proto.Access{StorageURL: fakeS3StorageURL(srv)},
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 
 	task := makeTask(t, pipeline.Step{
@@ -172,7 +163,7 @@ func TestRun_s3_cleansLocalWorkdirAfterRun(t *testing.T) {
 		},
 		Outputs: []pipeline.Artifact{{Name: "out", Path: "out.txt"}},
 	})
-	r.Run(context.Background(), task)
+	runTask(t, cfg, task)
 
 	dir := stepDir(outDir, task.RunID, "clean-step")
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
@@ -193,13 +184,10 @@ func TestRun_s3_parallelConsumersUseIsolatedInputDirs(t *testing.T) {
 	}
 
 	outDir := t.TempDir()
-	r, err := agent.New(agent.Config{
+	cfg := agent.Config{
 		OutputDir: outDir,
 		InputDir:  outDir,
 		Access:    proto.Access{StorageURL: fakeS3StorageURL(srv)},
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 
 	makeConsumer := func(name, command string) *proto.Task {
@@ -221,8 +209,8 @@ func TestRun_s3_parallelConsumersUseIsolatedInputDirs(t *testing.T) {
 	fast := makeConsumer("fast", "cat $PIPER_INPUT_DIR/seed/seed.txt > $PIPER_OUTPUT_DIR/result.txt")
 
 	results := make(chan proto.TaskResult, 2)
-	go func() { results <- r.Run(context.Background(), slow) }()
-	go func() { results <- r.Run(context.Background(), fast) }()
+	go func() { results <- runTask(t, cfg, slow) }()
+	go func() { results <- runTask(t, cfg, fast) }()
 
 	for range 2 {
 		result := <-results

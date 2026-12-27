@@ -4,8 +4,8 @@ package notebookdriver
 import (
 	"context"
 
-	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/notebook"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 // Driver controls a notebook execution backend.
@@ -17,6 +17,11 @@ type Driver interface {
 	ValidateSpec(notebook.Notebook) error
 	Start(context.Context, StartRequest) (*StartedHandle, error)
 	Stop(context.Context, string) error
+	// Logs reads the log of the server with this runtime name as
+	// workloadlog.Read does, unmasked.
+	Logs(ctx context.Context, runtimeName, cursor string, follow bool, emit func(workloadlog.Line) error) error
+	// RemoveLog deletes what is kept of the log of a stopped server.
+	RemoveLog(runtimeName string) error
 }
 
 // Recoverable is implemented by drivers that can rediscover workloads after a
@@ -47,7 +52,6 @@ type StartRequest struct {
 	BaseURL     string
 	ExtraEnv    []string // merged plain + resolved secret env vars ("KEY=value")
 	OnExit      func(status string)
-	LogSink     logsink.LogSink
 }
 
 type StartedHandle struct {

@@ -83,3 +83,18 @@ test('project create is blocked when no Member is connected', async ({ page }) =
   await expect(page.locator('#project-owner-member')).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Create Project' })).toBeDisabled()
 })
+
+// A project keeps its owner, so between several Members the person chooses.
+test('project create leaves the choice between several Members open', async ({ page }) => {
+  await routeMembers(page, [member('member-a', 'connected'), member('member-b', 'connected')])
+  await page.goto('/ui/projects/new')
+  const owner = page.locator('#project-owner-member')
+  await expect(owner).toContainText('Select a Member')
+  await page.getByLabel('Project ID').fill('p1')
+  await page.getByLabel('Name', { exact: true }).fill('P1')
+  await page.getByRole('button', { name: 'Create Project' }).click()
+  await expect(page.getByText('Owner Member is required.')).toBeVisible()
+  await owner.click()
+  await page.getByRole('option', { name: 'member-b (connected)' }).click()
+  await expect(owner).toContainText('member-b')
+})

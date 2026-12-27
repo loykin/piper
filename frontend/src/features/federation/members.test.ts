@@ -23,9 +23,15 @@ describe('resolveMemberChoices', () => {
     expect(choices.blockedReason).toBe('')
   })
 
-  it('defaults to the first connected Member on a Home without a Local Member', () => {
-    const choices = resolveMemberChoices([member('member-a', 'never_connected'), member('member-b'), member('member-c')], false, false)
+  it('defaults to the only connected Member on a Home without a Local Member', () => {
+    const choices = resolveMemberChoices([member('member-a', 'never_connected'), member('member-b')], false, false)
     expect(choices.defaultMemberId).toBe('member-b')
+  })
+
+  it('leaves the choice open between several connected Members', () => {
+    const choices = resolveMemberChoices([member('member-b'), member('member-c')], false, false)
+    expect(choices.defaultMemberId).toBe('')
+    expect(choices.blockedReason).toBe('')
   })
 
   it('lists Members that are not connected but disables them, with their state as the reason', () => {

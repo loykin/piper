@@ -30,8 +30,9 @@ Member, not to the Home: a page that shows them takes a Member (a
 `MemberSelect` over `useMemberChoices()`) and keys its queries by the
 Member id. The directory carries each Member's connection state, polled:
 only a `connected` Member can be picked (every call to another answers
-503), the default is the Local Member when connected, otherwise the first
-connected one, and a page shows `choices.blockedReason` when none is
+503), the default is the Local Member when connected, otherwise the only
+connected one (a project keeps its owner, so between several the person
+chooses), and a page shows `choices.blockedReason` when none is
 connected. A page that takes a Member from the URL does not call one that
 is not connected (`memberUnavailableReason`); it says why instead
 ([design/federation.md#connection-state](../../design/federation.md#connection-state)). A project

@@ -1,6 +1,7 @@
 import { ExternalLink, RefreshCw, Square, Trash2 } from 'lucide-react'
 import { PanelTemplate } from '@loykin/designkit'
 import { useSidePanel } from '@loykin/side-panel'
+import { buttonVariants } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import StatusBadge from '@/shared/components/StatusBadge'
 import { YamlMirror } from '@/components/ui/yaml-mirror'
@@ -40,9 +41,9 @@ export function NotebookDetailPanel({ name, projectId }: { name: string; project
       actions={
         <div className="flex items-center gap-1">
           {notebook.status === 'running' && can('ANY /notebooks/{name}/proxy/{path}') && (
-            <a href={notebookProxyURL(projectId, notebook.name)} target="_blank" rel="noreferrer" aria-label="Open"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-[min(var(--radius-md),12px)] text-primary hover:bg-muted">
-              <ExternalLink size={14} />
+            <a href={notebookProxyURL(projectId, notebook.name)} target="_blank" rel="noreferrer"
+              className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+              <ExternalLink /> Open
             </a>
           )}
           {notebook.status === 'running' && can('POST /notebooks/{name}/stop') && (

@@ -40,6 +40,7 @@ export default function ProjectCreatePage() {
     control,
     register,
     handleSubmit,
+    getValues,
     setValue,
     formState: { errors },
   } = useForm<ProjectValues>({
@@ -47,13 +48,14 @@ export default function ProjectCreatePage() {
     defaultValues: { id: '', name: '', description: '', ownerMemberID: '' },
   })
 
-  // The Local Member when this Home runs one, otherwise the first connected
-  // Member is preselected. Only a connected Member can own a new project:
+  // The Local Member when this Home runs one, otherwise the only connected
+  // Member is preselected; it never replaces a choice (the directory is
+  // polled). Only a connected Member can own a new project:
   // the create calls the owner, which answers 503 when it is not connected.
   const { defaultMemberId } = memberChoices
   useEffect(() => {
-    if (defaultMemberId) setValue('ownerMemberID', defaultMemberId)
-  }, [defaultMemberId, setValue])
+    if (defaultMemberId && !getValues('ownerMemberID')) setValue('ownerMemberID', defaultMemberId)
+  }, [defaultMemberId, getValues, setValue])
   const ownerMemberID = useWatch({ control, name: 'ownerMemberID' })
   const ownerUnavailable = memberChoices.blockedReason || memberUnavailableReason(memberChoices, ownerMemberID)
 

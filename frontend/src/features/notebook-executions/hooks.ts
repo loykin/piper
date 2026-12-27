@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { backgroundPollingNotifications } from '@/lib/query'
+import { backgroundPolling, backgroundPollingNotifications } from '@/lib/query'
 import { useProjectId } from '@/features/projects/context'
 import {
   approveNotebookExecution, cancelNotebookExecution, denyNotebookExecution,
@@ -58,8 +58,7 @@ export function useNotebookExecutions(limit: number, offset: number, notebook?: 
     queryFn: () => listNotebookExecutions(projectId, limit, offset, notebook),
     enabled: !!projectId,
     placeholderData: previous => previous,
-    refetchInterval: query => query.state.data?.items.some(item => ['queued', 'running', 'cancelling'].includes(item.status)) ? 2000 : false,
-    ...backgroundPollingNotifications,
+    ...backgroundPolling(5000),
   })
 }
 

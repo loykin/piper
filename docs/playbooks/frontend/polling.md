@@ -15,6 +15,9 @@ React Query distinguishes two loading states:
 0. Poll only genuinely live status/monitoring resources. Catalog and
    configuration resources such as pipeline templates must rely on mutation
    invalidation and normal stale/refocus behavior instead of interval polling.
+   A list that grows without the page doing it (an agent's request, an
+   export) polls at a fixed interval. A condition on its rows never sees the
+   first one.
 1. Use `backgroundPolling()` from `lib/query.ts` for fixed intervals, or
    `backgroundPollingNotifications` for state-dependent intervals. Do not
    duplicate `refetchInterval`/`notifyOnChangeProps` boilerplate in hooks.

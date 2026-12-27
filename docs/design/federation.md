@@ -370,7 +370,7 @@ ended; set only while `disconnected`).
   The Member picker (`MemberSelect`: project create, Storage
   configuration with its system credentials) lists a Member that is not
   connected but disables it, defaults to the Local Member when connected,
-  otherwise the first connected Member, and blocks the form when none is
+  otherwise the only connected Member, and blocks the form when none is
   connected. A page asked for a Member that is not connected
   (`?member=`) says so and does not call it. A Member can still drop
   between a poll and a call; that call answers 503 as above.

@@ -97,3 +97,12 @@ test('the outputs appear when the run ends', async ({ page }) => {
   ended = true
   await expect(panel.locator('pre')).toHaveText(['work()', 'done'])
 })
+
+test('a request that arrives while the list is open shows without a reload', async ({ page }) => {
+  let rows: unknown[] = []
+  await page.route(new RegExp(`${api}(\\?.*)?$`), route => route.fulfill({ json: rows, headers: { 'X-Total-Count': String(rows.length) } }))
+  await page.goto('/ui/projects/e2e/agents')
+  await expect(page.getByText('No agent executions yet.')).toBeVisible()
+  rows = [execution('cell')]
+  await expect(page.getByText('train.ipynb').first()).toBeVisible({ timeout: 10_000 })
+})

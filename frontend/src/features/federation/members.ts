@@ -19,7 +19,8 @@ export interface MemberChoices {
   members: MemberChoice[]
   /**
    * The Local Member when this Home runs one and it is connected, otherwise
-   * the first connected Member; '' while loading or when none is connected.
+   * the only connected Member; '' while loading, when none is connected and
+   * when there is a choice to make.
    */
   defaultMemberId: string
   isLoading: boolean
@@ -54,7 +55,7 @@ export function memberConnectionStatus(member: Pick<FederationMember, 'connectio
  * Members, each disabled unless connected. A Home without federation
  * routes (an embedded server) answers the directory with an error and has
  * only its Local Member. The default is the Local Member when the Home
- * runs one and it is connected, otherwise the first connected Member.
+ * runs one and it is connected, otherwise the only connected Member.
  */
 export function resolveMemberChoices(
   directory: FederationMember[] | undefined,
@@ -70,7 +71,7 @@ export function resolveMemberChoices(
     disabled: member.connection !== 'connected',
   }))
   const connected = members.filter(member => !member.disabled)
-  const defaultMemberId = connected.find(member => member.id === LOCAL_MEMBER_ID)?.id ?? connected[0]?.id ?? ''
+  const defaultMemberId = connected.find(member => member.id === LOCAL_MEMBER_ID)?.id ?? (connected.length === 1 ? connected[0].id : '')
   let blockedReason = ''
   if (!isLoading && directory !== undefined && !directoryUnavailable) {
     if (members.length === 0) blockedReason = NO_MEMBERS

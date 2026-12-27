@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { backgroundPollingNotifications } from '@/lib/query'
+import { backgroundPolling } from '@/lib/query'
 import { useProjectId } from '@/features/projects/context'
 import * as api from './api'
 import type { MLflowIntegrationRequest } from './types'
@@ -78,7 +78,6 @@ export function useMLflowRunLinks(runId: string) {
     queryKey: mlflowKeys.run(projectId, runId),
     queryFn: () => api.listRunLinks(projectId, runId),
     enabled: !!projectId && !!runId,
-    refetchInterval: query => query.state.data?.some(link => ['pending', 'syncing'].includes(link.sync_status)) ? 3000 : false,
-    ...backgroundPollingNotifications,
+    ...backgroundPolling(5000),
   })
 }

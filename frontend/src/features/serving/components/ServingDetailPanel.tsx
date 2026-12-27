@@ -2,6 +2,7 @@ import { Link } from '@/lib/router'
 import { ExternalLink, RefreshCw, Trash2 } from 'lucide-react'
 import { PanelTemplate } from '@loykin/designkit'
 import { useSidePanel } from '@loykin/side-panel'
+import { buttonVariants } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import StatusBadge from '@/shared/components/StatusBadge'
 import { useService, useDeleteService, useRestartService } from '@/features/serving/hooks'
@@ -37,9 +38,9 @@ export function ServingDetailPanel({ name }: { name: string }) {
       actions={
         <div className="flex items-center gap-1">
           {service.status === 'running' && can('ANY /services/predict/{path}') && (
-            <a href={servicePredictURL(projectId, service.name)} target="_blank" rel="noreferrer" aria-label="Open"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-[min(var(--radius-md),12px)] text-primary hover:bg-muted">
-              <ExternalLink size={14} />
+            <a href={servicePredictURL(projectId, service.name)} target="_blank" rel="noreferrer"
+              className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+              <ExternalLink /> Open
             </a>
           )}
           {actions.restart && can('POST /services/{name}/restart') && (

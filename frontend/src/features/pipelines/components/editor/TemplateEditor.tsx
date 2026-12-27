@@ -180,12 +180,14 @@ export function TemplateEditor({ title, initialYaml, volumeId, source, serverRun
                       <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Namespace</label>
                       <Input value={draft.design.defaults.k8sNamespace} disabled={!canDesign} onChange={e => updateDefaults({ k8sNamespace: e.target.value })} />
                     </div>
+                    <p className="text-xs text-muted-foreground">Every task needs an image and a namespace, from here or its own.</p>
                   </>
                 )}
                 {serverRuntime === 'docker' && (
                   <div>
                     <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Container Image</label>
                     <Input value={draft.design.defaults.dockerImage} disabled={!canDesign} onChange={e => updateDefaults({ dockerImage: e.target.value })} />
+                    <p className="mt-1 text-xs text-muted-foreground">Every task needs an image, from here or its own.</p>
                   </div>
                 )}
                </div>

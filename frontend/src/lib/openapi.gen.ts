@@ -1263,7 +1263,10 @@ export interface paths {
         };
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description The attempt whose log is meant, from 1; the step's current one when left out. */
+                    attempt?: components["parameters"]["StepAttempt"];
+                };
                 header?: never;
                 path: {
                     project_id: components["parameters"]["ProjectID"];
@@ -1274,7 +1277,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The log of the step's current attempt, oldest line first, with the values of its env hidden: the stored one once the attempt has ended, else what the runtime has now. Empty when there is none. */
+                /** @description The log of one attempt of the step, oldest line first, with the values of its env hidden: the stored one once the attempt has ended, else what the runtime has now. Empty when there is none. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -1316,6 +1319,8 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    /** @description The attempt whose log is meant, from 1; the step's current one when left out. */
+                    attempt?: components["parameters"]["StepAttempt"];
                     /** @description Opaque resume cursor (the id of the last frame received), used when Last-Event-ID is not present. */
                     cursor?: components["parameters"]["LogStreamCursor"];
                 };
@@ -1332,7 +1337,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Server-sent log stream of the step's current attempt. Default messages contain LogLine JSON; the SSE id of a frame is an opaque cursor for automatic resume; reset means that the stored log follows, whole, in place of the lines sent so far; done marks that the attempt has ended, with the step's status; stats_error contains {code,message,retryable} JSON when the store or the runtime did not answer. */
+                /** @description Server-sent log stream of one attempt of the step. Default messages contain LogLine JSON; the SSE id of a frame is an opaque cursor for automatic resume; reset means that the stored log follows, whole, in place of the lines sent so far; done marks that the attempt has ended, with the step's status; stats_error contains {code,message,retryable} JSON when the store or the runtime did not answer. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -6235,6 +6240,8 @@ export interface components {
     };
     responses: never;
     parameters: {
+        /** @description The attempt whose log is meant, from 1; the step's current one when left out. */
+        StepAttempt: number;
         /** @description Opaque resume cursor (the id of the last frame received), used when Last-Event-ID is not present. */
         LogStreamCursor: string;
         /** @description Opaque SSE resume cursor sent automatically by EventSource. */

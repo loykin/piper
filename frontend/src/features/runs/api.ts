@@ -73,8 +73,9 @@ export async function retryRun(projectId: string, id: string): Promise<RunStatus
   return projectApi(projectId).post<RunStatus>(`/runs/${encodeURIComponent(id)}/retry`)
 }
 
-export function runLogsStreamURL(projectId: string, runID: string, step: string): string {
-  return `/api/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(runID)}/steps/${encodeURIComponent(step)}/logs/stream`
+/** The stream of the step's current attempt, or of the one given. */
+export function runLogsStreamURL(projectId: string, runID: string, step: string, attempt?: number): string {
+  return `/api/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(runID)}/steps/${encodeURIComponent(step)}/logs/stream${attempt ? `?attempt=${attempt}` : ''}`
 }
 
 export async function listArtifacts(projectId: string, runID: string): Promise<StepArtifacts[]> {

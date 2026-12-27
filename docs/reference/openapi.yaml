@@ -551,10 +551,12 @@ paths:
         schema: { type: string }
     get:
       x-piper-role: viewer
+      parameters:
+        - $ref: "#/components/parameters/StepAttempt"
       responses:
         "200":
           description: >-
-            The log of the step's current attempt, oldest line first, with the values of its
+            The log of one attempt of the step, oldest line first, with the values of its
             env hidden: the stored one once the attempt has ended, else what the runtime has
             now. Empty when there is none.
           content:
@@ -574,12 +576,13 @@ paths:
     get:
       x-piper-role: viewer
       parameters:
+        - $ref: "#/components/parameters/StepAttempt"
         - $ref: "#/components/parameters/LogStreamCursor"
         - $ref: "#/components/parameters/LastEventID"
       responses:
         "200":
           description: >-
-            Server-sent log stream of the step's current attempt. Default messages contain
+            Server-sent log stream of one attempt of the step. Default messages contain
             LogLine JSON; the SSE id of a frame is an opaque cursor for automatic resume; reset
             means that the stored log follows, whole, in place of the lines sent so far; done
             marks that the attempt has ended, with the step's status; stats_error contains
@@ -2224,6 +2227,11 @@ components:
       type: http
       scheme: bearer
   parameters:
+    StepAttempt:
+      name: attempt
+      in: query
+      description: The attempt whose log is meant, from 1; the step's current one when left out.
+      schema: { type: integer, minimum: 1 }
     LogStreamCursor:
       name: cursor
       in: query

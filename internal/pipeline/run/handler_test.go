@@ -153,6 +153,40 @@ func TestStepLogRoutesReadTheCurrentAttemptsLog(t *testing.T) {
 	}
 }
 
+// A request may name an earlier attempt, which has ended even while the current
+// one runs. One that has not started has no log.
+func TestStepLogOfANamedAttempt(t *testing.T) {
+	runs := knownRun(StatusRunning)
+	runs.steps = []*Step{{StepName: "train", Status: StepRunning, Attempts: 2}}
+	router := newTestRouter(runs, HandlerDeps{StepLog: func(_ context.Context, s *Step) (workloadlog.Read, bool, error) {
+		return func(_ context.Context, _ string, _ bool, emit func(workloadlog.Line) error) error {
+			return emit(workloadlog.Line{Text: fmt.Sprintf("attempt %d", s.Attempts)})
+		}, false, nil
+	}})
+	for query, want := range map[string]struct {
+		code int
+		text string
+	}{
+		"":           {http.StatusOK, "attempt 2\n"},
+		"?attempt=1": {http.StatusOK, "attempt 1\n"},
+		"?attempt=2": {http.StatusOK, "attempt 2\n"},
+		"?attempt=3": {http.StatusOK, ""},
+		"?attempt=0": {http.StatusBadRequest, ""},
+		"?attempt=x": {http.StatusBadRequest, ""},
+	} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs/run-1/steps/train/logs"+query, nil))
+		if rec.Code != want.code || want.code == http.StatusOK && rec.Body.String() != want.text {
+			t.Errorf("GET logs%s = %d %q, want %d %q", query, rec.Code, rec.Body, want.code, want.text)
+		}
+	}
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs/run-1/steps/train/logs/stream?attempt=1", nil))
+	if body := rec.Body.String(); !strings.Contains(body, "attempt 1") || !strings.HasSuffix(body, "data: {\"status\":\"failed\"}\n\n") {
+		t.Errorf("stream = %q", body)
+	}
+}
+
 func TestStepLogOfAnUnreadableStoreIsUnavailable(t *testing.T) {
 	runs := knownRun(StatusSuccess)
 	runs.steps = []*Step{{StepName: "train", Status: StepDone, Attempts: 1}}

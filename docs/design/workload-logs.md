@@ -105,8 +105,9 @@ cancelled or ran out of time is stored as well, when the command ends within the
 grace period. In a container a stop signals only the agent (PID 1), so it passes the signal on.
 Failing to store the log does not fail the step; the agent prints why.
 
-**Which one a page shows:** the stored file of the step's current attempt if there
-is one, else the live log. Older attempts are in Files. The stored file has other cursors than
+**Which one a page shows:** the stored file of the step's attempt if there is one,
+else the live log. It is the current attempt's, or an earlier one's with `?attempt=`, which the
+run page offers for a step tried more than once. The stored file has other cursors than
 the live log, so a stream that showed live lines sends `reset` and then the stored log whole.
 
 ### Step metrics
@@ -161,8 +162,6 @@ Each is complete by itself, and 2 uses 1's readers unchanged.
 - A step whose container is killed as a whole (out of memory on k8s, a lost node, a command
   that does not end within the grace period) stores nothing. On k8s its
   pod still shows the log until the Job is removed (24 h by default).
-- The run page shows a step's current attempt. The logs of earlier ones are in Files, which only
-  project admins open.
 - Lines of a baremetal service carry no time, because the program writes the file itself.
 - On k8s a line is not split into stdout and stderr while live. It is once stored.
 - On baremetal a viewer that follows across a cut can miss the lines written right before it;

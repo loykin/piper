@@ -15,7 +15,7 @@ import (
 	"github.com/loykin/piper/internal/workloadlog"
 )
 
-// stepLog says how the log of the step's current attempt is read: the stored
+// stepLog says how the log of the step's attempt s.Attempts is read: the stored
 // file if there is one, else the runtime's own log.
 func (p *App) stepLog(ctx context.Context, s *run.Step) (read workloadlog.Read, stored bool, err error) {
 	key := objectkey.StepLog(s.ProjectID, s.RunID, s.StepName, s.Attempts)

@@ -34,7 +34,7 @@ export function useLogStream(streamURL: string, reloadKey: string | number | und
     }
     const connect = () => {
       if (closed) return
-      es = new EventSource(cursor ? `${streamURL}?cursor=${encodeURIComponent(cursor)}` : streamURL)
+      es = new EventSource(cursor ? `${streamURL}${streamURL.includes('?') ? '&' : '?'}cursor=${encodeURIComponent(cursor)}` : streamURL)
       es.onopen = () => setError(null)
       es.onmessage = (ev) => {
         if (ev.lastEventId) cursor = ev.lastEventId

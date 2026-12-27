@@ -552,6 +552,7 @@ func runSubmitter(t *testing.T, member *App) (submit func(actorID string) string
 		if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || rec.Code != http.StatusCreated || created.RunID == "" || rec.Header().Get("Idempotency-Key") != "run-key" {
 			t.Fatalf("POST /runs as %s: status=%d headers=%v body=%s", actorID, rec.Code, rec.Header(), rec.Body.String())
 		}
+		waitRunTerminal(t, member, "project-1", created.RunID, 30*time.Second)
 		return created.RunID
 	}
 	setRecord = func(completed bool, age time.Duration) {

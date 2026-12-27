@@ -11,8 +11,7 @@ import StatusBadge from '@/shared/components/StatusBadge'
 import RunDAG from '@/features/runs/components/RunDAG'
 import { RunPipelineName } from '@/features/runs/components/RunPipelineName'
 import { StepList } from '@/features/runs/components/StepList'
-import { LogViewer } from '@/features/log-viewer/components/LogViewer'
-import { runLogsStreamURL } from '@/features/runs/api'
+import { StepLog } from '@/features/runs/components/StepLog'
 import { parseParams } from '@/features/runs/params'
 import { ValuesPanel } from '@/features/runs/components/ValuesPanel'
 import { MetricsPanel } from '@/features/runs/components/MetricsPanel'
@@ -45,6 +44,7 @@ export default function RunDetailPage() {
   const { data: steps = [] } = useRunSteps(id!, runLive)
   // Until the user picks one: the step that failed, else the first.
   const selectedStep = chosenStep ?? (steps.find(s => s.status === 'failed') ?? steps[0])?.step_name ?? null
+  const logStep = steps.find(s => s.step_name === selectedStep)
 
   const { data: allArtifacts = [] } = useStepArtifacts(id!, selectedStep, runLive)
 
@@ -141,13 +141,7 @@ export default function RunDetailPage() {
       </DetailBodyTemplate.Section>
 
       <DetailBodyTemplate.Section>
-        {selectedStep && (
-          <LogViewer
-            title={selectedStep}
-            streamURL={runLogsStreamURL(projectId, id!, selectedStep)}
-            reloadKey={steps.find(s => s.step_name === selectedStep)?.attempts}
-          />
-        )}
+        {logStep && <StepLog key={logStep.step_name} projectId={projectId} runId={id!} step={logStep} />}
       </DetailBodyTemplate.Section>
     </DetailBodyTemplate>
 

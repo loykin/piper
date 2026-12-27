@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
@@ -13,9 +13,11 @@ interface LogViewerProps {
   streamURL: string
   /** A new value reads the log again (see useLogStream). */
   reloadKey: string | number | undefined
+  /** What chooses the log, before the viewer's own controls. */
+  controls?: ReactNode
 }
 
-export function LogViewer({ title, streamURL, reloadKey }: LogViewerProps) {
+export function LogViewer({ title, streamURL, reloadKey, controls }: LogViewerProps) {
   const { lines, done, error } = useLogStream(streamURL, reloadKey)
   // Some runtimes (Kubernetes) expose a container's output as one stream and
   // tag each line "combined". The stdout/stderr filter can't split those, so
@@ -49,6 +51,7 @@ export function LogViewer({ title, streamURL, reloadKey }: LogViewerProps) {
         </h3>
       )}
       <div className="flex flex-wrap items-center gap-2">
+        {controls}
         {streamsSeparated && (
           <div className="flex overflow-hidden rounded border border-border text-xs">
             {(['all', 'stdout', 'stderr'] as const).map(s => (

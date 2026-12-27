@@ -63,7 +63,7 @@ type HandlerDeps struct {
 	Rerun  func(ctx context.Context, projectID, runID string) (string, error)
 	Retry  func(ctx context.Context, projectID, runID string) error
 	Stats  *statsstore.Store
-	// StepLog says how the log of a step's current attempt is read: from the
+	// StepLog says how the log of the step's attempt s.Attempts is read: from the
 	// stored file if there is one, else from the runtime.
 	StepLog   func(ctx context.Context, s *Step) (read workloadlog.Read, stored bool, err error)
 	Artifacts ArtifactProvider
@@ -362,25 +362,33 @@ func (h *Handler) listSteps(c *gin.Context) {
 	c.JSON(http.StatusOK, NewStepResponses(steps))
 }
 
-// checkStepLog lets the request read a step's log. A run of another project, or
-// none, answers 404, like the run's other sub-resources. It returns false when
-// the response is already written.
-func (h *Handler) checkStepLog(c *gin.Context) bool {
+// checkStepLog lets the request read a step's log and returns the attempt it
+// asks for, 0 for the current one. A run of another project, or none, answers
+// 404, like the run's other sub-resources. It returns false when the response is
+// already written.
+func (h *Handler) checkStepLog(c *gin.Context) (attempt int, ok bool) {
 	runID := c.Param("id")
 	if !h.hookGetLogs(c, runID, c.Param("step")) {
-		return false
+		return 0, false
+	}
+	if raw := c.Query("attempt"); raw != "" {
+		var err error
+		if attempt, err = strconv.Atoi(raw); err != nil || attempt <= 0 {
+			httpx.Error(c, http.StatusBadRequest, "attempt must be a positive integer")
+			return 0, false
+		}
 	}
 	if _, err := h.getRun(c.Request.Context(), projectID(c), runID); err != nil {
 		WriteError(c, err)
-		return false
+		return 0, false
 	}
-	return true
+	return attempt, true
 }
 
-// stepLog is the log of the step the request names, of its current attempt: the
-// stored file if there is one, else the runtime's. A step that has not started
-// has no row or no attempt, and no log.
-func (h *Handler) stepLog(ctx context.Context, projectID, runID, stepName string) (statsapi.WorkloadState, error) {
+// stepLog is the log of one attempt of the step, 0 for its current one: the
+// stored file if there is one, else the runtime's. An attempt that has not
+// started has no log.
+func (h *Handler) stepLog(ctx context.Context, projectID, runID, stepName string, attempt int) (statsapi.WorkloadState, error) {
 	r, err := h.getRun(ctx, projectID, runID)
 	if err != nil {
 		return statsapi.WorkloadState{}, err
@@ -390,15 +398,20 @@ func (h *Handler) stepLog(ctx context.Context, projectID, runID, stepName string
 		return statsapi.WorkloadState{}, err
 	}
 	log := statsapi.WorkloadState{Status: r.Status, Ended: r.Status != StatusRunning}
-	for _, s := range steps {
-		if s.StepName != stepName {
+	for _, row := range steps {
+		if row.StepName != stepName {
 			continue
 		}
+		s := *row
+		if 0 < attempt && attempt < s.Attempts {
+			// Only a failed attempt is followed by another.
+			s.Attempts, s.Status = attempt, StepFailed
+		}
 		log.Status, log.Ended = s.Status, log.Ended || s.Status != StepPending && s.Status != StepRunning
-		if s.Attempts == 0 {
+		if s.Attempts == 0 || attempt > s.Attempts {
 			break
 		}
-		if log.Read, log.Stored, err = h.deps.StepLog(ctx, s); err != nil {
+		if log.Read, log.Stored, err = h.deps.StepLog(ctx, &s); err != nil {
 			return statsapi.WorkloadState{}, err
 		}
 		log.Ended = log.Ended || log.Stored
@@ -406,13 +419,14 @@ func (h *Handler) stepLog(ctx context.Context, projectID, runID, stepName string
 	return log, nil
 }
 
-// GET /runs/:id/steps/:step/logs
+// GET /runs/:id/steps/:step/logs?attempt=
 func (h *Handler) getLogs(c *gin.Context) {
-	if !h.checkStepLog(c) {
+	attempt, ok := h.checkStepLog(c)
+	if !ok {
 		return
 	}
 	statsapi.ServeWorkloadLog(c, func(ctx context.Context, cursor string, follow bool, emit func(workloadlog.Line) error) error {
-		log, err := h.stepLog(ctx, projectID(c), c.Param("id"), c.Param("step"))
+		log, err := h.stepLog(ctx, projectID(c), c.Param("id"), c.Param("step"), attempt)
 		if err != nil || log.Read == nil {
 			return err
 		}
@@ -420,13 +434,14 @@ func (h *Handler) getLogs(c *gin.Context) {
 	})
 }
 
-// GET /runs/:id/steps/:step/logs/stream  — SSE, ends with the step's attempt
+// GET /runs/:id/steps/:step/logs/stream?attempt=  — SSE, ends with the attempt
 func (h *Handler) streamLogs(c *gin.Context) {
-	if !h.checkStepLog(c) {
+	attempt, ok := h.checkStepLog(c)
+	if !ok {
 		return
 	}
 	statsapi.StreamWorkloadLog(c, func(ctx context.Context) statsapi.WorkloadState {
-		log, err := h.stepLog(ctx, projectID(c), c.Param("id"), c.Param("step"))
+		log, err := h.stepLog(ctx, projectID(c), c.Param("id"), c.Param("step"), attempt)
 		if err != nil {
 			log.Read = func(context.Context, string, bool, func(workloadlog.Line) error) error { return err }
 		}

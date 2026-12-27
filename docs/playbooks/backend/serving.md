@@ -90,7 +90,9 @@
   does not stop services, and
   `composeServingRuntime` calls `Recover` at the next start, which reports
   an adopted process `running` and a dead one `stopped`
-  (`TestServingProcessE2E_DeployStopCrashRecover`). Don't stop services on
+  (`TestServingProcessE2E_DeployStopCrashRecover`). A limit, on docker too: the
+  driver does not ask an adopted service whether it answers, so one that was
+  still loading its model shows `running` early. Don't stop services on
   shutdown; users stop them with the Serving page's Stop (README "Model
   serving" and the `runtime.baremetal` comment in `config/piper.yaml` say so).
   `deployService` (`service_api.go`, `resolveServiceModel`) resolves the

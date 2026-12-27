@@ -49,7 +49,10 @@
 - The docker/baremetal driver reports `starting` once the workload is there and
   `running` when Jupyter answers (`awaitReady`), also for one it finds after a
   restart. There is no time limit, because an install has none. The reason of a
-  failed start is the last line of its log.
+  failed start is the last line of its log. On K8s the kubelet looks: the
+  notebook container has a readiness probe on Jupyter's port, unless the
+  pod_template brings one, and the pod is ready when it is open. Not a startup
+  probe, which would kill a long `prepare`.
 - `prepare.steps[]` run on every runtime, in order; a step names no
   backend (`prepare.steps[].backend` was removed; a stored manifest that
   still has it fails to parse, [ADR 0008](../../decisions/0008-no-pre-release-compatibility.md)).

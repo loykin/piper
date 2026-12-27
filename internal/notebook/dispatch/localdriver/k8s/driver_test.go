@@ -224,6 +224,40 @@ func TestStartCreatesStatefulSetAndService(t *testing.T) {
 	}
 }
 
+// The pod is ready, and so the notebook running, when Jupyter's port is open:
+// after the prepare steps. A startup probe would kill a long prepare.
+func TestNotebookIsReadyWhenJupyterListens(t *testing.T) {
+	own := &corev1.Probe{PeriodSeconds: 30}
+	for _, probe := range []*corev1.Probe{nil, own} {
+		client := fake.NewSimpleClientset()
+		client.PrependReactor("create", "services", func(a k8stesting.Action) (bool, runtime.Object, error) {
+			a.(k8stesting.CreateAction).GetObject().(*corev1.Service).Spec.ClusterIP = "10.43.0.7"
+			return false, nil, nil
+		})
+		d, _ := newTestDriver(t, client, time.Second)
+		spec := testSpec("proj", "nb")
+		spec.Spec.Driver.K8s.PodTemplate.Spec.Containers = []corev1.Container{{Name: "notebook", ReadinessProbe: probe}}
+		if _, err := d.Start(t.Context(), spec, &notebook.NotebookVolume{ID: "vol-1"}, ""); err != nil {
+			t.Fatal(err)
+		}
+		sts, err := client.AppsV1().StatefulSets("nb-ns").Get(t.Context(), notebookWorkloadName("proj", "nb"), metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := sts.Spec.Template.Spec.Containers[0]
+		if c.StartupProbe != nil || c.LivenessProbe != nil || c.ReadinessProbe == nil {
+			t.Fatalf("probes: startup=%v liveness=%v readiness=%v", c.StartupProbe, c.LivenessProbe, c.ReadinessProbe)
+		}
+		if probe != nil {
+			if c.ReadinessProbe.PeriodSeconds != 30 {
+				t.Fatalf("the pod_template's probe was replaced: %v", c.ReadinessProbe)
+			}
+		} else if c.ReadinessProbe.TCPSocket == nil || c.ReadinessProbe.TCPSocket.Port.IntValue() != 8888 {
+			t.Fatalf("readiness probe = %v, want port 8888 open", c.ReadinessProbe)
+		}
+	}
+}
+
 // A stop leaves no workload objects behind, only the volume.
 func TestStopDeletesWorkloadButKeepsVolume(t *testing.T) {
 	client := fake.NewSimpleClientset()

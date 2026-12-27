@@ -38,6 +38,7 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/loykin/piper/internal/manifest"
@@ -288,6 +289,14 @@ func (d *Driver) Start(ctx context.Context, spec notebook.Notebook, vol *noteboo
 		c.Args = append(c.Args, baseCommand...)
 	}
 	c.Ports = []corev1.ContainerPort{{Name: "notebook", ContainerPort: 8888}}
+	if c.ReadinessProbe == nil { // the pod_template's own stays
+		// Jupyter opens the port after the prepare steps. Not a startup probe:
+		// that kills the container after a time, and prepare has no limit.
+		c.ReadinessProbe = &corev1.Probe{
+			ProbeHandler:  corev1.ProbeHandler{TCPSocket: &corev1.TCPSocketAction{Port: intstr.FromInt32(8888)}},
+			PeriodSeconds: 2,
+		}
+	}
 
 	if !hasMountName(c.VolumeMounts, piperDataVolume) {
 		c.VolumeMounts = append(c.VolumeMounts, corev1.VolumeMount{

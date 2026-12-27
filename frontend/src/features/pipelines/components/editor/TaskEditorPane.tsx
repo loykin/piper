@@ -228,7 +228,10 @@ export function TaskEditorPane({
 
           <PairSection
             label="Parameters"
-            help={<>The command reads each as <code>$PIPER_PARAM_name</code>.</>}
+            help={<>
+              The command reads each as <code>$PIPER_PARAM_name</code>.
+              {task.type === 'notebook' && <> In the notebook, give the cell with the default values the tag <code>parameters</code>: the values here are set right after it. Without the tag they are set at the top, and the notebook&apos;s own values replace them.</>}
+            </>}
             emptyText="No parameters."
             keyPlaceholder="name"
             items={task.params}

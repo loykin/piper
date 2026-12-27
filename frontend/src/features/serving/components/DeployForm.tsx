@@ -59,7 +59,8 @@ const deployFormSchema = (runtime: string) => z.object({
   templateKey: z.string(),
   image: z.string(),
   command: z.string().trim().min(1, 'Command is required.'),
-  port: z.string().regex(/^\d+$/, 'Port must be a number.').refine(value => {
+  port: z.string().regex(/^\d*$/, 'Port must be a number.').refine(value => {
+    if (!value) return true
     const port = Number(value)
     return port > 0 && port <= 65535
   }, 'Port must be between 1 and 65535.'),
@@ -192,7 +193,7 @@ function ArtifactSourceFields({ form, errors, pipelines, pipelineRuns, steps, ar
             </SelectContent>
           </Select>
         </FormField>
-        <FormField label="Run" htmlFor="deploy-run">
+        <FormField label="Run" htmlFor="deploy-run" helperText="latest is the newest successful run at the time you deploy. Later runs do not change the service.">
           <Select
             items={[
               { value: 'latest', label: 'latest' },
@@ -287,11 +288,12 @@ function RuntimeSection({
       </div>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <FormField label="Port" htmlFor="deploy-port" error={errors.port?.message} helperText="The server your command starts must listen on it; it is in $PIPER_SERVICE_PORT.">
+        <FormField label="Port" htmlFor="deploy-port" error={errors.port?.message} helperText="The server your command starts must listen on $PIPER_SERVICE_PORT. If it has a fixed port, write that here.">
           <Input
             id="deploy-port"
             className="h-8 text-sm"
             value={form.port}
+            placeholder="Chosen by Piper"
             onChange={e => setField('port', e.target.value)}
             aria-invalid={!!errors.port}
           />

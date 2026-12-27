@@ -117,8 +117,12 @@
   bind-mounts that resolved directory read-only at `/piper/model` and sets
   `PIPER_MODEL_DIR` to the container path; a host path in an environment
   variable alone is not reachable from inside the container.
-  What every runtime hands the program is `serving.WorkloadEnv`; the port is
-  written only in `run.port` and reaches it as `PIPER_SERVICE_PORT`. All three
+  What every runtime hands the program is `serving.WorkloadEnv`. The port
+  reaches it as `PIPER_SERVICE_PORT`: `run.port`, or without one what the driver
+  chose, which is `hostserver`'s on docker and baremetal
+  ([runtime-drivers](runtime-drivers.md#lifecycle-and-reporting)) and 8000 on
+  K8s. Manager hands on what the user wrote and stores the endpoint that `Deploy`
+  returns; don't choose or check a port above the driver. All three
   runtimes (baremetal, docker, k8s) expand `$VAR`, `${VAR}` and `$(VAR)`
   placeholders such as `$PIPER_MODEL_DIR` in `run.command` against the env
   the workload gets (`internal/process.ExpandArgs`).

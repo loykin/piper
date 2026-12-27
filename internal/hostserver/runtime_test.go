@@ -24,9 +24,12 @@ type fixture struct {
 	reports chan report
 }
 
-func newFixture(t *testing.T) *fixture {
+// newFixture is for servers that name their port.
+func newFixture(t *testing.T) *fixture { return newFixtureIn(t, "") }
+
+func newFixtureIn(t *testing.T, portRange string) *fixture {
 	f := &fixture{t: t, engine: enginetest.NewFake(t), reports: make(chan report, 16)}
-	f.Runtime = hostserver.New(f.engine, func(s hostserver.Server, status, reason string) error {
+	f.Runtime = hostserver.New(f.engine, portRange, func(s hostserver.Server, status, reason string) error {
 		f.reports <- report{s, status, reason}
 		return nil
 	})
@@ -54,7 +57,7 @@ func (f *fixture) launch(s hostserver.Server, prepare func(context.Context) erro
 			return nil
 		}
 	}
-	if err := f.Start(s, func(ctx context.Context) (hostserver.Launch, error) { return launch, prepare(ctx) }); err != nil {
+	if _, err := f.Start(s, func(ctx context.Context, _ hostserver.Server) (hostserver.Launch, error) { return launch, prepare(ctx) }); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -112,7 +115,7 @@ func TestStartRefusesAnActiveName(t *testing.T) {
 	f := newFixture(t)
 	s := f.server("a")
 	f.start(s)
-	if err := f.Start(s, nil); err == nil || !strings.Contains(err.Error(), "already active") {
+	if _, err := f.Start(s, nil); err == nil || !strings.Contains(err.Error(), "already active") {
 		t.Fatalf("second start = %v", err)
 	}
 	f.want(hostserver.StatusRunning)
@@ -253,7 +256,7 @@ func TestNameIsTakenUntilTheStopIsOver(t *testing.T) {
 	go stop() // a second one, which must not reach the next server
 	f.engine.Exit(s.ProjectID, s.Name, hostserver.Exit{Failed: true})
 	f.quiet(50 * time.Millisecond)
-	if err := f.Start(s, nil); err == nil {
+	if _, err := f.Start(s, nil); err == nil {
 		t.Fatal("started while the former one is being stopped")
 	}
 	close(release)
@@ -285,7 +288,7 @@ func TestFailedStopKeepsTheServerActive(t *testing.T) {
 		t.Fatalf("Stop = %v", err)
 	}
 	f.quiet(50 * time.Millisecond)
-	if err := f.Start(s, nil); err == nil {
+	if _, err := f.Start(s, nil); err == nil {
 		t.Fatal("started a second server")
 	}
 	// It was asked to end, so that is what its exit is.

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"slices"
 	"strings"
@@ -201,99 +200,22 @@ func TestFailureReasonHidesTheToken(t *testing.T) {
 	}
 }
 
-// A port is a notebook's from its start, before anything listens there, until its
-// end, also when a former Piper started it.
-func TestPortIsOneNotebooksUntilItsEnd(t *testing.T) {
-	d, backend, reports := newTestDriver(t)
-	port := enginetest.FreePort(t)
-	d.cfg.PortRange = fmt.Sprintf("%d-%d", port, port)
-	start := func(name string) error {
-		_, err := d.Start(t.Context(), testSpec("proj", name), &notebook.NotebookVolume{WorkDir: t.TempDir()}, "")
-		return err
-	}
-	stop := func(name string) {
-		t.Helper()
-		if err := d.Stop(t.Context(), &notebook.NotebookServer{ProjectID: "proj", Name: name}); err != nil {
-			t.Fatal(err)
-		}
-		for {
-			awaitReport(t, reports, name, notebook.StatusStopped)
-			if len(reports) == 0 {
-				return
-			}
-		}
-	}
-
-	// Found by Recover, and not listening.
-	backend.engine.Found = []hostserver.Server{{ProjectID: "proj", Name: "former", Port: port, ReadyPath: "/"}}
-	if err := d.Recover(t.Context()); err != nil {
+// A notebook gets a port of notebook.port_range; which one is hostserver's.
+func TestPortIsOfTheRange(t *testing.T) {
+	backend, port := &fakeBackend{engine: enginetest.NewFake(t), requests: make(chan notebookdriver.RunRequest, 4)}, enginetest.FreePort(t)
+	d := New(Config{
+		Engine: backend.engine, Driver: backend, NotebooksRoot: t.TempDir(), PortRange: fmt.Sprintf("%d-%d", port, port),
+		ReportStatus: func(string, string, notebook.StatusReport) error { return nil },
+	})
+	nb, err := d.Start(t.Context(), testSpec("proj", "nb"), &notebook.NotebookVolume{WorkDir: t.TempDir()}, "")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := start("nb"); err == nil {
-		t.Fatal("the port of a recovered notebook was given to another")
+	if want := fmt.Sprintf("http://127.0.0.1:%d", port); nb.Endpoint != want {
+		t.Fatalf("endpoint = %s, want %s", nb.Endpoint, want)
 	}
-	late := backend.engine.OnExit("proj", "former")
-	stop("former")
-
-	// Of two starts at the same time one gets it.
-	errs := make(chan error, 2)
-	for _, name := range []string{"one", "two"} {
-		go func() { errs <- start(name) }()
-	}
-	first, second := <-errs, <-errs
-	if (first == nil) == (second == nil) {
-		t.Fatalf("starts = %v, %v; want one port for one of them", first, second)
-	}
-	name := d.runtime.Active()[0].Name
-	awaitReport(t, reports, name, notebook.StatusRunning)
-
-	// The exit of the one before says nothing about the port.
-	late(hostserver.Exit{})
-	if err := start("nb"); err == nil {
-		t.Fatal("a late exit released the port of another notebook")
-	}
-	stop(name)
-	if err := start("nb"); err != nil {
-		t.Fatalf("the port is not free after its notebook's end: %v", err)
-	}
-	awaitReport(t, reports, "nb", notebook.StatusRunning)
-}
-
-// A port another socket holds through a wildcard address (the server's own
-// listener on ":port", or a published container port) is never allocated,
-// even though a loopback-only bind would succeed on macOS.
-func TestFreePortSkipsPortHeldByWildcardListener(t *testing.T) {
-	for _, network := range []string{"tcp", "tcp4", "tcp6"} {
-		addr := ":0"
-		if network == "tcp6" {
-			addr = "[::]:0"
-		}
-		ln, err := net.Listen(network, addr)
-		if err != nil {
-			if network == "tcp6" {
-				continue // no IPv6 on this host
-			}
-			t.Fatal(err)
-		}
-		port := ln.Addr().(*net.TCPAddr).Port
-		d, _, _ := newTestDriver(t)
-		d.cfg.PortRange = fmt.Sprintf("%d-%d", port, port)
-		if got, err := d.freePort(); err == nil {
-			t.Errorf("%s wildcard listener on %d: freePort = %d, want no available port", network, port, got)
-		}
-		_ = ln.Close()
-		if got, err := d.freePort(); err != nil || got != port {
-			t.Errorf("%s: after close freePort = %d, %v; want %d", network, got, err, port)
-		}
-	}
-}
-
-func TestParsePortRangeInvalid(t *testing.T) {
-	cases := []string{"", "abc", "100", "200-100"}
-	for _, c := range cases {
-		if _, _, err := parsePortRange(c); err == nil {
-			t.Fatalf("parsePortRange(%q): expected error", c)
-		}
+	if _, err := d.Start(t.Context(), testSpec("proj", "nb2"), &notebook.NotebookVolume{WorkDir: t.TempDir()}, ""); err == nil {
+		t.Fatal("two notebooks got the one port of the range")
 	}
 }
 

@@ -59,6 +59,16 @@ describe('serving form YAML', () => {
       expect(tpl.command, key).not.toMatch(/port=\d|:\d+$/m)
     }
   })
+
+  it('writes a port only when one is given', () => {
+    expect(buildYAML(DEFAULT_FORM, 'baremetal')).not.toContain('port:')
+    expect(buildYAML({ ...DEFAULT_FORM, port: '9080' }, 'baremetal')).toContain('    port: 9080\n    health_path: "/"\n')
+    // Its config file has the port, so nothing else can be chosen.
+    for (const [key, tpl] of Object.entries(serverTemplates('docker'))) {
+      expect(tpl.port, key).toBe(key === 'torchserve' ? '8080' : '')
+    }
+  })
+
   it('opens a server to the network only inside a container', () => {
     for (const runtime of ['docker', 'k8s']) {
       expect(serverTemplates(runtime).mlflow.command).toContain('--host=0.0.0.0')

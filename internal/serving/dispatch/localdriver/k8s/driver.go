@@ -51,6 +51,10 @@ import (
 // The serving container mounts the same volume at ContainerModelDir.
 const artifactDownloadDir = "/piper-artifact"
 
+// defaultPort is the port of a service without run.port. Every service has its own
+// address, so there is nothing to choose.
+const defaultPort = 8000
+
 // accessMountDir and accessFileKey place the access Secret inside the
 // artifact-download init container: /piper-access/access.json.
 const (
@@ -152,6 +156,9 @@ func (d *Driver) ValidateSpec(spec serving.ModelService) error {
 func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model serving.ResolvedModel, yamlStr string) (*serving.Service, error) {
 	projectID := spec.Metadata.ProjectID
 	name := spec.Metadata.Name
+	if spec.Spec.Run.Port == 0 {
+		spec.Spec.Run.Port = defaultPort
+	}
 	rt := spec.Spec.Run
 	if spec.Spec.Driver.K8s == nil || spec.Spec.Driver.K8s.Image == "" {
 		return nil, fmt.Errorf("k8sdriver: driver.k8s.image is required")
@@ -167,9 +174,6 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 
 	if len(rt.Command) == 0 {
 		return nil, fmt.Errorf("k8sdriver: run.command is required")
-	}
-	if rt.Port == 0 {
-		return nil, fmt.Errorf("k8sdriver: run.port is required")
 	}
 
 	ns := spec.Spec.Driver.K8s.Namespace
@@ -216,7 +220,7 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 	c.Image = spec.Spec.Driver.K8s.Image
 	c.ImagePullPolicy = corev1.PullPolicy(spec.Spec.Driver.K8s.ImagePullPolicy)
 	var piperEnv []corev1.EnvVar
-	given := serving.WorkloadEnv(spec, modelDir)
+	given := serving.WorkloadEnv(spec, modelDir, rt.Port)
 	for _, key := range slices.Sorted(maps.Keys(given)) {
 		piperEnv = append(piperEnv, corev1.EnvVar{Name: key, Value: given[key]})
 	}

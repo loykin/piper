@@ -56,10 +56,7 @@
   backend (`prepare.steps[].backend` was removed; a stored manifest that
   still has it fails to parse, [ADR 0008](../../decisions/0008-no-pre-release-compatibility.md)).
 - Docker and baremetal notebooks get a host port from `notebook.port_range`
-  (`localdriver.freePort`). A port is free only when no active notebook has it and IPv4 wildcard,
-  IPv4 loopback and IPv6 wildcard binds all succeed (`portFree`): docker
-  publishes on every interface, and on macOS a loopback-only probe succeeds
-  while the server's own wildcard listener holds the port. The CLI rejects a
+  ([runtime-drivers](runtime-drivers.md#lifecycle-and-reporting)). The CLI rejects a
   range that contains the `server.http_addr` or `runtime.workload_addr` port
   (`validateNotebookPortRange`).
 - Notebook additionally has a K8s direct-runtime path:

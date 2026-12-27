@@ -63,11 +63,11 @@ export function useCreateService() {
   })
 }
 
-export function useStopService() {
+export function useDeleteService() {
   const projectId = useProjectId()
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (name: string) => api.stopServing(projectId, name),
+    mutationFn: (name: string) => api.deleteServing(projectId, name),
     onSuccess: () => qc.invalidateQueries({ queryKey: servingKeys.all(projectId) }),
   })
 }

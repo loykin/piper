@@ -25,6 +25,11 @@ import (
 // start: the K8s driver's limit.
 const readyTimeout = 10 * time.Minute
 
+// portRange is where a service without run.port gets one. It is below the ports
+// the operating system gives to outgoing connections, which could take it while
+// the model loads.
+const portRange = "20000-29999"
+
 // EnvResolver resolves manifest.EnvVar entries (including credentialRef)
 // into "KEY=value" strings.
 type EnvResolver func(ctx context.Context, projectID string, env []manifest.EnvVar) ([]string, error)
@@ -47,7 +52,7 @@ type Driver struct {
 var _ serving.Driver = (*Driver)(nil)
 
 func New(cfg Config) *Driver {
-	return &Driver{cfg: cfg, runtime: hostserver.New(cfg.Engine, func(s hostserver.Server, status, reason string) error {
+	return &Driver{cfg: cfg, runtime: hostserver.New(cfg.Engine, portRange, func(s hostserver.Server, status, reason string) error {
 		return cfg.ReportStatus(s.ProjectID, s.Name, status, reason)
 	})}
 }
@@ -64,36 +69,32 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 	if len(run.Command) == 0 {
 		return nil, fmt.Errorf("localdriver: run.command must not be empty")
 	}
-	if run.Port == 0 {
-		return nil, fmt.Errorf("localdriver: run.port must be set")
-	}
 	server := hostserver.Server{ProjectID: spec.Metadata.ProjectID, Name: spec.Metadata.Name, Port: run.Port, ReadyPath: run.HealthPath}
 	if server.ReadyPath == "" {
 		server.ReadyPath = "/"
 	}
 
-	// Merge: base system vars <- plain options.env <- pre-resolved secrets
-	// (highest precedence). PIPER_MODEL_DIR is where the backend serves the
-	// folder. The composed model planner (access.HostModels) gives the host
-	// folder; this driver never downloads anything.
-	env := serving.WorkloadEnv(spec, d.cfg.Driver.ModelDir(model.HostDir))
-	for _, e := range spec.Spec.Options.Env {
-		if e.ValueFrom == nil && e.Name != "" && e.Value != "" {
-			env[e.Name] = e.Value
-		}
-	}
 	resolved, err := d.resolveEnv(ctx, server.ProjectID, spec)
 	if err != nil {
 		return nil, err
 	}
-	for _, kv := range resolved {
-		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
-			env[k] = v
+	server, err = d.runtime.Start(server, func(_ context.Context, server hostserver.Server) (hostserver.Launch, error) {
+		// Merge: base system vars <- plain options.env <- pre-resolved secrets
+		// (highest precedence). PIPER_MODEL_DIR is where the backend serves the
+		// folder. The composed model planner (access.HostModels) gives the host
+		// folder; this driver never downloads anything.
+		env := serving.WorkloadEnv(spec, d.cfg.Driver.ModelDir(model.HostDir), server.Port)
+		for _, e := range spec.Spec.Options.Env {
+			if e.ValueFrom == nil && e.Name != "" && e.Value != "" {
+				env[e.Name] = e.Value
+			}
 		}
-	}
-
-	req := servingdriver.RunRequest{Driver: spec.Spec.Driver, Command: run.Command, Env: env, ModelDir: model.HostDir}
-	if err := d.runtime.Start(server, func(context.Context) (hostserver.Launch, error) {
+		for _, kv := range resolved {
+			if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
+				env[k] = v
+			}
+		}
+		req := servingdriver.RunRequest{Driver: spec.Spec.Driver, Command: run.Command, Env: env, ModelDir: model.HostDir}
 		return hostserver.Launch{
 			Run: func(ctx context.Context, onExit func(hostserver.Exit)) error {
 				return d.cfg.Driver.Run(ctx, server, req, onExit)
@@ -101,7 +102,8 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 			Secrets:      redact.ValuesFromEnv(resolved),
 			ReadyTimeout: readyTimeout,
 		}, nil
-	}); err != nil {
+	})
+	if err != nil {
 		return nil, fmt.Errorf("service %w", err)
 	}
 	return &serving.Service{

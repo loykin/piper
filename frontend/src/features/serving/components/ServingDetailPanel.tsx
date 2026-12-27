@@ -1,16 +1,16 @@
 import { Link } from '@/lib/router'
-import { ExternalLink, RefreshCw, Square, Trash2 } from 'lucide-react'
+import { ExternalLink, RefreshCw, Trash2 } from 'lucide-react'
 import { PanelTemplate } from '@loykin/designkit'
 import { useSidePanel } from '@loykin/side-panel'
 import { IconButton } from '@/components/ui/icon-button'
 import StatusBadge from '@/shared/components/StatusBadge'
-import { useService, useStopService, useRestartService } from '@/features/serving/hooks'
+import { useService, useDeleteService, useRestartService } from '@/features/serving/hooks'
 import { serviceLogsStreamURL, servicePredictURL } from '@/features/serving/api'
 import { LogViewer } from '@/features/log-viewer/components/LogViewer'
-import { serviceActions } from '@/features/serving/actions'
+import { deleteDescription, serviceActions } from '@/features/serving/actions'
 import { useProjectId } from '@/features/projects/context'
 import { useCan } from '@/features/projects/access'
-import { useConfirmAction } from '@/shared/hooks/useConfirmAction'
+import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
 import { errorMessage, fmtDate } from '@/lib/format'
 import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPlaceholder'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
@@ -21,20 +21,12 @@ export function ServingDetailPanel({ name }: { name: string }) {
   const can = useCan()
   const query = useService(name)
   const service = query.data
-  const { mutateAsync: stopService, isPending: stopping } = useStopService()
+  const { mutateAsync: deleteService, isPending: deleting } = useDeleteService()
   const restart = useRestartService()
-  const confirmation = useConfirmAction<'stop' | 'delete'>()
+  const deleteTarget = useDeleteTarget<string>()
 
   if (!service) return <PanelPlaceholder query={query} noun="service" />
   const actions = serviceActions(service.status)
-
-  function handleConfirm() {
-    return confirmation.confirm(async () => {
-      await stopService(name)
-      // A stopped service leaves the list (it moves to the History tab).
-      void close()
-    })
-  }
 
   return (
     <>
@@ -54,12 +46,8 @@ export function ServingDetailPanel({ name }: { name: string }) {
             <IconButton icon={<RefreshCw />} label={actions.restartLabel} disabled={restart.isPending}
               onClick={() => restart.mutate(name)} />
           )}
-          {actions.stop && can('DELETE /services/{name}') && (
-            <IconButton icon={<Square />} label="Stop" onClick={() => confirmation.requestAction('stop')}
-              className="text-destructive hover:bg-destructive/10" />
-          )}
-          {actions.remove && can('DELETE /services/{name}') && (
-            <IconButton icon={<Trash2 />} label="Delete" onClick={() => confirmation.requestAction('delete')}
+          {can('DELETE /services/{name}') && (
+            <IconButton icon={<Trash2 />} label="Delete" onClick={() => deleteTarget.requestDelete(name)}
               className="text-destructive hover:bg-destructive/10" />
           )}
           <PanelCloseButton />
@@ -107,16 +95,18 @@ export function ServingDetailPanel({ name }: { name: string }) {
     </PanelTemplate>
 
     <ConfirmDialog
-      open={confirmation.open}
-      onCancel={confirmation.cancel}
-      verb={confirmation.action === 'stop' ? 'Stop' : 'Delete'}
+      open={deleteTarget.open}
+      onCancel={deleteTarget.cancel}
+      verb="Delete"
       noun="service"
-      description={confirmation.action === 'stop'
-        ? `"${name}" will stop serving requests immediately.`
-        : `"${name}" will be removed and recorded in History.`}
-      error={confirmation.error}
-      pending={stopping}
-      onConfirm={() => void handleConfirm()}
+      description={deleteDescription(name)}
+      error={deleteTarget.error}
+      pending={deleting}
+      onConfirm={() => void deleteTarget.confirm(async target => {
+        await deleteService(target)
+        // It leaves the list (it moves to the History tab).
+        void close()
+      })}
     />
     </>
   )

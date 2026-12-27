@@ -73,7 +73,7 @@ one for services.
 // the workload, so a restart of Piper finds everything it needs there.
 type Server struct {
 	ProjectID, Name string
-	Port            int    // on 127.0.0.1
+	Port            int    // on 127.0.0.1; zero: Start chooses (service-port.md)
 	ReadyPath       string // answers once the server is up
 }
 
@@ -84,7 +84,7 @@ type Launch struct {
 	ReadyTimeout time.Duration // zero: no limit
 }
 
-func (r *Runtime) Start(s Server, prepare func(context.Context) (Launch, error)) error
+func (r *Runtime) Start(s Server, prepare func(context.Context, Server) (Launch, error)) (Server, error)
 func (r *Runtime) Stop(ctx context.Context, projectID, name string) error
 func (r *Runtime) Recover(ctx context.Context) error
 func (r *Runtime) Active() []Server
@@ -104,7 +104,7 @@ whether it runs a notebook or a service.
 
 | Notebooks | Services |
 |---|---|
-| volumes, a port of `notebook.port_range` that no `Active` server has, the Jupyter token | the model folder, `serving.WorkloadEnv` |
+| volumes, `notebook.port_range`, the Jupyter token | the model folder, `serving.WorkloadEnv` |
 | `prepare`, the venv, no `ReadyTimeout` | `run.command`, `run.health_path`, a `ReadyTimeout` of 10 minutes |
 | masking of a shown log | the same |
 
@@ -113,7 +113,7 @@ building of the container options or the process, and lose everything about its 
 
 ### Life of a server
 
-1. **Start** registers the name, or refuses one that is active, and returns. In its own goroutine it
+1. **Start** registers the name and the port, or refuses one that is active, and returns. In its own goroutine it
    calls `prepare` and `Run`, then asks `ReadyPath` until it answers, and reports `running`.
 2. **Not ready in time:** it takes the last line of the log as the reason, stops the server and reports `failed`.
 3. **Exit:** it reports `failed` with the last line, or `stopped` after exit code 0.

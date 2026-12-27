@@ -41,3 +41,18 @@ func TestModelServiceValidateChecksThePodTemplate(t *testing.T) {
 		t.Fatalf("Validate = %v, want the hostPath volume refused", err)
 	}
 }
+
+func TestModelServicePortMayBeLeftOut(t *testing.T) {
+	for port, valid := range map[int]bool{0: true, 1: true, 65535: true, -1: false, 65536: false} {
+		svc := ModelService{
+			Metadata: manifest.ObjectMeta{Name: "svc"},
+			Spec: ModelServiceSpec{
+				Model: ModelRef{FromUpload: "model"},
+				Run:   ModelServiceRun{Command: []string{"serve"}, Port: port},
+			},
+		}
+		if err := svc.Validate(); (err == nil) != valid {
+			t.Errorf("port %d: %v", port, err)
+		}
+	}
+}

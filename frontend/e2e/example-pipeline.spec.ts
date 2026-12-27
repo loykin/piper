@@ -31,7 +31,7 @@ test('a new project starts with the example, which leads to a filled-in deploy f
   await page.getByRole('textbox', { name: 'Service Name', exact: true }).fill('house-price')
   await page.getByRole('tab', { name: 'YAML', exact: true }).click()
   const manifest = page.locator('.cm-content')
-  for (const line of ['pipeline: "example-house-price"', `run: "${run}"`, 'step: "train"', 'artifact: "model"', '$PIPER_MODEL_DIR/serve.py', 'port: 8000']) {
+  for (const line of ['pipeline: "example-house-price"', `run: "${run}"`, 'step: "train"', 'artifact: "model"', '$PIPER_MODEL_DIR/serve.py']) {
     await expect(manifest).toContainText(line)
   }
 })

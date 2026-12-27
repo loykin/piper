@@ -3,6 +3,7 @@ package k8sdriver
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -18,6 +19,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
+	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/serving"
 )
 
@@ -359,4 +361,35 @@ func TestStopDoesNotDelayWhenNothingHoldsTheAddress(t *testing.T) {
 			t.Fatalf("Stop slept %s", took)
 		}
 	})
+}
+
+// Without run.port every object and the program agree on the default.
+func TestDeployWithoutAPort(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	d, _ := newTestDriver(t, client, time.Hour)
+	spec := testSpec("proj", "svc")
+	spec.Spec.Run.Port = 0
+	spec.Spec.Driver.K8s.IngressTemplate = &manifest.IngressTemplate{}
+	svc, err := d.Deploy(t.Context(), spec, fetchModel("run", "key"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deployments, err := client.AppsV1().Deployments("svc-ns").List(t.Context(), metav1.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := deployments.Items[0].Spec.Template.Spec.Containers[0]
+	if c.Ports[0].ContainerPort != 8000 || c.StartupProbe.TCPSocket.Port.IntValue() != 8000 || !slices.Contains(c.Env, corev1.EnvVar{Name: "PIPER_SERVICE_PORT", Value: "8000"}) {
+		t.Fatalf("container = %+v", c)
+	}
+	ingresses, err := client.NetworkingV1().Ingresses("svc-ns").List(t.Context(), metav1.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ingresses.Items[0].Spec.DefaultBackend.Service.Port.Number; got != 8000 {
+		t.Fatalf("ingress port = %d", got)
+	}
+	if got := getService(t, client).Spec.Ports[0]; got.Port != 8000 || !strings.HasSuffix(svc.Endpoint, ":8000") {
+		t.Fatalf("service port = %+v, endpoint %s", got, svc.Endpoint)
+	}
 }

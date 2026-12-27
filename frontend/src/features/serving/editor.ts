@@ -9,6 +9,7 @@ export interface ServerTemplate {
   image: string
   /** One argument per line. */
   command: string
+  /** Empty: Piper chooses, and the command reads it from $PIPER_SERVICE_PORT. */
   port: string
   healthPath: string
 }
@@ -18,7 +19,7 @@ const CUSTOM: ServerTemplate = {
   description: 'A Python script in the model folder',
   image: '',
   command: 'python3\n$PIPER_MODEL_DIR/serve.py',
-  port: '8000',
+  port: '',
   healthPath: '/',
 }
 
@@ -35,7 +36,7 @@ export function serverTemplates(runtime: string): Record<string, ServerTemplate>
       description: 'NVIDIA Triton; the folder is a Triton model repository',
       image: 'nvcr.io/nvidia/tritonserver:24.12-py3',
       command: `tritonserver\n--model-repository=$PIPER_MODEL_DIR\n--http-address=${host}\n--http-port=$PIPER_SERVICE_PORT`,
-      port: '8000',
+      port: '',
       healthPath: '/v2/health/ready',
     },
     torchserve: {
@@ -54,7 +55,7 @@ export function serverTemplates(runtime: string): Record<string, ServerTemplate>
       description: 'MLflow model server; the folder is a saved MLflow model (MLmodel)',
       image: 'ghcr.io/mlflow/mlflow:v2.19.0',
       command: `mlflow\nmodels\nserve\n--model-uri=$PIPER_MODEL_DIR\n--env-manager=local\n--host=${host}\n--port=$PIPER_SERVICE_PORT`,
-      port: '5000',
+      port: '',
       healthPath: '/health',
     },
     vllm: {
@@ -62,7 +63,7 @@ export function serverTemplates(runtime: string): Record<string, ServerTemplate>
       description: 'vLLM, OpenAI-compatible; the folder is a Hugging Face model',
       image: 'vllm/vllm-openai:latest',
       command: `vllm\nserve\n$PIPER_MODEL_DIR\n--host=${host}\n--port=$PIPER_SERVICE_PORT`,
-      port: '8000',
+      port: '',
       healthPath: '/health',
     },
   }
@@ -175,8 +176,7 @@ ${modelLines.join('\n')}
   run:
     command:
 ${cmdLines}
-    port: ${f.port || '8000'}
-    health_path: ${JSON.stringify(f.healthPath || '/')}
+${f.port ? `    port: ${f.port}\n` : ''}    health_path: ${JSON.stringify(f.healthPath || '/')}
 ${driverLines.join('\n')}
 `
 }

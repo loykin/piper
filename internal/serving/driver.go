@@ -45,12 +45,12 @@ type ResolvedModel struct {
 
 // WorkloadEnv is what every runtime gives the program of a service, before
 // the user's options.env: the folder of its model, its name, and the port it
-// must listen on (run.port, the only place the port is written).
-func WorkloadEnv(spec ModelService, modelDir string) map[string]string {
+// must listen on, which is run.port or the one the driver chose.
+func WorkloadEnv(spec ModelService, modelDir string, port int) map[string]string {
 	return map[string]string{
 		"PIPER_MODEL_DIR":    modelDir,
 		"PIPER_SERVICE_NAME": spec.Metadata.Name,
-		"PIPER_SERVICE_PORT": strconv.Itoa(spec.Spec.Run.Port),
+		"PIPER_SERVICE_PORT": strconv.Itoa(port),
 	}
 }
 

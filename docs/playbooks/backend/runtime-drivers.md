@@ -81,6 +81,14 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   server is seen to exit before, because an engine stops by name. For the same reason it
   does not ask the engine to stop a server that is not active; so an engine's `Run` that
   fails must leave nothing running.
+- A port of the host is one server's from `Runtime.Start` to its end, whether it listens
+  or not: a server that loads for a minute is otherwise answered for by another one. So
+  `Start` gives out the port in the same step as the name. A server without one gets a port
+  of the runtime's range that no active server has and that is free on the IPv4 wildcard,
+  IPv4 loopback and IPv6 wildcard (`portFree`; on macOS a loopback-only probe succeeds while
+  a wildcard listener holds the port). One that names a port another server has is refused.
+  A driver passes the range and takes the port from the `Server` it gets back
+  ([service-port](../../design/service-port.md)).
 - A step's time limit is its command's. Reading the result after the exit does not count.
 - Notebook and serving local drivers' `Recover` is called once, right after
   construction in `internal/execplane/runtime_composition.go`. Without it a

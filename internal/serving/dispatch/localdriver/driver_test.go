@@ -84,15 +84,32 @@ func awaitReport(t *testing.T, reports chan statusReport, want statusReport) {
 	}
 }
 
-func TestDeployRejectsEmptyCommandAndMissingPort(t *testing.T) {
+func TestDeployRejectsEmptyCommand(t *testing.T) {
 	d, _, _ := newTestDriver(t)
 	spec := testSpec("proj", "svc", 8080)
 	spec.Spec.Run.Command = nil
 	if _, err := d.Deploy(t.Context(), spec, artifactResolved(), ""); err == nil {
 		t.Fatal("expected error for empty command")
 	}
-	if _, err := d.Deploy(t.Context(), testSpec("proj", "svc", 0), artifactResolved(), ""); err == nil {
-		t.Fatal("expected error for missing port")
+}
+
+// Without run.port the program, the health check and the endpoint get one chosen port.
+func TestDeployWithoutAPort(t *testing.T) {
+	d, backend, reports := newTestDriver(t)
+	endpoints := map[string]bool{}
+	for _, name := range []string{"a", "b"} {
+		svc, err := d.Deploy(t.Context(), testSpec("proj", name, 0), artifactResolved(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		awaitReport(t, reports, statusReport{"proj", name, serving.StatusRunning, ""})
+		if want := "http://127.0.0.1:" + (<-backend.requests).Env["PIPER_SERVICE_PORT"]; svc.Endpoint != want {
+			t.Fatalf("endpoint = %s, the program was told %s", svc.Endpoint, want)
+		}
+		endpoints[svc.Endpoint] = true
+	}
+	if len(endpoints) != 2 {
+		t.Fatalf("two services share a port: %v", endpoints)
 	}
 }
 

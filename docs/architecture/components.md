@@ -309,6 +309,9 @@ Model services.
   baremetal/docker or a `/store` fetch for k8s; `Logs`, see
   [logs-metrics](#logs-metrics)); resolves `from_artifact` /
   `from_upload` through `internal/artifact.Resolver` (which folder).
+  `run.port` is optional: the driver chooses then, tells the program
+  (`PIPER_SERVICE_PORT`) and returns the endpoint; on docker and baremetal the
+  one place that gives out ports is `hostserver.Runtime`, for notebooks too.
 - **Must not**: hand a workload the store's own URL or credentials; the k8s
   access Secret (`piper-svc-<hash>-access`) is a file on the
   `artifact-download` init container only.

@@ -1,16 +1,16 @@
 import type { Service } from './types'
 
 /**
- * Which actions a service offers, shared by the list row and the detail panel.
- * A failed service never came up: it can be redeployed from its stored YAML
- * (Retry) or removed to the History tab (Delete) — "Stop" has nothing to stop.
+ * How a service can be started again, shared by the list row and the detail panel:
+ * a failed one never came up, so it is a retry. Delete is offered in every state.
  */
 export function serviceActions(status: Service['status'] | string) {
   const failed = status === 'failed'
   return {
     restart: status === 'running' || failed,
     restartLabel: failed ? 'Retry' : 'Restart Same Model',
-    stop: status !== 'stopped' && !failed,
-    remove: status === 'stopped' || failed,
   }
 }
+
+export const deleteDescription = (name: string) =>
+  `"${name}" stops serving at once and leaves this list. History keeps a record of it; to serve the model again, deploy it again.`

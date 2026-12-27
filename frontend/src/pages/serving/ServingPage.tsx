@@ -1,18 +1,18 @@
 import { useState } from 'react'
-import { ExternalLink, RefreshCw, Search, Square, Trash2 } from 'lucide-react'
+import { ExternalLink, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { SidePanelProvider, useSidePanel } from '@loykin/side-panel'
 import { IconButton } from '@/components/ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { DataGrid, DataGridPaginationBar, type DataGridColumnDef } from '@loykin/gridkit'
 import { DataBodyTemplate, PageTopBar } from '@loykin/designkit'
 import { FilterInput } from '@loykin/filter-input'
-import { useServicesPaged, useServingHistoryPaged, useStopService, useRestartService } from '@/features/serving/hooks'
+import { useServicesPaged, useServingHistoryPaged, useDeleteService, useRestartService } from '@/features/serving/hooks'
 import { ServingDetailPanel } from '@/features/serving/components/ServingDetailPanel'
 import { serviceColumns, serviceHistoryColumns } from '@/features/serving/columns'
 import { ServingHistoryDetailPanel } from '@/features/serving/components/ServingHistoryDetailPanel'
 import { HistoryTab } from '@/shared/components/HistoryTab'
 import { useSearchParams } from '@/lib/router'
-import { serviceActions } from '@/features/serving/actions'
+import { deleteDescription, serviceActions } from '@/features/serving/actions'
 import { RowActions } from '@/shared/components/RowActions'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import { MutationErrors } from '@/shared/components/MutationErrors'
@@ -35,9 +35,9 @@ function ServicesTab() {
   const servicesQuery = useServicesPaged(PAGE_SIZE, pageIndex * PAGE_SIZE)
   const { data } = servicesQuery
   const total = data?.total ?? 0
-  const { mutateAsync: stopService, isPending: stopping } = useStopService()
+  const { mutateAsync: deleteService, isPending: deleting } = useDeleteService()
   const restart = useRestartService()
-  const stopTarget = useDeleteTarget<Service>()
+  const deleteTarget = useDeleteTarget<Service>()
   const [nameFilter, setNameFilter] = useState('')
   // Filters only the current page — not server-side yet, same accepted
   // trade-off as CredentialsPage's kind filter.
@@ -73,11 +73,11 @@ function ServicesTab() {
             <IconButton icon={<RefreshCw />} label={actions.restartLabel}
               onClick={e => { e.stopPropagation(); restart.mutate(svc.name) }} />
           )}
-          {(actions.stop || actions.remove) && can('DELETE /services/{name}') && (
-            <IconButton icon={actions.stop ? <Square /> : <Trash2 />} label={actions.stop ? 'Stop' : 'Delete'}
+          {can('DELETE /services/{name}') && (
+            <IconButton icon={<Trash2 />} label="Delete"
               onClick={e => {
                 e.stopPropagation()
-                stopTarget.requestDelete(svc)
+                deleteTarget.requestDelete(svc)
               }}
               className="text-destructive hover:bg-destructive/10" />
           )}
@@ -145,18 +145,16 @@ function ServicesTab() {
         />
       </DataBodyTemplate.Resource>
       <ConfirmDialog
-        open={stopTarget.open}
-        onCancel={stopTarget.cancel}
-        verb={stopTarget.target && !serviceActions(stopTarget.target.status).stop ? 'Delete' : 'Stop'}
+        open={deleteTarget.open}
+        onCancel={deleteTarget.cancel}
+        verb="Delete"
         noun="service"
-        description={stopTarget.target && !serviceActions(stopTarget.target.status).stop
-          ? `"${stopTarget.target.name}" will be removed and recorded in History.`
-          : `"${stopTarget.target?.name}" will stop serving requests immediately.`}
-        error={stopTarget.error}
-        pending={stopping}
-        onConfirm={() => void stopTarget.confirm(async svc => {
-          await stopService(svc.name)
-          // A stopped service leaves this list (it moves to the History tab).
+        description={deleteDescription(deleteTarget.target?.name ?? '')}
+        error={deleteTarget.error}
+        pending={deleting}
+        onConfirm={() => void deleteTarget.confirm(async svc => {
+          await deleteService(svc.name)
+          // It leaves this list (it moves to the History tab).
           void close()
         })}
       />

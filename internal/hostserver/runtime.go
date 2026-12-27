@@ -28,7 +28,7 @@ const (
 type Server struct {
 	ProjectID string `json:"project_id"`
 	Name      string `json:"name"`
-	Port      int    `json:"port"`       // on 127.0.0.1
+	Port      int    `json:"port"`       // on 127.0.0.1; zero: Start chooses
 	ReadyPath string `json:"ready_path"` // answers once the server is up
 }
 
@@ -72,8 +72,9 @@ type Engine interface {
 // Runtime has the life of every server of one kind (docs/architecture/execution-model.md,
 // "State ownership").
 type Runtime struct {
-	engine Engine
-	report func(s Server, status, reason string) error
+	engine    Engine
+	portRange string // "START-END", for a server without a port
+	report    func(s Server, status, reason string) error
 
 	mu      sync.Mutex
 	servers map[string]*active // by Server.ID
@@ -92,20 +93,22 @@ type active struct {
 
 type outcome struct{ status, reason string }
 
-// New returns a Runtime on engine. report gets every state it judges.
-func New(engine Engine, report func(s Server, status, reason string) error) *Runtime {
-	return &Runtime{engine: engine, report: report, servers: map[string]*active{}}
+// New returns a Runtime on engine. A server that names no port gets one of
+// portRange, "START-END". report gets every state it judges.
+func New(engine Engine, portRange string, report func(s Server, status, reason string) error) *Runtime {
+	return &Runtime{engine: engine, portRange: portRange, report: report, servers: map[string]*active{}}
 }
 
-// Start registers the server, or refuses one that is active, and returns. The rest
-// of the start, prepare first, runs in the background and is reported.
-func (r *Runtime) Start(s Server, prepare func(context.Context) (Launch, error)) error {
-	a := r.register(s)
-	if a == nil {
-		return fmt.Errorf("%q is already active", s.Name)
+// Start registers the server and returns it with its port. It refuses a name or a
+// port that an active server has. The rest of the start, prepare first, runs in the
+// background and is reported.
+func (r *Runtime) Start(s Server, prepare func(context.Context, Server) (Launch, error)) (Server, error) {
+	a, err := r.claim(s)
+	if err != nil {
+		return Server{}, err
 	}
 	go func() {
-		launch, err := prepare(a.starting)
+		launch, err := prepare(a.starting, a.Server)
 		if err == nil {
 			err = launch.Run(a.starting, func(e Exit) {
 				e.LastLine = redact.Values(e.LastLine, launch.Secrets)
@@ -119,7 +122,7 @@ func (r *Runtime) Start(s Server, prepare func(context.Context) (Launch, error))
 		}
 		r.awaitReady(a, launch)
 	}()
-	return nil
+	return a.Server, nil
 }
 
 // Stop ends the server and reports it stopped. It ends a start that is under way
@@ -163,7 +166,9 @@ func (r *Runtime) Stop(ctx context.Context, projectID, name string) error {
 func (r *Runtime) Recover(ctx context.Context) error {
 	const noOutput = "exited with an error; see its log"
 	return r.engine.Recover(ctx, func(s Server) func(Exit) {
+		r.mu.Lock()
 		a := r.register(s)
+		r.mu.Unlock()
 		close(a.started)
 		go r.awaitReady(a, Launch{})
 		return func(e Exit) { go r.exited(a, exitOutcome(Exit{Failed: e.Failed}, noOutput)) }
@@ -193,13 +198,23 @@ func (r *Runtime) RemoveLog(projectID, name string) error {
 	return r.engine.RemoveLog(projectID, name)
 }
 
-// register returns nil when the server is active.
-func (r *Runtime) register(s Server) *active {
+// claim registers s with its port, or refuses it.
+func (r *Runtime) claim(s Server) (*active, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.servers[s.ID()] != nil {
-		return nil
+		return nil, fmt.Errorf("%q is already active", s.Name)
 	}
+	port, err := r.port(s)
+	if err != nil {
+		return nil, err
+	}
+	s.Port = port
+	return r.register(s), nil
+}
+
+// register is called with r.mu held.
+func (r *Runtime) register(s Server) *active {
 	a := &active{Server: s, started: make(chan struct{})}
 	a.ctx, a.over = context.WithCancel(context.Background())
 	a.starting, a.interrupt = context.WithCancel(a.ctx)

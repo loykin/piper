@@ -40,8 +40,8 @@ func (s ModelService) Validate() error {
 	if len(s.Spec.Run.Command) == 0 {
 		return fmt.Errorf("run.command is required")
 	}
-	if s.Spec.Run.Port < 1 || s.Spec.Run.Port > 65535 {
-		return fmt.Errorf("run.port must be between 1 and 65535")
+	if s.Spec.Run.Port < 0 || s.Spec.Run.Port > 65535 {
+		return fmt.Errorf("run.port must be between 1 and 65535, or left out")
 	}
 	return s.Spec.Driver.K8s.Validate()
 }
@@ -57,7 +57,7 @@ type ModelServiceSpec struct {
 // Separated from Driver ("where/how to run") to keep concerns clean.
 type ModelServiceRun struct {
 	Command    []string `yaml:"command"`
-	Port       int      `yaml:"port"`
+	Port       int      `yaml:"port,omitempty"`        // left out: the driver chooses
 	HealthPath string   `yaml:"health_path,omitempty"` // readiness check path (default: "/")
 }
 

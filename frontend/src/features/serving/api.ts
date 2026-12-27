@@ -27,7 +27,7 @@ export async function createServing(projectId: string, yaml: string, replace: bo
   return projectApi(projectId).post<Service>(`/services${replace ? '?replace=true' : ''}`, body)
 }
 
-export async function stopServing(projectId: string, name: string): Promise<void> {
+export async function deleteServing(projectId: string, name: string): Promise<void> {
   return projectApi(projectId).delete(`/services/${encodeURIComponent(name)}`)
 }
 

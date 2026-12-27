@@ -7,16 +7,11 @@ package localdriver
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"sync"
-	"syscall"
 
 	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
@@ -40,7 +35,7 @@ type Config struct {
 	Engine        hostserver.Engine
 	Driver        notebookdriver.Driver
 	NotebooksRoot string
-	PortRange     string
+	PortRange     string // "START-END"; empty: 8888-9900
 	EnvResolver   EnvResolver
 	ReportStatus  func(projectID, name string, r notebook.StatusReport) error
 }
@@ -49,13 +44,15 @@ type Config struct {
 type Driver struct {
 	cfg     Config
 	runtime *hostserver.Runtime
-	startMu sync.Mutex // from choosing a port until runtime knows it
 }
 
 var _ notebook.Driver = (*Driver)(nil)
 
 func New(cfg Config) *Driver {
-	return &Driver{cfg: cfg, runtime: hostserver.New(cfg.Engine, func(s hostserver.Server, status, reason string) error {
+	if cfg.PortRange == "" {
+		cfg.PortRange = "8888-9900"
+	}
+	return &Driver{cfg: cfg, runtime: hostserver.New(cfg.Engine, cfg.PortRange, func(s hostserver.Server, status, reason string) error {
 		return cfg.ReportStatus(s.ProjectID, s.Name, notebook.StatusReport{Status: status, Reason: reason})
 	})}
 }
@@ -131,14 +128,7 @@ func (d *Driver) Start(_ context.Context, spec notebook.Notebook, vol *notebook.
 		BaseURL: fmt.Sprintf("/projects/%s/notebooks/%s/proxy/", projectID, name),
 	}
 
-	d.startMu.Lock()
-	defer d.startMu.Unlock()
-	port, err := d.freePort()
-	if err != nil {
-		return nil, err
-	}
-	server := hostserver.Server{ProjectID: projectID, Name: name, Port: port, ReadyPath: req.BaseURL + "api"}
-	if err := d.runtime.Start(server, func(ctx context.Context) (hostserver.Launch, error) {
+	server, err := d.runtime.Start(hostserver.Server{ProjectID: projectID, Name: name, ReadyPath: req.BaseURL + "api"}, func(ctx context.Context, server hostserver.Server) (hostserver.Launch, error) {
 		if err := os.MkdirAll(workDir, 0755); err != nil {
 			return hostserver.Launch{}, err
 		}
@@ -152,7 +142,8 @@ func (d *Driver) Start(_ context.Context, spec notebook.Notebook, vol *notebook.
 			},
 			Secrets: append(redact.ValuesFromEnv(req.ExtraEnv), req.Token),
 		}, nil
-	}); err != nil {
+	})
+	if err != nil {
 		return nil, fmt.Errorf("notebook %w", err)
 	}
 	return &notebook.NotebookServer{
@@ -206,70 +197,6 @@ func (d *Driver) Stop(ctx context.Context, nb *notebook.NotebookServer) error {
 
 // Recover takes over the notebook servers that a former Piper started.
 func (d *Driver) Recover(ctx context.Context) error { return d.runtime.Recover(ctx) }
-
-// freePort returns a port of the range that no active notebook has and nothing on
-// this host listens on.
-func (d *Driver) freePort() (int, error) {
-	portRange := d.cfg.PortRange
-	if portRange == "" {
-		portRange = "8888-9900"
-	}
-	start, end, err := parsePortRange(portRange)
-	if err != nil {
-		return 0, err
-	}
-	used := map[int]bool{}
-	for _, s := range d.runtime.Active() {
-		used[s.Port] = true
-	}
-	for port := start; port <= end; port++ {
-		if !used[port] && portFree(port) {
-			return port, nil
-		}
-	}
-	return 0, fmt.Errorf("no available port in range %s", portRange)
-}
-
-// portProbes are the binds portFree tries. Docker publishes a notebook on
-// every interface and a process notebook binds loopback, so a port counts as
-// free only when the IPv4 wildcard, IPv4 loopback and IPv6 wildcard binds
-// all succeed. Probing loopback alone is not enough: on macOS (BSD bind
-// rules with SO_REUSEADDR) a 127.0.0.1 bind succeeds while another socket,
-// such as the server's own workload listener on ":port", holds the wildcard.
-var portProbes = []struct{ network, host string }{
-	{"tcp4", "0.0.0.0"},
-	{"tcp4", "127.0.0.1"},
-	{"tcp6", "::"},
-}
-
-// portFree reports whether nothing on this host listens on port. A host
-// without IPv6 skips the IPv6 probe; any other bind error means in use.
-func portFree(port int) bool {
-	for _, probe := range portProbes {
-		ln, err := net.Listen(probe.network, net.JoinHostPort(probe.host, strconv.Itoa(port)))
-		if err != nil {
-			if probe.network == "tcp6" && !errors.Is(err, syscall.EADDRINUSE) {
-				continue
-			}
-			return false
-		}
-		_ = ln.Close()
-	}
-	return true
-}
-
-func parsePortRange(s string) (int, int, error) {
-	parts := strings.SplitN(s, "-", 2)
-	if len(parts) != 2 {
-		return 0, 0, fmt.Errorf("invalid port_range %q: expected START-END", s)
-	}
-	start, err1 := strconv.Atoi(strings.TrimSpace(parts[0]))
-	end, err2 := strconv.Atoi(strings.TrimSpace(parts[1]))
-	if err1 != nil || err2 != nil || start <= 0 || end < start {
-		return 0, 0, fmt.Errorf("invalid port_range %q", s)
-	}
-	return start, end, nil
-}
 
 // buildNotebookEnv merges plain (non-secret) options env with already
 // resolved secret env, skipping ValueFrom placeholders (those are what

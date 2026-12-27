@@ -213,10 +213,12 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 	c := k8smanifest.NamedContainer(&podTemplate, "serving")
 	c.Image = spec.Spec.Driver.K8s.Image
 	c.ImagePullPolicy = corev1.PullPolicy(spec.Spec.Driver.K8s.ImagePullPolicy)
-	c.Env = append(append([]corev1.EnvVar{
-		{Name: "PIPER_MODEL_DIR", Value: modelDir},
-		{Name: "PIPER_SERVICE_NAME", Value: name},
-	}, c.Env...), env...)
+	var piperEnv []corev1.EnvVar
+	given := serving.WorkloadEnv(spec, modelDir)
+	for _, key := range slices.Sorted(maps.Keys(given)) {
+		piperEnv = append(piperEnv, corev1.EnvVar{Name: key, Value: given[key]})
+	}
+	c.Env = append(append(piperEnv, c.Env...), env...)
 	command := iprocess.ExpandArgs(rt.Command, argEnv(c.Env))
 	c.Command, c.Args = []string{command[0]}, command[1:]
 	if spec.Spec.Driver.K8s.Resources != (manifest.ResourceSpec{}) {

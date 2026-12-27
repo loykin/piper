@@ -118,7 +118,9 @@
   Docker serving
   bind-mounts that resolved directory read-only at `/piper/model` and sets
   `PIPER_MODEL_DIR` to the container path; a host path in an environment
-  variable alone is not reachable from inside the container. All three
+  variable alone is not reachable from inside the container.
+  What every runtime hands the program is `serving.WorkloadEnv`; the port is
+  written only in `run.port` and reaches it as `PIPER_SERVICE_PORT`. All three
   runtimes (baremetal, docker, k8s) expand `$VAR`, `${VAR}` and `$(VAR)`
   placeholders such as `$PIPER_MODEL_DIR` in `run.command` against the env
   the workload gets (`internal/process.ExpandArgs`).

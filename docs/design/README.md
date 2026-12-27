@@ -89,7 +89,8 @@ Migrations, config changes, and what an existing data_dir sees.
 
 ## Existing design docs
 
-Except for example-pipeline, federation, project-files, review-agent-executions and role-aware-ui, these predate the change-request
+Except for example-pipeline, federation, project-files, review-agent-executions,
+role-aware-ui and service-port, these predate the change-request
 rule and still carry full design text. Their status lines say where the code and playbooks
 win; merge their lasting content into the tree when they are next reworked.
 
@@ -108,3 +109,4 @@ win; merge their lasting content into the tree when they are next reworked.
 | [retry-continues-the-run](retry-continues-the-run.md) | Implemented | [pipelines-lifecycle](../architecture/components.md#pipelines-lifecycle), [pipelines-queue](../architecture/components.md#pipelines-queue), [contract-rest](../architecture/components.md#contract-rest) |
 | [review-agent-executions](review-agent-executions.md) | Implemented | [notebooks](../architecture/components.md#notebooks), [ui](../architecture/components.md#ui), [contract-rest](../architecture/components.md#contract-rest) |
 | [role-aware-ui](role-aware-ui.md) | Implemented | [projects-auth](../architecture/components.md#projects-auth), [viewers](../architecture/components.md#viewers), [ui](../architecture/components.md#ui), [contract-rest](../architecture/components.md#contract-rest) |
+| [service-port](service-port.md) | Implemented | [serving](../architecture/components.md#serving) |

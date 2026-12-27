@@ -1,8 +1,8 @@
 // The example a new user starts from (docs/design/example-pipeline.md): an
 // ordinary template whose commands hold all of its code, so it needs no
 // workspace, repository, package or credential. Its model folder carries the
-// program that serves it, on the deploy form's defaults: `python3
-// $PIPER_MODEL_DIR/serve.py`, port 8000.
+// program that serves it, with the deploy form's default command: `python3
+// $PIPER_MODEL_DIR/serve.py`.
 import { getProjectSystemSettings } from '@/features/system/api'
 import { createPipeline } from './api'
 import { buildPipelineDraftYaml, defaultPipelineDraft, defaultPipelineStep, shellCommand } from './editor'
@@ -53,7 +53,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-HTTPServer(("0.0.0.0", 8000), Handler).serve_forever()
+HTTPServer(("0.0.0.0", int(os.environ["PIPER_SERVICE_PORT"])), Handler).serve_forever()
 PY`
 
 /** The example's YAML for an installation that owns `runtime`. */

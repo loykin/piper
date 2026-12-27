@@ -138,7 +138,7 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 	// (highest precedence). PIPER_MODEL_DIR is where the backend serves the
 	// folder (docker: the read-only container mount; a process: the host
 	// path).
-	deployEnv := map[string]string{"PIPER_MODEL_DIR": d.driver.ModelDir(modelDir), "PIPER_SERVICE_NAME": name}
+	deployEnv := serving.WorkloadEnv(spec, d.driver.ModelDir(modelDir))
 	for _, e := range spec.Spec.Options.Env {
 		if e.ValueFrom == nil && e.Name != "" && e.Value != "" {
 			deployEnv[e.Name] = e.Value

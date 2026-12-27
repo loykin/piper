@@ -3,6 +3,7 @@ package serving
 import (
 	"context"
 	"errors"
+	"strconv"
 
 	"github.com/loykin/piper/internal/proto"
 )
@@ -39,6 +40,17 @@ type ResolvedModel struct {
 	// RunID is the run the artifact came from; empty for an upload.
 	RunID string
 	ModelPlan
+}
+
+// WorkloadEnv is what every runtime gives the program of a service, before
+// the user's options.env: the folder of its model, its name, and the port it
+// must listen on (run.port, the only place the port is written).
+func WorkloadEnv(spec ModelService, modelDir string) map[string]string {
+	return map[string]string{
+		"PIPER_MODEL_DIR":    modelDir,
+		"PIPER_SERVICE_NAME": spec.Metadata.Name,
+		"PIPER_SERVICE_PORT": strconv.Itoa(spec.Spec.Run.Port),
+	}
 }
 
 // Driver abstracts the installation-owned runtime that executes a service.

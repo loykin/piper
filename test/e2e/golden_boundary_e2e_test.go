@@ -163,7 +163,7 @@ spec:
     from_artifact: {pipeline: example-house-price, step: train, artifact: model, run: %q}
   run:
     command: ["python3", "$PIPER_MODEL_DIR/serve.py"]
-    port: 8000
+    port: 8017
     health_path: /
   driver:
     placement:

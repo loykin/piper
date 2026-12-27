@@ -287,7 +287,7 @@ function RuntimeSection({
       </div>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <FormField label="Port" htmlFor="deploy-port" error={errors.port?.message}>
+        <FormField label="Port" htmlFor="deploy-port" error={errors.port?.message} helperText="The server your command starts must listen on it; it is in $PIPER_SERVICE_PORT.">
           <Input
             id="deploy-port"
             className="h-8 text-sm"

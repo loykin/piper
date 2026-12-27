@@ -537,6 +537,7 @@ spec:
     command:
       - tritonserver
       - --model-repository=$PIPER_MODEL_DIR
+      - --http-port=$PIPER_SERVICE_PORT
     port: 8000
     health_path: /v2/health/ready
 
@@ -553,11 +554,12 @@ spec:
         gpu: "1"
 ```
 
-Piper expands `$PIPER_MODEL_DIR`, `${PIPER_MODEL_DIR}`, and
-`$(PIPER_MODEL_DIR)` in command arguments.
+A service's process gets `PIPER_MODEL_DIR`, `PIPER_SERVICE_NAME` and
+`PIPER_SERVICE_PORT`. Piper expands them in command arguments, written
+`$NAME`, `${NAME}` or `$(NAME)`.
 
-The process itself must listen on `spec.run.port`: Piper does not pass the port,
-so give it to the command or configure it there.
+Write the port once, in `spec.run.port`. Piper hands it to the process as
+`PIPER_SERVICE_PORT`; the process must listen on it.
 
 A service is `running` once `health_path` answers. On Kubernetes that means a
 2xx or 3xx answer; without `health_path`, or with `/`, an open port is enough.
@@ -599,8 +601,6 @@ model, upload it under a new name (or delete the old upload first). If a
 service's upload is deleted, its next Restart fails with
 `upload <name> not found`. There is no raw location field: a ModelService
 names only a run artifact or an upload of its own project.
-
-Piper also injects `PIPER_SERVICE_NAME` into serving workloads.
 
 ### Deploy automatically after a successful run
 

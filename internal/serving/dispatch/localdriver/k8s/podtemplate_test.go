@@ -71,7 +71,7 @@ func TestDeployPassesOptionsEnv(t *testing.T) {
 		return []string{env[0].Name + "=s3cret-" + projectID}, nil
 	}
 	spec := testSpec("proj", "svc")
-	spec.Spec.Run.Command = []string{"serve", "--model=$PIPER_MODEL_DIR", "--name=$MODEL_NAME", "--key=$API_KEY"}
+	spec.Spec.Run.Command = []string{"serve", "--model=$PIPER_MODEL_DIR", "--name=$MODEL_NAME", "--port=$PIPER_SERVICE_PORT", "--key=$API_KEY"}
 	spec.Spec.Options.Env = []manifest.EnvVar{
 		{Name: "MODEL_NAME", Value: "iris"},
 		{Name: "API_KEY", ValueFrom: &manifest.EnvVarSource{CredentialRef: &manifest.CredentialRef{Name: "c", Key: "k"}}},
@@ -81,7 +81,7 @@ func TestDeployPassesOptionsEnv(t *testing.T) {
 	}
 	dep, _ := client.AppsV1().Deployments("svc-ns").Get(context.Background(), servingResourceName("proj", "svc"), metav1.GetOptions{})
 	c := dep.Spec.Template.Spec.Containers[0]
-	if want := []string{"--model=/piper/model", "--name=iris", "--key=$(API_KEY)"}; !slices.Equal(c.Args, want) {
+	if want := []string{"--model=/piper/model", "--name=iris", "--port=8080", "--key=$(API_KEY)"}; !slices.Equal(c.Args, want) {
 		t.Fatalf("args = %q, want %q", c.Args, want)
 	}
 	secretName := accessSecretName("proj", "svc")

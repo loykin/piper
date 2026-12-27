@@ -3,6 +3,7 @@ package localdriver
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -213,8 +214,8 @@ func TestDeployReturnsFastWithStartingThenReportsRunning(t *testing.T) {
 	if req.RuntimeName != "proj__svc" {
 		t.Fatalf("RuntimeName = %q, want proj__svc", req.RuntimeName)
 	}
-	if req.Env["PIPER_MODEL_DIR"] != "/models/proj" {
-		t.Fatalf("PIPER_MODEL_DIR = %q, want /models/proj", req.Env["PIPER_MODEL_DIR"])
+	if want := map[string]string{"PIPER_MODEL_DIR": "/models/proj", "PIPER_SERVICE_NAME": "svc", "PIPER_SERVICE_PORT": "8080"}; !maps.Equal(req.Env, want) {
+		t.Fatalf("env = %v, want %v", req.Env, want)
 	}
 }
 

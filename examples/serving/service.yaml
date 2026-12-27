@@ -19,8 +19,7 @@ spec:
     command:
       - python3
       - examples/serving/serve.py
-      - "9080"  # the port to listen on, the same as run.port
-    port: 9080
+    port: 9080  # the program reads it from $PIPER_SERVICE_PORT
     health_path: /health  # Piper polls this until 200 before marking service "running"
 
   # driver.placement.runtime defaults to whatever capability-matched worker is

@@ -66,7 +66,7 @@ spec:
                     self.end_headers()
                     self.wfile.write(body)
 
-            HTTPServer(("0.0.0.0", 8000), Handler).serve_forever()
+            HTTPServer(("0.0.0.0", int(os.environ["PIPER_SERVICE_PORT"])), Handler).serve_forever()
             PY
       inputs:
         - name: "data"

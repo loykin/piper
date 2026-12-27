@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 
 MODEL_DIR = os.environ.get("PIPER_MODEL_DIR", ".")
-PORT      = int(sys.argv[1])  # spec.run.port, passed by service.yaml
+PORT      = int(os.environ["PIPER_SERVICE_PORT"])  # spec.run.port
 CLASSES   = ["setosa", "versicolor", "virginica"]
 
 model_path = os.path.join(MODEL_DIR, "model.pkl")

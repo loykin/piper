@@ -34,7 +34,7 @@ export function serverTemplates(runtime: string): Record<string, ServerTemplate>
       label: 'Triton',
       description: 'NVIDIA Triton; the folder is a Triton model repository',
       image: 'nvcr.io/nvidia/tritonserver:24.12-py3',
-      command: `tritonserver\n--model-repository=$PIPER_MODEL_DIR\n--http-address=${host}\n--http-port=8000`,
+      command: `tritonserver\n--model-repository=$PIPER_MODEL_DIR\n--http-address=${host}\n--http-port=$PIPER_SERVICE_PORT`,
       port: '8000',
       healthPath: '/v2/health/ready',
     },
@@ -44,6 +44,7 @@ export function serverTemplates(runtime: string): Record<string, ServerTemplate>
       image: 'pytorch/torchserve:latest',
       // Without --models it loads none; its own token check would refuse every
       // request that comes through Piper, which has checked the caller.
+      // It takes its port only from a config file, so it stays on its own 8080.
       command: 'torchserve\n--start\n--foreground\n--model-store=$PIPER_MODEL_DIR\n--models=all\n--disable-token-auth',
       port: '8080',
       healthPath: '/ping',
@@ -52,7 +53,7 @@ export function serverTemplates(runtime: string): Record<string, ServerTemplate>
       label: 'MLflow',
       description: 'MLflow model server; the folder is a saved MLflow model (MLmodel)',
       image: 'ghcr.io/mlflow/mlflow:v2.19.0',
-      command: `mlflow\nmodels\nserve\n--model-uri=$PIPER_MODEL_DIR\n--env-manager=local\n--host=${host}\n--port=5000`,
+      command: `mlflow\nmodels\nserve\n--model-uri=$PIPER_MODEL_DIR\n--env-manager=local\n--host=${host}\n--port=$PIPER_SERVICE_PORT`,
       port: '5000',
       healthPath: '/health',
     },
@@ -60,7 +61,7 @@ export function serverTemplates(runtime: string): Record<string, ServerTemplate>
       label: 'vLLM',
       description: 'vLLM, OpenAI-compatible; the folder is a Hugging Face model',
       image: 'vllm/vllm-openai:latest',
-      command: `vllm\nserve\n$PIPER_MODEL_DIR\n--host=${host}\n--port=8000`,
+      command: `vllm\nserve\n$PIPER_MODEL_DIR\n--host=${host}\n--port=$PIPER_SERVICE_PORT`,
       port: '8000',
       healthPath: '/health',
     },

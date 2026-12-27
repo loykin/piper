@@ -50,13 +50,13 @@ describe('serving form YAML', () => {
 
   // Each line is one argument: "-m value" on a line reaches the server as a
   // single unknown word.
-  it('writes template commands one argument per line, on the port they listen on', () => {
+  it('writes template commands one argument per line, on the port of the form', () => {
     for (const [key, tpl] of Object.entries(serverTemplates('docker'))) {
       const args = tpl.command.split('\n')
       for (const arg of args) expect(arg, key).not.toMatch(/\s/)
       expect(tpl.command, key).toContain('$PIPER_MODEL_DIR')
-      const port = /(?:port=|:)(\d+)$/m.exec(tpl.command)?.[1]
-      if (port) expect(tpl.port, key).toBe(port)
+      // A number here would be a second place that holds the port.
+      expect(tpl.command, key).not.toMatch(/port=\d|:\d+$/m)
     }
   })
   it('opens a server to the network only inside a container', () => {

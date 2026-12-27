@@ -1,0 +1,37 @@
+# What a Member has different from ../k8s/server.yaml. It has no UI or API port, and
+# it generates its own keys into its volume.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: piper-server
+  namespace: piper # as in ../k8s; kustomization.yaml sets the Member's
+spec:
+  template:
+    spec:
+      containers:
+        - name: piper
+          ports:
+            - containerPort: 8080
+              $patch: delete
+            - containerPort: 9090
+              $patch: delete
+          env:
+            - name: PIPER_SERVER_AUTH_SIGNING_KEY
+              $patch: delete
+            - name: PIPER_SERVER_SECRET_ENCRYPTION_KEY
+              $patch: delete
+            - name: PIPER_SERVER_WORKLOAD_KEY
+              $patch: delete
+            - name: PIPER_SERVER_METRICS_TOKEN
+              $patch: delete
+            - name: PIPER_HOME_MEMBERS
+              $patch: delete
+            - name: PIPER_HOME_ENROLLMENT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: piper-member-token
+                  key: token
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: workload

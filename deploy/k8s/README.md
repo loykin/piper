@@ -5,6 +5,9 @@ runtime. Pipeline Jobs, Notebook StatefulSets, and Serving Deployments are all
 created, reconciled, recovered, and canceled directly through the in-cluster
 Kubernetes API — there is no worker tunnel and no separate worker process.
 
+To run projects on another cluster or host from the same UI, install this first
+and then add a Member: [`../k8s-member`](../k8s-member/README.md).
+
 ## Install
 
 The published image is `ghcr.io/loykin/piper:latest`. For a local image, update
@@ -50,6 +53,9 @@ cluster-internal. Expose only `piper-server` through your ingress or load
 balancer, with TLS in production; keep `piper-workload` internal. SQLite and the included PVC intentionally use
 one server replica; use PostgreSQL and an appropriate availability design before
 scaling the control plane.
+
+A third Service, `piper-tunnel` (port 9090), is for Members; nothing listens there
+until you add one.
 
 Edit `piper.yaml` for non-secret server and runtime settings. Kustomize hashes the
 generated ConfigMap name, so changing that file triggers a Deployment rollout.

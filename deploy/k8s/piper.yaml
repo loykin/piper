@@ -33,3 +33,10 @@ runtime:
   pipeline_runner:
     image: ghcr.io/loykin/piper:latest
     image_pull_policy: IfNotPresent
+
+# To connect Members, uncomment this and create the Secret piper-home-members
+# (../k8s-member/README.md). Both are needed: a tunnel without a Member, or a
+# Member without the tunnel, is refused at startup.
+# home:
+#   id: piper-home
+#   tunnel_addr: ":9090"

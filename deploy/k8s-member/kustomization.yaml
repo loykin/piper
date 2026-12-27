@@ -1,0 +1,27 @@
+# A Member: ../k8s without the UI, the API and the control plane.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: piper-member
+resources:
+  - ../k8s
+configMapGenerator:
+  - name: piper-config
+    behavior: replace
+    files:
+      - piper.yaml=piper.yaml
+patches:
+  - path: server.yaml
+  - patch: |
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: piper-server
+        namespace: piper
+  - patch: |
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: piper-tunnel
+        namespace: piper

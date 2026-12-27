@@ -1,0 +1,34 @@
+version: 4
+
+# Set these for your installation.
+deployment:
+  mode: member
+  member_id: gpu # the id in the Home's piper-home-members Secret
+home:
+  id: piper-home # the Home's home.id
+  # The address of the Home's piper-tunnel Service. This one works when the Home
+  # runs in the same cluster.
+  url: https://piper-tunnel.piper.svc.cluster.local:9090
+
+log:
+  format: json
+  level: info
+
+server:
+  data_dir: /var/lib/piper
+  db:
+    execution:
+      driver: sqlite
+      path: /var/lib/piper/execution.db
+
+# Pods run in this cluster and reach this Member's own /store.
+runtime:
+  type: k8s
+  namespaces:
+    - piper-member
+  in_cluster: true
+  workload_addr: ":8081"
+  workload_url: http://piper-workload.piper-member.svc.cluster.local:8081
+  pipeline_runner:
+    image: ghcr.io/loykin/piper:latest
+    image_pull_policy: IfNotPresent

@@ -29,7 +29,8 @@ not need a full platform such as Kubeflow.
   only its workload listener on `runtime.workload_addr`. The tunnel serves
   TLS with no certificate to create, and each Member enrolls with a token
   from `piper member token` that never crosses the wire (see
-  the `deployment:`/`home:` examples in [`config/piper.yaml`](config/piper.yaml)).
+  [Add a Member](deploy/k8s-member/README.md) and the `deployment:`/`home:`
+  examples in [`config/piper.yaml`](config/piper.yaml)).
   Known gaps are listed in
   [docs/design/federation.md](docs/design/federation.md#gaps-against-the-target)
 - An embeddable Go API
@@ -840,6 +841,9 @@ The included Service is cluster-internal. Expose it through a TLS-enabled
 Ingress or load balancer. See
 [`deploy/k8s/README.md`](deploy/k8s/README.md) for image pinning, secrets,
 storage, and backup guidance.
+
+To run projects on another cluster, or on a Docker or bare-metal host, from the
+same UI, add a Member: [`deploy/k8s-member`](deploy/k8s-member/README.md).
 
 For local cluster validation with Docker and kind:
 

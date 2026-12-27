@@ -46,6 +46,9 @@ spec:
               containerPort: 8080
             - name: workload
               containerPort: 8081
+            # Members connect here once piper.yaml has a home: block.
+            - name: tunnel
+              containerPort: 9090
           env:
             - name: PIPER_SERVER_AUTH_SIGNING_KEY
               valueFrom:
@@ -74,6 +77,13 @@ spec:
                 secretKeyRef:
                   name: piper-storage
                   key: url
+                  optional: true
+            # {"<member id>": "<enrollment token>"}, see ../k8s-member/README.md.
+            - name: PIPER_HOME_MEMBERS
+              valueFrom:
+                secretKeyRef:
+                  name: piper-home-members
+                  key: members
                   optional: true
           volumeMounts:
             - name: config
@@ -151,3 +161,17 @@ spec:
     - name: workload
       port: 8081
       targetPort: workload
+---
+# Members dial in here (home.tunnel_addr). Nothing listens without a home: block.
+apiVersion: v1
+kind: Service
+metadata:
+  name: piper-tunnel
+  namespace: piper
+spec:
+  selector:
+    app: piper-server
+  ports:
+    - name: tunnel
+      port: 9090
+      targetPort: tunnel

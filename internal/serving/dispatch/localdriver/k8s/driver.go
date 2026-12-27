@@ -29,6 +29,7 @@ import (
 	"sync"
 	"time"
 
+	"gopkg.in/yaml.v3"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
@@ -123,7 +124,8 @@ func New(cfg Config) (*Driver, error) {
 }
 
 // ValidateSpec implements serving.Driver: placement.runtime is empty or k8s,
-// driver.k8s.image is set and driver.k8s.namespace is in runtime.namespaces.
+// driver.k8s.image is set, driver.k8s.namespace is in runtime.namespaces, and
+// the exposure templates leave Piper's labels and annotations alone.
 func (d *Driver) ValidateSpec(spec serving.ModelService) error {
 	if err := manifest.ValidateRuntimePlacement(spec.Spec.Driver.Placement, manifest.RuntimeK8s); err != nil {
 		return err
@@ -138,11 +140,23 @@ func (d *Driver) ValidateSpec(spec serving.ModelService) error {
 	if !slices.Contains(d.cfg.Namespaces, k8s.Namespace) {
 		return fmt.Errorf("driver.k8s.namespace %q is not in runtime.namespaces (%s)", k8s.Namespace, strings.Join(d.cfg.Namespaces, ", "))
 	}
+	piper := d.objectMeta(spec)
+	if t := k8s.ServiceTemplate; t != nil {
+		if err := rejectPiperKeys(t.ObjectMeta, piper); err != nil {
+			return fmt.Errorf("driver.k8s.service_template: %w", err)
+		}
+	}
+	if t := k8s.IngressTemplate; t != nil {
+		if err := rejectPiperKeys(t.ObjectMeta, piper); err != nil {
+			return fmt.Errorf("driver.k8s.ingress_template: %w", err)
+		}
+	}
 	return nil
 }
 
-// Deploy creates (or updates) the service's Deployment and Service and the
-// access Secret and init container that fetch model.Fetch. Returns immediately with
+// Deploy creates the service's Service, its Ingress if it has one, and its
+// Deployment, with the access Secret and init container that fetch model.Fetch.
+// Stop has ended any earlier deployment. Returns immediately with
 // status=starting; the real "running" transition is only ever reported
 // later, asynchronously, by Observe.
 func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model serving.ResolvedModel, yamlStr string) (*serving.Service, error) {
@@ -180,11 +194,9 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 	if replicas == 0 {
 		replicas = 1
 	}
-	resourceName := servingResourceName(projectID, name)
+	meta := d.objectMeta(spec)
+	resourceName, labels := meta.Name, meta.Labels
 	accessSecret := accessSecretName(projectID, name)
-	labels := d.k8sLabels("serving", servingKey(projectID, name))
-	annotations := k8smanifest.WorkloadAnnotations(name)
-	annotations[k8smanifest.AnnotationProjectID] = projectID
 
 	resReqs, err := servingResourceRequirements(spec.Spec.Driver.K8s.Resources)
 	if err != nil {
@@ -256,47 +268,27 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 	)
 
 	deployment := &appsv1.Deployment{
-		ObjectMeta: metav1.ObjectMeta{Name: resourceName, Namespace: ns, Labels: labels, Annotations: annotations},
+		ObjectMeta: meta,
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &replicas,
 			Selector: &metav1.LabelSelector{MatchLabels: labels},
 			Template: podTemplate,
 		},
 	}
-	apiDeployments := d.cfg.Client.AppsV1().Deployments(ns)
-	if existing, err := apiDeployments.Get(ctx, resourceName, metav1.GetOptions{}); err == nil {
-		deployment.ResourceVersion = existing.ResourceVersion
-		if _, err := apiDeployments.Update(ctx, deployment, metav1.UpdateOptions{}); err != nil {
-			return nil, fmt.Errorf("k8sdriver: update deployment: %w", err)
-		}
-	} else if k8serrors.IsNotFound(err) {
-		if _, err := apiDeployments.Create(ctx, deployment, metav1.CreateOptions{}); err != nil {
-			return nil, fmt.Errorf("k8sdriver: create deployment: %w", err)
-		}
-	} else {
-		return nil, fmt.Errorf("k8sdriver: get deployment: %w", err)
-	}
 
-	k8sSvc := &corev1.Service{
-		ObjectMeta: metav1.ObjectMeta{Name: resourceName, Namespace: ns, Labels: labels, Annotations: annotations},
-		Spec: corev1.ServiceSpec{
-			Selector: labels,
-			Ports:    []corev1.ServicePort{{Port: int32(rt.Port), TargetPort: intstr.FromInt32(int32(rt.Port))}},
-		},
+	// The Deployment is last: Observe reports a service by its Deployment, and
+	// would replace the reason of a Service or Ingress the cluster refused.
+	k8sSvc, err := d.cfg.Client.CoreV1().Services(ns).Create(ctx, serviceObject(spec, meta), metav1.CreateOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("k8sdriver: create service: %w", err)
 	}
-	apiServices := d.cfg.Client.CoreV1().Services(ns)
-	if existing, err := apiServices.Get(ctx, resourceName, metav1.GetOptions{}); err == nil {
-		k8sSvc.ResourceVersion = existing.ResourceVersion
-		k8sSvc.Spec.ClusterIP = existing.Spec.ClusterIP
-		if _, err := apiServices.Update(ctx, k8sSvc, metav1.UpdateOptions{}); err != nil {
-			return nil, fmt.Errorf("k8sdriver: update service: %w", err)
+	if spec.Spec.Driver.K8s.IngressTemplate != nil {
+		if _, err := d.cfg.Client.NetworkingV1().Ingresses(ns).Create(ctx, ingressObject(spec, meta, k8sSvc), metav1.CreateOptions{}); err != nil {
+			return nil, fmt.Errorf("k8sdriver: create ingress: %w", err)
 		}
-	} else if k8serrors.IsNotFound(err) {
-		if _, err := apiServices.Create(ctx, k8sSvc, metav1.CreateOptions{}); err != nil {
-			return nil, fmt.Errorf("k8sdriver: create service: %w", err)
-		}
-	} else {
-		return nil, fmt.Errorf("k8sdriver: get service: %w", err)
+	}
+	if _, err := d.cfg.Client.AppsV1().Deployments(ns).Create(ctx, deployment, metav1.CreateOptions{}); err != nil {
+		return nil, fmt.Errorf("k8sdriver: create deployment: %w", err)
 	}
 
 	return &serving.Service{
@@ -310,20 +302,28 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 	}, nil
 }
 
-// Stop deletes the service's Deployment, Service, and access Secret, and
-// reports it stopped.
+// Stop deletes the service's Service and its Ingress, waits until they are gone,
+// then deletes its Deployment and access Secret and reports it stopped.
 func (d *Driver) Stop(ctx context.Context, svc *serving.Service) error {
 	name := servingResourceName(svc.ProjectID, svc.Name)
-	ns := svc.Namespace
-	if ns == "" {
+	// The YAML says what Deploy made, also when Deploy failed and recorded no
+	// namespace. Not serving.Parse: a rule that is newer than the service must
+	// not keep it from being stopped.
+	var spec serving.ModelService
+	if err := yaml.Unmarshal([]byte(svc.YAML), &spec); err != nil {
+		return fmt.Errorf("k8sdriver: read the stored YAML: %w", err)
+	}
+	k8s := spec.Spec.Driver.K8s
+	if k8s == nil || k8s.Namespace == "" {
 		return fmt.Errorf("k8sdriver: service namespace is required")
+	}
+	ns := k8s.Namespace
+	if err := d.removeAddress(ctx, ns, name); err != nil {
+		return err
 	}
 	d.observeMu.Lock()
 	defer d.observeMu.Unlock()
 	if err := d.cfg.Client.AppsV1().Deployments(ns).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
-		return err
-	}
-	if err := d.cfg.Client.CoreV1().Services(ns).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
 		return err
 	}
 	if err := d.cfg.Client.CoreV1().Secrets(ns).Delete(ctx, accessSecretName(svc.ProjectID, svc.Name), metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
@@ -510,10 +510,6 @@ func (d *Driver) stopLogStream(key string) {
 		cancel()
 		delete(d.logCancels, key)
 	}
-}
-
-func (d *Driver) k8sLabels(kind, id string) map[string]string {
-	return k8smanifest.WorkloadLabels(d.cfg.ClusterName, kind, id)
 }
 
 func servingKey(projectID, name string) string { return projectID + ":" + name }

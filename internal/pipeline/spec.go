@@ -102,8 +102,16 @@ func (p *Pipeline) Validate() error {
 			}
 		}
 	}
+	if p.Spec.Defaults != nil {
+		if err := p.Spec.Defaults.Driver.K8s.RejectExposure(); err != nil {
+			return fmt.Errorf("defaults: %w", err)
+		}
+	}
 	resolved := p.ApplyDefaults()
 	for _, s := range resolved.Spec.Steps {
+		if err := s.Driver.K8s.RejectExposure(); err != nil {
+			return fmt.Errorf("step %q: %w", s.Name, err)
+		}
 		if err := s.Driver.K8s.Validate(); err != nil {
 			return fmt.Errorf("step %q: %w", s.Name, err)
 		}

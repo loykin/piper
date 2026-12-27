@@ -30,6 +30,9 @@ func (n Notebook) Validate() error {
 	if slices.Contains(reservedNotebookNames, n.Metadata.Name) {
 		return fmt.Errorf("metadata.name %q is reserved", n.Metadata.Name)
 	}
+	if err := n.Spec.Driver.K8s.RejectExposure(); err != nil {
+		return err
+	}
 	if err := n.Spec.Driver.K8s.Validate(); err != nil {
 		return err
 	}

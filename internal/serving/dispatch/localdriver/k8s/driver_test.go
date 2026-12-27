@@ -64,6 +64,9 @@ func testSpec(projectID, name string) serving.ModelService {
 	}
 }
 
+// testYAML is what Stop reads of testSpec's stored YAML.
+const testYAML = "spec: {driver: {k8s: {namespace: svc-ns}}}"
+
 func awaitReport(t *testing.T, reports chan statusReport) statusReport {
 	t.Helper()
 	select {
@@ -290,7 +293,7 @@ func TestStopDeletesDeploymentServiceAndSecret(t *testing.T) {
 		t.Fatalf("Deploy: %v", err)
 	}
 
-	if err := d.Stop(context.Background(), &serving.Service{ProjectID: "proj", Name: "svc", Namespace: "svc-ns"}); err != nil {
+	if err := d.Stop(context.Background(), &serving.Service{ProjectID: "proj", Name: "svc", YAML: testYAML}); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
 
@@ -308,7 +311,7 @@ func TestStopDeletesDeploymentServiceAndSecret(t *testing.T) {
 
 func TestStopUnknownServiceIsNotError(t *testing.T) {
 	d, _ := newTestDriver(t, fake.NewSimpleClientset(), time.Second)
-	if err := d.Stop(context.Background(), &serving.Service{ProjectID: "proj", Name: "missing", Namespace: "svc-ns"}); err != nil {
+	if err := d.Stop(context.Background(), &serving.Service{ProjectID: "proj", Name: "missing", YAML: testYAML}); err != nil {
 		t.Fatalf("Stop on unknown service: %v", err)
 	}
 }
@@ -429,7 +432,7 @@ func TestObserveReportsARedeployedService(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	d, reports := newTestDriver(t, client, time.Hour)
 	for i := range 2 {
-		svc, err := d.Deploy(ctx, testSpec("proj", "svc"), fetchModel("run", "key"), "")
+		svc, err := d.Deploy(ctx, testSpec("proj", "svc"), fetchModel("run", "key"), testYAML)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -456,7 +459,7 @@ func TestObserveDoesNotReviveAStoppedService(t *testing.T) {
 	ctx := context.Background()
 	client := fake.NewSimpleClientset()
 	d, reports := newTestDriver(t, client, time.Hour)
-	svc, err := d.Deploy(ctx, testSpec("proj", "svc"), fetchModel("run", "key"), "")
+	svc, err := d.Deploy(ctx, testSpec("proj", "svc"), fetchModel("run", "key"), testYAML)
 	if err != nil {
 		t.Fatal(err)
 	}

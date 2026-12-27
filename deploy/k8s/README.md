@@ -53,3 +53,24 @@ scaling the control plane.
 
 Edit `piper.yaml` for non-secret server and runtime settings. Kustomize hashes the
 generated ConfigMap name, so changing that file triggers a Deployment rollout.
+
+## Let services have an Ingress
+
+A ModelService can ask for an Ingress with `driver.k8s.ingress_template`. The
+Role in `rbac.yaml` does not allow it, so such a deploy fails with the cluster's
+"forbidden". To allow it, add this rule to the Role:
+
+```yaml
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["create"]
+```
+
+The Ingress belongs to the service's Service and is deleted with it, so Piper
+needs no more than `create`. A cluster that enforces permissions on owner
+references, as OpenShift does, also wants `update` on `services/finalizers`.
+
+**This lets every project member claim any host your ingress controller serves,
+Piper's own included.** A page under Piper's host receives the session cookies
+of whoever opens it. Piper does not limit the hosts. Before you add the rule,
+limit them with an admission policy, and keep Piper's own host out.

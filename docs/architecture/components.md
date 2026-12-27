@@ -292,6 +292,7 @@ Model services.
   driver reports `stopped` when it has stopped a service (`failed` stays
   `failed`); there is no `stopping` status.
 - **Owns**: `services`, `service_history`; Deployments / containers / processes;
+  on k8s, one Service and, when the user asks for one, one Ingress per service;
   on baremetal, the process driver's PID, meta and log files in
   `server.data_dir/serving-processes/`, which `Recover` adopts at startup.
   Manager writes rows and runtime fields (`Upsert`, `SetRuntime`);

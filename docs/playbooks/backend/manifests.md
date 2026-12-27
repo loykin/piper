@@ -73,6 +73,18 @@
   `envFrom[].secretRef`, in containers and init containers) or mounts a
   `hostPath` volume: Piper's own Secrets carry store access, and node files
   are outside the project ([storage](storage.md#configuration-and-reachability)).
+- `driver.k8s.service_template` and `driver.k8s.ingress_template` are the user's
+  start for a ModelService's Service and Ingress: `metadata` and `spec` of the
+  Kubernetes types, decoded strictly. A field Piper sets is an error, never
+  replaced in silence. `DriverK8sSpec.Validate` refuses any `metadata` but
+  labels and annotations, a Service's `selector` and `targetPort`, and an
+  Ingress's backends. It also refuses a Service of type `ExternalName` or with
+  `externalIPs`, and a `tls.secretName` that starts with `piper-`. The labels
+  and annotations Piper sets are the k8s serving driver's to refuse
+  (`ValidateSpec`). What else a template says is for the cluster to judge.
+  Steps and notebooks share the type but have neither object, so
+  `Pipeline.Validate` (defaults included) and `Notebook.Validate` call
+  `RejectExposure`.
 - `internal/manifest/k8s` is a **separate, unrelated** helper package for the
   real Kubernetes objects Piper creates: label/annotation constants
   (`LabelManagedBy`, `LabelWorkloadID`, `AnnotationRunID`, etc.), selector

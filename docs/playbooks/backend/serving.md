@@ -143,7 +143,7 @@
   `access.json` (a JSON `proto.Access`) is a 0444 file volume mounted into
   the init container alone: never env, never on the serving container,
   and never the store's own URL or credentials, whatever the backend. Stop
-  deletes it with the Deployment and Service.
+  deletes it with the Deployment.
   The pod starts from the user's `driver.k8s.pod_template`, as on Pipeline
   steps and notebooks, and the driver sets its own fields on top: the
   container named `serving` in the template is the service's, others are
@@ -153,6 +153,24 @@
   `env.<NAME>` key of the same Secret, which the container refers to and the
   log stream redacts. In `run.command` such a variable expands in the kubelet,
   so its value is not in the Deployment.
+  The Service and the Ingress start from `driver.k8s.service_template` and
+  `ingress_template` in the same way (`exposure.go`). Piper sets on both the
+  name, namespace, labels and annotations; on the Service the selector, a port
+  `run.port` and every port's target; on the Ingress every backend. Without
+  `service_template` it is a ClusterIP Service, without `ingress_template` there
+  is no Ingress. Don't add a case for one controller or cloud.
+  Deploy creates them before the Deployment: `Observe` reports what has a
+  Deployment, so a refusal by the cluster keeps its reason.
+  The Service owns the Ingress, so Piper deletes only the Service, with
+  foreground propagation, and needs no permission to delete an Ingress
+  (`TestTheServiceOwnsItsIngress`).
+  Stop deletes it first and waits until it is gone, at most a minute, because a controller's finalizer can hold them and the next
+  Deploy creates objects of the same names. Only then, under `observeMu`, it
+  deletes the Deployment and reports `stopped`; the wait is outside that lock.
+  Past the limit Stop fails and names the Service
+  (`TestStopWaitsForTheAddressToBeGone`, `TestStopFailsWhenTheAddressStays`).
+  Stop reads the namespace from the stored YAML: a Deploy that failed recorded
+  none in the row.
   `Endpoint` is a plain `http://<name>.<ns>.svc.cluster.local:<port>` URL;
   `internal/serving/proxy.go` reverse-proxies directly to whatever URL is stored.
   Same constraint the docker/baremetal serving driver has — `Deploy` returns

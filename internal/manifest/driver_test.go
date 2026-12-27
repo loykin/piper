@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -85,4 +86,72 @@ spec:
 
 func indent(s string) string {
 	return strings.ReplaceAll(s, "\n", "\n  ")
+}
+
+func TestDriverK8sSpecRefusesInExposureTemplates(t *testing.T) {
+	cases := map[string]struct {
+		template string
+		wantErr  string // empty: accepted
+	}{
+		"service": {template: `service_template: {metadata: {labels: {a: b}, annotations: {c: d}}, spec: {type: NodePort, ports: [{port: 8080, nodePort: 30080}]}}`},
+		"ingress": {template: `ingress_template: {spec: {ingressClassName: nginx, tls: [{hosts: [a.b], secretName: price-tls}], rules: [{host: a.b, http: {paths: [{path: /, pathType: Prefix}]}}]}}`},
+		"empty":   {template: `ingress_template: {}`},
+
+		"service name":           {`service_template: {metadata: {name: x}}`, "service_template: metadata.name"},
+		"service namespace":      {`service_template: {metadata: {namespace: x}}`, "service_template: metadata.namespace"},
+		"service finalizers":     {`service_template: {metadata: {finalizers: [x/y]}}`, "service_template: metadata.finalizers"},
+		"service selector":       {`service_template: {spec: {selector: {app: x}}}`, "service_template: spec.selector"},
+		"service targetPort":     {`service_template: {spec: {ports: [{port: 80}, {port: 81, targetPort: 90}]}}`, "service_template: spec.ports[1].targetPort"},
+		"service ExternalName":   {`service_template: {spec: {type: ExternalName, externalName: a.b}}`, "ExternalName"},
+		"service externalIPs":    {`service_template: {spec: {externalIPs: [1.1.1.1]}}`, "externalIPs"},
+		"service unknown field":  {`service_template: {spec: {typ: NodePort}}`, `"typ"`},
+		"service unknown top":    {`service_template: {kind: Service}`, `"kind"`},
+		"ingress name":           {`ingress_template: {metadata: {name: x}}`, "ingress_template: metadata.name"},
+		"ingress defaultBackend": {`ingress_template: {spec: {defaultBackend: {service: {name: x}}}}`, "ingress_template: spec.defaultBackend"},
+		"ingress path backend":   {`ingress_template: {spec: {rules: [{http: {paths: [{path: /, backend: {service: {name: x}}}]}}]}}`, "ingress_template: spec.rules[0].http.paths[0].backend"},
+		"ingress piper Secret":   {`ingress_template: {spec: {tls: [{secretName: piper-server-tls}]}}`, `"piper-server-tls"`},
+		"ingress unknown field":  {`ingress_template: {spec: {hosts: [a.b]}}`, `"hosts"`},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			var spec DriverK8sSpec
+			err := yaml.Unmarshal([]byte("image: alpine\n"+tc.template), &spec)
+			if err == nil {
+				err = spec.Validate()
+			}
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("err = %v, want nil", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("err = %v, want one naming %s", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestDriverK8sSpecExposureTemplatesRoundTrip(t *testing.T) {
+	for _, text := range []string{
+		"image: alpine",
+		"service_template: {metadata: {annotations: {a: b}}, spec: {type: LoadBalancer, ports: [{port: 80, name: http}]}}",
+		"ingress_template: {spec: {tls: [{secretName: s}], rules: [{host: a.b, http: {paths: [{path: /, pathType: Prefix}]}}]}}",
+		"ingress_template: {}",
+	} {
+		var first, second DriverK8sSpec
+		if err := yaml.Unmarshal([]byte(text), &first); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := yaml.Marshal(first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := yaml.Unmarshal(raw, &second); err != nil {
+			t.Fatalf("%s: %v", raw, err)
+		}
+		if !reflect.DeepEqual(first, second) {
+			t.Fatalf("%s came back as\n%s", text, raw)
+		}
+	}
 }

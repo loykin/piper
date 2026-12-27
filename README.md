@@ -602,6 +602,44 @@ service's upload is deleted, its next Restart fails with
 `upload <name> not found`. There is no raw location field: a ModelService
 names only a run artifact or an upload of its own project.
 
+### Reach a service from outside the cluster
+
+On Kubernetes a service gets a cluster-internal Service. Two optional fields say
+how to expose it. Each is the start of the object Piper creates:
+
+```yaml
+spec:
+  driver:
+    k8s:
+      # ...
+      service_template:
+        spec:
+          type: NodePort
+          ports:
+            - port: 8000 # spec.run.port
+              nodePort: 30080
+      ingress_template:
+        spec:
+          ingressClassName: nginx
+          rules:
+            - host: fraud.example.com
+```
+
+- Piper sets the name, namespace, its own labels and annotations, the selector,
+  the target of every port, and the backend of every Ingress path. Writing one
+  of these is an error. Everything else is yours: annotations, the Service type,
+  more ports, hosts, paths and TLS. Kubernetes wants a `name` on each port when
+  there are several.
+- **Piper's sign-in is not in front of this address.** Whoever can reach it can
+  call the model, so the model server or the ingress must authenticate callers.
+- An address the cluster picks (a load balancer IP or a node port you did not
+  write) changes on every redeploy and Restart. Pin it in the template, or use
+  an Ingress host.
+- `ingress_template` needs a permission that the cluster admin adds; see
+  [`deploy/k8s/README.md`](deploy/k8s/README.md#let-services-have-an-ingress).
+  To forbid node ports and load balancers, set `services.nodeports: 0` and
+  `services.loadbalancers: 0` in the namespace's ResourceQuota.
+
 ### Deploy automatically after a successful run
 
 ```yaml

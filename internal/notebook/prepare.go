@@ -56,7 +56,7 @@ func BuildLaunchScript(prefixLines []string, steps []NotebookPrepareStep, baseCo
 	}
 	if workDir != "" {
 		b.WriteString("cd ")
-		b.WriteString(shellQuote(workDir))
+		b.WriteString(ShellQuote(workDir))
 		b.WriteByte('\n')
 	}
 	for _, step := range steps {
@@ -72,12 +72,13 @@ func BuildLaunchScript(prefixLines []string, steps []NotebookPrepareStep, baseCo
 func shellJoin(args []string) string {
 	quoted := make([]string, len(args))
 	for i, arg := range args {
-		quoted[i] = shellQuote(arg)
+		quoted[i] = ShellQuote(arg)
 	}
 	return strings.Join(quoted, " ")
 }
 
-func shellQuote(s string) string {
+// ShellQuote quotes s as one word of a launch script.
+func ShellQuote(s string) string {
 	if s == "" {
 		return "''"
 	}

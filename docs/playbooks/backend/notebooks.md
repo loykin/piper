@@ -39,6 +39,17 @@
   `Create`, which provisions a volume. Both run before Manager creates any
   record, so the API answers 400 instead of leaving a failed notebook; the settings API exposes the namespace list so forms
   default to the server's value.
+- On baremetal the process provisr starts does everything: it creates and fills
+  the venv if needed, runs `prepare` and becomes Jupyter (`venvSetup`,
+  `launchCommand`). Never run a part of it in Piper: it would end with Piper, and
+  nobody would report its end
+  ([execution model](../../architecture/execution-model.md)). Each line of the
+  setup looks at what is there, so an interrupted one is completed by the next
+  start. The output is in the notebook's log.
+- The docker/baremetal driver reports `starting` once the workload is there and
+  `running` when Jupyter answers (`awaitReady`), also for one it finds after a
+  restart. There is no time limit, because an install has none. The reason of a
+  failed start is the last line of its log.
 - `prepare.steps[]` run on every runtime, in order; a step names no
   backend (`prepare.steps[].backend` was removed; a stored manifest that
   still has it fails to parse, [ADR 0008](../../decisions/0008-no-pre-release-compatibility.md)).

@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -76,27 +75,19 @@ func (r *Driver) ValidateSpec(spec notebook.Notebook) error {
 	return manifest.ValidateRuntimePlacement(spec.Spec.Driver.Placement, manifest.RuntimeBaremetal)
 }
 
-func (r *Driver) Start(ctx context.Context, req notebookdriver.StartRequest) (*notebookdriver.StartedHandle, error) {
+func (r *Driver) Start(_ context.Context, req notebookdriver.StartRequest) (*notebookdriver.StartedHandle, error) {
 	var env, gpus string
 	if req.Spec.Spec.Driver.Process != nil {
 		env = req.Spec.Spec.Driver.Process.Env
 		gpus = req.Spec.Spec.Driver.Process.GPUs
 	}
 
-	// Before the environment is prepared, which can take minutes: the previous
-	// run's log must not pass for this one's.
 	logFile := r.logFile(req.RuntimeName)
 	if err := processlog.Reset(logFile); err != nil {
 		return nil, fmt.Errorf("empty log file for %q: %w", req.RuntimeName, err)
 	}
 
-	prepSteps := req.Spec.Spec.Prepare.RunSteps()
-	bin, extraArgs, envPath, err := prepareProcessEnv(ctx, env, req.WorkDir, true)
-	if err != nil {
-		return nil, err
-	}
-
-	command, err := launchCommand(req, bin, extraArgs, envPath, prepSteps)
+	command, envPath, err := launchCommand(req, env)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +111,7 @@ func (r *Driver) Start(ctx context.Context, req notebookdriver.StartRequest) (*n
 		// user's global kernel directory (e.g. ~/Library/Jupyter/kernels on
 		// macOS) and any kernel found there — including ones belonging to
 		// entirely unrelated projects on the same host — can shadow the
-		// venv-local "python3" kernel ensureVenv just installed, since
+		// venv-local "python3" kernel venvSetup installs, since
 		// Jupyter's search order gives the user directory priority over
 		// sys.prefix. Mirrors internal/pipeline/executor.ExecConfig.Env's
 		// JUPYTER_DATA_DIR isolation for the batch/papermill path.
@@ -150,7 +141,13 @@ func (r *Driver) Start(ctx context.Context, req notebookdriver.StartRequest) (*n
 		_ = os.Remove(metaPath)
 		stopLimit()
 		if req.OnExit != nil {
-			req.OnExit(status)
+			last := ""
+			if status == notebook.StatusFailed {
+				last = workloadlog.Last(func(emit func(workloadlog.Line) error) error {
+					return processlog.Read(context.Background(), logFile, "", nil, emit)
+				})
+			}
+			req.OnExit(status, last)
 		}
 	})
 	if err != nil {
@@ -162,28 +159,60 @@ func (r *Driver) Start(ctx context.Context, req notebookdriver.StartRequest) (*n
 	return &notebookdriver.StartedHandle{Endpoint: endpoint, PID: pid, Token: req.Token, EnvPath: envPath}, nil
 }
 
-// launchCommand builds the shell command that runs prepare steps and then
-// JupyterLab. Jupyter gets the per-start token like the docker and k8s
-// drivers: Piper's proxy injects it, so a direct request to the local port
-// without the token is rejected.
-func launchCommand(req notebookdriver.StartRequest, bin string, extraArgs []string, envPath string, prepSteps []notebook.NotebookPrepareStep) ([]string, error) {
+// launchCommand builds the shell command that is the whole start: it fills the
+// Python environment, runs the prepare steps and becomes JupyterLab. Jupyter
+// gets the per-start token like the docker and k8s drivers: Piper's proxy
+// injects it, so a direct request to the local port without the token is
+// rejected. specEnv is driver.process.env:
+//
+//   - empty: the venv {workDir}/.venv
+//   - conda:name: an existing conda env, used as it is
+//   - a path: that venv
+func launchCommand(req notebookdriver.StartRequest, specEnv string) (command []string, envPath string, err error) {
+	prepSteps := req.Spec.Spec.Prepare.RunSteps()
 	jupyterArgs := notebook.JupyterLabArgs(req.BaseURL, req.Token, req.WorkDir, req.Port)
-	if condaName, ok := strings.CutPrefix(envPath, "conda:"); ok {
+	if condaName, ok := strings.CutPrefix(specEnv, "conda:"); ok {
 		if condaName == "" {
-			return nil, fmt.Errorf("conda env name is empty in %q", envPath)
+			return nil, "", fmt.Errorf("conda env name is empty in %q", specEnv)
 		}
 		script, err := notebook.BuildLaunchScript(nil, prepSteps, append([]string{"jupyter", "lab"}, jupyterArgs...), req.WorkDir)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
-		return []string{bin, "run", "--no-capture-output", "-n", condaName, "sh", "-lc", script}, nil
+		return []string{"conda", "run", "--no-capture-output", "-n", condaName, "sh", "-lc", script}, specEnv, nil
 	}
-	baseCommand := append(append([]string{bin}, extraArgs...), jupyterArgs...)
-	script, err := notebook.BuildLaunchScript(nil, prepSteps, baseCommand, req.WorkDir)
+	venv := specEnv
+	if venv == "" {
+		venv = filepath.Join(req.WorkDir, ".venv")
+	}
+	jupyter := filepath.Join(venv, "bin", "jupyter-lab")
+	script, err := notebook.BuildLaunchScript(venvSetup(venv), prepSteps, append([]string{jupyter}, jupyterArgs...), req.WorkDir)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return []string{"sh", "-lc", script}, nil
+	return []string{"sh", "-lc", script}, venv, nil
+}
+
+// venvSetup returns the script lines that create venv and install JupyterLab
+// where they are missing. Each line looks at what is there, so a setup that was
+// stopped halfway is completed by the next start.
+func venvSetup(venv string) []string {
+	// The login shell that runs the script may have another PATH than Piper.
+	python3, err := exec.LookPath("python3")
+	if err != nil {
+		python3 = "python3" // the shell says that it is missing, if it is needed
+	}
+	python := notebook.ShellQuote(filepath.Join(venv, "bin", "python"))
+	jupyter := notebook.ShellQuote(filepath.Join(venv, "bin", "jupyter-lab"))
+	return []string{
+		"if ! [ -x " + jupyter + " ] || ! " + python + " -c 'import ipykernel'; then",
+		"echo 'Installing JupyterLab'",
+		"[ -x " + python + " ] || " + notebook.ShellQuote(python3) + " -m venv " + notebook.ShellQuote(venv),
+		python + " -m pip --version || " + python + " -m ensurepip --upgrade --default-pip",
+		python + " -m pip install --disable-pip-version-check jupyterlab ipykernel",
+		python + " -m ipykernel install --sys-prefix --name python3 --display-name 'Python 3'",
+		"fi",
+	}
 }
 
 // Recover scans the PID metadata directory for notebooks left from a previous
@@ -262,87 +291,3 @@ func (r *Driver) Logs(ctx context.Context, name, cursor string, follow bool, emi
 
 // RemoveLog deletes the server's log file.
 func (r *Driver) RemoveLog(name string) error { return processlog.Remove(r.logFile(name)) }
-
-// prepareProcessEnv resolves or auto-creates the Python environment for a notebook.
-//
-//   - empty        -> auto-create venv at {workDir}/.venv, install jupyterlab/ipykernel if needed
-//   - conda:name   -> use existing conda env
-//   - /path/to/venv -> use existing venv, installing missing jupyterlab/ipykernel if needed
-func prepareProcessEnv(ctx context.Context, specEnv, workDir string, bootstrap bool) (bin string, extraArgs []string, envPath string, err error) {
-	if strings.HasPrefix(specEnv, "conda:") {
-		condaName := strings.TrimPrefix(specEnv, "conda:")
-		if condaName == "" {
-			return "", nil, "", fmt.Errorf("conda env name is empty in %q", specEnv)
-		}
-		conda, err := exec.LookPath("conda")
-		if err != nil {
-			return "", nil, "", fmt.Errorf("conda not found in PATH")
-		}
-		return conda, []string{"run", "--no-capture-output", "-n", condaName, "jupyter", "lab"}, "conda:" + condaName, nil
-	}
-
-	venvPath := specEnv
-	if venvPath == "" {
-		venvPath = filepath.Join(workDir, ".venv")
-	}
-
-	if err := ensureVenv(ctx, venvPath, bootstrap); err != nil {
-		return "", nil, "", err
-	}
-
-	for _, candidate := range []string{
-		filepath.Join(venvPath, "bin", "jupyter-lab"),
-		filepath.Join(venvPath, "bin", "jupyter"),
-	} {
-		info, statErr := os.Stat(candidate)
-		if statErr != nil || info.IsDir() {
-			continue
-		}
-		if filepath.Base(candidate) == "jupyter" {
-			return candidate, []string{"lab"}, venvPath, nil
-		}
-		return candidate, nil, venvPath, nil
-	}
-	return "", nil, "", fmt.Errorf("jupyter not found in venv %q after setup", venvPath)
-}
-
-// ensureVenv creates and fills venvPath. ctx ends the installs, which can run
-// again, but not the few seconds of creating the venv: half of one would pass
-// for a whole one the next time.
-func ensureVenv(ctx context.Context, venvPath string, bootstrap bool) error {
-	python := filepath.Join(venvPath, "bin", "python")
-	if _, err := os.Stat(python); err != nil {
-		slog.Info("creating venv", "path", venvPath)
-		out, err := exec.Command("python3", "-m", "venv", venvPath).CombinedOutput()
-		if err != nil {
-			return fmt.Errorf("create venv %q: %w: %s", venvPath, err, strings.TrimSpace(string(out)))
-		}
-	}
-	if !bootstrap {
-		return nil
-	}
-	if hasVenvCommand(venvPath, "jupyter-lab") && hasPythonModule(python, "ipykernel") {
-		return nil
-	}
-	slog.Info("installing notebook process dependencies", "venv", venvPath)
-	pip := filepath.Join(venvPath, "bin", "pip")
-	out, err := exec.CommandContext(ctx, pip, "install", "--quiet", "jupyterlab", "ipykernel").CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("install notebook dependencies in %q: %w: %s", venvPath, err, strings.TrimSpace(string(out)))
-	}
-	out, err = exec.CommandContext(ctx, python, "-m", "ipykernel", "install", "--sys-prefix", "--name", "python3", "--display-name", "Python 3").CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("install ipykernel spec in %q: %w: %s", venvPath, err, strings.TrimSpace(string(out)))
-	}
-	return nil
-}
-
-func hasVenvCommand(venvPath, name string) bool {
-	path := filepath.Join(venvPath, "bin", name)
-	info, err := os.Stat(path)
-	return err == nil && !info.IsDir()
-}
-
-func hasPythonModule(python, module string) bool {
-	return exec.Command(python, "-c", "import "+module).Run() == nil
-}

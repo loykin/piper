@@ -141,6 +141,10 @@ func (r *Driver) Start(ctx context.Context, req notebookdriver.StartRequest) (*n
 				status = "failed"
 			}
 		}
+		last := ""
+		if status == notebook.StatusFailed { // the log goes with the container
+			last = dockerinfra.LastLine(context.Background(), r.client, created.ID)
+		}
 		_ = r.removeContainer(context.Background(), created.ID)
 		r.mu.Lock()
 		if r.containers[req.RuntimeName] == created.ID {
@@ -148,7 +152,7 @@ func (r *Driver) Start(ctx context.Context, req notebookdriver.StartRequest) (*n
 		}
 		r.mu.Unlock()
 		if req.OnExit != nil {
-			req.OnExit(status)
+			req.OnExit(status, last)
 		}
 	}()
 

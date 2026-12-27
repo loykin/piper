@@ -48,13 +48,20 @@ Which component writes which run, step and other state today is in
   or redeploy stops first and then creates. So a name has one workload or
   none, what the driver sees of it is always about the present run, and no
   driver keeps a copy of what it reported.
+- What a workload needs before it serves (installing packages, `prepare`) runs
+  inside the workload: its process, container or pod. Piper starts it, stops it
+  and looks at its state; it runs none of it itself. So a start survives a
+  restart of Piper like everything else the runtime has, and a stop is the
+  runtime's. The one exception is a docker image pull, which must end before
+  there is a container. A limit: on docker, a notebook or service whose image is
+  being pulled when Piper ends stays `starting` until it is stopped or deleted.
 - A stop ends the workload in whatever state it is, and the driver that starts
   it is the one that knows the state. All three kinds do the same:
 
   | The workload is | A stop, cancel or delete |
   |---|---|
-  | being prepared (image pull, `pip install`; on k8s a pending pod) | ends the preparation and waits until it has ended; what started all the same is stopped |
-  | running | stops it, by force after the grace period |
+  | waiting for its image (docker), or a pending pod (k8s) | ends the wait; what started all the same is stopped |
+  | there: installing, preparing or serving | stops it, by force after the grace period |
   | over | removes what is left |
 
   So a start runs in the driver's own goroutine, never in the request that

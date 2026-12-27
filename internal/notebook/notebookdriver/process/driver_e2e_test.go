@@ -89,7 +89,7 @@ func TestProcessRuntimeE2E_WorkerCrashRecoverRestart(t *testing.T) {
 
 	restartPort := freeProcessE2EPort(t)
 	restartExit := make(chan string, 1)
-	started, err := recovered.Start(ctx, processE2EStartRequest(name, envRoot, workDir, restartPort, func(status string) {
+	started, err := recovered.Start(ctx, processE2EStartRequest(name, envRoot, workDir, restartPort, func(status, _ string) {
 		restartExit <- status
 	}))
 	if err != nil {
@@ -104,7 +104,7 @@ func TestProcessRuntimeE2E_WorkerCrashRecoverRestart(t *testing.T) {
 
 	finalPort := freeProcessE2EPort(t)
 	finalExit := make(chan string, 1)
-	final, err := recovered.Start(ctx, processE2EStartRequest(name, envRoot, workDir, finalPort, func(status string) {
+	final, err := recovered.Start(ctx, processE2EStartRequest(name, envRoot, workDir, finalPort, func(status, _ string) {
 		finalExit <- status
 	}))
 	if err != nil {
@@ -148,7 +148,7 @@ func TestProcessRuntimeE2E_CrashHelper(t *testing.T) {
 	os.Exit(0)
 }
 
-func processE2EStartRequest(name, envRoot, workDir string, port int, onExit func(string)) notebookdriver.StartRequest {
+func processE2EStartRequest(name, envRoot, workDir string, port int, onExit func(string, string)) notebookdriver.StartRequest {
 	var spec notebook.Notebook
 	spec.Metadata.Name = name
 	spec.Spec.Driver.Process = &manifest.DriverProcessSpec{Env: envRoot}

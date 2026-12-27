@@ -212,7 +212,9 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 			d.observed(key, gen, serving.StatusFailed, err.Error(), "")
 			return
 		}
-		if err := iprocess.WaitReady(starting, endpoint+healthPath, healthTimeout); err != nil {
+		waiting, cancel := context.WithTimeout(starting, healthTimeout)
+		defer cancel()
+		if err := iprocess.WaitReady(waiting, endpoint+healthPath); err != nil {
 			if starting.Err() != nil {
 				return // stopped, or it exited: reported there
 			}

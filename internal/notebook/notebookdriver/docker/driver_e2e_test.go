@@ -205,7 +205,7 @@ func TestDockerRuntimeE2E_WorkerCrashRecoverRestart(t *testing.T) {
 		Port:        restartPort,
 		Token:       "restart-token",
 		BaseURL:     "/notebooks/" + name + "/proxy/",
-		OnExit:      func(status string) { restartExit <- status },
+		OnExit:      func(status, _ string) { restartExit <- status },
 	})
 	if err != nil {
 		t.Fatalf("restart notebook: %v", err)
@@ -226,7 +226,7 @@ func TestDockerRuntimeE2E_WorkerCrashRecoverRestart(t *testing.T) {
 		Port:        finalPort,
 		Token:       "final-token",
 		BaseURL:     "/notebooks/" + name + "/proxy/",
-		OnExit:      func(status string) { finalExit <- status },
+		OnExit:      func(status, _ string) { finalExit <- status },
 	})
 	if err != nil {
 		t.Fatalf("start after notebook crash: %v", err)

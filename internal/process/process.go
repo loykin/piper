@@ -2,7 +2,6 @@ package process
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"os"
 	"strings"
@@ -31,14 +30,16 @@ type ProcessSpec struct {
 	LogFile string
 }
 
-// WaitReady polls url until it returns a non-5xx response or the timeout
-// elapses. Returns nil on success, or a timeout error.
-func WaitReady(ctx context.Context, url string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
+// WaitReady polls url until it returns a non-5xx response, or until ctx ends,
+// whose error it returns then.
+func WaitReady(ctx context.Context, url string) error {
 	client := &http.Client{Timeout: 2 * time.Second}
-	for time.Now().Before(deadline) {
-		resp, err := client.Get(url) //nolint:noctx
-		if err == nil {
+	for {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return err
+		}
+		if resp, err := client.Do(req); err == nil {
 			_ = resp.Body.Close()
 			if resp.StatusCode < 500 {
 				return nil
@@ -50,7 +51,6 @@ func WaitReady(ctx context.Context, url string, timeout time.Duration) error {
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
-	return fmt.Errorf("timed out waiting for %s", url)
 }
 
 // ExpandArgs replaces $VAR, ${VAR}, and $(VAR) placeholders in each arg.

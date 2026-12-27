@@ -58,7 +58,9 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   keeps its own map of the same steps.
 - Notebook and serving local drivers' `Recover` is called once, right after
   construction in `internal/execplane/runtime_composition.go`. Without it a
-  restart leaves records `running` for workloads that died meanwhile.
+  restart leaves records `running` for workloads that died meanwhile. It finds
+  only what the runtime has, so a start must reach the runtime at once
+  ([execution model](../../architecture/execution-model.md)).
 - A process on the host never writes to a pipe held by the server: once the
   server is gone, its next write kills it. It writes to a file.
 - Never copy a workload's log: `Driver.Logs` reads what the runtime keeps, when

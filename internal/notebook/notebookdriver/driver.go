@@ -51,7 +51,7 @@ type StartRequest struct {
 	Token       string
 	BaseURL     string
 	ExtraEnv    []string // merged plain + resolved secret env vars ("KEY=value")
-	OnExit      func(status string)
+	OnExit      func(status, lastLine string)
 }
 
 type StartedHandle struct {

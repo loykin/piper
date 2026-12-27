@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"github.com/loykin/piper/internal/workloadlog"
 	"net"
+	"net/http"
 	"os"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -30,6 +33,8 @@ type fakeRuntime struct {
 	prepare     func(context.Context) error // the start itself, e.g. an image pull
 	onStop      func()
 	block       chan struct{} // if set, Start waits on this before returning
+	silent      bool          // the server does not answer yet, e.g. it installs
+	servers     []*http.Server
 
 	recoverFn func(ctx context.Context, onRecovered func(notebookdriver.RecoveredHandle) func(string), onTerminal func(notebookdriver.RecoveredHandle, string)) error
 }
@@ -49,7 +54,32 @@ func (r *fakeRuntime) Start(ctx context.Context, req notebookdriver.StartRequest
 	if r.startErr != nil {
 		return nil, r.startErr
 	}
+	if !r.silent {
+		r.serve(req.Port)
+	}
 	return &notebookdriver.StartedHandle{Endpoint: "http://127.0.0.1:0", PID: 4242}, nil
+}
+
+// serve answers on port as Jupyter does.
+func (r *fakeRuntime) serve(port int) {
+	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		panic(err)
+	}
+	r.mu.Lock()
+	srv := &http.Server{Handler: http.NotFoundHandler()}
+	r.servers = append(r.servers, srv)
+	r.mu.Unlock()
+	go func() { _ = srv.Serve(ln) }()
+}
+
+func (r *fakeRuntime) close() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, srv := range r.servers {
+		_ = srv.Close()
+	}
+	r.servers = nil
 }
 
 func (r *fakeRuntime) Logs(_ context.Context, _, _ string, _ bool, emit func(workloadlog.Line) error) error {
@@ -67,6 +97,7 @@ func (r *fakeRuntime) Stop(context.Context, string) error {
 	if r.onStop != nil {
 		r.onStop()
 	}
+	r.close()
 	return nil
 }
 
@@ -98,6 +129,9 @@ type statusReport struct {
 func newTestDriver(t *testing.T, rt notebookdriver.Driver) (*Driver, chan statusReport) {
 	t.Helper()
 	reports := make(chan statusReport, 16)
+	if fake, ok := rt.(*fakeRuntime); ok {
+		t.Cleanup(fake.close)
+	}
 	d := &Driver{
 		cfg: Config{
 			NotebooksRoot: t.TempDir(),
@@ -129,6 +163,19 @@ func awaitReport(t *testing.T, reports chan statusReport) statusReport {
 		t.Fatal("timed out waiting for status report")
 		return statusReport{}
 	}
+}
+
+// awaitRunning reads the two reports of a start that succeeds.
+func awaitRunning(t *testing.T, reports chan statusReport) (starting statusReport) {
+	t.Helper()
+	starting = awaitReport(t, reports)
+	if starting.status != notebook.StatusStarting {
+		t.Fatalf("first report = %+v, want starting", starting)
+	}
+	if r := awaitReport(t, reports); r.status != notebook.StatusRunning {
+		t.Fatalf("second report = %+v, want running", r)
+	}
+	return starting
 }
 
 func TestProvisionVolumeCreatesWorkDir(t *testing.T) {
@@ -186,10 +233,7 @@ func TestStartReturnsFastThenReportsRunningAsync(t *testing.T) {
 		t.Fatalf("unexpected placeholder server: %+v", srv)
 	}
 
-	r := awaitReport(t, reports)
-	if r.status != notebook.StatusRunning {
-		t.Fatalf("status = %q, want running", r.status)
-	}
+	r := awaitRunning(t, reports)
 	if r.projectID != "proj" || r.name != "nb" {
 		t.Fatalf("unexpected report target: %+v", r)
 	}
@@ -214,7 +258,7 @@ func TestStartRejectsDuplicateActiveNotebook(t *testing.T) {
 	// (t.TempDir()) until it reports running — without waiting for that
 	// report, the goroutine can race t.TempDir()'s cleanup and intermittently
 	// fail with "directory not empty".
-	awaitReport(t, reports)
+	awaitRunning(t, reports)
 }
 
 // The local driver's gate is its backend's: docker and baremetal differ
@@ -256,7 +300,7 @@ func TestStopReleasesPortForReuse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	awaitReport(t, reports)
+	awaitRunning(t, reports)
 	srv.ProjectID, srv.Name = "proj", "nb"
 
 	d.mu.Lock()
@@ -286,6 +330,7 @@ func TestStopEndsTheNotebookInEveryState(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		prepare func(context.Context) error
+		silent  bool
 		reach   func(*fakeRuntime, chan statusReport)
 		killed  bool
 	}{
@@ -293,26 +338,27 @@ func TestStopEndsTheNotebookInEveryState(t *testing.T) {
 			pulling <- struct{}{}
 			<-ctx.Done()
 			return ctx.Err()
-		}, func(*fakeRuntime, chan statusReport) { <-pulling }, false},
+		}, false, func(*fakeRuntime, chan statusReport) { <-pulling }, false},
 		{"being prepared, started all the same", func(ctx context.Context) error {
 			pulling <- struct{}{}
 			<-ctx.Done()
 			return nil
-		}, func(*fakeRuntime, chan statusReport) { <-pulling }, true},
-		{"running", nil, func(_ *fakeRuntime, reports chan statusReport) { awaitReport(t, reports) }, true},
-		{"over", nil, func(rt *fakeRuntime, reports chan statusReport) {
-			awaitReport(t, reports)
-			rt.lastRequest().OnExit(notebook.StatusFailed)
+		}, false, func(*fakeRuntime, chan statusReport) { <-pulling }, true},
+		{"installing", nil, true, func(_ *fakeRuntime, reports chan statusReport) { awaitReport(t, reports) }, true},
+		{"running", nil, false, func(_ *fakeRuntime, reports chan statusReport) { awaitRunning(t, reports) }, true},
+		{"over", nil, false, func(rt *fakeRuntime, reports chan statusReport) {
+			awaitRunning(t, reports)
+			rt.lastRequest().OnExit(notebook.StatusFailed, "")
 			awaitReport(t, reports)
 		}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rt := &fakeRuntime{prepare: tc.prepare}
+			rt := &fakeRuntime{prepare: tc.prepare, silent: tc.silent}
 			started, stoppedAt := func() int { rt.mu.Lock(); defer rt.mu.Unlock(); return len(rt.started) }, -1
 			rt.onStop = func() {
 				stoppedAt = started()
 				if tc.killed {
-					rt.lastRequest().OnExit(notebook.StatusFailed)
+					rt.lastRequest().OnExit(notebook.StatusFailed, "")
 				}
 			}
 			d, reports := newTestDriver(t, rt)
@@ -352,7 +398,7 @@ func TestStaleOnExitCallbackIgnoredAfterRestart(t *testing.T) {
 	if _, err := d.Start(context.Background(), testSpec("proj", "nb"), vol, ""); err != nil {
 		t.Fatalf("first Start: %v", err)
 	}
-	awaitReport(t, reports) // running report for gen 1
+	awaitRunning(t, reports) // gen 1
 
 	req := rt.lastRequest()
 
@@ -365,10 +411,10 @@ func TestStaleOnExitCallbackIgnoredAfterRestart(t *testing.T) {
 	if _, err := d.Start(context.Background(), testSpec("proj", "nb"), vol, ""); err != nil {
 		t.Fatalf("second Start: %v", err)
 	}
-	awaitReport(t, reports) // running report for gen 2
+	awaitRunning(t, reports) // gen 2
 
 	// The stale gen-1 OnExit must not clobber gen-2's active registration.
-	req.OnExit("exited")
+	req.OnExit("exited", "")
 
 	select {
 	case r := <-reports:
@@ -450,6 +496,54 @@ func TestRecoverReattachesRunningNotebook(t *testing.T) {
 	}
 	if !portReserved {
 		t.Fatal("recovered notebook's port not reserved")
+	}
+}
+
+// A notebook that Piper finds after a restart may still be installing: it is
+// running when it answers, and not before.
+func TestRecoveredNotebookRunsWhenItAnswers(t *testing.T) {
+	d, reports := newTestDriver(t, nil)
+	port, err := d.allocatePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := &fakeRuntime{recoverFn: func(_ context.Context, onRecovered func(notebookdriver.RecoveredHandle) func(string), _ func(notebookdriver.RecoveredHandle, string)) error {
+		onRecovered(notebookdriver.RecoveredHandle{ProjectID: "proj", Name: "nb", RuntimeName: "proj__nb", Port: port})
+		return nil
+	}}
+	t.Cleanup(rt.close)
+	d.driver = rt
+	if err := d.Recover(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case r := <-reports:
+		t.Fatalf("reported %+v before the server answered", r)
+	case <-time.After(700 * time.Millisecond):
+	}
+	rt.serve(port)
+	if r := awaitReport(t, reports); r.status != notebook.StatusRunning {
+		t.Fatalf("status = %q, want running", r.status)
+	}
+	if err := d.Stop(context.Background(), &notebook.NotebookServer{ProjectID: "proj", Name: "nb"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A failed install is told by the last line of the log, without the token.
+func TestExitWhileInstallingReportsTheLastLine(t *testing.T) {
+	rt := &fakeRuntime{silent: true}
+	d, reports := newTestDriver(t, rt)
+	vol := &notebook.NotebookVolume{ID: "vol-1", WorkDir: t.TempDir()}
+	srv, err := d.Start(context.Background(), testSpec("proj", "nb"), vol, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitReport(t, reports)
+	rt.lastRequest().OnExit(notebook.StatusFailed, "ERROR: no jupyterlab for "+srv.Token)
+	r := awaitReport(t, reports)
+	if r.status != notebook.StatusFailed || !strings.Contains(r.reason, "ERROR: no jupyterlab") || strings.Contains(r.reason, srv.Token) {
+		t.Fatalf("report = %+v", r)
 	}
 }
 

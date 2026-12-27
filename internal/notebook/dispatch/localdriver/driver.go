@@ -26,6 +26,7 @@ import (
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notebook"
 	notebookdriver "github.com/loykin/piper/internal/notebook/notebookdriver"
+	iprocess "github.com/loykin/piper/internal/process"
 	"github.com/loykin/piper/internal/redact"
 	"github.com/loykin/piper/internal/workloadlog"
 )
@@ -58,7 +59,7 @@ type activeNotebook struct {
 	gen       uint64 // distinguishes stale OnExit callbacks from a superseded start
 	stopping  bool   // Stop ends it, however the runtime calls that end
 	interrupt context.CancelFunc
-	started   chan struct{} // closed when the backend's Start has returned
+	started   chan struct{} // closed when the start is over or interrupted
 }
 
 // Driver implements notebook.Driver directly against a local
@@ -193,8 +194,7 @@ func (d *Driver) Start(_ context.Context, spec notebook.Notebook, vol *notebook.
 	}
 
 	token := uuid.New().String()
-	baseURL := fmt.Sprintf("/projects/%s/notebooks/%s/proxy/", projectID, name)
-	endpoint := fmt.Sprintf("http://127.0.0.1:%d", port)
+	baseURL, endpoint := jupyterBaseURL(projectID, name), localEndpoint(port)
 
 	// Register before starting so a fast-exit OnExit callback cannot race
 	// the registration below.
@@ -251,8 +251,8 @@ func (d *Driver) startAsync(ctx context.Context, spec notebook.Notebook, project
 		Token:       token,
 		BaseURL:     baseURL,
 		ExtraEnv:    extraEnv,
-		OnExit: func(status string) {
-			d.observed(key, gen, exitReport(status))
+		OnExit: func(status, lastLine string) {
+			d.observed(key, gen, exitReport(status, redact.Values(lastLine, append(redact.ValuesFromEnv(extraEnv), token))))
 		},
 	})
 	if err != nil {
@@ -266,10 +266,26 @@ func (d *Driver) startAsync(ctx context.Context, spec notebook.Notebook, project
 		statusToken = token
 	}
 	d.observed(key, gen, notebook.StatusReport{
-		Status: notebook.StatusRunning, Endpoint: endpoint, WorkDir: workDir,
+		Status: notebook.StatusStarting, Endpoint: endpoint, WorkDir: workDir,
 		Token: statusToken, PID: started.PID, Env: started.EnvPath,
 	})
+	d.awaitReady(ctx, projectID, name, key, gen, port)
 }
+
+// awaitReady reports the server running once Jupyter answers. It gives up when
+// ctx ends, because the server was stopped or has exited, and at no other time:
+// what the workload installs first has no time limit.
+func (d *Driver) awaitReady(ctx context.Context, projectID, name, key string, gen uint64, port int) {
+	if err := iprocess.WaitReady(ctx, localEndpoint(port)+jupyterBaseURL(projectID, name)+"api"); err == nil {
+		d.observed(key, gen, notebook.StatusReport{Status: notebook.StatusRunning})
+	}
+}
+
+func jupyterBaseURL(projectID, name string) string {
+	return fmt.Sprintf("/projects/%s/notebooks/%s/proxy/", projectID, name)
+}
+
+func localEndpoint(port int) string { return fmt.Sprintf("http://127.0.0.1:%d", port) }
 
 // notebookEnv returns the notebook's options.env as "KEY=value".
 func (d *Driver) notebookEnv(ctx context.Context, projectID string, spec notebook.Notebook) ([]string, error) {
@@ -313,10 +329,12 @@ func (d *Driver) observed(key string, gen uint64, r notebook.StatusReport) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	nb := d.notebooks[key]
-	if nb == nil || nb.gen != gen || (nb.stopping && r.Status == notebook.StatusRunning) {
+	over := r.Status == notebook.StatusStopped || r.Status == notebook.StatusFailed
+	if nb == nil || nb.gen != gen || (nb.stopping && !over) {
 		return
 	}
-	if r.Status != notebook.StatusRunning {
+	if over {
+		nb.interrupt()
 		if nb.stopping {
 			r = notebook.StatusReport{Status: notebook.StatusStopped}
 		}
@@ -326,12 +344,15 @@ func (d *Driver) observed(key string, gen uint64, r notebook.StatusReport) {
 	d.report(nb.projectID, nb.name, r)
 }
 
-// exitReport describes a notebook server that exited on its own. The driver
-// only knows the exit status; the cause is in the notebook's logs.
-func exitReport(status string) notebook.StatusReport {
+// exitReport describes a notebook server that exited on its own. lastLine is
+// the end of its log, if this Piper started it.
+func exitReport(status, lastLine string) notebook.StatusReport {
 	r := notebook.StatusReport{Status: status}
 	if status == notebook.StatusFailed {
 		r.Reason = "notebook server exited with an error; see its logs"
+		if lastLine != "" {
+			r.Reason = "notebook server exited; last output: " + lastLine
+		}
 	}
 	return r
 }
@@ -387,16 +408,22 @@ func (d *Driver) Recover(ctx context.Context) error {
 		d.mu.Lock()
 		d.nextGen++
 		gen := d.nextGen
+		starting, interrupt := context.WithCancel(context.Background())
 		started := make(chan struct{})
-		close(started)
-		d.notebooks[key] = &activeNotebook{projectID: rec.ProjectID, name: rec.Name, port: rec.Port, gen: gen, interrupt: func() {}, started: started}
+		d.notebooks[key] = &activeNotebook{projectID: rec.ProjectID, name: rec.Name, port: rec.Port, gen: gen, interrupt: interrupt, started: started}
 		if rec.Port > 0 {
 			d.reservedPorts[rec.Port] = struct{}{}
 		}
 		d.mu.Unlock()
 
+		// Found, but it may still be installing.
+		go func() {
+			defer interrupt()
+			defer close(started)
+			d.awaitReady(starting, rec.ProjectID, rec.Name, key, gen, rec.Port)
+		}()
 		return func(status string) {
-			d.observed(key, gen, notebook.StatusReport{Status: status})
+			d.observed(key, gen, exitReport(status, ""))
 		}
 	}
 	onTerminal := func(rec notebookdriver.RecoveredHandle, status string) {
@@ -405,7 +432,7 @@ func (d *Driver) Recover(ctx context.Context) error {
 		_, active := d.notebooks[key]
 		d.mu.Unlock()
 		if !active {
-			d.report(rec.ProjectID, rec.Name, notebook.StatusReport{Status: status})
+			d.report(rec.ProjectID, rec.Name, exitReport(status, ""))
 		}
 	}
 	return recoverable.Recover(ctx, onRecovered, onTerminal)

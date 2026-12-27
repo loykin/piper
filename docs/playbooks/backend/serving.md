@@ -176,6 +176,9 @@
 
 ## Predict proxy
 
+- `services.endpoint` is an address beside the runtime (the cluster's DNS, the Member
+  host's loopback), so a browser cannot be sent to it. The UI's Open goes through this
+  proxy (`servicePredictURL`), as a notebook's does, and shows `endpoint` as text.
 - `internal/serving/proxy.go` forwards `/services/predict/{name}/…` without
   Piper's credentials
   ([api-conventions#proxies-to-workloads-and-members](api-conventions.md#proxies-to-workloads-and-members);

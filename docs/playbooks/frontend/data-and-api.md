@@ -5,10 +5,10 @@
 
 ## API Clients (`lib/api.ts`)
 
-Two clients. Their JSON methods (`get`, `getList`, `getPaged`,
-`getCursorList`, `post`, …) go through `fetchOk`, which handles a 401 by
-refreshing the session and retrying. `upload()` and `raw()` call `fetch`
-directly and get no refresh:
+Two clients. Every method (`get`, `getList`, `getPaged`, `getCursorList`,
+`getText`, `post`, `upload`, …) goes through `fetchOk`, which handles a 401
+by refreshing the session and retrying. Never call `fetch` for an API
+address; only `features/auth/api.ts`, which makes the session, does:
 
 ```ts
 // project-scoped — always pass projectId

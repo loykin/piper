@@ -66,10 +66,10 @@ export default function ProjectCreatePage() {
         description: values.description,
         owner_member_id: values.ownerMemberID,
       })
-      // The project stands without its example: the Templates page, where this
-      // lands, offers it again when adding it failed.
+      // The project stands without its example: the Templates page, where a
+      // project opens, offers it again when adding it failed.
       if (withExample) await addExamplePipeline(project.id).catch(() => undefined)
-      void navigate(`/projects/${project.id}/${withExample ? 'pipelines' : 'schedules'}`, { replace: true })
+      void navigate(`/projects/${project.id}`, { replace: true })
     } catch (cause) {
       setSubmitError(errorMessage(cause))
     }

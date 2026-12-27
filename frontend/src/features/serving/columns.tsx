@@ -38,22 +38,6 @@ export const serviceColumns: DataGridColumnDef<Service>[] = [
     ),
   },
   {
-    accessorKey: 'endpoint',
-    header: 'Endpoint',
-    meta: { minWidth: 160 },
-    cell: ({ row }) => {
-      const ep = row.original.status === 'running' && row.original.endpoint
-      return ep ? (
-        <a href={ep} target="_blank" rel="noreferrer"
-          className="block truncate font-mono text-xs text-primary hover:underline"
-          title={ep}
-          onClick={e => e.stopPropagation()}>
-          {ep}
-        </a>
-      ) : <span className="text-xs text-muted-foreground">—</span>
-    },
-  },
-  {
     accessorKey: 'updated_at',
     header: 'Updated',
     meta: { minWidth: 150 },

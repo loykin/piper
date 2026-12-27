@@ -25,11 +25,11 @@ export function LogViewer({ runId, stepId, attempts }: LogViewerProps) {
   const [autoScroll, setAutoScroll] = useState(true)
   const [streamFilter, setStreamFilter] = useState<'all' | 'stdout' | 'stderr'>('all')
   const [logSearch, setLogSearch] = useState('')
-  const logEndRef = useRef<HTMLDivElement>(null)
+  const logRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (!autoScroll) return
-    logEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    // The log's own box, never the page around it.
+    if (autoScroll) logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: 'smooth' })
   }, [lines, autoScroll])
 
   const visibleLogs = lines.filter((line) => {
@@ -89,7 +89,7 @@ export function LogViewer({ runId, stepId, attempts }: LogViewerProps) {
         </p>
       )}
 
-      <div className="h-130 overflow-y-auto rounded-xl border border-border bg-muted/20 p-4 font-mono text-xs leading-5">
+      <div ref={logRef} className="h-130 overflow-y-auto rounded-xl border border-border bg-muted/20 p-4 font-mono text-xs leading-5">
         {visibleLogs.length === 0 && (
           <span className="text-muted-foreground">{done ? 'No output.' : 'Waiting for logs…'}</span>
         )}
@@ -104,7 +104,6 @@ export function LogViewer({ runId, stepId, attempts }: LogViewerProps) {
             <span className="break-all">{line.line}</span>
           </div>
         ))}
-        <div ref={logEndRef} />
       </div>
     </div>
   )

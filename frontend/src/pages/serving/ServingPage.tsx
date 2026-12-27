@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { RefreshCw, Search, Square, Trash2 } from 'lucide-react'
+import { ExternalLink, RefreshCw, Search, Square, Trash2 } from 'lucide-react'
 import { SidePanelProvider, useSidePanel } from '@loykin/side-panel'
 import { IconButton } from '@/components/ui/icon-button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { DataGrid, DataGridPaginationBar, type DataGridColumnDef } from '@loykin/gridkit'
 import { DataBodyTemplate, PageTopBar } from '@loykin/designkit'
 import { FilterInput } from '@loykin/filter-input'
@@ -17,7 +18,7 @@ import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import { MutationErrors } from '@/shared/components/MutationErrors'
 import { useProjectId } from '@/features/projects/context'
 import { useCan } from '@/features/projects/access'
-import type { Service } from '@/features/serving/api'
+import { servicePredictURL, type Service } from '@/features/serving/api'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { useTextFilter } from '@/shared/hooks/useTextFilter'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
@@ -51,6 +52,23 @@ function ServicesTab() {
       const actions = serviceActions(svc.status)
       return (
         <RowActions className="justify-start">
+          {svc.status === 'running' && can('ANY /services/predict/{path}') && (
+            <Tooltip>
+              <TooltipTrigger>
+                <a
+                  href={servicePredictURL(projectId, svc.name)}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label="Open"
+                  onClick={e => e.stopPropagation()}
+                  className="inline-flex size-7 items-center justify-center rounded-[min(var(--radius-md),12px)] text-primary hover:bg-muted"
+                >
+                  <ExternalLink size={16} />
+                </a>
+              </TooltipTrigger>
+              <TooltipContent>Open</TooltipContent>
+            </Tooltip>
+          )}
           {actions.restart && can('POST /services/{name}/restart') && (
             <IconButton icon={<RefreshCw />} label={actions.restartLabel}
               onClick={e => { e.stopPropagation(); restart.mutate(svc.name) }} />

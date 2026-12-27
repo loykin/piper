@@ -105,7 +105,7 @@ for (const path of ['/ui/schedules', `${uiBase}/notebooks/create`, `${uiBase}/st
 const appSource = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
 function routes(parent: string): string[] {
   const re = new RegExp(`getParentRoute: \\(\\) => ${parent}, path: '([^']+)'`, 'g')
-  return [...appSource.matchAll(re)].map(m => m[1].replace(/\$[a-z_]+/g, 'no-such-id')).filter(path => path !== '$')
+  return [...appSource.matchAll(re)].map(m => m[1].replace(/\$[a-z_]+/g, 'no-such-id')).filter(path => path !== '$' && path !== '/')
 }
 const crumbPages = [
   ...routes('projectRoute').map(path => `${uiBase}/${path}`),

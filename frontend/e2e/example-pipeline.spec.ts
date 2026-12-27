@@ -39,7 +39,7 @@ test('a new project starts with the example, which leads to a filled-in deploy f
 test('a project without the example can add it from its Templates page, also beside other templates', async ({ page, request }) => {
   const id = `plain-${Date.now()}`
   await createProject(page, id, false)
-  await expect(page).toHaveURL(new RegExp(`/ui/projects/${id}/schedules$`))
+  await expect(page).toHaveURL(new RegExp(`/ui/projects/${id}/pipelines$`))
   const yaml = 'apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: own\nspec:\n  steps:\n    - name: a\n      run:\n        command: [echo, hi]\n'
   expect((await request.post(`/api/projects/${id}/pipeline-templates`, { data: { yaml } })).ok()).toBe(true)
   await page.goto(`/ui/projects/${id}/pipelines`)

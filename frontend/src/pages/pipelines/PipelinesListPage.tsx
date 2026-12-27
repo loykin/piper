@@ -32,11 +32,11 @@ function GroupHeader({ row }: { row: Row<PipelineTemplate> }) {
   const description = first?.description
   const count = row.subRows.length
   return (
-    <span className="flex items-baseline gap-2">
+    <button type="button" onClick={row.getToggleExpandedHandler()} aria-expanded={row.getIsExpanded()} className="flex cursor-pointer items-baseline gap-2">
       <span className="font-medium text-foreground">{name}</span>
       {description && <span className="text-xs text-muted-foreground">{description}</span>}
       <span className="text-xs font-normal text-muted-foreground">{count} version{count !== 1 ? 's' : ''}</span>
-    </span>
+    </button>
   )
 }
 

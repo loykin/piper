@@ -1,10 +1,11 @@
 import { Link } from '@/lib/router'
-import { RefreshCw, Square, Trash2 } from 'lucide-react'
+import { ExternalLink, RefreshCw, Square, Trash2 } from 'lucide-react'
 import { PanelTemplate } from '@loykin/designkit'
 import { useSidePanel } from '@loykin/side-panel'
 import { IconButton } from '@/components/ui/icon-button'
 import StatusBadge from '@/shared/components/StatusBadge'
 import { useService, useStopService, useRestartService } from '@/features/serving/hooks'
+import { servicePredictURL } from '@/features/serving/api'
 import { serviceActions } from '@/features/serving/actions'
 import { useProjectId } from '@/features/projects/context'
 import { useCan } from '@/features/projects/access'
@@ -42,6 +43,12 @@ export function ServingDetailPanel({ name }: { name: string }) {
       status={<StatusBadge status={service.status} />}
       actions={
         <div className="flex items-center gap-1">
+          {service.status === 'running' && can('ANY /services/predict/{path}') && (
+            <a href={servicePredictURL(projectId, service.name)} target="_blank" rel="noreferrer" aria-label="Open"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-[min(var(--radius-md),12px)] text-primary hover:bg-muted">
+              <ExternalLink size={14} />
+            </a>
+          )}
           {actions.restart && can('POST /services/{name}/restart') && (
             <IconButton icon={<RefreshCw />} label={actions.restartLabel} disabled={restart.isPending}
               onClick={() => restart.mutate(name)} />
@@ -70,13 +77,7 @@ export function ServingDetailPanel({ name }: { name: string }) {
       )}
       <PanelTemplate.Section title="Details">
         <dl className="space-y-2">
-          <PanelTemplate.Row label="Endpoint">
-            {service.status === 'running' && service.endpoint ? (
-              <a href={service.endpoint} target="_blank" rel="noreferrer" className="text-primary hover:underline">
-                {service.endpoint}
-              </a>
-            ) : '—'}
-          </PanelTemplate.Row>
+          <PanelTemplate.Row label="Internal Endpoint">{(service.status === 'running' && service.endpoint) || '—'}</PanelTemplate.Row>
           <PanelTemplate.Row label="Artifact">{service.artifact || '—'}</PanelTemplate.Row>
           <PanelTemplate.Row label="Namespace">{service.namespace || 'local'}</PanelTemplate.Row>
           <PanelTemplate.Row label="Source Run">

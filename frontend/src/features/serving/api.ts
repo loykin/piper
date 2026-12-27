@@ -42,7 +42,7 @@ export async function listServingHistoryPaged(projectId: string, name: string, l
   return projectApi(projectId).getPaged<ServiceHistory>(`/services/history?${params.toString()}`)
 }
 
-/** Browser predict proxy URL — /projects/:id/services/predict/* */
-export function servingPredictURL(projectId: string, path = ''): string {
-  return `/projects/${encodeURIComponent(projectId)}/services/predict/${path}`
+/** Browser proxy URL of a service's own root; its `endpoint` is reachable only next to the runtime. */
+export function servicePredictURL(projectId: string, name: string): string {
+  return `/projects/${encodeURIComponent(projectId)}/services/predict/${encodeURIComponent(name)}/`
 }

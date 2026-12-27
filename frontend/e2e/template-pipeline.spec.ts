@@ -453,7 +453,7 @@ spec:
   expect(created.ok(), await created.text()).toBeTruthy()
 
   await page.goto(`${uiBase}/pipelines?name=run-params`)
-  await page.getByRole('row', { name: /run-params.*1 version/ }).getByRole('button', { name: 'Expand group' }).click()
+  await page.getByRole('button', { name: /run-params.*1 version/ }).click()
   await page.getByRole('row', { name: /v1/ }).getByRole('button', { name: 'Run' }).click()
   await expect(page.getByLabel('mode', { exact: true })).toHaveAttribute('placeholder', 'fast')
   await page.getByLabel('lr', { exact: true }).fill('0.5')

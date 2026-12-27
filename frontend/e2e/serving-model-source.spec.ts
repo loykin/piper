@@ -49,6 +49,8 @@ test('deploying over an existing service asks before replacing it', async ({ pag
   })
 
   await page.goto(`${ui}/serving`)
+  // Its endpoint is an address beside the runtime; the browser opens it through the server.
+  await expect(page.getByRole('link', { name: 'Open', exact: true })).toHaveAttribute('href', '/projects/e2e/services/predict/live-model/')
   await page.getByRole('button', { name: 'Deploy Service', exact: true }).click()
   await page.getByRole('combobox', { name: 'Source', exact: true }).click()
   await page.getByRole('option', { name: 'Uploaded Model', exact: true }).click()

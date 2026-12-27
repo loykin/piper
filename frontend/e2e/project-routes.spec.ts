@@ -71,7 +71,7 @@ test('unknown project route is a 404 with a way back to the project', async ({ p
   await expect(page).toHaveURL(new RegExp(`/ui/projects/${projectID}/missing/route$`))
   await expect(page.getByRole('heading', { name: 'Page Not Found' })).toBeVisible()
   await page.getByRole('link', { name: 'Go Back' }).click()
-  await expect(page).toHaveURL(new RegExp(`/ui/projects/${projectID}/schedules$`))
+  await expect(page).toHaveURL(new RegExp(`/ui/projects/${projectID}/pipelines$`))
 })
 
 test('a page the server does not offer shows a notice and calls no API it lacks', async ({ page }) => {

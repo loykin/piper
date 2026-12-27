@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { ApiError, parseError } from '@/lib/api'
+import { api } from '@/lib/api'
 import { errorMessage } from '@/lib/format'
 
 const PREVIEW_LIMIT = 128 * 1024
@@ -14,9 +14,7 @@ export interface PreviewFile {
 
 async function readText({ url, size }: PreviewFile): Promise<string> {
   if (size > PREVIEW_LIMIT) throw new Error('Preview is limited to files up to 128 KB — download the file instead.')
-  const res = await fetch(url)
-  if (!res.ok) throw new ApiError(res.status, await parseError(res), url)
-  const text = await res.text()
+  const text = await api.getText(url)
   if (text.includes('\0')) throw new Error('This file is not text — download it instead.')
   return text
 }

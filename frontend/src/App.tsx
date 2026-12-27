@@ -34,7 +34,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem,
 import { LogOut, ChevronsUpDown, Moon, Sun, ShieldCheck } from 'lucide-react'
 import { navGroups, navItemAvailable, navItemContains, navLocation, unavailablePage } from '@/nav'
 import { ProjectSelector } from '@/features/projects/components/ProjectSelector'
-import { ProjectProvider, useProjectContext } from '@/features/projects/context'
+import { ProjectProvider, useProjectContext, useProjectId } from '@/features/projects/context'
 import { AuthProvider, useAuth, useIsSystemAdmin } from '@/features/auth/context'
 import { requiredRole, useCan, useProjectRole } from '@/features/projects/access'
 import type { ProjectOperation } from '@/lib/projectRoles.gen'
@@ -291,9 +291,11 @@ function RootLayout() {
     <ThemeContext.Provider value={{ isDark, toggleDark: setIsDark }}>
       <AuthProvider>
         <IdentityProjectProvider>
-          <Suspense fallback={<DelayedPageFallback />}>
-            <Outlet />
-          </Suspense>
+          <div className="h-screen">
+            <Suspense fallback={<DelayedPageFallback />}>
+              <Outlet />
+            </Suspense>
+          </div>
         </IdentityProjectProvider>
       </AuthProvider>
     </ThemeContext.Provider>
@@ -309,27 +311,25 @@ function IdentityProjectProvider({ children }: { children: ReactNode }) {
 
 function AppLayout() {
   return (
-    <div className="h-screen">
-      <TooltipProvider>
-        <SidebarProvider className="h-screen">
-          <Sidebar>
-            <AppSidebar />
-            <SidebarRail />
-          </Sidebar>
-          {/* min-w-0: as a flex item the inset otherwise grows to its widest
-              unbreakable content (a long volume path in a Select, the editor's
-              fixed-width panes) and pushes page actions off-screen. */}
-          <SidebarInset className="min-w-0">
-            <div className="flex flex-col flex-1 min-h-0">
-              <div className="flex items-center border-b px-3 py-2 md:hidden">
-                <SidebarTrigger />
-              </div>
-              <RoutedContent />
+    <TooltipProvider>
+      <SidebarProvider className="h-screen">
+        <Sidebar>
+          <AppSidebar />
+          <SidebarRail />
+        </Sidebar>
+        {/* min-w-0: as a flex item the inset otherwise grows to its widest
+            unbreakable content (a long volume path in a Select, the editor's
+            fixed-width panes) and pushes page actions off-screen. */}
+        <SidebarInset className="min-w-0">
+          <div className="flex flex-col flex-1 min-h-0">
+            <div className="flex items-center border-b px-3 py-2 md:hidden">
+              <SidebarTrigger />
             </div>
-          </SidebarInset>
-        </SidebarProvider>
-      </TooltipProvider>
-    </div>
+            <RoutedContent />
+          </div>
+        </SidebarInset>
+      </SidebarProvider>
+    </TooltipProvider>
   )
 }
 
@@ -338,7 +338,7 @@ function RootRedirect() {
   const isSystemAdmin = useIsSystemAdmin()
   if (loading) return null
   if (error) return <ProjectListError error={error} retry={retry} />
-  if (projectId) return <RedirectTo to={`/projects/${projectId}/schedules`} />
+  if (projectId) return <RedirectTo to={`/projects/${projectId}`} />
   // No project to land on. A system admin sees every project, so the
   // directory is empty (a Home without a Local Member starts that way) and
   // they are asked to create one; anyone else is in no project yet.
@@ -362,7 +362,7 @@ function UnavailableNotice({ label }: { label: string }) {
       <p className="max-w-sm text-sm text-muted-foreground">
         This server doesn't offer {label} (it is turned off in this server's configuration).
       </p>
-      <Link to={projectId ? `/projects/${projectId}/schedules` : '/'} className={buttonVariants({ size: 'sm', className: 'mt-2' })}>Go Back</Link>
+      <Link to={projectId ? `/projects/${projectId}` : '/'} className={buttonVariants({ size: 'sm', className: 'mt-2' })}>Go Back</Link>
     </div>
   )
 }
@@ -380,7 +380,7 @@ function SystemLayout() {
         <p className="max-w-sm text-sm text-muted-foreground">
           This page is for system admins. Ask a system admin if you need it.
         </p>
-        <Link to={projectId ? `/projects/${projectId}/schedules` : '/'} className={buttonVariants({ size: 'sm', className: 'mt-2' })}>Go Back</Link>
+        <Link to={projectId ? `/projects/${projectId}` : '/'} className={buttonVariants({ size: 'sm', className: 'mt-2' })}>Go Back</Link>
       </div>
     )
   }
@@ -433,6 +433,12 @@ function ProjectLayout() {
   return <Outlet />
 }
 
+// Where a project opens. Every link to a project as a whole is
+// `/projects/<id>`; only this names the page.
+function ProjectHome() {
+  return <RedirectTo to={`/projects/${useProjectId()}/pipelines`} />
+}
+
 function NoAccessToProjectNotice({ projectId, landingProjectId }: { projectId: string; landingProjectId: string }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
@@ -441,7 +447,7 @@ function NoAccessToProjectNotice({ projectId, landingProjectId }: { projectId: s
         Project "{projectId}" doesn't exist or your account isn't a member of it.
       </p>
       <Link
-        to={landingProjectId ? `/projects/${landingProjectId}/schedules` : '/'}
+        to={landingProjectId ? `/projects/${landingProjectId}` : '/'}
         className={buttonVariants({ size: 'sm', className: 'mt-2' })}
       >
         Go to Your Projects
@@ -457,7 +463,7 @@ function RoleNotice({ projectId, role, requires }: { projectId: string; role: st
       <p className="max-w-sm text-sm text-muted-foreground">
         This page needs the {requiredRole(requires)} role in project "{projectId}". Your role is {role ?? 'none'}.
       </p>
-      <Link to={`/projects/${projectId}/schedules`} className={buttonVariants({ size: 'sm', className: 'mt-2' })}>Go Back</Link>
+      <Link to={`/projects/${projectId}`} className={buttonVariants({ size: 'sm', className: 'mt-2' })}>Go Back</Link>
     </div>
   )
 }
@@ -477,7 +483,7 @@ function NotFoundPage({ homeTo }: { homeTo: string }) {
 
 function AppNotFoundFallback() {
   const { projectId } = useProjectContext()
-  return <NotFoundPage homeTo={projectId ? `/projects/${projectId}/schedules` : '/'} />
+  return <NotFoundPage homeTo={projectId ? `/projects/${projectId}` : '/'} />
 }
 
 function RedirectTo({ to }: { to: string }) {
@@ -525,6 +531,7 @@ const projectRoute = createRoute({
 })
 
 const projectRoutes = [
+  createRoute({ getParentRoute: () => projectRoute, path: '/', component: ProjectHome }),
   createRoute({ getParentRoute: () => projectRoute, path: 'schedules', component: WorkflowsPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'schedules/new', component: WorkflowCreatePage, staticData: { requires: 'POST /schedules' } }),
   createRoute({ getParentRoute: () => projectRoute, path: 'schedules/$id', component: ScheduleDetailPage }),

@@ -29,7 +29,8 @@ function topLevelElements(array: string): string[] {
 // Route paths registered under a parent route in App.tsx's route tree.
 function routePaths(parent: string): Set<string> {
   const re = new RegExp(`getParentRoute: \\(\\) => ${parent}, path: '([^']+)'`, 'g')
-  return new Set([...appSource.matchAll(re)].map(m => m[1]))
+  // '/' is the project itself: it only opens another page.
+  return new Set([...appSource.matchAll(re)].map(m => m[1]).filter(path => path !== '/'))
 }
 
 describe('nav', () => {
@@ -118,8 +119,8 @@ describe('nav', () => {
       expect(pathInProject(PROJECT, item.to, 'p2')).toBe(there)
       expect(pathInProject(PROJECT, `${item.to}/x`, 'p2')).toBe(there)
     }
-    expect(pathInProject(PROJECT, '/users', 'p2')).toBe('/projects/p2/schedules')
-    expect(pathInProject(PROJECT, '/projects/new', 'p2')).toBe('/projects/p2/schedules')
+    expect(pathInProject(PROJECT, '/users', 'p2')).toBe('/projects/p2')
+    expect(pathInProject(PROJECT, '/projects/new', 'p2')).toBe('/projects/p2')
   })
 
   it('leaves group and item labels to PageCrumbs: no page passes one', () => {

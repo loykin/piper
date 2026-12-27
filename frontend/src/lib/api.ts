@@ -50,10 +50,8 @@ async function tryRefresh(): Promise<boolean> {
 
 async function fetchOk(url: string, init?: RequestInit, retried = false): Promise<Response> {
   const res = await fetch(url, {
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {}),
-    },
+    // A form sets its own type, with its boundary.
+    headers: init?.body instanceof FormData ? undefined : { 'Content-Type': 'application/json' },
     credentials: 'include',
     ...init,
   })
@@ -128,19 +126,6 @@ async function requestCursorList<T>(url: string): Promise<{ items: T[]; nextCurs
   return { items: data as T[], nextCursor: res.headers.get('X-Next-Cursor') }
 }
 
-async function upload<T = unknown>(url: string, form: FormData): Promise<T> {
-  const res = await fetch(url, { method: 'POST', body: form })
-  if (!res.ok) {
-    throw new ApiError(res.status, await parseError(res), url)
-  }
-  return res.json() as Promise<T>
-}
-
-/** Fetch helper that returns raw Response (for streaming / SSE). */
-async function requestRaw(url: string, init?: RequestInit): Promise<Response> {
-  return fetch(url, init)
-}
-
 /** A path as a URL: each segment escaped, the slashes kept. */
 export function encodePath(path: string): string {
   return path.split('/').map(encodeURIComponent).join('/')
@@ -160,8 +145,7 @@ export const api = {
   patch: <T>(path: string, body?: unknown) =>
     request<T>(path, { method: 'PATCH', body: body !== undefined ? JSON.stringify(body) : undefined }),
   delete: (path: string) => request<void>(path, { method: 'DELETE' }),
-  upload: <T>(path: string, form: FormData) => upload<T>(path, form),
-  raw: (path: string, init?: RequestInit) => requestRaw(path, init),
+  getText: async (path: string) => (await fetchOk(path)).text(),
 }
 
 // ── project-scoped endpoints ──────────────────────────────────────────────────
@@ -190,7 +174,7 @@ export function projectApi(projectId: string) {
         body: body !== undefined ? JSON.stringify(body) : undefined,
       }),
     delete: (path: string) => request<void>(`${base}${path}`, { method: 'DELETE' }),
-    upload: <T>(path: string, form: FormData) => upload<T>(`${base}${path}`, form),
+    upload: <T>(path: string, form: FormData) => request<T>(`${base}${path}`, { method: 'POST', body: form }),
     /** Browser proxy URL (not /api prefix) */
     proxyBase: `/projects/${encodeURIComponent(projectId)}`,
   }

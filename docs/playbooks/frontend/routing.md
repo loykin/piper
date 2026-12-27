@@ -28,6 +28,7 @@
   router basepath.
 
 ```
+/projects/:project_id     — a project; opens its Templates (`ProjectHome`, the only place that names the page)
 /projects/:project_id/*   — project routes (most pages)
 /projects/new             — project creation form
 /users                    — system user list

@@ -1,52 +1,18 @@
 package docker
 
 import (
-	"context"
-	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
-	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/network"
-	dockerclient "github.com/moby/moby/client"
 
 	dockerinfra "github.com/loykin/piper/internal/docker"
-	"github.com/loykin/piper/internal/docker/dockertest"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/notebookdriver"
-	"github.com/loykin/piper/internal/notebook/notebookdriver/drivertest"
 )
-
-var _ notebookdriver.Driver = (*Driver)(nil)
-var _ notebookdriver.Recoverable = (*Driver)(nil)
-
-func TestDockerDriverContract(t *testing.T) {
-	drivertest.RunContract(t, func() notebookdriver.Driver {
-		d, err := NewWithClient(Config{}, &fakeDockerClient{})
-		if err != nil {
-			t.Fatalf("NewWithClient: %v", err)
-		}
-		return d
-	})
-}
-
-func TestDockerRecoverableContract(t *testing.T) {
-	drivertest.RunRecoverableContract(t, func() interface {
-		notebookdriver.Driver
-		notebookdriver.Recoverable
-	} {
-		d, err := NewWithClient(Config{}, &fakeDockerClient{})
-		if err != nil {
-			t.Fatalf("NewWithClient: %v", err)
-		}
-		return d
-	})
-}
 
 func TestDockerRuntimeContainerCreateOptions(t *testing.T) {
 	root := t.TempDir()
@@ -54,7 +20,7 @@ func TestDockerRuntimeContainerCreateOptions(t *testing.T) {
 	if err := os.Mkdir(datasets, 0755); err != nil {
 		t.Fatal(err)
 	}
-	rt, err := NewWithClient(Config{
+	rt, err := New(Config{
 		Network: "bridge",
 		Volumes: []Volume{{
 			Name:          "datasets",
@@ -62,7 +28,7 @@ func TestDockerRuntimeContainerCreateOptions(t *testing.T) {
 			ContainerPath: "/mnt/datasets",
 			ReadOnly:      true,
 		}},
-	}, &fakeDockerClient{})
+	}, nil)
 	if err != nil {
 		t.Fatalf("new runtime: %v", err)
 	}
@@ -89,26 +55,17 @@ func TestDockerRuntimeContainerCreateOptions(t *testing.T) {
 		Volumes: []string{"datasets"},
 	}
 
-	opts, err := rt.containerCreateOptions(notebookdriver.StartRequest{
-		RuntimeName: "analysis",
-		Name:        "analysis",
-		Spec:        spec,
-		WorkDir:     t.TempDir(),
-		Port:        18888,
-		Token:       "",
-		BaseURL:     "/notebooks/analysis/proxy/",
-	})
+	opts, err := rt.containerCreateOptions(notebookdriver.RunRequest{
+		Spec:    spec,
+		WorkDir: t.TempDir(),
+		Token:   "",
+		BaseURL: "/notebooks/analysis/proxy/",
+	}, 18888)
 	if err != nil {
 		t.Fatalf("container options: %v", err)
 	}
 	if opts.Config.Image != "jupyter/scipy-notebook:latest" {
 		t.Fatalf("image = %q", opts.Config.Image)
-	}
-	if opts.Name != "piper-notebook-analysis" {
-		t.Fatalf("name = %q", opts.Name)
-	}
-	if opts.Config.Labels[dockerNotebookLabel] != "analysis" || opts.Config.Labels[dockerRuntimeLabel] != "analysis" {
-		t.Fatalf("identity labels = %#v", opts.Config.Labels)
 	}
 	if got := opts.HostConfig.PortBindings[network.MustParsePort("8888/tcp")][0].HostPort; got != "18888" {
 		t.Fatalf("host port = %q", got)
@@ -138,31 +95,29 @@ func TestDockerRuntimeContainerCreateOptions(t *testing.T) {
 }
 
 func TestDockerRuntimeRejectsUnallowedVolume(t *testing.T) {
-	rt, err := NewWithClient(Config{}, &fakeDockerClient{})
+	rt, err := New(Config{}, nil)
 	if err != nil {
 		t.Fatalf("new runtime: %v", err)
 	}
 	var spec notebook.Notebook
 	spec.Metadata.Name = "analysis"
 	spec.Spec.Driver.Docker = &manifest.NotebookDockerSpec{
-		Volumes: []string{"host-root"},
+		DriverDockerSpec: manifest.DriverDockerSpec{Image: "jupyter:test"},
+		Volumes:          []string{"host-root"},
 	}
 
-	if _, err := rt.containerCreateOptions(notebookdriver.StartRequest{
-		RuntimeName: "analysis",
-		Name:        "analysis",
-		Spec:        spec,
-		WorkDir:     t.TempDir(),
-		Port:        18888,
-		Token:       "",
-		BaseURL:     "/notebooks/analysis/proxy/",
-	}); err == nil {
-		t.Fatal("expected unallowed volume error")
+	if _, err := rt.containerCreateOptions(notebookdriver.RunRequest{
+		Spec:    spec,
+		WorkDir: t.TempDir(),
+		Token:   "",
+		BaseURL: "/notebooks/analysis/proxy/",
+	}, 18888); err == nil || !strings.Contains(err.Error(), `"host-root" is not allowed`) {
+		t.Fatalf("err = %v, want an unallowed volume", err)
 	}
 }
 
 func TestDockerRuntimePrepWrapsLaunchCommand(t *testing.T) {
-	rt, err := NewWithClient(Config{}, &fakeDockerClient{})
+	rt, err := New(Config{}, nil)
 	if err != nil {
 		t.Fatalf("new runtime: %v", err)
 	}
@@ -175,15 +130,12 @@ func TestDockerRuntimePrepWrapsLaunchCommand(t *testing.T) {
 		},
 	}
 
-	opts, err := rt.containerCreateOptions(notebookdriver.StartRequest{
-		RuntimeName: "analysis",
-		Name:        "analysis",
-		Spec:        spec,
-		WorkDir:     t.TempDir(),
-		Port:        18888,
-		Token:       "",
-		BaseURL:     "/notebooks/analysis/proxy/",
-	})
+	opts, err := rt.containerCreateOptions(notebookdriver.RunRequest{
+		Spec:    spec,
+		WorkDir: t.TempDir(),
+		Token:   "",
+		BaseURL: "/notebooks/analysis/proxy/",
+	}, 18888)
 	if err != nil {
 		t.Fatalf("container options: %v", err)
 	}
@@ -198,13 +150,6 @@ func TestDockerRuntimePrepWrapsLaunchCommand(t *testing.T) {
 	}
 	if !strings.Contains(opts.Config.Cmd[1], "echo docker prep") {
 		t.Fatalf("wrapped script = %q", opts.Config.Cmd[1])
-	}
-}
-
-func TestDockerContainerNameSanitization(t *testing.T) {
-	got := dockerContainerName("Team A/Notebook@2026")
-	if got != "piper-notebook-Team-A-Notebook-2026" {
-		t.Fatalf("container name = %q", got)
 	}
 }
 
@@ -243,12 +188,12 @@ func TestDockerGPUResources(t *testing.T) {
 			},
 		},
 	}
-	all, err := dockerResources(allDS)
+	all, err := dockerinfra.ResourcesFromDriverDocker(allDS)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if all.resources.DeviceRequests[0].Count != -1 {
-		t.Fatalf("all GPU count = %d", all.resources.DeviceRequests[0].Count)
+	if all.Resources.DeviceRequests[0].Count != -1 {
+		t.Fatalf("all GPU count = %d", all.Resources.DeviceRequests[0].Count)
 	}
 
 	selectedDS := &manifest.DriverDockerSpec{
@@ -264,211 +209,19 @@ func TestDockerGPUResources(t *testing.T) {
 			},
 		},
 	}
-	selected, err := dockerResources(selectedDS)
+	selected, err := dockerinfra.ResourcesFromDriverDocker(selectedDS)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := selected.resources.DeviceRequests[0].DeviceIDs; len(got) != 2 || got[0] != "0" || got[1] != "1" {
+	if got := selected.Resources.DeviceRequests[0].DeviceIDs; len(got) != 2 || got[0] != "0" || got[1] != "1" {
 		t.Fatalf("GPU ids = %#v", got)
-	}
-}
-
-func TestDockerRecoverRegistersBeforeWatching(t *testing.T) {
-	cli := &recoveryDockerClient{
-		items: []container.Summary{{
-			ID:    "running-id",
-			State: container.StateRunning,
-			Labels: map[string]string{
-				dockerManagedLabel:  "true",
-				dockerNotebookLabel: "demo",
-				dockerProjectLabel:  "project-a",
-				dockerRuntimeLabel:  "project-a__demo",
-			},
-			Ports: []container.PortSummary{{PrivatePort: 8888, PublicPort: 18888, Type: "tcp"}},
-		}},
-	}
-	rt, err := NewWithClient(Config{}, cli)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	registered := false
-	cli.onWait = func() {
-		if !registered {
-			t.Error("ContainerWait attached before worker registration")
-		}
-	}
-	if err := rt.Recover(context.Background(), func(rec notebookdriver.RecoveredHandle) func(string) {
-		registered = true
-		if rec.ProjectID != "project-a" || rec.Name != "demo" || rec.RuntimeName != "project-a__demo" || rec.Port != 18888 {
-			t.Fatalf("recovered = %#v", rec)
-		}
-		return func(string) {}
-	}, func(notebookdriver.RecoveredHandle, string) {}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestDockerRecoverOnlyUsesNotebookContainers(t *testing.T) {
-	cli := &recoveryDockerClient{
-		items: []container.Summary{
-			{ID: "service", State: container.StateRunning, Labels: map[string]string{
-				dockerManagedLabel: "true", "piper.serving": "other", dockerRuntimeLabel: "project-b__other",
-			}},
-		},
-	}
-	rt, err := NewWithClient(Config{}, cli)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var exits []string
-	if err := rt.Recover(context.Background(), func(notebookdriver.RecoveredHandle) func(string) {
-		t.Fatal("a service's container should not be recovered")
-		return func(string) {}
-	}, func(rec notebookdriver.RecoveredHandle, status string) {
-		exits = append(exits, rec.Name+":"+status)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if len(exits) != 0 {
-		t.Fatalf("exits = %v", exits)
-	}
-	if len(cli.removed) != 0 {
-		t.Fatalf("removed = %v", cli.removed)
-	}
-}
-
-// A fresh docker installation has none of the images a notebook names; the
-// driver pulls a missing image, as kubelet does for the k8s runtime.
-func TestDockerStartPullsMissingImage(t *testing.T) {
-	const image = "quay.io/jupyter/minimal-notebook:latest"
-	cli := &fakeDockerClient{Images: dockertest.Images{Missing: map[string]bool{image: true}}}
-	d, err := NewWithClient(Config{}, cli)
-	if err != nil {
-		t.Fatal(err)
-	}
-	spec := notebook.Notebook{}
-	spec.Spec.Driver.Docker = &manifest.NotebookDockerSpec{DriverDockerSpec: manifest.DriverDockerSpec{Image: image}}
-	if _, err := d.Start(context.Background(), notebookdriver.StartRequest{
-		RuntimeName: "p__nb", ProjectID: "p", Name: "nb", Spec: spec, WorkDir: t.TempDir(), Port: 18999,
-	}); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	if got := cli.PulledImages(); len(got) != 1 || got[0] != image {
-		t.Fatalf("pulled = %v, want [%s]", got, image)
-	}
-}
-
-type fakeDockerClient struct{ dockertest.Images }
-
-func (f *fakeDockerClient) ContainerCreate(_ context.Context, opts dockerclient.ContainerCreateOptions) (dockerclient.ContainerCreateResult, error) {
-	if err := f.CheckCreate(opts.Config.Image); err != nil {
-		return dockerclient.ContainerCreateResult{}, err
-	}
-	return dockerclient.ContainerCreateResult{ID: "container-id"}, nil
-}
-
-func (f *fakeDockerClient) ContainerInspect(context.Context, string, dockerclient.ContainerInspectOptions) (dockerclient.ContainerInspectResult, error) {
-	return dockerclient.ContainerInspectResult{}, nil
-}
-
-func (f *fakeDockerClient) ContainerStart(context.Context, string, dockerclient.ContainerStartOptions) (dockerclient.ContainerStartResult, error) {
-	return dockerclient.ContainerStartResult{}, nil
-}
-
-func (f *fakeDockerClient) ContainerStop(context.Context, string, dockerclient.ContainerStopOptions) (dockerclient.ContainerStopResult, error) {
-	return dockerclient.ContainerStopResult{}, nil
-}
-
-func (f *fakeDockerClient) ContainerRemove(context.Context, string, dockerclient.ContainerRemoveOptions) (dockerclient.ContainerRemoveResult, error) {
-	return dockerclient.ContainerRemoveResult{}, nil
-}
-
-func (f *fakeDockerClient) ContainerList(context.Context, dockerclient.ContainerListOptions) (dockerclient.ContainerListResult, error) {
-	return dockerclient.ContainerListResult{}, nil
-}
-
-func (f *fakeDockerClient) ContainerLogs(context.Context, string, dockerclient.ContainerLogsOptions) (dockerclient.ContainerLogsResult, error) {
-	return io.NopCloser(strings.NewReader("")), nil
-}
-
-func (f *fakeDockerClient) ContainerWait(context.Context, string, dockerclient.ContainerWaitOptions) dockerclient.ContainerWaitResult {
-	result := make(chan container.WaitResponse, 1)
-	errs := make(chan error, 1)
-	result <- container.WaitResponse{StatusCode: 0}
-	return dockerclient.ContainerWaitResult{Result: result, Error: errs}
-}
-
-type recoveryDockerClient struct {
-	dockertest.Images
-	mu      sync.Mutex
-	items   []container.Summary
-	removed []string
-	onWait  func()
-}
-
-func (f *recoveryDockerClient) ContainerCreate(context.Context, dockerclient.ContainerCreateOptions) (dockerclient.ContainerCreateResult, error) {
-	return dockerclient.ContainerCreateResult{}, nil
-}
-func (f *recoveryDockerClient) ContainerInspect(context.Context, string, dockerclient.ContainerInspectOptions) (dockerclient.ContainerInspectResult, error) {
-	return dockerclient.ContainerInspectResult{Container: container.InspectResponse{State: &container.State{ExitCode: 0}}}, nil
-}
-func (f *recoveryDockerClient) ContainerStart(context.Context, string, dockerclient.ContainerStartOptions) (dockerclient.ContainerStartResult, error) {
-	return dockerclient.ContainerStartResult{}, nil
-}
-func (f *recoveryDockerClient) ContainerStop(context.Context, string, dockerclient.ContainerStopOptions) (dockerclient.ContainerStopResult, error) {
-	return dockerclient.ContainerStopResult{}, nil
-}
-func (f *recoveryDockerClient) ContainerRemove(_ context.Context, id string, _ dockerclient.ContainerRemoveOptions) (dockerclient.ContainerRemoveResult, error) {
-	f.mu.Lock()
-	f.removed = append(f.removed, id)
-	f.mu.Unlock()
-	return dockerclient.ContainerRemoveResult{}, nil
-}
-func (f *recoveryDockerClient) ContainerList(context.Context, dockerclient.ContainerListOptions) (dockerclient.ContainerListResult, error) {
-	return dockerclient.ContainerListResult{Items: f.items}, nil
-}
-func (f *recoveryDockerClient) ContainerLogs(context.Context, string, dockerclient.ContainerLogsOptions) (dockerclient.ContainerLogsResult, error) {
-	return io.NopCloser(strings.NewReader("")), nil
-}
-
-func (f *recoveryDockerClient) ContainerWait(context.Context, string, dockerclient.ContainerWaitOptions) dockerclient.ContainerWaitResult {
-	if f.onWait != nil {
-		f.onWait()
-	}
-	return dockerclient.ContainerWaitResult{
-		Result: make(chan container.WaitResponse),
-		Error:  make(chan error),
-	}
-}
-
-// goneContainerClient lists a container that its exit watcher removes before
-// Stop reaches it, as on Manager.Delete's second Stop.
-type goneContainerClient struct{ fakeDockerClient }
-
-func (f *goneContainerClient) ContainerList(context.Context, dockerclient.ContainerListOptions) (dockerclient.ContainerListResult, error) {
-	return dockerclient.ContainerListResult{Items: []container.Summary{{ID: "gone-container"}}}, nil
-}
-
-func (f *goneContainerClient) ContainerStop(_ context.Context, id string, _ dockerclient.ContainerStopOptions) (dockerclient.ContainerStopResult, error) {
-	return dockerclient.ContainerStopResult{}, errors.New("Error response from daemon: No such container: " + id)
-}
-
-func TestDockerRuntimeStopTreatsRemovedContainerAsStopped(t *testing.T) {
-	rt, err := NewWithClient(Config{Network: "bridge"}, &goneContainerClient{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := rt.Stop(context.Background(), "p__nb"); err != nil {
-		t.Fatalf("Stop of an already removed container = %v, want nil", err)
 	}
 }
 
 // The docker backend needs driver.docker.image, also with an empty
 // placement; another runtime's placement is rejected.
 func TestValidateSpecRequiresDockerImage(t *testing.T) {
-	d, err := NewWithClient(Config{}, &fakeDockerClient{})
+	d, err := New(Config{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

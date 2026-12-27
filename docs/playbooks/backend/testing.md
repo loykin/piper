@@ -41,8 +41,9 @@
   when a struct under `internal/` has both a `db` and a `json` tag. A new
   body adds a schema and a row naming the handler's type.
 - `binary_e2e` (`test/e2e`, against the built binary), `example_e2e`
-  (`examples/`), `k8s_e2e` (kind cluster), and the docker/process driver
-  e2e tests for notebooks and serving. See `.github/workflows/ci.yml` for
+  (`examples/`), `k8s_e2e` (kind cluster), the docker/process driver
+  e2e tests for notebooks and serving, and the engine contract on a real Docker
+  daemon (`TestDockerEngineE2E_Contract`). See `.github/workflows/ci.yml` for
   the exact commands.
 - Docker e2e tests in `internal/execplane` (tag `e2e`) skip unless their image
   env is set; run them when touching workload access, serving or the
@@ -103,6 +104,9 @@
 - Driver lint: `make lint` runs `scripts/check-driver-imports.sh`
   ([package-layout](package-layout.md#driver-import-rule)); only the
   composition roots may depend on a runtime driver.
+- Host-server lint: `make lint` runs `scripts/check-host-servers.sh`
+  ([runtime-drivers](runtime-drivers.md#lifecycle-and-reporting)); a package of
+  notebooks or serving that waits for a container or supervises a process fails it.
 - Run-end lint: `make lint` runs `scripts/check-run-end.sh`
   ([pipelines-queue](../../architecture/components.md#pipelines-queue)); a
   second caller of `FinalizeStatusCAS` fails it.

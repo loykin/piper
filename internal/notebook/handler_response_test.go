@@ -41,8 +41,8 @@ func (r *stubNotebookRepo) Get(_ context.Context, _, name string) (*NotebookServ
 func (r *stubNotebookRepo) GetByVolumeID(_ context.Context, _, _ string) (*NotebookServer, error) {
 	return nil, nil
 }
-func (r *stubNotebookRepo) ApplyStatusReport(context.Context, string, string, StatusReport) (string, string, error) {
-	return "", "", nil
+func (r *stubNotebookRepo) ApplyStatusReport(context.Context, string, string, StatusReport) (string, error) {
+	return "", nil
 }
 func (r *stubNotebookRepo) SetRuntime(context.Context, *NotebookServer) error { return nil }
 func (r *stubNotebookRepo) SetStatus(_ context.Context, _, name, status, _ string) error {
@@ -94,7 +94,7 @@ func newNotebookRouter(deps HandlerDeps) *gin.Engine {
 }
 
 // secretNotebookServer returns a fully populated NotebookServer whose Token
-// and PID must never reach an API response.
+// must never reach an API response.
 func secretNotebookServer(name string) *NotebookServer {
 	return &NotebookServer{
 		ProjectID: "test-proj",
@@ -102,7 +102,6 @@ func secretNotebookServer(name string) *NotebookServer {
 		Status:    StatusRunning,
 		Env:       "python3",
 		Endpoint:  "http://127.0.0.1:18888",
-		PID:       424242,
 		WorkDir:   "/data/notebooks/" + name,
 		Token:     "super-secret-jupyter-token",
 		VolumeID:  "vol-1",
@@ -149,7 +148,7 @@ func walkAssertNoKeys(t *testing.T, v any, forbidden ...string) {
 	}
 }
 
-func TestListNotebooksExcludesTokenAndPID(t *testing.T) {
+func TestListNotebooksExcludesToken(t *testing.T) {
 	repo := newStubNotebookRepo(secretNotebookServer("nb-1"))
 	router := newNotebookRouter(HandlerDeps{Notebooks: repo})
 
@@ -170,7 +169,7 @@ func TestListNotebooksExcludesTokenAndPID(t *testing.T) {
 		t.Fatalf("unexpected notebooks: %+v", got)
 	}
 	// Endpoint/WorkDir are the fields the UI still displays — confirm the
-	// DTO didn't drop those along with Token/PID.
+	// DTO didn't drop those along with Token.
 	if got[0].Endpoint == "" || got[0].WorkDir == "" {
 		t.Fatalf("expected Endpoint/WorkDir to survive mapping: %+v", got[0])
 	}

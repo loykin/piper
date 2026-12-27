@@ -6,11 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"path"
 	"strings"
 	"testing"
+	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
 	dockerclient "github.com/moby/moby/client"
 
@@ -99,8 +102,10 @@ func TestDockerDriverAppliesStepResources(t *testing.T) {
 	}
 }
 
-func TestDockerDriverWaitErrorCleansRuntimeState(t *testing.T) {
-	cli := &captureDockerClient{waitErr: errors.New("daemon unavailable")}
+// A lost connection is not the end of the container (docker.WaitExit); one that is
+// gone is.
+func TestDockerDriverWaitForAGoneContainer(t *testing.T) {
+	cli := &captureDockerClient{waitErr: fmt.Errorf("no such container: %w", cerrdefs.ErrNotFound)}
 	d := NewWithClient(Config{RuntimeID: "worker-1"}, cli)
 	handle, err := d.Start(context.Background(), &proto.Task{
 		ID:       "run-1:train",
@@ -161,6 +166,8 @@ type captureDockerClient struct {
 	result     []byte // result file in the container; nil = absent
 	waitStatus int64
 	waitErr    error
+	stopErr    error
+	startErr   error
 	removedID  string
 	stoppedID  string
 }
@@ -190,7 +197,7 @@ func (c *captureDockerClient) CopyToContainer(_ context.Context, _ string, opts 
 func (c *captureDockerClient) CopyFromContainer(_ context.Context, _ string, opts dockerclient.CopyFromContainerOptions) (dockerclient.CopyFromContainerResult, error) {
 	c.copiedFrom = opts.SourcePath
 	if c.result == nil {
-		return dockerclient.CopyFromContainerResult{}, errors.New("Could not find the file " + opts.SourcePath + " in container")
+		return dockerclient.CopyFromContainerResult{}, fmt.Errorf("Could not find the file %s in container: %w", opts.SourcePath, cerrdefs.ErrNotFound)
 	}
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
@@ -209,7 +216,7 @@ func (c *captureDockerClient) ContainerCreate(_ context.Context, opts dockerclie
 }
 
 func (c *captureDockerClient) ContainerStart(context.Context, string, dockerclient.ContainerStartOptions) (dockerclient.ContainerStartResult, error) {
-	return dockerclient.ContainerStartResult{}, nil
+	return dockerclient.ContainerStartResult{}, c.startErr
 }
 
 func (c *captureDockerClient) ContainerWait(context.Context, string, dockerclient.ContainerWaitOptions) dockerclient.ContainerWaitResult {
@@ -233,14 +240,16 @@ func (c *captureDockerClient) ContainerRemove(_ context.Context, id string, _ do
 }
 
 func (c *captureDockerClient) ContainerStop(_ context.Context, id string, _ dockerclient.ContainerStopOptions) (dockerclient.ContainerStopResult, error) {
+	if c.stopErr != nil {
+		return dockerclient.ContainerStopResult{}, c.stopErr
+	}
 	c.stoppedID = id
 	return dockerclient.ContainerStopResult{}, nil
 }
 
 // TestDockerDriverStartWaitSucceedsAndCleansUpContainer freezes the driver contract's
 // "Start and terminal completion" behavior on the pure success path
-// (StatusCode==0), which TestDockerDriverWaitErrorCleansRuntimeState does not
-// cover — that test only exercises the transport-error branch.
+// (StatusCode==0), which TestDockerDriverWaitForAGoneContainer does not cover.
 func TestDockerDriverStartWaitSucceedsAndCleansUpContainer(t *testing.T) {
 	cli := &captureDockerClient{result: []byte(`{"version":1,"result":{"task_id":"run-1:train","status":"done","attempt":1}}`)}
 	d := NewWithClient(Config{RuntimeID: "worker-1"}, cli)
@@ -349,5 +358,35 @@ func TestDockerDriverWaitWithoutResultFileIsInfraFailure(t *testing.T) {
 	}
 	if cli.removedID == "" {
 		t.Fatal("container was not removed")
+	}
+}
+
+// A daemon that does not answer has not stopped the container, and the next call
+// must find it.
+func TestDockerDriverStopThatFailsKeepsTheContainer(t *testing.T) {
+	cli := &captureDockerClient{stopErr: errors.New("connection refused")}
+	d := NewWithClient(Config{RuntimeID: "worker-1"}, cli)
+	d.active["key"] = "container-1"
+	handle := pipelinedriver.Handle{RuntimeKey: "key"}
+	if err := d.Stop(t.Context(), handle, time.Second); !errors.Is(err, cli.stopErr) {
+		t.Fatalf("Stop = %v", err)
+	}
+	cli.stopErr = nil
+	if err := d.Stop(t.Context(), handle, time.Second); err != nil || cli.stoppedID != "container-1" || cli.removedID != "container-1" {
+		t.Fatalf("Stop = %v, stopped %q, removed %q", err, cli.stoppedID, cli.removedID)
+	}
+}
+
+// The answer to a start can be lost with the connection while the container runs, so
+// Stop must know it.
+func TestDockerDriverStopAfterAFailedStart(t *testing.T) {
+	cli := &captureDockerClient{startErr: errors.New("connection reset")}
+	d := NewWithClient(Config{RuntimeID: "worker-1"}, cli)
+	task := &proto.Task{ID: "run-1:train", RunID: "run-1", StepName: "train", Attempt: 1}
+	if _, err := d.Start(t.Context(), task, pipelinedriver.ExecSpec{RuntimeKey: "key", Image: "python:3.11", InputDir: "/in", OutputDir: "/out"}); !errors.Is(err, cli.startErr) {
+		t.Fatalf("Start = %v", err)
+	}
+	if err := d.Stop(t.Context(), pipelinedriver.TaskHandle(task, "key"), time.Second); err != nil || cli.removedID != "container-123456789" {
+		t.Fatalf("Stop = %v, removed %q", err, cli.removedID)
 	}
 }

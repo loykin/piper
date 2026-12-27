@@ -76,6 +76,7 @@ lint:
 	scripts/check-plane-imports.sh
 	scripts/check-no-pkg-dir.sh
 	scripts/check-driver-imports.sh
+	scripts/check-host-servers.sh
 	scripts/check-outbound.sh
 	scripts/check-runtime-names.sh
 	scripts/check-run-end.sh
@@ -86,7 +87,7 @@ test:
 	go test ./...
 
 test-notebook-conformance:
-	go test ./internal/notebook ./internal/notebook/notebookdriver/process ./internal/notebook/notebookdriver/docker ./internal/notebook/dispatch/localdriver ./internal/notebook/dispatch/localdriver/k8s
+	go test ./internal/hostserver/... ./internal/notebook ./internal/notebook/notebookdriver/process ./internal/notebook/notebookdriver/docker ./internal/notebook/dispatch/localdriver ./internal/notebook/dispatch/localdriver/k8s
 
 # E2E tests (fully hermetic, no external infra required)
 test-e2e:
@@ -112,6 +113,8 @@ test-docker-notebook-e2e:
 test-docker-serving-e2e:
 	PIPER_SERVING_DOCKER_E2E_IMAGE=python:3.12-slim \
 	go test ./internal/serving/servingdriver/docker -run '^TestServingDockerE2E_' -v -count=1 -timeout=6m
+	PIPER_HOSTSERVER_DOCKER_E2E_IMAGE=python:3.12-slim \
+	go test ./internal/hostserver/docker -run '^TestDockerEngineE2E_' -v -count=1 -timeout=6m
 
 # Golden path: notebook -> template (editor output) -> run, on each runtime,
 # configured as shipped (auth, built-in store, workload_key). Baremetal and

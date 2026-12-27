@@ -9,57 +9,39 @@ import (
 )
 
 // NotebookStatusReportSuite exercises notebook.Repository.ApplyStatusReport:
-// it writes only the columns a report carries, returns the status it
+// it writes the status and its reason only, returns the status it
 // replaced, and returns ErrNotFound for a missing row.
 func NotebookStatusReportSuite(t *testing.T, repo notebook.Repository, projectID string) {
 	t.Helper()
 	ctx := context.Background()
 
 	if err := repo.Create(ctx, &notebook.NotebookServer{ProjectID: projectID, Name: "nb-report", Status: notebook.StatusStarting,
-		VolumeID: "vol-report", Env: "base", Reason: "old"}); err != nil {
+		VolumeID: "vol-report", Reason: "old"}); err != nil {
 		t.Fatal(err)
 	}
 	// What the Manager records after Start: the report must not revert it.
 	if err := repo.SetRuntime(ctx, &notebook.NotebookServer{ProjectID: projectID, Name: "nb-report",
-		Token: "tok", Endpoint: "http://started", WorkDir: "/work"}); err != nil {
+		Token: "tok", Endpoint: "http://started", WorkDir: "/work", Env: "base"}); err != nil {
 		t.Fatal(err)
 	}
 
-	prev, volID, err := repo.ApplyStatusReport(ctx, projectID, "nb-report", notebook.StatusReport{Status: notebook.StatusRunning, PID: 42})
+	prev, err := repo.ApplyStatusReport(ctx, projectID, "nb-report", notebook.StatusReport{Status: notebook.StatusRunning})
 	if err != nil {
 		t.Fatalf("ApplyStatusReport: %v", err)
 	}
-	if prev != notebook.StatusStarting || volID != "vol-report" {
-		t.Fatalf("ApplyStatusReport returned (%q, %q), want (%q, vol-report)", prev, volID, notebook.StatusStarting)
+	if prev != notebook.StatusStarting {
+		t.Fatalf("ApplyStatusReport returned %q, want %q", prev, notebook.StatusStarting)
 	}
 	got, err := repo.Get(ctx, projectID, "nb-report")
 	if err != nil || got == nil {
 		t.Fatalf("get: %+v, %v", got, err)
 	}
-	if got.Status != notebook.StatusRunning || got.Reason != "" || got.PID != 42 ||
+	if got.Status != notebook.StatusRunning || got.Reason != "" ||
 		got.Token != "tok" || got.Endpoint != "http://started" || got.WorkDir != "/work" || got.Env != "base" {
 		t.Fatalf("after status report = %+v", got)
 	}
 
-	// A report without status leaves status and reason alone (e.g. the
-	// Manager's starting) and writes the fields it carries.
-	if err := repo.SetStatus(ctx, projectID, "nb-report", notebook.StatusStarting, "user"); err != nil {
-		t.Fatal(err)
-	}
-	prev, _, err = repo.ApplyStatusReport(ctx, projectID, "nb-report", notebook.StatusReport{Endpoint: "http://moved", WorkDir: "/work2", Token: "tok2", Env: "py"})
-	if err != nil {
-		t.Fatalf("ApplyStatusReport without status: %v", err)
-	}
-	if prev != notebook.StatusStarting {
-		t.Fatalf("previous status = %q, want %q", prev, notebook.StatusStarting)
-	}
-	got, _ = repo.Get(ctx, projectID, "nb-report")
-	if got.Status != notebook.StatusStarting || got.Reason != "user" || got.Endpoint != "http://moved" ||
-		got.WorkDir != "/work2" || got.Token != "tok2" || got.Env != "py" || got.PID != 42 {
-		t.Fatalf("after field-only report = %+v", got)
-	}
-
-	if _, _, err := repo.ApplyStatusReport(ctx, projectID, "nb-report-missing", notebook.StatusReport{Status: notebook.StatusRunning}); !errors.Is(err, notebook.ErrNotFound) {
+	if _, err := repo.ApplyStatusReport(ctx, projectID, "nb-report-missing", notebook.StatusReport{Status: notebook.StatusRunning}); !errors.Is(err, notebook.ErrNotFound) {
 		t.Fatalf("report on a missing row = %v, want ErrNotFound", err)
 	}
 }

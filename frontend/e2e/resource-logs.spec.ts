@@ -29,7 +29,7 @@ async function expectToolbarFits(page: Page) {
 test('the service panel shows the log of the service', async ({ page }) => {
   await serve(page, 'services', {
     name: 'log-model', project_id: 'e2e', status: 'running', reason: '', endpoint: 'http://127.0.0.1:9911', artifact: 'upload:m',
-    run_id: '', namespace: '', pid: 0, yaml: 'kind: ModelService\n', created_at: at, updated_at: at,
+    run_id: '', namespace: '', yaml: 'kind: ModelService\n', created_at: at, updated_at: at,
   }, ['model loaded', 'POST /predict 200'])
 
   await page.goto('/ui/projects/e2e/serving')
@@ -58,7 +58,7 @@ test('the notebook panel shows the log of the server', async ({ page }) => {
 test('a stored log takes the place of the lines read live', async ({ page }) => {
   await serve(page, 'services', {
     name: 'reset-model', project_id: 'e2e', status: 'stopped', reason: '', endpoint: '', artifact: 'upload:m',
-    run_id: '', namespace: '', pid: 0, yaml: 'kind: ModelService\n', created_at: at, updated_at: at,
+    run_id: '', namespace: '', yaml: 'kind: ModelService\n', created_at: at, updated_at: at,
   }, [])
   const frame = (line: string) => `id: c\ndata: ${JSON.stringify({ stream: 'stdout', line })}\n\n`
   await page.route(`**${api}/services/reset-model/logs/stream`, route => route.fulfill({

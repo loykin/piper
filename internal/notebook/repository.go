@@ -13,19 +13,16 @@ type Repository interface {
 	Get(ctx context.Context, projectID, name string) (*NotebookServer, error)
 	GetByVolumeID(ctx context.Context, projectID, volumeID string) (*NotebookServer, error)
 	// SetRuntime records what Driver.Start assigned (work_dir, endpoint,
-	// token) on the row the manager wrote before starting. It never
+	// token, env) on the row the manager wrote before starting. It never
 	// touches status, which the runtime may already have reported. They are the
 	// run's until the next start: a failed notebook on K8s may run again at the
 	// same address with the same token.
 	// It returns ErrNotFound when the row is gone (deleted during Start).
 	SetRuntime(ctx context.Context, nb *NotebookServer) error
-	// ApplyStatusReport writes what a runtime observed, column by column:
-	// status and reason when r.Status is set, and each non-empty field of
-	// endpoint, work_dir, token, pid and env. Columns the report does not
-	// carry are left as they are. It returns the status
-	// the row had before the write and the row's volume ID, and ErrNotFound
-	// when the row is gone.
-	ApplyStatusReport(ctx context.Context, projectID, name string, r StatusReport) (previousStatus, volumeID string, err error)
+	// ApplyStatusReport writes the status a runtime observed and its reason, and
+	// nothing else. It returns the status the row had before the write, and
+	// ErrNotFound when the row is gone.
+	ApplyStatusReport(ctx context.Context, projectID, name string, r StatusReport) (previousStatus string, err error)
 	// SetStatus sets status and the reason for it ("" when there is none).
 	SetStatus(ctx context.Context, projectID, name, status, reason string) error
 	// List returns notebooks for projectID, newest first. limit 0 means no

@@ -32,12 +32,12 @@ func NotebookRuntimeSuite(t *testing.T, repo notebook.Repository, projectID stri
 			t.Fatal(err)
 		}
 		if err := repo.SetRuntime(ctx, &notebook.NotebookServer{ProjectID: projectID, Name: tc.name, Status: notebook.StatusStarting,
-			Endpoint: "http://started", Token: "tok", WorkDir: "/work"}); err != nil {
+			Endpoint: "http://started", Token: "tok", WorkDir: "/work", Env: "/work/.venv"}); err != nil {
 			t.Fatal(err)
 		}
 		// Kubernetes restarted the failed container.
 		if tc.reported == notebook.StatusFailed {
-			if _, _, err := repo.ApplyStatusReport(ctx, projectID, tc.name, notebook.StatusReport{Status: notebook.StatusRunning}); err != nil {
+			if _, err := repo.ApplyStatusReport(ctx, projectID, tc.name, notebook.StatusReport{Status: notebook.StatusRunning}); err != nil {
 				t.Fatal(err)
 			}
 			tc.reported, tc.reason = notebook.StatusRunning, ""
@@ -47,7 +47,7 @@ func NotebookRuntimeSuite(t *testing.T, repo notebook.Repository, projectID stri
 			t.Fatalf("get %s: %+v, %v", tc.name, got, err)
 		}
 		if got.Status != tc.reported || got.Reason != tc.reason || got.Endpoint != "http://started" || got.Token != "tok" ||
-			got.WorkDir != "/work" {
+			got.WorkDir != "/work" || got.Env != "/work/.venv" {
 			t.Fatalf("%s after SetRuntime = %+v", tc.name, got)
 		}
 	}

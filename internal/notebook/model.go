@@ -24,7 +24,6 @@ type NotebookServer struct {
 	Status    string `db:"status"`
 	Env       string `db:"env"`
 	Endpoint  string `db:"endpoint"`
-	PID       int    `db:"pid"`
 	WorkDir   string `db:"work_dir"`
 	Token     string `db:"token"`
 	VolumeID  string `db:"volume_id"`
@@ -41,16 +40,12 @@ type NotebookServer struct {
 }
 
 // NotebookServerResponse is the REST-facing (wire) representation of a
-// NotebookServer. It deliberately excludes two fields the storage model
+// NotebookServer. It deliberately excludes one field the storage model
 // carries:
 //
 //   - Token: a live Jupyter connection secret. It must never leave Piper in
 //     any REST/MCP response, log line, or audit event (see docs/design/jupyter-mcp-execution.md §3.1/§7,
 //     "the Jupyter access token is a Piper-internal secret").
-//   - PID: an internal OS process identifier with no product use — the
-//     frontend type (frontend/src/features/notebooks/types.ts) declares it
-//     but never renders it, and it was never part of the documented
-//     `NotebookServer` OpenAPI schema (docs/reference/openapi.yaml) to begin with.
 //
 // Endpoint and WorkDir are kept: the existing Notebook detail UI
 // (frontend/src/features/notebooks/components/NotebookDetailPanel.tsx) and

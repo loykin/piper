@@ -192,8 +192,8 @@ func TestStartFailureIsReported(t *testing.T) {
 	}
 }
 
-// A cancel during the start interrupts it. A step that starts all the same is
-// stopped. Nothing is reported either way.
+// A cancel during the start interrupts it. The driver then stops the step, or what the
+// interrupted start left of it. Nothing is reported either way.
 func TestCancelDuringStart(t *testing.T) {
 	for _, startsAnyway := range []bool{false, true} {
 		t.Run(fmt.Sprintf("startsAnyway=%v", startsAnyway), func(t *testing.T) {
@@ -220,12 +220,8 @@ func TestCancelDuringStart(t *testing.T) {
 			if err := w.Close(context.Background()); err != nil {
 				t.Fatal(err)
 			}
-			want := 0
-			if startsAnyway {
-				want = 1
-			}
-			if got := driver.stopCallCount(); got != want || !w.idle() {
-				t.Fatalf("stops = %d, want %d; idle = %v", got, want, w.idle())
+			if got := driver.stopCallCount(); got != 1 || !w.idle() {
+				t.Fatalf("stops = %d, want 1; idle = %v", got, w.idle())
 			}
 		})
 	}
@@ -294,8 +290,8 @@ func TestResumeReportsResult(t *testing.T) {
 // While the driver cannot look, the step stays tracked and nothing is
 // reported. A cancel in that time stops what is found afterwards.
 func TestCancelWhileResumeCannotLook(t *testing.T) {
-	defer func(d time.Duration) { recoverRetryEvery = d }(recoverRetryEvery)
-	recoverRetryEvery = time.Millisecond
+	defer func(d time.Duration) { askAgainEvery = d }(askAgainEvery)
+	askAgainEvery = time.Millisecond
 	var reachable atomic.Bool
 	var looked atomic.Int32
 	driver := &fakeDriver{recoverFn: func(task *proto.Task, key string) (pdriver.Handle, error) {
@@ -396,6 +392,60 @@ func TestDeadlineStopsStepBeforeReportingIt(t *testing.T) {
 			}
 			if got := reports.Load(); got != 1 {
 				t.Fatalf("reports = %d, want 1", got)
+			}
+		})
+	}
+}
+
+// A driver that cannot stop a step has not: until it can, the step is not reported,
+// so that no next attempt runs beside it, whichever way it came to its end.
+func TestStepThatCannotBeStoppedIsNotOver(t *testing.T) {
+	defer func(d time.Duration) { askAgainEvery = d }(askAgainEvery)
+	askAgainEvery = time.Millisecond
+	deadline := time.Now().Add(20 * time.Millisecond)
+	for name, driver := range map[string]*fakeDriver{
+		"task execution timeout": {startFn: func(_ context.Context, task *proto.Task, spec pdriver.ExecSpec) (pdriver.Handle, error) {
+			return pdriver.TaskHandle(task, spec.RuntimeKey), nil
+		}, waitFn: func(ctx context.Context, _ pdriver.Handle) (pdriver.Exit, error) {
+			<-ctx.Done()
+			return pdriver.Exit{}, ctx.Err()
+		}},
+		"start job: connection reset": {startFn: func(context.Context, *proto.Task, pdriver.ExecSpec) (pdriver.Handle, error) {
+			return pdriver.Handle{}, errors.New("connection reset")
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var reachable atomic.Bool
+			driver.stopFn = func(context.Context, pdriver.Handle) error {
+				if !reachable.Load() {
+					return errors.New("daemon unreachable")
+				}
+				return nil
+			}
+			w := newTestRuntime(t, driver, 1)
+			reported := make(chan proto.TaskResult, 1)
+			w.cfg.ReportResult = func(r proto.TaskResult) error { reported <- r; return nil }
+			task := &proto.Task{ID: "run-1:a", RunID: "run-1", StepName: "a", Attempt: 1}
+			if name == "task execution timeout" {
+				task.Deadline = &deadline
+			}
+			if err := w.Dispatch(task); err != nil {
+				t.Fatal(err)
+			}
+			if !waitUntil(2*time.Second, func() bool { return driver.stopCallCount() > 2 }) {
+				t.Fatal("the driver was not asked again")
+			}
+			if len(reported) != 0 || w.idle() {
+				t.Fatal("reported or freed while it may still run")
+			}
+			reachable.Store(true)
+			select {
+			case r := <-reported:
+				if r.Error != name {
+					t.Fatalf("error = %q", r.Error)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("not reported after it was stopped")
 			}
 		})
 	}

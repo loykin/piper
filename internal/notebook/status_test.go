@@ -21,7 +21,7 @@ func TestStatusSink_EventsCarryTheStatus(t *testing.T) {
 		StatusFailed:   "notebook.failed",
 	} {
 		repo := newFakeRepo()
-		sink := NewStatusSink(repo, newFakeVols())
+		sink := NewStatusSink(repo)
 		var events publishedEvents
 		sink.SetEventPublisher(&events)
 		_ = repo.Create(t.Context(), &NotebookServer{Name: "nb", Status: "before"})
@@ -46,9 +46,9 @@ func TestStatusSink_RecordsRunWhenItEnds(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := newFakeRepo()
-			sink := NewStatusSink(repo, newFakeVols())
+			sink := NewStatusSink(repo)
 			ctx := context.Background()
-			_ = repo.Create(ctx, &NotebookServer{Name: "nb", Status: StatusRunning, Endpoint: "http://x", Token: "t", PID: 7})
+			_ = repo.Create(ctx, &NotebookServer{Name: "nb", Status: StatusRunning, Endpoint: "http://x", Token: "t"})
 
 			for i := 0; i < 2; i++ {
 				if err := sink.Update(ctx, "project-a", "nb", tc.report); err != nil {
@@ -74,11 +74,11 @@ func TestStatusSink_RecordsRunWhenItEnds(t *testing.T) {
 // Running and starting reports do not end a run and record nothing.
 func TestStatusSink_NonTerminalReportsRecordNothing(t *testing.T) {
 	repo := newFakeRepo()
-	sink := NewStatusSink(repo, newFakeVols())
+	sink := NewStatusSink(repo)
 	ctx := context.Background()
 	_ = repo.Create(ctx, &NotebookServer{Name: "nb", Status: StatusStarting})
 
-	if err := sink.Update(ctx, "project-a", "nb", StatusReport{Status: StatusRunning, Endpoint: "http://x"}); err != nil {
+	if err := sink.Update(ctx, "project-a", "nb", StatusReport{Status: StatusRunning}); err != nil {
 		t.Fatal(err)
 	}
 	if history := repo.historySnapshot(); len(history) != 0 {
@@ -147,7 +147,7 @@ func TestStatusSink_CrashLoopKeepsOneRowPerRun(t *testing.T) {
 // The K8s driver reports what it sees every two seconds.
 func TestStatusSink_UnchangedReportWritesNothing(t *testing.T) {
 	repo := newFakeRepo()
-	sink := NewStatusSink(repo, newFakeVols())
+	sink := NewStatusSink(repo)
 	ctx := context.Background()
 	_ = repo.Create(ctx, &NotebookServer{Name: "nb", Status: StatusStarting})
 	for range 3 {
@@ -160,38 +160,22 @@ func TestStatusSink_UnchangedReportWritesNothing(t *testing.T) {
 	}
 }
 
-// A status report writes only what it carries: what the Manager recorded
-// after Start (token) and the status stay.
+// A status report writes the status only: what the Manager recorded after Start
+// stays.
 func TestStatusSink_ReportLeavesManagerWrittenColumns(t *testing.T) {
 	repo := newFakeRepo()
-	vols := newFakeVols()
-	m := NewWithStatusSink(repo, vols, newFakeDriver(), nil)
+	m := NewWithStatusSink(repo, newFakeVols(), newFakeDriver(), nil)
 	ctx := context.Background()
-	_ = vols.Create(ctx, &NotebookVolume{ProjectID: "project-a", ID: "vol-c", WorkDir: "/old", Status: VolumeStatusBound})
-	_ = repo.Create(ctx, &NotebookServer{Name: "nb-c", Status: StatusStarting, VolumeID: "vol-c"})
-	if err := repo.SetRuntime(ctx, &NotebookServer{Name: "nb-c", Token: "tok-c", WorkDir: "/data/c"}); err != nil {
+	_ = repo.Create(ctx, &NotebookServer{Name: "nb-c", Status: StatusStarting})
+	started := &NotebookServer{Name: "nb-c", Token: "tok-c", WorkDir: "/data/c", Endpoint: "http://w:8888", Env: "/data/c/.venv"}
+	if err := repo.SetRuntime(ctx, started); err != nil {
 		t.Fatal(err)
 	}
-
-	if err := m.UpdateStatus(ctx, "project-a", "nb-c", StatusReport{Status: StatusRunning, Endpoint: "http://w:8888"}); err != nil {
+	if err := m.UpdateStatus(ctx, "project-a", "nb-c", StatusReport{Status: StatusRunning}); err != nil {
 		t.Fatal(err)
 	}
 	nb := requireNotebook(t, repo, "nb-c")
-	if nb.Status != StatusRunning || nb.Endpoint != "http://w:8888" || nb.Token != "tok-c" || nb.WorkDir != "/data/c" {
+	if nb.Status != StatusRunning || nb.Endpoint != started.Endpoint || nb.Token != started.Token || nb.WorkDir != started.WorkDir || nb.Env != started.Env {
 		t.Fatalf("after running report = %+v", nb)
-	}
-
-	if err := repo.SetStatus(ctx, "project-a", "nb-c", StatusStarting, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.UpdateStatus(ctx, "project-a", "nb-c", StatusReport{WorkDir: "/data/c2", PID: 9}); err != nil {
-		t.Fatal(err)
-	}
-	nb = requireNotebook(t, repo, "nb-c")
-	if nb.Status != StatusStarting || nb.PID != 9 || nb.WorkDir != "/data/c2" || nb.Token != "tok-c" {
-		t.Fatalf("after field-only report = %+v", nb)
-	}
-	if v := requireVolume(t, vols, "vol-c"); v.WorkDir != "/data/c2" || v.Status != VolumeStatusBound {
-		t.Fatalf("volume = %+v, want work dir /data/c2 and still bound", v)
 	}
 }

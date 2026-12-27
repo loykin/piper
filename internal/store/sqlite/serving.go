@@ -20,7 +20,7 @@ func NewServingRepo(exec *dbstore.Executor[*sqlx.DB], source string) serving.Rep
 	return &servingRepo{Source: sqlxadapter.NewSource(source, exec)}
 }
 
-const serviceSelectCols = `project_id, name, run_id, artifact, status, reason, endpoint, namespace, pid, yaml, created_by, created_at, updated_at`
+const serviceSelectCols = `project_id, name, run_id, artifact, status, reason, endpoint, namespace, yaml, created_by, created_at, updated_at`
 
 func (r *servingRepo) Create(ctx context.Context, svc *serving.Service) error {
 	now := time.Now()
@@ -28,9 +28,9 @@ func (r *servingRepo) Create(ctx context.Context, svc *serving.Service) error {
 	svc.UpdatedAt = now
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		_, err := db.ExecContext(ctx,
-			`INSERT INTO services (project_id, name, run_id, artifact, status, reason, endpoint, namespace, pid, yaml, created_by, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			svc.ProjectID, svc.Name, svc.RunID, svc.Artifact, svc.Status, svc.Reason, svc.Endpoint, svc.Namespace, svc.PID, svc.YAML, svc.CreatedBy, svc.CreatedAt, svc.UpdatedAt)
+			`INSERT INTO services (project_id, name, run_id, artifact, status, reason, endpoint, namespace, yaml, created_by, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			svc.ProjectID, svc.Name, svc.RunID, svc.Artifact, svc.Status, svc.Reason, svc.Endpoint, svc.Namespace, svc.YAML, svc.CreatedBy, svc.CreatedAt, svc.UpdatedAt)
 		return err
 	})
 }
@@ -54,8 +54,8 @@ func (r *servingRepo) Update(ctx context.Context, svc *serving.Service) error {
 	svc.UpdatedAt = time.Now()
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		_, err := db.ExecContext(ctx,
-			`UPDATE services SET run_id=?, artifact=?, status=?, reason=?, endpoint=?, namespace=?, pid=?, yaml=?, updated_at=? WHERE project_id=? AND name=?`,
-			svc.RunID, svc.Artifact, svc.Status, svc.Reason, svc.Endpoint, svc.Namespace, svc.PID, svc.YAML, svc.UpdatedAt, svc.ProjectID, svc.Name)
+			`UPDATE services SET run_id=?, artifact=?, status=?, reason=?, endpoint=?, namespace=?, yaml=?, updated_at=? WHERE project_id=? AND name=?`,
+			svc.RunID, svc.Artifact, svc.Status, svc.Reason, svc.Endpoint, svc.Namespace, svc.YAML, svc.UpdatedAt, svc.ProjectID, svc.Name)
 		return err
 	})
 }
@@ -65,13 +65,13 @@ func (r *servingRepo) Upsert(ctx context.Context, svc *serving.Service) error {
 	svc.UpdatedAt = now
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		_, err := db.ExecContext(ctx,
-			`INSERT INTO services (project_id, name, run_id, artifact, status, reason, endpoint, namespace, pid, yaml, created_by, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			`INSERT INTO services (project_id, name, run_id, artifact, status, reason, endpoint, namespace, yaml, created_by, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 ON CONFLICT(project_id, name) DO UPDATE SET
 			 	run_id=excluded.run_id, artifact=excluded.artifact, status=excluded.status, reason=excluded.reason,
-				endpoint=excluded.endpoint, namespace=excluded.namespace, pid=excluded.pid, yaml=excluded.yaml,
+				endpoint=excluded.endpoint, namespace=excluded.namespace, yaml=excluded.yaml,
 				created_by=excluded.created_by, created_at=excluded.created_at, updated_at=excluded.updated_at`,
-			svc.ProjectID, svc.Name, svc.RunID, svc.Artifact, svc.Status, svc.Reason, svc.Endpoint, svc.Namespace, svc.PID, svc.YAML, svc.CreatedBy, now, now)
+			svc.ProjectID, svc.Name, svc.RunID, svc.Artifact, svc.Status, svc.Reason, svc.Endpoint, svc.Namespace, svc.YAML, svc.CreatedBy, now, now)
 		return err
 	})
 }
@@ -96,9 +96,9 @@ func (r *servingRepo) SetRuntime(ctx context.Context, svc *serving.Service) erro
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		_, err := db.ExecContext(ctx,
 			`UPDATE services
-			 SET endpoint=?, pid=?, namespace=?, updated_at=?
+			 SET endpoint=?, namespace=?, updated_at=?
 			 WHERE project_id=? AND name=?`,
-			svc.Endpoint, svc.PID, svc.Namespace, time.Now(), svc.ProjectID, svc.Name)
+			svc.Endpoint, svc.Namespace, time.Now(), svc.ProjectID, svc.Name)
 		return err
 	})
 }

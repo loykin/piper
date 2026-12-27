@@ -4,7 +4,7 @@
 # packages do not depend on runtime drivers. A driver is a package that runs
 # workloads on one runtime (a subprocess, the Docker daemon, the K8s API);
 # a domain package reaches a runtime only through the driver contract it
-# owns (pipelinedriver.Driver, notebookdriver, servingdriver, serving.Driver,
+# owns (pipelinedriver.Driver, notebook.Driver, serving.Driver,
 # queue.ExecutionBackend, …), and a composition root picks the
 # implementation. Checked on the transitive non-test dependencies
 # (go list -deps) of every package in the module.
@@ -15,14 +15,16 @@ cd "$(dirname "$0")/.."
 
 module=$(go list -m)
 
-# Runtime drivers: the implementations behind each driver contract, the
+# Runtime drivers: the implementations behind each driver contract (hostserver
+# has the life of the notebook servers and services of the host), the
 # pipeline backends and runtimes that compose them, and the Docker client
 # they share.
 driver_pattern="^$module/internal/("
 driver_pattern+="pipeline/pipelinedriver/(baremetal|docker|k8slauncher)"
-driver_pattern+="|notebook/notebookdriver/(docker|process)"
+driver_pattern+="|hostserver"
+driver_pattern+="|notebook/notebookdriver"
 driver_pattern+="|notebook/dispatch"
-driver_pattern+="|serving/servingdriver/(docker|process)"
+driver_pattern+="|serving/servingdriver"
 driver_pattern+="|serving/dispatch"
 driver_pattern+="|viewer/driver"
 driver_pattern+="|pipelinedispatch|directruntime|k8sruntime|docker"

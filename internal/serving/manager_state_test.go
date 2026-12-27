@@ -51,7 +51,7 @@ func (r *stateTestRepo) SetStatusEndpoint(_ context.Context, _, name, status, re
 }
 func (r *stateTestRepo) SetRuntime(_ context.Context, svc *Service) error {
 	if r.service != nil && r.service.Name == svc.Name {
-		r.service.Endpoint, r.service.PID = svc.Endpoint, svc.PID
+		r.service.Endpoint = svc.Endpoint
 		r.service.Namespace = svc.Namespace
 	}
 	return nil
@@ -220,7 +220,6 @@ func TestManagerUpdateStatusPreservesDeploymentMetadata(t *testing.T) {
 		YAML:     "service-yaml",
 		Status:   StatusStarting,
 		Endpoint: "http://old",
-		PID:      42,
 	}}
 	m := NewWithStatusSink(repo, &stateTestDriver{}, nil)
 

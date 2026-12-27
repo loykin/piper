@@ -56,7 +56,7 @@ func (r *stubServingRepo) SetStatusEndpoint(_ context.Context, _, name, status, 
 }
 func (r *stubServingRepo) SetRuntime(_ context.Context, svc *Service) error {
 	if s, ok := r.services[svc.Name]; ok {
-		s.Endpoint, s.PID = svc.Endpoint, svc.PID
+		s.Endpoint = svc.Endpoint
 		s.Namespace = svc.Namespace
 	}
 	return nil

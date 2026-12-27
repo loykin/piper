@@ -67,40 +67,21 @@ func (r *fakeRepo) SetRuntime(_ context.Context, rt *NotebookServer) error {
 		return ErrNotFound
 	}
 	nb.WorkDir = rt.WorkDir
-	nb.Endpoint, nb.Token = rt.Endpoint, rt.Token
+	nb.Endpoint, nb.Token, nb.Env = rt.Endpoint, rt.Token, rt.Env
 	return nil
 }
 
-// ApplyStatusReport mirrors the real store: only the columns the report
-// carries.
-func (r *fakeRepo) ApplyStatusReport(_ context.Context, _, name string, rep StatusReport) (string, string, error) {
+func (r *fakeRepo) ApplyStatusReport(_ context.Context, _, name string, rep StatusReport) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.reports++
 	nb, ok := r.servers[name]
 	if !ok {
-		return "", "", ErrNotFound
+		return "", ErrNotFound
 	}
 	prev := nb.Status
-	if rep.Status != "" {
-		nb.Status, nb.Reason = rep.Status, rep.Reason
-	}
-	if rep.Endpoint != "" {
-		nb.Endpoint = rep.Endpoint
-	}
-	if rep.WorkDir != "" {
-		nb.WorkDir = rep.WorkDir
-	}
-	if rep.Token != "" {
-		nb.Token = rep.Token
-	}
-	if rep.PID != 0 {
-		nb.PID = rep.PID
-	}
-	if rep.Env != "" {
-		nb.Env = rep.Env
-	}
-	return prev, nb.VolumeID, nil
+	nb.Status, nb.Reason = rep.Status, rep.Reason
+	return prev, nil
 }
 
 func (r *fakeRepo) SetStatus(_ context.Context, _, name, status, reason string) error {
@@ -1095,45 +1076,6 @@ func TestManager_PurgeVolume_NotFound(t *testing.T) {
 
 // ─── UpdateStatus tests ───────────────────────────────────────────────────────
 
-func TestManager_UpdateStatus_FullUpdate(t *testing.T) {
-	repo := newFakeRepo()
-	vols := newFakeVols()
-	m := NewWithStatusSink(repo, vols, newFakeDriver(), nil)
-	ctx := context.Background()
-
-	vol := &NotebookVolume{ID: "vol-us", Label: "nb-us", WorkDir: "/old", Status: VolumeStatusBound}
-	_ = vols.Create(ctx, vol)
-	_ = repo.Create(ctx, &NotebookServer{Name: "nb-us", Status: StatusStarting, VolumeID: "vol-us"})
-
-	err := m.UpdateStatus(ctx, "project-a", "nb-us", StatusReport{Status: StatusRunning, Endpoint: "http://worker:8888", WorkDir: "/new/workdir", Token: "new-token", PID: 42, Env: "base"})
-	if err != nil {
-		t.Fatalf("UpdateStatus() error: %v", err)
-	}
-
-	nb := requireNotebook(t, repo, "nb-us")
-	if nb.Status != StatusRunning {
-		t.Errorf("Status = %q, want %q", nb.Status, StatusRunning)
-	}
-	if nb.Endpoint != "http://worker:8888" {
-		t.Errorf("Endpoint = %q", nb.Endpoint)
-	}
-	if nb.Token != "new-token" {
-		t.Errorf("Token = %q", nb.Token)
-	}
-	if nb.PID != 42 {
-		t.Errorf("PID = %d, want 42", nb.PID)
-	}
-	if nb.Env != "base" {
-		t.Errorf("Env = %q", nb.Env)
-	}
-
-	// Volume's WorkDir should be updated too.
-	v := requireVolume(t, vols, "vol-us")
-	if v.WorkDir != "/new/workdir" {
-		t.Errorf("vol.WorkDir = %q, want %q", v.WorkDir, "/new/workdir")
-	}
-}
-
 func TestManager_UpdateStatus_NotFound(t *testing.T) {
 	m := NewWithStatusSink(newFakeRepo(), newFakeVols(), newFakeDriver(), nil)
 	if err := m.UpdateStatus(context.Background(), "project-a", "ghost", StatusReport{Status: StatusRunning}); err == nil {
@@ -1168,7 +1110,7 @@ func TestManager_UpdateStatus_PartialUpdate(t *testing.T) {
 	repo := newFakeRepo()
 	m := NewWithStatusSink(repo, newFakeVols(), newFakeDriver(), nil)
 	ctx := context.Background()
-	_ = repo.Create(ctx, &NotebookServer{Name: "nb-partial", Status: StatusStarting, Token: "keep-me", PID: 0})
+	_ = repo.Create(ctx, &NotebookServer{Name: "nb-partial", Status: StatusStarting, Token: "keep-me"})
 
 	// Only update status; other fields should be preserved.
 	if err := m.UpdateStatus(ctx, "project-a", "nb-partial", StatusReport{Status: StatusRunning}); err != nil {

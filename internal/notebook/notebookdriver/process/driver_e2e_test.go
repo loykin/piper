@@ -4,174 +4,110 @@ package process
 
 import (
 	"context"
-	"encoding/json"
-	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
-	"time"
 
+	"github.com/loykin/piper/internal/hostserver"
+	"github.com/loykin/piper/internal/hostserver/enginetest"
+	hostprocess "github.com/loykin/piper/internal/hostserver/process"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/notebookdriver"
 )
 
+const e2eName = "process-crash-recover"
+
+func e2eServer(port int) hostserver.Server {
+	return hostserver.Server{ProjectID: "e2e", Name: e2eName, Port: port, ReadyPath: "/notebooks/" + e2eName + "/proxy/api"}
+}
+
+func runE2E(t *testing.T, e *hostprocess.Engine, s hostserver.Server, envRoot, workDir string) <-chan hostserver.Exit {
+	t.Helper()
+	var spec notebook.Notebook
+	spec.Spec.Driver.Process = &manifest.DriverProcessSpec{Env: envRoot}
+	exited := make(chan hostserver.Exit, 1)
+	if err := New(e).Run(t.Context(), s, notebookdriver.RunRequest{
+		Spec: spec, WorkDir: workDir, BaseURL: strings.TrimSuffix(s.ReadyPath, "api"),
+	}, func(e hostserver.Exit) { exited <- e }); err != nil {
+		t.Fatalf("run process notebook: %v", err)
+	}
+	return exited
+}
+
+// Piper crashes, finds the notebook again and stops it; the notebook starts again,
+// crashes, and starts and stops once more.
 func TestProcessRuntimeE2E_WorkerCrashRecoverRestart(t *testing.T) {
 	envRoot := requireProcessNotebookE2E(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
+	dir, workDir := t.TempDir(), t.TempDir()
+	s := e2eServer(enginetest.FreePort(t))
 
-	root := t.TempDir()
-	workDir := filepath.Join(root, "work")
-	if err := os.MkdirAll(workDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	name := "process-crash-recover"
-	port := freeProcessE2EPort(t)
-	stateFile := filepath.Join(root, "started.json")
-
-	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.CommandContext(ctx, executable, "-test.run=^TestProcessRuntimeE2E_CrashHelper$")
-	cmd.Env = append(os.Environ(),
-		"PIPER_PROCESS_E2E_CRASH_HELPER=1",
+	helper := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestProcessRuntimeE2E_CrashHelper$")
+	helper.Env = append(os.Environ(),
+		"PIPER_PROCESS_E2E_CRASH_PORT="+strconv.Itoa(s.Port),
 		"PIPER_PROCESS_E2E_ENV_ROOT="+envRoot,
-		"PIPER_PROCESS_E2E_NOTEBOOK_ROOT="+root,
-		"PIPER_PROCESS_E2E_NOTEBOOK_NAME="+name,
-		"PIPER_PROCESS_E2E_PORT="+strconv.Itoa(port),
+		"PIPER_PROCESS_E2E_DIR="+dir,
 		"PIPER_PROCESS_E2E_WORK_DIR="+workDir,
-		"PIPER_PROCESS_E2E_STATE_FILE="+stateFile,
 	)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
+	if output, err := helper.CombinedOutput(); err != nil {
 		t.Fatalf("crash helper: %v\n%s", err, output)
 	}
 
-	var childState struct {
-		Endpoint string `json:"endpoint"`
-		PID      int    `json:"pid"`
-	}
-	data, err := os.ReadFile(stateFile)
-	if err != nil {
-		t.Fatalf("read crash helper state: %v", err)
-	}
-	if err := json.Unmarshal(data, &childState); err != nil {
-		t.Fatalf("decode crash helper state: %v", err)
-	}
-	waitProcessNotebookStatus(t, childState.Endpoint+"/notebooks/"+name+"/proxy/api/status")
-
-	recovered := New(root)
-	t.Cleanup(func() { _ = recovered.Stop(context.Background(), name) })
-	recoveredExit := make(chan string, 1)
-	foundRunning := false
-	if err := recovered.Recover(ctx, func(rec notebookdriver.RecoveredHandle) func(string) {
-		if rec.Name != name {
-			return func(string) {}
+	e := hostprocess.New(dir)
+	t.Cleanup(func() { _ = e.Stop(context.Background(), s.ProjectID, s.Name) })
+	stop := func(exited <-chan hostserver.Exit) {
+		t.Helper()
+		if err := e.Stop(t.Context(), s.ProjectID, s.Name); err != nil {
+			t.Fatalf("stop process notebook: %v", err)
 		}
-		foundRunning = true
-		return func(status string) { recoveredExit <- status }
-	}, func(notebookdriver.RecoveredHandle, string) {}); err != nil {
-		t.Fatalf("recover process notebook: %v", err)
+		enginetest.WaitExit(t, exited)
 	}
-	if !foundRunning {
-		t.Fatal("process notebook was not recovered")
+	found, exits := enginetest.Recover(t, e)
+	if len(found) != 1 || found[0] != s {
+		t.Fatalf("recovered = %+v, want %+v", found, s)
 	}
-	if err := recovered.Stop(ctx, name); err != nil {
-		t.Fatalf("stop recovered process notebook: %v", err)
-	}
-	waitProcessExitStatus(t, recoveredExit, notebook.StatusStopped)
+	enginetest.WaitReady(t, e, s)
+	stop(exits[e2eName])
 
-	restartPort := freeProcessE2EPort(t)
-	restartExit := make(chan string, 1)
-	started, err := recovered.Start(ctx, processE2EStartRequest(name, envRoot, workDir, restartPort, func(status, _ string) {
-		restartExit <- status
-	}))
+	s = e2eServer(enginetest.FreePort(t))
+	exited := runE2E(t, e, s, envRoot, workDir)
+	enginetest.WaitReady(t, e, s)
+	pidFile, err := os.ReadFile(filepath.Join(dir, s.ID()+".pid"))
 	if err != nil {
-		t.Fatalf("restart process notebook: %v", err)
+		t.Fatal(err)
 	}
-	waitProcessNotebookStatus(t, started.Endpoint+"/notebooks/"+name+"/proxy/api/status")
-
-	if err := syscall.Kill(-started.PID, syscall.SIGKILL); err != nil {
+	line, _, _ := strings.Cut(string(pidFile), "\n")
+	pid, err := strconv.Atoi(strings.TrimSpace(line))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Kill(-pid, syscall.SIGKILL); err != nil {
 		t.Fatalf("crash process notebook: %v", err)
 	}
-	waitProcessExitStatus(t, restartExit, notebook.StatusFailed)
+	if exit := enginetest.WaitExit(t, exited); !exit.Failed {
+		t.Fatalf("exit = %+v, want failed", exit)
+	}
 
-	finalPort := freeProcessE2EPort(t)
-	finalExit := make(chan string, 1)
-	final, err := recovered.Start(ctx, processE2EStartRequest(name, envRoot, workDir, finalPort, func(status, _ string) {
-		finalExit <- status
-	}))
-	if err != nil {
-		t.Fatalf("start after process notebook crash: %v", err)
-	}
-	waitProcessNotebookStatus(t, final.Endpoint+"/notebooks/"+name+"/proxy/api/status")
-	if err := recovered.Stop(ctx, name); err != nil {
-		t.Fatalf("stop final process notebook: %v", err)
-	}
-	waitProcessExitStatus(t, finalExit, notebook.StatusStopped)
+	s = e2eServer(enginetest.FreePort(t))
+	exited = runE2E(t, e, s, envRoot, workDir)
+	enginetest.WaitReady(t, e, s)
+	stop(exited)
 }
 
+// TestProcessRuntimeE2E_CrashHelper starts a notebook and exits without cleanup, as a
+// Piper that crashes while the notebook keeps running.
 func TestProcessRuntimeE2E_CrashHelper(t *testing.T) {
-	if os.Getenv("PIPER_PROCESS_E2E_CRASH_HELPER") != "1" {
+	port, err := strconv.Atoi(os.Getenv("PIPER_PROCESS_E2E_CRASH_PORT"))
+	if err != nil {
 		t.Skip("crash helper is only run as a subprocess")
 	}
-	envRoot := os.Getenv("PIPER_PROCESS_E2E_ENV_ROOT")
-	root := os.Getenv("PIPER_PROCESS_E2E_NOTEBOOK_ROOT")
-	name := os.Getenv("PIPER_PROCESS_E2E_NOTEBOOK_NAME")
-	workDir := os.Getenv("PIPER_PROCESS_E2E_WORK_DIR")
-	stateFile := os.Getenv("PIPER_PROCESS_E2E_STATE_FILE")
-	port, err := strconv.Atoi(os.Getenv("PIPER_PROCESS_E2E_PORT"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	rt := New(root)
-	started, err := rt.Start(context.Background(), processE2EStartRequest(name, envRoot, workDir, port, nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := json.Marshal(map[string]any{"endpoint": started.Endpoint, "pid": started.PID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(stateFile, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	// Simulate a worker crash: exit without calling runtime cleanup.
+	runE2E(t, hostprocess.New(os.Getenv("PIPER_PROCESS_E2E_DIR")), e2eServer(port),
+		os.Getenv("PIPER_PROCESS_E2E_ENV_ROOT"), os.Getenv("PIPER_PROCESS_E2E_WORK_DIR"))
 	os.Exit(0)
-}
-
-func processE2EStartRequest(name, envRoot, workDir string, port int, onExit func(string, string)) notebookdriver.StartRequest {
-	var spec notebook.Notebook
-	spec.Metadata.Name = name
-	spec.Spec.Driver.Process = &manifest.DriverProcessSpec{Env: envRoot}
-	return notebookdriver.StartRequest{
-		RuntimeName: name,
-		Name:        name,
-		Spec:        spec,
-		WorkDir:     workDir,
-		Port:        port,
-		Token:       "",
-		BaseURL:     "/notebooks/" + name + "/proxy/",
-		OnExit:      onExit,
-	}
-}
-
-func freeProcessE2EPort(t *testing.T) int {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("allocate port: %v", err)
-	}
-	defer func() { _ = ln.Close() }()
-	return ln.Addr().(*net.TCPAddr).Port
 }
 
 func requireProcessNotebookE2E(t *testing.T) string {
@@ -203,32 +139,4 @@ func requireProcessNotebookE2E(t *testing.T) string {
 		t.Skipf("jupyter-lab in %q is not executable: %v", envRoot, err)
 	}
 	return envRoot
-}
-
-func waitProcessNotebookStatus(t *testing.T, url string) {
-	t.Helper()
-	deadline := time.Now().Add(45 * time.Second)
-	for time.Now().Before(deadline) {
-		resp, err := http.Get(url) //nolint:noctx
-		if err == nil {
-			_ = resp.Body.Close()
-			if resp.StatusCode < http.StatusInternalServerError {
-				return
-			}
-		}
-		time.Sleep(250 * time.Millisecond)
-	}
-	t.Fatalf("notebook endpoint did not become ready: %s", url)
-}
-
-func waitProcessExitStatus(t *testing.T, statuses <-chan string, want string) {
-	t.Helper()
-	select {
-	case got := <-statuses:
-		if got != want {
-			t.Fatalf("exit status = %q, want %q", got, want)
-		}
-	case <-time.After(15 * time.Second):
-		t.Fatalf("timed out waiting for exit status %q", want)
-	}
 }

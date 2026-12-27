@@ -12,14 +12,11 @@ import (
 // lifecycle Manager, avoiding a runtime-driver-to-manager callback cycle.
 type StatusSink struct {
 	repo   Repository
-	vols   VolumeRepository
 	mu     sync.RWMutex
 	events event.Publisher
 }
 
-func NewStatusSink(repo Repository, vols VolumeRepository) *StatusSink {
-	return &StatusSink{repo: repo, vols: vols}
-}
+func NewStatusSink(repo Repository) *StatusSink { return &StatusSink{repo: repo} }
 
 func (s *StatusSink) SetEventPublisher(p event.Publisher) {
 	s.mu.Lock()
@@ -27,17 +24,11 @@ func (s *StatusSink) SetEventPublisher(p event.Publisher) {
 	s.mu.Unlock()
 }
 
-// StatusReport is what a runtime driver observed about a notebook. Empty
-// fields leave the record unchanged, except Reason: it always travels with a
-// non-empty Status, so a recovered notebook doesn't keep an old failure.
+// StatusReport is what a runtime driver observed about a notebook. Reason always
+// travels with Status, so a recovered notebook doesn't keep an old failure.
 type StatusReport struct {
-	Status   string
-	Reason   string
-	Endpoint string
-	WorkDir  string
-	Token    string
-	PID      int
-	Env      string
+	Status string
+	Reason string
 }
 
 func (s *StatusSink) Update(ctx context.Context, projectID, name string, r StatusReport) error {
@@ -57,8 +48,6 @@ func (s *StatusSink) Update(ctx context.Context, projectID, name string, r Statu
 	}
 	// A stopped/failed report ends the run: FinishRun alone writes it (status,
 	// reason) and records the run in history once.
-	// The only other field such a report carries, the work dir, was stored
-	// when the run started.
 	if r.Status == StatusStopped || r.Status == StatusFailed {
 		finished, err := s.repo.FinishRun(ctx, projectID, name, r.Status, r.Reason)
 		if err != nil {
@@ -69,16 +58,11 @@ func (s *StatusSink) Update(ctx context.Context, projectID, name string, r Statu
 		}
 		return nil
 	}
-	// Every other report writes only the columns it carries, so what the
-	// Manager wrote meanwhile (token) stays.
-	previousStatus, volumeID, err := s.repo.ApplyStatusReport(ctx, projectID, name, r)
+	previousStatus, err := s.repo.ApplyStatusReport(ctx, projectID, name, r)
 	if err != nil {
 		return fmt.Errorf("notebook: apply status report: %w", err)
 	}
-	if r.WorkDir != "" && volumeID != "" {
-		_ = s.vols.SetWorkDir(ctx, projectID, volumeID, r.WorkDir)
-	}
-	if r.Status == "" || r.Status == previousStatus {
+	if r.Status == previousStatus {
 		return nil
 	}
 	s.publish(projectID, name, r)

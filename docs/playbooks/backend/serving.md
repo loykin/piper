@@ -13,9 +13,9 @@
   a deployment failed; callers must not.
 - Serving status writes carry a reason the same way
   (`Repository.SetStatusEndpoint(…, status, reason, …)`,
-  `services.reason` / `service_history.reason`): a deploy error, the local
-  driver's health-check timeout or the last output line before the process or
-  container exited (`localdriver.tailSink`), and on K8s the exited container's
+  `services.reason` / `service_history.reason`): a deploy error, a health check
+  that did not succeed in time or the last output line before the process or
+  container exited (`hostserver.Runtime`), and on K8s the exited container's
   exit code, reason and termination message, or why its image cannot be pulled.
 - `Driver.Stop` ends the deployment and reports `stopped`, its last report for
   that deployment; `Manager.Stop` only calls it. There is no `stopping`
@@ -24,7 +24,7 @@
   outcome. If the driver fails, nothing is written
   (`TestManagerStopDriverFailureLeavesStatusUnchanged`). A report after Stop's
   would leave a stopped service `running`, so each driver makes them under one
-  lock: the local driver checks that the deployment is still current, the K8s
+  lock: `hostserver.Runtime` checks that the deployment is still current, the K8s
   driver does not stop within an `Observe` tick
   (`TestObserveDoesNotReviveAStoppedService`).
 
@@ -60,39 +60,35 @@
 
 - Serving has the same `docker`/`baremetal` direct-runtime treatment:
   `internal/serving/dispatch/localdriver.Driver` implements `serving.Driver`
-  directly against `internal/serving/servingdriver`'s docker/process backends,
+  with `internal/hostserver` for the life of a service
+  ([runtime-drivers](runtime-drivers.md#lifecycle-and-reporting)) and
+  `internal/serving/servingdriver`'s docker/process backends for what it runs,
   selected the same way in `internal/execplane/runtime_composition.go`
   (`composeServingRuntime`). The manager's deploy (through `Replace`) is fully
   synchronous: it writes the row as `starting` *before* `Driver.Deploy`, so a
   status the runtime reports while Deploy is still running (a process that
   exits at once, a K8s Deployment the observer already lists) has a row to
   land on, then records only the runtime fields Deploy returned
-  (`Repository.SetRuntime` — endpoint, namespace, pid, never
+  (`Repository.SetRuntime` — endpoint, namespace, never
   status); a `Driver.Deploy` error marks the row `failed`. So
-  `localdriver.Driver.Deploy` itself must return fast with `status=starting`:
-  it starts the runtime in its own goroutine, image pull included, and `Stop`
-  interrupts and waits for that goroutine. A start that fails is reported
-  `failed` with its reason, not returned to the deploy request. It must
-  only report `running`/`failed` asynchronously once a background health
-  check (`process.WaitReady` against `spec.run.health_path`) resolves, with a
-  `failDeploy`/`exitAs` override so a health-check failure reports `failed`
-  (not the runtime's raw exit status) once the stopped process/container's
-  own exit callback eventually fires.
-- The baremetal process driver keeps a service's PID, meta and log files in
-  `servingprocess.Config.Dir`, which the composition root sets to
-  `server.data_dir/serving-processes/` (`servingProcessDir`). `New` fails
-  without it; there is no host-wide default. `Recover` adopts every meta
+  `localdriver.Driver.Deploy` itself returns fast with `status=starting`; a start
+  that fails is reported `failed` with its reason, not returned to the deploy
+  request. A service is `running` when `spec.run.health_path` answers, also one
+  found after a restart. It has 10 minutes for that (`readyTimeout`). A limit:
+  they end with the Piper that started it. After a restart Piper cannot tell a
+  service that never answered from one that is busy, so the row stays `starting`
+  until the service answers, exits or is stopped.
+- On baremetal a service's PID, meta and log files are in the directory the
+  composition root gives the engine, `server.data_dir/serving-processes/`
+  (`servingProcessDir`); there is no host-wide default. `Recover` adopts every meta
   file it finds there, so the directory must belong to exactly one
   installation: a shared one makes a server adopt another installation's (or
-  a killed test run's) service and refuse a deploy as already active
-  (`TestRecoverIgnoresAnotherInstallationsDir`).
+  a killed test run's) service and refuse a deploy as already active.
   A baremetal service outlives `piper server` on purpose: `App.Close`
   does not stop services, and
-  `composeServingRuntime` calls `Recover` at the next start, which reports
-  an adopted process `running` and a dead one `stopped`
-  (`TestServingProcessE2E_DeployStopCrashRecover`). A limit, on docker too: the
-  driver does not ask an adopted service whether it answers, so one that was
-  still loading its model shows `running` early. Don't stop services on
+  `composeServingRuntime` calls `Recover` at the next start, which takes over
+  a living process and reports a dead one `stopped`
+  (`TestServingProcessE2E_DeployStopCrashRecover`). Don't stop services on
   shutdown; users stop them with the Serving page's Stop (README "Model
   serving" and the `runtime.baremetal` comment in `config/piper.yaml` say so).
   `deployService` (`service_api.go`, `resolveServiceModel`) resolves the
@@ -130,8 +126,7 @@
   `internal/serving/dispatch/localdriver/k8s.Driver` implements `serving.Driver`
   directly against `kubernetes.Interface` (Deployment + Service), the same
   separate-package split as notebook's for the same reason (K8s serving needs
-  a Deployment/Service lifecycle the shared low-level `servingdriver.Driver`
-  interface doesn't model). A K8s pod cannot reach Piper's local
+  a Deployment/Service lifecycle, which the kubelet watches, not `hostserver`). A K8s pod cannot reach Piper's local
   filesystem, so the planner gives this driver `ModelPlan.Fetch`
   (`<runtime.workload_url>/store`, the project token, the key) and the
   driver always delivers the model (artifact or upload) through an

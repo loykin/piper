@@ -38,8 +38,8 @@ func TestNotebookLocalRuntimeRecoversOnStartup(t *testing.T) {
 	if err := os.MkdirAll(metaDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	meta, _ := json.Marshal(map[string]any{"project_id": "default", "name": "nb", "runtime_name": "default__nb", "port": 19999})
-	if err := os.WriteFile(filepath.Join(metaDir, "x.meta.json"), meta, 0o644); err != nil {
+	meta, _ := json.Marshal(map[string]any{"project_id": "default", "name": "nb", "port": 19999, "ready_path": "/"})
+	if err := os.WriteFile(filepath.Join(metaDir, "default__nb.meta.json"), meta, 0o644); err != nil {
 		t.Fatal(err)
 	}
 

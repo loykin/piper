@@ -21,7 +21,6 @@ type ServiceResponse struct {
 	Reason    string    `json:"reason"`
 	Endpoint  string    `json:"endpoint"`
 	Namespace string    `json:"namespace,omitempty"`
-	PID       int       `json:"pid"`
 	YAML      string    `json:"yaml"`
 	CreatedBy string    `json:"created_by,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
@@ -39,7 +38,6 @@ func NewServiceResponse(s *Service) ServiceResponse {
 		Reason:    s.Reason,
 		Endpoint:  s.Endpoint,
 		Namespace: s.Namespace,
-		PID:       s.PID,
 		YAML:      s.YAML,
 		CreatedBy: s.CreatedBy,
 		CreatedAt: s.CreatedAt,

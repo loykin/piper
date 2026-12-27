@@ -13,7 +13,11 @@ import (
 	"github.com/loykin/piper/internal/access"
 	"github.com/loykin/piper/internal/artifact"
 	"github.com/loykin/piper/internal/credential"
+	"github.com/loykin/piper/internal/docker"
 	"github.com/loykin/piper/internal/event"
+	"github.com/loykin/piper/internal/hostserver"
+	hostdocker "github.com/loykin/piper/internal/hostserver/docker"
+	hostprocess "github.com/loykin/piper/internal/hostserver/process"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/dispatch/localdriver"
 	notebookk8sdriver "github.com/loykin/piper/internal/notebook/dispatch/localdriver/k8s"
@@ -132,14 +136,24 @@ type servingRuntime struct {
 	observer runtimeObserver
 }
 
-// servingProcessDir is where the baremetal serving driver keeps its PID, meta
+// servingProcessDir is where the baremetal runtime keeps its services' PID, meta
 // and log files: under this installation's data dir, so another installation
 // on the same host (or another test run) never sees or adopts its services.
 func servingProcessDir(outputDir string) string {
 	return filepath.Join(outputDir, "serving-processes")
 }
 
-// pipelineMetaDir is the same for the baremetal pipeline driver:
+// notebooksRoot is the absolute directory of the notebook volumes on this host. The
+// baremetal notebook driver keeps the files of its processes under it.
+func notebooksRoot(cfg Config) (string, error) {
+	root := cfg.Notebook.NotebooksRoot
+	if root == "" {
+		root = "notebooks"
+	}
+	return filepath.Abs(root)
+}
+
+// pipelineMetaDir is servingProcessDir for the baremetal pipeline driver:
 // runtime.baremetal.meta_dir, or a directory under this installation's own.
 func pipelineMetaDir(cfg Config) string {
 	if cfg.Runtime.Baremetal.MetaDir != "" {
@@ -153,20 +167,17 @@ func composeServingRuntime(cfg Config, repos *execstore.Repos, credentials *cred
 	var driver serving.Driver
 	statusSink := serving.NewStatusSink(repos.Serving)
 
-	// The docker and baremetal serving drivers share the local driver
-	// (service slots, health checks, recovery) and differ only in the
-	// backend that runs the service.
-	local := func(backend servingdriver.Driver) (serving.Driver, error) {
-		d, err := servinglocaldriver.New(servinglocaldriver.Config{
+	// Docker and baremetal share the local driver and the life of a server
+	// (hostserver); they differ in the engine and in how a service starts on it.
+	local := func(engine hostserver.Engine, backend servingdriver.Driver) (serving.Driver, error) {
+		d := servinglocaldriver.New(servinglocaldriver.Config{
+			Engine:      engine,
 			Driver:      backend,
 			EnvResolver: credentials.ResolveEnv,
-			ReportStatus: func(projectID, name, status, reason, endpoint string) error {
-				return statusSink.Update(context.Background(), projectID, name, status, reason, endpoint)
+			ReportStatus: func(projectID, name, status, reason string) error {
+				return statusSink.Update(context.Background(), projectID, name, status, reason, "")
 			},
 		})
-		if err != nil {
-			return nil, fmt.Errorf("create serving local driver: %w", err)
-		}
 		// Same as the notebook local driver: reattach or report what changed
 		// while the server was down.
 		if err := d.Recover(context.Background()); err != nil {
@@ -177,19 +188,18 @@ func composeServingRuntime(cfg Config, repos *execstore.Repos, credentials *cred
 
 	switch cfg.Runtime.Type {
 	case RuntimeDocker:
-		backend, err := servingdocker.New(servingdocker.Config{Network: cfg.Runtime.Docker.Network})
+		client, err := docker.NewClient()
 		if err != nil {
-			return result, fmt.Errorf("create serving docker driver: %w", err)
+			return result, fmt.Errorf("create serving docker client: %w", err)
 		}
-		if driver, err = local(backend); err != nil {
+		engine := hostdocker.New(client, "serving")
+		if driver, err = local(engine, servingdocker.New(servingdocker.Config{Network: cfg.Runtime.Docker.Network}, engine)); err != nil {
 			return result, err
 		}
 	case RuntimeBaremetal:
-		backend, err := servingprocess.New(servingprocess.Config{Dir: servingProcessDir(cfg.OutputDir)})
-		if err != nil {
-			return result, fmt.Errorf("create serving process driver: %w", err)
-		}
-		if driver, err = local(backend); err != nil {
+		engine := hostprocess.New(servingProcessDir(cfg.OutputDir))
+		var err error
+		if driver, err = local(engine, servingprocess.New(engine)); err != nil {
 			return result, err
 		}
 	case RuntimeK8s:
@@ -225,25 +235,25 @@ type notebookRuntime struct {
 func composeNotebookRuntime(cfg Config, repos *execstore.Repos, credentials *credential.Store) (notebookRuntime, error) {
 	var result notebookRuntime
 	var driver notebook.Driver
-	var err error
-	statusSink := notebook.NewStatusSink(repos.Notebook, repos.NotebookVolume)
+	statusSink := notebook.NewStatusSink(repos.Notebook)
 
-	// The docker and baremetal notebook drivers share the local driver
-	// (ports, volumes under notebooks_root, recovery) and differ only in the
-	// backend that runs the server.
-	local := func(backend notebookdriver.Driver) (notebook.Driver, error) {
-		d, err := localdriver.New(localdriver.Config{
+	root, err := notebooksRoot(cfg)
+	if err != nil {
+		return result, err
+	}
+	// As for services, docker and baremetal share all but the engine and the
+	// start of a server.
+	local := func(engine hostserver.Engine, backend notebookdriver.Driver) (notebook.Driver, error) {
+		d := localdriver.New(localdriver.Config{
+			Engine:        engine,
 			Driver:        backend,
-			NotebooksRoot: cfg.Notebook.NotebooksRoot,
+			NotebooksRoot: root,
 			PortRange:     cfg.Notebook.PortRange,
 			EnvResolver:   credentials.ResolveEnv,
 			ReportStatus: func(projectID, name string, r notebook.StatusReport) error {
 				return statusSink.Update(context.Background(), projectID, name, r)
 			},
 		})
-		if err != nil {
-			return nil, fmt.Errorf("create notebook local driver: %w", err)
-		}
 		// Reattach to notebooks that outlived the previous server process and
 		// report the ones that died meanwhile; k8s gets the same from Observe.
 		if err := d.Recover(context.Background()); err != nil {
@@ -254,16 +264,22 @@ func composeNotebookRuntime(cfg Config, repos *execstore.Repos, credentials *cre
 
 	switch cfg.Runtime.Type {
 	case RuntimeDocker:
-		backend, err := notebookdocker.New(notebookdocker.Config{Network: cfg.Runtime.Docker.Network})
+		client, err := docker.NewClient()
+		if err != nil {
+			return result, fmt.Errorf("create notebook docker client: %w", err)
+		}
+		engine := hostdocker.New(client, "notebook")
+		backend, err := notebookdocker.New(notebookdocker.Config{Network: cfg.Runtime.Docker.Network}, engine)
 		if err != nil {
 			return result, fmt.Errorf("create notebook docker driver: %w", err)
 		}
-		if driver, err = local(backend); err != nil {
+		if driver, err = local(engine, backend); err != nil {
 			return result, err
 		}
 		result.workspace = notebook.LocalWorkspaceReader{}
 	case RuntimeBaremetal:
-		if driver, err = local(notebookprocess.New(cfg.Notebook.NotebooksRoot)); err != nil {
+		engine := hostprocess.New(filepath.Join(root, ".piper", "processes"))
+		if driver, err = local(engine, notebookprocess.New(engine)); err != nil {
 			return result, err
 		}
 		result.workspace = notebook.LocalWorkspaceReader{}

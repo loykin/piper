@@ -16,8 +16,8 @@ type Repository interface {
 	// SetStatusEndpoint always writes reason alongside status: a status's
 	// explanation never outlives the status it explains.
 	SetStatusEndpoint(ctx context.Context, projectID, name, status, reason, endpoint string) error
-	// SetRuntime records what Driver.Deploy assigned (endpoint, namespace,
-	// pid) on the row Manager wrote before deploying. It never
+	// SetRuntime records what Driver.Deploy assigned (endpoint, namespace)
+	// on the row Manager wrote before deploying. It never
 	// touches status, which the runtime may already have reported. They are
 	// the deployment's until the next one: a failed service on K8s may run
 	// again at the same address.

@@ -104,7 +104,7 @@ spec:
 		t.Fatal(err)
 	}
 	defer func() { _ = dc.Close() }()
-	inspect, err := dc.ContainerInspect(context.Background(), "piper-serving-"+projectID+"-docker-upload-svc", dockerclient.ContainerInspectOptions{})
+	inspect, err := dc.ContainerInspect(context.Background(), "piper-serving-"+projectID+"__docker-upload-svc", dockerclient.ContainerInspectOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

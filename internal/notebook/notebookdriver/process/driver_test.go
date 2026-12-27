@@ -3,48 +3,29 @@ package process
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/loykin/piper/internal/hostserver"
+	"github.com/loykin/piper/internal/hostserver/enginetest"
+	hostprocess "github.com/loykin/piper/internal/hostserver/process"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/notebookdriver"
-	"github.com/loykin/piper/internal/notebook/notebookdriver/drivertest"
 	"github.com/loykin/piper/internal/workloadlog"
 )
-
-var _ notebookdriver.Driver = (*Driver)(nil)
-var _ notebookdriver.Recoverable = (*Driver)(nil)
-
-func TestProcessDriverContract(t *testing.T) {
-	root := t.TempDir()
-	drivertest.RunContract(t, func() notebookdriver.Driver { return New(root) })
-}
-
-func TestProcessRecoverableContract(t *testing.T) {
-	root := t.TempDir()
-	drivertest.RunRecoverableContract(t, func() interface {
-		notebookdriver.Driver
-		notebookdriver.Recoverable
-	} {
-		return New(root)
-	})
-}
 
 // The baremetal Jupyter listens on a host port, so it must require the
 // per-start token like the docker and k8s drivers; Piper's proxy injects it.
 func TestProcessLaunchCommandRequiresToken(t *testing.T) {
-	req := notebookdriver.StartRequest{
+	req := notebookdriver.RunRequest{
 		BaseURL: "/notebooks/demo/proxy/",
 		WorkDir: "/work/demo",
-		Port:    18888,
 		Token:   "tok-123",
 	}
-	for _, env := range []string{"", "/venv", "conda:ml"} {
+	for _, env := range []string{"/venv", "conda:ml"} {
 		t.Run(env, func(t *testing.T) {
-			cmd, _, err := launchCommand(req, env)
+			cmd, err := launchCommand(req, env, 18888)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -73,17 +54,17 @@ case "$*" in
 esac
 `
 	for _, tc := range []struct {
-		name, env    string
-		pip          bool
-		status, last string
-		ensurepip    bool
+		name, env string
+		pip       bool
+		want      hostserver.Exit
+		ensurepip bool
 	}{
-		{name: "created", pip: true, status: notebook.StatusStopped, last: "serving"},
-		{name: "stopped while it was created", status: notebook.StatusStopped, last: "serving", ensurepip: true},
-		{name: "install fails", pip: true, env: "PIP_FAILS=1", status: notebook.StatusFailed, last: "ERROR: no network"},
+		{name: "created", pip: true, want: hostserver.Exit{}},
+		{name: "stopped while it was created", want: hostserver.Exit{}, ensurepip: true},
+		{name: "install fails", pip: true, env: "PIP_FAILS=1", want: hostserver.Exit{Failed: true, LastLine: "ERROR: no network"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d, work := New(t.TempDir()), t.TempDir()
+			work := t.TempDir()
 			bin := filepath.Join(work, ".venv", "bin")
 			if err := os.MkdirAll(bin, 0o755); err != nil {
 				t.Fatal(err)
@@ -96,26 +77,21 @@ esac
 					t.Fatal(err)
 				}
 			}
-			type exit struct{ status, last string }
-			exited := make(chan exit, 1)
-			if _, err := d.Start(t.Context(), notebookdriver.StartRequest{
-				RuntimeName: "p__nb", Name: "nb", WorkDir: work, Port: 18888, Token: "tok", ExtraEnv: []string{tc.env},
-				OnExit: func(status, last string) { exited <- exit{status, last} },
-			}); err != nil {
+			engine := hostprocess.New(t.TempDir())
+			exited := make(chan hostserver.Exit, 1)
+			if err := New(engine).Run(t.Context(), hostserver.Server{ProjectID: "p", Name: "nb", Port: 18888}, notebookdriver.RunRequest{
+				WorkDir: work, Token: "tok", ExtraEnv: []string{tc.env},
+			}, func(e hostserver.Exit) { exited <- e }); err != nil {
 				t.Fatal(err)
 			}
-			select {
-			case got := <-exited:
-				if got.status != tc.status {
-					t.Fatalf("status = %q, want %q", got.status, tc.status)
-				}
-			case <-time.After(15 * time.Second):
-				t.Fatal("the server did not exit")
+			if got := enginetest.WaitExit(t, exited); got != tc.want {
+				t.Fatalf("exit = %+v, want %+v", got, tc.want)
 			}
-			if last := workloadlog.Last(func(emit func(workloadlog.Line) error) error {
-				return d.Logs(t.Context(), "p__nb", "", false, emit)
-			}); last != tc.last {
-				t.Fatalf("last line = %q, want %q", last, tc.last)
+			last := workloadlog.Last(func(emit func(workloadlog.Line) error) error {
+				return engine.Logs(t.Context(), "p", "nb", "", false, emit)
+			})
+			if !tc.want.Failed && last != "serving" {
+				t.Fatalf("last line = %q, want that of the server", last)
 			}
 			calls, _ := os.ReadFile(filepath.Join(bin, "calls"))
 			if got := strings.Contains(string(calls), "ensurepip"); got != tc.ensurepip {
@@ -128,7 +104,7 @@ esac
 // A host process needs nothing from the driver blocks; only placement.runtime
 // is checked.
 func TestValidateSpecChecksPlacementOnly(t *testing.T) {
-	d := New(t.TempDir())
+	d := New(nil)
 	var spec notebook.Notebook
 	for _, runtime := range []string{"", "baremetal"} {
 		spec.Spec.Driver.Placement.Runtime = runtime
@@ -142,48 +118,15 @@ func TestValidateSpecChecksPlacementOnly(t *testing.T) {
 	}
 }
 
-// Each start has a fresh log, which stays after the server's end until the
-// notebook is deleted.
-func TestLogOfANotebook(t *testing.T) {
-	d, venv := New(t.TempDir()), t.TempDir()
-	if err := os.Mkdir(filepath.Join(venv, "bin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for name, script := range map[string]string{"python": "exit 0", "jupyter-lab": "echo started by $RUN; exit 3"} {
-		if err := os.WriteFile(filepath.Join(venv, "bin", name), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
+// The environment is told to the caller before the start, which may take minutes.
+func TestEnv(t *testing.T) {
+	d := New(nil)
 	var spec notebook.Notebook
-	spec.Spec.Driver.Process = &manifest.DriverProcessSpec{Env: venv}
-	for _, run := range []string{"one", "two"} {
-		exited := make(chan string, 1)
-		if _, err := d.Start(t.Context(), notebookdriver.StartRequest{
-			RuntimeName: "p__nb", Name: "nb", Spec: spec, WorkDir: t.TempDir(), Port: 18888, Token: "tok",
-			ExtraEnv: []string{"RUN=" + run}, OnExit: func(status, _ string) { exited <- status },
-		}); err != nil {
-			t.Fatal(err)
-		}
-		select {
-		case <-exited:
-		case <-time.After(15 * time.Second):
-			t.Fatal("the server did not exit")
-		}
-		var got []string
-		if err := d.Logs(t.Context(), "p__nb", "", true, func(l workloadlog.Line) error {
-			got = append(got, l.Text)
-			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if !slices.Equal(got, []string{"started by " + run}) {
-			t.Fatalf("log of start %s = %q", run, got)
-		}
+	if got := d.Env(spec, "/work"); got != "/work/.venv" {
+		t.Fatalf("env = %q", got)
 	}
-	if err := d.RemoveLog("p__nb"); err != nil {
-		t.Fatal(err)
-	}
-	if left, _ := filepath.Glob(filepath.Join(d.pidDir, "*.log*")); len(left) != 0 {
-		t.Fatalf("left behind: %v", left)
+	spec.Spec.Driver.Process = &manifest.DriverProcessSpec{Env: "conda:ml"}
+	if got := d.Env(spec, "/work"); got != "conda:ml" {
+		t.Fatalf("env = %q", got)
 	}
 }

@@ -4,7 +4,6 @@ package process
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -14,10 +13,11 @@ import (
 	"strconv"
 	"syscall"
 	"testing"
-	"time"
 
-	"github.com/loykin/piper/internal/serving"
-	servingdriver "github.com/loykin/piper/internal/serving/servingdriver"
+	"github.com/loykin/piper/internal/hostserver"
+	"github.com/loykin/piper/internal/hostserver/enginetest"
+	hostprocess "github.com/loykin/piper/internal/hostserver/process"
+	"github.com/loykin/piper/internal/serving/servingdriver"
 	"github.com/loykin/piper/internal/workloadlog"
 )
 
@@ -27,21 +27,13 @@ func TestServingProcessE2EHttpHelper(t *testing.T) {
 	if os.Getenv("PIPER_SERVING_E2E_HTTP_HELPER") != "1" {
 		t.Skip("only runs as a subprocess")
 	}
-	port, _ := strconv.Atoi(os.Getenv("PIPER_SERVING_E2E_PORT"))
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Printf("request: %s\n", r.URL.Path)
-		w.WriteHeader(http.StatusOK)
-	})
-
-	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	ln, err := net.Listen("tcp", "127.0.0.1:"+os.Getenv("PIPER_SERVING_E2E_PORT"))
 	if err != nil {
-		t.Fatalf("listen on %d: %v", port, err)
+		t.Fatal(err)
 	}
-	srv := &http.Server{Handler: mux}
-	go func() { _ = srv.Serve(ln) }()
-
+	go func() {
+		_ = http.Serve(ln, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { fmt.Println("request:", r.URL.Path) }))
+	}()
 	fmt.Println("serving e2e helper ready")
 
 	sigCh := make(chan os.Signal, 1)
@@ -49,208 +41,75 @@ func TestServingProcessE2EHttpHelper(t *testing.T) {
 	<-sigCh
 }
 
-// TestServingProcessE2E_CrashHelper deploys a serving process via the driver
-// and then exits without cleanup, simulating a worker crash.
-func TestServingProcessE2E_CrashHelper(t *testing.T) {
-	if os.Getenv("PIPER_SERVING_E2E_CRASH_HELPER") != "1" {
-		t.Skip("only runs as a subprocess")
-	}
-	dir := os.Getenv("PIPER_SERVING_E2E_DIR")
-	portStr := os.Getenv("PIPER_SERVING_E2E_PORT")
-	stateFile := os.Getenv("PIPER_SERVING_E2E_STATE_FILE")
-	port, _ := strconv.Atoi(portStr)
-
+func runHelper(t *testing.T, e *hostprocess.Engine, s hostserver.Server, onExit func(hostserver.Exit)) {
+	t.Helper()
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := New(e).Run(t.Context(), s, servingdriver.RunRequest{
+		Command: []string{executable, "-test.run=^TestServingProcessE2EHttpHelper$"},
+		Env:     map[string]string{"PIPER_SERVING_E2E_HTTP_HELPER": "1", "PIPER_SERVING_E2E_PORT": strconv.Itoa(s.Port)},
+	}, onExit); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+}
 
-	d := newDriver(t, dir)
+func crashedService(port int) hostserver.Server {
+	return hostserver.Server{ProjectID: "project-a", Name: "crash-service", Port: port, ReadyPath: "/"}
+}
 
-	endpoint, err := d.Deploy(context.Background(), servingdriver.DeployRequest{
-		ProjectID:   "project-a",
-		Name:        "crash-service",
-		RuntimeName: "project-a__crash-service",
-		Command:     []string{executable, "-test.run=^TestServingProcessE2EHttpHelper$"},
-		Env: map[string]string{
-			"PIPER_SERVING_E2E_HTTP_HELPER": "1",
-			"PIPER_SERVING_E2E_PORT":        portStr,
-		},
-		Port:       port,
-		HealthPath: "/",
-	})
+// TestServingProcessE2E_CrashHelper starts a service and exits without cleanup, as a
+// Piper that crashes while the service keeps running.
+func TestServingProcessE2E_CrashHelper(t *testing.T) {
+	port, err := strconv.Atoi(os.Getenv("PIPER_SERVING_E2E_CRASH_PORT"))
 	if err != nil {
-		t.Fatalf("deploy: %v", err)
+		t.Skip("only runs as a subprocess")
 	}
-
-	waitServingReady(t, endpoint+"/")
-
-	data, _ := json.Marshal(map[string]string{"endpoint": endpoint})
-	if err := os.WriteFile(stateFile, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	// Exit without cleanup — orphaned serving process keeps running.
+	e, s := hostprocess.New(os.Getenv("PIPER_SERVING_E2E_DIR")), crashedService(port)
+	runHelper(t, e, s, func(hostserver.Exit) {})
+	enginetest.WaitReady(t, e, s)
 	os.Exit(0)
 }
 
-// TestServingProcessE2E_DeployStopCrashRecover covers the full lifecycle:
-//
-//	Phase 1: Deploy → health-ready → log collection → Stop → exit "stopped"
-//	Phase 2: Crash (worker exits leaving orphan) → Recover → Stop → exit "stopped"
+// Start → ready → stop → log, and again with a crash of Piper before the stop.
 func TestServingProcessE2E_DeployStopCrashRecover(t *testing.T) {
 	if os.Getenv("PIPER_SERVING_PROCESS_E2E") != "1" {
 		t.Skip("set PIPER_SERVING_PROCESS_E2E=1 to run serving process e2e")
 	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
-
-	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := t.TempDir()
+	e := hostprocess.New(dir)
 
-	helperCmd := func() []string {
-		return []string{executable, "-test.run=^TestServingProcessE2EHttpHelper$"}
-	}
-	helperEnv := func(port int) map[string]string {
-		return map[string]string{
-			"PIPER_SERVING_E2E_HTTP_HELPER": "1",
-			"PIPER_SERVING_E2E_PORT":        strconv.Itoa(port),
-		}
-	}
-
-	// ── Phase 1: Deploy + log collection + Stop ───────────────────────────────
-	d := newDriver(t, dir)
-	t.Cleanup(func() { _ = d.Stop(context.Background(), "project-a__test-service") })
-
-	port1 := freeServingE2EPort(t)
-	exitCh := make(chan string, 1)
-
-	endpoint1, err := d.Deploy(ctx, servingdriver.DeployRequest{
-		ProjectID:   "project-a",
-		Name:        "test-service",
-		RuntimeName: "project-a__test-service",
-		Command:     helperCmd(),
-		Env:         helperEnv(port1),
-		Port:        port1,
-		HealthPath:  "/",
-		OnExit:      func(status, _ string) { exitCh <- status },
-	})
-	if err != nil {
-		t.Fatalf("deploy: %v", err)
-	}
-
-	waitServingReady(t, endpoint1+"/")
-
-	if err := d.Stop(ctx, "project-a__test-service"); err != nil {
+	s := hostserver.Server{ProjectID: "project-a", Name: "test-service", Port: enginetest.FreePort(t), ReadyPath: "/"}
+	t.Cleanup(func() { _ = e.Stop(context.Background(), s.ProjectID, s.Name) })
+	exited := make(chan hostserver.Exit, 1)
+	runHelper(t, e, s, func(e hostserver.Exit) { exited <- e })
+	enginetest.WaitReady(t, e, s)
+	if err := e.Stop(t.Context(), s.ProjectID, s.Name); err != nil {
 		t.Fatalf("stop: %v", err)
 	}
-	waitServingExitStatus(t, exitCh, serving.StatusStopped)
-
+	enginetest.WaitExit(t, exited)
 	if last := workloadlog.Last(func(emit func(workloadlog.Line) error) error {
-		return d.Logs(ctx, "project-a__test-service", "", false, emit)
+		return e.Logs(t.Context(), s.ProjectID, s.Name, "", false, emit)
 	}); last == "" {
 		t.Error("expected log lines from serving process, got none")
 	}
 
-	// ── Phase 2: Crash + Recover ──────────────────────────────────────────────
-	port2 := freeServingE2EPort(t)
-	stateFile := t.TempDir() + "/state.json"
-
-	crashCmd := exec.CommandContext(ctx, executable, "-test.run=^TestServingProcessE2E_CrashHelper$")
-	crashCmd.Env = append(os.Environ(),
-		"PIPER_SERVING_E2E_CRASH_HELPER=1",
-		"PIPER_SERVING_E2E_DIR="+dir,
-		"PIPER_SERVING_E2E_PORT="+strconv.Itoa(port2),
-		"PIPER_SERVING_E2E_STATE_FILE="+stateFile,
-	)
-	if out, runErr := crashCmd.CombinedOutput(); runErr != nil {
-		t.Fatalf("crash helper: %v\n%s", runErr, out)
+	crashed := crashedService(enginetest.FreePort(t))
+	helper := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestServingProcessE2E_CrashHelper$")
+	helper.Env = append(os.Environ(), "PIPER_SERVING_E2E_DIR="+dir, "PIPER_SERVING_E2E_CRASH_PORT="+strconv.Itoa(crashed.Port))
+	if out, err := helper.CombinedOutput(); err != nil {
+		t.Fatalf("crash helper: %v\n%s", err, out)
 	}
-
-	var crashState struct {
-		Endpoint string `json:"endpoint"`
+	next := hostprocess.New(dir)
+	t.Cleanup(func() { _ = next.Stop(context.Background(), crashed.ProjectID, crashed.Name) })
+	found, exits := enginetest.Recover(t, next)
+	if len(found) != 1 || found[0] != crashed {
+		t.Fatalf("recovered = %+v, want %+v", found, crashed)
 	}
-	rawState, _ := os.ReadFile(stateFile)
-	_ = json.Unmarshal(rawState, &crashState)
-	waitServingReady(t, crashState.Endpoint+"/")
-
-	// New driver instance, same dir — simulates worker restart.
-	recovered := newDriver(t, dir)
-	t.Cleanup(func() { _ = recovered.Stop(context.Background(), "project-a__crash-service") })
-
-	recoverCh := make(chan servingdriver.RecoveredHandle, 1)
-	recoverExitCh := make(chan string, 1)
-	if err := recovered.Recover(ctx,
-		func(h servingdriver.RecoveredHandle) func(string) {
-			recoverCh <- h
-			return func(status string) { recoverExitCh <- status }
-		},
-		func(_ servingdriver.RecoveredHandle, status string) {
-			recoverExitCh <- status
-		},
-	); err != nil {
-		t.Fatalf("recover: %v", err)
-	}
-
-	select {
-	case h := <-recoverCh:
-		if h.Name != "crash-service" || h.Port != port2 {
-			t.Fatalf("recovered = %+v, want name=crash-service port=%d", h, port2)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("service was not recovered as running")
-	}
-
-	// Recovered service must still be reachable.
-	waitServingReady(t, crashState.Endpoint+"/")
-
-	if err := recovered.Stop(ctx, "project-a__crash-service"); err != nil {
+	enginetest.WaitReady(t, next, crashed)
+	if err := next.Stop(t.Context(), crashed.ProjectID, crashed.Name); err != nil {
 		t.Fatalf("stop recovered: %v", err)
 	}
-	waitServingExitStatus(t, recoverExitCh, serving.StatusStopped)
-}
-
-// ── helpers ───────────────────────────────────────────────────────────────────
-
-func waitServingReady(t *testing.T, url string) {
-	t.Helper()
-	client := &http.Client{Timeout: 2 * time.Second}
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
-		resp, err := client.Get(url) //nolint:noctx
-		if err == nil {
-			_ = resp.Body.Close()
-			if resp.StatusCode < http.StatusInternalServerError {
-				return
-			}
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-	t.Fatalf("serving endpoint did not become ready: %s", url)
-}
-
-func waitServingExitStatus(t *testing.T, ch <-chan string, want string) {
-	t.Helper()
-	select {
-	case got := <-ch:
-		if got != want {
-			t.Fatalf("exit status = %q, want %q", got, want)
-		}
-	case <-time.After(15 * time.Second):
-		t.Fatalf("timed out waiting for exit status %q", want)
-	}
-}
-
-func freeServingE2EPort(t *testing.T) int {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("allocate port: %v", err)
-	}
-	defer func() { _ = ln.Close() }()
-	return ln.Addr().(*net.TCPAddr).Port
+	enginetest.WaitExit(t, exits[crashed.Name])
 }

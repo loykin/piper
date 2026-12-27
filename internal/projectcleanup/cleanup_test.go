@@ -49,8 +49,8 @@ func (r *fakeNotebookRepo) GetByVolumeID(_ context.Context, projectID, volumeID 
 	}
 	return nil, nil
 }
-func (r *fakeNotebookRepo) ApplyStatusReport(context.Context, string, string, notebook.StatusReport) (string, string, error) {
-	return "", "", nil
+func (r *fakeNotebookRepo) ApplyStatusReport(context.Context, string, string, notebook.StatusReport) (string, error) {
+	return "", nil
 }
 func (r *fakeNotebookRepo) SetRuntime(_ context.Context, rt *notebook.NotebookServer) error {
 	if nb, ok := r.servers[r.key(rt.ProjectID, rt.Name)]; ok {

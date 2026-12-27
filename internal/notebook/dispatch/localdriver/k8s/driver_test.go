@@ -20,7 +20,7 @@ import (
 )
 
 type statusReport struct {
-	projectID, name, status, endpoint, reason string
+	projectID, name, status, reason string
 }
 
 func newTestDriver(t *testing.T, client kubernetes.Interface, observeInterval time.Duration) (*Driver, chan statusReport) {
@@ -31,7 +31,7 @@ func newTestDriver(t *testing.T, client kubernetes.Interface, observeInterval ti
 		Client:          client,
 		ObserveInterval: observeInterval,
 		ReportStatus: func(projectID, name string, r notebook.StatusReport) error {
-			reports <- statusReport{projectID, name, r.Status, r.Endpoint, r.Reason}
+			reports <- statusReport{projectID, name, r.Status, r.Reason}
 			return nil
 		},
 	})

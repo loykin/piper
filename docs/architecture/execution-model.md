@@ -42,7 +42,9 @@ Which component writes which run, step and other state today is in
   `serving.StatusSink`) stores the report and ignores one that changes
   nothing. A manager asks the driver to start or stop; it does not record what
   the driver would report. It writes only what no driver sees: that a start was
-  asked for (`starting`), and that the driver refused it (`failed`).
+  asked for (`starting`), and that the driver refused it (`failed`). For a
+  notebook or service on docker and baremetal the judge is `hostserver.Runtime`,
+  one implementation for both kinds.
 - A notebook or a service is replaced, never changed in place: a stop deletes
   everything the runtime has for it (a notebook's volume stays), and a restart
   or redeploy stops first and then creates. So a name has one workload or

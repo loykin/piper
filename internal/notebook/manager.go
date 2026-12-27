@@ -24,7 +24,7 @@ type Manager struct {
 
 func NewWithStatusSink(repo Repository, vols VolumeRepository, driver Driver, status *StatusSink) *Manager {
 	if status == nil {
-		status = NewStatusSink(repo, vols)
+		status = NewStatusSink(repo)
 	}
 	return &Manager{repo: repo, vols: vols, driver: driver, status: status}
 }

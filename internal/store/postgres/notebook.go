@@ -21,7 +21,7 @@ func NewNotebookRepo(exec *dbstore.Executor[*sqlx.DB], source string) notebook.R
 	return &notebookRepo{Source: sqlxadapter.NewSource(source, exec)}
 }
 
-const notebookCols = `project_id, name, status, env, endpoint, pid, work_dir, token, volume_id, reason, yaml, created_by, created_at, started_at, updated_at`
+const notebookCols = `project_id, name, status, env, endpoint, work_dir, token, volume_id, reason, yaml, created_by, created_at, started_at, updated_at`
 
 func (r *notebookRepo) Create(ctx context.Context, nb *notebook.NotebookServer) error {
 	now := time.Now()
@@ -30,10 +30,10 @@ func (r *notebookRepo) Create(ctx context.Context, nb *notebook.NotebookServer) 
 	nb.UpdatedAt = now
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		q := db.Rebind(
-			`INSERT INTO notebook_servers (project_id, name, status, env, endpoint, pid, work_dir, token, volume_id, reason, yaml, created_by, created_at, started_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+			`INSERT INTO notebook_servers (project_id, name, status, env, endpoint, work_dir, token, volume_id, reason, yaml, created_by, created_at, started_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 		_, err := db.ExecContext(ctx, q,
-			nb.ProjectID, nb.Name, nb.Status, nb.Env, nb.Endpoint, nb.PID, nb.WorkDir, nb.Token, nb.VolumeID, nb.Reason, nb.YAML,
+			nb.ProjectID, nb.Name, nb.Status, nb.Env, nb.Endpoint, nb.WorkDir, nb.Token, nb.VolumeID, nb.Reason, nb.YAML,
 			nb.CreatedBy, nb.CreatedAt, nb.StartedAt, nb.UpdatedAt)
 		return err
 	})
@@ -57,10 +57,10 @@ func (r *notebookRepo) Get(ctx context.Context, projectID, name string) (*notebo
 func (r *notebookRepo) SetRuntime(ctx context.Context, nb *notebook.NotebookServer) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		q := db.Rebind(`UPDATE notebook_servers
-			 SET endpoint=?, token=?, work_dir=?, updated_at=?
+			 SET endpoint=?, token=?, work_dir=?, env=?, updated_at=?
 			 WHERE project_id=? AND name=?`)
 		res, err := db.ExecContext(ctx, q,
-			nb.Endpoint, nb.Token, nb.WorkDir, time.Now(), nb.ProjectID, nb.Name)
+			nb.Endpoint, nb.Token, nb.WorkDir, nb.Env, time.Now(), nb.ProjectID, nb.Name)
 		if err != nil {
 			return err
 		}
@@ -75,62 +75,21 @@ func (r *notebookRepo) SetRuntime(ctx context.Context, nb *notebook.NotebookServ
 }
 
 // ApplyStatusReport locks the row (FOR UPDATE) to read the status it
-// replaces, then writes only the columns the report carries.
-func (r *notebookRepo) ApplyStatusReport(ctx context.Context, projectID, name string, rep notebook.StatusReport) (string, string, error) {
-	var prev struct {
-		Status   string `db:"status"`
-		VolumeID string `db:"volume_id"`
-	}
-	err := r.RunTx(ctx, func(ctx context.Context, tx *sqlx.Tx) error {
-		if err := tx.GetContext(ctx, &prev,
-			tx.Rebind(`SELECT status, volume_id FROM notebook_servers WHERE project_id=? AND name=? FOR UPDATE`), projectID, name); err != nil {
+// replaces.
+func (r *notebookRepo) ApplyStatusReport(ctx context.Context, projectID, name string, rep notebook.StatusReport) (previousStatus string, err error) {
+	err = r.RunTx(ctx, func(ctx context.Context, tx *sqlx.Tx) error {
+		if err := tx.GetContext(ctx, &previousStatus,
+			tx.Rebind(`SELECT status FROM notebook_servers WHERE project_id=? AND name=? FOR UPDATE`), projectID, name); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return fmt.Errorf("%w: notebook %q", notebook.ErrNotFound, name)
 			}
 			return err
 		}
-		set, args := statusReportColumns(rep)
-		query := `UPDATE notebook_servers SET ` + set + ` WHERE project_id=? AND name=?`
-		args = append(args, projectID, name)
-		_, err := tx.ExecContext(ctx, tx.Rebind(query), args...)
+		_, err := tx.ExecContext(ctx,
+			tx.Rebind(`UPDATE notebook_servers SET status=?, reason=?, updated_at=? WHERE project_id=? AND name=?`), rep.Status, rep.Reason, time.Now(), projectID, name)
 		return err
 	})
-	if err != nil {
-		return "", "", err
-	}
-	return prev.Status, prev.VolumeID, nil
-}
-
-// statusReportColumns builds the SET clause for the columns a status report
-// carries: status and reason travel together, every other field only when
-// non-empty.
-func statusReportColumns(rep notebook.StatusReport) (string, []any) {
-	set := "updated_at=?"
-	args := []any{time.Now()}
-	add := func(col string, v any) {
-		set += ", " + col + "=?"
-		args = append(args, v)
-	}
-	if rep.Status != "" {
-		add("status", rep.Status)
-		add("reason", rep.Reason)
-	}
-	if rep.Endpoint != "" {
-		add("endpoint", rep.Endpoint)
-	}
-	if rep.WorkDir != "" {
-		add("work_dir", rep.WorkDir)
-	}
-	if rep.Token != "" {
-		add("token", rep.Token)
-	}
-	if rep.PID != 0 {
-		add("pid", rep.PID)
-	}
-	if rep.Env != "" {
-		add("env", rep.Env)
-	}
-	return set, args
+	return previousStatus, err
 }
 
 func (r *notebookRepo) SetStatus(ctx context.Context, projectID, name, status, reason string) error {

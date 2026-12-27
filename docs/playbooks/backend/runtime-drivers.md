@@ -11,7 +11,7 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   picks every runtime-specific implementation once: the pipeline backend
   (which is also the pipeline gate, `pipeline.RuntimeValidator`), the
   notebook and serving drivers (for docker and baremetal: the local driver
-  with the docker or process backend), the workload access strategies
+  with a `hostserver` engine and the backend that starts on it), the workload access strategies
   (`composeAccess`), the runtime defaults (`RuntimeConfig.withDefaults`:
   k8s Job TTL 24h, runner image `ghcr.io/loykin/piper:latest` with
   `IfNotPresent`, docker/baremetal concurrency 4) and what the settings API
@@ -56,6 +56,29 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   ([pipelines-queue](../../architecture/components.md#pipelines-queue)): a
   driver or the K8s launcher is given what it needs in each call and never
   keeps its own map of the same steps.
+- A long-running server on the Piper host has one lifecycle, `internal/hostserver`,
+  for notebooks and services alike. `Runtime` alone judges its state: start, wait
+  until it answers, exit, stop, find again after a restart. An `Engine` (`docker`,
+  `process`) is how the host runs it and is the only one that calls the Docker
+  daemon or provisr for it; every engine passes `enginetest.RunContract`. A local
+  driver and its backend add only what to run: a `Server`, and a `Launch` whose
+  `Run` hands container options or a process to the engine. Neither the runtime nor
+  an engine knows which kind it runs; a rule that only one kind needs belongs to
+  its driver. A backend that watches or stops a workload itself fails `make lint`
+  (`scripts/check-host-servers.sh`).
+- An engine keeps the whole `hostserver.Server` with the workload (the container's
+  labels, the process's meta file), under a name that is the project and the name,
+  not cut. `Engine.Stop` returns when nothing of the server is left but its log, and
+  one that is gone already is a success.
+- An error of the Docker daemon says that it could not be asked, never that a container
+  ended, stopped or left no result. Only "not found" is an answer. Ask through
+  `docker.Ask`, `WaitExit`, `StopContainer` and `RemoveContainer`, which steps, notebooks
+  and services share, and never drop the error of a stop.
+- A step whose driver cannot stop it is not over: `directruntime` asks again and reports it
+  only then, because a next attempt writes to the same outputs. A user's cancel is recorded
+  at once and stops the step once; if that fails, the event `run.cancel_remote_failed` says so.
+- `hostserver` gives a server's name free only when its stop has returned, also when the
+  server is seen to exit before, because an engine stops by name.
 - Notebook and serving local drivers' `Recover` is called once, right after
   construction in `internal/execplane/runtime_composition.go`. Without it a
   restart leaves records `running` for workloads that died meanwhile. It finds
@@ -82,7 +105,7 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
 - In a container a stop signals only PID 1, the agent, which passes it on to the
   step's command (`signalOthers`); otherwise the command runs until the whole
   container is killed, and its log is not stored.
-- On baremetal the process driver limits the file of a service or notebook
+- On baremetal `hostserver`'s process engine limits the file of a service or notebook
   server: the process appends to it, and `processlog.KeepUnderLimit` moves the
   whole lines of its last 10 MB to `<file>.1` whenever it is larger, while Piper
   runs and when it recovers the process. A start empties the log

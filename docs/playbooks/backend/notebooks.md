@@ -7,19 +7,19 @@
 
 - Notebook has the same `docker`/`baremetal` direct-runtime treatment as
   pipeline: `internal/notebook/dispatch/localdriver.Driver` implements
-  `notebook.Driver` directly against `internal/notebook/notebookdriver`'s
-  docker/process backends; `internal/execplane/runtime_composition.go`
-  (`composeNotebookRuntime`) builds the backend and passes it in
-  (`localdriver.Config.Driver`). `notebook.Manager` never trusts `Driver.Start`'s
+  `notebook.Driver` with `internal/hostserver` for the life of a server
+  ([runtime-drivers](runtime-drivers.md#lifecycle-and-reporting)) and
+  `internal/notebook/notebookdriver`'s docker/process backends for what it runs;
+  `internal/execplane/runtime_composition.go` (`composeNotebookRuntime`) picks
+  both (`localdriver.Config`). `notebook.Manager` never trusts `Driver.Start`'s
   returned status — status changes are persisted only when reported later
   through the driver's `ReportStatus` callback, which is wired to
   `notebook.StatusSink.Update` and carries a `notebook.StatusReport`. So
-  `localdriver.Driver.Start` must return fast with placeholder connection
-  info and report the real outcome asynchronously from a background
-  goroutine, which `Stop` interrupts and waits for.
+  `localdriver.Driver.Start` returns fast with what the server will have (token,
+  endpoint, work dir, env), and the outcome is reported later.
 - The sink writes a stopped/failed report through `FinishRun` and any other
-  report through `Repository.ApplyStatusReport`, which sets only the columns
-  the report carries. It never reads the row and writes it back, so what
+  report through `Repository.ApplyStatusReport`, which sets the status and its
+  reason. It never reads the row and writes it back, so what
   `Manager` wrote meanwhile (`SetRuntime`) stays. Volume rows
   are written one column per method (`VolumeRepository.SetStatus`,
   `SetWorkDir`); only `SetStatus` changes `status`, so a volume released
@@ -46,9 +46,8 @@
   ([execution model](../../architecture/execution-model.md)). Each line of the
   setup looks at what is there, so an interrupted one is completed by the next
   start. The output is in the notebook's log.
-- The docker/baremetal driver reports `starting` once the workload is there and
-  `running` when Jupyter answers (`awaitReady`), also for one it finds after a
-  restart. There is no time limit, because an install has none. The reason of a
+- On docker and baremetal a notebook is `running` when Jupyter answers, also one
+  found after a restart. There is no time limit, because an install has none. The reason of a
   failed start is the last line of its log. On K8s the kubelet looks: the
   notebook container has a readiness probe on Jupyter's port, unless the
   pod_template brings one, and the pod is ready when it is open. Not a startup
@@ -57,7 +56,7 @@
   backend (`prepare.steps[].backend` was removed; a stored manifest that
   still has it fails to parse, [ADR 0008](../../decisions/0008-no-pre-release-compatibility.md)).
 - Docker and baremetal notebooks get a host port from `notebook.port_range`
-  (`localdriver.allocatePort`). A port is free only when IPv4 wildcard,
+  (`localdriver.freePort`). A port is free only when no active notebook has it and IPv4 wildcard,
   IPv4 loopback and IPv6 wildcard binds all succeed (`portFree`): docker
   publishes on every interface, and on macOS a loopback-only probe succeeds
   while the server's own wildcard listener holds the port. The CLI rejects a
@@ -68,8 +67,8 @@
   directly against `kubernetes.Interface` (StatefulSet + PVC +
   Service), selected by the same `cfg.Runtime.Type` switch. It is a separate
   package from the docker/process `localdriver` because K8s notebooks need a
-  different lifecycle (StatefulSet + PVC + polling-based readiness) than the
-  shared low-level `notebookdriver.Driver` interface models. `Start` returns
+  different lifecycle (StatefulSet + PVC + polling-based readiness) than
+  `hostserver` has. `Start` returns
   fast with connection info and no status (`starting` is written by
   `Manager`, `StartRun` or `Create`); the real `running`/`failed` transition is
   detected by a long-running `Observe` goroutine (started once in `app.New`,
@@ -86,13 +85,12 @@
   reverse-proxies directly to `Endpoint` (mirroring `internal/serving/proxy.go`).
 - `Manager` records what `Driver.Start` returned with `Repository.SetRuntime`
   (`recordStart` in `internal/notebook/manager.go`), the same pattern as serving:
-  it writes runtime fields only (work dir, endpoint, token),
+  it writes runtime fields only (work dir, endpoint, token, env),
   never status, so a status the driver already reported survives. An end does
   not clear them either: Kubernetes may restart a failed container, and the
   notebook then runs at the same address with the same token. Whether a
   notebook can be reached is its status, which the proxy checks. `SetRuntime` returns `ErrNotFound` when the row is
-  gone (deleted during Start). The PID is not written here; it arrives only
-  through status reports. Don't add a full-row `Update` after `Start`.
+  gone (deleted during Start). Don't add a full-row `Update` after `Start`.
 - `Manager.CreateWithVolume` marks the volume bound before `Driver.Start`;
   neither it nor `Manager.Restart` writes to the volume afterwards.
 

@@ -30,7 +30,7 @@ func (d *reportingDeployDriver) Deploy(ctx context.Context, spec ModelService, _
 	if d.err != nil {
 		return nil, d.err
 	}
-	return &Service{Status: StatusStarting, Endpoint: "http://model:8000", PID: 42}, nil
+	return &Service{Status: StatusStarting, Endpoint: "http://model:8000"}, nil
 }
 func (*reportingDeployDriver) Logs(context.Context, *Service, string, bool, func(workloadlog.Line) error) error {
 	return nil
@@ -52,7 +52,7 @@ func TestStatusReportedDuringDeployIsKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec, err := repo.Get(ctx, "project", "model")
-	if err != nil || rec == nil || rec.Status != StatusRunning || rec.PID != 42 {
+	if err != nil || rec == nil || rec.Status != StatusRunning || rec.Endpoint != "http://model:8000" {
 		t.Fatalf("observed running state or runtime fields lost: %+v, %v", rec, err)
 	}
 }

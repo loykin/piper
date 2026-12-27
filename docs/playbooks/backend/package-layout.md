@@ -64,9 +64,11 @@ dependencies of every package with `go list -deps`:
 
 - Runtime drivers are the implementations behind a driver contract and
   what composes them: `internal/pipeline/pipelinedriver/{baremetal,docker,k8slauncher}`,
-  `internal/notebook/notebookdriver/{docker,process}`,
-  `internal/notebook/dispatch/…`, `internal/serving/servingdriver/{docker,process}`,
-  `internal/serving/dispatch/…`, `internal/viewer/driver/…`,
+  `internal/hostserver/…` (the life of a notebook server or service on this host, with
+  its engines `docker` and `process`),
+  `internal/notebook/notebookdriver/…`, `internal/notebook/dispatch/…`,
+  `internal/serving/servingdriver/…`, `internal/serving/dispatch/…`,
+  `internal/viewer/driver/…`,
   `internal/pipelinedispatch`, `internal/directruntime`,
   `internal/k8sruntime/…` and the Docker client `internal/docker`.
 - Only the composition roots depend on them: `internal/execplane`

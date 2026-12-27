@@ -249,18 +249,16 @@ func (d *Driver) Start(ctx context.Context, task *proto.Task, spec pipelinedrive
 		return pipelinedriver.Handle{}, fmt.Errorf("container create: %w", err)
 	}
 
-	if err := d.copyRuntimeFiles(ctx, resp.ID, spec, task); err != nil {
-		_, _ = d.client.ContainerRemove(context.Background(), resp.ID, dockerclient.ContainerRemoveOptions{Force: true})
-		return pipelinedriver.Handle{}, fmt.Errorf("copy task file into container: %w", err)
-	}
-	if _, err := d.client.ContainerStart(ctx, resp.ID, dockerclient.ContainerStartOptions{}); err != nil {
-		_, _ = d.client.ContainerRemove(context.Background(), resp.ID, dockerclient.ContainerRemoveOptions{Force: true})
-		return pipelinedriver.Handle{}, fmt.Errorf("container start: %w", err)
-	}
-
+	// Known from here on: Stop removes what a failed start leaves.
 	d.mu.Lock()
 	d.active[spec.RuntimeKey] = resp.ID
 	d.mu.Unlock()
+	if err := d.copyRuntimeFiles(ctx, resp.ID, spec, task); err != nil {
+		return pipelinedriver.Handle{}, fmt.Errorf("copy task file into container: %w", err)
+	}
+	if _, err := d.client.ContainerStart(ctx, resp.ID, dockerclient.ContainerStartOptions{}); err != nil {
+		return pipelinedriver.Handle{}, fmt.Errorf("container start: %w", err)
+	}
 
 	slog.Info("docker: container started", "runtime_key", spec.RuntimeKey, "container_id", resp.ID[:12], "image", image)
 	return handle, nil
@@ -276,30 +274,24 @@ func (d *Driver) Wait(ctx context.Context, handle pipelinedriver.Handle) (pipeli
 		return pipelinedriver.Exit{InfraFailure: errors.New("the step's container no longer exists")}, nil
 	}
 
-	waitResult := d.client.ContainerWait(ctx, containerID, dockerclient.ContainerWaitOptions{
-		Condition: container.WaitConditionNotRunning,
-	})
-	select {
-	case <-ctx.Done():
+	body, err := dockerinfra.WaitExit(ctx, d.client, containerID)
+	if ctx.Err() != nil {
 		return pipelinedriver.Exit{}, ctx.Err()
-	case err := <-waitResult.Error:
-		if ctx.Err() != nil { // the client reports the end of ctx here too
-			return pipelinedriver.Exit{}, ctx.Err()
-		}
-		d.cleanupContainer(containerID, handle)
-		return pipelinedriver.Exit{InfraFailure: fmt.Errorf("container wait: %w", err)}, nil
-	case body := <-waitResult.Result:
-		var exit pipelinedriver.Exit
-		if body.Error != nil && body.Error.Message != "" {
-			exit.InfraFailure = fmt.Errorf("container exit: %s", body.Error.Message)
-		} else if result, err := d.readResult(context.Background(), containerID, handle.RuntimeKey); err != nil {
-			exit.InfraFailure = fmt.Errorf("container exited %d without result file: %w", body.StatusCode, err)
-		} else {
-			exit.Result = result
-		}
-		d.cleanupContainer(containerID, handle)
-		return exit, nil
 	}
+	var exit pipelinedriver.Exit
+	if err != nil {
+		exit.InfraFailure = fmt.Errorf("container wait: %w", err)
+	} else if body.Error != nil && body.Error.Message != "" {
+		exit.InfraFailure = fmt.Errorf("container exit: %s", body.Error.Message)
+	} else if result, err := d.readResult(ctx, containerID, handle.RuntimeKey); ctx.Err() != nil {
+		return pipelinedriver.Exit{}, ctx.Err()
+	} else if err != nil {
+		exit.InfraFailure = fmt.Errorf("container exited %d without result file: %w", body.StatusCode, err)
+	} else {
+		exit.Result = result
+	}
+	d.cleanupContainer(containerID, handle)
+	return exit, nil
 }
 
 func (d *Driver) cleanupContainer(containerID string, handle pipelinedriver.Handle) {
@@ -311,19 +303,22 @@ func (d *Driver) cleanupContainer(containerID string, handle pipelinedriver.Hand
 	}
 }
 
-// Stop stops and removes the container.
+// Stop stops and removes the container. One that could not be stays known, so that
+// the next call finds it.
 func (d *Driver) Stop(ctx context.Context, handle pipelinedriver.Handle, grace time.Duration) error {
 	d.mu.Lock()
 	containerID := d.active[handle.RuntimeKey]
-	delete(d.active, handle.RuntimeKey)
 	d.mu.Unlock()
 
 	if containerID == "" {
 		return nil
 	}
-	secs := int(grace.Seconds())
-	_, _ = d.client.ContainerStop(ctx, containerID, dockerclient.ContainerStopOptions{Timeout: &secs})
-	_, _ = d.client.ContainerRemove(ctx, containerID, dockerclient.ContainerRemoveOptions{Force: true})
+	if err := dockerinfra.StopContainer(ctx, d.client, containerID, grace); err != nil {
+		return err
+	}
+	d.mu.Lock()
+	delete(d.active, handle.RuntimeKey)
+	d.mu.Unlock()
 	return nil
 }
 
@@ -404,18 +399,23 @@ func (d *Driver) copyRuntimeFiles(ctx context.Context, containerID string, spec 
 
 // readResult reads the agent's result file out of the exited container.
 func (d *Driver) readResult(ctx context.Context, containerID, runtimeKey string) (*proto.TaskResult, error) {
-	res, err := d.client.CopyFromContainer(ctx, containerID, dockerclient.CopyFromContainerOptions{SourcePath: containerResultFile(runtimeKey)})
-	if err != nil {
+	var data []byte
+	if err := dockerinfra.Ask(ctx, containerID, func() error {
+		res, err := d.client.CopyFromContainer(ctx, containerID, dockerclient.CopyFromContainerOptions{SourcePath: containerResultFile(runtimeKey)})
+		if err != nil {
+			return err
+		}
+		defer res.Content.Close()
+		tr := tar.NewReader(res.Content)
+		if _, err := tr.Next(); err != nil {
+			return fmt.Errorf("read result archive: %w", err)
+		}
+		if data, err = io.ReadAll(tr); err != nil {
+			return fmt.Errorf("read result archive: %w", err)
+		}
+		return nil
+	}); err != nil {
 		return nil, err
-	}
-	defer res.Content.Close()
-	tr := tar.NewReader(res.Content)
-	if _, err := tr.Next(); err != nil {
-		return nil, fmt.Errorf("read result archive: %w", err)
-	}
-	data, err := io.ReadAll(tr)
-	if err != nil {
-		return nil, fmt.Errorf("read result archive: %w", err)
 	}
 	result, err := agent.ReadAgentResult(data)
 	if err != nil {

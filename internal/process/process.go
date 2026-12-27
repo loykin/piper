@@ -16,9 +16,8 @@ type ProcessSpec struct {
 	PIDFile string
 	// Dir is the working directory for the subprocess.
 	// Empty means inherit the parent process's working directory.
-	Dir        string
-	Port       int
-	HealthPath string
+	Dir  string
+	Port int
 	// GPUs selects which GPU devices are visible to the process.
 	// Accepts CUDA device indices ("0", "0,1", "all") or "none".
 	// Sets CUDA_VISIBLE_DEVICES and ROCR_VISIBLE_DEVICES.

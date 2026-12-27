@@ -1,10 +1,8 @@
-// Package localdriver implements notebook.Driver directly in-process for
-// docker and baremetal (process) runtimes — no remote runtime/tunnel
-// involved, mirroring the Pipeline direct-runtime treatment (docs/architecture/execution-model.md).
+// Package localdriver implements notebook.Driver for the runtimes on the Piper
+// host, docker and baremetal. It knows what a notebook runs, with which port and on
+// which volume; hostserver.Runtime has its life, which is that of a service too.
 //
-// K8s is implemented by the sibling localdriver/k8s package at the higher
-// notebook.Driver boundary because StatefulSet/PVC lifecycle does not fit
-// the docker/process driver's process-like contract.
+// K8s is implemented by the sibling localdriver/k8s package.
 package localdriver
 
 import (
@@ -23,10 +21,10 @@ import (
 	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
 
+	"github.com/loykin/piper/internal/hostserver"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notebook"
-	notebookdriver "github.com/loykin/piper/internal/notebook/notebookdriver"
-	iprocess "github.com/loykin/piper/internal/process"
+	"github.com/loykin/piper/internal/notebook/notebookdriver"
 	"github.com/loykin/piper/internal/redact"
 	"github.com/loykin/piper/internal/workloadlog"
 )
@@ -36,86 +34,39 @@ import (
 // coupling the notebook domain to a transport or another workload domain.
 type EnvResolver func(ctx context.Context, projectID string, env []manifest.EnvVar) ([]string, error)
 
-// Config configures a direct, in-process notebook driver.
+// Config configures the driver. The composition root picks Engine and the Driver
+// that starts notebook servers on it. EnvResolver is optional.
 type Config struct {
-	// Driver is the backend that runs notebook servers on this host
-	// (notebookdriver/docker or notebookdriver/process), picked by the
-	// composition root. Required.
+	Engine        hostserver.Engine
 	Driver        notebookdriver.Driver
 	NotebooksRoot string
 	PortRange     string
-	// EnvResolver expands credentialRef entries in spec.Options.Env. Optional.
-	EnvResolver EnvResolver
-	// ReportStatus delivers an async status update once a backgrounded
-	// Start actually completes or fails, called in-process instead of over a
-	// tunnel. Required.
-	ReportStatus func(projectID, name string, r notebook.StatusReport) error
+	EnvResolver   EnvResolver
+	ReportStatus  func(projectID, name string, r notebook.StatusReport) error
 }
 
-type activeNotebook struct {
-	projectID string
-	name      string
-	port      int
-	gen       uint64 // distinguishes stale OnExit callbacks from a superseded start
-	stopping  bool   // Stop ends it, however the runtime calls that end
-	interrupt context.CancelFunc
-	started   chan struct{} // closed when the start is over or interrupted
-}
-
-// Driver implements notebook.Driver directly against a local
-// notebookdriver.Driver (docker or process). Call Recover once at startup
-// to reattach to notebooks that survived a restart.
+// Driver implements notebook.Driver. Call Recover once at startup.
 type Driver struct {
-	cfg    Config
-	driver notebookdriver.Driver
-
-	mu            sync.Mutex
-	notebooks     map[string]*activeNotebook // "projectID:name" → active
-	reservedPorts map[int]struct{}
-	nextGen       uint64
+	cfg     Config
+	runtime *hostserver.Runtime
+	startMu sync.Mutex // from choosing a port until runtime knows it
 }
 
-// New constructs a Driver. cfg.ReportStatus is required.
-func New(cfg Config) (*Driver, error) {
-	if cfg.ReportStatus == nil {
-		return nil, fmt.Errorf("localdriver: ReportStatus is required")
-	}
-	if cfg.Driver == nil {
-		return nil, fmt.Errorf("localdriver: Driver is required")
-	}
-	return &Driver{
-		cfg:           cfg,
-		driver:        cfg.Driver,
-		notebooks:     make(map[string]*activeNotebook),
-		reservedPorts: make(map[int]struct{}),
-	}, nil
-}
+var _ notebook.Driver = (*Driver)(nil)
 
-func notebookKey(projectID, name string) string { return projectID + ":" + name }
-
-// runtimeName returns a name safe for process supervisors and Docker
-// containers. Uses "__" separator since ":" is invalid in many runtime contexts.
-func runtimeName(projectID, name string) string {
-	if projectID == "" {
-		return name
-	}
-	return projectID + "__" + name
-}
-
-func (d *Driver) notebooksRoot() string {
-	if d.cfg.NotebooksRoot != "" {
-		return d.cfg.NotebooksRoot
-	}
-	return "notebooks"
+func New(cfg Config) *Driver {
+	return &Driver{cfg: cfg, runtime: hostserver.New(cfg.Engine, func(s hostserver.Server, status, reason string) error {
+		return cfg.ReportStatus(s.ProjectID, s.Name, notebook.StatusReport{Status: status, Reason: reason})
+	})}
 }
 
 func (d *Driver) volumeDir(volumeID string) string {
-	abs, _ := filepath.Abs(d.notebooksRoot())
+	abs, _ := filepath.Abs(d.cfg.NotebooksRoot)
 	return filepath.Join(abs, volumeID)
 }
 
 // ValidateSpec implements notebook.Driver with the backend's rules.
-func (d *Driver) ValidateSpec(spec notebook.Notebook) error { return d.driver.ValidateSpec(spec) }
+func (d *Driver) ValidateSpec(spec notebook.Notebook) error { return d.cfg.Driver.ValidateSpec(spec) }
 
 // ValidateNewVolume implements notebook.Driver: a new volume is a host
 // directory, which needs nothing from the spec.
@@ -142,8 +93,7 @@ func (d *Driver) DeprovisionVolume(_ context.Context, vol *notebook.NotebookVolu
 		return nil
 	}
 	dir := d.volumeDir(vol.ID)
-	root := d.notebooksRoot()
-	absRoot, _ := filepath.Abs(root)
+	absRoot, _ := filepath.Abs(d.cfg.NotebooksRoot)
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
 		return fmt.Errorf("invalid work_dir: %w", err)
@@ -159,133 +109,59 @@ func (d *Driver) DeprovisionVolume(_ context.Context, vol *notebook.NotebookVolu
 	return nil
 }
 
-// Start reserves a port and registers the notebook as starting, then
-// launches the runtime in the background — Manager already runs Start
-// itself inside a goroutine and only trusts a later status update (not
-// Start's return value) to mark a notebook "running", so this returns fast
-// with placeholder info and reports the real outcome async via
-// cfg.ReportStatus.
-func (d *Driver) Start(_ context.Context, spec notebook.Notebook, vol *notebook.NotebookVolume, yamlStr string) (*notebook.NotebookServer, error) {
-	projectID := spec.Metadata.ProjectID
-	name := spec.Metadata.Name
+// Start implements notebook.Driver: it returns what the server will have, and its
+// state is reported from then on.
+func (d *Driver) Start(_ context.Context, spec notebook.Notebook, vol *notebook.NotebookVolume, _ string) (*notebook.NotebookServer, error) {
+	projectID, name := spec.Metadata.ProjectID, spec.Metadata.Name
 	if projectID == "" {
 		return nil, fmt.Errorf("localdriver: project_id is required")
 	}
 	if name == "" {
 		return nil, fmt.Errorf("localdriver: metadata.name is required")
 	}
-	key := notebookKey(projectID, name)
+	if vol == nil || vol.WorkDir == "" && vol.ID == "" {
+		return nil, fmt.Errorf("localdriver: volume is required")
+	}
+	workDir := vol.WorkDir
+	if workDir == "" {
+		workDir = d.volumeDir(vol.ID)
+	}
+	req := notebookdriver.RunRequest{
+		Spec: spec, WorkDir: workDir, Token: uuid.New().String(),
+		BaseURL: fmt.Sprintf("/projects/%s/notebooks/%s/proxy/", projectID, name),
+	}
 
-	port, err := d.allocatePort()
+	d.startMu.Lock()
+	defer d.startMu.Unlock()
+	port, err := d.freePort()
 	if err != nil {
 		return nil, err
 	}
-
-	workDir := ""
-	if vol != nil {
-		workDir = vol.WorkDir
-	}
-	if workDir == "" {
-		if vol == nil || vol.ID == "" {
-			d.releasePort(port)
-			return nil, fmt.Errorf("localdriver: volume is required when work_dir is empty")
+	server := hostserver.Server{ProjectID: projectID, Name: name, Port: port, ReadyPath: req.BaseURL + "api"}
+	if err := d.runtime.Start(server, func(ctx context.Context) (hostserver.Launch, error) {
+		if err := os.MkdirAll(workDir, 0755); err != nil {
+			return hostserver.Launch{}, err
 		}
-		workDir = d.volumeDir(vol.ID)
+		var err error
+		if req.ExtraEnv, err = d.notebookEnv(ctx, projectID, spec); err != nil {
+			return hostserver.Launch{}, err
+		}
+		return hostserver.Launch{
+			Run: func(ctx context.Context, onExit func(hostserver.Exit)) error {
+				return d.cfg.Driver.Run(ctx, server, req, onExit)
+			},
+			Secrets: append(redact.ValuesFromEnv(req.ExtraEnv), req.Token),
+		}, nil
+	}); err != nil {
+		return nil, fmt.Errorf("notebook %w", err)
 	}
-
-	token := uuid.New().String()
-	baseURL, endpoint := jupyterBaseURL(projectID, name), localEndpoint(port)
-
-	// Register before starting so a fast-exit OnExit callback cannot race
-	// the registration below.
-	d.mu.Lock()
-	if _, exists := d.notebooks[key]; exists {
-		d.mu.Unlock()
-		d.releasePort(port)
-		return nil, fmt.Errorf("notebook %q is already active", name)
-	}
-	d.nextGen++
-	gen := d.nextGen
-	starting, interrupt := context.WithCancel(context.Background())
-	started := make(chan struct{})
-	d.notebooks[key] = &activeNotebook{projectID: projectID, name: name, port: port, gen: gen, interrupt: interrupt, started: started}
-	d.mu.Unlock()
-
-	go func() {
-		defer interrupt()
-		defer close(started)
-		d.startAsync(starting, spec, projectID, name, key, gen, workDir, port, token, baseURL, endpoint, yamlStr)
-	}()
-
 	return &notebook.NotebookServer{
-		Token:    token,
+		Token:    req.Token,
 		WorkDir:  workDir,
-		Endpoint: endpoint,
+		Endpoint: server.Endpoint(),
+		Env:      d.cfg.Driver.Env(spec, workDir),
 	}, nil
 }
-
-func (d *Driver) startAsync(ctx context.Context, spec notebook.Notebook, projectID, name, key string, gen uint64, workDir string, port int, token, baseURL, endpoint, _ string) {
-	if err := os.MkdirAll(workDir, 0755); err != nil {
-		slog.Error("localdriver: cannot create work dir", "name", name, "err", err)
-		d.observed(key, gen, notebook.StatusReport{Status: notebook.StatusFailed, Reason: err.Error()})
-		return
-	}
-
-	extraEnv, err := d.notebookEnv(ctx, projectID, spec)
-	if err != nil {
-		slog.Error("localdriver: env resolution failed", "name", name, "err", err)
-		d.observed(key, gen, notebook.StatusReport{Status: notebook.StatusFailed, Reason: err.Error()})
-		return
-	}
-
-	rn := runtimeName(projectID, name)
-	logRuntimeStart(rn, workDir, port)
-
-	started, err := d.driver.Start(ctx, notebookdriver.StartRequest{
-		RuntimeName: rn,
-		ProjectID:   projectID,
-		Name:        name,
-		Spec:        spec,
-		WorkDir:     workDir,
-		Port:        port,
-		Token:       token,
-		BaseURL:     baseURL,
-		ExtraEnv:    extraEnv,
-		OnExit: func(status, lastLine string) {
-			d.observed(key, gen, exitReport(status, redact.Values(lastLine, append(redact.ValuesFromEnv(extraEnv), token))))
-		},
-	})
-	if err != nil {
-		slog.Error("localdriver: start failed", "name", name, "err", err)
-		d.observed(key, gen, notebook.StatusReport{Status: notebook.StatusFailed, Reason: err.Error()})
-		return
-	}
-
-	statusToken := started.Token
-	if statusToken == "" {
-		statusToken = token
-	}
-	d.observed(key, gen, notebook.StatusReport{
-		Status: notebook.StatusStarting, Endpoint: endpoint, WorkDir: workDir,
-		Token: statusToken, PID: started.PID, Env: started.EnvPath,
-	})
-	d.awaitReady(ctx, projectID, name, key, gen, port)
-}
-
-// awaitReady reports the server running once Jupyter answers. It gives up when
-// ctx ends, because the server was stopped or has exited, and at no other time:
-// what the workload installs first has no time limit.
-func (d *Driver) awaitReady(ctx context.Context, projectID, name, key string, gen uint64, port int) {
-	if err := iprocess.WaitReady(ctx, localEndpoint(port)+jupyterBaseURL(projectID, name)+"api"); err == nil {
-		d.observed(key, gen, notebook.StatusReport{Status: notebook.StatusRunning})
-	}
-}
-
-func jupyterBaseURL(projectID, name string) string {
-	return fmt.Sprintf("/projects/%s/notebooks/%s/proxy/", projectID, name)
-}
-
-func localEndpoint(port int) string { return fmt.Sprintf("http://127.0.0.1:%d", port) }
 
 // notebookEnv returns the notebook's options.env as "KEY=value".
 func (d *Driver) notebookEnv(ctx context.Context, projectID string, spec notebook.Notebook) ([]string, error) {
@@ -315,130 +191,25 @@ func (d *Driver) Logs(ctx context.Context, nb *notebook.NotebookServer, cursor s
 		}
 		return append(redact.ValuesFromEnv(env), nb.Token), nil
 	}
-	return d.driver.Logs(ctx, runtimeName(nb.ProjectID, nb.Name), cursor, follow, workloadlog.Masked(emit, secrets))
+	return d.runtime.Logs(ctx, nb.ProjectID, nb.Name, cursor, follow, workloadlog.Masked(emit, secrets))
 }
 
 // RemoveLog implements notebook.Driver.
 func (d *Driver) RemoveLog(_ context.Context, nb *notebook.NotebookServer) error {
-	return d.driver.RemoveLog(runtimeName(nb.ProjectID, nb.Name))
+	return d.runtime.RemoveLog(nb.ProjectID, nb.Name)
 }
 
-// observed reports what the runtime did with run gen, unless that run is over.
-// It holds mu, so nothing follows Stop's own report.
-func (d *Driver) observed(key string, gen uint64, r notebook.StatusReport) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	nb := d.notebooks[key]
-	over := r.Status == notebook.StatusStopped || r.Status == notebook.StatusFailed
-	if nb == nil || nb.gen != gen || (nb.stopping && !over) {
-		return
-	}
-	if over {
-		nb.interrupt()
-		if nb.stopping {
-			r = notebook.StatusReport{Status: notebook.StatusStopped}
-		}
-		delete(d.notebooks, key)
-		delete(d.reservedPorts, nb.port)
-	}
-	d.report(nb.projectID, nb.name, r)
-}
-
-// exitReport describes a notebook server that exited on its own. lastLine is
-// the end of its log, if this Piper started it.
-func exitReport(status, lastLine string) notebook.StatusReport {
-	r := notebook.StatusReport{Status: status}
-	if status == notebook.StatusFailed {
-		r.Reason = "notebook server exited with an error; see its logs"
-		if lastLine != "" {
-			r.Reason = "notebook server exited; last output: " + lastLine
-		}
-	}
-	return r
-}
-
-func (d *Driver) report(projectID, name string, r notebook.StatusReport) {
-	if err := d.cfg.ReportStatus(projectID, name, r); err != nil {
-		slog.Warn("localdriver: report status failed", "name", name, "status", r.Status, "err", err)
-	}
-}
-
-// Stop implements notebook.Driver. It ends a start that is still under way
-// first, so that nothing can come up after it. The backends remove the container or
-// process when they stop it.
+// Stop implements notebook.Driver.
 func (d *Driver) Stop(ctx context.Context, nb *notebook.NotebookServer) error {
-	key := notebookKey(nb.ProjectID, nb.Name)
-	d.mu.Lock()
-	active := d.notebooks[key]
-	if active != nil {
-		active.stopping = true
-		active.interrupt()
-	}
-	d.mu.Unlock()
-	if active != nil {
-		select {
-		case <-active.started:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-	if err := d.driver.Stop(ctx, runtimeName(nb.ProjectID, nb.Name)); err != nil {
-		return err
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if active != nil && d.notebooks[key] == active {
-		delete(d.notebooks, key)
-		delete(d.reservedPorts, active.port)
-	}
-	return d.cfg.ReportStatus(nb.ProjectID, nb.Name, notebook.StatusReport{Status: notebook.StatusStopped})
+	return d.runtime.Stop(ctx, nb.ProjectID, nb.Name)
 }
 
-// Recover reattaches to notebooks that survived a process restart. Call
-// once at startup (the remote-runtime path never had an in-process
-// equivalent to wire since it's the same concern as any driver's Recover —
-// see the Recover contract for pipeline drivers in docs/playbooks/backend/runtime-drivers.md).
-func (d *Driver) Recover(ctx context.Context) error {
-	recoverable, ok := d.driver.(notebookdriver.Recoverable)
-	if !ok {
-		return nil
-	}
-	onRecovered := func(rec notebookdriver.RecoveredHandle) func(status string) {
-		key := notebookKey(rec.ProjectID, rec.Name)
-		d.mu.Lock()
-		d.nextGen++
-		gen := d.nextGen
-		starting, interrupt := context.WithCancel(context.Background())
-		started := make(chan struct{})
-		d.notebooks[key] = &activeNotebook{projectID: rec.ProjectID, name: rec.Name, port: rec.Port, gen: gen, interrupt: interrupt, started: started}
-		if rec.Port > 0 {
-			d.reservedPorts[rec.Port] = struct{}{}
-		}
-		d.mu.Unlock()
+// Recover takes over the notebook servers that a former Piper started.
+func (d *Driver) Recover(ctx context.Context) error { return d.runtime.Recover(ctx) }
 
-		// Found, but it may still be installing.
-		go func() {
-			defer interrupt()
-			defer close(started)
-			d.awaitReady(starting, rec.ProjectID, rec.Name, key, gen, rec.Port)
-		}()
-		return func(status string) {
-			d.observed(key, gen, exitReport(status, ""))
-		}
-	}
-	onTerminal := func(rec notebookdriver.RecoveredHandle, status string) {
-		key := notebookKey(rec.ProjectID, rec.Name)
-		d.mu.Lock()
-		_, active := d.notebooks[key]
-		d.mu.Unlock()
-		if !active {
-			d.report(rec.ProjectID, rec.Name, exitReport(status, ""))
-		}
-	}
-	return recoverable.Recover(ctx, onRecovered, onTerminal)
-}
-
-func (d *Driver) allocatePort() (int, error) {
+// freePort returns a port of the range that no active notebook has and nothing on
+// this host listens on.
+func (d *Driver) freePort() (int, error) {
 	portRange := d.cfg.PortRange
 	if portRange == "" {
 		portRange = "8888-9900"
@@ -447,29 +218,12 @@ func (d *Driver) allocatePort() (int, error) {
 	if err != nil {
 		return 0, err
 	}
-
-	d.mu.Lock()
-	used := make(map[int]bool, len(d.notebooks))
-	for _, nb := range d.notebooks {
-		used[nb.port] = true
+	used := map[int]bool{}
+	for _, s := range d.runtime.Active() {
+		used[s.Port] = true
 	}
-	for port := range d.reservedPorts {
-		used[port] = true
-	}
-	d.mu.Unlock()
-
 	for port := start; port <= end; port++ {
-		if used[port] {
-			continue
-		}
-		if portFree(port) {
-			d.mu.Lock()
-			if _, already := d.reservedPorts[port]; already {
-				d.mu.Unlock()
-				continue
-			}
-			d.reservedPorts[port] = struct{}{}
-			d.mu.Unlock()
+		if !used[port] && portFree(port) {
 			return port, nil
 		}
 	}
@@ -504,15 +258,6 @@ func portFree(port int) bool {
 	return true
 }
 
-func (d *Driver) releasePort(port int) {
-	if port <= 0 {
-		return
-	}
-	d.mu.Lock()
-	delete(d.reservedPorts, port)
-	d.mu.Unlock()
-}
-
 func parsePortRange(s string) (int, int, error) {
 	parts := strings.SplitN(s, "-", 2)
 	if len(parts) != 2 {
@@ -542,9 +287,3 @@ func buildNotebookEnv(optionsEnv []manifest.EnvVar, resolvedEnv []string) []stri
 	out = append(out, resolvedEnv...)
 	return out
 }
-
-func logRuntimeStart(name, workDir string, port int) {
-	slog.Info("notebook runtime starting", "name", name, "work_dir", workDir, "port", port)
-}
-
-var _ notebook.Driver = (*Driver)(nil)

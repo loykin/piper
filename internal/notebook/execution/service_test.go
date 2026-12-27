@@ -186,8 +186,8 @@ func (r *fakeNotebookRepo) Get(_ context.Context, projectID, name string) (*note
 func (r *fakeNotebookRepo) GetByVolumeID(context.Context, string, string) (*notebook.NotebookServer, error) {
 	return nil, nil
 }
-func (r *fakeNotebookRepo) ApplyStatusReport(context.Context, string, string, notebook.StatusReport) (string, string, error) {
-	return "", "", nil
+func (r *fakeNotebookRepo) ApplyStatusReport(context.Context, string, string, notebook.StatusReport) (string, error) {
+	return "", nil
 }
 func (r *fakeNotebookRepo) SetRuntime(_ context.Context, rt *notebook.NotebookServer) error {
 	r.mu.Lock()

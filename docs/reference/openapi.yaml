@@ -2805,7 +2805,6 @@ components:
         reason: { type: string, description: Why the service reached its current status; empty while healthy. }
         endpoint: { type: string }
         namespace: { type: string }
-        pid: { type: integer }
         yaml: { type: string }
         created_by: { type: string }
         created_at: { type: string, format: date-time }

@@ -11,7 +11,6 @@ export interface Service {
   reason: string
   endpoint: string
   namespace?: string
-  pid: number
   yaml: string
   created_by?: string
   created_at: string

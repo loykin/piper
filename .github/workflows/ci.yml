@@ -206,6 +206,12 @@ jobs:
               -run '^TestServingDockerE2E_DeployStopCrashRecover$' \
               -v -count=1 -timeout=5m
 
+      # The image is Debian, so it has the perl the contract's server is written in.
+      - name: Run the host server contract on Docker
+        run: |
+          PIPER_HOSTSERVER_DOCKER_E2E_IMAGE=python:3.12-slim \
+            go test ./internal/hostserver/docker/ -run '^TestDockerEngineE2E_' -v -count=1 -timeout=5m
+
   process-serving-e2e:
     name: Process Serving E2E
     runs-on: ubuntu-latest

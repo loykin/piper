@@ -30,14 +30,14 @@ func ServingRuntimeSuite(t *testing.T, repo serving.Repository, projectID string
 			t.Fatal(err)
 		}
 		if err := repo.SetRuntime(ctx, &serving.Service{ProjectID: projectID, Name: tc.name, Status: serving.StatusStarting,
-			Endpoint: "http://deployed", PID: 42, Namespace: "ns"}); err != nil {
+			Endpoint: "http://deployed", Namespace: "ns"}); err != nil {
 			t.Fatal(err)
 		}
 		got, err := repo.Get(ctx, projectID, tc.name)
 		if err != nil || got == nil {
 			t.Fatalf("get %s: %+v, %v", tc.name, got, err)
 		}
-		if got.Status != tc.reported || got.Reason != tc.reason || got.Endpoint != "http://deployed" || got.PID != 42 ||
+		if got.Status != tc.reported || got.Reason != tc.reason || got.Endpoint != "http://deployed" ||
 			got.Namespace != "ns" {
 			t.Fatalf("%s after SetRuntime = %+v", tc.name, got)
 		}

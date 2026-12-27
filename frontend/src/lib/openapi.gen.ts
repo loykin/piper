@@ -5903,7 +5903,6 @@ export interface components {
             reason?: string;
             endpoint?: string;
             namespace?: string;
-            pid?: number;
             yaml?: string;
             created_by?: string;
             /** Format: date-time */

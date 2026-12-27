@@ -65,7 +65,7 @@ func TestFailedStartIsOneEvent(t *testing.T) {
 				t.Fatalf("create: %d notebook.failed events, want 1", n)
 			}
 			// The failed create removed its volume; the work directory stays.
-			if _, _, err := m.repo.ApplyStatusReport(ctx, "project-a", "nb", StatusReport{WorkDir: "/work/nb"}); err != nil {
+			if err := m.repo.SetRuntime(ctx, &NotebookServer{ProjectID: "project-a", Name: "nb", WorkDir: "/work/nb"}); err != nil {
 				t.Fatal(err)
 			}
 			if err := m.Restart(ctx, "project-a", "nb"); err != nil {

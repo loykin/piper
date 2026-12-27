@@ -26,7 +26,6 @@ const (
 	tokenFixture    = "super-secret-jupyter-token-xyz789"
 	endpointFixture = "http://127.0.0.1:38888"
 	workdirFixture  = "/var/piper/secret-workdir/nb1"
-	pidFixture      = 424242
 )
 
 type testFixture struct {
@@ -49,7 +48,7 @@ func newTestFixture(t *testing.T) *testFixture {
 	now := time.Now().UTC()
 	srv := &notebook.NotebookServer{
 		ProjectID: "proj-1", Name: "nb1", Status: notebook.StatusRunning,
-		Env: "python3.11", Endpoint: endpointFixture, PID: pidFixture, WorkDir: workdirFixture,
+		Env: "python3.11", Endpoint: endpointFixture, WorkDir: workdirFixture,
 		Token: tokenFixture, VolumeID: "vol-1",
 		CreatedBy: "user-1", CreatedAt: now, UpdatedAt: now,
 	}
@@ -356,7 +355,7 @@ func TestFullMCPFlow(t *testing.T) {
 func TestDTOsDoNotLeakSecrets(t *testing.T) {
 	srv := &notebook.NotebookServer{
 		ProjectID: "proj-1", Name: "nb1", Status: notebook.StatusRunning,
-		Endpoint: endpointFixture, PID: pidFixture, WorkDir: workdirFixture, Token: tokenFixture,
+		Endpoint: endpointFixture, WorkDir: workdirFixture, Token: tokenFixture,
 	}
 	raw, err := json.Marshal(NewNotebookServerPublic(srv))
 	if err != nil {

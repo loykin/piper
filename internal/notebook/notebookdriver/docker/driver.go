@@ -1,16 +1,14 @@
+// Package docker starts notebook servers in containers.
 package docker
 
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"net/netip"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
@@ -18,19 +16,16 @@ import (
 	dockerclient "github.com/moby/moby/client"
 
 	dockerinfra "github.com/loykin/piper/internal/docker"
+	"github.com/loykin/piper/internal/hostserver"
+	hostdocker "github.com/loykin/piper/internal/hostserver/docker"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/notebookdriver"
-	"github.com/loykin/piper/internal/workloadlog"
 )
 
 const (
 	dockerNotebookPort  = "8888/tcp"
 	dockerNotebookUmask = "umask 0000"
-	dockerManagedLabel  = "piper.managed"
-	dockerNotebookLabel = "piper.notebook"
-	dockerProjectLabel  = "piper.project-id"
-	dockerRuntimeLabel  = "piper.runtime-name"
 )
 
 type Config struct {
@@ -45,35 +40,20 @@ type Volume struct {
 	ReadOnly      bool
 }
 
+// Driver implements notebookdriver.Driver on engine.
 type Driver struct {
-	cfg        Config
-	client     dockerinfra.API
-	mu         sync.Mutex
-	containers map[string]string // name -> containerID cache; Docker daemon is source of truth
+	cfg    Config
+	engine *hostdocker.Engine
 }
 
-func New(cfg Config) (*Driver, error) {
+var _ notebookdriver.Driver = (*Driver)(nil)
+
+func New(cfg Config, engine *hostdocker.Engine) (*Driver, error) {
 	normalized, err := normalizeDockerConfig(cfg)
 	if err != nil {
 		return nil, err
 	}
-	cli, err := dockerinfra.NewClient()
-	if err != nil {
-		return nil, err
-	}
-	return &Driver{
-		cfg:        normalized,
-		client:     cli,
-		containers: make(map[string]string),
-	}, nil
-}
-
-func NewWithClient(cfg Config, cli dockerinfra.API) (*Driver, error) {
-	normalized, err := normalizeDockerConfig(cfg)
-	if err != nil {
-		return nil, err
-	}
-	return &Driver{cfg: normalized, client: cli, containers: make(map[string]string)}, nil
+	return &Driver{cfg: normalized, engine: engine}, nil
 }
 
 // ValidateSpec accepts a notebook placed on docker with a driver.docker.image.
@@ -87,216 +67,33 @@ func (r *Driver) ValidateSpec(spec notebook.Notebook) error {
 	return nil
 }
 
-func (r *Driver) Start(ctx context.Context, req notebookdriver.StartRequest) (*notebookdriver.StartedHandle, error) {
-	options, err := r.containerCreateOptions(req)
+// Env is in the image.
+func (r *Driver) Env(notebook.Notebook, string) string { return "" }
+
+// Run implements notebookdriver.Driver.
+func (r *Driver) Run(ctx context.Context, s hostserver.Server, req notebookdriver.RunRequest, onExit func(hostserver.Exit)) error {
+	options, err := r.containerCreateOptions(req, s.Port)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	// The container runs as its image's user (jovyan, uid 1000, for the
 	// jupyter images), not the server's uid; on a Linux daemon the bind mount
 	// keeps host ownership, so the work dir must be writable by any uid.
 	// Files the container creates are owned by that uid on the host.
 	if err := os.Chmod(req.WorkDir, 0777); err != nil {
-		return nil, fmt.Errorf("make notebook work dir writable: %w", err)
+		return fmt.Errorf("make notebook work dir writable: %w", err)
 	}
-	existing, err := r.findManagedContainer(ctx, req.RuntimeName)
-	if err != nil {
-		return nil, err
-	}
-	for _, id := range existing {
-		if err := r.removeContainer(ctx, id); err != nil {
-			return nil, fmt.Errorf("remove existing notebook container %s: %w", id, err)
-		}
-	}
-	if err := dockerinfra.EnsureImage(ctx, r.client, options.Config.Image); err != nil {
-		return nil, err
-	}
-	// Past the pull a stop takes the container down instead of interrupting.
-	ctx = context.WithoutCancel(ctx)
-	created, err := r.client.ContainerCreate(ctx, options)
-	if err != nil {
-		return nil, fmt.Errorf("create notebook container: %w", err)
-	}
-	if _, err := r.client.ContainerStart(ctx, created.ID, dockerclient.ContainerStartOptions{}); err != nil {
-		_, _ = r.client.ContainerRemove(context.Background(), created.ID, dockerclient.ContainerRemoveOptions{Force: true})
-		return nil, fmt.Errorf("start notebook container: %w", err)
-	}
-
-	r.mu.Lock()
-	r.containers[req.RuntimeName] = created.ID
-	r.mu.Unlock()
-
-	wait := r.client.ContainerWait(context.Background(), created.ID, dockerclient.ContainerWaitOptions{
-		Condition: container.WaitConditionNotRunning,
-	})
-	go func() {
-		status := "stopped"
-		select {
-		case err := <-wait.Error:
-			if err != nil {
-				status = "failed"
-			}
-		case result := <-wait.Result:
-			if result.StatusCode != 0 {
-				status = "failed"
-			}
-		}
-		last := ""
-		if status == notebook.StatusFailed { // the log goes with the container
-			last = dockerinfra.LastLine(context.Background(), r.client, created.ID)
-		}
-		_ = r.removeContainer(context.Background(), created.ID)
-		r.mu.Lock()
-		if r.containers[req.RuntimeName] == created.ID {
-			delete(r.containers, req.RuntimeName)
-		}
-		r.mu.Unlock()
-		if req.OnExit != nil {
-			req.OnExit(status, last)
-		}
-	}()
-
-	endpoint := fmt.Sprintf("http://127.0.0.1:%d", req.Port)
-	slog.Info("notebook docker container started", "name", req.Name, "container_id", created.ID, "endpoint", endpoint)
-	return &notebookdriver.StartedHandle{Endpoint: endpoint, ContainerID: created.ID}, nil
+	return r.engine.Run(ctx, s, options, onExit)
 }
 
-func (r *Driver) Stop(ctx context.Context, name string) error {
-	r.mu.Lock()
-	id, ok := r.containers[name]
-	if ok {
-		delete(r.containers, name)
-	}
-	r.mu.Unlock()
-	if !ok {
-		ids, err := r.findManagedContainer(ctx, name)
-		if err != nil {
-			return err
-		}
-		if len(ids) == 0 {
-			return nil
-		}
-		id = ids[0]
-	}
-	timeout := 10
-	// The exit watcher started in Start removes the container once it stops,
-	// so a Stop can find it listed and lose the race to that removal: it is
-	// already gone.
-	if _, err := r.client.ContainerStop(ctx, id, dockerclient.ContainerStopOptions{Timeout: &timeout}); err != nil && !strings.Contains(err.Error(), "No such container") {
-		return fmt.Errorf("stop notebook container: %w", err)
-	}
-	return nil
-}
-
-// Logs reads the log of the server's container.
-func (r *Driver) Logs(ctx context.Context, name, cursor string, follow bool, emit func(workloadlog.Line) error) error {
-	ids, err := r.findManagedContainer(ctx, name)
-	if err != nil || len(ids) == 0 {
-		return err
-	}
-	return dockerinfra.ReadLogs(ctx, r.client, ids[0], cursor, follow, emit)
-}
-
-// RemoveLog has nothing to do: the log is gone with the container.
-func (r *Driver) RemoveLog(string) error { return nil }
-
-// Recover reconnects to containers left running by a previous runtime instance.
-// onRecovered is called synchronously before the exit watcher is attached.
-func (r *Driver) Recover(
-	ctx context.Context,
-	onRecovered func(notebookdriver.RecoveredHandle) func(status string),
-	onTerminal func(notebookdriver.RecoveredHandle, string),
-) error {
-	items, err := r.listManagedContainers(ctx, "")
-	if err != nil {
-		return err
-	}
-	for _, item := range items {
-		name := item.Labels[dockerNotebookLabel]
-		runtimeName := item.Labels[dockerRuntimeLabel]
-		if name == "" || runtimeName == "" {
-			continue
-		}
-		rec := notebookdriver.RecoveredHandle{
-			ProjectID:   item.Labels[dockerProjectLabel],
-			Name:        name,
-			RuntimeName: runtimeName,
-			Port:        dockerHostPort(item),
-		}
-		id := item.ID
-		if item.State == container.StateRunning || item.State == container.StateRestarting {
-			r.mu.Lock()
-			r.containers[runtimeName] = id
-			r.mu.Unlock()
-			onExit := onRecovered(rec)
-			wait := r.client.ContainerWait(context.Background(), id, dockerclient.ContainerWaitOptions{
-				Condition: container.WaitConditionNotRunning,
-			})
-			go func(runtimeName, containerID string) {
-				status := notebook.StatusStopped
-				select {
-				case err := <-wait.Error:
-					if err != nil {
-						status = notebook.StatusFailed
-					}
-				case result := <-wait.Result:
-					if result.StatusCode != 0 {
-						status = notebook.StatusFailed
-					}
-				}
-				_ = r.removeContainer(context.Background(), containerID)
-				r.mu.Lock()
-				if r.containers[runtimeName] == containerID {
-					delete(r.containers, runtimeName)
-				}
-				r.mu.Unlock()
-				onExit(status)
-			}(runtimeName, id)
-
-		} else {
-			status := r.containerExitStatus(ctx, id)
-			if err := r.removeContainer(ctx, id); err != nil {
-				return fmt.Errorf("remove terminal notebook container %s: %w", id, err)
-			}
-			onTerminal(rec, status)
-		}
-	}
-	return nil
-}
-
-func (r *Driver) containerExitStatus(ctx context.Context, id string) string {
-	result, err := r.client.ContainerInspect(ctx, id, dockerclient.ContainerInspectOptions{})
-	if err == nil && result.Container.State != nil && result.Container.State.ExitCode == 0 {
-		return notebook.StatusStopped
-	}
-	return notebook.StatusFailed
-}
-
-func dockerHostPort(item container.Summary) int {
-	for _, port := range item.Ports {
-		if port.PrivatePort == 8888 && port.Type == "tcp" {
-			return int(port.PublicPort)
-		}
-	}
-	return 0
-}
-
-func (r *Driver) containerCreateOptions(req notebookdriver.StartRequest) (dockerclient.ContainerCreateOptions, error) {
+func (r *Driver) containerCreateOptions(req notebookdriver.RunRequest, hostPort int) (dockerclient.ContainerCreateOptions, error) {
 	ds := req.Spec.Spec.Driver.Docker
-	if ds == nil {
-		return dockerclient.ContainerCreateOptions{}, fmt.Errorf("docker driver spec is required")
-	}
-	if ds.Image == "" {
-		return dockerclient.ContainerCreateOptions{}, fmt.Errorf("docker image is required")
-	}
-	containerName := dockerContainerName(req.RuntimeName)
-
 	tmpfs := make(map[string]string, len(ds.Tmpfs))
 	for _, path := range ds.Tmpfs {
 		tmpfs[path] = ""
 	}
 
-	resources, err := dockerResources(&ds.DriverDockerSpec)
+	resources, err := dockerinfra.ResourcesFromDriverDocker(&ds.DriverDockerSpec)
 	if err != nil {
 		return dockerclient.ContainerCreateOptions{}, err
 	}
@@ -317,14 +114,8 @@ func (r *Driver) containerCreateOptions(req notebookdriver.StartRequest) (docker
 	}
 	readOnly := ds.ReadOnly
 
-	labels := map[string]string{
-		dockerManagedLabel:  "true",
-		dockerNotebookLabel: req.Name,
-		dockerProjectLabel:  req.ProjectID,
-		dockerRuntimeLabel:  req.RuntimeName,
-	}
 	prepSteps := req.Spec.Spec.Prepare.RunSteps()
-	// umask 0000: the work dir is bind-mounted 0777 (see Start) and what the
+	// umask 0000: the work dir is bind-mounted 0777 (see Run) and what the
 	// image user creates in it must stay writable by the server's uid, which
 	// deletes the volume — Jupyter alone creates .ipynb_checkpoints on save.
 	cmd := notebook.JupyterStartArgs(req.BaseURL, req.Token, notebook.ContainerWorkDir, 8888)
@@ -341,78 +132,27 @@ func (r *Driver) containerCreateOptions(req notebookdriver.StartRequest) (docker
 	}
 	port := network_.MustParsePort(dockerNotebookPort)
 	return dockerclient.ContainerCreateOptions{
-		Name: containerName,
 		Config: &container.Config{
 			Entrypoint:   entrypoint,
 			Image:        ds.Image,
 			Cmd:          cmd,
 			User:         user,
 			WorkingDir:   notebook.ContainerWorkDir,
-			Labels:       labels,
 			Env:          req.ExtraEnv,
 			ExposedPorts: network_.PortSet{port: struct{}{}},
 		},
 		HostConfig: &container.HostConfig{
 			NetworkMode:    container.NetworkMode(network),
-			PortBindings:   network_.PortMap{port: []network_.PortBinding{{HostIP: netip.MustParseAddr("127.0.0.1"), HostPort: strconv.Itoa(req.Port)}}},
+			PortBindings:   network_.PortMap{port: []network_.PortBinding{{HostIP: netip.MustParseAddr("127.0.0.1"), HostPort: strconv.Itoa(hostPort)}}},
 			ReadonlyRootfs: readOnly,
 			Tmpfs:          tmpfs,
 			CapDrop:        []string{"ALL"},
 			SecurityOpt:    []string{"no-new-privileges"},
-			ShmSize:        resources.shmSize,
-			Resources:      resources.resources,
+			ShmSize:        resources.ShmSize,
+			Resources:      resources.Resources,
 			Mounts:         mounts,
 		},
 	}, nil
-}
-
-func (r *Driver) removeContainer(ctx context.Context, id string) error {
-	_, err := r.client.ContainerRemove(ctx, id, dockerclient.ContainerRemoveOptions{Force: true})
-	if err == nil {
-		return nil
-	}
-	msg := err.Error()
-	if strings.Contains(msg, "is already in progress") || strings.Contains(msg, "No such container") {
-		return nil
-	}
-	return err
-}
-
-func (r *Driver) listManagedContainers(ctx context.Context, name string) ([]container.Summary, error) {
-	filters := dockerclient.Filters{}.Add("label", dockerManagedLabel+"=true", dockerNotebookLabel)
-	if name != "" {
-		filters = filters.Add("label", dockerRuntimeLabel+"="+name)
-	}
-	list, err := r.client.ContainerList(ctx, dockerclient.ContainerListOptions{All: true, Filters: filters})
-	if err != nil {
-		return nil, fmt.Errorf("list notebook containers: %w", err)
-	}
-	return list.Items, nil
-}
-
-func (r *Driver) findManagedContainer(ctx context.Context, name string) ([]string, error) {
-	items, err := r.listManagedContainers(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	ids := make([]string, 0, len(items))
-	for _, item := range items {
-		ids = append(ids, item.ID)
-	}
-	return ids, nil
-}
-
-type dockerResourceSpec struct {
-	resources container.Resources
-	shmSize   int64
-}
-
-func dockerResources(ds *manifest.DriverDockerSpec) (dockerResourceSpec, error) {
-	spec, err := dockerinfra.ResourcesFromDriverDocker(ds)
-	if err != nil {
-		return dockerResourceSpec{}, err
-	}
-	return dockerResourceSpec{resources: spec.Resources, shmSize: spec.ShmSize}, nil
 }
 
 func dockerMounts(workDir string, vols []Volume) ([]mount.Mount, error) {
@@ -532,17 +272,4 @@ func secureHostPath(path string) (string, error) {
 		return "", fmt.Errorf("host_path must be a directory")
 	}
 	return resolved, nil
-}
-
-var dockerNamePattern = regexp.MustCompile(`[^a-zA-Z0-9_.-]+`)
-
-func dockerContainerName(name string) string {
-	clean := strings.Trim(dockerNamePattern.ReplaceAllString(name, "-"), "-_.")
-	if clean == "" {
-		clean = "notebook"
-	}
-	if len(clean) > 48 {
-		clean = clean[:48]
-	}
-	return "piper-notebook-" + clean
 }

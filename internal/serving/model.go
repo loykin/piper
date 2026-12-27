@@ -25,7 +25,6 @@ type Service struct {
 	Reason    string    `db:"reason"`
 	Endpoint  string    `db:"endpoint"`
 	Namespace string    `db:"namespace"`
-	PID       int       `db:"pid"`
 	YAML      string    `db:"yaml"`
 	CreatedBy string    `db:"created_by"`
 	CreatedAt time.Time `db:"created_at"`

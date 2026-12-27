@@ -89,7 +89,7 @@ Migrations, config changes, and what an existing data_dir sees.
 
 ## Existing design docs
 
-Except for example-pipeline, federation, project-files, review-agent-executions,
+Except for example-pipeline, federation, host-servers, project-files, review-agent-executions,
 role-aware-ui, service-port, service-exposure-templates, service-notebook-logs and workload-logs, these predate the change-request
 rule and still carry full design text. Their status lines say where the code and playbooks
 win; merge their lasting content into the tree when they are next reworked.
@@ -99,6 +99,7 @@ win; merge their lasting content into the tree when they are next reworked.
 | [control-execution-split](control-execution-split.md) | Accepted — implementation in progress | [api](../architecture/components.md#api), [projects-auth](../architecture/components.md#projects-auth), [federation](../architecture/components.md#federation), [store](../architecture/components.md#store), [retention-deletion](../architecture/components.md#retention-deletion), [notebooks](../architecture/components.md#notebooks), [contract-member-rpc](../architecture/components.md#contract-member-rpc), [contract-member-project-relay](../architecture/components.md#contract-member-project-relay), [contract-store](../architecture/components.md#contract-store), [contract-events](../architecture/components.md#contract-events), [contract-rest](../architecture/components.md#contract-rest) |
 | [example-pipeline](example-pipeline.md) | Implemented | [ui](../architecture/components.md#ui) |
 | [federation](federation.md) | Partially implemented | [federation](../architecture/components.md#federation), [contract-member-rpc](../architecture/components.md#contract-member-rpc), [contract-member-project-relay](../architecture/components.md#contract-member-project-relay), [contract-member-tunnel](../architecture/components.md#contract-member-tunnel) |
+| [host-servers](host-servers.md) | Implemented | [notebooks](../architecture/components.md#notebooks), [serving](../architecture/components.md#serving), [ui](../architecture/components.md#ui), [contract-runtime-driver](../architecture/components.md#contract-runtime-driver), [contract-db](../architecture/components.md#contract-db), [contract-rest](../architecture/components.md#contract-rest) |
 | [jupyter-mcp-execution](jupyter-mcp-execution.md) | Partially implemented | [notebooks](../architecture/components.md#notebooks), [contract-mcp](../architecture/components.md#contract-mcp) |
 | [log-metric-storage-backend](log-metric-storage-backend.md) | Implemented (metrics); its log half is superseded by workload-logs | [logs-metrics](../architecture/components.md#logs-metrics) |
 | [mcp-access-tokens](mcp-access-tokens.md) | Implemented | [projects-auth](../architecture/components.md#projects-auth), [api](../architecture/components.md#api), [federation](../architecture/components.md#federation), [notebooks](../architecture/components.md#notebooks), [ui](../architecture/components.md#ui), [contract-mcp](../architecture/components.md#contract-mcp), [contract-rest](../architecture/components.md#contract-rest) |

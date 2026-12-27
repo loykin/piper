@@ -4,148 +4,58 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/loykin/piper/internal/workloadlog"
 	"net"
-	"net/http"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/hostserver"
+	"github.com/loykin/piper/internal/hostserver/enginetest"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notebook"
-	notebookdriver "github.com/loykin/piper/internal/notebook/notebookdriver"
+	"github.com/loykin/piper/internal/notebook/notebookdriver"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
-// fakeRuntime is a fake notebookdriver.Driver, mirroring
-// internal/notebook/worker/worker_test.go's conformanceRuntime pattern so the
-// two-phase async start/report contract can be exercised without a real
-// docker/process backend.
-type fakeRuntime struct {
-	mu          sync.Mutex
-	started     []notebookdriver.StartRequest
-	startErr    error
-	printed     []string // the log of every server
+// The life of a notebook server is tested in internal/hostserver, once. Here is what
+// the driver gives it to run, with which port, and what it makes of a report.
+
+// fakeBackend starts notebook servers on the fake engine.
+type fakeBackend struct {
+	engine      *enginetest.Fake
+	requests    chan notebookdriver.RunRequest
 	validateErr error
-	prepare     func(context.Context) error // the start itself, e.g. an image pull
-	onStop      func()
-	block       chan struct{} // if set, Start waits on this before returning
-	silent      bool          // the server does not answer yet, e.g. it installs
-	servers     []*http.Server
-
-	recoverFn func(ctx context.Context, onRecovered func(notebookdriver.RecoveredHandle) func(string), onTerminal func(notebookdriver.RecoveredHandle, string)) error
 }
 
-func (r *fakeRuntime) Start(ctx context.Context, req notebookdriver.StartRequest) (*notebookdriver.StartedHandle, error) {
-	if r.prepare != nil {
-		if err := r.prepare(ctx); err != nil {
-			return nil, err
-		}
-	}
-	if r.block != nil {
-		<-r.block
-	}
-	r.mu.Lock()
-	r.started = append(r.started, req)
-	r.mu.Unlock()
-	if r.startErr != nil {
-		return nil, r.startErr
-	}
-	if !r.silent {
-		r.serve(req.Port)
-	}
-	return &notebookdriver.StartedHandle{Endpoint: "http://127.0.0.1:0", PID: 4242}, nil
-}
+func (b *fakeBackend) ValidateSpec(notebook.Notebook) error { return b.validateErr }
 
-// serve answers on port as Jupyter does.
-func (r *fakeRuntime) serve(port int) {
-	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-	if err != nil {
-		panic(err)
-	}
-	r.mu.Lock()
-	srv := &http.Server{Handler: http.NotFoundHandler()}
-	r.servers = append(r.servers, srv)
-	r.mu.Unlock()
-	go func() { _ = srv.Serve(ln) }()
-}
+func (b *fakeBackend) Env(_ notebook.Notebook, workDir string) string { return workDir + "/.venv" }
 
-func (r *fakeRuntime) close() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for _, srv := range r.servers {
-		_ = srv.Close()
-	}
-	r.servers = nil
-}
-
-func (r *fakeRuntime) Logs(_ context.Context, _, _ string, _ bool, emit func(workloadlog.Line) error) error {
-	for _, text := range r.printed {
-		if err := emit(workloadlog.Line{Text: text}); err != nil {
-			return err
-		}
-	}
+func (b *fakeBackend) Run(_ context.Context, s hostserver.Server, req notebookdriver.RunRequest, onExit func(hostserver.Exit)) error {
+	b.requests <- req
+	b.engine.Run(s, onExit)
+	b.engine.Answer(s)
 	return nil
-}
-
-func (r *fakeRuntime) RemoveLog(string) error { return nil }
-
-func (r *fakeRuntime) Stop(context.Context, string) error {
-	if r.onStop != nil {
-		r.onStop()
-	}
-	r.close()
-	return nil
-}
-
-func (r *fakeRuntime) ValidateSpec(notebook.Notebook) error { return r.validateErr }
-
-func (r *fakeRuntime) Recover(
-	ctx context.Context,
-	onRecovered func(notebookdriver.RecoveredHandle) func(string),
-	onTerminal func(notebookdriver.RecoveredHandle, string),
-) error {
-	if r.recoverFn == nil {
-		return nil
-	}
-	return r.recoverFn(ctx, onRecovered, onTerminal)
-}
-
-func (r *fakeRuntime) lastRequest() notebookdriver.StartRequest {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.started[len(r.started)-1]
 }
 
 type statusReport struct {
-	projectID, name, status, endpoint, workDir, token string
-	pid                                               int
-	env, reason                                       string
+	projectID, name string
+	notebook.StatusReport
 }
 
-func newTestDriver(t *testing.T, rt notebookdriver.Driver) (*Driver, chan statusReport) {
+func newTestDriver(t *testing.T) (*Driver, *fakeBackend, chan statusReport) {
 	t.Helper()
+	backend := &fakeBackend{engine: enginetest.NewFake(t), requests: make(chan notebookdriver.RunRequest, 4)}
 	reports := make(chan statusReport, 16)
-	if fake, ok := rt.(*fakeRuntime); ok {
-		t.Cleanup(fake.close)
-	}
-	d := &Driver{
-		cfg: Config{
-			NotebooksRoot: t.TempDir(),
-			PortRange:     "18888-18899",
-			ReportStatus: func(projectID, name string, r notebook.StatusReport) error {
-				reports <- statusReport{projectID, name, r.Status, r.Endpoint, r.WorkDir, r.Token, r.PID, r.Env, r.Reason}
-				return nil
-			},
+	return New(Config{
+		Engine: backend.engine, Driver: backend, NotebooksRoot: t.TempDir(), PortRange: "18888-18899",
+		ReportStatus: func(projectID, name string, r notebook.StatusReport) error {
+			reports <- statusReport{projectID, name, r}
+			return nil
 		},
-		driver:        rt,
-		notebooks:     make(map[string]*activeNotebook),
-		reservedPorts: make(map[int]struct{}),
-	}
-	return d, reports
+	}), backend, reports
 }
 
 func testSpec(projectID, name string) notebook.Notebook {
@@ -154,32 +64,22 @@ func testSpec(projectID, name string) notebook.Notebook {
 	}
 }
 
-func awaitReport(t *testing.T, reports chan statusReport) statusReport {
+func awaitReport(t *testing.T, reports chan statusReport, name, status string) statusReport {
 	t.Helper()
 	select {
 	case r := <-reports:
+		if r.projectID != "proj" || r.name != name || r.Status != status {
+			t.Fatalf("report = %+v, want %s %s", r, name, status)
+		}
 		return r
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for status report")
+	case <-time.After(10 * time.Second):
+		t.Fatalf("no report, want %s %s", name, status)
 		return statusReport{}
 	}
 }
 
-// awaitRunning reads the two reports of a start that succeeds.
-func awaitRunning(t *testing.T, reports chan statusReport) (starting statusReport) {
-	t.Helper()
-	starting = awaitReport(t, reports)
-	if starting.status != notebook.StatusStarting {
-		t.Fatalf("first report = %+v, want starting", starting)
-	}
-	if r := awaitReport(t, reports); r.status != notebook.StatusRunning {
-		t.Fatalf("second report = %+v, want running", r)
-	}
-	return starting
-}
-
 func TestProvisionVolumeCreatesWorkDir(t *testing.T) {
-	d, _ := newTestDriver(t, &fakeRuntime{})
+	d, _, _ := newTestDriver(t)
 	vol := &notebook.NotebookVolume{ID: "vol-1"}
 	if err := d.ProvisionVolume(context.Background(), vol, testSpec("proj", "nb")); err != nil {
 		t.Fatalf("ProvisionVolume: %v", err)
@@ -190,14 +90,14 @@ func TestProvisionVolumeCreatesWorkDir(t *testing.T) {
 }
 
 func TestProvisionVolumeRequiresID(t *testing.T) {
-	d, _ := newTestDriver(t, &fakeRuntime{})
+	d, _, _ := newTestDriver(t)
 	if err := d.ProvisionVolume(context.Background(), &notebook.NotebookVolume{}, testSpec("proj", "nb")); err == nil {
 		t.Fatal("expected error for empty volume id")
 	}
 }
 
 func TestDeprovisionVolumeRemovesWorkDir(t *testing.T) {
-	d, _ := newTestDriver(t, &fakeRuntime{})
+	d, _, _ := newTestDriver(t)
 	vol := &notebook.NotebookVolume{ID: "vol-1"}
 	if err := d.ProvisionVolume(context.Background(), vol, testSpec("proj", "nb")); err != nil {
 		t.Fatalf("ProvisionVolume: %v", err)
@@ -211,7 +111,7 @@ func TestDeprovisionVolumeRemovesWorkDir(t *testing.T) {
 }
 
 func TestDeprovisionVolumeRejectsPathTraversal(t *testing.T) {
-	d, _ := newTestDriver(t, &fakeRuntime{})
+	d, _, _ := newTestDriver(t)
 	// DeprovisionVolume recomputes the target dir from vol.ID (not
 	// vol.WorkDir), so the traversal payload belongs in ID.
 	vol := &notebook.NotebookVolume{ID: "../outside"}
@@ -220,53 +120,12 @@ func TestDeprovisionVolumeRejectsPathTraversal(t *testing.T) {
 	}
 }
 
-func TestStartReturnsFastThenReportsRunningAsync(t *testing.T) {
-	rt := &fakeRuntime{}
-	d, reports := newTestDriver(t, rt)
-	vol := &notebook.NotebookVolume{ID: "vol-1", WorkDir: t.TempDir()}
-
-	srv, err := d.Start(context.Background(), testSpec("proj", "nb"), vol, "")
-	if err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	if srv.Token == "" || srv.Endpoint == "" {
-		t.Fatalf("unexpected placeholder server: %+v", srv)
-	}
-
-	r := awaitRunning(t, reports)
-	if r.projectID != "proj" || r.name != "nb" {
-		t.Fatalf("unexpected report target: %+v", r)
-	}
-	if r.pid != 4242 {
-		t.Fatalf("pid = %d, want 4242", r.pid)
-	}
-}
-
-func TestStartRejectsDuplicateActiveNotebook(t *testing.T) {
-	rt := &fakeRuntime{block: make(chan struct{})}
-	d, reports := newTestDriver(t, rt)
-	vol := &notebook.NotebookVolume{ID: "vol-1", WorkDir: t.TempDir()}
-
-	if _, err := d.Start(context.Background(), testSpec("proj", "nb"), vol, ""); err != nil {
-		t.Fatalf("first Start: %v", err)
-	}
-	if _, err := d.Start(context.Background(), testSpec("proj", "nb"), vol, ""); err == nil {
-		t.Fatal("expected duplicate-start rejection")
-	}
-	close(rt.block)
-	// The first Start's startAsync goroutine is still writing into vol.WorkDir
-	// (t.TempDir()) until it reports running — without waiting for that
-	// report, the goroutine can race t.TempDir()'s cleanup and intermittently
-	// fail with "directory not empty".
-	awaitRunning(t, reports)
-}
-
 // The local driver's gate is its backend's: docker and baremetal differ
 // only there. A new volume is a host directory and needs nothing.
 func TestValidateSpecIsTheBackends(t *testing.T) {
-	want := errors.New("driver.docker.image is required")
-	d, _ := newTestDriver(t, &fakeRuntime{validateErr: want})
-	if err := d.ValidateSpec(testSpec("proj", "nb")); !errors.Is(err, want) {
+	d, backend, _ := newTestDriver(t)
+	backend.validateErr = errors.New("driver.docker.image is required")
+	if err := d.ValidateSpec(testSpec("proj", "nb")); !errors.Is(err, backend.validateErr) {
 		t.Fatalf("ValidateSpec() = %v, want the backend's error", err)
 	}
 	if err := d.ValidateNewVolume(testSpec("proj", "nb")); err != nil {
@@ -274,173 +133,136 @@ func TestValidateSpecIsTheBackends(t *testing.T) {
 	}
 }
 
-func TestStartFailureReportsFailed(t *testing.T) {
-	rt := &fakeRuntime{startErr: os.ErrPermission}
-	d, reports := newTestDriver(t, rt)
+// Start returns at once what the server will have, and it does.
+func TestStartStopAndRecover(t *testing.T) {
+	d, backend, reports := newTestDriver(t)
 	vol := &notebook.NotebookVolume{ID: "vol-1", WorkDir: t.TempDir()}
-
-	if _, err := d.Start(context.Background(), testSpec("proj", "nb"), vol, ""); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	r := awaitReport(t, reports)
-	if r.status != notebook.StatusFailed {
-		t.Fatalf("status = %q, want failed", r.status)
-	}
-	if r.reason != os.ErrPermission.Error() {
-		t.Fatalf("reason = %q, want the driver's start error", r.reason)
-	}
-}
-
-func TestStopReleasesPortForReuse(t *testing.T) {
-	rt := &fakeRuntime{}
-	d, reports := newTestDriver(t, rt)
-	vol := &notebook.NotebookVolume{ID: "vol-1", WorkDir: t.TempDir()}
-
-	srv, err := d.Start(context.Background(), testSpec("proj", "nb"), vol, "")
+	spec := testSpec("proj", "nb")
+	spec.Spec.Options.Env = []manifest.EnvVar{{Name: "PLAIN", Value: "x"}}
+	nb, err := d.Start(t.Context(), spec, vol, "")
 	if err != nil {
-		t.Fatalf("Start: %v", err)
+		t.Fatal(err)
 	}
-	awaitRunning(t, reports)
-	srv.ProjectID, srv.Name = "proj", "nb"
-
-	d.mu.Lock()
-	port := d.notebooks[notebookKey("proj", "nb")].port
-	d.mu.Unlock()
-
-	if err := d.Stop(context.Background(), srv); err != nil {
-		t.Fatalf("Stop: %v", err)
+	awaitReport(t, reports, "nb", notebook.StatusRunning)
+	server := backend.engine.Started()[0]
+	if nb.Token == "" || nb.Endpoint != server.Endpoint() || nb.WorkDir != vol.WorkDir || nb.Env != vol.WorkDir+"/.venv" {
+		t.Fatalf("notebook = %+v, server = %+v", nb, server)
 	}
-	if r := awaitReport(t, reports); r.status != notebook.StatusStopped {
-		t.Fatalf("Stop report = %q, want stopped", r.status)
+	if server.ReadyPath != "/projects/proj/notebooks/nb/proxy/api" {
+		t.Fatalf("server = %+v", server)
 	}
+	if req := <-backend.requests; req.Token != nb.Token || req.WorkDir != nb.WorkDir || req.BaseURL != "/projects/proj/notebooks/nb/proxy/" ||
+		!slices.Equal(req.ExtraEnv, []string{"PLAIN=x"}) {
+		t.Fatalf("request = %+v", req)
+	}
+	if _, err := d.Start(t.Context(), spec, vol, ""); err == nil {
+		t.Fatal("started twice")
+	}
+	if err := d.Stop(t.Context(), &notebook.NotebookServer{ProjectID: "proj", Name: "nb"}); err != nil {
+		t.Fatal(err)
+	}
+	awaitReport(t, reports, "nb", notebook.StatusStopped)
 
-	d.mu.Lock()
-	_, stillReserved := d.reservedPorts[port]
-	d.mu.Unlock()
-	if stillReserved {
-		t.Fatal("port still reserved after Stop")
+	d, backend, reports = newTestDriver(t)
+	backend.engine.Ended = map[string]hostserver.Exit{"over": {}}
+	if err := d.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	awaitReport(t, reports, "over", notebook.StatusStopped)
+}
+
+// A value that cannot be resolved fails the start, which has returned by then.
+func TestEnvThatCannotBeResolvedFailsTheStart(t *testing.T) {
+	d, _, reports := newTestDriver(t)
+	gone := errors.New("credential is gone")
+	d.cfg.EnvResolver = func(context.Context, string, []manifest.EnvVar) ([]string, error) { return nil, gone }
+	spec := testSpec("proj", "nb")
+	spec.Spec.Options.Env = []manifest.EnvVar{{Name: "PASSWORD", Value: "x"}}
+	if _, err := d.Start(t.Context(), spec, &notebook.NotebookVolume{WorkDir: t.TempDir()}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if r := awaitReport(t, reports, "nb", notebook.StatusFailed); r.Reason != gone.Error() {
+		t.Fatalf("reason = %q", r.Reason)
 	}
 }
 
-// The states of docs/architecture/execution-model.md, "State ownership": in
-// each of them a stop leaves nothing running and is the last thing reported,
-// as stopped even when the kill makes the workload exit with an error code.
-func TestStopEndsTheNotebookInEveryState(t *testing.T) {
-	pulling := make(chan struct{})
-	for _, tc := range []struct {
-		name    string
-		prepare func(context.Context) error
-		silent  bool
-		reach   func(*fakeRuntime, chan statusReport)
-		killed  bool
-	}{
-		{"being prepared", func(ctx context.Context) error {
-			pulling <- struct{}{}
-			<-ctx.Done()
-			return ctx.Err()
-		}, false, func(*fakeRuntime, chan statusReport) { <-pulling }, false},
-		{"being prepared, started all the same", func(ctx context.Context) error {
-			pulling <- struct{}{}
-			<-ctx.Done()
-			return nil
-		}, false, func(*fakeRuntime, chan statusReport) { <-pulling }, true},
-		{"installing", nil, true, func(_ *fakeRuntime, reports chan statusReport) { awaitReport(t, reports) }, true},
-		{"running", nil, false, func(_ *fakeRuntime, reports chan statusReport) { awaitRunning(t, reports) }, true},
-		{"over", nil, false, func(rt *fakeRuntime, reports chan statusReport) {
-			awaitRunning(t, reports)
-			rt.lastRequest().OnExit(notebook.StatusFailed, "")
-			awaitReport(t, reports)
-		}, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			rt := &fakeRuntime{prepare: tc.prepare, silent: tc.silent}
-			started, stoppedAt := func() int { rt.mu.Lock(); defer rt.mu.Unlock(); return len(rt.started) }, -1
-			rt.onStop = func() {
-				stoppedAt = started()
-				if tc.killed {
-					rt.lastRequest().OnExit(notebook.StatusFailed, "")
-				}
-			}
-			d, reports := newTestDriver(t, rt)
-			vol := &notebook.NotebookVolume{ID: "vol-1", WorkDir: t.TempDir()}
-			if _, err := d.Start(context.Background(), testSpec("proj", "nb"), vol, ""); err != nil {
-				t.Fatal(err)
-			}
-			tc.reach(rt, reports)
-			if err := d.Stop(context.Background(), &notebook.NotebookServer{ProjectID: "proj", Name: "nb"}); err != nil {
-				t.Fatal(err)
-			}
+// A failure is told by the last line of the log, without the token.
+func TestFailureReasonHidesTheToken(t *testing.T) {
+	d, backend, reports := newTestDriver(t)
+	nb, err := d.Start(t.Context(), testSpec("proj", "nb"), &notebook.NotebookVolume{WorkDir: t.TempDir()}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitReport(t, reports, "nb", notebook.StatusRunning)
+	backend.engine.Exit("proj", "nb", hostserver.Exit{Failed: true, LastLine: "ERROR: no jupyterlab for " + nb.Token})
+	r := awaitReport(t, reports, "nb", notebook.StatusFailed)
+	if !strings.Contains(r.Reason, "ERROR: no jupyterlab") || strings.Contains(r.Reason, nb.Token) {
+		t.Fatalf("report = %+v", r)
+	}
+}
+
+// A port is a notebook's from its start, before anything listens there, until its
+// end, also when a former Piper started it.
+func TestPortIsOneNotebooksUntilItsEnd(t *testing.T) {
+	d, backend, reports := newTestDriver(t)
+	port := enginetest.FreePort(t)
+	d.cfg.PortRange = fmt.Sprintf("%d-%d", port, port)
+	start := func(name string) error {
+		_, err := d.Start(t.Context(), testSpec("proj", name), &notebook.NotebookVolume{WorkDir: t.TempDir()}, "")
+		return err
+	}
+	stop := func(name string) {
+		t.Helper()
+		if err := d.Stop(t.Context(), &notebook.NotebookServer{ProjectID: "proj", Name: name}); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			awaitReport(t, reports, name, notebook.StatusStopped)
 			if len(reports) == 0 {
-				t.Fatal("Stop returned without a report")
+				return
 			}
-			for len(reports) > 0 {
-				if r := <-reports; r.status != notebook.StatusStopped {
-					t.Fatalf("status = %q, want stopped", r.status)
-				}
-			}
-			time.Sleep(50 * time.Millisecond)
-			if len(reports) != 0 {
-				t.Fatalf("reported after its stop: %+v", <-reports)
-			}
-			if n := started(); n != stoppedAt {
-				t.Fatalf("%d started, the backend was stopped after %d", n, stoppedAt)
-			}
-		})
-	}
-}
-
-func TestStaleOnExitCallbackIgnoredAfterRestart(t *testing.T) {
-	rt := &fakeRuntime{}
-	d, reports := newTestDriver(t, rt)
-	vol := &notebook.NotebookVolume{ID: "vol-1", WorkDir: t.TempDir()}
-	d.cfg.PortRange = "18888-18888" // Force the replacement to reuse the old port.
-
-	if _, err := d.Start(context.Background(), testSpec("proj", "nb"), vol, ""); err != nil {
-		t.Fatalf("first Start: %v", err)
-	}
-	awaitRunning(t, reports) // gen 1
-
-	req := rt.lastRequest()
-
-	// Simulate the first instance exiting late (its OnExit fires after a
-	// restart already replaced it in d.notebooks).
-	if err := d.Stop(context.Background(), &notebook.NotebookServer{ProjectID: "proj", Name: "nb"}); err != nil {
-		t.Fatalf("Stop: %v", err)
-	}
-	awaitReport(t, reports) // stopped, even if the runtime's OnExit is delayed
-	if _, err := d.Start(context.Background(), testSpec("proj", "nb"), vol, ""); err != nil {
-		t.Fatalf("second Start: %v", err)
-	}
-	awaitRunning(t, reports) // gen 2
-
-	// The stale gen-1 OnExit must not clobber gen-2's active registration.
-	req.OnExit("exited", "")
-
-	select {
-	case r := <-reports:
-		t.Fatalf("unexpected extra report from stale OnExit: %+v", r)
-	case <-time.After(200 * time.Millisecond):
+		}
 	}
 
-	d.mu.Lock()
-	_, stillActive := d.notebooks[notebookKey("proj", "nb")]
-	_, stillReserved := d.reservedPorts[req.Port]
-	d.mu.Unlock()
-	if !stillActive {
-		t.Fatal("gen-2 notebook was removed by a stale gen-1 OnExit callback")
+	// Found by Recover, and not listening.
+	backend.engine.Found = []hostserver.Server{{ProjectID: "proj", Name: "former", Port: port, ReadyPath: "/"}}
+	if err := d.Recover(t.Context()); err != nil {
+		t.Fatal(err)
 	}
-	if !stillReserved {
-		t.Fatal("replacement port reservation was released by stale OnExit")
+	if err := start("nb"); err == nil {
+		t.Fatal("the port of a recovered notebook was given to another")
 	}
-	if _, err := d.allocatePort(); err == nil {
-		t.Fatal("replacement port was allocated a second time")
+	late := backend.engine.OnExit("proj", "former")
+	stop("former")
+
+	// Of two starts at the same time one gets it.
+	errs := make(chan error, 2)
+	for _, name := range []string{"one", "two"} {
+		go func() { errs <- start(name) }()
 	}
+	first, second := <-errs, <-errs
+	if (first == nil) == (second == nil) {
+		t.Fatalf("starts = %v, %v; want one port for one of them", first, second)
+	}
+	name := d.runtime.Active()[0].Name
+	awaitReport(t, reports, name, notebook.StatusRunning)
+
+	// The exit of the one before says nothing about the port.
+	late(hostserver.Exit{})
+	if err := start("nb"); err == nil {
+		t.Fatal("a late exit released the port of another notebook")
+	}
+	stop(name)
+	if err := start("nb"); err != nil {
+		t.Fatalf("the port is not free after its notebook's end: %v", err)
+	}
+	awaitReport(t, reports, "nb", notebook.StatusRunning)
 }
 
 // A port another socket holds through a wildcard address (the server's own
 // listener on ":port", or a published container port) is never allocated,
 // even though a loopback-only bind would succeed on macOS.
-func TestAllocatePortSkipsPortHeldByWildcardListener(t *testing.T) {
+func TestFreePortSkipsPortHeldByWildcardListener(t *testing.T) {
 	for _, network := range []string{"tcp", "tcp4", "tcp6"} {
 		addr := ":0"
 		if network == "tcp6" {
@@ -454,14 +276,14 @@ func TestAllocatePortSkipsPortHeldByWildcardListener(t *testing.T) {
 			t.Fatal(err)
 		}
 		port := ln.Addr().(*net.TCPAddr).Port
-		d, _ := newTestDriver(t, &fakeRuntime{})
+		d, _, _ := newTestDriver(t)
 		d.cfg.PortRange = fmt.Sprintf("%d-%d", port, port)
-		if got, err := d.allocatePort(); err == nil {
-			t.Errorf("%s wildcard listener on %d: allocatePort = %d, want no available port", network, port, got)
+		if got, err := d.freePort(); err == nil {
+			t.Errorf("%s wildcard listener on %d: freePort = %d, want no available port", network, port, got)
 		}
 		_ = ln.Close()
-		if got, err := d.allocatePort(); err != nil || got != port {
-			t.Errorf("%s: after close allocatePort = %d, %v; want %d", network, got, err, port)
+		if got, err := d.freePort(); err != nil || got != port {
+			t.Errorf("%s: after close freePort = %d, %v; want %d", network, got, err, port)
 		}
 	}
 }
@@ -475,128 +297,11 @@ func TestParsePortRangeInvalid(t *testing.T) {
 	}
 }
 
-func TestRecoverReattachesRunningNotebook(t *testing.T) {
-	rt := &fakeRuntime{}
-	rt.recoverFn = func(_ context.Context, onRecovered func(notebookdriver.RecoveredHandle) func(string), _ func(notebookdriver.RecoveredHandle, string)) error {
-		onRecovered(notebookdriver.RecoveredHandle{ProjectID: "proj", Name: "nb", RuntimeName: "proj__nb", Port: 18890})
-		return nil
-	}
-	d, _ := newTestDriver(t, rt)
-
-	if err := d.Recover(context.Background()); err != nil {
-		t.Fatalf("Recover: %v", err)
-	}
-
-	d.mu.Lock()
-	_, active := d.notebooks[notebookKey("proj", "nb")]
-	_, portReserved := d.reservedPorts[18890]
-	d.mu.Unlock()
-	if !active {
-		t.Fatal("recovered notebook not registered as active")
-	}
-	if !portReserved {
-		t.Fatal("recovered notebook's port not reserved")
-	}
-}
-
-// A notebook that Piper finds after a restart may still be installing: it is
-// running when it answers, and not before.
-func TestRecoveredNotebookRunsWhenItAnswers(t *testing.T) {
-	d, reports := newTestDriver(t, nil)
-	port, err := d.allocatePort()
-	if err != nil {
-		t.Fatal(err)
-	}
-	rt := &fakeRuntime{recoverFn: func(_ context.Context, onRecovered func(notebookdriver.RecoveredHandle) func(string), _ func(notebookdriver.RecoveredHandle, string)) error {
-		onRecovered(notebookdriver.RecoveredHandle{ProjectID: "proj", Name: "nb", RuntimeName: "proj__nb", Port: port})
-		return nil
-	}}
-	t.Cleanup(rt.close)
-	d.driver = rt
-	if err := d.Recover(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case r := <-reports:
-		t.Fatalf("reported %+v before the server answered", r)
-	case <-time.After(700 * time.Millisecond):
-	}
-	rt.serve(port)
-	if r := awaitReport(t, reports); r.status != notebook.StatusRunning {
-		t.Fatalf("status = %q, want running", r.status)
-	}
-	if err := d.Stop(context.Background(), &notebook.NotebookServer{ProjectID: "proj", Name: "nb"}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// A failed install is told by the last line of the log, without the token.
-func TestExitWhileInstallingReportsTheLastLine(t *testing.T) {
-	rt := &fakeRuntime{silent: true}
-	d, reports := newTestDriver(t, rt)
-	vol := &notebook.NotebookVolume{ID: "vol-1", WorkDir: t.TempDir()}
-	srv, err := d.Start(context.Background(), testSpec("proj", "nb"), vol, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	awaitReport(t, reports)
-	rt.lastRequest().OnExit(notebook.StatusFailed, "ERROR: no jupyterlab for "+srv.Token)
-	r := awaitReport(t, reports)
-	if r.status != notebook.StatusFailed || !strings.Contains(r.reason, "ERROR: no jupyterlab") || strings.Contains(r.reason, srv.Token) {
-		t.Fatalf("report = %+v", r)
-	}
-}
-
-func TestRecoverNoopWhenDriverNotRecoverable(t *testing.T) {
-	d, _ := newTestDriver(t, &nonRecoverableRuntime{})
-	if err := d.Recover(context.Background()); err != nil {
-		t.Fatalf("Recover on non-recoverable driver: %v", err)
-	}
-}
-
-type nonRecoverableRuntime struct{}
-
-func (nonRecoverableRuntime) ValidateSpec(notebook.Notebook) error { return nil }
-
-func (nonRecoverableRuntime) Start(context.Context, notebookdriver.StartRequest) (*notebookdriver.StartedHandle, error) {
-	return &notebookdriver.StartedHandle{}, nil
-}
-func (nonRecoverableRuntime) Logs(context.Context, string, string, bool, func(workloadlog.Line) error) error {
-	return nil
-}
-func (nonRecoverableRuntime) RemoveLog(string) error             { return nil }
-func (nonRecoverableRuntime) Stop(context.Context, string) error { return nil }
-
-func TestRecoveredNotebookLateExitKeepsReplacementPort(t *testing.T) {
-	rt := &fakeRuntime{}
-	var lateExit func(string)
-	rt.recoverFn = func(_ context.Context, recovered func(notebookdriver.RecoveredHandle) func(string), _ func(notebookdriver.RecoveredHandle, string)) error {
-		lateExit = recovered(notebookdriver.RecoveredHandle{ProjectID: "proj", Name: "nb", Port: 18888})
-		return nil
-	}
-	d, reports := newTestDriver(t, rt)
-	d.cfg.PortRange = "18888-18888"
-	if err := d.Recover(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if err := d.Stop(context.Background(), &notebook.NotebookServer{ProjectID: "proj", Name: "nb"}); err != nil {
-		t.Fatal(err)
-	}
-	awaitReport(t, reports)
-	if _, err := d.Start(context.Background(), testSpec("proj", "other"), &notebook.NotebookVolume{WorkDir: t.TempDir()}, ""); err != nil {
-		t.Fatal(err)
-	}
-	awaitReport(t, reports)
-	lateExit(notebook.StatusStopped)
-	if _, err := d.allocatePort(); err == nil {
-		t.Fatal("late recovered exit released another notebook's port")
-	}
-}
-
 // The server prints its start arguments, so its token must not reach the log, nor
-// may the values of its env. The backends hand out what it printed.
+// may the values of its env. The engines hand out what it printed.
 func TestNotebookLogHidesTokenAndEnv(t *testing.T) {
-	d, _ := newTestDriver(t, &fakeRuntime{printed: []string{"started with tok-1234567890", "logging in with hunter2-secret", "ready"}})
+	d, backend, _ := newTestDriver(t)
+	backend.engine.Printed = []string{"started with tok-1234567890", "logging in with hunter2-secret", "ready"}
 	d.cfg.EnvResolver = func(context.Context, string, []manifest.EnvVar) ([]string, error) {
 		return []string{"PASSWORD=hunter2-secret"}, nil
 	}

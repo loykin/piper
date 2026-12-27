@@ -3,8 +3,7 @@ import type { HistoryEntry } from '@/shared/history'
 
 // NotebookServer mirrors the backend's NotebookServerResponse DTO
 // (internal/notebook/model.go), not the internal storage model — `token` (a live
-// Jupyter connection secret) and `pid` (internal-only, never rendered) are
-// never sent over the wire. See docs/reference/openapi.yaml's NotebookServer schema.
+// Jupyter connection secret) is never sent over the wire. See docs/reference/openapi.yaml's NotebookServer schema.
 export interface NotebookServer {
   project_id: string
   name: string

@@ -207,13 +207,18 @@ func (d *Driver) Stop(_ context.Context, handle pipelinedriver.Handle, grace tim
 	if grace <= 0 {
 		grace = 10 * time.Second
 	}
-	err := d.manager.Stop(handle.RuntimeKey, grace)
+	if err := d.manager.Stop(handle.RuntimeKey, grace); err != nil {
+		// provisr also fails for a process that is gone or that it never had.
+		if status, statusErr := d.manager.Status(handle.RuntimeKey); statusErr == nil && status.Running {
+			return err
+		}
+	}
 	_ = d.removeMetadata(handle.RuntimeKey)
 	_ = os.Remove(handle.TaskPath)
 	d.mu.Lock()
 	delete(d.active, handle.RuntimeKey)
 	d.mu.Unlock()
-	return err
+	return nil
 }
 
 // Recover re-attaches to the step's process through its metadata file.

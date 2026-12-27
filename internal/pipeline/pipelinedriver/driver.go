@@ -84,7 +84,8 @@ type ExecSpec struct {
 // Implementations must be safe for concurrent use.
 type Driver interface {
 	// Start launches a new execution unit (subprocess / container)
-	// for the given task and returns a Handle for tracking.
+	// for the given task and returns a Handle for tracking. After an error the
+	// caller calls Stop, because a part of the start may have been done.
 	Start(ctx context.Context, task *proto.Task, spec ExecSpec) (Handle, error)
 
 	// Wait blocks until the execution unit reaches a terminal state or ctx
@@ -93,7 +94,8 @@ type Driver interface {
 	Wait(ctx context.Context, handle Handle) (Exit, error)
 
 	// Stop signals the execution unit to stop and waits up to grace for a
-	// clean exit before force-killing.
+	// clean exit before force-killing. nil means that nothing of the unit runs,
+	// also when it had ended before. After an error it may; the caller asks again.
 	Stop(ctx context.Context, handle Handle, grace time.Duration) error
 
 	// Recover re-attaches to the execution unit an earlier process started for

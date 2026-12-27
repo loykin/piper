@@ -88,9 +88,6 @@ export function ServingDetailPanel({ name }: { name: string }) {
               </Link>
             ) : '—'}
           </PanelTemplate.Row>
-          {service.pid > 0 && (
-            <PanelTemplate.Row label="PID">{service.pid}</PanelTemplate.Row>
-          )}
           <PanelTemplate.Row label="Deployed">{fmtDate(service.created_at)}</PanelTemplate.Row>
           <PanelTemplate.Row label="Updated">{fmtDate(service.updated_at)}</PanelTemplate.Row>
         </dl>

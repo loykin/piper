@@ -1,63 +1,34 @@
-// Package notebookdriver defines the runtime-driver contract for notebooks.
+// Package notebookdriver defines what a host runtime (docker, a process) adds to a
+// notebook: how its hostserver engine starts one. Its life is hostserver.Runtime's.
 package notebookdriver
 
 import (
 	"context"
 
+	"github.com/loykin/piper/internal/hostserver"
 	"github.com/loykin/piper/internal/notebook"
-	"github.com/loykin/piper/internal/workloadlog"
 )
 
-// Driver controls a notebook execution backend.
+// Driver starts notebook servers on the Piper host. The local notebook driver wraps
+// the one the composition root picks.
 type Driver interface {
 	// ValidateSpec rejects a spec this backend cannot run: placement.runtime
 	// must be empty or name the backend's runtime, plus what the backend
 	// needs from its driver block. It is notebook.Driver.ValidateSpec of the
 	// local driver that wraps the backend.
 	ValidateSpec(notebook.Notebook) error
-	Start(context.Context, StartRequest) (*StartedHandle, error)
-	Stop(context.Context, string) error
-	// Logs reads the log of the server with this runtime name as
-	// workloadlog.Read does, unmasked.
-	Logs(ctx context.Context, runtimeName, cursor string, follow bool, emit func(workloadlog.Line) error) error
-	// RemoveLog deletes what is kept of the log of a stopped server.
-	RemoveLog(runtimeName string) error
+	// Env is the Python environment the server uses on the host
+	// (notebook.NotebookServer.Env), "" when it is in the image.
+	Env(spec notebook.Notebook, workDir string) string
+	// Run is hostserver.Launch.Run of the notebook server.
+	Run(ctx context.Context, s hostserver.Server, req RunRequest, onExit func(hostserver.Exit)) error
 }
 
-// Recoverable is implemented by drivers that can rediscover workloads after a
-// server restart.
-type Recoverable interface {
-	Recover(
-		context.Context,
-		func(RecoveredHandle) func(status string),
-		func(RecoveredHandle, string),
-	) error
-}
-
-type RecoveredHandle struct {
-	ProjectID   string
-	Name        string
-	RuntimeName string
-	Port        int
-}
-
-type StartRequest struct {
-	RuntimeName string
-	ProjectID   string
-	Name        string
-	Spec        notebook.Notebook
-	WorkDir     string
-	Port        int
-	Token       string
-	BaseURL     string
-	ExtraEnv    []string // merged plain + resolved secret env vars ("KEY=value")
-	OnExit      func(status, lastLine string)
-}
-
-type StartedHandle struct {
-	Endpoint    string
-	PID         int
-	Token       string
-	EnvPath     string
-	ContainerID string
+// RunRequest is what one notebook server runs.
+type RunRequest struct {
+	Spec     notebook.Notebook
+	WorkDir  string
+	Token    string
+	BaseURL  string
+	ExtraEnv []string // merged plain + resolved secret env vars ("KEY=value")
 }

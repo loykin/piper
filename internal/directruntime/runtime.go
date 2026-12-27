@@ -136,6 +136,7 @@ func (w *Runtime) startStep(ctx context.Context, task *proto.Task, runtimeKey st
 	}
 	handle, err := w.cfg.Driver.Start(ctx, task, spec)
 	if err != nil {
+		w.stop(pdriver.TaskHandle(task, runtimeKey))
 		return pdriver.Handle{}, fmt.Errorf("start job: %w", err)
 	}
 	return handle, nil
@@ -159,8 +160,9 @@ func (w *Runtime) Close(ctx context.Context) error {
 
 var errTimeout = errors.New("task execution timeout")
 
-// recoverRetryEvery is how long Resume waits after the driver could not look.
-var recoverRetryEvery = 5 * time.Second
+// askAgainEvery is how long the runtime waits after the driver could not look for a
+// step or stop it.
+var askAgainEvery = 5 * time.Second
 
 // Resume takes over the step an earlier server process started for the task's
 // attempt and returns at once; its result is reported like a dispatched
@@ -175,7 +177,7 @@ func (w *Runtime) Resume(task *proto.Task) {
 		handle, err := w.cfg.Driver.Recover(context.Background(), task, runtimeKey)
 		for err != nil {
 			slog.Warn("directruntime: could not look for a step started before the restart, trying again", "task_id", task.ID, "err", err)
-			time.Sleep(recoverRetryEvery)
+			time.Sleep(askAgainEvery)
 			handle, err = w.cfg.Driver.Recover(context.Background(), task, runtimeKey)
 		}
 		if w.attach(handle) {
@@ -215,9 +217,23 @@ func (w *Runtime) attach(handle pdriver.Handle) bool {
 		return true
 	}
 	w.mu.Unlock()
+	w.stop(handle)
 	w.release(handle.RuntimeKey)
-	_ = w.cfg.Driver.Stop(context.Background(), handle, 10*time.Second)
 	return false
+}
+
+// stop returns when nothing of the step runs. While the driver cannot stop it, the
+// step keeps its slot and is not reported: a next attempt would write to the same
+// outputs.
+func (w *Runtime) stop(handle pdriver.Handle) {
+	for {
+		err := w.cfg.Driver.Stop(context.Background(), handle, 10*time.Second)
+		if err == nil {
+			return
+		}
+		slog.Warn("directruntime: cannot stop a step, trying again", "task_id", handle.TaskID, "err", err)
+		time.Sleep(askAgainEvery)
+	}
 }
 
 // stepContext ends at the step's deadline, or when the step is canceled. It is
@@ -265,9 +281,7 @@ func (w *Runtime) CancelRun(_ context.Context, runID string) error {
 func (w *Runtime) observe(ctx context.Context, handle pdriver.Handle) {
 	exit, err := w.cfg.Driver.Wait(ctx, handle)
 	if errors.Is(err, context.DeadlineExceeded) {
-		if err := w.cfg.Driver.Stop(context.Background(), handle, 10*time.Second); err != nil {
-			slog.Warn("directruntime: stop at deadline failed", "task_id", handle.TaskID, "err", err)
-		}
+		w.stop(handle)
 		exit, err = pdriver.Exit{InfraFailure: errTimeout}, nil
 	}
 	w.release(handle.RuntimeKey)

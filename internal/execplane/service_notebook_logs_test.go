@@ -2,8 +2,6 @@ package execplane
 
 import (
 	"context"
-	"crypto/sha256"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -33,10 +31,9 @@ func TestServiceAndNotebookLogRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	runtimeName := project.DefaultID + "__demo"
-	hash := sha256.Sum256([]byte(runtimeName))
 	files := map[string]string{
-		filepath.Join(servingProcessDir(outputDir), runtimeName+".log"):                       "from the service\n",
-		filepath.Join(notebooksRoot, ".piper", "processes", fmt.Sprintf("%x.log", hash[:16])): "from the notebook tok-1234567890\n",
+		filepath.Join(servingProcessDir(outputDir), runtimeName+".log"):         "from the service\n",
+		filepath.Join(notebooksRoot, ".piper", "processes", runtimeName+".log"): "from the notebook tok-1234567890\n",
 	}
 	for file, text := range files {
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {

@@ -20,17 +20,17 @@ func NewServingRepo(exec *dbstore.Executor[*sqlx.DB], source string) serving.Rep
 	return &servingRepo{Source: sqlxadapter.NewSource(source, exec)}
 }
 
-const serviceSelectCols = `project_id, name, run_id, artifact, status, reason, endpoint, namespace, pid, yaml, created_by, created_at, updated_at`
+const serviceSelectCols = `project_id, name, run_id, artifact, status, reason, endpoint, namespace, yaml, created_by, created_at, updated_at`
 
 func (r *servingRepo) Create(ctx context.Context, svc *serving.Service) error {
 	now := time.Now()
 	svc.CreatedAt = now
 	svc.UpdatedAt = now
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`INSERT INTO services (project_id, name, run_id, artifact, status, reason, endpoint, namespace, pid, yaml, created_by, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		q := db.Rebind(`INSERT INTO services (project_id, name, run_id, artifact, status, reason, endpoint, namespace, yaml, created_by, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 		_, err := db.ExecContext(ctx, q,
-			svc.ProjectID, svc.Name, svc.RunID, svc.Artifact, svc.Status, svc.Reason, svc.Endpoint, svc.Namespace, svc.PID, svc.YAML, svc.CreatedBy, svc.CreatedAt, svc.UpdatedAt)
+			svc.ProjectID, svc.Name, svc.RunID, svc.Artifact, svc.Status, svc.Reason, svc.Endpoint, svc.Namespace, svc.YAML, svc.CreatedBy, svc.CreatedAt, svc.UpdatedAt)
 		return err
 	})
 }
@@ -53,9 +53,9 @@ func (r *servingRepo) Get(ctx context.Context, projectID, name string) (*serving
 func (r *servingRepo) Update(ctx context.Context, svc *serving.Service) error {
 	svc.UpdatedAt = time.Now()
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`UPDATE services SET run_id=?, artifact=?, status=?, reason=?, endpoint=?, namespace=?, pid=?, yaml=?, updated_at=? WHERE project_id=? AND name=?`)
+		q := db.Rebind(`UPDATE services SET run_id=?, artifact=?, status=?, reason=?, endpoint=?, namespace=?, yaml=?, updated_at=? WHERE project_id=? AND name=?`)
 		_, err := db.ExecContext(ctx, q,
-			svc.RunID, svc.Artifact, svc.Status, svc.Reason, svc.Endpoint, svc.Namespace, svc.PID, svc.YAML, svc.UpdatedAt, svc.ProjectID, svc.Name)
+			svc.RunID, svc.Artifact, svc.Status, svc.Reason, svc.Endpoint, svc.Namespace, svc.YAML, svc.UpdatedAt, svc.ProjectID, svc.Name)
 		return err
 	})
 }
@@ -64,14 +64,14 @@ func (r *servingRepo) Upsert(ctx context.Context, svc *serving.Service) error {
 	now := time.Now()
 	svc.UpdatedAt = now
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`INSERT INTO services (project_id, name, run_id, artifact, status, reason, endpoint, namespace, pid, yaml, created_by, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		q := db.Rebind(`INSERT INTO services (project_id, name, run_id, artifact, status, reason, endpoint, namespace, yaml, created_by, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 ON CONFLICT(project_id, name) DO UPDATE SET
 			 	run_id=EXCLUDED.run_id, artifact=EXCLUDED.artifact, status=EXCLUDED.status, reason=EXCLUDED.reason,
-				endpoint=EXCLUDED.endpoint, namespace=EXCLUDED.namespace, pid=EXCLUDED.pid, yaml=EXCLUDED.yaml,
+				endpoint=EXCLUDED.endpoint, namespace=EXCLUDED.namespace, yaml=EXCLUDED.yaml,
 				created_by=EXCLUDED.created_by, created_at=EXCLUDED.created_at, updated_at=EXCLUDED.updated_at`)
 		_, err := db.ExecContext(ctx, q,
-			svc.ProjectID, svc.Name, svc.RunID, svc.Artifact, svc.Status, svc.Reason, svc.Endpoint, svc.Namespace, svc.PID, svc.YAML, svc.CreatedBy, now, now)
+			svc.ProjectID, svc.Name, svc.RunID, svc.Artifact, svc.Status, svc.Reason, svc.Endpoint, svc.Namespace, svc.YAML, svc.CreatedBy, now, now)
 		return err
 	})
 }
@@ -95,10 +95,10 @@ func (r *servingRepo) SetStatusEndpoint(ctx context.Context, projectID, name, st
 func (r *servingRepo) SetRuntime(ctx context.Context, svc *serving.Service) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		q := db.Rebind(`UPDATE services
-			SET endpoint=?, pid=?, namespace=?, updated_at=?
+			SET endpoint=?, namespace=?, updated_at=?
 			WHERE project_id=? AND name=?`)
 		_, err := db.ExecContext(ctx, q,
-			svc.Endpoint, svc.PID, svc.Namespace, time.Now(), svc.ProjectID, svc.Name)
+			svc.Endpoint, svc.Namespace, time.Now(), svc.ProjectID, svc.Name)
 		return err
 	})
 }

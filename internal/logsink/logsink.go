@@ -17,6 +17,19 @@ const (
 	StreamCombined = "combined"
 )
 
+// A service's and a notebook server's lines are stored under a run id of
+// their own, no real run's, and one step name. A name has one log across its
+// deployments and starts.
+
+// RuntimeStep is the step name of service and notebook server lines.
+const RuntimeStep = "runtime"
+
+// ServiceRunID is the run id of the lines of service name.
+func ServiceRunID(name string) string { return "svc:" + name }
+
+// NotebookRunID is the run id of the lines of notebook server name.
+func NotebookRunID(name string) string { return "nb:" + name }
+
 // LogSink receives log lines collected from a running process and hands them
 // to the Store. Append is non-blocking; Stop flushes any buffered lines and
 // waits for the background goroutine to exit.

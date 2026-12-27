@@ -1256,6 +1256,8 @@ export interface paths {
             header?: never;
             path: {
                 project_id: components["parameters"]["ProjectID"];
+                id: components["parameters"]["RunID"];
+                step: string;
             };
             cookie?: never;
         };
@@ -1263,12 +1265,12 @@ export interface paths {
             parameters: {
                 query?: {
                     /** @description Opaque cursor returned by X-Next-Cursor. */
-                    cursor?: string;
-                    limit?: number;
-                    since?: string;
-                    until?: string;
+                    cursor?: components["parameters"]["LogCursor"];
+                    limit?: components["parameters"]["LogLimit"];
+                    since?: components["parameters"]["LogSince"];
+                    until?: components["parameters"]["LogUntil"];
                     /** @description Available only when the project Member advertises full_text_search. */
-                    search?: string;
+                    search?: components["parameters"]["LogSearch"];
                 };
                 header?: never;
                 path: {
@@ -1307,6 +1309,8 @@ export interface paths {
             header?: never;
             path: {
                 project_id: components["parameters"]["ProjectID"];
+                id: components["parameters"]["RunID"];
+                step: string;
             };
             cookie?: never;
         };
@@ -1314,11 +1318,11 @@ export interface paths {
             parameters: {
                 query?: {
                     /** @description Opaque resume cursor (the id of the last frame received), used when Last-Event-ID is not present. */
-                    cursor?: string;
+                    cursor?: components["parameters"]["LogStreamCursor"];
                 };
                 header?: {
                     /** @description Opaque SSE resume cursor sent automatically by EventSource. */
-                    "Last-Event-ID"?: string;
+                    "Last-Event-ID"?: components["parameters"]["LastEventID"];
                 };
                 path: {
                     project_id: components["parameters"]["ProjectID"];
@@ -2022,6 +2026,104 @@ export interface paths {
                 };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/notebooks/{name}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+                name: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Opaque cursor returned by X-Next-Cursor. */
+                    cursor?: components["parameters"]["LogCursor"];
+                    limit?: components["parameters"]["LogLimit"];
+                    since?: components["parameters"]["LogSince"];
+                    until?: components["parameters"]["LogUntil"];
+                    /** @description Available only when the project Member advertises full_text_search. */
+                    search?: components["parameters"]["LogSearch"];
+                };
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The notebook server's log, one across its starts, oldest line first. */
+                200: {
+                    headers: {
+                        /** @description Opaque cursor for the next page; absent on the final page. */
+                        "X-Next-Cursor"?: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LogLine"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/notebooks/{name}/logs/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+                name: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Opaque resume cursor (the id of the last frame received), used when Last-Event-ID is not present. */
+                    cursor?: components["parameters"]["LogStreamCursor"];
+                };
+                header?: {
+                    /** @description Opaque SSE resume cursor sent automatically by EventSource. */
+                    "Last-Event-ID"?: components["parameters"]["LastEventID"];
+                };
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Server-sent notebook server log stream. Default messages contain LogLine JSON; each log frame has an SSE id for automatic resume; done marks normal completion; stats_error contains {code,message,retryable} JSON for statistics backend failures. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/event-stream": string;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2737,6 +2839,104 @@ export interface paths {
                 };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/services/{name}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+                name: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Opaque cursor returned by X-Next-Cursor. */
+                    cursor?: components["parameters"]["LogCursor"];
+                    limit?: components["parameters"]["LogLimit"];
+                    since?: components["parameters"]["LogSince"];
+                    until?: components["parameters"]["LogUntil"];
+                    /** @description Available only when the project Member advertises full_text_search. */
+                    search?: components["parameters"]["LogSearch"];
+                };
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The service's log, one across its deployments, oldest line first. */
+                200: {
+                    headers: {
+                        /** @description Opaque cursor for the next page; absent on the final page. */
+                        "X-Next-Cursor"?: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LogLine"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/services/{name}/logs/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+                name: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Opaque resume cursor (the id of the last frame received), used when Last-Event-ID is not present. */
+                    cursor?: components["parameters"]["LogStreamCursor"];
+                };
+                header?: {
+                    /** @description Opaque SSE resume cursor sent automatically by EventSource. */
+                    "Last-Event-ID"?: components["parameters"]["LastEventID"];
+                };
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Server-sent service log stream. Default messages contain LogLine JSON; each log frame has an SSE id for automatic resume; done marks normal completion; stats_error contains {code,message,retryable} JSON for statistics backend failures. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/event-stream": string;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5902,8 +6102,6 @@ export interface components {
             id?: number;
             event_id?: string;
             project_id?: string;
-            run_id?: string;
-            step_name?: string;
             /** Format: date-time */
             ts?: string;
             /**
@@ -6083,6 +6281,17 @@ export interface components {
     };
     responses: never;
     parameters: {
+        /** @description Opaque cursor returned by X-Next-Cursor. */
+        LogCursor: string;
+        LogLimit: number;
+        LogSince: string;
+        LogUntil: string;
+        /** @description Available only when the project Member advertises full_text_search. */
+        LogSearch: string;
+        /** @description Opaque resume cursor (the id of the last frame received), used when Last-Event-ID is not present. */
+        LogStreamCursor: string;
+        /** @description Opaque SSE resume cursor sent automatically by EventSource. */
+        LastEventID: string;
         /** @description A Member of this Home (member-local for the Local Member). */
         MemberID: string;
         ProjectID: string;

@@ -18,6 +18,7 @@ import (
 	dockerclient "github.com/moby/moby/client"
 
 	dockerinfra "github.com/loykin/piper/internal/docker"
+	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/notebookdriver"
@@ -129,7 +130,7 @@ func (r *Driver) Start(ctx context.Context, req notebookdriver.StartRequest) (*n
 	// lifetime: it calls Stop() after the stream closes so that all buffered
 	// lines are flushed before the sink is torn down.
 	if req.LogSink != nil {
-		go dockerinfra.StreamLogs(r.client, created.ID, "nb:"+req.Name, "runtime", req.LogSink)
+		go dockerinfra.StreamLogs(r.client, created.ID, logsink.NotebookRunID(req.Name), logsink.RuntimeStep, req.LogSink)
 	}
 
 	wait := r.client.ContainerWait(context.Background(), created.ID, dockerclient.ContainerWaitOptions{

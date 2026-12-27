@@ -9,7 +9,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/httpx"
+	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/statsapi"
+	"github.com/loykin/piper/internal/statsstore"
 )
 
 // HandlerDeps holds all dependencies required by the serving handler.
@@ -20,6 +23,8 @@ type HandlerDeps struct {
 	Restart  func(ctx context.Context, projectID, name string) error
 	Delete   func(ctx context.Context, projectID, name string) error
 	Proxy    http.Handler
+	// Stats holds the services' logs.
+	Stats *statsstore.Store
 }
 
 // Handler is the Gin HTTP handler for the /services domain.
@@ -43,6 +48,8 @@ func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
 	routes.Viewer.GET("/services", h.listServices)
 	routes.Viewer.GET("/services/history", h.listServiceHistory)
 	routes.Viewer.GET("/services/:name", h.getService)
+	routes.Viewer.GET("/services/:name/logs", h.getLogs)
+	routes.Viewer.GET("/services/:name/logs/stream", h.streamLogs)
 
 	routes.Member.POST("/services", h.createService)
 	routes.Member.DELETE("/services/:name", h.deleteService)
@@ -152,6 +159,45 @@ func (h *Handler) getService(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, NewServiceResponse(svc))
+}
+
+// serviceLog finds the log of the service the request names; another project's or
+// a missing one answers 404. It returns false when the response is already
+// written.
+func (h *Handler) serviceLog(c *gin.Context) (statsapi.Log, bool) {
+	projectID, name := currentProjectID(c), c.Param("name")
+	svc, err := h.deps.Services.Get(c.Request.Context(), projectID, name)
+	if httpx.LookupFailed(c, err, svc != nil, "service not found") {
+		return statsapi.Log{}, false
+	}
+	return statsapi.Log{ProjectID: projectID, RunID: logsink.ServiceRunID(name), StepName: logsink.RuntimeStep}, true
+}
+
+// GET /services/:name/logs
+func (h *Handler) getLogs(c *gin.Context) {
+	if log, ok := h.serviceLog(c); ok {
+		statsapi.ListLogs(c, h.deps.Stats, log)
+	}
+}
+
+// GET /services/:name/logs/stream  — SSE, ends when the service has stopped,
+// failed or been deleted
+func (h *Handler) streamLogs(c *gin.Context) {
+	log, ok := h.serviceLog(c)
+	if !ok {
+		return
+	}
+	name := c.Param("name")
+	statsapi.StreamLogs(c, h.deps.Stats, log, func(ctx context.Context) (string, bool) {
+		svc, err := h.deps.Services.Get(ctx, log.ProjectID, name)
+		if err != nil {
+			return "", false
+		}
+		if svc == nil {
+			return StatusStopped, true
+		}
+		return svc.Status, svc.Status == StatusStopped || svc.Status == StatusFailed
+	})
 }
 
 // DELETE /services/:name

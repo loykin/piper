@@ -194,6 +194,13 @@
   `CrashLoopBackOff`: the kubelet shows a container that waits for its restart
   as `terminated` or as `waiting`, whichever it has at hand.
 
+## Logs
+
+- A service's lines are read through `GET /services/{name}/logs` and
+  `…/logs/stream` (viewer), answered by `internal/statsapi` like a step's. A name has
+  one log across its deployments. What a restart of Piper does to it, per runtime:
+  [service-notebook-logs, Limits](../../design/service-notebook-logs.md#limits).
+
 ## Predict proxy
 
 - `services.endpoint` is an address beside the runtime (the cluster's DNS, the Member

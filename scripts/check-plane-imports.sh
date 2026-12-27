@@ -34,6 +34,7 @@ execution_patterns=(
   "^$module/internal/template(/|$)"
   "^$module/internal/schedule(/|$)"
   "^$module/internal/pipeline/run(/|$)"
+  "^$module/internal/statsapi(/|$)"
 )
 
 # Control-plane packages: users and auth, the federation directory and the

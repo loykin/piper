@@ -44,17 +44,6 @@ export interface RunDetail {
   steps: Step[]
 }
 
-export interface LogLine {
-  id: number
-  event_id?: string
-  project_id: string
-  run_id: string
-  step_name: string
-  ts: string
-  stream: 'stdout' | 'stderr' | 'combined'
-  line: string
-}
-
 export interface ArtifactFile {
   path: string
   size: number

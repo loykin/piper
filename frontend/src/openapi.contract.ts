@@ -32,6 +32,7 @@ import type {
   TestCredentialRequest, TestCredentialResult,
 } from '@/features/credentials/types'
 import type { FederationMember, MemberConnection } from '@/features/federation/types'
+import type { LogLine } from '@/features/log-viewer/types'
 import type {
   MLflowIntegration, MLflowIntegrationDetail, MLflowIntegrationRequest, MLflowRunLink, MLflowTestResult,
 } from '@/features/mlflow/types'
@@ -44,7 +45,7 @@ import type {
 } from '@/features/pipelines/types'
 import type { CreateProjectRequest, Project } from '@/features/projects/types'
 import type {
-  ExperimentSummary, LogLine, Run, RunCreated, RunDetail, RunMetric, RunStatus, Step,
+  ExperimentSummary, Run, RunCreated, RunDetail, RunMetric, RunStatus, Step,
   StepArtifacts, SweepRequest, SweepResponse, SweepTrial,
 } from '@/features/runs/types'
 import type {

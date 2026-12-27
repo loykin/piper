@@ -153,6 +153,12 @@
   ProjectRoleViewer. The notebook proxy requires ProjectRoleMember on its own
   route — JupyterLab kernels and terminals execute code — so check the role a
   proxied workload actually needs when adding one there.
+- The server's log (`GET /notebooks/{name}/logs`, `…/logs/stream`) needs the
+  member role too: it shows what the server's users ran. Jupyter prints its
+  start arguments, so both drivers redact its token from the stored lines,
+  beside the values of `options.env` (`TestNotebookLogHasNoToken`). On K8s the
+  token is read back from the StatefulSet's arguments (`notebook.TokensInArgs`),
+  since the log is also read after a restart of Piper.
 - Jupyter never receives the user's Piper credentials; the proxy (HTTP and
   kernel websockets) follows
   [api-conventions#proxies-to-workloads-and-members](api-conventions.md#proxies-to-workloads-and-members).

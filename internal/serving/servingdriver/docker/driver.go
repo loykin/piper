@@ -17,6 +17,7 @@ import (
 	dockerclient "github.com/moby/moby/client"
 
 	dockerinfra "github.com/loykin/piper/internal/docker"
+	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/manifest"
 	iprocess "github.com/loykin/piper/internal/process"
 	"github.com/loykin/piper/internal/serving"
@@ -217,7 +218,7 @@ func (d *Driver) Deploy(ctx context.Context, req servingdriver.DeployRequest) (e
 	endpoint = fmt.Sprintf("http://127.0.0.1:%d", req.Port)
 
 	if req.LogSink != nil {
-		go dockerinfra.StreamLogs(d.client, created.ID, "svc:"+req.Name, "runtime", req.LogSink)
+		go dockerinfra.StreamLogs(d.client, created.ID, logsink.ServiceRunID(req.Name), logsink.RuntimeStep, req.LogSink)
 	}
 
 	wait := d.client.ContainerWait(context.Background(), created.ID, dockerclient.ContainerWaitOptions{

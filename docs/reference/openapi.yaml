@@ -544,31 +544,19 @@ paths:
   /api/projects/{project_id}/runs/{id}/steps/{step}/logs:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
+      - $ref: "#/components/parameters/RunID"
+      - name: step
+        in: path
+        required: true
+        schema: { type: string }
     get:
       x-piper-role: viewer
       parameters:
-        - $ref: "#/components/parameters/RunID"
-        - name: step
-          in: path
-          required: true
-          schema: { type: string }
-        - name: cursor
-          in: query
-          description: Opaque cursor returned by X-Next-Cursor.
-          schema: { type: string }
-        - name: limit
-          in: query
-          schema: { type: integer, minimum: 1, maximum: 5000, default: 1000 }
-        - name: since
-          in: query
-          schema: { type: string, format: date-time }
-        - name: until
-          in: query
-          schema: { type: string, format: date-time }
-        - name: search
-          in: query
-          description: Available only when the project Member advertises full_text_search.
-          schema: { type: string }
+        - $ref: "#/components/parameters/LogCursor"
+        - $ref: "#/components/parameters/LogLimit"
+        - $ref: "#/components/parameters/LogSince"
+        - $ref: "#/components/parameters/LogUntil"
+        - $ref: "#/components/parameters/LogSearch"
       responses:
         "200":
           description: Step logs.
@@ -584,22 +572,16 @@ paths:
   /api/projects/{project_id}/runs/{id}/steps/{step}/logs/stream:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
+      - $ref: "#/components/parameters/RunID"
+      - name: step
+        in: path
+        required: true
+        schema: { type: string }
     get:
       x-piper-role: viewer
       parameters:
-        - $ref: "#/components/parameters/RunID"
-        - name: step
-          in: path
-          required: true
-          schema: { type: string }
-        - name: cursor
-          in: query
-          description: Opaque resume cursor (the id of the last frame received), used when Last-Event-ID is not present.
-          schema: { type: string }
-        - name: Last-Event-ID
-          in: header
-          description: Opaque SSE resume cursor sent automatically by EventSource.
-          schema: { type: string }
+        - $ref: "#/components/parameters/LogStreamCursor"
+        - $ref: "#/components/parameters/LastEventID"
       responses:
         "200":
           description: >-
@@ -905,6 +887,55 @@ paths:
       x-piper-role: member
       responses:
         "204": { description: Notebook server deleted and volume released. }
+  /api/projects/{project_id}/notebooks/{name}/logs:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+      - name: name
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      x-piper-role: member
+      parameters:
+        - $ref: "#/components/parameters/LogCursor"
+        - $ref: "#/components/parameters/LogLimit"
+        - $ref: "#/components/parameters/LogSince"
+        - $ref: "#/components/parameters/LogUntil"
+        - $ref: "#/components/parameters/LogSearch"
+      responses:
+        "200":
+          description: The notebook server's log, one across its starts, oldest line first.
+          headers:
+            X-Next-Cursor:
+              description: Opaque cursor for the next page; absent on the final page.
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/LogLine" }
+  /api/projects/{project_id}/notebooks/{name}/logs/stream:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+      - name: name
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      x-piper-role: member
+      parameters:
+        - $ref: "#/components/parameters/LogStreamCursor"
+        - $ref: "#/components/parameters/LastEventID"
+      responses:
+        "200":
+          description: >-
+            Server-sent notebook server log stream. Default messages contain LogLine JSON;
+            each log frame has an SSE id for automatic resume;
+            done marks normal completion; stats_error contains
+            {code,message,retryable} JSON for statistics backend failures.
+          content:
+            text/event-stream:
+              schema: { type: string }
   /api/projects/{project_id}/notebooks/{name}/start:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1190,6 +1221,55 @@ paths:
       responses:
         "204":
           description: Stopped and deleted.
+  /api/projects/{project_id}/services/{name}/logs:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+      - name: name
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      x-piper-role: viewer
+      parameters:
+        - $ref: "#/components/parameters/LogCursor"
+        - $ref: "#/components/parameters/LogLimit"
+        - $ref: "#/components/parameters/LogSince"
+        - $ref: "#/components/parameters/LogUntil"
+        - $ref: "#/components/parameters/LogSearch"
+      responses:
+        "200":
+          description: The service's log, one across its deployments, oldest line first.
+          headers:
+            X-Next-Cursor:
+              description: Opaque cursor for the next page; absent on the final page.
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/LogLine" }
+  /api/projects/{project_id}/services/{name}/logs/stream:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+      - name: name
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      x-piper-role: viewer
+      parameters:
+        - $ref: "#/components/parameters/LogStreamCursor"
+        - $ref: "#/components/parameters/LastEventID"
+      responses:
+        "200":
+          description: >-
+            Server-sent service log stream. Default messages contain LogLine JSON;
+            each log frame has an SSE id for automatic resume;
+            done marks normal completion; stats_error contains
+            {code,message,retryable} JSON for statistics backend failures.
+          content:
+            text/event-stream:
+              schema: { type: string }
   /api/projects/{project_id}/services/{name}/restart:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -2177,6 +2257,38 @@ components:
       type: http
       scheme: bearer
   parameters:
+    LogCursor:
+      name: cursor
+      in: query
+      description: Opaque cursor returned by X-Next-Cursor.
+      schema: { type: string }
+    LogLimit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 5000, default: 1000 }
+    LogSince:
+      name: since
+      in: query
+      schema: { type: string, format: date-time }
+    LogUntil:
+      name: until
+      in: query
+      schema: { type: string, format: date-time }
+    LogSearch:
+      name: search
+      in: query
+      description: Available only when the project Member advertises full_text_search.
+      schema: { type: string }
+    LogStreamCursor:
+      name: cursor
+      in: query
+      description: Opaque resume cursor (the id of the last frame received), used when Last-Event-ID is not present.
+      schema: { type: string }
+    LastEventID:
+      name: Last-Event-ID
+      in: header
+      description: Opaque SSE resume cursor sent automatically by EventSource.
+      schema: { type: string }
     MemberID:
       name: member_id
       in: path
@@ -2889,8 +3001,6 @@ components:
         id: { type: integer, format: int64 }
         event_id: { type: string }
         project_id: { type: string }
-        run_id: { type: string }
-        step_name: { type: string }
         ts: { type: string, format: date-time }
         stream: { type: string, enum: [stdout, stderr, combined], description: "combined: the source interleaves stdout and stderr (a container or process log)." }
         line: { type: string }

@@ -126,33 +126,6 @@ func NewExperimentSummaryResponses(rows []ExperimentSummary) []ExperimentSummary
 	return out
 }
 
-// LogLineResponse is the API shape of one step log line, in the JSON list
-// and in each frame of the log stream.
-type LogLineResponse struct {
-	ID        int64     `json:"id"`
-	EventID   string    `json:"event_id,omitempty"`
-	ProjectID string    `json:"project_id"`
-	RunID     string    `json:"run_id"`
-	StepName  string    `json:"step_name"`
-	Ts        time.Time `json:"ts"`
-	Stream    string    `json:"stream"`
-	Line      string    `json:"line"`
-}
-
-// NewLogLineResponse builds the API shape of l.
-func NewLogLineResponse(l statsstore.LogLine) LogLineResponse {
-	return LogLineResponse(l)
-}
-
-// NewLogLineResponses builds the API shape of each line; never nil.
-func NewLogLineResponses(lines []statsstore.LogLine) []LogLineResponse {
-	out := make([]LogLineResponse, 0, len(lines))
-	for _, l := range lines {
-		out = append(out, NewLogLineResponse(l))
-	}
-	return out
-}
-
 // MetricPointResponse is the API shape of one recorded metric value.
 type MetricPointResponse struct {
 	ID        int64     `json:"id"`

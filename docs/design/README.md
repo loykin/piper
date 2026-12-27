@@ -90,7 +90,7 @@ Migrations, config changes, and what an existing data_dir sees.
 ## Existing design docs
 
 Except for example-pipeline, federation, project-files, review-agent-executions,
-role-aware-ui, service-port and service-exposure-templates, these predate the change-request
+role-aware-ui, service-port, service-exposure-templates and service-notebook-logs, these predate the change-request
 rule and still carry full design text. Their status lines say where the code and playbooks
 win; merge their lasting content into the tree when they are next reworked.
 
@@ -111,3 +111,4 @@ win; merge their lasting content into the tree when they are next reworked.
 | [role-aware-ui](role-aware-ui.md) | Implemented | [projects-auth](../architecture/components.md#projects-auth), [viewers](../architecture/components.md#viewers), [ui](../architecture/components.md#ui), [contract-rest](../architecture/components.md#contract-rest) |
 | [service-port](service-port.md) | Implemented | [serving](../architecture/components.md#serving) |
 | [service-exposure-templates](service-exposure-templates.md) | Implemented | [serving](../architecture/components.md#serving), [contract-manifest](../architecture/components.md#contract-manifest) |
+| [service-notebook-logs](service-notebook-logs.md) | Implemented | [logs-metrics](../architecture/components.md#logs-metrics), [serving](../architecture/components.md#serving), [notebooks](../architecture/components.md#notebooks), [ui](../architecture/components.md#ui), [contract-rest](../architecture/components.md#contract-rest) |

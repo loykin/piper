@@ -486,14 +486,20 @@ func (d *Driver) ensureNotebookLogStream(ctx context.Context, projectID, name st
 
 	ns := sts.Namespace
 	podName := sts.Name + "-0" // StatefulSet pod naming convention
-	runID := "nb:" + name
+	runID := logsink.NotebookRunID(name)
+	// The server prints its start arguments, the token among them. They are
+	// read from the workload, which is all there is after a restart of Piper.
+	var tokens []string
+	for _, c := range sts.Spec.Template.Spec.Containers {
+		tokens = append(tokens, notebook.TokensInArgs(c.Args)...)
+	}
 
 	go func() {
 		secrets, err := k8smanifest.SecretEnvValues(streamCtx, d.cfg.Client, ns, envSecretName(projectID, name))
 		if err != nil {
 			return
 		}
-		sink := logsink.NewRedactingSink(logsink.NewBufferedLogSink(projectID, d.cfg.LogStore), secrets)
+		sink := logsink.NewRedactingSink(logsink.NewBufferedLogSink(projectID, d.cfg.LogStore), append(secrets, tokens...))
 		defer sink.Stop()
 		req := d.cfg.Client.CoreV1().Pods(ns).GetLogs(podName, &corev1.PodLogOptions{Container: "notebook", Follow: true})
 		rc, err := req.Stream(streamCtx)
@@ -503,7 +509,7 @@ func (d *Driver) ensureNotebookLogStream(ctx context.Context, projectID, name st
 		defer func() { _ = rc.Close() }()
 		sc := bufio.NewScanner(rc)
 		for sc.Scan() {
-			sink.Append(runID, "runtime", logsink.StreamCombined, sc.Text(), time.Now())
+			sink.Append(runID, logsink.RuntimeStep, logsink.StreamCombined, sc.Text(), time.Now())
 		}
 	}()
 }

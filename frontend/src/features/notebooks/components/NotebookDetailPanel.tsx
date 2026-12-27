@@ -5,7 +5,8 @@ import { IconButton } from '@/components/ui/icon-button'
 import StatusBadge from '@/shared/components/StatusBadge'
 import { YamlMirror } from '@/components/ui/yaml-mirror'
 import { useNotebook, useStopNotebook, useStartNotebook } from '@/features/notebooks/hooks'
-import { notebookProxyURL } from '@/features/notebooks/api'
+import { notebookLogsStreamURL, notebookProxyURL } from '@/features/notebooks/api'
+import { LogViewer } from '@/features/log-viewer/components/LogViewer'
 import { useCan } from '@/features/projects/access'
 import { Link } from '@/lib/router'
 import { fmtDate } from '@/lib/format'
@@ -90,6 +91,12 @@ export function NotebookDetailPanel({ name, projectId }: { name: string; project
           View AI agent executions and approvals
         </Link>
       </PanelTemplate.Section>
+
+      {can('GET /notebooks/{name}/logs/stream') && (
+        <PanelTemplate.Section title="Logs">
+          <LogViewer streamURL={notebookLogsStreamURL(projectId, notebook.name)} reloadKey={notebook.updated_at} />
+        </PanelTemplate.Section>
+      )}
 
       <PanelTemplate.Section title="Notebook YAML">
         <YamlMirror value={notebook.yaml || ''} readOnly className="min-h-[14rem]" />

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notebook"
 	notebookdriver "github.com/loykin/piper/internal/notebook/notebookdriver"
@@ -478,5 +479,31 @@ func TestRecoveredNotebookLateExitKeepsReplacementPort(t *testing.T) {
 	lateExit(notebook.StatusStopped)
 	if _, err := d.allocatePort(); err == nil {
 		t.Fatal("late recovered exit released another notebook's port")
+	}
+}
+
+type logStoreFunc func(logsink.LogBatch) error
+
+func (f logStoreFunc) AppendLog(b logsink.LogBatch) error { return f(b) }
+
+// The server prints its start arguments, so its token must not reach the
+// stored log. The backends (docker, process) write to the sink given here.
+func TestNotebookLogHasNoToken(t *testing.T) {
+	rt := &fakeRuntime{}
+	d, reports := newTestDriver(t, rt)
+	var stored []logsink.LogLine
+	d.cfg.LogStore = logStoreFunc(func(b logsink.LogBatch) error {
+		stored = append(stored, b.Lines...)
+		return nil
+	})
+	if _, err := d.Start(context.Background(), testSpec("proj", "nb"), &notebook.NotebookVolume{ID: "vol-1"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	awaitReport(t, reports)
+	req := rt.lastRequest()
+	req.LogSink.Append(logsink.NotebookRunID("nb"), logsink.RuntimeStep, logsink.StreamStdout, "started with "+req.Token, time.Now())
+	req.LogSink.Stop()
+	if len(stored) != 1 || stored[0].Text != "started with [REDACTED]" {
+		t.Fatalf("stored = %+v, want the token redacted", stored)
 	}
 }

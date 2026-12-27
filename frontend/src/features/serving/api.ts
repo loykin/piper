@@ -46,3 +46,7 @@ export async function listServingHistoryPaged(projectId: string, name: string, l
 export function servicePredictURL(projectId: string, name: string): string {
   return `/projects/${encodeURIComponent(projectId)}/services/predict/${encodeURIComponent(name)}/`
 }
+
+export function serviceLogsStreamURL(projectId: string, name: string): string {
+  return `/api/projects/${encodeURIComponent(projectId)}/services/${encodeURIComponent(name)}/logs/stream`
+}

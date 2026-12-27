@@ -11,7 +11,8 @@ import StatusBadge from '@/shared/components/StatusBadge'
 import RunDAG from '@/features/runs/components/RunDAG'
 import { RunPipelineName } from '@/features/runs/components/RunPipelineName'
 import { StepList } from '@/features/runs/components/StepList'
-import { LogViewer } from '@/features/runs/components/LogViewer'
+import { LogViewer } from '@/features/log-viewer/components/LogViewer'
+import { runLogsStreamURL } from '@/features/runs/api'
 import { parseParams } from '@/features/runs/params'
 import { ValuesPanel } from '@/features/runs/components/ValuesPanel'
 import { MetricsPanel } from '@/features/runs/components/MetricsPanel'
@@ -140,7 +141,13 @@ export default function RunDetailPage() {
       </DetailBodyTemplate.Section>
 
       <DetailBodyTemplate.Section>
-        <LogViewer runId={id!} stepId={selectedStep} attempts={steps.find(s => s.step_name === selectedStep)?.attempts} />
+        {selectedStep && (
+          <LogViewer
+            title={selectedStep}
+            streamURL={runLogsStreamURL(projectId, id!, selectedStep)}
+            reloadKey={steps.find(s => s.step_name === selectedStep)?.attempts}
+          />
+        )}
       </DetailBodyTemplate.Section>
     </DetailBodyTemplate>
 

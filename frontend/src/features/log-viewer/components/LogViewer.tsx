@@ -1,20 +1,22 @@
-// runs feature — Log viewer component
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
-import { useRunLogs, useStatsCapabilities } from '../hooks'
+import { useLogStream, useStatsCapabilities } from '../hooks'
 import { toneFill, warningNotice } from '@/shared/status'
 import { fmtTime } from '@/lib/format'
 
 interface LogViewerProps {
-  runId: string
-  stepId: string | null
-  attempts: number | undefined
+  /** Heading above the log; left out where the section around it has one. */
+  title?: string
+  /** Address of the log's SSE stream. */
+  streamURL: string
+  /** A new value reads the log again (see useLogStream). */
+  reloadKey: string | number | undefined
 }
 
-export function LogViewer({ runId, stepId, attempts }: LogViewerProps) {
-  const { lines, done, error } = useRunLogs(runId, stepId, attempts)
+export function LogViewer({ title, streamURL, reloadKey }: LogViewerProps) {
+  const { lines, done, error } = useLogStream(streamURL, reloadKey)
   const { data: stats } = useStatsCapabilities()
   // Some runtimes (Kubernetes) expose a container's output as one stream and
   // tag each line "combined". The stdout/stderr filter can't split those, so
@@ -37,18 +39,16 @@ export function LogViewer({ runId, stepId, attempts }: LogViewerProps) {
     return !(logSearch && !line.line.toLowerCase().includes(logSearch.toLowerCase()))
   })
 
-  if (!stepId) return null
-
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between">
+      {title && (
         <h3 className="text-sm font-semibold text-foreground">
-          {stepId}
+          {title}
           {!done && (
             <span className={`ml-2 inline-block h-2 w-2 rounded-full animate-pulse ${toneFill.info}`} />
           )}
         </h3>
-      </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         {streamsSeparated && (
           <div className="flex overflow-hidden rounded border border-border text-xs">

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/notebookdriver"
@@ -127,7 +128,7 @@ func (r *Driver) Start(ctx context.Context, req notebookdriver.StartRequest) (*n
 		// Register the collector before starting the process to eliminate the
 		// race where a fast-exiting process fires OnExit before we store the
 		// stop function — which would leak the collector goroutine.
-		stop := processlog.FollowToSink(logFile, "nb:"+req.Name, "runtime", req.LogSink)
+		stop := processlog.FollowToSink(logFile, logsink.NotebookRunID(req.Name), logsink.RuntimeStep, req.LogSink)
 		r.mu.Lock()
 		r.collectors[req.RuntimeName] = stop
 		r.mu.Unlock()

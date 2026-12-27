@@ -72,14 +72,12 @@ func (f fakeSteps) List(context.Context, string, string) ([]*Step, error) { retu
 
 type fakeLogs struct {
 	statsstore.LogBackend
-	query func(statsstore.LogQuery) (statsstore.LogPage, error)
+	query statsstore.LogQuery // the last one
 }
 
-func (f fakeLogs) QueryLogs(_ context.Context, q statsstore.LogQuery) (statsstore.LogPage, error) {
-	if f.query == nil {
-		return statsstore.LogPage{}, nil
-	}
-	return f.query(q)
+func (f *fakeLogs) QueryLogs(_ context.Context, q statsstore.LogQuery) (statsstore.LogPage, error) {
+	f.query = q
+	return statsstore.LogPage{}, nil
 }
 
 type fakeMetrics struct {
@@ -91,14 +89,6 @@ func (f fakeMetrics) QueryMetrics(_ context.Context, q statsstore.MetricQuery) (
 	return f.query(q)
 }
 
-type closeNotifyRecorder struct {
-	*httptest.ResponseRecorder
-}
-
-func (r *closeNotifyRecorder) CloseNotify() <-chan bool {
-	return make(chan bool)
-}
-
 // newTestRouter mounts the handler for project test-proj over runs with
 // default lifecycle functions; deps overrides them.
 func newTestRouter(runs *fakeRuns, deps HandlerDeps) *gin.Engine {
@@ -106,7 +96,7 @@ func newTestRouter(runs *fakeRuns, deps HandlerDeps) *gin.Engine {
 	deps.Runs = runs
 	deps.Steps = fakeSteps{runs: runs}
 	if deps.Stats == nil {
-		deps.Stats = statsstore.NewStore(fakeLogs{}, nil, statsstore.Capabilities{}, nil)
+		deps.Stats = statsstore.NewStore(&fakeLogs{}, nil, statsstore.Capabilities{}, nil)
 	}
 	if deps.Submit == nil {
 		deps.Submit = func(context.Context, SubmitRequest) (string, error) { return "run-1", nil }
@@ -129,37 +119,16 @@ func knownRun(status string) *fakeRuns {
 	return &fakeRuns{run: &Run{ID: "run-1", ProjectID: "test-proj", Status: status}}
 }
 
-func TestGetLogsReturnsOpaqueNextCursorWithoutChangingArrayBody(t *testing.T) {
-	logQuery := statsstore.LogQuery{ProjectID: "test-proj", RunID: "run-1", StepName: "train"}
-	cursor, next := statsstore.CursorForLogQuery(7, logQuery), statsstore.CursorForLogQuery(8, logQuery)
-	logs := fakeLogs{query: func(q statsstore.LogQuery) (statsstore.LogPage, error) {
-		if q.Cursor != cursor || q.Limit != 1 || q.ProjectID != "test-proj" {
-			t.Fatalf("query = %+v", q)
+// A step's log is the run's and the step's; its stream ends with the run.
+func TestStepLogRoutesReadTheStepsLog(t *testing.T) {
+	for _, path := range []string{"/runs/run-1/steps/train/logs", "/runs/run-1/steps/train/logs/stream"} {
+		logs := &fakeLogs{}
+		router := newTestRouter(knownRun(StatusSuccess), HandlerDeps{Stats: statsstore.NewStore(logs, nil, statsstore.Capabilities{}, nil)})
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK || logs.query != (statsstore.LogQuery{ProjectID: "test-proj", RunID: "run-1", StepName: "train"}) {
+			t.Errorf("GET %s: status=%d query=%+v", path, rec.Code, logs.query)
 		}
-		return statsstore.LogPage{Lines: []statsstore.LogLine{{ID: 8}}, NextCursor: next}, nil
-	}}
-	router := newTestRouter(knownRun(StatusRunning), HandlerDeps{Stats: statsstore.NewStore(logs, nil, statsstore.Capabilities{}, nil)})
-
-	rec := httptest.NewRecorder()
-	path := "/runs/run-1/steps/train/logs?cursor=" + cursor + "&limit=1"
-	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
-	if rec.Code != http.StatusOK || rec.Header().Get("X-Next-Cursor") != next {
-		t.Fatalf("status=%d next=%q body=%s", rec.Code, rec.Header().Get("X-Next-Cursor"), rec.Body.String())
-	}
-	if !strings.HasPrefix(rec.Body.String(), "[") {
-		t.Fatalf("legacy array response changed: %s", rec.Body.String())
-	}
-}
-
-func TestGetLogsMapsStatsBackendErrorToRetryable503(t *testing.T) {
-	logs := fakeLogs{query: func(statsstore.LogQuery) (statsstore.LogPage, error) {
-		return statsstore.LogPage{}, fmt.Errorf("clickhouse timed out")
-	}}
-	router := newTestRouter(knownRun(StatusRunning), HandlerDeps{Stats: statsstore.NewStore(logs, nil, statsstore.Capabilities{}, nil)})
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs/run-1/steps/train/logs", nil))
-	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"code":"stats_backend_unavailable"`) || strings.Contains(rec.Body.String(), "clickhouse") {
-		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -179,53 +148,6 @@ func TestRunSubResourcesOfAnUnknownRunAreNotFound(t *testing.T) {
 	}
 }
 
-func TestStreamLogsUsesDistinctStructuredStatsErrorEvent(t *testing.T) {
-	logs := fakeLogs{query: func(statsstore.LogQuery) (statsstore.LogPage, error) {
-		return statsstore.LogPage{}, fmt.Errorf("backend down\nignored: true")
-	}}
-	router := newTestRouter(knownRun(StatusRunning), HandlerDeps{Stats: statsstore.NewStore(logs, nil, statsstore.Capabilities{}, nil)})
-
-	rec := &closeNotifyRecorder{ResponseRecorder: httptest.NewRecorder()}
-	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs/run-1/steps/train/logs/stream", nil))
-	body := rec.Body.String()
-	if !strings.Contains(body, "event: stats_error\n") || strings.Contains(body, "event: error\n") {
-		t.Fatalf("unexpected SSE event: %q", body)
-	}
-	if !strings.Contains(body, `"code":"stats_backend_unavailable"`) || !strings.Contains(body, `"message":"statistics backend unavailable"`) || strings.Contains(body, `ignored`) {
-		t.Fatalf("stats error payload is not structured JSON: %q", body)
-	}
-}
-
-func TestStreamLogsResumesFromLastEventIDAndEmitsIDs(t *testing.T) {
-	logQuery := statsstore.LogQuery{ProjectID: "test-proj", RunID: "run-1", StepName: "train"}
-	resume := statsstore.CursorForLogQuery(42, logQuery)
-	var firstCursor string
-	queries := 0
-	logs := fakeLogs{query: func(q statsstore.LogQuery) (statsstore.LogPage, error) {
-		queries++
-		if queries == 1 {
-			firstCursor = q.Cursor
-			return statsstore.LogPage{Lines: []statsstore.LogLine{{ID: 43, Line: "next"}}}, nil
-		}
-		return statsstore.LogPage{}, nil
-	}}
-	router := newTestRouter(knownRun(StatusSuccess), HandlerDeps{Stats: statsstore.NewStore(logs, nil, statsstore.Capabilities{}, nil)})
-
-	rec := &closeNotifyRecorder{ResponseRecorder: httptest.NewRecorder()}
-	req := httptest.NewRequest(http.MethodGet, "/runs/run-1/steps/train/logs/stream", nil)
-	req.Header.Set("Last-Event-ID", resume)
-	router.ServeHTTP(rec, req)
-	if firstCursor != resume {
-		t.Fatalf("first cursor = %q, want the Last-Event-ID %q", firstCursor, resume)
-	}
-	if !strings.Contains(rec.Body.String(), "id: "+statsstore.CursorForLogQuery(43, logQuery)+"\ndata:") {
-		t.Fatalf("SSE log frame has no resume ID: %q", rec.Body.String())
-	}
-	if !strings.Contains(rec.Body.String(), "event: done\ndata: {\"status\":\"success\"}") {
-		t.Fatalf("SSE stream did not end with done: %q", rec.Body.String())
-	}
-}
-
 func TestGetMetricsReturnsCursorPageWithLegacyArrayBody(t *testing.T) {
 	next := statsstore.CursorForMetricQuery(2, statsstore.MetricQuery{ProjectID: "test-proj", RunID: "run-1", StepName: "train", Keys: []string{"loss"}})
 	metrics := fakeMetrics{query: func(q statsstore.MetricQuery) (statsstore.MetricPage, error) {
@@ -234,7 +156,7 @@ func TestGetMetricsReturnsCursorPageWithLegacyArrayBody(t *testing.T) {
 		}
 		return statsstore.MetricPage{Points: []statsstore.MetricPoint{{ID: 2, Key: "loss"}}, NextCursor: next}, nil
 	}}
-	router := newTestRouter(knownRun(StatusRunning), HandlerDeps{Stats: statsstore.NewStore(fakeLogs{}, metrics, statsstore.Capabilities{}, nil)})
+	router := newTestRouter(knownRun(StatusRunning), HandlerDeps{Stats: statsstore.NewStore(&fakeLogs{}, metrics, statsstore.Capabilities{}, nil)})
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs/run-1/metrics?step=train&key=loss&limit=1", nil))
 	if rec.Code != http.StatusOK || rec.Header().Get("X-Next-Cursor") != next || !strings.HasPrefix(rec.Body.String(), "[") {

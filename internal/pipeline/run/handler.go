@@ -2,10 +2,8 @@ package run
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -17,6 +15,7 @@ import (
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/statsapi"
 	"github.com/loykin/piper/internal/statsstore"
 )
 
@@ -95,15 +94,6 @@ func (h *Handler) getRun(ctx context.Context, projectID, runID string) (*Run, er
 	return r, nil
 }
 
-// statsError keeps an invalid cursor as is and reports any other
-// statistics failure as the backend being unavailable.
-func statsError(err error) error {
-	if errors.Is(err, statsstore.ErrInvalidCursor) {
-		return err
-	}
-	return fmt.Errorf("%w: %v", statsstore.ErrBackendUnavailable, err)
-}
-
 // WriteError answers an error of a run route, and of the routes of other
 // domains that start runs: what the caller did wrong keeps its status and
 // text, anything else is a 500 with the cause only in the log.
@@ -113,10 +103,6 @@ func WriteError(c *gin.Context, err error) {
 		httpx.Error(c, http.StatusNotFound, "run not found")
 	case errors.Is(err, ErrNotFailed):
 		httpx.Error(c, http.StatusConflict, err.Error())
-	case errors.Is(err, statsstore.ErrInvalidCursor):
-		httpx.Error(c, http.StatusBadRequest, err.Error())
-	case errors.Is(err, statsstore.ErrBackendUnavailable):
-		c.JSON(http.StatusServiceUnavailable, httpx.ErrorResponse{Error: "statistics backend unavailable", Code: "stats_backend_unavailable", Retryable: true})
 	case errors.Is(err, pipeline.ErrInvalidRunInput):
 		httpx.Error(c, http.StatusBadRequest, err.Error())
 	default:
@@ -372,135 +358,41 @@ func (h *Handler) listSteps(c *gin.Context) {
 	c.JSON(http.StatusOK, NewStepResponses(steps))
 }
 
+// stepLog finds the log the request names. A run of another project, or none,
+// answers 404, like the run's other sub-resources. It returns false when the
+// response is already written.
+func (h *Handler) stepLog(c *gin.Context) (statsapi.Log, bool) {
+	pid, runID, stepName := projectID(c), c.Param("id"), c.Param("step")
+	if !h.hookGetLogs(c, runID, stepName) {
+		return statsapi.Log{}, false
+	}
+	if _, err := h.getRun(c.Request.Context(), pid, runID); err != nil {
+		WriteError(c, err)
+		return statsapi.Log{}, false
+	}
+	return statsapi.Log{ProjectID: pid, RunID: runID, StepName: stepName}, true
+}
+
 // GET /runs/:id/steps/:step/logs
 func (h *Handler) getLogs(c *gin.Context) {
-	ctx, pid, runID, stepName := c.Request.Context(), projectID(c), c.Param("id"), c.Param("step")
-	if !h.hookGetLogs(c, runID, stepName) {
-		return
+	if log, ok := h.stepLog(c); ok {
+		statsapi.ListLogs(c, h.deps.Stats, log)
 	}
-	query, err := logQueryFromRequest(c, pid, runID, stepName)
-	if err != nil {
-		httpx.Error(c, http.StatusBadRequest, err.Error())
-		return
-	}
-	if _, err := h.getRun(ctx, pid, runID); err != nil {
-		WriteError(c, err)
-		return
-	}
-	page, err := h.deps.Stats.Logs.QueryLogs(ctx, query)
-	if err != nil {
-		WriteError(c, statsError(err))
-		return
-	}
-	if page.NextCursor != "" {
-		c.Header("X-Next-Cursor", page.NextCursor)
-	}
-	c.JSON(http.StatusOK, NewLogLineResponses(page.Lines))
 }
 
-func logQueryFromRequest(c *gin.Context, projectID, runID, stepName string) (statsstore.LogQuery, error) {
-	query := statsstore.LogQuery{ProjectID: projectID, RunID: runID, StepName: stepName, Cursor: c.Query("cursor"), Search: c.Query("search")}
-	if raw := c.Query("limit"); raw != "" {
-		limit, err := strconv.Atoi(raw)
-		if err != nil || limit <= 0 {
-			return query, fmt.Errorf("limit must be a positive integer")
-		}
-		query.Limit = limit
-	}
-	for name, target := range map[string]*time.Time{"since": &query.Since, "until": &query.Until} {
-		if value := c.Query(name); value != "" {
-			parsed, err := time.Parse(time.RFC3339Nano, value)
-			if err != nil {
-				return query, fmt.Errorf("%s must be an RFC3339 timestamp", name)
-			}
-			*target = parsed
-		}
-	}
-	if !query.Since.IsZero() && !query.Until.IsZero() && query.Since.After(query.Until) {
-		return query, fmt.Errorf("since must not be after until")
-	}
-	return query, nil
-}
-
-// GET /runs/:id/steps/:step/logs/stream  — SSE
+// GET /runs/:id/steps/:step/logs/stream  — SSE, ends with the run
 func (h *Handler) streamLogs(c *gin.Context) {
-	ctx, pid, runID, stepName := c.Request.Context(), projectID(c), c.Param("id"), c.Param("step")
-	if !h.hookGetLogs(c, runID, stepName) {
+	log, ok := h.stepLog(c)
+	if !ok {
 		return
 	}
-
-	// A run of another project, or none, answers 404 before the stream
-	// starts, like the run's other sub-resources.
-	if _, err := h.getRun(ctx, pid, runID); err != nil {
-		WriteError(c, err)
-		return
-	}
-
-	c.Header("Content-Type", "text/event-stream")
-	c.Header("Cache-Control", "no-cache")
-	c.Header("Connection", "keep-alive")
-	c.Header("X-Accel-Buffering", "no")
-
-	// The resume cursor is the opaque id of the last frame received:
-	// EventSource sends it as Last-Event-ID on reconnect, and a new
-	// EventSource passes it as ?cursor=.
-	cursor := c.GetHeader("Last-Event-ID")
-	if cursor == "" {
-		cursor = c.Query("cursor")
-	}
-	base := statsstore.LogQuery{ProjectID: pid, RunID: runID, StepName: stepName}
-	writeLines := func(w io.Writer, lines []statsstore.LogLine) {
-		for _, l := range lines {
-			b, _ := json.Marshal(NewLogLineResponse(l))
-			cursor = statsstore.CursorForLogQuery(l.ID, base)
-			_, _ = fmt.Fprintf(w, "id: %s\ndata: %s\n\n", cursor, b)
-		}
-	}
-	query := func() (statsstore.LogPage, error) {
-		q := base
-		q.Cursor = cursor
-		return h.deps.Stats.Logs.QueryLogs(ctx, q)
-	}
-	// Written and flushed frame by frame rather than with c.Stream, which
-	// needs an http.CloseNotifier the relayed writer does not provide; the
-	// request context ends when the client (or the Home's relay) goes away.
-	w := c.Writer
-	w.WriteHeader(http.StatusOK)
-	w.Flush()
-	ticker := time.NewTicker(500 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-		page, err := query()
+	statsapi.StreamLogs(c, h.deps.Stats, log, func(ctx context.Context) (string, bool) {
+		r, err := h.getRun(ctx, log.ProjectID, log.RunID)
 		if err != nil {
-			code, message := "stats_backend_unavailable", "statistics backend unavailable"
-			if errors.Is(err, statsstore.ErrInvalidCursor) {
-				code, message = "invalid_cursor", "invalid statistics cursor"
-			}
-			payload, _ := json.Marshal(gin.H{"code": code, "message": message, "retryable": true})
-			_, _ = fmt.Fprintf(w, "event: stats_error\ndata: %s\n\n", payload)
-			w.Flush()
-			return
+			return "", false
 		}
-		writeLines(w, page.Lines)
-
-		// Check if run has ended
-		r, err := h.getRun(ctx, pid, runID)
-		if err == nil && r.Status != StatusRunning {
-			// Flush remaining logs
-			if tail, err := query(); err == nil {
-				writeLines(w, tail.Lines)
-			}
-			_, _ = fmt.Fprintf(w, "event: done\ndata: {\"status\":%q}\n\n", r.Status)
-			w.Flush()
-			return
-		}
-		w.Flush()
-	}
+		return r.Status, r.Status != StatusRunning
+	})
 }
 
 // GET /runs/:id/metrics
@@ -539,7 +431,7 @@ func (h *Handler) getMetrics(c *gin.Context) {
 	}
 	page, err := h.deps.Stats.Metrics.QueryMetrics(ctx, query)
 	if err != nil {
-		WriteError(c, statsError(err))
+		statsapi.WriteError(c, err)
 		return
 	}
 	if page.NextCursor != "" {

@@ -362,7 +362,8 @@ Artifact store and the workload `/store`.
   (project-scoped keys and token, `/store` for every backend).
 
 ### logs-metrics
-- **Does**: collects step log lines and metrics and stores them in the DB or
+- **Does**: collects the log lines of steps, services and notebook servers,
+  and step metrics, and stores them in the DB or
   an external backend (Elasticsearch, ClickHouse, InfluxDB), behind one
   `statsstore.Store`; queries page with an opaque, query-bound cursor.
 - **Owns**: `logs`, `run_metrics` or the configured external backend.
@@ -370,8 +371,12 @@ Artifact store and the workload `/store`.
   `internal/execplane` (`logStore` and `persistTaskMetrics` in
   `execplane.go`, which redact before any backend). The runtimes and drivers
   hand it their lines through `logsink.Store`, a direct call in the same
-  process; `logsink` only batches them. Read by the run handler
-  (`internal/pipeline/run`) on the owner's project router, reached through
+  process; `logsink` batches them, redacts the values a driver names and owns
+  the ids service and notebook lines are stored under (`ServiceRunID`,
+  `NotebookRunID`, `RuntimeStep`), which no response carries. `statsapi`
+  answers a page or the SSE stream of one log for the run, service and
+  notebook handlers, which first find their resource in the project; they run
+  on the owner's project router, reached through
   [contract-member-project-relay](#contract-member-project-relay);
   `PurgeProject*`. The status of the backends is one type, `StatsStatus`
   (capabilities, `pending_bytes`, `BackendHealth`), built only by
@@ -380,7 +385,7 @@ Artifact store and the workload `/store`.
   `GET /stats/capabilities` for the Log Viewer's degraded notice.
 - **Code**: `internal/statsstore` (contracts, external backends, spool),
   `internal/logstore` (the built-in database backend),
-  `internal/logsink`, `internal/processlog`.
+  `internal/logsink`, `internal/processlog`, `internal/statsapi` (HTTP reads).
 - **Design**: [log-metric-storage-backend](../design/log-metric-storage-backend.md).
 
 ### retention-deletion
@@ -568,7 +573,9 @@ React app embedded in the binary.
   (Files, Notebook Volumes) are project pages in the Data group; Files
   is for project admins. Models (Service) lists the project's uploads: models made
   outside Piper, which only a service reads. The API and YAML call them uploads. A run's artifact opens the deploy form filled in from
-  the address. The example pipeline (`features/pipelines/example.ts`) is an
+  the address. One log viewer (`features/log-viewer`) takes a log's stream
+  address: the run page and the service and notebook panels show it. The
+  example pipeline (`features/pipelines/example.ts`) is an
   ordinary template the UI submits: from the first account screen, New Project
   or the Templates page of a project without it. Agent Access
   (Development) holds the agents' notebook executions and, on its Access

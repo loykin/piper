@@ -476,7 +476,7 @@ func (d *Driver) ensureServingLogStream(ctx context.Context, projectID, name str
 
 	ns := deployment.Namespace
 	labelSelector := metav1.FormatLabelSelector(deployment.Spec.Selector)
-	runID := "svc:" + name
+	runID := logsink.ServiceRunID(name)
 
 	go func() {
 		secrets, err := k8smanifest.SecretEnvValues(streamCtx, d.cfg.Client, ns, accessSecretName(projectID, name))
@@ -498,7 +498,7 @@ func (d *Driver) ensureServingLogStream(ctx context.Context, projectID, name str
 		defer sink.Stop()
 		sc := bufio.NewScanner(rc)
 		for sc.Scan() {
-			sink.Append(runID, "runtime", logsink.StreamCombined, sc.Text(), time.Now())
+			sink.Append(runID, logsink.RuntimeStep, logsink.StreamCombined, sc.Text(), time.Now())
 		}
 	}()
 }

@@ -92,3 +92,7 @@ export async function listVolumeFiles(
 export async function purgeNotebookVolume(projectId: string, id: string): Promise<void> {
   return projectApi(projectId).delete(`/notebook-volumes/${encodeURIComponent(id)}`)
 }
+
+export function notebookLogsStreamURL(projectId: string, name: string): string {
+  return `/api/projects/${encodeURIComponent(projectId)}/notebooks/${encodeURIComponent(name)}/logs/stream`
+}

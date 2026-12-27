@@ -5,7 +5,8 @@ import { useSidePanel } from '@loykin/side-panel'
 import { IconButton } from '@/components/ui/icon-button'
 import StatusBadge from '@/shared/components/StatusBadge'
 import { useService, useStopService, useRestartService } from '@/features/serving/hooks'
-import { servicePredictURL } from '@/features/serving/api'
+import { serviceLogsStreamURL, servicePredictURL } from '@/features/serving/api'
+import { LogViewer } from '@/features/log-viewer/components/LogViewer'
 import { serviceActions } from '@/features/serving/actions'
 import { useProjectId } from '@/features/projects/context'
 import { useCan } from '@/features/projects/access'
@@ -94,6 +95,12 @@ export function ServingDetailPanel({ name }: { name: string }) {
           <PanelTemplate.Row label="Updated">{fmtDate(service.updated_at)}</PanelTemplate.Row>
         </dl>
       </PanelTemplate.Section>
+
+      {can('GET /services/{name}/logs/stream') && (
+        <PanelTemplate.Section title="Logs">
+          <LogViewer streamURL={serviceLogsStreamURL(projectId, service.name)} reloadKey={service.updated_at} />
+        </PanelTemplate.Section>
+      )}
 
       <PanelTemplate.Section title="Service YAML">
         <pre className="overflow-x-auto rounded border border-border bg-muted/30 p-2 text-xs leading-6 text-muted-foreground">

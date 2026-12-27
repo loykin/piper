@@ -13,8 +13,11 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/httpx"
+	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/security"
+	"github.com/loykin/piper/internal/statsapi"
+	"github.com/loykin/piper/internal/statsstore"
 	"github.com/loykin/piper/internal/tunnelproxy"
 )
 
@@ -28,6 +31,8 @@ type HandlerDeps struct {
 	Restart          func(ctx context.Context, projectID, name string) error
 	Delete           func(ctx context.Context, projectID, name string) error
 	PurgeVolume      func(ctx context.Context, projectID, volumeID string) error
+	// Stats holds the notebook servers' logs.
+	Stats *statsstore.Store
 }
 
 // Handler is the Gin HTTP handler for the /notebooks domain.
@@ -56,6 +61,9 @@ func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
 	routes.Member.POST("/notebooks/:name/stop", h.stopNotebook)
 	routes.Member.POST("/notebooks/:name/start", h.startNotebook)
 	routes.Member.DELETE("/notebooks/:name", h.deleteNotebook)
+	// Like the proxy: what the server prints is its users' work.
+	routes.Member.GET("/notebooks/:name/logs", h.getLogs)
+	routes.Member.GET("/notebooks/:name/logs/stream", h.streamLogs)
 
 	if h.deps.Volumes != nil {
 		routes.Viewer.GET("/notebook-volumes", h.listVolumes)
@@ -176,6 +184,45 @@ func (h *Handler) getNotebook(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, NewNotebookServerResponse(nb))
+}
+
+// notebookLog finds the log of the notebook the request names; another project's or
+// a missing one answers 404. It returns false when the response is already
+// written.
+func (h *Handler) notebookLog(c *gin.Context) (statsapi.Log, bool) {
+	projectID, name := currentProjectID(c), c.Param("name")
+	nb, err := h.deps.Notebooks.Get(c.Request.Context(), projectID, name)
+	if httpx.LookupFailed(c, err, nb != nil, "notebook not found") {
+		return statsapi.Log{}, false
+	}
+	return statsapi.Log{ProjectID: projectID, RunID: logsink.NotebookRunID(name), StepName: logsink.RuntimeStep}, true
+}
+
+// GET /notebooks/:name/logs
+func (h *Handler) getLogs(c *gin.Context) {
+	if log, ok := h.notebookLog(c); ok {
+		statsapi.ListLogs(c, h.deps.Stats, log)
+	}
+}
+
+// GET /notebooks/:name/logs/stream  — SSE, ends when the notebook has stopped,
+// failed or been deleted
+func (h *Handler) streamLogs(c *gin.Context) {
+	log, ok := h.notebookLog(c)
+	if !ok {
+		return
+	}
+	name := c.Param("name")
+	statsapi.StreamLogs(c, h.deps.Stats, log, func(ctx context.Context) (string, bool) {
+		nb, err := h.deps.Notebooks.Get(ctx, log.ProjectID, name)
+		if err != nil {
+			return "", false
+		}
+		if nb == nil {
+			return StatusStopped, true
+		}
+		return nb.Status, nb.Status == StatusStopped || nb.Status == StatusFailed
+	})
 }
 
 // POST /notebooks/:name/stop — halts the process, preserves record and work dir.

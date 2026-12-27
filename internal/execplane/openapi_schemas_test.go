@@ -34,6 +34,7 @@ import (
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/serving"
+	"github.com/loykin/piper/internal/statsapi"
 	"github.com/loykin/piper/internal/template"
 	"github.com/loykin/piper/internal/upload"
 	"github.com/loykin/piper/internal/viewer"
@@ -130,7 +131,7 @@ var openAPISchemaTypes = []schemaBinding{
 	{"RunStatus", goTypeOf[run.RunStatusResponse](), responseSchema},
 	{"Step", goTypeOf[run.StepResponse](), responseSchema},
 	{"ExperimentSummary", goTypeOf[run.ExperimentSummaryResponse](), responseSchema},
-	{"LogLine", goTypeOf[run.LogLineResponse](), responseSchema},
+	{"LogLine", goTypeOf[statsapi.LogLineResponse](), responseSchema},
 	{"RunMetric", goTypeOf[run.MetricPointResponse](), responseSchema},
 	{"StepArtifacts", goTypeOf[run.StepArtifacts](), responseSchema},
 	// schedules (internal/schedule)

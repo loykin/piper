@@ -135,6 +135,7 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 		Restart:  p.RestartService,
 		Delete:   p.DeleteService,
 		Proxy:    p.serving.proxy,
+		Stats:    p.stats,
 	})
 	servingHandler.RegisterRoutes(routes)
 
@@ -148,6 +149,7 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 		Restart:          p.notebookManager.Restart,
 		Delete:           p.notebookManager.Delete,
 		PurgeVolume:      p.notebookManager.PurgeVolume,
+		Stats:            p.stats,
 	})
 	notebookHandler.RegisterRoutes(routes)
 

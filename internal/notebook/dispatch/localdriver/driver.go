@@ -245,7 +245,9 @@ func (d *Driver) startAsync(ctx context.Context, spec notebook.Notebook, project
 	logRuntimeStart(rn, workDir, port)
 	var nbSink logsink.LogSink
 	if d.cfg.LogStore != nil {
-		nbSink = logsink.NewRedactingSink(logsink.NewBufferedLogSink(projectID, d.cfg.LogStore), logsink.ValuesFromEnv(extraEnv))
+		// The server prints its start arguments, the token among them.
+		secrets := append(logsink.ValuesFromEnv(extraEnv), token)
+		nbSink = logsink.NewRedactingSink(logsink.NewBufferedLogSink(projectID, d.cfg.LogStore), secrets)
 	}
 
 	started, err := d.driver.Start(ctx, notebookdriver.StartRequest{

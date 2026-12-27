@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/loykin/piper/internal/logsink"
 	"github.com/loykin/piper/internal/manifest"
 	processinfra "github.com/loykin/piper/internal/process"
 	"github.com/loykin/piper/internal/processlog"
@@ -88,7 +89,7 @@ func (d *Driver) Deploy(_ context.Context, req servingdriver.DeployRequest) (str
 	_ = f.Close()
 
 	if req.LogSink != nil {
-		stop := processlog.FollowToSink(logFile, "svc:"+req.Name, "runtime", req.LogSink)
+		stop := processlog.FollowToSink(logFile, logsink.ServiceRunID(req.Name), logsink.RuntimeStep, req.LogSink)
 		d.mu.Lock()
 		d.collectors[req.RuntimeName] = stop
 		d.mu.Unlock()

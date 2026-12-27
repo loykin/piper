@@ -1,8 +1,8 @@
 // runs feature hooks — React Query wrappers
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import * as api from './api'
-import type { CreateSweepInput, LogLine, RunFilter } from './types'
+import type { CreateSweepInput, RunFilter } from './types'
 import { stepsRefetchInterval } from './status'
 import { useProjectId } from '@/features/projects/context'
 import { backgroundPolling, backgroundPollingNotifications } from '@/lib/query'
@@ -14,7 +14,6 @@ export const runKeys = {
   steps: (projectId: string, id: string) => ['runs', projectId, id, 'steps'] as const,
   metrics: (projectId: string, id: string) => ['runs', projectId, id, 'metrics'] as const,
   artifacts: (projectId: string, runId: string) => ['runs', projectId, runId, 'artifacts'] as const,
-  statsCapabilities: (projectId: string) => ['runs', projectId, 'stats-capabilities'] as const,
   experiments: (projectId: string, name: string, limit: number, offset: number) => ['experiments', projectId, name, limit, offset] as const,
 }
 
@@ -25,16 +24,6 @@ export function useExperimentsPaged(name: string, limit: number, offset: number)
     queryFn: () => api.listExperimentsPaged(projectId, name, limit, offset),
     enabled: !!projectId,
     placeholderData: prev => prev,
-    ...backgroundPolling(5000),
-  })
-}
-
-export function useStatsCapabilities() {
-  const projectId = useProjectId()
-  return useQuery({
-    queryKey: runKeys.statsCapabilities(projectId),
-    queryFn: () => api.getStatsCapabilities(projectId),
-    enabled: !!projectId,
     ...backgroundPolling(5000),
   })
 }
@@ -175,55 +164,4 @@ export function useCreateSweep() {
       void qc.invalidateQueries({ queryKey: ['experiments', projectId] })
     },
   })
-}
-
-// Streaming log hook using SSE. The stream ends with the run, so a new attempt
-// of the step (`attempts`) opens a new one.
-export function useRunLogs(runId: string, stepId: string | null, attempts: number | undefined) {
-  const projectId = useProjectId()
-  const [lines, setLines] = useState<LogLine[]>([])
-  const [done, setDone] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    setLines([])
-    setDone(false)
-    setError(null)
-    if (!stepId || !projectId) return
-
-    let closed = false
-    let cursor = ''
-    let es: EventSource | null = null
-    let retry: ReturnType<typeof setTimeout> | null = null
-    const connect = () => {
-      if (closed) return
-      es = new EventSource(api.runLogsStreamURL(projectId, runId, stepId, cursor))
-      es.onopen = () => setError(null)
-      es.onmessage = (ev) => {
-        if (ev.lastEventId) cursor = ev.lastEventId
-        try {
-          const line = JSON.parse(ev.data as string) as LogLine
-          setLines(prev => [...prev, line])
-        } catch {
-          return // skip a malformed log line; the stream carries on
-        }
-      }
-      es.addEventListener('done', () => { setDone(true); es?.close() })
-      es.addEventListener('stats_error', (event) => {
-        try {
-          const payload = JSON.parse((event as MessageEvent<string>).data) as { message?: string }
-          setError(payload.message ?? 'The statistics backend is unavailable.')
-        } catch {
-          setError('The statistics backend is unavailable.')
-        }
-        es?.close()
-        retry = setTimeout(connect, 2000)
-      })
-      es.onerror = () => setError(prev => prev ?? 'The log stream was disconnected.')
-    }
-    connect()
-    return () => { closed = true; es?.close(); if (retry) clearTimeout(retry) }
-  }, [projectId, runId, stepId, attempts])
-
-  return { lines, done, error }
 }

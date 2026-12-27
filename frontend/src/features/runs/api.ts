@@ -1,15 +1,14 @@
 // runs feature API
 export type {
-  Run, RunDetail, Step, LogLine,
+  Run, RunDetail, Step,
   ArtifactFile, ArtifactEntry, StepArtifacts, RunFilter,
   CreateSweepInput, SweepRequest, SweepResponse, ExperimentSummary, RunMetric, RunMetrics,
 } from './types'
 
 import type {
-  Run, RunCreated, RunDetail, RunStatus, Step, LogLine, StepArtifacts, RunFilter,
+  Run, RunCreated, RunDetail, RunStatus, Step, StepArtifacts, RunFilter,
   CreateSweepInput, SweepRequest, SweepResponse, ExperimentSummary, RunMetric, RunMetrics,
 } from './types'
-import type { StatsStatus } from '@/features/backends/types'
 import { projectApi, type Paged } from '@/lib/api'
 
 function runListParams(filter?: RunFilter): URLSearchParams {
@@ -74,39 +73,8 @@ export async function retryRun(projectId: string, id: string): Promise<RunStatus
   return projectApi(projectId).post<RunStatus>(`/runs/${encodeURIComponent(id)}/retry`)
 }
 
-export interface RunLogPageOptions {
-  cursor?: string
-  limit?: number
-  since?: string
-  until?: string
-}
-
-export async function getRunLogPage(
-  projectId: string,
-  runID: string,
-  step: string,
-  options: RunLogPageOptions = {},
-): Promise<{ lines: LogLine[]; nextCursor: string | null }> {
-  const params = new URLSearchParams()
-  if (options.cursor) params.set('cursor', options.cursor)
-  if (options.limit) params.set('limit', String(options.limit))
-  if (options.since) params.set('since', options.since)
-  if (options.until) params.set('until', options.until)
-  const query = params.toString()
-  const response = await projectApi(projectId).getCursorList<LogLine>(
-    `/runs/${encodeURIComponent(runID)}/steps/${encodeURIComponent(step)}/logs${query ? `?${query}` : ''}`,
-  )
-  return { lines: response.items, nextCursor: response.nextCursor }
-}
-
-/** The Member's statistics backends status, for the Log Viewer's degraded notice. */
-export async function getStatsCapabilities(projectId: string): Promise<StatsStatus> {
-  return projectApi(projectId).get<StatsStatus>('/stats/capabilities')
-}
-
-export function runLogsStreamURL(projectId: string, runID: string, step: string, cursor?: string): string {
-  const base = `/api/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(runID)}/steps/${encodeURIComponent(step)}/logs/stream`
-  return cursor ? `${base}?cursor=${encodeURIComponent(cursor)}` : base
+export function runLogsStreamURL(projectId: string, runID: string, step: string): string {
+  return `/api/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(runID)}/steps/${encodeURIComponent(step)}/logs/stream`
 }
 
 export async function listArtifacts(projectId: string, runID: string): Promise<StepArtifacts[]> {

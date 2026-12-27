@@ -1,6 +1,9 @@
 package notebook
 
-import "fmt"
+import (
+	"fmt"
+	"regexp"
+)
 
 const ContainerWorkDir = "/home/jovyan/work"
 
@@ -17,6 +20,24 @@ const ContainerWorkDir = "/home/jovyan/work"
 // permissions).
 const allowHiddenArg = "--ContentsManager.allow_hidden=True"
 
+// tokenArg is the start argument that carries the server's token.
+const tokenArg = "--ServerApp.token="
+
+// TokensInArgs returns the tokens in a Jupyter server's start arguments, given
+// one by one or inside a launch script, so that a driver can redact them from
+// the log of a server it finds running.
+func TokensInArgs(args []string) []string {
+	var tokens []string
+	for _, arg := range args {
+		for _, match := range tokenInArg.FindAllStringSubmatch(arg, -1) {
+			tokens = append(tokens, match[1])
+		}
+	}
+	return tokens
+}
+
+var tokenInArg = regexp.MustCompile(regexp.QuoteMeta(tokenArg) + `([^\s'"]+)`)
+
 // JupyterStartArgs returns the canonical notebook server flags for container
 // runtimes that use start-notebook.py as the entrypoint command.
 // token is the per-start secret Piper's notebook proxy injects; every driver
@@ -25,7 +46,7 @@ func JupyterStartArgs(baseURL, token, rootDir string, port int) []string {
 	return []string{
 		"start-notebook.py",
 		"--ServerApp.base_url=" + baseURL,
-		"--ServerApp.token=" + token,
+		tokenArg + token,
 		"--IdentityProvider.token=" + token,
 		"--ServerApp.root_dir=" + rootDir,
 		"--ServerApp.trust_xheaders=True",
@@ -42,7 +63,7 @@ func JupyterStartArgs(baseURL, token, rootDir string, port int) []string {
 func JupyterLabArgs(baseURL, token, rootDir string, port int) []string {
 	return []string{
 		"--ServerApp.base_url=" + baseURL,
-		"--ServerApp.token=" + token,
+		tokenArg + token,
 		"--IdentityProvider.token=" + token,
 		"--ServerApp.root_dir=" + rootDir,
 		"--ServerApp.trust_xheaders=True",

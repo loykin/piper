@@ -21,7 +21,7 @@ import { useProjectSystemSettings } from '@/features/system/hooks'
 import { useUploads } from '@/features/uploads/hooks'
 import { useProjectId } from '@/features/projects/context'
 import { Link } from '@/lib/router'
-import { buildYAML, DEFAULT_FORM, serverTemplates, type FormState, type ModelSource } from '../editor'
+import { buildYAML, DEFAULT_FORM, serverTemplates, templateFields, type FormState, type ModelSource } from '../editor'
 import { ApiError } from '@/lib/api'
 import { errorMessage, fmtDay } from '@/lib/format'
 import { CommandInput } from '@/shared/components/CommandInput'
@@ -31,8 +31,10 @@ import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { resourceState } from '@/shared/queryState'
 
 interface DeployFormProps {
-  /** The run artifact to deploy, and the image its task ran in, filled in to start with. */
-  source?: Pick<FormState, 'pipeline' | 'run' | 'step' | 'artifact' | 'image'>
+  /** The run artifact to deploy, filled in to start with. */
+  source?: Pick<FormState, 'pipeline' | 'run' | 'step' | 'artifact'>
+  /** What to serve it with to start with: a template, or the image its task ran in. */
+  server?: { templateKey: string } | { image: string }
   onClose: () => void
   onDeployed: () => void
 }
@@ -259,14 +261,7 @@ function RuntimeSection({
             variant={form.templateKey === key ? 'default' : 'outline'}
             title={tpl.description}
             onClick={() => {
-              const next = {
-                ...form,
-                templateKey: key,
-                image: tpl.image,
-                command: tpl.command,
-                port: tpl.port,
-                healthPath: tpl.healthPath,
-              }
+              const next = { ...form, ...templateFields(runtime, key) }
               for (const [field, fieldValue] of Object.entries(next) as [keyof FormState, FormState[keyof FormState]][]) {
                 setValue(field, fieldValue, { shouldDirty: true, shouldValidate: revalidate })
               }
@@ -404,7 +399,7 @@ export function DeployForm(props: DeployFormProps) {
   return <RuntimeDeployForm {...props} runtime={runtime.type} namespace={runtime.namespaces?.[0] ?? DEFAULT_FORM.k8sNamespace} />
 }
 
-function RuntimeDeployForm({ source, onClose, onDeployed, runtime, namespace }: DeployFormProps & { runtime: string; namespace: string }) {
+function RuntimeDeployForm({ source, server, onClose, onDeployed, runtime, namespace }: DeployFormProps & { runtime: string; namespace: string }) {
   const { data: allRuns = [] } = useRuns({ status: 'success' })
   const { mutateAsync: deploy, isPending: deploying } = useCreateService()
   const uploadsQuery = useUploads()
@@ -413,9 +408,8 @@ function RuntimeDeployForm({ source, onClose, onDeployed, runtime, namespace }: 
 
   const [tab, setTab] = useState<'form' | 'yaml'>('form')
   const [defaultValues] = useState<FormState>(() => {
-    const blank = { ...DEFAULT_FORM, k8sNamespace: namespace }
-    if (!source) return blank
-    return { ...blank, ...source }
+    const start = server && 'templateKey' in server ? templateFields(runtime, server.templateKey) : server
+    return { ...DEFAULT_FORM, k8sNamespace: namespace, ...source, ...start }
   })
   const [yaml, setYaml] = useState(() => buildYAML(defaultValues, runtime))
   const [error, setError] = useState('')

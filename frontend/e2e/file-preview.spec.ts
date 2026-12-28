@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
 const api = 'http://127.0.0.1:18080/api/projects/e2e'
 const ui = '/ui/projects/e2e'
@@ -13,11 +13,12 @@ async function preview(page: Page, file: string) {
   return page.getByRole('dialog')
 }
 
-test('Preview shows a report, an image, a table and text of a run', async ({ page, request }) => {
+/** The id of a finished run whose one step ran `script`, in the folder of its output `out`. */
+async function finishedRun(request: APIRequestContext, name: string, script: string[]): Promise<string> {
   const created = await request.post(`${api}/runs`, { data: { yaml: `apiVersion: piper/v1
 kind: Pipeline
 metadata:
-  name: file-preview
+  name: ${name}
 spec:
   steps:
     - name: train
@@ -27,10 +28,7 @@ spec:
           - -c
           - |
             mkdir "$PIPER_OUTPUT_DIR/out" && cd "$PIPER_OUTPUT_DIR/out"
-            printf '%s' '${report}' > report.html
-            printf '%s' '${pixel}' | base64 -d > plot.png
-            printf 'name,score\\n"a, b",0.9\\n' > scores.csv
-            echo plain text > notes.txt
+${script.map(line => `            ${line}`).join('\n')}
       outputs:
         - name: out
           path: out
@@ -38,6 +36,16 @@ spec:
   expect(created.ok(), await created.text()).toBeTruthy()
   const id = ((await created.json()) as { run_id: string }).run_id
   await expect.poll(async () => (await (await request.get(`${api}/runs/${id}`)).json()).run.status, { timeout: 30_000 }).toBe('success')
+  return id
+}
+
+test('Preview shows a report, an image, a table and text of a run', async ({ page, request }) => {
+  const id = await finishedRun(request, 'file-preview', [
+    `printf '%s' '${report}' > report.html`,
+    `printf '%s' '${pixel}' | base64 -d > plot.png`,
+    `printf 'name,score\\n"a, b",0.9\\n' > scores.csv`,
+    'echo plain text > notes.txt',
+  ])
 
   await page.goto(`${ui}/runs/${id}`)
   const frame = (await preview(page, 'report.html')).frameLocator('iframe')
@@ -55,6 +63,21 @@ spec:
   await page.keyboard.press('Escape')
 
   await expect(await preview(page, 'notes.txt')).toContainText('plain text')
+  await page.keyboard.press('Escape')
+
+  // No event file, no button.
+  await expect(page.getByRole('button', { name: 'Deploy train/out' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'TensorBoard train/out' })).toHaveCount(0)
+})
+
+test('an artifact with TensorBoard logs opens the deploy form with that template', async ({ page, request }) => {
+  const id = await finishedRun(request, 'tensorboard-logs', ['echo x > events.out.tfevents.1.host'])
+  await page.goto(`${ui}/runs/${id}`)
+  await page.getByRole('button', { name: 'TensorBoard train/out' }).click()
+  await expect(page.locator('#deploy-artifact')).toContainText('out')
+  await page.getByRole('tab', { name: 'YAML', exact: true }).click()
+  await expect(page.locator('.cm-content')).toContainText('--logdir=$PIPER_MODEL_DIR')
+  await expect(page.locator('.cm-content')).toContainText(id)
 })
 
 test('the notebook form names the key a credential variable still needs', async ({ page }) => {

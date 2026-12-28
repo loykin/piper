@@ -5,6 +5,7 @@ import { PanelTemplate } from '@loykin/designkit'
 import { artifactDownloadURL } from '../api'
 import { useCan } from '@/features/projects/access'
 import { taskImage } from '@/features/pipelines/editor'
+import { isTensorBoardLog } from '@/shared/filePreview'
 import { FilePreviewDialog, type PreviewFile } from '@/shared/components/FilePreviewDialog'
 import { useNavigate } from '@/lib/router'
 import type { Run, StepArtifacts } from '../types'
@@ -26,8 +27,9 @@ export function ArtifactPanel({ projectId, run, artifacts }: ArtifactPanelProps)
   // The deploy form offers successful runs only.
   const canDeploy = can('POST /services') && run.status === 'success'
 
-  function deploy(step: string, artifact: string) {
-    const source = new URLSearchParams({ pipeline: run.pipeline_name, run: run.id, step, artifact, image: taskImage(run.pipeline_yaml, step) })
+  /** Opens the deploy form with the artifact and what to serve it with. */
+  function deploy(step: string, artifact: string, server: { image: string } | { template: string }) {
+    const source = new URLSearchParams({ pipeline: run.pipeline_name, run: run.id, step, artifact, ...server })
     void navigate(`/projects/${projectId}/serving/new?${source.toString()}`)
   }
 
@@ -48,10 +50,22 @@ export function ArtifactPanel({ projectId, run, artifacts }: ArtifactPanelProps)
                       variant="outline"
                       size="sm"
                       aria-label={`Deploy ${sa.step}/${art.name}`}
-                      onClick={() => deploy(sa.step, art.name)}
+                      onClick={() => deploy(sa.step, art.name, { image: taskImage(run.pipeline_yaml, sa.step) })}
                       className="h-6 px-2 text-xs"
                     >
                       Deploy
+                    </Button>
+                  )}
+                  {canDeploy && art.files.some(f => isTensorBoardLog(f.path)) && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-label={`TensorBoard ${sa.step}/${art.name}`}
+                      onClick={() => deploy(sa.step, art.name, { template: 'tensorboard' })}
+                      className="h-6 px-2 text-xs"
+                    >
+                      TensorBoard
                     </Button>
                   )}
                 </div>

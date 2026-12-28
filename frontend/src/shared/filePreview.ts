@@ -23,6 +23,11 @@ export function previewKind(path: string): PreviewKind {
   }
 }
 
+/** Whether a file is a log that TensorBoard reads, by the name its writers give it. */
+export function isTensorBoardLog(path: string): boolean {
+  return path.slice(path.lastIndexOf('/') + 1).startsWith('events.out.tfevents.')
+}
+
 /** The rows of a CSV or TSV text (RFC 4180: a quoted field may hold the
  *  separator, a line break, and a quote written twice). */
 export function parseTable(text: string, separator: ',' | '\t'): string[][] {

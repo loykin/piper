@@ -126,6 +126,14 @@ export const DEFAULT_FORM: FormState = {
   k8sImagePullPolicy: 'Always',
 }
 
+/** The form's fields that a template fills in, or none for an unknown key. */
+export function templateFields(runtime: string, templateKey: string): Partial<FormState> {
+  const template = serverTemplates(runtime)[templateKey]
+  if (!template) return {}
+  const { image, command, port, healthPath } = template
+  return { templateKey, image, command, port, healthPath }
+}
+
 /** The ModelService YAML for `f` on an installation that owns `runtime`. */
 export function buildYAML(f: FormState, runtime: string): string {
   const cmdLines = f.command.split('\n').filter(Boolean).map(c => `      - ${JSON.stringify(c)}`).join('\n')

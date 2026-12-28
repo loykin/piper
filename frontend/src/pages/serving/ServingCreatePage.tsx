@@ -13,8 +13,9 @@ export default function ServingCreatePage() {
   const search = useLocation().search as Record<string, unknown>
   const from = (key: string) => String(search[key] ?? '')
   const source = search.artifact === undefined ? undefined : {
-    pipeline: from('pipeline'), run: from('run'), step: from('step'), artifact: from('artifact'), image: from('image'),
+    pipeline: from('pipeline'), run: from('run'), step: from('step'), artifact: from('artifact'),
   }
+  const server = search.template === undefined ? { image: from('image') } : { templateKey: from('template') }
 
   function goToList() {
     void navigate(`/projects/${projectId}/serving`)
@@ -26,7 +27,7 @@ export default function ServingCreatePage() {
       title={createCopy('Service', 'Deploy').title}
       description="Deploy a pipeline artifact as a managed model serving endpoint."
     >
-      <DeployForm source={source} onClose={goToList} onDeployed={goToList} />
+      <DeployForm source={source} server={server} onClose={goToList} onDeployed={goToList} />
     </DataBodyTemplate>
   )
 }

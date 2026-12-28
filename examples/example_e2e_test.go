@@ -30,7 +30,6 @@ import (
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/store"
-	"gopkg.in/yaml.v3"
 )
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -506,12 +505,8 @@ func TestExampleNotebookServerYAMLs(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var spec notebook.Notebook
-			if err := yaml.Unmarshal(data, &spec); err != nil {
-				t.Fatalf("yaml.Unmarshal: %v", err)
-			}
-			if spec.Metadata.Name == "" {
-				t.Fatal("metadata.name is empty")
+			if _, err := notebook.Parse(data); err != nil {
+				t.Fatalf("notebook.Parse: %v", err)
 			}
 		})
 	}

@@ -125,7 +125,9 @@
   returns; don't choose or check a port above the driver. All three
   runtimes (baremetal, docker, k8s) expand `$VAR`, `${VAR}` and `$(VAR)`
   placeholders such as `$PIPER_MODEL_DIR` in `run.command` against the env
-  the workload gets (`internal/process.ExpandArgs`).
+  the workload gets (`internal/process.ExpandArgs`, called by each serving
+  driver). A name that is not in it stays as written, for a shell to read; never
+  look it up in Piper's own environment, which holds its keys.
 - Serving also has a K8s direct-runtime path:
   `internal/serving/dispatch/localdriver/k8s.Driver` implements `serving.Driver`
   directly against `kubernetes.Interface` (Deployment + Service), the same

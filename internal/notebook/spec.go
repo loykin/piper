@@ -86,8 +86,7 @@ type VolumeSpec struct {
 
 // NotebookPrepareSpec describes pre-start work that can run before notebook launch.
 type NotebookPrepareSpec struct {
-	Presets []string              `yaml:"presets,omitempty"`
-	Steps   []NotebookPrepareStep `yaml:"steps,omitempty"`
+	Steps []NotebookPrepareStep `yaml:"steps,omitempty"`
 }
 
 // NotebookPrepareStep represents one explicit pre-start action. Every

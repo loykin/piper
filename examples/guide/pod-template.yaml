@@ -1,0 +1,38 @@
+apiVersion: piper/v1
+kind: Pipeline
+metadata:
+  name: guide-pod-template
+spec:
+  defaults:
+    driver:
+      k8s:
+        image: python:3.12-slim
+        namespace: piper
+  steps:
+    - name: train
+      run:
+        command: ["sh", "-c", "cat /data/seed.txt && test $REGION = eu"]
+      driver:
+        k8s:
+          pod_template:
+            spec:
+              nodeSelector:
+                kubernetes.io/os: linux
+              initContainers:
+                - name: seed
+                  image: python:3.12-slim
+                  command: ["sh", "-c", "echo seeded > /data/seed.txt"]
+                  volumeMounts:
+                    - name: data
+                      mountPath: /data
+              containers:
+                - name: step
+                  env:
+                    - name: REGION
+                      value: eu
+                  volumeMounts:
+                    - name: data
+                      mountPath: /data
+              volumes:
+                - name: data
+                  emptyDir: {}

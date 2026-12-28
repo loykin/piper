@@ -218,7 +218,9 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 
 	c := k8smanifest.NamedContainer(&podTemplate, "serving")
 	c.Image = spec.Spec.Driver.K8s.Image
-	c.ImagePullPolicy = corev1.PullPolicy(spec.Spec.Driver.K8s.ImagePullPolicy)
+	if policy := spec.Spec.Driver.K8s.ImagePullPolicy; policy != "" {
+		c.ImagePullPolicy = corev1.PullPolicy(policy)
+	}
 	var piperEnv []corev1.EnvVar
 	given := serving.WorkloadEnv(spec, modelDir, rt.Port)
 	for _, key := range slices.Sorted(maps.Keys(given)) {

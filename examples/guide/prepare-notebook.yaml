@@ -1,0 +1,12 @@
+apiVersion: piper/v1
+kind: Notebook
+metadata:
+  name: guide-notebook
+spec:
+  prepare:
+    steps:
+      - type: command
+        command: [".venv/bin/python", "-m", "pip", "install", "-q", "pyyaml"]
+      - type: command
+        command: ["sh", "-c", "echo prepared in $PWD on $(uname) > prepared.txt"]
+  driver: {}

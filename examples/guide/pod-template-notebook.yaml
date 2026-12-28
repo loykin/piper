@@ -1,0 +1,30 @@
+apiVersion: piper/v1
+kind: Notebook
+metadata:
+  name: guide-pod-template
+spec:
+  volume:
+    size: 1Gi
+  prepare:
+    steps:
+      - type: command
+        command: ["sh", "-c", "test $REGION = eu && df /dev/shm"]
+  driver:
+    k8s:
+      image: jupyter/minimal-notebook:latest
+      namespace: piper
+      pod_template:
+        spec:
+          containers:
+            - name: notebook
+              env:
+                - name: REGION
+                  value: eu
+              volumeMounts:
+                - name: shm
+                  mountPath: /dev/shm
+          volumes:
+            - name: shm
+              emptyDir:
+                medium: Memory
+                sizeLimit: 256Mi

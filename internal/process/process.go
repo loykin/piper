@@ -3,7 +3,6 @@ package process
 import (
 	"context"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 )
@@ -52,8 +51,10 @@ func WaitReady(ctx context.Context, url string) error {
 	}
 }
 
-// ExpandArgs replaces $VAR, ${VAR}, and $(VAR) placeholders in each arg.
-// envMap takes precedence; unknown keys fall back to os.Getenv.
+// ExpandArgs replaces $VAR, ${VAR}, and $(VAR) placeholders in each arg with the
+// values of envMap, the environment the workload gets. As in Kubernetes, a name
+// that is not in it stays as written, for a shell to read: Piper's own
+// environment holds its keys and is never looked at.
 func ExpandArgs(args []string, envMap map[string]string) []string {
 	out := make([]string, len(args))
 	for i, a := range args {
@@ -114,7 +115,7 @@ func ExpandVars(s string, envMap map[string]string) string {
 		if v, ok := envMap[key]; ok {
 			b.WriteString(v)
 		} else {
-			b.WriteString(os.Getenv(key))
+			b.WriteString(s[i-1 : end])
 		}
 		i = end
 	}

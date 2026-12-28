@@ -29,7 +29,7 @@ func (d *Driver) ModelDir(hostDir string) string { return hostDir }
 
 // Run implements servingdriver.Driver.
 func (d *Driver) Run(ctx context.Context, s hostserver.Server, req servingdriver.RunRequest, onExit func(hostserver.Exit)) error {
-	spec := processinfra.ProcessSpec{Command: req.Command, Env: req.Env}
+	spec := processinfra.ProcessSpec{Command: processinfra.ExpandArgs(req.Command, req.Env), Env: req.Env}
 	if req.Driver.Process != nil {
 		spec.GPUs = req.Driver.Process.GPUs
 	}

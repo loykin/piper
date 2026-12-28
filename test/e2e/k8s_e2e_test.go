@@ -605,6 +605,70 @@ spec:
 	}
 }
 
+// TestK8sE2E_Guide runs the manifests of docs/guide/pod-template.md. Each fails
+// unless its template reached the pod.
+func TestK8sE2E_Guide(t *testing.T) {
+	requireKubectlCluster(t)
+	piperImage := os.Getenv("PIPER_K8S_E2E_IMAGE")
+	if piperImage == "" {
+		piperImage = "piper/piper:e2e"
+	}
+	ns := fmt.Sprintf("piper-guide-e2e-%d", time.Now().UnixNano())
+	kubectl(t, "create", "namespace", ns)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		_, _ = kubectlContext(ctx, nil, "delete", "namespace", ns, "--ignore-not-found=true")
+	})
+	applyK8sE2EServerManifests(t, ns, piperImage)
+	waitK8sE2EDeployment(t, ns, "piper-server", 90*time.Second)
+	kubectl(t, "-n", ns, "rollout", "status", "deployment/seaweedfs", "--timeout=60s")
+	waitK8sE2ES3Setup(t, ns)
+
+	port := freeK8sE2EPort(t)
+	pfCtx, pfCancel := context.WithCancel(context.Background())
+	pf := exec.CommandContext(pfCtx, "kubectl", "-n", ns, "port-forward", "svc/piper-server", fmt.Sprintf("%d:8080", port))
+	if err := pf.Start(); err != nil {
+		t.Fatalf("start port-forward: %v", err)
+	}
+	t.Cleanup(func() { pfCancel(); _ = pf.Wait() })
+	serverURL := fmt.Sprintf("http://127.0.0.1:%d", port)
+	waitK8sE2EHTTP(t, serverURL+"/health", 30*time.Second)
+	k8sE2ECreateProject(t, serverURL)
+
+	guide := func(name string) string {
+		data, err := os.ReadFile(filepath.Join(repoRoot, "examples/guide", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := strings.ReplaceAll(string(data), "namespace: piper\n", "namespace: "+ns+"\n")
+		if !strings.Contains(text, ns) {
+			t.Fatalf("%s names no namespace to replace", name)
+		}
+		return text
+	}
+
+	runID := k8sE2EPostRun(t, serverURL, guide("pod-template.yaml"))
+	if !waitK8sE2ERunStatus(t, serverURL, runID, "success", 2*time.Minute) {
+		dumpK8sE2EDebug(t, ns)
+		t.Fatal("the pipeline of the guide did not succeed")
+	}
+
+	k8sE2EPostUpload(t, serverURL, "guide-model", "model.txt", "guide")
+	k8sE2EPostService(t, serverURL, guide("pod-template-service.yaml"))
+	serving := k8sE2EServingResourceName("guide-pod-template")
+	waitK8sE2EDeployment(t, ns, serving, 2*time.Minute)
+	if got := kubectl(t, "-n", ns, "get", "deployment", serving, "-o", `jsonpath={.spec.template.metadata.annotations.prometheus\.io/scrape}`); got != "true" {
+		t.Fatalf("annotation of the template = %q", got)
+	}
+
+	k8sE2EPostNotebook(t, serverURL, guide("pod-template-notebook.yaml"), "")
+	if !waitK8sE2ENotebookStatus(t, serverURL, "guide-pod-template", "running", k8sE2ENotebookReadyTimeout) {
+		dumpK8sE2EDebug(t, ns)
+		t.Fatal("the notebook of the guide is not running")
+	}
+}
+
 func requireKubectlCluster(t *testing.T) {
 	t.Helper()
 	if _, err := exec.LookPath("kubectl"); err != nil {

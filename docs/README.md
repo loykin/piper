@@ -7,6 +7,7 @@ whose question it answers.
 
 | Folder | Kind | Answers | Changes when |
 |---|---|---|---|
+| [`guide/`](guide/) | How-to for users | How do I use feature X of Piper? | What a user writes or sees changes; its manifests are files in `examples/guide`, which CI runs |
 | [`architecture/`](architecture/) | Explanation | How is the system shaped, and why? Which component owns which state and contract? | The structure, an owner or a contract changes |
 | [`playbooks/`](playbooks/) | How-to | When I change X, which rules must the code follow? | A coding rule is added, changed or removed |
 | [`decisions/`](decisions/) | ADR | What did we decide, when, and what did we give up? | Never edited after acceptance; superseded by a new ADR |

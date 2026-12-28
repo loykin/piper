@@ -45,6 +45,10 @@
   e2e tests for notebooks and serving, and the engine contract on a real Docker
   daemon (`TestDockerEngineE2E_Contract`). See `.github/workflows/ci.yml` for
   the exact commands.
+- The user guide runs in CI: a manifest shown in `docs/guide` is a part of a file
+  in `examples/guide` (`TestGuideShowsTheExamples`), and the files run on bare
+  metal (`examples/guide_e2e_test.go`) and on Kubernetes (`TestK8sE2E_Guide`). A
+  feature a user writes in a manifest gets a page, a file and a test there.
 - Docker e2e tests in `internal/execplane` (tag `e2e`) skip unless their image
   env is set; run them when touching workload access, serving or the
   Member listener. They need a Linux agent binary

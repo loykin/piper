@@ -73,6 +73,11 @@
   `envFrom[].secretRef`, in containers and init containers) or mounts a
   `hostPath` volume: Piper's own Secrets carry store access, and node files
   are outside the project ([storage](storage.md#configuration-and-reachability)).
+- A step's own `pod_template` replaces the one of `spec.defaults` whole
+  (`mergeK8sDriverSpec`). A driver starts from it: the container of the
+  workload's name (`step`, `notebook`, `serving`; `k8smanifest.NamedContainer`) is
+  the workload's, others are sidecars, and `resources` and `image_pull_policy` of
+  `driver.k8s` replace that container's only when given.
 - `driver.k8s.service_template` and `driver.k8s.ingress_template` are the user's
   start for a ModelService's Service and Ingress: `metadata` and `spec` of the
   Kubernetes types, decoded strictly. A field Piper sets is an error, never

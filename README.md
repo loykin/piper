@@ -1,39 +1,32 @@
 # Piper
 
-Piper is a lightweight ML pipeline orchestrator for jobs, notebooks, and model
-services. It ships as one Go binary with an embedded web UI and executes
-pipeline, notebook, and serving workloads directly and in-process — there is
-no separate worker process and no worker tunnel to operate.
+Piper is a lightweight ML platform: pipelines, notebooks and model services, from
+the first run to a served model. It is one Go binary with the web UI inside, and
+it runs the work itself on bare metal, Docker or Kubernetes.
 
-![Piper pipeline runs](docs/assets/piper-history.jpg)
+![A pipeline run with its steps, parameters, metrics and artifacts](docs/assets/run.png)
 
 Piper is intended for teams that have outgrown cron jobs and CI scripts but do
 not need a full platform such as Kubeflow.
 
 ## What Piper provides
 
-- DAG-based pipelines with dependencies, retries, and parallel steps
-- Direct in-process execution on bare metal, Docker, or Kubernetes
-- Pipeline templates, versioned snapshots, schedules, and runs
-- Logs, metrics, parameters, experiments, and artifacts
-- Jupyter notebook lifecycle management
-- An MCP endpoint per project, so AI agents can read notebooks and run code
-  under the project's execution policy ([Connect an AI agent](#connect-an-ai-agent-mcp))
-- Long-running model service deployment
-- Local or S3-compatible artifact storage
-- Project membership, local users, and credential management
-- Home/Member federation for operating several runtimes from one UI: with
-  `deployment.mode: home` and `home.tunnel_addr`, the server accepts enrolled
-  Member tunnels and relays each Member-owned project's requests to it;
-  `deployment.mode: member` dials a Home outbound and serves no user API or UI,
-  only its workload listener on `runtime.workload_addr`. The tunnel serves
-  TLS with no certificate to create, and each Member enrolls with a token
-  from `piper member token` that never crosses the wire (see
-  [Add a Member](deploy/k8s-member/README.md) and the `deployment:`/`home:`
-  examples in [`config/piper.yaml`](config/piper.yaml)).
-  Known gaps are listed in
-  [docs/design/federation.md](docs/design/federation.md#gaps-against-the-target)
-- An embeddable Go API
+- **Pipelines**: steps with dependencies, retries and parallel branches, written in
+  a visual editor or as YAML; versioned templates, schedules and runs with their
+  logs, metrics, parameters and artifacts; experiments that compare runs
+- **Notebooks**: JupyterLab servers with volumes that stay, whose files a
+  pipeline can run
+- **Model serving**: a run's model or an uploaded one as a long-running service, by
+  hand or after every successful run
+- **AI agents**: an MCP endpoint per project, through which agents read notebooks
+  and run code under the project's execution policy
+  ([Connect an AI agent](#connect-an-ai-agent-mcp))
+- **Storage**: a built-in store or an S3-compatible one, with a file browser
+- **Projects**: members and roles, credentials, alerts to Slack or a webhook, and
+  export of runs to MLflow
+- **Several places, one UI**: a Home runs the UI, and Members on other clusters or
+  hosts run the work ([Several runtimes](#several-runtimes-home-and-members))
+- **Go API** to embed Piper in another program
 
 Piper is not a feature store, distributed training framework, Kubernetes
 scheduler, or full model-governance platform.
@@ -49,7 +42,7 @@ Requirements:
 - pnpm
 
 ```bash
-pnpm install
+pnpm --dir frontend install
 make build
 ./bin/piper server
 ```
@@ -57,7 +50,12 @@ make build
 Open <http://localhost:8080>. On the first visit, Piper asks you to create the
 initial system administrator and offers to add an example pipeline. To see the
 whole way once: run `example-house-price` from Templates, open the run, choose
-Deploy on its `model` artifact, and deploy the service.
+Deploy on its `model` artifact, and deploy the service. **Open** on the service
+calls the model.
+
+![The example pipeline in the editor](docs/assets/editor.png)
+
+![The model of a run, deployed as a service](docs/assets/service.png)
 
 The checked-in [`config/piper.yaml`](config/piper.yaml) configures a
 single-node bare-metal runtime. The server:
@@ -137,19 +135,29 @@ Piper server (:8080)
       or Kubernetes Job / StatefulSet / Deployment
 ```
 
-The server drives its configured runtime directly — a subprocess supervisor,
-the Docker daemon, or the in-cluster Kubernetes API — with no intermediate
-worker process and no outbound worker tunnel. `server.http_addr` serves the
-HTTP API and embedded UI only. A second listener, `runtime.workload_addr`
-(default `:8081`), serves only what workloads and scrapers call: `/store`
-(docker and Kubernetes), `/metrics` and `/health`. `runtime.workload_url`
-points at it, so the address a workload is given carries no `/api`.
+The server drives its one configured runtime itself: a process supervisor, the
+Docker daemon or the Kubernetes API. `server.http_addr` serves the HTTP API and the
+UI only. A second listener, `runtime.workload_addr` (default `:8081`), serves only
+what workloads and scrapers call: `/store` (Docker and Kubernetes), `/metrics` and
+`/health`. `runtime.workload_url` points at it, so the address a workload is given
+carries no `/api`. Workloads open no other connection to the server.
 
-Pipeline subprocesses, containers, and Kubernetes workload Pods do not open
-their own control-plane connection back to the server. Artifact storage is
-the exception: a workload may access the configured artifact endpoint
-directly (`storage.url`, or Piper's own `/store` endpoint when the built-in
-file store is used; see [Artifact storage](#artifact-storage)).
+### Several runtimes: Home and Members
+
+An installation drives one runtime. To use several from one UI, connect
+installations:
+
+```text
+Browser ──► Home (UI, users, API) ◄── dials in ── Member (its own runtime, database, storage)
+                                  ◄── dials in ── Member
+```
+
+Each project belongs to one Member, chosen when the project is created, and runs
+there. A Member needs only an outbound connection to the Home. The tunnel is TLS
+with no certificate to create, and a Member enrolls with a token from
+`piper member token` that never crosses the wire. See
+[Add a Member](deploy/k8s-member/README.md) for the steps and
+[docs/design/federation.md](docs/design/federation.md) for how it works.
 
 ## Configuration
 
@@ -269,11 +277,9 @@ and serving workloads. Pick one:
 Project isolation differs by runtime. Bare metal has **none**: every
 workload runs as the Piper server's OS user and can read any project's data
 and the server's files, so use it for a single trusted team. On Docker and
-Kubernetes, projects are the intended isolation boundary for workload data
-([ADR 0007](docs/decisions/0007-projects-isolate-workload-data.md)); until
-that work lands
-([overview §3.3](docs/architecture/overview.md#33-trust-boundary-per-runtime)),
-no runtime isolates projects from each other.
+Kubernetes a workload reaches only its own project's data. That is not isolation
+against hostile users
+([trust boundary per runtime](docs/architecture/overview.md#33-trust-boundary-per-runtime)).
 
 ```yaml
 # Bare metal — subprocesses on the Piper host.
@@ -340,11 +346,8 @@ writing a result file, since the mounted binary can't execute inside the
 step's Linux container) — the error and exit code depend on the step image's
 init/shell, but none of them produce a working step.
 
-Notebook and serving direct-runtime placement follows the same rule:
-`placement.worker` and `placement.label` are rejected outright (there is
-nothing to route to besides this installation's own configured runtime).
-`placement.runtime` may be left empty or set to match `runtime.type`; any
-other value fails validation before dispatch.
+`placement.runtime` in a Pipeline, Notebook or ModelService manifest may be left
+empty or match `runtime.type`; any other value is refused.
 
 ## Pipeline manifests
 
@@ -406,6 +409,13 @@ use in that run instead; each goes to every step. The full list is the
 
 More examples are available under [`examples`](examples).
 
+### Prepare a step or a notebook
+
+Commands in `run.prepare` run before `run.command`, for example to install packages;
+a notebook has `spec.prepare`. On Kubernetes, `driver.k8s.pod_template` gives a pod
+volumes, init containers, node selectors and sidecars. See the guides on
+[prepare](docs/guide/prepare.md) and [pod_template](docs/guide/pod-template.md).
+
 ### Step metrics
 
 A step reports numbers (accuracy, loss, row counts) in one of two ways.
@@ -451,37 +461,12 @@ value. Metric Alert Rules match them when they are recorded, so for both ways a
 rule fires when the step ends. MLflow export
 does not send metrics: it exports a run's params, tags and status.
 
-### Secrets in manifests
+### Secrets and alerts
 
-A manifest is returned exactly as it was submitted, to every project member
-who can read it, so it round-trips through the editor
-([ADR 0012](docs/decisions/0012-definitions-are-returned-as-stored.md)).
-Do not write a secret into it. Create a project credential of kind
-`generic` (Credentials page) and reference one of its keys from an env
-entry; Piper resolves it when the workload starts:
-
-```yaml
-spec:
-  steps:
-    - name: train
-      options:
-        env:
-          - name: LOG_LEVEL
-            value: info
-          - name: DB_PASSWORD
-            valueFrom:
-              credentialRef:
-                name: training-db   # generic credential
-                key: password       # key in its data
-      run:
-        command: ["python", "train.py"]
-```
-
-Notebook and ModelService manifests take the same list under
-`spec.options.env`. A step that clones a git repository names a `git`
-credential with `run.credentialRef` instead. Log lines and error messages are
-still masked: a referenced value that a workload prints is replaced with
-`[REDACTED]`.
+Do not write a secret into a manifest: every member of the project can read it.
+Create a credential and name it in `options.env`
+([secrets](docs/guide/secrets.md)). Slack or a webhook can tell you of a failed run or
+a metric out of range ([alerts](docs/guide/alerts.md)).
 
 ## Artifact storage
 
@@ -517,8 +502,7 @@ projects/{projectID}/runs/{runID}/{stepName}/{artifactName}/...
 
 S3 is recommended when:
 
-- Docker or Kubernetes workloads need high-throughput direct artifact access
-- artifacts must outlive a server volume
+- artifacts must outlive a server volume or outgrow it
 - multiple control-plane instances share storage
 
 ## Model serving
@@ -700,10 +684,10 @@ spec:
         gpu: "1"
 ```
 
-Bare-metal notebooks require JupyterLab on the Piper host. Docker notebooks
-use `driver.docker.image`. Kubernetes notebooks are launched directly through
-the in-cluster API — the server needs `runtime.in_cluster: true` (or a
-`kubeconfig` outside the cluster), not a separate worker.
+Bare-metal notebooks need `python3` with `venv` on the Piper host. The first start of
+a notebook makes a virtual environment on its volume and installs JupyterLab in it,
+so the host also needs access to a Python package index then. Docker notebooks use
+`driver.docker.image`.
 
 ## Connect an AI agent (MCP)
 
@@ -892,7 +876,6 @@ GET    /api/projects/{project_id}/services/{name}
 DELETE /api/projects/{project_id}/services/{name}
 POST   /api/projects/{project_id}/services/{name}/restart
 
-GET    /api/system/federation/members/{member_id}/settings
 GET    /api/system/federation/members/{member_id}/backends
 GET    /health
 ```
@@ -956,7 +939,7 @@ the API, if you also want the admin screens.
 
 ```bash
 # Build the UI and binary
-pnpm install
+pnpm --dir frontend install
 make build
 
 # Unit tests
@@ -986,9 +969,12 @@ frontend/                  React web application
 internal/app/              Bundling root behind the public API: a Home or a Member process
 internal/controlplane/     Control plane: auth, project directory, federation, UI, /api, the relay
 internal/execplane/        Execution plane: runtimes, Member routers, workload listener, background work
-internal/directruntime/    Shared docker/baremetal direct-runtime execution
+internal/directruntime/    Pipeline steps on docker and baremetal
+internal/hostserver/       Notebook and service lifecycle and ports on docker and baremetal
 internal/k8sruntime/       Direct in-cluster Kubernetes lifecycle components
 internal/membertunnel/     Home/Member federation tunnel
+internal/access/           How a workload reaches the artifact store
+internal/mcp/              MCP endpoint for AI agents
 internal/pipelinedispatch/ Queue execution backends (k8s, docker, baremetal)
 internal/queue/            Dispatch, retry, lease, and idempotency
 internal/store/            SQLite and PostgreSQL repositories

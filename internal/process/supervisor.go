@@ -131,7 +131,7 @@ func NewProcessSupervisor() *ProcessSupervisor {
 // If a process with the same name is already running it is stopped first.
 // When spec.LogFile is set, stdout and stderr are appended to that file.
 func (s *ProcessSupervisor) Start(spec ProcessSpec, onExit ExitHandler) (pid int, endpoint string, err error) {
-	args := ExpandArgs(spec.Command, spec.Env)
+	args := spec.Command
 
 	if spec.LogFile != "" {
 		if mkErr := os.MkdirAll(filepath.Dir(spec.LogFile), 0o755); mkErr != nil {

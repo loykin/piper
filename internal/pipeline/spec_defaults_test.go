@@ -3,6 +3,8 @@ package pipeline
 import (
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
+
 	"github.com/loykin/piper/internal/manifest"
 )
 
@@ -34,5 +36,26 @@ func TestApplyDefaultsMergesRuntimeImageWithStepOptions(t *testing.T) {
 	}
 	if got.K8s == nil || got.K8s.Image != "python:3.12" || got.K8s.Namespace != "jobs" || got.K8s.ImagePullPolicy != "IfNotPresent" {
 		t.Fatalf("k8s defaults not merged: %#v", got.K8s)
+	}
+}
+
+// A step's own pod_template wins whole, whatever it sets; a step without one
+// gets the default's.
+func TestApplyDefaultsKeepsAStepsPodTemplate(t *testing.T) {
+	template := func(gpu string) (tpl corev1.PodTemplateSpec) {
+		tpl.Spec.NodeSelector = map[string]string{"gpu": gpu}
+		return tpl
+	}
+	p := &Pipeline{Spec: PipelineSpec{
+		Defaults: &PipelineDefaults{Driver: manifest.DriverSpec{K8s: &manifest.DriverK8sSpec{Image: "i", PodTemplate: template("default")}}},
+		Steps: []Step{
+			{Name: "own", Driver: manifest.DriverSpec{K8s: &manifest.DriverK8sSpec{PodTemplate: template("own")}}},
+			{Name: "default", Driver: manifest.DriverSpec{K8s: &manifest.DriverK8sSpec{Namespace: "jobs"}}},
+		},
+	}}
+	for _, step := range p.ApplyDefaults().Spec.Steps {
+		if got := step.Driver.K8s.PodTemplate.Spec.NodeSelector["gpu"]; got != step.Name {
+			t.Errorf("step %s: nodeSelector gpu = %q", step.Name, got)
+		}
 	}
 }

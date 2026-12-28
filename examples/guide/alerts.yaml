@@ -1,0 +1,13 @@
+apiVersion: piper/v1
+kind: Pipeline
+metadata:
+  name: guide-alerts
+spec:
+  steps:
+    - name: train
+      run:
+        command: ["sh", "-c", "echo PIPER_METRIC accuracy=0.71; exit 1"]
+  on_failure:
+    notify:
+      - credential_ref: team-slack
+        message: "{{.PipelineName}} failed: run {{.RunID}} of project {{.ProjectID}}"

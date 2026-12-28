@@ -1,0 +1,12 @@
+apiVersion: piper/v1
+kind: Pipeline
+metadata:
+  name: guide-prepare
+spec:
+  steps:
+    - name: train
+      run:
+        prepare:
+          - ["python3", "-m", "venv", ".venv"]
+          - [".venv/bin/python", "-m", "pip", "install", "-q", "pyyaml"]
+        command: [".venv/bin/python", "-c", "import yaml; print('ready', yaml.__version__)"]

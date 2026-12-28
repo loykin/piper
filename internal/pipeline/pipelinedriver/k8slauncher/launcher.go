@@ -306,10 +306,8 @@ func addTaskSecretVolume(tpl *corev1.PodTemplateSpec, secretName string) {
 			DefaultMode: ptrInt32(0444),
 		}},
 	})
-	if len(tpl.Spec.Containers) == 0 {
-		return
-	}
-	tpl.Spec.Containers[0].VolumeMounts = append(tpl.Spec.Containers[0].VolumeMounts, corev1.VolumeMount{
+	c := k8smanifest.NamedContainer(tpl, StepContainer)
+	c.VolumeMounts = append(c.VolumeMounts, corev1.VolumeMount{
 		Name:      "piper-task",
 		MountPath: taskMountPath,
 		ReadOnly:  true,
@@ -465,11 +463,6 @@ func (l *Launcher) buildStepPodTemplate(step pipeline.Step, image string, dirs S
 		tpl = *step.Driver.K8s.PodTemplate.DeepCopy()
 	}
 	tpl.Spec.RestartPolicy = corev1.RestartPolicyNever
-	resources, err := buildResourceRequirements(k8sResources(step.Driver))
-	if err != nil {
-		return corev1.PodTemplateSpec{}, err
-	}
-
 	// Stage 2: piper-required init container (copy agent binary).
 	tpl.Spec.InitContainers = append([]corev1.Container{
 		{
@@ -481,23 +474,29 @@ func (l *Launcher) buildStepPodTemplate(step pipeline.Step, image string, dirs S
 		},
 	}, tpl.Spec.InitContainers...)
 
-	// Stage 3: step container (prepend; user may add sidecars in PodTemplate).
-	tpl.Spec.Containers = append([]corev1.Container{
-		{
-			Name:            StepContainer,
-			Image:           image,
-			ImagePullPolicy: corev1.PullIfNotPresent,
-			Command:         []string{agentBinaryDst},
-			Args:            agentArgs,
-			Env:             buildEnvVars(step.Options.Env, extraEnv...),
-			Resources:       resources,
-			VolumeMounts: []corev1.VolumeMount{
-				{Name: "piper-tools", MountPath: "/piper-tools"},
-				{Name: "piper-outputs", MountPath: dirs.Output},
-				{Name: "piper-inputs", MountPath: dirs.Input},
-			},
-		},
-	}, tpl.Spec.Containers...)
+	// Stage 3: the step's container. The template's own of that name is the
+	// start, and any other is a sidecar.
+	c := k8smanifest.NamedContainer(&tpl, StepContainer)
+	c.Image = image
+	if k := step.Driver.K8s; k != nil && k.ImagePullPolicy != "" {
+		c.ImagePullPolicy = corev1.PullPolicy(k.ImagePullPolicy)
+	} else if c.ImagePullPolicy == "" {
+		c.ImagePullPolicy = corev1.PullIfNotPresent
+	}
+	c.Command, c.Args = []string{agentBinaryDst}, agentArgs
+	c.Env = append(c.Env, buildEnvVars(step.Options.Env, extraEnv...)...)
+	if res := k8sResources(step.Driver); res != (manifest.ResourceSpec{}) {
+		resources, err := buildResourceRequirements(res)
+		if err != nil {
+			return corev1.PodTemplateSpec{}, err
+		}
+		c.Resources = resources
+	}
+	c.VolumeMounts = append(c.VolumeMounts,
+		corev1.VolumeMount{Name: "piper-tools", MountPath: "/piper-tools"},
+		corev1.VolumeMount{Name: "piper-outputs", MountPath: dirs.Output},
+		corev1.VolumeMount{Name: "piper-inputs", MountPath: dirs.Input},
+	)
 
 	// Stage 4: piper-required volumes (append; user volumes preserved).
 	tpl.Spec.Volumes = append(tpl.Spec.Volumes,

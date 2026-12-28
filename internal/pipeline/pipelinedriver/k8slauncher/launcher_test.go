@@ -12,6 +12,7 @@ import (
 	"github.com/loykin/piper/internal/proto"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
@@ -546,4 +547,49 @@ func hasArgPrefix(args []string, prefix string) bool {
 		}
 	}
 	return false
+}
+
+// The template's container named "step" is the step's, and Piper sets its own
+// fields on top; any other container is a sidecar.
+func TestBuildJob_startsFromTheTemplatesStepContainer(t *testing.T) {
+	limits := corev1.ResourceList{"example.com/fpga": resource.MustParse("1")}
+	k8s := &manifest.DriverK8sSpec{ImagePullPolicy: "Always"}
+	k8s.PodTemplate.Spec.Containers = []corev1.Container{
+		{Name: "sidecar", Image: "proxy:1"},
+		{
+			Name: StepContainer, Resources: corev1.ResourceRequirements{Limits: limits},
+			Env:          []corev1.EnvVar{{Name: "A", Value: "template"}, {Name: "B", Value: "template"}},
+			VolumeMounts: []corev1.VolumeMount{{Name: "data", MountPath: "/data"}},
+		},
+	}
+	step := pipeline.Step{Name: "s", Driver: manifest.DriverSpec{K8s: k8s}}
+	step.Options.Env = []manifest.EnvVar{{Name: "B", Value: "options"}}
+	job := mustBuildJob(t, &Launcher{}, makeTask("r", "s", step, pipeline.Pipeline{}), "python:3.12", nil)
+	addTaskSecretVolume(&job.Spec.Template, "task")
+
+	containers := job.Spec.Template.Spec.Containers
+	if len(containers) != 2 || containers[0].Image != "proxy:1" || len(containers[0].VolumeMounts) != 0 {
+		t.Fatalf("containers = %+v, want the sidecar as written and one step container", containers)
+	}
+	c := containers[1]
+	if c.Image != "python:3.12" || c.ImagePullPolicy != corev1.PullAlways || c.Command[0] != agentBinaryDst {
+		t.Fatalf("step container = %+v", c)
+	}
+	if _, ok := c.Resources.Limits["example.com/fpga"]; !ok {
+		t.Fatalf("resources of the template lost: %+v", c.Resources)
+	}
+	env := map[string]string{} // of a repeated name the kubelet takes the last
+	for _, e := range c.Env {
+		env[e.Name] = e.Value
+	}
+	if env["A"] != "template" || env["B"] != "options" {
+		t.Fatalf("env = %+v", c.Env)
+	}
+	mounts := map[string]string{}
+	for _, m := range c.VolumeMounts {
+		mounts[m.Name] = m.MountPath
+	}
+	if mounts["data"] != "/data" || mounts["piper-task"] != taskMountPath || mounts["piper-outputs"] != testDirs.Output {
+		t.Fatalf("mounts = %+v", c.VolumeMounts)
+	}
 }

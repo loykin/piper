@@ -1,0 +1,15 @@
+# User guide
+
+How to use one feature of Piper each. The [README](../../README.md) has the
+installation and the first run.
+
+| Guide | Use it to |
+|---|---|
+| [prepare](prepare.md) | Install packages or do other work before a step or a notebook starts |
+| [pod-template](pod-template.md) | Give a pod volumes, init containers, node selectors, sidecars |
+| [secrets](secrets.md) | Hand a password or a token to a workload without writing it in a manifest |
+| [alerts](alerts.md) | Get a message when a run fails or a metric is out of range |
+
+The manifests in these pages are part of files in
+[`examples/guide`](../../examples/guide), and CI runs those files: on bare metal
+in `examples/guide_e2e_test.go`, on Kubernetes in `TestK8sE2E_Guide`.

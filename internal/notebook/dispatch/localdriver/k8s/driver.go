@@ -255,6 +255,9 @@ func (d *Driver) Start(ctx context.Context, spec notebook.Notebook, vol *noteboo
 
 	c := k8smanifest.NamedContainer(&podTemplate, "notebook")
 	c.Image = image
+	if k := spec.Spec.Driver.K8s; k != nil && k.ImagePullPolicy != "" {
+		c.ImagePullPolicy = corev1.PullPolicy(k.ImagePullPolicy)
+	}
 	env, secretData, err := k8smanifest.WorkloadEnv(ctx, d.cfg.EnvResolver, projectID, spec.Spec.Options.Env, envSecretName(projectID, name))
 	if err != nil {
 		return nil, fmt.Errorf("notebook env resolution: %w", err)

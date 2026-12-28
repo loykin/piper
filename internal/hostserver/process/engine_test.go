@@ -15,9 +15,8 @@ import (
 	"github.com/loykin/piper/internal/workloadlog"
 )
 
-// shell runs script as it is: the supervisor expands $NAME in a command, once.
 func shell(script string) processinfra.ProcessSpec {
-	return processinfra.ProcessSpec{Command: []string{"sh", "-c", "$SCRIPT"}, Env: map[string]string{"SCRIPT": script, "LISTEN_HOST": "127.0.0.1"}}
+	return processinfra.ProcessSpec{Command: []string{"sh", "-c", script}, Env: map[string]string{"LISTEN_HOST": "127.0.0.1"}}
 }
 
 func TestContract(t *testing.T) {

@@ -32,8 +32,8 @@ func TestRun(t *testing.T) {
 	exited := make(chan hostserver.Exit, 1)
 	if err := New(hostprocess.New(t.TempDir())).Run(t.Context(), hostserver.Server{ProjectID: "p", Name: "s", Port: 18080}, servingdriver.RunRequest{
 		Driver:  manifest.DriverSpec{Process: &manifest.DriverProcessSpec{GPUs: "1"}},
-		Command: []string{"sh", "-c", "$SCRIPT"}, // the supervisor expands it, once
-		Env:     map[string]string{"MODEL": "iris", "SCRIPT": `printf %s "$MODEL:$CUDA_VISIBLE_DEVICES" > ` + out},
+		Command: []string{"sh", "-c", `printf %s "$MODEL:$CUDA_VISIBLE_DEVICES" > ` + out},
+		Env:     map[string]string{"MODEL": "iris"},
 	}, func(e hostserver.Exit) { exited <- e }); err != nil {
 		t.Fatal(err)
 	}

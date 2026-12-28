@@ -237,6 +237,7 @@ func TestNotebookIsReadyWhenJupyterListens(t *testing.T) {
 		d, _ := newTestDriver(t, client, time.Second)
 		spec := testSpec("proj", "nb")
 		spec.Spec.Driver.K8s.PodTemplate.Spec.Containers = []corev1.Container{{Name: "notebook", ReadinessProbe: probe}}
+		spec.Spec.Driver.K8s.ImagePullPolicy = "Always"
 		if _, err := d.Start(t.Context(), spec, &notebook.NotebookVolume{ID: "vol-1"}, ""); err != nil {
 			t.Fatal(err)
 		}
@@ -245,6 +246,9 @@ func TestNotebookIsReadyWhenJupyterListens(t *testing.T) {
 			t.Fatal(err)
 		}
 		c := sts.Spec.Template.Spec.Containers[0]
+		if c.ImagePullPolicy != corev1.PullAlways {
+			t.Fatalf("pull policy = %q, want the manifest's", c.ImagePullPolicy)
+		}
 		if c.StartupProbe != nil || c.LivenessProbe != nil || c.ReadinessProbe == nil {
 			t.Fatalf("probes: startup=%v liveness=%v readiness=%v", c.StartupProbe, c.LivenessProbe, c.ReadinessProbe)
 		}

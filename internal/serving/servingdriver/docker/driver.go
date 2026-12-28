@@ -95,7 +95,7 @@ func (d *Driver) containerCreateOptions(s hostserver.Server, req servingdriver.R
 		env = append(env, k+"="+v)
 	}
 	// Expand $VAR / ${VAR} / $(VAR) against the container's own env, as the
-	// baremetal supervisor and the k8s driver do, so one run.command works on
+	// baremetal and k8s drivers do, so one run.command works on
 	// every runtime (PIPER_MODEL_DIR is the container mount path here).
 	command := iprocess.ExpandArgs(req.Command, req.Env)
 	port := network_.MustParsePort(fmt.Sprintf("%d/tcp", s.Port))

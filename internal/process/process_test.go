@@ -1,25 +1,13 @@
 package process
 
-import (
-	"os"
-	"testing"
-)
+import "testing"
 
 func TestExpandVars(t *testing.T) {
-	t.Run("envMap takes precedence over os.Getenv", func(t *testing.T) {
-		t.Setenv("MYVAR", "from_env")
-		envMap := map[string]string{"MYVAR": "from_map"}
-		got := ExpandVars("$MYVAR", envMap)
-		if got != "from_map" {
-			t.Errorf("expected from_map, got %q", got)
-		}
-	})
-
-	t.Run("falls back to os.Getenv when not in envMap", func(t *testing.T) {
-		t.Setenv("FALLBACK_VAR", "env_value")
-		got := ExpandVars("$FALLBACK_VAR", map[string]string{})
-		if got != "env_value" {
-			t.Errorf("expected env_value, got %q", got)
+	t.Run("a name the workload does not have stays as written", func(t *testing.T) {
+		t.Setenv("SERVER_KEY", "s3cret") // Piper's own environment
+		const line = `$SERVER_KEY ${SERVER_KEY} $(SERVER_KEY) $(date +%s) ${X:-1} $?`
+		if got := ExpandVars(line, map[string]string{"X": "2"}); got != line {
+			t.Errorf("got %q, want it unchanged", got)
 		}
 	})
 
@@ -41,17 +29,6 @@ func TestExpandVars(t *testing.T) {
 		got := ExpandVars("hello $(NAME) world", map[string]string{"NAME": "gopher"})
 		if got != "hello gopher world" {
 			t.Errorf("expected 'hello gopher world', got %q", got)
-		}
-	})
-
-	t.Run("unknown variable expands to empty string when not in env", func(t *testing.T) {
-		err := os.Unsetenv("UNKNOWN_VAR_XYZ_123")
-		if err != nil {
-			t.Errorf("failed to unset env var: %v", err)
-		}
-		got := ExpandVars("$UNKNOWN_VAR_XYZ_123", map[string]string{})
-		if got != "" {
-			t.Errorf("expected empty string, got %q", got)
 		}
 	})
 

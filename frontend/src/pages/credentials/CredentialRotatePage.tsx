@@ -58,12 +58,16 @@ export default function CredentialRotatePage() {
   return <RotateForm credential={credential.data} />
 }
 
-function RotateShell({ name, children }: { name: string; children: ReactNode }) {
+function RotateShell({ credential, children }: { credential: Credential; children: ReactNode }) {
+  const { name, keys } = credential
   return (
     <DataBodyTemplate
       topBar={<PageTopBar left={<PageCrumbs items={[name, 'Rotate']} />} />}
       title={`Rotate ${name}`}
-      description="Replace the stored secret values. The previous values are overwritten and cannot be recovered."
+      description={[
+        'Replaces the whole credential. Enter every key it should have: a key you leave out is removed, and the previous values cannot be recovered.',
+        ...(keys?.length ? [`Current keys: ${keys.join(', ')}.`] : []),
+      ].join(' ')}
     >
       <DataBodyTemplate.Group layout="stacked" title="Secret Values" description="Values are write-only; the server never returns them.">
         {children}
@@ -95,7 +99,7 @@ function RotateForm({ credential }: { credential: Credential }) {
   }
 
   return (
-    <RotateShell name={credential.name}>
+    <RotateShell credential={credential}>
       <form id="rotate-credential-form" className="space-y-3" noValidate onSubmit={handleSubmit(submit)}>
         <SecretEntriesField
           control={control}

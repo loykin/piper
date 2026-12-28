@@ -25,7 +25,9 @@ manifest, exactly as it was submitted
 A notebook and a service take the same list under `spec.options.env`.
 
 - Piper reads the value when the workload starts. After **Rotate**, the next run or the
-  next start has the new one.
+  next start has the new one. It replaces the whole credential: enter every key again,
+  since one left out is removed. Values that change separately belong in separate
+  credentials.
 - A value is never shown again, not even to who wrote it. In logs and error messages it
   is replaced with `[REDACTED]`. An environment variable written as a plain value is
   no secret, and stays readable there.

@@ -122,11 +122,7 @@ func (h *Handler) test(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	status := http.StatusOK
-	if !result.OK {
-		status = http.StatusBadGateway
-	}
-	c.JSON(status, result)
+	c.JSON(http.StatusOK, result)
 }
 
 func (h *Handler) delete(c *gin.Context) {

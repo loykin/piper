@@ -195,7 +195,7 @@ export function FileBrowser({ projectId, folder, onOpenFolder }: {
         description={
           <>
             {only ? `${describe(only)} will be deleted` : `${targets.map(describe).join(', ')} will be deleted`}
-            {targets.some(t => t.is_dir) ? ' with everything in it.' : '.'} This cannot be undone. A run keeps its record, logs and metrics.
+            {targets.some(t => t.is_dir) ? ' with everything in it.' : '.'} This cannot be undone. A run keeps its record and metrics.
           </>
         }
         error={deleteTarget.error}

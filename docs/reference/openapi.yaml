@@ -178,13 +178,10 @@ paths:
             schema: { $ref: "#/components/schemas/TestCredentialRequest" }
       responses:
         "200":
-          description: Credential test succeeded.
+          description: Test result (ok may be false; message says why).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TestCredentialResult" }
-        "502":
-          description: Credential test failed.
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/mlflow-integrations:
     get:
       x-piper-role: viewer

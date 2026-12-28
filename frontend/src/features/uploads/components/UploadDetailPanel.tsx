@@ -49,7 +49,6 @@ export function UploadDetailPanel({ projectId, upload, onDelete }: UploadDetailP
           <PanelTemplate.Row label="Files">{upload.file_count}</PanelTemplate.Row>
           <PanelTemplate.Row label="Size">{fmtBytes(upload.size_bytes)}</PanelTemplate.Row>
           <PanelTemplate.Row label="Created">{fmtDate(upload.created_at)}</PanelTemplate.Row>
-          {upload.created_by && <PanelTemplate.Row label="Created by">{upload.created_by}</PanelTemplate.Row>}
         </dl>
       </PanelTemplate.Section>
       <PanelTemplate.Section title="Files">

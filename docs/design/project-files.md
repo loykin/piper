@@ -28,7 +28,8 @@ Actions deletes artifacts by hand from the run, plus expiry.
 - No rename, move, edit or overwrite. A run, a service and a template version
   name the files they use; a file that can change under them breaks what they say.
   A new file comes in as an upload, as today.
-- No run delete. The run, its logs and metrics stay under ADR 0002.
+- No run delete. The run and its metrics stay under ADR 0002; its steps' logs are
+  among its files ([workload-logs](workload-logs.md)) and go with them.
 - No table of files. The store is the only record.
 - No retention settings in the UI, and no sort by size across folders.
 - Notebook volumes are not in the store; JupyterLab browses them.

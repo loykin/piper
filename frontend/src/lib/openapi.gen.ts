@@ -345,22 +345,13 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Credential test succeeded. */
+                /** @description Test result (ok may be false; message says why). */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": components["schemas"]["TestCredentialResult"];
-                    };
-                };
-                /** @description Credential test failed. */
-                502: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"];
                     };
                 };
             };

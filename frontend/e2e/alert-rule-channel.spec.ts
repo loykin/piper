@@ -85,3 +85,17 @@ test('an event rule is created without a cooldown and shows none', async ({ page
   await expect(panel.getByText('Channels', { exact: true })).toBeVisible()
   await expect(panel.getByText('Cooldown', { exact: true })).toHaveCount(0)
 })
+
+test('a channel test that fails says why in its dialog', async ({ page, request }) => {
+  const name = `unreachable-${Date.now()}`
+  // A name that never resolves (RFC 2606).
+  await ok(await request.post(`${api}/credentials`, { data: { name, kind: 'webhook', data: { url: 'https://receiver.invalid/hook' } } }))
+
+  await page.goto(`${uiBase}/credentials`)
+  await page.getByText(name, { exact: true }).click()
+  await page.locator('.side-panel-panel').getByRole('button', { name: /^Test/ }).click()
+  const dialog = page.getByRole('dialog').filter({ hasText: `Test ${name}` })
+  await dialog.getByRole('button', { name: 'Test Credential', exact: true }).click()
+  await expect(dialog.getByText('Failed', { exact: true })).toBeVisible()
+  await expect(dialog).toContainText('receiver.invalid')
+})

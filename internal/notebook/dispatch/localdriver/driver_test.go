@@ -217,6 +217,10 @@ func TestPortIsOfTheRange(t *testing.T) {
 	if _, err := d.Start(t.Context(), testSpec("proj", "nb2"), &notebook.NotebookVolume{WorkDir: t.TempDir()}, ""); err == nil {
 		t.Fatal("two notebooks got the one port of the range")
 	}
+	// The start goes on in the background, in the test's folders; a stop waits for it.
+	if err := d.Stop(t.Context(), &notebook.NotebookServer{ProjectID: "proj", Name: "nb"}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // The server prints its start arguments, so its token must not reach the log, nor

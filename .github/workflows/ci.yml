@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: ["**"]
+    tags: ["v*"]
   pull_request:
     branches: ["**"]
 
@@ -463,8 +464,9 @@ jobs:
       - name: Build piper CLI
         run: go build ./cmd/piper
 
-  # Runs only on master push, after every other job passes.
-  # Produces ghcr.io/<owner>/piper:latest and :sha-<sha> for k8s e2e testing.
+  # Runs after every other job passes.
+  # A push to master produces ghcr.io/<owner>/piper:latest and :sha-<sha>, a
+  # version tag produces :<tag>.
   publish:
     name: Publish to GHCR
     runs-on: ubuntu-latest
@@ -485,7 +487,7 @@ jobs:
       - golden-e2e
       - k8s-e2e
       - build
-    if: github.ref == 'refs/heads/master' && github.event_name == 'push'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref_type == 'tag')
     permissions:
       contents: read
       packages: write
@@ -531,6 +533,11 @@ jobs:
           GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
             go build -tags builtinassets -ldflags="-s -w" -o bin/piper-amd64 ./cmd/piper
 
+      # Go takes the version from the tag of the checkout.
+      - name: Check that the binary has the tag's version
+        if: github.ref_type == 'tag'
+        run: test "$(bin/piper-amd64 --version)" = "piper version ${GITHUB_REF_NAME}"
+
       - name: Log in to GHCR
         uses: docker/login-action@v3
         with:
@@ -540,17 +547,22 @@ jobs:
 
       - name: Build and push image
         run: |
-          IMAGE_BASE=ghcr.io/${{ github.repository_owner }}/piper
-          docker build --build-arg TARGETARCH=amd64 \
-            -t "${IMAGE_BASE}:latest" \
-            -t "${IMAGE_BASE}:sha-${{ github.sha }}" \
-            .
-          docker push "${IMAGE_BASE}:latest"
-          docker push "${IMAGE_BASE}:sha-${{ github.sha }}"
+          IMAGE=${{ github.repository_owner }}/piper
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then
+            IMAGES="ghcr.io/${IMAGE}:${GITHUB_REF_NAME}"
+          else
+            IMAGES="ghcr.io/${IMAGE}:latest ghcr.io/${IMAGE}:sha-${GITHUB_SHA}"
+          fi
+          docker build --build-arg TARGETARCH=amd64 -t piper .
+          for image in ${IMAGES}; do
+            docker tag piper "${image}"
+            docker push "${image}"
+          done
 
-      - name: Keep latest 10 GHCR images
+      - name: Keep latest 10 GHCR images and every version
         uses: dataaxiom/ghcr-cleanup-action@v1
         with:
           packages: piper
           keep-n-tagged: 10
+          exclude-tags: v*
           token: ${{ secrets.GITHUB_TOKEN }}

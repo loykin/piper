@@ -88,8 +88,8 @@ go install github.com/loykin/piper/cmd/piper@latest
 ```
 
 This builds the API/CLI only — `/ui/` responds 503 ("UI not built into this
-binary"). The admin UI is embedded only in official release binaries and
-containers (built with `make build`, which runs the frontend build first);
+binary"). The admin UI is embedded only in the container images and in what
+`make build` builds, which runs the frontend build first;
 see [Development](#development) to build it yourself.
 
 `runtime.type` is required for a standalone server (only a Home that
@@ -751,6 +751,17 @@ agent token in `Authorization` (cookies are not used cross-origin).
 `mcp.allowed_hosts` restricts the `Host` header, and `mcp.session_ttl`
 bounds an idle MCP session ([`config/piper.yaml`](config/piper.yaml)).
 
+## Versions
+
+`ghcr.io/loykin/piper:<version>`, such as `v0.0.1`, is the image of a release, for
+linux/amd64; `latest` is the newest commit of `master`. The checked-in manifests
+use `latest`: put a version there for an installation you keep.
+`piper --version` prints what a binary was built from.
+
+**0.0.x releases do not keep data across an upgrade.** The database and the
+manifests may change without a migration; start a new version with an empty
+`server.data_dir` and database.
+
 ## Docker deployment
 
 The Compose deployment runs a persistent single-node server with a direct
@@ -981,3 +992,7 @@ deploy/                    Docker Compose and Kubernetes manifests
 examples/                  Runnable workload examples
 test/e2e/                  Black-box binary, golden-path and Kubernetes E2E suites
 ```
+
+## License
+
+[MIT](LICENSE)

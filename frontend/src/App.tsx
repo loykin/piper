@@ -11,6 +11,7 @@ import {
   useRouter,
   useRouterState,
 } from '@tanstack/react-router'
+import { useStyleInjector } from '@loykin/designkit'
 import { Link, useLocation, useNavigate } from '@/lib/router'
 import { buttonVariants } from '@/components/ui/button'
 import {
@@ -601,5 +602,7 @@ declare module '@tanstack/react-router' {
 }
 
 export default function App() {
+  // DesignKit's blue, light and dark. Without it the primary color is black.
+  useStyleInjector()
   return <RouterProvider router={router} />
 }

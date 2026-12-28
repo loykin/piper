@@ -12,7 +12,7 @@
 //	        StoreSteps:  WorkloadURL + "/store" with the project token,
 //	                     inputs and outputs at /piper-inputs, /piper-outputs
 //	Models  HostModels:  a host folder (under the built-in store's root, or
-//	                     a copy staged under CacheRoot)
+//	                     a copy under CacheRoot)
 //	        FetchModels: a fetch through WorkloadURL + "/store" with the
 //	                     project token
 //
@@ -36,6 +36,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -173,8 +174,7 @@ func (f FetchModels) Model(ctx context.Context, projectID string, m artifact.Mod
 
 // HostModels gives a service a host folder (baremetal, docker): the folder
 // itself under the built-in store's root, or a copy of a remote store's
-// folder staged once under CacheRoot and reused (a key never changes
-// content: run artifacts are written once per run, uploads once per id).
+// folder under CacheRoot, fetched at every start as FetchModels does.
 type HostModels struct {
 	Store     storage.Store
 	CacheRoot string // OutputDir/cache
@@ -186,32 +186,57 @@ func (h HostModels) Model(ctx context.Context, _ string, m artifact.Model) (serv
 		return serving.ModelPlan{HostDir: objectkey.LocalPath(ls.Root(), m.Key)}, nil
 	}
 	dest := objectkey.LocalPath(h.CacheRoot, m.Key)
-	if _, err := os.Stat(dest); err == nil {
-		return serving.ModelPlan{HostDir: dest}, nil
+	if err := h.copyModel(ctx, m.Key, dest); err != nil {
+		return serving.ModelPlan{}, fmt.Errorf("copy model %s to this host: %w", m.Key, err)
 	}
-	// Stage into a sibling and rename, so a failed or concurrent download
-	// never leaves a partial folder at dest.
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		return serving.ModelPlan{}, fmt.Errorf("stage local copy of %s: %w", m.Key, err)
+	return serving.ModelPlan{HostDir: dest}, nil
+}
+
+// copyModel makes dest hold what the store has under key now. The files
+// arrive in a sibling folder first, so a failed download leaves dest alone.
+// dest itself stays: a running container has that very folder mounted.
+func (h HostModels) copyModel(ctx context.Context, key, dest string) error {
+	if err := os.MkdirAll(dest, 0o755); err != nil {
+		return err
 	}
 	tmp, err := os.MkdirTemp(filepath.Dir(dest), ".stage-")
 	if err != nil {
-		return serving.ModelPlan{}, fmt.Errorf("stage local copy of %s: %w", m.Key, err)
+		return err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	// MkdirTemp creates 0700; the container's user must be able to read it.
-	if err := os.Chmod(tmp, 0o755); err != nil {
-		return serving.ModelPlan{}, fmt.Errorf("stage local copy of %s: %w", m.Key, err)
+	if err := storage.DownloadDir(ctx, h.Store, key, tmp); err != nil {
+		return err
 	}
-	if err := storage.DownloadDir(ctx, h.Store, m.Key, tmp); err != nil {
-		return serving.ModelPlan{}, fmt.Errorf("stage local copy of %s: %w", m.Key, err)
-	}
-	if err := os.Rename(tmp, dest); err != nil {
-		if _, statErr := os.Stat(dest); statErr != nil {
-			return serving.ModelPlan{}, fmt.Errorf("stage local copy of %s: %w", m.Key, err)
+	// What the store no longer has goes first.
+	err = filepath.WalkDir(dest, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || path == dest {
+			return err
 		}
+		fetched, err := os.Stat(filepath.Join(tmp, strings.TrimPrefix(path, dest)))
+		if err == nil && fetched.IsDir() == d.IsDir() {
+			return nil
+		}
+		if err := os.RemoveAll(path); err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return filepath.SkipDir
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
-	return serving.ModelPlan{HostDir: dest}, nil
+	return filepath.WalkDir(tmp, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		to := filepath.Join(dest, strings.TrimPrefix(path, tmp))
+		if d.IsDir() {
+			return os.MkdirAll(to, 0o755)
+		}
+		return os.Rename(path, to)
+	})
 }
 
 // Token returns projectID's project token, read from its row now.

@@ -228,10 +228,11 @@ contract):
 
 - baremetal and docker: `HostDir`. With a `*storage.LocalStore` it is the
   folder itself, `objectkey.LocalPath(store.Root(), key)`. With a remote
-  store (s3/http) a copy is staged once at
-  `objectkey.LocalPath(CacheRoot, key)` and reused (a key never changes
-  content); the copy is downloaded into a temporary sibling (0755) and
-  renamed into place, so a failed download leaves nothing at the key.
+  store (s3/http) it is a copy at `objectkey.LocalPath(CacheRoot, key)`,
+  fetched at every start, because Files can replace a file under any key.
+  The files are downloaded into a temporary sibling and moved in one by
+  one: a failed download leaves the copy alone, and the folder a running
+  container has mounted stays.
   Baremetal serves `HostDir` as `$PIPER_MODEL_DIR`; docker bind-mounts it
   read-only at `/piper/model`.
 - k8s: `Fetch{Access: {runtime.workload_url + "/store", project token}, Key}`.

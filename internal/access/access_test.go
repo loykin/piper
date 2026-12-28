@@ -3,6 +3,8 @@ package access_test
 import (
 	"context"
 	"io"
+	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -129,7 +131,7 @@ func TestTokenOfRecreatedProjectIsRejected(t *testing.T) {
 }
 
 // HostModels gives a host folder: the built-in store's own folder, or a
-// remote store's folder staged once under the cache root and reused.
+// remote store's folder copied under the cache root at every start.
 // FetchModels gives a fetch through /store with the project token.
 func TestModelPlanPerRuntime(t *testing.T) {
 	ctx := context.Background()
@@ -146,8 +148,10 @@ func TestModelPlanPerRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	ms := storage.NewMemStore()
-	if err := ms.Put(ctx, key+"/weights.bin", strings.NewReader("remote"), -1); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"weights.bin", "old/gone.txt"} {
+		if err := ms.Put(ctx, key+"/"+name, strings.NewReader("remote"), -1); err != nil {
+			t.Fatal(err)
+		}
 	}
 	cacheRoot := filepath.Join(t.TempDir(), "cache")
 	local := access.HostModels{Store: ls, CacheRoot: cacheRoot}
@@ -170,16 +174,39 @@ func TestModelPlanPerRuntime(t *testing.T) {
 	if info, err := os.Stat(plan.HostDir); err != nil || info.Mode().Perm() != 0o755 {
 		t.Fatalf("staged folder: %v, %v", info, err)
 	}
-	// Staged once: the cached copy is reused after the source goes away.
-	if err := ms.Delete(ctx, key+"/weights.bin"); err != nil {
+	// A later start gets what the store has then, in the same folder: a
+	// running container has it mounted.
+	for name, body := range map[string]string{"weights.bin": "replaced", "sub/new.txt": "new"} {
+		if err := ms.Put(ctx, key+"/"+name, strings.NewReader(body), -1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ms.Delete(ctx, key+"/old/gone.txt"); err != nil {
 		t.Fatal(err)
 	}
+	before, _ := os.Stat(plan.HostDir)
 	again, err := remote.Model(ctx, "proj-a", m)
 	if err != nil || again.HostDir != plan.HostDir {
 		t.Fatalf("second plan = %+v, %v", again, err)
 	}
-	if data, err := os.ReadFile(filepath.Join(again.HostDir, "weights.bin")); err != nil || string(data) != "remote" {
-		t.Fatalf("cached copy: %q, %v", data, err)
+	if after, err := os.Stat(plan.HostDir); err != nil || !os.SameFile(before, after) {
+		t.Fatalf("the model folder was replaced: %v", err)
+	}
+	if got := readTree(t, plan.HostDir); !maps.Equal(got, map[string]string{"weights.bin": "replaced", "sub/new.txt": "new"}) {
+		t.Fatalf("second copy = %v", got)
+	}
+	// A model that is gone fails the start and leaves the copy alone.
+	if err := ms.Delete(ctx, key+"/weights.bin", key+"/sub/new.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := remote.Model(ctx, "proj-a", m); err == nil {
+		t.Fatal("Model of a deleted folder succeeded")
+	}
+	if got := readTree(t, plan.HostDir); len(got) != 2 {
+		t.Fatalf("copy after a failed fetch = %v", got)
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(plan.HostDir), ".stage-*")); len(left) != 0 {
+		t.Fatalf("left behind: %v", left)
 	}
 
 	tokens := newTokens(projects)
@@ -196,6 +223,24 @@ func TestModelPlanPerRuntime(t *testing.T) {
 	if _, err := k.Model(ctx, "missing", m); err == nil {
 		t.Fatal("fetch Model of an unknown project succeeded")
 	}
+}
+
+func readTree(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		rel, _ := filepath.Rel(dir, path)
+		files[filepath.ToSlash(rel)] = string(data)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
 }
 
 func bearer(token string) *http.Request {

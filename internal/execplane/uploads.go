@@ -21,8 +21,7 @@ import (
 	"github.com/loykin/piper/internal/upload"
 )
 
-// errUploadNameTaken answers 409. The message tells the user the way out:
-// an upload never changes, so a new one needs a new name.
+// errUploadNameTaken answers 409. The message tells the user the way out.
 func errUploadNameTaken(name string) error {
 	return fmt.Errorf("upload %s already exists; delete it or choose another name", name)
 }

@@ -112,9 +112,13 @@ delete that is needed.
 - What uses a deleted file no longer finds it: a service fails when it next starts, a
   template version stays in its list without its files, a retry that needs
   the file fails naming it.
-- With a remote store, baremetal and docker services read a copy under
-  `OutputDir/cache/`. A delete removes the file from the copy as well; an uploaded file
-  does not reach a copy made before it.
+- A service gets a replaced model when it is deployed or restarted, not while it runs. On
+  baremetal and docker it reads the store's folder itself (`file://`), or a copy under
+  `OutputDir/cache/` that each start fetches whole; services of one model share it, so a
+  running one that reads its files again sees the new ones.
+- Two uploads of one new model name at the same moment write one folder. If one of them
+  fails, it takes the folder with it, the other's files included. Upload it again.
+- S3 can hold a file `a` and a folder `a/` side by side. A delete of either deletes both.
 - Search matches the beginning of a name, as the store does, and minds case.
 - **Cost.** A page reads one level, whatever is below it, and lists it whole before it is
   paged: S3 answers 1,000 names a request, so 10,000 runs of one pipeline are 10 requests

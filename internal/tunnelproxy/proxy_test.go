@@ -154,3 +154,31 @@ func containsAll(s string, want []string) bool {
 	}
 	return true
 }
+
+func TestServeHTTPKeepsARequestWithoutABodyEmpty(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "http://example.com/credentials/git/test", nil)
+	req.Body = http.MaxBytesReader(nil, http.NoBody, 1024) // as httpx.LimitRequestBody leaves it
+	client, server := net.Pipe()
+	defer func() { _ = client.Close() }()
+
+	length := make(chan int64, 1)
+	go func() {
+		defer func() { _ = server.Close() }()
+		got, err := http.ReadRequest(bufio.NewReader(server))
+		if err != nil {
+			t.Errorf("ReadRequest error: %v", err)
+			length <- -1
+			return
+		}
+		_, _ = io.Copy(io.Discard, got.Body)
+		length <- got.ContentLength
+		_, _ = fmt.Fprint(server, "HTTP/1.1 204 No Content\r\n\r\n")
+	}()
+
+	if err := ServeHTTP(httptest.NewRecorder(), req, client, nil); err != nil {
+		t.Fatalf("ServeHTTP error: %v", err)
+	}
+	if got := <-length; got != 0 {
+		t.Fatalf("upstream saw ContentLength %d, want 0", got)
+	}
+}

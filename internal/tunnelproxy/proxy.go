@@ -33,6 +33,11 @@ func ServeHTTP(w http.ResponseWriter, req *http.Request, upstream net.Conn, poli
 	if !upgrade {
 		req.Close = true
 	}
+	// A request without a body stays one: the body limit wraps even an empty
+	// body, which Write would send as one of unknown length.
+	if req.ContentLength == 0 {
+		req.Body = nil
+	}
 	if err := req.Write(upstream); err != nil {
 		return err
 	}

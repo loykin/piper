@@ -51,6 +51,8 @@ test('Preview shows a report, an image, a table and text of a run', async ({ pag
   const frame = (await preview(page, 'report.html')).frameLocator('iframe')
   await expect(frame.getByRole('heading', { name: 'Report' })).toBeVisible()
   await expect(frame.locator('#o')).toHaveText('apart')
+  // Wide enough to read a report: the dialog has the width this page asks for.
+  expect((await page.getByRole('dialog').boundingBox())!.width).toBeGreaterThan(800)
   await page.keyboard.press('Escape')
 
   const image = (await preview(page, 'plot.png')).getByRole('img')

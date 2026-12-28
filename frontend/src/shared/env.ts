@@ -64,8 +64,9 @@ export const envVarSchema = z.object({
   if (message) context.addIssue({ code: 'custom', path: ['name'], message })
 })
 
+/** Writes every row somebody began, finished or not: a row left out here would be gone without a word. */
 export function appendEnvOptionsYaml(lines: string[], indent: string, env: EnvVarDraft[]) {
-  const items = env.filter(item => !isBlank(item) && !envVarProblem(item))
+  const items = env.filter(item => !isBlank(item))
   if (items.length === 0) return
   lines.push(`${indent}options:`, `${indent}  env:`)
   for (const item of items) {

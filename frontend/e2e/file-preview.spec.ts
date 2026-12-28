@@ -103,6 +103,12 @@ test('the notebook form names the key a credential variable still needs', async 
   await expect(page.getByText('Environment variable DB_PASSWORD needs a key of credential db.')).toBeVisible()
   expect(submitted).toBe(0)
 
+  // The YAML of the unfinished form still has the variable, with its empty key.
+  await page.getByRole('tab', { name: 'YAML', exact: true }).click()
+  await expect(page.locator('.cm-content')).toContainText('DB_PASSWORD')
+  await expect(page.locator('.cm-content')).toContainText('key: ""')
+  await page.getByRole('tab', { name: 'Form', exact: true }).click()
+
   await page.getByRole('combobox').filter({ hasText: 'Select key' }).click()
   await page.getByRole('option', { name: 'password' }).click()
   await expect(page.getByText(/needs a key/)).toHaveCount(0)

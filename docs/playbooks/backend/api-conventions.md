@@ -132,7 +132,7 @@ must follow these rules so standalone and federated routing expose the same API.
   mapping a database error to 404 tells the user the resource was deleted.
   `missing_resource_contract_test.go` walks every parameterized route with
   unknown ids.
-- A resource looked up by id alone (viewers, notebook volumes) must be checked
+- A resource looked up by id alone (notebook volumes) must be checked
   against the URL's project; another project's resource answers 404.
 - An unexpected failure answers through `httpx.InternalError(c, err, msg)`: the
   full error is logged with a short reference id, and the response is only
@@ -294,5 +294,4 @@ must follow these rules so standalone and federated routing expose the same API.
   `TestProxyNotebookStripsPiperCredentials`,
   `TestProxyNotebookWebSocketStripsPiperCredentials`,
   `TestProxyStripsPiperCredentials` (`internal/serving`),
-  `TestProxyViewerStripsPiperCredentials`,
   `TestTunnelProjectHTTPStreamStripsPiperCredentials` (`internal/membertunnel`).

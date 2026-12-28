@@ -1,0 +1,84 @@
+import { expect, test, type Page } from '@playwright/test'
+
+const api = 'http://127.0.0.1:18080/api/projects/e2e'
+const ui = '/ui/projects/e2e'
+const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+
+// The report tries what a page of another site could try: to read the page
+// around it. It says whether that worked.
+const report = `<h1>Report</h1><p id=o></p><script>let r="open";try{parent.document.title}catch{r="apart"}document.getElementById("o").textContent=r</script>`
+
+async function preview(page: Page, file: string) {
+  await page.getByText(file, { exact: true }).locator('..').getByRole('button', { name: 'Preview' }).click()
+  return page.getByRole('dialog')
+}
+
+test('Preview shows a report, an image, a table and text of a run', async ({ page, request }) => {
+  const created = await request.post(`${api}/runs`, { data: { yaml: `apiVersion: piper/v1
+kind: Pipeline
+metadata:
+  name: file-preview
+spec:
+  steps:
+    - name: train
+      run:
+        command:
+          - sh
+          - -c
+          - |
+            mkdir "$PIPER_OUTPUT_DIR/out" && cd "$PIPER_OUTPUT_DIR/out"
+            printf '%s' '${report}' > report.html
+            printf '%s' '${pixel}' | base64 -d > plot.png
+            printf 'name,score\\n"a, b",0.9\\n' > scores.csv
+            echo plain text > notes.txt
+      outputs:
+        - name: out
+          path: out
+` } })
+  expect(created.ok(), await created.text()).toBeTruthy()
+  const id = ((await created.json()) as { run_id: string }).run_id
+  await expect.poll(async () => (await (await request.get(`${api}/runs/${id}`)).json()).run.status, { timeout: 30_000 }).toBe('success')
+
+  await page.goto(`${ui}/runs/${id}`)
+  const frame = (await preview(page, 'report.html')).frameLocator('iframe')
+  await expect(frame.getByRole('heading', { name: 'Report' })).toBeVisible()
+  await expect(frame.locator('#o')).toHaveText('apart')
+  await page.keyboard.press('Escape')
+
+  const image = (await preview(page, 'plot.png')).getByRole('img')
+  await expect.poll(() => image.evaluate(el => (el as unknown as { naturalWidth: number }).naturalWidth)).toBe(1)
+  await page.keyboard.press('Escape')
+
+  const table = await preview(page, 'scores.csv')
+  await expect(table.getByRole('columnheader', { name: 'score' })).toBeVisible()
+  await expect(table.getByRole('cell', { name: 'a, b' })).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  await expect(await preview(page, 'notes.txt')).toContainText('plain text')
+})
+
+test('the notebook form names the key a credential variable still needs', async ({ page }) => {
+  await page.route('**/api/projects/e2e/credentials', route => route.fulfill({ json: [{
+    name: 'db', kind: 'generic', keys: ['password'], disabled: false, created_at: '2026-10-21T00:00:00Z', updated_at: '2026-10-21T00:00:00Z',
+  }] }))
+  let submitted = 0
+  await page.route('**/api/projects/e2e/notebooks', route => {
+    if (route.request().method() === 'POST') submitted++
+    return route.fallback()
+  })
+  await page.goto(`${ui}/notebooks/new`)
+  await page.getByLabel('Server Name').fill('needs-key')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByPlaceholder('ENV_NAME').fill('DB_PASSWORD')
+  await page.getByRole('combobox').filter({ hasText: 'Value' }).click()
+  await page.getByRole('option', { name: 'Credential' }).click()
+  await page.getByRole('combobox').filter({ hasText: 'Select credential' }).click()
+  await page.getByRole('option', { name: 'db' }).click()
+  await page.getByRole('button', { name: /^(Create|Launch|Start)/ }).click()
+  await expect(page.getByText('Environment variable DB_PASSWORD needs a key of credential db.')).toBeVisible()
+  expect(submitted).toBe(0)
+
+  await page.getByRole('combobox').filter({ hasText: 'Select key' }).click()
+  await page.getByRole('option', { name: 'password' }).click()
+  await expect(page.getByText(/needs a key/)).toHaveCount(0)
+})

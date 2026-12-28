@@ -293,13 +293,13 @@ func (s *Store) resolve(ctx context.Context, projectID, name, expectedKind, repo
 	return value, nil
 }
 
+// ResolveEnv returns the entries of env that refer to a credential as
+// "KEY=value". Every value it returns is a secret, which the logs hide; plain
+// entries are not returned, each workload reads them from its manifest.
 func (s *Store) ResolveEnv(ctx context.Context, projectID string, env []manifest.EnvVar) ([]string, error) {
-	out := make([]string, 0, len(env))
+	var out []string
 	for _, e := range env {
 		if e.ValueFrom == nil || e.ValueFrom.CredentialRef == nil {
-			if e.Value != "" {
-				out = append(out, e.Name+"="+e.Value)
-			}
 			continue
 		}
 		ref := e.ValueFrom.CredentialRef

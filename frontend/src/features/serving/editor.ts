@@ -66,6 +66,14 @@ export function serverTemplates(runtime: string): Record<string, ServerTemplate>
       port: '',
       healthPath: '/health',
     },
+    tensorboard: {
+      label: 'TensorBoard',
+      description: 'TensorBoard; the folder holds event files. Open shows it',
+      image: 'tensorflow/tensorflow:2.18.0',
+      command: `tensorboard\n--logdir=$PIPER_MODEL_DIR\n--host=${host}\n--port=$PIPER_SERVICE_PORT`,
+      port: '',
+      healthPath: '/',
+    },
   }
 }
 

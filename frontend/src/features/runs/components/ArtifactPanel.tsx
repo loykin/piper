@@ -3,43 +3,12 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { PanelTemplate } from '@loykin/designkit'
 import { artifactDownloadURL } from '../api'
-import { useOpenViewer } from '@/features/viewers/hooks'
 import { useCan } from '@/features/projects/access'
 import { taskImage } from '@/features/pipelines/editor'
 import { FilePreviewDialog, type PreviewFile } from '@/shared/components/FilePreviewDialog'
 import { useNavigate } from '@/lib/router'
-import type { ArtifactEntry, Run, StepArtifacts } from '../types'
+import type { Run, StepArtifacts } from '../types'
 import { fmtBytes, fmtDate } from '@/lib/format'
-
-const viewerLabel: Record<string, string> = {
-  tensorboard: 'Open TensorBoard',
-  html:        'Open Report',
-  table:       'Preview Table',
-  image:       'View Image',
-}
-
-interface OpenButtonProps {
-  runId: string
-  step: string
-  art: ArtifactEntry
-}
-
-function OpenButton({ runId, step, art }: OpenButtonProps) {
-  const label = viewerLabel[art.type ?? ''] ?? `Open ${art.type}`
-  const { mutate, isPending } = useOpenViewer(runId, step, art.name)
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      disabled={isPending}
-      onClick={() => mutate({ type: art.type! })}
-      className="h-6 px-2 text-xs"
-    >
-      {isPending ? 'Opening…' : label}
-    </Button>
-  )
-}
 
 interface ArtifactPanelProps {
   projectId: string
@@ -73,7 +42,6 @@ export function ArtifactPanel({ projectId, run, artifacts }: ArtifactPanelProps)
                   <span className="rounded bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground">{sa.step}</span>
                   <span className="text-sm font-medium text-foreground">{art.name}</span>
                   <span className="text-xs text-muted-foreground">({art.files.length} file{art.files.length !== 1 ? 's' : ''})</span>
-                  {art.type ? <OpenButton runId={run.id} step={sa.step} art={art} /> : null}
                   {canDeploy && (
                     <Button
                       type="button"

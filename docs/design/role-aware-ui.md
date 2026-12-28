@@ -107,7 +107,7 @@ Auth-off mode needs no UI branch for project roles: the server answers
 
 - [projects-auth](../architecture/components.md#projects-auth): role names,
   role on project responses, the system-admin guard, the route-role table.
-- [viewers](../architecture/components.md#viewers): stop is member.
+- viewers (removed): stop is member.
 - [contract-rest](../architecture/components.md#contract-rest):
   `Project.role`; `x-piper-role` on every project operation.
 - [ui](../architecture/components.md#ui): role hook, generated table, project

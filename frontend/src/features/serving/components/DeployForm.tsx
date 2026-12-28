@@ -1,5 +1,5 @@
 // serving feature — Deploy form component
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ComponentProps } from 'react'
 import {
   DataBodyTemplate,
   FormField,
@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { YamlMirror } from '@/components/ui/yaml-mirror'
 import { EnvVarEditor } from '@/features/credentials/components/EnvVarEditor'
-import { emptyEnvVarDraft, type EnvVarDraft } from '@/shared/env'
+import { emptyEnvVarDraft, envVarSchema, type EnvVarDraft } from '@/shared/env'
 import { useRunArtifacts, useRuns } from '@/features/runs/hooks'
 import type { Run } from '@/features/runs/api'
 import { useCreateService } from '../hooks'
@@ -36,14 +36,6 @@ interface DeployFormProps {
   onClose: () => void
   onDeployed: () => void
 }
-
-const envVarSchema = z.object({
-  name: z.string(),
-  value: z.string(),
-  source: z.enum(['value', 'credential']),
-  credentialName: z.string(),
-  credentialKey: z.string(),
-})
 
 // The installation's runtime decides which fields are required: Kubernetes
 // needs an image and replicas, docker needs an image.
@@ -373,15 +365,16 @@ function RuntimeSection({
 
 interface EnvironmentSectionProps {
   items: EnvVarDraft[]
+  errors: ComponentProps<typeof EnvVarEditor>['errors']
   onAdd: () => void
   onRemove: (rowIndex: number) => void
   onUpdate: (rowIndex: number, patch: Partial<EnvVarDraft>) => void
 }
 
-function EnvironmentSection({ items, onAdd, onRemove, onUpdate }: EnvironmentSectionProps) {
+function EnvironmentSection({ items, errors, onAdd, onRemove, onUpdate }: EnvironmentSectionProps) {
   return (
     <DataBodyTemplate.Group layout="stacked" title="Environment">
-      <EnvVarEditor items={items} onAdd={onAdd} onRemove={onRemove} onUpdate={onUpdate} />
+      <EnvVarEditor items={items} errors={errors} onAdd={onAdd} onRemove={onRemove} onUpdate={onUpdate} />
     </DataBodyTemplate.Group>
   )
 }
@@ -584,6 +577,7 @@ function RuntimeDeployForm({ source, onClose, onDeployed, runtime, namespace }: 
 
             <EnvironmentSection
               items={form.env}
+              errors={errors.env}
               onAdd={addEnv}
               onRemove={removeEnv}
               onUpdate={updateEnv}

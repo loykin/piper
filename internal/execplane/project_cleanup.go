@@ -18,7 +18,6 @@ func (p *App) projectCleanupDeps() projectcleanup.Deps {
 		ServiceRepo:  p.repos.Serving,
 		Runs:         p.runs,
 		RunRepo:      p.repos.Run,
-		Viewers:      p.viewers,
 		Store:        p.store,
 		OutputDir:    p.cfg.OutputDir,
 	}

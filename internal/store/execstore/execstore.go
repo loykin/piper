@@ -26,7 +26,6 @@ import (
 	"github.com/loykin/piper/internal/store/sqlite"
 	"github.com/loykin/piper/internal/template"
 	"github.com/loykin/piper/internal/upload"
-	"github.com/loykin/piper/internal/viewer"
 )
 
 // Repos holds the execution plane's repositories. Only the execution plane
@@ -39,7 +38,6 @@ type Repos struct {
 	Schedule          schedule.Repository
 	AlertRule         alerting.Repository
 	Credential        credential.Repository
-	Viewer            viewer.Repository
 	Serving           serving.Repository
 	Notebook          notebook.Repository
 	NotebookVolume    notebook.VolumeRepository
@@ -78,7 +76,6 @@ func Open(cfg store.DBConfig) (*Repos, error) {
 			Upload:            postgres.NewUploadRepo(exec, src),
 			Mlflow:            postgres.NewMlflowRepo(exec, src),
 			Outbox:            postgres.NewOutboxRepo(exec, src),
-			Viewer:            postgres.NewViewerRepo(exec, src),
 			Stats:             metricstore.New(exec, src, "postgres"),
 			Conn:              c,
 		}, nil
@@ -99,7 +96,6 @@ func Open(cfg store.DBConfig) (*Repos, error) {
 		Upload:            sqlite.NewUploadRepo(exec, src),
 		Mlflow:            sqlite.NewMlflowRepo(exec, src),
 		Outbox:            sqlite.NewOutboxRepo(exec, src),
-		Viewer:            sqlite.NewViewerRepo(exec, src),
 		Stats:             metricstore.New(exec, src, "sqlite"),
 		Conn:              c,
 	}, nil

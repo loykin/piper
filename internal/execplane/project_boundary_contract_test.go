@@ -27,7 +27,6 @@ import (
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/template"
 	"github.com/loykin/piper/internal/upload"
-	"github.com/loykin/piper/internal/viewer"
 )
 
 const (
@@ -39,12 +38,11 @@ const (
 // reaches the project lookup instead of a 400 that says nothing about it.
 // Keyed by "<method> <route path>"; the default is an empty JSON object.
 var boundaryRequests = map[string]struct{ query, body string }{
-	"GET /api/projects/:project_id/notebooks/:name/documents":                {query: "?path=nb.ipynb"},
-	"PUT /api/projects/:project_id/notebooks/:name/documents":                {query: "?path=nb.ipynb", body: `{"content":{"cells":[],"metadata":{},"nbformat":4,"nbformat_minor":5}}`},
-	"POST /api/projects/:project_id/runs/:id/artifacts/:step/:artifact/view": {body: `{"type":"html"}`},
-	"POST /api/projects/:project_id/credentials/:name/rotate":                {body: `{"data":{"token":"x"}}`},
-	"PATCH /api/projects/:project_id/schedules/:id":                          {body: `{"enabled":true}`},
-	"PATCH /api/projects/:project_id/members/:user_id":                       {body: `{"role":"viewer"}`},
+	"GET /api/projects/:project_id/notebooks/:name/documents": {query: "?path=nb.ipynb"},
+	"PUT /api/projects/:project_id/notebooks/:name/documents": {query: "?path=nb.ipynb", body: `{"content":{"cells":[],"metadata":{},"nbformat":4,"nbformat_minor":5}}`},
+	"POST /api/projects/:project_id/credentials/:name/rotate": {body: `{"data":{"token":"x"}}`},
+	"PATCH /api/projects/:project_id/schedules/:id":           {body: `{"enabled":true}`},
+	"PATCH /api/projects/:project_id/members/:user_id":        {body: `{"role":"viewer"}`},
 }
 
 // seedBoundaryProject creates one of each project-owned resource in
@@ -55,7 +53,6 @@ func seedBoundaryProject(t *testing.T, p *App, projectID string) map[string]stri
 	t.Helper()
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Second)
-	exp := now.Add(time.Hour)
 	ids := map[string]string{
 		"alert-rules/:id":         "rule-a",
 		"credentials/:name":       "cred-a",
@@ -73,7 +70,6 @@ func seedBoundaryProject(t *testing.T, p *App, projectID string) map[string]stri
 		"services/:name":          "svc-a",
 		"uploads/:name":           "up-a",
 		"files/*path":             "w.bin",
-		"viewers/:id":             "viewer-a",
 	}
 	notify, _ := json.Marshal([]string{"ops"})
 	tpl := &template.Template{ProjectID: projectID, ID: ids["pipeline-templates/:id"], Name: "p", Version: 1,
@@ -120,10 +116,6 @@ func seedBoundaryProject(t *testing.T, p *App, projectID string) map[string]stri
 		},
 		func() error {
 			return p.repos.Upload.Create(ctx, &upload.Upload{ProjectID: projectID, ID: "upload-id-a", Name: ids["uploads/:name"], FileCount: 1, SizeBytes: 1, CreatedAt: now})
-		},
-		func() error {
-			return p.repos.Viewer.Create(ctx, &viewer.Viewer{ID: ids["viewers/:id"], ProjectID: projectID, Type: "html", RunID: ids["runs/:id"],
-				StepName: ids["steps/:step"], Artifact: "model", Status: viewer.StatusRunning, CreatedAt: now, UpdatedAt: now, ExpiresAt: &exp})
 		},
 		func() error {
 			return p.store.Put(ctx, objectkey.Artifact(projectID, ids["runs/:id"], "train", "model")+"/w.bin", strings.NewReader("w"), -1)

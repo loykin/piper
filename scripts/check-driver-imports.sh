@@ -26,7 +26,6 @@ driver_pattern+="|notebook/notebookdriver"
 driver_pattern+="|notebook/dispatch"
 driver_pattern+="|serving/servingdriver"
 driver_pattern+="|serving/dispatch"
-driver_pattern+="|viewer/driver"
 driver_pattern+="|pipelinedispatch|directruntime|k8sruntime|docker"
 driver_pattern+=")(/|$)"
 

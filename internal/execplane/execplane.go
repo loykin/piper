@@ -41,9 +41,6 @@ import (
 	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/execstore"
-	"github.com/loykin/piper/internal/viewer"
-	viewerhtml "github.com/loykin/piper/internal/viewer/driver/html"
-	viewertb "github.com/loykin/piper/internal/viewer/driver/tensorboard"
 )
 
 // servingBundle groups the serving manager and proxy together.
@@ -69,7 +66,6 @@ type App struct {
 	notebookManager    *notebook.Manager
 	notebookExecutions *execution.Service       // docs/design/jupyter-mcp-execution.md Phase 1: NotebookExecution domain service
 	notebookMCP        *notebookmcp.Handler     // docs/design/jupyter-mcp-execution.md Phase 2: the MCP endpoint over notebookExecutions
-	viewers            *viewer.Manager          // the one viewer manager: HTTP handlers, TTL cleanup and project delete share it
 	nbWorkspace        notebook.WorkspaceReader // reads a notebook volume's live workspace files, for pipeline template snapshotting
 	store              storage.Store
 	credentials        *credential.Store
@@ -328,9 +324,6 @@ func New(cfg Config) (*App, error) {
 	p.access = workloads
 	p.runtimeSettings = composeRuntimeSettings(cfg)
 	p.resolver = artifact.NewResolver(repos.Run, repos.Upload, p.store)
-	p.viewers = viewer.NewManager(repos.Viewer, repos.Run, p.store)
-	p.viewers.RegisterDriver(viewertb.New())
-	p.viewers.RegisterDriver(viewerhtml.New())
 	// startedAt is set before the scheduler exists so misfire detection works
 	// on its first Add (see the scheduler wiring below).
 	p.startedAt = time.Now().UTC()
@@ -421,10 +414,6 @@ func New(cfg Config) (*App, error) {
 	p.retention.Register("stats", retention.JobFunc(p.cleanupStats))
 	p.retention.Register("notebook_history", retention.TTLPurge("notebook_history", cfg.Retention.NotebookHistoryTTL, repos.Notebook.PurgeHistoryBefore))
 	p.retention.Register("service_history", retention.TTLPurge("service_history", cfg.Retention.ServiceHistoryTTL, repos.Serving.PurgeHistoryBefore))
-	// Viewer TTL cleanup rides the same runner. It and MarkStaleFailed below
-	// are execution-plane startup work, so they run wherever the execution
-	// plane starts, a Member included, not only in the Home's Serve.
-	p.retention.Register("viewer_expired", retention.JobFunc(p.viewers.CleanupExpired))
 
 	p.SetBackend(pipelineRuntime.backend)
 	p.liveStepLogs = pipelineRuntime.logs
@@ -480,8 +469,6 @@ func New(cfg Config) (*App, error) {
 	}
 	// After alertEngine.Start: a run that recovery ends failed is an event too.
 	p.runs.RecoverInterruptedRuns(context.Background())
-	// Viewers left in starting/running by a previous process are failed.
-	p.viewers.MarkStaleFailed(context.Background())
 	if err := p.notebookExecutions.RecoverOnStartup(context.Background()); err != nil {
 		slog.Warn("notebook execution recovery failed", "err", err)
 	}

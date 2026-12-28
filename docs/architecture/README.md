@@ -37,7 +37,6 @@ L1  components.md nodes                       L2 leaves (playbooks)
     │   └─ #pipelines-agent                   (ADR 0003)
     ├─ #notebooks                             backend/notebooks (ADR 0004)
     ├─ #serving                               backend/serving
-    ├─ #viewers                               —
     ├─ #storage                               backend/storage (ADR 0005, 0007)
     ├─ #logs-metrics                          —
     ├─ #retention-deletion                    backend/deletion (ADR 0002)
@@ -84,7 +83,6 @@ One line each; detail, owned state and code paths are in
   scheduler, templates and snapshots, the in-workload agent.
 - [notebooks](components.md#notebooks): servers, volumes, history, MCP executions.
 - [serving](components.md#serving): model services and their history.
-- [viewers](components.md#viewers): TensorBoard/HTML viewers over artifacts.
 - [storage](components.md#storage): one artifact store; `internal/access` plans workload access and serves the project-scoped `/store`.
 - [logs-metrics](components.md#logs-metrics): workloads' logs, read where they are; metrics backends.
 - [retention-deletion](components.md#retention-deletion): TTL jobs, project-delete finalizer.

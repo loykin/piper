@@ -17,7 +17,6 @@ import (
 	"github.com/loykin/piper/internal/runlifecycle"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/storage"
-	"github.com/loykin/piper/internal/viewer"
 )
 
 // ---- notebook fakes ----
@@ -343,64 +342,6 @@ func newTestRunlifecycleManager(runRepo run.Repository, deleter runlifecycle.Run
 	})
 }
 
-// ---- viewer fakes ----
-
-type fakeViewerRepo struct {
-	viewers map[string]*viewer.Viewer
-}
-
-func newFakeViewerRepo(vs ...*viewer.Viewer) *fakeViewerRepo {
-	m := make(map[string]*viewer.Viewer, len(vs))
-	for _, v := range vs {
-		m[v.ID] = v
-	}
-	return &fakeViewerRepo{viewers: m}
-}
-func (r *fakeViewerRepo) Create(_ context.Context, v *viewer.Viewer) error {
-	r.viewers[v.ID] = v
-	return nil
-}
-func (r *fakeViewerRepo) Get(_ context.Context, projectID, id string) (*viewer.Viewer, error) {
-	if v := r.viewers[id]; v != nil && v.ProjectID == projectID {
-		return v, nil
-	}
-	return nil, nil
-}
-func (r *fakeViewerRepo) List(_ context.Context, projectID string) ([]*viewer.Viewer, error) {
-	var out []*viewer.Viewer
-	for _, v := range r.viewers {
-		if v.ProjectID == projectID {
-			out = append(out, v)
-		}
-	}
-	return out, nil
-}
-func (r *fakeViewerRepo) FindRunning(context.Context, string, string, string, string, string) (*viewer.Viewer, error) {
-	return nil, nil
-}
-func (r *fakeViewerRepo) UpdateStatus(context.Context, string, string, viewer.Status, string, int, string) error {
-	return nil
-}
-func (r *fakeViewerRepo) ListExpired(context.Context) ([]*viewer.Viewer, error) { return nil, nil }
-func (r *fakeViewerRepo) MarkStaleFailed(context.Context) error                 { return nil }
-func (r *fakeViewerRepo) Delete(_ context.Context, projectID, id string) error {
-	if v := r.viewers[id]; v != nil && v.ProjectID == projectID {
-		delete(r.viewers, id)
-	}
-	return nil
-}
-
-type fakeViewerDriver struct{ stopped []string }
-
-func (d *fakeViewerDriver) Type() string { return "fake" }
-func (d *fakeViewerDriver) Start(context.Context, *viewer.Viewer, string) error {
-	return nil
-}
-func (d *fakeViewerDriver) Stop(_ context.Context, v *viewer.Viewer) error {
-	d.stopped = append(d.stopped, v.ID)
-	return nil
-}
-
 // testDeps fills every dependency d leaves unset with an empty fake, so a
 // test sets only the parts it exercises.
 func testDeps(d Deps) Deps {
@@ -427,9 +368,6 @@ func testDeps(d Deps) Deps {
 	}
 	if d.Services == nil {
 		d.Services = serving.NewWithStatusSink(d.ServiceRepo, &fakeServiceDriver{}, nil)
-	}
-	if d.Viewers == nil {
-		d.Viewers = viewer.NewManager(newFakeViewerRepo(), d.RunRepo, d.Store)
 	}
 	return d
 }
@@ -540,34 +478,6 @@ func TestCleanupRunsCancelsNonTerminalAndDeletesNone(t *testing.T) {
 	}
 	if len(deleter.deletedIDs) != 0 || len(runRepo.runs) != 2 {
 		t.Fatalf("cleanup deleted runs: deleted=%v remaining=%d", deleter.deletedIDs, len(runRepo.runs))
-	}
-}
-
-// A10: project delete stops the project's viewers and removes their rows;
-// another project's viewer stays.
-func TestCleanupStopsProjectViewers(t *testing.T) {
-	const projectID = "proj-a"
-	repo := newFakeViewerRepo(
-		&viewer.Viewer{ID: "v-a", ProjectID: projectID, Type: "fake", Status: viewer.StatusRunning},
-		&viewer.Viewer{ID: "v-b", ProjectID: "proj-b", Type: "fake", Status: viewer.StatusRunning},
-	)
-	driver := &fakeViewerDriver{}
-	runRepo := newFakeRunRepo()
-	viewers := viewer.NewManager(repo, runRepo, storage.NewMemStore())
-	viewers.RegisterDriver(driver)
-
-	d := testDeps(Deps{RunRepo: runRepo, Viewers: viewers})
-	if err := d.CleanupLiveResources(context.Background(), projectID); err != nil {
-		t.Fatalf("CleanupLiveResources() error: %v", err)
-	}
-	if len(driver.stopped) != 1 || driver.stopped[0] != "v-a" {
-		t.Fatalf("stopped viewers = %v, want [v-a]", driver.stopped)
-	}
-	if _, ok := repo.viewers["v-a"]; ok {
-		t.Fatal("project viewer row survived")
-	}
-	if _, ok := repo.viewers["v-b"]; !ok {
-		t.Fatal("another project's viewer was removed")
 	}
 }
 

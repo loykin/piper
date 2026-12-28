@@ -1,3 +1,5 @@
+import { z } from 'zod'
+
 export type EnvVarSourceMode = 'value' | 'credential'
 
 export interface EnvVarDraft {
@@ -36,15 +38,34 @@ export function envVarDraftFromYamlEntry(value: unknown): EnvVarDraft {
   }
 }
 
-export function hasEnvVarValue(item: EnvVarDraft): boolean {
-  const name = item.name.trim()
-  if (!name) return false
-  if (item.source === 'credential') return !!item.credentialName.trim() && !!item.credentialKey.trim()
-  return item.value !== ''
+/** A row nobody filled in, which is left out. */
+function isBlank(item: EnvVarDraft): boolean {
+  return !item.name.trim() && !item.value && !item.credentialName && !item.credentialKey
 }
 
+/** What a row still needs, or '' when it can be submitted. */
+export function envVarProblem(item: EnvVarDraft): string {
+  if (isBlank(item)) return ''
+  const name = item.name.trim()
+  if (!name) return 'An environment variable needs a name.'
+  if (item.source === 'value') return item.value ? '' : `Environment variable ${name} needs a value.`
+  if (!item.credentialName) return `Environment variable ${name} needs a credential.`
+  return item.credentialKey ? '' : `Environment variable ${name} needs a key of credential ${item.credentialName}.`
+}
+
+export const envVarSchema = z.object({
+  name: z.string(),
+  value: z.string(),
+  source: z.enum(['value', 'credential']),
+  credentialName: z.string(),
+  credentialKey: z.string(),
+}).superRefine((item, context) => {
+  const message = envVarProblem(item)
+  if (message) context.addIssue({ code: 'custom', path: ['name'], message })
+})
+
 export function appendEnvOptionsYaml(lines: string[], indent: string, env: EnvVarDraft[]) {
-  const items = env.filter(hasEnvVarValue)
+  const items = env.filter(item => !isBlank(item) && !envVarProblem(item))
   if (items.length === 0) return
   lines.push(`${indent}options:`, `${indent}  env:`)
   for (const item of items) {

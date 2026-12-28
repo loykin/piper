@@ -257,7 +257,6 @@ type Artifact struct {
 	Name string `yaml:"name"`
 	Path string `yaml:"path"`
 	From string `yaml:"from,omitempty"` // "stepName/outputName"
-	Type string `yaml:"type,omitempty"` // viewer hint: tensorboard, html, table, image
 }
 
 // ApplyDefaults returns a copy of the pipeline with defaults.driver merged into

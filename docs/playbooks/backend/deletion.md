@@ -79,15 +79,14 @@ one implementation, called by the local Member client and, through it, by
 the tunnel dispatch. It runs, in order, and any error aborts the delete:
 
 1. `projectcleanup.CleanupLiveResources`: cancel the project's non-terminal
-   runs (cancel only, no row deletes), stop its notebooks and services, and
-   stop its viewers (`viewer.Manager.StopProject`).
+   runs (cancel only, no row deletes), and stop its notebooks and services.
 2. `statsstore.Store.PurgeProject`.
 3. `projectcleanup.RemoveStorage`:
    `storage.DeletePrefix(objectkey.Project(p))`, then remove the
    `objectkey.Project(p)` directories under the local work and cache roots
    (`objectkey.WorkRoot`, `objectkey.CacheRoot`).
 4. The owner's `projects` row delete; every project-owned execution table
-   (including `viewers`) goes with it through `ON DELETE CASCADE`. The
+   goes with it through `ON DELETE CASCADE`. The
    history tables keep no FK and follow retention (above).
 
 A project's owner is fixed when it is created (`POST /projects`

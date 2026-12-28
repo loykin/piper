@@ -447,14 +447,13 @@ func TestProjectScope_SQLite(t *testing.T) {
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { _ = repos.Close() })
-	repotest.ViewerRepoSuite(t, repos.Project, repos.Viewer)
 	projectID := "notebook-scope"
 	if err := repos.Project.Create(context.Background(), projectID); err != nil {
 		t.Fatal(err)
 	}
 	repotest.ProjectDeleteSuite(t, repotest.ProjectDeleteRepos{
 		Projects: repos.Project, Runs: repos.Run, Steps: repos.Step, Schedules: repos.Schedule, Services: repos.Serving,
-		Notebooks: repos.Notebook, Volumes: repos.NotebookVolume, Templates: repos.PipelineTemplate, Uploads: repos.Upload, Viewers: repos.Viewer,
+		Notebooks: repos.Notebook, Volumes: repos.NotebookVolume, Templates: repos.PipelineTemplate, Uploads: repos.Upload,
 	})
 }
 

@@ -60,7 +60,7 @@ type Task struct {
 	Attempt   int            `json:"attempt,omitempty"`
 	Vars      BuiltinVars    `json:"vars,omitempty"`
 	RunParams map[string]any `json:"run_params,omitempty"` // run-level params; override step-level YAML params
-	Env       []string       `json:"env,omitempty"`        // master-resolved execution env, may contain secrets
+	Env       []string       `json:"env,omitempty"`        // env from credentials (git, options.env); plain options.env is in Step
 
 	// SourceSnapshot is the storage key prefix of the run's template
 	// snapshot, which steps with source: local and a path run from. The

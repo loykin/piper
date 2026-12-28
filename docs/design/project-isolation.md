@@ -590,7 +590,7 @@ Member's `/store` → 403. Deleting A empties the Member's rows and
 - [notebooks](../architecture/components.md#notebooks): `MarkStopping`.
   [notebooks playbook](../playbooks/backend/notebooks.md): the Stop
   bullet; A6 is no longer a gap.
-- [viewers](../architecture/components.md#viewers): project-scoped
+- viewers (removed): project-scoped
   repository; FK to projects; stopped on project delete.
 - [retention-deletion](../architecture/components.md#retention-deletion):
   no `orphan_artifacts` job; project delete as in §4.

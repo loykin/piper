@@ -37,7 +37,6 @@ import (
 	"github.com/loykin/piper/internal/statsapi"
 	"github.com/loykin/piper/internal/template"
 	"github.com/loykin/piper/internal/upload"
-	"github.com/loykin/piper/internal/viewer"
 )
 
 // schemaUse says which way a schema crosses the API. Response schemas are
@@ -173,9 +172,6 @@ var openAPISchemaTypes = []schemaBinding{
 	// The policy is read and written whole: one type is both bodies, checked
 	// as a response.
 	{"NotebookExecutionPolicy", goTypeOf[execution.ExecutionPolicy](), responseSchema},
-	// viewers (internal/viewer)
-	{"Viewer", goTypeOf[viewer.Response](), responseSchema},
-	{"OpenViewerRequest", goTypeOf[viewer.OpenRequest](), requestSchema},
 }
 
 // TestOpenAPISchemasMatchGoTypes compares every components.schemas entry

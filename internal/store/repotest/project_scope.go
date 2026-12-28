@@ -13,73 +13,7 @@ import (
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/template"
 	"github.com/loykin/piper/internal/upload"
-	"github.com/loykin/piper/internal/viewer"
 )
-
-// ViewerRepoSuite proves the viewers table is project-scoped
-// (docs/design/project-isolation.md §3): Get, UpdateStatus and Delete with
-// another project's id read as missing and change nothing, ListExpired rows
-// carry their ProjectID, and a project delete cascades the project's rows
-// (A10).
-func ViewerRepoSuite(t *testing.T, projects project.ExecutionRepository, viewers viewer.Repository) {
-	t.Helper()
-	ctx := context.Background()
-	projectA := "viewer-a-" + uuid.NewString()[:8]
-	projectB := "viewer-b-" + uuid.NewString()[:8]
-	for _, id := range []string{projectA, projectB} {
-		if err := projects.Create(ctx, id); err != nil {
-			t.Fatalf("Create project %s: %v", id, err)
-		}
-	}
-	now := time.Now().UTC().Truncate(time.Second)
-	expired := now.Add(-time.Minute)
-	v := &viewer.Viewer{ID: "viewer-" + projectA, ProjectID: projectA, Type: "html", RunID: "run-1", StepName: "train", Artifact: "report",
-		Status: viewer.StatusRunning, CreatedAt: now, UpdatedAt: now, ExpiresAt: &expired}
-	if err := viewers.Create(ctx, v); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-
-	if got, err := viewers.Get(ctx, projectB, v.ID); err != nil || got != nil {
-		t.Fatalf("Get from another project = %+v, %v; want nil", got, err)
-	}
-	if err := viewers.UpdateStatus(ctx, projectB, v.ID, viewer.StatusFailed, "", 0, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := viewers.Delete(ctx, projectB, v.ID); err != nil {
-		t.Fatal(err)
-	}
-	got, err := viewers.Get(ctx, projectA, v.ID)
-	if err != nil || got == nil || got.Status != viewer.StatusRunning {
-		t.Fatalf("viewer after another project's writes = %+v, %v", got, err)
-	}
-
-	if err := viewers.UpdateStatus(ctx, projectA, v.ID, viewer.StatusRunning, "http://x", 7, "/tmp/w"); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := viewers.Get(ctx, projectA, v.ID); err != nil || got == nil || got.Endpoint != "http://x" || got.PID != 7 {
-		t.Fatalf("viewer after UpdateStatus = %+v, %v", got, err)
-	}
-	list, err := viewers.ListExpired(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, e := range list {
-		if e.ID == v.ID {
-			found = e.ProjectID == projectA
-		}
-	}
-	if !found {
-		t.Fatalf("ListExpired = %+v; want %s carrying project %s", list, v.ID, projectA)
-	}
-
-	if err := projects.Delete(ctx, projectA); err != nil {
-		t.Fatalf("Delete project: %v", err)
-	}
-	if got, err := viewers.Get(ctx, projectA, v.ID); err != nil || got != nil {
-		t.Fatalf("viewer after project delete = %+v, %v; want cascaded", got, err)
-	}
-}
 
 // ProjectDeleteRepos is the set of project-owned repositories
 // ProjectDeleteSuite seeds.
@@ -93,7 +27,6 @@ type ProjectDeleteRepos struct {
 	Volumes   notebook.VolumeRepository
 	Templates template.Repository
 	Uploads   upload.Repository
-	Viewers   viewer.Repository
 }
 
 // ProjectDeleteSuite proves project delete is "rows" at the database:
@@ -111,7 +44,6 @@ func ProjectDeleteSuite(t *testing.T, r ProjectDeleteRepos) {
 			t.Fatalf("Create project %s: %v", id, err)
 		}
 		tpl := &template.Template{ProjectID: id, ID: "tpl-" + id, Name: "p", Version: 1, YAML: "metadata:\n  name: p\n", Tags: []string{}}
-		exp := now.Add(time.Hour)
 		for name, err := range map[string]error{
 			"run":      r.Runs.Create(ctx, &run.Run{ID: "run-" + id, ProjectID: id, PipelineName: "p", Status: run.StatusSuccess, StartedAt: now}),
 			"step":     r.Steps.Upsert(ctx, &run.Step{ProjectID: id, RunID: "run-" + id, StepName: "train", Status: "success"}),
@@ -120,8 +52,6 @@ func ProjectDeleteSuite(t *testing.T, r ProjectDeleteRepos) {
 			"notebook": r.Notebooks.Create(ctx, &notebook.NotebookServer{ProjectID: id, Name: "nb", Status: notebook.StatusStopped}),
 			"volume":   r.Volumes.Create(ctx, &notebook.NotebookVolume{ProjectID: id, ID: "vol-" + id, Label: "v", Status: notebook.VolumeStatusReleased}),
 			"upload":   r.Uploads.Create(ctx, &upload.Upload{ProjectID: id, ID: "up-" + id, Name: "model", CreatedAt: now}),
-			"viewer": r.Viewers.Create(ctx, &viewer.Viewer{ID: "viewer-" + id, ProjectID: id, Type: "html", RunID: "run-" + id, StepName: "train",
-				Artifact: "report", Status: viewer.StatusRunning, CreatedAt: now, UpdatedAt: now, ExpiresAt: &exp}),
 		} {
 			if err != nil {
 				t.Fatalf("Create %s in %s: %v", name, id, err)
@@ -147,10 +77,9 @@ func ProjectDeleteSuite(t *testing.T, r ProjectDeleteRepos) {
 		vol, _ := r.Volumes.Get(ctx, id, "vol-"+id)
 		tpl, _ := r.Templates.Get(ctx, id, "tpl-"+id)
 		up, _ := r.Uploads.GetByName(ctx, id, "model")
-		v, _ := r.Viewers.Get(ctx, id, "viewer-"+id)
 		for name, present := range map[string]bool{
 			"run": rn != nil, "step": len(steps) == 1, "schedule": sc != nil, "service": svc != nil, "notebook": nb != nil,
-			"volume": vol != nil, "template": tpl != nil, "upload": up != nil, "viewer": v != nil,
+			"volume": vol != nil, "template": tpl != nil, "upload": up != nil,
 		} {
 			if present != want {
 				t.Errorf("%s %s present = %v, want %v", id, name, present, want)

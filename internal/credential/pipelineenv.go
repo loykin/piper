@@ -27,7 +27,7 @@ func (s *Store) ResolvePipelineEnv(ctx context.Context, projectID, runID string,
 			env = append(env, gitEnv...)
 		}
 
-		// options.env: plain values + credentialRef resolution.
+		// options.env: the credentialRef entries.
 		if len(step.Options.Env) > 0 {
 			optEnv, err := s.ResolveEnv(ctx, projectID, step.Options.Env)
 			if err != nil {

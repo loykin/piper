@@ -30,7 +30,6 @@ execution_patterns=(
   "^$module/internal/notebook(/|$)"
   "^$module/internal/serving(/|$)"
   "^$module/internal/history(/|$)"
-  "^$module/internal/viewer(/|$)"
   "^$module/internal/template(/|$)"
   "^$module/internal/schedule(/|$)"
   "^$module/internal/pipeline/run(/|$)"

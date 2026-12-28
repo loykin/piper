@@ -28,7 +28,6 @@ import (
 	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/statsstore"
-	"github.com/loykin/piper/internal/viewer"
 )
 
 // testSecurityProvider implements the request authentication and authorization
@@ -1205,48 +1204,5 @@ func TestValidateDatabaseConfig(t *testing.T) {
 		if err := cfg.Validate(); err == nil {
 			t.Errorf("%s: Validate succeeded", name)
 		}
-	}
-}
-
-// Viewer startup work belongs to the execution plane: New fails viewers a
-// previous process left running and registers viewer_expired, so a Member,
-// which never calls Serve (only ServeWorkload), does both too.
-func TestNewRunsViewerStartupWorkWithoutServe(t *testing.T) {
-	cfg := Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}, Server: ServerConfig{AllowInsecureDevKey: true}}
-	ctx := context.Background()
-	first, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := first.CreateProject(ctx, project.DefaultID); err != nil {
-		t.Fatal(err)
-	}
-	now := time.Now().UTC()
-	past := now.Add(-time.Minute)
-	future := now.Add(time.Hour)
-	for _, v := range []*viewer.Viewer{
-		{ID: "stale", ProjectID: project.DefaultID, Type: "html", RunID: "r", StepName: "s", Artifact: "a", Status: viewer.StatusRunning, CreatedAt: now, UpdatedAt: now, ExpiresAt: &future},
-		{ID: "expired", ProjectID: project.DefaultID, Type: "html", RunID: "r", StepName: "s", Artifact: "b", Status: viewer.StatusStopped, CreatedAt: now, UpdatedAt: now, ExpiresAt: &past},
-	} {
-		if err := first.repos.Viewer.Create(ctx, v); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := first.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	member, err := New(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = member.Close() })
-	stale, err := member.repos.Viewer.Get(ctx, project.DefaultID, "stale")
-	if err != nil || stale == nil || stale.Status != viewer.StatusFailed {
-		t.Fatalf("stale viewer after New = %+v, %v; want failed", stale, err)
-	}
-	member.retention.Run(ctx)
-	if expired, err := member.repos.Viewer.Get(ctx, project.DefaultID, "expired"); err != nil || expired != nil {
-		t.Fatalf("expired viewer after retention = %+v, %v; want deleted", expired, err)
 	}
 }

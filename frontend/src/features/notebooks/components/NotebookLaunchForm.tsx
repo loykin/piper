@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input'
 import { ShellMirror } from '@/components/ui/shell-mirror'
 import { YamlMirror } from '@/components/ui/yaml-mirror'
 import { EnvVarEditor } from '@/features/credentials/components/EnvVarEditor'
-import { emptyEnvVarDraft, type EnvVarDraft } from '@/shared/env'
+import { emptyEnvVarDraft, envVarSchema, type EnvVarDraft } from '@/shared/env'
 import type { NotebookVolume } from '../types'
 import {
   buildK8sYAML, buildWorkerYAML,
@@ -45,14 +45,6 @@ export function NotebookLaunchForm(props: NotebookLaunchFormProps) {
 }
 
 // ─── Shared schema pieces ───────────────────────────────────────────────────
-
-const envVarSchema = z.object({
-  name: z.string(),
-  value: z.string(),
-  source: z.enum(['value', 'credential']),
-  credentialName: z.string(),
-  credentialKey: z.string(),
-})
 
 const required = (label: string) => z.string().trim().min(1, `${label} is required.`)
 
@@ -95,7 +87,7 @@ function K8sLaunchForm({ namespaces, releasedVolumes, preselectedVolume = '', on
         <NamespaceField control={control} namespaces={namespaces} error={errors.namespace?.message} />
         <TextField id="k8s-storage-size" label="Storage Size" field="storageSize" register={register} errors={errors} helperText="Required PVC size. Defaults to 10Gi." />
         <PrepareField id="k8s-prepare" control={control} placeholder={'pip install -r requirements.txt\npython /work/preflight.py'} />
-        <EnvVarEditor items={env.items} onAdd={env.add} onRemove={env.remove} onUpdate={env.update} />
+        <EnvVarEditor items={env.items} errors={errors.env} onAdd={env.add} onRemove={env.remove} onUpdate={env.update} />
       </DataBodyTemplate.Group>
       <DataBodyTemplate.Group layout="stacked" title="Resources" description="Optional CPU, memory, and GPU requests/limits.">
         <div className="grid grid-cols-3 gap-3">
@@ -162,7 +154,7 @@ function WorkerLaunchForm({ runtime, releasedVolumes, preselectedVolume = '', on
         )}
         <TextField id="worker-gpus" label="GPUs" field="gpus" register={register} errors={errors} helperText="Device IDs: 0 · 0,1 · all · leave blank for no GPU" placeholder="0" />
         <PrepareField id="worker-prepare" control={control} placeholder={'uv pip install jupyterlab ipykernel\npython -m ipykernel install --sys-prefix'} />
-        <EnvVarEditor items={env.items} onAdd={env.add} onRemove={env.remove} onUpdate={env.update} />
+        <EnvVarEditor items={env.items} errors={errors.envVars} onAdd={env.add} onRemove={env.remove} onUpdate={env.update} />
       </DataBodyTemplate.Group>
     </LaunchFrame>
   )

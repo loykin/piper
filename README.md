@@ -555,6 +555,13 @@ output's `path`; the name of the artifact is not part of the folder:
 - a Kubernetes serving Pod fetches it with an init container and mounts it at
   `/piper/model`
 
+To look at a run's results, **Preview** on the run page shows an HTML report (one
+file, with its scripts and pictures inside), an image, a CSV or TSV table, or
+text. For TensorBoard, press **Deploy** on the artifact with the event files,
+choose the **TensorBoard** template, and press **Open** once the service runs;
+on bare metal `tensorboard` must be installed on the host. Delete the service
+when you are done.
+
 A bare-metal serving process is not a child that dies with the server: it
 keeps running, and keeps its port, after `piper server` exits. The next
 `piper server` start with the same `server.data_dir` adopts it again from the

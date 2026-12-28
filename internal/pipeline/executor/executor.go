@@ -28,7 +28,7 @@ type ExecConfig struct {
 	Stdout      io.Writer         // if nil, defaults to os.Stdout
 	Stderr      io.Writer         // if nil, defaults to os.Stderr
 	Vars        proto.BuiltinVars // system-injected builtin variables
-	ResolvedEnv []string          // master-resolved env entries, may contain secrets
+	ResolvedEnv []string          // env from credentials (proto.Task.Env)
 }
 
 // fetchDir returns the directory into which this step's source will be fetched.

@@ -25,7 +25,6 @@ import (
 	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/storage"
-	"github.com/loykin/piper/internal/viewer"
 	"github.com/loykin/piper/internal/workloadlog"
 	"gopkg.in/yaml.v3"
 )
@@ -72,10 +71,9 @@ var openAPIEnumValues = map[string][]string{
 	// schedules (internal/schedule)
 	"Schedule.schedule_type":     scheduleTypes(),
 	"CreateScheduleRequest.type": scheduleTypes(),
-	// histories, services, viewers
+	// histories, services
 	"HistoryEntry.status": strs(history.StatusStopped, history.StatusFailed),
 	"Service.status":      strs(serving.StatusStarting, serving.StatusRunning, serving.StatusStopped, serving.StatusFailed),
-	"Viewer.status":       strs(viewer.StatusStarting, viewer.StatusRunning, viewer.StatusFailed, viewer.StatusStopped),
 	// notebooks (internal/notebook)
 	"NotebookServer.status": strs(notebook.StatusProvisioning, notebook.StatusStarting, notebook.StatusRunning,
 		notebook.StatusStopped, notebook.StatusFailed),

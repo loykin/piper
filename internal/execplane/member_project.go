@@ -21,7 +21,6 @@ import (
 	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/template"
-	"github.com/loykin/piper/internal/viewer"
 )
 
 // newMemberProjectRouter is the Member's project router: every
@@ -67,19 +66,17 @@ func (p *App) newMemberProjectRouter() http.Handler {
 	browser := r.Group("/projects/:project_id")
 	handlers.serving.RegisterProxyRoutes(browser)
 	handlers.notebook.RegisterProxyRoutes(browser)
-	handlers.viewer.RegisterProxyRoutes(browser)
 	return r
 }
 
 type memberProjectHandlers struct {
 	serving  *serving.Handler
 	notebook *notebook.Handler
-	viewer   *viewer.Handler
 }
 
 // registerMemberProjectRoutes registers the Member-owned JSON API domains
 // (runs, credentials, alerts, schedules, serving, notebooks and their
-// executions, viewers, MLflow, templates) on the Member
+// executions, MLflow, templates) on the Member
 // project router.
 func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProjectHandlers {
 	run.NewHandler(run.HandlerDeps{
@@ -154,9 +151,6 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 	// names from the project's members (the Member reads no user directory).
 	execution.NewHandler(p.notebookExecutions).RegisterRoutes(routes)
 
-	viewerHandler := viewer.NewHandler(p.viewers, p.repos.Viewer)
-	viewerHandler.RegisterRoutes(routes)
-
 	mlflow.NewHandler(mlflow.HandlerDeps{
 		Repo:        p.repos.Mlflow,
 		Outbox:      p.repos.Outbox,
@@ -191,5 +185,5 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 
 	p.registerFileRoutes(routes)
 
-	return memberProjectHandlers{serving: servingHandler, notebook: notebookHandler, viewer: viewerHandler}
+	return memberProjectHandlers{serving: servingHandler, notebook: notebookHandler}
 }

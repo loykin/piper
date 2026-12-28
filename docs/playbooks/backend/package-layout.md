@@ -41,7 +41,7 @@ dependencies of each plane with `go list -deps`:
 - `internal/controlplane` must not depend on an execution-plane package:
   `internal/execplane`, `internal/queue`, `internal/access`,
   `internal/runlifecycle`, `internal/store/execstore`, `internal/storage`,
-  `internal/notebook`, `internal/serving`, `internal/history`, `internal/viewer`, `internal/template`,
+  `internal/notebook`, `internal/serving`, `internal/history`, `internal/template`,
   `internal/schedule`, `internal/pipeline/run`, `internal/statsapi`.
 - `internal/execplane` must not depend on a control-plane package:
   `internal/controlplane`, `internal/store/controlstore`, `internal/auth`,
@@ -68,7 +68,6 @@ dependencies of every package with `go list -deps`:
   its engines `docker` and `process`),
   `internal/notebook/notebookdriver/…`, `internal/notebook/dispatch/…`,
   `internal/serving/servingdriver/…`, `internal/serving/dispatch/…`,
-  `internal/viewer/driver/…`,
   `internal/pipelinedispatch`, `internal/directruntime`,
   `internal/k8sruntime/…` and the Docker client `internal/docker`.
 - Only the composition roots depend on them: `internal/execplane`
@@ -77,7 +76,7 @@ dependencies of every package with `go list -deps`:
   may depend on each other.
 - A domain package names only the contract it owns or consumes: the
   queue dispatches through `queue.ExecutionBackend`, which
-  `internal/pipelinedispatch` implements; notebooks, serving and viewers through their `Driver`
+  `internal/pipelinedispatch` implements; notebooks and serving through their `Driver`
   interfaces. A new driver package is added to the script's list.
 
 ## Runtime name rule

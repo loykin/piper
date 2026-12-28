@@ -23,7 +23,6 @@ import (
 	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/template"
 	"github.com/loykin/piper/internal/upload"
-	"github.com/loykin/piper/internal/viewer"
 )
 
 // -- minimal project.Repository fake --
@@ -353,8 +352,7 @@ func TestProjectDeleteAbortsWhenNotebookCleanupFails(t *testing.T) {
 // TestProjectDeleteRemovesRowsAndPrefixes: project delete on the owning
 // installation is rows + prefixes (docs/playbooks/backend/deletion.md).
 // After DELETE /projects/:id the project's rows are gone through the
-// foreign-key cascade (viewers included, A10: the viewer is stopped first),
-// its object prefix is empty, its work and cache directories are removed,
+// foreign-key cascade, its object prefix is empty, its work and cache directories are removed,
 // and another project is untouched.
 func TestProjectDeleteRemovesRowsAndPrefixes(t *testing.T) {
 	outputDir := t.TempDir()
@@ -363,7 +361,6 @@ func TestProjectDeleteRemovesRowsAndPrefixes(t *testing.T) {
 	ctx := context.Background()
 	const gone, kept = "proj-gone", "proj-kept"
 	now := time.Now().UTC()
-	viewerDir := t.TempDir()
 
 	for _, id := range []string{gone, kept} {
 		if err := p.seedProject(ctx, id); err != nil {
@@ -386,15 +383,6 @@ func TestProjectDeleteRemovesRowsAndPrefixes(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := p.repos.Upload.Create(ctx, &upload.Upload{ProjectID: id, ID: "up-" + id, Name: "model", CreatedAt: now}); err != nil {
-			t.Fatal(err)
-		}
-		exp := now.Add(time.Hour)
-		workDir := ""
-		if id == gone {
-			workDir = viewerDir
-		}
-		if err := p.repos.Viewer.Create(ctx, &viewer.Viewer{ID: "viewer-" + id, ProjectID: id, Type: "html", RunID: "run-1", StepName: "train", Artifact: "report",
-			Status: viewer.StatusRunning, WorkDir: workDir, CreatedAt: now, UpdatedAt: now, ExpiresAt: &exp}); err != nil {
 			t.Fatal(err)
 		}
 		for _, key := range []string{objectkey.Artifact(id, "run-1", "train", "model") + "/w.bin", objectkey.Upload(id, "up-"+id) + "w.bin", objectkey.Snapshot(id, "snap-1") + "main.py"} {
@@ -423,10 +411,9 @@ func TestProjectDeleteRemovesRowsAndPrefixes(t *testing.T) {
 		sc, _ := p.repos.Schedule.Get(ctx, id, "sch-1")
 		vol, _ := p.repos.NotebookVolume.Get(ctx, id, "vol-"+id)
 		up, _ := p.repos.Upload.GetByName(ctx, id, "model")
-		v, _ := p.repos.Viewer.Get(ctx, id, "viewer-"+id)
 		for name, present := range map[string]bool{
 			"run": r != nil, "step": len(steps) == 1, "template": tpl != nil, "schedule": sc != nil,
-			"volume": vol != nil, "upload": up != nil, "viewer": v != nil,
+			"volume": vol != nil, "upload": up != nil,
 		} {
 			if present != want {
 				t.Errorf("%s %s present = %v, want %v", id, name, present, want)
@@ -442,9 +429,6 @@ func TestProjectDeleteRemovesRowsAndPrefixes(t *testing.T) {
 				t.Errorf("%s directory under %s: stat err = %v", id, root, err)
 			}
 		}
-	}
-	if _, err := os.Stat(viewerDir); !os.IsNotExist(err) {
-		t.Fatalf("stopped viewer's work dir survived: %v", err)
 	}
 }
 

@@ -200,6 +200,24 @@ func TestFailureReasonHidesTheToken(t *testing.T) {
 	}
 }
 
+// The log hides the notebook's credentials and its token, not its plain env.
+func TestLogHidesCredentialsOnly(t *testing.T) {
+	d, backend, _ := newTestDriver(t)
+	backend.engine.Printed = []string{"info: hunter2-secret at tok-1234"}
+	d.cfg.EnvResolver = func(context.Context, string, []manifest.EnvVar) ([]string, error) {
+		return []string{"PASSWORD=hunter2-secret"}, nil
+	}
+	nb := &notebook.NotebookServer{ProjectID: "proj", Name: "nb", Token: "tok-1234",
+		YAML: "spec: {options: {env: [{name: LEVEL, value: info}, {name: PASSWORD, valueFrom: {credentialRef: {name: c, key: k}}}]}}"}
+	var got []string
+	if err := d.Logs(t.Context(), nb, "", false, func(l workloadlog.Line) error { got = append(got, l.Text); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"info: [REDACTED] at [REDACTED]"}; !slices.Equal(got, want) {
+		t.Fatalf("log = %q, want %q", got, want)
+	}
+}
+
 // A notebook gets a port of notebook.port_range; which one is hostserver's.
 func TestPortIsOfTheRange(t *testing.T) {
 	backend, port := &fakeBackend{engine: enginetest.NewFake(t), requests: make(chan notebookdriver.RunRequest, 4)}, enginetest.FreePort(t)

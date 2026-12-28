@@ -321,22 +321,10 @@ Model services.
 - **Leaves**: [serving](../playbooks/backend/serving.md). Its predict
   proxy follows [contract-workload-proxy](#contract-workload-proxy).
 
-### viewers
-- **Does**: starts TensorBoard/HTML viewers over run artifacts; expires them.
-- **Owns**: `viewers` (FK to `projects`, `ON DELETE CASCADE`); viewer
-  processes and work dirs. One `viewer.Manager` per App (`App.viewers`);
-  `Open` accepts only a run of the viewer's own project, and every repository
-  method takes `projectID`. Project delete stops the project's viewers
-  (`Manager.StopProject`). Opening, reading and proxying a viewer is
-  viewer-level; stopping one is member.
-- **Code**: `internal/viewer`, `internal/viewer/driver/*`.
-- **Interfaces**: its browser proxy follows
-  [contract-workload-proxy](#contract-workload-proxy).
-
 ### storage
 Artifact store and the workload `/store`.
 - **Does**: one object store per installation, always required (startup
-  fails without it); artifact resolution for serving and viewers (which
+  fails without it); artifact resolution for serving (which
   folder, `internal/artifact`); how a workload reaches the store
   (`internal/access`, the `planAccess` owner): a step's store access and
   input/output roots, a service's model folder (`HostModels` / `FetchModels`: host
@@ -411,11 +399,9 @@ Artifact store and the workload `/store`.
   [contract-member-rpc](#contract-member-rpc) `DeleteProject`).
 - **Owns**: no rows of its own; it calls the owners' delete methods.
   Jobs: `runs`, `stats`, `notebook_history`, `service_history`,
-  `viewer_expired`, all registered in `execplane.New` (`internal/execplane/execplane.go`),
-  a run a service was deployed from is kept past its TTL and `max_runs`;
-  `New` also fails viewers a previous process left running
-  (`MarkStaleFailed`). They are execution-plane startup work, so a Member
-  runs them too; nothing is registered in `App.Serve`. There is no
+  all registered in `execplane.New` (`internal/execplane/execplane.go`),
+  a run a service was deployed from is kept past its TTL and `max_runs`.
+  They are execution-plane startup work, so a Member runs them too; nothing is registered in `App.Serve`. There is no
   orphan sweep: project delete removes the project's rows and its
   `projects/<p>/` prefixes ([deletion](../playbooks/backend/deletion.md#project-delete)).
 - **Code**: `internal/retention`, `internal/projectcleanup`,

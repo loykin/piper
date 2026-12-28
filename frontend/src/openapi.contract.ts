@@ -57,7 +57,6 @@ import type { HistoryEntry } from '@/shared/history'
 import type { FileEntry } from '@/features/files/types'
 import type { Upload, UploadDetail, UploadFile } from '@/features/uploads/types'
 import type { SystemSettings } from '@/features/system/types'
-import type { OpenViewerRequest, Viewer } from '@/features/viewers/types'
 
 type Schemas = components['schemas']
 
@@ -183,7 +182,4 @@ export type OpenAPIContract = [
   Check<Mirrors<ArtifactStoreStatus, 'ArtifactStoreStatus'>>,
   Check<Mirrors<StatsStatus, 'StatsStatus'>>,
   Check<Mirrors<BackendHealth, 'BackendHealth'>>,
-  // viewers
-  Check<Mirrors<Viewer, 'Viewer'>>,
-  Check<Mirrors<OpenViewerRequest, 'OpenViewerRequest'>>,
 ]

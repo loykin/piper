@@ -106,7 +106,9 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
 - The driver of a service or notebook server masks the lines it reads
   (`workloadlog.Masked`): on k8s with the values in the workload's Secret and
   arguments, elsewhere with the row's `options.env` resolved again. If the values
-  cannot be told, no line is shown.
+  cannot be told, no line is shown. Only a credential's value is hidden:
+  `credential.Store.ResolveEnv` returns nothing else, and a plain `options.env`
+  value (`LOG_LEVEL=info`) stays readable.
 - A step's log has one writer, its agent (`agent.StepLog`), on every runtime. It
   masks each line, prints it, and writes it with its time and stream to
   `objectkey.StepLog` under its output root. When the command has ended it uploads

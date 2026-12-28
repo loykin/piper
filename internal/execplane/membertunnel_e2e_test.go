@@ -21,7 +21,6 @@ import (
 	"github.com/loykin/piper/internal/template"
 	"github.com/loykin/piper/internal/testutil"
 	"github.com/loykin/piper/internal/upload"
-	"github.com/loykin/piper/internal/viewer"
 )
 
 func TestMemberTunnelProjectAPIRelayEndToEnd(t *testing.T) {
@@ -362,11 +361,6 @@ func TestMemberTunnelDeleteProjectEndToEnd(t *testing.T) {
 	if err := memberP.repos.Serving.Create(ctx, &serving.Service{ProjectID: projectID, Name: "svc", RunID: "run-1", Artifact: "model", Status: serving.StatusStopped, CreatedAt: now, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	exp := now.Add(time.Hour)
-	if err := memberP.repos.Viewer.Create(ctx, &viewer.Viewer{ID: "viewer-1", ProjectID: projectID, Type: "html", RunID: "run-1", StepName: "train", Artifact: "report",
-		Status: viewer.StatusRunning, WorkDir: t.TempDir(), CreatedAt: now, UpdatedAt: now, ExpiresAt: &exp}); err != nil {
-		t.Fatal(err)
-	}
 	if err := memberP.repos.Upload.Create(ctx, &upload.Upload{ProjectID: projectID, ID: "up-1", Name: "model", CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
@@ -399,11 +393,10 @@ func TestMemberTunnelDeleteProjectEndToEnd(t *testing.T) {
 	r, _ := memberP.repos.Run.Get(ctx, projectID, "run-1")
 	nb, _ := memberP.repos.Notebook.Get(ctx, projectID, "nb")
 	svc, _ := memberP.repos.Serving.Get(ctx, projectID, "svc")
-	v, _ := memberP.repos.Viewer.Get(ctx, projectID, "viewer-1")
 	up, _ := memberP.repos.Upload.GetByName(ctx, projectID, "model")
 	for name, present := range map[string]bool{
 		"project": memberProject != nil, "run": r != nil, "notebook": nb != nil,
-		"service": svc != nil, "viewer": v != nil, "upload": up != nil,
+		"service": svc != nil, "upload": up != nil,
 	} {
 		if present {
 			t.Errorf("Member %s row survived the delete", name)

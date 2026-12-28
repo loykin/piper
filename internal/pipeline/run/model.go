@@ -101,9 +101,7 @@ type StepArtifacts struct {
 
 // ArtifactEntry is one named artifact of a step and its files.
 type ArtifactEntry struct {
-	Name string `json:"name"`
-	// Type is the viewer hint the pipeline YAML declares for the output.
-	Type  string         `json:"type,omitempty"`
+	Name  string         `json:"name"`
 	Files []ArtifactFile `json:"files"`
 }
 

@@ -2,6 +2,7 @@ import { parse as parseYAML, stringify as stringifyYAML } from 'yaml'
 import {
   appendEnvOptionsYaml,
   envVarDraftFromYamlEntry,
+  envVarProblem,
   type EnvVarDraft,
 } from '@/shared/env'
 
@@ -522,6 +523,7 @@ export function validatePipelineDraft(draft: PipelineDraft): string[] {
     const keys = step.params.map(param => param.key.trim())
     const repeated = keys.find((key, index) => key && keys.indexOf(key) < index)
     if (repeated) messages.push(`Task "${step.name}" has two parameters named "${repeated}".`)
+    for (const problem of step.env.map(envVarProblem).filter(Boolean)) messages.push(`Task "${step.name}": ${problem}`)
   }
 
   for (const step of draft.steps) {

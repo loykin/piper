@@ -40,8 +40,6 @@ security:
 x-piper-browser-routes:
   - path: /projects/{project_id}/notebooks/{name}/proxy/{path}
     role: member
-  - path: /projects/{project_id}/viewers/{id}/proxy/{path}
-    role: viewer
   - path: /projects/{project_id}/services/predict/{path}
     role: viewer
   - path: /api/projects/{project_id}/mcp
@@ -1253,36 +1251,6 @@ paths:
         "400":
           description: The stored spec's model no longer exists (for example `upload <name> not found`). The running version is left untouched.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-  /api/projects/{project_id}/runs/{id}/artifacts/{step}/{artifact}/view:
-    parameters:
-      - $ref: "#/components/parameters/ProjectID"
-      - $ref: "#/components/parameters/RunID"
-      - name: step
-        in: path
-        required: true
-        schema: { type: string }
-      - name: artifact
-        in: path
-        required: true
-        schema: { type: string }
-    post:
-      x-piper-role: viewer
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/OpenViewerRequest" }
-      responses:
-        "201":
-          description: Viewer created.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Viewer" }
-        "200":
-          description: Existing running viewer returned.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Viewer" }
   /api/capabilities:
     get:
       security: []
@@ -2178,46 +2146,6 @@ paths:
           description: The files are in use (by a service, a run that has not ended, or a template version); the error says by what.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
-  /api/projects/{project_id}/viewers:
-    parameters:
-      - $ref: "#/components/parameters/ProjectID"
-    get:
-      x-piper-role: viewer
-      responses:
-        "200":
-          description: Artifact viewers.
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: "#/components/schemas/Viewer" }
-  /api/projects/{project_id}/viewers/{id}:
-    parameters:
-      - $ref: "#/components/parameters/ProjectID"
-      - name: id
-        in: path
-        required: true
-        schema: { type: string }
-    get:
-      x-piper-role: viewer
-      responses:
-        "200":
-          description: The viewer.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Viewer" }
-  /api/projects/{project_id}/viewers/{id}/stop:
-    parameters:
-      - $ref: "#/components/parameters/ProjectID"
-      - name: id
-        in: path
-        required: true
-        schema: { type: string }
-    post:
-      x-piper-role: member
-      responses:
-        "204":
-          description: Stopped.
 components:
   securitySchemes:
     bearerAuth:
@@ -2931,21 +2859,6 @@ components:
         started_at: { type: string, format: date-time }
         finished_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
-    Viewer:
-      type: object
-      properties:
-        id: { type: string }
-        project_id: { type: string }
-        type: { type: string }
-        run_id: { type: string }
-        step_name: { type: string }
-        artifact: { type: string }
-        status: { type: string, enum: [starting, running, failed, stopped] }
-        endpoint: { type: string }
-        url: { type: string }
-        created_at: { type: string, format: date-time }
-        updated_at: { type: string, format: date-time }
-        expires_at: { type: string, format: date-time }
     LogLine:
       type: object
       properties:
@@ -2962,7 +2875,6 @@ components:
             type: object
             properties:
               name: { type: string }
-              type: { type: string, description: The viewer type the pipeline YAML declares for this output, if any. }
               files:
                 type: array
                 items:
@@ -3169,8 +3081,3 @@ components:
       required: [yaml]
       properties:
         yaml: { type: string }
-    OpenViewerRequest:
-      type: object
-      required: [type]
-      properties:
-        type: { type: string }

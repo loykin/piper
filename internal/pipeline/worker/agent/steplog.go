@@ -28,8 +28,8 @@ type StepLog struct {
 	file *os.File
 }
 
-// OpenStepLog starts the log of task's attempt under outputDir. Values of the
-// task's env are credentials: they are masked.
+// OpenStepLog starts the log of task's attempt under outputDir. The values
+// of task.Env come from credentials: they are masked.
 func OpenStepLog(outputDir string, task *proto.Task) (*StepLog, error) {
 	if err := checkTaskNames(task, task.StepName); err != nil {
 		return nil, err

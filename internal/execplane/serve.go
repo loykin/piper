@@ -244,45 +244,7 @@ func (a *piperArtifacts) List(ctx context.Context, projectID, runID string) ([]r
 	if objectkey.CheckSegment(projectID) != nil || objectkey.CheckSegment(runID) != nil {
 		return nil, run.ErrNotFound
 	}
-	result, err := listArtifactsStore(ctx, a.p.store, projectID, runID)
-	if err != nil {
-		return nil, err
-	}
-
-	// Enrich artifact entries with viewer type hints from the pipeline YAML.
-	typeHints := a.artifactTypeHints(ctx, projectID, runID)
-	for i := range result {
-		for j := range result[i].Artifacts {
-			key := result[i].Step + "/" + result[i].Artifacts[j].Name
-			if t, ok := typeHints[key]; ok {
-				result[i].Artifacts[j].Type = t
-			}
-		}
-	}
-
-	return result, nil
-}
-
-// artifactTypeHints parses the run's stored pipeline YAML and returns a map of
-// "stepName/artifactName" → viewer type for all outputs that declare a type.
-func (a *piperArtifacts) artifactTypeHints(ctx context.Context, projectID, runID string) map[string]string {
-	r, err := a.p.repos.Run.Get(ctx, projectID, runID)
-	if err != nil || r == nil || r.PipelineYAML == "" {
-		return nil
-	}
-	pl, err := a.p.Parse([]byte(r.PipelineYAML))
-	if err != nil {
-		return nil
-	}
-	hints := make(map[string]string)
-	for _, step := range pl.Spec.Steps {
-		for _, out := range step.Outputs {
-			if out.Type != "" {
-				hints[step.Name+"/"+out.Name] = out.Type
-			}
-		}
-	}
-	return hints
+	return listArtifactsStore(ctx, a.p.store, projectID, runID)
 }
 
 // ServeDownload streams one file of a run artifact of projectID. The

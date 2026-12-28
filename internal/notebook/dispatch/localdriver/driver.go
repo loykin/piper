@@ -132,15 +132,16 @@ func (d *Driver) Start(_ context.Context, spec notebook.Notebook, vol *notebook.
 		if err := os.MkdirAll(workDir, 0755); err != nil {
 			return hostserver.Launch{}, err
 		}
-		var err error
-		if req.ExtraEnv, err = d.notebookEnv(ctx, projectID, spec); err != nil {
+		resolved, err := d.resolveEnv(ctx, projectID, spec)
+		if err != nil {
 			return hostserver.Launch{}, err
 		}
+		req.ExtraEnv = buildNotebookEnv(spec.Spec.Options.Env, resolved)
 		return hostserver.Launch{
 			Run: func(ctx context.Context, onExit func(hostserver.Exit)) error {
 				return d.cfg.Driver.Run(ctx, server, req, onExit)
 			},
-			Secrets: append(redact.ValuesFromEnv(req.ExtraEnv), req.Token),
+			Secrets: append(redact.ValuesFromEnv(resolved), req.Token),
 		}, nil
 	})
 	if err != nil {
@@ -154,19 +155,15 @@ func (d *Driver) Start(_ context.Context, spec notebook.Notebook, vol *notebook.
 	}, nil
 }
 
-// notebookEnv returns the notebook's options.env as "KEY=value".
-func (d *Driver) notebookEnv(ctx context.Context, projectID string, spec notebook.Notebook) ([]string, error) {
-	var resolved []string
-	if d.cfg.EnvResolver != nil && len(spec.Spec.Options.Env) > 0 {
-		var err error
-		if resolved, err = d.cfg.EnvResolver(ctx, projectID, spec.Spec.Options.Env); err != nil {
-			return nil, err
-		}
+// resolveEnv returns the credentials of the notebook's options.env as "KEY=value".
+func (d *Driver) resolveEnv(ctx context.Context, projectID string, spec notebook.Notebook) ([]string, error) {
+	if d.cfg.EnvResolver == nil || len(spec.Spec.Options.Env) == 0 {
+		return nil, nil
 	}
-	return buildNotebookEnv(spec.Spec.Options.Env, resolved), nil
+	return d.cfg.EnvResolver(ctx, projectID, spec.Spec.Options.Env)
 }
 
-// Logs implements notebook.Driver. It masks the values of the notebook's env and
+// Logs implements notebook.Driver. It masks the notebook's credentials and
 // its token, which the server prints with its start arguments.
 func (d *Driver) Logs(ctx context.Context, nb *notebook.NotebookServer, cursor string, follow bool, emit func(workloadlog.Line) error) error {
 	secrets := func() ([]string, error) {
@@ -176,7 +173,7 @@ func (d *Driver) Logs(ctx context.Context, nb *notebook.NotebookServer, cursor s
 		if err := yaml.Unmarshal([]byte(nb.YAML), &spec); err != nil {
 			return nil, fmt.Errorf("read the stored YAML: %w", err)
 		}
-		env, err := d.notebookEnv(ctx, nb.ProjectID, spec)
+		env, err := d.resolveEnv(ctx, nb.ProjectID, spec)
 		if err != nil {
 			return nil, fmt.Errorf("notebook env resolution: %w", err)
 		}

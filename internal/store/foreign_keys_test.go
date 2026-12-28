@@ -152,7 +152,7 @@ func TestPlaneMigrationsAreDisjoint(t *testing.T) {
 			t.Errorf("%s: control=%v execution=%v, want control only", name, controlTables[name], executionTables[name])
 		}
 	}
-	for _, name := range []string{"projects", "runs", "steps", "uploads", "pipeline_templates", "viewers", "credentials", "run_metrics", "goose_execution_version"} {
+	for _, name := range []string{"projects", "runs", "steps", "uploads", "pipeline_templates", "credentials", "run_metrics", "goose_execution_version"} {
 		if controlTables[name] || !executionTables[name] {
 			t.Errorf("%s: control=%v execution=%v, want execution only", name, controlTables[name], executionTables[name])
 		}

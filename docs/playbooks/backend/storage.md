@@ -195,7 +195,7 @@ it means:
   the copy a service may have staged under `CacheRoot`) —
   independently of `runTTL`, so an expired artifact doesn't have to take
   the run record with it, and vice versa. Artifact list and download
-  (`piperArtifacts`) and viewer materialization read only the store, under
+  (`piperArtifacts`) read only the store, under
   the request's project.
 
 `artifact.Resolver` (`internal/artifact/resolver.go`) is the one place that
@@ -275,8 +275,7 @@ with or without a trailing slash. `storage.ListPath` is that rule, and
 distinct modes, and callers must pick the right one deliberately:
 
 - **`delimiter == ""`** — fully recursive. Use this for anything that needs every key under a prefix in one
-  call: artifact listing (`internal/execplane/artifacts.go`), viewer file resolution
-  (`internal/viewer/manager.go`), `storage.DeletePrefix`.
+  call: artifact listing (`internal/execplane/artifacts.go`), `storage.DeletePrefix`.
 - **`delimiter != ""`** (in practice always `"/"`) — one level only, S3
   `ListObjectsV2` `Delimiter` semantics (the same convention the AWS/MinIO
   consoles use to render a folder tree from a flat key namespace).

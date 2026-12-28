@@ -27,7 +27,8 @@ A notebook and a service take the same list under `spec.options.env`.
 - Piper reads the value when the workload starts. After **Rotate**, the next run or the
   next start has the new one.
 - A value is never shown again, not even to who wrote it. In logs and error messages it
-  is replaced with `[REDACTED]`.
+  is replaced with `[REDACTED]`. An environment variable written as a plain value is
+  no secret, and stays readable there.
 - A credential belongs to one project.
 - A missing credential or key fails the step or the start, with the reason.
 

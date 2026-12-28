@@ -13,6 +13,8 @@ interface EnvVarEditorProps {
   label?: string
   emptyText?: string
   items: EnvVarDraft[]
+  /** The form's errors per row, from envVarSchema. */
+  errors?: { [rowIndex: number]: { name?: { message?: string } } | undefined }
   onAdd: () => void
   onRemove: (rowIndex: number) => void
   onUpdate: (rowIndex: number, patch: Partial<EnvVarDraft>) => void
@@ -22,6 +24,7 @@ export function EnvVarEditor({
   label = 'Environment',
   emptyText = 'No environment variables.',
   items,
+  errors,
   onAdd,
   onRemove,
   onUpdate,
@@ -51,6 +54,7 @@ export function EnvVarEditor({
         ) : items.map((item, rowIndex) => {
           const selectedCredential = activeCredentials.find(credential => credential.name === item.credentialName)
           const credentialKeys = selectedCredential?.keys ?? []
+          const error = errors?.[rowIndex]?.name?.message
           return (
             <div key={rowIndex} className="grid gap-2 rounded-md border border-border bg-background p-2">
               <div className="grid grid-cols-[minmax(0,1fr)_8rem_auto] gap-2">
@@ -125,6 +129,7 @@ export function EnvVarEditor({
                   onChange={event => onUpdate(rowIndex, { value: event.target.value })}
                 />
               )}
+              {error && <p className="text-xs text-destructive">{error}</p>}
             </div>
           )
         })}

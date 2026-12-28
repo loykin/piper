@@ -2,12 +2,14 @@ package agent_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/worker/agent"
@@ -96,7 +98,7 @@ func TestStepLogIsStoredHoweverTheCommandEnds(t *testing.T) {
 }
 
 // A line is masked before it reaches the process's own output, which docker and
-// k8s keep, and the stored file.
+// k8s keep, and the stored file. A plain options.env value is no secret: it stays.
 func TestStepLogMasksCredentialsInBothPlaces(t *testing.T) {
 	const secret = "dummy-qa-value-42"
 	own, err := os.Create(filepath.Join(t.TempDir(), "stdout"))
@@ -108,14 +110,22 @@ func TestStepLogMasksCredentialsInBothPlaces(t *testing.T) {
 	t.Cleanup(func() { os.Stdout = stdout; _ = own.Close() })
 
 	out, store := t.TempDir(), t.TempDir()
-	task := shellTask(t, `echo "value is $TOKEN here"`, 1)
+	task := shellTask(t, `echo "$LEVEL: value is $TOKEN here"`, 1)
 	task.Env = []string{"TOKEN=" + secret}
+	var step pipeline.Step
+	if err := json.Unmarshal(task.Step, &step); err != nil {
+		t.Fatal(err)
+	}
+	step.Options.Env = []manifest.EnvVar{{Name: "LEVEL", Value: "info"}}
+	if task.Step, err = json.Marshal(step); err != nil {
+		t.Fatal(err)
+	}
 	runTask(t, agent.Config{OutputDir: out, InputDir: out, Access: proto.Access{StorageURL: "file://" + store}}, task)
 
-	if got := readFile(t, own.Name()); got != "value is [REDACTED] here\n" {
+	if got := readFile(t, own.Name()); got != "info: value is [REDACTED] here\n" {
 		t.Errorf("own output = %q", got)
 	}
-	if got := logLines(t, store, 1); len(got) != 1 || got[0] != "stdout|value is [REDACTED] here" {
+	if got := logLines(t, store, 1); len(got) != 1 || got[0] != "stdout|info: value is [REDACTED] here" {
 		t.Errorf("stored log = %q", got)
 	}
 }

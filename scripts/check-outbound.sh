@@ -38,9 +38,6 @@ client_allowed() {
     internal/notebook/execution/jupyter) return 0 ;;
     # Readiness probe of a process Piper started (process.WaitReady).
     internal/process) return 0 ;;
-    # Readiness probe of the TensorBoard process the viewer driver started
-    # on a loopback port.
-    internal/viewer/driver/tensorboard) return 0 ;;
     # E2E harness calling the Piper server under test.
     examples/frontend-e2e) return 0 ;;
   esac

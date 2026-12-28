@@ -116,7 +116,7 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 	}, nil
 }
 
-// resolveEnv returns the service's options.env as "KEY=value".
+// resolveEnv returns the credentials of the service's options.env as "KEY=value".
 func (d *Driver) resolveEnv(ctx context.Context, projectID string, spec serving.ModelService) ([]string, error) {
 	if d.cfg.EnvResolver == nil || len(spec.Spec.Options.Env) == 0 {
 		return nil, nil
@@ -128,7 +128,7 @@ func (d *Driver) resolveEnv(ctx context.Context, projectID string, spec serving.
 	return env, nil
 }
 
-// Logs implements serving.Driver. It masks the values of the service's env.
+// Logs implements serving.Driver. It masks the service's credentials.
 func (d *Driver) Logs(ctx context.Context, svc *serving.Service, cursor string, follow bool, emit func(workloadlog.Line) error) error {
 	secrets := func() ([]string, error) {
 		// Not serving.Parse: a rule that is newer than the service must not

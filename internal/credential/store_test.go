@@ -244,7 +244,7 @@ func TestResolveEnv(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveEnv: %v", err)
 	}
-	if !reflect.DeepEqual(env, []string{"PLAIN=value", "SECRET=abc"}) {
+	if !reflect.DeepEqual(env, []string{"SECRET=abc"}) {
 		t.Fatalf("env = %#v", env)
 	}
 

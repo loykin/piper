@@ -269,14 +269,13 @@ func TestUploads_Postgres(t *testing.T) {
 func TestProjectScope_Postgres(t *testing.T) {
 	ctx := context.Background()
 	repos := openPostgresRepos(t)
-	repotest.ViewerRepoSuite(t, repos.Project, repos.Viewer)
 	projectID := "notebook-scope-" + uuid.NewString()[:8]
 	if err := repos.Project.Create(ctx, projectID); err != nil {
 		t.Fatal(err)
 	}
 	repotest.ProjectDeleteSuite(t, repotest.ProjectDeleteRepos{
 		Projects: repos.Project, Runs: repos.Run, Steps: repos.Step, Schedules: repos.Schedule, Services: repos.Serving,
-		Notebooks: repos.Notebook, Volumes: repos.NotebookVolume, Templates: repos.PipelineTemplate, Uploads: repos.Upload, Viewers: repos.Viewer,
+		Notebooks: repos.Notebook, Volumes: repos.NotebookVolume, Templates: repos.PipelineTemplate, Uploads: repos.Upload,
 	})
 }
 

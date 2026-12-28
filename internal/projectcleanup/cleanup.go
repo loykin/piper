@@ -23,7 +23,6 @@ import (
 	"github.com/loykin/piper/internal/runlifecycle"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/storage"
-	"github.com/loykin/piper/internal/viewer"
 )
 
 // Deps holds everything project delete needs to reach the project's
@@ -36,7 +35,6 @@ type Deps struct {
 	ServiceRepo  serving.Repository
 	Runs         *runlifecycle.Manager
 	RunRepo      run.Repository
-	Viewers      *viewer.Manager
 	Store        storage.Store
 	// OutputDir is the installation's local data root; the project's work
 	// and cache directories live under it (objectkey.WorkRoot, CacheRoot).
@@ -45,7 +43,7 @@ type Deps struct {
 
 // CleanupLiveResources stops every live workload of projectID: it cancels
 // non-terminal runs, deletes notebooks and released volumes, deletes
-// services and stops viewers. Rows are not deleted one by one; the project
+// services. Rows are not deleted one by one; the project
 // row's delete cascades them. Any failure except a run cancel aborts the
 // project delete.
 func (d Deps) CleanupLiveResources(ctx context.Context, projectID string) error {
@@ -59,9 +57,6 @@ func (d Deps) CleanupLiveResources(ctx context.Context, projectID string) error 
 	}
 	if err := d.cleanupServices(ctx, projectID); err != nil {
 		return fmt.Errorf("projectcleanup: services: %w", err)
-	}
-	if err := d.Viewers.StopProject(ctx, projectID); err != nil {
-		return fmt.Errorf("projectcleanup: viewers: %w", err)
 	}
 	return nil
 }

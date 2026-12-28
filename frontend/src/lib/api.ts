@@ -146,6 +146,7 @@ export const api = {
     request<T>(path, { method: 'PATCH', body: body !== undefined ? JSON.stringify(body) : undefined }),
   delete: (path: string) => request<void>(path, { method: 'DELETE' }),
   getText: async (path: string) => (await fetchOk(path)).text(),
+  getBlob: async (path: string) => (await fetchOk(path)).blob(),
 }
 
 // ── project-scoped endpoints ──────────────────────────────────────────────────

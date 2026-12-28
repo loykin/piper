@@ -3,7 +3,6 @@ name: CI
 on:
   push:
     branches: ["**"]
-    tags: ["v*"]
   pull_request:
     branches: ["**"]
 
@@ -464,9 +463,8 @@ jobs:
       - name: Build piper CLI
         run: go build ./cmd/piper
 
-  # Runs after every other job passes.
-  # A version tag produces ghcr.io/<owner>/piper:<tag> and :latest, a push to
-  # master produces :dev and :sha-<sha>.
+  # Runs after every other job passes: a push to master produces
+  # ghcr.io/<owner>/piper:dev and :sha-<sha>. A version tag is release.yml's.
   publish:
     name: Publish to GHCR
     runs-on: ubuntu-latest
@@ -487,7 +485,7 @@ jobs:
       - golden-e2e
       - k8s-e2e
       - build
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref_type == 'tag')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     permissions:
       contents: read
       packages: write
@@ -533,11 +531,6 @@ jobs:
           GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
             go build -tags builtinassets -ldflags="-s -w" -o bin/piper-amd64 ./cmd/piper
 
-      # Go takes the version from the tag of the checkout.
-      - name: Check that the binary has the tag's version
-        if: github.ref_type == 'tag'
-        run: test "$(bin/piper-amd64 --version)" = "piper version ${GITHUB_REF_NAME}"
-
       - name: Log in to GHCR
         uses: docker/login-action@v3
         with:
@@ -548,11 +541,7 @@ jobs:
       - name: Build and push image
         run: |
           IMAGE=${{ github.repository_owner }}/piper
-          if [ "${GITHUB_REF_TYPE}" = tag ]; then
-            IMAGES="ghcr.io/${IMAGE}:${GITHUB_REF_NAME} ghcr.io/${IMAGE}:latest"
-          else
-            IMAGES="ghcr.io/${IMAGE}:dev ghcr.io/${IMAGE}:sha-${GITHUB_SHA}"
-          fi
+          IMAGES="ghcr.io/${IMAGE}:dev ghcr.io/${IMAGE}:sha-${GITHUB_SHA}"
           docker build --build-arg TARGETARCH=amd64 -t piper .
           for image in ${IMAGES}; do
             docker tag piper "${image}"
@@ -566,17 +555,3 @@ jobs:
           keep-n-tagged: 10
           exclude-tags: v*,latest
           token: ${{ secrets.GITHUB_TOKEN }}
-
-  # A version tag also gets its page under Releases, once its image is there.
-  release:
-    name: Create GitHub Release
-    runs-on: ubuntu-latest
-    needs: publish
-    if: github.ref_type == 'tag'
-    permissions:
-      contents: write
-    steps:
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          generate_release_notes: true

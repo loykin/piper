@@ -19,7 +19,7 @@ var (
 // defaultPipelineRunnerImage is the image whose piper binary k8s Jobs and the
 // serving artifact fetcher run: the one published for the build this server
 // is, so that both ends of the protocol between them are the same version. The
-// publish job of .github/workflows/ci.yml gives the tags.
+// publish jobs of ci.yml and release.yml in .github/workflows give the tags.
 func defaultPipelineRunnerImage() string {
 	info, _ := debug.ReadBuildInfo()
 	return runnerImageOf(info)

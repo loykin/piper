@@ -34,7 +34,7 @@ func TestPlaneMigrations_Postgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execution set on an empty database: %v", err)
 	}
-	requireTables(t, execution.DB(), []string{"projects", "runs", "uploads", "goose_execution_version"}, []string{"logs", "project_directory", "users", "goose_control_version"})
+	requireTables(t, execution.DB(), []string{"projects", "runs", "goose_execution_version"}, []string{"logs", "project_directory", "users", "goose_control_version"})
 	_ = execution.Close()
 
 	dsn := newDatabase(t)

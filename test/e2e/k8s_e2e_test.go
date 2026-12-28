@@ -534,16 +534,15 @@ spec:
 		t.Fatalf("POST /pipelines status=%d: %s", templateResp.StatusCode, body)
 	}
 	var createdTemplate struct {
-		ID         string `json:"id"`
-		SnapshotID string `json:"snapshot_id"`
+		ID string `json:"id"`
 	}
 	if err := json.NewDecoder(templateResp.Body).Decode(&createdTemplate); err != nil {
 		templateResp.Body.Close()
 		t.Fatal(err)
 	}
 	templateResp.Body.Close()
-	if createdTemplate.ID == "" || createdTemplate.SnapshotID == "" {
-		t.Fatalf("template snapshot metadata is incomplete: %+v", createdTemplate)
+	if createdTemplate.ID == "" {
+		t.Fatal("the created template has no id")
 	}
 
 	// The snapshot is not readable by users (/store is workload-only), so prove

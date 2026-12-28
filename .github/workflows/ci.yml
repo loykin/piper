@@ -465,8 +465,8 @@ jobs:
         run: go build ./cmd/piper
 
   # Runs after every other job passes.
-  # A push to master produces ghcr.io/<owner>/piper:latest and :sha-<sha>, a
-  # version tag produces :<tag>.
+  # A version tag produces ghcr.io/<owner>/piper:<tag> and :latest, a push to
+  # master produces :dev and :sha-<sha>.
   publish:
     name: Publish to GHCR
     runs-on: ubuntu-latest
@@ -549,9 +549,9 @@ jobs:
         run: |
           IMAGE=${{ github.repository_owner }}/piper
           if [ "${GITHUB_REF_TYPE}" = tag ]; then
-            IMAGES="ghcr.io/${IMAGE}:${GITHUB_REF_NAME}"
+            IMAGES="ghcr.io/${IMAGE}:${GITHUB_REF_NAME} ghcr.io/${IMAGE}:latest"
           else
-            IMAGES="ghcr.io/${IMAGE}:latest ghcr.io/${IMAGE}:sha-${GITHUB_SHA}"
+            IMAGES="ghcr.io/${IMAGE}:dev ghcr.io/${IMAGE}:sha-${GITHUB_SHA}"
           fi
           docker build --build-arg TARGETARCH=amd64 -t piper .
           for image in ${IMAGES}; do
@@ -559,10 +559,10 @@ jobs:
             docker push "${image}"
           done
 
-      - name: Keep latest 10 GHCR images and every version
+      - name: Keep latest 10 GHCR images and every release
         uses: dataaxiom/ghcr-cleanup-action@v1
         with:
           packages: piper
           keep-n-tagged: 10
-          exclude-tags: v*
+          exclude-tags: v*,latest
           token: ${{ secrets.GITHUB_TOKEN }}

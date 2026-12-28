@@ -754,8 +754,9 @@ bounds an idle MCP session ([`config/piper.yaml`](config/piper.yaml)).
 ## Versions
 
 `ghcr.io/loykin/piper:<version>`, such as `v0.0.1`, is the image of a release, for
-linux/amd64; `latest` is the newest commit of `master`. The checked-in manifests
-use `latest`: put a version there for an installation you keep.
+linux/amd64, and `latest` is the newest release, which the checked-in manifests
+use. `dev` is the newest commit of `master`; to try it, put it both where Piper runs
+and in `runtime.pipeline_runner.image`.
 `piper --version` prints what a binary was built from.
 
 **0.0.x releases do not keep data across an upgrade.** The database and the

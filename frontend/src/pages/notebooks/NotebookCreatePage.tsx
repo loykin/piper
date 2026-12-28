@@ -1,4 +1,5 @@
 import { DataBodyTemplate, PageTopBar } from '@loykin/designkit'
+import { Badge } from '@/components/ui/badge'
 import { NotebookLaunchForm, type NotebookRuntime } from '@/features/notebooks/components/NotebookLaunchForm'
 import { useCreateNotebook, useNotebookVolumes } from '@/features/notebooks/hooks'
 import { useProjectId } from '@/features/projects/context'
@@ -7,11 +8,9 @@ import { errorMessage } from '@/lib/format'
 import { useNavigate, useSearchParams } from '@/lib/router'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { PageState } from '@/shared/components/PageState'
-import { toneBadge } from '@/shared/status'
 import { createCopy } from '@/lib/copy'
 
 const RUNTIME_LABEL: Record<NotebookRuntime, string> = { k8s: 'Kubernetes', docker: 'Docker', baremetal: 'Bare-metal' }
-const RUNTIME_TONE = { k8s: toneBadge.info, docker: toneBadge.starting, baremetal: toneBadge.attention } as const
 
 export default function NotebookCreatePage() {
   const navigate = useNavigate()
@@ -46,7 +45,7 @@ export default function NotebookCreatePage() {
     <DataBodyTemplate
       topBar={topBar}
       title={createCopy('Notebook', 'Launch').title}
-      description={<span className={`rounded px-2 py-0.5 text-xs font-medium ${RUNTIME_TONE[runtime]}`}>{RUNTIME_LABEL[runtime]}</span>}
+      description={<Badge variant="secondary">{RUNTIME_LABEL[runtime]}</Badge>}
     >
       <NotebookLaunchForm
         runtime={runtime}

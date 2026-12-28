@@ -31,12 +31,16 @@ Always reach for these first:
   add it there.
 - **Semantic status colors live in one place**: `src/shared/status.ts`. Map a
   backend status with `statusTone(status)` and use its class sets
-  (`toneBadge`, `toneText`, `toneFill`, `toneOutline`, `toneAction`,
-  `warningNotice`). Every tone defines a light and a dark shade together.
+  (`toneText`, `toneFill`, `toneOutline`, `toneAction`, `warningNotice`), or
+  show it with `StatusBadge` from `@/shared/components/StatusBadge`. A label
+  that is not a state is a plain `Badge`.
+- **The palette is DesignKit's**, light and dark (`node_modules/@loykin/designkit/docs/consumer-guide.md`,
+  "Shared Token Contract"). `index.css` defines no colors. Tables take
+  DesignKit's controls through `src/shared/gridkitAdapter.tsx`.
 - **Domain views (DAG, log viewer, YAML/shell editors, charts) may shape
   themselves freely**, but colors still come from semantic theme tokens
   (`bg-card`, `text-muted-foreground`, `border-border`, …) or the tones above.
-- Outside `src/shared/status.ts`, these are ESLint errors
+- These are ESLint errors
   (`no-restricted-syntax` in `eslint.config.js`): raw palette classes
   (`text-red-400`, `bg-green-500/20`, including `white` and `black`, e.g.
   `bg-white`), arbitrary color values (`bg-[#fff]`, `text-[rgb(…)]`,

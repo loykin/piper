@@ -81,7 +81,7 @@ export default function RunDetailPage() {
             <IconButton icon={<XCircle />} label="Cancel Run"
               disabled={!isRunLive(run.status)}
               onClick={() => confirmation.requestAction('cancel')}
-              className={toneAction.attention} />
+              className={toneAction.warning} />
           )}
           {canRetry && (
             <IconButton icon={<RefreshCw />} label="Retry"
@@ -93,7 +93,7 @@ export default function RunDetailPage() {
             <IconButton icon={<RotateCcw />} label="Rerun"
               disabled={isRunLive(run.status)}
               onClick={() => rerunRun(run.id, { onSuccess: (data) => navigate(`/projects/${projectId}/runs/${data.run_id}`) })}
-              className={toneAction.accent} />
+              className={toneAction.info} />
           )}
         </div>
       )}

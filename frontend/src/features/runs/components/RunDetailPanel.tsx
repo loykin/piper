@@ -59,7 +59,7 @@ export function RunDetailPanel({ id }: { id: string }) {
             <IconButton icon={<XCircle />} label="Cancel"
               disabled={!isRunLive(run.status)}
               onClick={() => confirmation.requestAction('cancel')}
-              className={toneAction.attention} />
+              className={toneAction.warning} />
           )}
           {can('POST /runs/{id}/retry') && (
             <IconButton icon={<RefreshCw />} label="Retry"
@@ -71,7 +71,7 @@ export function RunDetailPanel({ id }: { id: string }) {
             <IconButton icon={<RotateCcw />} label="Rerun"
               disabled={isRunLive(run.status)}
               onClick={rerunRun}
-              className={toneAction.accent} />
+              className={toneAction.info} />
           )}
           <PanelCloseButton />
         </div>

@@ -7,8 +7,8 @@ import { defineConfig, globalIgnores } from 'eslint/config'
 
 // Raw Tailwind palette classes (text-red-400, bg-green-500/20, …). Colors go
 // through semantic theme tokens (text-muted-foreground, bg-card, …) or the
-// status tones in src/shared/status.ts, which define light and dark shades
-// together — a palette class picked for one theme is what left status badges
+// status tones in src/shared/status.ts, whose tokens have a light and a dark
+// value — a palette class picked for one theme is what left status badges
 // illegible on the light theme.
 const PALETTE_CLASS = String.raw`\b(?:[a-z]+:)*(?:text|bg|border|ring|fill|stroke|outline|from|to|via|divide|placeholder|decoration|accent|caret|shadow)-(?:red|green|blue|yellow|orange|amber|violet|sky|gray|zinc|slate|indigo|emerald|rose|purple|pink|teal|cyan|lime|neutral|stone|fuchsia)-\d{2,3}\b`
 // Also catches the palette's white/black (bg-white, bg-black/10) and
@@ -123,10 +123,6 @@ export default defineConfig([
       ],
       'no-restricted-syntax': ['error', ...restrictedSyntax, ...durationHelpers],
     },
-  },
-  {
-    files: ['src/shared/status.ts'],
-    rules: { 'no-restricted-syntax': 'off' },
   },
   {
     files: ['src/lib/format.ts'],

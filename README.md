@@ -752,7 +752,8 @@ bounds an idle MCP session ([`config/piper.yaml`](config/piper.yaml)).
 
 `ghcr.io/loykin/piper:<version>`, such as `v0.0.1`, is the image of a release, for
 linux/amd64, and `latest` is the newest release, which the checked-in manifests
-use. `dev` is the newest commit of `master`. The pods a k8s installation starts run
+use. A version with a suffix, such as `v0.0.1-dev.0`, is a pre-release and does not
+move `latest`. `dev` is the newest commit of `master`. The pods a k8s installation starts run
 the image of the same version as the server, whichever tag it was started from.
 `piper --version` prints what a binary was built from.
 

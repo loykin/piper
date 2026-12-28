@@ -1,7 +1,9 @@
 name: Release
 
 # A version tag produces ghcr.io/<owner>/piper:<tag> and :latest, then the
-# GitHub Release. The tests are ci.yml's: tag a commit whose CI is green.
+# GitHub Release. A version with a suffix, such as v0.0.1-dev.0, is a
+# pre-release and leaves :latest alone. The tests are ci.yml's: tag a commit
+# whose CI is green.
 on:
   push:
     tags: ["v*"]
@@ -75,7 +77,10 @@ jobs:
       - name: Build and push image
         run: |
           IMAGE=${{ github.repository_owner }}/piper
-          IMAGES="ghcr.io/${IMAGE}:${GITHUB_REF_NAME} ghcr.io/${IMAGE}:latest"
+          IMAGES="ghcr.io/${IMAGE}:${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_REF_NAME}" != *-* ]]; then
+            IMAGES="${IMAGES} ghcr.io/${IMAGE}:latest"
+          fi
           docker build --build-arg TARGETARCH=amd64 -t piper .
           for image in ${IMAGES}; do
             docker tag piper "${image}"
@@ -93,3 +98,4 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}

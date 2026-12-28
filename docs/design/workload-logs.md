@@ -89,7 +89,7 @@ The agent already sees all output of the step and uploads its outputs. It now al
 writes the output to a file, on every runtime as it does on baremetal, and uploads
 that file when the command has ended, whether it succeeded or not:
 
-    projects/<p>/runs/<run>/<step>.<attempt>.log      objectkey.StepLog
+    projects/<p>/runs/<pipeline>/<run>/<step>.<attempt>.log      objectkey.StepLog
 
 Each line is `<RFC3339Nano time> <stream> <text>`, today's format of the baremetal
 file. The key is beside the step's folder and not in it, because the folder is

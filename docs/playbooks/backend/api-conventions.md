@@ -99,7 +99,7 @@ must follow these rules so standalone and federated routing expose the same API.
 - The Home adds an `Idempotency-Key` to every project mutation that lacks
   one. The Member project router records it (`projectclient.RecordMutations`)
   for the JSON API routes, which it registers behind that middleware;
-  uploads (write-once by name), MCP, the event stream and the browser
+  uploads and files (file bodies), MCP, the event stream and the browser
   proxies are registered beside it and are not recorded. MCP is JSON-RPC,
   not a REST mutation: its responses carry notebook content, which must not
   be stored, and an MCP tool that creates something takes its own

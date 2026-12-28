@@ -2,13 +2,19 @@ import type { FileEntry } from './types'
 import { ApiError, encodePath, projectApi, type Paged } from '@/lib/api'
 import { errorMessage } from '@/lib/format'
 
-export async function listFilesPaged(projectId: string, folder: string, limit: number, offset: number): Promise<Paged<FileEntry>> {
-  const params = new URLSearchParams({ prefix: folder, limit: String(limit), offset: String(offset) })
+/** One page of what begins with `prefix`: `runs/` is a folder, `runs/iris-` what in it begins with iris-. */
+export async function listFilesPaged(projectId: string, prefix: string, limit: number, offset: number): Promise<Paged<FileEntry>> {
+  const params = new URLSearchParams({ prefix, limit: String(limit), offset: String(offset) })
   return projectApi(projectId).getPaged<FileEntry>(`/files?${params.toString()}`)
 }
 
 export function fileURL(projectId: string, path: string): string {
   return `/api/projects/${encodeURIComponent(projectId)}/files/${encodePath(path)}`
+}
+
+/** Stores each file in `folder` ('' or ending in "/"), replacing one of the same name. */
+export async function uploadFiles(projectId: string, folder: string, files: File[]): Promise<void> {
+  for (const file of files) await projectApi(projectId).putFile(`/files/${encodePath(folder + file.name)}`, file)
 }
 
 /**

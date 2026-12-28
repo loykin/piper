@@ -5,15 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"github.com/loykin/piper/internal/httpx"
+	"github.com/loykin/piper/internal/nameid"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline"
@@ -138,9 +137,10 @@ func (h *Handler) submit(c *gin.Context) {
 		}
 	}
 
+	id := nameid.Of(pl.Metadata.Name, fmt.Sprintf("%s-v%d", nameid.New(), version))
+
 	// Steps that read source: local run from a snapshot of the volume's
 	// files, taken now. A pipeline without them has no snapshot.
-	snapshotID := ""
 	if pipeline.UsesSnapshot(pl) {
 		if req.VolumeID == "" {
 			httpx.Error(c, http.StatusBadRequest, "volume_id is required when pipeline has local source steps")
@@ -152,8 +152,7 @@ func (h *Handler) submit(c *gin.Context) {
 			return
 		}
 
-		snapshotID = uuid.New().String()
-		if err := h.uploadSnapshot(c.Request.Context(), projectContext.ID, snapshotID, vol, snapshotPaths(pl)); err != nil {
+		if err := h.uploadSnapshot(c.Request.Context(), projectContext.ID, id, vol, snapshotPaths(pl)); err != nil {
 			httpx.InternalError(c, err, "snapshot upload failed")
 			return
 		}
@@ -161,13 +160,12 @@ func (h *Handler) submit(c *gin.Context) {
 
 	t := &Template{
 		ProjectID:   projectContext.ID,
-		ID:          uuid.New().String(),
+		ID:          id,
 		Name:        pl.Metadata.Name,
 		Version:     version,
 		Description: pl.Metadata.Description,
 		Tags:        pl.Metadata.Tags,
 		YAML:        req.YAML,
-		SnapshotID:  snapshotID,
 		VolumeID:    req.VolumeID,
 		CreatedAt:   time.Now().UTC(),
 	}
@@ -231,9 +229,7 @@ func (h *Handler) delete(c *gin.Context) {
 
 	// Snapshot files go only after the row is gone, so a failed delete never
 	// leaves a version whose snapshot has been removed (best-effort).
-	if t.SnapshotID != "" {
-		h.deleteSnapshot(c.Request.Context(), projectContext.ID, t.SnapshotID)
-	}
+	h.deleteSnapshot(c.Request.Context(), projectContext.ID, t.ID)
 
 	c.Status(http.StatusNoContent)
 }
@@ -407,37 +403,15 @@ func snapshotPaths(pl *pipeline.Pipeline) []string {
 	return paths
 }
 
-// deleteSnapshot removes a snapshot's objects (best-effort).
-func (h *Handler) deleteSnapshot(ctx context.Context, projectID, snapshotID string) {
-	_ = storage.DeletePrefix(ctx, h.deps.Store, objectkey.Snapshot(projectID, snapshotID))
-}
-
-// DeleteSnapshotFiles deletes rel inside the files of snapshot id ("" is all
-// of them) for the Files page. Files of a snapshot a version has are refused
-// with a storage.InUseError: they go with the version. found is false when
-// there is nothing at rel.
-func DeleteSnapshotFiles(ctx context.Context, templates Repository, store storage.Store, projectID, id, rel string) (found bool, err error) {
-	versions, err := AllVersions(ctx, templates, projectID)
-	if err != nil {
-		return false, err
-	}
-	for _, t := range versions {
-		if t.SnapshotID == id {
-			return false, &storage.InUseError{Reason: fmt.Sprintf("template %s v%d runs from these files; delete that version instead", t.Name, t.Version)}
-		}
-	}
-	return storage.DeletePath(ctx, store, objectkey.Snapshot(projectID, id)+rel)
-}
-
-// AllVersions returns every template version of the project.
-func AllVersions(ctx context.Context, templates Repository, projectID string) ([]*Template, error) {
-	return templates.List(ctx, projectID, Filter{Limit: math.MaxInt32})
+// deleteSnapshot removes a version's objects (best-effort).
+func (h *Handler) deleteSnapshot(ctx context.Context, projectID, versionID string) {
+	_ = storage.DeletePrefix(ctx, h.deps.Store, objectkey.Snapshot(projectID, versionID))
 }
 
 // uploadSnapshot copies local source files/directories into object storage under the snapshot prefix.
 // Files are stored at objectkey.Snapshot(p, id)+rel; directories are walked and stored preserving structure.
-func (h *Handler) uploadSnapshot(ctx context.Context, projectID, snapshotID string, vol *notebook.NotebookVolume, paths []string) error {
-	prefix := strings.TrimSuffix(objectkey.Snapshot(projectID, snapshotID), "/")
+func (h *Handler) uploadSnapshot(ctx context.Context, projectID, versionID string, vol *notebook.NotebookVolume, paths []string) error {
+	prefix := strings.TrimSuffix(objectkey.Snapshot(projectID, versionID), "/")
 	for _, rel := range paths {
 		rel = filepath.ToSlash(strings.TrimSpace(rel))
 		rel = strings.TrimSuffix(rel, "/")

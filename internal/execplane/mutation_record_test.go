@@ -22,7 +22,7 @@ const recordedRunBody = `{"yaml":"apiVersion: piper/v1\nkind: Pipeline\nmetadata
 // TestRefusedMutationsLeaveNoRecord walks every mutation of the Member
 // project router. A caller one role below the route's declared role gets 403
 // and leaves no idempotency record; the same key then works for a caller at
-// the role, whose request is recorded. Only uploads and MCP are unrecorded.
+// the role, whose request is recorded. Only uploads, files and MCP are unrecorded.
 func TestRefusedMutationsLeaveNoRecord(t *testing.T) {
 	member := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
 	if err := member.CreateProject(context.Background(), "project-1"); err != nil {
@@ -65,7 +65,7 @@ func TestRefusedMutationsLeaveNoRecord(t *testing.T) {
 			t.Errorf("%s at its role answered %d after the refusal: %s", name, rec.Code, rec.Body.String())
 		}
 		want := 1
-		if strings.Contains(route.Path, "/uploads") || strings.HasSuffix(route.Path, "/mcp") {
+		if strings.Contains(route.Path, "/uploads") || strings.Contains(route.Path, "/files/*path") || strings.HasSuffix(route.Path, "/mcp") {
 			want = 0
 		}
 		if n := records(name); n != want {

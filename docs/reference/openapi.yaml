@@ -2084,11 +2084,11 @@ paths:
       description: >-
         One level of what the project keeps in the store: run artifacts under
         runs/, uploads under uploads/, template sources under snapshots/.
-        Ordered by path, folders first.
+        Folders first, then by name.
       parameters:
         - name: prefix
           in: query
-          description: The folder to list, relative to the project; the project's own folder when empty.
+          description: "What the paths begin with, relative to the project: runs/ is a folder, runs/iris- what in it begins with iris-."
           schema: { type: string }
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
@@ -2104,9 +2104,6 @@ paths:
                 items: { $ref: "#/components/schemas/FileEntry" }
         "400":
           description: The prefix is not a valid path.
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: No such folder.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/files/{path}:
     parameters:
@@ -2127,23 +2124,34 @@ paths:
         "404":
           description: No such file.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    put:
+      x-piper-role: admin
+      description: Stores the body as the file, replacing one of that name.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "204":
+          description: Stored.
+        "400":
+          description: The path is not valid.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     delete:
       x-piper-role: admin
       description: >-
-        Deletes a file, or a folder and everything in it, permanently. The run
-        and its metrics stay when its files, its steps' logs among them, are deleted. An upload
-        is deleted whole; the files of a template version go with the version.
+        Deletes a file, or a folder and everything in it, permanently, whatever
+        uses it. A run and its metrics stay when its files, its steps' logs among
+        them, are deleted.
       responses:
         "204":
           description: Deleted.
         "400":
-          description: The path is not valid, or names a whole area (runs, uploads, snapshots).
+          description: The path is not valid.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "404":
           description: Nothing is stored at the path.
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "409":
-          description: The files are in use (by a service, a run that has not ended, or a template version); the error says by what.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
 components:
@@ -2435,15 +2443,14 @@ components:
         stats: { $ref: "#/components/schemas/StatsStatus" }
     Upload:
       type: object
-      required: [project_id, id, name, file_count, size_bytes, created_by, created_at]
+      description: A folder of the project's store under uploads/.
+      required: [project_id, name, file_count, size_bytes, modified_at]
       properties:
         project_id: { type: string }
-        id: { type: string }
         name: { type: string }
         file_count: { type: integer }
         size_bytes: { type: integer, format: int64 }
-        created_by: { type: string }
-        created_at: { type: string, format: date-time }
+        modified_at: { type: string, format: date-time, description: The time of its newest file. }
     UploadDetail:
       allOf:
         - $ref: "#/components/schemas/Upload"
@@ -2459,10 +2466,8 @@ components:
       properties:
         path: { type: string, description: "Relative to the project; a folder's ends in /." }
         is_dir: { type: boolean }
-        size: { type: integer, format: int64, description: A folder's is the sum of what is in it. }
-        modified_at: { type: string, format: date-time, description: A folder's is the newest in it. }
-        label: { type: string, description: "The pipeline, upload or template version an id folder belongs to; empty otherwise." }
-        unused: { type: boolean, description: The id folder belongs to nothing any more. }
+        size: { type: integer, format: int64, description: Of a file; a folder has none. }
+        modified_at: { type: string, format: date-time, description: Of a file; a folder has none. }
     UploadFile:
       type: object
       required: [path, size]
@@ -2748,7 +2753,6 @@ components:
         description: { type: string }
         tags: { type: array, items: { type: string } }
         yaml: { type: string }
-        snapshot_id: { type: string, description: "Snapshot of the volume files that source: local steps run from; empty when no step uses one." }
         volume_id: { type: string }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }

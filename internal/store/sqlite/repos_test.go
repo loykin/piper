@@ -432,15 +432,6 @@ func TestTemplateReferences_SQLite(t *testing.T) {
 	repotest.TemplateReferenceSuite(t, repos.Project, repos.PipelineTemplate, repos.Schedule, repos.Run)
 }
 
-func TestUploads_SQLite(t *testing.T) {
-	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	t.Cleanup(func() { _ = repos.Close() })
-	repotest.UploadSuite(t, repos.Project, repos.Upload)
-}
-
 func TestProjectScope_SQLite(t *testing.T) {
 	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {
@@ -453,7 +444,7 @@ func TestProjectScope_SQLite(t *testing.T) {
 	}
 	repotest.ProjectDeleteSuite(t, repotest.ProjectDeleteRepos{
 		Projects: repos.Project, Runs: repos.Run, Steps: repos.Step, Schedules: repos.Schedule, Services: repos.Serving,
-		Notebooks: repos.Notebook, Volumes: repos.NotebookVolume, Templates: repos.PipelineTemplate, Uploads: repos.Upload,
+		Notebooks: repos.Notebook, Volumes: repos.NotebookVolume, Templates: repos.PipelineTemplate,
 	})
 }
 

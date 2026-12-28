@@ -2,11 +2,7 @@
 export interface FileEntry {
   path: string
   is_dir: boolean
-  /** A folder's size and time are the total and the newest of what is in it. */
+  /** Only a file has a size and a time. */
   size: number
-  modified_at: string
-  /** The pipeline, upload or template version an id folder belongs to. */
-  label: string
-  /** The id folder belongs to nothing any more. */
-  unused: boolean
+  modified_at?: string
 }

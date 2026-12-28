@@ -80,7 +80,7 @@ func TestUploadsLifecycle(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
 	}
-	if created.Name != "resnet50" || created.FileCount != 2 || created.SizeBytes != 12 || created.ID == "" {
+	if created.Name != "resnet50" || created.FileCount != 2 || created.SizeBytes != 12 {
 		t.Fatalf("created = %+v", created)
 	}
 
@@ -99,7 +99,7 @@ func TestUploadsLifecycle(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
 		t.Fatal(err)
 	}
-	if detail.ID != created.ID || len(detail.Files) != 2 || detail.Files[0].Path != "model/config.json" || detail.Files[1].Path != "model/weights/part-1.bin" || detail.Files[1].Size != 10 {
+	if len(detail.Files) != 2 || detail.Files[0].Path != "model/config.json" || detail.Files[1].Path != "model/weights/part-1.bin" || detail.Files[1].Size != 10 {
 		t.Fatalf("detail = %+v", detail)
 	}
 
@@ -125,7 +125,7 @@ func TestUploadsLifecycle(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("delete = %d %s", rec.Code, rec.Body.String())
 	}
-	if objs, err := p.store.List(context.Background(), objectkey.Upload(projectID, created.ID), ""); err != nil || len(objs) != 0 {
+	if objs, err := p.store.List(context.Background(), objectkey.Upload(projectID, "resnet50"), ""); err != nil || len(objs) != 0 {
 		t.Fatalf("objects after delete = %v, %v", objs, err)
 	}
 	for _, path := range []string{"/uploads/resnet50", "/uploads/resnet50/files/model/config.json"} {
@@ -137,11 +137,11 @@ func TestUploadsLifecycle(t *testing.T) {
 		t.Fatalf("second delete = %d", rec.Code)
 	}
 
-	// The name is free again, and the new upload gets a new id.
+	// The name is free again, and nothing of the old upload is left.
 	createTestUpload(t, router, projectID, "resnet50", uploadFilePart{"weights.bin", "v2"})
-	again, err := p.repos.Upload.GetByName(context.Background(), projectID, "resnet50")
-	if err != nil || again == nil || again.ID == created.ID {
-		t.Fatalf("re-created upload = %+v, %v; want a new id", again, err)
+	again, err := upload.Get(context.Background(), p.store, projectID, "resnet50")
+	if err != nil || again == nil || len(again.Files) != 1 {
+		t.Fatalf("re-created upload = %+v, %v", again, err)
 	}
 }
 
@@ -170,8 +170,9 @@ func TestUploadCreateRejectsBadInput(t *testing.T) {
 			t.Errorf("%s: %d %s, want 400 containing %q", tc.name, rec.Code, rec.Body.String(), tc.want)
 		}
 	}
-	if list, err := p.repos.Upload.List(context.Background(), projectID, 0, 0); err != nil || len(list) != 0 {
-		t.Fatalf("rows after rejected uploads = %+v, %v", list, err)
+	// A repeated path fails after a file was written: it is taken back.
+	if objs, err := p.store.List(context.Background(), objectkey.Project(projectID), ""); err != nil || len(objs) != 0 {
+		t.Fatalf("files after rejected uploads = %+v, %v", objs, err)
 	}
 }
 
@@ -266,17 +267,13 @@ func TestServiceFromUploadRestartWithoutUpload(t *testing.T) {
 		t.Fatalf("service row = %+v, %v", svc, err)
 	}
 
-	// The upload's delete refuses while the service names it, so only a lost
-	// row can leave the service without its upload.
+	// The upload's delete refuses while the service names it, so only a delete
+	// in Files can leave the service without its upload.
 	if rec := serve(router, httptest.NewRequest(http.MethodDelete, "/api/projects/"+projectID+"/uploads/resnet50", nil)); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "predictor") {
 		t.Fatalf("delete a served upload = %d %s, want 409 naming the service", rec.Code, rec.Body.String())
 	}
-	u, err := p.repos.Upload.GetByName(context.Background(), projectID, "resnet50")
-	if err != nil || u == nil {
-		t.Fatalf("upload = %+v, %v", u, err)
-	}
-	if err := p.repos.Upload.Delete(context.Background(), projectID, u.ID); err != nil {
-		t.Fatal(err)
+	if rec := deletePath(router, "uploads/resnet50"); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete in Files = %d %s", rec.Code, rec.Body.String())
 	}
 	rec = serve(router, httptest.NewRequest(http.MethodPost, "/api/projects/"+projectID+"/services/predictor/restart", nil))
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"upload resnet50 not found"`) {

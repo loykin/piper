@@ -23,7 +23,7 @@ import { useProjectId } from '@/features/projects/context'
 import { Link } from '@/lib/router'
 import { buildYAML, DEFAULT_FORM, serverTemplates, templateFields, type FormState, type ModelSource } from '../editor'
 import { ApiError } from '@/lib/api'
-import { errorMessage, fmtDay } from '@/lib/format'
+import { errorMessage } from '@/lib/format'
 import { CommandInput } from '@/shared/components/CommandInput'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
@@ -193,7 +193,7 @@ function ArtifactSourceFields({ form, errors, pipelines, pipelineRuns, steps, ar
               { value: 'latest', label: 'latest' },
               ...pipelineRuns.map(r => ({
                 value: r.id,
-                label: `${r.id.slice(0, 20)}… ${r.started_at ? fmtDay(r.started_at) : ''}`,
+                label: r.id,
               })),
             ]}
             value={form.run}
@@ -205,7 +205,7 @@ function ArtifactSourceFields({ form, errors, pipelines, pipelineRuns, steps, ar
               <SelectItem value="latest">latest</SelectItem>
               {pipelineRuns.map(r => (
                 <SelectItem key={r.id} value={r.id}>
-                  {r.id.slice(0, 20)}… {r.started_at ? fmtDay(r.started_at) : ''}
+                  {r.id}
                 </SelectItem>
               ))}
             </SelectContent>

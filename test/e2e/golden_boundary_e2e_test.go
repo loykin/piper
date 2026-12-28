@@ -33,6 +33,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"github.com/loykin/piper/internal/nameid"
 	"github.com/loykin/piper/internal/objectkey"
 )
 
@@ -135,8 +136,8 @@ func goldenServed(t *testing.T, c *goldenClient, service, path string) string {
 
 // goldenExampleServed takes the example's way: submit the YAML the UI adds,
 // run it, deploy its model with the deploy form's Custom command, ask for a
-// price. The run's files then answer 409 to a delete and the service still
-// answers; an artifact folder of a run no service uses is deleted.
+// price. Then Files deletes an artifact folder of another run: that folder
+// goes, the run and the rest of its files stay.
 func goldenExampleServed(t *testing.T, env goldenEnv, flow goldenFlow) {
 	c := flow.c
 	api := "/api/projects/" + goldenProject
@@ -174,21 +175,11 @@ spec:
 		t.Fatalf("the example answers %q, want %q", got, want)
 	}
 
-	for _, path := range []string{"/runs/" + run, "/runs/" + run + "/train/model/model.json"} {
-		var refused bytes.Buffer
-		if code := c.do(t, http.MethodDelete, api+"/files"+path, nil, &refused); code != http.StatusConflict || !strings.Contains(refused.String(), goldenExample) {
-			t.Fatalf("delete %s of a served run = %d %s, want 409 naming %s", path, code, refused.String(), goldenExample)
-		}
-	}
-	if got := goldenServed(t, c, goldenExample, "/?size=90"); got != want {
-		t.Fatalf("the example answers %q after a refused delete, want %q", got, want)
-	}
-
 	unused := goldenRunTemplate(t, c, tpl.ID, map[string]any{})
-	folder := api + "/files/runs/" + unused + "/train"
+	folder := api + "/files/runs/" + nameid.Name(unused) + "/" + unused + "/train"
 	c.expect(t, http.MethodDelete, folder, nil, http.StatusNoContent, nil)
 	c.expect(t, http.MethodGet, folder+"/model/model.json", nil, http.StatusNotFound, nil)
-	c.expect(t, http.MethodGet, api+"/files/runs/"+unused+"/prepare/data/houses.csv", nil, http.StatusOK, nil)
+	c.expect(t, http.MethodGet, api+"/files/runs/"+nameid.Name(unused)+"/"+unused+"/prepare/data/houses.csv", nil, http.StatusOK, nil)
 	c.expect(t, http.MethodGet, api+"/runs/"+unused, nil, http.StatusOK, nil)
 }
 
@@ -264,8 +255,8 @@ func goldenOtherProjectIDs(t *testing.T, env goldenEnv, flow goldenFlow) {
 		{http.MethodGet, other + "/uploads/" + goldenUpload},
 		{http.MethodGet, other + "/uploads/" + goldenUpload + "/files/weights.txt"},
 		{http.MethodDelete, other + "/uploads/" + goldenUpload},
-		{http.MethodGet, other + "/files/runs/" + flow.runID + "/task-1/executed-notebook/executed.ipynb"},
-		{http.MethodDelete, other + "/files/runs/" + flow.runID},
+		{http.MethodGet, other + "/files/runs/" + nameid.Name(flow.runID) + "/" + flow.runID + "/task-1/executed-notebook/executed.ipynb"},
+		{http.MethodDelete, other + "/files/runs/" + nameid.Name(flow.runID) + "/" + flow.runID},
 		{http.MethodGet, other + "/schedules/" + schedule.ID},
 		{http.MethodGet, other + "/schedules/" + schedule.ID + "/runs"},
 		{http.MethodDelete, other + "/schedules/" + schedule.ID},

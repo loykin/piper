@@ -84,7 +84,7 @@ func newTemplateSourceFixture(t *testing.T) *templateSourceFixture {
 	backend := &capturingBackend{tasks: make(chan *proto.Task, 16)}
 	q.SetBackend(backend)
 
-	version := &template.Template{ProjectID: "project-a", Name: "nb", Version: 1, YAML: localSourceYAML, SnapshotID: "snap-1", Tags: []string{}}
+	version := &template.Template{ProjectID: "project-a", Name: "nb", Version: 1, YAML: localSourceYAML, ID: "nb-v1", Tags: []string{}}
 	if err := repos.PipelineTemplate.Create(ctx, version); err != nil {
 		t.Fatalf("PipelineTemplate.Create: %v", err)
 	}
@@ -118,7 +118,7 @@ func TestTemplateRunRecordsVersionAndSnapshot(t *testing.T) {
 	if r.TemplateVersionID != f.version.ID || r.PipelineYAML != localSourceYAML {
 		t.Fatalf("run = version %q yaml %q", r.TemplateVersionID, r.PipelineYAML)
 	}
-	if got := f.backend.next(t).SourceSnapshot; got != objectkey.Snapshot("project-a", "snap-1") {
+	if got := f.backend.next(t).SourceSnapshot; got != objectkey.Snapshot("project-a", "nb-v1") {
 		t.Fatalf("task SourceSnapshot = %q", got)
 	}
 }
@@ -173,7 +173,7 @@ func TestRecoveryRederivesSourceSnapshot(t *testing.T) {
 	f.m.RecoverInterruptedRuns(context.Background())
 
 	task := f.backend.next(t)
-	if task.RunID != "run-kept" || task.SourceSnapshot != objectkey.Snapshot("project-a", "snap-1") {
+	if task.RunID != "run-kept" || task.SourceSnapshot != objectkey.Snapshot("project-a", "nb-v1") {
 		t.Fatalf("recovered task = run %q snapshot %q", task.RunID, task.SourceSnapshot)
 	}
 	got, err := f.repos.Run.Get(f.ctx, "project-a", "run-orphan")
@@ -202,7 +202,7 @@ func TestBackfillOfTemplateScheduleStartsVersionRuns(t *testing.T) {
 	if r == nil || r.TemplateVersionID != f.version.ID || r.ScheduleID != "sch-1" {
 		t.Fatalf("backfilled run = %+v", r)
 	}
-	if got := f.backend.next(t).SourceSnapshot; got != objectkey.Snapshot("project-a", "snap-1") {
+	if got := f.backend.next(t).SourceSnapshot; got != objectkey.Snapshot("project-a", "nb-v1") {
 		t.Fatalf("task SourceSnapshot = %q", got)
 	}
 }

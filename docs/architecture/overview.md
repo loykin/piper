@@ -37,9 +37,9 @@ Target names. Today's owner of each table and key prefix: [components.md](compon
 
 | Object | Row lookup | Storage key |
 |---|---|---|
-| Run artifact | `(project, run, step, artifact)` | `projects/<p>/runs/<run>/<step>/<artifact>/…` |
-| Step attempt's log | `(project, run, step, attempt)` | `projects/<p>/runs/<run>/<step>.<attempt>.log` |
-| Template snapshot | `(project, snapshot)` | `projects/<p>/snapshots/<id>/…` |
+| Run artifact | `(project, run, step, artifact)` | `projects/<p>/runs/<pipeline>/<run>/<step>/<artifact>/…` |
+| Step attempt's log | `(project, run, step, attempt)` | `projects/<p>/runs/<pipeline>/<run>/<step>.<attempt>.log` |
+| Template snapshot | `(project, snapshot)` | `projects/<p>/snapshots/<template>/<version id>/…` |
 | Upload | `(project, key)` | `projects/<p>/uploads/<key>` |
 
 - Only `internal/objectkey` builds storage keys and the local paths derived from them (`OutputDir/work/`, `OutputDir/cache/`); a CI lint (`scripts/check-objectkey.sh`) enforces it.

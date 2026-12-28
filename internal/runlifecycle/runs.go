@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/loykin/piper/internal/credential"
+	"github.com/loykin/piper/internal/nameid"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
@@ -18,7 +19,6 @@ import (
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/queue"
 	"github.com/loykin/piper/internal/security"
-	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/template"
 )
 
@@ -112,10 +112,10 @@ func (m *Manager) runSource(ctx context.Context, projectID, templateVersionID st
 	if err != nil {
 		return "", 0, err
 	}
-	if t.SnapshotID == "" {
+	if !pipeline.UsesSnapshot(pl) {
 		return "", t.Version, nil
 	}
-	return objectkey.Snapshot(projectID, t.SnapshotID), t.Version, nil
+	return objectkey.Snapshot(projectID, t.ID), t.Version, nil
 }
 
 // StartRun is the single entry point for enqueuing a pipeline run. Both the
@@ -147,7 +147,7 @@ func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipe
 	}
 	runID := opts.RunID
 	if runID == "" {
-		runID = uuid.NewString()
+		runID = nameid.Of(pl.Metadata.Name, nameid.New())
 	}
 	now := time.Now().UTC()
 	if opts.Vars.RunStartedAt == nil {
@@ -240,7 +240,7 @@ func (m *Manager) StartSweep(ctx context.Context, projectID string, req SweepReq
 
 	runIDs := make([]string, 0, len(req.Trials))
 	for i, params := range req.Trials {
-		runID, err := m.startOnce(ctx, projectID, req.OperationID, strconv.Itoa(i), func(runID string) error {
+		runID, err := m.startOnce(ctx, projectID, pl.Metadata.Name, req.OperationID, strconv.Itoa(i), func(runID string) error {
 			_, err := m.StartRun(ctx, pl, dag, StartRunOptions{
 				RunID:             runID,
 				ProjectID:         projectID,
@@ -273,35 +273,30 @@ func (m *Manager) StartSweep(ctx context.Context, projectID string, req SweepReq
 // only run (startOnce).
 func (m *Manager) StartRunFromAPI(ctx context.Context, req RunRequest) (string, error) {
 	projectContext, _ := project.FromContext(ctx)
-	return m.startOnce(ctx, projectContext.ID, req.OperationID, "", func(runID string) error {
-		return m.startRequested(ctx, projectContext.ID, runID, req)
-	})
-}
-
-func (m *Manager) startRequested(ctx context.Context, projectID, runID string, req RunRequest) error {
+	projectID := projectContext.ID
 	yamlText, err := m.pipelineText(ctx, projectID, req.YAML, req.TemplateVersionID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	pl, err := pipeline.Parse([]byte(yamlText))
 	if err != nil {
-		return pipeline.InvalidRunInput(fmt.Errorf("parse: %w", err))
+		return "", pipeline.InvalidRunInput(fmt.Errorf("parse: %w", err))
 	}
-
 	dag, err := pipeline.BuildDAG(pl)
 	if err != nil {
-		return pipeline.InvalidRunInput(fmt.Errorf("build dag: %w", err))
+		return "", pipeline.InvalidRunInput(fmt.Errorf("build dag: %w", err))
 	}
-
-	_, err = m.StartRun(ctx, pl, dag, StartRunOptions{
-		RunID:             runID,
-		ProjectID:         projectID,
-		Experiment:        req.Experiment,
-		Params:            req.Params,
-		YAML:              yamlText,
-		TemplateVersionID: req.TemplateVersionID,
+	return m.startOnce(ctx, projectID, pl.Metadata.Name, req.OperationID, "", func(runID string) error {
+		_, err := m.StartRun(ctx, pl, dag, StartRunOptions{
+			RunID:             runID,
+			ProjectID:         projectID,
+			Experiment:        req.Experiment,
+			Params:            req.Params,
+			YAML:              yamlText,
+			TemplateVersionID: req.TemplateVersionID,
+		})
+		return err
 	})
-	return err
 }
 
 // CancelRun cancels a queued or running run.
@@ -325,23 +320,23 @@ func runInputs(r *run.Run) (map[string]any, proto.BuiltinVars) {
 // RerunRun starts a new run with the inputs of runID, from the beginning. The
 // new run is operationID's only one (startOnce).
 func (m *Manager) RerunRun(ctx context.Context, projectID, runID, operationID string) (string, error) {
-	return m.startOnce(ctx, projectID, operationID, "", func(newRunID string) error {
-		return m.rerun(ctx, projectID, runID, newRunID)
+	prev, err := m.deps.RunRepo.Get(ctx, projectID, runID)
+	if err != nil {
+		return "", err
+	}
+	if prev == nil {
+		return "", run.ErrNotFound
+	}
+	return m.startOnce(ctx, projectID, prev.PipelineName, operationID, "", func(newRunID string) error {
+		return m.rerun(ctx, prev, newRunID)
 	})
 }
 
 // rerun does not keep the schedule: a person started the new run, and it
 // would use up the schedule's max_runs.
-func (m *Manager) rerun(ctx context.Context, projectID, runID, newRunID string) error {
-	prev, err := m.deps.RunRepo.Get(ctx, projectID, runID)
-	if err != nil {
-		return err
-	}
-	if prev == nil {
-		return run.ErrNotFound
-	}
+func (m *Manager) rerun(ctx context.Context, prev *run.Run, newRunID string) error {
 	if prev.PipelineYAML == "" {
-		return pipeline.InvalidRunInput(fmt.Errorf("run %q has no stored pipeline yaml", runID))
+		return pipeline.InvalidRunInput(fmt.Errorf("run %q has no stored pipeline yaml", prev.ID))
 	}
 	pl, err := pipeline.Parse([]byte(prev.PipelineYAML))
 	if err != nil {
@@ -388,7 +383,7 @@ func (m *Manager) RetryRun(ctx context.Context, projectID, runID string) error {
 }
 
 // servedRuns maps every run a service of the project was deployed from to
-// that service's name. Such a run's files are never deleted, whatever the
+// that service's name. Retention keeps such a run and its files, whatever the
 // service's status: a running service reads them (its host folder on
 // baremetal and docker, the next pod's download on k8s), and Restart deploys
 // the same run again.
@@ -404,29 +399,6 @@ func (m *Manager) servedRuns(ctx context.Context, projectID string) (map[string]
 		}
 	}
 	return served, nil
-}
-
-// DeleteRunFiles deletes rel inside a run's stored files (a file or a
-// folder; "" is all of them). The run and its metrics stay. A run
-// that has not ended or that a service uses is refused with a
-// storage.InUseError; files whose run is gone are deleted. found is false
-// when there is nothing at rel.
-func (m *Manager) DeleteRunFiles(ctx context.Context, projectID, runID, rel string) (found bool, err error) {
-	served, err := m.servedRuns(ctx, projectID)
-	if err != nil {
-		return false, err
-	}
-	if service, ok := served[runID]; ok {
-		return false, &storage.InUseError{Reason: fmt.Sprintf("service %q was deployed from this run; delete the service or deploy another run first", service)}
-	}
-	r, err := m.deps.RunRepo.Get(ctx, projectID, runID)
-	if err != nil {
-		return false, err
-	}
-	if r != nil && r.Status == run.StatusRunning {
-		return false, &storage.InUseError{Reason: "the run has not ended; cancel it or wait until it ends"}
-	}
-	return m.deps.DeleteFiles(ctx, objectkey.Run(projectID, runID)+rel)
 }
 
 // DeleteRunWithArtifacts deletes the run record and then its artifacts and

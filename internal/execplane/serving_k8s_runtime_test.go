@@ -82,10 +82,6 @@ func testServingK8sDirectRuntimeLifecycle(t *testing.T, storageURL string) {
 
 	router := p.Handler(nil)
 	createTestUpload(t, router, projectID, "resnet50", uploadFilePart{"model.txt", "m"})
-	upload, err := p.repos.Upload.GetByName(context.Background(), projectID, "resnet50")
-	if err != nil || upload == nil {
-		t.Fatalf("upload row = %+v, %v", upload, err)
-	}
 
 	yaml := `apiVersion: piper/v1
 kind: ModelService
@@ -135,7 +131,7 @@ spec:
 		t.Fatal(err)
 	}
 	init := dep.Spec.Template.Spec.InitContainers[0]
-	if got := strings.Join(init.Args, " "); !strings.Contains(got, "--access-file /piper-access/access.json --prefix "+objectkey.Upload(projectID, upload.ID)+" ") {
+	if got := strings.Join(init.Args, " "); !strings.Contains(got, "--access-file /piper-access/access.json --prefix "+objectkey.Upload(projectID, "resnet50")+" ") {
 		t.Fatalf("init args = %q, want the upload folder fetched with the access file", got)
 	}
 	var secretName string

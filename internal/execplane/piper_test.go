@@ -225,7 +225,7 @@ func TestRunPipeline_localArtifactPathIncludesRunID(t *testing.T) {
 	}
 
 	// The step workspace is OutputDir/work/projects/<p>/runs/<runID>/train.
-	pattern := filepath.Join(objectkey.WorkRoot(outputDir), "projects", "*", "runs", "*", "train", "result.txt")
+	pattern := filepath.Join(objectkey.WorkRoot(outputDir), "projects", "*", "runs", "*", "*", "train", "result.txt")
 	matches, err := filepath.Glob(pattern)
 	if err != nil {
 		t.Fatal(err)

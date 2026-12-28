@@ -53,10 +53,10 @@ because that is a programming error.
 package objectkey
 
 func Project(p string) string                            // "projects/<p>/"
-func Run(p, run string) string                           // "projects/<p>/runs/<run>/"
-func Artifact(p, run, step, artifact string) string      // "projects/<p>/runs/<run>/<step>/<artifact>"
-func Snapshot(p, snapshotID string) string               // "projects/<p>/snapshots/<id>/"
-func Upload(p, uploadID string) string                   // "projects/<p>/uploads/<id>/"; the id is server-generated
+func Run(p, run string) string                           // "projects/<p>/runs/<pipeline>/<run>/"
+func Artifact(p, run, step, artifact string) string      // "projects/<p>/runs/<pipeline>/<run>/<step>/<artifact>"
+func Snapshot(p, versionID string) string                // "projects/<p>/snapshots/<template>/<version id>/"
+func Upload(p, name string) string                       // "projects/<p>/uploads/<name>/"
 func CleanUploadPath(rel string) (string, error)         // a file's path inside an upload; user input, so it returns an error
 func ProjectOf(key string) (p string, ok bool)           // for /store scoping; rejects "..", leading "/", empty segments
 func LocalPath(root, key string) string                  // filepath.Join(root, filepath.FromSlash(key))
@@ -69,7 +69,7 @@ Key kinds:
 | Run artifact | `Artifact(p, run, step, art)` + `/…` | — |
 | Run prefix (TTL, run delete) | `Run(p, run)` | — |
 | Template snapshot | `Snapshot(p, id)` + rel path | — |
-| Upload file | `Upload(p, id)` + cleaned rel path | — |
+| Upload file | `Upload(p, name)` + cleaned rel path | — |
 | Step workspace | — | `OutputDir/work/` + `Run(p, run)` + `<step>` |
 | Staged copy of a remote-store object (artifact cache) | — | `OutputDir/cache/` + the object's key |
 | Built-in store | the same keys | `LocalStore.Root()` (unchanged) |
@@ -120,41 +120,25 @@ spec:
   `ModelService.Validate` requires exactly one of them. `from_upload` must
   be a valid upload name. `from_uri` is an unknown field under strict
   decoding.
-- **An upload is a named, write-once folder** (P2: a later stage never
-  re-reads live state of an earlier one). This is how model stores
-  commonly work (MLflow run artifacts, W&B artifact versions, Hugging Face
-  revisions, KServe `storageUri` prefixes): the stored unit is a folder,
-  an archive is only a transfer format, and a stored unit never changes.
-  - Table `uploads(project_id, id, name, file_count, size_bytes,
-    created_by, created_at)`, PK `(project_id, id)`, `UNIQUE(project_id,
-    name)`, FK to `projects` with `ON DELETE CASCADE`. The row is the only
-    "this upload exists" fact. Name rule: one path segment,
-    `[a-z0-9][a-z0-9._-]{0,127}`.
+- **An upload is a named folder of the store**, `projects/<p>/uploads/<name>/`.
+  This is how model stores commonly work (MLflow run artifacts, Hugging Face
+  revisions, KServe `storageUri` prefixes): the stored unit is a folder, an
+  archive is only a transfer format.
+  - No table. The folder is the only "this upload exists" fact, so nothing can
+    disagree with it; its size, file count and time are the store's. Name rule: one
+    path segment, `[a-z0-9][a-z0-9._-]{0,127}`.
   - `POST /api/projects/{p}/uploads` is multipart: a `name` field and one
     or more file parts whose filename is the file's path inside the upload
     (a browser folder pick sends these paths). Each path passes
-    `objectkey.CleanUploadPath`; a repeated path is 400.
-  - Order: an existing name answers 409 at once
-    (`upload <name> already exists; delete it or choose another name`).
-    Otherwise the server generates the id, writes every file under
-    `objectkey.Upload(p, id)` with `Put`, then inserts the row. A unique
-    violation on insert (a concurrent upload of the same name) is the same
-    409. Every writer writes under its own fresh id, so two uploads never
-    mix files and no backend needs a create-if-absent primitive.
-  - Limitation (recorded, not swept): files of an upload whose request
-    failed or lost the name race stay under an id with no row. Nothing
-    reads them, and project delete removes them with the project prefix.
-  - `GET /uploads` (paged list), `GET /uploads/{name}` (row plus its file
-    list), `GET /uploads/{name}/files/*path` (download), `DELETE
-    /uploads/{name}` (row, then the id prefix). There is no route that
-    changes an upload. The `/storage/objects…` routes and
-    `UploadStorageObject`/`ListStorageObjects`/`OpenStorageObject`/
-    `DeleteStorageObject` are removed.
-  - Replacing a model means a new upload under a new name, or deleting the
-    old one and uploading again; a new upload gets a new id either way.
-  - A `from_upload` service serves the same bytes after Restart and k8s
-    Pod recreation. An upload a service names cannot be deleted
-    ([project-files](project-files.md)).
+    `objectkey.CleanUploadPath`; a repeated path is 400. An existing name answers
+    409 at once (`upload <name> already exists; delete it or choose another name`).
+    A request that fails takes back the files it wrote.
+  - `GET /uploads` (paged list), `GET /uploads/{name}` (with its file list),
+    `GET /uploads/{name}/files/*path` (download), `DELETE /uploads/{name}`, which
+    refuses an upload a service names. Files writes and deletes any file without
+    that check ([project-files](project-files.md)).
+  - Limits: two uploads of one new name at the same moment mix their files, and an
+    upload is listed while its files are still arriving.
 - Both sources give the serving process the same shape: a folder at
   `$PIPER_MODEL_DIR`. No serving command unpacks anything.
 - The resolver becomes `artifact.Resolve(ctx, projectID string, ref serving.ModelRef) (artifact.Model, error)`
@@ -162,8 +146,7 @@ spec:
   `RunRepo.GetLatestSuccessful(projectID, pipeline)`. An explicit id →
   `RunRepo.Get(projectID, id)`, where another project's id is not found.
   Key = `objectkey.Artifact(projectID, run, step, artifact)`. `from_upload`:
-  `UploadRepo.GetByName(projectID, name)` → `objectkey.Upload(projectID, id)`,
-  `RunID` empty. Both keys name a folder.
+  `objectkey.Upload(projectID, name)`, which must hold a file; `RunID` empty. Both keys name a folder.
 - Removed: `resolveModelURI`, `modelDir`, `serving.model_dir` (config,
   `config/piper.yaml:91`), `artifact.TargetS3`, `Resolved.S3URI`/`RemoteURI`,
   and the k8s driver's use of `S3URI` as `PIPER_MODEL_DIR`
@@ -187,7 +170,7 @@ Today: `Run.Source` is `git|s3|http|local` with `url` and `snapshot_prefix`
 (`internal/pipeline/spec.go:212-225`). `srcfetch.New` selects
 `GitFetcher|S3Fetcher|HTTPFetcher|LocalFetcher` (`internal/srcfetch/source.go:17-29`).
 Template Run/Sweep/Deploy rewrite `source: local` → `source: s3` +
-`snapshot_prefix: snapshots/<id>/` into the YAML (`internal/template/handler.go:563-591`).
+`snapshot_prefix: snapshots/<template>/<version id>/` into the YAML (`internal/template/handler.go:563-591`).
 
 What `local` means today: `CommandExecutor` resolves `run.path` against the
 step's workspace (`internal/pipeline/executor/command.go:49-54`), which is
@@ -217,7 +200,7 @@ Target:
     which is `template.Repository.Get`. The run's `pipeline_yaml` is the
     version's YAML verbatim. That is the immutable value handed off, and it
     stays readable after the version is deleted.
-  - The queue receives `SourceSnapshot = objectkey.Snapshot(project, t.SnapshotID)`,
+  - The queue receives `SourceSnapshot = objectkey.Snapshot(project, t.ID)`,
     or `""` when the version has no snapshot.
   - A raw run with `UsesSnapshot` true answers 400
     `run uses source: local; run it from a pipeline template version`.
@@ -326,10 +309,9 @@ and serving `from_artifact` are closed the same way.
   `objectkey.Snapshot(p, newID)` → `Templates.Create`. The row is the commit
   point. Both delete-on-failure blocks (`internal/template/handler.go:144-155`,
   `:194-203`) go. A failed submit may leave unreferenced objects under
-  `projects/<p>/snapshots/<id>/`. Nothing can reference them, and project
+  `projects/<p>/snapshots/<template>/<version id>/`. Nothing can reference them, and project
   delete removes them. This limitation is recorded in the deletion
-  playbook. `snapshot_id` is empty when the pipeline has no local-source
-  steps.
+  playbook. A version whose steps read no local source has no snapshot.
 - **Stop status restore (serving and notebook) and A6.** Stop calls the
   driver first and writes status only after the driver succeeds, so a
   driver failure leaves the row as it was and nothing needs restoring.
@@ -611,7 +593,7 @@ Member's `/store` → 403. Deleting A empties the Member's rows and
   [runtime-drivers](../playbooks/backend/runtime-drivers.md): access comes
   only from `Planner`.
 - [Shared writers](../architecture/components.md#shared-writers-known):
-  the `snapshots/<id>/` row disappears (the key is built only in
+  the `snapshots/<template>/<version id>/` row disappears (the key is built only in
   `objectkey`). The `<run>/…` row loses `/store` DELETE and the orphan
   sweep.
 - [overview](../architecture/overview.md): the **Today** notes in §2.1,
@@ -863,7 +845,7 @@ unless marked independent.
     the row; it has no delete-on-failure blocks. An explicit version that
     exists is checked before the snapshot (`Repository.VersionExists`, new)
     and answers 409. A failure after the snapshot leaves unreferenced
-    objects under `projects/<p>/snapshots/<id>/` until project delete;
+    objects under `projects/<p>/snapshots/<template>/<version id>/` until project delete;
     this is a recorded limitation. The snapshot id stays a separate uuid.
   - Serving and notebook Stop call the driver first and write status only
     after it succeeds; the restore code is gone. `serving.StatusStopping`
@@ -1069,8 +1051,8 @@ Taken in coordinator review, 2026-12-05, and folded into the sections above.
 2. An upload is a named, write-once folder (user decision, 2026-12-05):
    one request creates it, an existing name answers 409, nothing changes
    it afterwards. `from_upload` names it, so a service serves the same
-   bytes after Restart and Pod recreation. A referenced upload cannot be
-   deleted ([project-files](project-files.md)).
+   bytes after Restart and Pod recreation. Deleting a referenced
+   upload answers 409.
 3. Runs keep their YAML. Rerun or recovery of a run whose template version
    is gone fails with a named error. A schedule references its version
    through a foreign key, which blocks deleting that version: 409 naming

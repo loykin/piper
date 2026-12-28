@@ -108,12 +108,12 @@ test('submits and runs a mixed template with dependency files in S3', async ({ p
     `${backend}${projectBase}/pipeline-templates?name=frontend-mixed`,
   )
   expect(templatesResponse.ok()).toBeTruthy()
-  const templates = await templatesResponse.json() as Array<{ id: string; snapshot_id: string }>
+  const templates = await templatesResponse.json() as Array<{ id: string }>
   expect(templates).toHaveLength(1)
 
   // The check reads every key of the snapshot, so it asks the store directly
-  // (internal/objectkey: projects/<p>/snapshots/<id>/).
-  const snapshotPrefix = `projects/${projectID}/snapshots/${templates[0].snapshot_id}/`
+  // (internal/objectkey: projects/<p>/snapshots/<name>/<version id>/).
+  const snapshotPrefix = `projects/${projectID}/snapshots/frontend-mixed/${templates[0].id}/`
   const snapshotResponse = await page.request.get(
     `${backend}/e2e/objects?prefix=${encodeURIComponent(snapshotPrefix)}`,
   )

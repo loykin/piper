@@ -159,7 +159,13 @@ func (s *LocalStore) Get(_ context.Context, key string) (io.ReadCloser, error) {
 }
 
 func (s *LocalStore) List(_ context.Context, prefix, delimiter string) ([]ObjectInfo, error) {
-	name, err := cleanLocalKey(prefix, true)
+	if _, err := cleanLocalKey(prefix, true); err != nil {
+		return nil, err
+	}
+	// A prefix is a string, not a folder: "runs/iris-" is what in runs begins
+	// with iris-.
+	dir, begins := path.Split(prefix)
+	name, err := cleanLocalKey(dir, true)
 	if err != nil {
 		return nil, err
 	}
@@ -169,12 +175,12 @@ func (s *LocalStore) List(_ context.Context, prefix, delimiter string) ([]Object
 	}
 	defer func() { _ = root.Close() }()
 	if delimiter == "" {
-		return s.listRecursive(root, name)
+		return s.listRecursive(root, name, begins)
 	}
-	return s.listOneLevel(root, name, prefix, delimiter)
+	return s.listOneLevel(root, name, dir, begins, delimiter)
 }
 
-func (s *LocalStore) listRecursive(root *os.Root, searchRoot string) ([]ObjectInfo, error) {
+func (s *LocalStore) listRecursive(root *os.Root, searchRoot, begins string) ([]ObjectInfo, error) {
 	var result []ObjectInfo
 	err := fs.WalkDir(root.FS(), searchRoot, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -182,6 +188,12 @@ func (s *LocalStore) listRecursive(root *os.Root, searchRoot string) ([]ObjectIn
 				return nil
 			}
 			return err
+		}
+		if filepath.Dir(name) == searchRoot && name != searchRoot && !strings.HasPrefix(entry.Name(), begins) {
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
 		}
 		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
 			return nil
@@ -196,9 +208,10 @@ func (s *LocalStore) listRecursive(root *os.Root, searchRoot string) ([]ObjectIn
 	return result, err
 }
 
-// listOneLevel lists only the immediate children of searchRoot. Directories
+// listOneLevel lists the immediate children of searchRoot (the key prefix dir)
+// whose name begins with begins. Directories
 // become IsDir entries matching S3 Delimiter semantics.
-func (s *LocalStore) listOneLevel(root *os.Root, searchRoot, prefix, delimiter string) ([]ObjectInfo, error) {
+func (s *LocalStore) listOneLevel(root *os.Root, searchRoot, dirPrefix, begins, delimiter string) ([]ObjectInfo, error) {
 	dir, err := root.Open(searchRoot)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -211,24 +224,20 @@ func (s *LocalStore) listOneLevel(root *os.Root, searchRoot, prefix, delimiter s
 	if err != nil {
 		return nil, err
 	}
-	keyPrefix := prefix
-	if keyPrefix != "" && !strings.HasSuffix(keyPrefix, delimiter) {
-		keyPrefix += delimiter
-	}
 	var result []ObjectInfo
 	for _, entry := range entries {
-		if entry.Type()&os.ModeSymlink != 0 {
+		if entry.Type()&os.ModeSymlink != 0 || !strings.HasPrefix(entry.Name(), begins) {
 			continue
 		}
 		if entry.IsDir() {
-			result = append(result, ObjectInfo{Key: keyPrefix + entry.Name() + delimiter, IsDir: true})
+			result = append(result, ObjectInfo{Key: dirPrefix + entry.Name() + delimiter, IsDir: true})
 			continue
 		}
 		info, err := entry.Info()
 		if err != nil {
 			continue
 		}
-		result = append(result, ObjectInfo{Key: keyPrefix + entry.Name(), Size: info.Size(), ModifiedAt: info.ModTime().UTC()})
+		result = append(result, ObjectInfo{Key: dirPrefix + entry.Name(), Size: info.Size(), ModifiedAt: info.ModTime().UTC()})
 	}
 	return result, nil
 }

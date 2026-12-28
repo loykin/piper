@@ -177,6 +177,9 @@ export function projectApi(projectId: string) {
     delete: (path: string) => request<void>(`${base}${path}`, { method: 'DELETE' }),
     upload: <T>(path: string, form: FormData) => request<T>(`${base}${path}`, { method: 'POST', body: form }),
     /** Browser proxy URL (not /api prefix) */
+    /** PUT a file's bytes as they are. */
+    putFile: (path: string, file: File) =>
+      request<void>(`${base}${path}`, { method: 'PUT', body: file, headers: { 'Content-Type': 'application/octet-stream' } }),
     proxyBase: `/projects/${encodeURIComponent(projectId)}`,
   }
 }

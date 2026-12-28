@@ -37,18 +37,13 @@ path, lean on retention).
 ## Stored files
 
 `DELETE /projects/{p}/files/{path}` (project admins, `internal/execplane/files.go`)
-deletes a file or a folder, for good. It deletes nothing itself: the owner of
-the prefix does, and answers `storage.InUseError` (409) while something uses it.
+deletes a file or a folder from the store, for good, as a file browser does. It
+asks no owner and checks no use; do not add a rule for a folder there
+([project-files](../../design/project-files.md)).
 
-| Prefix | Owner | Refuses |
-|---|---|---|
-| `runs/<run>/…` | `runlifecycle.Manager.DeleteRunFiles` | the run has not ended, or a service (running or stopped) was deployed from it |
-| `uploads/<id>` | `removeUpload` / `deleteUploadFiles` (`uploads.go`) | part of an upload; a service's YAML names it |
-| `snapshots/<id>` | `template.DeleteSnapshotFiles` | a template version has it; delete the version |
-
-A folder no row names has no user and is deleted. A new prefix needs an owner
-here before it can be deleted. Retention (`run_ttl`, `artifact_ttl`,
-`max_runs`) follows the same rule for a run in use: it stays.
+Deleting a resource is its owner's: `removeUpload` (`uploads.go`) answers 409 while
+a service's YAML names the upload, and retention (`run_ttl`, `artifact_ttl`,
+`max_runs`) skips a run a service was deployed from.
 
 ## Project delete
 
@@ -98,8 +93,8 @@ Recorded limitations, with no sweep to cover them:
 
 - Template submit writes the snapshot before the row. A submit that fails
   after the snapshot leaves unreferenced objects under
-  `projects/<p>/snapshots/<id>/`. Files shows the folder as "Not in use";
-  it goes from there or with the project.
+  `projects/<p>/snapshots/<template>/<version id>/`. It can be deleted in Files,
+  or goes with the project.
 - A run delete that fails to remove the run's objects or workspace leaves
   them in place. The objects can be deleted in Files; project delete
   removes both.

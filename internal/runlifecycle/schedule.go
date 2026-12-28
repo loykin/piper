@@ -100,7 +100,7 @@ func (m *Manager) BackfillSchedule(ctx context.Context, projectID, id string, fr
 		if i+1 < len(ticks) {
 			intervalEnd = ticks[i+1]
 		}
-		runID, err := m.startOnce(ctx, sc.ProjectID, operationID, scheduledAt.Format(time.RFC3339), func(runID string) error {
+		runID, err := m.startOnce(ctx, sc.ProjectID, pl.Metadata.Name, operationID, scheduledAt.UTC().Format("20060102-150405"), func(runID string) error {
 			_, err := m.StartRun(ctx, pl, dag, StartRunOptions{
 				RunID:      runID,
 				ProjectID:  sc.ProjectID,

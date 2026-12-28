@@ -28,7 +28,6 @@ type Template struct {
 	Tags        []string  `db:"-"`
 	TagsJSON    string    `db:"tags"`
 	YAML        string    `db:"yaml"`
-	SnapshotID  string    `db:"snapshot_id"`
 	VolumeID    string    `db:"volume_id"`
 	CreatedAt   time.Time `db:"created_at"`
 	UpdatedAt   time.Time `db:"updated_at"`

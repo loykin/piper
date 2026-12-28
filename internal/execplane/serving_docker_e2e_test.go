@@ -108,11 +108,7 @@ spec:
 	if err != nil {
 		t.Fatal(err)
 	}
-	upload, err := p.repos.Upload.GetByName(context.Background(), projectID, "resnet50")
-	if err != nil || upload == nil {
-		t.Fatalf("upload row = %+v, %v", upload, err)
-	}
-	wantSource := objectkey.LocalPath(p.store.(*storage.LocalStore).Root(), objectkey.Upload(projectID, upload.ID))
+	wantSource := objectkey.LocalPath(p.store.(*storage.LocalStore).Root(), objectkey.Upload(projectID, "resnet50"))
 	mounts := inspect.Container.Mounts
 	if len(mounts) != 1 || mounts[0].Source != wantSource || mounts[0].Destination != servingdriver.ContainerModelDir || mounts[0].RW {
 		t.Fatalf("container mounts = %+v, want %s read-only at %s", mounts, wantSource, servingdriver.ContainerModelDir)

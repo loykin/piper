@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 
 	"github.com/loykin/piper/internal/httpx"
+	"github.com/loykin/piper/internal/nameid"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/security"
 )
@@ -145,7 +145,7 @@ func RecordMutations(lifetime context.Context, repo MutationRepository) gin.Hand
 		}
 		sum := sha256.Sum256(hashInput)
 		projectContext, _ := project.FromContext(ctx)
-		mutation := &Mutation{ProjectID: projectContext.ID, Key: key, RequestHash: base64.RawURLEncoding.EncodeToString(sum[:]), OperationID: uuid.NewString(), CreatedAt: time.Now().UTC()}
+		mutation := &Mutation{ProjectID: projectContext.ID, Key: key, RequestHash: base64.RawURLEncoding.EncodeToString(sum[:]), OperationID: nameid.New(), CreatedAt: time.Now().UTC()}
 		existing, claimed, err := repo.Claim(ctx, mutation)
 		if err != nil {
 			httpx.InternalError(c, err)

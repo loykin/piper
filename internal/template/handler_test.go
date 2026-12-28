@@ -218,7 +218,7 @@ func TestDeployComputesCronNextRunAt(t *testing.T) {
 // (ErrVersionInUse); the handler answers 409 naming the schedule.
 func TestDeleteRefusesVersionReferencedBySchedule(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	tpl := &Template{ProjectID: "proj-1", ID: "tpl-1", Name: "daily", Version: 1, SnapshotID: "snap-1"}
+	tpl := &Template{ProjectID: "proj-1", ID: "tpl-1", Name: "daily", Version: 1}
 	handler := NewHandler(HandlerDeps{
 		Templates: &stubTemplateRepo{templates: map[string]*Template{"tpl-1": tpl}, deleteErr: ErrVersionInUse},
 		Schedules: &stubScheduleRepo{list: []*schedule.Schedule{{Name: "via-deploy", VersionID: "tpl-1"}}},
@@ -354,7 +354,7 @@ func TestSubmitRejectsPipelineTheRuntimeRejects(t *testing.T) {
 // as /run does).
 func TestRunAndSweepStartFromTheVersion(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	tpl := &Template{ProjectID: "proj-1", ID: "tpl-1", Name: "nbpipe", Version: 1, SnapshotID: "snap-1",
+	tpl := &Template{ProjectID: "proj-1", ID: "tpl-1", Name: "nbpipe", Version: 1,
 		YAML: "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: nbpipe\nspec:\n  steps:\n    - name: train\n      run:\n        path: train.ipynb\n        command: [sh, -c, 'papermill \"$PIPER_SCRIPT_PATH\" out.ipynb']\n"}
 	var runVersion, sweepVersion, gotExperiment string
 	var gotTrials []map[string]any

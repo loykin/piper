@@ -253,7 +253,7 @@ writes no directory row. That is by design: it is not a Home path.
 | Plane | Tables |
 |---|---|
 | Control | `project_directory` (new: `id`, `name`, `description`, `owner_member_id`, `created_at`, `updated_at`), `project_members` (FK → `project_directory`), `users`, `auth_sessions`, `login_history`, `federation_members`, `federation_audit_events` |
-| Execution | `projects` (narrowed to `id`, `created_at`; the parent of every project-owned row and the input of the project token), `runs`, `steps`, `run_metrics`, `schedules`, `pipeline_templates`, `notebook_*`, `services`, `service_history`, `viewers`, `uploads`, `credentials`, `credential_values`, `alert_rules`, `mlflow_*`, `integration_outbox_events`, `project_mutations` |
+| Execution | `projects` (narrowed to `id`, `created_at`; the parent of every project-owned row and the input of the project token), `runs`, `steps`, `run_metrics`, `schedules`, `pipeline_templates`, `notebook_*`, `services`, `service_history`, `viewers`, `credentials`, `credential_values`, `alert_rules`, `mlflow_*`, `integration_outbox_events`, `project_mutations` |
 
 - **No shared row, no cross-plane FK.** The directory entry and the Member's
   `projects` row are different tables with one writer each. On the Home,
@@ -864,11 +864,11 @@ topology. Each slice is its own PR and lands with its checks.
   - Idempotency is `projectclient.RecordMutations`, middleware on the
     Member project router's JSON API role groups, after the role check
     (`project.NewRoleRoutes`), detached from the caller's connection (replay, 409 on a changed
-    request, 409 while in progress; the response echoes the key). Uploads,
+    request, 409 while in progress; the response echoes the key). Uploads, files,
     MCP, `/events` and the browser proxies are registered outside those groups.
     The record is the only idempotency record: it holds an operation id,
-    kept when a stale claim is reclaimed, from which every run the request
-    starts takes its id (`runlifecycle` `startOnce`), so a reclaimed request
+    kept when a stale claim is reclaimed, which ends the id of every run the request
+    starts (`runlifecycle` `startOnce`), so a reclaimed request
     that runs again starts only the runs the first attempt did not.
   - Checks: `TestProjectAPIRelaysToTheOwnerOverBothTransports` (replay,
     conflict, artifact download), `TestHomeRelayFailsClosedForANewMemberRoute`

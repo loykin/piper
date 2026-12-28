@@ -221,9 +221,6 @@ func TestSubmittedTemplateReadsBackByteForByte(t *testing.T) {
 			if got.YAML != yaml {
 				t.Fatalf("%s yaml:\n%q\nsubmitted:\n%q", from, got.YAML, yaml)
 			}
-			if got.SnapshotID != "" {
-				t.Fatalf("%s snapshot = %q; no step reads local source", from, got.SnapshotID)
-			}
 			if got.Version != wantVersion {
 				t.Fatalf("%s version = %d, want %d", from, got.Version, wantVersion)
 			}

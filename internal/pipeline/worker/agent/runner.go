@@ -317,7 +317,7 @@ func checkTaskNames(task *proto.Task, stepName string) error {
 }
 
 // workspace is the step's output directory:
-// OutputDir/projects/<p>/runs/<run>/<step> (OutputDir is the server's
+// OutputDir/projects/<p>/runs/<pipeline>/<run>/<step> (OutputDir is the server's
 // OutputDir/work on baremetal).
 func (r *Runner) workspace(task *proto.Task, stepName string) string {
 	return objectkey.StepWorkspace(r.cfg.OutputDir, task.ProjectID, task.RunID, stepName)

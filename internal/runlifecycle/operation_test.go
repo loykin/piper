@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,12 +113,9 @@ func TestOperationStartsItsRunsOnce(t *testing.T) {
 			}
 			operation := uuid.NewString()
 			first := call(operation)
-			if len(first) == 1 && first[0] != operation {
-				t.Errorf("the only run of operation %s is %s", operation, first[0])
-			}
 			for _, id := range first {
-				if _, err := uuid.Parse(id); err != nil {
-					t.Errorf("run id %q: %v", id, err)
+				if !strings.Contains(id, "-"+operation) {
+					t.Errorf("run id %q does not name the pipeline and operation %s", id, operation)
 				}
 			}
 

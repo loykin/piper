@@ -138,13 +138,19 @@ Every key is under its project:
 
 | Object | Key | Built by |
 |---|---|---|
-| Run artifact | `projects/<p>/runs/<run>/<step>/<artifact>/…` | `objectkey.Artifact` |
-| A step attempt's log, beside the step's folder | `projects/<p>/runs/<run>/<step>.<attempt>.log` | `objectkey.StepLog` |
-| A run's objects (TTL, run delete) | `projects/<p>/runs/<run>/` | `objectkey.Run` |
-| Template snapshot | `projects/<p>/snapshots/<id>/…` | `objectkey.Snapshot` |
-| Upload | `projects/<p>/uploads/<id>/…` | `objectkey.Upload` |
+| Run artifact | `projects/<p>/runs/<pipeline>/<run>/<step>/<artifact>/…` | `objectkey.Artifact` |
+| A step attempt's log, beside the step's folder | `projects/<p>/runs/<pipeline>/<run>/<step>.<attempt>.log` | `objectkey.StepLog` |
+| A run's objects (TTL, run delete) | `projects/<p>/runs/<pipeline>/<run>/` | `objectkey.Run` |
+| Template snapshot | `projects/<p>/snapshots/<template>/<version id>/…` | `objectkey.Snapshot` |
+| Upload | `projects/<p>/uploads/<name>/…` | `objectkey.Upload` |
 | Everything a project owns | `projects/<p>/` | `objectkey.Project` |
 
+- A run's and a template version's id is
+  `<name>-<yyyymmdd>-<hhmmss>-<8 hex>[-<part>]`, in UTC. `internal/nameid` is the one
+  owner of that rule: it makes the id and reads the name out of it. The folder comes
+  from the id, in `objectkey` alone, so nothing passes the name along.
+- What a file is for is said by its path alone. Never add a table that repeats
+  what the store holds.
 - Constructors panic on an empty segment or one with `/`, `\`, `.` or
   `..`: their inputs are server-generated ids and names `Pipeline.Validate`
   already checked. Code that takes a run id, step or artifact name from a
@@ -156,7 +162,7 @@ Every key is under its project:
 - Local roots under `OutputDir` use the same keys, through
   `objectkey.LocalPath(root, key)`:
   - `OutputDir/work/` (`objectkey.WorkRoot`): step workspaces,
-    `work/projects/<p>/runs/<run>/<step>` (`objectkey.StepWorkspace`). On
+    `work/projects/<p>/runs/<pipeline>/<run>/<step>` (`objectkey.StepWorkspace`). On
     baremetal the agent's output root is `OutputDir/work` itself; on docker
     and k8s the same layout is under `/piper-outputs` inside the container.
     `InputDir` uses the same layout.
@@ -176,7 +182,7 @@ Two distinct, independently-lifecycled things live under `OutputDir`, and
 code that reads or cleans up local files must be deliberate about which one
 it means:
 
-- **Workspace** (`OutputDir/work/projects/<p>/runs/<run>/<step>/`): the
+- **Workspace** (`OutputDir/work/projects/<p>/runs/<pipeline>/<run>/<step>/`): the
   ephemeral directory a step's own process/container writes to while
   running. Every attempt starts with it empty: `Runner.Run`
   (`internal/pipeline/worker/agent/runner.go`) clears it and the input
@@ -235,16 +241,11 @@ contract):
 
 ## Uploads
 
-An upload (`internal/upload`, table `uploads`, routes in `internal/execplane/uploads.go`)
-is a named, write-once file set of one project, stored under
-`objectkey.Upload(project, id)` = `projects/<p>/uploads/<id>/`. The id is
-random, so a deleted and re-created name never reuses old objects. There is
-no update: creating an existing name is 409; to change it, delete and
-create again. Delete answers 409 while a service's YAML names the upload (on
-baremetal and docker it reads those very files); otherwise it removes the row
-first, then the prefix.
-Project delete removes `objectkey.Project(p)`. Keys are built only through
-`internal/objectkey`.
+An upload (`internal/upload`, routes in `internal/execplane/uploads.go`) is the folder
+`objectkey.Upload(project, name)` = `projects/<p>/uploads/<name>/` and has no row: it
+exists while a file is in it, so one put or deleted in Files is listed or gone on the
+Models page too. Creating an existing name is 409. Delete answers 409 while a
+service's YAML names the upload (on baremetal and docker it reads those very files).
 
 There is no orphan sweep: everything a project owns is under its
 `projects/<p>/` key (store, work root, cache root), project admins can delete
@@ -281,7 +282,9 @@ distinct modes, and callers must pick the right one deliberately:
   consoles use to render a folder tree from a flat key namespace).
   Keys deeper than one segment past `prefix` collapse into a single
   `ObjectInfo{IsDir: true}` per immediate subfolder; drill in by calling
-  `List` again with that entry's `Key` as the new `prefix`. The
+  `List` again with that entry's `Key` as the new `prefix`.
+  `prefix` is a string, not a folder: `runs/iris-` lists what in `runs/`
+  begins with `iris-`, and costs no more than that. The
   project's file browser uses it (`internal/execplane/files.go`).
 
 All 4 backends (`S3Store`, `LocalStore`, `HTTPStore`, `MemStore`)

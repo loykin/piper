@@ -76,8 +76,8 @@ it only surfaces later as a missing-file `uploadOutputs` failure — see the
 hint text `internal/pipeline/worker/agent/runner.go`'s `uploadOutputs` adds to
 that error. `outputs[].path` itself is always relative to the step's own
 output directory (`stepOutputDir`, `objectkey.StepWorkspace(--output-dir,
-p, run, step)`: `OutputDir/work/projects/<p>/runs/<run>/<step>` on
-baremetal, `/piper-outputs/projects/<p>/runs/<run>/<step>` in a container;
+p, run, step)`: `OutputDir/work/projects/<p>/runs/<pipeline>/<run>/<step>` on
+baremetal, `/piper-outputs/projects/<p>/runs/<pipeline>/<run>/<step>` in a container;
 distinct per step), not the pipeline's `OutputDir` root or the previous
 step's directory. Outputs are uploaded to
 `objectkey.Artifact(p, run, step, name)` and inputs downloaded from it; the

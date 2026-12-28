@@ -206,7 +206,7 @@ function PipelinesListPageInner() {
         onCancel={cancelDelete}
         verb="Delete"
         noun="pipeline template"
-        description={<>"{deleteTarget?.name}" v{deleteTarget?.version} ({deleteTarget?.id.slice(0, 8)}…) and its snapshot will be permanently deleted.</>}
+        description={<>"{deleteTarget?.name}" v{deleteTarget?.version} and its snapshot will be permanently deleted.</>}
         error={deleteError}
         pending={deleting}
         onConfirm={() => void confirmDelete()}

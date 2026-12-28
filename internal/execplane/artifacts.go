@@ -71,8 +71,7 @@ func listArtifactsStore(ctx context.Context, st storage.Store, projectID, runID 
 
 // deleteStored deletes the file or folder key names from the store, and the
 // copy of it staged for services under OutputDir/cache. found is false when
-// the store has none. Only the owner of the key's folder calls it, after its
-// own check that nothing uses the files.
+// the store has none.
 func deleteStored(ctx context.Context, st storage.Store, outputDir, key string) (found bool, err error) {
 	found, err = storage.DeletePath(ctx, st, key)
 	if err != nil {
@@ -82,7 +81,7 @@ func deleteStored(ctx context.Context, st storage.Store, outputDir, key string) 
 }
 
 // deleteRunWorkspace removes a run's step workspaces,
-// OutputDir/work/projects/<p>/runs/<run>/ — tied to the run's own lifecycle
+// OutputDir/work/projects/<p>/runs/<pipeline>/<run>/ — tied to the run's own lifecycle
 // (runTTL / explicit deletion), not to the artifact repository's
 // (artifactTTL).
 func deleteRunWorkspace(outputDir, projectID, runID string) error {

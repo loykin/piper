@@ -82,7 +82,7 @@ func TestStoredStepLogIsAFileOfTheRun(t *testing.T) {
 	seedRun(t, p, "r1", run.StatusSuccess, time.Hour)
 	putStepLog(t, p, "r1", "train", 1, "hello")
 
-	if got := labels(listEntries(t, router, "?prefix=runs/r1/")); !strings.Contains(got, "runs/r1/train.1.log=") {
+	if got := paths(listEntries(t, router, "?prefix=runs/r1/r1/")); !strings.Contains(got, "runs/r1/r1/train.1.log") {
 		t.Errorf("files = %s", got)
 	}
 	artifacts, err := (&piperArtifacts{p: p}).List(context.Background(), filesProject, "r1")

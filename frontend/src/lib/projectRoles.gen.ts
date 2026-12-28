@@ -102,6 +102,7 @@ export const PROJECT_OPERATION_ROLES = {
   'GET /uploads/{name}/files/{path}': 'viewer',
   'GET /files': 'admin',
   'GET /files/{path}': 'admin',
+  'PUT /files/{path}': 'admin',
   'DELETE /files/{path}': 'admin',
   'ANY /notebooks/{name}/proxy/{path}': 'member',
   'ANY /services/predict/{path}': 'viewer',

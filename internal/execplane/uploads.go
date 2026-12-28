@@ -10,16 +10,12 @@ import (
 	"mime/multipart"
 	"net/http"
 	"os"
-	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/project"
-	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/upload"
@@ -29,6 +25,14 @@ import (
 // an upload never changes, so a new one needs a new name.
 func errUploadNameTaken(name string) error {
 	return fmt.Errorf("upload %s already exists; delete it or choose another name", name)
+}
+
+// uploadInUseError refuses the delete of an upload a service names; the API
+// answers it as 409.
+type uploadInUseError struct{ service, upload string }
+
+func (e uploadInUseError) Error() string {
+	return fmt.Sprintf("service %q uses upload %q; delete the service or deploy another model first", e.service, e.upload)
 }
 
 // registerUploadRoutes mounts the write-once uploads API
@@ -46,8 +50,8 @@ func (p *App) registerUploadRoutes(routes project.RoleRoutes) {
 
 // lookupUpload answers 404 (or 500) and returns nil when the URL's upload
 // does not exist in the project.
-func (p *App) lookupUpload(c *gin.Context) *upload.Upload {
-	u, err := p.repos.Upload.GetByName(c.Request.Context(), currentProject(c), c.Param("name"))
+func (p *App) lookupUpload(c *gin.Context) *upload.DetailResponse {
+	u, err := upload.Get(c.Request.Context(), p.store, currentProject(c), c.Param("name"))
 	if httpx.LookupFailed(c, err, u != nil, "upload not found") {
 		return nil
 	}
@@ -62,41 +66,23 @@ func currentProject(c *gin.Context) string {
 // GET /uploads
 func (p *App) listUploads(c *gin.Context) {
 	limit, offset := httpx.ParseLimitOffset(c)
-	ctx := c.Request.Context()
-	projectID := currentProject(c)
-	list, err := p.repos.Upload.List(ctx, projectID, limit, offset)
+	list, err := upload.List(c.Request.Context(), p.store, currentProject(c))
 	if err != nil {
 		httpx.InternalError(c, err)
 		return
 	}
+	httpx.SetTotalCountHeader(c, limit, len(list))
 	if limit > 0 {
-		total, err := p.repos.Upload.Count(ctx, projectID)
-		if err != nil {
-			httpx.InternalError(c, err)
-			return
-		}
-		httpx.SetTotalCountHeader(c, limit, total)
+		list = list[min(offset, len(list)):min(offset+limit, len(list))]
 	}
-	c.JSON(http.StatusOK, upload.NewResponses(list))
+	c.JSON(http.StatusOK, list)
 }
 
 // GET /uploads/:name
 func (p *App) getUpload(c *gin.Context) {
-	u := p.lookupUpload(c)
-	if u == nil {
-		return
+	if u := p.lookupUpload(c); u != nil {
+		c.JSON(http.StatusOK, u)
 	}
-	prefix := objectkey.Upload(u.ProjectID, u.ID)
-	objs, err := p.store.List(c.Request.Context(), prefix, "")
-	if err != nil {
-		httpx.InternalError(c, err)
-		return
-	}
-	files := make([]upload.File, 0, len(objs))
-	for _, obj := range objs {
-		files = append(files, upload.File{Path: strings.TrimPrefix(obj.Key, prefix), Size: obj.Size})
-	}
-	c.JSON(http.StatusOK, upload.NewDetailResponse(u, files))
 }
 
 // GET /uploads/:name/files/*path
@@ -110,7 +96,7 @@ func (p *App) downloadUploadFile(c *gin.Context) {
 	if u == nil {
 		return
 	}
-	p.downloadStored(c, objectkey.Upload(u.ProjectID, u.ID)+rel)
+	p.downloadStored(c, objectkey.Upload(u.ProjectID, u.Name)+rel)
 }
 
 // DELETE /uploads/:name
@@ -119,66 +105,41 @@ func (p *App) deleteUpload(c *gin.Context) {
 	if u == nil {
 		return
 	}
-	if err := p.removeUpload(c.Request.Context(), u); err != nil {
-		writeDeleteError(c, err)
+	if err := p.removeUpload(c.Request.Context(), u.ProjectID, u.Name); err != nil {
+		var inUse uploadInUseError
+		if errors.As(err, &inUse) {
+			httpx.Error(c, http.StatusConflict, inUse.Error())
+			return
+		}
+		httpx.InternalError(c, err)
 		return
 	}
 	c.Status(http.StatusNoContent)
 }
 
-// removeUpload is the one delete of an upload. It refuses one a service
-// names, whatever the service's status: a running service reads the files and
-// Restart deploys them again. The row goes first: it is the only "this
-// upload exists" fact, so once it is gone nothing reads the files. A failure
-// to delete them is logged; they show as unused on the Files page.
-func (p *App) removeUpload(ctx context.Context, u *upload.Upload) error {
-	services, err := p.repos.Serving.List(ctx, u.ProjectID, 0, 0)
+// removeUpload deletes an upload. It refuses one a service names, whatever the
+// service's status: a running service reads the files and Restart deploys them
+// again.
+func (p *App) removeUpload(ctx context.Context, projectID, name string) error {
+	services, err := p.repos.Serving.List(ctx, projectID, 0, 0)
 	if err != nil {
 		return err
 	}
-	label := serving.ModelRef{FromUpload: u.Name}.Label()
+	label := serving.ModelRef{FromUpload: name}.Label()
 	for _, svc := range services {
 		if svc.Artifact == label {
-			return &storage.InUseError{Reason: fmt.Sprintf("service %q uses upload %q; delete the service or deploy another model first", svc.Name, u.Name)}
+			return uploadInUseError{service: svc.Name, upload: name}
 		}
 	}
-	if err := p.repos.Upload.Delete(ctx, u.ProjectID, u.ID); err != nil {
-		return err
-	}
-	if _, err := deleteStored(ctx, p.store, p.cfg.OutputDir, objectkey.Upload(u.ProjectID, u.ID)); err != nil {
-		slog.Warn("delete upload files failed", "project_id", u.ProjectID, "upload", u.Name, "upload_id", u.ID, "err", err)
-	}
-	return nil
-}
-
-// deleteUploadFiles deletes rel inside the files of upload id for the Files
-// page: the whole upload, or anything whose upload is gone. An upload never
-// changes, so a part of one is refused.
-func (p *App) deleteUploadFiles(ctx context.Context, projectID, id, rel string) (found bool, err error) {
-	uploads, err := p.repos.Upload.List(ctx, projectID, 0, 0)
-	if err != nil {
-		return false, err
-	}
-	for _, u := range uploads {
-		if u.ID != id {
-			continue
-		}
-		if rel != "" {
-			return false, &storage.InUseError{Reason: fmt.Sprintf("an upload never changes; delete the whole upload %q instead", u.Name)}
-		}
-		return true, p.removeUpload(ctx, u)
-	}
-	return deleteStored(ctx, p.store, p.cfg.OutputDir, objectkey.Upload(projectID, id)+rel)
+	_, err = deleteStored(ctx, p.store, p.cfg.OutputDir, objectkey.Upload(projectID, name))
+	return err
 }
 
 // POST /uploads (multipart): a "name" field, then one or more "files"
 // parts whose filename is the file's path inside the upload.
 //
-// Order: a taken name answers 409 before anything is written. Otherwise the
-// server picks a fresh id, writes every file under objectkey.Upload(p, id)
-// and inserts the row last; a name lost to a concurrent upload at insert is
-// the same 409. Files of a failed request stay under an id with no row
-// (recorded limitation): nothing reads them, and project delete removes them.
+// A taken name answers 409 before anything is written. A request that fails
+// takes back the files it wrote.
 func (p *App) createUpload(c *gin.Context) {
 	ctx := c.Request.Context()
 	projectID := currentProject(c)
@@ -189,9 +150,17 @@ func (p *App) createUpload(c *gin.Context) {
 	}
 
 	name := ""
-	id := ""
 	seen := map[string]bool{}
-	var size int64
+	created := false
+	defer func() {
+		if len(seen) == 0 || created {
+			return
+		}
+		// Also when the client went away.
+		if _, err := deleteStored(context.WithoutCancel(ctx), p.store, p.cfg.OutputDir, objectkey.Upload(projectID, name)); err != nil {
+			slog.Warn("delete files of a failed upload", "project_id", projectID, "upload", name, "err", err)
+		}
+	}()
 	for {
 		part, err := reader.NextPart()
 		if errors.Is(err, io.EOF) {
@@ -212,23 +181,22 @@ func (p *App) createUpload(c *gin.Context) {
 				httpx.Error(c, http.StatusBadRequest, "malformed multipart body")
 				return
 			}
-			name = string(raw)
-			if err := upload.ValidateName(name); err != nil {
+			if err := upload.ValidateName(string(raw)); err != nil {
 				httpx.Error(c, http.StatusBadRequest, err.Error())
 				return
 			}
-			existing, err := p.repos.Upload.GetByName(ctx, projectID, name)
+			existing, err := upload.Get(ctx, p.store, projectID, string(raw))
 			if err != nil {
 				httpx.InternalError(c, err)
 				return
 			}
 			if existing != nil {
-				httpx.Error(c, http.StatusConflict, errUploadNameTaken(name).Error())
+				httpx.Error(c, http.StatusConflict, errUploadNameTaken(string(raw)).Error())
 				return
 			}
-			id = uuid.NewString()
+			name = string(raw)
 		case "files":
-			if id == "" {
+			if name == "" {
 				httpx.Error(c, http.StatusBadRequest, "the name field must come before the files")
 				return
 			}
@@ -242,8 +210,7 @@ func (p *App) createUpload(c *gin.Context) {
 				return
 			}
 			seen[rel] = true
-			n, err := putUploadFile(ctx, p.store, objectkey.Upload(projectID, id)+rel, part)
-			if err != nil {
+			if err := putUploadFile(ctx, p.store, objectkey.Upload(projectID, name)+rel, part); err != nil {
 				var tooLarge *http.MaxBytesError
 				if errors.As(err, &tooLarge) {
 					httpx.Error(c, http.StatusRequestEntityTooLarge, fmt.Sprintf("request body too large (max %d bytes)", tooLarge.Limit))
@@ -252,7 +219,6 @@ func (p *App) createUpload(c *gin.Context) {
 				httpx.InternalError(c, err, "store upload file")
 				return
 			}
-			size += n
 		default:
 			httpx.Error(c, http.StatusBadRequest, fmt.Sprintf("unexpected form field %q", part.FormName()))
 			return
@@ -267,19 +233,13 @@ func (p *App) createUpload(c *gin.Context) {
 		return
 	}
 
-	u := &upload.Upload{ProjectID: projectID, ID: id, Name: name, FileCount: len(seen), SizeBytes: size, CreatedAt: time.Now().UTC()}
-	if identity, ok := security.IdentityFromContext(ctx); ok && identity != nil {
-		u.CreatedBy = identity.ID
-	}
-	if err := p.repos.Upload.Create(ctx, u); err != nil {
-		if errors.Is(err, upload.ErrNameTaken) {
-			httpx.Error(c, http.StatusConflict, errUploadNameTaken(name).Error())
-			return
-		}
-		httpx.InternalError(c, err)
+	u, err := upload.Get(ctx, p.store, projectID, name)
+	if err != nil || u == nil {
+		httpx.InternalError(c, errors.Join(err, errors.New("the uploaded files are not in the store")))
 		return
 	}
-	c.JSON(http.StatusCreated, upload.NewResponse(u))
+	created = true
+	c.JSON(http.StatusCreated, u.Response)
 }
 
 // partFilename returns a file part's filename as sent. Part.FileName keeps
@@ -293,13 +253,13 @@ func partFilename(part *multipart.Part) string {
 	return params["filename"]
 }
 
-// putUploadFile spools one part to a temporary file so the store gets a
+// putUploadFile spools a request's file to a temporary file so the store gets a
 // seekable body with a known size (S3 needs one over plain HTTP), then
-// writes it. It returns the file's size.
-func putUploadFile(ctx context.Context, store storage.Store, key string, r io.Reader) (int64, error) {
+// writes it.
+func putUploadFile(ctx context.Context, store storage.Store, key string, r io.Reader) error {
 	tmp, err := os.CreateTemp("", "piper-upload-*")
 	if err != nil {
-		return 0, err
+		return err
 	}
 	defer func() {
 		_ = tmp.Close()
@@ -307,10 +267,10 @@ func putUploadFile(ctx context.Context, store storage.Store, key string, r io.Re
 	}()
 	n, err := io.Copy(tmp, r)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
-		return 0, err
+		return err
 	}
-	return n, store.Put(ctx, key, tmp, n)
+	return store.Put(ctx, key, tmp, n)
 }

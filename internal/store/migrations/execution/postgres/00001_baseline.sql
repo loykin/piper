@@ -84,7 +84,6 @@ CREATE TABLE pipeline_templates (
     description TEXT    NOT NULL DEFAULT '',
     tags        TEXT    NOT NULL DEFAULT '[]',
     yaml        TEXT    NOT NULL DEFAULT '',
-    snapshot_id TEXT    NOT NULL DEFAULT '',
     volume_id   TEXT    NOT NULL DEFAULT '',
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -238,18 +237,6 @@ CREATE TABLE notebook_execution_policy (
     updated_by TEXT        NOT NULL DEFAULT '',
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (project_id)
-);
-
-CREATE TABLE uploads (
-    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    id         TEXT NOT NULL,
-    name       TEXT NOT NULL,
-    file_count INTEGER NOT NULL,
-    size_bytes BIGINT NOT NULL,
-    created_by TEXT NOT NULL DEFAULT '',
-    created_at TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY (project_id, id),
-    UNIQUE (project_id, name)
 );
 
 CREATE TABLE credentials (

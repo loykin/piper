@@ -8,10 +8,11 @@ import (
 func TestConstructors(t *testing.T) {
 	cases := map[string][2]string{
 		"Project":  {Project("p1"), "projects/p1/"},
-		"Run":      {Run("p1", "r1"), "projects/p1/runs/r1/"},
-		"Artifact": {Artifact("p1", "r1", "train", "model"), "projects/p1/runs/r1/train/model"},
-		"StepLog":  {StepLog("p1", "r1", "train", 2), "projects/p1/runs/r1/train.2.log"},
-		"Snapshot": {Snapshot("p1", "s1"), "projects/p1/snapshots/s1/"},
+		"Run":      {Run("p1", "r1"), "projects/p1/runs/r1/r1/"},
+		"Artifact": {Artifact("p1", "r1", "train", "model"), "projects/p1/runs/r1/r1/train/model"},
+		"StepLog":  {StepLog("p1", "r1", "train", 2), "projects/p1/runs/r1/r1/train.2.log"},
+		"RunOf":    {Run("p1", "iris-20261228-101307-3f9a2c1b-0"), "projects/p1/runs/iris/iris-20261228-101307-3f9a2c1b-0/"},
+		"Snapshot": {Snapshot("p1", "iris-20261228-101307-3f9a2c1b-v3"), "projects/p1/snapshots/iris/iris-20261228-101307-3f9a2c1b-v3/"},
 		"Upload":   {Upload("p1", "u1"), "projects/p1/uploads/u1/"},
 	}
 	for name, c := range cases {
@@ -93,7 +94,7 @@ func TestProjectOf(t *testing.T) {
 func TestLocalPath(t *testing.T) {
 	root := filepath.Join("data", "work")
 	got := LocalPath(root, Run("p1", "r1")+"train")
-	want := filepath.Join("data", "work", "projects", "p1", "runs", "r1", "train")
+	want := filepath.Join("data", "work", "projects", "p1", "runs", "r1", "r1", "train")
 	if got != want {
 		t.Fatalf("LocalPath = %q, want %q", got, want)
 	}
@@ -127,29 +128,19 @@ func TestLocalRoots(t *testing.T) {
 	if got, want := CacheRoot("/o"), filepath.Join("/o", "cache"); got != want {
 		t.Errorf("CacheRoot = %q, want %q", got, want)
 	}
-	if got, want := StepWorkspace("/o/work", "p", "r", "s"), filepath.Join("/o/work", "projects", "p", "runs", "r", "s"); got != want {
+	if got, want := StepWorkspace("/o/work", "p", "r", "s"), filepath.Join("/o/work", "projects", "p", "runs", "r", "r", "s"); got != want {
 		t.Errorf("StepWorkspace = %q, want %q", got, want)
 	}
 	mustPanic(t, "StepWorkspace step=..", func() { StepWorkspace("/o", "p", "r", "..") })
 }
 
-func TestFileAndSplitFile(t *testing.T) {
+func TestFile(t *testing.T) {
 	if key, err := File("p", "runs/r1/train/model/"); err != nil || key != "projects/p/runs/r1/train/model/" {
 		t.Fatalf("File = %q, %v", key, err)
 	}
 	for _, rel := range []string{"", "/", "/runs", "runs//x", "../q", "runs/../../q", "runs/."} {
 		if key, err := File("p", rel); err == nil {
 			t.Errorf("File(%q) = %q, want an error", rel, key)
-		}
-	}
-	for rel, want := range map[string][3]string{
-		"runs":                 {"runs", "", ""},
-		"runs/r1/":             {"runs", "r1", ""},
-		"runs/r1/train/model/": {"runs", "r1", "train/model"},
-	} {
-		folder, id, rest := SplitFile(rel)
-		if got := [3]string{folder, id, rest}; got != want {
-			t.Errorf("SplitFile(%q) = %v, want %v", rel, got, want)
 		}
 	}
 }

@@ -8,7 +8,6 @@ export interface PipelineTemplate {
   description: string
   tags: string[]
   yaml: string
-  snapshot_id: string
   volume_id: string
   created_at: string
   updated_at: string

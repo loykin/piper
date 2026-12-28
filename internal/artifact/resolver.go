@@ -28,14 +28,13 @@ type Model struct {
 // Resolver resolves model references against one installation's
 // repositories and store.
 type Resolver struct {
-	runs    run.Repository
-	uploads upload.Repository
-	store   storage.Store
+	runs  run.Repository
+	store storage.Store
 }
 
 // NewResolver returns a Resolver. store is required.
-func NewResolver(runs run.Repository, uploads upload.Repository, store storage.Store) *Resolver {
-	return &Resolver{runs: runs, uploads: uploads, store: store}
+func NewResolver(runs run.Repository, store storage.Store) *Resolver {
+	return &Resolver{runs: runs, store: store}
 }
 
 // notFound carries the user-facing message and matches
@@ -47,19 +46,18 @@ func (e notFound) Is(target error) bool { return target == serving.ErrModelNotFo
 
 // Resolve returns the folder ref names in projectID. Runs and uploads are
 // looked up only in projectID, so another project's run id or upload name
-// is not found. A from_artifact folder must hold at least one object and a
-// from_upload must have its row; otherwise the error matches
+// is not found. The folder must hold at least one object; otherwise the error matches
 // serving.ErrModelNotFound.
 func (r *Resolver) Resolve(ctx context.Context, projectID string, ref serving.ModelRef) (Model, error) {
 	if ref.FromUpload != "" {
-		u, err := r.uploads.GetByName(ctx, projectID, ref.FromUpload)
+		u, err := upload.Get(ctx, r.store, projectID, ref.FromUpload)
 		if err != nil {
 			return Model{}, fmt.Errorf("look up upload %q: %w", ref.FromUpload, err)
 		}
 		if u == nil {
 			return Model{}, notFound{fmt.Sprintf("upload %s not found", ref.FromUpload)}
 		}
-		return Model{Key: objectkey.Upload(projectID, u.ID)}, nil
+		return Model{Key: objectkey.Upload(projectID, ref.FromUpload)}, nil
 	}
 
 	a := ref.FromArtifact

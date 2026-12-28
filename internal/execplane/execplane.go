@@ -323,7 +323,7 @@ func New(cfg Config) (*App, error) {
 	}
 	p.access = workloads
 	p.runtimeSettings = composeRuntimeSettings(cfg)
-	p.resolver = artifact.NewResolver(repos.Run, repos.Upload, p.store)
+	p.resolver = artifact.NewResolver(repos.Run, p.store)
 	// startedAt is set before the scheduler exists so misfire detection works
 	// on its first Add (see the scheduler wiring below).
 	p.startedAt = time.Now().UTC()

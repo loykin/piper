@@ -50,12 +50,12 @@ func localConfig(t *testing.T, out string) agent.Config {
 
 // stepDir is the step workspace the agent uses for makeTask tasks.
 func stepDir(out, runID, step string) string {
-	return filepath.Join(out, "projects", "project-a", "runs", runID, step)
+	return filepath.Join(out, "projects", "project-a", "runs", runID, runID, step)
 }
 
 // storeKey is the local file of an artifact object in a file store.
 func storeKey(store, runID, step, artifact, file string) string {
-	return filepath.Join(store, "projects", "project-a", "runs", runID, step, artifact, file)
+	return filepath.Join(store, "projects", "project-a", "runs", runID, runID, step, artifact, file)
 }
 
 func TestRun_successReturnsResultWithoutMasterConnection(t *testing.T) {

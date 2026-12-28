@@ -17,6 +17,10 @@ func TestLabelValueProducesValidBoundaries(t *testing.T) {
 	if last == '-' || last == '_' || last == '.' {
 		t.Fatalf("invalid label end: %q", got)
 	}
+	long := strings.Repeat("a", 60)
+	if a, b := LabelValue(long+"-20261228-0"), LabelValue(long+"-20261228-1"); a == b || len(a) > 63 {
+		t.Fatalf("two long values share the label %q, or it is too long", a)
+	}
 }
 
 func TestSafeNameMax(t *testing.T) {

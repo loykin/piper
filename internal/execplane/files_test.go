@@ -76,14 +76,10 @@ func listEntries(t *testing.T, router http.Handler, query string) []FileEntry {
 	return entries
 }
 
-func labels(entries []FileEntry) string {
+func paths(entries []FileEntry) string {
 	var out []string
 	for _, e := range entries {
-		label := e.Label
-		if e.Unused {
-			label = "unused"
-		}
-		out = append(out, strings.TrimSuffix(e.Path, "/")+"="+label)
+		out = append(out, e.Path)
 	}
 	return strings.Join(out, " ")
 }
@@ -92,133 +88,102 @@ func deletePath(router http.Handler, path string) *httptest.ResponseRecorder {
 	return serve(router, httptest.NewRequest(http.MethodDelete, filesPath("/"+path), nil))
 }
 
-// The browser lists one level with the names the server knows, folder totals
-// and paging, and downloads a file.
-func TestFilesListAndDownload(t *testing.T) {
+// The browser lists one level of what begins with the prefix, paged, on the store as it is.
+func TestFilesList(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	router := p.Handler(nil)
 	if got := listEntries(t, router, ""); len(got) != 0 {
-		t.Fatalf("new project = %+v, want no folders", got)
+		t.Fatalf("new project = %+v, want nothing", got)
 	}
-	if got := listEntries(t, router, "?prefix=runs"); len(got) != 0 {
-		t.Fatalf("runs of a new project = %+v", got)
+	const at = "-20261228-101307-0000000"
+	iris1, irisRuns := "runs/iris/iris"+at+"1/", "runs/iris/iris"+at+"1/ runs/iris/iris"+at+"2/"
+	for _, id := range []string{"iris" + at + "2", "iris" + at + "1", "iris-v2" + at + "3", "wine" + at + "4"} {
+		seedRun(t, p, id, run.StatusSuccess, time.Hour)
 	}
-	seedRun(t, p, "run-old", run.StatusSuccess, 2*time.Hour)
-	seedRun(t, p, "run-new", run.StatusSuccess, time.Hour)
-	putFile(t, p, objectkey.Artifact(filesProject, "gone", "s", "a")+"/f")
-	createTestUpload(t, router, filesProject, "weights", uploadFilePart{"w.bin", "w"})
+	putFile(t, p, objectkey.Project(filesProject)+"notes.txt")
 
-	if got := labels(listEntries(t, router, "")); got != "runs= uploads=" {
-		t.Fatalf("root = %q", got)
-	}
-	runs := listEntries(t, router, "?prefix=runs/")
-	if got := labels(runs); got != "runs/gone=unused runs/run-new=iris runs/run-old=iris" {
-		t.Fatalf("runs = %q", got)
-	}
-	if runs[1].Size != 8 || runs[1].ModifiedAt.IsZero() {
-		t.Fatalf("run folder total = %+v, want 8 bytes and a time", runs[1])
-	}
-	if got := listEntries(t, router, "?prefix=uploads"); len(got) != 1 || got[0].Label != "weights" {
-		t.Fatalf("uploads = %+v", got)
-	}
-	rec := serve(router, httptest.NewRequest(http.MethodGet, filesPath("?prefix=runs&limit=1&offset=2"), nil))
-	if rec.Header().Get("X-Total-Count") != "3" || !strings.Contains(rec.Body.String(), "run-old") || strings.Contains(rec.Body.String(), "run-new") {
-		t.Fatalf("page 2 = %s (total %s)", rec.Body.String(), rec.Header().Get("X-Total-Count"))
-	}
-	rec = serve(router, httptest.NewRequest(http.MethodGet, filesPath("/runs/run-new/train/model/model.json"), nil))
-	if rec.Code != http.StatusOK || rec.Body.String() != "data" || !strings.HasPrefix(rec.Header().Get("Content-Disposition"), "attachment") {
-		t.Fatalf("download = %d %q %v", rec.Code, rec.Body.String(), rec.Header())
-	}
-	for path, want := range map[string]int{
-		"?prefix=runs/none":              http.StatusNotFound,
-		"?prefix=runs/../../other":       http.StatusBadRequest,
-		"/runs/run-new/train/model/none": http.StatusNotFound,
+	for query, want := range map[string]string{
+		"":                               "runs/ notes.txt",
+		"?prefix=runs/":                  "runs/iris-v2/ runs/iris/ runs/wine/",
+		"?prefix=runs/iris":              "runs/iris-v2/ runs/iris/",
+		"?prefix=runs/iris/":             irisRuns,
+		"?prefix=no":                     "notes.txt",
+		"?prefix=runs/none/":             "",
+		"?prefix=" + iris1 + "train/":    iris1 + "train/model/ " + iris1 + "train/report/",
+		"?prefix=runs/&limit=1&offset=2": "runs/wine/",
 	} {
-		if rec := serve(router, httptest.NewRequest(http.MethodGet, filesPath(path), nil)); rec.Code != want {
-			t.Errorf("GET %s = %d, want %d", path, rec.Code, want)
+		if got := paths(listEntries(t, router, query)); got != want {
+			t.Errorf("list %q = %q, want %q", query, got, want)
 		}
+	}
+	for _, e := range listEntries(t, router, "") {
+		if e.IsDir != e.ModifiedAt.IsZero() || e.IsDir != (e.Size == 0) {
+			t.Errorf("%+v: a file has a size and a time, a folder neither", e)
+		}
+	}
+	rec := serve(router, httptest.NewRequest(http.MethodGet, filesPath("?prefix=runs/&limit=1"), nil))
+	if rec.Header().Get("X-Total-Count") != "3" {
+		t.Errorf("total = %q, want 3", rec.Header().Get("X-Total-Count"))
+	}
+	if rec := serve(router, httptest.NewRequest(http.MethodGet, filesPath("?prefix=runs/../../other"), nil)); rec.Code != http.StatusBadRequest {
+		t.Errorf("a prefix with .. = %d, want 400", rec.Code)
 	}
 }
 
-// Each owner deletes what nothing uses, down to one file, and refuses the
-// rest with a reason.
-func TestFilesDelete(t *testing.T) {
-	ctx := context.Background()
+// A file is uploaded, replaced, read and deleted by its path, wherever it is;
+// a folder is deleted with what is in it and nothing beside it.
+func TestFilesPutGetDelete(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	router := p.Handler(nil)
-	for _, id := range []string{"free", "served", "stopped"} {
-		seedRun(t, p, id, run.StatusSuccess, time.Hour)
+	do := func(method, path, body string) *httptest.ResponseRecorder {
+		return serve(router, httptest.NewRequest(method, filesPath("/"+path), strings.NewReader(body)))
 	}
-	seedRun(t, p, "active", run.StatusRunning, time.Hour)
-	seedService(t, p, "live", serving.StatusRunning, "served", "train/model")
-	seedService(t, p, "off", serving.StatusStopped, "stopped", "train/model")
-	putFile(t, p, objectkey.Artifact(filesProject, "gone", "s", "a")+"/f")
-
-	createTestUpload(t, router, filesProject, "used", uploadFilePart{"w.bin", "w"})
-	createTestUpload(t, router, filesProject, "idle", uploadFilePart{"w.bin", "w"})
-	seedService(t, p, "from-upload", serving.StatusStopped, "", "upload:used")
-	uploadID := func(name string) string {
-		u, err := p.repos.Upload.GetByName(ctx, filesProject, name)
-		if err != nil || u == nil {
-			t.Fatalf("upload %s = %+v, %v", name, u, err)
+	for _, tc := range []struct {
+		method, path, body string
+		code               int
+		answer             string
+	}{
+		{http.MethodPut, "uploads/iris/model.json", "one", http.StatusNoContent, ""},
+		{http.MethodPut, "uploads/iris/model.json", "two", http.StatusNoContent, ""},
+		{http.MethodGet, "uploads/iris/model.json", "", http.StatusOK, "two"},
+		{http.MethodPut, "uploads/iris-2/w.bin", "w", http.StatusNoContent, ""},
+		{http.MethodPut, "top.txt", "", http.StatusNoContent, ""},
+		{http.MethodPut, "uploads/iris/", "x", http.StatusBadRequest, ""},
+		{http.MethodPut, "a/../../b", "x", http.StatusBadRequest, ""},
+		{http.MethodDelete, "", "", http.StatusBadRequest, ""},
+		{http.MethodDelete, "uploads/iri", "", http.StatusNotFound, ""},
+		{http.MethodDelete, "uploads/iris", "", http.StatusNoContent, ""},
+		{http.MethodGet, "uploads/iris/model.json", "", http.StatusNotFound, ""},
+		{http.MethodGet, "uploads/iris-2/w.bin", "", http.StatusOK, "w"},
+	} {
+		rec := do(tc.method, tc.path, tc.body)
+		if rec.Code != tc.code || tc.answer != "" && rec.Body.String() != tc.answer {
+			t.Errorf("%s %s = %d %q, want %d %q", tc.method, tc.path, rec.Code, rec.Body.String(), tc.code, tc.answer)
 		}
-		return u.ID
 	}
-	used, idle := uploadID("used"), uploadID("idle")
-	putFile(t, p, objectkey.Upload(filesProject, "lost")+"w.bin")
+	// A folder put under uploads/ is a model: there is no second record.
+	rec := serve(router, httptest.NewRequest(http.MethodGet, "/api/projects/"+filesProject+"/uploads", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"iris-2"`) || strings.Contains(rec.Body.String(), `"name":"iris"`) {
+		t.Errorf("uploads = %d %s, want iris-2 alone", rec.Code, rec.Body.String())
+	}
+}
 
-	if err := p.repos.PipelineTemplate.Create(ctx, &template.Template{ProjectID: filesProject, ID: "tpl", Name: "iris", Version: 3, YAML: "x", SnapshotID: "snap", CreatedAt: time.Now().UTC()}); err != nil {
+// The same path in another project is another file.
+func TestFilesOfAnotherProjectAreUntouched(t *testing.T) {
+	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
+	router := p.Handler(nil)
+	if err := p.seedProject(context.Background(), "project-b"); err != nil {
 		t.Fatal(err)
 	}
-	putFile(t, p, objectkey.Snapshot(filesProject, "snap")+"train.py")
-	putFile(t, p, objectkey.Snapshot(filesProject, "left")+"train.py")
-
-	for _, tc := range []struct {
-		path string
-		code int
-		says string
-	}{
-		{"runs/served", http.StatusConflict, "live"},
-		{"runs/served/train/report", http.StatusConflict, "live"},
-		{"runs/stopped", http.StatusConflict, "off"},
-		{"runs/active", http.StatusConflict, "not ended"},
-		{"uploads/" + used, http.StatusConflict, "from-upload"},
-		{"uploads/" + idle + "/w.bin", http.StatusConflict, "whole upload"},
-		{"snapshots/snap", http.StatusConflict, "iris v3"},
-		{"runs", http.StatusBadRequest, ""},
-		{"runs/free/train/mod", http.StatusNotFound, ""},
-		{"other/x", http.StatusNotFound, ""},
-		{"runs/free/train/report/report.html", http.StatusNoContent, ""},
-		{"runs/free/", http.StatusNoContent, ""},
-		{"runs/gone", http.StatusNoContent, ""},
-		{"uploads/" + idle, http.StatusNoContent, ""},
-		{"uploads/lost", http.StatusNoContent, ""},
-		{"snapshots/left", http.StatusNoContent, ""},
-	} {
-		if tc.path == "runs/free/" && !stored(t, p, objectkey.Artifact(filesProject, "free", "train", "model")) {
-			t.Error("deleting one file took its neighbour with it")
-		}
-		rec := deletePath(router, tc.path)
-		if rec.Code != tc.code || !strings.Contains(rec.Body.String(), tc.says) {
-			t.Errorf("DELETE %s = %d %s, want %d %q", tc.path, rec.Code, rec.Body.String(), tc.code, tc.says)
-		}
-		if tc.code == http.StatusNoContent && stored(t, p, objectkey.Project(filesProject)+tc.path) {
-			t.Errorf("DELETE %s left files", tc.path)
-		}
+	putFile(t, p, objectkey.Project("project-b")+"runs/r1/w.bin")
+	if rec := serve(router, httptest.NewRequest(http.MethodPut, filesPath("/runs/r1/w.bin"), strings.NewReader("mine"))); rec.Code != http.StatusNoContent {
+		t.Fatalf("put = %d", rec.Code)
 	}
-	for _, key := range []string{
-		objectkey.Run(filesProject, "served"), objectkey.Run(filesProject, "stopped"), objectkey.Run(filesProject, "active"),
-		objectkey.Upload(filesProject, used), objectkey.Snapshot(filesProject, "snap"),
-	} {
-		if !stored(t, p, key) {
-			t.Errorf("%s is in use and was deleted", key)
-		}
+	if rec := deletePath(router, "runs"); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete = %d", rec.Code)
 	}
-	if r, err := p.repos.Run.Get(ctx, filesProject, "free"); err != nil || r == nil {
-		t.Errorf("the run went with its files: %+v, %v", r, err)
-	}
-	if u, err := p.repos.Upload.GetByName(ctx, filesProject, "idle"); err != nil || u != nil {
-		t.Errorf("the deleted upload's row = %+v, %v", u, err)
+	if objs, err := p.store.List(context.Background(), objectkey.Project("project-b"), ""); err != nil || len(objs) != 1 {
+		t.Fatalf("project-b files = %v, %v", objs, err)
 	}
 }
 

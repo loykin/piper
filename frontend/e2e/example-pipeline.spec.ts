@@ -27,7 +27,7 @@ test('a new project starts with the example, which leads to a filled-in deploy f
 
   await page.getByRole('button', { name: 'Deploy train/model', exact: true }).click({ timeout: 60_000 })
   await expect(page.getByRole('heading', { name: 'Deploy Service', exact: true })).toBeVisible()
-  await expect(page.locator('form').getByRole('combobox').filter({ hasText: 'example-house-price' })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Pipeline', exact: true })).toContainText('example-house-price')
   await page.getByRole('textbox', { name: 'Service Name', exact: true }).fill('house-price')
   await page.getByRole('tab', { name: 'YAML', exact: true }).click()
   const manifest = page.locator('.cm-content')

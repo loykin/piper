@@ -25,7 +25,6 @@ import (
 	"github.com/loykin/piper/internal/store/postgres"
 	"github.com/loykin/piper/internal/store/sqlite"
 	"github.com/loykin/piper/internal/template"
-	"github.com/loykin/piper/internal/upload"
 )
 
 // Repos holds the execution plane's repositories. Only the execution plane
@@ -43,7 +42,6 @@ type Repos struct {
 	NotebookVolume    notebook.VolumeRepository
 	NotebookExecution execution.Repository
 	PipelineTemplate  template.Repository
-	Upload            upload.Repository
 	Mlflow            mlflow.Repository
 	Outbox            outbox.Repository
 	// Stats is the built-in database backend for logs and metrics
@@ -73,7 +71,6 @@ func Open(cfg store.DBConfig) (*Repos, error) {
 			NotebookVolume:    postgres.NewNotebookVolumeRepo(exec, src),
 			NotebookExecution: postgres.NewNotebookExecutionRepo(exec, src),
 			PipelineTemplate:  postgres.NewPipelineRepo(exec, src),
-			Upload:            postgres.NewUploadRepo(exec, src),
 			Mlflow:            postgres.NewMlflowRepo(exec, src),
 			Outbox:            postgres.NewOutboxRepo(exec, src),
 			Stats:             metricstore.New(exec, src, "postgres"),
@@ -93,7 +90,6 @@ func Open(cfg store.DBConfig) (*Repos, error) {
 		NotebookVolume:    sqlite.NewNotebookVolumeRepo(exec, src),
 		NotebookExecution: sqlite.NewNotebookExecutionRepo(exec, src),
 		PipelineTemplate:  sqlite.NewPipelineRepo(exec, src),
-		Upload:            sqlite.NewUploadRepo(exec, src),
 		Mlflow:            sqlite.NewMlflowRepo(exec, src),
 		Outbox:            sqlite.NewOutboxRepo(exec, src),
 		Stats:             metricstore.New(exec, src, "sqlite"),

@@ -1,35 +1,32 @@
-import { useMemo, useState } from 'react'
-import { Download, Eye, File, Folder, RefreshCw, Search, Trash2 } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
+import { Download, Eye, File, Folder, RefreshCw, Search, Trash2, Upload } from 'lucide-react'
 import { DataBodyTemplate } from '@loykin/designkit'
 import { DataGrid, DataGridPaginationBar, type DataGridColumnDef } from '@loykin/gridkit'
 import { FilterInput } from '@loykin/filter-input'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { fileURL } from '@/features/files/api'
-import { useDeleteFiles, useFilesPaged } from '@/features/files/hooks'
+import { useDeleteFiles, useFilesPaged, useUploadFiles } from '@/features/files/hooks'
 import type { FileEntry } from '@/features/files/types'
 import { useCan } from '@/features/projects/access'
-import { fmtBytes, fmtDate } from '@/lib/format'
+import { errorMessage, fmtBytes, fmtDate } from '@/lib/format'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { FilePreviewDialog, type PreviewFile } from '@/shared/components/FilePreviewDialog'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import { RowActions } from '@/shared/components/RowActions'
+import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
-import { useTextFilter } from '@/shared/hooks/useTextFilter'
 import { resourceState } from '@/shared/queryState'
 
 const PAGE_SIZE = 20
-
-const ID_FOLDERS = new Set(['runs', 'uploads', 'snapshots'])
 
 function baseName(entry: FileEntry): string {
   return entry.path.replace(/\/$/, '').split('/').at(-1) ?? ''
 }
 
-/** What a row is called in a sentence: the name the server knows, with the path. */
+/** What a row is called in a sentence. */
 function describe(entry: FileEntry): string {
-  const path = entry.path.replace(/\/$/, '')
-  return entry.label ? `${entry.label} (${path})` : path
+  return entry.path.replace(/\/$/, '')
 }
 
 /**
@@ -43,14 +40,19 @@ export function FileBrowser({ projectId, folder, onOpenFolder }: {
   onOpenFolder: (path: string) => void
 }) {
   const can = useCan()
-  const canDelete = can('DELETE /files/{path}') && folder !== ''
+  const canDelete = can('DELETE /files/{path}')
+  const canUpload = can('PUT /files/{path}')
+  const uploadFiles = useUploadFiles()
+  const fileInput = useRef<HTMLInputElement>(null)
   const [pageIndex, setPageIndex] = useState(0)
-  const [nameFilter, setNameFilter] = useState('')
+  const [search, setSearch] = useState('')
+  const begins = useDebouncedValue(search.trim())
+  const prefix = folder && `${folder}/`
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [preview, setPreview] = useState<PreviewFile | null>(null)
-  const query = useFilesPaged(folder, PAGE_SIZE, pageIndex * PAGE_SIZE)
+  const query = useFilesPaged(prefix + begins, PAGE_SIZE, pageIndex * PAGE_SIZE)
   const total = query.data?.total ?? 0
-  const entries = useTextFilter(query.data?.items, nameFilter, e => `${e.label} ${baseName(e)}`)
+  const entries = query.data?.items ?? []
   // Only what is on screen can be deleted together.
   const selectedEntries = entries.filter(e => selected.has(e.path))
   const deleteFiles = useDeleteFiles()
@@ -61,7 +63,7 @@ export function FileBrowser({ projectId, folder, onOpenFolder }: {
     {
       accessorKey: 'path',
       header: 'Name',
-      size: 340,
+      size: 520,
       cell: ({ row: { original: entry } }) => {
         const Icon = entry.is_dir ? Folder : File
         return (
@@ -72,26 +74,17 @@ export function FileBrowser({ projectId, folder, onOpenFolder }: {
         )
       },
     },
-    // Only the folders named by an id belong to something the server can name.
-    ...(ID_FOLDERS.has(folder) ? [{
-      accessorKey: 'label',
-      header: 'Belongs To',
-      size: 160,
-      cell: ({ row: { original: entry } }) => (
-        <span className="truncate text-xs text-muted-foreground" title={entry.label}>{entry.unused ? 'Not in use' : entry.label}</span>
-      ),
-    } satisfies DataGridColumnDef<FileEntry>] : []),
     {
       accessorKey: 'size',
       header: 'Size',
       size: 100,
-      cell: ({ row }) => <span className="text-xs text-muted-foreground">{fmtBytes(row.original.size)}</span>,
+      cell: ({ row }) => <span className="text-xs text-muted-foreground">{row.original.is_dir ? '—' : fmtBytes(row.original.size)}</span>,
     },
     {
       accessorKey: 'modified_at',
       header: 'Modified',
       size: 190,
-      cell: ({ row }) => <span className="text-xs text-muted-foreground">{fmtDate(row.original.modified_at)}</span>,
+      cell: ({ row }) => <span className="text-xs text-muted-foreground">{row.original.is_dir ? '—' : fmtDate(row.original.modified_at)}</span>,
     },
     {
       id: 'actions',
@@ -116,7 +109,7 @@ export function FileBrowser({ projectId, folder, onOpenFolder }: {
         </RowActions>
       ),
     },
-  ], [projectId, folder, canDelete, requestDelete])
+  ], [projectId, canDelete, requestDelete])
 
   const targets = deleteTarget.target ?? []
   const only = targets.length === 1 ? targets[0] : undefined
@@ -128,9 +121,9 @@ export function FileBrowser({ projectId, folder, onOpenFolder }: {
         toolbarLeft={
           <div className="w-52">
             <FilterInput
-              config={{ key: 'fileSearch', type: 'text', placeholder: 'Search files…', display: { size: 'sm', leadingIcon: <Search /> } }}
-              value={nameFilter}
-              onChange={v => setNameFilter(typeof v === 'string' ? v : '')}
+              config={{ key: 'fileSearch', type: 'text', placeholder: 'Name begins with…', display: { size: 'sm', leadingIcon: <Search /> } }}
+              value={search}
+              onChange={v => { setSearch(typeof v === 'string' ? v : ''); setPageIndex(0) }}
             />
           </div>
         }
@@ -142,14 +135,34 @@ export function FileBrowser({ projectId, folder, onOpenFolder }: {
                 Delete Selected ({selectedEntries.length})
               </Button>
             )}
+            {canUpload && (
+              <>
+                <input
+                  ref={fileInput}
+                  type="file"
+                  multiple
+                  hidden
+                  aria-label="Files to Upload"
+                  onChange={e => {
+                    const files = Array.from(e.target.files ?? [])
+                    e.target.value = ''
+                    if (files.length > 0) uploadFiles.mutate({ folder: prefix, files })
+                  }}
+                />
+                <Button variant="outline" size="sm" onClick={() => fileInput.current?.click()} disabled={uploadFiles.isPending}>
+                  <Upload className="mr-1.5 size-3.5" />
+                  {uploadFiles.isPending ? 'Uploading…' : 'Upload'}
+                </Button>
+              </>
+            )}
             <Button variant="outline" size="sm" aria-label="Refresh" onClick={() => void query.refetch()} disabled={query.isFetching}>
               <RefreshCw className={query.isFetching ? 'size-4 animate-spin' : 'size-4'} />
             </Button>
           </>
         }
-        notice={failed && (
-          <QueryErrorNotice message="Failed to load files" error={query.error} onRetry={() => void query.refetch()} />
-        )}
+        notice={failed
+          ? <QueryErrorNotice message="Failed to load files" error={query.error} onRetry={() => void query.refetch()} />
+          : uploadFiles.isError && <p role="alert" className="text-sm text-destructive">Upload failed: {errorMessage(uploadFiles.error)}</p>}
       >
         <DataGrid
           data={query.isError ? [] : entries}
@@ -195,7 +208,7 @@ export function FileBrowser({ projectId, folder, onOpenFolder }: {
         description={
           <>
             {only ? `${describe(only)} will be deleted` : `${targets.map(describe).join(', ')} will be deleted`}
-            {targets.some(t => t.is_dir) ? ' with everything in it.' : '.'} This cannot be undone. A run keeps its record and metrics.
+            {targets.some(t => t.is_dir) ? ' with everything in it.' : '.'} This cannot be undone. A service, run or template that reads these files no longer finds them.
           </>
         }
         error={deleteTarget.error}

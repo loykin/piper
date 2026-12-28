@@ -60,12 +60,12 @@ spec:
 	}
 
 	// The version and its snapshot as template submit leaves them.
-	version := &template.Template{ProjectID: e2eProjectID, Name: "snap", Version: 1, YAML: pipelineYAML, SnapshotID: "snap-e2e", Tags: []string{}, CreatedAt: time.Now().UTC()}
+	version := &template.Template{ProjectID: e2eProjectID, Name: "snap", Version: 1, YAML: pipelineYAML, Tags: []string{}, CreatedAt: time.Now().UTC()}
 	if err := p.repos.PipelineTemplate.Create(ctx, version); err != nil {
 		t.Fatal(err)
 	}
 	for rel, content := range map[string]string{"run.sh": "echo from-snapshot\n", "data.txt": "snapshot-data\n"} {
-		if err := p.store.Put(ctx, objectkey.Snapshot(e2eProjectID, version.SnapshotID)+rel, strings.NewReader(content), int64(len(content))); err != nil {
+		if err := p.store.Put(ctx, objectkey.Snapshot(e2eProjectID, version.ID)+rel, strings.NewReader(content), int64(len(content))); err != nil {
 			t.Fatal(err)
 		}
 	}

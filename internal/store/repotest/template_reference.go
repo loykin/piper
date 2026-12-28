@@ -25,7 +25,7 @@ func TemplateReferenceSuite(t *testing.T, projects project.ExecutionRepository, 
 	if err := projects.Create(ctx, projectID); err != nil {
 		t.Fatalf("Create project: %v", err)
 	}
-	version := &template.Template{ProjectID: projectID, Name: "nb", Version: 1, YAML: "metadata:\n  name: nb\n", SnapshotID: "snap-1", Tags: []string{}}
+	version := &template.Template{ProjectID: projectID, Name: "nb", Version: 1, YAML: "metadata:\n  name: nb\n", Tags: []string{}}
 	if err := templates.Create(ctx, version); err != nil {
 		t.Fatalf("Create version: %v", err)
 	}

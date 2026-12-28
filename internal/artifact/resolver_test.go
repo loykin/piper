@@ -14,7 +14,6 @@ import (
 	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/execstore"
-	"github.com/loykin/piper/internal/upload"
 )
 
 type fixture struct {
@@ -53,7 +52,7 @@ func (f fixture) put(t *testing.T, key, content string) {
 }
 
 func (f fixture) resolver() *artifact.Resolver {
-	return artifact.NewResolver(f.repos.Run, f.repos.Upload, f.store)
+	return artifact.NewResolver(f.repos.Run, f.store)
 }
 
 func fromArtifact(runRef string) serving.ModelRef {
@@ -120,12 +119,12 @@ func TestResolveArtifactRejectsUnsafeNames(t *testing.T) {
 func TestResolveUpload(t *testing.T) {
 	f := newFixture(t, storage.NewMemStore())
 	ctx := context.Background()
-	if err := f.repos.Upload.Create(ctx, &upload.Upload{ProjectID: "proj-a", ID: "u1", Name: "resnet50", CreatedAt: time.Now().UTC()}); err != nil {
+	if err := f.store.Put(ctx, objectkey.Upload("proj-a", "resnet50")+"w.bin", strings.NewReader("w"), 1); err != nil {
 		t.Fatal(err)
 	}
 	r := f.resolver()
 	m, err := r.Resolve(ctx, "proj-a", serving.ModelRef{FromUpload: "resnet50"})
-	if err != nil || m.RunID != "" || m.Key != objectkey.Upload("proj-a", "u1") {
+	if err != nil || m.RunID != "" || m.Key != objectkey.Upload("proj-a", "resnet50") {
 		t.Fatalf("Resolve = %+v, %v", m, err)
 	}
 	_, err = r.Resolve(ctx, "proj-b", serving.ModelRef{FromUpload: "resnet50"})

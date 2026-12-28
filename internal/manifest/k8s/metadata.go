@@ -27,7 +27,8 @@ const (
 
 // LabelValue applies the encoding contract used by both resource creation and
 // label selectors. Kubernetes label values are limited to 63 characters and
-// must start and end with an alphanumeric character when non-empty.
+// must start and end with an alphanumeric character when non-empty. A longer
+// one is cut and hash-suffixed, so two values never share a label.
 func LabelValue(value string) string {
 	var b strings.Builder
 	for _, c := range value {
@@ -40,10 +41,7 @@ func LabelValue(value string) string {
 		}
 	}
 	encoded := b.String()
-	if len(encoded) > 63 {
-		encoded = encoded[:63]
-	}
-	return strings.Trim(encoded, "-_.")
+	return strings.Trim(cutMax(encoded, value, 63), "-_.")
 }
 
 func ManagedSelector() string {
@@ -76,11 +74,14 @@ func SafeName(name string) string {
 // resource names instead of silently colliding. Names that already fit are
 // returned unchanged.
 func SafeNameMax(name string, max int) string {
-	s := sanitizeName(name)
+	return cutMax(sanitizeName(name), name, max)
+}
+
+func cutMax(s, original string, max int) string {
 	if len(s) <= max {
 		return s
 	}
-	sum := sha256.Sum256([]byte(name))
+	sum := sha256.Sum256([]byte(original))
 	suffix := hex.EncodeToString(sum[:])[:8]
 	return strings.TrimRight(s[:max-len(suffix)-1], "-") + "-" + suffix
 }

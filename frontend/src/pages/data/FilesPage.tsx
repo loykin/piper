@@ -16,7 +16,7 @@ export default function FilesPage() {
     <DataBodyTemplate
       topBar={<PageTopBar left={<PageCrumbs items={segments.map((label, i) => ({ label, to: linkTo(segments.slice(0, i + 1).join('/')) }))} />} />}
       title="Files"
-      description="What this project keeps in the artifact store. Files a service, an active run or a template version uses cannot be deleted."
+      description="What this project keeps in the artifact store."
     >
       <DataBodyTemplate.Body>
         <FileBrowser key={`${projectId}/${folder}`} projectId={projectId} folder={folder} onOpenFolder={path => void navigate(linkTo(path))} />

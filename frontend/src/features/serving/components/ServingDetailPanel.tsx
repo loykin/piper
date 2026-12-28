@@ -73,7 +73,7 @@ export function ServingDetailPanel({ name }: { name: string }) {
           <PanelTemplate.Row label="Source Run">
             {service.run_id ? (
               <Link to={`/projects/${projectId}/runs/${encodeURIComponent(service.run_id)}`} className="text-primary hover:underline">
-                {service.run_id.slice(0, 16)}…
+                {service.run_id}
               </Link>
             ) : '—'}
           </PanelTemplate.Row>

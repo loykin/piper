@@ -26,7 +26,6 @@ import (
 	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/template"
-	"github.com/loykin/piper/internal/upload"
 )
 
 const (
@@ -115,13 +114,10 @@ func seedBoundaryProject(t *testing.T, p *App, projectID string) map[string]stri
 			return p.repos.Serving.Upsert(ctx, &serving.Service{ProjectID: projectID, Name: ids["services/:name"], Status: serving.StatusStopped})
 		},
 		func() error {
-			return p.repos.Upload.Create(ctx, &upload.Upload{ProjectID: projectID, ID: "upload-id-a", Name: ids["uploads/:name"], FileCount: 1, SizeBytes: 1, CreatedAt: now})
-		},
-		func() error {
 			return p.store.Put(ctx, objectkey.Artifact(projectID, ids["runs/:id"], "train", "model")+"/w.bin", strings.NewReader("w"), -1)
 		},
 		func() error {
-			return p.store.Put(ctx, objectkey.Upload(projectID, "upload-id-a")+"w.bin", strings.NewReader("w"), -1)
+			return p.store.Put(ctx, objectkey.Upload(projectID, ids["uploads/:name"])+"w.bin", strings.NewReader("w"), -1)
 		},
 	}
 	for i, step := range steps {
@@ -172,6 +168,11 @@ func assertProjectBoundary(t *testing.T, routes []gin.RouteInfo, engine *gin.Eng
 			continue
 		}
 		if !strings.ContainsAny(strings.TrimPrefix(route.Path, "/api/projects/:project_id"), ":*") {
+			continue
+		}
+		if route.Method == http.MethodPut && route.Path == "/api/projects/:project_id/files/*path" {
+			// It names no resource: it creates project B's own file
+			// (TestFilesOfAnotherProjectAreUntouched).
 			continue
 		}
 		path, missing, ok := boundaryPath(route.Path, boundaryProjectB, ids)

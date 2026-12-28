@@ -12,7 +12,6 @@ import (
 	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/template"
-	"github.com/loykin/piper/internal/upload"
 )
 
 // ProjectDeleteRepos is the set of project-owned repositories
@@ -26,7 +25,6 @@ type ProjectDeleteRepos struct {
 	Notebooks notebook.Repository
 	Volumes   notebook.VolumeRepository
 	Templates template.Repository
-	Uploads   upload.Repository
 }
 
 // ProjectDeleteSuite proves project delete is "rows" at the database:
@@ -51,7 +49,6 @@ func ProjectDeleteSuite(t *testing.T, r ProjectDeleteRepos) {
 			"service":  r.Services.Upsert(ctx, &serving.Service{ProjectID: id, Name: "svc", Status: serving.StatusStopped}),
 			"notebook": r.Notebooks.Create(ctx, &notebook.NotebookServer{ProjectID: id, Name: "nb", Status: notebook.StatusStopped}),
 			"volume":   r.Volumes.Create(ctx, &notebook.NotebookVolume{ProjectID: id, ID: "vol-" + id, Label: "v", Status: notebook.VolumeStatusReleased}),
-			"upload":   r.Uploads.Create(ctx, &upload.Upload{ProjectID: id, ID: "up-" + id, Name: "model", CreatedAt: now}),
 		} {
 			if err != nil {
 				t.Fatalf("Create %s in %s: %v", name, id, err)
@@ -76,10 +73,9 @@ func ProjectDeleteSuite(t *testing.T, r ProjectDeleteRepos) {
 		nb, _ := r.Notebooks.Get(ctx, id, "nb")
 		vol, _ := r.Volumes.Get(ctx, id, "vol-"+id)
 		tpl, _ := r.Templates.Get(ctx, id, "tpl-"+id)
-		up, _ := r.Uploads.GetByName(ctx, id, "model")
 		for name, present := range map[string]bool{
 			"run": rn != nil, "step": len(steps) == 1, "schedule": sc != nil, "service": svc != nil, "notebook": nb != nil,
-			"volume": vol != nil, "template": tpl != nil, "upload": up != nil,
+			"volume": vol != nil, "template": tpl != nil,
 		} {
 			if present != want {
 				t.Errorf("%s %s present = %v, want %v", id, name, present, want)

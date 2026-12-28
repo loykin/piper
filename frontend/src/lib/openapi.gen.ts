@@ -5033,11 +5033,11 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description One level of what the project keeps in the store: run artifacts under runs/, uploads under uploads/, template sources under snapshots/. Ordered by path, folders first. */
+        /** @description One level of what the project keeps in the store: run artifacts under runs/, uploads under uploads/, template sources under snapshots/. Folders first, then by name. */
         get: {
             parameters: {
                 query?: {
-                    /** @description The folder to list, relative to the project; the project's own folder when empty. */
+                    /** @description What the paths begin with, relative to the project: runs/ is a folder, runs/iris- what in it begins with iris-. */
                     prefix?: string;
                     /** @description Page size. When set, the response carries `X-Total-Count`. */
                     limit?: components["parameters"]["Limit"];
@@ -5064,15 +5064,6 @@ export interface paths {
                 };
                 /** @description The prefix is not a valid path. */
                 400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"];
-                    };
-                };
-                /** @description No such folder. */
-                404: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -5134,9 +5125,44 @@ export interface paths {
                 };
             };
         };
-        put?: never;
+        /** @description Stores the body as the file, replacing one of that name. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    /** @description The path relative to the project; may contain slashes. */
+                    path: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The path is not valid. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
         post?: never;
-        /** @description Deletes a file, or a folder and everything in it, permanently. The run and its metrics stay when its files, its steps' logs among them, are deleted. An upload is deleted whole; the files of a template version go with the version. */
+        /** @description Deletes a file, or a folder and everything in it, permanently, whatever uses it. A run and its metrics stay when its files, its steps' logs among them, are deleted. */
         delete: {
             parameters: {
                 query?: never;
@@ -5157,7 +5183,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description The path is not valid, or names a whole area (runs, uploads, snapshots). */
+                /** @description The path is not valid. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -5168,15 +5194,6 @@ export interface paths {
                 };
                 /** @description Nothing is stored at the path. */
                 404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"];
-                    };
-                };
-                /** @description The files are in use (by a service, a run that has not ended, or a template version); the error says by what. */
-                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -5375,16 +5392,18 @@ export interface components {
             artifact_store: components["schemas"]["ArtifactStoreStatus"];
             stats: components["schemas"]["StatsStatus"];
         };
+        /** @description A folder of the project's store under uploads/. */
         Upload: {
             project_id: string;
-            id: string;
             name: string;
             file_count: number;
             /** Format: int64 */
             size_bytes: number;
-            created_by: string;
-            /** Format: date-time */
-            created_at: string;
+            /**
+             * Format: date-time
+             * @description The time of its newest file.
+             */
+            modified_at: string;
         };
         UploadDetail: components["schemas"]["Upload"] & {
             files: components["schemas"]["UploadFile"][];
@@ -5396,18 +5415,14 @@ export interface components {
             is_dir?: boolean;
             /**
              * Format: int64
-             * @description A folder's is the sum of what is in it.
+             * @description Of a file; a folder has none.
              */
             size?: number;
             /**
              * Format: date-time
-             * @description A folder's is the newest in it.
+             * @description Of a file; a folder has none.
              */
             modified_at?: string;
-            /** @description The pipeline, upload or template version an id folder belongs to; empty otherwise. */
-            label?: string;
-            /** @description The id folder belongs to nothing any more. */
-            unused?: boolean;
         };
         UploadFile: {
             path: string;
@@ -5737,8 +5752,6 @@ export interface components {
             description?: string;
             tags?: string[];
             yaml?: string;
-            /** @description Snapshot of the volume files that source: local steps run from; empty when no step uses one. */
-            snapshot_id?: string;
             volume_id?: string;
             /** Format: date-time */
             created_at?: string;

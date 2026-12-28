@@ -41,7 +41,8 @@ import (
 // The JSON API domains register on role groups composed here once
 // (project.RoleRoutes): each checks the route's role and only then enters
 // the idempotency middleware (projectclient.RecordMutations). Uploads
-// (write-once by name, 409 on a repeat), MCP (JSON-RPC, not a REST mutation:
+// (write-once by name, 409 on a repeat), files (a path names what a repeat
+// writes or deletes), MCP (JSON-RPC, not a REST mutation:
 // its responses carry notebook content, and the tools that create an
 // execution take their own idempotency_key) and the event stream use role
 // groups without it; the browser proxies are registered on their own group.
@@ -63,6 +64,7 @@ func (p *App) newMemberProjectRouter() http.Handler {
 	p.notebookMCP.RegisterRoutes(unrecorded.Viewer)
 	unrecorded.Viewer.GET("/events", p.projectEvents)
 	p.registerUploadRoutes(unrecorded)
+	p.registerFileRoutes(unrecorded)
 	browser := r.Group("/projects/:project_id")
 	handlers.serving.RegisterProxyRoutes(browser)
 	handlers.notebook.RegisterProxyRoutes(browser)
@@ -182,8 +184,6 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 		NextTime: runlifecycle.NextScheduleTime,
 		GenID:    runlifecycle.GenScheduleID,
 	}).RegisterRoutes(routes)
-
-	p.registerFileRoutes(routes)
 
 	return memberProjectHandlers{serving: servingHandler, notebook: notebookHandler}
 }

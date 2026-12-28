@@ -161,7 +161,7 @@ Reference implementations:
 
 - File browser: `pages/data/FilesPage.tsx`. A folder is not a resource with a
   detail panel: clicking one opens it (its path is in the URL, one crumb per
-  level) and clicking a file previews it. Rows are selected with the grid's
+  level) and clicking a file previews it. Upload puts files into the open folder. Rows are selected with the grid's
   `checkboxConfig` and deleted together through one `ConfirmDialog`.
 
 ## One-time secrets

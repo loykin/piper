@@ -1,15 +1,13 @@
 // uploads feature types
 
-// An upload is a named, write-once folder of files in a project. A
+// An upload is the folder uploads/<name>/ of the project's store. A
 // ModelService names it with model.from_upload.
 export interface Upload {
   project_id: string
-  id: string
   name: string
   file_count: number
   size_bytes: number
-  created_by: string
-  created_at: string
+  modified_at: string
 }
 
 export interface UploadFile {

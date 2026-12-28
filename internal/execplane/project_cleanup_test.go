@@ -22,7 +22,6 @@ import (
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/template"
-	"github.com/loykin/piper/internal/upload"
 )
 
 // -- minimal project.Repository fake --
@@ -382,10 +381,7 @@ func TestProjectDeleteRemovesRowsAndPrefixes(t *testing.T) {
 		if err := p.repos.NotebookVolume.Create(ctx, &notebook.NotebookVolume{ProjectID: id, ID: "vol-" + id, Label: "v", Status: notebook.VolumeStatusBound}); err != nil {
 			t.Fatal(err)
 		}
-		if err := p.repos.Upload.Create(ctx, &upload.Upload{ProjectID: id, ID: "up-" + id, Name: "model", CreatedAt: now}); err != nil {
-			t.Fatal(err)
-		}
-		for _, key := range []string{objectkey.Artifact(id, "run-1", "train", "model") + "/w.bin", objectkey.Upload(id, "up-"+id) + "w.bin", objectkey.Snapshot(id, "snap-1") + "main.py"} {
+		for _, key := range []string{objectkey.Artifact(id, "run-1", "train", "model") + "/w.bin", objectkey.Upload(id, "model") + "w.bin", objectkey.Snapshot(id, "snap-1") + "main.py"} {
 			if err := p.store.Put(ctx, key, strings.NewReader("x"), -1); err != nil {
 				t.Fatal(err)
 			}
@@ -410,10 +406,9 @@ func TestProjectDeleteRemovesRowsAndPrefixes(t *testing.T) {
 		tpl, _ := p.repos.PipelineTemplate.Get(ctx, id, "tpl-"+id)
 		sc, _ := p.repos.Schedule.Get(ctx, id, "sch-1")
 		vol, _ := p.repos.NotebookVolume.Get(ctx, id, "vol-"+id)
-		up, _ := p.repos.Upload.GetByName(ctx, id, "model")
 		for name, present := range map[string]bool{
 			"run": r != nil, "step": len(steps) == 1, "template": tpl != nil, "schedule": sc != nil,
-			"volume": vol != nil, "upload": up != nil,
+			"volume": vol != nil,
 		} {
 			if present != want {
 				t.Errorf("%s %s present = %v, want %v", id, name, present, want)

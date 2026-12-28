@@ -1,94 +1,81 @@
-# Project files: browse what is stored, and delete it
+# Project files: a file browser over the store
 
 > Status: Implemented
 
 ## Problem
 
-A project's stored files can be neither seen together nor cleaned up.
+A project's stored files could be neither seen together nor cleaned up. Run
+artifacts showed only on the page of their run, the sources of a template version
+nowhere, and nothing could be deleted by hand.
 
-- Run artifacts show only on the page of the run that made them, and the
-  sources copied with a template version show nowhere. Nobody can tell what a
-  project keeps or what takes the space.
-- Run artifacts cannot be deleted by anyone. Runs have no delete route
-  ([ADR 0002](../decisions/0002-no-general-soft-delete.md)), and retention
-  (`server.retention.run_ttl`, `artifact_ttl`) is off by default and needs the
-  config file and a restart. A schedule's `max_runs` covers only its own runs.
-- Objects left by a failed template submit or upload stay until project delete.
-- Retention does not look at what is in use. `CleanupRetention` and
-  `CleanupScheduleRetention` delete a run's objects even when a service was
-  deployed from that run. With the built-in store on baremetal and docker the
-  service reads that very folder (`access.HostModels`); on k8s the next pod
-  cannot fetch it.
-
-GitLab has an Artifacts page per project that also deletes, plus expiry. GitHub
-Actions deletes artifacts by hand from the run, plus expiry.
+The first version answered this with a page that knew the project's folders: it
+looked up which pipeline, upload or template version an id folder belonged to, and
+each folder had its own rule for what may be deleted. Every kind of folder was a
+special case in the listing, the delete and the page, and a new kind would have
+been one more. A file browser needs none of that.
 
 ## Non-goals
 
-- No rename, move, edit or overwrite. A run, a service and a template version
-  name the files they use; a file that can change under them breaks what they say.
-  A new file comes in as an upload, as today.
-- No run delete. The run and its metrics stay under ADR 0002; its steps' logs are
-  among its files ([workload-logs](workload-logs.md)) and go with them.
+- No knowledge of what a folder means: no names from the database, no rule per
+  folder, no "in use" check.
+- No rename and no move. No `Store` backend has them.
 - No table of files. The store is the only record.
-- No retention settings in the UI, and no sort by size across folders.
 - Notebook volumes are not in the store; JupyterLab browses them.
 
 ## Design
 
-**Page.** Data → Files, for project admins: a folder browser over the project's
-prefix, one level at a time, with a breadcrumb. A row's name is the folder's or file's
-own name, in name order.
-
-| Folder | Holds | Belongs To |
-|---|---|---|
-| `runs/` | `<run>/<step>/<artifact>/…` | the pipeline's name |
-| `uploads/` | `<id>/…` | the upload's name |
-| `snapshots/` | `<id>/…` | template name and version |
-
-The first level under each is an id, so a Belongs To column gives the name the
-server knows, or "Not in use" for a folder with no row. Rows show size and time; a folder's size is
-the sum of what is in it, read for the folders on the page. A file has preview and
-download. Rows can be selected and deleted together, after a confirm that names
-them and says it cannot be undone.
+**Page.** Data → Files, for project admins: the project's prefix in the store, one level
+at a time, with a breadcrumb. The same for every store (`s3://`, `http://`, `file://`),
+because it uses only the `storage.Store` interface. A row is the name in the store,
+folders first and then by name, and a file's size and time. A folder has neither, as in
+any object store: adding them up reads every file below it, so opening the project would
+read all of it. A file has preview and download. Upload puts the chosen files into the
+open folder. The search box asks the store for the names in the open folder that begin
+with the text, so it finds them on any page. Rows can be selected and deleted together,
+after a confirm that names them and says it cannot be undone.
 
 **API**, admin, relayed to the owning Member like every project route:
 
-- `GET /files?prefix=&limit=&offset=`: one level (`storage.Store.List` with `/`).
+- `GET /files?prefix=&limit=&offset=`: one level (`storage.Store.List` with `/`) of what
+  begins with `prefix`: `runs/` is a folder, `runs/iris` what in it begins with `iris`.
+  A folder with nothing in it is an empty list: a store has no folders of its own.
 - `GET /files/{path}`: one file, as an attachment.
+- `PUT /files/{path}`: the body becomes the file, replacing one of that name.
 - `DELETE /files/{path}`: a file, or a folder and everything in it.
 
 `path` is relative to the project; `objectkey` builds the key and refuses `..`.
 
-**Who deletes.** The route deletes nothing itself. It hands the path to the
-component that owns that prefix, which answers 409 with the reason when the file
-is in use:
+**Folder names say what they are.** The page cannot, and need not, look anything up:
 
-| Prefix | Owner | Refuses |
-|---|---|---|
-| `runs/<run>/…`, down to one file | `runlifecycle.Manager` | the run has not ended, or is the `run_id` of a service (running or stopped: Restart deploys it again) |
-| `uploads/<id>` | `internal/upload` | a part of an upload; a service's stored YAML names it |
-| `snapshots/<id>` | `internal/template` | a template version has it; delete the version instead |
+```text
+runs/<pipeline>/<pipeline>-<yyyymmdd>-<hhmmss>-<8 hex>/<step>/<artifact>/…
+snapshots/<template>/<template>-<yyyymmdd>-<hhmmss>-<8 hex>-v<version>/…
+uploads/<name>/…
+```
 
-A folder whose row is gone has no user, so its owner deletes it. Retention calls the
-same lifecycle method, so `artifact_ttl`, `run_ttl` and `max_runs` keep a run in use.
+The id is the rule (`internal/nameid`), and it is the id everywhere: row, key, API and
+log. A sweep's or backfill's run has a part after it. The folder of a run is read out of
+its id by `objectkey`, so no path builder has to carry the pipeline's name. One folder a
+pipeline keeps `runs/` as short as the list of pipelines, and frees all of one
+pipeline's files with one delete. A name keeps its letters and digits, of any script, in
+lower case; what is between them becomes `-`, so `Iris v2` and `iris-v2` share a folder,
+and their runs stay apart in it.
 
-**Cache.** With a remote store, baremetal and docker services read a copy under
-`OutputDir/cache/` that nothing removes before project delete. Deleting a run's or an
-upload's objects removes the copy with them.
+**Uploads have no table.** One repeated what the store already knows (name, size, count,
+time), so a file deleted here left a model that was not there. The folder is now the
+model. Runs and template versions keep their rows: status, parameters, metrics and
+versions are not files.
+
+**What stays with its owner.** Deleting a model on the Models page still refuses one a
+service uses, and retention still skips a run a service was deployed from. Those delete
+a resource; Files deletes files.
 
 **Deploy.** Each artifact of a successful run gets Deploy on the run page, which opens
 the deploy form with pipeline, run, step, artifact and the task's image filled in.
 
 ## Tree nodes changed
 
-- [pipelines-lifecycle](../architecture/components.md#pipelines-lifecycle): deletes a
-  run's files on request; keeps a run a service uses.
-- [pipelines-templates](../architecture/components.md#pipelines-templates) and uploads:
-  delete a folder no row names.
-- [retention-deletion](../architecture/components.md#retention-deletion): its run jobs
-  skip runs in use.
-- [storage](../architecture/components.md#storage): the listing and download routes.
+- [storage](../architecture/components.md#storage): the four routes.
 - [ui](../architecture/components.md#ui): the Files page; the deploy form takes its
   model source from the address.
 - Playbooks: [deletion](../playbooks/backend/deletion.md),
@@ -96,13 +83,13 @@ the deploy form with pipeline, run, step, artifact and the task's image filled i
 
 ## State: new or changed owners
 
-None. Each prefix keeps its one owner; `services` is read through
-`serving.Repository`.
+`uploads` (table) is gone. The page writes what an admin tells it to, as any client of
+the store could.
 
 ## Interfaces changed
 
-[contract-rest](../architecture/components.md#contract-rest): the three routes above,
-`x-piper-role: admin`; 404 for a missing path, 409 in use.
+[contract-rest](../architecture/components.md#contract-rest): the four routes above,
+`x-piper-role: admin`.
 
 ## Interactions with existing features
 
@@ -110,9 +97,9 @@ None. Each prefix keeps its one owner; `services` is read through
 - Deletion / cascade: project delete is unchanged.
 - Status machines: none touched.
 - Runtimes: the same on all three.
-- Retention: keeps runs in use, above.
+- Retention: unchanged.
 - Auth / roles: admin only; members and viewers still see artifacts on a run's page.
-- Storage backend: `List` and `DeletePrefix`, which every backend supports.
+- Storage backend: `List`, `Get`, `Put` and `Delete`, which every backend supports.
 - Remote Member: relayed like the others.
 
 ## Conflicts with principles and ADRs
@@ -122,35 +109,37 @@ delete that is needed.
 
 ## Known limits
 
-- A deploy that starts while the same files are being deleted can fail; deploying
-  again resolves anew.
-- After the latest successful run loses its artifact, a `latest` deploy answers "not
-  found" until the next success. A retry that needs a deleted input fails naming it.
-- A level is listed whole before it is paged, so a very large one opens slowly.
+- What uses a deleted file no longer finds it: a service fails when it next starts, a
+  template version stays in its list without its files, a retry that needs
+  the file fails naming it.
+- With a remote store, baremetal and docker services read a copy under
+  `OutputDir/cache/`. A delete removes the file from the copy as well; an uploaded file
+  does not reach a copy made before it.
+- Search matches the beginning of a name, as the store does, and minds case.
+- **Cost.** A page reads one level, whatever is below it, and lists it whole before it is
+  paged: S3 answers 1,000 names a request, so 10,000 runs of one pipeline are 10 requests
+  in a row. The Models page reads the names of all uploaded files, at the same rate.
+- **Deleting a folder deletes its files.** S3 has no folder to delete: it takes 1,000
+  files a request. An `http://` store takes one request a file, so a large folder there
+  is slow. A delete that is cut off leaves the rest; the same delete again finishes it.
 
 ## Alternatives
 
+- **Names and rules per folder** (the first version): special cases in three places for
+  what the paths already say.
 - **A list of artifacts by run instead of a browser.** It shows neither snapshots nor
   leftovers, and frees only whole runs.
 - **A tree beside or instead of the list.** Google Cloud Storage has both; S3's console
   and JupyterLab show one level at a time. Here one branch holds every run by id, which
   a tree would unfold into hundreds of nodes, and size, time and selection need a list.
-- **Delete raw keys directly in the store.** Simplest, and it breaks running services
-  and leaves upload and template rows that point at nothing.
 - **Only retention.** It cannot free space now, and one age does not suit every
   pipeline.
 
 ## Test plan
 
-- Each owner: refuses what is in use, deletes the rest and the leftovers. The four ways
-  a run's objects go all keep a run a service uses, running and stopped.
-- Route contract test: role, project scoping, `..`, 404, 409.
-- Playwright: an admin opens folders, previews, deletes several; a member has no page.
-- Golden e2e on each runtime: deploy, delete the run's files → 409, the service still
-  answers.
-
-## Rollout notes
-
-No migration and no config change. `DELETE /uploads/{name}` now answers 409 while a
-service uses the upload; it used to delete the files under the running service. With retention on, runs in use are kept longer than
-their TTL.
+- Store test: a prefix that ends inside a name, on every store.
+- Route test: list, search, page, upload, replace, download, delete a file and a folder; `..`
+  and an empty path are refused; another project's files are untouched.
+- Playwright: an admin opens folders, uploads, previews, deletes several; a member has
+  no page.
+- Golden e2e on each runtime: upload, read and delete through the API.

@@ -64,10 +64,10 @@ export function UploadsSection({ projectId }: { projectId: string }) {
       cell: ({ row }) => <span className="text-xs text-muted-foreground">{fmtBytes(row.original.size_bytes)}</span>,
     },
     {
-      accessorKey: 'created_at',
-      header: 'Created',
+      accessorKey: 'modified_at',
+      header: 'Modified',
       meta: { minWidth: 160 },
-      cell: ({ row }) => <span className="text-xs text-muted-foreground">{fmtDate(row.original.created_at)}</span>,
+      cell: ({ row }) => <span className="text-xs text-muted-foreground">{fmtDate(row.original.modified_at)}</span>,
     },
     {
       id: 'actions',

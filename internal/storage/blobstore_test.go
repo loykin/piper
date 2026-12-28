@@ -70,6 +70,34 @@ func runStoreTests(t *testing.T, st storage.Store) {
 		}
 	})
 
+	// A prefix is a string: it may end inside a name, at any depth.
+	t.Run("list_prefix_inside_a_name", func(t *testing.T) {
+		for _, key := range []string{"names/iris-1/a", "names/iris-2/b/c", "names/iris.txt", "names/wine-1/iris-3"} {
+			if err := st.Put(ctx, key, strings.NewReader("x"), 1); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, tc := range []struct{ prefix, delimiter, want string }{
+			{"names/iris-", "/", "names/iris-1/ names/iris-2/"},
+			{"names/iris", "/", "names/iris-1/ names/iris-2/ names/iris.txt"},
+			{"names/iris-", "", "names/iris-1/a names/iris-2/b/c"},
+			{"names/none", "/", ""},
+		} {
+			objs, err := st.List(ctx, tc.prefix, tc.delimiter)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var keys []string
+			for _, o := range objs {
+				keys = append(keys, o.Key)
+			}
+			sort.Strings(keys)
+			if got := strings.Join(keys, " "); got != tc.want {
+				t.Errorf("List(%q, %q) = %q, want %q", tc.prefix, tc.delimiter, got, tc.want)
+			}
+		}
+	})
+
 	// Delete removes the key
 	t.Run("delete", func(t *testing.T) {
 		key := "del/me.txt"

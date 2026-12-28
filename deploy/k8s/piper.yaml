@@ -30,9 +30,6 @@ runtime:
   in_cluster: true
   workload_addr: ":8081"
   workload_url: http://piper-workload.piper.svc.cluster.local:8081
-  pipeline_runner:
-    image: ghcr.io/loykin/piper:latest
-    image_pull_policy: IfNotPresent
 
 # To connect Members, uncomment this and create the Secret piper-home-members
 # (../k8s-member/README.md). Both are needed: a tunnel without a Member, or a

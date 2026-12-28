@@ -480,6 +480,8 @@ func goldenDeployK8s(t *testing.T, ns, image string) string {
 		}
 		if name == "piper.yaml" {
 			s = strings.ReplaceAll(s, "\n    - piper\n", "\n    - "+ns+"\n")
+			// The image under test is not a published one.
+			s = strings.Replace(s, "\nruntime:\n", "\nruntime:\n  pipeline_runner: {image: "+image+"}\n", 1)
 		}
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(s), 0o644); err != nil {
 			t.Fatal(err)

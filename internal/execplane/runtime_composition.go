@@ -56,10 +56,7 @@ const (
 	// runtime.k8s.ttl_after_finished is unset, so completed pipeline Jobs
 	// don't accumulate in the cluster forever (24h).
 	defaultK8sJobTTLAfterFinishedSeconds int32 = 24 * 60 * 60
-	// defaultPipelineRunnerImage is the image whose piper binary k8s Jobs
-	// and the serving artifact fetcher run.
-	defaultPipelineRunnerImage = "ghcr.io/loykin/piper:latest"
-	defaultK8sImagePullPolicy  = "IfNotPresent"
+	defaultK8sImagePullPolicy                  = "IfNotPresent"
 	// defaultHostConcurrency bounds concurrent docker/baremetal steps on
 	// the Piper host.
 	defaultHostConcurrency = 4
@@ -74,7 +71,7 @@ func (c RuntimeConfig) withDefaults() RuntimeConfig {
 		c.K8s.TTLAfterFinished = &ttl
 	}
 	if c.K8s.PipelineRunnerImage == "" {
-		c.K8s.PipelineRunnerImage = defaultPipelineRunnerImage
+		c.K8s.PipelineRunnerImage = defaultPipelineRunnerImage()
 	}
 	if c.K8s.ImagePullPolicy == "" {
 		c.K8s.ImagePullPolicy = defaultK8sImagePullPolicy

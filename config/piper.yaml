@@ -136,8 +136,10 @@ runtime:
 #   # on the workload listener at this private URL (a Service exposing only
 #   # workload_addr, as deploy/k8s's piper-workload does).
 #   workload_url: http://piper-workload.piper.svc.cluster.local:8081
+#   # Only for an image you built yourself. Unset, pods run the published
+#   # image of the version this server is.
 #   pipeline_runner:
-#     image: ghcr.io/loykin/piper:latest
+#     image: piper/piper:latest
 #     image_pull_policy: IfNotPresent
 
 # Notebook workspace layout — only meaningful when runtime.type is docker or

@@ -294,9 +294,6 @@ runtime:
   # Required: pods reach the artifact store through this private URL's /store,
   # on the workload listener (the piper-workload Service in deploy/k8s).
   workload_url: http://piper-workload.piper.svc.cluster.local:8081
-  pipeline_runner:
-    image: ghcr.io/loykin/piper:latest
-    image_pull_policy: IfNotPresent
 ```
 
 Rules:
@@ -755,8 +752,8 @@ bounds an idle MCP session ([`config/piper.yaml`](config/piper.yaml)).
 
 `ghcr.io/loykin/piper:<version>`, such as `v0.0.1`, is the image of a release, for
 linux/amd64, and `latest` is the newest release, which the checked-in manifests
-use. `dev` is the newest commit of `master`; to try it, put it both where Piper runs
-and in `runtime.pipeline_runner.image`.
+use. `dev` is the newest commit of `master`. The pods a k8s installation starts run
+the image of the same version as the server, whichever tag it was started from.
 `piper --version` prints what a binary was built from.
 
 **0.0.x releases do not keep data across an upgrade.** The database and the
@@ -841,11 +838,15 @@ make docker
 kind load docker-image piper/piper:latest
 ```
 
-Before installing, change the server image in `server.yaml`, and the
-pipeline runner image in `piper.yaml`, along with their pull policies, to use
-the image loaded into kind. Then run `./deploy/k8s/install.sh`. The same
-immutable image should be used for the server and the pipeline runner init
-container.
+Before installing, put the image loaded into kind in `server.yaml`, and in
+`piper.yaml` for the pods Piper starts, which would otherwise pull the published
+one. Then run `./deploy/k8s/install.sh`.
+
+```yaml
+runtime:
+  pipeline_runner:
+    image: piper/piper:latest
+```
 
 ## CLI
 

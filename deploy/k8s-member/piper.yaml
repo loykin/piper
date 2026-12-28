@@ -29,6 +29,3 @@ runtime:
   in_cluster: true
   workload_addr: ":8081"
   workload_url: http://piper-workload.piper-member.svc.cluster.local:8081
-  pipeline_runner:
-    image: ghcr.io/loykin/piper:latest
-    image_pull_policy: IfNotPresent

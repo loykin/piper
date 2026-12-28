@@ -11,10 +11,10 @@ nothing itself, install [`../k8s-home`](../k8s-home/README.md) instead.
 
 ## Install
 
-The published image is `ghcr.io/loykin/piper:latest`. For a local image, update
-the image name in `server.yaml` or load the matching `piper/piper:latest`
-image and set `imagePullPolicy: IfNotPresent`. Pin the image reference to an
-immutable `sha-<commit>` tag for a production rollout.
+The published image is `ghcr.io/loykin/piper:latest`, the newest release. Put a
+version (`v0.0.1`) in `server.yaml` for an installation you keep: the pods Piper
+starts use the same version by themselves. For an image you built, put its name in
+`server.yaml` and in `runtime.pipeline_runner.image` of `piper.yaml`.
 
 ```bash
 ./deploy/k8s/install.sh

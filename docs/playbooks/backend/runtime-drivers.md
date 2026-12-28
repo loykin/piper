@@ -13,7 +13,7 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   notebook and serving drivers (for docker and baremetal: the local driver
   with a `hostserver` engine and the backend that starts on it), the workload access strategies
   (`composeAccess`), the runtime defaults (`RuntimeConfig.withDefaults`:
-  k8s Job TTL 24h, runner image `ghcr.io/loykin/piper:latest` with
+  k8s Job TTL 24h, runner image of the server's own version (`runner_image.go`) with
   `IfNotPresent`, docker/baremetal concurrency 4) and what the settings API
   reports (`composeRuntimeSettings`). A difference between runtimes is a
   method or value on the owner's interface that each implementation

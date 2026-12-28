@@ -116,7 +116,7 @@ func TestConfigValidateWorkloadRuntimesRequireWorkloadURLAndKey(t *testing.T) {
 // Jobs" (nil is also k8slauncher.Launcher.buildJob's own no-TTL sentinel),
 // so completed Jobs piled up in the cluster (adversarial QA, 2026-08-31);
 // it defaults to 24h, while an explicit 0 is honored as-is. The runner
-// image and its pull policy default to the published piper image and
+// image and its pull policy default to the piper image of this build and
 // IfNotPresent.
 func TestNewDefaultsK8sRuntime(t *testing.T) {
 	client := fake.NewSimpleClientset()
@@ -171,8 +171,8 @@ spec:
 				t.Fatalf("Job TTLSecondsAfterFinished = %d, want %d", got, want)
 			}
 			runner := jobs.Items[0].Spec.Template.Spec.InitContainers[0]
-			if runner.Image != defaultPipelineRunnerImage || runner.ImagePullPolicy != defaultK8sImagePullPolicy {
-				t.Fatalf("runner = %s (%s), want %s (%s)", runner.Image, runner.ImagePullPolicy, defaultPipelineRunnerImage, defaultK8sImagePullPolicy)
+			if runner.Image != defaultPipelineRunnerImage() || runner.ImagePullPolicy != defaultK8sImagePullPolicy {
+				t.Fatalf("runner = %s (%s), want %s (%s)", runner.Image, runner.ImagePullPolicy, defaultPipelineRunnerImage(), defaultK8sImagePullPolicy)
 			}
 			return
 		}

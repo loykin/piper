@@ -566,3 +566,17 @@ jobs:
           keep-n-tagged: 10
           exclude-tags: v*,latest
           token: ${{ secrets.GITHUB_TOKEN }}
+
+  # A version tag also gets its page under Releases, once its image is there.
+  release:
+    name: Create GitHub Release
+    runs-on: ubuntu-latest
+    needs: publish
+    if: github.ref_type == 'tag'
+    permissions:
+      contents: write
+    steps:
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          generate_release_notes: true

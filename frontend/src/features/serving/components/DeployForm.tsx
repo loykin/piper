@@ -31,8 +31,8 @@ import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { resourceState } from '@/shared/queryState'
 
 interface DeployFormProps {
-  /** The run artifact to deploy, filled in to start with. */
-  source?: Pick<FormState, 'pipeline' | 'run' | 'step' | 'artifact'>
+  /** The run artifact or uploaded model to deploy, filled in to start with. */
+  source?: Pick<FormState, 'pipeline' | 'run' | 'step' | 'artifact'> | Pick<FormState, 'modelSource' | 'upload'>
   /** What to serve it with to start with: a template, or the image its task ran in. */
   server?: { templateKey: string } | { image: string }
   onClose: () => void

@@ -40,3 +40,19 @@ test('upload file list shows an explicit error instead of hanging when the backe
   await expect(panel.getByText(/Failed to load files/)).not.toBeVisible()
   await expect(panel.getByText('weights.bin')).toBeVisible()
 })
+
+test('Deploy on a model opens the deploy form with that model chosen', async ({ page }) => {
+  // Digits only: the address must carry the name as text, not as a number.
+  const name = `${Date.now()}`
+  const created = await page.request.post(`${backend}/api/projects/${projectID}/uploads`, {
+    multipart: { name, files: { name: 'weights.bin', mimeType: 'application/octet-stream', buffer: Buffer.from('w') } },
+  })
+  expect(created.status()).toBe(201)
+
+  await page.goto(`${uiBase}/uploads`)
+  await page.getByRole('button', { name: `Deploy ${name}`, exact: true }).click()
+  await expect(page.getByRole('combobox', { name: 'Source', exact: true })).toContainText('Uploaded Model')
+  await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toContainText(name)
+  await page.getByRole('tab', { name: 'YAML', exact: true }).click()
+  await expect(page.locator('.cm-content')).toContainText(`from_upload: "${name}"`)
+})

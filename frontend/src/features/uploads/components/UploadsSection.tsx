@@ -14,6 +14,7 @@ import { fmtBytes, fmtDate } from '@/lib/format'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
 import { useCan } from '@/features/projects/access'
+import { useNavigate } from '@/lib/router'
 import { NewUploadDialog } from './NewUploadDialog'
 import { UploadDetailPanel } from './UploadDetailPanel'
 
@@ -28,6 +29,7 @@ const UPLOADS_PAGE_SIZE = 20
 export function UploadsSection({ projectId }: { projectId: string }) {
   const { open, close } = useSidePanel()
   const can = useCan()
+  const navigate = useNavigate()
   const [pageIndex, setPageIndex] = useState(0)
   const [nameFilter, setNameFilter] = useState('')
   const uploadsQuery = useUploadsPaged(UPLOADS_PAGE_SIZE, pageIndex * UPLOADS_PAGE_SIZE)
@@ -70,9 +72,21 @@ export function UploadsSection({ projectId }: { projectId: string }) {
     {
       id: 'actions',
       header: '',
-      meta: { minWidth: 60, align: 'right' },
+      meta: { minWidth: 120, align: 'right' },
       cell: ({ row }) => (
         <RowActions>
+          {can('POST /services') && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label={`Deploy ${row.original.name}`}
+              onClick={() => void navigate(`/projects/${projectId}/serving/new?${new URLSearchParams({ upload: row.original.name }).toString()}`)}
+              className="h-6 px-2 text-xs"
+            >
+              Deploy
+            </Button>
+          )}
           {can('DELETE /uploads/{name}') && (
             <IconButton
               icon={<Trash2 />}

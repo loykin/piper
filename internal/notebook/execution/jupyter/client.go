@@ -288,7 +288,8 @@ type ContentModel struct {
 }
 
 func contentsPath(p string) string {
-	return "/api/contents/" + strings.TrimLeft(p, "/")
+	u := url.URL{Path: "/api/contents/" + strings.TrimLeft(p, "/")}
+	return u.EscapedPath()
 }
 
 // GetContents fetches metadata (and, for a "notebook"/"file" type, content)

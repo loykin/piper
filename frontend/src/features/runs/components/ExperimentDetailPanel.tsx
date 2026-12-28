@@ -78,7 +78,7 @@ export function ExperimentDetailPanel({ experiment }: { experiment: string }) {
         meta: { minWidth: 90 },
         cell: ({ row }) => {
           const v = parseParams(row.original.params_json)[pk]
-          return <span className="text-xs font-mono">{v !== undefined ? String(v) : '—'}</span>
+          return <span className="text-xs font-mono">{v ?? '—'}</span>
         },
       })
     }

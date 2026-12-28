@@ -34,7 +34,8 @@ func NewHTTPStore(baseURL, token string) *HTTPStore {
 }
 
 func (s *HTTPStore) keyURL(key string) string {
-	return s.baseURL + "/" + strings.TrimLeft(key, "/")
+	u := url.URL{Path: "/" + strings.TrimLeft(key, "/")}
+	return s.baseURL + u.EscapedPath()
 }
 
 func (s *HTTPStore) addAuth(req *http.Request) {

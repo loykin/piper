@@ -345,3 +345,21 @@ func containsSubstring(s, substr string) bool {
 	}
 	return false
 }
+
+func TestContentsAsksForTheFileOfThatName(t *testing.T) {
+	var asked string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = r.URL.Path
+		_, _ = w.Write([]byte("{}"))
+	}))
+	defer srv.Close()
+	c := NewClient(srv.URL, "")
+	for _, name := range []string{"", "dir/a b.ipynb", "r#1.ipynb", "q?1.ipynb", "100%.ipynb"} {
+		if _, err := c.GetContents(context.Background(), name); err != nil {
+			t.Fatalf("%q: %v", name, err)
+		}
+		if want := "/api/contents/" + name; asked != want {
+			t.Errorf("GetContents(%q) asked for %q", name, asked)
+		}
+	}
+}

@@ -39,7 +39,7 @@ A notebook and a service take the same list under `spec.options.env`.
 | `git` | `run.credentialRef` of a step that clones a repository |
 | `slack`, `webhook` | [Alerts](alerts.md) |
 | `mlflow` | The MLflow integration |
-| `s3` | The server's own storage (`storage.credential_ref` of the configuration), not a project's workloads |
+| `s3` | The server's own storage (`storage.credentialRef` of the configuration), not a project's workloads |
 
 On bare metal a workload runs as the same user as Piper and can read what Piper can. For
 projects that must not see each other's data use Docker or Kubernetes

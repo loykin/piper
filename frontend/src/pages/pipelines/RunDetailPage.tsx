@@ -123,8 +123,7 @@ export default function RunDetailPage() {
       <DetailBodyTemplate.Section>
         <ValuesPanel
           title="Parameters Given for This Run"
-          values={Object.entries(parseParams(run.params_json)).map(([name, value]) =>
-            [name, typeof value === 'string' ? value : JSON.stringify(value)])}
+          values={Object.entries(parseParams(run.params_json))}
         />
       </DetailBodyTemplate.Section>
 

@@ -258,6 +258,24 @@ func TestStoreRoutesAreProjectScoped(t *testing.T) {
 			if err != nil || len(objs) != 1 || objs[0].Key != keyA {
 				t.Fatalf("List own prefix = %+v, %v", objs, err)
 			}
+			// A name is stored as it is, also with what has a meaning in a URL.
+			for _, name := range []string{"r#1.txt", "r#2.txt", "q?x=1.txt", "100%.txt", "50%25.txt", "a b+c.txt"} {
+				key := objectkey.Artifact("proj-a", "run-2", "train", "model") + "/" + name
+				if err := client.Put(ctx, key, strings.NewReader(name), -1); err != nil {
+					t.Fatalf("Put %q: %v", name, err)
+				}
+				for from, s := range map[string]storage.Store{"store": store, "client": client} {
+					rc, err := s.Get(ctx, key)
+					if err != nil {
+						t.Fatalf("%s: Get %q: %v", from, name, err)
+					}
+					body, _ := io.ReadAll(rc)
+					_ = rc.Close()
+					if string(body) != name {
+						t.Fatalf("%s: Get %q = %q", from, name, body)
+					}
+				}
+			}
 
 			listURL := func(prefix string) string {
 				return srv.URL + "/store/?list=1&prefix=" + prefix

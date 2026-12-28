@@ -42,7 +42,7 @@ type S3Store struct {
 
 // openS3 creates an S3Store from a parsed s3:// URL.
 //
-// URL format: s3://bucket?region=…&endpoint=http://…&s3ForcePathStyle=true&accessKey=…&secretKey=…
+// URL format: s3://bucket?region=…&endpoint=http://…&s3ForcePathStyle=true&accessKey=…&secretKey=…&sessionToken=…
 func openS3(u *url.URL) (*S3Store, error) {
 	bucket := u.Host
 	if bucket == "" {
@@ -65,7 +65,7 @@ func openS3(u *url.URL) (*S3Store, error) {
 	}
 	if accessKey != "" || secretKey != "" {
 		loadOpts = append(loadOpts, awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider(accessKey, secretKey, ""),
+			credentials.NewStaticCredentialsProvider(accessKey, secretKey, q.Get("sessionToken")),
 		))
 	}
 	cfg, err := awsconfig.LoadDefaultConfig(context.Background(), loadOpts...)

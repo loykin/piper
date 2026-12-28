@@ -3,7 +3,9 @@ package storage_test
 import (
 	"context"
 	"io"
+	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -386,5 +388,22 @@ func TestServeHTTP_missing(t *testing.T) {
 	err := storage.ServeHTTP(ctx, ms, "no/such", httptest.NewRecorder())
 	if err != storage.ErrNotFound {
 		t.Fatalf("expected ErrNotFound, got %v", err)
+	}
+}
+
+func TestS3SendsTheSessionToken(t *testing.T) {
+	var token string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token = r.Header.Get("X-Amz-Security-Token")
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+	st, err := storage.Open("s3://b?s3ForcePathStyle=true&accessKey=a&secretKey=s&sessionToken=temporary&endpoint="+url.QueryEscape(srv.URL), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = st.Get(context.Background(), "k")
+	if token != "temporary" {
+		t.Fatalf("session token sent = %q", token)
 	}
 }

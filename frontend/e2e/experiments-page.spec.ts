@@ -28,7 +28,7 @@ spec:
   await page.locator('#experiment-name').fill(experimentName)
   await page.locator('#sweep-pipeline').click()
   await page.getByRole('option', { name: `${pipelineName} v1`, exact: true }).click()
-  await page.locator('#sweep-trials').fill('[{"rate":0.1},{"rate":0.2}]')
+  await page.locator('#sweep-trials').fill('[{"rate":0.1},{"rate":0.2,"sizes":[8,4],"opts":{"seed":7}}]')
   await page.getByRole('button', { name: 'Create Sweep' }).click()
 
   await expect(page).toHaveURL(new RegExp(`${uiBase}/experiments$`))
@@ -42,6 +42,11 @@ spec:
   expect(rows[0].runs).toBe(2)
   expect(rows[0].success + rows[0].failed + rows[0].running).toBeLessThanOrEqual(2)
   expect(rows[0].latest).not.toBe('')
+
+  await page.getByText(experimentName, { exact: true }).click()
+  const compared = page.locator('.side-panel-panel')
+  await expect(compared.getByText('[8,4]', { exact: true })).toBeVisible()
+  await expect(compared.getByText('{"seed":7}', { exact: true })).toBeVisible()
 })
 
 test('the only pipeline is chosen like any other, not preselected', async ({ page }) => {

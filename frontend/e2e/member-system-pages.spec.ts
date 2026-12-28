@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 function member(id: string) {
   return {
-    home_id: 'home-1', id, enabled: true, connection: 'connected',
+    home_id: 'home-1', id, enabled: true, connection: 'connected', runtime: 'baremetal',
     connected_at: id === 'member-local' ? null : '2026-12-01T10:00:00Z', disconnected_at: null,
     created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z',
   }
@@ -43,10 +43,10 @@ test('backends follow the selected Member', async ({ page }) => {
   await page.goto('/ui/backends')
   await localBackends
   const selector = page.locator('#backends-member')
-  await expect(selector).toContainText('member-local (connected)')
+  await expect(selector).toContainText('member-local (Bare metal, connected)')
 
   await selector.click()
-  await page.getByRole('option', { name: 'member-remote (connected)' }).click()
+  await page.getByRole('option', { name: 'member-remote (Bare metal, connected)' }).click()
   await expect(page).toHaveURL(/member=member-remote/)
   await expect(page.getByText('remote-s3', { exact: true }).first()).toBeVisible()
   await expect(page.getByText('in use', { exact: true })).toBeVisible()

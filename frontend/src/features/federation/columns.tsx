@@ -1,5 +1,6 @@
 import type { DataGridColumnDef } from '@loykin/gridkit'
 import { Badge } from '@/components/ui/badge'
+import { runtimeLabel } from '@/features/system/runtime'
 import { fmtDate } from '@/lib/format'
 import { MemberConnectionBadge } from './components/MemberConnectionBadge'
 import type { FederationMember } from './types'
@@ -10,6 +11,12 @@ export const federationMemberColumns: DataGridColumnDef<FederationMember>[] = [
     header: 'Member',
     meta: { minWidth: 200, flex: 1 },
     cell: ({ row }) => <span className="font-mono text-xs font-medium">{row.original.id}</span>,
+  },
+  {
+    accessorKey: 'runtime',
+    header: 'Runtime',
+    meta: { width: 140, minWidth: 120 },
+    cell: ({ row }) => <span className="text-xs">{runtimeLabel(row.original.runtime) || '—'}</span>,
   },
   {
     accessorKey: 'connection',

@@ -49,6 +49,7 @@ var openAPIEnumValues = map[string][]string{
 	"ArtifactStoreStatus.backend": strs(storage.SchemeFile, storage.SchemeS3, storage.SchemeHTTP, storage.SchemeHTTPS),
 	"BackendHealth.state":         strs(BackendHealthy, BackendDegraded, BackendUnreachable),
 	"SystemSettings.runtime.type": strs(manifest.RuntimeBaremetal, manifest.RuntimeDocker, manifest.RuntimeK8s),
+	"FederationMember.runtime":    strs("", manifest.RuntimeBaremetal, manifest.RuntimeDocker, manifest.RuntimeK8s),
 	"MemberConnection":            strs(membertunnel.ConnectionConnected, membertunnel.ConnectionDisconnected, membertunnel.ConnectionNeverConnected),
 	"Capabilities.login_mode":     strs(controlplane.LoginModeNone, auth.LoginModePassword, auth.LoginModeRedirect),
 	// projects (internal/security)

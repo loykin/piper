@@ -50,6 +50,8 @@ type Routing struct {
 	// HomeID; nil means this Home has no Local Member (control-plane-only
 	// Home, docs/design/control-execution-split.md §4).
 	Local membertunnel.Transport
+	// LocalRuntime is the Local Member's runtime.type.
+	LocalRuntime string
 	// Remote is the Home's remote Members: each connected one's transport
 	// and each one's connection state (the tunnel server); nil when the
 	// Home has none.
@@ -65,7 +67,7 @@ type Routing struct {
 // server's, and without one every remote Member is never_connected.
 func (r Routing) connection(memberID string) membertunnel.Connection {
 	if memberID == project.LocalMemberID && r.Local != nil {
-		return membertunnel.LocalConnection()
+		return membertunnel.LocalConnection(r.LocalRuntime)
 	}
 	if memberID != project.LocalMemberID && r.Remote != nil {
 		return r.Remote.Connection(memberID)

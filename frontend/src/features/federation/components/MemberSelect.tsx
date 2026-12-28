@@ -10,12 +10,12 @@ interface MemberSelectProps {
 }
 
 /**
- * A Member of this Home, labelled with its connection state. A Member that
- * is not connected is listed but cannot be picked: every call to it answers
+ * A Member of this Home, labelled with its runtime and connection state. A
+ * Member that is not connected is listed but cannot be picked: every call to it answers
  * 503. The page shows `choices.blockedReason` when none can be picked.
  */
 export function MemberSelect({ id, choices, value, onValueChange, invalid }: MemberSelectProps) {
-  const items = choices.members.map(member => ({ value: member.id, label: `${member.id} (${member.status})`, disabled: member.disabled }))
+  const items = choices.members.map(member => ({ value: member.id, label: `${member.id} (${member.summary})`, disabled: member.disabled }))
   const blocked = !!choices.blockedReason
   return (
     <Select

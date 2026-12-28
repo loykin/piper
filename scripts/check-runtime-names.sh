@@ -62,6 +62,8 @@ fe_allow=(
   ':!frontend/src/features/serving/editor.ts'
   ':!frontend/src/features/serving/components/DeployForm.tsx'
   ':!frontend/src/features/system/types.ts'
+  # Display names, the same for every reader.
+  ':!frontend/src/features/system/runtime.ts'
 )
 fe_hits=$(
   git grep --untracked -nE "runtime\??\.type|['\"](baremetal|docker|k8s|kubernetes|process)['\"]" \

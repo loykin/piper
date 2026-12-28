@@ -31,7 +31,7 @@ import {
 } from '@/components/ui/sidebar'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, DropdownMenuCheckboxItem } from '@/components/ui/dropdown-menu'
-import { LogOut, ChevronsUpDown, Moon, Sun, ShieldCheck } from 'lucide-react'
+import { BookOpen, LogOut, ChevronsUpDown, Moon, Sun, ShieldCheck } from 'lucide-react'
 import { navGroups, navItemAvailable, navItemContains, navLocation, unavailablePage } from '@/nav'
 import { ProjectSelector } from '@/features/projects/components/ProjectSelector'
 import { ProjectProvider, useProjectContext, useProjectId } from '@/features/projects/context'
@@ -76,6 +76,8 @@ const ProjectCreatePage      = lazyRouteComponent(() => import('@/pages/projects
 const MLflowIntegrationsPage = lazyRouteComponent(() => import('@/pages/integrations/MLflowIntegrationsPage'))
 const MLflowIntegrationCreatePage = lazyRouteComponent(() => import('@/pages/integrations/MLflowIntegrationCreatePage'))
 const MLflowIntegrationEditPage = lazyRouteComponent(() => import('@/pages/integrations/MLflowIntegrationEditPage'))
+
+const USER_GUIDE_URL = 'https://github.com/loykin/piper/tree/master/docs/guide'
 
 interface ThemeContextValue {
   isDark: boolean
@@ -161,6 +163,12 @@ function AppSidebar() {
 
       <SidebarFooter>
         <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton render={<a href={USER_GUIDE_URL} target="_blank" rel="noreferrer" />}>
+              <BookOpen />
+              <span>User Guide</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
           <SidebarMenuItem>
             {user ? (
               <DropdownMenu>

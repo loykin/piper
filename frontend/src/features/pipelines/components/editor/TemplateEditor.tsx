@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { YamlMirror } from '@/components/ui/yaml-mirror'
 import { useNotebookVolumes, useVolumeFiles } from '@/features/notebooks/hooks'
 import { useProjectId } from '@/features/projects/context'
+import { runtimeLabel } from '@/features/system/runtime'
 import { errorMessage } from '@/lib/format'
 import { useNavigate } from '@/lib/router'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
@@ -13,7 +14,7 @@ import { toneText } from '@/shared/status'
 import { designable } from '../../draft'
 import type { PipelineDefaultsDraft, PipelineSourceDraft, PipelineTaskType } from '../../editor'
 import {
-  TASK_LABELS, buildPositions, designLossMessage, draftProblems, runtimeLabel, type ActiveTab,
+  TASK_LABELS, buildPositions, designLossMessage, draftProblems, type ActiveTab,
 } from '../../editorModel'
 import { useCreatePipeline } from '../../hooks'
 import { useTemplateDraft } from '../../useTemplateDraft'

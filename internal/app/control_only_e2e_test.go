@@ -113,13 +113,14 @@ func TestE2E_ControlPlaneOnlyHomeWithMember(t *testing.T) {
 		out, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(out)
 	}
-	// connection reads the Member's connection state from the members API.
+	// connection reads the Member's connection state and checks its runtime in the members API.
 	connection := func() string {
 		t.Helper()
 		code, body := do(http.MethodGet, "/api/system/federation/members", "")
 		var members []struct {
 			ID             string     `json:"id"`
 			Connection     string     `json:"connection"`
+			Runtime        string     `json:"runtime"`
 			ConnectedAt    *time.Time `json:"connected_at"`
 			DisconnectedAt *time.Time `json:"disconnected_at"`
 		}
@@ -128,9 +129,9 @@ func TestE2E_ControlPlaneOnlyHomeWithMember(t *testing.T) {
 		}
 		m := members[0]
 		switch {
-		case m.Connection == "connected" && m.ConnectedAt != nil && m.DisconnectedAt == nil,
-			m.Connection == "disconnected" && m.ConnectedAt != nil && m.DisconnectedAt != nil,
-			m.Connection == "never_connected" && m.ConnectedAt == nil && m.DisconnectedAt == nil:
+		case m.Connection == "connected" && m.Runtime == RuntimeBaremetal && m.ConnectedAt != nil && m.DisconnectedAt == nil,
+			m.Connection == "disconnected" && m.Runtime == RuntimeBaremetal && m.ConnectedAt != nil && m.DisconnectedAt != nil,
+			m.Connection == "never_connected" && m.Runtime == "" && m.ConnectedAt == nil && m.DisconnectedAt == nil:
 			return m.Connection
 		}
 		t.Fatalf("inconsistent connection state: %s", body)

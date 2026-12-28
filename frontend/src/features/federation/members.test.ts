@@ -8,7 +8,7 @@ const DISCONNECTED_AT = '2026-12-01T11:00:00Z'
 
 function member(id: string, connection: MemberConnection = 'connected', enabled = true): FederationMember {
   return {
-    home_id: 'home-1', id, enabled, connection,
+    home_id: 'home-1', id, enabled, connection, runtime: connection === 'never_connected' ? '' : 'k8s',
     connected_at: connection === 'never_connected' ? null : '2026-12-01T10:00:00Z',
     disconnected_at: connection === 'disconnected' ? DISCONNECTED_AT : null,
     created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z',
@@ -34,12 +34,12 @@ describe('resolveMemberChoices', () => {
     expect(choices.blockedReason).toBe('')
   })
 
-  it('lists Members that are not connected but disables them, with their state as the reason', () => {
+  it('lists Members that are not connected but disables them, with their runtime and state', () => {
     const choices = resolveMemberChoices([member('member-a', 'disconnected'), member('member-b', 'never_connected'), member('member-c')], false, false)
-    expect(choices.members.map(m => [m.id, m.disabled, m.status, m.detail])).toEqual([
-      ['member-a', true, 'disconnected', `disconnected since ${fmtDate(DISCONNECTED_AT)}`],
+    expect(choices.members.map(m => [m.id, m.disabled, m.summary, m.detail])).toEqual([
+      ['member-a', true, 'Kubernetes, disconnected', `disconnected since ${fmtDate(DISCONNECTED_AT)}`],
       ['member-b', true, 'never connected', 'never connected'],
-      ['member-c', false, 'connected', 'connected'],
+      ['member-c', false, 'Kubernetes, connected', 'connected'],
     ])
   })
 
@@ -61,7 +61,7 @@ describe('resolveMemberChoices', () => {
 
   it('offers only the connected Local Member when the directory is unavailable', () => {
     const choices = resolveMemberChoices(undefined, true, false)
-    expect(choices.members).toEqual([{ id: 'member-local', connection: 'connected', status: 'connected', detail: 'connected', disabled: false }])
+    expect(choices.members).toEqual([{ id: 'member-local', connection: 'connected', summary: 'connected', detail: 'connected', disabled: false }])
     expect(choices.defaultMemberId).toBe('member-local')
     expect(choices.directoryUnavailable).toBe(true)
     expect(choices.blockedReason).toBe('')

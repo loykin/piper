@@ -29,6 +29,9 @@ type Config struct {
 	// sides — see server.go's ServerConfig.Tokens and the package doc for
 	// why rotation/revocation is deferred. It never crosses the wire.
 	Token string
+	// Runtime is this Member's runtime.type, which its enrollment names.
+	// execplane.App.RunMemberTunnel sets it from the execution plane.
+	Runtime string
 	// CAFile is a PEM bundle the Home's tunnel certificate chain is
 	// verified against (home.ca_file). Empty: the chain is not verified and
 	// the Home is authenticated by the channel-bound enrollment proof only
@@ -280,6 +283,7 @@ func (c *Client) enroll(stream memberStream, send func(*agentpb.MemberMessage) e
 		HomeId:   transcript.homeID,
 		MemberId: transcript.memberID,
 		Nonce:    transcript.memberNonce,
+		Runtime:  c.cfg.Runtime,
 	}}}); err != nil {
 		return "", err
 	}

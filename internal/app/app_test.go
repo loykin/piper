@@ -90,6 +90,15 @@ func TestNewEnsuresDefaultProject(t *testing.T) {
 	}
 }
 
+// The Home names the runtime of its Local Member, which does not enroll, from
+// the execution plane itself.
+func TestLocalMemberRuntime(t *testing.T) {
+	a := newTestApp(t, Config{OutputDir: t.TempDir(), Runtime: execplane.RuntimeConfig{Type: RuntimeBaremetal}})
+	if got := a.routing(ServeOption{}).LocalRuntime; got != RuntimeBaremetal {
+		t.Fatalf("LocalRuntime = %q, want %q", got, RuntimeBaremetal)
+	}
+}
+
 // A Home without runtime.type runs no Local Member: no execution database,
 // an empty directory, no member-local, and a project create must name its
 // owner.

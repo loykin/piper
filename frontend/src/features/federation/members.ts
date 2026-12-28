@@ -1,4 +1,5 @@
 import { fmtDate } from '@/lib/format'
+import { runtimeLabel } from '@/features/system/runtime'
 import { LOCAL_MEMBER_ID } from './api'
 import type { FederationMember, MemberConnection } from './types'
 
@@ -6,8 +7,8 @@ import type { FederationMember, MemberConnection } from './types'
 export interface MemberChoice {
   id: string
   connection: MemberConnection
-  /** The connection state in a word or two, for option labels: "connected", "disconnected", "never connected". */
-  status: string
+  /** What its option label says beside the id: the runtime, when known, and the connection state ("Kubernetes, connected", "never connected"). */
+  summary: string
   /** The connection state in full: "disconnected since …" for a disconnected Member. */
   detail: string
   /** Only a connected Member can be picked: every call to another answers 503. */
@@ -31,8 +32,8 @@ export interface MemberChoices {
 }
 
 /** The Local Member of a Home whose federation directory is unavailable: it runs in-process, so it is connected. */
-const LOCAL_ONLY: Pick<FederationMember, 'id' | 'connection' | 'disconnected_at'> = {
-  id: LOCAL_MEMBER_ID, connection: 'connected', disconnected_at: null,
+const LOCAL_ONLY: Pick<FederationMember, 'id' | 'connection' | 'runtime' | 'disconnected_at'> = {
+  id: LOCAL_MEMBER_ID, connection: 'connected', runtime: '', disconnected_at: null,
 }
 
 export const NO_MEMBER_CONNECTED = 'No Member is connected. Start a Member with the token from "piper member token".'
@@ -66,7 +67,7 @@ export function resolveMemberChoices(
   const members = source.map(member => ({
     id: member.id,
     connection: member.connection,
-    status: CONNECTION_LABEL[member.connection],
+    summary: [runtimeLabel(member.runtime), CONNECTION_LABEL[member.connection]].filter(Boolean).join(', '),
     detail: memberConnectionStatus(member),
     disabled: member.connection !== 'connected',
   }))

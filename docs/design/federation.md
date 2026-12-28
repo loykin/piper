@@ -117,7 +117,9 @@ the Member through `memberclient.Client` or `projectclient.Client`.
    roots are never consulted implicitly.
 2. **Enrollment: a mutual, channel-bound proof.** The token never crosses
    the wire. Four frames (`proto/member.proto`):
-   1. Member → Home `MemberEnrollment{home_id, member_id, nonce_m}`.
+   1. Member → Home `MemberEnrollment{home_id, member_id, nonce_m, runtime}`.
+      `runtime` is the Member's `runtime.type`, for the Home to show
+      ([connection state](#connection-state)); it is not part of the proof.
    2. Home → Member `MemberEnrollmentChallenge{nonce_h, channel_binding}`.
       `channel_binding` is `TLS_EXPORTER` when the Home's own connection
       is TLS, `NONE` when its listener is plaintext. The Member follows
@@ -333,7 +335,7 @@ project HTTP stream; there is no typed run call.
 | Every project API path: runs (submit, sweep, cancel, rerun, retry, logs and their SSE stream, metrics, artifact list and download), schedules, project credentials, alerting, serving, notebooks, notebook executions, MCP, viewers, MLflow, templates, uploads (`/uploads…`), project events (`/events`, SSE), notebook / serving / viewer browser proxies | Project HTTP stream, `relayProject` (MCP: its own route) → `ServeProjectHTTP` ([contract-member-project-relay](../architecture/components.md#contract-member-project-relay)); bodies, `Range`, downloads and SSE pass through unbuffered | The Home bounds a body only by the 4 GiB blob ceiling; the owner's router applies each route's limit (JSON 1 MiB, upload 4 GiB); 32 KiB data frames | Not retried by the Home; a broken stream fails the request. Non-GET requests get an `Idempotency-Key` (the caller's, or one the Home adds); the Member project router records it in `project_mutations` for its JSON API routes (`projectclient.RecordMutations`). Same key with a different request, or from another actor → 409; same key in progress → 409; completed → the stored response, a 5xx included, for 24 hours (a new attempt takes a new key). The route's role is checked before the record, so a refused request is neither recorded nor replayed. A claimed request finishes on the Member even when the client, the Home or the tunnel goes away. A stale claim runs again under its first operation id, which is the run id for `POST /runs`. The Home's own 503 (unreachable Member) and 502 (broken relay) are not recorded: a client that gets one retries with the same key. Uploads (write-once by name, 409 on a repeat), MCP, events and proxies are not recorded |
 | Project create (`POST /api/projects`) | Typed RPC `CreateProject` to the owner, then the Home writes its directory entry | — | Not retried; an unreachable Member → 503 and nothing is written. The call is idempotent, so a repeated create adopts the Member's row |
 | Project delete (`DELETE /api/projects/:id`) | Typed RPC `DeleteProject` to the owner ([contract-member-rpc](../architecture/components.md#contract-member-rpc)), then the Home deletes its directory row | — | Not retried; an unreachable Member → 503 and the delete aborts, so it can be repeated |
-| Member system routes: `/api/system/federation/members/{m}/settings`, `…/backends`, `…/credentials…` (system admins only) | Project HTTP stream to Member `m`'s system router (`/system/…`) with a system delegation (empty project id, role admin); the Member serves its system router only to such a delegation | As above | Not retried; a Member the Home does not know → 404, a known one that is not connected → 503 (the UI does not offer it; [connection state](#connection-state)) |
+| Member system routes: `/api/system/federation/members/{m}/backends`, `…/credentials…` (system admins only) | Project HTTP stream to Member `m`'s system router (`/system/…`) with a system delegation (empty project id, role admin); the Member serves its system router only to such a delegation | As above | Not retried; a Member the Home does not know → 404, a known one that is not connected → 503 (the UI does not offer it; [connection state](#connection-state)) |
 | Home only: project list/get, membership, auth and users, `/api/system/*` (`users`, `federation/members`, `federation/audit-events`) | not relayed | — | — |
 | Workload routes `/store`, `/metrics`, `/health` (`App.WorkloadHandler`) | Not relayed: every execution plane serves its own on its workload listener (`runtime.workload_addr`, `server.tls`), the Home process's Local Member and a remote Member alike. The Home's control listener (`server.http_addr`) has no `/store`; it serves its own `/health` and a process-only `/metrics` | `/store` body ≤ 4 GiB | None |
 
@@ -358,6 +360,10 @@ ended; set only while `disconnected`).
   drops). The control plane reads it through its routing
   (`controlplane.Routing.Remote`, a `membertunnel.Remotes`) and joins it
   with the directory in the members handler.
+- **Runtime.** The Member names its `runtime.type` when it enrolls; the
+  server keeps it with the connection, also after it ends, so it is
+  empty only while `never_connected`. A runtime changes only by a restart
+  of the Member, which enrolls again. Nothing on the Home decides by it.
 - **In memory, not stored.** `federation_members` keeps only the
   configured Members; `federation_audit_events` keeps the
   `member.connected` / `member.disconnected` history. After a Home restart
@@ -366,12 +372,13 @@ ended; set only while `disconnected`).
 - **Local Member**: always `connected` (it runs in the Home's process; no
   `connected_at`). A Home without a tunnel listener reports every remote
   Member `never_connected`.
-- **UI**: the Federation Members page shows the state, polled every 10 s.
+- **UI**: the Federation Members page shows the runtime and the state, polled every 10 s.
   The Member picker (`MemberSelect`: project create, Storage
   configuration with its system credentials) lists a Member that is not
   connected but disables it, defaults to the Local Member when connected,
   otherwise the only connected Member, and blocks the form when none is
-  connected. A page asked for a Member that is not connected
+  connected. Each entry says the runtime and the state (`Kubernetes, connected`).
+  A page asked for a Member that is not connected
   (`?member=`) says so and does not call it. A Member can still drop
   between a poll and a call; that call answers 503 as above.
 

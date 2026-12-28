@@ -5471,6 +5471,11 @@ export interface components {
             enabled?: boolean;
             connection?: components["schemas"]["MemberConnection"];
             /**
+             * @description The Member's runtime.type, named when the current connection, or the last one when disconnected, was accepted. Empty when never_connected.
+             * @enum {string}
+             */
+            runtime?: "" | "baremetal" | "docker" | "k8s";
+            /**
              * Format: date-time
              * @description When the current connection, or the last one when disconnected, was accepted. Null when never_connected and for the Local Member.
              */

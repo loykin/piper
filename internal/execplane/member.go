@@ -46,6 +46,7 @@ func (p *App) InProcess(homeID string) *membertunnel.InProcess {
 // cfg.Token before it reaches the Member.
 func (p *App) RunMemberTunnel(ctx context.Context, cfg membertunnel.Config) error {
 	m := p.newMember()
+	cfg.Runtime = p.Settings().Runtime.Type
 	return membertunnel.NewClient(cfg, m, m).Run(ctx)
 }
 

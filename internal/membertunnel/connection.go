@@ -24,6 +24,10 @@ const (
 // fields are part of the federation members API.
 type Connection struct {
 	State ConnectionState
+	// Runtime is the runtime.type the Member named when the current
+	// connection, or the last one when disconnected, was accepted. Empty for
+	// never_connected.
+	Runtime string
 	// ConnectedAt is when the current connection, or the last one when
 	// disconnected, was accepted. Nil for never_connected and for the Local
 	// Member, which has no tunnel connection.
@@ -34,9 +38,10 @@ type Connection struct {
 }
 
 // LocalConnection is the Local Member's state: it runs in the Home's own
-// process, so it is connected whenever the Home is up.
-func LocalConnection() Connection {
-	return Connection{State: ConnectionConnected}
+// process, so it is connected whenever the Home is up. runtime is its
+// runtime.type.
+func LocalConnection(runtime string) Connection {
+	return Connection{State: ConnectionConnected, Runtime: runtime}
 }
 
 // Remotes is what a Home knows of its remote Members: the transport of each

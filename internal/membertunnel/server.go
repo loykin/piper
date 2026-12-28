@@ -46,10 +46,12 @@ type Server struct {
 
 type liveConnection struct {
 	client      *remoteMemberClient
+	runtime     string
 	connectedAt time.Time
 }
 
 type endedConnection struct {
+	runtime                     string
 	connectedAt, disconnectedAt time.Time
 }
 
@@ -76,11 +78,11 @@ func (s *Server) Connection(memberID string) Connection {
 	defer s.mu.RUnlock()
 	if live, ok := s.members[memberID]; ok {
 		connectedAt := live.connectedAt
-		return Connection{State: ConnectionConnected, ConnectedAt: &connectedAt}
+		return Connection{State: ConnectionConnected, Runtime: live.runtime, ConnectedAt: &connectedAt}
 	}
 	if ended, ok := s.ended[memberID]; ok {
 		connectedAt, disconnectedAt := ended.connectedAt, ended.disconnectedAt
-		return Connection{State: ConnectionDisconnected, ConnectedAt: &connectedAt, DisconnectedAt: &disconnectedAt}
+		return Connection{State: ConnectionDisconnected, Runtime: ended.runtime, ConnectedAt: &connectedAt, DisconnectedAt: &disconnectedAt}
 	}
 	return Connection{State: ConnectionNeverConnected}
 }
@@ -175,7 +177,7 @@ func (s *Server) Connect(stream agentpb.MemberTunnelService_ConnectServer) error
 		sendMu.Unlock()
 		return status.Errorf(codes.AlreadyExists, "membertunnel: member %q already has a live connection", enroll.MemberId)
 	}
-	s.members[enroll.MemberId] = liveConnection{client: rc, connectedAt: time.Now().UTC()}
+	s.members[enroll.MemberId] = liveConnection{client: rc, runtime: enroll.Runtime, connectedAt: time.Now().UTC()}
 	delete(s.ended, enroll.MemberId)
 	s.mu.Unlock()
 	err = stream.Send(&agentpb.HomeMessage{Payload: &agentpb.HomeMessage_Enrolled{Enrolled: &agentpb.MemberEnrollmentAccepted{Proof: secrets.homeProof}}})
@@ -230,7 +232,7 @@ func (s *Server) remove(memberID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if live, ok := s.members[memberID]; ok {
-		s.ended[memberID] = endedConnection{connectedAt: live.connectedAt, disconnectedAt: time.Now().UTC()}
+		s.ended[memberID] = endedConnection{runtime: live.runtime, connectedAt: live.connectedAt, disconnectedAt: time.Now().UTC()}
 	}
 	delete(s.members, memberID)
 }

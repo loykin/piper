@@ -89,7 +89,7 @@ Migrations, config changes, and what an existing data_dir sees.
 
 ## Existing design docs
 
-Except for example-pipeline, federation, host-servers, project-files, review-agent-executions,
+Except for example-pipeline, federation, host-servers, member-runtime, project-files, review-agent-executions,
 role-aware-ui, service-port, service-exposure-templates, service-notebook-logs and workload-logs, these predate the change-request
 rule and still carry full design text. Their status lines say where the code and playbooks
 win; merge their lasting content into the tree when they are next reworked.
@@ -103,6 +103,7 @@ win; merge their lasting content into the tree when they are next reworked.
 | [jupyter-mcp-execution](jupyter-mcp-execution.md) | Partially implemented | [notebooks](../architecture/components.md#notebooks), [contract-mcp](../architecture/components.md#contract-mcp) |
 | [log-metric-storage-backend](log-metric-storage-backend.md) | Implemented (metrics); its log half is superseded by workload-logs | [logs-metrics](../architecture/components.md#logs-metrics) |
 | [mcp-access-tokens](mcp-access-tokens.md) | Implemented | [projects-auth](../architecture/components.md#projects-auth), [api](../architecture/components.md#api), [federation](../architecture/components.md#federation), [notebooks](../architecture/components.md#notebooks), [ui](../architecture/components.md#ui), [contract-mcp](../architecture/components.md#contract-mcp), [contract-rest](../architecture/components.md#contract-rest) |
+| [member-runtime](member-runtime.md) | Implemented | [federation](../architecture/components.md#federation), [ui](../architecture/components.md#ui), [contract-member-tunnel](../architecture/components.md#contract-member-tunnel), [contract-rest](../architecture/components.md#contract-rest) |
 | [mlflow-tracking-adapter](mlflow-tracking-adapter.md) | Partially implemented | [integrations](../architecture/components.md#integrations) |
 | [project-isolation](project-isolation.md) | Accepted — implementation in progress | [storage](../architecture/components.md#storage), [pipelines](../architecture/components.md#pipelines), [serving](../architecture/components.md#serving), [notebooks](../architecture/components.md#notebooks), [viewers](../architecture/components.md#viewers), [retention-deletion](../architecture/components.md#retention-deletion), [federation](../architecture/components.md#federation), [contract-store](../architecture/components.md#contract-store), [contract-step](../architecture/components.md#contract-step), [contract-manifest](../architecture/components.md#contract-manifest), [contract-member-rpc](../architecture/components.md#contract-member-rpc) |
 | [pipeline-execution-templates](pipeline-execution-templates.md) | Implemented | [pipelines-agent](../architecture/components.md#pipelines-agent), [contract-step](../architecture/components.md#contract-step) |

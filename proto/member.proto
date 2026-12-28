@@ -41,11 +41,13 @@ message MemberMessage {
 }
 
 // MemberEnrollment is the first message a Member sends after connecting.
-// nonce is 32 random bytes. It carries no secret.
+// nonce is 32 random bytes. It carries no secret. runtime is the Member's
+// runtime.type, for the Home to show; it is not part of the proof.
 message MemberEnrollment {
   string home_id   = 1;
   string member_id = 2;
   bytes  nonce     = 3;
+  string runtime   = 4;
 }
 
 // MemberChannelBinding names what the enrollment proofs are bound to. The

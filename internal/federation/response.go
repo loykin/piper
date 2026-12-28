@@ -16,6 +16,7 @@ type MemberResponse struct {
 	ID             string                       `json:"id"`
 	Enabled        bool                         `json:"enabled"`
 	Connection     membertunnel.ConnectionState `json:"connection"`
+	Runtime        string                       `json:"runtime"`
 	ConnectedAt    *time.Time                   `json:"connected_at"`
 	DisconnectedAt *time.Time                   `json:"disconnected_at"`
 	CreatedAt      time.Time                    `json:"created_at"`
@@ -29,6 +30,7 @@ func NewMemberResponse(m *Member, conn membertunnel.Connection) MemberResponse {
 		ID:             m.ID,
 		Enabled:        m.Enabled,
 		Connection:     conn.State,
+		Runtime:        conn.Runtime,
 		ConnectedAt:    conn.ConnectedAt,
 		DisconnectedAt: conn.DisconnectedAt,
 		CreatedAt:      m.CreatedAt,

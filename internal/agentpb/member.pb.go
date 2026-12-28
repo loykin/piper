@@ -190,12 +190,14 @@ func (*MemberMessage_HttpStream) isMemberMessage_Payload() {}
 func (*MemberMessage_Proof) isMemberMessage_Payload() {}
 
 // MemberEnrollment is the first message a Member sends after connecting.
-// nonce is 32 random bytes. It carries no secret.
+// nonce is 32 random bytes. It carries no secret. runtime is the Member's
+// runtime.type, for the Home to show; it is not part of the proof.
 type MemberEnrollment struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	HomeId        string                 `protobuf:"bytes,1,opt,name=home_id,json=homeId,proto3" json:"home_id,omitempty"`
 	MemberId      string                 `protobuf:"bytes,2,opt,name=member_id,json=memberId,proto3" json:"member_id,omitempty"`
 	Nonce         []byte                 `protobuf:"bytes,3,opt,name=nonce,proto3" json:"nonce,omitempty"`
+	Runtime       string                 `protobuf:"bytes,4,opt,name=runtime,proto3" json:"runtime,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -249,6 +251,13 @@ func (x *MemberEnrollment) GetNonce() []byte {
 		return x.Nonce
 	}
 	return nil
+}
+
+func (x *MemberEnrollment) GetRuntime() string {
+	if x != nil {
+		return x.Runtime
+	}
+	return ""
 }
 
 // MemberEnrollmentChallenge is the Home's answer to a MemberEnrollment.
@@ -797,11 +806,12 @@ const file_member_proto_rawDesc = "" +
 	"\vhttp_stream\x18\x03 \x01(\v2%.piper.member.v1.MemberHTTPStreamDataH\x00R\n" +
 	"httpStream\x12>\n" +
 	"\x05proof\x18\x04 \x01(\v2&.piper.member.v1.MemberEnrollmentProofH\x00R\x05proofB\t\n" +
-	"\apayload\"^\n" +
+	"\apayload\"x\n" +
 	"\x10MemberEnrollment\x12\x17\n" +
 	"\ahome_id\x18\x01 \x01(\tR\x06homeId\x12\x1b\n" +
 	"\tmember_id\x18\x02 \x01(\tR\bmemberId\x12\x14\n" +
-	"\x05nonce\x18\x03 \x01(\fR\x05nonce\"\x81\x01\n" +
+	"\x05nonce\x18\x03 \x01(\fR\x05nonce\x12\x18\n" +
+	"\aruntime\x18\x04 \x01(\tR\aruntime\"\x81\x01\n" +
 	"\x19MemberEnrollmentChallenge\x12\x14\n" +
 	"\x05nonce\x18\x01 \x01(\fR\x05nonce\x12N\n" +
 	"\x0fchannel_binding\x18\x02 \x01(\x0e2%.piper.member.v1.MemberChannelBindingR\x0echannelBinding\"-\n" +

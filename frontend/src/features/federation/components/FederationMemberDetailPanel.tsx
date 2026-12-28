@@ -1,4 +1,5 @@
 import { PanelTemplate } from '@loykin/designkit'
+import { runtimeLabel } from '@/features/system/runtime'
 import { fmtDate } from '@/lib/format'
 import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPlaceholder'
 import { useFederationMembers } from '../hooks'
@@ -22,6 +23,7 @@ export function FederationMemberDetailPanel({ id }: { id: string }) {
     >
       <PanelTemplate.Section title="Connection">
         <dl className="space-y-2">
+          <PanelTemplate.Row label="Runtime">{runtimeLabel(member.runtime) || '—'}</PanelTemplate.Row>
           <PanelTemplate.Row label="Connected At">{fmtDate(member.connected_at)}</PanelTemplate.Row>
           <PanelTemplate.Row label="Disconnected At">{fmtDate(member.disconnected_at)}</PanelTemplate.Row>
         </dl>

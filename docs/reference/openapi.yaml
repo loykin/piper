@@ -2422,6 +2422,10 @@ components:
         id: { type: string }
         enabled: { type: boolean }
         connection: { $ref: "#/components/schemas/MemberConnection" }
+        runtime:
+          type: string
+          enum: ["", baremetal, docker, k8s]
+          description: The Member's runtime.type, named when the current connection, or the last one when disconnected, was accepted. Empty when never_connected.
         connected_at:
           type: [string, "null"]
           format: date-time

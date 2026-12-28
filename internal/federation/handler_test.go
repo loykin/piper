@@ -86,8 +86,8 @@ func TestHandlerReportsConnectionState(t *testing.T) {
 	connectedAt := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	disconnectedAt := connectedAt.Add(time.Hour)
 	states := map[string]membertunnel.Connection{
-		"member-a":     {State: membertunnel.ConnectionDisconnected, ConnectedAt: &connectedAt, DisconnectedAt: &disconnectedAt},
-		"member-local": membertunnel.LocalConnection(),
+		"member-a":     {State: membertunnel.ConnectionDisconnected, Runtime: "k8s", ConnectedAt: &connectedAt, DisconnectedAt: &disconnectedAt},
+		"member-local": membertunnel.LocalConnection("baremetal"),
 	}
 	router := gin.New()
 	NewHandler(&handlerRepo{}, "home-a", nil, func(memberID string) membertunnel.Connection {
@@ -103,13 +103,13 @@ func TestHandlerReportsConnectionState(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK || len(got) != 3 {
 		t.Fatalf("status=%d err=%v body=%s", rec.Code, err, rec.Body.String())
 	}
-	want := []struct{ id, connection, connectedAt, disconnectedAt any }{
-		{"member-a", "disconnected", "2026-12-01T10:00:00Z", "2026-12-01T11:00:00Z"},
-		{"member-b", "never_connected", nil, nil},
-		{"member-local", "connected", nil, nil},
+	want := []struct{ id, connection, runtime, connectedAt, disconnectedAt any }{
+		{"member-a", "disconnected", "k8s", "2026-12-01T10:00:00Z", "2026-12-01T11:00:00Z"},
+		{"member-b", "never_connected", "", nil, nil},
+		{"member-local", "connected", "baremetal", nil, nil},
 	}
 	for i, w := range want {
-		if got[i]["id"] != w.id || got[i]["connection"] != w.connection || got[i]["connected_at"] != w.connectedAt || got[i]["disconnected_at"] != w.disconnectedAt || got[i]["enabled"] != true {
+		if got[i]["id"] != w.id || got[i]["connection"] != w.connection || got[i]["runtime"] != w.runtime || got[i]["connected_at"] != w.connectedAt || got[i]["disconnected_at"] != w.disconnectedAt || got[i]["enabled"] != true {
 			t.Errorf("entry %d = %v, want %+v", i, got[i], w)
 		}
 	}

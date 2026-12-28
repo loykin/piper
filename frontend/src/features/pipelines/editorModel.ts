@@ -28,17 +28,6 @@ export const SOURCE_LABELS: Record<PipelineTaskType, string> = {
   command: 'File or folder',
 }
 
-const RUNTIME_LABELS: Record<string, string> = {
-  baremetal: 'Bare metal',
-  docker: 'Docker',
-  k8s: 'Kubernetes',
-}
-
-/** Display name of the runtime this installation owns ('' while loading). */
-export function runtimeLabel(runtime: string): string {
-  return RUNTIME_LABELS[runtime] ?? runtime
-}
-
 export function buildPositions(tasks: PipelineStepDraft[]): Record<string, { x: number; y: number }> {
   const depth = new Map<string, number>()
   const byName = new Map(tasks.map(t => [t.name, t]))

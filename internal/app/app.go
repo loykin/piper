@@ -147,6 +147,7 @@ func (a *App) routing(opt ServeOption) controlplane.Routing {
 			homeID = project.LocalHomeID
 		}
 		routing.Local = a.exec.InProcess(homeID)
+		routing.LocalRuntime = a.exec.Settings().Runtime.Type
 	}
 	return routing
 }

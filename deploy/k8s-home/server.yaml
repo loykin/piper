@@ -1,0 +1,32 @@
+# What a Home alone has different from ../k8s/server.yaml. It runs no workloads, so it
+# has no workload port and no access to the Kubernetes API, and it generates its own
+# keys into its volume.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: piper-server
+  namespace: piper
+spec:
+  template:
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: piper
+          ports:
+            - containerPort: 8081
+              $patch: delete
+          env:
+            - name: PIPER_SERVER_AUTH_SIGNING_KEY
+              $patch: delete
+            - name: PIPER_SERVER_SECRET_ENCRYPTION_KEY
+              $patch: delete
+            - name: PIPER_SERVER_WORKLOAD_KEY
+              $patch: delete
+            - name: PIPER_SERVER_METRICS_TOKEN
+              $patch: delete
+            - name: PIPER_STORAGE_URL
+              $patch: delete
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http

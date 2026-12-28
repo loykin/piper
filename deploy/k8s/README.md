@@ -6,7 +6,8 @@ created, reconciled, recovered, and canceled directly through the in-cluster
 Kubernetes API — there is no worker tunnel and no separate worker process.
 
 To run projects on another cluster or host from the same UI, install this first
-and then add a Member: [`../k8s-member`](../k8s-member/README.md).
+and then add a Member: [`../k8s-member`](../k8s-member/README.md). For a UI that runs
+nothing itself, install [`../k8s-home`](../k8s-home/README.md) instead.
 
 ## Install
 

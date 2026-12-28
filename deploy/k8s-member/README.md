@@ -16,6 +16,8 @@ A project belongs to one Member, chosen when it is created, for good.
 
 ## 1. On the Home
 
+With a [Home alone](../k8s-home/README.md), this step is done when it is installed.
+
 Install [`../k8s`](../k8s/README.md) first and create the administrator. Then make a
 token for the Member and give it to the Home. `gpu` is the Member's id, which you choose:
 

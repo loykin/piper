@@ -120,20 +120,9 @@ configuration.
 
 ## Architecture
 
-```text
-Browser / API client
-        │
-        ▼
-Piper server (:8080)
-  ├─ HTTP API and embedded UI
-  ├─ scheduler, queue, and state
-  ├─ artifact store
-  └─ runtime driver (bare metal / Docker / Kubernetes)
-           │
-           ▼
-      Pipeline subprocess, Docker container,
-      or Kubernetes Job / StatefulSet / Deployment
-```
+![A Home with the UI, users and routing; below it a Local Member in the same process and Remote Members that dial in, each with its own runtime, database and artifact store](docs/assets/architecture.svg)
+
+A plain installation is a Home with its Local Member, in one process.
 
 The server drives its one configured runtime itself: a process supervisor, the
 Docker daemon or the Kubernetes API. `server.http_addr` serves the HTTP API and the
@@ -144,19 +133,15 @@ carries no `/api`. Workloads open no other connection to the server.
 
 ### Several runtimes: Home and Members
 
-An installation drives one runtime. To use several from one UI, connect
-installations:
-
-```text
-Browser ──► Home (UI, users, API) ◄── dials in ── Member (its own runtime, database, storage)
-                                  ◄── dials in ── Member
-```
+An installation drives one runtime. To use several from one UI, connect other
+installations to it as Remote Members.
 
 Each project belongs to one Member, chosen when the project is created, and runs
 there. A Member needs only an outbound connection to the Home. The tunnel is TLS
 with no certificate to create, and a Member enrolls with a token from
 `piper member token` that never crosses the wire. See
-[Add a Member](deploy/k8s-member/README.md) for the steps and
+[Add a Member](deploy/k8s-member/README.md) for the steps,
+[Install a Home alone](deploy/k8s-home/README.md) for one that runs nothing itself, and
 [docs/design/federation.md](docs/design/federation.md) for how it works.
 
 ## Configuration

@@ -1,0 +1,21 @@
+version: 4
+
+# No runtime: every project runs on a Member (../k8s-member).
+deployment:
+  mode: home
+home:
+  id: piper-home # each Member's home.id
+  tunnel_addr: ":9090"
+  # home.members comes from the Secret piper-home-members.
+
+log:
+  format: json
+  level: info
+
+server:
+  http_addr: ":8080"
+  data_dir: /var/lib/piper
+  db:
+    control:
+      driver: sqlite
+      path: /var/lib/piper/control.db

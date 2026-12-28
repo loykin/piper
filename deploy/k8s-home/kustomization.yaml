@@ -1,0 +1,34 @@
+# A Home alone: ../k8s without a runtime and what only a runtime needs.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: piper
+resources:
+  - ../k8s
+configMapGenerator:
+  - name: piper-config
+    behavior: replace
+    files:
+      - piper.yaml=piper.yaml
+patches:
+  - path: server.yaml
+  - patch: |
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: piper-workload
+        namespace: piper
+  - patch: |
+      $patch: delete
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata:
+        name: piper-job-launcher
+        namespace: piper
+  - patch: |
+      $patch: delete
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata:
+        name: piper-job-launcher
+        namespace: piper

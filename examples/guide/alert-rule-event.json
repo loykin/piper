@@ -1,0 +1,7 @@
+{
+  "name": "failed runs",
+  "on": "event",
+  "event_type": "run.completed",
+  "when": "fields.status == \"failed\"",
+  "notify": ["ops-webhook"]
+}

@@ -1,6 +1,7 @@
 # Get alerts
 
-> Files: [`alert-rules.json`](../../examples/guide/alert-rules.json),
+> Files: [`alert-rule-event.json`](../../examples/guide/alert-rule-event.json),
+> [`alert-rule-metric.json`](../../examples/guide/alert-rule-metric.json),
 > [`alerts.yaml`](../../examples/guide/alerts.yaml)
 
 ## 1. Where to send
@@ -24,13 +25,13 @@ There are two ways. A rule is for the whole project, and a pipeline can have its
 On **Alert Rules**, or with `POST /api/projects/{project_id}/alert-rules`:
 
 ```json
-  {
-    "name": "failed runs",
-    "on": "event",
-    "event_type": "run.completed",
-    "when": "fields.status == \"failed\"",
-    "notify": ["ops-webhook"]
-  },
+{
+  "name": "failed runs",
+  "on": "event",
+  "event_type": "run.completed",
+  "when": "fields.status == \"failed\"",
+  "notify": ["ops-webhook"]
+}
 ```
 
 | `event_type` | When it happens | `fields` |
@@ -46,14 +47,14 @@ A rule on a metric compares a number that a step
 [reported](../../README.md#step-metrics):
 
 ```json
-  {
-    "name": "low accuracy",
-    "on": "metric",
-    "metric_key": "accuracy",
-    "condition": "< 0.8",
-    "cooldown_seconds": 600,
-    "notify": ["ops-webhook"]
-  }
+{
+  "name": "low accuracy",
+  "on": "metric",
+  "metric_key": "accuracy",
+  "condition": "< 0.8",
+  "cooldown_seconds": 600,
+  "notify": ["ops-webhook"]
+}
 ```
 
 It fires when the step ends, and at most once per `cooldown_seconds` (300 if not given).

@@ -1,0 +1,8 @@
+{
+  "name": "low accuracy",
+  "on": "metric",
+  "metric_key": "accuracy",
+  "condition": "< 0.8",
+  "cooldown_seconds": 600,
+  "notify": ["ops-webhook"]
+}

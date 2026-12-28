@@ -43,7 +43,7 @@ func TestGuideShowsTheExamples(t *testing.T) {
 		var err error
 		switch {
 		case strings.HasSuffix(f, ".json"):
-			err = json.Unmarshal([]byte(text), &[]map[string]any{})
+			err = json.Unmarshal([]byte(text), &map[string]any{})
 		case strings.Contains(text, "kind: Pipeline\n"):
 			_, err = pipeline.Parse([]byte(text))
 		case strings.Contains(text, "kind: Notebook\n"):
@@ -70,6 +70,9 @@ func TestGuideShowsTheExamples(t *testing.T) {
 			shown++
 			if !strings.Contains(strings.Join(examples, "\n"), block) {
 				t.Errorf("%s shows what no file in examples/guide has:\n%s", filepath.Base(page), block)
+			}
+			if language == "json" && !json.Valid([]byte(block)) {
+				t.Errorf("%s shows a request body that is not JSON:\n%s", filepath.Base(page), block)
 			}
 		}
 	}
@@ -199,12 +202,8 @@ func TestGuideAlerts(t *testing.T) {
 	api := defaultProjectAPI(url)
 	guideCall(t, http.MethodPost, api+"/credentials", map[string]any{"name": "team-slack", "kind": "slack", "data": map[string]string{"webhook_url": receiver.URL + "/slack"}})
 	guideCall(t, http.MethodPost, api+"/credentials", map[string]any{"name": "ops-webhook", "kind": "webhook", "data": map[string]string{"url": receiver.URL + "/ops", "header_Authorization": "guide"}})
-	var rules []map[string]any
-	if err := json.Unmarshal([]byte(guideFile(t, "alert-rules.json")), &rules); err != nil {
-		t.Fatal(err)
-	}
-	for _, rule := range rules {
-		guideCall(t, http.MethodPost, api+"/alert-rules", rule)
+	for _, name := range []string{"alert-rule-event.json", "alert-rule-metric.json"} {
+		guideCall(t, http.MethodPost, api+"/alert-rules", json.RawMessage(guideFile(t, name)))
 	}
 
 	id := submitPipeline(t, url, guideFile(t, "alerts.yaml"))

@@ -331,8 +331,17 @@ jobs:
   # and docker, each on a single installation and through a Home with a
   # remote Member (TestGoldenPath_HomeMember*); k8s runs in k8s-e2e.
   golden-e2e:
-    name: Golden Path E2E (baremetal, docker, Home+Member)
+    name: Golden Path E2E (${{ matrix.name }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Home+Member
+            tests: -run '^TestGoldenPath_HomeMember'
+          # Everything the part above does not name, so a new test always runs.
+          - name: single installation
+            tests: -run '^TestGoldenPath_' -skip '^TestGoldenPath_HomeMember'
     env:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -362,11 +371,25 @@ jobs:
 
       # Containers reach the server through the bridge gateway on a Linux daemon.
       - name: Run golden path e2e
-        run: PIPER_GOLDEN_DOCKER_HOST=172.17.0.1 make test-golden-e2e
+        run: PIPER_GOLDEN_DOCKER_HOST=172.17.0.1 go test -tags=golden_e2e ${{ matrix.tests }} -v -count=1 -timeout=60m ./test/e2e
 
+  # The slowest suite, so it is split over clusters of their own. The parts
+  # take about the same time.
   k8s-e2e:
-    name: K8s E2E
+    name: K8s E2E (${{ matrix.name }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: examples
+            tests: -run '^TestK8sE2E_ExamplePipelines$'
+          - name: notebooks, golden path
+            tests: -run '^TestK8sE2E_Notebook'
+            golden: true
+          # Everything the parts above do not name, so a new test always runs.
+          - name: the rest
+            tests: -run '^TestK8sE2E' -skip '^TestK8sE2E_(ExamplePipelines$|Notebook)'
     env:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -438,13 +461,14 @@ jobs:
         run: |
           PIPER_K8S_E2E_IMAGE=piper/piper:e2e \
           PIPER_K8S_E2E_NOTEBOOK_IMAGE=jupyter/minimal-notebook:latest \
-            go test -tags=k8s_e2e -v -timeout=60m -run 'TestK8sE2E' ./test/e2e
+            go test -tags=k8s_e2e -v -timeout=60m ${{ matrix.tests }} ./test/e2e
 
       # deploy/k8s as shipped (auth, built-in store, workload_key) with a
       # non-root jupyter step image — the conditions the k8s_e2e suite above
       # does not cover — followed by the boundary e2e (serve, Restart,
       # another project's ids, project delete) on the same server.
       - name: Run k8s golden path e2e
+        if: matrix.golden
         run: PIPER_GOLDEN_K8S_IMAGE=piper/piper:e2e go test -tags=golden_e2e -run '^TestGoldenPath_K8s$' -v -count=1 -timeout=45m ./test/e2e
 
   build:

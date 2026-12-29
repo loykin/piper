@@ -58,11 +58,11 @@ func testGit(ctx context.Context, repo string, value Value) TestResult {
 	if repo == "" {
 		return TestResult{OK: false, Message: "repo URL is required for git credential test"}
 	}
-	token := firstNonEmpty(value.Data["token"], value.Data["password"])
+	user, token := gitLogin(value)
 	if token == "" {
 		return TestResult{OK: false, Message: "credential has no token"}
 	}
-	authedURL := injectGitCredentials(repo, firstNonEmpty(value.Data["username"], value.Data["user"]), token)
+	authedURL := injectGitCredentials(repo, user, token)
 
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -82,9 +82,6 @@ func testGit(ctx context.Context, repo string, value Value) TestResult {
 }
 
 func injectGitCredentials(repoURL, username, token string) string {
-	if username == "" {
-		username = "x-token"
-	}
 	u, err := url.Parse(repoURL)
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return repoURL

@@ -474,7 +474,9 @@ storage:
 ```
 
 Credentials can also be supplied through the storage URL, `storage.token`, or
-environment variables. Avoid committing secret values.
+environment variables. Avoid committing secret values. Without any, S3 is
+opened with the role of the machine or service account Piper runs under (EC2
+instance profile, EKS IRSA).
 
 An artifact's key is
 `projects/<project>/runs/<pipeline>/<run>/<step>/<artifact>/...`.

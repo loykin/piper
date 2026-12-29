@@ -321,15 +321,19 @@ func (s *Store) GitEnv(ctx context.Context, projectID, name, repoURL string) ([]
 	if err != nil {
 		return nil, err
 	}
-	token := firstNonEmpty(value.Data["token"], value.Data["password"])
+	user, token := gitLogin(value)
 	if token == "" {
 		return nil, fmt.Errorf("credential %q missing token", name)
 	}
-	env := []string{"PIPER_GIT_TOKEN=" + token}
-	if user := firstNonEmpty(value.Data["username"], value.Data["user"]); user != "" {
-		env = append(env, "PIPER_GIT_USER="+user)
-	}
-	return env, nil
+	return []string{"PIPER_GIT_TOKEN=" + token, "PIPER_GIT_USER=" + user}, nil
+}
+
+// gitLogin is what a git credential logs in with, for a run and for its test.
+// With an access token the name must be there but most hosts do not look at it;
+// Bitbucket wants this one.
+func gitLogin(value Value) (user, token string) {
+	return firstNonEmpty(value.Data["username"], value.Data["user"], "x-token-auth"),
+		firstNonEmpty(value.Data["token"], value.Data["password"])
 }
 
 func (s *Store) FindGitByRepo(ctx context.Context, projectID, repoURL string) (*Metadata, error) {

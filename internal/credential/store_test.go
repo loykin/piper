@@ -318,6 +318,12 @@ func TestGitEnvFindGitByRepoAndScope(t *testing.T) {
 		t.Fatalf("GitEnv = %#v", env)
 	}
 
+	// A token is enough: a run gets a name to log in with, as the test does.
+	env, err = store.GitEnv(ctx, testProjectID, "repo", "https://github.com/acme/repo/service.git")
+	if err != nil || !reflect.DeepEqual(env, []string{"PIPER_GIT_TOKEN=repo-token", "PIPER_GIT_USER=x-token-auth"}) {
+		t.Fatalf("GitEnv of a token alone = %#v, %v", env, err)
+	}
+
 	best, err := store.FindGitByRepo(ctx, testProjectID, "https://github.com/acme/repo/service.git")
 	if err != nil {
 		t.Fatalf("FindGitByRepo: %v", err)

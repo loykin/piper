@@ -67,7 +67,7 @@ dependencies of every package with `go list -deps`:
   `internal/hostserver/…` (the life of a notebook server or service on this host, with
   its engines `docker` and `process`),
   `internal/notebook/notebookdriver/…`, `internal/notebook/dispatch/…`,
-  `internal/serving/servingdriver/…`, `internal/serving/dispatch/…`,
+  `internal/folderserver/{host,k8s}`,
   `internal/pipelinedispatch`, `internal/directruntime`,
   `internal/k8sruntime/…` and the Docker client `internal/docker`.
 - Only the composition roots depend on them: `internal/execplane`
@@ -76,8 +76,8 @@ dependencies of every package with `go list -deps`:
   may depend on each other.
 - A domain package names only the contract it owns or consumes: the
   queue dispatches through `queue.ExecutionBackend`, which
-  `internal/pipelinedispatch` implements; notebooks and serving through their `Driver`
-  interfaces. A new driver package is added to the script's list.
+  `internal/pipelinedispatch` implements; notebooks through `notebook.Driver` and
+  serving through `folderserver.Driver`. A new driver package is added to the script's list.
 
 ## Runtime name rule
 

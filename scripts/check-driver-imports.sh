@@ -3,8 +3,8 @@
 # docs/playbooks/backend/package-layout.md#driver-import-rule): domain
 # packages do not depend on runtime drivers. A driver is a package that runs
 # workloads on one runtime (a subprocess, the Docker daemon, the K8s API);
-# a domain package reaches a runtime only through the driver contract it
-# owns (pipelinedriver.Driver, notebook.Driver, serving.Driver,
+# a domain package reaches a runtime only through its driver contract
+# (pipelinedriver.Driver, notebook.Driver, folderserver.Driver,
 # queue.ExecutionBackend, …), and a composition root picks the
 # implementation. Checked on the transitive non-test dependencies
 # (go list -deps) of every package in the module.
@@ -24,8 +24,7 @@ driver_pattern+="pipeline/pipelinedriver/(baremetal|docker|k8slauncher)"
 driver_pattern+="|hostserver"
 driver_pattern+="|notebook/notebookdriver"
 driver_pattern+="|notebook/dispatch"
-driver_pattern+="|serving/servingdriver"
-driver_pattern+="|serving/dispatch"
+driver_pattern+="|folderserver/(host|k8s)"
 driver_pattern+="|pipelinedispatch|directruntime|k8sruntime|docker"
 driver_pattern+=")(/|$)"
 

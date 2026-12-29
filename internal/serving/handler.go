@@ -7,6 +7,8 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/loykin/piper/internal/artifact"
+	"github.com/loykin/piper/internal/folderserver"
 	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/project"
@@ -204,7 +206,7 @@ func (h *Handler) streamLogs(c *gin.Context) {
 func (h *Handler) deleteService(c *gin.Context) {
 	name := c.Param("name")
 	if err := h.deps.Delete(c.Request.Context(), currentProjectID(c), name); err != nil {
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, folderserver.ErrNotFound) {
 			httpx.Error(c, http.StatusNotFound, "service not found")
 			return
 		}
@@ -231,7 +233,7 @@ func (h *Handler) restartService(c *gin.Context) {
 			// A model the stored spec names that no longer exists (a deleted
 			// upload, an expired artifact) is the caller's to fix: 400 with
 			// the resolver's message, and the running version is untouched.
-			if errors.Is(err, ErrModelNotFound) {
+			if errors.Is(err, artifact.ErrNotFound) {
 				httpx.Error(c, http.StatusBadRequest, err.Error())
 				return
 			}

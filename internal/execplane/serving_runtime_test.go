@@ -20,7 +20,7 @@ import (
 // treatment Pipeline (§13.2) and Notebook already got. A ModelService
 // deployed through the real HTTP API on a Piper configured with
 // Runtime.Type=baremetal must be launched by
-// internal/serving/dispatch/localdriver directly (no remote worker/tunnel
+// internal/folderserver/host directly (no remote worker/tunnel
 // involved), pass its own health check, and reach status=running with a
 // plain http://127.0.0.1:<port> endpoint, then be cleanly deleted.
 //
@@ -72,7 +72,7 @@ spec:
 		t.Fatalf("deploy service status = %d, want 201: %s", rec.Code, rec.Body.String())
 	}
 
-	// Poll GET /services/:name until the async localdriver.Deploy's health
+	// Poll GET /services/:name until the async host driver's health
 	// check reports running via ReportStatus -> servingMgr.UpdateStatus
 	// (never trusting the synchronous deploy response's Status field alone,
 	// matching Manager's own async contract).

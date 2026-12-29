@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if git grep --untracked -nE 'ContainerWait|ProcessSupervisor' -- 'internal/notebook/*.go' 'internal/serving/*.go'; then
+if git grep --untracked -nE 'ContainerWait|ProcessSupervisor' -- 'internal/notebook/*.go' 'internal/serving/*.go' 'internal/folderserver/*.go'; then
   echo "Only internal/hostserver watches the servers of this host; a driver adds what to run. See docs/playbooks/backend/runtime-drivers.md#lifecycle-and-reporting" >&2
   exit 1
 fi

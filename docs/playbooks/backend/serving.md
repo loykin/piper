@@ -59,10 +59,10 @@
 ## Drivers
 
 - Serving has the same `docker`/`baremetal` direct-runtime treatment:
-  `internal/serving/dispatch/localdriver.Driver` implements `serving.Driver`
+  `internal/folderserver/host.Driver` implements `folderserver.Driver`
   with `internal/hostserver` for the life of a service
   ([runtime-drivers](runtime-drivers.md#lifecycle-and-reporting)) and
-  `internal/serving/servingdriver`'s docker/process backends for what it runs,
+  its docker/process backends for what it runs,
   selected the same way in `internal/execplane/runtime_composition.go`
   (`composeServingRuntime`). The manager's deploy (through `Replace`) is fully
   synchronous: it writes the row as `starting` *before* `Driver.Deploy`, so a
@@ -71,7 +71,7 @@
   land on, then records only the runtime fields Deploy returned
   (`Repository.SetRuntime` — endpoint, namespace, never
   status); a `Driver.Deploy` error marks the row `failed`. So
-  `localdriver.Driver.Deploy` itself returns fast with `status=starting`; a start
+  `host.Driver.Deploy` itself returns fast; a start
   that fails is reported `failed` with its reason, not returned to the deploy
   request. A service is `running` when `spec.run.health_path` answers, also one
   found after a restart. It has 10 minutes for that (`readyTimeout`). A limit:
@@ -93,15 +93,17 @@
   serving" and the `runtime.baremetal` comment in `config/piper.yaml` say so).
   `deployService` (`service_api.go`, `resolveServiceModel`) resolves the
   source with `artifact.Resolver` (which folder) and plans it with
-  the composed model planner (`composeAccess`: `access.HostModels` or
-  `access.FetchModels`, how this runtime gets it) *before* `Deploy` is
-  called; the driver gets `ResolvedModel{RunID, ModelPlan}`. For
-  baremetal and docker `ModelPlan.HostDir` is the folder under the
+  the composed folder planner (`composeAccess`: `access.HostFolders` or
+  `access.FetchFolders`, how this runtime gets it) *before* `Deploy` is
+  called. Manager makes the `folderserver.Spec` of it and the ModelService
+  (`ModelService.server`): the variable `PIPER_MODEL_DIR` and the mount path
+  `/piper/model` are serving's, not the driver's. For
+  baremetal and docker `Folder.HostDir` is the folder under the
   `LocalStore` root or a staged copy under `OutputDir/cache/`
   ([storage](storage.md#model-folders-for-serving)); drivers never choose
   or download a model location themselves.
   `deployService` calls `serving.Manager.Validate` *before* resolving the
-  model, and a source that does not exist (`serving.ErrModelNotFound`) is a
+  model, and a source that does not exist (`artifact.ErrNotFound`) is a
   400 before anything is stopped or replaced; keep that order.
   `deployService(ctx, projectID, yaml, pinnedRunID)` is the only deploy
   path (overview §2.2, A3), and it replaces. Only the `POST /services` handler
@@ -112,12 +114,12 @@
   just finished. A pin replaces only the `from_artifact.run` handed to the
   resolver: the stored YAML is always the bytes the user sent (never
   re-marshaled), and a pinned run that is gone is
-  `serving.ErrModelNotFound`, never a fallback to `latest`. Direct-mode
+  `artifact.ErrNotFound`, never a fallback to `latest`. Direct-mode
   Docker serving
   bind-mounts that resolved directory read-only at `/piper/model` and sets
   `PIPER_MODEL_DIR` to the container path; a host path in an environment
   variable alone is not reachable from inside the container.
-  What every runtime hands the program is `serving.WorkloadEnv`. The port
+  What every runtime hands the program is `folderserver.Spec.Env`. The port
   reaches it as `PIPER_SERVICE_PORT`: `run.port`, or without one what the driver
   chose, which is `hostserver`'s on docker and baremetal
   ([runtime-drivers](runtime-drivers.md#lifecycle-and-reporting)) and 8000 on
@@ -125,15 +127,15 @@
   returns; don't choose or check a port above the driver. All three
   runtimes (baremetal, docker, k8s) expand `$VAR`, `${VAR}` and `$(VAR)`
   placeholders such as `$PIPER_MODEL_DIR` in `run.command` against the env
-  the workload gets (`internal/process.ExpandArgs`, called by each serving
+  the workload gets (`internal/process.ExpandArgs`, called by each
   driver). A name that is not in it stays as written, for a shell to read; never
   look it up in Piper's own environment, which holds its keys.
 - Serving also has a K8s direct-runtime path:
-  `internal/serving/dispatch/localdriver/k8s.Driver` implements `serving.Driver`
+  `internal/folderserver/k8s.Driver` implements `folderserver.Driver`
   directly against `kubernetes.Interface` (Deployment + Service), the same
   separate-package split as notebook's for the same reason (K8s serving needs
   a Deployment/Service lifecycle, which the kubelet watches, not `hostserver`). A K8s pod cannot reach Piper's local
-  filesystem, so the planner gives this driver `ModelPlan.Fetch`
+  filesystem, so the planner gives this driver `Folder.Fetch`
   (`<runtime.workload_url>/store`, the project token, the key) and the
   driver always delivers the model (artifact or upload) through an
   `artifact-download` init container (`/piper internal artifact-download

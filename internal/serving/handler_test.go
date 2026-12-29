@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/loykin/piper/internal/folderserver"
 	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/project"
@@ -245,7 +246,7 @@ func TestDeleteServiceNotFound(t *testing.T) {
 	router := newServingRouter(HandlerDeps{
 		Services: newStubServingRepo(),
 		Delete: func(_ context.Context, _, name string) error {
-			return fmt.Errorf("%w: service %q", ErrNotFound, name)
+			return fmt.Errorf("%w: service %q", folderserver.ErrNotFound, name)
 		},
 	})
 

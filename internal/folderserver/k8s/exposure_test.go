@@ -19,17 +19,12 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
+	"github.com/loykin/piper/internal/folderserver"
 	"github.com/loykin/piper/internal/manifest"
-	"github.com/loykin/piper/internal/serving"
 )
 
 const plainYAML = `
-apiVersion: piper/v1
-kind: ModelService
-metadata: {name: svc}
 spec:
-  model: {from_upload: m}
-  run: {command: [serve], port: 8080}
   driver:
     k8s:
       image: model-server:latest
@@ -44,30 +39,27 @@ const exposedYAML = plainYAML + `
           rules: [{host: price.example.com}]
 `
 
-func parseSpec(t *testing.T, text string) serving.ModelService {
+func parseSpec(t *testing.T, text string) folderserver.Spec {
 	t.Helper()
-	spec, err := serving.Parse([]byte(text))
+	options, driver, err := folderserver.Server{YAML: text}.Blocks()
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec.Metadata.ProjectID = "proj"
-	return *spec
+	spec := testSpec("proj", "svc")
+	spec.Options, spec.Driver = options, driver
+	return spec
 }
 
-func deploy(t *testing.T, d *Driver, text string) *serving.Service {
+func deploy(t *testing.T, d *Driver, text string) folderserver.Server {
 	t.Helper()
 	spec := parseSpec(t, text)
 	if err := d.ValidateSpec(spec); err != nil {
 		t.Fatal(err)
 	}
-	svc, err := d.Deploy(context.Background(), spec, fetchModel("", "k"), text)
-	if err != nil {
+	if _, err := d.Deploy(context.Background(), spec); err != nil {
 		t.Fatal(err)
 	}
-	if svc.YAML != text {
-		t.Fatal("Deploy changed the YAML to store")
-	}
-	return svc
+	return folderserver.Server{ProjectID: "proj", Name: "svc", YAML: text}
 }
 
 func getService(t *testing.T, client *fake.Clientset) *corev1.Service {
@@ -236,14 +228,14 @@ func TestDeployRefusedByTheCluster(t *testing.T) {
 	client.PrependReactor("create", "ingresses", func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, k8serrors.NewForbidden(schema.GroupResource{Group: "networking.k8s.io", Resource: "ingresses"}, "proj--svc", nil)
 	})
-	if _, err := d.Deploy(ctx, parseSpec(t, exposedYAML), fetchModel("", "k"), exposedYAML); err == nil || !strings.Contains(err.Error(), "forbidden") {
+	if _, err := d.Deploy(ctx, parseSpec(t, exposedYAML)); err == nil || !strings.Contains(err.Error(), "forbidden") {
 		t.Fatalf("Deploy = %v, want the cluster's forbidden", err)
 	}
 	d.observeOnce(ctx)
 	if len(reports) != 0 {
 		t.Fatalf("Observe reported %+v over the failure", <-reports)
 	}
-	if err := d.Stop(ctx, &serving.Service{ProjectID: "proj", Name: "svc", YAML: exposedYAML}); err != nil {
+	if err := d.Stop(ctx, folderserver.Server{ProjectID: "proj", Name: "svc", YAML: exposedYAML}); err != nil {
 		t.Fatal(err)
 	}
 	if list, _ := client.CoreV1().Services("svc-ns").List(ctx, metav1.ListOptions{}); len(list.Items) != 0 {
@@ -279,13 +271,13 @@ func TestStopWaitsForTheAddressToBeGone(t *testing.T) {
 		time.Sleep(10 * time.Second)
 		// Observe is not held up, and the service is not over yet.
 		d.observeOnce(ctx)
-		if r := <-reports; r.status != serving.StatusRunning || len(reports) != 0 || len(done) != 0 {
+		if r := <-reports; r.status != folderserver.StatusRunning || len(reports) != 0 || len(done) != 0 {
 			t.Fatalf("while waiting: report %+v, %d more, stop returned %t", r, len(reports), len(done) != 0)
 		}
 		if err := <-done; err != nil {
 			t.Fatal(err)
 		}
-		if r := <-reports; r.status != serving.StatusStopped {
+		if r := <-reports; r.status != folderserver.StatusStopped {
 			t.Fatalf("report = %+v, want stopped", r)
 		}
 		deploy(t, d, plainYAML)
@@ -368,9 +360,9 @@ func TestDeployWithoutAPort(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	d, _ := newTestDriver(t, client, time.Hour)
 	spec := testSpec("proj", "svc")
-	spec.Spec.Run.Port = 0
-	spec.Spec.Driver.K8s.IngressTemplate = &manifest.IngressTemplate{}
-	svc, err := d.Deploy(t.Context(), spec, fetchModel("run", "key"), "")
+	spec.Port = 0
+	spec.Driver.K8s.IngressTemplate = &manifest.IngressTemplate{}
+	svc, err := d.Deploy(t.Context(), spec)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loykin/piper/internal/artifact"
+	"github.com/loykin/piper/internal/folderserver"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/upload"
 )
@@ -66,7 +68,7 @@ type ModelServiceRun struct {
 // There is no raw location (docs/design/project-isolation.md §2.1).
 type ModelRef struct {
 	// FromArtifact references an artifact produced by a Pipeline run.
-	FromArtifact *ArtifactRef `yaml:"from_artifact,omitempty"`
+	FromArtifact *artifact.Ref `yaml:"from_artifact,omitempty"`
 	// FromUpload is the name of an upload in this project.
 	FromUpload string `yaml:"from_upload,omitempty"`
 }
@@ -93,10 +95,21 @@ func (m ModelRef) Label() string {
 	return "upload:" + m.FromUpload
 }
 
-// ArtifactRef identifies a specific artifact from a Pipeline step.
-type ArtifactRef struct {
-	Pipeline string `yaml:"pipeline"` // Pipeline metadata.name
-	Step     string `yaml:"step"`     // step name
-	Artifact string `yaml:"artifact"` // outputs[].name
-	Run      string `yaml:"run"`      // "latest" | <run-id>
+// ContainerModelDir is where a container has the model.
+const ContainerModelDir = "/piper/model"
+
+// server is what a driver runs for the service. PIPER_MODEL_DIR carries the folder.
+func (s ModelService) server(model folderserver.Folder) folderserver.Spec {
+	return folderserver.Spec{
+		ProjectID:  s.Metadata.ProjectID,
+		Name:       s.Metadata.Name,
+		Folder:     model,
+		FolderEnv:  "PIPER_MODEL_DIR",
+		MountPath:  ContainerModelDir,
+		Command:    s.Spec.Run.Command,
+		Port:       s.Spec.Run.Port,
+		HealthPath: s.Spec.Run.HealthPath,
+		Options:    s.Spec.Options,
+		Driver:     s.Spec.Driver,
+	}
 }

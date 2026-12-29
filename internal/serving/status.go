@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/loykin/piper/internal/event"
+	"github.com/loykin/piper/internal/folderserver"
 )
 
 // StatusSink persists backend-observed service state independently from the
@@ -34,7 +35,7 @@ func (s *StatusSink) Update(ctx context.Context, projectID, name, status, reason
 		return fmt.Errorf("serving: get status target: %w", err)
 	}
 	if svc == nil {
-		return fmt.Errorf("%w: service %q", ErrNotFound, name)
+		return fmt.Errorf("%w: service %q", folderserver.ErrNotFound, name)
 	}
 	previousStatus := svc.Status
 	if status == "" {

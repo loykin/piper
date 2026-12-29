@@ -18,7 +18,6 @@ import (
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/serving"
-	"github.com/loykin/piper/internal/serving/servingdriver"
 	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/testutil"
 )
@@ -76,8 +75,8 @@ spec:
 	deadline := time.Now().Add(2 * time.Minute)
 	var svc *serving.Service
 	for {
-		svc, err := p.repos.Serving.Get(context.Background(), projectID, "docker-upload-svc")
-		if err != nil {
+		var err error
+		if svc, err = p.repos.Serving.Get(context.Background(), projectID, "docker-upload-svc"); err != nil {
 			t.Fatal(err)
 		}
 		if svc != nil && svc.Status == serving.StatusRunning {
@@ -105,8 +104,8 @@ spec:
 	}
 	wantSource := objectkey.LocalPath(p.store.(*storage.LocalStore).Root(), objectkey.Upload(projectID, "resnet50"))
 	mounts := inspect.Container.Mounts
-	if len(mounts) != 1 || mounts[0].Source != wantSource || mounts[0].Destination != servingdriver.ContainerModelDir || mounts[0].RW {
-		t.Fatalf("container mounts = %+v, want %s read-only at %s", mounts, wantSource, servingdriver.ContainerModelDir)
+	if len(mounts) != 1 || mounts[0].Source != wantSource || mounts[0].Destination != serving.ContainerModelDir || mounts[0].RW {
+		t.Fatalf("container mounts = %+v, want %s read-only at %s", mounts, wantSource, serving.ContainerModelDir)
 	}
 
 	resp, err := http.Get(svc.Endpoint + "/weights/model.txt")

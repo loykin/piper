@@ -1,7 +1,7 @@
 // Package access owns how a workload reaches the artifact store
 // (docs/design/project-isolation.md §6, the planAccess owner): the store URL
 // and project token a step gets, the step's local input and output roots, a
-// service's model folder, and the /store routes workloads call back into.
+// served folder, and the /store routes workloads call back into.
 //
 // Each concern has one implementation per strategy; the composition root
 // (internal/execplane/runtime_composition.go) picks one of each for the
@@ -11,9 +11,9 @@
 //	                     inputs and outputs under WorkRoot
 //	        StoreSteps:  WorkloadURL + "/store" with the project token,
 //	                     inputs and outputs at /piper-inputs, /piper-outputs
-//	Models  HostModels:  a host folder (under the built-in store's root, or
+//	Folders HostFolders: a host folder (under the built-in store's root, or
 //	                     a copy under CacheRoot)
-//	        FetchModels: a fetch through WorkloadURL + "/store" with the
+//	        FetchFolders: a fetch through WorkloadURL + "/store" with the
 //	                     project token
 //
 // A project token is
@@ -45,13 +45,12 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/loykin/piper/internal/artifact"
+	"github.com/loykin/piper/internal/folderserver"
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/security"
-	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/storage"
 )
 
@@ -152,50 +151,50 @@ func (s StoreSteps) Step(ctx context.Context, projectID string) (StepPlan, error
 	}, nil
 }
 
-// FetchModels gives a service a fetch of its model folder through /store
+// FetchFolders gives a server a fetch of its folder through /store
 // with the project token; the raw store credentials never reach the
 // workload (k8s).
-type FetchModels struct {
+type FetchFolders struct {
 	WorkloadURL string // runtime.workload_url
 	Tokens      *Tokens
 }
 
-// Model plans how a service of projectID gets the model folder m.
-func (f FetchModels) Model(ctx context.Context, projectID string, m artifact.Model) (serving.ModelPlan, error) {
+// Folder plans how a server of projectID gets the stored folder at key.
+func (f FetchFolders) Folder(ctx context.Context, projectID, key string) (folderserver.Folder, error) {
 	token, err := f.Tokens.Token(ctx, projectID)
 	if err != nil {
-		return serving.ModelPlan{}, err
+		return folderserver.Folder{}, err
 	}
-	return serving.ModelPlan{Fetch: &serving.ModelFetch{
+	return folderserver.Folder{Fetch: &folderserver.Fetch{
 		Access: Access{StorageURL: workloadStoreURL(f.WorkloadURL), Token: token},
-		Key:    m.Key,
+		Key:    key,
 	}}, nil
 }
 
-// HostModels gives a service a host folder (baremetal, docker): the folder
+// HostFolders gives a server a host folder (baremetal, docker): the folder
 // itself under the built-in store's root, or a copy of a remote store's
-// folder under CacheRoot, fetched at every start as FetchModels does.
-type HostModels struct {
+// folder under CacheRoot, fetched at every start as FetchFolders does.
+type HostFolders struct {
 	Store     storage.Store
 	CacheRoot string // OutputDir/cache
 }
 
-// Model plans how a service of projectID gets the model folder m.
-func (h HostModels) Model(ctx context.Context, _ string, m artifact.Model) (serving.ModelPlan, error) {
+// Folder plans how a server of projectID gets the stored folder at key.
+func (h HostFolders) Folder(ctx context.Context, _, key string) (folderserver.Folder, error) {
 	if ls, ok := h.Store.(*storage.LocalStore); ok {
-		return serving.ModelPlan{HostDir: objectkey.LocalPath(ls.Root(), m.Key)}, nil
+		return folderserver.Folder{HostDir: objectkey.LocalPath(ls.Root(), key)}, nil
 	}
-	dest := objectkey.LocalPath(h.CacheRoot, m.Key)
-	if err := h.copyModel(ctx, m.Key, dest); err != nil {
-		return serving.ModelPlan{}, fmt.Errorf("copy model %s to this host: %w", m.Key, err)
+	dest := objectkey.LocalPath(h.CacheRoot, key)
+	if err := h.copyFolder(ctx, key, dest); err != nil {
+		return folderserver.Folder{}, fmt.Errorf("copy %s to this host: %w", key, err)
 	}
-	return serving.ModelPlan{HostDir: dest}, nil
+	return folderserver.Folder{HostDir: dest}, nil
 }
 
-// copyModel makes dest hold what the store has under key now. The files
+// copyFolder makes dest hold what the store has under key now. The files
 // arrive in a sibling folder first, so a failed download leaves dest alone.
 // dest itself stays: a running container has that very folder mounted.
-func (h HostModels) copyModel(ctx context.Context, key, dest string) error {
+func (h HostFolders) copyFolder(ctx context.Context, key, dest string) error {
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		return err
 	}

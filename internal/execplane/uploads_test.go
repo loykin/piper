@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/loykin/piper/internal/workloadlog"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +13,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/loykin/piper/internal/folderserver"
+	"github.com/loykin/piper/internal/workloadlog"
 
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline/run"
@@ -180,23 +182,23 @@ func TestUploadCreateRejectsBadInput(t *testing.T) {
 // of it so a test can tell whether a running version was touched.
 type recordingServiceDriver struct {
 	mu      sync.Mutex
-	deploys []serving.ResolvedModel
+	deploys []folderserver.Spec
 	stops   int
 }
 
-func (d *recordingServiceDriver) ValidateSpec(serving.ModelService) error { return nil }
+func (d *recordingServiceDriver) ValidateSpec(folderserver.Spec) error { return nil }
 
-func (d *recordingServiceDriver) Deploy(_ context.Context, spec serving.ModelService, model serving.ResolvedModel, yaml string) (*serving.Service, error) {
+func (d *recordingServiceDriver) Deploy(_ context.Context, spec folderserver.Spec) (folderserver.Placement, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.deploys = append(d.deploys, model)
-	return &serving.Service{Status: serving.StatusRunning, Endpoint: "http://127.0.0.1:1", YAML: yaml}, nil
+	d.deploys = append(d.deploys, spec)
+	return folderserver.Placement{Endpoint: "http://127.0.0.1:1"}, nil
 }
-func (*recordingServiceDriver) Logs(context.Context, *serving.Service, string, bool, func(workloadlog.Line) error) error {
+func (*recordingServiceDriver) Logs(context.Context, folderserver.Server, string, bool, func(workloadlog.Line) error) error {
 	return nil
 }
-func (*recordingServiceDriver) RemoveLog(context.Context, *serving.Service) error { return nil }
-func (d *recordingServiceDriver) Stop(context.Context, *serving.Service) error {
+func (*recordingServiceDriver) RemoveLog(context.Context, folderserver.Server) error { return nil }
+func (d *recordingServiceDriver) Stop(context.Context, folderserver.Server) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.stops++
@@ -255,9 +257,9 @@ func TestServiceFromUploadRestartWithoutUpload(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("deploy = %d %s", rec.Code, rec.Body.String())
 	}
-	model := driver.deploys[0]
-	if model.RunID != "" || model.Fetch != nil || !strings.Contains(filepath.ToSlash(model.HostDir), "/projects/"+projectID+"/uploads/") {
-		t.Fatalf("resolved model = %+v", model)
+	model := driver.deploys[0].Folder
+	if model.Fetch != nil || !strings.Contains(filepath.ToSlash(model.HostDir), "/projects/"+projectID+"/uploads/") {
+		t.Fatalf("model folder = %+v", model)
 	}
 	if data, err := os.ReadFile(filepath.Join(model.HostDir, "weights", "w.bin")); err != nil || string(data) != "weights" {
 		t.Fatalf("model folder %s: %q, %v", model.HostDir, data, err)
@@ -313,8 +315,8 @@ func TestServiceRedeployWithMissingArtifactKeepsRunningVersion(t *testing.T) {
 	if rec := serve(router, replaceRequest(projectID, serviceYAML("predictor", artifact))); rec.Code != http.StatusCreated {
 		t.Fatalf("redeploy with artifact = %d %s", rec.Code, rec.Body.String())
 	}
-	if deploys, stops := driver.counts(); deploys != 2 || stops != 1 || driver.deploys[1].RunID != "run-1" {
-		t.Fatalf("driver deploys=%d stops=%d model=%+v", deploys, stops, driver.deploys[1])
+	if deploys, stops := driver.counts(); deploys != 2 || stops != 1 || !strings.Contains(driver.deploys[1].Folder.HostDir, "run-1") {
+		t.Fatalf("driver deploys=%d stops=%d spec=%+v", deploys, stops, driver.deploys[1])
 	}
 }
 

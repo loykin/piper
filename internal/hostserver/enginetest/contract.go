@@ -117,6 +117,29 @@ func RunContract(t *testing.T, open func(t *testing.T, kind string) Opened) {
 			t.Fatal("the other one was stopped too")
 		}
 	})
+	t.Run("one name in two kinds", func(t *testing.T) {
+		h, other := first(t), host{t, open(t, "another-kind")}
+		a, b := server(t, "same"), server(t, "same")
+		h.run(a, httpServer(a.Port))
+		other.run(b, httpServer(b.Port))
+		h.ready(a)
+		other.ready(b)
+		for _, piper := range []struct {
+			host
+			own hostserver.Server
+		}{{first(t), a}, {host{t, open(t, "another-kind")}, b}} {
+			if found, _ := piper.recover(); !slices.Equal(found, []hostserver.Server{piper.own}) {
+				t.Fatalf("found %+v, want %+v", found, piper.own)
+			}
+		}
+		h.stop(a)
+		if err := h.RemoveLog("contract", a.Name); err != nil {
+			t.Fatalf("RemoveLog: %v", err)
+		}
+		if !answers(b, "/ready") || len(other.logged(b.Name, false)) == 0 {
+			t.Fatal("the other kind lost its server or its log")
+		}
+	})
 	t.Run("found by the next Piper", func(t *testing.T) {
 		h, stopped, crashed := first(t), server(t, "stopped"), server(t, "crashed")
 		for _, s := range []hostserver.Server{stopped, crashed} {

@@ -1,0 +1,129 @@
+// Package folderserver is the contract of the drivers that run a program over a
+// stored folder: a model for serving. A driver knows the folder and not what is in
+// it. Each component that runs such servers has its own instance of the driver, made
+// with the names that keep its servers apart, and its own rows.
+package folderserver
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/loykin/piper/internal/history"
+	"github.com/loykin/piper/internal/manifest"
+	"github.com/loykin/piper/internal/proto"
+	"github.com/loykin/piper/internal/workloadlog"
+)
+
+// The states a driver reports.
+const (
+	StatusStarting = "starting"
+	StatusRunning  = "running"
+	StatusStopped  = history.StatusStopped
+	StatusFailed   = history.StatusFailed
+)
+
+// ErrNotFound is the answer to a report about a server that has no row.
+var ErrNotFound = errors.New("server not found")
+
+// Folder is how a workload gets the folder. It is built only by internal/access
+// (HostFolders, FetchFolders) for the installation's runtime; exactly one field is set.
+type Folder struct {
+	// HostDir is the folder on the Piper host: a process reads it there, docker
+	// bind-mounts it read-only at Spec.MountPath.
+	HostDir string
+	// Fetch is set for k8s: an init container downloads Key through
+	// Access (the installation's /store and the project token).
+	Fetch *Fetch
+}
+
+// Fetch names the folder a k8s workload downloads and the store access
+// it downloads it with.
+type Fetch struct {
+	Access proto.Access
+	Key    string
+}
+
+// Spec is one server to run.
+type Spec struct {
+	ProjectID string
+	Name      string
+
+	Folder    Folder
+	FolderEnv string // the variable that tells the program where the folder is
+	MountPath string // where a container has the folder
+
+	Command    []string
+	Port       int    // zero: the driver chooses
+	HealthPath string // empty: "/"
+
+	Options manifest.SpecOptions
+	Driver  manifest.DriverSpec
+}
+
+// Env is what every runtime gives the program, before the user's options.env: the
+// folder at dir, the server's name, and the port it must listen on.
+func (s Spec) Env(dir string, port int) map[string]string {
+	return map[string]string{
+		s.FolderEnv:          dir,
+		"PIPER_SERVICE_NAME": s.Name,
+		"PIPER_SERVICE_PORT": strconv.Itoa(port),
+	}
+}
+
+// Placement is where a driver put a server.
+type Placement struct {
+	Endpoint  string
+	Namespace string // k8s only
+}
+
+// Server is a deployed server, with the YAML it was deployed from.
+type Server struct {
+	ProjectID string
+	Name      string
+	YAML      string
+}
+
+// Blocks reads spec.options and spec.driver, which every manifest has, of the stored
+// YAML. It does not validate: a rule that is newer than the server must not keep it
+// from being stopped, or hide its log.
+func (s Server) Blocks() (manifest.SpecOptions, manifest.DriverSpec, error) {
+	var stored struct {
+		Spec struct {
+			Options manifest.SpecOptions `yaml:"options"`
+			Driver  manifest.DriverSpec  `yaml:"driver"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal([]byte(s.YAML), &stored); err != nil {
+		return manifest.SpecOptions{}, manifest.DriverSpec{}, fmt.Errorf("read the stored YAML: %w", err)
+	}
+	return stored.Spec.Options, stored.Spec.Driver, nil
+}
+
+// Driver runs servers on the installation's runtime. Piper calls it in-process;
+// implementations talk directly to Kubernetes, Docker, or the local process
+// supervisor.
+type Driver interface {
+	// ValidateSpec is the runtime's only gate: it rejects a spec this runtime
+	// cannot run before the caller touches any record, so the user gets a 400
+	// instead of a failed server. Every implementation checks placement.runtime
+	// against its own runtime and what it needs from its driver block (docker: an
+	// image; k8s: an image and a namespace in runtime.namespaces). Spec.Folder may
+	// be empty.
+	ValidateSpec(spec Spec) error
+	// Deploy starts the server and returns before it runs; its states are reported
+	// from then on.
+	Deploy(ctx context.Context, spec Spec) (Placement, error)
+	// Stop ends the deployment and reports it stopped before returning nil.
+	// That is the driver's last report for this deployment; the next Deploy of
+	// the name is a new one.
+	Stop(ctx context.Context, s Server) error
+	// Logs reads the log the runtime keeps of s as workloadlog.Read does,
+	// with the values of its env masked.
+	Logs(ctx context.Context, s Server, cursor string, follow bool, emit func(workloadlog.Line) error) error
+	// RemoveLog deletes what the runtime still keeps of a stopped server's log.
+	RemoveLog(ctx context.Context, s Server) error
+}

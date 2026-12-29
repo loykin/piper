@@ -11,10 +11,14 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/loykin/piper/internal/access"
-	"github.com/loykin/piper/internal/artifact"
 	"github.com/loykin/piper/internal/credential"
 	"github.com/loykin/piper/internal/docker"
 	"github.com/loykin/piper/internal/event"
+	"github.com/loykin/piper/internal/folderserver"
+	"github.com/loykin/piper/internal/folderserver/host"
+	folderdocker "github.com/loykin/piper/internal/folderserver/host/docker"
+	folderprocess "github.com/loykin/piper/internal/folderserver/host/process"
+	folderk8s "github.com/loykin/piper/internal/folderserver/k8s"
 	"github.com/loykin/piper/internal/hostserver"
 	hostdocker "github.com/loykin/piper/internal/hostserver/docker"
 	hostprocess "github.com/loykin/piper/internal/hostserver/process"
@@ -31,11 +35,6 @@ import (
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/queue"
 	"github.com/loykin/piper/internal/serving"
-	servinglocaldriver "github.com/loykin/piper/internal/serving/dispatch/localdriver"
-	servingk8sdriver "github.com/loykin/piper/internal/serving/dispatch/localdriver/k8s"
-	"github.com/loykin/piper/internal/serving/servingdriver"
-	servingdocker "github.com/loykin/piper/internal/serving/servingdriver/docker"
-	servingprocess "github.com/loykin/piper/internal/serving/servingdriver/process"
 	"github.com/loykin/piper/internal/statsstore"
 	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/store/execstore"
@@ -96,11 +95,11 @@ func composeRuntimeSettings(cfg Config) RuntimeSettings {
 }
 
 // workloadAccess is how this installation's workloads reach the artifact
-// store (internal/access): one step strategy, one model strategy, and the
+// store (internal/access): one step strategy, one folder strategy, and the
 // /store routes, chosen here once for the runtime.
 type workloadAccess struct {
 	prepareStep   func(ctx context.Context, task *proto.Task) (access.StepPlan, error)
-	planModel     func(ctx context.Context, projectID string, m artifact.Model) (serving.ModelPlan, error)
+	planFolder    func(ctx context.Context, projectID, key string) (folderserver.Folder, error)
 	registerStore func(gin.IRoutes)
 }
 
@@ -112,17 +111,17 @@ func composeAccess(cfg Config, store storage.Store, storeURL string, projects pr
 	tokens := &access.Tokens{Key: []byte(cfg.Server.WorkloadKey), Projects: projects}
 	mountStore := func(r gin.IRoutes) { tokens.RegisterStore(r, store) }
 	storeSteps := access.StoreSteps{WorkloadURL: cfg.Runtime.WorkloadURL, Tokens: tokens}
-	hostModels := access.HostModels{Store: store, CacheRoot: objectkey.CacheRoot(cfg.OutputDir)}
+	hostFolders := access.HostFolders{Store: store, CacheRoot: objectkey.CacheRoot(cfg.OutputDir)}
 	switch cfg.Runtime.Type {
 	case RuntimeBaremetal:
 		slog.Warn("baremetal runtime: workloads run as the server's OS user; projects are not isolated from each other (ADR 0007)")
 		steps := access.DirectSteps{StoreURL: storeURL, StoreToken: cfg.Storage.Token, WorkRoot: objectkey.WorkRoot(cfg.OutputDir)}
-		return workloadAccess{prepareStep: access.PrepareStep(store, steps.Step), planModel: hostModels.Model, registerStore: func(gin.IRoutes) {}}, nil
+		return workloadAccess{prepareStep: access.PrepareStep(store, steps.Step), planFolder: hostFolders.Folder, registerStore: func(gin.IRoutes) {}}, nil
 	case RuntimeDocker:
-		return workloadAccess{prepareStep: access.PrepareStep(store, storeSteps.Step), planModel: hostModels.Model, registerStore: mountStore}, nil
+		return workloadAccess{prepareStep: access.PrepareStep(store, storeSteps.Step), planFolder: hostFolders.Folder, registerStore: mountStore}, nil
 	case RuntimeK8s:
-		models := access.FetchModels{WorkloadURL: cfg.Runtime.WorkloadURL, Tokens: tokens}
-		return workloadAccess{prepareStep: access.PrepareStep(store, storeSteps.Step), planModel: models.Model, registerStore: mountStore}, nil
+		folders := access.FetchFolders{WorkloadURL: cfg.Runtime.WorkloadURL, Tokens: tokens}
+		return workloadAccess{prepareStep: access.PrepareStep(store, storeSteps.Step), planFolder: folders.Folder, registerStore: mountStore}, nil
 	default:
 		return workloadAccess{}, fmt.Errorf("runtime.type must be k8s, docker, or baremetal")
 	}
@@ -159,17 +158,23 @@ func pipelineMetaDir(cfg Config) string {
 	return filepath.Join(cfg.OutputDir, "pipeline-meta")
 }
 
+// servingPortRange is where a service without run.port gets one. It is below the ports
+// the operating system gives to outgoing connections, which could take it while
+// the model loads.
+const servingPortRange = "20000-29999"
+
 func composeServingRuntime(cfg Config, repos *execstore.Repos, credentials *credential.Store) (servingRuntime, error) {
 	var result servingRuntime
-	var driver serving.Driver
+	var driver folderserver.Driver
 	statusSink := serving.NewStatusSink(repos.Serving)
 
 	// Docker and baremetal share the local driver and the life of a server
 	// (hostserver); they differ in the engine and in how a service starts on it.
-	local := func(engine hostserver.Engine, backend servingdriver.Driver) (serving.Driver, error) {
-		d := servinglocaldriver.New(servinglocaldriver.Config{
+	local := func(engine hostserver.Engine, backend host.Backend) (folderserver.Driver, error) {
+		d := host.New(host.Config{
 			Engine:      engine,
-			Driver:      backend,
+			Backend:     backend,
+			PortRange:   servingPortRange,
 			EnvResolver: credentials.ResolveEnv,
 			ReportStatus: func(projectID, name, status, reason string) error {
 				return statusSink.Update(context.Background(), projectID, name, status, reason, "")
@@ -190,17 +195,20 @@ func composeServingRuntime(cfg Config, repos *execstore.Repos, credentials *cred
 			return result, fmt.Errorf("create serving docker client: %w", err)
 		}
 		engine := hostdocker.New(client, "serving")
-		if driver, err = local(engine, servingdocker.New(servingdocker.Config{Network: cfg.Runtime.Docker.Network}, engine)); err != nil {
+		if driver, err = local(engine, folderdocker.New(folderdocker.Config{Network: cfg.Runtime.Docker.Network}, engine)); err != nil {
 			return result, err
 		}
 	case RuntimeBaremetal:
 		engine := hostprocess.New(servingProcessDir(cfg.OutputDir))
 		var err error
-		if driver, err = local(engine, servingprocess.New(engine)); err != nil {
+		if driver, err = local(engine, folderprocess.New(engine)); err != nil {
 			return result, err
 		}
 	case RuntimeK8s:
-		k8s, err := servingk8sdriver.New(servingk8sdriver.Config{
+		k8s, err := folderk8s.New(folderk8s.Config{
+			Kind:                 "serving",
+			ObjectName:           func(projectID, name string) string { return projectID + "--" + name },
+			SecretPrefix:         "piper-svc-",
 			Namespaces:           cfg.Runtime.K8s.Namespaces,
 			Client:               cfg.Runtime.K8s.Client,
 			ArtifactFetcherImage: cfg.Runtime.K8s.PipelineRunnerImage,

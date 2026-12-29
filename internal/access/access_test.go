@@ -23,7 +23,6 @@ import (
 	"github.com/johannesboyne/gofakes3/backend/s3mem"
 
 	"github.com/loykin/piper/internal/access"
-	"github.com/loykin/piper/internal/artifact"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/proto"
@@ -130,14 +129,13 @@ func TestTokenOfRecreatedProjectIsRejected(t *testing.T) {
 	}
 }
 
-// HostModels gives a host folder: the built-in store's own folder, or a
+// HostFolders gives a host folder: the built-in store's own folder, or a
 // remote store's folder copied under the cache root at every start.
-// FetchModels gives a fetch through /store with the project token.
-func TestModelPlanPerRuntime(t *testing.T) {
+// FetchFolders gives a fetch through /store with the project token.
+func TestFolderPerRuntime(t *testing.T) {
 	ctx := context.Background()
 	projects := openProjects(t, "proj-a")
 	key := objectkey.Upload("proj-a", "u1")
-	m := artifact.Model{Key: key}
 
 	root := t.TempDir()
 	ls, err := storage.NewLocal(filepath.Join(root, "store"))
@@ -154,8 +152,8 @@ func TestModelPlanPerRuntime(t *testing.T) {
 		}
 	}
 	cacheRoot := filepath.Join(t.TempDir(), "cache")
-	local := access.HostModels{Store: ls, CacheRoot: cacheRoot}
-	plan, err := local.Model(ctx, "proj-a", m)
+	local := access.HostFolders{Store: ls, CacheRoot: cacheRoot}
+	plan, err := local.Folder(ctx, "proj-a", key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,8 +161,8 @@ func TestModelPlanPerRuntime(t *testing.T) {
 		t.Fatalf("local store plan = %+v, want HostDir %s", plan, want)
 	}
 
-	remote := access.HostModels{Store: ms, CacheRoot: cacheRoot}
-	plan, err = remote.Model(ctx, "proj-a", m)
+	remote := access.HostFolders{Store: ms, CacheRoot: cacheRoot}
+	plan, err = remote.Folder(ctx, "proj-a", key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +183,7 @@ func TestModelPlanPerRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, _ := os.Stat(plan.HostDir)
-	again, err := remote.Model(ctx, "proj-a", m)
+	again, err := remote.Folder(ctx, "proj-a", key)
 	if err != nil || again.HostDir != plan.HostDir {
 		t.Fatalf("second plan = %+v, %v", again, err)
 	}
@@ -199,8 +197,8 @@ func TestModelPlanPerRuntime(t *testing.T) {
 	if err := ms.Delete(ctx, key+"/weights.bin", key+"/sub/new.txt"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := remote.Model(ctx, "proj-a", m); err == nil {
-		t.Fatal("Model of a deleted folder succeeded")
+	if _, err := remote.Folder(ctx, "proj-a", key); err == nil {
+		t.Fatal("Folder of a deleted folder succeeded")
 	}
 	if got := readTree(t, plan.HostDir); len(got) != 2 {
 		t.Fatalf("copy after a failed fetch = %v", got)
@@ -210,8 +208,8 @@ func TestModelPlanPerRuntime(t *testing.T) {
 	}
 
 	tokens := newTokens(projects)
-	k := access.FetchModels{WorkloadURL: "http://piper:8080/", Tokens: tokens}
-	plan, err = k.Model(ctx, "proj-a", m)
+	k := access.FetchFolders{WorkloadURL: "http://piper:8080/", Tokens: tokens}
+	plan, err = k.Folder(ctx, "proj-a", key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,8 +218,8 @@ func TestModelPlanPerRuntime(t *testing.T) {
 		plan.Fetch.Access != (access.Access{StorageURL: "http://piper:8080/store", Token: token}) {
 		t.Fatalf("fetch plan = %+v (fetch %+v)", plan, plan.Fetch)
 	}
-	if _, err := k.Model(ctx, "missing", m); err == nil {
-		t.Fatal("fetch Model of an unknown project succeeded")
+	if _, err := k.Folder(ctx, "missing", key); err == nil {
+		t.Fatal("Folder of an unknown project succeeded")
 	}
 }
 

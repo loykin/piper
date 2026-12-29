@@ -14,8 +14,8 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/util/wait"
 
+	"github.com/loykin/piper/internal/folderserver"
 	k8smanifest "github.com/loykin/piper/internal/manifest/k8s"
-	"github.com/loykin/piper/internal/serving"
 )
 
 // addressGoneLimit is how long Stop waits for a controller to clean up after a
@@ -23,15 +23,15 @@ import (
 const addressGoneLimit = time.Minute
 
 // objectMeta is what Piper sets on the Deployment, Service and Ingress of a
-// service.
-func (d *Driver) objectMeta(spec serving.ModelService) metav1.ObjectMeta {
-	projectID, name := spec.Metadata.ProjectID, spec.Metadata.Name
+// server.
+func (d *Driver) objectMeta(spec folderserver.Spec) metav1.ObjectMeta {
+	projectID, name := spec.ProjectID, spec.Name
 	annotations := k8smanifest.WorkloadAnnotations(name)
 	annotations[k8smanifest.AnnotationProjectID] = projectID
 	return metav1.ObjectMeta{
-		Name:        servingResourceName(projectID, name),
-		Namespace:   spec.Spec.Driver.K8s.Namespace,
-		Labels:      k8smanifest.WorkloadLabels(d.cfg.ClusterName, "serving", servingKey(projectID, name)),
+		Name:        d.objectName(projectID, name),
+		Namespace:   spec.Driver.K8s.Namespace,
+		Labels:      k8smanifest.WorkloadLabels(d.cfg.ClusterName, d.cfg.Kind, workloadKey(projectID, name)),
 		Annotations: annotations,
 	}
 }
@@ -59,15 +59,15 @@ func withTemplateMeta(piper, template metav1.ObjectMeta) metav1.ObjectMeta {
 	return out
 }
 
-func serviceObject(spec serving.ModelService, meta metav1.ObjectMeta) *corev1.Service {
+func serviceObject(spec folderserver.Spec, meta metav1.ObjectMeta) *corev1.Service {
 	svc := &corev1.Service{ObjectMeta: meta}
-	if t := spec.Spec.Driver.K8s.ServiceTemplate; t != nil {
+	if t := spec.Driver.K8s.ServiceTemplate; t != nil {
 		svc.ObjectMeta = withTemplateMeta(meta, t.ObjectMeta)
 		svc.Spec = *t.Spec.DeepCopy()
 	}
 	svc.Spec.Selector = meta.Labels
 
-	port := int32(spec.Spec.Run.Port)
+	port := int32(spec.Port)
 	hasRunPort := slices.ContainsFunc(svc.Spec.Ports, func(p corev1.ServicePort) bool {
 		return p.Port == port && (p.Protocol == "" || p.Protocol == corev1.ProtocolTCP)
 	})
@@ -85,8 +85,8 @@ func serviceObject(spec serving.ModelService, meta metav1.ObjectMeta) *corev1.Se
 }
 
 // ingressObject is owned by svc, so it ends with it.
-func ingressObject(spec serving.ModelService, meta metav1.ObjectMeta, svc *corev1.Service) *networkingv1.Ingress {
-	t := spec.Spec.Driver.K8s.IngressTemplate
+func ingressObject(spec folderserver.Spec, meta metav1.ObjectMeta, svc *corev1.Service) *networkingv1.Ingress {
+	t := spec.Driver.K8s.IngressTemplate
 	ingress := &networkingv1.Ingress{ObjectMeta: withTemplateMeta(meta, t.ObjectMeta), Spec: *t.Spec.DeepCopy()}
 	blockDeletion := true
 	ingress.OwnerReferences = []metav1.OwnerReference{{
@@ -94,7 +94,7 @@ func ingressObject(spec serving.ModelService, meta metav1.ObjectMeta, svc *corev
 	}}
 	backend := networkingv1.IngressBackend{Service: &networkingv1.IngressServiceBackend{
 		Name: meta.Name,
-		Port: networkingv1.ServiceBackendPort{Number: int32(spec.Spec.Run.Port)},
+		Port: networkingv1.ServiceBackendPort{Number: int32(spec.Port)},
 	}}
 	if len(ingress.Spec.Rules) == 0 {
 		ingress.Spec.DefaultBackend = &backend
@@ -130,7 +130,7 @@ func (d *Driver) removeAddress(ctx context.Context, ns, name string) error {
 		return false, err
 	})
 	if err != nil {
-		return fmt.Errorf("k8sdriver: waiting for the deleted Service %s/%s to be gone: %w; stop the service again", ns, name, err)
+		return fmt.Errorf("k8sdriver: waiting for the deleted Service %s/%s to be gone: %w; stop it again", ns, name, err)
 	}
 	return nil
 }

@@ -23,7 +23,7 @@ func TestDeployStartsFromPodTemplate(t *testing.T) {
 	class := "nvidia"
 	limits := corev1.ResourceList{"example.com/fpga": resource.MustParse("1")}
 	spec := testSpec("proj", "svc")
-	tpl := &spec.Spec.Driver.K8s.PodTemplate
+	tpl := &spec.Driver.K8s.PodTemplate
 	tpl.Labels = map[string]string{"team": "ml", k8smanifest.LabelWorkloadID: "someone-else"}
 	tpl.Spec.RuntimeClassName = &class
 	tpl.Spec.NodeSelector = map[string]string{"gpu": "yes"}
@@ -33,10 +33,10 @@ func TestDeployStartsFromPodTemplate(t *testing.T) {
 		{Name: "serving", Image: "ignored", Resources: corev1.ResourceRequirements{Limits: limits},
 			VolumeMounts: []corev1.VolumeMount{{Name: "shm", MountPath: "/dev/shm"}}},
 	}
-	if _, err := d.Deploy(context.Background(), spec, fetchModel("", "k/"), "yaml"); err != nil {
+	if _, err := d.Deploy(context.Background(), spec); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	dep, err := client.AppsV1().Deployments("svc-ns").Get(context.Background(), servingResourceName("proj", "svc"), metav1.GetOptions{})
+	dep, err := client.AppsV1().Deployments("svc-ns").Get(context.Background(), "proj--svc", metav1.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,20 +71,20 @@ func TestDeployPassesOptionsEnv(t *testing.T) {
 		return []string{env[0].Name + "=s3cret-" + projectID}, nil
 	}
 	spec := testSpec("proj", "svc")
-	spec.Spec.Run.Command = []string{"serve", "--model=$PIPER_MODEL_DIR", "--name=$MODEL_NAME", "--port=$PIPER_SERVICE_PORT", "--key=$API_KEY"}
-	spec.Spec.Options.Env = []manifest.EnvVar{
+	spec.Command = []string{"serve", "--model=$PIPER_MODEL_DIR", "--name=$MODEL_NAME", "--port=$PIPER_SERVICE_PORT", "--key=$API_KEY"}
+	spec.Options.Env = []manifest.EnvVar{
 		{Name: "MODEL_NAME", Value: "iris"},
 		{Name: "API_KEY", ValueFrom: &manifest.EnvVarSource{CredentialRef: &manifest.CredentialRef{Name: "c", Key: "k"}}},
 	}
-	if _, err := d.Deploy(context.Background(), spec, fetchModel("", "k/"), "yaml"); err != nil {
+	if _, err := d.Deploy(context.Background(), spec); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
-	dep, _ := client.AppsV1().Deployments("svc-ns").Get(context.Background(), servingResourceName("proj", "svc"), metav1.GetOptions{})
+	dep, _ := client.AppsV1().Deployments("svc-ns").Get(context.Background(), "proj--svc", metav1.GetOptions{})
 	c := dep.Spec.Template.Spec.Containers[0]
 	if want := []string{"--model=/piper/model", "--name=iris", "--port=8080", "--key=$(API_KEY)"}; !slices.Equal(c.Args, want) {
 		t.Fatalf("args = %q, want %q", c.Args, want)
 	}
-	secretName := accessSecretName("proj", "svc")
+	secretName := d.accessSecretName("proj", "svc")
 	last := c.Env[len(c.Env)-1]
 	if last.Name != "API_KEY" || last.ValueFrom.SecretKeyRef.Name != secretName {
 		t.Fatalf("API_KEY = %+v, want a reference to %s", last, secretName)

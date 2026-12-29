@@ -10,11 +10,11 @@ import (
 	"testing"
 
 	dockerinfra "github.com/loykin/piper/internal/docker"
+	"github.com/loykin/piper/internal/folderserver/host"
 	"github.com/loykin/piper/internal/hostserver"
 	hostdocker "github.com/loykin/piper/internal/hostserver/docker"
 	"github.com/loykin/piper/internal/hostserver/enginetest"
 	"github.com/loykin/piper/internal/manifest"
-	"github.com/loykin/piper/internal/serving/servingdriver"
 )
 
 func openServingDockerE2E(t *testing.T) (e *hostdocker.Engine, run func(hostserver.Server, func(hostserver.Exit))) {
@@ -33,7 +33,7 @@ func openServingDockerE2E(t *testing.T) (e *hostdocker.Engine, run func(hostserv
 	e = hostdocker.New(client, "serving-e2e") // not the services of a Piper on this host
 	return e, func(s hostserver.Server, onExit func(hostserver.Exit)) {
 		t.Helper()
-		if err := New(Config{}, e).Run(t.Context(), s, servingdriver.RunRequest{
+		if err := New(Config{}, e).Run(t.Context(), s, host.RunRequest{
 			Driver:  manifest.DriverSpec{Docker: &manifest.DriverDockerSpec{Image: image}},
 			Command: []string{"python", "-m", "http.server", strconv.Itoa(s.Port), "--bind", "0.0.0.0"},
 		}, onExit); err != nil {

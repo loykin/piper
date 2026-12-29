@@ -65,8 +65,8 @@ func TestServiceRestartKeepsDeployedRun(t *testing.T) {
 	if got := serviceRunID(t, p, projectID, "predictor"); got != "run-1" {
 		t.Fatalf("run_id after restart = %q, want run-1", got)
 	}
-	if n, _ := driver.counts(); n != 2 || driver.deploys[1].RunID != "run-1" {
-		t.Fatalf("driver deploys=%d, restart model=%+v, want run-1", n, driver.deploys[len(driver.deploys)-1])
+	if n, _ := driver.counts(); n != 2 || !strings.Contains(driver.deploys[1].Folder.HostDir, "run-1") {
+		t.Fatalf("driver deploys=%d, restart spec=%+v, want run-1", n, driver.deploys[len(driver.deploys)-1])
 	}
 
 	// A redeploy of the same YAML re-resolves "latest".

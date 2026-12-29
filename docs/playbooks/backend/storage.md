@@ -37,8 +37,8 @@ Storage keys and what each workload may reach are defined in [the architecture o
   [design §6](../../design/project-isolation.md#6-access-path-step-5)), as
   one strategy per concern that `composeAccess`
   (`internal/execplane/runtime_composition.go`) picks for the runtime:
-  steps `DirectSteps` (baremetal) or `StoreSteps` (docker, k8s); models
-  `HostModels` (baremetal, docker) or `FetchModels` (k8s); `/store` mounted
+  steps `DirectSteps` (baremetal) or `StoreSteps` (docker, k8s); folders
+  `HostFolders` (baremetal, docker) or `FetchFolders` (k8s); `/store` mounted
   for docker and k8s. Dispatch backends call the composed step planner
   (`PlanStep(ctx, task.ProjectID)`) right before
   `Driver.Start` (recovery re-dispatch goes through the same path) and put
@@ -50,8 +50,8 @@ Storage keys and what each workload may reach are defined in [the architecture o
   | `Access` | the server's own store URL (incl. an injected s3 credential) and `storage.token` | `runtime.workload_url` + `/store`, project token |
   | `InputDir` / `OutputDir` | `OutputDir/work` (`objectkey.WorkRoot`) | `/piper-inputs`, `/piper-outputs` |
 
-  Serving calls the composed model planner (`Model(ctx, p, artifact.Model)`) for the model
-  folder (`serving.ModelPlan`, see [Model folders](#model-folders-for-serving)).
+  Serving calls the composed folder planner (`Folder(ctx, p, key)`) for the model
+  folder (`folderserver.Folder`, see [Model folders](#model-folders-for-serving)).
   Nothing else builds a store URL for a workload, rewrites `file://`, or
   names the `/store` route: a lint (`scripts/check-store-route.sh`,
   `make lint`) fails on a `"/store` literal outside `internal/access`.
@@ -169,7 +169,7 @@ Every key is under its project:
     and k8s the same layout is under `/piper-outputs` inside the container.
     `InputDir` uses the same layout.
   - `OutputDir/cache/` (`objectkey.CacheRoot`): staged copies of
-    remote-store objects at their key, made by `HostModels.Model`.
+    remote-store objects at their key, made by `HostFolders.Folder`.
 - A lint (`scripts/check-objectkey.sh`, run by `make lint` in CI) fails on
   a string literal starting with `projects/` or `snapshots/`, the literal
   `"/runs/"`, or `filepath.Join(…OutputDir…, …RunID…)` outside
@@ -207,26 +207,25 @@ it means:
   the request's project.
 
 `artifact.Resolver` (`internal/artifact/resolver.go`) is the one place that
-turns a ModelService source into a store key. `Resolve(ctx, projectID, ref)`
-returns `Model{RunID, Key}`:
+turns what a manifest names into a store key. It returns `Folder{RunID, Key}`:
 
-- `from_upload: <name>` → the upload row of *that project*
-  (`UploadRepo.GetByName`) → `objectkey.Upload(project, id)`.
-- `from_artifact` → the run of *that project* (`RunRepo.Get(projectID, …)`,
+- `Upload` (`from_upload: <name>`) → the upload of *that project* →
+  `objectkey.Upload(project, name)`.
+- `Artifact` (`from_artifact`, an `artifact.Ref`) → the run of *that project* (`RunRepo.Get(projectID, …)`,
   or the latest succeeded run of the pipeline in that project). A run of
   another project is "not found" (A8). It requires at least one object
   under `objectkey.Artifact(project, run, step, artifact)` in the store —
   the workspace copy is never read (A5).
 
-Every "does not exist" case wraps `serving.ErrModelNotFound`, which the
+Every "does not exist" case matches `artifact.ErrNotFound`, which the
 serving API maps to 400 (deploy and restart).
 
 ### Model folders for serving
 
-`Resolve` answers only "which folder". How the workload gets it is
-the composed model planner (`access.HostModels` or `access.FetchModels`,
-`Model(ctx, projectID, m)`), which returns a `serving.ModelPlan` per runtime (the types are in `internal/serving`, the driver
-contract):
+The resolver answers only "which folder". How the workload gets it is
+the composed folder planner (`access.HostFolders` or `access.FetchFolders`,
+`Folder(ctx, projectID, key)`), which returns a `folderserver.Folder` per runtime (the type is part of the
+driver contract):
 
 - baremetal and docker: `HostDir`. With a `*storage.LocalStore` it is the
   folder itself, `objectkey.LocalPath(store.Root(), key)`. With a remote

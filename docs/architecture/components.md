@@ -301,9 +301,10 @@ Model services.
   `server.data_dir/serving-processes/`, which `Recover` adopts at startup.
   Manager writes rows and runtime fields (`Upsert`, `SetRuntime`);
   the sink writes status+reason+endpoint only (`SetStatusEndpoint`).
-- **Interfaces**: `serving.Driver` (`ValidateSpec`, the runtime's only
-  gate; `Deploy` with a `ResolvedModel`: the
-  run id and the `ModelPlan` from the composed model planner (`access.HostModels` / `FetchModels`), a host folder for
+- **Interfaces**: an instance of `folderserver.Driver`, whose drivers run a program
+  over a stored folder and know nothing of models (`ValidateSpec`, the runtime's only
+  gate; `Deploy` with a `folderserver.Spec` that Manager makes of the ModelService,
+  with the folder from `access.HostFolders` / `FetchFolders`: a host folder for
   baremetal/docker or a `/store` fetch for k8s; `Logs`, see
   [logs-metrics](#logs-metrics)); resolves `from_artifact` /
   `from_upload` through `internal/artifact.Resolver` (which folder).
@@ -313,8 +314,8 @@ Model services.
 - **Must not**: hand a workload the store's own URL or credentials; the k8s
   access Secret (`piper-svc-<hash>-access`) is a file on the
   `artifact-download` init container only.
-- **Code**: `internal/serving`, `internal/serving/dispatch/localdriver{,/k8s}`,
-  `internal/serving/servingdriver/*`, `internal/execplane/service_api.go`,
+- **Code**: `internal/serving`, `internal/folderserver` (the driver contract, with its
+  drivers in `host` and `k8s`), `internal/execplane/service_api.go`,
   `internal/history` and `internal/hostserver` (shared with [notebooks](#notebooks)).
 - **Leaves**: [serving](../playbooks/backend/serving.md). Its predict
   proxy follows [contract-workload-proxy](#contract-workload-proxy).
@@ -322,10 +323,10 @@ Model services.
 ### storage
 Artifact store and the workload `/store`.
 - **Does**: one object store per installation, always required (startup
-  fails without it); artifact resolution for serving (which
-  folder, `internal/artifact`); how a workload reaches the store
+  fails without it); finding the folder of an artifact or upload
+  (`internal/artifact`); how a workload reaches the store
   (`internal/access`, the `planAccess` owner): a step's store access and
-  input/output roots, a service's model folder (`HostModels` / `FetchModels`: host
+  input/output roots, a service's model folder (`HostFolders` / `FetchFolders`: host
   folder, staged under the cache root for a remote store, or a `/store`
   fetch on k8s), project tokens, and the project-scoped `/store` endpoint
   for docker/k8s workloads, for every backend.
@@ -622,7 +623,7 @@ there.
 | <a id="contract-store"></a>contract-store | `PUT`/`GET /store/*key`, `GET /store/?list=1&prefix=…` + project token (`ppt1.<p>.<mac>`); key or prefix must be under `projects/<p>/` (else 403), no token 401, no `DELETE` | docker/k8s workloads (steps; the k8s serving `artifact-download` init container) → `internal/access` on the installation that runs them, served only on its workload listener (`runtime.workload_addr`; the Home process's own or a Member's), never on `server.http_addr` | [storage#configuration-and-reachability](../playbooks/backend/storage.md#configuration-and-reachability); [ADR 0005](../decisions/0005-storage-configured-in-one-place.md), [ADR 0007](../decisions/0007-projects-isolate-workload-data.md) |
 | <a id="contract-rest"></a>contract-rest | REST API | `internal/controlplane` (Home routes and relays), `internal/execplane` (Member routers) + domain handlers → UI, CLI, clients. `GET /api/system/federation/members` joins the directory with each Member's connection state from the Home's routing (`membertunnel.Remotes`); the UI disables a Member that is not `connected`. The Home serves `GET`/`POST /api/projects/{p}/agent-tokens` and `DELETE …/agent-tokens/{id}` when the auth composition issues agent tokens (`GET /api/capabilities` `agent_tokens`); only the create's `201 AgentTokenCreated` carries the secret. Every 4xx/5xx body is the `Error` schema (`httpx.ErrorResponse`); every definition (YAML, params) in a response is returned as stored ([ADR 0012](../decisions/0012-definitions-are-returned-as-stored.md)); spec enums match their Go constants (contract tests in `internal/execplane/openapi_*_test.go`) | [openapi.yaml](../reference/openapi.yaml), [api-conventions](../playbooks/backend/api-conventions.md) |
 | <a id="contract-db"></a>contract-db | DB schema and migrations | [store](#store) → every repository caller | `internal/store/migrations/{control,execution}/{sqlite,postgres}`, one baseline per set with its own goose version table; no cross-plane FK; FK rules in [deletion](../playbooks/backend/deletion.md); no data migration before release: [ADR 0008](../decisions/0008-no-pre-release-compatibility.md) |
-| <a id="contract-runtime-driver"></a>contract-runtime-driver | Pipeline / notebook / serving driver interfaces and result reporting; below the last two on docker and baremetal, `hostserver.Engine` | managers, queue → k8s / docker / baremetal drivers, picked once in `internal/execplane/runtime_composition.go` | [runtime-drivers](../playbooks/backend/runtime-drivers.md); [ADR 0001](../decisions/0001-one-runtime-per-installation.md); [execution model](execution-model.md) |
+| <a id="contract-runtime-driver"></a>contract-runtime-driver | Pipeline / notebook / folder server (serving) driver interfaces and result reporting; below the last two on docker and baremetal, `hostserver.Engine` | managers, queue → k8s / docker / baremetal drivers, picked once in `internal/execplane/runtime_composition.go` | [runtime-drivers](../playbooks/backend/runtime-drivers.md); [ADR 0001](../decisions/0001-one-runtime-per-installation.md); [execution model](execution-model.md) |
 | <a id="contract-mcp"></a>contract-mcp | MCP tools and resources for notebook execution over Streamable HTTP at `/api/projects/{p}/mcp` only: POST carries JSON-RPC, GET answers 405 (`Allow: POST`, no standalone SSE stream), DELETE ends the caller's own session (204; any other session id 404); only a successful `initialize` opens a session. Auth: an agent token or the session credential as the bearer, checked on the Home after its Origin/Host edge check; a browser on an `mcp.allowed_origins` origin gets its preflight answered and `Access-Control-Allow-Origin` (no credentials mode). `initialize` negotiates: a supported requested version is answered as is, any other with the newest; a missing, null or empty `protocolVersion` is refused (-32602) and opens no session; supported `2025-11-25` and `2025-06-18`. The session keeps the negotiated version, and every later request (POST, DELETE) must carry exactly it in `MCP-Protocol-Version`, else 400. A POST body is one JSON-RPC message; a batch array answers Invalid Request (-32600) | MCP clients → the Home's MCP route → `internal/notebook/execution/mcp` (protocol in `internal/mcp`) | [ADR 0004](../decisions/0004-notebook-execution-is-mcp-only.md), [notebooks#access](../playbooks/backend/notebooks.md#access) |
 | <a id="contract-events"></a>contract-events | In-process event bus of one execution plane | queue, managers, `internal/execplane` → alerting, and the project event stream `GET /api/projects/{p}/events` on the Member router (SSE, that project's events only; the Home relays it to the owner over the HTTP stream). Infra events have no HTTP consumer. Publishing never waits: a subscriber more than 64 events behind loses the event, and the bus logs its type | `internal/event` (no playbook yet) |
 | <a id="contract-member-rpc"></a>contract-member-rpc | Project lifecycle calls (`memberclient.Client`): `CreateProject` (idempotent: the owner creates its own `projects` row before the Home writes the directory entry; an unreachable Member fails it and the Home answers 503), `DeleteProject` (the whole project delete on the owning Member, including its own `projects` row; an unreachable Member fails it and the Home answers 503), and the per-call delegation signature (`SignDelegation` / `VerifyDelegation`: keyed with the transport's delegation key, bound to a random nonce that the Member endpoint accepts once within the 60 s lifetime). No other typed call exists: every other project request, the run domain included, is HTTP over [contract-member-project-relay](#contract-member-project-relay). Calls are not retried | Home: the project `BeforeCreate` / `BeforeDelete` hooks (`internal/controlplane/router.go`) through `memberclient.RoutingClient` and a Member transport (`membertunnel.InProcess` for the Local Member, the tunnel for a remote one; both sign every call) → Member: `membertunnel.Endpoint` verifies, then the execution plane's `member` (`internal/execplane/member.go`) | `internal/memberclient` (`client.go`, `auth.go`), `internal/membertunnel`; [design/federation.md#trust-model](../design/federation.md#trust-model); home: [federation](#federation) |

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/loykin/piper/internal/artifact"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/serving"
 )
@@ -29,7 +30,7 @@ func (p *App) deployService(ctx context.Context, projectID string, yamlBytes []b
 		return nil, err
 	}
 	// Validate, then resolve, then replace: a spec the manager would reject
-	// or a model that does not exist (serving.ErrModelNotFound) answers
+	// or a model that does not exist (artifact.ErrNotFound) answers
 	// before the running version is stopped.
 	if err := p.serving.manager.Validate(*svc); err != nil {
 		return nil, err
@@ -61,15 +62,21 @@ func (p *App) deployService(ctx context.Context, projectID string, yamlBytes []b
 // resolveServiceModel resolves ref in projectID (which folder) and plans
 // how this runtime's workload gets that folder (composeAccess).
 func (p *App) resolveServiceModel(ctx context.Context, projectID string, ref serving.ModelRef) (serving.ResolvedModel, error) {
-	m, err := p.resolver.Resolve(ctx, projectID, ref)
+	var stored artifact.Folder
+	var err error
+	if ref.FromArtifact != nil {
+		stored, err = p.resolver.Artifact(ctx, projectID, *ref.FromArtifact)
+	} else {
+		stored, err = p.resolver.Upload(ctx, projectID, ref.FromUpload)
+	}
 	if err != nil {
 		return serving.ResolvedModel{}, err
 	}
-	plan, err := p.access.planModel(ctx, projectID, m)
+	folder, err := p.access.planFolder(ctx, projectID, stored.Key)
 	if err != nil {
 		return serving.ResolvedModel{}, err
 	}
-	return serving.ResolvedModel{RunID: m.RunID, ModelPlan: plan}, nil
+	return serving.ResolvedModel{RunID: stored.RunID, Folder: folder}, nil
 }
 
 func (p *App) StopService(ctx context.Context, projectID, name string) error {
@@ -90,7 +97,7 @@ func (p *App) RestartService(ctx context.Context, projectID, name string) error 
 	}
 	// The run the service was deployed from, not the YAML's "latest": a
 	// Restart serves the same model. If that run or its artifact is gone the
-	// resolver answers serving.ErrModelNotFound.
+	// resolver answers artifact.ErrNotFound.
 	_, err = p.deployService(ctx, projectID, []byte(rec.YAML), rec.RunID)
 	return err
 }

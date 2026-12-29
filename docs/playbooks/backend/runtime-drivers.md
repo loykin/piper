@@ -17,7 +17,7 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   `IfNotPresent`, docker/baremetal concurrency 4) and what the settings API
   reports (`composeRuntimeSettings`). A difference between runtimes is a
   method or value on the owner's interface that each implementation
-  provides (`ValidateSpec`, `ValidatePipeline`, `ModelDir`, `DirectSteps` vs
+  provides (`ValidateSpec`, `ValidatePipeline`, `FolderPath`, `DirectSteps` vs
   `StoreSteps`), never an `if runtime == …` on a shared path.
 - Runtime names live in `internal/manifest/runtime.go`
   (`manifest.RuntimeBaremetal/Docker/K8s`). Outside composition and config
@@ -165,14 +165,20 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   `Access` is `runtime.workload_url` + `/store`, which reaches the
   installation's workload listener (`runtime.workload_addr`), never the
   control listener (`server.http_addr`).
-- A serving driver gets its model the same way: `ResolvedModel.ModelPlan`
-  from the composed model planner — a host folder (`HostDir`,
-  `access.HostModels`) for baremetal and docker (docker mounts it read-only
-  at `/piper/model`; `servingdriver.Driver.ModelDir` says which path
-  `$PIPER_MODEL_DIR` names), a `/store` fetch (`access.FetchModels`)
+- `internal/folderserver` runs a program over a stored folder: a model, for serving.
+  Its drivers do not know which component they work for. Each component makes its own
+  instance in `runtime_composition.go`, with the values that keep its servers apart:
+  on K8s the workload label (also the container's name), the object names and the
+  prefix of the access Secret; on docker the kind of the engine; on baremetal its
+  directory; on both hosts the port range. Never compare the kind inside a driver.
+- Such a driver gets its folder the same way: `Spec.Folder`
+  from the composed folder planner — a host folder (`HostDir`,
+  `access.HostFolders`) for baremetal and docker (docker mounts it read-only
+  at `Spec.MountPath`; `host.Backend.FolderPath` says which path the program is told
+  in the variable `Spec.FolderEnv`), a `/store` fetch (`access.FetchFolders`)
   (`Fetch`) for k8s, delivered as the `access.json` file of a `piper-*`
   Secret mounted only into the `artifact-download` init container. A
-  serving driver never chooses a model path, downloads, or holds store
+  driver never chooses the path, downloads, or holds store
   configuration itself ([serving](serving.md)).
 - `placement` has only a `runtime` field (`internal/manifest.PlacementSpec`), so
   `placement.worker`, `placement.label` and any other unknown key are rejected
@@ -184,7 +190,7 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   step resolves and an allowed k8s namespace), called before a run starts
   and when a template version is submitted; notebooks in
   `notebook.Driver.ValidateSpec` (plus `ValidateNewVolume` on the path that
-  provisions a volume); services in `serving.Driver.ValidateSpec`. Dispatch,
+  provisions a volume); services in `folderserver.Driver.ValidateSpec`. Dispatch,
   `Start` and `Deploy` do not check it again.
 
 ## Kubernetes

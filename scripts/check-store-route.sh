@@ -3,7 +3,7 @@
 # a string literal starting with "/store". internal/access owns the route, the
 # URL workloads get (WorkloadURL + "/store") and its authorization
 # (docs/design/project-isolation.md §6); everything else goes through
-# access (StoreSteps, FetchModels, Tokens.RegisterStore, IsStoreRoute).
+# access (StoreSteps, FetchFolders, Tokens.RegisterStore, IsStoreRoute).
 #
 # Checked in non-test .go files (tracked and untracked). Comment lines are
 # ignored. _test.go files and docs are not checked. No allowlist.

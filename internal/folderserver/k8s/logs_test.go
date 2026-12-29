@@ -11,13 +11,13 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/loykin/piper/internal/folderserver"
 	"github.com/loykin/piper/internal/manifest"
-	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/workloadlog"
 	"github.com/loykin/piper/internal/workloadlog/logtest"
 )
 
-func readLog(t *testing.T, client kubernetes.Interface, svc *serving.Service) []string {
+func readLog(t *testing.T, client kubernetes.Interface, svc folderserver.Server) []string {
 	t.Helper()
 	d, _ := newTestDriver(t, client, time.Hour)
 	var lines []string
@@ -39,16 +39,16 @@ func TestServiceLogHidesEnv(t *testing.T) {
 		return []string{"PASSWORD=hunter2-secret"}, nil
 	}
 	spec := testSpec("proj", "svc")
-	spec.Spec.Options.Env = []manifest.EnvVar{{Name: "PASSWORD", ValueFrom: &manifest.EnvVarSource{CredentialRef: &manifest.CredentialRef{Name: "c", Key: "k"}}}}
-	if _, err := deployer.Deploy(ctx, spec, fetchModel("", "projects/proj/uploads/u1/"), testYAML); err != nil {
+	spec.Options.Env = []manifest.EnvVar{{Name: "PASSWORD", ValueFrom: &manifest.EnvVarSource{CredentialRef: &manifest.CredentialRef{Name: "c", Key: "k"}}}}
+	if _, err := deployer.Deploy(ctx, spec); err != nil {
 		t.Fatal(err)
 	}
-	name := servingResourceName("proj", "svc")
+	name := "proj--svc"
 	deployment, err := cluster.AppsV1().Deployments("svc-ns").Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	secret, err := cluster.CoreV1().Secrets("svc-ns").Get(ctx, accessSecretName("proj", "svc"), metav1.GetOptions{})
+	secret, err := cluster.CoreV1().Secrets("svc-ns").Get(ctx, deployer.accessSecretName("proj", "svc"), metav1.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,14 +60,14 @@ func TestServiceLogHidesEnv(t *testing.T) {
 		"deployments/" + name: deployment, "secrets/" + secret.Name: secret, "svc-ns/pods": pods,
 	}, "2026-12-27T00:00:01Z logging in with hunter2-secret\n")
 
-	got := readLog(t, client, &serving.Service{ProjectID: "proj", Name: "svc", YAML: testYAML})
+	got := readLog(t, client, testServer)
 	if want := []string{"logging in with [REDACTED]"}; !slices.Equal(got, want) {
 		t.Fatalf("log = %q, want %q", got, want)
 	}
 }
 
 func TestLogsOfAServiceWithoutWorkloadHasNoLines(t *testing.T) {
-	if got := readLog(t, fake.NewSimpleClientset(), &serving.Service{ProjectID: "proj", Name: "gone", YAML: testYAML}); len(got) != 0 {
+	if got := readLog(t, fake.NewSimpleClientset(), folderserver.Server{ProjectID: "proj", Name: "gone", YAML: testYAML}); len(got) != 0 {
 		t.Fatalf("log = %q", got)
 	}
 }

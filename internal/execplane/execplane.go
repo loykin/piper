@@ -75,7 +75,7 @@ type App struct {
 	access             workloadAccess            // planAccess: step access, model plans, /store (composeAccess)
 	runtimeSettings    RuntimeSettings           // what Settings reports about the runtime (composeRuntimeSettings)
 	pipelineValidator  pipeline.RuntimeValidator // the runtime's pipeline gate: run start (runlifecycle) and template submit
-	resolver           *artifact.Resolver        // serving model resolver
+	resolver           *artifact.Resolver        // finds the stored folder a manifest names
 	backend            queue.ExecutionBackend
 	liveStepLogs       stepLogReader
 	events             *event.Hub

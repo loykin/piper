@@ -5,15 +5,15 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/loykin/piper/internal/folderserver/host"
 	"github.com/loykin/piper/internal/hostserver"
 	hostprocess "github.com/loykin/piper/internal/hostserver/process"
 	"github.com/loykin/piper/internal/manifest"
-	"github.com/loykin/piper/internal/serving/servingdriver"
 )
 
 // A host process needs nothing from the driver blocks and serves the host
 // folder itself.
-func TestValidateSpecAndModelDir(t *testing.T) {
+func TestValidateSpecAndFolderPath(t *testing.T) {
 	d := New(nil)
 	if err := d.ValidateSpec(manifest.DriverSpec{}); err != nil {
 		t.Fatal(err)
@@ -21,8 +21,8 @@ func TestValidateSpecAndModelDir(t *testing.T) {
 	if err := d.ValidateSpec(manifest.DriverSpec{Placement: manifest.PlacementSpec{Runtime: "docker"}}); err == nil {
 		t.Fatal("docker placement accepted")
 	}
-	if got := d.ModelDir("/host/model"); got != "/host/model" {
-		t.Fatalf("ModelDir = %q, want the host folder", got)
+	if got := d.FolderPath("/host/model", "/piper/model"); got != "/host/model" {
+		t.Fatalf("FolderPath = %q, want the host folder", got)
 	}
 }
 
@@ -30,7 +30,7 @@ func TestValidateSpecAndModelDir(t *testing.T) {
 func TestRun(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "out")
 	exited := make(chan hostserver.Exit, 1)
-	if err := New(hostprocess.New(t.TempDir())).Run(t.Context(), hostserver.Server{ProjectID: "p", Name: "s", Port: 18080}, servingdriver.RunRequest{
+	if err := New(hostprocess.New(t.TempDir())).Run(t.Context(), hostserver.Server{ProjectID: "p", Name: "s", Port: 18080}, host.RunRequest{
 		Driver:  manifest.DriverSpec{Process: &manifest.DriverProcessSpec{GPUs: "1"}},
 		Command: []string{"sh", "-c", `printf %s "$MODEL:$CUDA_VISIBLE_DEVICES" > ` + out},
 		Env:     map[string]string{"MODEL": "iris"},

@@ -8,14 +8,17 @@ import (
 	network_ "github.com/moby/moby/api/types/network"
 	dockerclient "github.com/moby/moby/client"
 
+	"github.com/loykin/piper/internal/folderserver/host"
 	"github.com/loykin/piper/internal/hostserver"
 	"github.com/loykin/piper/internal/manifest"
-	"github.com/loykin/piper/internal/serving/servingdriver"
 )
+
+// mountPath is where the container has the folder.
+const mountPath = "/piper/model"
 
 var demo = hostserver.Server{ProjectID: "project-a", Name: "demo", Port: 18080, ReadyPath: "/"}
 
-func options(t *testing.T, req servingdriver.RunRequest) dockerclient.ContainerCreateOptions {
+func options(t *testing.T, req host.RunRequest) dockerclient.ContainerCreateOptions {
 	t.Helper()
 	if req.Driver.Docker == nil {
 		req.Driver.Docker = &manifest.DriverDockerSpec{}
@@ -34,7 +37,7 @@ func options(t *testing.T, req servingdriver.RunRequest) dockerclient.ContainerC
 // The container answers on the loopback interface only: what reaches a service from
 // the network goes through Piper, which asks who it is.
 func TestContainerIsPublishedOnLoopback(t *testing.T) {
-	got := options(t, servingdriver.RunRequest{})
+	got := options(t, host.RunRequest{})
 	if got.Config.Image != "model:test" || got.HostConfig.NetworkMode != "bridge" {
 		t.Fatalf("image = %q, network = %q", got.Config.Image, got.HostConfig.NetworkMode)
 	}
@@ -45,7 +48,7 @@ func TestContainerIsPublishedOnLoopback(t *testing.T) {
 }
 
 func TestDeployAppliesDockerResourcesAndGPUs(t *testing.T) {
-	created := options(t, servingdriver.RunRequest{
+	created := options(t, host.RunRequest{
 		Driver: manifest.DriverSpec{Docker: &manifest.DriverDockerSpec{
 			CPUs:     "1.5",
 			MemLimit: "512m",
@@ -73,7 +76,7 @@ func TestDeployAppliesDockerResourcesAndGPUs(t *testing.T) {
 }
 
 func TestDeployAppliesProcessGPUSelectorWhenDockerHasNoDeviceRequests(t *testing.T) {
-	created := options(t, servingdriver.RunRequest{
+	created := options(t, host.RunRequest{
 		Driver: manifest.DriverSpec{Process: &manifest.DriverProcessSpec{GPUs: "all"}},
 	})
 	if len(created.HostConfig.Resources.DeviceRequests) != 1 || created.HostConfig.Resources.DeviceRequests[0].Count != -1 {
@@ -83,16 +86,16 @@ func TestDeployAppliesProcessGPUSelectorWhenDockerHasNoDeviceRequests(t *testing
 
 func TestDeployMountsModelDirectoryReadOnly(t *testing.T) {
 	modelDir := t.TempDir()
-	created := options(t, servingdriver.RunRequest{
-		ModelDir: modelDir,
-		Env:      map[string]string{"PIPER_MODEL_DIR": servingdriver.ContainerModelDir},
+	created := options(t, host.RunRequest{
+		HostDir: modelDir, MountPath: mountPath,
+		Env: map[string]string{"PIPER_MODEL_DIR": mountPath},
 	})
 	mounts := created.HostConfig.Mounts
 	if len(mounts) != 1 {
 		t.Fatalf("mounts = %#v", mounts)
 	}
 	wantSource, _ := filepath.Abs(modelDir)
-	if mounts[0].Source != wantSource || mounts[0].Target != servingdriver.ContainerModelDir || !mounts[0].ReadOnly {
+	if mounts[0].Source != wantSource || mounts[0].Target != mountPath || !mounts[0].ReadOnly {
 		t.Fatalf("model mount = %#v", mounts[0])
 	}
 }
@@ -101,19 +104,19 @@ func TestDeployMountsModelDirectoryReadOnly(t *testing.T) {
 // $PIPER_MODEL_DIR resolves to the container mount path, matching the
 // baremetal supervisor and the k8s driver.
 func TestDeployExpandsCommandPlaceholders(t *testing.T) {
-	created := options(t, servingdriver.RunRequest{
+	created := options(t, host.RunRequest{
 		Command: []string{"$PIPER_MODEL_DIR/serve", "--model", "${PIPER_MODEL_DIR}", "--name", "$(PIPER_SERVICE_NAME)"},
 		Env: map[string]string{
-			"PIPER_MODEL_DIR":    servingdriver.ContainerModelDir,
+			"PIPER_MODEL_DIR":    mountPath,
 			"PIPER_SERVICE_NAME": "demo",
 		},
 	})
 	cfg := created.Config
-	wantEntry := servingdriver.ContainerModelDir + "/serve"
+	wantEntry := mountPath + "/serve"
 	if len(cfg.Entrypoint) != 1 || cfg.Entrypoint[0] != wantEntry {
 		t.Fatalf("Entrypoint = %#v, want [%q]", cfg.Entrypoint, wantEntry)
 	}
-	wantCmd := []string{"--model", servingdriver.ContainerModelDir, "--name", "demo"}
+	wantCmd := []string{"--model", mountPath, "--name", "demo"}
 	if len(cfg.Cmd) != len(wantCmd) {
 		t.Fatalf("Cmd = %#v, want %#v", cfg.Cmd, wantCmd)
 	}
@@ -126,7 +129,7 @@ func TestDeployExpandsCommandPlaceholders(t *testing.T) {
 
 // Docker needs driver.docker.image, also with an empty placement, and serves
 // the model at the read-only container mount.
-func TestValidateSpecAndModelDir(t *testing.T) {
+func TestValidateSpecAndFolderPath(t *testing.T) {
 	d := New(Config{}, nil)
 	if err := d.ValidateSpec(manifest.DriverSpec{}); err == nil {
 		t.Fatal("spec without an image accepted")
@@ -138,7 +141,7 @@ func TestValidateSpecAndModelDir(t *testing.T) {
 	if err := d.ValidateSpec(manifest.DriverSpec{Placement: manifest.PlacementSpec{Runtime: "k8s"}, Docker: image}); err == nil {
 		t.Fatal("k8s placement accepted")
 	}
-	if got := d.ModelDir("/host/model"); got != servingdriver.ContainerModelDir {
-		t.Fatalf("ModelDir = %q, want %q", got, servingdriver.ContainerModelDir)
+	if got := d.FolderPath("/host/model", mountPath); got != mountPath {
+		t.Fatalf("FolderPath = %q, want %q", got, mountPath)
 	}
 }

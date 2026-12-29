@@ -19,7 +19,7 @@ import (
 
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/pipeline"
-	"github.com/loykin/piper/internal/serving/servingdriver"
+	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/testutil"
 	"gopkg.in/yaml.v3"
 )
@@ -488,7 +488,7 @@ spec:
 
 	// Exercise the local-store path end to end: notebook PVC -> pipeline
 	// snapshot -> master /store -> pipeline Job reads it -> pipeline artifact
-	// -> serving container downloads it into servingdriver.ContainerModelDir.
+	// -> serving container downloads it into serving.ContainerModelDir.
 	nb := k8sE2EGetNotebook(t, serverURL, nbName)
 	volumeID, _ := nb["volume_id"].(string)
 	if volumeID == "" {
@@ -595,10 +595,10 @@ spec:
     k8s:
       image: alpine:3.20
       namespace: %s
-`, triggered.RunID, servingdriver.ContainerModelDir, ns))
+`, triggered.RunID, serving.ContainerModelDir, ns))
 	servingName := k8sE2EServingResourceName("local-store-serving")
 	waitK8sE2EDeployment(t, ns, servingName, 2*time.Minute)
-	modelContents := strings.TrimSpace(kubectl(t, "-n", ns, "exec", "deployment/"+servingName, "-c", "serving", "--", "cat", servingdriver.ContainerModelDir+"/model.txt"))
+	modelContents := strings.TrimSpace(kubectl(t, "-n", ns, "exec", "deployment/"+servingName, "-c", "serving", "--", "cat", serving.ContainerModelDir+"/model.txt"))
 	if modelContents != "local-store-model" {
 		t.Fatalf("downloaded serving artifact = %q, want local-store-model from the template snapshot", modelContents)
 	}

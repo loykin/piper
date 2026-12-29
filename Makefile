@@ -112,7 +112,7 @@ test-docker-notebook-e2e:
 
 test-docker-serving-e2e:
 	PIPER_SERVING_DOCKER_E2E_IMAGE=python:3.12-slim \
-	go test ./internal/serving/servingdriver/docker -run '^TestServingDockerE2E_' -v -count=1 -timeout=6m
+	go test ./internal/folderserver/host/docker -run '^TestServingDockerE2E_' -v -count=1 -timeout=6m
 	PIPER_HOSTSERVER_DOCKER_E2E_IMAGE=python:3.12-slim \
 	go test ./internal/hostserver/docker -run '^TestDockerEngineE2E_' -v -count=1 -timeout=6m
 

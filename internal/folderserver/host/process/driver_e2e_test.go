@@ -14,10 +14,10 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/loykin/piper/internal/folderserver/host"
 	"github.com/loykin/piper/internal/hostserver"
 	"github.com/loykin/piper/internal/hostserver/enginetest"
 	hostprocess "github.com/loykin/piper/internal/hostserver/process"
-	"github.com/loykin/piper/internal/serving/servingdriver"
 	"github.com/loykin/piper/internal/workloadlog"
 )
 
@@ -47,7 +47,7 @@ func runHelper(t *testing.T, e *hostprocess.Engine, s hostserver.Server, onExit 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := New(e).Run(t.Context(), s, servingdriver.RunRequest{
+	if err := New(e).Run(t.Context(), s, host.RunRequest{
 		Command: []string{executable, "-test.run=^TestServingProcessE2EHttpHelper$"},
 		Env:     map[string]string{"PIPER_SERVING_E2E_HTTP_HELPER": "1", "PIPER_SERVING_E2E_PORT": strconv.Itoa(s.Port)},
 	}, onExit); err != nil {

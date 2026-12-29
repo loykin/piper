@@ -3,10 +3,12 @@ package serving
 import (
 	"context"
 	"errors"
-	"github.com/loykin/piper/internal/workloadlog"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/loykin/piper/internal/folderserver"
+	"github.com/loykin/piper/internal/workloadlog"
 
 	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/manifest"
@@ -86,27 +88,21 @@ func (r *stateTestRepo) PurgeHistoryBefore(context.Context, time.Time) (int64, e
 type stateTestDriver struct {
 	stopErr     error
 	validateErr error
-	deployRec   *Service
-	deploySpec  ModelService
+	deployErr   error
+	deployed    folderserver.Spec
 }
 
-func (d *stateTestDriver) ValidateSpec(ModelService) error { return d.validateErr }
+func (d *stateTestDriver) ValidateSpec(folderserver.Spec) error { return d.validateErr }
 
-func (d *stateTestDriver) Deploy(_ context.Context, svc ModelService, _ ResolvedModel, _ string) (*Service, error) {
-	d.deploySpec = svc
-	if d.deployRec != nil {
-		return cloneService(d.deployRec), nil
-	}
-	return nil, errors.New("not implemented")
+func (d *stateTestDriver) Deploy(_ context.Context, spec folderserver.Spec) (folderserver.Placement, error) {
+	d.deployed = spec
+	return folderserver.Placement{}, d.deployErr
 }
-func (*stateTestDriver) Logs(context.Context, *Service, string, bool, func(workloadlog.Line) error) error {
+func (*stateTestDriver) Logs(context.Context, folderserver.Server, string, bool, func(workloadlog.Line) error) error {
 	return nil
 }
-func (*stateTestDriver) RemoveLog(context.Context, *Service) error { return nil }
-func (d *stateTestDriver) Stop(context.Context, *Service) error    { return d.stopErr }
-func (d *stateTestDriver) Restart(_ context.Context, _ ModelService, _ ResolvedModel, _ string) error {
-	return errors.New("not implemented")
-}
+func (*stateTestDriver) RemoveLog(context.Context, folderserver.Server) error { return nil }
+func (d *stateTestDriver) Stop(context.Context, folderserver.Server) error    { return d.stopErr }
 
 // Stop calls the driver first and writes status only after it succeeds,
 // so a driver failure leaves the row as it was: no write, nothing restored.
@@ -147,7 +143,7 @@ func TestStatusSinkStoresOnlyChanges(t *testing.T) {
 func TestManagerReplaceDoesNotDeployWhenStopFails(t *testing.T) {
 	stopErr := errors.New("runtime unavailable")
 	repo := &stateTestRepo{service: &Service{Name: "demo", Status: StatusRunning}}
-	driver := &stateTestDriver{stopErr: stopErr, deployRec: &Service{Name: "demo"}}
+	driver := &stateTestDriver{stopErr: stopErr}
 	m := NewWithStatusSink(repo, driver, nil)
 	spec := ModelService{}
 	spec.Metadata.Name = "demo"
@@ -157,17 +153,14 @@ func TestManagerReplaceDoesNotDeployWhenStopFails(t *testing.T) {
 	if _, err := m.Replace(context.Background(), "project-a", spec, ResolvedModel{}, "yaml"); !errors.Is(err, stopErr) {
 		t.Fatalf("Replace() error = %v, want %v", err, stopErr)
 	}
-	if driver.deploySpec.Metadata.Name != "" {
+	if driver.deployed.Name != "" {
 		t.Fatal("Replace() deployed after stop failure")
 	}
 }
 
 func TestManagerDeployPersistsResolvedRunMetadata(t *testing.T) {
 	repo := &stateTestRepo{}
-	driver := &stateTestDriver{deployRec: &Service{
-		Name:   "demo",
-		Status: StatusStarting,
-	}}
+	driver := &stateTestDriver{}
 	m := NewWithStatusSink(repo, driver, nil)
 	spec := ModelService{}
 	spec.Metadata.Name = "demo"
@@ -178,8 +171,8 @@ func TestManagerDeployPersistsResolvedRunMetadata(t *testing.T) {
 	if err := m.deploy(ctx, "project-a", spec, ResolvedModel{RunID: "run-1"}, "service-yaml"); err != nil {
 		t.Fatalf("Deploy() error: %v", err)
 	}
-	if driver.deploySpec.Metadata.ProjectID != "project-a" {
-		t.Fatalf("driver project ID = %q, want project-a", driver.deploySpec.Metadata.ProjectID)
+	if driver.deployed.ProjectID != "project-a" {
+		t.Fatalf("driver project ID = %q, want project-a", driver.deployed.ProjectID)
 	}
 	if repo.service.ProjectID != "project-a" {
 		t.Fatalf("stored project ID = %q, want project-a", repo.service.ProjectID)
@@ -196,7 +189,7 @@ func TestManagerDeployPersistsResolvedRunMetadata(t *testing.T) {
 // before Deploy reaches the driver or the repository.
 func TestManagerDeployRejectsSpecTheDriverRejects(t *testing.T) {
 	repo := &stateTestRepo{}
-	driver := &stateTestDriver{deployRec: &Service{Name: "demo"}, validateErr: errors.New(`placement.runtime must be "docker" or empty`)}
+	driver := &stateTestDriver{validateErr: errors.New(`placement.runtime must be "docker" or empty`)}
 	m := NewWithStatusSink(repo, driver, nil)
 	spec := ModelService{}
 	spec.Metadata.Name = "demo"
@@ -208,7 +201,7 @@ func TestManagerDeployRejectsSpecTheDriverRejects(t *testing.T) {
 	if err := m.deploy(context.Background(), "project-a", spec, ResolvedModel{}, "yaml"); err == nil {
 		t.Fatal("Deploy() accepted a manifest for another runtime")
 	}
-	if driver.deploySpec.Metadata.Name != "" || repo.service != nil {
+	if driver.deployed.Name != "" || repo.service != nil {
 		t.Fatal("runtime mismatch reached driver or persistence")
 	}
 }
@@ -275,7 +268,7 @@ func TestManagerReplaceArchivesEndedDeployment(t *testing.T) {
 
 			UpdatedAt: failedAt,
 		}}
-		m := NewWithStatusSink(repo, &stateTestDriver{deployRec: &Service{Name: "demo", Status: StatusStarting}}, nil)
+		m := NewWithStatusSink(repo, &stateTestDriver{}, nil)
 		if _, err := m.Replace(context.Background(), "project-a", spec, ResolvedModel{RunID: "run-2"}, "yaml-v2"); err != nil {
 			t.Fatalf("%s: Replace() error: %v", tc.status, err)
 		}
@@ -304,7 +297,7 @@ func TestManagerReplaceArchivesEndedDeployment(t *testing.T) {
 	}
 
 	repo := &stateTestRepo{}
-	m := NewWithStatusSink(repo, &stateTestDriver{deployRec: &Service{Name: "demo", Status: StatusStarting}}, nil)
+	m := NewWithStatusSink(repo, &stateTestDriver{}, nil)
 	if _, err := m.Replace(context.Background(), "project-a", spec, ResolvedModel{RunID: "run-1"}, "yaml-v1"); err != nil {
 		t.Fatalf("Replace() error: %v", err)
 	}
@@ -343,7 +336,7 @@ func TestManagerDeleteNotFound(t *testing.T) {
 	m := NewWithStatusSink(repo, &stateTestDriver{}, nil)
 
 	err := m.Delete(context.Background(), "project-a", "missing")
-	if !errors.Is(err, ErrNotFound) {
+	if !errors.Is(err, folderserver.ErrNotFound) {
 		t.Fatalf("Delete() error = %v, want ErrNotFound", err)
 	}
 }

@@ -3,12 +3,13 @@ package serving
 import (
 	"context"
 	"errors"
-	"github.com/loykin/piper/internal/workloadlog"
 	"testing"
 	"time"
 
 	"github.com/loykin/piper/internal/event"
+	"github.com/loykin/piper/internal/folderserver"
 	"github.com/loykin/piper/internal/manifest"
+	"github.com/loykin/piper/internal/workloadlog"
 )
 
 // reportingDeployDriver reports a status through the sink from inside
@@ -19,24 +20,24 @@ type reportingDeployDriver struct {
 	err    error
 }
 
-func (d *reportingDeployDriver) ValidateSpec(ModelService) error { return nil }
+func (d *reportingDeployDriver) ValidateSpec(folderserver.Spec) error { return nil }
 
-func (d *reportingDeployDriver) Deploy(ctx context.Context, spec ModelService, _ ResolvedModel, _ string) (*Service, error) {
+func (d *reportingDeployDriver) Deploy(ctx context.Context, spec folderserver.Spec) (folderserver.Placement, error) {
 	if d.report != "" {
-		if err := d.sink.Update(ctx, spec.Metadata.ProjectID, spec.Metadata.Name, d.report, "", "http://model:8000"); err != nil {
-			return nil, err
+		if err := d.sink.Update(ctx, spec.ProjectID, spec.Name, d.report, "", "http://model:8000"); err != nil {
+			return folderserver.Placement{}, err
 		}
 	}
 	if d.err != nil {
-		return nil, d.err
+		return folderserver.Placement{}, d.err
 	}
-	return &Service{Status: StatusStarting, Endpoint: "http://model:8000"}, nil
+	return folderserver.Placement{Endpoint: "http://model:8000"}, nil
 }
-func (*reportingDeployDriver) Logs(context.Context, *Service, string, bool, func(workloadlog.Line) error) error {
+func (*reportingDeployDriver) Logs(context.Context, folderserver.Server, string, bool, func(workloadlog.Line) error) error {
 	return nil
 }
-func (*reportingDeployDriver) RemoveLog(context.Context, *Service) error { return nil }
-func (*reportingDeployDriver) Stop(context.Context, *Service) error      { return nil }
+func (*reportingDeployDriver) RemoveLog(context.Context, folderserver.Server) error { return nil }
+func (*reportingDeployDriver) Stop(context.Context, folderserver.Server) error      { return nil }
 
 func statusTestSpec() ModelService {
 	return ModelService{Metadata: manifest.ObjectMeta{Name: "model"}, Spec: ModelServiceSpec{Model: ModelRef{FromUpload: "model"}, Run: ModelServiceRun{Command: []string{"serve"}, Port: 8000}}}
@@ -94,7 +95,7 @@ func TestFailedDeployIsAServiceStatusEvent(t *testing.T) {
 	hub := event.NewHub()
 	events, cancel := hub.Subscribe()
 	defer cancel()
-	m := NewWithStatusSink(&stateTestRepo{}, &stateTestDriver{}, nil) // Deploy answers an error
+	m := NewWithStatusSink(&stateTestRepo{}, &stateTestDriver{deployErr: errors.New("runtime unavailable")}, nil)
 	m.SetEventPublisher(hub)
 	svc := ModelService{}
 	svc.Metadata.Name = "demo"

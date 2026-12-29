@@ -3,11 +3,13 @@ package projectcleanup
 import (
 	"context"
 	"errors"
-	"github.com/loykin/piper/internal/workloadlog"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/loykin/piper/internal/folderserver"
+	"github.com/loykin/piper/internal/workloadlog"
 
 	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/notebook"
@@ -244,16 +246,16 @@ type fakeServiceDriver struct {
 	stopErr error
 }
 
-func (d *fakeServiceDriver) ValidateSpec(serving.ModelService) error { return nil }
+func (d *fakeServiceDriver) ValidateSpec(folderserver.Spec) error { return nil }
 
-func (d *fakeServiceDriver) Deploy(context.Context, serving.ModelService, serving.ResolvedModel, string) (*serving.Service, error) {
-	return nil, errors.New("not implemented")
+func (d *fakeServiceDriver) Deploy(context.Context, folderserver.Spec) (folderserver.Placement, error) {
+	return folderserver.Placement{}, errors.New("not implemented")
 }
-func (*fakeServiceDriver) Logs(context.Context, *serving.Service, string, bool, func(workloadlog.Line) error) error {
+func (*fakeServiceDriver) Logs(context.Context, folderserver.Server, string, bool, func(workloadlog.Line) error) error {
 	return nil
 }
-func (*fakeServiceDriver) RemoveLog(context.Context, *serving.Service) error { return nil }
-func (d *fakeServiceDriver) Stop(context.Context, *serving.Service) error    { return d.stopErr }
+func (*fakeServiceDriver) RemoveLog(context.Context, folderserver.Server) error { return nil }
+func (d *fakeServiceDriver) Stop(context.Context, folderserver.Server) error    { return d.stopErr }
 
 // ---- run fakes ----
 

@@ -3,13 +3,15 @@ package execplane
 import (
 	"context"
 	"errors"
-	"github.com/loykin/piper/internal/workloadlog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/loykin/piper/internal/folderserver"
+	"github.com/loykin/piper/internal/workloadlog"
 
 	"github.com/gin-gonic/gin"
 
@@ -273,16 +275,16 @@ func (r *cleanupTestServiceRepo) PurgeHistoryBefore(context.Context, time.Time) 
 
 type cleanupTestServiceDriver struct{}
 
-func (d *cleanupTestServiceDriver) ValidateSpec(serving.ModelService) error { return nil }
+func (d *cleanupTestServiceDriver) ValidateSpec(folderserver.Spec) error { return nil }
 
-func (d *cleanupTestServiceDriver) Deploy(context.Context, serving.ModelService, serving.ResolvedModel, string) (*serving.Service, error) {
-	return nil, errors.New("not implemented")
+func (d *cleanupTestServiceDriver) Deploy(context.Context, folderserver.Spec) (folderserver.Placement, error) {
+	return folderserver.Placement{}, errors.New("not implemented")
 }
-func (*cleanupTestServiceDriver) Logs(context.Context, *serving.Service, string, bool, func(workloadlog.Line) error) error {
+func (*cleanupTestServiceDriver) Logs(context.Context, folderserver.Server, string, bool, func(workloadlog.Line) error) error {
 	return nil
 }
-func (*cleanupTestServiceDriver) RemoveLog(context.Context, *serving.Service) error { return nil }
-func (d *cleanupTestServiceDriver) Stop(context.Context, *serving.Service) error    { return nil }
+func (*cleanupTestServiceDriver) RemoveLog(context.Context, folderserver.Server) error { return nil }
+func (d *cleanupTestServiceDriver) Stop(context.Context, folderserver.Server) error    { return nil }
 
 // TestProjectDeleteAbortsWhenNotebookCleanupFails proves BE-1's finalizer
 // contract end to end through the real HTTP DELETE /projects/:project_id

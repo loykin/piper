@@ -10,7 +10,6 @@ import (
 	"github.com/loykin/piper/internal/artifact"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline/run"
-	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/execstore"
@@ -55,8 +54,8 @@ func (f fixture) resolver() *artifact.Resolver {
 	return artifact.NewResolver(f.repos.Run, f.store)
 }
 
-func fromArtifact(runRef string) serving.ModelRef {
-	return serving.ModelRef{FromArtifact: &serving.ArtifactRef{Pipeline: "train", Step: "fit", Artifact: "model", Run: runRef}}
+func fromArtifact(runRef string) artifact.Ref {
+	return artifact.Ref{Pipeline: "train", Step: "fit", Artifact: "model", Run: runRef}
 }
 
 func TestResolveArtifactLatestAndExplicit(t *testing.T) {
@@ -65,9 +64,9 @@ func TestResolveArtifactLatestAndExplicit(t *testing.T) {
 	f.put(t, objectkey.Artifact("proj-a", "run-1", "fit", "model")+"/weights.bin", "w")
 	r := f.resolver()
 	for _, ref := range []string{"latest", "", "run-1"} {
-		m, err := r.Resolve(context.Background(), "proj-a", fromArtifact(ref))
+		m, err := r.Artifact(context.Background(), "proj-a", fromArtifact(ref))
 		if err != nil || m.RunID != "run-1" || m.Key != objectkey.Artifact("proj-a", "run-1", "fit", "model") {
-			t.Fatalf("Resolve(run=%q) = %+v, %v", ref, m, err)
+			t.Fatalf("Artifact(run=%q) = %+v, %v", ref, m, err)
 		}
 	}
 }
@@ -81,9 +80,9 @@ func TestResolveArtifactOfAnotherProjectIsNotFound(t *testing.T) {
 	// Even an object at proj-a's key for run-b is not enough: the run row
 	// must be in proj-a.
 	f.put(t, objectkey.Artifact("proj-a", "run-b", "fit", "model")+"/weights.bin", "w")
-	_, err := f.resolver().Resolve(context.Background(), "proj-a", fromArtifact("run-b"))
-	if !errors.Is(err, serving.ErrModelNotFound) || err.Error() != "model train/fit/model of run run-b not found" {
-		t.Fatalf("Resolve = %v, want ErrModelNotFound with the run message", err)
+	_, err := f.resolver().Artifact(context.Background(), "proj-a", fromArtifact("run-b"))
+	if !errors.Is(err, artifact.ErrNotFound) || err.Error() != "model train/fit/model of run run-b not found" {
+		t.Fatalf("Artifact = %v, want ErrNotFound with the run message", err)
 	}
 }
 
@@ -94,13 +93,13 @@ func TestResolveArtifactWithoutObjectsIsNotFound(t *testing.T) {
 	f.run(t, "proj-a", "run-1")
 	f.put(t, objectkey.Artifact("proj-a", "run-1", "fit", "model-v2")+"/weights.bin", "w")
 	r := f.resolver()
-	_, err := r.Resolve(context.Background(), "proj-a", fromArtifact("run-1"))
-	if !errors.Is(err, serving.ErrModelNotFound) || err.Error() != "model train/fit/model of run run-1 not found" {
-		t.Fatalf("Resolve = %v", err)
+	_, err := r.Artifact(context.Background(), "proj-a", fromArtifact("run-1"))
+	if !errors.Is(err, artifact.ErrNotFound) || err.Error() != "model train/fit/model of run run-1 not found" {
+		t.Fatalf("Artifact = %v", err)
 	}
-	_, err = r.Resolve(context.Background(), "proj-a", serving.ModelRef{FromArtifact: &serving.ArtifactRef{Pipeline: "other", Step: "fit", Artifact: "model", Run: "latest"}})
-	if !errors.Is(err, serving.ErrModelNotFound) {
-		t.Fatalf("Resolve(latest of a pipeline without runs) = %v", err)
+	_, err = r.Artifact(context.Background(), "proj-a", artifact.Ref{Pipeline: "other", Step: "fit", Artifact: "model", Run: "latest"})
+	if !errors.Is(err, artifact.ErrNotFound) {
+		t.Fatalf("Artifact(latest of a pipeline without runs) = %v", err)
 	}
 }
 
@@ -109,9 +108,9 @@ func TestResolveArtifactWithoutObjectsIsNotFound(t *testing.T) {
 func TestResolveArtifactRejectsUnsafeNames(t *testing.T) {
 	f := newFixture(t, storage.NewMemStore())
 	f.run(t, "proj-a", "run-1")
-	for _, ref := range []*serving.ArtifactRef{{Pipeline: "train", Step: "..", Artifact: "model"}, {Pipeline: "train", Step: "fit", Artifact: "a/b"}} {
-		if _, err := f.resolver().Resolve(context.Background(), "proj-a", serving.ModelRef{FromArtifact: ref}); err == nil {
-			t.Errorf("Resolve(%+v) = nil error", ref)
+	for _, ref := range []artifact.Ref{{Pipeline: "train", Step: "..", Artifact: "model"}, {Pipeline: "train", Step: "fit", Artifact: "a/b"}} {
+		if _, err := f.resolver().Artifact(context.Background(), "proj-a", ref); err == nil {
+			t.Errorf("Artifact(%+v) = nil error", ref)
 		}
 	}
 }
@@ -123,12 +122,12 @@ func TestResolveUpload(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := f.resolver()
-	m, err := r.Resolve(ctx, "proj-a", serving.ModelRef{FromUpload: "resnet50"})
+	m, err := r.Upload(ctx, "proj-a", "resnet50")
 	if err != nil || m.RunID != "" || m.Key != objectkey.Upload("proj-a", "resnet50") {
-		t.Fatalf("Resolve = %+v, %v", m, err)
+		t.Fatalf("Upload = %+v, %v", m, err)
 	}
-	_, err = r.Resolve(ctx, "proj-b", serving.ModelRef{FromUpload: "resnet50"})
-	if !errors.Is(err, serving.ErrModelNotFound) || err.Error() != "upload resnet50 not found" {
-		t.Fatalf("Resolve in another project = %v", err)
+	_, err = r.Upload(ctx, "proj-b", "resnet50")
+	if !errors.Is(err, artifact.ErrNotFound) || err.Error() != "upload resnet50 not found" {
+		t.Fatalf("Upload in another project = %v", err)
 	}
 }

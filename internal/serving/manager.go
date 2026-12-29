@@ -6,16 +6,17 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/event"
+	"github.com/loykin/piper/internal/folderserver"
 	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/workloadlog"
 )
 
 // Manager handles the lifecycle of ModelService deployments.
-// It delegates actual process/pod management to a Driver.
+// It delegates actual process/pod management to its driver.
 type Manager struct {
 	repo   Repository
-	driver Driver
+	driver folderserver.Driver
 	status *StatusSink
 	events event.Publisher // nil means no event publishing
 }
@@ -28,7 +29,7 @@ func (m *Manager) SetEventPublisher(p event.Publisher) {
 
 // NewWithStatusSink creates a Manager sharing the sink used by runtime
 // drivers for observed status updates.
-func NewWithStatusSink(repo Repository, driver Driver, status *StatusSink) *Manager {
+func NewWithStatusSink(repo Repository, driver folderserver.Driver, status *StatusSink) *Manager {
 	if status == nil {
 		status = NewStatusSink(repo)
 	}
@@ -62,12 +63,12 @@ func (m *Manager) deploy(ctx context.Context, projectID string, svc ModelService
 	}
 
 	// The row exists before the runtime does: a runtime can report status
-	// before Driver.Deploy returns (a process that exits at once, a k8s
+	// before the driver's Deploy returns (a process that exits at once, a k8s
 	// Deployment the observer already lists), and that report needs a row.
 	if err := m.repo.Upsert(ctx, rec); err != nil {
 		return err
 	}
-	deployed, err := m.driver.Deploy(ctx, svc, model, yamlStr)
+	placed, err := m.driver.Deploy(ctx, svc.server(model.Folder))
 	if err != nil {
 		// Through the sink, so this failure is a service.status event like a
 		// failure the runtime reports.
@@ -76,9 +77,8 @@ func (m *Manager) deploy(ctx context.Context, projectID string, svc ModelService
 		}
 		return err
 	}
-	deployed.ProjectID = projectID
-	deployed.Name = name
-	if err := m.repo.SetRuntime(ctx, deployed); err != nil {
+	rec.Endpoint, rec.Namespace = placed.Endpoint, placed.Namespace
+	if err := m.repo.SetRuntime(ctx, rec); err != nil {
 		return err
 	}
 	m.emit(projectID, "service.deployed", map[string]any{"name": name, "artifact": artifactLabel})
@@ -142,7 +142,7 @@ func (m *Manager) Validate(svc ModelService) error {
 	if err := svc.Validate(); err != nil {
 		return fmt.Errorf("serving: %w", err)
 	}
-	if err := m.driver.ValidateSpec(svc); err != nil {
+	if err := m.driver.ValidateSpec(svc.server(folderserver.Folder{})); err != nil {
 		return fmt.Errorf("serving: %w", err)
 	}
 	return nil
@@ -166,7 +166,7 @@ func (m *Manager) Stop(ctx context.Context, projectID, name string) error {
 	if svc.Status == StatusStopped {
 		return nil
 	}
-	if err := m.driver.Stop(ctx, svc); err != nil {
+	if err := m.driver.Stop(ctx, svc.server()); err != nil {
 		return fmt.Errorf("stop service: %w", err)
 	}
 	return nil
@@ -174,7 +174,7 @@ func (m *Manager) Stop(ctx context.Context, projectID, name string) error {
 
 // Logs reads the service's log where its runtime keeps it.
 func (m *Manager) Logs(ctx context.Context, svc *Service, cursor string, follow bool, emit func(workloadlog.Line) error) error {
-	return m.driver.Logs(ctx, svc, cursor, follow, emit)
+	return m.driver.Logs(ctx, svc.server(), cursor, follow, emit)
 }
 
 // Delete stops a running service (if any) and removes its log and record.
@@ -187,14 +187,14 @@ func (m *Manager) Delete(ctx context.Context, projectID, name string) error {
 		return fmt.Errorf("serving: get service: %w", err)
 	}
 	if svc == nil {
-		return fmt.Errorf("%w: service %q", ErrNotFound, name)
+		return fmt.Errorf("%w: service %q", folderserver.ErrNotFound, name)
 	}
 	if svc.Status != StatusStopped {
 		if err := m.Stop(ctx, projectID, name); err != nil {
 			return fmt.Errorf("serving: stop before delete: %w", err)
 		}
 	}
-	if err := m.driver.RemoveLog(ctx, svc); err != nil {
+	if err := m.driver.RemoveLog(ctx, svc.server()); err != nil {
 		return fmt.Errorf("serving: remove log: %w", err)
 	}
 	if err := m.repo.Delete(ctx, projectID, name); err != nil {

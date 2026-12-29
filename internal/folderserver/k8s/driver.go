@@ -1,17 +1,11 @@
-// Package k8sdriver implements serving.Driver directly in-process against
-// a Kubernetes cluster — no remote runtime/tunnel involved, mirroring
-// the Pipeline direct-runtime treatment (docs/architecture/execution-model.md) and the notebook
-// domain's internal/notebook/dispatch/localdriver/k8s package's shape. Separate
-// package from the docker/process serving localdriver for the same reason
-// notebook's is: the remote K8s runtime never implemented the shared
-// low-level servingdriver.Driver interface docker/process share.
+// Package k8sdriver implements folderserver.Driver directly in-process against
+// a Kubernetes cluster.
 //
-// Unlike docker/baremetal direct-runtime (access.Planner.Model gives them a
-// host folder), a K8s pod cannot reach Piper's local filesystem at all: the
-// planner gives this driver a fetch (ModelPlan.Fetch) and the pod pulls its
-// own bytes through the installation's /store with the project token, using
-// an init container ("/piper internal artifact-download") that alone mounts
-// the per-service access Secret. Raw store credentials never reach the pod.
+// A pod cannot reach Piper's local filesystem: internal/access gives this driver
+// a fetch (Folder.Fetch) and the pod pulls its own bytes through the
+// installation's /store with the project token, using an init container
+// ("/piper internal artifact-download") that alone mounts the server's access
+// Secret. Raw store credentials never reach the pod.
 package k8sdriver
 
 import (
@@ -28,7 +22,6 @@ import (
 	"sync"
 	"time"
 
-	"gopkg.in/yaml.v3"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
@@ -37,21 +30,20 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes"
 
+	"github.com/loykin/piper/internal/folderserver"
 	"github.com/loykin/piper/internal/manifest"
 	k8smanifest "github.com/loykin/piper/internal/manifest/k8s"
 	iprocess "github.com/loykin/piper/internal/process"
-	"github.com/loykin/piper/internal/serving"
-	"github.com/loykin/piper/internal/serving/servingdriver"
 	"github.com/loykin/piper/internal/workloadlog"
 )
 
 // artifactDownloadDir is the artifact volume mount inside the fetcher image.
 // It must not be below /piper: that path is the piper executable in the
 // fetcher image, so an OCI runtime cannot create /piper/model as a mountpoint.
-// The serving container mounts the same volume at ContainerModelDir.
+// The server's container mounts the same volume at Spec.MountPath.
 const artifactDownloadDir = "/piper-artifact"
 
-// defaultPort is the port of a service without run.port. Every service has its own
+// defaultPort is the port of a server without one. Every server has its own
 // address, so there is nothing to choose.
 const defaultPort = 8000
 
@@ -61,18 +53,21 @@ const (
 	accessMountDir = "/piper-access"
 	accessFileKey  = "access.json"
 	accessVolume   = "piper-access"
-	modelVolume    = "model"
+	folderVolume   = "model"
 )
 
-// Config configures a direct, in-process K8s serving driver.
+// Config configures an instance of the driver. Kind, ObjectName and SecretPrefix keep
+// its servers apart from those of the other instances in the same namespaces.
 type Config struct {
-	ClusterName string
-	Namespaces  []string
-	Client      kubernetes.Interface
+	Kind         string                              // workload label and container name
+	ObjectName   func(projectID, name string) string // of the Deployment, Service and Ingress
+	SecretPrefix string                              // of the access Secrets
+	ClusterName  string
+	Namespaces   []string
+	Client       kubernetes.Interface
 	// ArtifactFetcherImage runs `/piper internal artifact-download` as an
-	// init container when the model comes from a stored artifact. Reuse
-	// the same image Pipeline's K8s runtime already uses for runner pods
-	// (cfg.Runtime.K8s.PipelineRunnerImage) — it's the same piper binary.
+	// init container: the image of the pipeline runner pods
+	// (cfg.Runtime.K8s.PipelineRunnerImage), which has the piper binary.
 	ArtifactFetcherImage string
 	ArtifactPullPolicy   corev1.PullPolicy
 	// EnvResolver expands credentialRef entries in spec.Options.Env. Optional.
@@ -80,18 +75,15 @@ type Config struct {
 	// ObserveInterval controls how often Observe polls Deployment status.
 	// Zero means 2s.
 	ObserveInterval time.Duration
-	// ReportStatus mirrors internal/serving/dispatch/localdriver.Config.ReportStatus's
-	// signature exactly so piper.go can wire the same servingMgr.UpdateStatus
-	// closure shape for every runtime.type.
-	ReportStatus func(projectID, name, status, reason, endpoint string) error
+	ReportStatus    func(projectID, name, status, reason, endpoint string) error
 }
 
-// Driver implements serving.Driver directly against a Kubernetes cluster.
+// Driver implements folderserver.Driver directly against a Kubernetes cluster.
 // Call Observe once at startup (as a long-running background goroutine) to
 // detect Deployment readiness transitions. There is no
 // Recover: Deployments/Services/Secrets are external K8s objects Observe
 // rediscovers on its own on every tick (same reasoning as the notebook K8s
-// driver; the remote K8s runtime doesn't implement Recoverable either).
+// driver).
 type Driver struct {
 	cfg Config
 
@@ -100,8 +92,12 @@ type Driver struct {
 	observeMu sync.Mutex
 }
 
-// New constructs a Driver. cfg.Client, cfg.Namespaces, and cfg.ReportStatus are required.
+// New constructs a Driver. cfg.Kind, ObjectName, SecretPrefix, Client, Namespaces and
+// ReportStatus are required.
 func New(cfg Config) (*Driver, error) {
+	if cfg.Kind == "" || cfg.ObjectName == nil || cfg.SecretPrefix == "" {
+		return nil, fmt.Errorf("k8sdriver: Kind, ObjectName and SecretPrefix are required")
+	}
 	if cfg.Client == nil {
 		return nil, fmt.Errorf("k8sdriver: Client is required")
 	}
@@ -117,14 +113,14 @@ func New(cfg Config) (*Driver, error) {
 	return &Driver{cfg: cfg}, nil
 }
 
-// ValidateSpec implements serving.Driver: placement.runtime is empty or k8s,
+// ValidateSpec implements folderserver.Driver: placement.runtime is empty or k8s,
 // driver.k8s.image is set, driver.k8s.namespace is in runtime.namespaces, and
 // the exposure templates leave Piper's labels and annotations alone.
-func (d *Driver) ValidateSpec(spec serving.ModelService) error {
-	if err := manifest.ValidateRuntimePlacement(spec.Spec.Driver.Placement, manifest.RuntimeK8s); err != nil {
+func (d *Driver) ValidateSpec(spec folderserver.Spec) error {
+	if err := manifest.ValidateRuntimePlacement(spec.Driver.Placement, manifest.RuntimeK8s); err != nil {
 		return err
 	}
-	k8s := spec.Spec.Driver.K8s
+	k8s := spec.Driver.K8s
 	if k8s == nil || k8s.Image == "" {
 		return fmt.Errorf("driver.k8s.image is required")
 	}
@@ -148,93 +144,90 @@ func (d *Driver) ValidateSpec(spec serving.ModelService) error {
 	return nil
 }
 
-// Deploy creates the service's Service, its Ingress if it has one, and its
-// Deployment, with the access Secret and init container that fetch model.Fetch.
-// Stop has ended any earlier deployment. Returns immediately with
-// status=starting; the real "running" transition is only ever reported
-// later, asynchronously, by Observe.
-func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model serving.ResolvedModel, yamlStr string) (*serving.Service, error) {
-	projectID := spec.Metadata.ProjectID
-	name := spec.Metadata.Name
-	if spec.Spec.Run.Port == 0 {
-		spec.Spec.Run.Port = defaultPort
+// Deploy creates the server's Service, its Ingress if it has one, and its
+// Deployment, with the access Secret and init container that fetch the folder.
+// Stop has ended any earlier deployment. Returns immediately; its
+// states are reported by Observe.
+func (d *Driver) Deploy(ctx context.Context, spec folderserver.Spec) (folderserver.Placement, error) {
+	var none folderserver.Placement
+	projectID, name := spec.ProjectID, spec.Name
+	if spec.Port == 0 {
+		spec.Port = defaultPort
 	}
-	rt := spec.Spec.Run
-	if spec.Spec.Driver.K8s == nil || spec.Spec.Driver.K8s.Image == "" {
-		return nil, fmt.Errorf("k8sdriver: driver.k8s.image is required")
+	if spec.Driver.K8s == nil || spec.Driver.K8s.Image == "" {
+		return none, fmt.Errorf("k8sdriver: driver.k8s.image is required")
 	}
 
-	if model.Fetch == nil || model.Fetch.Key == "" {
-		return nil, fmt.Errorf("k8sdriver: the model has no fetch plan")
+	fetch := spec.Folder.Fetch
+	if fetch == nil || fetch.Key == "" {
+		return none, fmt.Errorf("k8sdriver: the folder has no fetch plan")
 	}
 	if d.cfg.ArtifactFetcherImage == "" {
-		return nil, fmt.Errorf("k8sdriver: artifact fetcher image is required")
+		return none, fmt.Errorf("k8sdriver: artifact fetcher image is required")
 	}
-	modelDir := servingdriver.ContainerModelDir
-
-	if len(rt.Command) == 0 {
-		return nil, fmt.Errorf("k8sdriver: run.command is required")
+	if len(spec.Command) == 0 {
+		return none, fmt.Errorf("k8sdriver: run.command is required")
 	}
 
-	ns := spec.Spec.Driver.K8s.Namespace
+	ns := spec.Driver.K8s.Namespace
 	if ns == "" {
-		return nil, fmt.Errorf("k8sdriver: driver.k8s.namespace is required")
+		return none, fmt.Errorf("k8sdriver: driver.k8s.namespace is required")
 	}
 	if !slices.Contains(d.cfg.Namespaces, ns) {
-		return nil, fmt.Errorf("k8sdriver: namespace %q is not allowed", ns)
+		return none, fmt.Errorf("k8sdriver: namespace %q is not allowed", ns)
 	}
 
-	replicas := int32(spec.Spec.Driver.K8s.Replicas)
+	replicas := int32(spec.Driver.K8s.Replicas)
 	if replicas == 0 {
 		replicas = 1
 	}
 	meta := d.objectMeta(spec)
 	resourceName, labels := meta.Name, meta.Labels
-	accessSecret := accessSecretName(projectID, name)
+	accessSecret := d.accessSecretName(projectID, name)
 
-	resReqs, err := servingResourceRequirements(spec.Spec.Driver.K8s.Resources)
+	resReqs, err := resourceRequirements(spec.Driver.K8s.Resources)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 
-	env, secretData, err := k8smanifest.WorkloadEnv(ctx, d.cfg.EnvResolver, projectID, spec.Spec.Options.Env, accessSecret)
+	env, secretData, err := k8smanifest.WorkloadEnv(ctx, d.cfg.EnvResolver, projectID, spec.Options.Env, accessSecret)
 	if err != nil {
-		return nil, fmt.Errorf("serving env resolution: %w", err)
+		return none, fmt.Errorf("env resolution: %w", err)
 	}
-	if secretData[accessFileKey], err = json.Marshal(model.Fetch.Access); err != nil {
-		return nil, fmt.Errorf("k8sdriver: marshal access: %w", err)
+	if secretData[accessFileKey], err = json.Marshal(fetch.Access); err != nil {
+		return none, fmt.Errorf("k8sdriver: marshal access: %w", err)
 	}
 	if err := k8smanifest.UpsertSecret(ctx, d.cfg.Client, ns, accessSecret, labels, secretData); err != nil {
-		return nil, fmt.Errorf("k8sdriver: %w", err)
+		return none, fmt.Errorf("k8sdriver: %w", err)
 	}
 
 	// The user's pod_template is the start; Piper sets what makes the pod
-	// this service on top of it.
-	podTemplate := *spec.Spec.Driver.K8s.PodTemplate.DeepCopy()
+	// this server on top of it.
+	podTemplate := *spec.Driver.K8s.PodTemplate.DeepCopy()
 	if podTemplate.Labels == nil {
 		podTemplate.Labels = map[string]string{}
 	}
 	maps.Copy(podTemplate.Labels, labels)
 
-	c := k8smanifest.NamedContainer(&podTemplate, "serving")
-	c.Image = spec.Spec.Driver.K8s.Image
-	if policy := spec.Spec.Driver.K8s.ImagePullPolicy; policy != "" {
+	c := k8smanifest.NamedContainer(&podTemplate, d.cfg.Kind)
+	c.Image = spec.Driver.K8s.Image
+	if policy := spec.Driver.K8s.ImagePullPolicy; policy != "" {
 		c.ImagePullPolicy = corev1.PullPolicy(policy)
 	}
 	var piperEnv []corev1.EnvVar
-	given := serving.WorkloadEnv(spec, modelDir, rt.Port)
+	given := spec.Env(spec.MountPath, spec.Port)
 	for _, key := range slices.Sorted(maps.Keys(given)) {
 		piperEnv = append(piperEnv, corev1.EnvVar{Name: key, Value: given[key]})
 	}
 	c.Env = append(append(piperEnv, c.Env...), env...)
-	command := iprocess.ExpandArgs(rt.Command, argEnv(c.Env))
+	command := iprocess.ExpandArgs(spec.Command, argEnv(c.Env))
 	c.Command, c.Args = []string{command[0]}, command[1:]
-	if spec.Spec.Driver.K8s.Resources != (manifest.ResourceSpec{}) {
+	if spec.Driver.K8s.Resources != (manifest.ResourceSpec{}) {
 		c.Resources = resReqs
 	}
-	c.Ports = []corev1.ContainerPort{{ContainerPort: int32(rt.Port)}}
-	c.StartupProbe = startupProbe(rt)
-	c.VolumeMounts = append(c.VolumeMounts, corev1.VolumeMount{Name: modelVolume, MountPath: modelDir, ReadOnly: true})
+	c.Ports = []corev1.ContainerPort{{ContainerPort: int32(spec.Port)}}
+	c.StartupProbe = startupProbe(spec)
+	c.VolumeMounts = append(c.VolumeMounts, corev1.VolumeMount{Name: folderVolume, MountPath: spec.MountPath, ReadOnly: true})
 
 	podTemplate.Spec.InitContainers = append([]corev1.Container{{
 		Name:            "artifact-download",
@@ -244,16 +237,16 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 		Args: []string{
 			"internal", "artifact-download",
 			"--access-file", accessMountDir + "/" + accessFileKey,
-			"--prefix", model.Fetch.Key,
+			"--prefix", fetch.Key,
 			"--destination", artifactDownloadDir,
 		},
 		VolumeMounts: []corev1.VolumeMount{
-			{Name: modelVolume, MountPath: artifactDownloadDir},
+			{Name: folderVolume, MountPath: artifactDownloadDir},
 			{Name: accessVolume, MountPath: accessMountDir, ReadOnly: true},
 		},
 	}}, podTemplate.Spec.InitContainers...)
 	podTemplate.Spec.Volumes = append(podTemplate.Spec.Volumes,
-		corev1.Volume{Name: modelVolume, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
+		corev1.Volume{Name: folderVolume, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
 		// 0444: the fetcher runs as whatever user its image declares and
 		// secret files are root-owned. Only the init container mounts it.
 		corev1.Volume{Name: accessVolume, VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{
@@ -272,37 +265,32 @@ func (d *Driver) Deploy(ctx context.Context, spec serving.ModelService, model se
 		},
 	}
 
-	// The Deployment is last: Observe reports a service by its Deployment, and
+	// The Deployment is last: Observe reports a server by its Deployment, and
 	// would replace the reason of a Service or Ingress the cluster refused.
 	k8sSvc, err := d.cfg.Client.CoreV1().Services(ns).Create(ctx, serviceObject(spec, meta), metav1.CreateOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("k8sdriver: create service: %w", err)
+		return none, fmt.Errorf("k8sdriver: create service: %w", err)
 	}
-	if spec.Spec.Driver.K8s.IngressTemplate != nil {
+	if spec.Driver.K8s.IngressTemplate != nil {
 		if _, err := d.cfg.Client.NetworkingV1().Ingresses(ns).Create(ctx, ingressObject(spec, meta, k8sSvc), metav1.CreateOptions{}); err != nil {
-			return nil, fmt.Errorf("k8sdriver: create ingress: %w", err)
+			return none, fmt.Errorf("k8sdriver: create ingress: %w", err)
 		}
 	}
 	if _, err := d.cfg.Client.AppsV1().Deployments(ns).Create(ctx, deployment, metav1.CreateOptions{}); err != nil {
-		return nil, fmt.Errorf("k8sdriver: create deployment: %w", err)
+		return none, fmt.Errorf("k8sdriver: create deployment: %w", err)
 	}
 
-	return &serving.Service{
-		Name:      name,
-		ProjectID: projectID,
-		Artifact:  spec.Spec.Model.Label(),
-		Status:    serving.StatusStarting,
-		Endpoint:  fmt.Sprintf("http://%s.%s.svc.cluster.local:%d", resourceName, ns, rt.Port),
-		YAML:      yamlStr,
+	return folderserver.Placement{
+		Endpoint:  fmt.Sprintf("http://%s.%s.svc.cluster.local:%d", resourceName, ns, spec.Port),
 		Namespace: ns,
 	}, nil
 }
 
-// Stop deletes the service's Service and its Ingress, waits until they are gone,
+// Stop deletes the server's Service and its Ingress, waits until they are gone,
 // then deletes its Deployment and access Secret and reports it stopped.
-func (d *Driver) Stop(ctx context.Context, svc *serving.Service) error {
-	name := servingResourceName(svc.ProjectID, svc.Name)
-	ns, err := storedNamespace(svc)
+func (d *Driver) Stop(ctx context.Context, s folderserver.Server) error {
+	name := d.objectName(s.ProjectID, s.Name)
+	ns, err := storedNamespace(s)
 	if err != nil {
 		return err
 	}
@@ -314,40 +302,39 @@ func (d *Driver) Stop(ctx context.Context, svc *serving.Service) error {
 	if err := d.cfg.Client.AppsV1().Deployments(ns).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
 		return err
 	}
-	if err := d.cfg.Client.CoreV1().Secrets(ns).Delete(ctx, accessSecretName(svc.ProjectID, svc.Name), metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
+	if err := d.cfg.Client.CoreV1().Secrets(ns).Delete(ctx, d.accessSecretName(s.ProjectID, s.Name), metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
 		return err
 	}
-	return d.cfg.ReportStatus(svc.ProjectID, svc.Name, serving.StatusStopped, "", "")
+	return d.cfg.ReportStatus(s.ProjectID, s.Name, folderserver.StatusStopped, "", "")
 }
 
-// storedNamespace is where Deploy put svc. The YAML says it also when Deploy
-// failed and recorded no namespace. Not serving.Parse: a rule that is newer than
-// the service must not keep it from being stopped.
-func storedNamespace(svc *serving.Service) (string, error) {
-	var spec serving.ModelService
-	if err := yaml.Unmarshal([]byte(svc.YAML), &spec); err != nil {
-		return "", fmt.Errorf("k8sdriver: read the stored YAML: %w", err)
+// storedNamespace is where Deploy put s. The YAML says it also when Deploy
+// failed and recorded no namespace.
+func storedNamespace(s folderserver.Server) (string, error) {
+	_, driver, err := s.Blocks()
+	if err != nil {
+		return "", fmt.Errorf("k8sdriver: %w", err)
 	}
-	k8s := spec.Spec.Driver.K8s
+	k8s := driver.K8s
 	if k8s == nil || k8s.Namespace == "" {
-		return "", fmt.Errorf("k8sdriver: service namespace is required")
+		return "", fmt.Errorf("k8sdriver: the stored YAML has no namespace")
 	}
 	return k8s.Namespace, nil
 }
 
-// Logs reads the log of the service's newest pod.
-func (d *Driver) Logs(ctx context.Context, svc *serving.Service, cursor string, follow bool, emit func(workloadlog.Line) error) error {
-	ns, err := storedNamespace(svc)
+// Logs reads the log of the server's newest pod.
+func (d *Driver) Logs(ctx context.Context, s folderserver.Server, cursor string, follow bool, emit func(workloadlog.Line) error) error {
+	ns, err := storedNamespace(s)
 	if err != nil {
 		return err
 	}
 	// Before the Deployment: Stop deletes the Secret after it, so the values of
 	// a Deployment that is still there have been read.
-	secrets, err := k8smanifest.SecretEnvValues(ctx, d.cfg.Client, ns, accessSecretName(svc.ProjectID, svc.Name))
+	secrets, err := k8smanifest.SecretEnvValues(ctx, d.cfg.Client, ns, d.accessSecretName(s.ProjectID, s.Name))
 	if err != nil {
 		return fmt.Errorf("k8sdriver: read env values: %w", err)
 	}
-	deployment, err := d.cfg.Client.AppsV1().Deployments(ns).Get(ctx, servingResourceName(svc.ProjectID, svc.Name), metav1.GetOptions{})
+	deployment, err := d.cfg.Client.AppsV1().Deployments(ns).Get(ctx, d.objectName(s.ProjectID, s.Name), metav1.GetOptions{})
 	if k8serrors.IsNotFound(err) {
 		return nil
 	}
@@ -358,31 +345,31 @@ func (d *Driver) Logs(ctx context.Context, svc *serving.Service, cursor string, 
 	if err != nil || pod == nil {
 		return err
 	}
-	return k8smanifest.ReadPodLog(ctx, d.cfg.Client, pod, "serving", cursor, follow,
+	return k8smanifest.ReadPodLog(ctx, d.cfg.Client, pod, d.cfg.Kind, cursor, follow,
 		workloadlog.Masked(emit, func() ([]string, error) { return secrets, nil }))
 }
 
 // RemoveLog has nothing to do: the log is gone with the pod.
-func (d *Driver) RemoveLog(context.Context, *serving.Service) error { return nil }
+func (d *Driver) RemoveLog(context.Context, folderserver.Server) error { return nil }
 
-// accessSecretName is the per-service access Secret. Every Secret Piper
+// accessSecretName is the server's access Secret. Every Secret Piper
 // creates starts with "piper-", which a user pod_template may not reference.
-func accessSecretName(projectID, name string) string {
+func (d *Driver) accessSecretName(projectID, name string) string {
 	sum := sha256.Sum256([]byte(projectID + "\x00" + name))
-	return "piper-svc-" + hex.EncodeToString(sum[:])[:16] + "-access"
+	return d.cfg.SecretPrefix + hex.EncodeToString(sum[:])[:16] + "-access"
 }
 
 // startupProbe is the health check the other runtimes make once after a start
 // (process.WaitReady). A probe accepts only 2xx and 3xx, so for the default
 // path, which any answer satisfies there, it asks for an open port. The limit,
 // 10 minutes, is a Deployment's own progress deadline.
-func startupProbe(rt serving.ModelServiceRun) *corev1.Probe {
-	port := intstr.FromInt32(int32(rt.Port))
+func startupProbe(spec folderserver.Spec) *corev1.Probe {
+	port := intstr.FromInt32(int32(spec.Port))
 	probe := &corev1.Probe{PeriodSeconds: 2, TimeoutSeconds: 2, FailureThreshold: 300}
-	if rt.HealthPath == "" || rt.HealthPath == "/" {
+	if spec.HealthPath == "" || spec.HealthPath == "/" {
 		probe.TCPSocket = &corev1.TCPSocketAction{Port: port}
 	} else {
-		probe.HTTPGet = &corev1.HTTPGetAction{Path: rt.HealthPath, Port: port}
+		probe.HTTPGet = &corev1.HTTPGetAction{Path: spec.HealthPath, Port: port}
 	}
 	return probe
 }
@@ -402,7 +389,7 @@ func argEnv(env []corev1.EnvVar) map[string]string {
 	return out
 }
 
-// Observe polls each configured namespace's serving Deployments and
+// Observe polls the instance's Deployments in each configured namespace and
 // reports their status via cfg.ReportStatus. Call once at
 // startup as a long-running background goroutine.
 func (d *Driver) Observe(ctx context.Context) {
@@ -422,7 +409,7 @@ func (d *Driver) Observe(ctx context.Context) {
 func (d *Driver) observeOnce(ctx context.Context) {
 	d.observeMu.Lock()
 	defer d.observeMu.Unlock()
-	selector := k8smanifest.ManagedSelector() + "," + k8smanifest.LabelWorkloadKind + "=serving"
+	selector := k8smanifest.ManagedSelector() + "," + k8smanifest.LabelWorkloadKind + "=" + d.cfg.Kind
 	for _, ns := range d.cfg.Namespaces {
 		items, err := d.cfg.Client.AppsV1().Deployments(ns).List(ctx, metav1.ListOptions{LabelSelector: selector})
 		if err != nil {
@@ -434,19 +421,19 @@ func (d *Driver) observeOnce(ctx context.Context) {
 			projectID := deployment.Annotations[k8smanifest.AnnotationProjectID]
 			status := observedDeploymentStatus(deployment)
 			reason := ""
-			if status == serving.StatusStarting {
+			if status == folderserver.StatusStarting {
 				if reason = k8smanifest.PodFailureReason(ctx, d.cfg.Client, ns, deployment.Spec.Selector); reason != "" {
-					status = serving.StatusFailed
+					status = folderserver.StatusFailed
 				}
-			} else if status == serving.StatusFailed {
+			} else if status == folderserver.StatusFailed {
 				reason = replicaFailureReason(deployment)
 			}
 			if projectID == "" || name == "" {
 				continue
 			}
 			if err := d.cfg.ReportStatus(projectID, name, status, reason, ""); err != nil {
-				if errors.Is(err, serving.ErrNotFound) {
-					slog.Debug("k8sdriver: serving workload has no service row", "project_id", projectID, "name", name, "namespace", ns, "deployment", deployment.Name)
+				if errors.Is(err, folderserver.ErrNotFound) {
+					slog.Debug("k8sdriver: workload has no row", "project_id", projectID, "name", name, "namespace", ns, "deployment", deployment.Name)
 					continue
 				}
 				slog.Warn("k8sdriver: report status failed", "name", name, "status", status, "err", err)
@@ -461,17 +448,17 @@ func observedDeploymentStatus(deployment *appsv1.Deployment) string {
 		desired = *deployment.Spec.Replicas
 	}
 	if desired == 0 {
-		return serving.StatusStopped
+		return folderserver.StatusStopped
 	}
 	for _, condition := range deployment.Status.Conditions {
 		if condition.Type == appsv1.DeploymentReplicaFailure && condition.Status == corev1.ConditionTrue {
-			return serving.StatusFailed
+			return folderserver.StatusFailed
 		}
 	}
 	if deployment.Status.ReadyReplicas >= desired {
-		return serving.StatusRunning
+		return folderserver.StatusRunning
 	}
-	return serving.StatusStarting
+	return folderserver.StatusStarting
 }
 
 func replicaFailureReason(deployment *appsv1.Deployment) string {
@@ -483,13 +470,13 @@ func replicaFailureReason(deployment *appsv1.Deployment) string {
 	return ""
 }
 
-func servingKey(projectID, name string) string { return projectID + ":" + name }
+func workloadKey(projectID, name string) string { return projectID + ":" + name }
 
-func servingResourceName(projectID, name string) string {
-	return k8smanifest.SafeName(projectID + "--" + name)
+func (d *Driver) objectName(projectID, name string) string {
+	return k8smanifest.SafeName(d.cfg.ObjectName(projectID, name))
 }
 
-func servingResourceRequirements(res manifest.ResourceSpec) (corev1.ResourceRequirements, error) {
+func resourceRequirements(res manifest.ResourceSpec) (corev1.ResourceRequirements, error) {
 	resReqs := corev1.ResourceRequirements{
 		Requests: corev1.ResourceList{},
 		Limits:   corev1.ResourceList{},
@@ -520,4 +507,4 @@ func servingResourceRequirements(res manifest.ResourceSpec) (corev1.ResourceRequ
 	return resReqs, nil
 }
 
-var _ serving.Driver = (*Driver)(nil)
+var _ folderserver.Driver = (*Driver)(nil)

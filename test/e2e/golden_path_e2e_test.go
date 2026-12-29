@@ -33,7 +33,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -45,6 +44,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/loykin/piper/internal/testutil"
 )
 
 const (
@@ -502,7 +503,7 @@ func goldenDeployK8s(t *testing.T, ns, image string) string {
 		t.Fatalf("piper-server rollout: %v\n%s\n%s\n%s", err, out, state, logs)
 	}
 
-	port := goldenFreePort(t)
+	port := testutil.FreePort(t)
 	pf := exec.Command("kubectl", "-n", ns, "port-forward", "svc/piper-server", fmt.Sprintf("%d:8080", port))
 	if err := pf.Start(); err != nil {
 		t.Fatal(err)
@@ -651,16 +652,6 @@ func goldenWait(t *testing.T, timeout time.Duration, what string, done func() (b
 	t.Fatalf("timed out waiting for %s (last: %s)", what, last)
 }
 
-func goldenFreePort(t *testing.T) int {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = l.Close() }()
-	return l.Addr().(*net.TCPAddr).Port
-}
-
 // goldenPorts returns the control port, the workload port and the first of
 // 20 notebook ports, which start above both server ports. The OS hands out
 // free ports in sequence, so the workload port is often the control port
@@ -671,7 +662,7 @@ func goldenFreePort(t *testing.T) int {
 // server's wildcard listener on macOS).
 func goldenPorts(t *testing.T) (port, workloadPort, notebookStart int) {
 	t.Helper()
-	port, workloadPort = goldenFreePort(t), goldenFreePort(t)
+	port, workloadPort = testutil.FreePort(t), testutil.FreePort(t)
 	return port, workloadPort, max(port, workloadPort) + 1
 }
 

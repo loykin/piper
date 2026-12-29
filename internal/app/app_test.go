@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,6 +19,7 @@ import (
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/testutil"
 )
 
 // newTestApp builds a Home from cfg in trusted mode with test secrets.
@@ -181,7 +181,8 @@ func TestNewMember(t *testing.T) {
 // /metrics and /health: /api, the UI and project proxies answer 404 there.
 // The control listener has no /store.
 func TestWorkloadListenerServesOnlyWorkloadRoutes(t *testing.T) {
-	controlAddr, workloadAddr := freeAddr(t), freeAddr(t)
+	controlAddr := fmt.Sprintf("127.0.0.1:%d", testutil.FreePort(t))
+	workloadAddr := fmt.Sprintf("127.0.0.1:%d", testutil.FreePort(t))
 	a := newTestApp(t, Config{
 		OutputDir: t.TempDir(),
 		Server:    ServerConfig{Addr: controlAddr, MetricsToken: "metrics-secret"},
@@ -194,7 +195,10 @@ func TestWorkloadListenerServesOnlyWorkloadRoutes(t *testing.T) {
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	serveErr := make(chan error, 1)
-	go func() { serveErr <- a.Serve(ctx, ServeOption{}) }()
+	go func() {
+		serveErr <- a.Serve(ctx, ServeOption{})
+		close(serveErr) // waitListening may have taken the error
+	}()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-serveErr; err != nil {
@@ -237,17 +241,6 @@ func TestWorkloadListenerServesOnlyWorkloadRoutes(t *testing.T) {
 			t.Errorf("%s %s%s = %d, want %d", tc.method, tc.base, tc.path, resp.StatusCode, tc.want)
 		}
 	}
-}
-
-func freeAddr(t *testing.T) string {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	_ = ln.Close()
-	return addr
 }
 
 func waitListening(t *testing.T, url string, serveErr <-chan error) {

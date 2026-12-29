@@ -5,7 +5,6 @@ package execplane
 import (
 	"context"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,6 +20,7 @@ import (
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/serving/servingdriver"
 	"github.com/loykin/piper/internal/storage"
+	"github.com/loykin/piper/internal/testutil"
 )
 
 // TestE2E_DockerServingFromUpload deploys a ModelService whose model is an
@@ -37,12 +37,7 @@ func TestE2E_DockerServingFromUpload(t *testing.T) {
 	if image == "" {
 		t.Skip("set PIPER_SERVING_DOCKER_E2E_IMAGE to run Docker serving e2e")
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
+	port := testutil.FreePort(t)
 
 	p := newTestPiper(t, Config{
 		OutputDir: t.TempDir(),
@@ -81,7 +76,7 @@ spec:
 	deadline := time.Now().Add(2 * time.Minute)
 	var svc *serving.Service
 	for {
-		svc, err = p.repos.Serving.Get(context.Background(), projectID, "docker-upload-svc")
+		svc, err := p.repos.Serving.Get(context.Background(), projectID, "docker-upload-svc")
 		if err != nil {
 			t.Fatal(err)
 		}

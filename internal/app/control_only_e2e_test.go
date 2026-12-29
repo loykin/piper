@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"github.com/loykin/piper/internal/execplane"
 	"github.com/loykin/piper/internal/membertunnel"
 	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/testutil"
 )
 
 // TestE2E_ControlPlaneOnlyHomeWithMember runs a Home without a runtime (no
@@ -55,7 +57,7 @@ func TestE2E_ControlPlaneOnlyHomeWithMember(t *testing.T) {
 	t.Cleanup(func() { _ = member.Close() })
 
 	// Home: control plane only, with the Member tunnel server.
-	controlAddr := freeAddr(t)
+	controlAddr := fmt.Sprintf("127.0.0.1:%d", testutil.FreePort(t))
 	home := newTestApp(t, Config{OutputDir: t.TempDir(), Server: ServerConfig{Addr: controlAddr}})
 	if home.HasLocalMember() {
 		t.Fatal("a Home without runtime.type has a Local Member")

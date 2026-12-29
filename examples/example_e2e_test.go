@@ -14,7 +14,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -24,6 +23,7 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/store/execstore"
+	"github.com/loykin/piper/internal/testutil"
 
 	piper "github.com/loykin/piper"
 	"github.com/loykin/piper/internal/notebook"
@@ -33,17 +33,6 @@ import (
 )
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-
-func freePort(t *testing.T) int {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("freePort: %v", err)
-	}
-	port := l.Addr().(*net.TCPAddr).Port
-	_ = l.Close()
-	return port
-}
 
 func buildBinary(t *testing.T, pkgPath string) string {
 	t.Helper()
@@ -165,13 +154,13 @@ func startBareMetalFixture(t *testing.T, ctx context.Context) string {
 	t.Helper()
 	serverBin := buildBinary(t, "./examples/bare-metal/server")
 
-	port := freePort(t)
+	port := testutil.FreePort(t)
 	baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
 	tmpDir := t.TempDir()
 
 	serverCmd := exec.CommandContext(ctx, serverBin,
 		fmt.Sprintf("--addr=:%d", port),
-		fmt.Sprintf("--workload-addr=127.0.0.1:%d", freePort(t)),
+		fmt.Sprintf("--workload-addr=127.0.0.1:%d", testutil.FreePort(t)),
 	)
 	serverCmd.Dir = tmpDir
 	serverCmd.Env = append(os.Environ(), "HOME="+tmpDir)
@@ -290,7 +279,7 @@ func TestExampleArtifacts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	port := freePort(t)
+	port := testutil.FreePort(t)
 	serverURL := fmt.Sprintf("http://127.0.0.1:%d", port)
 	tmpDir := t.TempDir()
 
@@ -305,7 +294,7 @@ func TestExampleArtifacts(t *testing.T) {
 		Server:    piper.ServerConfig{Addr: fmt.Sprintf(":%d", port), AllowInsecureDevKey: true},
 		Storage:   piper.StorageConfig{URL: "file://" + storeDir},
 		Runtime: piper.RuntimeConfig{
-			WorkloadAddr: fmt.Sprintf("127.0.0.1:%d", freePort(t)),
+			WorkloadAddr: fmt.Sprintf("127.0.0.1:%d", testutil.FreePort(t)),
 			Type:         piper.RuntimeBaremetal,
 			Baremetal:    piper.BaremetalRuntimeConfig{MetaDir: filepath.Join(tmpDir, "piper-meta")},
 		},
@@ -348,7 +337,7 @@ func TestExampleNotebookPipelineTemplate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	port := freePort(t)
+	port := testutil.FreePort(t)
 	serverURL := fmt.Sprintf("http://127.0.0.1:%d", port)
 	tmpDir := t.TempDir()
 
@@ -362,7 +351,7 @@ func TestExampleNotebookPipelineTemplate(t *testing.T) {
 		Server:    piper.ServerConfig{Addr: fmt.Sprintf(":%d", port), AllowInsecureDevKey: true},
 		Storage:   piper.StorageConfig{URL: "file://" + storeDir},
 		Runtime: piper.RuntimeConfig{
-			WorkloadAddr: fmt.Sprintf("127.0.0.1:%d", freePort(t)),
+			WorkloadAddr: fmt.Sprintf("127.0.0.1:%d", testutil.FreePort(t)),
 			Type:         piper.RuntimeBaremetal,
 			Baremetal:    piper.BaremetalRuntimeConfig{MetaDir: filepath.Join(tmpDir, "piper-meta")},
 		},
@@ -519,7 +508,7 @@ func TestExampleNotebookServerYAMLs(t *testing.T) {
 // direct-runtime path using an in-process piper server — no separate worker
 // process involved.
 func TestExampleNotebookBaremetal(t *testing.T) {
-	port := freePort(t)
+	port := testutil.FreePort(t)
 	serverURL := fmt.Sprintf("http://127.0.0.1:%d", port)
 	tmpDir := t.TempDir()
 
@@ -531,7 +520,7 @@ func TestExampleNotebookBaremetal(t *testing.T) {
 		Auth:   piper.AuthConfig{Trusted: true},
 		Server: piper.ServerConfig{Addr: fmt.Sprintf(":%d", port), AllowInsecureDevKey: true},
 		Runtime: piper.RuntimeConfig{
-			WorkloadAddr: fmt.Sprintf("127.0.0.1:%d", freePort(t)),
+			WorkloadAddr: fmt.Sprintf("127.0.0.1:%d", testutil.FreePort(t)),
 			Type:         piper.RuntimeBaremetal,
 			Baremetal:    piper.BaremetalRuntimeConfig{MetaDir: filepath.Join(tmpDir, "piper-meta")},
 		},

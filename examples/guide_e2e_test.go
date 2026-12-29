@@ -20,6 +20,7 @@ import (
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/serving"
+	"github.com/loykin/piper/internal/testutil"
 )
 
 func guideFile(t *testing.T, name string) string {
@@ -85,14 +86,14 @@ func TestGuideShowsTheExamples(t *testing.T) {
 func guideServer(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	port := freePort(t)
+	port := testutil.FreePort(t)
 	p, err := piper.New(piper.Config{
 		OutputDir: filepath.Join(dir, "outputs"),
 		Auth:      piper.AuthConfig{Trusted: true},
 		Server:    piper.ServerConfig{Addr: fmt.Sprintf("127.0.0.1:%d", port), AllowInsecureDevKey: true},
 		Outbound:  piper.OutboundPolicy{AllowHTTP: true, TrustedHosts: []string{"127.0.0.1"}},
 		Runtime: piper.RuntimeConfig{
-			WorkloadAddr: fmt.Sprintf("127.0.0.1:%d", freePort(t)),
+			WorkloadAddr: fmt.Sprintf("127.0.0.1:%d", testutil.FreePort(t)),
 			Type:         piper.RuntimeBaremetal,
 			Baremetal:    piper.BaremetalRuntimeConfig{MetaDir: filepath.Join(dir, "meta")},
 		},

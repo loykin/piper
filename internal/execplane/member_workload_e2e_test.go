@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,6 +19,7 @@ import (
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/storage"
+	"github.com/loykin/piper/internal/testutil"
 )
 
 // TestE2E_HomeWithDockerMemberWorkloadListener is the federation topology of
@@ -50,12 +50,7 @@ func TestE2E_HomeWithDockerMemberWorkloadListener(t *testing.T) {
 	const projectID = "proj-member-docker"
 	const otherProjectID = "proj-member-other"
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
+	port := testutil.FreePort(t)
 
 	// Member: docker runtime, its own store, key and workload listener.
 	memberP := newTestMember(t, Config{

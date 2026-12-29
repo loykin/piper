@@ -19,7 +19,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -96,7 +95,7 @@ func TestBinaryE2E_ServerS3ConfigFromFile(t *testing.T) {
 	// The server's SQLite databases land at <data_dir>/control.db and
 	// <data_dir>/execution.db (defaults).
 	workDir := t.TempDir()
-	serverPort := freeLocalPort(t)
+	serverPort := testutil.FreePort(t)
 	serverURL := fmt.Sprintf("http://127.0.0.1:%d", serverPort)
 
 	configPath := filepath.Join(workDir, "piper.yaml")
@@ -113,7 +112,7 @@ runtime:
   workload_addr: %q
   baremetal:
     concurrency: 2
-`, fmt.Sprintf("127.0.0.1:%d", serverPort), bucket, s3Endpoint, fmt.Sprintf("127.0.0.1:%d", freeLocalPort(t))))
+`, fmt.Sprintf("127.0.0.1:%d", serverPort), bucket, s3Endpoint, fmt.Sprintf("127.0.0.1:%d", testutil.FreePort(t))))
 
 	// ── Server subprocess ─────────────────────────────────────────────────────
 	srvCmd := exec.Command(binary, "server", "--config", configPath)
@@ -332,7 +331,7 @@ func binaryE2EBaremetalServer(t *testing.T) (start func() *exec.Cmd, serverURL, 
 	t.Helper()
 	binary := requireBinary(t)
 	workDir = t.TempDir()
-	port := freeLocalPort(t)
+	port := testutil.FreePort(t)
 	serverURL = fmt.Sprintf("http://127.0.0.1:%d", port)
 	configPath := filepath.Join(workDir, "piper.yaml")
 	writeBinaryE2EFile(t, configPath, fmt.Sprintf(`
@@ -344,7 +343,7 @@ server:
 runtime:
   type: baremetal
   workload_addr: "127.0.0.1:%d"
-`, port, freeLocalPort(t)))
+`, port, testutil.FreePort(t)))
 	start = func() *exec.Cmd {
 		cmd := exec.Command(binary, "server", "--config", configPath)
 		cmd.Dir = workDir
@@ -381,17 +380,6 @@ func binaryE2EGetText(t *testing.T, url string) string {
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-
-func freeLocalPort(t *testing.T) int {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := l.Addr().(*net.TCPAddr).Port
-	_ = l.Close()
-	return port
-}
 
 func writeBinaryE2EFile(t *testing.T, path, content string) {
 	t.Helper()

@@ -21,6 +21,8 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/loykin/piper/internal/testutil"
 )
 
 const (
@@ -80,7 +82,7 @@ func runGoldenHomeMember(t *testing.T, env goldenEnv) {
 func goldenStartHomeMember(t *testing.T, runtimeType string, memberConfig func(workloadPort, nbPort int) string) goldenEnv {
 	t.Helper()
 	token := goldenMemberToken(t)
-	homePort, tunnelPort, workloadPort := goldenFreePort(t), goldenFreePort(t), goldenFreePort(t)
+	homePort, tunnelPort, workloadPort := testutil.FreePort(t), testutil.FreePort(t), testutil.FreePort(t)
 	nbPort := max(homePort, tunnelPort, workloadPort) + 1
 
 	base, homeDir := goldenStartServer(t, fmt.Sprintf(`

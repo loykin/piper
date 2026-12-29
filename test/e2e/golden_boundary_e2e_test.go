@@ -35,6 +35,7 @@ import (
 
 	"github.com/loykin/piper/internal/nameid"
 	"github.com/loykin/piper/internal/objectkey"
+	"github.com/loykin/piper/internal/testutil"
 )
 
 const (
@@ -190,9 +191,9 @@ func goldenServiceYAML(t *testing.T, env goldenEnv, name, run string) string {
 	port, bind, driver := 8080, "0.0.0.0", ""
 	switch env.runtime {
 	case "baremetal":
-		port, bind = goldenFreePort(t), "127.0.0.1"
+		port, bind = testutil.FreePort(t), "127.0.0.1"
 	case "docker":
-		port = goldenFreePort(t)
+		port = testutil.FreePort(t)
 		driver = fmt.Sprintf("    docker:\n      image: %q\n", goldenImage)
 	case "k8s":
 		driver = fmt.Sprintf("    k8s:\n      image: %q\n      namespace: %q\n", goldenImage, env.namespace)

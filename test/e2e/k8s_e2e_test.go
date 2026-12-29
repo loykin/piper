@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -21,6 +20,7 @@ import (
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/serving/servingdriver"
+	"github.com/loykin/piper/internal/testutil"
 	"gopkg.in/yaml.v3"
 )
 
@@ -72,7 +72,7 @@ func TestK8sE2E_SingleStepJobReportsSuccess(t *testing.T) {
 	kubectl(t, "-n", ns, "rollout", "status", "deployment/seaweedfs", "--timeout=60s")
 	waitK8sE2ES3Setup(t, ns)
 
-	localPort := freeK8sE2EPort(t)
+	localPort := testutil.FreePort(t)
 	pfCtx, pfCancel := context.WithCancel(ctx)
 	defer pfCancel()
 	pf := exec.CommandContext(pfCtx, "kubectl", "-n", ns, "port-forward", "svc/piper-server", fmt.Sprintf("%d:8080", localPort))
@@ -155,7 +155,7 @@ func TestK8sE2E_ServerRestartDoesNotDuplicateMetrics(t *testing.T) {
 	kubectl(t, "-n", ns, "rollout", "status", "deployment/seaweedfs", "--timeout=60s")
 	waitK8sE2ES3Setup(t, ns)
 
-	localPort := freeK8sE2EPort(t)
+	localPort := testutil.FreePort(t)
 	pfCtx, pfCancel := context.WithCancel(ctx)
 	defer pfCancel()
 	pf := exec.CommandContext(pfCtx, "kubectl", "-n", ns, "port-forward", "svc/piper-server", fmt.Sprintf("%d:8080", localPort))
@@ -350,7 +350,7 @@ func TestK8sE2E_ExamplePipelines(t *testing.T) {
 			kubectl(t, "-n", ns, "rollout", "status", "deployment/seaweedfs", "--timeout=60s")
 			waitK8sE2ES3Setup(t, ns)
 
-			localPort := freeK8sE2EPort(t)
+			localPort := testutil.FreePort(t)
 			pfCtx, pfCancel := context.WithCancel(ctx)
 			defer pfCancel()
 			pf := exec.CommandContext(pfCtx, "kubectl", "-n", ns, "port-forward", "svc/piper-server", fmt.Sprintf("%d:8080", localPort))
@@ -410,7 +410,7 @@ func TestK8sE2E_MultiDomainWorkloads(t *testing.T) {
 	kubectl(t, "-n", ns, "rollout", "status", "deployment/seaweedfs", "--timeout=60s")
 	waitK8sE2ES3Setup(t, ns)
 
-	localPort := freeK8sE2EPort(t)
+	localPort := testutil.FreePort(t)
 	pfCtx, pfCancel := context.WithCancel(ctx)
 	defer pfCancel()
 	pf := exec.CommandContext(pfCtx, "kubectl", "-n", ns, "port-forward", "svc/piper-server", fmt.Sprintf("%d:8080", localPort))
@@ -624,7 +624,7 @@ func TestK8sE2E_Guide(t *testing.T) {
 	kubectl(t, "-n", ns, "rollout", "status", "deployment/seaweedfs", "--timeout=60s")
 	waitK8sE2ES3Setup(t, ns)
 
-	port := freeK8sE2EPort(t)
+	port := testutil.FreePort(t)
 	pfCtx, pfCancel := context.WithCancel(context.Background())
 	pf := exec.CommandContext(pfCtx, "kubectl", "-n", ns, "port-forward", "svc/piper-server", fmt.Sprintf("%d:8080", port))
 	if err := pf.Start(); err != nil {
@@ -924,16 +924,6 @@ func kubectlContext(ctx context.Context, stdin io.Reader, args ...string) (strin
 	return string(out), err
 }
 
-func freeK8sE2EPort(t *testing.T) int {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = l.Close() }()
-	return l.Addr().(*net.TCPAddr).Port
-}
-
 func waitK8sE2EHTTP(t *testing.T, url string, timeout time.Duration) {
 	t.Helper()
 	client := &http.Client{Timeout: time.Second}
@@ -1194,7 +1184,7 @@ func TestK8sE2E_CrashingWorkloadsStayFailed(t *testing.T) {
 	kubectl(t, "-n", ns, "rollout", "status", "deployment/seaweedfs", "--timeout=60s")
 	waitK8sE2ES3Setup(t, ns)
 
-	localPort := freeK8sE2EPort(t)
+	localPort := testutil.FreePort(t)
 	pf := exec.Command("kubectl", "-n", ns, "port-forward", "svc/piper-server", fmt.Sprintf("%d:8080", localPort))
 	if err := pf.Start(); err != nil {
 		t.Fatalf("start port-forward: %v", err)
@@ -1273,7 +1263,7 @@ func TestK8sE2E_NotebookLifecycle(t *testing.T) {
 	kubectl(t, "-n", ns, "rollout", "status", "deployment/seaweedfs", "--timeout=60s")
 	waitK8sE2ES3Setup(t, ns)
 
-	localPort := freeK8sE2EPort(t)
+	localPort := testutil.FreePort(t)
 	pfCtx, pfCancel := context.WithCancel(ctx)
 	pf := exec.CommandContext(pfCtx, "kubectl", "-n", ns, "port-forward", "svc/piper-server", fmt.Sprintf("%d:8080", localPort))
 	pf.Stdout = os.Stderr
@@ -1426,7 +1416,7 @@ func TestK8sE2E_NotebookVolumeReuse(t *testing.T) {
 	kubectl(t, "-n", ns, "rollout", "status", "deployment/seaweedfs", "--timeout=60s")
 	waitK8sE2ES3Setup(t, ns)
 
-	localPort := freeK8sE2EPort(t)
+	localPort := testutil.FreePort(t)
 	pfCtx, pfCancel := context.WithCancel(ctx)
 	defer pfCancel()
 	pf := exec.CommandContext(pfCtx, "kubectl", "-n", ns, "port-forward", "svc/piper-server", fmt.Sprintf("%d:8080", localPort))

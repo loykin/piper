@@ -42,6 +42,9 @@ func (s ModelService) Validate() error {
 	if len(s.Spec.Run.Command) == 0 {
 		return fmt.Errorf("run.command is required")
 	}
+	if err := manifest.ValidatePrepare(s.Spec.Run.Prepare); err != nil {
+		return err
+	}
 	if s.Spec.Run.Port < 0 || s.Spec.Run.Port > 65535 {
 		return fmt.Errorf("run.port must be between 1 and 65535, or left out")
 	}
@@ -58,9 +61,10 @@ type ModelServiceSpec struct {
 // ModelServiceRun describes the serving process itself ("what to run").
 // Separated from Driver ("where/how to run") to keep concerns clean.
 type ModelServiceRun struct {
-	Command    []string `yaml:"command"`
-	Port       int      `yaml:"port,omitempty"`        // left out: the driver chooses
-	HealthPath string   `yaml:"health_path,omitempty"` // readiness check path (default: "/")
+	Prepare    [][]string `yaml:"prepare,omitempty"` // run before command, at every start
+	Command    []string   `yaml:"command"`
+	Port       int        `yaml:"port,omitempty"`        // left out: the driver chooses
+	HealthPath string     `yaml:"health_path,omitempty"` // readiness check path (default: "/")
 }
 
 // ModelRef names the model folder a service serves: exactly one of an
@@ -106,6 +110,7 @@ func (s ModelService) server(model folderserver.Folder) folderserver.Spec {
 		Folder:     model,
 		FolderEnv:  "PIPER_MODEL_DIR",
 		MountPath:  ContainerModelDir,
+		Prepare:    s.Spec.Run.Prepare,
 		Command:    s.Spec.Run.Command,
 		Port:       s.Spec.Run.Port,
 		HealthPath: s.Spec.Run.HealthPath,

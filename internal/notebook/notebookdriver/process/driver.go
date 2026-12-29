@@ -84,24 +84,19 @@ func (r *Driver) Run(ctx context.Context, s hostserver.Server, req notebookdrive
 // injects it, so a direct request to the local port without the token is
 // rejected. env is Driver.Env.
 func launchCommand(req notebookdriver.RunRequest, env string, port int) ([]string, error) {
-	prepSteps := req.Spec.Spec.Prepare.RunSteps()
+	prepare := req.Spec.Spec.Prepare.Commands()
+	cd := "cd " + notebook.ShellQuote(req.WorkDir)
 	jupyterArgs := notebook.JupyterLabArgs(req.BaseURL, req.Token, req.WorkDir, port)
 	if condaName, ok := strings.CutPrefix(env, "conda:"); ok {
 		if condaName == "" {
 			return nil, fmt.Errorf("conda env name is empty in %q", env)
 		}
-		script, err := notebook.BuildLaunchScript(nil, prepSteps, append([]string{"jupyter", "lab"}, jupyterArgs...), req.WorkDir)
-		if err != nil {
-			return nil, err
-		}
-		return []string{"conda", "run", "--no-capture-output", "-n", condaName, "sh", "-lc", script}, nil
+		return append([]string{"conda", "run", "--no-capture-output", "-n", condaName, "sh", "-lc"},
+			process.LaunchArgs([]string{cd}, prepare, append([]string{"jupyter", "lab"}, jupyterArgs...))...), nil
 	}
 	jupyter := filepath.Join(env, "bin", "jupyter-lab")
-	script, err := notebook.BuildLaunchScript(venvSetup(env), prepSteps, append([]string{jupyter}, jupyterArgs...), req.WorkDir)
-	if err != nil {
-		return nil, err
-	}
-	return []string{"sh", "-lc", script}, nil
+	return append([]string{"sh", "-lc"},
+		process.LaunchArgs(append(venvSetup(env), cd), prepare, append([]string{jupyter}, jupyterArgs...))...), nil
 }
 
 // venvSetup returns the script lines that create venv and install JupyterLab

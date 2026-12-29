@@ -44,6 +44,7 @@ import (
 	"github.com/loykin/piper/internal/manifest"
 	k8smanifest "github.com/loykin/piper/internal/manifest/k8s"
 	"github.com/loykin/piper/internal/notebook"
+	"github.com/loykin/piper/internal/process"
 	"github.com/loykin/piper/internal/workloadlog"
 )
 
@@ -279,15 +280,11 @@ func (d *Driver) Start(ctx context.Context, spec notebook.Notebook, vol *noteboo
 	if res != (manifest.ResourceSpec{}) {
 		c.Resources = resReqs
 	}
-	prepSteps := spec.Spec.Prepare.RunSteps()
+	prepare := spec.Spec.Prepare.Commands()
 	baseCommand := notebook.JupyterStartArgs(baseURL, token, notebook.ContainerWorkDir, 8888)
-	if len(prepSteps) > 0 {
-		script, err := notebook.BuildLaunchScript(nil, prepSteps, baseCommand, notebook.ContainerWorkDir)
-		if err != nil {
-			return nil, err
-		}
+	if len(prepare) > 0 {
 		c.Command = []string{"/bin/sh"}
-		c.Args = []string{"-lc", script}
+		c.Args = append([]string{"-lc"}, process.LaunchArgs([]string{"cd " + notebook.ContainerWorkDir}, prepare, baseCommand)...)
 	} else {
 		c.Args = append(c.Args, baseCommand...)
 	}

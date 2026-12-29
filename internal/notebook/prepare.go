@@ -28,53 +28,17 @@ func (s *NotebookPrepareSpec) Validate() error {
 	return nil
 }
 
-// RunSteps returns the preparation steps a driver runs before the notebook
+// Commands returns the preparation commands a driver runs before the notebook
 // server, in order. Validate has checked them.
-func (s *NotebookPrepareSpec) RunSteps() []NotebookPrepareStep {
+func (s *NotebookPrepareSpec) Commands() [][]string {
 	if s == nil {
 		return nil
 	}
-	return s.Steps
-}
-
-// BuildLaunchScript converts the selected preparation steps into a shell script
-// that runs before the final notebook command.
-func BuildLaunchScript(prefixLines []string, steps []NotebookPrepareStep, baseCommand []string, workDir string) (string, error) {
-	if len(baseCommand) == 0 {
-		return "", fmt.Errorf("base command must not be empty")
+	commands := make([][]string, len(s.Steps))
+	for i, step := range s.Steps {
+		commands[i] = step.Command
 	}
-	var b strings.Builder
-	b.WriteString("set -e\n")
-	for _, line := range prefixLines {
-		if line == "" {
-			continue
-		}
-		b.WriteString(line)
-		if !strings.HasSuffix(line, "\n") {
-			b.WriteByte('\n')
-		}
-	}
-	if workDir != "" {
-		b.WriteString("cd ")
-		b.WriteString(ShellQuote(workDir))
-		b.WriteByte('\n')
-	}
-	for _, step := range steps {
-		b.WriteString(shellJoin(step.Command))
-		b.WriteByte('\n')
-	}
-	b.WriteString("exec ")
-	b.WriteString(shellJoin(baseCommand))
-	b.WriteByte('\n')
-	return b.String(), nil
-}
-
-func shellJoin(args []string) string {
-	quoted := make([]string, len(args))
-	for i, arg := range args {
-		quoted[i] = ShellQuote(arg)
-	}
-	return strings.Join(quoted, " ")
+	return commands
 }
 
 // ShellQuote quotes s as one word of a launch script.

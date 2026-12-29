@@ -52,7 +52,8 @@
   notebook container has a readiness probe on Jupyter's port, unless the
   pod_template brings one, and the pod is ready when it is open. Not a startup
   probe, which would kill a long `prepare`.
-- `prepare.steps[]` run on every runtime, in order; a step names no
+- `prepare.steps[]` run on every runtime, in order, by the script that services use too
+  (`process.LaunchArgs`); a step names no
   backend (`prepare.steps[].backend` was removed; a stored manifest that
   still has it fails to parse, [ADR 0008](../../decisions/0008-no-pre-release-compatibility.md)).
 - Docker and baremetal notebooks get a host port from `notebook.port_range`

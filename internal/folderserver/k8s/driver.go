@@ -33,7 +33,6 @@ import (
 	"github.com/loykin/piper/internal/folderserver"
 	"github.com/loykin/piper/internal/manifest"
 	k8smanifest "github.com/loykin/piper/internal/manifest/k8s"
-	iprocess "github.com/loykin/piper/internal/process"
 	"github.com/loykin/piper/internal/workloadlog"
 )
 
@@ -220,7 +219,7 @@ func (d *Driver) Deploy(ctx context.Context, spec folderserver.Spec) (folderserv
 		piperEnv = append(piperEnv, corev1.EnvVar{Name: key, Value: given[key]})
 	}
 	c.Env = append(append(piperEnv, c.Env...), env...)
-	command := iprocess.ExpandArgs(spec.Command, argEnv(c.Env))
+	command := spec.Argv(argEnv(c.Env))
 	c.Command, c.Args = []string{command[0]}, command[1:]
 	if spec.Driver.K8s.Resources != (manifest.ResourceSpec{}) {
 		c.Resources = resReqs
@@ -361,11 +360,12 @@ func (d *Driver) accessSecretName(projectID, name string) string {
 
 // startupProbe is the health check the other runtimes make once after a start
 // (process.WaitReady). A probe accepts only 2xx and 3xx, so for the default
-// path, which any answer satisfies there, it asks for an open port. The limit,
-// 10 minutes, is a Deployment's own progress deadline.
+// path, which any answer satisfies there, it asks for an open port. The limit
+// is folderserver.StartLimit.
 func startupProbe(spec folderserver.Spec) *corev1.Probe {
 	port := intstr.FromInt32(int32(spec.Port))
-	probe := &corev1.Probe{PeriodSeconds: 2, TimeoutSeconds: 2, FailureThreshold: 300}
+	const period = 2
+	probe := &corev1.Probe{PeriodSeconds: period, TimeoutSeconds: 2, FailureThreshold: int32(folderserver.StartLimit.Seconds()) / period}
 	if spec.HealthPath == "" || spec.HealthPath == "/" {
 		probe.TCPSocket = &corev1.TCPSocketAction{Port: port}
 	} else {

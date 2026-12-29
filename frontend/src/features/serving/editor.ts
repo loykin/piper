@@ -1,13 +1,15 @@
 // serving feature — YAML builder utilities
 // Extracted from ServingPage
 import { appendEnvOptionsYaml, type EnvVarDraft } from '@/shared/env'
-import { commandYaml, DEFAULT_RUNTIME_FIELDS, driverYaml, fromArtifactYaml, type RunArtifactRef, type RuntimeFields } from '@/shared/workloadForm'
+import { commandYaml, DEFAULT_RUNTIME_FIELDS, driverYaml, fromArtifactYaml, prepareYaml, type RunArtifactRef, type RuntimeFields } from '@/shared/workloadForm'
 
 export interface ServerTemplate {
   label: string
   description: string
   /** The container image on docker and k8s; the command runs on the host otherwise. */
   image: string
+  /** One shell command per line, run before the command. */
+  prepare: string
   /** One argument per line. */
   command: string
   /** Empty: Piper chooses, and the command reads it from $PIPER_SERVICE_PORT. */
@@ -15,27 +17,30 @@ export interface ServerTemplate {
   healthPath: string
 }
 
-const CUSTOM: ServerTemplate = {
-  label: 'Custom',
-  description: 'A Python script in the model folder',
-  image: '',
-  command: 'python3\n$PIPER_MODEL_DIR/serve.py',
-  port: '',
-  healthPath: '/',
-}
-
 /** The templates for an installation that owns `runtime`. Each follows the
  *  server's own documentation and serves the model folder. They differ only in
  *  the address: a container's own localhost is not reachable from outside it,
- *  while on the host a server without sign-in must not be open to the network. */
+ *  while on the host a server without sign-in must not be open to the network.
+ *  Custom also differs in the Python: the image's, or a .venv in the service's own
+ *  work directory. The programs of the others must be on the host. */
 export function serverTemplates(runtime: string): Record<string, ServerTemplate> {
-  const host = runtime === 'baremetal' ? '127.0.0.1' : '0.0.0.0'
+  const onHost = runtime === 'baremetal'
+  const host = onHost ? '127.0.0.1' : '0.0.0.0'
   return {
-    custom: CUSTOM,
+    custom: {
+      label: 'Custom',
+      description: 'A Python script in the model folder',
+      image: '',
+      prepare: onHost ? 'python3 -m venv .venv' : '',
+      command: `${onHost ? '.venv/bin/python' : 'python3'}\n$PIPER_MODEL_DIR/serve.py`,
+      port: '',
+      healthPath: '/',
+    },
     triton: {
       label: 'Triton',
       description: 'NVIDIA Triton; the folder is a Triton model repository',
       image: 'nvcr.io/nvidia/tritonserver:24.12-py3',
+      prepare: '',
       command: `tritonserver\n--model-repository=$PIPER_MODEL_DIR\n--http-address=${host}\n--http-port=$PIPER_SERVICE_PORT`,
       port: '',
       healthPath: '/v2/health/ready',
@@ -44,6 +49,7 @@ export function serverTemplates(runtime: string): Record<string, ServerTemplate>
       label: 'TorchServe',
       description: 'PyTorch TorchServe; the folder holds .mar files',
       image: 'pytorch/torchserve:latest',
+      prepare: '',
       // Without --models it loads none; its own token check would refuse every
       // request that comes through Piper, which has checked the caller.
       // It takes its port only from a config file, so it stays on its own 8080.
@@ -55,6 +61,7 @@ export function serverTemplates(runtime: string): Record<string, ServerTemplate>
       label: 'MLflow',
       description: 'MLflow model server; the folder is a saved MLflow model (MLmodel)',
       image: 'ghcr.io/mlflow/mlflow:v2.19.0',
+      prepare: '',
       command: `mlflow\nmodels\nserve\n--model-uri=$PIPER_MODEL_DIR\n--env-manager=local\n--host=${host}\n--port=$PIPER_SERVICE_PORT`,
       port: '',
       healthPath: '/health',
@@ -63,6 +70,7 @@ export function serverTemplates(runtime: string): Record<string, ServerTemplate>
       label: 'vLLM',
       description: 'vLLM, OpenAI-compatible; the folder is a Hugging Face model',
       image: 'vllm/vllm-openai:latest',
+      prepare: '',
       command: `vllm\nserve\n$PIPER_MODEL_DIR\n--host=${host}\n--port=$PIPER_SERVICE_PORT`,
       port: '',
       healthPath: '/health',
@@ -80,36 +88,41 @@ export interface FormState extends RunArtifactRef, RuntimeFields {
   modelSource: ModelSource
   upload: string
   templateKey: string
+  prepare: string
   command: string
   port: string
   healthPath: string
   k8sReplicas: string
 }
 
-export const DEFAULT_FORM: FormState = {
-  ...DEFAULT_RUNTIME_FIELDS,
-  name: '',
-  env: [],
-  modelSource: 'artifact',
-  upload: '',
-  pipeline: '',
-  run: 'latest',
-  step: '',
-  artifact: '',
-  templateKey: 'custom',
-  image: CUSTOM.image,
-  command: CUSTOM.command,
-  port: CUSTOM.port,
-  healthPath: CUSTOM.healthPath,
-  k8sReplicas: '1',
+/** The form's fields that a template fills in. */
+export function templateFields(runtime: string, templateKey: string) {
+  const { image, prepare, command, port, healthPath } = serverTemplates(runtime)[templateKey]
+  return { templateKey, image, prepare, command, port, healthPath }
 }
 
-/** The form's fields that a template fills in, or none for an unknown key. */
-export function templateFields(runtime: string, templateKey: string): Partial<FormState> {
-  const template = serverTemplates(runtime)[templateKey]
-  if (!template) return {}
-  const { image, command, port, healthPath } = template
-  return { templateKey, image, command, port, healthPath }
+/** What the form starts with on an installation that owns `runtime`. */
+export function defaultForm(runtime: string): FormState {
+  return {
+    ...DEFAULT_RUNTIME_FIELDS,
+    ...templateFields(runtime, 'custom'),
+    name: '',
+    env: [],
+    modelSource: 'artifact',
+    upload: '',
+    pipeline: '',
+    run: 'latest',
+    step: '',
+    artifact: '',
+    k8sReplicas: '1',
+  }
+}
+
+/** The prepare line that installs the packages the model's folder lists. pip's own
+ *  notice of a new version would be the last line of the log, which a failure shows. */
+export function requirementsLine(runtime: string): string {
+  const python = runtime === 'baremetal' ? '.venv/bin/python' : 'python3'
+  return `${python} -m pip install -q --disable-pip-version-check -r "$PIPER_MODEL_DIR/requirements.txt"`
 }
 
 /** The ModelService YAML for `f` on an installation that owns `runtime`. */
@@ -126,6 +139,7 @@ export function buildYAML(f: FormState, runtime: string): string {
     '  model:',
     ...(f.modelSource === 'upload' ? [`    from_upload: ${JSON.stringify(f.upload)}`] : fromArtifactYaml(f)),
     '  run:',
+    ...prepareYaml(f.prepare),
     ...commandYaml(f.command),
     ...(f.port ? [`    port: ${f.port}`] : []),
     `    health_path: ${JSON.stringify(f.healthPath || '/')}`,

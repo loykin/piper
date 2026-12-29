@@ -18,7 +18,6 @@ import (
 	"github.com/loykin/piper/internal/hostserver"
 	hostdocker "github.com/loykin/piper/internal/hostserver/docker"
 	"github.com/loykin/piper/internal/manifest"
-	iprocess "github.com/loykin/piper/internal/process"
 )
 
 // Config holds the Docker configuration of servers.
@@ -94,16 +93,12 @@ func (d *Driver) containerCreateOptions(s hostserver.Server, req host.RunRequest
 	for k, v := range req.Env {
 		env = append(env, k+"="+v)
 	}
-	// Expand $VAR / ${VAR} / $(VAR) against the container's own env, as the
-	// baremetal and k8s drivers do, so one run.command works on
-	// every runtime (the folder's variable is the container mount path here).
-	command := iprocess.ExpandArgs(req.Command, req.Env)
 	port := network_.MustParsePort(fmt.Sprintf("%d/tcp", s.Port))
 	return dockerclient.ContainerCreateOptions{
 		Config: &container.Config{
 			Image:        req.Driver.Docker.Image,
-			Cmd:          command[1:],
-			Entrypoint:   []string{command[0]},
+			Cmd:          req.Command[1:],
+			Entrypoint:   []string{req.Command[0]},
 			Env:          env,
 			ExposedPorts: network_.PortSet{port: struct{}{}},
 		},

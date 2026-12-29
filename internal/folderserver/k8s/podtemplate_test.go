@@ -76,13 +76,19 @@ func TestDeployPassesOptionsEnv(t *testing.T) {
 		{Name: "MODEL_NAME", Value: "iris"},
 		{Name: "API_KEY", ValueFrom: &manifest.EnvVarSource{CredentialRef: &manifest.CredentialRef{Name: "c", Key: "k"}}},
 	}
+	spec.Prepare = [][]string{{"login", "$API_KEY"}}
 	if _, err := d.Deploy(context.Background(), spec); err != nil {
 		t.Fatalf("Deploy: %v", err)
 	}
 	dep, _ := client.AppsV1().Deployments("svc-ns").Get(context.Background(), "proj--svc", metav1.GetOptions{})
 	c := dep.Spec.Template.Spec.Containers[0]
-	if want := []string{"--model=/piper/model", "--name=iris", "--port=8080", "--key=$(API_KEY)"}; !slices.Equal(c.Args, want) {
-		t.Fatalf("args = %q, want %q", c.Args, want)
+	// The kubelet replaces $(API_KEY). It stands in the parameters of the script and not
+	// in the script, where a quote in the value would be read as shell.
+	if !slices.Equal(c.Command, []string{"sh"}) || c.Args[0] != "-c" || strings.Contains(c.Args[1], "$(") {
+		t.Fatalf("command = %q, args = %q", c.Command, c.Args)
+	}
+	if want := []string{"sh", "login", "$(API_KEY)", "serve", "--model=/piper/model", "--name=iris", "--port=8080", "--key=$(API_KEY)"}; !slices.Equal(c.Args[2:], want) {
+		t.Fatalf("parameters = %q, want %q", c.Args[2:], want)
 	}
 	secretName := d.accessSecretName("proj", "svc")
 	last := c.Env[len(c.Env)-1]

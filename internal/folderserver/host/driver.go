@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/loykin/piper/internal/folderserver"
 	"github.com/loykin/piper/internal/hostserver"
@@ -15,10 +14,6 @@ import (
 	"github.com/loykin/piper/internal/redact"
 	"github.com/loykin/piper/internal/workloadlog"
 )
-
-// readyTimeout is how long a server has to answer its health path after its
-// start: the K8s driver's limit.
-const readyTimeout = 10 * time.Minute
 
 // EnvResolver resolves manifest.EnvVar entries (including credentialRef)
 // into "KEY=value" strings.
@@ -83,13 +78,13 @@ func (d *Driver) Deploy(ctx context.Context, spec folderserver.Spec) (folderserv
 				env[k] = v
 			}
 		}
-		req := RunRequest{Driver: spec.Driver, Command: spec.Command, Env: env, HostDir: spec.Folder.HostDir, MountPath: spec.MountPath}
+		req := RunRequest{Driver: spec.Driver, Command: spec.Argv(env), Env: env, HostDir: spec.Folder.HostDir, MountPath: spec.MountPath}
 		return hostserver.Launch{
 			Run: func(ctx context.Context, onExit func(hostserver.Exit)) error {
 				return d.cfg.Backend.Run(ctx, server, req, onExit)
 			},
 			Secrets:      redact.ValuesFromEnv(resolved),
-			ReadyTimeout: readyTimeout,
+			ReadyTimeout: folderserver.StartLimit,
 		}, nil
 	})
 	if err != nil {

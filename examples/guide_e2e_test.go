@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -173,6 +174,71 @@ func TestGuidePrepareNotebook(t *testing.T) {
 	file := guideCall(t, http.MethodGet, url+"/projects/default/notebooks/guide-notebook/proxy/api/contents/prepared.txt", nil)
 	if !strings.Contains(file, "prepared in /") || strings.Contains(file, `on \n`) {
 		t.Fatalf("prepared.txt = %s", file)
+	}
+}
+
+// docs/guide/prepare.md, a service. What the model needs comes from the package index.
+func TestGuidePrepareService(t *testing.T) {
+	url := guideServer(t)
+	api := defaultProjectAPI(url)
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	_ = form.WriteField("name", "guide-prepare-model")
+	for name, text := range map[string]string{
+		"requirements.txt": "pyyaml\n",
+		"serve.py": `import http.server, os, yaml
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(("yaml " + yaml.__version__).encode())
+http.server.HTTPServer(("127.0.0.1", int(os.environ["PIPER_SERVICE_PORT"])), Handler).serve_forever()
+`,
+	} {
+		part, err := form.CreateFormFile("files", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.WriteString(part, text)
+	}
+	_ = form.Close()
+	resp, err := http.Post(api+"/uploads", form.FormDataContentType(), &body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		t.Fatalf("upload = %d", resp.StatusCode)
+	}
+
+	status := func(want string) string {
+		t.Helper()
+		for deadline := time.Now().Add(90 * time.Second); ; time.Sleep(300 * time.Millisecond) {
+			got := guideCall(t, http.MethodGet, api+"/services/guide-prepare", nil)
+			if strings.Contains(got, `"status":"`+want+`"`) {
+				return got
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("not %s: %s\n%s", want, got, guideCall(t, http.MethodGet, api+"/services/guide-prepare/logs", nil))
+			}
+		}
+	}
+	guideCall(t, http.MethodPost, api+"/services", map[string]string{"yaml": guideFile(t, "prepare-service.yaml")})
+	t.Cleanup(func() {
+		req, _ := http.NewRequest(http.MethodDelete, api+"/services/guide-prepare", nil)
+		if resp, err := http.DefaultClient.Do(req); err == nil {
+			resp.Body.Close()
+		}
+	})
+	status("running")
+	if got := guideCall(t, http.MethodGet, url+"/projects/default/services/predict/guide-prepare/", nil); !strings.HasPrefix(got, "yaml 6") {
+		t.Fatalf("the service answered %q", got)
+	}
+
+	broken := strings.Replace(guideFile(t, "prepare-service.yaml"), `"-r"`, `"--no-such-option"`, 1)
+	guideCall(t, http.MethodPost, api+"/services?replace=true", map[string]string{"yaml": broken})
+	if got := status("failed"); !strings.Contains(got, "no such option") {
+		t.Fatalf("the reason is not pip's last line: %s", got)
 	}
 }
 

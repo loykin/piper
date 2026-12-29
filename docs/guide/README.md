@@ -5,7 +5,7 @@ installation and the first run.
 
 | Guide | Use it to |
 |---|---|
-| [prepare](prepare.md) | Install packages or do other work before a step or a notebook starts |
+| [prepare](prepare.md) | Install packages or do other work before a step, a notebook or a service starts |
 | [pod-template](pod-template.md) | Give a pod volumes, init containers, node selectors, sidecars |
 | [secrets](secrets.md) | Hand a password or a token to a workload without writing it in a manifest |
 | [alerts](alerts.md) | Get a message when a run fails or a metric is out of range |

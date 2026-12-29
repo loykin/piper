@@ -42,6 +42,9 @@
 - The command of a model service or a TensorBoard runs without a shell and is entered through
   `shared/components/CommandInput`, which owns the help text (one argument per
   line, how to run a shell line). Pass what is particular to the field in `note`.
+  What runs before it is `shared/components/PrepareField`, shell lines, written by
+  `prepareYaml`. On baremetal a form that starts a Python program fills in the lines that
+  make its `.venv`, and the command starts from it.
 - The server decides whether a submit would replace something (a deploy under
   a name in use answers 409). The form shows that message in `ConfirmDialog`
   and, on confirm, resends with `replace`; it never works it out itself.

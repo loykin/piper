@@ -100,33 +100,6 @@ func TestDeployMountsModelDirectoryReadOnly(t *testing.T) {
 	}
 }
 
-// run.command placeholders are expanded against the container env, so
-// $PIPER_MODEL_DIR resolves to the container mount path, matching the
-// baremetal supervisor and the k8s driver.
-func TestDeployExpandsCommandPlaceholders(t *testing.T) {
-	created := options(t, host.RunRequest{
-		Command: []string{"$PIPER_MODEL_DIR/serve", "--model", "${PIPER_MODEL_DIR}", "--name", "$(PIPER_SERVICE_NAME)"},
-		Env: map[string]string{
-			"PIPER_MODEL_DIR":    mountPath,
-			"PIPER_SERVICE_NAME": "demo",
-		},
-	})
-	cfg := created.Config
-	wantEntry := mountPath + "/serve"
-	if len(cfg.Entrypoint) != 1 || cfg.Entrypoint[0] != wantEntry {
-		t.Fatalf("Entrypoint = %#v, want [%q]", cfg.Entrypoint, wantEntry)
-	}
-	wantCmd := []string{"--model", mountPath, "--name", "demo"}
-	if len(cfg.Cmd) != len(wantCmd) {
-		t.Fatalf("Cmd = %#v, want %#v", cfg.Cmd, wantCmd)
-	}
-	for i := range wantCmd {
-		if cfg.Cmd[i] != wantCmd[i] {
-			t.Fatalf("Cmd = %#v, want %#v", cfg.Cmd, wantCmd)
-		}
-	}
-}
-
 // Docker needs driver.docker.image, also with an empty placement, and serves
 // the model at the read-only container mount.
 func TestValidateSpecAndFolderPath(t *testing.T) {

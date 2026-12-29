@@ -12,6 +12,7 @@ import { OwnedRuntime } from '@/features/system/components/OwnedRuntime'
 import { errorMessage } from '@/lib/format'
 import { CommandInput } from '@/shared/components/CommandInput'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
+import { PrepareField } from '@/shared/components/PrepareField'
 import { RuntimeFieldset } from '@/shared/components/RuntimeFieldset'
 import { envVarSchema } from '@/shared/env'
 import { imageProblem, runtimeFieldsShape, type RunArtifactRef } from '@/shared/workloadForm'
@@ -31,6 +32,7 @@ const formSchema = (runtime: string) => z.object({
   run: z.string().min(1),
   step: z.string().min(1, 'Step is required.'),
   artifact: z.string().min(1, 'Artifact is required.'),
+  prepare: z.string(),
   command: z.string().trim().min(1, 'Command is required.'),
   ...runtimeFieldsShape,
 }).superRefine((values, context) => {
@@ -133,13 +135,13 @@ function RuntimeForm({ source, onClose, runtime, namespace }: StartTensorBoardFo
 
             <DataBodyTemplate.Group layout="stacked" title="Runtime">
               <RuntimeFieldset idPrefix="tensorboard" runtime={runtime} value={form} imageError={errors.image?.message} onChange={setFields} />
+              <PrepareField id="tensorboard-prepare" value={form.prepare} onChange={prepare => setFields({ prepare })} />
               <FormField label="Command" htmlFor="tensorboard-command" error={errors.command?.message}>
                 <CommandInput
                   value={form.command}
                   onChange={command => setFields({ command })}
                   note={<>
                     <code>$PIPER_LOG_DIR</code> is the folder with the files of the artifact selected above, and <code>$PIPER_SERVICE_PORT</code> the port Piper chose.
-                    {runtime === 'baremetal' && <> TensorBoard must be installed on the server&apos;s host.</>}
                   </>}
                 />
               </FormField>

@@ -74,7 +74,8 @@
   `host.Driver.Deploy` itself returns fast; a start
   that fails is reported `failed` with its reason, not returned to the deploy
   request. A service is `running` when `spec.run.health_path` answers, also one
-  found after a restart. It has 10 minutes for that (`readyTimeout`). A limit:
+  found after a restart. It has 10 minutes for that, `run.prepare` included
+  (`folderserver.StartLimit`, the one place of the number, for K8s too). A limit:
   they end with the Piper that started it. After a restart Piper cannot tell a
   service that never answered from one that is busy, so the row stays `starting`
   until the service answers, exits or is stopped.
@@ -126,9 +127,11 @@
   K8s. Manager hands on what the user wrote and stores the endpoint that `Deploy`
   returns; don't choose or check a port above the driver. All three
   runtimes (baremetal, docker, k8s) expand `$VAR`, `${VAR}` and `$(VAR)`
-  placeholders such as `$PIPER_MODEL_DIR` in `run.command` against the env
-  the workload gets (`internal/process.ExpandArgs`, called by each
-  driver). A name that is not in it stays as written, for a shell to read; never
+  placeholders such as `$PIPER_MODEL_DIR` in `run.command` and `run.prepare` against
+  the env the workload gets. `folderserver.Spec.Argv` does it and gives a driver what the
+  workload runs: the command, or with `run.prepare` a shell that runs that first and
+  becomes the command. The shell starts nothing else, so a stop, the log and the exit
+  are the command's. A name that is not in it stays as written, for a shell to read; never
   look it up in Piper's own environment, which holds its keys.
 - Serving also has a K8s direct-runtime path:
   `internal/folderserver/k8s.Driver` implements `folderserver.Driver`
@@ -189,7 +192,7 @@
   asking and take a server busy with a long request out of service. A probe
   accepts only 2xx and 3xx, so for the default path `/`, which on the other
   runtimes any answer below 500 satisfies, it checks that the port is open.
-  On every runtime a service that has not answered after 10 minutes is
+  On every runtime a service that has not answered after `StartLimit` is
   stopped, and so `failed`: loading a large model takes minutes.
 - `failed` on K8s, for services and notebooks, is decided by one function,
   `k8smanifest.PodFailureReason`: the workload is not ready and a container of

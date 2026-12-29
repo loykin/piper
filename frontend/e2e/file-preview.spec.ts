@@ -81,9 +81,11 @@ test('an artifact with TensorBoard logs starts one, which is not a service', asy
   await expect(page.locator('#tensorboard-artifact')).toContainText('out')
   await expect(page.locator('#tensorboard-run')).toContainText(id)
 
-  // TensorBoard itself is not installed here: a file server stands in for it.
-  const command = page.getByText('Command', { exact: true }).locator('..').locator('.cm-content')
-  await command.fill(['python3', '-m', 'http.server', '$PIPER_SERVICE_PORT', '--bind', '127.0.0.1', '--directory', '$PIPER_LOG_DIR'].join('\n'))
+  // TensorBoard itself is not installed here: a file server stands in for it, over a
+  // link that a prepare line makes in the server's own work directory.
+  const editor = (label: string) => page.getByText(label, { exact: true }).locator('..').locator('.cm-content')
+  await editor('Prepare').fill('ln -s "$PIPER_LOG_DIR" files')
+  await editor('Command').fill(['python3', '-m', 'http.server', '$PIPER_SERVICE_PORT', '--bind', '127.0.0.1', '--directory', 'files'].join('\n'))
   await page.getByRole('button', { name: 'Start TensorBoard', exact: true }).click()
 
   const row = page.getByRole('row').filter({ hasText: 'tensorboard-logs' })

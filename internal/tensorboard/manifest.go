@@ -34,7 +34,8 @@ type Logs struct {
 
 // Run is the program. It listens on $PIPER_SERVICE_PORT, which the driver chooses.
 type Run struct {
-	Command []string `yaml:"command"`
+	Prepare [][]string `yaml:"prepare,omitempty"` // run before command, at every start
+	Command []string   `yaml:"command"`
 }
 
 // Parse decodes and validates one TensorBoard manifest.
@@ -62,6 +63,9 @@ func (m *Manifest) validate() error {
 	if len(m.Spec.Run.Command) == 0 {
 		return fmt.Errorf("run.command is required")
 	}
+	if err := manifest.ValidatePrepare(m.Spec.Run.Prepare); err != nil {
+		return err
+	}
 	if err := m.Spec.Driver.K8s.RejectExposure(); err != nil {
 		return err
 	}
@@ -76,6 +80,7 @@ func (m *Manifest) server(projectID string, logs folderserver.Folder) folderserv
 		Folder:    logs,
 		FolderEnv: "PIPER_LOG_DIR",
 		MountPath: "/piper/logs",
+		Prepare:   m.Spec.Run.Prepare,
 		Command:   m.Spec.Run.Command,
 		Options:   m.Spec.Options,
 		Driver:    m.Spec.Driver,

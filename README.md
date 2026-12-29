@@ -536,6 +536,10 @@ A service's process gets `PIPER_MODEL_DIR`, `PIPER_SERVICE_NAME` and
 `PIPER_SERVICE_PORT`. Piper expands them in command arguments, written
 `$NAME`, `${NAME}` or `$(NAME)`.
 
+`spec.run.prepare` lists commands that run before it, for example to install the
+model's packages ([guide](docs/guide/prepare.md#a-service-or-a-tensorboard)). On bare
+metal both run in a directory of the service's own, new at every start.
+
 The process must listen on `PIPER_SERVICE_PORT`. `spec.run.port` is optional:
 
 - Without it Piper chooses. On bare metal and Docker that is a free port of
@@ -561,8 +565,8 @@ To look at a run's results, **Preview** on the run page shows an HTML report (on
 file, with its scripts and pictures inside), an image, a CSV or TSV table, or
 text. An artifact with event files has a **TensorBoard** button: it opens
 the start form with the run's files chosen. Start it, and press **Open** on the
-TensorBoard page once it runs; on bare metal `tensorboard` must be installed on the
-host. It is not a service and runs until you delete it.
+TensorBoard page once it runs; on bare metal every start installs `tensorboard` from
+the package index first. It is not a service and runs until you delete it.
 
 A bare-metal serving process is not a child that dies with the server: it
 keeps running, and keeps its port, after `piper server` exits. The next

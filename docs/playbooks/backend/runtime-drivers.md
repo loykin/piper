@@ -208,6 +208,18 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   and strips their ownerReferences. `kubectl delete job` hides this because it
   sends `--cascade=background`, so reproduce with the client, not kubectl.
 
+## Launch scripts and the work directory
+
+- What must run before a long-running program runs in one shell with it:
+  `process.LaunchArgs`, for notebooks, services and TensorBoards. The commands are the
+  parameters of the script. Don't write a word of a manifest into the script itself: on
+  K8s a credential stands in it as `$(NAME)`, which the kubelet replaces later, so quoting
+  it in Piper protects nothing.
+- A process without a directory of its own gets one from `hostserver/process.Engine`,
+  `<project>__<name>/` beside its PID file, empty at each start and deleted when the
+  engine ends what it keeps of the server. Don't keep anything in it for the next start,
+  and don't let a program start in Piper's own directory.
+
 ## Docker
 
 - Every docker driver (pipeline, notebook, serving) calls

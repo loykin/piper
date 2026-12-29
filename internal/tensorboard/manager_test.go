@@ -28,6 +28,7 @@ func TestParse(t *testing.T) {
 		"no logs":          {"logs: {from_artifact: {pipeline: p, step: s, artifact: a, run: r}}", "logs: {}"},
 		"a service's logs": {"logs:", "model:"},
 		"no command":       {"[tensorboard]", "[]"},
+		"an empty prepare": {"run: {", "run: {prepare: [[a], []], "},
 	} {
 		if _, err := Parse([]byte(strings.Replace(valid, change[0], change[1], 1))); err == nil {
 			t.Errorf("%s was accepted", name)

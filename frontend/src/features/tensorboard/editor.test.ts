@@ -17,6 +17,10 @@ describe('tensorboard form YAML', () => {
     expect(buildYAML({ ...defaultForm('baremetal'), ...picked }, 'baremetal')).not.toContain('image')
   })
 
+  it('installs the program on the host, where no image has it', () => {
+    expect(buildYAML({ ...defaultForm('baremetal'), ...picked }, 'baremetal')).toContain('  run:\n    prepare:\n      - ["sh", "-c", "python3 -m venv .venv"]\n      - ["sh", "-c", ".venv/bin/python -m pip install -q --disable-pip-version-check tensorboard"]\n    command:\n      - ".venv/bin/tensorboard"\n')
+  })
+
   it('opens it to the network only inside a container', () => {
     for (const runtime of ['docker', 'k8s']) expect(defaultForm(runtime).command).toContain('--host=0.0.0.0')
     expect(defaultForm('baremetal').command).toContain('--host=127.0.0.1')

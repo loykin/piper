@@ -9,11 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/manifest"
+	"github.com/loykin/piper/internal/process"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/workloadlog"
 )
@@ -25,6 +27,10 @@ const (
 	StatusStopped  = history.StatusStopped
 	StatusFailed   = history.StatusFailed
 )
+
+// StartLimit is how long a server has from its start, Spec.Prepare included, to answer
+// its health path.
+const StartLimit = 10 * time.Minute
 
 // ErrNotFound is the answer to a report about a server that has no row.
 var ErrNotFound = errors.New("server not found")
@@ -56,12 +62,27 @@ type Spec struct {
 	FolderEnv string // the variable that tells the program where the folder is
 	MountPath string // where a container has the folder
 
+	Prepare    [][]string // run before Command, in the same place and environment
 	Command    []string
 	Port       int    // zero: the driver chooses
 	HealthPath string // empty: "/"
 
 	Options manifest.SpecOptions
 	Driver  manifest.DriverSpec
+}
+
+// Argv is what the workload runs: the command, or a shell that runs prepare first and
+// becomes the command. $NAME in all of it is replaced from env, what the program gets.
+func (s Spec) Argv(env map[string]string) []string {
+	command := process.ExpandArgs(s.Command, env)
+	if len(s.Prepare) == 0 {
+		return command // the image need not have a shell
+	}
+	prepare := make([][]string, len(s.Prepare))
+	for i, words := range s.Prepare {
+		prepare[i] = process.ExpandArgs(words, env)
+	}
+	return append([]string{"sh", "-c"}, process.LaunchArgs(nil, prepare, command)...)
 }
 
 // Env is what every runtime gives the program, before the user's options.env: the

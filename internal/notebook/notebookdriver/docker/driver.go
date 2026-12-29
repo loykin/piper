@@ -21,6 +21,7 @@ import (
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/notebookdriver"
+	"github.com/loykin/piper/internal/process"
 )
 
 const (
@@ -114,19 +115,15 @@ func (r *Driver) containerCreateOptions(req notebookdriver.RunRequest, hostPort 
 	}
 	readOnly := ds.ReadOnly
 
-	prepSteps := req.Spec.Spec.Prepare.RunSteps()
+	prepare := req.Spec.Spec.Prepare.Commands()
 	// umask 0000: the work dir is bind-mounted 0777 (see Run) and what the
 	// image user creates in it must stay writable by the server's uid, which
 	// deletes the volume — Jupyter alone creates .ipynb_checkpoints on save.
 	cmd := notebook.JupyterStartArgs(req.BaseURL, req.Token, notebook.ContainerWorkDir, 8888)
 	entrypoint := []string(nil)
-	if len(prepSteps) > 0 {
-		script, err := notebook.BuildLaunchScript([]string{dockerNotebookUmask}, prepSteps, cmd, notebook.ContainerWorkDir)
-		if err != nil {
-			return dockerclient.ContainerCreateOptions{}, err
-		}
+	if len(prepare) > 0 {
 		entrypoint = []string{"/bin/sh"}
-		cmd = []string{"-lc", script}
+		cmd = append([]string{"-lc"}, process.LaunchArgs([]string{dockerNotebookUmask, "cd " + notebook.ContainerWorkDir}, prepare, cmd)...)
 	} else {
 		cmd = append([]string{"/bin/sh", "-c", dockerNotebookUmask + ` && exec "$@"`, "sh"}, cmd...)
 	}

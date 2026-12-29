@@ -29,7 +29,7 @@ func (d *Driver) FolderPath(hostDir, _ string) string { return hostDir }
 
 // Run implements host.Backend.
 func (d *Driver) Run(ctx context.Context, s hostserver.Server, req host.RunRequest, onExit func(hostserver.Exit)) error {
-	spec := processinfra.ProcessSpec{Command: processinfra.ExpandArgs(req.Command, req.Env), Env: req.Env}
+	spec := processinfra.ProcessSpec{Command: req.Command, Env: req.Env}
 	if req.Driver.Process != nil {
 		spec.GPUs = req.Driver.Process.GPUs
 	}

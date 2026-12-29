@@ -8,6 +8,7 @@ import {
 } from '@loykin/designkit'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm, useWatch, type FieldErrors } from 'react-hook-form'
+import { Plus } from 'lucide-react'
 import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -21,11 +22,12 @@ import { useCreateService } from '../hooks'
 import { useUploads } from '@/features/uploads/hooks'
 import { useProjectId } from '@/features/projects/context'
 import { Link } from '@/lib/router'
-import { buildYAML, DEFAULT_FORM, serverTemplates, templateFields, type FormState, type ModelSource } from '../editor'
+import { buildYAML, defaultForm, requirementsLine, serverTemplates, templateFields, type FormState, type ModelSource } from '../editor'
 import { ApiError } from '@/lib/api'
 import { errorMessage } from '@/lib/format'
 import { CommandInput } from '@/shared/components/CommandInput'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
+import { PrepareField } from '@/shared/components/PrepareField'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import { RuntimeFieldset } from '@/shared/components/RuntimeFieldset'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
@@ -52,6 +54,7 @@ const deployFormSchema = (runtime: string) => z.object({
   artifact: z.string(),
   templateKey: z.string(),
   ...runtimeFieldsShape,
+  prepare: z.string(),
   command: z.string().trim().min(1, 'Command is required.'),
   port: z.string().regex(/^\d*$/, 'Port must be a number.').refine(value => {
     if (!value) return true
@@ -224,6 +227,16 @@ function RuntimeSection({ form, errors, setFields, runtime }: RuntimeSectionProp
         </FormField>
       </RuntimeFieldset>
 
+      <PrepareField id="deploy-prepare" value={form.prepare} onChange={prepare => setTemplateField({ prepare })}>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => setTemplateField({ prepare: [form.prepare, requirementsLine(runtime)].filter(Boolean).join('\n') })}
+        >
+          <Plus size={14} className="mr-1.5" /> pip
+        </Button>
+      </PrepareField>
       <FormField label="Command" htmlFor="deploy-command" error={errors.command?.message}>
         <CommandInput
           value={form.command}
@@ -240,19 +253,22 @@ function RuntimeSection({ form, errors, setFields, runtime }: RuntimeSectionProp
 export function DeployForm(props: DeployFormProps) {
   return (
     <OwnedRuntime>
-      {(runtime, namespace) => <RuntimeDeployForm {...props} runtime={runtime} namespace={namespace ?? DEFAULT_FORM.k8sNamespace} />}
+      {(runtime, namespace) => <RuntimeDeployForm {...props} runtime={runtime} namespace={namespace} />}
     </OwnedRuntime>
   )
 }
 
-function RuntimeDeployForm({ source, image = DEFAULT_FORM.image, onClose, onDeployed, runtime, namespace }: DeployFormProps & { runtime: string; namespace: string }) {
+function RuntimeDeployForm({ source, image, onClose, onDeployed, runtime, namespace }: DeployFormProps & { runtime: string; namespace?: string }) {
   const { mutateAsync: deploy, isPending: deploying } = useCreateService()
   const uploadsQuery = useUploads()
   // Stable identity for the Select's option list (see RunArtifactFields).
   const uploadNames = useMemo(() => (uploadsQuery.data ?? []).map(u => u.name), [uploadsQuery.data])
 
   const [tab, setTab] = useState<'form' | 'yaml'>('form')
-  const [defaultValues] = useState<FormState>(() => ({ ...DEFAULT_FORM, k8sNamespace: namespace, image, ...source }))
+  const [defaultValues] = useState<FormState>(() => {
+    const values = defaultForm(runtime)
+    return { ...values, k8sNamespace: namespace ?? values.k8sNamespace, image: image ?? values.image, ...source }
+  })
   const [yaml, setYaml] = useState(() => buildYAML(defaultValues, runtime))
   const [error, setError] = useState('')
   // A deploy the server refused because its name is in use, with its message.

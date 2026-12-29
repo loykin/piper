@@ -65,6 +65,9 @@ func TestRecoverOfADeadProcess(t *testing.T) {
 	if err := os.WriteFile(e.file("p__broken", metaExt), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(e.dir, demo.ID(), ".venv"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	over := map[hostserver.Server]hostserver.Exit{}
 	if err := e.Recover(t.Context(), func(s hostserver.Server) func(hostserver.Exit) {
 		t.Fatalf("found %+v", s)
@@ -77,6 +80,9 @@ func TestRecoverOfADeadProcess(t *testing.T) {
 	}
 	if n := fileSize(e.file(demo.ID(), ".log")); n != 0 {
 		t.Fatalf("the log has %d bytes", n)
+	}
+	if _, err := os.Stat(filepath.Join(e.dir, demo.ID())); !os.IsNotExist(err) {
+		t.Fatalf("its work directory is there: %v", err)
 	}
 	if left, _ := filepath.Glob(filepath.Join(e.dir, "*"+metaExt)); len(left) != 0 {
 		t.Fatalf("left behind: %v", left)
@@ -128,5 +134,70 @@ func TestLogFileStaysUnderItsLimit(t *testing.T) {
 	waitFor(t, "lines after the cut", func() bool { return fileSize(file) > 0 })
 	if n := fileSize(file); n > 1<<20 {
 		t.Fatalf("the file has %d bytes after the cut", n)
+	}
+}
+
+// A server without a directory gets one that is new at its start and gone at its end;
+// one with a directory keeps its files.
+func TestWorkDir(t *testing.T) {
+	dir := t.TempDir()
+	e, work := New(dir), filepath.Join(dir, demo.ID())
+	exited := make(chan hostserver.Exit, 1)
+	run := func(spec processinfra.ProcessSpec) {
+		t.Helper()
+		if err := e.Run(t.Context(), demo, spec, func(exit hostserver.Exit) { exited <- exit }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone := func(when string) {
+		t.Helper()
+		if _, err := os.Stat(work); !os.IsNotExist(err) {
+			t.Fatalf("it is there after %s: %v", when, err)
+		}
+	}
+	// It fails when it finds a file, so every start says that it is empty.
+	const alive = `[ -z "$(ls -A)" ] || exit 3; touch file; exec sleep 600`
+	started := func() bool { _, err := os.Stat(filepath.Join(work, "file")); return err == nil }
+
+	if err := os.MkdirAll(work, 0o755); err != nil { // of a crash
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "old"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		run(shell(alive))
+		waitFor(t, "the start", started)
+		if err := e.Stop(t.Context(), "p", "s"); err != nil {
+			t.Fatal(err)
+		}
+		gone("a stop")
+		enginetest.WaitExit(t, exited)
+	}
+
+	run(shell("touch file; exit 3"))
+	if exit := enginetest.WaitExit(t, exited); !exit.Failed {
+		t.Fatalf("exit = %+v", exit)
+	}
+	gone("an exit")
+
+	run(shell(alive))
+	waitFor(t, "the start", started)
+	next := New(dir)
+	if found, _ := enginetest.Recover(t, next); len(found) != 1 || !started() {
+		t.Fatalf("found %+v; its files are there: %v", found, started())
+	}
+	if err := next.Stop(t.Context(), "p", "s"); err != nil {
+		t.Fatal(err)
+	}
+	gone("a stop by the next Piper")
+	enginetest.WaitExit(t, exited)
+
+	own := shell("touch file")
+	own.Dir = t.TempDir()
+	run(own)
+	enginetest.WaitExit(t, exited)
+	if _, err := os.Stat(filepath.Join(own.Dir, "file")); err != nil {
+		t.Fatal(err)
 	}
 }

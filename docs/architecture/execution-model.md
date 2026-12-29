@@ -49,7 +49,9 @@ Which component writes which run, step and other state today is in
   everything the runtime has for it (a notebook's volume stays), and a restart
   or redeploy stops first and then creates. So a name has one workload or
   none, what the driver sees of it is always about the present run, and no
-  driver keeps a copy of what it reported.
+  driver keeps a copy of what it reported. On baremetal a service or a TensorBoard has
+  a work directory in place of a container's filesystem: new at each start, deleted at
+  the end.
 - What a workload needs before it serves (installing packages, `prepare`) runs
   inside the workload: its process, container or pod. Piper starts it, stops it
   and looks at its state; it runs none of it itself. So a start survives a

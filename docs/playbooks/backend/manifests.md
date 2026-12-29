@@ -60,9 +60,11 @@
   - ModelService: `metadata.name` is a valid workload name and not reserved
     (`history`, `predict`), exactly one model source (`from_artifact` or
     `from_upload`, an upload name of the same project; `from_uri` is an
-    unknown field), a non-empty run command, a valid TCP port, and the same
+    unknown field), a non-empty run command and `run.prepare` entries
+    (`manifest.ValidatePrepare`), a valid TCP port, and the same
     runtime/image/namespace rules as Pipeline.
-  - TensorBoard: a valid workload name, `spec.logs.from_artifact`, a run command, and
+  - TensorBoard: a valid workload name, `spec.logs.from_artifact`, a run command and
+    `run.prepare` entries as a ModelService has them, and
     the same runtime rules. It has no `port` (the driver chooses) and no `health_path`.
 - All user-submitted kinds use `manifest.DecodeStrict`: unknown fields and
   multiple YAML documents are rejected. One

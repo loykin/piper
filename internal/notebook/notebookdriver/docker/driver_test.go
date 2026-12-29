@@ -3,6 +3,7 @@ package docker
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -142,14 +143,14 @@ func TestDockerRuntimePrepWrapsLaunchCommand(t *testing.T) {
 	if len(opts.Config.Entrypoint) != 1 || opts.Config.Entrypoint[0] != "/bin/sh" {
 		t.Fatalf("entrypoint = %#v", opts.Config.Entrypoint)
 	}
-	if len(opts.Config.Cmd) != 2 || opts.Config.Cmd[0] != "-lc" {
+	if len(opts.Config.Cmd) < 2 || opts.Config.Cmd[0] != "-lc" {
 		t.Fatalf("cmd = %#v", opts.Config.Cmd)
 	}
 	if !strings.Contains(opts.Config.Cmd[1], "umask 0000\n") {
 		t.Fatalf("wrapped script = %q, want umask 0000", opts.Config.Cmd[1])
 	}
-	if !strings.Contains(opts.Config.Cmd[1], "echo docker prep") {
-		t.Fatalf("wrapped script = %q", opts.Config.Cmd[1])
+	if !slices.Contains(opts.Config.Cmd[2:], "echo docker prep") {
+		t.Fatalf("script parameters = %q", opts.Config.Cmd[2:])
 	}
 }
 

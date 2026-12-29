@@ -25,7 +25,7 @@ type Backend interface {
 // RunRequest is what one server runs.
 type RunRequest struct {
 	Driver    manifest.DriverSpec
-	Command   []string
+	Command   []string // as folderserver.Spec.Argv gives it
 	Env       map[string]string
 	HostDir   string // the folder on the host; "" when there is none
 	MountPath string // see Backend.FolderPath

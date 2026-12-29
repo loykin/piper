@@ -25,9 +25,9 @@ type Engine struct {
 
 var _ hostserver.Engine = (*Engine)(nil)
 
-// New returns the engine that keeps the PID, meta and log files of its servers in
-// dir. It belongs to one installation and one kind of server, so that nobody
-// adopts another's.
+// New returns the engine that keeps the PID, meta and log files of its servers, and
+// the work directory of one that has none, in dir. It belongs to one installation and
+// one kind of server, so that nobody adopts another's.
 func New(dir string) *Engine {
 	return &Engine{supervisor: processinfra.NewProcessSupervisor(), dir: dir}
 }
@@ -36,13 +36,28 @@ const metaExt = ".meta.json" // a hostserver.Server
 
 func (e *Engine) file(id, ext string) string { return filepath.Join(e.dir, id+ext) }
 
+// workDir is where a server runs whose spec names no directory: like the filesystem of
+// a container it is new at each start and gone after the end. No name has a dot, so it
+// is none of the engine's files.
+func (e *Engine) workDir(id string) string { return e.file(id, "") }
+
 // Run starts the process spec describes, with an empty log. The engine sets its
-// name, port and files.
+// name, port and files, and its directory if it has none.
 func (e *Engine) Run(_ context.Context, s hostserver.Server, spec processinfra.ProcessSpec, onExit func(hostserver.Exit)) error {
 	spec.Name, spec.Port = s.ID(), s.Port
 	spec.PIDFile, spec.LogFile = e.file(s.ID(), ".pid"), e.file(s.ID(), ".log")
 	if err := processlog.Reset(spec.LogFile); err != nil {
 		return fmt.Errorf("empty the log: %w", err)
+	}
+	workDir := e.workDir(s.ID())
+	if spec.Dir == "" {
+		if err := os.RemoveAll(workDir); err != nil {
+			return fmt.Errorf("empty the work directory: %w", err)
+		}
+		if err := os.MkdirAll(workDir, 0o755); err != nil {
+			return err
+		}
+		spec.Dir = workDir
 	}
 	data, err := json.Marshal(s)
 	if err != nil {
@@ -52,7 +67,7 @@ func (e *Engine) Run(_ context.Context, s hostserver.Server, spec processinfra.P
 	if err := os.WriteFile(meta, data, 0o644); err != nil {
 		return err
 	}
-	over := track(meta, spec.LogFile)
+	over := track(meta, workDir, spec.LogFile)
 	if _, _, err := e.supervisor.Start(spec, func(status string) { onExit(over(status)) }); err != nil {
 		over("")
 		return err
@@ -62,10 +77,13 @@ func (e *Engine) Run(_ context.Context, s hostserver.Server, spec processinfra.P
 
 // track keeps the log of a server under its limit until the returned function, which
 // takes the status the supervisor gives an exit, ends what is kept of the server.
-func track(meta, log string) (over func(status string) hostserver.Exit) {
+func track(meta, workDir, log string) (over func(status string) hostserver.Exit) {
 	stopLimit := processlog.KeepUnderLimit(log)
 	return func(status string) hostserver.Exit {
 		_ = os.Remove(meta)
+		if err := os.RemoveAll(workDir); err != nil {
+			slog.Warn("host server: cannot delete a work directory", "dir", workDir, "err", err)
+		}
 		stopLimit()
 		exit := hostserver.Exit{Failed: status == "failed"}
 		if exit.Failed {
@@ -119,7 +137,7 @@ func (e *Engine) Recover(_ context.Context, found func(hostserver.Server) func(h
 			_ = os.Remove(meta)
 			continue
 		}
-		over := track(meta, e.file(s.ID(), ".log"))
+		over := track(meta, e.workDir(s.ID()), e.file(s.ID(), ".log"))
 		exits := make(chan hostserver.Exit, 1) // it can exit before found has returned
 		_, running, err := e.supervisor.Recover(processinfra.ProcessSpec{Name: s.ID(), PIDFile: e.file(s.ID(), ".pid")}, func(status string) {
 			exits <- over(status)

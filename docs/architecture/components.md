@@ -295,9 +295,10 @@ Model services.
   unless the request says `?replace=true`. The
   driver reports `stopped` when it has stopped a service (`failed` stays
   `failed`); there is no `stopping` status.
-- **Owns**: `services`, `service_history`; Deployments / containers / processes;
+- **Owns**: `services`, `service_history`; Deployments / containers / processes, with
+  what `run.prepare` installs in them;
   on k8s, one Service and, when the user asks for one, one Ingress per service;
-  on baremetal, the PID, meta and log files `internal/hostserver` keeps in
+  on baremetal, the PID, meta and log files and the work directory `internal/hostserver` keeps in
   `server.data_dir/serving-processes/`, which `Recover` adopts at startup.
   Manager writes rows and runtime fields (`Upsert`, `SetRuntime`);
   the sink writes status+reason+endpoint only (`SetStatusEndpoint`).
@@ -323,7 +324,7 @@ Model services.
 ### tensorboard
 Looking at the event files a run stored. It runs as a service does and is for something
 else, so it has its own kind, rows, routes and page and shares only the code that runs a server.
-- **Does**: starts the command of a TensorBoard manifest over an artifact, restarts it with
+- **Does**: starts the program of a TensorBoard manifest (`run.prepare`, then `run.command`) over an artifact, restarts it with
   the run it was started from (`tensorboards.run_id`), stops and deletes it. A name in use answers 409. No
   history, events, replacement or `on_success`: it runs until somebody deletes it.
 - **Owns**: `tensorboards`; its Deployments / containers / processes, on baremetal with their

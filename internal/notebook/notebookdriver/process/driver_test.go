@@ -29,7 +29,7 @@ func TestProcessLaunchCommandRequiresToken(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			script := cmd[len(cmd)-1]
+			script := strings.Join(cmd, " ")
 			for _, want := range []string{"--ServerApp.token=tok-123", "--IdentityProvider.token=tok-123"} {
 				if !strings.Contains(script, want) {
 					t.Fatalf("script = %q, want %q", script, want)

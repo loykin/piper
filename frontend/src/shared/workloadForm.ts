@@ -61,6 +61,13 @@ export function commandYaml(command: string): string[] {
   return ['    command:', ...command.split('\n').filter(Boolean).map(arg => `      - ${JSON.stringify(arg)}`)]
 }
 
+/** `prepare` has one shell command per line, run before the command. */
+export function prepareYaml(prepare: string): string[] {
+  const lines = prepare.split('\n').map(line => line.trim()).filter(Boolean)
+  if (lines.length === 0) return []
+  return ['    prepare:', ...lines.map(line => `      - ["sh", "-c", ${JSON.stringify(line)}]`)]
+}
+
 /** The driver block; `k8sLines` are the lines of `k8s:` only one kind has. */
 export function driverYaml(f: RuntimeFields, runtime: string, k8sLines: string[] = []): string[] {
   const lines = ['  driver:']

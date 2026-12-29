@@ -146,7 +146,7 @@ unchanged; its suites prove it. Then the component.
 - [x] Status machines: one new machine with services' states, moved only by driver reports and a
   failed start.
 - [x] Runtimes: baremetal, docker and k8s, and recovery, through the shared drivers. On baremetal
-  `tensorboard` must be installed on the host.
+  the form's `run.prepare` installs it ([service-prepare](service-prepare.md)).
 - [x] Retention: none of its own. The row lives until it is deleted.
 - [x] Auth / roles: member starts, restarts and deletes; viewer lists, reads the log and opens, as
   for services today. Nothing new for a workload.

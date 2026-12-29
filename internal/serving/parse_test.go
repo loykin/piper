@@ -28,6 +28,9 @@ func TestParseRejectsUnknownAndWrongKind(t *testing.T) {
 	if _, err := Parse([]byte(strings.Replace(canonicalServiceYAML, "kind: ModelService", "kind: Service", 1))); err == nil {
 		t.Fatal("wrong kind was accepted")
 	}
+	if _, err := Parse([]byte(strings.Replace(canonicalServiceYAML, "  run:\n", "  run:\n    prepare: [[a], []]\n", 1))); err == nil || !strings.Contains(err.Error(), "run.prepare[1] is empty") {
+		t.Fatalf("an empty prepare: %v", err)
+	}
 }
 
 func TestParseRequiresExactlyOneModelSource(t *testing.T) {

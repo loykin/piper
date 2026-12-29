@@ -1,7 +1,8 @@
-# Prepare a step or a notebook
+# Prepare a step, a notebook or a service
 
 > Files: [`prepare.yaml`](../../examples/guide/prepare.yaml),
-> [`prepare-notebook.yaml`](../../examples/guide/prepare-notebook.yaml)
+> [`prepare-notebook.yaml`](../../examples/guide/prepare-notebook.yaml),
+> [`prepare-service.yaml`](../../examples/guide/prepare-service.yaml)
 
 ## A step
 
@@ -57,7 +58,31 @@ A notebook has the same list as `spec.prepare.steps`. In the form it is
   its own Python. What is installed outside the notebook's folder is gone after a
   restart, which is why the commands run every time.
 
-## A service
+## A service or a TensorBoard
 
-A service has no `prepare`. Its image has what the server needs. On bare metal, its
-`run.command` can be a shell line that starts from an environment on the host.
+Both have the list of a step, `run.prepare`:
+
+```yaml
+  run:
+    prepare:
+      - ["python3", "-m", "venv", ".venv"]
+      - [".venv/bin/python", "-m", "pip", "install", "-q", "--disable-pip-version-check", "-r", "$PIPER_MODEL_DIR/requirements.txt"]
+    command: [".venv/bin/python", "$PIPER_MODEL_DIR/serve.py"]
+```
+
+- The commands run at every start, a restart included, with the environment of
+  `run.command`. `$PIPER_MODEL_DIR` (`$PIPER_LOG_DIR` for a TensorBoard) is the folder
+  with the files. Here the step that trained the model wrote its `requirements.txt`
+  beside it, so the service gets the versions the model was trained with.
+- When one fails, the service fails and its reason is the last line of the log.
+  Kubernetes starts the container again.
+- The server must answer within 10 minutes of the start, `prepare` included.
+- On bare metal the commands and the program run in a directory of their own, new at
+  every start and deleted at the end. Write an absolute path for a file of the host.
+- On Docker and Kubernetes prefer an image that has the packages: there every start
+  downloads them again. `prepare` needs a shell in the image.
+
+In the forms this is **Prepare**, one shell line each. On bare metal the Custom template
+and the TensorBoard form have the `.venv` lines already; the **pip** button adds the line
+for the model's `requirements.txt`. The programs of the other templates must be on the
+host.

@@ -27,7 +27,8 @@ spec:
   logs:
     from_artifact: {pipeline: train, step: fit, artifact: model, run: ` + run + `}
   run:
-    command: [python3, -m, http.server, $PIPER_SERVICE_PORT, --bind, 127.0.0.1, --directory, $PIPER_LOG_DIR]
+    prepare: [[ln, -s, $PIPER_LOG_DIR, files]]
+    command: [python3, -m, http.server, $PIPER_SERVICE_PORT, --bind, 127.0.0.1, --directory, files]
   driver: ` + driver + "\n"
 }
 

@@ -1,0 +1,13 @@
+apiVersion: piper/v1
+kind: ModelService
+metadata:
+  name: guide-prepare
+spec:
+  model:
+    from_upload: guide-prepare-model
+  run:
+    prepare:
+      - ["python3", "-m", "venv", ".venv"]
+      - [".venv/bin/python", "-m", "pip", "install", "-q", "--disable-pip-version-check", "-r", "$PIPER_MODEL_DIR/requirements.txt"]
+    command: [".venv/bin/python", "$PIPER_MODEL_DIR/serve.py"]
+  driver: {}

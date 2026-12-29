@@ -1,6 +1,6 @@
 # Runtime Drivers (k8s / docker / baremetal)
 
-> Read this when: changing any pipeline, notebook or serving driver, or anything that talks to the K8s API, the Docker daemon or a subprocess.
+> Read this when: changing any pipeline, notebook, serving or TensorBoard driver, or anything that talks to the K8s API, the Docker daemon or a subprocess.
 > Parent: [components.md#contract-runtime-driver](../../architecture/components.md#contract-runtime-driver)
 
 Rules shared by every direct-runtime driver. Domain-specific rules are in [pipelines](pipelines.md), [notebooks](notebooks.md) and [serving](serving.md); why the runtime is in-process is in [the execution model](../../architecture/execution-model.md).
@@ -165,7 +165,8 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   `Access` is `runtime.workload_url` + `/store`, which reaches the
   installation's workload listener (`runtime.workload_addr`), never the
   control listener (`server.http_addr`).
-- `internal/folderserver` runs a program over a stored folder: a model, for serving.
+- `internal/folderserver` runs a program over a stored folder: a model for serving, event
+  files for a TensorBoard.
   Its drivers do not know which component they work for. Each component makes its own
   instance in `runtime_composition.go`, with the values that keep its servers apart:
   on K8s the workload label (also the container's name), the object names and the
@@ -190,7 +191,7 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
   step resolves and an allowed k8s namespace), called before a run starts
   and when a template version is submitted; notebooks in
   `notebook.Driver.ValidateSpec` (plus `ValidateNewVolume` on the path that
-  provisions a volume); services in `folderserver.Driver.ValidateSpec`. Dispatch,
+  provisions a volume); services and TensorBoards in `folderserver.Driver.ValidateSpec`. Dispatch,
   `Start` and `Deploy` do not check it again.
 
 ## Kubernetes

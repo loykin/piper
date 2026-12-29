@@ -41,7 +41,7 @@ dependencies of each plane with `go list -deps`:
 - `internal/controlplane` must not depend on an execution-plane package:
   `internal/execplane`, `internal/queue`, `internal/access`,
   `internal/runlifecycle`, `internal/store/execstore`, `internal/storage`,
-  `internal/notebook`, `internal/serving`, `internal/history`, `internal/template`,
+  `internal/notebook`, `internal/serving`, `internal/tensorboard`, `internal/history`, `internal/template`,
   `internal/schedule`, `internal/pipeline/run`, `internal/statsapi`.
 - `internal/execplane` must not depend on a control-plane package:
   `internal/controlplane`, `internal/store/controlstore`, `internal/auth`,
@@ -77,7 +77,7 @@ dependencies of every package with `go list -deps`:
 - A domain package names only the contract it owns or consumes: the
   queue dispatches through `queue.ExecutionBackend`, which
   `internal/pipelinedispatch` implements; notebooks through `notebook.Driver` and
-  serving through `folderserver.Driver`. A new driver package is added to the script's list.
+  serving and tensorboard through `folderserver.Driver`. A new driver package is added to the script's list.
 
 ## Runtime name rule
 

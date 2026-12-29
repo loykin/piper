@@ -16,6 +16,7 @@ import (
 	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/template"
+	"github.com/loykin/piper/internal/tensorboard"
 )
 
 // plantedYAML is a definition with a secret written inline, the way a user
@@ -39,6 +40,10 @@ var yamlResponseConstructors = map[reflect.Type]func() (any, []string){
 	},
 	goTypeOf[serving.ServiceResponse](): func() (any, []string) {
 		r := serving.NewServiceResponse(&serving.Service{YAML: plantedYAML})
+		return r, []string{r.YAML}
+	},
+	goTypeOf[tensorboard.Response](): func() (any, []string) {
+		r := tensorboard.NewResponse(&tensorboard.TensorBoard{YAML: plantedYAML})
 		return r, []string{r.YAML}
 	},
 	goTypeOf[history.Entry](): func() (any, []string) {

@@ -23,27 +23,30 @@ import (
 	"github.com/loykin/piper/internal/runlifecycle"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/storage"
+	"github.com/loykin/piper/internal/tensorboard"
 )
 
 // Deps holds everything project delete needs to reach the project's
 // workloads and storage.
 type Deps struct {
-	Notebooks    *notebook.Manager
-	NotebookRepo notebook.Repository
-	Volumes      notebook.VolumeRepository
-	Services     *serving.Manager
-	ServiceRepo  serving.Repository
-	Runs         *runlifecycle.Manager
-	RunRepo      run.Repository
-	Store        storage.Store
+	Notebooks       *notebook.Manager
+	NotebookRepo    notebook.Repository
+	Volumes         notebook.VolumeRepository
+	Services        *serving.Manager
+	ServiceRepo     serving.Repository
+	TensorBoards    *tensorboard.Manager
+	TensorBoardRepo tensorboard.Repository
+	Runs            *runlifecycle.Manager
+	RunRepo         run.Repository
+	Store           storage.Store
 	// OutputDir is the installation's local data root; the project's work
 	// and cache directories live under it (objectkey.WorkRoot, CacheRoot).
 	OutputDir string
 }
 
 // CleanupLiveResources stops every live workload of projectID: it cancels
-// non-terminal runs, deletes notebooks and released volumes, deletes
-// services. Rows are not deleted one by one; the project
+// non-terminal runs, deletes notebooks and released volumes, services and
+// TensorBoards. Rows are not deleted one by one; the project
 // row's delete cascades them. Any failure except a run cancel aborts the
 // project delete.
 func (d Deps) CleanupLiveResources(ctx context.Context, projectID string) error {
@@ -57,6 +60,9 @@ func (d Deps) CleanupLiveResources(ctx context.Context, projectID string) error 
 	}
 	if err := d.cleanupServices(ctx, projectID); err != nil {
 		return fmt.Errorf("projectcleanup: services: %w", err)
+	}
+	if err := d.cleanupTensorBoards(ctx, projectID); err != nil {
+		return fmt.Errorf("projectcleanup: tensorboards: %w", err)
 	}
 	return nil
 }
@@ -140,6 +146,20 @@ func (d Deps) cleanupServices(ctx context.Context, projectID string) error {
 	for _, svc := range services {
 		if err := d.Services.Delete(ctx, projectID, svc.Name); err != nil {
 			return fmt.Errorf("delete service %q: %w", svc.Name, err)
+		}
+	}
+	return nil
+}
+
+// cleanupTensorBoards does the same for the project's TensorBoards.
+func (d Deps) cleanupTensorBoards(ctx context.Context, projectID string) error {
+	tbs, err := d.TensorBoardRepo.List(ctx, projectID, 0, 0)
+	if err != nil {
+		return fmt.Errorf("list tensorboards: %w", err)
+	}
+	for _, tb := range tbs {
+		if err := d.TensorBoards.Delete(ctx, projectID, tb.Name); err != nil {
+			return fmt.Errorf("delete tensorboard %q: %w", tb.Name, err)
 		}
 	}
 	return nil

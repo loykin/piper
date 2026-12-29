@@ -40,6 +40,8 @@ security:
 x-piper-browser-routes:
   - path: /projects/{project_id}/notebooks/{name}/proxy/{path}
     role: member
+  - path: /projects/{project_id}/tensorboards/{name}/proxy/{path}
+    role: viewer
   - path: /projects/{project_id}/services/predict/{path}
     role: viewer
   - path: /api/projects/{project_id}/mcp
@@ -1161,7 +1163,7 @@ paths:
         "400":
           description: >-
             Invalid spec, or a model that does not exist in this project
-            (`model <pipeline>/<step>/<artifact> of run <id> not found`,
+            (`artifact <pipeline>/<step>/<artifact> of run <id> not found`,
             `upload <name> not found`). A running version is left untouched.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
@@ -1250,6 +1252,119 @@ paths:
           description: Restarted.
         "400":
           description: The stored spec's model no longer exists (for example `upload <name> not found`). The running version is left untouched.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /api/projects/{project_id}/tensorboards:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+    get:
+      x-piper-role: viewer
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: The project's TensorBoards, newest first.
+          headers:
+            X-Total-Count: { $ref: "#/components/headers/TotalCount" }
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/TensorBoard" }
+    post:
+      x-piper-role: member
+      description: Starts a TensorBoard over a run's artifact. It runs until it is deleted.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateTensorBoardRequest" }
+      responses:
+        "201":
+          description: Started; it is ready when its status is running.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TensorBoard" }
+        "400":
+          description: >-
+            Invalid spec, or logs that do not exist in this project
+            (`artifact <pipeline>/<step>/<artifact> of run <id> not found`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: The name is in use (tensorboard_exists); nothing was changed.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /api/projects/{project_id}/tensorboards/{name}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+      - name: name
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      x-piper-role: viewer
+      responses:
+        "200":
+          description: TensorBoard detail.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TensorBoard" }
+    delete:
+      x-piper-role: member
+      responses:
+        "204":
+          description: Stopped and deleted, with its log. The run and its artifact stay.
+  /api/projects/{project_id}/tensorboards/{name}/logs:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+      - name: name
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      x-piper-role: viewer
+      responses:
+        "200":
+          description: >-
+            All lines the runtime keeps of the program's log now, oldest first, with the
+            values of its env hidden. Empty when the runtime keeps none.
+          content:
+            text/plain:
+              schema: { type: string }
+        "503":
+          description: The runtime did not answer (log_unavailable, retryable).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /api/projects/{project_id}/tensorboards/{name}/logs/stream:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+      - name: name
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      x-piper-role: viewer
+      parameters:
+        - $ref: "#/components/parameters/LogStreamCursor"
+        - $ref: "#/components/parameters/LastEventID"
+      responses:
+        "200":
+          description: Server-sent log stream, with the frames of a service's log stream.
+          content:
+            text/event-stream:
+              schema: { type: string }
+  /api/projects/{project_id}/tensorboards/{name}/restart:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+      - name: name
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      x-piper-role: member
+      responses:
+        "204":
+          description: Restarted with the run it was started from.
+        "400":
+          description: The run or its artifact no longer exists. Nothing was stopped.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/capabilities:
     get:
@@ -1567,7 +1682,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Project" }
     delete:
-      description: System admin only. Stops the project's live runs, notebooks, and services before deleting it.
+      description: System admin only. Stops the project's live runs, notebooks, services and TensorBoards before deleting it.
       responses:
         "204":
           description: Deleted.
@@ -2743,6 +2858,21 @@ components:
         created_by: { type: string }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    TensorBoard:
+      type: object
+      properties:
+        project_id: { type: string }
+        name: { type: string }
+        run_id: { type: string, description: "The run whose logs it shows, also after a restart." }
+        artifact: { type: string, description: "<step>/<artifact>" }
+        status: { type: string, enum: [starting, running, stopped, failed] }
+        reason: { type: string, description: Why it reached its current status; empty while healthy. }
+        endpoint: { type: string }
+        namespace: { type: string }
+        yaml: { type: string }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
     PipelineTemplate:
       type: object
       properties:
@@ -3081,6 +3211,11 @@ components:
       properties:
         mcp_policy: { type: string, enum: [disabled, approval_required, allowed] }
     CreateServiceRequest:
+      type: object
+      required: [yaml]
+      properties:
+        yaml: { type: string }
+    CreateTensorBoardRequest:
       type: object
       required: [yaml]
       properties:

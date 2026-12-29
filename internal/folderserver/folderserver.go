@@ -1,5 +1,5 @@
 // Package folderserver is the contract of the drivers that run a program over a
-// stored folder: a model for serving. A driver knows the folder and not what is in
+// stored folder: a model for serving, event files for a TensorBoard. A driver knows the folder and not what is in
 // it. Each component that runs such servers has its own instance of the driver, made
 // with the names that keep its servers apart, and its own rows.
 package folderserver

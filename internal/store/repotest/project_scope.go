@@ -12,19 +12,21 @@ import (
 	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/template"
+	"github.com/loykin/piper/internal/tensorboard"
 )
 
 // ProjectDeleteRepos is the set of project-owned repositories
 // ProjectDeleteSuite seeds.
 type ProjectDeleteRepos struct {
-	Projects  project.ExecutionRepository
-	Runs      run.Repository
-	Steps     run.StepRepository
-	Schedules schedule.Repository
-	Services  serving.Repository
-	Notebooks notebook.Repository
-	Volumes   notebook.VolumeRepository
-	Templates template.Repository
+	Projects     project.ExecutionRepository
+	Runs         run.Repository
+	Steps        run.StepRepository
+	Schedules    schedule.Repository
+	Services     serving.Repository
+	TensorBoards tensorboard.Repository
+	Notebooks    notebook.Repository
+	Volumes      notebook.VolumeRepository
+	Templates    template.Repository
 }
 
 // ProjectDeleteSuite proves project delete is "rows" at the database:
@@ -43,12 +45,13 @@ func ProjectDeleteSuite(t *testing.T, r ProjectDeleteRepos) {
 		}
 		tpl := &template.Template{ProjectID: id, ID: "tpl-" + id, Name: "p", Version: 1, YAML: "metadata:\n  name: p\n", Tags: []string{}}
 		for name, err := range map[string]error{
-			"run":      r.Runs.Create(ctx, &run.Run{ID: "run-" + id, ProjectID: id, PipelineName: "p", Status: run.StatusSuccess, StartedAt: now}),
-			"step":     r.Steps.Upsert(ctx, &run.Step{ProjectID: id, RunID: "run-" + id, StepName: "train", Status: "success"}),
-			"template": r.Templates.Create(ctx, tpl),
-			"service":  r.Services.Upsert(ctx, &serving.Service{ProjectID: id, Name: "svc", Status: serving.StatusStopped}),
-			"notebook": r.Notebooks.Create(ctx, &notebook.NotebookServer{ProjectID: id, Name: "nb", Status: notebook.StatusStopped}),
-			"volume":   r.Volumes.Create(ctx, &notebook.NotebookVolume{ProjectID: id, ID: "vol-" + id, Label: "v", Status: notebook.VolumeStatusReleased}),
+			"run":         r.Runs.Create(ctx, &run.Run{ID: "run-" + id, ProjectID: id, PipelineName: "p", Status: run.StatusSuccess, StartedAt: now}),
+			"step":        r.Steps.Upsert(ctx, &run.Step{ProjectID: id, RunID: "run-" + id, StepName: "train", Status: "success"}),
+			"template":    r.Templates.Create(ctx, tpl),
+			"service":     r.Services.Upsert(ctx, &serving.Service{ProjectID: id, Name: "svc", Status: serving.StatusStopped}),
+			"tensorboard": r.TensorBoards.Create(ctx, &tensorboard.TensorBoard{ProjectID: id, Name: "tb", Status: tensorboard.StatusStopped}),
+			"notebook":    r.Notebooks.Create(ctx, &notebook.NotebookServer{ProjectID: id, Name: "nb", Status: notebook.StatusStopped}),
+			"volume":      r.Volumes.Create(ctx, &notebook.NotebookVolume{ProjectID: id, ID: "vol-" + id, Label: "v", Status: notebook.VolumeStatusReleased}),
 		} {
 			if err != nil {
 				t.Fatalf("Create %s in %s: %v", name, id, err)
@@ -70,11 +73,12 @@ func ProjectDeleteSuite(t *testing.T, r ProjectDeleteRepos) {
 		steps, _ := r.Steps.List(ctx, id, "run-"+id)
 		sc, _ := r.Schedules.Get(ctx, id, "sch-"+id)
 		svc, _ := r.Services.Get(ctx, id, "svc")
+		tb, _ := r.TensorBoards.Get(ctx, id, "tb")
 		nb, _ := r.Notebooks.Get(ctx, id, "nb")
 		vol, _ := r.Volumes.Get(ctx, id, "vol-"+id)
 		tpl, _ := r.Templates.Get(ctx, id, "tpl-"+id)
 		for name, present := range map[string]bool{
-			"run": rn != nil, "step": len(steps) == 1, "schedule": sc != nil, "service": svc != nil, "notebook": nb != nil,
+			"run": rn != nil, "step": len(steps) == 1, "schedule": sc != nil, "service": svc != nil, "tensorboard": tb != nil, "notebook": nb != nil,
 			"volume": vol != nil, "template": tpl != nil,
 		} {
 			if present != want {

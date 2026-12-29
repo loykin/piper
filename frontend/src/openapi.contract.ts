@@ -53,6 +53,7 @@ import type {
   Schedule, ScheduleCreated,
 } from '@/features/schedules/types'
 import type { CreateServiceRequest, Service, ServiceHistory } from '@/features/serving/types'
+import type { CreateTensorBoardRequest, TensorBoard } from '@/features/tensorboard/types'
 import type { HistoryEntry } from '@/shared/history'
 import type { FileEntry } from '@/features/files/types'
 import type { Upload, UploadDetail, UploadFile } from '@/features/uploads/types'
@@ -172,6 +173,8 @@ export type OpenAPIContract = [
   Check<Mirrors<Service, 'Service'>>,
   Check<Mirrors<CreateServiceRequest, 'CreateServiceRequest'>>,
   Check<Mirrors<ServiceHistory, 'ServiceHistory'>>,
+  Check<Mirrors<TensorBoard, 'TensorBoard'>>,
+  Check<Mirrors<CreateTensorBoardRequest, 'CreateTensorBoardRequest'>>,
   // storage, system, backends
   Check<Mirrors<FileEntry, 'FileEntry'>>,
   Check<Mirrors<Upload, 'Upload'>>,

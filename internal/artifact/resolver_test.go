@@ -81,7 +81,7 @@ func TestResolveArtifactOfAnotherProjectIsNotFound(t *testing.T) {
 	// must be in proj-a.
 	f.put(t, objectkey.Artifact("proj-a", "run-b", "fit", "model")+"/weights.bin", "w")
 	_, err := f.resolver().Artifact(context.Background(), "proj-a", fromArtifact("run-b"))
-	if !errors.Is(err, artifact.ErrNotFound) || err.Error() != "model train/fit/model of run run-b not found" {
+	if !errors.Is(err, artifact.ErrNotFound) || err.Error() != "artifact train/fit/model of run run-b not found" {
 		t.Fatalf("Artifact = %v, want ErrNotFound with the run message", err)
 	}
 }
@@ -94,7 +94,7 @@ func TestResolveArtifactWithoutObjectsIsNotFound(t *testing.T) {
 	f.put(t, objectkey.Artifact("proj-a", "run-1", "fit", "model-v2")+"/weights.bin", "w")
 	r := f.resolver()
 	_, err := r.Artifact(context.Background(), "proj-a", fromArtifact("run-1"))
-	if !errors.Is(err, artifact.ErrNotFound) || err.Error() != "model train/fit/model of run run-1 not found" {
+	if !errors.Is(err, artifact.ErrNotFound) || err.Error() != "artifact train/fit/model of run run-1 not found" {
 		t.Fatalf("Artifact = %v", err)
 	}
 	_, err = r.Artifact(context.Background(), "proj-a", artifact.Ref{Pipeline: "other", Step: "fit", Artifact: "model", Run: "latest"})

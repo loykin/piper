@@ -11,21 +11,23 @@ import (
 // delete (DeleteProject) from the managers and repositories this *App owns.
 func (p *App) projectCleanupDeps() projectcleanup.Deps {
 	return projectcleanup.Deps{
-		Notebooks:    p.notebookManager,
-		NotebookRepo: p.repos.Notebook,
-		Volumes:      p.repos.NotebookVolume,
-		Services:     p.serving.manager,
-		ServiceRepo:  p.repos.Serving,
-		Runs:         p.runs,
-		RunRepo:      p.repos.Run,
-		Store:        p.store,
-		OutputDir:    p.cfg.OutputDir,
+		Notebooks:       p.notebookManager,
+		NotebookRepo:    p.repos.Notebook,
+		Volumes:         p.repos.NotebookVolume,
+		Services:        p.serving.manager,
+		ServiceRepo:     p.repos.Serving,
+		TensorBoards:    p.tensorboards,
+		TensorBoardRepo: p.repos.TensorBoard,
+		Runs:            p.runs,
+		RunRepo:         p.repos.Run,
+		Store:           p.store,
+		OutputDir:       p.cfg.OutputDir,
 	}
 }
 
 // CleanupProjectLiveResources stops every live run, notebook, service and
-// viewer of projectID and deletes its notebooks, released volumes and
-// services. Exported so it can be invoked directly (e.g. by tests or an
+// TensorBoard of projectID and deletes its notebooks, released volumes, services
+// and TensorBoards. Exported so it can be invoked directly (e.g. by tests or an
 // operator tool); project delete runs it as its first step (DeleteProject).
 func (p *App) CleanupProjectLiveResources(ctx context.Context, projectID string) error {
 	return p.projectCleanupDeps().CleanupLiveResources(ctx, projectID)

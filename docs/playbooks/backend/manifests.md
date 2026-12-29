@@ -1,25 +1,25 @@
 # Manifests
 
-> Read this when: changing the Pipeline/Notebook/ModelService YAML kinds, their validation, or workload names.
+> Read this when: changing the Pipeline/Notebook/ModelService/TensorBoard YAML kinds, their validation, or workload names.
 > Parent: [components.md#contract-manifest](../../architecture/components.md#contract-manifest)
 
 "Manifest" refers to the shared YAML kind envelope that `Pipeline`,
-`Notebook`, and `ModelService` all embed — not a single unrelated concept:
+`Notebook`, `ModelService` and `TensorBoard` all embed — not a single unrelated concept:
 
 - `internal/manifest.TypeMeta` (`apiVersion`, `kind`) and `ObjectMeta` (`name`,
   `version`, `project_id`, `labels`, `description`, `tags`) are embedded by
-  `internal/pipeline.Pipeline`, `internal/notebook.Notebook`, and
-  `internal/serving.ModelService`. Every accepted manifest uses `apiVersion: piper/v1` and
-  exactly one of `kind: Pipeline`, `kind: Notebook`, or
-  `kind: ModelService`. The parsers (`manifest.RequireTypeMeta`) reject a
+  `internal/pipeline.Pipeline`, `internal/notebook.Notebook`,
+  `internal/serving.ModelService` and `internal/tensorboard.Manifest`. Every accepted manifest uses `apiVersion: piper/v1` and
+  exactly one of `kind: Pipeline`, `kind: Notebook`,
+  `kind: ModelService` or `kind: TensorBoard`. The parsers (`manifest.RequireTypeMeta`) reject a
   missing, partial, or mismatched envelope. `Validate()` alone accepts an
   empty envelope (`ValidateTypeMeta`) so in-process domain objects can omit
   it; user input must go through a parser. There is no migration for
   envelope-less records.
 - `internal/manifest.DriverSpec` (placement + per-runtime `k8s`/`docker`/
   `process` sub-specs) and `ResourceSpec` (cpu/memory/gpu) back
-  `spec.driver` on Pipeline steps, Pipeline `spec.defaults` and
-  ModelService. Notebook uses `manifest.NotebookDriverSpec`, which is the
+  `spec.driver` on Pipeline steps, Pipeline `spec.defaults`,
+  ModelService and TensorBoard. Notebook uses `manifest.NotebookDriverSpec`, which is the
   same except for its docker block. `PlacementSpec` contains only
   `runtime`.
 - A field exists in a kind's schema only if that kind's drivers apply it.
@@ -27,12 +27,13 @@
   is what every docker driver applies. `NotebookDockerSpec` adds the
   container options only the notebook docker driver applies: `volumes`
   (names from the server's notebook docker volume allowlist), `read_only`,
-  `user`, `tmpfs`, `network_mode`. On a Pipeline step or a ModelService
+  `user`, `tmpfs`, `network_mode`. On any other kind
   these are unknown fields, rejected by strict decoding. To make a driver
   honor a new option, add it to the type that kind decodes into, not to a
   shared type that other kinds would then accept and ignore.
 - Each kind's `Validate()` is the authority for what is enforced
-  (`internal/pipeline/spec.go`, `internal/notebook/spec.go`, `internal/serving/types.go`).
+  (`internal/pipeline/spec.go`, `internal/notebook/spec.go`, `internal/serving/types.go`,
+  `internal/tensorboard/manifest.go`).
   The main checks, as a guide rather than a complete list:
   - Pipeline: `metadata.name` required; ≥1 step; unique step names that are
     valid path components; `depends_on` and `inputs[].from`
@@ -61,13 +62,15 @@
     `from_upload`, an upload name of the same project; `from_uri` is an
     unknown field), a non-empty run command, a valid TCP port, and the same
     runtime/image/namespace rules as Pipeline.
+  - TensorBoard: a valid workload name, `spec.logs.from_artifact`, a run command, and
+    the same runtime rules. It has no `port` (the driver chooses) and no `health_path`.
 - All user-submitted kinds use `manifest.DecodeStrict`: unknown fields and
   multiple YAML documents are rejected. One
   exception: `driver.k8s.pod_template` is re-decoded with the non-strict
   `sigs.k8s.io/yaml` (`internal/manifest/driver.go`), so unknown keys inside a
   pod template are not rejected by Piper.
 - `manifest.DriverK8sSpec.Validate` (called by `Pipeline.Validate` for each
-  resolved step, by `Notebook.Validate` and by `ModelService.Validate`) rejects a `pod_template` that
+  resolved step, by `Notebook.Validate`, `ModelService.Validate` and `tensorboard.Parse`) rejects a `pod_template` that
   references a Secret named `piper-*` (`volumes[].secret`,
   `projected.sources[].secret`, `env[].valueFrom.secretKeyRef`,
   `envFrom[].secretRef`, in containers and init containers) or mounts a
@@ -75,7 +78,7 @@
   are outside the project ([storage](storage.md#configuration-and-reachability)).
 - A step's own `pod_template` replaces the one of `spec.defaults` whole
   (`mergeK8sDriverSpec`). A driver starts from it: the container of the
-  workload's name (`step`, `notebook`, `serving`; `k8smanifest.NamedContainer`) is
+  workload's name (`step`, `notebook`, `serving`, `tensorboard`; `k8smanifest.NamedContainer`) is
   the workload's, others are sidecars, and `resources` and `image_pull_policy` of
   `driver.k8s` replace that container's only when given.
 - `driver.k8s.service_template` and `driver.k8s.ingress_template` are the user's
@@ -87,9 +90,9 @@
   `externalIPs`, and a `tls.secretName` that starts with `piper-`. The labels
   and annotations Piper sets are the k8s serving driver's to refuse
   (`ValidateSpec`). What else a template says is for the cluster to judge.
-  Steps and notebooks share the type but have neither object, so
-  `Pipeline.Validate` (defaults included) and `Notebook.Validate` call
-  `RejectExposure`.
+  Steps, notebooks and TensorBoards share the type but have no such exposure, so
+  `Pipeline.Validate` (defaults included), `Notebook.Validate` and `tensorboard.Parse`
+  call `RejectExposure`.
 - `internal/manifest/k8s` is a **separate, unrelated** helper package for the
   real Kubernetes objects Piper creates: label/annotation constants
   (`LabelManagedBy`, `LabelWorkloadID`, `AnnotationRunID`, etc.), selector
@@ -101,7 +104,7 @@
 
 ## Workload names
 
-- Notebook and ModelService names are validated, never sanitized, with
+- Notebook, ModelService and TensorBoard names are validated, never sanitized, with
   `manifest.ValidateWorkloadName` (an RFC 1123 DNS label): they appear in
   the proxy base URL as given and in the runtime object names. Runtime
   object names are derived from the project and the name; a derivation must

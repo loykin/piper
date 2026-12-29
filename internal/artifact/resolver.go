@@ -86,7 +86,7 @@ func (r *Resolver) Artifact(ctx context.Context, projectID string, a Ref) (Folde
 			return Folder{}, fmt.Errorf("look up latest run of pipeline %q: %w", a.Pipeline, err)
 		}
 		if rec == nil {
-			return Folder{}, notFound{fmt.Sprintf("model %s/%s/%s not found: pipeline %s has no successful run", a.Pipeline, a.Step, a.Artifact, a.Pipeline)}
+			return Folder{}, notFound{fmt.Sprintf("artifact %s/%s/%s not found: pipeline %s has no successful run", a.Pipeline, a.Step, a.Artifact, a.Pipeline)}
 		}
 	} else {
 		rec, err = r.runs.Get(ctx, projectID, a.Run)
@@ -94,7 +94,7 @@ func (r *Resolver) Artifact(ctx context.Context, projectID string, a Ref) (Folde
 			return Folder{}, fmt.Errorf("look up run %q: %w", a.Run, err)
 		}
 		if rec == nil {
-			return Folder{}, notFound{fmt.Sprintf("model %s/%s/%s of run %s not found", a.Pipeline, a.Step, a.Artifact, a.Run)}
+			return Folder{}, notFound{fmt.Sprintf("artifact %s/%s/%s of run %s not found", a.Pipeline, a.Step, a.Artifact, a.Run)}
 		}
 	}
 	key := objectkey.Artifact(projectID, rec.ID, a.Step, a.Artifact)
@@ -103,7 +103,7 @@ func (r *Resolver) Artifact(ctx context.Context, projectID string, a Ref) (Folde
 		return Folder{}, fmt.Errorf("list %s: %w", key, err)
 	}
 	if len(objs) == 0 {
-		return Folder{}, notFound{fmt.Sprintf("model %s/%s/%s of run %s not found", a.Pipeline, a.Step, a.Artifact, rec.ID)}
+		return Folder{}, notFound{fmt.Sprintf("artifact %s/%s/%s of run %s not found", a.Pipeline, a.Step, a.Artifact, rec.ID)}
 	}
 	return Folder{RunID: rec.ID, Key: key}, nil
 }

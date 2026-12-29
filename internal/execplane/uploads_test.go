@@ -301,7 +301,7 @@ func TestServiceRedeployWithMissingArtifactKeepsRunningVersion(t *testing.T) {
 
 	artifact := "    from_artifact: {pipeline: train, step: fit, artifact: model, run: latest}"
 	rec := serve(router, replaceRequest(projectID, serviceYAML("predictor", artifact)))
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "model train/fit/model of run run-1 not found") {
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "artifact train/fit/model of run run-1 not found") {
 		t.Fatalf("redeploy = %d %s, want 400 model not found", rec.Code, rec.Body.String())
 	}
 	if deploys, stops := driver.counts(); deploys != 1 || stops != 0 {
@@ -336,7 +336,7 @@ func TestServiceFromArtifactOfAnotherProjectIsNotFound(t *testing.T) {
 	}
 
 	rec := serve(router, deployRequest(project.DefaultID, serviceYAML("thief", "    from_artifact: {pipeline: train, step: fit, artifact: model, run: run-b}")))
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "model train/fit/model of run run-b not found") {
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "artifact train/fit/model of run run-b not found") {
 		t.Fatalf("deploy = %d %s, want 400 not found", rec.Code, rec.Body.String())
 	}
 	if rec := serve(router, deployRequest("project-b", serviceYAML("owner", "    from_artifact: {pipeline: train, step: fit, artifact: model, run: run-b}"))); rec.Code != http.StatusCreated {

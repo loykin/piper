@@ -21,6 +21,7 @@ import (
 	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/template"
+	"github.com/loykin/piper/internal/tensorboard"
 )
 
 // newMemberProjectRouter is the Member's project router: every
@@ -67,17 +68,19 @@ func (p *App) newMemberProjectRouter() http.Handler {
 	p.registerFileRoutes(unrecorded)
 	browser := r.Group("/projects/:project_id")
 	handlers.serving.RegisterProxyRoutes(browser)
+	handlers.tensorboard.RegisterProxyRoutes(browser)
 	handlers.notebook.RegisterProxyRoutes(browser)
 	return r
 }
 
 type memberProjectHandlers struct {
-	serving  *serving.Handler
-	notebook *notebook.Handler
+	serving     *serving.Handler
+	tensorboard *tensorboard.Handler
+	notebook    *notebook.Handler
 }
 
 // registerMemberProjectRoutes registers the Member-owned JSON API domains
-// (runs, credentials, alerts, schedules, serving, notebooks and their
+// (runs, credentials, alerts, schedules, serving, TensorBoards, notebooks and their
 // executions, MLflow, templates) on the Member
 // project router.
 func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProjectHandlers {
@@ -134,6 +137,15 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 	})
 	servingHandler.RegisterRoutes(routes)
 
+	tensorboardHandler := tensorboard.NewHandler(tensorboard.HandlerDeps{
+		Repo:    p.repos.TensorBoard,
+		Start:   p.startTensorBoard,
+		Restart: p.restartTensorBoard,
+		Delete:  p.tensorboards.Delete,
+		Logs:    p.tensorboards.Logs,
+	})
+	tensorboardHandler.RegisterRoutes(routes)
+
 	notebookHandler := notebook.NewHandler(notebook.HandlerDeps{
 		Notebooks:        p.repos.Notebook,
 		Volumes:          p.repos.NotebookVolume,
@@ -185,5 +197,5 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 		GenID:    runlifecycle.GenScheduleID,
 	}).RegisterRoutes(routes)
 
-	return memberProjectHandlers{serving: servingHandler, notebook: notebookHandler}
+	return memberProjectHandlers{serving: servingHandler, tensorboard: tensorboardHandler, notebook: notebookHandler}
 }

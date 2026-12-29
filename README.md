@@ -559,10 +559,10 @@ output's `path`; the name of the artifact is not part of the folder:
 
 To look at a run's results, **Preview** on the run page shows an HTML report (one
 file, with its scripts and pictures inside), an image, a CSV or TSV table, or
-text. An artifact with event files has a **TensorBoard** button: it opens the
-deploy form with the TensorBoard template chosen. Deploy it, and press **Open**
-once the service runs; on bare metal `tensorboard` must be installed on the host.
-Delete the service when you are done.
+text. An artifact with event files has a **TensorBoard** button: it opens
+the start form with the run's files chosen. Start it, and press **Open** on the
+TensorBoard page once it runs; on bare metal `tensorboard` must be installed on the
+host. It is not a service and runs until you delete it.
 
 A bare-metal serving process is not a child that dies with the server: it
 keeps running, and keeps its port, after `piper server` exits. The next

@@ -16,8 +16,8 @@ import (
 const retentionScheduleBatch = 200
 
 // CleanupRetention applies RunTTL/ArtifactTTL: deletes expired runs (with
-// artifacts) or just artifacts. A run a service was deployed from is kept
-// whole (servedRuns). Called periodically from piper.go's
+// artifacts) or just artifacts. A run that a service or a TensorBoard
+// uses is kept whole (runsInUse). Called periodically from piper.go's
 // runCleanup ticker.
 func (m *Manager) CleanupRetention(ctx context.Context) {
 	runTTL := m.deps.RunTTL
@@ -44,13 +44,13 @@ func (m *Manager) CleanupRetention(ctx context.Context) {
 				slog.Warn("retention list terminal runs failed", "project_id", projectRecord.ID, "err", err)
 				continue
 			}
-			served, err := m.servedRuns(ctx, projectRecord.ID)
+			used, err := m.runsInUse(ctx, projectRecord.ID)
 			if err != nil {
 				slog.Warn("retention skipped project", "project_id", projectRecord.ID, "err", err)
 				continue
 			}
 			for _, r := range runs {
-				if served[r.ID] != "" {
+				if used[r.ID] {
 					continue
 				}
 				if runTTL > 0 && r.EndedAt.Before(now.Add(-runTTL)) {
@@ -98,7 +98,7 @@ func (m *Manager) CleanupScheduleRetention(ctx context.Context) {
 			slog.Warn("retention list schedule runs failed", "project_id", sc.ProjectID, "schedule_id", sc.ID, "err", err)
 			continue
 		}
-		served, err := m.servedRuns(ctx, sc.ProjectID)
+		used, err := m.runsInUse(ctx, sc.ProjectID)
 		if err != nil {
 			slog.Warn("retention skipped schedule", "project_id", sc.ProjectID, "schedule_id", sc.ID, "err", err)
 			continue
@@ -113,7 +113,7 @@ func (m *Manager) CleanupScheduleRetention(ctx context.Context) {
 				kept++
 				continue
 			}
-			if served[r.ID] == "" {
+			if !used[r.ID] {
 				deleteIDs = append(deleteIDs, r.ID)
 			}
 		}

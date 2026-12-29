@@ -24,13 +24,14 @@ export function ArtifactPanel({ projectId, run, artifacts }: ArtifactPanelProps)
 
   if (artifacts.length === 0) return null
 
-  // The deploy form offers successful runs only.
+  // The forms these buttons open offer successful runs only.
   const canDeploy = can('POST /services') && run.status === 'success'
+  const canStartTensorBoard = can('POST /tensorboards') && run.status === 'success'
 
-  /** Opens the deploy form with the artifact and what to serve it with. */
-  function deploy(step: string, artifact: string, server: { image: string } | { template: string }) {
-    const source = new URLSearchParams({ pipeline: run.pipeline_name, run: run.id, step, artifact, ...server })
-    void navigate(`/projects/${projectId}/serving/new?${source.toString()}`)
+  /** Opens the form at `page` with the artifact filled in. */
+  function openWith(page: string, step: string, artifact: string, more?: Record<string, string>) {
+    const source = new URLSearchParams({ pipeline: run.pipeline_name, run: run.id, step, artifact, ...more })
+    void navigate(`/projects/${projectId}/${page}/new?${source.toString()}`)
   }
 
   return (
@@ -50,19 +51,19 @@ export function ArtifactPanel({ projectId, run, artifacts }: ArtifactPanelProps)
                       variant="outline"
                       size="sm"
                       aria-label={`Deploy ${sa.step}/${art.name}`}
-                      onClick={() => deploy(sa.step, art.name, { image: taskImage(run.pipeline_yaml, sa.step) })}
+                      onClick={() => openWith('serving', sa.step, art.name, { image: taskImage(run.pipeline_yaml, sa.step) })}
                       className="h-6 px-2 text-xs"
                     >
                       Deploy
                     </Button>
                   )}
-                  {canDeploy && art.files.some(f => isTensorBoardLog(f.path)) && (
+                  {canStartTensorBoard && art.files.some(f => isTensorBoardLog(f.path)) && (
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       aria-label={`TensorBoard ${sa.step}/${art.name}`}
-                      onClick={() => deploy(sa.step, art.name, { template: 'tensorboard' })}
+                      onClick={() => openWith('tensorboards', sa.step, art.name)}
                       className="h-6 px-2 text-xs"
                     >
                       TensorBoard

@@ -136,7 +136,7 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
 - **Does**: creates runs (API, template, schedule, template sweep, rerun),
   continues interrupted runs and, on a retry, failed ones
   ([Retry and Rerun](../playbooks/backend/pipelines.md#retry-and-rerun)), triggers `on_success.deploy`, deletes runs,
-  and keeps a run a service was deployed from: retention skips it.
+  and keeps a run that a service was deployed from or a TensorBoard shows: retention skips it.
 - **Owns**: `runs` rows (create, delete) including `template_version_id`,
   `pipeline_version` (the version's number) and `data_interval_end`, all fixed
   at start; initial `steps` rows (`pending`); the way back on a retry, `runs.status`
@@ -320,13 +320,33 @@ Model services.
 - **Leaves**: [serving](../playbooks/backend/serving.md). Its predict
   proxy follows [contract-workload-proxy](#contract-workload-proxy).
 
+### tensorboard
+Looking at the event files a run stored. It runs as a service does and is for something
+else, so it has its own kind, rows, routes and page and shares only the code that runs a server.
+- **Does**: starts the command of a TensorBoard manifest over an artifact, restarts it with
+  the run it was started from (`tensorboards.run_id`), stops and deletes it. A name in use answers 409. No
+  history, events, replacement or `on_success`: it runs until somebody deletes it.
+- **Owns**: `tensorboards`; its Deployments / containers / processes, on baremetal with their
+  files in `server.data_dir/tensorboard-processes/`. `Manager` creates and deletes the row and
+  writes what `Deploy` returned (`SetPlacement`); only the `StatusSink` writes the status.
+- **Interfaces**: its own instance of `folderserver.Driver` (`composeFolderDriver`; what keeps
+  its servers apart from serving's is in `tensorboardServers`). The program finds the files at
+  `$PIPER_LOG_DIR`. Piper knows no command, image or flag of the tool: the UI writes them into the
+  manifest.
+- **Code**: `internal/tensorboard`, `internal/execplane/tensorboard_api.go`.
+- **Leaves**: drivers in [runtime-drivers](../playbooks/backend/runtime-drivers.md), the kind in
+  [manifests](../playbooks/backend/manifests.md). Its page is reached by
+  [contract-workload-proxy](#contract-workload-proxy).
+- **Design**: [tensorboard](../design/tensorboard.md).
+- **ADRs**: [0003](../decisions/0003-executor-knows-no-tools.md).
+
 ### storage
 Artifact store and the workload `/store`.
 - **Does**: one object store per installation, always required (startup
   fails without it); finding the folder of an artifact or upload
   (`internal/artifact`); how a workload reaches the store
   (`internal/access`, the `planAccess` owner): a step's store access and
-  input/output roots, a service's model folder (`HostFolders` / `FetchFolders`: host
+  input/output roots, the folder of a service or a TensorBoard (`HostFolders` / `FetchFolders`: host
   folder, staged under the cache root for a remote store, or a `/store`
   fetch on k8s), project tokens, and the project-scoped `/store` endpoint
   for docker/k8s workloads, for every backend.
@@ -358,7 +378,7 @@ Artifact store and the workload `/store`.
   (project-scoped keys and token, `/store` for every backend).
 
 ### logs-metrics
-- **Does**: shows the log of a step, service or notebook server from where its
+- **Does**: shows the log of a step, service, TensorBoard or notebook server from where its
   runtime keeps it: the pod's, the container's, or on baremetal the file. Only a
   step's log is stored, by its agent, as a file of the run
   ([pipelines-agent](#pipelines-agent)); once stored it is the one shown. Stores
@@ -370,8 +390,8 @@ Artifact store and the workload `/store`.
   line has the reader's opaque cursor, and reading goes on after one. Each
   runtime has one reader: `k8smanifest.ReadPodLog`, `docker.ReadLogs`,
   `processlog.Read`. `Driver.Logs` finds the workload for it.
-  `statsapi` answers a log as text and as an SSE stream, for the run, service and
-  notebook handlers, which first find their resource in the project; they run
+  `statsapi` answers a log as text and as an SSE stream, for the run, service,
+  TensorBoard and notebook handlers, which first find their resource in the project; they run
   on the owner's project router, reached through
   [contract-member-project-relay](#contract-member-project-relay).
   Which log a step shows is decided by `App.stepLog`.
@@ -398,7 +418,7 @@ Artifact store and the workload `/store`.
 - **Owns**: no rows of its own; it calls the owners' delete methods.
   Jobs: `runs`, `stats`, `notebook_history`, `service_history`,
   all registered in `execplane.New` (`internal/execplane/execplane.go`),
-  a run a service was deployed from is kept past its TTL and `max_runs`.
+  a run that a service or a TensorBoard uses is kept past its TTL and `max_runs`.
   They are execution-plane startup work, so a Member runs them too; nothing is registered in `App.Serve`. There is no
   orphan sweep: project delete removes the project's rows and its
   `projects/<p>/` prefixes ([deletion](../playbooks/backend/deletion.md#project-delete)).
@@ -519,7 +539,7 @@ driving its own single runtime
   `internal/controlplane/router.go`, `proto/member.proto`,
   `cmd/piper/commands/server.go`
   (home and member modes). `internal/tunnelproxy` is shared with the
-  notebook, serving and viewer proxies; the streaming relay follows
+  notebook, serving and TensorBoard proxies; the streaming relay follows
   [contract-workload-proxy](#contract-workload-proxy).
 - **Leaves**: none yet.
 - **Design**: [federation](../design/federation.md) (today's design and its
@@ -574,9 +594,10 @@ React app embedded in the binary.
   metric backend) picks the Member with `?member=`. The project's files
   (Files, Notebook Volumes) are project pages in the Data group; Files
   is for project admins. Models (Service) lists the project's uploads: models made
-  outside Piper, which only a service reads. The API and YAML call them uploads. A run's artifact opens the deploy form filled in from
-  the address. One log viewer (`features/log-viewer`) takes a log's stream
-  address: the run page and the service and notebook panels show it. The
+  outside Piper, which only a service reads. The API and YAML call them uploads. A run's artifact opens the deploy form, or for
+  event files the TensorBoard form, filled in from the address. Both forms are made of the same
+  parts (`RunArtifactFields`, `RuntimeFieldset`, `EnvironmentSection`, `shared/workloadForm.ts`), and neither knows the other. One log viewer (`features/log-viewer`) takes a log's stream
+  address: the run page and the service, TensorBoard and notebook panels show it. The
   example pipeline (`features/pipelines/example.ts`) is an
   ordinary template the UI submits: from the first account screen, New Project
   or the Templates page of a project without it. Agent Access
@@ -618,18 +639,18 @@ there.
 
 | Node | Contract | Producer → consumer | Defined in |
 |---|---|---|---|
-| <a id="contract-manifest"></a>contract-manifest | Pipeline / Notebook / ModelService YAML | user, UI, templates → `internal/manifest`, domain parsers | [manifests](../playbooks/backend/manifests.md); stored specs carry no compatibility: [ADR 0008](../decisions/0008-no-pre-release-compatibility.md) |
+| <a id="contract-manifest"></a>contract-manifest | Pipeline / Notebook / ModelService / TensorBoard YAML | user, UI, templates → `internal/manifest`, domain parsers | [manifests](../playbooks/backend/manifests.md); stored specs carry no compatibility: [ADR 0008](../decisions/0008-no-pre-release-compatibility.md) |
 | <a id="contract-step"></a>contract-step | Task file (incl. `access`: store URL + token) + step env; argv carries only file paths and the input/output roots | dispatch backends (`access.PrepareStep` on `access.DirectSteps` / `StoreSteps`) → agent / user command | [pipelines#step-contract](../playbooks/backend/pipelines.md#step-contract); [ADR 0003](../decisions/0003-executor-knows-no-tools.md) |
-| <a id="contract-store"></a>contract-store | `PUT`/`GET /store/*key`, `GET /store/?list=1&prefix=…` + project token (`ppt1.<p>.<mac>`); key or prefix must be under `projects/<p>/` (else 403), no token 401, no `DELETE` | docker/k8s workloads (steps; the k8s serving `artifact-download` init container) → `internal/access` on the installation that runs them, served only on its workload listener (`runtime.workload_addr`; the Home process's own or a Member's), never on `server.http_addr` | [storage#configuration-and-reachability](../playbooks/backend/storage.md#configuration-and-reachability); [ADR 0005](../decisions/0005-storage-configured-in-one-place.md), [ADR 0007](../decisions/0007-projects-isolate-workload-data.md) |
+| <a id="contract-store"></a>contract-store | `PUT`/`GET /store/*key`, `GET /store/?list=1&prefix=…` + project token (`ppt1.<p>.<mac>`); key or prefix must be under `projects/<p>/` (else 403), no token 401, no `DELETE` | docker/k8s workloads (steps; the `artifact-download` init container of a k8s service or TensorBoard) → `internal/access` on the installation that runs them, served only on its workload listener (`runtime.workload_addr`; the Home process's own or a Member's), never on `server.http_addr` | [storage#configuration-and-reachability](../playbooks/backend/storage.md#configuration-and-reachability); [ADR 0005](../decisions/0005-storage-configured-in-one-place.md), [ADR 0007](../decisions/0007-projects-isolate-workload-data.md) |
 | <a id="contract-rest"></a>contract-rest | REST API | `internal/controlplane` (Home routes and relays), `internal/execplane` (Member routers) + domain handlers → UI, CLI, clients. `GET /api/system/federation/members` joins the directory with each Member's connection state from the Home's routing (`membertunnel.Remotes`); the UI disables a Member that is not `connected`. The Home serves `GET`/`POST /api/projects/{p}/agent-tokens` and `DELETE …/agent-tokens/{id}` when the auth composition issues agent tokens (`GET /api/capabilities` `agent_tokens`); only the create's `201 AgentTokenCreated` carries the secret. Every 4xx/5xx body is the `Error` schema (`httpx.ErrorResponse`); every definition (YAML, params) in a response is returned as stored ([ADR 0012](../decisions/0012-definitions-are-returned-as-stored.md)); spec enums match their Go constants (contract tests in `internal/execplane/openapi_*_test.go`) | [openapi.yaml](../reference/openapi.yaml), [api-conventions](../playbooks/backend/api-conventions.md) |
-| <a id="contract-db"></a>contract-db | DB schema and migrations | [store](#store) → every repository caller | `internal/store/migrations/{control,execution}/{sqlite,postgres}`, one baseline per set with its own goose version table; no cross-plane FK; FK rules in [deletion](../playbooks/backend/deletion.md); no data migration before release: [ADR 0008](../decisions/0008-no-pre-release-compatibility.md) |
-| <a id="contract-runtime-driver"></a>contract-runtime-driver | Pipeline / notebook / folder server (serving) driver interfaces and result reporting; below the last two on docker and baremetal, `hostserver.Engine` | managers, queue → k8s / docker / baremetal drivers, picked once in `internal/execplane/runtime_composition.go` | [runtime-drivers](../playbooks/backend/runtime-drivers.md); [ADR 0001](../decisions/0001-one-runtime-per-installation.md); [execution model](execution-model.md) |
+| <a id="contract-db"></a>contract-db | DB schema and migrations | [store](#store) → every repository caller | `internal/store/migrations/{control,execution}/{sqlite,postgres}`, each set with its own goose version table; no cross-plane FK; FK rules in [deletion](../playbooks/backend/deletion.md); a change is a new file, a released one is not edited: [ADR 0014](../decisions/0014-schema-changes-are-new-migration-files.md) |
+| <a id="contract-runtime-driver"></a>contract-runtime-driver | Pipeline / notebook / folder server (serving, tensorboard) driver interfaces and result reporting; below the last two on docker and baremetal, `hostserver.Engine` | managers, queue → k8s / docker / baremetal drivers, picked once in `internal/execplane/runtime_composition.go` | [runtime-drivers](../playbooks/backend/runtime-drivers.md); [ADR 0001](../decisions/0001-one-runtime-per-installation.md); [execution model](execution-model.md) |
 | <a id="contract-mcp"></a>contract-mcp | MCP tools and resources for notebook execution over Streamable HTTP at `/api/projects/{p}/mcp` only: POST carries JSON-RPC, GET answers 405 (`Allow: POST`, no standalone SSE stream), DELETE ends the caller's own session (204; any other session id 404); only a successful `initialize` opens a session. Auth: an agent token or the session credential as the bearer, checked on the Home after its Origin/Host edge check; a browser on an `mcp.allowed_origins` origin gets its preflight answered and `Access-Control-Allow-Origin` (no credentials mode). `initialize` negotiates: a supported requested version is answered as is, any other with the newest; a missing, null or empty `protocolVersion` is refused (-32602) and opens no session; supported `2025-11-25` and `2025-06-18`. The session keeps the negotiated version, and every later request (POST, DELETE) must carry exactly it in `MCP-Protocol-Version`, else 400. A POST body is one JSON-RPC message; a batch array answers Invalid Request (-32600) | MCP clients → the Home's MCP route → `internal/notebook/execution/mcp` (protocol in `internal/mcp`) | [ADR 0004](../decisions/0004-notebook-execution-is-mcp-only.md), [notebooks#access](../playbooks/backend/notebooks.md#access) |
 | <a id="contract-events"></a>contract-events | In-process event bus of one execution plane | queue, managers, `internal/execplane` → alerting, and the project event stream `GET /api/projects/{p}/events` on the Member router (SSE, that project's events only; the Home relays it to the owner over the HTTP stream). Infra events have no HTTP consumer. Publishing never waits: a subscriber more than 64 events behind loses the event, and the bus logs its type | `internal/event` (no playbook yet) |
 | <a id="contract-member-rpc"></a>contract-member-rpc | Project lifecycle calls (`memberclient.Client`): `CreateProject` (idempotent: the owner creates its own `projects` row before the Home writes the directory entry; an unreachable Member fails it and the Home answers 503), `DeleteProject` (the whole project delete on the owning Member, including its own `projects` row; an unreachable Member fails it and the Home answers 503), and the per-call delegation signature (`SignDelegation` / `VerifyDelegation`: keyed with the transport's delegation key, bound to a random nonce that the Member endpoint accepts once within the 60 s lifetime). No other typed call exists: every other project request, the run domain included, is HTTP over [contract-member-project-relay](#contract-member-project-relay). Calls are not retried | Home: the project `BeforeCreate` / `BeforeDelete` hooks (`internal/controlplane/router.go`) through `memberclient.RoutingClient` and a Member transport (`membertunnel.InProcess` for the Local Member, the tunnel for a remote one; both sign every call) → Member: `membertunnel.Endpoint` verifies, then the execution plane's `member` (`internal/execplane/member.go`) | `internal/memberclient` (`client.go`, `auth.go`), `internal/membertunnel`; [design/federation.md#trust-model](../design/federation.md#trust-model); home: [federation](#federation) |
 | <a id="contract-member-project-relay"></a>contract-member-project-relay | One project API relay: every project request is one HTTP stream (`projectclient.StreamClient.ServeProjectHTTP`). Bodies, `Range` and other request headers (minus Piper's credentials), response status and headers, downloads and SSE pass through unbuffered; the Home bounds a body only by the 4 GiB blob ceiling and the owner's router applies each route's limit (JSON 1 MiB). Every non-GET/HEAD request carries an `Idempotency-Key` (the caller's, or one the Home adds); the owner's router checks the route's role (`project.NewRoleRoutes`), then records it in `project_mutations` (`projectclient.RecordMutations`): same actor, key and request → the stored response, whatever its status, same key with a different request or from another actor → 409, same key still in progress → 409; a record lives 24 hours; a key over 128 characters → 400. A refused request leaves no record. A claimed request runs to its end even when the client, the Home or the tunnel goes away. The Home's own 503 and 502 are not recorded. A request whose first attempt died is run again under the same operation id (`projectclient.OperationID`), which ends the id of the run `POST /runs` starts. Uploads and files (their bodies are files), MCP (its creating tools carry their own `idempotency_key`), the event stream and the browser proxies are not recorded. Over the tunnel each stream direction is flow controlled by a 1 MiB credit window, so a slow consumer stalls only its own stream | Home: the relay step `relayToOwner` (`internal/controlplane/router.go`), run by the NoRoute handler `relayProject` for every project path the Home does not serve and by the MCP route, for Local and remote owners alike → Member: `membertunnel.Endpoint` (verifies the delegation, its method, path and query), then `newMemberProjectRouter` (`internal/execplane/member_project.go`), which mounts every project domain, the run domain included, at the public path the Home relays unchanged: the JSON API (MCP and the event stream included) under `/api/projects/{p}/…`, the browser proxies under `/projects/{p}/…`; the other form answers 404 | `internal/projectclient`; [design/federation.md#routing](../design/federation.md#routing); home: [federation](#federation) |
 | <a id="contract-member-tunnel"></a>contract-member-tunnel | gRPC stream `MemberTunnelService.Connect`, TLS by default (the Home's `server.tls` or its generated certificate; the Member verifies the chain only with `home.ca_file`), plaintext (h2c) only with `home.allow_insecure_tunnel`, with keepalive: enrollment in four frames — the Member's `MemberEnrollment` (ids, nonce, `runtime.type`), the Home's `MemberEnrollmentChallenge` (nonce, channel binding: TLS exporter or none), the Member's `MemberEnrollmentProof`, the Home's `MemberEnrollmentAccepted` (its proof); proofs and the connection's delegation key are derived with HKDF-SHA256 from the token and the transcript, and the token never crosses the wire — or a refusal (`PermissionDenied`, `AlreadyExists` for a member id with a live connection), RPC command/response frames, HTTP stream open/data frames with per-direction credit (`window_update`) | Member: `membertunnel.Client` ↔ Home: `membertunnel.Server` | [`proto/member.proto`](../../proto/member.proto); [design/federation.md#trust-model](../design/federation.md#trust-model); home: [federation](#federation) |
-| <a id="contract-workload-proxy"></a>contract-workload-proxy | What a browser request forwarded out of Piper carries: Piper's credentials (auth cookies, `Authorization`) are removed by `tunnelproxy.StripPiperCredentials`, everything else is kept | notebook, serving and viewer proxies (`tunnelproxy.ServeReverseProxy`) and the streaming relay (`tunnelproxy.ServeHTTP`) → workload / Member | `internal/tunnelproxy`; [api-conventions#proxies-to-workloads-and-members](../playbooks/backend/api-conventions.md#proxies-to-workloads-and-members) |
+| <a id="contract-workload-proxy"></a>contract-workload-proxy | What a browser request forwarded out of Piper carries: Piper's credentials (auth cookies, `Authorization`) are removed by `tunnelproxy.StripPiperCredentials`, everything else is kept | notebook, serving and TensorBoard proxies (`tunnelproxy.ServeReverseProxy`) and the streaming relay (`tunnelproxy.ServeHTTP`) → workload / Member | `internal/tunnelproxy`; [api-conventions#proxies-to-workloads-and-members](../playbooks/backend/api-conventions.md#proxies-to-workloads-and-members) |
 
 Leaves attach to the contract node, not to a component: `manifests` →
 contract-manifest, `api-conventions` → contract-rest and

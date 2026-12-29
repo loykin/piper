@@ -26,6 +26,7 @@ import (
 	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/template"
+	"github.com/loykin/piper/internal/tensorboard"
 )
 
 const (
@@ -67,6 +68,7 @@ func seedBoundaryProject(t *testing.T, p *App, projectID string) map[string]stri
 		"steps/:step":             "train",
 		"schedules/:id":           "sch-a",
 		"services/:name":          "svc-a",
+		"tensorboards/:name":      "tb-a",
 		"uploads/:name":           "up-a",
 		"files/*path":             "w.bin",
 	}
@@ -112,6 +114,9 @@ func seedBoundaryProject(t *testing.T, p *App, projectID string) map[string]stri
 		},
 		func() error {
 			return p.repos.Serving.Upsert(ctx, &serving.Service{ProjectID: projectID, Name: ids["services/:name"], Status: serving.StatusStopped})
+		},
+		func() error {
+			return p.repos.TensorBoard.Create(ctx, &tensorboard.TensorBoard{ProjectID: projectID, Name: ids["tensorboards/:name"], Status: tensorboard.StatusStopped})
 		},
 		func() error {
 			return p.store.Put(ctx, objectkey.Artifact(projectID, ids["runs/:id"], "train", "model")+"/w.bin", strings.NewReader("w"), -1)

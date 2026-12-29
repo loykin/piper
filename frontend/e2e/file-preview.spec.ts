@@ -72,14 +72,35 @@ test('Preview shows a report, an image, a table and text of a run', async ({ pag
   await expect(page.getByRole('button', { name: 'TensorBoard train/out' })).toHaveCount(0)
 })
 
-test('an artifact with TensorBoard logs opens the deploy form with that template', async ({ page, request }) => {
+test('an artifact with TensorBoard logs starts one, which is not a service', async ({ page, request }) => {
   const id = await finishedRun(request, 'tensorboard-logs', ['echo x > events.out.tfevents.1.host'])
   await page.goto(`${ui}/runs/${id}`)
   await page.getByRole('button', { name: 'TensorBoard train/out' }).click()
-  await expect(page.locator('#deploy-artifact')).toContainText('out')
-  await page.getByRole('tab', { name: 'YAML', exact: true }).click()
-  await expect(page.locator('.cm-content')).toContainText('--logdir=$PIPER_MODEL_DIR')
-  await expect(page.locator('.cm-content')).toContainText(id)
+  await expect(page.getByRole('heading', { name: 'Start TensorBoard', exact: true })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('tensorboard-logs')
+  await expect(page.locator('#tensorboard-artifact')).toContainText('out')
+  await expect(page.locator('#tensorboard-run')).toContainText(id)
+
+  // TensorBoard itself is not installed here: a file server stands in for it.
+  const command = page.getByText('Command', { exact: true }).locator('..').locator('.cm-content')
+  await command.fill(['python3', '-m', 'http.server', '$PIPER_SERVICE_PORT', '--bind', '127.0.0.1', '--directory', '$PIPER_LOG_DIR'].join('\n'))
+  await page.getByRole('button', { name: 'Start TensorBoard', exact: true }).click()
+
+  const row = page.getByRole('row').filter({ hasText: 'tensorboard-logs' })
+  await expect(row).toContainText(id)
+  const open = row.getByRole('link', { name: 'Open', exact: true })
+  await expect(open).toBeVisible({ timeout: 20_000 })
+  const shown = await request.get(`http://127.0.0.1:18080${await open.getAttribute('href')}`)
+  expect(await shown.text()).toContain('events.out.tfevents.1.host')
+
+  await page.goto(`${ui}/serving`)
+  await expect(page.getByRole('button', { name: 'Deploy Service', exact: true })).toBeVisible()
+  await expect(page.getByRole('row').filter({ hasText: 'tensorboard-logs' })).toHaveCount(0)
+
+  await page.goto(`${ui}/tensorboards`)
+  await row.getByRole('button', { name: 'Delete', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete TensorBoard', exact: true }).click()
+  await expect(row).toHaveCount(0)
 })
 
 test('the notebook form names the key a credential variable still needs', async ({ page }) => {

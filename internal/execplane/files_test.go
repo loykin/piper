@@ -15,6 +15,7 @@ import (
 	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/template"
+	"github.com/loykin/piper/internal/tensorboard"
 )
 
 const filesProject = project.DefaultID
@@ -187,9 +188,9 @@ func TestFilesOfAnotherProjectAreUntouched(t *testing.T) {
 	}
 }
 
-// Retention keeps a run a service was deployed from, record and files, by
+// Retention keeps a run that a service or a TensorBoard uses, record and files, by
 // every rule that deletes runs or artifacts.
-func TestRetentionKeepsRunsServicesUse(t *testing.T) {
+func TestRetentionKeepsRunsInUse(t *testing.T) {
 	ctx := context.Background()
 	for name, retention := range map[string]RetentionConfig{
 		"run_ttl":      {RunTTL: time.Hour},
@@ -207,7 +208,7 @@ func TestRetentionKeepsRunsServicesUse(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			for id, age := range map[string]time.Duration{"newest": time.Minute, "served": 3 * time.Hour, "stopped": 4 * time.Hour, "old": 5 * time.Hour} {
+			for id, age := range map[string]time.Duration{"newest": time.Minute, "served": 3 * time.Hour, "stopped": 4 * time.Hour, "shown": 4 * time.Hour, "old": 5 * time.Hour} {
 				seedRun(t, p, id, run.StatusSuccess, age)
 				putStepLog(t, p, id, "train", 1, "hello")
 			}
@@ -218,8 +219,11 @@ func TestRetentionKeepsRunsServicesUse(t *testing.T) {
 			}
 			seedService(t, p, "live", serving.StatusRunning, "served", "train/model")
 			seedService(t, p, "off", serving.StatusStopped, "stopped", "train/model")
+			if err := p.repos.TensorBoard.Create(ctx, &tensorboard.TensorBoard{ProjectID: filesProject, Name: "tb", RunID: "shown", Status: tensorboard.StatusStopped}); err != nil {
+				t.Fatal(err)
+			}
 			p.runs.CleanupRetention(ctx)
-			for id, keep := range map[string]bool{"newest": true, "served": true, "stopped": true, "old": false} {
+			for id, keep := range map[string]bool{"newest": true, "served": true, "stopped": true, "shown": true, "old": false} {
 				if got := stored(t, p, objectkey.Run(filesProject, id)); got != keep {
 					t.Errorf("files of %s kept = %v, want %v", id, got, keep)
 				}

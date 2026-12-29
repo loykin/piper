@@ -382,23 +382,28 @@ func (m *Manager) RetryRun(ctx context.Context, projectID, runID string) error {
 	return nil
 }
 
-// servedRuns maps every run a service of the project was deployed from to
-// that service's name. Retention keeps such a run and its files, whatever the
-// service's status: a running service reads them (its host folder on
-// baremetal and docker, the next pod's download on k8s), and Restart deploys
-// the same run again.
-func (m *Manager) servedRuns(ctx context.Context, projectID string) (map[string]string, error) {
+// runsInUse is every run of the project that a service was deployed from or a
+// TensorBoard shows. Retention keeps such a run and its files, whatever the
+// status of the server: a running one reads them (its host folder on
+// baremetal and docker, the next pod's download on k8s), and Restart starts
+// it from the same run again.
+func (m *Manager) runsInUse(ctx context.Context, projectID string) (map[string]bool, error) {
 	services, err := m.deps.ServingRepo.List(ctx, projectID, 0, 0)
 	if err != nil {
 		return nil, fmt.Errorf("list services: %w", err)
 	}
-	served := make(map[string]string, len(services))
-	for _, svc := range services {
-		if svc.RunID != "" {
-			served[svc.RunID] = svc.Name
-		}
+	tbs, err := m.deps.TensorBoardRepo.List(ctx, projectID, 0, 0)
+	if err != nil {
+		return nil, fmt.Errorf("list tensorboards: %w", err)
 	}
-	return served, nil
+	used := make(map[string]bool, len(services)+len(tbs))
+	for _, svc := range services {
+		used[svc.RunID] = true // "" for an upload: no run has it
+	}
+	for _, tb := range tbs {
+		used[tb.RunID] = true
+	}
+	return used, nil
 }
 
 // DeleteRunWithArtifacts deletes the run record and then its artifacts and

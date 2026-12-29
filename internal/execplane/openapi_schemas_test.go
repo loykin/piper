@@ -36,6 +36,7 @@ import (
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/statsapi"
 	"github.com/loykin/piper/internal/template"
+	"github.com/loykin/piper/internal/tensorboard"
 	"github.com/loykin/piper/internal/upload"
 )
 
@@ -147,6 +148,9 @@ var openAPISchemaTypes = []schemaBinding{
 	{"Service", goTypeOf[serving.ServiceResponse](), responseSchema},
 	{"ServiceHistory", goTypeOf[serving.ServiceHistoryResponse](), responseSchema},
 	{"CreateServiceRequest", goTypeOf[serving.CreateRequest](), requestSchema},
+	// TensorBoards (internal/tensorboard)
+	{"TensorBoard", goTypeOf[tensorboard.Response](), responseSchema},
+	{"CreateTensorBoardRequest", goTypeOf[tensorboard.CreateRequest](), requestSchema},
 	// pipeline templates (internal/template)
 	{"PipelineTemplate", goTypeOf[template.TemplateResponse](), responseSchema},
 	{"SubmitPipelineTemplateRequest", goTypeOf[template.SubmitRequest](), requestSchema},

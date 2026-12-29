@@ -83,6 +83,7 @@ One line each; detail, owned state and code paths are in
   scheduler, templates and snapshots, the in-workload agent.
 - [notebooks](components.md#notebooks): servers, volumes, history, MCP executions.
 - [serving](components.md#serving): model services and their history.
+- [tensorboard](components.md#tensorboard): TensorBoards over a run's event files.
 - [storage](components.md#storage): one artifact store; `internal/access` plans workload access and serves the project-scoped `/store`.
 - [logs-metrics](components.md#logs-metrics): workloads' logs, read where they are; metrics backends.
 - [retention-deletion](components.md#retention-deletion): TTL jobs, project-delete finalizer.

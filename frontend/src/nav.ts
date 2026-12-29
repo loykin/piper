@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react'
 import type { AuthCapabilities } from '@/features/auth/types'
 import type { ProjectOperation } from '@/lib/projectRoles.gen'
-import { BellRing, CalendarClock, Play, Server, BookOpen, HardDrive, Package, GitBranch, FlaskConical, KeyRound, UserRoundCog, UsersRound, Network, Plug, Activity, Bot, FolderOpen } from 'lucide-react'
+import { BellRing, CalendarClock, Play, Server, BookOpen, HardDrive, Package, GitBranch, FlaskConical, ChartLine, KeyRound, UserRoundCog, UsersRound, Network, Plug, Activity, Bot, FolderOpen } from 'lucide-react'
 
 // The sidebar: every page has one place in it. Pure data, so nav.test.ts can
 // check the grouping rules; App.tsx renders it.
@@ -112,6 +112,7 @@ export function navGroups(projectId: string): NavGroup[] {
         { id: 'schedules',   label: 'Schedules',   icon: CalendarClock, to: `${base}/schedules` },
         { id: 'runs',        label: 'Runs',        icon: Play,          to: `${base}/runs` },
         { id: 'experiments', label: 'Experiments', icon: FlaskConical,  to: `${base}/experiments` },
+        { id: 'tensorboards', label: 'TensorBoard', icon: ChartLine,    to: `${base}/tensorboards` },
       ],
     },
     {

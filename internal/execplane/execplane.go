@@ -41,6 +41,7 @@ import (
 	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/execstore"
+	"github.com/loykin/piper/internal/tensorboard"
 )
 
 // servingBundle groups the serving manager and proxy together.
@@ -63,6 +64,7 @@ type App struct {
 	stats              *statsstore.Store
 	queue              *queue.Queue
 	serving            servingBundle
+	tensorboards       *tensorboard.Manager
 	notebookManager    *notebook.Manager
 	notebookExecutions *execution.Service       // docs/design/jupyter-mcp-execution.md Phase 1: NotebookExecution domain service
 	notebookMCP        *notebookmcp.Handler     // docs/design/jupyter-mcp-execution.md Phase 2: the MCP endpoint over notebookExecutions
@@ -193,7 +195,13 @@ func New(cfg Config) (*App, error) {
 		slog.Warn("stats backend credential could not be resolved — starting with statistics degraded instead of refusing to start", "err", err)
 		stats = statsstore.NewDegradedStore(statsFallback, err.Error())
 	}
-	servingRuntime, err := composeServingRuntime(cfg, repos, credentialStore)
+	servingManager, servingObserver, err := composeServingRuntime(cfg, repos, credentialStore)
+	if err != nil {
+		_ = stats.Close()
+		_ = repos.Close()
+		return nil, err
+	}
+	tensorboards, tensorboardObserver, err := composeTensorBoardRuntime(cfg, repos, credentialStore)
 	if err != nil {
 		_ = stats.Close()
 		_ = repos.Close()
@@ -219,9 +227,10 @@ func New(cfg Config) (*App, error) {
 		credentials: credentialStore,
 		queue:       q,
 		serving: servingBundle{
-			manager: servingRuntime.manager,
+			manager: servingManager,
 			proxy:   serving.NewProxy(repos.Serving),
 		},
+		tensorboards:    tensorboards,
 		notebookManager: notebookRuntime.manager,
 		nbWorkspace:     notebookRuntime.workspace,
 		stopCtx:         stopFn,
@@ -389,6 +398,7 @@ func New(cfg Config) (*App, error) {
 		ScheduleRepo:       repos.Schedule,
 		ProjectRepo:        repos.Project,
 		ServingRepo:        repos.Serving,
+		TensorBoardRepo:    repos.TensorBoard,
 		TemplateVersions:   repos.PipelineTemplate.Get,
 		RunDeleter:         repos,
 		Queue:              q,
@@ -486,12 +496,14 @@ func New(cfg Config) (*App, error) {
 			notebookRuntime.observer.Observe(p.ctx)
 		}()
 	}
-	if servingRuntime.observer != nil {
-		p.wg.Add(1)
-		go func() {
-			defer p.wg.Done()
-			servingRuntime.observer.Observe(p.ctx)
-		}()
+	for _, observer := range []runtimeObserver{servingObserver, tensorboardObserver} {
+		if observer != nil {
+			p.wg.Add(1)
+			go func() {
+				defer p.wg.Done()
+				observer.Observe(p.ctx)
+			}()
+		}
 	}
 
 	// Start the in-memory scheduler and seed it from the DB.

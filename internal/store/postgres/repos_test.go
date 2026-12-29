@@ -269,7 +269,7 @@ func TestProjectScope_Postgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	repotest.ProjectDeleteSuite(t, repotest.ProjectDeleteRepos{
-		Projects: repos.Project, Runs: repos.Run, Steps: repos.Step, Schedules: repos.Schedule, Services: repos.Serving,
+		Projects: repos.Project, Runs: repos.Run, Steps: repos.Step, Schedules: repos.Schedule, Services: repos.Serving, TensorBoards: repos.TensorBoard,
 		Notebooks: repos.Notebook, Volumes: repos.NotebookVolume, Templates: repos.PipelineTemplate,
 	})
 }
@@ -277,4 +277,9 @@ func TestProjectScope_Postgres(t *testing.T) {
 func TestProjectCreatedAt_Postgres(t *testing.T) {
 	repos := openPostgresRepos(t)
 	repotest.ProjectCreatedAtSuite(t, repos.Project)
+}
+
+func TestTensorBoardRepo_Postgres(t *testing.T) {
+	repos := openPostgresRepos(t)
+	repotest.TensorBoardRepoSuite(t, repos.Project, repos.TensorBoard)
 }

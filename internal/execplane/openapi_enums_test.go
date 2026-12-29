@@ -25,6 +25,7 @@ import (
 	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/storage"
+	"github.com/loykin/piper/internal/tensorboard"
 	"github.com/loykin/piper/internal/workloadlog"
 	"gopkg.in/yaml.v3"
 )
@@ -74,6 +75,7 @@ var openAPIEnumValues = map[string][]string{
 	// histories, services
 	"HistoryEntry.status": strs(history.StatusStopped, history.StatusFailed),
 	"Service.status":      strs(serving.StatusStarting, serving.StatusRunning, serving.StatusStopped, serving.StatusFailed),
+	"TensorBoard.status":  strs(tensorboard.StatusStarting, tensorboard.StatusRunning, tensorboard.StatusStopped, tensorboard.StatusFailed),
 	// notebooks (internal/notebook)
 	"NotebookServer.status": strs(notebook.StatusProvisioning, notebook.StatusStarting, notebook.StatusRunning,
 		notebook.StatusStopped, notebook.StatusFailed),

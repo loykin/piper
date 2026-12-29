@@ -18,6 +18,7 @@ const createFlows = [
   { list: 'schedules', action: 'New Schedule', submit: 'Create Schedule' },
   { list: 'experiments', action: 'New Sweep', submit: 'Create Sweep' },
   { list: 'serving', action: 'Deploy Service', submit: 'Deploy Service' },
+  { list: 'tensorboards', action: 'Start TensorBoard', submit: 'Start TensorBoard' },
   { list: 'notebooks', action: 'Launch Notebook', submit: 'Launch Notebook' },
   { list: 'integrations/mlflow', action: 'New MLflow Integration', submit: 'Create MLflow Integration' },
 ]

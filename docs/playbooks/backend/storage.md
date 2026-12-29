@@ -234,8 +234,8 @@ driver contract):
   The files are downloaded into a temporary sibling and moved in one by
   one: a failed download leaves the copy alone, and the folder a running
   container has mounted stays.
-  Baremetal serves `HostDir` as `$PIPER_MODEL_DIR`; docker bind-mounts it
-  read-only at `/piper/model`.
+  Baremetal gives the program `HostDir` (as `$PIPER_MODEL_DIR`, or `$PIPER_LOG_DIR`
+  for a TensorBoard); docker bind-mounts it read-only at `/piper/model` or `/piper/logs`.
 - k8s: `Fetch{Access: {runtime.workload_url + "/store", project token}, Key}`.
   The init container downloads the key through `/store`, for every backend;
   the server never downloads and the store's own credentials never reach

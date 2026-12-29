@@ -28,7 +28,7 @@
   so the button, title, breadcrumb, and submit ("New Schedule" → "Create
   Schedule") always agree. `e2e/page-conventions.spec.ts` checks the project
   create flows it lists (credentials, alert rules, schedules, experiments,
-  serving, notebooks, MLflow integrations); add a new flow there. Users,
+  serving, TensorBoards, notebooks, MLflow integrations); add a new flow there. Users,
   members, projects and templates are not covered yet.
 - A page or form that loads its resource first (detail, edit, rotate,
   deploy-from-template) renders `shared/components/PageState` until the data
@@ -39,7 +39,7 @@
   `run.command` as the YAML has it; `commandText` shows it and `shellCommand`
   writes an edit as `[sh, -ec, text]` (`features/pipelines/editor.ts`), so a
   command nobody edited is not rewritten.
-- A model service's command runs without a shell and is entered through
+- The command of a model service or a TensorBoard runs without a shell and is entered through
   `shared/components/CommandInput`, which owns the help text (one argument per
   line, how to run a shell line). Pass what is particular to the field in `note`.
 - The server decides whether a submit would replace something (a deploy under
@@ -53,6 +53,12 @@
   blur or Enter, not per key.
 - A sweep's trials follow the same pattern (`features/pipelines/trials.ts`): the
   JSON text is what is sent, and the table's rows are read from it.
+
+- The deploy form and the TensorBoard form start a server over a stored folder and share its
+  fields, not each other: `features/runs/components/RunArtifactFields`,
+  `shared/components/RuntimeFieldset`, `features/credentials/components/EnvironmentSection`,
+  `features/system/components/OwnedRuntime`, and `shared/workloadForm.ts` for the YAML of the
+  blocks both kinds have. A field only one of them has stays in that form.
 
 ## Inline create
 

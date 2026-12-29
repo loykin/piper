@@ -2713,7 +2713,7 @@ export interface paths {
                         "application/json": components["schemas"]["Service"];
                     };
                 };
-                /** @description Invalid spec, or a model that does not exist in this project (`model <pipeline>/<step>/<artifact> of run <id> not found`, `upload <name> not found`). A running version is left untouched. */
+                /** @description Invalid spec, or a model that does not exist in this project (`artifact <pipeline>/<step>/<artifact> of run <id> not found`, `upload <name> not found`). A running version is left untouched. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -2927,6 +2927,301 @@ export interface paths {
                     content?: never;
                 };
                 /** @description The stored spec's model no longer exists (for example `upload <name> not found`). The running version is left untouched. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/tensorboards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Page size. When set, the response carries `X-Total-Count`. */
+                    limit?: components["parameters"]["Limit"];
+                    /** @description Rows to skip; only applies together with `limit`. */
+                    offset?: components["parameters"]["Offset"];
+                };
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The project's TensorBoards, newest first. */
+                200: {
+                    headers: {
+                        "X-Total-Count": components["headers"]["TotalCount"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TensorBoard"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** @description Starts a TensorBoard over a run's artifact. It runs until it is deleted. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CreateTensorBoardRequest"];
+                };
+            };
+            responses: {
+                /** @description Started; it is ready when its status is running. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TensorBoard"];
+                    };
+                };
+                /** @description Invalid spec, or logs that do not exist in this project (`artifact <pipeline>/<step>/<artifact> of run <id> not found`). */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The name is in use (tensorboard_exists); nothing was changed. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/tensorboards/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+                name: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description TensorBoard detail. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TensorBoard"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Stopped and deleted, with its log. The run and its artifact stay. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/tensorboards/{name}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+                name: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description All lines the runtime keeps of the program's log now, oldest first, with the values of its env hidden. Empty when the runtime keeps none. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/plain": string;
+                    };
+                };
+                /** @description The runtime did not answer (log_unavailable, retryable). */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/tensorboards/{name}/logs/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+                name: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Opaque resume cursor (the id of the last frame received), used when Last-Event-ID is not present. */
+                    cursor?: components["parameters"]["LogStreamCursor"];
+                };
+                header?: {
+                    /** @description Opaque SSE resume cursor sent automatically by EventSource. */
+                    "Last-Event-ID"?: components["parameters"]["LastEventID"];
+                };
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Server-sent log stream, with the frames of a service's log stream. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/event-stream": string;
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/tensorboards/{name}/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+                name: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Restarted with the run it was started from. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The run or its artifact no longer exists. Nothing was stopped. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -3867,7 +4162,7 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        /** @description System admin only. Stops the project's live runs, notebooks, and services before deleting it. */
+        /** @description System admin only. Stops the project's live runs, notebooks, services and TensorBoards before deleting it. */
         delete: {
             parameters: {
                 query?: never;
@@ -5744,6 +6039,26 @@ export interface components {
             /** Format: date-time */
             updated_at?: string;
         };
+        TensorBoard: {
+            project_id?: string;
+            name?: string;
+            /** @description The run whose logs it shows, also after a restart. */
+            run_id?: string;
+            /** @description <step>/<artifact> */
+            artifact?: string;
+            /** @enum {string} */
+            status?: "starting" | "running" | "stopped" | "failed";
+            /** @description Why it reached its current status; empty while healthy. */
+            reason?: string;
+            endpoint?: string;
+            namespace?: string;
+            yaml?: string;
+            created_by?: string;
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: date-time */
+            updated_at?: string;
+        };
         PipelineTemplate: {
             id?: string;
             project_id?: string;
@@ -6043,6 +6358,9 @@ export interface components {
             mcp_policy: "disabled" | "approval_required" | "allowed";
         };
         CreateServiceRequest: {
+            yaml: string;
+        };
+        CreateTensorBoardRequest: {
             yaml: string;
         };
     };

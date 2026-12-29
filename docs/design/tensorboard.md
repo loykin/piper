@@ -1,6 +1,6 @@
 # TensorBoard is not a model service
 
-> Status: Proposed
+> Status: Implemented
 
 ## Problem
 
@@ -63,7 +63,7 @@ these exist today as constants or constructor arguments:
 | | serving, unchanged | tensorboard |
 |---|---|---|
 | k8s: workload label | `serving` | `tensorboard` |
-| k8s: object names | `<project>--<name>` | `piper-tb-<project>-<name>` |
+| k8s: object names | `<project>--<name>` | `piper-tb-<project>--<name>` |
 | k8s: access Secret | `piper-svc-<hash>-access` | `piper-tb-<hash>-access` |
 | docker: engine's kind | `serving` | `tensorboard` |
 | baremetal: directory in `data_dir` | `serving-processes/` | `tensorboard-processes/` |
@@ -109,7 +109,7 @@ unchanged; its suites prove it. Then the component.
 
 ## Tree nodes changed
 
-- L1: a new node `tensorboard`; [serving](../architecture/components.md#serving) (the drivers it
+- L1: a new node [tensorboard](../architecture/components.md#tensorboard); [serving](../architecture/components.md#serving) (the drivers it
   uses now live in `internal/folderserver`), [storage](../architecture/components.md#storage) (the
   artifact reference), [retention-deletion](../architecture/components.md#retention-deletion) (runs
   in use, project delete), [ui](../architecture/components.md#ui), and the contracts below.
@@ -141,8 +141,8 @@ unchanged; its suites prove it. Then the component.
 ## Interactions with existing features
 
 - [x] Project scoping: key and routes as for services; another project's name → 404.
-- [x] Deletion / cascade: project delete stops them, then the row goes with the project. A run that a
-  TensorBoard shows is kept and cannot be deleted, because a restart reads it again, as for services.
+- [x] Deletion / cascade: project delete stops them, then the row goes with the project. Retention
+  keeps a run that a TensorBoard shows, because a restart reads it again, as for services.
 - [x] Status machines: one new machine with services' states, moved only by driver reports and a
   failed start.
 - [x] Runtimes: baremetal, docker and k8s, and recovery, through the shared drivers. On baremetal
@@ -161,7 +161,8 @@ unchanged; its suites prove it. Then the component.
   made with. No shared path has a case for either.
 - P5: the old way leaves in the same change (template, `?template=`, the old driver packages).
 - [ADR 0008](../decisions/0008-no-pre-release-compatibility.md): v0.0.1 is released, and this is the
-  first schema change after it. The ADR leaves that case to a new one. Proposed as ADR 0014: *after
+  first schema change after it. The ADR leaves that case to a new one. It is
+  [ADR 0014](../decisions/0014-schema-changes-are-new-migration-files.md): *after
   a release the schema changes by a new migration file, and a released file is not edited.* Here
   `00002` creates the table and touches no other.
 
@@ -190,7 +191,7 @@ unchanged; its suites prove it. Then the component.
 - Repository tests, SQLite and Postgres; a database made by v0.0.1 opens.
 - Manifest: each kind refuses the other's fields. The route, role and project boundary contracts
   cover the new routes.
-- A run in use cannot be deleted; project delete leaves no row, process or object.
+- Retention keeps a run in use; project delete leaves no row, process or object.
 - Playwright: button → form → list; Serving does not show it.
 - By hand on baremetal, docker and k8s with real event files: the curves are drawn. On docker and
   baremetal this has never been done.

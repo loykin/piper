@@ -518,7 +518,7 @@ func (p *Planner) RegisterStore(r gin.IRoutes)       // /store
     needs at least one object under `key + "/"`. A `from_upload` needs the
     `uploads` row.
   - Otherwise it returns `artifact.ErrModelNotFound`, as
-    `model <pipeline>/<step>/<artifact> of run <id> not found` or
+    `artifact <pipeline>/<step>/<artifact> of run <id> not found` or
     `upload <name> not found`.
   - `createService` and Restart answer 400 with that message.
   - It is one check for every runtime, and it runs before `Manager.Replace`
@@ -1029,7 +1029,7 @@ unless marked independent.
     `on_success.deploy` naming an upload service logs it as a failed
     auto-deploy, where it used to restart the service on the same upload.
   - Restart with a pinned run whose row or artifact is gone answers 400
-    with the resolver's `model … of run <id> not found`; it does not fall
+    with the resolver's `artifact … of run <id> not found`; it does not fall
     back to `latest`.
   - k8s Pod recreation needed no change: the key is in the Deployment's
     init-container args (`--prefix`) and the access Secret holds only the

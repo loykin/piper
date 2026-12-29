@@ -29,6 +29,7 @@ execution_patterns=(
   "^$module/internal/storage(/|$)"
   "^$module/internal/notebook(/|$)"
   "^$module/internal/serving(/|$)"
+  "^$module/internal/tensorboard(/|$)"
   "^$module/internal/history(/|$)"
   "^$module/internal/template(/|$)"
   "^$module/internal/schedule(/|$)"

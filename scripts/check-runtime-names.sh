@@ -61,6 +61,12 @@ fe_allow=(
   ':!frontend/src/pages/notebooks/NotebookCreatePage.tsx'
   ':!frontend/src/features/serving/editor.ts'
   ':!frontend/src/features/serving/components/DeployForm.tsx'
+  ':!frontend/src/features/tensorboard/editor.ts'
+  ':!frontend/src/features/tensorboard/components/StartTensorBoardForm.tsx'
+  # The parts the deploy form and the TensorBoard form are made of.
+  ':!frontend/src/shared/workloadForm.ts'
+  ':!frontend/src/shared/components/RuntimeFieldset.tsx'
+  ':!frontend/src/features/system/components/OwnedRuntime.tsx'
   ':!frontend/src/features/system/types.ts'
   # Display names, the same for every reader.
   ':!frontend/src/features/system/runtime.ts'

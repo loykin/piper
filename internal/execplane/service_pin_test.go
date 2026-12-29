@@ -95,7 +95,7 @@ func TestServiceRestartPinnedRunGoneIsNotFound(t *testing.T) {
 	}
 
 	rec := serve(router, restartRequest(projectID, "predictor"))
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "model train/fit/model of run run-1 not found") {
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "artifact train/fit/model of run run-1 not found") {
 		t.Fatalf("restart = %d %s, want 400 model of run run-1 not found", rec.Code, rec.Body.String())
 	}
 	if deploys, stops := driver.counts(); deploys != 1 || stops != 0 {

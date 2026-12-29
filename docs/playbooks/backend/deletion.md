@@ -43,7 +43,8 @@ asks no owner and checks no use; do not add a rule for a folder there
 
 Deleting a resource is its owner's: `removeUpload` (`uploads.go`) answers 409 while
 a service's YAML names the upload, and retention (`run_ttl`, `artifact_ttl`,
-`max_runs`) skips a run a service was deployed from.
+`max_runs`) skips a run a service was deployed from or a
+TensorBoard shows (`runsInUse`).
 
 ## Project delete
 
@@ -74,7 +75,7 @@ one implementation, called by the local Member client and, through it, by
 the tunnel dispatch. It runs, in order, and any error aborts the delete:
 
 1. `projectcleanup.CleanupLiveResources`: cancel the project's non-terminal
-   runs (cancel only, no row deletes), and stop its notebooks and services.
+   runs (cancel only, no row deletes), and stop its notebooks, services and TensorBoards.
 2. `statsstore.Store.PurgeProject`.
 3. `projectcleanup.RemoveStorage`:
    `storage.DeletePrefix(objectkey.Project(p))`, then remove the

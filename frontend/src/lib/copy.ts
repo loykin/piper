@@ -18,7 +18,7 @@ export function titleCase(text: string): string {
 }
 
 /** How a list page starts a resource: created ("New"), added, or started. */
-export type CreateVerb = 'New' | 'Add' | 'Deploy' | 'Launch'
+export type CreateVerb = 'New' | 'Add' | 'Deploy' | 'Launch' | 'Start'
 
 /** A form's primary action. */
 export type SubmitVerb = 'Create' | 'Add' | 'Deploy' | 'Launch' | 'Save' | 'Rotate' | 'Upload' | 'Submit' | 'Test' | 'Start'
@@ -29,7 +29,7 @@ export type SubmitVerb = 'Create' | 'Add' | 'Deploy' | 'Launch' | 'Save' | 'Rota
  */
 export type ConfirmVerb = 'Replace' | 'Delete' | 'Remove' | 'Stop' | 'Cancel' | 'Purge' | 'Revoke'
 
-const SUBMIT_FOR: Record<CreateVerb, SubmitVerb> = { New: 'Create', Add: 'Add', Deploy: 'Deploy', Launch: 'Launch' }
+const SUBMIT_FOR: Record<CreateVerb, SubmitVerb> = { New: 'Create', Add: 'Add', Deploy: 'Deploy', Launch: 'Launch', Start: 'Start' }
 
 const IN_PROGRESS: Record<SubmitVerb | ConfirmVerb, string> = {
   Create: 'Creating', Add: 'Adding', Deploy: 'Deploying', Launch: 'Launching', Save: 'Saving', Rotate: 'Rotating',

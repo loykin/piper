@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/loykin/piper/internal/runlifecycle"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/storage"
+	"github.com/loykin/piper/internal/tensorboard"
 )
 
 // ---- notebook fakes ----
@@ -257,6 +259,30 @@ func (*fakeServiceDriver) Logs(context.Context, folderserver.Server, string, boo
 func (*fakeServiceDriver) RemoveLog(context.Context, folderserver.Server) error { return nil }
 func (d *fakeServiceDriver) Stop(context.Context, folderserver.Server) error    { return d.stopErr }
 
+// ---- tensorboard fake ----
+
+// fakeTensorBoardRepo has what project delete calls.
+type fakeTensorBoardRepo struct {
+	tensorboard.Repository
+	rows []*tensorboard.TensorBoard
+}
+
+func (r *fakeTensorBoardRepo) List(context.Context, string, int, int) ([]*tensorboard.TensorBoard, error) {
+	return slices.Clone(r.rows), nil
+}
+func (r *fakeTensorBoardRepo) Get(_ context.Context, projectID, name string) (*tensorboard.TensorBoard, error) {
+	for _, tb := range r.rows {
+		if tb.ProjectID == projectID && tb.Name == name {
+			return tb, nil
+		}
+	}
+	return nil, nil
+}
+func (r *fakeTensorBoardRepo) Delete(_ context.Context, projectID, name string) error {
+	r.rows = slices.DeleteFunc(r.rows, func(tb *tensorboard.TensorBoard) bool { return tb.ProjectID == projectID && tb.Name == name })
+	return nil
+}
+
 // ---- run fakes ----
 
 type fakeRunRepo struct {
@@ -365,6 +391,12 @@ func testDeps(d Deps) Deps {
 	if d.Notebooks == nil {
 		d.Notebooks = notebook.NewWithStatusSink(d.NotebookRepo, d.Volumes, &fakeNotebookDriver{}, nil)
 	}
+	if d.TensorBoardRepo == nil {
+		d.TensorBoardRepo = &fakeTensorBoardRepo{}
+	}
+	if d.TensorBoards == nil {
+		d.TensorBoards = tensorboard.NewManager(d.TensorBoardRepo, &fakeServiceDriver{}, tensorboard.NewStatusSink(d.TensorBoardRepo))
+	}
 	if d.ServiceRepo == nil {
 		d.ServiceRepo = newFakeServiceRepo()
 	}
@@ -375,6 +407,22 @@ func testDeps(d Deps) Deps {
 }
 
 // ---- tests ----
+
+// A TensorBoard goes with its project; one that cannot be stopped keeps the project.
+func TestCleanupTensorBoards(t *testing.T) {
+	const projectID = "proj-a"
+	for _, stopErr := range []error{nil, errors.New("daemon is down")} {
+		repo := &fakeTensorBoardRepo{rows: []*tensorboard.TensorBoard{{ProjectID: projectID, Name: "tb", Status: tensorboard.StatusRunning}}}
+		d := testDeps(Deps{
+			TensorBoardRepo: repo,
+			TensorBoards:    tensorboard.NewManager(repo, &fakeServiceDriver{stopErr: stopErr}, tensorboard.NewStatusSink(repo)),
+		})
+		err := d.CleanupLiveResources(context.Background(), projectID)
+		if !errors.Is(err, stopErr) || (len(repo.rows) == 0) != (stopErr == nil) {
+			t.Errorf("stop error %v: err = %v, rows = %d", stopErr, err, len(repo.rows))
+		}
+	}
+}
 
 func TestCleanupNotebooksDeletesRunningNotebookAndPurgesReleasedVolume(t *testing.T) {
 	const projectID = "proj-a"

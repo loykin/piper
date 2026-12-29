@@ -18,6 +18,7 @@ import (
 	ischeduler "github.com/loykin/piper/internal/scheduler"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/template"
+	"github.com/loykin/piper/internal/tensorboard"
 )
 
 // RunDeleter captures *internal/store.Repos's transactional multi-table
@@ -31,12 +32,13 @@ type RunDeleter interface {
 
 // Deps holds every collaborator the Manager needs, injected by piper.New().
 type Deps struct {
-	RunRepo      run.Repository
-	StepRepo     run.StepRepository
-	ScheduleRepo schedule.Repository
-	ProjectRepo  project.ExecutionRepository
-	ServingRepo  serving.Repository // reads: on_success.deploy, and the runs services use
-	RunDeleter   RunDeleter
+	RunRepo         run.Repository
+	StepRepo        run.StepRepository
+	ScheduleRepo    schedule.Repository
+	ProjectRepo     project.ExecutionRepository
+	ServingRepo     serving.Repository     // reads: on_success.deploy, and the runs services use
+	TensorBoardRepo tensorboard.Repository // reads: the runs TensorBoards show
+	RunDeleter      RunDeleter
 	// TemplateVersions loads a pipeline template version of a project
 	// (template.Repository.Get): runs started from a version read its YAML
 	// and snapshot through it, and Rerun, Retry and recovery re-derive the

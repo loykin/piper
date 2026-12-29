@@ -58,6 +58,8 @@ const WorkflowsPage          = lazyRouteComponent(() => import('@/pages/schedule
 const WorkflowCreatePage     = lazyRouteComponent(() => import('@/pages/schedules/WorkflowCreatePage'))
 const ScheduleDetailPage     = lazyRouteComponent(() => import('@/pages/schedules/ScheduleDetailPage'))
 const ScheduleDeployPage     = lazyRouteComponent(() => import('@/pages/schedules/ScheduleDeployPage'))
+const TensorBoardPage        = lazyRouteComponent(() => import('@/pages/tensorboard/TensorBoardPage'))
+const TensorBoardCreatePage  = lazyRouteComponent(() => import('@/pages/tensorboard/TensorBoardCreatePage'))
 const ServingPage            = lazyRouteComponent(() => import('@/pages/serving/ServingPage'))
 const ServingCreatePage      = lazyRouteComponent(() => import('@/pages/serving/ServingCreatePage'))
 const CredentialsPage        = lazyRouteComponent(() => import('@/pages/credentials/CredentialsPage'))
@@ -556,6 +558,8 @@ const projectRoutes = [
   createRoute({ getParentRoute: () => projectRoute, path: 'credentials/$name/rotate', component: CredentialRotatePage, staticData: { requires: 'POST /credentials/{name}/rotate' } }),
   createRoute({ getParentRoute: () => projectRoute, path: 'alert-rules', component: AlertRulesPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'alert-rules/new', component: AlertRuleCreatePage, staticData: { requires: 'POST /alert-rules' } }),
+  createRoute({ getParentRoute: () => projectRoute, path: 'tensorboards', component: TensorBoardPage }),
+  createRoute({ getParentRoute: () => projectRoute, path: 'tensorboards/new', component: TensorBoardCreatePage, staticData: { requires: 'POST /tensorboards' } }),
   createRoute({ getParentRoute: () => projectRoute, path: 'serving', component: ServingPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'serving/new', component: ServingCreatePage, staticData: { requires: 'POST /services' } }),
   createRoute({ getParentRoute: () => projectRoute, path: 'notebooks', component: NotebooksPage }),

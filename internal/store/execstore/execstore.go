@@ -25,6 +25,7 @@ import (
 	"github.com/loykin/piper/internal/store/postgres"
 	"github.com/loykin/piper/internal/store/sqlite"
 	"github.com/loykin/piper/internal/template"
+	"github.com/loykin/piper/internal/tensorboard"
 )
 
 // Repos holds the execution plane's repositories. Only the execution plane
@@ -38,6 +39,7 @@ type Repos struct {
 	AlertRule         alerting.Repository
 	Credential        credential.Repository
 	Serving           serving.Repository
+	TensorBoard       tensorboard.Repository
 	Notebook          notebook.Repository
 	NotebookVolume    notebook.VolumeRepository
 	NotebookExecution execution.Repository
@@ -67,6 +69,7 @@ func Open(cfg store.DBConfig) (*Repos, error) {
 			AlertRule:         postgres.NewAlertRuleRepo(exec, src),
 			Credential:        postgres.NewCredentialRepo(exec, src),
 			Serving:           postgres.NewServingRepo(exec, src),
+			TensorBoard:       postgres.NewTensorBoardRepo(exec, src),
 			Notebook:          postgres.NewNotebookRepo(exec, src),
 			NotebookVolume:    postgres.NewNotebookVolumeRepo(exec, src),
 			NotebookExecution: postgres.NewNotebookExecutionRepo(exec, src),
@@ -86,6 +89,7 @@ func Open(cfg store.DBConfig) (*Repos, error) {
 		AlertRule:         sqlite.NewAlertRuleRepo(exec, src),
 		Credential:        sqlite.NewCredentialRepo(exec, src),
 		Serving:           sqlite.NewServingRepo(exec, src),
+		TensorBoard:       sqlite.NewTensorBoardRepo(exec, src),
 		Notebook:          sqlite.NewNotebookRepo(exec, src),
 		NotebookVolume:    sqlite.NewNotebookVolumeRepo(exec, src),
 		NotebookExecution: sqlite.NewNotebookExecutionRepo(exec, src),

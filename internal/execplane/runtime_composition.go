@@ -38,6 +38,7 @@ import (
 	"github.com/loykin/piper/internal/statsstore"
 	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/store/execstore"
+	"github.com/loykin/piper/internal/tensorboard"
 	"github.com/loykin/piper/internal/workloadlog"
 )
 
@@ -127,11 +128,6 @@ func composeAccess(cfg Config, store storage.Store, storeURL string, projects pr
 	}
 }
 
-type servingRuntime struct {
-	manager  *serving.Manager
-	observer runtimeObserver
-}
-
 // servingProcessDir is where the baremetal runtime keeps its services' PID, meta
 // and log files: under this installation's data dir, so another installation
 // on the same host (or another test run) never sees or adopts its services.
@@ -158,77 +154,115 @@ func pipelineMetaDir(cfg Config) string {
 	return filepath.Join(cfg.OutputDir, "pipeline-meta")
 }
 
-// servingPortRange is where a service without run.port gets one. It is below the ports
-// the operating system gives to outgoing connections, which could take it while
-// the model loads.
-const servingPortRange = "20000-29999"
+// folderServers is what keeps the servers of one component apart from those of
+// another that uses the same drivers (internal/folderserver).
+type folderServers struct {
+	kind         string                              // k8s label and container name, docker engine kind
+	objectName   func(projectID, name string) string // k8s Deployment, Service and Ingress
+	secretPrefix string                              // k8s access Secrets
+	processDir   string                              // baremetal PID, meta and log files, in this installation's data dir
+	// portRange is where the host's servers without run.port get one. It is below the
+	// ports the operating system gives to outgoing connections, which could take
+	// one while the server starts.
+	portRange string
+}
 
-func composeServingRuntime(cfg Config, repos *execstore.Repos, credentials *credential.Store) (servingRuntime, error) {
-	var result servingRuntime
-	var driver folderserver.Driver
-	statusSink := serving.NewStatusSink(repos.Serving)
+func servingServers(cfg Config) folderServers {
+	return folderServers{
+		kind:         "serving",
+		objectName:   func(projectID, name string) string { return projectID + "--" + name },
+		secretPrefix: "piper-svc-",
+		processDir:   servingProcessDir(cfg.OutputDir),
+		portRange:    "20000-29999",
+	}
+}
 
+func tensorboardServers(cfg Config) folderServers {
+	return folderServers{
+		kind:         "tensorboard",
+		objectName:   func(projectID, name string) string { return "piper-tb-" + projectID + "--" + name },
+		secretPrefix: "piper-tb-",
+		processDir:   filepath.Join(cfg.OutputDir, "tensorboard-processes"),
+		portRange:    "30000-32767",
+	}
+}
+
+// folderReport is how a driver reports a state (the Update of a component's status sink).
+type folderReport func(ctx context.Context, projectID, name, status, reason, endpoint string) error
+
+// composeFolderDriver makes a component's own instance of the runtime's driver. The
+// observer is nil on docker and baremetal, which watch each server themselves.
+func composeFolderDriver(cfg Config, credentials *credential.Store, servers folderServers, report folderReport) (folderserver.Driver, runtimeObserver, error) {
 	// Docker and baremetal share the local driver and the life of a server
-	// (hostserver); they differ in the engine and in how a service starts on it.
-	local := func(engine hostserver.Engine, backend host.Backend) (folderserver.Driver, error) {
+	// (hostserver); they differ in the engine and in how a server starts on it.
+	local := func(engine hostserver.Engine, backend host.Backend) (folderserver.Driver, runtimeObserver, error) {
 		d := host.New(host.Config{
 			Engine:      engine,
 			Backend:     backend,
-			PortRange:   servingPortRange,
+			PortRange:   servers.portRange,
 			EnvResolver: credentials.ResolveEnv,
 			ReportStatus: func(projectID, name, status, reason string) error {
-				return statusSink.Update(context.Background(), projectID, name, status, reason, "")
+				return report(context.Background(), projectID, name, status, reason, "")
 			},
 		})
 		// Same as the notebook local driver: reattach or report what changed
 		// while the server was down.
 		if err := d.Recover(context.Background()); err != nil {
-			return nil, fmt.Errorf("recover serving local driver: %w", err)
+			return nil, nil, fmt.Errorf("recover %s local driver: %w", servers.kind, err)
 		}
-		return d, nil
+		return d, nil, nil
 	}
 
 	switch cfg.Runtime.Type {
 	case RuntimeDocker:
 		client, err := docker.NewClient()
 		if err != nil {
-			return result, fmt.Errorf("create serving docker client: %w", err)
+			return nil, nil, fmt.Errorf("create %s docker client: %w", servers.kind, err)
 		}
-		engine := hostdocker.New(client, "serving")
-		if driver, err = local(engine, folderdocker.New(folderdocker.Config{Network: cfg.Runtime.Docker.Network}, engine)); err != nil {
-			return result, err
-		}
+		engine := hostdocker.New(client, servers.kind)
+		return local(engine, folderdocker.New(folderdocker.Config{Network: cfg.Runtime.Docker.Network}, engine))
 	case RuntimeBaremetal:
-		engine := hostprocess.New(servingProcessDir(cfg.OutputDir))
-		var err error
-		if driver, err = local(engine, folderprocess.New(engine)); err != nil {
-			return result, err
-		}
+		engine := hostprocess.New(servers.processDir)
+		return local(engine, folderprocess.New(engine))
 	case RuntimeK8s:
 		k8s, err := folderk8s.New(folderk8s.Config{
-			Kind:                 "serving",
-			ObjectName:           func(projectID, name string) string { return projectID + "--" + name },
-			SecretPrefix:         "piper-svc-",
+			Kind:                 servers.kind,
+			ObjectName:           servers.objectName,
+			SecretPrefix:         servers.secretPrefix,
 			Namespaces:           cfg.Runtime.K8s.Namespaces,
 			Client:               cfg.Runtime.K8s.Client,
 			ArtifactFetcherImage: cfg.Runtime.K8s.PipelineRunnerImage,
 			ArtifactPullPolicy:   corev1.PullPolicy(cfg.Runtime.K8s.ImagePullPolicy),
 			EnvResolver:          credentials.ResolveEnv,
 			ReportStatus: func(projectID, name, status, reason, endpoint string) error {
-				return statusSink.Update(context.Background(), projectID, name, status, reason, endpoint)
+				return report(context.Background(), projectID, name, status, reason, endpoint)
 			},
 		})
 		if err != nil {
-			return result, fmt.Errorf("create serving k8s driver: %w", err)
+			return nil, nil, fmt.Errorf("create %s k8s driver: %w", servers.kind, err)
 		}
-		driver = k8s
-		result.observer = k8s
+		return k8s, k8s, nil
 	default:
-		return result, fmt.Errorf("runtime.type must be k8s, docker, or baremetal")
+		return nil, nil, fmt.Errorf("runtime.type must be k8s, docker, or baremetal")
 	}
+}
 
-	result.manager = serving.NewWithStatusSink(repos.Serving, driver, statusSink)
-	return result, nil
+func composeServingRuntime(cfg Config, repos *execstore.Repos, credentials *credential.Store) (*serving.Manager, runtimeObserver, error) {
+	status := serving.NewStatusSink(repos.Serving)
+	driver, observer, err := composeFolderDriver(cfg, credentials, servingServers(cfg), status.Update)
+	if err != nil {
+		return nil, nil, err
+	}
+	return serving.NewWithStatusSink(repos.Serving, driver, status), observer, nil
+}
+
+func composeTensorBoardRuntime(cfg Config, repos *execstore.Repos, credentials *credential.Store) (*tensorboard.Manager, runtimeObserver, error) {
+	status := tensorboard.NewStatusSink(repos.TensorBoard)
+	driver, observer, err := composeFolderDriver(cfg, credentials, tensorboardServers(cfg), status.Update)
+	if err != nil {
+		return nil, nil, err
+	}
+	return tensorboard.NewManager(repos.TensorBoard, driver, status), observer, nil
 }
 
 type notebookRuntime struct {

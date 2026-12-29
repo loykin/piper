@@ -23,3 +23,6 @@ piper-outputs/
 
 # Local working notes: QA reports, reviews, scratch docs (never committed)
 /.working/
+
+# Filled-in copies of deploy/k8s/*-secret.example.yaml
+/deploy/k8s/*-secret.yaml

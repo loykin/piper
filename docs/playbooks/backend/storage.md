@@ -20,10 +20,12 @@ Storage keys and what each workload may reach are defined in [the architecture o
   `storage.Open` fails; there is no store-less mode and no
   `storage.disabled` key. Every artifact read and write goes through the
   store, and the agent refuses to start without store access (`task.Access`).
-- Changing `storage.url` means the old objects are gone: reads of
+- Changing `storage.url` moves nothing: until the objects are copied, reads of
   artifacts, snapshots and uploads written under the old store answer 404
   (a plain not found). Nothing records which store a row was written under,
-  and there is no mismatch diagnostic.
+  and there is no mismatch diagnostic. A copy is enough because a `LocalStore`
+  path is the key and no row holds a store address; keep both true
+  ([the user's steps](../../../deploy/k8s/README.md#move-from-the-built-in-store-to-s3)).
 - The running store is reported read-only by the Member's
   `GET /system/backends` (`internal/execplane/backends.go`): backend,
   redacted URL and a bounded (5 s) one-level `List` of

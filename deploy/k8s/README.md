@@ -43,7 +43,9 @@ kubectl apply -k deploy/k8s
 
 The base deployment uses Piper's built-in file artifact store. For shared
 production workloads, configure an S3-compatible store using
-`storage-secret.example.yaml`, or deploy the optional `seaweedfs.yaml`.
+`storage-secret.example.yaml`, or deploy the optional `seaweedfs.yaml`. An
+installation that already has data moves it
+[as below](#move-from-the-built-in-store-to-s3).
 
 The server runs two listeners. `piper-server` (port 8080, `server.http_addr`)
 serves the UI and API. `piper-workload` (port 8081, `runtime.workload_addr`)
@@ -60,6 +62,52 @@ until you add one.
 
 Edit `piper.yaml` for non-secret server and runtime settings. Kustomize hashes the
 generated ConfigMap name, so changing that file triggers a Deployment rollout.
+
+## Move from the built-in store to S3
+
+A key in the bucket is the file's path under `store/` on the volume, and the
+database holds no store address, so moving is a copy. Give each installation a
+bucket of its own: keys start with the project's name, and two installations may
+both have a project `default`.
+
+1. Wait until no run is active, then stop the server. Services and notebooks
+   keep running.
+
+   ```bash
+   kubectl -n piper scale deployment/piper-server --replicas=0
+   ```
+
+2. Copy `storage-secret.example.yaml` to `storage-secret.yaml`, fill it in and
+   apply it. Without an S3 of your own, also apply `seaweedfs.yaml`, which makes
+   the bucket.
+
+   ```bash
+   kubectl apply -f deploy/k8s/storage-secret.yaml -f deploy/k8s/seaweedfs.yaml
+   kubectl -n piper wait --for=condition=complete job/piper-seaweedfs-bucket-setup --timeout=5m
+   ```
+
+3. Copy the files. The log ends with the number of files on the volume and in
+   the bucket; they must be equal.
+
+   ```bash
+   kubectl apply -f deploy/k8s/store-copy.yaml
+   kubectl -n piper wait --for=condition=complete job/piper-store-copy --timeout=1h
+   kubectl -n piper logs job/piper-store-copy --tail=2
+   ```
+
+4. Start the server. **Backends** shows `S3-compatible`, and **Files** the same
+   folders as before.
+
+   ```bash
+   kubectl -n piper scale deployment/piper-server --replicas=1
+   ```
+
+Keep the `piper-server-data` PVC: the databases are on it. The files on it are
+no longer read; `store/` can be deleted once you trust the copy. A file's
+modified time becomes the time of the copy.
+
+SeaweedFS keeps listing a folder for about two minutes after its last file is
+deleted, so **Files** shows it, empty, until then.
 
 ## Let services have an Ingress
 

@@ -1,0 +1,52 @@
+# One-shot Job that copies the built-in file store on piper-server's volume to
+# the bucket storage-secret.example.yaml names. Run it with the server stopped:
+# README.md, "Move from the built-in store to S3". The volume is only read, and
+# a second run copies what is missing or changed.
+#
+# For a store other than the bundled SeaweedFS, change ENDPOINT, or drop it and
+# both --endpoint-url for AWS S3, and set the region.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: piper-store-copy
+  namespace: piper
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+      containers:
+        - name: copy
+          image: public.ecr.aws/aws-cli/aws-cli:latest
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              aws s3 sync /data/store "s3://$BUCKET" --endpoint-url "$ENDPOINT" --no-progress
+              echo "files on the volume: $(find /data/store -type f | wc -l)"
+              echo "objects in the bucket: $(aws s3 ls "s3://$BUCKET" --recursive --endpoint-url "$ENDPOINT" | wc -l)"
+          env:
+            - name: HOME
+              value: /tmp
+            - name: ENDPOINT
+              value: http://piper-seaweedfs.piper.svc.cluster.local:8333
+            - name: AWS_DEFAULT_REGION
+              value: us-east-1
+            - name: BUCKET
+              valueFrom: {secretKeyRef: {name: piper-storage, key: bucket}}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: {secretKeyRef: {name: piper-storage, key: access_key}}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: piper-storage, key: secret_key}}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: piper-server-data

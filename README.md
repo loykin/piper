@@ -476,16 +476,19 @@ storage:
 Credentials can also be supplied through the storage URL, `storage.token`, or
 environment variables. Avoid committing secret values.
 
-Typical artifact keys are:
-
-```text
-projects/{projectID}/runs/{runID}/{stepName}/{artifactName}/...
-```
+An artifact's key is
+`projects/<project>/runs/<pipeline>/<run>/<step>/<artifact>/...`.
 
 S3 is recommended when:
 
 - artifacts must outlive a server volume or outgrow it
 - multiple control-plane instances share storage
+
+To move to S3 later, stop Piper, copy the content of `store/` under
+`server.data_dir` to the bucket (`aws s3 sync <data_dir>/store s3://<bucket>`),
+set `storage.url` and start it again. Paths and keys are the same, and the
+database holds no store address. On Kubernetes, follow
+[the steps with a copy Job](deploy/k8s/README.md#move-from-the-built-in-store-to-s3).
 
 ## Model serving
 

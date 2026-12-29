@@ -1,12 +1,12 @@
 import { z } from 'zod'
 
 /**
- * Form field for a schedule's retention (`max_runs`): completed run records
- * to keep. Blank means 0 (keep all).
+ * Form field for the finished runs a schedule keeps (`max_runs`). Blank means
+ * 0 (keep all).
  */
 export const maxRunsField = z.string().trim().refine(
   value => value === '' || (Number.isInteger(Number(value)) && Number(value) >= 0),
-  'Retention must be a non-negative integer.',
+  'Runs to Keep must be a whole number, 0 or more.',
 )
 
 /** Converts a validated `maxRunsField` value to the API's `max_runs`. */

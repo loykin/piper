@@ -116,9 +116,9 @@ export default function ScheduleDetailPage() {
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-muted-foreground">Retention</dt>
+              <dt className="text-xs text-muted-foreground">Runs to Keep</dt>
               <dd className="mt-1 text-sm">
-                {schedule.max_runs > 0 ? `Keep last ${schedule.max_runs}` : 'Unlimited'}
+                {schedule.max_runs > 0 ? schedule.max_runs : 'All'}
               </dd>
             </div>
             <div>

@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
 import {
   DataBodyTemplate,
-  FormField,
   Input,
   Label,
   PageTopBar,
@@ -16,6 +15,7 @@ import { useDeployTemplate } from '@/features/schedules/hooks'
 import { errorMessage } from '@/lib/format'
 import { maxRunsField, toMaxRuns } from '@/features/schedules/maxRuns'
 import { CronField } from '@/features/schedules/components/CronField'
+import { RunsToKeepField } from '@/features/schedules/components/RunsToKeepField'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { useNavigate, useParams } from '@/lib/router'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
@@ -82,22 +82,7 @@ export default function ScheduleDeployPage() {
             />
           </CronField>
 
-          <FormField
-            label="Retention"
-            htmlFor="deploy-max-runs"
-            error={errors.maxRuns?.message}
-            helperText="Completed run records to keep, not a limit on how many times this schedule fires. Leave blank or 0 to keep all of them."
-          >
-            <Input
-              id="deploy-max-runs"
-              type="number"
-              min={0}
-              step={1}
-              className="h-8 text-sm"
-              aria-invalid={!!errors.maxRuns}
-              {...register('maxRuns')}
-            />
-          </FormField>
+          <RunsToKeepField id="deploy-max-runs" error={errors.maxRuns?.message} {...register('maxRuns')} />
 
           <Controller
             name="enabled"

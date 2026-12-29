@@ -95,8 +95,8 @@ export function ScheduleDetailPanel({ id }: { id: string }) {
           <PanelTemplate.Row label="Last Run">
             {schedule.last_run_at ? fmtDate(schedule.last_run_at) : '—'}
           </PanelTemplate.Row>
-          <PanelTemplate.Row label="Retention">
-            {schedule.max_runs > 0 ? `Keep ${schedule.max_runs} completed runs` : 'Keep all runs'}
+          <PanelTemplate.Row label="Runs to Keep">
+            {schedule.max_runs > 0 ? schedule.max_runs : 'All'}
           </PanelTemplate.Row>
           <PanelTemplate.Row label="Created">{fmtDate(schedule.created_at)}</PanelTemplate.Row>
           <PanelTemplate.Row label="Total Runs">{runsQuery.data ? runsTotal : '—'}</PanelTemplate.Row>

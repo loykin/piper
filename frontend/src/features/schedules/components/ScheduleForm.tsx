@@ -18,6 +18,7 @@ import { errorMessage } from '@/lib/format'
 import { maxRunsField, toMaxRuns } from '../maxRuns'
 import { localInputToISO } from '../localTime'
 import { CronField } from './CronField'
+import { RunsToKeepField } from './RunsToKeepField'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
 
 // Built once at module scope — uiAdapter must be referentially stable, or the
@@ -73,13 +74,17 @@ const scheduleSchema = z.object({
   type: z.enum(['immediate', 'once', 'cron']),
   runAt: z.string(),
   cron: z.custom<CronValue>(),
-  maxRuns: maxRunsField,
+  maxRuns: z.string(),
 }).superRefine((values, ctx) => {
   if (!values.name && !yamlPipelineName(values.yaml)) {
     ctx.addIssue({ code: 'custom', path: ['name'], message: 'Enter a pipeline name or set metadata.name in the YAML.' })
   }
   if (values.type === 'once' && !localInputToISO(values.runAt)) {
     ctx.addIssue({ code: 'custom', path: ['runAt'], message: 'Run time is required for a one-time schedule.' })
+  }
+  const maxRuns = maxRunsField.safeParse(values.maxRuns)
+  if (values.type === 'cron' && !maxRuns.success) {
+    ctx.addIssue({ code: 'custom', path: ['maxRuns'], message: maxRuns.error.issues[0].message })
   }
 })
 
@@ -118,7 +123,7 @@ export function ScheduleForm({ initialYaml, onCreated, onCancel }: ScheduleFormP
         type: values.type,
         cron: values.type === 'cron' ? toCronExpression(values.cron) : undefined,
         run_at: values.type === 'once' ? localInputToISO(values.runAt) : undefined,
-        max_runs: toMaxRuns(values.maxRuns),
+        max_runs: values.type === 'cron' ? toMaxRuns(values.maxRuns) : undefined,
       })
       onCreated(result.schedule_id)
     } catch (cause) {
@@ -174,14 +179,10 @@ export function ScheduleForm({ initialYaml, onCreated, onCancel }: ScheduleFormP
         </CronField>
       )}
 
-      <FormField
-        label="Retention"
-        htmlFor="schedule-max-runs"
-        error={errors.maxRuns?.message}
-        helperText="Completed run records to keep, not a limit on how many times this schedule fires. Leave blank or 0 to keep all of them."
-      >
-        <Input id="schedule-max-runs" type="number" min={0} step={1} className="h-8 text-sm" aria-invalid={!!errors.maxRuns} {...register('maxRuns')} />
-      </FormField>
+      {/* The other types run once, so there is nothing to thin out. */}
+      {scheduleType === 'cron' && (
+        <RunsToKeepField id="schedule-max-runs" error={errors.maxRuns?.message} {...register('maxRuns')} />
+      )}
 
       <FormField
         label="Pipeline YAML"

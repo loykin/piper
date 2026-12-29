@@ -84,7 +84,7 @@ export function usePipelineColumns(callbacks: PipelineColumnCallbacks): DataGrid
     ...(hasActions ? [{
       id: 'actions',
       header: '',
-      size: 116,
+      size: 142,
       cell: ({ row }) => (
         <RowActions>
           {canRun && <IconButton icon={<Play />} label="Run" onClick={() => callbacks.onRun(row.original)} />}

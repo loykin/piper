@@ -70,7 +70,7 @@ function WorkflowsPageInner() {
   const actionColumn: DataGridColumnDef<Schedule> = useMemo(() => ({
     id: 'actions',
     header: '',
-    size: 108,
+    size: 112,
     cell: ({ row }) => {
       const s = row.original
       const isCron = s.schedule_type === 'cron'

@@ -51,6 +51,8 @@
   it writes all of it ([ADR 0013](../../decisions/0013-a-design-edit-rewrites-the-template-yaml.md)).
   A field whose value names something else, like a task's name, takes effect on
   blur or Enter, not per key.
+- A sweep's trials follow the same pattern (`features/pipelines/trials.ts`): the
+  JSON text is what is sent, and the table's rows are read from it.
 
 ## Inline create
 

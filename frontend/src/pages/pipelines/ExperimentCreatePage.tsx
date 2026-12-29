@@ -1,7 +1,7 @@
 import { useNavigate } from '@/lib/router'
 import { useMemo, useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Controller, useForm } from 'react-hook-form'
+import { Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import {
   DataBodyTemplate,
@@ -14,8 +14,10 @@ import {
   SelectValue,
 } from '@loykin/designkit'
 import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/textarea'
+import { TrialsEditor } from '@/features/pipelines/components/TrialsEditor'
 import { usePipelines } from '@/features/pipelines/hooks'
+import { templateParams } from '@/features/pipelines/params'
+import { newTrials, parseTrials, type TrialsDraft } from '@/features/pipelines/trials'
 import { useCreateSweep } from '@/features/runs/hooks'
 import { useProjectId } from '@/features/projects/context'
 import { errorMessage } from '@/lib/format'
@@ -26,14 +28,11 @@ import { createCopy } from '@/lib/copy'
 const schema = z.object({
   experiment: z.string().trim().min(1, 'Experiment name is required.'),
   pipelineId: z.string().min(1, 'Select a pipeline.'),
-  trials: z.string().superRefine((value, ctx) => {
-    try {
-      const parsed = JSON.parse(value) as unknown
-      if (!Array.isArray(parsed) || parsed.length === 0 || parsed.some(item => typeof item !== 'object' || item == null || Array.isArray(item))) {
-        ctx.addIssue({ code: 'custom', message: 'Enter a non-empty JSON array of parameter objects.' })
-      }
-    } catch {
-      ctx.addIssue({ code: 'custom', message: 'Enter valid JSON.' })
+  trials: z.custom<TrialsDraft | null>().superRefine((draft, ctx) => {
+    if (!draft) return
+    if (draft.error) ctx.addIssue({ code: 'custom', message: draft.error })
+    else if (parseTrials(draft.json).every(trial => Object.keys(trial).length === 0)) {
+      ctx.addIssue({ code: 'custom', message: 'Give at least one run a parameter value.' })
     }
   }),
 })
@@ -49,24 +48,32 @@ export default function ExperimentCreatePage() {
   const pipelines = useMemo(() => pipelinesQuery.data ?? [], [pipelinesQuery.data])
   const items = useMemo(() => pipelines.map(pipeline => ({ value: pipeline.id, label: `${pipeline.name} v${pipeline.version}` })), [pipelines])
   const listPath = `/projects/${projectId}/experiments`
-  const { control, register, handleSubmit, formState: { errors } } = useForm<Values>({
+  const { control, register, handleSubmit, setValue, resetField, formState: { errors } } = useForm<Values>({
     resolver: zodResolver(schema),
-    defaultValues: { experiment: '', pipelineId: '', trials: '' },
+    defaultValues: { experiment: '', pipelineId: '', trials: null },
   })
+  const pipelineId = useWatch({ control, name: 'pipelineId' })
+  const selected = pipelines.find(pipeline => pipeline.id === pipelineId)
+  const params = useMemo(() => selected ? templateParams(selected.yaml) : [], [selected])
+
+  function choosePipeline(id: string) {
+    const pipeline = pipelines.find(item => item.id === id)
+    setValue('pipelineId', id, { shouldValidate: true })
+    resetField('trials', { defaultValue: pipeline ? newTrials(templateParams(pipeline.yaml)) : null })
+  }
 
   async function submit(values: Values) {
     setSubmitError('')
     const pipeline = pipelines.find(item => item.id === values.pipelineId)
-    if (!pipeline) {
+    if (!pipeline || !values.trials) {
       setSubmitError('The selected pipeline is no longer available.')
       return
     }
     try {
-      const trials = JSON.parse(values.trials) as Record<string, unknown>[]
       await createSweep.mutateAsync({
         templateId: pipeline.id,
         experiment: values.experiment.trim(),
-        runs: trials.map(params => ({ params })),
+        runs: parseTrials(values.trials.json).map(params => ({ params })),
       })
       void navigate(listPath)
     } catch (cause) {
@@ -90,19 +97,24 @@ export default function ExperimentCreatePage() {
               name="pipelineId"
               control={control}
               render={({ field }) => (
-                <Select items={items} value={field.value || null} onValueChange={value => field.onChange(value ?? '')}>
+                <Select items={items} value={field.value || null} onValueChange={value => choosePipeline(value ?? '')}>
                   <SelectTrigger id="sweep-pipeline" aria-invalid={!!errors.pipelineId}><SelectValue placeholder={pipelinesQuery.isPending ? 'Loading pipelines…' : 'Select a pipeline'} /></SelectTrigger>
                   <SelectContent>{pipelines.map(pipeline => <SelectItem key={pipeline.id} value={pipeline.id}>{pipeline.name} v{pipeline.version}</SelectItem>)}</SelectContent>
                 </Select>
               )}
             />
           </FormField>
-          <FormField label="Trial Parameters" htmlFor="sweep-trials" error={errors.trials?.message}>
-            <div className="space-y-2">
-              <Textarea id="sweep-trials" className="min-h-44 font-mono" spellCheck={false} placeholder={'[\n  {"learning_rate": 0.01},\n  {"learning_rate": 0.1}\n]'} aria-invalid={!!errors.trials} {...register('trials')} />
-              <p className="text-xs text-muted-foreground">JSON array; each object becomes one run&apos;s params.</p>
-            </div>
-          </FormField>
+          <Controller
+            name="trials"
+            control={control}
+            render={({ field, fieldState }) => (
+              <FormField label="Trial Parameters" htmlFor="sweep-trials" error={field.value?.error || fieldState.error?.message}>
+                {field.value
+                  ? <TrialsEditor key={pipelineId} params={params} value={field.value} onChange={field.onChange} />
+                  : <p className="text-xs text-muted-foreground">Select a pipeline to see its parameters.</p>}
+              </FormField>
+            )}
+          />
           <FormSubmitBar
             verb="Create"
             noun="Sweep"

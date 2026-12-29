@@ -16,6 +16,7 @@ metadata:
 spec:
   steps:
     - name: trial
+      params: {rate: 0.05}
       run:
         command: [sh, -c, "echo trial"]
 `
@@ -28,7 +29,23 @@ spec:
   await page.locator('#experiment-name').fill(experimentName)
   await page.locator('#sweep-pipeline').click()
   await page.getByRole('option', { name: `${pipelineName} v1`, exact: true }).click()
+
+  // The table starts with the template's own values, and a new run with those of the last.
+  await expect(page.getByLabel('rate of run 1')).toHaveValue('0.05')
+  await page.getByLabel('rate of run 1').fill('0.1')
+  await page.getByRole('button', { name: 'Add Run' }).click()
+  await page.getByLabel('rate of run 2').fill('0.2')
+  await page.getByRole('tab', { name: 'JSON' }).click()
+  await expect(page.locator('#sweep-trials')).toHaveValue('[\n  {"rate": 0.1},\n  {"rate": 0.2}\n]')
+
+  // The JSON is the same trials: broken it closes the table, and a name of its own is a column there.
+  await page.locator('#sweep-trials').fill('[{')
+  await expect(page.getByText('Enter valid JSON.')).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Table' })).toBeDisabled()
   await page.locator('#sweep-trials').fill('[{"rate":0.1},{"rate":0.2,"sizes":[8,4],"opts":{"seed":7}}]')
+  await expect(page.getByText('Not a parameter of this pipeline: sizes, opts.')).toBeVisible()
+  await page.getByRole('tab', { name: 'Table' }).click()
+  await expect(page.getByLabel('sizes of run 2')).toHaveValue('[8,4]')
   await page.getByRole('button', { name: 'Create Sweep' }).click()
 
   await expect(page).toHaveURL(new RegExp(`${uiBase}/experiments$`))
@@ -51,7 +68,7 @@ spec:
 
 test('the only pipeline is chosen like any other, not preselected', async ({ page }) => {
   await page.route(`**${projectBase}/pipeline-templates*`, route => route.fulfill({
-    json: [{ id: 'only', name: 'only', version: 1, created_at: '2026-10-21T00:00:00Z' }], headers: { 'X-Total-Count': '1' },
+    json: [{ id: 'only', name: 'only', version: 1, yaml: 'spec: {steps: []}', created_at: '2026-10-21T00:00:00Z' }], headers: { 'X-Total-Count': '1' },
   }))
   await page.goto(`${uiBase}/experiments/new`)
   const pipeline = page.locator('#sweep-pipeline')
@@ -60,4 +77,5 @@ test('the only pipeline is chosen like any other, not preselected', async ({ pag
   await pipeline.click()
   await page.getByRole('option', { name: 'only v1', exact: true }).click()
   await expect(pipeline).toContainText('only v1')
+  await expect(page.getByText('This pipeline has no parameters to vary.')).toBeVisible()
 })

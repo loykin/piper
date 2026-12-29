@@ -941,9 +941,10 @@ unless marked independent.
     `/metrics` compares the metrics token in constant time.
   - `pod_template` is checked by `manifest.DriverK8sSpec.Validate`, called
     from pipeline step resolution and notebook validation.
-  - Departures: `S3Store.Put` spools a non-seekable body to a temp file,
+  - Departures: `S3Store.Put` spooled a non-seekable body to a temp file,
     because the AWS SDK refuses an unseekable stream over plain HTTP and
-    `/store` PUTs arrive as request bodies. `k8slauncher.CreateJob` takes
+    `/store` PUTs arrive as request bodies (since replaced by the SDK's
+    uploader, which sends parts). `k8slauncher.CreateJob` takes
     `StepDirs`, and docker and k8s drivers reject non-absolute dirs. The
     baremetal `.results` dir moved under the work root. Serving access was
     left to S5b, which replaced it at its owner (`Planner.Model`).

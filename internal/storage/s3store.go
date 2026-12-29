@@ -8,13 +8,13 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
@@ -36,8 +36,9 @@ var s3HTTPClient = &http.Client{
 
 // S3Store implements Store for S3-compatible object storage (AWS S3, MinIO, SeaweedFS, R2).
 type S3Store struct {
-	client *s3.Client
-	bucket string
+	client   *s3.Client
+	uploader *transfermanager.Client
+	bucket   string
 }
 
 // openS3 creates an S3Store from a parsed s3:// URL.
@@ -81,8 +82,17 @@ func openS3(u *url.URL) (*S3Store, error) {
 		s3Opts = append(s3Opts, func(o *s3.Options) { o.BaseEndpoint = aws.String(ep) })
 	}
 
+	// An object uploaded in parts has no checksum of the whole to compare a
+	// download with, and the SDK would log that for each one.
+	s3Opts = append(s3Opts, func(o *s3.Options) { o.DisableLogOutputChecksumValidationSkipped = true })
+	client := s3.NewFromConfig(cfg, s3Opts...)
 	return &S3Store{
-		client: s3.NewFromConfig(cfg, s3Opts...),
+		client: client,
+		uploader: transfermanager.New(client, func(o *transfermanager.Options) {
+			// Without it a cancelled upload cannot remove its parts, which the
+			// bucket keeps and bills.
+			o.FailTimeout = 30 * time.Second
+		}),
 		bucket: bucket,
 	}, nil
 }
@@ -108,29 +118,11 @@ func NewS3Store(bucket, region, endpoint, accessKey, secretKey string) (*S3Store
 	return openS3(u)
 }
 
-// Put uploads r. The SDK hashes and checksums the body before sending, which
-// needs a seekable body on a plain-HTTP endpoint; an unseekable r (a request
-// body relayed by /store) is spooled to a temporary file first.
+// Put uploads r. A large object goes up in parts, whose size the uploader
+// takes from size, so neither S3's 5 GB limit of one request nor a body that
+// cannot be read twice (one relayed by /store) needs care here.
 func (s *S3Store) Put(ctx context.Context, key string, r io.Reader, size int64) error {
-	if _, ok := r.(io.ReadSeeker); !ok {
-		tmp, err := os.CreateTemp("", "piper-s3-put-*")
-		if err != nil {
-			return err
-		}
-		defer func() {
-			_ = tmp.Close()
-			_ = os.Remove(tmp.Name())
-		}()
-		n, err := io.Copy(tmp, r)
-		if err != nil {
-			return err
-		}
-		if _, err := tmp.Seek(0, io.SeekStart); err != nil {
-			return err
-		}
-		r, size = tmp, n
-	}
-	in := &s3.PutObjectInput{
+	in := &transfermanager.UploadObjectInput{
 		Bucket: aws.String(s.bucket),
 		Key:    aws.String(key),
 		Body:   r,
@@ -138,7 +130,7 @@ func (s *S3Store) Put(ctx context.Context, key string, r io.Reader, size int64) 
 	if size >= 0 {
 		in.ContentLength = aws.Int64(size)
 	}
-	_, err := s.client.PutObject(ctx, in)
+	_, err := s.uploader.UploadObject(ctx, in)
 	return err
 }
 
@@ -202,11 +194,19 @@ func (s *S3Store) Delete(ctx context.Context, keys ...string) error {
 		k := k
 		objs[i] = types.ObjectIdentifier{Key: &k}
 	}
-	_, err := s.client.DeleteObjects(ctx, &s3.DeleteObjectsInput{
+	out, err := s.client.DeleteObjects(ctx, &s3.DeleteObjectsInput{
 		Bucket: aws.String(s.bucket),
 		Delete: &types.Delete{Objects: objs, Quiet: aws.Bool(true)},
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	// The request succeeds even when S3 refuses some of the keys.
+	if len(out.Errors) > 0 {
+		e := out.Errors[0]
+		return fmt.Errorf("%d of %d objects not deleted, first %s: %s", len(out.Errors), len(keys), aws.ToString(e.Key), aws.ToString(e.Code))
+	}
+	return nil
 }
 
 func (s *S3Store) URL(_ string) (string, bool) { return "", false }

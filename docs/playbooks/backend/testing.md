@@ -49,6 +49,10 @@
   in `examples/guide` (`TestGuideShowsTheExamples`), and the files run on bare
   metal (`examples/guide_e2e_test.go`) and on Kubernetes (`TestK8sE2E_Guide`). A
   feature a user writes in a manifest gets a page, a file and a test there.
+- `runStoreTests` (`internal/storage`) is the contract every store keeps.
+  `TestS3Store` runs it on an in-process fake; after a change to `S3Store` or
+  its SDK also run it on a real server, with `PIPER_S3_E2E_URL` set to an
+  `s3://` URL of an empty bucket, as `storage.url` takes it.
 - Docker e2e tests in `internal/execplane` (tag `e2e`) skip unless their image
   env is set; run them when touching workload access, serving or the
   Member listener. They need a Linux agent binary

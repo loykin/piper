@@ -1,7 +1,9 @@
 package storage_test
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,9 +12,14 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
+	"testing/iotest"
 
+	"github.com/johannesboyne/gofakes3"
+	"github.com/johannesboyne/gofakes3/backend/s3mem"
 	"github.com/loykin/piper/internal/storage"
+	"github.com/loykin/piper/internal/testutil"
 )
 
 // runStoreTests runs the common Store contract tests against any implementation.
@@ -98,6 +105,105 @@ func runStoreTests(t *testing.T, st storage.Store) {
 		}
 	})
 
+	// A body of any size round-trips, also one that cannot be read twice and
+	// one of unknown length, as /store relays them. 40 MiB is several parts of
+	// an S3 upload.
+	t.Run("large", func(t *testing.T) {
+		big := make([]byte, 40<<20+123)
+		for i := range big {
+			big[i] = byte(i >> 12)
+		}
+		for name, put := range map[string]struct {
+			body io.Reader
+			size int64
+		}{
+			"large/file":    {bytes.NewReader(big), int64(len(big))},
+			"large/stream":  {io.MultiReader(bytes.NewReader(big)), int64(len(big))},
+			"large/unknown": {io.MultiReader(bytes.NewReader(big)), -1},
+		} {
+			if err := st.Put(ctx, name, put.body, put.size); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			rc, err := st.Get(ctx, name)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			got, err := io.ReadAll(rc)
+			_ = rc.Close()
+			if err != nil || !bytes.Equal(got, big) {
+				t.Errorf("%s: read back %d bytes, want the %d written (err %v)", name, len(got), len(big), err)
+			}
+		}
+	})
+
+	// A body that breaks off leaves no object behind that looks whole.
+	t.Run("broken_body", func(t *testing.T) {
+		if _, ok := st.(*storage.S3Store); !ok {
+			t.Skip("a file store keeps what it got")
+		}
+		body := io.MultiReader(bytes.NewReader(make([]byte, 30<<20)), iotest.ErrReader(io.ErrUnexpectedEOF))
+		if err := st.Put(ctx, "broken/file", body, 60<<20); err == nil {
+			t.Fatal("a broken upload succeeded")
+		}
+		if _, err := st.Get(ctx, "broken/file"); err != storage.ErrNotFound {
+			t.Fatalf("Get after a broken upload = %v, want ErrNotFound", err)
+		}
+	})
+
+	t.Run("names", func(t *testing.T) {
+		keys := []string{"odd/a+b%c.txt", "odd/report#1.txt", "odd/\ud55c\uae00 \uc774\ub984 (1).txt"}
+		for _, key := range keys {
+			if err := st.Put(ctx, key, strings.NewReader(key), int64(len(key))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		objs, err := st.List(ctx, "odd/", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var listed []string
+		for _, o := range objs {
+			listed = append(listed, o.Key)
+		}
+		sort.Strings(listed)
+		if strings.Join(listed, "|") != strings.Join(keys, "|") {
+			t.Fatalf("listed %q, want %q", listed, keys)
+		}
+		if err := st.Delete(ctx, keys...); err != nil {
+			t.Fatal(err)
+		}
+		if objs, err := st.List(ctx, "odd/", ""); err != nil || len(objs) != 0 {
+			t.Fatalf("left after delete: %v (err %v)", objs, err)
+		}
+	})
+
+	// S3 lists and deletes at most 1000 keys a request.
+	t.Run("many", func(t *testing.T) {
+		const n = 1005
+		var wg sync.WaitGroup
+		slots := make(chan struct{}, 16)
+		for i := range n {
+			wg.Go(func() {
+				slots <- struct{}{}
+				defer func() { <-slots }()
+				if err := st.Put(ctx, fmt.Sprintf("many/%04d", i), strings.NewReader("x"), 1); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+		objs, err := st.List(ctx, "many/", "")
+		if err != nil || len(objs) != n {
+			t.Fatalf("listed %d of %d (err %v)", len(objs), n, err)
+		}
+		if err := storage.DeletePrefix(ctx, st, "many/"); err != nil {
+			t.Fatal(err)
+		}
+		if objs, err := st.List(ctx, "many/", ""); err != nil || len(objs) != 0 {
+			t.Fatalf("%d left after delete (err %v)", len(objs), err)
+		}
+	})
+
 	// Delete removes the key
 	t.Run("delete", func(t *testing.T) {
 		key := "del/me.txt"
@@ -141,6 +247,37 @@ func TestMemStore_Keys(t *testing.T) {
 	sort.Strings(keys)
 	if len(keys) != 2 || keys[0] != "k1" || keys[1] != "k2" {
 		t.Fatalf("unexpected keys: %v", keys)
+	}
+}
+
+// ─── S3Store ─────────────────────────────────────────────────────────────────
+
+// Against an in-process fake, or the real server PIPER_S3_E2E_URL names: an
+// s3:// URL as storage.url takes it, of an empty bucket.
+func TestS3Store(t *testing.T) {
+	storeURL := os.Getenv("PIPER_S3_E2E_URL")
+	if storeURL == "" {
+		srv := testutil.NewIPv4Server(t, gofakes3.New(s3mem.New(), gofakes3.WithAutoBucket(true)).Server())
+		storeURL = "s3://b?s3ForcePathStyle=true&accessKey=a&secretKey=s&endpoint=" + url.QueryEscape(srv.URL)
+	}
+	st, err := storage.Open(storeURL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runStoreTests(t, st)
+}
+
+// S3 answers 200 to a delete it did only in part.
+func TestS3DeleteReportsRefusedKeys(t *testing.T) {
+	srv := testutil.NewIPv4Server(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `<DeleteResult><Error><Key>a/2</Key><Code>AccessDenied</Code><Message>Access Denied</Message></Error></DeleteResult>`)
+	}))
+	st, err := storage.Open("s3://b?s3ForcePathStyle=true&accessKey=a&secretKey=s&endpoint="+url.QueryEscape(srv.URL), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Delete(context.Background(), "a/1", "a/2"); err == nil || !strings.Contains(err.Error(), "a/2: AccessDenied") {
+		t.Fatalf("Delete = %v, want the refused key", err)
 	}
 }
 

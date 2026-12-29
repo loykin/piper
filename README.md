@@ -1,4 +1,4 @@
-# Piper
+# <img src="frontend/public/favicon.svg" alt="" width="32" height="32"> Piper
 
 Piper is a lightweight ML platform: pipelines, notebooks and model services, from
 the first run to a served model. It is one Go binary with the web UI inside, and

@@ -25,6 +25,8 @@ const loginSchema = z.object({
 
 type LoginValues = z.infer<typeof loginSchema>
 
+const icon = <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="mx-auto h-10 w-10" />
+
 export default function LoginPage() {
   const navigate = useNavigate()
   const { capabilities, loading: authLoading, user, setUser } = useAuth()
@@ -68,11 +70,13 @@ export default function LoginPage() {
         layout="centered"
         card="card"
         cardWidth="sm"
-        brand={<div className="flex h-10 w-10 items-center justify-center rounded bg-primary text-sm font-bold text-primary-foreground">P</div>}
       >
-        <Button onClick={() => window.location.assign(capabilities.login_url)}>
-          Continue with SSO
-        </Button>
+        <div className="flex flex-col gap-6">
+          {icon}
+          <Button onClick={() => window.location.assign(capabilities.login_url)}>
+            Continue with SSO
+          </Button>
+        </div>
       </LoginBodyTemplate>
     )
   }
@@ -114,9 +118,9 @@ export default function LoginPage() {
       layout="centered"
       card="card"
       cardWidth="sm"
-      brand={<div className="flex h-10 w-10 items-center justify-center rounded bg-primary text-sm font-bold text-primary-foreground">P</div>}
     >
       <div className="space-y-6">
+        {icon}
         <div className="space-y-1 text-center">
           <h1 className="text-xl font-semibold">
             {needsBootstrap ? 'Create the admin account' : 'Sign in to piper'}

@@ -600,6 +600,11 @@ React app embedded in the binary.
   drawn as zero. An axis takes numbers only, not a text that looks like one.
   The baseline and the chosen fields are in the page's URL. A chart defect is
   fixed in chartkit, not worked around here.
+- **File preview** (`shared/filePreview.ts`, `FilePreviewDialog`) is one
+  dialog for run artifacts and project files, chosen by the file's name. What
+  a file holds never runs in Piper's page: a report runs in a sandbox apart
+  from it, and a notebook (`shared/notebook.ts`) shows its stored cells and
+  outputs with scripts and outside requests stopped.
 - **Does**: every page has one place in the sidebar (`frontend/src/nav.ts`).
   Role-aware: the caller's role in a project is the `role` on the project
   list (`useProjectRole`), and `useCan()(op)` compares it with the

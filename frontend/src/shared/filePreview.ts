@@ -1,4 +1,4 @@
-export type PreviewKind = 'image' | 'html' | 'table' | 'text'
+export type PreviewKind = 'image' | 'html' | 'table' | 'notebook' | 'text'
 
 const IMAGE_TYPES: Record<string, string> = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
@@ -19,6 +19,7 @@ export function previewKind(path: string): PreviewKind {
   switch (extension(path)) {
     case 'html': case 'htm': return 'html'
     case 'csv': case 'tsv': return 'table'
+    case 'ipynb': return 'notebook'
     default: return 'text'
   }
 }

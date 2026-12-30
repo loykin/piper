@@ -72,6 +72,48 @@ test('Preview shows a report, an image, a table and text of a run', async ({ pag
   await expect(page.getByRole('button', { name: 'TensorBoard train/out' })).toHaveCount(0)
 })
 
+test('Preview shows a notebook by its cells and runs nothing in it', async ({ page, request }) => {
+  const evil = `<script>parent.document.title = 'ran'</script><img src="https://notebook.invalid/x.png" onerror="parent.document.title='ran'">`
+  const notebook = { nbformat: 4, nbformat_minor: 5, metadata: {}, cells: [
+    { cell_type: 'markdown', metadata: {}, source: ['# Fit report\n', '\n', '| a | b |\n|---|---|\n| 1 | 2 |\n', '\n', `${evil}\n\n![remote](https://notebook.invalid/y.png)\n\n[bad](javascript:alert(1))`] },
+    { cell_type: 'code', metadata: { tags: ['injected-parameters'] }, execution_count: 2, source: 'lr = 0.03', outputs: [
+      { output_type: 'stream', name: 'stdout', text: ['loss 0.0599\n'] },
+      { output_type: 'display_data', metadata: {}, data: { 'image/png': pixel, 'text/plain': '<Figure>' } },
+      { output_type: 'execute_result', metadata: {}, execution_count: 2, data: { 'text/html': `<table><tr><td>accuracy</td><td>0.9464</td></tr></table>${evil}`, 'text/plain': 'x' } },
+      { output_type: 'error', ename: 'ValueError', evalue: 'too big', traceback: ['\u001b[0;31mValueError\u001b[0m: too big'] },
+    ] },
+  ] }
+  const encoded = Buffer.from(JSON.stringify(notebook)).toString('base64')
+  const id = await finishedRun(request, 'notebook-preview', [
+    `printf '%s' '${encoded}' | base64 -d > executed.ipynb`,
+    'echo broken > broken.ipynb',
+  ])
+  // The browser reports what the policy stopped as a failed request; anything else was sent.
+  const outside: (string | undefined)[] = []
+  page.on('requestfailed', sent => { if (sent.url().includes('notebook.invalid')) outside.push(sent.failure()?.errorText) })
+
+  await page.goto(`${ui}/runs/${id}`)
+  const title = await page.title()
+  const dialog = await preview(page, 'executed.ipynb')
+  await expect(dialog.getByRole('heading', { name: 'Fit report' })).toBeVisible()
+  await expect(dialog.getByRole('cell', { name: '2', exact: true })).toBeVisible()
+  await expect(dialog.getByText('[2] injected-parameters')).toBeVisible()
+  await expect(dialog.getByText('lr = 0.03')).toBeVisible()
+  await expect(dialog.getByText('loss 0.0599')).toBeVisible()
+  await expect(dialog.getByText('ValueError: too big')).toBeVisible()
+  await expect(dialog.getByText('[Picture not in this file: remote]')).toBeVisible()
+  const image = dialog.getByRole('img', { name: 'Cell output' })
+  expect(await image.evaluate(el => (el as unknown as { naturalWidth: number }).naturalWidth)).toBe(1)
+  await expect(dialog.frameLocator('iframe').getByText('0.9464')).toBeVisible()
+  await expect(dialog.getByText(/a preview does not run/)).toBeVisible()
+  expect(await dialog.locator('a', { hasText: 'bad' }).getAttribute('href')).not.toContain('javascript')
+  expect(await page.title()).toBe(title)
+  expect(outside).toEqual(['csp'])
+  await page.keyboard.press('Escape')
+
+  await expect(await preview(page, 'broken.ipynb')).toContainText('not a readable notebook')
+})
+
 test('an artifact with TensorBoard logs starts one, which is not a service', async ({ page, request }) => {
   const id = await finishedRun(request, 'tensorboard-logs', ['echo x > events.out.tfevents.1.host'])
   await page.goto(`${ui}/runs/${id}`)

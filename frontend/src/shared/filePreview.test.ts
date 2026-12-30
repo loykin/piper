@@ -6,6 +6,7 @@ describe('previewKind', () => {
     expect(previewKind('plots/Loss.PNG')).toBe('image')
     expect(previewKind('report.html')).toBe('html')
     expect(previewKind('scores.csv')).toBe('table')
+    expect(previewKind('executed.ipynb')).toBe('notebook')
     expect(previewKind('metrics.json')).toBe('text')
     expect(previewKind('README')).toBe('text')
   })

@@ -1,11 +1,15 @@
+import { lazy, Suspense } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { api } from '@/lib/api'
 import { errorMessage, fmtBytes } from '@/lib/format'
 import { imageType, parseTable, previewKind } from '@/shared/filePreview'
 
+// Only a notebook needs the markdown renderer.
+const NotebookPreview = lazy(() => import('./NotebookPreview'))
+
 const TEXT_LIMIT = 128 * 1024
-/** Reports carry their scripts and pictures in the file itself. */
+/** Reports and notebooks carry their pictures in the file itself. */
 const MEDIA_LIMIT = 10 * 1024 * 1024
 
 /** A stored file to show: its download URL, its size, and its path as the title. */
@@ -27,7 +31,7 @@ function dataURL(blob: Blob, type: string): Promise<string> {
 /** The file's text, or an image as a data URL. */
 async function readFile({ title, url, size }: PreviewFile): Promise<string> {
   const kind = previewKind(title)
-  const limit = kind === 'image' || kind === 'html' ? MEDIA_LIMIT : TEXT_LIMIT
+  const limit = kind === 'image' || kind === 'html' || kind === 'notebook' ? MEDIA_LIMIT : TEXT_LIMIT
   if (size > limit) throw new Error(`Preview is limited to files up to ${fmtBytes(limit)} — download the file instead.`)
   if (kind === 'image') return dataURL(await api.getBlob(url), imageType(title)!)
   const text = await api.getText(url)
@@ -63,12 +67,18 @@ function FileContent({ title, content }: { title: string; content: string }) {
         </div>
       )
     }
+    case 'notebook':
+      return (
+        <Suspense fallback={<p className="text-xs text-muted-foreground">Loading…</p>}>
+          <NotebookPreview content={content} />
+        </Suspense>
+      )
     default:
       return <pre className="max-h-[68vh] overflow-auto text-xs leading-5 text-foreground">{content}</pre>
   }
 }
 
-/** Shows a file of the project's store: an image, an HTML page, a table or text. */
+/** Shows a file of the project's store: an image, an HTML page, a table, a notebook or text. */
 export function FilePreviewDialog({ file, onClose }: { file: PreviewFile | null; onClose: () => void }) {
   const query = useQuery({
     queryKey: ['file-preview', file?.url],

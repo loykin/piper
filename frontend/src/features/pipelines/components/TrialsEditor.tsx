@@ -79,6 +79,7 @@ export function TrialsEditor({ params, value, onChange }: {
                       key={i}
                       aria-label={`${param.name} of run ${i + 1}`}
                       value={row[param.name]?.text ?? ''}
+                      placeholder={row[param.name]?.text === '' ? '""' : undefined}
                       className={Object.hasOwn(row, param.name) ? 'border-primary' : undefined}
                       onChange={event => onChange(editTrial(value, i, param, event.target.value))}
                     />
@@ -100,9 +101,9 @@ export function TrialsEditor({ params, value, onChange }: {
           spellCheck={false}
           aria-invalid={!!value.error}
           value={value.json}
-          onChange={event => onChange(trialsFromJson(event.target.value, value))}
+          onChange={event => onChange(trialsFromJson(event.target.value, value, params))}
         />
-        <p className="text-sm text-muted-foreground">JSON array; each object becomes one run&apos;s params. An edit in the table writes all of it anew.</p>
+        <p className="text-sm text-muted-foreground">JSON array; each object becomes one run&apos;s params. An edit in the table writes all of it anew. An empty text is &quot;&quot; here; an empty field in the table is no override.</p>
       </TabsContent>
       {unknown.length > 0 && (
         <p className={`text-sm ${toneText.warning}`}>Not a parameter of this pipeline: {unknown.join(', ')}. Check the spelling, or read it in the command yourself.</p>

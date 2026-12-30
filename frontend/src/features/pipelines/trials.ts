@@ -1,7 +1,7 @@
 // The trials of a sweep: the JSON text, which is what Create sends, and the
 // table's runs read from it. A JSON edit reads the runs again; a table edit
 // writes the whole text again. Nothing else changes either of them.
-import { parameterValue, type TemplateParam } from './params'
+import { parameterValue, valueText, type TemplateParam } from './params'
 
 export interface TrialsDraft {
   json: string
@@ -35,10 +35,11 @@ export function newTrials(): TrialsDraft {
   return trialsFromRuns([{}])
 }
 
-export function trialsFromJson(json: string, last: TrialsDraft): TrialsDraft {
+export function trialsFromJson(json: string, last: TrialsDraft, params: TemplateParam[]): TrialsDraft {
   try {
+    const texts = new Set(params.filter(param => param.isText).map(param => param.name))
     const runs = parseTrials(json).map(trial => Object.fromEntries(Object.entries(trial)
-      .map(([name, value]) => [name, { text: typeof value === 'string' ? value : JSON.stringify(value), value }])))
+      .map(([name, value]) => [name, { text: valueText(value, texts.has(name)), value }])))
     return { json, runs, error: '' }
   } catch (cause) {
     return { json, runs: last.runs, error: (cause as Error).message }

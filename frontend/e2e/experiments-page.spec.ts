@@ -48,6 +48,15 @@ spec:
   await expect(page.getByText('Not a parameter of this pipeline: sizes, opts.')).toBeVisible()
   await page.getByRole('tab', { name: 'Table' }).click()
   await expect(page.getByLabel('sizes of run 2')).toHaveValue('[8,4]')
+  // An empty text is an override, unlike an empty field, and a text keeps its quotes beside numbers.
+  await page.getByRole('tab', { name: 'JSON' }).click()
+  await page.locator('#sweep-trials').fill('[{"rate":0.1},{"rate":"0.2","sizes":[8,4],"opts":{"seed":7},"note":""}]')
+  await page.getByRole('tab', { name: 'Table' }).click()
+  await expect(page.getByLabel('rate of run 2')).toHaveValue('"0.2"')
+  await expect(page.getByLabel('note of run 2')).toHaveValue('""')
+  await page.getByLabel('note of run 2').fill('')
+  await expect(page.getByLabel('note of run 2')).toHaveCount(0)
+  await page.getByLabel('rate of run 2').fill('0.2')
   await page.getByRole('button', { name: 'Create Sweep' }).click()
 
   await expect(page).toHaveURL(new RegExp(`${uiBase}/experiments$`))

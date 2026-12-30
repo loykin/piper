@@ -19,6 +19,20 @@ describe('templateParams', () => {
   })
 })
 
+describe('values of more than one type', () => {
+  it('keep a text apart from the number it looks like', () => {
+    expect(templateParams(`spec:
+  steps:
+    - params: {size: 3, mode: "", tag: ""}
+    - params: {size: "3", mode: fast, tag: 1}
+`)).toEqual([
+      { name: 'size', values: ['3', '"3"'], isText: false },
+      { name: 'mode', values: ['""', 'fast'], isText: true },
+      { name: 'tag', values: ['""', '1'], isText: false },
+    ])
+  })
+})
+
 describe('runParams', () => {
   it('sends only what was entered, in the type the template gives the parameter', () => {
     const params = templateParams(`spec:

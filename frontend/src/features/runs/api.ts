@@ -16,9 +16,6 @@ function runListParams(filter?: RunFilter): URLSearchParams {
   if (filter?.status) params.set('status', filter.status)
   if (filter?.pipeline) params.set('pipeline_name', filter.pipeline)
   if (filter?.experiment) params.set('experiment', filter.experiment)
-  if (filter?.metric_step) params.set('metric_step', filter.metric_step)
-  if (filter?.metric_key) params.set('metric_key', filter.metric_key)
-  if (filter?.metric_order) params.set('metric_order', filter.metric_order)
   if (filter?.schedule_id) params.set('schedule_id', filter.schedule_id)
   if (filter?.limit) params.set('limit', String(filter.limit))
   if (filter?.offset) params.set('offset', String(filter.offset))
@@ -104,8 +101,8 @@ export function artifactDownloadURL({
   return `/api/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(runId)}/artifacts/${encodeURIComponent(step)}/${path}`
 }
 
-export async function getRunMetrics(projectId: string, runID: string): Promise<RunMetrics> {
-  return projectApi(projectId).get<RunMetrics>(`/runs/${encodeURIComponent(runID)}/metrics`)
+export async function getLatestRunMetrics(projectId: string, runID: string): Promise<RunMetrics> {
+  return projectApi(projectId).get<RunMetrics>(`/runs/${encodeURIComponent(runID)}/metrics/latest`)
 }
 
 export interface RunMetricPageOptions {

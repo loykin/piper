@@ -1,12 +1,14 @@
 // runs feature — the metrics of one run
 import { useRunMetrics } from '../hooks'
-import { groupRunMetrics } from '../metrics'
+import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import { ValuesPanel } from './ValuesPanel'
 
 /** The last value of each metric the run's steps reported. */
 export function MetricsPanel({ runId, live }: { runId: string; live: boolean }) {
-  const { data } = useRunMetrics(runId, live)
-  const values = Object.entries(groupRunMetrics(data ?? [])).flatMap(([step, metrics]) =>
-    Object.entries(metrics).map(([key, value]): [string, string] => [`${step}/${key}`, String(value)]))
+  const query = useRunMetrics(runId, live)
+  if (query.isError) {
+    return <QueryErrorNotice message="Failed to load metrics" error={query.error} onRetry={() => void query.refetch()} />
+  }
+  const values = (query.data ?? []).map(({ step_name, key, value }): [string, string] => [`${step_name}/${key}`, String(value)])
   return <ValuesPanel title="Metrics" values={values} />
 }

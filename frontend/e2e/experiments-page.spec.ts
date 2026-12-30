@@ -79,3 +79,113 @@ test('the only pipeline is chosen like any other, not preselected', async ({ pag
   await expect(pipeline).toContainText('only v1')
   await expect(page.getByText('This pipeline has no parameters to vary.')).toBeVisible()
 })
+
+test('comparison shows precise metrics before parameter columns', async ({ page }) => {
+  const name = 'precision-check'
+  const started = '2026-10-21T00:00:00Z'
+  await page.route(`**${projectBase}/experiments?*`, route => route.fulfill({
+    json: [{ name, runs: 2, success: 2, failed: 0, running: 0, latest: started }], headers: { 'X-Total-Count': '1' },
+  }))
+  await page.route(`**${projectBase}/runs?experiment=${name}*`, route => {
+    const ids = ['precision', 'reference']
+    return route.fulfill({ json: ids.map(id => ({
+      id, status: 'success', started_at: started,
+      step_inputs: { fit: { defaults: { epochs: 17, seed: 41 }, effective: { epochs: 17, seed: id === 'precision' ? 42 : 41 } } },
+    })) })
+  })
+  await page.route(`**${projectBase}/runs/reference/metrics/latest`, route => route.fulfill({
+    json: [{ step_name: 'fit', key: 'count', value: 15260 }],
+  }))
+  await page.route(`**${projectBase}/runs/precision/metrics/latest`, route => route.fulfill({
+    json: [{ step_name: 'fit', key: 'loss', value: 0.0000123 }, { step_name: 'fit', key: 'count', value: 15262 }],
+  }))
+  await page.goto(`${uiBase}/experiments`)
+  await page.getByText(name, { exact: true }).click()
+  const panel = page.locator('.side-panel-panel')
+  await expect(panel.getByText('15262', { exact: true })).toBeVisible()
+  const loss = panel.getByText('0.0000123', { exact: true })
+  await expect(loss).toBeVisible()
+  const seed = panel.getByText('42', { exact: true })
+  expect(await loss.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(
+    await seed.evaluate(el => el.getBoundingClientRect().left))
+  await expect(seed).toBeInViewport({ ratio: 1 })
+  expect(await seed.evaluate(el => el.getBoundingClientRect().left)).toBeLessThan(
+    await panel.getByText('17', { exact: true }).first().evaluate(el => el.getBoundingClientRect().left))
+  const baseline = panel.getByRole('button', { name: 'Baseline reference' })
+  await baseline.click()
+  await expect(panel.getByText('Δ +2', { exact: true })).toBeVisible()
+  await expect(panel.getByText(/^Δ/)).toHaveCount(1)
+  const count = panel.getByRole('button', { name: /fit\/count/ })
+  await count.click()
+  await expect(count).toContainText('desc')
+  await count.click()
+  await expect(count).toContainText('asc')
+  await expect(panel.getByRole('button', { name: /^Baseline / }).first()).toHaveAccessibleName('Baseline reference')
+  await expect(baseline).toHaveAttribute('aria-pressed', 'true')
+  await expect(panel.getByText('Δ +2', { exact: true })).toBeVisible()
+  await baseline.click()
+  await expect(panel.getByText(/^Δ/)).toHaveCount(0)
+})
+
+test('ranks final scores across history pages and shows the same values in run detail', async ({ page }) => {
+  const name = `rank-${Date.now()}`
+  const yaml = `apiVersion: piper/v1
+kind: Pipeline
+metadata: {name: ${name}}
+spec:
+  steps:
+    - name: fit
+      params: {first: 99, last: 10}
+      run:
+        command:
+          - sh
+          - -c
+          - |
+            echo PIPER_METRIC score=$PIPER_PARAM_first
+            echo PIPER_METRIC score=$PIPER_PARAM_last
+            if [ "$PIPER_PARAM_first" = 99 ]; then
+              i=0
+              while [ $i -lt 1000 ]; do echo PIPER_METRIC epoch=$i; i=$((i+1)); done
+            fi
+`
+  const created = await page.request.post(`${backend}${projectBase}/pipeline-templates`, { data: { yaml } })
+  expect(created.ok()).toBeTruthy()
+  await page.goto(`${uiBase}/experiments/new`)
+  await page.locator('#experiment-name').fill(name)
+  await page.locator('#sweep-pipeline').click()
+  await page.getByRole('option', { name: `${name} v1`, exact: true }).click()
+  await page.getByRole('button', { name: 'Add Run' }).click()
+  await page.getByLabel('first of run 2').fill('80')
+  await page.getByLabel('last of run 2').fill('75')
+  const submitted = page.waitForResponse(response => response.url().endsWith('/sweep') && response.status() === 201)
+  await page.getByRole('button', { name: 'Create Sweep' }).click()
+  const { run_ids: [a, b] } = await (await submitted).json() as { run_ids: string[] }
+  await page.getByText(name, { exact: true }).click()
+  const panel = page.locator('.side-panel-panel')
+  await expect(panel.getByText('999', { exact: true })).toBeVisible({ timeout: 25000 })
+  const score = panel.getByRole('button', { name: /fit\/score/ })
+  await score.click()
+  const first = panel.getByRole('button', { name: /^Baseline / }).first()
+  await expect(first).toHaveAccessibleName(`Baseline ${b}`)
+  await panel.getByRole('button', { name: `Baseline ${a}` }).click()
+  await expect(panel.getByText('Δ +65', { exact: true })).toBeVisible()
+  await score.click()
+  await expect(first).toHaveAccessibleName(`Baseline ${a}`)
+
+  const api = `${backend}${projectBase}/runs`
+  const sorted = await page.request.get(`${api}?experiment=${name}&metric_step=fit&metric_key=score&metric_order=desc&limit=1`)
+  expect(sorted.headers()['x-total-count']).toBe('2')
+  expect((await sorted.json())[0].id).toBe(b)
+  const history = await page.request.get(`${api}/${a}/metrics`)
+  const points = await history.json()
+  expect(points).toHaveLength(1000)
+  expect(points.at(-1).value).toBe(997)
+  const cursor = history.headers()['x-next-cursor']
+  const tail = await page.request.get(`${api}/${a}/metrics`, { params: { cursor } })
+  expect((await tail.json()).at(-1).value).toBe(999)
+  await page.goto(`${uiBase}/runs/${a}`)
+  for (const [key, value] of [['score', '10'], ['epoch', '999']]) {
+    const label = page.getByText(`fit/${key}`, { exact: true })
+    await expect(label.locator('..')).toContainText(value)
+  }
+})

@@ -145,6 +145,9 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
   under `OutputDir/work/projects/<p>/runs/<pipeline>/<run>/` (`objectkey`), deleted
   with the run. Derives each task's `source_snapshot` from the
   run's template version (start, rerun, retry, recovery).
+- **Reads** the run's saved definition and overrides to derive
+  [experiment step inputs](../playbooks/backend/pipelines.md#stored-pipelines-and-templates)
+  in the run response. This adds no stored state.
 - **Reads** metric values only through `statsstore.LatestMetrics`
   ([logs-metrics](#logs-metrics)): `GET /runs/{id}/metrics/latest`, and the
   metric order of `GET /runs`, ranked before paging with missing values last.
@@ -580,6 +583,15 @@ React app embedded in the binary.
 - **Owns**: no server state. The current project is the one in the URL,
   else the last project route opened (in memory, per signed-in user), else
   the landing project (`default` if listed, else the first in server order).
+- **Experiment comparison** (`features/runs/comparison.ts`) uses the
+  server's `step_inputs`. Highlight changes from each step's own defaults.
+  Show metrics first, then varying inputs, then constant inputs.
+  Differences Only hides parameters equal across all readable runs. Compare
+  typed JSON by step and key, ignoring object key order and distinguishing
+  missing values from null. Sort by metric over the values shown, with the
+  API's order, not with a second request, and keep the baseline by run ID.
+  A run whose metrics failed to load shows Unavailable, not a missing value.
+  Show current minus baseline only when both have the same step and metric.
 - **Does**: every page has one place in the sidebar (`frontend/src/nav.ts`).
   Role-aware: the caller's role in a project is the `role` on the project
   list (`useProjectRole`), and `useCan()(op)` compares it with the

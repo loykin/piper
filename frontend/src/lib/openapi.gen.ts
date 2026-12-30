@@ -6009,6 +6009,14 @@ export interface components {
             cooldown_seconds?: number;
             enabled?: boolean;
         };
+        StepInput: {
+            defaults: {
+                [key: string]: unknown;
+            };
+            effective: {
+                [key: string]: unknown;
+            };
+        };
         Run: {
             id?: string;
             project_id?: string;
@@ -6027,6 +6035,10 @@ export interface components {
             scheduled_at?: string;
             pipeline_yaml?: string;
             params_json?: string;
+            /** @description Configured inputs by step for experiment runs with readable snapshots. Includes steps that may never execute. */
+            step_inputs?: {
+                [key: string]: components["schemas"]["StepInput"];
+            };
             created_by?: string;
             /** @description Pipeline template version the run started from; absent for a raw-YAML run. */
             template_version_id?: string;

@@ -1,18 +1,20 @@
 // runs feature hooks — React Query wrappers
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { hashKey, useQueries, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import * as api from './api'
-import type { CreateSweepInput, RunFilter } from './types'
-import { stepsRefetchInterval } from './status'
+import type { CreateSweepInput, Run, RunFilter } from './types'
+import { isRunLive, stepsRefetchInterval } from './status'
 import { useProjectId } from '@/features/projects/context'
 import { backgroundPolling, backgroundPollingNotifications } from '@/lib/query'
+
+const runQueryNotifications = [...backgroundPollingNotifications.notifyOnChangeProps, 'error' as const]
 
 export const runKeys = {
   all: (projectId: string) => ['runs', projectId] as const,
   list: (projectId: string, filter?: RunFilter) => ['runs', projectId, 'list', filter] as const,
   one: (projectId: string, id: string) => ['runs', projectId, id] as const,
   steps: (projectId: string, id: string) => ['runs', projectId, id, 'steps'] as const,
-  metrics: (projectId: string, id: string) => ['runs', projectId, id, 'metrics'] as const,
+  metrics: (projectId: string, id: string) => ['runs', projectId, id, 'metrics', 'latest'] as const,
   artifacts: (projectId: string, runId: string) => ['runs', projectId, runId, 'artifacts'] as const,
   experiments: (projectId: string, name: string, limit: number, offset: number) => ['experiments', projectId, name, limit, offset] as const,
 }
@@ -35,6 +37,7 @@ export function useRuns(filter?: RunFilter) {
     queryFn: () => api.listRuns(projectId, filter),
     enabled: !!projectId,
     ...backgroundPolling(5000),
+    notifyOnChangeProps: runQueryNotifications,
   })
 }
 
@@ -60,14 +63,19 @@ export function useRun(id: string) {
   })
 }
 
-/** Fetches `queryKey` once more when the run turns terminal: what its last step left comes with that. */
-function useFetchWhenOver(runLive: boolean, queryKey: readonly unknown[]) {
+/** Fetch terminal results once more, tracking each query across row reordering. */
+function useFetchWhenOver(queries: { live: boolean; queryKey: readonly unknown[] }[]) {
   const qc = useQueryClient()
-  const wasLive = useRef(runLive)
+  const previous = useRef(new Set<string>())
   useEffect(() => {
-    if (wasLive.current && !runLive) void qc.invalidateQueries({ queryKey })
-    wasLive.current = runLive
-  }, [runLive, qc, queryKey])
+    const liveKeys = new Set<string>()
+    for (const { live, queryKey } of queries) {
+      const hash = hashKey(queryKey)
+      if (live) liveKeys.add(hash)
+      else if (previous.current.has(hash)) void qc.invalidateQueries({ queryKey })
+    }
+    previous.current = liveKeys
+  }, [qc, queries])
 }
 
 /**
@@ -84,7 +92,7 @@ export function useRunSteps(runId: string, runLive: boolean) {
     refetchInterval: (q) => stepsRefetchInterval(runLive, q.state.data),
     ...backgroundPollingNotifications,
   })
-  useFetchWhenOver(runLive, runKeys.steps(projectId, runId))
+  useFetchWhenOver([{ live: runLive, queryKey: runKeys.steps(projectId, runId) }])
   return query
 }
 
@@ -99,7 +107,7 @@ export function useStepArtifacts(runId: string, stepId: string | null, live: boo
     enabled: !!projectId && !!stepId,
     ...(live ? backgroundPolling(5000) : backgroundPollingNotifications),
   })
-  useFetchWhenOver(live, runKeys.artifacts(projectId, runId))
+  useFetchWhenOver([{ live, queryKey: runKeys.artifacts(projectId, runId) }])
   return query
 }
 
@@ -113,17 +121,27 @@ export function useRunArtifacts(runId: string) {
   })
 }
 
-/** A run's metrics, polled while the run is live, as its artifacts are. */
-export function useRunMetrics(runId: string, live: boolean) {
+/** Share polling and the final fetch between one run and a sorted experiment. */
+function useMetricQueries(runs: { id: string; live: boolean }[]) {
   const projectId = useProjectId()
-  const query = useQuery({
-    queryKey: runKeys.metrics(projectId, runId),
-    queryFn: () => api.getRunMetrics(projectId, runId),
-    enabled: !!projectId && !!runId,
-    ...(live ? backgroundPolling(5000) : backgroundPollingNotifications),
+  useFetchWhenOver(runs.map(({ id, live }) => ({ live, queryKey: runKeys.metrics(projectId, id) })))
+  return useQueries({
+    queries: runs.map(({ id, live }) => ({
+      queryKey: runKeys.metrics(projectId, id),
+      queryFn: () => api.getLatestRunMetrics(projectId, id),
+      enabled: !!projectId && !!id,
+      ...(live ? backgroundPolling(5000) : backgroundPollingNotifications),
+      notifyOnChangeProps: runQueryNotifications,
+    })),
   })
-  useFetchWhenOver(live, runKeys.metrics(projectId, runId))
-  return query
+}
+
+export function useRunMetrics(id: string, live: boolean) {
+  return useMetricQueries([{ id, live }])[0]
+}
+
+export function useExperimentMetrics(runs: Run[]) {
+  return useMetricQueries(runs.map(run => ({ id: run.id, live: isRunLive(run.status) })))
 }
 
 export function useCancelRun() {

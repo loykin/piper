@@ -1,6 +1,12 @@
 // runs feature types
 
+export interface StepInput {
+  defaults: Record<string, unknown>
+  effective: Record<string, unknown>
+}
+
 export interface Run {
+  step_inputs?: Record<string, StepInput>
   id: string
   project_id: string
   schedule_id?: string
@@ -64,9 +70,6 @@ export interface RunFilter {
   status?: string
   pipeline?: string
   experiment?: string
-  metric_step?: string
-  metric_key?: string
-  metric_order?: string
   schedule_id?: string
   /** Caps the number of rows returned. Omit for "no limit" (existing behavior). */
   limit?: number

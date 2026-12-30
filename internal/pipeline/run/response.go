@@ -1,7 +1,11 @@
 package run
 
 import (
+	"encoding/json"
 	"time"
+
+	"github.com/loykin/piper/internal/pipeline"
+	"github.com/loykin/piper/internal/proto"
 
 	"github.com/loykin/piper/internal/statsstore"
 )
@@ -11,28 +15,64 @@ import (
 // shape is decided; handlers serialize only these types,
 // never the persistence models.
 
+// StepInput describes configured inputs, including those of skipped steps.
+type StepInput struct {
+	Defaults  map[string]any `json:"defaults"`
+	Effective map[string]any `json:"effective"`
+}
+
+// Derive comparison data solely from the run snapshot. An unreadable
+// historical definition must not prevent reading the rest of the run.
+func stepInputs(r *Run) map[string]StepInput {
+	if r.Experiment == "" {
+		return nil
+	}
+	pl, err := pipeline.Parse([]byte(r.PipelineYAML))
+	if err != nil {
+		return nil
+	}
+	var overrides map[string]any
+	if r.ParamsJSON != "" && json.Unmarshal([]byte(r.ParamsJSON), &overrides) != nil {
+		return nil
+	}
+	inputs := make(map[string]StepInput, len(pl.Spec.Steps))
+	for _, step := range pl.Spec.Steps {
+		defaults := step.Params
+		if defaults == nil {
+			defaults = map[string]any{}
+		}
+		if _, err := json.Marshal(defaults); err != nil {
+			return nil
+		}
+		inputs[step.Name] = StepInput{Defaults: defaults, Effective: proto.MergeParams(defaults, overrides)}
+	}
+	return inputs
+}
+
 // RunResponse is the API shape of a run: the pipeline YAML and params as
 // stored.
 type RunResponse struct {
-	ID                string     `json:"id"`
-	ProjectID         string     `json:"project_id"`
-	ScheduleID        string     `json:"schedule_id,omitempty"`
-	Experiment        string     `json:"experiment,omitempty"`
-	PipelineName      string     `json:"pipeline_name"`
-	PipelineVersion   int        `json:"pipeline_version,omitempty"`
-	Status            string     `json:"status"`
-	StartedAt         time.Time  `json:"started_at"`
-	EndedAt           *time.Time `json:"ended_at,omitempty"`
-	ScheduledAt       *time.Time `json:"scheduled_at,omitempty"`
-	PipelineYAML      string     `json:"pipeline_yaml,omitempty"`
-	ParamsJSON        string     `json:"params_json,omitempty"`
-	CreatedBy         string     `json:"created_by,omitempty"`
-	TemplateVersionID string     `json:"template_version_id,omitempty"`
+	StepInputs        map[string]StepInput `json:"step_inputs,omitempty"`
+	ID                string               `json:"id"`
+	ProjectID         string               `json:"project_id"`
+	ScheduleID        string               `json:"schedule_id,omitempty"`
+	Experiment        string               `json:"experiment,omitempty"`
+	PipelineName      string               `json:"pipeline_name"`
+	PipelineVersion   int                  `json:"pipeline_version,omitempty"`
+	Status            string               `json:"status"`
+	StartedAt         time.Time            `json:"started_at"`
+	EndedAt           *time.Time           `json:"ended_at,omitempty"`
+	ScheduledAt       *time.Time           `json:"scheduled_at,omitempty"`
+	PipelineYAML      string               `json:"pipeline_yaml,omitempty"`
+	ParamsJSON        string               `json:"params_json,omitempty"`
+	CreatedBy         string               `json:"created_by,omitempty"`
+	TemplateVersionID string               `json:"template_version_id,omitempty"`
 }
 
 // NewRunResponse builds the API shape of r.
 func NewRunResponse(r *Run) RunResponse {
 	return RunResponse{
+		StepInputs:        stepInputs(r),
 		ID:                r.ID,
 		ProjectID:         r.ProjectID,
 		ScheduleID:        r.ScheduleID,

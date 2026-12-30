@@ -41,8 +41,8 @@ importers:
         specifier: ^5.9.1
         version: 5.9.1(ajv-formats@2.1.1(ajv@8.20.0))(ajv@8.20.0)(react-hook-form@7.86.0(react@19.2.8))(zod@4.4.3)
       '@loykin/chartkit':
-        specifier: 0.0.3
-        version: 0.0.3(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(uplot@1.6.32)
+        specifier: 0.0.4
+        version: 0.0.4(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(uplot@1.6.32)
       '@loykin/cron-input':
         specifier: 0.0.3
         version: 0.0.3(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -610,8 +610,8 @@ packages:
   '@lezer/yaml@1.0.4':
     resolution: {integrity: sha512-2lrrHqxalACEbxIbsjhqGpSW8kWpUKuY6RHgnSAFZa6qK62wvnPxA8hGOwOoDbwHcOFs5M4o27mjGu+P7TvBmw==}
 
-  '@loykin/chartkit@0.0.3':
-    resolution: {integrity: sha512-UidYv4jepAalcMgltY4YoFK6dZya5g1Mq98CKDU0K5B0VwHRWWWAjvecH+28FE4wVcZTjU3hVfBYYlQ6fKjbTQ==}
+  '@loykin/chartkit@0.0.4':
+    resolution: {integrity: sha512-g01apbiPAjZpErrVawTBS5rK7QWGTFXtHAtTAbRsLyQg4ZHEuqJklUd3mm4ufyetnYKZIw54T0jFIjwbRbuacQ==}
     peerDependencies:
       react: ^19.0.0
       react-dom: ^19.0.0
@@ -3776,7 +3776,7 @@ snapshots:
       '@lezer/highlight': 1.2.3
       '@lezer/lr': 1.4.10
 
-  '@loykin/chartkit@0.0.3(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(uplot@1.6.32)':
+  '@loykin/chartkit@0.0.4(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(uplot@1.6.32)':
     dependencies:
       lucide-react: 1.96.0(@types/react@19.2.18)(react@19.2.8)
       react: 19.2.8

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/loykin/piper/internal/alerting"
 	"github.com/loykin/piper/internal/auth"
 	"github.com/loykin/piper/internal/credential"
+	"github.com/loykin/piper/internal/experimentchart"
 	"github.com/loykin/piper/internal/integration/mlflow"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/execution"
@@ -55,24 +57,25 @@ func seedBoundaryProject(t *testing.T, p *App, projectID string) map[string]stri
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Second)
 	ids := map[string]string{
-		"alert-rules/:id":         "rule-a",
-		"credentials/:name":       "cred-a",
-		"mlflow-integrations/:id": "mlflow-a",
-		"notebook-executions/:id": "exec-a",
-		"notebook-volumes/:id":    "vol-a",
-		"notebooks/:name":         "nb-a",
-		"pipeline-templates/:id":  "tpl-a",
-		"runs/:id":                "run-a",
-		"run-requests/:id":        "req-a",
-		"artifacts/:step":         "train",
-		"artifacts/:artifact":     "model",
-		"artifacts/*path":         "train/model/w.bin",
-		"steps/:step":             "train",
-		"schedules/:id":           "sch-a",
-		"services/:name":          "svc-a",
-		"tensorboards/:name":      "tb-a",
-		"uploads/:name":           "up-a",
-		"files/*path":             "w.bin",
+		"alert-rules/:id":               "rule-a",
+		"credentials/:name":             "cred-a",
+		"mlflow-integrations/:id":       "mlflow-a",
+		"notebook-executions/:id":       "exec-a",
+		"notebook-volumes/:id":          "vol-a",
+		"notebooks/:name":               "nb-a",
+		"pipeline-templates/:id":        "tpl-a",
+		"runs/:id":                      "run-a",
+		"run-requests/:id":              "req-a",
+		"experiment-charts/*experiment": "exp/a",
+		"artifacts/:step":               "train",
+		"artifacts/:artifact":           "model",
+		"artifacts/*path":               "train/model/w.bin",
+		"steps/:step":                   "train",
+		"schedules/:id":                 "sch-a",
+		"services/:name":                "svc-a",
+		"tensorboards/:name":            "tb-a",
+		"uploads/:name":                 "up-a",
+		"files/*path":                   "w.bin",
 	}
 	notify, _ := json.Marshal([]string{"ops"})
 	tpl := &template.Template{ProjectID: projectID, ID: ids["pipeline-templates/:id"], Name: "p", Version: 1,
@@ -106,6 +109,10 @@ func seedBoundaryProject(t *testing.T, p *App, projectID string) map[string]stri
 		func() error {
 			return p.repos.RunRequest.Create(ctx, &runrequest.Request{ProjectID: projectID, ID: ids["run-requests/:id"], TemplateVersionID: tpl.ID,
 				TemplateName: "p", RunsJSON: `[{"params":{}}]`, RunIDsJSON: "[]", Status: runrequest.StatusAwaitingApproval, CreatedAt: now, UpdatedAt: now})
+		},
+		func() error {
+			_, err := p.repos.ExperimentChart.Save(ctx, "", &experimentchart.Board{ProjectID: projectID, Experiment: ids["experiment-charts/*experiment"], ChartsJSON: "[]", Revision: "r", UpdatedAt: now})
+			return err
 		},
 		func() error {
 			return p.repos.Run.Create(ctx, &run.Run{ID: ids["runs/:id"], ProjectID: projectID, PipelineName: "p", Status: run.StatusFailed,
@@ -181,9 +188,9 @@ func assertProjectBoundary(t *testing.T, routes []gin.RouteInfo, engine *gin.Eng
 		if !strings.ContainsAny(strings.TrimPrefix(route.Path, "/api/projects/:project_id"), ":*") {
 			continue
 		}
-		if route.Method == http.MethodPut && route.Path == "/api/projects/:project_id/files/*path" {
-			// It names no resource: it creates project B's own file
-			// (TestFilesOfAnotherProjectAreUntouched).
+		if route.Method == http.MethodPut && slices.Contains([]string{"/api/projects/:project_id/files/*path", "/api/projects/:project_id/experiment-charts/*experiment"}, route.Path) {
+			// It names no resource: it creates project B's own
+			// (TestFilesOfAnotherProjectAreUntouched, TestExperimentChartsOverHTTP).
 			continue
 		}
 		path, missing, ok := boundaryPath(route.Path, boundaryProjectB, ids)

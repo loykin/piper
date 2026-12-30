@@ -13,6 +13,7 @@ import (
 	"github.com/loykin/piper/internal/auth"
 	"github.com/loykin/piper/internal/controlplane"
 	"github.com/loykin/piper/internal/credential"
+	"github.com/loykin/piper/internal/experimentchart"
 	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/integration/mlflow"
 	"github.com/loykin/piper/internal/manifest"
@@ -86,6 +87,8 @@ var openAPIEnumValues = map[string][]string{
 	// notebook contents, executions (internal/notebook/execution)
 	"NotebookContentEntry.type":        strs(jupyter.ContentDirectory, jupyter.ContentNotebook, jupyter.ContentFile),
 	"NotebookExecutionCells.edit_mode": strs(execution.CellEditAppend, execution.CellEditReplace),
+	"ExperimentChart.type":             strs(experimentchart.TypeBars, experimentchart.TypeCurve, experimentchart.TypeScatter),
+	"ExperimentChart.goal":             strs(experimentchart.GoalLowest, experimentchart.GoalHighest),
 	"AgentRunRequest.status": strs(runrequest.StatusAwaitingApproval, runrequest.StatusStarting, runrequest.StatusStarted,
 		runrequest.StatusFailed, runrequest.StatusDenied, runrequest.StatusCancelled),
 	"NotebookExecution.kind": strs(execution.KindNotebook, execution.KindCell),

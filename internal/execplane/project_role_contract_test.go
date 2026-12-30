@@ -50,6 +50,7 @@ func declaredProjectRoles(t *testing.T) (operations, browserRoutes map[string]se
 		ginPath := param.ReplaceAllString(path, ":$1")
 		ginPath = strings.Replace(ginPath, "/artifacts/:path", "/artifacts/*path", 1)
 		ginPath = strings.Replace(ginPath, "/files/:path", "/files/*path", 1)
+		ginPath = strings.Replace(ginPath, "/experiment-charts/:experiment", "/experiment-charts/*experiment", 1)
 		for method, node := range ops {
 			switch method {
 			case "get", "post", "put", "patch", "delete":

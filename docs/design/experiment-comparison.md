@@ -14,6 +14,14 @@ to compare. Curves count records rather than epochs, because a step prints value
 without a number; a retried step's records follow those of the attempt before.
 Parallel coordinates need a chart chartkit does not have. Parameter importance was
 left out: with few runs it misleads.
+
+People arrange charts because each experiment asks another question, and share
+the result because they compare the runs together. The axes are chosen from the
+recorded metrics and parameters; a query language, as dashboards for monitoring
+have, would be more to learn than there is to choose. The arrangement is saved for
+the project, not per person. The default is computed rather than saved, so it also
+shows a metric the next run adds. A save that would overwrite another person's asks
+first instead of merging: two layouts have no sensible union.
 See [run inputs](../playbooks/backend/pipelines.md#stored-pipelines-and-templates),
 [comparison](../architecture/components.md#ui) and
 [Sweep editing](../playbooks/frontend/forms.md) for the implemented rules.

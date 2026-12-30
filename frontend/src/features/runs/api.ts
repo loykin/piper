@@ -7,9 +7,10 @@ export type {
 
 import type {
   PatchRunRequest, Run, RunCreated, RunDetail, RunStatus, Step, StepArtifacts, RunFilter,
-  CreateSweepInput, SweepRequest, SweepResponse, ExperimentSummary, RunMetric, RunMetrics,
+  CreateSweepInput, SweepRequest, SweepResponse, ExperimentCharts, ExperimentSummary, RunMetric, RunMetrics,
+  SaveExperimentChartsRequest,
 } from './types'
-import { projectApi, type Paged } from '@/lib/api'
+import { ApiError, projectApi, type Paged } from '@/lib/api'
 
 function runListParams(filter?: RunFilter): URLSearchParams {
   const params = new URLSearchParams()
@@ -153,4 +154,24 @@ export async function getRunMetricHistory(projectId: string, runID: string): Pro
 /** SSE stream of the project's events, served by the project's owner Member through the Home. */
 export function eventsStreamURL(projectId: string): string {
   return `/api/projects/${encodeURIComponent(projectId)}/events`
+}
+
+const experimentChartsPath = (experiment: string) => `/experiment-charts/${encodeURIComponent(experiment)}`
+
+/** The charts people arranged for an experiment, or null when nobody did. */
+export async function getExperimentCharts(projectId: string, experiment: string): Promise<ExperimentCharts | null> {
+  try {
+    return await projectApi(projectId).get<ExperimentCharts>(experimentChartsPath(experiment))
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null
+    throw error
+  }
+}
+
+export function saveExperimentCharts(projectId: string, experiment: string, body: SaveExperimentChartsRequest) {
+  return projectApi(projectId).put<ExperimentCharts>(experimentChartsPath(experiment), body)
+}
+
+export function deleteExperimentCharts(projectId: string, experiment: string) {
+  return projectApi(projectId).delete(experimentChartsPath(experiment))
 }

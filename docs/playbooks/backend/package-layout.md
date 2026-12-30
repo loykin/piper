@@ -42,7 +42,7 @@ dependencies of each plane with `go list -deps`:
   `internal/execplane`, `internal/queue`, `internal/access`,
   `internal/runlifecycle`, `internal/store/execstore`, `internal/storage`,
   `internal/notebook`, `internal/serving`, `internal/tensorboard`, `internal/history`, `internal/template`,
-  `internal/schedule`, `internal/pipeline/run`, `internal/statsapi`.
+  `internal/schedule`, `internal/pipeline/run`, `internal/experimentchart`, `internal/statsapi`.
 - `internal/execplane` must not depend on a control-plane package:
   `internal/controlplane`, `internal/store/controlstore`, `internal/auth`,
   `internal/federation`.

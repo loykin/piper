@@ -4889,6 +4889,134 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/experiment-charts/{experiment}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+                /** @description The name of an experiment, URL-encoded. */
+                experiment: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    /** @description The name of an experiment, URL-encoded. */
+                    experiment: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The charts people arranged for this experiment. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ExperimentCharts"];
+                    };
+                };
+                /** @description Nobody arranged them; the page shows its default charts. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        /** @description Replaces the charts of the experiment for everybody in the project. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    /** @description The name of an experiment, URL-encoded. */
+                    experiment: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SaveExperimentChartsRequest"];
+                };
+            };
+            responses: {
+                /** @description The saved charts, with their new revision. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ExperimentCharts"];
+                    };
+                };
+                /** @description A chart is invalid, or there are more than 60. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The charts were changed since the revision given. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    /** @description The name of an experiment, URL-encoded. */
+                    experiment: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The page shows its default charts again. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Nobody arranged them. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/experiments": {
         parameters: {
             query?: never;
@@ -6177,6 +6305,42 @@ export interface components {
             path: string;
             /** Format: int64 */
             size: number;
+        };
+        ExperimentCharts: {
+            charts: components["schemas"]["ExperimentChart"][];
+            revision: string;
+            updated_by?: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SaveExperimentChartsRequest: {
+            charts: components["schemas"]["ExperimentChart"][];
+            /** @description The revision these charts were made from; left out when there were none. Another one is refused with 409. */
+            revision?: string;
+        };
+        ExperimentChart: {
+            /** @description Unique among the charts of the experiment. */
+            id: string;
+            /** @enum {string} */
+            type: "bars" | "curve" | "scatter";
+            title?: string;
+            /** @description The metric, as metric:step/key. */
+            y: string;
+            /** @description Of a scatter metric:step/key or param:step/key; of a curve record or time; bars have none. */
+            x?: string;
+            /**
+             * @description Which end of the metric is best. Without it the page guesses from the name.
+             * @enum {string}
+             */
+            goal?: "lowest" | "highest";
+            layout: components["schemas"]["ExperimentChartLayout"];
+        };
+        /** @description The place on a grid of 12 columns. */
+        ExperimentChartLayout: {
+            x: number;
+            y: number;
+            w: number;
+            h: number;
         };
         ExperimentSummary: {
             name?: string;

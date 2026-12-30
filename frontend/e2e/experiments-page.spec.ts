@@ -328,7 +328,7 @@ test('charts show each run once, never a missing metric as zero, and open the ru
   // Score was recorded three times, loss once.
   await page.route(`**${projectBase}/runs/chart-run-*/metrics?*`, route => {
     const i = Number(new URL(route.request().url()).pathname.match(/chart-run-(\d)/)![1])
-    return route.fulfill({ json: [{ step_name: 'fit', key: 'loss', value: 10 - i }, ...(i === 2 ? [] : [i - 5, i - 4, i - 3].map(value => ({ step_name: 'fit', key: 'score', value })))] })
+    return route.fulfill({ json: [{ step_name: 'fit', key: 'loss', value: 10 - i, ts: started }, ...(i === 2 ? [] : [i - 5, i - 4, i - 3].map(value => ({ step_name: 'fit', key: 'score', value, ts: started })))] })
   })
   await page.route(`**${projectBase}/runs/chart-run-6`, route => route.fulfill({
     json: { run: { id: 'chart-run-6', status: 'success', pipeline_name: 'fit', started_at: started }, steps: [] },
@@ -397,4 +397,103 @@ test('charts show each run once, never a missing metric as zero, and open the ru
   await expect(tooltip).toContainText('rt-run-6')
   await page.mouse.click(...await at('fit/score by run', 0.55, 0.5 / 6))
   await expect(page.locator('.side-panel-panel')).toContainText('chart-run-6')
+})
+
+test('charts are arranged for everybody, never over what somebody else saved, and go back to the default', async ({ page, context }) => {
+  const name = `board / 100% ${Date.now()}`
+  const started = '2026-10-21T00:00:00Z'
+  const runAt = (url: string) => Number(new URL(url).pathname.match(/board-run-(\d)/)![1])
+  await context.route(url => url.pathname === `${projectBase}/runs` && url.searchParams.get('experiment') === name, route => route.fulfill({
+    json: [0, 1, 2].map(i => ({
+      id: `board-run-${i}`, status: 'success', started_at: started, pipeline_name: 'fit',
+      step_inputs: { fit: { defaults: { rate: 1 }, effective: { rate: i + 1 } } },
+    })),
+  }))
+  await context.route(`**${projectBase}/runs/board-run-*/metrics/latest`, route =>
+    route.fulfill({ json: [{ step_name: 'fit', key: 'loss', value: 3 - runAt(route.request().url()) }] }))
+  await context.route(`**${projectBase}/runs/board-run-*/metrics?*`, route => route.fulfill({
+    json: [0, 1, 2].map(n => ({ step_name: 'fit', key: 'loss', value: 5 - n - runAt(route.request().url()), ts: `2026-10-21T00:00:00.${n * 2}00Z` })),
+  }))
+  const url = `${uiBase}/experiments/${encodeURIComponent(name)}/compare`
+  const panels = (on = page) => on.locator('.react-grid-item section').evaluateAll(all => all.map(el => el.getAttribute('aria-label')))
+  await page.goto(url)
+
+  // Editing starts from the charts the page shows.
+  await page.getByRole('button', { name: 'Edit Charts' }).click()
+  await expect.poll(() => panels()).toEqual(['fit/loss', 'fit/loss over records', 'fit/loss by fit/rate'])
+  await page.getByRole('region', { name: 'fit/loss', exact: true }).getByRole('button', { name: 'Remove Chart' }).click()
+  await expect.poll(() => panels()).toEqual(['fit/loss over records', 'fit/loss by fit/rate'])
+
+  const dialog = page.getByRole('dialog')
+  const choose = async (field: string, option: string) => {
+    await dialog.getByLabel(field, { exact: true }).click()
+    await page.getByRole('option', { name: option }).click()
+  }
+  // A chart that is not added in the end leaves nothing behind.
+  await page.getByRole('button', { name: 'Add Chart' }).click()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect.poll(() => panels()).toHaveLength(2)
+  await page.getByRole('button', { name: 'Add Chart' }).click()
+  await choose('Type', 'Scatter: a Point per Run')
+  await choose('Vertical Axis', 'fit/loss')
+  await choose('Horizontal Axis', 'Metric fit/loss')
+  await dialog.getByLabel('Title').fill('Loss twice')
+  await expect(dialog.getByRole('img', { name: 'fit/loss by fit/loss' })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Add Chart' }).click()
+  await page.getByRole('region', { name: 'fit/loss over records' }).getByRole('button', { name: 'Edit Chart' }).click()
+  await choose('Horizontal Axis', 'Elapsed Time')
+  // All of 0.4 seconds is left of record 1: with the range of the other axis there would be no line.
+  await expect.poll(() => dialog.locator('canvas').evaluate(canvas => {
+    const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
+    let colored = 0
+    for (let i = 0; i < data.length; i += 4) {
+      const rgb = [data[i], data[i + 1], data[i + 2]]
+      if (data[i + 3] > 200 && Math.max(...rgb) - Math.min(...rgb) > 80) colored++
+    }
+    return colored
+  })).toBeGreaterThan(500)
+  await dialog.getByRole('button', { name: 'Save Chart' }).click()
+  const curve = page.getByRole('region', { name: 'fit/loss over time' })
+  await expect(curve.getByRole('img', { name: 'fit/loss by time' }).locator('canvas')).toBeVisible()
+
+  // Pressed on its drawing, the curve moves to the other half.
+  await curve.scrollIntoViewIfNeeded()
+  const from = (await curve.boundingBox())!
+  const [x, y] = [from.x + 150, from.y + 150]
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  const other = (await page.getByRole('region', { name: 'fit/loss by fit/rate' }).boundingBox())!
+  await page.mouse.move(x + (other.x < from.x ? -from.width : from.width), y, { steps: 10 })
+  await page.mouse.up()
+  await expect.poll(async () => Math.abs((await curve.boundingBox())!.x - from.x) > from.width / 2).toBe(true)
+
+  // Another person opens the page, and both save.
+  const second = await context.newPage()
+  await second.goto(url)
+  await second.getByRole('button', { name: 'Edit Charts' }).click()
+  await expect.poll(() => panels(second)).toHaveLength(3)
+  await page.getByRole('button', { name: 'Save Charts' }).click()
+  await expect(page.getByRole('button', { name: 'Edit Charts' })).toBeVisible()
+  await second.getByRole('button', { name: 'Save Charts' }).click()
+  await expect(second.getByRole('alertdialog')).toContainText('Somebody else changed the charts')
+  await second.getByRole('button', { name: 'Cancel' }).last().click()
+  await expect(second.getByRole('button', { name: 'Save Charts' })).toBeVisible()
+  await page.reload()
+  await expect.poll(async () => (await panels()).toSorted()).toEqual(['Loss twice', 'fit/loss by fit/rate', 'fit/loss over time'])
+  await expect.poll(async () => Math.abs((await curve.boundingBox())!.x - from.x) > from.width / 2).toBe(true)
+  await second.getByRole('button', { name: 'Save Charts' }).click()
+  await second.getByRole('button', { name: 'Replace Arrangement' }).click()
+  await expect(second.getByRole('button', { name: 'Edit Charts' })).toBeVisible()
+  await second.close()
+  await page.reload()
+  await expect.poll(async () => (await panels()).toSorted()).toEqual(['fit/loss', 'fit/loss by fit/rate', 'fit/loss over records'])
+
+  // The default ones, with the page's own axis fields, stay one press away.
+  await page.getByRole('button', { name: 'Show Default Charts' }).click()
+  await expect(page.locator('#effect-metric')).toBeVisible()
+  await page.getByRole('button', { name: 'Edit Charts' }).click()
+  await page.getByRole('button', { name: 'Reset to Default' }).click()
+  await page.getByRole('button', { name: 'Delete Arrangement' }).click()
+  await expect(page.locator('#effect-metric')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Show Arranged Charts' })).toHaveCount(0)
 })

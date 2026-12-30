@@ -11,6 +11,7 @@ import (
 
 	"github.com/loykin/piper/internal/alerting"
 	"github.com/loykin/piper/internal/credential"
+	"github.com/loykin/piper/internal/experimentchart"
 	"github.com/loykin/piper/internal/integration/mlflow"
 	"github.com/loykin/piper/internal/integration/outbox"
 	"github.com/loykin/piper/internal/metricstore"
@@ -46,6 +47,7 @@ type Repos struct {
 	NotebookExecution execution.Repository
 	PipelineTemplate  template.Repository
 	RunRequest        runrequest.Repository
+	ExperimentChart   experimentchart.Repository
 	Mlflow            mlflow.Repository
 	Outbox            outbox.Repository
 	// Stats is the built-in database backend for logs and metrics
@@ -77,6 +79,7 @@ func Open(cfg store.DBConfig) (*Repos, error) {
 			NotebookExecution: postgres.NewNotebookExecutionRepo(exec, src),
 			PipelineTemplate:  postgres.NewPipelineRepo(exec, src),
 			RunRequest:        postgres.NewRunRequestRepo(exec, src),
+			ExperimentChart:   postgres.NewExperimentChartRepo(exec, src),
 			Mlflow:            postgres.NewMlflowRepo(exec, src),
 			Outbox:            postgres.NewOutboxRepo(exec, src),
 			Stats:             metricstore.New(exec, src, "postgres"),
@@ -98,6 +101,7 @@ func Open(cfg store.DBConfig) (*Repos, error) {
 		NotebookExecution: sqlite.NewNotebookExecutionRepo(exec, src),
 		PipelineTemplate:  sqlite.NewPipelineRepo(exec, src),
 		RunRequest:        sqlite.NewRunRequestRepo(exec, src),
+		ExperimentChart:   sqlite.NewExperimentChartRepo(exec, src),
 		Mlflow:            sqlite.NewMlflowRepo(exec, src),
 		Outbox:            sqlite.NewOutboxRepo(exec, src),
 		Stats:             metricstore.New(exec, src, "sqlite"),

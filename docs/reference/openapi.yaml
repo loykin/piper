@@ -1973,6 +1973,56 @@ paths:
         "404":
           description: No such token visible to the caller.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /api/projects/{project_id}/experiment-charts/{experiment}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+      - { name: experiment, in: path, required: true, description: 'The name of an experiment, URL-encoded.', schema: { type: string } }
+    get:
+      x-piper-role: viewer
+      responses:
+        "200":
+          description: The charts people arranged for this experiment.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExperimentCharts" }
+        "404":
+          description: Nobody arranged them; the page shows its default charts.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    put:
+      x-piper-role: member
+      description: Replaces the charts of the experiment for everybody in the project.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SaveExperimentChartsRequest" }
+      responses:
+        "200":
+          description: The saved charts, with their new revision.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExperimentCharts" }
+        "400":
+          description: A chart is invalid, or there are more than 60.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: The charts were changed since the revision given.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    delete:
+      x-piper-role: member
+      responses:
+        "204": { description: The page shows its default charts again. }
+        "404":
+          description: Nobody arranged them.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /api/projects/{project_id}/experiments:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -2774,6 +2824,45 @@ components:
       properties:
         path: { type: string }
         size: { type: integer, format: int64 }
+    ExperimentCharts:
+      type: object
+      required: [charts, revision, updated_at]
+      properties:
+        charts:
+          type: array
+          items: { $ref: "#/components/schemas/ExperimentChart" }
+        revision: { type: string }
+        updated_by: { type: string }
+        updated_at: { type: string, format: date-time }
+    SaveExperimentChartsRequest:
+      type: object
+      required: [charts]
+      properties:
+        charts:
+          type: array
+          maxItems: 60
+          items: { $ref: "#/components/schemas/ExperimentChart" }
+        revision: { type: string, description: The revision these charts were made from; left out when there were none. Another one is refused with 409. }
+    ExperimentChart:
+      type: object
+      required: [id, type, y, layout]
+      properties:
+        id: { type: string, description: Unique among the charts of the experiment. }
+        type: { type: string, enum: [bars, curve, scatter] }
+        title: { type: string }
+        y: { type: string, description: 'The metric, as metric:step/key.' }
+        x: { type: string, description: 'Of a scatter metric:step/key or param:step/key; of a curve record or time; bars have none.' }
+        goal: { type: string, enum: [lowest, highest], description: Which end of the metric is best. Without it the page guesses from the name. }
+        layout: { $ref: "#/components/schemas/ExperimentChartLayout" }
+    ExperimentChartLayout:
+      type: object
+      required: [x, y, w, h]
+      description: The place on a grid of 12 columns.
+      properties:
+        x: { type: integer }
+        y: { type: integer }
+        w: { type: integer }
+        h: { type: integer }
     ExperimentSummary:
       type: object
       properties:

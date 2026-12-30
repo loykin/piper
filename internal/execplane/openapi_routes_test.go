@@ -62,6 +62,7 @@ func TestOpenAPIMatchesRegisteredRoutes(t *testing.T) {
 		// OpenAPI can't express gin's catch-all; document it as {path}.
 		ginPath = strings.Replace(ginPath, "/artifacts/:path", "/artifacts/*path", 1)
 		ginPath = strings.Replace(ginPath, "/files/:path", "/files/*path", 1)
+		ginPath = strings.Replace(ginPath, "/experiment-charts/:experiment", "/experiment-charts/*experiment", 1)
 		for method := range ops {
 			switch method {
 			case "get", "post", "put", "patch", "delete":

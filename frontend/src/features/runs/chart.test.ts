@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { barValues, curves, firstRuns, guessGoal, metricFields, parameterAxes, rankRuns, runInputs, scatterPoints } from './chart'
+import { barValues, curveLines, curves, fieldOf, firstRuns, guessGoal, metricFields, parameterAxes, rankRuns, runInputs, scatterPoints } from './chart'
 import { parameterFields } from './comparison'
 
 const run = (id: string, effective: Record<string, unknown>) => ({ id, step_inputs: { fit: { defaults: {}, effective } } })
@@ -46,10 +46,18 @@ describe('experiment charts', () => {
   })
 
   it('draws a curve for a metric recorded more than once, in the order recorded', () => {
-    const point = (key: string, value: number) => ({ step_name: 'fit', key, value })
-    expect(curves({ a: [point('loss', 2), point('size', 9), point('loss', 1)], b: [point('loss', 3)], failed: [] })).toEqual([
-      { id: 'metric:fit/loss', label: 'fit/loss', values: { a: [2, 1], b: [3] } },
+    const point = (key: string, value: number, second: number) => ({ step_name: 'fit', key, value, ts: `2026-10-21T00:00:0${second}Z` })
+    const drawn = curves({ a: [point('loss', 2, 1), point('size', 9, 1), point('loss', 1, 4)], b: [point('loss', 3, 8)], failed: [] })
+    expect(drawn).toEqual([
+      { id: 'metric:fit/loss', label: 'fit/loss', points: { a: [{ value: 2, time: 0 }, { value: 1, time: 3 }], b: [{ value: 3, time: 0 }] } },
     ])
+    expect(curveLines(drawn[0], ['a', 'b'], 'record')).toEqual({ xs: [1, 2], lines: [[2, 1], [3, null]] })
+    expect(curveLines(drawn[0], ['a', 'b'], 'time')).toEqual({ xs: [0, 3], lines: [[2, 1], [3, null]] })
+  })
+
+  it('names a field no run has any more', () => {
+    const gone = fieldOf('metric:fit/val/loss', metrics)
+    expect([gone.label, gone.valueOf(runs[0])]).toEqual(['fit/val/loss', undefined])
   })
 
   it('names what a run was given', () => {

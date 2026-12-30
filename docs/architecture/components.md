@@ -179,6 +179,19 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
 - **Must not**: follow or change the runs it started.
 - **Code**: `internal/runrequest`; the tools are `internal/pipeline/run/mcptools`.
 
+#### pipelines-experiment-charts
+- **Does**: keeps the charts people arranged for an experiment, for everybody in
+  the project.
+- **Owns**: `experiment_charts` rows. An experiment is no row, only a tag of runs, so
+  its charts are kept by name, outlive its runs and go with the project. No row
+  means the page's default charts.
+- **Interfaces**: `GET`, `PUT` and `DELETE /experiment-charts/{experiment}`; to change
+  them takes the member role. A save names the revision it was made from and
+  answers 409 when that is no longer the stored one.
+- **Must not**: read runs or metrics. A chart names its fields, and the page draws
+  what the runs have.
+- **Code**: `internal/experimentchart`.
+
 #### pipelines-queue
 - **Does**: in-memory DAG scheduling, retries, dispatch, completion validation,
   run finalization.
@@ -626,6 +639,14 @@ React app embedded in the binary.
   not a text that looks like one. The baseline, what is good and the chosen fields
   are in the page's URL. A chart defect is
   fixed in chartkit, not worked around here.
+- **Arranged charts** ([pipelines-experiment-charts](#pipelines-experiment-charts);
+  `chartBoard.ts`, `ChartBoard.tsx`) replace those of the page once somebody saved
+  some; the default ones stay one press away. DashboardKit holds the panels, their
+  places and the draft of the one being changed; the page gives it the rows it has
+  already read, so there is no datasource. Editing starts from what the page shows
+  and has an engine of its own, thrown away on Cancel. The saved form is Piper's own
+  contract, not DashboardKit's config. Below 900 px the charts stand in one column
+  and cannot be edited.
 - **File preview** (`shared/filePreview.ts`, `FilePreviewDialog`) is one
   dialog for run artifacts and project files, chosen by the file's name. What
   a file holds never runs in Piper's page: a report runs in a sandbox apart

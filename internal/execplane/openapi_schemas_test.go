@@ -22,6 +22,7 @@ import (
 	"github.com/loykin/piper/internal/auth"
 	"github.com/loykin/piper/internal/controlplane"
 	"github.com/loykin/piper/internal/credential"
+	"github.com/loykin/piper/internal/experimentchart"
 	"github.com/loykin/piper/internal/federation"
 	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/httpx"
@@ -174,6 +175,10 @@ var openAPISchemaTypes = []schemaBinding{
 	{"NotebookDocument", goTypeOf[execution.DocumentResponse](), responseSchema},
 	{"PutNotebookDocumentRequest", goTypeOf[execution.PutDocumentRequest](), requestSchema},
 	{"AgentRunRequest", goTypeOf[runrequest.Response](), responseSchema},
+	{"ExperimentCharts", goTypeOf[experimentchart.Response](), responseSchema},
+	{"ExperimentChart", goTypeOf[experimentchart.Chart](), responseSchema},
+	{"ExperimentChartLayout", goTypeOf[experimentchart.Layout](), responseSchema},
+	{"SaveExperimentChartsRequest", goTypeOf[experimentchart.SaveRequest](), requestSchema},
 	{"NotebookExecution", goTypeOf[execution.NotebookExecutionResponse](), responseSchema},
 	{"NotebookExecutionCells", goTypeOf[execution.ExecutionCellsResponse](), responseSchema},
 	{"NotebookExecutionCell", goTypeOf[execution.ExecutionCellResponse](), responseSchema},

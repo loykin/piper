@@ -2,7 +2,7 @@
 import { hashKey, useQueries, useQuery, useMutation, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import * as api from './api'
-import type { CreateSweepInput, Run, RunFilter, RunMetrics } from './types'
+import type { CreateSweepInput, Run, RunFilter, RunMetrics, SaveExperimentChartsRequest } from './types'
 import { isRunLive, stepsRefetchInterval } from './status'
 import { useProjectId } from '@/features/projects/context'
 import { backgroundPolling, backgroundPollingNotifications } from '@/lib/query'
@@ -17,6 +17,7 @@ export const runKeys = {
   metrics: (projectId: string, id: string) => ['runs', projectId, id, 'metrics', 'latest'] as const,
   metricHistory: (projectId: string, id: string) => ['runs', projectId, id, 'metrics', 'history'] as const,
   artifacts: (projectId: string, runId: string) => ['runs', projectId, runId, 'artifacts'] as const,
+  experimentCharts: (projectId: string, name: string) => ['experiment-charts', projectId, name] as const,
   experiments: (projectId: string, name: string, limit: number, offset: number) => ['experiments', projectId, name, limit, offset] as const,
 }
 
@@ -220,5 +221,33 @@ export function useCreateSweep() {
       void qc.invalidateQueries({ queryKey: runKeys.all(projectId) })
       void qc.invalidateQueries({ queryKey: ['experiments', projectId] })
     },
+  })
+}
+
+export function useExperimentCharts(experiment: string) {
+  const projectId = useProjectId()
+  return useQuery({
+    queryKey: runKeys.experimentCharts(projectId, experiment),
+    queryFn: () => api.getExperimentCharts(projectId, experiment),
+    enabled: !!projectId,
+  })
+}
+
+export function useSaveExperimentCharts(experiment: string) {
+  const projectId = useProjectId()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: SaveExperimentChartsRequest) => api.saveExperimentCharts(projectId, experiment, body),
+    onSuccess: saved => qc.setQueryData(runKeys.experimentCharts(projectId, experiment), saved),
+  })
+}
+
+export function useDeleteExperimentCharts(experiment: string) {
+  const projectId = useProjectId()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.deleteExperimentCharts(projectId, experiment),
+    // Another person may have deleted them first; the page shows what there is now.
+    onSettled: () => qc.invalidateQueries({ queryKey: runKeys.experimentCharts(projectId, experiment) }),
   })
 }

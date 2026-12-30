@@ -137,6 +137,19 @@ func TestRunRequestRepo_SQLite(t *testing.T) {
 	repotest.RunRequestRepoSuite(t, repos.RunRequest, projectID)
 }
 
+func TestExperimentChartRepo_SQLite(t *testing.T) {
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = repos.Close() })
+	const projectID = "experiment-chart-repo"
+	if err := repos.Project.Create(context.Background(), projectID); err != nil {
+		t.Fatal(err)
+	}
+	repotest.ExperimentChartRepoSuite(t, repos.ExperimentChart, projectID)
+}
+
 // TestScheduleTimeRoundTrip verifies that time.Time values stored via ClaimRun
 // are correctly read back by ListEnabled. A failed round-trip would cause
 // LoadFromRepo to see a wrong NextRunAt after server restart.

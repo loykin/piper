@@ -114,6 +114,35 @@ export interface ExperimentSummary {
   latest: string
 }
 
+/** One chart of an experiment and its place on a grid of 12 columns. */
+export interface ExperimentChart {
+  id: string
+  type: 'bars' | 'curve' | 'scatter'
+  title?: string
+  /** `metric:step/key` */
+  y: string
+  /** Of a scatter `metric:step/key` or `param:step/key`, of a curve `record` or `time`. */
+  x?: string
+  goal?: 'lowest' | 'highest'
+  layout: ExperimentChartLayout
+}
+
+export interface ExperimentChartLayout { x: number; y: number; w: number; h: number }
+
+/** The charts people arranged for an experiment. */
+export interface ExperimentCharts {
+  charts: ExperimentChart[]
+  revision: string
+  updated_by?: string
+  updated_at: string
+}
+
+export interface SaveExperimentChartsRequest {
+  charts: ExperimentChart[]
+  /** The revision the charts were made from; none when there were no arranged ones. */
+  revision?: string
+}
+
 export interface RunMetric {
   id: number
   event_id?: string

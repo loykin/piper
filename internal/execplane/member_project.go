@@ -9,6 +9,7 @@ import (
 
 	"github.com/loykin/piper/internal/alerting"
 	"github.com/loykin/piper/internal/credential"
+	"github.com/loykin/piper/internal/experimentchart"
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/integration/mlflow"
 	"github.com/loykin/piper/internal/notebook"
@@ -167,6 +168,7 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 	execution.NewHandler(p.notebookExecutions).RegisterRoutes(routes)
 
 	runrequest.NewHandler(p.runRequests).RegisterRoutes(routes)
+	experimentchart.NewHandler(p.repos.ExperimentChart).RegisterRoutes(routes)
 
 	mlflow.NewHandler(mlflow.HandlerDeps{
 		Repo:        p.repos.Mlflow,

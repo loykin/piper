@@ -1,48 +1,50 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { SidePanelProvider, useSidePanel } from '@loykin/side-panel'
 import { DataBodyTemplate, PageTopBar } from '@loykin/designkit'
+import { LayoutDashboard } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { useCan } from '@/features/projects/access'
+import { ChartBoard, ChartBoardEditor, ChartStack } from '@/features/runs/components/ChartBoard'
 import { CurveCard, FieldSelect, MetricCard, RunScatter } from '@/features/runs/components/ExperimentCharts'
 import { DifferencesOnlyButton, ExperimentNotices, ExperimentRuns } from '@/features/runs/components/ExperimentRuns'
 import { RunDetailPanel } from '@/features/runs/components/RunDetailPanel'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import { curves, firstRuns, guessGoal, metricFields, parameterAxes, type Goal } from '@/features/runs/chart'
+import { defaultCharts } from '@/features/runs/chartBoard'
 import { parameterFields } from '@/features/runs/comparison'
-import { useMetricHistories } from '@/features/runs/hooks'
-import type { Run } from '@/features/runs/types'
+import { useDeleteExperimentCharts, useExperimentCharts, useMetricHistories, useSaveExperimentCharts } from '@/features/runs/hooks'
+import type { ExperimentChart, Run } from '@/features/runs/types'
 import { useExperimentComparison } from '@/features/runs/useExperimentComparison'
 import { useParams, useSearchParams } from '@/lib/router'
+import { ApiError } from '@/lib/api'
+import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 
 const CURVES = 10
 const cards = 'grid gap-4 xl:grid-cols-2'
 
-/** How each metric that was recorded more than once went, for the first runs of the table. */
-function LearningCurves({ rows, labels, baselineId, onOpenRun }: {
-  rows: Run[]
-  labels: Record<string, string>
-  baselineId?: string
-  onOpenRun: (id: string) => void
-}) {
-  const runs = useMemo(() => firstRuns(rows, CURVES, baselineId), [rows, baselineId])
-  const { data, failures } = useMetricHistories(runs)
+/** The curves of the first runs of the table, read only when they are drawn. */
+function useCurves(rows: Run[], baselineId: string | undefined, enabled: boolean) {
+  const runs = useMemo(() => enabled ? firstRuns(rows, CURVES, baselineId) : [], [rows, baselineId, enabled])
+  const { data, failures, pending } = useMetricHistories(runs)
   const drawn = useMemo(() => curves(Object.fromEntries(runs.map((run, i) => [run.id, data[i]?.points ?? []]))), [runs, data])
-  if (drawn.length === 0 && failures.length === 0) return null
+  return { runs, curves: drawn, failures, pending, truncated: data.some(history => history?.truncated) }
+}
+
+function CurveNotice({ read, total }: { read: ReturnType<typeof useCurves>; total: number }) {
+  const { runs, failures, truncated } = read
   return (
-    <DataBodyTemplate.Group title="Learning Curves">
-      <div className="space-y-3">
-        {failures.length > 0 && (
-          <QueryErrorNotice message="Failed to load some curves" error={failures[0].error} onRetry={() => failures.forEach(query => void query.refetch())} />
-        )}
-        <p className="text-sm text-muted-foreground">
-          Every value a run recorded, in order: one per epoch when the step prints one per epoch.
-          {rows.length > runs.length && ` The first ${runs.length} runs of the table are drawn; sort the table by a metric to draw others.`}
-          {data.some(history => history?.truncated) && ' Some runs have more records than are drawn.'}
-        </p>
-        <div className={cards}>
-          {drawn.map(curve => <CurveCard key={curve.id} curve={curve} runs={runs} labels={labels} onOpenRun={onOpenRun} />)}
-        </div>
-      </div>
-    </DataBodyTemplate.Group>
+    <>
+      {failures.length > 0 && (
+        <QueryErrorNotice message="Failed to load some curves" error={failures[0].error} onRetry={() => failures.forEach(query => void query.refetch())} />
+      )}
+      <p className="text-sm text-muted-foreground">
+        Learning curves have every value a run recorded, in order: one per epoch when the step prints one per epoch.
+        {total > runs.length && ` The first ${runs.length} runs of the table are drawn; sort the table by a metric to draw others.`}
+        {truncated && ' Some runs have more records than are drawn.'}
+      </p>
+    </>
   )
 }
 
@@ -77,6 +79,35 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
   }
   const openRun = (id: string) => open(<RunDetailPanel id={id} />, { size: 480 })
 
+  const can = useCan()
+  const narrow = useMediaQuery('(max-width: 900px)')
+  const board = useExperimentCharts(experiment)
+  const save = useSaveExperimentCharts(experiment)
+  const reset = useDeleteExperimentCharts(experiment)
+  const [editing, setEditing] = useState<{ charts: ExperimentChart[]; revision?: string }>()
+  const [refused, setRefused] = useState<ExperimentChart[]>()
+  const [resetting, setResetting] = useState(false)
+  const arranged = board.data && search.get('charts') !== 'default' ? board.data : undefined
+  const drawsCurves = editing || !arranged || arranged.charts.some(chart => chart.type === 'curve')
+  const read = useCurves(rows, baselineId, !!drawsCurves)
+  const boardData = { runs: rows, labels, metricsById, curves: read.curves, curveRuns: read.runs, curvesPending: read.pending, baselineId, onOpenRun: openRun }
+
+  function edit() {
+    setEditing(board.data ?? { charts: defaultCharts({ metrics, curves: read.curves, parameters, metric, x, y, goalOf }) })
+    choose('charts', undefined)
+  }
+  function saveCharts(charts: ExperimentChart[], revision: string | undefined) {
+    save.mutate({ charts, revision }, {
+      onSuccess: () => { setEditing(undefined); setRefused(undefined) },
+      onError: error => { if (error instanceof ApiError && error.status === 409) setRefused(charts) },
+    })
+  }
+  /** Over what somebody else saved in the meantime, at the revision it has now. */
+  async function replaceCharts() {
+    const { data, isSuccess } = await board.refetch()
+    if (isSuccess && refused) saveCharts(refused, data?.revision)
+  }
+
   return (
     <DataBodyTemplate
       topBar={<PageTopBar left={<PageCrumbs items={[experiment]} />} />}
@@ -98,7 +129,40 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
           />
         </div>
       </DataBodyTemplate.Group>
-      {metric ? (
+      {board.isError && <QueryErrorNotice message="Failed to load the arranged charts" error={board.error} onRetry={() => void board.refetch()} />}
+      {metric && !board.isPending && !pending && (editing || !narrow) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {!editing && !board.isError && can('PUT /experiment-charts/{experiment}') && (
+            <Button size="sm" variant="outline" disabled={read.pending} onClick={edit}><LayoutDashboard />Edit Charts</Button>
+          )}
+          {!editing && board.data && (
+            <Button size="sm" variant="ghost" onClick={() => choose('charts', arranged ? 'default' : undefined)}>
+              {arranged ? 'Show Default Charts' : 'Show Arranged Charts'}
+            </Button>
+          )}
+        </div>
+      )}
+      {editing ? (
+        <DataBodyTemplate.Group title="Charts">
+          <div className="space-y-3">
+            {save.isError && !refused && <QueryErrorNotice message="Failed to save the charts" error={save.error} />}
+            <ChartBoardEditor charts={editing.charts} data={boardData} pending={save.isPending}
+              onSave={charts => saveCharts(charts, editing.revision)}
+              onCancel={() => { save.reset(); setEditing(undefined) }}
+              onReset={board.data ? () => setResetting(true) : undefined} />
+          </div>
+        </DataBodyTemplate.Group>
+      ) : arranged ? (
+        <DataBodyTemplate.Group title="Charts">
+          <div className="space-y-3">
+            {drawsCurves && <CurveNotice read={read} total={rows.length} />}
+            {arranged.charts.length === 0 && <p className="text-sm text-muted-foreground">All charts were removed.</p>}
+            {!pending && (narrow
+              ? <ChartStack charts={arranged.charts} data={boardData} />
+              : <ChartBoard key={arranged.revision} charts={arranged.charts} data={boardData} />)}
+          </div>
+        </DataBodyTemplate.Group>
+      ) : !board.isPending && metric ? (
         <>
           <DataBodyTemplate.Group title="Metrics">
             <div className={cards}>
@@ -108,7 +172,16 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
               ))}
             </div>
           </DataBodyTemplate.Group>
-          <LearningCurves rows={rows} labels={labels} baselineId={baselineId} onOpenRun={openRun} />
+          {(read.curves.length > 0 || read.failures.length > 0) && (
+            <DataBodyTemplate.Group title="Learning Curves">
+              <div className="space-y-3">
+                <CurveNotice read={read} total={rows.length} />
+                <div className={cards}>
+                  {read.curves.map(curve => <CurveCard key={curve.id} curve={curve} runs={read.runs} labels={labels} onOpenRun={openRun} />)}
+                </div>
+              </div>
+            </DataBodyTemplate.Group>
+          )}
           {(parameters.length > 0 || otherParameters.length > 0) && (
             <DataBodyTemplate.Group title="Parameter Effects">
               <div className="space-y-3">
@@ -139,11 +212,19 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
             </DataBodyTemplate.Group>
           )}
         </>
-      ) : runQuery.isSuccess && !pending && rows.length > 0 && (
+      ) : !metric && runQuery.isSuccess && !pending && rows.length > 0 && (
         <DataBodyTemplate.Group title="Charts">
           <p className="text-sm text-muted-foreground">No run has recorded a metric yet.</p>
         </DataBodyTemplate.Group>
       )}
+      <ConfirmDialog open={!!refused} verb="Replace" noun="arrangement" pending={save.isPending || board.isFetching}
+        error={save.isError && !(save.error instanceof ApiError && save.error.status === 409) ? save.error.message : undefined}
+        description="Somebody else changed the charts of this experiment while you edited them. Replacing removes their changes; cancel to keep editing yours."
+        onCancel={() => setRefused(undefined)} onConfirm={() => void replaceCharts()} />
+      <ConfirmDialog open={resetting} verb="Delete" noun="arrangement" pending={reset.isPending} error={reset.error?.message}
+        description="Everybody in the project sees the default charts of this experiment again."
+        onCancel={() => { reset.reset(); setResetting(false) }}
+        onConfirm={() => reset.mutate(undefined, { onSuccess: () => { setResetting(false); setEditing(undefined) } })} />
     </DataBodyTemplate>
   )
 }

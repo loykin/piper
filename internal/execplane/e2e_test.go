@@ -584,6 +584,17 @@ func newE2EServerWithDirAndStorage(t *testing.T, outputDir, storageURL string) (
 	return p, srv
 }
 
+// stopServiceAtEnd ends the service before the test's directory is removed: one that
+// is still starting would write into it, and one that runs would outlive the test.
+func stopServiceAtEnd(t *testing.T, p *App, name string) {
+	t.Helper()
+	t.Cleanup(func() {
+		if err := p.StopService(context.Background(), e2eProjectID, name); err != nil {
+			t.Errorf("stop service %s: %v", name, err)
+		}
+	})
+}
+
 // postService submits a ModelService YAML to POST /services{query}.
 func postService(t *testing.T, serverURL, query, yaml string) {
 	t.Helper()
@@ -654,9 +665,7 @@ func TestE2E_OnSuccessDeployTriggersRedeploy(t *testing.T) {
 	storageURL := fmt.Sprintf("s3://%s?endpoint=%s&s3ForcePathStyle=true&accessKey=test&secretKey=test", e2eBucket, fakeSrv.URL)
 
 	piperInst, srv := newE2EServerWithDirAndStorage(t, outputDir, storageURL)
-	t.Cleanup(func() {
-		_ = piperInst.StopService(context.Background(), "", serviceName)
-	})
+	stopServiceAtEnd(t, piperInst, serviceName)
 
 	// Pipeline YAML with on_success.deploy wired to our service.
 	pipelineYAML := fmt.Sprintf(`
@@ -936,7 +945,7 @@ func TestE2E_GitSourcePipelineToServing(t *testing.T) {
 	storageURL := fmt.Sprintf("s3://%s?endpoint=%s&s3ForcePathStyle=true&accessKey=test&secretKey=test", e2eBucket, fakeSrv.URL)
 
 	piperInst, srv := newE2EServerWithDirAndStorage(t, outputDir, storageURL)
-	t.Cleanup(func() { _ = piperInst.StopService(context.Background(), "", serviceName) })
+	stopServiceAtEnd(t, piperInst, serviceName)
 
 	const (
 		gitUser  = "model-user"

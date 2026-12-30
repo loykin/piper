@@ -170,6 +170,9 @@ Every key is under its project:
     `InputDir` uses the same layout.
   - `OutputDir/cache/` (`objectkey.CacheRoot`): staged copies of
     remote-store objects at their key, made by `HostFolders.Folder`.
+  - `OutputDir/prepared/` (`objectkey.PreparedRoot`): what steps with
+    `run.reuse_prepare` made, `prepared/projects/<p>/<key>` (`internal/prepared`).
+    Its `<key>.lock` stays when the directory is deleted.
 - A lint (`scripts/check-objectkey.sh`, run by `make lint` in CI) fails on
   a string literal starting with `projects/` or `snapshots/`, the literal
   `"/runs/"`, or `filepath.Join(…OutputDir…, …RunID…)` outside

@@ -79,8 +79,8 @@ the tunnel dispatch. It runs, in order, and any error aborts the delete:
 2. `statsstore.Store.PurgeProject`.
 3. `projectcleanup.RemoveStorage`:
    `storage.DeletePrefix(objectkey.Project(p))`, then remove the
-   `objectkey.Project(p)` directories under the local work and cache roots
-   (`objectkey.WorkRoot`, `objectkey.CacheRoot`).
+   `objectkey.Project(p)` directories under the local work, cache and prepared
+   roots (`objectkey.WorkRoot`, `CacheRoot`, `PreparedRoot`).
 4. The owner's `projects` row delete; every project-owned execution table
    goes with it through `ON DELETE CASCADE`. The
    history tables keep no FK and follow retention (above).

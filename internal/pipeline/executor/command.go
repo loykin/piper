@@ -76,7 +76,14 @@ func (e *CommandExecutor) Execute(ctx context.Context, step *pipeline.Step, cfg 
 		stderr = os.Stderr
 	}
 
-	if err := runPrepare(ctx, step, env, workDir, stdout, stderr); err != nil {
+	if step.Run.ReusePrepare {
+		prepared, done, err := prepareReused(ctx, step, cfg, env, workDir, stdout, stderr)
+		if err != nil {
+			return "", err
+		}
+		defer done() // the command uses it
+		env = prepared
+	} else if err := runPrepare(ctx, step, env, workDir, stdout, stderr); err != nil {
 		return "", err
 	}
 

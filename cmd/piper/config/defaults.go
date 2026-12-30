@@ -18,7 +18,10 @@ func Defaults() RootConfig {
 			Spool:   StatsSpoolConfig{MaxBytes: 1 << 30},
 			Metrics: StatsBackendConfig{ManageRetention: true},
 		},
-		Runtime: RuntimeConfig{WorkloadAddr: DefaultWorkloadAddr},
+		Runtime: RuntimeConfig{
+			WorkloadAddr: DefaultWorkloadAddr,
+			Baremetal:    &RuntimeBaremetalConfig{PreparedTTL: 7 * 24 * time.Hour},
+		},
 		Server: ServerConfig{
 			DataDir:  "./piper-outputs",
 			Schedule: ScheduleConfig{MisfirePolicy: "run_once", MisfireGracePeriod: 5 * time.Minute},

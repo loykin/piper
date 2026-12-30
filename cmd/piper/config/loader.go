@@ -242,6 +242,10 @@ func registerDefaults(v *viper.Viper, value reflect.Value, prefix string) {
 			key = prefix + "." + name
 		}
 		fv := value.Field(i)
+		if fv.Kind() == reflect.Pointer && !fv.IsNil() {
+			registerDefaults(v, fv.Elem(), key)
+			continue
+		}
 		if fv.Kind() == reflect.Pointer {
 			registerDefaults(v, reflect.New(fv.Type().Elem()).Elem(), key)
 			continue

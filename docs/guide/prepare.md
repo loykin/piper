@@ -21,17 +21,52 @@
 - When one fails, the step fails with `prepare[1] failed` and the command does not run.
 - Each entry is a program and its arguments. For a shell line, write
   `["sh", "-c", "the line"]`.
-- A work directory is new for every attempt, so `prepare` runs each time.
+- A work directory is new for every attempt, so `prepare` runs each time, unless the
+  step [reuses](#reuse-what-prepare-made) what it made.
 
 It is the same on every runtime. What differs is where packages come from:
 
 | Runtime | Packages |
 |---|---|
-| Bare metal | The host's. Make a `.venv` as above, so that steps do not share packages. The editor's Python and Notebook tasks have these lines already. |
+| Bare metal | The host's. Make a `.venv` as above, so that steps do not share packages. The editor's Python and Notebook tasks have these lines already, with reuse on. |
 | Docker, Kubernetes | The image's. Prefer an image that has them. Use `prepare` for a few more. |
 
 In the editor these are the **Prepare** lines of a task; the `pip` and `uv` buttons
 add the lines that install from `requirements.txt` and `pyproject.toml`.
+
+### Reuse what prepare made
+
+On bare metal, installing packages for every run takes time and disk. With
+`reuse_prepare`, a step installs into `$PIPER_PREPARED_DIR`, and a later step that would
+make the same uses it again:
+
+```yaml
+      run:
+        reuse_prepare: true
+        prepare:
+          - ["sh", "-c", 'python3 -m venv "$PIPER_PREPARED_DIR"/.venv']
+          - ["sh", "-c", '"$PIPER_PREPARED_DIR"/.venv/bin/python -m pip install -q -r requirements.txt']
+        command: ["sh", "-c", '"$PIPER_PREPARED_DIR"/.venv/bin/python "$PIPER_SCRIPT_PATH"']
+```
+
+- `prepare` runs again when something it names changed: a line, a file such as
+  `requirements.txt` and the files that one names, a directory of the source (`.` with
+  `pip install .`), a variable's value, a program such as `python3`, or the step's `env`.
+- It does not see what is not named. `pip install numpy` keeps the version it first
+  got: write the version to get another. With pyenv, `python3` is always the same small
+  program: write `python3.12`.
+- Of steps that start together, one runs `prepare` and the others wait. The log says so,
+  and says `prepare skipped` when a step used what was there.
+- Steps share the directory while they run, so `command` must not change it. What
+  `prepare` writes elsewhere is not there when it is skipped.
+- Only steps of the same project share. The server deletes a directory that no step used
+  for 7 days (`runtime.baremetal.prepared_ttl`, `0s` for never), and all of a project
+  with the project.
+- On Docker and Kubernetes nothing is kept: the same YAML works, and `prepare` runs
+  every time.
+
+In the editor this is **Reuse the Prepared Environment**. Turning it on or off also moves
+the `.venv` in the lines.
 
 ## A notebook
 

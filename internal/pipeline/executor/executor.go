@@ -29,6 +29,9 @@ type ExecConfig struct {
 	Stderr      io.Writer         // if nil, defaults to os.Stderr
 	Vars        proto.BuiltinVars // system-injected builtin variables
 	ResolvedEnv []string          // env from credentials (proto.Task.Env)
+	// PreparedDir names the directory of a prepare key that this host keeps
+	// between runs; nil where nothing is kept.
+	PreparedDir func(key string) string
 }
 
 // fetchDir returns the directory into which this step's source will be fetched.

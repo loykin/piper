@@ -62,3 +62,23 @@ func TestApplyDefaultsMergesAStepsPodTemplate(t *testing.T) {
 		}
 	}
 }
+
+func TestReusePrepareNeedsThePreparedDir(t *testing.T) {
+	for name, tc := range map[string]struct {
+		reuse            bool
+		prepare, command string
+		ok               bool
+	}{
+		"both":           {true, "make $PIPER_PREPARED_DIR", "use $PIPER_PREPARED_DIR", true},
+		"neither":        {false, "make .venv", "use .venv", true},
+		"made elsewhere": {true, "make .venv", "use .venv", false},
+		"not reused":     {false, "make .venv", "use $PIPER_PREPARED_DIR", false},
+	} {
+		p := &Pipeline{Metadata: manifest.ObjectMeta{Name: "p"}, Spec: PipelineSpec{Steps: []Step{{Name: "s", Run: Run{
+			ReusePrepare: tc.reuse, Prepare: [][]string{{"sh", "-c", tc.prepare}}, Command: []string{"sh", "-c", tc.command},
+		}}}}}
+		if err := p.Validate(); (err == nil) != tc.ok {
+			t.Errorf("%s = %v", name, err)
+		}
+	}
+}

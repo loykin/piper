@@ -21,6 +21,8 @@ import (
 type AgentExecConfig struct {
 	OutputDir string
 	InputDir  string
+	// PreparedRoot is Config.PreparedRoot; empty keeps nothing between runs.
+	PreparedRoot string
 	// TaskFile is the environment-side path to the proto.Task JSON file the
 	// driver wrote (WriteTaskFile) or mounted. The task travels only as a
 	// file, so secret-bearing task env never appears in argv.
@@ -50,6 +52,9 @@ func BuildAgentExec(cfg AgentExecConfig) ([]string, error) {
 	}
 	if cfg.InputDir != "" {
 		args = append(args, "--input-dir="+cfg.InputDir)
+	}
+	if cfg.PreparedRoot != "" {
+		args = append(args, "--prepared-root="+cfg.PreparedRoot)
 	}
 	return args, nil
 }

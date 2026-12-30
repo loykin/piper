@@ -12,14 +12,15 @@ spec:
       run:
         path: "train_iris.ipynb"
         prepare:
-          - ["sh", "-c", "python3 -m venv .venv"]
-          - ["sh", "-c", ".venv/bin/python -m pip install -q papermill ipykernel"]
-          - ["sh", "-c", ".venv/bin/python -m ipykernel install --prefix .venv --name piper-step"]
-          - ["sh", "-c", ".venv/bin/python -m pip install -q -r requirements.txt"]
+          - ["sh", "-c", "python3 -m venv \"$PIPER_PREPARED_DIR\"/.venv"]
+          - ["sh", "-c", "\"$PIPER_PREPARED_DIR\"/.venv/bin/python -m pip install -q papermill ipykernel"]
+          - ["sh", "-c", "\"$PIPER_PREPARED_DIR\"/.venv/bin/python -m ipykernel install --prefix \"$PIPER_PREPARED_DIR\"/.venv --name piper-step"]
+          - ["sh", "-c", "\"$PIPER_PREPARED_DIR\"/.venv/bin/python -m pip install -q -r requirements.txt"]
+        reuse_prepare: true
         command:
           - "sh"
           - "-ec"
-          - ".venv/bin/papermill -k piper-step --log-output \"$PIPER_SCRIPT_PATH\" \"$PIPER_OUTPUT_DIR/executed.ipynb\" -f \"$PIPER_PARAMS_FILE\""
+          - "\"$PIPER_PREPARED_DIR\"/.venv/bin/papermill -k piper-step --log-output \"$PIPER_SCRIPT_PATH\" \"$PIPER_OUTPUT_DIR/executed.ipynb\" -f \"$PIPER_PARAMS_FILE\""
         deps:
           - "requirements.txt"
       params:

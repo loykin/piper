@@ -142,8 +142,8 @@ func ProjectOf(key string) (p string, ok bool) {
 
 // LocalPath maps a key (or key prefix) onto a local root:
 // filepath.Join(root, filepath.FromSlash(key)). Local roots are
-// OutputDir/work (step workspaces) and OutputDir/cache (staged copies of
-// remote-store objects).
+// OutputDir/work (step workspaces), OutputDir/cache (staged copies of
+// remote-store objects) and OutputDir/prepared (what prepare commands made).
 func LocalPath(root, key string) string {
 	return filepath.Join(root, filepath.FromSlash(key))
 }
@@ -183,6 +183,13 @@ func WorkRoot(outputDir string) string {
 // LocalPath(CacheRoot(outputDir), key).
 func CacheRoot(outputDir string) string {
 	return filepath.Join(outputDir, "cache")
+}
+
+// PreparedRoot is the root of the directories that prepare commands made for
+// reuse (internal/prepared): OutputDir/prepared. A project's are under
+// LocalPath(PreparedRoot(outputDir), Project(p)).
+func PreparedRoot(outputDir string) string {
+	return filepath.Join(outputDir, "prepared")
 }
 
 // StepWorkspace is a step's workspace directory under root (a WorkRoot):

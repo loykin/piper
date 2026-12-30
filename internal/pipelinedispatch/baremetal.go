@@ -26,7 +26,9 @@ type BaremetalBackendConfig struct {
 	RemoteStore bool
 	// WorkRoot is the steps' output root (objectkey.WorkRoot).
 	WorkRoot string
-	Complete func(proto.TaskResult) error
+	// PreparedRoot is where steps keep prepared directories (objectkey.PreparedRoot).
+	PreparedRoot string
+	Complete     func(proto.TaskResult) error
 
 	// Driver overrides the constructed baremetaldriver.Driver. Test-only; nil
 	// in production builds the real driver via baremetaldriver.New.
@@ -42,9 +44,10 @@ func NewBaremetalBackend(cfg BaremetalBackendConfig) (*BaremetalBackend, error) 
 	driver := cfg.Driver
 	if driver == nil {
 		d, err := baremetaldriver.New(baremetaldriver.Config{
-			MetaDir:     cfg.MetaDir,
-			WorkRoot:    cfg.WorkRoot,
-			RemoteStore: cfg.RemoteStore,
+			MetaDir:      cfg.MetaDir,
+			WorkRoot:     cfg.WorkRoot,
+			PreparedRoot: cfg.PreparedRoot,
+			RemoteStore:  cfg.RemoteStore,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("baremetal runtime backend: %w", err)

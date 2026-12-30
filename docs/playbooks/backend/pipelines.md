@@ -31,9 +31,17 @@
   | `PIPER_PARAMS_FILE` | always; YAML file of the run's params, types preserved | `CommandExecutor` (`internal/pipeline/executor/command.go`) |
   | `PIPER_PARAM_<name>` | one per param, name as given; a string as is, anything else as JSON (`proto.ParamText`, which the MLflow export uses too) | same |
   | `PIPER_SCRIPT_PATH` | only when the step has `run.path` or a fetched source | same |
+  | `PIPER_PREPARED_DIR` | only with `run.reuse_prepare`; the directory that `prepare` makes | `prepareReused` (`internal/pipeline/executor/reuse.go`) |
 
   Adding a variable means adding it in the code above and to this table in
   the same change.
+- **Reusing what `prepare` made** (`run.reuse_prepare`,
+  [why](../../design/reuse-prepare.md)). The agent takes the directory from
+  `internal/prepared`, which locks it: shared while a step uses it, exclusive while one
+  makes or deletes it. Its name is `prepareKey`: the commands and what their text names.
+  Do not add a tool's own files or commands there; the text must name them. The path must
+  stay the same for one key, because what is in it (a venv's scripts) holds it. The agent
+  has the directory only with `--prepared-root`, so a container makes it every time.
 - **Step metrics.** What a step writes to report metrics (`.metrics.json`,
   `PIPER_METRIC` lines) is documented for users in the README's
   [Step metrics](../../../README.md#step-metrics); change it there with the
@@ -51,7 +59,7 @@
   ([storage](storage.md#configuration-and-reachability)). The agent opens
   the store only from `task.Access` and refuses to start without it.
   `piper agent exec` argv is only `--task-file`, `--result-file`,
-  `--input-dir` and `--output-dir`
+  `--input-dir`, `--output-dir` and, on baremetal, `--prepared-root`
   (`agent.BuildAgentExec`); no store URL
   or token is ever on argv or in the container's env.
 - A step using `$PIPER_SCRIPT_PATH` needs `run.path` or a git source

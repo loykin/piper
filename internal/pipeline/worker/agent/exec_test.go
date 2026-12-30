@@ -37,6 +37,20 @@ func TestBuildAgentExecPassesTheTaskOnlyAsAFile(t *testing.T) {
 	}
 }
 
+func TestBuildAgentExecPreparedRoot(t *testing.T) {
+	cfg := AgentExecConfig{TaskFile: "/t.json", ResultFile: "/r.json"}
+	for root, want := range map[string]bool{"": false, "/data/prepared": true} {
+		cfg.PreparedRoot = root
+		args, err := BuildAgentExec(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(strings.Join(args, " "), "--prepared-root"); got != want {
+			t.Errorf("%q: args = %v", root, args)
+		}
+	}
+}
+
 func TestTruncateForTerminationLogStaysReadable(t *testing.T) {
 	data, err := WriteAgentResult(truncateForTerminationLog(proto.TaskResult{TaskID: "r:s", Error: "boom " + strings.Repeat("\"\n", 5000)}))
 	if err != nil || len(data) > 4096 {

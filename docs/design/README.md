@@ -89,7 +89,7 @@ Migrations, config changes, and what an existing data_dir sees.
 
 ## Existing design docs
 
-Except for agent-run-requests, example-pipeline, experiment-comparison, federation, host-servers, member-runtime, project-files, review-agent-executions,
+Except for agent-run-requests, example-pipeline, experiment-comparison, federation, host-servers, member-runtime, project-files, reuse-prepare, review-agent-executions,
 role-aware-ui, run-metric-comparison, service-port, service-prepare, service-exposure-templates, service-notebook-logs, tensorboard and workload-logs, these predate the change-request
 rule and still carry full design text. Their status lines say where the code and playbooks
 win; merge their lasting content into the tree when they are next reworked.
@@ -111,6 +111,7 @@ win; merge their lasting content into the tree when they are next reworked.
 | [pipeline-execution-templates](pipeline-execution-templates.md) | Implemented | [pipelines-agent](../architecture/components.md#pipelines-agent), [contract-step](../architecture/components.md#contract-step) |
 | [project-files](project-files.md) | Implemented | [storage](../architecture/components.md#storage), [pipelines-lifecycle](../architecture/components.md#pipelines-lifecycle), [pipelines-templates](../architecture/components.md#pipelines-templates), [retention-deletion](../architecture/components.md#retention-deletion), [ui](../architecture/components.md#ui), [contract-rest](../architecture/components.md#contract-rest) |
 | [retry-continues-the-run](retry-continues-the-run.md) | Implemented | [pipelines-lifecycle](../architecture/components.md#pipelines-lifecycle), [pipelines-queue](../architecture/components.md#pipelines-queue), [contract-rest](../architecture/components.md#contract-rest) |
+| [reuse-prepare](reuse-prepare.md) | Implemented | [pipelines-agent](../architecture/components.md#pipelines-agent), [retention-deletion](../architecture/components.md#retention-deletion), [ui](../architecture/components.md#ui), [contract-step](../architecture/components.md#contract-step), [contract-manifest](../architecture/components.md#contract-manifest) |
 | [review-agent-executions](review-agent-executions.md) | Implemented | [notebooks](../architecture/components.md#notebooks), [ui](../architecture/components.md#ui), [contract-rest](../architecture/components.md#contract-rest) |
 | [role-aware-ui](role-aware-ui.md) | Implemented | [projects-auth](../architecture/components.md#projects-auth), viewers (removed), [ui](../architecture/components.md#ui), [contract-rest](../architecture/components.md#contract-rest) |
 | [run-metric-comparison](run-metric-comparison.md) | Implemented | [logs-metrics](../architecture/components.md#logs-metrics), [pipelines-lifecycle](../architecture/components.md#pipelines-lifecycle), [ui](../architecture/components.md#ui), [contract-rest](../architecture/components.md#contract-rest) |

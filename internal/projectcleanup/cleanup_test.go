@@ -552,7 +552,7 @@ func TestRemoveStorageDeletesTheProjectPrefixes(t *testing.T) {
 	}
 	outputDir := t.TempDir()
 	var kept []string
-	for _, root := range []string{objectkey.WorkRoot(outputDir), objectkey.CacheRoot(outputDir)} {
+	for _, root := range []string{objectkey.WorkRoot(outputDir), objectkey.CacheRoot(outputDir), objectkey.PreparedRoot(outputDir)} {
 		for _, p := range []string{"proj-a", "proj-ab"} {
 			dir := objectkey.LocalPath(root, objectkey.Run(p, "run-1"))
 			if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -573,7 +573,7 @@ func TestRemoveStorageDeletesTheProjectPrefixes(t *testing.T) {
 	if objs, err := store.List(ctx, objectkey.Project("proj-ab"), ""); err != nil || len(objs) != 1 {
 		t.Fatalf("proj-ab objects after cleanup = %#v, %v; want untouched", objs, err)
 	}
-	for _, root := range []string{objectkey.WorkRoot(outputDir), objectkey.CacheRoot(outputDir)} {
+	for _, root := range []string{objectkey.WorkRoot(outputDir), objectkey.CacheRoot(outputDir), objectkey.PreparedRoot(outputDir)} {
 		if _, err := os.Stat(objectkey.LocalPath(root, objectkey.Project("proj-a"))); !os.IsNotExist(err) {
 			t.Fatalf("proj-a directory under %s survived: %v", root, err)
 		}

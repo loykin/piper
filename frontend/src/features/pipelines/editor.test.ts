@@ -7,7 +7,7 @@ import {
   parsePipelineDraftYaml,
   shellCommand,
 } from './editor'
-import { applyPreparePreset, autoMatchGitCredential, defaultTask, draftProblems, environmentDefaults, preparePresetLines } from './editorModel'
+import { applyPreparePreset, autoMatchGitCredential, defaultTask, draftProblems, environmentDefaults, preparePresetLines, withReusePrepare } from './editorModel'
 
 function sampleDraft() {
   const draft = defaultPipelineDraft()
@@ -143,7 +143,8 @@ describe('task templates', () => {
   it('differs by runtime only in the environment', () => {
     const bare = defaultTask('notebook', 0, 'baremetal')
     const docker = defaultTask('notebook', 0, 'docker')
-    expect(bare.prepare[0]).toBe('python3 -m venv .venv')
+    expect(bare.prepare[0]).toBe('python3 -m venv "$PIPER_PREPARED_DIR"/.venv')
+    expect([bare.reusePrepare, docker.reusePrepare]).toEqual([true, false])
     expect(bare.command.join(' ')).toContain('-k piper-step')
     expect(docker.prepare.join('\n')).not.toContain('.venv')
     expect(bare.outputs).toEqual(docker.outputs)
@@ -172,7 +173,7 @@ describe('New Version of a template the editor made', () => {
   it('reopens without a Design-loss warning', () => {
     const task = defaultTask('notebook', 0, 'baremetal')
     task.sourcePath = 'train.ipynb'
-    task.prepare.push('.venv/bin/python -m pip install -q scikit-learn')
+    task.prepare.push('"$PIPER_PREPARED_DIR"/.venv/bin/python -m pip install -q scikit-learn')
     task.params = [{ key: 'n_estimators', value: '120' }]
     const submitted = buildPipelineDraftYaml({ ...defaultPipelineDraft(), name: 'iris', steps: [task] })
     expect(findPipelineDraftYamlDifference(submitted, parsePipelineDraftYaml(submitted))).toBeNull()
@@ -185,6 +186,31 @@ describe('prepare presets', () => {
     expect(preparePresetLines('pip', 'k8s')).toEqual(['python3 -m pip install -q -r requirements.txt'])
     expect(preparePresetLines('uv', 'baremetal')[1]).toBe('.venv/bin/python -m uv pip install --python .venv/bin/python -r pyproject.toml')
     expect(preparePresetLines('uv', 'docker')[1]).toBe('python3 -m uv pip install --system -r pyproject.toml')
+  })
+})
+
+describe('withReusePrepare', () => {
+  it('moves the environment and back, presets included', () => {
+    const task = defaultTask('notebook', 0, 'baremetal')
+    Object.assign(task, applyPreparePreset(task, 'uv', 'baremetal'))
+    const off = withReusePrepare(task, false)
+    expect([...off.prepare, ...off.command].join('\n')).not.toContain('PIPER_PREPARED_DIR')
+    expect(off.prepare).toContain('.venv/bin/python -m uv pip install --python .venv/bin/python -r pyproject.toml')
+    expect(withReusePrepare(off, true)).toEqual(task)
+    expect(withReusePrepare(task, true)).toEqual(task)
+  })
+
+  it('leaves other names alone', () => {
+    const { prepare } = withReusePrepare({ prepare: ['cp my.venv .venvs /opt/.venv/x'], command: [] }, true)
+    expect(prepare).toEqual(['cp my.venv .venvs /opt/.venv/x'])
+  })
+
+  it('names what the server would refuse', () => {
+    const task = { ...defaultTask('python', 0, 'baremetal'), sourcePath: 'a.py' }
+    const problems = (step: typeof task) => draftProblems({ ...defaultPipelineDraft(), steps: [step] }, 'baremetal')
+    expect(problems(task)).toEqual([])
+    expect(problems({ ...task, prepare: [] })[0]).toContain('no Prepare line')
+    expect(problems({ ...task, reusePrepare: false })[0]).toContain('does not reuse')
   })
 })
 
@@ -206,9 +232,9 @@ describe('applyPreparePreset', () => {
   // The snapshot holds only the entry file and deps, so the file a preset
   // installs from has to be added to deps or the line fails at run time.
   it('adds the preset file to deps once', () => {
-    const once = applyPreparePreset({ prepare: [], deps: [] }, 'pip', 'docker')
+    const once = applyPreparePreset({ prepare: [], deps: [], reusePrepare: false }, 'pip', 'docker')
     expect(once.deps).toEqual(['requirements.txt'])
-    expect(applyPreparePreset(once, 'pip', 'docker').deps).toEqual(['requirements.txt'])
-    expect(applyPreparePreset({ prepare: [], deps: [] }, 'uv', 'k8s').deps).toEqual(['pyproject.toml'])
+    expect(applyPreparePreset({ ...once, reusePrepare: false }, 'pip', 'docker').deps).toEqual(['requirements.txt'])
+    expect(applyPreparePreset({ prepare: [], deps: [], reusePrepare: false }, 'uv', 'k8s').deps).toEqual(['pyproject.toml'])
   })
 })

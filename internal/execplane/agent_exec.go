@@ -35,6 +35,7 @@ func runEmbeddedAgentExec() int {
 	taskFile := fs.String("task-file", "", "")
 	outputDir := fs.String("output-dir", "", "")
 	inputDir := fs.String("input-dir", "", "")
+	preparedRoot := fs.String("prepared-root", "", "")
 	resultFile := fs.String("result-file", "", "")
 
 	args := os.Args[3:] // strip "agent exec"
@@ -80,12 +81,13 @@ func runEmbeddedAgentExec() int {
 	log.SetOutput(stepLog.Writer(workloadlog.StreamStderr))
 
 	r, err := agentpkg.New(agentpkg.Config{
-		Log:       stepLog,
-		Access:    task.Access,
-		OutputDir: *outputDir,
-		InputDir:  *inputDir,
-		GitUser:   pdriver.EnvValue(task.Env, "PIPER_GIT_USER"),
-		GitToken:  pdriver.EnvValue(task.Env, "PIPER_GIT_TOKEN"),
+		Log:          stepLog,
+		Access:       task.Access,
+		OutputDir:    *outputDir,
+		InputDir:     *inputDir,
+		PreparedRoot: *preparedRoot,
+		GitUser:      pdriver.EnvValue(task.Env, "PIPER_GIT_USER"),
+		GitToken:     pdriver.EnvValue(task.Env, "PIPER_GIT_TOKEN"),
 	})
 	if err != nil {
 		slog.Error("agent exec: init runner", "err", err)

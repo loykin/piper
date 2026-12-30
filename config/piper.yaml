@@ -110,6 +110,10 @@ runtime:
   baremetal:
     meta_dir: ./piper-data/pipeline-meta
     concurrency: 4
+    # Steps with run.reuse_prepare keep what their prepare commands made in
+    # <data_dir>/prepared/. One that no step used for this long is deleted;
+    # 0s keeps them. Each Member has its own.
+    # prepared_ttl: 168h
 
 # Docker alternative — containers run directly on the Piper host.
 # runtime:

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { FormField, WorkbenchBodyTemplate } from '@loykin/designkit'
+import { Checkbox, FormField, WorkbenchBodyTemplate } from '@loykin/designkit'
 import { ArrowDown, ArrowUp, FolderOpen, Plus, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
@@ -10,7 +10,7 @@ import { EnvVarEditor } from '@/features/credentials/components/EnvVarEditor'
 import { emptyEnvVarDraft } from '@/shared/env'
 import { commandText, shellCommand, type PipelineStepDraft } from '../../editor'
 import { runtimeLabel } from '@/features/system/runtime'
-import { applyPreparePreset, emptyPair, SOURCE_LABELS, taskNameProblem } from '../../editorModel'
+import { applyPreparePreset, emptyPair, SOURCE_LABELS, taskNameProblem, withReusePrepare } from '../../editorModel'
 import type { TemplateDraftEditor } from '../../useTemplateDraft'
 import { DepBrowseDropdown, FileBrowseDropdown } from './BrowseDropdowns'
 import { PairSection } from './PairSection'
@@ -164,6 +164,22 @@ export function TaskEditorPane({
               placeholder={'python3 -m pip install -r requirements.txt'}
             />
           </FormField>
+
+          {(runtime === 'baremetal' || task.reusePrepare) && (
+            <div>
+              <Label className="flex items-center gap-2 text-sm font-normal">
+                <Checkbox
+                  checked={task.reusePrepare}
+                  onCheckedChange={checked => updateTask(index, withReusePrepare(task, checked === true))}
+                />
+                Reuse the Prepared Environment
+              </Label>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Prepare runs again only when its lines, the files they name or their programs change. It must install
+                into <code>$PIPER_PREPARED_DIR</code>.
+              </p>
+            </div>
+          )}
 
           <FormField
             label="Command"

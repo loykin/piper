@@ -57,6 +57,9 @@ export interface PipelineStepDraft {
   sourcePath: string
   // One shell command per line; each line is written as [sh, -c, line].
   prepare: string[]
+  // run.reuse_prepare: the prepare lines make $PIPER_PREPARED_DIR, which a
+  // later run of the same lines and files uses again.
+  reusePrepare: boolean
   deps: string[]
   dependsOn: string[]
   // run.command as the YAML has it; the form shows it through commandText.
@@ -145,6 +148,7 @@ export function defaultPipelineStep(index = 0, type: PipelineTaskType = 'command
     type,
     sourcePath: '',
     prepare: [],
+    reusePrepare: false,
     deps: [],
     dependsOn: index > 0 ? [nextStepName(index - 1)] : [],
     command: [],
@@ -251,6 +255,7 @@ export function parsePipelineDraftYaml(yaml: string): PipelineDraft {
       // The field holds one entry per line, so one with a line break is read as
       // several, which the Design-loss check flags.
       prepare: Array.isArray(run.prepare) ? run.prepare.flatMap(argv => prepareLineFromYaml(argv).split('\n')) : [],
+      reusePrepare: run.reuse_prepare === true,
       deps: Array.isArray(run.deps) ? run.deps.map(String) : [],
       dependsOn: Array.isArray(step.depends_on) ? step.depends_on.map(String) : [],
       command: Array.isArray(run.command) ? run.command.map(String) : [],
@@ -483,6 +488,7 @@ export function buildPipelineDraftYaml(draft: PipelineDraft): string {
         lines.push(`          - ["sh", "-c", ${JSON.stringify(line)}]`)
       }
     }
+    if (step.reusePrepare) lines.push('        reuse_prepare: true')
     if (step.command.length > 0) {
       lines.push('        command:')
       for (const arg of step.command) {
@@ -526,6 +532,12 @@ export function validatePipelineDraft(draft: PipelineDraft): string[] {
       // A task read back from YAML has no palette type, only a path. The
       // server rejects $PIPER_SCRIPT_PATH without one; say so before submit.
       messages.push(`Task "${step.name}" uses $PIPER_SCRIPT_PATH but has no source file.`)
+    }
+    const makesPreparedDir = step.prepare.some(line => line.includes('PIPER_PREPARED_DIR'))
+    if (step.reusePrepare && !makesPreparedDir) {
+      messages.push(`Task "${step.name}" reuses its prepared environment, but no Prepare line writes to $PIPER_PREPARED_DIR.`)
+    } else if (!step.reusePrepare && (makesPreparedDir || step.command.some(arg => arg.includes('PIPER_PREPARED_DIR')))) {
+      messages.push(`Task "${step.name}" uses $PIPER_PREPARED_DIR but does not reuse its prepared environment.`)
     }
     if (!commandText(step.command).trim()) {
       messages.push(`Task "${step.name}" needs a command.`)

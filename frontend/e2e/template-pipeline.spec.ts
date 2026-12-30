@@ -27,15 +27,17 @@ spec:
         deps:
           - support
         # The editor's Notebook template for a baremetal installation: the
-        # step builds its own venv and kernel (taskTemplate in editorModel.ts).
+        # step builds a venv and kernel that later runs reuse (taskTemplate in
+        # editorModel.ts).
         prepare:
-          - ["sh", "-c", "python3 -m venv .venv"]
-          - ["sh", "-c", ".venv/bin/python -m pip install -q papermill ipykernel"]
-          - ["sh", "-c", ".venv/bin/python -m ipykernel install --prefix .venv --name piper-step"]
+          - ["sh", "-c", "python3 -m venv \\"$PIPER_PREPARED_DIR\\"/.venv"]
+          - ["sh", "-c", "\\"$PIPER_PREPARED_DIR\\"/.venv/bin/python -m pip install -q papermill ipykernel"]
+          - ["sh", "-c", "\\"$PIPER_PREPARED_DIR\\"/.venv/bin/python -m ipykernel install --prefix \\"$PIPER_PREPARED_DIR\\"/.venv --name piper-step"]
+        reuse_prepare: true
         command:
           - sh
           - -c
-          - '.venv/bin/papermill -k piper-step --log-output "$PIPER_SCRIPT_PATH" "$PIPER_OUTPUT_DIR/executed.ipynb" -f "$PIPER_PARAMS_FILE"'
+          - '"$PIPER_PREPARED_DIR"/.venv/bin/papermill -k piper-step --log-output "$PIPER_SCRIPT_PATH" "$PIPER_OUTPUT_DIR/executed.ipynb" -f "$PIPER_PARAMS_FILE"'
       inputs:
         - name: seed
           from: prepare-data/seed
@@ -434,6 +436,39 @@ test('a command task gets the volume folder picked for it', async ({ page }) => 
   await page.getByRole('button', { name: 'Start Run', exact: true }).click()
   await page.waitForURL(new RegExp(`${uiBase}/runs/[^/]+$`))
   await expect(page.getByText('math_utils.py', { exact: true })).toBeVisible({ timeout: 30_000 })
+})
+
+test('a second run uses the environment that the first one prepared', async ({ page }) => {
+  await page.goto(`${uiBase}/pipelines/editor?source=notebook-volume&volume=frontend-e2e-volume&name=reuse-prepared`)
+  await page.getByRole('button', { name: 'Python Task', exact: true }).click()
+  await openLastTask(page)
+  await page.locator('#task-source').fill('scripts/summarize.py')
+
+  // The switch moves the .venv in the lines, both ways.
+  const prepare = page.locator('.cm-content').first()
+  const reuse = page.getByRole('checkbox', { name: 'Reuse the Prepared Environment' })
+  await expect(reuse).toBeChecked()
+  await expect(prepare).toHaveText('python3 -m venv "$PIPER_PREPARED_DIR"/.venv')
+  await reuse.click()
+  await expect(prepare).toHaveText('python3 -m venv .venv')
+  await reuse.click()
+  await expect(prepare).toHaveText('python3 -m venv "$PIPER_PREPARED_DIR"/.venv')
+
+  await replaceLastEditor(page, '"$PIPER_PREPARED_DIR"/.venv/bin/python -c "print(6 * 7)"')
+  await page.getByRole('button', { name: 'Submit', exact: true }).click()
+  await page.getByRole('button', { name: 'Submit Template' }).click()
+  await page.waitForURL(new RegExp(`${uiBase}/pipelines\\?name=reuse-prepared`))
+
+  const response = await page.request.get(`${backend}${projectBase}/pipeline-templates?name=reuse-prepared`)
+  const [template] = await response.json() as Array<{ id: string }>
+  for (const skipped of [false, true]) {
+    const started = await page.request.post(`${backend}${projectBase}/pipeline-templates/${template.id}/run`, { data: {} })
+    expect(started.ok()).toBeTruthy()
+    const { run_id: runID } = await started.json() as { run_id: string }
+    await page.goto(`${uiBase}/runs/${runID}`)
+    await expect(page.getByText('42', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText(/prepare skipped/)).toHaveCount(skipped ? 1 : 0)
+  }
 })
 
 test("a notebook task's parameters are read from the notebook, without replacing a typed value", async ({ page }) => {

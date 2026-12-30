@@ -22,6 +22,25 @@ func TestLoaderDecodesStatsRetention(t *testing.T) {
 	}
 }
 
+func TestLoaderPreparedTTL(t *testing.T) {
+	for text, want := range map[string]time.Duration{
+		"":                        7 * 24 * time.Hour,
+		"    concurrency: 2\n":    7 * 24 * time.Hour,
+		"    prepared_ttl: 0s\n":  0,
+		"    prepared_ttl: 48h\n": 48 * time.Hour,
+	} {
+		l := NewLoader()
+		l.SetConfigFile(writeConfig(t, "version: 4\nruntime:\n  type: baremetal\n  baremetal:\n"+text))
+		cfg, err := l.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Runtime.Baremetal == nil || cfg.Runtime.Baremetal.PreparedTTL != want {
+			t.Errorf("%q = %+v", text, cfg.Runtime.Baremetal)
+		}
+	}
+}
+
 func TestLoaderDecodesNotebookExecutionMLflowAndMCP(t *testing.T) {
 	l := NewLoader()
 	l.SetConfigFile(writeConfig(t, `version: 4

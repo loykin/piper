@@ -27,9 +27,11 @@ import (
 	"github.com/loykin/piper/internal/notebook/execution"
 	notebookmcp "github.com/loykin/piper/internal/notebook/execution/mcp"
 	"github.com/loykin/piper/internal/notify"
+	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/pipeline/run/mcptools"
+	"github.com/loykin/piper/internal/prepared"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/queue"
@@ -440,6 +442,9 @@ func New(cfg Config) (*App, error) {
 	p.retention.Register("stats", retention.JobFunc(p.cleanupStats))
 	p.retention.Register("notebook_history", retention.TTLPurge("notebook_history", cfg.Retention.NotebookHistoryTTL, repos.Notebook.PurgeHistoryBefore))
 	p.retention.Register("service_history", retention.TTLPurge("service_history", cfg.Retention.ServiceHistoryTTL, repos.Serving.PurgeHistoryBefore))
+	p.retention.Register("prepared", retention.TTLPurge("prepared", *cfg.Runtime.Baremetal.PreparedTTL, func(ctx context.Context, cutoff time.Time) (int64, error) {
+		return prepared.Purge(ctx, objectkey.PreparedRoot(cfg.OutputDir), cutoff)
+	}))
 
 	p.SetBackend(pipelineRuntime.backend)
 	p.liveStepLogs = pipelineRuntime.logs

@@ -40,7 +40,8 @@ type Deps struct {
 	RunRepo         run.Repository
 	Store           storage.Store
 	// OutputDir is the installation's local data root; the project's work
-	// and cache directories live under it (objectkey.WorkRoot, CacheRoot).
+	// cache and prepared directories live under it (objectkey.WorkRoot,
+	// CacheRoot, PreparedRoot).
 	OutputDir string
 }
 
@@ -69,13 +70,13 @@ func (d Deps) CleanupLiveResources(ctx context.Context, projectID string) error 
 
 // RemoveStorage deletes every object under the project's prefix
 // (objectkey.Project: run artifacts, template snapshots, uploads, including
-// objects no row references) and the project's local work and cache
-// directories. A failure aborts the project delete.
+// objects no row references) and the project's local work,
+// cache and prepared directories. A failure aborts the project delete.
 func (d Deps) RemoveStorage(ctx context.Context, projectID string) error {
 	if err := storage.DeletePrefix(ctx, d.Store, objectkey.Project(projectID)); err != nil {
 		return fmt.Errorf("projectcleanup: delete project objects: %w", err)
 	}
-	for _, root := range []string{objectkey.WorkRoot(d.OutputDir), objectkey.CacheRoot(d.OutputDir)} {
+	for _, root := range []string{objectkey.WorkRoot(d.OutputDir), objectkey.CacheRoot(d.OutputDir), objectkey.PreparedRoot(d.OutputDir)} {
 		if err := os.RemoveAll(objectkey.LocalPath(root, objectkey.Project(projectID))); err != nil {
 			return fmt.Errorf("projectcleanup: remove local project directory: %w", err)
 		}

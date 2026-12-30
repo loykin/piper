@@ -124,6 +124,9 @@ type RuntimeDockerConfig struct {
 type RuntimeBaremetalConfig struct {
 	MetaDir     string `mapstructure:"meta_dir" yaml:"meta_dir"`
 	Concurrency int    `mapstructure:"concurrency" yaml:"concurrency"`
+	// PreparedTTL keeps a directory made by a step with run.reuse_prepare this
+	// long after its last use; 0 keeps it.
+	PreparedTTL time.Duration `mapstructure:"prepared_ttl" yaml:"prepared_ttl"`
 }
 
 type LogConfig struct {

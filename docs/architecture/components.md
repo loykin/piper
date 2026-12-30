@@ -262,14 +262,17 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
   `internal/pipeline/worker/agent/runner.go`), and each attempt's log
   `projects/<p>/runs/<pipeline>/<run>/<step>.<attempt>.log` (`objectkey.StepLog`,
   `steplog.go`); its step workspace under
-  `projects/<p>/runs/<pipeline>/<run>/<step>` under its output root. Reads the store
+  `projects/<p>/runs/<pipeline>/<run>/<step>` under its output root; the directories
+  steps with `run.reuse_prepare` share, `OutputDir/prepared/projects/<p>/<key>`
+  (`internal/prepared`, baremetal only), which the `prepared` retention job deletes
+  through `prepared.Purge`. Reads the store
   only from the task file's `access` and refuses to start without it.
 - **Interfaces**: task file + step env ([contract-step](#contract-step));
   storage through `/store` with a project token (docker, k8s) or the
   server's own store (baremetal) ([contract-store](#contract-store)).
 - **Must not**: know tools or package managers.
 - **Code**: `internal/pipeline/worker/agent`, `internal/pipeline/executor`, `internal/srcfetch`,
-  `internal/redact`.
+  `internal/prepared`, `internal/redact`.
 - **ADRs**: [0003](../decisions/0003-executor-knows-no-tools.md).
 
 ### notebooks
@@ -443,7 +446,8 @@ Artifact store and the workload `/store`.
   installation (`App.DeleteProject`, reached through
   [contract-member-rpc](#contract-member-rpc) `DeleteProject`).
 - **Owns**: no rows of its own; it calls the owners' delete methods.
-  Jobs: `runs`, `stats`, `notebook_history`, `service_history`,
+  Jobs: `runs`, `stats`, `notebook_history`, `service_history`, `prepared`
+  (directories of `run.reuse_prepare`, [pipelines-agent](#pipelines-agent)),
   all registered in `execplane.New` (`internal/execplane/execplane.go`),
   a run that a service or a TensorBoard uses is kept past its TTL and `max_runs`.
   They are execution-plane startup work, so a Member runs them too; nothing is registered in `App.Serve`. There is no

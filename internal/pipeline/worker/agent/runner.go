@@ -21,6 +21,7 @@ import (
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/executor"
+	"github.com/loykin/piper/internal/prepared"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/srcfetch"
 	"github.com/loykin/piper/internal/storage"
@@ -40,6 +41,9 @@ type Config struct {
 	// staged at the same layout under InputDir. Both required.
 	OutputDir string
 	InputDir  string
+	// PreparedRoot is where this host keeps prepared directories
+	// (objectkey.PreparedRoot); empty in a container.
+	PreparedRoot string
 
 	// Git auth for source: git steps
 	GitToken string
@@ -239,6 +243,10 @@ func (r *Runner) execute(
 			Store:    r.store,
 			Snapshot: task.SourceSnapshot,
 		},
+	}
+
+	if root := r.cfg.PreparedRoot; root != "" {
+		cfg.PreparedDir = func(key string) string { return prepared.Path(root, task.ProjectID, key) }
 	}
 
 	execDir, err := executor.New(step).Execute(ctx, step, cfg)

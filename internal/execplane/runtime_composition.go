@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -60,6 +61,8 @@ const (
 	// defaultHostConcurrency bounds concurrent docker/baremetal steps on
 	// the Piper host.
 	defaultHostConcurrency = 4
+	// defaultPreparedTTL is how long an unused prepared directory is kept.
+	defaultPreparedTTL = 7 * 24 * time.Hour
 )
 
 // withDefaults fills the unset runtime settings. Unset (nil) TTL means "not
@@ -81,6 +84,9 @@ func (c RuntimeConfig) withDefaults() RuntimeConfig {
 	}
 	if c.Baremetal.Concurrency == 0 {
 		c.Baremetal.Concurrency = defaultHostConcurrency
+	}
+	if c.Baremetal.PreparedTTL == nil {
+		c.Baremetal.PreparedTTL = new(defaultPreparedTTL)
 	}
 	return c
 }
@@ -396,7 +402,7 @@ func composePipelineRuntime(cfg Config, prepareStep func(context.Context, *proto
 		return pipelineRuntime{backend: backend, logs: backend, validator: backend}, err
 	case RuntimeBaremetal:
 		backend, err := pipelinedispatch.NewBaremetalBackend(pipelinedispatch.BaremetalBackendConfig{
-			MetaDir: pipelineMetaDir(cfg), WorkRoot: objectkey.WorkRoot(cfg.OutputDir), Concurrency: cfg.Runtime.Baremetal.Concurrency, PrepareStep: prepareStep,
+			MetaDir: pipelineMetaDir(cfg), WorkRoot: objectkey.WorkRoot(cfg.OutputDir), PreparedRoot: objectkey.PreparedRoot(cfg.OutputDir), Concurrency: cfg.Runtime.Baremetal.Concurrency, PrepareStep: prepareStep,
 			Complete: complete,
 		})
 		return pipelineRuntime{backend: backend, logs: backend, validator: backend}, err

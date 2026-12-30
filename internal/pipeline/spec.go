@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"text/template"
 
@@ -61,6 +62,9 @@ func (p *Pipeline) Validate() error {
 			}
 		}
 		if err := validateScriptPathUse(s); err != nil {
+			return err
+		}
+		if err := validateReusePrepare(s); err != nil {
 			return err
 		}
 		for field, value := range map[string]string{
@@ -229,8 +233,11 @@ type Run struct {
 	CredentialRef string     `yaml:"credentialRef,omitempty" json:"credentialRef,omitempty"`
 	Deps          []string   `yaml:"deps,omitempty" json:"deps,omitempty"`       // extra files/dirs to snapshot alongside the entry point
 	Prepare       [][]string `yaml:"prepare,omitempty" json:"prepare,omitempty"` // commands run before the entry point
-	Dir           string     `yaml:"dir,omitempty" json:"dir,omitempty"`         // sub-directory name for the source checkout
-	Command       []string   `yaml:"command,omitempty" json:"command,omitempty"`
+	// ReusePrepare runs Prepare only when the directory it makes,
+	// $PIPER_PREPARED_DIR, was not made before from the same inputs.
+	ReusePrepare bool     `yaml:"reuse_prepare,omitempty" json:"reuse_prepare,omitempty"`
+	Dir          string   `yaml:"dir,omitempty" json:"dir,omitempty"` // sub-directory name for the source checkout
+	Command      []string `yaml:"command,omitempty" json:"command,omitempty"`
 }
 
 // ErrLocalSourceNeedsTemplate rejects a raw-YAML run or schedule whose steps
@@ -351,22 +358,35 @@ func validateScriptPathUse(s Step) error {
 	if s.Run.Path != "" || s.Run.Source == "git" {
 		return nil
 	}
-	uses := func(argv []string) bool {
-		for _, arg := range argv {
-			if strings.Contains(arg, "PIPER_SCRIPT_PATH") {
-				return true
-			}
-		}
-		return false
-	}
-	used := uses(s.Run.Command)
-	for _, command := range s.Run.Prepare {
-		used = used || uses(command)
-	}
-	if used {
+	if argvNames(s.Run.Command, "PIPER_SCRIPT_PATH") || prepareNames(s, "PIPER_SCRIPT_PATH") {
 		return fmt.Errorf("step %q uses $PIPER_SCRIPT_PATH but has no run.path (or git source) to set it", s.Name)
 	}
 	return nil
+}
+
+// PreparedDirVar names the directory a step's prepare makes and its command
+// uses when run.reuse_prepare is on.
+const PreparedDirVar = "PIPER_PREPARED_DIR"
+
+// validateReusePrepare rejects a step that would skip a prepare which makes
+// something elsewhere, and one that names the directory without having it.
+func validateReusePrepare(s Step) error {
+	named := prepareNames(s, PreparedDirVar)
+	if s.Run.ReusePrepare && !named {
+		return fmt.Errorf("step %q: run.reuse_prepare needs run.prepare commands that write to $%s", s.Name, PreparedDirVar)
+	}
+	if !s.Run.ReusePrepare && (named || argvNames(s.Run.Command, PreparedDirVar)) {
+		return fmt.Errorf("step %q uses $%s but does not set run.reuse_prepare", s.Name, PreparedDirVar)
+	}
+	return nil
+}
+
+func argvNames(argv []string, variable string) bool {
+	return slices.ContainsFunc(argv, func(arg string) bool { return strings.Contains(arg, variable) })
+}
+
+func prepareNames(s Step, variable string) bool {
+	return slices.ContainsFunc(s.Run.Prepare, func(argv []string) bool { return argvNames(argv, variable) })
 }
 
 // RuntimeValidator checks a pipeline against the one runtime this

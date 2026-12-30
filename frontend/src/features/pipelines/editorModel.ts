@@ -122,13 +122,32 @@ export function autoMatchGitCredential<T extends { endpoint?: string }>(credenti
 // everything notebook- or Python-specific lives here as visible, editable
 // text (docs/design/pipeline-execution-templates.md). Across runtimes only the
 // environment differs: containers use the image's python, baremetal builds a
-// venv in the step's work dir and registers its own kernel so papermill never
+// venv, kept for later runs, and registers its own kernel so papermill never
 // picks up a host-level "python3" kernelspec.
 // --log-output streams cell output into the step log.
 const PAPERMILL_RUN = '--log-output "$PIPER_SCRIPT_PATH" "$PIPER_OUTPUT_DIR/executed.ipynb" -f "$PIPER_PARAMS_FILE"'
 
-export function taskTemplate(type: PipelineTaskType, runtime: string): Pick<PipelineStepDraft, 'prepare' | 'command' | 'outputs'> {
+const PREPARED = '"$PIPER_PREPARED_DIR"/'
+
+/**
+ * The task with reuse of its prepared environment on or off. Its .venv moves
+ * between the work directory, which is new in every run, and the directory
+ * that is kept.
+ */
+export function withReusePrepare<T extends Pick<PipelineStepDraft, 'prepare' | 'command'>>(task: T, reusePrepare: boolean): T & { reusePrepare: boolean } {
+  const move = (text: string) => {
+    const local = text.replaceAll(`${PREPARED}.venv`, '.venv')
+    return reusePrepare ? local.replace(/(^|[\s=;&|(])\.venv(?=[/\s;&|)]|$)/gm, `$1${PREPARED}.venv`) : local
+  }
+  return { ...task, reusePrepare, prepare: task.prepare.map(move), command: task.command.map(move) }
+}
+
+export function taskTemplate(type: PipelineTaskType, runtime: string): Pick<PipelineStepDraft, 'prepare' | 'command' | 'outputs' | 'reusePrepare'> {
   const venv = runtime === 'baremetal'
+  return withReusePrepare(templateLines(type, venv), venv && type !== 'command')
+}
+
+function templateLines(type: PipelineTaskType, venv: boolean): Pick<PipelineStepDraft, 'prepare' | 'command' | 'outputs'> {
   if (type === 'notebook') {
     return venv
       ? {
@@ -167,19 +186,20 @@ export function preparePresetFile(preset: PreparePreset): string {
 
 /** The task after applying a preset: its lines appended, its file added to deps. */
 export function applyPreparePreset(
-  task: Pick<PipelineStepDraft, 'prepare' | 'deps'>, preset: PreparePreset, runtime: string,
+  task: Pick<PipelineStepDraft, 'prepare' | 'deps' | 'reusePrepare'>, preset: PreparePreset, runtime: string,
 ): Pick<PipelineStepDraft, 'prepare' | 'deps'> {
   const file = preparePresetFile(preset)
   return {
-    prepare: [...task.prepare, ...preparePresetLines(preset, runtime)],
+    prepare: [...task.prepare, ...preparePresetLines(preset, runtime, task.reusePrepare)],
     deps: task.deps.includes(file) ? task.deps : [...task.deps, file],
   }
 }
 
-export function preparePresetLines(preset: PreparePreset, runtime: string): string[] {
-  const python = runtime === 'baremetal' ? '.venv/bin/python' : 'python3'
+export function preparePresetLines(preset: PreparePreset, runtime: string, reusePrepare = false): string[] {
+  const venv = `${reusePrepare ? PREPARED : ''}.venv/bin/python`
+  const python = runtime === 'baremetal' ? venv : 'python3'
   if (preset === 'pip') return [`${python} -m pip install -q -r requirements.txt`]
-  const target = runtime === 'baremetal' ? '--python .venv/bin/python' : '--system'
+  const target = runtime === 'baremetal' ? `--python ${venv}` : '--system'
   return [`${python} -m pip install -q uv`, `${python} -m uv pip install ${target} -r pyproject.toml`]
 }
 

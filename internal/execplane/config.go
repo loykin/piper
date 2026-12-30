@@ -199,6 +199,9 @@ type DockerRuntimeConfig struct {
 type BaremetalRuntimeConfig struct {
 	MetaDir     string `yaml:"meta_dir" mapstructure:"meta_dir"`
 	Concurrency int    `yaml:"concurrency" mapstructure:"concurrency"`
+	// PreparedTTL is how long a directory made by a step with
+	// run.reuse_prepare is kept after its last use. nil means 7 days, 0 keeps it.
+	PreparedTTL *time.Duration `yaml:"prepared_ttl" mapstructure:"prepared_ttl"`
 }
 
 // StorageConfig holds artifact store configuration.
@@ -407,6 +410,9 @@ func (c Config) Validate() error {
 	case RuntimeBaremetal:
 		if c.Runtime.Baremetal.Concurrency < 0 {
 			return fmt.Errorf("runtime.baremetal.concurrency must not be negative")
+		}
+		if ttl := c.Runtime.Baremetal.PreparedTTL; ttl != nil && *ttl < 0 {
+			return fmt.Errorf("runtime.baremetal.prepared_ttl must not be negative")
 		}
 	default:
 		return fmt.Errorf("runtime.type must be k8s, docker or baremetal")

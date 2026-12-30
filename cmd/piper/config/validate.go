@@ -409,6 +409,9 @@ func validateBaremetalDirectRuntime(c RootConfig) error {
 	if baremetal.Concurrency < 0 {
 		return fmt.Errorf("config: runtime.baremetal.concurrency must not be negative")
 	}
+	if baremetal.PreparedTTL < 0 {
+		return fmt.Errorf("config: runtime.baremetal.prepared_ttl must not be negative")
+	}
 	return nil
 }
 

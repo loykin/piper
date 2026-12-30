@@ -139,6 +139,7 @@ and runs `papermill -k piper-step`. Otherwise, if the host user's `python3` kern
 python (this dev machine's actually points at a nonexistent `/usr/local/bin/python3`),
 that kernel gets picked instead. That was why the old core wrote kernelspecs itself;
 the handling has now moved into visible template text.
+The venv is kept for later runs since [reuse-prepare](reuse-prepare.md).
 
 ## 9. Verification: golden-path e2e
 

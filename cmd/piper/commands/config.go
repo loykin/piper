@@ -100,7 +100,7 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 			},
 		}
 	case cliconfig.RuntimeBaremetal:
-		var baremetal cliconfig.RuntimeBaremetalConfig
+		baremetal := *cliconfig.Defaults().Runtime.Baremetal
 		if root.Runtime.Baremetal != nil {
 			baremetal = *root.Runtime.Baremetal
 		}
@@ -109,6 +109,7 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 			Baremetal: piper.BaremetalRuntimeConfig{
 				MetaDir:     baremetal.MetaDir,
 				Concurrency: baremetal.Concurrency,
+				PreparedTTL: &baremetal.PreparedTTL,
 			},
 		}
 	}

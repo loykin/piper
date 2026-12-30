@@ -50,11 +50,12 @@ type activeJob struct {
 // It uses core.Manager directly so that the process name equals runtimeKey
 // and history.Sink exit events can be matched without ambiguity.
 type Driver struct {
-	metaDir     string
-	workRoot    string
-	piperBin    string
-	manager     *core.Manager
-	remoteStore bool
+	metaDir      string
+	workRoot     string
+	piperBin     string
+	manager      *core.Manager
+	remoteStore  bool
+	preparedRoot string
 
 	mu     sync.Mutex
 	active map[string]*activeJob // runtimeKey → activeJob
@@ -62,9 +63,10 @@ type Driver struct {
 
 // Config configures the BaremetalDriver.
 type Config struct {
-	MetaDir     string // directory for metadata + PID files; required, owned by the installation
-	WorkRoot    string // the steps' output root (ExecSpec.OutputDir), where the agents write their logs
-	RemoteStore bool   // true when using S3 or other remote artifact store
+	MetaDir      string // directory for metadata + PID files; required, owned by the installation
+	WorkRoot     string // the steps' output root (ExecSpec.OutputDir), where the agents write their logs
+	PreparedRoot string // where steps keep prepared directories between runs (objectkey.PreparedRoot)
+	RemoteStore  bool   // true when using S3 or other remote artifact store
 	// PiperBin overrides the executable Start execs as piper agent exec.
 	// Test-only; empty (the default) preserves the real os.Executable() behavior.
 	PiperBin string
@@ -91,12 +93,13 @@ func New(cfg Config) (*Driver, error) {
 	mgr := core.New()
 
 	d := &Driver{
-		metaDir:     cfg.MetaDir,
-		workRoot:    cfg.WorkRoot,
-		piperBin:    piperBin,
-		manager:     mgr,
-		remoteStore: cfg.RemoteStore,
-		active:      make(map[string]*activeJob),
+		metaDir:      cfg.MetaDir,
+		workRoot:     cfg.WorkRoot,
+		piperBin:     piperBin,
+		manager:      mgr,
+		remoteStore:  cfg.RemoteStore,
+		preparedRoot: cfg.PreparedRoot,
+		active:       make(map[string]*activeJob),
 	}
 
 	// Register a history sink so we hear about process exits.
@@ -123,10 +126,11 @@ func (d *Driver) Start(_ context.Context, task *proto.Task, spec pipelinedriver.
 	}
 
 	agentArgs, err := agent.BuildAgentExec(agent.AgentExecConfig{
-		OutputDir:  spec.OutputDir,
-		InputDir:   spec.InputDir,
-		TaskFile:   taskPath,
-		ResultFile: resultPath,
+		OutputDir:    spec.OutputDir,
+		InputDir:     spec.InputDir,
+		PreparedRoot: d.preparedRoot,
+		TaskFile:     taskPath,
+		ResultFile:   resultPath,
 	})
 	if err != nil {
 		_ = os.Remove(taskPath)

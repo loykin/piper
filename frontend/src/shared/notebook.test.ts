@@ -55,5 +55,14 @@ describe('terminalText', () => {
   it('keeps the last state of a progress bar and both line ends', () => {
     expect(terminalText('0%\r50%\r100%\ndone\r\nnext')).toBe('100%\ndone\nnext')
     expect(terminalText('0%\r100%\r')).toBe('100%')
+    expect(terminalText('\r\r\n\r')).toBe('\n')
+  })
+
+  it('reads a long line at once', () => {
+    const line = '[0.123, '.repeat(500_000)
+    const started = performance.now()
+    expect(terminalText(line)).toBe(line)
+    expect(terminalText('\r'.repeat(1_000_000) + 'x')).toBe('x')
+    expect(performance.now() - started).toBeLessThan(2000)
   })
 })

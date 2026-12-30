@@ -3518,12 +3518,12 @@ components:
         yaml: { type: string }
         params: { type: object, additionalProperties: true }
         experiment: { type: string }
-        name: { type: string }
+        name: { type: string, maxLength: 200 }
     PatchRunRequest:
       type: object
       required: [name]
       properties:
-        name: { type: string, description: An empty name removes it. }
+        name: { type: string, maxLength: 200, description: An empty name removes it. }
     RunCreated:
       type: object
       required: [run_id]
@@ -3609,7 +3609,7 @@ components:
     SweepTrial:
       type: object
       properties:
-        name: { type: string, description: What to call this run. }
+        name: { type: string, maxLength: 200, description: What to call this run. }
         params: { type: object, additionalProperties: true }
     SweepRequest:
       type: object

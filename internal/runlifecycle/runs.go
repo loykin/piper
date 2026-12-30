@@ -3,6 +3,7 @@ package runlifecycle
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -156,6 +157,9 @@ func (m *Manager) checkPipeline(ctx context.Context, projectID string, pl *pipel
 // there is no run; a run that cannot begin its steps is a failed run, and its
 // steps say why.
 func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipeline.DAG, opts StartRunOptions) (string, error) {
+	if err := errors.Join(run.CheckExperiment(opts.Experiment), run.CheckName(strings.TrimSpace(opts.Name))); err != nil {
+		return "", err
+	}
 	if err := pl.ValidateParams(opts.Params); err != nil {
 		return "", err
 	}
@@ -264,9 +268,15 @@ func (m *Manager) prepareSweep(ctx context.Context, projectID string, req SweepR
 	if err != nil {
 		return "", nil, nil, pipeline.InvalidRunInput(fmt.Errorf("build dag: %w", err))
 	}
+	if err := run.CheckExperiment(req.Experiment); err != nil {
+		return "", nil, nil, err
+	}
 	// Every trial's problems at once.
 	var problems []string
 	for i, trial := range req.Trials {
+		if err := run.CheckName(strings.TrimSpace(trial.Name)); err != nil {
+			return "", nil, nil, fmt.Errorf("run %d: %w", i+1, err)
+		}
 		for _, problem := range pl.ParamProblems(trial.Params) {
 			problems = append(problems, fmt.Sprintf("run %d: %s", i+1, problem))
 		}

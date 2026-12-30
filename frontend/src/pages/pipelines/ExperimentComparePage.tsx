@@ -87,6 +87,9 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
   const [editing, setEditing] = useState<{ charts: ExperimentChart[]; revision?: string }>()
   const [refused, setRefused] = useState<ExperimentChart[]>()
   const [resetting, setResetting] = useState(false)
+  // Once drawn the charts stay: the metrics of a run that joins are read beside them.
+  const [drawn, setDrawn] = useState(false)
+  if (!drawn && runQuery.isSuccess && !pending) setDrawn(true)
   const arranged = board.data && search.get('charts') !== 'default' ? board.data : undefined
   const drawsCurves = editing || !arranged || arranged.charts.some(chart => chart.type === 'curve')
   const read = useCurves(rows, baselineId, !!drawsCurves)
@@ -130,10 +133,10 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
         </div>
       </DataBodyTemplate.Group>
       {board.isError && <QueryErrorNotice message="Failed to load the arranged charts" error={board.error} onRetry={() => void board.refetch()} />}
-      {metric && !board.isPending && !pending && (editing || !narrow) && (
+      {(metric || board.data) && !board.isPending && drawn && (editing || !narrow) && (
         <div className="flex flex-wrap items-center gap-2">
           {!editing && !board.isError && can('PUT /experiment-charts/{experiment}') && (
-            <Button size="sm" variant="outline" disabled={read.pending} onClick={edit}><LayoutDashboard />Edit Charts</Button>
+            <Button size="sm" variant="outline" disabled={read.pending || pending} onClick={edit}><LayoutDashboard />Edit Charts</Button>
           )}
           {!editing && board.data && (
             <Button size="sm" variant="ghost" onClick={() => choose('charts', arranged ? 'default' : undefined)}>
@@ -157,7 +160,7 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
           <div className="space-y-3">
             {drawsCurves && <CurveNotice read={read} total={rows.length} />}
             {arranged.charts.length === 0 && <p className="text-sm text-muted-foreground">All charts were removed.</p>}
-            {!pending && (narrow
+            {drawn && (narrow
               ? <ChartStack charts={arranged.charts} data={boardData} />
               : <ChartBoard key={arranged.revision} charts={arranged.charts} data={boardData} />)}
           </div>

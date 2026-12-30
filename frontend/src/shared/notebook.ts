@@ -29,8 +29,13 @@ function joined(value: unknown): string {
 
 /** What a terminal would show: no color codes, and a progress bar's last state only. */
 export function terminalText(text: string): string {
+  // By line and without a pattern for the returns: one took minutes on a long line.
   // eslint-disable-next-line no-control-regex
-  return text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '').replace(/\r+\n/g, '\n').replace(/[^\n]*\r(?=[^\n])/g, '').replace(/\r/g, '')
+  return text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '').split('\n').map(line => {
+    let end = line.length
+    while (line[end - 1] === '\r') end -= 1
+    return line.slice(0, end).slice(line.slice(0, end).lastIndexOf('\r') + 1)
+  }).join('\n')
 }
 
 /** The first image of a set of representations of one thing. */

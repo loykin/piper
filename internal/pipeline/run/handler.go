@@ -339,6 +339,10 @@ func (h *Handler) patchRun(c *gin.Context) {
 		return
 	}
 	name := strings.TrimSpace(*body.Name)
+	if err := CheckName(name); err != nil {
+		WriteError(c, err)
+		return
+	}
 	if err := h.deps.Runs.Rename(ctx, pid, runID, name); err != nil {
 		WriteError(c, err)
 		return

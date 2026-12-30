@@ -78,6 +78,16 @@ func TestStartSweepCancelsStartedTrialsThroughQueue(t *testing.T) {
 		},
 	})
 
+	// Names nothing can have start nothing, the good trials before them included.
+	for _, refused := range []SweepRequest{
+		{TemplateVersionID: "version-1", Experiment: "..", Trials: sweepTrials},
+		{TemplateVersionID: "version-1", Trials: append(sweepTrials[:1:1], Trial{Name: strings.Repeat("a", run.MaxNameLength+1)})},
+	} {
+		if ids, err := m.StartSweep(ctx, "project-a", refused); !errors.Is(err, pipeline.ErrInvalidRunInput) || len(ids) != 0 {
+			t.Fatalf("StartSweep = %v, %v; want the name refused", ids, err)
+		}
+	}
+
 	_, err = m.StartSweep(ctx, "project-a", SweepRequest{
 		TemplateVersionID: "version-1",
 		Trials:            sweepTrials,

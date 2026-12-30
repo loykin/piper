@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { api } from '@/lib/api'
 import { errorMessage, fmtBytes } from '@/lib/format'
+import { CatchBoundary } from '@/lib/router'
 import { imageType, parseTable, previewKind } from '@/shared/filePreview'
 
 // Only a notebook needs the markdown renderer.
@@ -69,9 +70,12 @@ function FileContent({ title, content }: { title: string; content: string }) {
     }
     case 'notebook':
       return (
-        <Suspense fallback={<p className="text-xs text-muted-foreground">Loading…</p>}>
-          <NotebookPreview content={content} />
-        </Suspense>
+        // What a notebook holds may break its rendering, which must not take the page with it.
+        <CatchBoundary getResetKey={() => content} errorComponent={() => <p className="text-sm text-destructive">This notebook could not be shown — download it instead.</p>}>
+          <Suspense fallback={<p className="text-xs text-muted-foreground">Loading…</p>}>
+            <NotebookPreview content={content} />
+          </Suspense>
+        </CatchBoundary>
       )
     default:
       return <pre className="max-h-[68vh] overflow-auto text-xs leading-5 text-foreground">{content}</pre>

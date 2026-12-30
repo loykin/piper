@@ -75,7 +75,7 @@ test('Preview shows a report, an image, a table and text of a run', async ({ pag
 test('Preview shows a notebook by its cells and runs nothing in it', async ({ page, request }) => {
   const evil = `<script>parent.document.title = 'ran'</script><img src="https://notebook.invalid/x.png" onerror="parent.document.title='ran'">`
   const notebook = { nbformat: 4, nbformat_minor: 5, metadata: {}, cells: [
-    { cell_type: 'markdown', metadata: {}, source: ['# Fit report\n', '\n', '| a | b |\n|---|---|\n| 1 | 2 |\n', '\n', `${evil}\n\n![remote](https://notebook.invalid/y.png)\n\n[bad](javascript:alert(1))`] },
+    { cell_type: 'markdown', metadata: {}, source: ['# Fit report\n', '\n', '| a | b |\n|---|---|\n| 1 | 2 |\n', '\n', `${evil}\n\n![remote](https://notebook.invalid/y.png)\n\n![odd](https://notebook.invalid/caf%E9.png)\n\n[bad](javascript:alert(1))`] },
     { cell_type: 'code', metadata: { tags: ['injected-parameters'] }, execution_count: 2, source: 'lr = 0.03', outputs: [
       { output_type: 'stream', name: 'stdout', text: ['loss 0.0599\n'] },
       { output_type: 'display_data', metadata: {}, data: { 'image/png': pixel, 'text/plain': '<Figure>' } },
@@ -102,6 +102,7 @@ test('Preview shows a notebook by its cells and runs nothing in it', async ({ pa
   await expect(dialog.getByText('loss 0.0599')).toBeVisible()
   await expect(dialog.getByText('ValueError: too big')).toBeVisible()
   await expect(dialog.getByText('[Picture not in this file: remote]')).toBeVisible()
+  await expect(dialog.getByText('[Picture not in this file: odd]')).toBeVisible()
   const image = dialog.getByRole('img', { name: 'Cell output' })
   expect(await image.evaluate(el => (el as unknown as { naturalWidth: number }).naturalWidth)).toBe(1)
   await expect(dialog.frameLocator('iframe').getByText('0.9464')).toBeVisible()

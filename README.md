@@ -448,6 +448,7 @@ the time it was printed.
 
 - Piper reads the lines from the step's stored log when the step ends, failed
   steps included. While the step runs they are only in its log.
+- `NaN` and infinite values are not recorded; the line stays in the step's log.
 - A step whose log was not stored has none of them, for example one whose
   container was killed for using too much memory.
 

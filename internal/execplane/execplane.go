@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -637,7 +638,8 @@ func appendMetrics(ctx context.Context, stats *statsstore.Store, publisher event
 }
 
 // parseMetricLine extracts a PIPER_METRIC key=value marker from a log
-// line, e.g. "PIPER_METRIC loss=0.312".
+// line, e.g. "PIPER_METRIC loss=0.312". NaN and infinities are no value: neither
+// the stores nor JSON can hold them, so one would take the step's others with it.
 func parseMetricLine(line string) (string, float64, bool) {
 	line = strings.TrimSpace(line)
 	if !strings.HasPrefix(line, "PIPER_METRIC ") {
@@ -649,7 +651,7 @@ func parseMetricLine(line string) (string, float64, bool) {
 	}
 	value, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
 	key = strings.TrimSpace(key)
-	return key, value, key != "" && err == nil
+	return key, value, key != "" && err == nil && !math.IsNaN(value) && !math.IsInf(value, 0)
 }
 
 // queueDrainGrace bounds how long Close waits for the queue's own in-flight

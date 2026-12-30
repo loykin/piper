@@ -15,6 +15,16 @@ const MARKDOWN = [
   '[&_th]:border [&_th]:border-border [&_th]:px-2 [&_td]:border [&_td]:border-border [&_td]:px-2',
 ].join(' ')
 
+/** The name in a link to a pasted picture, or as it stands when its escapes are no text. */
+function attachmentName(url: string): string {
+  const name = url.replace(/^attachment:/, '')
+  try {
+    return decodeURIComponent(name)
+  } catch {
+    return name
+  }
+}
+
 /** Markdown without its raw HTML. A picture is shown only when the notebook holds it: another one would call out to its server. */
 function MarkdownText({ text, attachments = {} }: { text: string; attachments?: Record<string, string> }) {
   return (
@@ -22,7 +32,7 @@ function MarkdownText({ text, attachments = {} }: { text: string; attachments?: 
       <Markdown
         remarkPlugins={[remarkGfm]}
         urlTransform={(url, key) => key === 'src'
-          ? url.startsWith('data:image/') ? url : attachments[decodeURIComponent(url.replace(/^attachment:/, ''))]
+          ? url.startsWith('data:image/') ? url : attachments[attachmentName(url)]
           : defaultUrlTransform(url)}
         components={{
           a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,

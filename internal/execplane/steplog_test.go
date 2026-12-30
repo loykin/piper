@@ -97,7 +97,8 @@ func TestMetricsComeFromTheStoredLog(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	seedRun(t, p, "r1", run.StatusRunning, time.Minute)
 	putStepLog(t, p, "r1", "train", 1, "PIPER_METRIC loss=9")
-	putStepLog(t, p, "r1", "train", 2, "epoch 1", "PIPER_METRIC loss=0.312", "PIPER_METRIC broken")
+	putStepLog(t, p, "r1", "train", 2, "epoch 1", "PIPER_METRIC loss=0.312", "PIPER_METRIC broken",
+		"PIPER_METRIC loss=NaN", "PIPER_METRIC loss=inf", "PIPER_METRIC loss=-Infinity")
 	events, unsubscribe := p.events.Subscribe()
 	defer unsubscribe()
 

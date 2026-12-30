@@ -76,3 +76,5 @@ export function useSearchParams(): [
 }
 
 export { Link }
+
+export { CatchBoundary } from '@tanstack/react-router'

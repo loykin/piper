@@ -406,8 +406,9 @@ test('charts are arranged for everybody, never over what somebody else saved, an
   const name = `board / 100% ${Date.now()}`
   const started = '2026-10-21T00:00:00Z'
   const runAt = (url: string) => Number(new URL(url).pathname.match(/board-run-(\d)/)![1])
+  const runs = [0, 1, 2]
   await context.route(url => url.pathname === `${projectBase}/runs` && url.searchParams.get('experiment') === name, route => route.fulfill({
-    json: [0, 1, 2].map(i => ({
+    json: runs.map(i => ({
       id: `board-run-${i}`, status: 'success', started_at: started, pipeline_name: 'fit',
       step_inputs: { fit: { defaults: { rate: 1 }, effective: { rate: i + 1 } } },
     })),
@@ -490,6 +491,18 @@ test('charts are arranged for everybody, never over what somebody else saved, an
   await second.close()
   await page.reload()
   await expect.poll(async () => (await panels()).toSorted()).toEqual(['fit/loss', 'fit/loss by fit/rate', 'fit/loss over records'])
+
+  // A run that joins does not draw the board anew, though its metrics are still being read.
+  await page.locator('.react-grid-layout').evaluate(el => el.setAttribute('data-kept', ''))
+  let answer = () => {}
+  const held = new Promise<void>(resolve => { answer = resolve })
+  await page.route(`**${projectBase}/runs/board-run-3/metrics/latest`, async route => { await held; await route.fallback() })
+  runs.push(3)
+  await expect(page.getByLabel('Data grid').getByText('Loading…').first()).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('.react-grid-layout[data-kept]')).toBeVisible()
+  answer()
+  await expect(page.getByLabel('Data grid').getByText('Loading…')).toHaveCount(0)
+  await expect(page.locator('.react-grid-layout[data-kept]')).toBeVisible()
 
   // The default ones, with the page's own axis fields, stay one press away.
   await page.getByRole('button', { name: 'Show Default Charts' }).click()

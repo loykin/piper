@@ -1,23 +1,21 @@
 import { useEffect, useMemo, useState } from 'react'
-import { RefreshCw, RotateCcw, Search } from 'lucide-react'
+import { Search } from 'lucide-react'
 import { SidePanelProvider, useSidePanel } from '@loykin/side-panel'
 import { DataGrid, DataGridPaginationBar, type DataGridColumnDef } from '@loykin/gridkit'
 import { DataBodyTemplate, PageTopBar } from '@loykin/designkit'
 import { FilterInput } from '@loykin/filter-input'
-import { IconButton } from '@/components/ui/icon-button'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import { runColumns } from '@/features/runs/columns'
+import { RerunButton, RetryButton } from '@/features/runs/components/RunActionButtons'
 import { RunDetailPanel } from '@/features/runs/components/RunDetailPanel'
 import { useRunsPaged, useRerunRun, useRetryRun } from '@/features/runs/hooks'
 import { useSchedules } from '@/features/schedules/hooks'
 import { RowActions } from '@/shared/components/RowActions'
 import type { Run } from '@/features/runs/api'
-import { isRunLive } from '@/features/runs/status'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { useTextFilter } from '@/shared/hooks/useTextFilter'
 import { MutationErrors } from '@/shared/components/MutationErrors'
 import { hasMutationError } from '@/shared/mutationErrors'
-import { toneAction } from '@/shared/status'
 import { useCan } from '@/features/projects/access'
 
 const PAGE_SIZE = 20
@@ -58,8 +56,7 @@ function RunsPageInner() {
     [schedules],
   )
 
-  const handleRerun = (e: React.MouseEvent, run: Run) => {
-    e.stopPropagation()
+  const handleRerun = (run: Run) => {
     rerun.mutate(run.id, { onSuccess: result => open(<RunDetailPanel id={result.run_id} />, { size: 480 }) })
   }
 
@@ -70,16 +67,10 @@ function RunsPageInner() {
     cell: ({ row }) => (
       <RowActions>
         {canRetry && (
-          <IconButton icon={<RefreshCw />} label="Retry"
-            disabled={row.original.status !== 'failed'}
-            onClick={(e) => { e.stopPropagation(); retry.mutate(row.original.id) }}
-            className={toneAction.warning} />
+          <RetryButton run={row.original} onClick={() => retry.mutate(row.original.id)} />
         )}
         {canRerun && (
-          <IconButton icon={<RotateCcw />} label="Rerun"
-            disabled={isRunLive(row.original.status)}
-            onClick={(e) => handleRerun(e, row.original)}
-            className="text-primary hover:bg-primary/10" />
+          <RerunButton run={row.original} onClick={() => handleRerun(row.original)} />
         )}
       </RowActions>
     ),

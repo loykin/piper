@@ -2,13 +2,14 @@ import { useState } from 'react'
 import { useParams, useNavigate } from '@/lib/router'
 import { useProjectId } from '@/features/projects/context'
 import { fmtDate } from '@/lib/format'
-import { RefreshCw, RotateCcw, XCircle } from 'lucide-react'
+import { XCircle } from 'lucide-react'
 import { DetailBodyTemplate, PageTopBar } from '@loykin/designkit'
 import { IconButton } from '@/components/ui/icon-button'
 import { isRunLive } from '@/features/runs/status'
 import { useRun, useRunSteps, useCancelRun, useRerunRun, useRetryRun, useStepArtifacts } from '@/features/runs/hooks'
 import StatusBadge from '@/shared/components/StatusBadge'
 import RunDAG from '@/features/runs/components/RunDAG'
+import { RerunButton, RetryButton } from '@/features/runs/components/RunActionButtons'
 import { RunPipelineName } from '@/features/runs/components/RunPipelineName'
 import { StepList } from '@/features/runs/components/StepList'
 import { StepLog } from '@/features/runs/components/StepLog'
@@ -84,16 +85,11 @@ export default function RunDetailPage() {
               className={toneAction.warning} />
           )}
           {canRetry && (
-            <IconButton icon={<RefreshCw />} label="Retry"
-              disabled={run.status !== 'failed' || retry.isPending}
-              onClick={() => retry.mutate(run.id)}
-              className={toneAction.warning} />
+            <RetryButton run={run} pending={retry.isPending} onClick={() => retry.mutate(run.id)} />
           )}
           {canRerun && (
-            <IconButton icon={<RotateCcw />} label="Rerun"
-              disabled={isRunLive(run.status)}
-              onClick={() => rerunRun(run.id, { onSuccess: (data) => navigate(`/projects/${projectId}/runs/${data.run_id}`) })}
-              className={toneAction.info} />
+            <RerunButton run={run}
+              onClick={() => rerunRun(run.id, { onSuccess: (data) => navigate(`/projects/${projectId}/runs/${data.run_id}`) })} />
           )}
         </div>
       )}

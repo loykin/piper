@@ -1,4 +1,4 @@
-import { RefreshCw, RotateCcw, XCircle } from 'lucide-react'
+import { XCircle } from 'lucide-react'
 import { PanelTemplate } from '@loykin/designkit'
 import { useSidePanel } from '@loykin/side-panel'
 import { Link } from '@/lib/router'
@@ -8,6 +8,7 @@ import { isRunLive } from '@/features/runs/status'
 import { useRun, useRunSteps, useCancelRun, useRerunRun, useRetryRun } from '@/features/runs/hooks'
 import StatusBadge from '@/shared/components/StatusBadge'
 import { RunActionConfirmDialog, type RunConfirmVerb } from '@/features/runs/components/RunActionConfirmDialog'
+import { RerunButton, RetryButton } from './RunActionButtons'
 import { RunPipelineName } from './RunPipelineName'
 import { CopyableId } from '@/shared/components/CopyableId'
 import { useConfirmAction } from '@/shared/hooks/useConfirmAction'
@@ -62,16 +63,10 @@ export function RunDetailPanel({ id }: { id: string }) {
               className={toneAction.warning} />
           )}
           {can('POST /runs/{id}/retry') && (
-            <IconButton icon={<RefreshCw />} label="Retry"
-              disabled={run.status !== 'failed' || retry.isPending}
-              onClick={() => retry.mutate(run.id)}
-              className={toneAction.warning} />
+            <RetryButton run={run} pending={retry.isPending} onClick={() => retry.mutate(run.id)} />
           )}
           {can('POST /runs/{id}/rerun') && (
-            <IconButton icon={<RotateCcw />} label="Rerun"
-              disabled={isRunLive(run.status)}
-              onClick={rerunRun}
-              className={toneAction.info} />
+            <RerunButton run={run} onClick={rerunRun} />
           )}
           <PanelCloseButton />
         </div>

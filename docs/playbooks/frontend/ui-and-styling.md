@@ -18,7 +18,8 @@
 Always reach for these first:
 - `Button` from `@/components/ui/button` — all clickable actions
 - `Input`, `Label`, `Badge`, `Switch` from `@/components/ui/` — form controls and display
-- `IconButton` from `@/components/ui/icon-button` — icon-only actions
+- `IconButton` from `@/components/ui/icon-button` — icon-only actions. Its tooltip also shows while it is
+  disabled; when the label alone does not say what it does or why it is off, add a `hint`
 - DesignKit components (`DataBodyTemplate`, `DetailBodyTemplate`, etc.) — page structure
 
 **Never write inline Tailwind to replicate a component's appearance.** If a variant or size is missing, add it to the component — don't work around it with one-off classes.

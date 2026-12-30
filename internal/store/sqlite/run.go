@@ -49,73 +49,31 @@ func (r *runRepo) Get(ctx context.Context, projectID, id string) (*run.Run, erro
 	return &v, nil
 }
 
-func (r *runRepo) List(ctx context.Context, projectID string, filter run.RunFilter) ([]*run.Run, error) {
-	metricSort := filter.MetricStep != "" && filter.MetricKey != ""
-	var query string
-	var args []any
-	var where []string
+func runWhere(projectID string, filter run.RunFilter) (string, []any) {
+	where := []string{"project_id=?"}
+	args := []any{projectID}
+	if filter.Experiment != "" {
+		where = append(where, "experiment=?")
+		args = append(args, filter.Experiment)
+	}
+	if filter.PipelineName != "" {
+		where = append(where, "pipeline_name=?")
+		args = append(args, filter.PipelineName)
+	}
+	if filter.ScheduleID != "" {
+		where = append(where, "schedule_id=?")
+		args = append(args, filter.ScheduleID)
+	}
+	if filter.Status != "" {
+		where = append(where, "status=?")
+		args = append(args, filter.Status)
+	}
+	return strings.Join(where, " AND "), args
+}
 
-	if metricSort {
-		query = `SELECT r.project_id, r.id, r.schedule_id, r.experiment, r.pipeline_name, r.pipeline_version, r.status, r.started_at, r.ended_at, r.scheduled_at, r.data_interval_end, r.pipeline_yaml, r.params_json, r.created_by, r.template_version_id
-FROM runs r
-LEFT JOIN (SELECT project_id, run_id, MAX(value) AS mv FROM run_metrics WHERE project_id=? AND step_name=? AND key=? GROUP BY project_id, run_id) m
-	ON m.project_id=r.project_id AND m.run_id=r.id`
-		args = append(args, projectID, filter.MetricStep, filter.MetricKey)
-		where = append(where, "r.project_id=?")
-		args = append(args, projectID)
-		if filter.Experiment != "" {
-			where = append(where, "r.experiment=?")
-			args = append(args, filter.Experiment)
-		}
-		if filter.PipelineName != "" {
-			where = append(where, "r.pipeline_name=?")
-			args = append(args, filter.PipelineName)
-		}
-		if filter.ScheduleID != "" {
-			where = append(where, "r.schedule_id=?")
-			args = append(args, filter.ScheduleID)
-		}
-		if filter.Status != "" {
-			where = append(where, "r.status=?")
-			args = append(args, filter.Status)
-		}
-	} else {
-		query = `SELECT ` + runSelectCols + ` FROM runs`
-		where = append(where, "project_id=?")
-		args = append(args, projectID)
-		if filter.Experiment != "" {
-			where = append(where, "experiment=?")
-			args = append(args, filter.Experiment)
-		}
-		if filter.PipelineName != "" {
-			where = append(where, "pipeline_name=?")
-			args = append(args, filter.PipelineName)
-		}
-		if filter.ScheduleID != "" {
-			where = append(where, "schedule_id=?")
-			args = append(args, filter.ScheduleID)
-		}
-		if filter.Status != "" {
-			where = append(where, "status=?")
-			args = append(args, filter.Status)
-		}
-	}
-	if len(where) > 0 {
-		query += " WHERE " + strings.Join(where, " AND ")
-	}
-	if metricSort {
-		order := "DESC"
-		if filter.MetricOrder == "asc" {
-			order = "ASC"
-		}
-		// id as a tiebreaker: two runs can tie on the sorted metric value (or
-		// both lack one), and without a unique secondary key offset paging
-		// isn't guaranteed a stable order — the same row can appear on two
-		// pages, or get skipped, if ties land differently across queries.
-		query += " ORDER BY m.mv " + order + " NULLS LAST, r.id " + order
-	} else {
-		query += " ORDER BY started_at DESC, id DESC"
-	}
+func (r *runRepo) List(ctx context.Context, projectID string, filter run.RunFilter) ([]*run.Run, error) {
+	where, args := runWhere(projectID, filter)
+	query := `SELECT ` + runSelectCols + ` FROM runs WHERE ` + where + ` ORDER BY started_at DESC, id DESC`
 	if filter.Limit > 0 {
 		query += " LIMIT ? OFFSET ?"
 		args = append(args, filter.Limit, filter.Offset)
@@ -148,27 +106,8 @@ func (r *runRepo) ListTerminalBefore(ctx context.Context, projectID string, cuto
 }
 
 func (r *runRepo) Count(ctx context.Context, projectID string, filter run.RunFilter) (int, error) {
-	query := `SELECT COUNT(*) FROM runs`
-	where := []string{"project_id=?"}
-	args := []any{projectID}
-	if filter.Experiment != "" {
-		where = append(where, "experiment=?")
-		args = append(args, filter.Experiment)
-	}
-	if filter.PipelineName != "" {
-		where = append(where, "pipeline_name=?")
-		args = append(args, filter.PipelineName)
-	}
-	if filter.ScheduleID != "" {
-		where = append(where, "schedule_id=?")
-		args = append(args, filter.ScheduleID)
-	}
-	if filter.Status != "" {
-		where = append(where, "status=?")
-		args = append(args, filter.Status)
-	}
-	query += " WHERE " + strings.Join(where, " AND ")
-
+	where, args := runWhere(projectID, filter)
+	query := `SELECT COUNT(*) FROM runs WHERE ` + where
 	var count int
 	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		return db.GetContext(ctx, &count, query, args...)

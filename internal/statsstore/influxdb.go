@@ -108,7 +108,10 @@ func (b *influxBackend) QueryMetrics(ctx context.Context, q MetricQuery) (Metric
 	if !q.Until.IsZero() {
 		stop = q.Until.UTC().Add(time.Nanosecond).Format(time.RFC3339Nano)
 	}
-	filter := fmt.Sprintf(`r._measurement == "run_metrics" and r.project_id == %s and r.run_id == %s and r.step_name == %s`, fluxQuote(q.ProjectID), fluxQuote(q.RunID), fluxQuote(q.StepName))
+	filter := fmt.Sprintf(`r._measurement == "run_metrics" and r.project_id == %s and r.run_id == %s`, fluxQuote(q.ProjectID), fluxQuote(q.RunID))
+	if q.StepName != "" {
+		filter += " and r.step_name == " + fluxQuote(q.StepName)
+	}
 	if len(q.Keys) > 0 {
 		parts := make([]string, len(q.Keys))
 		for i, k := range q.Keys {
@@ -116,7 +119,7 @@ func (b *influxBackend) QueryMetrics(ctx context.Context, q MetricQuery) (Metric
 		}
 		filter += " and (" + strings.Join(parts, " or ") + ")"
 	}
-	flux := fmt.Sprintf(`from(bucket:%s) |> range(start:%s, stop:%s) |> filter(fn:(r) => %s) |> pivot(rowKey:["_time","event_id"], columnKey:["_field"], valueColumn:"_value") |> filter(fn:(r) => r.id > %d) |> sort(columns:["id"]) |> limit(n:%d)`, fluxQuote(b.bucket), start, stop, filter, after, NormalizeLimit(q.Limit)+1)
+	flux := fmt.Sprintf(`from(bucket:%s) |> range(start:%s, stop:%s) |> filter(fn:(r) => %s) |> pivot(rowKey:["_time","event_id"], columnKey:["_field"], valueColumn:"_value") |> filter(fn:(r) => r.id > %d) |> group() |> sort(columns:["id"]) |> limit(n:%d)`, fluxQuote(b.bucket), start, stop, filter, after, NormalizeLimit(q.Limit)+1)
 	payload, _ := jsonBody(map[string]string{"query": flux, "type": "flux"})
 	data, err := b.http.request(ctx, http.MethodPost, "api/v2/query", url.Values{"org": {b.org}}, payload, "application/json")
 	if err != nil {

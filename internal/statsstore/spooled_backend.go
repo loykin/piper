@@ -56,13 +56,15 @@ func (b *spooledBackend) QueryMetrics(ctx context.Context, query MetricQuery) (M
 	// spool file between the two reads, making the record temporarily invisible.
 	b.deliveryMu.Lock()
 	defer b.deliveryMu.Unlock()
-	page, err := b.metrics.QueryMetrics(ctx, withMetricLimit(query, MaxPageLimit))
-	backendErr := err
-	if err != nil {
-		if !errors.Is(err, ErrBackendUnavailable) {
-			err = errors.Join(ErrBackendUnavailable, err)
+	page, backendErr := b.metrics.QueryMetrics(ctx, query)
+	if errors.Is(backendErr, ErrInvalidCursor) {
+		return MetricPage{}, backendErr
+	}
+	if backendErr != nil {
+		if !errors.Is(backendErr, ErrBackendUnavailable) {
+			backendErr = errors.Join(ErrBackendUnavailable, backendErr)
 		}
-		b.setError(err)
+		b.setError(backendErr)
 		page = MetricPage{}
 	}
 	records, spoolErr := b.spool.records()
@@ -88,7 +90,14 @@ func (b *spooledBackend) QueryMetrics(ctx context.Context, query MetricQuery) (M
 		return MetricPage{}, backendErr
 	}
 	sort.Slice(points, func(i, j int) bool { return points[i].ID < points[j].ID })
-	return metricPageFrom(points, query), nil
+	merged := metricPageFrom(points, query)
+	// If the spool shifted the boundary, continue from the merged page's
+	// last record. Otherwise the backend may still have more records.
+	if merged.NextCursor == "" {
+		merged.NextCursor = page.NextCursor
+	}
+	merged.partialErr = backendErr
+	return merged, nil
 }
 
 func (b *spooledBackend) loop() {
@@ -207,11 +216,9 @@ func publicStatsError(err error) string {
 	return "statistics backend unavailable"
 }
 
-func withMetricLimit(q MetricQuery, limit int) MetricQuery { q.Limit = limit; return q }
-
 func matchMetric(point MetricPoint, q MetricQuery) bool {
 	after, err := MetricIDFromCursor(q.Cursor, q)
-	if err != nil || point.ID <= after || point.ProjectID != q.ProjectID || point.RunID != q.RunID || point.StepName != q.StepName ||
+	if err != nil || point.ID <= after || point.ProjectID != q.ProjectID || point.RunID != q.RunID || (q.StepName != "" && point.StepName != q.StepName) ||
 		(!q.Since.IsZero() && point.Ts.Before(q.Since)) || (!q.Until.IsZero() && point.Ts.After(q.Until)) {
 		return false
 	}

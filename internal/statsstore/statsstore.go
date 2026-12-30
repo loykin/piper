@@ -53,10 +53,14 @@ type MetricQuery struct {
 type MetricPage struct {
 	Points     []MetricPoint `json:"points"`
 	NextCursor string        `json:"next_cursor,omitempty"`
+	// Pending observations remain readable during an outage. Only a complete
+	// history can be used to compare runs.
+	partialErr error
 }
 
 type MetricBackend interface {
 	AppendMetrics(ctx context.Context, points []MetricPoint) error
+	// QueryMetrics returns ascending record IDs. Empty StepName includes all steps.
 	QueryMetrics(ctx context.Context, query MetricQuery) (MetricPage, error)
 	PurgeProjectMetrics(ctx context.Context, projectID string) error
 }

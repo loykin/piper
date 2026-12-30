@@ -949,6 +949,12 @@ export interface paths {
                     limit?: components["parameters"]["Limit"];
                     /** @description Rows to skip; only applies together with `limit`. */
                     offset?: components["parameters"]["Offset"];
+                    experiment?: string;
+                    /** @description With metric_key, sort by the last recorded value before paging. Missing values sort last. */
+                    metric_step?: string;
+                    metric_key?: string;
+                    /** @description Use asc for ascending order. The default is descending. Run IDs break ties in the same direction. */
+                    metric_order?: string;
                     status?: string;
                     pipeline_name?: string;
                 };
@@ -1420,6 +1426,46 @@ export interface paths {
                     headers: {
                         /** @description Opaque cursor for the next page; absent on the final page. */
                         "X-Next-Cursor"?: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RunMetric"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/runs/{id}/metrics/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    id: components["parameters"]["RunID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Last recorded point by sequence ID for each observed step and metric key across all history pages. */
+                200: {
+                    headers: {
                         [name: string]: unknown;
                     };
                     content: {

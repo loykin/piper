@@ -158,6 +158,7 @@ func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
 	routes.Viewer.GET("/runs/:id/steps/:step/logs", h.getLogs)
 	routes.Viewer.GET("/runs/:id/steps/:step/logs/stream", h.streamLogs)
 	routes.Viewer.GET("/runs/:id/metrics", h.getMetrics)
+	routes.Viewer.GET("/runs/:id/metrics/latest", h.getLatestMetrics)
 	routes.Viewer.GET("/runs/:id/artifacts", h.listArtifacts)
 	routes.Viewer.GET("/runs/:id/artifacts/*path", h.downloadArtifact)
 
@@ -211,9 +212,6 @@ func (h *Handler) listRuns(c *gin.Context) {
 	}
 	filter.Status = c.Query("status")
 	filter.Experiment = c.Query("experiment")
-	filter.MetricStep = c.Query("metric_step")
-	filter.MetricKey = c.Query("metric_key")
-	filter.MetricOrder = c.Query("metric_order")
 	filter.ScheduleID = c.Query("schedule_id")
 	if pipelineName := c.Query("pipeline_name"); pipelineName != "" {
 		if filter.PipelineName != "" && filter.PipelineName != pipelineName {
@@ -232,12 +230,31 @@ func (h *Handler) listRuns(c *gin.Context) {
 		}
 	}
 	ctx, pid := c.Request.Context(), projectID(c)
+	step, key := c.Query("metric_step"), c.Query("metric_key")
+	byMetric := step != "" && key != ""
+	limit, offset := filter.Limit, filter.Offset
+	if byMetric {
+		// The selected metric backend can be external. Rank all matching runs
+		// before slicing, leaving ordinary pagination with the run repository.
+		filter.Limit, filter.Offset = 0, 0
+	}
 	runs, err := h.deps.Runs.List(ctx, pid, filter)
 	if err != nil {
 		WriteError(c, err)
 		return
 	}
-	if filter.Limit > 0 {
+	if byMetric {
+		query := statsstore.MetricQuery{ProjectID: pid, StepName: step, Keys: []string{key}}
+		if err := sortByLatestMetric(ctx, h.deps.Stats.Metrics, runs, query, c.Query("metric_order") == "asc"); err != nil {
+			statsapi.WriteError(c, err)
+			return
+		}
+		if limit > 0 {
+			c.Header("X-Total-Count", strconv.Itoa(len(runs)))
+			runs = runs[min(offset, len(runs)):]
+			runs = runs[:min(limit, len(runs))]
+		}
+	} else if limit > 0 {
 		total, err := h.deps.Runs.Count(ctx, pid, filter)
 		if err != nil {
 			WriteError(c, err)
@@ -447,6 +464,21 @@ func (h *Handler) streamLogs(c *gin.Context) {
 		}
 		return log
 	})
+}
+
+// GET /runs/:id/metrics/latest
+func (h *Handler) getLatestMetrics(c *gin.Context) {
+	ctx, pid, runID := c.Request.Context(), projectID(c), c.Param("id")
+	if _, err := h.getRun(ctx, pid, runID); err != nil {
+		WriteError(c, err)
+		return
+	}
+	points, err := statsstore.LatestMetrics(ctx, h.deps.Stats.Metrics, statsstore.MetricQuery{ProjectID: pid, RunID: runID})
+	if err != nil {
+		statsapi.WriteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, NewMetricPointResponses(points))
 }
 
 // GET /runs/:id/metrics

@@ -145,6 +145,10 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
   under `OutputDir/work/projects/<p>/runs/<pipeline>/<run>/` (`objectkey`), deleted
   with the run. Derives each task's `source_snapshot` from the
   run's template version (start, rerun, retry, recovery).
+- **Reads** metric values only through `statsstore.LatestMetrics`
+  ([logs-metrics](#logs-metrics)): `GET /runs/{id}/metrics/latest`, and the
+  metric order of `GET /runs`, ranked before paging with missing values last.
+  The run repositories do not read metrics.
 - **Interfaces**: `runlifecycle.Manager.StartRun*`, `StartSweep` (template
   version only), `DeleteRun(s)WithArtifacts`,
   `CleanupRetention`; every HTTP operation that starts
@@ -386,6 +390,10 @@ Artifact store and the workload `/store`.
   the metrics of steps in the DB or an external backend (Elasticsearch,
   ClickHouse, InfluxDB), behind one `statsstore.Store`; queries page with an
   opaque, query-bound cursor.
+  The value of a metric is its last recorded one: `statsstore.LatestMetrics`
+  is the only reduction of a history to one value per step and key, in record
+  ID order over every page. A page that lacks the backend's part fails it, so
+  a partial history is never ranked.
 - **Owns**: `run_metrics` or the configured external backend. No log lines.
 - **Interfaces**: `workloadlog.Read` is the one contract for reading a log: a
   line has the reader's opaque cursor, and reading goes on after one. Each

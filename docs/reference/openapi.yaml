@@ -430,6 +430,20 @@ paths:
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
+        - name: experiment
+          in: query
+          schema: { type: string }
+        - name: metric_step
+          in: query
+          description: With metric_key, sort by the last recorded value before paging. Missing values sort last.
+          schema: { type: string }
+        - name: metric_key
+          in: query
+          schema: { type: string }
+        - name: metric_order
+          in: query
+          description: Use asc for ascending order. The default is descending. Run IDs break ties in the same direction.
+          schema: { type: string }
         - name: status
           in: query
           schema: { type: string }
@@ -635,6 +649,21 @@ paths:
             X-Next-Cursor:
               description: Opaque cursor for the next page; absent on the final page.
               schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/RunMetric" }
+  /api/projects/{project_id}/runs/{id}/metrics/latest:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+    get:
+      x-piper-role: viewer
+      parameters:
+        - $ref: "#/components/parameters/RunID"
+      responses:
+        "200":
+          description: Last recorded point by sequence ID for each observed step and metric key across all history pages.
           content:
             application/json:
               schema:

@@ -2,6 +2,8 @@ package statsstore
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -308,4 +310,49 @@ func TestSchemaSetupIsUnconditionalOnManage(t *testing.T) {
 			t.Fatal("TTL clause must not be applied when manage=false")
 		}
 	})
+}
+
+func TestExternalStepFilterIsOptional(t *testing.T) {
+	for _, step := range []string{"", "train"} {
+		filtered := step != ""
+		sql := chWhere("p", "r", step, 0, time.Time{}, time.Time{})
+		if strings.Contains(sql, "step_name=") != filtered {
+			t.Errorf("step %q: %s", step, sql)
+		}
+		query, err := json.Marshal(elasticQuery("p", "r", step, 0, nil, nil, 5, nil))
+		if err != nil || strings.Contains(string(query), "step_name") != filtered {
+			t.Errorf("step %q: %s, err=%v", step, query, err)
+		}
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var payload struct{ Query string }
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				t.Error(err)
+			}
+			if strings.Contains(payload.Query, "r.step_name") != filtered || !strings.Contains(payload.Query, `group() |> sort(columns:["id"]) |> limit`) {
+				t.Errorf("step %q: %s", step, payload.Query)
+			}
+		}))
+		defer server.Close()
+		b, err := openInfluxDB(backendURL(server.URL, "influxdb", "piper?org=acme"), nil, 0, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.QueryMetrics(context.Background(), MetricQuery{ProjectID: "p", RunID: "r", StepName: step}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestElasticsearchIncompleteSearch(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"_shards":{"failed":1},"hits":{"hits":[]}}`))
+	}))
+	defer server.Close()
+	b, err := openElasticsearch(backendURL(server.URL, "elasticsearch", "piper"), nil, 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = LatestMetrics(context.Background(), b, MetricQuery{ProjectID: "p", RunID: "r"}); !errors.Is(err, ErrBackendUnavailable) {
+		t.Fatalf("partial search result: %v", err)
+	}
 }

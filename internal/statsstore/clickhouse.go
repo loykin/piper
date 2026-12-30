@@ -89,7 +89,10 @@ func (b *clickhouseBackend) AppendMetrics(ctx context.Context, points []MetricPo
 
 func chQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", "\\'") + "'" }
 func chWhere(projectID, runID, step string, after int64, since, until time.Time) string {
-	parts := []string{"project_id=" + chQuote(projectID), "run_id=" + chQuote(runID), "step_name=" + chQuote(step), "id>" + strconv.FormatInt(after, 10)}
+	parts := []string{"project_id=" + chQuote(projectID), "run_id=" + chQuote(runID), "id>" + strconv.FormatInt(after, 10)}
+	if step != "" {
+		parts = append(parts, "step_name="+chQuote(step))
+	}
 	if !since.IsZero() {
 		parts = append(parts, "ts>=parseDateTime64BestEffort("+chQuote(since.UTC().Format(time.RFC3339Nano))+")")
 	}

@@ -60,6 +60,7 @@ func TestDockerElasticsearchIntegration(t *testing.T) {
 	if err != nil || len(pageTwo.Points) != 1 || pageTwo.Points[0].ID != 2 {
 		t.Fatalf("second cursor page=%+v err=%v", pageTwo, err)
 	}
+	checkLatestAcrossSteps(t, backend, project)
 	if err = backend.PurgeProjectMetrics(ctx, project); err != nil {
 		t.Fatal(err)
 	}
@@ -97,6 +98,7 @@ func TestDockerClickHouseIntegration(t *testing.T) {
 	if err != nil || len(next.Points) != 1 || next.Points[0].ID != 2 {
 		t.Fatalf("next=%+v err=%v", next, err)
 	}
+	checkLatestAcrossSteps(t, backend, project)
 	if err = backend.PurgeProjectMetrics(ctx, project); err != nil {
 		t.Fatal(err)
 	}
@@ -135,6 +137,7 @@ func TestDockerInfluxDBIntegration(t *testing.T) {
 	if err != nil || len(second.Points) != 1 || second.Points[0].ID != 2 {
 		t.Fatalf("second cursor page=%+v err=%v", second, err)
 	}
+	checkLatestAcrossSteps(t, backend, project)
 	if err = backend.PurgeProjectMetrics(ctx, project); err != nil {
 		t.Fatal(err)
 	}
@@ -175,4 +178,21 @@ func eventuallyEmptyMetrics(t *testing.T, backend MetricBackend, q MetricQuery) 
 		time.Sleep(100 * time.Millisecond)
 	}
 	t.Fatal("purged metrics remained visible")
+}
+
+func checkLatestAcrossSteps(t *testing.T, backend MetricBackend, project string) {
+	t.Helper()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	err := backend.AppendMetrics(ctx, []MetricPoint{
+		{ID: 3, EventID: "train-loss", ProjectID: project, RunID: "run", StepName: "step", Key: "loss", Value: .2, Ts: now},
+		{ID: 4, EventID: "eval-loss", ProjectID: project, RunID: "run", StepName: "eval", Key: "loss", Value: .3, Ts: now},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := LatestMetrics(ctx, backend, MetricQuery{ProjectID: project, RunID: "run", Keys: []string{"loss"}})
+	if err != nil || len(got) != 2 || got[0].ID != 3 || got[1].ID != 4 {
+		t.Fatalf("latest loss by step = %+v, err=%v", got, err)
+	}
 }

@@ -81,7 +81,10 @@ func (b *elasticsearchBackend) AppendMetrics(ctx context.Context, points []Metri
 }
 
 func elasticQuery(projectID, runID, stepName string, after int64, since, until any, limit int, extra []any) map[string]any {
-	filters := []any{map[string]any{"term": map[string]string{"project_id": projectID}}, map[string]any{"term": map[string]string{"run_id": runID}}, map[string]any{"term": map[string]string{"step_name": stepName}}, map[string]any{"range": map[string]any{"id": map[string]any{"gt": after}}}}
+	filters := []any{map[string]any{"term": map[string]string{"project_id": projectID}}, map[string]any{"term": map[string]string{"run_id": runID}}, map[string]any{"range": map[string]any{"id": map[string]any{"gt": after}}}}
+	if stepName != "" {
+		filters = append(filters, map[string]any{"term": map[string]string{"step_name": stepName}})
+	}
 	if t, ok := since.(interface {
 		IsZero() bool
 		Format(string) string
@@ -108,10 +111,11 @@ func (b *elasticsearchBackend) QueryMetrics(ctx context.Context, q MetricQuery) 
 		return MetricPage{}, err
 	}
 	query := elasticQuery(q.ProjectID, q.RunID, q.StepName, after, q.Since, q.Until, q.Limit, extra)
-	if err != nil {
-		return MetricPage{}, err
-	}
 	var response struct {
+		TimedOut bool `json:"timed_out"`
+		Shards   struct {
+			Failed int `json:"failed"`
+		} `json:"_shards"`
 		Hits struct {
 			Hits []struct {
 				Source MetricPoint `json:"_source"`
@@ -120,6 +124,9 @@ func (b *elasticsearchBackend) QueryMetrics(ctx context.Context, q MetricQuery) 
 	}
 	if err = b.search(ctx, b.metricsIndex, query, &response); err != nil {
 		return MetricPage{}, err
+	}
+	if response.TimedOut || response.Shards.Failed > 0 {
+		return MetricPage{}, ErrBackendUnavailable
 	}
 	points := make([]MetricPoint, len(response.Hits.Hits))
 	for i := range points {

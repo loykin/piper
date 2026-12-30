@@ -2,10 +2,12 @@ package run
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -211,7 +213,7 @@ func TestRunSubResourcesOfAnUnknownRunAreNotFound(t *testing.T) {
 	router := newTestRouter(knownRun(StatusRunning), HandlerDeps{})
 	for _, path := range []string{
 		"/runs/other", "/runs/other/steps", "/runs/other/steps/train/logs", "/runs/other/steps/train/logs/stream",
-		"/runs/other/metrics", "/runs/other/artifacts", "/runs/other/artifacts/train/model/w.bin",
+		"/runs/other/metrics", "/runs/other/metrics/latest", "/runs/other/artifacts", "/runs/other/artifacts/train/model/w.bin",
 	} {
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
@@ -250,19 +252,86 @@ func TestListExperimentsUsesBoundedRepositoryAggregate(t *testing.T) {
 	}
 }
 
-// ── metric filter ─────────────────────────────────────────────────────────────
-
-func TestListRunsMetricFilterPassedToRepo(t *testing.T) {
-	runs := &fakeRuns{}
-	router := newTestRouter(runs, HandlerDeps{})
-
+func TestLatestMetricsAndRunOrderUseTheSameRecord(t *testing.T) {
+	// The peak for a is higher than any other run, but its last value
+	// (on the second page) is zero. A run with no value must still sort last.
+	runs := &fakeRuns{run: &Run{ID: "a"}, runs: []*Run{{ID: "missing"}, {ID: "b"}, {ID: "a"}, {ID: "c"}}}
+	metrics := fakeMetrics{query: func(q statsstore.MetricQuery) (statsstore.MetricPage, error) {
+		if q.ProjectID != "test-proj" {
+			t.Fatalf("project scope = %q", q.ProjectID)
+		}
+		if q.StepName == "" {
+			if q.RunID != "a" || len(q.Keys) != 0 {
+				t.Fatalf("summary query = %+v", q)
+			}
+		} else if q.StepName != "train" || !slices.Equal(q.Keys, []string{"accuracy"}) {
+			t.Fatalf("sort query = %+v", q)
+		}
+		p := statsstore.MetricPoint{ProjectID: q.ProjectID, RunID: q.RunID, StepName: "train", Key: "accuracy", ID: 1, Value: 75}
+		switch q.RunID {
+		case "missing":
+			return statsstore.MetricPage{}, nil
+		case "a":
+			if q.Cursor == "" {
+				p.Value = 99
+				return statsstore.MetricPage{Points: []statsstore.MetricPoint{p}, NextCursor: statsstore.CursorForMetricQuery(p.ID, q)}, nil
+			}
+			p.ID, p.Value = 2, 0
+		}
+		return statsstore.MetricPage{Points: []statsstore.MetricPoint{p}}, nil
+	}}
+	router := newTestRouter(runs, HandlerDeps{Stats: statsstore.NewStore(metrics, statsstore.Capabilities{}, nil)})
 	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs?experiment=sweep-1&metric_step=train&metric_key=accuracy&metric_order=asc", nil))
-	if rec.Code != http.StatusOK || rec.Body.String() != "[]" {
-		t.Fatalf("status = %d body=%s, want 200 []", rec.Code, rec.Body.String())
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs/a/metrics/latest", nil))
+	var points []MetricPointResponse
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &points) != nil || len(points) != 1 || points[0].ID != 2 || points[0].Value != 0 || rec.Header().Get("X-Next-Cursor") != "" {
+		t.Fatalf("latest = %d %s", rec.Code, rec.Body)
 	}
-	if f := runs.listFilter; f.MetricStep != "train" || f.MetricKey != "accuracy" || f.MetricOrder != "asc" || f.Experiment != "sweep-1" {
-		t.Errorf("filter = %+v", f)
+	for _, tc := range []struct {
+		query, total string
+		ids          []string
+	}{
+		{"", "", []string{"c", "b", "a", "missing"}},
+		{"&metric_order=asc", "", []string{"a", "b", "c", "missing"}},
+		{"&metric_order=desc&limit=2&offset=1", "4", []string{"b", "a"}},
+		{"&metric_order=asc&limit=2&offset=3", "4", []string{"missing"}},
+		{"&limit=2&offset=6", "4", []string{}},
+	} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs?experiment=sweep-1&metric_step=train&metric_key=accuracy"+tc.query, nil))
+		if got := runs.listFilter; got != (RunFilter{Experiment: "sweep-1"}) {
+			t.Fatalf("filter = %+v", got)
+		}
+		var rows []RunResponse
+		if rec.Code != http.StatusOK || rec.Header().Get("X-Total-Count") != tc.total || json.Unmarshal(rec.Body.Bytes(), &rows) != nil || rows == nil {
+			t.Fatalf("%s: status=%d total=%q body=%s", tc.query, rec.Code, rec.Header().Get("X-Total-Count"), rec.Body)
+		}
+		var got []string
+		for _, row := range rows {
+			got = append(got, row.ID)
+		}
+		if !slices.Equal(got, tc.ids) {
+			t.Errorf("%s: got %v want %v", tc.query, got, tc.ids)
+		}
+	}
+}
+
+func TestLatestMetricsAndRunOrderRejectPartialResults(t *testing.T) {
+	runs := knownRun(StatusSuccess)
+	runs.runs = []*Run{runs.run}
+	metrics := fakeMetrics{query: func(q statsstore.MetricQuery) (statsstore.MetricPage, error) {
+		if q.Cursor != "" {
+			return statsstore.MetricPage{}, statsstore.ErrBackendUnavailable
+		}
+		return statsstore.MetricPage{Points: []statsstore.MetricPoint{{ID: 1, StepName: "train", Key: "accuracy", Value: 42}}, NextCursor: statsstore.CursorForMetricQuery(1, q)}, nil
+	}}
+	router := newTestRouter(runs, HandlerDeps{Stats: statsstore.NewStore(metrics, statsstore.Capabilities{}, nil)})
+	for _, path := range []string{"/runs/run-1/metrics/latest", "/runs?metric_step=train&metric_key=accuracy&limit=1"} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "stats_backend_unavailable") {
+			t.Errorf("%s: status=%d body=%s", path, rec.Code, rec.Body)
+		}
 	}
 }
 

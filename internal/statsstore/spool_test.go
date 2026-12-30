@@ -3,6 +3,7 @@ package statsstore
 import (
 	"context"
 	"errors"
+	"sort"
 	"sync"
 	"testing"
 	"time"
@@ -68,6 +69,7 @@ func (b *memoryBackend) QueryMetrics(_ context.Context, q MetricQuery) (MetricPa
 			points = append(points, point)
 		}
 	}
+	sort.Slice(points, func(i, j int) bool { return points[i].ID < points[j].ID })
 	return metricPageFrom(points, q), nil
 }
 func (b *memoryBackend) PurgeProjectMetrics(_ context.Context, projectID string) error {
@@ -125,6 +127,11 @@ func TestSpoolRecoversMergesAndDeduplicates(t *testing.T) {
 	page, err := wrapped.QueryMetrics(context.Background(), MetricQuery{ProjectID: "p", RunID: "r", StepName: "s"})
 	if err != nil || len(page.Points) != 1 || page.Points[0].EventID == "" || page.Points[0].ID == 0 {
 		t.Fatalf("merged page=%+v err=%v", page, err)
+	}
+	// An offline history read can show a queued sample, but consumers must
+	// not rank partial results as if the backend had answered.
+	if got, err := LatestMetrics(context.Background(), wrapped, MetricQuery{ProjectID: "p", RunID: "r"}); !errors.Is(err, ErrBackendUnavailable) || got != nil {
+		t.Fatalf("offline summary=%+v err=%v", got, err)
 	}
 	eventID := page.Points[0].EventID
 	id := page.Points[0].ID

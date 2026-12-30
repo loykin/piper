@@ -23,9 +23,6 @@ export const TOKEN_PLACEHOLDER = '<token>'
  */
 export const TOKEN_ENV_VAR = 'PIPER_TOKEN'
 
-/** What a system admin who is not a member of the project is told instead of a create form. */
-export const NOT_A_MEMBER_HINT = 'Add yourself to the project to create a token: a token acts as you, up to your membership role.'
-
 export type ClientId = 'claude-code' | 'mcp-json' | 'claude-desktop'
 
 export interface ClientSnippet {

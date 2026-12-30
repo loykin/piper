@@ -16,6 +16,8 @@ export interface TrialsDraft {
   runs: TrialRow[]
   /** Why `json` is no list of trials; '' when it is. */
   error: string
+  /** How many runs the value lists make that are not in the table yet. */
+  unfilled?: number
 }
 
 /** The most runs the server starts at once (SweepRequest.runs maxItems in openapi.yaml). */

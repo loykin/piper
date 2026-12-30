@@ -31,6 +31,9 @@ const schema = z.object({
   trials: z.custom<TrialsDraft | null>().superRefine((draft, ctx) => {
     if (!draft) return
     if (draft.error) ctx.addIssue({ code: 'custom', message: draft.error })
+    else if (draft.unfilled) {
+      ctx.addIssue({ code: 'custom', message: 'The value lists are not in the table yet: press Fill Table in Value Lists, or clear them.' })
+    }
     else if (parseTrials(draft.json).every(trial => Object.keys(trial.params).length === 0)) {
       ctx.addIssue({ code: 'custom', message: 'Give at least one run a parameter value.' })
     }

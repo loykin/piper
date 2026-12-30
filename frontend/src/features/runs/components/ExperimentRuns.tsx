@@ -3,7 +3,7 @@ import { DataGrid, type DataGridColumnDef } from '@loykin/gridkit'
 import { Button } from '@/components/ui/button'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import StatusBadge from '@/shared/components/StatusBadge'
-import { fmtDate } from '@/lib/format'
+import { fmtDate, fmtMetric } from '@/lib/format'
 import { metricDelta, parameterCell } from '../comparison'
 import type { Run } from '../types'
 import type { ExperimentComparison } from '../useExperimentComparison'
@@ -97,7 +97,7 @@ export function ExperimentRuns({ comparison, baselineId, onBaselineChange, onOpe
             : undefined
           return (
             <div className="font-mono text-xs">
-              <span>{v ?? '—'}</span>
+              <span title={v === undefined ? undefined : String(v)}>{v === undefined ? '—' : fmtMetric(v)}</span>
               {delta !== undefined && <div className="text-muted-foreground">Δ {delta}</div>}
             </div>
           )

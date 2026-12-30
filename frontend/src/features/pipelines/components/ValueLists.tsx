@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { toneText } from '@/shared/status'
@@ -10,16 +9,20 @@ const grid = { gridTemplateColumns: 'minmax(8rem, 1.4fr) minmax(6rem, 1fr) minma
 const plural = (count: number) => `${count} ${count === 1 ? 'run' : 'runs'}`
 
 /** Lists of values by parameter, and the runs that all their combinations make. */
-export function ValueLists({ params, replaces, onFill }: {
+export function ValueLists({ params, texts, onTexts, replaces, onFill }: {
   params: TemplateParam[]
+  /** The text of each list, by parameter. */
+  texts: Record<string, string>
+  /** The texts after an edit, and how many runs they make. */
+  onTexts: (texts: Record<string, string>, runs: number) => void
   /** How many runs with something entered the combinations would replace. */
   replaces: number
   onFill: (runs: TrialRow[]) => void
 }) {
-  const [texts, setTexts] = useState<Record<string, string>>({})
-  const lists = params
-    .map(param => ({ param, values: listValues(texts[param.name] ?? '', param.isText) }))
+  const listsOf = (from: Record<string, string>) => params
+    .map(param => ({ param, values: listValues(from[param.name] ?? '', param.isText) }))
     .filter(list => list.values.length > 0)
+  const lists = listsOf(texts)
   const count = combinationCount(lists)
   const tooMany = count > MAX_SWEEP_RUNS
 
@@ -41,7 +44,10 @@ export function ValueLists({ params, replaces, onFill }: {
             <Input
               aria-label={`Values of ${param.name}`}
               value={texts[param.name] ?? ''}
-              onChange={event => setTexts(current => ({ ...current, [param.name]: event.target.value }))}
+              onChange={event => {
+                const next = { ...texts, [param.name]: event.target.value }
+                onTexts(next, combinationCount(listsOf(next)))
+              }}
             />
           </div>
         ))}

@@ -15,8 +15,9 @@ import { getExecutionColumns } from '@/features/notebook-executions/columns'
 import { buildActorNames } from '@/features/notebook-executions/actors'
 import { agentTokenColumns } from '@/features/agent-tokens/columns'
 import { AgentTokenDetailPanel } from '@/features/agent-tokens/components/AgentTokenDetailPanel'
+import { NotAMemberHint } from '@/features/agent-tokens/components/NotAMemberHint'
 import { ClientSnippets } from '@/features/agent-tokens/components/ClientSnippets'
-import { mcpEndpoint, mcpServerName, NOT_A_MEMBER_HINT, TOKEN_PLACEHOLDER } from '@/features/agent-tokens/connect'
+import { mcpEndpoint, mcpServerName, TOKEN_PLACEHOLDER } from '@/features/agent-tokens/connect'
 import { useAgentTokens, useRevokeAgentToken } from '@/features/agent-tokens/hooks'
 import type { AgentToken } from '@/features/agent-tokens/types'
 import { getRunRequestColumns } from '@/features/run-requests/columns'
@@ -250,7 +251,7 @@ function AgentTokenList({ createPath }: { createPath: string }) {
         }
         toolbarRight={!can('POST /agent-tokens') ? undefined : isMember
           ? <CreateButton noun="Token" to={createPath} />
-          : <span className="text-xs text-muted-foreground">{NOT_A_MEMBER_HINT}</span>}
+          : <NotAMemberHint className="text-xs text-muted-foreground" />}
         notice={query.isError && <QueryErrorNotice message="Failed to load agent tokens" error={query.error} onRetry={() => void query.refetch()} />}
       >
         {/* Unpaged: the endpoint returns a holder's (or, for an admin, the
@@ -288,10 +289,19 @@ function AgentTokenList({ createPath }: { createPath: string }) {
   )
 }
 
+/** A tab's label with how many of its newest page wait for an admin. */
+function waitingLabel(label: string, items: { status: string }[] = []) {
+  const waiting = items.filter(item => item.status === 'awaiting_approval').length
+  return waiting > 0 ? `${label} (${waiting} Waiting)` : label
+}
+
 function AgentsPageInner() {
   const [searchParams, setSearchParams] = useSearchParams()
   const activeTab = searchParams.get('tab') ?? 'executions'
   const notebookFilter = searchParams.get('notebook')?.trim() || undefined
+  // The first page of each tab, so what waits shows on the other one too.
+  const executions = useNotebookExecutions(PAGE_SIZE, 0, notebookFilter)
+  const requests = useRunRequests(PAGE_SIZE, 0)
   const showTab = (tab: string) => setSearchParams({ ...Object.fromEntries(searchParams), tab }, { replace: true })
 
   return (
@@ -304,10 +314,10 @@ function AgentsPageInner() {
       activeTab={activeTab}
       onTabChange={showTab}
     >
-      <DataBodyTemplate.Tab id="executions" label="Notebook Executions">
+      <DataBodyTemplate.Tab id="executions" label={waitingLabel('Notebook Executions', executions.data?.items)}>
         <ExecutionsTab notebookFilter={notebookFilter} onConnect={() => showTab('connect')} />
       </DataBodyTemplate.Tab>
-      <DataBodyTemplate.Tab id="runs" label="Pipeline Runs">
+      <DataBodyTemplate.Tab id="runs" label={waitingLabel('Pipeline Runs', requests.data?.items)}>
         <RunRequestsTab onConnect={() => showTab('connect')} />
       </DataBodyTemplate.Tab>
       <DataBodyTemplate.Tab id="connect" label="Connect">

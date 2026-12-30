@@ -47,6 +47,11 @@ export function fmtDuration(start?: string | null, end?: string | null): string 
   return `${(ms / 3_600_000).toFixed(1)}h`
 }
 
+/** A metric at a readable length: six significant digits, integers whole. */
+export function fmtMetric(value: number): string {
+  return String(Number.isInteger(value) ? value : Number(value.toPrecision(6)))
+}
+
 /** Binary byte size (1536 → "1.5 KiB"). */
 export function fmtBytes(size: number): string {
   if (!Number.isFinite(size) || size < 0) return '—'

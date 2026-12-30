@@ -159,6 +159,9 @@ test('value lists fill the table with every combination, up to the limit', async
   await expect(fill).toBeDisabled()
   await page.getByLabel('Values of lr').fill('0.1, 0.01')
   await expect(page.getByText('2 × 2 = 4 runs. They replace the 1 run in the table.')).toBeVisible()
+  // Create does not leave the lists out in silence.
+  await page.getByRole('button', { name: 'Create Sweep' }).click()
+  await expect(page.getByText('press Fill Table in Value Lists')).toBeVisible()
   await fill.click()
   await expect(page.getByText('This sweep starts 4 runs.')).toBeVisible()
   await expect(page.getByLabel('optimizer of run 4')).toHaveValue('sgd')

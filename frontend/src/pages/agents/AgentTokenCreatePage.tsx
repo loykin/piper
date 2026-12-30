@@ -6,8 +6,9 @@ import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { PROJECT_ROLE_ITEMS } from '@/features/access/types'
+import { NotAMemberHint } from '@/features/agent-tokens/components/NotAMemberHint'
 import { ClientSnippets } from '@/features/agent-tokens/components/ClientSnippets'
-import { mcpEndpoint, mcpServerName, NOT_A_MEMBER_HINT } from '@/features/agent-tokens/connect'
+import { mcpEndpoint, mcpServerName } from '@/features/agent-tokens/connect'
 import { useCreateAgentToken } from '@/features/agent-tokens/hooks'
 import type { AgentTokenCreated, CreateAgentTokenRequest } from '@/features/agent-tokens/types'
 import { rolesUpTo, useMembershipRole } from '@/features/projects/access'
@@ -88,7 +89,7 @@ export default function AgentTokenCreatePage() {
       ) : membershipRole === null ? (
         <DataBodyTemplate.Group layout="stacked" title="Agent Token" description="A token acts as you, so it needs your membership in this project.">
           <div className="space-y-4">
-            <p className={`p-3 text-xs ${warningNotice}`}>{NOT_A_MEMBER_HINT}</p>
+            <NotAMemberHint className={`p-3 text-xs ${warningNotice}`} />
             <div className="flex justify-end">
               <Button size="sm" variant="outline" onClick={() => void navigate(connectPath)}>Back</Button>
             </div>

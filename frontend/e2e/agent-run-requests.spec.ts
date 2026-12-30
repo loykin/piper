@@ -42,7 +42,8 @@ spec:
   expect(asked.status).toBe('awaiting_approval')
 
   await page.goto('/ui/projects/e2e/agents')
-  await page.getByRole('button', { name: 'Pipeline Runs', exact: true }).click()
+  // The page opens on the other tab, so this one says that something waits.
+  await page.getByRole('button', { name: /^Pipeline Runs \(\d+ Waiting\)$/ }).click()
   await page.getByRole('row', { name: new RegExp(`${name} v1`) }).click()
   const panel = page.locator('.side-panel-panel')
   await expect(panel.getByText('lr = 0.2')).toBeVisible()
@@ -64,6 +65,28 @@ spec:
   await panel.getByRole('button', { name: 'Deny', exact: true }).click()
   await expect(panel.getByRole('button', { name: 'Deny', exact: true })).toHaveCount(0)
   expect(await agent('piper_get_run_request', { id: second.id })).toMatchObject({ status: 'denied', run_ids: [] })
+})
+
+test('a request with a parameter the pipeline does not have says so before it is approved', async ({ page, request }) => {
+  const name = `agent-typo-${Date.now()}`
+  const created = await request.post(`${api}/pipeline-templates`, { data: { yaml: `apiVersion: piper/v1
+kind: Pipeline
+metadata: {name: ${name}}
+spec:
+  steps:
+    - name: fit
+      run: {command: ["true"]}
+      params: {lr: 0.1}
+` } })
+  const { id: version } = await created.json() as { id: string }
+  const agent = await connect(request)
+  await agent('piper_start_runs', { template_version_id: version, runs: [{ params: { lr: 0.2, learning_rate: 0.3 } }] })
+  await page.goto('/ui/projects/e2e/agents?tab=runs')
+  await page.getByRole('row', { name: new RegExp(`${name} v1`) }).click()
+  const panel = page.locator('.side-panel-panel')
+  await expect(panel.getByText('Not a parameter of this pipeline: learning_rate.')).toBeVisible()
+  await panel.getByRole('button', { name: 'Deny', exact: true }).click()
+  await expect(panel.getByRole('button', { name: 'Deny', exact: true })).toHaveCount(0)
 })
 
 test('an agent reads why a run failed and what it kept, until an admin turns artifact contents off', async ({ page, request }) => {

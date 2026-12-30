@@ -7,13 +7,13 @@ import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import { toneText } from '@/shared/status'
 import type { TemplateParam } from '../params'
 import {
   blankRun, editTrial, MAX_SWEEP_RUNS, renameTrial, trialParameters, trialsFromJson, trialsFromRuns, type TrialRow, type TrialsDraft,
 } from '../trials'
 import { ParamInput } from './ParamInput'
 import { ParamName } from './ParamName'
+import { UnknownParams } from './UnknownParams'
 import { ValueLists } from './ValueLists'
 
 /** The trials of a sweep, one run per column, as a table or as the JSON that is sent. */
@@ -24,6 +24,7 @@ export function TrialsEditor({ params, value, onChange }: {
 }) {
   const { runs } = value
   const [tab, setTab] = useState('table')
+  const [texts, setTexts] = useState<Record<string, string>>({})
   const parameters = trialParameters(params, runs)
   const [search, setSearch] = useState('')
   const [overridesOnly, setOverridesOnly] = useState(false)
@@ -111,6 +112,8 @@ export function TrialsEditor({ params, value, onChange }: {
       <TabsContent value="lists" className="space-y-2">
         <ValueLists
           params={params}
+          texts={texts}
+          onTexts={(next, unfilled) => { setTexts(next); onChange({ ...value, unfilled }) }}
           replaces={runs.some(run => run.name || Object.keys(run.params).length > 0) ? runs.length : 0}
           onFill={next => { setRuns(next); setSearch(''); setOverridesOnly(true); setTab('table') }}
         />
@@ -127,12 +130,8 @@ export function TrialsEditor({ params, value, onChange }: {
         />
         <p className="text-sm text-muted-foreground">JSON array; each object is one run, with its params and an optional name. An edit in the table writes all of it anew. An empty text is &quot;&quot; here; an empty field in the table is no override.</p>
       </TabsContent>
-      {unknown.length > 0 && (
-        <p className={`text-sm ${toneText.warning}`}>Not a parameter of this pipeline: {unknown.join(', ')}. {params.some(param => param.declared)
-          ? 'It declares its parameters, so the server refuses other names.'
-          : 'Check the spelling, or read it in the command yourself.'}</p>
-      )}
-      {!value.error && <p className="text-sm text-muted-foreground">This sweep starts {runs.length} {runs.length === 1 ? 'run' : 'runs'}.</p>}
+      <UnknownParams params={params} names={unknown} />
+      {!value.error && !value.unfilled && <p className="text-sm text-muted-foreground">This sweep starts {runs.length} {runs.length === 1 ? 'run' : 'runs'}.</p>}
     </Tabs>
   )
 }

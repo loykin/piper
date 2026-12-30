@@ -1,3 +1,4 @@
+import { fmtMetric } from '@/lib/format'
 import type { Run, RunMetricValues } from './types'
 
 export interface Field { id: string; step: string; key: string }
@@ -54,7 +55,7 @@ export function metricDelta(value?: number, baseline?: number) {
   if (value === undefined || baseline === undefined) return undefined
   const delta = value - baseline
   if (!Number.isFinite(delta)) return undefined
-  return (delta > 0 ? '+' : '') + Number(delta.toPrecision(12))
+  return (delta > 0 ? '+' : '') + fmtMetric(delta)
 }
 
 export interface MetricSort { step: string; key: string; order: 'asc' | 'desc' }

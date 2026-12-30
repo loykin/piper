@@ -29,10 +29,9 @@ test('Connect offers a token as soon as you add yourself to the project', async 
   await page.goto(`/ui/projects/${project}/agents?tab=connect`)
   await expect(page.getByText('Add yourself to the project to create a token')).toBeVisible()
 
-  // By the menu, as a user goes: a page load would hide a stale list.
+  // By the link, as a user goes: a page load would hide a stale list.
   const sidebar = page.locator('[data-sidebar="content"]')
-  await sidebar.getByRole('button', { name: 'Members', exact: true }).click()
-  await page.getByRole('button', { name: 'Add Member', exact: true }).click()
+  await page.getByRole('link', { name: 'Add yourself to the project' }).click()
   await page.locator('#member-username').click()
   await page.getByRole('option', { name: admin.username, exact: true }).click()
   await page.getByRole('button', { name: 'Add Member', exact: true }).click()

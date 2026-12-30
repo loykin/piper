@@ -726,7 +726,8 @@ example when artifacts hold personal data. Agents then see only the names and si
 artifacts; logs stay readable. Code that an agent runs in a notebook is not limited by
 this switch, only by the execution policy.
 
-To connect an agent, open **Agent Access → Connect → New Token** in the project,
+To connect an agent, open **Agent Access → Connect → New Token** in the project (an
+admin who is not a member of it adds themselves first; the page links there),
 choose a name, a role and an expiry, and create the token. Its secret is
 shown once, with the client setup filled in. For Claude Code:
 
@@ -808,9 +809,11 @@ move `latest`. `dev` is the newest commit of `master`. The pods a k8s installati
 the image of the same version as the server, whichever tag it was started from.
 `piper --version` prints what a binary was built from.
 
-**0.0.x releases do not keep data across an upgrade.** The database and the
-manifests may change without a migration; start a new version with an empty
-`server.data_dir` and database.
+**Upgrading:** stop the server, copy `server.data_dir` and the database, and start the new
+version. It changes the database itself. The copy is the only way back: the older
+version may start on the changed database, but does not know what the newer one added,
+such as accounts that wait for approval. While Piper is 0.0.x a release can change
+manifests or settings; its notes say which.
 
 ## Docker deployment
 

@@ -5,6 +5,9 @@ import { Link } from '@/lib/router'
 import { fmtDate } from '@/lib/format'
 import { useAuth } from '@/features/auth/context'
 import { actorDisplayName } from '@/features/notebook-executions/actors'
+import { UnknownParams } from '@/features/pipelines/components/UnknownParams'
+import { usePipeline } from '@/features/pipelines/hooks'
+import { templateParams } from '@/features/pipelines/params'
 import { useCan, useProjectRole } from '@/features/projects/access'
 import { useProjectId } from '@/features/projects/context'
 import { CopyableId } from '@/shared/components/CopyableId'
@@ -24,6 +27,7 @@ export function RunRequestDetailPanel({ id, actorNames }: { id: string; actorNam
   const cancel = useDecideRunRequest('cancel')
   const query = useRunRequest(id)
   const request = query.data
+  const template = usePipeline(request?.template_version_id ?? '')
   if (!request) return <PanelPlaceholder query={query} noun="run request" />
 
   const canDecide = can('POST /run-requests/{id}/approve')
@@ -31,6 +35,11 @@ export function RunRequestDetailPanel({ id, actorNames }: { id: string; actorNam
   const canCancel = !canDecide && can('POST /run-requests/{id}/cancel') && role !== 'admin' && user !== null && request.requested_by === user.id
   const pending = approve.isPending || deny.isPending || cancel.isPending
   const count = request.runs.length
+  // An agent guesses names, and a wrong one runs with the template value.
+  const params = template.data ? templateParams(template.data.yaml) : []
+  const unknown = template.data
+    ? [...new Set(request.runs.flatMap(run => Object.keys(run.params)))].filter(name => !params.some(param => param.name === name))
+    : []
 
   return (
     <PanelTemplate
@@ -56,6 +65,7 @@ export function RunRequestDetailPanel({ id, actorNames }: { id: string; actorNam
             )
           })}
         </ol>
+        <UnknownParams params={params} names={unknown} />
         {request.status === 'awaiting_approval' && (canDecide || canCancel) && (
           <div className="mt-3 space-y-2">
             <div className="flex items-center gap-2">

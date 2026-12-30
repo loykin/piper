@@ -592,6 +592,14 @@ React app embedded in the binary.
   API's order, not with a second request, and keep the baseline by run ID.
   A run whose metrics failed to load shows Unavailable, not a missing value.
   Show current minus baseline only when both have the same step and metric.
+  The list's panel and the page `experiments/{name}/compare` show the same
+  table (`useExperimentComparison`, `ExperimentRuns`). The page adds bars and
+  a scatter (`features/runs/chart.ts`, `@loykin/chartkit`) over the rows the
+  table already loaded, in its order and with its baseline: a chart starts no
+  query of its own. A run without the value is left out and counted, never
+  drawn as zero. An axis takes numbers only, not a text that looks like one.
+  The baseline and the chosen fields are in the page's URL. A chart defect is
+  fixed in chartkit, not worked around here.
 - **Does**: every page has one place in the sidebar (`frontend/src/nav.ts`).
   Role-aware: the caller's role in a project is the `role` on the project
   list (`useProjectRole`), and `useCan()(op)` compares it with the

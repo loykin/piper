@@ -3,6 +3,7 @@
 @import "@loykin/side-panel/styles";
 @import "@loykin/cron-input/styles";
 @import "@loykin/filter-input/styles";
+@import "@loykin/chartkit/styles";
 @import "tw-animate-css";
 
 @import "shadcn/tailwind.css";

@@ -1,6 +1,6 @@
 import type { Run, RunMetricValues } from './types'
 
-interface Field { id: string; step: string; key: string }
+export interface Field { id: string; step: string; key: string }
 
 export function comparisonFields(rows: Record<string, Record<string, unknown>>[]) {
   const fields = new Map<string, Field>()
@@ -25,7 +25,7 @@ function valueText(values: Record<string, unknown> | undefined, key: string): st
       : value)
 }
 
-type Snapshot = Pick<Run, 'step_inputs'>
+export type Snapshot = Pick<Run, 'step_inputs'>
 
 export function parameterCell(run: Snapshot, { step, key }: Pick<Field, 'step' | 'key'>) {
   const input = run.step_inputs?.[step]
@@ -73,3 +73,6 @@ export function sortByMetric<T extends Pick<Run, 'id'>>(
     return direction * (left - right)
   })
 }
+
+/** The end of a run ID, which tells the runs of one experiment apart. */
+export const shortRunId = (id: string) => id.slice(-8)

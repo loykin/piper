@@ -255,3 +255,67 @@ spec:
     await expect(label.locator('..')).toContainText(value)
   }
 })
+
+test('charts show each run once, never a missing metric as zero, and open the run', async ({ page }) => {
+  const name = 'charts / 100%'
+  const started = '2026-10-21T00:00:00Z'
+  // Scores are -3 to 3: run 3 ends at a real 0 and run 2 has none.
+  const ids = Array.from({ length: 7 }, (_, i) => `chart-run-${i}`)
+  await page.route(`**${projectBase}/experiments?*`, route => route.fulfill({
+    json: [{ name, runs: 7, success: 7, failed: 0, running: 0, latest: started }], headers: { 'X-Total-Count': '1' },
+  }))
+  await page.route(url => url.pathname === `${projectBase}/runs` && url.searchParams.get('experiment') === name, route => route.fulfill({
+    json: ids.map((id, i) => ({
+      id, status: 'success', started_at: started, pipeline_name: 'fit',
+      step_inputs: { fit: { defaults: { rate: 1, epochs: 5 }, effective: { rate: i + 1, epochs: 5 } } },
+    })),
+  }))
+  await page.route(`**${projectBase}/runs/chart-run-*/metrics/latest`, route => {
+    const i = Number(new URL(route.request().url()).pathname.match(/chart-run-(\d)/)![1])
+    return route.fulfill({ json: [{ step_name: 'fit', key: 'loss', value: 10 - i }, ...(i === 2 ? [] : [{ step_name: 'fit', key: 'score', value: i - 3 }])] })
+  })
+  await page.route(`**${projectBase}/runs/chart-run-6`, route => route.fulfill({
+    json: { run: { id: 'chart-run-6', status: 'success', pipeline_name: 'fit', started_at: started }, steps: [] },
+  }))
+  await page.goto(`${uiBase}/experiments`)
+  await page.getByText(name, { exact: true }).click()
+  await page.locator('.side-panel-panel').getByRole('button', { name: 'Baseline chart-run-3' }).click()
+  await page.getByRole('button', { name: 'Open Charts' }).click()
+
+  // The baseline chosen in the panel comes along.
+  await expect(page.getByRole('heading', { name })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Baseline chart-run-3' })).toHaveAttribute('aria-pressed', 'true')
+  await page.locator('#bar-metric').click()
+  await page.getByRole('option', { name: 'fit/score' }).click()
+  await page.locator('#scatter-y').click()
+  await page.getByRole('option', { name: 'fit/score' }).click()
+  await page.reload()
+  await expect(page.getByText('Difference in fit/score from the baseline rt-run-3. 1 without a value.')).toBeVisible()
+
+  const at = async (chart: string, x: number, y: number) => {
+    const plot = page.getByRole('img', { name: chart }).locator('.u-over')
+    await plot.scrollIntoViewIfNeeded()
+    const box = (await plot.boundingBox())!
+    return [box.x + box.width * x, box.y + box.height * y] as const
+  }
+  const tooltip = page.locator('[popover]')
+  // Seven rows, run 0 on top, and the baseline in the middle of -3 to 3.
+  await page.mouse.move(...await at('fit/score by run', 0.45, 0.5 / 7))
+  await expect(tooltip).toContainText('rt-run-0')
+  await expect(tooltip).toContainText('Δ-3')
+  await expect(tooltip).toContainText('fit/rate1')
+  await expect(tooltip).not.toContainText('fit/epochs')
+  await page.mouse.move(...await at('fit/score by run', 0.501, 2.5 / 7))
+  await expect(tooltip).toHaveCount(0)
+
+  // Rates 1 to 7 and scores -3 to 3: run 3 is the middle point of both.
+  await expect(page.locator('#scatter-x')).toContainText('fit/rate (parameter)')
+  await page.mouse.move(...await at('fit/score by fit/rate', 0.5, 0.5))
+  await expect(tooltip).toContainText('rt-run-3 (baseline)')
+  await expect(tooltip).toContainText('fit/score0')
+  await expect(page.getByText('1 without both values.')).toBeVisible()
+  await page.mouse.move(...await at('fit/score by run', 0.55, 6.5 / 7))
+  await expect(tooltip).toContainText('rt-run-6')
+  await page.mouse.click(...await at('fit/score by run', 0.55, 6.5 / 7))
+  await expect(page.locator('.side-panel-panel')).toContainText('chart-run-6')
+})

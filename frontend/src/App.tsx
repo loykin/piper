@@ -53,6 +53,7 @@ const PipelineEditorPage     = lazyRouteComponent(() => import('@/pages/pipeline
 const RunsPage               = lazyRouteComponent(() => import('@/pages/pipelines/RunsPage'))
 const ExperimentsPage        = lazyRouteComponent(() => import('@/pages/pipelines/ExperimentsPage'))
 const ExperimentCreatePage   = lazyRouteComponent(() => import('@/pages/pipelines/ExperimentCreatePage'))
+const ExperimentComparePage  = lazyRouteComponent(() => import('@/pages/pipelines/ExperimentComparePage'))
 const RunDetailPage          = lazyRouteComponent(() => import('@/pages/pipelines/RunDetailPage'))
 const WorkflowsPage          = lazyRouteComponent(() => import('@/pages/schedules/WorkflowsPage'))
 const WorkflowCreatePage     = lazyRouteComponent(() => import('@/pages/schedules/WorkflowCreatePage'))
@@ -553,6 +554,7 @@ const projectRoutes = [
   createRoute({ getParentRoute: () => projectRoute, path: 'runs/$id', component: RunDetailPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'experiments', component: ExperimentsPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'experiments/new', component: ExperimentCreatePage, staticData: { requires: 'POST /pipeline-templates/{id}/sweep' } }),
+  createRoute({ getParentRoute: () => projectRoute, path: 'experiments/$name/compare', component: ExperimentComparePage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'credentials', component: CredentialsPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'credentials/new', component: CredentialCreatePage, staticData: { requires: 'POST /credentials' } }),
   createRoute({ getParentRoute: () => projectRoute, path: 'credentials/$name/rotate', component: CredentialRotatePage, staticData: { requires: 'POST /credentials/{name}/rotate' } }),

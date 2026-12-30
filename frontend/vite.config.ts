@@ -36,6 +36,8 @@ export default defineConfig({
         manualChunks(id) {
           if (id.includes('node_modules/@xyflow/')) return 'vendor-reactflow'
           if (id.includes('node_modules/@uiw/') || id.includes('node_modules/@codemirror/')) return 'vendor-codemirror'
+          // Only the experiment comparison draws charts, so they load with that page.
+          if (id.includes('node_modules/@loykin/chartkit')) return
           if (id.includes('node_modules/@loykin/')) return 'vendor-loykin'
           if (id.includes('node_modules/@tanstack/') || id.includes('node_modules/@base-ui/') || id.includes('node_modules/@floating-ui/')) return 'vendor-ui'
           if (id.includes('node_modules/react') || id.includes('node_modules/react-dom') || id.includes('node_modules/react-router-dom')) return 'vendor-react'

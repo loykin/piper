@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"path"
 	"strconv"
 	"strings"
@@ -62,7 +63,7 @@ func (w *WorkspaceReader) Stat(ctx context.Context, vol *notebook.NotebookVolume
 	if err != nil {
 		return false, 0, err
 	}
-	script := `p="$1"; if [ -d "$p" ]; then echo DIR; elif [ -f "$p" ]; then wc -c < "$p"; else exit 2; fi`
+	script := `p="$1"; if [ -d "$p" ]; then echo DIR; elif [ -f "$p" ]; then wc -c < "$p"; else echo NONE; fi`
 	var stdout, stderr bytes.Buffer
 	if err := w.exec(ctx, pod, []string{"sh", "-c", script, "sh", full}, nil, &stdout, &stderr); err != nil {
 		return false, 0, fmt.Errorf("k8sdriver: stat %s: %s: %w", p, strings.TrimSpace(stderr.String()), err)
@@ -70,6 +71,9 @@ func (w *WorkspaceReader) Stat(ctx context.Context, vol *notebook.NotebookVolume
 	out := strings.TrimSpace(stdout.String())
 	if out == "DIR" {
 		return true, 0, nil
+	}
+	if out == "NONE" {
+		return false, 0, fmt.Errorf("k8sdriver: stat %s: %w", p, fs.ErrNotExist)
 	}
 	size, convErr := strconv.ParseInt(out, 10, 64)
 	if convErr != nil {

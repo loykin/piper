@@ -103,6 +103,7 @@ export const PROJECT_OPERATION_ROLES = {
   'GET /notebook-volumes': 'viewer',
   'DELETE /notebook-volumes/{id}': 'member',
   'GET /notebook-volumes/{id}/files': 'viewer',
+  'GET /notebook-volumes/{id}/notebook-cells': 'viewer',
   'GET /services/history': 'viewer',
   'GET /uploads': 'viewer',
   'POST /uploads': 'member',

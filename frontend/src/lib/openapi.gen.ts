@@ -5118,6 +5118,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/notebook-volumes/{id}/notebook-cells": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+                id: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    /** @description Workspace-relative path of a .ipynb file. */
+                    path: string;
+                    /** @description Only code cells with this tag. */
+                    tag: string;
+                };
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The source of the tagged code cells, in order; empty when none has the tag. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["NotebookCell"][];
+                    };
+                };
+                /** @description The path is not a .ipynb file of the volume, or the tag is missing. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The volume or the notebook does not exist. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The volume's files are not reachable (e.g. on k8s, the notebook using the volume is still starting). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The notebook is larger than 32 MiB. */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The file is not a notebook. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/services/history": {
         parameters: {
             query?: never;
@@ -6457,6 +6548,9 @@ export interface components {
         CreateNotebookRequest: {
             yaml: string;
             volume_id?: string;
+        };
+        NotebookCell: {
+            source: string;
         };
         /** @description Workspace-relative file paths. */
         NotebookVolumeFiles: string[];

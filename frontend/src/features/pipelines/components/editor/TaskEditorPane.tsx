@@ -14,6 +14,7 @@ import { applyPreparePreset, emptyPair, SOURCE_LABELS, taskNameProblem } from '.
 import type { TemplateDraftEditor } from '../../useTemplateDraft'
 import { DepBrowseDropdown, FileBrowseDropdown } from './BrowseDropdowns'
 import { PairSection } from './PairSection'
+import { ReadNotebookParams } from './ReadNotebookParams'
 
 /** The task's name, which other tasks refer to: a typed name counts on blur or Enter, and one that is refused goes back. */
 function TaskNameField({ task, index, draft }: { task: PipelineStepDraft; index: number; draft: TemplateDraftEditor }) {
@@ -41,7 +42,7 @@ function TaskNameField({ task, index, draft }: { task: PipelineStepDraft; index:
 
 /** The editor's right pane: every field of the step being edited. */
 export function TaskEditorPane({
-  task, index, taskCount, draft, gitSource, canBrowse, volumeFiles, runtime, onClose,
+  task, index, taskCount, draft, gitSource, volumeId, volumeFiles, runtime, onClose,
 }: {
   task: PipelineStepDraft
   /** The installation's runtime; prepare presets follow its environment. */
@@ -51,13 +52,15 @@ export function TaskEditorPane({
   draft: TemplateDraftEditor
   /** The files come from a git repository, not a notebook volume. */
   gitSource: boolean
-  canBrowse: boolean
+  /** The notebook volume the files come from; empty for none. */
+  volumeId: string
   volumeFiles: string[]
   onClose: () => void
 }) {
   const {
     updateTask, updateTaskDriver, addRow, updateRow, removeRow, removeTask, moveTask,
   } = draft
+  const canBrowse = !!volumeId
   const [fileBrowserOpen, setFileBrowserOpen] = useState(false)
   const fileBrowserRef = useRef<HTMLDivElement>(null)
   const [depBrowseIndex, setDepBrowseIndex] = useState<number | null>(null)
@@ -233,6 +236,15 @@ export function TaskEditorPane({
             onRemove={i => removeRow(index, 'params', i)}
             onUpdate={(i, patch) => updateRow(index, 'params', i, row => ({ ...row, ...patch }))}
           />
+          {task.type === 'notebook' && volumeId && (
+            <ReadNotebookParams
+              key={task.sourcePath}
+              volumeId={volumeId}
+              path={task.sourcePath}
+              params={task.params}
+              onChange={params => updateTask(index, { params })}
+            />
+          )}
 
           <EnvVarEditor
             label="Environment"

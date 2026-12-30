@@ -166,6 +166,7 @@ var openAPISchemaTypes = []schemaBinding{
 	{"CreateNotebookRequest", goTypeOf[notebook.CreateRequest](), requestSchema},
 	{"NotebookHistory", goTypeOf[notebook.NotebookHistoryResponse](), responseSchema},
 	{"NotebookVolume", goTypeOf[notebook.NotebookVolumeResponse](), responseSchema},
+	{"NotebookCell", goTypeOf[notebook.NotebookCellResponse](), responseSchema},
 	{"NotebookVolumeFiles", goTypeOf[[]string](), responseSchema},
 	// notebook contents, executions (internal/notebook/execution)
 	{"NotebookContentEntry", goTypeOf[execution.ContentEntryResponse](), responseSchema},

@@ -123,6 +123,10 @@
   as a host path. Workspace-relative paths are validated
   before either local filesystem access or pod exec, and local reads reject
   symlink escapes outside the volume.
+  `GET /notebook-volumes/:id/notebook-cells?path=&tag=` reads through the same
+  reader and answers only the source of the code cells with that tag: no
+  outputs and no other file's content. What the code means is the editor's
+  (`features/pipelines/notebookParams.ts`); the server knows no Python.
 
 ## Lifecycle and history
 

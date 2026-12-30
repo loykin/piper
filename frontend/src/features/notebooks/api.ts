@@ -89,6 +89,13 @@ export async function listVolumeFiles(
   }
 }
 
+/** The source of the code cells with `tag` in a notebook of the volume. */
+export async function listNotebookCells(projectId: string, volumeId: string, path: string, tag: string): Promise<string[]> {
+  const params = new URLSearchParams({ path, tag })
+  const cells = await projectApi(projectId).getList<{ source: string }>(`/notebook-volumes/${encodeURIComponent(volumeId)}/notebook-cells?${params.toString()}`)
+  return cells.map(cell => cell.source)
+}
+
 export async function purgeNotebookVolume(projectId: string, id: string): Promise<void> {
   return projectApi(projectId).delete(`/notebook-volumes/${encodeURIComponent(id)}`)
 }

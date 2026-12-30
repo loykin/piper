@@ -54,6 +54,9 @@
   it writes all of it ([ADR 0013](../../decisions/0013-a-design-edit-rewrites-the-template-yaml.md)).
   A field whose value names something else, like a task's name, takes effect on
   blur or Enter, not per key.
+- Read From Notebook fills a notebook task's parameters from the cells tagged
+  `parameters`, only when pressed. It adds names, never replaces a value, and
+  names what a field cannot hold (lists, expressions, `None`).
 - A sweep's trials follow the same pattern (`features/pipelines/trials.ts`): the
   JSON text is what is sent. Each column represents a run. Template values
   stay separate from the overrides so a blank input keeps each task’s default.

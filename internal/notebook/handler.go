@@ -2,10 +2,14 @@ package notebook
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,6 +17,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/httpx"
+	"github.com/loykin/piper/internal/notebook/execution/jupyter"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/statsapi"
@@ -67,6 +72,7 @@ func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
 	if h.deps.Volumes != nil {
 		routes.Viewer.GET("/notebook-volumes", h.listVolumes)
 		routes.Viewer.GET("/notebook-volumes/:id/files", h.listVolumeFiles)
+		routes.Viewer.GET("/notebook-volumes/:id/notebook-cells", h.listNotebookCells)
 		routes.Member.DELETE("/notebook-volumes/:id", h.purgeVolume)
 	}
 }
@@ -351,6 +357,71 @@ func (h *Handler) listVolumeFiles(c *gin.Context) {
 	}
 	sort.Strings(files)
 	h.writeFilesResponse(c, ReadyResponse(files, truncated))
+}
+
+// GET /notebook-volumes/:id/notebook-cells — the source of the code cells of the
+// notebook at path that carry tag. Outputs and other cells are not returned.
+func (h *Handler) listNotebookCells(c *gin.Context) {
+	ctx := c.Request.Context()
+	vol, err := h.deps.Volumes.Get(ctx, currentProjectID(c), c.Param("id"))
+	if httpx.LookupFailed(c, err, vol != nil, "volume not found") {
+		return
+	}
+	rel, err := CleanWorkspacePath(c.Query("path"))
+	if err != nil || path.Ext(rel) != ".ipynb" || workspacePathHidden(rel) {
+		httpx.Error(c, http.StatusBadRequest, "path must name a .ipynb file in the volume")
+		return
+	}
+	tag := c.Query("tag")
+	if tag == "" {
+		httpx.Error(c, http.StatusBadRequest, "tag is required")
+		return
+	}
+	isDir, size, err := h.deps.Workspace.Stat(ctx, vol, rel)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && isDir {
+		httpx.Error(c, http.StatusNotFound, "notebook not found in the volume")
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusConflict, httpx.ErrorResponse{Error: err.Error(), Code: "volume_unavailable"})
+		return
+	}
+	if size > maxNotebookBytes {
+		httpx.Error(c, http.StatusRequestEntityTooLarge, "the notebook is larger than 32 MiB; clear its outputs")
+		return
+	}
+	file, err := h.deps.Workspace.Open(ctx, vol, rel)
+	if err != nil {
+		httpx.InternalError(c, err)
+		return
+	}
+	defer func() { _ = file.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(file, maxNotebookBytes))
+	if err != nil {
+		httpx.InternalError(c, err)
+		return
+	}
+	doc, err := jupyter.ParseNotebook(raw)
+	if err != nil {
+		httpx.Error(c, http.StatusUnprocessableEntity, "the file is not a notebook Piper can read")
+		return
+	}
+	cells := []NotebookCellResponse{}
+	for _, cell := range doc.Cells {
+		var tags []string
+		_ = json.Unmarshal(cell.Metadata["tags"], &tags)
+		if cell.CellType == "code" && slices.Contains(tags, tag) {
+			cells = append(cells, NotebookCellResponse{Source: cell.Source.String()})
+		}
+	}
+	c.JSON(http.StatusOK, cells)
+}
+
+const maxNotebookBytes = 32 << 20
+
+// NotebookCellResponse is one item of GET /notebook-volumes/{id}/notebook-cells.
+type NotebookCellResponse struct {
+	Source string `json:"source"`
 }
 
 func workspacePathHidden(p string) bool {

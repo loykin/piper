@@ -2109,6 +2109,49 @@ paths:
         "409":
           description: The volume's files are not reachable (e.g. on k8s, the notebook using the volume is still starting).
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /api/projects/{project_id}/notebook-volumes/{id}/notebook-cells:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      x-piper-role: viewer
+      parameters:
+        - name: path
+          in: query
+          required: true
+          description: Workspace-relative path of a .ipynb file.
+          schema: { type: string }
+        - name: tag
+          in: query
+          required: true
+          description: Only code cells with this tag.
+          schema: { type: string }
+      responses:
+        "200":
+          description: The source of the tagged code cells, in order; empty when none has the tag.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/NotebookCell" }
+        "400":
+          description: The path is not a .ipynb file of the volume, or the tag is missing.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: The volume or the notebook does not exist.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: The volume's files are not reachable (e.g. on k8s, the notebook using the volume is still starting).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "413":
+          description: The notebook is larger than 32 MiB.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: The file is not a notebook.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/services/history:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -3261,6 +3304,11 @@ components:
       properties:
         yaml: { type: string }
         volume_id: { type: string }
+    NotebookCell:
+      type: object
+      required: [source]
+      properties:
+        source: { type: string }
     NotebookVolumeFiles:
       type: array
       description: Workspace-relative file paths.

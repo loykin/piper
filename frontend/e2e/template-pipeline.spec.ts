@@ -436,6 +436,33 @@ test('a command task gets the volume folder picked for it', async ({ page }) => 
   await expect(page.getByText('math_utils.py', { exact: true })).toBeVisible({ timeout: 30_000 })
 })
 
+test("a notebook task's parameters are read from the notebook, without replacing a typed value", async ({ page }) => {
+  await page.goto(`${uiBase}/pipelines/editor?source=notebook-volume&volume=frontend-e2e-volume&name=notebook-params`)
+  await page.getByRole('button', { name: 'Notebook Task', exact: true }).click()
+  await openLastTask(page)
+  const read = page.getByRole('button', { name: 'Read From Notebook' })
+  await expect(read).toBeDisabled()
+  await page.locator('#task-source').fill('notebooks/missing.ipynb')
+  await read.click()
+  await expect(page.getByText('notebook not found in the volume')).toBeVisible()
+
+  await page.locator('#task-source').fill('notebooks/build_features.ipynb')
+  await read.click()
+  await expect(page.getByText('No cell of this notebook has the tag "parameters".')).toBeVisible()
+
+  await page.locator('#task-source').fill('notebooks/parameters.ipynb')
+  await read.click()
+  await expect(page.getByText('Added 2 of the 3 parameters in the notebook. Not a plain number, boolean or text: layers.')).toBeVisible()
+  const value = page.getByPlaceholder('value', { exact: true }).first()
+  await expect(page.getByPlaceholder('name', { exact: true }).first()).toHaveValue('multiplier')
+  await expect(value).toHaveValue('2')
+
+  await value.fill('7')
+  await read.click()
+  await expect(page.getByText('Added 0 of the 3 parameters in the notebook. Those already here kept their values.')).toBeVisible()
+  await expect(value).toHaveValue('7')
+})
+
 test('a run is started with other parameter values, and only those are its own', async ({ page }) => {
   const created = await page.request.post(`${backend}${projectBase}/pipeline-templates`, { data: { yaml: `apiVersion: piper/v1
 kind: Pipeline

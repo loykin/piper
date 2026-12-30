@@ -134,6 +134,14 @@ export function useVolumeFiles(volumeId: string, ext?: string) {
   })
 }
 
+/** Reads the notebook as it is now, so it is asked for, not cached. */
+export function useNotebookCells(volumeId: string, tag: string) {
+  const projectId = useProjectId()
+  return useMutation({
+    mutationFn: (path: string) => api.listNotebookCells(projectId, volumeId, path, tag),
+  })
+}
+
 export function usePurgeVolume() {
   const projectId = useProjectId()
   const qc = useQueryClient()

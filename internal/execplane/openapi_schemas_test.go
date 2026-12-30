@@ -76,6 +76,9 @@ var openAPISchemaTypes = []schemaBinding{
 	// auth (internal/auth/handler.go)
 	{"Credentials", goTypeOf[auth.Credentials](), requestSchema},
 	{"CreateUserRequest", goTypeOf[auth.CreateUserRequest](), requestSchema},
+	{"UpdateUserRequest", goTypeOf[auth.UpdateUserRequest](), requestSchema},
+	{"ResetPasswordRequest", goTypeOf[auth.ResetPasswordRequest](), requestSchema},
+	{"ChangePasswordRequest", goTypeOf[auth.ChangePasswordRequest](), requestSchema},
 	{"RefreshRequest", goTypeOf[auth.RefreshRequest](), requestSchema},
 	{"User", goTypeOf[auth.UserView](), responseSchema},
 	{"SessionUser", goTypeOf[auth.SessionResponse](), responseSchema},

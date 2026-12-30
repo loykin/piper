@@ -11,6 +11,7 @@ import {
 import { Controller, useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { useCreateUser } from '@/features/access/hooks'
+import { newPassword } from '@/features/auth/password'
 import { useNavigate } from '@/lib/router'
 import { errorMessage } from '@/lib/format'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
@@ -19,7 +20,7 @@ import { createCopy } from '@/lib/copy'
 
 const createUserSchema = z.object({
   username: z.string().trim().min(1, 'Username is required.').max(128, 'Username must be at most 128 characters.').regex(/^\S+$/, 'Username must not contain spaces.'),
-  password: z.string().min(8, 'Password must be at least 8 characters.'),
+  password: newPassword,
   systemAdmin: z.boolean(),
 })
 
@@ -81,11 +82,11 @@ export default function UserCreatePage() {
             />
           </FormField>
 
-          <FormField label="Temporary Password" htmlFor="create-user-password" error={errors.password?.message}>
+          <FormField label="Temporary Password" htmlFor="create-user-password" error={errors.password?.message} helperText="Pass it on yourself. They choose their own at the first sign-in.">
             <Input
               id="create-user-password"
-              type="password"
-              autoComplete="new-password"
+              autoComplete="off"
+              spellCheck={false}
               className="h-8 text-sm"
               aria-invalid={!!errors.password}
               {...register('password')}

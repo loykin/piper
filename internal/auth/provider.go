@@ -7,10 +7,10 @@ package auth
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -28,6 +28,9 @@ type Config struct {
 	AccessTTL time.Duration
 	// RefreshTTL is how long a refresh token lives. Default: 7 days.
 	RefreshTTL time.Duration
+	// SignUp lets people ask for an account on the sign-in page; an admin
+	// approves it.
+	SignUp bool
 }
 
 func (c *Config) withDefaults() {
@@ -49,6 +52,9 @@ type Provider struct {
 	members     security.ProjectMemberRepository
 	sessions    SessionRepository
 	agentTokens AgentTokenRepository
+
+	// accounts makes each change of an account one step (Provider.change).
+	accounts sync.Mutex
 }
 
 var (
@@ -70,6 +76,12 @@ type LoginProvider interface {
 	Refresh(ctx context.Context, refreshToken string) (*LoginResult, error)
 	Logout(ctx context.Context, refreshToken string) error
 	RevokeAllSessions(ctx context.Context, userID string) error
+	// SignUpEnabled reports whether SignUp accepts requests.
+	SignUpEnabled() bool
+	SignUp(ctx context.Context, username, password string) (*security.User, error)
+	// ChangePassword returns the caller's new session; every other one of
+	// the user ends.
+	ChangePassword(ctx context.Context, userID, current, next string) (*LoginResult, error)
 	AccessTTL() time.Duration
 }
 
@@ -107,13 +119,13 @@ func (p *Provider) Authenticate(ctx context.Context, r *http.Request) (*security
 }
 
 // enabledUser loads the user a credential belongs to, and refuses a user who
-// is gone or disabled.
+// is gone, disabled or not approved.
 func (p *Provider) enabledUser(ctx context.Context, id string) (*User, error) {
 	u, err := p.users.GetByID(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("look up user: %w", err)
 	}
-	if u == nil || u.Disabled {
+	if u == nil || u.Disabled || u.Pending {
 		return nil, &security.RefusedError{Reason: "user not found or disabled"}
 	}
 	return u, nil
@@ -205,7 +217,7 @@ type LoginResult struct {
 
 // Login authenticates with username+password and issues a new session.
 func (p *Provider) Login(ctx context.Context, username, password string) (*LoginResult, error) {
-	username = strings.ToLower(strings.TrimSpace(username))
+	username = normalizeUsername(username)
 	attempt := &LoginAttempt{
 		ID:          uuid.NewString(),
 		Username:    username,
@@ -225,13 +237,18 @@ func (p *Provider) Login(ctx context.Context, username, password string) (*Login
 		return nil, &security.RefusedError{Reason: "invalid credentials"}
 	}
 	attempt.UserID = u.ID
-	if u.Disabled {
-		record(false, "account_disabled")
-		return nil, &security.RefusedError{Reason: "account disabled"}
-	}
+	// The password first: what state an account is in is for its owner.
 	if !verifyPassword(password, u.PasswordHash) {
 		record(false, "invalid_credentials")
 		return nil, &security.RefusedError{Reason: "invalid credentials"}
+	}
+	if u.Pending {
+		record(false, "account_pending")
+		return nil, &security.RefusedError{Reason: "your account is waiting for an admin's approval"}
+	}
+	if u.Disabled {
+		record(false, "account_disabled")
+		return nil, &security.RefusedError{Reason: "account disabled"}
 	}
 	result, err := p.createSession(ctx, u)
 	if err != nil {
@@ -288,47 +305,6 @@ func (p *Provider) Logout(ctx context.Context, refreshToken string) error {
 
 // ── User management ───────────────────────────────────────────────────────
 
-// MinPasswordLength is enforced for every account creation path — the
-// first-admin bootstrap screen, the admin Users page, and `piper user
-// create` — so the most privileged account is never the weakest one.
-const MinPasswordLength = 8
-
-// CreateUser creates a new user account.
-func (p *Provider) CreateUser(ctx context.Context, input security.CreateUserInput) (*security.User, error) {
-	username := strings.ToLower(strings.TrimSpace(input.Username))
-	if username == "" {
-		return nil, fmt.Errorf("%w: username is required", security.ErrUserInvalid)
-	}
-	if len(username) > 128 {
-		return nil, fmt.Errorf("%w: username must be at most 128 characters", security.ErrUserInvalid)
-	}
-	if strings.ContainsAny(username, " \t\r\n") {
-		return nil, fmt.Errorf("%w: username must not contain whitespace", security.ErrUserInvalid)
-	}
-	if len(input.Password) < MinPasswordLength {
-		return nil, fmt.Errorf("%w: password must be at least %d characters", security.ErrUserInvalid, MinPasswordLength)
-	}
-	hash, err := hashPassword(input.Password)
-	if err != nil {
-		return nil, fmt.Errorf("hash password: %w", err)
-	}
-	now := time.Now().UTC()
-	u := &User{
-		ID:           uuid.NewString(),
-		Username:     username,
-		PasswordHash: hash,
-		SystemAdmin:  input.SystemAdmin,
-		CreatedAt:    now,
-		UpdatedAt:    now,
-	}
-	if err := p.users.Create(ctx, u); errors.Is(err, security.ErrUsernameTaken) {
-		return nil, fmt.Errorf("%w: %q", security.ErrUsernameTaken, username)
-	} else if err != nil {
-		return nil, fmt.Errorf("create user: %w", err)
-	}
-	return userView(u), nil
-}
-
 func (p *Provider) ListUsers(ctx context.Context, limit, offset int) ([]*security.User, error) {
 	users, err := p.users.List(ctx, limit, offset)
 	if err != nil {
@@ -345,13 +321,6 @@ func (p *Provider) CountUsers(ctx context.Context) (int, error) {
 	return p.users.Count(ctx)
 }
 
-func (p *Provider) DeleteUser(ctx context.Context, id string) error {
-	if err := p.sessions.RevokeAll(ctx, id); err != nil {
-		return fmt.Errorf("revoke sessions: %w", err)
-	}
-	return p.users.Delete(ctx, id)
-}
-
 func (p *Provider) RevokeAllSessions(ctx context.Context, userID string) error {
 	return p.sessions.RevokeAll(ctx, userID)
 }
@@ -365,7 +334,7 @@ func (p *Provider) GetUser(ctx context.Context, userID string) (*security.User, 
 }
 
 func (p *Provider) FindUser(ctx context.Context, username string) (*security.User, error) {
-	user, err := p.users.GetByUsername(ctx, strings.ToLower(strings.TrimSpace(username)))
+	user, err := p.users.GetByUsername(ctx, normalizeUsername(username))
 	if err != nil || user == nil {
 		return nil, err
 	}
@@ -445,6 +414,8 @@ func userToIdentity(u *User) *security.Identity {
 		ID:          u.ID,
 		Username:    u.Username,
 		SystemAdmin: u.SystemAdmin,
+
+		MustChangePassword: u.MustChangePassword,
 	}
 }
 
@@ -454,6 +425,9 @@ func userView(u *User) *security.User {
 		Username:    u.Username,
 		SystemAdmin: u.SystemAdmin,
 		Disabled:    u.Disabled,
+		Pending:     u.Pending,
+
+		MustChangePassword: u.MustChangePassword,
 	}
 }
 

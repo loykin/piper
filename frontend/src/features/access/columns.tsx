@@ -1,5 +1,6 @@
 import type { DataGridColumnDef } from '@loykin/gridkit'
 import { Badge } from '@/components/ui/badge'
+import { UserStatus } from './components/UserStatus'
 import type { User } from './types'
 
 export const userColumns: DataGridColumnDef<User>[] = [
@@ -22,11 +23,7 @@ export const userColumns: DataGridColumnDef<User>[] = [
   {
     accessorKey: 'disabled',
     header: 'Status',
-    meta: { minWidth: 110 },
-    cell: ({ row }) => (
-      <Badge variant={row.original.disabled ? 'secondary' : 'outline'}>
-        {row.original.disabled ? 'Disabled' : 'Active'}
-      </Badge>
-    ),
+    meta: { minWidth: 160 },
+    cell: ({ row }) => <UserStatus user={row.original} />,
   },
 ]

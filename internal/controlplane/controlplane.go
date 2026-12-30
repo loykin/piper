@@ -76,6 +76,8 @@ type LoginRouteProvider interface {
 	RegisterAuthenticatedRoutes(rg *gin.RouterGroup)
 	LoginMode() string
 	LoginURL() string
+	// SignUp reports whether the provider registers POST /api/auth/signup.
+	SignUp() bool
 }
 
 // AuthConfig composes independent authentication and identity capabilities.

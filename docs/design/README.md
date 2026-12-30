@@ -90,7 +90,7 @@ Migrations, config changes, and what an existing data_dir sees.
 ## Existing design docs
 
 Except for agent-reads-logs-and-artifacts, agent-run-requests, example-pipeline, experiment-comparison, federation, host-servers, member-runtime, project-files, reuse-prepare, review-agent-executions,
-role-aware-ui, run-metric-comparison, service-port, service-prepare, service-exposure-templates, service-notebook-logs, tensorboard and workload-logs, these predate the change-request
+role-aware-ui, run-metric-comparison, service-port, service-prepare, service-exposure-templates, service-notebook-logs, tensorboard, user-accounts and workload-logs, these predate the change-request
 rule and still carry full design text. Their status lines say where the code and playbooks
 win; merge their lasting content into the tree when they are next reworked.
 
@@ -121,4 +121,5 @@ win; merge their lasting content into the tree when they are next reworked.
 | [service-exposure-templates](service-exposure-templates.md) | Implemented | [serving](../architecture/components.md#serving), [contract-manifest](../architecture/components.md#contract-manifest) |
 | [service-notebook-logs](service-notebook-logs.md) | Superseded by workload-logs | [logs-metrics](../architecture/components.md#logs-metrics), [serving](../architecture/components.md#serving), [notebooks](../architecture/components.md#notebooks), [ui](../architecture/components.md#ui), [contract-rest](../architecture/components.md#contract-rest) |
 | [tensorboard](tensorboard.md) | Implemented | [tensorboard](../architecture/components.md#tensorboard), [serving](../architecture/components.md#serving), [storage](../architecture/components.md#storage), [retention-deletion](../architecture/components.md#retention-deletion), [ui](../architecture/components.md#ui), [contract-manifest](../architecture/components.md#contract-manifest), [contract-rest](../architecture/components.md#contract-rest), [contract-runtime-driver](../architecture/components.md#contract-runtime-driver), [contract-workload-proxy](../architecture/components.md#contract-workload-proxy), [contract-db](../architecture/components.md#contract-db) |
+| [user-accounts](user-accounts.md) | Implemented | [projects-auth](../architecture/components.md#projects-auth), [api](../architecture/components.md#api), [ui](../architecture/components.md#ui), [store](../architecture/components.md#store), [contract-rest](../architecture/components.md#contract-rest), [contract-db](../architecture/components.md#contract-db) |
 | [workload-logs](workload-logs.md) | Implemented | [logs-metrics](../architecture/components.md#logs-metrics), [pipelines-queue](../architecture/components.md#pipelines-queue), [serving](../architecture/components.md#serving), [notebooks](../architecture/components.md#notebooks), [storage](../architecture/components.md#storage), [ui](../architecture/components.md#ui), [contract-rest](../architecture/components.md#contract-rest) |

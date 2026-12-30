@@ -74,7 +74,7 @@ bundling root ([ADR 0010](../decisions/0010-separate-control-and-execution-plane
 
 ### projects-auth
 Projects, members, users, sessions and credentials.
-- **Does**: project CRUD and membership roles; login and sessions; agent
+- **Does**: project CRUD and membership roles; accounts, sign-up, login and sessions; agent
   tokens; encrypted per-project and system credentials resolved into step
   env.
 - **Owns**: on the control plane, `project_directory` (name, description,
@@ -89,6 +89,26 @@ Projects, members, users, sessions and credentials.
   `created_at`) belongs to the owning Member ([federation](#federation)).
 - **Interfaces**: `project.Require(…, role)` middleware; `security.Identity`
   in the request context; `credential.Store.ResolvePipelineEnv`.
+  **Accounts.** `auth.Provider` is the only writer of `users`, and every change of
+  an existing account goes through its `change`, which reads, checks and writes under
+  one lock. An account is made by an admin (Users page, `piper user create`), by
+  the first-run setup while there is none at all, or by a person who signs up
+  (`POST /api/auth/signup`, unless `server.disable_sign_up`). One that signed up is
+  `pending` until a system admin approves it; at most 100 wait at a time
+  (`auth.MaxPendingAccounts`). A pending or disabled account authenticates nowhere,
+  agent tokens included; which of the two it is, is said only after the right password.
+  A password an admin chose sets `must_change_password`: until the user has changed it,
+  the control plane's `authenticateUser` answers 403 `password_change_required` outside
+  `/api/auth/`. Agent tokens are credentials of their own and keep working through
+  a password change; disabling the account stops them. A change or a reset ends the
+  user's sessions; an access token that is already out ends with its 15 minutes.
+  The last system admin who can sign in cannot be deleted, demoted or disabled
+  (`security.ErrLastAdmin`, 409): with no account left the first-run setup would open
+  to anybody. `piper user reset-password` is the way back in when no admin can sign in.
+  Repeated sign-ins, sign-ups and password changes wait (`auth.attemptLimiter`, in
+  memory): five are free, then 1 s, doubling up to 1 min, per account and address of the
+  connection, 429 with `Retry-After`. It never locks an account. Forwarded headers are
+  not read, so behind a reverse proxy everybody has the proxy's address.
   An agent token (`piper_agent_…`) is a long-lived credential a member
   creates for themselves in one project, with a role at most their own and
   an expiry of 1–365 days. `security.AgentAuthenticator` turns it into an

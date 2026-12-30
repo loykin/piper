@@ -470,6 +470,14 @@ func (p *App) authenticateUser() gin.HandlerFunc {
 			security.RespondAuthenticationError(c, err)
 			return
 		}
+		// Somebody else knows this password: nothing works until it is
+		// changed, except changing it and signing out.
+		if identity != nil && identity.MustChangePassword && !strings.HasPrefix(c.FullPath(), "/api/auth/") {
+			c.AbortWithStatusJSON(http.StatusForbidden, httpx.ErrorResponse{
+				Error: "choose a new password first", Code: "password_change_required",
+			})
+			return
+		}
 		if identity != nil {
 			c.Request = c.Request.WithContext(
 				security.WithIdentity(c.Request.Context(), identity),

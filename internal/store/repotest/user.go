@@ -37,4 +37,29 @@ func UserRepoSuite(t *testing.T, users auth.UserRepository) {
 	if u, err := users.GetByID(ctx, second.ID); u != nil || err != nil {
 		t.Fatalf("GetByID of a missing user = %+v, %v; want nil, nil", u, err)
 	}
+
+	// Every field survives a create and an update, and the accounts that wait
+	// for approval come first, however old.
+	waiting := &auth.User{ID: uuid.NewString(), Username: "waiting-" + name, PasswordHash: "hash", Pending: true, MustChangePassword: true, CreatedAt: now.Add(-time.Hour), UpdatedAt: now}
+	before, err := users.CountPending(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := users.Create(ctx, waiting); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := users.CountPending(ctx); err != nil || n != before+1 {
+		t.Fatalf("CountPending = %d, %v; want %d", n, err, before+1)
+	}
+	list, err := users.List(ctx, 1, 0)
+	if err != nil || len(list) != 1 || !list[0].Pending || !list[0].MustChangePassword {
+		t.Fatalf("List starts with %+v, %v; want a pending account", list, err)
+	}
+	waiting.Pending, waiting.MustChangePassword, waiting.SystemAdmin, waiting.Disabled, waiting.PasswordHash = false, false, true, true, "new"
+	if err := users.Update(ctx, waiting); err != nil {
+		t.Fatal(err)
+	}
+	if u, err := users.GetByID(ctx, waiting.ID); err != nil || u.Pending || u.MustChangePassword || !u.SystemAdmin || !u.Disabled || u.PasswordHash != "new" {
+		t.Fatalf("after Update = %+v, %v", u, err)
+	}
 }

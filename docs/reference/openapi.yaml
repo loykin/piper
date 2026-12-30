@@ -1560,7 +1560,64 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/SessionUser" }
         "401":
-          description: Invalid credentials.
+          description: Invalid credentials, or the account is disabled or waits for approval.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429":
+          description: Too many attempts from this address. Retry-After says how many seconds to wait.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /api/auth/signup:
+    post:
+      security: []
+      description: >-
+        Asks for an account. It cannot sign in until a system admin approves it
+        (`POST /api/system/users/{id}/approve`). Only registered when the server
+        reports the capability `sign_up`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Credentials" }
+      responses:
+        "201":
+          description: The account, waiting for approval.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400":
+          description: The username or password is not acceptable.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: Another account has the username, no admin account exists yet, or too many accounts wait for approval.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429":
+          description: Too many attempts from this address. Retry-After says how many seconds to wait.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /api/auth/password:
+    post:
+      description: >-
+        Changes the signed-in user's password. Their other sessions end, and the
+        answer sets the cookies of a new one. While `must_change_password` is set,
+        every route outside `/api/auth` answers 403 with the code
+        `password_change_required`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangePasswordRequest" }
+      responses:
+        "200":
+          description: Changed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionUser" }
+        "400":
+          description: The new password is not acceptable.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: The current password is not correct.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "429":
+          description: Too many attempts from this address. Retry-After says how many seconds to wait.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/auth/refresh:
     post:
@@ -1603,7 +1660,7 @@ paths:
         - $ref: "#/components/parameters/Offset"
       responses:
         "200":
-          description: Users.
+          description: Users, the ones that wait for approval first, then newest first.
           headers:
             X-Total-Count: { $ref: "#/components/headers/TotalCount" }
           content:
@@ -1612,7 +1669,7 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/User" }
     post:
-      description: System admin only.
+      description: System admin only. The user has to change the password at the first sign-in.
       requestBody:
         required: true
         content:
@@ -1631,13 +1688,70 @@ paths:
           description: Another account has the username.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/system/users/{id}:
+    patch:
+      description: System admin only. Changes the given fields. Disabling ends the user's sessions.
+      parameters:
+        - $ref: "#/components/parameters/UserID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateUserRequest" }
+      responses:
+        "200":
+          description: The changed user.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "404":
+          description: No such user.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: No other system admin could sign in.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     delete:
-      description: System admin only.
+      description: System admin only. Also rejects a sign-up.
       parameters:
         - $ref: "#/components/parameters/UserID"
       responses:
         "204":
           description: Deleted.
+        "409":
+          description: No other system admin could sign in.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /api/system/users/{id}/approve:
+    post:
+      description: System admin only. Lets a user who signed up in; one who is in already stays as they are.
+      parameters:
+        - $ref: "#/components/parameters/UserID"
+      responses:
+        "200":
+          description: The approved user.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "404":
+          description: No such user.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /api/system/users/{id}/reset-password:
+    post:
+      description: System admin only. Sets a temporary password, which the user has to change at the next sign-in, and ends their sessions.
+      parameters:
+        - $ref: "#/components/parameters/UserID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ResetPasswordRequest" }
+      responses:
+        "204":
+          description: Reset.
+        "400":
+          description: The password is not acceptable.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: No such user.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/system/users/{id}/memberships:
     get:
       description: System admin only.
@@ -2610,6 +2724,22 @@ components:
         username: { type: string }
         password: { type: string, format: password }
         system_admin: { type: boolean }
+    UpdateUserRequest:
+      type: object
+      properties:
+        system_admin: { type: boolean }
+        disabled: { type: boolean }
+    ResetPasswordRequest:
+      type: object
+      required: [password]
+      properties:
+        password: { type: string, format: password }
+    ChangePasswordRequest:
+      type: object
+      required: [current_password, new_password]
+      properties:
+        current_password: { type: string, format: password }
+        new_password: { type: string, format: password }
     User:
       type: object
       properties:
@@ -2617,6 +2747,8 @@ components:
         username: { type: string }
         system_admin: { type: boolean }
         disabled: { type: boolean }
+        pending: { type: boolean, description: Signed up and not approved by a system admin yet. }
+        must_change_password: { type: boolean, description: Somebody else chose the password; the user has to change it before anything else. }
     SessionUser:
       type: object
       properties:
@@ -3335,6 +3467,7 @@ components:
         login_routes: { type: boolean }
         login_mode: { type: string, enum: ["", password, redirect] }
         login_url: { type: string }
+        sign_up: { type: boolean, description: "People can ask for an account themselves (POST /api/auth/signup)." }
         user_directory: { type: boolean }
         user_management: { type: boolean }
         project_member_management: { type: boolean }

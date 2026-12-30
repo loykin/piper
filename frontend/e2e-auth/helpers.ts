@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, request, type Page } from '@playwright/test'
 
 // Shared by the auth-mode specs. They run in one server process on one fresh
 // database (playwright.auth.config.ts), so every helper works whether or not
@@ -31,12 +31,22 @@ export async function signOut(page: Page, account: Account) {
   await expect(page.getByRole('heading', { name: 'Sign in to piper' })).toBeVisible()
 }
 
-/** Creates a user through the API (the caller must be signed in as admin); returns its id. */
+/**
+ * Creates a user through the API (the caller must be signed in as admin) who
+ * has already chosen their own password; returns its id.
+ */
 export async function createUserViaAPI(page: Page, account: Account): Promise<string> {
+  const temporary = `temporary-${account.password}`
   const res = await page.request.post('/api/system/users', {
-    data: { username: account.username, password: account.password, system_admin: false },
+    data: { username: account.username, password: temporary, system_admin: false },
   })
   expect(res.ok(), await res.text()).toBeTruthy()
+  const own = await request.newContext({ baseURL: new URL(page.url()).origin })
+  const signedIn = await own.post('/api/auth/login', { data: { username: account.username, password: temporary } })
+  expect(signedIn.ok(), await signedIn.text()).toBeTruthy()
+  const changed = await own.post('/api/auth/password', { data: { current_password: temporary, new_password: account.password } })
+  expect(changed.ok(), await changed.text()).toBeTruthy()
+  await own.dispose()
   return (await res.json() as { id: string }).id
 }
 

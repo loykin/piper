@@ -416,6 +416,7 @@ func TestValidateMemberRejectsControlPlaneKeys(t *testing.T) {
 		"server.http_addr":                   func(c *RootConfig) { c.Server.HTTPAddr = ":8080" },
 		"server.auth_signing_key":            func(c *RootConfig) { c.Server.AuthSigningKey = "key" },
 		"server.allow_insecure_trusted_mode": func(c *RootConfig) { c.Server.AllowInsecureTrustedMode = true },
+		"server.disable_sign_up":             func(c *RootConfig) { c.Server.DisableSignUp = true },
 		"server.db.control":                  func(c *RootConfig) { c.Server.DB.Control.Path = "x.db" },
 		"home.tunnel_addr":                   func(c *RootConfig) { c.Home.TunnelAddr = ":9090" },
 		"home.members":                       func(c *RootConfig) { c.Home.Members = map[string]string{"m": "t"} },

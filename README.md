@@ -781,6 +781,24 @@ agent token in `Authorization` (cookies are not used cross-origin).
 `mcp.allowed_hosts` restricts the `Host` header, and `mcp.session_ttl`
 bounds an idle MCP session ([`config/piper.yaml`](config/piper.yaml)).
 
+## Accounts
+
+The first visit creates the admin account. Everybody else gets one in one of two ways:
+
+- They choose **Create an Account** on the sign-in page. The account cannot do
+  anything until a system admin approves it under **System → Users**, where the admin
+  also picks a project and a role for them. The menu shows how many wait.
+- An admin makes it under **System → Users → New User** with a temporary password.
+  They choose their own at the first sign-in.
+
+`server.disable_sign_up: true` leaves only the second way, for example on a server
+that the internet reaches. Under **Users** an admin also resets a password, turns an
+account off and on, and gives or takes the system admin right; the last active admin
+cannot be removed. Everybody changes their own password in the account menu. When no
+admin can sign in, run `piper user reset-password <username>` on the server.
+
+After five wrong passwords the next attempts have to wait, up to a minute each.
+
 ## Versions
 
 `ghcr.io/loykin/piper:<version>`, such as `v0.0.1`, is the image of a release, for
@@ -891,7 +909,7 @@ piper member token             Print a new random Member enrollment token
 piper parse pipeline.yaml      Validate a pipeline manifest
 piper run pipeline.yaml        Run a pipeline locally
 piper server                   Start the API and UI
-piper user                     Manage local users
+piper user                     Manage local users (create, list, reset-password, delete)
 ```
 
 The configuration file is the only global operational option:

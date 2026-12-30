@@ -20,13 +20,13 @@
  */
 import type { components } from '@/lib/openapi.gen'
 import type {
-  AddProjectMemberRequest, CreateUserRequest, MemberCandidate, ProjectMember, ProjectRole,
+  AddProjectMemberRequest, CreateUserRequest, ResetPasswordRequest, UpdateUserRequest, MemberCandidate, ProjectMember, ProjectRole,
   UpdateProjectMemberRequest, User, UserMembership,
 } from '@/features/access/types'
 import type { AgentToken, AgentTokenCreated, CreateAgentTokenRequest } from '@/features/agent-tokens/types'
 import type { AlertRule, CreateAlertRuleRequest, PatchAlertRuleRequest } from '@/features/alerting/types'
 import type { ArtifactStoreStatus, BackendHealth, MemberBackends, StatsStatus } from '@/features/backends/types'
-import type { AuthCapabilities, AuthUser, BootstrapStatus, LoginRequest, SessionUser } from '@/features/auth/types'
+import type { AuthCapabilities, AuthUser, BootstrapStatus, ChangePasswordRequest, LoginRequest, SessionUser } from '@/features/auth/types'
 import type {
   CreateCredentialRequest, Credential, PatchCredentialRequest, RotateCredentialRequest,
   TestCredentialRequest, TestCredentialResult,
@@ -101,6 +101,9 @@ export type OpenAPIContract = [
   Check<Mirrors<AuthUser, 'User'>>,
   Check<Mirrors<LoginRequest, 'Credentials'>>,
   Check<Mirrors<CreateUserRequest, 'CreateUserRequest'>>,
+  Check<Mirrors<UpdateUserRequest, 'UpdateUserRequest'>>,
+  Check<Mirrors<ResetPasswordRequest, 'ResetPasswordRequest'>>,
+  Check<Mirrors<ChangePasswordRequest, 'ChangePasswordRequest'>>,
   Check<MirrorsValue<ProjectRole, 'ProjectRole'>>,
   Check<Mirrors<ProjectMember, 'ProjectMember'>>,
   Check<Mirrors<MemberCandidate, 'MemberCandidate'>>,

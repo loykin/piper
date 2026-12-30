@@ -16,6 +16,8 @@ import (
 
 // ── UserRepository ───────────────────────────────────────────────────────────
 
+const userColumns = `id, username, password_hash, system_admin, disabled, pending, must_change_password, created_at, updated_at`
+
 type userRepo struct{ sqlxadapter.Source }
 
 func NewUserRepo(exec *dbstore.Executor[*sqlx.DB], source string) auth.UserRepository {
@@ -25,9 +27,9 @@ func NewUserRepo(exec *dbstore.Executor[*sqlx.DB], source string) auth.UserRepos
 func (r *userRepo) Create(ctx context.Context, u *auth.User) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		_, err := db.ExecContext(ctx,
-			`INSERT INTO users (id, username, password_hash, system_admin, disabled, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			u.ID, u.Username, u.PasswordHash, u.SystemAdmin, u.Disabled, u.CreatedAt, u.UpdatedAt)
+			`INSERT INTO users (`+userColumns+`)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			u.ID, u.Username, u.PasswordHash, u.SystemAdmin, u.Disabled, u.Pending, u.MustChangePassword, u.CreatedAt, u.UpdatedAt)
 		if store.IsUniqueViolation(err) {
 			return security.ErrUsernameTaken
 		}
@@ -39,7 +41,7 @@ func (r *userRepo) GetByID(ctx context.Context, id string) (*auth.User, error) {
 	var u auth.User
 	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		return db.GetContext(ctx, &u,
-			`SELECT id, username, password_hash, system_admin, disabled, created_at, updated_at FROM users WHERE id=?`, id)
+			`SELECT `+userColumns+` FROM users WHERE id=?`, id)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -54,7 +56,7 @@ func (r *userRepo) GetByUsername(ctx context.Context, username string) (*auth.Us
 	var u auth.User
 	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		return db.GetContext(ctx, &u,
-			`SELECT id, username, password_hash, system_admin, disabled, created_at, updated_at FROM users WHERE username=?`, username)
+			`SELECT `+userColumns+` FROM users WHERE username=?`, username)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -66,7 +68,7 @@ func (r *userRepo) GetByUsername(ctx context.Context, username string) (*auth.Us
 }
 
 func (r *userRepo) List(ctx context.Context, limit, offset int) ([]*auth.User, error) {
-	query := `SELECT id, username, password_hash, system_admin, disabled, created_at, updated_at FROM users ORDER BY created_at DESC`
+	query := `SELECT ` + userColumns + ` FROM users ORDER BY pending DESC, created_at DESC, id`
 	var args []any
 	if limit > 0 {
 		query += " LIMIT ? OFFSET ?"
@@ -90,12 +92,20 @@ func (r *userRepo) Count(ctx context.Context) (int, error) {
 	return count, err
 }
 
+func (r *userRepo) CountPending(ctx context.Context) (int, error) {
+	var count int
+	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
+		return db.GetContext(ctx, &count, `SELECT COUNT(*) FROM users WHERE pending`)
+	})
+	return count, err
+}
+
 func (r *userRepo) Update(ctx context.Context, u *auth.User) error {
 	u.UpdatedAt = time.Now().UTC()
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		_, err := db.ExecContext(ctx,
-			`UPDATE users SET username=?, password_hash=?, system_admin=?, disabled=?, updated_at=? WHERE id=?`,
-			u.Username, u.PasswordHash, u.SystemAdmin, u.Disabled, u.UpdatedAt, u.ID)
+			`UPDATE users SET username=?, password_hash=?, system_admin=?, disabled=?, pending=?, must_change_password=?, updated_at=? WHERE id=?`,
+			u.Username, u.PasswordHash, u.SystemAdmin, u.Disabled, u.Pending, u.MustChangePassword, u.UpdatedAt, u.ID)
 		return err
 	})
 }

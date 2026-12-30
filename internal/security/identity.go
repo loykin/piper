@@ -13,6 +13,9 @@ type Identity struct {
 	DisplayName string
 	Username    string
 	SystemAdmin bool
+	// MustChangePassword: the identity may only change its password and
+	// sign out (the control plane's authenticateUser refuses the rest).
+	MustChangePassword bool
 	// ProjectScope, when set, limits the identity to one project and a
 	// role ceiling (an agent token). The Authorizer applies it.
 	ProjectScope *ProjectScope

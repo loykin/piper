@@ -7,8 +7,9 @@ import { useNavigate } from '@/lib/router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { login, bootstrap, bootstrapStatus } from '@/features/auth/api'
+import { login, bootstrap, bootstrapStatus, signUp } from '@/features/auth/api'
 import { useAuth } from '@/features/auth/context'
+import { newPassword } from '@/features/auth/password'
 import { addExamplePipeline } from '@/features/pipelines/example'
 import { listProjects } from '@/features/projects/api'
 
@@ -31,6 +32,8 @@ export default function LoginPage() {
   const navigate = useNavigate()
   const { capabilities, loading: authLoading, user, setUser } = useAuth()
   const [submitError, setSubmitError] = useState('')
+  const [signingUp, setSigningUp] = useState(false)
+  const [requested, setRequested] = useState('')
   const [withExample, setWithExample] = useState(true)
   // undefined while we haven't checked yet — avoids flashing the sign-in
   // form before we know whether this is a fresh install with zero users.
@@ -39,6 +42,7 @@ export default function LoginPage() {
     register,
     handleSubmit,
     setError,
+    reset,
     formState: { errors, isSubmitting },
   } = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
@@ -89,16 +93,32 @@ export default function LoginPage() {
     )
   }
 
+  function show(form: 'signIn' | 'signUp') {
+    setSigningUp(form === 'signUp')
+    setSubmitError('')
+    setRequested('')
+    reset()
+  }
+
   async function submit(values: LoginValues) {
     setSubmitError('')
     try {
-      if (needsBootstrap) {
-        // Same minimum the server enforces for every new account; sign-in
-        // itself keeps accepting whatever password an account already has.
-        if (values.password.length < 8) {
-          setError('password', { message: 'Password must be at least 8 characters.' })
+      // The rule for a new password; sign-in itself keeps accepting whatever
+      // password an account already has.
+      if (needsBootstrap || signingUp) {
+        const checked = newPassword.safeParse(values.password)
+        if (!checked.success) {
+          setError('password', { message: checked.error.issues[0].message })
           return
         }
+      }
+      if (signingUp) {
+        await signUp(values)
+        show('signIn')
+        setRequested(values.username)
+        return
+      }
+      if (needsBootstrap) {
         await bootstrap(values)
         // Bootstrap only creates the account; sign in with the same
         // credentials to establish a session, same as any other login.
@@ -109,7 +129,7 @@ export default function LoginPage() {
       if (needsBootstrap && withExample) await addExample().catch(() => undefined)
       setUser(signedIn)
     } catch (err: unknown) {
-      setSubmitError(err instanceof Error ? err.message : (needsBootstrap ? 'Setup failed' : 'Login failed'))
+      setSubmitError(err instanceof Error ? err.message : (needsBootstrap ? 'Setup failed' : signingUp ? 'Sign-up failed' : 'Login failed'))
     }
   }
 
@@ -123,12 +143,22 @@ export default function LoginPage() {
         {icon}
         <div className="space-y-1 text-center">
           <h1 className="text-xl font-semibold">
-            {needsBootstrap ? 'Create the admin account' : 'Sign in to piper'}
+            {needsBootstrap ? 'Create the admin account' : signingUp ? 'Sign up for piper' : 'Sign in to piper'}
           </h1>
           {needsBootstrap && (
             <p className="text-sm text-muted-foreground">
               No users exist yet. Set up the first account — it will have
               system admin access.
+            </p>
+          )}
+          {signingUp && (
+            <p className="text-sm text-muted-foreground">
+              An admin approves your account before you can sign in.
+            </p>
+          )}
+          {requested && (
+            <p role="status" className="text-sm">
+              {requested} is waiting for an admin's approval. You can sign in once it is approved.
             </p>
           )}
         </div>
@@ -147,7 +177,7 @@ export default function LoginPage() {
             <Input
               id="password"
               type="password"
-              autoComplete={needsBootstrap ? 'new-password' : 'current-password'}
+              autoComplete={needsBootstrap || signingUp ? 'new-password' : 'current-password'}
               aria-invalid={!!errors.password}
               {...register('password')}
             />
@@ -163,10 +193,15 @@ export default function LoginPage() {
           )}
           <Button type="submit" className="w-full" disabled={isSubmitting}>
             {isSubmitting
-              ? (needsBootstrap ? 'Creating Account…' : 'Signing In…')
-              : (needsBootstrap ? 'Create Admin Account' : 'Sign In')}
+              ? (needsBootstrap ? 'Creating Account…' : signingUp ? 'Signing Up…' : 'Signing In…')
+              : (needsBootstrap ? 'Create Admin Account' : signingUp ? 'Sign Up' : 'Sign In')}
           </Button>
         </form>
+        {capabilities.sign_up && !needsBootstrap && (
+          <Button variant="link" className="w-full" onClick={() => show(signingUp ? 'signIn' : 'signUp')}>
+            {signingUp ? 'Back to Sign In' : 'Create an Account'}
+          </Button>
+        )}
       </div>
     </LoginBodyTemplate>
   )

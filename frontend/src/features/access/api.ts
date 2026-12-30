@@ -1,7 +1,7 @@
 import { api, projectApi, type Paged } from '@/lib/api'
 import type {
   AddProjectMemberRequest, CreateUserRequest, MemberCandidate, ProjectMember, ProjectRole,
-  UpdateProjectMemberRequest, User, UserMembership,
+  ResetPasswordRequest, UpdateProjectMemberRequest, UpdateUserRequest, User, UserMembership,
 } from './types'
 
 export async function listUsers(): Promise<User[]> {
@@ -24,6 +24,18 @@ export function createUser(request: CreateUserRequest): Promise<User> {
 
 export function deleteUser(id: string): Promise<void> {
   return api.delete(`/api/system/users/${encodeURIComponent(id)}`)
+}
+
+export function updateUser(id: string, request: UpdateUserRequest): Promise<User> {
+  return api.patch<User>(`/api/system/users/${encodeURIComponent(id)}`, request)
+}
+
+export function approveUser(id: string): Promise<User> {
+  return api.post<User>(`/api/system/users/${encodeURIComponent(id)}/approve`)
+}
+
+export function resetPassword(id: string, request: ResetPasswordRequest): Promise<void> {
+  return api.post<void>(`/api/system/users/${encodeURIComponent(id)}/reset-password`, request)
 }
 
 export async function listUserMemberships(userId: string): Promise<UserMembership[]> {

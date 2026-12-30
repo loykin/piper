@@ -1,13 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useAuth } from '@/features/auth/context'
+import { authKeys, useAuth } from '@/features/auth/context'
 import { useProjectId } from '@/features/projects/context'
+import { errorMessage } from '@/lib/format'
 import { projectKeys } from '@/features/projects/hooks'
 import {
-  addMember, createUser, deleteUser, listMemberCandidates, listMembers, listMembersPaged,
+  addMember, approveUser, createUser, deleteUser, listMemberCandidates, listMembers, listMembersPaged,
   listUserMemberships, listUsers, listUsersPaged,
-  removeMember, updateMember,
+  removeMember, resetPassword, updateMember, updateUser,
 } from './api'
-import type { CreateUserRequest, ProjectRole } from './types'
+import type { CreateUserRequest, ProjectRole, UpdateUserRequest, User } from './types'
 
 export const accessKeys = {
   users: () => ['access', 'users'] as const,
@@ -43,6 +44,47 @@ export function useDeleteUser() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: deleteUser,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: accessKeys.users() }),
+  })
+}
+
+export function useUpdateUser() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ...request }: { id: string } & UpdateUserRequest) => updateUser(id, request),
+    // authKeys.me too: an admin can change their own account.
+    onSuccess: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: accessKeys.users() }),
+      queryClient.invalidateQueries({ queryKey: authKeys.me() }),
+    ]),
+  })
+}
+
+/**
+ * Lets a user who signed up in, as a member of `project` when one is given.
+ * The approval comes first: when only adding them fails, they are in and the
+ * error says what is left to do.
+ */
+export function useApproveUser() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ user, project, role }: { user: User, project: string, role: ProjectRole }) => {
+      await approveUser(user.id)
+      if (!project) return
+      try {
+        await addMember(project, user.username, role)
+      } catch (cause) {
+        throw new Error(`${user.username} is approved, but was not added to ${project}: ${errorMessage(cause)}`, { cause })
+      }
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['access'] }),
+  })
+}
+
+export function useResetPassword() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, password }: { id: string, password: string }) => resetPassword(id, { password }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: accessKeys.users() }),
   })
 }

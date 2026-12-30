@@ -3,12 +3,26 @@ export interface User {
   username: string
   system_admin: boolean
   disabled: boolean
+  /** Signed up and not approved by a system admin yet. */
+  pending: boolean
+  /** Somebody else chose the password; it is changed at the next sign-in. */
+  must_change_password: boolean
 }
 
 export interface CreateUserRequest {
   username: string
   password: string
   system_admin: boolean
+}
+
+/** Body of PATCH /system/users/{id}: the fields to change. */
+export interface UpdateUserRequest {
+  system_admin?: boolean
+  disabled?: boolean
+}
+
+export interface ResetPasswordRequest {
+  password: string
 }
 
 export type ProjectRole = 'viewer' | 'member' | 'admin'

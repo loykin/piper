@@ -45,6 +45,11 @@ server:
   # auth_signing_key: ""
   # secret_encryption_key: ""
 
+  # The sign-in page lets people ask for an account, which a system admin
+  # approves under Users before it can do anything. true removes that: only
+  # admins make accounts then. Home mode only; member mode rejects this key.
+  # disable_sign_up: false
+
   # workload_key signs the per-project tokens docker containers and k8s pods
   # present to /store; metrics_token is the only bearer token /metrics
   # accepts (on both listeners; no session is accepted there).

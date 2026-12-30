@@ -1,15 +1,15 @@
-export interface AuthUser {
-  id: string
-  username: string
-  system_admin: boolean
-  disabled?: boolean
-}
+import type { User } from '@/features/access/types'
+
+/** The signed-in account, the same schema as in the Users list. */
+export type AuthUser = User
 
 export interface AuthCapabilities {
   authentication: boolean
   login_routes: boolean
   login_mode: '' | 'password' | 'redirect'
   login_url: string
+  /** People can ask for an account on the sign-in page. */
+  sign_up: boolean
   user_directory: boolean
   user_management: boolean
   project_member_management: boolean
@@ -32,4 +32,9 @@ export interface SessionUser {
 export interface LoginRequest {
   username: string
   password: string
+}
+
+export interface ChangePasswordRequest {
+  current_password: string
+  new_password: string
 }

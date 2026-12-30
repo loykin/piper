@@ -97,7 +97,9 @@ function UsersPageInner() {
         onCancel={cancelDelete}
         verb="Delete"
         noun="user"
-        description={`${deleteTarget?.username} will lose access immediately. This action cannot be undone.`}
+        description={deleteTarget?.pending
+          ? `The request of ${deleteTarget.username} is removed. They can sign up again.`
+          : `${deleteTarget?.username} will lose access immediately. This action cannot be undone.`}
         error={deleteError}
         pending={deleteUser.isPending}
         onConfirm={() => void confirmDelete()}

@@ -124,12 +124,12 @@ describe('role gates', () => {
   })
 
   it('reads system_admin and capabilities.authentication only in the auth context', () => {
-    // useIsSystemAdmin() is the one owner. The Users list and panel only show
-    // a user's flag as data, and the create form sends it.
+    // useIsSystemAdmin() is the one owner. The Users pages show and set
+    // another user's flag as data.
     const allowed = new Set([
       'features/auth/context.tsx', 'features/auth/types.ts', 'features/access/types.ts',
       'pages/LoginPage.tsx', 'features/access/columns.tsx',
-      'features/access/components/UserDetailPanel.tsx', 'pages/system/UserCreatePage.tsx',
+      'features/access/components/UserAccess.tsx', 'features/access/components/UserDetailPanel.tsx', 'pages/system/UserCreatePage.tsx',
     ])
     const offenders = [...files(SRC, '.ts'), ...files(SRC, '.tsx')]
       .filter(file => !file.endsWith('.gen.ts') && !allowed.has(rel(file)))

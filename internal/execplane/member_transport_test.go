@@ -152,6 +152,6 @@ func builtInAuthFactory(deps controlplane.AuthDependencies) (controlplane.AuthCo
 	members := sqlitestore.NewMemberRepo(deps.Executor, store.PrimarySource)
 	sessions := sqlitestore.NewSessionRepo(deps.Executor, store.PrimarySource)
 	agentTokens := sqlitestore.NewAgentTokenRepo(deps.Executor, store.PrimarySource)
-	provider := auth.New(auth.Config{SigningKey: []byte("test-signing-key-0123456789abcdef")}, users, members, sessions, agentTokens)
+	provider := auth.New(auth.Config{SigningKey: []byte("test-signing-key-0123456789abcdef"), SignUp: true}, users, members, sessions, agentTokens)
 	return controlplane.AuthConfig{LoginRoutes: auth.NewHandler(provider, provider, false), Authenticator: provider, AgentAuthenticator: provider, Authorizer: provider, UserDirectory: provider, UserManager: provider, ProjectMemberManager: provider, AgentTokenManager: provider}, nil
 }

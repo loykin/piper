@@ -130,7 +130,7 @@ var ExecutionPlaneKeys = []string{
 // ControlPlaneKeys are the keys only a control plane reads. A Member
 // (execution plane only) rejects them.
 var ControlPlaneKeys = []string{
-	"server.http_addr", "server.auth_signing_key", "server.allow_insecure_trusted_mode",
+	"server.http_addr", "server.auth_signing_key", "server.allow_insecure_trusted_mode", "server.disable_sign_up",
 	"server.db.control", "home.tunnel_addr", "home.members", "home.allow_insecure_tunnel",
 	"mcp.allowed_origins", "mcp.allowed_hosts",
 }

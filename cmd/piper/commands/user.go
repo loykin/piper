@@ -27,6 +27,7 @@ func newUserCmd(loader *cliconfig.Loader) *cobra.Command {
 	cmd.AddCommand(
 		newUserCreateCmd(loader),
 		newUserListCmd(loader),
+		newUserResetPasswordCmd(loader),
 		newUserDeleteCmd(loader),
 	)
 	return cmd
@@ -120,14 +121,9 @@ Example:
 				return fmt.Errorf("--username is required")
 			}
 
-			_, _ = fmt.Fprint(os.Stderr, "Password: ")
-			passwordBytes, err := term.ReadPassword(int(syscall.Stdin))
-			_, _ = fmt.Fprintln(os.Stderr)
+			password, err := readPassword()
 			if err != nil {
-				return fmt.Errorf("read password: %w", err)
-			}
-			if len(passwordBytes) < 8 {
-				return fmt.Errorf("password must be at least 8 characters")
+				return err
 			}
 
 			provider, closeDB, err := openAuthProvider(loader)
@@ -138,7 +134,7 @@ Example:
 
 			u, err := provider.CreateUser(context.Background(), security.CreateUserInput{
 				Username:    username,
-				Password:    string(passwordBytes),
+				Password:    password,
 				SystemAdmin: admin,
 			})
 			if err != nil {
@@ -151,6 +147,59 @@ Example:
 	cmd.Flags().StringVar(&username, "username", "", "Login username (required)")
 	cmd.Flags().BoolVar(&admin, "admin", false, "Grant system admin privileges")
 	return cmd
+}
+
+// readPassword asks for a password on the terminal without showing it.
+func readPassword() (string, error) {
+	_, _ = fmt.Fprint(os.Stderr, "Password: ")
+	password, err := term.ReadPassword(int(syscall.Stdin))
+	_, _ = fmt.Fprintln(os.Stderr)
+	if err != nil {
+		return "", fmt.Errorf("read password: %w", err)
+	}
+	return string(password), nil
+}
+
+// newUserResetPasswordCmd is the way back in when no admin can sign in to
+// reset a password on the Users page.
+func newUserResetPasswordCmd(loader *cliconfig.Loader) *cobra.Command {
+	return &cobra.Command{
+		Use:   "reset-password <username>",
+		Short: "set a user's password and revoke all sessions",
+		Long: `Set a user's password and end all of their sessions.  The password is read
+interactively from the terminal, and the user keeps it: to hand out a temporary
+one, use Reset Password on the Users page.
+
+Example:
+  piper user reset-password admin`,
+		Args:    cobra.ExactArgs(1),
+		PreRunE: makePreRunE(loader),
+		RunE: func(_ *cobra.Command, args []string) error {
+			password, err := readPassword()
+			if err != nil {
+				return err
+			}
+			provider, closeDB, err := openAuthProvider(loader)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = closeDB() }()
+
+			ctx := context.Background()
+			u, err := provider.FindUser(ctx, args[0])
+			if err != nil {
+				return fmt.Errorf("find user: %w", err)
+			}
+			if u == nil {
+				return fmt.Errorf("no user named %q", args[0])
+			}
+			if err := provider.ResetPassword(ctx, u.ID, password, false); err != nil {
+				return fmt.Errorf("reset password: %w", err)
+			}
+			fmt.Printf("Changed the password of %s\n", u.Username)
+			return nil
+		},
+	}
 }
 
 func newUserListCmd(loader *cliconfig.Loader) *cobra.Command {
@@ -173,13 +222,20 @@ func newUserListCmd(loader *cliconfig.Loader) *cobra.Command {
 				fmt.Println("No users.")
 				return nil
 			}
-			fmt.Printf("%-36s  %-30s  %s\n", "ID", "Username", "Admin")
+			fmt.Printf("%-36s  %-30s  %-5s  %s\n", "ID", "Username", "Admin", "Status")
 			for _, u := range users {
 				adminStr := ""
 				if u.SystemAdmin {
 					adminStr = "yes"
 				}
-				fmt.Printf("%-36s  %-30s  %s\n", u.ID, u.Username, adminStr)
+				status := "active"
+				switch {
+				case u.Pending:
+					status = "waiting for approval"
+				case u.Disabled:
+					status = "disabled"
+				}
+				fmt.Printf("%-36s  %-30s  %-5s  %s\n", u.ID, u.Username, adminStr, status)
 			}
 			return nil
 		},

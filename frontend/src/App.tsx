@@ -25,6 +25,7 @@ import {
   SidebarGroupContent,
   SidebarMenu,
   SidebarMenuItem,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarInset,
   SidebarRail,
@@ -32,17 +33,20 @@ import {
 } from '@/components/ui/sidebar'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, DropdownMenuCheckboxItem } from '@/components/ui/dropdown-menu'
-import { BookOpen, LogOut, ChevronsUpDown, Moon, Sun, ShieldCheck } from 'lucide-react'
+import { BookOpen, LogOut, ChevronsUpDown, KeyRound, Moon, Sun, ShieldCheck } from 'lucide-react'
 import { navGroups, navItemAvailable, navItemContains, navLocation, unavailablePage } from '@/nav'
 import { ProjectSelector } from '@/features/projects/components/ProjectSelector'
 import { ProjectProvider, useProjectContext, useProjectId } from '@/features/projects/context'
 import { AuthProvider, useAuth, useIsSystemAdmin } from '@/features/auth/context'
+import { useUsers } from '@/features/access/hooks'
 import { requiredRole, useCan, useProjectRole } from '@/features/projects/access'
 import type { ProjectOperation } from '@/lib/projectRoles.gen'
 import { Skeleton } from '@/components/ui/skeleton'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 
 const LoginPage              = lazyRouteComponent(() => import('@/pages/LoginPage'))
+const PasswordPage           = lazyRouteComponent(() => import('@/pages/PasswordPage'))
+const ForcedPasswordPage     = lazyRouteComponent(() => import('@/pages/PasswordPage'), 'ForcedPasswordPage')
 const NotebooksPage          = lazyRouteComponent(() => import('@/pages/notebooks/NotebooksPage'))
 const NotebookCreatePage     = lazyRouteComponent(() => import('@/pages/notebooks/NotebookCreatePage'))
 const NotebookVolumesPage    = lazyRouteComponent(() => import('@/pages/notebooks/NotebookVolumesPage'))
@@ -103,6 +107,14 @@ function initialDarkMode() {
   return window.matchMedia('(prefers-color-scheme: dark)').matches
 }
 
+// Nobody is told when somebody signs up, so the menu shows how many wait.
+function PendingUsersBadge() {
+  const { capabilities } = useAuth()
+  const { data = [] } = useUsers(capabilities?.sign_up === true)
+  const waiting = data.filter(user => user.pending).length
+  return waiting > 0 && <SidebarMenuBadge aria-label={`${waiting} awaiting approval`}>{waiting}</SidebarMenuBadge>
+}
+
 function AppSidebar() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -156,6 +168,7 @@ function AppSidebar() {
                         <item.icon />
                         <span>{item.label}</span>
                       </SidebarMenuButton>
+                      {item.id === 'users' && <PendingUsersBadge />}
                     </SidebarMenuItem>
                   )
                 })}
@@ -214,6 +227,12 @@ function AppSidebar() {
                     Dark Mode
                   </DropdownMenuCheckboxItem>
                   <DropdownMenuSeparator />
+                  {capabilities?.login_mode === 'password' && (
+                    <DropdownMenuItem onClick={() => navigate('/password')}>
+                      <KeyRound className="mr-2 h-4 w-4" />
+                      Change Password
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem
                     variant="destructive"
                     // Signed out, RoutedContent sends the tab to the login screen.
@@ -328,6 +347,9 @@ function IdentityProjectProvider({ children }: { children: ReactNode }) {
 }
 
 function AppLayout() {
+  const { user } = useAuth()
+  // Not a route: whatever page was asked for opens once the password is changed.
+  if (user?.must_change_password) return <ForcedPasswordPage />
   return (
     <TooltipProvider>
       <SidebarProvider className="h-screen">
@@ -528,6 +550,8 @@ const indexRoute = createRoute({
   component: RootRedirect,
 })
 
+const passwordRoute = createRoute({ getParentRoute: () => appLayoutRoute, path: '/password', component: PasswordPage })
+
 const systemRoute = createRoute({
   getParentRoute: () => appLayoutRoute,
   id: 'system',
@@ -590,6 +614,7 @@ const routeTree = rootRoute.addChildren([
   createRoute({ getParentRoute: () => rootRoute, path: 'login', component: LoginPage }),
   appLayoutRoute.addChildren([
     indexRoute,
+    passwordRoute,
     systemRoute.addChildren(systemRoutes),
     projectRoute.addChildren(projectRoutes),
     createRoute({ getParentRoute: () => appLayoutRoute, path: '$', component: AppNotFoundFallback }),

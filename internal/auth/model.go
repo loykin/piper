@@ -4,13 +4,18 @@ import "time"
 
 // User is the persisted user account.
 type User struct {
-	ID           string    `db:"id"`
-	Username     string    `db:"username"`
-	PasswordHash string    `db:"password_hash"`
-	SystemAdmin  bool      `db:"system_admin"`
-	Disabled     bool      `db:"disabled"`
-	CreatedAt    time.Time `db:"created_at"`
-	UpdatedAt    time.Time `db:"updated_at"`
+	ID           string `db:"id"`
+	Username     string `db:"username"`
+	PasswordHash string `db:"password_hash"`
+	SystemAdmin  bool   `db:"system_admin"`
+	Disabled     bool   `db:"disabled"`
+	// Pending: signed up, not approved by an admin yet; cannot sign in.
+	Pending bool `db:"pending"`
+	// MustChangePassword: somebody else chose the password; until it is
+	// changed the user can do nothing else.
+	MustChangePassword bool      `db:"must_change_password"`
+	CreatedAt          time.Time `db:"created_at"`
+	UpdatedAt          time.Time `db:"updated_at"`
 }
 
 // Session holds a refresh token (stored as a hash).

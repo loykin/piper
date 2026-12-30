@@ -193,7 +193,7 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 				sessions = sqlitestore.NewSessionRepo(deps.Executor, store.PrimarySource)
 				agentTokens = sqlitestore.NewAgentTokenRepo(deps.Executor, store.PrimarySource)
 			}
-			provider := auth.New(auth.Config{SigningKey: []byte(signingKey)}, users, members, sessions, agentTokens)
+			provider := auth.New(auth.Config{SigningKey: []byte(signingKey), SignUp: !root.Server.DisableSignUp}, users, members, sessions, agentTokens)
 			return piper.AuthConfig{LoginRoutes: auth.NewHandler(provider, provider, deps.SecureCookies), Authenticator: provider, AgentAuthenticator: provider, Authorizer: provider, UserDirectory: provider, UserManager: provider, ProjectMemberManager: provider, AgentTokenManager: provider}, nil
 		}}
 	}

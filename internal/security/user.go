@@ -12,6 +12,10 @@ type User struct {
 	DisplayName string
 	SystemAdmin bool
 	Disabled    bool
+	// Pending: signed up, not approved by an admin yet.
+	Pending bool
+	// MustChangePassword: somebody else chose the password.
+	MustChangePassword bool
 }
 
 // CreateUserInput contains fields supported by Piper's built-in user manager.
@@ -20,14 +24,23 @@ type CreateUserInput struct {
 	Password    string
 	DisplayName string
 	SystemAdmin bool
+	// MustChangePassword makes the user choose their own password at the
+	// first sign-in.
+	MustChangePassword bool
+}
+
+// UpdateUserInput names the fields to change; nil leaves one as it is.
+type UpdateUserInput struct {
+	SystemAdmin *bool
+	Disabled    *bool
 }
 
 // UserDirectory provides read-only user discovery.
 type UserDirectory interface {
 	// GetUser returns (nil, nil) when there is no such user.
 	GetUser(ctx context.Context, userID string) (*User, error)
-	// ListUsers returns accounts ordered by created_at. limit 0 means no
-	// limit (return everything); offset is only meaningful when limit > 0.
+	// ListUsers returns accounts the ones that wait for approval first,
+	// then newest first. limit 0 means no limit (return everything); offset is only meaningful when limit > 0.
 	ListUsers(ctx context.Context, limit, offset int) ([]*User, error)
 	// CountUsers returns the total number of accounts, ignoring limit/offset.
 	CountUsers(ctx context.Context) (int, error)
@@ -46,6 +59,15 @@ var (
 	ErrUserInvalid = errors.New("invalid user")
 	// ErrUsernameTaken is a username another account has (409).
 	ErrUsernameTaken = errors.New("username already in use")
+	// ErrUserNotFound is a change to an account that does not exist (404).
+	ErrUserNotFound = errors.New("user not found")
+	// ErrLastAdmin is a change that would leave no system admin who can
+	// sign in (409).
+	ErrLastAdmin = errors.New("this is the only active system admin; make another user a system admin first")
+	// ErrWrongPassword is a password change without the current one (403).
+	ErrWrongPassword = errors.New("the current password is not correct")
+	// ErrSignUpClosed is a sign-up the server does not accept now (409).
+	ErrSignUpClosed = errors.New("sign-up is not available")
 )
 
 // UserManager provides optional user lifecycle management.
@@ -54,5 +76,13 @@ var (
 // internal failure.
 type UserManager interface {
 	CreateUser(ctx context.Context, input CreateUserInput) (*User, error)
+	// UpdateUser, ApproveUser and ResetPassword refuse a missing user with
+	// ErrUserNotFound; UpdateUser and DeleteUser refuse with ErrLastAdmin.
+	UpdateUser(ctx context.Context, userID string, input UpdateUserInput) (*User, error)
+	// ApproveUser lets an account that signed up in.
+	ApproveUser(ctx context.Context, userID string) (*User, error)
+	// ResetPassword ends the user's sessions; a temporary password must be
+	// changed at the next sign-in.
+	ResetPassword(ctx context.Context, userID, password string, temporary bool) error
 	DeleteUser(ctx context.Context, userID string) error
 }

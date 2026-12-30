@@ -35,8 +35,12 @@
 /users/new                — system user creation form
 /federation/members       — system: Members of this Home
 /backends                 — system: artifact store, stats, storage credentials
-/login                    — auth
+/login                    — auth: sign-in, sign-up, first-run setup
+/password                 — the signed-in user's password (account menu)
 ```
+
+A user whose password somebody else chose gets `ForcedPasswordPage` from
+`AppLayout` on every route: the server refuses all their other requests.
 
 Project routes are children of `projectRoute` in `App.tsx`. System routes
 (`projects/new`, `users`, `users/new`, `federation/members`, `backends`) are

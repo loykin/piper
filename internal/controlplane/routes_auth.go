@@ -13,13 +13,16 @@ import (
 // CapabilitiesResponse is the body of GET /api/capabilities: which optional
 // access-control capabilities this server has.
 type CapabilitiesResponse struct {
-	Authentication          bool   `json:"authentication"`
-	LoginRoutes             bool   `json:"login_routes"`
-	LoginMode               string `json:"login_mode"`
-	LoginURL                string `json:"login_url"`
-	UserDirectory           bool   `json:"user_directory"`
-	UserManagement          bool   `json:"user_management"`
-	ProjectMemberManagement bool   `json:"project_member_management"`
+	Authentication bool   `json:"authentication"`
+	LoginRoutes    bool   `json:"login_routes"`
+	LoginMode      string `json:"login_mode"`
+	LoginURL       string `json:"login_url"`
+	// SignUp reports whether people can ask for an account themselves
+	// (POST /api/auth/signup).
+	SignUp                  bool `json:"sign_up"`
+	UserDirectory           bool `json:"user_directory"`
+	UserManagement          bool `json:"user_management"`
+	ProjectMemberManagement bool `json:"project_member_management"`
 	// AgentTokens reports whether users can create agent tokens for the
 	// MCP endpoint.
 	AgentTokens bool `json:"agent_tokens"`
@@ -33,9 +36,11 @@ type CapabilitiesResponse struct {
 func (p *App) registerAuthRoutes(r *gin.Engine, userAPI *gin.RouterGroup, federation bool) {
 	loginMode := LoginModeNone
 	loginURL := ""
+	signUp := false
 	if routes := p.cfg.Auth.LoginRoutes; routes != nil {
 		loginMode = routes.LoginMode()
 		loginURL = routes.LoginURL()
+		signUp = routes.SignUp()
 	}
 	r.GET("/api/capabilities", func(c *gin.Context) {
 		c.JSON(http.StatusOK, CapabilitiesResponse{
@@ -43,6 +48,7 @@ func (p *App) registerAuthRoutes(r *gin.Engine, userAPI *gin.RouterGroup, federa
 			LoginRoutes:             p.cfg.Auth.LoginRoutes != nil,
 			LoginMode:               loginMode,
 			LoginURL:                loginURL,
+			SignUp:                  signUp,
 			UserDirectory:           p.cfg.Auth.UserDirectory != nil,
 			UserManagement:          p.cfg.Auth.UserManager != nil,
 			ProjectMemberManagement: p.cfg.Auth.ProjectMemberManager != nil,

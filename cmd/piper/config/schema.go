@@ -166,6 +166,7 @@ type ServerConfig struct {
 	MetricsToken             string          `mapstructure:"metrics_token" yaml:"metrics_token"`
 	AuthSigningKey           string          `mapstructure:"auth_signing_key" yaml:"auth_signing_key"`
 	AllowInsecureTrustedMode bool            `mapstructure:"allow_insecure_trusted_mode" yaml:"allow_insecure_trusted_mode"`
+	DisableSignUp            bool            `mapstructure:"disable_sign_up" yaml:"disable_sign_up"`
 	SecretEncryptionKey      string          `mapstructure:"secret_encryption_key" yaml:"secret_encryption_key"`
 	AllowInsecureDevKey      bool            `mapstructure:"allow_insecure_dev_key" yaml:"allow_insecure_dev_key"`
 	TLS                      TLSConfig       `mapstructure:"tls" yaml:"tls"`

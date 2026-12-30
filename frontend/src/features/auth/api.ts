@@ -1,6 +1,6 @@
-export type { AuthUser, AuthCapabilities, BootstrapStatus, LoginRequest, SessionUser } from './types'
-import type { AuthUser, AuthCapabilities, BootstrapStatus, LoginRequest, SessionUser } from './types'
-import { parseError } from '@/lib/api'
+export type { AuthUser, AuthCapabilities, BootstrapStatus, ChangePasswordRequest, LoginRequest, SessionUser } from './types'
+import type { AuthUser, AuthCapabilities, BootstrapStatus, ChangePasswordRequest, LoginRequest, SessionUser } from './types'
+import { api, parseError } from '@/lib/api'
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -38,6 +38,23 @@ export async function login(req: LoginRequest): Promise<AuthUser> {
     credentials: 'include',
   })
   const data = await handleResponse<SessionUser>(res)
+  return data.user
+}
+
+/** Asks for an account; it cannot sign in until a system admin approves it. */
+export async function signUp(req: LoginRequest): Promise<void> {
+  const res = await fetch('/api/auth/signup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+    credentials: 'include',
+  })
+  await handleResponse<unknown>(res)
+}
+
+/** Changes the caller's password; the server ends their other sessions. */
+export async function changePassword(req: ChangePasswordRequest): Promise<AuthUser> {
+  const data = await api.post<SessionUser>('/api/auth/password', req)
   return data.user
 }
 

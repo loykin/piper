@@ -32,8 +32,9 @@ const ProjectContext = createContext<ProjectContextValue>({
  * remembered project starts over for a different identity.
  */
 export function ProjectProvider({ children }: { children: ReactNode }) {
-  const { loading: authLoading, loginRequired } = useAuth()
-  const { data, isLoading, error, refetch } = useProjects(!authLoading && !loginRequired)
+  const { user, loading: authLoading, loginRequired } = useAuth()
+  // A user who must change their password first is refused everything else.
+  const { data, isLoading, error, refetch } = useProjects(!authLoading && !loginRequired && !user?.must_change_password)
   const projects = data ?? []
   const projectIdFromRoute = useRouteParam('project_id')
   // The last project route seen, in memory only: system pages (Users,

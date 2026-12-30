@@ -1,0 +1,13 @@
+apiVersion: piper/v1
+kind: Pipeline
+metadata:
+  name: guide-prepare-reuse
+spec:
+  steps:
+    - name: train
+      run:
+        reuse_prepare: true
+        prepare:
+          - ["sh", "-c", 'python3 -m venv "$PIPER_PREPARED_DIR"/.venv']
+          - ["sh", "-c", '"$PIPER_PREPARED_DIR"/.venv/bin/python -m pip install -q pyyaml==6.0.3']
+        command: ["sh", "-c", '"$PIPER_PREPARED_DIR"/.venv/bin/python -c "import yaml; print(yaml.__version__)"']

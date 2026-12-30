@@ -18,6 +18,7 @@ import (
 	"time"
 
 	piper "github.com/loykin/piper"
+	"github.com/loykin/piper/cmd/piper/config"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/serving"
@@ -50,6 +51,13 @@ func TestGuideShowsTheExamples(t *testing.T) {
 			_, err = pipeline.Parse([]byte(text))
 		case strings.Contains(text, "kind: Notebook\n"):
 			_, err = notebook.Parse([]byte(text))
+		case strings.HasPrefix(text, "version: "):
+			loader := config.NewLoader()
+			loader.SetConfigFile(f)
+			var cfg config.RootConfig
+			if cfg, err = loader.Load(); err == nil {
+				err = config.ValidateServer(cfg)
+			}
 		default:
 			_, err = serving.Parse([]byte(text))
 		}
@@ -153,6 +161,19 @@ func TestGuidePrepareStep(t *testing.T) {
 	}
 	if run := guideCall(t, http.MethodGet, defaultProjectAPI(url)+"/runs/"+id, nil); !strings.Contains(run, "prepare[1] failed") {
 		t.Fatalf("the run does not say which prepare failed: %s", run)
+	}
+}
+
+// docs/guide/prepare.md, a step that reuses what an earlier run prepared.
+func TestGuideReusePrepare(t *testing.T) {
+	url := guideServer(t)
+	for i, skipped := range []bool{false, true} {
+		id := submitPipeline(t, url, guideFile(t, "prepare-reuse.yaml"))
+		status := pollRunStatus(t, url, id, 90*time.Second)
+		logs := fetchStepLogs(t, url, id, "train")
+		if status != "success" || !strings.Contains(logs, "6.0.3") || strings.Contains(logs, "prepare skipped") != skipped {
+			t.Fatalf("run %d: status = %s, log:\n%s", i+1, status, logs)
+		}
 	}
 }
 

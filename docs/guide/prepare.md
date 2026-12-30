@@ -1,6 +1,7 @@
 # Prepare a step, a notebook or a service
 
 > Files: [`prepare.yaml`](../../examples/guide/prepare.yaml),
+> [`prepare-reuse.yaml`](../../examples/guide/prepare-reuse.yaml),
 > [`prepare-notebook.yaml`](../../examples/guide/prepare-notebook.yaml),
 > [`prepare-service.yaml`](../../examples/guide/prepare-service.yaml)
 
@@ -45,8 +46,8 @@ make the same uses it again:
         reuse_prepare: true
         prepare:
           - ["sh", "-c", 'python3 -m venv "$PIPER_PREPARED_DIR"/.venv']
-          - ["sh", "-c", '"$PIPER_PREPARED_DIR"/.venv/bin/python -m pip install -q -r requirements.txt']
-        command: ["sh", "-c", '"$PIPER_PREPARED_DIR"/.venv/bin/python "$PIPER_SCRIPT_PATH"']
+          - ["sh", "-c", '"$PIPER_PREPARED_DIR"/.venv/bin/python -m pip install -q pyyaml==6.0.3']
+        command: ["sh", "-c", '"$PIPER_PREPARED_DIR"/.venv/bin/python -c "import yaml; print(yaml.__version__)"']
 ```
 
 - `prepare` runs again when something it names changed: a line, a file such as

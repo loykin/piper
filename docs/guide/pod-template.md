@@ -2,7 +2,8 @@
 
 > Files: [`pod-template.yaml`](../../examples/guide/pod-template.yaml),
 > [`pod-template-notebook.yaml`](../../examples/guide/pod-template-notebook.yaml),
-> [`pod-template-service.yaml`](../../examples/guide/pod-template-service.yaml)
+> [`pod-template-service.yaml`](../../examples/guide/pod-template-service.yaml),
+> [`pod-template-server.yaml`](../../examples/guide/pod-template-server.yaml)
 
 On Kubernetes, `driver.k8s.pod_template` is a standard Kubernetes pod template.
 Piper starts the pod from it and puts its own fields on top. Pipeline steps,

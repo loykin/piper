@@ -21,6 +21,7 @@ import (
 	"github.com/loykin/piper/internal/notebook/execution"
 	"github.com/loykin/piper/internal/notebook/execution/jupyter"
 	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/runrequest"
 	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/serving"
@@ -85,7 +86,9 @@ var openAPIEnumValues = map[string][]string{
 	// notebook contents, executions (internal/notebook/execution)
 	"NotebookContentEntry.type":        strs(jupyter.ContentDirectory, jupyter.ContentNotebook, jupyter.ContentFile),
 	"NotebookExecutionCells.edit_mode": strs(execution.CellEditAppend, execution.CellEditReplace),
-	"NotebookExecution.kind":           strs(execution.KindNotebook, execution.KindCell),
+	"AgentRunRequest.status": strs(runrequest.StatusAwaitingApproval, runrequest.StatusStarting, runrequest.StatusStarted,
+		runrequest.StatusFailed, runrequest.StatusDenied, runrequest.StatusCancelled),
+	"NotebookExecution.kind": strs(execution.KindNotebook, execution.KindCell),
 	"NotebookExecution.status": strs(execution.StatusAwaitingApproval, execution.StatusQueued, execution.StatusRunning,
 		execution.StatusSucceeded, execution.StatusConflicted, execution.StatusFailed, execution.StatusTimedOut,
 		execution.StatusCancelling, execution.StatusCancelled),

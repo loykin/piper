@@ -19,6 +19,9 @@ import { ClientSnippets } from '@/features/agent-tokens/components/ClientSnippet
 import { mcpEndpoint, mcpServerName, NOT_A_MEMBER_HINT, TOKEN_PLACEHOLDER } from '@/features/agent-tokens/connect'
 import { useAgentTokens, useRevokeAgentToken } from '@/features/agent-tokens/hooks'
 import type { AgentToken } from '@/features/agent-tokens/types'
+import { getRunRequestColumns } from '@/features/run-requests/columns'
+import { RunRequestDetailPanel } from '@/features/run-requests/components/RunRequestDetailPanel'
+import { useRunRequests } from '@/features/run-requests/hooks'
 import { unavailablePage } from '@/nav'
 import { useSearchParams } from '@/lib/router'
 import { warningNotice } from '@/shared/status'
@@ -38,21 +41,85 @@ const POLICY_LABELS: Record<ExecutionPolicy, string> = {
   allowed: 'Allowed',
 }
 
-function ExecutionsTab({ notebookFilter, onConnect }: { notebookFilter?: string; onConnect: () => void }) {
-  const { open } = useSidePanel()
+/** Names of the people behind executions and run requests, by user id. */
+function useActorNames() {
   const { capabilities } = useAuth()
   const isSystemAdmin = useIsSystemAdmin()
-  const canSetPolicy = useCan()('PUT /notebook-execution-policy')
   const members = useMembers()
   // The user directory exists only with authentication on; trusted mode is
   // system admin without it.
   const users = useUsers(isSystemAdmin && capabilities?.user_directory === true)
-  const actorNames = useMemo(() => buildActorNames(members.data, users.data), [members.data, users.data])
+  return useMemo(() => buildActorNames(members.data, users.data), [members.data, users.data])
+}
+
+/** The project's one execution policy, which both lists show. */
+function usePolicy() {
+  const canSet = useCan()('PUT /notebook-execution-policy')
+  return { canSet, current: useExecutionPolicy(), update: useUpdateExecutionPolicy() }
+}
+
+function PolicySelect({ policy: { canSet, current, update } }: { policy: ReturnType<typeof usePolicy> }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-xs text-muted-foreground">Execution Policy</span>
+      <Select value={current.data?.mcp_policy ?? 'approval_required'} onValueChange={value => update.mutate(value as ExecutionPolicy)} disabled={!canSet || current.isLoading || update.isPending}>
+        <SelectTrigger className="w-48" aria-label="Execution Policy"><SelectValue>{value => POLICY_LABELS[value as ExecutionPolicy] ?? String(value)}</SelectValue></SelectTrigger>
+        <SelectContent>
+          {Object.entries(POLICY_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </div>
+  )
+}
+
+/** Runs of saved templates that agents asked for. */
+function RunRequestsTab({ onConnect }: { onConnect: () => void }) {
+  const { open } = useSidePanel()
+  const actorNames = useActorNames()
+  const policy = usePolicy()
+  const [pageIndex, setPageIndex] = useState(0)
+  const query = useRunRequests(PAGE_SIZE, pageIndex * PAGE_SIZE)
+  const columns = useMemo(() => getRunRequestColumns(actorNames), [actorNames])
+  const total = query.data?.total ?? 0
+  return (
+    <DataBodyTemplate.Resource
+      toolbarRight={<PolicySelect policy={policy} />}
+      notice={(query.isError || policy.update.isError) && (
+        <>
+          {query.isError && <QueryErrorNotice message="Failed to load run requests" error={query.error} onRetry={() => void query.refetch()} />}
+          <MutationErrors of={[policy.update]} />
+        </>
+      )}
+    >
+      <DataGrid
+        data={query.data?.items ?? []}
+        columns={columns}
+        isLoading={query.isLoading}
+        emptyContent={!query.isError && (
+          <div className="py-12 text-center">
+            <p className="text-sm text-muted-foreground">No agent has asked to run a pipeline yet.</p>
+            <p className="mt-1 text-xs text-muted-foreground/60">
+              Connect an agent from the <button type="button" className="text-primary hover:underline" onClick={onConnect}>Connect tab</button>.
+            </p>
+          </div>
+        )}
+        tableWidthMode="fill-last"
+        rowCursor
+        onRowClick={request => open(<RunRequestDetailPanel id={request.id} actorNames={actorNames} />, { size: 580 })}
+        pagination={{ pageSize: PAGE_SIZE, pageIndex, pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)), onPageChange: setPageIndex }}
+        footer={table => <DataGridPaginationBar table={table} totalCount={total} />}
+      />
+    </DataBodyTemplate.Resource>
+  )
+}
+
+function ExecutionsTab({ notebookFilter, onConnect }: { notebookFilter?: string; onConnect: () => void }) {
+  const { open } = useSidePanel()
+  const actorNames = useActorNames()
   const [pageIndex, setPageIndex] = useState(0)
   const [search, setSearch] = useState('')
   const query = useNotebookExecutions(PAGE_SIZE, pageIndex * PAGE_SIZE, notebookFilter)
-  const policy = useExecutionPolicy()
-  const updatePolicy = useUpdateExecutionPolicy()
+  const policy = usePolicy()
   const rows = useMemo(() => {
     const values = query.data?.items ?? []
     const needle = search.trim().toLowerCase()
@@ -65,11 +132,11 @@ function ExecutionsTab({ notebookFilter, onConnect }: { notebookFilter?: string;
   return (
     <DataBodyTemplate.Resource
       toolbarLeft={<div className="w-56"><FilterInput config={{ key: 'executionSearch', type: 'text', placeholder: 'Search current page…', display: { size: 'sm', leadingIcon: <Search /> } }} value={search} onChange={value => setSearch(typeof value === 'string' ? value : '')} /></div>}
-      toolbarRight={<div className="flex items-center gap-2"><span className="text-xs text-muted-foreground">Execution Policy</span><Select value={policy.data?.mcp_policy ?? 'approval_required'} onValueChange={value => updatePolicy.mutate(value as ExecutionPolicy)} disabled={!canSetPolicy || policy.isLoading || updatePolicy.isPending}><SelectTrigger className="w-48"><SelectValue>{value => POLICY_LABELS[value as ExecutionPolicy] ?? String(value)}</SelectValue></SelectTrigger><SelectContent><SelectItem value="disabled">Disabled</SelectItem><SelectItem value="approval_required">Approval Required</SelectItem><SelectItem value="allowed">Allowed</SelectItem></SelectContent></Select></div>}
-      notice={(query.isError || updatePolicy.isError) && (
+      toolbarRight={<PolicySelect policy={policy} />}
+      notice={(query.isError || policy.update.isError) && (
         <>
           {query.isError && <QueryErrorNotice message="Failed to load agent executions" error={query.error} onRetry={() => void query.refetch()} />}
-          <MutationErrors of={[updatePolicy]} />
+          <MutationErrors of={[policy.update]} />
         </>
       )}
     >
@@ -218,12 +285,15 @@ function AgentsPageInner() {
       title="Agent Access"
       description={notebookFilter
         ? `Notebook code that AI agents ran or asked to run on ${notebookFilter} through Piper's MCP endpoint.`
-        : "Notebook code that AI agents ran or asked to run through Piper's MCP endpoint."}
+        : "What AI agents ran or asked to run through Piper's MCP endpoint: notebook code and pipelines."}
       activeTab={activeTab}
       onTabChange={showTab}
     >
-      <DataBodyTemplate.Tab id="executions" label="Executions">
+      <DataBodyTemplate.Tab id="executions" label="Notebook Executions">
         <ExecutionsTab notebookFilter={notebookFilter} onConnect={() => showTab('connect')} />
+      </DataBodyTemplate.Tab>
+      <DataBodyTemplate.Tab id="runs" label="Pipeline Runs">
+        <RunRequestsTab onConnect={() => showTab('connect')} />
       </DataBodyTemplate.Tab>
       <DataBodyTemplate.Tab id="connect" label="Connect">
         <ConnectTab />

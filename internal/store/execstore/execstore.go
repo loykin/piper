@@ -19,6 +19,7 @@ import (
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/projectclient"
+	"github.com/loykin/piper/internal/runrequest"
 	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/store"
@@ -44,6 +45,7 @@ type Repos struct {
 	NotebookVolume    notebook.VolumeRepository
 	NotebookExecution execution.Repository
 	PipelineTemplate  template.Repository
+	RunRequest        runrequest.Repository
 	Mlflow            mlflow.Repository
 	Outbox            outbox.Repository
 	// Stats is the built-in database backend for logs and metrics
@@ -74,6 +76,7 @@ func Open(cfg store.DBConfig) (*Repos, error) {
 			NotebookVolume:    postgres.NewNotebookVolumeRepo(exec, src),
 			NotebookExecution: postgres.NewNotebookExecutionRepo(exec, src),
 			PipelineTemplate:  postgres.NewPipelineRepo(exec, src),
+			RunRequest:        postgres.NewRunRequestRepo(exec, src),
 			Mlflow:            postgres.NewMlflowRepo(exec, src),
 			Outbox:            postgres.NewOutboxRepo(exec, src),
 			Stats:             metricstore.New(exec, src, "postgres"),
@@ -94,6 +97,7 @@ func Open(cfg store.DBConfig) (*Repos, error) {
 		NotebookVolume:    sqlite.NewNotebookVolumeRepo(exec, src),
 		NotebookExecution: sqlite.NewNotebookExecutionRepo(exec, src),
 		PipelineTemplate:  sqlite.NewPipelineRepo(exec, src),
+		RunRequest:        sqlite.NewRunRequestRepo(exec, src),
 		Mlflow:            sqlite.NewMlflowRepo(exec, src),
 		Outbox:            sqlite.NewOutboxRepo(exec, src),
 		Stats:             metricstore.New(exec, src, "sqlite"),

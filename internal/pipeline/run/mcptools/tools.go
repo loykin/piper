@@ -1,5 +1,6 @@
-// Package mcptools gives an MCP client the reads of templates, experiments
-// and runs, in the shapes of the REST API. It starts and changes nothing.
+// Package mcptools gives an MCP client the templates, experiments and runs of
+// a project in the shapes of the REST API, and lets it ask for runs of a saved
+// template version (internal/runrequest). It takes no pipeline YAML.
 package mcptools
 
 import (
@@ -16,6 +17,8 @@ import (
 	piperMCP "github.com/loykin/piper/internal/mcp"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/runrequest"
+	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/statsstore"
 	"github.com/loykin/piper/internal/template"
 )
@@ -28,6 +31,8 @@ type Deps struct {
 	Templates template.Repository
 	Metrics   statsstore.MetricBackend
 	Hooks     run.RunHooks
+	Requests  *runrequest.Service
+	Cancel    func(ctx context.Context, projectID, runID string) error
 }
 
 const (
@@ -41,12 +46,13 @@ type request struct {
 	Deps
 	http      *http.Request
 	projectID string
+	actor     runrequest.Actor
 }
 
-// Tools returns the read tools for one MCP request.
-func (d Deps) Tools(r *http.Request) map[string]piperMCP.Tool {
+// Tools returns the tools for one request of an MCP client.
+func (d Deps) Tools(r *http.Request, clientID string) map[string]piperMCP.Tool {
 	pctx, _ := project.FromContext(r.Context())
-	q := request{Deps: d, http: r, projectID: pctx.ID}
+	q := request{Deps: d, http: r, projectID: pctx.ID, actor: runrequest.ActorFrom(r.Context(), clientID)}
 	page := fmt.Sprintf(`"limit":{"type":"integer","minimum":1,"maximum":%d,"default":%d},"offset":{"type":"integer","minimum":0}`, maxLimit, defaultLimit)
 	tools := map[string]piperMCP.Tool{}
 	add := func(name, title, description, properties, required string, handler piperMCP.ToolHandlerFunc) {
@@ -75,6 +81,31 @@ func (d Deps) Tools(r *http.Request) map[string]piperMCP.Tool {
 	add("piper_get_run", "Get run",
 		"Get one run: its pipeline as it ran, the status, attempts and error of every step, the last value of every metric, and for a run of an experiment the default and effective inputs of each step.",
 		`"id":{"type":"string","description":"Run id"}`, `"id"`, q.getRun)
+	add("piper_get_run_request", "Get run request",
+		"Get what became of piper_start_runs: whether an admin still has to approve it, and once started its run ids. Follow the runs themselves with piper_list_runs or piper_get_run.",
+		`"id":{"type":"string","description":"Run request id"}`, `"id"`, q.getRequest)
+
+	// The MCP endpoint admits viewers for the tools above.
+	write := func(name, title, description, properties, required string, destructive bool, handler piperMCP.ToolHandlerFunc) {
+		add(name, title, description, properties, required, func(ctx context.Context, raw json.RawMessage) (*piperMCP.ToolCallResult, error) {
+			if q.actor.Role < security.ProjectRoleMember {
+				return nil, errors.New(name + " requires the member role or above")
+			}
+			return handler(ctx, raw)
+		})
+		tool := tools[name]
+		tool.Definition.Annotations = piperMCP.ToolAnnotations{Title: title, DestructiveHint: &destructive}
+		tools[name] = tool
+	}
+	write("piper_start_runs", "Start runs",
+		"Start runs of a saved template version: one, or a sweep of several under one experiment name. Returns a run request with the run ids, or one that waits for a project admin's approval; read it again with piper_get_run_request. A wrong parameter is refused and starts nothing.",
+		fmt.Sprintf(`"template_version_id":{"type":"string","description":"From piper_list_pipeline_templates"},"experiment":{"type":"string","description":"Name to compare the runs under; needed for several runs"},"runs":{"type":"array","minItems":1,"maxItems":%d,"description":"One entry per run","items":{"type":"object","properties":{"name":{"type":"string"},"params":{"type":"object","description":"Overrides; what is left out keeps the template's value"}},"additionalProperties":false}},"idempotency_key":{"type":"string","maxLength":128,"description":"Repeat a call with the same key to get the same request instead of new runs"}`, template.MaxSweepRuns),
+		`"template_version_id","runs"`, true, q.startRuns)
+	write("piper_cancel_run_request", "Cancel run request",
+		"Take back a run request that still waits for approval: your own, or any as an admin.",
+		`"id":{"type":"string","description":"Run request id"}`, `"id"`, true, q.cancelRequest)
+	write("piper_cancel_run", "Cancel run", "Cancel a run that has not ended.",
+		`"id":{"type":"string","description":"Run id"}`, `"id"`, true, q.cancelRun)
 	return tools
 }
 
@@ -267,11 +298,8 @@ func (q request) listRuns(ctx context.Context, raw json.RawMessage) (*piperMCP.T
 	return listed("run(s)", "runs", items, len(items), total)
 }
 
-func (q request) getRun(ctx context.Context, raw json.RawMessage) (*piperMCP.ToolCallResult, error) {
-	id, err := readID(raw)
-	if err != nil {
-		return nil, err
-	}
+// run is the project's run, if the server's hook lets this request see it.
+func (q request) run(ctx context.Context, id string) (*run.Run, error) {
 	r, err := q.Runs.Get(ctx, q.projectID, id)
 	if err != nil {
 		return nil, internal("the run", err)
@@ -283,6 +311,18 @@ func (q request) getRun(ctx context.Context, raw json.RawMessage) (*piperMCP.Too
 		if err := q.Hooks.BeforeGetRun(ctx, q.http, id); err != nil {
 			return nil, err
 		}
+	}
+	return r, nil
+}
+
+func (q request) getRun(ctx context.Context, raw json.RawMessage) (*piperMCP.ToolCallResult, error) {
+	id, err := readID(raw)
+	if err != nil {
+		return nil, err
+	}
+	r, err := q.run(ctx, id)
+	if err != nil {
+		return nil, err
 	}
 	steps, err := q.Steps.List(ctx, q.projectID, id)
 	if err != nil {

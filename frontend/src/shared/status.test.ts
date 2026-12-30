@@ -6,9 +6,9 @@ import { KNOWN_STATUSES, statusTone } from './status'
 // execution ("timed_out") looked like an idle one.
 const BACKEND_STATUSES = [
   'awaiting_approval', 'bound', 'canceled', 'cancelled', 'cancelling', 'conflicted', 'connected', 'dead',
-  'degraded', 'delivered', 'delivering', 'disabled', 'disconnected', 'done', 'failed', 'never_connected', 'pending',
+  'degraded', 'delivered', 'delivering', 'denied', 'disabled', 'disconnected', 'done', 'failed', 'never_connected', 'pending',
   'provisioning', 'queued', 'ready', 'released', 'retrying', 'running',
-  'skipped', 'starting', 'stopped', 'stopping', 'succeeded', 'success', 'synced', 'syncing', 'timed_out', 'healthy',
+  'skipped', 'started', 'starting', 'stopped', 'stopping', 'succeeded', 'success', 'synced', 'syncing', 'timed_out', 'healthy',
   'unavailable', 'unreachable',
 ]
 

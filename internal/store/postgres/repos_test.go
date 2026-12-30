@@ -161,6 +161,17 @@ func TestNotebookExecutionRepo_Postgres(t *testing.T) {
 	repotest.NotebookExecutionRepoSuite(t, repos.NotebookExecution, projectID)
 }
 
+func TestRunRequestRepo_Postgres(t *testing.T) {
+	ctx := context.Background()
+	repos := openPostgresRepos(t)
+
+	const projectID = "run-request-repo"
+	if err := repos.Project.Create(ctx, projectID); err != nil {
+		t.Fatal(err)
+	}
+	repotest.RunRequestRepoSuite(t, repos.RunRequest, projectID)
+}
+
 // A project whose MLflow integration has outbox events must still be
 // deletable: migration 00048 makes the outbox FK cascade. Run against real
 // Postgres because the migration relies on the implicit constraint name.

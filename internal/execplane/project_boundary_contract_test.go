@@ -22,6 +22,7 @@ import (
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/runrequest"
 	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/serving"
@@ -62,6 +63,7 @@ func seedBoundaryProject(t *testing.T, p *App, projectID string) map[string]stri
 		"notebooks/:name":         "nb-a",
 		"pipeline-templates/:id":  "tpl-a",
 		"runs/:id":                "run-a",
+		"run-requests/:id":        "req-a",
 		"artifacts/:step":         "train",
 		"artifacts/:artifact":     "model",
 		"artifacts/*path":         "train/model/w.bin",
@@ -101,6 +103,10 @@ func seedBoundaryProject(t *testing.T, p *App, projectID string) map[string]stri
 				Status: execution.StatusAwaitingApproval, QueuedAt: now, UpdatedAt: now})
 		},
 		func() error { return p.repos.PipelineTemplate.Create(ctx, tpl) },
+		func() error {
+			return p.repos.RunRequest.Create(ctx, &runrequest.Request{ProjectID: projectID, ID: ids["run-requests/:id"], TemplateVersionID: tpl.ID,
+				TemplateName: "p", RunsJSON: `[{"params":{}}]`, RunIDsJSON: "[]", Status: runrequest.StatusAwaitingApproval, CreatedAt: now, UpdatedAt: now})
+		},
 		func() error {
 			return p.repos.Run.Create(ctx, &run.Run{ID: ids["runs/:id"], ProjectID: projectID, PipelineName: "p", Status: run.StatusFailed,
 				StartedAt: now, EndedAt: &now, PipelineYAML: tpl.YAML, ParamsJSON: "{}"})

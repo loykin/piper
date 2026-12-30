@@ -32,6 +32,7 @@ import (
 	"github.com/loykin/piper/internal/notebook/execution/jupyter"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/runrequest"
 	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/statsapi"
@@ -172,6 +173,7 @@ var openAPISchemaTypes = []schemaBinding{
 	{"NotebookContentEntry", goTypeOf[execution.ContentEntryResponse](), responseSchema},
 	{"NotebookDocument", goTypeOf[execution.DocumentResponse](), responseSchema},
 	{"PutNotebookDocumentRequest", goTypeOf[execution.PutDocumentRequest](), requestSchema},
+	{"AgentRunRequest", goTypeOf[runrequest.Response](), responseSchema},
 	{"NotebookExecution", goTypeOf[execution.NotebookExecutionResponse](), responseSchema},
 	{"NotebookExecutionCells", goTypeOf[execution.ExecutionCellsResponse](), responseSchema},
 	{"NotebookExecutionCell", goTypeOf[execution.ExecutionCellResponse](), responseSchema},

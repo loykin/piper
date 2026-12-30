@@ -22,6 +22,7 @@ const STATUS_TONE: Record<string, StatusTone> = {
   connected: 'success',
   synced: 'success',
   delivered: 'success',
+  started: 'success',
   // in progress
   running: 'info',
   provisioning: 'info',
@@ -44,6 +45,7 @@ const STATUS_TONE: Record<string, StatusTone> = {
   retrying: 'warning',
   canceled: 'warning',
   cancelled: 'warning',
+  denied: 'warning',
   cancelling: 'warning',
   stopping: 'warning',
   // waiting / at rest

@@ -43,8 +43,8 @@ type Deps struct {
 	// execution.Repository or execution.NotebookGateway directly.
 	Executions *execution.Service
 	// Tools are the tools of other domains in the project's one MCP server,
-	// built for one authorized request; nil for none.
-	Tools func(r *http.Request) map[string]piperMCP.Tool
+	// built for one authorized request of an MCP client; nil for none.
+	Tools func(r *http.Request, clientID string) map[string]piperMCP.Tool
 }
 
 // Config configures the MCP transport surface (design doc §8.1, §15).
@@ -213,7 +213,7 @@ func (h *Handler) handle(c *gin.Context, projectID, clientID string, req piperMC
 	ctx := withRequestScope(c.Request.Context(), actorFrom(c, clientID), projectID)
 	server := h.buildServer(projectID)
 	if h.deps.Tools != nil {
-		for name, tool := range h.deps.Tools(c.Request) {
+		for name, tool := range h.deps.Tools(c.Request, clientID) {
 			server.Tools[name] = audited(name, tool)
 		}
 	}
@@ -244,7 +244,7 @@ func (h *Handler) buildServer(projectID string) *piperMCP.Server {
 	d := toolDeps{Notebooks: h.deps.Notebooks, Executions: h.deps.Executions}
 	return &piperMCP.Server{
 		Info:              piperMCP.ServerInfo{Name: ServerName, Version: ServerVersion},
-		Instructions:      "Piper project " + projectID + ". Experiments: read pipeline templates, and compare runs by their parameters and metrics. Jupyter notebooks: read notebooks and files, run notebooks or cells on a running notebook server (subject to the project's execution policy, which may require admin approval), and follow or cancel those executions.",
+		Instructions:      "Piper project " + projectID + ". Experiments: read pipeline templates, start runs of a saved version (subject to the project's execution policy, which may require admin approval), and compare runs by their parameters and metrics. Jupyter notebooks: read notebooks and files, run notebooks or cells on a running notebook server (subject to the project's execution policy, which may require admin approval), and follow or cancel those executions.",
 		Tools:             d.tools(),
 		ResourceTemplates: resourceTemplates(),
 		ReadResource:      d.readResource,

@@ -134,7 +134,7 @@ task's `project_id` names the project, and the agent needs the task's
   `TestRunStartOperationsAnswerRunCreated` (`internal/execplane`) checks the
   spec.
 
-## Reading runs over MCP
+## Runs over MCP
 
 - `internal/pipeline/run/mcptools` gives the project's MCP server its read
   tools: template versions, experiments, and runs with their parameters and
@@ -142,8 +142,14 @@ task's `project_id` names the project, and the agent needs the task's
   an MCP client reads no more than `GET /runs` answers.
 - A server fault is logged and named without its cause; metrics that could not
   be read are an error, never a run without metrics.
-- Logs and artifacts are not offered. Neither is starting a run: its approval
-  policy is not decided.
+- Logs and artifacts are not offered.
+- An agent starts runs only through `runrequest.Service.Create`: a saved version,
+  never YAML, checked with `CheckSweep` before it is stored, then started or held
+  as the project's execution policy says. A new tool that starts runs goes
+  through it too, and checks the member role itself (`write` in `tools.go`),
+  because the endpoint admits viewers.
+- A start that did not finish stays `starting` and `Recover` runs it again under
+  the same operation id (`TestAnInterruptedStartIsContinued`).
 
 ## Retry and Rerun
 

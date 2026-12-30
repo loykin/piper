@@ -89,7 +89,7 @@ func call(t *testing.T, d Deps, projectID, tool, args string) (string, error) {
 	t.Helper()
 	r := httptest.NewRequest(http.MethodPost, "/mcp", nil)
 	r = r.WithContext(project.WithContext(r.Context(), project.Context{ID: projectID}))
-	result, err := d.Tools(r)[tool].Handler(r.Context(), json.RawMessage(args))
+	result, err := d.Tools(r, "client")[tool].Handler(r.Context(), json.RawMessage(args))
 	if err != nil {
 		return "", err
 	}

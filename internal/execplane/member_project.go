@@ -18,6 +18,7 @@ import (
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/projectclient"
 	"github.com/loykin/piper/internal/runlifecycle"
+	"github.com/loykin/piper/internal/runrequest"
 	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/template"
@@ -165,6 +166,8 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 	// names from the project's members (the Member reads no user directory).
 	execution.NewHandler(p.notebookExecutions).RegisterRoutes(routes)
 
+	runrequest.NewHandler(p.runRequests).RegisterRoutes(routes)
+
 	mlflow.NewHandler(mlflow.HandlerDeps{
 		Repo:        p.repos.Mlflow,
 		Outbox:      p.repos.Outbox,
@@ -190,16 +193,21 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 			return p.runs.StartRunFromAPI(ctx, runlifecycle.RunRequest{TemplateVersionID: templateVersionID, Name: req.Name, Params: req.Params, OperationID: projectclient.OperationID(ctx)})
 		},
 		StartSweep: func(ctx context.Context, templateVersionID string, req template.SweepRequest) ([]string, error) {
-			trials := make([]runlifecycle.Trial, 0, len(req.Runs))
-			for _, r := range req.Runs {
-				trials = append(trials, runlifecycle.Trial{Name: r.Name, Params: r.Params})
-			}
 			projectContext, _ := project.FromContext(ctx)
-			return p.runs.StartSweep(ctx, projectContext.ID, runlifecycle.SweepRequest{TemplateVersionID: templateVersionID, Experiment: req.Experiment, Trials: trials, OperationID: projectclient.OperationID(ctx)})
+			return p.runs.StartSweep(ctx, projectContext.ID, sweepOf(runrequest.Start{TemplateVersionID: templateVersionID, Experiment: req.Experiment, Runs: req.Runs, OperationID: projectclient.OperationID(ctx)}))
 		},
 		NextTime: runlifecycle.NextScheduleTime,
 		GenID:    runlifecycle.GenScheduleID,
 	}).RegisterRoutes(routes)
 
 	return memberProjectHandlers{serving: servingHandler, tensorboard: tensorboardHandler, notebook: notebookHandler}
+}
+
+// sweepOf is s as the run lifecycle takes it.
+func sweepOf(s runrequest.Start) runlifecycle.SweepRequest {
+	trials := make([]runlifecycle.Trial, 0, len(s.Runs))
+	for _, r := range s.Runs {
+		trials = append(trials, runlifecycle.Trial{Name: r.Name, Params: r.Params})
+	}
+	return runlifecycle.SweepRequest{TemplateVersionID: s.TemplateVersionID, Experiment: s.Experiment, Trials: trials, OperationID: s.OperationID}
 }

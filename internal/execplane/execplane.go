@@ -36,6 +36,7 @@ import (
 	"github.com/loykin/piper/internal/redact"
 	"github.com/loykin/piper/internal/retention"
 	"github.com/loykin/piper/internal/runlifecycle"
+	"github.com/loykin/piper/internal/runrequest"
 	ischeduler "github.com/loykin/piper/internal/scheduler"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/statsstore"
@@ -68,6 +69,7 @@ type App struct {
 	tensorboards       *tensorboard.Manager
 	notebookManager    *notebook.Manager
 	notebookExecutions *execution.Service       // docs/design/jupyter-mcp-execution.md Phase 1: NotebookExecution domain service
+	runRequests        *runrequest.Service      // runs MCP clients ask for
 	notebookMCP        *notebookmcp.Handler     // docs/design/jupyter-mcp-execution.md Phase 2: the MCP endpoint over notebookExecutions
 	nbWorkspace        notebook.WorkspaceReader // reads a notebook volume's live workspace files, for pipeline template snapshotting
 	store              storage.Store
@@ -290,6 +292,15 @@ func New(cfg Config) (*App, error) {
 		Limits:        executionLimits,
 		PolicyDefault: cfg.NotebookExecution.MCPPolicy,
 	})
+	p.runRequests = runrequest.NewService(bgCtx, runrequest.Deps{
+		Repo: repos.RunRequest, Templates: repos.PipelineTemplate, Policy: p.notebookExecutions.GetPolicy,
+		Check: func(ctx context.Context, projectID string, s runrequest.Start) error {
+			return p.runs.CheckSweep(ctx, projectID, sweepOf(s))
+		},
+		Start: func(ctx context.Context, projectID string, s runrequest.Start) ([]string, error) {
+			return p.runs.StartSweep(ctx, projectID, sweepOf(s))
+		},
+	})
 	// docs/design/jupyter-mcp-execution.md Phase 2: every execution plane
 	// serves MCP (docs/design/mcp-access-tokens.md).
 	p.notebookMCP = notebookmcp.NewHandler(notebookmcp.Deps{
@@ -297,6 +308,7 @@ func New(cfg Config) (*App, error) {
 		Executions: p.notebookExecutions,
 		Tools: mcptools.Deps{
 			Runs: repos.Run, Steps: repos.Step, Templates: repos.PipelineTemplate, Metrics: stats.Metrics, Hooks: &piperRunHooks{p: p},
+			Requests: p.runRequests, Cancel: p.CancelRun,
 		}.Tools,
 	}, notebookmcp.Config{SessionTTL: cfg.MCP.SessionTTL})
 	p.alertEngine = ialerting.NewEngine(repos.AlertRule, credentialStore, notifiers)
@@ -485,6 +497,9 @@ func New(cfg Config) (*App, error) {
 	p.runs.RecoverInterruptedRuns(context.Background())
 	if err := p.notebookExecutions.RecoverOnStartup(context.Background()); err != nil {
 		slog.Warn("notebook execution recovery failed", "err", err)
+	}
+	if err := p.runRequests.Recover(context.Background()); err != nil {
+		slog.Warn("run request recovery failed", "err", err)
 	}
 	if pipelineRuntime.observer != nil {
 		p.wg.Add(1)

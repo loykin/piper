@@ -707,11 +707,12 @@ Every project serves an MCP endpoint at `/api/projects/{project_id}/mcp`
 (Streamable HTTP, protocol versions `2025-11-25` and `2025-06-18`). An AI
 agent connected to it reads the project's notebook servers, files, notebooks
 and executions, and asks to run a notebook or a cell on a running notebook
-server. Each run follows the project's execution policy: `disabled`,
+server. It also reads pipeline templates, experiments and runs, and asks for one
+or more runs of a saved template version. Both follow the project's execution policy: `disabled`,
 `approval_required` (the default, from `notebook_execution.mcp_policy`) or
 `allowed`. Under `approval_required` a project admin approves or denies each
-run on the project's **Agent Access** page, which shows the code the run would
-execute, lists everything agents ran, and shows the output of each ended run
+run on the project's **Agent Access** page, which shows the code or the pipeline
+parameters the run would use, lists everything agents ran, and shows the output of each ended run
 (text and images; HTML only in JupyterLab). The notebook server must be
 running for code and output to be shown. If the code changes between the request and
 the run, nothing runs.

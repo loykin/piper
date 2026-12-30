@@ -205,7 +205,8 @@
   who may connect is the agent token or session the Home authenticates
   ([ADR 0011](../../decisions/0011-agent-tokens-authenticate-only-mcp.md)),
   and what an agent may run is the project's execution policy
-  (`notebook_execution_policy`, default `notebook_execution.mcp_policy`).
+  (`notebook_execution_policy`, default `notebook_execution.mcp_policy`); the
+  [runs agents ask for](pipelines.md#runs-over-mcp) follow it too.
   The Member never authenticates an agent token or checks Origin/Host; the
   Home does both before relaying. The Member serves it only at
   `/api/projects/{p}/mcp` (POST JSON-RPC, GET 405, DELETE ends the caller's

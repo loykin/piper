@@ -1149,6 +1149,97 @@ paths:
         "409":
           description: The execution is no longer awaiting approval (status_conflict).
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /api/projects/{project_id}/run-requests:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+    get:
+      x-piper-role: viewer
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: What MCP clients asked to run, newest first. X-Total-Count is set when limit is provided.
+          headers:
+            X-Total-Count: { $ref: "#/components/headers/TotalCount" }
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AgentRunRequest" }
+  /api/projects/{project_id}/run-requests/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      x-piper-role: viewer
+      responses:
+        "200":
+          description: The request and, once started, its run IDs.
+          content: { application/json: { schema: { $ref: "#/components/schemas/AgentRunRequest" } } }
+        "404":
+          description: No such request.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /api/projects/{project_id}/run-requests/{id}/approve:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      x-piper-role: admin
+      responses:
+        "200":
+          description: Approved. The runs started, or the request failed and says why.
+          content: { application/json: { schema: { $ref: "#/components/schemas/AgentRunRequest" } } }
+        "404":
+          description: No such request.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: The request no longer waits for approval.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /api/projects/{project_id}/run-requests/{id}/deny:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      x-piper-role: admin
+      responses:
+        "200":
+          description: Denied; nothing starts.
+          content: { application/json: { schema: { $ref: "#/components/schemas/AgentRunRequest" } } }
+        "404":
+          description: No such request.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: The request no longer waits for approval.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /api/projects/{project_id}/run-requests/{id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      x-piper-role: member
+      responses:
+        "200":
+          description: Taken back by its requester or an admin; nothing starts.
+          content: { application/json: { schema: { $ref: "#/components/schemas/AgentRunRequest" } } }
+        "404":
+          description: No such request.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: The request no longer waits for approval.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/notebook-execution-policy:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1156,7 +1247,7 @@ paths:
       x-piper-role: viewer
       responses:
         "200":
-          description: Effective notebook_execution.mcp_policy for this project (project override, or the system default).
+          description: What agents may run over MCP in this project, notebook code and pipeline runs alike - the project override, or the default notebook_execution.mcp_policy.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/NotebookExecutionPolicy" }
@@ -3053,6 +3144,32 @@ components:
         ename: { type: string }
         evalue: { type: string }
         traceback: { type: array, items: { type: string }, description: "error: the lines, with terminal color codes" }
+    AgentRunRequest:
+      type: object
+      description: Runs of a saved template version that an MCP client asked for.
+      required: [id, project_id, template_version_id, template_name, template_version, runs, status, run_ids, created_at, updated_at]
+      properties:
+        id: { type: string }
+        project_id: { type: string }
+        template_version_id: { type: string }
+        template_name: { type: string }
+        template_version: { type: integer }
+        experiment: { type: string }
+        runs:
+          type: array
+          items: { $ref: "#/components/schemas/SweepTrial" }
+        status: { type: string, enum: [awaiting_approval, starting, started, failed, denied, cancelled] }
+        error: { type: string, description: Why the runs could not start. }
+        run_ids:
+          type: array
+          description: In the order of runs; empty until started.
+          items: { type: string }
+        requested_by: { type: string, description: User id. }
+        client_id: { type: string, description: The name the MCP client gave. Not proof of who it is. }
+        decided_by: { type: string, description: User id of who approved, denied or cancelled it. }
+        decided_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
     NotebookExecution:
       type: object
       description: >-

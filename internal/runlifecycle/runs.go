@@ -127,31 +127,40 @@ func (m *Manager) runSource(ctx context.Context, projectID, templateVersionID st
 	return objectkey.Snapshot(projectID, t.ID), t.Version, nil
 }
 
-// StartRun is the single entry point for enqueuing a pipeline run. Both the
-// HTTP API and the scheduler go through here. It creates the DB record,
-// initialises step rows, enqueues the DAG, and fires OnRunStart. An error means
-// there is no run; a run that cannot begin its steps is a failed run, and its
-// steps say why.
-func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipeline.DAG, opts StartRunOptions) (string, error) {
+// checkPipeline is what this installation refuses of a pipeline: what its
+// runtime cannot run, and notifications without a usable credential.
+func (m *Manager) checkPipeline(ctx context.Context, projectID string, pl *pipeline.Pipeline) error {
 	if err := m.deps.ValidatePipeline(pl); err != nil {
-		return "", pipeline.InvalidRunInput(err)
-	}
-	if err := pl.ValidateParams(opts.Params); err != nil {
-		return "", err
+		return pipeline.InvalidRunInput(err)
 	}
 	for _, outcome := range []*pipeline.OnOutcome{pl.Spec.OnSuccess, pl.Spec.OnFailure} {
 		if outcome == nil {
 			continue
 		}
 		for _, action := range outcome.Notify {
-			if err := m.deps.Credentials.ValidateNotificationCredential(ctx, opts.ProjectID, action.CredentialRef); err != nil {
+			if err := m.deps.Credentials.ValidateNotificationCredential(ctx, projectID, action.CredentialRef); err != nil {
 				err = fmt.Errorf("notification credential %q: %w", action.CredentialRef, err)
 				if credential.IsRefusal(err) {
 					err = pipeline.InvalidRunInput(err)
 				}
-				return "", err
+				return err
 			}
 		}
+	}
+	return nil
+}
+
+// StartRun is the single entry point for enqueuing a pipeline run. Both the
+// HTTP API and the scheduler go through here. It creates the DB record,
+// initialises step rows, enqueues the DAG, and fires OnRunStart. An error means
+// there is no run; a run that cannot begin its steps is a failed run, and its
+// steps say why.
+func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipeline.DAG, opts StartRunOptions) (string, error) {
+	if err := pl.ValidateParams(opts.Params); err != nil {
+		return "", err
+	}
+	if err := m.checkPipeline(ctx, opts.ProjectID, pl); err != nil {
+		return "", err
 	}
 	sourceSnapshot, version, err := m.runSource(ctx, opts.ProjectID, opts.TemplateVersionID, pl)
 	if err != nil {
@@ -231,34 +240,48 @@ func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipe
 	return runID, nil
 }
 
-// StartSweep starts one run of the template version per trial and returns
-// their run IDs in trial order; a trial's part of the operation is its index
-// (startOnce). When a trial fails to start, the trials already started are
-// canceled through the queue. A sweep whose context ended did not fail: the
-// server is shutting down, and running the operation again continues it.
-func (m *Manager) StartSweep(ctx context.Context, projectID string, req SweepRequest) ([]string, error) {
+// CheckSweep says why req's runs could not start: the version is gone, or the
+// pipeline, its notifications or a trial's parameters are refused. It starts nothing.
+func (m *Manager) CheckSweep(ctx context.Context, projectID string, req SweepRequest) error {
+	_, pl, _, err := m.prepareSweep(ctx, projectID, req)
+	if err != nil {
+		return err
+	}
+	return m.checkPipeline(ctx, projectID, pl)
+}
+
+// prepareSweep reads the version req names and checks every trial against it.
+func (m *Manager) prepareSweep(ctx context.Context, projectID string, req SweepRequest) (string, *pipeline.Pipeline, *pipeline.DAG, error) {
 	t, err := m.templateVersion(ctx, projectID, req.TemplateVersionID)
 	if err != nil {
-		return nil, err
+		return "", nil, nil, err
 	}
-	yamlText := t.YAML
-	pl, err := pipeline.Parse([]byte(yamlText))
+	pl, err := pipeline.Parse([]byte(t.YAML))
 	if err != nil {
-		return nil, fmt.Errorf("parse pipeline: %w", err)
+		return "", nil, nil, pipeline.InvalidRunInput(fmt.Errorf("parse pipeline: %w", err))
 	}
 	dag, err := pipeline.BuildDAG(pl)
 	if err != nil {
-		return nil, fmt.Errorf("build dag: %w", err)
+		return "", nil, nil, pipeline.InvalidRunInput(fmt.Errorf("build dag: %w", err))
 	}
-
-	// Every trial's problems at once, before any run starts.
+	// Every trial's problems at once.
 	var problems []string
 	for i, trial := range req.Trials {
 		for _, problem := range pl.ParamProblems(trial.Params) {
 			problems = append(problems, fmt.Sprintf("run %d: %s", i+1, problem))
 		}
 	}
-	if err := pipeline.ParamError(problems); err != nil {
+	return t.YAML, pl, dag, pipeline.ParamError(problems)
+}
+
+// StartSweep starts one run of the template version per trial and returns
+// their run IDs in trial order; a trial's part of the operation is its index
+// (startOnce). When a trial fails to start, the trials already started are
+// canceled through the queue. A sweep whose context ended did not fail: the
+// server is shutting down, and running the operation again continues it.
+func (m *Manager) StartSweep(ctx context.Context, projectID string, req SweepRequest) ([]string, error) {
+	yamlText, pl, dag, err := m.prepareSweep(ctx, projectID, req)
+	if err != nil {
 		return nil, err
 	}
 

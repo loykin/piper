@@ -44,6 +44,7 @@ import type {
   CreatePipelineRequest, PipelineTemplate, TriggerRunRequest,
 } from '@/features/pipelines/types'
 import type { CreateProjectRequest, Project } from '@/features/projects/types'
+import type { AgentRunRequest } from '@/features/run-requests/types'
 import type {
   ExperimentSummary, PatchRunRequest, Run, RunCreated, RunDetail, RunMetric, RunStatus, Step, StepInput,
   StepArtifacts, SweepRequest, SweepResponse, SweepTrial,
@@ -136,6 +137,7 @@ export type OpenAPIContract = [
   Check<Mirrors<HistoryEntry, 'HistoryEntry'>>,
   Check<Mirrors<NotebookHistory, 'NotebookHistory'>>,
   Check<Mirrors<NotebookVolume, 'NotebookVolume'>>,
+  Check<Mirrors<AgentRunRequest, 'AgentRunRequest'>>,
   Check<Mirrors<NotebookExecution, 'NotebookExecution'>>,
   Check<Mirrors<NotebookExecutionCells, 'NotebookExecutionCells'>>,
   Check<Mirrors<NotebookExecutionCell, 'NotebookExecutionCell'>>,

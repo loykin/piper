@@ -228,7 +228,13 @@ function AppSidebar() {
               <SidebarMenuButton onClick={() => navigate('/login')}>
                 Sign In
               </SidebarMenuButton>
-            ) : null}
+            ) : (
+              // A server without login has no account menu to hold it.
+              <SidebarMenuButton aria-pressed={isDark} onClick={() => toggleDark(!isDark)}>
+                {isDark ? <Moon /> : <Sun />}
+                <span>Dark Mode</span>
+              </SidebarMenuButton>
+            )}
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>

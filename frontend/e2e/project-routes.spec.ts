@@ -88,3 +88,15 @@ test('a page the server does not offer shows a notice and calls no API it lacks'
   }
   expect(notFound).toEqual([])
 })
+
+test('a server without login still offers dark mode, and keeps it', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.goto('/ui/projects/e2e/runs')
+  const toggle = page.getByRole('button', { name: 'Dark Mode' })
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await toggle.click()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await page.reload()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('html')).toHaveClass(/dark/)
+})

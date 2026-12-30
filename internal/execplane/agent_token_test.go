@@ -453,6 +453,9 @@ func TestAgentTokenMCPThroughRemoteMember(t *testing.T) {
 	if rec := s.call("tools/list", `{}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "piper_list_notebook_servers") {
 		t.Fatalf("tools/list through the tunnel: %d %s", rec.Code, rec.Body.String())
 	}
+	if rec := s.call("tools/call", `{"name":"piper_list_runs","arguments":{}}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"runs":[]`) {
+		t.Fatalf("list_runs through the tunnel: %d %s", rec.Code, rec.Body.String())
+	}
 	if code, text := s.executeCellText(t); code != http.StatusOK || strings.Contains(text, "requires the member role") {
 		t.Fatalf("execute_cell through the tunnel: %d %q, want past the role check", code, text)
 	}

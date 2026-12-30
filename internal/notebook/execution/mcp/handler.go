@@ -42,6 +42,9 @@ type Deps struct {
 	// resource goes through — never bypassed in favor of
 	// execution.Repository or execution.NotebookGateway directly.
 	Executions *execution.Service
+	// Tools are the tools of other domains in the project's one MCP server,
+	// built for one authorized request; nil for none.
+	Tools func(r *http.Request) map[string]piperMCP.Tool
 }
 
 // Config configures the MCP transport surface (design doc §8.1, §15).
@@ -208,7 +211,13 @@ func (h *Handler) initialize(c *gin.Context, projectID string, req piperMCP.Requ
 // handle dispatches one message as the caller, through clientID.
 func (h *Handler) handle(c *gin.Context, projectID, clientID string, req piperMCP.Request) *piperMCP.Response {
 	ctx := withRequestScope(c.Request.Context(), actorFrom(c, clientID), projectID)
-	return h.buildServer(projectID).Handle(ctx, req)
+	server := h.buildServer(projectID)
+	if h.deps.Tools != nil {
+		for name, tool := range h.deps.Tools(c.Request) {
+			server.Tools[name] = audited(name, tool)
+		}
+	}
+	return server.Handle(ctx, req)
 }
 
 // respond writes resp, or 202 Accepted with no body for a notification.
@@ -235,7 +244,7 @@ func (h *Handler) buildServer(projectID string) *piperMCP.Server {
 	d := toolDeps{Notebooks: h.deps.Notebooks, Executions: h.deps.Executions}
 	return &piperMCP.Server{
 		Info:              piperMCP.ServerInfo{Name: ServerName, Version: ServerVersion},
-		Instructions:      "Piper-managed Jupyter notebooks for project " + projectID + ": read notebooks and files, run notebooks or cells on a running notebook server (subject to the project's execution policy, which may require admin approval), and follow or cancel those executions.",
+		Instructions:      "Piper project " + projectID + ". Experiments: read pipeline templates, and compare runs by their parameters and metrics. Jupyter notebooks: read notebooks and files, run notebooks or cells on a running notebook server (subject to the project's execution policy, which may require admin approval), and follow or cancel those executions.",
 		Tools:             d.tools(),
 		ResourceTemplates: resourceTemplates(),
 		ReadResource:      d.readResource,

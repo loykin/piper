@@ -134,6 +134,17 @@ task's `project_id` names the project, and the agent needs the task's
   `TestRunStartOperationsAnswerRunCreated` (`internal/execplane`) checks the
   spec.
 
+## Reading runs over MCP
+
+- `internal/pipeline/run/mcptools` gives the project's MCP server its read
+  tools: template versions, experiments, and runs with their parameters and
+  latest metrics. They use the REST response types and the same `RunHooks`, so
+  an MCP client reads no more than `GET /runs` answers.
+- A server fault is logged and named without its cause; metrics that could not
+  be read are an error, never a run without metrics.
+- Logs and artifacts are not offered. Neither is starting a run: its approval
+  policy is not decided.
+
 ## Retry and Rerun
 
 - **Retry** (`POST /runs/{id}/retry`) continues a failed run from where it

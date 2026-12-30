@@ -1,0 +1,303 @@
+// Package mcptools gives an MCP client the reads of templates, experiments
+// and runs, in the shapes of the REST API. It starts and changes nothing.
+package mcptools
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	piperMCP "github.com/loykin/piper/internal/mcp"
+	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/statsstore"
+	"github.com/loykin/piper/internal/template"
+)
+
+// Deps are the Member's own repositories and statistics, and the hooks that
+// guard the same reads over REST.
+type Deps struct {
+	Runs      run.Repository
+	Steps     run.StepRepository
+	Templates template.Repository
+	Metrics   statsstore.MetricBackend
+	Hooks     run.RunHooks
+}
+
+const (
+	defaultLimit = 25
+	maxLimit     = 100
+)
+
+// request is one HTTP request's tools: the hooks take the request, and the
+// project is the one it is authorized for.
+type request struct {
+	Deps
+	http      *http.Request
+	projectID string
+}
+
+// Tools returns the read tools for one MCP request.
+func (d Deps) Tools(r *http.Request) map[string]piperMCP.Tool {
+	pctx, _ := project.FromContext(r.Context())
+	q := request{Deps: d, http: r, projectID: pctx.ID}
+	page := fmt.Sprintf(`"limit":{"type":"integer","minimum":1,"maximum":%d,"default":%d},"offset":{"type":"integer","minimum":0}`, maxLimit, defaultLimit)
+	tools := map[string]piperMCP.Tool{}
+	add := func(name, title, description, properties, required string, handler piperMCP.ToolHandlerFunc) {
+		no := false
+		tools[name] = piperMCP.Tool{
+			Definition: piperMCP.ToolDefinition{
+				Name: name, Title: title, Description: description,
+				InputSchema: json.RawMessage(`{"type":"object","properties":{` + properties + `},"required":[` + required + `],"additionalProperties":false}`),
+				Annotations: piperMCP.ToolAnnotations{Title: title, ReadOnlyHint: true, DestructiveHint: &no, IdempotentHint: true},
+			},
+			Handler: handler,
+		}
+	}
+	add("piper_list_pipeline_templates", "List pipeline templates",
+		"List the pipeline template versions of this project, without their YAML. Each version has its own id.",
+		`"name":{"type":"string","description":"Only the versions of this template"},`+page, "", q.listTemplates)
+	add("piper_get_pipeline_template", "Get pipeline template",
+		"Get one template version with its YAML: its steps with their default params, and in spec.parameters what a run may give them.",
+		`"id":{"type":"string","description":"Template version id"}`, `"id"`, q.getTemplate)
+	add("piper_list_experiments", "List experiments",
+		"List the experiments (runs compared under one name) with how many runs succeeded, failed or are running.",
+		`"name":{"type":"string","description":"Only experiments whose name contains this"},`+page, "", q.listExperiments)
+	add("piper_list_runs", "List runs",
+		"List runs, newest first, each with the parameters it was given and the last value of every metric as \"step/metric\". Give an experiment to compare its runs. Parameters absent here kept the template's defaults; piper_get_run shows those.",
+		`"experiment":{"type":"string"},"pipeline_name":{"type":"string"},"status":{"type":"string","enum":["running","success","failed","canceled"]},`+page, "", q.listRuns)
+	add("piper_get_run", "Get run",
+		"Get one run: its pipeline as it ran, the status, attempts and error of every step, the last value of every metric, and for a run of an experiment the default and effective inputs of each step.",
+		`"id":{"type":"string","description":"Run id"}`, `"id"`, q.getRun)
+	return tools
+}
+
+type args struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Experiment   string `json:"experiment"`
+	PipelineName string `json:"pipeline_name"`
+	Status       string `json:"status"`
+	Limit        *int   `json:"limit"`
+	Offset       int    `json:"offset"`
+}
+
+func invalid(format string, a ...any) error {
+	return &piperMCP.ProtocolError{Code: piperMCP.CodeInvalidParams, Message: fmt.Sprintf(format, a...)}
+}
+
+func readArgs(raw json.RawMessage) (args, int, error) {
+	var a args
+	if len(raw) > 0 {
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&a); err != nil {
+			return a, 0, invalid("arguments: %v", err)
+		}
+	}
+	limit := defaultLimit
+	if a.Limit != nil {
+		limit = *a.Limit
+	}
+	if limit < 1 || limit > maxLimit {
+		return a, 0, invalid("limit must be between 1 and %d", maxLimit)
+	}
+	if a.Offset < 0 {
+		return a, 0, invalid("offset must not be negative")
+	}
+	return a, limit, nil
+}
+
+func readID(raw json.RawMessage) (string, error) {
+	a, _, err := readArgs(raw)
+	if err == nil && strings.TrimSpace(a.ID) == "" {
+		err = invalid("id is required")
+	}
+	return a.ID, err
+}
+
+// internal keeps the cause of a server fault in the log, as the REST API does.
+func internal(what string, err error) error {
+	slog.Error("mcp read failed", "what", what, "err", err)
+	return errors.New(what + " could not be read; the server log says why")
+}
+
+type templateItem struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Version     int       `json:"version"`
+	Description string    `json:"description"`
+	Tags        []string  `json:"tags"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+func (q request) listTemplates(ctx context.Context, raw json.RawMessage) (*piperMCP.ToolCallResult, error) {
+	a, limit, err := readArgs(raw)
+	if err != nil {
+		return nil, err
+	}
+	filter := template.Filter{Name: a.Name, Limit: limit, Offset: a.Offset}
+	templates, err := q.Templates.List(ctx, q.projectID, filter)
+	if err != nil {
+		return nil, internal("templates", err)
+	}
+	total, err := q.Templates.Count(ctx, q.projectID, filter)
+	if err != nil {
+		return nil, internal("templates", err)
+	}
+	items := make([]templateItem, 0, len(templates))
+	for _, t := range template.NewTemplateResponses(templates) {
+		items = append(items, templateItem{ID: t.ID, Name: t.Name, Version: t.Version, Description: t.Description, Tags: t.Tags, CreatedAt: t.CreatedAt})
+	}
+	return listed("template version(s)", "templates", items, len(items), total)
+}
+
+func (q request) getTemplate(ctx context.Context, raw json.RawMessage) (*piperMCP.ToolCallResult, error) {
+	id, err := readID(raw)
+	if err != nil {
+		return nil, err
+	}
+	t, err := q.Templates.Get(ctx, q.projectID, id)
+	if err != nil {
+		return nil, internal("the template", err)
+	}
+	if t == nil {
+		return nil, fmt.Errorf("template version %q not found", id)
+	}
+	return piperMCP.TextResult(fmt.Sprintf("template %s v%d", t.Name, t.Version), template.NewTemplateResponse(t))
+}
+
+// allowed is what the server's hook lets this request list.
+func (q request) allowed(ctx context.Context) (run.RunFilter, error) {
+	if q.Hooks == nil {
+		return run.RunFilter{}, nil
+	}
+	return q.Hooks.BeforeListRuns(ctx, q.http)
+}
+
+func (q request) listExperiments(ctx context.Context, raw json.RawMessage) (*piperMCP.ToolCallResult, error) {
+	a, limit, err := readArgs(raw)
+	if err != nil {
+		return nil, err
+	}
+	filter, err := q.allowed(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, total, err := q.Runs.ListExperiments(ctx, q.projectID, run.ExperimentFilter{
+		Name: strings.TrimSpace(a.Name), PipelineName: filter.PipelineName, Limit: limit, Offset: a.Offset,
+	})
+	if err != nil {
+		return nil, internal("experiments", err)
+	}
+	return listed("experiment(s)", "experiments", run.NewExperimentSummaryResponses(rows), len(rows), total)
+}
+
+type runItem struct {
+	ID              string             `json:"id"`
+	Name            string             `json:"name,omitempty"`
+	Experiment      string             `json:"experiment,omitempty"`
+	PipelineName    string             `json:"pipeline_name"`
+	PipelineVersion int                `json:"pipeline_version,omitempty"`
+	Status          string             `json:"status"`
+	StartedAt       time.Time          `json:"started_at"`
+	EndedAt         *time.Time         `json:"ended_at,omitempty"`
+	Params          json.RawMessage    `json:"params"`
+	Metrics         map[string]float64 `json:"metrics"`
+}
+
+// metrics is every metric's last value by "step/metric".
+func (q request) metrics(ctx context.Context, runID string) (map[string]float64, error) {
+	points, err := statsstore.LatestMetrics(ctx, q.Metrics, statsstore.MetricQuery{ProjectID: q.projectID, RunID: runID})
+	if err != nil {
+		return nil, internal("metrics", err)
+	}
+	values := make(map[string]float64, len(points))
+	for _, p := range points {
+		values[p.StepName+"/"+p.Key] = p.Value
+	}
+	return values, nil
+}
+
+func (q request) listRuns(ctx context.Context, raw json.RawMessage) (*piperMCP.ToolCallResult, error) {
+	a, limit, err := readArgs(raw)
+	if err != nil {
+		return nil, err
+	}
+	filter, err := q.allowed(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if a.PipelineName != "" {
+		if filter.PipelineName != "" && filter.PipelineName != a.PipelineName {
+			return listed("run(s)", "runs", []runItem{}, 0, 0)
+		}
+		filter.PipelineName = a.PipelineName
+	}
+	filter.Experiment, filter.Status, filter.Limit, filter.Offset = a.Experiment, a.Status, limit, a.Offset
+	runs, err := q.Runs.List(ctx, q.projectID, filter)
+	if err != nil {
+		return nil, internal("runs", err)
+	}
+	total, err := q.Runs.Count(ctx, q.projectID, filter)
+	if err != nil {
+		return nil, internal("runs", err)
+	}
+	items := make([]runItem, 0, len(runs))
+	for _, r := range runs {
+		metrics, err := q.metrics(ctx, r.ID)
+		if err != nil {
+			return nil, err
+		}
+		params := json.RawMessage(r.ParamsJSON)
+		if !json.Valid(params) {
+			params = json.RawMessage("{}")
+		}
+		items = append(items, runItem{
+			ID: r.ID, Name: r.Name, Experiment: r.Experiment, PipelineName: r.PipelineName, PipelineVersion: r.PipelineVersion,
+			Status: r.Status, StartedAt: r.StartedAt, EndedAt: r.EndedAt, Params: params, Metrics: metrics,
+		})
+	}
+	return listed("run(s)", "runs", items, len(items), total)
+}
+
+func (q request) getRun(ctx context.Context, raw json.RawMessage) (*piperMCP.ToolCallResult, error) {
+	id, err := readID(raw)
+	if err != nil {
+		return nil, err
+	}
+	r, err := q.Runs.Get(ctx, q.projectID, id)
+	if err != nil {
+		return nil, internal("the run", err)
+	}
+	if r == nil {
+		return nil, fmt.Errorf("run %q not found", id)
+	}
+	if q.Hooks != nil {
+		if err := q.Hooks.BeforeGetRun(ctx, q.http, id); err != nil {
+			return nil, err
+		}
+	}
+	steps, err := q.Steps.List(ctx, q.projectID, id)
+	if err != nil {
+		return nil, internal("the steps", err)
+	}
+	metrics, err := q.metrics(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return piperMCP.TextResult(fmt.Sprintf("run %s: %s", id, r.Status), struct {
+		run.RunDetailResponse
+		Metrics map[string]float64 `json:"metrics"`
+	}{run.RunDetailResponse{Run: run.NewRunResponse(r), Steps: run.NewStepResponses(steps)}, metrics})
+}
+
+func listed(what, key string, items any, count, total int) (*piperMCP.ToolCallResult, error) {
+	return piperMCP.TextResult(fmt.Sprintf("%d of %d %s", count, total, what), map[string]any{key: items, "total": total})
+}

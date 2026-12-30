@@ -165,6 +165,17 @@ func audit(ctx context.Context, tool string, err error, isError bool) {
 	slog.Info("mcp tool call", "tool", tool, "project_id", scope.ProjectID, "actor_id", scope.Actor.ID, "client_id", scope.Actor.ClientID, "status", status)
 }
 
+// audited is a tool of another domain with this server's audit line.
+func audited(name string, tool piperMCP.Tool) piperMCP.Tool {
+	handler := tool.Handler
+	tool.Handler = func(ctx context.Context, args json.RawMessage) (*piperMCP.ToolCallResult, error) {
+		result, err := handler(ctx, args)
+		audit(ctx, name, err, result != nil && result.IsError)
+		return result, err
+	}
+	return tool
+}
+
 func (d toolDeps) listNotebookServers(ctx context.Context, _ json.RawMessage) (*piperMCP.ToolCallResult, error) {
 	projectID := projectIDFrom(ctx)
 	servers, err := d.Notebooks.List(ctx, projectID, 0, 0)

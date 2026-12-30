@@ -29,6 +29,7 @@ import (
 	"github.com/loykin/piper/internal/notify"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/pipeline/run/mcptools"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/queue"
@@ -294,6 +295,9 @@ func New(cfg Config) (*App, error) {
 	p.notebookMCP = notebookmcp.NewHandler(notebookmcp.Deps{
 		Notebooks:  repos.Notebook,
 		Executions: p.notebookExecutions,
+		Tools: mcptools.Deps{
+			Runs: repos.Run, Steps: repos.Step, Templates: repos.PipelineTemplate, Metrics: stats.Metrics, Hooks: &piperRunHooks{p: p},
+		}.Tools,
 	}, notebookmcp.Config{SessionTTL: cfg.MCP.SessionTTL})
 	p.alertEngine = ialerting.NewEngine(repos.AlertRule, credentialStore, notifiers)
 	p.alerts = alerting.NewService(repos.AlertRule, credentialStore, p.alertEngine.Refresh)

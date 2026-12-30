@@ -137,6 +137,19 @@ export async function getRunMetricPage(
   return { points: response.items, nextCursor: response.nextCursor }
 }
 
+/** A run's metric records from the first on, and whether there are more than were read. */
+export async function getRunMetricHistory(projectId: string, runID: string): Promise<{ points: RunMetric[]; truncated: boolean }> {
+  const points: RunMetric[] = []
+  let cursor: string | undefined
+  for (let page = 0; page < 4; page++) {
+    const next = await getRunMetricPage(projectId, runID, { cursor, limit: 5000 })
+    points.push(...next.points)
+    if (!next.nextCursor) return { points, truncated: false }
+    cursor = next.nextCursor
+  }
+  return { points, truncated: true }
+}
+
 /** SSE stream of the project's events, served by the project's owner Member through the Home. */
 export function eventsStreamURL(projectId: string): string {
   return `/api/projects/${encodeURIComponent(projectId)}/events`

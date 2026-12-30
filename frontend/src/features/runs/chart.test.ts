@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { barValues, metricFields, parameterAxes, runInputs, scatterPoints } from './chart'
+import { barValues, curves, firstRuns, guessGoal, metricFields, parameterAxes, rankRuns, runInputs, scatterPoints } from './chart'
 import { parameterFields } from './comparison'
 
 const run = (id: string, effective: Record<string, unknown>) => ({ id, step_inputs: { fit: { defaults: {}, effective } } })
@@ -29,6 +29,27 @@ describe('experiment charts', () => {
     expect(barValues(runs, score, 'b')).toEqual({ relative: true, values: [4, 0, null] })
     expect(barValues(runs, loss, 'b')).toEqual({ relative: false, values: [2, null, null] })
     expect(barValues(runs, score, 'gone').relative).toBe(false)
+  })
+
+  it('ranks runs by the good end of a metric, those without it last', () => {
+    expect(rankRuns(runs, score, 'highest').map(run => run.id)).toEqual(['a', 'b', 'failed'])
+    expect(rankRuns(runs, score, 'lowest').map(run => run.id)).toEqual(['b', 'a', 'failed'])
+    expect(firstRuns(runs, 2).map(run => run.id)).toEqual(['a', 'b'])
+    expect(firstRuns(runs, 2, 'b').map(run => run.id)).toEqual(['a', 'b'])
+    expect(firstRuns(runs, 2, 'failed').map(run => run.id)).toEqual(['a', 'failed'])
+  })
+
+  it('guesses from its name which end of a metric is good', () => {
+    const goal = (key: string) => guessGoal(metricFields({ a: { loss: { [key]: 1 } } })[0])
+    for (const key of ['loss', 'val_loss', 'valLoss', 'RMSE', 'test-error', 'logloss']) expect([key, goal(key)]).toEqual([key, 'lowest'])
+    for (const key of ['accuracy', 'f1', 'score', 'auc', 'terror']) expect([key, goal(key)]).toEqual([key, 'highest'])
+  })
+
+  it('draws a curve for a metric recorded more than once, in the order recorded', () => {
+    const point = (key: string, value: number) => ({ step_name: 'fit', key, value })
+    expect(curves({ a: [point('loss', 2), point('size', 9), point('loss', 1)], b: [point('loss', 3)], failed: [] })).toEqual([
+      { id: 'metric:fit/loss', label: 'fit/loss', values: { a: [2, 1], b: [3] } },
+    ])
   })
 
   it('names what a run was given', () => {

@@ -614,12 +614,17 @@ React app embedded in the binary.
   A run whose metrics failed to load shows Unavailable, not a missing value.
   Show current minus baseline only when both have the same step and metric.
   The list's panel and the page `experiments/{name}/compare` show the same
-  table (`useExperimentComparison`, `ExperimentRuns`). The page adds bars and
-  a scatter (`features/runs/chart.ts`, `@loykin/chartkit`) over the rows the
-  table already loaded, in its order and with its baseline: a chart starts no
-  query of its own. A run without the value is left out and counted, never
-  drawn as zero. An axis takes numbers only, not a text that looks like one.
-  The baseline and the chosen fields are in the page's URL. A chart defect is
+  table (`useExperimentComparison`, `ExperimentRuns`). The page adds charts
+  (`features/runs/chart.ts`, `@loykin/chartkit`) over the rows and the baseline
+  of the table: every metric as bars ranked from the best run on, every parameter
+  that varies as a number against a chosen metric, and two metrics against each
+  other. Which end of a metric is good is guessed from its name (`guessGoal`)
+  and can be changed. Learning curves draw each metric recorded more than once, by
+  the order of its records; only they have a query of their own (`GET
+  /runs/{id}/metrics`), for the first ten runs of the table. A run without the
+  value is left out and counted, never drawn as zero. An axis takes numbers only,
+  not a text that looks like one. The baseline, what is good and the chosen fields
+  are in the page's URL. A chart defect is
   fixed in chartkit, not worked around here.
 - **File preview** (`shared/filePreview.ts`, `FilePreviewDialog`) is one
   dialog for run artifacts and project files, chosen by the file's name. What

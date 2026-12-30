@@ -454,7 +454,8 @@ the time it was printed.
 Both go to the run's metrics (`GET /api/projects/{project_id}/runs/{id}/metrics`,
 stored in the configured metrics backend). The Experiments page compares the
 runs of an experiment by them, one `step/name` column each, using the last
-value. Metric Alert Rules match them when they are recorded, so for both ways a
+value; its charts also draw a name printed more than once, such as a loss per epoch,
+as a curve. Metric Alert Rules match them when they are recorded, so for both ways a
 rule fires when the step ends. MLflow export
 does not send metrics: it exports a run's params, tags and status.
 

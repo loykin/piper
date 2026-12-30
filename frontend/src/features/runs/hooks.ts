@@ -15,6 +15,7 @@ export const runKeys = {
   one: (projectId: string, id: string) => ['runs', projectId, id] as const,
   steps: (projectId: string, id: string) => ['runs', projectId, id, 'steps'] as const,
   metrics: (projectId: string, id: string) => ['runs', projectId, id, 'metrics', 'latest'] as const,
+  metricHistory: (projectId: string, id: string) => ['runs', projectId, id, 'metrics', 'history'] as const,
   artifacts: (projectId: string, runId: string) => ['runs', projectId, runId, 'artifacts'] as const,
   experiments: (projectId: string, name: string, limit: number, offset: number) => ['experiments', projectId, name, limit, offset] as const,
 }
@@ -149,6 +150,27 @@ export function useExperimentMetrics(runs: Run[]) {
   return useQueries({
     queries: useMetricQueries(runs.map(run => ({ id: run.id, live: isRunLive(run.status) }))),
     combine: combineMetrics,
+  })
+}
+
+const combineHistory = (queries: UseQueryResult<Awaited<ReturnType<typeof api.getRunMetricHistory>>>[]) => ({
+  data: queries.map(query => query.isSuccess ? query.data : undefined),
+  failures: queries.filter(query => query.isError),
+  pending: queries.some(query => query.isPending),
+})
+
+/** Every record of the runs' metrics. A step's records are stored when it ends, so a live run is asked seldom. */
+export function useMetricHistories(runs: Run[]) {
+  const projectId = useProjectId()
+  useFetchWhenOver(runs.map(run => ({ live: isRunLive(run.status), queryKey: runKeys.metricHistory(projectId, run.id) })))
+  return useQueries({
+    queries: runs.map(run => ({
+      queryKey: runKeys.metricHistory(projectId, run.id),
+      queryFn: () => api.getRunMetricHistory(projectId, run.id),
+      ...(isRunLive(run.status) ? backgroundPolling(15_000) : backgroundPollingNotifications),
+      notifyOnChangeProps: runQueryNotifications,
+    })),
+    combine: combineHistory,
   })
 }
 

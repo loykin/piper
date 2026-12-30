@@ -1,8 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { BarChart, ChartTooltip, ScatterChart, type ChartDatumEvent } from '@loykin/chartkit'
+import { BarChart, ChartTooltip, ScatterChart, TimeSeriesChart, type ChartDatumEvent } from '@loykin/chartkit'
 import { FormField, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@loykin/designkit'
 import { useIsDarkTheme } from '@/shared/hooks/useIsDarkTheme'
-import { barValues, runInputs, scatterPoints, type ChartField } from '../chart'
+import { Button } from '@/components/ui/button'
+import { barValues, firstRuns, rankRuns, runInputs, scatterPoints, type ChartField, type Curve, type Goal } from '../chart'
 import { metricDelta, parameterFields } from '../comparison'
 import type { Run } from '../types'
 
@@ -12,7 +13,8 @@ function useChartColors() {
   return useMemo(() => {
     void dark
     const style = getComputedStyle(document.documentElement)
-    return { run: style.getPropertyValue('--chart-1').trim(), baseline: style.getPropertyValue('--chart-2').trim() }
+    const lines = [1, 2, 3, 4, 5].map(n => style.getPropertyValue(`--chart-${n}`).trim())
+    return { run: lines[0], baseline: lines[1], best: lines[2], lines }
   }, [dark])
 }
 
@@ -26,8 +28,7 @@ export function FieldSelect({ id, label, fields, value, onChange }: {
   value: ChartField
   onChange: (id: string) => void
 }) {
-  // A parameter and a metric can have the same name.
-  const items = fields.map(field => ({ value: field.id, label: `${field.label}${field.id.startsWith('param:') ? ' (parameter)' : ''}` }))
+  const items = fields.map(field => ({ value: field.id, label: field.label }))
   return (
     <FormField label={label} htmlFor={id} className="w-64">
       <Select items={items} value={value.id} onValueChange={next => next && onChange(next)}>
@@ -78,35 +79,60 @@ function useRunHover() {
   return { hover, show, setBox }
 }
 
-/** One bar per run, the first on top; from zero, or from the baseline when it has the metric. */
-export function MetricBars({ runs, labels, field, baselineId, onOpenRun }: {
+const BARS = 10
+
+/** The best runs of one metric, a bar each with the best on top; from zero, or from the baseline when it has the metric. */
+export function MetricCard({ runs, labels, field, goal, onGoalChange, baselineId, onOpenRun }: {
   runs: Run[]
   labels: Record<string, string>
   field: ChartField
+  goal: Goal
+  onGoalChange: (goal: Goal) => void
   baselineId?: string
   onOpenRun: (id: string) => void
 }) {
   const colors = useChartColors()
   const { hover, show, setBox } = useRunHover()
+  const [all, setAll] = useState(false)
+  const measured = useMemo(() => rankRuns(runs.filter(run => field.valueOf(run) !== undefined), field, goal), [runs, field, goal])
+  const best = measured[0]
   // The chart puts its first category at the bottom.
   const { bars, categories, series, relative } = useMemo(() => {
-    const bars = runs.toReversed()
+    const bars = (all ? measured : firstRuns(measured, BARS, baselineId)).toReversed()
     const { relative, values } = barValues(bars, field, baselineId)
-    return { bars, relative, categories: bars.map(run => labels[run.id]), series: [{ id: field.id, label: field.label, color: colors.run, values }] }
-  }, [runs, labels, field, baselineId, colors])
-  const missing = series[0].values.filter(value => value === null).length
-  const height = Math.max(160, bars.length * 28 + 50)
+    const bestAt = bars.length - 1
+    return {
+      bars, relative, categories: bars.map(run => labels[run.id]),
+      series: [
+        { id: 'run', label: field.label, color: colors.run, values: values.map((value, i) => i === bestAt ? null : value) },
+        { id: 'best', label: field.label, color: colors.best, values: values.map((value, i) => i === bestAt ? value : null) },
+      ],
+    }
+  }, [measured, all, labels, field, baselineId, colors])
+  const missing = runs.length - measured.length
+  const height = Math.max(120, bars.length * 26 + 50)
 
   return (
-    <>
+    <section aria-label={field.label} className="min-w-0 space-y-2 rounded-md border border-border p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="min-w-0 truncate text-sm font-medium" title={field.label}>{field.label}</h3>
+        <Button size="sm" variant="outline" title="Change Which End Is Best"
+          onClick={() => onGoalChange(goal === 'lowest' ? 'highest' : 'lowest')}>
+          {goal === 'lowest' ? 'Lowest Is Best' : 'Highest Is Best'}
+        </Button>
+      </div>
       <p className="text-sm text-muted-foreground">
-        {relative ? `Difference in ${field.label} from the baseline ${labels[baselineId!]}.` : `${field.label} of each run.`}
-        {baselineId && !relative && ' The baseline has no value for this metric.'}
+        <span className="mr-1.5 inline-block size-2 rounded-full bg-[var(--chart-3)]" />
+        Best: <button type="button" className="font-medium text-foreground underline-offset-2 hover:underline" onClick={() => onOpenRun(best.id)}>{labels[best.id]}</button>
+        {' '}with <span className="font-mono text-foreground">{field.valueOf(best)}</span>.
+        {relative && ` Bars show the difference from the baseline ${labels[baselineId!]}.`}
+        {baselineId && !relative && ' The baseline has no value.'}
         {missing > 0 && ` ${missing} without a value.`}
       </p>
       <div ref={setBox} className="relative" style={{ minHeight: height }} role="img" aria-label={`${field.label} by run`}>
         <BarChart
           orientation="horizontal"
+          stacked
           categories={categories}
           series={series}
           formatters={formatters}
@@ -121,12 +147,76 @@ export function MetricBars({ runs, labels, field, baselineId, onOpenRun }: {
           return [[field.label, value ?? '—'], ...(delta === undefined ? [] : [['Δ', delta] as [string, string]])]
         }} />
       </div>
-    </>
+      {measured.length > BARS && (
+        <Button size="sm" variant="ghost" aria-expanded={all} onClick={() => setAll(previous => !previous)}>
+          {all ? `Show Best ${BARS}` : `Show All ${measured.length}`}
+        </Button>
+      )}
+    </section>
   )
 }
 
+const CURVE_HEIGHT = 280
+
+/** One line per run over the records of one metric, such as one per epoch. */
+export function CurveCard({ curve, runs, labels, onOpenRun }: {
+  curve: Curve
+  runs: Run[]
+  labels: Record<string, string>
+  onOpenRun: (id: string) => void
+}) {
+  const colors = useChartColors()
+  const [hidden, setHidden] = useState<string[]>([])
+  const { data, series } = useMemo(() => {
+    const drawn = runs.map((run, i) => ({ run, i })).filter(({ run }) => curve.values[run.id])
+    const length = Math.max(...drawn.map(({ run }) => curve.values[run.id].length))
+    const records = Array.from({ length }, (_, i) => i + 1)
+    return {
+      data: [records, ...drawn.map(({ run }) => records.map((_, i) => curve.values[run.id][i] ?? null))] as Parameters<typeof TimeSeriesChart>[0]['data'],
+      // A run has the same line in every chart; five colors, then the same ones dashed.
+      series: drawn.map(({ run, i }) => ({
+        id: run.id, label: labels[run.id], color: colors.lines[i % colors.lines.length],
+        width: 2, pointShow: length <= 30, ...(i >= colors.lines.length ? { dash: [6, 4] } : {}),
+      })),
+    }
+  }, [curve, runs, labels, colors])
+
+  return (
+    <section aria-label={`${curve.label} curve`} className="min-w-0 space-y-2 rounded-md border border-border p-4">
+      <h3 className="truncate text-sm font-medium" title={curve.label}>{curve.label}</h3>
+      <div className="relative" style={{ minHeight: CURVE_HEIGHT }} role="img" aria-label={`${curve.label} by record`}>
+        <TimeSeriesChart
+          data={data}
+          series={series}
+          formatters={curveFormatters}
+          xShowDate={false}
+          legendPosition="none"
+          hiddenSeriesIds={hidden}
+          onHiddenSeriesIdsChange={setHidden}
+          height={CURVE_HEIGHT}
+          onDatumClick={event => onOpenRun(event.seriesId)}
+        />
+      </div>
+      {/* The chart's own legend adds the values under the pointer, which moves the page when they need another line. */}
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        {series.map(({ id, label, color, dash }) => (
+          <button key={id} type="button" aria-pressed={!hidden.includes(id)} aria-label={`Show ${label}`}
+            className="inline-flex items-center gap-1.5 text-xs aria-[pressed=false]:opacity-40"
+            onClick={() => setHidden(previous => previous.includes(id) ? previous.filter(other => other !== id) : [...previous, id])}>
+            <span className={`w-4 border-t-2 ${dash ? 'border-dashed' : ''}`} style={{ borderColor: color }} />
+            {label}
+          </button>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+/** The chart's horizontal axis is made for seconds; here it counts records. */
+const curveFormatters = { ...formatters, time: (record: number) => Number.isInteger(record) ? String(record) : '' }
+
 /** The box around a chart has the chart's height, so the page does not get shorter while one is drawn anew. */
-const SCATTER_HEIGHT = 320
+const SCATTER_HEIGHT = 280
 
 /** One point per run that has both values. */
 export function RunScatter({ runs, labels, x, y, baselineId, onOpenRun }: {

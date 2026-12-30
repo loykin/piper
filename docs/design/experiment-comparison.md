@@ -9,7 +9,11 @@ stored definition preserves both defaults even if someone edits the
 template later. Sorting can also move the baseline to a different row.
 Charts have a page of their own because a panel is too narrow for more than
 six runs beside their table; the panel stays for a quick look and links to it.
-Parallel coordinates, parameter importance and a dashboard builder were left out.
+Every metric and parameter is drawn at once: choosing them one at a time hid what
+to compare. Curves count records rather than epochs, because a step prints values
+without a number; a retried step's records follow those of the attempt before.
+Parallel coordinates need a chart chartkit does not have. Parameter importance was
+left out: with few runs it misleads.
 See [run inputs](../playbooks/backend/pipelines.md#stored-pipelines-and-templates),
 [comparison](../architecture/components.md#ui) and
 [Sweep editing](../playbooks/frontend/forms.md) for the implemented rules.

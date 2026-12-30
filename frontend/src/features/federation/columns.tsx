@@ -10,7 +10,7 @@ export const federationMemberColumns: DataGridColumnDef<FederationMember>[] = [
     accessorKey: 'id',
     header: 'Member',
     meta: { minWidth: 200, flex: 1 },
-    cell: ({ row }) => <span className="font-mono text-xs font-medium">{row.original.id}</span>,
+    cell: ({ row }) => <span className="font-medium">{row.original.id}</span>,
   },
   {
     accessorKey: 'runtime',

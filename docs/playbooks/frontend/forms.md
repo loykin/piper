@@ -40,7 +40,7 @@
   writes an edit as `[sh, -ec, text]` (`features/pipelines/editor.ts`), so a
   command nobody edited is not rewritten.
 - The command of a model service or a TensorBoard runs without a shell and is entered through
-  `shared/components/CommandInput`, which owns the help text (one argument per
+  `shared/components/CommandField`, which owns the help text (one argument per
   line, how to run a shell line). Pass what is particular to the field in `note`.
   What runs before it is `shared/components/PrepareField`, shell lines, written by
   `prepareYaml`. On baremetal a form that starts a Python program fills in the lines that

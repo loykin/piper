@@ -142,7 +142,7 @@ export function ScheduleForm({ initialYaml, onCreated, onCancel }: ScheduleFormP
         control={control}
         render={({ field }) => (
           <div className="space-y-1.5">
-            <Label className="text-xs">Trigger Type</Label>
+            <Label>Trigger Type</Label>
             <div className="grid gap-2 sm:grid-cols-3">
               {TYPE_OPTIONS.map(({ type, label, desc }) => (
                 <Button

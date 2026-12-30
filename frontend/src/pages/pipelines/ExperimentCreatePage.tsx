@@ -111,7 +111,7 @@ export default function ExperimentCreatePage() {
               <FormField label="Trial Parameters" htmlFor="sweep-trials" error={field.value?.error || fieldState.error?.message}>
                 {field.value
                   ? <TrialsEditor key={pipelineId} params={params} value={field.value} onChange={field.onChange} />
-                  : <p className="text-xs text-muted-foreground">Select a pipeline to see its parameters.</p>}
+                  : <p className="text-sm text-muted-foreground">Select a pipeline to see its parameters.</p>}
               </FormField>
             )}
           />

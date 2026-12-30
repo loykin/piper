@@ -46,13 +46,13 @@ export function StepList({ steps, selectedId, onSelect }: StepListProps) {
       accessorKey: 'started_at',
       header: 'Started',
       meta: { minWidth: 140 },
-      cell: ({ row }) => <span className="text-muted-foreground">{formatStepTime(row.original.started_at)}</span>,
+      cell: ({ row }) => <span className="text-xs text-muted-foreground">{formatStepTime(row.original.started_at)}</span>,
     },
     {
       id: 'duration',
       header: 'Duration',
       meta: { minWidth: 120, align: 'right' },
-      cell: ({ row }) => <span className="text-muted-foreground">{fmtDuration(row.original.started_at, row.original.ended_at)}</span>,
+      cell: ({ row }) => <span className="text-xs text-muted-foreground">{fmtDuration(row.original.started_at, row.original.ended_at)}</span>,
     },
     {
       id: 'error',

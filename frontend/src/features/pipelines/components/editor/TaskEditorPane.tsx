@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
+import { FormField, WorkbenchBodyTemplate } from '@loykin/designkit'
 import { ArrowDown, ArrowUp, FolderOpen, Plus, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { ShellMirror } from '@/components/ui/shell-mirror'
 import { EnvVarEditor } from '@/features/credentials/components/EnvVarEditor'
 import { emptyEnvVarDraft } from '@/shared/env'
@@ -25,8 +27,7 @@ function TaskNameField({ task, index, draft }: { task: PipelineStepDraft; index:
     else draft.renameTask(index, name)
   }
   return (
-    <div>
-      <label htmlFor="task-name" className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Task Name</label>
+    <FormField label="Task Name" htmlFor="task-name" error={problem}>
       <Input
         id="task-name"
         value={name}
@@ -34,8 +35,7 @@ function TaskNameField({ task, index, draft }: { task: PipelineStepDraft; index:
         onBlur={commit}
         onKeyDown={e => { if (e.key === 'Enter') commit() }}
       />
-      {problem && <p className="mt-1 text-xs text-destructive">{problem}</p>}
-    </div>
+    </FormField>
   )
 }
 
@@ -94,20 +94,18 @@ export function TaskEditorPane({
           <TaskNameField task={task} index={index} draft={draft} />
 
           {(task.type === 'notebook' || task.type === 'python' || task.type === 'command') && (
-            <div>
-              <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">
-                {SOURCE_LABELS[task.type]}
-              </label>
-              {task.type === 'command' && (
-                <p className="mb-1 text-xs text-muted-foreground">
-                  {gitSource
-                    ? 'Optional. Passed to the command as $PIPER_SCRIPT_PATH. The command runs in the repository root either way.'
-                    : 'Copied from the notebook volume for the command to use, and passed as $PIPER_SCRIPT_PATH. Leave empty to run without files.'}
-                </p>
-              )}
+            <FormField
+              label={SOURCE_LABELS[task.type]}
+              htmlFor="task-source"
+              error={task.type !== 'command' && !task.sourcePath.trim() && `${SOURCE_LABELS[task.type]} is required.`}
+              helperText={task.type === 'command' && (gitSource
+                ? 'Optional. Passed to the command as $PIPER_SCRIPT_PATH. The command runs in the repository root either way.'
+                : 'Copied from the notebook volume for the command to use, and passed as $PIPER_SCRIPT_PATH. Leave empty to run without files.')}
+            >
               <div ref={fileBrowserRef} className="relative">
                 <div className="flex gap-1.5">
                   <Input
+                    id="task-source"
                     value={task.sourcePath}
                     onChange={e => updateTask(index, { sourcePath: e.target.value })}
                     placeholder={task.type === 'notebook' ? 'workbook.ipynb' : task.type === 'python' ? 'scripts/train.py' : 'scripts'}
@@ -138,57 +136,52 @@ export function TaskEditorPane({
                   />
                 ))}
               </div>
-              {(task.type === 'notebook' || task.type === 'python') && !task.sourcePath.trim() && (
-                <p className="mt-1 text-xs text-destructive">{SOURCE_LABELS[task.type]} is required.</p>
-              )}
-            </div>
+            </FormField>
           )}
 
-          <div>
-            <div className="mb-1 flex items-center justify-between">
-              <label className="block text-[11px] uppercase tracking-wider text-muted-foreground">Prepare</label>
-              {(task.type === 'notebook' || task.type === 'python') && (
-                <div className="flex gap-1.5">
-                  <Button variant="outline" size="sm" onClick={() => updateTask(index, applyPreparePreset(task, 'pip', runtime))}>
-                    <Plus size={14} className="mr-1.5" /> pip
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={() => updateTask(index, applyPreparePreset(task, 'uv', runtime))}>
-                    <Plus size={14} className="mr-1.5" /> uv
-                  </Button>
-                </div>
-              )}
-            </div>
-            <p className="mb-1 text-xs text-muted-foreground">
-              One shell command per line, run in the task&apos;s work dir before Command — install dependencies here.
-            </p>
+          <FormField
+            label="Prepare"
+            htmlFor="task-prepare"
+            helperText="One shell command per line, run in the task's work dir before Command — install dependencies here."
+          >
+            {(task.type === 'notebook' || task.type === 'python') && (
+              <div className="flex gap-1.5">
+                <Button variant="outline" size="sm" onClick={() => updateTask(index, applyPreparePreset(task, 'pip', runtime))}>
+                  <Plus size={14} className="mr-1.5" /> pip
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => updateTask(index, applyPreparePreset(task, 'uv', runtime))}>
+                  <Plus size={14} className="mr-1.5" /> uv
+                </Button>
+              </div>
+            )}
             <ShellMirror
               value={task.prepare.join('\n')}
               onChange={e => updateTask(index, { prepare: e.target.value.split('\n') })}
               minHeight="4rem"
               placeholder={'python3 -m pip install -r requirements.txt'}
             />
-          </div>
+          </FormField>
 
-          <div>
-            <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Command</label>
-            <p className="mb-1 text-xs text-muted-foreground">
-              Shell commands, as in a terminal. The task fails at the first line that fails.
-            </p>
+          <FormField
+            label="Command"
+            htmlFor="task-command"
+            helperText="Shell commands, as in a terminal. The task fails at the first line that fails."
+          >
             <ShellMirror
               value={commandText(task.command)}
               onChange={e => updateTask(index, { command: shellCommand(e.target.value) })}
               placeholder={'python3 train.py'}
             />
-          </div>
+          </FormField>
 
           {(task.type === 'notebook' || task.type === 'python') && (
             <div>
               <div className="mb-2 flex items-center justify-between">
-                <label className="block text-[11px] uppercase tracking-wider text-muted-foreground">Source Dependencies</label>
+                <Label>Source Dependencies</Label>
                 <Button variant="outline" size="sm" onClick={() => addRow(index, 'deps', '')}><Plus size={14} className="mr-1.5" /> Add</Button>
               </div>
               {task.deps.length === 0 ? (
-                <p className="text-xs text-muted-foreground">No extra files or directories. Entry point only.</p>
+                <p className="text-sm text-muted-foreground">No extra files or directories. Entry point only.</p>
               ) : (
                 <div className="space-y-2">
                   {task.deps.map((dep, di) => {
@@ -223,7 +216,7 @@ export function TaskEditorPane({
                   })}
                 </div>
               )}
-              <p className="mt-1 text-[11px] text-muted-foreground">Append <code>/</code> for directories (e.g. <code>models/</code>). All contents are included in the snapshot.</p>
+              <p className="mt-2 text-sm text-muted-foreground">Append <code>/</code> for directories (e.g. <code>models/</code>). All contents are included in the snapshot.</p>
             </div>
           )}
 
@@ -275,59 +268,53 @@ export function TaskEditorPane({
             onUpdate={(i, { key, value }) => updateRow(index, 'outputs', i, row => ({ name: key ?? row.name, path: value ?? row.path }))}
           />
 
-          <div>
-           <h2 className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Runtime</h2>
-           <div className="space-y-3">
-            <div>
-              <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Runtime</label>
-              <p className="text-sm text-foreground">{runtime ? runtimeLabel(runtime) : 'Loading…'}</p>
-              {(runtime === 'k8s' || runtime === 'docker') && (
-                <p className="mt-1 text-xs text-muted-foreground">Leave the fields below empty to use the pipeline defaults.</p>
-              )}
-            </div>
+          <WorkbenchBodyTemplate.Section title="Runtime" className="p-0">
+            <FormField
+              label="Runtime"
+              htmlFor="task-runtime"
+              helperText={(runtime === 'k8s' || runtime === 'docker') && 'Leave the fields below empty to use the pipeline defaults.'}
+            >
+              <p id="task-runtime" className="text-sm text-foreground">{runtime ? runtimeLabel(runtime) : 'Loading…'}</p>
+            </FormField>
             {runtime === 'k8s' && (
               <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Container Image</label>
+                <FormField label="Container Image" htmlFor="task-k8s-image">
                   <Input
+                    id="task-k8s-image"
                     value={task.driver.k8sImage}
                     onChange={e => updateTaskDriver(index, { k8sImage: e.target.value })}
                   />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Namespace</label>
+                </FormField>
+                <FormField label="Namespace" htmlFor="task-k8s-namespace">
                   <Input
+                    id="task-k8s-namespace"
                     value={task.driver.k8sNamespace}
                     onChange={e => updateTaskDriver(index, { k8sNamespace: e.target.value })}
                   />
-                </div>
+                </FormField>
               </div>
             )}
             {runtime === 'docker' && (
-              <div>
-                <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Container Image</label>
+              <FormField label="Container Image" htmlFor="task-docker-image">
                 <Input
+                  id="task-docker-image"
                   value={task.driver.dockerImage}
                   onChange={e => updateTaskDriver(index, { dockerImage: e.target.value })}
                 />
-              </div>
+              </FormField>
             )}
-           </div>
-          </div>
+          </WorkbenchBodyTemplate.Section>
 
           <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">CPU</label>
-              <Input value={task.cpu} onChange={e => updateTask(index, { cpu: e.target.value })} placeholder="500m" />
-            </div>
-            <div>
-              <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Memory</label>
-              <Input value={task.memory} onChange={e => updateTask(index, { memory: e.target.value })} placeholder="1Gi" />
-            </div>
-            <div>
-              <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">GPU</label>
-              <Input value={task.gpu} onChange={e => updateTask(index, { gpu: e.target.value })} placeholder="1" />
-            </div>
+            <FormField label="CPU" htmlFor="task-cpu">
+              <Input id="task-cpu" value={task.cpu} onChange={e => updateTask(index, { cpu: e.target.value })} placeholder="500m" />
+            </FormField>
+            <FormField label="Memory" htmlFor="task-memory">
+              <Input id="task-memory" value={task.memory} onChange={e => updateTask(index, { memory: e.target.value })} placeholder="1Gi" />
+            </FormField>
+            <FormField label="GPU" htmlFor="task-gpu">
+              <Input id="task-gpu" value={task.gpu} onChange={e => updateTask(index, { gpu: e.target.value })} placeholder="1" />
+            </FormField>
           </div>
         </div>
       </div>

@@ -5,6 +5,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { useCredentials } from '@/features/credentials/hooks'
 import type { EnvVarDraft } from '@/shared/env'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
@@ -40,7 +41,7 @@ export function EnvVarEditor({
   return (
     <div>
       <div className="mb-2 flex items-center justify-between">
-        <label className="block text-[11px] uppercase tracking-wider text-muted-foreground">{label}</label>
+        <Label>{label}</Label>
         <Button type="button" variant="outline" size="sm" onClick={onAdd}>
           <Plus size={14} className="mr-1.5" /> Add
         </Button>
@@ -50,7 +51,7 @@ export function EnvVarEditor({
       )}
       <div className="space-y-2">
         {items.length === 0 ? (
-          <p className="text-xs text-muted-foreground">{emptyText}</p>
+          <p className="text-sm text-muted-foreground">{emptyText}</p>
         ) : items.map((item, rowIndex) => {
           const selectedCredential = activeCredentials.find(credential => credential.name === item.credentialName)
           const credentialKeys = selectedCredential?.keys ?? []
@@ -129,7 +130,7 @@ export function EnvVarEditor({
                   onChange={event => onUpdate(rowIndex, { value: event.target.value })}
                 />
               )}
-              {error && <p className="text-xs text-destructive">{error}</p>}
+              {error && <p className="text-sm text-destructive">{error}</p>}
             </div>
           )
         })}

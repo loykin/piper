@@ -10,7 +10,7 @@ import { EnvironmentSection } from '@/features/credentials/components/Environmen
 import { RunArtifactFields } from '@/features/runs/components/RunArtifactFields'
 import { OwnedRuntime } from '@/features/system/components/OwnedRuntime'
 import { errorMessage } from '@/lib/format'
-import { CommandInput } from '@/shared/components/CommandInput'
+import { CommandField } from '@/shared/components/CommandField'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
 import { PrepareField } from '@/shared/components/PrepareField'
 import { RuntimeFieldset } from '@/shared/components/RuntimeFieldset'
@@ -136,15 +136,15 @@ function RuntimeForm({ source, onClose, runtime, namespace }: StartTensorBoardFo
             <DataBodyTemplate.Group layout="stacked" title="Runtime">
               <RuntimeFieldset idPrefix="tensorboard" runtime={runtime} value={form} imageError={errors.image?.message} onChange={setFields} />
               <PrepareField id="tensorboard-prepare" value={form.prepare} onChange={prepare => setFields({ prepare })} />
-              <FormField label="Command" htmlFor="tensorboard-command" error={errors.command?.message}>
-                <CommandInput
-                  value={form.command}
-                  onChange={command => setFields({ command })}
-                  note={<>
-                    <code>$PIPER_LOG_DIR</code> is the folder with the files of the artifact selected above, and <code>$PIPER_SERVICE_PORT</code> the port Piper chose.
-                  </>}
-                />
-              </FormField>
+              <CommandField
+                id="tensorboard-command"
+                error={errors.command?.message}
+                value={form.command}
+                onChange={command => setFields({ command })}
+                note={<>
+                  <code>$PIPER_LOG_DIR</code> is the folder with the files of the artifact selected above, and <code>$PIPER_SERVICE_PORT</code> the port Piper chose.
+                </>}
+              />
             </DataBodyTemplate.Group>
 
             <EnvironmentSection items={form.env} errors={errors.env} onChange={env => setFields({ env })} />

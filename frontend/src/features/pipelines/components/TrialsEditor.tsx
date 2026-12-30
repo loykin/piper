@@ -27,7 +27,7 @@ export function TrialsEditor({ params, value, onChange }: {
         <TabsTrigger value="json">JSON</TabsTrigger>
       </TabsList>
       <TabsContent value="table" className="space-y-2">
-        <p className="text-xs text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           {columns.length === 0
             ? 'This pipeline has no parameters to vary. Add them to its tasks in the template editor.'
             : 'Each row starts one run. An empty field keeps the value of the template, shown in it.'}
@@ -77,10 +77,10 @@ export function TrialsEditor({ params, value, onChange }: {
           value={value.json}
           onChange={event => onChange(trialsFromJson(event.target.value, value))}
         />
-        <p className="text-xs text-muted-foreground">JSON array; each object becomes one run&apos;s params. An edit in the table writes all of it anew.</p>
+        <p className="text-sm text-muted-foreground">JSON array; each object becomes one run&apos;s params. An edit in the table writes all of it anew.</p>
       </TabsContent>
       {unknown.length > 0 && (
-        <p className={`text-xs ${toneText.warning}`}>Not a parameter of this pipeline: {unknown.join(', ')}. Check the spelling, or read it in the command yourself.</p>
+        <p className={`text-sm ${toneText.warning}`}>Not a parameter of this pipeline: {unknown.join(', ')}. Check the spelling, or read it in the command yourself.</p>
       )}
     </Tabs>
   )

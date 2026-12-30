@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type DragEvent } from 'react'
 import { HardDrive, Upload } from 'lucide-react'
-import { PageTopBar, WorkbenchBodyTemplate, Tabs, TabsContent, TabsList, TabsTrigger } from '@loykin/designkit'
+import { FormField, PageTopBar, WorkbenchBodyTemplate, Tabs, TabsContent, TabsList, TabsTrigger } from '@loykin/designkit'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { YamlMirror } from '@/components/ui/yaml-mirror'
@@ -159,42 +159,33 @@ export function TemplateEditor({ title, initialYaml, volumeId, source, serverRun
         leftPane={
           <div className="flex h-full flex-col">
             <div className="border-b border-border px-4 py-3">
-              <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Pipeline Name</label>
-              <Input value={draft.design.name} disabled={!canDesign} onChange={e => editDesign(design => ({ ...design, name: e.target.value }))} />
+              <FormField label="Pipeline Name" htmlFor="template-name">
+                <Input id="template-name" value={draft.design.name} disabled={!canDesign} onChange={e => editDesign(design => ({ ...design, name: e.target.value }))} />
+              </FormField>
             </div>
             <div className="space-y-4 overflow-y-auto p-4">
-              <div>
-               <h2 className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Runtime Defaults</h2>
-               <div className="space-y-3">
-                <div>
-                  <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Runtime</label>
-                  <p className="text-sm text-foreground">{serverRuntime ? runtimeLabel(serverRuntime) : 'Loading…'}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">The one runtime this Piper installation runs on.</p>
-                </div>
+              <WorkbenchBodyTemplate.Section title="Runtime Defaults" className="p-0">
+                <FormField label="Runtime" htmlFor="template-runtime" helperText="The one runtime this Piper installation runs on.">
+                  <p id="template-runtime" className="text-sm text-foreground">{serverRuntime ? runtimeLabel(serverRuntime) : 'Loading…'}</p>
+                </FormField>
                 {serverRuntime === 'k8s' && (
                   <>
-                    <div>
-                      <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Container Image</label>
-                      <Input value={draft.design.defaults.k8sImage} disabled={!canDesign} onChange={e => updateDefaults({ k8sImage: e.target.value })} />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Namespace</label>
-                      <Input value={draft.design.defaults.k8sNamespace} disabled={!canDesign} onChange={e => updateDefaults({ k8sNamespace: e.target.value })} />
-                    </div>
-                    <p className="text-xs text-muted-foreground">Every task needs an image and a namespace, from here or its own.</p>
+                    <FormField label="Container Image" htmlFor="template-k8s-image">
+                      <Input id="template-k8s-image" value={draft.design.defaults.k8sImage} disabled={!canDesign} onChange={e => updateDefaults({ k8sImage: e.target.value })} />
+                    </FormField>
+                    <FormField label="Namespace" htmlFor="template-k8s-namespace">
+                      <Input id="template-k8s-namespace" value={draft.design.defaults.k8sNamespace} disabled={!canDesign} onChange={e => updateDefaults({ k8sNamespace: e.target.value })} />
+                    </FormField>
+                    <p className="text-sm text-muted-foreground">Every task needs an image and a namespace, from here or its own.</p>
                   </>
                 )}
                 {serverRuntime === 'docker' && (
-                  <div>
-                    <label className="mb-1 block text-[11px] uppercase tracking-wider text-muted-foreground">Container Image</label>
-                    <Input value={draft.design.defaults.dockerImage} disabled={!canDesign} onChange={e => updateDefaults({ dockerImage: e.target.value })} />
-                    <p className="mt-1 text-xs text-muted-foreground">Every task needs an image, from here or its own.</p>
-                  </div>
+                  <FormField label="Container Image" htmlFor="template-docker-image" helperText="Every task needs an image, from here or its own.">
+                    <Input id="template-docker-image" value={draft.design.defaults.dockerImage} disabled={!canDesign} onChange={e => updateDefaults({ dockerImage: e.target.value })} />
+                  </FormField>
                 )}
-               </div>
-              </div>
-              <div>
-                <h2 className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Task Palette</h2>
+              </WorkbenchBodyTemplate.Section>
+              <WorkbenchBodyTemplate.Section title="Task Palette" className="p-0">
                 <div className="space-y-2">
                   {(['notebook', 'python', 'command'] as PipelineTaskType[]).map(type => (
                     <Button
@@ -214,12 +205,12 @@ export function TemplateEditor({ title, initialYaml, volumeId, source, serverRun
                   ))}
                 </div>
                 {!hasSource && (
-                  <p className="mt-2 text-xs text-muted-foreground">
+                  <p className="text-sm text-muted-foreground">
                     Notebook and Python tasks run a file from a source workspace, and this template has none. Start a new
                     template from a notebook volume or a git repository to use them.
                   </p>
                 )}
-              </div>
+              </WorkbenchBodyTemplate.Section>
             </div>
           </div>
         }
@@ -291,7 +282,7 @@ export function TemplateEditor({ title, initialYaml, volumeId, source, serverRun
                 <div className="p-4">
                   <div className="mb-3">
                     <h2 className="text-sm font-semibold">Pipeline YAML</h2>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-sm text-muted-foreground">
                       This text is what gets submitted, as written. An edit in Design writes all of it anew.
                     </p>
                   </div>

@@ -23,6 +23,11 @@ Always reach for these first:
 
 **Never write inline Tailwind to replicate a component's appearance.** If a variant or size is missing, add it to the component — don't work around it with one-off classes.
 
+Text sizes come from the component too: a form field is a `FormField` (label, help and error are its
+own), a label without one is a plain `Label`, and the title of a group in an editor's side pane is
+`WorkbenchBodyTemplate.Section`. In a table the name has the grid's size and every other text cell is
+`text-xs text-muted-foreground`.
+
 ## Color Policy
 
 - **Page chrome is fixed**: shells, toolbars, tables, pagination, form groups,

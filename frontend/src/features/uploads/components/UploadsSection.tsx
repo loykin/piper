@@ -49,7 +49,7 @@ export function UploadsSection({ projectId }: { projectId: string }) {
       accessorKey: 'name',
       header: 'Name',
       meta: { minWidth: 220, flex: 1 },
-      cell: ({ row }) => <span className="block truncate font-mono text-xs">{row.original.name}</span>,
+      cell: ({ row }) => <span className="block truncate font-medium">{row.original.name}</span>,
     },
     {
       accessorKey: 'file_count',

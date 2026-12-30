@@ -35,11 +35,11 @@ function MLflowIntegrationsPageInner() {
   }, [query.data, search])
   const columns = useMemo<DataGridColumnDef<MLflowIntegrationDetail>[]>(() => [
     { accessorKey: 'name', header: 'Name' },
-    { accessorKey: 'tracking_uri', header: 'Tracking host' },
-    { id: 'scope', header: 'Export', cell: ({ row }) => row.original.export_pipelines ? 'Pipelines' : 'None' },
+    { accessorKey: 'tracking_uri', header: 'Tracking host', cell: ({ row }) => <span className="text-xs text-muted-foreground">{row.original.tracking_uri}</span> },
+    { id: 'scope', header: 'Export', cell: ({ row }) => <span className="text-xs text-muted-foreground">{row.original.export_pipelines ? 'Pipelines' : 'None'}</span> },
     { id: 'state', header: 'Status', cell: ({ row }) => <StatusBadge status={row.original.enabled ? 'enabled' : 'disabled'} /> },
-    { id: 'backlog', header: 'Backlog', cell: ({ row }) => `${row.original.pending_events} pending · ${row.original.dead_events} dead` },
-    { id: 'default', header: 'Default', cell: ({ row }) => row.original.default ? 'Yes' : 'No' },
+    { id: 'backlog', header: 'Backlog', cell: ({ row }) => <span className="text-xs text-muted-foreground">{row.original.pending_events} pending · {row.original.dead_events} dead</span> },
+    { id: 'default', header: 'Default', cell: ({ row }) => <span className="text-xs text-muted-foreground">{row.original.default ? 'Yes' : 'No'}</span> },
   ], [])
   const total = query.data?.total ?? 0
 

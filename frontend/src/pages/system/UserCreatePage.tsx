@@ -98,8 +98,8 @@ export default function UserCreatePage() {
             render={({ field }) => (
               <div className="flex items-center justify-between">
                 <div>
-                  <Label htmlFor="create-user-admin" className="text-sm">System Administrator</Label>
-                  <p className="text-xs text-muted-foreground">
+                  <Label htmlFor="create-user-admin">System Administrator</Label>
+                  <p className="text-sm text-muted-foreground">
                     Grants access to system-wide settings and all projects.
                   </p>
                 </div>

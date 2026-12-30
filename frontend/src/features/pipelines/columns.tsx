@@ -50,7 +50,7 @@ export function usePipelineColumns(callbacks: PipelineColumnCallbacks): DataGrid
       header: 'Description',
       meta: { flex: 2, minWidth: 120 },
       cell: ({ row }) => (
-        <span className="truncate text-sm text-muted-foreground">
+        <span className="truncate text-xs text-muted-foreground">
           {row.original.description || '—'}
         </span>
       ),
@@ -61,7 +61,7 @@ export function usePipelineColumns(callbacks: PipelineColumnCallbacks): DataGrid
       meta: { flex: 1, minWidth: 80 },
       cell: ({ row }) => {
         const tags = row.original.tags ?? []
-        if (tags.length === 0) return <span className="text-sm text-muted-foreground">—</span>
+        if (tags.length === 0) return <span className="text-xs text-muted-foreground">—</span>
         return (
           <div className="flex flex-wrap gap-1">
             {tags.map(tag => (
@@ -76,7 +76,7 @@ export function usePipelineColumns(callbacks: PipelineColumnCallbacks): DataGrid
       header: 'Submitted',
       size: 100,
       cell: ({ row }) => (
-        <span className="text-sm text-muted-foreground" title={row.original.created_at}>
+        <span className="text-xs text-muted-foreground" title={row.original.created_at}>
           {relativeTime(row.original.created_at)}
         </span>
       ),

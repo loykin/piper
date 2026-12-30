@@ -90,8 +90,8 @@ export default function ScheduleDeployPage() {
             render={({ field }) => (
               <div className="flex items-center justify-between">
                 <div>
-                  <Label htmlFor="deploy-enabled" className="text-sm">Enable Immediately</Label>
-                  <p className="text-xs text-muted-foreground">A disabled schedule is saved but never fires until enabled.</p>
+                  <Label htmlFor="deploy-enabled">Enable Immediately</Label>
+                  <p className="text-sm text-muted-foreground">A disabled schedule is saved but never fires until enabled.</p>
                 </div>
                 <Switch id="deploy-enabled" checked={field.value} onCheckedChange={field.onChange} />
               </div>

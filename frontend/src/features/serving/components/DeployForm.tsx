@@ -25,7 +25,7 @@ import { Link } from '@/lib/router'
 import { buildYAML, defaultForm, requirementsLine, serverTemplates, templateFields, type FormState, type ModelSource } from '../editor'
 import { ApiError } from '@/lib/api'
 import { errorMessage } from '@/lib/format'
-import { CommandInput } from '@/shared/components/CommandInput'
+import { CommandField } from '@/shared/components/CommandField'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
 import { PrepareField } from '@/shared/components/PrepareField'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
@@ -237,13 +237,13 @@ function RuntimeSection({ form, errors, setFields, runtime }: RuntimeSectionProp
           <Plus size={14} className="mr-1.5" /> pip
         </Button>
       </PrepareField>
-      <FormField label="Command" htmlFor="deploy-command" error={errors.command?.message}>
-        <CommandInput
-          value={form.command}
-          onChange={value => setTemplateField({ command: value })}
-          note={<><code>$PIPER_MODEL_DIR</code> is the folder with the files of the model selected above. Piper adds no server to it: a script the command starts, such as <code>serve.py</code>, is one you put there.</>}
-        />
-      </FormField>
+      <CommandField
+        id="deploy-command"
+        error={errors.command?.message}
+        value={form.command}
+        onChange={value => setTemplateField({ command: value })}
+        note={<><code>$PIPER_MODEL_DIR</code> is the folder with the files of the model selected above. Piper adds no server to it: a script the command starts, such as <code>serve.py</code>, is one you put there.</>}
+      />
     </DataBodyTemplate.Group>
   )
 }

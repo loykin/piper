@@ -26,7 +26,7 @@ export function SecretEntriesField<T extends SecretEntriesValues>({
   const reg = register as unknown as UseFormRegister<SecretEntriesValues>
   return (
     <div className="space-y-1.5">
-      {label && <Label className="text-xs">{label}</Label>}
+      {label && <Label>{label}</Label>}
       <div className="grid grid-cols-[1fr_1fr_auto] gap-x-2 pb-1">
         <span className="text-xs text-muted-foreground">Key</span>
         <span className="text-xs text-muted-foreground">Value</span>

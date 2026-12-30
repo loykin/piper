@@ -5,9 +5,9 @@ export function ValuesPanel({ title, values }: { title: string; values: [name: s
   if (values.length === 0) return null
   return (
     <PanelTemplate title={title} className="mb-4 h-auto rounded-lg border border-border">
-      <dl className="space-y-2">
+      <dl className="grid grid-cols-[fit-content(50%)_minmax(0,1fr)] gap-x-3 gap-y-2 wrap-anywhere">
         {values.map(([name, value]) => (
-          <PanelTemplate.Row key={name} label={name}>{value}</PanelTemplate.Row>
+          <PanelTemplate.Row key={name} label={name} className="col-span-full grid-cols-subgrid">{value}</PanelTemplate.Row>
         ))}
       </dl>
     </PanelTemplate>

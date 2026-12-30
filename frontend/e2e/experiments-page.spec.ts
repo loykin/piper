@@ -123,6 +123,29 @@ test('25 parameters fit three runs and only overrides are submitted', async ({ p
   expect(JSON.parse(await page.locator('#sweep-trials').inputValue())).toEqual([{}, { parameter_0: 12 }, { parameter_24: 0 }])
 })
 
+test('long parameter and metric names stay inside their column', async ({ page }) => {
+  const key = 'long_parameter_without_spaces_01234567890123456789'
+  const run = { id: 'long-label', project_id: projectID, status: 'success', pipeline_name: 'compare',
+    started_at: '2026-10-21T00:00:00Z', pipeline_yaml: 'spec: {steps: []}', params_json: JSON.stringify({ [key]: 'x'.repeat(80) }) }
+  const url = `**${projectBase}/runs/${run.id}`
+  await page.route(url, route => route.fulfill({ json: { run, steps: [] } }))
+  await page.route(`${url}/steps`, route => route.fulfill({ json: [] }))
+  await page.route(`${url}/metrics/latest`, route => route.fulfill({ json: [{ step_name: 'compare', key, value: 0.0000123 }] }))
+  await page.goto(`${uiBase}/runs/${run.id}`)
+  for (const width of [1280, 480]) {
+    await page.setViewportSize({ width, height: 800 })
+    for (const name of [key, `compare/${key}`]) {
+      const label = page.getByText(name, { exact: true })
+      await expect(label).toBeVisible()
+      expect(await label.evaluate(el => {
+        const value = el.nextElementSibling!
+        return el.scrollWidth <= el.clientWidth + 1 && value.scrollWidth <= value.clientWidth + 1 &&
+          el.getBoundingClientRect().right <= value.getBoundingClientRect().left
+      })).toBe(true)
+    }
+  }
+})
+
 test('comparison shows precise metrics before parameter columns', async ({ page }) => {
   const name = 'precision-check'
   const started = '2026-10-21T00:00:00Z'

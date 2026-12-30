@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loykin/piper/internal/template"
 	"gopkg.in/yaml.v3"
 )
 
@@ -86,5 +87,13 @@ func TestRunStartOperationsAnswerRunCreated(t *testing.T) {
 				t.Errorf("response schema %s carries only %q; a started run is answered with RunCreated", b.schema, name)
 			}
 		}
+	}
+}
+
+// TestSweepLimitIsDocumented: the UI takes the limit from the spec's maxItems.
+func TestSweepLimitIsDocumented(t *testing.T) {
+	runs, _ := loadOpenAPISchemas(t)["SweepRequest"]["properties"].(map[string]any)["runs"].(map[string]any)
+	if runs["maxItems"] != template.MaxSweepRuns {
+		t.Errorf("SweepRequest.runs maxItems = %v, want template.MaxSweepRuns (%d)", runs["maxItems"], template.MaxSweepRuns)
 	}
 }

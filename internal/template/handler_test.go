@@ -396,7 +396,8 @@ func TestRunAndSweepStartFromTheVersion(t *testing.T) {
 		t.Fatalf("version = %q, experiment = %q, trials = %v", sweepVersion, gotExperiment, gotTrials)
 	}
 
-	for _, body := range []string{`{"experiment":"","runs":[{}]}`, `{"experiment":"x","runs":[]}`} {
+	for _, body := range []string{`{"experiment":"","runs":[{}]}`, `{"experiment":"x","runs":[]}`,
+		`{"experiment":"x","runs":[{}` + strings.Repeat(",{}", MaxSweepRuns) + `]}`} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodPost, "/projects/proj-1/pipeline-templates/tpl-1/sweep", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")

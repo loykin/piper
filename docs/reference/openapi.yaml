@@ -2001,6 +2001,9 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SweepResponse" }
+        "400":
+          description: No experiment name, no runs, or more than 100.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/pipeline-templates/{id}/deploy:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -3234,6 +3237,7 @@ components:
         runs:
           type: array
           minItems: 1
+          maxItems: 100
           items: { $ref: "#/components/schemas/SweepTrial" }
     SweepResponse:
       type: object

@@ -286,6 +286,11 @@ func (h *Handler) sweep(c *gin.Context) {
 		return
 	}
 
+	if len(req.Runs) > MaxSweepRuns {
+		httpx.Error(c, http.StatusBadRequest, fmt.Sprintf("a sweep starts at most %d runs, got %d", MaxSweepRuns, len(req.Runs)))
+		return
+	}
+
 	runIDs, err := h.deps.StartSweep(c.Request.Context(), t.ID, req)
 	if err != nil {
 		run.WriteError(c, err)

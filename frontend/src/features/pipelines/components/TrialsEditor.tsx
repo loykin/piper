@@ -10,8 +10,9 @@ import { Textarea } from '@/components/ui/textarea'
 import { toneText } from '@/shared/status'
 import type { TemplateParam } from '../params'
 import {
-  blankRun, editTrial, renameTrial, trialParameters, trialsFromJson, trialsFromRuns, type TrialRow, type TrialsDraft,
+  blankRun, editTrial, MAX_SWEEP_RUNS, renameTrial, trialParameters, trialsFromJson, trialsFromRuns, type TrialRow, type TrialsDraft,
 } from '../trials'
+import { ValueLists } from './ValueLists'
 
 /** The trials of a sweep, one run per column, as a table or as the JSON that is sent. */
 export function TrialsEditor({ params, value, onChange }: {
@@ -20,6 +21,7 @@ export function TrialsEditor({ params, value, onChange }: {
   onChange: (value: TrialsDraft) => void
 }) {
   const { runs } = value
+  const [tab, setTab] = useState('table')
   const parameters = trialParameters(params, runs)
   const [search, setSearch] = useState('')
   const [overridesOnly, setOverridesOnly] = useState(false)
@@ -30,9 +32,10 @@ export function TrialsEditor({ params, value, onChange }: {
   const setRuns = (next: TrialRow[]) => onChange(trialsFromRuns(next))
 
   return (
-    <Tabs defaultValue="table">
+    <Tabs value={tab} onValueChange={next => setTab(String(next))}>
       <TabsList variant="line">
         <TabsTrigger value="table" disabled={!!value.error}>Table</TabsTrigger>
+        {params.length > 0 && <TabsTrigger value="lists" disabled={!!value.error}>Value Lists</TabsTrigger>}
         <TabsTrigger value="json">JSON</TabsTrigger>
       </TabsList>
       <TabsContent value="table" className="space-y-2">
@@ -96,11 +99,18 @@ export function TrialsEditor({ params, value, onChange }: {
                 </div>
               ))}
             </div>
-            <Button type="button" variant="outline" size="sm" onClick={() => setRuns([...runs, blankRun])}>
+            <Button type="button" variant="outline" size="sm" disabled={runs.length >= MAX_SWEEP_RUNS} onClick={() => setRuns([...runs, blankRun])}>
               <Plus size={14} className="mr-1.5" /> Add Run
             </Button>
           </>
         )}
+      </TabsContent>
+      <TabsContent value="lists" className="space-y-2">
+        <ValueLists
+          params={params}
+          replaces={runs.some(run => run.name || Object.keys(run.params).length > 0) ? runs.length : 0}
+          onFill={next => { setRuns(next); setSearch(''); setOverridesOnly(true); setTab('table') }}
+        />
       </TabsContent>
       <TabsContent value="json" className="space-y-2">
         <Textarea
@@ -117,6 +127,7 @@ export function TrialsEditor({ params, value, onChange }: {
       {unknown.length > 0 && (
         <p className={`text-sm ${toneText.warning}`}>Not a parameter of this pipeline: {unknown.join(', ')}. Check the spelling, or read it in the command yourself.</p>
       )}
+      {!value.error && <p className="text-sm text-muted-foreground">This sweep starts {runs.length} {runs.length === 1 ? 'run' : 'runs'}.</p>}
     </Tabs>
   )
 }

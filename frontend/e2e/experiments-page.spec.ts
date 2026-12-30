@@ -58,6 +58,7 @@ spec:
   await expect(page.getByLabel('note of run 2')).toHaveCount(0)
   await page.getByLabel('rate of run 2').fill('0.2')
   await page.getByLabel('Name of run 2').fill('fast rate')
+  await expect(page.getByText('This sweep starts 2 runs.')).toBeVisible()
   await page.getByRole('button', { name: 'Create Sweep' }).click()
 
   await expect(page).toHaveURL(new RegExp(`${uiBase}/experiments$`))
@@ -133,6 +134,44 @@ test('25 parameters fit three runs and only overrides are submitted', async ({ p
   await page.getByRole('tab', { name: 'JSON' }).click()
   expect(JSON.parse(await page.locator('#sweep-trials').inputValue())).toEqual([
     { params: {} }, { params: { parameter_0: 12 } }, { params: { parameter_24: 0 } }])
+})
+
+test('value lists fill the table with every combination, up to the limit', async ({ page }) => {
+  let sent: unknown
+  await page.route(`**${projectBase}/pipeline-templates*`, route => route.fulfill({
+    json: [{ id: 'grid', name: 'grid', version: 1, yaml: JSON.stringify({ spec: { steps: [{ params: { lr: 0.01, optimizer: 'adam', epochs: 5 } }] } }) }],
+  }))
+  await page.route(`**${projectBase}/pipeline-templates/grid/sweep`, route => {
+    sent = route.request().postDataJSON()
+    return route.fulfill({ status: 201, json: { experiment: 'grid', run_ids: [] } })
+  })
+  await page.goto(`${uiBase}/experiments/new`)
+  await page.locator('#experiment-name').fill('grid')
+  await page.locator('#sweep-pipeline').click()
+  await page.getByRole('option', { name: 'grid v1' }).click()
+  await page.getByLabel('epochs of run 1').fill('9')
+  await page.getByRole('tab', { name: 'Value Lists' }).click()
+  const fill = page.getByRole('button', { name: 'Fill Table' })
+  await expect(fill).toBeDisabled()
+  await page.getByLabel('Values of lr').fill(Array.from({ length: 51 }, (_, i) => i).join(','))
+  await page.getByLabel('Values of optimizer').fill('adam, sgd')
+  await expect(page.getByText('51 × 2 = 102 runs. A sweep starts at most 100.')).toBeVisible()
+  await expect(fill).toBeDisabled()
+  await page.getByLabel('Values of lr').fill('0.1, 0.01')
+  await expect(page.getByText('2 × 2 = 4 runs. They replace the 1 run in the table.')).toBeVisible()
+  await fill.click()
+  await expect(page.getByText('This sweep starts 4 runs.')).toBeVisible()
+  await expect(page.getByLabel('optimizer of run 4')).toHaveValue('sgd')
+  // One combination less, and one with a name.
+  await page.getByRole('button', { name: 'Remove Run 1' }).click()
+  await page.getByLabel('Name of run 1').fill('slow')
+  await page.getByRole('button', { name: 'Create Sweep' }).click()
+  await expect(page).toHaveURL(new RegExp(`${uiBase}/experiments$`))
+  expect(sent).toEqual({ experiment: 'grid', runs: [
+    { name: 'slow', params: { lr: 0.1, optimizer: 'sgd' } },
+    { params: { lr: 0.01, optimizer: 'adam' } },
+    { params: { lr: 0.01, optimizer: 'sgd' } },
+  ] })
 })
 
 test('long parameter and metric names stay inside their column', async ({ page }) => {

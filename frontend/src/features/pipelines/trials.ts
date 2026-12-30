@@ -18,6 +18,9 @@ export interface TrialsDraft {
   error: string
 }
 
+/** The most runs the server starts at once (SweepRequest.runs maxItems in openapi.yaml). */
+export const MAX_SWEEP_RUNS = 100
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -32,6 +35,7 @@ export function parseTrials(json: string): SweepTrial[] {
   if (!Array.isArray(trials) || trials.length === 0 || !trials.every(isTrial)) {
     throw new Error('Enter a non-empty JSON array of runs, each {"params": {…}} with an optional "name".')
   }
+  if (trials.length > MAX_SWEEP_RUNS) throw new Error(`A sweep starts at most ${MAX_SWEEP_RUNS} runs, and this has ${trials.length}.`)
   return trials
 }
 
@@ -81,4 +85,30 @@ export function trialsFromRuns(runs: TrialRow[]): TrialsDraft {
     return `  {${name ? `"name": ${JSON.stringify(name)}, ` : ''}"params": {${pairs.join(', ')}}}`
   })
   return { json: `[\n${lines.join(',\n')}\n]`, runs, error: '' }
+}
+
+/** The different values of a list such as `0.1, 0.2`. A comma inside quotes, brackets or braces is part of a value. */
+export function listValues(text: string, isText: boolean): unknown[] {
+  let values: unknown[]
+  try {
+    values = JSON.parse(`[${text}]`) as unknown[]
+    if (isText && values.some(value => typeof value !== 'string')) throw new Error('not texts')
+  } catch {
+    values = text.split(',').map(item => item.trim()).filter(item => item !== '').map(item => parameterValue(item, isText))
+  }
+  return [...new Map(values.map(value => [JSON.stringify(value), value])).values()]
+}
+
+export interface ValueList { param: TemplateParam; values: unknown[] }
+
+/** How many runs every combination of the lists makes; 0 without a list. */
+export function combinationCount(lists: ValueList[]): number {
+  return lists.length === 0 ? 0 : lists.reduce((count, list) => count * list.values.length, 1)
+}
+
+/** One run per combination, the last list changing fastest. */
+export function combinations(lists: ValueList[]): TrialRow[] {
+  return lists.reduce<TrialRow[]>((runs, { param, values }) => runs.flatMap(run => values.map(value => (
+    { ...run, params: { ...run.params, [param.name]: { text: valueText(value, param.isText), value } } }
+  ))), [blankRun])
 }

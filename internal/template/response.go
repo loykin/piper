@@ -63,6 +63,10 @@ type RunRequest struct {
 	Params map[string]any `json:"params,omitempty"`
 }
 
+// MaxSweepRuns is the most runs one sweep starts, so that a mistyped value
+// list does not fill the queue.
+const MaxSweepRuns = 100
+
 // SweepTrial is one run of a sweep: its parameters and what to call it.
 type SweepTrial struct {
 	Name   string         `json:"name,omitempty"`

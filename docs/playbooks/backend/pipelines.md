@@ -120,6 +120,8 @@ task's `project_id` names the project, and the agent needs the task's
   `internal/pipeline/run`) takes raw `yaml`, which it requires. A sweep
   starts only from a template version (`POST /pipeline-templates/{id}/sweep`;
   the sweep types live in `internal/template`); there is no raw-YAML sweep.
+  One sweep starts at most `template.MaxSweepRuns` (100) runs, else 400; the
+  UI's limit and the spec's `maxItems` are tested against it.
 - Every operation that starts one run — `POST /runs`, `/runs/{id}/rerun`,
   `/pipeline-templates/{id}/run` — answers `201` with `RunCreated {run_id}`
   (`run.RunCreatedResponse`). A new start path answers the same;

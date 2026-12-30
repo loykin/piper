@@ -4868,6 +4868,15 @@ export interface paths {
                         "application/json": components["schemas"]["SweepResponse"];
                     };
                 };
+                /** @description No experiment name, no runs, or more than 100. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
             };
         };
         delete?: never;

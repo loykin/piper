@@ -1,6 +1,6 @@
 # Experiment comparison and sweep authoring
 
-> Status: Partially implemented (step inputs, comparison controls, Sweep editing and charts)
+> Status: Implemented
 
 ## Rationale
 
@@ -14,29 +14,13 @@ See [run inputs](../playbooks/backend/pipelines.md#stored-pipelines-and-template
 [comparison](../architecture/components.md#ui) and
 [Sweep editing](../playbooks/frontend/forms.md) for the implemented rules.
 
-## Remaining proposals and alternatives
+A run's name is optional and need not be unique, as in other experiment
+trackers: people name runs by what they changed and repeat that. A rerun is the
+same thing again, so it keeps the name and is told apart by its ID and start
+time. Refused: a "Clone of" prefix, and numbering equal names.
 
-- Optional trial labels belong to the project run. If accepted, carry a
-  name beside params through SweepTrial and StartSweep to the run row and
-  Run response. Add new migrations for both databases (ADR 0014). A label
-  need not be unique. Do not inject it as a training parameter. Decide
-  whether a rerun copies the label before changing persistence.
-- Value lists generate the existing trials draft in TrialsEditor. Preview
-  counts before expansion. Varying one key at a time sums list lengths,
-  a Cartesian product multiplies them. Both submit the existing ordered
-  runs array. Decide a server-wide sweep bound before automatic expansion.
-
-## Proposed changes and verification
-
-- Labels would extend [template](../architecture/components.md#pipelines-templates)
-  requests and [lifecycle](../architecture/components.md#pipelines-lifecycle)
-  responses in [OpenAPI](../reference/openapi.yaml). Keep labels on the
-  project run under the existing viewer and member permissions, including
-  remote Member access. Existing rows have no label. Run deletion and TTL
-  remove it. Verify both [store](../architecture/components.md#store)
-  migrations, cross-project isolation, retries and reruns.
-- Value lists would reuse the UI draft.
-  Test counts before allocating combinations, direct API requests over
-  the agreed limit.
-  Verify the rendered flows on all runtimes. No new workload inputs,
-  credentials, artifact storage, recovery path or status writers are needed.
+Value lists fill the table instead of being a second kind of sweep, so what is
+sent stays a list of runs that can be read and shortened before it starts.
+Only the full product is offered: varying one key at a time is a few edits in
+the table. The bound of 100 runs is the server's, so it also holds for
+direct API requests.

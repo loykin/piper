@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { parse as parseYAML } from 'yaml'
+import openapi from '../../../../docs/reference/openapi.yaml?raw'
 import { templateParams } from './params'
-import { blankRun, editTrial, newTrials, parseTrials, renameTrial, trialParameters, trialsFromJson, trialsFromRuns } from './trials'
+import {
+  blankRun, combinationCount, combinations, editTrial, listValues, MAX_SWEEP_RUNS, newTrials, parseTrials, renameTrial, trialParameters,
+  trialsFromJson, trialsFromRuns,
+} from './trials'
 
 const params = templateParams(`spec:
   steps:
@@ -58,5 +63,34 @@ describe('the trials of a sweep', () => {
     const edited = editTrial(editTrial(named, 0, params[0], '1'), 1, params[0], '2')
     expect(parseTrials(trialsFromRuns(edited.runs.slice(1)).json)).toEqual([{ name: 'params', params: { lr: 2 } }])
     expect(parseTrials(renameTrial(edited, 1, '').json)[1]).toEqual({ params: { lr: 2 } })
+  })
+
+  it('are at most as many as the server starts', () => {
+    const spec = parseYAML(openapi)
+    expect(spec.components.schemas.SweepRequest.properties.runs.maxItems).toBe(MAX_SWEEP_RUNS)
+    const trials = (count: number) => JSON.stringify(Array.from({ length: count }, () => ({ params: {} })))
+    expect(parseTrials(trials(MAX_SWEEP_RUNS))).toHaveLength(MAX_SWEEP_RUNS)
+    expect(() => parseTrials(trials(MAX_SWEEP_RUNS + 1))).toThrow('at most 100')
+  })
+})
+
+describe('value lists', () => {
+  it('are split at commas into different values, in the types of the template', () => {
+    expect(listValues('0.1, 0.10, 1e-3,, true', false)).toEqual([0.1, 0.001, true])
+    expect(listValues('[8, 4], [16], {"a": 1}', false)).toEqual([[8, 4], [16], { a: 1 }])
+    expect(listValues('adam, sgd, "3"', false)).toEqual(['adam', 'sgd', '3'])
+    expect(listValues('3, 4', true)).toEqual(['3', '4'])
+    expect(listValues('"a, b", "c"', true)).toEqual(['a, b', 'c'])
+    expect(listValues(' , ', false)).toEqual([])
+  })
+
+  it('make one run per combination, counted without making them', () => {
+    const lists = [{ param: params[0], values: [0.1, 0.2] }, { param: params[2], values: ['3', '4', '5'] }]
+    const runs = combinations(lists)
+    expect(runs).toHaveLength(combinationCount(lists))
+    expect(parseTrials(trialsFromRuns(runs).json).slice(0, 4).map(run => run.params)).toEqual([
+      { lr: 0.1, version: '3' }, { lr: 0.1, version: '4' }, { lr: 0.1, version: '5' }, { lr: 0.2, version: '3' }])
+    expect(combinationCount([])).toBe(0)
+    expect(combinationCount(Array.from({ length: 6 }, () => ({ param: params[0], values: Array(50).fill(0) })))).toBe(50 ** 6)
   })
 })

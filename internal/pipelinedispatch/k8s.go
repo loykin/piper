@@ -7,6 +7,7 @@ import (
 	k8spipeline "github.com/loykin/piper/internal/k8sruntime/pipeline"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/queue"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/kubernetes"
 )
 
@@ -21,6 +22,7 @@ type K8sBackendConfig struct {
 	PipelineRunnerImage string
 	ImagePullPolicy     string
 	TTLAfterFinished    *int32
+	PodTemplate         corev1.PodTemplateSpec // the server's default
 	// PrepareStep is access.PrepareStep, called right before an attempt starts.
 	PrepareStep func(ctx context.Context, task *proto.Task) (access.StepPlan, error)
 	Complete    func(proto.TaskResult) error
@@ -42,6 +44,7 @@ func NewK8sBackend(cfg K8sBackendConfig) (*K8sBackend, error) {
 			AgentImage:           cfg.PipelineRunnerImage,
 			AgentImagePullPolicy: cfg.ImagePullPolicy,
 			TTLAfterFinished:     cfg.TTLAfterFinished,
+			PodTemplate:          cfg.PodTemplate,
 		},
 		ReportResult: cfg.Complete,
 	})

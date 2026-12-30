@@ -79,8 +79,16 @@
   `envFrom[].secretRef`, in containers and init containers) or mounts a
   `hostPath` volume: Piper's own Secrets carry store access, and node files
   are outside the project ([storage](storage.md#configuration-and-reachability)).
-- A step's own `pod_template` replaces the one of `spec.defaults` whole
-  (`mergeK8sDriverSpec`). A driver starts from it: the container of the
+- A pod starts from three templates, each on top of the one before
+  (`manifest.MergePodTemplate`, the only merge rule): the server's
+  `runtime.pod_template`, `spec.defaults` of a pipeline, and the workload's own.
+  The server's is merged by the driver when it makes the pod, never into a stored
+  definition, so changing it reaches the next pod and nothing else. A written
+  empty value drops a default; `DriverK8sSpec` keeps it in YAML and JSON
+  (`podTemplateFields`), because a step reaches its launcher as JSON. The server's
+  has no containers (`ValidateDefaultPodTemplate`), and the pod that reads a
+  notebook volume does not use it: it must run where the volume is.
+- In the merged template, the container of the
   workload's name (`step`, `notebook`, `serving`, `tensorboard`; `k8smanifest.NamedContainer`) is
   the workload's, others are sidecars, and `resources` and `image_pull_policy` of
   `driver.k8s` replace that container's only when given.

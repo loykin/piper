@@ -4,11 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"reflect"
 	"strings"
 	"text/template"
-
-	corev1 "k8s.io/api/core/v1"
 
 	"github.com/loykin/piper/internal/manifest"
 )
@@ -326,10 +323,7 @@ func mergeK8sDriverSpec(base, override *manifest.DriverK8sSpec) *manifest.Driver
 	if out.Resources.GPU == "" {
 		out.Resources.GPU = base.Resources.GPU
 	}
-	// Whole, like every other field: a step's own template replaces the default.
-	if reflect.DeepEqual(out.PodTemplate, corev1.PodTemplateSpec{}) {
-		out.PodTemplate = *base.PodTemplate.DeepCopy()
-	}
+	out.PodTemplate = manifest.MergePodTemplate(base.PodTemplate, out.PodTemplate)
 	return &out
 }
 

@@ -520,3 +520,25 @@ func TestObserveReportsTheNextRunOfAName(t *testing.T) {
 		}
 	}
 }
+
+func TestNotebookStartsFromTheServersDefault(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	client.PrependReactor("create", "services", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		a.(k8stesting.CreateAction).GetObject().(*corev1.Service).Spec.ClusterIP = "10.43.0.7"
+		return false, nil, nil
+	})
+	d, _ := newTestDriver(t, client, time.Second)
+	d.cfg.PodTemplate.Spec.NodeSelector = map[string]string{"pool": "piper", "zone": "a"}
+	spec := testSpec("proj", "nb")
+	spec.Spec.Driver.K8s.PodTemplate.Spec.NodeSelector = map[string]string{"zone": "b"}
+	if _, err := d.Start(t.Context(), spec, &notebook.NotebookVolume{ID: "vol-1"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	sts, err := client.AppsV1().StatefulSets("nb-ns").Get(t.Context(), notebookWorkloadName("proj", "nb"), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sts.Spec.Template.Spec.NodeSelector; got["pool"] != "piper" || got["zone"] != "b" {
+		t.Errorf("nodeSelector = %v", got)
+	}
+}

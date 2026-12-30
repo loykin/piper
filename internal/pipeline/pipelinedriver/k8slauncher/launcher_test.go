@@ -593,3 +593,22 @@ func TestBuildJob_startsFromTheTemplatesStepContainer(t *testing.T) {
 		t.Fatalf("mounts = %+v", c.VolumeMounts)
 	}
 }
+
+// A step starts from the server's default, and an empty value it writes
+// reaches the launcher and drops it.
+func TestBuildJobStartsFromTheServersDefault(t *testing.T) {
+	l := &Launcher{cfg: Config{AgentImage: "piper:test"}}
+	l.cfg.PodTemplate.Spec.NodeSelector = map[string]string{"pool": "piper"}
+	l.cfg.PodTemplate.Spec.Tolerations = []corev1.Toleration{{Key: "piper"}}
+	step := pipeline.Step{Name: "train"}
+	spec := mustBuildJob(t, l, makeTask("run-1", "train", step, pipeline.Pipeline{}), "i", nil).Spec.Template.Spec
+	if spec.NodeSelector["pool"] != "piper" || len(spec.Tolerations) != 1 {
+		t.Errorf("without a template: %+v", spec)
+	}
+	step.Driver.K8s = &manifest.DriverK8sSpec{}
+	step.Driver.K8s.PodTemplate.Spec.NodeSelector = map[string]string{}
+	spec = mustBuildJob(t, l, makeTask("run-1", "train", step, pipeline.Pipeline{}), "i", nil).Spec.Template.Spec
+	if len(spec.NodeSelector) != 0 || len(spec.Tolerations) != 1 {
+		t.Errorf("with an empty nodeSelector: %+v", spec)
+	}
+}

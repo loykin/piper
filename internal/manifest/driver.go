@@ -256,11 +256,7 @@ func (s *DriverK8sSpec) UnmarshalYAML(value *yaml.Node) error {
 	s.ImagePullPolicy = a.ImagePullPolicy
 	s.Resources = a.Resources
 	if a.PodTemplate.Kind != 0 {
-		raw, err := yaml.Marshal(&a.PodTemplate)
-		if err != nil {
-			return err
-		}
-		if err := sigsyaml.Unmarshal(raw, &s.PodTemplate); err != nil {
+		if err := decodePodTemplate(&a.PodTemplate, &s.PodTemplate); err != nil {
 			return err
 		}
 	}
@@ -285,6 +281,20 @@ func decodeTemplate[T any](field string, node *yaml.Node, dst **T) error {
 	return nil
 }
 
+// MarshalJSON keeps the pod_template's written empty values, which say to drop
+// a default. A step reaches its launcher as JSON.
+func (s DriverK8sSpec) MarshalJSON() ([]byte, error) {
+	type plain DriverK8sSpec
+	podTemplate, err := podTemplateFields(s.PodTemplate)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(struct {
+		plain
+		PodTemplate any `json:"pod_template,omitempty"`
+	}{plain(s), podTemplate})
+}
+
 func (s DriverK8sSpec) MarshalYAML() (interface{}, error) {
 	type alias struct {
 		Image           string       `yaml:"image,omitempty"`
@@ -303,15 +313,9 @@ func (s DriverK8sSpec) MarshalYAML() (interface{}, error) {
 		ImagePullPolicy: s.ImagePullPolicy,
 		Resources:       s.Resources,
 	}
-	// Marshal first and check whether the output is non-empty — this avoids
-	// a hard-coded field list that would silently drop policy-injected fields
-	// (e.g. affinity, imagePullSecrets) missing from the original condition.
-	podTemplate, err := plainYAML(&s.PodTemplate)
-	if err != nil {
+	var err error
+	if a.PodTemplate, err = podTemplateFields(s.PodTemplate); err != nil {
 		return nil, err
-	}
-	if fields, ok := podTemplate.(map[string]any); ok && len(fields) > 0 {
-		a.PodTemplate = podTemplate
 	}
 	// These two are written whenever they are set: an empty ingress_template
 	// asks for an Ingress.

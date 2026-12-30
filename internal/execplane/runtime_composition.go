@@ -233,6 +233,7 @@ func composeFolderDriver(cfg Config, credentials *credential.Store, servers fold
 			Client:               cfg.Runtime.K8s.Client,
 			ArtifactFetcherImage: cfg.Runtime.K8s.PipelineRunnerImage,
 			ArtifactPullPolicy:   corev1.PullPolicy(cfg.Runtime.K8s.ImagePullPolicy),
+			PodTemplate:          cfg.Runtime.K8s.PodTemplate,
 			EnvResolver:          credentials.ResolveEnv,
 			ReportStatus: func(projectID, name, status, reason, endpoint string) error {
 				return report(context.Background(), projectID, name, status, reason, endpoint)
@@ -330,6 +331,7 @@ func composeNotebookRuntime(cfg Config, repos *execstore.Repos, credentials *cre
 		k8s, err := notebookk8sdriver.New(notebookk8sdriver.Config{
 			Namespaces:  cfg.Runtime.K8s.Namespaces,
 			Client:      cfg.Runtime.K8s.Client,
+			PodTemplate: cfg.Runtime.K8s.PodTemplate,
 			EnvResolver: credentials.ResolveEnv,
 			ReportStatus: func(projectID, name string, r notebook.StatusReport) error {
 				return statusSink.Update(context.Background(), projectID, name, r)
@@ -382,7 +384,7 @@ func composePipelineRuntime(cfg Config, prepareStep func(context.Context, *proto
 		backend, err := pipelinedispatch.NewK8sBackend(pipelinedispatch.K8sBackendConfig{
 			Client: cfg.Runtime.K8s.Client, Namespaces: cfg.Runtime.K8s.Namespaces,
 			PipelineRunnerImage: cfg.Runtime.K8s.PipelineRunnerImage, ImagePullPolicy: cfg.Runtime.K8s.ImagePullPolicy,
-			TTLAfterFinished: cfg.Runtime.K8s.TTLAfterFinished, PrepareStep: prepareStep,
+			TTLAfterFinished: cfg.Runtime.K8s.TTLAfterFinished, PodTemplate: cfg.Runtime.K8s.PodTemplate, PrepareStep: prepareStep,
 			Complete: complete,
 		})
 		return pipelineRuntime{backend: backend, logs: backend, validator: backend, observer: backend}, err

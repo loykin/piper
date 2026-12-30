@@ -15,6 +15,7 @@ import (
 	"github.com/loykin/piper/internal/pipeline/worker/agent"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/workloadlog"
+	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -27,6 +28,7 @@ type K8sConfig struct {
 	AgentImage           string   // piper binary image used in init containers
 	AgentImagePullPolicy string
 	TTLAfterFinished     *int32
+	PodTemplate          corev1.PodTemplateSpec // the server's default
 }
 
 // Config holds K8s pipeline runtime configuration grouped by layer.
@@ -74,6 +76,7 @@ func New(cfg Config) (*Runtime, error) {
 			AgentImage:           cfg.K8s.AgentImage,
 			AgentImagePullPolicy: cfg.K8s.AgentImagePullPolicy,
 			TTLAfterFinished:     cfg.K8s.TTLAfterFinished,
+			PodTemplate:          cfg.K8s.PodTemplate,
 		}, cfg.K8s.Client),
 		handles: make(map[string]*trackedTask),
 	}, nil

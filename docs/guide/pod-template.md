@@ -60,10 +60,45 @@ A pod that has only a `nodeSelector` or `tolerations` needs no `containers`.
 - A Job ends when all its containers do, so a sidecar of a step must end by itself.
   Kubernetes ends one that is an init container with `restartPolicy: Always`.
 
-## Defaults of a pipeline
+## Defaults
 
-`spec.defaults.driver.k8s.pod_template` is for every step without a template of its
-own. A step's template replaces it whole; the two are not merged.
+Say what all pods share once, and only what differs where it differs. Each of these
+goes on top of the one before:
+
+1. `runtime.pod_template` in the server's configuration, for every step, notebook,
+   service and TensorBoard. Each Member has its own.
+2. `spec.defaults.driver.k8s.pod_template` of a pipeline, for its steps.
+3. The `pod_template` of the step, notebook or service.
+
+```yaml
+# config/piper.yaml
+runtime:
+  type: k8s
+  pod_template:
+    spec:
+      nodeSelector: {pool: piper, zone: a}
+      tolerations:
+        - {key: piper, operator: Exists, effect: NoSchedule}
+```
+
+A step with `nodeSelector: {zone: b}` then runs on `pool: piper, zone: b`, and keeps
+the toleration.
+
+| Field | On top of a default |
+|---|---|
+| `labels`, `annotations`, `nodeSelector` | merged by key |
+| `tolerations` | added |
+| `volumes`, `imagePullSecrets` | merged by name; one of the same name is replaced |
+| `containers`, `initContainers` | merged by name, then by field; `env` by name, `volumeMounts` by path |
+| anything else, such as `affinity` | replaced whole |
+
+To drop a default, write the field empty: `nodeSelector: {}` or `tolerations: []`.
+A plain true or false, such as `hostNetwork`, can be turned on but not off again.
+
+The server's default holds no `containers` and no `restartPolicy`. It is a default,
+not a limit: anyone who may write a template can change it. To keep pods on certain
+nodes, use the cluster's own rules for the namespace. Changing it applies to pods
+started afterwards.
 
 ## What is refused
 

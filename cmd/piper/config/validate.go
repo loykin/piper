@@ -343,6 +343,9 @@ func HTTPAddr(c RootConfig) string {
 // validateRuntime validates runtime.type. Empty means no execution plane:
 // valid only for a control-plane-only Home (validateDeployment).
 func validateRuntime(c RootConfig) error {
+	if len(c.Runtime.PodTemplate) > 0 && c.Runtime.Type != RuntimeK8s {
+		return fmt.Errorf("config: runtime.pod_template needs runtime.type k8s")
+	}
 	switch c.Runtime.Type {
 	case "":
 		return nil
@@ -374,6 +377,9 @@ func validateK8sDirectRuntime(c RootConfig) error {
 	case "", "Always", "IfNotPresent", "Never":
 	default:
 		return fmt.Errorf("config: runtime.pipeline_runner.image_pull_policy must be Always, IfNotPresent, or Never")
+	}
+	if _, err := manifest.ParseDefaultPodTemplate(c.Runtime.PodTemplate); err != nil {
+		return fmt.Errorf("config: runtime.pod_template: %w", err)
 	}
 	return nil
 }

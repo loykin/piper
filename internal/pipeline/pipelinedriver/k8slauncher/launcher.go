@@ -40,6 +40,9 @@ type Config struct {
 
 	// TTLAfterFinished: seconds after which a finished Job is automatically deleted. nil means no auto-deletion.
 	TTLAfterFinished *int32
+
+	// PodTemplate is the server's default: a step's own is merged onto it.
+	PodTemplate corev1.PodTemplateSpec
 }
 
 // StepContainer is the container of a step's pod that runs the agent.
@@ -450,17 +453,17 @@ func buildResourceRequirements(resources manifest.ResourceSpec) (corev1.Resource
 }
 
 // buildStepPodTemplate constructs the pod template for a pipeline step Job.
-// It starts from step.Driver.K8s.PodTemplate (if set) so all user-defined pod
+// It starts from the server's default and step.Driver.K8s.PodTemplate, so all user-defined pod
 // fields (nodeSelector, tolerations, labels, schedulerName, etc.) are preserved,
 // then overlays piper-required init container, step container, and volumes.
 func (l *Launcher) buildStepPodTemplate(step pipeline.Step, image string, dirs StepDirs, agentArgs []string, extraEnv ...[]string) (corev1.PodTemplateSpec, error) {
 	if !strings.HasPrefix(dirs.Input, "/") || !strings.HasPrefix(dirs.Output, "/") {
 		return corev1.PodTemplateSpec{}, fmt.Errorf("step input and output dirs must be absolute container paths")
 	}
-	// Stage 1: start from the user-provided pod template (may be zero-value).
-	var tpl corev1.PodTemplateSpec
+	// Stage 1: the server's default with the step's own template on top.
+	tpl := *l.cfg.PodTemplate.DeepCopy()
 	if step.Driver.K8s != nil {
-		tpl = *step.Driver.K8s.PodTemplate.DeepCopy()
+		tpl = manifest.MergePodTemplate(tpl, step.Driver.K8s.PodTemplate)
 	}
 	tpl.Spec.RestartPolicy = corev1.RestartPolicyNever
 	// Stage 2: piper-required init container (copy agent binary).

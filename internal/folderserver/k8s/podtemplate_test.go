@@ -13,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/loykin/piper/internal/folderserver"
 	"github.com/loykin/piper/internal/manifest"
 	k8smanifest "github.com/loykin/piper/internal/manifest/k8s"
 )
@@ -106,6 +107,28 @@ func TestDeployPassesOptionsEnv(t *testing.T) {
 	for _, v := range dep.Spec.Template.Spec.Volumes {
 		if v.Secret != nil && (len(v.Secret.Items) != 1 || v.Secret.Items[0].Key != accessFileKey) {
 			t.Fatalf("access volume = %+v, want only %s", v.Secret, accessFileKey)
+		}
+	}
+}
+
+// The server's default reaches a workload without a template, and one with a
+// template changes only what it says.
+func TestDeployStartsFromTheServersDefault(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	d, _ := newTestDriver(t, client, time.Second)
+	d.cfg.PodTemplate.Spec.NodeSelector = map[string]string{"pool": "piper", "zone": "a"}
+	plain, own := testSpec("proj", "plain"), testSpec("proj", "own")
+	own.Driver.K8s.PodTemplate.Spec.NodeSelector = map[string]string{"zone": "b"}
+	for name, spec := range map[string]folderserver.Spec{"a": plain, "b": own} {
+		if _, err := d.Deploy(context.Background(), spec); err != nil {
+			t.Fatal(err)
+		}
+		dep, err := client.AppsV1().Deployments("svc-ns").Get(context.Background(), "proj--"+spec.Name, metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := dep.Spec.Template.Spec.NodeSelector; got["pool"] != "piper" || got["zone"] != name {
+			t.Errorf("%s: nodeSelector = %v", spec.Name, got)
 		}
 	}
 }

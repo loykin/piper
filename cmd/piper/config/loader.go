@@ -26,6 +26,8 @@ type Loader struct {
 	readErr error
 	cached  *RootConfig
 	loadErr error
+	// podTemplate is runtime.pod_template with its keys as written.
+	podTemplate map[string]any
 }
 
 func NewLoader() *Loader {
@@ -57,7 +59,7 @@ func (l *Loader) Read() error {
 	}
 	l.loaded = true
 	if l.path != "" {
-		if err := strictFile(l.path); err != nil {
+		if err := l.strictFile(l.path); err != nil {
 			l.readErr = err
 			return err
 		}
@@ -75,7 +77,7 @@ func (l *Loader) Read() error {
 		l.readErr = fmt.Errorf("config: inspect %s: %w", defaultPath, err)
 		return l.readErr
 	}
-	if err := strictFile(defaultPath); err != nil {
+	if err := l.strictFile(defaultPath); err != nil {
 		l.readErr = err
 		return err
 	}
@@ -112,6 +114,7 @@ func (l *Loader) Load() (RootConfig, error) {
 		l.loadErr = fmt.Errorf("config: version must be 4")
 		return RootConfig{}, l.loadErr
 	}
+	cfg.Runtime.PodTemplate = l.podTemplate
 	l.cached = &cfg
 	return cfg, nil
 }
@@ -133,7 +136,7 @@ func (l *Loader) Sources() map[string]string {
 	return out
 }
 
-func strictFile(path string) error {
+func (l *Loader) strictFile(path string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("config: read %s: %w", path, err)
@@ -156,6 +159,7 @@ func strictFile(path string) error {
 	if cfg.Version != 4 {
 		return fmt.Errorf("config file %s: version must be 4", path)
 	}
+	l.podTemplate = cfg.Runtime.PodTemplate
 	return nil
 }
 

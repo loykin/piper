@@ -69,6 +69,8 @@ type Config struct {
 	// (cfg.Runtime.K8s.PipelineRunnerImage), which has the piper binary.
 	ArtifactFetcherImage string
 	ArtifactPullPolicy   corev1.PullPolicy
+	// PodTemplate is the server's default: a workload's own is merged onto it.
+	PodTemplate corev1.PodTemplateSpec
 	// EnvResolver expands credentialRef entries in spec.Options.Env. Optional.
 	EnvResolver k8smanifest.EnvResolver
 	// ObserveInterval controls how often Observe polls Deployment status.
@@ -200,9 +202,9 @@ func (d *Driver) Deploy(ctx context.Context, spec folderserver.Spec) (folderserv
 		return none, fmt.Errorf("k8sdriver: %w", err)
 	}
 
-	// The user's pod_template is the start; Piper sets what makes the pod
-	// this server on top of it.
-	podTemplate := *spec.Driver.K8s.PodTemplate.DeepCopy()
+	// The server's default with the user's pod_template on top is the start;
+	// Piper sets what makes the pod this server on top of both.
+	podTemplate := manifest.MergePodTemplate(d.cfg.PodTemplate, spec.Driver.K8s.PodTemplate)
 	if podTemplate.Labels == nil {
 		podTemplate.Labels = map[string]string{}
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/loykin/piper/internal/outbound"
 	"github.com/loykin/piper/internal/statsstore"
 	"github.com/loykin/piper/internal/store"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 )
@@ -176,6 +177,9 @@ type K8sRuntimeConfig struct {
 	// rather than leaving completed Jobs in the cluster forever — set it to
 	// 0 explicitly to opt out of auto-cleanup.
 	TTLAfterFinished *int32 `yaml:"ttl_after_finished" mapstructure:"ttl_after_finished"`
+	// PodTemplate is where every step, notebook, service and TensorBoard pod
+	// starts from; the workload's own pod_template is merged onto it.
+	PodTemplate corev1.PodTemplateSpec `yaml:"-" mapstructure:"-"`
 }
 
 // DockerRuntimeConfig configures direct, in-process Docker pipeline
@@ -392,6 +396,9 @@ func (c Config) Validate() error {
 		case "", "Always", "IfNotPresent", "Never":
 		default:
 			return fmt.Errorf("runtime.k8s.image_pull_policy must be Always, IfNotPresent, or Never")
+		}
+		if err := manifest.ValidateDefaultPodTemplate(c.Runtime.K8s.PodTemplate); err != nil {
+			return fmt.Errorf("runtime.k8s.pod_template: %w", err)
 		}
 	case RuntimeDocker:
 		if c.Runtime.Docker.Concurrency < 0 {

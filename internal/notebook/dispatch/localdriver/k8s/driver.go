@@ -58,6 +58,8 @@ type Config struct {
 	ClusterName string
 	Namespaces  []string
 	Client      kubernetes.Interface
+	// PodTemplate is the server's default: a notebook's own is merged onto it.
+	PodTemplate corev1.PodTemplateSpec
 	// EnvResolver expands credentialRef entries in spec.Options.Env. Optional.
 	EnvResolver k8smanifest.EnvResolver
 	// ObserveInterval controls how often Observe polls StatefulSet status.
@@ -233,9 +235,9 @@ func (d *Driver) Start(ctx context.Context, spec notebook.Notebook, vol *noteboo
 	}
 	replicas := int32(1)
 
-	var podTemplate corev1.PodTemplateSpec
+	podTemplate := *d.cfg.PodTemplate.DeepCopy()
 	if spec.Spec.Driver.K8s != nil {
-		podTemplate = *spec.Spec.Driver.K8s.PodTemplate.DeepCopy()
+		podTemplate = manifest.MergePodTemplate(podTemplate, spec.Spec.Driver.K8s.PodTemplate)
 	}
 
 	var driverImage string

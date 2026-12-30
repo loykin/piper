@@ -105,8 +105,11 @@ type RuntimeConfig struct {
 	WorkloadAddr   string                  `mapstructure:"workload_addr" yaml:"workload_addr"`
 	WorkloadURL    string                  `mapstructure:"workload_url" yaml:"workload_url"`
 	PipelineRunner K8sPipelineRunnerConfig `mapstructure:"pipeline_runner" yaml:"pipeline_runner"`
-	Docker         *RuntimeDockerConfig    `mapstructure:"docker" yaml:"docker,omitempty"`
-	Baremetal      *RuntimeBaremetalConfig `mapstructure:"baremetal" yaml:"baremetal,omitempty"`
+	// PodTemplate is the default of every k8s pod. It is read from the file
+	// only, by yaml: viper lowercases the keys of a map.
+	PodTemplate map[string]any          `mapstructure:"-" yaml:"pod_template,omitempty"`
+	Docker      *RuntimeDockerConfig    `mapstructure:"docker" yaml:"docker,omitempty"`
+	Baremetal   *RuntimeBaremetalConfig `mapstructure:"baremetal" yaml:"baremetal,omitempty"`
 }
 
 // RuntimeDockerConfig configures runtime.type: docker (direct, in-process

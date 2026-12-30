@@ -39,11 +39,11 @@ func TestApplyDefaultsMergesRuntimeImageWithStepOptions(t *testing.T) {
 	}
 }
 
-// A step's own pod_template wins whole, whatever it sets; a step without one
-// gets the default's.
-func TestApplyDefaultsKeepsAStepsPodTemplate(t *testing.T) {
+// A step's own pod_template goes on top of the default's
+// (manifest.MergePodTemplate).
+func TestApplyDefaultsMergesAStepsPodTemplate(t *testing.T) {
 	template := func(gpu string) (tpl corev1.PodTemplateSpec) {
-		tpl.Spec.NodeSelector = map[string]string{"gpu": gpu}
+		tpl.Spec.NodeSelector = map[string]string{"gpu": gpu, gpu: "yes"}
 		return tpl
 	}
 	p := &Pipeline{Spec: PipelineSpec{
@@ -56,6 +56,9 @@ func TestApplyDefaultsKeepsAStepsPodTemplate(t *testing.T) {
 	for _, step := range p.ApplyDefaults().Spec.Steps {
 		if got := step.Driver.K8s.PodTemplate.Spec.NodeSelector["gpu"]; got != step.Name {
 			t.Errorf("step %s: nodeSelector gpu = %q", step.Name, got)
+		}
+		if step.Driver.K8s.PodTemplate.Spec.NodeSelector["default"] != "yes" {
+			t.Errorf("step %s lost the default's other key", step.Name)
 		}
 	}
 }

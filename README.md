@@ -409,7 +409,8 @@ More examples are available under [`examples`](examples).
 
 Commands in `run.prepare` run before `run.command`, for example to install packages;
 a notebook has `spec.prepare`. On Kubernetes, `driver.k8s.pod_template` gives a pod
-volumes, init containers, node selectors and sidecars. See the guides on
+volumes, init containers, node selectors and sidecars, and `runtime.pod_template` in the
+configuration sets what all pods share. See the guides on
 [prepare](docs/guide/prepare.md) and [pod_template](docs/guide/pod-template.md).
 
 ### Step metrics

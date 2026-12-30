@@ -11,6 +11,7 @@ import (
 	piper "github.com/loykin/piper"
 	cliconfig "github.com/loykin/piper/cmd/piper/config"
 	"github.com/loykin/piper/internal/auth"
+	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/controlstore/postgres"
@@ -67,6 +68,10 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 	var runtimeCfg piper.RuntimeConfig
 	switch root.Runtime.Type {
 	case cliconfig.RuntimeK8s:
+		podTemplate, err := manifest.ParseDefaultPodTemplate(root.Runtime.PodTemplate)
+		if err != nil {
+			return nil, fmt.Errorf("config: runtime.pod_template: %w", err)
+		}
 		client, restCfg, err := buildK8sClient(root.Runtime.Kubeconfig, root.Runtime.InCluster)
 		if err != nil {
 			return nil, err
@@ -79,6 +84,7 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 				Namespaces:          append([]string(nil), root.Runtime.Namespaces...),
 				PipelineRunnerImage: root.Runtime.PipelineRunner.Image,
 				ImagePullPolicy:     root.Runtime.PipelineRunner.ImagePullPolicy,
+				PodTemplate:         podTemplate,
 			},
 		}
 	case cliconfig.RuntimeDocker:

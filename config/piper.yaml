@@ -141,6 +141,11 @@ runtime:
 #   pipeline_runner:
 #     image: piper/piper:latest
 #     image_pull_policy: IfNotPresent
+#   # Default of every pod Piper starts (steps, notebooks, services). A
+#   # workload's own driver.k8s.pod_template goes on top of it: docs/guide/pod-template.md.
+#   pod_template:
+#     spec:
+#       nodeSelector: {pool: piper}
 
 # Notebook workspace layout — only meaningful when runtime.type is docker or
 # baremetal (K8s notebooks use a PVC and a fixed in-pod port instead).

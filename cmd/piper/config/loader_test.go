@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/loykin/piper/internal/manifest"
 )
 
 func TestLoaderDecodesStatsRetention(t *testing.T) {
@@ -265,5 +267,34 @@ func TestLoaderControlPlaneOnlyHomeValidates(t *testing.T) {
 	}
 	if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "runtime is an execution-plane key") {
 		t.Fatalf("runtime.docker on a control-plane-only Home = %v, want rejected", err)
+	}
+}
+
+// Labels are case-sensitive, and viper lowercases the keys of a map.
+func TestLoaderKeepsPodTemplateKeys(t *testing.T) {
+	l := NewLoader()
+	l.SetConfigFile(writeConfig(t, `version: 4
+runtime:
+  type: k8s
+  namespaces: [piper]
+  in_cluster: true
+  pod_template:
+    spec:
+      nodeSelector: {example.com/Pool: GPU}
+`))
+	cfg, err := l.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl, err := manifest.ParseDefaultPodTemplate(cfg.Runtime.PodTemplate)
+	if err != nil || tpl.Spec.NodeSelector["example.com/Pool"] != "GPU" {
+		t.Fatalf("pod template = %+v, %v", tpl, err)
+	}
+	if err := validateRuntime(cfg); err != nil {
+		t.Error(err)
+	}
+	cfg.Runtime.Type = RuntimeBaremetal
+	if err := validateRuntime(cfg); err == nil {
+		t.Error("a pod_template was taken without k8s")
 	}
 }

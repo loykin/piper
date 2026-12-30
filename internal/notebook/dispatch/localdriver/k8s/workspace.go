@@ -198,7 +198,8 @@ func (w *WorkspaceReader) readerPod(ctx context.Context, vol *notebook.NotebookV
 }
 
 // readerJob is a pod that only holds vol mounted, read-only. Kubernetes puts it
-// where the volume is, which may be a tainted (GPU) node. Root with
+// where the volume is, which may be a tainted (GPU) node, so the server's default
+// pod_template does not apply: its nodeSelector could name another node. Root with
 // CAP_DAC_OVERRIDE alone reads files of whatever user the notebook image has.
 func (w *WorkspaceReader) readerJob(ns string, vol *notebook.NotebookVolume) *batchv1.Job {
 	mountPath := vol.WorkDir

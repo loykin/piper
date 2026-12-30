@@ -5,8 +5,9 @@ import { Input } from '@/components/ui/input'
 import { errorMessage } from '@/lib/format'
 import { DialogSubmitFooter } from '@/shared/components/DialogSubmitFooter'
 import { useRunPipeline } from '../hooks'
-import { runParams, templateParams } from '../params'
+import { paramHint, runParams, templateParams } from '../params'
 import type { PipelineTemplate } from '../types'
+import { ParamInput } from './ParamInput'
 
 /**
  * Starts a run of a template version, with other parameter values where the
@@ -61,14 +62,15 @@ function RunBody({ template, onClose, onStarted }: {
         <FormField label="Run Name" htmlFor="run-name">
           <Input id="run-name" className="h-8 text-sm" placeholder="Optional" value={name} onChange={event => setName(event.target.value)} />
         </FormField>
-        {params.map(({ name, values }) => (
-          <FormField key={name} label={name} htmlFor={`run-param-${name}`}>
-            <Input
-              id={`run-param-${name}`}
+        {params.map(param => (
+          <FormField key={param.name} label={param.name} htmlFor={`run-param-${param.name}`} helperText={paramHint(param, true) || undefined}>
+            <ParamInput
+              id={`run-param-${param.name}`}
               className="h-8 text-sm"
-              placeholder={values.join(' / ')}
-              value={entered[name] ?? ''}
-              onChange={event => setEntered(current => ({ ...current, [name]: event.target.value }))}
+              param={param}
+              placeholder={param.values.join(' / ')}
+              value={entered[param.name] ?? ''}
+              onChange={value => setEntered(current => ({ ...current, [param.name]: value }))}
             />
           </FormField>
         ))}

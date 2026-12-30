@@ -120,6 +120,12 @@ task's `project_id` names the project, and the agent needs the task's
   `internal/pipeline/run`) takes raw `yaml`, which it requires. A sweep
   starts only from a template version (`POST /pipeline-templates/{id}/sweep`;
   the sweep types live in `internal/template`); there is no raw-YAML sweep.
+  `pipeline.ParamProblems` is the one check of a run's values against
+  `spec.parameters`: `StartRun`, `StartSweep` (all trials before the first run)
+  and both schedule creations call it. The UI shows declarations and the
+  server's message and checks nothing itself. A pipeline without declarations
+  takes any key, because a command may read one no step lists; one with them
+  refuses unknown keys. A rule between parameters stays in the command.
   One sweep starts at most `template.MaxSweepRuns` (100) runs, else 400; the
   UI's limit and the spec's `maxItems` are tested against it.
 - Every operation that starts one run — `POST /runs`, `/runs/{id}/rerun`,

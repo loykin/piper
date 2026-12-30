@@ -50,7 +50,8 @@
     `docker` requires `driver.docker.image`; `k8s` requires
     `driver.k8s.image` and `driver.k8s.namespace`; `on_failure.deploy` is
     rejected; `notify` actions need a `credential_ref` and a valid message
-    template.
+    template; `spec.parameters` declarations are consistent and hold for every
+    step's own `params` (`parameters.go`).
   - Notebook: `metadata.name` is a valid workload name and not reserved
     (`history`), plus the same runtime/image/namespace rules, with `k8s`
     additionally requiring `spec.volume.size` (except when binding an

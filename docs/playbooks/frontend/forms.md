@@ -60,6 +60,8 @@
   Search filters by parameter name. Overrides Only shows a parameter when
   any run supplies it, even if it equals a default. Both filters affect only
   visibility. Edits preserve the JSON types of all untouched cells.
+  `ParamInput` is the field for a run's value: a list when the template
+  declares choices.
   A run's name is part of its object, so it cannot move to another run.
   Value Lists only fills the table with every combination. Count the runs
   from the list lengths, and make them only on the click and within the limit.

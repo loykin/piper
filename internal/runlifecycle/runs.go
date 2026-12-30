@@ -136,6 +136,9 @@ func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipe
 	if err := m.deps.ValidatePipeline(pl); err != nil {
 		return "", pipeline.InvalidRunInput(err)
 	}
+	if err := pl.ValidateParams(opts.Params); err != nil {
+		return "", err
+	}
 	for _, outcome := range []*pipeline.OnOutcome{pl.Spec.OnSuccess, pl.Spec.OnFailure} {
 		if outcome == nil {
 			continue
@@ -246,6 +249,17 @@ func (m *Manager) StartSweep(ctx context.Context, projectID string, req SweepReq
 	dag, err := pipeline.BuildDAG(pl)
 	if err != nil {
 		return nil, fmt.Errorf("build dag: %w", err)
+	}
+
+	// Every trial's problems at once, before any run starts.
+	var problems []string
+	for i, trial := range req.Trials {
+		for _, problem := range pl.ParamProblems(trial.Params) {
+			problems = append(problems, fmt.Sprintf("run %d: %s", i+1, problem))
+		}
+	}
+	if err := pipeline.ParamError(problems); err != nil {
+		return nil, err
 	}
 
 	runIDs := make([]string, 0, len(req.Trials))

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { runParams, templateParams } from './params'
+import { paramChoices, paramHint, runParams, templateParams } from './params'
 
 describe('templateParams', () => {
   it('lists each name once, with every value the tasks give it', () => {
@@ -42,5 +42,35 @@ describe('runParams', () => {
     expect(runParams(params, {
       lr: '0.5', epochs: '', shuffle: 'false', layers: '[16, 8]', flag: 'false', version: '4', device: 'cpu',
     })).toEqual({ lr: 0.5, shuffle: false, layers: [16, 8], flag: 'false', version: '4', device: 'cpu' })
+  })
+})
+
+describe('declared parameters', () => {
+  const params = templateParams(`spec:
+  parameters:
+    lr: {description: Step size., type: number, min: 0, max: 1}
+    opt: {type: string, choices: [adam, "3"]}
+    shuffle: {type: boolean}
+    seed: {type: integer, min: 0}
+    note:
+  steps:
+    - params: {plain: 1, lr: 0.1, opt: adam}
+`)
+
+  it('come first, also without a value in a task', () => {
+    expect(params.map(({ name, values, isText }) => [name, values, isText])).toEqual([
+      ['lr', ['0.1'], false], ['opt', ['adam'], true], ['shuffle', [], false], ['seed', [], false], ['note', [], false], ['plain', ['1'], false]])
+    expect(params.at(-1)!.declared).toBeUndefined()
+  })
+
+  it('say what they take', () => {
+    expect(params.map(param => paramHint(param, false))).toEqual([
+      'Step size. Takes number, 0 to 1.', 'Takes one of adam, 3.', 'Takes one of true, false.', 'Takes integer, at least 0.', '', ''])
+    expect(paramHint(params[1], true)).toBe('')
+  })
+
+  it('offer choices that are sent in their own type', () => {
+    expect(paramChoices(params[1])).toEqual(['adam', '3'])
+    expect(runParams(params, { opt: '3', shuffle: 'false' })).toEqual({ opt: '3', shuffle: false })
   })
 })

@@ -4,6 +4,7 @@ import { Input } from '@/components/ui/input'
 import { toneText } from '@/shared/status'
 import type { TemplateParam } from '../params'
 import { combinationCount, combinations, listValues, MAX_SWEEP_RUNS, type TrialRow } from '../trials'
+import { ParamName } from './ParamName'
 
 const grid = { gridTemplateColumns: 'minmax(8rem, 1.4fr) minmax(6rem, 1fr) minmax(14rem, 3fr)' }
 const plural = (count: number) => `${count} ${count === 1 ? 'run' : 'runs'}`
@@ -35,7 +36,7 @@ export function ValueLists({ params, replaces, onFill }: {
         </div>
         {params.map(param => (
           <div key={param.name} className="grid items-center gap-2" style={grid}>
-            <span className="wrap-anywhere font-mono text-xs">{param.name}</span>
+            <ParamName param={param} listed={false} />
             <span className="wrap-anywhere font-mono text-xs text-muted-foreground">{param.values.join(' / ') || '—'}</span>
             <Input
               aria-label={`Values of ${param.name}`}

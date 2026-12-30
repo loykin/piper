@@ -1,28 +1,55 @@
 import { parse as parseYAML } from 'yaml'
 
+/** What spec.parameters says of a parameter. The server checks it; here it is only shown. */
+export interface ParamDeclaration {
+  description?: string
+  type?: string
+  min?: number
+  max?: number
+  choices?: unknown[]
+}
+
 export interface TemplateParam {
   name: string
   /** The values the template's tasks give it, as `valueText` writes them; more than one when they differ. */
   values: string[]
   /** Every one of them is a string, so an entered value is one too. */
   isText: boolean
+  declared?: ParamDeclaration
 }
 
-/** The parameters of a template's tasks, by name. */
+/** The parameters of a template by name: the declared ones, then those only its tasks have. */
 export function templateParams(yaml: string): TemplateParam[] {
   const document = parseYAML(yaml, { stringKeys: true }) as {
-    spec?: { steps?: { params?: Record<string, unknown> | null }[] }
+    spec?: { parameters?: Record<string, ParamDeclaration | null> | null, steps?: { params?: Record<string, unknown> | null }[] }
   } | null
-  const params = new Map<string, unknown[]>()
+  const declarations = document?.spec?.parameters ?? {}
+  const params = new Map<string, unknown[]>(Object.keys(declarations).map(name => [name, []]))
   for (const step of document?.spec?.steps ?? []) {
     for (const [name, value] of Object.entries(step.params ?? {})) {
       params.set(name, [...params.get(name) ?? [], value])
     }
   }
   return [...params].map(([name, values]) => {
-    const isText = values.every(value => typeof value === 'string')
-    return { name, values: [...new Set(values.map(value => valueText(value, isText) || '""'))], isText }
+    const declared = Object.hasOwn(declarations, name) ? declarations[name] ?? {} : undefined
+    const isText = declared?.type ? declared.type === 'string' : values.length > 0 && values.every(value => typeof value === 'string')
+    return { name, values: [...new Set(values.map(value => valueText(value, isText) || '""'))], isText, ...(declared && { declared }) }
   })
+}
+
+/** The values to choose from, as `valueText` writes them; none when any value can be entered. */
+export function paramChoices({ declared, isText }: TemplateParam): string[] {
+  const choices = declared?.choices ?? (declared?.type === 'boolean' ? [true, false] : [])
+  return choices.map(value => valueText(value, isText))
+}
+
+/** What the template says of a parameter: its description, and the values it takes unless a list offers them. */
+export function paramHint(param: TemplateParam, listed: boolean): string {
+  const { description, type, min, max } = param.declared ?? {}
+  const choices = paramChoices(param)
+  const range = min !== undefined && max !== undefined ? `${min} to ${max}` : min !== undefined ? `at least ${min}` : max !== undefined ? `at most ${max}` : ''
+  const values = choices.length > 0 ? (listed ? '' : `one of ${choices.join(', ')}`) : [type, range].filter(Boolean).join(', ')
+  return [description, values && `Takes ${values}.`].filter(Boolean).join(' ')
 }
 
 /** What a run is started with: the entered values, without the fields left empty. */

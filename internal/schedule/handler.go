@@ -121,6 +121,11 @@ func (h *Handler) createSchedule(c *gin.Context) {
 		return
 	}
 
+	if err := pl.ValidateParams(req.Params); err != nil {
+		httpx.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+
 	now := time.Now().UTC()
 	name := strings.TrimSpace(req.Name)
 	if name == "" {

@@ -234,6 +234,18 @@ func TestCreateSchedule_RejectsLocalSource(t *testing.T) {
 	}
 }
 
+func TestCreateSchedule_RejectsParamsAgainstTheDeclaration(t *testing.T) {
+	repo := newStubScheduleRepo()
+	rec := doJSON(newTestRouter(repo), http.MethodPost, "/schedules", map[string]any{
+		"yaml":   "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: p\nspec:\n  parameters: {lr: {type: number}}\n  steps:\n    - name: s\n      run:\n        command: [echo]\n",
+		"type":   "immediate",
+		"params": map[string]any{"lr": "fast"},
+	})
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "lr must be of type number") || len(repo.schedules) != 0 {
+		t.Fatalf("status = %d, body = %s, schedules = %v", rec.Code, rec.Body, repo.schedules)
+	}
+}
+
 func TestCreateSchedule_PersistsMaxRuns(t *testing.T) {
 	repo := newStubScheduleRepo()
 	router := newTestRouter(repo)

@@ -47,6 +47,14 @@ describe('a draft', () => {
     expect(withoutIds(reopened.design.steps)).toEqual(withoutIds(edited.design.steps))
   })
 
+  it('keeps declared parameters through a Design edit', () => {
+    const declared = 'parameters: {lr: {description: "Step size: small, first", type: number, min: 1.0e-3}, on: {choices: ["yes", 3]}}'
+    const draft = open(TEXT.replace('  steps:', `  ${declared}\n  steps:`))
+    const edited = editDraft(draft, { ...draft.design, name: 'retrain' })
+    expect(open(edited.yaml).design.parameters).toEqual({
+      lr: { description: 'Step size: small, first', type: 'number', min: 0.001 }, on: { choices: ['yes', 3] } })
+  })
+
   it('keeps the last readable model while the text does not parse', () => {
     const { design } = open(TEXT)
     const draft = draftFromYaml('spec: [', undefined, design)

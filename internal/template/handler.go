@@ -303,11 +303,18 @@ func (h *Handler) sweep(c *gin.Context) {
 // under the current pipeline spec (e.g. it was submitted before a field was
 // removed). That is fixable by submitting a new version, not a server fault.
 func storedYAMLInvalid(c *gin.Context, t *Template) bool {
-	if _, err := pipeline.Parse([]byte(t.YAML)); err != nil {
+	_, ok := storedPipeline(c, t)
+	return !ok
+}
+
+// storedPipeline is storedYAMLInvalid for a caller that needs the pipeline.
+func storedPipeline(c *gin.Context, t *Template) (*pipeline.Pipeline, bool) {
+	pl, err := pipeline.Parse([]byte(t.YAML))
+	if err != nil {
 		httpx.Error(c, http.StatusBadRequest, fmt.Sprintf("template %s v%d is not valid under the current pipeline spec; submit a new version: %v", t.Name, t.Version, err))
-		return true
+		return nil, false
 	}
-	return false
+	return pl, true
 }
 
 // POST /pipeline-templates/:id/deploy — deploy a template as a schedule
@@ -319,7 +326,8 @@ func (h *Handler) deploy(c *gin.Context) {
 	if httpx.LookupFailed(c, err, t != nil, "pipeline template not found") {
 		return
 	}
-	if storedYAMLInvalid(c, t) {
+	pl, ok := storedPipeline(c, t)
+	if !ok {
 		return
 	}
 
@@ -334,6 +342,11 @@ func (h *Handler) deploy(c *gin.Context) {
 	}
 	if req.MaxRuns < 0 {
 		httpx.Error(c, http.StatusBadRequest, "max_runs must be greater than or equal to 0")
+		return
+	}
+
+	if err := pl.ValidateParams(req.Params); err != nil {
+		httpx.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 

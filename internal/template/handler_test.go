@@ -308,6 +308,29 @@ func TestRunRejectsStoredYAMLThatNoLongerParses(t *testing.T) {
 	}
 }
 
+func TestDeployRejectsParamsAgainstTheDeclaration(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	tpl := &Template{ProjectID: "proj-1", ID: "tpl-1", Name: "declared", Version: 1,
+		YAML: "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: declared\nspec:\n  parameters: {lr: {type: number}}\n  steps:\n    - name: s\n      run:\n        command: [\"true\"]\n"}
+	handler := NewHandler(HandlerDeps{
+		Templates: &stubTemplateRepo{templates: map[string]*Template{"tpl-1": tpl}},
+		Parse:     pipeline.Parse, ValidatePipeline: acceptPipeline,
+	})
+	router := gin.New()
+	handler.RegisterRoutes(project.NewRoleRoutes(router.Group("/projects/:project_id", func(c *gin.Context) {
+		ctx := project.WithContext(c.Request.Context(), project.Context{ID: "proj-1", Role: security.ProjectRoleAdmin})
+		c.Request = c.Request.WithContext(ctx)
+		c.Next()
+	})))
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/projects/proj-1/pipeline-templates/tpl-1/deploy", strings.NewReader(`{"cron":"0 2 * * *","params":{"LR":1}}`))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "LR is not a parameter of this pipeline") {
+		t.Fatalf("status = %d, body = %s; want 400 naming the parameter", rec.Code, rec.Body.String())
+	}
+}
+
 type capturingTemplateRepo struct {
 	stubTemplateRepo
 	created *Template

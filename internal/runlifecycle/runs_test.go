@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/loykin/piper/internal/credential"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/queue"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/execstore"
@@ -122,3 +124,39 @@ func TestStartSweepCancelsStartedTrialsThroughQueue(t *testing.T) {
 }
 
 func acceptPipeline(*pipeline.Pipeline) error { return nil }
+
+// One bad trial among good ones starts nothing, and every problem is named.
+// The same rule holds for one run.
+func TestDeclaredParametersAreCheckedBeforeAnyRun(t *testing.T) {
+	ctx := context.Background()
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = repos.Close() })
+	if err := repos.Project.Create(ctx, "project-a"); err != nil {
+		t.Fatalf("Project.Create: %v", err)
+	}
+	yaml := strings.Replace(sweepYAML, "  steps:", "  parameters: {lr: {type: number, max: 1}}\n  steps:", 1)
+	m := New(Deps{
+		ValidatePipeline: acceptPipeline,
+		RunRepo:          repos.Run,
+		TemplateVersions: func(context.Context, string, string) (*template.Template, error) {
+			return &template.Template{ID: "version-1", YAML: yaml}, nil
+		},
+	})
+	_, err = m.StartSweep(ctx, "project-a", SweepRequest{TemplateVersionID: "version-1", Trials: []Trial{
+		{Params: map[string]any{"lr": 0.5}}, {Params: map[string]any{"lr": 2.0, "Lr": 1.0}}, {Params: map[string]any{"lr": "x"}},
+	}})
+	want := `parameters: run 2: Lr is not a parameter of this pipeline; run 2: lr must be at most 1, got 2; run 3: lr must be of type number, got "x"`
+	if !errors.Is(err, pipeline.ErrInvalidRunInput) || err.Error() != want {
+		t.Errorf("StartSweep = %v, want %s", err, want)
+	}
+	_, err = m.StartRunFromAPI(project.WithContext(ctx, project.Context{ID: "project-a"}), RunRequest{TemplateVersionID: "version-1", Params: map[string]any{"lr": 2.0}})
+	if !errors.Is(err, pipeline.ErrInvalidRunInput) || !strings.Contains(err.Error(), "lr must be at most 1") {
+		t.Errorf("StartRunFromAPI = %v, want a refusal", err)
+	}
+	if runs, err := repos.Run.List(ctx, "project-a", run.RunFilter{}); err != nil || len(runs) != 0 {
+		t.Errorf("runs = %d, %v; want none", len(runs), err)
+	}
+}

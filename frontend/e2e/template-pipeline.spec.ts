@@ -468,6 +468,57 @@ spec:
   await expect(own).not.toContainText('mode')
 })
 
+test('declared parameters are described, chosen from a list, and refused before a run starts', async ({ page }) => {
+  const yaml = `apiVersion: piper/v1
+kind: Pipeline
+metadata:
+  name: declared-params
+spec:
+  parameters:
+    lr: {description: Step size., type: number, min: 0, max: 1}
+    mode: {type: string, choices: [fast, "3"]}
+  steps:
+    - name: fit
+      run:
+        command: ["sh", "-c", "echo lr=$PIPER_PARAM_lr mode=$PIPER_PARAM_mode"]
+      params: {lr: 0.1, mode: fast}
+`
+  const created = await page.request.post(`${backend}${projectBase}/pipeline-templates`, { data: { yaml } })
+  expect(created.ok(), await created.text()).toBeTruthy()
+
+  // A run: the server's refusal stays in the dialog, and a chosen value keeps its type.
+  await page.goto(`${uiBase}/pipelines?name=declared-params`)
+  await page.getByRole('button', { name: /declared-params.*1 version/ }).click()
+  await page.getByRole('row', { name: /v1/ }).getByRole('button', { name: 'Run' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByText('Step size. Takes number, 0 to 1.')).toBeVisible()
+  await dialog.getByLabel('lr', { exact: true }).fill('5')
+  await dialog.getByRole('combobox', { name: 'mode' }).click()
+  await page.getByRole('option', { name: '3', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Start Run', exact: true }).click()
+  await expect(dialog.getByText('parameters: lr must be at most 1, got 5')).toBeVisible()
+  await dialog.getByLabel('lr', { exact: true }).fill('0.5')
+  const request = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/run'))
+  await dialog.getByRole('button', { name: 'Start Run', exact: true }).click()
+  expect((await request).postDataJSON()).toEqual({ params: { lr: 0.5, mode: '3' } })
+  await page.waitForURL(new RegExp(`${uiBase}/runs/[^/]+$`))
+  await expect(page.getByText('lr=0.5 mode=3', { exact: true })).toBeVisible({ timeout: 30_000 })
+
+  // A sweep with one wrong run starts none.
+  await page.goto(`${uiBase}/experiments/new`)
+  await page.locator('#experiment-name').fill('declared-sweep')
+  await page.locator('#sweep-pipeline').click()
+  await page.getByRole('option', { name: 'declared-params v1' }).click()
+  await page.getByRole('tab', { name: 'Value Lists' }).click()
+  await expect(page.getByText('Takes one of fast, 3.')).toBeVisible()
+  await page.getByLabel('Values of lr').fill('0.2, 2')
+  await page.getByRole('button', { name: 'Fill Table' }).click()
+  await page.getByRole('button', { name: 'Create Sweep' }).click()
+  await expect(page.getByText('parameters: run 2: lr must be at most 1, got 2')).toBeVisible()
+  const runs = await page.request.get(`${backend}${projectBase}/runs?experiment=declared-sweep`)
+  expect(await runs.json()).toEqual([])
+})
+
 // "Local Directory" and "Object Store Prefix" asked for a root path that
 // nothing ever used; commands-only pipelines now say so. Changing the Source
 // Type and then failing validation is also the path that once crashed submit

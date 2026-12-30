@@ -12,6 +12,8 @@ import type { TemplateParam } from '../params'
 import {
   blankRun, editTrial, MAX_SWEEP_RUNS, renameTrial, trialParameters, trialsFromJson, trialsFromRuns, type TrialRow, type TrialsDraft,
 } from '../trials'
+import { ParamInput } from './ParamInput'
+import { ParamName } from './ParamName'
 import { ValueLists } from './ValueLists'
 
 /** The trials of a sweep, one run per column, as a table or as the JSON that is sent. */
@@ -84,16 +86,17 @@ export function TrialsEditor({ params, value, onChange }: {
               {visible.length === 0 && <p className="text-sm text-muted-foreground">No matching parameters.</p>}
               {visible.map(param => (
                 <div key={param.name} className="grid items-center gap-2" style={grid}>
-                  <span className="wrap-anywhere font-mono text-xs">{param.name}</span>
+                  <ParamName param={param} listed />
                   <span className="wrap-anywhere font-mono text-xs text-muted-foreground">{param.values.join(' / ') || '—'}</span>
                   {runs.map(({ params: row }, i) => (
-                    <Input
+                    <ParamInput
                       key={i}
-                      aria-label={`${param.name} of run ${i + 1}`}
+                      param={param}
+                      label={`${param.name} of run ${i + 1}`}
                       value={row[param.name]?.text ?? ''}
                       placeholder={row[param.name]?.text === '' ? '""' : undefined}
                       className={Object.hasOwn(row, param.name) ? 'border-primary' : undefined}
-                      onChange={event => onChange(editTrial(value, i, param, event.target.value))}
+                      onChange={text => onChange(editTrial(value, i, param, text))}
                     />
                   ))}
                 </div>
@@ -125,7 +128,9 @@ export function TrialsEditor({ params, value, onChange }: {
         <p className="text-sm text-muted-foreground">JSON array; each object is one run, with its params and an optional name. An edit in the table writes all of it anew. An empty text is &quot;&quot; here; an empty field in the table is no override.</p>
       </TabsContent>
       {unknown.length > 0 && (
-        <p className={`text-sm ${toneText.warning}`}>Not a parameter of this pipeline: {unknown.join(', ')}. Check the spelling, or read it in the command yourself.</p>
+        <p className={`text-sm ${toneText.warning}`}>Not a parameter of this pipeline: {unknown.join(', ')}. {params.some(param => param.declared)
+          ? 'It declares its parameters, so the server refuses other names.'
+          : 'Check the spelling, or read it in the command yourself.'}</p>
       )}
       {!value.error && <p className="text-sm text-muted-foreground">This sweep starts {runs.length} {runs.length === 1 ? 'run' : 'runs'}.</p>}
     </Tabs>

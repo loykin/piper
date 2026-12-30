@@ -83,6 +83,8 @@ export interface PipelineDraft {
   steps: PipelineStepDraft[]
   source?: PipelineSourceDraft
   defaults: PipelineDefaultsDraft
+  /** spec.parameters as the YAML has it: Design keeps the declarations, and YAML edits them. */
+  parameters?: Record<string, unknown>
 }
 
 /** The argv that runs what the Command field holds; -e stops it at the first line that fails. */
@@ -218,7 +220,7 @@ function prepareLineFromYaml(value: unknown): string {
 export function parsePipelineDraftYaml(yaml: string): PipelineDraft {
   const document = parseYAML(yaml || '', { stringKeys: true }) as {
     metadata?: { name?: unknown }
-    spec?: { defaults?: { driver?: unknown }, steps?: unknown[] }
+    spec?: { defaults?: { driver?: unknown }, parameters?: Record<string, unknown> | null, steps?: unknown[] }
   } | null
   const rawSteps = Array.isArray(document?.spec?.steps) ? document.spec.steps : []
   const steps = rawSteps.map((value, index) => {
@@ -278,6 +280,7 @@ export function parsePipelineDraftYaml(yaml: string): PipelineDraft {
     steps,
     source,
     defaults: parseDriver(document?.spec?.defaults?.driver),
+    ...(document?.spec?.parameters && { parameters: document.spec.parameters }),
   }
 }
 
@@ -449,6 +452,10 @@ export function buildPipelineDraftYaml(draft: PipelineDraft): string {
   appendDriverYaml(defaultsLines, '    ', draft.defaults, draft.defaults)
   if (defaultsLines.length > 0) {
     lines.push('  defaults:', ...defaultsLines)
+  }
+  if (draft.parameters) {
+    const block = stringifyYAML({ parameters: draft.parameters }, { version: '1.1', lineWidth: 0 }).trimEnd()
+    lines.push(...block.split('\n').map(line => line && `  ${line}`))
   }
   lines.push('  steps:')
 

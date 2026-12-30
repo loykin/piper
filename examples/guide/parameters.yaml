@@ -1,0 +1,26 @@
+apiVersion: piper/v1
+kind: Pipeline
+metadata:
+  name: guide-parameters
+spec:
+  parameters:
+    learning_rate:
+      description: Step size of the optimizer.
+      type: number
+      min: 0.0001
+      max: 1
+    epochs:
+      type: integer
+      min: 1
+    optimizer:
+      description: Adam needs less tuning.
+      type: string
+      choices: [adam, sgd]
+  steps:
+    - name: train
+      run:
+        command: ["sh", "-c", "echo $PIPER_PARAM_optimizer at $PIPER_PARAM_learning_rate for $PIPER_PARAM_epochs epochs"]
+      params:
+        learning_rate: 0.01
+        epochs: 5
+        optimizer: adam

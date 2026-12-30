@@ -8,6 +8,9 @@ import {
 
 export type PipelineTaskType = 'command' | 'python' | 'notebook'
 
+/** The drag data type of a task dragged from the palette; only the canvas reads it. */
+export const STEP_DRAG_TYPE = 'application/x-piper-step'
+
 /** An output of an earlier task, as `task/output`. */
 export interface PipelineInputDraft {
   name: string

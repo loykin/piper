@@ -22,7 +22,7 @@ import {
 import '@xyflow/react/dist/style.css'
 import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { commandText, type PipelineStepDraft } from '@/features/pipelines/editor'
+import { commandText, STEP_DRAG_TYPE, type PipelineStepDraft } from '@/features/pipelines/editor'
 import type { DragEvent } from 'react'
 import { useIsDarkTheme } from '@/shared/hooks/useIsDarkTheme'
 
@@ -255,18 +255,16 @@ function PipelineCanvasInner({
 
   const onDrop = useCallback(
     (event: DragEvent<HTMLDivElement>) => {
+      const type = event.dataTransfer.getData(STEP_DRAG_TYPE)
+      if (type !== 'notebook' && type !== 'python' && type !== 'command') return
       event.preventDefault()
-      const kind =
-        event.dataTransfer.getData('application/x-piper-step') ||
-        event.dataTransfer.getData('text/plain')
-      const type =
-        kind === 'notebook' || kind === 'python' || kind === 'command' ? kind : 'command'
       onAddStep(type, screenToFlowPosition({ x: event.clientX, y: event.clientY }))
     },
     [onAddStep, screenToFlowPosition],
   )
 
   const onDragOver = useCallback((event: DragEvent<HTMLDivElement>) => {
+    if (!event.dataTransfer.types.includes(STEP_DRAG_TYPE)) return
     event.preventDefault()
     event.dataTransfer.dropEffect = 'copy'
   }, [])

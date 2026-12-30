@@ -526,3 +526,23 @@ spec:
   await page.getByRole('tab', { name: 'YAML' }).click()
   await expect(page.locator('.cm-content').first()).toContainText('depends_on: ["fitures"]')
 })
+
+test('a task dragged from the palette is added only where the canvas takes it', async ({ page }) => {
+  await page.goto(`${uiBase}/pipelines/editor?source=none&name=drag-drop`)
+  const palette = page.getByRole('button', { name: 'Command Task' })
+  const nodes = page.locator('.react-flow__node')
+  await palette.click()
+  await expect(nodes).toHaveCount(1)
+  await openLastTask(page)
+  await replaceLastEditor(page, 'echo intact')
+  const command = page.locator('.cm-content').last()
+
+  // On an editor of the open task, and on a part of the page that takes nothing.
+  await palette.dragTo(command)
+  await palette.dragTo(page.getByText('Source Workspace', { exact: false }).last())
+  await expect(command).toHaveText('echo intact')
+  await expect(nodes).toHaveCount(1)
+
+  await palette.dragTo(page.locator('.react-flow__pane'), { targetPosition: { x: 40, y: 40 } })
+  await expect(nodes).toHaveCount(2)
+})

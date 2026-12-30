@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type DragEvent } from 'react'
+import { useMemo, useState, type DragEvent } from 'react'
 import { HardDrive, Upload } from 'lucide-react'
 import { FormField, PageTopBar, WorkbenchBodyTemplate, Tabs, TabsContent, TabsList, TabsTrigger } from '@loykin/designkit'
 import { Button } from '@/components/ui/button'
@@ -12,7 +12,7 @@ import { useNavigate } from '@/lib/router'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { toneText } from '@/shared/status'
 import { designable } from '../../draft'
-import type { PipelineDefaultsDraft, PipelineSourceDraft, PipelineTaskType } from '../../editor'
+import { STEP_DRAG_TYPE, type PipelineDefaultsDraft, type PipelineSourceDraft, type PipelineTaskType } from '../../editor'
 import {
   TASK_LABELS, buildPositions, designLossMessage, draftProblems, type ActiveTab,
 } from '../../editorModel'
@@ -65,8 +65,6 @@ export function TemplateEditor({ title, initialYaml, volumeId, source, serverRun
   const [designChecked, setDesignChecked] = useState(false)
   const [submitModalOpen, setSubmitModalOpen] = useState(false)
   const [resetKey, setResetKey] = useState(0)
-  const draggingTaskTypeRef = useRef<PipelineTaskType | null>(null)
-  const dragDropHandledRef = useRef(false)
 
   const editingIndex = tasks.findIndex(t => t.id === openId)
   const editingTask = editingIndex >= 0 ? tasks[editingIndex] : null
@@ -123,18 +121,9 @@ export function TemplateEditor({ title, initialYaml, volumeId, source, serverRun
   }
 
   function handlePaletteDragStart(event: DragEvent<HTMLButtonElement>, type: PipelineTaskType) {
-    draggingTaskTypeRef.current = type
-    dragDropHandledRef.current = false
-    event.dataTransfer.setData('application/x-piper-step', type)
-    event.dataTransfer.setData('text/plain', type)
+    // No text/plain: a text field takes that and inserts it.
+    event.dataTransfer.setData(STEP_DRAG_TYPE, type)
     event.dataTransfer.effectAllowed = 'copy'
-  }
-
-  function handlePaletteDragEnd() {
-    const type = draggingTaskTypeRef.current
-    draggingTaskTypeRef.current = null
-    if (!dragDropHandledRef.current && type) addTask(type, undefined, serverRuntime)
-    dragDropHandledRef.current = false
   }
 
   return (
@@ -195,7 +184,6 @@ export function TemplateEditor({ title, initialYaml, volumeId, source, serverRun
                       disabled={!canDesign || !canAddTask(type)}
                       draggable={canDesign && canAddTask(type)}
                       onDragStart={e => handlePaletteDragStart(e, type)}
-                      onDragEnd={handlePaletteDragEnd}
                       onClick={() => addTask(type, undefined, serverRuntime)}
                       className="h-auto w-full justify-between border-dashed py-3"
                     >
@@ -269,7 +257,7 @@ export function TemplateEditor({ title, initialYaml, volumeId, source, serverRun
                       openId={openId}
                       resetKey={resetKey}
                       onOpenStep={openTask}
-                      onAddStep={(type, position) => { dragDropHandledRef.current = true; addTask(type, position, serverRuntime) }}
+                      onAddStep={(type, position) => addTask(type, position, serverRuntime)}
                       onMoveStep={(id, position) => setPositions(pos => ({ ...pos, [id]: position }))}
                       onConnectSteps={connectTasks}
                       onDisconnectSteps={disconnectTasks}

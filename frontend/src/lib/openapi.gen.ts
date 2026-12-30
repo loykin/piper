@@ -2960,7 +2960,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description What agents may run over MCP in this project, notebook code and pipeline runs alike - the project override, or the default notebook_execution.mcp_policy. */
+                /** @description What agents may do over MCP in this project - run notebook code and pipelines (the project override, or the default notebook_execution.mcp_policy), and read artifact contents. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -2982,11 +2982,11 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["NotebookExecutionPolicy"];
+                    "application/json": components["schemas"]["NotebookExecutionPolicyChange"];
                 };
             };
             responses: {
-                /** @description Project-level policy override set (admin only). */
+                /** @description Project-level policy changed (admin only). What the body leaves out stays. */
                 204: {
                     headers: {
                         [name: string]: unknown;
@@ -6863,6 +6863,13 @@ export interface components {
         NotebookExecutionPolicy: {
             /** @enum {string} */
             mcp_policy: "disabled" | "approval_required" | "allowed";
+            /** @description Agents may read the contents of run artifacts. True unless an admin turned it off. */
+            artifact_contents: boolean;
+        };
+        NotebookExecutionPolicyChange: {
+            /** @enum {string} */
+            mcp_policy?: "disabled" | "approval_required" | "allowed";
+            artifact_contents?: boolean;
         };
         CreateServiceRequest: {
             yaml: string;

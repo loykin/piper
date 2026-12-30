@@ -68,7 +68,12 @@ export interface NotebookExecutionCells {
 
 export type ExecutionPolicy = 'disabled' | 'approval_required' | 'allowed'
 
-/** Body of GET and PUT /notebook-execution-policy. */
+/** The answer of GET /notebook-execution-policy: what agents may do over MCP. */
 export interface ExecutionPolicySetting {
   mcp_policy: ExecutionPolicy
+  /** Agents may read the contents of run artifacts. */
+  artifact_contents: boolean
 }
+
+/** Body of PUT /notebook-execution-policy: what it leaves out stays. */
+export type ExecutionPolicyChange = Partial<ExecutionPolicySetting>

@@ -150,7 +150,14 @@ task's `project_id` names the project, and the agent needs the task's
   an MCP client reads no more than `GET /runs` answers.
 - A server fault is logged and named without its cause; metrics that could not
   be read are an error, never a run without metrics.
-- Logs and artifacts are not offered.
+- Logs and artifacts are read in parts, because an agent takes an answer in whole:
+  at most 64 KiB of text (`maxAnswerBytes`) with where to go on. A step's log comes
+  through `run.AttemptLog`, as over REST, and `BeforeGetLogs` guards it. An artifact
+  file comes through `run.ArtifactProvider.Open`; a notebook is written out as its
+  cells, without images, and what is not UTF-8 text gives only its size.
+- `artifact_contents` in the project's `notebook_execution_policy` (default true, set by
+  a project admin) is checked for contents only, not for names and sizes. Logs do not
+  follow it.
 - An agent starts runs only through `runrequest.Service.Create`: a saved version,
   never YAML, checked with `CheckSweep` before it is stored, then started or held
   as the project's execution policy says. A new tool that starts runs goes

@@ -13,7 +13,7 @@ async function connect(request: APIRequestContext) {
   const headers = { 'Mcp-Session-Id': opened.headers()['mcp-session-id'], 'MCP-Protocol-Version': '2025-11-25' }
   return async (name: string, args: object) => {
     const response = await request.post(`${api}/mcp`, { headers, data: { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } } })
-    const { result } = await response.json() as { result: { isError?: boolean, content: { text: string }[], structuredContent: { id: string, status: string, run_ids: string[] } } }
+    const { result } = await response.json() as { result: { isError?: boolean, content: { text: string }[], structuredContent: { id: string, status: string, run_ids: string[], text: string, matches: number, total_lines: number, lines: { line: number, text: string }[], files: { path: string }[] } } }
     return { ...result.structuredContent, refusal: result.isError ? result.content[0].text : '' }
   }
 }
@@ -64,4 +64,44 @@ spec:
   await panel.getByRole('button', { name: 'Deny', exact: true }).click()
   await expect(panel.getByRole('button', { name: 'Deny', exact: true })).toHaveCount(0)
   expect(await agent('piper_get_run_request', { id: second.id })).toMatchObject({ status: 'denied', run_ids: [] })
+})
+
+test('an agent reads why a run failed and what it kept, until an admin turns artifact contents off', async ({ page, request }) => {
+  const started = await request.post(`${api}/runs`, { data: { yaml: `apiVersion: piper/v1
+kind: Pipeline
+metadata: {name: agent-debug}
+spec:
+  steps:
+    - name: prep
+      run: {command: ["sh", "-c", "mkdir $PIPER_OUTPUT_DIR/out; echo '{\\"rows\\":7}' > $PIPER_OUTPUT_DIR/out/stats.json"]}
+      outputs: [{name: out, path: out}]
+    - name: fit
+      depends_on: [prep]
+      run: {command: ["sh", "-c", "echo 'Warning: only 7 rows'; seq 1 300; echo 'ValueError: nan'; exit 1"]}
+` } })
+  const { run_id: runID } = await started.json() as { run_id: string }
+  await expect.poll(async () => (await (await request.get(`${api}/runs/${runID}`)).json() as { run: { status: string } }).run.status, { timeout: 30_000 }).toBe('failed')
+
+  const agent = await connect(request)
+  const end = await agent('piper_read_step_log', { run_id: runID, step: 'fit', max_lines: 50 })
+  expect(end.lines).toHaveLength(50)
+  expect(end.lines.some(l => l.text === 'ValueError: nan')).toBe(true)
+  const found = await agent('piper_read_step_log', { run_id: runID, step: 'fit', search: '^(warning|valueerror)' })
+  expect(found.lines.map(l => l.text)).toEqual(['Warning: only 7 rows', 'ValueError: nan'])
+
+  const path = 'prep/out/stats.json'
+  expect((await agent('piper_list_run_artifacts', { run_id: runID })).files.map(f => f.path)).toEqual([path])
+  expect((await agent('piper_read_run_artifact', { run_id: runID, path })).text).toBe('{"rows":7}\n')
+
+  await page.goto('/ui/projects/e2e/agents?tab=runs')
+  const contents = page.getByRole('switch', { name: 'Agents Read Artifact Contents' })
+  await expect(contents).toBeChecked()
+  await contents.click()
+  await expect(contents).not.toBeChecked()
+  await expect(page.getByRole('combobox', { name: 'Execution Policy' })).toContainText('Approval Required')
+  expect((await agent('piper_read_run_artifact', { run_id: runID, path })).refusal).toContain('turned off')
+  expect((await agent('piper_list_run_artifacts', { run_id: runID })).files).toHaveLength(1)
+  await contents.click()
+  await expect(contents).toBeChecked()
+  expect((await agent('piper_read_run_artifact', { run_id: runID, path })).text).toContain('rows')
 })

@@ -40,11 +40,10 @@ type Repository interface {
 	// from before a restart.
 	ListExecutionsByStatus(ctx context.Context, statuses []string) ([]*NotebookExecution, error)
 
-	// GetExecutionPolicy returns the project-level notebook_execution.mcp_policy
-	// override, or ("", nil) if the project has no override (callers fall
-	// back to the system-wide default from config).
-	GetExecutionPolicy(ctx context.Context, projectID string) (string, error)
-	// SetExecutionPolicy creates or replaces the project-level policy
-	// override.
-	SetExecutionPolicy(ctx context.Context, projectID, policy, updatedBy string) error
+	// GetExecutionPolicy returns what the project's admins set. MCPPolicy is ""
+	// when they did not (callers fall back to the system-wide default from
+	// config).
+	GetExecutionPolicy(ctx context.Context, projectID string) (ExecutionPolicy, error)
+	// SetExecutionPolicy changes the fields that change names.
+	SetExecutionPolicy(ctx context.Context, projectID string, change ExecutionPolicyChange, updatedBy string) error
 }

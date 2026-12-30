@@ -1,5 +1,6 @@
 // Package mcptools gives an MCP client the templates, experiments and runs of
-// a project in the shapes of the REST API, and lets it ask for runs of a saved
+// a project in the shapes of the REST API, reads the logs and artifacts of its
+// runs in parts that an agent can take in, and lets it ask for runs of a saved
 // template version (internal/runrequest). It takes no pipeline YAML.
 package mcptools
 
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	piperMCP "github.com/loykin/piper/internal/mcp"
 	"github.com/loykin/piper/internal/pipeline/run"
@@ -33,6 +35,11 @@ type Deps struct {
 	Hooks     run.RunHooks
 	Requests  *runrequest.Service
 	Cancel    func(ctx context.Context, projectID, runID string) error
+	StepLog   run.StepLogFunc
+	Artifacts run.ArtifactProvider
+	// ArtifactContents says whether the project's admins let agents read what
+	// is in artifacts.
+	ArtifactContents func(ctx context.Context, projectID string) (bool, error)
 }
 
 const (
@@ -81,6 +88,18 @@ func (d Deps) Tools(r *http.Request, clientID string) map[string]piperMCP.Tool {
 	add("piper_get_run", "Get run",
 		"Get one run: its pipeline as it ran, the status, attempts and error of every step, the last value of every metric, and for a run of an experiment the default and effective inputs of each step.",
 		`"id":{"type":"string","description":"Run id"}`, `"id"`, q.getRun)
+	add("piper_read_step_log", "Read step log",
+		"Read the log of a run's step, also while it runs: by default its last lines. start_line reads from a line on, next_line in the answer is where to go on. search answers only the lines that match, with their numbers.",
+		fmt.Sprintf(`"run_id":{"type":"string"},"step":{"type":"string","description":"Step name, from piper_get_run"},"attempt":{"type":"integer","minimum":1,"description":"An earlier attempt; the last one if absent"},"start_line":{"type":"integer","minimum":1,"description":"First line to read, or to search from"},"max_lines":{"type":"integer","minimum":1,"maximum":%d,"default":%d},"search":{"type":"string","description":"Regular expression (RE2), case-insensitive, such as error|warning"},"context":{"type":"integer","minimum":0,"maximum":%d,"description":"Lines to add before and after each match"}`, maxLogLines, defaultLogLines, maxLogContext),
+		`"run_id","step"`, q.readStepLog)
+	add("piper_list_run_artifacts", "List run artifacts",
+		"List the files a run's steps kept, with their size, as the paths piper_read_run_artifact takes.",
+		fmt.Sprintf(`"run_id":{"type":"string"},"step":{"type":"string","description":"Only the files of this step"},"limit":{"type":"integer","minimum":1,"maximum":%d,"default":%d},"offset":{"type":"integer","minimum":0}`, maxArtifacts, maxLimit),
+		`"run_id"`, q.listArtifacts)
+	add("piper_read_run_artifact", "Read run artifact",
+		"Read a text file a run kept, such as JSON, CSV or a log. A notebook (.ipynb) is answered as its cells with their text output and errors, without images. A long file comes in parts: next_offset is where to go on. Of a binary file only the size is given.",
+		fmt.Sprintf(`"run_id":{"type":"string"},"path":{"type":"string","description":"step/artifact/file, from piper_list_run_artifacts"},"offset":{"type":"integer","minimum":0,"description":"Byte to read from"},"max_bytes":{"type":"integer","minimum":%d,"maximum":%d,"default":%d}`, utf8.UTFMax, maxAnswerBytes, maxAnswerBytes),
+		`"run_id","path"`, q.readArtifact)
 	add("piper_get_run_request", "Get run request",
 		"Get what became of piper_start_runs: whether an admin still has to approve it, and once started its run ids. Follow the runs themselves with piper_list_runs or piper_get_run.",
 		`"id":{"type":"string","description":"Run request id"}`, `"id"`, q.getRequest)
@@ -123,14 +142,23 @@ func invalid(format string, a ...any) error {
 	return &piperMCP.ProtocolError{Code: piperMCP.CodeInvalidParams, Message: fmt.Sprintf(format, a...)}
 }
 
+// decode reads a tool's arguments into into, which has the defaults.
+func decode(raw json.RawMessage, into any) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(into); err != nil {
+		return invalid("arguments: %v", err)
+	}
+	return nil
+}
+
 func readArgs(raw json.RawMessage) (args, int, error) {
 	var a args
-	if len(raw) > 0 {
-		decoder := json.NewDecoder(bytes.NewReader(raw))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&a); err != nil {
-			return a, 0, invalid("arguments: %v", err)
-		}
+	if err := decode(raw, &a); err != nil {
+		return a, 0, err
 	}
 	limit := defaultLimit
 	if a.Limit != nil {

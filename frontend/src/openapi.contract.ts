@@ -37,7 +37,7 @@ import type {
   MLflowIntegration, MLflowIntegrationDetail, MLflowIntegrationRequest, MLflowRunLink, MLflowTestResult,
 } from '@/features/mlflow/types'
 import type {
-  ExecutionPolicySetting, NotebookExecution, NotebookExecutionCell, NotebookExecutionCells, NotebookOutput,
+  ExecutionPolicyChange, ExecutionPolicySetting, NotebookExecution, NotebookExecutionCell, NotebookExecutionCells, NotebookOutput,
 } from '@/features/notebook-executions/types'
 import type { CreateNotebookRequest, NotebookHistory, NotebookServer, NotebookVolume } from '@/features/notebooks/types'
 import type {
@@ -143,6 +143,7 @@ export type OpenAPIContract = [
   Check<Mirrors<NotebookExecutionCell, 'NotebookExecutionCell'>>,
   Check<Mirrors<NotebookOutput, 'NotebookOutput'>>,
   Check<Mirrors<ExecutionPolicySetting, 'NotebookExecutionPolicy'>>,
+  Check<Mirrors<ExecutionPolicyChange, 'NotebookExecutionPolicyChange'>>,
   // pipelines, projects
   Check<Mirrors<PipelineTemplate, 'PipelineTemplate'>>,
   Check<Mirrors<CreatePipelineRequest, 'SubmitPipelineTemplateRequest'>>,

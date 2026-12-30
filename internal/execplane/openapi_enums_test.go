@@ -99,6 +99,8 @@ var openAPIEnumValues = map[string][]string{
 		execution.ErrCodeRecoveryUncertain),
 	"NotebookExecutionPolicy.mcp_policy": strs(execution.PolicyDisabled, execution.PolicyApprovalRequired,
 		execution.PolicyAllowed),
+	"NotebookExecutionPolicyChange.mcp_policy": strs(execution.PolicyDisabled, execution.PolicyApprovalRequired,
+		execution.PolicyAllowed),
 }
 
 func strs[T ~string](values ...T) []string {

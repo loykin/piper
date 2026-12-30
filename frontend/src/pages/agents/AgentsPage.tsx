@@ -25,6 +25,7 @@ import { useRunRequests } from '@/features/run-requests/hooks'
 import { unavailablePage } from '@/nav'
 import { useSearchParams } from '@/lib/router'
 import { warningNotice } from '@/shared/status'
+import { Switch } from '@/components/ui/switch'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { CopyBlock } from '@/shared/components/CopyBlock'
 import { CreateButton } from '@/shared/components/CreateButton'
@@ -62,13 +63,27 @@ function PolicySelect({ policy: { canSet, current, update } }: { policy: ReturnT
   return (
     <div className="flex items-center gap-2">
       <span className="text-xs text-muted-foreground">Execution Policy</span>
-      <Select value={current.data?.mcp_policy ?? 'approval_required'} onValueChange={value => update.mutate(value as ExecutionPolicy)} disabled={!canSet || current.isLoading || update.isPending}>
+      <Select value={current.data?.mcp_policy ?? 'approval_required'} onValueChange={value => update.mutate({ mcp_policy: value as ExecutionPolicy })} disabled={!canSet || current.isLoading || update.isPending}>
         <SelectTrigger className="w-48" aria-label="Execution Policy"><SelectValue>{value => POLICY_LABELS[value as ExecutionPolicy] ?? String(value)}</SelectValue></SelectTrigger>
         <SelectContent>
           {Object.entries(POLICY_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
         </SelectContent>
       </Select>
     </div>
+  )
+}
+
+/** Whether agents may read what is in run artifacts; they always see names and sizes. */
+function ArtifactContentsSwitch({ policy: { canSet, current, update } }: { policy: ReturnType<typeof usePolicy> }) {
+  return (
+    <label className="inline-flex items-center gap-2 text-xs text-muted-foreground" title="Off, agents see only the names and sizes of artifacts.">
+      <Switch
+        checked={current.data?.artifact_contents ?? true}
+        onCheckedChange={checked => update.mutate({ artifact_contents: checked })}
+        disabled={!canSet || current.isLoading || update.isPending}
+      />
+      Agents Read Artifact Contents
+    </label>
   )
 }
 
@@ -83,7 +98,7 @@ function RunRequestsTab({ onConnect }: { onConnect: () => void }) {
   const total = query.data?.total ?? 0
   return (
     <DataBodyTemplate.Resource
-      toolbarRight={<PolicySelect policy={policy} />}
+      toolbarRight={<div className="flex flex-wrap items-center gap-4"><ArtifactContentsSwitch policy={policy} /><PolicySelect policy={policy} /></div>}
       notice={(query.isError || policy.update.isError) && (
         <>
           {query.isError && <QueryErrorNotice message="Failed to load run requests" error={query.error} onRetry={() => void query.refetch()} />}

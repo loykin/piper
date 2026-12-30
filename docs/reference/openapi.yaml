@@ -1247,7 +1247,7 @@ paths:
       x-piper-role: viewer
       responses:
         "200":
-          description: What agents may run over MCP in this project, notebook code and pipeline runs alike - the project override, or the default notebook_execution.mcp_policy.
+          description: What agents may do over MCP in this project - run notebook code and pipelines (the project override, or the default notebook_execution.mcp_policy), and read artifact contents.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/NotebookExecutionPolicy" }
@@ -1257,9 +1257,9 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/NotebookExecutionPolicy" }
+            schema: { $ref: "#/components/schemas/NotebookExecutionPolicyChange" }
       responses:
-        "204": { description: Project-level policy override set (admin only). }
+        "204": { description: Project-level policy changed (admin only). What the body leaves out stays. }
   /api/projects/{project_id}/services:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -3443,9 +3443,16 @@ components:
             content_conflict instead of silently overwriting a concurrent edit.
     NotebookExecutionPolicy:
       type: object
-      required: [mcp_policy]
+      required: [mcp_policy, artifact_contents]
       properties:
         mcp_policy: { type: string, enum: [disabled, approval_required, allowed] }
+        artifact_contents: { type: boolean, description: Agents may read the contents of run artifacts. True unless an admin turned it off. }
+    NotebookExecutionPolicyChange:
+      type: object
+      minProperties: 1
+      properties:
+        mcp_policy: { type: string, enum: [disabled, approval_required, allowed] }
+        artifact_contents: { type: boolean }
     CreateServiceRequest:
       type: object
       required: [yaml]

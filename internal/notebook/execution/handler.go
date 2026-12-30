@@ -157,10 +157,20 @@ type PutDocumentRequest struct {
 	Content  json.RawMessage `json:"content"`
 }
 
-// ExecutionPolicy is the project's notebook_execution.mcp_policy: the body of
-// GET and PUT /notebook-execution-policy.
+// ExecutionPolicy is what agents may do over MCP in the project: the answer of
+// GET /notebook-execution-policy.
 type ExecutionPolicy struct {
+	// MCPPolicy is the project's notebook_execution.mcp_policy.
 	MCPPolicy string `json:"mcp_policy"`
+	// ArtifactContents lets agents read what is in the artifacts of runs.
+	ArtifactContents bool `json:"artifact_contents"`
+}
+
+// ExecutionPolicyChange is the body of PUT /notebook-execution-policy. What it
+// leaves out stays.
+type ExecutionPolicyChange struct {
+	MCPPolicy        string `json:"mcp_policy,omitempty"`
+	ArtifactContents *bool  `json:"artifact_contents,omitempty"`
 }
 
 func (h *Handler) listContents(c *gin.Context) {
@@ -285,20 +295,20 @@ func (h *Handler) executionNotebook(c *gin.Context) (string, bool) {
 // --- Policy ---------------------------------------------------------------
 
 func (h *Handler) getPolicy(c *gin.Context) {
-	policy, err := h.svc.GetPolicy(c.Request.Context(), currentProjectID(c))
+	policy, err := h.svc.ProjectPolicy(c.Request.Context(), currentProjectID(c))
 	if err != nil {
 		writeExecutionError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, ExecutionPolicy{MCPPolicy: policy})
+	c.JSON(http.StatusOK, policy)
 }
 
 func (h *Handler) setPolicy(c *gin.Context) {
-	var body ExecutionPolicy
+	var body ExecutionPolicyChange
 	if !httpx.BindJSON(c, &body) {
 		return
 	}
-	if err := h.svc.SetPolicy(c.Request.Context(), actorFrom(c), currentProjectID(c), body.MCPPolicy); err != nil {
+	if err := h.svc.SetPolicy(c.Request.Context(), actorFrom(c), currentProjectID(c), body); err != nil {
 		writeExecutionError(c, err)
 		return
 	}

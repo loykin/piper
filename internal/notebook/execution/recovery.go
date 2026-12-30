@@ -47,7 +47,7 @@ func (s *Service) recoverOne(ctx context.Context, exec *NotebookExecution) {
 }
 
 func (s *Service) recoverQueued(ctx context.Context, exec *NotebookExecution) {
-	policy, err := s.resolvePolicy(ctx, exec.ProjectID)
+	policy, err := s.GetPolicy(ctx, exec.ProjectID)
 	if err != nil || policy == PolicyDisabled {
 		s.finishExecution(exec, StatusFailed, ErrCodeApprovalRequired, "notebook execution is disabled for this project")
 		return

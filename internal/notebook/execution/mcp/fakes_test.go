@@ -172,15 +172,15 @@ func (r *fakeExecRepo) CountQueuedExecutions(context.Context, string) (int, erro
 func (r *fakeExecRepo) ListExecutionsByStatus(context.Context, []string) ([]*execution.NotebookExecution, error) {
 	return nil, nil
 }
-func (r *fakeExecRepo) GetExecutionPolicy(_ context.Context, projectID string) (string, error) {
+func (r *fakeExecRepo) GetExecutionPolicy(_ context.Context, projectID string) (execution.ExecutionPolicy, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.policies[projectID], nil
+	return execution.ExecutionPolicy{MCPPolicy: r.policies[projectID], ArtifactContents: true}, nil
 }
-func (r *fakeExecRepo) SetExecutionPolicy(_ context.Context, projectID, policy, _ string) error {
+func (r *fakeExecRepo) SetExecutionPolicy(_ context.Context, projectID string, change execution.ExecutionPolicyChange, _ string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.policies[projectID] = policy
+	r.policies[projectID] = change.MCPPolicy
 	return nil
 }
 

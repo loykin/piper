@@ -311,6 +311,7 @@ func New(cfg Config) (*App, error) {
 		Tools: mcptools.Deps{
 			Runs: repos.Run, Steps: repos.Step, Templates: repos.PipelineTemplate, Metrics: stats.Metrics, Hooks: &piperRunHooks{p: p},
 			Requests: p.runRequests, Cancel: p.CancelRun,
+			StepLog: p.stepLog, Artifacts: &piperArtifacts{p: p}, ArtifactContents: p.notebookExecutions.ArtifactContents,
 		}.Tools,
 	}, notebookmcp.Config{SessionTTL: cfg.MCP.SessionTTL})
 	p.alertEngine = ialerting.NewEngine(repos.AlertRule, credentialStore, notifiers)

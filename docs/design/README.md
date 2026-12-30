@@ -89,13 +89,14 @@ Migrations, config changes, and what an existing data_dir sees.
 
 ## Existing design docs
 
-Except for agent-run-requests, example-pipeline, experiment-comparison, federation, host-servers, member-runtime, project-files, reuse-prepare, review-agent-executions,
+Except for agent-reads-logs-and-artifacts, agent-run-requests, example-pipeline, experiment-comparison, federation, host-servers, member-runtime, project-files, reuse-prepare, review-agent-executions,
 role-aware-ui, run-metric-comparison, service-port, service-prepare, service-exposure-templates, service-notebook-logs, tensorboard and workload-logs, these predate the change-request
 rule and still carry full design text. Their status lines say where the code and playbooks
 win; merge their lasting content into the tree when they are next reworked.
 
 | Doc | Status | Nodes |
 |---|---|---|
+| [agent-reads-logs-and-artifacts](agent-reads-logs-and-artifacts.md) | Implemented | [pipelines-lifecycle](../architecture/components.md#pipelines-lifecycle), [logs-metrics](../architecture/components.md#logs-metrics), [notebooks](../architecture/components.md#notebooks), [ui](../architecture/components.md#ui), [store](../architecture/components.md#store), [contract-mcp](../architecture/components.md#contract-mcp), [contract-rest](../architecture/components.md#contract-rest), [contract-db](../architecture/components.md#contract-db) |
 | [agent-run-requests](agent-run-requests.md) | Implemented | [pipelines-requests](../architecture/components.md#pipelines-requests), [pipelines-lifecycle](../architecture/components.md#pipelines-lifecycle), [notebooks](../architecture/components.md#notebooks), [ui](../architecture/components.md#ui), [store](../architecture/components.md#store), [contract-mcp](../architecture/components.md#contract-mcp), [contract-rest](../architecture/components.md#contract-rest), [contract-db](../architecture/components.md#contract-db) |
 | [control-execution-split](control-execution-split.md) | Accepted — implementation in progress | [api](../architecture/components.md#api), [projects-auth](../architecture/components.md#projects-auth), [federation](../architecture/components.md#federation), [store](../architecture/components.md#store), [retention-deletion](../architecture/components.md#retention-deletion), [notebooks](../architecture/components.md#notebooks), [contract-member-rpc](../architecture/components.md#contract-member-rpc), [contract-member-project-relay](../architecture/components.md#contract-member-project-relay), [contract-store](../architecture/components.md#contract-store), [contract-events](../architecture/components.md#contract-events), [contract-rest](../architecture/components.md#contract-rest) |
 | [example-pipeline](example-pipeline.md) | Implemented | [ui](../architecture/components.md#ui) |

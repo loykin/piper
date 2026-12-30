@@ -142,16 +142,16 @@ func (r *fakeRepo) ListExecutionsByStatus(_ context.Context, statuses []string) 
 	return out, nil
 }
 
-func (r *fakeRepo) GetExecutionPolicy(_ context.Context, projectID string) (string, error) {
+func (r *fakeRepo) GetExecutionPolicy(_ context.Context, projectID string) (ExecutionPolicy, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.policies[projectID], nil
+	return ExecutionPolicy{MCPPolicy: r.policies[projectID], ArtifactContents: true}, nil
 }
 
-func (r *fakeRepo) SetExecutionPolicy(_ context.Context, projectID, policy, _ string) error {
+func (r *fakeRepo) SetExecutionPolicy(_ context.Context, projectID string, change ExecutionPolicyChange, _ string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.policies[projectID] = policy
+	r.policies[projectID] = change.MCPPolicy
 	return nil
 }
 

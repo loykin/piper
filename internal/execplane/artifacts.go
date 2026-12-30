@@ -91,17 +91,31 @@ func deleteRunWorkspace(outputDir, projectID, runID string) error {
 	return nil
 }
 
-// downloadArtifactStore streams one artifact file,
-// objectkey.Artifact(p, run, step, …) + rest, from the store. It answers 404
-// when the object does not exist. step's first segment is the step name;
-// rest is "<artifact>/<path…>" or a single-file artifact's name.
-func downloadArtifactStore(w http.ResponseWriter, r *http.Request, st storage.Store, projectID, runID, step, rest string) {
+// artifactFileKey is the key of one artifact file,
+// objectkey.Artifact(p, run, step, …) + rest; false for what cannot be one.
+// step's first segment is the step name; rest is "<artifact>/<path…>" or a
+// single-file artifact's name.
+func artifactFileKey(projectID, runID, step, rest string) (string, bool) {
 	artifactName, file, _ := strings.Cut(rest, "/")
+	for _, seg := range []string{projectID, runID, step, artifactName} {
+		if objectkey.CheckSegment(seg) != nil {
+			return "", false
+		}
+	}
+	if containsDotDot(rest) {
+		return "", false
+	}
 	key := objectkey.Artifact(projectID, runID, step, artifactName)
 	if file != "" {
 		key += "/" + file
 	}
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, path.Base(rest)))
+	return key, true
+}
+
+// downloadArtifactStore streams the artifact file at key from the store. It
+// answers 404 when the object does not exist.
+func downloadArtifactStore(w http.ResponseWriter, r *http.Request, st storage.Store, key string) {
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, path.Base(key)))
 	if err := storage.ServeHTTP(r.Context(), st, key, w); err != nil {
 		w.Header().Del("Content-Disposition")
 		http.Error(w, "artifact not found", http.StatusNotFound)

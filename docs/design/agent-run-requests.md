@@ -16,7 +16,8 @@ try the next set of parameters. Its token opens nothing but MCP
 
 - No pipeline YAML from an agent, only saved template versions.
 - No approval for people: Run and Sweep in the UI, REST and schedules start as before.
-- No rerun, retry, deploy, logs or artifacts over MCP.
+- No rerun, retry or deploy over MCP. Logs and artifacts are
+  [a change of their own](agent-reads-logs-and-artifacts.md).
 
 ## Key choices and why
 

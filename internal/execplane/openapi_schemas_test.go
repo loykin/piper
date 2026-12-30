@@ -178,9 +178,8 @@ var openAPISchemaTypes = []schemaBinding{
 	{"NotebookExecutionCells", goTypeOf[execution.ExecutionCellsResponse](), responseSchema},
 	{"NotebookExecutionCell", goTypeOf[execution.ExecutionCellResponse](), responseSchema},
 	{"NotebookOutput", goTypeOf[jupyter.Output](), responseSchema},
-	// The policy is read and written whole: one type is both bodies, checked
-	// as a response.
 	{"NotebookExecutionPolicy", goTypeOf[execution.ExecutionPolicy](), responseSchema},
+	{"NotebookExecutionPolicyChange", goTypeOf[execution.ExecutionPolicyChange](), requestSchema},
 }
 
 // TestOpenAPISchemasMatchGoTypes compares every components.schemas entry

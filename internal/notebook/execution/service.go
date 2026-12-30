@@ -150,20 +150,28 @@ func (s *Service) checkOwnership(actor Actor, ownerID string) error {
 	return ErrForbidden
 }
 
-func (s *Service) resolvePolicy(ctx context.Context, projectID string) (string, error) {
+// ProjectPolicy returns the effective policy of projectID.
+func (s *Service) ProjectPolicy(ctx context.Context, projectID string) (ExecutionPolicy, error) {
 	p, err := s.deps.Repo.GetExecutionPolicy(ctx, projectID)
 	if err != nil {
-		return "", fmt.Errorf("execution: resolve policy: %w", err)
+		return p, fmt.Errorf("execution: resolve policy: %w", err)
 	}
-	if p == "" {
-		return s.deps.PolicyDefault, nil
+	if p.MCPPolicy == "" {
+		p.MCPPolicy = s.deps.PolicyDefault
 	}
 	return p, nil
 }
 
+// ArtifactContents says whether agents may read what is in the project's artifacts.
+func (s *Service) ArtifactContents(ctx context.Context, projectID string) (bool, error) {
+	p, err := s.ProjectPolicy(ctx, projectID)
+	return p.ArtifactContents, err
+}
+
 // GetPolicy returns the effective notebook_execution.mcp_policy for projectID.
 func (s *Service) GetPolicy(ctx context.Context, projectID string) (string, error) {
-	return s.resolvePolicy(ctx, projectID)
+	p, err := s.ProjectPolicy(ctx, projectID)
+	return p.MCPPolicy, err
 }
 
 // Limits exposes the configured design doc §11.1 concurrency/size limits —
@@ -175,18 +183,22 @@ func (s *Service) GetPolicy(ctx context.Context, projectID string) (string, erro
 // with.
 func (s *Service) Limits() Limits { return s.scheduler.Limits() }
 
-// SetPolicy sets a project-level policy override. Callers must already have
+// SetPolicy changes the project-level policy. Callers must already have
 // enforced admin role (design doc §9.1: "managing MCP policy and unattended execution permissions" is
 // admin-only) via the REST route's middleware — Service does not re-check
 // role here since Actor isn't threaded through (there's no ownership
 // concept for a project-wide setting).
-func (s *Service) SetPolicy(ctx context.Context, actor Actor, projectID, policy string) error {
-	switch policy {
+func (s *Service) SetPolicy(ctx context.Context, actor Actor, projectID string, change ExecutionPolicyChange) error {
+	switch change.MCPPolicy {
 	case PolicyDisabled, PolicyApprovalRequired, PolicyAllowed:
+	case "":
+		if change.ArtifactContents == nil {
+			return newErr(ErrCodePathInvalid, false, "mcp_policy or artifact_contents is required")
+		}
 	default:
 		return newErr(ErrCodePathInvalid, false, "mcp_policy must be disabled, approval_required, or allowed")
 	}
-	return s.deps.Repo.SetExecutionPolicy(ctx, projectID, policy, actor.ID)
+	return s.deps.Repo.SetExecutionPolicy(ctx, projectID, change, actor.ID)
 }
 
 func validateNotebookPath(p string) (string, error) {
@@ -293,7 +305,7 @@ func (s *Service) CreateExecution(ctx context.Context, actor Actor, projectID, n
 		return nil, false, err
 	}
 
-	policy, err := s.resolvePolicy(ctx, projectID)
+	policy, err := s.GetPolicy(ctx, projectID)
 	if err != nil {
 		return nil, false, err
 	}

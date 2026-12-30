@@ -2,9 +2,11 @@ package execplane
 
 import (
 	"context"
+	"errors"
+	"github.com/loykin/piper/internal/storage"
+	"io"
 	"log/slog"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -252,20 +254,35 @@ func (a *piperArtifacts) List(ctx context.Context, projectID, runID string) ([]r
 // project is part of the key, so another project's run id finds nothing
 // here; callers check the run first (the run handler's downloadArtifact).
 func (a *piperArtifacts) ServeDownload(w http.ResponseWriter, r *http.Request, projectID, runID, step, rest string) {
-	for _, seg := range []string{projectID, runID, step} {
-		if objectkey.CheckSegment(seg) != nil {
-			http.Error(w, "artifact not found", http.StatusNotFound)
-			return
-		}
-	}
 	if containsDotDot(rest) {
 		http.Error(w, "invalid path", http.StatusBadRequest)
 		return
 	}
-	artifactName, _, _ := strings.Cut(rest, "/")
-	if objectkey.CheckSegment(artifactName) != nil {
+	key, ok := artifactFileKey(projectID, runID, step, rest)
+	if !ok {
 		http.Error(w, "artifact not found", http.StatusNotFound)
 		return
 	}
-	downloadArtifactStore(w, r, a.p.store, projectID, runID, step, rest)
+	downloadArtifactStore(w, r, a.p.store, key)
+}
+
+func (a *piperArtifacts) Open(ctx context.Context, projectID, runID, step, rest string) (io.ReadCloser, int64, error) {
+	key, ok := artifactFileKey(projectID, runID, step, rest)
+	if !ok {
+		return nil, 0, run.ErrNotFound
+	}
+	files, err := storage.ListPath(ctx, a.p.store, key)
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, f := range files {
+		if f.Key == key {
+			file, err := a.p.store.Get(ctx, key)
+			if errors.Is(err, storage.ErrNotFound) {
+				err = run.ErrNotFound
+			}
+			return file, f.Size, err
+		}
+	}
+	return nil, 0, run.ErrNotFound
 }

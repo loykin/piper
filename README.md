@@ -708,8 +708,9 @@ Every project serves an MCP endpoint at `/api/projects/{project_id}/mcp`
 (Streamable HTTP, protocol versions `2025-11-25` and `2025-06-18`). An AI
 agent connected to it reads the project's notebook servers, files, notebooks
 and executions, and asks to run a notebook or a cell on a running notebook
-server. It also reads pipeline templates, experiments and runs, and asks for one
-or more runs of a saved template version. Both follow the project's execution policy: `disabled`,
+server. It also reads pipeline templates, experiments and runs, with the whole log of every
+step and the text files, notebooks included, that a run kept, and asks for one
+or more runs of a saved template version. What it asks to run follows the project's execution policy: `disabled`,
 `approval_required` (the default, from `notebook_execution.mcp_policy`) or
 `allowed`. Under `approval_required` a project admin approves or denies each
 run on the project's **Agent Access** page, which shows the code or the pipeline
@@ -717,6 +718,11 @@ parameters the run would use, lists everything agents ran, and shows the output 
 (text and images; HTML only in JupyterLab). The notebook server must be
 running for code and output to be shown. If the code changes between the request and
 the run, nothing runs.
+
+A project admin can turn off **Agents Read Artifact Contents** on the same page, for
+example when artifacts hold personal data. Agents then see only the names and sizes of
+artifacts; logs stay readable. Code that an agent runs in a notebook is not limited by
+this switch, only by the execution policy.
 
 To connect an agent, open **Agent Access → Connect → New Token** in the project,
 choose a name, a role and an expiry, and create the token. Its secret is

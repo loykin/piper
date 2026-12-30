@@ -176,23 +176,24 @@ func (r *executionRepo) ListExecutionsByStatus(ctx context.Context, statuses []s
 	return out, err
 }
 
-func (r *executionRepo) GetExecutionPolicy(ctx context.Context, projectID string) (string, error) {
-	var policy string
+func (r *executionRepo) GetExecutionPolicy(ctx context.Context, projectID string) (execution.ExecutionPolicy, error) {
+	policy := execution.ExecutionPolicy{ArtifactContents: true}
 	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.GetContext(ctx, &policy, `SELECT mcp_policy FROM notebook_execution_policy WHERE project_id=?`, projectID)
+		return db.QueryRowxContext(ctx, `SELECT mcp_policy, artifact_contents FROM notebook_execution_policy WHERE project_id=?`, projectID).Scan(&policy.MCPPolicy, &policy.ArtifactContents)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+		return policy, nil
 	}
 	return policy, err
 }
 
-func (r *executionRepo) SetExecutionPolicy(ctx context.Context, projectID, policy, updatedBy string) error {
+// An empty mcp_policy in the row means the installation's default.
+func (r *executionRepo) SetExecutionPolicy(ctx context.Context, projectID string, change execution.ExecutionPolicyChange, updatedBy string) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		_, err := db.ExecContext(ctx,
-			`INSERT INTO notebook_execution_policy (project_id, mcp_policy, updated_by, updated_at) VALUES (?, ?, ?, ?)
-			 ON CONFLICT (project_id) DO UPDATE SET mcp_policy=excluded.mcp_policy, updated_by=excluded.updated_by, updated_at=excluded.updated_at`,
-			projectID, policy, updatedBy, time.Now())
+		_, err := db.ExecContext(ctx, `INSERT INTO notebook_execution_policy AS p (project_id, mcp_policy, artifact_contents, updated_by, updated_at) VALUES (?, ?, COALESCE(?, TRUE), ?, ?)
+			 ON CONFLICT (project_id) DO UPDATE SET mcp_policy=CASE WHEN excluded.mcp_policy='' THEN p.mcp_policy ELSE excluded.mcp_policy END,
+			   artifact_contents=COALESCE(?, p.artifact_contents), updated_by=excluded.updated_by, updated_at=excluded.updated_at`,
+			projectID, change.MCPPolicy, change.ArtifactContents, updatedBy, time.Now(), change.ArtifactContents)
 		return err
 	})
 }

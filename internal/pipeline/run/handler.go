@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -35,10 +36,17 @@ type RunHooks interface {
 	BeforeGetLogs(ctx context.Context, r *http.Request, runID, step string) error
 }
 
+// StepLogFunc says how the log of the step's attempt s.Attempts is read: from the
+// stored file if there is one, else from the runtime.
+type StepLogFunc func(ctx context.Context, s *Step) (read workloadlog.Read, stored bool, err error)
+
 // ArtifactProvider lists and serves a run's artifacts from the project's
 // store.
 type ArtifactProvider interface {
 	List(ctx context.Context, projectID, runID string) ([]StepArtifacts, error)
+	// Open reads one file, named as in ServeDownload, and says its size.
+	// ErrNotFound without one.
+	Open(ctx context.Context, projectID, runID, step, rest string) (io.ReadCloser, int64, error)
 	ServeDownload(w http.ResponseWriter, r *http.Request, projectID, runID, step, rest string)
 }
 
@@ -64,14 +72,12 @@ type HandlerDeps struct {
 	Runs  Repository
 	Steps StepRepository
 	// Submit starts one run in ctx's project.
-	Submit func(ctx context.Context, req SubmitRequest) (string, error)
-	Cancel func(ctx context.Context, projectID, runID string) error
-	Rerun  func(ctx context.Context, projectID, runID string) (string, error)
-	Retry  func(ctx context.Context, projectID, runID string) error
-	Stats  *statsstore.Store
-	// StepLog says how the log of the step's attempt s.Attempts is read: from the
-	// stored file if there is one, else from the runtime.
-	StepLog   func(ctx context.Context, s *Step) (read workloadlog.Read, stored bool, err error)
+	Submit    func(ctx context.Context, req SubmitRequest) (string, error)
+	Cancel    func(ctx context.Context, projectID, runID string) error
+	Rerun     func(ctx context.Context, projectID, runID string) (string, error)
+	Retry     func(ctx context.Context, projectID, runID string) error
+	Stats     *statsstore.Store
+	StepLog   StepLogFunc
 	Artifacts ArtifactProvider
 	Hooks     RunHooks
 }
@@ -438,9 +444,6 @@ func (h *Handler) checkStepLog(c *gin.Context) (attempt int, ok bool) {
 	return attempt, true
 }
 
-// stepLog is the log of one attempt of the step, 0 for its current one: the
-// stored file if there is one, else the runtime's. An attempt that has not
-// started has no log.
 func (h *Handler) stepLog(ctx context.Context, projectID, runID, stepName string, attempt int) (statsapi.WorkloadState, error) {
 	r, err := h.getRun(ctx, projectID, runID)
 	if err != nil {
@@ -450,6 +453,14 @@ func (h *Handler) stepLog(ctx context.Context, projectID, runID, stepName string
 	if err != nil {
 		return statsapi.WorkloadState{}, err
 	}
+	return AttemptLog(ctx, r, steps, stepName, attempt, h.deps.StepLog)
+}
+
+// AttemptLog is the log of one attempt of r's step, 0 for its current one: the
+// stored file if there is one, else the runtime's. An attempt that has not
+// started has no log.
+func AttemptLog(ctx context.Context, r *Run, steps []*Step, stepName string, attempt int, open StepLogFunc) (statsapi.WorkloadState, error) {
+	var err error
 	log := statsapi.WorkloadState{Status: r.Status, Ended: r.Status != StatusRunning}
 	for _, row := range steps {
 		if row.StepName != stepName {
@@ -464,7 +475,7 @@ func (h *Handler) stepLog(ctx context.Context, projectID, runID, stepName string
 		if s.Attempts == 0 || attempt > s.Attempts {
 			break
 		}
-		if log.Read, log.Stored, err = h.deps.StepLog(ctx, &s); err != nil {
+		if log.Read, log.Stored, err = open(ctx, &s); err != nil {
 			return statsapi.WorkloadState{}, err
 		}
 		log.Ended = log.Ended || log.Stored

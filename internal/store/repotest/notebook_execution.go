@@ -3,6 +3,7 @@ package repotest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -228,29 +229,32 @@ func NotebookExecutionRepoSuite(t *testing.T, repo execution.Repository, project
 		}
 	})
 
-	t.Run("ExecutionPolicy_default_empty_then_set_and_overwrite", func(t *testing.T) {
-		empty, err := repo.GetExecutionPolicy(ctx, projectID)
-		if err != nil {
-			t.Fatalf("GetExecutionPolicy(no override): %v", err)
+	// Each field changes alone. A project that set only the other keeps an empty
+	// MCPPolicy, for which the caller takes the installation's default.
+	t.Run("ExecutionPolicy_changes_one_field_at_a_time", func(t *testing.T) {
+		off, on := false, true
+		want := execution.ExecutionPolicy{ArtifactContents: true}
+		check := func(what string) {
+			t.Helper()
+			if got, err := repo.GetExecutionPolicy(ctx, projectID); err != nil || got != want {
+				t.Fatalf("%s: policy = %+v, %v; want %+v", what, got, err, want)
+			}
 		}
-		if empty != "" {
-			t.Fatalf("GetExecutionPolicy(no override) = %q, want empty (caller falls back to system default)", empty)
-		}
-
-		if err := repo.SetExecutionPolicy(ctx, projectID, execution.PolicyAllowed, "admin-1"); err != nil {
-			t.Fatalf("SetExecutionPolicy: %v", err)
-		}
-		got, err := repo.GetExecutionPolicy(ctx, projectID)
-		if err != nil || got != execution.PolicyAllowed {
-			t.Fatalf("GetExecutionPolicy after set = %q, err=%v, want %q", got, err, execution.PolicyAllowed)
-		}
-
-		if err := repo.SetExecutionPolicy(ctx, projectID, execution.PolicyDisabled, "admin-2"); err != nil {
-			t.Fatalf("SetExecutionPolicy overwrite: %v", err)
-		}
-		got, err = repo.GetExecutionPolicy(ctx, projectID)
-		if err != nil || got != execution.PolicyDisabled {
-			t.Fatalf("GetExecutionPolicy after overwrite = %q, err=%v, want %q", got, err, execution.PolicyDisabled)
+		check("nothing set")
+		for _, step := range []struct {
+			change execution.ExecutionPolicyChange
+			want   execution.ExecutionPolicy
+		}{
+			{execution.ExecutionPolicyChange{ArtifactContents: &off}, execution.ExecutionPolicy{}},
+			{execution.ExecutionPolicyChange{MCPPolicy: execution.PolicyAllowed}, execution.ExecutionPolicy{MCPPolicy: execution.PolicyAllowed}},
+			{execution.ExecutionPolicyChange{ArtifactContents: &on}, execution.ExecutionPolicy{MCPPolicy: execution.PolicyAllowed, ArtifactContents: true}},
+			{execution.ExecutionPolicyChange{MCPPolicy: execution.PolicyDisabled}, execution.ExecutionPolicy{MCPPolicy: execution.PolicyDisabled, ArtifactContents: true}},
+		} {
+			if err := repo.SetExecutionPolicy(ctx, projectID, step.change, "admin-1"); err != nil {
+				t.Fatalf("SetExecutionPolicy(%+v): %v", step.change, err)
+			}
+			want = step.want
+			check(fmt.Sprintf("%+v", step.change))
 		}
 	})
 }

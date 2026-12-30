@@ -1,7 +1,6 @@
 package mcptools
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,10 +22,8 @@ type startArgs struct {
 
 func (q request) startRuns(ctx context.Context, raw json.RawMessage) (*piperMCP.ToolCallResult, error) {
 	var a startArgs
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&a); err != nil {
-		return nil, invalid("arguments: %v", err)
+	if err := decode(raw, &a); err != nil {
+		return nil, err
 	}
 	if a.TemplateVersionID == "" {
 		return nil, invalid("template_version_id is required")

@@ -5,7 +5,7 @@ import {
   approveNotebookExecution, cancelNotebookExecution, denyNotebookExecution,
   getExecutionPolicy, getNotebookExecution, getNotebookExecutionCells, listNotebookExecutions, updateExecutionPolicy,
 } from './api'
-import type { ExecutionPolicy, NotebookExecution, NotebookExecutionStatus } from './types'
+import type { ExecutionPolicyChange, NotebookExecution, NotebookExecutionStatus } from './types'
 
 export const notebookExecutionKeys = {
   all: (projectId: string) => ['notebook-executions', projectId] as const,
@@ -84,7 +84,7 @@ export function useUpdateExecutionPolicy() {
   const projectId = useProjectId()
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (policy: ExecutionPolicy) => updateExecutionPolicy(projectId, policy),
+    mutationFn: (change: ExecutionPolicyChange) => updateExecutionPolicy(projectId, change),
     onSuccess: () => client.invalidateQueries({ queryKey: notebookExecutionKeys.policy(projectId) }),
   })
 }

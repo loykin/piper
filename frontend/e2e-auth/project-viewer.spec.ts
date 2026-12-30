@@ -61,7 +61,7 @@ test('viewer and member see only the actions their project role allows', async (
   // Viewer, same tab: lands on their only project and lists only it.
   await signOut(page, admin)
   await signIn(page, viewer)
-  await expect(page).toHaveURL(new RegExp(`/ui/projects/${project}/schedules$`))
+  await expect(page).toHaveURL(new RegExp(`/ui/projects/${project}/pipelines$`))
   await expect(page.getByText(`${project} (local)`)).toBeVisible()
   await page.getByText(`${project} (local)`).click()
   await expect(page.getByRole('menuitem')).toHaveCount(1)
@@ -106,8 +106,8 @@ test('viewer and member see only the actions their project role allows', async (
   await page.goto(`/ui/projects/${project}/schedules`)
   await signOut(page, viewer)
   await signIn(page, member)
-  await expect(page).toHaveURL(new RegExp(`/ui/projects/${project}/schedules$`))
-  await expect(page.getByRole('button', { name: 'New Schedule', exact: true })).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/ui/projects/${project}/pipelines$`))
+  await expect(page.getByRole('button', { name: 'New Template', exact: true })).toBeVisible()
   await page.goto(`/ui/projects/${project}/credentials`)
   await expect(page.getByRole('button', { name: 'New Credential', exact: true })).toBeVisible()
   await page.goto(`/ui/projects/${project}/members`)
@@ -169,7 +169,7 @@ test('a role change, removal or project deletion shows in the open tab', async (
   await expect(page).toHaveURL(new RegExp(`/ui/projects/${project}/runs$`))
   await expect(page.getByRole('heading', { name: 'No Access to This Project' })).toBeVisible()
   await page.getByRole('link', { name: 'Go to Your Projects' }).click()
-  await expect(page).toHaveURL(new RegExp(`/ui/projects/${other}/schedules$`))
+  await expect(page).toHaveURL(new RegExp(`/ui/projects/${other}/pipelines$`))
 
   // The open project deleted: the next page's reads answer 404, and the page
   // becomes the notice rather than a page of errors.

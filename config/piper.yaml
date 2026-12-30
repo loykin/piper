@@ -109,9 +109,11 @@ runtime:
   # Bare-metal model services are host processes that keep running (and
   # keep their port) after `piper server` exits; the next start with the
   # same server.data_dir adopts them again from the PID files in
-  # <data_dir>/serving-processes/. End a service with Delete on the Serving
-  # page, or, with no server running, stop the PID in
-  # <data_dir>/serving-processes/<project>__<service>.pid.
+  # <data_dir>/serving-processes/, and starts the ones again that ended
+  # meanwhile. End a service with Delete on the Serving page. With no server
+  # running, stop the PID in
+  # <data_dir>/serving-processes/<project>__<service>.pid; the next start
+  # runs the service again.
   baremetal:
     meta_dir: ./piper-data/pipeline-meta
     concurrency: 4

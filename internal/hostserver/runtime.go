@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/process"
 	"github.com/loykin/piper/internal/redact"
 	"github.com/loykin/piper/internal/workloadlog"
@@ -41,6 +42,7 @@ func (s Server) Endpoint() string { return fmt.Sprintf("http://127.0.0.1:%d", s.
 // Exit is how a server ended.
 type Exit struct {
 	Failed   bool
+	Lost     bool   // it was gone when Piper started, and nothing tells how it ended
 	LastLine string // of its log, when it failed; not masked
 }
 
@@ -173,7 +175,7 @@ func (r *Runtime) Recover(ctx context.Context) error {
 		go r.awaitReady(a, Launch{})
 		return func(e Exit) { go r.exited(a, exitOutcome(Exit{Failed: e.Failed}, noOutput)) }
 	}, func(s Server, e Exit) {
-		r.tell(s, exitOutcome(Exit{Failed: e.Failed}, noOutput))
+		r.tell(s, exitOutcome(Exit{Failed: e.Failed, Lost: e.Lost}, noOutput))
 	})
 }
 
@@ -313,6 +315,8 @@ func (r *Runtime) tell(s Server, o outcome) {
 // exitOutcome judges a server that exited on its own.
 func exitOutcome(e Exit, noOutput string) outcome {
 	switch {
+	case e.Lost:
+		return outcome{StatusStopped, history.ReasonLost}
 	case !e.Failed:
 		return outcome{status: StatusStopped}
 	case e.LastLine == "":

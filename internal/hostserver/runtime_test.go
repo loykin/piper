@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/hostserver"
 	"github.com/loykin/piper/internal/hostserver/enginetest"
 )
@@ -400,6 +401,18 @@ func TestRecoveredServerRunsWhenItAnswers(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.want(hostserver.StatusStopped)
+}
+
+// Nobody stopped one that was gone when Piper started, and nothing says it failed.
+func TestLostServersSaySo(t *testing.T) {
+	f := newFixture(t)
+	f.engine.Ended = map[string]hostserver.Exit{"gone": {Lost: true}}
+	if err := f.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.want(hostserver.StatusStopped); r.server.Name != "gone" || r.reason != history.ReasonLost {
+		t.Fatalf("report = %+v", r)
+	}
 }
 
 // What to mask in the output of a recovered server is not known.

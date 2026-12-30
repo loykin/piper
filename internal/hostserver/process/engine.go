@@ -116,7 +116,7 @@ func (e *Engine) RemoveLog(projectID, name string) error {
 }
 
 // Recover implements hostserver.Engine. How a process ended that nobody watched is
-// not known; it counts as stopped.
+// not known; it is lost.
 func (e *Engine) Recover(_ context.Context, found func(hostserver.Server) func(hostserver.Exit), ended func(hostserver.Server, hostserver.Exit)) error {
 	entries, err := os.ReadDir(e.dir)
 	if err != nil && !os.IsNotExist(err) {
@@ -143,7 +143,8 @@ func (e *Engine) Recover(_ context.Context, found func(hostserver.Server) func(h
 			exits <- over(status)
 		})
 		if err != nil || !running {
-			ended(s, over(""))
+			over("")
+			ended(s, hostserver.Exit{Lost: true})
 			continue
 		}
 		onExit := found(s)

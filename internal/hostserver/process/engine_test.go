@@ -75,7 +75,7 @@ func TestRecoverOfADeadProcess(t *testing.T) {
 	}, func(s hostserver.Server, exit hostserver.Exit) { over[s] = exit }); err != nil {
 		t.Fatal(err)
 	}
-	if exit, found := over[demo]; !found || len(over) != 1 || exit != (hostserver.Exit{}) {
+	if exit, found := over[demo]; !found || len(over) != 1 || exit != (hostserver.Exit{Lost: true}) {
 		t.Fatalf("over = %+v", over)
 	}
 	if n := fileSize(e.file(demo.ID(), ".log")); n != 0 {

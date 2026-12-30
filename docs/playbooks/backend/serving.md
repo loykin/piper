@@ -88,9 +88,15 @@
   A baremetal service outlives `piper server` on purpose: `App.Close`
   does not stop services, and
   `composeServingRuntime` calls `Recover` at the next start, which takes over
-  a living process and reports a dead one `stopped`
-  (`TestServingProcessE2E_DeployStopCrashRecover`). Don't stop services on
-  shutdown; users stop them with the Serving page's Stop (README "Model
+  a living process and reports a dead one `stopped` with the reason
+  `history.ReasonLost`: it ended with the host, or with the container that Piper
+  runs in. `App.restartLostServices` then starts such a service again as Restart
+  does, once: the model, the credentials, the port and `run.prepare` are resolved
+  anew. One that cannot start is `failed` and says why. A service stopped with
+  `StopService` has no such reason and stays stopped. provisr does not do this: its
+  `Recover` never starts a process, and what a start needs is not in its PID file
+  (`TestLostServicesAreRestartedOnStartup`). Don't stop services on
+  shutdown; users end them with the Serving page's Delete (README "Model
   serving" and the `runtime.baremetal` comment in `config/piper.yaml` say so).
   `deployService` (`service_api.go`, `resolveServiceModel`) resolves the
   source with `artifact.Resolver` (which folder) and plans it with

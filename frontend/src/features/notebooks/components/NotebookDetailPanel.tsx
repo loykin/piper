@@ -81,7 +81,7 @@ export function NotebookDetailPanel({ name, projectId }: { name: string; project
         </PanelTemplate.Section>
       )}
       {notebook.reason && (
-        <PanelTemplate.Section title="Failure Reason">
+        <PanelTemplate.Section title={notebook.status === 'failed' ? 'Failure Reason' : 'Reason'}>
           <p className="whitespace-pre-wrap break-all rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 font-mono text-[11px] text-muted-foreground">{notebook.reason}</p>
         </PanelTemplate.Section>
       )}

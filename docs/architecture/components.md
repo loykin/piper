@@ -357,7 +357,8 @@ Model services.
   what `run.prepare` installs in them;
   on k8s, one Service and, when the user asks for one, one Ingress per service;
   on baremetal, the PID, meta and log files and the work directory `internal/hostserver` keeps in
-  `server.data_dir/serving-processes/`, which `Recover` adopts at startup.
+  `server.data_dir/serving-processes/`, which `Recover` adopts at startup;
+  a service that ended while Piper was not running is started again then.
   Manager writes rows and runtime fields (`Upsert`, `SetRuntime`);
   the sink writes status+reason+endpoint only (`SetStatusEndpoint`).
 - **Interfaces**: an instance of `folderserver.Driver`, whose drivers run a program

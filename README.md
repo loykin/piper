@@ -590,10 +590,13 @@ A bare-metal serving process is not a child that dies with the server: it
 keeps running, and keeps its port, after `piper server` exits. The next
 `piper server` start with the same `server.data_dir` adopts it again from the
 PID files in `<server.data_dir>/serving-processes/` and shows it as running
-once it answers; one that died meanwhile shows as stopped. To end a service, use Delete on the
-Serving page. With no server running, stop the process whose PID is in
-`<server.data_dir>/serving-processes/<project>__<service>.pid`; the next
-start reports that service as stopped.
+once it answers. One that ended meanwhile, with the host or with the container
+Piper runs in, is started again from the same run; if that fails, the service
+says why. A notebook server or a TensorBoard that ended meanwhile stays stopped.
+
+To end a service, use Delete on the Serving page. With no server running, stop the
+process whose PID is in `<server.data_dir>/serving-processes/<project>__<service>.pid`;
+the next start of Piper runs the service again.
 
 ### Uploaded models
 

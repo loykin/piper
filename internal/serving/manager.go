@@ -172,6 +172,18 @@ func (m *Manager) Stop(ctx context.Context, projectID, name string) error {
 	return nil
 }
 
+// IsLost says whether svc ended without a stop and without a failure of its own:
+// it went away while Piper was not running (history.ReasonLost).
+func (svc *Service) IsLost() bool {
+	return svc.Status == StatusStopped && svc.Reason == history.ReasonLost
+}
+
+// Fail records why a service that ended cannot run again. One that failed
+// already keeps its reason.
+func (m *Manager) Fail(ctx context.Context, projectID, name, reason string) error {
+	return m.status.Update(ctx, projectID, name, StatusFailed, reason, "")
+}
+
 // Logs reads the service's log where its runtime keeps it.
 func (m *Manager) Logs(ctx context.Context, svc *Service, cursor string, follow bool, emit func(workloadlog.Line) error) error {
 	return m.driver.Logs(ctx, svc.server(), cursor, follow, emit)

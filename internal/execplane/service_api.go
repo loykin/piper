@@ -3,9 +3,11 @@ package execplane
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/loykin/piper/internal/artifact"
 	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/serving"
 )
 
@@ -100,6 +102,49 @@ func (p *App) RestartService(ctx context.Context, projectID, name string) error 
 	// resolver answers artifact.ErrNotFound.
 	_, err = p.deployService(ctx, projectID, []byte(rec.YAML), rec.RunID)
 	return err
+}
+
+// restartLostServices starts the services again that ended while Piper was not
+// running, on bare metal with the host or the container Piper is in. Nobody
+// stopped them, and on docker and k8s they would still run. One that cannot
+// start is failed, so that it is tried once and says why. A server that stops
+// meanwhile leaves the rest to its next start.
+func (p *App) restartLostServices(ctx context.Context) {
+	projects, err := p.repos.Project.List(ctx)
+	if err != nil {
+		slog.Warn("cannot look for services to start again", "err", err)
+		return
+	}
+	for _, pr := range projects {
+		services, err := p.repos.Serving.List(ctx, pr.ID, 0, 0)
+		if err != nil {
+			slog.Warn("cannot look for services to start again", "project_id", pr.ID, "err", err)
+			continue
+		}
+		for _, listed := range services {
+			if !listed.IsLost() {
+				continue
+			}
+			// Somebody can have restarted or deleted it since it was listed.
+			svc, err := p.repos.Serving.Get(ctx, pr.ID, listed.Name)
+			if err != nil || svc == nil || !svc.IsLost() {
+				continue
+			}
+			// It stays the deployment of who deployed it.
+			err = p.RestartService(security.WithIdentity(ctx, &security.Identity{ID: svc.CreatedBy}), pr.ID, svc.Name)
+			if ctx.Err() != nil {
+				return
+			}
+			if err == nil {
+				slog.Info("service started again", "project_id", pr.ID, "name", svc.Name)
+				continue
+			}
+			slog.Warn("service could not be started again", "project_id", pr.ID, "name", svc.Name, "err", err)
+			if err := p.serving.manager.Fail(ctx, pr.ID, svc.Name, "could not be started again after Piper restarted: "+err.Error()); err != nil {
+				slog.Warn("record service failure", "project_id", pr.ID, "name", svc.Name, "err", err)
+			}
+		}
+	}
 }
 
 func (p *App) ListServices(ctx context.Context) ([]*serving.Service, error) {

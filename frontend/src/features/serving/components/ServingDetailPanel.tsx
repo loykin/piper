@@ -61,7 +61,7 @@ export function ServingDetailPanel({ name }: { name: string }) {
         </PanelTemplate.Section>
       )}
       {service.reason && (
-        <PanelTemplate.Section title="Failure Reason">
+        <PanelTemplate.Section title={service.status === 'failed' ? 'Failure Reason' : 'Reason'}>
           <p className="whitespace-pre-wrap break-all rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 font-mono text-[11px] text-muted-foreground">{service.reason}</p>
         </PanelTemplate.Section>
       )}

@@ -92,7 +92,9 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
 - A step's time limit is its command's. Reading the result after the exit does not count.
 - Notebook and serving local drivers' `Recover` is called once, right after
   construction in `internal/execplane/runtime_composition.go`. Without it a
-  restart leaves records `running` for workloads that died meanwhile. It finds
+  restart leaves records `running` for workloads that died meanwhile. A process
+  that is gone ends `stopped` with `history.ReasonLost`; only services are started
+  again ([serving](serving.md#drivers)). It finds
   only what the runtime has, so a start must reach the runtime at once
   ([execution model](../../architecture/execution-model.md)).
 - A process on the host never writes to a pipe held by the server: once the

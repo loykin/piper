@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/execstore"
@@ -51,7 +52,7 @@ func TestNotebookLocalRuntimeRecoversOnStartup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if nb.Status != notebook.StatusStopped {
-		t.Fatalf("status after startup = %q, want %q", nb.Status, notebook.StatusStopped)
+	if nb.Status != notebook.StatusStopped || nb.Reason != history.ReasonLost {
+		t.Fatalf("after startup = %q %q, want stopped and why", nb.Status, nb.Reason)
 	}
 }

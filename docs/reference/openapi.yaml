@@ -3011,7 +3011,8 @@ components:
         server runs, service deployments). An entry is written when the
         instance ends: status is stopped or failed, never a live status;
         reason is the failure message for failed, and for stopped it is empty
-        after a user stop and "replaced" when a redeploy ended it.
+        after a user stop, "replaced" when a redeploy ended it and "ended while
+        Piper was not running" when nobody saw it end.
       properties:
         id: { type: integer }
         project_id: { type: string }

@@ -540,10 +540,14 @@ func New(cfg Config) (*App, error) {
 		slog.Warn("load schedules from repo failed", "err", err)
 	}
 
-	p.wg.Add(1)
+	p.wg.Add(2)
 	go func() {
 		defer p.wg.Done()
 		p.runCleanup(p.ctx)
+	}()
+	go func() { // a model may have to be fetched first
+		defer p.wg.Done()
+		p.restartLostServices(p.ctx)
 	}()
 	return p, nil
 }

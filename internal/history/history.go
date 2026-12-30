@@ -5,8 +5,8 @@
 //
 // End status rule, the same for both histories: Status is the end status,
 // stopped or failed, never a live status. Reason is the failure message for
-// failed; for stopped it is empty when a user stop ended the instance and
-// ReasonReplaced when a redeploy did.
+// failed; for stopped it is empty when a user stop ended the instance,
+// ReasonReplaced when a redeploy did and ReasonLost when nobody saw it end.
 package history
 
 import (
@@ -27,6 +27,10 @@ const (
 
 // ReasonReplaced is the reason of an instance a redeploy ended.
 const ReasonReplaced = "replaced"
+
+// ReasonLost is the reason of an instance on this host that was gone when Piper
+// started again: with the host or the container that Piper ran in, or on its own.
+const ReasonLost = "ended while Piper was not running"
 
 // Record is the stored part every history row has. The column names are
 // the tables' own; the wire names are Entry's.

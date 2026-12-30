@@ -7,8 +7,8 @@ import { fmtDate, fmtDuration } from '@/lib/format'
 
 /**
  * One ended instance. `status` is how it ended; `reason` is the failure
- * message for `failed`, and for `stopped` empty after a user stop or
- * "replaced" when a redeploy ended it.
+ * message for `failed`, and for `stopped` empty after a user stop,
+ * "replaced" when a redeploy ended it, or that nobody saw it end.
  */
 export interface HistoryEntry {
   id: number

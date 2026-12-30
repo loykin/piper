@@ -33,6 +33,30 @@ scheduler, or full model-governance platform.
 
 ## Quick start
 
+### Download and run
+
+Every [release](https://github.com/loykin/piper/releases) has the server with its UI
+for Linux and macOS, as `piper_<linux|darwin>_<amd64|arm64>.tar.gz`. On an
+Apple Silicon Mac:
+
+```bash
+curl -L https://github.com/loykin/piper/releases/latest/download/piper_darwin_arm64.tar.gz | tar xz
+./piper server
+```
+
+The archive holds `piper` and a `config/piper.yaml` for a single-node bare-metal
+runtime. For a container, see [Docker deployment](#docker-deployment).
+
+Open <http://localhost:8080>. On the first visit, Piper asks you to create the
+initial system administrator and offers to add an example pipeline. To see the
+whole way once: run `example-house-price` from Templates, open the run, choose
+Deploy on its `model` artifact, and deploy the service. **Open** on the service
+calls the model.
+
+![The example pipeline in the editor](docs/assets/editor.png)
+
+![The model of a run, deployed as a service](docs/assets/service.png)
+
 ### Build and run from this repository
 
 Requirements:
@@ -46,16 +70,6 @@ pnpm --dir frontend install
 make build
 ./bin/piper server
 ```
-
-Open <http://localhost:8080>. On the first visit, Piper asks you to create the
-initial system administrator and offers to add an example pipeline. To see the
-whole way once: run `example-house-price` from Templates, open the run, choose
-Deploy on its `model` artifact, and deploy the service. **Open** on the service
-calls the model.
-
-![The example pipeline in the editor](docs/assets/editor.png)
-
-![The model of a run, deployed as a service](docs/assets/service.png)
 
 The checked-in [`config/piper.yaml`](config/piper.yaml) configures a
 single-node bare-metal runtime. The server:
@@ -88,8 +102,8 @@ go install github.com/loykin/piper/cmd/piper@latest
 ```
 
 This builds the API/CLI only — `/ui/` responds 503 ("UI not built into this
-binary"). The admin UI is embedded only in the container images and in what
-`make build` builds, which runs the frontend build first;
+binary"). The admin UI is embedded in the binaries of a release, in the container
+images and in what `make build` builds, which runs the frontend build first;
 see [Development](#development) to build it yourself.
 
 `runtime.type` is required for a standalone server (only a Home that
@@ -761,7 +775,7 @@ bounds an idle MCP session ([`config/piper.yaml`](config/piper.yaml)).
 
 `ghcr.io/loykin/piper:<version>`, such as `v0.0.1`, is the image of a release, for
 linux/amd64, and `latest` is the newest release, which the checked-in manifests
-use. A version with a suffix, such as `v0.0.1-dev.0`, is a pre-release and does not
+use. The release on GitHub has the same version as binaries for Linux and macOS. A version with a suffix, such as `v0.0.1-dev.0`, is a pre-release and does not
 move `latest`. `dev` is the newest commit of `master`. The pods a k8s installation starts run
 the image of the same version as the server, whichever tag it was started from.
 `piper --version` prints what a binary was built from.

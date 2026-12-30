@@ -1,9 +1,9 @@
 name: Release
 
 # A version tag produces ghcr.io/<owner>/piper:<tag> and :latest, then the
-# GitHub Release. A version with a suffix, such as v0.0.1-dev.0, is a
-# pre-release and leaves :latest alone. The tests are ci.yml's: tag a commit
-# whose CI is green.
+# GitHub Release with the binaries for Linux and macOS. A version with a suffix,
+# such as v0.0.1-dev.0, is a pre-release and leaves :latest alone. The tests are
+# ci.yml's: tag a commit whose CI is green.
 on:
   push:
     tags: ["v*"]
@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   publish:
-    name: Publish to GHCR
+    name: Build and publish to GHCR
     runs-on: ubuntu-latest
     env:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -58,10 +58,23 @@ jobs:
 
       # -tags builtinassets is required — without it this embeds nothing
       # and ships a UI-less server as :latest. See internal/ui/ui_embed.go.
-      - name: Build linux binary
+      # The image takes its binary from the same build. An archive has the server,
+      # its sample configuration and the license, and no version in its name, so
+      # that releases/latest/download/<name> always works.
+      - name: Build binaries
         run: |
-          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
-            go build -tags builtinassets -ldflags="-s -w" -o bin/piper-amd64 ./cmd/piper
+          for platform in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            os=${platform%/*} arch=${platform#*/}
+            dir=bin/${os}_${arch}
+            GOOS=${os} GOARCH=${arch} CGO_ENABLED=0 \
+              go build -tags builtinassets -ldflags="-s -w" -o "${dir}/piper" ./cmd/piper
+            mkdir -p bin/release "${dir}/config"
+            cp LICENSE "${dir}/"
+            cp config/piper.yaml "${dir}/config/"
+            tar -C "${dir}" -czf "bin/release/piper_${os}_${arch}.tar.gz" piper config LICENSE
+          done
+          cp bin/linux_amd64/piper bin/piper-amd64
+          cd bin/release && sha256sum -- *.tar.gz > checksums.txt && cat checksums.txt
 
       # Go takes the version from the tag of the checkout.
       - name: Check that the binary has the tag's version
@@ -87,6 +100,13 @@ jobs:
             docker push "${image}"
           done
 
+      - name: Hand the binaries to the release
+        uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: bin/release/
+          if-no-files-found: error
+
   release:
     name: Create GitHub Release
     runs-on: ubuntu-latest
@@ -94,8 +114,16 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Get the binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: release/
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
+          files: release/*
+          fail_on_unmatched_files: true
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}

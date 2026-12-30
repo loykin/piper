@@ -144,7 +144,7 @@ task's `project_id` names the project, and the agent needs the task's
   into parameters and `proto.BuiltinVars` for retry, recovery and rerun; a
   new input needs a column on `runs` and a line there, or it is lost on all
   three (`TestRunInputsSurvive`). A rerun has its own `RunStartedAt`, keeps
-  the experiment and has no `schedule_id`: it would use up the schedule's
+  the experiment and the name as it is now, and has no `schedule_id`: it would use up the schedule's
   `max_runs`.
 
 ## Schedules

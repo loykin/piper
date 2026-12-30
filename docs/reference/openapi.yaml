@@ -489,6 +489,25 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/RunDetail" }
+    patch:
+      x-piper-role: member
+      description: Names the run. It stays the same run, whatever its status.
+      parameters:
+        - $ref: "#/components/parameters/RunID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PatchRunRequest" }
+      responses:
+        "200":
+          description: The run with its new name.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Run" }
+        "400":
+          description: The body has no name.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/runs/{id}/cancel:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -511,7 +530,7 @@ paths:
         - $ref: "#/components/parameters/RunID"
       responses:
         "201":
-          description: A new run with the same pipeline, parameters, experiment and scheduled interval was started from the beginning.
+          description: A new run with the same pipeline, parameters, experiment, name and scheduled interval was started from the beginning.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/RunCreated" }
@@ -2838,6 +2857,7 @@ components:
       properties:
         id: { type: string }
         project_id: { type: string }
+        name: { type: string, description: "What a person calls the run; absent when it has none. Not unique, and no step receives it." }
         schedule_id: { type: string }
         experiment: { type: string }
         pipeline_name: { type: string }
@@ -3113,6 +3133,12 @@ components:
         yaml: { type: string }
         params: { type: object, additionalProperties: true }
         experiment: { type: string }
+        name: { type: string }
+    PatchRunRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, description: An empty name removes it. }
     RunCreated:
       type: object
       required: [run_id]
@@ -3193,10 +3219,12 @@ components:
     RunPipelineTemplateRequest:
       type: object
       properties:
+        name: { type: string }
         params: { type: object, additionalProperties: true }
     SweepTrial:
       type: object
       properties:
+        name: { type: string, description: What to call this run. }
         params: { type: object, additionalProperties: true }
     SweepRequest:
       type: object

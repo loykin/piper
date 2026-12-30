@@ -33,12 +33,13 @@ function RunBody({ template, onClose, onStarted }: {
 }) {
   const run = useRunPipeline()
   const params = useMemo(() => templateParams(template.yaml), [template.yaml])
+  const [name, setName] = useState('')
   const [entered, setEntered] = useState<Record<string, string>>({})
 
   function start() {
     if (run.isPending) return
     run.mutate(
-      { id: template.id, req: { params: runParams(params, entered) } },
+      { id: template.id, req: { ...(name.trim() && { name }), params: runParams(params, entered) } },
       { onSuccess: result => onStarted(result.run_id) },
     )
   }
@@ -57,6 +58,9 @@ function RunBody({ template, onClose, onStarted }: {
         className="max-h-[50vh] space-y-3 overflow-y-auto"
         onSubmit={event => { event.preventDefault(); start() }}
       >
+        <FormField label="Run Name" htmlFor="run-name">
+          <Input id="run-name" className="h-8 text-sm" placeholder="Optional" value={name} onChange={event => setName(event.target.value)} />
+        </FormField>
         {params.map(({ name, values }) => (
           <FormField key={name} label={name} htmlFor={`run-param-${name}`}>
             <Input

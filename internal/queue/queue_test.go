@@ -56,6 +56,8 @@ func (r *memoryRunRepo) List(context.Context, string, run.RunFilter) ([]*run.Run
 func (r *memoryRunRepo) ReopenFailed(context.Context, string, string) (bool, error) {
 	return false, nil
 }
+func (*memoryRunRepo) Rename(context.Context, string, string, string) error { return nil }
+
 func (r *memoryRunRepo) FinalizeStatusCAS(_ context.Context, _, id, to string, _ *time.Time) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

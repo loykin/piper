@@ -357,16 +357,17 @@ func TestRunAndSweepStartFromTheVersion(t *testing.T) {
 	tpl := &Template{ProjectID: "proj-1", ID: "tpl-1", Name: "nbpipe", Version: 1,
 		YAML: "apiVersion: piper/v1\nkind: Pipeline\nmetadata:\n  name: nbpipe\nspec:\n  steps:\n    - name: train\n      run:\n        path: train.ipynb\n        command: [sh, -c, 'papermill \"$PIPER_SCRIPT_PATH\" out.ipynb']\n"}
 	var runVersion, sweepVersion, gotExperiment string
-	var gotTrials []map[string]any
+	var gotTrials []SweepTrial
+	var runName string
 	handler := NewHandler(HandlerDeps{
 		Templates: &stubTemplateRepo{templates: map[string]*Template{"tpl-1": tpl}},
 		Parse:     pipeline.Parse, ValidatePipeline: acceptPipeline,
-		StartRun: func(_ context.Context, templateVersionID string, _ map[string]any) (string, error) {
-			runVersion = templateVersionID
+		StartRun: func(_ context.Context, templateVersionID string, req RunRequest) (string, error) {
+			runVersion, runName = templateVersionID, req.Name
 			return "r0", nil
 		},
-		StartSweep: func(_ context.Context, templateVersionID, experiment string, trials []map[string]any) ([]string, error) {
-			sweepVersion, gotExperiment, gotTrials = templateVersionID, experiment, trials
+		StartSweep: func(_ context.Context, templateVersionID string, req SweepRequest) ([]string, error) {
+			sweepVersion, gotExperiment, gotTrials = templateVersionID, req.Experiment, req.Runs
 			return []string{"r1", "r2"}, nil
 		},
 	})
@@ -378,20 +379,20 @@ func TestRunAndSweepStartFromTheVersion(t *testing.T) {
 	})))
 
 	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/projects/proj-1/pipeline-templates/tpl-1/run", strings.NewReader(`{}`)))
-	if rec.Code != http.StatusCreated || runVersion != "tpl-1" || rec.Body.String() != `{"run_id":"r0"}` {
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/projects/proj-1/pipeline-templates/tpl-1/run", strings.NewReader(`{"name":"first"}`)))
+	if rec.Code != http.StatusCreated || runVersion != "tpl-1" || runName != "first" || rec.Body.String() != `{"run_id":"r0"}` {
 		t.Fatalf("run: status = %d, version = %q, body = %s", rec.Code, runVersion, rec.Body.String())
 	}
 
 	rec = httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/projects/proj-1/pipeline-templates/tpl-1/sweep",
-		strings.NewReader(`{"experiment":" lr ","runs":[{"params":{"lr":0.1}},{"params":{"lr":0.01}}]}`))
+		strings.NewReader(`{"experiment":" lr ","runs":[{"params":{"lr":0.1}},{"name":"low","params":{"lr":0.01}}]}`))
 	req.Header.Set("Content-Type", "application/json")
 	router.ServeHTTP(rec, req)
 	if rec.Code != http.StatusCreated || rec.Body.String() != `{"experiment":"lr","run_ids":["r1","r2"]}` {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
-	if sweepVersion != "tpl-1" || gotExperiment != "lr" || len(gotTrials) != 2 || gotTrials[1]["lr"] != 0.01 {
+	if sweepVersion != "tpl-1" || gotExperiment != "lr" || len(gotTrials) != 2 || gotTrials[1].Params["lr"] != 0.01 || gotTrials[1].Name != "low" {
 		t.Fatalf("version = %q, experiment = %q, trials = %v", sweepVersion, gotExperiment, gotTrials)
 	}
 

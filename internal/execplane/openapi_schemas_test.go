@@ -125,6 +125,7 @@ var openAPISchemaTypes = []schemaBinding{
 	{"PatchAlertRuleRequest", goTypeOf[alerting.PatchRequest](), requestSchema},
 	// runs (internal/pipeline/run)
 	{"SubmitRunRequest", goTypeOf[run.SubmitRequest](), requestSchema},
+	{"PatchRunRequest", goTypeOf[run.PatchRequest](), requestSchema},
 	{"RunCreated", goTypeOf[run.RunCreatedResponse](), responseSchema},
 	{"StepInput", goTypeOf[run.StepInput](), responseSchema},
 	{"Run", goTypeOf[run.RunResponse](), responseSchema},

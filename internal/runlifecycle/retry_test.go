@@ -166,7 +166,7 @@ func TestRunInputsSurvive(t *testing.T) {
 	scheduledAt := time.Date(2026, 5, 29, 10, 0, 0, 0, time.UTC)
 	intervalEnd := scheduledAt.Add(time.Hour)
 	id, err := f.m.StartRun(f.ctx, pl, dag, StartRunOptions{
-		ProjectID: "project-a", ScheduleID: "hourly", Experiment: "exp", YAML: sweepYAML,
+		ProjectID: "project-a", ScheduleID: "hourly", Experiment: "exp", Name: " night ", YAML: sweepYAML,
 		Params: map[string]any{"lr": 0.5},
 		Vars:   proto.BuiltinVars{ScheduledAt: &scheduledAt, DataIntervalEnd: &intervalEnd},
 	})
@@ -208,7 +208,7 @@ func TestRunInputsSurvive(t *testing.T) {
 	if !reflect.DeepEqual(again[:3], first[:3]) || again[3] == first[3] {
 		t.Errorf("rerun inputs = %v, want %v with a new start time", again, first)
 	}
-	if r := f.wantRun(t, rerunID, run.StatusSuccess); r.Experiment != "exp" || r.ScheduleID != "" {
-		t.Errorf("rerun = experiment %q schedule %q, want exp and no schedule", r.Experiment, r.ScheduleID)
+	if r := f.wantRun(t, rerunID, run.StatusSuccess); r.Experiment != "exp" || r.Name != "night" || r.ScheduleID != "" {
+		t.Errorf("rerun = experiment %q name %q schedule %q, want exp, night and no schedule", r.Experiment, r.Name, r.ScheduleID)
 	}
 }

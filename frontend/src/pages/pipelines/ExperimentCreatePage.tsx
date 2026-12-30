@@ -31,7 +31,7 @@ const schema = z.object({
   trials: z.custom<TrialsDraft | null>().superRefine((draft, ctx) => {
     if (!draft) return
     if (draft.error) ctx.addIssue({ code: 'custom', message: draft.error })
-    else if (parseTrials(draft.json).every(trial => Object.keys(trial).length === 0)) {
+    else if (parseTrials(draft.json).every(trial => Object.keys(trial.params).length === 0)) {
       ctx.addIssue({ code: 'custom', message: 'Give at least one run a parameter value.' })
     }
   }),
@@ -73,7 +73,7 @@ export default function ExperimentCreatePage() {
       await createSweep.mutateAsync({
         templateId: pipeline.id,
         experiment: values.experiment.trim(),
-        runs: parseTrials(values.trials.json).map(params => ({ params })),
+        runs: parseTrials(values.trials.json),
       })
       void navigate(listPath)
     } catch (cause) {

@@ -103,6 +103,42 @@ test('a retry sent from elsewhere reaches the log of an open page', async ({ pag
   await expect(search).toHaveValue('attempt')
 })
 
+test('a run is named, renamed and rerun under the same name', async ({ page, request }) => {
+  const name = `named-${Date.now()}`
+  const template = (await (await ok(await request.post(`${api}/pipeline-templates`, { data: { yaml: `apiVersion: piper/v1
+kind: Pipeline
+metadata: {name: ${name}}
+spec:
+  steps:
+    - name: hello
+      run: {command: [echo, hello]}
+` } }))).json()) as { id: string }
+  const { run_id: id } = (await (await ok(await request.post(`${api}/pipeline-templates/${template.id}/run`, { data: { name: ' first try ' } }))).json()) as { run_id: string }
+  await page.goto('/ui/projects/e2e/runs')
+  const row = page.getByRole('row').filter({ hasText: id })
+  await expect(row).toContainText('first try')
+  // An action that is not available still says what it is, and does nothing.
+  const retry = row.getByRole('button', { name: 'Retry', exact: true })
+  await expect(retry).toBeDisabled()
+  await retry.hover()
+  await expect(page.getByText('Retry: only for a failed run')).toBeVisible()
+  await retry.click({ force: true })
+  await expect(page.locator('.side-panel-panel')).toHaveCount(0)
+
+  await page.goto(`/ui/projects/e2e/runs/${id}`)
+  await page.getByRole('button', { name: 'Rename Run' }).click()
+  await expect(page.locator('#run-name')).toHaveValue('first try')
+  await page.locator('#run-name').fill('second try')
+  await page.locator('#run-name').press('Enter')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByText('second try')).toBeVisible()
+  const rerun = page.getByRole('button', { name: 'Rerun', exact: true })
+  await expect(rerun).toBeEnabled({ timeout: 20_000 })
+  await rerun.click()
+  await expect(page).not.toHaveURL(new RegExp(`/runs/${id}$`))
+  await expect(page.getByText('second try')).toBeVisible()
+})
+
 test('retry from the list and the panel, and a refused retry says why', async ({ page, request }) => {
   const gate = `retry-list-${Date.now()}`
   const id = await failedRun(request, gate)

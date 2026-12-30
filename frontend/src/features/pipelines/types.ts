@@ -19,6 +19,7 @@ export interface CreatePipelineRequest {
 }
 
 export interface TriggerRunRequest {
+  name?: string
   params?: Record<string, unknown>
 }
 

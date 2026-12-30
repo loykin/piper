@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { comparisonFields, metricDelta, parameterCell, parameterFields, sortByMetric } from './comparison'
+import { comparisonFields, metricDelta, parameterCell, parameterFields, runLabels, sortByMetric } from './comparison'
 
 const snapshot = (effective: Record<string, unknown>) => ({
   step_inputs: { fit: { defaults: { seed: 0, opts: { a: 1, b: 2 } }, effective } },
@@ -38,4 +38,9 @@ describe('experiment comparison', () => {
     expect(metricDelta(1, undefined)).toBeUndefined()
     expect(metricDelta(undefined, 2)).toBeUndefined()
   })
+})
+
+it('runs are called by name, by the end of the ID without one, and by both when a name repeats', () => {
+  expect(runLabels([{ id: 'p-11111111', name: 'big' }, { id: 'p-22222222', name: 'big' }, { id: 'p-33333333', name: 'small' }, { id: 'p-44444444' }]))
+    .toEqual({ 'p-11111111': 'big (11111111)', 'p-22222222': 'big (22222222)', 'p-33333333': 'small', 'p-44444444': '44444444' })
 })

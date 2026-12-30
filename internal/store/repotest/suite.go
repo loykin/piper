@@ -306,6 +306,7 @@ func RunRepoSuite(t *testing.T, repo run.Repository, steps run.StepRepository, p
 		r := &run.Run{
 			ID:              uuid.NewString(),
 			ProjectID:       projectID,
+			Name:            "first",
 			PipelineName:    "test-pipeline",
 			PipelineVersion: 3,
 			Status:          run.StatusRunning,
@@ -332,6 +333,18 @@ func RunRepoSuite(t *testing.T, repo run.Repository, steps run.StepRepository, p
 		}
 		if got.Status != r.Status {
 			t.Errorf("Status mismatch: got %q want %q", got.Status, r.Status)
+		}
+		if err := repo.Rename(ctx, "another-project", r.ID, "theirs"); err != nil {
+			t.Fatalf("Rename in another project: %v", err)
+		}
+		if got, err := repo.Get(ctx, projectID, r.ID); err != nil || got.Name != "first" {
+			t.Errorf("name after another project's rename = %+v, %v; want first", got, err)
+		}
+		if err := repo.Rename(ctx, projectID, r.ID, "second"); err != nil {
+			t.Fatalf("Rename: %v", err)
+		}
+		if got, err := repo.Get(ctx, projectID, r.ID); err != nil || got.Name != "second" || got.Status != r.Status || got.PipelineName != r.PipelineName {
+			t.Errorf("run after a rename = %+v, %v; want only the name changed", got, err)
 		}
 		again := *r
 		again.PipelineName = "second"

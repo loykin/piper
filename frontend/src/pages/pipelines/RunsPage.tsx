@@ -35,7 +35,7 @@ function RunsPageInner() {
   const [nameFilter, setNameFilter] = useState('')
   // Filters only the current page — not server-side yet, same accepted
   // trade-off as CredentialsPage's kind filter.
-  const filteredRuns = useTextFilter(data?.items, nameFilter, r => r.pipeline_name)
+  const filteredRuns = useTextFilter(data?.items, nameFilter, r => `${r.pipeline_name} ${r.name ?? ''}`)
 
   // Deleting the last row of the last page shrinks `total` below what
   // pageIndex needs, leaving the grid showing an empty page. This
@@ -100,12 +100,12 @@ function RunsPageInner() {
       <DataBodyTemplate.Body>
         <DataBodyTemplate.Resource
           toolbarLeft={
-            <div className="w-48">
+            <div className="w-56">
               <FilterInput
                 config={{
                   key: 'runSearch',
                   type: 'text',
-                  placeholder: 'Search by pipeline…',
+                  placeholder: 'Search pipeline or name…',
                   display: { size: 'sm', leadingIcon: <Search /> },
                 }}
                 value={nameFilter}

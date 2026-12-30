@@ -35,7 +35,7 @@ export function ExperimentDetailPanel({ experiment }: { experiment: string }) {
       }
       footer={
         <p className="text-xs text-muted-foreground">
-          {count} run{count !== 1 ? 's' : ''} · Select a run ID to compare metrics. Highlighted inputs differ from defaults.
+          {count} run{count !== 1 ? 's' : ''} · Select a run to compare metrics. Highlighted inputs differ from defaults.
         </p>
       }
     >

@@ -1057,7 +1057,43 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** @description Names the run. It stays the same run, whatever its status. */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    id: components["parameters"]["RunID"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PatchRunRequest"];
+                };
+            };
+            responses: {
+                /** @description The run with its new name. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Run"];
+                    };
+                };
+                /** @description The body has no name. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
         trace?: never;
     };
     "/api/projects/{project_id}/runs/{id}/cancel": {
@@ -1123,7 +1159,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description A new run with the same pipeline, parameters, experiment and scheduled interval was started from the beginning. */
+                /** @description A new run with the same pipeline, parameters, experiment, name and scheduled interval was started from the beginning. */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -6020,6 +6056,8 @@ export interface components {
         Run: {
             id?: string;
             project_id?: string;
+            /** @description What a person calls the run; absent when it has none. Not unique, and no step receives it. */
+            name?: string;
             schedule_id?: string;
             experiment?: string;
             pipeline_name?: string;
@@ -6312,6 +6350,11 @@ export interface components {
                 [key: string]: unknown;
             };
             experiment?: string;
+            name?: string;
+        };
+        PatchRunRequest: {
+            /** @description An empty name removes it. */
+            name: string;
         };
         RunCreated: {
             run_id: string;
@@ -6374,11 +6417,14 @@ export interface components {
             volume_id?: string;
         };
         RunPipelineTemplateRequest: {
+            name?: string;
             params?: {
                 [key: string]: unknown;
             };
         };
         SweepTrial: {
+            /** @description What to call this run. */
+            name?: string;
             params?: {
                 [key: string]: unknown;
             };

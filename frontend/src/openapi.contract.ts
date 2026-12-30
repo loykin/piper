@@ -45,7 +45,7 @@ import type {
 } from '@/features/pipelines/types'
 import type { CreateProjectRequest, Project } from '@/features/projects/types'
 import type {
-  ExperimentSummary, Run, RunCreated, RunDetail, RunMetric, RunStatus, Step, StepInput,
+  ExperimentSummary, PatchRunRequest, Run, RunCreated, RunDetail, RunMetric, RunStatus, Step, StepInput,
   StepArtifacts, SweepRequest, SweepResponse, SweepTrial,
 } from '@/features/runs/types'
 import type {
@@ -151,6 +151,7 @@ export type OpenAPIContract = [
   Check<Mirrors<StepInput, 'StepInput'>>,
   Check<Mirrors<Run, 'Run'>>,
   Check<Mirrors<RunDetail, 'RunDetail'>>,
+  Check<Mirrors<PatchRunRequest, 'PatchRunRequest'>>,
   Check<Mirrors<RunCreated, 'RunCreated'>>,
   Check<Mirrors<RunStatus, 'RunStatus'>>,
   Check<Mirrors<Step, 'Step'>>,

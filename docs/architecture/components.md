@@ -139,7 +139,8 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
   and keeps a run that a service was deployed from or a TensorBoard shows: retention skips it.
 - **Owns**: `runs` rows (create, delete) including `template_version_id`,
   `pipeline_version` (the version's number) and `data_interval_end`, all fixed
-  at start; initial `steps` rows (`pending`); the way back on a retry, `runs.status`
+  at start; `name`, a person's label that need not be unique, is no workload
+  input and can change at any time (`PATCH /runs/{id}`); initial `steps` rows (`pending`); the way back on a retry, `runs.status`
   `failed` → `running` and its unfinished steps → `pending`
   (`ReopenFailed`, one transaction); local run workspaces
   under `OutputDir/work/projects/<p>/runs/<pipeline>/<run>/` (`objectkey`), deleted
@@ -590,6 +591,8 @@ React app embedded in the binary.
   typed JSON by step and key, ignoring object key order and distinguishing
   missing values from null. Sort by metric over the values shown, with the
   API's order, not with a second request, and keep the baseline by run ID.
+  Call a run by its name, else by the end of its ID, and by both when two
+  compared runs share a name (`runLabels`).
   A run whose metrics failed to load shows Unavailable, not a missing value.
   Show current minus baseline only when both have the same step and metric.
   The list's panel and the page `experiments/{name}/compare` show the same

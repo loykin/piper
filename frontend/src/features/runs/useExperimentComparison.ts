@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { comparisonFields, parameterFields, sortByMetric, type MetricSort } from './comparison'
+import { comparisonFields, parameterFields, runLabels, sortByMetric, type MetricSort } from './comparison'
 import { useExperimentMetrics, useRuns } from './hooks'
 import { groupRunMetrics } from './metrics'
 import type { RunMetricValues } from './types'
@@ -27,6 +27,7 @@ export function useExperimentComparison(experiment: string) {
     pending,
     /** In the order of the table. */
     rows: useMemo(() => sort ? sortByMetric(runs, metricsById, sort) : runs, [runs, metricsById, sort]),
+    labels: useMemo(() => runLabels(runs), [runs]),
     metricsById,
     metricCols: useMemo(() => comparisonFields(Object.values(metricsById)), [metricsById]),
     paramCols: useMemo(() => parameterFields(runs, differencesOnly), [runs, differencesOnly]),

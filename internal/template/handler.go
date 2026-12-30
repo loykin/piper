@@ -43,10 +43,10 @@ type HandlerDeps struct {
 	// StartRun starts a run of the template version templateVersionID. The
 	// run records the version, and its source: local steps read the
 	// version's snapshot.
-	StartRun func(ctx context.Context, templateVersionID string, params map[string]any) (string, error)
+	StartRun func(ctx context.Context, templateVersionID string, req RunRequest) (string, error)
 	// StartSweep starts one run of the version per trial under a shared
 	// experiment name.
-	StartSweep func(ctx context.Context, templateVersionID, experiment string, trials []map[string]any) ([]string, error)
+	StartSweep func(ctx context.Context, templateVersionID string, req SweepRequest) ([]string, error)
 
 	NextTime schedule.NextTimeFunc
 	GenID    func() string // generates a schedule ID; may be nil
@@ -251,7 +251,7 @@ func (h *Handler) triggerRun(c *gin.Context) {
 	var req RunRequest
 	_ = c.ShouldBindJSON(&req)
 
-	runID, err := h.deps.StartRun(c.Request.Context(), t.ID, req.Params)
+	runID, err := h.deps.StartRun(c.Request.Context(), t.ID, req)
 	if err != nil {
 		run.WriteError(c, err)
 		return
@@ -286,11 +286,7 @@ func (h *Handler) sweep(c *gin.Context) {
 		return
 	}
 
-	trials := make([]map[string]any, 0, len(req.Runs))
-	for _, r := range req.Runs {
-		trials = append(trials, r.Params)
-	}
-	runIDs, err := h.deps.StartSweep(c.Request.Context(), t.ID, req.Experiment, trials)
+	runIDs, err := h.deps.StartSweep(c.Request.Context(), t.ID, req)
 	if err != nil {
 		run.WriteError(c, err)
 		return

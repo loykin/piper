@@ -19,13 +19,13 @@ func NewRunRepo(exec *dbstore.Executor[*sqlx.DB], source string) run.Repository 
 	return &runRepo{Source: sqlxadapter.NewSource(source, exec)}
 }
 
-const runSelectCols = `project_id, id, schedule_id, experiment, pipeline_name, pipeline_version, status, started_at, ended_at, scheduled_at, data_interval_end, pipeline_yaml, params_json, created_by, template_version_id`
+const runSelectCols = `project_id, id, name, schedule_id, experiment, pipeline_name, pipeline_version, status, started_at, ended_at, scheduled_at, data_interval_end, pipeline_yaml, params_json, created_by, template_version_id`
 
 func (r *runRepo) Create(ctx context.Context, row *run.Run) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		_, err := db.NamedExecContext(ctx,
-			`INSERT INTO runs (project_id, id, schedule_id, experiment, pipeline_name, pipeline_version, status, started_at, scheduled_at, data_interval_end, pipeline_yaml, params_json, created_by, template_version_id)
-			 VALUES (:project_id, :id, :schedule_id, :experiment, :pipeline_name, :pipeline_version, :status, :started_at, :scheduled_at, :data_interval_end, :pipeline_yaml, :params_json, :created_by, :template_version_id)`,
+			`INSERT INTO runs (project_id, id, name, schedule_id, experiment, pipeline_name, pipeline_version, status, started_at, scheduled_at, data_interval_end, pipeline_yaml, params_json, created_by, template_version_id)
+			 VALUES (:project_id, :id, :name, :schedule_id, :experiment, :pipeline_name, :pipeline_version, :status, :started_at, :scheduled_at, :data_interval_end, :pipeline_yaml, :params_json, :created_by, :template_version_id)`,
 			row)
 		if store.IsUniqueViolation(err) {
 			return run.ErrIDTaken
@@ -151,6 +151,13 @@ func (r *runRepo) ListExperiments(ctx context.Context, projectID string, filter 
 		out = []run.ExperimentSummary{}
 	}
 	return out, total, err
+}
+
+func (r *runRepo) Rename(ctx context.Context, projectID, id, name string) error {
+	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
+		_, err := db.ExecContext(ctx, `UPDATE runs SET name=? WHERE project_id=? AND id=?`, name, projectID, id)
+		return err
+	})
 }
 
 func (r *runRepo) FinalizeStatusCAS(ctx context.Context, projectID, id, to string, endedAt *time.Time) (bool, error) {

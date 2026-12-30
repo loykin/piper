@@ -9,6 +9,8 @@ export interface Run {
   step_inputs?: Record<string, StepInput>
   id: string
   project_id: string
+  /** What a person calls the run; it need not be unique. */
+  name?: string
   schedule_id?: string
   experiment?: string
   pipeline_name: string
@@ -38,6 +40,11 @@ export interface Step {
 /** The run a POST started: create, rerun, retry, template run. */
 export interface RunCreated {
   run_id: string
+}
+
+/** Body of PATCH /runs/{id}. An empty name removes it. */
+export interface PatchRunRequest {
+  name: string
 }
 
 /** Body of POST /runs/{id}/cancel: the run's status after the request. */
@@ -77,6 +84,7 @@ export interface RunFilter {
 }
 
 export interface SweepTrial {
+  name?: string
   params: Record<string, unknown>
 }
 

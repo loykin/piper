@@ -21,8 +21,11 @@ const (
 )
 
 type Run struct {
-	ID           string `db:"id"`
-	ProjectID    string `db:"project_id"`
+	ID        string `db:"id"`
+	ProjectID string `db:"project_id"`
+	// Name is what a person calls the run, "" for none. It need not be unique
+	// and no step receives it.
+	Name         string `db:"name"`
 	ScheduleID   string `db:"schedule_id"`
 	Experiment   string `db:"experiment"`
 	PipelineName string `db:"pipeline_name"`

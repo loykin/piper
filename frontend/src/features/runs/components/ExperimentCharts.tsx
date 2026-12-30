@@ -3,7 +3,7 @@ import { BarChart, ChartTooltip, ScatterChart, type ChartDatumEvent } from '@loy
 import { FormField, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@loykin/designkit'
 import { useIsDarkTheme } from '@/shared/hooks/useIsDarkTheme'
 import { barValues, runInputs, scatterPoints, type ChartField } from '../chart'
-import { metricDelta, parameterFields, shortRunId } from '../comparison'
+import { metricDelta, parameterFields } from '../comparison'
 import type { Run } from '../types'
 
 /** A canvas cannot read a CSS variable, so the theme's color is resolved, again when the theme changes. */
@@ -42,9 +42,10 @@ export function FieldSelect({ id, label, fields, value, onChange }: {
 
 interface Hover { run: Run; x: number; y: number }
 
-function RunTooltip({ hover, runs, baselineId, values }: {
+function RunTooltip({ hover, runs, labels, baselineId, values }: {
   hover: Hover | null
   runs: Run[]
+  labels: Record<string, string>
   baselineId?: string
   values: (run: Run) => [name: string, value: ReactNode][]
 }) {
@@ -52,7 +53,7 @@ function RunTooltip({ hover, runs, baselineId, values }: {
   if (!hover) return null
   return (
     <ChartTooltip x={hover.x} y={hover.y} className="rounded-md border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md">
-      <p className="font-medium">{shortRunId(hover.run.id)}{hover.run.id === baselineId && ' (baseline)'}</p>
+      <p className="font-medium">{labels[hover.run.id]}{hover.run.id === baselineId && ' (baseline)'}</p>
       <dl className="mt-1 grid grid-cols-[auto_auto] gap-x-3">
         {[...values(hover.run), ...runInputs(hover.run, varied)].map(([name, value]) => (
           <div key={name} className="contents">
@@ -78,8 +79,9 @@ function useRunHover() {
 }
 
 /** One bar per run, the first on top; from zero, or from the baseline when it has the metric. */
-export function MetricBars({ runs, field, baselineId, onOpenRun }: {
+export function MetricBars({ runs, labels, field, baselineId, onOpenRun }: {
   runs: Run[]
+  labels: Record<string, string>
   field: ChartField
   baselineId?: string
   onOpenRun: (id: string) => void
@@ -90,15 +92,15 @@ export function MetricBars({ runs, field, baselineId, onOpenRun }: {
   const { bars, categories, series, relative } = useMemo(() => {
     const bars = runs.toReversed()
     const { relative, values } = barValues(bars, field, baselineId)
-    return { bars, relative, categories: bars.map(run => shortRunId(run.id)), series: [{ id: field.id, label: field.label, color: colors.run, values }] }
-  }, [runs, field, baselineId, colors])
+    return { bars, relative, categories: bars.map(run => labels[run.id]), series: [{ id: field.id, label: field.label, color: colors.run, values }] }
+  }, [runs, labels, field, baselineId, colors])
   const missing = series[0].values.filter(value => value === null).length
   const height = Math.max(160, bars.length * 28 + 50)
 
   return (
     <>
       <p className="text-sm text-muted-foreground">
-        {relative ? `Difference in ${field.label} from the baseline ${shortRunId(baselineId!)}.` : `${field.label} of each run.`}
+        {relative ? `Difference in ${field.label} from the baseline ${labels[baselineId!]}.` : `${field.label} of each run.`}
         {baselineId && !relative && ' The baseline has no value for this metric.'}
         {missing > 0 && ` ${missing} without a value.`}
       </p>
@@ -112,7 +114,7 @@ export function MetricBars({ runs, field, baselineId, onOpenRun }: {
           onDatumClick={event => onOpenRun(bars[event.datumIndex].id)}
           onDatumHover={event => show(event ? bars[event.datumIndex] : undefined, event)}
         />
-        <RunTooltip hover={hover} runs={runs} baselineId={baselineId} values={run => {
+        <RunTooltip hover={hover} runs={runs} labels={labels} baselineId={baselineId} values={run => {
           const value = field.valueOf(run)
           const from = runs.find(item => item.id === baselineId)
           const delta = from && run !== from ? metricDelta(value, field.valueOf(from)) : undefined
@@ -127,8 +129,9 @@ export function MetricBars({ runs, field, baselineId, onOpenRun }: {
 const SCATTER_HEIGHT = 320
 
 /** One point per run that has both values. */
-export function RunScatter({ runs, x, y, baselineId, onOpenRun }: {
+export function RunScatter({ runs, labels, x, y, baselineId, onOpenRun }: {
   runs: Run[]
+  labels: Record<string, string>
   x: ChartField
   y: ChartField
   baselineId?: string
@@ -154,7 +157,7 @@ export function RunScatter({ runs, x, y, baselineId, onOpenRun }: {
       <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
         <span>{y.label} (vertical) by {x.label} (horizontal).</span>
         {missing > 0 && <span>{missing} without both values.</span>}
-        {groups.baseline.length > 0 && <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full bg-[var(--chart-2)]" />Baseline {shortRunId(baselineId!)}</span>}
+        {groups.baseline.length > 0 && <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full bg-[var(--chart-2)]" />Baseline {labels[baselineId!]}</span>}
       </p>
       <div ref={setBox} className="relative" style={{ minHeight: SCATTER_HEIGHT }} role="img" aria-label={`${y.label} by ${x.label}`}>
         <ScatterChart
@@ -165,7 +168,7 @@ export function RunScatter({ runs, x, y, baselineId, onOpenRun }: {
           onDatumClick={event => onOpenRun(runAt(event).id)}
           onDatumHover={event => show(event ? runAt(event) : undefined, event)}
         />
-        <RunTooltip hover={hover} runs={runs} baselineId={baselineId} values={run => [y, x]
+        <RunTooltip hover={hover} runs={runs} labels={labels} baselineId={baselineId} values={run => [y, x]
           .filter(field => field.id.startsWith('metric:'))
           .filter((field, i, all) => all.indexOf(field) === i)
           .map(field => [field.label, field.valueOf(run) ?? '—'])} />

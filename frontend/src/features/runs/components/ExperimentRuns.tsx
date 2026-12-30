@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import StatusBadge from '@/shared/components/StatusBadge'
 import { fmtDate } from '@/lib/format'
-import { metricDelta, parameterCell, shortRunId } from '../comparison'
+import { metricDelta, parameterCell } from '../comparison'
 import type { Run } from '../types'
 import type { ExperimentComparison } from '../useExperimentComparison'
 
@@ -45,11 +45,11 @@ export function ExperimentRuns({ comparison, baselineId, onBaselineChange, onOpe
   onBaselineChange: (id: string | undefined) => void
   onOpenRun: (id: string) => void
 }) {
-  const { runQuery, rows, metricsById, metricCols, paramCols, sort, toggleSort, pending } = comparison
+  const { runQuery, rows, labels, metricsById, metricCols, paramCols, sort, toggleSort, pending } = comparison
 
   const columns: DataGridColumnDef<Run>[] = [
     {
-      id: 'run', header: 'Baseline', meta: { minWidth: 112 },
+      id: 'run', header: 'Baseline', meta: { minWidth: rows.some(run => run.name) ? 180 : 112 },
       cell: ({ row: { original: run } }) => (
         <Button
           size="sm"
@@ -57,12 +57,13 @@ export function ExperimentRuns({ comparison, baselineId, onBaselineChange, onOpe
           aria-label={`Baseline ${run.id}`}
           aria-pressed={baselineId === run.id}
           title={run.id}
+          className="max-w-full"
           onClick={event => {
             event.stopPropagation()
             onBaselineChange(baselineId === run.id ? undefined : run.id)
           }}
         >
-          {shortRunId(run.id)}
+          <span className="truncate">{labels[run.id]}</span>
         </Button>
       ),
     },

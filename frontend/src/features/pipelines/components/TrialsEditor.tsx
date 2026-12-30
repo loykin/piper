@@ -9,7 +9,9 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { toneText } from '@/shared/status'
 import type { TemplateParam } from '../params'
-import { editTrial, trialParameters, trialsFromJson, trialsFromRuns, type TrialsDraft } from '../trials'
+import {
+  blankRun, editTrial, renameTrial, trialParameters, trialsFromJson, trialsFromRuns, type TrialRow, type TrialsDraft,
+} from '../trials'
 
 /** The trials of a sweep, one run per column, as a table or as the JSON that is sent. */
 export function TrialsEditor({ params, value, onChange }: {
@@ -22,10 +24,10 @@ export function TrialsEditor({ params, value, onChange }: {
   const [search, setSearch] = useState('')
   const [overridesOnly, setOverridesOnly] = useState(false)
   const matches = useTextFilter(parameters, search, param => param.name)
-  const visible = overridesOnly ? matches.filter(param => runs.some(run => Object.hasOwn(run, param.name))) : matches
+  const visible = overridesOnly ? matches.filter(param => runs.some(run => Object.hasOwn(run.params, param.name))) : matches
   const unknown = parameters.slice(params.length).map(param => param.name)
   const grid = { gridTemplateColumns: `minmax(8rem, 1.4fr) minmax(6rem, 1fr) repeat(${runs.length}, minmax(7rem, 1fr))` }
-  const setRuns = (next: TrialsDraft['runs']) => onChange(trialsFromRuns(next))
+  const setRuns = (next: TrialRow[]) => onChange(trialsFromRuns(next))
 
   return (
     <Tabs defaultValue="table">
@@ -69,12 +71,19 @@ export function TrialsEditor({ params, value, onChange }: {
                   </div>
                 ))}
               </div>
+              <div className="grid items-center gap-2" style={grid}>
+                <span className="col-span-2 text-xs text-muted-foreground">Name (optional)</span>
+                {runs.map((run, i) => (
+                  <Input key={i} aria-label={`Name of run ${i + 1}`} value={run.name}
+                    onChange={event => onChange(renameTrial(value, i, event.target.value))} />
+                ))}
+              </div>
               {visible.length === 0 && <p className="text-sm text-muted-foreground">No matching parameters.</p>}
               {visible.map(param => (
                 <div key={param.name} className="grid items-center gap-2" style={grid}>
                   <span className="wrap-anywhere font-mono text-xs">{param.name}</span>
                   <span className="wrap-anywhere font-mono text-xs text-muted-foreground">{param.values.join(' / ') || '—'}</span>
-                  {runs.map((row, i) => (
+                  {runs.map(({ params: row }, i) => (
                     <Input
                       key={i}
                       aria-label={`${param.name} of run ${i + 1}`}
@@ -87,7 +96,7 @@ export function TrialsEditor({ params, value, onChange }: {
                 </div>
               ))}
             </div>
-            <Button type="button" variant="outline" size="sm" onClick={() => setRuns([...runs, {}])}>
+            <Button type="button" variant="outline" size="sm" onClick={() => setRuns([...runs, blankRun])}>
               <Plus size={14} className="mr-1.5" /> Add Run
             </Button>
           </>
@@ -103,7 +112,7 @@ export function TrialsEditor({ params, value, onChange }: {
           value={value.json}
           onChange={event => onChange(trialsFromJson(event.target.value, value, params))}
         />
-        <p className="text-sm text-muted-foreground">JSON array; each object becomes one run&apos;s params. An edit in the table writes all of it anew. An empty text is &quot;&quot; here; an empty field in the table is no override.</p>
+        <p className="text-sm text-muted-foreground">JSON array; each object is one run, with its params and an optional name. An edit in the table writes all of it anew. An empty text is &quot;&quot; here; an empty field in the table is no override.</p>
       </TabsContent>
       {unknown.length > 0 && (
         <p className={`text-sm ${toneText.warning}`}>Not a parameter of this pipeline: {unknown.join(', ')}. Check the spelling, or read it in the command yourself.</p>

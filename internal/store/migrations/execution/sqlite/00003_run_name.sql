@@ -1,0 +1,2 @@
+-- +goose Up
+ALTER TABLE runs ADD COLUMN name TEXT NOT NULL DEFAULT '';

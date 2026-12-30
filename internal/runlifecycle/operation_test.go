@@ -21,7 +21,7 @@ var (
 	backfillTo   = backfillFrom.Add(2 * time.Hour)
 )
 
-var sweepTrials = []map[string]any{{"lr": 1}, {"lr": 2}, {"lr": 3}}
+var sweepTrials = []Trial{{Name: "low", Params: map[string]any{"lr": 1}}, {Params: map[string]any{"lr": 2}}, {Params: map[string]any{"lr": 3}}}
 
 // newOperationFixture is newTemplateSourceFixture with a finished run
 // "source" whose step failed and an hourly schedule "hourly" of the version.

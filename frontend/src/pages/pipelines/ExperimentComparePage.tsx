@@ -14,7 +14,7 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
   const { open } = useSidePanel()
   const [search, setSearch] = useSearchParams()
   const comparison = useExperimentComparison(experiment)
-  const { rows, metricsById, pending, runQuery } = comparison
+  const { rows, labels, metricsById, pending, runQuery } = comparison
   const metrics = useMemo(() => metricFields(metricsById), [metricsById])
   const parameters = useMemo(() => parameterAxes(rows), [rows])
   const axes = [...parameters, ...metrics]
@@ -43,7 +43,7 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
           <ExperimentNotices comparison={comparison} />
           <div className="flex flex-wrap items-center gap-3">
             <DifferencesOnlyButton comparison={comparison} />
-            <p className="text-sm text-muted-foreground">Select a run ID to compare with it. Highlighted inputs differ from defaults.</p>
+            <p className="text-sm text-muted-foreground">Select a run to compare with it. Highlighted inputs differ from defaults.</p>
           </div>
           <ExperimentRuns
             comparison={comparison}
@@ -58,7 +58,7 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
           <DataBodyTemplate.Group title="Metric by Run">
             <div className="space-y-3">
               <FieldSelect id="bar-metric" label="Metric" fields={metrics} value={metric} onChange={id => choose('metric', id)} />
-              <MetricBars runs={rows} field={metric} baselineId={baselineId} onOpenRun={openRun} />
+              <MetricBars runs={rows} labels={labels} field={metric} baselineId={baselineId} onOpenRun={openRun} />
             </div>
           </DataBodyTemplate.Group>
           <DataBodyTemplate.Group title="Relation">
@@ -67,7 +67,7 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
                 <FieldSelect id="scatter-x" label="Horizontal Axis" fields={axes} value={x} onChange={id => choose('x', id)} />
                 <FieldSelect id="scatter-y" label="Vertical Axis" fields={metrics} value={y} onChange={id => choose('y', id)} />
               </div>
-              <RunScatter runs={rows} x={x} y={y} baselineId={baselineId} onOpenRun={openRun} />
+              <RunScatter runs={rows} labels={labels} x={x} y={y} baselineId={baselineId} onOpenRun={openRun} />
             </div>
           </DataBodyTemplate.Group>
         </>

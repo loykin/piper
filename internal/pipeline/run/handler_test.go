@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -41,6 +42,8 @@ type fakeRuns struct {
 	steps []*Step
 	runs  []*Run
 
+	renamed []string
+
 	listFilter       RunFilter
 	experimentFilter ExperimentFilter
 	experiments      []ExperimentSummary
@@ -51,6 +54,11 @@ func (f *fakeRuns) Get(_ context.Context, _, id string) (*Run, error) {
 		return nil, nil
 	}
 	return f.run, nil
+}
+
+func (f *fakeRuns) Rename(_ context.Context, _, _, name string) error {
+	f.renamed = append(f.renamed, name)
+	return nil
 }
 
 func (f *fakeRuns) List(_ context.Context, _ string, filter RunFilter) ([]*Run, error) {
@@ -498,6 +506,33 @@ func TestBeforeGetRunHookRejectsTheRequest(t *testing.T) {
 		router.ServeHTTP(rec, req)
 		if rec.Code != http.StatusForbidden {
 			t.Errorf("%s %s: status = %d, want 403", req.Method, req.URL.Path, rec.Code)
+		}
+	}
+}
+
+// A name is trimmed, an empty one removes it, and a run that has ended can be
+// named too. A body without a name changes nothing.
+func TestPatchRunName(t *testing.T) {
+	for _, tc := range []struct {
+		id, body string
+		code     int
+		renamed  []string
+	}{
+		{"run-1", `{"name":" big lr "}`, http.StatusOK, []string{"big lr"}},
+		{"run-1", `{"name":""}`, http.StatusOK, []string{""}},
+		{"run-1", `{}`, http.StatusBadRequest, nil},
+		{"missing", `{"name":"x"}`, http.StatusNotFound, nil},
+	} {
+		runs := knownRun(StatusSuccess)
+		req := httptest.NewRequest(http.MethodPatch, "/runs/"+tc.id, strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		newTestRouter(runs, HandlerDeps{}).ServeHTTP(rec, req)
+		if rec.Code != tc.code || !reflect.DeepEqual(runs.renamed, tc.renamed) {
+			t.Errorf("%s %s = %d %s, renamed %q; want %d, %q", tc.id, tc.body, rec.Code, rec.Body, runs.renamed, tc.code, tc.renamed)
+		}
+		if tc.code == http.StatusOK && tc.renamed[0] != "" && !strings.Contains(rec.Body.String(), `"name":"big lr"`) {
+			t.Errorf("response = %s, want the new name", rec.Body)
 		}
 	}
 }

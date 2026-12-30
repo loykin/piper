@@ -47,6 +47,12 @@ type SubmitRequest struct {
 	YAML       string         `json:"yaml"`
 	Params     map[string]any `json:"params,omitempty"`
 	Experiment string         `json:"experiment,omitempty"`
+	Name       string         `json:"name,omitempty"`
+}
+
+// PatchRequest is the body of PATCH /runs/{id}. An empty name removes it.
+type PatchRequest struct {
+	Name *string `json:"name"`
 }
 
 // HandlerDeps holds the run handler's collaborators. The handler is
@@ -164,6 +170,7 @@ func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
 
 	// Member routes
 	routes.Member.POST("/runs", h.createRun)
+	routes.Member.PATCH("/runs/:id", h.patchRun)
 	routes.Member.POST("/runs/:id/cancel", h.cancelRun)
 	routes.Member.POST("/runs/:id/rerun", h.rerunRun)
 	routes.Member.POST("/runs/:id/retry", h.retryRun)
@@ -304,6 +311,35 @@ func (h *Handler) getRunDetail(c *gin.Context) {
 		steps = nil
 	}
 	c.JSON(http.StatusOK, RunDetailResponse{Run: NewRunResponse(r), Steps: NewStepResponses(steps)})
+}
+
+// PATCH /runs/:id
+func (h *Handler) patchRun(c *gin.Context) {
+	ctx, pid, runID := c.Request.Context(), projectID(c), c.Param("id")
+	r, err := h.getRun(ctx, pid, runID)
+	if err != nil {
+		WriteError(c, err)
+		return
+	}
+	if !h.hookGetRun(c, runID) {
+		return
+	}
+	var body PatchRequest
+	if !httpx.BindJSON(c, &body) {
+		return
+	}
+	if body.Name == nil {
+		httpx.Error(c, http.StatusBadRequest, "name is required")
+		return
+	}
+	name := strings.TrimSpace(*body.Name)
+	if err := h.deps.Runs.Rename(ctx, pid, runID, name); err != nil {
+		WriteError(c, err)
+		return
+	}
+	renamed := *r
+	renamed.Name = name
+	c.JSON(http.StatusOK, NewRunResponse(&renamed))
 }
 
 // POST /runs/:id/cancel

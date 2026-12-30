@@ -59,11 +59,13 @@ type SubmitRequest struct {
 
 // RunRequest is the optional body of POST /pipeline-templates/{id}/run.
 type RunRequest struct {
+	Name   string         `json:"name,omitempty"`
 	Params map[string]any `json:"params,omitempty"`
 }
 
-// SweepTrial is one parameter combination in a sweep.
+// SweepTrial is one run of a sweep: its parameters and what to call it.
 type SweepTrial struct {
+	Name   string         `json:"name,omitempty"`
 	Params map[string]any `json:"params"`
 }
 

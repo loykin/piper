@@ -38,25 +38,26 @@ spec:
   await expect(page.getByLabel('rate of run 2')).toHaveValue('')
   await page.getByLabel('rate of run 2').fill('0.2')
   await page.getByRole('tab', { name: 'JSON' }).click()
-  await expect(page.locator('#sweep-trials')).toHaveValue('[\n  {"rate": 0.1},\n  {"rate": 0.2}\n]')
+  await expect(page.locator('#sweep-trials')).toHaveValue('[\n  {"params": {"rate": 0.1}},\n  {"params": {"rate": 0.2}}\n]')
 
   // The JSON is the same trials: broken it closes the table, and a name of its own is a row there.
   await page.locator('#sweep-trials').fill('[{')
   await expect(page.getByText('Enter valid JSON.')).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Table' })).toBeDisabled()
-  await page.locator('#sweep-trials').fill('[{"rate":0.1},{"rate":0.2,"sizes":[8,4],"opts":{"seed":7}}]')
+  await page.locator('#sweep-trials').fill('[{"params":{"rate":0.1}},{"params":{"rate":0.2,"sizes":[8,4],"opts":{"seed":7}}}]')
   await expect(page.getByText('Not a parameter of this pipeline: sizes, opts.')).toBeVisible()
   await page.getByRole('tab', { name: 'Table' }).click()
   await expect(page.getByLabel('sizes of run 2')).toHaveValue('[8,4]')
   // An empty text is an override, unlike an empty field, and a text keeps its quotes beside numbers.
   await page.getByRole('tab', { name: 'JSON' }).click()
-  await page.locator('#sweep-trials').fill('[{"rate":0.1},{"rate":"0.2","sizes":[8,4],"opts":{"seed":7},"note":""}]')
+  await page.locator('#sweep-trials').fill('[{"params":{"rate":0.1}},{"params":{"rate":"0.2","sizes":[8,4],"opts":{"seed":7},"note":""}}]')
   await page.getByRole('tab', { name: 'Table' }).click()
   await expect(page.getByLabel('rate of run 2')).toHaveValue('"0.2"')
   await expect(page.getByLabel('note of run 2')).toHaveValue('""')
   await page.getByLabel('note of run 2').fill('')
   await expect(page.getByLabel('note of run 2')).toHaveCount(0)
   await page.getByLabel('rate of run 2').fill('0.2')
+  await page.getByLabel('Name of run 2').fill('fast rate')
   await page.getByRole('button', { name: 'Create Sweep' }).click()
 
   await expect(page).toHaveURL(new RegExp(`${uiBase}/experiments$`))
@@ -73,6 +74,7 @@ spec:
 
   await page.getByText(experimentName, { exact: true }).click()
   const compared = page.locator('.side-panel-panel')
+  await expect(compared.getByRole('button', { name: /^Baseline / }).filter({ hasText: 'fast rate' })).toHaveCount(1)
   await expect(compared.getByTitle('17', { exact: true })).toHaveCount(2)
   await expect(compared.getByTitle('0.2 (default: 0.05)')).toBeVisible()
   await compared.getByRole('button', { name: 'Differences Only' }).click()
@@ -129,7 +131,8 @@ test('25 parameters fit three runs and only overrides are submitted', async ({ p
   await expect(last).toHaveCount(0)
   await expect(page.getByLabel('parameter_0 of run 2')).toHaveValue('12')
   await page.getByRole('tab', { name: 'JSON' }).click()
-  expect(JSON.parse(await page.locator('#sweep-trials').inputValue())).toEqual([{}, { parameter_0: 12 }, { parameter_24: 0 }])
+  expect(JSON.parse(await page.locator('#sweep-trials').inputValue())).toEqual([
+    { params: {} }, { params: { parameter_0: 12 } }, { params: { parameter_24: 0 } }])
 })
 
 test('long parameter and metric names stay inside their column', async ({ page }) => {
@@ -275,7 +278,7 @@ test('charts show each run once, never a missing metric as zero, and open the ru
   }))
   await page.route(url => url.pathname === `${projectBase}/runs` && url.searchParams.get('experiment') === name, route => route.fulfill({
     json: ids.map((id, i) => ({
-      id, status: 'success', started_at: started, pipeline_name: 'fit',
+      id, status: 'success', started_at: started, pipeline_name: 'fit', ...(i === 0 ? { name: 'small rate' } : {}),
       step_inputs: { fit: { defaults: { rate: 1, epochs: 5 }, effective: { rate: i + 1, epochs: 5 } } },
     })),
   }))
@@ -325,7 +328,7 @@ test('charts show each run once, never a missing metric as zero, and open the ru
   const tooltip = page.locator('[popover]')
   // Seven rows, run 0 on top, and the baseline in the middle of -3 to 3.
   await page.mouse.move(...await at('fit/score by run', 0.45, 0.5 / 7))
-  await expect(tooltip).toContainText('rt-run-0')
+  await expect(tooltip).toContainText('small rate')
   await expect(tooltip).toContainText('Δ-3')
   await expect(tooltip).toContainText('fit/rate1')
   await expect(tooltip).not.toContainText('fit/epochs')

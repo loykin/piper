@@ -9,6 +9,7 @@ import { useRun, useRunSteps, useCancelRun, useRerunRun, useRetryRun } from '@/f
 import StatusBadge from '@/shared/components/StatusBadge'
 import { RunActionConfirmDialog, type RunConfirmVerb } from '@/features/runs/components/RunActionConfirmDialog'
 import { RerunButton, RetryButton } from './RunActionButtons'
+import { RunName } from './RunName'
 import { RunPipelineName } from './RunPipelineName'
 import { CopyableId } from '@/shared/components/CopyableId'
 import { useConfirmAction } from '@/shared/hooks/useConfirmAction'
@@ -80,6 +81,7 @@ export function RunDetailPanel({ id }: { id: string }) {
 
       <PanelTemplate.Section title="Details">
         <dl className="space-y-2">
+          <PanelTemplate.Row label="Name"><RunName run={run} /></PanelTemplate.Row>
           <PanelTemplate.Row label="ID"><CopyableId id={run.id} /></PanelTemplate.Row>
           {run.scheduled_at && <PanelTemplate.Row label="Scheduled">{fmtDate(run.scheduled_at)}</PanelTemplate.Row>}
           <PanelTemplate.Row label="Started">{fmtDate(run.started_at)}</PanelTemplate.Row>

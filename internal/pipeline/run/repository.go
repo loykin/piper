@@ -21,6 +21,8 @@ type Repository interface {
 	// Count returns the number of runs matching filter, ignoring Limit/Offset.
 	Count(ctx context.Context, projectID string, filter RunFilter) (int, error)
 	ListExperiments(ctx context.Context, projectID string, filter ExperimentFilter) ([]ExperimentSummary, int, error)
+	// Rename sets the run's name; for no such run it does nothing.
+	Rename(ctx context.Context, projectID, id, name string) error
 	// FinalizeStatusCAS is the only write of a terminal status, and
 	// Queue.endRunLocked its only caller. It transitions a run to a terminal
 	// status (to must be one of StatusSuccess/StatusFailed/StatusCanceled),

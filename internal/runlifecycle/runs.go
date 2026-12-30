@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -43,6 +44,7 @@ type StartRunOptions struct {
 	ProjectID  string
 	ScheduleID string
 	Experiment string
+	Name       string // what a person calls the run; trimmed by StartRun
 	Params     map[string]any
 	Vars       proto.BuiltinVars
 	YAML       string // the pipeline text, persisted to DB as the run's pipeline_yaml
@@ -58,14 +60,21 @@ type RunRequest struct {
 	TemplateVersionID string
 	Params            map[string]any
 	Experiment        string
+	Name              string
 	OperationID       string // see startOnce
+}
+
+// Trial is one run of a sweep.
+type Trial struct {
+	Name   string
+	Params map[string]any
 }
 
 // SweepRequest starts one run per trial of a template version.
 type SweepRequest struct {
 	TemplateVersionID string
 	Experiment        string
-	Trials            []map[string]any
+	Trials            []Trial
 	OperationID       string // see startOnce
 }
 
@@ -159,6 +168,7 @@ func (m *Manager) StartRun(ctx context.Context, pl *pipeline.Pipeline, dag *pipe
 		ProjectID:       opts.ProjectID,
 		ScheduleID:      opts.ScheduleID,
 		Experiment:      opts.Experiment,
+		Name:            strings.TrimSpace(opts.Name),
 		PipelineName:    pl.Metadata.Name,
 		PipelineVersion: version,
 		Status:          run.StatusRunning,
@@ -239,13 +249,14 @@ func (m *Manager) StartSweep(ctx context.Context, projectID string, req SweepReq
 	}
 
 	runIDs := make([]string, 0, len(req.Trials))
-	for i, params := range req.Trials {
+	for i, trial := range req.Trials {
 		runID, err := m.startOnce(ctx, projectID, pl.Metadata.Name, req.OperationID, strconv.Itoa(i), func(runID string) error {
 			_, err := m.StartRun(ctx, pl, dag, StartRunOptions{
 				RunID:             runID,
 				ProjectID:         projectID,
 				Experiment:        req.Experiment,
-				Params:            params,
+				Name:              trial.Name,
+				Params:            trial.Params,
 				YAML:              yamlText,
 				TemplateVersionID: req.TemplateVersionID,
 			})
@@ -291,6 +302,7 @@ func (m *Manager) StartRunFromAPI(ctx context.Context, req RunRequest) (string, 
 			RunID:             runID,
 			ProjectID:         projectID,
 			Experiment:        req.Experiment,
+			Name:              req.Name,
 			Params:            req.Params,
 			YAML:              yamlText,
 			TemplateVersionID: req.TemplateVersionID,
@@ -352,6 +364,7 @@ func (m *Manager) rerun(ctx context.Context, prev *run.Run, newRunID string) err
 		RunID:             newRunID,
 		ProjectID:         prev.ProjectID,
 		Experiment:        prev.Experiment,
+		Name:              prev.Name,
 		Params:            params,
 		Vars:              vars,
 		YAML:              prev.PipelineYAML,

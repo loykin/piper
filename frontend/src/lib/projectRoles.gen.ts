@@ -30,6 +30,7 @@ export const PROJECT_OPERATION_ROLES = {
   'GET /runs': 'viewer',
   'POST /runs': 'member',
   'GET /runs/{id}': 'viewer',
+  'PATCH /runs/{id}': 'member',
   'POST /runs/{id}/cancel': 'member',
   'POST /runs/{id}/rerun': 'member',
   'POST /runs/{id}/retry': 'member',

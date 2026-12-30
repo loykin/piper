@@ -60,6 +60,7 @@
   Search filters by parameter name. Overrides Only shows a parameter when
   any run supplies it, even if it equals a default. Both filters affect only
   visibility. Edits preserve the JSON types of all untouched cells.
+  A run's name is part of its object, so it cannot move to another run.
 
 - The deploy form and the TensorBoard form start a server over a stored folder and share its
   fields, not each other: `features/runs/components/RunArtifactFields`,

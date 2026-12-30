@@ -3,6 +3,7 @@ package runlifecycle
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -77,7 +78,7 @@ func TestStartSweepCancelsStartedTrialsThroughQueue(t *testing.T) {
 
 	_, err = m.StartSweep(ctx, "project-a", SweepRequest{
 		TemplateVersionID: "version-1",
-		Trials:            []map[string]any{{"lr": 1}, {"lr": 2}, {"lr": 3}},
+		Trials:            sweepTrials,
 	})
 	if err == nil {
 		t.Fatal("StartSweep: expected error from failing trial")
@@ -89,6 +90,9 @@ func TestStartSweepCancelsStartedTrialsThroughQueue(t *testing.T) {
 	}
 	if len(runs) != 2 {
 		t.Fatalf("expected 2 started trials, got %d", len(runs))
+	}
+	if names := []string{runs[0].Name, runs[1].Name}; !slices.Contains(names, "low") || !slices.Contains(names, "") {
+		t.Fatalf("trial names = %q, want one low and one without", names)
 	}
 	for _, r := range runs {
 		if q.IsTracking(r.ID) {

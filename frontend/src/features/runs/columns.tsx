@@ -52,6 +52,14 @@ export const runColumns: DataGridColumnDef<Run>[] = [
     ),
   },
   {
+    accessorKey: 'name',
+    header: 'Name',
+    meta: { minWidth: 120 },
+    cell: ({ row }) => row.original.name
+      ? <span className="block truncate text-xs" title={row.original.name}>{row.original.name}</span>
+      : <span className="text-xs text-muted-foreground">—</span>,
+  },
+  {
     accessorKey: 'status',
     header: 'Status',
     meta: { minWidth: 120 },

@@ -6,7 +6,7 @@ export type {
 } from './types'
 
 import type {
-  Run, RunCreated, RunDetail, RunStatus, Step, StepArtifacts, RunFilter,
+  PatchRunRequest, Run, RunCreated, RunDetail, RunStatus, Step, StepArtifacts, RunFilter,
   CreateSweepInput, SweepRequest, SweepResponse, ExperimentSummary, RunMetric, RunMetrics,
 } from './types'
 import { projectApi, type Paged } from '@/lib/api'
@@ -56,6 +56,10 @@ export async function getRun(projectId: string, id: string): Promise<Run> {
 
 export async function getRunSteps(projectId: string, runID: string): Promise<Step[]> {
   return projectApi(projectId).getList<Step>(`/runs/${encodeURIComponent(runID)}/steps`)
+}
+
+export async function patchRun(projectId: string, id: string, req: PatchRunRequest): Promise<Run> {
+  return projectApi(projectId).patch<Run>(`/runs/${encodeURIComponent(id)}`, req)
 }
 
 export async function cancelRun(projectId: string, id: string): Promise<void> {

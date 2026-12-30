@@ -55,6 +55,7 @@ type RunResponse struct {
 	StepInputs        map[string]StepInput `json:"step_inputs,omitempty"`
 	ID                string               `json:"id"`
 	ProjectID         string               `json:"project_id"`
+	Name              string               `json:"name,omitempty"`
 	ScheduleID        string               `json:"schedule_id,omitempty"`
 	Experiment        string               `json:"experiment,omitempty"`
 	PipelineName      string               `json:"pipeline_name"`
@@ -75,6 +76,7 @@ func NewRunResponse(r *Run) RunResponse {
 		StepInputs:        stepInputs(r),
 		ID:                r.ID,
 		ProjectID:         r.ProjectID,
+		Name:              r.Name,
 		ScheduleID:        r.ScheduleID,
 		Experiment:        r.Experiment,
 		PipelineName:      r.PipelineName,

@@ -89,7 +89,7 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 		Steps: p.repos.Step,
 		Submit: func(ctx context.Context, req run.SubmitRequest) (string, error) {
 			return p.runs.StartRunFromAPI(ctx, runlifecycle.RunRequest{
-				YAML: req.YAML, Params: req.Params, Experiment: req.Experiment,
+				YAML: req.YAML, Params: req.Params, Experiment: req.Experiment, Name: req.Name,
 				OperationID: projectclient.OperationID(ctx),
 			})
 		},
@@ -186,12 +186,16 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 			return p.Parse(yaml)
 		},
 		ValidatePipeline: p.pipelineValidator.ValidatePipeline,
-		StartRun: func(ctx context.Context, templateVersionID string, params map[string]any) (string, error) {
-			return p.runs.StartRunFromAPI(ctx, runlifecycle.RunRequest{TemplateVersionID: templateVersionID, Params: params, OperationID: projectclient.OperationID(ctx)})
+		StartRun: func(ctx context.Context, templateVersionID string, req template.RunRequest) (string, error) {
+			return p.runs.StartRunFromAPI(ctx, runlifecycle.RunRequest{TemplateVersionID: templateVersionID, Name: req.Name, Params: req.Params, OperationID: projectclient.OperationID(ctx)})
 		},
-		StartSweep: func(ctx context.Context, templateVersionID, experiment string, trials []map[string]any) ([]string, error) {
+		StartSweep: func(ctx context.Context, templateVersionID string, req template.SweepRequest) ([]string, error) {
+			trials := make([]runlifecycle.Trial, 0, len(req.Runs))
+			for _, r := range req.Runs {
+				trials = append(trials, runlifecycle.Trial{Name: r.Name, Params: r.Params})
+			}
 			projectContext, _ := project.FromContext(ctx)
-			return p.runs.StartSweep(ctx, projectContext.ID, runlifecycle.SweepRequest{TemplateVersionID: templateVersionID, Experiment: experiment, Trials: trials, OperationID: projectclient.OperationID(ctx)})
+			return p.runs.StartSweep(ctx, projectContext.ID, runlifecycle.SweepRequest{TemplateVersionID: templateVersionID, Experiment: req.Experiment, Trials: trials, OperationID: projectclient.OperationID(ctx)})
 		},
 		NextTime: runlifecycle.NextScheduleTime,
 		GenID:    runlifecycle.GenScheduleID,

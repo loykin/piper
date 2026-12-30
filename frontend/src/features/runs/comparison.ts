@@ -75,4 +75,12 @@ export function sortByMetric<T extends Pick<Run, 'id'>>(
 }
 
 /** The end of a run ID, which tells the runs of one experiment apart. */
-export const shortRunId = (id: string) => id.slice(-8)
+const shortRunId = (id: string) => id.slice(-8)
+
+/** What to call each run where they stand side by side: its name, else the end of its ID; both when two share a name. */
+export function runLabels(runs: Pick<Run, 'id' | 'name'>[]): Record<string, string> {
+  const uses = new Map<string, number>()
+  for (const { name } of runs) if (name) uses.set(name, (uses.get(name) ?? 0) + 1)
+  return Object.fromEntries(runs.map(({ id, name }) => [id,
+    !name ? shortRunId(id) : uses.get(name)! > 1 ? `${name} (${shortRunId(id)})` : name]))
+}

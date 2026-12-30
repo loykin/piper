@@ -152,6 +152,15 @@ export function useExperimentMetrics(runs: Run[]) {
   })
 }
 
+export function useRenameRun() {
+  const projectId = useProjectId()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) => api.patchRun(projectId, id, { name }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: runKeys.all(projectId) }),
+  })
+}
+
 export function useCancelRun() {
   const projectId = useProjectId()
   const qc = useQueryClient()

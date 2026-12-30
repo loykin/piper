@@ -26,4 +26,28 @@ test('list row and detail panel open the same notebook proxy URL', async ({ page
   const links = page.getByRole('link', { name: 'Open', exact: true })
   await expect(links).toHaveCount(2)
   for (const link of await links.all()) await expect(link).toHaveAttribute('href', expected)
+  // This one has no volume, so there are no files to make a template from.
+  await expect(page.getByRole('button', { name: 'New Template' })).toHaveCount(0)
+})
+
+test('a notebook opens a new template that runs from its volume', async ({ page }) => {
+  const at = '2026-12-20T00:00:00Z'
+  const notebook = {
+    project_id: 'e2e', name: 'nb-train', status: 'stopped', env: '', image: '', reason: '',
+    endpoint: '', work_dir: '/work/nb-train', volume_id: 'vol-1', yaml: 'name: nb-train\n', created_at: at, updated_at: at,
+  }
+  await page.route(url => url.pathname === `${api}/notebooks`, route => route.fulfill({ json: [notebook], headers: { 'X-Total-Count': '1' } }))
+  await page.route(`**${api}/notebooks/nb-train`, route => route.fulfill({ json: notebook }))
+  await page.route(url => url.pathname === `${api}/notebook-volumes`, route => route.fulfill({
+    json: [{ id: 'vol-1', project_id: 'e2e', label: 'nb-train files', work_dir: '/work/nb-train', status: 'bound', created_at: at, updated_at: at }],
+  }))
+  await page.route(`**${api}/notebook-volumes/vol-1/files*`, route => route.fulfill({ json: { state: 'ready', files: ['train.ipynb'] } }))
+
+  await page.goto('/ui/projects/e2e/notebooks')
+  await page.getByText('nb-train', { exact: true }).first().click()
+  await page.getByRole('button', { name: 'New Template' }).click()
+  await expect(page.getByRole('heading', { name: 'New Template', exact: true })).toBeVisible()
+  await expect(page.getByText('nb-train files', { exact: true })).toBeVisible()
+  await page.getByRole('tab', { name: 'YAML' }).click()
+  await expect(page.locator('.cm-content')).toContainText('name: "nb-train"')
 })

@@ -1,4 +1,4 @@
-import { ExternalLink, RefreshCw, Square, Trash2 } from 'lucide-react'
+import { ExternalLink, RefreshCw, Workflow, Square, Trash2 } from 'lucide-react'
 import { PanelTemplate } from '@loykin/designkit'
 import { useSidePanel } from '@loykin/side-panel'
 import { buttonVariants } from '@/components/ui/button'
@@ -9,7 +9,7 @@ import { useNotebook, useStopNotebook, useStartNotebook } from '@/features/noteb
 import { notebookLogsStreamURL, notebookProxyURL } from '@/features/notebooks/api'
 import { LogViewer } from '@/features/log-viewer/components/LogViewer'
 import { useCan } from '@/features/projects/access'
-import { Link } from '@/lib/router'
+import { Link, useNavigate } from '@/lib/router'
 import { fmtDate } from '@/lib/format'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
 import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPlaceholder'
@@ -20,6 +20,7 @@ import { hasMutationError } from '@/shared/mutationErrors'
 export function NotebookDetailPanel({ name, projectId }: { name: string; projectId: string }) {
   const { close } = useSidePanel()
   const can = useCan()
+  const navigate = useNavigate()
   const query = useNotebook(name)
   const notebook = query.data
   const stopMutation = useStopNotebook()
@@ -29,6 +30,12 @@ export function NotebookDetailPanel({ name, projectId }: { name: string; project
   const deleteTarget = useDeleteTarget<string>()
 
   const busy = stopping || starting
+
+  /** The editor of a new template that runs from this notebook's files. */
+  function createTemplate(volume: string) {
+    const source = new URLSearchParams({ source: 'notebook-volume', volume, name })
+    void navigate(`/projects/${projectId}/pipelines/editor?${source.toString()}`)
+  }
 
   if (!notebook) return <PanelPlaceholder query={query} noun="notebook" />
 
@@ -45,6 +52,10 @@ export function NotebookDetailPanel({ name, projectId }: { name: string; project
               className={buttonVariants({ variant: 'outline', size: 'sm' })}>
               <ExternalLink /> Open
             </a>
+          )}
+          {notebook.volume_id && can('POST /pipeline-templates') && (
+            <IconButton icon={<Workflow />} label="New Template"
+              onClick={() => createTemplate(notebook.volume_id!)} />
           )}
           {notebook.status === 'running' && can('POST /notebooks/{name}/stop') && (
             <IconButton icon={<Square />} label="Stop" disabled={busy}

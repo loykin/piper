@@ -23,24 +23,43 @@
   }
 }
 
-/* Colors, light and dark, and the radius are DesignKit's; only the font is ours. */
+/* DesignKit's dark surfaces are close to black. Ours are the same steps, each 0.03
+   lighter; every other color, and the radius, is DesignKit's. This rule is in no
+   layer, so it wins over the theme DesignKit writes into the page. */
+.dark {
+  --background: oklch(0.209 0.0041 286);
+  --card: oklch(0.243 0.0042 264);
+  --popover: oklch(0.282 0.0058 271);
+  --secondary: oklch(0.282 0.0058 271);
+  --muted: oklch(0.282 0.0058 271);
+  --accent: oklch(0.313 0.0070 248);
+  --border: oklch(0.377 0.0103 254);
+  --input: oklch(0.429 0.0121 253);
+  --sidebar: var(--card);
+  --sidebar-accent: var(--accent);
+  --sidebar-border: var(--border);
+}
+
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: 'Geist Variable', sans-serif;
 }
 
-/* ReactFlow controls — match app theme */
+/* ReactFlow canvas and controls — match app theme */
+.react-flow {
+  --xy-background-color: var(--background);
+}
 .react-flow__controls {
-  background: var(--color-card);
-  border: 1px solid var(--color-border);
+  background: var(--card);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
   box-shadow: none;
   overflow: hidden;
 }
 .react-flow__controls-button {
   background: transparent;
-  border-bottom: 1px solid var(--color-border);
-  fill: var(--color-muted-foreground);
+  border-bottom: 1px solid var(--border);
+  fill: var(--muted-foreground);
   width: 28px;
   height: 28px;
   padding: 6px;
@@ -49,8 +68,8 @@
   border-bottom: none;
 }
 .react-flow__controls-button:hover {
-  background: var(--color-accent);
-  fill: var(--color-foreground);
+  background: var(--accent);
+  fill: var(--foreground);
 }
 .react-flow__controls-button svg {
   max-width: 12px;

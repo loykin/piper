@@ -40,7 +40,8 @@ own), a label without one is a plain `Label`, and the title of a group in an edi
   show it with `StatusBadge` from `@/shared/components/StatusBadge`. A label
   that is not a state is a plain `Badge`.
 - **The palette is DesignKit's**, light and dark (`node_modules/@loykin/designkit/docs/consumer-guide.md`,
-  "Shared Token Contract"). `index.css` defines no colors. Tables take
+  "Shared Token Contract"). The one exception is the dark surfaces and lines in
+  `index.css`, a step lighter than DesignKit's; it defines no other color. Tables take
   DesignKit's controls through `src/shared/gridkitAdapter.tsx`.
 - **Domain views (DAG, log viewer, YAML/shell editors, charts) may shape
   themselves freely**, but colors still come from semantic theme tokens

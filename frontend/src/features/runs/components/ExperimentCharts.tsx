@@ -93,6 +93,7 @@ export function MetricBars({ runs, field, baselineId, onOpenRun }: {
     return { bars, relative, categories: bars.map(run => shortRunId(run.id)), series: [{ id: field.id, label: field.label, color: colors.run, values }] }
   }, [runs, field, baselineId, colors])
   const missing = series[0].values.filter(value => value === null).length
+  const height = Math.max(160, bars.length * 28 + 50)
 
   return (
     <>
@@ -101,13 +102,13 @@ export function MetricBars({ runs, field, baselineId, onOpenRun }: {
         {baselineId && !relative && ' The baseline has no value for this metric.'}
         {missing > 0 && ` ${missing} without a value.`}
       </p>
-      <div ref={setBox} className="relative" role="img" aria-label={`${field.label} by run`}>
+      <div ref={setBox} className="relative" style={{ minHeight: height }} role="img" aria-label={`${field.label} by run`}>
         <BarChart
           orientation="horizontal"
           categories={categories}
           series={series}
           formatters={formatters}
-          height={Math.max(160, bars.length * 28 + 50)}
+          height={height}
           onDatumClick={event => onOpenRun(bars[event.datumIndex].id)}
           onDatumHover={event => show(event ? bars[event.datumIndex] : undefined, event)}
         />
@@ -121,6 +122,9 @@ export function MetricBars({ runs, field, baselineId, onOpenRun }: {
     </>
   )
 }
+
+/** The box around a chart has the chart's height, so the page does not get shorter while one is drawn anew. */
+const SCATTER_HEIGHT = 320
 
 /** One point per run that has both values. */
 export function RunScatter({ runs, x, y, baselineId, onOpenRun }: {
@@ -152,11 +156,11 @@ export function RunScatter({ runs, x, y, baselineId, onOpenRun }: {
         {missing > 0 && <span>{missing} without both values.</span>}
         {groups.baseline.length > 0 && <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full bg-[var(--chart-2)]" />Baseline {shortRunId(baselineId!)}</span>}
       </p>
-      <div ref={setBox} className="relative" role="img" aria-label={`${y.label} by ${x.label}`}>
+      <div ref={setBox} className="relative" style={{ minHeight: SCATTER_HEIGHT }} role="img" aria-label={`${y.label} by ${x.label}`}>
         <ScatterChart
           series={series}
           formatters={formatters}
-          height={320}
+          height={SCATTER_HEIGHT}
           renderEmpty={() => <span className="text-sm text-muted-foreground">No run has both values.</span>}
           onDatumClick={event => onOpenRun(runAt(event).id)}
           onDatumHover={event => show(event ? runAt(event) : undefined, event)}

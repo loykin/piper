@@ -11,20 +11,20 @@ export function useExperimentComparison(experiment: string) {
 
   const runQuery = useRuns({ experiment })
   const runs = useMemo(() => runQuery.data ?? [], [runQuery.data])
-  const metricQueries = useExperimentMetrics(runs)
+  const { data: metrics, failures, pending } = useExperimentMetrics(runs)
   const metricsById = useMemo<Record<string, RunMetricValues>>(() => {
     const m: Record<string, RunMetricValues> = Object.create(null)
     runs.forEach((r, i) => {
-      const query = metricQueries[i]
-      if (query.isSuccess) m[r.id] = groupRunMetrics(query.data)
+      const points = metrics[i]
+      if (points) m[r.id] = groupRunMetrics(points)
     })
     return m
-  }, [runs, metricQueries])
+  }, [runs, metrics])
 
   return {
     runQuery,
-    failures: metricQueries.filter(query => query.isError),
-    pending: metricQueries.some(query => query.isPending),
+    failures,
+    pending,
     /** In the order of the table. */
     rows: useMemo(() => sort ? sortByMetric(runs, metricsById, sort) : runs, [runs, metricsById, sort]),
     metricsById,

@@ -1,8 +1,8 @@
 // runs feature hooks — React Query wrappers
-import { hashKey, useQueries, useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { hashKey, useQueries, useQuery, useMutation, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import * as api from './api'
-import type { CreateSweepInput, Run, RunFilter } from './types'
+import type { CreateSweepInput, Run, RunFilter, RunMetrics } from './types'
 import { isRunLive, stepsRefetchInterval } from './status'
 import { useProjectId } from '@/features/projects/context'
 import { backgroundPolling, backgroundPollingNotifications } from '@/lib/query'
@@ -121,27 +121,35 @@ export function useRunArtifacts(runId: string) {
   })
 }
 
-/** Share polling and the final fetch between one run and a sorted experiment. */
+/** Each run's latest metrics, polled while it is live, with one fetch more when it is over. */
 function useMetricQueries(runs: { id: string; live: boolean }[]) {
   const projectId = useProjectId()
   useFetchWhenOver(runs.map(({ id, live }) => ({ live, queryKey: runKeys.metrics(projectId, id) })))
-  return useQueries({
-    queries: runs.map(({ id, live }) => ({
-      queryKey: runKeys.metrics(projectId, id),
-      queryFn: () => api.getLatestRunMetrics(projectId, id),
-      enabled: !!projectId && !!id,
-      ...(live ? backgroundPolling(5000) : backgroundPollingNotifications),
-      notifyOnChangeProps: runQueryNotifications,
-    })),
-  })
+  return runs.map(({ id, live }) => ({
+    queryKey: runKeys.metrics(projectId, id),
+    queryFn: () => api.getLatestRunMetrics(projectId, id),
+    enabled: !!projectId && !!id,
+    ...(live ? backgroundPolling(5000) : backgroundPollingNotifications),
+    notifyOnChangeProps: runQueryNotifications,
+  }))
 }
 
 export function useRunMetrics(id: string, live: boolean) {
-  return useMetricQueries([{ id, live }])[0]
+  return useQuery(useMetricQueries([{ id, live }])[0])
 }
 
+/** `data` stays the same object until a value changes: useQueries itself returns a new array per render. */
+const combineMetrics = (queries: UseQueryResult<RunMetrics>[]) => ({
+  data: queries.map(query => query.isSuccess ? query.data : undefined),
+  failures: queries.filter(query => query.isError),
+  pending: queries.some(query => query.isPending),
+})
+
 export function useExperimentMetrics(runs: Run[]) {
-  return useMetricQueries(runs.map(run => ({ id: run.id, live: isRunLive(run.status) })))
+  return useQueries({
+    queries: useMetricQueries(runs.map(run => ({ id: run.id, live: isRunLive(run.status) }))),
+    combine: combineMetrics,
+  })
 }
 
 export function useCancelRun() {

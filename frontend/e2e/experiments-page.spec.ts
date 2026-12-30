@@ -307,6 +307,21 @@ test('charts show each run once, never a missing metric as zero, and open the ru
     const box = (await plot.boundingBox())!
     return [box.x + box.width * x, box.y + box.height * y] as const
   }
+  // Choosing a field draws a chart anew; the page stays where it is, also in a window that fits it without that chart.
+  await page.setViewportSize({ width: 1440, height: 1100 })
+  const axis = page.locator('#scatter-y')
+  await page.getByRole('img', { name: 'fit/score by fit/rate' }).evaluate(el => el.scrollIntoView({ block: 'end' }))
+  const top = async () => Math.round((await axis.boundingBox())!.y)
+  const before = await top()
+  await axis.click()
+  await page.getByRole('option', { name: 'fit/loss' }).click()
+  await expect(page.getByRole('img', { name: 'fit/loss by fit/rate' }).locator('canvas')).toBeVisible()
+  expect(await top()).toBe(before)
+  await axis.click()
+  await page.getByRole('option', { name: 'fit/score' }).click()
+  await expect(page.getByRole('img', { name: 'fit/score by fit/rate' }).locator('canvas')).toBeVisible()
+  await page.setViewportSize({ width: 1280, height: 720 })
+
   const tooltip = page.locator('[popover]')
   // Seven rows, run 0 on top, and the baseline in the middle of -3 to 3.
   await page.mouse.move(...await at('fit/score by run', 0.45, 0.5 / 7))

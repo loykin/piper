@@ -30,10 +30,11 @@ export function templateParams(yaml: string): TemplateParam[] {
 export function runParams(params: TemplateParam[], entered: Record<string, string>): Record<string, unknown> {
   return Object.fromEntries(params
     .filter(({ name }) => entered[name])
-    .map(({ name, isText }) => [name, isText ? entered[name] : parsed(entered[name])]))
+    .map(({ name, isText }) => [name, parameterValue(entered[name], isText)]))
 }
 
 /** The number, boolean, list or object that text is in JSON, as the fields show them; else the text. */
-function parsed(text: string): unknown {
+export function parameterValue(text: string, isText: boolean): unknown {
+  if (isText) return text
   try { return JSON.parse(text) } catch { return text }
 }

@@ -16,9 +16,9 @@ metadata:
 spec:
   steps:
     - name: trial
-      params: {rate: 0.05}
+      params: {rate: 0.05, epochs: 17}
       run:
-        command: [sh, -c, "echo trial"]
+        command: [sh, -c, 'sleep 1 && echo PIPER_METRIC seen_rate=$PIPER_PARAM_rate && echo PIPER_METRIC seen_epochs=$PIPER_PARAM_epochs']
 `
   const created = await page.request.post(`${backend}${projectBase}/pipeline-templates`, { data: { yaml } })
   expect(created.ok()).toBeTruthy()
@@ -30,15 +30,17 @@ spec:
   await page.locator('#sweep-pipeline').click()
   await page.getByRole('option', { name: `${pipelineName} v1`, exact: true }).click()
 
-  // The table starts with the template's own values, and a new run with those of the last.
-  await expect(page.getByLabel('rate of run 1')).toHaveValue('0.05')
+  // Template values are separate from run overrides.
+  await expect(page.getByText('0.05', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('rate of run 1')).toHaveValue('')
   await page.getByLabel('rate of run 1').fill('0.1')
   await page.getByRole('button', { name: 'Add Run' }).click()
+  await expect(page.getByLabel('rate of run 2')).toHaveValue('')
   await page.getByLabel('rate of run 2').fill('0.2')
   await page.getByRole('tab', { name: 'JSON' }).click()
   await expect(page.locator('#sweep-trials')).toHaveValue('[\n  {"rate": 0.1},\n  {"rate": 0.2}\n]')
 
-  // The JSON is the same trials: broken it closes the table, and a name of its own is a column there.
+  // The JSON is the same trials: broken it closes the table, and a name of its own is a row there.
   await page.locator('#sweep-trials').fill('[{')
   await expect(page.getByText('Enter valid JSON.')).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Table' })).toBeDisabled()
@@ -62,6 +64,15 @@ spec:
 
   await page.getByText(experimentName, { exact: true }).click()
   const compared = page.locator('.side-panel-panel')
+  await expect(compared.getByTitle('17', { exact: true })).toHaveCount(2)
+  await expect(compared.getByTitle('0.2 (default: 0.05)')).toBeVisible()
+  await compared.getByRole('button', { name: 'Differences Only' }).click()
+  await expect(compared.getByTitle('17', { exact: true })).toHaveCount(0)
+  // The command reports what it actually received while the panel stays open.
+  await expect(compared.getByText('trial/seen_epochs')).toBeVisible({ timeout: 20000 })
+  await expect(compared.getByText('17', { exact: true })).toHaveCount(2)
+  await expect(compared.getByText('0.1', { exact: true })).toHaveCount(2)
+  await expect(compared.getByText('0.2', { exact: true })).toHaveCount(2)
   await expect(compared.getByText('[8,4]', { exact: true })).toBeVisible()
   await expect(compared.getByText('{"seed":7}', { exact: true })).toBeVisible()
 })
@@ -78,6 +89,38 @@ test('the only pipeline is chosen like any other, not preselected', async ({ pag
   await page.getByRole('option', { name: 'only v1', exact: true }).click()
   await expect(pipeline).toContainText('only v1')
   await expect(page.getByText('This pipeline has no parameters to vary.')).toBeVisible()
+})
+
+test('25 parameters fit three runs and only overrides are submitted', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const params = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`parameter_${i}`, i]))
+  await page.route(`**${projectBase}/pipeline-templates*`, route => route.fulfill({
+    json: [{ id: 'many', name: 'many', version: 1, yaml: JSON.stringify({ spec: { steps: [{ params }] } }) }],
+  }))
+  await page.goto(`${uiBase}/experiments/new`)
+  await page.locator('#sweep-pipeline').click()
+  await page.getByRole('option', { name: 'many v1' }).click()
+  const add = page.getByRole('button', { name: 'Add Run' })
+  await add.click()
+  await add.click()
+  const last = page.getByLabel('parameter_24 of run 3')
+  await expect(last).toBeVisible()
+  expect(await last.evaluate(input => {
+    for (let el = input.parentElement; el; el = el.parentElement) {
+      if (el.scrollWidth > el.clientWidth + 1) return false
+    }
+    return true
+  })).toBe(true)
+  await last.fill('0')
+  await page.getByLabel('parameter_0 of run 2').fill('12')
+  await page.getByRole('button', { name: 'Overrides Only' }).click()
+  await expect(page.getByLabel('parameter_1 of run 2')).toHaveCount(0)
+  await expect(last).toBeVisible()
+  await page.getByPlaceholder('Search parameters…').fill('PARAMETER_0')
+  await expect(last).toHaveCount(0)
+  await expect(page.getByLabel('parameter_0 of run 2')).toHaveValue('12')
+  await page.getByRole('tab', { name: 'JSON' }).click()
+  expect(JSON.parse(await page.locator('#sweep-trials').inputValue())).toEqual([{}, { parameter_0: 12 }, { parameter_24: 0 }])
 })
 
 test('comparison shows precise metrics before parameter columns', async ({ page }) => {

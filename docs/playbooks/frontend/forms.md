@@ -55,7 +55,11 @@
   A field whose value names something else, like a task's name, takes effect on
   blur or Enter, not per key.
 - A sweep's trials follow the same pattern (`features/pipelines/trials.ts`): the
-  JSON text is what is sent, and the table's rows are read from it.
+  JSON text is what is sent. Each column represents a run. Template values
+  stay separate from the overrides so a blank input keeps each task’s default.
+  Search filters by parameter name. Overrides Only shows a parameter when
+  any run supplies it, even if it equals a default. Both filters affect only
+  visibility. Edits preserve the JSON types of all untouched cells.
 
 - The deploy form and the TensorBoard form start a server over a stored folder and share its
   fields, not each other: `features/runs/components/RunArtifactFields`,

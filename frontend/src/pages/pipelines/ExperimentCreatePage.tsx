@@ -59,7 +59,7 @@ export default function ExperimentCreatePage() {
   function choosePipeline(id: string) {
     const pipeline = pipelines.find(item => item.id === id)
     setValue('pipelineId', id, { shouldValidate: true })
-    resetField('trials', { defaultValue: pipeline ? newTrials(templateParams(pipeline.yaml)) : null })
+    resetField('trials', { defaultValue: pipeline ? newTrials() : null })
   }
 
   async function submit(values: Values) {
@@ -87,8 +87,8 @@ export default function ExperimentCreatePage() {
       title={createCopy('Sweep').title}
       description="Run one saved pipeline with multiple parameter sets under a shared experiment name."
     >
-      <DataBodyTemplate.Group title="Sweep">
-        <form className="max-w-2xl space-y-6" onSubmit={event => void handleSubmit(submit)(event)}>
+      <DataBodyTemplate.Group layout="stacked" title="Sweep">
+        <form className="space-y-3" onSubmit={event => void handleSubmit(submit)(event)}>
           <FormField label="Experiment Name" htmlFor="experiment-name" error={errors.experiment?.message}>
             <Input id="experiment-name" placeholder="learning-rate-search" aria-invalid={!!errors.experiment} {...register('experiment')} />
           </FormField>

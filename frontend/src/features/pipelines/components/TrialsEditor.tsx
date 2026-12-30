@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { FilterInput } from '@loykin/filter-input'
+import { useTextFilter } from '@/shared/hooks/useTextFilter'
 import { Plus, Trash2 } from 'lucide-react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@loykin/designkit'
 import { Button } from '@/components/ui/button'
@@ -6,19 +9,23 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { toneText } from '@/shared/status'
 import type { TemplateParam } from '../params'
-import { trialColumns, trialsFromJson, trialsFromRows, type TrialsDraft } from '../trials'
+import { editTrial, trialParameters, trialsFromJson, trialsFromRuns, type TrialsDraft } from '../trials'
 
-/** The trials of a sweep, one run per row, as a table or as the JSON that is sent. */
+/** The trials of a sweep, one run per column, as a table or as the JSON that is sent. */
 export function TrialsEditor({ params, value, onChange }: {
   params: TemplateParam[]
   value: TrialsDraft
   onChange: (value: TrialsDraft) => void
 }) {
-  const { rows } = value
-  const columns = trialColumns(params, rows)
-  const unknown = columns.slice(params.length).map(column => column.name)
-  const grid = { gridTemplateColumns: `1.5rem repeat(${columns.length}, minmax(7rem, 1fr)) 2rem` }
-  const setRows = (next: TrialsDraft['rows']) => onChange(trialsFromRows(params, next))
+  const { runs } = value
+  const parameters = trialParameters(params, runs)
+  const [search, setSearch] = useState('')
+  const [overridesOnly, setOverridesOnly] = useState(false)
+  const matches = useTextFilter(parameters, search, param => param.name)
+  const visible = overridesOnly ? matches.filter(param => runs.some(run => Object.hasOwn(run, param.name))) : matches
+  const unknown = parameters.slice(params.length).map(param => param.name)
+  const grid = { gridTemplateColumns: `minmax(8rem, 1.4fr) minmax(6rem, 1fr) repeat(${runs.length}, minmax(7rem, 1fr))` }
+  const setRuns = (next: TrialsDraft['runs']) => onChange(trialsFromRuns(next))
 
   return (
     <Tabs defaultValue="table">
@@ -28,40 +35,58 @@ export function TrialsEditor({ params, value, onChange }: {
       </TabsList>
       <TabsContent value="table" className="space-y-2">
         <p className="text-sm text-muted-foreground">
-          {columns.length === 0
+          {parameters.length === 0
             ? 'This pipeline has no parameters to vary. Add them to its tasks in the template editor.'
-            : 'Each row starts one run. An empty field keeps the value of the template, shown in it.'}
+            : 'Each run uses the template values unless you enter an override.'}
         </p>
-        {columns.length > 0 && (
+        {parameters.length > 0 && (
           <>
+            <div className="flex flex-wrap items-center gap-2">
+              <FilterInput
+                config={{ key: 'parameter', type: 'text', placeholder: 'Search parameters…', display: { size: 'sm' } }}
+                value={search}
+                onChange={query => setSearch(typeof query === 'string' ? query : '')}
+              />
+              <Button type="button" size="sm" variant={overridesOnly ? 'default' : 'outline'}
+                aria-pressed={overridesOnly} onClick={() => setOverridesOnly(previous => !previous)}>
+                Overrides Only
+              </Button>
+            </div>
             <div className="space-y-2 overflow-x-auto p-1">
               <div className="grid items-center gap-2 text-xs text-muted-foreground" style={grid}>
-                <span>#</span>
-                {columns.map(({ name }) => <span key={name} className="truncate font-mono" title={name}>{name}</span>)}
+                <span>Parameter</span>
+                <span>Template</span>
+                {runs.map((_, i) => (
+                  <div key={i} className="flex items-center justify-between">
+                    Run {i + 1}
+                    <IconButton
+                      icon={<Trash2 />}
+                      label={`Remove Run ${i + 1}`}
+                      disabled={runs.length === 1}
+                      onClick={() => setRuns(runs.filter((_, j) => j !== i))}
+                      className="text-destructive hover:bg-destructive/10"
+                    />
+                  </div>
+                ))}
               </div>
-              {rows.map((row, i) => (
-                <div key={i} className="grid items-center gap-2" style={grid}>
-                  <span className="text-xs text-muted-foreground">{i + 1}</span>
-                  {columns.map(({ name, values }) => (
+              {visible.length === 0 && <p className="text-sm text-muted-foreground">No matching parameters.</p>}
+              {visible.map(param => (
+                <div key={param.name} className="grid items-center gap-2" style={grid}>
+                  <span className="wrap-anywhere font-mono text-xs">{param.name}</span>
+                  <span className="wrap-anywhere font-mono text-xs text-muted-foreground">{param.values.join(' / ') || '—'}</span>
+                  {runs.map((row, i) => (
                     <Input
-                      key={name}
-                      aria-label={`${name} of run ${i + 1}`}
-                      placeholder={values.join(' / ')}
-                      value={row[name] ?? ''}
-                      onChange={event => setRows(rows.map((item, j) => j === i ? { ...item, [name]: event.target.value } : item))}
+                      key={i}
+                      aria-label={`${param.name} of run ${i + 1}`}
+                      value={row[param.name]?.text ?? ''}
+                      className={Object.hasOwn(row, param.name) ? 'border-primary' : undefined}
+                      onChange={event => onChange(editTrial(value, i, param, event.target.value))}
                     />
                   ))}
-                  <IconButton
-                    icon={<Trash2 />}
-                    label={`Remove Run ${i + 1}`}
-                    disabled={rows.length === 1}
-                    onClick={() => setRows(rows.filter((_, j) => j !== i))}
-                    className="text-destructive hover:bg-destructive/10"
-                  />
                 </div>
               ))}
             </div>
-            <Button type="button" variant="outline" size="sm" onClick={() => setRows([...rows, { ...rows[rows.length - 1] }])}>
+            <Button type="button" variant="outline" size="sm" onClick={() => setRuns([...runs, {}])}>
               <Plus size={14} className="mr-1.5" /> Add Run
             </Button>
           </>

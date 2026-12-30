@@ -1,12 +1,12 @@
 // The trials of a sweep: the JSON text, which is what Create sends, and the
-// table's rows read from it. A JSON edit reads the rows again; a table edit
+// table's runs read from it. A JSON edit reads the runs again; a table edit
 // writes the whole text again. Nothing else changes either of them.
-import { runParams, type TemplateParam } from './params'
+import { parameterValue, type TemplateParam } from './params'
 
 export interface TrialsDraft {
   json: string
   /** What was entered per run, by parameter name (the last readable text's, while `error` is set). */
-  rows: Record<string, string>[]
+  runs: Record<string, { text: string; value: unknown }>[]
   /** Why `json` is no list of trials; '' when it is. */
   error: string
 }
@@ -24,34 +24,44 @@ export function parseTrials(json: string): Trial[] {
 }
 
 /** The template's parameters, then the names only the trials have. */
-export function trialColumns(params: TemplateParam[], rows: TrialsDraft['rows']): TemplateParam[] {
+export function trialParameters(params: TemplateParam[], runs: TrialsDraft['runs']): TemplateParam[] {
   const known = new Set(params.map(param => param.name))
-  const others = new Set(rows.flatMap(row => Object.keys(row)).filter(name => !known.has(name)))
+  const others = new Set(runs.flatMap(row => Object.keys(row)).filter(name => !known.has(name)))
   return [...params, ...[...others].map(name => ({ name, values: [], isText: false }))]
 }
 
-/** One run with the template's own values, to start from. */
-export function newTrials(params: TemplateParam[]): TrialsDraft {
-  return trialsFromRows(params, [Object.fromEntries(params
-    .filter(param => param.values.length === 1)
-    .map(param => [param.name, param.values[0]]))])
+/** A blank run inherits each task's own defaults. */
+export function newTrials(): TrialsDraft {
+  return trialsFromRuns([{}])
 }
 
 export function trialsFromJson(json: string, last: TrialsDraft): TrialsDraft {
   try {
-    const rows = parseTrials(json).map(trial => Object.fromEntries(Object.entries(trial)
-      .map(([name, value]) => [name, typeof value === 'string' ? value : JSON.stringify(value)])))
-    return { json, rows, error: '' }
+    const runs = parseTrials(json).map(trial => Object.fromEntries(Object.entries(trial)
+      .map(([name, value]) => [name, { text: typeof value === 'string' ? value : JSON.stringify(value), value }])))
+    return { json, runs, error: '' }
   } catch (cause) {
-    return { json, rows: last.rows, error: (cause as Error).message }
+    return { json, runs: last.runs, error: (cause as Error).message }
   }
 }
 
-export function trialsFromRows(params: TemplateParam[], rows: TrialsDraft['rows']): TrialsDraft {
-  const columns = trialColumns(params, rows)
-  const lines = rows.map(row => {
-    const pairs = Object.entries(runParams(columns, row)).map(([name, value]) => `${JSON.stringify(name)}: ${JSON.stringify(value)}`)
+/** Interpret only the edited cell. Other JSON values retain their original types. */
+export function editTrial(draft: TrialsDraft, index: number, param: TemplateParam, text: string): TrialsDraft {
+  const runs = [...draft.runs]
+  const run = runs[index]
+  if (text === '') {
+    runs[index] = { ...run }
+    delete runs[index][param.name]
+  } else {
+    runs[index] = { ...run, [param.name]: { text, value: parameterValue(text, param.isText) } }
+  }
+  return trialsFromRuns(runs)
+}
+
+export function trialsFromRuns(runs: TrialsDraft['runs']): TrialsDraft {
+  const lines = runs.map(run => {
+    const pairs = Object.entries(run).map(([name, cell]) => `${JSON.stringify(name)}: ${JSON.stringify(cell.value)}`)
     return `  {${pairs.join(', ')}}`
   })
-  return { json: `[\n${lines.join(',\n')}\n]`, rows, error: '' }
+  return { json: `[\n${lines.join(',\n')}\n]`, runs, error: '' }
 }

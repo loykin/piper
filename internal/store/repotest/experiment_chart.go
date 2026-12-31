@@ -15,7 +15,7 @@ func ExperimentChartRepoSuite(t *testing.T, repo experimentchart.Repository, pro
 	now := time.Now().UTC().Truncate(time.Second)
 	save := func(from, revision string, want bool) {
 		t.Helper()
-		b := &experimentchart.Board{ProjectID: projectID, Experiment: "a / b", ChartsJSON: `["` + revision + `"]`, Revision: revision, UpdatedBy: "alice", UpdatedAt: now}
+		b := &experimentchart.Board{ProjectID: projectID, Experiment: "a / b", PageJSON: `["` + revision + `"]`, Revision: revision, UpdatedBy: "alice", UpdatedAt: now}
 		if saved, err := repo.Save(ctx, from, b); err != nil || saved != want {
 			t.Fatalf("Save(%q → %q) = %v, %v; want %v", from, revision, saved, err, want)
 		}
@@ -29,19 +29,10 @@ func ExperimentChartRepoSuite(t *testing.T, repo experimentchart.Repository, pro
 	save("r1", "r3", true)
 	save("r1", "r4", false)
 	b, err := repo.Get(ctx, projectID, "a / b")
-	if err != nil || b == nil || b.Revision != "r3" || b.ChartsJSON != `["r3"]` || b.UpdatedBy != "alice" || !b.UpdatedAt.Equal(now) {
+	if err != nil || b == nil || b.Revision != "r3" || b.PageJSON != `["r3"]` || b.UpdatedBy != "alice" || !b.UpdatedAt.Equal(now) {
 		t.Fatalf("Get = %+v, %v", b, err)
 	}
 	if b, err := repo.Get(ctx, "other", "a / b"); err != nil || b != nil {
 		t.Fatalf("Get in another project = %+v, %v", b, err)
 	}
-	if deleted, err := repo.Delete(ctx, "other", "a / b"); err != nil || deleted {
-		t.Fatalf("Delete in another project = %v, %v", deleted, err)
-	}
-	save("r3", "r5", true)
-	if deleted, err := repo.Delete(ctx, projectID, "a / b"); err != nil || !deleted {
-		t.Fatalf("Delete = %v, %v", deleted, err)
-	}
-	save("r5", "r6", false)
-	save("", "r7", true)
 }

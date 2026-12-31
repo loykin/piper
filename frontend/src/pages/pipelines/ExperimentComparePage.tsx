@@ -1,11 +1,12 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { SidePanelProvider, useSidePanel } from '@loykin/side-panel'
 import { DataBodyTemplate, PageTopBar } from '@loykin/designkit'
-import { LayoutDashboard } from 'lucide-react'
+import { Download, LayoutDashboard, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useCan } from '@/features/projects/access'
 import { ChartBoard, ChartBoardEditor, ChartStack } from '@/features/runs/components/ChartBoard'
 import { CurveCard, FieldSelect, MetricCard, RunScatter } from '@/features/runs/components/ExperimentCharts'
+import { DescriptionText, ExperimentDescription } from '@/features/runs/components/ExperimentDescription'
 import { RunOutputs } from '@/features/runs/components/RunOutputs'
 import { DifferencesOnlyButton, ExperimentNotices, ExperimentRuns } from '@/features/runs/components/ExperimentRuns'
 import { RunDetailPanel } from '@/features/runs/components/RunDetailPanel'
@@ -13,11 +14,13 @@ import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import { curves, firstRuns, goalOfField, parameterAxes, type Goal, type MetricCatalog } from '@/features/runs/chart'
 import { defaultCharts } from '@/features/runs/chartBoard'
 import { parameterFields } from '@/features/runs/comparison'
-import { useDeleteExperimentCharts, useExperimentCharts, useMetricHistories, useSaveExperimentCharts } from '@/features/runs/hooks'
+import { readPageFile, writePageFile } from '@/features/runs/pageFile'
+import { useExperimentCharts, useMetricHistories, useSaveExperimentCharts } from '@/features/runs/hooks'
 import type { ExperimentChart, Run } from '@/features/runs/types'
 import { useExperimentComparison } from '@/features/runs/useExperimentComparison'
 import { useParams, useSearchParams } from '@/lib/router'
 import { ApiError } from '@/lib/api'
+import { errorMessage } from '@/lib/format'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
@@ -84,24 +87,46 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
   const narrow = useMediaQuery('(max-width: 900px)')
   const board = useExperimentCharts(experiment)
   const save = useSaveExperimentCharts(experiment)
-  const reset = useDeleteExperimentCharts(experiment)
-  const [editing, setEditing] = useState<{ charts: ExperimentChart[]; revision?: string }>()
+  const reset = useSaveExperimentCharts(experiment)
+  const [editing, setEditing] = useState<{ description?: string; charts: ExperimentChart[]; revision?: string }>()
+  const importInput = useRef<HTMLInputElement>(null)
+  const [importError, setImportError] = useState<string>()
   const [refused, setRefused] = useState<ExperimentChart[]>()
   const [resetting, setResetting] = useState(false)
   // Once drawn the charts stay: the metrics of a run that joins are read beside them.
   const [drawn, setDrawn] = useState(false)
   if (!drawn && runQuery.isSuccess && !pending) setDrawn(true)
-  const arranged = board.data && search.get('charts') !== 'default' ? board.data : undefined
-  const drawsCurves = editing || !arranged || arranged.charts.some(chart => chart.type === 'curve')
+  const saved = board.data?.charts
+  const arranged = search.get('charts') !== 'default' ? saved : undefined
+  const drawsCurves = editing || !arranged || arranged.some(chart => chart.type === 'curve')
   const read = useCurves(rows, baselineId, catalog, !!drawsCurves)
   const boardData = { runs: rows, labels, catalog, curves: read.curves, curveRuns: read.runs, curvesPending: read.pending, baselineId, onOpenRun: openRun }
 
-  function edit() {
-    setEditing(board.data ?? { charts: defaultCharts({ metrics, curves: read.curves, parameters, metric, x, y, goalOf }) })
+  /** The arranged charts, or the default ones as they are now. */
+  const presentCharts = () => saved ?? defaultCharts({ metrics, curves: read.curves, parameters, metric, x, y, goalOf })
+  function edit(page?: ReturnType<typeof readPageFile>) {
+    setImportError(undefined)
+    setEditing({ description: page?.description ?? board.data?.description, charts: page?.charts ?? presentCharts(), revision: board.data?.revision })
     choose('charts', undefined)
   }
+  function exportPage() {
+    const url = URL.createObjectURL(new Blob([writePageFile(experiment, { description: board.data?.description, charts: presentCharts() })], { type: 'application/json' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${experiment.replace(/[\\/:*?"<>|]/g, '_')}.json`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+  /** Shows what the file has in the editor; nothing is stored before it is saved there. */
+  async function importPage(file: File) {
+    try {
+      edit(readPageFile(await file.text()))
+    } catch (error) {
+      setImportError(`Failed to import ${file.name}: ${errorMessage(error)}`)
+    }
+  }
   function saveCharts(charts: ExperimentChart[], revision: string | undefined) {
-    save.mutate({ charts, revision }, {
+    save.mutate({ description: editing?.description, charts, revision }, {
       onSuccess: () => { setEditing(undefined); setRefused(undefined) },
       onError: error => { if (error instanceof ApiError && error.status === 409) setRefused(charts) },
     })
@@ -118,6 +143,9 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
       title={experiment}
       description="Compare the runs of this experiment. Click a bar, a point or a row to open its run."
     >
+      {editing
+        ? editing.description && <DescriptionText text={editing.description} />
+        : board.isSuccess && <ExperimentDescription experiment={experiment} page={board.data} canEdit={can('PUT /experiment-charts/{experiment}')} />}
       <DataBodyTemplate.Group title="Runs">
         <div className="space-y-3">
           <ExperimentNotices comparison={comparison} />
@@ -133,19 +161,36 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
           />
         </div>
       </DataBodyTemplate.Group>
-      {board.isError && <QueryErrorNotice message="Failed to load the arranged charts" error={board.error} onRetry={() => void board.refetch()} />}
+      {board.isError && <QueryErrorNotice message="Failed to load the description and the arranged charts" error={board.error} onRetry={() => void board.refetch()} />}
       {rows.length > 0 && !board.isPending && drawn && (editing || !narrow) && (
         <div className="flex flex-wrap items-center gap-2">
           {!editing && !board.isError && can('PUT /experiment-charts/{experiment}') && (
-            <Button size="sm" variant="outline" disabled={read.pending || pending} onClick={edit}><LayoutDashboard />Edit Charts</Button>
+            <Button size="sm" variant="outline" disabled={read.pending || pending} onClick={() => edit()}><LayoutDashboard />Edit Charts</Button>
           )}
-          {!editing && board.data && (
+          {!editing && saved && (
             <Button size="sm" variant="ghost" onClick={() => choose('charts', arranged ? 'default' : undefined)}>
               {arranged ? 'Show Default Charts' : 'Show Arranged Charts'}
             </Button>
           )}
+          {!editing && !board.isError && (
+            <div className="ml-auto flex gap-2">
+              {can('PUT /experiment-charts/{experiment}') && (
+                <>
+                  <input ref={importInput} type="file" accept=".json,application/json" hidden aria-label="File to Import"
+                    onChange={event => {
+                      const file = event.target.files?.[0]
+                      event.target.value = ''
+                      if (file) void importPage(file)
+                    }} />
+                  <Button size="sm" variant="outline" disabled={read.pending || pending} onClick={() => importInput.current?.click()}><Upload />Import</Button>
+                </>
+              )}
+              <Button size="sm" variant="outline" disabled={read.pending || pending} onClick={exportPage}><Download />Export</Button>
+            </div>
+          )}
         </div>
       )}
+      {importError && !editing && <p role="alert" className="text-sm text-destructive">{importError}</p>}
       {editing ? (
         <DataBodyTemplate.Group title="Charts">
           <div className="space-y-3">
@@ -153,17 +198,17 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
             <ChartBoardEditor charts={editing.charts} data={boardData} pending={save.isPending}
               onSave={charts => saveCharts(charts, editing.revision)}
               onCancel={() => { save.reset(); setEditing(undefined) }}
-              onReset={board.data ? () => setResetting(true) : undefined} />
+              onReset={saved ? () => setResetting(true) : undefined} />
           </div>
         </DataBodyTemplate.Group>
       ) : arranged ? (
         <DataBodyTemplate.Group title="Charts">
           <div className="space-y-3">
             {drawsCurves && <CurveNotice read={read} total={rows.length} />}
-            {arranged.charts.length === 0 && <p className="text-sm text-muted-foreground">All charts were removed.</p>}
+            {arranged.length === 0 && <p className="text-sm text-muted-foreground">All charts were removed.</p>}
             {drawn && (narrow
-              ? <ChartStack charts={arranged.charts} data={boardData} />
-              : <ChartBoard key={arranged.revision} charts={arranged.charts} data={boardData} />)}
+              ? <ChartStack charts={arranged} data={boardData} />
+              : <ChartBoard key={board.data?.revision} charts={arranged} data={boardData} />)}
           </div>
         </DataBodyTemplate.Group>
       ) : !board.isPending && metric ? (
@@ -229,12 +274,12 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
       )}
       <ConfirmDialog open={!!refused} verb="Replace" noun="arrangement" pending={save.isPending || board.isFetching}
         error={save.isError && !(save.error instanceof ApiError && save.error.status === 409) ? save.error.message : undefined}
-        description="Somebody else changed the charts of this experiment while you edited them. Replacing removes their changes; cancel to keep editing yours."
+        description="Somebody else changed the page of this experiment while you edited it. Replacing removes their changes; cancel to keep editing yours."
         onCancel={() => setRefused(undefined)} onConfirm={() => void replaceCharts()} />
       <ConfirmDialog open={resetting} verb="Delete" noun="arrangement" pending={reset.isPending} error={reset.error?.message}
-        description="Everybody in the project sees the default charts of this experiment again."
+        description="Everybody in the project sees the default charts of this experiment again. The description stays."
         onCancel={() => { reset.reset(); setResetting(false) }}
-        onConfirm={() => reset.mutate(undefined, { onSuccess: () => { setResetting(false); setEditing(undefined) } })} />
+        onConfirm={() => reset.mutate({ description: board.data?.description, revision: board.data?.revision }, { onSuccess: () => { setResetting(false); setEditing(undefined) } })} />
     </DataBodyTemplate>
   )
 }

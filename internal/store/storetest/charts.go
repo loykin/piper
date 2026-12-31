@@ -10,15 +10,17 @@ import (
 	"github.com/loykin/piper/internal/store/execstore"
 )
 
-// ChartMetricsMigration puts charts into the empty database cfg names as they
-// were before y became a list, and migrates it again.
-func ChartMetricsMigration(t *testing.T, cfg store.DBConfig) {
+// ExperimentPageMigration puts charts into the empty database cfg names as they
+// were before y became a list and the page a document, and migrates it again.
+func ExperimentPageMigration(t *testing.T, cfg store.DBConfig) {
 	t.Helper()
 	repos, err := execstore.Open(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, statement := range []string{
+		// Undoes 00009.
+		`ALTER TABLE experiment_charts RENAME COLUMN page_json TO charts_json`,
 		`INSERT INTO projects (id, created_at) VALUES ('old', CURRENT_TIMESTAMP)`,
 		`INSERT INTO experiment_charts (project_id, experiment, charts_json, revision, updated_at) VALUES
 			('old', 'two', '[{"id":"b","type":"bars","title":"it''s 한글","y":"metric:fit/loss"},{"id":"a","type":"scatter","y":"metric:fit/acc","x":"param:fit/lr"}]', 'r', CURRENT_TIMESTAMP),
@@ -48,7 +50,7 @@ func ChartMetricsMigration(t *testing.T, cfg store.DBConfig) {
 		a.ID != "a" || a.X != "param:fit/lr" || !slices.Equal(a.Y, []string{"metric:fit/acc"}) || two.Revision != "r" {
 		t.Errorf("charts = %+v", two)
 	}
-	if none, err := charts.Get(t.Context(), "old", "none"); err != nil || none == nil || len(none.Charts) != 0 {
+	if none, err := charts.Get(t.Context(), "old", "none"); err != nil || none == nil || none.Charts == nil || len(none.Charts) != 0 {
 		t.Errorf("no charts = %+v, %v", none, err)
 	}
 }

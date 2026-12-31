@@ -119,7 +119,7 @@ func (d Deps) Tools(r *http.Request, clientID string) map[string]piperMCP.Tool {
 		fmt.Sprintf(`"run_id":{"type":"string"},"path":{"type":"string","description":"step/artifact/file, from piper_list_run_artifacts"},"columns":{"type":"array","items":{"type":"string"},"description":"All if absent"},"where":{"type":"array","description":"Every entry has to match","items":{"type":"object","properties":{"column":{"type":"string"},"values":{"type":"array","minItems":1,"items":{"type":["string","number","null"]}}},"required":["column","values"],"additionalProperties":false}},"limit":{"type":"integer","minimum":1,"maximum":%d,"default":%d},"offset":{"type":"integer","minimum":0}`, maxTableRows, defaultTableRows),
 		`"run_id","path"`, q.readTable)
 	add("piper_get_experiment_charts", "Get experiment charts",
-		"Get the charts people arranged on an experiment's page, with the revision to save them again by. arranged is false when the page shows its default ones.",
+		"Get what people put on an experiment's page: its description and the charts they arranged, with the revision to save them again by. arranged is false when the page shows its default charts.",
 		`"experiment":{"type":"string"}`, `"experiment"`, q.getCharts)
 	add("piper_get_run_request", "Get run request",
 		"Get what became of piper_start_runs: whether an admin still has to approve it, and once started its run ids. Follow the runs themselves with piper_list_runs or piper_get_run.",
@@ -146,9 +146,9 @@ func (d Deps) Tools(r *http.Request, clientID string) map[string]piperMCP.Tool {
 		fmt.Sprintf(`"template_version_id":{"type":"string","description":"From piper_list_pipeline_templates"},"experiment":{"type":"string","description":"Name to compare the runs under; needed for several runs"},"runs":{"type":"array","minItems":1,"maxItems":%d,"description":"One entry per run","items":{"type":"object","properties":{"name":{"type":"string"},"params":{"type":"object","description":"Overrides; what is left out keeps the template's value"}},"additionalProperties":false}},"idempotency_key":{"type":"string","maxLength":128,"description":"Repeat a call with the same key to get the same request instead of new runs"}`, template.MaxSweepRuns),
 		`"template_version_id","runs"`, true, q.startRuns)
 	write("piper_save_experiment_charts", "Save experiment charts",
-		"Replace the charts on an experiment's page for everybody in the project. Give all of them: read the present ones with piper_get_experiment_charts, keep those people made, and pass their revision. While nobody saved any, the page shows default charts of every metric and parameter; saved ones take their place.",
-		`"experiment":{"type":"string"},"revision":{"type":"string","description":"From piper_get_experiment_charts; leave out when it had none"},"charts":{"type":"array","items":`+chartSchema+`}`,
-		`"experiment","charts"`, true, q.saveCharts)
+		"Replace the charts on an experiment's page, its description or both, for everybody in the project; what you leave out stays. Give all of the charts: read the present ones with piper_get_experiment_charts, keep those people made, and pass their revision. While nobody saved any, the page shows default charts of every metric and parameter; saved ones take their place.",
+		`"experiment":{"type":"string"},"revision":{"type":"string","description":"From piper_get_experiment_charts; leave out when it had none"},"description":{"type":"string","maxLength":5000,"description":"Plain text: what the experiment asks and what came out"},"charts":{"type":"array","items":`+chartSchema+`}`,
+		`"experiment"`, true, q.saveCharts)
 	write("piper_cancel_run_request", "Cancel run request",
 		"Take back a run request that still waits for approval: your own, or any as an admin.",
 		`"id":{"type":"string","description":"Run request id"}`, `"id"`, true, q.cancelRequest)

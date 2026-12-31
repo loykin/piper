@@ -99,7 +99,6 @@ export const PROJECT_OPERATION_ROLES = {
   'DELETE /agent-tokens/{token_id}': 'viewer',
   'GET /experiment-charts/{experiment}': 'viewer',
   'PUT /experiment-charts/{experiment}': 'member',
-  'DELETE /experiment-charts/{experiment}': 'member',
   'GET /experiments': 'viewer',
   'GET /runs/{id}/steps': 'viewer',
   'GET /runs/{id}/artifacts/{path}': 'viewer',

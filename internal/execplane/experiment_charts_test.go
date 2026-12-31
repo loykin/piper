@@ -13,7 +13,7 @@ import (
 	"github.com/loykin/piper/internal/security"
 )
 
-// The name of an experiment may hold any character, and each project has its own charts.
+// The name of an experiment may hold any character, and each project has its own pages.
 func TestExperimentChartsOverHTTP(t *testing.T) {
 	member := newTestMember(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}})
 	if err := member.CreateProject(t.Context(), "project-1"); err != nil {
@@ -45,7 +45,13 @@ func TestExperimentChartsOverHTTP(t *testing.T) {
 	call(http.MethodPut, security.ProjectRoleMember, `{"charts":[]}`, http.StatusConflict)
 	call(http.MethodPut, security.ProjectRoleMember, fmt.Sprintf(`{"charts":[],"revision":%q}`, first.Revision), http.StatusOK)
 	call(http.MethodPut, security.ProjectRoleMember, fmt.Sprintf(`{"charts":[],"revision":%q}`, first.Revision), http.StatusConflict)
-	call(http.MethodPut, security.ProjectRoleMember, `{}`, http.StatusBadRequest)
-	call(http.MethodDelete, security.ProjectRoleMember, "", http.StatusNoContent)
-	call(http.MethodDelete, security.ProjectRoleMember, "", http.StatusNotFound)
+	// A description alone leaves the default charts; none at all is something else.
+	second := call(http.MethodGet, security.ProjectRoleViewer, "", http.StatusOK)
+	if second.Charts == nil {
+		t.Error("no charts were stored as the default ones")
+	}
+	call(http.MethodPut, security.ProjectRoleMember, fmt.Sprintf(`{"description":" 왜 이 실험을 했나\n두 줄 ","revision":%q}`, second.Revision), http.StatusOK)
+	if got := call(http.MethodGet, security.ProjectRoleViewer, "", http.StatusOK); got.Charts != nil || got.Description != "왜 이 실험을 했나\n두 줄" {
+		t.Errorf("only a description = %+v", got)
+	}
 }

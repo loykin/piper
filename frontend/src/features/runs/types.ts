@@ -158,17 +158,21 @@ export interface ExperimentChart {
 
 export interface ExperimentChartLayout { x: number; y: number; w: number; h: number }
 
-/** The charts people arranged for an experiment. */
+/** What people put on the page of an experiment. */
 export interface ExperimentCharts {
-  charts: ExperimentChart[]
+  description?: string
+  /** None while nobody arranged them: the page shows its default ones. */
+  charts?: ExperimentChart[]
   revision: string
   updated_by?: string
   updated_at: string
 }
 
+/** The whole page: what is left out is taken away. */
 export interface SaveExperimentChartsRequest {
-  charts: ExperimentChart[]
-  /** The revision the charts were made from; none when there were no arranged ones. */
+  description?: string
+  charts?: ExperimentChart[]
+  /** The revision the page was made from; none when nothing was stored. */
   revision?: string
 }
 

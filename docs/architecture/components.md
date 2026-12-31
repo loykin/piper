@@ -200,12 +200,13 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
 - **Code**: `internal/runrequest`; the tools are `internal/pipeline/run/mcptools`.
 
 #### pipelines-experiment-charts
-- **Does**: keeps the charts people arranged for an experiment, for everybody in
-  the project.
+- **Does**: keeps what people put on the page of an experiment, for everybody in
+  the project: a description and the charts they arranged, as one JSON document
+  ([experiment-page](../design/experiment-page.md)).
 - **Owns**: `experiment_charts` rows. An experiment is no row, only a tag of runs, so
-  its charts are kept by name, outlive its runs and go with the project. No row
-  means the page's default charts.
-- **Interfaces**: `GET`, `PUT` and `DELETE /experiment-charts/{experiment}`, and the
+  its page is kept by name, outlives its runs and goes with the project. No row, or a
+  page without charts, means the default charts.
+- **Interfaces**: `GET` and `PUT /experiment-charts/{experiment}`, and the
   MCP tools `piper_get_experiment_charts` and `piper_save_experiment_charts`, both
   over `experimentchart.Service`; to change them takes the member role. A save names the revision it was made from and
   answers 409 when that is no longer the stored one.
@@ -681,7 +682,9 @@ React app embedded in the binary.
   read when it is drawn: side by side on the same axes, the baseline first, and a run
   that has none says why. Nothing is added up. A chart of type `output` shows a file
   as it is (`RunOutputs.tsx`), which the section Outputs also does for a file chosen in
-  the URL; of a notebook only the cells tagged `compare`. The saved form is Piper's own
+  the URL; of a notebook only the cells tagged `compare`. The page as a
+  whole, description and charts, goes out and comes in as a file (`pageFile.ts`); an
+  import opens in the editor and is stored by its Save. The saved form is Piper's own
   contract, not DashboardKit's config. Below 900 px the charts stand in one column
   and cannot be edited.
 - **File preview** (`shared/filePreview.ts`, `FilePreviewDialog`) is one

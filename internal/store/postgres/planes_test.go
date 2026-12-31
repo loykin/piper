@@ -151,6 +151,6 @@ func keys(m map[string]bool) string {
 	return strings.Join(out, ",")
 }
 
-func TestChartMetricsMigration_Postgres(t *testing.T) {
-	storetest.ChartMetricsMigration(t, store.DBConfig{Driver: "postgres", DSN: newDatabase(t)})
+func TestExperimentPageMigration_Postgres(t *testing.T) {
+	storetest.ExperimentPageMigration(t, store.DBConfig{Driver: "postgres", DSN: newDatabase(t)})
 }

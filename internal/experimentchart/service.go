@@ -4,41 +4,44 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 )
 
-// Response is the API shape of an experiment's arranged charts.
+// Response is the API shape of an experiment's page.
 type Response struct {
-	Charts    []Chart   `json:"charts"`
-	Revision  string    `json:"revision"`
-	UpdatedBy string    `json:"updated_by,omitempty"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Description string    `json:"description,omitempty"`
+	Charts      []Chart   `json:"charts,omitzero"`
+	Revision    string    `json:"revision"`
+	UpdatedBy   string    `json:"updated_by,omitempty"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
-// SaveRequest replaces the charts. Revision is that of the charts the caller
-// started from, empty when there were none.
+// SaveRequest replaces the page. Without charts it shows its default ones.
+// Revision is that of the page the caller started from, empty when there was none.
 type SaveRequest struct {
-	Charts   []Chart `json:"charts" binding:"required"`
-	Revision string  `json:"revision"`
+	Description string  `json:"description"`
+	Charts      []Chart `json:"charts"`
+	Revision    string  `json:"revision"`
 }
 
-// Service has the rules of reading and saving charts, for the page and for agents.
+// Service has the rules of reading and saving pages, for people and for agents.
 type Service struct{ repo Repository }
 
 // NewService creates a Service.
 func NewService(repo Repository) *Service { return &Service{repo: repo} }
 
 func responseOf(b *Board) (*Response, error) {
-	charts := []Chart{}
-	if err := json.Unmarshal([]byte(b.ChartsJSON), &charts); err != nil {
-		return nil, fmt.Errorf("stored charts: %w", err)
+	var page Page
+	if err := json.Unmarshal([]byte(b.PageJSON), &page); err != nil {
+		return nil, fmt.Errorf("stored page: %w", err)
 	}
-	return &Response{Charts: charts, Revision: b.Revision, UpdatedBy: b.UpdatedBy, UpdatedAt: b.UpdatedAt}, nil
+	return &Response{Description: page.Description, Charts: page.Charts, Revision: b.Revision, UpdatedBy: b.UpdatedBy, UpdatedAt: b.UpdatedAt}, nil
 }
 
-// Get returns nil when nobody arranged the charts.
+// Get returns nil when nobody put anything on the page.
 func (s *Service) Get(ctx context.Context, projectID, experiment string) (*Response, error) {
 	b, err := s.repo.Get(ctx, projectID, experiment)
 	if err != nil || b == nil {
@@ -47,23 +50,24 @@ func (s *Service) Get(ctx context.Context, projectID, experiment string) (*Respo
 	return responseOf(b)
 }
 
-// Save replaces the charts, unless they are not those of req.Revision any more
-// (ErrChanged) or one is wrong (ErrInvalid).
+// Save replaces the page, unless it is not that of req.Revision any more
+// (ErrChanged) or something on it is wrong (ErrInvalid).
 func (s *Service) Save(ctx context.Context, projectID, experiment string, req SaveRequest, by string) (*Response, error) {
-	if err := check(experiment, req.Charts); err != nil {
+	page := Page{Description: strings.TrimSpace(req.Description), Charts: req.Charts}
+	if err := check(experiment, page); err != nil {
 		return nil, err
 	}
-	for i := range req.Charts {
-		if req.Charts[i].Y == nil {
-			req.Charts[i].Y = []string{}
+	for i := range page.Charts {
+		if page.Charts[i].Y == nil {
+			page.Charts[i].Y = []string{}
 		}
 	}
-	charts, err := json.Marshal(req.Charts)
+	stored, err := json.Marshal(page)
 	if err != nil {
 		return nil, err
 	}
 	b := &Board{
-		ProjectID: projectID, Experiment: experiment, ChartsJSON: string(charts),
+		ProjectID: projectID, Experiment: experiment, PageJSON: string(stored),
 		Revision: uuid.NewString(), UpdatedBy: by, UpdatedAt: time.Now().UTC(),
 	}
 	saved, err := s.repo.Save(ctx, req.Revision, b)
@@ -74,9 +78,4 @@ func (s *Service) Save(ctx context.Context, projectID, experiment string, req Sa
 		return nil, ErrChanged
 	}
 	return responseOf(b)
-}
-
-// Reset goes back to the page's default charts, and says whether there were others.
-func (s *Service) Reset(ctx context.Context, projectID, experiment string) (bool, error) {
-	return s.repo.Delete(ctx, projectID, experiment)
 }

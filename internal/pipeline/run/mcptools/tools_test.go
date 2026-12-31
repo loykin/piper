@@ -196,12 +196,25 @@ func TestAgentsArrangeCharts(t *testing.T) {
 	if err != nil || !strings.Contains(got, `"arranged":true`) || !strings.Contains(got, `"y":["metric:train/a","metric:train/b"]`) || !strings.Contains(got, `"updated_by":"dana"`) {
 		t.Errorf("saved = %s, %v", got, err)
 	}
+	var page experimentchart.Response
+	if err := json.Unmarshal([]byte(got), &page); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := as(security.ProjectRoleMember, "a", save, `{"experiment":"exp","description":"why","revision":"`+page.Revision+`"}`); err != nil || !strings.Contains(got, `"description":"why"`) || !strings.Contains(got, "metric:train/a") {
+		t.Errorf("a description takes the charts away = %s, %v", got, err)
+	}
+	if _, err := as(security.ProjectRoleMember, "a", save, `{"experiment":"told","description":"why"}`); err != nil {
+		t.Error(err)
+	}
+	if got, err := as(security.ProjectRoleViewer, "a", get, `{"experiment":"told"}`); err != nil || !strings.Contains(got, `"arranged":false`) || !strings.Contains(got, `"description":"why"`) {
+		t.Errorf("only a description = %s, %v", got, err)
+	}
 	if got, err := as(security.ProjectRoleViewer, "b", get, `{"experiment":"exp"}`); err != nil || !strings.Contains(got, `"arranged":false`) {
 		t.Errorf("another project = %s, %v", got, err)
 	}
 	for args, want := range map[string]string{
 		`{"experiment":"exp","charts":[]}`: "somebody else changed",
-		`{"experiment":"exp"}`:             "charts is required",
+		`{"experiment":"exp"}`:             "charts or description is required",
 		`{"charts":[]}`:                    "experiment is required",
 		`{"experiment":"new","charts":[` + chart + `,` + chart + `]}`:            "used twice",
 		`{"experiment":"new","charts":[{"id":"1","type":"bars","color":"red"}]}`: "unknown field",

@@ -5214,7 +5214,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The charts people arranged for this experiment. */
+                /** @description What people put on this experiment's page. Without charts it shows its default ones. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -5223,7 +5223,7 @@ export interface paths {
                         "application/json": components["schemas"]["ExperimentCharts"];
                     };
                 };
-                /** @description Nobody arranged them; the page shows its default charts. */
+                /** @description Nobody put anything on it; the page shows its default charts. */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -5234,7 +5234,7 @@ export interface paths {
                 };
             };
         };
-        /** @description Replaces the charts of the experiment for everybody in the project. */
+        /** @description Replaces the description and the charts of the experiment for everybody in the project. Without charts the page shows its default ones. */
         put: {
             parameters: {
                 query?: never;
@@ -5252,7 +5252,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description The saved charts, with their new revision. */
+                /** @description The saved page, with its new revision. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -5261,7 +5261,7 @@ export interface paths {
                         "application/json": components["schemas"]["ExperimentCharts"];
                     };
                 };
-                /** @description A chart is invalid, or there are more than 60. */
+                /** @description A chart is invalid, there are more than 60, or the description is longer than 5000 characters. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -5270,7 +5270,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description The charts were changed since the revision given. */
+                /** @description The page was changed since the revision given. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -5282,37 +5282,7 @@ export interface paths {
             };
         };
         post?: never;
-        delete: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    project_id: components["parameters"]["ProjectID"];
-                    /** @description The name of an experiment, URL-encoded. */
-                    experiment: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description The page shows its default charts again. */
-                204: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-                /** @description Nobody arranged them. */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Error"];
-                    };
-                };
-            };
-        };
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -6708,15 +6678,20 @@ export interface components {
             goal?: "lowest" | "highest";
         };
         ExperimentCharts: {
-            charts: components["schemas"]["ExperimentChart"][];
+            /** @description Plain text. */
+            description?: string;
+            /** @description Absent while nobody arranged them. */
+            charts?: components["schemas"]["ExperimentChart"][];
             revision: string;
             updated_by?: string;
             /** Format: date-time */
             updated_at: string;
         };
         SaveExperimentChartsRequest: {
-            charts: components["schemas"]["ExperimentChart"][];
-            /** @description The revision these charts were made from; left out when there were none. Another one is refused with 409. */
+            /** @description Plain text. */
+            description?: string;
+            charts?: components["schemas"]["ExperimentChart"][];
+            /** @description The revision this page was made from; left out when there was none. Another one is refused with 409. */
             revision?: string;
         };
         ExperimentChart: {

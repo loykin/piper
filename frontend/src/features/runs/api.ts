@@ -163,7 +163,7 @@ export function eventsStreamURL(projectId: string): string {
 
 const experimentChartsPath = (experiment: string) => `/experiment-charts/${encodeURIComponent(experiment)}`
 
-/** The charts people arranged for an experiment, or null when nobody did. */
+/** What people put on the page of an experiment, or null for nothing. */
 export async function getExperimentCharts(projectId: string, experiment: string): Promise<ExperimentCharts | null> {
   try {
     return await projectApi(projectId).get<ExperimentCharts>(experimentChartsPath(experiment))
@@ -175,8 +175,4 @@ export async function getExperimentCharts(projectId: string, experiment: string)
 
 export function saveExperimentCharts(projectId: string, experiment: string, body: SaveExperimentChartsRequest) {
   return projectApi(projectId).put<ExperimentCharts>(experimentChartsPath(experiment), body)
-}
-
-export function deleteExperimentCharts(projectId: string, experiment: string) {
-  return projectApi(projectId).delete(experimentChartsPath(experiment))
 }

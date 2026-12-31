@@ -25,9 +25,10 @@ const chartSchema = `{"type":"object","properties":{` +
 	`},"required":["id","type","y","layout"],"additionalProperties":false}`
 
 type chartArgs struct {
-	Experiment string                  `json:"experiment"`
-	Revision   string                  `json:"revision"`
-	Charts     []experimentchart.Chart `json:"charts"`
+	Experiment  string                  `json:"experiment"`
+	Revision    string                  `json:"revision"`
+	Description *string                 `json:"description"`
+	Charts      []experimentchart.Chart `json:"charts"`
 }
 
 func readChartArgs(raw json.RawMessage) (chartArgs, error) {
@@ -48,15 +49,19 @@ func (q request) getCharts(ctx context.Context, raw json.RawMessage) (*piperMCP.
 	}
 	saved, err := q.Charts.Get(ctx, q.projectID, a.Experiment)
 	if err != nil {
-		return nil, internal("the charts", err)
+		return nil, internal("the page of the experiment", err)
 	}
 	if saved == nil {
 		return piperMCP.TextResult("the page shows its default charts", map[string]any{"arranged": false, "charts": []experimentchart.Chart{}})
 	}
-	return piperMCP.TextResult(fmt.Sprintf("%d chart(s)", len(saved.Charts)), struct {
+	text := "the page shows its default charts"
+	if saved.Charts != nil {
+		text = fmt.Sprintf("%d chart(s)", len(saved.Charts))
+	}
+	return piperMCP.TextResult(text, struct {
 		Arranged bool `json:"arranged"`
 		*experimentchart.Response
-	}{true, saved})
+	}{saved.Charts != nil, saved})
 }
 
 func (q request) saveCharts(ctx context.Context, raw json.RawMessage) (*piperMCP.ToolCallResult, error) {
@@ -64,17 +69,34 @@ func (q request) saveCharts(ctx context.Context, raw json.RawMessage) (*piperMCP
 	if err != nil {
 		return nil, err
 	}
-	if a.Charts == nil {
-		return nil, invalid("charts is required")
+	if a.Charts == nil && a.Description == nil {
+		return nil, invalid("charts or description is required")
 	}
-	saved, err := q.Charts.Save(ctx, q.projectID, a.Experiment, experimentchart.SaveRequest{Charts: a.Charts, Revision: a.Revision}, q.actor.ID)
+	req := experimentchart.SaveRequest{Charts: a.Charts, Revision: a.Revision}
+	if a.Description != nil {
+		req.Description = *a.Description
+	}
+	// What is left out stays; the revision refuses the save if it changed since.
+	if a.Charts == nil || a.Description == nil {
+		present, err := q.Charts.Get(ctx, q.projectID, a.Experiment)
+		if err != nil {
+			return nil, internal("the page of the experiment", err)
+		}
+		if present != nil && a.Charts == nil {
+			req.Charts = present.Charts
+		}
+		if present != nil && a.Description == nil {
+			req.Description = present.Description
+		}
+	}
+	saved, err := q.Charts.Save(ctx, q.projectID, a.Experiment, req, q.actor.ID)
 	switch {
 	case errors.Is(err, experimentchart.ErrChanged):
 		return nil, fmt.Errorf("%w; read them again with piper_get_experiment_charts", err)
 	case errors.Is(err, experimentchart.ErrInvalid):
 		return nil, err
 	case err != nil:
-		return nil, internal("the charts", err)
+		return nil, internal("the page of the experiment", err)
 	}
-	return piperMCP.TextResult(fmt.Sprintf("saved %d chart(s)", len(saved.Charts)), saved)
+	return piperMCP.TextResult(fmt.Sprintf("saved the page with %d arranged chart(s)", len(saved.Charts)), saved)
 }

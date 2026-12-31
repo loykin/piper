@@ -12,9 +12,9 @@ import (
 	"github.com/loykin/piper/internal/security"
 )
 
-const noCharts = "nobody arranged the charts of this experiment"
+const noPage = "nobody put anything on the page of this experiment"
 
-// Handler serves the charts of experiments.
+// Handler serves the pages of experiments.
 type Handler struct{ charts *Service }
 
 // NewHandler creates a Handler.
@@ -24,7 +24,6 @@ func NewHandler(charts *Service) *Handler { return &Handler{charts: charts} }
 func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
 	routes.Viewer.GET("/experiment-charts/*experiment", h.get)
 	routes.Member.PUT("/experiment-charts/*experiment", h.save)
-	routes.Member.DELETE("/experiment-charts/*experiment", h.reset)
 }
 
 func target(c *gin.Context) (projectID, experiment string) {
@@ -35,7 +34,7 @@ func target(c *gin.Context) (projectID, experiment string) {
 func (h *Handler) get(c *gin.Context) {
 	projectID, experiment := target(c)
 	charts, err := h.charts.Get(c.Request.Context(), projectID, experiment)
-	if httpx.LookupFailed(c, err, charts != nil, noCharts) {
+	if httpx.LookupFailed(c, err, charts != nil, noPage) {
 		return
 	}
 	c.JSON(http.StatusOK, charts)
@@ -62,13 +61,4 @@ func (h *Handler) save(c *gin.Context) {
 	default:
 		c.JSON(http.StatusOK, charts)
 	}
-}
-
-func (h *Handler) reset(c *gin.Context) {
-	projectID, experiment := target(c)
-	deleted, err := h.charts.Reset(c.Request.Context(), projectID, experiment)
-	if httpx.LookupFailed(c, err, deleted, noCharts) {
-		return
-	}
-	c.Status(http.StatusNoContent)
 }

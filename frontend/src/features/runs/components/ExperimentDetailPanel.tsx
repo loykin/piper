@@ -5,7 +5,9 @@ import { Button } from '@/components/ui/button'
 import { useProjectId } from '@/features/projects/context'
 import { useNavigate } from '@/lib/router'
 import { PanelCloseButton } from '@/shared/components/PanelPlaceholder'
+import { useExperimentCharts } from '../hooks'
 import { useExperimentComparison } from '../useExperimentComparison'
+import { DescriptionText } from './ExperimentDescription'
 import { DifferencesOnlyButton, ExperimentNotices, ExperimentRuns } from './ExperimentRuns'
 import { RunDetailPanel } from './RunDetailPanel'
 
@@ -15,6 +17,7 @@ export function ExperimentDetailPanel({ experiment }: { experiment: string }) {
   const projectId = useProjectId()
   const [baselineId, setBaselineId] = useState<string>()
   const comparison = useExperimentComparison(experiment)
+  const description = useExperimentCharts(experiment).data?.description
   const count = comparison.rows.length
 
   function openCharts() {
@@ -40,6 +43,7 @@ export function ExperimentDetailPanel({ experiment }: { experiment: string }) {
       }
     >
       <PanelTemplate.Section>
+        {description && <DescriptionText text={description} />}
         <ExperimentNotices comparison={comparison} />
         <ExperimentRuns
           comparison={comparison}

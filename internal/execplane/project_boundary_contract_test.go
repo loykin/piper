@@ -112,7 +112,7 @@ func seedBoundaryProject(t *testing.T, p *App, projectID string) map[string]stri
 				TemplateName: "p", RunsJSON: `[{"params":{}}]`, RunIDsJSON: "[]", Status: runrequest.StatusAwaitingApproval, CreatedAt: now, UpdatedAt: now})
 		},
 		func() error {
-			_, err := p.repos.ExperimentChart.Save(ctx, "", &experimentchart.Board{ProjectID: projectID, Experiment: ids["experiment-charts/*experiment"], ChartsJSON: "[]", Revision: "r", UpdatedAt: now})
+			_, err := p.repos.ExperimentChart.Save(ctx, "", &experimentchart.Board{ProjectID: projectID, Experiment: ids["experiment-charts/*experiment"], PageJSON: "[]", Revision: "r", UpdatedAt: now})
 			return err
 		},
 		func() error {

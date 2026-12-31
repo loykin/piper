@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 
 const backend = 'http://127.0.0.1:18080'
@@ -478,7 +479,7 @@ test('charts are arranged for everybody, never over what somebody else saved, an
   await page.getByRole('button', { name: 'Save Charts' }).click()
   await expect(page.getByRole('button', { name: 'Edit Charts' })).toBeVisible()
   await second.getByRole('button', { name: 'Save Charts' }).click()
-  await expect(second.getByRole('alertdialog')).toContainText('Somebody else changed the charts')
+  await expect(second.getByRole('alertdialog')).toContainText('Somebody else changed the page')
   await second.getByRole('button', { name: 'Cancel' }).last().click()
   await expect(second.getByRole('button', { name: 'Save Charts' })).toBeVisible()
   await page.reload()
@@ -701,4 +702,75 @@ test('a file of every run stands side by side, read only when it is chosen, and 
   await page.getByRole('button', { name: 'Save Charts' }).click()
   await expect(page.getByRole('region', { name: 'run.ipynb' })).toContainText('found 3')
   expect(saved).toMatchObject([{ type: 'output', file: 'check/report/run.ipynb', y: [] }])
+})
+
+test('an experiment has a description, and its page goes to another experiment as a file', async ({ page }) => {
+  const name = `page ${Date.now()}`
+  const other = `${name} / copy`
+  await page.route(url => url.pathname === `${projectBase}/runs` && url.searchParams.has('experiment'), route => route.fulfill({
+    json: [0, 1].map(i => ({ id: `page-run-${i}`, name: `try-${i}`, status: 'success', started_at: '2026-10-21T00:00:00Z', pipeline_name: 'fit' })),
+  }))
+  await page.route(`**${projectBase}/runs/page-run-*/metrics**`, route => route.fulfill({ json: [{ step_name: 'fit', key: 'loss', value: 2 }] }))
+  await page.route(`**${projectBase}/runs/page-run-*/artifacts`, route => route.fulfill({ json: [] }))
+  const open = (experiment: string) => page.goto(`${uiBase}/experiments/${encodeURIComponent(experiment)}/compare`)
+  const stored = async (experiment: string) => {
+    const answer = await page.request.get(`${projectBase}/experiment-charts/${encodeURIComponent(experiment)}`)
+    return answer.ok() ? await answer.json() as { description?: string; charts?: { id: string }[] } : null
+  }
+  const describe = async (button: string, text: string) => {
+    await page.getByRole('button', { name: button }).click()
+    await page.getByRole('dialog').getByLabel('Description', { exact: true }).fill(text)
+    await page.getByRole('dialog').getByRole('button', { name: 'Save Description' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
+
+  // A description leaves the default charts as they are.
+  await open(name)
+  await describe('Add Description', 'Why we ran it\n<b>two</b> lines')
+  await expect(page.getByText('<b>two</b> lines')).toBeVisible()
+  expect((await stored(name))!.charts).toBeUndefined()
+  await expect(page.getByRole('button', { name: 'Show Default Charts' })).toHaveCount(0)
+
+  // The file has the charts the page shows.
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export' }).click()
+  const file = await download
+  expect(file.suggestedFilename()).toBe(`${name}.json`)
+  const exported = JSON.parse(await readFile(await file.path(), 'utf8')) as { charts: Record<string, unknown>[] }
+  expect(exported).toMatchObject({ version: 1, experiment: name, description: 'Why we ran it\n<b>two</b> lines', charts: [{ type: 'bars', y: ['metric:fit/loss'] }] })
+
+  // Elsewhere some of what it names may be missing: that is said in its place, and nothing else fails.
+  const layout = { x: 0, y: 20, w: 6, h: 8 }
+  exported.charts.push(
+    { id: 'gone-metric', type: 'bars', y: ['metric:gone/score'], layout },
+    { id: 'gone-axis', type: 'scatter', y: ['metric:fit/loss'], x: 'param:gone/rate', layout: { ...layout, x: 6 } },
+    { id: 'gone-table', type: 'stacked', file: 'gone/out/a.csv', x: 'column:kind', y: ['column:count'], layout: { ...layout, y: 30 } },
+    { id: 'gone-picture', type: 'output', file: 'gone/out/a.png', y: [], layout: { ...layout, x: 6, y: 30 } },
+  )
+  const upload = (content: string) => page.getByLabel('File to Import').setInputFiles({ name: 'page.json', mimeType: 'application/json', buffer: Buffer.from(content) })
+  await open(other)
+  await expect(page.getByRole('button', { name: 'Import' })).toBeEnabled()
+  await upload('{"version":1,"charts":[{}]}')
+  await expect(page.getByRole('alert')).toContainText('Failed to import page.json: charts.0.id')
+  await upload(JSON.stringify(exported))
+  await expect(page.getByText('<b>two</b> lines')).toBeVisible()
+  await expect(page.locator('.react-grid-item section')).toHaveCount(5)
+  expect(await stored(other)).toBeNull()
+  await page.getByRole('button', { name: 'Save Charts' }).click()
+  await expect(page.getByRole('button', { name: 'Edit Charts' })).toBeVisible()
+  await page.reload()
+  await expect(page.locator('.react-grid-item section')).toHaveCount(5)
+  await expect(page.locator('.react-grid-item').filter({ hasText: 'The run has no file gone/out/a.png.' })).toHaveCount(1)
+  await expect(page.getByRole('region', { name: 'loss', exact: true }).locator('canvas').first()).toBeVisible()
+
+  // Changing one keeps the other.
+  await describe('Edit Description', 'Another reason')
+  expect((await stored(other))!.charts).toHaveLength(5)
+  await page.getByRole('button', { name: 'Edit Charts' }).click()
+  await page.getByRole('button', { name: 'Reset to Default' }).click()
+  await page.getByRole('button', { name: 'Delete Arrangement' }).click()
+  await expect(page.getByRole('button', { name: 'Show Default Charts' })).toHaveCount(0)
+  await expect(page.getByText('Another reason')).toBeVisible()
+  expect(await stored(other)).toMatchObject({ description: 'Another reason' })
+  expect((await stored(other))!.charts).toBeUndefined()
 })

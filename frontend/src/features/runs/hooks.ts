@@ -273,15 +273,9 @@ export function useSaveExperimentCharts(experiment: string) {
   return useMutation({
     mutationFn: (body: SaveExperimentChartsRequest) => api.saveExperimentCharts(projectId, experiment, body),
     onSuccess: saved => qc.setQueryData(runKeys.experimentCharts(projectId, experiment), saved),
-  })
-}
-
-export function useDeleteExperimentCharts(experiment: string) {
-  const projectId = useProjectId()
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: () => api.deleteExperimentCharts(projectId, experiment),
-    // Another person may have deleted them first; the page shows what there is now.
-    onSettled: () => qc.invalidateQueries({ queryKey: runKeys.experimentCharts(projectId, experiment) }),
+    // Refused over what somebody else saved: read that, so that saving again is a choice.
+    onError: error => {
+      if (error instanceof ApiError && error.status === 409) return qc.invalidateQueries({ queryKey: runKeys.experimentCharts(projectId, experiment) })
+    },
   })
 }

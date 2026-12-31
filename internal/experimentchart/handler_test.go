@@ -24,11 +24,11 @@ func TestCheck(t *testing.T) {
 		{ID: "12", Type: TypeOutput, File: "fit/out/d/roc curve.PNG", Layout: at},
 		{ID: "11", Type: TypePie, File: "fit/out/e.csv", X: "column:class", Y: []string{"column:count"}, Layout: at},
 	}
-	if err := check("a / b", ok); err != nil {
+	if err := check("a / b", Page{Charts: ok}); err != nil {
 		t.Fatal(err)
 	}
-	if err := check("e", nil); err != nil {
-		t.Errorf("no charts = %v", err)
+	if err := check("e", Page{Description: strings.Repeat("한", 5000)}); err != nil {
+		t.Errorf("only a description = %v", err)
 	}
 	with := func(change func(*Chart)) []Chart {
 		c := ok[2]
@@ -68,11 +68,14 @@ func TestCheck(t *testing.T) {
 		"inside 12 columns": with(func(c *Chart) { c.Layout.X = 7 }),
 		"more than 60":      make([]Chart, 61),
 	} {
-		if err := check("e", charts); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), want) {
+		if err := check("e", Page{Charts: charts}); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), want) {
 			t.Errorf("%v; want %q", err, want)
 		}
 	}
-	if err := check(" ", ok); !errors.Is(err, ErrInvalid) {
+	if err := check("e", Page{Description: strings.Repeat("d", 5001)}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a long description = %v", err)
+	}
+	if err := check(" ", Page{Charts: ok}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("no experiment = %v", err)
 	}
 }

@@ -1,6 +1,6 @@
-// Package experimentchart owns the charts people arrange on the page of an
-// experiment. It knows no metric values: a chart names what to draw, and the
-// page draws it.
+// Package experimentchart owns what people put on the page of an experiment: a
+// description and the charts they arrange. It knows no metric values: a chart
+// names what to draw, and the page draws it.
 package experimentchart
 
 import (
@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/loykin/piper/internal/pipeline"
 )
@@ -49,14 +50,24 @@ const (
 	maxText    = 300
 	maxRow     = 10_000
 	maxHeight  = 60
+
+	maxDescription = 5000
 )
 
 var (
-	// ErrInvalid is wrapped with what is wrong with a chart.
-	ErrInvalid = errors.New("invalid charts")
-	// ErrChanged refuses to write over charts the caller has not seen.
-	ErrChanged = errors.New("somebody else changed the charts of this experiment")
+	// ErrInvalid is wrapped with what is wrong with a page.
+	ErrInvalid = errors.New("invalid page")
+	// ErrChanged refuses to write over a page the caller has not seen.
+	ErrChanged = errors.New("somebody else changed the page of this experiment")
 )
+
+// Page is what people put on an experiment's page. It is stored, answered and
+// exported in this one form, so a new part of the page is a field here.
+type Page struct {
+	Description string `json:"description,omitempty"`
+	// Charts is nil while nobody arranged them: the page shows its default ones.
+	Charts []Chart `json:"charts,omitzero"`
+}
 
 // Chart is one chart and its place on the grid.
 type Chart struct {
@@ -238,12 +249,16 @@ func (c Chart) check() error {
 	return nil
 }
 
-func check(experiment string, charts []Chart) error {
+func check(experiment string, page Page) error {
+	charts := page.Charts
 	if strings.TrimSpace(experiment) == "" {
 		return fmt.Errorf("%w: experiment is required", ErrInvalid)
 	}
+	if utf8.RuneCountInString(page.Description) > maxDescription {
+		return fmt.Errorf("%w: description is longer than %d characters", ErrInvalid, maxDescription)
+	}
 	if len(charts) > maxCharts {
-		return fmt.Errorf("%w: more than %d", ErrInvalid, maxCharts)
+		return fmt.Errorf("%w: more than %d charts", ErrInvalid, maxCharts)
 	}
 	seen := map[string]bool{}
 	for i, c := range charts {
@@ -263,7 +278,7 @@ func check(experiment string, charts []Chart) error {
 type Board struct {
 	ProjectID  string    `db:"project_id"`
 	Experiment string    `db:"experiment"`
-	ChartsJSON string    `db:"charts_json"`
+	PageJSON   string    `db:"page_json"`
 	Revision   string    `db:"revision"`
 	UpdatedBy  string    `db:"updated_by"`
 	UpdatedAt  time.Time `db:"updated_at"`
@@ -276,6 +291,4 @@ type Repository interface {
 	// Save writes b if the stored revision is still from, which is empty when
 	// there was none, and says whether it did.
 	Save(ctx context.Context, from string, b *Board) (bool, error)
-	// Delete says whether there was one.
-	Delete(ctx context.Context, projectID, experiment string) (bool, error)
 }

@@ -174,8 +174,7 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
   metric order of `GET /runs`, ranked before paging with missing values last.
   The run repositories do not read metrics.
 - **Interfaces**: `runlifecycle.Manager.StartRun*`, `StartSweep` (template
-  version only), `DeleteRun(s)WithArtifacts`,
-  `CleanupRetention`; every HTTP operation that starts
+  version only); every HTTP operation that starts
   one run answers `201 RunCreated {run_id}`, a retry `200 RunStatus`;
   calls `Queue.Add` / `Recover` with a `queue.RunInput`. `StartRun` first
   applies the runtime's pipeline gate (`Deps.ValidatePipeline`, the
@@ -484,15 +483,20 @@ Artifact store and the workload `/store`.
   installation (`App.DeleteProject`, reached through
   [contract-member-rpc](#contract-member-rpc) `DeleteProject`).
 - **Owns**: no rows of its own; it calls the owners' delete methods.
-  Jobs: `runs`, `stats`, `notebook_history`, `service_history`, `prepared`
+- **Parts**: `retention` runs the jobs and keeps what each did last (`Runner.Last`); it knows
+  no data. `rundelete` is the job for runs: it chooses those due and not held, then deletes them.
+  `projectfiles` deletes files and is the only place that knows where they are. Who holds a run is
+  the execution store's answer (`Repos.HeldRuns`): a run that a service or a TensorBoard uses is
+  kept past its TTL and `max_runs`. `scripts/check-delete.sh` keeps these apart.
+- **Jobs**: `runs`, `metrics`, `notebook_history`, `service_history`, `prepared`
   (directories of `run.reuse_prepare`, [pipelines-agent](#pipelines-agent)),
-  all registered in `execplane.New` (`internal/execplane/execplane.go`),
-  a run that a service or a TensorBoard uses is kept past its TTL and `max_runs`.
+  all given in `execplane.New` (`internal/execplane/execplane.go`).
   They are execution-plane startup work, so a Member runs them too; nothing is registered in `App.Serve`. There is no
   orphan sweep: project delete removes the project's rows and its
   `projects/<p>/` prefixes ([deletion](../playbooks/backend/deletion.md#project-delete)).
-- **Code**: `internal/retention`, `internal/projectcleanup`,
-  `internal/runlifecycle/retention.go`, `internal/execplane/project_cleanup.go`.
+- **Code**: `internal/retention`, `internal/rundelete`, `internal/projectfiles`,
+  `internal/store/execstore/holds.go`, `internal/projectcleanup` (stops a project's workloads),
+  `internal/execplane/project_cleanup.go`.
 - **Leaves**: [deletion](../playbooks/backend/deletion.md).
 - **ADRs**: [0002](../decisions/0002-no-general-soft-delete.md).
 

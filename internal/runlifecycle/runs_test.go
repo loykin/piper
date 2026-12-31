@@ -72,7 +72,6 @@ func TestStartSweepCancelsStartedTrialsThroughQueue(t *testing.T) {
 		StepRepo:         repos.Step,
 		Queue:            q,
 		Credentials:      creds,
-		OutputDir:        t.TempDir(),
 		TemplateVersions: func(context.Context, string, string) (*template.Template, error) {
 			return &template.Template{ID: "version-1", YAML: sweepYAML}, nil
 		},

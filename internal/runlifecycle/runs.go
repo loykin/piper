@@ -13,7 +13,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/loykin/piper/internal/credential"
-	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/nameid"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline"
@@ -440,64 +439,5 @@ func (m *Manager) RetryRun(ctx context.Context, projectID, runID string) error {
 		return fmt.Errorf("the run is %s: %w", r.Status, run.ErrNotFailed)
 	}
 	m.continueRun(ctx, r)
-	return nil
-}
-
-// runsInUse is every run of the project that a service was deployed from or a
-// TensorBoard shows. Retention keeps such a run and its files, whatever the
-// status of the server: a running one reads them (its host folder on
-// baremetal and docker, the next pod's download on k8s), and Restart starts
-// it from the same run again.
-func (m *Manager) runsInUse(ctx context.Context, projectID string) (map[string]bool, error) {
-	services, err := m.deps.ServingRepo.List(ctx, projectID, listing.Query{})
-	if err != nil {
-		return nil, fmt.Errorf("list services: %w", err)
-	}
-	tbs, err := m.deps.TensorBoardRepo.List(ctx, projectID, listing.Query{})
-	if err != nil {
-		return nil, fmt.Errorf("list tensorboards: %w", err)
-	}
-	used := make(map[string]bool, services.Total+tbs.Total)
-	for _, svc := range services.Items {
-		used[svc.RunID] = true // "" for an upload: no run has it
-	}
-	for _, tb := range tbs.Items {
-		used[tb.RunID] = true
-	}
-	return used, nil
-}
-
-// DeleteRunWithArtifacts deletes the run record and then its artifacts and
-// workspace. The DB row goes first: it's the authoritative reference, and
-// losing it after a successful artifact delete would just mean a 404 on a
-// run that's genuinely gone. A failed object or workspace delete after the
-// row is gone is logged and left for project delete, which removes the
-// project's prefixes (docs/playbooks/backend/deletion.md).
-func (m *Manager) DeleteRunWithArtifacts(ctx context.Context, projectID, runID string) error {
-	if err := m.deps.RunDeleter.DeleteRun(ctx, projectID, runID); err != nil {
-		return err
-	}
-	if _, err := m.deps.DeleteFiles(ctx, objectkey.Run(projectID, runID)); err != nil {
-		slog.Warn("delete artifacts failed", "run_id", runID, "err", err)
-	}
-	if err := m.deps.DeleteWorkspace(m.deps.OutputDir, projectID, runID); err != nil {
-		slog.Warn("delete run workspace failed", "run_id", runID, "err", err)
-	}
-	return nil
-}
-
-// DeleteRunsWithArtifacts is the batch variant of DeleteRunWithArtifacts.
-func (m *Manager) DeleteRunsWithArtifacts(ctx context.Context, projectID string, runIDs []string) error {
-	if err := m.deps.RunDeleter.DeleteRuns(ctx, projectID, runIDs); err != nil {
-		return err
-	}
-	for _, runID := range runIDs {
-		if _, err := m.deps.DeleteFiles(ctx, objectkey.Run(projectID, runID)); err != nil {
-			slog.Warn("delete artifacts failed", "run_id", runID, "err", err)
-		}
-		if err := m.deps.DeleteWorkspace(m.deps.OutputDir, projectID, runID); err != nil {
-			slog.Warn("delete run workspace failed", "run_id", runID, "err", err)
-		}
-	}
 	return nil
 }

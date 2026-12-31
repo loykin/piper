@@ -20,8 +20,6 @@ func (p *App) projectCleanupDeps() projectcleanup.Deps {
 		TensorBoardRepo: p.repos.TensorBoard,
 		Runs:            p.runs,
 		RunRepo:         p.repos.Run,
-		Store:           p.store,
-		OutputDir:       p.cfg.OutputDir,
 	}
 }
 
@@ -53,14 +51,13 @@ func (p *App) CreateProject(ctx context.Context, projectID string) error {
 // delete on failure, so the row survives for a retry. The local and the
 // remote Member client both call it (memberclient.Client.DeleteProject).
 func (p *App) DeleteProject(ctx context.Context, projectID string) error {
-	deps := p.projectCleanupDeps()
-	if err := deps.CleanupLiveResources(ctx, projectID); err != nil {
+	if err := p.CleanupProjectLiveResources(ctx, projectID); err != nil {
 		return fmt.Errorf("clean up live resources: %w", err)
 	}
 	if err := p.stats.PurgeProject(ctx, projectID); err != nil {
 		return err
 	}
-	if err := deps.RemoveStorage(ctx, projectID); err != nil {
+	if err := p.files.DeleteProject(ctx, projectID); err != nil {
 		return fmt.Errorf("remove project storage: %w", err)
 	}
 	if err := p.repos.Project.Delete(ctx, projectID); err != nil {

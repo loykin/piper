@@ -30,16 +30,16 @@ import (
 	"github.com/loykin/piper/internal/notebook/execution"
 	notebookmcp "github.com/loykin/piper/internal/notebook/execution/mcp"
 	"github.com/loykin/piper/internal/notify"
-	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/pipeline/run/mcptools"
-	"github.com/loykin/piper/internal/prepared"
 	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/projectfiles"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/queue"
 	"github.com/loykin/piper/internal/redact"
 	"github.com/loykin/piper/internal/retention"
+	"github.com/loykin/piper/internal/rundelete"
 	"github.com/loykin/piper/internal/runlifecycle"
 	"github.com/loykin/piper/internal/runrequest"
 	ischeduler "github.com/loykin/piper/internal/scheduler"
@@ -94,7 +94,8 @@ type App struct {
 	scheduler          *ischeduler.Scheduler
 	startedAt          time.Time // wall-clock when New() ran; used for misfire detection
 	runs               *runlifecycle.Manager
-	retention          *retention.Runner    // scheduled from runCleanup; see New() for job registration
+	files              *projectfiles.Files
+	retention          *retention.Runner    // run from runCleanup
 	mlflowClients      mlflow.ClientFactory // per-integration MLflow REST client factory; used by both the dispatcher (piper.go's New) and the Integrations REST handler's connection-test endpoint (member_project.go)
 
 	stopCtx context.CancelFunc // cancels ctx on Close
@@ -352,6 +353,7 @@ func New(cfg Config) (*App, error) {
 		return nil, fmt.Errorf("open artifact store %s: %w", redactStorageURL(storageURL), err)
 	}
 	p.store = st
+	p.files = projectfiles.New(st, cfg.OutputDir)
 	p.storageURL = storageURL
 	workloads, err := composeAccess(cfg, p.store, p.storageURL, repos.Project)
 	if err != nil {
@@ -427,40 +429,35 @@ func New(cfg Config) (*App, error) {
 		Parse: p.Parse, ValidatePipeline: p.pipelineValidator.ValidatePipeline,
 	})
 	p.runs = runlifecycle.New(runlifecycle.Deps{
-		RunRepo:            repos.Run,
-		StepRepo:           repos.Step,
-		ScheduleRepo:       repos.Schedule,
-		ProjectRepo:        repos.Project,
-		ServingRepo:        repos.Serving,
-		TensorBoardRepo:    repos.TensorBoard,
-		TemplateVersions:   repos.PipelineTemplate.Get,
-		RunDeleter:         repos,
-		Queue:              q,
-		Credentials:        credentialStore,
-		OutputDir:          cfg.OutputDir,
-		ValidatePipeline:   pipelineRuntime.validator.ValidatePipeline,
-		RunTTL:             cfg.Retention.RunTTL,
-		ArtifactTTL:        cfg.Retention.ArtifactTTL,
-		MisfirePolicy:      cfg.Schedule.MisfirePolicy,
-		MisfireGracePeriod: cfg.Schedule.MisfireGracePeriod,
-		StartedAt:          p.startedAt,
-		OnRunStart:         cfg.Hooks.OnRunStart,
-		DeployService:      p.deployService,
-		DeleteFiles: func(ctx context.Context, key string) (bool, error) {
-			return deleteStored(ctx, p.store, cfg.OutputDir, key)
-		},
-		DeleteWorkspace:        deleteRunWorkspace,
+		RunRepo:                repos.Run,
+		StepRepo:               repos.Step,
+		ScheduleRepo:           repos.Schedule,
+		ProjectRepo:            repos.Project,
+		ServingRepo:            repos.Serving,
+		TemplateVersions:       repos.PipelineTemplate.Get,
+		Queue:                  q,
+		Credentials:            credentialStore,
+		ValidatePipeline:       pipelineRuntime.validator.ValidatePipeline,
+		MisfirePolicy:          cfg.Schedule.MisfirePolicy,
+		MisfireGracePeriod:     cfg.Schedule.MisfireGracePeriod,
+		StartedAt:              p.startedAt,
+		OnRunStart:             cfg.Hooks.OnRunStart,
+		DeployService:          p.deployService,
 		EnqueuePipelineCreated: enqueuePipelineCreated,
 	})
 
-	p.retention = retention.NewRunner()
-	p.retention.Register("runs", retention.JobFunc(p.runs.CleanupRetention))
-	p.retention.Register("stats", retention.JobFunc(p.cleanupStats))
-	p.retention.Register("notebook_history", retention.TTLPurge("notebook_history", cfg.Retention.NotebookHistoryTTL, repos.Notebook.PurgeHistoryBefore))
-	p.retention.Register("service_history", retention.TTLPurge("service_history", cfg.Retention.ServiceHistoryTTL, repos.Serving.PurgeHistoryBefore))
-	p.retention.Register("prepared", retention.TTLPurge("prepared", *cfg.Runtime.Baremetal.PreparedTTL, func(ctx context.Context, cutoff time.Time) (int64, error) {
-		return prepared.Purge(ctx, objectkey.PreparedRoot(cfg.OutputDir), cutoff)
-	}))
+	p.retention = retention.NewRunner(
+		rundelete.New(rundelete.Deps{
+			Projects: repos.Project, Schedules: repos.Schedule, Runs: repos.Run, Records: repos, Files: p.files,
+			Periods: rundelete.Periods{Runs: cfg.Retention.RunTTL, Files: cfg.Retention.ArtifactTTL},
+		}),
+		retention.Purge("metrics", metricsTTL(cfg.Stats.Metrics), func(ctx context.Context, cutoff time.Time) (int64, error) {
+			return repos.Stats.SweepMetrics(ctx, cutoff, metricsBatch)
+		}),
+		retention.Purge("notebook_history", cfg.Retention.NotebookHistoryTTL, repos.Notebook.PurgeHistoryBefore),
+		retention.Purge("service_history", cfg.Retention.ServiceHistoryTTL, repos.Serving.PurgeHistoryBefore),
+		retention.Purge("prepared", *cfg.Runtime.Baremetal.PreparedTTL, p.files.DeletePreparedBefore),
+	)
 
 	p.SetBackend(pipelineRuntime.backend)
 	p.liveStepLogs = pipelineRuntime.logs
@@ -597,19 +594,17 @@ func (p *App) runCleanup(ctx context.Context) {
 	}
 }
 
-const statsRetentionBatch = 1000
+// metricsBatch bounds the metrics one pass deletes.
+const metricsBatch = 1000
 
-// cleanupStats applies metric retention to the built-in database backend,
-// strictly by the rows' own timestamps. It never consults run existence, RunTTL,
-// or schedule max_runs. An external backend (stats.metrics.url) applies its own
-// retention when it is opened.
-func (p *App) cleanupStats(ctx context.Context) {
-	metrics := p.cfg.Stats.Metrics
-	if metrics.URL == "" && metrics.Retention > 0 && metrics.ManageRetention {
-		if _, err := p.repos.Stats.SweepMetrics(ctx, time.Now().UTC().Add(-metrics.Retention), statsRetentionBatch); err != nil {
-			slog.Warn("stats metric retention sweep failed", "err", err)
-		}
+// metricsTTL is how long the built-in database keeps metrics, by their own time
+// and whether or not their run is there; 0 is forever. An external backend
+// (stats.metrics.url) applies its retention itself when it is opened.
+func metricsTTL(cfg StatsBackendConfig) time.Duration {
+	if cfg.URL != "" || !cfg.ManageRetention {
+		return 0
 	}
+	return cfg.Retention
 }
 
 // persistTaskMetrics writes a completed task's structured metrics (populated

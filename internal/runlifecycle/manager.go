@@ -1,6 +1,6 @@
 // Package runlifecycle owns pipeline run creation, cancellation, rerun,
-// retry, deletion, recovery-after-restart, TTL/retention cleanup, and the
-// cron-schedule firing path — the thin layer of DB-row bookkeeping and
+// retry, recovery-after-restart, and the cron-schedule firing path (deleting
+// old runs is internal/rundelete's) — the thin layer of DB-row bookkeeping and
 // validation that sits above internal/queue.Queue (which owns the actual
 // DAG-aware execution engine: retries, cancellation, event emission).
 package runlifecycle
@@ -18,27 +18,15 @@ import (
 	ischeduler "github.com/loykin/piper/internal/scheduler"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/template"
-	"github.com/loykin/piper/internal/tensorboard"
 )
-
-// RunDeleter captures *internal/store.Repos's transactional multi-table
-// DeleteRun/DeleteRuns — not part of run.Repository, since it spans the
-// run/step tables together. Declared locally so this package
-// stays decoupled from internal/store's concrete type.
-type RunDeleter interface {
-	DeleteRun(ctx context.Context, projectID, id string) error
-	DeleteRuns(ctx context.Context, projectID string, ids []string) error
-}
 
 // Deps holds every collaborator the Manager needs, injected by piper.New().
 type Deps struct {
-	RunRepo         run.Repository
-	StepRepo        run.StepRepository
-	ScheduleRepo    schedule.Repository
-	ProjectRepo     project.ExecutionRepository
-	ServingRepo     serving.Repository     // reads: on_success.deploy, and the runs services use
-	TensorBoardRepo tensorboard.Repository // reads: the runs TensorBoards show
-	RunDeleter      RunDeleter
+	RunRepo      run.Repository
+	StepRepo     run.StepRepository
+	ScheduleRepo schedule.Repository
+	ProjectRepo  project.ExecutionRepository
+	ServingRepo  serving.Repository // reads: on_success.deploy
 	// TemplateVersions loads a pipeline template version of a project
 	// (template.Repository.Get): runs started from a version read its YAML
 	// and snapshot through it, and Rerun, Retry and recovery re-derive the
@@ -49,13 +37,10 @@ type Deps struct {
 	Credentials *credential.Store
 	Scheduler   *ischeduler.Scheduler // wired post-construction, see SetScheduler
 
-	OutputDir string
 	// ValidatePipeline is the installation runtime's gate
 	// (pipeline.RuntimeValidator, picked at composition): StartRun refuses
 	// a pipeline it rejects as invalid run input.
 	ValidatePipeline   func(*pipeline.Pipeline) error
-	RunTTL             time.Duration
-	ArtifactTTL        time.Duration
 	MisfirePolicy      string
 	MisfireGracePeriod time.Duration
 	StartedAt          time.Time
@@ -65,11 +50,6 @@ type Deps struct {
 	// DeployService deploys yamlBytes pinned to runID (empty resolves the
 	// YAML's run).
 	DeployService func(ctx context.Context, projectID string, yamlBytes []byte, runID string) (*serving.Service, error)
-	// DeleteFiles removes the stored file or folder a key names, with its
-	// local copies; found is false when there is none. DeleteWorkspace removes
-	// a run's step workspaces under OutputDir/work.
-	DeleteFiles     func(ctx context.Context, key string) (found bool, err error)
-	DeleteWorkspace func(outputDir, projectID, runID string) error
 	// EnqueuePipelineCreated durably records a pipeline_run.created MLflow
 	// export event (docs/design/mlflow-tracking-adapter.md section 7.1) for a
 	// newly created run, if the project has an MLflow integration

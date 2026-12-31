@@ -40,7 +40,7 @@ Six runs of a sweep at once took 55 s, most of it the same installation six time
 ## Interactions with existing features
 
 - Scoping: one folder per project, never shared, as a project's step could change it.
-- Deletion: with the project (`projectcleanup.RemoveStorage`). Runs do not own it.
+- Deletion: with the project (`projectfiles.Files.DeleteProject`). Runs do not own it.
 - Runtimes: bare metal keeps it. In a container the variable names a temporary directory.
 - Remote Member: the directory and `runtime.baremetal.prepared_ttl` are the Member's.
 - Existing templates keep their own `.venv` until reuse is turned on in the editor.

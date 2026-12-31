@@ -1,6 +1,6 @@
 // Package projectcleanup runs the owner's side of project delete
-// (docs/playbooks/backend/deletion.md): stop the project's live workloads,
-// then remove its storage prefixes. The project row's delete then removes
+// (docs/playbooks/backend/deletion.md): stop the project's live workloads.
+// Its files go next (internal/projectfiles). The project row's delete then removes
 // every project-owned row through ON DELETE CASCADE.
 //
 // The owner's App.DeleteProject runs these steps before it deletes its
@@ -14,21 +14,18 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"os"
 
 	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/notebook"
-	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/runlifecycle"
 	"github.com/loykin/piper/internal/serving"
-	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/tensorboard"
 )
 
 // Deps holds everything project delete needs to reach the project's
-// workloads and storage.
+// workloads.
 type Deps struct {
 	Notebooks       *notebook.Manager
 	NotebookRepo    notebook.Repository
@@ -39,11 +36,6 @@ type Deps struct {
 	TensorBoardRepo tensorboard.Repository
 	Runs            *runlifecycle.Manager
 	RunRepo         run.Repository
-	Store           storage.Store
-	// OutputDir is the installation's local data root; the project's work
-	// cache and prepared directories live under it (objectkey.WorkRoot,
-	// CacheRoot, PreparedRoot).
-	OutputDir string
 }
 
 // CleanupLiveResources stops every live workload of projectID: it cancels
@@ -65,22 +57,6 @@ func (d Deps) CleanupLiveResources(ctx context.Context, projectID string) error 
 	}
 	if err := d.cleanupTensorBoards(ctx, projectID); err != nil {
 		return fmt.Errorf("projectcleanup: tensorboards: %w", err)
-	}
-	return nil
-}
-
-// RemoveStorage deletes every object under the project's prefix
-// (objectkey.Project: run artifacts, template snapshots, uploads, including
-// objects no row references) and the project's local work,
-// cache and prepared directories. A failure aborts the project delete.
-func (d Deps) RemoveStorage(ctx context.Context, projectID string) error {
-	if err := storage.DeletePrefix(ctx, d.Store, objectkey.Project(projectID)); err != nil {
-		return fmt.Errorf("projectcleanup: delete project objects: %w", err)
-	}
-	for _, root := range []string{objectkey.WorkRoot(d.OutputDir), objectkey.CacheRoot(d.OutputDir), objectkey.PreparedRoot(d.OutputDir)} {
-		if err := os.RemoveAll(objectkey.LocalPath(root, objectkey.Project(projectID))); err != nil {
-			return fmt.Errorf("projectcleanup: remove local project directory: %w", err)
-		}
 	}
 	return nil
 }

@@ -15,6 +15,7 @@ import (
 	controlpostgres "github.com/loykin/piper/internal/store/controlstore/postgres"
 	"github.com/loykin/piper/internal/store/execstore"
 	"github.com/loykin/piper/internal/store/repotest"
+	"github.com/loykin/piper/internal/store/storetest"
 )
 
 // openPostgresRepos returns the execution plane of openPostgresPlanes.
@@ -300,3 +301,5 @@ func TestTensorBoardRepo_Postgres(t *testing.T) {
 	repos := openPostgresRepos(t)
 	repotest.TensorBoardRepoSuite(t, repos.Project, repos.TensorBoard)
 }
+
+func TestHolds_Postgres(t *testing.T) { storetest.Holds(t, openPostgresRepos(t)) }

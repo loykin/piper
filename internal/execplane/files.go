@@ -146,7 +146,7 @@ func (p *App) deleteFile(c *gin.Context) {
 	if key == "" {
 		return
 	}
-	found, err := deleteStored(c.Request.Context(), p.store, p.cfg.OutputDir, key)
+	found, err := p.files.Delete(c.Request.Context(), key)
 	if err != nil {
 		httpx.InternalError(c, err)
 		return

@@ -125,26 +125,3 @@ func (r *Repos) DeleteRun(ctx context.Context, projectID, id string) error {
 		return nil
 	})
 }
-
-// DeleteRuns removes multiple runs and their steps atomically. Stats survive.
-func (r *Repos) DeleteRuns(ctx context.Context, projectID string, ids []string) error {
-	if len(ids) == 0 {
-		return nil
-	}
-	db := r.SQLX()
-	return sqlxadapter.RunTx(r.Executor(), ctx, store.PrimarySource, func(ctx context.Context, tx *sqlx.Tx) error {
-		for _, q := range []string{
-			`DELETE FROM steps WHERE project_id=? AND run_id IN (?)`,
-			`DELETE FROM runs WHERE project_id=? AND id IN (?)`,
-		} {
-			query, args, err := sqlx.In(q, projectID, ids)
-			if err != nil {
-				return err
-			}
-			if _, err := tx.ExecContext(ctx, db.Rebind(query), args...); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}

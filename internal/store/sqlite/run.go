@@ -139,13 +139,6 @@ func (r *runRepo) ReopenFailed(ctx context.Context, projectID, id string) (bool,
 	return applied, err
 }
 
-func (r *runRepo) Delete(ctx context.Context, projectID, id string) error {
-	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		_, err := db.ExecContext(ctx, `DELETE FROM runs WHERE project_id=? AND id=?`, projectID, id)
-		return err
-	})
-}
-
 func (r *runRepo) GetLatestSuccessful(ctx context.Context, projectID, pipelineName string) (*run.Run, error) {
 	var v run.Run
 	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {

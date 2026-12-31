@@ -127,17 +127,14 @@ func (p *App) deleteUpload(c *gin.Context) {
 // service's status: a running service reads the files and Restart deploys them
 // again.
 func (p *App) removeUpload(ctx context.Context, projectID, name string) error {
-	services, err := p.repos.Serving.List(ctx, projectID, listing.Query{})
+	service, err := p.repos.ServiceWithModel(ctx, projectID, serving.ModelRef{FromUpload: name}.Label())
 	if err != nil {
 		return err
 	}
-	label := serving.ModelRef{FromUpload: name}.Label()
-	for _, svc := range services.Items {
-		if svc.Artifact == label {
-			return uploadInUseError{service: svc.Name, upload: name}
-		}
+	if service != "" {
+		return uploadInUseError{service: service, upload: name}
 	}
-	_, err = deleteStored(ctx, p.store, p.cfg.OutputDir, objectkey.Upload(projectID, name))
+	_, err = p.files.Delete(ctx, objectkey.Upload(projectID, name))
 	return err
 }
 
@@ -163,7 +160,7 @@ func (p *App) createUpload(c *gin.Context) {
 			return
 		}
 		// Also when the client went away.
-		if _, err := deleteStored(context.WithoutCancel(ctx), p.store, p.cfg.OutputDir, objectkey.Upload(projectID, name)); err != nil {
+		if _, err := p.files.Delete(context.WithoutCancel(ctx), objectkey.Upload(projectID, name)); err != nil {
 			slog.Warn("delete files of a failed upload", "project_id", projectID, "upload", name, "err", err)
 		}
 	}()

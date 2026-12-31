@@ -5,82 +5,13 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline/run"
-	"github.com/loykin/piper/internal/storage"
 )
-
-// ─── deleteStored / deleteRunWorkspace (docs/playbooks/backend/storage.md) ──
-
-// deleteRunWorkspace removes the run's step workspaces under OutputDir/work,
-// independent of the store, and leaves other runs alone.
-func TestDeleteRunWorkspace_IndependentOfStore(t *testing.T) {
-	outputDir := t.TempDir()
-	work := objectkey.WorkRoot(outputDir)
-	runDir := objectkey.StepWorkspace(work, "proj-a", "run-1", "train")
-	otherDir := objectkey.StepWorkspace(work, "proj-a", "run-2", "train")
-	for _, d := range []string{runDir, otherDir} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := deleteRunWorkspace(outputDir, "proj-a", "run-1"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Dir(runDir)); !os.IsNotExist(err) {
-		t.Fatalf("workspace should be removed, err=%v", err)
-	}
-	if _, err := os.Stat(otherDir); err != nil {
-		t.Fatalf("another run's workspace should survive: %v", err)
-	}
-	// Idempotent: removing an already-gone workspace is not an error.
-	if err := deleteRunWorkspace(outputDir, "proj-a", "run-1"); err != nil {
-		t.Fatalf("second delete should be a no-op, got: %v", err)
-	}
-}
-
-func TestDeleteStored_RemovesOnlyThatRunsKeys(t *testing.T) {
-	ctx := context.Background()
-	ms := storage.NewMemStore()
-	keep := []string{
-		objectkey.Artifact("proj-a", "run-2", "step", "artifact") + "/file.txt",
-		objectkey.Artifact("proj-b", "run-1", "step", "artifact") + "/file.txt",
-	}
-	gone := objectkey.Artifact("proj-a", "run-1", "step", "artifact") + "/file.txt"
-	for _, k := range append([]string{gone}, keep...) {
-		if err := ms.Put(ctx, k, strings.NewReader("a"), -1); err != nil {
-			t.Fatal(err)
-		}
-	}
-	outputDir := t.TempDir()
-	cached := objectkey.LocalPath(objectkey.CacheRoot(outputDir), objectkey.Artifact("proj-a", "run-1", "step", "artifact"))
-	if err := os.MkdirAll(cached, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if found, err := deleteStored(ctx, ms, outputDir, objectkey.Run("proj-a", "run-1")); err != nil || !found {
-		t.Fatalf("deleteStored = %v, %v", found, err)
-	}
-	if _, err := os.Stat(cached); !os.IsNotExist(err) {
-		t.Fatalf("the staged copy should be gone, err=%v", err)
-	}
-	if found, err := deleteStored(ctx, ms, outputDir, objectkey.Run("proj-a", "run-1")); err != nil || found {
-		t.Fatalf("second deleteStored = %v, %v; want nothing found", found, err)
-	}
-	if _, err := ms.Get(ctx, gone); err == nil {
-		t.Fatal("run-1's artifact should be gone")
-	}
-	for _, k := range keep {
-		if _, err := ms.Get(ctx, k); err != nil {
-			t.Fatalf("%s should be untouched: %v", k, err)
-		}
-	}
-}
 
 // ─── artifact list / download read the request project's keys ───────────────
 

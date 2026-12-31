@@ -249,7 +249,7 @@ func TestRetentionKeepsRunsInUse(t *testing.T) {
 			if err := p.repos.TensorBoard.Create(ctx, &tensorboard.TensorBoard{ProjectID: filesProject, Name: "tb", RunID: "shown", Status: tensorboard.StatusStopped}); err != nil {
 				t.Fatal(err)
 			}
-			p.runs.CleanupRetention(ctx)
+			p.retention.Run(ctx)
 			for id, keep := range map[string]bool{"newest": true, "served": true, "stopped": true, "shown": true, "old": false} {
 				if got := stored(t, p, objectkey.Run(filesProject, id)); got != keep {
 					t.Errorf("files of %s kept = %v, want %v", id, got, keep)

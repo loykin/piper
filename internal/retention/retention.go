@@ -1,11 +1,6 @@
-// Package retention provides a shared scheduling/logging scaffold for
-// background data-retention jobs (age-based purges, TTL sweeps). It does not
-// dictate what a job actually deletes or how — resources with more than a
-// plain "delete rows older than cutoff" lifecycle (e.g. pipeline runs, which
-// also clean up workspace directories and artifacts) keep their own
-// implementation and are simply registered as a Job like everything else, so
-// they still get consistent scheduling and don't each hand-roll their own
-// slice of sequential calls.
+// Package retention runs the jobs that delete old data and keeps what each did
+// last. A job knows its data and how long it is kept; this package knows
+// neither a table nor a folder.
 package retention
 
 import (
@@ -15,77 +10,80 @@ import (
 	"time"
 )
 
-// Job is a single named unit of retention work, run once per tick.
+// Result counts what a job deleted, by kind.
+type Result map[string]int64
+
+// Job deletes what is due at now. It may delete something and fail as well.
 type Job interface {
-	Run(ctx context.Context)
+	Name() string
+	Run(ctx context.Context, now time.Time) (Result, error)
 }
 
-// JobFunc adapts a plain function to a Job.
-type JobFunc func(ctx context.Context)
-
-func (f JobFunc) Run(ctx context.Context) { f(ctx) }
-
-// TTLPurge builds a Job that deletes rows older than ttl by calling purge
-// with the computed cutoff. It is a no-op when ttl<=0 (disabled — the same
-// convention RunTTL/ArtifactTTL already use), so callers can register a
-// TTLPurge job unconditionally and let the configured TTL decide whether it
-// ever does anything. Errors and non-zero removals are logged; the caller
-// (Runner) does not need to inspect the result.
-func TTLPurge(name string, ttl time.Duration, purge func(ctx context.Context, cutoff time.Time) (int64, error)) Job {
-	return JobFunc(func(ctx context.Context) {
-		if ttl <= 0 {
-			return
-		}
-		cutoff := time.Now().UTC().Add(-ttl)
-		removed, err := purge(ctx, cutoff)
-		if err != nil {
-			slog.Warn("retention purge failed", "job", name, "err", err)
-			return
-		}
-		if removed > 0 {
-			slog.Info("retention purge", "job", name, "removed", removed)
-		}
-	})
+// Pass is one job's last run.
+type Pass struct {
+	Job     string
+	At      time.Time
+	Took    time.Duration
+	Deleted Result
+	Err     error
 }
 
-type namedJob struct {
-	name string
-	job  Job
+type purge struct {
+	name  string
+	ttl   time.Duration
+	purge func(ctx context.Context, cutoff time.Time) (int64, error)
 }
 
-// Runner holds an ordered list of named retention Jobs and runs them all
-// each tick. Registration order is execution order.
+// Purge is a job that deletes the records older than ttl; 0 keeps them forever.
+func Purge(name string, ttl time.Duration, before func(ctx context.Context, cutoff time.Time) (int64, error)) Job {
+	return purge{name: name, ttl: ttl, purge: before}
+}
+
+func (p purge) Name() string { return p.name }
+
+func (p purge) Run(ctx context.Context, now time.Time) (Result, error) {
+	if p.ttl <= 0 {
+		return nil, nil
+	}
+	n, err := p.purge(ctx, now.Add(-p.ttl))
+	return Result{p.name: n}, err
+}
+
+// Runner runs its jobs one after another, in their order.
 type Runner struct {
+	jobs []Job
+
 	mu   sync.Mutex
-	jobs []namedJob
+	last []Pass
 }
 
-// NewRunner returns an empty Runner ready for Register calls.
-func NewRunner() *Runner {
-	return &Runner{}
+func NewRunner(jobs ...Job) *Runner { return &Runner{jobs: jobs} }
+
+// Run lets every job delete what is due. A job that fails is logged and does
+// not stop the next.
+func (r *Runner) Run(ctx context.Context) {
+	passes := make([]Pass, 0, len(r.jobs))
+	for _, job := range r.jobs {
+		start := time.Now().UTC()
+		deleted, err := job.Run(ctx, start)
+		passes = append(passes, Pass{Job: job.Name(), At: start, Took: time.Since(start), Deleted: deleted, Err: err})
+		if err != nil {
+			slog.Warn("retention failed", "job", job.Name(), "err", err)
+		}
+		for kind, n := range deleted {
+			if n > 0 {
+				slog.Info("retention deleted", "job", job.Name(), "kind", kind, "count", n)
+			}
+		}
+	}
+	r.mu.Lock()
+	r.last = passes
+	r.mu.Unlock()
 }
 
-// Register adds a named Job to the Runner. Safe to call concurrently with
-// Run and with other Register calls — a late registration (e.g. one made
-// during Serve() setup, after the periodic Run loop has already started in
-// New()) simply takes effect from the next tick onward, never mid-tick.
-func (r *Runner) Register(name string, job Job) {
+// Last is what each job did in the last pass; empty before the first ended.
+func (r *Runner) Last() []Pass {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.jobs = append(r.jobs, namedJob{name: name, job: job})
-}
-
-// Run executes every registered Job in registration order. A Job that
-// panics or blocks is the caller's problem — Runner does not add timeouts or
-// recovery beyond what each Job already does internally, matching the
-// existing CleanupRetention/cleanupStats behavior this replaces.
-func (r *Runner) Run(ctx context.Context) {
-	r.mu.Lock()
-	jobs := make([]namedJob, len(r.jobs))
-	copy(jobs, r.jobs)
-	r.mu.Unlock()
-
-	for _, nj := range jobs {
-		nj.job.Run(ctx)
-	}
+	return append([]Pass(nil), r.last...)
 }

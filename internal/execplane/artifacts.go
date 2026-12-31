@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -67,28 +66,6 @@ func listArtifactsStore(ctx context.Context, st storage.Store, projectID, runID 
 		result = append(result, run.StepArtifacts{Step: step, Artifacts: stepMap[step]})
 	}
 	return result, nil
-}
-
-// deleteStored deletes the file or folder key names from the store, and the
-// copy of it staged for services under OutputDir/cache. found is false when
-// the store has none.
-func deleteStored(ctx context.Context, st storage.Store, outputDir, key string) (found bool, err error) {
-	found, err = storage.DeletePath(ctx, st, key)
-	if err != nil {
-		return found, err
-	}
-	return found, os.RemoveAll(objectkey.LocalPath(objectkey.CacheRoot(outputDir), key))
-}
-
-// deleteRunWorkspace removes a run's step workspaces,
-// OutputDir/work/projects/<p>/runs/<pipeline>/<run>/ — tied to the run's own lifecycle
-// (runTTL / explicit deletion), not to the artifact repository's
-// (artifactTTL).
-func deleteRunWorkspace(outputDir, projectID, runID string) error {
-	if err := os.RemoveAll(objectkey.LocalPath(objectkey.WorkRoot(outputDir), objectkey.Run(projectID, runID))); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return nil
 }
 
 // artifactFileKey is the key of one artifact file,

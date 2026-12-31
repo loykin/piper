@@ -63,11 +63,3 @@ func (r *stepRepo) List(ctx context.Context, projectID, runID string) ([]*run.St
 	}
 	return steps, err
 }
-
-func (r *stepRepo) DeleteByRun(ctx context.Context, projectID, runID string) error {
-	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`DELETE FROM steps WHERE project_id=? AND run_id=?`)
-		_, err := db.ExecContext(ctx, q, projectID, runID)
-		return err
-	})
-}

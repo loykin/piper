@@ -97,7 +97,6 @@ func newTemplateSourceFixture(t *testing.T) *templateSourceFixture {
 		TemplateVersions: repos.PipelineTemplate.Get,
 		Queue:            q,
 		Credentials:      creds,
-		OutputDir:        t.TempDir(),
 	})
 	return &templateSourceFixture{ctx: ctx, repos: repos, m: m, backend: backend, version: version}
 }

@@ -767,7 +767,7 @@ func TestAuth_RejectsOnRefusal(t *testing.T) {
 	}
 }
 
-func TestCleanupScheduleRetentionKeepsNewestTerminalRuns(t *testing.T) {
+func TestMaxRunsKeepsNewestTerminalRuns(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	ctx := context.Background()
 	projectID := project.DefaultID
@@ -821,7 +821,7 @@ func TestCleanupScheduleRetentionKeepsNewestTerminalRuns(t *testing.T) {
 	createRun("run-new", run.StatusSuccess, newEnd, &newEnd)
 	createRun("run-running", run.StatusRunning, now.Add(-4*time.Hour), nil)
 
-	p.runs.CleanupScheduleRetention(ctx)
+	p.retention.Run(ctx)
 
 	if got, err := p.repos.Run.Get(ctx, projectID, "run-old"); err != nil {
 		t.Fatalf("get old run: %v", err)
@@ -839,13 +839,13 @@ func TestCleanupScheduleRetentionKeepsNewestTerminalRuns(t *testing.T) {
 	}
 }
 
-// TestCleanupScheduleRetentionNonTerminalNewestDoesNotConsumeQuota guards
+// TestMaxRunsRunningRunTakesNoPlace guards
 // against a real bug caught while bounding the retention list fetch: a
 // non-terminal run positioned among the *newest* rows (not the oldest, as in
 // the test above) must not count toward max_runs. If it did, the bounded
 // fetch window would treat one extra terminal run as overflow and delete a
 // run the documented policy says to keep.
-func TestCleanupScheduleRetentionNonTerminalNewestDoesNotConsumeQuota(t *testing.T) {
+func TestMaxRunsRunningRunTakesNoPlace(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	ctx := context.Background()
 	projectID := project.DefaultID
@@ -902,7 +902,7 @@ func TestCleanupScheduleRetentionNonTerminalNewestDoesNotConsumeQuota(t *testing
 	createRun("run-mid", run.StatusSuccess, midEnd, &midEnd)
 	createRun("run-old", run.StatusSuccess, oldEnd, &oldEnd)
 
-	p.runs.CleanupScheduleRetention(ctx)
+	p.retention.Run(ctx)
 
 	if got, err := p.repos.Run.Get(ctx, projectID, "run-old"); err != nil {
 		t.Fatalf("get old run: %v", err)
@@ -920,10 +920,7 @@ func TestCleanupScheduleRetentionNonTerminalNewestDoesNotConsumeQuota(t *testing
 	}
 }
 
-// TestCleanupRetentionDeletesExpiredRunsByTTL exercises the TTL-based path of
-// cleanupRetention, which now sources candidates from the indexed
-// ListTerminalBefore query instead of the project's full run history.
-func TestCleanupRetentionDeletesExpiredRunsByTTL(t *testing.T) {
+func TestRunTTL(t *testing.T) {
 	p := newTestPiper(t, Config{
 		OutputDir: t.TempDir(),
 		Retention: RetentionConfig{RunTTL: time.Hour},
@@ -959,7 +956,7 @@ func TestCleanupRetentionDeletesExpiredRunsByTTL(t *testing.T) {
 	createRun("run-fresh", run.StatusSuccess, freshEnd, &freshEnd)
 	createRun("run-still-running", run.StatusRunning, now.Add(-3*time.Hour), nil)
 
-	p.runs.CleanupRetention(ctx)
+	p.retention.Run(ctx)
 
 	if got, err := p.repos.Run.Get(ctx, projectID, "run-expired"); err != nil {
 		t.Fatalf("get run-expired: %v", err)
@@ -1119,23 +1116,22 @@ func TestAuthCapabilitiesControlRouteRegistration(t *testing.T) {
 	}
 }
 
-func TestCleanupStatsAppliesMetricRetention(t *testing.T) {
-	p := newTestPiper(t, Config{
-		OutputDir: t.TempDir(),
-		Stats:     StatsConfig{Metrics: StatsBackendConfig{Retention: 24 * time.Hour}},
-	})
-	ctx := context.Background()
-	const projectID = "stats-retention"
-	if err := p.seedProject(ctx, projectID); err != nil {
-		t.Fatal(err)
-	}
-	old := time.Now().UTC().Add(-48 * time.Hour)
-	if err := p.stats.Metrics.AppendMetrics(ctx, []statsstore.MetricPoint{{ProjectID: projectID, RunID: "gone", StepName: "step", Key: "loss", Value: 1, Ts: old}}); err != nil {
-		t.Fatal(err)
-	}
+func TestMetricRetention(t *testing.T) {
 	for _, managed := range []bool{false, true} {
-		p.cfg.Stats.Metrics.ManageRetention = managed
-		p.cleanupStats(ctx)
+		p := newTestPiper(t, Config{
+			OutputDir: t.TempDir(),
+			Stats:     StatsConfig{Metrics: StatsBackendConfig{Retention: 24 * time.Hour, ManageRetention: managed}},
+		})
+		ctx := context.Background()
+		const projectID = "stats-retention"
+		if err := p.seedProject(ctx, projectID); err != nil {
+			t.Fatal(err)
+		}
+		old := time.Now().UTC().Add(-48 * time.Hour)
+		if err := p.stats.Metrics.AppendMetrics(ctx, []statsstore.MetricPoint{{ProjectID: projectID, RunID: "gone", StepName: "step", Key: "loss", Value: 1, Ts: old}}); err != nil {
+			t.Fatal(err)
+		}
+		p.retention.Run(ctx)
 		page, err := p.stats.Metrics.QueryMetrics(ctx, statsstore.MetricQuery{ProjectID: projectID, RunID: "gone", StepName: "step"})
 		if err != nil || (len(page.Points) == 0) != managed {
 			t.Fatalf("manage_retention=%t: metrics=%#v err=%v", managed, page, err)

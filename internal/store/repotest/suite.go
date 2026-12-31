@@ -713,27 +713,6 @@ func RunRepoSuite(t *testing.T, repo run.Repository, steps run.StepRepository, p
 			}
 		}
 	})
-
-	t.Run("Delete", func(t *testing.T) {
-		id := uuid.NewString()
-		if err := repo.Create(ctx, &run.Run{
-			ID:           id,
-			ProjectID:    projectID,
-			PipelineName: "delete-test",
-			Status:       run.StatusSuccess,
-			StartedAt:    time.Now().UTC(),
-		}); err != nil {
-			t.Fatalf("Create: %v", err)
-		}
-		if err := repo.Delete(ctx, projectID, id); err != nil {
-			t.Fatalf("Delete: %v", err)
-		}
-		// After deletion, Get should return nil record (error or nil).
-		got, _ := repo.Get(ctx, projectID, id)
-		if got != nil {
-			t.Errorf("expected nil record after delete, got %+v", got)
-		}
-	})
 }
 
 // StepRepoSuite runs a contract test against any run.StepRepository implementation.
@@ -865,25 +844,6 @@ func StepRepoSuite(t *testing.T, repo run.StepRepository, projectID string) {
 		}
 		if steps[0].Status != "done" || steps[0].Attempts != 2 {
 			t.Errorf("stale UpsertCAS clobbered the newer row: got status=%q attempts=%d, want status=done attempts=2", steps[0].Status, steps[0].Attempts)
-		}
-	})
-
-	t.Run("DeleteByRun", func(t *testing.T) {
-		runID := uuid.NewString()
-		for _, name := range []string{"step-a", "step-b"} {
-			if err := repo.Upsert(ctx, &run.Step{ProjectID: projectID, RunID: runID, StepName: name, Status: "pending"}); err != nil {
-				t.Fatalf("Upsert %q: %v", name, err)
-			}
-		}
-		if err := repo.DeleteByRun(ctx, projectID, runID); err != nil {
-			t.Fatalf("DeleteByRun: %v", err)
-		}
-		steps, err := repo.List(ctx, projectID, runID)
-		if err != nil {
-			t.Fatalf("List after DeleteByRun: %v", err)
-		}
-		if len(steps) != 0 {
-			t.Errorf("expected 0 steps after DeleteByRun, got %d", len(steps))
 		}
 	})
 }

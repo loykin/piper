@@ -20,6 +20,7 @@ import (
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/projectfiles"
 	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/storage"
@@ -335,6 +336,7 @@ func TestProjectDeleteRemovesRowsAndPrefixes(t *testing.T) {
 	outputDir := t.TempDir()
 	p := newTestPiper(t, Config{OutputDir: outputDir})
 	p.store = storage.NewMemStore()
+	p.files = projectfiles.New(p.store, outputDir)
 	ctx := context.Background()
 	const gone, kept = "proj-gone", "proj-kept"
 	now := time.Now().UTC()

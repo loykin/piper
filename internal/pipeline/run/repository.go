@@ -37,7 +37,6 @@ type Repository interface {
 	// again, without error and times but with its attempts. It applies only
 	// to a failed run; for any other, or none, applied is false.
 	ReopenFailed(ctx context.Context, projectID, id string) (applied bool, err error)
-	Delete(ctx context.Context, projectID, id string) error
 	GetLatestSuccessful(ctx context.Context, projectID, pipelineName string) (*Run, error)
 	// ListTerminalBefore returns terminal (non-running) runs
 	// whose EndedAt is before cutoff, ordered oldest-first. Used by retention
@@ -57,5 +56,4 @@ type StepRepository interface {
 	// (not an error) in that case.
 	UpsertCAS(ctx context.Context, s *Step) (applied bool, err error)
 	List(ctx context.Context, projectID, runID string) ([]*Step, error)
-	DeleteByRun(ctx context.Context, projectID, runID string) error
 }

@@ -129,7 +129,6 @@ func (r *memoryStepRepo) UpsertCAS(_ context.Context, step *run.Step) (bool, err
 func (r *memoryStepRepo) List(context.Context, string, string) ([]*run.Step, error) {
 	return nil, nil
 }
-func (r *memoryStepRepo) DeleteByRun(context.Context, string, string) error { return nil }
 
 // stepOf reads a step under the same lock Upsert uses, so tests can inspect
 // it from the main goroutine while the queue's background persist writer

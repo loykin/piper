@@ -159,8 +159,8 @@ explicit:
    a backend with native TTL/rollover support in the first place. (The
    relational fallback is the one exception: `logstore.DB` implements
    `SweepLogs`/`SweepMetrics`, a real polling sweep, because a relational
-   table has no native TTL primitive to delegate to. `piper.go`'s
-   `cleanupStats` runs it only for a signal with no external backend URL
+   table has no native TTL primitive to delegate to. The `metrics`
+   retention job runs it only for a signal with no external backend URL
    configured; once `stats.logs.url` or `stats.metrics.url` is set, the
    external backend's own native mechanism is the only thing removing old
    rows for that signal.)
@@ -168,9 +168,8 @@ explicit:
 No code path issues a `DELETE FROM logs WHERE run_id = ?` for the common
 "a run finished, keep or discard its logs" question — that's exactly the
 `RunTTL`/`ArtifactTTL` retention the rest of Piper has for run rows and
-artifacts, and it is deliberately decoupled from log/metric retention (see
-`piper.go`'s `cleanupStats` doc comment: "It never consults run existence,
-RunTTL, or schedule max_runs").
+artifacts, and it is deliberately decoupled from log/metric retention, which
+never asks whether the run is there.
 
 ## 4. Backend selection and configuration
 

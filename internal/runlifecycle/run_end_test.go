@@ -95,7 +95,6 @@ func newRunEndFixture(t *testing.T) *runEndFixture {
 		ProjectRepo:      repos.Project,
 		Queue:            f.q,
 		Credentials:      creds,
-		OutputDir:        t.TempDir(),
 		TemplateVersions: func(context.Context, string, string) (*template.Template, error) {
 			return nil, errors.New("version store unavailable")
 		},

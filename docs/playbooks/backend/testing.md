@@ -118,6 +118,12 @@
 - Run-end lint: `make lint` runs `scripts/check-run-end.sh`
   ([pipelines-queue](../../architecture/components.md#pipelines-queue)); a
   second caller of `FinalizeStatusCAS` fails it.
+- Delete lint: `make lint` runs `scripts/check-delete.sh`
+  ([retention-deletion](../../architecture/components.md#retention-deletion)); deleting the
+  files of a run or project outside `internal/projectfiles` fails it.
+- Fuzz tests run their kept inputs with every `go test`. After a change to what they
+  cover, search longer, for example
+  `go test ./internal/storage -run '^$' -fuzz FuzzLocalStoreIsAnObjectStore -fuzztime 1m`.
 - Outbound lint: `make lint` runs `scripts/check-outbound.sh`
   ([api-conventions](api-conventions.md#calling-user-entered-urls)); IP
   classification outside `internal/outbound`, or an HTTP client built

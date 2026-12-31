@@ -71,7 +71,6 @@ func (*fakeRunRepo) Rename(context.Context, string, string, string) error       
 func (r *fakeRunRepo) FinalizeStatusCAS(context.Context, string, string, string, *time.Time) (bool, error) {
 	return true, nil
 }
-func (r *fakeRunRepo) Delete(context.Context, string, string) error { return nil }
 func (r *fakeRunRepo) GetLatestSuccessful(context.Context, string, string) (*run.Run, error) {
 	return nil, nil
 }

@@ -44,7 +44,14 @@ asks no owner and checks no use; do not add a rule for a folder there
 Deleting a resource is its owner's: `removeUpload` (`uploads.go`) answers 409 while
 a service's YAML names the upload, and retention (`run_ttl`, `artifact_ttl`,
 `max_runs`) skips a run a service was deployed from or a
-TensorBoard shows (`runsInUse`).
+TensorBoard shows. Both ask the execution store who uses it
+(`Repos.ServiceWithModel`, `Repos.HeldRuns`). A new table that names a run says in
+`runTables` (`internal/store/execstore/holds.go`) whether it holds the run, is a part of it, or is
+history; a test fails until it does.
+
+Whatever is deleted, its files go through `internal/projectfiles`, the one place that knows
+where they are: the store, the copies for services, the work folders and the prepared
+directories (`scripts/check-delete.sh`).
 
 ## Project delete
 
@@ -77,7 +84,7 @@ the tunnel dispatch. It runs, in order, and any error aborts the delete:
 1. `projectcleanup.CleanupLiveResources`: cancel the project's non-terminal
    runs (cancel only, no row deletes), and stop its notebooks, services and TensorBoards.
 2. `statsstore.Store.PurgeProject`.
-3. `projectcleanup.RemoveStorage`:
+3. `projectfiles.Files.DeleteProject`:
    `storage.DeletePrefix(objectkey.Project(p))`, then remove the
    `objectkey.Project(p)` directories under the local work, cache and prepared
    roots (`objectkey.WorkRoot`, `CacheRoot`, `PreparedRoot`).

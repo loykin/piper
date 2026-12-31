@@ -199,9 +199,7 @@ it means:
   running. Every attempt starts with it empty: `Runner.Run`
   (`internal/pipeline/worker/agent/runner.go`) clears it and the input
   staging first. Tied to the run's lifecycle — cleaned up by `runTTL`
-  (`runlifecycle.Manager.DeleteRunWithArtifacts` /
-  `DeleteRunsWithArtifacts`, which call `deleteRunWorkspace` through
-  `Deps.DeleteWorkspace`).
+  and `max_runs` (`projectfiles.Files.DeleteRun`).
 - **Artifact repository** (`p.store`, a `storage.Store` — `LocalStore`
   rooted at `OutputDir/store` by default, or S3/HTTP/cloud when configured):
   the durable copy under `objectkey.Artifact(p, run, step, artifact)`. The
@@ -209,7 +207,7 @@ it means:
   starts (`access.PrepareStep`), so two attempts never mix. It holds what
   `uploadOutputs` (`internal/pipeline/worker/agent/runner.go`) writes after each
   step completes, for every runtime including baremetal. Cleaned up by
-  `artifactTTL` (`deleteStored`, `objectkey.Run(p, run)`, which also removes
+  `artifactTTL` (`projectfiles.Files.Delete` of `objectkey.Run(p, run)`, which also removes
   the copy a service may have staged under `CacheRoot`) —
   independently of `runTTL`, so an expired artifact doesn't have to take
   the run record with it, and vice versa. Artifact list and download

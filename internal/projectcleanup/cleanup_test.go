@@ -3,9 +3,7 @@ package projectcleanup
 import (
 	"context"
 	"errors"
-	"os"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -14,12 +12,10 @@ import (
 
 	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/notebook"
-	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/queue"
 	"github.com/loykin/piper/internal/runlifecycle"
 	"github.com/loykin/piper/internal/serving"
-	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/tensorboard"
 )
 
@@ -306,10 +302,6 @@ func (r *fakeRunRepo) FinalizeStatusCAS(_ context.Context, _, id, to string, _ *
 	r.finalizedStatus[id] = to
 	return true, nil
 }
-func (r *fakeRunRepo) Delete(_ context.Context, _, id string) error {
-	delete(r.runs, id)
-	return nil
-}
 func (r *fakeRunRepo) GetLatestSuccessful(context.Context, string, string) (*run.Run, error) {
 	return nil, nil
 }
@@ -322,44 +314,24 @@ type fakeStepRepo struct{}
 func (fakeStepRepo) Upsert(context.Context, *run.Step) error                   { return nil }
 func (fakeStepRepo) UpsertCAS(context.Context, *run.Step) (bool, error)        { return true, nil }
 func (fakeStepRepo) List(context.Context, string, string) ([]*run.Step, error) { return nil, nil }
-func (fakeStepRepo) DeleteByRun(context.Context, string, string) error         { return nil }
 
-type fakeRunDeleter struct {
-	deletedIDs []string
-}
-
-func (d *fakeRunDeleter) DeleteRun(_ context.Context, _, id string) error {
-	d.deletedIDs = append(d.deletedIDs, id)
-	return nil
-}
-func (d *fakeRunDeleter) DeleteRuns(_ context.Context, _ string, ids []string) error {
-	d.deletedIDs = append(d.deletedIDs, ids...)
-	return nil
-}
-
-func newTestRunlifecycleManager(runRepo run.Repository, deleter runlifecycle.RunDeleter) *runlifecycle.Manager {
+func newTestRunlifecycleManager(runRepo run.Repository) *runlifecycle.Manager {
 	q := queue.NewQueue(context.Background(), runRepo, fakeStepRepo{})
 	return runlifecycle.New(runlifecycle.Deps{
-		RunRepo:         runRepo,
-		StepRepo:        fakeStepRepo{},
-		RunDeleter:      deleter,
-		Queue:           q,
-		DeleteFiles:     func(context.Context, string) (bool, error) { return true, nil },
-		DeleteWorkspace: func(string, string, string) error { return nil },
+		RunRepo:  runRepo,
+		StepRepo: fakeStepRepo{},
+		Queue:    q,
 	})
 }
 
 // testDeps fills every dependency d leaves unset with an empty fake, so a
 // test sets only the parts it exercises.
 func testDeps(d Deps) Deps {
-	if d.Store == nil {
-		d.Store = storage.NewMemStore()
-	}
 	if d.RunRepo == nil {
 		d.RunRepo = newFakeRunRepo()
 	}
 	if d.Runs == nil {
-		d.Runs = newTestRunlifecycleManager(d.RunRepo, &fakeRunDeleter{})
+		d.Runs = newTestRunlifecycleManager(d.RunRepo)
 	}
 	if d.NotebookRepo == nil {
 		d.NotebookRepo = newFakeNotebookRepo()
@@ -484,15 +456,14 @@ func TestCleanupServicesAbortsOnDriverStopFailure(t *testing.T) {
 }
 
 // Project delete cancels live runs and deletes no run itself: the project
-// row's delete cascades the rows, and RemoveStorage removes the objects.
+// row's delete cascades the rows.
 func TestCleanupRunsCancelsNonTerminalAndDeletesNone(t *testing.T) {
 	const projectID = "proj-a"
 	runRepo := newFakeRunRepo(
 		&run.Run{ID: "run-running", ProjectID: projectID, Status: run.StatusRunning},
 		&run.Run{ID: "run-done", ProjectID: projectID, Status: run.StatusSuccess},
 	)
-	deleter := &fakeRunDeleter{}
-	mgr := newTestRunlifecycleManager(runRepo, deleter)
+	mgr := newTestRunlifecycleManager(runRepo)
 
 	d := testDeps(Deps{Runs: mgr, RunRepo: runRepo})
 	if err := d.CleanupLiveResources(context.Background(), projectID); err != nil {
@@ -505,60 +476,8 @@ func TestCleanupRunsCancelsNonTerminalAndDeletesNone(t *testing.T) {
 	if _, ok := runRepo.finalizedStatus["run-done"]; ok {
 		t.Fatal("already-terminal run was canceled")
 	}
-	if len(deleter.deletedIDs) != 0 || len(runRepo.runs) != 2 {
-		t.Fatalf("cleanup deleted runs: deleted=%v remaining=%d", deleter.deletedIDs, len(runRepo.runs))
-	}
-}
-
-// Project delete removes everything under projects/<p>/ — every upload's
-// files, including those of a request that never wrote its row — and the
-// project's work and cache directories, and leaves another project alone.
-func TestRemoveStorageDeletesTheProjectPrefixes(t *testing.T) {
-	ctx := context.Background()
-	store := storage.NewMemStore()
-	for _, key := range []string{
-		objectkey.Upload("proj-a", "u1") + "weights.bin",
-		objectkey.Upload("proj-a", "orphan") + "dir/w.bin",
-		objectkey.Snapshot("proj-a", "snap-1") + "main.py",
-		objectkey.Artifact("proj-a", "run-1", "train", "model") + "/w.bin",
-		objectkey.Upload("proj-ab", "u2") + "weights.bin",
-	} {
-		if err := store.Put(ctx, key, strings.NewReader("x"), -1); err != nil {
-			t.Fatal(err)
-		}
-	}
-	outputDir := t.TempDir()
-	var kept []string
-	for _, root := range []string{objectkey.WorkRoot(outputDir), objectkey.CacheRoot(outputDir), objectkey.PreparedRoot(outputDir)} {
-		for _, p := range []string{"proj-a", "proj-ab"} {
-			dir := objectkey.LocalPath(root, objectkey.Run(p, "run-1"))
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if p == "proj-ab" {
-				kept = append(kept, dir)
-			}
-		}
-	}
-
-	if err := (Deps{Store: store, OutputDir: outputDir}).RemoveStorage(ctx, "proj-a"); err != nil {
-		t.Fatalf("RemoveStorage() error: %v", err)
-	}
-	if objs, err := store.List(ctx, objectkey.Project("proj-a"), ""); err != nil || len(objs) != 0 {
-		t.Fatalf("proj-a objects after cleanup = %#v, %v", objs, err)
-	}
-	if objs, err := store.List(ctx, objectkey.Project("proj-ab"), ""); err != nil || len(objs) != 1 {
-		t.Fatalf("proj-ab objects after cleanup = %#v, %v; want untouched", objs, err)
-	}
-	for _, root := range []string{objectkey.WorkRoot(outputDir), objectkey.CacheRoot(outputDir), objectkey.PreparedRoot(outputDir)} {
-		if _, err := os.Stat(objectkey.LocalPath(root, objectkey.Project("proj-a"))); !os.IsNotExist(err) {
-			t.Fatalf("proj-a directory under %s survived: %v", root, err)
-		}
-	}
-	for _, dir := range kept {
-		if _, err := os.Stat(dir); err != nil {
-			t.Fatalf("another project's directory %s removed: %v", dir, err)
-		}
+	if len(runRepo.runs) != 2 {
+		t.Fatalf("cleanup deleted runs: remaining=%d", len(runRepo.runs))
 	}
 }
 

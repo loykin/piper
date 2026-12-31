@@ -24,17 +24,27 @@ import { CreateButton } from '@/shared/components/CreateButton'
 import { useCan } from '@/features/projects/access'
 
 const PAGE_SIZE = 20
+const ROW_HEIGHT = 44
 
+// GridKit's rowHeight leaves group rows at 33px, so the header brings the height itself.
 function GroupHeader({ row }: { row: Row<PipelineTemplate> }) {
   const first = row.subRows[0]?.original
   const name = first?.name ?? '—'
   const description = first?.description
   const count = row.subRows.length
   return (
-    <button type="button" onClick={row.getToggleExpandedHandler()} aria-expanded={row.getIsExpanded()} className="flex cursor-pointer items-baseline gap-2">
-      <span className="font-medium text-foreground">{name}</span>
-      {description && <span className="text-xs text-muted-foreground">{description}</span>}
-      <span className="text-xs font-normal text-muted-foreground">{count} version{count !== 1 ? 's' : ''}</span>
+    <button
+      type="button"
+      onClick={row.getToggleExpandedHandler()}
+      aria-expanded={row.getIsExpanded()}
+      className="flex cursor-pointer items-center"
+      style={{ height: ROW_HEIGHT - 1 }} // the row adds its border
+    >
+      <span className="flex items-baseline gap-2">
+        <span className="font-medium text-foreground">{name}</span>
+        {description && <span className="text-xs text-muted-foreground">{description}</span>}
+        <span className="text-xs font-normal text-muted-foreground">{count} version{count !== 1 ? 's' : ''}</span>
+      </span>
     </button>
   )
 }
@@ -179,7 +189,7 @@ function PipelinesListPageInner() {
               renderGroupRow={(row) => <GroupHeader row={row} />}
               emptyMessage={loadFailed ? undefined : 'No pipeline templates yet.'}
               tableWidthMode="fill-last"
-              rowHeight={44}
+              rowHeight={ROW_HEIGHT}
               rowCursor
               onRowClick={(row) => openDetail(row)}
               classNames={{ footer: 'pt-3' }}

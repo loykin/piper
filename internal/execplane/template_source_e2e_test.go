@@ -112,10 +112,10 @@ spec:
 		t.Fatalf("delete referenced version: status = %d, body = %s; want 409 naming the schedule", code, body)
 	}
 	schedules, err := p.repos.Schedule.List(ctx, e2eProjectID, listing.Query{})
-	if err != nil || len(schedules) != 1 {
+	if err != nil || len(schedules.Items) != 1 {
 		t.Fatalf("schedules = %v, %v", schedules, err)
 	}
-	req, _ := http.NewRequest(http.MethodDelete, api+"/schedules/"+schedules[0].ID, nil)
+	req, _ := http.NewRequest(http.MethodDelete, api+"/schedules/"+schedules.Items[0].ID, nil)
 	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("delete schedule: %v %v", resp, err)
 	}

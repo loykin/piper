@@ -58,11 +58,11 @@ func TestMemberTunnelProjectAPIRelayEndToEnd(t *testing.T) {
 		t.Fatalf("retry status=%d body=%s first=%s", retryRec.Code, retryRec.Body.String(), rec.Body.String())
 	}
 	memberTemplates, err := memberP.repos.PipelineTemplate.List(context.Background(), projectID, template.Filter{})
-	if err != nil || len(memberTemplates) != 1 {
+	if err != nil || len(memberTemplates.Items) != 1 {
 		t.Fatalf("member templates=%+v err=%v", memberTemplates, err)
 	}
 	homeTemplates, err := homeP.repos.PipelineTemplate.List(context.Background(), projectID, template.Filter{})
-	if err != nil || len(homeTemplates) != 0 {
+	if err != nil || len(homeTemplates.Items) != 0 {
 		t.Fatalf("template leaked into Home: templates=%+v err=%v", homeTemplates, err)
 	}
 

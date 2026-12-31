@@ -12,12 +12,12 @@ export const pipelineKeys = {
   one: (projectId: string, id: string) => ['pipelines', projectId, id] as const,
 }
 
-export function usePipelines(name?: string, limit?: number) {
+export function usePipelines(name?: string, limit?: number, enabled = true) {
   const projectId = useProjectId()
   return useQuery({
     queryKey: pipelineKeys.list(projectId, name),
     queryFn: () => api.listPipelines(projectId, name, limit),
-    enabled: !!projectId,
+    enabled: enabled && !!projectId,
     staleTime: 30_000,
   })
 }

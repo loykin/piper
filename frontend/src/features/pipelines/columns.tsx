@@ -40,9 +40,12 @@ export function usePipelineColumns(callbacks: PipelineColumnCallbacks): DataGrid
     {
       id: 'version',
       header: 'Version',
-      size: 80,
+      size: 120,
       cell: ({ row }) => (
-        <span className="font-medium text-foreground">v{row.original.version}</span>
+        <span className="inline-flex items-center gap-2 font-medium text-foreground">
+          v{row.original.version}
+          {row.original.client_id && <Badge variant="outline" className="text-xs" title={`Saved by the agent ${row.original.client_id}`}>Agent</Badge>}
+        </span>
       ),
     },
     {

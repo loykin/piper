@@ -18,6 +18,8 @@ type TemplateResponse struct {
 	Tags        []string  `json:"tags"`
 	YAML        string    `json:"yaml"`
 	VolumeID    string    `json:"volume_id"`
+	CreatedBy   string    `json:"created_by,omitempty"`
+	ClientID    string    `json:"client_id,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
@@ -37,6 +39,8 @@ func NewTemplateResponse(t *Template) TemplateResponse {
 		Tags:        tags,
 		YAML:        t.YAML,
 		VolumeID:    t.VolumeID,
+		CreatedBy:   t.CreatedBy,
+		ClientID:    t.ClientID,
 		CreatedAt:   t.CreatedAt,
 		UpdatedAt:   t.UpdatedAt,
 	}

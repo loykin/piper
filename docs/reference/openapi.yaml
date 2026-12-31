@@ -3344,6 +3344,8 @@ components:
         tags: { type: array, items: { type: string } }
         yaml: { type: string }
         volume_id: { type: string }
+        created_by: { type: string, description: The user who saved the version. }
+        client_id: { type: string, description: "The name an MCP client gave when an agent saved the version for that user, which is no proof of who it is; absent when a person saved it." }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     NotebookServer:

@@ -9,6 +9,8 @@ import { usePipeline } from '../hooks'
 import type { PipelineTemplate } from '../types'
 import { fmtDate } from '@/lib/format'
 import { useCan } from '@/features/projects/access'
+import { actorDisplayName } from '@/features/notebook-executions/actors'
+import { useActorNames } from '@/features/notebook-executions/useActorNames'
 
 interface Props {
   id: string
@@ -21,6 +23,7 @@ interface Props {
 export function PipelineDetailPanel({ id, onRun, onDeploy, onNewVersion, onDelete }: Props) {
   const { close } = useSidePanel()
   const can = useCan()
+  const actorNames = useActorNames()
   const query = usePipeline(id)
   const t = query.data
   if (!t) return <PanelPlaceholder query={query} noun="pipeline template" />
@@ -55,6 +58,9 @@ export function PipelineDetailPanel({ id, onRun, onDeploy, onNewVersion, onDelet
         <dl className="space-y-2">
           <PanelTemplate.Row label="Version">v{t.version}</PanelTemplate.Row>
           <PanelTemplate.Row label="Submitted">{fmtDate(t.created_at)}</PanelTemplate.Row>
+          {(t.created_by || t.client_id) && (
+            <PanelTemplate.Row label="Saved by">{t.client_id ? `Agent ${t.client_id}${t.created_by ? ` for ${actorDisplayName(actorNames, t.created_by)}` : ''}` : actorDisplayName(actorNames, t.created_by)}</PanelTemplate.Row>
+          )}
           {t.volume_id && (
             <PanelTemplate.Row label="Volume">{t.volume_id}</PanelTemplate.Row>
           )}

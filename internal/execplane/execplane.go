@@ -47,6 +47,7 @@ import (
 	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/execstore"
+	"github.com/loykin/piper/internal/template"
 	"github.com/loykin/piper/internal/tensorboard"
 )
 
@@ -80,9 +81,10 @@ type App struct {
 	credentials        *credential.Store
 	alerts             *alerting.Service
 	alertEngine        *ialerting.Engine
-	storageURL         string                    // resolved storage URL (settings report)
-	access             workloadAccess            // planAccess: step access, model plans, /store (composeAccess)
-	runtimeSettings    RuntimeSettings           // what Settings reports about the runtime (composeRuntimeSettings)
+	storageURL         string          // resolved storage URL (settings report)
+	access             workloadAccess  // planAccess: step access, model plans, /store (composeAccess)
+	runtimeSettings    RuntimeSettings // what Settings reports about the runtime (composeRuntimeSettings)
+	templates          *template.Service
 	pipelineValidator  pipeline.RuntimeValidator // the runtime's pipeline gate: run start (runlifecycle) and template submit
 	resolver           *artifact.Resolver        // finds the stored folder a manifest names
 	backend            queue.ExecutionBackend
@@ -310,10 +312,16 @@ func New(cfg Config) (*App, error) {
 	p.notebookMCP = notebookmcp.NewHandler(notebookmcp.Deps{
 		Notebooks:  repos.Notebook,
 		Executions: p.notebookExecutions,
+		Start: func(ctx context.Context, projectID, name string) error {
+			return p.notebookManager.Restart(ctx, projectID, name)
+		},
 		Tools: mcptools.Deps{
 			Runs: repos.Run, Steps: repos.Step, Templates: repos.PipelineTemplate, Metrics: stats.Metrics, Hooks: &piperRunHooks{p: p},
 			Requests: p.runRequests, Cancel: p.CancelRun, Charts: experimentchart.NewService(repos.ExperimentChart),
 			StepLog: p.stepLog, Artifacts: &piperArtifacts{p: p}, ArtifactContents: p.notebookExecutions.ArtifactContents,
+			SaveTemplate: func(ctx context.Context, projectID string, s template.Submission) (*template.Template, error) {
+				return p.templates.Submit(ctx, projectID, s)
+			},
 		}.Tools,
 	}, notebookmcp.Config{SessionTTL: cfg.MCP.SessionTTL})
 	p.alertEngine = ialerting.NewEngine(repos.AlertRule, credentialStore, notifiers)
@@ -413,6 +421,10 @@ func New(cfg Config) (*App, error) {
 		return nil, fmt.Errorf("create %s pipeline runtime: %w", cfg.Runtime.Type, err)
 	}
 	p.pipelineValidator = pipelineRuntime.validator
+	p.templates = template.NewService(template.ServiceDeps{
+		Templates: repos.PipelineTemplate, Volumes: repos.NotebookVolume, Workspace: p.nbWorkspace, Store: p.store,
+		Parse: p.Parse, ValidatePipeline: p.pipelineValidator.ValidatePipeline,
+	})
 	p.runs = runlifecycle.New(runlifecycle.Deps{
 		RunRepo:            repos.Run,
 		StepRepo:           repos.Step,

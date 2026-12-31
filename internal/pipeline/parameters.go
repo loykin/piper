@@ -147,11 +147,9 @@ func (p *Pipeline) ParamProblems(params map[string]any) []string {
 	if len(p.Spec.Parameters) == 0 {
 		return nil
 	}
-	known := map[string]bool{}
-	for _, step := range p.Spec.Steps {
-		for name := range step.Params {
-			known[name] = true
-		}
+	unknown := map[string]bool{}
+	for _, name := range p.UnknownParams(params) {
+		unknown[name] = true
 	}
 	var problems []string
 	for _, name := range sortedKeys(params) {
@@ -159,11 +157,32 @@ func (p *Pipeline) ParamProblems(params map[string]any) []string {
 			if problem := declared.problem(params[name]); problem != "" {
 				problems = append(problems, name+" "+problem)
 			}
-		} else if !known[name] {
+		} else if unknown[name] {
 			problems = append(problems, name+" is not a parameter of this pipeline")
 		}
 	}
 	return problems
+}
+
+// UnknownParams returns, in name order, the names in params that the pipeline
+// neither declares nor gives a step. A command may still read one.
+func (p *Pipeline) UnknownParams(params map[string]any) []string {
+	known := map[string]bool{}
+	for name := range p.Spec.Parameters {
+		known[name] = true
+	}
+	for _, step := range p.Spec.Steps {
+		for name := range step.Params {
+			known[name] = true
+		}
+	}
+	var unknown []string
+	for _, name := range sortedKeys(params) {
+		if !known[name] {
+			unknown = append(unknown, name)
+		}
+	}
+	return unknown
 }
 
 // ValidateParams is ParamProblems as the error of one run's request.

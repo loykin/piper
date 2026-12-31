@@ -14,7 +14,7 @@
 > | §6 execution semantics, idempotency | Implemented |
 > | §7 REST (contents, executions list/get/approve/deny/cancel) | Implemented, plus `GET/PUT /notebook-execution-policy` (per-project override) |
 > | §8.1 transport | POST only; no GET/SSE. `initialize` negotiates between `2025-11-25` and `2025-06-18` ([mcp-access-tokens](mcp-access-tokens.md)) |
-> | §8.2 tools | 9 of 10. Not implemented: `piper_start_notebook_server` |
+> | §8.2 tools | Implemented; `piper_start_notebook_server` with [agent-saved-templates](agent-saved-templates.md) |
 > | §8.3 resources | Implemented |
 > | §8.4 MCP Tasks | Not implemented (poll model) |
 > | §9.1 RBAC | Implemented |

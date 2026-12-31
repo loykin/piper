@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 
 	piperMCP "github.com/loykin/piper/internal/mcp"
 	"github.com/loykin/piper/internal/pipeline"
@@ -31,7 +33,64 @@ func (q request) startRuns(ctx context.Context, raw json.RawMessage) (*piperMCP.
 	r, err := q.Requests.Create(ctx, q.actor, q.projectID, runrequest.Ask{
 		TemplateVersionID: a.TemplateVersionID, Experiment: a.Experiment, Runs: a.Runs, IdempotencyKey: a.IdempotencyKey,
 	})
-	return requestResult(r, err)
+	result, err := requestResult(r, err)
+	if err != nil {
+		return nil, err
+	}
+	unchecked, err := q.uncheckedParams(ctx, a)
+	if err != nil || len(unchecked) == 0 {
+		return result, err
+	}
+	return piperMCP.TextResult(result.Content[0].Text+"; the template neither declares nor has these parameters, so nothing checked them: "+strings.Join(unchecked, ", "), struct {
+		runrequest.Response
+		UncheckedParams []string `json:"unchecked_params"`
+	}{runrequest.NewResponse(r), unchecked})
+}
+
+// uncheckedParams names the parameters asked for that the template does not
+// have. One that declares its parameters refused them already.
+func (q request) uncheckedParams(ctx context.Context, a startArgs) ([]string, error) {
+	t, err := q.Templates.Get(ctx, q.projectID, a.TemplateVersionID)
+	if err != nil {
+		return nil, internal("the template", err)
+	}
+	if t == nil {
+		return nil, nil // deleted since
+	}
+	pl, err := pipeline.Parse([]byte(t.YAML))
+	if err != nil {
+		return nil, internal("the template", err)
+	}
+	all := map[string]any{}
+	for _, trial := range a.Runs {
+		for name := range trial.Params {
+			all[name] = nil
+		}
+	}
+	return pl.UnknownParams(all), nil
+}
+
+func (q request) saveTemplate(ctx context.Context, raw json.RawMessage) (*piperMCP.ToolCallResult, error) {
+	var a struct {
+		YAML     string `json:"yaml"`
+		VolumeID string `json:"volume_id"`
+	}
+	if err := decode(raw, &a); err != nil {
+		return nil, err
+	}
+	t, err := q.SaveTemplate(ctx, q.projectID, template.Submission{YAML: a.YAML, VolumeID: a.VolumeID, CreatedBy: q.actor.ID, ClientID: q.actor.ClientID})
+	for _, refused := range []error{template.ErrInvalid, template.ErrVersionExists, template.ErrVolumeNotFound} {
+		if errors.Is(err, refused) {
+			return nil, err
+		}
+	}
+	if err != nil {
+		slog.Error("mcp template save failed", "project_id", q.projectID, "err", err)
+		return nil, errors.New("the template could not be saved; the server log says why")
+	}
+	saved := template.NewTemplateResponse(t)
+	saved.YAML = "" // the caller has it
+	return piperMCP.TextResult(fmt.Sprintf("saved %s version %d as %s; piper_start_runs takes this id", t.Name, t.Version, t.ID), saved)
 }
 
 func (q request) getRequest(ctx context.Context, raw json.RawMessage) (*piperMCP.ToolCallResult, error) {

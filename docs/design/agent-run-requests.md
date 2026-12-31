@@ -14,7 +14,8 @@ try the next set of parameters. Its token opens nothing but MCP
 
 ## Non-goals
 
-- No pipeline YAML from an agent, only saved template versions.
+- No run of YAML an agent sends, only of saved template versions. An agent can save one:
+  [agent-saved-templates](agent-saved-templates.md).
 - No approval for people: Run and Sweep in the UI, REST and schedules start as before.
 - No rerun, retry or deploy over MCP. Logs and artifacts are
   [a change of their own](agent-reads-logs-and-artifacts.md).

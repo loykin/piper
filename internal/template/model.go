@@ -20,17 +20,21 @@ var ErrVersionInUse = errors.New("pipeline template version is referenced by a s
 // (project_id, name, version) is the natural unique key.
 // id is a UUID kept for stable external references (schedule.template_version_id).
 type Template struct {
-	ID          string    `db:"id"`
-	ProjectID   string    `db:"project_id"`
-	Name        string    `db:"name"`
-	Version     int       `db:"version"`
-	Description string    `db:"description"`
-	Tags        []string  `db:"-"`
-	TagsJSON    string    `db:"tags"`
-	YAML        string    `db:"yaml"`
-	VolumeID    string    `db:"volume_id"`
-	CreatedAt   time.Time `db:"created_at"`
-	UpdatedAt   time.Time `db:"updated_at"`
+	ID          string   `db:"id"`
+	ProjectID   string   `db:"project_id"`
+	Name        string   `db:"name"`
+	Version     int      `db:"version"`
+	Description string   `db:"description"`
+	Tags        []string `db:"-"`
+	TagsJSON    string   `db:"tags"`
+	YAML        string   `db:"yaml"`
+	VolumeID    string   `db:"volume_id"`
+	// CreatedBy is the user who saved the version, and ClientID the name the MCP
+	// client gave when an agent did so for them; empty when a person did.
+	CreatedBy string    `db:"created_by"`
+	ClientID  string    `db:"client_id"`
+	CreatedAt time.Time `db:"created_at"`
+	UpdatedAt time.Time `db:"updated_at"`
 }
 
 // AfterScan populates Tags from the raw TagsJSON string after a DB scan.

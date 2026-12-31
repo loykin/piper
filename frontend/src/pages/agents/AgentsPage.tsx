@@ -4,15 +4,14 @@ import { DataBodyTemplate, Select, SelectContent, SelectItem, SelectTrigger, Sel
 import { DataGrid, DataGridPaginationBar } from '@loykin/gridkit'
 import { FilterInput } from '@loykin/filter-input'
 import { SidePanelProvider, useSidePanel } from '@loykin/side-panel'
-import { useAuth, useIsSystemAdmin, useServerAuthenticates } from '@/features/auth/context'
-import { useMembers, useUsers } from '@/features/access/hooks'
+import { useAuth, useServerAuthenticates } from '@/features/auth/context'
 import { useCan, useMembershipRole, useProjectRole } from '@/features/projects/access'
 import { useProjectId } from '@/features/projects/context'
 import { ExecutionDetailPanel } from '@/features/notebook-executions/components/ExecutionDetailPanel'
 import { useExecutionPolicy, useNotebookExecutions, useUpdateExecutionPolicy } from '@/features/notebook-executions/hooks'
 import type { ExecutionPolicy } from '@/features/notebook-executions/types'
 import { getExecutionColumns } from '@/features/notebook-executions/columns'
-import { buildActorNames } from '@/features/notebook-executions/actors'
+import { useActorNames } from '@/features/notebook-executions/useActorNames'
 import { agentTokenColumns } from '@/features/agent-tokens/columns'
 import { AgentTokenDetailPanel } from '@/features/agent-tokens/components/AgentTokenDetailPanel'
 import { NotAMemberHint } from '@/features/agent-tokens/components/NotAMemberHint'
@@ -42,16 +41,10 @@ const POLICY_LABELS: Record<ExecutionPolicy, string> = {
   approval_required: 'Approval Required',
   allowed: 'Allowed',
 }
-
-/** Names of the people behind executions and run requests, by user id. */
-function useActorNames() {
-  const { capabilities } = useAuth()
-  const isSystemAdmin = useIsSystemAdmin()
-  const members = useMembers()
-  // The user directory exists only with authentication on; trusted mode is
-  // system admin without it.
-  const users = useUsers(isSystemAdmin && capabilities?.user_directory === true)
-  return useMemo(() => buildActorNames(members.data, users.data), [members.data, users.data])
+const POLICY_MEANINGS: Record<ExecutionPolicy, string> = {
+  disabled: 'Agents run nothing.',
+  approval_required: 'An admin approves each run.',
+  allowed: 'Agents run code and pipelines unasked, also templates they wrote.',
 }
 
 /** The project's one execution policy, which both lists show. */
@@ -65,9 +58,9 @@ function PolicySelect({ policy: { canSet, current, update } }: { policy: ReturnT
     <div className="flex items-center gap-2">
       <span className="text-xs text-muted-foreground">Execution Policy</span>
       <Select value={current.data?.mcp_policy ?? 'approval_required'} onValueChange={value => update.mutate({ mcp_policy: value as ExecutionPolicy })} disabled={!canSet || current.isLoading || update.isPending}>
-        <SelectTrigger className="w-48" aria-label="Execution Policy"><SelectValue>{value => POLICY_LABELS[value as ExecutionPolicy] ?? String(value)}</SelectValue></SelectTrigger>
-        <SelectContent>
-          {Object.entries(POLICY_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+        <SelectTrigger className="w-48" aria-label="Execution Policy" title={current.data && POLICY_MEANINGS[current.data.mcp_policy]}><SelectValue>{value => POLICY_LABELS[value as ExecutionPolicy] ?? String(value)}</SelectValue></SelectTrigger>
+        <SelectContent className="w-72">
+          {Object.entries(POLICY_LABELS).map(([value, label]) => <SelectItem key={value} value={value}><span className="block">{label}<span className="block whitespace-normal text-xs text-muted-foreground">{POLICY_MEANINGS[value as ExecutionPolicy]}</span></span></SelectItem>)}
         </SelectContent>
       </Select>
     </div>

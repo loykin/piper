@@ -1,8 +1,9 @@
 // Package mcptools gives an MCP client the templates, experiments and runs of
 // a project in the shapes of the REST API, reads the logs and artifacts of its
-// runs in parts that an agent can take in, lets it ask for runs of a saved
-// template version (internal/runrequest) and arrange the charts of an
-// experiment (internal/experimentchart). It takes no pipeline YAML.
+// runs in parts that an agent can take in, lets it save a template version
+// (internal/template), ask for runs of one (internal/runrequest) and arrange
+// the charts of an experiment (internal/experimentchart). Pipeline YAML only
+// ever becomes a new version: nothing here runs it.
 package mcptools
 
 import (
@@ -44,7 +45,16 @@ type Deps struct {
 	// ArtifactContents says whether the project's admins let agents read what
 	// is in artifacts.
 	ArtifactContents func(ctx context.Context, projectID string) (bool, error)
+	SaveTemplate     func(ctx context.Context, projectID string, s template.Submission) (*template.Template, error)
 }
+
+// pipelineGuide is what a pipeline's author has to know and its YAML does not show.
+const pipelineGuide = "In a step, run.command is a list that no shell reads, so write [sh, -c, \"...\"] for one. " +
+	"A parameter lr is the environment variable PIPER_PARAM_lr. " +
+	"What the step keeps goes under $PIPER_OUTPUT_DIR and is named in outputs ({name, path}, the path under that directory); " +
+	"a later step names it in inputs ({name, from: step/artifact}) and depends_on, and finds it under $PIPER_INPUT_DIR/<name>. " +
+	"A step records a metric by printing a line PIPER_METRIC accuracy=0.94, more than once for a curve; " +
+	"spec.metrics may say what they mean ({name, label, description, unit, goal: highest or lowest})."
 
 const (
 	defaultLimit = 25
@@ -127,8 +137,12 @@ func (d Deps) Tools(r *http.Request, clientID string) map[string]piperMCP.Tool {
 		tool.Definition.Annotations = piperMCP.ToolAnnotations{Title: title, DestructiveHint: &destructive}
 		tools[name] = tool
 	}
+	write("piper_save_pipeline_template", "Save pipeline template",
+		"Save a pipeline as a new template, or as the next version of the template with the same metadata.name. It runs nothing and changes no version that exists; people see that an agent saved it. The YAML is checked first, and what is wrong with it is the answer. Start from the YAML of a version that works (piper_get_pipeline_template), and leave metadata.version out to get the next one. "+pipelineGuide,
+		`"yaml":{"type":"string","description":"The whole pipeline: apiVersion: piper/v1, kind: Pipeline"},"volume_id":{"type":"string","description":"Needed when a step runs a file of a notebook volume (run.source local with run.path), which is copied now; from piper_list_notebook_servers"}`,
+		`"yaml"`, false, q.saveTemplate)
 	write("piper_start_runs", "Start runs",
-		"Start runs of a saved template version: one, or a sweep of several under one experiment name. Returns a run request with the run ids, or one that waits for a project admin's approval; read it again with piper_get_run_request. A wrong parameter is refused and starts nothing.",
+		"Start runs of a saved template version: one, or a sweep of several under one experiment name. Returns a run request with the run ids, or one that waits for a project admin's approval; read it again with piper_get_run_request. A wrong parameter is refused and starts nothing; where the template declares no spec.parameters, names it does not have are only listed in unchecked_params.",
 		fmt.Sprintf(`"template_version_id":{"type":"string","description":"From piper_list_pipeline_templates"},"experiment":{"type":"string","description":"Name to compare the runs under; needed for several runs"},"runs":{"type":"array","minItems":1,"maxItems":%d,"description":"One entry per run","items":{"type":"object","properties":{"name":{"type":"string"},"params":{"type":"object","description":"Overrides; what is left out keeps the template's value"}},"additionalProperties":false}},"idempotency_key":{"type":"string","maxLength":128,"description":"Repeat a call with the same key to get the same request instead of new runs"}`, template.MaxSweepRuns),
 		`"template_version_id","runs"`, true, q.startRuns)
 	write("piper_save_experiment_charts", "Save experiment charts",
@@ -208,6 +222,7 @@ type templateItem struct {
 	Version     int       `json:"version"`
 	Description string    `json:"description"`
 	Tags        []string  `json:"tags"`
+	ClientID    string    `json:"client_id,omitempty"` // of the agent that saved it
 	CreatedAt   time.Time `json:"created_at"`
 }
 
@@ -227,7 +242,7 @@ func (q request) listTemplates(ctx context.Context, raw json.RawMessage) (*piper
 	}
 	items := make([]templateItem, 0, len(templates))
 	for _, t := range template.NewTemplateResponses(templates) {
-		items = append(items, templateItem{ID: t.ID, Name: t.Name, Version: t.Version, Description: t.Description, Tags: t.Tags, CreatedAt: t.CreatedAt})
+		items = append(items, templateItem{ID: t.ID, Name: t.Name, Version: t.Version, Description: t.Description, Tags: t.Tags, ClientID: t.ClientID, CreatedAt: t.CreatedAt})
 	}
 	return listed("template version(s)", "templates", items, len(items), total)
 }

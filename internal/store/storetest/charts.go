@@ -23,6 +23,9 @@ func ChartMetricsMigration(t *testing.T, cfg store.DBConfig) {
 		`INSERT INTO experiment_charts (project_id, experiment, charts_json, revision, updated_at) VALUES
 			('old', 'two', '[{"id":"b","type":"bars","title":"it''s 한글","y":"metric:fit/loss"},{"id":"a","type":"scatter","y":"metric:fit/acc","x":"param:fit/lr"}]', 'r', CURRENT_TIMESTAMP),
 			('old', 'none', '[]', 'r', CURRENT_TIMESTAMP)`,
+		// Undoes 00008, which runs again after 00007.
+		`ALTER TABLE pipeline_templates DROP COLUMN created_by`,
+		`ALTER TABLE pipeline_templates DROP COLUMN client_id`,
 		`DELETE FROM goose_execution_version WHERE version_id >= 7`,
 	} {
 		if _, err := repos.DB().Exec(statement); err != nil {

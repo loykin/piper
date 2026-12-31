@@ -160,10 +160,14 @@ task's `project_id` names the project, and the agent needs the task's
   a project admin) is checked for contents only, not for names and sizes. Logs do not
   follow it.
 - An agent starts runs only through `runrequest.Service.Create`: a saved version,
-  never YAML, checked with `CheckSweep` before it is stored, then started or held
+  never YAML in the call, checked with `CheckSweep` before it is stored, then started or held
   as the project's execution policy says. A new tool that starts runs goes
   through it too, and checks the member role itself (`write` in `tools.go`),
   because the endpoint admits viewers.
+- An agent saves a version through `template.Service.Submit`, like the REST route, with
+  its `client_id`. Nothing over MCP approves, or changes or deletes a version. The
+  approval compares an agent's version with the last one a **person** saved
+  (`lastByPerson` in `versions.ts`), never with another of an agent.
 - A start that did not finish stays `starting` and `Recover` runs it again under
   the same operation id (`TestAnInterruptedStartIsContinued`).
 

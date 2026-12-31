@@ -1327,6 +1327,8 @@ func TemplateRepoSuite(t *testing.T, repo template.Repository, projectID string)
 			Version:   1,
 			YAML:      "metadata:\n  name: create-get-test\n",
 			Tags:      []string{},
+			CreatedBy: "ada",
+			ClientID:  "an-agent",
 		}
 		if err := repo.Create(ctx, tmpl); err != nil {
 			t.Fatalf("Create: %v", err)
@@ -1338,8 +1340,8 @@ func TemplateRepoSuite(t *testing.T, repo template.Repository, projectID string)
 		if err != nil {
 			t.Fatalf("Get: %v", err)
 		}
-		if got.Name != tmpl.Name || got.Version != tmpl.Version {
-			t.Errorf("Get = %+v, want Name=%q Version=%d", got, tmpl.Name, tmpl.Version)
+		if got.Name != tmpl.Name || got.Version != tmpl.Version || got.CreatedBy != "ada" || got.ClientID != "an-agent" {
+			t.Errorf("Get = %+v, want %+v", got, tmpl)
 		}
 	})
 

@@ -221,7 +221,7 @@ func (s *Service) getRunningServer(ctx context.Context, projectID, notebookName 
 		return nil, ErrNotFound
 	}
 	if server.Status != notebook.StatusRunning {
-		return nil, newErr(ErrCodeNotebookNotRunning, false, "notebook server %q is not running", notebookName)
+		return nil, newErr(ErrCodeNotebookNotRunning, false, "notebook server %q is not running, it is %s", notebookName, server.Status)
 	}
 	return server, nil
 }

@@ -6,40 +6,31 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/loykin/piper/internal/httpx"
-	"github.com/loykin/piper/internal/nameid"
-	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/schedule"
+	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/storage"
 )
 
 // HandlerDeps holds all external dependencies for the pipeline template handler.
 type HandlerDeps struct {
 	Templates Repository
-	Volumes   notebook.VolumeRepository
-	Notebooks notebook.Repository
+	// Service saves a new version.
+	Service   *Service
 	Schedules schedule.Repository
 	Store     storage.Store
-	// Workspace reads a notebook volume's live workspace files, for
-	// snapshotting local-source pipeline steps into object storage.
-	Workspace notebook.WorkspaceReader
 	// Sched keeps the in-memory Scheduler in sync when a deploy creates a schedule.
 	// If nil, the schedule is persisted to DB only.
 	Sched schedule.SchedulerAPI
 
-	Parse func(yaml []byte) (*pipeline.Pipeline, error)
-	// ValidatePipeline is the installation runtime's pipeline gate
-	// (pipeline.RuntimeValidator): a version it rejects is not stored.
-	ValidatePipeline func(*pipeline.Pipeline) error
 	// StartRun starts a run of the template version templateVersionID. The
 	// run records the version, and its source: local steps read the
 	// version's snapshot.
@@ -91,94 +82,23 @@ func (h *Handler) submit(c *gin.Context) {
 	if !httpx.BindJSON(c, &req) {
 		return
 	}
-
-	if strings.TrimSpace(req.YAML) == "" {
-		httpx.Error(c, http.StatusBadRequest, "yaml is required")
-		return
+	submission := Submission{YAML: req.YAML, VolumeID: req.VolumeID}
+	if identity, ok := security.IdentityFromContext(c.Request.Context()); ok && identity != nil {
+		submission.CreatedBy = identity.ID
 	}
-
-	pl, err := h.deps.Parse([]byte(req.YAML))
-	if err != nil {
-		httpx.Error(c, http.StatusBadRequest, fmt.Sprintf("invalid pipeline yaml: %s", err))
-		return
-	}
-	if strings.TrimSpace(pl.Metadata.Name) == "" {
-		httpx.Error(c, http.StatusBadRequest, "metadata.name is required in pipeline yaml")
-		return
-	}
-	if err := h.deps.ValidatePipeline(pl); err != nil {
-		httpx.Error(c, http.StatusBadRequest, fmt.Sprintf("invalid pipeline for this runtime: %s", err))
-		return
-	}
-
-	// The write order is the commit rule: allocate the version, upload the
-	// snapshot, then create the row. The row is the commit point; a failure
-	// before it leaves at most unreferenced objects under the project's
-	// snapshot prefix, which project delete removes.
-	// A version the author wrote (metadata.version) is taken as given;
-	// otherwise the template gets its next one. The number lives on the row
-	// only: the YAML is stored as submitted.
-	version := pl.Metadata.Version
-	if version == 0 {
-		version, err = h.deps.Templates.NextVersion(c.Request.Context(), projectContext.ID, pl.Metadata.Name)
-		if err != nil {
-			httpx.InternalError(c, err)
-			return
-		}
-	} else {
-		exists, err := h.deps.Templates.VersionExists(c.Request.Context(), projectContext.ID, pl.Metadata.Name, version)
-		if err != nil {
-			httpx.InternalError(c, err)
-			return
-		}
-		if exists {
-			httpx.Error(c, http.StatusConflict, fmt.Sprintf("pipeline template %q version %d already exists; change metadata.version, or remove it to get the next version", pl.Metadata.Name, version))
-			return
-		}
-	}
-
-	id := nameid.Of(pl.Metadata.Name, fmt.Sprintf("%s-v%d", nameid.New(), version))
-
-	// Steps that read source: local run from a snapshot of the volume's
-	// files, taken now. A pipeline without them has no snapshot.
-	if pipeline.UsesSnapshot(pl) {
-		if req.VolumeID == "" {
-			httpx.Error(c, http.StatusBadRequest, "volume_id is required when pipeline has local source steps")
-			return
-		}
-
-		vol, err := h.deps.Volumes.Get(c.Request.Context(), projectContext.ID, req.VolumeID)
-		if httpx.LookupFailed(c, err, vol != nil, "volume not found") {
-			return
-		}
-
-		if err := h.uploadSnapshot(c.Request.Context(), projectContext.ID, id, vol, snapshotPaths(pl)); err != nil {
-			httpx.InternalError(c, err, "snapshot upload failed")
-			return
-		}
-	}
-
-	t := &Template{
-		ProjectID:   projectContext.ID,
-		ID:          id,
-		Name:        pl.Metadata.Name,
-		Version:     version,
-		Description: pl.Metadata.Description,
-		Tags:        pl.Metadata.Tags,
-		YAML:        req.YAML,
-		VolumeID:    req.VolumeID,
-		CreatedAt:   time.Now().UTC(),
-	}
-	if err := h.deps.Templates.Create(c.Request.Context(), t); err != nil {
-		if errors.Is(err, ErrVersionExists) {
-			httpx.Error(c, http.StatusConflict, "concurrent submit conflict, please retry")
-			return
-		}
+	t, err := h.deps.Service.Submit(c.Request.Context(), projectContext.ID, submission)
+	switch {
+	case errors.Is(err, ErrInvalid):
+		httpx.Error(c, http.StatusBadRequest, err.Error())
+	case errors.Is(err, ErrVolumeNotFound):
+		httpx.Error(c, http.StatusNotFound, err.Error())
+	case errors.Is(err, ErrVersionExists):
+		httpx.Error(c, http.StatusConflict, err.Error())
+	case err != nil:
 		httpx.InternalError(c, err)
-		return
+	default:
+		c.JSON(http.StatusCreated, NewTemplateResponse(t))
 	}
-
-	c.JSON(http.StatusCreated, NewTemplateResponse(t))
 }
 
 // GET /pipeline-templates — list templates
@@ -392,77 +312,7 @@ func (h *Handler) deploy(c *gin.Context) {
 	c.JSON(http.StatusCreated, schedule.NewScheduleResponse(sc))
 }
 
-// snapshotPaths returns the files a template snapshot holds: the entry
-// point and deps of every step that reads the snapshot
-// (pipeline.Run.UsesSnapshot).
-func snapshotPaths(pl *pipeline.Pipeline) []string {
-	seen := map[string]bool{}
-	var paths []string
-	add := func(p string) {
-		p = strings.TrimSpace(p)
-		if p != "" && !seen[p] {
-			seen[p] = true
-			paths = append(paths, p)
-		}
-	}
-	for _, step := range pl.Spec.Steps {
-		if !step.Run.UsesSnapshot() {
-			continue
-		}
-		add(step.Run.Path)
-		for _, dep := range step.Run.Deps {
-			add(dep)
-		}
-	}
-	return paths
-}
-
 // deleteSnapshot removes a version's objects (best-effort).
 func (h *Handler) deleteSnapshot(ctx context.Context, projectID, versionID string) {
 	_ = storage.DeletePrefix(ctx, h.deps.Store, objectkey.Snapshot(projectID, versionID))
-}
-
-// uploadSnapshot copies local source files/directories into object storage under the snapshot prefix.
-// Files are stored at objectkey.Snapshot(p, id)+rel; directories are walked and stored preserving structure.
-func (h *Handler) uploadSnapshot(ctx context.Context, projectID, versionID string, vol *notebook.NotebookVolume, paths []string) error {
-	prefix := strings.TrimSuffix(objectkey.Snapshot(projectID, versionID), "/")
-	for _, rel := range paths {
-		rel = filepath.ToSlash(strings.TrimSpace(rel))
-		rel = strings.TrimSuffix(rel, "/")
-
-		isDir, size, err := h.deps.Workspace.Stat(ctx, vol, rel)
-		if err != nil {
-			return fmt.Errorf("stat %s: %w", rel, err)
-		}
-
-		if isDir {
-			files, err := h.deps.Workspace.ListFiles(ctx, vol, rel)
-			if err != nil {
-				return fmt.Errorf("list dir %s: %w", rel, err)
-			}
-			for _, wf := range files {
-				subPath := rel + "/" + wf.Rel
-				if err := h.uploadSnapshotFile(ctx, vol, subPath, prefix+"/"+subPath, wf.Size); err != nil {
-					return err
-				}
-			}
-			continue
-		}
-		if err := h.uploadSnapshotFile(ctx, vol, rel, prefix+"/"+rel, size); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (h *Handler) uploadSnapshotFile(ctx context.Context, vol *notebook.NotebookVolume, path, key string, size int64) error {
-	f, err := h.deps.Workspace.Open(ctx, vol, path)
-	if err != nil {
-		return fmt.Errorf("open %s: %w", path, err)
-	}
-	defer func() { _ = f.Close() }()
-	if err := h.deps.Store.Put(ctx, key, f, size); err != nil {
-		return fmt.Errorf("upload %s: %w", path, err)
-	}
-	return nil
 }

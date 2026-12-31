@@ -7110,6 +7110,10 @@ export interface components {
             tags?: string[];
             yaml?: string;
             volume_id?: string;
+            /** @description The user who saved the version. */
+            created_by?: string;
+            /** @description The name an MCP client gave when an agent saved the version for that user, which is no proof of who it is; absent when a person saved it. */
+            client_id?: string;
             /** Format: date-time */
             created_at?: string;
             /** Format: date-time */

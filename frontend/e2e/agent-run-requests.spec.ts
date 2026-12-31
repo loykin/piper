@@ -128,3 +128,61 @@ spec:
   await expect(contents).toBeChecked()
   expect((await agent('piper_read_run_artifact', { run_id: runID, path })).text).toContain('rows')
 })
+
+test('a pipeline an agent wrote is compared with the last a person saved, and only an admin lets it run', async ({ page, request }) => {
+  const name = `agent-wrote-${Date.now()}`
+  const yaml = (command: string, lr = 0.1) => `apiVersion: piper/v1
+kind: Pipeline
+metadata: {name: ${name}}
+spec:
+  steps:
+    - name: fit
+      run: {command: ["sh", "-c", "${command}"]}
+      params: {lr: ${lr}}
+`
+  await request.post(`${api}/pipeline-templates`, { data: { yaml: yaml('echo by a person') } })
+  const agent = await connect(request)
+  expect((await agent('piper_save_pipeline_template', { yaml: yaml('echo x').replace('command', 'comand') })).refusal).toContain('comand')
+  // The second changes only a parameter of the first, which nobody has read.
+  await agent('piper_save_pipeline_template', { yaml: yaml('echo by an agent') })
+  const { id: version } = await agent('piper_save_pipeline_template', { yaml: yaml('echo by an agent', 0.2) })
+  const asked = await agent('piper_start_runs', { template_version_id: version, runs: [{ params: { rate: 1 } }] })
+  expect(asked).toMatchObject({ status: 'awaiting_approval', unchecked_params: ['rate'] })
+
+  await page.goto('/ui/projects/e2e/agents?tab=runs')
+  await page.getByRole('row', { name: new RegExp(`${name} v3`) }).click()
+  const panel = page.locator('.side-panel-panel')
+  const notice = panel.getByRole('note', { name: 'Saved by an Agent' })
+  await expect(notice).toContainText('The agent e2e-agent saved this version.')
+  await expect(notice).toContainText('Compared with v1, the last version a person saved.')
+  await expect(notice).toContainText('fit: run.command')
+  await expect(notice).toContainText('+ ["sh","-c","echo by an agent"]')
+  const written = panel.getByLabel('Pipeline YAML', { exact: true })
+  await expect(written).toContainText('-       params: {lr: 0.1}')
+  await expect(written).toContainText('+       params: {lr: 0.2}')
+  await expect(written).toContainText('kind: Pipeline')
+  await panel.getByRole('button', { name: 'Approve', exact: true }).click()
+  await expect(panel.getByRole('link', { name: 'Open Run' })).toHaveCount(1)
+
+  await page.goto(`/ui/projects/e2e/pipelines?name=${name}`)
+  await page.getByRole('row', { name: new RegExp(name) }).first().getByRole('button', { name: 'Expand group' }).click()
+  await page.getByRole('row', { name: /^v3/ }).getByText('Agent', { exact: true }).click()
+  await expect(panel.getByText('Agent e2e-agent', { exact: false }).first()).toBeVisible()
+  await expect(page.getByRole('row', { name: /^v1/ }).getByText('Agent', { exact: true })).toHaveCount(0)
+})
+
+test('the instructions name only tools the server has', async ({ request }) => {
+  const opened = await request.post(`${api}/mcp`, { data: {
+    jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'e2e-agent' } },
+  } })
+  const { result: { instructions } } = await opened.json() as { result: { instructions: string } }
+  const listed = await request.post(`${api}/mcp`, {
+    headers: { 'Mcp-Session-Id': opened.headers()['mcp-session-id'], 'MCP-Protocol-Version': '2025-11-25' },
+    data: { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+  })
+  const { result: { tools } } = await listed.json() as { result: { tools: { name: string }[] } }
+  const named = [...new Set(instructions.match(/piper_[a-z_]+/g))]
+  expect(named.length).toBeGreaterThan(10)
+  expect(tools.filter(tool => /approve|deny|delete|deploy/.test(tool.name))).toEqual([])
+  expect(named.filter(name => !tools.some(tool => tool.name === name))).toEqual([])
+})

@@ -15,6 +15,8 @@ import { MutationErrors } from '@/shared/components/MutationErrors'
 import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPlaceholder'
 import StatusBadge from '@/shared/components/StatusBadge'
 import { hasMutationError } from '@/shared/mutationErrors'
+import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
+import { AgentVersionNotice, VersionYaml } from './AgentVersion'
 import { useDecideRunRequest, useRunRequest } from '../hooks'
 
 export function RunRequestDetailPanel({ id, actorNames }: { id: string; actorNames: ReadonlyMap<string, string> }) {
@@ -66,6 +68,8 @@ export function RunRequestDetailPanel({ id, actorNames }: { id: string; actorNam
           })}
         </ol>
         <UnknownParams params={params} names={unknown} />
+        {request.status === 'awaiting_approval' && template.isError && <QueryErrorNotice message="Failed to load the pipeline of this request" error={template.error} onRetry={() => void template.refetch()} />}
+        {template.data && <AgentVersionNotice version={template.data} />}
         {request.status === 'awaiting_approval' && (canDecide || canCancel) && (
           <div className="mt-3 space-y-2">
             <div className="flex items-center gap-2">
@@ -83,6 +87,7 @@ export function RunRequestDetailPanel({ id, actorNames }: { id: string; actorNam
           <p className="whitespace-pre-wrap text-sm text-destructive">{request.error}</p>
         </PanelTemplate.Section>
       )}
+      {template.data && <VersionYaml version={template.data} />}
       <PanelTemplate.Section title="Target">
         <dl className="space-y-2">
           <PanelTemplate.Row label="ID"><CopyableId id={request.id} /></PanelTemplate.Row>

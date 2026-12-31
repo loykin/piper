@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -18,6 +19,7 @@ import (
 type toolDeps struct {
 	Notebooks  notebook.Repository
 	Executions *execution.Service
+	Start      func(ctx context.Context, projectID, name string) error
 }
 
 func boolPtr(b bool) *bool { return &b }
@@ -66,6 +68,16 @@ func (d toolDeps) tools() map[string]piperMCP.Tool {
 				Annotations: readOnlyAnnotations("Get notebook server"),
 			},
 			Handler: d.getNotebookServer,
+		},
+		"piper_start_notebook_server": {
+			Definition: piperMCP.ToolDefinition{
+				Name:        "piper_start_notebook_server",
+				Title:       "Start notebook server",
+				Description: "Start a stopped notebook server with the files it had. It takes a while: read piper_get_notebook_server until its status is running. It uses the project's resources until a person stops it. A running server stays as it is.",
+				InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"Notebook server name"}},"required":["name"],"additionalProperties":false}`),
+				Annotations: piperMCP.ToolAnnotations{Title: "Start notebook server", DestructiveHint: boolPtr(false), IdempotentHint: true},
+			},
+			Handler: d.startNotebookServer,
 		},
 		"piper_list_notebook_files": {
 			Definition: piperMCP.ToolDefinition{
@@ -208,6 +220,44 @@ func (d toolDeps) getNotebookServer(ctx context.Context, args json.RawMessage) (
 	return piperMCP.TextResult("notebook server "+a.Name, NewNotebookServerPublic(server))
 }
 
+// startNotebookServer runs no code of the agent, so it needs no approval, but
+// a project that lets agents run nothing does not let them start one either.
+func (d toolDeps) startNotebookServer(ctx context.Context, args json.RawMessage) (*piperMCP.ToolCallResult, error) {
+	const tool = "piper_start_notebook_server"
+	var a getNotebookServerArgs
+	if err := json.Unmarshal(args, &a); err != nil || strings.TrimSpace(a.Name) == "" {
+		return nil, invalidParams("name is required")
+	}
+	if denied, ok := requireMember(ctx, tool); !ok {
+		return denied, nil
+	}
+	projectID := projectIDFrom(ctx)
+	policy, err := d.Executions.GetPolicy(ctx, projectID)
+	if err == nil && policy == execution.PolicyDisabled {
+		err = errors.New("agents may not start notebook servers: the execution policy of this project is disabled")
+		audit(ctx, tool, err, true)
+		return domainErrorResult(err)
+	}
+	if err == nil {
+		err = d.Start(ctx, projectID, a.Name)
+	}
+	var server *notebook.NotebookServer
+	if err == nil {
+		server, err = d.Notebooks.Get(ctx, projectID, a.Name)
+	}
+	audit(ctx, tool, err, false)
+	switch {
+	case errors.Is(err, notebook.ErrNotFound) || errors.Is(err, notebook.ErrConflict):
+		return domainErrorResult(err)
+	case err != nil:
+		slog.Error("mcp notebook start failed", "project_id", projectID, "name", a.Name, "err", err)
+		return domainErrorResult(errors.New("the notebook server could not be started; the server log says why"))
+	case server == nil:
+		return domainErrorResult(fmt.Errorf("notebook server %q not found", a.Name))
+	}
+	return piperMCP.TextResult(fmt.Sprintf("notebook server %s is %s", a.Name, server.Status), NewNotebookServerPublic(server))
+}
+
 type listNotebookFilesArgs struct {
 	Name string `json:"name"`
 	Path string `json:"path"`
@@ -330,7 +380,12 @@ func (d toolDeps) listExecutions(ctx context.Context, args json.RawMessage) (*pi
 // never carries a token/endpoint/host path (execution.Error's own
 // contract), so it's safe to surface verbatim.
 func domainErrorResult(err error) (*piperMCP.ToolCallResult, error) {
-	return &piperMCP.ToolCallResult{IsError: true, Content: []piperMCP.ContentBlock{{Type: "text", Text: err.Error()}}}, nil
+	text := err.Error()
+	var refused *execution.Error
+	if errors.As(err, &refused) && refused.Code == execution.ErrCodeNotebookNotRunning {
+		text += "; start it with piper_start_notebook_server and wait until piper_get_notebook_server says running"
+	}
+	return &piperMCP.ToolCallResult{IsError: true, Content: []piperMCP.ContentBlock{{Type: "text", Text: text}}}, nil
 }
 
 // requireMember enforces design doc §9.1: running code needs member or

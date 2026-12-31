@@ -235,12 +235,10 @@ func TestFullMCPFlow(t *testing.T) {
 		"piper_execute_cell":     false,
 		"piper_cancel_execution": false,
 	}
-	notImplemented := []string{"piper_start_notebook_server"}
+	started := false
 	for _, td := range toolsOut.Tools {
-		for _, missing := range notImplemented {
-			if td.Name == missing {
-				t.Errorf("tool %q is not part of this release", td.Name)
-			}
+		if td.Name == "piper_start_notebook_server" {
+			started = !td.Annotations.ReadOnlyHint && td.Annotations.DestructiveHint != nil && !*td.Annotations.DestructiveHint
 		}
 		if _, ok := readTools[td.Name]; ok {
 			readTools[td.Name] = true
@@ -258,8 +256,11 @@ func TestFullMCPFlow(t *testing.T) {
 			t.Errorf("tool %q: expected openWorldHint=false", td.Name)
 		}
 	}
-	if len(toolsOut.Tools) != len(readTools)+len(execTools) {
-		t.Errorf("expected exactly %d tools, got %d", len(readTools)+len(execTools), len(toolsOut.Tools))
+	if !started {
+		t.Error("piper_start_notebook_server must be there, neither read-only nor destructive")
+	}
+	if want := len(readTools) + len(execTools) + 1; len(toolsOut.Tools) != want {
+		t.Errorf("expected exactly %d tools, got %d", want, len(toolsOut.Tools))
 	}
 	for _, set := range []map[string]bool{readTools, execTools} {
 		for name, found := range set {

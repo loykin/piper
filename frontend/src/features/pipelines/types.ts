@@ -9,6 +9,9 @@ export interface PipelineTemplate {
   tags: string[]
   yaml: string
   volume_id: string
+  created_by?: string
+  /** The name an MCP client gave when an agent saved the version; absent when a person did. */
+  client_id?: string
   created_at: string
   updated_at: string
 }

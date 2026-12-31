@@ -25,6 +25,25 @@ const (
 	ServerVersion = "phase2"
 )
 
+// instructions tell a client that has never seen Piper how the tools go
+// together. Only fixed text belongs here: what people and agents write, such
+// as descriptions, is data that the tools answer.
+const instructions = `Piper runs pipelines, compares their runs and hosts Jupyter notebook servers.
+
+To run an experiment:
+1. Find a template: piper_list_pipeline_templates, then piper_get_pipeline_template for its YAML and parameters. To change more than parameters, save a new version with piper_save_pipeline_template, whose description says how a step gets parameters and records metrics.
+2. Ask for the runs with piper_start_runs, all of a comparison in one call under one experiment name.
+3. If the answer is awaiting_approval, a project admin has to approve it on the project's Agent Access page. Tell the user so. You cannot approve it.
+4. Follow with piper_get_run_request until it is started, then piper_list_runs with the experiment.
+5. Compare the parameters and metrics in piper_list_runs. Metrics follow a few seconds after a run ends, so read again when a run has none yet. For a failed run read piper_get_run and piper_read_step_log; for its files piper_list_run_artifacts, piper_read_run_artifact and piper_read_run_table.
+6. Leave the comparison for people with piper_save_experiment_charts.
+
+Notebook code runs with piper_execute_notebook or piper_execute_cell on a running server; piper_start_notebook_server starts a stopped one. It follows the same approval.
+
+Nothing is pushed to you. Read again after about 10 seconds for something short, and every minute for a training run or an approval; when an approval takes longer than a few minutes, stop and let the user come back to you.
+
+Not possible here: approving, changing or deleting a template version, deploying a service, schedules, credentials, creating a notebook server, seeing pictures, project settings. People do these in the Piper UI.`
+
 // Deps are Handler's constructor dependencies — the same two capabilities
 // internal/notebook.Handler and internal/notebook/execution.Handler each already
 // expose separately; this package depends on both directly rather than
@@ -42,6 +61,8 @@ type Deps struct {
 	// resource goes through — never bypassed in favor of
 	// execution.Repository or execution.NotebookGateway directly.
 	Executions *execution.Service
+	// Start starts a stopped notebook server and does nothing to a running one.
+	Start func(ctx context.Context, projectID, name string) error
 	// Tools are the tools of other domains in the project's one MCP server,
 	// built for one authorized request of an MCP client; nil for none.
 	Tools func(r *http.Request, clientID string) map[string]piperMCP.Tool
@@ -241,10 +262,10 @@ func requireSessionVersion(c *gin.Context, sess *piperMCP.Session) bool {
 }
 
 func (h *Handler) buildServer(projectID string) *piperMCP.Server {
-	d := toolDeps{Notebooks: h.deps.Notebooks, Executions: h.deps.Executions}
+	d := toolDeps{Notebooks: h.deps.Notebooks, Executions: h.deps.Executions, Start: h.deps.Start}
 	return &piperMCP.Server{
 		Info:              piperMCP.ServerInfo{Name: ServerName, Version: ServerVersion},
-		Instructions:      "Piper project " + projectID + ". Experiments: read pipeline templates, start runs of a saved version (subject to the project's execution policy, which may require admin approval), and compare runs by their parameters and metrics. Jupyter notebooks: read notebooks and files, run notebooks or cells on a running notebook server (subject to the project's execution policy, which may require admin approval), and follow or cancel those executions.",
+		Instructions:      "This server is the Piper project " + projectID + ".\n" + instructions,
 		Tools:             d.tools(),
 		ResourceTemplates: resourceTemplates(),
 		ReadResource:      d.readResource,

@@ -181,16 +181,10 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 
 	template.NewHandler(template.HandlerDeps{
 		Templates: p.repos.PipelineTemplate,
-		Volumes:   p.repos.NotebookVolume,
-		Notebooks: p.repos.Notebook,
+		Service:   p.templates,
 		Schedules: p.repos.Schedule,
 		Store:     p.store,
-		Workspace: p.nbWorkspace,
 		Sched:     p.scheduler,
-		Parse: func(yaml []byte) (*pipeline.Pipeline, error) {
-			return p.Parse(yaml)
-		},
-		ValidatePipeline: p.pipelineValidator.ValidatePipeline,
 		StartRun: func(ctx context.Context, templateVersionID string, req template.RunRequest) (string, error) {
 			return p.runs.StartRunFromAPI(ctx, runlifecycle.RunRequest{TemplateVersionID: templateVersionID, Name: req.Name, Params: req.Params, OperationID: projectclient.OperationID(ctx)})
 		},

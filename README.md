@@ -719,8 +719,8 @@ Every project serves an MCP endpoint at `/api/projects/{project_id}/mcp`
 agent connected to it reads the project's notebook servers, files, notebooks
 and executions, and asks to run a notebook or a cell on a running notebook
 server. It also reads pipeline templates, experiments and runs, with the whole log of every
-step and the text files, notebooks included, that a run kept, reads a CSV file by columns and rows, and asks for one
-or more runs of a saved template version. What it asks to run follows the project's execution policy: `disabled`,
+step and the text files, notebooks included, that a run kept, reads a CSV file by columns and rows, saves a pipeline as a new template version, and asks for one
+or more runs of a saved version. It can also start a stopped notebook server, but not create one. What it asks to run follows the project's execution policy: `disabled`,
 `approval_required` (the default, from `notebook_execution.mcp_policy`) or
 `allowed`. Under `approval_required` a project admin approves or denies each
 run on the project's **Agent Access** page, which shows the code or the pipeline
@@ -728,6 +728,10 @@ parameters the run would use, lists everything agents ran, and shows the output 
 (text and images; HTML only in JupyterLab). The notebook server must be
 running for code and output to be shown. If the code changes between the request and
 the run, nothing runs.
+
+A template version that an agent saved is marked as such, and replaces none. A request to
+run it shows its whole YAML, and which commands, images and settings differ from the last
+version a person saved. Under `allowed` agents run such pipelines without anybody looking.
 
 A project admin can turn off **Agents Read Artifact Contents** on the same page, for
 example when artifacts hold personal data. Agents then see only the names and sizes of

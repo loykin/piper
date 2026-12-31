@@ -207,7 +207,10 @@
   and what an agent may run is the project's execution policy
   (`notebook_execution_policy`, default `notebook_execution.mcp_policy`); the
   [runs agents ask for](pipelines.md#runs-over-mcp) follow it too.
-  The Member never authenticates an agent token or checks Origin/Host; the
+- The `initialize` instructions are fixed text (`instructions` in `mcp/handler.go`).
+  Never put a description or a name that somebody wrote in them: clients follow them.
+  A new tool that changes the order of work, or lifts a limit, changes them too.
+- The Member never authenticates an agent token or checks Origin/Host; the
   Home does both before relaying. The Member serves it only at
   `/api/projects/{p}/mcp` (POST JSON-RPC, GET 405, DELETE ends the caller's
   session); an MCP session is opened only by a successful `initialize` and

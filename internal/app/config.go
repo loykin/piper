@@ -57,6 +57,9 @@ type Config struct {
 
 	// Retention controls automatic cleanup. Zero values disable cleanup.
 	Retention execplane.RetentionConfig `yaml:"retention" mapstructure:"retention"`
+	// AuditTTL is how long sign-ins and federation events are kept
+	// (controlstore.Audit); 0 is forever. Control plane.
+	AuditTTL time.Duration `yaml:"audit_ttl" mapstructure:"audit_ttl"`
 
 	// Queue controls the run/step retry and restart-recovery policy.
 	Queue execplane.QueueConfig `yaml:"queue" mapstructure:"queue"`
@@ -170,6 +173,7 @@ func (c Config) controlConfig() controlplane.Config {
 		TLS:               c.Server.TLS,
 		MCPAllowedOrigins: c.MCP.AllowedOrigins,
 		MCPAllowedHosts:   c.MCP.AllowedHosts,
+		AuditTTL:          c.AuditTTL,
 	}
 }
 

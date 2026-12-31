@@ -73,4 +73,3 @@ export function passText({ files, runs, failed }: RetentionPass): string {
   const parts = [files > 0 && `files of ${count(files, 'run')}`, runs > 0 && count(runs, 'whole run')].filter(Boolean)
   return `${parts.length ? `Deleted ${parts.join(' and ')}.` : 'Deleted nothing.'}${failed ? ' Something that is due could not be deleted. The next pass tries again; the log of the server says why.' : ''}`
 }
-

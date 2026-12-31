@@ -8,13 +8,13 @@ import (
 
 func TestValidateServerAllowsRuntimeGeneratedSecrets(t *testing.T) {
 	baremetal := RuntimeConfig{Type: RuntimeBaremetal}
-	if err := ValidateServer(RootConfig{Runtime: baremetal}); err != nil {
+	if err := validate(RootConfig{Runtime: baremetal}); err != nil {
 		t.Fatalf("runtime-generated secrets rejected: %v", err)
 	}
-	if err := ValidateServer(RootConfig{Runtime: baremetal, Server: ServerConfig{AllowInsecureTrustedMode: true}}); err != nil {
+	if err := validate(RootConfig{Runtime: baremetal, Server: ServerConfig{AllowInsecureTrustedMode: true}}); err != nil {
 		t.Fatalf("explicit trusted mode rejected: %v", err)
 	}
-	if err := ValidateServer(RootConfig{Runtime: baremetal, Server: ServerConfig{AuthSigningKey: "test-signing-key"}}); err != nil {
+	if err := validate(RootConfig{Runtime: baremetal, Server: ServerConfig{AuthSigningKey: "test-signing-key"}}); err != nil {
 		t.Fatalf("signing key rejected: %v", err)
 	}
 }
@@ -24,18 +24,18 @@ func TestValidateServerRejectsInvalidStatsConfig(t *testing.T) {
 
 	negative := base
 	negative.Stats.Metrics.Retention = -time.Second
-	if err := ValidateServer(negative); err == nil || !strings.Contains(err.Error(), "stats.metrics.retention") {
+	if err := validate(negative); err == nil || !strings.Contains(err.Error(), "stats.metrics.retention") {
 		t.Fatalf("unexpected negative retention error: %v", err)
 	}
 
 	external := base
 	external.Stats.Metrics.URL = "loki://stats.example.com"
-	if err := ValidateServer(external); err == nil || !strings.Contains(err.Error(), "unsupported scheme") {
+	if err := validate(external); err == nil || !strings.Contains(err.Error(), "unsupported scheme") {
 		t.Fatalf("unexpected Loki URL error: %v", err)
 	}
 	valid := base
 	valid.Stats.Metrics.URL = "elasticsearch://stats.example.com/piper"
-	if err := ValidateServer(valid); err != nil {
+	if err := validate(valid); err != nil {
 		t.Fatalf("valid external URL rejected: %v", err)
 	}
 }
@@ -44,21 +44,21 @@ func TestValidateServerRejectsInvalidNotebookExecutionAndMCP(t *testing.T) {
 	base := RootConfig{Runtime: RuntimeConfig{Type: RuntimeBaremetal}}
 	invalidPolicy := base
 	invalidPolicy.NotebookExecution.MCPPolicy = "always"
-	if err := ValidateServer(invalidPolicy); err == nil || !strings.Contains(err.Error(), "notebook_execution.mcp_policy") {
+	if err := validate(invalidPolicy); err == nil || !strings.Contains(err.Error(), "notebook_execution.mcp_policy") {
 		t.Fatalf("unexpected policy error: %v", err)
 	}
 	invalidLimit := base
 	invalidLimit.NotebookExecution.MaxQueuedPerProject = -1
-	if err := ValidateServer(invalidLimit); err == nil || !strings.Contains(err.Error(), "concurrency limits") {
+	if err := validate(invalidLimit); err == nil || !strings.Contains(err.Error(), "concurrency limits") {
 		t.Fatalf("unexpected limit error: %v", err)
 	}
 	// mcp.allowed_origins is optional: empty admits no browser origin.
-	if err := ValidateServer(base); err != nil {
+	if err := validate(base); err != nil {
 		t.Fatalf("Home with a Local Member and no mcp.allowed_origins rejected: %v", err)
 	}
 	negativeTTL := base
 	negativeTTL.MCP.SessionTTL = -time.Minute
-	if err := ValidateServer(negativeTTL); err == nil || !strings.Contains(err.Error(), "mcp.session_ttl") {
+	if err := validate(negativeTTL); err == nil || !strings.Contains(err.Error(), "mcp.session_ttl") {
 		t.Fatalf("unexpected MCP session TTL error: %v", err)
 	}
 }
@@ -66,7 +66,7 @@ func TestValidateServerRejectsInvalidNotebookExecutionAndMCP(t *testing.T) {
 func TestValidateServerRejectsInvalidOutboundPolicy(t *testing.T) {
 	cfg := RootConfig{Storage: StorageConfig{URL: "s3://bucket"}, Runtime: RuntimeConfig{Type: RuntimeBaremetal}}
 	cfg.Outbound.TrustedCIDRs = []string{"not-a-cidr"}
-	if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "outbound.trusted_cidrs") {
+	if err := validate(cfg); err == nil || !strings.Contains(err.Error(), "outbound.trusted_cidrs") {
 		t.Fatalf("expected outbound.trusted_cidrs error, got: %v", err)
 	}
 }
@@ -76,7 +76,7 @@ func TestValidateServerAcceptsK8sRuntime(t *testing.T) {
 		Storage: StorageConfig{URL: "s3://bucket"},
 		Runtime: RuntimeConfig{Type: RuntimeK8s, InCluster: true, Namespaces: []string{"piper"}},
 	}
-	if err := ValidateServer(cfg); err != nil {
+	if err := validate(cfg); err != nil {
 		t.Fatalf("K8s runtime rejected: %v", err)
 	}
 }
@@ -87,15 +87,15 @@ func TestValidateDeploymentMemberRequiresHomeFields(t *testing.T) {
 		Deployment: DeploymentConfig{Mode: DeploymentModeMember},
 		Runtime:    RuntimeConfig{Type: RuntimeBaremetal},
 	}
-	if err := ValidateServer(base); err == nil || !strings.Contains(err.Error(), "home.id") {
+	if err := validate(base); err == nil || !strings.Contains(err.Error(), "home.id") {
 		t.Fatalf("expected home.id error, got: %v", err)
 	}
 	base.Home.ID = "home-1"
-	if err := ValidateServer(base); err == nil || !strings.Contains(err.Error(), "home.url") {
+	if err := validate(base); err == nil || !strings.Contains(err.Error(), "home.url") {
 		t.Fatalf("expected home.url error, got: %v", err)
 	}
 	base.Home.URL = "https://home.example.com"
-	if err := ValidateServer(base); err == nil || !strings.Contains(err.Error(), "home.enrollment_token") {
+	if err := validate(base); err == nil || !strings.Contains(err.Error(), "home.enrollment_token") {
 		t.Fatalf("expected home.enrollment_token error, got: %v", err)
 	}
 }
@@ -106,7 +106,7 @@ func TestValidateDeploymentMemberRequiresRuntimeType(t *testing.T) {
 		Deployment: DeploymentConfig{Mode: DeploymentModeMember},
 		Home:       HomeConfig{ID: "home-1", URL: "https://home.example.com", EnrollmentToken: "secret"},
 	}
-	if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "runtime.type") {
+	if err := validate(cfg); err == nil || !strings.Contains(err.Error(), "runtime.type") {
 		t.Fatalf("expected runtime.type error, got: %v", err)
 	}
 }
@@ -118,7 +118,7 @@ func TestValidateDeploymentMemberAccepted(t *testing.T) {
 		Home:       HomeConfig{ID: "home-1", URL: "https://home.example.com", EnrollmentToken: "secret"},
 		Runtime:    RuntimeConfig{Type: RuntimeBaremetal},
 	}
-	if err := ValidateServer(cfg); err != nil {
+	if err := validate(cfg); err != nil {
 		t.Fatalf("valid member config rejected: %v", err)
 	}
 }
@@ -132,11 +132,11 @@ func TestValidateDeploymentMemberRejectsHTTPAddr(t *testing.T) {
 		Runtime:    RuntimeConfig{Type: RuntimeBaremetal, WorkloadAddr: ":9000"},
 		Server:     ServerConfig{HTTPAddr: ":8080"},
 	}
-	if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "server.http_addr") {
+	if err := validate(cfg); err == nil || !strings.Contains(err.Error(), "server.http_addr") {
 		t.Fatalf("expected server.http_addr rejection, got: %v", err)
 	}
 	cfg.Server.HTTPAddr = ""
-	if err := ValidateServer(cfg); err != nil {
+	if err := validate(cfg); err != nil {
 		t.Fatalf("member with runtime.workload_addr rejected: %v", err)
 	}
 }
@@ -152,12 +152,12 @@ func TestValidateHomeRejectsWorkloadAddrEqualToHTTPAddr(t *testing.T) {
 			Runtime: RuntimeConfig{Type: RuntimeBaremetal, WorkloadAddr: tc.workload},
 			Server:  ServerConfig{HTTPAddr: tc.http},
 		}
-		if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "runtime.workload_addr must differ") {
+		if err := validate(cfg); err == nil || !strings.Contains(err.Error(), "runtime.workload_addr must differ") {
 			t.Fatalf("http=%q workload=%q: expected address clash error, got: %v", tc.http, tc.workload, err)
 		}
 	}
 	cfg := RootConfig{Runtime: RuntimeConfig{Type: RuntimeBaremetal, WorkloadAddr: DefaultWorkloadAddr}}
-	if err := ValidateServer(cfg); err != nil {
+	if err := validate(cfg); err != nil {
 		t.Fatalf("default addresses rejected: %v", err)
 	}
 }
@@ -174,17 +174,17 @@ func TestValidateDeploymentMemberHomeURL(t *testing.T) {
 		}
 	}
 	for _, homeURL := range []string{"https://home.example.com:9090", "http://home.example.com:9090"} {
-		if err := ValidateServer(member(homeURL, "")); err != nil {
+		if err := validate(member(homeURL, "")); err != nil {
 			t.Errorf("%s rejected: %v", homeURL, err)
 		}
 	}
-	if err := ValidateServer(member("grpc://home.example.com", "")); err == nil || !strings.Contains(err.Error(), "https or http URL") {
+	if err := validate(member("grpc://home.example.com", "")); err == nil || !strings.Contains(err.Error(), "https or http URL") {
 		t.Errorf("grpc scheme: %v", err)
 	}
-	if err := ValidateServer(member("https://home.example.com", "ca.crt")); err != nil {
+	if err := validate(member("https://home.example.com", "ca.crt")); err != nil {
 		t.Errorf("https with ca_file rejected: %v", err)
 	}
-	if err := ValidateServer(member("http://home.example.com", "ca.crt")); err == nil || !strings.Contains(err.Error(), "home.ca_file needs an https") {
+	if err := validate(member("http://home.example.com", "ca.crt")); err == nil || !strings.Contains(err.Error(), "home.ca_file needs an https") {
 		t.Errorf("http with ca_file: %v", err)
 	}
 }
@@ -194,7 +194,7 @@ func TestValidateDeploymentRejectsUnknownMode(t *testing.T) {
 		Runtime:    RuntimeConfig{Type: RuntimeBaremetal},
 		Deployment: DeploymentConfig{Mode: "bogus"},
 	}
-	if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "deployment.mode") {
+	if err := validate(cfg); err == nil || !strings.Contains(err.Error(), "deployment.mode") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -206,24 +206,24 @@ func TestValidateDeploymentHomeFederation(t *testing.T) {
 		Deployment: DeploymentConfig{Mode: DeploymentModeHome},
 	}
 	base.Home.Members = map[string]string{"member-1": "token-1"}
-	if err := ValidateServer(base); err == nil || !strings.Contains(err.Error(), "home.tunnel_addr") {
+	if err := validate(base); err == nil || !strings.Contains(err.Error(), "home.tunnel_addr") {
 		t.Fatalf("expected tunnel_addr error, got: %v", err)
 	}
 	base.Home.TunnelAddr = ":9090"
-	if err := ValidateServer(base); err == nil || !strings.Contains(err.Error(), "home.id") {
+	if err := validate(base); err == nil || !strings.Contains(err.Error(), "home.id") {
 		t.Fatalf("expected home.id error, got: %v", err)
 	}
 	base.Home.ID = "home-1"
 	// No server.tls: the Home generates its tunnel certificate.
-	if err := ValidateServer(base); err != nil {
+	if err := validate(base); err != nil {
 		t.Fatalf("valid home federation config rejected: %v", err)
 	}
 	base.Home.AllowInsecureTunnel = true
-	if err := ValidateServer(base); err != nil {
+	if err := validate(base); err != nil {
 		t.Fatalf("plaintext tunnel rejected: %v", err)
 	}
 	base.Home.TunnelAddr, base.Home.Members = "", nil
-	if err := ValidateServer(base); err == nil || !strings.Contains(err.Error(), "home.allow_insecure_tunnel needs home.tunnel_addr") {
+	if err := validate(base); err == nil || !strings.Contains(err.Error(), "home.allow_insecure_tunnel needs home.tunnel_addr") {
 		t.Fatalf("allow_insecure_tunnel without a tunnel: %v", err)
 	}
 }
@@ -234,7 +234,7 @@ func TestValidateDeploymentHomeTunnelRequiresMembers(t *testing.T) {
 		Runtime: RuntimeConfig{Type: RuntimeBaremetal},
 		Home:    HomeConfig{ID: "home-1", TunnelAddr: ":9090"},
 	}
-	if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "home.members") {
+	if err := validate(cfg); err == nil || !strings.Contains(err.Error(), "home.members") {
 		t.Fatalf("expected home.members error, got: %v", err)
 	}
 }
@@ -256,7 +256,7 @@ runtime:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ValidateServer(cfg); err != nil {
+	if err := validate(cfg); err != nil {
 		t.Fatal(err)
 	}
 	if cfg.Runtime.PipelineRunner.Image != "piper:test" {
@@ -284,7 +284,7 @@ func TestValidateNotebookPortRangeExcludesListenerPorts(t *testing.T) {
 		{"member workload port in range", member(RootConfig{Runtime: RuntimeConfig{Type: RuntimeDocker, WorkloadAddr: ":9002"}, Notebook: NotebookConfig{PortRange: "9000-9010"}}), "runtime.workload_addr port 9002"},
 		{"malformed range", RootConfig{Runtime: RuntimeConfig{Type: RuntimeDocker}, Notebook: NotebookConfig{PortRange: "9010-9000"}}, "notebook.port_range must be START-END"},
 	} {
-		if err := ValidateServer(tc.cfg); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if err := validate(tc.cfg); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want %q", tc.name, err, tc.want)
 		}
 	}
@@ -295,7 +295,7 @@ func TestValidateNotebookPortRangeExcludesListenerPorts(t *testing.T) {
 		// k8s notebooks use a fixed in-pod port; port_range does not apply.
 		{Runtime: RuntimeConfig{Type: RuntimeK8s, InCluster: true, Namespaces: []string{"ns"}}, Notebook: NotebookConfig{PortRange: "8000-8100"}},
 	} {
-		if err := ValidateServer(cfg); err != nil {
+		if err := validate(cfg); err != nil {
 			t.Errorf("valid config rejected: %v", err)
 		}
 	}
@@ -315,7 +315,7 @@ func TestValidateDatabasePlanes(t *testing.T) {
 	} {
 		cfg := base
 		cfg.Server.DB = tc.db
-		if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if err := validate(cfg); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("%s: error = %v, want %q", tc.name, err, tc.want)
 		}
 	}
@@ -324,7 +324,7 @@ func TestValidateDatabasePlanes(t *testing.T) {
 		Control:   DatabaseConfig{Driver: "postgres", DSN: "postgres://piper@db/piper"},
 		Execution: DatabaseConfig{Driver: "postgres", DSN: "postgres://piper@db/piper"},
 	}
-	if err := ValidateServer(shared); err != nil {
+	if err := validate(shared); err != nil {
 		t.Fatalf("one shared DSN for both planes rejected: %v", err)
 	}
 }
@@ -338,11 +338,11 @@ func TestValidateDeploymentMemberRejectsControlDatabase(t *testing.T) {
 		Runtime:    RuntimeConfig{Type: RuntimeBaremetal},
 		Server:     ServerConfig{DB: DBConfig{Control: DatabaseConfig{Path: "/data/control.db"}}},
 	}
-	if err := ValidateServer(cfg); err == nil || !strings.Contains(err.Error(), "server.db.control") {
+	if err := validate(cfg); err == nil || !strings.Contains(err.Error(), "server.db.control") {
 		t.Fatalf("expected server.db.control rejection, got: %v", err)
 	}
 	cfg.Server.DB = DBConfig{Execution: DatabaseConfig{Path: "/data/execution.db"}}
-	if err := ValidateServer(cfg); err != nil {
+	if err := validate(cfg); err != nil {
 		t.Fatalf("member with only server.db.execution rejected: %v", err)
 	}
 }
@@ -358,24 +358,24 @@ func controlOnlyHome() RootConfig {
 // A Home without runtime.type has no Local Member: it needs a tunnel and at
 // least one Member, and rejects every execution-plane key.
 func TestValidateControlPlaneOnlyHome(t *testing.T) {
-	if err := ValidateServer(controlOnlyHome()); err != nil {
+	if err := validate(controlOnlyHome()); err != nil {
 		t.Fatalf("valid control-plane-only Home rejected: %v", err)
 	}
 	withControlKeys := controlOnlyHome()
 	withControlKeys.Server.AuthSigningKey = "key"
 	withControlKeys.Server.HTTPAddr = ":8443"
 	withControlKeys.MCP.AllowedOrigins = []string{"https://piper.example.com"}
-	if err := ValidateServer(withControlKeys); err != nil {
+	if err := validate(withControlKeys); err != nil {
 		t.Fatalf("control-plane keys rejected on a Home: %v", err)
 	}
 
 	noMembers := Defaults()
-	if err := ValidateServer(noMembers); err == nil || !strings.Contains(err.Error(), "needs at least one Member") {
+	if err := validate(noMembers); err == nil || !strings.Contains(err.Error(), "needs at least one Member") {
 		t.Fatalf("Home without runtime or Members: %v", err)
 	}
 	noTunnel := controlOnlyHome()
 	noTunnel.Home.TunnelAddr = ""
-	if err := ValidateServer(noTunnel); err == nil || !strings.Contains(err.Error(), "home.tunnel_addr") {
+	if err := validate(noTunnel); err == nil || !strings.Contains(err.Error(), "home.tunnel_addr") {
 		t.Fatalf("Home without runtime or tunnel: %v", err)
 	}
 
@@ -393,7 +393,7 @@ func TestValidateControlPlaneOnlyHome(t *testing.T) {
 	} {
 		c := controlOnlyHome()
 		set(&c)
-		if err := ValidateServer(c); err == nil || !strings.Contains(err.Error(), key) || !strings.Contains(err.Error(), "execution-plane key") {
+		if err := validate(c); err == nil || !strings.Contains(err.Error(), key) || !strings.Contains(err.Error(), "execution-plane key") {
 			t.Errorf("%s on a Home without a runtime: %v", key, err)
 		}
 	}
@@ -409,7 +409,7 @@ func TestValidateMemberRejectsControlPlaneKeys(t *testing.T) {
 		c.Home = HomeConfig{ID: "home-1", URL: "https://home:9090", EnrollmentToken: "token"}
 		return c
 	}
-	if err := ValidateServer(member()); err != nil {
+	if err := validate(member()); err != nil {
 		t.Fatalf("valid Member rejected: %v", err)
 	}
 	for key, set := range map[string]func(*RootConfig){
@@ -426,8 +426,16 @@ func TestValidateMemberRejectsControlPlaneKeys(t *testing.T) {
 	} {
 		c := member()
 		set(&c)
-		if err := ValidateServer(c); err == nil || !strings.Contains(err.Error(), key) || !strings.Contains(err.Error(), "control-plane key") {
+		if err := validate(c); err == nil || !strings.Contains(err.Error(), key) || !strings.Contains(err.Error(), "control-plane key") {
 			t.Errorf("%s on a Member: %v", key, err)
 		}
 	}
+}
+
+// validate checks c with the periods the loader fills in: 0 is a choice of its own there.
+func validate(c RootConfig) error {
+	if c.Server.Retention == (RetentionConfig{}) {
+		c.Server.Retention = Defaults().Server.Retention
+	}
+	return ValidateServer(c)
 }

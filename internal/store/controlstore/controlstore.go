@@ -21,6 +21,14 @@ type Repos struct {
 	store.Conn
 }
 
+// Audit is what tells who did what: sign-ins, and changes of the federation.
+func Audit() []store.Records {
+	return []store.Records{
+		{Table: "login_history", At: "attempted_at"},
+		{Table: "federation_audit_events", At: "created_at"},
+	}
+}
+
 // Open opens and migrates the control plane's database.
 func Open(cfg store.DBConfig) (*Repos, error) {
 	c, err := store.Open(cfg, store.PlaneControl)

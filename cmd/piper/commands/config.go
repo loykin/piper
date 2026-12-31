@@ -124,7 +124,8 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 		},
 		Server: piper.ServerConfig{Addr: root.Server.HTTPAddr, WorkloadKey: root.Server.WorkloadKey, MetricsToken: root.Server.MetricsToken, SecretEncryptionKey: root.Server.SecretEncryptionKey, AllowInsecureDevKey: root.Server.AllowInsecureDevKey,
 			TLS: piper.TLSConfig{Enabled: root.Server.TLS.Enabled, CertFile: root.Server.TLS.CertFile, KeyFile: root.Server.TLS.KeyFile}},
-		Retention: piper.RetentionConfig{RunTTL: root.Server.Retention.RunTTL, ArtifactTTL: root.Server.Retention.ArtifactTTL, NotebookHistoryTTL: root.Server.Retention.NotebookHistoryTTL, ServiceHistoryTTL: root.Server.Retention.ServiceHistoryTTL},
+		Retention: piper.RetentionConfig{RunTTL: root.Server.Retention.RunTTL, ArtifactTTL: root.Server.Retention.ArtifactTTL, RecordTTL: root.Server.Retention.RecordTTL},
+		AuditTTL:  root.Server.Retention.AuditTTL,
 		Schedule:  piper.ScheduleConfig{MisfirePolicy: root.Server.Schedule.MisfirePolicy, MisfireGracePeriod: root.Server.Schedule.MisfireGracePeriod},
 		DB: piper.DBConfig{
 			Control:   piper.DatabaseConfig{Driver: root.Server.DB.Control.Driver, Path: root.Server.DB.Control.Path, DSN: root.Server.DB.Control.DSN},

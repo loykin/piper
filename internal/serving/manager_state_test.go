@@ -65,9 +65,6 @@ func (r *stateTestRepo) AppendHistory(_ context.Context, svc *Service) error {
 func (r *stateTestRepo) ListHistory(context.Context, string, listing.Query) (listing.Page[*ServiceHistory], error) {
 	return listing.Page[*ServiceHistory]{}, nil
 }
-func (r *stateTestRepo) PurgeHistoryBefore(context.Context, time.Time) (int64, error) {
-	return 0, nil
-}
 
 type stateTestDriver struct {
 	stopErr     error

@@ -19,7 +19,7 @@ parent id as a plain tag**, not add a `deleted_at` flag:
 `notebook_history`/`service_history` in the execution baseline
 (`internal/store/migrations/execution/*/00001_baseline.sql`) do exactly
 this — they have no FK to
-`projects(id)` at all, and `internal/retention`'s TTL jobs are their only
+`projects(id)` at all, and the retention jobs for records (`execstore.Records`) are their only
 lifecycle policy, independent of whether the project they reference still
 exists.
 

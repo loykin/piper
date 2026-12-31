@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/loykin/piper/internal/folderserver"
@@ -70,9 +69,6 @@ func (r *stubServingRepo) AppendHistory(_ context.Context, _ *Service) error {
 }
 func (r *stubServingRepo) ListHistory(_ context.Context, _ string, _ listing.Query) (listing.Page[*ServiceHistory], error) {
 	return listing.Page[*ServiceHistory]{}, nil
-}
-func (r *stubServingRepo) PurgeHistoryBefore(_ context.Context, _ time.Time) (int64, error) {
-	return 0, nil
 }
 
 func injectProjectCtx(id string) gin.HandlerFunc {

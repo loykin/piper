@@ -23,8 +23,9 @@ func Defaults() RootConfig {
 			Baremetal:    &RuntimeBaremetalConfig{PreparedTTL: 7 * 24 * time.Hour},
 		},
 		Server: ServerConfig{
-			DataDir:  "./piper-outputs",
-			Schedule: ScheduleConfig{MisfirePolicy: "run_once", MisfireGracePeriod: 5 * time.Minute},
+			DataDir:   "./piper-outputs",
+			Retention: RetentionConfig{RecordTTL: 90 * 24 * time.Hour, AuditTTL: 365 * 24 * time.Hour},
+			Schedule:  ScheduleConfig{MisfirePolicy: "run_once", MisfireGracePeriod: 5 * time.Minute},
 		},
 		Notebook: NotebookConfig{NotebooksRoot: "./notebooks", PortRange: "8888-9900"},
 		NotebookExecution: NotebookExecutionConfig{

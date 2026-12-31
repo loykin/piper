@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jmoiron/sqlx"
@@ -24,6 +25,7 @@ import (
 	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/membertunnel"
 	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/retention"
 	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/controlstore"
@@ -63,6 +65,8 @@ type Config struct {
 	// AllowedHosts accepts any Host.
 	MCPAllowedOrigins []string
 	MCPAllowedHosts   []string
+	// AuditTTL is how long audit records are kept; 0 is forever.
+	AuditTTL time.Duration
 }
 
 // LoginModeNone is Capabilities.login_mode without login routes; a
@@ -172,6 +176,9 @@ type App struct {
 	cfg        Config
 	repos      *controlstore.Repos
 	federation *federation.Service
+	retention  *retention.Runner
+	stop       context.CancelFunc
+	stopped    chan struct{}
 }
 
 // New opens the control database and builds the auth capabilities.
@@ -219,11 +226,22 @@ func New(cfg Config) (*App, error) {
 			return nil, err
 		}
 	}
-	return &App{cfg: cfg, repos: repos, federation: federation.NewService(repos.Federation)}, nil
+	jobs := append(repos.RecordJobs(cfg.AuditTTL, controlstore.Audit()), retention.Step("database_bytes", repos.ReleaseSpace))
+	ctx, stop := context.WithCancel(context.Background())
+	a := &App{cfg: cfg, repos: repos, federation: federation.NewService(repos.Federation), retention: retention.NewRunner(jobs...), stop: stop, stopped: make(chan struct{})}
+	go func() {
+		defer close(a.stopped)
+		a.retention.Loop(ctx)
+	}()
+	return a, nil
 }
 
-// Close closes the control database.
-func (a *App) Close() error { return a.repos.Close() }
+// Close stops the background work and closes the control database.
+func (a *App) Close() error {
+	a.stop()
+	<-a.stopped
+	return a.repos.Close()
+}
 
 // EnsureDefaultProject seeds the default project of a Home with a Local
 // Member: the Local Member's own row first (CreateProject over the

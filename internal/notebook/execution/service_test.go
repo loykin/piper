@@ -216,9 +216,6 @@ func (r *fakeNotebookRepo) FinishRun(context.Context, string, string, string, st
 func (r *fakeNotebookRepo) ListHistory(context.Context, string, listing.Query) (listing.Page[*notebook.NotebookHistory], error) {
 	return listing.Page[*notebook.NotebookHistory]{}, nil
 }
-func (r *fakeNotebookRepo) PurgeHistoryBefore(context.Context, time.Time) (int64, error) {
-	return 0, nil
-}
 
 // fakeGateway implements NotebookGateway entirely in memory — no real
 // Jupyter server or network call involved. executeFn controls what

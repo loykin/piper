@@ -194,17 +194,3 @@ func (r *notebookRepo) ListHistory(ctx context.Context, projectID string, q list
 	const columns = `id, project_id, name, status, env, work_dir, volume_id, reason, yaml, created_by, deployed_at, stopped_at`
 	return listsql.Read[*notebook.NotebookHistory](ctx, r, listsql.NotebookHistory, columns, listsql.InProject(projectID), q)
 }
-
-func (r *notebookRepo) PurgeHistoryBefore(ctx context.Context, cutoff time.Time) (int64, error) {
-	var affected int64
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`DELETE FROM notebook_history WHERE stopped_at < ?`)
-		res, err := db.ExecContext(ctx, q, cutoff)
-		if err != nil {
-			return err
-		}
-		affected, err = res.RowsAffected()
-		return err
-	})
-	return affected, err
-}

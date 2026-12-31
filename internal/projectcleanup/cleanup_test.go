@@ -83,9 +83,6 @@ func (r *fakeNotebookRepo) FinishRun(context.Context, string, string, string, st
 func (r *fakeNotebookRepo) ListHistory(context.Context, string, listing.Query) (listing.Page[*notebook.NotebookHistory], error) {
 	return listing.Page[*notebook.NotebookHistory]{}, nil
 }
-func (r *fakeNotebookRepo) PurgeHistoryBefore(context.Context, time.Time) (int64, error) {
-	return 0, nil
-}
 
 type fakeVolumeRepo struct {
 	volumes    map[string]*notebook.NotebookVolume
@@ -211,9 +208,6 @@ func (r *fakeServiceRepo) Delete(_ context.Context, projectID, name string) erro
 func (r *fakeServiceRepo) AppendHistory(context.Context, *serving.Service) error { return nil }
 func (r *fakeServiceRepo) ListHistory(context.Context, string, listing.Query) (listing.Page[*serving.ServiceHistory], error) {
 	return listing.Page[*serving.ServiceHistory]{}, nil
-}
-func (r *fakeServiceRepo) PurgeHistoryBefore(context.Context, time.Time) (int64, error) {
-	return 0, nil
 }
 
 type fakeServiceDriver struct {

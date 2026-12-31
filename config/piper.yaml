@@ -86,10 +86,13 @@ server:
     #   driver: postgres
     #   dsn: "host=localhost port=5432 dbname=piper user=piper sslmode=require"
 
-  # Optional cleanup. Zero disables the corresponding cleanup.
+  # What is deleted when it is old; 0 is never (docs/guide/retention.md).
+  # A project can set its own two periods for runs on Data > Retention.
   # retention:
-  #   run_ttl: 0s
-  #   artifact_ttl: 0s
+  #   artifact_ttl: 0s   # the files of a run
+  #   run_ttl: 0s        # all of a run
+  #   record_ttl: 2160h  # finished requests and executions, histories of notebooks and services
+  #   audit_ttl: 8760h   # sign-ins and federation events (not on a member)
 
   # Schedule recovery after downtime.
   # schedule:

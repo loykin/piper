@@ -71,9 +71,6 @@ func (r *stubNotebookRepo) ListHistory(_ context.Context, _ string, f listing.Qu
 	r.filters = append(r.filters, f)
 	return listing.All(r.history), nil
 }
-func (r *stubNotebookRepo) PurgeHistoryBefore(_ context.Context, _ time.Time) (int64, error) {
-	return 0, nil
-}
 
 func injectNotebookProjectCtx(id string) gin.HandlerFunc {
 	return func(c *gin.Context) {

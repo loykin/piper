@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/loykin/piper/internal/integration/mlflow"
 	"github.com/loykin/piper/internal/manifest"
@@ -32,6 +33,12 @@ func ValidateServer(c RootConfig) error {
 	}
 	if c.Stats.Metrics.Retention < 0 {
 		return fmt.Errorf("config: stats.metrics.retention must not be negative")
+	}
+	for key, ttl := range map[string]time.Duration{"run_ttl": c.Server.Retention.RunTTL, "artifact_ttl": c.Server.Retention.ArtifactTTL,
+		"record_ttl": c.Server.Retention.RecordTTL, "audit_ttl": c.Server.Retention.AuditTTL} {
+		if ttl < 0 {
+			return fmt.Errorf("config: server.retention.%s must not be negative", key)
+		}
 	}
 	if err := statsstore.ValidateBackendURL(c.Stats.Metrics.URL); err != nil {
 		return fmt.Errorf("config: %w", err)
@@ -124,13 +131,15 @@ var ExecutionPlaneKeys = []string{
 	"runtime", "storage", "stats", "notebook", "notebook_execution", "integrations", "outbound",
 	"mcp.session_ttl",
 	"server.workload_key", "server.secret_encryption_key", "server.allow_insecure_dev_key",
-	"server.retention", "server.schedule", "server.db.execution",
+	"server.retention.run_ttl", "server.retention.artifact_ttl", "server.retention.record_ttl",
+	"server.schedule", "server.db.execution",
 }
 
 // ControlPlaneKeys are the keys only a control plane reads. A Member
 // (execution plane only) rejects them.
 var ControlPlaneKeys = []string{
 	"server.http_addr", "server.auth_signing_key", "server.allow_insecure_trusted_mode", "server.disable_sign_up",
+	"server.retention.audit_ttl",
 	"server.db.control", "home.tunnel_addr", "home.members", "home.allow_insecure_tunnel",
 	"mcp.allowed_origins", "mcp.allowed_hosts",
 }

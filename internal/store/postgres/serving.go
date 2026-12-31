@@ -136,17 +136,3 @@ func (r *servingRepo) ListHistory(ctx context.Context, projectID string, q listi
 	const columns = `id, project_id, name, run_id, artifact, status, reason, endpoint, namespace, yaml, created_by, deployed_at, stopped_at`
 	return listsql.Read[*serving.ServiceHistory](ctx, r, listsql.ServiceHistory, columns, listsql.InProject(projectID), q)
 }
-
-func (r *servingRepo) PurgeHistoryBefore(ctx context.Context, cutoff time.Time) (int64, error) {
-	var affected int64
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`DELETE FROM service_history WHERE stopped_at < ?`)
-		res, err := db.ExecContext(ctx, q, cutoff)
-		if err != nil {
-			return err
-		}
-		affected, err = res.RowsAffected()
-		return err
-	})
-	return affected, err
-}

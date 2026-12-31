@@ -123,9 +123,6 @@ func (r *cleanupTestNotebookRepo) FinishRun(context.Context, string, string, str
 func (r *cleanupTestNotebookRepo) ListHistory(context.Context, string, listing.Query) (listing.Page[*notebook.NotebookHistory], error) {
 	return listing.Page[*notebook.NotebookHistory]{}, nil
 }
-func (r *cleanupTestNotebookRepo) PurgeHistoryBefore(context.Context, time.Time) (int64, error) {
-	return 0, nil
-}
 
 type cleanupTestVolumeRepo struct {
 	volumes map[string]*notebook.NotebookVolume
@@ -237,9 +234,6 @@ func (r *cleanupTestServiceRepo) Delete(_ context.Context, projectID, name strin
 func (r *cleanupTestServiceRepo) AppendHistory(context.Context, *serving.Service) error { return nil }
 func (r *cleanupTestServiceRepo) ListHistory(context.Context, string, listing.Query) (listing.Page[*serving.ServiceHistory], error) {
 	return listing.Page[*serving.ServiceHistory]{}, nil
-}
-func (r *cleanupTestServiceRepo) PurgeHistoryBefore(context.Context, time.Time) (int64, error) {
-	return 0, nil
 }
 
 type cleanupTestServiceDriver struct{}

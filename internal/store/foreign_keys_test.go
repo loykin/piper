@@ -165,7 +165,7 @@ func TestPlaneMigrationsAreDisjoint(t *testing.T) {
 // review — deleting a project used to wipe its entire notebook/service
 // history via ON DELETE CASCADE the moment FK enforcement was actually
 // turned on). They have no project foreign key; project_id is a plain tag, and retention.
-// NotebookHistoryTTL/ServiceHistoryTTL (internal/retention) is the only
+// RecordTTL (execstore.Records) is the only
 // lifecycle policy for these rows. Deleting the project they reference must
 // not touch them.
 func TestProjectDeleteDoesNotCascadeToHistory(t *testing.T) {

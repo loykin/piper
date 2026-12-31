@@ -17,6 +17,14 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// replacedKeys are keys of earlier versions, with what is set now.
+var replacedKeys = map[string]string{
+	"server.retention.notebook_history_ttl": "set server.retention.record_ttl, which is for all records",
+	"server.retention.service_history_ttl":  "set server.retention.record_ttl, which is for all records",
+}
+
+func envName(key string) string { return "PIPER_" + strings.ToUpper(strings.ReplaceAll(key, ".", "_")) }
+
 type Loader struct {
 	v       *viper.Viper
 	mu      sync.Mutex
@@ -58,6 +66,12 @@ func (l *Loader) Read() error {
 		return l.readErr
 	}
 	l.loaded = true
+	for key, instead := range replacedKeys {
+		if _, set := os.LookupEnv(envName(key)); set {
+			l.readErr = fmt.Errorf("config: %s is gone: %s", envName(key), instead)
+			return l.readErr
+		}
+	}
 	if l.path != "" {
 		if err := l.strictFile(l.path); err != nil {
 			l.readErr = err
@@ -122,8 +136,7 @@ func (l *Loader) Load() (RootConfig, error) {
 func (l *Loader) Sources() map[string]string {
 	out := make(map[string]string)
 	for _, key := range schemaKeys(reflect.TypeOf(RootConfig{}), "") {
-		envKey := "PIPER_" + strings.ToUpper(strings.ReplaceAll(key, ".", "_"))
-		if _, ok := os.LookupEnv(envKey); ok {
+		if _, ok := os.LookupEnv(envName(key)); ok {
 			out[key] = "environment"
 			continue
 		}
@@ -191,6 +204,9 @@ func validateYAMLNode(node *yaml.Node, typ reflect.Type, prefix string) error {
 				path = prefix + "." + name
 			}
 			if !ok {
+				if instead := replacedKeys[path]; instead != "" {
+					return fmt.Errorf("%s is gone: %s", path, instead)
+				}
 				return fmt.Errorf("unknown key %s", path)
 			}
 			if err := validateYAMLNode(node.Content[i+1], childType, path); err != nil {

@@ -451,16 +451,16 @@ func New(cfg Config) (*App, error) {
 		Projects: repos.Project, Schedules: repos.Schedule, Runs: repos, Files: p.files, Metrics: stats, Settings: repos,
 		Periods: rundelete.Periods{Runs: cfg.Retention.RunTTL, Files: cfg.Retention.ArtifactTTL},
 	})
-	p.retention = retention.NewRunner(
+	jobs := []retention.Job{
 		p.runDeleter,
 		retention.Purge("metrics", metricsTTL(cfg.Stats.Metrics), func(ctx context.Context, cutoff time.Time) (int64, error) {
 			return repos.Stats.SweepMetrics(ctx, cutoff, metricsBatch)
 		}),
-		retention.Purge("notebook_history", cfg.Retention.NotebookHistoryTTL, repos.Notebook.PurgeHistoryBefore),
-		retention.Purge("service_history", cfg.Retention.ServiceHistoryTTL, repos.Serving.PurgeHistoryBefore),
 		retention.Purge("prepared", *cfg.Runtime.Baremetal.PreparedTTL, p.files.DeletePreparedBefore),
-		retention.Step("database_bytes", repos.ReleaseSpace), // after what the others deleted
-	)
+	}
+	jobs = append(jobs, repos.RecordJobs(cfg.Retention.RecordTTL, execstore.Records())...)
+	jobs = append(jobs, retention.Step("database_bytes", repos.ReleaseSpace)) // after what the others deleted
+	p.retention = retention.NewRunner(jobs...)
 
 	p.SetBackend(pipelineRuntime.backend)
 	p.liveStepLogs = pipelineRuntime.logs

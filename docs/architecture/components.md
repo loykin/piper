@@ -494,15 +494,18 @@ Artifact store and the workload `/store`.
 - **Interfaces**: `GET /retention`, `GET /retention/preview`, `PUT /retention` (admin) of a project; `retention` in
   the answer of `GET /runs/{id}` tells when the run goes or why not.
 - **Passes** run once an hour, the first a minute after the start.
-- **Jobs**: `runs`, `metrics`, `notebook_history`, `service_history`, `prepared`
+- **Jobs**: `runs`, `metrics`, one for each table of records of what happened (`execstore.Records`: histories,
+  finished run requests and notebook executions, delivered MLflow events; `server.retention.record_ttl`), `prepared`
   (directories of `run.reuse_prepare`, [pipelines-agent](#pipelines-agent)) and, after them, `database_bytes`
   (`store.Conn.ReleaseSpace`: a SQLite file gives its free pages back),
   all given in `execplane.New` (`internal/execplane/execplane.go`).
-  They are execution-plane startup work, so a Member runs them too; nothing is registered in `App.Serve`. There is no
+  They are execution-plane startup work, so a Member runs them too; nothing is registered in `App.Serve`.
+  The control plane has a runner of its own, for its records (`controlstore.Audit`: sign-ins and federation
+  events; `server.retention.audit_ttl`) and its own `database_bytes`, started in `controlplane.New`. There is no
   orphan sweep: project delete removes the project's rows and its
   `projects/<p>/` prefixes ([deletion](../playbooks/backend/deletion.md#project-delete)).
 - **Code**: `internal/retention`, `internal/rundelete`, `internal/projectfiles`,
-  `internal/store/execstore/deletion.go` and `holds.go`, `internal/projectcleanup` (stops a project's workloads),
+  `internal/store/records.go`, `internal/store/execstore/deletion.go`, `holds.go` and `records.go`, `internal/projectcleanup` (stops a project's workloads),
   `internal/execplane/project_cleanup.go`.
 - **Leaves**: [deletion](../playbooks/backend/deletion.md).
 - **ADRs**: [0002](../decisions/0002-no-general-soft-delete.md).
@@ -569,7 +572,7 @@ driving its own single runtime
   control listener and rejects `server.http_addr`.
 - **Owns**: on the Home (control plane), `federation_members` (the
   configured Members, no connection state), `federation_audit_events`
-  (incl. `member.connected` / `member.disconnected`) and
+  (incl. `member.connected` / `member.disconnected`; kept for `server.retention.audit_ttl`) and
   `project_directory.owner_member_id`,
   written once at create (`internal/federation` `Service.CreateProject`) and
   never changed; on a Member (execution plane), `project_mutations`

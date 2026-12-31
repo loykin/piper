@@ -257,7 +257,7 @@ Every method on a project-owned resource takes `projectID`, and its SQL has
 
 Repository methods without `projectID` that remain are writes of a struct
 that carries `ProjectID` (`Create`, `Upsert`, `SetRuntime`) and
-installation-wide background scans (`ListDue`, `PurgeHistoryBefore`,
+installation-wide background scans (`ListDue`, the retention jobs for records,
 outbox claims). Neither takes a request-supplied id.
 
 **A7 closed structurally.** The download key is

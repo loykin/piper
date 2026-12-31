@@ -2,7 +2,6 @@ package serving
 
 import (
 	"context"
-	"time"
 
 	"github.com/loykin/piper/internal/listing"
 )
@@ -33,8 +32,4 @@ type Repository interface {
 	// ListHistory returns the history rows of projectID that match q, most
 	// recently ended first.
 	ListHistory(ctx context.Context, projectID string, q listing.Query) (listing.Page[*ServiceHistory], error)
-	// PurgeHistoryBefore deletes service_history rows whose stopped_at is
-	// strictly before cutoff, across all projects, and returns the number of
-	// rows removed. Used by the retention.Purge job.
-	PurgeHistoryBefore(ctx context.Context, cutoff time.Time) (int64, error)
 }

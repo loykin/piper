@@ -10,11 +10,12 @@ import { Input } from '@/components/ui/input'
 import { DialogSubmitFooter } from '@/shared/components/DialogSubmitFooter'
 import { RowActions } from '@/shared/components/RowActions'
 import { goalOfField, parameterAxes, sideBySide, type ChartField, type Curve, type MetricCatalog } from '../chart'
-import { boardConfig, chartTitle, chartsOf, drawsSeveral, MAX_CHARTS, MAX_METRICS, newPanel, panelOf, specOf, tableTypes, withTableType, withType, type ChartSpec } from '../chartBoard'
+import { boardConfig, chartTitle, chartsOf, drawsSeveral, MAX_CHARTS, MAX_METRICS, newPanel, panelOf, plainChart, specOf, tableTypes, withTableType, withType, type ChartSpec } from '../chartBoard'
 import { useRunsArtifacts, useRunTables } from '../hooks'
-import { columnId, columnName, commonColumns, commonFiles, isTableFile } from '../tables'
+import { columnId, columnName, commonColumns, commonFiles, isOutputFile } from '../tables'
 import type { ExperimentChart, Run, RunTableColumn } from '../types'
 import { ChoiceSelect, CurveLines, MetricBars, MetricGroups, RunScatter } from './ExperimentCharts'
+import { OutputChart } from './RunOutputs'
 import { MetricPies, TableChart } from './RunTables'
 
 /** What the charts draw from. */
@@ -32,6 +33,7 @@ export interface BoardData {
 
 function ChartView({ spec, data }: { spec: ChartSpec; data: BoardData }) {
   const { runs, labels, baselineId, onOpenRun } = data
+  if (spec.file && spec.type === 'output') return <OutputChart file={spec.file} runs={runs} labels={labels} baselineId={baselineId} onOpenRun={onOpenRun} />
   if (spec.file) return <TableChart spec={{ ...spec, file: spec.file }} runs={runs} labels={labels} baselineId={baselineId} onOpenRun={onOpenRun} />
   return <MetricChart spec={spec} data={data} />
 }
@@ -105,6 +107,7 @@ const tableTypeItems: { value: ChartSpec['type']; label: string }[] = [
   { value: 'pie', label: 'Pie: Parts of a Whole' },
   { value: 'table', label: 'Table: As It Is' },
 ]
+const outputTypeItems: typeof tableTypeItems = [{ value: 'output', label: 'File: As It Is' }]
 const NONE = 'none'
 /** Stands for no file in the list of data. */
 const METRICS = 'metrics'
@@ -200,7 +203,7 @@ function ChartEditor({ engine, panelId, added, data, files, onClose }: {
   /** Not on the board before this dialog: cancelling takes it away again. */
   added: boolean
   data: BoardData
-  /** The tables the runs kept. */
+  /** The files the runs kept that a chart can draw. */
   files: { path: string; runs: number }[]
   onClose: () => void
 }) {
@@ -209,7 +212,7 @@ function ChartEditor({ engine, panelId, added, data, files, onClose }: {
   const axes = useMemo(() => [...parameterAxes(data.runs), ...metrics], [data.runs, metrics])
   const spec = instance && specOf(draftPanel ?? instance.config)
   const read = useMemo(() => sideBySide(data.runs, data.baselineId), [data.runs, data.baselineId])
-  const tables = useRunTables(spec?.file ? read : NO_RUNS, spec?.file ?? '')
+  const tables = useRunTables(spec?.file && spec.type !== 'output' ? read : NO_RUNS, spec?.file ?? '')
   const columns = useMemo(() => commonColumns(tables.flatMap(query => query.data ?? [])), [tables])
   if (!spec) return null
   const change = (next: Partial<ChartSpec>) => setDraft(panelOf({ ...spec, ...next }))
@@ -236,10 +239,10 @@ function ChartEditor({ engine, panelId, added, data, files, onClose }: {
           <ChoiceSelect id="chart-data" label="Data" value={spec.file ?? METRICS} items={dataItems}
             onChange={value => setDraft(panelOf(value === METRICS
               ? { type: 'bars', title: spec.title, y: [metrics[0].id] }
-              : { type: 'table', title: spec.title, file: value, y: [] }))} />
+              : { ...plainChart(value), title: spec.title }))} />
           {spec.file ? (
             <ChoiceSelect id="chart-type" label="Type" value={spec.type}
-              items={tableTypeItems.filter(item => item.value === spec.type || tableTypes(columns).includes(item.value))}
+              items={spec.type === 'output' ? outputTypeItems : tableTypeItems.filter(item => item.value === spec.type || tableTypes(columns).includes(item.value))}
               onChange={type => setDraft(panelOf(withTableType(spec, type, columns)))} />
           ) : (
             <ChoiceSelect id="chart-type" label="Type" value={spec.type}
@@ -250,7 +253,7 @@ function ChartEditor({ engine, panelId, added, data, files, onClose }: {
             <Input id="chart-title" maxLength={100} value={spec.title ?? ''} placeholder={chartTitle({ ...spec, title: undefined }, fieldOf)}
               onChange={event => change({ title: event.target.value })} />
           </FormField>
-          {spec.file ? <TableFields spec={spec} columns={columns} onChange={change} /> : drawsSeveral(spec.type) ? (
+          {spec.type === 'output' ? null : spec.file ? <TableFields spec={spec} columns={columns} onChange={change} /> : drawsSeveral(spec.type) ? (
             <DrawnList noun="metric" ids={spec.y} fields={metrics} labelOf={id => fieldOf(id).label} onChange={y => change({ y })} />
           ) : (
             <ChoiceSelect id="chart-y" label={spec.type === 'bars' ? 'Metric' : 'Vertical Axis'} value={spec.y[0]} items={yItems}
@@ -281,7 +284,7 @@ function ChartEditor({ engine, panelId, added, data, files, onClose }: {
 /** One dashboard for as long as the board is shown; its owner gives another board another key. */
 function useBoard(charts: ExperimentChart[]) {
   const [engine] = useState(() => createDashboardEngine({
-    panels: [...typeItems, ...tableTypeItems.filter(item => !typeItems.some(other => other.value === item.value))].map(({ value, label }) => ({ id: value, name: label, optionsSchema: {} })),
+    panels: [...typeItems, ...outputTypeItems, ...tableTypeItems.filter(item => !typeItems.some(other => other.value === item.value))].map(({ value, label }) => ({ id: value, name: label, optionsSchema: {} })),
   }))
   const [config] = useState(() => boardConfig(charts))
   useLoadDashboard(engine, config)
@@ -325,12 +328,12 @@ export function ChartBoardEditor({ charts, data, pending, onSave, onCancel, onRe
   const [editing, setEditing] = useState<{ id: string; added: boolean }>()
   const metric: ChartField | undefined = data.catalog.metrics[0]
   const listed = useRunsArtifacts(useMemo(() => sideBySide(data.runs, data.baselineId), [data.runs, data.baselineId]))
-  const files = useMemo(() => commonFiles(listed.flatMap(query => query.data ? [query.data] : []), isTableFile), [listed])
+  const files = useMemo(() => commonFiles(listed.flatMap(query => query.data ? [query.data] : []), isOutputFile), [listed])
   const full = !!config && config.panels.length >= MAX_CHARTS
 
   async function add() {
     if (!config) return
-    const panel = newPanel(config, metric ? { type: 'bars', y: [metric.id] } : { type: 'table', file: files[0].path, y: [] })
+    const panel = newPanel(config, metric ? { type: 'bars', y: [metric.id] } : plainChart(files[0].path))
     await engine.addPanel(panel)
     setEditing({ id: panel.id, added: true })
   }

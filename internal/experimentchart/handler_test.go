@@ -21,6 +21,7 @@ func TestCheck(t *testing.T) {
 		{ID: "8", Type: TypeLine, File: "fit/out/d/e.TSV", X: "column:day", Y: []string{"column:a", "column:b"}, Layout: at},
 		{ID: "9", Type: TypeHistogram, File: "fit/out/e.csv", Y: []string{"column:error"}, Layout: at},
 		{ID: "10", Type: TypeTable, File: "fit/out/e.csv", Layout: at},
+		{ID: "12", Type: TypeOutput, File: "fit/out/d/roc curve.PNG", Layout: at},
 		{ID: "11", Type: TypePie, File: "fit/out/e.csv", X: "column:class", Y: []string{"column:count"}, Layout: at},
 	}
 	if err := check("a / b", ok); err != nil {
@@ -49,6 +50,8 @@ func TestCheck(t *testing.T) {
 		"only a chart of a file": with(func(c *Chart) { c.Series = "column:a" }),
 		"not a file":             with(func(c *Chart) { c.File = "fit/out/a.csv" }),
 		"of a .csv":              with(func(c *Chart) { c.Type, c.File = TypeTable, "fit/../a.csv" }),
+		"of a .png":              with(func(c *Chart) { c.Type, c.File = TypeOutput, "fit/out/a.csv" }),
+		"0 to 0 columns":         with(func(c *Chart) { c.Type, c.File = TypeOutput, "fit/out/a.png" }),
 		"must be column:":        with(func(c *Chart) { c.Type, c.File = TypeLine, "fit/out/a.csv" }),
 		"0 to 50": with(func(c *Chart) {
 			c.Type, c.File, c.X, c.Y = TypeTable, "fit/out/a.csv", "", make([]string, 51)

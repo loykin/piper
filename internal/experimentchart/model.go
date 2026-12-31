@@ -28,9 +28,10 @@ const (
 	TypeLine      = "line"      // columns Y of a file over its column X, a time or a number
 	TypeHistogram = "histogram" // how the numbers in column Y of a file spread
 	TypeTable     = "table"     // columns Y of a file as they are, or all
+	TypeOutput    = "output"    // a picture, a text or tagged notebook cells as they are
 )
 
-var types = []string{TypeBars, TypeCurve, TypeScatter, TypeStacked, TypeGrouped, TypePie, TypeLine, TypeHistogram, TypeTable}
+var types = []string{TypeBars, TypeCurve, TypeScatter, TypeStacked, TypeGrouped, TypePie, TypeLine, TypeHistogram, TypeTable, TypeOutput}
 
 // The horizontal axis of a curve.
 const (
@@ -62,8 +63,8 @@ type Chart struct {
 	ID    string `json:"id"`
 	Type  string `json:"type"`
 	Title string `json:"title,omitempty"`
-	// File is the CSV or TSV file to draw of every run, as step/artifact/path,
-	// and empty for a chart of metrics.
+	// File is the file to draw of every run, as step/artifact/path, and empty for
+	// a chart of metrics. An output shows it; the others read a CSV or TSV.
 	File string `json:"file,omitempty"`
 	// Y is the metrics it draws, as metric:step/key: several in the order given
 	// for stacked, grouped and pie, one for the others. Of a file it is the
@@ -102,14 +103,20 @@ func isColumn(s string) bool {
 	return ok && name != "" && len(s) <= maxText
 }
 
-// isTableFile says whether s is step/artifact/path of a table.
-func isTableFile(s string) bool {
+// The files each kind of chart takes, by the end of their names. The page shows
+// others only one at a time.
+var (
+	tableFiles  = []string{".csv", ".tsv"}
+	outputFiles = []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".md", ".ipynb"}
+)
+
+// isFile says whether s is step/artifact/path of a file with one of the endings.
+func isFile(s string, endings []string) bool {
 	parts := strings.Split(s, "/")
 	if len(parts) < 3 || len(s) > maxText || slices.Contains(parts, "") || slices.Contains(parts, "..") || slices.Contains(parts, ".") {
 		return false
 	}
-	ext := strings.ToLower(path.Ext(s))
-	return ext == ".csv" || ext == ".tsv"
+	return slices.Contains(endings, strings.ToLower(path.Ext(s)))
 }
 
 func (c Chart) checkMetrics() error {
@@ -151,8 +158,12 @@ func (c Chart) checkMetrics() error {
 }
 
 func (c Chart) checkFile() error {
-	if !isTableFile(c.File) {
-		return errors.New("file must be <step>/<artifact>/<path> of a .csv or .tsv")
+	endings := tableFiles
+	if c.Type == TypeOutput {
+		endings = outputFiles
+	}
+	if !isFile(c.File, endings) {
+		return fmt.Errorf("file of %s must be <step>/<artifact>/<path> of a %s", c.Type, strings.Join(endings, ", "))
 	}
 	least, most, hasX := 1, maxMetrics, true
 	switch c.Type {
@@ -163,6 +174,8 @@ func (c Chart) checkFile() error {
 		most, hasX = 1, false
 	case TypeTable:
 		least, most, hasX = 0, maxColumns, false
+	case TypeOutput:
+		least, most, hasX = 0, 0, false
 	default:
 		return fmt.Errorf("%s draws metrics, not a file", c.Type)
 	}
@@ -211,7 +224,7 @@ func (c Chart) check() error {
 	switch {
 	case c.File != "":
 		err = c.checkFile()
-	case c.Type == TypeLine || c.Type == TypeHistogram || c.Type == TypeTable:
+	case c.Type == TypeLine || c.Type == TypeHistogram || c.Type == TypeTable || c.Type == TypeOutput:
 		err = fmt.Errorf("%s needs a file", c.Type)
 	default:
 		err = c.checkMetrics()

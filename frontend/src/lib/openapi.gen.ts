@@ -6723,14 +6723,14 @@ export interface components {
             /** @description Unique among the charts of the experiment. */
             id: string;
             /**
-             * @description bars, curve and scatter draw metrics; stacked, grouped and pie draw several metrics or a file; line, histogram and table draw a file.
+             * @description bars, curve and scatter draw metrics; stacked, grouped and pie draw several metrics or a file; line, histogram and table draw a file; output shows one as it is.
              * @enum {string}
              */
-            type: "bars" | "curve" | "scatter" | "stacked" | "grouped" | "pie" | "line" | "histogram" | "table";
+            type: "bars" | "curve" | "scatter" | "stacked" | "grouped" | "pie" | "line" | "histogram" | "table" | "output";
             title?: string;
-            /** @description The CSV or TSV file to draw of every run, as step/artifact/path. Without it the chart draws metrics. */
+            /** @description The file to draw of every run, as step/artifact/path: a CSV or TSV, or for output a .png, .jpg, .jpeg, .gif, .webp, .svg, .md or .ipynb (its cells tagged compare). Without it the chart draws metrics. */
             file?: string;
-            /** @description The metrics, as metric:step/key: one, or up to 10 for stacked, grouped and pie. Of a file its columns, as column:name: one for histogram and pie, up to 10 for stacked, grouped and line; for table those to show, or none for all. */
+            /** @description The metrics, as metric:step/key: one, or up to 10 for stacked, grouped and pie. Of a file its columns, as column:name: one for histogram and pie, up to 10 for stacked, grouped and line; for table those to show, or none for all; none for output. */
             y: string[];
             /** @description Of a file drawn as stacked, grouped or line with one y: the column, as column:name, whose values are drawn apart. */
             series?: string;

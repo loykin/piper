@@ -43,5 +43,16 @@ Only the types which the columns can draw are offered.
   baseline first. Sort the table to draw others.
 - A run that lacks the file or a column says so in its place.
 
-An AI client reads such a file by columns and rows with `piper_read_run_table`, and
+## Pictures and texts side by side
+
+**Outputs**, below the charts, puts any file the runs kept next to each other: a
+picture, an SVG, a Markdown file, a CSV or a notebook. Press a picture to enlarge it.
+The address of the page keeps the choice, so a link shows the same. To leave the file on
+the page for everybody, add it as a chart: the same files are under **Data**.
+
+Of a notebook only the outputs of cells with the tag `compare` are shown. In JupyterLab
+select the cell, open **Property Inspector** (the gears at the upper right) and add
+the tag under **Cell Tags**.
+
+An AI client reads such a CSV file by columns and rows with `piper_read_run_table`, and
 can arrange these charts too.

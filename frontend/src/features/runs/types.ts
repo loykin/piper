@@ -141,9 +141,9 @@ export interface ExperimentSummary {
 /** One chart of an experiment and its place on a grid of 12 columns. */
 export interface ExperimentChart {
   id: string
-  type: 'bars' | 'curve' | 'scatter' | 'stacked' | 'grouped' | 'pie' | 'line' | 'histogram' | 'table'
+  type: 'bars' | 'curve' | 'scatter' | 'stacked' | 'grouped' | 'pie' | 'line' | 'histogram' | 'table' | 'output'
   title?: string
-  /** The CSV or TSV file drawn of every run, as step/artifact/path; without it the chart draws metrics. */
+  /** The file drawn of every run, as step/artifact/path; without it the chart draws metrics. */
   file?: string
   /** Each `metric:step/key`, or `column:name` of the file. */
   y: string[]

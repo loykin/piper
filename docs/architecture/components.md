@@ -677,14 +677,16 @@ React app embedded in the binary.
   is best, and a run that lacks some is counted. A chart that names a file draws
   that table of each run (`tables.ts`, `RunTables.tsx`; `GET /runs/{id}/tables/{path}`),
   read when it is drawn: side by side on the same axes, the baseline first, and a run
-  that has none says why. Nothing is added up. The saved form is Piper's own
+  that has none says why. Nothing is added up. A chart of type `output` shows a file
+  as it is (`RunOutputs.tsx`), which the section Outputs also does for a file chosen in
+  the URL; of a notebook only the cells tagged `compare`. The saved form is Piper's own
   contract, not DashboardKit's config. Below 900 px the charts stand in one column
   and cannot be edited.
 - **File preview** (`shared/filePreview.ts`, `FilePreviewDialog`) is one
   dialog for run artifacts and project files, chosen by the file's name. What
   a file holds never runs in Piper's page: a report runs in a sandbox apart
   from it, and a notebook (`shared/notebook.ts`) shows its stored cells and
-  outputs with scripts and outside requests stopped.
+  outputs with scripts and outside requests stopped, as is Markdown.
 - **Does**: every page has one place in the sidebar (`frontend/src/nav.ts`).
   Role-aware: the caller's role in a project is the `role` on the project
   list (`useProjectRole`), and `useCan()(op)` compares it with the

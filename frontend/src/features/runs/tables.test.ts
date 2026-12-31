@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { commonFiles, matchRows, pieProblem, tableBars, tableHistogram, tableLines, tablePies } from './tables'
+import { commonFiles, isOutputFile, matchRows, pieProblem, tableBars, tableHistogram, tableLines, tablePies } from './tables'
 import type { RunTable, RunTableColumn } from './types'
 
 type Row = RunTable['rows'][number]
@@ -77,5 +77,10 @@ describe('table charts', () => {
     const run = (...paths: string[]) => [{ step: 'fit', artifacts: [{ name: 'out', files: paths.map(path => ({ path, size: 1, modified_at: '' })) }] }]
     expect(commonFiles([run('a.csv', 'w.bin'), run('b.csv', 'a.csv')], path => path.endsWith('.csv')))
       .toEqual([{ path: 'fit/out/a.csv', runs: 2 }, { path: 'fit/out/b.csv', runs: 1 }])
+  })
+
+  it('puts side by side what a run can show in a small place', () => {
+    const paths = ['fit/out/a.csv', 'fit/out/plot.PNG', 'fit/out/plot.svg', 'fit/out/notes.md', 'fit/out/run.ipynb', 'fit/out/report.html', 'fit/out/w.bin']
+    expect(paths.filter(isOutputFile)).toEqual(paths.slice(0, 5))
   })
 })

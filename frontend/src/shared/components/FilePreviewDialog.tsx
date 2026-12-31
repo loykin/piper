@@ -1,44 +1,13 @@
 import { lazy, Suspense } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { api } from '@/lib/api'
-import { errorMessage, fmtBytes } from '@/lib/format'
+import { errorMessage } from '@/lib/format'
 import { CatchBoundary } from '@/lib/router'
-import { imageType, parseTable, previewKind } from '@/shared/filePreview'
+import { parseTable, previewKind, readFile, type PreviewFile } from '@/shared/filePreview'
 
-// Only a notebook needs the markdown renderer.
+// Only a notebook and a Markdown file need the markdown renderer.
 const NotebookPreview = lazy(() => import('./NotebookPreview'))
-
-const TEXT_LIMIT = 128 * 1024
-/** Reports and notebooks carry their pictures in the file itself. */
-const MEDIA_LIMIT = 10 * 1024 * 1024
-
-/** A stored file to show: its download URL, its size, and its path as the title. */
-export interface PreviewFile {
-  title: string
-  url: string
-  size: number
-}
-
-function dataURL(blob: Blob, type: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(reader.result as string)
-    reader.onerror = () => reject(reader.error ?? new Error('The file could not be read.'))
-    reader.readAsDataURL(new Blob([blob], { type }))
-  })
-}
-
-/** The file's text, or an image as a data URL. */
-async function readFile({ title, url, size }: PreviewFile): Promise<string> {
-  const kind = previewKind(title)
-  const limit = kind === 'image' || kind === 'html' || kind === 'notebook' ? MEDIA_LIMIT : TEXT_LIMIT
-  if (size > limit) throw new Error(`Preview is limited to files up to ${fmtBytes(limit)} — download the file instead.`)
-  if (kind === 'image') return dataURL(await api.getBlob(url), imageType(title)!)
-  const text = await api.getText(url)
-  if (text.includes('\0')) throw new Error('This file is not text — download it instead.')
-  return text
-}
+const MarkdownText = lazy(() => import('./NotebookPreview').then(module => ({ default: module.MarkdownText })))
 
 function FileContent({ title, content }: { title: string; content: string }) {
   switch (previewKind(title)) {
@@ -68,6 +37,12 @@ function FileContent({ title, content }: { title: string; content: string }) {
         </div>
       )
     }
+    case 'markdown':
+      return (
+        <div className="max-h-[68vh] overflow-auto">
+          <Suspense fallback={<p className="text-xs text-muted-foreground">Loading…</p>}><MarkdownText text={content} /></Suspense>
+        </div>
+      )
     case 'notebook':
       return (
         // What a notebook holds may break its rendering, which must not take the page with it.

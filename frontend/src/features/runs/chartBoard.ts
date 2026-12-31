@@ -1,7 +1,7 @@
 // The arranged charts of an experiment, as the API holds them and as DashboardKit does.
 import type { DashboardConfig, DashboardInput, PanelInput } from '@loykin/dashboardkit'
 import type { ChartField, Curve, Goal, MetricCatalog } from './chart'
-import { columnId, columnName } from './tables'
+import { columnId, columnName, isTableFile } from './tables'
 import type { ExperimentChart, RunTableColumn } from './types'
 
 export const BOARD_COLUMNS = 12
@@ -23,7 +23,7 @@ export function chartTitle({ type, title, file, x, y, series }: ChartSpec, field
   if (title) return title
   if (file) {
     const columns = y.map(columnName).join(', ')
-    if (type === 'table') return fileName(file)
+    if (type === 'table' || type === 'output') return fileName(file)
     if (type === 'histogram') return `Distribution of ${columns} (${fileName(file)})`
     return `${columns} by ${[x, series].flatMap(id => id ? [columnName(id)] : []).join(' and ')} (${fileName(file)})`
   }
@@ -61,6 +61,9 @@ export function withType(spec: ChartSpec, type: ChartSpec['type'], curves: Curve
   const x = type === 'curve' ? 'record' : type === 'scatter' ? (axes.find(field => field.id !== y[0]) ?? axes[0])?.id : undefined
   return { type, title: spec.title, y, x, goal: type === 'bars' ? spec.goal : undefined }
 }
+
+/** A chart that shows a file as it is. */
+export const plainChart = (file: string): ChartSpec => ({ type: isTableFile(file) ? 'table' : 'output', file, y: [] })
 
 /** The types a table with these columns can be drawn as. */
 export function tableTypes(columns: RunTableColumn[]): ChartSpec['type'][] {

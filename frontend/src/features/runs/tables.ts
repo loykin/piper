@@ -1,5 +1,6 @@
 // A table each run kept, turned into what its charts draw. Rows are drawn as
 // they are: only a histogram counts.
+import { previewKind } from '@/shared/filePreview'
 import type { RunTable, RunTableColumn, StepArtifacts } from './types'
 
 export const columnId = (name: string) => `column:${name}`
@@ -264,6 +265,8 @@ export function commonFiles(lists: StepArtifacts[][], matches: (path: string) =>
 }
 
 export const isTableFile = (path: string) => /\.[ct]sv$/i.test(path)
+/** What stands side by side as it is; the server takes the same. A report page is too large for that. */
+export const isOutputFile = (path: string) => isTableFile(path) || ['image', 'markdown', 'notebook'].includes(previewKind(path))
 
 /** The columns of the tables, each once, as the first table that has it says. */
 export function commonColumns(tables: RunTable[]): RunTableColumn[] {

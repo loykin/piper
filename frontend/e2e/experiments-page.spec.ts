@@ -636,3 +636,67 @@ test('a file of every run is drawn, and a run that cannot be says why', async ({
   await chart.getByRole('button', { name: 'try-0' }).click()
   await expect(page.locator('.side-panel-panel')).toBeVisible()
 })
+
+test('a file of every run stands side by side, read only when it is chosen, and nothing in it runs', async ({ page }) => {
+  const name = `outputs ${Date.now()}`
+  const runAt = (url: string) => Number(new URL(url).pathname.match(/output-run-(\d)/)![1])
+  const saved: unknown[] = []
+  await page.route(url => url.pathname === `${projectBase}/runs` && url.searchParams.get('experiment') === name, route => route.fulfill({
+    json: [0, 1, 2, 3].map(i => ({ id: `output-run-${i}`, name: `try-${i}`, status: 'success', started_at: '2026-10-21T00:00:00Z', pipeline_name: 'check' })),
+  }))
+  await page.route(`**${projectBase}/runs/output-run-*/metrics**`, route => route.fulfill({ json: [] }))
+  await page.route(`**${projectBase}/runs/output-run-*/artifacts`, route => {
+    const run = runAt(route.request().url())
+    const files = [{ path: 'plot.svg', size: run === 2 ? 11 * 1024 * 1024 : 200 }, { path: 'run.ipynb', size: 200 }, { path: 'report.html', size: 9 }]
+    return route.fulfill({ json: [{ step: 'check', artifacts: [{ name: 'report', files: run === 1 ? files.slice(1) : files }] }] })
+  })
+  const read: string[] = []
+  await page.route(`**${projectBase}/runs/output-run-*/artifacts/check/report/*`, route => {
+    const url = route.request().url()
+    read.push(url)
+    if (url.endsWith('.svg')) {
+      return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><script>window.top.ran = true</script><rect width="40" height="20"/></svg>' })
+    }
+    const cell = (tags: string[], text: string) => ({ cell_type: 'code', metadata: { tags }, source: 'x', outputs: [{ output_type: 'stream', name: 'stdout', text }] })
+    return route.fulfill({ json: { nbformat: 4, nbformat_minor: 4, metadata: {}, cells: [cell([], 'a long log'), cell(runAt(url) === 0 ? [] : ['compare'], `found ${runAt(url)}`)] } })
+  })
+  await page.goto(`${uiBase}/experiments/${encodeURIComponent(name)}/compare?baseline=output-run-3`)
+  const file = page.getByLabel('File', { exact: true })
+  await file.click()
+  await expect(page.getByRole('option')).toHaveText(['check/report/run.ipynb', 'check/report/plot.svg (3 of 4 runs)'])
+  expect(read).toEqual([])
+  await page.getByRole('option', { name: 'plot.svg' }).click()
+
+  const part = (run: number) => page.getByRole('listitem', { name: `try-${run}` })
+  await expect(page.getByRole('listitem').filter({ hasText: 'try-' }).first()).toContainText('try-3Baseline')
+  await expect(part(1)).toContainText('The run has no file check/report/plot.svg.')
+  await expect(part(2)).toContainText('limited to files up to')
+  await expect.poll(() => part(0).getByRole('img').evaluate(img => (img as unknown as { naturalWidth: number }).naturalWidth)).toBe(40)
+  expect(read).toHaveLength(2)
+  expect(await page.evaluate(() => 'ran' in globalThis)).toBe(false)
+  await part(0).getByRole('button', { name: 'Enlarge' }).click()
+  await expect(page.getByRole('dialog').getByRole('img')).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  // The address keeps the choice; of a notebook only the tagged cells are shown.
+  await page.reload()
+  await expect(part(0).getByRole('img')).toBeVisible()
+  await file.click()
+  await page.getByRole('option', { name: 'run.ipynb' }).click()
+  await expect(part(1)).toContainText('found 1')
+  await expect(part(1)).not.toContainText('a long log')
+  await expect(part(0)).toContainText('No cell of this notebook has the tag compare.')
+
+  // As a chart it stays for everybody.
+  await page.route(`**${projectBase}/experiment-charts/**`, route => {
+    if (route.request().method() !== 'PUT') return route.fallback()
+    saved.push(...route.request().postDataJSON().charts)
+    return route.fallback()
+  })
+  await page.getByRole('button', { name: 'Edit Charts' }).click()
+  await page.getByRole('button', { name: 'Add Chart' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Add Chart' }).click()
+  await page.getByRole('button', { name: 'Save Charts' }).click()
+  await expect(page.getByRole('region', { name: 'run.ipynb' })).toContainText('found 3')
+  expect(saved).toMatchObject([{ type: 'output', file: 'check/report/run.ipynb', y: [] }])
+})

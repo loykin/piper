@@ -26,7 +26,7 @@ function attachmentName(url: string): string {
 }
 
 /** Markdown without its raw HTML. A picture is shown only when the notebook holds it: another one would call out to its server. */
-function MarkdownText({ text, attachments = {} }: { text: string; attachments?: Record<string, string> }) {
+export function MarkdownText({ text, attachments = {} }: { text: string; attachments?: Record<string, string> }) {
   return (
     <div className={MARKDOWN}>
       <Markdown
@@ -97,6 +97,26 @@ function Cell({ cell }: { cell: NotebookCell }) {
         </div>
       )}
       {cell.outputs.map((output, i) => <Output key={i} output={output} />)}
+    </div>
+  )
+}
+
+/** The tag of the cells whose outputs stand beside those of other runs: a whole notebook is too long for that. */
+const COMPARE = 'compare'
+
+/** The outputs of the cells its author tagged for comparing. */
+export function TaggedOutputs({ content }: { content: string }) {
+  const parsed = useMemo(() => {
+    try { return { cells: parseNotebook(content) } } catch (error) { return { error } }
+  }, [content])
+  if (!parsed.cells) return <p className="text-sm text-muted-foreground">{errorMessage(parsed.error)}</p>
+  const cells = parsed.cells.filter(cell => cell.tags.includes(COMPARE))
+  if (cells.length === 0) return <p className="text-sm text-muted-foreground">No cell of this notebook has the tag {COMPARE}.</p>
+  return (
+    <div className="space-y-2">
+      {cells.map((cell, i) => cell.type === 'markdown'
+        ? <MarkdownText key={i} text={cell.source} attachments={cell.attachments} />
+        : cell.outputs.map((output, j) => <Output key={`${i} ${j}`} output={output} />))}
     </div>
   )
 }

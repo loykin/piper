@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { useCan } from '@/features/projects/access'
 import { ChartBoard, ChartBoardEditor, ChartStack } from '@/features/runs/components/ChartBoard'
 import { CurveCard, FieldSelect, MetricCard, RunScatter } from '@/features/runs/components/ExperimentCharts'
+import { RunOutputs } from '@/features/runs/components/RunOutputs'
 import { DifferencesOnlyButton, ExperimentNotices, ExperimentRuns } from '@/features/runs/components/ExperimentRuns'
 import { RunDetailPanel } from '@/features/runs/components/RunDetailPanel'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
@@ -217,7 +218,13 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
         </>
       ) : !metric && runQuery.isSuccess && !pending && rows.length > 0 && (
         <DataBodyTemplate.Group title="Charts">
-          <p className="text-sm text-muted-foreground">No run has recorded a metric yet. Edit Charts draws a CSV file that the runs kept.</p>
+          <p className="text-sm text-muted-foreground">No run has recorded a metric yet. Edit Charts draws a file that every run kept.</p>
+        </DataBodyTemplate.Group>
+      )}
+      {!editing && drawn && rows.length > 0 && (
+        <DataBodyTemplate.Group title="Outputs">
+          <RunOutputs file={search.get('output') ?? undefined} onFileChange={file => choose('output', file)}
+            runs={rows} labels={labels} baselineId={baselineId} onOpenRun={openRun} />
         </DataBodyTemplate.Group>
       )}
       <ConfirmDialog open={!!refused} verb="Replace" noun="arrangement" pending={save.isPending || board.isFetching}

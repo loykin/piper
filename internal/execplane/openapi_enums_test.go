@@ -88,7 +88,7 @@ var openAPIEnumValues = map[string][]string{
 	// notebook contents, executions (internal/notebook/execution)
 	"NotebookContentEntry.type":        strs(jupyter.ContentDirectory, jupyter.ContentNotebook, jupyter.ContentFile),
 	"NotebookExecutionCells.edit_mode": strs(execution.CellEditAppend, execution.CellEditReplace),
-	"ExperimentChart.type":             strs(experimentchart.TypeBars, experimentchart.TypeCurve, experimentchart.TypeScatter, experimentchart.TypeStacked, experimentchart.TypeGrouped, experimentchart.TypePie, experimentchart.TypeLine, experimentchart.TypeHistogram, experimentchart.TypeTable),
+	"ExperimentChart.type":             strs(experimentchart.TypeBars, experimentchart.TypeCurve, experimentchart.TypeScatter, experimentchart.TypeStacked, experimentchart.TypeGrouped, experimentchart.TypePie, experimentchart.TypeLine, experimentchart.TypeHistogram, experimentchart.TypeTable, experimentchart.TypeOutput),
 	"ExperimentChart.goal":             strs(pipeline.GoalLowest, pipeline.GoalHighest),
 	"RunTableColumn.type":              strs(run.ColumnNumber, run.ColumnTime, run.ColumnText),
 	"MetricDefinition.goal":            strs(pipeline.GoalLowest, pipeline.GoalHighest),

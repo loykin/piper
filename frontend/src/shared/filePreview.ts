@@ -1,4 +1,7 @@
-export type PreviewKind = 'image' | 'html' | 'table' | 'notebook' | 'text'
+import { api } from '@/lib/api'
+import { fmtBytes } from '@/lib/format'
+
+export type PreviewKind = 'image' | 'html' | 'table' | 'notebook' | 'markdown' | 'text'
 
 const IMAGE_TYPES: Record<string, string> = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
@@ -20,6 +23,7 @@ export function previewKind(path: string): PreviewKind {
     case 'html': case 'htm': return 'html'
     case 'csv': case 'tsv': return 'table'
     case 'ipynb': return 'notebook'
+    case 'md': return 'markdown'
     default: return 'text'
   }
 }
@@ -55,4 +59,37 @@ export function parseTable(text: string, separator: ',' | '\t'): string[][] {
   }
   endRow()
   return rows
+}
+
+const TEXT_LIMIT = 128 * 1024
+/** Reports and notebooks carry their pictures in the file itself. */
+const MEDIA_LIMIT = 10 * 1024 * 1024
+
+/** A stored file to show: its download URL, its size, and its path as the title. */
+export interface PreviewFile {
+  title: string
+  url: string
+  size: number
+  /** When it was written, where the same file may be written again. */
+  modified?: string
+}
+
+function dataURL(blob: Blob, type: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => reject(reader.error ?? new Error('The file could not be read.'))
+    reader.readAsDataURL(new Blob([blob], { type }))
+  })
+}
+
+/** The file's text, or an image as a data URL. */
+export async function readFile({ title, url, size }: PreviewFile): Promise<string> {
+  const kind = previewKind(title)
+  const limit = kind === 'image' || kind === 'html' || kind === 'notebook' ? MEDIA_LIMIT : TEXT_LIMIT
+  if (size > limit) throw new Error(`Preview is limited to files up to ${fmtBytes(limit)} — download the file instead.`)
+  if (kind === 'image') return dataURL(await api.getBlob(url), imageType(title)!)
+  const text = await api.getText(url)
+  if (text.includes('\0')) throw new Error('This file is not text — download it instead.')
+  return text
 }

@@ -459,7 +459,8 @@ value; its charts also draw a name printed more than once, such as a loss per ep
 as a curve. **Edit Charts** there adds, changes, moves and resizes charts, with the
 metric or parameter of each axis or several metrics in one bar, for everybody in the
 project. It also draws a CSV file that every run kept, by category, over time or as a
-histogram ([tables](docs/guide/tables.md)). `spec.metrics` gives metrics a label, a unit and the end that is good
+histogram, and puts pictures, Markdown and notebook figures side by side
+([tables](docs/guide/tables.md)). `spec.metrics` gives metrics a label, a unit and the end that is good
 ([metrics](docs/guide/metrics.md)). Metric Alert Rules match them when they are recorded, so for both ways a
 rule fires when the step ends. MLflow export
 does not send metrics: it exports a run's params, tags and status.

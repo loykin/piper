@@ -3016,10 +3016,10 @@ components:
       required: [id, type, y, layout]
       properties:
         id: { type: string, description: Unique among the charts of the experiment. }
-        type: { type: string, enum: [bars, curve, scatter, stacked, grouped, pie, line, histogram, table], description: 'bars, curve and scatter draw metrics; stacked, grouped and pie draw several metrics or a file; line, histogram and table draw a file.' }
+        type: { type: string, enum: [bars, curve, scatter, stacked, grouped, pie, line, histogram, table, output], description: 'bars, curve and scatter draw metrics; stacked, grouped and pie draw several metrics or a file; line, histogram and table draw a file; output shows one as it is.' }
         title: { type: string }
-        file: { type: string, description: 'The CSV or TSV file to draw of every run, as step/artifact/path. Without it the chart draws metrics.' }
-        y: { type: array, items: { type: string }, maxItems: 50, description: 'The metrics, as metric:step/key: one, or up to 10 for stacked, grouped and pie. Of a file its columns, as column:name: one for histogram and pie, up to 10 for stacked, grouped and line; for table those to show, or none for all.' }
+        file: { type: string, description: 'The file to draw of every run, as step/artifact/path: a CSV or TSV, or for output a .png, .jpg, .jpeg, .gif, .webp, .svg, .md or .ipynb (its cells tagged compare). Without it the chart draws metrics.' }
+        y: { type: array, items: { type: string }, maxItems: 50, description: 'The metrics, as metric:step/key: one, or up to 10 for stacked, grouped and pie. Of a file its columns, as column:name: one for histogram and pie, up to 10 for stacked, grouped and line; for table those to show, or none for all; none for output.' }
         series: { type: string, description: 'Of a file drawn as stacked, grouped or line with one y: the column, as column:name, whose values are drawn apart.' }
         x: { type: string, description: 'Of a scatter metric:step/key or param:step/key; of a curve record or time; of a file drawn as stacked, grouped, line or pie a column:name; the others have none.' }
         goal: { type: string, enum: [lowest, highest], description: Of bars, which end of the metric is best. Without it what the pipeline declares goes, or else a guess from the name. }

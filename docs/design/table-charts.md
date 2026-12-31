@@ -13,7 +13,7 @@ metrics, or downloaded a file per run.
 - Piper adds nothing up. A histogram counts the rows of one column; everything else is
   drawn as the step wrote it, and two rows for one place are said, not summed.
 - Box plots, heatmaps, Parquet or JSON tables.
-- Pictures and other files beside each other: another design.
+- Pictures and other files beside each other: [compare-outputs](compare-outputs.md).
 
 ## Design
 

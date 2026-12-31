@@ -5527,6 +5527,134 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description When the runs of the project are deleted, and what the last pass that deleted something did. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Retention"];
+                    };
+                };
+            };
+        };
+        /** @description Sets both periods. A pass runs every hour; what it deletes cannot be brought back. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PutRetentionRequest"];
+                };
+            };
+            responses: {
+                /** @description The periods as they are now. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Retention"];
+                    };
+                };
+                /** @description A period is out of range, or files would be kept longer than their run. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/retention/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+            };
+            cookie?: never;
+        };
+        /** @description What the next pass would delete with these periods. It changes nothing. The max_runs of schedules is not in it. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description 0 is never; without it the installation's period counts. */
+                    files_days?: number;
+                    /** @description 0 is never; without it the installation's period counts. */
+                    run_days?: number;
+                };
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description How many runs are due, and how many of them are held. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RetentionPreview"];
+                    };
+                };
+                /** @description As for PUT /retention. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/experiments": {
         parameters: {
             query?: never;
@@ -7602,7 +7730,81 @@ export interface components {
         RunCreated: {
             run_id: string;
         };
+        /** @description Days after the end of a run. null, or absent, follows the installation; 0 is never. */
+        PutRetentionRequest: {
+            /** @description Then the files and logs of a run are deleted; its parameters and metrics stay. */
+            files_days?: number | null;
+            /** @description Then all of the run is deleted. */
+            run_days?: number | null;
+        };
+        Retention: {
+            files_days: number | null;
+            run_days: number | null;
+            updated_by?: string;
+            /** Format: date-time */
+            updated_at?: string;
+            /** @description The periods of the installation that owns the project, 0 for never. */
+            installation: {
+                /** Format: int64 */
+                files_seconds: number;
+                /** Format: int64 */
+                run_seconds: number;
+            };
+            last_deleted?: components["schemas"]["RetentionPass"];
+        };
+        /** @description The last pass that deleted something of the project, or could not delete all that was due. */
+        RetentionPass: {
+            /** Format: date-time */
+            at: string;
+            /**
+             * Format: int64
+             * @description Runs that lost only their files.
+             */
+            files: number;
+            /** Format: int64 */
+            runs: number;
+            /** @description Something due is still there. The next pass tries again; the server's log says why. */
+            failed: boolean;
+        };
+        RetentionPreview: {
+            /** @description Runs that lose only their files. */
+            files: number;
+            runs: number;
+            /**
+             * Format: date-time
+             * @description When the oldest of them ended.
+             */
+            oldest?: string;
+            /** @description Runs that are due and never deleted, each under one reason. */
+            kept: {
+                /** @description Marked Keep. */
+                keep: number;
+                /** @description A service or a TensorBoard uses it. */
+                in_use: number;
+                /** @description The newest success of its pipeline. */
+                newest: number;
+            };
+        };
+        /** @description What becomes of the run as things are now; empty when no period holds for it. */
+        RunRetention: {
+            /**
+             * Format: date-time
+             * @description When its files and logs are deleted. Absent when that is never
+             */
+            files_at?: string;
+            /**
+             * Format: date-time
+             * @description When all of it is deleted.
+             */
+            run_at?: string;
+            /**
+             * @description Why it is not deleted.
+             * @enum {string}
+             */
+            held_by?: "keep" | "in_use" | "newest";
+        };
         RunDetail: {
+            retention: components["schemas"]["RunRetention"];
             run: components["schemas"]["Run"];
             steps: components["schemas"]["Step"][];
         };

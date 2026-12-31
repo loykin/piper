@@ -73,9 +73,17 @@ export interface RunStatus {
   status: Run['status']
 }
 
+/** What becomes of a run as things are now; empty when no period holds for it. */
+export interface RunRetention {
+  files_at?: string
+  run_at?: string
+  held_by?: 'keep' | 'in_use' | 'newest'
+}
+
 export interface RunDetail {
   run: Run
   steps: Step[]
+  retention: RunRetention
 }
 
 export interface ArtifactFile {

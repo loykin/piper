@@ -9,6 +9,7 @@ import { isTensorBoardLog } from '@/shared/filePreview'
 import { FilePreviewDialog } from '@/shared/components/FilePreviewDialog'
 import type { PreviewFile } from '@/shared/filePreview'
 import { useNavigate } from '@/lib/router'
+import { filesDeletedText } from '../retention'
 import type { Run, StepArtifacts } from '../types'
 import { fmtBytes, fmtDate } from '@/lib/format'
 
@@ -23,6 +24,14 @@ export function ArtifactPanel({ projectId, run, artifacts }: ArtifactPanelProps)
   const navigate = useNavigate()
   const can = useCan()
 
+  const deleted = filesDeletedText(run)
+  if (deleted) {
+    return (
+      <PanelTemplate title="Artifacts" className="mb-4 h-auto rounded-lg border border-border">
+        <p className="text-sm text-muted-foreground">{deleted}</p>
+      </PanelTemplate>
+    )
+  }
   if (artifacts.length === 0) return null
 
   // The forms these buttons open offer successful runs only.

@@ -59,7 +59,7 @@ type rig struct {
 	runs    map[string]*want
 	uses    map[string]string // service or TensorBoard -> run
 	now     int
-	periods [2]int // hours: runs, files; 0 is never
+	periods [2]int // days: runs, files; 0 is never
 	// failAt counts down the calls of a pass to the one that fails; after says
 	// whether that one did its work before.
 	failAt int
@@ -102,6 +102,7 @@ func newRig(t *testing.T) *rig {
 	r.must(repos.Project.Create(t.Context(), "other"))
 	r.create("other", "r00", "a", "", 1)
 	r.must(repos.Run.SetKeep(t.Context(), "other", "r00", true))
+	r.setPeriods(0, 0)
 	return r
 }
 
@@ -151,6 +152,13 @@ func (p runsPart) DeleteRun(ctx context.Context, projectID, id string) error {
 	return p.call(func() error { return p.repos.DeleteRun(ctx, projectID, id) })
 }
 
+func (p runsPart) CountDue(ctx context.Context, projectID string, due run.Due) (run.DueCount, error) {
+	return p.repos.CountDue(ctx, projectID, due)
+}
+func (p runsPart) HeldBy(ctx context.Context, projectID, id string) (string, error) {
+	return p.repos.HeldBy(ctx, projectID, id)
+}
+
 type filesPart struct{ *rig }
 
 func (p filesPart) DeleteRun(ctx context.Context, projectID, id string) error {
@@ -175,11 +183,11 @@ type projects struct{ project.ExecutionRepository }
 func (r *rig) held(id string) string {
 	w := r.runs[id]
 	if w.keep {
-		return "keep"
+		return run.HeldByKeep
 	}
 	for _, used := range r.uses {
 		if used == id {
-			return "used"
+			return run.HeldByUse
 		}
 	}
 	if w.status == run.StatusSuccess {
@@ -190,7 +198,7 @@ func (r *rig) held(id string) string {
 			}
 		}
 		if newest == id {
-			return "newest"
+			return run.HeldByNewest
 		}
 	}
 	return ""
@@ -217,7 +225,7 @@ func (r *rig) due() map[string]string {
 	out := map[string]string{}
 	for id, w := range r.runs {
 		out[id] = w.deletion
-		late := func(period int) bool { return period > 0 && w.ended < r.now-period }
+		late := func(period int) bool { return period > 0 && w.ended < r.now-period*24 }
 		if w.status != run.StatusRunning && r.held(id) == "" {
 			switch {
 			case late(r.periods[0]) || over[id]:
@@ -236,13 +244,64 @@ func (r *rig) due() map[string]string {
 	return out
 }
 
+// deleter takes the periods from the project's row; those of the installation
+// would take everything.
+func (r *rig) deleter() *rundelete.Deleter {
+	return rundelete.New(rundelete.Deps{
+		Projects: projects{r.repos.Project}, Schedules: schedules{}, Runs: runsPart{r}, Files: filesPart{r}, Metrics: metricsPart{r},
+		Settings: r.repos, Periods: rundelete.Periods{Runs: 1, Files: 1},
+	})
+}
+
+// preview must tell what the periods alone will take.
+func (r *rig) preview() {
+	setting, _, err := r.repos.RetentionOf(r.t.Context(), proj)
+	r.must(err)
+	got, err := r.deleter().Preview(r.t.Context(), proj, setting, at(r.now))
+	r.must(err)
+	var want run.DueCount
+	for id, w := range r.runs {
+		late := func(period int) bool { return period > 0 && w.ended < r.now-period*24 }
+		whole, files := late(r.periods[0]) && w.deletion != run.DeletionRun, late(r.periods[1]) && w.deletion == ""
+		if w.status == run.StatusRunning || !whole && !files {
+			continue
+		}
+		by := r.held(id)
+		if one, err := r.repos.HeldBy(r.t.Context(), proj, id); err != nil || one != by {
+			r.fatalf("%s is held by %q, %v; want %q", id, one, err, by)
+		}
+		switch {
+		case by == run.HeldByKeep:
+			want.Kept.Keep++
+		case by == run.HeldByUse:
+			want.Kept.InUse++
+		case by == run.HeldByNewest:
+			want.Kept.Newest++
+		default:
+			if whole {
+				want.Runs++
+			} else {
+				want.Files++
+			}
+			if ended := at(w.ended); want.Oldest == nil || ended.Before(*want.Oldest) {
+				want.Oldest = &ended
+			}
+		}
+	}
+	if (got.Oldest == nil) != (want.Oldest == nil) || got.Oldest != nil && !got.Oldest.Equal(*want.Oldest) {
+		r.fatalf("oldest = %v, want %v", got.Oldest, want.Oldest)
+	}
+	got.Oldest, want.Oldest = nil, nil
+	if got != want {
+		r.fatalf("preview = %+v, want %+v", got, want)
+	}
+}
+
 func (r *rig) pass(failAt int, after bool) {
 	r.failAt, r.after = failAt, after
 	expected := r.due()
-	_, err := rundelete.New(rundelete.Deps{
-		Projects: projects{r.repos.Project}, Schedules: schedules{}, Runs: runsPart{r}, Files: filesPart{r}, Metrics: metricsPart{r},
-		Periods: rundelete.Periods{Runs: time.Duration(r.periods[0]) * hour, Files: time.Duration(r.periods[1]) * hour},
-	}).Run(r.t.Context(), at(r.now))
+	r.preview()
+	_, err := r.deleter().Run(r.t.Context(), at(r.now))
 	failed := r.failAt <= 0 && failAt > 0
 	if (err != nil) != failed || err != nil && !errors.Is(err, errInjected) {
 		r.fatalf("pass = %v, a call failed: %v", err, failed)
@@ -423,13 +482,22 @@ func (r *rig) step(op, arg byte) {
 			w.status = run.StatusRunning
 		}
 	case 7:
-		r.periods = [2]int{int(arg&7) * 10, int(arg>>3&7) * 5}
+		runs, files := int(arg&7), int(arg>>3&7)
+		if runs > 0 && files > runs {
+			files = runs
+		}
+		r.setPeriods(runs, files)
 	case 8:
-		r.now += int(arg % 30)
+		r.now += int(arg % 72)
 	case 9:
 		r.pass(int(arg%16), arg&16 != 0) // 0 fails at none
 	}
 	r.check()
+}
+
+func (r *rig) setPeriods(runs, files int) {
+	r.periods = [2]int{runs, files}
+	r.must(r.deleter().Set(r.t.Context(), proj, rundelete.Setting{RunDays: &runs, FilesDays: &files}))
 }
 
 func (r *rig) end(id string, success bool) {

@@ -174,8 +174,9 @@ func NewStepResponses(steps []*Step) []StepResponse {
 
 // RunDetailResponse is the body of GET /runs/{id}.
 type RunDetailResponse struct {
-	Run   RunResponse    `json:"run"`
-	Steps []StepResponse `json:"steps"`
+	Run       RunResponse    `json:"run"`
+	Steps     []StepResponse `json:"steps"`
+	Retention Retention      `json:"retention"`
 }
 
 // RunCreatedResponse names the run a POST started (create, rerun).

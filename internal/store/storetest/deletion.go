@@ -12,6 +12,7 @@ import (
 	"github.com/loykin/piper/internal/integration/mlflow"
 	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/rundelete"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/store/execstore"
 	"github.com/loykin/piper/internal/tensorboard"
@@ -199,6 +200,45 @@ func Deletion(t *testing.T, repos *execstore.Repos) {
 	must(repos.Run.SetKeep(ctx, "del-d", "k1", false))
 	mark("del-d", run.Due{Runs: now}, 10, 1)
 	want("del-d", "a1:run a2: a3:run b1: k1:run")
+
+	// What a project says about its runs, and what the last pass did, are one row
+	// that neither of the two writes takes from the other.
+	if s, last, err := repos.RetentionOf(ctx, "del-d"); err != nil || last != nil || s != (rundelete.Setting{}) {
+		t.Errorf("no row: %+v, %+v, %v", s, last, err)
+	}
+	never, week := 0, 7
+	at := now.Truncate(time.Second)
+	must(repos.SetDeleted(ctx, "del-d", rundelete.Deleted{At: at, Files: 3, Runs: 2, Failed: true}))
+	must(repos.SetRetention(ctx, "del-d", rundelete.Setting{FilesDays: &week, RunDays: &never, UpdatedBy: "u", UpdatedAt: &at}))
+	s, last, err := repos.RetentionOf(ctx, "del-d")
+	if err != nil || *s.FilesDays != 7 || *s.RunDays != 0 || s.UpdatedBy != "u" || !s.UpdatedAt.Equal(at) || last == nil || !last.At.Equal(at) || last.Files != 3 || last.Runs != 2 || !last.Failed {
+		t.Errorf("row: %+v, %+v, %v", s, last, err)
+	}
+	must(repos.SetRetention(ctx, "del-d", rundelete.Setting{UpdatedAt: &at}))
+	must(repos.SetDeleted(ctx, "del-d", rundelete.Deleted{At: at}))
+	if s, last, err = repos.RetentionOf(ctx, "del-d"); err != nil || s.FilesDays != nil || s.RunDays != nil || last.Failed || last.Files != 0 {
+		t.Errorf("row after a second write: %+v, %+v, %v", s, last, err)
+	}
+	// The count says what a mark would do, and why the others stay.
+	project(t, repos, "del-e")
+	for id, age := range map[string]int{"old": 40, "mid": 10, "new": 1, "kept": 41, "used": 42} {
+		seedRun(t, repos, run.Run{ProjectID: "del-e", ID: id}, age)
+	}
+	seedRun(t, repos, run.Run{ProjectID: "del-e", ID: "ok", Status: run.StatusSuccess}, 43)
+	must(repos.Run.SetKeep(ctx, "del-e", "kept", true))
+	service(t, repos, "del-e", "svc", "used")
+	count, err := repos.CountDue(ctx, "del-e", run.Due{Runs: now.Add(-30 * day), Files: now.Add(-5 * day)})
+	if err != nil || count.Runs != 1 || count.Files != 1 || count.Kept.Keep != 1 || count.Kept.InUse != 1 || count.Kept.Newest != 1 || count.Oldest == nil || now.Sub(*count.Oldest).Round(day) != 40*day {
+		t.Errorf("count = %+v, %v", count, err)
+	}
+	if none, err := repos.CountDue(ctx, "del-e", run.Due{}); err != nil || none != (run.DueCount{}) {
+		t.Errorf("nothing due = %+v, %v", none, err)
+	}
+	for id, want := range map[string]string{"kept": run.HeldByKeep, "used": run.HeldByUse, "ok": run.HeldByNewest, "old": "", "none": ""} {
+		if by, err := repos.HeldBy(ctx, "del-e", id); err != nil || by != want {
+			t.Errorf("%s is held by %q, %v; want %q", id, by, err, want)
+		}
+	}
 
 	if got, err := repos.ServiceWithModel(ctx, "del-c", "s/m"); err != nil || got != "svc" {
 		t.Errorf("ServiceWithModel = %q, %v", got, err)

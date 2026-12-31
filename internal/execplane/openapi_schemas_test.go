@@ -34,6 +34,7 @@ import (
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/rundelete"
 	"github.com/loykin/piper/internal/runrequest"
 	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/serving"
@@ -136,6 +137,11 @@ var openAPISchemaTypes = []schemaBinding{
 	{"StepInput", goTypeOf[run.StepInput](), responseSchema},
 	{"Run", goTypeOf[run.RunResponse](), responseSchema},
 	{"RunDetail", goTypeOf[run.RunDetailResponse](), responseSchema},
+	{"RunRetention", goTypeOf[run.Retention](), responseSchema},
+	{"Retention", goTypeOf[rundelete.Retention](), responseSchema},
+	{"RetentionPass", goTypeOf[rundelete.Deleted](), responseSchema},
+	{"RetentionPreview", goTypeOf[run.DueCount](), responseSchema},
+	{"PutRetentionRequest", goTypeOf[rundelete.PutRequest](), requestSchema},
 	{"RunStatus", goTypeOf[run.RunStatusResponse](), responseSchema},
 	{"Step", goTypeOf[run.StepResponse](), responseSchema},
 	{"PipelineSummary", goTypeOf[run.PipelineSummaryResponse](), responseSchema},

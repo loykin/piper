@@ -7,6 +7,7 @@ import { fmtDate } from '@/lib/format'
 import { fieldDelta, fmtField } from '../chart'
 import { parameterCell } from '../comparison'
 import type { Run } from '../types'
+import { KeepButton } from './RunKeep'
 import type { ExperimentComparison } from '../useExperimentComparison'
 import { useProjectId } from '@/features/projects/context'
 import { Link } from '@/lib/router'
@@ -132,6 +133,10 @@ export function ExperimentRuns({ comparison, baselineId, onBaselineChange, onOpe
         )
       },
     })),
+    {
+      id: 'keep', header: 'Keep', meta: { minWidth: 64 },
+      cell: ({ row }) => <KeepButton run={row.original} />,
+    },
     {
       id: 'started_at', header: 'Started', meta: { minWidth: 130 },
       cell: ({ row }) => <span className="text-xs text-muted-foreground">{fmtDate(row.original.started_at)}</span>,

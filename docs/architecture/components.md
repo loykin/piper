@@ -483,12 +483,16 @@ Artifact store and the workload `/store`.
 - **Does**: periodic TTL jobs and the project delete of the owning
   installation (`App.DeleteProject`, reached through
   [contract-member-rpc](#contract-member-rpc) `DeleteProject`).
-- **Owns**: `runs.deletion` and `runs.files_deleted_at`; for the rest it calls the owners' delete methods.
+- **Owns**: `runs.deletion`, `runs.files_deleted_at` and `project_retention`: one row for a project
+  with its two periods (NULL follows the installation, 0 is never) and its last pass that deleted something or failed; for the rest it calls the owners' delete methods.
 - **Parts**: `retention` runs the jobs and keeps what each did last (`Runner.Last`); it knows
   no data. `rundelete` is the job for runs: it lets the execution store mark those due and not held
   (`Repos.MarkDue`, `MarkOver`), then deletes what is marked, files first and the row last.
   `projectfiles` deletes files and is the only place that knows where they are. A run that a service
-  or a TensorBoard uses, one marked Keep and the newest success of a pipeline are kept past their TTL and `max_runs`. `scripts/check-delete.sh` keeps these apart.
+  or a TensorBoard uses, one marked Keep and the newest success of a pipeline are kept past their period and `max_runs`.
+  The preview (`CountDue`), the reason a run is held (`HeldBy`) and the mark are built from the same conditions. `scripts/check-delete.sh` keeps these apart.
+- **Interfaces**: `GET /retention`, `GET /retention/preview`, `PUT /retention` (admin) of a project; `retention` in
+  the answer of `GET /runs/{id}` tells when the run goes or why not.
 - **Passes** run once an hour, the first a minute after the start.
 - **Jobs**: `runs`, `metrics`, `notebook_history`, `service_history`, `prepared`
   (directories of `run.reuse_prepare`, [pipelines-agent](#pipelines-agent)) and, after them, `database_bytes`

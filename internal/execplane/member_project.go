@@ -103,8 +103,10 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 		Stats:     p.stats,
 		StepLog:   p.stepLog,
 		Artifacts: &piperArtifacts{p: p},
+		Retention: p.runDeleter.Of,
 		Hooks:     &piperRunHooks{p: p},
 	}).RegisterRoutes(routes)
+	p.runDeleter.RegisterRoutes(routes)
 	// The settings of the Member that owns the project (its runtime, its
 	// integrations switches), for the forms and notices of project pages.
 	routes.Viewer.GET("/system-settings", func(c *gin.Context) {

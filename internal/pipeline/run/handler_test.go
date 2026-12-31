@@ -113,6 +113,9 @@ func newTestRouter(runs *fakeRuns, deps HandlerDeps) *gin.Engine {
 	if deps.Submit == nil {
 		deps.Submit = func(context.Context, SubmitRequest) (string, error) { return "run-1", nil }
 	}
+	if deps.Retention == nil {
+		deps.Retention = func(context.Context, *Run) (Retention, error) { return Retention{}, nil }
+	}
 	if deps.Cancel == nil {
 		deps.Cancel = func(context.Context, string, string) error { return nil }
 	}

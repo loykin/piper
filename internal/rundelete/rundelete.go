@@ -28,6 +28,8 @@ type Schedules interface {
 }
 
 type Runs interface {
+	CountDue(ctx context.Context, projectID string, due run.Due) (run.DueCount, error)
+	HeldBy(ctx context.Context, projectID, runID string) (string, error)
 	MarkDue(ctx context.Context, projectID string, due run.Due, limit int) (int, error)
 	MarkOver(ctx context.Context, projectID, scheduleID string, keep, limit int) (int, error)
 	Deleting(ctx context.Context, projectID, after string, limit int) ([]run.Deleting, error)
@@ -66,7 +68,9 @@ type Deps struct {
 	Runs      Runs
 	Files     Files
 	Metrics   Metrics
-	Periods   Periods
+	Settings  Settings
+	// Periods are those of the installation, for projects without their own.
+	Periods Periods
 }
 
 type Deleter struct{ d Deps }
@@ -88,26 +92,45 @@ func (d *Deleter) Run(ctx context.Context, now time.Time) (retention.Result, err
 		return done, fmt.Errorf("list projects: %w", err)
 	}
 	var errs []error
-	for _, p := range projects {
-		if err := markAll(func() (int, error) { return d.d.Runs.MarkDue(ctx, p.ID, d.d.Periods.due(now), batch) }); err != nil {
-			errs = append(errs, fmt.Errorf("project %s: %w", p.ID, err))
-		}
-	}
 	schedules, err := d.d.Schedules.ListWithMaxRuns(ctx)
 	if err != nil {
 		errs = append(errs, fmt.Errorf("list schedules: %w", err))
 	}
-	for _, sc := range schedules {
-		if err := markAll(func() (int, error) { return d.d.Runs.MarkOver(ctx, sc.ProjectID, sc.ID, sc.MaxRuns, batch) }); err != nil {
-			errs = append(errs, fmt.Errorf("project %s, schedule %s: %w", sc.ProjectID, sc.ID, err))
-		}
-	}
 	for _, p := range projects {
-		if err := d.deleteMarked(ctx, p.ID, now, done); err != nil {
+		of := retention.Result{}
+		if err := d.project(ctx, p.ID, schedules, now, of); err != nil {
 			errs = append(errs, fmt.Errorf("project %s: %w", p.ID, err))
+		}
+		for kind, n := range of {
+			done[kind] += n
 		}
 	}
 	return done, errors.Join(errs...)
+}
+
+// project does one project and keeps what it did, when it did anything.
+func (d *Deleter) project(ctx context.Context, projectID string, schedules []*schedule.Schedule, now time.Time, done retention.Result) error {
+	setting, last, err := d.d.Settings.RetentionOf(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	due := d.d.Periods.of(setting).due(now)
+	errs := []error{markAll(func() (int, error) { return d.d.Runs.MarkDue(ctx, projectID, due, batch) })}
+	for _, sc := range schedules {
+		if sc.ProjectID != projectID {
+			continue
+		}
+		if err := markAll(func() (int, error) { return d.d.Runs.MarkOver(ctx, projectID, sc.ID, sc.MaxRuns, batch) }); err != nil {
+			errs = append(errs, fmt.Errorf("schedule %s: %w", sc.ID, err))
+		}
+	}
+	errs = append(errs, d.deleteMarked(ctx, projectID, now, done))
+	err = errors.Join(errs...)
+	this := Deleted{At: now, Files: done["run_files"], Runs: done["runs"], Failed: err != nil}
+	if this.Files+this.Runs > 0 || this.Failed || last != nil && last.Failed {
+		err = errors.Join(err, d.d.Settings.SetDeleted(ctx, projectID, this))
+	}
+	return err
 }
 
 func markAll(mark func() (int, error)) error {

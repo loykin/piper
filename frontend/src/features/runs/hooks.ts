@@ -227,6 +227,15 @@ export function useRenameRun() {
   })
 }
 
+export function useKeepRun() {
+  const projectId = useProjectId()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, keep }: { id: string; keep: boolean }) => api.patchRun(projectId, id, { keep }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: runKeys.all(projectId) }),
+  })
+}
+
 export function useCancelRun() {
   const projectId = useProjectId()
   const qc = useQueryClient()

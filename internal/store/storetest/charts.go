@@ -32,7 +32,8 @@ func ExperimentPageMigration(t *testing.T, cfg store.DBConfig) {
 		// Undoes 00008, which runs again after 00007.
 		`ALTER TABLE pipeline_templates DROP COLUMN created_by`,
 		`ALTER TABLE pipeline_templates DROP COLUMN client_id`,
-		// Undoes 00012 and 00011.
+		// Undoes 00013, 00012 and 00011.
+		`DROP TABLE project_retention`,
 		`ALTER TABLE runs DROP COLUMN keep`,
 		`DROP INDEX idx_runs_deleting`,
 		`ALTER TABLE runs DROP COLUMN deletion`,

@@ -2,6 +2,8 @@ package execstore
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -31,17 +33,35 @@ const ended = "status<>'running' AND ended_at IS NOT NULL"
 const newestSuccess = `(status='success' AND NOT EXISTS (SELECT 1 FROM runs n WHERE n.project_id=runs.project_id AND n.pipeline_name=runs.pipeline_name
 	AND n.status='success' AND (n.started_at>runs.started_at OR (n.started_at=runs.started_at AND n.id>runs.id))))`
 
-// held is a run that is never deleted: someone marked it Keep, it is the newest
-// success of its pipeline, or a table of runTables needs it.
-func held() string {
-	parts := []string{"keep", newestSuccess}
+// holds is every reason for which a run is never deleted, in the order in which
+// one is told: someone marked it Keep, a table of runTables needs it, or it is
+// the newest success of its pipeline.
+func holds() []struct{ by, sql string } {
+	var used []string
 	for table, t := range runTables {
 		if t.use == holdsRun {
-			parts = append(parts, "EXISTS (SELECT 1 FROM "+table+" h WHERE h.project_id=runs.project_id AND h."+t.column+"=runs.id)")
+			used = append(used, "EXISTS (SELECT 1 FROM "+table+" h WHERE h.project_id=runs.project_id AND h."+t.column+"=runs.id)")
 		}
 	}
-	slices.Sort(parts)
+	slices.Sort(used)
+	return []struct{ by, sql string }{{run.HeldByKeep, "keep"}, {run.HeldByUse, "(" + strings.Join(used, " OR ") + ")"}, {run.HeldByNewest, newestSuccess}}
+}
+
+func held() string {
+	var parts []string
+	for _, h := range holds() {
+		parts = append(parts, h.sql)
+	}
 	return "(" + strings.Join(parts, " OR ") + ")"
+}
+
+// heldBy is the column that names the first reason, "" for none.
+func heldBy() string {
+	out := "CASE"
+	for _, h := range holds() {
+		out += " WHEN " + h.sql + " THEN '" + h.by + "'"
+	}
+	return out + " ELSE '' END"
 }
 
 // wholeDue is the runs due with all they have, filesDue those that only lose
@@ -60,11 +80,68 @@ func filesDue(due run.Due) cond {
 	return cond{"(deletion='' AND " + ended + " AND ended_at<?)", []any{due.Files.UTC()}}
 }
 
+// eitherDue is both.
+func eitherDue(due run.Due) cond {
+	whole, files := wholeDue(due), filesDue(due)
+	return cond{"(" + whole.sql + " OR " + files.sql + ")", append(slices.Clone(whole.args), files.args...)}
+}
+
+// CountDue counts what MarkDue would mark now, and what it would not because it
+// is held.
+func (r *Repos) CountDue(ctx context.Context, projectID string, due run.Due) (run.DueCount, error) {
+	var out run.DueCount
+	whole := wholeDue(due)
+	which := cond{"project_id=?", []any{projectID}}.and(eitherDue(due))
+	err := r.Executor().Run(ctx, store.PrimarySource, func(ctx context.Context, db *sqlx.DB) error {
+		var counts []struct {
+			Whole  bool   `db:"whole"`
+			HeldBy string `db:"held_by"`
+			N      int    `db:"n"`
+		}
+		if err := db.SelectContext(ctx, &counts, db.Rebind(`SELECT whole, held_by, COUNT(*) AS n FROM (SELECT CASE WHEN `+whole.sql+` THEN TRUE ELSE FALSE END AS whole, `+heldBy()+` AS held_by
+			FROM runs WHERE `+which.sql+`) due GROUP BY whole, held_by`), slices.Concat(whole.args, which.args)...); err != nil {
+			return err
+		}
+		for _, c := range counts {
+			switch {
+			case c.HeldBy == run.HeldByKeep:
+				out.Kept.Keep += c.N
+			case c.HeldBy == run.HeldByUse:
+				out.Kept.InUse += c.N
+			case c.HeldBy == run.HeldByNewest:
+				out.Kept.Newest += c.N
+			case c.Whole:
+				out.Runs += c.N
+			default:
+				out.Files += c.N
+			}
+		}
+		if out.Runs+out.Files == 0 {
+			return nil
+		}
+		out.Oldest = new(time.Time)
+		return db.GetContext(ctx, out.Oldest, db.Rebind(`SELECT ended_at FROM runs WHERE `+which.sql+` AND NOT `+held()+` ORDER BY ended_at LIMIT 1`), which.args...)
+	})
+	return out, err
+}
+
+// HeldBy says why the run is never deleted (run.HeldBy*), "" when it may be.
+func (r *Repos) HeldBy(ctx context.Context, projectID, id string) (string, error) {
+	var by string
+	err := r.Executor().Run(ctx, store.PrimarySource, func(ctx context.Context, db *sqlx.DB) error {
+		err := db.GetContext(ctx, &by, db.Rebind(`SELECT `+heldBy()+` FROM runs WHERE project_id=? AND id=?`), projectID, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	return by, err
+}
+
 // MarkDue marks up to limit runs of the project that are due and not held, the
 // oldest first, and returns how many. Only a mark deletes: see run.Deletion.
 func (r *Repos) MarkDue(ctx context.Context, projectID string, due run.Due, limit int) (int, error) {
-	whole, files := wholeDue(due), filesDue(due)
-	return r.mark(ctx, projectID, whole, cond{"(" + whole.sql + " OR " + files.sql + ")", append(slices.Clone(whole.args), files.args...)}, limit)
+	return r.mark(ctx, projectID, wholeDue(due), eitherDue(due), limit)
 }
 
 // MarkOver marks up to limit runs of a schedule beyond the newest keep that

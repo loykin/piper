@@ -1,6 +1,6 @@
 # Deleting old data
 
-> Status: Proposed. Steps 1 to 3 of the order of work are done.
+> Status: Proposed. Steps 1 to 4 of the order of work are done.
 
 ## Problem
 
@@ -96,7 +96,7 @@ Adding the features to the code as it is would make these worse:
 
 | Module | Does | Must not |
 |---|---|---|
-| `internal/retention` | The periods (installation and project) and which one holds; runs the jobs hourly; keeps the last result; the `/retention` routes | know a table, a folder or a rule about runs |
+| `internal/retention` | Runs the jobs hourly; keeps the last result | know a table, a folder or a rule about runs |
 | `internal/rundelete` (new) | Deletes runs: takes what the run repository marked, then files, metrics, row. Preview. It is a `Job` | decide periods, or read services and TensorBoards |
 | `run.Repository` | One condition for "due and not held", used by the count and by the mark; `keep`; the state of a deletion | touch files or metrics |
 | `internal/projectfiles` (new) | The only place that knows the folders: `Delete(key)`, `DeleteRun(project, run)`, `DeleteProject(project)` over store, cache, work and prepared | know why something is deleted |
@@ -340,7 +340,7 @@ installation deletes. A Home only passes the page's requests on.
 
 - `GET /retention` (viewer), `PUT /retention` (admin), `GET /retention/preview?files_days=&run_days=` (viewer).
 - `PATCH /runs/{id}` takes `keep` next to `name` (member).
-- A run answers `keep`, `deletion`, `files_deleted_at` and `files_delete_at` (when they will go).
+- A run answers `keep`, `deletion` and `files_deleted_at`; `GET /runs/{id}` also `retention`: when its files and when all of it goes, or what holds it.
 
 Config: `record_ttl` and `audit_ttl` are new; `notebook_history_ttl` and `service_history_ttl`
 are refused with a message that names `record_ttl`.

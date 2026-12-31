@@ -96,6 +96,7 @@ type App struct {
 	runs               *runlifecycle.Manager
 	files              *projectfiles.Files
 	retention          *retention.Runner
+	runDeleter         *rundelete.Deleter
 	mlflowClients      mlflow.ClientFactory // per-integration MLflow REST client factory; used by both the dispatcher (piper.go's New) and the Integrations REST handler's connection-test endpoint (member_project.go)
 
 	stopCtx context.CancelFunc // cancels ctx on Close
@@ -446,11 +447,12 @@ func New(cfg Config) (*App, error) {
 		EnqueuePipelineCreated: enqueuePipelineCreated,
 	})
 
+	p.runDeleter = rundelete.New(rundelete.Deps{
+		Projects: repos.Project, Schedules: repos.Schedule, Runs: repos, Files: p.files, Metrics: stats, Settings: repos,
+		Periods: rundelete.Periods{Runs: cfg.Retention.RunTTL, Files: cfg.Retention.ArtifactTTL},
+	})
 	p.retention = retention.NewRunner(
-		rundelete.New(rundelete.Deps{
-			Projects: repos.Project, Schedules: repos.Schedule, Runs: repos, Files: p.files, Metrics: stats,
-			Periods: rundelete.Periods{Runs: cfg.Retention.RunTTL, Files: cfg.Retention.ArtifactTTL},
-		}),
+		p.runDeleter,
 		retention.Purge("metrics", metricsTTL(cfg.Stats.Metrics), func(ctx context.Context, cutoff time.Time) (int64, error) {
 			return repos.Stats.SweepMetrics(ctx, cutoff, metricsBatch)
 		}),

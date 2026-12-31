@@ -10,6 +10,7 @@ import { useRun, useRunSteps, useCancelRun, useRerunRun, useRetryRun, useStepArt
 import StatusBadge from '@/shared/components/StatusBadge'
 import RunDAG from '@/features/runs/components/RunDAG'
 import { RerunButton, RetryButton } from '@/features/runs/components/RunActionButtons'
+import { RunKeep } from '@/features/runs/components/RunKeep'
 import { RunName } from '@/features/runs/components/RunName'
 import { RunPipelineName } from '@/features/runs/components/RunPipelineName'
 import { StepList } from '@/features/runs/components/StepList'
@@ -74,6 +75,7 @@ export default function RunDetailPage() {
         <span className="flex flex-wrap items-center gap-x-3">
           <span className="flex items-center gap-1.5">Name <RunName run={run} /></span>
           <CopyableId id={run.id} />
+          <RunKeep run={run} />
           {run.scheduled_at && <span>Scheduled {fmtDate(run.scheduled_at)}</span>}
         </span>
       }
@@ -138,7 +140,7 @@ export default function RunDetailPage() {
       </DetailBodyTemplate.Section>
 
       <DetailBodyTemplate.Section>
-        {logStep && <StepLog key={logStep.step_name} projectId={projectId} runId={id!} step={logStep} />}
+        {logStep && !run.deletion && <StepLog key={logStep.step_name} projectId={projectId} runId={id!} step={logStep} />}
       </DetailBodyTemplate.Section>
     </DetailBodyTemplate>
 

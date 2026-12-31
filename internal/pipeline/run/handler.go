@@ -87,6 +87,8 @@ type HandlerDeps struct {
 	Stats     *statsstore.Store
 	StepLog   StepLogFunc
 	Artifacts ArtifactProvider
+	// Retention tells when the run is deleted.
+	Retention func(ctx context.Context, r *Run) (Retention, error)
 	Hooks     RunHooks
 }
 
@@ -336,7 +338,12 @@ func (h *Handler) getRunDetail(c *gin.Context) {
 		slog.Warn("list run steps failed", "run_id", runID, "err", err)
 		steps = nil
 	}
-	c.JSON(http.StatusOK, RunDetailResponse{Run: NewRunResponse(r), Steps: NewStepResponses(steps)})
+	retention, err := h.deps.Retention(ctx, r)
+	if err != nil {
+		WriteError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, RunDetailResponse{Run: NewRunResponse(r), Steps: NewStepResponses(steps), Retention: retention})
 }
 
 // PATCH /runs/:id

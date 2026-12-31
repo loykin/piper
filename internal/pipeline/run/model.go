@@ -35,6 +35,35 @@ const (
 // only its files. A zero time is never.
 type Due struct{ Runs, Files time.Time }
 
+// DueCount is what a pass would mark: the runs that lose only their files, those
+// that go as a whole, and those that are due and held, each under one reason.
+type DueCount struct {
+	Files int `json:"files"`
+	Runs  int `json:"runs"`
+	// Oldest is when the oldest of both ended.
+	Oldest *time.Time `json:"oldest,omitempty"`
+	Kept   struct {
+		Keep   int `json:"keep"`
+		InUse  int `json:"in_use"`
+		Newest int `json:"newest"`
+	} `json:"kept"`
+}
+
+// Values of what holds a run back from deletion.
+const (
+	HeldByKeep   = "keep"   // someone marked it
+	HeldByUse    = "in_use" // a service or a TensorBoard needs it
+	HeldByNewest = "newest" // the last success of its pipeline
+)
+
+// Retention is what becomes of a run as things are now: when its files and when
+// all of it is deleted, or what holds it. Empty when no period holds for it.
+type Retention struct {
+	FilesAt *time.Time `json:"files_at,omitempty"`
+	RunAt   *time.Time `json:"run_at,omitempty"`
+	HeldBy  string     `json:"held_by,omitempty"`
+}
+
 // Deleting is a run that has something left to delete.
 type Deleting struct {
 	ID       string `db:"id"`

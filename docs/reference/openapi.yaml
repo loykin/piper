@@ -2254,6 +2254,52 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /api/projects/{project_id}/retention:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+    get:
+      x-piper-role: viewer
+      responses:
+        "200":
+          description: When the runs of the project are deleted, and what the last pass that deleted something did.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Retention" }
+    put:
+      x-piper-role: admin
+      description: Sets both periods. A pass runs every hour; what it deletes cannot be brought back.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PutRetentionRequest" }
+      responses:
+        "200":
+          description: The periods as they are now.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Retention" }
+        "400":
+          description: A period is out of range, or files would be kept longer than their run.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /api/projects/{project_id}/retention/preview:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+    get:
+      x-piper-role: viewer
+      description: What the next pass would delete with these periods. It changes nothing. The max_runs of schedules is not in it.
+      parameters:
+        - { name: files_days, in: query, description: "0 is never; without it the installation's period counts.", schema: { type: integer, minimum: 0 } }
+        - { name: run_days, in: query, description: "0 is never; without it the installation's period counts.", schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: How many runs are due, and how many of them are held.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RetentionPreview" }
+        "400":
+          description: As for PUT /retention.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/experiments:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -3735,10 +3781,64 @@ components:
       required: [run_id]
       properties:
         run_id: { type: string }
+    PutRetentionRequest:
+      type: object
+      description: Days after the end of a run. null, or absent, follows the installation; 0 is never.
+      properties:
+        files_days: { type: [integer, "null"], minimum: 0, maximum: 36500, description: Then the files and logs of a run are deleted; its parameters and metrics stay. }
+        run_days: { type: [integer, "null"], minimum: 0, maximum: 36500, description: Then all of the run is deleted. }
+    Retention:
+      type: object
+      required: [files_days, run_days, installation]
+      properties:
+        files_days: { type: [integer, "null"] }
+        run_days: { type: [integer, "null"] }
+        updated_by: { type: string }
+        updated_at: { type: string, format: date-time }
+        installation:
+          description: The periods of the installation that owns the project, 0 for never.
+          type: object
+          required: [files_seconds, run_seconds]
+          properties:
+            files_seconds: { type: integer, format: int64 }
+            run_seconds: { type: integer, format: int64 }
+        last_deleted: { $ref: "#/components/schemas/RetentionPass" }
+    RetentionPass:
+      description: The last pass that deleted something of the project, or could not delete all that was due.
+      type: object
+      required: [at, files, runs, failed]
+      properties:
+        at: { type: string, format: date-time }
+        files: { type: integer, format: int64, description: Runs that lost only their files. }
+        runs: { type: integer, format: int64 }
+        failed: { type: boolean, description: Something due is still there. The next pass tries again; the server's log says why. }
+    RetentionPreview:
+      type: object
+      required: [files, runs, kept]
+      properties:
+        files: { type: integer, description: Runs that lose only their files. }
+        runs: { type: integer }
+        oldest: { type: string, format: date-time, description: When the oldest of them ended. }
+        kept:
+          description: Runs that are due and never deleted, each under one reason.
+          type: object
+          required: [keep, in_use, newest]
+          properties:
+            keep: { type: integer, description: Marked Keep. }
+            in_use: { type: integer, description: A service or a TensorBoard uses it. }
+            newest: { type: integer, description: The newest success of its pipeline. }
+    RunRetention:
+      description: What becomes of the run as things are now; empty when no period holds for it.
+      type: object
+      properties:
+        files_at: { type: string, format: date-time, description: When its files and logs are deleted. Absent when that is never, or with the run. }
+        run_at: { type: string, format: date-time, description: When all of it is deleted. }
+        held_by: { type: string, enum: [keep, in_use, newest], description: Why it is not deleted. }
     RunDetail:
       type: object
-      required: [run, steps]
+      required: [run, steps, retention]
       properties:
+        retention: { $ref: "#/components/schemas/RunRetention" }
         run: { $ref: "#/components/schemas/Run" }
         steps:
           type: array

@@ -75,6 +75,7 @@ const groupedPages = [
   { group: 'Service', item: 'Models', path: 'uploads', title: 'Models' },
   { group: 'Data', item: 'Files', path: 'files', title: 'Files' },
   { group: 'Data', item: 'Notebook Volumes', path: 'notebook-volumes', title: 'Notebook Volumes' },
+  { group: 'Data', item: 'Retention', path: 'retention', title: 'Retention' },
 ]
 
 for (const d of groupedPages) {

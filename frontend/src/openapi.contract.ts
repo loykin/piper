@@ -46,9 +46,10 @@ import type {
 import type { CreateProjectRequest, Project } from '@/features/projects/types'
 import type { AgentRunRequest } from '@/features/run-requests/types'
 import type {
-  ExperimentChart, ExperimentChartLayout, ExperimentCharts, ExperimentSummary, PatchRunRequest, Run, RunCreated, RunDetail,
+  ExperimentChart, ExperimentChartLayout, ExperimentCharts, ExperimentSummary, PatchRunRequest, Run, RunCreated, RunDetail, RunRetention,
   RunMetric, RunStatus, SaveExperimentChartsRequest, Step, StepInput, StepArtifacts, SweepRequest, SweepResponse, SweepTrial,
 } from '@/features/runs/types'
+import type { PutRetentionRequest, Retention, RetentionPass, RetentionPreview } from '@/features/retention/types'
 import type {
   BackfillRequest, BackfillResponse, CreateScheduleOptions, DeployTemplateRequest, NextRuns, PatchScheduleRequest,
   Schedule, ScheduleCreated,
@@ -157,6 +158,11 @@ export type OpenAPIContract = [
   Check<Mirrors<StepInput, 'StepInput'>>,
   Check<Mirrors<Run, 'Run'>>,
   Check<Mirrors<RunDetail, 'RunDetail'>>,
+  Check<Mirrors<RunRetention, 'RunRetention'>>,
+  Check<Mirrors<Retention, 'Retention'>>,
+  Check<Mirrors<RetentionPass, 'RetentionPass'>>,
+  Check<Mirrors<RetentionPreview, 'RetentionPreview'>>,
+  Check<Mirrors<PutRetentionRequest, 'PutRetentionRequest'>>,
   Check<Mirrors<PatchRunRequest, 'PatchRunRequest'>>,
   Check<Mirrors<RunCreated, 'RunCreated'>>,
   Check<Mirrors<RunStatus, 'RunStatus'>>,

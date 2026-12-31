@@ -95,6 +95,7 @@ test('viewer and member see only the actions their project role allows', async (
     { path: 'members', heading: 'Project Members', shows: member.username },
     { path: 'integrations/mlflow', heading: 'MLflow Integrations' },
     { path: 'agents', heading: 'Agent Access' },
+    { path: 'retention', heading: 'Retention', shows: 'Follow the installation (never)' },
   ]
   for (const { path, heading, shows } of pages) {
     await page.goto(`/ui/projects/${project}/${path}`)

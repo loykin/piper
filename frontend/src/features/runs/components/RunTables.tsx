@@ -9,6 +9,7 @@ import {
   matchRows, pieProblem, tableBars, tableCells, tableHistogram, tableLines, tablePies,
   type RunFile, type RunPart, type Slice, type TableSpec,
 } from '../tables'
+import { filesDeletedText } from '../retention'
 import type { Run, RunTable } from '../types'
 import { useChartColors, useHover } from '../useChart'
 import { SeriesToggles } from './ExperimentCharts'
@@ -56,7 +57,7 @@ export function RunParts<T>({ runs, parts, names, height, wide, children }: {
                 <div className="absolute inset-0 overflow-hidden">
                   {part?.value !== undefined
                     ? children(part.value, run)
-                    : <p className="h-full overflow-auto text-sm text-muted-foreground">{part ? part.problem : 'Loading…'}</p>}
+                    : <p className="h-full overflow-auto text-sm text-muted-foreground">{part ? filesDeletedText(run) ?? part.problem : 'Loading…'}</p>}
                 </div>
               </div>
             </li>

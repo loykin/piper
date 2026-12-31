@@ -67,9 +67,10 @@ var openAPIEnumValues = map[string][]string{
 	"MlflowRunLink.sync_status": strs(mlflow.SyncStatusPending, mlflow.SyncStatusSyncing, mlflow.SyncStatusSynced,
 		mlflow.SyncStatusDegraded, mlflow.SyncStatusDisabled),
 	// runs (internal/pipeline/run, internal/workloadlog)
-	"Run.status":       runStatuses(),
-	"RunStatus.status": runStatuses(),
-	"Run.deletion":     strs(run.DeletionFiles, run.DeletionFilesDone, run.DeletionRun),
+	"Run.status":           runStatuses(),
+	"RunStatus.status":     runStatuses(),
+	"RunRetention.held_by": strs(run.HeldByKeep, run.HeldByUse, run.HeldByNewest),
+	"Run.deletion":         strs(run.DeletionFiles, run.DeletionFilesDone, run.DeletionRun),
 	"Step.status": strs(run.StepPending, run.StepRunning, run.StepDone, run.StepFailed, run.StepSkipped,
 		run.StepCanceled),
 	"LogLine.stream": strs(workloadlog.StreamStdout, workloadlog.StreamStderr, workloadlog.StreamCombined),

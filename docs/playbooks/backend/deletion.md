@@ -42,8 +42,8 @@ asks no owner and checks no use; do not add a rule for a folder there
 ([project-files](../../design/project-files.md)).
 
 Deleting a resource is its owner's: `removeUpload` (`uploads.go`) answers 409 while
-a service's YAML names the upload, and retention (`run_ttl`, `artifact_ttl`,
-`max_runs`) skips a run a service was deployed from or a
+a service's YAML names the upload, and retention (the two periods of the project,
+else `run_ttl` and `artifact_ttl` of the config, and `max_runs`) skips a run a service was deployed from or a
 TensorBoard shows, one marked Keep, and the newest success of each pipeline, which
 `run: latest` deploys (`held` in `internal/store/execstore/deletion.go`). Both ask the execution store who uses it
 (`Repos.ServiceWithModel`, `Repos.MarkDue`). A new table that names a run says in

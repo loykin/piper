@@ -75,6 +75,7 @@ const AlertRulesPage         = lazyRouteComponent(() => import('@/pages/alerting
 const AlertRuleCreatePage    = lazyRouteComponent(() => import('@/pages/alerting/AlertRuleCreatePage'))
 const ModelsPage             = lazyRouteComponent(() => import('@/pages/serving/ModelsPage'))
 const FilesPage              = lazyRouteComponent(() => import('@/pages/data/FilesPage'))
+const RetentionPage              = lazyRouteComponent(() => import('@/pages/data/RetentionPage'))
 const BackendsPage           = lazyRouteComponent(() => import('@/pages/system/BackendsPage'))
 const UsersPage              = lazyRouteComponent(() => import('@/pages/system/UsersPage'))
 const FederationMembersPage  = lazyRouteComponent(() => import('@/pages/system/FederationMembersPage'))
@@ -611,6 +612,7 @@ const projectRoutes = [
   createRoute({ getParentRoute: () => projectRoute, path: 'uploads', component: ModelsPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'files', component: FilesPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'files/$', component: FilesPage }),
+  createRoute({ getParentRoute: () => projectRoute, path: 'retention', component: RetentionPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'members', component: MembersPage }),
   createRoute({ getParentRoute: () => projectRoute, path: 'members/new', component: MemberCreatePage, staticData: { requires: 'POST /members' } }),
   createRoute({ getParentRoute: () => projectRoute, path: 'integrations/mlflow', component: MLflowIntegrationsPage }),

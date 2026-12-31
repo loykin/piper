@@ -325,3 +325,40 @@ func TestRetentionKeepsRunsInUse(t *testing.T) {
 		})
 	}
 }
+
+// An admin sets the periods, everyone sees them and what they would delete.
+func TestRetentionOverHTTP(t *testing.T) {
+	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Retention: RetentionConfig{RunTTL: 90 * 24 * time.Hour}})
+	router := p.Handler(nil)
+	seedRun(t, p, "old", run.StatusFailed, 40*24*time.Hour)
+	seedRun(t, p, "kept", run.StatusFailed, 41*24*time.Hour)
+	seedRun(t, p, "last", run.StatusSuccess, 42*24*time.Hour)
+	if err := p.repos.Run.SetKeep(context.Background(), filesProject, "kept", true); err != nil {
+		t.Fatal(err)
+	}
+	do := func(method, path, body string, code int, says string) {
+		t.Helper()
+		req := httptest.NewRequest(method, "/api/projects/"+filesProject+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if rec := serve(router, req); rec.Code != code || !strings.Contains(rec.Body.String(), says) {
+			t.Errorf("%s %s %s = %d %s; want %d %s", method, path, body, rec.Code, rec.Body, code, says)
+		}
+	}
+	do("GET", "/retention", "", 200, `{"files_days":null,"run_days":null,"installation":{"files_seconds":0,"run_seconds":7776000}}`)
+	do("GET", "/retention/preview", "", 200, `{"files":0,"runs":0,"kept":{"keep":0,"in_use":0,"newest":0}}`)
+	do("GET", "/retention/preview?files_days=30", "", 200, `{"files":1,"runs":0,"oldest":`)
+	do("GET", "/retention/preview?files_days=10&run_days=30", "", 200, `"kept":{"keep":1,"in_use":0,"newest":1}`)
+	do("GET", "/retention/preview?files_days=x", "", 400, "files_days must be a number")
+	do("GET", "/retention/preview?files_days=31&run_days=30", "", 400, "cannot be kept longer")
+	do("PUT", "/retention", `{"files_days":31,"run_days":30}`, 400, "cannot be kept longer")
+	do("PUT", "/retention", `{"files_days":-1}`, 400, "between 0")
+	do("GET", "/runs/old", "", 200, `"retention":{"run_at":"`)
+	do("PUT", "/retention", `{"files_days":30,"run_days":0}`, 200, `"files_days":30,"run_days":0`)
+	do("GET", "/runs/old", "", 200, `"retention":{"files_at":"`)
+	do("GET", "/runs/kept", "", 200, `"retention":{"held_by":"keep"}`)
+	do("GET", "/runs/last", "", 200, `"retention":{"held_by":"newest"}`)
+	p.retention.Run(context.Background())
+	do("GET", "/retention", "", 200, `"files":1,"runs":0,"failed":false}`)
+	do("GET", "/runs/old", "", 200, `"deletion":"files_done","files_deleted_at":"`)
+	do("GET", "/runs/kept", "", 200, `"keep":true}`)
+}

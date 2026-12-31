@@ -47,6 +47,13 @@ describe('a draft', () => {
     expect(withoutIds(reopened.design.steps)).toEqual(withoutIds(edited.design.steps))
   })
 
+  it('keeps declared metrics, in their order, through a Design edit', () => {
+    const metrics = [{ name: 'recall', label: '재현율: 전체', unit: '%', goal: 'highest' }, { name: 'fit/loss' }]
+    const draft = open(TEXT.replace('  steps:', `  metrics: ${JSON.stringify(metrics)}\n  steps:`))
+    const edited = editDraft(draft, { ...draft.design, name: 'retrain' })
+    expect(open(edited.yaml).design.metrics).toEqual(metrics)
+  })
+
   it('keeps declared parameters through a Design edit', () => {
     const declared = 'parameters: {lr: {description: "Step size: small, first", type: number, min: 1.0e-3}, on: {choices: ["yes", 3]}}'
     const draft = open(TEXT.replace('  steps:', `  ${declared}\n  steps:`))

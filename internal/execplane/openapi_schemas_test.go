@@ -31,6 +31,7 @@ import (
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/execution"
 	"github.com/loykin/piper/internal/notebook/execution/jupyter"
+	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/runrequest"
@@ -178,6 +179,7 @@ var openAPISchemaTypes = []schemaBinding{
 	{"NotebookDocument", goTypeOf[execution.DocumentResponse](), responseSchema},
 	{"PutNotebookDocumentRequest", goTypeOf[execution.PutDocumentRequest](), requestSchema},
 	{"AgentRunRequest", goTypeOf[runrequest.Response](), responseSchema},
+	{"MetricDefinition", goTypeOf[pipeline.Metric](), responseSchema},
 	{"ExperimentCharts", goTypeOf[experimentchart.Response](), responseSchema},
 	{"ExperimentChart", goTypeOf[experimentchart.Chart](), responseSchema},
 	{"ExperimentChartLayout", goTypeOf[experimentchart.Layout](), responseSchema},

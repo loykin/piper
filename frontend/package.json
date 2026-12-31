@@ -31,6 +31,7 @@
     "@loykin/filter-input": "0.0.4",
     "@loykin/gridkit": "0.4.3",
     "@loykin/side-panel": "0.0.4",
+    "@loykin/unit": "0.0.4",
     "@tanstack/react-query": "^5.102.5",
     "@tanstack/react-router": "^1.170.32",
     "@tanstack/react-table": "^9.3.8",

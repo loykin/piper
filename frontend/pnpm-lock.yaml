@@ -61,6 +61,9 @@ importers:
       '@loykin/side-panel':
         specifier: 0.0.4
         version: 0.0.4(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(use-sync-external-store@1.7.0(react@19.2.8))
+      '@loykin/unit':
+        specifier: 0.0.4
+        version: 0.0.4
       '@tanstack/react-query':
         specifier: ^5.102.5
         version: 5.102.5(react@19.2.8)
@@ -681,6 +684,9 @@ packages:
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
       react-dom: ^18.0.0 || ^19.0.0
+
+  '@loykin/unit@0.0.4':
+    resolution: {integrity: sha512-podu9yqchY8X6RrmUpALbW91dZhyzck1E+ln+s51KAZ6DB/7NZJTCTR8g/hsKjyIB60RK4K+Soo7M6xVwvIdcA==}
 
   '@marijn/find-cluster-break@1.0.2':
     resolution: {integrity: sha512-l0h88YhZFyKdXIFNfSWpyjStDjGHwZ/U7iobcK1cQQD8sejsONdQtTVU+1wVN1PBw40PiiHB1vA5S7VTfQiP9g==}
@@ -3895,6 +3901,8 @@ snapshots:
       - '@types/react'
       - immer
       - use-sync-external-store
+
+  '@loykin/unit@0.0.4': {}
 
   '@marijn/find-cluster-break@1.0.2': {}
 

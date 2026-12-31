@@ -10,8 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/experimentchart"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/statsstore"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/execstore"
@@ -22,6 +24,7 @@ const pipelineYAML = `apiVersion: piper/v1
 kind: Pipeline
 metadata: {name: fit}
 spec:
+  metrics: [{name: acc, label: Accuracy, unit: percentunit, goal: highest}]
   steps:
     - name: train
       run: {command: [echo]}
@@ -79,7 +82,7 @@ func newDeps(t *testing.T) Deps {
 		must(repos.Run.Create(ctx, &r))
 	}
 	must(repos.Step.Upsert(ctx, &run.Step{ProjectID: "a", RunID: "r2", StepName: "train", Status: run.StepPending, Error: "boom"}))
-	return Deps{Runs: repos.Run, Steps: repos.Step, Templates: repos.PipelineTemplate, Metrics: metrics{points: map[string][]statsstore.MetricPoint{
+	return Deps{Runs: repos.Run, Steps: repos.Step, Templates: repos.PipelineTemplate, Charts: experimentchart.NewService(repos.ExperimentChart), Metrics: metrics{points: map[string][]statsstore.MetricPoint{
 		"r2": {{ID: 1, StepName: "train", Key: "acc", Value: 0.5}, {ID: 2, StepName: "train", Key: "acc", Value: 0.9}},
 	}}}
 }
@@ -105,10 +108,10 @@ func TestReadsCompareAnExperiment(t *testing.T) {
 		{"piper_list_pipeline_templates", ``, []string{`"id":"t1"`, `"total":1`}, []string{"apiVersion"}},
 		{"piper_get_pipeline_template", `{"id":"t1"}`, []string{"epochs: 5"}, nil},
 		{"piper_list_experiments", `{"name":"ex"}`, []string{`"name":"exp"`, `"runs":2`, `"success":2`}, nil},
-		{"piper_list_runs", `{"experiment":"exp"}`, []string{`"id":"r2"`, `"params":{"lr":0.5}`, `"train/acc":0.9`, `"name":"default"`, `"total":2`}, []string{"theirs", "apiVersion"}},
+		{"piper_list_runs", `{"experiment":"exp"}`, []string{`"id":"r2"`, `"params":{"lr":0.5}`, `"train/acc":0.9`, `"name":"default"`, `"total":2`, `"metric_definitions":[{"name":"acc","label":"Accuracy","unit":"percentunit","goal":"highest"}]`}, []string{"theirs", "apiVersion"}},
 		{"piper_list_runs", `{"limit":1,"offset":1}`, []string{`"id":"r1"`, `"metrics":{}`, `"total":2`}, []string{`"id":"r2"`}},
-		{"piper_list_runs", `{"status":"failed"}`, []string{`"runs":[]`, `"total":0`}, nil},
-		{"piper_get_run", `{"id":"r2"}`, []string{`"defaults":{"epochs":5,"lr":0.1}`, `"effective":{"epochs":5,"lr":0.5}`, `"error":"boom"`, `"train/acc":0.9`}, nil},
+		{"piper_list_runs", `{"status":"failed"}`, []string{`"runs":[]`, `"total":0`, `"metric_definitions":[]`}, nil},
+		{"piper_get_run", `{"id":"r2"}`, []string{`"defaults":{"epochs":5,"lr":0.1}`, `"effective":{"epochs":5,"lr":0.5}`, `"error":"boom"`, `"train/acc":0.9`, `"label":"Accuracy"`}, nil},
 	} {
 		got, err := call(t, d, "a", tc.tool, tc.args)
 		if err != nil {
@@ -163,5 +166,48 @@ func TestReadsKeepTheServersHooks(t *testing.T) {
 	}
 	if got, err := call(t, d, "a", "piper_get_run", `{"id":"r1"}`); err == nil || err.Error() != "not yours" {
 		t.Errorf("get = %s, %v; want the hook's refusal", got, err)
+	}
+}
+
+func TestAgentsArrangeCharts(t *testing.T) {
+	d := newDeps(t)
+	as := func(role security.ProjectRole, projectID, tool, args string) (string, error) {
+		r := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+		ctx := security.WithIdentity(r.Context(), &security.Identity{ID: "dana"})
+		r = r.WithContext(project.WithContext(ctx, project.Context{ID: projectID, Role: role}))
+		result, err := d.Tools(r, "client")[tool].Handler(r.Context(), json.RawMessage(args))
+		if err != nil {
+			return "", err
+		}
+		return string(result.StructuredContent), nil
+	}
+	const get, save = "piper_get_experiment_charts", "piper_save_experiment_charts"
+	const chart = `{"id":"1","type":"stacked","y":["metric:train/a","metric:train/b"],"layout":{"x":0,"y":0,"w":6,"h":11}}`
+	if got, err := as(security.ProjectRoleViewer, "a", get, `{"experiment":"exp"}`); err != nil || !strings.Contains(got, `"arranged":false`) {
+		t.Fatalf("none = %s, %v", got, err)
+	}
+	if _, err := as(security.ProjectRoleViewer, "a", save, `{"experiment":"exp","charts":[]}`); err == nil || !strings.Contains(err.Error(), "member role") {
+		t.Errorf("a viewer saves = %v", err)
+	}
+	if _, err := as(security.ProjectRoleMember, "a", save, `{"experiment":"exp","charts":[`+chart+`]}`); err != nil {
+		t.Fatal(err)
+	}
+	got, err := as(security.ProjectRoleViewer, "a", get, `{"experiment":"exp"}`)
+	if err != nil || !strings.Contains(got, `"arranged":true`) || !strings.Contains(got, `"y":["metric:train/a","metric:train/b"]`) || !strings.Contains(got, `"updated_by":"dana"`) {
+		t.Errorf("saved = %s, %v", got, err)
+	}
+	if got, err := as(security.ProjectRoleViewer, "b", get, `{"experiment":"exp"}`); err != nil || !strings.Contains(got, `"arranged":false`) {
+		t.Errorf("another project = %s, %v", got, err)
+	}
+	for args, want := range map[string]string{
+		`{"experiment":"exp","charts":[]}`: "somebody else changed",
+		`{"experiment":"exp"}`:             "charts is required",
+		`{"charts":[]}`:                    "experiment is required",
+		`{"experiment":"new","charts":[` + chart + `,` + chart + `]}`:            "used twice",
+		`{"experiment":"new","charts":[{"id":"1","type":"bars","color":"red"}]}`: "unknown field",
+	} {
+		if _, err := as(security.ProjectRoleMember, "a", save, args); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s = %v; want %q", args, err, want)
+		}
 	}
 }

@@ -6625,6 +6625,19 @@ export interface components {
             /** Format: int64 */
             size: number;
         };
+        MetricDefinition: {
+            /** @description The metric in every step, or step/name for one step, which goes before the other. */
+            name: string;
+            label?: string;
+            description?: string;
+            /** @description Any text. The page formats those it knows, such as percent, percentunit, bytes and s, and writes another one after the number. */
+            unit?: string;
+            /**
+             * @description Which end of the metric is best.
+             * @enum {string}
+             */
+            goal?: "lowest" | "highest";
+        };
         ExperimentCharts: {
             charts: components["schemas"]["ExperimentChart"][];
             revision: string;
@@ -6640,15 +6653,18 @@ export interface components {
         ExperimentChart: {
             /** @description Unique among the charts of the experiment. */
             id: string;
-            /** @enum {string} */
-            type: "bars" | "curve" | "scatter";
+            /**
+             * @description stacked and grouped draw several metrics, a bar or a group of bars per run.
+             * @enum {string}
+             */
+            type: "bars" | "curve" | "scatter" | "stacked" | "grouped";
             title?: string;
-            /** @description The metric, as metric:step/key. */
-            y: string;
-            /** @description Of a scatter metric:step/key or param:step/key; of a curve record or time; bars have none. */
+            /** @description The metrics, as metric:step/key: one, or several for stacked and grouped. */
+            y: string[];
+            /** @description Of a scatter metric:step/key or param:step/key; of a curve record or time; the others have none. */
             x?: string;
             /**
-             * @description Which end of the metric is best. Without it the page guesses from the name.
+             * @description Of bars
              * @enum {string}
              */
             goal?: "lowest" | "highest";
@@ -6669,7 +6685,7 @@ export interface components {
             running?: number;
             latest?: string;
         };
-        /** @description The fields every history of a long-running workload shares (notebook server runs, service deployments). An entry is written when the instance ends: status is stopped or failed, never a live status; reason is the failure message for failed, and for stopped it is empty after a user stop and "replaced" when a redeploy ended it. */
+        /** @description The fields every history of a long-running workload shares (notebook server runs, service deployments). An entry is written when the instance ends: status is stopped or failed, never a live status; reason is the failure message for failed, and for stopped it is empty after a user stop, "replaced" when a redeploy ended it and "ended while Piper was not running" when nobody saw it end. */
         HistoryEntry: {
             id?: number;
             project_id?: string;
@@ -6932,6 +6948,8 @@ export interface components {
             step_inputs?: {
                 [key: string]: components["schemas"]["StepInput"];
             };
+            /** @description What the run's pipeline declares of its metrics in spec.metrics, in that order; absent without any. */
+            metric_definitions?: components["schemas"]["MetricDefinition"][];
             created_by?: string;
             /** @description Pipeline template version the run started from; absent for a raw-YAML run. */
             template_version_id?: string;

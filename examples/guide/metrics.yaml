@@ -1,0 +1,30 @@
+apiVersion: piper/v1
+kind: Pipeline
+metadata:
+  name: guide-metrics
+spec:
+  metrics:
+    - name: found
+      label: Found
+      description: Share of the defects that were found.
+      unit: percent
+      goal: highest
+    - name: missed
+      label: Missed
+      unit: percent
+      goal: lowest
+    - name: checked
+      label: Parts Checked
+      unit: parts
+  steps:
+    - name: inspect
+      run:
+        command:
+          - sh
+          - -c
+          - |
+            echo "PIPER_METRIC found=$PIPER_PARAM_found"
+            echo "PIPER_METRIC missed=$((100 - PIPER_PARAM_found))"
+            echo "PIPER_METRIC checked=1200"
+      params:
+        found: 94

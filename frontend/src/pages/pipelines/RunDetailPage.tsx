@@ -126,7 +126,7 @@ export default function RunDetailPage() {
       </DetailBodyTemplate.Section>
 
       <DetailBodyTemplate.Section>
-        <MetricsPanel runId={id!} live={runLive} />
+        <MetricsPanel runId={id!} live={runLive} definitions={run?.metric_definitions} />
       </DetailBodyTemplate.Section>
 
       <DetailBodyTemplate.Section>

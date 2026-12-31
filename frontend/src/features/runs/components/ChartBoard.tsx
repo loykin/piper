@@ -2,23 +2,23 @@ import { useEffect, useMemo, useState, type RefCallback } from 'react'
 import { createDashboardEngine, type CoreEngineAPI } from '@loykin/dashboardkit'
 import { DashboardGrid, useDashboardConfig, useLoadDashboard, usePanelDraftEditor } from '@loykin/dashboardkit/react'
 import { DashboardPanel, FormField } from '@loykin/designkit'
-import { Pencil, Plus, X } from 'lucide-react'
+import { ArrowUp, Pencil, Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { IconButton } from '@/components/ui/icon-button'
 import { Input } from '@/components/ui/input'
 import { DialogSubmitFooter } from '@/shared/components/DialogSubmitFooter'
 import { RowActions } from '@/shared/components/RowActions'
-import { fieldOf, guessGoal, metricFields, parameterAxes, type ChartField, type Curve } from '../chart'
-import { boardConfig, chartTitle, chartsOf, MAX_CHARTS, newPanel, panelOf, specOf, withType, type ChartSpec } from '../chartBoard'
-import type { ExperimentChart, Run, RunMetricValues } from '../types'
-import { ChoiceSelect, CurveLines, MetricBars, RunScatter } from './ExperimentCharts'
+import { goalOfField, parameterAxes, type ChartField, type Curve, type MetricCatalog } from '../chart'
+import { boardConfig, chartTitle, chartsOf, drawsSeveral, MAX_CHARTS, MAX_METRICS, newPanel, panelOf, specOf, withType, type ChartSpec } from '../chartBoard'
+import type { ExperimentChart, Run } from '../types'
+import { ChoiceSelect, CurveLines, MetricBars, MetricGroups, RunScatter } from './ExperimentCharts'
 
 /** What the charts draw from. */
 export interface BoardData {
   runs: Run[]
   labels: Record<string, string>
-  metricsById: Record<string, RunMetricValues>
+  catalog: MetricCatalog
   curves: Curve[]
   /** The runs whose curves were read. */
   curveRuns: Run[]
@@ -28,16 +28,22 @@ export interface BoardData {
 }
 
 function ChartView({ spec, data }: { spec: ChartSpec; data: BoardData }) {
-  const { runs, labels, metricsById, curves, curveRuns, curvesPending, baselineId, onOpenRun } = data
-  const y = useMemo(() => fieldOf(spec.y, metricsById), [spec.y, metricsById])
-  const x = useMemo(() => fieldOf(spec.x ?? '', metricsById), [spec.x, metricsById])
+  const { runs, labels, catalog, curves, curveRuns, curvesPending, baselineId, onOpenRun } = data
+  // An array has another identity each time the panel is read.
+  const ids = spec.y.join('\n')
+  const fields = useMemo(() => ids.split('\n').map(catalog.fieldOf), [ids, catalog])
+  const y = fields[0]
+  const x = useMemo(() => catalog.fieldOf(spec.x ?? ''), [spec.x, catalog])
+  if (drawsSeveral(spec.type)) {
+    return <MetricGroups runs={runs} labels={labels} fields={fields} stacked={spec.type === 'stacked'} baselineId={baselineId} onOpenRun={onOpenRun} fill />
+  }
   if (spec.type === 'bars') {
-    return <MetricBars runs={runs} labels={labels} field={y} goal={spec.goal ?? guessGoal(y)} baselineId={baselineId} onOpenRun={onOpenRun} fill />
+    return <MetricBars runs={runs} labels={labels} field={y} goal={spec.goal ?? goalOfField(y)} baselineId={baselineId} onOpenRun={onOpenRun} fill />
   }
   if (spec.type === 'scatter') {
     return <RunScatter runs={runs} labels={labels} x={x} y={y} baselineId={baselineId} onOpenRun={onOpenRun} fill />
   }
-  const curve = curves.find(item => item.id === spec.y)
+  const curve = curves.find(item => item.id === y.id)
   if (!curve) {
     return <p className="text-sm text-muted-foreground">{curvesPending ? 'Loading…' : `None of the drawn runs recorded ${y.label} more than once.`}</p>
   }
@@ -51,7 +57,7 @@ function ChartPanel({ spec, data, panelRef, actions }: {
   /** Shown while the board is edited. */
   actions?: { onEdit: () => void; onRemove: () => void }
 }) {
-  const title = chartTitle(spec)
+  const title = chartTitle(spec, data.catalog.fieldOf)
   return (
     <section ref={panelRef} aria-label={title} className="h-full">
       <DashboardPanel
@@ -74,7 +80,9 @@ function ChartPanel({ spec, data, panelRef, actions }: {
 }
 
 const typeItems: { value: ChartSpec['type']; label: string }[] = [
-  { value: 'bars', label: 'Bars: One Value per Run' },
+  { value: 'bars', label: 'Bars: One Metric per Run' },
+  { value: 'stacked', label: 'Stacked Bars: Several Metrics' },
+  { value: 'grouped', label: 'Grouped Bars: Several Metrics' },
   { value: 'curve', label: 'Learning Curve: a Line per Run' },
   { value: 'scatter', label: 'Scatter: a Point per Run' },
 ]
@@ -82,8 +90,37 @@ const axisItems = [{ value: 'record', label: 'Record Order' }, { value: 'time', 
 const goalItems = [{ value: 'lowest' as const, label: 'Lowest' }, { value: 'highest' as const, label: 'Highest' }]
 
 /** Keeps a choice that no run has any more in its list. */
-function withCurrent(items: { value: string; label: string }[], id: string) {
-  return items.some(item => item.value === id) ? items : [...items, { value: id, label: id.slice(id.indexOf(':') + 1) }]
+function withCurrent(items: { value: string; label: string }[], { id, label }: ChartField) {
+  return items.some(item => item.value === id) ? items : [...items, { value: id, label }]
+}
+
+/** The metrics of one chart, in the order they are drawn. */
+function MetricList({ ids, catalog, onChange }: { ids: string[]; catalog: MetricCatalog; onChange: (ids: string[]) => void }) {
+  const others = catalog.metrics.filter(field => !ids.includes(field.id))
+  return (
+    <div className="w-full space-y-2">
+      <ul aria-label="Metrics" className="max-w-lg divide-y divide-border rounded-md border border-border">
+        {ids.map((id, i) => {
+          const { label } = catalog.fieldOf(id)
+          return (
+            <li key={id} className="flex items-center gap-2 px-3 py-1 text-sm">
+              <span className="min-w-0 flex-1 truncate" title={label}>{label}</span>
+              <RowActions>
+                <IconButton icon={<ArrowUp />} label={`Move ${label} Up`} disabled={i === 0}
+                  onClick={() => onChange([...ids.slice(0, i - 1), id, ids[i - 1], ...ids.slice(i + 1)])} />
+                <IconButton icon={<X />} label={`Remove ${label}`} disabled={ids.length === 1} onClick={() => onChange(ids.filter(other => other !== id))} />
+              </RowActions>
+            </li>
+          )
+        })}
+      </ul>
+      {others.length > 0 && ids.length < MAX_METRICS && (
+        <ChoiceSelect id="chart-add-metric" label="Add Metric" value={null} placeholder="Select a metric"
+          items={others.map(field => ({ value: field.id, label: field.label }))} onChange={id => onChange([...ids, id])} />
+      )}
+      {ids.length >= MAX_METRICS && <p className="text-sm text-muted-foreground">A chart has at most {MAX_METRICS} metrics.</p>}
+    </div>
+  )
 }
 
 /** Changes what one chart draws, with the result below the fields. Nothing changes on the board before it is applied. */
@@ -96,13 +133,13 @@ function ChartEditor({ engine, panelId, added, data, onClose }: {
   onClose: () => void
 }) {
   const { instance, draftPanel, setDraft, apply } = usePanelDraftEditor(engine, panelId)
-  const metrics = useMemo(() => metricFields(data.metricsById), [data.metricsById])
+  const { metrics, fieldOf } = data.catalog
   const axes = useMemo(() => [...parameterAxes(data.runs), ...metrics], [data.runs, metrics])
   if (!instance) return null
   const spec = specOf(draftPanel ?? instance.config)
   const change = (next: Partial<ChartSpec>) => setDraft(panelOf({ ...spec, ...next }))
   const itemsOf = (fields: Pick<ChartField, 'id' | 'label'>[]) => fields.map(field => ({ value: field.id, label: field.label }))
-  const yItems = withCurrent(itemsOf(spec.type === 'curve' ? data.curves : metrics), spec.y)
+  const yItems = withCurrent(itemsOf(spec.type === 'curve' ? data.curves : metrics), fieldOf(spec.y[0]))
 
   function cancel() {
     if (added) void engine.removePanel(panelId)
@@ -120,21 +157,23 @@ function ChartEditor({ engine, panelId, added, data, onClose }: {
             items={typeItems.filter(item => item.value !== 'curve' || spec.type === 'curve' || data.curves.length > 0)}
             onChange={type => setDraft(panelOf(withType(spec, type, data.curves, axes)))} />
           <FormField label="Title" htmlFor="chart-title" className="w-64">
-            <Input id="chart-title" maxLength={100} value={spec.title ?? ''} placeholder={chartTitle({ ...spec, title: undefined })}
+            <Input id="chart-title" maxLength={100} value={spec.title ?? ''} placeholder={chartTitle({ ...spec, title: undefined }, fieldOf)}
               onChange={event => change({ title: event.target.value })} />
           </FormField>
-          <ChoiceSelect id="chart-y" label={spec.type === 'bars' ? 'Metric' : 'Vertical Axis'} value={spec.y} items={yItems}
-            // The end that is good belongs to the metric.
-            onChange={y => change({ y, goal: undefined })} />
+          {drawsSeveral(spec.type) ? <MetricList ids={spec.y} catalog={data.catalog} onChange={y => change({ y })} /> : (
+            <ChoiceSelect id="chart-y" label={spec.type === 'bars' ? 'Metric' : 'Vertical Axis'} value={spec.y[0]} items={yItems}
+              // The end that is good belongs to the metric.
+              onChange={y => change({ y: [y], goal: undefined })} />
+          )}
           {spec.type === 'curve' && (
             <ChoiceSelect id="chart-x" label="Horizontal Axis" value={spec.x ?? 'record'} items={axisItems} onChange={x => change({ x })} />
           )}
           {spec.type === 'scatter' && (
             <ChoiceSelect id="chart-x" label="Horizontal Axis" value={spec.x ?? ''} onChange={x => change({ x })}
-              items={withCurrent(axes.map(({ id, label }) => ({ value: id, label: `${id.startsWith('param:') ? 'Parameter' : 'Metric'} ${label}` })), spec.x ?? '')} />
+              items={withCurrent(axes.map(({ id, label }) => ({ value: id, label: `${id.startsWith('param:') ? 'Parameter' : 'Metric'} ${label}` })), fieldOf(spec.x ?? ''))} />
           )}
           {spec.type === 'bars' && (
-            <ChoiceSelect id="chart-goal" label="Best Value" value={spec.goal ?? guessGoal(fieldOf(spec.y, data.metricsById))} items={goalItems}
+            <ChoiceSelect id="chart-goal" label="Best Value" value={spec.goal ?? goalOfField(fieldOf(spec.y[0]))} items={goalItems}
               onChange={goal => change({ goal })} />
           )}
         </div>
@@ -191,12 +230,12 @@ export function ChartBoardEditor({ charts, data, pending, onSave, onCancel, onRe
   const engine = useBoard(charts)
   const config = useDashboardConfig(engine)
   const [editing, setEditing] = useState<{ id: string; added: boolean }>()
-  const metric = metricFields(data.metricsById)[0]
+  const metric = data.catalog.metrics[0]
   const full = !!config && config.panels.length >= MAX_CHARTS
 
   async function add() {
     if (!config) return
-    const panel = newPanel(config, { type: 'bars', y: metric.id })
+    const panel = newPanel(config, { type: 'bars', y: [metric.id] })
     await engine.addPanel(panel)
     setEditing({ id: panel.id, added: true })
   }

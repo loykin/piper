@@ -88,6 +88,8 @@ export interface PipelineDraft {
   defaults: PipelineDefaultsDraft
   /** spec.parameters as the YAML has it: Design keeps the declarations, and YAML edits them. */
   parameters?: Record<string, unknown>
+  /** spec.metrics, kept in the same way. */
+  metrics?: unknown[]
 }
 
 /** The argv that runs what the Command field holds; -e stops it at the first line that fails. */
@@ -224,7 +226,7 @@ function prepareLineFromYaml(value: unknown): string {
 export function parsePipelineDraftYaml(yaml: string): PipelineDraft {
   const document = parseYAML(yaml || '', { stringKeys: true }) as {
     metadata?: { name?: unknown }
-    spec?: { defaults?: { driver?: unknown }, parameters?: Record<string, unknown> | null, steps?: unknown[] }
+    spec?: { defaults?: { driver?: unknown }, parameters?: Record<string, unknown> | null, metrics?: unknown[] | null, steps?: unknown[] }
   } | null
   const rawSteps = Array.isArray(document?.spec?.steps) ? document.spec.steps : []
   const steps = rawSteps.map((value, index) => {
@@ -286,6 +288,7 @@ export function parsePipelineDraftYaml(yaml: string): PipelineDraft {
     source,
     defaults: parseDriver(document?.spec?.defaults?.driver),
     ...(document?.spec?.parameters && { parameters: document.spec.parameters }),
+    ...(document?.spec?.metrics && { metrics: document.spec.metrics }),
   }
 }
 
@@ -458,8 +461,9 @@ export function buildPipelineDraftYaml(draft: PipelineDraft): string {
   if (defaultsLines.length > 0) {
     lines.push('  defaults:', ...defaultsLines)
   }
-  if (draft.parameters) {
-    const block = stringifyYAML({ parameters: draft.parameters }, { version: '1.1', lineWidth: 0 }).trimEnd()
+  const declared = { ...(draft.parameters && { parameters: draft.parameters }), ...(draft.metrics && { metrics: draft.metrics }) }
+  if (Object.keys(declared).length > 0) {
+    const block = stringifyYAML(declared, { version: '1.1', lineWidth: 0 }).trimEnd()
     lines.push(...block.split('\n').map(line => line && `  ${line}`))
   }
   lines.push('  steps:')

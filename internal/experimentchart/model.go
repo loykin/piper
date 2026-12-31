@@ -7,8 +7,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/loykin/piper/internal/pipeline"
 )
 
 // What a chart draws.
@@ -16,6 +19,8 @@ const (
 	TypeBars    = "bars"    // the last value of metric Y, a bar per run
 	TypeCurve   = "curve"   // every value of metric Y, a line per run
 	TypeScatter = "scatter" // metric Y over a metric or parameter X, a point per run
+	TypeStacked = "stacked" // the last values of metrics Y on top of each other, a bar per run
+	TypeGrouped = "grouped" // the last values of metrics Y side by side, a group per run
 )
 
 // The horizontal axis of a curve.
@@ -24,20 +29,15 @@ const (
 	AxisTime   = "time"   // the time since the run's first value
 )
 
-// Which end of a metric is best.
-const (
-	GoalLowest  = "lowest"
-	GoalHighest = "highest"
-)
-
 // Columns is the width of the grid charts are placed on.
 const Columns = 12
 
 const (
-	maxCharts = 60
-	maxText   = 300
-	maxRow    = 10_000
-	maxHeight = 60
+	maxCharts  = 60
+	maxMetrics = 10
+	maxText    = 300
+	maxRow     = 10_000
+	maxHeight  = 60
 )
 
 var (
@@ -52,12 +52,14 @@ type Chart struct {
 	ID    string `json:"id"`
 	Type  string `json:"type"`
 	Title string `json:"title,omitempty"`
-	// Y is a metric, as metric:step/key.
-	Y string `json:"y"`
+	// Y is the metrics it draws, as metric:step/key: several in the order given
+	// for stacked and grouped, one for the others.
+	Y []string `json:"y"`
 	// X is metric:step/key or param:step/key of a scatter, the axis of a curve,
-	// and empty for bars.
+	// and empty for the others.
 	X string `json:"x,omitempty"`
-	// Goal is empty when the page is to guess it from the metric's name.
+	// Goal is of bars, and empty when what the pipeline declares of the metric
+	// goes, or else the page's guess from its name.
 	Goal   string `json:"goal,omitempty"`
 	Layout Layout `json:"layout"`
 }
@@ -77,21 +79,40 @@ func isField(s, kind string) bool {
 	return ok && found && step != "" && key != "" && len(s) <= maxText
 }
 
+func (c Chart) checkY() error {
+	several := c.Type == TypeStacked || c.Type == TypeGrouped
+	switch {
+	case !several && len(c.Y) != 1:
+		return fmt.Errorf("y of %s must be one metric", c.Type)
+	case len(c.Y) == 0 || len(c.Y) > maxMetrics:
+		return fmt.Errorf("y must be 1 to %d metrics", maxMetrics)
+	}
+	for i, y := range c.Y {
+		if !isField(y, "metric") {
+			return errors.New("y must be metric:<step>/<key>")
+		}
+		if slices.Contains(c.Y[:i], y) {
+			return fmt.Errorf("y has %s twice", y)
+		}
+	}
+	return nil
+}
+
 func (c Chart) check() error {
 	switch {
 	case c.ID == "" || len(c.ID) > maxText:
 		return errors.New("id is missing or too long")
 	case len(c.Title) > maxText:
 		return errors.New("title is too long")
-	case !isField(c.Y, "metric"):
-		return errors.New("y must be metric:<step>/<key>")
-	case c.Goal != "" && c.Goal != GoalLowest && c.Goal != GoalHighest:
-		return fmt.Errorf("goal must be %s or %s", GoalLowest, GoalHighest)
+	case c.Goal != "" && c.Goal != pipeline.GoalLowest && c.Goal != pipeline.GoalHighest:
+		return fmt.Errorf("goal must be %s or %s", pipeline.GoalLowest, pipeline.GoalHighest)
+	case c.Goal != "" && c.Type != TypeBars:
+		return fmt.Errorf("only %s have a goal", TypeBars)
 	}
 	switch c.Type {
-	case TypeBars:
+	case TypeBars, TypeStacked, TypeGrouped:
 		if c.X != "" {
-			return errors.New("bars have no x")
+			return fmt.Errorf("%s has no x", c.Type)
 		}
 	case TypeCurve:
 		if c.X != AxisRecord && c.X != AxisTime {
@@ -102,7 +123,10 @@ func (c Chart) check() error {
 			return errors.New("x of a scatter must be metric:<step>/<key> or param:<step>/<key>")
 		}
 	default:
-		return fmt.Errorf("type must be %s, %s or %s", TypeBars, TypeCurve, TypeScatter)
+		return fmt.Errorf("type must be %s, %s, %s, %s or %s", TypeBars, TypeCurve, TypeScatter, TypeStacked, TypeGrouped)
+	}
+	if err := c.checkY(); err != nil {
+		return err
 	}
 	if l := c.Layout; l.X < 0 || l.Y < 0 || l.W < 1 || l.H < 1 || l.X+l.W > Columns || l.Y > maxRow || l.H > maxHeight {
 		return fmt.Errorf("layout must be inside %d columns", Columns)

@@ -21,6 +21,7 @@ import (
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/execution"
 	"github.com/loykin/piper/internal/notebook/execution/jupyter"
+	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/runrequest"
 	"github.com/loykin/piper/internal/schedule"
@@ -87,8 +88,9 @@ var openAPIEnumValues = map[string][]string{
 	// notebook contents, executions (internal/notebook/execution)
 	"NotebookContentEntry.type":        strs(jupyter.ContentDirectory, jupyter.ContentNotebook, jupyter.ContentFile),
 	"NotebookExecutionCells.edit_mode": strs(execution.CellEditAppend, execution.CellEditReplace),
-	"ExperimentChart.type":             strs(experimentchart.TypeBars, experimentchart.TypeCurve, experimentchart.TypeScatter),
-	"ExperimentChart.goal":             strs(experimentchart.GoalLowest, experimentchart.GoalHighest),
+	"ExperimentChart.type":             strs(experimentchart.TypeBars, experimentchart.TypeCurve, experimentchart.TypeScatter, experimentchart.TypeStacked, experimentchart.TypeGrouped),
+	"ExperimentChart.goal":             strs(pipeline.GoalLowest, pipeline.GoalHighest),
+	"MetricDefinition.goal":            strs(pipeline.GoalLowest, pipeline.GoalHighest),
 	"AgentRunRequest.status": strs(runrequest.StatusAwaitingApproval, runrequest.StatusStarting, runrequest.StatusStarted,
 		runrequest.StatusFailed, runrequest.StatusDenied, runrequest.StatusCancelled),
 	"NotebookExecution.kind": strs(execution.KindNotebook, execution.KindCell),

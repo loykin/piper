@@ -109,6 +109,9 @@ func (p *Pipeline) Validate() error {
 	if err := p.validateParameters(); err != nil {
 		return err
 	}
+	if err := p.validateMetrics(); err != nil {
+		return err
+	}
 	if p.Spec.Defaults != nil {
 		if err := p.Spec.Defaults.Driver.K8s.RejectExposure(); err != nil {
 			return fmt.Errorf("defaults: %w", err)
@@ -183,9 +186,11 @@ type PipelineSpec struct {
 	Defaults *PipelineDefaults `yaml:"defaults,omitempty"`
 	// Parameters declares, by name, what a run may give in place of the steps' params.
 	Parameters map[string]Parameter `yaml:"parameters,omitempty"`
-	Steps      []Step               `yaml:"steps"`
-	OnSuccess  *OnOutcome           `yaml:"on_success,omitempty"`
-	OnFailure  *OnOutcome           `yaml:"on_failure,omitempty"`
+	// Metrics says what the steps' metrics mean, in the order to show them.
+	Metrics   []Metric   `yaml:"metrics,omitempty"`
+	Steps     []Step     `yaml:"steps"`
+	OnSuccess *OnOutcome `yaml:"on_success,omitempty"`
+	OnFailure *OnOutcome `yaml:"on_failure,omitempty"`
 }
 
 // PipelineDefaults provides step-level defaults applied when a step omits driver fields.

@@ -51,7 +51,9 @@
     `driver.k8s.image` and `driver.k8s.namespace`; `on_failure.deploy` is
     rejected; `notify` actions need a `credential_ref` and a valid message
     template; `spec.parameters` declarations are consistent and hold for every
-    step's own `params` (`parameters.go`).
+    step's own `params` (`parameters.go`); `spec.metrics` has a unique `name` each
+    and a `goal` of `lowest` or `highest` (`metrics.go`). A unit is any text, and
+    no run is refused for a metric it did or did not declare.
   - Notebook: `metadata.name` is a valid workload name and not reserved
     (`history`), plus the same runtime/image/namespace rules, with `k8s`
     additionally requiring `spec.volume.size` (except when binding an

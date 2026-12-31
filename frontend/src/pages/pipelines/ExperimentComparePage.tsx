@@ -9,7 +9,7 @@ import { CurveCard, FieldSelect, MetricCard, RunScatter } from '@/features/runs/
 import { DifferencesOnlyButton, ExperimentNotices, ExperimentRuns } from '@/features/runs/components/ExperimentRuns'
 import { RunDetailPanel } from '@/features/runs/components/RunDetailPanel'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
-import { curves, firstRuns, guessGoal, metricFields, parameterAxes, type Goal } from '@/features/runs/chart'
+import { curves, firstRuns, goalOfField, parameterAxes, type Goal, type MetricCatalog } from '@/features/runs/chart'
 import { defaultCharts } from '@/features/runs/chartBoard'
 import { parameterFields } from '@/features/runs/comparison'
 import { useDeleteExperimentCharts, useExperimentCharts, useMetricHistories, useSaveExperimentCharts } from '@/features/runs/hooks'
@@ -25,10 +25,10 @@ const CURVES = 10
 const cards = 'grid gap-4 xl:grid-cols-2'
 
 /** The curves of the first runs of the table, read only when they are drawn. */
-function useCurves(rows: Run[], baselineId: string | undefined, enabled: boolean) {
+function useCurves(rows: Run[], baselineId: string | undefined, catalog: MetricCatalog, enabled: boolean) {
   const runs = useMemo(() => enabled ? firstRuns(rows, CURVES, baselineId) : [], [rows, baselineId, enabled])
   const { data, failures, pending } = useMetricHistories(runs)
-  const drawn = useMemo(() => curves(Object.fromEntries(runs.map((run, i) => [run.id, data[i]?.points ?? []]))), [runs, data])
+  const drawn = useMemo(() => curves(Object.fromEntries(runs.map((run, i) => [run.id, data[i]?.points ?? []])), catalog), [runs, data, catalog])
   return { runs, curves: drawn, failures, pending, truncated: data.some(history => history?.truncated) }
 }
 
@@ -53,8 +53,8 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
   const { open } = useSidePanel()
   const [search, setSearch] = useSearchParams()
   const comparison = useExperimentComparison(experiment)
-  const { rows, labels, metricsById, pending, runQuery } = comparison
-  const metrics = useMemo(() => metricFields(metricsById), [metricsById])
+  const { rows, labels, catalog, pending, runQuery } = comparison
+  const { metrics } = catalog
   const parameters = useMemo(() => parameterAxes(rows), [rows])
   /** Parameters that vary but not as numbers have no axis. */
   const otherParameters = useMemo(() => {
@@ -92,8 +92,8 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
   if (!drawn && runQuery.isSuccess && !pending) setDrawn(true)
   const arranged = board.data && search.get('charts') !== 'default' ? board.data : undefined
   const drawsCurves = editing || !arranged || arranged.charts.some(chart => chart.type === 'curve')
-  const read = useCurves(rows, baselineId, !!drawsCurves)
-  const boardData = { runs: rows, labels, metricsById, curves: read.curves, curveRuns: read.runs, curvesPending: read.pending, baselineId, onOpenRun: openRun }
+  const read = useCurves(rows, baselineId, catalog, !!drawsCurves)
+  const boardData = { runs: rows, labels, catalog, curves: read.curves, curveRuns: read.runs, curvesPending: read.pending, baselineId, onOpenRun: openRun }
 
   function edit() {
     setEditing(board.data ?? { charts: defaultCharts({ metrics, curves: read.curves, parameters, metric, x, y, goalOf }) })
@@ -171,7 +171,7 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
             <div className={cards}>
               {metrics.map(field => (
                 <MetricCard key={field.id} runs={rows} labels={labels} field={field} baselineId={baselineId} onOpenRun={openRun}
-                  goal={goalOf(field.id) ?? guessGoal(field)} onGoalChange={goal => choose(`best:${field.id}`, goal)} />
+                  goal={goalOf(field.id) ?? goalOfField(field)} onGoalChange={goal => choose(`best:${field.id}`, goal)} />
               ))}
             </div>
           </DataBodyTemplate.Group>

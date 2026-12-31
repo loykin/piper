@@ -416,7 +416,7 @@ test('an output typed in the editor is kept, and a later task gets it as an inpu
   await page.getByRole('row', { name: /v1/ }).getByRole('button', { name: 'Run' }).click()
   await page.getByRole('button', { name: 'Start Run', exact: true }).click()
   await page.waitForURL(new RegExp(`${uiBase}/runs/[^/]+$`))
-  await expect(page.getByText('task-2/accuracy').locator('xpath=..')).toContainText('0.91', { timeout: 30_000 })
+  await expect(page.getByTitle('task-2/accuracy').locator('xpath=../..')).toContainText('0.91', { timeout: 30_000 })
   await page.getByRole('button', { name: 'task-2', exact: true }).click()
   await expect(page.getByText('weights-7', { exact: true })).toBeVisible({ timeout: 30_000 })
 })

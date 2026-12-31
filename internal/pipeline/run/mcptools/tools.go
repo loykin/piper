@@ -1,7 +1,8 @@
 // Package mcptools gives an MCP client the templates, experiments and runs of
 // a project in the shapes of the REST API, reads the logs and artifacts of its
-// runs in parts that an agent can take in, and lets it ask for runs of a saved
-// template version (internal/runrequest). It takes no pipeline YAML.
+// runs in parts that an agent can take in, lets it ask for runs of a saved
+// template version (internal/runrequest) and arrange the charts of an
+// experiment (internal/experimentchart). It takes no pipeline YAML.
 package mcptools
 
 import (
@@ -16,7 +17,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/loykin/piper/internal/experimentchart"
 	piperMCP "github.com/loykin/piper/internal/mcp"
+	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/runrequest"
@@ -35,6 +38,7 @@ type Deps struct {
 	Hooks     run.RunHooks
 	Requests  *runrequest.Service
 	Cancel    func(ctx context.Context, projectID, runID string) error
+	Charts    *experimentchart.Service
 	StepLog   run.StepLogFunc
 	Artifacts run.ArtifactProvider
 	// ArtifactContents says whether the project's admins let agents read what
@@ -83,10 +87,10 @@ func (d Deps) Tools(r *http.Request, clientID string) map[string]piperMCP.Tool {
 		"List the experiments (runs compared under one name) with how many runs succeeded, failed or are running.",
 		`"name":{"type":"string","description":"Only experiments whose name contains this"},`+page, "", q.listExperiments)
 	add("piper_list_runs", "List runs",
-		"List runs, newest first, each with the parameters it was given and the last value of every metric as \"step/metric\". Give an experiment to compare its runs. Parameters absent here kept the template's defaults; piper_get_run shows those.",
+		"List runs, newest first, each with the parameters it was given and the last value of every metric as \"step/metric\". Give an experiment to compare its runs. Parameters absent here kept the template's defaults; piper_get_run shows those. metric_definitions says what the metrics mean where the pipeline declares it: a name is \"metric\" in every step or \"step/metric\", with its label, unit and which end is best (goal).",
 		`"experiment":{"type":"string"},"pipeline_name":{"type":"string"},"status":{"type":"string","enum":["running","success","failed","canceled"]},`+page, "", q.listRuns)
 	add("piper_get_run", "Get run",
-		"Get one run: its pipeline as it ran, the status, attempts and error of every step, the last value of every metric, and for a run of an experiment the default and effective inputs of each step.",
+		"Get one run: its pipeline as it ran, the status, attempts and error of every step, the last value of every metric, what the pipeline declares of them in metric_definitions, and for a run of an experiment the default and effective inputs of each step.",
 		`"id":{"type":"string","description":"Run id"}`, `"id"`, q.getRun)
 	add("piper_read_step_log", "Read step log",
 		"Read the log of a run's step, also while it runs: by default its last lines. start_line reads from a line on, next_line in the answer is where to go on. search answers only the lines that match, with their numbers.",
@@ -100,6 +104,9 @@ func (d Deps) Tools(r *http.Request, clientID string) map[string]piperMCP.Tool {
 		"Read a text file a run kept, such as JSON, CSV or a log. A notebook (.ipynb) is answered as its cells with their text output and errors, without images. A long file comes in parts: next_offset is where to go on. Of a binary file only the size is given.",
 		fmt.Sprintf(`"run_id":{"type":"string"},"path":{"type":"string","description":"step/artifact/file, from piper_list_run_artifacts"},"offset":{"type":"integer","minimum":0,"description":"Byte to read from"},"max_bytes":{"type":"integer","minimum":%d,"maximum":%d,"default":%d}`, utf8.UTFMax, maxAnswerBytes, maxAnswerBytes),
 		`"run_id","path"`, q.readArtifact)
+	add("piper_get_experiment_charts", "Get experiment charts",
+		"Get the charts people arranged on an experiment's page, with the revision to save them again by. arranged is false when the page shows its default ones.",
+		`"experiment":{"type":"string"}`, `"experiment"`, q.getCharts)
 	add("piper_get_run_request", "Get run request",
 		"Get what became of piper_start_runs: whether an admin still has to approve it, and once started its run ids. Follow the runs themselves with piper_list_runs or piper_get_run.",
 		`"id":{"type":"string","description":"Run request id"}`, `"id"`, q.getRequest)
@@ -120,6 +127,10 @@ func (d Deps) Tools(r *http.Request, clientID string) map[string]piperMCP.Tool {
 		"Start runs of a saved template version: one, or a sweep of several under one experiment name. Returns a run request with the run ids, or one that waits for a project admin's approval; read it again with piper_get_run_request. A wrong parameter is refused and starts nothing.",
 		fmt.Sprintf(`"template_version_id":{"type":"string","description":"From piper_list_pipeline_templates"},"experiment":{"type":"string","description":"Name to compare the runs under; needed for several runs"},"runs":{"type":"array","minItems":1,"maxItems":%d,"description":"One entry per run","items":{"type":"object","properties":{"name":{"type":"string"},"params":{"type":"object","description":"Overrides; what is left out keeps the template's value"}},"additionalProperties":false}},"idempotency_key":{"type":"string","maxLength":128,"description":"Repeat a call with the same key to get the same request instead of new runs"}`, template.MaxSweepRuns),
 		`"template_version_id","runs"`, true, q.startRuns)
+	write("piper_save_experiment_charts", "Save experiment charts",
+		"Replace the charts on an experiment's page for everybody in the project. Give all of them: read the present ones with piper_get_experiment_charts, keep those people made, and pass their revision. While nobody saved any, the page shows default charts of every metric and parameter; saved ones take their place.",
+		`"experiment":{"type":"string"},"revision":{"type":"string","description":"From piper_get_experiment_charts; leave out when it had none"},"charts":{"type":"array","items":`+chartSchema+`}`,
+		`"experiment","charts"`, true, q.saveCharts)
 	write("piper_cancel_run_request", "Cancel run request",
 		"Take back a run request that still waits for approval: your own, or any as an admin.",
 		`"id":{"type":"string","description":"Run request id"}`, `"id"`, true, q.cancelRequest)
@@ -295,7 +306,7 @@ func (q request) listRuns(ctx context.Context, raw json.RawMessage) (*piperMCP.T
 	}
 	if a.PipelineName != "" {
 		if filter.PipelineName != "" && filter.PipelineName != a.PipelineName {
-			return listed("run(s)", "runs", []runItem{}, 0, 0)
+			return piperMCP.TextResult("0 of 0 run(s)", map[string]any{"runs": []runItem{}, "total": 0, "metric_definitions": []pipeline.Metric{}})
 		}
 		filter.PipelineName = a.PipelineName
 	}
@@ -323,7 +334,9 @@ func (q request) listRuns(ctx context.Context, raw json.RawMessage) (*piperMCP.T
 			Status: r.Status, StartedAt: r.StartedAt, EndedAt: r.EndedAt, Params: params, Metrics: metrics,
 		})
 	}
-	return listed("run(s)", "runs", items, len(items), total)
+	return piperMCP.TextResult(fmt.Sprintf("%d of %d run(s)", len(items), total), map[string]any{
+		"runs": items, "total": total, "metric_definitions": run.MetricDefinitions(runs),
+	})
 }
 
 // run is the project's run, if the server's hook lets this request see it.

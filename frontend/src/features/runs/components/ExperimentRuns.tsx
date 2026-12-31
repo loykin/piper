@@ -3,8 +3,9 @@ import { DataGrid, type DataGridColumnDef } from '@loykin/gridkit'
 import { Button } from '@/components/ui/button'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import StatusBadge from '@/shared/components/StatusBadge'
-import { fmtDate, fmtMetric } from '@/lib/format'
-import { metricDelta, parameterCell } from '../comparison'
+import { fmtDate } from '@/lib/format'
+import { fieldDelta, fmtField } from '../chart'
+import { parameterCell } from '../comparison'
 import type { Run } from '../types'
 import type { ExperimentComparison } from '../useExperimentComparison'
 
@@ -45,7 +46,7 @@ export function ExperimentRuns({ comparison, baselineId, onBaselineChange, onOpe
   onBaselineChange: (id: string | undefined) => void
   onOpenRun: (id: string) => void
 }) {
-  const { runQuery, rows, labels, metricsById, metricCols, paramCols, sort, toggleSort, pending } = comparison
+  const { runQuery, rows, labels, metricsById, catalog, paramCols, sort, toggleSort, pending } = comparison
 
   const columns: DataGridColumnDef<Run>[] = [
     {
@@ -71,7 +72,8 @@ export function ExperimentRuns({ comparison, baselineId, onBaselineChange, onOpe
       id: 'status', header: 'Status', meta: { minWidth: 100 },
       cell: ({ row }) => <StatusBadge status={row.original.status} />,
     },
-    ...metricCols.map(({ id, step, key }): DataGridColumnDef<Run> => {
+    ...catalog.metrics.map((field): DataGridColumnDef<Run> => {
+      const { id, step, key, label, description } = field
       const isSorted = sort?.step === step && sort.key === key
       return {
         id: `metric_${id}`,
@@ -80,9 +82,10 @@ export function ExperimentRuns({ comparison, baselineId, onBaselineChange, onOpe
             variant="ghost"
             size="sm"
             className={`-ml-1 h-7 gap-1 text-xs font-medium ${isSorted ? 'text-primary' : ''}`}
+            title={[`${step}/${key}`, description].filter(Boolean).join(': ')}
             onClick={() => toggleSort(step, key)}
           >
-            {step}/{key}
+            {label}
             <ArrowUpDown className="h-3 w-3" />
             {isSorted && <span className="text-[10px]">{sort.order}</span>}
           </Button>
@@ -93,11 +96,11 @@ export function ExperimentRuns({ comparison, baselineId, onBaselineChange, onOpe
           if (!metrics) return <span>{pending ? 'Loading…' : 'Unavailable'}</span>
           const v = metrics[step]?.[key]
           const delta = baselineId && baselineId !== row.original.id
-            ? metricDelta(v, metricsById[baselineId]?.[step]?.[key])
+            ? fieldDelta(field, v, metricsById[baselineId]?.[step]?.[key])
             : undefined
           return (
             <div className="font-mono text-xs">
-              <span title={v === undefined ? undefined : String(v)}>{v === undefined ? '—' : fmtMetric(v)}</span>
+              <span title={v === undefined ? undefined : String(v)}>{v === undefined ? '—' : fmtField(field, v)}</span>
               {delta !== undefined && <div className="text-muted-foreground">Δ {delta}</div>}
             </div>
           )

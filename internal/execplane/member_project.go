@@ -168,7 +168,7 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 	execution.NewHandler(p.notebookExecutions).RegisterRoutes(routes)
 
 	runrequest.NewHandler(p.runRequests).RegisterRoutes(routes)
-	experimentchart.NewHandler(p.repos.ExperimentChart).RegisterRoutes(routes)
+	experimentchart.NewHandler(experimentchart.NewService(p.repos.ExperimentChart)).RegisterRoutes(routes)
 
 	mlflow.NewHandler(mlflow.HandlerDeps{
 		Repo:        p.repos.Mlflow,

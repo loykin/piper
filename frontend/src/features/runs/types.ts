@@ -5,7 +5,18 @@ export interface StepInput {
   effective: Record<string, unknown>
 }
 
+/** What a pipeline declares of a metric in spec.metrics. */
+export interface MetricDefinition {
+  /** The metric in every step, or `step/name` for one step. */
+  name: string
+  label?: string
+  description?: string
+  unit?: string
+  goal?: 'lowest' | 'highest'
+}
+
 export interface Run {
+  metric_definitions?: MetricDefinition[]
   step_inputs?: Record<string, StepInput>
   id: string
   project_id: string
@@ -117,12 +128,13 @@ export interface ExperimentSummary {
 /** One chart of an experiment and its place on a grid of 12 columns. */
 export interface ExperimentChart {
   id: string
-  type: 'bars' | 'curve' | 'scatter'
+  type: 'bars' | 'curve' | 'scatter' | 'stacked' | 'grouped'
   title?: string
-  /** `metric:step/key` */
-  y: string
+  /** Each `metric:step/key`: several for `stacked` and `grouped`, one for the others. */
+  y: string[]
   /** Of a scatter `metric:step/key` or `param:step/key`, of a curve `record` or `time`. */
   x?: string
+  /** Of bars. */
   goal?: 'lowest' | 'highest'
   layout: ExperimentChartLayout
 }

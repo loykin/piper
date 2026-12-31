@@ -21,14 +21,9 @@ type StepInput struct {
 	Effective map[string]any `json:"effective"`
 }
 
-// Derive comparison data solely from the run snapshot. An unreadable
-// historical definition must not prevent reading the rest of the run.
-func stepInputs(r *Run) map[string]StepInput {
-	if r.Experiment == "" {
-		return nil
-	}
-	pl, err := pipeline.Parse([]byte(r.PipelineYAML))
-	if err != nil {
+// stepInputs is what the runs of an experiment are compared by.
+func stepInputs(r *Run, pl *pipeline.Pipeline) map[string]StepInput {
+	if r.Experiment == "" || pl == nil {
 		return nil
 	}
 	var overrides map[string]any
@@ -49,10 +44,38 @@ func stepInputs(r *Run) map[string]StepInput {
 	return inputs
 }
 
+func metricDefinitions(pl *pipeline.Pipeline) []pipeline.Metric {
+	if pl == nil {
+		return nil
+	}
+	return pl.Spec.Metrics
+}
+
+// MetricDefinitions says what the metrics of runs, the newest first, mean: of a
+// name that several declare, what the newest says.
+func MetricDefinitions(runs []*Run) []pipeline.Metric {
+	merged := []pipeline.Metric{}
+	seen := map[string]bool{}
+	for _, r := range runs {
+		pl, err := pipeline.Parse([]byte(r.PipelineYAML))
+		if err != nil {
+			continue
+		}
+		for _, m := range pl.Spec.Metrics {
+			if !seen[m.Name] {
+				seen[m.Name] = true
+				merged = append(merged, m)
+			}
+		}
+	}
+	return merged
+}
+
 // RunResponse is the API shape of a run: the pipeline YAML and params as
 // stored.
 type RunResponse struct {
 	StepInputs        map[string]StepInput `json:"step_inputs,omitempty"`
+	MetricDefinitions []pipeline.Metric    `json:"metric_definitions,omitempty"`
 	ID                string               `json:"id"`
 	ProjectID         string               `json:"project_id"`
 	Name              string               `json:"name,omitempty"`
@@ -72,8 +95,15 @@ type RunResponse struct {
 
 // NewRunResponse builds the API shape of r.
 func NewRunResponse(r *Run) RunResponse {
+	// Derived data comes solely from the run's snapshot. An unreadable one
+	// must not prevent reading the rest of the run.
+	pl, err := pipeline.Parse([]byte(r.PipelineYAML))
+	if err != nil {
+		pl = nil
+	}
 	return RunResponse{
-		StepInputs:        stepInputs(r),
+		StepInputs:        stepInputs(r, pl),
+		MetricDefinitions: metricDefinitions(pl),
 		ID:                r.ID,
 		ProjectID:         r.ProjectID,
 		Name:              r.Name,

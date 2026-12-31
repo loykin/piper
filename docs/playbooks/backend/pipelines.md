@@ -121,6 +121,7 @@ task's `project_id` names the project, and the agent needs the task's
   including keys without a default. These are configured inputs even for a
   skipped step. Omit `step_inputs` for other runs or unreadable snapshots.
   Never consult a live template to reconstruct historical inputs.
+  `Run.metric_definitions` is `spec.metrics` of the same YAML, for every run.
 - Template-based execution — Run, Deploy and Sweep — goes through
   `internal/template`'s endpoints, which pass the version id to the run
   lifecycle (`runlifecycle.RunRequest` / `SweepRequest`

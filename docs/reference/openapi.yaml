@@ -2956,6 +2956,15 @@ components:
       properties:
         path: { type: string }
         size: { type: integer, format: int64 }
+    MetricDefinition:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, description: 'The metric in every step, or step/name for one step, which goes before the other.' }
+        label: { type: string }
+        description: { type: string }
+        unit: { type: string, description: 'Any text. The page formats those it knows, such as percent, percentunit, bytes and s, and writes another one after the number.' }
+        goal: { type: string, enum: [lowest, highest], description: Which end of the metric is best. }
     ExperimentCharts:
       type: object
       required: [charts, revision, updated_at]
@@ -2980,11 +2989,11 @@ components:
       required: [id, type, y, layout]
       properties:
         id: { type: string, description: Unique among the charts of the experiment. }
-        type: { type: string, enum: [bars, curve, scatter] }
+        type: { type: string, enum: [bars, curve, scatter, stacked, grouped], description: 'stacked and grouped draw several metrics, a bar or a group of bars per run.' }
         title: { type: string }
-        y: { type: string, description: 'The metric, as metric:step/key.' }
-        x: { type: string, description: 'Of a scatter metric:step/key or param:step/key; of a curve record or time; bars have none.' }
-        goal: { type: string, enum: [lowest, highest], description: Which end of the metric is best. Without it the page guesses from the name. }
+        y: { type: array, items: { type: string }, minItems: 1, maxItems: 10, description: 'The metrics, as metric:step/key: one, or several for stacked and grouped.' }
+        x: { type: string, description: 'Of a scatter metric:step/key or param:step/key; of a curve record or time; the others have none.' }
+        goal: { type: string, enum: [lowest, highest], description: Of bars, which end of the metric is best. Without it what the pipeline declares goes, or else a guess from the name. }
         layout: { $ref: "#/components/schemas/ExperimentChartLayout" }
     ExperimentChartLayout:
       type: object
@@ -3231,6 +3240,10 @@ components:
           description: Configured inputs by step for experiment runs with readable snapshots. Includes steps that may never execute.
           type: object
           additionalProperties: { $ref: '#/components/schemas/StepInput' }
+        metric_definitions:
+          description: What the run's pipeline declares of its metrics in spec.metrics, in that order; absent without any.
+          type: array
+          items: { $ref: '#/components/schemas/MetricDefinition' }
         created_by: { type: string }
         template_version_id: { type: string, description: "Pipeline template version the run started from; absent for a raw-YAML run." }
     Step:

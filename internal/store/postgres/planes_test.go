@@ -18,6 +18,7 @@ import (
 	"github.com/loykin/piper/internal/store/controlstore"
 	pgrepo "github.com/loykin/piper/internal/store/controlstore/postgres"
 	"github.com/loykin/piper/internal/store/execstore"
+	"github.com/loykin/piper/internal/store/storetest"
 )
 
 // TestPlaneMigrations_Postgres applies each plane's migration set alone to an
@@ -148,4 +149,8 @@ func keys(m map[string]bool) string {
 		out = append(out, k)
 	}
 	return strings.Join(out, ",")
+}
+
+func TestChartMetricsMigration_Postgres(t *testing.T) {
+	storetest.ChartMetricsMigration(t, store.DBConfig{Driver: "postgres", DSN: newDatabase(t)})
 }

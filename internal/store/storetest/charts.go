@@ -1,0 +1,51 @@
+// Package storetest has checks of whole databases that SQLite and PostgreSQL share.
+package storetest
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/loykin/piper/internal/experimentchart"
+	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/store/execstore"
+)
+
+// ChartMetricsMigration puts charts into the empty database cfg names as they
+// were before y became a list, and migrates it again.
+func ChartMetricsMigration(t *testing.T, cfg store.DBConfig) {
+	t.Helper()
+	repos, err := execstore.Open(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		`INSERT INTO projects (id, created_at) VALUES ('old', CURRENT_TIMESTAMP)`,
+		`INSERT INTO experiment_charts (project_id, experiment, charts_json, revision, updated_at) VALUES
+			('old', 'two', '[{"id":"b","type":"bars","title":"it''s 한글","y":"metric:fit/loss"},{"id":"a","type":"scatter","y":"metric:fit/acc","x":"param:fit/lr"}]', 'r', CURRENT_TIMESTAMP),
+			('old', 'none', '[]', 'r', CURRENT_TIMESTAMP)`,
+		`DELETE FROM goose_execution_version WHERE version_id >= 7`,
+	} {
+		if _, err := repos.DB().Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repos.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if repos, err = execstore.Open(cfg); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = repos.Close() }()
+	charts := experimentchart.NewService(repos.ExperimentChart)
+	two, err := charts.Get(t.Context(), "old", "two")
+	if err != nil || len(two.Charts) != 2 {
+		t.Fatalf("charts = %+v, %v", two, err)
+	}
+	if b, a := two.Charts[0], two.Charts[1]; b.ID != "b" || b.Title != "it's 한글" || !slices.Equal(b.Y, []string{"metric:fit/loss"}) ||
+		a.ID != "a" || a.X != "param:fit/lr" || !slices.Equal(a.Y, []string{"metric:fit/acc"}) || two.Revision != "r" {
+		t.Errorf("charts = %+v", two)
+	}
+	if none, err := charts.Get(t.Context(), "old", "none"); err != nil || none == nil || len(none.Charts) != 0 {
+		t.Errorf("no charts = %+v, %v", none, err)
+	}
+}

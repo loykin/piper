@@ -454,10 +454,12 @@ the time it was printed.
 
 Both go to the run's metrics (`GET /api/projects/{project_id}/runs/{id}/metrics`,
 stored in the configured metrics backend). The Experiments page compares the
-runs of an experiment by them, one `step/name` column each, using the last
+runs of an experiment by them, one column per step and name, using the last
 value; its charts also draw a name printed more than once, such as a loss per epoch,
 as a curve. **Edit Charts** there adds, changes, moves and resizes charts, with the
-metric or parameter of each axis, for everybody in the project. Metric Alert Rules match them when they are recorded, so for both ways a
+metric or parameter of each axis or several metrics in one bar, for everybody in the
+project. `spec.metrics` gives metrics a label, a unit and the end that is good
+([metrics](docs/guide/metrics.md)). Metric Alert Rules match them when they are recorded, so for both ways a
 rule fires when the step ends. MLflow export
 does not send metrics: it exports a run's params, tags and status.
 

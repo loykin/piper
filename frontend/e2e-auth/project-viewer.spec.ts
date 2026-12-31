@@ -48,7 +48,7 @@ test('viewer and member see only the actions their project role allows', async (
     multipart: { name: upload, files: { name: 'model/weights.txt', mimeType: 'text/plain', buffer: Buffer.from('w') } },
   }))
   await ok(await page.request.put(`${api}/experiment-charts/trial`, {
-    data: { charts: [{ id: '1', type: 'bars', title: 'My loss', y: 'metric:fit/loss', layout: { x: 0, y: 0, w: 6, h: 9 } }] },
+    data: { charts: [{ id: '1', type: 'bars', title: 'My loss', y: ['metric:fit/loss'], layout: { x: 0, y: 0, w: 6, h: 9 } }] },
   }))
   const runRes = await page.request.post(`${api}/runs`, { data: { yaml: pipelineYAML(`run-${suffix}`) } })
   await ok(runRes)

@@ -22,6 +22,7 @@ import (
 	"github.com/loykin/piper/internal/artifact"
 	"github.com/loykin/piper/internal/credential"
 	"github.com/loykin/piper/internal/event"
+	"github.com/loykin/piper/internal/experimentchart"
 	"github.com/loykin/piper/internal/integration/mlflow"
 	"github.com/loykin/piper/internal/integration/outbox"
 	"github.com/loykin/piper/internal/notebook"
@@ -311,7 +312,7 @@ func New(cfg Config) (*App, error) {
 		Executions: p.notebookExecutions,
 		Tools: mcptools.Deps{
 			Runs: repos.Run, Steps: repos.Step, Templates: repos.PipelineTemplate, Metrics: stats.Metrics, Hooks: &piperRunHooks{p: p},
-			Requests: p.runRequests, Cancel: p.CancelRun,
+			Requests: p.runRequests, Cancel: p.CancelRun, Charts: experimentchart.NewService(repos.ExperimentChart),
 			StepLog: p.stepLog, Artifacts: &piperArtifacts{p: p}, ArtifactContents: p.notebookExecutions.ArtifactContents,
 		}.Tools,
 	}, notebookmcp.Config{SessionTTL: cfg.MCP.SessionTTL})

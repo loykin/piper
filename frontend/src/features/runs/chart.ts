@@ -1,5 +1,6 @@
+import { fmtDifference, fmtWithUnit } from '@/lib/unit'
 import { comparisonFields, parameterCell, type Snapshot } from './comparison'
-import type { Run, RunMetric, RunMetricValues } from './types'
+import type { MetricDefinition, Run, RunMetric, RunMetricValues } from './types'
 
 type ComparedRun = Snapshot & Pick<Run, 'id'>
 type MetricsById = Record<string, RunMetricValues>
@@ -8,32 +9,86 @@ type MetricsById = Record<string, RunMetricValues>
 export interface ChartField {
   /** `metric:step/key` or `param:step/key`, as the page's URL holds it. A step name has no slash. */
   id: string
+  step: string
+  key: string
   label: string
+  /** What the pipeline declares of the metric. */
+  description?: string
+  unit?: string
+  goal?: Goal
   valueOf: (run: ComparedRun) => number | undefined
 }
 
-/** The field an id names, also when no run has it any more. */
-export function fieldOf(id: string, metricsById: MetricsById): ChartField {
-  const label = id.slice(id.indexOf(':') + 1)
-  const [step, key] = [label.slice(0, label.indexOf('/')), label.slice(label.indexOf('/') + 1)]
+/** A value of the field with its unit; an axis asks for more digits than people read. */
+export const fmtField = (field: Pick<ChartField, 'unit'>, value: number, digits?: number) => fmtWithUnit(value, field.unit, digits)
+
+/** The value minus the baseline's, when both have one. */
+export function fieldDelta(field: Pick<ChartField, 'unit'>, value?: number, baseline?: number): string | undefined {
+  if (value === undefined || baseline === undefined || !Number.isFinite(value - baseline)) return undefined
+  return fmtDifference(value - baseline, field.unit)
+}
+
+function partsOf(id: string) {
+  const name = id.slice(id.indexOf(':') + 1)
+  const slash = name.indexOf('/')
+  return { step: name.slice(0, slash), key: name.slice(slash + 1), name }
+}
+
+function parameterField(id: string): ChartField {
+  const { step, key, name } = partsOf(id)
   return {
-    id, label,
-    valueOf: id.startsWith('metric:') ? run => metricsById[run.id]?.[step]?.[key] : run => {
+    id, step, key, label: name,
+    valueOf: run => {
       const value = run.step_inputs?.[step]?.effective[key]
       return typeof value === 'number' ? value : undefined
     },
   }
 }
 
-export function metricFields(metricsById: MetricsById): ChartField[] {
-  return comparisonFields(Object.values(metricsById)).map(({ step, key }) => fieldOf(`metric:${step}/${key}`, metricsById))
+/** What the metrics of runs, the newest first, mean: of a name that several declare, what the newest says. */
+export function metricDefinitions(runs: Pick<Run, 'metric_definitions'>[]): MetricDefinition[] {
+  const byName = new Map<string, MetricDefinition>()
+  for (const definition of runs.flatMap(run => run.metric_definitions ?? [])) {
+    if (!byName.has(definition.name)) byName.set(definition.name, definition)
+  }
+  return [...byName.values()]
+}
+
+/** The metrics of some runs: the declared ones first, in the order declared. */
+export interface MetricCatalog {
+  metrics: ChartField[]
+  /** The field an id names, also when no run has it any more. */
+  fieldOf: (id: string) => ChartField
+}
+
+export function metricCatalog(metricsById: MetricsById, definitions: MetricDefinition[] = []): MetricCatalog {
+  const recorded = comparisonFields(Object.values(metricsById)).map(({ step, key }) => `metric:${step}/${key}`)
+  const steps = new Set(recorded.map(id => partsOf(id).step))
+  const definedAt = (name: string) => definitions.findIndex(definition => definition.name === name)
+  /** What is declared for the one step goes before what is declared for the name. */
+  const placeOf = (id: string) => {
+    const { name, key } = partsOf(id)
+    const own = definedAt(name)
+    return own >= 0 ? own : definedAt(key)
+  }
+  const labels = recorded.map(id => definitions[placeOf(id)]?.label)
+  const fieldOf = (id: string): ChartField => {
+    if (!id.startsWith('metric:')) return parameterField(id)
+    const { step, key, name } = partsOf(id)
+    const { label, description, unit, goal } = definitions[placeOf(id)] ?? { name }
+    // The step is named only where it tells two metrics apart.
+    const alone = label ? labels.filter(other => other === label).length <= 1 : steps.size === 0 || steps.size === 1 && steps.has(step)
+    return { id, step, key, label: alone ? label ?? key : `${step}/${label ?? key}`, description, unit, goal, valueOf: run => metricsById[run.id]?.[step]?.[key] }
+  }
+  const last = (place: number) => place < 0 ? definitions.length : place
+  return { fieldOf, metrics: recorded.toSorted((a, b) => last(placeOf(a)) - last(placeOf(b))).map(fieldOf) }
 }
 
 /** The parameters that are a number in some run and differ between runs: the others tell nothing on an axis. */
 export function parameterAxes(runs: ComparedRun[]): ChartField[] {
   return comparisonFields(runs.map(run => Object.fromEntries(
     Object.entries(run.step_inputs ?? {}).map(([step, input]) => [step, input.effective]),
-  ))).map(({ step, key }) => fieldOf(`param:${step}/${key}`, {})).filter(field => new Set(runs.map(field.valueOf).filter(value => value !== undefined)).size > 1)
+  ))).map(({ step, key }) => parameterField(`param:${step}/${key}`)).filter(field => new Set(runs.map(field.valueOf).filter(value => value !== undefined)).size > 1)
 }
 
 /** Each run's value, or its difference from the baseline's when that has one. A run without the metric stays null. */
@@ -70,9 +125,10 @@ export function runInputs(run: ComparedRun, varied: { id: string; step: string; 
 /** Which end of a metric is good. */
 export type Goal = 'lowest' | 'highest'
 
-/** A first guess from the metric's name, which the page shows and lets change. */
-export function guessGoal(field: ChartField): Goal {
-  const words = field.id.slice(field.id.lastIndexOf('/') + 1).split(/[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])/).map(word => word.toLowerCase())
+/** What the pipeline declares, or a first guess from the metric's name. The page shows it and lets it change. */
+export function goalOfField({ id, goal }: Pick<ChartField, 'id' | 'goal'>): Goal {
+  if (goal) return goal
+  const words = id.slice(id.lastIndexOf('/') + 1).split(/[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])/).map(word => word.toLowerCase())
   return words.some(word => /^(.*loss|errors?|err|r?mse|mae|mape|perplexity|latency|duration)$/.test(word)) ? 'lowest' : 'highest'
 }
 
@@ -94,25 +150,27 @@ export function firstRuns<T extends ComparedRun>(ranked: T[], limit: number, bas
 }
 
 export interface CurvePoint { value: number; /** Seconds since the run's first value of the metric. */ time: number }
-export interface Curve { id: string; label: string; points: Record<string, CurvePoint[]> }
+export interface Curve { id: string; label: string; unit?: string; points: Record<string, CurvePoint[]> }
 
 /** The metrics some run recorded more than once, with each run's values in the order it recorded them. */
-export function curves(history: Record<string, Pick<RunMetric, 'step_name' | 'key' | 'value' | 'ts'>[]>): Curve[] {
+export function curves(history: Record<string, Pick<RunMetric, 'step_name' | 'key' | 'value' | 'ts'>[]>, { metrics, fieldOf }: MetricCatalog): Curve[] {
   const byId = new Map<string, Curve>()
   for (const [runId, records] of Object.entries(history)) {
     const started = new Map<string, number>()
     for (const { step_name, key, value, ts } of records) {
       const id = `metric:${step_name}/${key}`
-      const curve = byId.get(id) ?? { id, label: `${step_name}/${key}`, points: {} }
+      const curve = byId.get(id) ?? { id, label: '', points: {} }
       byId.set(id, curve)
       const at = Date.parse(ts) / 1000
       if (!started.has(id)) started.set(id, at)
       ;(curve.points[runId] ??= []).push({ value, time: Math.max(0, at - started.get(id)!) })
     }
   }
+  const placeOf = ({ id }: Curve) => (metrics.findIndex(field => field.id === id) + 1) || metrics.length + 1
   return [...byId.values()]
     .filter(curve => Object.values(curve.points).some(points => points.length > 1))
-    .sort((a, b) => a.label.localeCompare(b.label))
+    .map(curve => { const { label, unit } = fieldOf(curve.id); return { ...curve, label, unit } })
+    .sort((a, b) => placeOf(a) - placeOf(b))
 }
 
 /** The lines of a curve on one horizontal axis: the record's number, or the time. A run without a value at an x has null there. */

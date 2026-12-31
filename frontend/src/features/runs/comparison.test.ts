@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { comparisonFields, metricDelta, parameterCell, parameterFields, runLabels, sortByMetric } from './comparison'
+import { comparisonFields, parameterCell, parameterFields, runLabels, sortByMetric } from './comparison'
 
 const snapshot = (effective: Record<string, unknown>) => ({
   step_inputs: { fit: { defaults: { seed: 0, opts: { a: 1, b: 2 } }, effective } },
@@ -29,14 +29,6 @@ describe('experiment comparison', () => {
     expect(orderOf('asc')).toEqual(['a', 'b', 'd', 'c', 'e'])
     expect(orderOf('desc')).toEqual(['d', 'b', 'a', 'e', 'c'])
     expect(runs[0].id).toBe('a')
-  })
-
-  it('reports signed differences without inventing a missing measurement', () => {
-    expect(metricDelta(0.3, 0.1)).toBe('+0.2')
-    expect(metricDelta(0, 0.0000123)).toBe('-0.0000123')
-    expect(metricDelta(0, 0)).toBe('0')
-    expect(metricDelta(1, undefined)).toBeUndefined()
-    expect(metricDelta(undefined, 2)).toBeUndefined()
   })
 })
 

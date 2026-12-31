@@ -22,6 +22,8 @@ have, would be more to learn than there is to choose. The arrangement is saved f
 the project, not per person. The default is computed rather than saved, so it also
 shows a metric the next run adds. A save that would overwrite another person's asks
 first instead of merging: two layouts have no sensible union.
+What a metric means and charts of several metrics:
+[metric-meaning](metric-meaning.md).
 See [run inputs](../playbooks/backend/pipelines.md#stored-pipelines-and-templates),
 [comparison](../architecture/components.md#ui) and
 [Sweep editing](../playbooks/frontend/forms.md) for the implemented rules.

@@ -32,7 +32,7 @@ func TestExperimentChartsOverHTTP(t *testing.T) {
 		_ = json.Unmarshal(rec.Body.Bytes(), &out)
 		return out
 	}
-	const chart = `{"id":"1","type":"scatter","y":"metric:fit/loss","x":"param:fit/lr","layout":{"x":0,"y":0,"w":6,"h":9}}`
+	const chart = `{"id":"1","type":"scatter","y":["metric:fit/loss"],"x":"param:fit/lr","layout":{"x":0,"y":0,"w":6,"h":9}}`
 	call(http.MethodGet, security.ProjectRoleViewer, "", http.StatusNotFound)
 	call(http.MethodPut, security.ProjectRoleViewer, `{"charts":[`+chart+`]}`, http.StatusForbidden)
 	first := call(http.MethodPut, security.ProjectRoleMember, `{"charts":[`+chart+`]}`, http.StatusOK)

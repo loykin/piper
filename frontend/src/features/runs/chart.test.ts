@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { barValues, curveLines, curves, fieldOf, firstRuns, guessGoal, metricFields, parameterAxes, rankRuns, runInputs, scatterPoints } from './chart'
+import { barValues, curveLines, curves, fieldDelta, firstRuns, goalOfField, metricCatalog, metricDefinitions, parameterAxes, rankRuns, runInputs, scatterPoints } from './chart'
 import { parameterFields } from './comparison'
 
 const run = (id: string, effective: Record<string, unknown>) => ({ id, step_inputs: { fit: { defaults: {}, effective } } })
@@ -9,7 +9,8 @@ const runs = [
   run('failed', { lr: 0.3, epochs: 5, mode: 'fast', size: 3 }),
 ]
 const metrics = { a: { fit: { score: 0, loss: 2 } }, b: { fit: { score: -4 } }, failed: {} }
-const [loss, score] = metricFields(metrics)
+const catalog = metricCatalog(metrics)
+const [loss, score] = catalog.metrics
 
 describe('experiment charts', () => {
   it('offers every metric, and the parameters that vary as numbers', () => {
@@ -40,24 +41,49 @@ describe('experiment charts', () => {
   })
 
   it('guesses from its name which end of a metric is good', () => {
-    const goal = (key: string) => guessGoal(metricFields({ a: { loss: { [key]: 1 } } })[0])
+    const goal = (key: string) => goalOfField(metricCatalog({ a: { loss: { [key]: 1 } } }).metrics[0])
     for (const key of ['loss', 'val_loss', 'valLoss', 'RMSE', 'test-error', 'logloss']) expect([key, goal(key)]).toEqual([key, 'lowest'])
     for (const key of ['accuracy', 'f1', 'score', 'auc', 'terror']) expect([key, goal(key)]).toEqual([key, 'highest'])
   })
 
   it('draws a curve for a metric recorded more than once, in the order recorded', () => {
     const point = (key: string, value: number, second: number) => ({ step_name: 'fit', key, value, ts: `2026-10-21T00:00:0${second}Z` })
-    const drawn = curves({ a: [point('loss', 2, 1), point('size', 9, 1), point('loss', 1, 4)], b: [point('loss', 3, 8)], failed: [] })
+    const drawn = curves({ a: [point('loss', 2, 1), point('size', 9, 1), point('loss', 1, 4)], b: [point('loss', 3, 8)], failed: [] }, metricCatalog(metrics, [{ name: 'loss', unit: 'ms' }]))
     expect(drawn).toEqual([
-      { id: 'metric:fit/loss', label: 'fit/loss', points: { a: [{ value: 2, time: 0 }, { value: 1, time: 3 }], b: [{ value: 3, time: 0 }] } },
+      { id: 'metric:fit/loss', label: 'loss', unit: 'ms', points: { a: [{ value: 2, time: 0 }, { value: 1, time: 3 }], b: [{ value: 3, time: 0 }] } },
     ])
     expect(curveLines(drawn[0], ['a', 'b'], 'record')).toEqual({ xs: [1, 2], lines: [[2, 1], [3, null]] })
     expect(curveLines(drawn[0], ['a', 'b'], 'time')).toEqual({ xs: [0, 3], lines: [[2, 1], [3, null]] })
   })
 
   it('names a field no run has any more', () => {
-    const gone = fieldOf('metric:fit/val/loss', metrics)
-    expect([gone.label, gone.valueOf(runs[0])]).toEqual(['fit/val/loss', undefined])
+    const gone = catalog.fieldOf('metric:old/val/loss')
+    expect([gone.label, gone.valueOf(runs[0])]).toEqual(['old/val/loss', undefined])
+  })
+
+  it('names the step of a metric only where that tells two apart', () => {
+    const labels = (values: Record<string, Record<string, number>>, definitions = [{ name: 'acc', label: 'Accuracy' }]) =>
+      metricCatalog({ a: values }, definitions).metrics.map(field => field.label)
+    expect(labels({ fit: { acc: 1, loss: 1 } })).toEqual(['Accuracy', 'loss'])
+    expect(labels({ fit: { acc: 1 }, test: { loss: 1 } })).toEqual(['Accuracy', 'test/loss'])
+    expect(labels({ fit: { acc: 1 }, test: { acc: 1 } })).toEqual(['fit/Accuracy', 'test/Accuracy'])
+  })
+
+  it('takes what the newest run declares, one step before every step, in the order declared', () => {
+    const definitions = metricDefinitions([
+      { metric_definitions: [{ name: 'score', unit: 'percent', goal: 'lowest' }] }, {},
+      { metric_definitions: [{ name: 'fit/loss', goal: 'highest' }, { name: 'loss', goal: 'lowest' }, { name: 'score', unit: 'ms' }] },
+    ])
+    const { metrics: [first, second] } = metricCatalog(metrics, definitions)
+    expect([first.id, first.unit, goalOfField(first)]).toEqual(['metric:fit/score', 'percent', 'lowest'])
+    expect([second.id, goalOfField(second)]).toEqual(['metric:fit/loss', 'highest'])
+  })
+
+  it('reports signed differences without inventing a missing measurement', () => {
+    expect(fieldDelta({}, 0.3, 0.1)).toBe('+0.2')
+    expect(fieldDelta({}, 0, 0.0000123)).toBe('-0.0000123')
+    expect(fieldDelta({ unit: 'percentunit' }, 0.5, 0.48)).toBe('+2%p')
+    expect([fieldDelta({}, 1, undefined), fieldDelta({}, undefined, 2)]).toEqual([undefined, undefined])
   })
 
   it('names what a run was given', () => {

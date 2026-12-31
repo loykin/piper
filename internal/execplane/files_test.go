@@ -3,6 +3,7 @@ package execplane
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -190,6 +191,32 @@ func TestFilesOfAnotherProjectAreUntouched(t *testing.T) {
 
 // Retention keeps a run that a service or a TensorBoard uses, record and files, by
 // every rule that deletes runs or artifacts.
+// The path is one name with backslashes in it, not a way to the other project.
+func TestFilesBackslashStaysInTheProject(t *testing.T) {
+	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
+	router := p.Handler(nil)
+	other := objectkey.Project("other") + "secret.txt"
+	putFile(t, p, other)
+	path := filesPath("/..%5Cother%5Csecret.txt")
+	if rec := serve(router, httptest.NewRequest(http.MethodGet, path, nil)); rec.Code != http.StatusNotFound {
+		t.Errorf("GET = %d %s, want 404", rec.Code, rec.Body.String())
+	}
+	if rec := serve(router, httptest.NewRequest(http.MethodPut, path, strings.NewReader("changed"))); rec.Code != http.StatusNoContent {
+		t.Errorf("PUT = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := serve(router, httptest.NewRequest(http.MethodDelete, path, nil)); rec.Code != http.StatusNoContent {
+		t.Errorf("DELETE = %d %s", rec.Code, rec.Body.String())
+	}
+	rc, err := p.store.Get(context.Background(), other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rc.Close() }()
+	if body, _ := io.ReadAll(rc); string(body) != "data" {
+		t.Errorf("the other project's file = %q", body)
+	}
+}
+
 func TestRetentionKeepsRunsInUse(t *testing.T) {
 	ctx := context.Background()
 	for name, retention := range map[string]RetentionConfig{

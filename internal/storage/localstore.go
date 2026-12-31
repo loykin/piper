@@ -97,22 +97,21 @@ func validateAbsoluteCleanPath(p string) error {
 	return nil
 }
 
-func cleanLocalKey(key string, allowRoot bool) (string, error) {
-	raw := strings.ReplaceAll(strings.TrimSpace(key), `\`, "/")
-	if strings.HasPrefix(raw, "/") {
-		return "", fmt.Errorf("storage: key %q must be relative", key)
-	}
-	clean := path.Clean(raw)
-	if clean == "." {
-		if allowRoot {
-			return ".", nil
+// localName is the file name of a key under the root. A key is only a string,
+// and who may use it is decided from that string (objectkey.ProjectOf), so the
+// name is the key itself: nothing is trimmed, resolved or replaced here. A key
+// with a segment that would lead elsewhere is refused, and on Windows one with
+// a character that a file name cannot have.
+func localName(key string) (string, error) {
+	for _, seg := range strings.Split(key, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return "", fmt.Errorf("storage: invalid key %q", key)
 		}
-		return "", fmt.Errorf("storage: key is empty")
 	}
-	if clean == ".." || strings.HasPrefix(clean, "../") {
-		return "", fmt.Errorf("storage: key %q escapes store root", key)
+	if filepath.Separator == '/' {
+		return key, nil
 	}
-	return filepath.FromSlash(clean), nil
+	return filepath.Localize(key)
 }
 
 func (s *LocalStore) openRoot() (*os.Root, error) {
@@ -120,7 +119,7 @@ func (s *LocalStore) openRoot() (*os.Root, error) {
 }
 
 func (s *LocalStore) Put(_ context.Context, key string, r io.Reader, _ int64) error {
-	name, err := cleanLocalKey(key, false)
+	name, err := localName(key)
 	if err != nil {
 		return err
 	}
@@ -142,7 +141,7 @@ func (s *LocalStore) Put(_ context.Context, key string, r io.Reader, _ int64) er
 }
 
 func (s *LocalStore) Get(_ context.Context, key string) (io.ReadCloser, error) {
-	name, err := cleanLocalKey(key, false)
+	name, err := localName(key)
 	if err != nil {
 		return nil, err
 	}
@@ -159,15 +158,15 @@ func (s *LocalStore) Get(_ context.Context, key string) (io.ReadCloser, error) {
 }
 
 func (s *LocalStore) List(_ context.Context, prefix, delimiter string) ([]ObjectInfo, error) {
-	if _, err := cleanLocalKey(prefix, true); err != nil {
-		return nil, err
-	}
 	// A prefix is a string, not a folder: "runs/iris-" is what in runs begins
 	// with iris-.
 	dir, begins := path.Split(prefix)
-	name, err := cleanLocalKey(dir, true)
-	if err != nil {
-		return nil, err
+	name := "."
+	if dir != "" {
+		var err error
+		if name, err = localName(strings.TrimSuffix(dir, "/")); err != nil {
+			return nil, err
+		}
 	}
 	root, err := s.openRoot()
 	if err != nil {
@@ -182,6 +181,7 @@ func (s *LocalStore) List(_ context.Context, prefix, delimiter string) ([]Object
 
 func (s *LocalStore) listRecursive(root *os.Root, searchRoot, begins string) ([]ObjectInfo, error) {
 	var result []ObjectInfo
+	searchRoot = filepath.ToSlash(searchRoot) // fs.FS names have slashes
 	err := fs.WalkDir(root.FS(), searchRoot, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			if os.IsNotExist(err) {
@@ -189,7 +189,7 @@ func (s *LocalStore) listRecursive(root *os.Root, searchRoot, begins string) ([]
 			}
 			return err
 		}
-		if filepath.Dir(name) == searchRoot && name != searchRoot && !strings.HasPrefix(entry.Name(), begins) {
+		if path.Dir(name) == searchRoot && name != searchRoot && !strings.HasPrefix(entry.Name(), begins) {
 			if entry.IsDir() {
 				return fs.SkipDir
 			}
@@ -202,7 +202,7 @@ func (s *LocalStore) listRecursive(root *os.Root, searchRoot, begins string) ([]
 		if err != nil {
 			return err
 		}
-		result = append(result, ObjectInfo{Key: filepath.ToSlash(name), Size: info.Size(), ModifiedAt: info.ModTime().UTC()})
+		result = append(result, ObjectInfo{Key: name, Size: info.Size(), ModifiedAt: info.ModTime().UTC()})
 		return nil
 	})
 	return result, err
@@ -249,7 +249,7 @@ func (s *LocalStore) Delete(_ context.Context, keys ...string) error {
 	}
 	defer func() { _ = root.Close() }()
 	for _, key := range keys {
-		name, err := cleanLocalKey(key, false)
+		name, err := localName(key)
 		if err != nil {
 			return err
 		}
@@ -259,7 +259,7 @@ func (s *LocalStore) Delete(_ context.Context, keys ...string) error {
 		// Object stores have no folders; drop directories this delete left
 		// empty so they don't linger as empty "folders" in listings.
 		// Removing a non-empty directory fails, which ends the walk.
-		for dir := path.Dir(name); dir != "." && dir != "/"; dir = path.Dir(dir) {
+		for dir := filepath.Dir(name); dir != "."; dir = filepath.Dir(dir) {
 			if root.Remove(dir) != nil {
 				break
 			}

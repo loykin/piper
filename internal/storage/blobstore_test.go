@@ -347,6 +347,38 @@ func TestLocalStore_CreatesDir(t *testing.T) {
 	}
 }
 
+// A key is checked as a string before the store sees it, so the store must not
+// make another one of it.
+func TestLocalStoreTakesKeysAsTheyAre(t *testing.T) {
+	st, err := storage.NewLocal(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	keys := []string{"projects/a/model", "projects/a/model ", " projects/a/model", `projects/b/..\a\model`, `projects/b/x\..\..\a\model`}
+	for _, key := range keys {
+		if err := st.Put(ctx, key, strings.NewReader(key), -1); err != nil {
+			t.Fatalf("Put %q: %v", key, err)
+		}
+	}
+	for i := len(keys) - 1; i >= 0; i-- {
+		for _, key := range keys[:i+1] {
+			rc, err := st.Get(ctx, key)
+			if err != nil {
+				t.Fatalf("Get %q: %v", key, err)
+			}
+			body, _ := io.ReadAll(rc)
+			_ = rc.Close()
+			if string(body) != key {
+				t.Errorf("Get %q = %q", key, body)
+			}
+		}
+		if err := st.Delete(ctx, keys[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestLocalStoreRejectsTraversalAndSymlinkEscapes(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()
@@ -362,7 +394,7 @@ func TestLocalStoreRejectsTraversalAndSymlinkEscapes(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	for _, key := range []string{"../escape.txt", "/tmp/escape.txt", `..\escape.txt`} {
+	for _, key := range []string{"../escape.txt", "/tmp/escape.txt", "a/../b", "a//b", "a/", "./a", ""} {
 		if err := st.Put(ctx, key, strings.NewReader("bad"), 3); err == nil {
 			t.Fatalf("Put accepted escaping key %q", key)
 		}

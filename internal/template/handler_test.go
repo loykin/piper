@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/notebook"
+	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/schedule"
@@ -469,5 +472,41 @@ func TestSubmitFailureLeavesNoRow(t *testing.T) {
 	}
 	if len(repo.created) != 0 {
 		t.Fatalf("failed submits created rows: %+v", repo.created)
+	}
+}
+
+// A path may be written with "./"; the snapshot holds the file under its plain name.
+func TestSnapshotKeysArePlainNames(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{"train.py": "t", "lib/a.py": "a"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store, err := storage.NewLocal(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(ServiceDeps{Workspace: notebook.LocalWorkspaceReader{}, Store: store})
+	vol := &notebook.NotebookVolume{WorkDir: dir}
+	for version, paths := range map[string][]string{"v1": {"./train.py", "./lib/"}, "v2": {"."}} {
+		if err := svc.uploadSnapshot(context.Background(), "p", version, vol, paths); err != nil {
+			t.Fatalf("%v: %v", paths, err)
+		}
+		prefix := objectkey.Snapshot("p", version)
+		objs, err := store.List(context.Background(), prefix, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, o := range objs {
+			names = append(names, strings.TrimPrefix(o.Key, prefix))
+		}
+		if got := strings.Join(names, ","); got != "lib/a.py,train.py" {
+			t.Errorf("%v stored %s", paths, got)
+		}
 	}
 }

@@ -2,6 +2,7 @@ package access_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"io/fs"
 	"maps"
@@ -142,7 +143,7 @@ func TestFolderPerRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ls.Put(ctx, key+"/weights.bin", strings.NewReader("local"), -1); err != nil {
+	if err := ls.Put(ctx, key+"weights.bin", strings.NewReader("local"), -1); err != nil {
 		t.Fatal(err)
 	}
 	ms := storage.NewMemStore()
@@ -352,6 +353,14 @@ func TestStoreRoutesAreProjectScoped(t *testing.T) {
 				if resp.StatusCode != tc.want {
 					t.Errorf("%s %s (token %q) = %d, want %d", tc.method, tc.url, tc.token, resp.StatusCode, tc.want)
 				}
+			}
+			// A backslash is a character of the name, not a way out of the project.
+			crossing := objectkey.Project("proj-a") + `x\..\..\` + strings.TrimPrefix(strings.ReplaceAll(keyB, "/", `\`), `projects\`)
+			if _, err := client.Get(ctx, crossing); !errors.Is(err, storage.ErrNotFound) {
+				t.Errorf("Get %q = %v, want not found", crossing, err)
+			}
+			if err := client.Put(ctx, crossing, strings.NewReader("a-bytes"), -1); err != nil {
+				t.Errorf("Put %q: %v", crossing, err)
 			}
 			// B's object is untouched.
 			rc, err = store.Get(ctx, keyB)

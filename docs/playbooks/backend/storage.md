@@ -173,6 +173,13 @@ Every key is under its project:
   - `OutputDir/prepared/` (`objectkey.PreparedRoot`): what steps with
     `run.reuse_prepare` made, `prepared/projects/<p>/<key>` (`internal/prepared`).
     Its `<key>.lock` stays when the directory is deleted.
+- A key is only a string, and which project it belongs to is decided from that
+  string (`objectkey.ProjectOf`). A store takes it as it is: it never trims,
+  resolves or replaces anything in it, or it would open another file than the
+  one that was checked. The local store refuses a key with an empty, `.` or `..`
+  part. Clean a path a user wrote where the key is made
+  (`CleanUploadPath`, `notebook.CleanWorkspacePath`).
+  `FuzzLocalStoreIsAnObjectStore` compares the local store with one of plain strings.
 - A lint (`scripts/check-objectkey.sh`, run by `make lint` in CI) fails on
   a string literal starting with `projects/` or `snapshots/`, the literal
   `"/runs/"`, or `filepath.Join(…OutputDir…, …RunID…)` outside

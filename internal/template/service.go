@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path/filepath"
+	"path"
 	"strings"
 	"time"
 
@@ -171,10 +171,13 @@ func snapshotPaths(pl *pipeline.Pipeline) []string {
 // uploadSnapshot copies local source files/directories into object storage under the snapshot prefix.
 // Files are stored at objectkey.Snapshot(p, id)+rel; directories are walked and stored preserving structure.
 func (s *Service) uploadSnapshot(ctx context.Context, projectID, versionID string, vol *notebook.NotebookVolume, paths []string) error {
-	prefix := strings.TrimSuffix(objectkey.Snapshot(projectID, versionID), "/")
-	for _, rel := range paths {
-		rel = filepath.ToSlash(strings.TrimSpace(rel))
-		rel = strings.TrimSuffix(rel, "/")
+	prefix := objectkey.Snapshot(projectID, versionID)
+	for _, written := range paths {
+		// "./train.py" is the file train.py; a key has no such parts.
+		rel, err := notebook.CleanWorkspacePath(written)
+		if err != nil {
+			return err
+		}
 
 		isDir, size, err := s.deps.Workspace.Stat(ctx, vol, rel)
 		if err != nil {
@@ -187,14 +190,14 @@ func (s *Service) uploadSnapshot(ctx context.Context, projectID, versionID strin
 				return fmt.Errorf("list dir %s: %w", rel, err)
 			}
 			for _, wf := range files {
-				subPath := rel + "/" + wf.Rel
-				if err := s.uploadSnapshotFile(ctx, vol, subPath, prefix+"/"+subPath, wf.Size); err != nil {
+				subPath := path.Join(rel, wf.Rel)
+				if err := s.uploadSnapshotFile(ctx, vol, subPath, prefix+subPath, wf.Size); err != nil {
 					return err
 				}
 			}
 			continue
 		}
-		if err := s.uploadSnapshotFile(ctx, vol, rel, prefix+"/"+rel, size); err != nil {
+		if err := s.uploadSnapshotFile(ctx, vol, rel, prefix+rel, size); err != nil {
 			return err
 		}
 	}

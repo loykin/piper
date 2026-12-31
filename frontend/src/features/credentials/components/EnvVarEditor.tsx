@@ -1,4 +1,4 @@
-import { KeyRound, Plus, Trash2 } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@loykin/designkit'
@@ -6,9 +6,11 @@ import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { useCredentials } from '@/features/credentials/hooks'
+import { credentialChoice } from '@/features/credentials/choice'
+import { useCredential, useCredentials } from '@/features/credentials/hooks'
+import type { ListQuery } from '@/lib/api'
 import type { EnvVarDraft } from '@/shared/env'
-import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
+import { ResourcePicker } from '@/shared/components/ResourcePicker'
 
 interface EnvVarEditorProps {
   label?: string
@@ -30,14 +32,6 @@ export function EnvVarEditor({
   onRemove,
   onUpdate,
 }: EnvVarEditorProps) {
-  const credentialsQuery = useCredentials()
-  const credentials = credentialsQuery.data ?? []
-  // Keep a credential in the list even if it's since been disabled, as long
-  // as some row still references it — otherwise editing an env var whose
-  // credential was disabled elsewhere renders as if the reference were lost.
-  const referencedNames = new Set(items.map(item => item.credentialName).filter(Boolean))
-  const activeCredentials = credentials.filter(credential => credential.kind === 'generic' && (!credential.disabled || referencedNames.has(credential.name)))
-
   return (
     <div>
       <div className="mb-2 flex items-center justify-between">
@@ -46,15 +40,10 @@ export function EnvVarEditor({
           <Plus size={14} className="mr-1.5" /> Add
         </Button>
       </div>
-      {credentialsQuery.isError && (
-        <QueryErrorNotice message="Failed to load credentials" error={credentialsQuery.error} onRetry={() => void credentialsQuery.refetch()} />
-      )}
       <div className="space-y-2">
         {items.length === 0 ? (
           <p className="text-sm text-muted-foreground">{emptyText}</p>
         ) : items.map((item, rowIndex) => {
-          const selectedCredential = activeCredentials.find(credential => credential.name === item.credentialName)
-          const credentialKeys = selectedCredential?.keys ?? []
           const error = errors?.[rowIndex]?.name?.message
           return (
             <div key={rowIndex} className="grid gap-2 rounded-md border border-border bg-background p-2">
@@ -85,44 +74,7 @@ export function EnvVarEditor({
                 />
               </div>
               {item.source === 'credential' ? (
-                <div className="grid grid-cols-2 gap-2">
-                  <Select
-                    value={item.credentialName}
-                    onValueChange={value => onUpdate(rowIndex, { credentialName: value ?? '', credentialKey: '' })}
-                  >
-                    <SelectTrigger size="sm">
-                      <SelectValue placeholder="Select credential" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {activeCredentials.length === 0 ? (
-                        <SelectItem value="__none__" disabled>No active credentials</SelectItem>
-                      ) : activeCredentials.map(credential => (
-                        <SelectItem key={credential.name} value={credential.name}>
-                          <span className="inline-flex items-center gap-1.5">
-                            <KeyRound size={12} />
-                            {credential.name}{credential.disabled ? ' (disabled)' : ''}
-                          </span>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Select
-                    value={item.credentialKey}
-                    onValueChange={value => onUpdate(rowIndex, { credentialKey: value ?? '' })}
-                    disabled={!item.credentialName || credentialKeys.length === 0}
-                  >
-                    <SelectTrigger size="sm">
-                      <SelectValue placeholder="Select key" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {credentialKeys.length === 0 ? (
-                        <SelectItem value="__none__" disabled>No keys</SelectItem>
-                      ) : credentialKeys.map(key => (
-                        <SelectItem key={key} value={key}>{key}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                <CredentialSource item={item} onUpdate={patch => onUpdate(rowIndex, patch)} />
               ) : (
                 <Input
                   value={item.value}
@@ -135,6 +87,39 @@ export function EnvVarEditor({
           )
         })}
       </div>
+    </div>
+  )
+}
+
+const useGenericCredentials = (query: ListQuery) => useCredentials({ ...query, kind: 'generic' })
+
+/** One key of one credential, which the variable takes its value from. */
+function CredentialSource({ item, onUpdate }: { item: EnvVarDraft; onUpdate: (patch: Partial<EnvVarDraft>) => void }) {
+  const keys = useCredential(item.credentialName).data?.keys ?? []
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      <ResourcePicker
+        noun="credentials"
+        useRows={useGenericCredentials}
+        choice={credential => credentialChoice(credential, item.credentialName)}
+        value={item.credentialName}
+        onChange={credentialName => onUpdate({ credentialName, credentialKey: '' })}
+        placeholder="Select credential"
+        aria-label="Credential"
+        className="h-7"
+      />
+      <Select
+        value={item.credentialKey}
+        onValueChange={value => onUpdate({ credentialKey: value ?? '' })}
+        disabled={!item.credentialName || keys.length === 0}
+      >
+        <SelectTrigger size="sm" aria-label="Key">
+          <SelectValue placeholder="Select key" />
+        </SelectTrigger>
+        <SelectContent>
+          {keys.map(key => <SelectItem key={key} value={key}>{key}</SelectItem>)}
+        </SelectContent>
+      </Select>
     </div>
   )
 }

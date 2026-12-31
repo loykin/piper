@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/loykin/piper/internal/history"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/execstore"
@@ -42,11 +42,11 @@ func TestServingRepo_PurgeHistoryBefore(t *testing.T) {
 		t.Fatalf("expected 1 row removed, got %d", removed)
 	}
 
-	hist, err := repos.Serving.ListHistory(ctx, projectID, history.Filter{})
+	hist, err := repos.Serving.ListHistory(ctx, projectID, listing.Query{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(hist) != 1 || hist[0].Name != "recent-svc" {
+	if len(hist.Items) != 1 || hist.Items[0].Name != "recent-svc" {
 		t.Fatalf("expected only recent-svc to survive, got %#v", hist)
 	}
 }

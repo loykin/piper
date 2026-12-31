@@ -9,8 +9,10 @@ import (
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
 
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/runrequest"
 	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/store/listsql"
 )
 
 type runRequestRepo struct{ sqlxadapter.Source }
@@ -55,16 +57,8 @@ func (r *runRequestRepo) FindByKey(ctx context.Context, projectID, requestedBy, 
 	return r.one(ctx, `project_id=? AND requested_by=? AND idempotency_key=?`, projectID, requestedBy, key)
 }
 
-func (r *runRequestRepo) List(ctx context.Context, projectID string, limit, offset int) ([]*runrequest.Request, error) {
-	query, args := `SELECT `+runRequestCols+` FROM run_requests WHERE project_id=? ORDER BY created_at DESC, id`, []any{projectID}
-	if limit > 0 {
-		query, args = query+` LIMIT ? OFFSET ?`, append(args, limit, offset)
-	}
-	var out []*runrequest.Request
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.SelectContext(ctx, &out, db.Rebind(query), args...)
-	})
-	return out, err
+func (r *runRequestRepo) List(ctx context.Context, projectID string, q listing.Query) (listing.Page[*runrequest.Request], error) {
+	return listsql.Read[*runrequest.Request](ctx, r, listsql.RunRequests, runRequestCols, listsql.InProject(projectID), q)
 }
 
 func (r *runRequestRepo) Count(ctx context.Context, projectID, status string) (int, error) {

@@ -2,58 +2,60 @@
 import { hashKey, useQueries, useQuery, useMutation, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import * as api from './api'
-import type { CreateSweepInput, Run, RunFilter, RunMetrics, RunTable, SaveExperimentChartsRequest, StepArtifacts } from './types'
+import type { CreateSweepInput, Run, RunQuery, RunTable, SaveExperimentChartsRequest, StepArtifacts } from './types'
 import { isRunLive, stepsRefetchInterval } from './status'
 import { useProjectId } from '@/features/projects/context'
 import { backgroundPolling, backgroundPollingNotifications } from '@/lib/query'
-import { ApiError } from '@/lib/api'
+import { ApiError, type ListQuery } from '@/lib/api'
 
 const runQueryNotifications = [...backgroundPollingNotifications.notifyOnChangeProps, 'error' as const]
 
 export const runKeys = {
   all: (projectId: string) => ['runs', projectId] as const,
-  list: (projectId: string, filter?: RunFilter) => ['runs', projectId, 'list', filter] as const,
+  list: (projectId: string, query: RunQuery) => ['runs', projectId, 'list', query] as const,
+  pipelines: (projectId: string, query: object) => ['runs', projectId, 'pipelines', query] as const,
   one: (projectId: string, id: string) => ['runs', projectId, id] as const,
   steps: (projectId: string, id: string) => ['runs', projectId, id, 'steps'] as const,
   metrics: (projectId: string, id: string) => ['runs', projectId, id, 'metrics', 'latest'] as const,
   metricHistory: (projectId: string, id: string) => ['runs', projectId, id, 'metrics', 'history'] as const,
   artifacts: (projectId: string, runId: string) => ['runs', projectId, runId, 'artifacts'] as const,
   table: (projectId: string, runId: string, file: string) => ['runs', projectId, runId, 'table', file] as const,
+  experimentRuns: (projectId: string, name: string) => ['runs', projectId, 'experiment', name] as const,
+  experimentMetrics: (projectId: string, name: string, runs: number, live: number) => ['runs', projectId, 'experiment', name, 'metrics', runs, live] as const,
   experimentCharts: (projectId: string, name: string) => ['experiment-charts', projectId, name] as const,
-  experiments: (projectId: string, name: string, limit: number, offset: number) => ['experiments', projectId, name, limit, offset] as const,
+  experiments: (projectId: string, query: ListQuery) => ['experiments', projectId, query] as const,
 }
 
-export function useExperimentsPaged(name: string, limit: number, offset: number) {
+export function useExperiments(query: ListQuery) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: runKeys.experiments(projectId, name, limit, offset),
-    queryFn: () => api.listExperimentsPaged(projectId, name, limit, offset),
+    queryKey: runKeys.experiments(projectId, query),
+    queryFn: () => api.listExperiments(projectId, query),
     enabled: !!projectId,
     placeholderData: prev => prev,
     ...backgroundPolling(5000),
   })
 }
 
-export function useRuns(filter?: RunFilter) {
+export function useRuns(query: RunQuery) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: runKeys.list(projectId, filter),
-    queryFn: () => api.listRuns(projectId, filter),
+    queryKey: runKeys.list(projectId, query),
+    queryFn: () => api.listRuns(projectId, query),
     enabled: !!projectId,
+    placeholderData: prev => prev,
     ...backgroundPolling(5000),
-    notifyOnChangeProps: runQueryNotifications,
   })
 }
 
-/** Like `useRuns`, but for a `filter.limit`-paginated page — also returns `total`. */
-export function useRunsPaged(filter: RunFilter) {
+/** The names of the pipelines that have a run with `status`. */
+export function useRunPipelines(query: ListQuery & { status?: Run['status'] }) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: runKeys.list(projectId, filter),
-    queryFn: () => api.listRunsPaged(projectId, filter),
+    queryKey: runKeys.pipelines(projectId, query),
+    queryFn: () => api.listRunPipelines(projectId, query),
     enabled: !!projectId,
-    placeholderData: (prev) => prev,
-    ...backgroundPolling(5000),
+    placeholderData: prev => prev,
   })
 }
 
@@ -125,34 +127,41 @@ export function useRunArtifacts(runId: string) {
   })
 }
 
-/** Each run's latest metrics, polled while it is live, with one fetch more when it is over. */
-function useMetricQueries(runs: { id: string; live: boolean }[]) {
+export function useRunMetrics(id: string, live: boolean) {
   const projectId = useProjectId()
-  useFetchWhenOver(runs.map(({ id, live }) => ({ live, queryKey: runKeys.metrics(projectId, id) })))
-  return runs.map(({ id, live }) => ({
+  useFetchWhenOver([{ live, queryKey: runKeys.metrics(projectId, id) }])
+  return useQuery({
     queryKey: runKeys.metrics(projectId, id),
     queryFn: () => api.getLatestRunMetrics(projectId, id),
     enabled: !!projectId && !!id,
     ...(live ? backgroundPolling(5000) : backgroundPollingNotifications),
     notifyOnChangeProps: runQueryNotifications,
-  }))
+  })
 }
 
-export function useRunMetrics(id: string, live: boolean) {
-  return useQuery(useMetricQueries([{ id, live }])[0])
+/** The runs of an experiment, as many as its page compares; `total` counts them all. */
+export function useExperimentRuns(experiment: string) {
+  const projectId = useProjectId()
+  return useQuery({
+    queryKey: runKeys.experimentRuns(projectId, experiment),
+    queryFn: () => api.listExperimentRuns(projectId, experiment),
+    enabled: !!projectId,
+    ...backgroundPolling(5000),
+    notifyOnChangeProps: runQueryNotifications,
+  })
 }
 
-/** `data` stays the same object until a value changes: useQueries itself returns a new array per render. */
-const combineMetrics = (queries: UseQueryResult<RunMetrics>[]) => ({
-  data: queries.map(query => query.isSuccess ? query.data : undefined),
-  failures: queries.filter(query => query.isError),
-  pending: queries.some(query => query.isPending),
-})
-
-export function useExperimentMetrics(runs: Run[]) {
-  return useQueries({
-    queries: useMetricQueries(runs.map(run => ({ id: run.id, live: isRunLive(run.status) }))),
-    combine: combineMetrics,
+/** The latest metrics of `runs`, polled while one is live and read once more when one is over or joins. */
+export function useExperimentMetrics(experiment: string, runs: Run[]) {
+  const projectId = useProjectId()
+  const live = runs.filter(run => isRunLive(run.status)).length
+  return useQuery({
+    queryKey: runKeys.experimentMetrics(projectId, experiment, runs.length, live),
+    queryFn: () => api.listExperimentMetrics(projectId, experiment),
+    enabled: !!projectId && runs.length > 0,
+    placeholderData: prev => prev,
+    ...(live > 0 ? backgroundPolling(5000) : backgroundPollingNotifications),
+    notifyOnChangeProps: runQueryNotifications,
   })
 }
 

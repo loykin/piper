@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/project"
@@ -72,6 +73,8 @@ func (r *stubTemplateRepo) Create(_ context.Context, t *Template) error {
 	r.created = append(r.created, t)
 	return nil
 }
+func (r *stubTemplateRepo) LastByPerson(context.Context, *Template) (string, error) { return "", nil }
+
 func (r *stubTemplateRepo) VersionExists(_ context.Context, projectID, name string, version int) (bool, error) {
 	for _, t := range r.templates {
 		if t.ProjectID == projectID && t.Name == name && t.Version == version {
@@ -89,11 +92,9 @@ func (r *stubTemplateRepo) Get(_ context.Context, projectID, id string) (*Templa
 	return t, nil
 }
 
-func (r *stubTemplateRepo) List(context.Context, string, Filter) ([]*Template, error) {
-	return nil, nil
+func (r *stubTemplateRepo) List(context.Context, string, Filter) (listing.Page[*Template], error) {
+	return listing.Page[*Template]{}, nil
 }
-
-func (r *stubTemplateRepo) Count(context.Context, string, Filter) (int, error) { return 0, nil }
 
 func (r *stubTemplateRepo) Delete(context.Context, string, string) error { return r.deleteErr }
 
@@ -112,12 +113,8 @@ func (r *stubScheduleRepo) Get(context.Context, string, string) (*schedule.Sched
 	return nil, nil
 }
 
-func (r *stubScheduleRepo) List(context.Context, string, int, int) ([]*schedule.Schedule, error) {
-	return r.list, nil
-}
-
-func (r *stubScheduleRepo) Count(context.Context, string) (int, error) {
-	return 0, nil
+func (r *stubScheduleRepo) List(context.Context, string, listing.Query) (listing.Page[*schedule.Schedule], error) {
+	return listing.All(r.list), nil
 }
 
 func (r *stubScheduleRepo) ListWithMaxRuns(context.Context) ([]*schedule.Schedule, error) {

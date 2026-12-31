@@ -17,9 +17,9 @@ test('browse the project store, search, upload, preview, and delete several at o
   await page.getByText('uploads', { exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`${ui}/files/uploads$`))
 
-  // The search box finds the names that begin with the text; folders open one level at a time.
-  const search = page.getByPlaceholder('Name begins with…')
-  await search.fill(names[1])
+  // The search box finds the names that contain the text; folders open one level at a time.
+  const search = page.getByPlaceholder('Search this folder…')
+  await search.fill(names[1].slice(3))
   await expect(page.getByText(names[1], { exact: true })).toBeVisible()
   await expect(page.getByText(names[0], { exact: true })).toHaveCount(0)
   await search.fill(names[0])
@@ -61,6 +61,6 @@ test('browse the project store, search, upload, preview, and delete several at o
   await page.unroute(`**${api}/files/uploads/${names[1]}/**`)
   await dialog.getByRole('button', { name: 'Delete Selection', exact: true }).click()
   await expect(dialog).toHaveCount(0)
-  await expect(page.getByText('No files here.')).toBeVisible()
+  await expect(page.getByText('No files match.')).toBeVisible()
   expect((await page.request.get(`${api}/uploads/${names[1]}`)).status()).toBe(404)
 })

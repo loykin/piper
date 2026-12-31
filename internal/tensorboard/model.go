@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/folderserver"
+	"github.com/loykin/piper/internal/listing"
 )
 
 const (
@@ -46,9 +47,8 @@ type Repository interface {
 	Create(ctx context.Context, tb *TensorBoard) error
 	// Get returns nil for a name that does not exist.
 	Get(ctx context.Context, projectID, name string) (*TensorBoard, error)
-	// List returns those of projectID, newest first. limit 0 returns all.
-	List(ctx context.Context, projectID string, limit, offset int) ([]*TensorBoard, error)
-	Count(ctx context.Context, projectID string) (int, error)
+	// List returns those of projectID, newest first.
+	List(ctx context.Context, projectID string, q listing.Query) (listing.Page[*TensorBoard], error)
 	// SetStatus writes status with its reason. An empty endpoint keeps the stored one.
 	SetStatus(ctx context.Context, projectID, name, status, reason, endpoint string) error
 	// SetPlacement records where the driver put it. It does not touch the status,

@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input'
 import { errorMessage } from '@/lib/format'
 import { DialogSubmitFooter } from '@/shared/components/DialogSubmitFooter'
-import { useRunPipeline } from '../hooks'
+import { usePipeline, useRunPipeline } from '../hooks'
 import { paramHint, runParams, templateParams } from '../params'
 import type { PipelineTemplate } from '../types'
 import { ParamInput } from './ParamInput'
@@ -33,12 +33,15 @@ function RunBody({ template, onClose, onStarted }: {
   onStarted: (runId: string) => void
 }) {
   const run = useRunPipeline()
-  const params = useMemo(() => templateParams(template.yaml), [template.yaml])
+  // A row of the list has no YAML.
+  const version = usePipeline(template.id)
+  const yaml = version.data?.yaml
+  const params = useMemo(() => yaml === undefined ? [] : templateParams(yaml), [yaml])
   const [name, setName] = useState('')
   const [entered, setEntered] = useState<Record<string, string>>({})
 
   function start() {
-    if (run.isPending) return
+    if (run.isPending || yaml === undefined) return
     run.mutate(
       { id: template.id, req: { ...(name.trim() && { name }), params: runParams(params, entered) } },
       { onSuccess: result => onStarted(result.run_id) },
@@ -50,7 +53,7 @@ function RunBody({ template, onClose, onStarted }: {
       <DialogHeader>
         <DialogTitle>Run {template.name} v{template.version}</DialogTitle>
         <DialogDescription>
-          {params.length === 0
+          {yaml === undefined ? 'Loading the parameters…' : params.length === 0
             ? 'This template has no parameters.'
             : 'An empty field keeps the value of the template, shown in it. A value you enter goes to every task of this run.'}
         </DialogDescription>
@@ -74,9 +77,10 @@ function RunBody({ template, onClose, onStarted }: {
             />
           </FormField>
         ))}
+        {version.error && <p className="text-sm text-destructive">{errorMessage(version.error)}</p>}
         {run.error && <p className="text-sm text-destructive">{errorMessage(run.error)}</p>}
       </form>
-      <DialogSubmitFooter verb="Start" noun="Run" pending={run.isPending} onCancel={onClose} onSubmit={start} />
+      <DialogSubmitFooter verb="Start" noun="Run" pending={run.isPending || version.isPending} onCancel={onClose} onSubmit={start} />
     </>
   )
 }

@@ -199,8 +199,9 @@ spec:
   await expect(page.getByRole('heading', { name: typedName })).toBeVisible()
 
   const list = await request.get(`${backend}/api/projects/${projectID}/schedules?limit=100&offset=0`)
-  const schedules = await list.json() as Array<{ name: string; pipeline_yaml: string }>
-  const typed = schedules.find(s => s.name === typedName)
-  expect(typed?.pipeline_yaml).toContain(`name: ${typedName}`)
-  expect(typed?.pipeline_yaml).toContain('name: hello') // step names untouched
+  const schedules = await list.json() as Array<{ id: string; name: string }>
+  const { id } = schedules.find(s => s.name === typedName)!
+  const typed = await (await request.get(`${backend}/api/projects/${projectID}/schedules/${id}`)).json() as { pipeline_yaml: string }
+  expect(typed.pipeline_yaml).toContain(`name: ${typedName}`)
+  expect(typed.pipeline_yaml).toContain('name: hello') // step names untouched
 })

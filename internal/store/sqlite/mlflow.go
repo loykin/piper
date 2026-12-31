@@ -11,6 +11,8 @@ import (
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
 	"github.com/loykin/piper/internal/integration/mlflow"
+	"github.com/loykin/piper/internal/listing"
+	"github.com/loykin/piper/internal/store/listsql"
 )
 
 type mlflowRepo struct {
@@ -98,29 +100,8 @@ func (r *mlflowRepo) getIntegrationWhere(ctx context.Context, where string, args
 	return &m, nil
 }
 
-func (r *mlflowRepo) ListIntegrations(ctx context.Context, projectID string, limit, offset int) ([]*mlflow.MLflowIntegration, error) {
-	query := `SELECT ` + mlflowIntegrationCols + ` FROM mlflow_integrations WHERE project_id=? AND deleted_at IS NULL ORDER BY name`
-	args := []any{projectID}
-	if limit > 0 {
-		query += " LIMIT ? OFFSET ?"
-		args = append(args, limit, offset)
-	}
-	var out []*mlflow.MLflowIntegration
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.SelectContext(ctx, &out, query, args...)
-	})
-	if out == nil {
-		out = []*mlflow.MLflowIntegration{}
-	}
-	return out, err
-}
-
-func (r *mlflowRepo) CountIntegrations(ctx context.Context, projectID string) (int, error) {
-	var count int
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.GetContext(ctx, &count, `SELECT COUNT(*) FROM mlflow_integrations WHERE project_id=? AND deleted_at IS NULL`, projectID)
-	})
-	return count, err
+func (r *mlflowRepo) ListIntegrations(ctx context.Context, projectID string, q listing.Query) (listing.Page[*mlflow.MLflowIntegration], error) {
+	return listsql.Read[*mlflow.MLflowIntegration](ctx, r, listsql.MLflowIntegrations, mlflowIntegrationCols, listsql.InProject(projectID).And("deleted_at IS NULL"), q)
 }
 
 func (r *mlflowRepo) UpdateIntegration(ctx context.Context, m *mlflow.MLflowIntegration) error {

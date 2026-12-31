@@ -21,6 +21,7 @@ import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
 import { createCopy } from '@/lib/copy'
 import { PROJECT_ROLE_ITEMS } from '@/features/access/types'
+import { ResourcePicker } from '@/shared/components/ResourcePicker'
 
 const memberSchema = z.object({
   username: z.string().trim().min(1, 'Username is required.'),
@@ -40,7 +41,7 @@ export default function MemberCreatePage() {
   const projectId = useProjectId()
   const navigate = useNavigate()
   const addMember = useAddMember()
-  const { data: candidates = [], isLoading: candidatesLoading } = useMemberCandidates()
+  const nobody = useMemberCandidates({ limit: 1 }).data?.total === 0
   const isSystemAdmin = useIsSystemAdmin()
   const [submitError, setSubmitError] = useState('')
   const {
@@ -80,33 +81,22 @@ export default function MemberCreatePage() {
             label="Username"
             htmlFor="member-username"
             error={errors.username?.message}
-            helperText={!candidatesLoading && candidates.length === 0 ? <NoAccounts isSystemAdmin={isSystemAdmin} /> : undefined}
+            helperText={nobody ? <NoAccounts isSystemAdmin={isSystemAdmin} /> : undefined}
           >
             <Controller
               name="username"
               control={control}
               render={({ field }) => (
-                // value must never be '' here — see MLflowIntegrationForm.tsx's
-                // Credential Select for the full explanation. `field.value`
-                // starts as '' (RHF's defaultValue), and @base-ui/react's
-                // Select decides controlled-vs-uncontrolled on first render
-                // only; feeding it a value later that differs from that
-                // first-render sentinel desyncs its display from onValueChange,
-                // so a selection appears to take but Add Member submits
-                // nothing. `null` is Base UI's real "controlled, no value"
-                // sentinel.
-                <Select value={field.value || null} onValueChange={v => field.onChange(v ?? '')} disabled={candidatesLoading}>
-                  <SelectTrigger id="member-username" size="sm" aria-invalid={!!errors.username}>
-                    <SelectValue placeholder={candidatesLoading ? 'Loading users…' : 'Select a user'} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {candidates.map(candidate => (
-                      <SelectItem key={candidate.username} value={candidate.username}>
-                        {candidate.username}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <ResourcePicker
+                  id="member-username"
+                  noun="users"
+                  useRows={useMemberCandidates}
+                  choice={({ username }) => ({ value: username, label: username })}
+                  value={field.value}
+                  onChange={field.onChange}
+                  placeholder="Select a user"
+                  aria-invalid={!!errors.username}
+                />
               )}
             />
           </FormField>
@@ -139,7 +129,7 @@ export default function MemberCreatePage() {
             noun="Member"
             pending={addMember.isPending}
             error={submitError}
-            disabled={candidates.length === 0}
+            disabled={nobody}
             onCancel={() => void navigate(listPath)}
           />
         </form>

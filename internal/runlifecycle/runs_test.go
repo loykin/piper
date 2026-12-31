@@ -100,13 +100,13 @@ func TestStartSweepCancelsStartedTrialsThroughQueue(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run.List: %v", err)
 	}
-	if len(runs) != 2 {
-		t.Fatalf("expected 2 started trials, got %d", len(runs))
+	if len(runs.Items) != 2 {
+		t.Fatalf("expected 2 started trials, got %d", len(runs.Items))
 	}
-	if names := []string{runs[0].Name, runs[1].Name}; !slices.Contains(names, "low") || !slices.Contains(names, "") {
+	if names := []string{runs.Items[0].Name, runs.Items[1].Name}; !slices.Contains(names, "low") || !slices.Contains(names, "") {
 		t.Fatalf("trial names = %q, want one low and one without", names)
 	}
-	for _, r := range runs {
+	for _, r := range runs.Items {
 		if q.IsTracking(r.ID) {
 			t.Fatalf("run %s still tracked by the queue", r.ID)
 		}
@@ -166,7 +166,7 @@ func TestDeclaredParametersAreCheckedBeforeAnyRun(t *testing.T) {
 	if !errors.Is(err, pipeline.ErrInvalidRunInput) || !strings.Contains(err.Error(), "lr must be at most 1") {
 		t.Errorf("StartRunFromAPI = %v, want a refusal", err)
 	}
-	if runs, err := repos.Run.List(ctx, "project-a", run.RunFilter{}); err != nil || len(runs) != 0 {
-		t.Errorf("runs = %d, %v; want none", len(runs), err)
+	if runs, err := repos.Run.List(ctx, "project-a", run.RunFilter{}); err != nil || len(runs.Items) != 0 {
+		t.Errorf("runs = %d, %v; want none", len(runs.Items), err)
 	}
 }

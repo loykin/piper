@@ -491,3 +491,13 @@ func TestTensorBoardRepo_SQLite(t *testing.T) {
 	t.Cleanup(func() { _ = repos.Close() })
 	repotest.TensorBoardRepoSuite(t, repos.Project, repos.TensorBoard)
 }
+
+func TestLists_SQLite(t *testing.T) {
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = repos.Close() })
+	repotest.ListSuite(t, repos)
+	repotest.ListRowSuite(t, repos)
+}

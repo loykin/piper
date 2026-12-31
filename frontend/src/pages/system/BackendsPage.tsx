@@ -37,7 +37,7 @@ export default function BackendsPage() {
   const credentialRef = store?.credential_ref ?? ''
   // Keep the credential storage.credentialRef names listed even when it is
   // disabled, so its "in use" badge does not vanish.
-  const storeCredentials = (credentialsQuery.data ?? [])
+  const storeCredentials = (credentialsQuery.data?.items ?? [])
     .filter(c => c.kind === credentialKind && (!c.disabled || c.name === credentialRef))
 
   function handleMemberChange(next: string) {

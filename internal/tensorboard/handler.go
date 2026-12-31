@@ -29,7 +29,7 @@ type Response struct {
 	Reason    string    `json:"reason"`
 	Endpoint  string    `json:"endpoint"`
 	Namespace string    `json:"namespace,omitempty"`
-	YAML      string    `json:"yaml"`
+	YAML      string    `json:"yaml,omitempty"`
 	CreatedBy string    `json:"created_by,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -37,6 +37,17 @@ type Response struct {
 
 // NewResponse returns tb as stored, its YAML included (ADR 0012).
 func NewResponse(tb *TensorBoard) Response { return Response(*tb) }
+
+// NewResponses is NewResponse for a list, without the YAML.
+func NewResponses(tbs []*TensorBoard) []Response {
+	out := make([]Response, 0, len(tbs))
+	for _, tb := range tbs {
+		row := NewResponse(tb)
+		row.YAML = ""
+		out = append(out, row)
+	}
+	return out
+}
 
 // CreateRequest is the body of POST /tensorboards.
 type CreateRequest struct {
@@ -91,26 +102,12 @@ func (h *Handler) find(c *gin.Context) *TensorBoard {
 
 // GET /tensorboards
 func (h *Handler) list(c *gin.Context) {
-	limit, offset := httpx.ParseLimitOffset(c)
-	ctx, projectID := c.Request.Context(), currentProjectID(c)
-	tbs, err := h.deps.Repo.List(ctx, projectID, limit, offset)
-	if err != nil {
-		httpx.InternalError(c, err)
+	q, ok := httpx.ListQuery(c)
+	if !ok {
 		return
 	}
-	if limit > 0 {
-		total, err := h.deps.Repo.Count(ctx, projectID)
-		if err != nil {
-			httpx.InternalError(c, err)
-			return
-		}
-		httpx.SetTotalCountHeader(c, limit, total)
-	}
-	out := make([]Response, 0, len(tbs))
-	for _, tb := range tbs {
-		out = append(out, NewResponse(tb))
-	}
-	c.JSON(http.StatusOK, out)
+	page, err := h.deps.Repo.List(c.Request.Context(), currentProjectID(c), q)
+	httpx.WriteList(c, page, err, NewResponses)
 }
 
 // POST /tensorboards

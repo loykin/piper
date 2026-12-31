@@ -1,9 +1,6 @@
 package federation
 
 import (
-	"net/http"
-	"strconv"
-
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/membertunnel"
 
@@ -32,44 +29,27 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 }
 
 // listMembers answers the directory with each Member's connection state,
-// joined from memory after the page is read. With limit it answers one page
-// and X-Total-Count.
+// joined from memory after the page is read.
 func (h *Handler) listMembers(c *gin.Context) {
-	limit, offset := httpx.ParseLimitOffset(c)
-	members, err := h.repo.ListMembers(c.Request.Context(), h.homeID, limit, offset)
-	if err != nil {
-		httpx.InternalError(c, err)
+	q, ok := httpx.ListQuery(c)
+	if !ok {
 		return
 	}
-	if limit > 0 {
-		total, err := h.repo.CountMembers(c.Request.Context(), h.homeID)
-		if err != nil {
-			httpx.InternalError(c, err)
-			return
+	page, err := h.repo.ListMembers(c.Request.Context(), h.homeID, q)
+	httpx.WriteList(c, page, err, func(members []*Member) []MemberResponse {
+		out := make([]MemberResponse, 0, len(members))
+		for _, member := range members {
+			out = append(out, NewMemberResponse(member, h.connection(member.ID)))
 		}
-		httpx.SetTotalCountHeader(c, limit, total)
-	}
-	out := make([]MemberResponse, 0, len(members))
-	for _, member := range members {
-		out = append(out, NewMemberResponse(member, h.connection(member.ID)))
-	}
-	c.JSON(http.StatusOK, out)
+		return out
+	})
 }
 
 func (h *Handler) listAuditEvents(c *gin.Context) {
-	limit := 100
-	if raw := c.Query("limit"); raw != "" {
-		parsed, err := strconv.Atoi(raw)
-		if err != nil || parsed < 1 || parsed > 500 {
-			httpx.Error(c, http.StatusBadRequest, "limit must be between 1 and 500")
-			return
-		}
-		limit = parsed
-	}
-	events, err := h.repo.ListAuditEvents(c.Request.Context(), h.homeID, limit)
-	if err != nil {
-		httpx.InternalError(c, err)
+	q, ok := httpx.ListQuery(c)
+	if !ok {
 		return
 	}
-	c.JSON(http.StatusOK, NewAuditEventResponses(events))
+	page, err := h.repo.ListAuditEvents(c.Request.Context(), h.homeID, q)
+	httpx.WriteList(c, page, err, NewAuditEventResponses)
 }

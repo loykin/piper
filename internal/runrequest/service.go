@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/notebook/execution"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/project"
@@ -190,14 +191,9 @@ func (s *Service) Get(ctx context.Context, projectID, id string) (*Request, erro
 	return r, err
 }
 
-// List returns a page of requests, newest first, and how many there are.
-func (s *Service) List(ctx context.Context, projectID string, limit, offset int) ([]*Request, int, error) {
-	list, err := s.deps.Repo.List(ctx, projectID, limit, offset)
-	if err != nil {
-		return nil, 0, err
-	}
-	total, err := s.deps.Repo.Count(ctx, projectID, "")
-	return list, total, err
+// List returns a page of requests, newest first.
+func (s *Service) List(ctx context.Context, projectID string, q listing.Query) (listing.Page[*Request], error) {
+	return s.deps.Repo.List(ctx, projectID, q)
 }
 
 // decide moves a waiting request to status, once.

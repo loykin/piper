@@ -7,7 +7,7 @@ import (
 
 	"github.com/loykin/piper/internal/auth"
 	"github.com/loykin/piper/internal/credential"
-	"github.com/loykin/piper/internal/history"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/serving"
@@ -189,19 +189,19 @@ func TestProjectDeleteDoesNotCascadeToHistory(t *testing.T) {
 		t.Fatalf("delete project: %v", err)
 	}
 
-	nbHist, err := repos.Notebook.ListHistory(ctx, proj.ID, history.Filter{})
+	nbHist, err := repos.Notebook.ListHistory(ctx, proj.ID, listing.Query{})
 	if err != nil {
 		t.Fatalf("list notebook history: %v", err)
 	}
-	if len(nbHist) != 1 {
-		t.Fatalf("notebook_history did not survive project deletion: got %d rows, want 1", len(nbHist))
+	if len(nbHist.Items) != 1 {
+		t.Fatalf("notebook_history did not survive project deletion: got %d rows, want 1", len(nbHist.Items))
 	}
 
-	svcHist, err := repos.Serving.ListHistory(ctx, proj.ID, history.Filter{})
+	svcHist, err := repos.Serving.ListHistory(ctx, proj.ID, listing.Query{})
 	if err != nil {
 		t.Fatalf("list service history: %v", err)
 	}
-	if len(svcHist) != 1 {
-		t.Fatalf("service_history did not survive project deletion: got %d rows, want 1", len(svcHist))
+	if len(svcHist.Items) != 1 {
+		t.Fatalf("service_history did not survive project deletion: got %d rows, want 1", len(svcHist.Items))
 	}
 }

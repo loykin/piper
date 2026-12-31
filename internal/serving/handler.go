@@ -9,7 +9,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/loykin/piper/internal/artifact"
 	"github.com/loykin/piper/internal/folderserver"
-	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/statsapi"
@@ -67,22 +66,12 @@ func (h *Handler) RegisterProxyRoutes(rg *gin.RouterGroup) {
 
 // GET /services
 func (h *Handler) listServices(c *gin.Context) {
-	limit, offset := httpx.ParseLimitOffset(c)
-	projectID := currentProjectID(c)
-	svcs, err := h.deps.Services.List(c.Request.Context(), projectID, limit, offset)
-	if err != nil {
-		httpx.InternalError(c, err)
+	q, ok := httpx.ListQuery(c)
+	if !ok {
 		return
 	}
-	if limit > 0 {
-		total, err := h.deps.Services.Count(c.Request.Context(), projectID)
-		if err != nil {
-			httpx.InternalError(c, err)
-			return
-		}
-		httpx.SetTotalCountHeader(c, limit, total)
-	}
-	c.JSON(http.StatusOK, NewServiceResponses(svcs))
+	page, err := h.deps.Services.List(c.Request.Context(), currentProjectID(c), q)
+	httpx.WriteList(c, page, err, NewServiceResponses)
 }
 
 // POST /services answers 409 service_exists for a name in use, unless the
@@ -129,22 +118,12 @@ func (h *Handler) createService(c *gin.Context) {
 
 // GET /services/history
 func (h *Handler) listServiceHistory(c *gin.Context) {
-	filter := history.FilterFromRequest(c)
-	projectID := currentProjectID(c)
-	records, err := h.deps.Services.ListHistory(c.Request.Context(), projectID, filter)
-	if err != nil {
-		httpx.InternalError(c, err)
+	q, ok := httpx.ListQuery(c)
+	if !ok {
 		return
 	}
-	if filter.Limit > 0 {
-		total, err := h.deps.Services.CountHistory(c.Request.Context(), projectID, filter)
-		if err != nil {
-			httpx.InternalError(c, err)
-			return
-		}
-		httpx.SetTotalCountHeader(c, filter.Limit, total)
-	}
-	c.JSON(http.StatusOK, NewServiceHistoryResponses(records))
+	page, err := h.deps.Services.ListHistory(c.Request.Context(), currentProjectID(c), q)
+	httpx.WriteList(c, page, err, NewServiceHistoryResponses)
 }
 
 // GET /services/:name

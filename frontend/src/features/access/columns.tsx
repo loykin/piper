@@ -27,3 +27,5 @@ export const userColumns: DataGridColumnDef<User>[] = [
     cell: ({ row }) => <UserStatus user={row.original} />,
   },
 ]
+
+export const userSorts = ['username', 'system_admin', 'disabled']

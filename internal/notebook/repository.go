@@ -4,8 +4,14 @@ import (
 	"context"
 	"time"
 
-	"github.com/loykin/piper/internal/history"
+	"github.com/loykin/piper/internal/listing"
 )
+
+// ServerFilter constrains a List of notebook servers.
+type ServerFilter struct {
+	VolumeID string // "" is any
+	listing.Query
+}
 
 // Repository is the persistence interface for NotebookServer records.
 type Repository interface {
@@ -25,12 +31,8 @@ type Repository interface {
 	ApplyStatusReport(ctx context.Context, projectID, name string, r StatusReport) (previousStatus string, err error)
 	// SetStatus sets status and the reason for it ("" when there is none).
 	SetStatus(ctx context.Context, projectID, name, status, reason string) error
-	// List returns notebooks for projectID, newest first. limit 0 means no
-	// limit; offset is only meaningful when limit > 0.
-	List(ctx context.Context, projectID string, limit, offset int) ([]*NotebookServer, error)
-	// Count returns the total number of notebooks for projectID, ignoring
-	// limit/offset.
-	Count(ctx context.Context, projectID string) (int, error)
+	// List returns notebooks for projectID, newest first.
+	List(ctx context.Context, projectID string, f ServerFilter) (listing.Page[*NotebookServer], error)
 	// Delete removes the notebook row. It records no history: the notebook's
 	// last run was recorded when it ended (FinishRun).
 	Delete(ctx context.Context, projectID, name string) error
@@ -46,12 +48,9 @@ type Repository interface {
 	// ended the run, so a run reported ended twice (Delete's stop racing the
 	// driver's own report) is recorded once.
 	FinishRun(ctx context.Context, projectID, name, status, reason string) (finished bool, err error)
-	// ListHistory returns the history rows of projectID that match f, most
+	// ListHistory returns the history rows of projectID that match q, most
 	// recently ended first.
-	ListHistory(ctx context.Context, projectID string, f history.Filter) ([]*NotebookHistory, error)
-	// CountHistory returns the number of history rows of projectID that
-	// match f's name, ignoring its limit and offset.
-	CountHistory(ctx context.Context, projectID string, f history.Filter) (int, error)
+	ListHistory(ctx context.Context, projectID string, q listing.Query) (listing.Page[*NotebookHistory], error)
 	// PurgeHistoryBefore deletes notebook_history rows whose stopped_at is
 	// strictly before cutoff, across all projects, and returns the number of
 	// rows removed. Used by the retention.TTLPurge job.

@@ -15,7 +15,6 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/notebook/execution/jupyter"
 	"github.com/loykin/piper/internal/project"
@@ -71,6 +70,7 @@ func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
 
 	if h.deps.Volumes != nil {
 		routes.Viewer.GET("/notebook-volumes", h.listVolumes)
+		routes.Viewer.GET("/notebook-volumes/:id", h.getVolume)
 		routes.Viewer.GET("/notebook-volumes/:id/files", h.listVolumeFiles)
 		routes.Viewer.GET("/notebook-volumes/:id/notebook-cells", h.listNotebookCells)
 		routes.Member.DELETE("/notebook-volumes/:id", h.purgeVolume)
@@ -92,22 +92,12 @@ func (h *Handler) RegisterProxyRoutes(rg *gin.RouterGroup) {
 
 // GET /notebooks
 func (h *Handler) listNotebooks(c *gin.Context) {
-	limit, offset := httpx.ParseLimitOffset(c)
-	projectID := currentProjectID(c)
-	nbs, err := h.deps.Notebooks.List(c.Request.Context(), projectID, limit, offset)
-	if err != nil {
-		httpx.InternalError(c, err)
+	q, ok := httpx.ListQuery(c)
+	if !ok {
 		return
 	}
-	if limit > 0 {
-		total, err := h.deps.Notebooks.Count(c.Request.Context(), projectID)
-		if err != nil {
-			httpx.InternalError(c, err)
-			return
-		}
-		httpx.SetTotalCountHeader(c, limit, total)
-	}
-	c.JSON(http.StatusOK, NewNotebookServerResponses(nbs))
+	page, err := h.deps.Notebooks.List(c.Request.Context(), currentProjectID(c), ServerFilter{VolumeID: c.Query("volume_id"), Query: q})
+	httpx.WriteList(c, page, err, NewNotebookServerResponses)
 }
 
 // POST /notebooks — body: {"yaml": "...", "volume_id": "optional-uuid"}
@@ -158,22 +148,12 @@ func (h *Handler) createNotebook(c *gin.Context) {
 
 // GET /notebooks/history
 func (h *Handler) listNotebookHistory(c *gin.Context) {
-	filter := history.FilterFromRequest(c)
-	projectID := currentProjectID(c)
-	records, err := h.deps.Notebooks.ListHistory(c.Request.Context(), projectID, filter)
-	if err != nil {
-		httpx.InternalError(c, err)
+	q, ok := httpx.ListQuery(c)
+	if !ok {
 		return
 	}
-	if filter.Limit > 0 {
-		total, err := h.deps.Notebooks.CountHistory(c.Request.Context(), projectID, filter)
-		if err != nil {
-			httpx.InternalError(c, err)
-			return
-		}
-		httpx.SetTotalCountHeader(c, filter.Limit, total)
-	}
-	c.JSON(http.StatusOK, NewNotebookHistoryResponses(records))
+	page, err := h.deps.Notebooks.ListHistory(c.Request.Context(), currentProjectID(c), q)
+	httpx.WriteList(c, page, err, NewNotebookHistoryResponses)
 }
 
 // GET /notebooks/:name
@@ -287,22 +267,21 @@ func writeLifecycleError(c *gin.Context, err error) {
 
 // GET /notebook-volumes — list all volumes for the current project.
 func (h *Handler) listVolumes(c *gin.Context) {
-	limit, offset := httpx.ParseLimitOffset(c)
-	projectID := currentProjectID(c)
-	vols, err := h.deps.Volumes.List(c.Request.Context(), projectID, limit, offset)
-	if err != nil {
-		httpx.InternalError(c, err)
+	q, ok := httpx.ListQuery(c)
+	if !ok {
 		return
 	}
-	if limit > 0 {
-		total, err := h.deps.Volumes.Count(c.Request.Context(), projectID)
-		if err != nil {
-			httpx.InternalError(c, err)
-			return
-		}
-		httpx.SetTotalCountHeader(c, limit, total)
+	page, err := h.deps.Volumes.List(c.Request.Context(), currentProjectID(c), VolumeFilter{Status: c.Query("status"), Query: q})
+	httpx.WriteList(c, page, err, NewNotebookVolumeResponses)
+}
+
+// GET /notebook-volumes/:id
+func (h *Handler) getVolume(c *gin.Context) {
+	vol, err := h.deps.Volumes.Get(c.Request.Context(), currentProjectID(c), c.Param("id"))
+	if httpx.LookupFailed(c, err, vol != nil, "volume not found") {
+		return
 	}
-	c.JSON(http.StatusOK, NewNotebookVolumeResponses(vols))
+	c.JSON(http.StatusOK, NotebookVolumeResponse(*vol))
 }
 
 // GET /notebook-volumes/:id/files — list files inside the volume's workspace.

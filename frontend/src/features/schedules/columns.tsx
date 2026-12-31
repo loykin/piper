@@ -6,11 +6,18 @@ import type { Run } from '@/features/runs/types'
 import { fmtDate } from '@/lib/format'
 
 export const scheduleColumns: DataGridColumnDef<Schedule>[] = [
-  // name column is overridden in WorkflowsPage to include version
   {
     accessorKey: 'name',
     header: 'Name',
     meta: { flex: 1, minWidth: 160 },
+    cell: ({ row: { original: schedule } }) => (
+      <span className="flex min-w-0 items-baseline gap-1.5">
+        <span className="truncate text-sm font-medium">{schedule.name}</span>
+        {!!schedule.template_version && (
+          <span className="shrink-0 text-xs text-muted-foreground" title={`${schedule.template_name} v${schedule.template_version}`}>v{schedule.template_version}</span>
+        )}
+      </span>
+    ),
   },
   {
     id: 'schedule',

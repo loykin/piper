@@ -8,33 +8,22 @@ import { schedulePipelineYaml } from './source'
 import { backgroundPolling } from '@/lib/query'
 import { runKeys } from '@/features/runs/hooks'
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue'
+import type { ListQuery } from '@/lib/api'
 
 export const scheduleKeys = {
   all: (projectId: string) => ['schedules', projectId] as const,
-  list: (projectId: string) => ['schedules', projectId, 'list'] as const,
-  listPaged: (projectId: string, limit: number, offset: number) => ['schedules', projectId, 'list', limit, offset] as const,
+  list: (projectId: string, query: ListQuery) => ['schedules', projectId, 'list', query] as const,
   nextRuns: (projectId: string, cron: string) => ['schedules', projectId, 'next-runs', cron] as const,
   one: (projectId: string, id: string) => ['schedules', projectId, id] as const,
 }
 
-export function useSchedules() {
+export function useSchedules(query: ListQuery) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: scheduleKeys.list(projectId),
-    queryFn: () => api.listSchedules(projectId),
+    queryKey: scheduleKeys.list(projectId, query),
+    queryFn: () => api.listSchedules(projectId, query),
     enabled: !!projectId,
-    ...backgroundPolling(5000),
-  })
-}
-
-/** Like `useSchedules`, but for a `limit`-paginated page — also returns `total`. */
-export function useSchedulesPaged(limit: number, offset: number) {
-  const projectId = useProjectId()
-  return useQuery({
-    queryKey: scheduleKeys.listPaged(projectId, limit, offset),
-    queryFn: () => api.listSchedulesPaged(projectId, limit, offset),
-    enabled: !!projectId,
-    placeholderData: (prev) => prev,
+    placeholderData: prev => prev,
     ...backgroundPolling(5000),
   })
 }

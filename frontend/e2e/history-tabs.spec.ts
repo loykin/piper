@@ -51,7 +51,7 @@ for (const tab of tabs) {
   test(`${tab.page} History tab lists ended instances with the common columns and opens a panel`, async ({ page }) => {
     const names: string[] = []
     await page.route(`**${tab.endpoint}?**`, route => {
-      const name = new URL(route.request().url()).searchParams.get('name') ?? ''
+      const name = new URL(route.request().url()).searchParams.get('search') ?? ''
       names.push(name)
       const items = tab.entry.name.includes(name) ? [tab.entry] : []
       return route.fulfill({ json: items, headers: { 'X-Total-Count': String(items.length) } })

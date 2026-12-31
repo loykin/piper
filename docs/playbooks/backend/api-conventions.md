@@ -34,6 +34,19 @@ must follow these rules so standalone and federated routing expose the same API.
   never `null` (`list_contract_test.go`) — and a detail endpoint
   returns its documented resource or detail envelope. Clients must not accept
   undocumented legacy response unions.
+- A list that can grow takes one query: `limit` (1 to 200, 50 when left out),
+  `offset`, `search` (contained, any case, taken literally), `sort` (a name of
+  the list, `-` in front for descending) and exact filters named like the
+  field. Anything else in the first four is 400, and `X-Total-Count` is always
+  sent. Read it with `httpx.ListQuery`, answer with `httpx.WriteList`, and
+  declare the list's searched columns, sort names and key in
+  `store/listsql/lists.go`, once for both databases. A repository's `List`
+  returns `listing.Page[T]`; a zero `listing.Query` is the whole list, for the
+  server's own use. A list bounded by its parent is named in
+  `boundedLists` (`TestListsShareOneContract`); everything else follows the rule
+  ([list-queries](../../design/list-queries.md)).
+- A row of a list has no YAML; the detail does. A row names what it points to
+  (a run its schedule), so that no page loads another list for a name.
 - A `POST` that creates one or more resources returns `201`, including action
   endpoints such as rerun, backfill, and new viewer creation. An
   idempotent viewer open that returns an already-running resource returns `200`,

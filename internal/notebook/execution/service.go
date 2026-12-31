@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/loykin/piper/internal/event"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/execution/jupyter"
 	"github.com/loykin/piper/internal/security"
@@ -433,19 +434,9 @@ func (s *Service) GetExecutionForNotebook(ctx context.Context, projectID, notebo
 	return exec, nil
 }
 
-// ListExecutions returns a page of execution history plus the total count
-// (for the X-Total-Count header, matching the rest of this codebase's list
-// endpoints).
-func (s *Service) ListExecutions(ctx context.Context, projectID, notebookName string, limit, offset int) ([]*NotebookExecution, int, error) {
-	list, err := s.deps.Repo.ListExecutions(ctx, projectID, notebookName, limit, offset)
-	if err != nil {
-		return nil, 0, err
-	}
-	total, err := s.deps.Repo.CountExecutions(ctx, projectID, notebookName)
-	if err != nil {
-		return nil, 0, err
-	}
-	return list, total, nil
+// ListExecutions returns a page of execution history.
+func (s *Service) ListExecutions(ctx context.Context, projectID, notebookName string, q listing.Query) (listing.Page[*NotebookExecution], error) {
+	return s.deps.Repo.ListExecutions(ctx, projectID, notebookName, q)
 }
 
 // CancelExecution cancels a not-yet-terminal execution (design doc §6.3, §7.3).

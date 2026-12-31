@@ -2,20 +2,21 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import * as api from './api'
 import { useProjectId } from '@/features/projects/context'
 import { backgroundPolling } from '@/lib/query'
+import type { ListQuery } from '@/lib/api'
 
 const tensorBoardKeys = {
   all: (projectId: string) => ['tensorboards', projectId] as const,
-  listPaged: (projectId: string, limit: number, offset: number) => ['tensorboards', projectId, 'list', limit, offset] as const,
+  list: (projectId: string, query: ListQuery) => ['tensorboards', projectId, 'list', query] as const,
   one: (projectId: string, name: string) => ['tensorboards', projectId, 'one', name] as const,
 }
 
-export function useTensorBoardsPaged(limit: number, offset: number) {
+export function useTensorBoards(query: ListQuery) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: tensorBoardKeys.listPaged(projectId, limit, offset),
-    queryFn: () => api.listTensorBoardsPaged(projectId, limit, offset),
+    queryKey: tensorBoardKeys.list(projectId, query),
+    queryFn: () => api.listTensorBoards(projectId, query),
     enabled: !!projectId,
-    placeholderData: (prev) => prev,
+    placeholderData: prev => prev,
     ...backgroundPolling(5000),
   })
 }

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/history"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/serving"
 )
@@ -124,8 +125,8 @@ spec:
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("model through the service = %d", resp.StatusCode)
 	}
-	ended, err := next.repos.Serving.ListHistory(ctx, projectID, history.Filter{Name: "web", Limit: 10})
-	if err != nil || len(ended) != 1 || ended[0].Status != serving.StatusStopped || ended[0].Reason != history.ReasonLost {
+	ended, err := next.repos.Serving.ListHistory(ctx, projectID, listing.Query{Search: "web", Limit: 10})
+	if err != nil || len(ended.Items) != 1 || ended.Items[0].Status != serving.StatusStopped || ended.Items[0].Reason != history.ReasonLost {
 		t.Errorf("history = %+v, %v; want the lost deployment", ended, err)
 	}
 	if svc := await(next, "gone", serving.StatusFailed); !strings.Contains(svc.Reason, "could not be started again") {

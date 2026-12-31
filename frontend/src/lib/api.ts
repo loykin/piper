@@ -71,8 +71,31 @@ async function request<T = unknown>(url: string, init?: RequestInit): Promise<T>
   return text ? (JSON.parse(text) as T) : (undefined as T)
 }
 
-/** One page of a paginated list endpoint. */
+/** One page of a list, and how many rows match. */
 export type Paged<T> = { items: T[]; total: number }
+
+/** What every list of the server takes (docs/playbooks/backend/api-conventions.md). */
+export interface ListQuery {
+  /** At most 200, 50 when left out. */
+  limit?: number
+  offset?: number
+  /** Contained in the columns the list searches. */
+  search?: string
+  /** A sort name of the list, with `-` in front for descending. */
+  sort?: string
+}
+
+/** The most rows one request answers. */
+export const MAX_ROWS = 200
+
+/** `path` with the parameters of `query` that say something; an array is sent once per value. */
+export function withQuery(path: string, query: object = {}): string {
+  const params = new URLSearchParams()
+  for (const [name, value] of Object.entries(query)) {
+    for (const each of Array.isArray(value) ? value : [value]) if (each) params.append(name, String(each))
+  }
+  return params.size > 0 ? `${path}?${params}` : path
+}
 
 /**
  * Thrown when a response doesn't match the list contract — not an array, or
@@ -104,10 +127,7 @@ async function requestListWithHeaders<T>(url: string): Promise<{ items: T[]; hea
   return { items: data as T[], headers: res.headers }
 }
 
-/**
- * GET a `limit`/`offset` paginated list. The server reports the total row
- * count (ignoring limit/offset) in `X-Total-Count` whenever `limit` is sent.
- */
+/** GET one page of a list; the server counts every row that matches in `X-Total-Count`. */
 async function requestPaged<T>(url: string): Promise<Paged<T>> {
   const res = await fetchOk(url)
   const header = res.headers.get('X-Total-Count')
@@ -136,7 +156,7 @@ export function encodePath(path: string): string {
 export const api = {
   get: <T>(path: string) => request<T>(path),
   getList: <T>(path: string) => requestList<T>(path),
-  getPaged: <T>(path: string) => requestPaged<T>(path),
+  getPaged: <T>(path: string, query?: object) => requestPaged<T>(withQuery(path, query)),
   getCursorList: <T>(path: string) => requestCursorList<T>(path),
   post: <T>(path: string, body?: unknown) =>
     request<T>(path, { method: 'POST', body: body !== undefined ? JSON.stringify(body) : undefined }),
@@ -157,7 +177,7 @@ export function projectApi(projectId: string) {
     get: <T>(path: string) => request<T>(`${base}${path}`),
     getList: <T>(path: string) => requestList<T>(`${base}${path}`),
     getListWithHeaders: <T>(path: string) => requestListWithHeaders<T>(`${base}${path}`),
-    getPaged: <T>(path: string) => requestPaged<T>(`${base}${path}`),
+    getPaged: <T>(path: string, query?: object) => requestPaged<T>(withQuery(`${base}${path}`, query)),
     getCursorList: <T>(path: string) => requestCursorList<T>(`${base}${path}`),
     post: <T>(path: string, body?: unknown) =>
       request<T>(`${base}${path}`, {

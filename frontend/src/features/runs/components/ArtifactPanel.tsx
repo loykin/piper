@@ -52,7 +52,7 @@ export function ArtifactPanel({ projectId, run, artifacts }: ArtifactPanelProps)
                       variant="outline"
                       size="sm"
                       aria-label={`Deploy ${sa.step}/${art.name}`}
-                      onClick={() => openWith('serving', sa.step, art.name, { image: taskImage(run.pipeline_yaml, sa.step) })}
+                      onClick={() => openWith('serving', sa.step, art.name, { image: taskImage(run.pipeline_yaml ?? '', sa.step) })}
                       className="h-6 px-2 text-xs"
                     >
                       Deploy

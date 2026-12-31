@@ -14,8 +14,10 @@ type ScheduleResponse struct {
 	ID                string     `json:"id"`
 	ProjectID         string     `json:"project_id"`
 	Name              string     `json:"name"`
-	PipelineYAML      string     `json:"pipeline_yaml"`
+	PipelineYAML      string     `json:"pipeline_yaml,omitempty"`
 	TemplateVersionID string     `json:"template_version_id,omitempty"`
+	TemplateName      string     `json:"template_name,omitempty"`
+	TemplateVersion   int        `json:"template_version,omitempty"`
 	ScheduleType      string     `json:"schedule_type"`
 	CronExpr          string     `json:"cron_expr,omitempty"`
 	Enabled           bool       `json:"enabled"`
@@ -35,6 +37,8 @@ func NewScheduleResponse(s *Schedule) ScheduleResponse {
 		Name:              s.Name,
 		PipelineYAML:      s.PipelineYAML,
 		TemplateVersionID: s.VersionID,
+		TemplateName:      s.TemplateName,
+		TemplateVersion:   s.TemplateVersion,
 		ScheduleType:      s.ScheduleType,
 		CronExpr:          s.CronExpr,
 		Enabled:           s.Enabled,
@@ -47,11 +51,14 @@ func NewScheduleResponse(s *Schedule) ScheduleResponse {
 	}
 }
 
-// NewScheduleResponses builds the API shape of each schedule; never nil.
+// NewScheduleResponses builds the API shape of each schedule of a list,
+// without its YAML, which GET /schedules/{id} answers; never nil.
 func NewScheduleResponses(schedules []*Schedule) []ScheduleResponse {
 	out := make([]ScheduleResponse, 0, len(schedules))
 	for _, s := range schedules {
-		out = append(out, NewScheduleResponse(s))
+		row := NewScheduleResponse(s)
+		row.PipelineYAML = ""
+		out = append(out, row)
 	}
 	return out
 }

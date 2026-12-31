@@ -3,6 +3,7 @@ package security
 import (
 	"context"
 	"errors"
+	"github.com/loykin/piper/internal/listing"
 )
 
 // User is the application-facing representation of a user account.
@@ -35,14 +36,20 @@ type UpdateUserInput struct {
 	Disabled    *bool
 }
 
+// PeopleFilter constrains a list of users or members.
+type PeopleFilter struct {
+	IDs []string // only these user ids; none is everybody
+	listing.Query
+}
+
 // UserDirectory provides read-only user discovery.
 type UserDirectory interface {
 	// GetUser returns (nil, nil) when there is no such user.
 	GetUser(ctx context.Context, userID string) (*User, error)
 	// ListUsers returns accounts the ones that wait for approval first,
-	// then newest first. limit 0 means no limit (return everything); offset is only meaningful when limit > 0.
-	ListUsers(ctx context.Context, limit, offset int) ([]*User, error)
-	// CountUsers returns the total number of accounts, ignoring limit/offset.
+	// then newest first.
+	ListUsers(ctx context.Context, f PeopleFilter) (listing.Page[*User], error)
+	// CountUsers returns the total number of accounts.
 	CountUsers(ctx context.Context) (int, error)
 }
 

@@ -18,7 +18,6 @@ import (
 // HandlerDeps holds all dependencies required by the schedule handler.
 type HandlerDeps struct {
 	Schedules Repository
-	Runs      run.Repository
 	Parse     func(yaml []byte) (*pipeline.Pipeline, error)
 	// Sched keeps the in-memory Scheduler in sync with DB changes.
 	// If nil, schedule mutations are persisted to DB only (useful in tests).
@@ -62,7 +61,6 @@ func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
 	routes.Viewer.GET("/schedules", h.listSchedules)
 	routes.Viewer.GET("/schedules/next-runs", h.previewNextRuns)
 	routes.Viewer.GET("/schedules/:id", h.getSchedule)
-	routes.Viewer.GET("/schedules/:id/runs", h.listScheduleRuns)
 
 	routes.Member.POST("/schedules", h.createSchedule)
 	routes.Member.PATCH("/schedules/:id", h.patchSchedule)
@@ -72,22 +70,12 @@ func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
 
 // GET /schedules
 func (h *Handler) listSchedules(c *gin.Context) {
-	limit, offset := httpx.ParseLimitOffset(c)
-	projectID := currentProjectID(c)
-	schedules, err := h.deps.Schedules.List(c.Request.Context(), projectID, limit, offset)
-	if err != nil {
-		httpx.InternalError(c, err)
+	q, ok := httpx.ListQuery(c)
+	if !ok {
 		return
 	}
-	if limit > 0 {
-		total, err := h.deps.Schedules.Count(c.Request.Context(), projectID)
-		if err != nil {
-			httpx.InternalError(c, err)
-			return
-		}
-		httpx.SetTotalCountHeader(c, limit, total)
-	}
-	c.JSON(http.StatusOK, NewScheduleResponses(schedules))
+	page, err := h.deps.Schedules.List(c.Request.Context(), currentProjectID(c), q)
+	httpx.WriteList(c, page, err, NewScheduleResponses)
 }
 
 // POST /schedules
@@ -301,19 +289,4 @@ func (h *Handler) backfillSchedule(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusCreated, BackfillResponse{RunIDs: runIDs})
-}
-
-// GET /schedules/:id/runs
-func (h *Handler) listScheduleRuns(c *gin.Context) {
-	id := c.Param("id")
-	if sc, err := h.deps.Schedules.Get(c.Request.Context(), currentProjectID(c), id); httpx.LookupFailed(c, err, sc != nil, "schedule not found") {
-		return
-	}
-	projectContext, _ := project.FromContext(c.Request.Context())
-	runs, err := h.deps.Runs.List(c.Request.Context(), projectContext.ID, run.RunFilter{ScheduleID: id})
-	if err != nil {
-		httpx.InternalError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, run.NewRunResponses(runs))
 }

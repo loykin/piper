@@ -214,16 +214,16 @@ func newUserListCmd(loader *cliconfig.Loader) *cobra.Command {
 			}
 			defer func() { _ = closeDB() }()
 
-			users, err := provider.ListUsers(context.Background(), 0, 0)
+			page, err := provider.ListUsers(context.Background(), security.PeopleFilter{})
 			if err != nil {
 				return err
 			}
-			if len(users) == 0 {
+			if page.Total == 0 {
 				fmt.Println("No users.")
 				return nil
 			}
 			fmt.Printf("%-36s  %-30s  %-5s  %s\n", "ID", "Username", "Admin", "Status")
-			for _, u := range users {
+			for _, u := range page.Items {
 				adminStr := ""
 				if u.SystemAdmin {
 					adminStr = "yes"

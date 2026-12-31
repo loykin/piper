@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { answerList } from './mock'
 
 const api = 'http://127.0.0.1:18080/api/projects/e2e'
 const ui = '/ui/projects/e2e'
@@ -149,9 +150,11 @@ test('an artifact with TensorBoard logs starts one, which is not a service', asy
 })
 
 test('the notebook form names the key a credential variable still needs', async ({ page }) => {
-  await page.route('**/api/projects/e2e/credentials', route => route.fulfill({ json: [{
+  const db = {
     name: 'db', kind: 'generic', keys: ['password'], disabled: false, created_at: '2026-10-21T00:00:00Z', updated_at: '2026-10-21T00:00:00Z',
-  }] }))
+  }
+  await page.route(url => url.pathname === '/api/projects/e2e/credentials', route => answerList(route, [db]))
+  await page.route(url => url.pathname === '/api/projects/e2e/credentials/db', route => route.fulfill({ json: db }))
   let submitted = 0
   await page.route('**/api/projects/e2e/notebooks', route => {
     if (route.request().method() === 'POST') submitted++

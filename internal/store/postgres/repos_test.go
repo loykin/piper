@@ -186,6 +186,12 @@ func TestExperimentChartRepo_Postgres(t *testing.T) {
 // A project whose MLflow integration has outbox events must still be
 // deletable: migration 00048 makes the outbox FK cascade. Run against real
 // Postgres because the migration relies on the implicit constraint name.
+func TestLists_Postgres(t *testing.T) {
+	repos := openPostgresRepos(t)
+	repotest.ListSuite(t, repos)
+	repotest.ListRowSuite(t, repos)
+}
+
 func TestNotebookRepoRuns_Postgres(t *testing.T) {
 	ctx := context.Background()
 	repos := openPostgresRepos(t)
@@ -195,17 +201,6 @@ func TestNotebookRepoRuns_Postgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	repotest.NotebookRunSuite(t, repos.Notebook, projectID)
-}
-
-func TestHistoryFilter_Postgres(t *testing.T) {
-	ctx := context.Background()
-	repos := openPostgresRepos(t)
-
-	const projectID = "history-filter"
-	if err := repos.Project.Create(ctx, projectID); err != nil {
-		t.Fatal(err)
-	}
-	repotest.HistoryFilterSuite(t, repos.Notebook, repos.Serving, projectID)
 }
 
 func TestNotebookRepoRuntime_Postgres(t *testing.T) {

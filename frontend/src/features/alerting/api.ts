@@ -1,9 +1,8 @@
-import { projectApi, type Paged } from '@/lib/api'
+import { projectApi, type ListQuery, type Paged } from '@/lib/api'
 import type { AlertRule, CreateAlertRuleRequest, PatchAlertRuleRequest } from './types'
 
-export async function listAlertRules(projectId: string, limit: number, offset: number): Promise<Paged<AlertRule>> {
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
-  return projectApi(projectId).getPaged<AlertRule>(`/alert-rules?${params}`)
+export async function listAlertRules(projectId: string, query: ListQuery): Promise<Paged<AlertRule>> {
+  return projectApi(projectId).getPaged<AlertRule>('/alert-rules', query)
 }
 
 export function getAlertRule(projectId: string, id: string): Promise<AlertRule> {

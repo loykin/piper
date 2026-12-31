@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/loykin/piper/internal/auth"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/security"
 )
 
@@ -51,8 +52,8 @@ func UserRepoSuite(t *testing.T, users auth.UserRepository) {
 	if n, err := users.CountPending(ctx); err != nil || n != before+1 {
 		t.Fatalf("CountPending = %d, %v; want %d", n, err, before+1)
 	}
-	list, err := users.List(ctx, 1, 0)
-	if err != nil || len(list) != 1 || !list[0].Pending || !list[0].MustChangePassword {
+	list, err := users.List(ctx, security.PeopleFilter{Query: listing.Query{Limit: 1}})
+	if err != nil || len(list.Items) != 1 || !list.Items[0].Pending || !list.Items[0].MustChangePassword {
 		t.Fatalf("List starts with %+v, %v; want a pending account", list, err)
 	}
 	waiting.Pending, waiting.MustChangePassword, waiting.SystemAdmin, waiting.Disabled, waiting.PasswordHash = false, false, true, true, "new"

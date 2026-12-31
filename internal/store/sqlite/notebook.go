@@ -11,8 +11,9 @@ import (
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
 
-	"github.com/loykin/piper/internal/history"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/notebook"
+	"github.com/loykin/piper/internal/store/listsql"
 )
 
 type notebookRepo struct{ sqlxadapter.Source }
@@ -99,29 +100,8 @@ func (r *notebookRepo) SetStatus(ctx context.Context, projectID, name, status, r
 	})
 }
 
-func (r *notebookRepo) List(ctx context.Context, projectID string, limit, offset int) ([]*notebook.NotebookServer, error) {
-	query := `SELECT ` + notebookCols + ` FROM notebook_servers WHERE project_id=? ORDER BY created_at DESC`
-	args := []any{projectID}
-	if limit > 0 {
-		query += " LIMIT ? OFFSET ?"
-		args = append(args, limit, offset)
-	}
-	var out []*notebook.NotebookServer
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.SelectContext(ctx, &out, query, args...)
-	})
-	if out == nil {
-		out = []*notebook.NotebookServer{}
-	}
-	return out, err
-}
-
-func (r *notebookRepo) Count(ctx context.Context, projectID string) (int, error) {
-	var count int
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.GetContext(ctx, &count, `SELECT COUNT(*) FROM notebook_servers WHERE project_id=?`, projectID)
-	})
-	return count, err
+func (r *notebookRepo) List(ctx context.Context, projectID string, f notebook.ServerFilter) (listing.Page[*notebook.NotebookServer], error) {
+	return listsql.Read[*notebook.NotebookServer](ctx, r, listsql.Notebooks, notebookCols, listsql.InProject(projectID).Equal("volume_id", f.VolumeID), f.Query)
 }
 
 func (r *notebookRepo) GetByVolumeID(ctx context.Context, projectID, volumeID string) (*notebook.NotebookServer, error) {
@@ -209,32 +189,9 @@ func (r *notebookRepo) FinishRun(ctx context.Context, projectID, name, status, r
 	return finished, err
 }
 
-func (r *notebookRepo) ListHistory(ctx context.Context, projectID string, f history.Filter) ([]*notebook.NotebookHistory, error) {
-	where, args := historyWhere(projectID, f)
-	query := `SELECT id, project_id, name, status, env, work_dir, volume_id, reason, yaml, created_by, deployed_at, stopped_at
-		 FROM notebook_history WHERE ` + where + ` ORDER BY stopped_at DESC`
-	if f.Limit > 0 {
-		query += " LIMIT ? OFFSET ?"
-		args = append(args, f.Limit, f.Offset)
-	}
-	var out []*notebook.NotebookHistory
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.SelectContext(ctx, &out, query, args...)
-	})
-	if out == nil {
-		out = []*notebook.NotebookHistory{}
-	}
-	return out, err
-}
-
-func (r *notebookRepo) CountHistory(ctx context.Context, projectID string, f history.Filter) (int, error) {
-	where, args := historyWhere(projectID, f)
-	query := `SELECT COUNT(*) FROM notebook_history WHERE ` + where
-	var count int
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.GetContext(ctx, &count, query, args...)
-	})
-	return count, err
+func (r *notebookRepo) ListHistory(ctx context.Context, projectID string, q listing.Query) (listing.Page[*notebook.NotebookHistory], error) {
+	const columns = `id, project_id, name, status, env, work_dir, volume_id, reason, yaml, created_by, deployed_at, stopped_at`
+	return listsql.Read[*notebook.NotebookHistory](ctx, r, listsql.NotebookHistory, columns, listsql.InProject(projectID), q)
 }
 
 func (r *notebookRepo) PurgeHistoryBefore(ctx context.Context, cutoff time.Time) (int64, error) {

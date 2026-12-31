@@ -138,6 +138,7 @@ var openAPISchemaTypes = []schemaBinding{
 	{"RunDetail", goTypeOf[run.RunDetailResponse](), responseSchema},
 	{"RunStatus", goTypeOf[run.RunStatusResponse](), responseSchema},
 	{"Step", goTypeOf[run.StepResponse](), responseSchema},
+	{"PipelineSummary", goTypeOf[run.PipelineSummaryResponse](), responseSchema},
 	{"ExperimentSummary", goTypeOf[run.ExperimentSummaryResponse](), responseSchema},
 	{"LogLine", goTypeOf[statsapi.LogLineResponse](), responseSchema},
 	{"RunMetric", goTypeOf[run.MetricPointResponse](), responseSchema},

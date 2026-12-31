@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/loykin/piper/internal/credential"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/nameid"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline"
@@ -448,19 +449,19 @@ func (m *Manager) RetryRun(ctx context.Context, projectID, runID string) error {
 // baremetal and docker, the next pod's download on k8s), and Restart starts
 // it from the same run again.
 func (m *Manager) runsInUse(ctx context.Context, projectID string) (map[string]bool, error) {
-	services, err := m.deps.ServingRepo.List(ctx, projectID, 0, 0)
+	services, err := m.deps.ServingRepo.List(ctx, projectID, listing.Query{})
 	if err != nil {
 		return nil, fmt.Errorf("list services: %w", err)
 	}
-	tbs, err := m.deps.TensorBoardRepo.List(ctx, projectID, 0, 0)
+	tbs, err := m.deps.TensorBoardRepo.List(ctx, projectID, listing.Query{})
 	if err != nil {
 		return nil, fmt.Errorf("list tensorboards: %w", err)
 	}
-	used := make(map[string]bool, len(services)+len(tbs))
-	for _, svc := range services {
+	used := make(map[string]bool, services.Total+tbs.Total)
+	for _, svc := range services.Items {
 		used[svc.RunID] = true // "" for an upload: no run has it
 	}
-	for _, tb := range tbs {
+	for _, tb := range tbs.Items {
 		used[tb.RunID] = true
 	}
 	return used, nil

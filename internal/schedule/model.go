@@ -27,4 +27,7 @@ type Schedule struct {
 	ParamsJSON   string     `db:"params_json"`
 	CreatedAt    time.Time  `db:"created_at"`
 	UpdatedAt    time.Time  `db:"updated_at"`
+	// TemplateName and TemplateVersion say what VersionID is; read with the schedule.
+	TemplateName    string `db:"template_name"`
+	TemplateVersion int    `db:"template_version"`
 }

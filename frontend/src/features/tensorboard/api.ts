@@ -1,11 +1,10 @@
 import type { CreateTensorBoardRequest, TensorBoard } from './types'
-import { projectApi, type Paged } from '@/lib/api'
+import { projectApi, type ListQuery, type Paged } from '@/lib/api'
 
 const path = (name: string) => `/tensorboards/${encodeURIComponent(name)}`
 
-export async function listTensorBoardsPaged(projectId: string, limit: number, offset: number): Promise<Paged<TensorBoard>> {
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
-  return projectApi(projectId).getPaged<TensorBoard>(`/tensorboards?${params.toString()}`)
+export async function listTensorBoards(projectId: string, query: ListQuery): Promise<Paged<TensorBoard>> {
+  return projectApi(projectId).getPaged<TensorBoard>('/tensorboards', query)
 }
 
 export async function getTensorBoard(projectId: string, name: string): Promise<TensorBoard> {

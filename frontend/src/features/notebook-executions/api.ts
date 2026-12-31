@@ -1,10 +1,13 @@
-import { projectApi } from '@/lib/api'
+import { projectApi, type ListQuery } from '@/lib/api'
 import type { ExecutionPolicyChange, ExecutionPolicySetting, NotebookExecution, NotebookExecutionCells } from './types'
 
-export async function listNotebookExecutions(projectId: string, limit: number, offset: number, notebook?: string) {
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
-  if (notebook) params.set('notebook', notebook)
-  return projectApi(projectId).getPaged<NotebookExecution>(`/notebook-executions?${params}`)
+export interface ExecutionQuery extends ListQuery {
+  /** The name of a notebook server. */
+  notebook?: string
+}
+
+export async function listNotebookExecutions(projectId: string, query: ExecutionQuery) {
+  return projectApi(projectId).getPaged<NotebookExecution>('/notebook-executions', query)
 }
 
 export function getNotebookExecution(projectId: string, id: string) {

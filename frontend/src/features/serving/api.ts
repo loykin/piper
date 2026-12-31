@@ -1,20 +1,10 @@
 export type { CreateServiceRequest, Service, ServiceHistory } from './types'
 
 import type { CreateServiceRequest, Service, ServiceHistory } from './types'
-import { projectApi, type Paged } from '@/lib/api'
+import { projectApi, type ListQuery, type Paged } from '@/lib/api'
 
-export async function listServing(projectId: string): Promise<Service[]> {
-  return projectApi(projectId).getList<Service>('/services')
-}
-
-/**
- * Like `listServing`, but for a `limit`-paginated page — also returns the
- * total row count matching the filter (ignoring limit/offset), read from the
- * `X-Total-Count` response header the server only sets when a limit was sent.
- */
-export async function listServingPaged(projectId: string, limit: number, offset: number): Promise<Paged<Service>> {
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
-  return projectApi(projectId).getPaged<Service>(`/services?${params.toString()}`)
+export async function listServices(projectId: string, query: ListQuery): Promise<Paged<Service>> {
+  return projectApi(projectId).getPaged<Service>('/services', query)
 }
 
 export async function getServing(projectId: string, name: string): Promise<Service> {
@@ -35,11 +25,8 @@ export async function restartServing(projectId: string, name: string): Promise<v
   return projectApi(projectId).post(`/services/${encodeURIComponent(name)}/restart`)
 }
 
-/** One page of ended deployments whose name contains `name` (filtered by the server). */
-export async function listServingHistoryPaged(projectId: string, name: string, limit: number, offset: number): Promise<Paged<ServiceHistory>> {
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
-  if (name) params.set('name', name)
-  return projectApi(projectId).getPaged<ServiceHistory>(`/services/history?${params.toString()}`)
+export async function listServingHistory(projectId: string, query: ListQuery): Promise<Paged<ServiceHistory>> {
+  return projectApi(projectId).getPaged<ServiceHistory>('/services/history', query)
 }
 
 /** Browser proxy URL of a service's own root; its `endpoint` is reachable only next to the runtime. */

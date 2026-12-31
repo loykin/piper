@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/security"
 )
 
@@ -30,19 +31,16 @@ func (s *userDirectoryStub) GetUser(_ context.Context, userID string) (*security
 	return nil, nil
 }
 
-func (s *userDirectoryStub) ListUsers(context.Context, int, int) ([]*security.User, error) {
-	return s.users, nil
+func (s *userDirectoryStub) ListUsers(context.Context, security.PeopleFilter) (listing.Page[*security.User], error) {
+	return listing.All(s.users), nil
 }
 
 func (s *userDirectoryStub) CountUsers(context.Context) (int, error) {
 	return len(s.users), nil
 }
 
-func (s *memberManagerStub) ListMembers(context.Context, string, int, int) ([]*security.ProjectMember, error) {
-	return s.members, nil
-}
-func (s *memberManagerStub) CountMembers(context.Context, string) (int, error) {
-	return len(s.members), nil
+func (s *memberManagerStub) ListMembers(context.Context, string, security.PeopleFilter) (listing.Page[*security.ProjectMember], error) {
+	return listing.All(s.members), nil
 }
 func (s *memberManagerStub) AddMember(context.Context, *security.ProjectMember) error {
 	return nil

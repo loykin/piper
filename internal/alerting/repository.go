@@ -3,6 +3,7 @@ package alerting
 import (
 	"context"
 	"errors"
+	"github.com/loykin/piper/internal/listing"
 	"time"
 )
 
@@ -15,8 +16,7 @@ var (
 type Repository interface {
 	Create(context.Context, *Rule) error
 	Get(ctx context.Context, projectID, id string) (*Rule, error)
-	List(ctx context.Context, projectID string, limit, offset int) ([]*Rule, error)
-	Count(ctx context.Context, projectID string) (int, error)
+	List(ctx context.Context, projectID string, q listing.Query) (listing.Page[*Rule], error)
 	ListEnabled(context.Context) ([]*Rule, error)
 	Update(context.Context, *Rule) error
 	Delete(ctx context.Context, projectID, id string) error

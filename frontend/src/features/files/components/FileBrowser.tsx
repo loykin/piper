@@ -1,25 +1,20 @@
 import { useMemo, useRef, useState } from 'react'
-import { Download, Eye, File, Folder, RefreshCw, Search, Trash2, Upload } from 'lucide-react'
-import { DataBodyTemplate } from '@loykin/designkit'
-import { DataGrid, DataGridPaginationBar, type DataGridColumnDef } from '@loykin/gridkit'
-import { FilterInput } from '@loykin/filter-input'
+import { Download, Eye, File, Folder, RefreshCw, Trash2, Upload } from 'lucide-react'
+import type { DataGridColumnDef } from '@loykin/gridkit'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { fileURL } from '@/features/files/api'
-import { useDeleteFiles, useFilesPaged, useUploadFiles } from '@/features/files/hooks'
+import { useDeleteFiles, useFiles, useUploadFiles } from '@/features/files/hooks'
 import type { FileEntry } from '@/features/files/types'
 import { useCan } from '@/features/projects/access'
 import { errorMessage, fmtBytes, fmtDate } from '@/lib/format'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { FilePreviewDialog } from '@/shared/components/FilePreviewDialog'
 import type { PreviewFile } from '@/shared/filePreview'
-import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
+import { ResourceList } from '@/shared/components/ResourceList'
 import { RowActions } from '@/shared/components/RowActions'
-import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue'
+import { useListState } from '@/shared/hooks/useListState'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
-import { resourceState } from '@/shared/queryState'
-
-const PAGE_SIZE = 20
 
 function baseName(entry: FileEntry): string {
   return entry.path.replace(/\/$/, '').split('/').at(-1) ?? ''
@@ -45,14 +40,11 @@ export function FileBrowser({ projectId, folder, onOpenFolder }: {
   const canUpload = can('PUT /files/{path}')
   const uploadFiles = useUploadFiles()
   const fileInput = useRef<HTMLInputElement>(null)
-  const [pageIndex, setPageIndex] = useState(0)
-  const [search, setSearch] = useState('')
-  const begins = useDebouncedValue(search.trim())
+  const list = useListState()
   const prefix = folder && `${folder}/`
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [preview, setPreview] = useState<PreviewFile | null>(null)
-  const query = useFilesPaged(prefix + begins, PAGE_SIZE, pageIndex * PAGE_SIZE)
-  const total = query.data?.total ?? 0
+  const query = useFiles({ ...list.query, prefix })
   const entries = query.data?.items ?? []
   // Only what is on screen can be deleted together.
   const selectedEntries = entries.filter(e => selected.has(e.path))
@@ -114,20 +106,16 @@ export function FileBrowser({ projectId, folder, onOpenFolder }: {
 
   const targets = deleteTarget.target ?? []
   const only = targets.length === 1 ? targets[0] : undefined
-  const failed = query.isError && resourceState(query) === 'failed'
 
   return (
     <>
-      <DataBodyTemplate.Resource
-        toolbarLeft={
-          <div className="w-52">
-            <FilterInput
-              config={{ key: 'fileSearch', type: 'text', placeholder: 'Name begins with…', display: { size: 'sm', leadingIcon: <Search /> } }}
-              value={search}
-              onChange={v => { setSearch(typeof v === 'string' ? v : ''); setPageIndex(0) }}
-            />
-          </div>
-        }
+      <ResourceList
+        list={list}
+        query={query}
+        columns={columns}
+        noun="files"
+        searchPlaceholder="Search this folder…"
+        empty="No files here."
         toolbarRight={
           <>
             {canDelete && selectedEntries.length > 0 && (
@@ -161,43 +149,23 @@ export function FileBrowser({ projectId, folder, onOpenFolder }: {
             </Button>
           </>
         }
-        notice={failed
-          ? <QueryErrorNotice message="Failed to load files" error={query.error} onRetry={() => void query.refetch()} />
-          : uploadFiles.isError && <p role="alert" className="text-sm text-destructive">Upload failed: {errorMessage(uploadFiles.error)}</p>}
-      >
-        <DataGrid
-          data={query.isError ? [] : entries}
-          columns={columns}
-          isLoading={query.isPending}
-          emptyMessage={failed ? undefined : 'No files here.'}
-          tableWidthMode="fill-last"
-          rowHeight={44}
-          rowCursor
-          onRowClick={entry => {
-            if (entry.is_dir) onOpenFolder(entry.path)
-            else setPreview({ title: entry.path, url: fileURL(projectId, entry.path), size: entry.size })
-          }}
-          checkboxConfig={canDelete ? {
-            getRowId: entry => entry.path,
-            selectedIds: selected,
-            onSelectAll: (rows, checked) => setSelected(new Set(checked ? rows.map(row => row.original.path) : [])),
-            onSelectOne: (path, checked) => setSelected(prev => {
-              const next = new Set(prev)
-              if (checked) next.add(path)
-              else next.delete(path)
-              return next
-            }),
-          } : undefined}
-          classNames={{ footer: 'pt-3' }}
-          pagination={{
-            pageSize: PAGE_SIZE,
-            pageIndex,
-            pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
-            onPageChange: index => { setPageIndex(index); setSelected(new Set()) },
-          }}
-          footer={(table) => <DataGridPaginationBar table={table} totalCount={total} />}
-        />
-      </DataBodyTemplate.Resource>
+        notice={uploadFiles.isError && <p role="alert" className="text-sm text-destructive">Upload failed: {errorMessage(uploadFiles.error)}</p>}
+        onRowClick={entry => {
+          if (entry.is_dir) onOpenFolder(entry.path)
+          else setPreview({ title: entry.path, url: fileURL(projectId, entry.path), size: entry.size })
+        }}
+        grid={{ checkboxConfig: canDelete ? {
+          getRowId: entry => entry.path,
+          selectedIds: selected,
+          onSelectAll: (rows, checked) => setSelected(new Set(checked ? rows.map(row => row.original.path) : [])),
+          onSelectOne: (path, checked) => setSelected(prev => {
+            const next = new Set(prev)
+            if (checked) next.add(path)
+            else next.delete(path)
+            return next
+          }),
+        } : undefined }}
+      />
 
       <FilePreviewDialog file={preview} onClose={() => setPreview(null)} />
 

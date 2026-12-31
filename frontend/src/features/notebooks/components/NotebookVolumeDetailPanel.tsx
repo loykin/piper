@@ -4,7 +4,7 @@ import { IconButton } from '@/components/ui/icon-button'
 import { CopyableId } from '@/shared/components/CopyableId'
 import StatusBadge from '@/shared/components/StatusBadge'
 import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPlaceholder'
-import { useNotebookVolumes } from '@/features/notebooks/hooks'
+import { useNotebookVolume } from '@/features/notebooks/hooks'
 import type { NotebookVolume } from '@/features/notebooks/types'
 import { fmtDate } from '@/lib/format'
 import { useCan } from '@/features/projects/access'
@@ -15,13 +15,10 @@ interface NotebookVolumeDetailPanelProps {
   onPurge: (volume: NotebookVolume) => void
 }
 
-// There is no single-volume endpoint; the (polled) project volume list is
-// small and also keeps the status badge live.
 export function NotebookVolumeDetailPanel({ id, onAttach, onPurge }: NotebookVolumeDetailPanelProps) {
   const can = useCan()
-  const query = useNotebookVolumes()
-  const volumes = query.data
-  const volume = volumes?.find(v => v.id === id)
+  const query = useNotebookVolume(id)
+  const volume = query.data
   if (!volume) return <PanelPlaceholder query={query} noun="volume" />
 
   return (

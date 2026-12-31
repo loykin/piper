@@ -1,16 +1,15 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ApiError } from '@/lib/api'
+import { ApiError, MAX_ROWS, type ListQuery } from '@/lib/api'
 import { backgroundPolling } from '@/lib/query'
-import { listFederationMembers, listFederationMembersPaged } from './api'
+import { listFederationMembers } from './api'
 import { resolveMemberChoices, type MemberChoices } from './members'
 
 /** How often a Member's connection state is re-read: it changes as Members connect and disconnect. */
 const CONNECTION_POLL_MS = 10_000
 
 export const federationKeys = {
-  members: () => ['federation', 'members'] as const,
-  membersPaged: (limit: number, offset: number) => ['federation', 'members', 'paged', limit, offset] as const,
+  members: (query: ListQuery) => ['federation', 'members', query] as const,
 }
 
 // A Home without federation routes answers 404, which a retry cannot
@@ -19,21 +18,11 @@ function retryTransient(failureCount: number, error: Error) {
   return !(error instanceof ApiError && error.status >= 400 && error.status < 500) && failureCount < 1
 }
 
-/** Every Member of this Home with its connection state, polled. */
-export function useFederationMembers() {
+/** The Members of this Home with their connection state, polled. */
+export function useFederationMembers(query: ListQuery) {
   return useQuery({
-    queryKey: federationKeys.members(),
-    queryFn: listFederationMembers,
-    retry: retryTransient,
-    ...backgroundPolling(CONNECTION_POLL_MS),
-  })
-}
-
-/** One page of the Members list, polled. */
-export function useFederationMembersPaged(limit: number, offset: number) {
-  return useQuery({
-    queryKey: federationKeys.membersPaged(limit, offset),
-    queryFn: () => listFederationMembersPaged(limit, offset),
+    queryKey: federationKeys.members(query),
+    queryFn: () => listFederationMembers(query),
     placeholderData: (prev) => prev,
     retry: retryTransient,
     ...backgroundPolling(CONNECTION_POLL_MS),
@@ -48,9 +37,9 @@ export type { MemberChoices } from './members'
  * see resolveMemberChoices.
  */
 export function useMemberChoices(): MemberChoices {
-  const query = useFederationMembers()
+  const query = useFederationMembers({ limit: MAX_ROWS })
   return useMemo(
-    () => resolveMemberChoices(query.data, query.isError, query.isLoading),
-    [query.data, query.isError, query.isLoading],
+    () => resolveMemberChoices(query.data?.items, query.isError, query.isLoading),
+    [query.data?.items, query.isError, query.isLoading],
   )
 }

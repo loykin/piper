@@ -270,7 +270,7 @@ func TestStartRunAppliesTheRuntimesPipelineGate(t *testing.T) {
 				t.Fatalf("StartRunFromAPI() error = %v, want invalid run input containing %q", err, tc.want)
 			}
 			runs, err := tc.p.repos.Run.List(ctx, project.DefaultID, run.RunFilter{})
-			if err != nil || len(runs) != 0 {
+			if err != nil || len(runs.Items) != 0 {
 				t.Fatalf("runs = %v, %v; want none", runs, err)
 			}
 		})

@@ -72,7 +72,14 @@ func (h *Handler) get(c *gin.Context) {
 	if httpx.LookupFailed(c, err, t != nil, "pipeline template version not found") {
 		return
 	}
-	c.JSON(http.StatusOK, NewTemplateResponse(t))
+	out := NewTemplateResponse(t)
+	if t.ClientID != "" {
+		if out.PersonVersionID, err = h.deps.Templates.LastByPerson(c.Request.Context(), t); err != nil {
+			httpx.InternalError(c, err)
+			return
+		}
+	}
+	c.JSON(http.StatusOK, out)
 }
 
 // POST /pipeline-templates — submit a new pipeline template
@@ -101,25 +108,16 @@ func (h *Handler) submit(c *gin.Context) {
 	}
 }
 
-// GET /pipeline-templates — list templates
+// GET /pipeline-templates — list template versions, with latest=true one row
+// for each name
 func (h *Handler) list(c *gin.Context) {
-	f := Filter{Name: c.Query("name")}
-	f.Limit, f.Offset = httpx.ParseLimitOffset(c)
 	projectContext, _ := project.FromContext(c.Request.Context())
-	templates, err := h.deps.Templates.List(c.Request.Context(), projectContext.ID, f)
-	if err != nil {
-		httpx.InternalError(c, err)
+	q, ok := httpx.ListQuery(c)
+	if !ok {
 		return
 	}
-	if f.Limit > 0 {
-		total, err := h.deps.Templates.Count(c.Request.Context(), projectContext.ID, f)
-		if err != nil {
-			httpx.InternalError(c, err)
-			return
-		}
-		httpx.SetTotalCountHeader(c, f.Limit, total)
-	}
-	c.JSON(http.StatusOK, NewTemplateResponses(templates))
+	page, err := h.deps.Templates.List(c.Request.Context(), projectContext.ID, Filter{Name: c.Query("name"), Latest: c.Query("latest") == "true", Query: q})
+	httpx.WriteList(c, page, err, NewTemplateResponses)
 }
 
 // DELETE /pipeline-templates/:id — delete template and its S3 snapshot

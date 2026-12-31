@@ -11,6 +11,7 @@ import {
   useRouterState,
 } from '@tanstack/react-router'
 import { useStyleInjector } from '@loykin/designkit'
+import { MAX_ROWS } from '@/lib/api'
 import { Link, useLocation, useNavigate } from '@/lib/router'
 import { buttonVariants } from '@/components/ui/button'
 import {
@@ -110,8 +111,9 @@ function initialDarkMode() {
 // Nobody is told when somebody signs up, so the menu shows how many wait.
 function PendingUsersBadge() {
   const { capabilities } = useAuth()
-  const { data = [] } = useUsers(capabilities?.sign_up === true)
-  const waiting = data.filter(user => user.pending).length
+  // Those who wait come first.
+  const { data } = useUsers({ limit: MAX_ROWS }, capabilities?.sign_up === true)
+  const waiting = data?.items.filter(user => user.pending).length ?? 0
   return waiting > 0 && <SidebarMenuBadge aria-label={`${waiting} awaiting approval`}>{waiting}</SidebarMenuBadge>
 }
 
@@ -631,6 +633,12 @@ const routeTree = rootRoute.addChildren([
 export const router = createRouter({
   routeTree,
   basepath: '/ui',
+  // The search of an address is plain text: the default writes "2" as a JSON string.
+  parseSearch: search => Object.fromEntries(new URLSearchParams(search)),
+  stringifySearch: search => {
+    const text = new URLSearchParams(Object.entries(search).filter(([, value]) => value !== undefined)).toString()
+    return text && `?${text}`
+  },
   defaultPreload: 'intent',
   defaultPreloadDelay: 80,
 })

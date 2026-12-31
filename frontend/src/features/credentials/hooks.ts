@@ -10,8 +10,7 @@ import type {
 
 export const credentialKeys = {
   all: (projectId: string) => ['credentials', projectId] as const,
-  list: (projectId: string) => ['credentials', projectId, 'list'] as const,
-  listPaged: (projectId: string, limit: number, offset: number) => ['credentials', projectId, 'list', limit, offset] as const,
+  list: (projectId: string, query: api.CredentialQuery) => ['credentials', projectId, 'list', query] as const,
   one: (projectId: string, name: string) => ['credentials', projectId, 'one', name] as const,
 }
 
@@ -24,23 +23,13 @@ export function useCredential(name: string) {
   })
 }
 
-export function useCredentials() {
+export function useCredentials(query: api.CredentialQuery) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: credentialKeys.list(projectId),
-    queryFn: () => api.listCredentials(projectId),
+    queryKey: credentialKeys.list(projectId, query),
+    queryFn: () => api.listCredentials(projectId, query),
     enabled: !!projectId,
-  })
-}
-
-/** Like `useCredentials`, but for a `limit`-paginated page — also returns `total`. */
-export function useCredentialsPaged(limit: number, offset: number) {
-  const projectId = useProjectId()
-  return useQuery({
-    queryKey: credentialKeys.listPaged(projectId, limit, offset),
-    queryFn: () => api.listCredentialsPaged(projectId, limit, offset),
-    enabled: !!projectId,
-    placeholderData: (prev) => prev,
+    placeholderData: prev => prev,
   })
 }
 

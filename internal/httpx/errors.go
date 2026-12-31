@@ -1,3 +1,5 @@
+// Package httpx holds small Gin-request helpers shared across domain
+// handlers, so that every endpoint reads and answers the same way.
 package httpx
 
 import (

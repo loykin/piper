@@ -2,33 +2,22 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import * as api from './api'
 import { useProjectId } from '@/features/projects/context'
 import { backgroundPolling } from '@/lib/query'
+import type { ListQuery } from '@/lib/api'
 
 export const servingKeys = {
   all: (projectId: string) => ['serving', projectId] as const,
-  list: (projectId: string) => ['serving', projectId, 'list'] as const,
-  listPaged: (projectId: string, limit: number, offset: number) => ['serving', projectId, 'list', limit, offset] as const,
+  list: (projectId: string, query: ListQuery) => ['serving', projectId, 'list', query] as const,
   one: (projectId: string, name: string) => ['serving', projectId, name] as const,
-  historyPaged: (projectId: string, name: string, limit: number, offset: number) => ['serving', projectId, 'history', name, limit, offset] as const,
+  history: (projectId: string, query: ListQuery) => ['serving', projectId, 'history', query] as const,
 }
 
-export function useServices() {
+export function useServices(query: ListQuery) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: servingKeys.list(projectId),
-    queryFn: () => api.listServing(projectId),
+    queryKey: servingKeys.list(projectId, query),
+    queryFn: () => api.listServices(projectId, query),
     enabled: !!projectId,
-    ...backgroundPolling(5000),
-  })
-}
-
-/** Like `useServices`, but for a `limit`-paginated page — also returns `total`. */
-export function useServicesPaged(limit: number, offset: number) {
-  const projectId = useProjectId()
-  return useQuery({
-    queryKey: servingKeys.listPaged(projectId, limit, offset),
-    queryFn: () => api.listServingPaged(projectId, limit, offset),
-    enabled: !!projectId,
-    placeholderData: (prev) => prev,
+    placeholderData: prev => prev,
     ...backgroundPolling(5000),
   })
 }
@@ -43,14 +32,14 @@ export function useService(name: string) {
   })
 }
 
-/** One page of ended deployments whose name contains `name` — also returns `total`. */
-export function useServingHistoryPaged(name: string, limit: number, offset: number) {
+/** Ended deployments. */
+export function useServingHistory(query: ListQuery) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: servingKeys.historyPaged(projectId, name, limit, offset),
-    queryFn: () => api.listServingHistoryPaged(projectId, name, limit, offset),
+    queryKey: servingKeys.history(projectId, query),
+    queryFn: () => api.listServingHistory(projectId, query),
     enabled: !!projectId,
-    placeholderData: (prev) => prev,
+    placeholderData: prev => prev,
   })
 }
 

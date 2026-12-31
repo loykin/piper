@@ -1,51 +1,52 @@
 import { useState } from 'react'
-import { useNavigate, useSearchParams } from '@/lib/router'
+import { useNavigate } from '@/lib/router'
 import { useProjectId } from '@/features/projects/context'
-import { Search, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DataBodyTemplate, PageTopBar } from '@loykin/designkit'
-import { FilterInput } from '@loykin/filter-input'
-import { DataGrid, DataGridPaginationBar, type Row } from '@loykin/gridkit'
 import { SidePanelProvider, useSidePanel } from '@loykin/side-panel'
-import { useAddExamplePipeline, usePipelines, usePipelinesPaged, useDeletePipeline } from '@/features/pipelines/hooks'
+import { useAddExamplePipeline, usePipelines, useDeletePipeline } from '@/features/pipelines/hooks'
 import { EXAMPLE_NAME } from '@/features/pipelines/example'
 import { usePipelineColumns } from '@/features/pipelines/columns'
 import { RunPipelineDialog } from '@/features/pipelines/components/RunPipelineDialog'
 import { PipelineDetailPanel } from '@/features/pipelines/components/PipelineDetailPanel'
 import type { PipelineTemplate } from '@/features/pipelines/types'
-import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
-import { MutationErrors } from '@/shared/components/MutationErrors'
-import { hasMutationError } from '@/shared/mutationErrors'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
-import { useTextFilter } from '@/shared/hooks/useTextFilter'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { CreateButton } from '@/shared/components/CreateButton'
 import { useCan } from '@/features/projects/access'
+import { ResourceList } from '@/shared/components/ResourceList'
+import { useListState } from '@/shared/hooks/useListState'
+import { DataGrid, DataGridPaginationBar, type DataGridColumnDef } from '@loykin/gridkit'
+import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 
-const PAGE_SIZE = 20
-const ROW_HEIGHT = 44
-
-// GridKit's rowHeight leaves group rows at 33px, so the header brings the height itself.
-function GroupHeader({ row }: { row: Row<PipelineTemplate> }) {
-  const first = row.subRows[0]?.original
-  const name = first?.name ?? '—'
-  const description = first?.description
-  const count = row.subRows.length
+const VERSIONS_SHOWN = 10
+/** The versions of one template, the newest first, below its row. */
+function TemplateVersions({ name, columns, onOpen }: {
+  name: string
+  columns: DataGridColumnDef<PipelineTemplate>[]
+  onOpen: (template: PipelineTemplate) => void
+}) {
+  const [pageIndex, setPageIndex] = useState(0)
+  const query = usePipelines({ name, sort: '-version', limit: VERSIONS_SHOWN, offset: pageIndex * VERSIONS_SHOWN })
+  const total = query.data?.total ?? 0
   return (
-    <button
-      type="button"
-      onClick={row.getToggleExpandedHandler()}
-      aria-expanded={row.getIsExpanded()}
-      className="flex cursor-pointer items-center"
-      style={{ height: ROW_HEIGHT - 1 }} // the row adds its border
-    >
-      <span className="flex items-baseline gap-2">
-        <span className="font-medium text-foreground">{name}</span>
-        {description && <span className="text-xs text-muted-foreground">{description}</span>}
-        <span className="text-xs font-normal text-muted-foreground">{count} version{count !== 1 ? 's' : ''}</span>
-      </span>
-    </button>
+    <div className="border-l-2 border-border py-2 pl-4" role="group" aria-label={`Versions of ${name}`}>
+      {query.isError && <QueryErrorNotice message="Failed to load the versions" error={query.error} onRetry={() => void query.refetch()} />}
+      <DataGrid
+        data={query.data?.items ?? []}
+        columns={columns}
+        isLoading={query.isPending}
+        enableSorting={false}
+        tableWidthMode="fill-last"
+        rowHeight={40}
+        rowCursor
+        onRowClick={onOpen}
+        pagination={{ pageSize: VERSIONS_SHOWN, pageIndex, pageCount: Math.max(1, Math.ceil(total / VERSIONS_SHOWN)), onPageChange: setPageIndex }}
+        footer={table => total > VERSIONS_SHOWN && <DataGridPaginationBar table={table} totalCount={total} pageSizes={[VERSIONS_SHOWN]} />}
+      />
+    </div>
   )
 }
 
@@ -54,30 +55,15 @@ function PipelinesListPageInner() {
   const projectId = useProjectId()
   const can = useCan()
   const { open, close } = useSidePanel()
-  const [searchParams, setSearchParams] = useSearchParams()
-  const filterName = searchParams.get('name') ?? ''
-  const [pageIndex, setPageIndex] = useState(0)
-
-  const {
-    data: templateData,
-    error: loadError,
-    isError: loadFailed,
-    isLoading: templatesLoading,
-    refetch: refetchTemplates,
-  } = usePipelinesPaged(filterName || undefined, PAGE_SIZE, pageIndex * PAGE_SIZE)
-  const total = templateData?.total ?? 0
-  const initialLoadFailed = loadFailed && templateData === undefined
-  const [searchFilter, setSearchFilter] = useState('')
-  // Filters only the current page — not server-side yet, same accepted
-  // trade-off as CredentialsPage's kind filter. Separate from `filterName`
-  // (the ?name= URL param), which is an exact-match server-side filter used
-  // by the "jump back to this template after create" flow, not a search box.
-  const filteredTemplates = useTextFilter(templateData?.items, searchFilter, t => t.name)
+  const list = useListState()
+  // Exactly one template: where a submit and a run request lead to.
+  const filterName = list.filter('name')
+  const query = usePipelines({ ...list.query, name: filterName, latest: true })
   const { mutateAsync: deletePipeline, isPending: deleting } = useDeletePipeline()
   const [runTarget, setRunTarget] = useState<PipelineTemplate | null>(null)
   const addExample = useAddExamplePipeline()
   // Offered until the project has it.
-  const exampleMissing = usePipelines(EXAMPLE_NAME).data?.length === 0
+  const exampleMissing = usePipelines({ name: EXAMPLE_NAME, limit: 1 }).data?.total === 0
 
   const { target: deleteTarget, open: deleteOpen, error: deleteError, requestDelete, cancel: cancelDelete, confirm: confirmDeleteTarget } = useDeleteTarget<PipelineTemplate>()
 
@@ -109,7 +95,7 @@ function PipelinesListPageInner() {
     )
   }
 
-  const columns = usePipelineColumns({
+  const { templates, versions } = usePipelineColumns({
     onRun: setRunTarget,
     onDeploy: openDeploy,
     onNewVersion: openNewVersionFrom,
@@ -120,42 +106,22 @@ function PipelinesListPageInner() {
     <>
       <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs />} />}
         title="Pipeline Templates"
-        description="Each submit creates a new versioned snapshot. Deploy to schedule or run on demand."
+        description="Each submit adds a version to its template. Open a row's arrow for the earlier ones."
       >
         <DataBodyTemplate.Body>
-          <DataBodyTemplate.Resource
-            toolbarLeft={
-              <div className="flex items-center gap-2">
-              {/* The "jump back after submit" ?name= filter is server-side
-                  and exact; show it so the list is not silently partial. */}
-              {filterName && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setPageIndex(0)
-                    const next = new URLSearchParams(searchParams)
-                    next.delete('name')
-                    setSearchParams(next, { replace: true })
-                  }}
-                >
-                  Only “{filterName}” <X size={14} className="ml-1.5" aria-label="Show All Templates" />
-                </Button>
-              )}
-              <div className="w-48">
-                <FilterInput
-                  config={{
-                    key: 'templateSearch',
-                    type: 'text',
-                    placeholder: 'Search templates…',
-                    display: { size: 'sm', leadingIcon: <Search /> },
-                  }}
-                  value={searchFilter}
-                  onChange={v => setSearchFilter(typeof v === 'string' ? v : '')}
-                />
-              </div>
-              </div>
-            }
+          <ResourceList
+            list={list}
+            query={query}
+            columns={templates}
+            sorts={['name', 'version', 'created_at']}
+            noun="pipeline templates"
+            searchPlaceholder="Search templates…"
+            filtered={!!filterName}
+            filters={filterName && (
+              <Button variant="outline" size="sm" onClick={() => list.setFilter('name', '')}>
+                Only “{filterName}” <X size={14} className="ml-1.5" aria-label="Show All Templates" />
+              </Button>
+            )}
             toolbarRight={can('POST /pipeline-templates') && (
               <>
                 {exampleMissing && (
@@ -166,42 +132,13 @@ function PipelinesListPageInner() {
                 <CreateButton noun="Template" to={`/projects/${projectId}/pipelines/editor`} />
               </>
             )}
-            notice={(initialLoadFailed || hasMutationError([addExample])) && (
-              <>
-                {initialLoadFailed && (
-                  <QueryErrorNotice
-                    message="Failed to load pipeline templates"
-                    error={loadError}
-                    onRetry={() => void refetchTemplates()}
-                  />
-                )}
-                <MutationErrors of={[addExample]} />
-              </>
-            )}
-          >
-            <DataGrid
-              data={filteredTemplates}
-              columns={columns}
-              isLoading={templatesLoading}
-              enableGrouping
-              grouping={['name']}
-              visibilityState={{ name: false }}
-              renderGroupRow={(row) => <GroupHeader row={row} />}
-              emptyMessage={loadFailed ? undefined : 'No pipeline templates yet.'}
-              tableWidthMode="fill-last"
-              rowHeight={ROW_HEIGHT}
-              rowCursor
-              onRowClick={(row) => openDetail(row)}
-              classNames={{ footer: 'pt-3' }}
-              pagination={{
-                pageSize: PAGE_SIZE,
-                pageIndex,
-                pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
-                onPageChange: setPageIndex,
-              }}
-              footer={(table) => <DataGridPaginationBar table={table} totalCount={total} />}
-            />
-          </DataBodyTemplate.Resource>
+            mutations={[addExample]}
+            onRowClick={openDetail}
+            grid={{
+              getRowId: row => row.name,
+              renderDetailRow: row => <TemplateVersions name={row.original.name} columns={versions} onOpen={openDetail} />,
+            }}
+          />
         </DataBodyTemplate.Body>
       </DataBodyTemplate>
 

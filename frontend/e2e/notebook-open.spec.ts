@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { answerList } from './mock'
 
 const api = '/api/projects/e2e'
 
@@ -38,9 +39,9 @@ test('a notebook opens a new template that runs from its volume', async ({ page 
   }
   await page.route(url => url.pathname === `${api}/notebooks`, route => route.fulfill({ json: [notebook], headers: { 'X-Total-Count': '1' } }))
   await page.route(`**${api}/notebooks/nb-train`, route => route.fulfill({ json: notebook }))
-  await page.route(url => url.pathname === `${api}/notebook-volumes`, route => route.fulfill({
-    json: [{ id: 'vol-1', project_id: 'e2e', label: 'nb-train files', work_dir: '/work/nb-train', status: 'bound', created_at: at, updated_at: at }],
-  }))
+  const volume = { id: 'vol-1', project_id: 'e2e', label: 'nb-train files', work_dir: '/work/nb-train', status: 'bound', created_at: at, updated_at: at }
+  await page.route(url => url.pathname === `${api}/notebook-volumes`, route => answerList(route, [volume]))
+  await page.route(url => url.pathname === `${api}/notebook-volumes/vol-1`, route => route.fulfill({ json: volume }))
   await page.route(`**${api}/notebook-volumes/vol-1/files*`, route => route.fulfill({ json: { state: 'ready', files: ['train.ipynb'] } }))
 
   await page.goto('/ui/projects/e2e/notebooks')

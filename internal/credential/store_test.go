@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notify"
 	"github.com/loykin/piper/internal/outbound"
@@ -42,11 +43,11 @@ func TestStoreCreateListGetAndRotate(t *testing.T) {
 		t.Fatalf("keys = %#v", meta.Keys)
 	}
 
-	list, err := store.List(ctx, testProjectID, 0, 0)
+	list, err := store.List(ctx, testProjectID, Filter{})
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if len(list) != 1 || list[0].Name != "app" {
+	if len(list.Items) != 1 || list.Items[0].Name != "app" {
 		t.Fatalf("List = %#v", list)
 	}
 
@@ -449,35 +450,15 @@ type memoryRepo struct {
 	markUsed map[string]int
 }
 
-func (r *memoryRepo) List(_ context.Context, projectID string, limit, offset int) ([]*Metadata, error) {
+func (r *memoryRepo) List(_ context.Context, projectID string, f Filter) (listing.Page[*Metadata], error) {
 	var out []*Metadata
 	for _, meta := range r.meta {
-		if meta.ProjectID == projectID {
+		if meta.ProjectID == projectID && (f.Kind == "" || meta.Kind == f.Kind) {
 			out = append(out, cloneMetadata(meta))
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	if limit > 0 {
-		end := offset + limit
-		if offset > len(out) {
-			offset = len(out)
-		}
-		if end > len(out) {
-			end = len(out)
-		}
-		out = out[offset:end]
-	}
-	return out, nil
-}
-
-func (r *memoryRepo) Count(_ context.Context, projectID string) (int, error) {
-	count := 0
-	for _, meta := range r.meta {
-		if meta.ProjectID == projectID {
-			count++
-		}
-	}
-	return count, nil
+	return listing.All(out), nil
 }
 
 func (r *memoryRepo) Get(_ context.Context, projectID, name string) (*Metadata, error) {

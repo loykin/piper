@@ -10,3 +10,11 @@ export const PROJECT_CREDENTIAL_KINDS: ProjectCredentialKind[] = ['generic', 'gi
 
 /** The kinds an alert rule can notify through. */
 export const NOTIFICATION_CREDENTIAL_KINDS: ProjectCredentialKind[] = ['slack', 'webhook']
+
+export const KIND_LABELS: Record<ProjectCredentialKind, string> = {
+  generic: 'Generic',
+  git: 'Git',
+  slack: 'Slack',
+  webhook: 'Webhook',
+  mlflow: 'MLflow',
+}

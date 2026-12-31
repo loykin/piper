@@ -143,11 +143,11 @@ func canAdminister(u *User) bool { return u.SystemAdmin && !u.Disabled && !u.Pen
 // administer the server. Without an admin nobody can add one, and without
 // any account the first-run setup would open to whoever comes first.
 func (p *Provider) requireOtherAdmin(ctx context.Context, id string) error {
-	users, err := p.users.List(ctx, 0, 0)
+	users, err := p.users.List(ctx, security.PeopleFilter{})
 	if err != nil {
 		return fmt.Errorf("list users: %w", err)
 	}
-	for _, u := range users {
+	for _, u := range users.Items {
 		if u.ID != id && canAdminister(u) {
 			return nil
 		}

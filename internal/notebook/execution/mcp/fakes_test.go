@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/loykin/piper/internal/history"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/execution"
 	"github.com/loykin/piper/internal/notebook/execution/jupyter"
@@ -62,7 +62,7 @@ func (r *fakeNotebookRepo) SetStatus(_ context.Context, projectID, name, status,
 	}
 	return nil
 }
-func (r *fakeNotebookRepo) List(_ context.Context, projectID string, _, _ int) ([]*notebook.NotebookServer, error) {
+func (r *fakeNotebookRepo) List(_ context.Context, projectID string, _ notebook.ServerFilter) (listing.Page[*notebook.NotebookServer], error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var out []*notebook.NotebookServer
@@ -71,7 +71,7 @@ func (r *fakeNotebookRepo) List(_ context.Context, projectID string, _, _ int) (
 			out = append(out, nb)
 		}
 	}
-	return out, nil
+	return listing.All(out), nil
 }
 func (r *fakeNotebookRepo) Delete(_ context.Context, projectID, name string) error {
 	r.mu.Lock()
@@ -83,11 +83,8 @@ func (r *fakeNotebookRepo) StartRun(context.Context, string, string) error { ret
 func (r *fakeNotebookRepo) FinishRun(context.Context, string, string, string, string) (bool, error) {
 	return false, nil
 }
-func (r *fakeNotebookRepo) ListHistory(context.Context, string, history.Filter) ([]*notebook.NotebookHistory, error) {
-	return nil, nil
-}
-func (r *fakeNotebookRepo) CountHistory(context.Context, string, history.Filter) (int, error) {
-	return 0, nil
+func (r *fakeNotebookRepo) ListHistory(context.Context, string, listing.Query) (listing.Page[*notebook.NotebookHistory], error) {
+	return listing.Page[*notebook.NotebookHistory]{}, nil
 }
 func (r *fakeNotebookRepo) PurgeHistoryBefore(context.Context, time.Time) (int64, error) {
 	return 0, nil
@@ -143,7 +140,7 @@ func (r *fakeExecRepo) FindExecutionByIdempotencyKey(_ context.Context, projectI
 	}
 	return nil, nil
 }
-func (r *fakeExecRepo) ListExecutions(_ context.Context, projectID, notebookName string, limit, offset int) ([]*execution.NotebookExecution, error) {
+func (r *fakeExecRepo) ListExecutions(_ context.Context, projectID, notebookName string, q listing.Query) (listing.Page[*execution.NotebookExecution], error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var out []*execution.NotebookExecution
@@ -153,11 +150,7 @@ func (r *fakeExecRepo) ListExecutions(_ context.Context, projectID, notebookName
 			out = append(out, &cp)
 		}
 	}
-	return out, nil
-}
-func (r *fakeExecRepo) CountExecutions(_ context.Context, projectID, notebookName string) (int, error) {
-	list, _ := r.ListExecutions(context.Background(), projectID, notebookName, 0, 0)
-	return len(list), nil
+	return listing.All(out), nil
 }
 func (r *fakeExecRepo) UpdateExecution(_ context.Context, e *execution.NotebookExecution) error {
 	r.mu.Lock()
@@ -271,9 +264,4 @@ func (g *fakeGateway) InterruptKernel(context.Context, *notebook.NotebookServer,
 }
 func (g *fakeGateway) OpenChannel(context.Context, *notebook.NotebookServer, string, string) (execution.KernelChannel, error) {
 	return nil, nil
-}
-
-func (r *fakeNotebookRepo) Count(ctx context.Context, projectID string) (int, error) {
-	items, err := r.List(ctx, projectID, 0, 0)
-	return len(items), err
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/notebook/execution"
 )
 
@@ -62,34 +63,23 @@ func NotebookExecutionRepoSuite(t *testing.T, repo execution.Repository, project
 			t.Fatalf("GetExecution(missing) = %#v, err=%v, want nil, nil", missing, err)
 		}
 
-		list, err := repo.ListExecutions(ctx, projectID, notebookName, 0, 0)
+		list, err := repo.ListExecutions(ctx, projectID, notebookName, listing.Query{})
 		if err != nil {
 			t.Fatalf("ListExecutions: %v", err)
 		}
-		if len(list) != 2 {
-			t.Fatalf("ListExecutions returned %d, want 2", len(list))
+		if len(list.Items) != 2 {
+			t.Fatalf("ListExecutions returned %d, want 2", len(list.Items))
 		}
-		count, err := repo.CountExecutions(ctx, projectID, notebookName)
-		if err != nil {
-			t.Fatalf("CountExecutions: %v", err)
-		}
-		if count != 2 {
-			t.Fatalf("CountExecutions = %d, want 2", count)
-		}
-		projectList, err := repo.ListExecutions(ctx, projectID, "", 0, 0)
+		projectList, err := repo.ListExecutions(ctx, projectID, "", listing.Query{})
 		if err != nil {
 			t.Fatalf("ListExecutions(project): %v", err)
 		}
 		found := map[string]bool{}
-		for _, item := range projectList {
+		for _, item := range projectList.Items {
 			found[item.ID] = true
 		}
 		if !found[e1.ID] || !found[e2.ID] {
 			t.Fatalf("ListExecutions(project) omitted scoped rows: e1=%v e2=%v", found[e1.ID], found[e2.ID])
-		}
-		projectCount, err := repo.CountExecutions(ctx, projectID, "")
-		if err != nil || projectCount < 2 {
-			t.Fatalf("CountExecutions(project) = %d, err=%v, want at least 2", projectCount, err)
 		}
 	})
 

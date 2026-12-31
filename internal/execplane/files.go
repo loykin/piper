@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/loykin/piper/internal/httpx"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/storage"
@@ -39,9 +40,13 @@ type FileEntry struct {
 	ModifiedAt time.Time `json:"modified_at,omitzero"`
 }
 
-// GET /files?prefix=&limit=&offset= lists one level of what starts with
+// GET /files?prefix= lists one level of what starts with
 // prefix: "runs/" is a folder, "runs/iris-" what in it begins with iris-.
 func (p *App) listFiles(c *gin.Context) {
+	q, ok := httpx.ListQuery(c)
+	if !ok {
+		return
+	}
 	ctx := c.Request.Context()
 	projectID := currentProject(c)
 	root := objectkey.Project(projectID)
@@ -73,12 +78,9 @@ func (p *App) listFiles(c *gin.Context) {
 		return strings.Compare(a.Path, b.Path)
 	})
 
-	limit, offset := httpx.ParseLimitOffset(c)
-	httpx.SetTotalCountHeader(c, limit, len(entries))
-	if limit > 0 {
-		entries = entries[min(offset, len(entries)):min(offset+limit, len(entries))]
-	}
-	c.JSON(http.StatusOK, entries)
+	// A folder comes before a file whatever the order, as in a file manager.
+	page, err := listing.Slice(entries, q, func(f FileEntry) string { return path.Base(f.Path) }, nil)
+	httpx.WriteList(c, page, err, func(items []FileEntry) []FileEntry { return items })
 }
 
 // fileKey is the key of the path in the URL; it answers 400 and "" for one

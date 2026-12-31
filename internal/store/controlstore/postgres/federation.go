@@ -9,7 +9,9 @@ import (
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
 	"github.com/loykin/piper/internal/federation"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/project"
+	"github.com/loykin/piper/internal/store/listsql"
 )
 
 type federationRepo struct{ sqlxadapter.Source }
@@ -121,41 +123,10 @@ func insertFederationAuditPostgres(ctx context.Context, tx *sqlx.Tx, db *sqlx.DB
 	return err
 }
 
-func (r *federationRepo) ListMembers(ctx context.Context, homeID string, limit, offset int) ([]*federation.Member, error) {
-	query := `SELECT home_id, id, enabled, created_at, updated_at
-		FROM federation_members WHERE home_id=? ORDER BY enabled DESC, id ASC`
-	args := []any{homeID}
-	if limit > 0 {
-		query += " LIMIT ? OFFSET ?"
-		args = append(args, limit, offset)
-	}
-	var members []*federation.Member
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.SelectContext(ctx, &members, db.Rebind(query), args...)
-	})
-	if members == nil {
-		members = []*federation.Member{}
-	}
-	return members, err
+func (r *federationRepo) ListMembers(ctx context.Context, homeID string, q listing.Query) (listing.Page[*federation.Member], error) {
+	return listsql.Read[*federation.Member](ctx, r, listsql.FederationMembers, "home_id, id, enabled, created_at, updated_at", listsql.Where{}.And("home_id=?", homeID), q)
 }
 
-func (r *federationRepo) CountMembers(ctx context.Context, homeID string) (int, error) {
-	var count int
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.GetContext(ctx, &count, db.Rebind(`SELECT COUNT(*) FROM federation_members WHERE home_id=?`), homeID)
-	})
-	return count, err
-}
-
-func (r *federationRepo) ListAuditEvents(ctx context.Context, homeID string, limit int) ([]*federation.AuditEvent, error) {
-	var events []*federation.AuditEvent
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.SelectContext(ctx, &events, db.Rebind(`
-			SELECT id, home_id, type, member_id, project_id, actor_id, detail, created_at
-			FROM federation_audit_events WHERE home_id=? ORDER BY created_at DESC LIMIT ?`), homeID, limit)
-	})
-	if events == nil {
-		events = []*federation.AuditEvent{}
-	}
-	return events, err
+func (r *federationRepo) ListAuditEvents(ctx context.Context, homeID string, q listing.Query) (listing.Page[*federation.AuditEvent], error) {
+	return listsql.Read[*federation.AuditEvent](ctx, r, listsql.FederationAudit, "id, home_id, type, member_id, project_id, actor_id, detail, created_at", listsql.Where{}.And("home_id=?", homeID), q)
 }

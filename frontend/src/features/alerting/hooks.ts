@@ -2,20 +2,21 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useProjectId } from '@/features/projects/context'
 import * as api from './api'
 import type { CreateAlertRuleRequest, PatchAlertRuleRequest } from './types'
+import type { ListQuery } from '@/lib/api'
 
 export const alertRuleKeys = {
   all: (projectId: string) => ['alert-rules', projectId] as const,
-  list: (projectId: string, limit: number, offset: number) => ['alert-rules', projectId, 'list', limit, offset] as const,
+  list: (projectId: string, query: ListQuery) => ['alert-rules', projectId, 'list', query] as const,
   detail: (projectId: string, id: string) => ['alert-rules', projectId, 'detail', id] as const,
 }
 
-export function useAlertRules(limit: number, offset: number) {
+export function useAlertRules(query: ListQuery) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: alertRuleKeys.list(projectId, limit, offset),
-    queryFn: () => api.listAlertRules(projectId, limit, offset),
+    queryKey: alertRuleKeys.list(projectId, query),
+    queryFn: () => api.listAlertRules(projectId, query),
     enabled: !!projectId,
-    placeholderData: previous => previous,
+    placeholderData: prev => prev,
   })
 }
 

@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/loykin/piper/internal/history"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/security"
 )
@@ -20,7 +21,7 @@ type stubNotebookRepo struct {
 	servers map[string]*NotebookServer
 	history []*NotebookHistory
 	// filters lists the history filter of every ListHistory/CountHistory.
-	filters []history.Filter
+	filters []listing.Query
 }
 
 func newStubNotebookRepo(nbs ...*NotebookServer) *stubNotebookRepo {
@@ -51,12 +52,12 @@ func (r *stubNotebookRepo) SetStatus(_ context.Context, _, name, status, _ strin
 	}
 	return nil
 }
-func (r *stubNotebookRepo) List(_ context.Context, _ string, _, _ int) ([]*NotebookServer, error) {
+func (r *stubNotebookRepo) List(_ context.Context, _ string, _ ServerFilter) (listing.Page[*NotebookServer], error) {
 	out := make([]*NotebookServer, 0, len(r.servers))
 	for _, nb := range r.servers {
 		out = append(out, nb)
 	}
-	return out, nil
+	return listing.All(out), nil
 }
 func (r *stubNotebookRepo) Delete(_ context.Context, _, name string) error {
 	delete(r.servers, name)
@@ -66,13 +67,9 @@ func (r *stubNotebookRepo) StartRun(context.Context, string, string) error { ret
 func (r *stubNotebookRepo) FinishRun(context.Context, string, string, string, string) (bool, error) {
 	return false, nil
 }
-func (r *stubNotebookRepo) ListHistory(_ context.Context, _ string, f history.Filter) ([]*NotebookHistory, error) {
+func (r *stubNotebookRepo) ListHistory(_ context.Context, _ string, f listing.Query) (listing.Page[*NotebookHistory], error) {
 	r.filters = append(r.filters, f)
-	return r.history, nil
-}
-func (r *stubNotebookRepo) CountHistory(_ context.Context, _ string, f history.Filter) (int, error) {
-	r.filters = append(r.filters, f)
-	return len(r.history), nil
+	return listing.All(r.history), nil
 }
 func (r *stubNotebookRepo) PurgeHistoryBefore(_ context.Context, _ time.Time) (int64, error) {
 	return 0, nil
@@ -276,15 +273,10 @@ func TestNewNotebookServerResponseNilSafe(t *testing.T) {
 	}
 }
 
-func (r *stubNotebookRepo) Count(ctx context.Context, projectID string) (int, error) {
-	items, err := r.List(ctx, projectID, 0, 0)
-	return len(items), err
-}
-
-// GET /notebooks/history passes ?name= to the repository (the filter is
+// GET /notebooks/history passes ?search= to the repository (the filter is
 // applied in the query, not on the page) and answers the common history
 // fields with the YAML as stored (ADR 0012).
-func TestListNotebookHistoryFiltersByNameAndReturnsStoredYAML(t *testing.T) {
+func TestListNotebookHistorySearchesAndReturnsStoredYAML(t *testing.T) {
 	repo := newStubNotebookRepo()
 	repo.history = []*NotebookHistory{{
 		Record: history.Record{
@@ -297,13 +289,13 @@ func TestListNotebookHistoryFiltersByNameAndReturnsStoredYAML(t *testing.T) {
 	r := newNotebookRouter(HandlerDeps{Notebooks: repo})
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/notebooks/history?name=%20tra%20&limit=10&offset=0", nil))
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/notebooks/history?search=%20tra%20&limit=10&offset=0", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
 	}
-	want := history.Filter{Name: "tra", Limit: 10}
-	if len(repo.filters) != 2 || repo.filters[0] != want || repo.filters[1] != want {
-		t.Fatalf("filters = %+v, want list and count with %+v", repo.filters, want)
+	want := listing.Query{Search: "tra", Limit: 10}
+	if len(repo.filters) != 1 || repo.filters[0] != want {
+		t.Fatalf("filters = %+v, want one with %+v", repo.filters, want)
 	}
 	if got := w.Header().Get("X-Total-Count"); got != "1" {
 		t.Fatalf("X-Total-Count = %q, want 1", got)

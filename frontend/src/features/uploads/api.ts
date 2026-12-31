@@ -1,17 +1,10 @@
 export type { Upload, UploadDetail, UploadFile, UploadFileInput } from './types'
 
 import type { Upload, UploadDetail, UploadFileInput } from './types'
-import { encodePath, projectApi, type Paged } from '@/lib/api'
+import { encodePath, projectApi, type ListQuery, type Paged } from '@/lib/api'
 
-/** Paginated upload listing — see `listNotebookVolumesPaged` for the shared shape. */
-export async function listUploadsPaged(projectId: string, limit: number, offset: number): Promise<Paged<Upload>> {
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
-  return projectApi(projectId).getPaged<Upload>(`/uploads?${params.toString()}`)
-}
-
-/** Every upload of the project (the ModelService source picker). */
-export async function listUploads(projectId: string): Promise<Upload[]> {
-  return projectApi(projectId).get<Upload[]>('/uploads')
+export async function listUploads(projectId: string, query: ListQuery): Promise<Paged<Upload>> {
+  return projectApi(projectId).getPaged<Upload>('/uploads', query)
 }
 
 export async function getUpload(projectId: string, name: string): Promise<UploadDetail> {

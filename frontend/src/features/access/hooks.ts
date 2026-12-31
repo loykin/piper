@@ -4,32 +4,35 @@ import { useProjectId } from '@/features/projects/context'
 import { errorMessage } from '@/lib/format'
 import { projectKeys } from '@/features/projects/hooks'
 import {
-  addMember, approveUser, createUser, deleteUser, listMemberCandidates, listMembers, listMembersPaged,
-  listUserMemberships, listUsers, listUsersPaged,
-  removeMember, resetPassword, updateMember, updateUser,
+  addMember, approveUser, createUser, deleteUser, getMember, getUser, listMemberCandidates, listMembers,
+  listUserMemberships, listUsers,
+  removeMember, resetPassword, updateMember, updateUser, type MemberQuery, type UserQuery,
 } from './api'
 import type { CreateUserRequest, ProjectRole, UpdateUserRequest, User } from './types'
+import type { ListQuery } from '@/lib/api'
 
 export const accessKeys = {
   users: () => ['access', 'users'] as const,
-  usersPaged: (limit: number, offset: number) => ['access', 'users', 'paged', limit, offset] as const,
+  userList: (query: UserQuery) => ['access', 'users', 'list', query] as const,
+  user: (id: string) => ['access', 'users', 'one', id] as const,
   userMemberships: (userId: string) => ['access', 'users', userId, 'memberships'] as const,
   members: (projectId: string) => ['access', projectId, 'members'] as const,
-  membersPaged: (projectId: string, limit: number, offset: number) => ['access', projectId, 'members', 'paged', limit, offset] as const,
+  memberList: (projectId: string, query: MemberQuery) => ['access', projectId, 'members', 'list', query] as const,
+  member: (projectId: string, userId: string) => ['access', projectId, 'members', 'one', userId] as const,
   memberCandidates: (projectId: string) => ['access', projectId, 'member-candidates'] as const,
 }
 
-export function useUsers(enabled = true) {
-  return useQuery({ queryKey: accessKeys.users(), queryFn: listUsers, enabled })
+export function useUsers(query: UserQuery, enabled = true) {
+  return useQuery({
+    queryKey: accessKeys.userList(query),
+    queryFn: () => listUsers(query),
+    enabled,
+    placeholderData: prev => prev,
+  })
 }
 
-/** Like `useUsers`, but for a `limit`-paginated page — also returns `total`. */
-export function useUsersPaged(limit: number, offset: number) {
-  return useQuery({
-    queryKey: accessKeys.usersPaged(limit, offset),
-    queryFn: () => listUsersPaged(limit, offset),
-    placeholderData: (prev) => prev,
-  })
+export function useUser(id: string) {
+  return useQuery({ queryKey: accessKeys.user(id), queryFn: () => getUser(id), enabled: !!id })
 }
 
 export function useCreateUser() {
@@ -97,35 +100,35 @@ export function useUserMemberships(userId: string) {
   })
 }
 
-export function useMembers() {
+export function useMembers(query: MemberQuery, enabled = true) {
   const projectId = useProjectId()
   // Servers without member management (trusted mode) don't register the
   // members API at all — don't fire a request that can only 404.
   const { capabilities } = useAuth()
   return useQuery({
-    queryKey: accessKeys.members(projectId),
-    queryFn: () => listMembers(projectId),
-    enabled: !!projectId && capabilities?.project_member_management === true,
+    queryKey: accessKeys.memberList(projectId, query),
+    queryFn: () => listMembers(projectId, query),
+    enabled: enabled && !!projectId && capabilities?.project_member_management === true,
+    placeholderData: prev => prev,
   })
 }
 
-/** Like `useMembers`, but for a `limit`-paginated page — also returns `total`. */
-export function useMembersPaged(limit: number, offset: number) {
+export function useMember(userId: string) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: accessKeys.membersPaged(projectId, limit, offset),
-    queryFn: () => listMembersPaged(projectId, limit, offset),
-    enabled: !!projectId,
-    placeholderData: (prev) => prev,
+    queryKey: accessKeys.member(projectId, userId),
+    queryFn: () => getMember(projectId, userId),
+    enabled: !!projectId && !!userId,
   })
 }
 
-export function useMemberCandidates() {
+export function useMemberCandidates(query: ListQuery) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: accessKeys.memberCandidates(projectId),
-    queryFn: () => listMemberCandidates(projectId),
+    queryKey: [...accessKeys.memberCandidates(projectId), query],
+    queryFn: () => listMemberCandidates(projectId, query),
     enabled: !!projectId,
+    placeholderData: prev => prev,
   })
 }
 

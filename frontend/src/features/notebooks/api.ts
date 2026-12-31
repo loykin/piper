@@ -4,15 +4,14 @@ export type {
 } from './types'
 
 import type { CreateNotebookRequest, NotebookServer, NotebookVolume, NotebookHistory } from './types'
-import { ApiError, projectApi, type Paged } from '@/lib/api'
+import { ApiError, projectApi, type ListQuery, type Paged } from '@/lib/api'
 
-export async function listNotebooks(projectId: string): Promise<NotebookServer[]> {
-  return projectApi(projectId).getList<NotebookServer>('/notebooks')
+export interface NotebookQuery extends ListQuery {
+  volume_id?: string
 }
 
-export async function listNotebooksPaged(projectId: string, limit: number, offset: number): Promise<Paged<NotebookServer>> {
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
-  return projectApi(projectId).getPaged<NotebookServer>(`/notebooks?${params.toString()}`)
+export async function listNotebooks(projectId: string, query: NotebookQuery): Promise<Paged<NotebookServer>> {
+  return projectApi(projectId).getPaged<NotebookServer>('/notebooks', query)
 }
 
 export async function getNotebook(projectId: string, name: string): Promise<NotebookServer> {
@@ -40,11 +39,8 @@ export async function deleteNotebook(projectId: string, name: string): Promise<v
   return projectApi(projectId).delete(`/notebooks/${encodeURIComponent(name)}`)
 }
 
-/** One page of ended server runs whose name contains `name` (filtered by the server). */
-export async function listNotebookHistoryPaged(projectId: string, name: string, limit: number, offset: number): Promise<Paged<NotebookHistory>> {
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
-  if (name) params.set('name', name)
-  return projectApi(projectId).getPaged<NotebookHistory>(`/notebooks/history?${params.toString()}`)
+export async function listNotebookHistory(projectId: string, query: ListQuery): Promise<Paged<NotebookHistory>> {
+  return projectApi(projectId).getPaged<NotebookHistory>('/notebooks/history', query)
 }
 
 /** Browser proxy URL for opening a notebook in the browser. */
@@ -52,14 +48,16 @@ export function notebookProxyURL(projectId: string, name: string): string {
   return `/projects/${encodeURIComponent(projectId)}/notebooks/${encodeURIComponent(name)}/proxy/lab/`
 }
 
-export async function listNotebookVolumes(projectId: string): Promise<NotebookVolume[]> {
-  return projectApi(projectId).getList<NotebookVolume>('/notebook-volumes')
+export interface VolumeQuery extends ListQuery {
+  status?: NotebookVolume['status']
 }
 
-/** Like `listNotebookVolumes`, but for a `limit`-paginated page — see `listServingPaged`. */
-export async function listNotebookVolumesPaged(projectId: string, limit: number, offset: number): Promise<Paged<NotebookVolume>> {
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
-  return projectApi(projectId).getPaged<NotebookVolume>(`/notebook-volumes?${params.toString()}`)
+export async function listNotebookVolumes(projectId: string, query: VolumeQuery): Promise<Paged<NotebookVolume>> {
+  return projectApi(projectId).getPaged<NotebookVolume>('/notebook-volumes', query)
+}
+
+export async function getNotebookVolume(projectId: string, id: string): Promise<NotebookVolume> {
+  return projectApi(projectId).get<NotebookVolume>(`/notebook-volumes/${encodeURIComponent(id)}`)
 }
 
 export type VolumeFilesResult = {

@@ -1,9 +1,8 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import { DataBodyTemplate, PageTopBar } from '@loykin/designkit'
-import { DataGrid, DataGridPaginationBar, type DataGridColumnDef } from '@loykin/gridkit'
-import { FilterInput } from '@loykin/filter-input'
+import type { DataGridColumnDef } from '@loykin/gridkit'
 import { SidePanelProvider, useSidePanel } from '@loykin/side-panel'
-import { Power, Search, Trash2 } from 'lucide-react'
+import { Power, Trash2 } from 'lucide-react'
 import { IconButton } from '@/components/ui/icon-button'
 import { alertRuleColumns } from '@/features/alerting/columns'
 import { AlertRuleDetailPanel } from '@/features/alerting/components/AlertRuleDetailPanel'
@@ -14,27 +13,21 @@ import { useProjectId } from '@/features/projects/context'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { CreateButton } from '@/shared/components/CreateButton'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
-import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
-import { MutationErrors } from '@/shared/components/MutationErrors'
 import { RowActions } from '@/shared/components/RowActions'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
-import { useTextFilter } from '@/shared/hooks/useTextFilter'
-
-const PAGE_SIZE = 20
+import { ResourceList } from '@/shared/components/ResourceList'
+import { useListState } from '@/shared/hooks/useListState'
 
 function AlertRulesPageInner() {
   const projectId = useProjectId()
   const { open, close } = useSidePanel()
-  const [pageIndex, setPageIndex] = useState(0)
-  const query = useAlertRules(PAGE_SIZE, pageIndex * PAGE_SIZE)
-  const total = query.data?.total ?? 0
+  const list = useListState()
+  const query = useAlertRules(list.query)
   const patch = usePatchAlertRule()
   const remove = useDeleteAlertRule()
   const can = useCan()
   const canToggle = can('PATCH /alert-rules/{id}')
   const canDelete = can('DELETE /alert-rules/{id}')
-  const [search, setSearch] = useState('')
-  const rows = useTextFilter(query.data?.items, search, rule => rule.name)
   const deleteTarget = useDeleteTarget<AlertRule>()
   const { requestDelete } = deleteTarget
 
@@ -85,44 +78,19 @@ function AlertRulesPageInner() {
         description="Project-scoped event and metric notifications."
       >
         <DataBodyTemplate.Body>
-          <DataBodyTemplate.Resource
-            toolbarLeft={
-              <div className="w-48">
-                <FilterInput
-                  config={{ key: 'alertSearch', type: 'text', placeholder: 'Search rules…', display: { size: 'sm', leadingIcon: <Search /> } }}
-                  value={search}
-                  onChange={value => setSearch(typeof value === 'string' ? value : '')}
-                />
-              </div>
-            }
-            toolbarRight={can('POST /alert-rules') ? <CreateButton noun="Alert Rule" to={`/projects/${projectId}/alert-rules/new`} /> : undefined}
-            notice={(query.isError || patch.isError) && (
-              <>
-                {query.isError && <QueryErrorNotice message="Failed to load alert rules" error={query.error} onRetry={() => void query.refetch()} />}
-                <MutationErrors of={[patch]} />
-              </>
+          <ResourceList
+            list={list}
+            query={query}
+            columns={columns}
+            sorts={['name', 'cooldown_seconds', 'last_success_at']}
+            noun="alert rules"
+            toolbarRight={can('POST /alert-rules') && <CreateButton noun="Alert Rule" to={`/projects/${projectId}/alert-rules/new`} />}
+            mutations={[patch]}
+            onRowClick={rule => open(
+              <AlertRuleDetailPanel id={rule.id} onToggle={toggle} onDelete={deleteTarget.requestDelete} />,
+              { size: 500 },
             )}
-          >
-            <DataGrid
-              data={rows}
-              columns={columns}
-              isLoading={query.isLoading}
-              emptyMessage={query.isError ? undefined : 'No alert rules yet.'}
-              tableWidthMode="fill-last"
-              rowCursor
-              onRowClick={rule => open(
-                <AlertRuleDetailPanel id={rule.id} onToggle={toggle} onDelete={deleteTarget.requestDelete} />,
-                { size: 500 },
-              )}
-              pagination={{
-                pageSize: PAGE_SIZE,
-                pageIndex,
-                pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
-                onPageChange: setPageIndex,
-              }}
-              footer={table => <DataGridPaginationBar table={table} totalCount={total} />}
-            />
-          </DataBodyTemplate.Resource>
+          />
         </DataBodyTemplate.Body>
       </DataBodyTemplate>
       {/* Must render outside <DataBodyTemplate> — it only mounts its own recognized sub-components (.Body/.Tab/...) as children; a plain sibling here is silently dropped. */}

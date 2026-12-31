@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"errors"
+	"github.com/loykin/piper/internal/listing"
 	"time"
 )
 
@@ -17,10 +18,11 @@ type Repository interface {
 	// decides between concurrent creates.
 	Create(ctx context.Context, r *Run) error
 	Get(ctx context.Context, projectID, id string) (*Run, error)
-	List(ctx context.Context, projectID string, filter RunFilter) ([]*Run, error)
-	// Count returns the number of runs matching filter, ignoring Limit/Offset.
-	Count(ctx context.Context, projectID string, filter RunFilter) (int, error)
-	ListExperiments(ctx context.Context, projectID string, filter ExperimentFilter) ([]ExperimentSummary, int, error)
+	List(ctx context.Context, projectID string, filter RunFilter) (listing.Page[*Run], error)
+	ListExperiments(ctx context.Context, projectID string, filter ExperimentFilter) (listing.Page[ExperimentSummary], error)
+	// ListPipelines returns the pipelines that have a run with status, "" for
+	// any, by name.
+	ListPipelines(ctx context.Context, projectID, status string, q listing.Query) (listing.Page[PipelineSummary], error)
 	// Rename sets the run's name; for no such run it does nothing.
 	Rename(ctx context.Context, projectID, id, name string) error
 	// FinalizeStatusCAS is the only write of a terminal status, and

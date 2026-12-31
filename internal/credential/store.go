@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notify"
 )
@@ -103,12 +104,8 @@ func decodeKey(key string) ([]byte, error) {
 	return nil, fmt.Errorf("credential encryption key must be 32 bytes, base64-encoded 32 bytes, or pbkdf2:<passphrase>")
 }
 
-func (s *Store) List(ctx context.Context, projectID string, limit, offset int) ([]*Metadata, error) {
-	return s.repo.List(ctx, projectID, limit, offset)
-}
-
-func (s *Store) Count(ctx context.Context, projectID string) (int, error) {
-	return s.repo.Count(ctx, projectID)
+func (s *Store) List(ctx context.Context, projectID string, f Filter) (listing.Page[*Metadata], error) {
+	return s.repo.List(ctx, projectID, f)
 }
 
 func (s *Store) Get(ctx context.Context, projectID, name string) (*Metadata, error) {
@@ -337,13 +334,13 @@ func gitLogin(value Value) (user, token string) {
 }
 
 func (s *Store) FindGitByRepo(ctx context.Context, projectID, repoURL string) (*Metadata, error) {
-	all, err := s.repo.List(ctx, projectID, 0, 0)
+	all, err := s.repo.List(ctx, projectID, Filter{Kind: KindGit})
 	if err != nil {
 		return nil, err
 	}
 	var best *Metadata
-	for _, m := range all {
-		if m.Disabled || m.Kind != KindGit || m.Endpoint == "" {
+	for _, m := range all.Items {
+		if m.Disabled || m.Endpoint == "" {
 			continue
 		}
 		if !inScope(m.Endpoint, repoURL) {

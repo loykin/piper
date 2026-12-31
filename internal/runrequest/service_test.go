@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/notebook/execution"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/runrequest"
@@ -168,8 +169,8 @@ func TestRefusedRequestsAreNotStored(t *testing.T) {
 			t.Errorf("%s = %v", name, err)
 		}
 	}
-	if _, total, err := f.List(ctx, "p", 10, 0); err != nil || total != 0 {
-		t.Errorf("stored %d, %v", total, err)
+	if stored, err := f.List(ctx, "p", listing.Query{}); err != nil || stored.Total != 0 {
+		t.Errorf("stored %d, %v", stored.Total, err)
 	}
 	for range 100 {
 		if _, err := f.Create(ctx, agent, "p", ask(1)); err != nil {

@@ -12,7 +12,7 @@ import (
 	"github.com/loykin/piper/internal/folderserver"
 	"github.com/loykin/piper/internal/workloadlog"
 
-	"github.com/loykin/piper/internal/history"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline/run"
@@ -67,14 +67,14 @@ func (r *fakeNotebookRepo) SetStatus(_ context.Context, projectID, name, status,
 	}
 	return nil
 }
-func (r *fakeNotebookRepo) List(_ context.Context, projectID string, _, _ int) ([]*notebook.NotebookServer, error) {
+func (r *fakeNotebookRepo) List(_ context.Context, projectID string, _ notebook.ServerFilter) (listing.Page[*notebook.NotebookServer], error) {
 	var out []*notebook.NotebookServer
 	for _, nb := range r.servers {
 		if nb.ProjectID == projectID {
 			out = append(out, nb)
 		}
 	}
-	return out, nil
+	return listing.All(out), nil
 }
 func (r *fakeNotebookRepo) Delete(_ context.Context, projectID, name string) error {
 	delete(r.servers, r.key(projectID, name))
@@ -84,11 +84,8 @@ func (r *fakeNotebookRepo) StartRun(context.Context, string, string) error { ret
 func (r *fakeNotebookRepo) FinishRun(context.Context, string, string, string, string) (bool, error) {
 	return false, nil
 }
-func (r *fakeNotebookRepo) ListHistory(context.Context, string, history.Filter) ([]*notebook.NotebookHistory, error) {
-	return nil, nil
-}
-func (r *fakeNotebookRepo) CountHistory(context.Context, string, history.Filter) (int, error) {
-	return 0, nil
+func (r *fakeNotebookRepo) ListHistory(context.Context, string, listing.Query) (listing.Page[*notebook.NotebookHistory], error) {
+	return listing.Page[*notebook.NotebookHistory]{}, nil
 }
 func (r *fakeNotebookRepo) PurgeHistoryBefore(context.Context, time.Time) (int64, error) {
 	return 0, nil
@@ -117,23 +114,14 @@ func (r *fakeVolumeRepo) Get(_ context.Context, projectID, id string) (*notebook
 	}
 	return nil, nil
 }
-func (r *fakeVolumeRepo) List(_ context.Context, projectID string, _, _ int) ([]*notebook.NotebookVolume, error) {
+func (r *fakeVolumeRepo) List(_ context.Context, projectID string, _ notebook.VolumeFilter) (listing.Page[*notebook.NotebookVolume], error) {
 	var out []*notebook.NotebookVolume
 	for _, v := range r.volumes {
 		if v.ProjectID == projectID {
 			out = append(out, v)
 		}
 	}
-	return out, nil
-}
-func (r *fakeVolumeRepo) Count(_ context.Context, projectID string) (int, error) {
-	n := 0
-	for _, v := range r.volumes {
-		if v.ProjectID == projectID {
-			n++
-		}
-	}
-	return n, nil
+	return listing.All(out), nil
 }
 func (r *fakeVolumeRepo) SetWorkDir(_ context.Context, _, id, workDir string) error {
 	if v, ok := r.volumes[id]; ok {
@@ -210,7 +198,7 @@ func (r *fakeServiceRepo) SetStatusEndpoint(_ context.Context, projectID, name, 
 	return nil
 }
 func (r *fakeServiceRepo) SetRuntime(context.Context, *serving.Service) error { return nil }
-func (r *fakeServiceRepo) List(_ context.Context, projectID string, _, _ int) ([]*serving.Service, error) {
+func (r *fakeServiceRepo) List(_ context.Context, projectID string, _ listing.Query) (listing.Page[*serving.Service], error) {
 	r.listCalled = true
 	var out []*serving.Service
 	for _, s := range r.services {
@@ -218,27 +206,15 @@ func (r *fakeServiceRepo) List(_ context.Context, projectID string, _, _ int) ([
 			out = append(out, s)
 		}
 	}
-	return out, nil
-}
-func (r *fakeServiceRepo) Count(_ context.Context, projectID string) (int, error) {
-	n := 0
-	for _, s := range r.services {
-		if s.ProjectID == projectID {
-			n++
-		}
-	}
-	return n, nil
+	return listing.All(out), nil
 }
 func (r *fakeServiceRepo) Delete(_ context.Context, projectID, name string) error {
 	delete(r.services, r.key(projectID, name))
 	return nil
 }
 func (r *fakeServiceRepo) AppendHistory(context.Context, *serving.Service) error { return nil }
-func (r *fakeServiceRepo) ListHistory(context.Context, string, history.Filter) ([]*serving.ServiceHistory, error) {
-	return nil, nil
-}
-func (r *fakeServiceRepo) CountHistory(context.Context, string, history.Filter) (int, error) {
-	return 0, nil
+func (r *fakeServiceRepo) ListHistory(context.Context, string, listing.Query) (listing.Page[*serving.ServiceHistory], error) {
+	return listing.Page[*serving.ServiceHistory]{}, nil
 }
 func (r *fakeServiceRepo) PurgeHistoryBefore(context.Context, time.Time) (int64, error) {
 	return 0, nil
@@ -267,8 +243,8 @@ type fakeTensorBoardRepo struct {
 	rows []*tensorboard.TensorBoard
 }
 
-func (r *fakeTensorBoardRepo) List(context.Context, string, int, int) ([]*tensorboard.TensorBoard, error) {
-	return slices.Clone(r.rows), nil
+func (r *fakeTensorBoardRepo) List(context.Context, string, listing.Query) (listing.Page[*tensorboard.TensorBoard], error) {
+	return listing.All(slices.Clone(r.rows)), nil
 }
 func (r *fakeTensorBoardRepo) Get(_ context.Context, projectID, name string) (*tensorboard.TensorBoard, error) {
 	for _, tb := range r.rows {
@@ -299,20 +275,21 @@ func newFakeRunRepo(runs ...*run.Run) *fakeRunRepo {
 }
 func (r *fakeRunRepo) Create(context.Context, *run.Run) error                { return nil }
 func (r *fakeRunRepo) Get(_ context.Context, _, id string) (*run.Run, error) { return r.runs[id], nil }
-func (r *fakeRunRepo) List(_ context.Context, projectID string, _ run.RunFilter) ([]*run.Run, error) {
+func (r *fakeRunRepo) List(_ context.Context, projectID string, _ run.RunFilter) (listing.Page[*run.Run], error) {
 	var out []*run.Run
 	for _, rn := range r.runs {
 		if rn.ProjectID == projectID {
 			out = append(out, rn)
 		}
 	}
-	return out, nil
+	return listing.All(out), nil
 }
-func (r *fakeRunRepo) Count(context.Context, string, run.RunFilter) (int, error) {
-	return len(r.runs), nil
+func (r *fakeRunRepo) ListPipelines(context.Context, string, string, listing.Query) (listing.Page[run.PipelineSummary], error) {
+	return listing.Page[run.PipelineSummary]{}, nil
 }
-func (r *fakeRunRepo) ListExperiments(context.Context, string, run.ExperimentFilter) ([]run.ExperimentSummary, int, error) {
-	return nil, 0, nil
+
+func (r *fakeRunRepo) ListExperiments(context.Context, string, run.ExperimentFilter) (listing.Page[run.ExperimentSummary], error) {
+	return listing.Page[run.ExperimentSummary]{}, nil
 }
 func (r *fakeRunRepo) ReopenFailed(context.Context, string, string) (bool, error) { return false, nil }
 func (*fakeRunRepo) Rename(context.Context, string, string, string) error         { return nil }
@@ -583,11 +560,6 @@ func TestRemoveStorageDeletesTheProjectPrefixes(t *testing.T) {
 			t.Fatalf("another project's directory %s removed: %v", dir, err)
 		}
 	}
-}
-
-func (r *fakeNotebookRepo) Count(ctx context.Context, projectID string) (int, error) {
-	items, err := r.List(ctx, projectID, 0, 0)
-	return len(items), err
 }
 
 func (d *fakeNotebookDriver) ValidateSpec(notebook.Notebook) error { return nil }

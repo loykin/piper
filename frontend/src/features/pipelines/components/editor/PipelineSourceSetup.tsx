@@ -1,4 +1,3 @@
-import { useMemo } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
 import {
   FormField, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -6,10 +5,14 @@ import {
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import { Input } from '@/components/ui/input'
+import { credentialChoice } from '@/features/credentials/choice'
 import { useCredentials } from '@/features/credentials/hooks'
+import { useNotebookVolume, useNotebookVolumes } from '@/features/notebooks/hooks'
 import type { NotebookVolume } from '@/features/notebooks/types'
+import { MAX_ROWS, type ListQuery } from '@/lib/api'
 import { autoMatchGitCredential, type SourceKind } from '../../editorModel'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
+import { ResourcePicker } from '@/shared/components/ResourcePicker'
 
 const setupSchema = z.object({
   name: z.string(),
@@ -26,6 +29,9 @@ const setupSchema = z.object({
   }
 })
 
+const useGitCredentials = (query: ListQuery) => useCredentials({ ...query, kind: 'git' })
+const volumeName = (volume: NotebookVolume) => `${volume.label} · ${volume.work_dir}`
+
 export type PipelineSourceSetupValues = z.infer<typeof setupSchema>
 
 /**
@@ -33,10 +39,9 @@ export type PipelineSourceSetupValues = z.infer<typeof setupSchema>
  * `onStart` receives the URL search params the editor reads its source from.
  */
 export function PipelineSourceSetup({
-  initial, volumes, onStart, onCancel,
+  initial, onStart, onCancel,
 }: {
   initial: PipelineSourceSetupValues
-  volumes: NotebookVolume[]
   onStart: (params: Record<string, string>) => void
   onCancel: () => void
 }) {
@@ -45,17 +50,13 @@ export function PipelineSourceSetup({
     defaultValues: initial,
   })
   const [sourceKind, credential, repo] = useWatch({ control, name: ['sourceKind', 'credential', 'repo'] })
+  const volumeId = useWatch({ control, name: 'volumeId' })
+  const volume = useNotebookVolume(volumeId).data
 
-  const { data: credentials = [] } = useCredentials()
-  // Keep the chosen credential listed even if it has since been disabled, so
-  // it doesn't render as if the reference were lost.
-  const gitCredentials = useMemo(
-    () => credentials.filter(c => c.kind === 'git' && (!c.disabled || c.name === credential)),
-    [credentials, credential],
-  )
+  const credentials = useCredentials({ kind: 'git', limit: MAX_ROWS })
   // With no explicit credential, preview which one the backend will
   // auto-match by endpoint scope so the user knows the source is authenticated.
-  const autoMatched = credential ? undefined : autoMatchGitCredential(gitCredentials, repo)
+  const autoMatched = credential ? undefined : autoMatchGitCredential((credentials.data?.items ?? []).filter(c => !c.disabled), repo)
 
   function submit(v: PipelineSourceSetupValues) {
     const params: Record<string, string> = { source: v.sourceKind, name: v.name.trim() || 'my-pipeline' }
@@ -107,22 +108,17 @@ export function PipelineSourceSetup({
             name="volumeId"
             control={control}
             render={({ field }) => (
-              <Select
-                items={volumes.length === 0
-                  ? [{ value: '__none__', label: 'No released volumes' }]
-                  : volumes.map(v => ({ value: v.id, label: `${v.label} · ${v.work_dir}` }))}
-                value={field.value || null}
-                onValueChange={v => field.onChange(v ?? '')}
-              >
-                <SelectTrigger id="pipeline-volume" className="w-full" aria-invalid={!!errors.volumeId}><SelectValue placeholder="— select a volume —" /></SelectTrigger>
-                <SelectContent>
-                  {volumes.length === 0 ? (
-                    <SelectItem value="__none__" disabled>No released volumes</SelectItem>
-                  ) : volumes.map(v => (
-                    <SelectItem key={v.id} value={v.id}>{v.label} · {v.work_dir}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <ResourcePicker
+                id="pipeline-volume"
+                noun="notebook volumes"
+                useRows={useNotebookVolumes}
+                choice={row => ({ value: row.id, label: volumeName(row) })}
+                value={field.value}
+                label={volume && volumeName(volume)}
+                onChange={field.onChange}
+                placeholder="— select a volume —"
+                aria-invalid={!!errors.volumeId}
+              />
             )}
           />
         </FormField>
@@ -139,38 +135,22 @@ export function PipelineSourceSetup({
                   : 'Leave empty to auto-match a registered credential, or clone unauthenticated.'
             }
           >
-            {/* value must never be `undefined` here — see MLflowIntegrationForm.tsx's
-                Credential Select: an undefined→defined value is an illegal
-                uncontrolled-to-controlled transition for @base-ui/react's Select,
-                which then desyncs its displayed value. */}
             <Controller
               name="credential"
               control={control}
               render={({ field }) => (
-                <Select
-                  items={gitCredentials.length === 0
-                    ? [{ value: '__none__', label: 'No active git credentials' }]
-                    : gitCredentials.map(c => ({
-                      value: c.name,
-                      label: `${c.name}${c.disabled ? ' (disabled)' : ''} · ${c.endpoint || 'any repo'}`,
-                    }))}
-                  value={field.value || null}
-                  onValueChange={v => {
-                    const name = v ?? ''
+                <ResourcePicker
+                  id="pipeline-git-credential"
+                  noun="git credentials"
+                  useRows={useGitCredentials}
+                  choice={row => credentialChoice(row, initial.credential, true)}
+                  fixed={[{ value: '', label: 'Auto-match by repository URL' }]}
+                  value={field.value}
+                  onChange={(name, row) => {
                     field.onChange(name)
-                    const picked = gitCredentials.find(c => c.name === name)
-                    if (picked?.endpoint && !getValues('repo').trim()) setValue('repo', picked.endpoint)
+                    if (row?.endpoint && !getValues('repo').trim()) setValue('repo', row.endpoint)
                   }}
-                >
-                  <SelectTrigger id="pipeline-git-credential" className="w-full"><SelectValue placeholder="Auto-match by repository URL" /></SelectTrigger>
-                  <SelectContent>
-                    {gitCredentials.length === 0 ? (
-                      <SelectItem value="__none__" disabled>No active git credentials</SelectItem>
-                    ) : gitCredentials.map(c => (
-                      <SelectItem key={c.name} value={c.name}>{c.name}{c.disabled ? ' (disabled)' : ''} · {c.endpoint || 'any repo'}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                />
               )}
             />
           </FormField>

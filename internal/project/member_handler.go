@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/loykin/piper/internal/httpx"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/security"
 )
 
@@ -31,6 +32,7 @@ func NewMemberHandler(members security.ProjectMemberManager, users ...security.U
 // RegisterRoutes mounts member management routes on a project-scoped group.
 func (h *MemberHandler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.GET("/members", h.list)
+	rg.GET("/members/:user_id", h.get)
 
 	admin := rg.Group("", RequireRole(security.ProjectRoleAdmin))
 	admin.GET("/members/candidates", h.candidates)
@@ -44,23 +46,27 @@ func (h *MemberHandler) candidates(c *gin.Context) {
 		httpx.Error(c, http.StatusNotImplemented, "user directory is unavailable")
 		return
 	}
+	q, ok := httpx.ListQuery(c)
+	if !ok {
+		return
+	}
 	projectContext, _ := FromContext(c.Request.Context())
-	users, err := h.users.ListUsers(c.Request.Context(), 0, 0)
+	users, err := h.users.ListUsers(c.Request.Context(), security.PeopleFilter{})
 	if err != nil {
 		httpx.InternalError(c, err)
 		return
 	}
-	members, err := h.members.ListMembers(c.Request.Context(), projectContext.ID, 0, 0)
+	members, err := h.members.ListMembers(c.Request.Context(), projectContext.ID, security.PeopleFilter{})
 	if err != nil {
 		httpx.InternalError(c, err)
 		return
 	}
-	existing := make(map[string]struct{}, len(members))
-	for _, member := range members {
+	existing := make(map[string]struct{}, members.Total)
+	for _, member := range members.Items {
 		existing[member.UserID] = struct{}{}
 	}
-	out := make([]MemberCandidate, 0, len(users))
-	for _, user := range users {
+	out := make([]MemberCandidate, 0, users.Total)
+	for _, user := range users.Items {
 		if user == nil || user.Disabled || user.Pending || user.Username == "" {
 			continue
 		}
@@ -70,30 +76,33 @@ func (h *MemberHandler) candidates(c *gin.Context) {
 		out = append(out, MemberCandidate{Username: user.Username})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Username < out[j].Username })
-	c.JSON(http.StatusOK, out)
+	page, err := listing.Slice(out, q, func(m MemberCandidate) string { return m.Username }, nil)
+	httpx.WriteList(c, page, err, func(items []MemberCandidate) []MemberCandidate { return items })
 }
 
 func (h *MemberHandler) list(c *gin.Context) {
 	projectContext, _ := FromContext(c.Request.Context())
-	limit, offset := httpx.ParseLimitOffset(c)
-	members, err := h.members.ListMembers(c.Request.Context(), projectContext.ID, limit, offset)
-	if err != nil {
-		httpx.InternalError(c, err)
+	q, ok := httpx.ListQuery(c)
+	if !ok {
 		return
 	}
-	if limit > 0 {
-		total, err := h.members.CountMembers(c.Request.Context(), projectContext.ID)
-		if err != nil {
-			httpx.InternalError(c, err)
-			return
+	page, err := h.members.ListMembers(c.Request.Context(), projectContext.ID, security.PeopleFilter{IDs: c.QueryArray("user_id"), Query: q})
+	httpx.WriteList(c, page, err, func(members []*security.ProjectMember) []MemberView {
+		out := make([]MemberView, len(members))
+		for i, member := range members {
+			out[i] = h.memberView(c, member)
 		}
-		httpx.SetTotalCountHeader(c, limit, total)
+		return out
+	})
+}
+
+func (h *MemberHandler) get(c *gin.Context) {
+	projectContext, _ := FromContext(c.Request.Context())
+	member, err := h.members.GetMember(c.Request.Context(), projectContext.ID, c.Param("user_id"))
+	if httpx.LookupFailed(c, err, member != nil, "member not found") {
+		return
 	}
-	out := make([]MemberView, len(members))
-	for i, member := range members {
-		out[i] = h.memberView(c, member)
-	}
-	c.JSON(http.StatusOK, out)
+	c.JSON(http.StatusOK, h.memberView(c, member))
 }
 
 func (h *MemberHandler) add(c *gin.Context) {

@@ -627,7 +627,8 @@ DB repositories and migrations (SQLite, Postgres), one database per plane
   execution database and returns `execstore.Repos` (everything else).
   `internal/store` itself is plane-neutral (`DBConfig`, `Conn`,
   `Open(cfg, plane)`, migrations). Each plane's components get only
-  their own handle. No FK or join crosses the planes.
+  their own handle. No FK or join crosses the planes. `store/listsql` builds
+  the statement of every list, and declares what each searches and sorts by.
 - **Owns**: the two migration sets, each with its own goose version table
   (`goose_control_version`, `goose_execution_version`), so both can migrate
   one shared Postgres database.

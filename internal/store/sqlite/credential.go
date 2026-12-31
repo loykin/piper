@@ -11,6 +11,8 @@ import (
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
 	"github.com/loykin/piper/internal/credential"
+	"github.com/loykin/piper/internal/listing"
+	"github.com/loykin/piper/internal/store/listsql"
 )
 
 type credentialRepo struct{ sqlxadapter.Source }
@@ -21,33 +23,9 @@ func NewCredentialRepo(exec *dbstore.Executor[*sqlx.DB], source string) credenti
 
 const credentialCols = `project_id, name, kind, endpoint, keys_json, disabled, last_used_at, last_tested_at, last_test_ok, last_test_message, created_at, updated_at`
 
-func (r *credentialRepo) List(ctx context.Context, projectID string, limit, offset int) ([]*credential.Metadata, error) {
-	query := `SELECT ` + credentialCols + ` FROM credentials WHERE project_id=? ORDER BY name`
-	args := []any{projectID}
-	if limit > 0 {
-		query += " LIMIT ? OFFSET ?"
-		args = append(args, limit, offset)
-	}
-	var rows []credential.Record
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.SelectContext(ctx, &rows, query, args...)
-	})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]*credential.Metadata, 0, len(rows))
-	for i := range rows {
-		out = append(out, credentialRecordMeta(&rows[i]))
-	}
-	return out, nil
-}
-
-func (r *credentialRepo) Count(ctx context.Context, projectID string) (int, error) {
-	var count int
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.GetContext(ctx, &count, `SELECT COUNT(*) FROM credentials WHERE project_id=?`, projectID)
-	})
-	return count, err
+func (r *credentialRepo) List(ctx context.Context, projectID string, f credential.Filter) (listing.Page[*credential.Metadata], error) {
+	rows, err := listsql.Read[*credential.Record](ctx, r, listsql.Credentials, credentialCols, listsql.InProject(projectID).Equal("kind", string(f.Kind)), f.Query)
+	return listing.Map(rows, credentialRecordMeta), err
 }
 
 func (r *credentialRepo) Get(ctx context.Context, projectID, name string) (*credential.Metadata, error) {

@@ -1,6 +1,10 @@
 package execution
 
-import "context"
+import (
+	"context"
+
+	"github.com/loykin/piper/internal/listing"
+)
 
 // Repository is the persistence interface for NotebookExecution records. Implementations live in
 // internal/store/sqlite and internal/store/postgres, following the same
@@ -18,11 +22,7 @@ type Repository interface {
 	FindExecutionByIdempotencyKey(ctx context.Context, projectID, notebookName, requestedBy, idempotencyKey string) (*NotebookExecution, error)
 	// ListExecutions returns executions for (projectID, notebookName),
 	// most recently queued first. An empty notebookName lists the project.
-	ListExecutions(ctx context.Context, projectID, notebookName string, limit, offset int) ([]*NotebookExecution, error)
-	// CountExecutions returns the total number of executions for
-	// (projectID, notebookName), ignoring limit/offset. An empty notebookName
-	// counts the project.
-	CountExecutions(ctx context.Context, projectID, notebookName string) (int, error)
+	ListExecutions(ctx context.Context, projectID, notebookName string, q listing.Query) (listing.Page[*NotebookExecution], error)
 	// UpdateExecution persists changes to an existing execution. Returns
 	// ErrNotFound if no row matches (ProjectID, ID).
 	UpdateExecution(ctx context.Context, e *NotebookExecution) error

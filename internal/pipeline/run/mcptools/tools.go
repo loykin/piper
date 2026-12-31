@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/loykin/piper/internal/experimentchart"
+	"github.com/loykin/piper/internal/listing"
 	piperMCP "github.com/loykin/piper/internal/mcp"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
@@ -89,16 +90,16 @@ func (d Deps) Tools(r *http.Request, clientID string) map[string]piperMCP.Tool {
 	}
 	add("piper_list_pipeline_templates", "List pipeline templates",
 		"List the pipeline template versions of this project, without their YAML. Each version has its own id.",
-		`"name":{"type":"string","description":"Only the versions of this template"},`+page, "", q.listTemplates)
+		`"name":{"type":"string","description":"Only the versions of this template"},"search":{"type":"string","description":"Only those whose name or description contains this"},`+page, "", q.listTemplates)
 	add("piper_get_pipeline_template", "Get pipeline template",
 		"Get one template version with its YAML: its steps with their default params, and in spec.parameters what a run may give them.",
 		`"id":{"type":"string","description":"Template version id"}`, `"id"`, q.getTemplate)
 	add("piper_list_experiments", "List experiments",
 		"List the experiments (runs compared under one name) with how many runs succeeded, failed or are running.",
-		`"name":{"type":"string","description":"Only experiments whose name contains this"},`+page, "", q.listExperiments)
+		`"search":{"type":"string","description":"Only experiments whose name contains this"},`+page, "", q.listExperiments)
 	add("piper_list_runs", "List runs",
 		"List runs, newest first, each with the parameters it was given and the last value of every metric as \"step/metric\". Give an experiment to compare its runs. Parameters absent here kept the template's defaults; piper_get_run shows those. metric_definitions says what the metrics mean where the pipeline declares it: a name is \"metric\" in every step or \"step/metric\", with its label, unit and which end is best (goal).",
-		`"experiment":{"type":"string"},"pipeline_name":{"type":"string"},"status":{"type":"string","enum":["running","success","failed","canceled"]},`+page, "", q.listRuns)
+		`"experiment":{"type":"string"},"pipeline_name":{"type":"string"},"status":{"type":"string","enum":["running","success","failed","canceled"]},"search":{"type":"string","description":"Only runs whose name, pipeline or id contains this"},`+page, "", q.listRuns)
 	add("piper_get_run", "Get run",
 		"Get one run: its pipeline as it ran, the status, attempts and error of every step, the last value of every metric, what the pipeline declares of them in metric_definitions, and for a run of an experiment the default and effective inputs of each step.",
 		`"id":{"type":"string","description":"Run id"}`, `"id"`, q.getRun)
@@ -163,6 +164,7 @@ type args struct {
 	Experiment   string `json:"experiment"`
 	PipelineName string `json:"pipeline_name"`
 	Status       string `json:"status"`
+	Search       string `json:"search"`
 	Limit        *int   `json:"limit"`
 	Offset       int    `json:"offset"`
 }
@@ -202,6 +204,10 @@ func readArgs(raw json.RawMessage) (args, int, error) {
 	return a, limit, nil
 }
 
+func (a args) query(limit int) listing.Query {
+	return listing.Query{Limit: limit, Offset: a.Offset, Search: strings.TrimSpace(a.Search)}
+}
+
 func readID(raw json.RawMessage) (string, error) {
 	a, _, err := readArgs(raw)
 	if err == nil && strings.TrimSpace(a.ID) == "" {
@@ -231,20 +237,15 @@ func (q request) listTemplates(ctx context.Context, raw json.RawMessage) (*piper
 	if err != nil {
 		return nil, err
 	}
-	filter := template.Filter{Name: a.Name, Limit: limit, Offset: a.Offset}
-	templates, err := q.Templates.List(ctx, q.projectID, filter)
+	templates, err := q.Templates.List(ctx, q.projectID, template.Filter{Name: a.Name, Query: a.query(limit)})
 	if err != nil {
 		return nil, internal("templates", err)
 	}
-	total, err := q.Templates.Count(ctx, q.projectID, filter)
-	if err != nil {
-		return nil, internal("templates", err)
-	}
-	items := make([]templateItem, 0, len(templates))
-	for _, t := range template.NewTemplateResponses(templates) {
+	items := make([]templateItem, 0, len(templates.Items))
+	for _, t := range template.NewTemplateResponses(templates.Items) {
 		items = append(items, templateItem{ID: t.ID, Name: t.Name, Version: t.Version, Description: t.Description, Tags: t.Tags, ClientID: t.ClientID, CreatedAt: t.CreatedAt})
 	}
-	return listed("template version(s)", "templates", items, len(items), total)
+	return listed("template version(s)", "templates", items, len(items), templates.Total)
 }
 
 func (q request) getTemplate(ctx context.Context, raw json.RawMessage) (*piperMCP.ToolCallResult, error) {
@@ -279,13 +280,11 @@ func (q request) listExperiments(ctx context.Context, raw json.RawMessage) (*pip
 	if err != nil {
 		return nil, err
 	}
-	rows, total, err := q.Runs.ListExperiments(ctx, q.projectID, run.ExperimentFilter{
-		Name: strings.TrimSpace(a.Name), PipelineName: filter.PipelineName, Limit: limit, Offset: a.Offset,
-	})
+	rows, err := q.Runs.ListExperiments(ctx, q.projectID, run.ExperimentFilter{PipelineName: filter.PipelineName, Query: a.query(limit)})
 	if err != nil {
 		return nil, internal("experiments", err)
 	}
-	return listed("experiment(s)", "experiments", run.NewExperimentSummaryResponses(rows), len(rows), total)
+	return listed("experiment(s)", "experiments", run.NewExperimentSummaryResponses(rows.Items), len(rows.Items), rows.Total)
 }
 
 type runItem struct {
@@ -329,15 +328,12 @@ func (q request) listRuns(ctx context.Context, raw json.RawMessage) (*piperMCP.T
 		}
 		filter.PipelineName = a.PipelineName
 	}
-	filter.Experiment, filter.Status, filter.Limit, filter.Offset = a.Experiment, a.Status, limit, a.Offset
-	runs, err := q.Runs.List(ctx, q.projectID, filter)
+	filter.Experiment, filter.Status, filter.Query = a.Experiment, a.Status, a.query(limit)
+	page, err := q.Runs.List(ctx, q.projectID, filter)
 	if err != nil {
 		return nil, internal("runs", err)
 	}
-	total, err := q.Runs.Count(ctx, q.projectID, filter)
-	if err != nil {
-		return nil, internal("runs", err)
-	}
+	runs := page.Items
 	items := make([]runItem, 0, len(runs))
 	for _, r := range runs {
 		metrics, err := q.metrics(ctx, r.ID)
@@ -353,8 +349,8 @@ func (q request) listRuns(ctx context.Context, raw json.RawMessage) (*piperMCP.T
 			Status: r.Status, StartedAt: r.StartedAt, EndedAt: r.EndedAt, Params: params, Metrics: metrics,
 		})
 	}
-	return piperMCP.TextResult(fmt.Sprintf("%d of %d run(s)", len(items), total), map[string]any{
-		"runs": items, "total": total, "metric_definitions": run.MetricDefinitions(runs),
+	return piperMCP.TextResult(fmt.Sprintf("%d of %d run(s)", len(items), page.Total), map[string]any{
+		"runs": items, "total": page.Total, "metric_definitions": run.MetricDefinitions(runs),
 	})
 }
 

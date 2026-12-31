@@ -14,6 +14,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/statsstore"
@@ -61,16 +62,18 @@ func (f *fakeRuns) Rename(_ context.Context, _, _, name string) error {
 	return nil
 }
 
-func (f *fakeRuns) List(_ context.Context, _ string, filter RunFilter) ([]*Run, error) {
+func (f *fakeRuns) List(_ context.Context, _ string, filter RunFilter) (listing.Page[*Run], error) {
 	f.listFilter = filter
-	return f.runs, nil
+	return listing.All(f.runs), nil
 }
 
-func (f *fakeRuns) Count(context.Context, string, RunFilter) (int, error) { return len(f.runs), nil }
+func (f *fakeRuns) ListPipelines(context.Context, string, string, listing.Query) (listing.Page[PipelineSummary], error) {
+	return listing.Page[PipelineSummary]{}, nil
+}
 
-func (f *fakeRuns) ListExperiments(_ context.Context, _ string, filter ExperimentFilter) ([]ExperimentSummary, int, error) {
+func (f *fakeRuns) ListExperiments(_ context.Context, _ string, filter ExperimentFilter) (listing.Page[ExperimentSummary], error) {
 	f.experimentFilter = filter
-	return f.experiments, len(f.experiments), nil
+	return listing.All(f.experiments), nil
 }
 
 // List of steps shadows Repository.List by name, so steps go through
@@ -251,11 +254,11 @@ func TestListExperimentsUsesBoundedRepositoryAggregate(t *testing.T) {
 	runs := &fakeRuns{experiments: []ExperimentSummary{{Name: "sweep-a", Runs: 3}}}
 	router := newTestRouter(runs, HandlerDeps{})
 	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/experiments?name=sweep&limit=10&offset=20", nil))
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/experiments?search=sweep&limit=10&offset=20", nil))
 	if rec.Code != http.StatusOK || rec.Header().Get("X-Total-Count") != "1" {
 		t.Fatalf("status=%d total=%q body=%s", rec.Code, rec.Header().Get("X-Total-Count"), rec.Body.String())
 	}
-	if got := runs.experimentFilter; got.Name != "sweep" || got.Limit != 10 || got.Offset != 20 {
+	if got := runs.experimentFilter; got.Search != "sweep" || got.Limit != 10 || got.Offset != 20 {
 		t.Fatalf("filter = %+v", got)
 	}
 }
@@ -299,8 +302,8 @@ func TestLatestMetricsAndRunOrderUseTheSameRecord(t *testing.T) {
 		query, total string
 		ids          []string
 	}{
-		{"", "", []string{"c", "b", "a", "missing"}},
-		{"&metric_order=asc", "", []string{"a", "b", "c", "missing"}},
+		{"", "4", []string{"c", "b", "a", "missing"}},
+		{"&metric_order=asc", "4", []string{"a", "b", "c", "missing"}},
 		{"&metric_order=desc&limit=2&offset=1", "4", []string{"b", "a"}},
 		{"&metric_order=asc&limit=2&offset=3", "4", []string{"missing"}},
 		{"&limit=2&offset=6", "4", []string{}},

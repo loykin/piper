@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline/run"
@@ -92,7 +93,7 @@ func (d Deps) cancelRuns(ctx context.Context, projectID string) error {
 	if err != nil {
 		return fmt.Errorf("list runs: %w", err)
 	}
-	for _, r := range runs {
+	for _, r := range runs.Items {
 		if r.Status == run.StatusRunning {
 			if err := d.Runs.CancelRun(ctx, projectID, r.ID); err != nil {
 				slog.Warn("projectcleanup: cancel run failed", "project_id", projectID, "run_id", r.ID, "err", err)
@@ -109,21 +110,21 @@ func (d Deps) cancelRuns(ctx context.Context, projectID string) error {
 // behavior: an operator must know cleanup didn't finish rather than have
 // the project silently disappear out from under a still-running notebook.
 func (d Deps) cleanupNotebooks(ctx context.Context, projectID string) error {
-	notebooks, err := d.NotebookRepo.List(ctx, projectID, 0, 0)
+	notebooks, err := d.NotebookRepo.List(ctx, projectID, notebook.ServerFilter{})
 	if err != nil {
 		return fmt.Errorf("list notebooks: %w", err)
 	}
-	for _, nb := range notebooks {
+	for _, nb := range notebooks.Items {
 		if err := d.Notebooks.Delete(ctx, projectID, nb.Name); err != nil {
 			return fmt.Errorf("delete notebook %q: %w", nb.Name, err)
 		}
 	}
 
-	volumes, err := d.Volumes.List(ctx, projectID, 0, 0)
+	volumes, err := d.Volumes.List(ctx, projectID, notebook.VolumeFilter{})
 	if err != nil {
 		return fmt.Errorf("list notebook volumes: %w", err)
 	}
-	for _, vol := range volumes {
+	for _, vol := range volumes.Items {
 		if vol.Status != notebook.VolumeStatusReleased {
 			slog.Warn("projectcleanup: skipping notebook volume not in released status",
 				"project_id", projectID, "volume_id", vol.ID, "status", vol.Status)
@@ -140,11 +141,11 @@ func (d Deps) cleanupNotebooks(ctx context.Context, projectID string) error {
 // still running). A failure aborts and propagates, same reasoning as
 // cleanupNotebooks.
 func (d Deps) cleanupServices(ctx context.Context, projectID string) error {
-	services, err := d.ServiceRepo.List(ctx, projectID, 0, 0)
+	services, err := d.ServiceRepo.List(ctx, projectID, listing.Query{})
 	if err != nil {
 		return fmt.Errorf("list services: %w", err)
 	}
-	for _, svc := range services {
+	for _, svc := range services.Items {
 		if err := d.Services.Delete(ctx, projectID, svc.Name); err != nil {
 			return fmt.Errorf("delete service %q: %w", svc.Name, err)
 		}
@@ -154,11 +155,11 @@ func (d Deps) cleanupServices(ctx context.Context, projectID string) error {
 
 // cleanupTensorBoards does the same for the project's TensorBoards.
 func (d Deps) cleanupTensorBoards(ctx context.Context, projectID string) error {
-	tbs, err := d.TensorBoardRepo.List(ctx, projectID, 0, 0)
+	tbs, err := d.TensorBoardRepo.List(ctx, projectID, listing.Query{})
 	if err != nil {
 		return fmt.Errorf("list tensorboards: %w", err)
 	}
-	for _, tb := range tbs {
+	for _, tb := range tbs.Items {
 		if err := d.TensorBoards.Delete(ctx, projectID, tb.Name); err != nil {
 			return fmt.Errorf("delete tensorboard %q: %w", tb.Name, err)
 		}

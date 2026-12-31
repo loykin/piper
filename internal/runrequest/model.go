@@ -9,6 +9,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/template"
 )
 
@@ -65,9 +66,9 @@ type Repository interface {
 	Create(ctx context.Context, r *Request) error
 	Get(ctx context.Context, projectID, id string) (*Request, error)
 	FindByKey(ctx context.Context, projectID, requestedBy, key string) (*Request, error)
-	// List returns the newest first; a limit of 0 returns all.
-	List(ctx context.Context, projectID string, limit, offset int) ([]*Request, error)
-	// Count counts the requests with status, or all of them when it is empty.
+	// List returns the newest first.
+	List(ctx context.Context, projectID string, q listing.Query) (listing.Page[*Request], error)
+	// Count counts the requests with status.
 	Count(ctx context.Context, projectID, status string) (int, error)
 	// ListStarting returns the requests of every project that were starting.
 	ListStarting(ctx context.Context) ([]*Request, error)
@@ -106,4 +107,13 @@ func NewResponse(r *Request) Response {
 		Experiment: r.Experiment, Runs: runs, Status: r.Status, Error: r.Error, RunIDs: ids, RequestedBy: r.RequestedBy, ClientID: r.ClientID,
 		DecidedBy: r.DecidedBy, DecidedAt: r.DecidedAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
+}
+
+// NewResponses is NewResponse for a list.
+func NewResponses(requests []*Request) []Response {
+	out := make([]Response, 0, len(requests))
+	for _, r := range requests {
+		out = append(out, NewResponse(r))
+	}
+	return out
 }

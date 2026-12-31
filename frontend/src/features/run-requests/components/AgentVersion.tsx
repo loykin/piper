@@ -1,24 +1,24 @@
 import { PanelTemplate } from '@loykin/designkit'
 import { cn } from '@/lib/utils'
-import { usePipelines } from '@/features/pipelines/hooks'
+import { usePipeline } from '@/features/pipelines/hooks'
 import type { PipelineTemplate } from '@/features/pipelines/types'
-import { lastByPerson, lineDiff, runChanges } from '@/features/pipelines/versions'
+import { lineDiff, runChanges } from '@/features/pipelines/versions'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import { toneText } from '@/shared/status'
 
-/** The version to compare `version` with, read only for one that an agent saved. */
+/** The last version a person saved, to compare one with that an agent saved. */
 function useCompared(version: PipelineTemplate) {
-  const versions = usePipelines(version.client_id ? version.name : undefined, undefined, !!version.client_id)
-  return { versions, before: versions.data && lastByPerson(versions.data, version) }
+  const query = usePipeline(version.person_version_id ?? '')
+  return { query, before: query.data }
 }
 
 /** Above the decision: that an agent wrote what is about to run, and what of it is new. */
 export function AgentVersionNotice({ version }: { version: PipelineTemplate }) {
-  const { versions, before } = useCompared(version)
+  const { query, before } = useCompared(version)
   if (!version.client_id) return null
-  if (versions.isError) return <QueryErrorNotice message="Failed to load the earlier versions to compare with" error={versions.error} onRetry={() => void versions.refetch()} />
-  if (!versions.data) return <p className="mt-3 text-xs text-muted-foreground">Comparing with the earlier versions…</p>
-  const changes = runChanges(before?.yaml, version.yaml)
+  if (query.isError) return <QueryErrorNotice message="Failed to load the earlier version to compare with" error={query.error} onRetry={() => void query.refetch()} />
+  if (version.person_version_id && !before) return <p className="mt-3 text-xs text-muted-foreground">Comparing with the earlier version…</p>
+  const changes = runChanges(before?.yaml, version.yaml ?? '')
   return (
     <div className="mt-3 space-y-2 rounded-md border border-warning/50 p-3" role="note" aria-label="Saved by an Agent">
       <p className={cn('text-sm font-medium', toneText.warning)}>The agent {version.client_id} saved this version.</p>
@@ -48,7 +48,8 @@ const LINE = { '': '', '+': 'bg-success/15', '-': 'bg-destructive/15' }
 /** The whole YAML that would run, marked where an agent changed it. */
 export function VersionYaml({ version }: { version: PipelineTemplate }) {
   const { before } = useCompared(version)
-  const lines = version.client_id && before ? lineDiff(before.yaml, version.yaml) : lineDiff(version.yaml, version.yaml)
+  const yaml = version.yaml ?? ''
+  const lines = lineDiff(before?.yaml ?? yaml, yaml)
   return (
     <PanelTemplate.Section title={before ? `Pipeline YAML, Compared With v${before.version}` : 'Pipeline YAML'}>
       <pre className="max-h-[32rem] overflow-auto rounded-md border border-border py-2 font-mono text-xs" tabIndex={0} aria-label="Pipeline YAML">

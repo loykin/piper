@@ -21,7 +21,7 @@ type ServiceResponse struct {
 	Reason    string    `json:"reason"`
 	Endpoint  string    `json:"endpoint"`
 	Namespace string    `json:"namespace,omitempty"`
-	YAML      string    `json:"yaml"`
+	YAML      string    `json:"yaml,omitempty"`
 	CreatedBy string    `json:"created_by,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -45,11 +45,14 @@ func NewServiceResponse(s *Service) ServiceResponse {
 	}
 }
 
-// NewServiceResponses builds the API shape of each service; never nil.
+// NewServiceResponses builds the API shape of each service of a list,
+// without its YAML, which GET /services/{name} answers; never nil.
 func NewServiceResponses(services []*Service) []ServiceResponse {
 	out := make([]ServiceResponse, 0, len(services))
 	for _, s := range services {
-		out = append(out, NewServiceResponse(s))
+		row := NewServiceResponse(s)
+		row.YAML = ""
+		out = append(out, row)
 	}
 	return out
 }

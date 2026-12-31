@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/loykin/piper/internal/history"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/serving"
 )
 
@@ -75,8 +75,8 @@ func ServingRuntimeSuite(t *testing.T, repo serving.Repository, projectID string
 	if err := repo.Delete(ctx, projectID, failed.Name); err != nil {
 		t.Fatal(err)
 	}
-	ended, err := repo.ListHistory(ctx, projectID, history.Filter{Name: failed.Name})
-	if err != nil || len(ended) != 1 || !ended[0].EndedAt.Equal(failed.UpdatedAt) {
+	ended, err := repo.ListHistory(ctx, projectID, listing.Query{Search: failed.Name})
+	if err != nil || len(ended.Items) != 1 || !ended.Items[0].EndedAt.Equal(failed.UpdatedAt) {
 		t.Fatalf("history = %+v, %v, want one row ended at %v", ended, err, failed.UpdatedAt)
 	}
 

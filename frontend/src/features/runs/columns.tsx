@@ -34,6 +34,14 @@ function StepDots({ run }: { run: Run }) {
 
 export const runColumns: DataGridColumnDef<Run>[] = [
   {
+    id: 'schedule',
+    header: 'Schedule',
+    meta: { minWidth: 140 },
+    cell: ({ row: { original: run } }) => run.schedule_id
+      ? <span className="block truncate text-xs">{run.schedule_name || run.schedule_id.slice(0, 8)}</span>
+      : <span className="text-xs text-muted-foreground">—</span>,
+  },
+  {
     accessorKey: 'started_at',
     header: 'Started',
     meta: { minWidth: 160 },

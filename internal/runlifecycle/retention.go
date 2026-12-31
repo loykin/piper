@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline/run"
 )
@@ -92,7 +93,7 @@ func (m *Manager) CleanupScheduleRetention(ctx context.Context) {
 		// run as overflow — safe to pick up next cycle.
 		runs, err := m.deps.RunRepo.List(ctx, sc.ProjectID, run.RunFilter{
 			ScheduleID: sc.ID,
-			Limit:      sc.MaxRuns + retentionScheduleBatch,
+			Query:      listing.Query{Limit: sc.MaxRuns + retentionScheduleBatch},
 		})
 		if err != nil {
 			slog.Warn("retention list schedule runs failed", "project_id", sc.ProjectID, "schedule_id", sc.ID, "err", err)
@@ -105,7 +106,7 @@ func (m *Manager) CleanupScheduleRetention(ctx context.Context) {
 		}
 		kept := 0
 		deleteIDs := make([]string, 0)
-		for _, r := range runs {
+		for _, r := range runs.Items {
 			if r.EndedAt == nil || r.Status == run.StatusRunning {
 				continue
 			}

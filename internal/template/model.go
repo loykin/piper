@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/loykin/piper/internal/listing"
 	"time"
 )
 
@@ -35,6 +36,8 @@ type Template struct {
 	ClientID  string    `db:"client_id"`
 	CreatedAt time.Time `db:"created_at"`
 	UpdatedAt time.Time `db:"updated_at"`
+	// Versions is how many versions the name has; only List reads it.
+	Versions int `db:"versions"`
 }
 
 // AfterScan populates Tags from the raw TagsJSON string after a DB scan.
@@ -57,9 +60,9 @@ func (t *Template) MarshalTagsJSON() {
 
 // Filter constrains a List query.
 type Filter struct {
-	Name   string // filter by template name (group); empty = all
-	Limit  int    // 0 = default (50)
-	Offset int    // only meaningful when Limit > 0
+	Name   string // the versions of this template; "" is every template
+	Latest bool   // only the newest version of each name
+	listing.Query
 }
 
 // Repository is the persistence interface for Template records.
@@ -74,10 +77,10 @@ type Repository interface {
 	// Returns ErrVersionExists on (project_id, name, version) conflict.
 	Create(ctx context.Context, t *Template) error
 	Get(ctx context.Context, projectID, id string) (*Template, error)
-	List(ctx context.Context, projectID string, f Filter) ([]*Template, error)
-	// Count returns the number of templates matching f.Name, ignoring
-	// Limit/Offset.
-	Count(ctx context.Context, projectID string, f Filter) (int, error)
+	List(ctx context.Context, projectID string, f Filter) (listing.Page[*Template], error)
+	// LastByPerson is the id of the last version of t's name a person saved
+	// before t, "" when there is none.
+	LastByPerson(ctx context.Context, t *Template) (string, error)
 	// Delete removes the version. Returns ErrVersionInUse when a schedule
 	// references it.
 	Delete(ctx context.Context, projectID, id string) error

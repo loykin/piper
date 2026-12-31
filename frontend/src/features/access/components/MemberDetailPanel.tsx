@@ -12,7 +12,7 @@ import { IconButton } from '@/components/ui/icon-button'
 import { useCan } from '@/features/projects/access'
 import { errorMessage } from '@/lib/format'
 import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPlaceholder'
-import { useMembers, useUpdateMember } from '../hooks'
+import { useMember, useUpdateMember } from '../hooks'
 import { PROJECT_ROLE_ITEMS, type ProjectMember, type ProjectRole } from '../types'
 
 interface Props {
@@ -20,14 +20,11 @@ interface Props {
   onRemove: (member: ProjectMember) => void
 }
 
-// There is no single-member endpoint; the project's full member list is
-// small and already cached by other pages.
 export function MemberDetailPanel({ userId, onRemove }: Props) {
-  const query = useMembers()
-  const members = query.data
+  const query = useMember(userId)
   const updateMember = useUpdateMember()
   const can = useCan()
-  const member = members?.find(m => m.user_id === userId)
+  const member = query.data
   if (!member) return <PanelPlaceholder query={query} noun="member" />
 
   return (

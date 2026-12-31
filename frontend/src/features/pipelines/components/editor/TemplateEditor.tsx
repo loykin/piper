@@ -4,7 +4,7 @@ import { FormField, PageTopBar, WorkbenchBodyTemplate, Tabs, TabsContent, TabsLi
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { YamlMirror } from '@/components/ui/yaml-mirror'
-import { useNotebookVolumes, useVolumeFiles } from '@/features/notebooks/hooks'
+import { useNotebookVolume, useVolumeFiles } from '@/features/notebooks/hooks'
 import { useProjectId } from '@/features/projects/context'
 import { runtimeLabel } from '@/features/system/runtime'
 import { errorMessage } from '@/lib/format'
@@ -40,11 +40,10 @@ export function TemplateEditor({ title, initialYaml, volumeId, source, serverRun
   const navigate = useNavigate()
   const projectId = useProjectId()
   const { mutateAsync: createPipeline, isPending: submitting } = useCreatePipeline()
-  const { data: volumes = [] } = useNotebookVolumes()
+  const selectedVolume = useNotebookVolume(volumeId).data ?? null
   const volumeFilesQuery = useVolumeFiles(volumeId)
   const volumeFiles = volumeFilesQuery.data?.files ?? []
   const volumeFilesStatus = volumeFilesQuery.isError ? 'unavailable' : volumeFilesQuery.data?.state ?? null
-  const selectedVolume = volumes.find(v => v.id === volumeId) ?? null
 
   const editor = useTemplateDraft(initialYaml, source)
   const {

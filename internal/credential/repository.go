@@ -1,15 +1,20 @@
 package credential
 
-import "context"
+import (
+	"context"
+
+	"github.com/loykin/piper/internal/listing"
+)
+
+// Filter is a part of the credentials of a project.
+type Filter struct {
+	Kind Kind // "" is every kind
+	listing.Query
+}
 
 type Repository interface {
 	// List returns credential metadata for projectID, ordered by name.
-	// limit 0 means no limit (return everything); offset is only meaningful
-	// when limit > 0.
-	List(ctx context.Context, projectID string, limit, offset int) ([]*Metadata, error)
-	// Count returns the total number of credentials for projectID, ignoring
-	// limit/offset.
-	Count(ctx context.Context, projectID string) (int, error)
+	List(ctx context.Context, projectID string, f Filter) (listing.Page[*Metadata], error)
 	Get(ctx context.Context, projectID, name string) (*Metadata, error)
 	Create(ctx context.Context, meta *Metadata, encrypted []byte) error
 	Rotate(ctx context.Context, projectID, name string, encrypted []byte, keys []string) error

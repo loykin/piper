@@ -9,7 +9,9 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/schedule"
+	"github.com/loykin/piper/internal/store/listsql"
 )
 
 type scheduleRepo struct{ sqlxadapter.Source }
@@ -20,38 +22,42 @@ func NewScheduleRepo(exec *dbstore.Executor[*sqlx.DB], source string) schedule.R
 
 // scheduleRow is the DB scan target; maps int-stored enabled to bool.
 type scheduleRow struct {
-	ProjectID    string     `db:"project_id"`
-	ID           string     `db:"id"`
-	Name         string     `db:"name"`
-	PipelineYAML string     `db:"pipeline_yaml"`
-	VersionID    string     `db:"template_version_id"`
-	ScheduleType string     `db:"schedule_type"`
-	CronExpr     string     `db:"cron_expr"`
-	EnabledInt   int        `db:"enabled"`
-	MaxRuns      int        `db:"max_runs"`
-	LastRunAt    *time.Time `db:"last_run_at"`
-	NextRunAt    time.Time  `db:"next_run_at"`
-	ParamsJSON   string     `db:"params_json"`
-	CreatedAt    time.Time  `db:"created_at"`
-	UpdatedAt    time.Time  `db:"updated_at"`
+	ProjectID       string     `db:"project_id"`
+	ID              string     `db:"id"`
+	Name            string     `db:"name"`
+	PipelineYAML    string     `db:"pipeline_yaml"`
+	VersionID       string     `db:"template_version_id"`
+	ScheduleType    string     `db:"schedule_type"`
+	CronExpr        string     `db:"cron_expr"`
+	EnabledInt      int        `db:"enabled"`
+	MaxRuns         int        `db:"max_runs"`
+	LastRunAt       *time.Time `db:"last_run_at"`
+	NextRunAt       time.Time  `db:"next_run_at"`
+	ParamsJSON      string     `db:"params_json"`
+	CreatedAt       time.Time  `db:"created_at"`
+	UpdatedAt       time.Time  `db:"updated_at"`
+	TemplateName    string     `db:"template_name"`
+	TemplateVersion int        `db:"template_version"`
 }
 
 func (s scheduleRow) toSchedule() *schedule.Schedule {
 	sc := &schedule.Schedule{
-		ProjectID:    s.ProjectID,
-		ID:           s.ID,
-		Name:         s.Name,
-		PipelineYAML: s.PipelineYAML,
-		VersionID:    s.VersionID,
-		ScheduleType: s.ScheduleType,
-		CronExpr:     s.CronExpr,
-		Enabled:      s.EnabledInt == 1,
-		MaxRuns:      s.MaxRuns,
-		LastRunAt:    s.LastRunAt,
-		NextRunAt:    s.NextRunAt,
-		ParamsJSON:   s.ParamsJSON,
-		CreatedAt:    s.CreatedAt,
-		UpdatedAt:    s.UpdatedAt,
+		ProjectID:       s.ProjectID,
+		ID:              s.ID,
+		Name:            s.Name,
+		PipelineYAML:    s.PipelineYAML,
+		VersionID:       s.VersionID,
+		ScheduleType:    s.ScheduleType,
+		CronExpr:        s.CronExpr,
+		Enabled:         s.EnabledInt == 1,
+		MaxRuns:         s.MaxRuns,
+		LastRunAt:       s.LastRunAt,
+		NextRunAt:       s.NextRunAt,
+		ParamsJSON:      s.ParamsJSON,
+		CreatedAt:       s.CreatedAt,
+		UpdatedAt:       s.UpdatedAt,
+		TemplateName:    s.TemplateName,
+		TemplateVersion: s.TemplateVersion,
 	}
 	if sc.ScheduleType == "" {
 		sc.ScheduleType = schedule.TypeCron
@@ -61,7 +67,7 @@ func (s scheduleRow) toSchedule() *schedule.Schedule {
 
 // template_version_id is NULL for a raw-YAML schedule (the FK needs NULL,
 // not ”); it reads back as "".
-const scheduleSelectCols = `project_id, id, name, pipeline_yaml, COALESCE(template_version_id, '') AS template_version_id, cron_expr, params_json, enabled, max_runs, last_run_at, next_run_at, created_at, updated_at, schedule_type`
+const scheduleSelectCols = `project_id, id, name, pipeline_yaml, COALESCE(template_version_id, '') AS template_version_id, cron_expr, params_json, enabled, max_runs, last_run_at, next_run_at, created_at, updated_at, schedule_type, ` + listsql.ScheduleNames
 
 func (r *scheduleRepo) Create(ctx context.Context, sc *schedule.Schedule) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
@@ -90,33 +96,9 @@ func (r *scheduleRepo) Get(ctx context.Context, projectID, id string) (*schedule
 	return row.toSchedule(), nil
 }
 
-func (r *scheduleRepo) List(ctx context.Context, projectID string, limit, offset int) ([]*schedule.Schedule, error) {
-	query := `SELECT ` + scheduleSelectCols + ` FROM schedules WHERE project_id=? ORDER BY created_at DESC`
-	args := []any{projectID}
-	if limit > 0 {
-		query += " LIMIT ? OFFSET ?"
-		args = append(args, limit, offset)
-	}
-	var rows []scheduleRow
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.SelectContext(ctx, &rows, query, args...)
-	})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]*schedule.Schedule, len(rows))
-	for i, row := range rows {
-		out[i] = row.toSchedule()
-	}
-	return out, nil
-}
-
-func (r *scheduleRepo) Count(ctx context.Context, projectID string) (int, error) {
-	var count int
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.GetContext(ctx, &count, `SELECT COUNT(*) FROM schedules WHERE project_id=?`, projectID)
-	})
-	return count, err
+func (r *scheduleRepo) List(ctx context.Context, projectID string, q listing.Query) (listing.Page[*schedule.Schedule], error) {
+	rows, err := listsql.Read[scheduleRow](ctx, r, listsql.Schedules, scheduleSelectCols, listsql.InProject(projectID), q)
+	return listing.Map(rows, scheduleRow.toSchedule), err
 }
 
 func (r *scheduleRepo) ListWithMaxRuns(ctx context.Context) ([]*schedule.Schedule, error) {

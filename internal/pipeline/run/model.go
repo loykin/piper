@@ -1,6 +1,10 @@
 package run
 
-import "time"
+import (
+	"time"
+
+	"github.com/loykin/piper/internal/listing"
+)
 
 const (
 	StatusRunning  = "running"
@@ -48,6 +52,8 @@ type Run struct {
 	// YAML after the version is deleted, but Rerun, Retry and recovery need
 	// the version for its source snapshot.
 	TemplateVersionID string `db:"template_version_id"`
+	// ScheduleName is read with the run; "" when its schedule is gone.
+	ScheduleName string `db:"schedule_name"`
 }
 
 type Step struct {
@@ -66,10 +72,7 @@ type RunFilter struct {
 	PipelineName string
 	ScheduleID   string
 	Status       string
-	// Limit caps the number of rows returned. 0 = no limit (return everything
-	// matching the filter). Offset is only meaningful when Limit > 0.
-	Limit  int
-	Offset int
+	listing.Query
 }
 
 // ExperimentSummary is the server-side aggregate shown by the experiments
@@ -84,11 +87,15 @@ type ExperimentSummary struct {
 	Latest  string `db:"latest"`
 }
 
+// PipelineSummary is a pipeline that has runs, and the last start of one.
+type PipelineSummary struct {
+	Name   string `db:"name"`
+	Latest string `db:"latest"`
+}
+
 type ExperimentFilter struct {
-	Name         string
 	PipelineName string
-	Limit        int
-	Offset       int
+	listing.Query
 }
 
 // StepArtifacts is one step's artifacts (GET /runs/{id}/artifacts).

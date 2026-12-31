@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/badge'
 import { IconButton } from '@/components/ui/icon-button'
 import { PanelCloseButton, PanelPlaceholder } from '@/shared/components/PanelPlaceholder'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
-import { useUserMemberships, useUsers } from '../hooks'
+import { useUser, useUserMemberships } from '../hooks'
 import type { User } from '../types'
 import { ApproveUser } from './ApproveUser'
 import { UserAccess } from './UserAccess'
@@ -15,14 +15,11 @@ interface Props {
   onDelete: (user: User) => void
 }
 
-// There is no single-user endpoint; the user directory is small and
-// `useUsers` is shared with the member pickers.
 export function UserDetailPanel({ id, onDelete }: Props) {
-  const query = useUsers()
-  const users = query.data
+  const query = useUser(id)
   const membershipsQuery = useUserMemberships(id)
   const memberships = membershipsQuery.data ?? []
-  const user = users?.find(u => u.id === id)
+  const user = query.data
   if (!user) return <PanelPlaceholder query={query} noun="user" />
 
   return (

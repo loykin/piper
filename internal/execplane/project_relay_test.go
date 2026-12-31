@@ -99,11 +99,11 @@ func TestProjectAPIRelaysToTheOwnerOverBothTransports(t *testing.T) {
 				t.Fatalf("changed retry status=%d body=%s", conflict.Code, conflict.Body.String())
 			}
 			templates, err := owner.member.repos.PipelineTemplate.List(context.Background(), projectID, template.Filter{})
-			if err != nil || len(templates) != 1 || templates[0].Name != "member-owned" {
+			if err != nil || len(templates.Items) != 1 || templates.Items[0].Name != "member-owned" {
 				t.Fatalf("owner templates = %+v, %v; want one member-owned template", templates, err)
 			}
 			if owner.home != owner.member {
-				if homeTemplates, _ := owner.home.repos.PipelineTemplate.List(context.Background(), projectID, template.Filter{}); len(homeTemplates) != 0 {
+				if homeTemplates, _ := owner.home.repos.PipelineTemplate.List(context.Background(), projectID, template.Filter{}); len(homeTemplates.Items) != 0 {
 					t.Fatalf("template leaked into the Home's execution plane: %+v", homeTemplates)
 				}
 			}
@@ -442,7 +442,7 @@ func TestMemberProjectRouterRechecksDelegatedMutationRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(templates) != 0 {
+	if len(templates.Items) != 0 {
 		t.Fatalf("viewer mutation reached repository: %+v", templates)
 	}
 }
@@ -478,7 +478,7 @@ func TestMemberRouterRecordsMutationsByIdempotencyKey(t *testing.T) {
 	if replay.Code != first.Code || replay.Body.String() != first.Body.String() || replay.Header().Get("Content-Type") != first.Header().Get("Content-Type") {
 		t.Fatalf("replay: status=%d body=%s, first=%s", replay.Code, replay.Body.String(), first.Body.String())
 	}
-	if templates, err := member.repos.PipelineTemplate.List(ctx, "project-1", template.Filter{}); err != nil || len(templates) != 1 {
+	if templates, err := member.repos.PipelineTemplate.List(ctx, "project-1", template.Filter{}); err != nil || len(templates.Items) != 1 {
 		t.Fatalf("templates after replay = %+v, %v; want one", templates, err)
 	}
 	if conflict := post("/pipeline-templates", "key-1", strings.Replace(body, "recorded", "changed", 1)); conflict.Code != http.StatusConflict {
@@ -575,7 +575,7 @@ func projectRunIDs(t *testing.T, member *App) map[string]bool {
 		t.Fatal(err)
 	}
 	ids := map[string]bool{}
-	for _, r := range runs {
+	for _, r := range runs.Items {
 		ids[r.ID] = true
 	}
 	return ids

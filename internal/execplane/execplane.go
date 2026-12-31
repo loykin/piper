@@ -25,6 +25,7 @@ import (
 	"github.com/loykin/piper/internal/experimentchart"
 	"github.com/loykin/piper/internal/integration/mlflow"
 	"github.com/loykin/piper/internal/integration/outbox"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/execution"
 	notebookmcp "github.com/loykin/piper/internal/notebook/execution/mcp"
@@ -264,13 +265,13 @@ func New(cfg Config) (*App, error) {
 		if repos.Mlflow == nil || projectID == project.SystemID {
 			return "", false
 		}
-		integrations, err := repos.Mlflow.ListIntegrations(ctx, projectID, 0, 0)
+		integrations, err := repos.Mlflow.ListIntegrations(ctx, projectID, listing.Query{})
 		if err != nil {
 			// Fail closed: deleting a possibly-used secret is less recoverable
 			// than asking the operator to retry after a repository failure.
 			return "MLflow integration references could not be checked", true
 		}
-		for _, integration := range integrations {
+		for _, integration := range integrations.Items {
 			if strings.TrimSpace(integration.CredentialRef) == name {
 				return fmt.Sprintf("referenced by MLflow integration %q", integration.Name), true
 			}

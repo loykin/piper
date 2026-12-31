@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
+import { answerList, mockLatestMetrics, mockTemplates } from './mock'
 
 const backend = 'http://127.0.0.1:18080'
 const projectID = 'e2e'
@@ -64,7 +65,7 @@ spec:
 
   await expect(page).toHaveURL(new RegExp(`${uiBase}/experiments$`))
   await expect(page.getByText(experimentName, { exact: true })).toBeVisible()
-  const response = await page.request.get(`${backend}${projectBase}/experiments?name=${experimentName}&limit=1&offset=0`)
+  const response = await page.request.get(`${backend}${projectBase}/experiments?search=${experimentName}&limit=1&offset=0`)
   expect(response.ok()).toBeTruthy()
   expect(response.headers()['x-total-count']).toBe('1')
   const rows = await response.json() as Array<{ name: string; runs: number; success: number; failed: number; running: number; latest: string }>
@@ -91,9 +92,7 @@ spec:
 })
 
 test('the only pipeline is chosen like any other, not preselected', async ({ page }) => {
-  await page.route(`**${projectBase}/pipeline-templates*`, route => route.fulfill({
-    json: [{ id: 'only', name: 'only', version: 1, yaml: 'spec: {steps: []}', created_at: '2026-10-21T00:00:00Z' }], headers: { 'X-Total-Count': '1' },
-  }))
+  await mockTemplates(page, projectBase, [{ id: 'only', name: 'only', version: 1, yaml: 'spec: {steps: []}', created_at: '2026-10-21T00:00:00Z' }])
   await page.goto(`${uiBase}/experiments/new`)
   const pipeline = page.locator('#sweep-pipeline')
   await expect(pipeline).toBeEnabled()
@@ -107,9 +106,7 @@ test('the only pipeline is chosen like any other, not preselected', async ({ pag
 test('25 parameters fit three runs and only overrides are submitted', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   const params = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`parameter_${i}`, i]))
-  await page.route(`**${projectBase}/pipeline-templates*`, route => route.fulfill({
-    json: [{ id: 'many', name: 'many', version: 1, yaml: JSON.stringify({ spec: { steps: [{ params }] } }) }],
-  }))
+  await mockTemplates(page, projectBase, [{ id: 'many', name: 'many', version: 1, yaml: JSON.stringify({ spec: { steps: [{ params }] } }) }])
   await page.goto(`${uiBase}/experiments/new`)
   await page.locator('#sweep-pipeline').click()
   await page.getByRole('option', { name: 'many v1' }).click()
@@ -139,9 +136,7 @@ test('25 parameters fit three runs and only overrides are submitted', async ({ p
 
 test('value lists fill the table with every combination, up to the limit', async ({ page }) => {
   let sent: unknown
-  await page.route(`**${projectBase}/pipeline-templates*`, route => route.fulfill({
-    json: [{ id: 'grid', name: 'grid', version: 1, yaml: JSON.stringify({ spec: { steps: [{ params: { lr: 0.01, optimizer: 'adam', epochs: 5 } }] } }) }],
-  }))
+  await mockTemplates(page, projectBase, [{ id: 'grid', name: 'grid', version: 1, yaml: JSON.stringify({ spec: { steps: [{ params: { lr: 0.01, optimizer: 'adam', epochs: 5 } }] } }) }])
   await page.route(`**${projectBase}/pipeline-templates/grid/sweep`, route => {
     sent = route.request().postDataJSON()
     return route.fulfill({ status: 201, json: { experiment: 'grid', run_ids: [] } })
@@ -209,17 +204,14 @@ test('comparison shows precise metrics before parameter columns', async ({ page 
   }))
   await page.route(`**${projectBase}/runs?experiment=${name}*`, route => {
     const ids = ['precision', 'reference']
-    return route.fulfill({ json: ids.map(id => ({
+    return answerList(route, ids.map(id => ({
       id, status: 'success', started_at: started,
       step_inputs: { fit: { defaults: { epochs: 17, seed: 41 }, effective: { epochs: 17, seed: id === 'precision' ? 42 : 41 } } },
-    })) })
+    })))
   })
-  await page.route(`**${projectBase}/runs/reference/metrics/latest`, route => route.fulfill({
-    json: [{ step_name: 'fit', key: 'count', value: 15260 }],
-  }))
-  await page.route(`**${projectBase}/runs/precision/metrics/latest`, route => route.fulfill({
-    json: [{ step_name: 'fit', key: 'loss', value: 0.0000123 }, { step_name: 'fit', key: 'count', value: 15262 }],
-  }))
+  await mockLatestMetrics(page, projectBase, () => ['precision', 'reference'], i => i === 0
+    ? [{ step_name: 'fit', key: 'loss', value: 0.0000123 }, { step_name: 'fit', key: 'count', value: 15262 }]
+    : [{ step_name: 'fit', key: 'count', value: 15260 }])
   await page.goto(`${uiBase}/experiments`)
   await page.getByText(name, { exact: true }).click()
   const panel = page.locator('.side-panel-panel')
@@ -318,16 +310,12 @@ test('charts show each run once, never a missing metric as zero, and open the ru
   await page.route(`**${projectBase}/experiments?*`, route => route.fulfill({
     json: [{ name, runs: 7, success: 7, failed: 0, running: 0, latest: started }], headers: { 'X-Total-Count': '1' },
   }))
-  await page.route(url => url.pathname === `${projectBase}/runs` && url.searchParams.get('experiment') === name, route => route.fulfill({
-    json: ids.map((id, i) => ({
+  await page.route(url => url.pathname === `${projectBase}/runs` && url.searchParams.get('experiment') === name, route => answerList(route, ids.map((id, i) => ({
       id, status: 'success', started_at: started, pipeline_name: 'fit', ...(i === 0 ? { name: 'small rate' } : {}),
       step_inputs: { fit: { defaults: { rate: 1, epochs: 5 }, effective: { rate: i + 1, epochs: 5 } } },
-    })),
-  }))
-  await page.route(`**${projectBase}/runs/chart-run-*/metrics/latest`, route => {
-    const i = Number(new URL(route.request().url()).pathname.match(/chart-run-(\d)/)![1])
-    return route.fulfill({ json: [{ step_name: 'fit', key: 'loss', value: 10 - i }, ...(i === 2 ? [] : [{ step_name: 'fit', key: 'score', value: i - 3 }])] })
-  })
+    }))))
+  await mockLatestMetrics(page, projectBase, () => ids, i => [
+    { step_name: 'fit', key: 'loss', value: 10 - i }, ...(i === 2 ? [] : [{ step_name: 'fit', key: 'score', value: i - 3 }])])
   // Score was recorded three times, loss once.
   await page.route(`**${projectBase}/runs/chart-run-*/metrics?*`, route => {
     const i = Number(new URL(route.request().url()).pathname.match(/chart-run-(\d)/)![1])
@@ -407,14 +395,11 @@ test('charts are arranged for everybody, never over what somebody else saved, an
   const started = '2026-10-21T00:00:00Z'
   const runAt = (url: string) => Number(new URL(url).pathname.match(/board-run-(\d)/)![1])
   const runs = [0, 1, 2]
-  await context.route(url => url.pathname === `${projectBase}/runs` && url.searchParams.get('experiment') === name, route => route.fulfill({
-    json: runs.map(i => ({
+  await context.route(url => url.pathname === `${projectBase}/runs` && url.searchParams.get('experiment') === name, route => answerList(route, runs.map(i => ({
       id: `board-run-${i}`, status: 'success', started_at: started, pipeline_name: 'fit',
       step_inputs: { fit: { defaults: { rate: 1 }, effective: { rate: i + 1 } } },
-    })),
-  }))
-  await context.route(`**${projectBase}/runs/board-run-*/metrics/latest`, route =>
-    route.fulfill({ json: [{ step_name: 'fit', key: 'loss', value: 3 - runAt(route.request().url()) }] }))
+    }))))
+  await mockLatestMetrics(context, projectBase, () => runs.map(i => `board-run-${i}`), i => [{ step_name: 'fit', key: 'loss', value: 3 - i }])
   await context.route(`**${projectBase}/runs/board-run-*/metrics?*`, route => route.fulfill({
     json: [0, 1, 2].map(n => ({ step_name: 'fit', key: 'loss', value: 5 - n - runAt(route.request().url()), ts: `2026-10-21T00:00:00.${n * 2}00Z` })),
   }))
@@ -496,7 +481,7 @@ test('charts are arranged for everybody, never over what somebody else saved, an
   await page.locator('.react-grid-layout').evaluate(el => el.setAttribute('data-kept', ''))
   let answer = () => {}
   const held = new Promise<void>(resolve => { answer = resolve })
-  await page.route(`**${projectBase}/runs/board-run-3/metrics/latest`, async route => { await held; await route.fallback() })
+  await page.route(`**${projectBase}/runs/metrics/latest?*`, async route => { await held; await route.fallback() })
   runs.push(3)
   await expect(page.getByLabel('Data grid').getByText('Loading…').first()).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('.react-grid-layout[data-kept]')).toBeVisible()
@@ -522,18 +507,15 @@ test('what the pipeline says of its metrics is on the page, and several are draw
     { name: 'missed', label: 'Missed', unit: 'percentunit' },
     { name: 'checked', label: 'Checked', unit: '건' },
   ]
-  await page.route(url => url.pathname === `${projectBase}/runs` && url.searchParams.get('experiment') === name, route => route.fulfill({
-    json: [0, 1, 2].map(i => ({
+  await page.route(url => url.pathname === `${projectBase}/runs` && url.searchParams.get('experiment') === name, route => answerList(route, [0, 1, 2].map(i => ({
       id: `quality-run-${i}`, status: 'success', started_at: started, pipeline_name: 'fit',
       // Only the newest run knows the units.
       ...(i === 0 ? { metric_definitions } : {}),
       step_inputs: { fit: { defaults: { rate: 1 }, effective: { rate: i + 1 } } },
-    })),
-  }))
-  await page.route(`**${projectBase}/runs/quality-run-*/metrics/latest`, route => {
-    const i = Number(new URL(route.request().url()).pathname.match(/quality-run-(\d)/)![1])
+    }))))
+  await mockLatestMetrics(page, projectBase, () => [0, 1, 2].map(i => `quality-run-${i}`), i => {
     const values: [string, number][] = [['accuracy', 0.5], ['checked', 1200 + i], ['recall', 0.9 + i / 50], ...(i === 2 ? [] : [['missed', 0.1 - i / 50] as [string, number]])]
-    return route.fulfill({ json: values.map(([key, value]) => ({ step_name: 'fit', key, value })) })
+    return values.map(([key, value]) => ({ step_name: 'fit', key, value }))
   })
   await page.route(`**${projectBase}/runs/quality-run-*/metrics?*`, route => route.fulfill({ json: [] }))
   await page.goto(`${uiBase}/experiments/${encodeURIComponent(name)}/compare`)
@@ -587,9 +569,8 @@ test('what the pipeline says of its metrics is on the page, and several are draw
 test('a file of every run is drawn, and a run that cannot be says why', async ({ page }) => {
   const name = `tables ${Date.now()}`
   const runAt = (url: string) => Number(new URL(url).pathname.match(/table-run-(\d)/)![1])
-  await page.route(url => url.pathname === `${projectBase}/runs` && url.searchParams.get('experiment') === name, route => route.fulfill({
-    json: [0, 1, 2, 3].map(i => ({ id: `table-run-${i}`, name: `try-${i}`, status: 'success', started_at: '2026-10-21T00:00:00Z', pipeline_name: 'check' })),
-  }))
+  await page.route(url => url.pathname === `${projectBase}/runs` && url.searchParams.get('experiment') === name, route => answerList(route, [0, 1, 2, 3].map(i => ({ id: `table-run-${i}`, name: `try-${i}`, status: 'success', started_at: '2026-10-21T00:00:00Z', pipeline_name: 'check' }))))
+  await mockLatestMetrics(page, projectBase, () => [], () => [])
   await page.route(`**${projectBase}/runs/table-run-*/metrics**`, route => route.fulfill({ json: [] }))
   await page.route(`**${projectBase}/runs/table-run-*/artifacts`, route => route.fulfill({
     json: [{ step: 'check', artifacts: [{ name: 'report', files: [{ path: 'by kind.csv', size: 9 }, { path: 'w.bin', size: 9 }] }] }],
@@ -642,9 +623,8 @@ test('a file of every run stands side by side, read only when it is chosen, and 
   const name = `outputs ${Date.now()}`
   const runAt = (url: string) => Number(new URL(url).pathname.match(/output-run-(\d)/)![1])
   const saved: unknown[] = []
-  await page.route(url => url.pathname === `${projectBase}/runs` && url.searchParams.get('experiment') === name, route => route.fulfill({
-    json: [0, 1, 2, 3].map(i => ({ id: `output-run-${i}`, name: `try-${i}`, status: 'success', started_at: '2026-10-21T00:00:00Z', pipeline_name: 'check' })),
-  }))
+  await page.route(url => url.pathname === `${projectBase}/runs` && url.searchParams.get('experiment') === name, route => answerList(route, [0, 1, 2, 3].map(i => ({ id: `output-run-${i}`, name: `try-${i}`, status: 'success', started_at: '2026-10-21T00:00:00Z', pipeline_name: 'check' }))))
+  await mockLatestMetrics(page, projectBase, () => [], () => [])
   await page.route(`**${projectBase}/runs/output-run-*/metrics**`, route => route.fulfill({ json: [] }))
   await page.route(`**${projectBase}/runs/output-run-*/artifacts`, route => {
     const run = runAt(route.request().url())
@@ -707,9 +687,8 @@ test('a file of every run stands side by side, read only when it is chosen, and 
 test('an experiment has a description, and its page goes to another experiment as a file', async ({ page }) => {
   const name = `page ${Date.now()}`
   const other = `${name} / copy`
-  await page.route(url => url.pathname === `${projectBase}/runs` && url.searchParams.has('experiment'), route => route.fulfill({
-    json: [0, 1].map(i => ({ id: `page-run-${i}`, name: `try-${i}`, status: 'success', started_at: '2026-10-21T00:00:00Z', pipeline_name: 'fit' })),
-  }))
+  await page.route(url => url.pathname === `${projectBase}/runs` && url.searchParams.has('experiment'), route => answerList(route, [0, 1].map(i => ({ id: `page-run-${i}`, name: `try-${i}`, status: 'success', started_at: '2026-10-21T00:00:00Z', pipeline_name: 'fit' }))))
+  await mockLatestMetrics(page, projectBase, () => ['page-run-0', 'page-run-1'], () => [{ step_name: 'fit', key: 'loss', value: 2 }])
   await page.route(`**${projectBase}/runs/page-run-*/metrics**`, route => route.fulfill({ json: [{ step_name: 'fit', key: 'loss', value: 2 }] }))
   await page.route(`**${projectBase}/runs/page-run-*/artifacts`, route => route.fulfill({ json: [] }))
   const open = (experiment: string) => page.goto(`${uiBase}/experiments/${encodeURIComponent(experiment)}/compare`)

@@ -73,8 +73,8 @@ func (f *templateSourceFixture) runIDs(t *testing.T) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ids := make([]string, 0, len(runs))
-	for _, r := range runs {
+	ids := make([]string, 0, len(runs.Items))
+	for _, r := range runs.Items {
 		ids = append(ids, r.ID)
 	}
 	return ids

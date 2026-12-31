@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/loykin/piper/internal/history"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/execstore"
@@ -49,11 +49,11 @@ func TestNotebookRepo_ReasonRoundTrip(t *testing.T) {
 	if _, err := repos.Notebook.FinishRun(ctx, projectID, "nb", notebook.StatusFailed, reason); err != nil {
 		t.Fatal(err)
 	}
-	hist, err := repos.Notebook.ListHistory(ctx, projectID, history.Filter{})
+	hist, err := repos.Notebook.ListHistory(ctx, projectID, listing.Query{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(hist) != 1 || hist[0].Reason != reason {
+	if len(hist.Items) != 1 || hist.Items[0].Reason != reason {
 		t.Fatalf("history = %#v, want the failure reason kept", hist)
 	}
 }

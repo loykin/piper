@@ -1,6 +1,10 @@
 package mlflow
 
-import "context"
+import (
+	"context"
+
+	"github.com/loykin/piper/internal/listing"
+)
 
 // Repository is the persistence interface for MLflowIntegration and its
 // mapping tables (MLflowExperimentLink, MLflowRunLink). It does not include
@@ -29,12 +33,7 @@ type Repository interface {
 	// or (nil, nil) if none is set.
 	GetDefaultIntegration(ctx context.Context, projectID string) (*MLflowIntegration, error)
 	// ListIntegrations returns integrations for projectID, ordered by name.
-	// limit 0 means no limit (return everything); offset is only
-	// meaningful when limit > 0.
-	ListIntegrations(ctx context.Context, projectID string, limit, offset int) ([]*MLflowIntegration, error)
-	// CountIntegrations returns the total number of integrations for
-	// projectID, ignoring limit/offset.
-	CountIntegrations(ctx context.Context, projectID string) (int, error)
+	ListIntegrations(ctx context.Context, projectID string, q listing.Query) (listing.Page[*MLflowIntegration], error)
 	// UpdateIntegration replaces the stored integration identified by
 	// (m.ProjectID, m.ID). Same Default-uniqueness and Validate
 	// requirements as CreateIntegration. Returns ErrNotFound if no row
@@ -74,7 +73,7 @@ type Repository interface {
 	UpsertRunLink(ctx context.Context, link *MLflowRunLink) error
 	// ListRunLinksByStatus returns run links for projectID filtered by
 	// syncStatus, ordered by updated_at ascending (oldest first — useful
-	// for a future reconciler/backlog view). Same limit/offset convention
-	// as ListIntegrations.
+	// for a future reconciler/backlog view). limit 0 means
+	// no limit.
 	ListRunLinksByStatus(ctx context.Context, projectID, syncStatus string, limit, offset int) ([]*MLflowRunLink, error)
 }

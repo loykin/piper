@@ -8,5 +8,5 @@ import type { Schedule } from './types'
  */
 export function schedulePipelineYaml(schedule: Pick<Schedule, 'pipeline_yaml' | 'template_version_id'> | undefined, versionYaml: string | undefined): string {
   if (!schedule) return ''
-  return schedule.template_version_id ? (versionYaml ?? '') : schedule.pipeline_yaml
+  return schedule.template_version_id ? (versionYaml ?? '') : schedule.pipeline_yaml ?? ''
 }

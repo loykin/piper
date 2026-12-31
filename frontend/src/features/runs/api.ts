@@ -1,41 +1,45 @@
 // runs feature API
 export type {
   Run, RunDetail, Step,
-  ArtifactFile, ArtifactEntry, StepArtifacts, RunFilter,
+  ArtifactFile, ArtifactEntry, StepArtifacts, RunQuery,
   CreateSweepInput, SweepRequest, SweepResponse, ExperimentSummary, RunMetric, RunMetrics, RunTable,
 } from './types'
 
 import type {
-  PatchRunRequest, Run, RunCreated, RunDetail, RunStatus, Step, StepArtifacts, RunFilter,
+  PatchRunRequest, Run, RunCreated, RunDetail, RunStatus, Step, StepArtifacts, RunQuery,
   CreateSweepInput, SweepRequest, SweepResponse, ExperimentCharts, ExperimentSummary, RunMetric, RunMetrics,
-  RunTable, SaveExperimentChartsRequest,
+  PipelineSummary, RunTable, SaveExperimentChartsRequest,
 } from './types'
-import { ApiError, projectApi, type Paged } from '@/lib/api'
+import { ApiError, MAX_ROWS, projectApi, type ListQuery, type Paged } from '@/lib/api'
 
-function runListParams(filter?: RunFilter): URLSearchParams {
-  const params = new URLSearchParams()
-  if (filter?.status) params.set('status', filter.status)
-  if (filter?.pipeline) params.set('pipeline_name', filter.pipeline)
-  if (filter?.experiment) params.set('experiment', filter.experiment)
-  if (filter?.schedule_id) params.set('schedule_id', filter.schedule_id)
-  if (filter?.limit) params.set('limit', String(filter.limit))
-  if (filter?.offset) params.set('offset', String(filter.offset))
-  return params
+export async function listRuns(projectId: string, query: RunQuery): Promise<Paged<Run>> {
+  return projectApi(projectId).getPaged<Run>('/runs', query)
 }
 
-export async function listRuns(projectId: string, filter?: RunFilter): Promise<Run[]> {
-  const qs = runListParams(filter).toString()
-  return projectApi(projectId).getList<Run>(`/runs${qs ? `?${qs}` : ''}`)
+/** The latest values of the runs that `listRuns` answers for the same query; the total counts the runs. */
+export async function listLatestMetrics(projectId: string, query: RunQuery): Promise<Paged<RunMetric>> {
+  return projectApi(projectId).getPaged<RunMetric>('/runs/metrics/latest', query)
 }
 
-/**
- * Like `listRuns`, but for `filter.limit`-paginated views: also returns the
- * total row count matching the filter (ignoring limit/offset), read from the
- * `X-Total-Count` response header the server only sets when a limit was sent.
- */
-export async function listRunsPaged(projectId: string, filter: RunFilter): Promise<Paged<Run>> {
-  const qs = runListParams(filter).toString()
-  return projectApi(projectId).getPaged<Run>(`/runs${qs ? `?${qs}` : ''}`)
+/** The most runs an experiment's page compares. */
+export const MAX_COMPARED = 1000
+
+/** The first MAX_COMPARED runs of an experiment, or what `list` says of them; the total counts every run. */
+async function compared<T>(list: (projectId: string, query: RunQuery) => Promise<Paged<T>>, projectId: string, experiment: string): Promise<Paged<T>> {
+  const page = (offset: number) => list(projectId, { experiment, limit: MAX_ROWS, offset })
+  const first = await page(0)
+  const offsets: number[] = []
+  for (let offset = MAX_ROWS; offset < Math.min(first.total, MAX_COMPARED); offset += MAX_ROWS) offsets.push(offset)
+  const others = await Promise.all(offsets.map(page))
+  return { items: [first, ...others].flatMap(({ items }) => items), total: first.total }
+}
+
+export const listExperimentRuns = (projectId: string, experiment: string) => compared(listRuns, projectId, experiment)
+export const listExperimentMetrics = (projectId: string, experiment: string) => compared(listLatestMetrics, projectId, experiment)
+
+/** The names of the pipelines that have runs. */
+export async function listRunPipelines(projectId: string, query: ListQuery & { status?: Run['status'] }): Promise<Paged<PipelineSummary>> {
+  return projectApi(projectId).getPaged<PipelineSummary>('/runs/pipelines', query)
 }
 
 export async function createSweep(projectId: string, req: CreateSweepInput): Promise<SweepResponse> {
@@ -44,10 +48,8 @@ export async function createSweep(projectId: string, req: CreateSweepInput): Pro
   return projectApi(projectId).post<SweepResponse>(`/pipeline-templates/${encodeURIComponent(templateId)}/sweep`, body)
 }
 
-export async function listExperimentsPaged(projectId: string, name: string, limit: number, offset: number): Promise<Paged<ExperimentSummary>> {
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
-  if (name) params.set('name', name)
-  return projectApi(projectId).getPaged<ExperimentSummary>(`/experiments?${params}`)
+export async function listExperiments(projectId: string, query: ListQuery): Promise<Paged<ExperimentSummary>> {
+  return projectApi(projectId).getPaged<ExperimentSummary>('/experiments', query)
 }
 
 export async function getRun(projectId: string, id: string): Promise<Run> {

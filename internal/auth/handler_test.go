@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/security"
 )
 
@@ -16,8 +17,8 @@ func (userDirectoryStub) GetUser(context.Context, string) (*security.User, error
 	return nil, nil
 }
 
-func (userDirectoryStub) ListUsers(context.Context, int, int) ([]*security.User, error) {
-	return []*security.User{}, nil
+func (userDirectoryStub) ListUsers(context.Context, security.PeopleFilter) (listing.Page[*security.User], error) {
+	return listing.All([]*security.User{}), nil
 }
 
 func (userDirectoryStub) CountUsers(context.Context) (int, error) {

@@ -12,6 +12,7 @@ import { MutationErrors } from '@/shared/components/MutationErrors'
 import { hasMutationError } from '@/shared/mutationErrors'
 import { useConfirmAction } from '@/shared/hooks/useConfirmAction'
 import { actorDisplayName } from '../actors'
+import { useActorNames } from '../useActorNames'
 import { useAuth } from '@/features/auth/context'
 import { useCan, useProjectRole } from '@/features/projects/access'
 
@@ -19,10 +20,7 @@ function date(value?: string) {
   return value ? fmtDate(value) : '—'
 }
 
-export function ExecutionDetailPanel({ id, actorNames }: {
-  id: string
-  actorNames: ReadonlyMap<string, string>
-}) {
+export function ExecutionDetailPanel({ id }: { id: string }) {
   const can = useCan()
   const role = useProjectRole()
   const { user } = useAuth()
@@ -33,6 +31,7 @@ export function ExecutionDetailPanel({ id, actorNames }: {
   // Polls while the execution is still running — see useExecution.
   const query = useExecution(id)
   const execution = query.data
+  const actorNames = useActorNames([execution?.requested_by, execution?.approved_by, execution?.denied_by])
   const awaiting = execution?.status === 'awaiting_approval'
   const cells = useExecutionCells(id, execution?.status)
   if (!execution) return <PanelPlaceholder query={query} noun="execution" />

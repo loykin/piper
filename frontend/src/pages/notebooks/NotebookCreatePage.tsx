@@ -1,7 +1,7 @@
 import { DataBodyTemplate, PageTopBar } from '@loykin/designkit'
 import { Badge } from '@/components/ui/badge'
 import { NotebookLaunchForm, type NotebookRuntime } from '@/features/notebooks/components/NotebookLaunchForm'
-import { useCreateNotebook, useNotebookVolumes } from '@/features/notebooks/hooks'
+import { useCreateNotebook } from '@/features/notebooks/hooks'
 import { useProjectId } from '@/features/projects/context'
 import { useProjectSystemSettings } from '@/features/system/hooks'
 import { errorMessage } from '@/lib/format'
@@ -20,8 +20,6 @@ export default function NotebookCreatePage() {
   const listPath = `/projects/${projectId}/notebooks`
 
   const { mutateAsync: createNotebook, isPending: submitting, error: createError } = useCreateNotebook()
-  const { data: allVolumes = [] } = useNotebookVolumes()
-  const releasedVolumes = allVolumes.filter(v => v.status === 'released')
 
   // This Piper installation owns exactly one runtime (baremetal, docker, or
   // k8s) for direct in-process execution — the notebook always launches on it.
@@ -50,7 +48,6 @@ export default function NotebookCreatePage() {
       <NotebookLaunchForm
         runtime={runtime}
         namespaces={systemSettings.runtime.namespaces ?? []}
-        releasedVolumes={releasedVolumes}
         preselectedVolume={preselectedVolume}
         onSubmit={(yaml, volumeId) => void handleSubmit(yaml, volumeId).catch(() => undefined)}
         submitting={submitting}

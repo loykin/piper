@@ -1,3 +1,5 @@
+import type { ListQuery } from '@/lib/api'
+
 // runs feature types
 
 export interface StepInput {
@@ -23,6 +25,7 @@ export interface Run {
   /** What a person calls the run; it need not be unique. */
   name?: string
   schedule_id?: string
+  schedule_name?: string
   experiment?: string
   pipeline_name: string
   pipeline_version?: number
@@ -30,7 +33,8 @@ export interface Run {
   started_at: string
   ended_at?: string
   scheduled_at?: string
-  pipeline_yaml: string
+  /** Only the run itself has it, not a row of a list. */
+  pipeline_yaml?: string
   params_json?: string
   created_by?: string
   // The template version the run started from; absent for a raw-YAML run.
@@ -97,14 +101,17 @@ export interface RunTableColumn {
   type: 'number' | 'time' | 'text'
 }
 
-export interface RunFilter {
-  status?: string
-  pipeline?: string
+export interface RunQuery extends ListQuery {
+  status?: Run['status']
+  pipeline_name?: string
   experiment?: string
   schedule_id?: string
-  /** Caps the number of rows returned. Omit for "no limit" (existing behavior). */
-  limit?: number
-  offset?: number
+}
+
+/** A pipeline that has runs. */
+export interface PipelineSummary {
+  name: string
+  latest: string
 }
 
 export interface SweepTrial {

@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { answerList, mockLatestMetrics } from '../e2e/mock'
 import { addMemberViaAPI, admin, createUserViaAPI, signIn, signOut, type Account } from './helpers'
 
 // Role-aware UI (docs/design/role-aware-ui.md): one browser tab signs in as
@@ -73,8 +74,8 @@ test('viewer and member see only the actions their project role allows', async (
 
   // Arranged charts are readable to a viewer, who gets no control to change them.
   const metricRuns = (url: URL) => url.pathname === `${api}/runs` && url.searchParams.get('experiment') === 'trial'
-  await page.route(metricRuns, route => route.fulfill({ json: [{ id: 'r1', status: 'success', pipeline_name: 'fit' }] }))
-  await page.route(`**${api}/runs/r1/metrics/latest`, route => route.fulfill({ json: [{ step_name: 'fit', key: 'loss', value: 1 }] }))
+  await page.route(metricRuns, route => answerList(route, [{ id: 'r1', status: 'success', pipeline_name: 'fit' }]))
+  await mockLatestMetrics(page, api, () => ['r1'], () => [{ step_name: 'fit', key: 'loss', value: 1 }])
   await page.goto(`/ui/projects/${project}/experiments/trial/compare`)
   await expect(page.getByRole('region', { name: 'My loss' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Show Default Charts' })).toBeVisible()

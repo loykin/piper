@@ -1,9 +1,11 @@
 // runs feature — picks an artifact of a successful run, for a form that starts something over it
 import { useMemo } from 'react'
 import { FormField, Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '@loykin/designkit'
-import { useRunArtifacts, useRuns } from '@/features/runs/hooks'
+import { useRunArtifacts, useRunPipelines, useRuns } from '@/features/runs/hooks'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import type { RunArtifactRef } from '@/shared/workloadForm'
+import type { ListQuery } from '@/lib/api'
+import { ResourcePicker } from '@/shared/components/ResourcePicker'
 
 export function RunArtifactFields({ idPrefix, value, errors, runHelp, onChange }: {
   idPrefix: string
@@ -13,25 +15,14 @@ export function RunArtifactFields({ idPrefix, value, errors, runHelp, onChange }
   /** A choice clears the ones that depend on it, in the same call. */
   onChange: (changes: Partial<RunArtifactRef>) => void
 }) {
-  const { data: allRuns } = useRuns({ status: 'success' })
-
+  const latest = useRuns({ status: 'success', pipeline_name: value.pipeline, limit: 1 }).data?.items[0]
+  const selectedRunID = !value.pipeline ? undefined : value.run !== 'latest' ? value.run : latest?.pipeline_name === value.pipeline ? latest.id : undefined
+  const artifactsQuery = useRunArtifacts(selectedRunID ?? '')
+  const artifacts = selectedRunID ? artifactsQuery.data : undefined
   // Stable array identities: the form renders on every keystroke, and Select
   // registers its options again for a new array, even one with the same
   // content, which can put the trigger back to its placeholder while the
   // form's value is still right.
-  const pipelines = useMemo(
-    () => Array.from(new Set((allRuns ?? []).map(r => r.pipeline_name))).sort(),
-    [allRuns],
-  )
-  const runIDs = useMemo(
-    () => (allRuns ?? []).filter(r => r.pipeline_name === value.pipeline).map(r => r.id),
-    [allRuns, value.pipeline],
-  )
-  const selectedRunID = value.pipeline
-    ? (value.run === 'latest' ? runIDs[0] : value.run)
-    : undefined
-  const artifactsQuery = useRunArtifacts(selectedRunID ?? '')
-  const artifacts = selectedRunID ? artifactsQuery.data : undefined
   const steps = useMemo(() => artifacts?.map(sa => sa.step) ?? [], [artifacts])
   const artifactNames = useMemo(
     () => artifacts?.find(sa => sa.step === value.step)?.artifacts.map(a => a.name) ?? [],
@@ -45,21 +36,18 @@ export function RunArtifactFields({ idPrefix, value, errors, runHelp, onChange }
       ) : null}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <FormField label="Pipeline" htmlFor={`${idPrefix}-pipeline`} error={errors.pipeline?.message}>
-          <Select value={value.pipeline || null} onValueChange={v => onChange({ pipeline: v ?? '', run: 'latest', step: '', artifact: '' })}>
-            <SelectTrigger id={`${idPrefix}-pipeline`} size="sm" className="h-8 text-sm"><SelectValue placeholder="— select pipeline —" /></SelectTrigger>
-            <SelectContent>
-              {pipelines.map(p => <SelectItem key={p} value={p}>{p}</SelectItem>)}
-            </SelectContent>
-          </Select>
+          <ResourcePicker
+            id={`${idPrefix}-pipeline`}
+            noun="pipelines with a successful run"
+            useRows={useSuccessfulPipelines}
+            choice={({ name }) => ({ value: name, label: name })}
+            value={value.pipeline}
+            onChange={pipeline => onChange({ pipeline, run: 'latest', step: '', artifact: '' })}
+            placeholder="— select pipeline —"
+          />
         </FormField>
         <FormField label="Run" htmlFor={`${idPrefix}-run`} helperText={runHelp}>
-          <Select value={value.run} onValueChange={v => onChange({ run: v ?? '', step: '', artifact: '' })} disabled={!value.pipeline}>
-            <SelectTrigger id={`${idPrefix}-run`} size="sm" className="h-8 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="latest">latest</SelectItem>
-              {runIDs.map(id => <SelectItem key={id} value={id}>{id}</SelectItem>)}
-            </SelectContent>
-          </Select>
+          <RunPicker key={value.pipeline} id={`${idPrefix}-run`} pipeline={value.pipeline} value={value.run} onChange={run => onChange({ run, step: '', artifact: '' })} />
         </FormField>
       </div>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -81,5 +69,23 @@ export function RunArtifactFields({ idPrefix, value, errors, runHelp, onChange }
         </FormField>
       </div>
     </>
+  )
+}
+
+const useSuccessfulPipelines = (query: ListQuery) => useRunPipelines({ ...query, status: 'success' })
+
+function RunPicker({ id, pipeline, value, onChange }: { id: string; pipeline: string; value: string; onChange: (run: string) => void }) {
+  const useSuccessfulRuns = (query: ListQuery) => useRuns({ ...query, status: 'success', pipeline_name: pipeline })
+  return (
+    <ResourcePicker
+      id={id}
+      noun="successful runs"
+      useRows={useSuccessfulRuns}
+      choice={run => ({ value: run.id, label: run.name ? `${run.id} · ${run.name}` : run.id })}
+      fixed={[{ value: 'latest', label: 'latest' }]}
+      value={value}
+      onChange={onChange}
+      disabled={!pipeline}
+    />
   )
 }

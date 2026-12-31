@@ -12,6 +12,7 @@ import (
 
 	"github.com/loykin/piper/internal/integration/mlflow"
 	"github.com/loykin/piper/internal/integration/outbox"
+	"github.com/loykin/piper/internal/listing"
 )
 
 // fakeRepo is an in-memory mlflow.Repository — the SQLite/Postgres
@@ -64,11 +65,8 @@ func (r *fakeRepo) GetDefaultIntegration(ctx context.Context, projectID string) 
 	}
 	return nil, nil
 }
-func (r *fakeRepo) ListIntegrations(ctx context.Context, projectID string, limit, offset int) ([]*mlflow.MLflowIntegration, error) {
-	return nil, nil
-}
-func (r *fakeRepo) CountIntegrations(ctx context.Context, projectID string) (int, error) {
-	return 0, nil
+func (r *fakeRepo) ListIntegrations(ctx context.Context, projectID string, q listing.Query) (listing.Page[*mlflow.MLflowIntegration], error) {
+	return listing.Page[*mlflow.MLflowIntegration]{}, nil
 }
 func (r *fakeRepo) UpdateIntegration(ctx context.Context, m *mlflow.MLflowIntegration) error {
 	r.mu.Lock()

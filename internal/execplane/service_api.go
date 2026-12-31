@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	"github.com/loykin/piper/internal/artifact"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/serving"
@@ -116,12 +117,12 @@ func (p *App) restartLostServices(ctx context.Context) {
 		return
 	}
 	for _, pr := range projects {
-		services, err := p.repos.Serving.List(ctx, pr.ID, 0, 0)
+		services, err := p.repos.Serving.List(ctx, pr.ID, listing.Query{})
 		if err != nil {
 			slog.Warn("cannot look for services to start again", "project_id", pr.ID, "err", err)
 			continue
 		}
-		for _, listed := range services {
+		for _, listed := range services.Items {
 			if !listed.IsLost() {
 				continue
 			}
@@ -149,7 +150,8 @@ func (p *App) restartLostServices(ctx context.Context) {
 
 func (p *App) ListServices(ctx context.Context) ([]*serving.Service, error) {
 	projectContext, _ := project.FromContext(ctx)
-	return p.repos.Serving.List(ctx, projectContext.ID, 0, 0)
+	page, err := p.repos.Serving.List(ctx, projectContext.ID, listing.Query{})
+	return page.Items, err
 }
 
 func (p *App) GetService(ctx context.Context, name string) (*serving.Service, error) {

@@ -28,6 +28,8 @@ func ExperimentPageMigration(t *testing.T, cfg store.DBConfig) {
 		// Undoes 00008, which runs again after 00007.
 		`ALTER TABLE pipeline_templates DROP COLUMN created_by`,
 		`ALTER TABLE pipeline_templates DROP COLUMN client_id`,
+		// Undoes 00010.
+		`DROP INDEX idx_runs_experiment`,
 		`DELETE FROM goose_execution_version WHERE version_id >= 7`,
 	} {
 		if _, err := repos.DB().Exec(statement); err != nil {

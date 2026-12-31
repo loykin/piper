@@ -7,7 +7,7 @@ import { useSidePanel } from '@loykin/side-panel'
 import { Badge } from '@/components/ui/badge'
 import { IconButton } from '@/components/ui/icon-button'
 import { useSchedule, useSchedulePipeline, useToggleSchedule } from '@/features/schedules/hooks'
-import { useRunsPaged } from '@/features/runs/hooks'
+import { useRuns } from '@/features/runs/hooks'
 import { useProjectId } from '@/features/projects/context'
 import { makeScheduleRunColumns } from '@/features/schedules/columns'
 import { fmtDate } from '@/lib/format'
@@ -34,7 +34,7 @@ export function ScheduleDetailPanel({ id }: { id: string }) {
   const query = useSchedule(id)
   const schedule = query.data
   const [runsPageIndex, setRunsPageIndex] = useState(0)
-  const runsQuery = useRunsPaged({ schedule_id: id, limit: RUNS_PAGE_SIZE, offset: runsPageIndex * RUNS_PAGE_SIZE })
+  const runsQuery = useRuns({ schedule_id: id, limit: RUNS_PAGE_SIZE, offset: runsPageIndex * RUNS_PAGE_SIZE })
   const runsTotal = runsQuery.data?.total ?? 0
   const runColumns = useMemo(() => makeScheduleRunColumns(projectId, () => void close()), [projectId, close])
   const { yaml: pipelineYaml, templateVersion } = useSchedulePipeline(schedule)
@@ -133,6 +133,7 @@ export function ScheduleDetailPanel({ id }: { id: string }) {
             <DataGrid
               data={runsQuery.data?.items ?? []}
               columns={runColumns}
+              enableSorting={false}
               tableWidthMode="fill-last"
               rowHeight={40}
               classNames={{ footer: 'pt-3' }}
@@ -142,7 +143,7 @@ export function ScheduleDetailPanel({ id }: { id: string }) {
                 pageCount: Math.max(1, Math.ceil(runsTotal / RUNS_PAGE_SIZE)),
                 onPageChange: setRunsPageIndex,
               }}
-              footer={(table) => <DataGridPaginationBar table={table} totalCount={runsTotal} />}
+              footer={(table) => <DataGridPaginationBar table={table} totalCount={runsTotal} pageSizes={[RUNS_PAGE_SIZE]} />}
             />
             <Link
               to={`/projects/${projectId}/runs`}

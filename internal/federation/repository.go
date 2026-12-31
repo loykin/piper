@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/project"
 )
 
@@ -19,9 +20,7 @@ type Repository interface {
 	RecordMemberConnection(ctx context.Context, homeID, memberID string, connected bool, at time.Time) error
 	CreateProject(ctx context.Context, homeID string, value *project.Project, actorID string) error
 	// ListMembers returns the Home's directory, enabled Members first, then
-	// by id. limit 0 means no limit; offset applies only when limit > 0.
-	ListMembers(ctx context.Context, homeID string, limit, offset int) ([]*Member, error)
-	// CountMembers returns the directory's size, ignoring limit/offset.
-	CountMembers(ctx context.Context, homeID string) (int, error)
-	ListAuditEvents(ctx context.Context, homeID string, limit int) ([]*AuditEvent, error)
+	// by id.
+	ListMembers(ctx context.Context, homeID string, q listing.Query) (listing.Page[*Member], error)
+	ListAuditEvents(ctx context.Context, homeID string, q listing.Query) (listing.Page[*AuditEvent], error)
 }

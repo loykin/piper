@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/membertunnel"
 	"github.com/loykin/piper/internal/project"
 )
@@ -37,23 +38,15 @@ func (r *handlerRepo) members(homeID string) []*Member {
 }
 
 // ListMembers pages like the real repositories do in SQL.
-func (r *handlerRepo) ListMembers(_ context.Context, homeID string, limit, offset int) ([]*Member, error) {
+func (r *handlerRepo) ListMembers(_ context.Context, homeID string, q listing.Query) (listing.Page[*Member], error) {
 	r.homeID = homeID
-	members := r.members(homeID)
-	if limit > 0 {
-		start := min(offset, len(members))
-		members = members[start:min(start+limit, len(members))]
-	}
-	return members, nil
+	return listing.Slice(r.members(homeID), q, func(m *Member) string { return m.ID }, nil)
 }
 
-func (r *handlerRepo) CountMembers(_ context.Context, homeID string) (int, error) {
-	return len(r.members(homeID)), nil
-}
-func (r *handlerRepo) ListAuditEvents(_ context.Context, homeID string, limit int) ([]*AuditEvent, error) {
+func (r *handlerRepo) ListAuditEvents(_ context.Context, homeID string, q listing.Query) (listing.Page[*AuditEvent], error) {
 	r.homeID = homeID
-	r.limit = limit
-	return []*AuditEvent{}, nil
+	r.limit = q.Limit
+	return listing.All([]*AuditEvent{}), nil
 }
 
 func TestHandlerScopesDirectoryToHome(t *testing.T) {

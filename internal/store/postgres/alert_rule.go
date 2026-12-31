@@ -11,6 +11,8 @@ import (
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
 	"github.com/loykin/piper/internal/alerting"
+	"github.com/loykin/piper/internal/listing"
+	"github.com/loykin/piper/internal/store/listsql"
 )
 
 type alertRuleRepo struct{ sqlxadapter.Source }
@@ -53,32 +55,14 @@ func (r *alertRuleRepo) Get(ctx context.Context, projectID, id string) (*alertin
 	}
 	return decodePGAlertRule(&rule), nil
 }
-func (r *alertRuleRepo) List(ctx context.Context, projectID string, limit, offset int) ([]*alerting.Rule, error) {
-	q := `SELECT ` + pgAlertRuleCols + ` FROM alert_rules WHERE project_id=? ORDER BY created_at DESC`
-	args := []any{projectID}
-	if limit > 0 {
-		q += ` LIMIT ? OFFSET ?`
-		args = append(args, limit, offset)
-	}
-	var rows []*alerting.Rule
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.SelectContext(ctx, &rows, db.Rebind(q), args...)
-	})
-	if err != nil {
-		return nil, err
-	}
-	for _, v := range rows {
+func (r *alertRuleRepo) List(ctx context.Context, projectID string, q listing.Query) (listing.Page[*alerting.Rule], error) {
+	page, err := listsql.Read[*alerting.Rule](ctx, r, listsql.AlertRules, pgAlertRuleCols, listsql.InProject(projectID), q)
+	for _, v := range page.Items {
 		decodePGAlertRule(v)
 	}
-	return rows, nil
+	return page, err
 }
-func (r *alertRuleRepo) Count(ctx context.Context, projectID string) (int, error) {
-	var n int
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.GetContext(ctx, &n, db.Rebind(`SELECT COUNT(*) FROM alert_rules WHERE project_id=?`), projectID)
-	})
-	return n, err
-}
+
 func (r *alertRuleRepo) ListEnabled(ctx context.Context) ([]*alerting.Rule, error) {
 	var rows []*alerting.Rule
 	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {

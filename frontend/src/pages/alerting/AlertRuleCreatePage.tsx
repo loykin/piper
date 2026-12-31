@@ -29,6 +29,7 @@ import { errorMessage } from '@/lib/format'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
 import { createCopy } from '@/lib/copy'
+import { MAX_ROWS } from '@/lib/api'
 
 const EVENT_TYPES = [
   'run.completed',
@@ -144,13 +145,14 @@ export default function AlertRuleCreatePage() {
   const projectId = useProjectId()
   const navigate = useNavigate()
   const createRule = useCreateAlertRule()
-  const credentials = useCredentials()
+  const slack = useCredentials({ kind: 'slack', limit: MAX_ROWS })
+  const webhook = useCredentials({ kind: 'webhook', limit: MAX_ROWS })
   const [submitError, setSubmitError] = useState('')
   const canCreateChannel = useCan()('POST /credentials')
   const [creatingChannel, setCreatingChannel] = useState(false)
   const channels = useMemo(
-    () => (credentials.data ?? []).filter(item => item.kind === 'slack' || item.kind === 'webhook'),
-    [credentials.data],
+    () => [...slack.data?.items ?? [], ...webhook.data?.items ?? []],
+    [slack.data, webhook.data],
   )
   const {
     control,

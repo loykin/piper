@@ -10,12 +10,7 @@
 package history
 
 import (
-	"strings"
 	"time"
-
-	"github.com/gin-gonic/gin"
-
-	"github.com/loykin/piper/internal/httpx"
 )
 
 // End statuses, the values Record.Status takes. The notebook and serving
@@ -74,20 +69,4 @@ func NewEntry(r Record) Entry {
 		StartedAt: r.StartedAt,
 		EndedAt:   r.EndedAt,
 	}
-}
-
-// Filter selects history rows. Name matches a substring of the name, case
-// insensitive; empty matches all. Limit 0 means no limit; Offset is only
-// meaningful when Limit > 0. A count ignores Limit and Offset.
-type Filter struct {
-	Name   string
-	Limit  int
-	Offset int
-}
-
-// FilterFromRequest reads ?name=, ?limit= and ?offset=, the query of every
-// history list endpoint.
-func FilterFromRequest(c *gin.Context) Filter {
-	limit, offset := httpx.ParseLimitOffset(c)
-	return Filter{Name: strings.TrimSpace(c.Query("name")), Limit: limit, Offset: offset}
 }

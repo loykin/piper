@@ -20,6 +20,9 @@ import {
   type K8sFormState, type WorkerFormState,
 } from '../editor'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
+import type { ListQuery } from '@/lib/api'
+import { ResourcePicker } from '@/shared/components/ResourcePicker'
+import { useNotebookVolume, useNotebookVolumes } from '../hooks'
 
 export type NotebookRuntime = 'k8s' | 'docker' | 'baremetal'
 
@@ -27,7 +30,6 @@ interface NotebookLaunchFormProps {
   runtime: NotebookRuntime
   /** k8s: the server's runtime.namespaces; the form defaults to the first. */
   namespaces: string[]
-  releasedVolumes: NotebookVolume[]
   preselectedVolume?: string
   onSubmit: (yaml: string, volumeId?: string) => void
   submitting: boolean
@@ -62,7 +64,7 @@ const k8sSchema = z.object({
   env: z.array(envVarSchema),
 }) satisfies z.ZodType<K8sFormState>
 
-function K8sLaunchForm({ namespaces, releasedVolumes, preselectedVolume = '', onSubmit, submitting, error, onCancel }: NotebookLaunchFormProps) {
+function K8sLaunchForm({ namespaces, preselectedVolume = '', onSubmit, submitting, error, onCancel }: NotebookLaunchFormProps) {
   const [volumeId, setVolumeId] = useState(preselectedVolume)
   const form = useForm<K8sFormState>({
     resolver: zodResolver(k8sSchema),
@@ -82,7 +84,7 @@ function K8sLaunchForm({ namespaces, releasedVolumes, preselectedVolume = '', on
     >
       <DataBodyTemplate.Group layout="stacked" title="Server">
         <TextField id="k8s-name" label="Server Name" field="name" register={register} errors={errors} placeholder="my-notebook" autoFocus />
-        <VolumeField volumeId={volumeId} releasedVolumes={releasedVolumes} onChange={setVolumeId} />
+        <VolumeField volumeId={volumeId} onChange={setVolumeId} />
         <TextField id="k8s-image" label="Image" field="image" register={register} errors={errors} helperText="Required container image for the notebook server." />
         <NamespaceField control={control} namespaces={namespaces} error={errors.namespace?.message} />
         <TextField id="k8s-storage-size" label="Storage Size" field="storageSize" register={register} errors={errors} helperText="Required PVC size. Defaults to 10Gi." />
@@ -117,7 +119,7 @@ function workerSchema(runtime: NotebookRuntime) {
   })
 }
 
-function WorkerLaunchForm({ runtime, releasedVolumes, preselectedVolume = '', onSubmit, submitting, error, onCancel }: NotebookLaunchFormProps) {
+function WorkerLaunchForm({ runtime, preselectedVolume = '', onSubmit, submitting, error, onCancel }: NotebookLaunchFormProps) {
   const workerRuntime = runtime === 'docker' ? 'docker' : 'baremetal'
   const [volumeId, setVolumeId] = useState(preselectedVolume)
   const form = useForm<WorkerFormState>({
@@ -138,7 +140,7 @@ function WorkerLaunchForm({ runtime, releasedVolumes, preselectedVolume = '', on
     >
       <DataBodyTemplate.Group layout="stacked" title="Server">
         <TextField id="worker-name" label="Server Name" field="name" register={register} errors={errors} placeholder="my-notebook" autoFocus />
-        <VolumeField volumeId={volumeId} releasedVolumes={releasedVolumes} onChange={setVolumeId} />
+        <VolumeField volumeId={volumeId} onChange={setVolumeId} />
         {runtime === 'docker' ? (
           <TextField id="worker-image" label="Image" field="dockerImage" register={register} errors={errors} helperText="Container image used to run the notebook server." />
         ) : (
@@ -305,36 +307,27 @@ function NamespaceField({ control, namespaces, error }: { control: Control<K8sFo
   )
 }
 
-function VolumeField({ volumeId, releasedVolumes, onChange }: { volumeId: string; releasedVolumes: NotebookVolume[]; onChange: (id: string) => void }) {
-  const selectedVol = releasedVolumes.find(v => v.id === volumeId)
+const useReleasedVolumes = (query: ListQuery) => useNotebookVolumes({ ...query, status: 'released' })
+const volumeName = (volume: NotebookVolume) => `${volume.label} · ${volume.id.slice(0, 8)}`
+
+function VolumeField({ volumeId, onChange }: { volumeId: string; onChange: (id: string) => void }) {
+  const volume = useNotebookVolume(volumeId).data
   return (
     <FormField
       label="Volume"
       htmlFor="notebook-volume"
-      helperText={selectedVol ? selectedVol.work_dir : 'Attach to a released volume to recover existing data, or leave blank to provision a new one.'}
+      helperText={volume ? volume.work_dir : 'Attach to a released volume to recover existing data, or leave blank to provision a new one.'}
     >
-      <Select
-        items={[
-          { value: '', label: 'new volume' },
-          ...releasedVolumes.map(v => ({
-            value: v.id,
-            label: <>{v.label}&nbsp;·&nbsp;<span className="font-mono text-xs">{v.id.slice(0, 8)}</span>{v.work_dir ? `  ${v.work_dir}` : ''}</>,
-          })),
-        ]}
+      <ResourcePicker
+        id="notebook-volume"
+        noun="released volumes"
+        useRows={useReleasedVolumes}
+        choice={row => ({ value: row.id, label: volumeName(row) })}
+        fixed={[{ value: '', label: 'new volume' }]}
         value={volumeId}
-        onValueChange={v => onChange(v ?? '')}
-      >
-        <SelectTrigger id="notebook-volume" size="sm" className="h-8 w-full text-sm"><SelectValue placeholder="— new volume —" /></SelectTrigger>
-        <SelectContent>
-          <SelectItem value="">new volume</SelectItem>
-          {releasedVolumes.map(v => (
-            <SelectItem key={v.id} value={v.id}>
-              {v.label}&nbsp;·&nbsp;<span className="font-mono text-xs">{v.id.slice(0, 8)}</span>
-              {v.work_dir ? `  ${v.work_dir}` : ''}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+        label={volume && volumeName(volume)}
+        onChange={onChange}
+      />
     </FormField>
   )
 }

@@ -14,11 +14,13 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/loykin/piper/internal/httpx"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/statsapi"
 	"github.com/loykin/piper/internal/statsstore"
 	"github.com/loykin/piper/internal/workloadlog"
+	"slices"
 )
 
 // ErrNotFound reports a run that does not exist in the project.
@@ -164,6 +166,8 @@ func (h *Handler) hookCreateRun(c *gin.Context, yaml string) bool {
 func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
 	// Viewer routes
 	routes.Viewer.GET("/runs", h.listRuns)
+	routes.Viewer.GET("/runs/pipelines", h.listPipelines)
+	routes.Viewer.GET("/runs/metrics/latest", h.listLatestMetrics)
 	routes.Viewer.GET("/experiments", h.listExperiments)
 	routes.Viewer.GET("/runs/:id", h.getRunDetail)
 	routes.Viewer.GET("/runs/:id/steps", h.listSteps)
@@ -189,33 +193,59 @@ func (h *Handler) listExperiments(c *gin.Context) {
 	if !ok {
 		return
 	}
-	limit := 25
-	if raw := c.Query("limit"); raw != "" {
-		parsed, err := strconv.Atoi(raw)
-		if err != nil || parsed <= 0 || parsed > 100 {
-			httpx.Error(c, http.StatusBadRequest, "limit must be between 1 and 100")
-			return
-		}
-		limit = parsed
-	}
-	offset := 0
-	if raw := c.Query("offset"); raw != "" {
-		parsed, err := strconv.Atoi(raw)
-		if err != nil || parsed < 0 {
-			httpx.Error(c, http.StatusBadRequest, "offset must be a non-negative integer")
-			return
-		}
-		offset = parsed
-	}
-	rows, total, err := h.deps.Runs.ListExperiments(c.Request.Context(), projectID(c), ExperimentFilter{
-		Name: strings.TrimSpace(c.Query("name")), PipelineName: runFilter.PipelineName, Limit: limit, Offset: offset,
-	})
-	if err != nil {
-		WriteError(c, err)
+	q, ok := httpx.ListQuery(c)
+	if !ok {
 		return
 	}
-	c.Header("X-Total-Count", strconv.Itoa(total))
-	c.JSON(http.StatusOK, NewExperimentSummaryResponses(rows))
+	page, err := h.deps.Runs.ListExperiments(c.Request.Context(), projectID(c), ExperimentFilter{PipelineName: runFilter.PipelineName, Query: q})
+	httpx.WriteList(c, page, err, NewExperimentSummaryResponses)
+}
+
+// GET /runs/pipelines answers the pipelines that have a run, with status one
+// of that status: what a form can choose a run of.
+func (h *Handler) listPipelines(c *gin.Context) {
+	filter, ok := h.resolveFilter(c)
+	if !ok {
+		return
+	}
+	q, ok := httpx.ListQuery(c)
+	if !ok {
+		return
+	}
+	page, err := h.deps.Runs.ListPipelines(c.Request.Context(), projectID(c), c.Query("status"), q)
+	if name := filter.PipelineName; name != "" { // the caller may see this one only
+		page = listing.All(slices.DeleteFunc(page.Items, func(p PipelineSummary) bool { return p.Name != name }))
+	}
+	httpx.WriteList(c, page, err, NewPipelineSummaryResponses)
+}
+
+// GET /runs/metrics/latest answers the latest values of the runs GET /runs
+// answers for the same query, in one request instead of one for each run.
+func (h *Handler) listLatestMetrics(c *gin.Context) {
+	filter, ok := h.resolveFilter(c)
+	if !ok {
+		return
+	}
+	if filter.Experiment = c.Query("experiment"); filter.Experiment == "" {
+		httpx.Error(c, http.StatusBadRequest, "experiment is required")
+		return
+	}
+	if filter.Query, ok = httpx.ListQuery(c); !ok {
+		return
+	}
+	ctx, pid := c.Request.Context(), projectID(c)
+	runs, err := h.deps.Runs.List(ctx, pid, filter)
+	if err != nil {
+		httpx.ListError(c, err)
+		return
+	}
+	points, err := latestMetrics(ctx, h.deps.Stats.Metrics, runs.Items, statsstore.MetricQuery{ProjectID: pid})
+	if err != nil {
+		statsapi.WriteError(c, err)
+		return
+	}
+	c.Header("X-Total-Count", strconv.Itoa(runs.Total))
+	c.JSON(http.StatusOK, NewMetricPointResponses(slices.Concat(points...)))
 }
 
 // GET /runs
@@ -224,60 +254,43 @@ func (h *Handler) listRuns(c *gin.Context) {
 	if !ok {
 		return
 	}
+	q, ok := httpx.ListQuery(c)
+	if !ok {
+		return
+	}
 	filter.Status = c.Query("status")
 	filter.Experiment = c.Query("experiment")
 	filter.ScheduleID = c.Query("schedule_id")
 	if pipelineName := c.Query("pipeline_name"); pipelineName != "" {
 		if filter.PipelineName != "" && filter.PipelineName != pipelineName {
-			if limit, err := strconv.Atoi(c.Query("limit")); err == nil && limit > 0 {
-				c.Header("X-Total-Count", "0")
-			}
-			c.JSON(http.StatusOK, []RunResponse{})
+			httpx.WriteList(c, listing.Page[*Run]{}, nil, NewRunResponses)
 			return
 		}
 		filter.PipelineName = pipelineName
 	}
-	if limit, err := strconv.Atoi(c.Query("limit")); err == nil && limit > 0 {
-		filter.Limit = limit
-		if offset, err := strconv.Atoi(c.Query("offset")); err == nil && offset > 0 {
-			filter.Offset = offset
-		}
-	}
 	ctx, pid := c.Request.Context(), projectID(c)
 	step, key := c.Query("metric_step"), c.Query("metric_key")
-	byMetric := step != "" && key != ""
-	limit, offset := filter.Limit, filter.Offset
-	if byMetric {
-		// The selected metric backend can be external. Rank all matching runs
-		// before slicing, leaving ordinary pagination with the run repository.
-		filter.Limit, filter.Offset = 0, 0
-	}
-	runs, err := h.deps.Runs.List(ctx, pid, filter)
-	if err != nil {
-		WriteError(c, err)
+	filter.Query = q
+	if step == "" || key == "" {
+		page, err := h.deps.Runs.List(ctx, pid, filter)
+		httpx.WriteList(c, page, err, NewRunResponses)
 		return
 	}
-	if byMetric {
-		query := statsstore.MetricQuery{ProjectID: pid, StepName: step, Keys: []string{key}}
-		if err := sortByLatestMetric(ctx, h.deps.Stats.Metrics, runs, query, c.Query("metric_order") == "asc"); err != nil {
-			statsapi.WriteError(c, err)
-			return
-		}
-		if limit > 0 {
-			c.Header("X-Total-Count", strconv.Itoa(len(runs)))
-			runs = runs[min(offset, len(runs)):]
-			runs = runs[:min(limit, len(runs))]
-		}
-	} else if limit > 0 {
-		total, err := h.deps.Runs.Count(ctx, pid, filter)
-		if err != nil {
-			WriteError(c, err)
-			return
-		}
-		c.Header("X-Total-Count", strconv.Itoa(total))
+	// The selected metric backend can be external. Rank all matching runs
+	// before slicing, leaving ordinary pagination with the run repository.
+	filter.Query = listing.Query{Search: q.Search}
+	runs, err := h.deps.Runs.List(ctx, pid, filter)
+	if err != nil {
+		httpx.ListError(c, err)
+		return
 	}
-
-	c.JSON(http.StatusOK, NewRunResponses(runs))
+	query := statsstore.MetricQuery{ProjectID: pid, StepName: step, Keys: []string{key}}
+	if err := sortByLatestMetric(ctx, h.deps.Stats.Metrics, runs.Items, query, c.Query("metric_order") == "asc"); err != nil {
+		statsapi.WriteError(c, err)
+		return
+	}
+	page, err := listing.Slice(runs.Items, listing.Query{Limit: q.Limit, Offset: q.Offset}, nil, nil)
+	httpx.WriteList(c, page, err, NewRunResponses)
 }
 
 // POST /runs

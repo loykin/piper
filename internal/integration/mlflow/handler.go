@@ -17,6 +17,7 @@ import (
 	"github.com/loykin/piper/internal/credential"
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/integration/outbox"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/outbound"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/security"
@@ -131,27 +132,25 @@ type IntegrationRequest struct {
 
 func (h *Handler) list(c *gin.Context) {
 	projectContext, _ := project.FromContext(c.Request.Context())
-	limit, offset := httpx.ParseLimitOffset(c)
-	items, err := h.deps.Repo.ListIntegrations(c.Request.Context(), projectContext.ID, limit, offset)
-	if err != nil {
-		httpx.InternalError(c, err)
+	q, ok := httpx.ListQuery(c)
+	if !ok {
 		return
 	}
-	if limit > 0 {
-		total, err := h.deps.Repo.CountIntegrations(c.Request.Context(), projectContext.ID)
-		if err != nil {
-			httpx.InternalError(c, err)
-			return
-		}
-		httpx.SetTotalCountHeader(c, limit, total)
-	}
+	page, err := h.deps.Repo.ListIntegrations(c.Request.Context(), projectContext.ID, q)
+	httpx.WriteList(c, page, err, func(items []*MLflowIntegration) []IntegrationDetailResponse {
+		return h.integrationDetails(c.Request.Context(), items)
+	})
+}
+
+// integrationDetails adds what waits to be sent to each integration.
+func (h *Handler) integrationDetails(ctx context.Context, items []*MLflowIntegration) []IntegrationDetailResponse {
 	backlogs := map[string]outbox.Backlog{}
 	if h.deps.Outbox != nil && len(items) > 0 {
 		ids := make([]string, len(items))
 		for i, item := range items {
 			ids[i] = item.ID
 		}
-		if b, err := h.deps.Outbox.Backlog(c.Request.Context(), ids); err == nil {
+		if b, err := h.deps.Outbox.Backlog(ctx, ids); err == nil {
 			backlogs = b
 		}
 	}
@@ -159,7 +158,7 @@ func (h *Handler) list(c *gin.Context) {
 	for _, item := range items {
 		details = append(details, h.integrationDetailFromBacklog(item, backlogs[item.ID]))
 	}
-	c.JSON(http.StatusOK, details)
+	return details
 }
 
 // IntegrationResponse is the API shape of an MLflow integration, built
@@ -430,13 +429,13 @@ func (h *Handler) runLinks(c *gin.Context) {
 		httpx.Error(c, http.StatusNotFound, "run not found")
 		return
 	}
-	integrations, err := h.deps.Repo.ListIntegrations(c.Request.Context(), projectContext.ID, 0, 0)
+	integrations, err := h.deps.Repo.ListIntegrations(c.Request.Context(), projectContext.ID, listing.Query{})
 	if err != nil {
 		httpx.InternalError(c, err)
 		return
 	}
-	views := make([]RunLinkView, 0, len(integrations))
-	for _, integration := range integrations {
+	views := make([]RunLinkView, 0, integrations.Total)
+	for _, integration := range integrations.Items {
 		link, err := h.deps.Repo.GetRunLink(c.Request.Context(), integration.ID, projectContext.ID, string(SourceTypePipeline), runID)
 		if err != nil || link == nil {
 			continue

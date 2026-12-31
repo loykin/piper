@@ -11,7 +11,9 @@ import (
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
 
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/notebook"
+	"github.com/loykin/piper/internal/store/listsql"
 )
 
 type notebookVolumeRepo struct{ sqlxadapter.Source }
@@ -49,29 +51,8 @@ func (r *notebookVolumeRepo) Get(ctx context.Context, projectID, id string) (*no
 	return &v, nil
 }
 
-func (r *notebookVolumeRepo) List(ctx context.Context, projectID string, limit, offset int) ([]*notebook.NotebookVolume, error) {
-	query := `SELECT ` + volumeCols + ` FROM notebook_volumes WHERE project_id=? ORDER BY created_at DESC`
-	args := []any{projectID}
-	if limit > 0 {
-		query += " LIMIT ? OFFSET ?"
-		args = append(args, limit, offset)
-	}
-	var out []*notebook.NotebookVolume
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.SelectContext(ctx, &out, query, args...)
-	})
-	if out == nil {
-		out = []*notebook.NotebookVolume{}
-	}
-	return out, err
-}
-
-func (r *notebookVolumeRepo) Count(ctx context.Context, projectID string) (int, error) {
-	var count int
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.GetContext(ctx, &count, `SELECT COUNT(*) FROM notebook_volumes WHERE project_id=?`, projectID)
-	})
-	return count, err
+func (r *notebookVolumeRepo) List(ctx context.Context, projectID string, f notebook.VolumeFilter) (listing.Page[*notebook.NotebookVolume], error) {
+	return listsql.Read[*notebook.NotebookVolume](ctx, r, listsql.NotebookVolumes, volumeCols, listsql.InProject(projectID).Equal("status", f.Status), f.Query)
 }
 
 func (r *notebookVolumeRepo) SetStatus(ctx context.Context, projectID, id, status string) error {

@@ -152,9 +152,8 @@
   `StartRun`), the next `FinishRun` updates the row with the same
   `deployed_at` to the latest end instead of inserting another.
   Serving history archives on redeploy and delete only (see
-  [serving](serving.md#history)). Both history lists take the same query
-  (`history.FilterFromRequest`: `name`, `limit`, `offset`), and the name
-  filter is applied in the repository query so paging and count agree.
+  [serving](serving.md#history)). Both history lists take the query of every
+  list ([api-conventions](api-conventions.md)).
 - `Manager.Stop` only calls `Driver.Stop`. If the driver fails, nothing is
   written (`TestManager_Stop_DriverFailureLeavesStatusUnchanged`). Stop of a
   `failed` notebook cleans up the runtime and keeps `failed` and its reason,

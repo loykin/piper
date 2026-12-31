@@ -3,14 +3,15 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"strings"
 	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/store/listsql"
 )
 
 type runRepo struct{ sqlxadapter.Source }
@@ -19,7 +20,7 @@ func NewRunRepo(exec *dbstore.Executor[*sqlx.DB], source string) run.Repository 
 	return &runRepo{Source: sqlxadapter.NewSource(source, exec)}
 }
 
-const runSelectCols = `project_id, id, name, schedule_id, experiment, pipeline_name, pipeline_version, status, started_at, ended_at, scheduled_at, data_interval_end, pipeline_yaml, params_json, created_by, template_version_id`
+const runSelectCols = `project_id, id, name, schedule_id, experiment, pipeline_name, pipeline_version, status, started_at, ended_at, scheduled_at, data_interval_end, pipeline_yaml, params_json, created_by, template_version_id, ` + listsql.RunNames
 
 func (r *runRepo) Create(ctx context.Context, row *run.Run) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
@@ -49,44 +50,10 @@ func (r *runRepo) Get(ctx context.Context, projectID, id string) (*run.Run, erro
 	return &v, nil
 }
 
-func runWhere(projectID string, filter run.RunFilter) (string, []any) {
-	where := []string{"project_id=?"}
-	args := []any{projectID}
-	if filter.Experiment != "" {
-		where = append(where, "experiment=?")
-		args = append(args, filter.Experiment)
-	}
-	if filter.PipelineName != "" {
-		where = append(where, "pipeline_name=?")
-		args = append(args, filter.PipelineName)
-	}
-	if filter.ScheduleID != "" {
-		where = append(where, "schedule_id=?")
-		args = append(args, filter.ScheduleID)
-	}
-	if filter.Status != "" {
-		where = append(where, "status=?")
-		args = append(args, filter.Status)
-	}
-	return strings.Join(where, " AND "), args
-}
-
-func (r *runRepo) List(ctx context.Context, projectID string, filter run.RunFilter) ([]*run.Run, error) {
-	where, args := runWhere(projectID, filter)
-	query := `SELECT ` + runSelectCols + ` FROM runs WHERE ` + where + ` ORDER BY started_at DESC, id DESC`
-	if filter.Limit > 0 {
-		query += " LIMIT ? OFFSET ?"
-		args = append(args, filter.Limit, filter.Offset)
-	}
-
-	var out []*run.Run
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.SelectContext(ctx, &out, query, args...)
-	})
-	if out == nil {
-		out = []*run.Run{}
-	}
-	return out, err
+func (r *runRepo) List(ctx context.Context, projectID string, f run.RunFilter) (listing.Page[*run.Run], error) {
+	where := listsql.InProject(projectID).Equal("experiment", f.Experiment).Equal("pipeline_name", f.PipelineName).
+		Equal("schedule_id", f.ScheduleID).Equal("status", f.Status)
+	return listsql.Read[*run.Run](ctx, r, listsql.Runs, runSelectCols, where, f.Query)
 }
 
 func (r *runRepo) ListTerminalBefore(ctx context.Context, projectID string, cutoff time.Time) ([]*run.Run, error) {
@@ -105,52 +72,14 @@ func (r *runRepo) ListTerminalBefore(ctx context.Context, projectID string, cuto
 	return out, err
 }
 
-func (r *runRepo) Count(ctx context.Context, projectID string, filter run.RunFilter) (int, error) {
-	where, args := runWhere(projectID, filter)
-	query := `SELECT COUNT(*) FROM runs WHERE ` + where
-	var count int
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.GetContext(ctx, &count, query, args...)
-	})
-	return count, err
+func (r *runRepo) ListExperiments(ctx context.Context, projectID string, f run.ExperimentFilter) (listing.Page[run.ExperimentSummary], error) {
+	experiments, where := listsql.Experiments(projectID, f.PipelineName, "MAX(started_at)")
+	return listsql.Read[run.ExperimentSummary](ctx, r, experiments, "*", where, f.Query)
 }
 
-func (r *runRepo) ListExperiments(ctx context.Context, projectID string, filter run.ExperimentFilter) ([]run.ExperimentSummary, int, error) {
-	where := []string{"project_id=?", "experiment<>''"}
-	args := []any{projectID}
-	if filter.Name != "" {
-		where = append(where, "LOWER(experiment) LIKE LOWER(?)")
-		args = append(args, "%"+filter.Name+"%")
-	}
-	if filter.PipelineName != "" {
-		where = append(where, "pipeline_name=?")
-		args = append(args, filter.PipelineName)
-	}
-	clause := strings.Join(where, " AND ")
-	query := `SELECT experiment AS name, COUNT(*) AS runs,
-	SUM(CASE WHEN status='success' THEN 1 ELSE 0 END) AS success,
-	SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed,
-	SUM(CASE WHEN status='running' THEN 1 ELSE 0 END) AS running,
-	MAX(started_at) AS latest
-	FROM runs WHERE ` + clause + ` GROUP BY experiment ORDER BY latest DESC, experiment ASC`
-	queryArgs := append([]any(nil), args...)
-	if filter.Limit > 0 {
-		query += " LIMIT ? OFFSET ?"
-		queryArgs = append(queryArgs, filter.Limit, filter.Offset)
-	}
-	countQuery := `SELECT COUNT(*) FROM (SELECT experiment FROM runs WHERE ` + clause + ` GROUP BY experiment)`
-	var out []run.ExperimentSummary
-	var total int
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		if err := db.SelectContext(ctx, &out, query, queryArgs...); err != nil {
-			return err
-		}
-		return db.GetContext(ctx, &total, countQuery, args...)
-	})
-	if out == nil {
-		out = []run.ExperimentSummary{}
-	}
-	return out, total, err
+func (r *runRepo) ListPipelines(ctx context.Context, projectID, status string, q listing.Query) (listing.Page[run.PipelineSummary], error) {
+	pipelines, where := listsql.Pipelines(projectID, status, "MAX(started_at)")
+	return listsql.Read[run.PipelineSummary](ctx, r, pipelines, "*", where, q)
 }
 
 func (r *runRepo) Rename(ctx context.Context, projectID, id, name string) error {

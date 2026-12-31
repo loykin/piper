@@ -1,12 +1,10 @@
-import { useState } from 'react'
-import { ExternalLink, RefreshCw, Search, Trash2 } from 'lucide-react'
+import { ExternalLink, RefreshCw, Trash2 } from 'lucide-react'
 import { SidePanelProvider, useSidePanel } from '@loykin/side-panel'
 import { IconButton } from '@/components/ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { DataGrid, DataGridPaginationBar, type DataGridColumnDef } from '@loykin/gridkit'
+import type { DataGridColumnDef } from '@loykin/gridkit'
 import { DataBodyTemplate, PageTopBar } from '@loykin/designkit'
-import { FilterInput } from '@loykin/filter-input'
-import { useServicesPaged, useServingHistoryPaged, useDeleteService, useRestartService } from '@/features/serving/hooks'
+import { useServices, useServingHistory, useDeleteService, useRestartService } from '@/features/serving/hooks'
 import { ServingDetailPanel } from '@/features/serving/components/ServingDetailPanel'
 import { serviceColumns, serviceHistoryColumns } from '@/features/serving/columns'
 import { ServingHistoryDetailPanel } from '@/features/serving/components/ServingHistoryDetailPanel'
@@ -14,34 +12,25 @@ import { HistoryTab } from '@/shared/components/HistoryTab'
 import { useSearchParams } from '@/lib/router'
 import { deleteDescription, serviceActions } from '@/features/serving/actions'
 import { RowActions } from '@/shared/components/RowActions'
-import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
-import { MutationErrors } from '@/shared/components/MutationErrors'
 import { useProjectId } from '@/features/projects/context'
 import { useCan } from '@/features/projects/access'
 import { servicePredictURL, type Service } from '@/features/serving/api'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
-import { useTextFilter } from '@/shared/hooks/useTextFilter'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { CreateButton } from '@/shared/components/CreateButton'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
-
-const PAGE_SIZE = 20
+import { EmptyList, ResourceList } from '@/shared/components/ResourceList'
+import { useListState } from '@/shared/hooks/useListState'
 
 function ServicesTab() {
   const { open, close } = useSidePanel()
   const projectId = useProjectId()
   const can = useCan()
-  const [pageIndex, setPageIndex] = useState(0)
-  const servicesQuery = useServicesPaged(PAGE_SIZE, pageIndex * PAGE_SIZE)
-  const { data } = servicesQuery
-  const total = data?.total ?? 0
+  const list = useListState()
+  const query = useServices(list.query)
   const { mutateAsync: deleteService, isPending: deleting } = useDeleteService()
   const restart = useRestartService()
   const deleteTarget = useDeleteTarget<Service>()
-  const [nameFilter, setNameFilter] = useState('')
-  // Filters only the current page — not server-side yet, same accepted
-  // trade-off as CredentialsPage's kind filter.
-  const filteredServices = useTextFilter(data?.items, nameFilter, s => s.name)
 
   const actionColumn: DataGridColumnDef<Service> = {
     id: 'actions',
@@ -90,60 +79,18 @@ function ServicesTab() {
 
   return (
     <>
-      <DataBodyTemplate.Resource
-        toolbarLeft={
-          <div className="w-48">
-            <FilterInput
-              config={{
-                key: 'serviceSearch',
-                type: 'text',
-                placeholder: 'Search services…',
-                display: { size: 'sm', leadingIcon: <Search /> },
-              }}
-              value={nameFilter}
-              onChange={v => setNameFilter(typeof v === 'string' ? v : '')}
-            />
-          </div>
-        }
+      <ResourceList
+        list={list}
+        query={query}
+        columns={columns}
+        sorts={['name', 'status', 'artifact', 'namespace', 'updated_at']}
+        noun="services"
         toolbarRight={can('POST /services') && <CreateButton verb="Deploy" noun="Service" to={`/projects/${projectId}/serving/new`} />}
-        notice={(servicesQuery.isError || restart.isError) && (
-          <>
-            {servicesQuery.isError && (
-              <QueryErrorNotice
-                message="Failed to load services"
-                error={servicesQuery.error}
-                onRetry={() => void servicesQuery.refetch()}
-              />
-            )}
-            <MutationErrors of={[restart]} />
-          </>
-        )}
-      >
-        <DataGrid
-          data={filteredServices}
-          columns={columns}
-          emptyContent={!servicesQuery.isError && (
-            <div className="py-12 text-center">
-              <p className="text-sm text-muted-foreground">No services yet.</p>
-              <p className="mt-1 text-xs text-muted-foreground/60">
-                Deploy a ModelService from a pipeline artifact.
-              </p>
-            </div>
-          )}
-          tableWidthMode="fill-last"
-          rowHeight={48}
-          rowCursor
-          onRowClick={(row) => open(<ServingDetailPanel name={row.name} />, { size: 520 })}
-          classNames={{ footer: 'pt-3' }}
-          pagination={{
-            pageSize: PAGE_SIZE,
-            pageIndex,
-            pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
-            onPageChange: setPageIndex,
-          }}
-          footer={(table) => <DataGridPaginationBar table={table} totalCount={total} />}
-        />
-      </DataBodyTemplate.Resource>
+        mutations={[restart]}
+        empty={<EmptyList title="No services yet.">Deploy a ModelService from a pipeline artifact.</EmptyList>}
+        rowHeight={48}
+        onRowClick={row => open(<ServingDetailPanel name={row.name} />, { size: 520 })}
+      />
       <ConfirmDialog
         open={deleteTarget.open}
         onCancel={deleteTarget.cancel}
@@ -171,14 +118,14 @@ function ServingPageInner() {
       title="Serving"
       description="Model serving endpoints deployed from pipeline artifacts; History lists the deployments that ended."
       activeTab={activeTab}
-      onTabChange={tab => setSearchParams({ ...Object.fromEntries(searchParams), tab }, { replace: true })}
+      onTabChange={tab => setSearchParams({ tab }, { replace: true })}
     >
       <DataBodyTemplate.Tab id="services" label="Services">
         <ServicesTab />
       </DataBodyTemplate.Tab>
       <DataBodyTemplate.Tab id="history" label="History">
         <HistoryTab
-          useEntries={useServingHistoryPaged}
+          useEntries={useServingHistory}
           columns={serviceHistoryColumns}
           renderPanel={entry => <ServingHistoryDetailPanel entry={entry} />}
           noun="deployments"

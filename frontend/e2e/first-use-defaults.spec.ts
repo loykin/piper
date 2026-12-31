@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { answerList } from './mock'
 
 const api = '/api/projects/e2e'
 const ui = '/ui/projects/e2e'
@@ -15,10 +16,10 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('source setup waits for a notebook choice before filling environment defaults (OE-1)', async ({ page }) => {
-  await page.route(`**${api}/notebooks`, route => route.fulfill({ json: [{
+  await page.route(url => url.pathname === `${api}/notebooks`, route => answerList(route, [{
     name: 'source-notebook', volume_id: 'frontend-e2e-volume', image,
     status: 'running', created_at: '2026-10-21T00:00:00Z', updated_at: '2026-10-21T00:00:00Z',
-  }] }))
+  }]))
   await page.goto(`${ui}/pipelines`)
   await page.getByRole('button', { name: 'New Template', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Start Editing', exact: true })).toBeVisible()
@@ -38,9 +39,10 @@ test('source setup waits for a notebook choice before filling environment defaul
 })
 
 test('a chosen pipeline source survives later edits on repeated deployment (KQA-2)', async ({ page }) => {
-  await page.route(`**${api}/runs?**`, route => route.fulfill({ json: [{
+  await page.route(url => url.pathname === `${api}/runs/pipelines`, route => answerList(route, [{ name: 'qa-model', latest: '2026-10-21T00:00:00Z' }]))
+  await page.route(url => url.pathname === `${api}/runs`, route => answerList(route, [{
     id: 'qa-run', pipeline_name: 'qa-model', status: 'success', started_at: '2026-10-21T00:00:00Z',
-  }] }))
+  }]))
   await page.route(`**${api}/runs/qa-run/artifacts`, route => route.fulfill({ json: [{
     step: 'train', artifacts: [{ name: 'model', files: [{ path: 'model.json', size: 10 }] }],
   }] }))

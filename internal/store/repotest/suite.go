@@ -15,6 +15,7 @@ import (
 	"github.com/loykin/piper/internal/federation"
 	"github.com/loykin/piper/internal/integration/mlflow"
 	"github.com/loykin/piper/internal/integration/outbox"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/projectclient"
@@ -34,18 +35,15 @@ func FederationRepoSuite(t *testing.T, repo federation.Repository, directory pro
 	if err := repo.SyncConfiguredMembers(ctx, "home-b", []string{"member-other"}, configuredAt); err != nil {
 		t.Fatalf("SyncConfiguredMembers home-b: %v", err)
 	}
-	members, err := repo.ListMembers(ctx, "home-a", 0, 0)
-	if err != nil || len(members) != 2 || members[0].ID != "member-a" || members[1].ID != "member-b" {
+	members, err := repo.ListMembers(ctx, "home-a", listing.Query{})
+	if err != nil || len(members.Items) != 2 || members.Items[0].ID != "member-a" || members.Items[1].ID != "member-b" {
 		t.Fatalf("ListMembers = %#v, %v", members, err)
 	}
-	if page, err := repo.ListMembers(ctx, "home-a", 1, 1); err != nil || len(page) != 1 || page[0].ID != "member-b" {
+	if page, err := repo.ListMembers(ctx, "home-a", listing.Query{Limit: 1, Offset: 1}); err != nil || len(page.Items) != 1 || page.Items[0].ID != "member-b" {
 		t.Fatalf("ListMembers page 2 = %#v, %v", page, err)
 	}
-	if page, err := repo.ListMembers(ctx, "home-a", 5, 2); err != nil || len(page) != 0 {
+	if page, err := repo.ListMembers(ctx, "home-a", listing.Query{Limit: 5, Offset: 2}); err != nil || page.Total != 2 || len(page.Items) != 0 {
 		t.Fatalf("ListMembers past the end = %#v, %v, want empty", page, err)
-	}
-	if count, err := repo.CountMembers(ctx, "home-a"); err != nil || count != 2 {
-		t.Fatalf("CountMembers = %d, %v, want 2 (other Homes excluded)", count, err)
 	}
 	connectedAt := configuredAt.Add(time.Second)
 	if err := repo.RecordMemberConnection(ctx, "home-a", "member-a", true, connectedAt); err != nil {
@@ -54,8 +52,8 @@ func FederationRepoSuite(t *testing.T, repo federation.Repository, directory pro
 	if err := repo.RecordMemberConnection(ctx, "home-a", "member-a", false, connectedAt.Add(time.Second)); err != nil {
 		t.Fatalf("disconnect member: %v", err)
 	}
-	events, err := repo.ListAuditEvents(ctx, "home-a", 10)
-	if err != nil || len(events) != 2 || events[0].Type != federation.AuditMemberDisconnected || events[1].Type != federation.AuditMemberConnected {
+	events, err := repo.ListAuditEvents(ctx, "home-a", listing.Query{Limit: 10})
+	if err != nil || len(events.Items) != 2 || events.Items[0].Type != federation.AuditMemberDisconnected || events.Items[1].Type != federation.AuditMemberConnected {
 		t.Fatalf("audit events = %#v, %v", events, err)
 	}
 	if err := repo.RecordMemberConnection(ctx, "home-a", "unknown", true, connectedAt); !errors.Is(err, federation.ErrMemberNotConfigured) {
@@ -68,21 +66,21 @@ func FederationRepoSuite(t *testing.T, repo federation.Repository, directory pro
 	if entry, err := directory.Get(ctx, projectValue.ID); err != nil || entry == nil || entry.OwnerMemberID != "member-a" || entry.Name != "federated" {
 		t.Fatalf("directory entry = %#v, %v", entry, err)
 	}
-	events, err = repo.ListAuditEvents(ctx, "home-a", 10)
+	events, err = repo.ListAuditEvents(ctx, "home-a", listing.Query{Limit: 10})
 	var created *federation.AuditEvent
-	for _, event := range events {
+	for _, event := range events.Items {
 		if event.Type == federation.AuditProjectCreated {
 			created = event
 		}
 	}
-	if err != nil || len(events) != 3 || created == nil || created.ProjectID != projectValue.ID || created.MemberID != "member-a" {
+	if err != nil || len(events.Items) != 3 || created == nil || created.ProjectID != projectValue.ID || created.MemberID != "member-a" {
 		t.Fatalf("project audit events = %#v, %v", events, err)
 	}
 	if err := repo.SyncConfiguredMembers(ctx, "home-a", []string{"member-a"}, connectedAt.Add(4*time.Second)); err != nil {
 		t.Fatalf("resync members: %v", err)
 	}
-	members, err = repo.ListMembers(ctx, "home-a", 0, 0)
-	if err != nil || len(members) != 2 || !members[0].Enabled || members[1].Enabled {
+	members, err = repo.ListMembers(ctx, "home-a", listing.Query{})
+	if err != nil || len(members.Items) != 2 || !members.Items[0].Enabled || members.Items[1].Enabled {
 		t.Fatalf("members after resync = %#v, %v", members, err)
 	}
 }
@@ -380,7 +378,7 @@ func RunRepoSuite(t *testing.T, repo run.Repository, steps run.StepRepository, p
 			t.Fatalf("List: %v", err)
 		}
 		found := false
-		for _, r := range runs {
+		for _, r := range runs.Items {
 			if r.ID == id {
 				found = true
 				break
@@ -608,37 +606,29 @@ func RunRepoSuite(t *testing.T, repo run.Repository, steps run.StepRepository, p
 			}
 		}
 
-		count, err := repo.Count(ctx, projectID, run.RunFilter{PipelineName: pname})
-		if err != nil {
-			t.Fatalf("Count: %v", err)
-		}
-		if count != total {
-			t.Errorf("Count = %d, want %d", count, total)
-		}
-
-		page1, err := repo.List(ctx, projectID, run.RunFilter{PipelineName: pname, Limit: 2, Offset: 0})
+		page1, err := repo.List(ctx, projectID, run.RunFilter{PipelineName: pname, Query: listing.Query{Limit: 2}})
 		if err != nil {
 			t.Fatalf("List page1: %v", err)
 		}
-		if len(page1) != 2 {
-			t.Fatalf("page1 len = %d, want 2", len(page1))
+		if len(page1.Items) != 2 || page1.Total != total {
+			t.Fatalf("page1 len = %d of %d, want 2 of %d", len(page1.Items), page1.Total, total)
 		}
-		page2, err := repo.List(ctx, projectID, run.RunFilter{PipelineName: pname, Limit: 2, Offset: 2})
+		page2, err := repo.List(ctx, projectID, run.RunFilter{PipelineName: pname, Query: listing.Query{Limit: 2, Offset: 2}})
 		if err != nil {
 			t.Fatalf("List page2: %v", err)
 		}
-		if len(page2) != 2 {
-			t.Fatalf("page2 len = %d, want 2", len(page2))
+		if len(page2.Items) != 2 {
+			t.Fatalf("page2 len = %d, want 2", len(page2.Items))
 		}
-		if page1[0].ID == page2[0].ID || page1[1].ID == page2[1].ID {
-			t.Errorf("page1 and page2 overlap: page1=%v page2=%v", []string{page1[0].ID, page1[1].ID}, []string{page2[0].ID, page2[1].ID})
+		if page1.Items[0].ID == page2.Items[0].ID || page1.Items[1].ID == page2.Items[1].ID {
+			t.Errorf("page1 and page2 overlap: page1=%v page2=%v", []string{page1.Items[0].ID, page1.Items[1].ID}, []string{page2.Items[0].ID, page2.Items[1].ID})
 		}
-		page3, err := repo.List(ctx, projectID, run.RunFilter{PipelineName: pname, Limit: 2, Offset: 4})
+		page3, err := repo.List(ctx, projectID, run.RunFilter{PipelineName: pname, Query: listing.Query{Limit: 2, Offset: 4}})
 		if err != nil {
 			t.Fatalf("List page3: %v", err)
 		}
-		if len(page3) != 1 {
-			t.Fatalf("page3 (last, partial) len = %d, want 1", len(page3))
+		if len(page3.Items) != 1 {
+			t.Fatalf("page3 (last, partial) len = %d, want 1", len(page3.Items))
 		}
 
 		// Limit=0 must mean "no limit" — every existing caller relies on this.
@@ -646,8 +636,8 @@ func RunRepoSuite(t *testing.T, repo run.Repository, steps run.StepRepository, p
 		if err != nil {
 			t.Fatalf("List all: %v", err)
 		}
-		if len(all) != total {
-			t.Errorf("List with no Limit = %d rows, want %d (Limit:0 must not truncate)", len(all), total)
+		if len(all.Items) != total {
+			t.Errorf("List with no Limit = %d rows, want %d (Limit:0 must not truncate)", len(all.Items), total)
 		}
 	})
 
@@ -667,19 +657,19 @@ func RunRepoSuite(t *testing.T, repo run.Repository, steps run.StepRepository, p
 				t.Fatalf("Create: %v", err)
 			}
 		}
-		rows, total, err := repo.ListExperiments(ctx, projectID, run.ExperimentFilter{Name: prefix, Limit: 1})
+		rows, err := repo.ListExperiments(ctx, projectID, run.ExperimentFilter{Query: listing.Query{Search: prefix, Limit: 1}})
 		if err != nil {
 			t.Fatalf("ListExperiments: %v", err)
 		}
-		if total != 2 || len(rows) != 1 {
-			t.Fatalf("total=%d rows=%d, want 2 and 1", total, len(rows))
+		if rows.Total != 2 || len(rows.Items) != 1 {
+			t.Fatalf("total=%d rows=%d, want 2 and 1", rows.Total, len(rows.Items))
 		}
-		if got := rows[0]; got.Name != prefix+"-newer" || got.Runs != 2 || got.Running != 1 || got.Failed != 1 || got.Success != 0 {
+		if got := rows.Items[0]; got.Name != prefix+"-newer" || got.Runs != 2 || got.Running != 1 || got.Failed != 1 || got.Success != 0 {
 			t.Fatalf("aggregate = %+v", got)
 		}
-		page2, total2, err := repo.ListExperiments(ctx, projectID, run.ExperimentFilter{Name: prefix, Limit: 1, Offset: 1})
-		if err != nil || total2 != 2 || len(page2) != 1 || page2[0].Name != prefix+"-older" {
-			t.Fatalf("page2=%+v total=%d err=%v", page2, total2, err)
+		page2, err := repo.ListExperiments(ctx, projectID, run.ExperimentFilter{Query: listing.Query{Search: prefix, Limit: 1, Offset: 1}})
+		if err != nil || page2.Total != 2 || len(page2.Items) != 1 || page2.Items[0].Name != prefix+"-older" {
+			t.Fatalf("page2=%+v total=%d err=%v", page2, page2.Total, err)
 		}
 	})
 
@@ -706,11 +696,11 @@ func RunRepoSuite(t *testing.T, repo run.Repository, steps run.StepRepository, p
 
 		seen := make(map[string]int)
 		for page := 0; page*2 < total; page++ {
-			rows, err := repo.List(ctx, projectID, run.RunFilter{PipelineName: pname, Limit: 2, Offset: page * 2})
+			rows, err := repo.List(ctx, projectID, run.RunFilter{PipelineName: pname, Query: listing.Query{Limit: 2, Offset: page * 2}})
 			if err != nil {
 				t.Fatalf("List page %d: %v", page, err)
 			}
-			for _, r := range rows {
+			for _, r := range rows.Items {
 				seen[r.ID]++
 			}
 		}
@@ -953,21 +943,14 @@ func MLflowRepoSuite(t *testing.T, repo mlflow.Repository, projectID string) {
 			t.Fatalf("CreateIntegration beta: %v", err)
 		}
 
-		list, err := repo.ListIntegrations(ctx, projectID, 0, 0)
+		list, err := repo.ListIntegrations(ctx, projectID, listing.Query{})
 		if err != nil {
 			t.Fatalf("ListIntegrations: %v", err)
 		}
-		if len(list) != 2 {
-			t.Fatalf("ListIntegrations returned %d integrations, want 2", len(list))
+		if len(list.Items) != 2 {
+			t.Fatalf("ListIntegrations returned %d integrations, want 2", len(list.Items))
 		}
 
-		count, err := repo.CountIntegrations(ctx, projectID)
-		if err != nil {
-			t.Fatalf("CountIntegrations: %v", err)
-		}
-		if count != 2 {
-			t.Fatalf("CountIntegrations = %d, want 2", count)
-		}
 	})
 
 	t.Run("Create_duplicate_name_rejected", func(t *testing.T) {
@@ -1081,12 +1064,12 @@ func MLflowRepoSuite(t *testing.T, repo mlflow.Repository, projectID string) {
 		// sequential way) — what must never happen is both landing as
 		// Default=true at once. Whichever ends up default, there must be
 		// exactly one.
-		list, err := repo.ListIntegrations(ctx, projectID, 0, 0)
+		list, err := repo.ListIntegrations(ctx, projectID, listing.Query{})
 		if err != nil {
 			t.Fatalf("ListIntegrations: %v", err)
 		}
 		defaultCount := 0
-		for _, row := range list {
+		for _, row := range list.Items {
 			if row.ID == a.ID || row.ID == b.ID {
 				if row.Default {
 					defaultCount++
@@ -1196,11 +1179,11 @@ func MLflowRepoSuite(t *testing.T, repo mlflow.Repository, projectID string) {
 		}
 
 		// A soft-deleted integration must not appear in the active list...
-		list, err := repo.ListIntegrations(ctx, projectID, 0, 0)
+		list, err := repo.ListIntegrations(ctx, projectID, listing.Query{})
 		if err != nil {
 			t.Fatalf("ListIntegrations: %v", err)
 		}
-		for _, row := range list {
+		for _, row := range list.Items {
 			if row.ID == m.ID {
 				t.Fatalf("ListIntegrations still returned the soft-deleted integration %q", m.ID)
 			}

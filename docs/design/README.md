@@ -89,7 +89,7 @@ Migrations, config changes, and what an existing data_dir sees.
 
 ## Existing design docs
 
-Except for agent-reads-logs-and-artifacts, agent-run-requests, agent-saved-templates, compare-outputs, example-pipeline, experiment-comparison, experiment-page, federation, host-servers, member-runtime, metric-meaning, project-files, reuse-prepare, review-agent-executions,
+Except for agent-reads-logs-and-artifacts, agent-run-requests, agent-saved-templates, compare-outputs, example-pipeline, experiment-comparison, experiment-page, federation, host-servers, list-queries, member-runtime, metric-meaning, project-files, reuse-prepare, review-agent-executions,
 role-aware-ui, run-metric-comparison, service-port, service-prepare, service-exposure-templates, service-notebook-logs, table-charts, tensorboard, user-accounts and workload-logs, these predate the change-request
 rule and still carry full design text. Their status lines say where the code and playbooks
 win; merge their lasting content into the tree when they are next reworked.
@@ -107,6 +107,7 @@ win; merge their lasting content into the tree when they are next reworked.
 | [federation](federation.md) | Partially implemented | [federation](../architecture/components.md#federation), [contract-member-rpc](../architecture/components.md#contract-member-rpc), [contract-member-project-relay](../architecture/components.md#contract-member-project-relay), [contract-member-tunnel](../architecture/components.md#contract-member-tunnel) |
 | [host-servers](host-servers.md) | Implemented | [notebooks](../architecture/components.md#notebooks), [serving](../architecture/components.md#serving), [ui](../architecture/components.md#ui), [contract-runtime-driver](../architecture/components.md#contract-runtime-driver), [contract-db](../architecture/components.md#contract-db), [contract-rest](../architecture/components.md#contract-rest) |
 | [jupyter-mcp-execution](jupyter-mcp-execution.md) | Partially implemented | [notebooks](../architecture/components.md#notebooks), [contract-mcp](../architecture/components.md#contract-mcp) |
+| [list-queries](list-queries.md) | Implemented | [store](../architecture/components.md#store), [ui](../architecture/components.md#ui), [contract-rest](../architecture/components.md#contract-rest), [contract-mcp](../architecture/components.md#contract-mcp) |
 | [log-metric-storage-backend](log-metric-storage-backend.md) | Implemented (metrics); its log half is superseded by workload-logs | [logs-metrics](../architecture/components.md#logs-metrics) |
 | [mcp-access-tokens](mcp-access-tokens.md) | Implemented | [projects-auth](../architecture/components.md#projects-auth), [api](../architecture/components.md#api), [federation](../architecture/components.md#federation), [notebooks](../architecture/components.md#notebooks), [ui](../architecture/components.md#ui), [contract-mcp](../architecture/components.md#contract-mcp), [contract-rest](../architecture/components.md#contract-rest) |
 | [member-runtime](member-runtime.md) | Implemented | [federation](../architecture/components.md#federation), [ui](../architecture/components.md#ui), [contract-member-tunnel](../architecture/components.md#contract-member-tunnel), [contract-rest](../architecture/components.md#contract-rest) |

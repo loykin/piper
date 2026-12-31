@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/pipeline"
-	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/security"
 )
@@ -44,15 +44,12 @@ func (r *stubScheduleRepo) Get(_ context.Context, _, id string) (*Schedule, erro
 	}
 	return sc, nil
 }
-func (r *stubScheduleRepo) List(_ context.Context, _ string, _, _ int) ([]*Schedule, error) {
+func (r *stubScheduleRepo) List(_ context.Context, _ string, _ listing.Query) (listing.Page[*Schedule], error) {
 	out := make([]*Schedule, 0, len(r.schedules))
 	for _, sc := range r.schedules {
 		out = append(out, sc)
 	}
-	return out, nil
-}
-func (r *stubScheduleRepo) Count(_ context.Context, _ string) (int, error) {
-	return len(r.schedules), nil
+	return listing.All(out), nil
 }
 func (r *stubScheduleRepo) FindByTemplateVersion(context.Context, string, string) (*Schedule, error) {
 	return nil, nil
@@ -118,39 +115,11 @@ func (s *stubScheduler) Remove(id string) {
 	s.removed = append(s.removed, id)
 }
 
-type stubRunRepo struct{}
-
-func (r stubRunRepo) Create(context.Context, *run.Run) error { return nil }
-func (r stubRunRepo) Get(context.Context, string, string) (*run.Run, error) {
-	return nil, nil
-}
-func (r stubRunRepo) List(_ context.Context, _ string, _ run.RunFilter) ([]*run.Run, error) {
-	return []*run.Run{}, nil
-}
-func (r stubRunRepo) ReopenFailed(context.Context, string, string) (bool, error) { return false, nil }
-func (stubRunRepo) Rename(context.Context, string, string, string) error         { return nil }
-
-func (r stubRunRepo) FinalizeStatusCAS(context.Context, string, string, string, *time.Time) (bool, error) {
-	return true, nil
-}
-func (r stubRunRepo) Delete(context.Context, string, string) error { return nil }
-func (r stubRunRepo) GetLatestSuccessful(context.Context, string, string) (*run.Run, error) {
-	return nil, nil
-}
-func (r stubRunRepo) Count(context.Context, string, run.RunFilter) (int, error) { return 0, nil }
-func (r stubRunRepo) ListExperiments(context.Context, string, run.ExperimentFilter) ([]run.ExperimentSummary, int, error) {
-	return nil, 0, nil
-}
-func (r stubRunRepo) ListTerminalBefore(context.Context, string, time.Time) ([]*run.Run, error) {
-	return nil, nil
-}
-
 // --- helpers ---
 
 func newTestRouter(repo *stubScheduleRepo, extraDeps ...func(*HandlerDeps)) *gin.Engine {
 	deps := HandlerDeps{
 		Schedules: repo,
-		Runs:      stubRunRepo{},
 		Parse:     pipeline.Parse,
 		GenID:     func() string { return "sch-test-id" },
 		NextTime: func(expr string, from time.Time) (time.Time, error) {
@@ -512,22 +481,6 @@ func TestBackfillSchedule_CreatesRuns(t *testing.T) {
 	})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want %d: %s", rec.Code, http.StatusCreated, rec.Body.String())
-	}
-}
-
-func TestListScheduleRuns(t *testing.T) {
-	repo := newStubScheduleRepo()
-	repo.schedules["sch-1"] = &Schedule{ID: "sch-1"}
-	router := newTestRouter(repo)
-
-	rec := doJSON(router, http.MethodGet, "/schedules/sch-1/runs", nil)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
-	}
-	body := rec.Body.String()
-	if !strings.Contains(body, "[") {
-		t.Errorf("expected JSON array in response, got: %s", body)
 	}
 }
 

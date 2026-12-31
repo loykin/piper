@@ -69,7 +69,7 @@ type NotebookServerResponse struct {
 	Reason    string `json:"reason"`
 	// Image is read from YAML, the one place it is stored.
 	Image     string    `json:"image"`
-	YAML      string    `json:"yaml"`
+	YAML      string    `json:"yaml,omitempty"`
 	CreatedBy string    `json:"created_by,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -101,13 +101,16 @@ func NewNotebookServerResponse(nb *NotebookServer) *NotebookServerResponse {
 }
 
 // NewNotebookServerResponses maps a slice of storage NotebookServer records
-// to their public wire representation, preserving order. Returns an empty
+// to their public wire representation, preserving order, without their YAML,
+// which GET /notebooks/{name} answers. Returns an empty
 // (non-nil) slice for an empty/nil input so list endpoints keep returning
 // `[]` rather than `null`.
 func NewNotebookServerResponses(nbs []*NotebookServer) []*NotebookServerResponse {
 	out := make([]*NotebookServerResponse, 0, len(nbs))
 	for _, nb := range nbs {
-		out = append(out, NewNotebookServerResponse(nb))
+		row := NewNotebookServerResponse(nb)
+		row.YAML = ""
+		out = append(out, row)
 	}
 	return out
 }

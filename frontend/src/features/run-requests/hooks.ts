@@ -2,20 +2,21 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { backgroundPolling, backgroundPollingNotifications } from '@/lib/query'
 import { useProjectId } from '@/features/projects/context'
 import { decideRunRequest, getRunRequest, listRunRequests, type RunRequestAction } from './api'
+import type { ListQuery } from '@/lib/api'
 
 const keys = {
   all: (projectId: string) => ['run-requests', projectId] as const,
-  list: (projectId: string, limit: number, offset: number) => ['run-requests', projectId, limit, offset] as const,
+  list: (projectId: string, query: ListQuery) => ['run-requests', projectId, 'list', query] as const,
   one: (projectId: string, id: string) => ['run-requests', projectId, 'one', id] as const,
 }
 
-export function useRunRequests(limit: number, offset: number) {
+export function useRunRequests(query: ListQuery) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: keys.list(projectId, limit, offset),
-    queryFn: () => listRunRequests(projectId, limit, offset),
+    queryKey: keys.list(projectId, query),
+    queryFn: () => listRunRequests(projectId, query),
     enabled: !!projectId,
-    placeholderData: previous => previous,
+    placeholderData: prev => prev,
     ...backgroundPolling(5000),
   })
 }

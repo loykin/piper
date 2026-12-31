@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/loykin/piper/internal/listing"
 	piperMCP "github.com/loykin/piper/internal/mcp"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/execution"
@@ -729,8 +730,8 @@ func TestExecuteToolsRequireMember(t *testing.T) {
 			t.Errorf("%s as viewer: want isError", tc.tool)
 		}
 	}
-	list, total, err := fx.service.ListExecutions(context.Background(), "proj-1", "nb1", 0, 0)
-	if err != nil || total != 1 || len(list) != 1 {
-		t.Fatalf("executions = %d (%v), want only the seeded one", total, err)
+	list, err := fx.service.ListExecutions(context.Background(), "proj-1", "nb1", listing.Query{})
+	if err != nil || list.Total != 1 || len(list.Items) != 1 {
+		t.Fatalf("executions = %d (%v), want only the seeded one", list.Total, err)
 	}
 }

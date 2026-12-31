@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/event"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/pipeline"
 	"github.com/loykin/piper/internal/pipeline/run"
@@ -50,8 +51,8 @@ func (r *memoryRunRepo) Get(_ context.Context, projectID, id string) (*run.Run, 
 	}
 	return nil, nil
 }
-func (r *memoryRunRepo) List(context.Context, string, run.RunFilter) ([]*run.Run, error) {
-	return nil, nil
+func (r *memoryRunRepo) List(context.Context, string, run.RunFilter) (listing.Page[*run.Run], error) {
+	return listing.Page[*run.Run]{}, nil
 }
 func (r *memoryRunRepo) ReopenFailed(context.Context, string, string) (bool, error) {
 	return false, nil
@@ -84,9 +85,12 @@ func (r *memoryRunRepo) Delete(context.Context, string, string) error { return n
 func (r *memoryRunRepo) GetLatestSuccessful(context.Context, string, string) (*run.Run, error) {
 	return nil, nil
 }
-func (r *memoryRunRepo) Count(context.Context, string, run.RunFilter) (int, error) { return 0, nil }
-func (r *memoryRunRepo) ListExperiments(context.Context, string, run.ExperimentFilter) ([]run.ExperimentSummary, int, error) {
-	return nil, 0, nil
+func (r *memoryRunRepo) ListPipelines(context.Context, string, string, listing.Query) (listing.Page[run.PipelineSummary], error) {
+	return listing.Page[run.PipelineSummary]{}, nil
+}
+
+func (r *memoryRunRepo) ListExperiments(context.Context, string, run.ExperimentFilter) (listing.Page[run.ExperimentSummary], error) {
+	return listing.Page[run.ExperimentSummary]{}, nil
 }
 func (r *memoryRunRepo) ListTerminalBefore(context.Context, string, time.Time) ([]*run.Run, error) {
 	return nil, nil

@@ -132,7 +132,7 @@ func TestRawRunWithLocalSourceIsRejected(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 	runs, err := f.repos.Run.List(f.ctx, "project-a", run.RunFilter{})
-	if err != nil || len(runs) != 0 {
+	if err != nil || len(runs.Items) != 0 {
 		t.Fatalf("runs = %v, %v; want none", runs, err)
 	}
 }

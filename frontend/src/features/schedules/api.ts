@@ -8,16 +8,10 @@ import type {
   Schedule, CreateScheduleOptions, DeployTemplateRequest, ScheduleCreated, PatchScheduleRequest,
   BackfillRequest, BackfillResponse, NextRuns,
 } from './types'
-import { projectApi, type Paged } from '@/lib/api'
+import { projectApi, type ListQuery, type Paged } from '@/lib/api'
 
-export async function listSchedules(projectId: string): Promise<Schedule[]> {
-  return projectApi(projectId).getList<Schedule>('/schedules')
-}
-
-/** Like `listSchedules`, but for a `limit`-paginated page — see `listServingPaged`. */
-export async function listSchedulesPaged(projectId: string, limit: number, offset: number): Promise<Paged<Schedule>> {
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
-  return projectApi(projectId).getPaged<Schedule>(`/schedules?${params.toString()}`)
+export async function listSchedules(projectId: string, query: ListQuery): Promise<Paged<Schedule>> {
+  return projectApi(projectId).getPaged<Schedule>('/schedules', query)
 }
 
 export async function getSchedule(projectId: string, id: string): Promise<Schedule> {

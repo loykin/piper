@@ -9,16 +9,8 @@ import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
 import { useCreateCredential } from '../hooks'
 import { secretEntriesPayload, secretEntrySchema, type SecretEntry } from '../secretEntries'
 import type { Credential } from '../types'
-import type { ProjectCredentialKind } from '../kinds'
+import { KIND_LABELS, type ProjectCredentialKind } from '../kinds'
 import { SecretEntriesField } from './SecretEntriesField'
-
-const KIND_LABEL: Record<ProjectCredentialKind, string> = {
-  generic: 'Generic',
-  git: 'Git',
-  slack: 'Slack',
-  webhook: 'Webhook',
-  mlflow: 'MLflow',
-}
 
 // The keys each kind expects, prefilled so the user only types values.
 const KIND_FIELDS: Record<ProjectCredentialKind, string[]> = {
@@ -109,7 +101,7 @@ export function CredentialForm({ kinds, onCreated, onCancel }: {
           control={control}
           render={({ field }) => (
             <Select
-              items={kinds.map(value => ({ value, label: KIND_LABEL[value] }))}
+              items={kinds.map(value => ({ value, label: KIND_LABELS[value] }))}
               value={field.value}
               onValueChange={value => handleKindChange((value ?? kinds[0]) as ProjectCredentialKind)}
             >
@@ -117,7 +109,7 @@ export function CredentialForm({ kinds, onCreated, onCancel }: {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {kinds.map(value => <SelectItem key={value} value={value}>{KIND_LABEL[value]}</SelectItem>)}
+                {kinds.map(value => <SelectItem key={value} value={value}>{KIND_LABELS[value]}</SelectItem>)}
               </SelectContent>
             </Select>
           )}

@@ -20,10 +20,7 @@ test('a new project starts with the example, which leads to a filled-in deploy f
   await expect(page).toHaveURL(new RegExp(`/ui/projects/${id}/pipelines$`))
   await expect(page.getByRole('button', { name: 'Add Example', exact: true })).toHaveCount(0)
   const template = page.getByRole('row', { name: /example-house-price.*1 version/ })
-  await template.getByRole('button', { name: 'Expand group' }).click()
-  const version = page.getByRole('row', { name: /v1/ })
-  expect((await template.boundingBox())!.height).toBe((await version.boundingBox())!.height)
-  await version.getByRole('button', { name: 'Run' }).click()
+  await template.getByRole('button', { name: 'Run' }).click()
   await page.getByRole('button', { name: 'Start Run', exact: true }).click()
   await page.waitForURL(new RegExp(`/ui/projects/${id}/runs/[^/]+$`))
   const run = page.url().split('/').pop()!

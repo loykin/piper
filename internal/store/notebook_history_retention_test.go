@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/loykin/piper/internal/history"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/execstore"
 )
@@ -42,11 +42,11 @@ func TestNotebookRepo_PurgeHistoryBefore(t *testing.T) {
 		t.Fatalf("expected 1 row removed, got %d", removed)
 	}
 
-	hist, err := repos.Notebook.ListHistory(ctx, projectID, history.Filter{})
+	hist, err := repos.Notebook.ListHistory(ctx, projectID, listing.Query{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(hist) != 1 || hist[0].Name != "recent-nb" {
+	if len(hist.Items) != 1 || hist.Items[0].Name != "recent-nb" {
 		t.Fatalf("expected only recent-nb to survive, got %#v", hist)
 	}
 }

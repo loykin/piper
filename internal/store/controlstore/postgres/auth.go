@@ -10,8 +10,10 @@ import (
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
 	"github.com/loykin/piper/internal/auth"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/store/listsql"
 )
 
 // ── UserRepository ───────────────────────────────────────────────────────────
@@ -65,21 +67,8 @@ func (r *userRepo) GetByUsername(ctx context.Context, username string) (*auth.Us
 	return &u, nil
 }
 
-func (r *userRepo) List(ctx context.Context, limit, offset int) ([]*auth.User, error) {
-	query := `SELECT ` + userColumns + ` FROM users ORDER BY pending DESC, created_at DESC, id`
-	var args []any
-	if limit > 0 {
-		query += " LIMIT ? OFFSET ?"
-		args = append(args, limit, offset)
-	}
-	var out []*auth.User
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.SelectContext(ctx, &out, db.Rebind(query), args...)
-	})
-	if out == nil {
-		out = []*auth.User{}
-	}
-	return out, err
+func (r *userRepo) List(ctx context.Context, f security.PeopleFilter) (listing.Page[*auth.User], error) {
+	return listsql.Read[*auth.User](ctx, r, listsql.Users, userColumns, listsql.Where{}.In("id", f.IDs), f.Query)
 }
 
 func (r *userRepo) Count(ctx context.Context) (int, error) {
@@ -158,27 +147,8 @@ func (r *memberRepo) ListByUser(ctx context.Context, userID string) ([]*security
 	return out, err
 }
 
-func (r *memberRepo) ListByProject(ctx context.Context, projectID string, limit, offset int) ([]*security.ProjectMember, error) {
-	query := `SELECT project_id, user_id, role, created_at, updated_at FROM project_members WHERE project_id=? ORDER BY user_id`
-	args := []any{projectID}
-	if limit > 0 {
-		query += " LIMIT ? OFFSET ?"
-		args = append(args, limit, offset)
-	}
-	var out []*security.ProjectMember
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.SelectContext(ctx, &out, db.Rebind(query), args...)
-	})
-	return out, err
-}
-
-func (r *memberRepo) CountByProject(ctx context.Context, projectID string) (int, error) {
-	var count int
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`SELECT COUNT(*) FROM project_members WHERE project_id=?`)
-		return db.GetContext(ctx, &count, q, projectID)
-	})
-	return count, err
+func (r *memberRepo) ListByProject(ctx context.Context, projectID string, f security.PeopleFilter) (listing.Page[*security.ProjectMember], error) {
+	return listsql.Read[*security.ProjectMember](ctx, r, listsql.ProjectMembers, "m.project_id, m.user_id, m.role, m.created_at, m.updated_at", listsql.Where{}.And("m.project_id=?", projectID).In("m.user_id", f.IDs), f.Query)
 }
 
 func (r *memberRepo) Update(ctx context.Context, m *security.ProjectMember) error {

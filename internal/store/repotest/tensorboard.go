@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/loykin/piper/internal/folderserver"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/tensorboard"
 )
@@ -62,8 +63,8 @@ func TensorBoardRepoSuite(t *testing.T, projects project.ExecutionRepository, re
 		t.Fatalf("the same name in another project changed: %+v, %v", other, err)
 	}
 
-	if page, err := repo.List(ctx, a, 1, 1); err != nil || len(page) != 1 {
-		t.Fatalf("second page: %d rows, %v", len(page), err)
+	if page, err := repo.List(ctx, a, listing.Query{Limit: 1, Offset: 1}); err != nil || len(page.Items) != 1 {
+		t.Fatalf("second page: %d rows, %v", page.Total, err)
 	}
 	if err := repo.Delete(ctx, a, "one"); err != nil {
 		t.Fatal(err)
@@ -72,12 +73,9 @@ func TensorBoardRepoSuite(t *testing.T, projects project.ExecutionRepository, re
 		t.Fatalf("after delete: %+v, %v", gone, err)
 	}
 	for id, want := range map[string]int{a: 1, b: 1} {
-		all, err := repo.List(ctx, id, 0, 0)
-		if err != nil || len(all) != want {
-			t.Fatalf("%s: %d rows, %v", id, len(all), err)
-		}
-		if n, err := repo.Count(ctx, id); err != nil || n != want {
-			t.Fatalf("%s: count %d, %v", id, n, err)
+		all, err := repo.List(ctx, id, listing.Query{})
+		if err != nil || len(all.Items) != want {
+			t.Fatalf("%s: %d rows, %v", id, len(all.Items), err)
 		}
 	}
 }

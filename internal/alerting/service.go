@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/loykin/piper/internal/listing"
 )
 
 type CredentialValidator interface {
@@ -24,11 +25,8 @@ func NewService(repo Repository, credentials CredentialValidator, onChanged func
 	return &Service{repo: repo, credentials: credentials, onChanged: onChanged}
 }
 
-func (s *Service) List(ctx context.Context, projectID string, limit, offset int) ([]*Rule, error) {
-	return s.repo.List(ctx, projectID, limit, offset)
-}
-func (s *Service) Count(ctx context.Context, projectID string) (int, error) {
-	return s.repo.Count(ctx, projectID)
+func (s *Service) List(ctx context.Context, projectID string, q listing.Query) (listing.Page[*Rule], error) {
+	return s.repo.List(ctx, projectID, q)
 }
 func (s *Service) Get(ctx context.Context, projectID, id string) (*Rule, error) {
 	return s.repo.Get(ctx, projectID, id)

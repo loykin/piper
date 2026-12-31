@@ -8,7 +8,7 @@ import { IconButton } from '@/components/ui/icon-button'
 import { Badge } from '@/components/ui/badge'
 import RunDAG from '@/features/runs/components/RunDAG'
 import { useSchedule, useSchedulePipeline, useToggleSchedule } from '@/features/schedules/hooks'
-import { useRunsPaged } from '@/features/runs/hooks'
+import { useRuns } from '@/features/runs/hooks'
 import { makeScheduleRunColumns } from '@/features/schedules/columns'
 import type { Schedule } from '@/features/schedules/types'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
@@ -36,7 +36,7 @@ export default function ScheduleDetailPage() {
   const scheduleQuery = useSchedule(id!)
   const schedule = scheduleQuery.data
   const [runsPageIndex, setRunsPageIndex] = useState(0)
-  const runsQuery = useRunsPaged({ schedule_id: id!, limit: RUNS_PAGE_SIZE, offset: runsPageIndex * RUNS_PAGE_SIZE })
+  const runsQuery = useRuns({ schedule_id: id!, limit: RUNS_PAGE_SIZE, offset: runsPageIndex * RUNS_PAGE_SIZE })
   const runsTotal = runsQuery.data?.total ?? 0
   const toggle = useToggleSchedule()
   const runColumns = useMemo(() => makeScheduleRunColumns(projectId), [projectId])
@@ -160,6 +160,7 @@ export default function ScheduleDetailPage() {
           <DataGrid
             data={runsQuery.data?.items ?? []}
             columns={runColumns}
+            enableSorting={false}
             tableWidthMode="fill-last"
             rowHeight={44}
             classNames={{ footer: 'pt-3' }}
@@ -169,7 +170,7 @@ export default function ScheduleDetailPage() {
               pageCount: Math.max(1, Math.ceil(runsTotal / RUNS_PAGE_SIZE)),
               onPageChange: setRunsPageIndex,
             }}
-            footer={(table) => <DataGridPaginationBar table={table} totalCount={runsTotal} />}
+            footer={(table) => <DataGridPaginationBar table={table} totalCount={runsTotal} pageSizes={[RUNS_PAGE_SIZE]} />}
           />
         )}
       </DetailBodyTemplate.Section>

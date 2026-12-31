@@ -12,8 +12,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/loykin/piper/internal/folderserver"
-	"github.com/loykin/piper/internal/history"
 	"github.com/loykin/piper/internal/httpx"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/security"
 )
@@ -62,15 +62,12 @@ func (r *stubServingRepo) SetRuntime(_ context.Context, svc *Service) error {
 	}
 	return nil
 }
-func (r *stubServingRepo) List(_ context.Context, _ string, _, _ int) ([]*Service, error) {
+func (r *stubServingRepo) List(_ context.Context, _ string, _ listing.Query) (listing.Page[*Service], error) {
 	out := make([]*Service, 0, len(r.services))
 	for _, s := range r.services {
 		out = append(out, s)
 	}
-	return out, nil
-}
-func (r *stubServingRepo) Count(_ context.Context, _ string) (int, error) {
-	return len(r.services), nil
+	return listing.All(out), nil
 }
 func (r *stubServingRepo) Delete(_ context.Context, _, name string) error {
 	delete(r.services, name)
@@ -79,11 +76,8 @@ func (r *stubServingRepo) Delete(_ context.Context, _, name string) error {
 func (r *stubServingRepo) AppendHistory(_ context.Context, _ *Service) error {
 	return nil
 }
-func (r *stubServingRepo) ListHistory(_ context.Context, _ string, _ history.Filter) ([]*ServiceHistory, error) {
-	return nil, nil
-}
-func (r *stubServingRepo) CountHistory(_ context.Context, _ string, _ history.Filter) (int, error) {
-	return 0, nil
+func (r *stubServingRepo) ListHistory(_ context.Context, _ string, _ listing.Query) (listing.Page[*ServiceHistory], error) {
+	return listing.Page[*ServiceHistory]{}, nil
 }
 func (r *stubServingRepo) PurgeHistoryBefore(_ context.Context, _ time.Time) (int64, error) {
 	return 0, nil

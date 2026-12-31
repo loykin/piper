@@ -165,7 +165,7 @@ spec:
   await expect(panel.getByRole('link', { name: 'Open Run' })).toHaveCount(1)
 
   await page.goto(`/ui/projects/e2e/pipelines?name=${name}`)
-  await page.getByRole('row', { name: new RegExp(name) }).first().getByRole('button', { name: 'Expand group' }).click()
+  await page.getByRole('row', { name: new RegExp(name) }).first().getByRole('button', { name: 'Expand detail row' }).click()
   await page.getByRole('row', { name: /^v3/ }).getByText('Agent', { exact: true }).click()
   await expect(panel.getByText('Agent e2e-agent', { exact: false }).first()).toBeVisible()
   await expect(page.getByRole('row', { name: /^v1/ }).getByText('Agent', { exact: true })).toHaveCount(0)

@@ -1,12 +1,10 @@
-import { useState } from 'react'
-import { ExternalLink, RefreshCw, Search, Trash2 } from 'lucide-react'
+import { ExternalLink, RefreshCw, Trash2 } from 'lucide-react'
 import { SidePanelProvider, useSidePanel } from '@loykin/side-panel'
 import { IconButton } from '@/components/ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { DataGrid, DataGridPaginationBar, type DataGridColumnDef } from '@loykin/gridkit'
+import type { DataGridColumnDef } from '@loykin/gridkit'
 import { DataBodyTemplate, PageTopBar } from '@loykin/designkit'
-import { FilterInput } from '@loykin/filter-input'
-import { useDeleteTensorBoard, useRestartTensorBoard, useTensorBoardsPaged } from '@/features/tensorboard/hooks'
+import { useDeleteTensorBoard, useRestartTensorBoard, useTensorBoards } from '@/features/tensorboard/hooks'
 import { TensorBoardDetailPanel } from '@/features/tensorboard/components/TensorBoardDetailPanel'
 import { tensorBoardColumns } from '@/features/tensorboard/columns'
 import { deleteDescription, tensorBoardActions } from '@/features/tensorboard/actions'
@@ -15,29 +13,22 @@ import type { TensorBoard } from '@/features/tensorboard/types'
 import { useProjectId } from '@/features/projects/context'
 import { useCan } from '@/features/projects/access'
 import { RowActions } from '@/shared/components/RowActions'
-import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
-import { MutationErrors } from '@/shared/components/MutationErrors'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { CreateButton } from '@/shared/components/CreateButton'
-import { useTextFilter } from '@/shared/hooks/useTextFilter'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
-
-const PAGE_SIZE = 20
+import { EmptyList, ResourceList } from '@/shared/components/ResourceList'
+import { useListState } from '@/shared/hooks/useListState'
 
 function TensorBoardPageInner() {
   const { open, close } = useSidePanel()
   const projectId = useProjectId()
   const can = useCan()
-  const [pageIndex, setPageIndex] = useState(0)
-  const query = useTensorBoardsPaged(PAGE_SIZE, pageIndex * PAGE_SIZE)
-  const total = query.data?.total ?? 0
+  const list = useListState()
+  const query = useTensorBoards(list.query)
   const { mutateAsync: remove, isPending: deleting } = useDeleteTensorBoard()
   const restart = useRestartTensorBoard()
   const deleteTarget = useDeleteTarget<TensorBoard>()
-  const [nameFilter, setNameFilter] = useState('')
-  // Filters only the current page, as the Serving list does.
-  const rows = useTextFilter(query.data?.items, nameFilter, tb => tb.name)
 
   const actionColumn: DataGridColumnDef<TensorBoard> = {
     id: 'actions',
@@ -85,56 +76,18 @@ function TensorBoardPageInner() {
       title="TensorBoard"
       description="Looks at the event files a training stored. Each one runs until you delete it."
     >
-      <DataBodyTemplate.Resource
-        toolbarLeft={
-          <div className="w-48">
-            <FilterInput
-              config={{
-                key: 'tensorBoardSearch',
-                type: 'text',
-                placeholder: 'Search by name…',
-                display: { size: 'sm', leadingIcon: <Search /> },
-              }}
-              value={nameFilter}
-              onChange={v => setNameFilter(typeof v === 'string' ? v : '')}
-            />
-          </div>
-        }
+      <ResourceList
+        list={list}
+        query={query}
+        columns={[...tensorBoardColumns, actionColumn]}
+        sorts={['name', 'status', 'run_id', 'artifact', 'updated_at']}
+        noun="TensorBoards"
         toolbarRight={can('POST /tensorboards') && <CreateButton verb="Start" noun="TensorBoard" to={`/projects/${projectId}/tensorboards/new`} />}
-        notice={(query.isError || restart.isError) && (
-          <>
-            {query.isError && (
-              <QueryErrorNotice message="Failed to load the list" error={query.error} onRetry={() => void query.refetch()} />
-            )}
-            <MutationErrors of={[restart]} />
-          </>
-        )}
-      >
-        <DataGrid
-          data={rows}
-          columns={[...tensorBoardColumns, actionColumn]}
-          emptyContent={!query.isError && (
-            <div className="py-12 text-center">
-              <p className="text-sm text-muted-foreground">No TensorBoard is running.</p>
-              <p className="mt-1 text-xs text-muted-foreground/60">
-                Open a run whose artifact holds event files and choose TensorBoard.
-              </p>
-            </div>
-          )}
-          tableWidthMode="fill-last"
-          rowHeight={48}
-          rowCursor
-          onRowClick={row => open(<TensorBoardDetailPanel name={row.name} />, { size: 520 })}
-          classNames={{ footer: 'pt-3' }}
-          pagination={{
-            pageSize: PAGE_SIZE,
-            pageIndex,
-            pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
-            onPageChange: setPageIndex,
-          }}
-          footer={table => <DataGridPaginationBar table={table} totalCount={total} />}
-        />
-      </DataBodyTemplate.Resource>
+        mutations={[restart]}
+        empty={<EmptyList title="No TensorBoard is running.">Open a run whose artifact holds event files and choose TensorBoard.</EmptyList>}
+        rowHeight={48}
+        onRowClick={row => open(<TensorBoardDetailPanel name={row.name} />, { size: 520 })}
+      />
       <ConfirmDialog
         open={deleteTarget.open}
         onCancel={deleteTarget.cancel}

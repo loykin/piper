@@ -1,11 +1,10 @@
 import { useMemo } from 'react'
 
 /**
- * Case-insensitive substring filter for a list page's toolbar search box.
- * `items` should be the query's own array (e.g. `query.data?.items`), not a
- * `?? []` fallback, so the memo only recomputes when the data changes.
- * On a paginated list this filters the current page only — see
- * docs/playbooks/frontend/resource-pages.md rule 11.
+ * Case-insensitive substring filter for a list that is whole on the page. A
+ * list of the server is searched there (docs/playbooks/frontend/resource-pages.md
+ * rule 11). `items` should be the query's own array, not a `?? []` fallback, so
+ * the memo only recomputes when the data changes.
  */
 export function useTextFilter<T>(items: T[] | undefined, query: string, text: (item: T) => string | undefined): T[] {
   const needle = query.trim().toLowerCase()

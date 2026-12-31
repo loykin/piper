@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/loykin/piper/internal/history"
+	"github.com/loykin/piper/internal/listing"
 )
 
 // errDriverUnavailable is a stand-in error for tests exercising the "driver
@@ -108,7 +108,7 @@ func (r *fakeRepo) GetByVolumeID(_ context.Context, _, volumeID string) (*Notebo
 	return nil, nil
 }
 
-func (r *fakeRepo) List(_ context.Context, _ string, _, _ int) ([]*NotebookServer, error) {
+func (r *fakeRepo) List(_ context.Context, _ string, _ ServerFilter) (listing.Page[*NotebookServer], error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := make([]*NotebookServer, 0, len(r.servers))
@@ -116,7 +116,7 @@ func (r *fakeRepo) List(_ context.Context, _ string, _, _ int) ([]*NotebookServe
 		cp := *nb
 		out = append(out, &cp)
 	}
-	return out, nil
+	return listing.All(out), nil
 }
 
 func (r *fakeRepo) Delete(_ context.Context, _, name string) error {
@@ -162,12 +162,8 @@ func (r *fakeRepo) FinishRun(_ context.Context, _, name, status, reason string) 
 	return true, nil
 }
 
-func (r *fakeRepo) ListHistory(_ context.Context, _ string, _ history.Filter) ([]*NotebookHistory, error) {
-	return nil, nil
-}
-
-func (r *fakeRepo) CountHistory(_ context.Context, _ string, _ history.Filter) (int, error) {
-	return 0, nil
+func (r *fakeRepo) ListHistory(_ context.Context, _ string, _ listing.Query) (listing.Page[*NotebookHistory], error) {
+	return listing.Page[*NotebookHistory]{}, nil
 }
 
 func (r *fakeRepo) PurgeHistoryBefore(_ context.Context, _ time.Time) (int64, error) {
@@ -225,7 +221,7 @@ func (v *fakeVols) Get(_ context.Context, projectID, id string) (*NotebookVolume
 	return &cp, nil
 }
 
-func (v *fakeVols) List(_ context.Context, _ string, _, _ int) ([]*NotebookVolume, error) {
+func (v *fakeVols) List(_ context.Context, _ string, _ VolumeFilter) (listing.Page[*NotebookVolume], error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	out := make([]*NotebookVolume, 0, len(v.vols))
@@ -233,13 +229,7 @@ func (v *fakeVols) List(_ context.Context, _ string, _, _ int) ([]*NotebookVolum
 		cp := *vol
 		out = append(out, &cp)
 	}
-	return out, nil
-}
-
-func (v *fakeVols) Count(_ context.Context, _ string) (int, error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	return len(v.vols), nil
+	return listing.All(out), nil
 }
 
 func (v *fakeVols) SetWorkDir(_ context.Context, _, id, workDir string) error {
@@ -1124,11 +1114,6 @@ func TestManager_UpdateStatus_PartialUpdate(t *testing.T) {
 	if nb.Token != "keep-me" {
 		t.Errorf("Token was overwritten: %q", nb.Token)
 	}
-}
-
-func (r *fakeRepo) Count(ctx context.Context, projectID string) (int, error) {
-	items, err := r.List(ctx, projectID, 0, 0)
-	return len(items), err
 }
 
 func (d *fakeDriver) ValidateSpec(Notebook) error { return d.validateErr }

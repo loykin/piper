@@ -24,21 +24,12 @@ func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
 
 func (h *Handler) list(c *gin.Context) {
 	p, _ := project.FromContext(c.Request.Context())
-	limit, offset := httpx.ParseLimitOffset(c)
-	items, err := h.service.List(c.Request.Context(), p.ID, limit, offset)
-	if err != nil {
-		httpx.InternalError(c, err)
+	q, ok := httpx.ListQuery(c)
+	if !ok {
 		return
 	}
-	if limit > 0 {
-		total, err := h.service.Count(c.Request.Context(), p.ID)
-		if err != nil {
-			httpx.InternalError(c, err)
-			return
-		}
-		httpx.SetTotalCountHeader(c, limit, total)
-	}
-	c.JSON(http.StatusOK, NewRuleResponses(items))
+	page, err := h.service.List(c.Request.Context(), p.ID, q)
+	httpx.WriteList(c, page, err, NewRuleResponses)
 }
 
 func (h *Handler) get(c *gin.Context) {

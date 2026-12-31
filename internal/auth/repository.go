@@ -2,6 +2,8 @@ package auth
 
 import (
 	"context"
+	"github.com/loykin/piper/internal/listing"
+	"github.com/loykin/piper/internal/security"
 	"time"
 )
 
@@ -13,10 +15,9 @@ type UserRepository interface {
 	// GetByID and GetByUsername return (nil, nil) when there is no such user.
 	GetByID(ctx context.Context, id string) (*User, error)
 	GetByUsername(ctx context.Context, username string) (*User, error)
-	// List returns accounts, the pending ones first, each part newest first. limit 0 means no limit
-	// (return everything); offset is only meaningful when limit > 0.
-	List(ctx context.Context, limit, offset int) ([]*User, error)
-	// Count returns the total number of accounts, ignoring limit/offset.
+	// List returns accounts, the pending ones first, each part newest first.
+	List(ctx context.Context, f security.PeopleFilter) (listing.Page[*User], error)
+	// Count returns the total number of accounts.
 	Count(ctx context.Context) (int, error)
 	// CountPending returns the number of accounts that wait for approval.
 	CountPending(ctx context.Context) (int, error)

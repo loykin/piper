@@ -62,6 +62,14 @@ spec:
           path: summary.json
 `
 
+/** The rows of the list have no YAML; the version itself has it. */
+async function storedYaml(page: Page, name: string, version: number) {
+  const url = `${backend}${projectBase}/pipeline-templates`
+  const versions = await (await page.request.get(`${url}?name=${name}`)).json() as { id: string; version: number }[]
+  const stored = versions.find(row => row.version === version)!
+  return (await (await page.request.get(`${url}/${stored.id}`)).json() as { yaml: string }).yaml
+}
+
 async function replaceYaml(page: Page, yaml: string) {
   const editor = page.locator('.cm-content')
   await editor.click()
@@ -127,7 +135,6 @@ test('submits and runs a mixed template with dependency files in S3', async ({ p
     `${snapshotPrefix}support/summary_utils.py`,
   ]))
 
-  await page.getByRole('row', { name: /frontend-mixed.*1 version/ }).getByRole('button', { name: 'Expand group' }).click()
   await page.getByRole('row', { name: /v1/ }).getByRole('button', { name: 'Run' }).click()
   await page.getByRole('button', { name: 'Start Run', exact: true }).click()
   await page.waitForURL(new RegExp(`/ui/projects/${projectID}/runs/[^/]+$`))
@@ -239,9 +246,9 @@ spec:
     `${backend}${projectBase}/pipeline-templates?name=yaml-lossless`,
   )
   expect(templatesResponse.ok()).toBeTruthy()
-  const templates = await templatesResponse.json() as Array<{ id: string; yaml: string }>
+  const templates = await templatesResponse.json() as Array<{ id: string }>
   expect(templates).toHaveLength(1)
-  expect(templates[0].yaml).toContain('timeout: 15')
+  expect(await storedYaml(page, 'yaml-lossless', 1)).toContain('timeout: 15')
 
   await page.goto(
     `${uiBase}/pipelines/editor?name=yaml-lossless&from_version=${templates[0].id}`,
@@ -271,7 +278,6 @@ async function openNewVersion(page: Page, name: string, yaml: string) {
   const created = await page.request.post(`${backend}${projectBase}/pipeline-templates`, { data: { yaml } })
   expect(created.ok(), await created.text()).toBeTruthy()
   await page.goto(`${uiBase}/pipelines?name=${name}`)
-  await page.getByRole('row', { name: new RegExp(name) }).first().getByRole('button', { name: 'Expand group' }).click()
   await page.getByRole('row', { name: /v1\b/ }).getByRole('button', { name: 'New Version' }).click()
   await expect(page.getByRole('tab', { name: 'Design' })).toHaveAttribute('aria-selected', 'true')
 }
@@ -280,9 +286,7 @@ async function submitVersion(page: Page, name: string) {
   await page.getByRole('button', { name: 'Submit', exact: true }).click()
   await page.getByRole('button', { name: 'Submit Template' }).click()
   await page.waitForURL(new RegExp(`/pipelines\\?name=${name}`))
-  const response = await page.request.get(`${backend}${projectBase}/pipeline-templates?name=${name}`)
-  const versions = await response.json() as Array<{ version: number; yaml: string }>
-  return versions.find(v => v.version === 2)!.yaml
+  return await storedYaml(page, name, 2)
 }
 
 // Opening a task mounts every field of it, which must not count as an edit.
@@ -342,8 +346,7 @@ spec:
   await page.getByRole('button', { name: 'Submit', exact: true }).click()
   await page.getByRole('button', { name: 'Submit Template' }).click()
   await page.waitForURL(new RegExp(`/pipelines\\?name=${name}`))
-  const response = await page.request.get(`${backend}${projectBase}/pipeline-templates?name=${name}`)
-  expect((await response.json() as Array<{ yaml: string }>).map(version => version.yaml)).toEqual([yaml])
+  expect(await storedYaml(page, name, 1)).toBe(yaml)
 })
 
 test('an incomplete task blocks the submit, not the way back from the YAML tab', async ({ page }) => {
@@ -382,7 +385,6 @@ test('the task command is a shell line, run as typed', async ({ page }) => {
   await page.getByRole('button', { name: 'Submit', exact: true }).click()
   await page.getByRole('button', { name: 'Submit Template' }).click()
   await page.waitForURL(new RegExp(`${uiBase}/pipelines\\?name=shell-line`))
-  await page.getByRole('row', { name: /shell-line.*1 version/ }).getByRole('button', { name: 'Expand group' }).click()
   await page.getByRole('row', { name: /v1/ }).getByRole('button', { name: 'Run' }).click()
   await page.getByRole('button', { name: 'Start Run', exact: true }).click()
   await page.waitForURL(new RegExp(`${uiBase}/runs/[^/]+$`))
@@ -412,7 +414,6 @@ test('an output typed in the editor is kept, and a later task gets it as an inpu
   await page.getByRole('button', { name: 'Submit', exact: true }).click()
   await page.getByRole('button', { name: 'Submit Template' }).click()
   await page.waitForURL(new RegExp(`${uiBase}/pipelines\\?name=hand-over`))
-  await page.getByRole('row', { name: /hand-over.*1 version/ }).getByRole('button', { name: 'Expand group' }).click()
   await page.getByRole('row', { name: /v1/ }).getByRole('button', { name: 'Run' }).click()
   await page.getByRole('button', { name: 'Start Run', exact: true }).click()
   await page.waitForURL(new RegExp(`${uiBase}/runs/[^/]+$`))
@@ -431,7 +432,6 @@ test('a command task gets the volume folder picked for it', async ({ page }) => 
   await page.getByRole('button', { name: 'Submit', exact: true }).click()
   await page.getByRole('button', { name: 'Submit Template' }).click()
   await page.waitForURL(new RegExp(`${uiBase}/pipelines\\?name=volume-folder`))
-  await page.getByRole('row', { name: /volume-folder.*1 version/ }).getByRole('button', { name: 'Expand group' }).click()
   await page.getByRole('row', { name: /v1/ }).getByRole('button', { name: 'Run' }).click()
   await page.getByRole('button', { name: 'Start Run', exact: true }).click()
   await page.waitForURL(new RegExp(`${uiBase}/runs/[^/]+$`))
@@ -515,7 +515,6 @@ spec:
   expect(created.ok(), await created.text()).toBeTruthy()
 
   await page.goto(`${uiBase}/pipelines?name=run-params`)
-  await page.getByRole('button', { name: /run-params.*1 version/ }).click()
   await page.getByRole('row', { name: /v1/ }).getByRole('button', { name: 'Run' }).click()
   await expect(page.getByLabel('mode', { exact: true })).toHaveAttribute('placeholder', 'fast')
   await page.getByLabel('lr', { exact: true }).fill('0.5')
@@ -550,7 +549,6 @@ spec:
 
   // A run: the server's refusal stays in the dialog, and a chosen value keeps its type.
   await page.goto(`${uiBase}/pipelines?name=declared-params`)
-  await page.getByRole('button', { name: /declared-params.*1 version/ }).click()
   await page.getByRole('row', { name: /v1/ }).getByRole('button', { name: 'Run' }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByText('Step size. Takes number, 0 to 1.')).toBeVisible()

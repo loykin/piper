@@ -215,16 +215,12 @@ func (h *Handler) putDocument(c *gin.Context) {
 // --- Executions ----------------------------------------------------------
 
 func (h *Handler) listProjectExecutions(c *gin.Context) {
-	limit, offset := httpx.ParseLimitOffset(c)
-	list, total, err := h.svc.ListExecutions(c.Request.Context(), currentProjectID(c), strings.TrimSpace(c.Query("notebook")), limit, offset)
-	if err != nil {
-		writeExecutionError(c, err)
+	q, ok := httpx.ListQuery(c)
+	if !ok {
 		return
 	}
-	if limit > 0 {
-		httpx.SetTotalCountHeader(c, limit, total)
-	}
-	c.JSON(http.StatusOK, NewNotebookExecutionResponses(list))
+	page, err := h.svc.ListExecutions(c.Request.Context(), currentProjectID(c), strings.TrimSpace(c.Query("notebook")), q)
+	httpx.WriteList(c, page, err, NewNotebookExecutionResponses)
 }
 
 func (h *Handler) getExecution(c *gin.Context) {

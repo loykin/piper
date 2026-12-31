@@ -23,9 +23,9 @@ interface Props {
 export function PipelineDetailPanel({ id, onRun, onDeploy, onNewVersion, onDelete }: Props) {
   const { close } = useSidePanel()
   const can = useCan()
-  const actorNames = useActorNames()
   const query = usePipeline(id)
   const t = query.data
+  const actorNames = useActorNames([t?.created_by])
   if (!t) return <PanelPlaceholder query={query} noun="pipeline template" />
 
   return (
@@ -85,7 +85,7 @@ export function PipelineDetailPanel({ id, onRun, onDeploy, onNewVersion, onDelet
       )}
 
       <PanelTemplate.Section title="Pipeline YAML">
-        <YamlMirror value={t.yaml} readOnly />
+        <YamlMirror value={t.yaml ?? ''} readOnly />
       </PanelTemplate.Section>
     </PanelTemplate>
   )

@@ -11,7 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/loykin/piper/internal/history"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/execution/jupyter"
 	"github.com/loykin/piper/internal/security"
@@ -71,7 +71,7 @@ func (r *fakeRepo) FindExecutionByIdempotencyKey(_ context.Context, projectID, n
 	return nil, nil
 }
 
-func (r *fakeRepo) ListExecutions(_ context.Context, projectID, notebookName string, _, _ int) ([]*NotebookExecution, error) {
+func (r *fakeRepo) ListExecutions(_ context.Context, projectID, notebookName string, _ listing.Query) (listing.Page[*NotebookExecution], error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var out []*NotebookExecution
@@ -81,12 +81,7 @@ func (r *fakeRepo) ListExecutions(_ context.Context, projectID, notebookName str
 			out = append(out, &cp)
 		}
 	}
-	return out, nil
-}
-
-func (r *fakeRepo) CountExecutions(_ context.Context, projectID, notebookName string) (int, error) {
-	list, _ := r.ListExecutions(context.Background(), projectID, notebookName, 0, 0)
-	return len(list), nil
+	return listing.All(out), nil
 }
 
 func (r *fakeRepo) UpdateExecution(_ context.Context, e *NotebookExecution) error {
@@ -205,8 +200,8 @@ func (r *fakeNotebookRepo) SetStatus(_ context.Context, projectID, name, status,
 	}
 	return nil
 }
-func (r *fakeNotebookRepo) List(context.Context, string, int, int) ([]*notebook.NotebookServer, error) {
-	return nil, nil
+func (r *fakeNotebookRepo) List(context.Context, string, notebook.ServerFilter) (listing.Page[*notebook.NotebookServer], error) {
+	return listing.Page[*notebook.NotebookServer]{}, nil
 }
 func (r *fakeNotebookRepo) Delete(_ context.Context, projectID, name string) error {
 	r.mu.Lock()
@@ -218,11 +213,8 @@ func (r *fakeNotebookRepo) StartRun(context.Context, string, string) error { ret
 func (r *fakeNotebookRepo) FinishRun(context.Context, string, string, string, string) (bool, error) {
 	return false, nil
 }
-func (r *fakeNotebookRepo) ListHistory(context.Context, string, history.Filter) ([]*notebook.NotebookHistory, error) {
-	return nil, nil
-}
-func (r *fakeNotebookRepo) CountHistory(context.Context, string, history.Filter) (int, error) {
-	return 0, nil
+func (r *fakeNotebookRepo) ListHistory(context.Context, string, listing.Query) (listing.Page[*notebook.NotebookHistory], error) {
+	return listing.Page[*notebook.NotebookHistory]{}, nil
 }
 func (r *fakeNotebookRepo) PurgeHistoryBefore(context.Context, time.Time) (int64, error) {
 	return 0, nil
@@ -1028,9 +1020,4 @@ func TestCreateExecution_RejectsTooLongIdempotencyKey(t *testing.T) {
 	if !isCode(err, ErrCodePathInvalid) {
 		t.Fatalf("err = %v, want ErrCodePathInvalid", err)
 	}
-}
-
-func (r *fakeNotebookRepo) Count(ctx context.Context, projectID string) (int, error) {
-	items, err := r.List(ctx, projectID, 0, 0)
-	return len(items), err
 }

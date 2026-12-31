@@ -1,5 +1,5 @@
 // serving feature — Deploy form component
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import {
   DataBodyTemplate,
   FormField,
@@ -28,9 +28,9 @@ import { errorMessage } from '@/lib/format'
 import { CommandField } from '@/shared/components/CommandField'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
 import { PrepareField } from '@/shared/components/PrepareField'
-import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import { RuntimeFieldset } from '@/shared/components/RuntimeFieldset'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
+import { ResourcePicker } from '@/shared/components/ResourcePicker'
 
 interface DeployFormProps {
   /** The run artifact or uploaded model to deploy, filled in to start with. */
@@ -109,10 +109,6 @@ function ServiceSection({ name, error, onChange }: ServiceSectionProps) {
 interface ModelSourceSectionProps {
   form: FormState
   errors: FieldErrors<FormState>
-  uploads: string[]
-  /** Error from loading the project's uploads, shown with Retry. */
-  uploadsError: unknown
-  onRetryUploads: () => void
   setFields: (changes: Partial<FormState>) => void
 }
 
@@ -121,8 +117,9 @@ const MODEL_SOURCES: { value: ModelSource; label: string }[] = [
   { value: 'upload', label: 'Uploaded Model' },
 ]
 
-function ModelSourceSection({ form, errors, uploads, uploadsError, onRetryUploads, setFields }: ModelSourceSectionProps) {
+function ModelSourceSection({ form, errors, setFields }: ModelSourceSectionProps) {
   const projectId = useProjectId()
+  const noUploads = useUploads({ limit: 1 }).data?.total === 0
   return (
     <DataBodyTemplate.Group layout="stacked" title="Model Source">
       <FormField label="Source" htmlFor="deploy-model-source">
@@ -135,23 +132,24 @@ function ModelSourceSection({ form, errors, uploads, uploadsError, onRetryUpload
       </FormField>
       {form.modelSource === 'upload' ? (
         <>
-          {uploadsError ? (
-            <QueryErrorNotice message="Failed to load models" error={uploadsError} onRetry={onRetryUploads} />
-          ) : null}
           <FormField
             label="Model"
             htmlFor="deploy-upload"
             error={errors.upload?.message}
-            helperText={uploads.length === 0
+            helperText={noUploads
               ? <>No uploaded models in this project yet — add one in <Link to={`/projects/${projectId}/uploads`} className="underline">Service → Models</Link>.</>
               : undefined}
           >
-            <Select value={form.upload} onValueChange={v => setFields({ upload: v ?? '' })} disabled={uploads.length === 0}>
-              <SelectTrigger id="deploy-upload" size="sm" className="h-8 text-sm"><SelectValue placeholder="— select model —" /></SelectTrigger>
-              <SelectContent>
-                {uploads.map(u => <SelectItem key={u} value={u}>{u}</SelectItem>)}
-              </SelectContent>
-            </Select>
+            <ResourcePicker
+              id="deploy-upload"
+              noun="models"
+              useRows={useUploads}
+              choice={({ name }) => ({ value: name, label: name })}
+              value={form.upload}
+              onChange={upload => setFields({ upload })}
+              placeholder="— select model —"
+              disabled={noUploads}
+            />
           </FormField>
         </>
       ) : (
@@ -260,9 +258,6 @@ export function DeployForm(props: DeployFormProps) {
 
 function RuntimeDeployForm({ source, image, onClose, onDeployed, runtime, namespace }: DeployFormProps & { runtime: string; namespace?: string }) {
   const { mutateAsync: deploy, isPending: deploying } = useCreateService()
-  const uploadsQuery = useUploads()
-  // Stable identity for the Select's option list (see RunArtifactFields).
-  const uploadNames = useMemo(() => (uploadsQuery.data ?? []).map(u => u.name), [uploadsQuery.data])
 
   const [tab, setTab] = useState<'form' | 'yaml'>('form')
   const [defaultValues] = useState<FormState>(() => {
@@ -349,9 +344,6 @@ function RuntimeDeployForm({ source, image, onClose, onDeployed, runtime, namesp
             <ModelSourceSection
               form={form}
               errors={errors}
-              uploads={uploadNames}
-              uploadsError={uploadsQuery.error}
-              onRetryUploads={() => void uploadsQuery.refetch()}
               setFields={setFields}
             />
 

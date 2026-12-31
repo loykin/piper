@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { type DataGridColumnDef } from '@loykin/gridkit'
+import { ExpandToggleCell, type DataGridColumnDef } from '@loykin/gridkit'
 import { CalendarClock, CopyPlus, Play, Trash2 } from 'lucide-react'
 import { IconButton } from '@/components/ui/icon-button'
 import { Badge } from '@/components/ui/badge'
@@ -24,19 +24,19 @@ interface PipelineColumnCallbacks {
   onDelete: (t: PipelineTemplate) => void
 }
 
-export function usePipelineColumns(callbacks: PipelineColumnCallbacks): DataGridColumnDef<PipelineTemplate>[] {
+/**
+ * The columns of the list, whose row is the newest version of a template, and
+ * of the versions below a row.
+ */
+export function usePipelineColumns(callbacks: PipelineColumnCallbacks): Record<'templates' | 'versions', DataGridColumnDef<PipelineTemplate>[]> {
   const can = useCan()
   const canRun = can('POST /pipeline-templates/{id}/run')
   const canDeploy = can('POST /pipeline-templates/{id}/deploy')
   const canSubmit = can('POST /pipeline-templates')
   const canDelete = can('DELETE /pipeline-templates/{id}')
   const hasActions = canRun || canDeploy || canSubmit || canDelete
-  return useMemo<DataGridColumnDef<PipelineTemplate>[]>(() => [
-    {
-      // grouping key — hidden via visibilityState
-      accessorKey: 'name',
-      header: 'Name',
-    },
+  return useMemo(() => {
+  const versions: DataGridColumnDef<PipelineTemplate>[] = [
     {
       id: 'version',
       header: 'Version',
@@ -116,5 +116,29 @@ export function usePipelineColumns(callbacks: PipelineColumnCallbacks): DataGrid
         </RowActions>
       ),
     } satisfies DataGridColumnDef<PipelineTemplate>] : []),
-  ], [callbacks, canRun, canDeploy, canSubmit, canDelete, hasActions])
+  ]
+  return {
+    versions,
+    templates: [
+      {
+        id: 'expand',
+        header: '',
+        size: 40,
+        cell: ({ row }) => (row.original.versions ?? 1) > 1 && <span onClick={event => event.stopPropagation()}><ExpandToggleCell row={row} /></span>,
+      },
+      {
+        accessorKey: 'name',
+        header: 'Name',
+        meta: { flex: 2, minWidth: 180 },
+        cell: ({ row: { original: { name, versions = 1 } } }) => (
+          <span className="flex min-w-0 items-baseline gap-2">
+            <span className="truncate font-medium text-foreground" title={name}>{name}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">{versions} version{versions === 1 ? '' : 's'}</span>
+          </span>
+        ),
+      },
+      ...versions,
+    ],
+  }
+  }, [callbacks, canRun, canDeploy, canSubmit, canDelete, hasActions])
 }

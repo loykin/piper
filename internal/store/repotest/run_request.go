@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/runrequest"
 )
 
@@ -43,13 +44,11 @@ func RunRequestRepoSuite(t *testing.T, repo runrequest.Repository, projectID str
 	if got, err := repo.Get(ctx, "other", first.ID); err != nil || got != nil {
 		t.Fatalf("Get in another project = %+v, %v; want none", got, err)
 	}
-	if list, err := repo.List(ctx, projectID, 2, 0); err != nil || len(list) != 2 || list[0].ID != second.ID || list[1].ID != first.ID {
+	if list, err := repo.List(ctx, projectID, listing.Query{Limit: 2}); err != nil || list.Total != 4 || len(list.Items) != 2 || list.Items[0].ID != second.ID || list.Items[1].ID != first.ID {
 		t.Fatalf("List = %v, %v; want the newest two", list, err)
 	}
-	for status, want := range map[string]int{"": 4, runrequest.StatusAwaitingApproval: 1} {
-		if n, err := repo.Count(ctx, projectID, status); err != nil || n != want {
-			t.Fatalf("Count(%q) = %d, %v; want %d", status, n, err, want)
-		}
+	if n, err := repo.Count(ctx, projectID, runrequest.StatusAwaitingApproval); err != nil || n != 1 {
+		t.Fatalf("waiting = %d, %v; want 1", n, err)
 	}
 	if list, err := repo.ListStarting(ctx); err != nil || len(list) != 1 || list[0].ID != second.ID {
 		t.Fatalf("ListStarting = %v, %v", list, err)

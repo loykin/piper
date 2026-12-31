@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/loykin/piper/internal/listing"
 	piperMCP "github.com/loykin/piper/internal/mcp"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/notebook/execution"
@@ -190,12 +191,12 @@ func audited(name string, tool piperMCP.Tool) piperMCP.Tool {
 
 func (d toolDeps) listNotebookServers(ctx context.Context, _ json.RawMessage) (*piperMCP.ToolCallResult, error) {
 	projectID := projectIDFrom(ctx)
-	servers, err := d.Notebooks.List(ctx, projectID, 0, 0)
+	servers, err := d.Notebooks.List(ctx, projectID, notebook.ServerFilter{})
 	audit(ctx, "piper_list_notebook_servers", err, false)
 	if err != nil {
 		return nil, err
 	}
-	public := NewNotebookServerPublics(servers)
+	public := NewNotebookServerPublics(servers.Items)
 	return piperMCP.TextResult(fmt.Sprintf("%d notebook server(s)", len(public)), map[string]any{"servers": public})
 }
 
@@ -360,15 +361,18 @@ func (d toolDeps) listExecutions(ctx context.Context, args json.RawMessage) (*pi
 	if err := json.Unmarshal(args, &a); err != nil || strings.TrimSpace(a.Name) == "" {
 		return nil, invalidParams("name is required")
 	}
+	if a.Limit <= 0 || a.Limit > listing.MaxLimit {
+		a.Limit = listing.DefaultLimit
+	}
 	projectID := projectIDFrom(ctx)
-	list, total, err := d.Executions.ListExecutions(ctx, projectID, a.Name, a.Limit, a.Offset)
+	page, err := d.Executions.ListExecutions(ctx, projectID, a.Name, listing.Query{Limit: a.Limit, Offset: max(a.Offset, 0)})
 	audit(ctx, "piper_list_executions", err, false)
 	if err != nil {
 		return domainErrorResult(err)
 	}
-	return piperMCP.TextResult(fmt.Sprintf("%d execution(s) (total %d)", len(list), total), map[string]any{
-		"executions": execution.NewNotebookExecutionResponses(list),
-		"total":      total,
+	return piperMCP.TextResult(fmt.Sprintf("%d execution(s) (total %d)", len(page.Items), page.Total), map[string]any{
+		"executions": execution.NewNotebookExecutionResponses(page.Items),
+		"total":      page.Total,
 	})
 }
 

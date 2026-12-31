@@ -11,7 +11,9 @@ import (
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
 
 	"github.com/loykin/piper/internal/folderserver"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/store/listsql"
 	"github.com/loykin/piper/internal/tensorboard"
 )
 
@@ -55,26 +57,8 @@ func (r *tensorboardRepo) Get(ctx context.Context, projectID, name string) (*ten
 	return &tb, nil
 }
 
-func (r *tensorboardRepo) List(ctx context.Context, projectID string, limit, offset int) ([]*tensorboard.TensorBoard, error) {
-	query := `SELECT ` + tensorboardCols + ` FROM tensorboards WHERE project_id=? ORDER BY created_at DESC, name`
-	args := []any{projectID}
-	if limit > 0 {
-		query += " LIMIT ? OFFSET ?"
-		args = append(args, limit, offset)
-	}
-	var out []*tensorboard.TensorBoard
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.SelectContext(ctx, &out, query, args...)
-	})
-	return out, err
-}
-
-func (r *tensorboardRepo) Count(ctx context.Context, projectID string) (int, error) {
-	var count int
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.GetContext(ctx, &count, `SELECT COUNT(*) FROM tensorboards WHERE project_id=?`, projectID)
-	})
-	return count, err
+func (r *tensorboardRepo) List(ctx context.Context, projectID string, q listing.Query) (listing.Page[*tensorboard.TensorBoard], error) {
+	return listsql.Read[*tensorboard.TensorBoard](ctx, r, listsql.TensorBoards, tensorboardCols, listsql.InProject(projectID), q)
 }
 
 func (r *tensorboardRepo) SetStatus(ctx context.Context, projectID, name, status, reason, endpoint string) error {

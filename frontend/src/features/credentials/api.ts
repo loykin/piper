@@ -8,10 +8,11 @@ export type {
   TestCredentialResult,
 } from './types'
 
-import { api, projectApi, type Paged } from '@/lib/api'
+import { api, MAX_ROWS, projectApi, type ListQuery, type Paged } from '@/lib/api'
 import { memberSystemPath } from '@/features/federation/api'
 import type {
   Credential,
+  CredentialKind,
   CreateCredentialRequest,
   PatchCredentialRequest,
   RotateCredentialRequest,
@@ -19,14 +20,12 @@ import type {
   TestCredentialResult,
 } from './types'
 
-export async function listCredentials(projectId: string): Promise<Credential[]> {
-  return projectApi(projectId).getList<Credential>('/credentials')
+export interface CredentialQuery extends ListQuery {
+  kind?: CredentialKind
 }
 
-/** Like `listCredentials`, but for a `limit`-paginated page — see `listServingPaged`. */
-export async function listCredentialsPaged(projectId: string, limit: number, offset: number): Promise<Paged<Credential>> {
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
-  return projectApi(projectId).getPaged<Credential>(`/credentials?${params.toString()}`)
+export async function listCredentials(projectId: string, query: CredentialQuery): Promise<Paged<Credential>> {
+  return projectApi(projectId).getPaged<Credential>('/credentials', query)
 }
 
 export async function getCredential(projectId: string, name: string): Promise<Credential> {
@@ -62,8 +61,8 @@ function systemCredentialsPath(memberId: string, suffix = ''): string {
   return memberSystemPath(memberId, `/credentials${suffix}`)
 }
 
-export async function listSystemCredentials(memberId: string): Promise<Credential[]> {
-  return api.getList<Credential>(systemCredentialsPath(memberId))
+export async function listSystemCredentials(memberId: string): Promise<Paged<Credential>> {
+  return api.getPaged<Credential>(systemCredentialsPath(memberId), { limit: MAX_ROWS })
 }
 
 export async function createSystemCredential(memberId: string, req: CreateCredentialRequest): Promise<Credential> {

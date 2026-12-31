@@ -8,20 +8,28 @@ import { fieldDelta, fmtField } from '../chart'
 import { parameterCell } from '../comparison'
 import type { Run } from '../types'
 import type { ExperimentComparison } from '../useExperimentComparison'
+import { useProjectId } from '@/features/projects/context'
+import { Link } from '@/lib/router'
 
 /** What could not be read of an experiment, or nothing. */
-export function ExperimentNotices({ comparison: { runQuery, failures, rows } }: { comparison: ExperimentComparison }) {
+export function ExperimentNotices({ comparison: { runQuery, metricQuery, rows, left } }: { comparison: ExperimentComparison }) {
+  const projectId = useProjectId()
   return (
     <>
       {runQuery.isError && (
         <QueryErrorNotice message="Failed to load runs" error={runQuery.error} onRetry={() => void runQuery.refetch()} />
       )}
-      {failures.length > 0 && (
+      {metricQuery.isError && (
         <QueryErrorNotice
-          message="Failed to load some run metrics"
-          error={failures[0].error}
-          onRetry={() => failures.forEach(query => void query.refetch())}
+          message="Failed to load the run metrics"
+          error={metricQuery.error}
+          onRetry={() => void metricQuery.refetch()}
         />
+      )}
+      {left > 0 && (
+        <p role="status" className="text-sm text-muted-foreground">
+          The {rows.length} newest runs are compared. {left} older {left === 1 ? 'run is' : 'runs are'} in the <Link className="text-primary hover:underline" to={`/projects/${projectId}/runs`}>list of runs</Link>.
+        </p>
       )}
       {rows.some(run => !run.step_inputs) && (
         <p className="text-sm text-muted-foreground">Some run inputs are unavailable and excluded from parameter comparisons.</p>

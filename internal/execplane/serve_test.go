@@ -9,6 +9,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/queue"
@@ -30,14 +31,22 @@ type fakeRunRepo struct {
 	err       error
 }
 
-func (r *fakeRunRepo) List(_ context.Context, _ string, _ run.RunFilter) ([]*run.Run, error) {
+func (r *fakeRunRepo) ListPipelines(context.Context, string, string, listing.Query) (listing.Page[run.PipelineSummary], error) {
+	return listing.Page[run.PipelineSummary]{}, nil
+}
+
+func (r *fakeRunRepo) ListExperiments(context.Context, string, run.ExperimentFilter) (listing.Page[run.ExperimentSummary], error) {
+	return listing.Page[run.ExperimentSummary]{}, nil
+}
+
+func (r *fakeRunRepo) List(_ context.Context, _ string, _ run.RunFilter) (listing.Page[*run.Run], error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.listCalls++
 	if r.err != nil {
-		return nil, r.err
+		return listing.Page[*run.Run]{}, r.err
 	}
-	return r.runs, nil
+	return listing.All(r.runs), nil
 }
 
 func (r *fakeRunRepo) callCount() int {
@@ -55,10 +64,6 @@ func (r *fakeRunRepo) setErr(err error) {
 func (r *fakeRunRepo) Create(context.Context, *run.Run) error { return nil }
 func (r *fakeRunRepo) Get(context.Context, string, string) (*run.Run, error) {
 	return nil, nil
-}
-func (r *fakeRunRepo) Count(context.Context, string, run.RunFilter) (int, error) { return 0, nil }
-func (r *fakeRunRepo) ListExperiments(context.Context, string, run.ExperimentFilter) ([]run.ExperimentSummary, int, error) {
-	return nil, 0, nil
 }
 func (r *fakeRunRepo) ReopenFailed(context.Context, string, string) (bool, error) { return false, nil }
 func (*fakeRunRepo) Rename(context.Context, string, string, string) error         { return nil }

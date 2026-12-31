@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/security"
 )
 
@@ -305,16 +306,9 @@ func (p *Provider) Logout(ctx context.Context, refreshToken string) error {
 
 // ── User management ───────────────────────────────────────────────────────
 
-func (p *Provider) ListUsers(ctx context.Context, limit, offset int) ([]*security.User, error) {
-	users, err := p.users.List(ctx, limit, offset)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]*security.User, len(users))
-	for i, user := range users {
-		out[i] = userView(user)
-	}
-	return out, nil
+func (p *Provider) ListUsers(ctx context.Context, f security.PeopleFilter) (listing.Page[*security.User], error) {
+	page, err := p.users.List(ctx, f)
+	return listing.Map(page, userView), err
 }
 
 func (p *Provider) CountUsers(ctx context.Context) (int, error) {
@@ -341,12 +335,8 @@ func (p *Provider) FindUser(ctx context.Context, username string) (*security.Use
 	return userView(user), nil
 }
 
-func (p *Provider) ListMembers(ctx context.Context, projectID string, limit, offset int) ([]*security.ProjectMember, error) {
-	return p.members.ListByProject(ctx, projectID, limit, offset)
-}
-
-func (p *Provider) CountMembers(ctx context.Context, projectID string) (int, error) {
-	return p.members.CountByProject(ctx, projectID)
+func (p *Provider) ListMembers(ctx context.Context, projectID string, f security.PeopleFilter) (listing.Page[*security.ProjectMember], error) {
+	return p.members.ListByProject(ctx, projectID, f)
 }
 
 func (p *Provider) ListUserMemberships(ctx context.Context, userID string) ([]*security.ProjectMember, error) {

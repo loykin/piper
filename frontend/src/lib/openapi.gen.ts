@@ -84,10 +84,15 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Page size. When set, the response carries `X-Total-Count`. */
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
                     limit?: components["parameters"]["Limit"];
-                    /** @description Rows to skip; only applies together with `limit`. */
+                    /** @description Rows to skip. */
                     offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
+                    kind?: string;
                 };
                 header?: never;
                 path: {
@@ -375,6 +380,10 @@ export interface paths {
                 query?: {
                     limit?: number;
                     offset?: number;
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
                 };
                 header?: never;
                 path: {
@@ -728,10 +737,14 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Page size. When set, the response carries `X-Total-Count`. */
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
                     limit?: components["parameters"]["Limit"];
-                    /** @description Rows to skip; only applies together with `limit`. */
+                    /** @description Rows to skip. */
                     offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
                 };
                 header?: never;
                 path: {
@@ -945,10 +958,14 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Page size. When set, the response carries `X-Total-Count`. */
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
                     limit?: components["parameters"]["Limit"];
-                    /** @description Rows to skip; only applies together with `limit`. */
+                    /** @description Rows to skip. */
                     offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
                     experiment?: string;
                     /** @description With metric_key, sort by the last recorded value before paging. Missing values sort last. */
                     metric_step?: string;
@@ -957,6 +974,7 @@ export interface paths {
                     metric_order?: string;
                     status?: string;
                     pipeline_name?: string;
+                    schedule_id?: string;
                 };
                 header?: never;
                 path: {
@@ -1014,6 +1032,109 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/runs/pipelines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+            };
+            cookie?: never;
+        };
+        /** @description Pipelines that have a run, by name. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
+                    limit?: components["parameters"]["Limit"];
+                    /** @description Rows to skip. */
+                    offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
+                    /** @description Only pipelines that have a run of this status. */
+                    status?: string;
+                };
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Pipelines. */
+                200: {
+                    headers: {
+                        "X-Total-Count": components["headers"]["TotalCount"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PipelineSummary"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/runs/metrics/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+            };
+            cookie?: never;
+        };
+        /** @description The latest values of the runs that GET /runs answers for the same query. X-Total-Count counts the runs. */
+        get: {
+            parameters: {
+                query: {
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
+                    limit?: components["parameters"]["Limit"];
+                    /** @description Rows to skip. */
+                    offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
+                    experiment: string;
+                };
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Latest values, run by run. */
+                200: {
+                    headers: {
+                        "X-Total-Count": components["headers"]["TotalCount"];
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RunMetric"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1530,10 +1651,14 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Page size. When set, the response carries `X-Total-Count`. */
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
                     limit?: components["parameters"]["Limit"];
-                    /** @description Rows to skip; only applies together with `limit`. */
+                    /** @description Rows to skip. */
                     offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
                 };
                 header?: never;
                 path: {
@@ -1801,10 +1926,18 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Page size. When set, the response carries `X-Total-Count`. */
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
                     limit?: components["parameters"]["Limit"];
-                    /** @description Rows to skip; only applies together with `limit`. */
+                    /** @description Rows to skip. */
                     offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
+                    /** @description Exactly this name, for the versions of one template. */
+                    name?: string;
+                    /** @description With true, only the newest version of each name. */
+                    latest?: boolean;
                 };
                 header?: never;
                 path: {
@@ -1950,10 +2083,16 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Page size. When set, the response carries `X-Total-Count`. */
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
                     limit?: components["parameters"]["Limit"];
-                    /** @description Rows to skip; only applies together with `limit`. */
+                    /** @description Rows to skip. */
                     offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
+                    /** @description Only the server of this volume. */
+                    volume_id?: string;
                 };
                 header?: never;
                 path: {
@@ -2372,8 +2511,14 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    limit?: number;
-                    offset?: number;
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
+                    limit?: components["parameters"]["Limit"];
+                    /** @description Rows to skip. */
+                    offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
                     /** @description Optional exact notebook server name filter. */
                     notebook?: string;
                 };
@@ -2385,7 +2530,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Project execution history across notebooks, most recently queued first. X-Total-Count is set when limit is provided. */
+                /** @description Project execution history across notebooks, most recently queued first. */
                 200: {
                     headers: {
                         "X-Total-Count": components["headers"]["TotalCount"];
@@ -2680,10 +2825,14 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Page size. When set, the response carries `X-Total-Count`. */
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
                     limit?: components["parameters"]["Limit"];
-                    /** @description Rows to skip; only applies together with `limit`. */
+                    /** @description Rows to skip. */
                     offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
                 };
                 header?: never;
                 path: {
@@ -2693,7 +2842,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description What MCP clients asked to run, newest first. X-Total-Count is set when limit is provided. */
+                /** @description What MCP clients asked to run, newest first. */
                 200: {
                     headers: {
                         "X-Total-Count": components["headers"]["TotalCount"];
@@ -3014,10 +3163,14 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Page size. When set, the response carries `X-Total-Count`. */
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
                     limit?: components["parameters"]["Limit"];
-                    /** @description Rows to skip; only applies together with `limit`. */
+                    /** @description Rows to skip. */
                     offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
                 };
                 header?: never;
                 path: {
@@ -3309,10 +3462,14 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Page size. When set, the response carries `X-Total-Count`. */
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
                     limit?: components["parameters"]["Limit"];
-                    /** @description Rows to skip; only applies together with `limit`. */
+                    /** @description Rows to skip. */
                     offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
                 };
                 header?: never;
                 path: {
@@ -4040,10 +4197,16 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Page size. When set, the response carries `X-Total-Count`. */
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
                     limit?: components["parameters"]["Limit"];
-                    /** @description Rows to skip; only applies together with `limit`. */
+                    /** @description Rows to skip. */
                     offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
+                    /** @description Only these users, to name the people that rows point to. */
+                    id?: string[];
                 };
                 header?: never;
                 path?: never;
@@ -4120,7 +4283,29 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** @description System admin only. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: components["parameters"]["UserID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The user. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["User"];
+                    };
+                };
+            };
+        };
         put?: never;
         post?: never;
         /** @description System admin only. Also rejects a sign-up. */
@@ -4401,10 +4586,14 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Page size. When set, the response carries `X-Total-Count`. */
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
                     limit?: components["parameters"]["Limit"];
-                    /** @description Rows to skip; only applies together with `limit`. */
+                    /** @description Rows to skip. */
                     offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
                 };
                 header?: never;
                 path: {
@@ -4655,10 +4844,14 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Page size. When set, the response carries `X-Total-Count`. */
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
                     limit?: components["parameters"]["Limit"];
-                    /** @description Rows to skip; only applies together with `limit`. */
+                    /** @description Rows to skip. */
                     offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
                 };
                 header?: never;
                 path?: never;
@@ -4697,7 +4890,14 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    limit?: number;
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
+                    limit?: components["parameters"]["Limit"];
+                    /** @description Rows to skip. */
+                    offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
                 };
                 header?: never;
                 path?: never;
@@ -4708,6 +4908,7 @@ export interface paths {
                 /** @description Federation audit events. */
                 200: {
                     headers: {
+                        "X-Total-Count": components["headers"]["TotalCount"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -4864,10 +5065,16 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Page size. When set, the response carries `X-Total-Count`. */
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
                     limit?: components["parameters"]["Limit"];
-                    /** @description Rows to skip; only applies together with `limit`. */
+                    /** @description Rows to skip. */
                     offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
+                    /** @description Only these users, to name the people that rows point to. */
+                    user_id?: string[];
                 };
                 header?: never;
                 path: {
@@ -4953,7 +5160,16 @@ export interface paths {
         /** @description Project admin only. Users who are not yet members. */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
+                    limit?: components["parameters"]["Limit"];
+                    /** @description Rows to skip. */
+                    offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
+                };
                 header?: never;
                 path: {
                     project_id: components["parameters"]["ProjectID"];
@@ -4965,6 +5181,7 @@ export interface paths {
                 /** @description Candidate usernames. */
                 200: {
                     headers: {
+                        "X-Total-Count": components["headers"]["TotalCount"];
                         [name: string]: unknown;
                     };
                     content: {
@@ -4991,7 +5208,29 @@ export interface paths {
             };
             cookie?: never;
         };
-        get?: never;
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    user_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The member. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectMember"];
+                    };
+                };
+            };
+        };
         put?: never;
         post?: never;
         /** @description Project admin only. */
@@ -5301,11 +5540,14 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    name?: string;
-                    /** @description Page size. When set, the response carries `X-Total-Count`. */
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
                     limit?: components["parameters"]["Limit"];
-                    /** @description Rows to skip; only applies together with `limit`. */
+                    /** @description Rows to skip. */
                     offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
                 };
                 header?: never;
                 path: {
@@ -5486,46 +5728,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/projects/{project_id}/schedules/{id}/runs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: components["parameters"]["ProjectID"];
-            };
-            cookie?: never;
-        };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    project_id: components["parameters"]["ProjectID"];
-                    id: components["parameters"]["ScheduleID"];
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Runs created by the schedule. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Run"][];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/projects/{project_id}/pipeline-templates/{id}/run": {
         parameters: {
             query?: never;
@@ -5682,12 +5884,14 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Only entries whose name contains this text, case insensitive. Applied before paging, so X-Total-Count counts the matches. */
-                    name?: components["parameters"]["HistoryName"];
-                    /** @description Page size. When set, the response carries `X-Total-Count`. */
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
                     limit?: components["parameters"]["Limit"];
-                    /** @description Rows to skip; only applies together with `limit`. */
+                    /** @description Rows to skip. */
                     offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
                 };
                 header?: never;
                 path: {
@@ -5729,10 +5933,15 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Page size. When set, the response carries `X-Total-Count`. */
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
                     limit?: components["parameters"]["Limit"];
-                    /** @description Rows to skip; only applies together with `limit`. */
+                    /** @description Rows to skip. */
                     offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
+                    status?: string;
                 };
                 header?: never;
                 path: {
@@ -5772,7 +5981,29 @@ export interface paths {
             };
             cookie?: never;
         };
-        get?: never;
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The volume. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["NotebookVolume"];
+                    };
+                };
+            };
+        };
         put?: never;
         post?: never;
         /** @description Permanently deletes a released volume and its backing storage. */
@@ -5961,12 +6192,14 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Only entries whose name contains this text, case insensitive. Applied before paging, so X-Total-Count counts the matches. */
-                    name?: components["parameters"]["HistoryName"];
-                    /** @description Page size. When set, the response carries `X-Total-Count`. */
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
                     limit?: components["parameters"]["Limit"];
-                    /** @description Rows to skip; only applies together with `limit`. */
+                    /** @description Rows to skip. */
                     offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
                 };
                 header?: never;
                 path: {
@@ -6009,10 +6242,14 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Page size. When set, the response carries `X-Total-Count`. */
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
                     limit?: components["parameters"]["Limit"];
-                    /** @description Rows to skip; only applies together with `limit`. */
+                    /** @description Rows to skip. */
                     offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
                 };
                 header?: never;
                 path: {
@@ -6256,10 +6493,14 @@ export interface paths {
                 query?: {
                     /** @description What the paths begin with, relative to the project: runs/ is a folder, runs/iris- what in it begins with iris-. */
                     prefix?: string;
-                    /** @description Page size. When set, the response carries `X-Total-Count`. */
+                    /** @description Page size. No request answers everything; follow `X-Total-Count`. */
                     limit?: components["parameters"]["Limit"];
-                    /** @description Rows to skip; only applies together with `limit`. */
+                    /** @description Rows to skip. */
                     offset?: components["parameters"]["Offset"];
+                    /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+                    search?: components["parameters"]["Search"];
+                    /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+                    sort?: components["parameters"]["Sort"];
                 };
                 header?: never;
                 path: {
@@ -6725,6 +6966,11 @@ export interface components {
             w: number;
             h: number;
         };
+        PipelineSummary: {
+            name?: string;
+            /** @description When its last run started. */
+            latest?: string;
+        };
         ExperimentSummary: {
             name?: string;
             runs?: number;
@@ -6978,6 +7224,8 @@ export interface components {
             /** @description What a person calls the run; absent when it has none. Not unique, and no step receives it. */
             name?: string;
             schedule_id?: string;
+            /** @description Absent when the run has no schedule or its schedule is gone. */
+            schedule_name?: string;
             experiment?: string;
             pipeline_name?: string;
             /** @description Number of the pipeline template version the run started from; for a raw-YAML run, its metadata.version. Absent when there is neither. */
@@ -6990,6 +7238,7 @@ export interface components {
             ended_at?: string;
             /** Format: date-time */
             scheduled_at?: string;
+            /** @description Only in the answer about one, not in a list. */
             pipeline_yaml?: string;
             params_json?: string;
             /** @description Configured inputs by step for experiment runs with readable snapshots. Includes steps that may never execute. */
@@ -7019,10 +7268,14 @@ export interface components {
             id?: string;
             project_id?: string;
             name?: string;
-            /** @description The raw pipeline; empty for a schedule deployed from a template version. */
+            /** @description The raw pipeline; absent for a schedule deployed from a template version. Only in the answer about one, not in a list. */
             pipeline_yaml?: string;
             /** @description The template version each run starts from; absent for a raw-YAML schedule. Exactly one of pipeline_yaml and template_version_id is set. */
             template_version_id?: string;
+            /** @description Name of the template version. */
+            template_name?: string;
+            /** @description Number of the template version. */
+            template_version?: number;
             /** @enum {string} */
             schedule_type?: "immediate" | "once" | "cron";
             cron_expr?: string;
@@ -7049,6 +7302,7 @@ export interface components {
             reason?: string;
             endpoint?: string;
             namespace?: string;
+            /** @description Only in the answer about one, not in a list. */
             yaml?: string;
             created_by?: string;
             /** Format: date-time */
@@ -7069,6 +7323,7 @@ export interface components {
             reason?: string;
             endpoint?: string;
             namespace?: string;
+            /** @description Only in the answer about one, not in a list. */
             yaml?: string;
             created_by?: string;
             /** Format: date-time */
@@ -7083,12 +7338,17 @@ export interface components {
             version?: number;
             description?: string;
             tags?: string[];
+            /** @description Only in the answer about one, not in a list. */
             yaml?: string;
             volume_id?: string;
             /** @description The user who saved the version. */
             created_by?: string;
             /** @description The name an MCP client gave when an agent saved the version for that user, which is no proof of who it is; absent when a person saved it. */
             client_id?: string;
+            /** @description How many versions the name has; only in a list. */
+            versions?: number;
+            /** @description For a version an agent saved, the last one a person saved before it; absent when there is none. Only in the answer about one version. */
+            person_version_id?: string;
             /** Format: date-time */
             created_at?: string;
             /** Format: date-time */
@@ -7107,6 +7367,7 @@ export interface components {
             endpoint?: string;
             work_dir?: string;
             volume_id?: string;
+            /** @description Only in the answer about one, not in a list. */
             yaml?: string;
             created_by?: string;
             /** Format: date-time */
@@ -7458,22 +7719,24 @@ export interface components {
         /** @description A Member of this Home (member-local for the Local Member). */
         MemberID: string;
         ProjectID: string;
-        /** @description Only entries whose name contains this text, case insensitive. Applied before paging, so X-Total-Count counts the matches. */
-        HistoryName: string;
         CredentialName: string;
         AlertRuleID: string;
         RunID: string;
         ScheduleID: string;
         MlflowIntegrationID: string;
         UserID: string;
-        /** @description Page size. When set, the response carries `X-Total-Count`. */
+        /** @description Page size. No request answers everything; follow `X-Total-Count`. */
         Limit: number;
-        /** @description Rows to skip; only applies together with `limit`. */
+        /** @description Rows to skip. */
         Offset: number;
+        /** @description Only rows with this text in their name or another field the list searches, in any case. Applied before paging, so `X-Total-Count` counts the matches. */
+        Search: string;
+        /** @description A field of the rows to sort by, with a leading `-` for descending. 400 for one the list cannot be sorted by. Without it a list has its own order, mostly newest first. */
+        Sort: string;
     };
     requestBodies: never;
     headers: {
-        /** @description Total rows matching the filter, ignoring limit/offset. Sent whenever `limit` is. */
+        /** @description Rows matching the query, ignoring limit and offset. Every list sends it. */
         TotalCount: number;
     };
     pathItems: never;

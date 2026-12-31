@@ -6,18 +6,17 @@ import { uploadKeys } from '@/features/uploads/hooks'
 
 export const fileKeys = {
   all: (projectId: string) => ['files', projectId] as const,
-  page: (projectId: string, prefix: string, limit: number, offset: number) =>
-    ['files', projectId, prefix, limit, offset] as const,
+  list: (projectId: string, query: api.FileQuery) => ['files', projectId, 'list', query] as const,
 }
 
-export function useFilesPaged(prefix: string, limit: number, offset: number) {
+export function useFiles(query: api.FileQuery) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: fileKeys.page(projectId, prefix, limit, offset),
-    queryFn: () => api.listFilesPaged(projectId, prefix, limit, offset),
+    queryKey: fileKeys.list(projectId, query),
+    queryFn: () => api.listFiles(projectId, query),
     enabled: !!projectId,
     placeholderData: (prev) => prev,
-    // It reads the store; see useUploadsPaged for why such a query does not retry.
+    // It reads the store; see useUploads for why such a query does not retry.
     retry: false,
   })
 }

@@ -5,7 +5,7 @@ import { TemplateEditor } from '@/features/pipelines/components/editor/TemplateE
 import { buildPipelineDraftYaml, defaultPipelineDraft } from '@/features/pipelines/editor'
 import { environmentDefaults, type SourceKind } from '@/features/pipelines/editorModel'
 import { usePipeline } from '@/features/pipelines/hooks'
-import { useNotebooks, useNotebookVolumes } from '@/features/notebooks/hooks'
+import { useNotebooks } from '@/features/notebooks/hooks'
 import { useProjectId } from '@/features/projects/context'
 import { useProjectSystemSettings } from '@/features/system/hooks'
 import { createCopy } from '@/lib/copy'
@@ -31,7 +31,7 @@ function NewVersion({ id }: { id: string }) {
   return (
     <TemplateEditor
       title="New Version"
-      initialYaml={template.yaml}
+      initialYaml={template.yaml ?? ''}
       volumeId={template.volume_id ?? ''}
       serverRuntime={serverRuntime}
     />
@@ -43,9 +43,7 @@ function NewTemplate() {
   const navigate = useNavigate()
   const projectId = useProjectId()
   const [searchParams, setSearchParams] = useSearchParams()
-  const { data: volumes = [] } = useNotebookVolumes()
   const settingsQuery = useProjectSystemSettings()
-  const notebooksQuery = useNotebooks()
 
   const param = (key: string) => searchParams.get(key) ?? ''
   const sourceParam = param('source')
@@ -56,6 +54,7 @@ function NewTemplate() {
   const repo = param('repo')
   const branch = param('branch')
   const credentialRef = param('credential')
+  const notebooksQuery = useNotebooks({ volume_id: volumeId, limit: 1 })
   const setupDone = sourceParam === 'none' || (sourceKind === 'git' ? !!repo : !!volumeId)
 
   const source = useMemo(
@@ -73,7 +72,6 @@ function NewTemplate() {
         <DataBodyTemplate.Group layout="stacked">
           <PipelineSourceSetup
             initial={{ name, sourceKind, volumeId, credential: credentialRef, repo, branch }}
-            volumes={volumes}
             onStart={params => setSearchParams(params, { replace: true })}
             onCancel={() => navigate(`/projects/${projectId}/pipelines`)}
           />
@@ -88,7 +86,7 @@ function NewTemplate() {
     return <PageState query={{ isLoading: true, error: null }} noun="template" topBar={<PageTopBar left={<PageCrumbs items={[copy.crumb]} />} />} />
   }
   const runtime = settingsQuery.data?.runtime
-  const image = (volumeId && notebooksQuery.data?.find(nb => nb.volume_id === volumeId)?.image) || ''
+  const image = (volumeId && notebooksQuery.data?.items[0]?.image) || ''
   const blank = { ...defaultPipelineDraft(), name }
   const defaults = runtime ? environmentDefaults(blank.defaults, runtime.type, image, runtime.namespaces ?? []) : blank.defaults
   return (

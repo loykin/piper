@@ -1,21 +1,19 @@
-import { api, projectApi, type Paged } from '@/lib/api'
+import { api, projectApi, type ListQuery, type Paged } from '@/lib/api'
 import type {
   AddProjectMemberRequest, CreateUserRequest, MemberCandidate, ProjectMember, ProjectRole,
   ResetPasswordRequest, UpdateProjectMemberRequest, UpdateUserRequest, User, UserMembership,
 } from './types'
 
-export async function listUsers(): Promise<User[]> {
-  return api.getList<User>('/api/system/users')
+export interface UserQuery extends ListQuery {
+  id?: readonly string[]
 }
 
-/**
- * Like `listUsers`, but for a `limit`-paginated page — also returns the
- * total row count, read from the `X-Total-Count` response header the server
- * only sets when a limit was sent.
- */
-export async function listUsersPaged(limit: number, offset: number): Promise<Paged<User>> {
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
-  return api.getPaged<User>(`/api/system/users?${params.toString()}`)
+export async function listUsers(query: UserQuery): Promise<Paged<User>> {
+  return api.getPaged<User>('/api/system/users', query)
+}
+
+export function getUser(id: string): Promise<User> {
+  return api.get<User>(`/api/system/users/${encodeURIComponent(id)}`)
 }
 
 export function createUser(request: CreateUserRequest): Promise<User> {
@@ -42,18 +40,20 @@ export async function listUserMemberships(userId: string): Promise<UserMembershi
   return api.getList<UserMembership>(`/api/system/users/${encodeURIComponent(userId)}/memberships`)
 }
 
-export async function listMembers(projectId: string): Promise<ProjectMember[]> {
-  return projectApi(projectId).getList<ProjectMember>('/members')
+export interface MemberQuery extends ListQuery {
+  user_id?: readonly string[]
 }
 
-/** Like `listMembers`, but for a `limit`-paginated page — see `listUsersPaged`. */
-export async function listMembersPaged(projectId: string, limit: number, offset: number): Promise<Paged<ProjectMember>> {
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
-  return projectApi(projectId).getPaged<ProjectMember>(`/members?${params.toString()}`)
+export async function listMembers(projectId: string, query: MemberQuery): Promise<Paged<ProjectMember>> {
+  return projectApi(projectId).getPaged<ProjectMember>('/members', query)
 }
 
-export async function listMemberCandidates(projectId: string): Promise<MemberCandidate[]> {
-  return projectApi(projectId).getList<MemberCandidate>('/members/candidates')
+export function getMember(projectId: string, userId: string): Promise<ProjectMember> {
+  return projectApi(projectId).get<ProjectMember>(`/members/${encodeURIComponent(userId)}`)
+}
+
+export async function listMemberCandidates(projectId: string, query: ListQuery): Promise<Paged<MemberCandidate>> {
+  return projectApi(projectId).getPaged<MemberCandidate>('/members/candidates', query)
 }
 
 export function addMember(projectId: string, username: string, role: ProjectRole): Promise<ProjectMember> {

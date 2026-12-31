@@ -43,11 +43,11 @@ func TestAnAgentSavesATemplateAsANewVersion(t *testing.T) {
 		return saved, nil
 	}
 	versions := func() int {
-		n, err := d.Templates.Count(context.Background(), "a", template.Filter{Name: "fit"})
+		page, err := d.Templates.List(context.Background(), "a", template.Filter{Name: "fit"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return n
+		return page.Total
 	}
 
 	written := func(version string) string {

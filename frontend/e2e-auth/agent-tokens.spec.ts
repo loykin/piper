@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { answerList } from '../e2e/mock'
 import { addMemberViaAPI, admin, createUserViaAPI, signIn, signOut, type Account } from './helpers'
 
 // Agent tokens on Agent Access → Connect (docs/design/mcp-access-tokens.md): the
@@ -158,7 +159,7 @@ test('a project whose accounts are all members points to System > Users', async 
   await signIn(page, admin)
   const project = `full-${Date.now()}`
   expect((await page.request.post('/api/projects', { data: { id: project, name: project } })).ok()).toBeTruthy()
-  await page.route(`**/api/projects/${project}/members/candidates`, route => route.fulfill({ json: [] }))
+  await page.route(url => url.pathname === `/api/projects/${project}/members/candidates`, route => answerList(route, []))
   await page.goto(`/ui/projects/${project}/members/new`)
   await page.getByRole('main').getByRole('link', { name: 'System > Users' }).click()
   await expect(page).toHaveURL(/\/ui\/users$/)

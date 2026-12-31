@@ -7,15 +7,10 @@ import {
   DataBodyTemplate,
   FormField,
   PageTopBar,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
 } from '@loykin/designkit'
 import { Input } from '@/components/ui/input'
 import { TrialsEditor } from '@/features/pipelines/components/TrialsEditor'
-import { usePipelines } from '@/features/pipelines/hooks'
+import { usePipeline, usePipelines } from '@/features/pipelines/hooks'
 import { templateParams } from '@/features/pipelines/params'
 import { newTrials, parseTrials, type TrialsDraft } from '@/features/pipelines/trials'
 import { useCreateSweep } from '@/features/runs/hooks'
@@ -24,6 +19,9 @@ import { errorMessage } from '@/lib/format'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
 import { createCopy } from '@/lib/copy'
+import { ResourcePicker } from '@/shared/components/ResourcePicker'
+import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
+import type { PipelineTemplate } from '@/features/pipelines/types'
 
 const schema = z.object({
   experiment: z.string().trim().min(1, 'Experiment name is required.'),
@@ -42,39 +40,38 @@ const schema = z.object({
 
 type Values = z.infer<typeof schema>
 
+const versionName = (version: PipelineTemplate) => `${version.name} v${version.version}`
+
 export default function ExperimentCreatePage() {
   const projectId = useProjectId()
   const navigate = useNavigate()
-  const pipelinesQuery = usePipelines()
+  const noPipelines = usePipelines({ limit: 1 }).data?.total === 0
   const createSweep = useCreateSweep()
   const [submitError, setSubmitError] = useState('')
-  const pipelines = useMemo(() => pipelinesQuery.data ?? [], [pipelinesQuery.data])
-  const items = useMemo(() => pipelines.map(pipeline => ({ value: pipeline.id, label: `${pipeline.name} v${pipeline.version}` })), [pipelines])
   const listPath = `/projects/${projectId}/experiments`
   const { control, register, handleSubmit, setValue, resetField, formState: { errors } } = useForm<Values>({
     resolver: zodResolver(schema),
     defaultValues: { experiment: '', pipelineId: '', trials: null },
   })
   const pipelineId = useWatch({ control, name: 'pipelineId' })
-  const selected = pipelines.find(pipeline => pipeline.id === pipelineId)
-  const params = useMemo(() => selected ? templateParams(selected.yaml) : [], [selected])
+  const selectedQuery = usePipeline(pipelineId)
+  const selected = selectedQuery.data
+  const params = useMemo(() => selected ? templateParams(selected.yaml ?? '') : [], [selected])
 
   function choosePipeline(id: string) {
-    const pipeline = pipelines.find(item => item.id === id)
     setValue('pipelineId', id, { shouldValidate: true })
-    resetField('trials', { defaultValue: pipeline ? newTrials() : null })
+    resetField('trials', { defaultValue: id ? newTrials() : null })
   }
 
   async function submit(values: Values) {
     setSubmitError('')
-    const pipeline = pipelines.find(item => item.id === values.pipelineId)
-    if (!pipeline || !values.trials) {
+    if (!selected || !values.trials) {
       setSubmitError('The selected pipeline is no longer available.')
       return
     }
     try {
       await createSweep.mutateAsync({
-        templateId: pipeline.id,
+        templateId: selected.id,
         experiment: values.experiment.trim(),
         runs: parseTrials(values.trials.json),
       })
@@ -100,10 +97,17 @@ export default function ExperimentCreatePage() {
               name="pipelineId"
               control={control}
               render={({ field }) => (
-                <Select items={items} value={field.value || null} onValueChange={value => choosePipeline(value ?? '')}>
-                  <SelectTrigger id="sweep-pipeline" aria-invalid={!!errors.pipelineId}><SelectValue placeholder={pipelinesQuery.isPending ? 'Loading pipelines…' : 'Select a pipeline'} /></SelectTrigger>
-                  <SelectContent>{pipelines.map(pipeline => <SelectItem key={pipeline.id} value={pipeline.id}>{pipeline.name} v{pipeline.version}</SelectItem>)}</SelectContent>
-                </Select>
+                <ResourcePicker
+                  id="sweep-pipeline"
+                  noun="pipelines"
+                  useRows={usePipelines}
+                  choice={row => ({ value: row.id, label: versionName(row) })}
+                  value={field.value}
+                  label={selected && versionName(selected)}
+                  onChange={choosePipeline}
+                  placeholder="Select a pipeline"
+                  aria-invalid={!!errors.pipelineId}
+                />
               )}
             />
           </FormField>
@@ -112,9 +116,10 @@ export default function ExperimentCreatePage() {
             control={control}
             render={({ field, fieldState }) => (
               <FormField label="Trial Parameters" htmlFor="sweep-trials" error={field.value?.error || fieldState.error?.message}>
-                {field.value
+                {selectedQuery.isError && <QueryErrorNotice message="Failed to load the pipeline" error={selectedQuery.error} onRetry={() => void selectedQuery.refetch()} />}
+                {field.value && selected
                   ? <TrialsEditor key={pipelineId} params={params} value={field.value} onChange={field.onChange} />
-                  : <p className="text-sm text-muted-foreground">Select a pipeline to see its parameters.</p>}
+                  : !selectedQuery.isError && <p className="text-sm text-muted-foreground">{pipelineId ? 'Loading its parameters…' : 'Select a pipeline to see its parameters.'}</p>}
               </FormField>
             )}
           />
@@ -122,8 +127,8 @@ export default function ExperimentCreatePage() {
             verb="Create"
             noun="Sweep"
             pending={createSweep.isPending}
-            error={submitError || (pipelinesQuery.isError ? 'Failed to load pipelines.' : undefined)}
-            disabled={pipelinesQuery.isPending || pipelines.length === 0}
+            error={submitError || undefined}
+            disabled={noPipelines}
             onCancel={() => void navigate(listPath)}
           />
         </form>

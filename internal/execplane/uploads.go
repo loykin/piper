@@ -13,7 +13,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"cmp"
 	"github.com/loykin/piper/internal/httpx"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/serving"
@@ -64,17 +66,22 @@ func currentProject(c *gin.Context) string {
 
 // GET /uploads
 func (p *App) listUploads(c *gin.Context) {
-	limit, offset := httpx.ParseLimitOffset(c)
+	q, ok := httpx.ListQuery(c)
+	if !ok {
+		return
+	}
 	list, err := upload.List(c.Request.Context(), p.store, currentProject(c))
 	if err != nil {
 		httpx.InternalError(c, err)
 		return
 	}
-	httpx.SetTotalCountHeader(c, limit, len(list))
-	if limit > 0 {
-		list = list[min(offset, len(list)):min(offset+limit, len(list))]
-	}
-	c.JSON(http.StatusOK, list)
+	page, err := listing.Slice(list, q, func(u upload.Response) string { return u.Name }, map[string]func(a, b upload.Response) int{
+		"name":        func(a, b upload.Response) int { return cmp.Compare(a.Name, b.Name) },
+		"file_count":  func(a, b upload.Response) int { return cmp.Compare(a.FileCount, b.FileCount) },
+		"size_bytes":  func(a, b upload.Response) int { return cmp.Compare(a.SizeBytes, b.SizeBytes) },
+		"modified_at": func(a, b upload.Response) int { return a.ModifiedAt.Compare(b.ModifiedAt) },
+	})
+	httpx.WriteList(c, page, err, func(items []upload.Response) []upload.Response { return items })
 }
 
 // GET /uploads/:name
@@ -120,12 +127,12 @@ func (p *App) deleteUpload(c *gin.Context) {
 // service's status: a running service reads the files and Restart deploys them
 // again.
 func (p *App) removeUpload(ctx context.Context, projectID, name string) error {
-	services, err := p.repos.Serving.List(ctx, projectID, 0, 0)
+	services, err := p.repos.Serving.List(ctx, projectID, listing.Query{})
 	if err != nil {
 		return err
 	}
 	label := serving.ModelRef{FromUpload: name}.Label()
-	for _, svc := range services {
+	for _, svc := range services.Items {
 		if svc.Artifact == label {
 			return uploadInUseError{service: svc.Name, upload: name}
 		}

@@ -80,6 +80,7 @@ type RunResponse struct {
 	ProjectID         string               `json:"project_id"`
 	Name              string               `json:"name,omitempty"`
 	ScheduleID        string               `json:"schedule_id,omitempty"`
+	ScheduleName      string               `json:"schedule_name,omitempty"`
 	Experiment        string               `json:"experiment,omitempty"`
 	PipelineName      string               `json:"pipeline_name"`
 	PipelineVersion   int                  `json:"pipeline_version,omitempty"`
@@ -108,6 +109,7 @@ func NewRunResponse(r *Run) RunResponse {
 		ProjectID:         r.ProjectID,
 		Name:              r.Name,
 		ScheduleID:        r.ScheduleID,
+		ScheduleName:      r.ScheduleName,
 		Experiment:        r.Experiment,
 		PipelineName:      r.PipelineName,
 		PipelineVersion:   r.PipelineVersion,
@@ -122,11 +124,14 @@ func NewRunResponse(r *Run) RunResponse {
 	}
 }
 
-// NewRunResponses builds the API shape of each run; never nil.
+// NewRunResponses builds the API shape of each run of a list, without its
+// YAML, which GET /runs/{id} answers; never nil.
 func NewRunResponses(runs []*Run) []RunResponse {
 	out := make([]RunResponse, 0, len(runs))
 	for _, r := range runs {
-		out = append(out, NewRunResponse(r))
+		row := NewRunResponse(r)
+		row.PipelineYAML = ""
+		out = append(out, row)
 	}
 	return out
 }
@@ -186,6 +191,21 @@ type ExperimentSummaryResponse struct {
 	Failed  int    `json:"failed"`
 	Running int    `json:"running"`
 	Latest  string `json:"latest"`
+}
+
+// PipelineSummaryResponse is the API shape of a pipeline that has runs.
+type PipelineSummaryResponse struct {
+	Name   string `json:"name"`
+	Latest string `json:"latest"`
+}
+
+// NewPipelineSummaryResponses builds the API shape of each; never nil.
+func NewPipelineSummaryResponses(rows []PipelineSummary) []PipelineSummaryResponse {
+	out := make([]PipelineSummaryResponse, 0, len(rows))
+	for _, p := range rows {
+		out = append(out, PipelineSummaryResponse(p))
+	}
+	return out
 }
 
 // NewExperimentSummaryResponses builds the API shape of each summary;

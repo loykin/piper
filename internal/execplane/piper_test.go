@@ -18,6 +18,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/loykin/piper/internal/credential"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline"
@@ -44,8 +45,8 @@ func (testUserDirectory) GetUser(context.Context, string) (*security.User, error
 	return nil, nil
 }
 
-func (testUserDirectory) ListUsers(context.Context, int, int) ([]*security.User, error) {
-	return []*security.User{}, nil
+func (testUserDirectory) ListUsers(context.Context, security.PeopleFilter) (listing.Page[*security.User], error) {
+	return listing.All([]*security.User{}), nil
 }
 
 func (testUserDirectory) CountUsers(context.Context) (int, error) {
@@ -416,7 +417,7 @@ func TestStartRunPersistsExperiment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(runs) != 1 || runs[0].ID != runID {
+	if len(runs.Items) != 1 || runs.Items[0].ID != runID {
 		t.Fatalf("filtered runs = %#v, want %s", runs, runID)
 	}
 }
@@ -542,10 +543,10 @@ func TestBackfillScheduleCreatesRunsForCronRange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(runs) != 3 {
-		t.Fatalf("stored runs = %d, want 3", len(runs))
+	if len(runs.Items) != 3 {
+		t.Fatalf("stored runs = %d, want 3", len(runs.Items))
 	}
-	for _, r := range runs {
+	for _, r := range runs.Items {
 		if r.ScheduledAt == nil || r.ScheduledAt.Before(from) || r.ScheduledAt.After(to) {
 			t.Fatalf("scheduled_at = %v, want within [%s, %s]", r.ScheduledAt, from, to)
 		}
@@ -584,12 +585,12 @@ func TestScheduleFiredCronClaimsAndCreatesRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(runs) != 1 {
-		t.Fatalf("runs = %d, want 1", len(runs))
+	if len(runs.Items) != 1 {
+		t.Fatalf("runs = %d, want 1", len(runs.Items))
 	}
-	waitRunTerminal(t, p, projectID, runs[0].ID, 5*time.Second)
-	if runs[0].ScheduledAt == nil || !runs[0].ScheduledAt.Equal(plannedAt) {
-		t.Fatalf("ScheduledAt = %v, want %v", runs[0].ScheduledAt, plannedAt)
+	waitRunTerminal(t, p, projectID, runs.Items[0].ID, 5*time.Second)
+	if runs.Items[0].ScheduledAt == nil || !runs.Items[0].ScheduledAt.Equal(plannedAt) {
+		t.Fatalf("ScheduledAt = %v, want %v", runs.Items[0].ScheduledAt, plannedAt)
 	}
 	got, err := p.repos.Schedule.Get(ctx, projectID, sc.ID)
 	if err != nil {
@@ -636,8 +637,8 @@ func TestScheduleFiredIgnoresFutureCronTick(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(runs) != 0 {
-		t.Fatalf("runs = %d, want 0 for future stale callback", len(runs))
+	if len(runs.Items) != 0 {
+		t.Fatalf("runs = %d, want 0 for future stale callback", len(runs.Items))
 	}
 	got, err := p.repos.Schedule.Get(ctx, projectID, sc.ID)
 	if err != nil {
@@ -686,8 +687,8 @@ func TestScheduleFiredMisfireSkipAdvancesWithoutRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(runs) != 0 {
-		t.Fatalf("runs = %d, want 0 for skipped misfire", len(runs))
+	if len(runs.Items) != 0 {
+		t.Fatalf("runs = %d, want 0 for skipped misfire", len(runs.Items))
 	}
 	got, err := p.repos.Schedule.Get(ctx, projectID, sc.ID)
 	if err != nil {

@@ -1,9 +1,8 @@
-import { projectApi } from '@/lib/api'
+import { projectApi, type ListQuery } from '@/lib/api'
 import type { MLflowIntegration, MLflowIntegrationDetail, MLflowIntegrationRequest, MLflowRunLink, MLflowTestResult } from './types'
 
-export async function listIntegrations(projectId: string, limit: number, offset: number) {
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
-  return projectApi(projectId).getPaged<MLflowIntegrationDetail>(`/mlflow-integrations?${params}`)
+export async function listIntegrations(projectId: string, query: ListQuery) {
+  return projectApi(projectId).getPaged<MLflowIntegrationDetail>('/mlflow-integrations', query)
 }
 export function getIntegration(projectId: string, id: string) { return projectApi(projectId).get<MLflowIntegrationDetail>(`/mlflow-integrations/${encodeURIComponent(id)}`) }
 export function createIntegration(projectId: string, value: MLflowIntegrationRequest) { return projectApi(projectId).post<MLflowIntegration>('/mlflow-integrations', value) }

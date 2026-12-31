@@ -6,30 +6,17 @@ import { useProjectId } from '@/features/projects/context'
 
 export const pipelineKeys = {
   all: (projectId: string) => ['pipelines', projectId] as const,
-  list: (projectId: string, name?: string) => ['pipelines', projectId, 'list', name] as const,
-  listPaged: (projectId: string, name: string | undefined, limit: number, offset: number) =>
-    ['pipelines', projectId, 'list', name, limit, offset] as const,
+  list: (projectId: string, query: api.PipelineQuery) => ['pipelines', projectId, 'list', query] as const,
   one: (projectId: string, id: string) => ['pipelines', projectId, id] as const,
 }
 
-export function usePipelines(name?: string, limit?: number, enabled = true) {
+export function usePipelines(query: api.PipelineQuery) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: pipelineKeys.list(projectId, name),
-    queryFn: () => api.listPipelines(projectId, name, limit),
-    enabled: enabled && !!projectId,
-    staleTime: 30_000,
-  })
-}
-
-/** Like `usePipelines`, but for a `limit`-paginated page — also returns `total`. */
-export function usePipelinesPaged(name: string | undefined, limit: number, offset: number) {
-  const projectId = useProjectId()
-  return useQuery({
-    queryKey: pipelineKeys.listPaged(projectId, name, limit, offset),
-    queryFn: () => api.listPipelinesPaged(projectId, name, limit, offset),
+    queryKey: pipelineKeys.list(projectId, query),
+    queryFn: () => api.listPipelines(projectId, query),
     enabled: !!projectId,
-    placeholderData: (prev) => prev,
+    placeholderData: prev => prev,
     staleTime: 30_000,
   })
 }

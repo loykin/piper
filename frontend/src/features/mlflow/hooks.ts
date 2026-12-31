@@ -3,21 +3,22 @@ import { backgroundPolling } from '@/lib/query'
 import { useProjectId } from '@/features/projects/context'
 import * as api from './api'
 import type { MLflowIntegrationRequest } from './types'
+import type { ListQuery } from '@/lib/api'
 
 export const mlflowKeys = {
   all: (projectId: string) => ['mlflow', projectId] as const,
-  list: (projectId: string, limit: number, offset: number) => ['mlflow', projectId, 'list', limit, offset] as const,
+  list: (projectId: string, query: ListQuery) => ['mlflow', projectId, 'list', query] as const,
   detail: (projectId: string, id: string) => ['mlflow', projectId, 'detail', id] as const,
   run: (projectId: string, runId: string) => ['mlflow', projectId, 'run', runId] as const,
 }
 
-export function useMLflowIntegrations(limit: number, offset: number) {
+export function useMLflowIntegrations(query: ListQuery) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: mlflowKeys.list(projectId, limit, offset),
-    queryFn: () => api.listIntegrations(projectId, limit, offset),
+    queryKey: mlflowKeys.list(projectId, query),
+    queryFn: () => api.listIntegrations(projectId, query),
     enabled: !!projectId,
-    placeholderData: previous => previous,
+    placeholderData: prev => prev,
   })
 }
 

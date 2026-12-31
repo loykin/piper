@@ -1,13 +1,4 @@
 import { parse as parseYAML } from 'yaml'
-import type { PipelineTemplate } from './types'
-
-/** The version to compare one that an agent saved with: the last a person saved before it.
- *  Another version of an agent is passed over, because nobody may have read that either. */
-export function lastByPerson(versions: readonly PipelineTemplate[], version: PipelineTemplate): PipelineTemplate | undefined {
-  return versions
-    .filter(other => !other.client_id && other.name === version.name && other.id !== version.id && other.created_at < version.created_at)
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
-}
 
 export interface DiffLine { change: '' | '+' | '-', text: string }
 

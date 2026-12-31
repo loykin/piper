@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { PipelineTemplate } from './types'
-import { lastByPerson, lineDiff, runChanges } from './versions'
+import { lineDiff, runChanges } from './versions'
 
 const yaml = (command: string, more = '') => `metadata: {name: fit}
 spec:
@@ -12,13 +11,6 @@ spec:
 ${more}`
 
 describe('a version an agent saved', () => {
-  it('is compared with the last a person saved, not with another of an agent', () => {
-    const version = (v: number, client_id?: string) => ({ id: `v${v}`, name: 'fit', version: v, client_id, created_at: `2026-10-0${v}T00:00:00Z` }) as PipelineTemplate
-    const versions = [version(4, 'agent'), version(3, 'agent'), version(2), version(1), version(5)]
-    expect(lastByPerson(versions, versions[0])?.id).toBe('v2')
-    expect(lastByPerson(versions.slice(0, 2), versions[0])).toBeUndefined()
-  })
-
   it('shows every line, with what was added and removed', () => {
     const lines = lineDiff('a\nb\nc\nd\n', 'a\nx\nc\nd\ne\n')
     expect(lines.map(line => line.change + line.text)).toEqual(['a', '-b', '+x', 'c', 'd', '+e'])

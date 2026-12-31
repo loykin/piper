@@ -3,13 +3,13 @@ import { backgroundPolling, backgroundPollingNotifications } from '@/lib/query'
 import { useProjectId } from '@/features/projects/context'
 import {
   approveNotebookExecution, cancelNotebookExecution, denyNotebookExecution,
-  getExecutionPolicy, getNotebookExecution, getNotebookExecutionCells, listNotebookExecutions, updateExecutionPolicy,
+  getExecutionPolicy, getNotebookExecution, getNotebookExecutionCells, listNotebookExecutions, updateExecutionPolicy, type ExecutionQuery,
 } from './api'
 import type { ExecutionPolicyChange, NotebookExecution, NotebookExecutionStatus } from './types'
 
 export const notebookExecutionKeys = {
   all: (projectId: string) => ['notebook-executions', projectId] as const,
-  list: (projectId: string, limit: number, offset: number, notebook?: string) => ['notebook-executions', projectId, limit, offset, notebook ?? 'all'] as const,
+  list: (projectId: string, query: ExecutionQuery) => ['notebook-executions', projectId, 'list', query] as const,
   one: (projectId: string, id: string) => ['notebook-executions', projectId, 'one', id] as const,
   cells: (projectId: string, id: string, ended: boolean) => ['notebook-executions', projectId, 'cells', id, ended] as const,
   policy: (projectId: string) => ['notebook-executions', projectId, 'policy'] as const,
@@ -51,13 +51,13 @@ export function useExecutionCells(id: string, status: NotebookExecutionStatus | 
   })
 }
 
-export function useNotebookExecutions(limit: number, offset: number, notebook?: string) {
+export function useNotebookExecutions(query: ExecutionQuery) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: notebookExecutionKeys.list(projectId, limit, offset, notebook),
-    queryFn: () => listNotebookExecutions(projectId, limit, offset, notebook),
+    queryKey: notebookExecutionKeys.list(projectId, query),
+    queryFn: () => listNotebookExecutions(projectId, query),
     enabled: !!projectId,
-    placeholderData: previous => previous,
+    placeholderData: prev => prev,
     ...backgroundPolling(5000),
   })
 }

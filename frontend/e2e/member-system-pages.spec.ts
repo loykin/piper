@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { answerList } from './mock'
 
 function member(id: string) {
   return {
@@ -25,7 +26,7 @@ function backends(storeURL: string, credentialRef: string) {
 // and, once another Member is chosen, reads that Member's backends and
 // system credentials through the Home's Member-scoped system routes.
 test('backends follow the selected Member', async ({ page }) => {
-  await page.route('**/api/system/federation/members', route => route.fulfill({ json: [member('member-local'), member('member-remote')] }))
+  await page.route(url => url.pathname === '/api/system/federation/members', route => answerList(route, [member('member-local'), member('member-remote')]))
   const remoteRequests: string[] = []
   await page.route('**/api/system/federation/members/member-remote/**', route => {
     const path = new URL(route.request().url()).pathname
@@ -34,7 +35,7 @@ test('backends follow the selected Member', async ({ page }) => {
       return route.fulfill({ json: backends('s3://remote-bucket?endpoint=http%3A%2F%2Fminio%3A9000&region=eu-west-1', 'remote-s3') })
     }
     if (path.endsWith('/credentials')) {
-      return route.fulfill({ json: [{ name: 'remote-s3', kind: 's3', disabled: false, created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z' }] })
+      return answerList(route, [{ name: 'remote-s3', kind: 's3', disabled: false, created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z' }])
     }
     return route.fulfill({ status: 404, json: { error: 'not found' } })
   })

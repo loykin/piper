@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
 import { DataBodyTemplate, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, PageTopBar } from '@loykin/designkit'
-import { DataGrid, DataGridPaginationBar } from '@loykin/gridkit'
+import { DataGrid } from '@loykin/gridkit'
 import { FilterInput } from '@loykin/filter-input'
 import { SidePanelProvider, useSidePanel } from '@loykin/side-panel'
 import { useAuth, useServerAuthenticates } from '@/features/auth/context'
@@ -29,13 +29,13 @@ import { Switch } from '@/components/ui/switch'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { CopyBlock } from '@/shared/components/CopyBlock'
 import { CreateButton } from '@/shared/components/CreateButton'
-import { MutationErrors } from '@/shared/components/MutationErrors'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
 import { useTextFilter } from '@/shared/hooks/useTextFilter'
+import { EmptyList, ResourceList } from '@/shared/components/ResourceList'
+import { useListState } from '@/shared/hooks/useListState'
 
-const PAGE_SIZE = 20
 const POLICY_LABELS: Record<ExecutionPolicy, string> = {
   disabled: 'Disabled',
   approval_required: 'Approval Required',
@@ -84,89 +84,51 @@ function ArtifactContentsSwitch({ policy: { canSet, current, update } }: { polic
 /** Runs of saved templates that agents asked for. */
 function RunRequestsTab({ onConnect }: { onConnect: () => void }) {
   const { open } = useSidePanel()
-  const actorNames = useActorNames()
   const policy = usePolicy()
-  const [pageIndex, setPageIndex] = useState(0)
-  const query = useRunRequests(PAGE_SIZE, pageIndex * PAGE_SIZE)
+  const list = useListState()
+  const query = useRunRequests(list.query)
+  const actorNames = useActorNames(query.data?.items.map(request => request.requested_by))
   const columns = useMemo(() => getRunRequestColumns(actorNames), [actorNames])
-  const total = query.data?.total ?? 0
   return (
-    <DataBodyTemplate.Resource
+    <ResourceList
+      list={list}
+      query={query}
+      columns={columns}
+      sorts={['template_name', 'experiment', 'status', 'created_at']}
+      noun="run requests"
+      searchPlaceholder="Search pipeline or experiment…"
       toolbarRight={<div className="flex flex-wrap items-center gap-4"><ArtifactContentsSwitch policy={policy} /><PolicySelect policy={policy} /></div>}
-      notice={(query.isError || policy.update.isError) && (
-        <>
-          {query.isError && <QueryErrorNotice message="Failed to load run requests" error={query.error} onRetry={() => void query.refetch()} />}
-          <MutationErrors of={[policy.update]} />
-        </>
-      )}
-    >
-      <DataGrid
-        data={query.data?.items ?? []}
-        columns={columns}
-        isLoading={query.isLoading}
-        emptyContent={!query.isError && (
-          <div className="py-12 text-center">
-            <p className="text-sm text-muted-foreground">No agent has asked to run a pipeline yet.</p>
-            <p className="mt-1 text-xs text-muted-foreground/60">
-              Connect an agent from the <button type="button" className="text-primary hover:underline" onClick={onConnect}>Connect tab</button>.
-            </p>
-          </div>
-        )}
-        tableWidthMode="fill-last"
-        rowCursor
-        onRowClick={request => open(<RunRequestDetailPanel id={request.id} actorNames={actorNames} />, { size: 580 })}
-        pagination={{ pageSize: PAGE_SIZE, pageIndex, pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)), onPageChange: setPageIndex }}
-        footer={table => <DataGridPaginationBar table={table} totalCount={total} />}
-      />
-    </DataBodyTemplate.Resource>
+      mutations={[policy.update]}
+      empty={<EmptyList title="No agent has asked to run a pipeline yet.">
+          Connect an agent from the <button type="button" className="text-primary hover:underline" onClick={onConnect}>Connect tab</button>.
+        </EmptyList>}
+      onRowClick={request => open(<RunRequestDetailPanel id={request.id} />, { size: 580 })}
+    />
   )
 }
 
 function ExecutionsTab({ notebookFilter, onConnect }: { notebookFilter?: string; onConnect: () => void }) {
   const { open } = useSidePanel()
-  const actorNames = useActorNames()
-  const [pageIndex, setPageIndex] = useState(0)
-  const [search, setSearch] = useState('')
-  const query = useNotebookExecutions(PAGE_SIZE, pageIndex * PAGE_SIZE, notebookFilter)
+  const list = useListState()
+  const query = useNotebookExecutions({ ...list.query, notebook: notebookFilter })
+  const actorNames = useActorNames(query.data?.items.map(execution => execution.requested_by))
   const policy = usePolicy()
-  const rows = useMemo(() => {
-    const values = query.data?.items ?? []
-    const needle = search.trim().toLowerCase()
-    if (!needle) return values
-    return values.filter(item => [item.id, item.notebook_name, item.notebook_path, item.requested_by, item.status].some(value => value?.toLowerCase().includes(needle)))
-  }, [query.data, search])
   const columns = useMemo(() => getExecutionColumns(actorNames), [actorNames])
-  const total = query.data?.total ?? 0
-
   return (
-    <DataBodyTemplate.Resource
-      toolbarLeft={<div className="w-56"><FilterInput config={{ key: 'executionSearch', type: 'text', placeholder: 'Search current page…', display: { size: 'sm', leadingIcon: <Search /> } }} value={search} onChange={value => setSearch(typeof value === 'string' ? value : '')} /></div>}
+    <ResourceList
+      list={list}
+      query={query}
+      columns={columns}
+      sorts={['notebook_name', 'notebook_path', 'status', 'queued_at']}
+      noun="agent executions"
+      searchPlaceholder="Search notebook or path…"
       toolbarRight={<PolicySelect policy={policy} />}
-      notice={(query.isError || policy.update.isError) && (
-        <>
-          {query.isError && <QueryErrorNotice message="Failed to load agent executions" error={query.error} onRetry={() => void query.refetch()} />}
-          <MutationErrors of={[policy.update]} />
-        </>
-      )}
-    >
-      <DataGrid
-        data={rows}
-        columns={columns}
-        emptyContent={!query.isError && (
-          <div className="py-12 text-center">
-            <p className="text-sm text-muted-foreground">No agent executions yet.</p>
-            <p className="mt-1 text-xs text-muted-foreground/60">
-              Connect an agent from the <button type="button" className="text-primary hover:underline" onClick={onConnect}>Connect tab</button>.
-            </p>
-          </div>
-        )}
-        tableWidthMode="fill-last"
-        rowCursor
-        onRowClick={execution => open(<ExecutionDetailPanel id={execution.id} actorNames={actorNames} />, { size: 580 })}
-        pagination={{ pageSize: PAGE_SIZE, pageIndex, pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)), onPageChange: setPageIndex }}
-        footer={table => <DataGridPaginationBar table={table} totalCount={total} />}
-      />
-    </DataBodyTemplate.Resource>
+      mutations={[policy.update]}
+      empty={<EmptyList title="No agent executions yet.">
+          Connect an agent from the <button type="button" className="text-primary hover:underline" onClick={onConnect}>Connect tab</button>.
+        </EmptyList>}
+      onRowClick={execution => open(<ExecutionDetailPanel id={execution.id} />, { size: 580 })}
+    />
   )
 }
 
@@ -293,9 +255,9 @@ function AgentsPageInner() {
   const activeTab = searchParams.get('tab') ?? 'executions'
   const notebookFilter = searchParams.get('notebook')?.trim() || undefined
   // The first page of each tab, so what waits shows on the other one too.
-  const executions = useNotebookExecutions(PAGE_SIZE, 0, notebookFilter)
-  const requests = useRunRequests(PAGE_SIZE, 0)
-  const showTab = (tab: string) => setSearchParams({ ...Object.fromEntries(searchParams), tab }, { replace: true })
+  const executions = useNotebookExecutions({ notebook: notebookFilter })
+  const requests = useRunRequests({})
+  const showTab = (tab: string) => setSearchParams({ ...(notebookFilter && { notebook: notebookFilter }), tab }, { replace: true })
 
   return (
     <DataBodyTemplate

@@ -17,9 +17,8 @@
 Resource management pages must use the same interaction model unless a
 documented domain constraint requires an exception:
 
-1. The list route renders `DataBodyTemplate` with a `DataGrid`.
-2. The primary create action is placed in `DataBodyTemplate.Resource`'s
-   `toolbarRight` (the DesignKit managed-table contract) and
+1. The list route renders `DataBodyTemplate` with a `ResourceList`.
+2. The primary create action is placed in `ResourceList`'s `toolbarRight` and
    navigates to a dedicated route such as `/users/new` or
    `/projects/:project_id/credentials/new`.
 3. Do not place a create/edit form permanently above the list.
@@ -43,7 +42,7 @@ documented domain constraint requires an exception:
    a panel, and a detail page, give it one per-domain component
    (`features/schedules/components/DeleteScheduleDialog.tsx`) that owns the
    mutation and takes an `onDeleted` callback.
-9. Surface a failed list query with `shared/components/QueryErrorNotice.tsx`
+9. `ResourceList` shows a failed list query. Elsewhere, surface it with `shared/components/QueryErrorNotice.tsx`
    in `DataBodyTemplate.Resource`'s `notice` prop — `message`, `error`, and
    `onRetry={() => void query.refetch()}`. Don't hand-roll an error `<p>`;
    every list page's query can fail and the retry affordance is part of the
@@ -82,38 +81,26 @@ documented domain constraint requires an exception:
     action (e.g. an external "Open" link): style it as an icon-only anchor at
     the same `size-7`/`icon-sm` dimensions, not a full labeled button.
 
-11. Every list page's `toolbarLeft` opens with a text search box built from
-    `@loykin/filter-input`'s `FilterInput` (`type: 'text'`), not a raw
-    `<Input>`. Wrap it in a fixed-width `<div>` (`w-48`/`w-52`) since it
-    fills its container:
+11. A list page is `useListState()` and `ResourceList`:
     ```tsx
-    const [nameFilter, setNameFilter] = useState('')
-    const filtered = useTextFilter(query.data?.items, nameFilter, item => item.name)
+    const list = useListState()
+    const query = useThings(list.query)
 
-    <DataBodyTemplate.Resource
-      toolbarLeft={
-        <div className="w-48">
-          <FilterInput
-            config={{ key: 'itemSearch', type: 'text', placeholder: 'Search items…' }}
-            value={nameFilter}
-            onChange={v => setNameFilter(typeof v === 'string' ? v : '')}
-          />
-        </div>
-      }
-    >
+    <ResourceList
+      list={list}
+      query={query}
+      columns={columns}
+      sorts={['name', 'updated_at']}
+      noun="things"
+      onRowClick={row => open(<ThingDetailPanel id={row.id} />)}
+    />
     ```
-    Where the list endpoint supports a server-side name filter (Experiments'
-    `name`, the Templates list, both History tabs' `name`), pass the filter to
-    the query instead and reset to the first page when it changes.
-    Otherwise `useTextFilter` filters only the current page — the same
-    accepted trade-off as `CredentialsPage`'s `kind` filter. Pass `useTextFilter` the query's own array
-    (`query.data?.items`), not a `?? []`-derived local — the latter is a fresh
-    array every render and defeats memoization.
-    `FilterInput`'s own `inputClassName`/`classNames.control` cannot reliably
-    override the package's base `.fi-control` styles (padding, height, etc.)
-    because the package's stylesheet wins the CSS import order (a known
-    `@loykin/filter-input` issue). Don't fight this with utility class
-    overrides.
+    `useListState` keeps the page and its size, the search and the sort in the URL, and
+    `list.setFilter`/`list.filter` other filters. `ResourceList` has the search
+    box, the grid, the pager, the error notice and the empty text. The server
+    searches, sorts and filters all rows; a page never filters or sorts the rows
+    it was given. Only a list that is whole on the page (sweep trials, agent
+    tokens) uses `useTextFilter`.
 
 ## Resource UI Rules
 
@@ -127,15 +114,16 @@ is carried by a shared component, so following it is the default:
 | Confirm copy | Title "{Verb} this {noun}?", button "{Verb} {noun}" → "{Verbing}…" while pending, Cancel button ("Back" for the verb Cancel). The description names the specific target. | `ConfirmDialog` (`verb`, `noun`, `description`) |
 | Failed confirmed action | The dialog stays open and shows the error (`error` prop). Never close it before the mutation settles. | `useDeleteTarget` / `useConfirmAction` `.confirm()` |
 | Failed unconfirmed action | Shown in the page `notice` or at the top of the panel — never swallowed, never `alert()`. Empty `catch {}` and browser dialogs (`alert`, `confirm`, `prompt`, bare or via `window.`/`globalThis.`/`self.`) are lint errors. | `shared/components/MutationErrors` |
-| Detail panel data | The panel receives the resource **id** (or name) and reads it through a query — never the row object. The row is a snapshot; a panel holding it shows stale state after any action and computes the next action from old values. Without a single-item endpoint, find the item in the full-list hook (`useMembers`, `useUsers`, `useNotebookVolumes`). Immutable history entries are the only exception. | `PanelPlaceholder` for loading / gone |
+| Detail panel data | The panel receives the resource **id** (or name) and reads it through a query — never the row object. The row is a snapshot; a panel holding it shows stale state after any action and computes the next action from old values. A new resource gets a route for one item. Immutable history entries are the only exception. | `PanelPlaceholder` for loading / gone |
 | After an action in a panel | The panel stays open and refreshes itself. It closes only when the resource is gone (delete, which moves a service to history, and purge) — the page closes it in the confirm handler after success, not before the dialog opens. | `useSidePanel().close()` in `onConfirm` |
 | Loading / missing / failed | Panels render `PanelPlaceholder query={…}`, pages `PageState query={…}`. Only a 404 says "Not Found"; any other error says "Failed to Load" with Retry, so a server error never reads as "deleted". | `shared/queryState.ts` `resourceState` |
 | Status colors | Every backend status string (including storage's `unavailable` → danger) maps to a tone in `shared/status.ts`, the only status→color map; an unlisted one renders neutral grey, so `status.test.ts` lists the backend's statuses and fails on a gap. Settings pages (including Backends, one `BackendSection` per backend) show status with `StatusBadge` and load errors with `QueryErrorNotice`, like list pages. | `StatusBadge`, `QueryErrorNotice` |
 | Panel chrome | The link into a running service or notebook shows its word, **Open**. The other actions are `IconButton`s, then the shared close button. | `PanelCloseButton` |
+| Choosing from a list | A choice among rows that grow with the project (a run, a template version, a volume, a credential, a person) searches the server as you type; a short fixed list is a `Select`. A form reads the chosen item by its id, not from the page of choices. | `shared/components/ResourcePicker` |
 | Select labels | When an option's label differs from its value (`admin` → "Admin"), pass the options as the Select's `items` too — Base UI's trigger otherwise shows the raw value after a choice. Shared option lists live with their type (`PROJECT_ROLE_ITEMS`). | — |
 | Popups inside a panel | `@loykin/side-panel` closes on any click outside the panel element, and popups render in a portal outside it. Dialogs are exempt through the `data-state="open"` marker our `DialogContent`/`AlertDialogContent` add; wrap a `Select`/`DropdownMenu`/`Popover`'s content in `PanelGuard`, or choosing an option closes the panel. | `PanelGuard` from `@loykin/side-panel` — a workaround until the library itself ignores clicks inside portaled popups |
 | Copy style | Labels, buttons, titles, panel eyebrows, and pending labels ("Signing In…") are Title Case, and an ellipsis is the single character "…" ("Cron Expression", "Deploy to Schedule"); descriptions, help text, messages, and questions are sentence case. Identifiers (`access_key_id`) and acronyms stay as written. | `lib/copy.ts` `titleCase`; `test/copy.test.ts` checks `label`/`title`/`submitLabel`/`eyebrow` attributes and inline text of `Button`, `Label`, dialog titles and headings — other strings (sidebar items, Select items, table headers) are not checked |
-| Empty list | `emptyMessage` "No {plural} yet." The create button is already in the toolbar, so no call to action; use `emptyContent` only for a hint the user can't infer. | — |
+| Empty list | "No {plural} yet.", or "No {plural} match." with a search. The create button is already in the toolbar, so no call to action; pass `empty` only for a hint the user can't infer. | `ResourceList` |
 
 Rule 5 has no standing exception for "the row only has a few columns" or
 "there's nothing more to show than the grid already displays" — a column
@@ -192,7 +180,8 @@ content is its own component that calls its own query hooks.
   const activeTab = searchParams.get('tab') ?? DEFAULT_TAB
 
   function handleTabChange(next: string) {
-    setSearchParams({ ...Object.fromEntries(searchParams), tab: next }, { replace: true })
+    // The page, search and sort in the address are those of the tab that is left.
+    setSearchParams({ tab: next }, { replace: true })
   }
 
   <DataBodyTemplate activeTab={activeTab} onTabChange={handleTabChange} ...>
@@ -201,8 +190,7 @@ content is its own component that calls its own query hooks.
   </DataBodyTemplate>
   ```
 - **A tab whose content is a list/grid still follows the Resource List
-  Interaction Pattern above** — render `DataBodyTemplate.Resource` (toolbar,
-  `notice`, pagination footer) as that tab's direct child, exactly as it would
+  Interaction Pattern above** — render `ResourceList` as that tab's direct child, exactly as it would
   appear under `Body` on a non-tabbed list page. Do not substitute
   `DataBodyTemplate.Group` for a tab's list content — `Group` is for
   form-workflow save boundaries ([forms](forms.md)), and using it for a
@@ -220,9 +208,8 @@ list is **Runs**. A history is a `History` tab on its owner's page
 (`?tab=history`), never a nav item or a route of its own, and is built from
 the shared pieces only:
 
-- `shared/components/HistoryTab.tsx` — paging, the server-side name filter,
-  the grid, the error notice and row → panel. It takes the owner's paged hook
-  (`useEntries(name, limit, offset)`), its columns, `renderPanel` and a noun.
+- `shared/components/HistoryTab.tsx` — a `ResourceList` with row → panel. It takes
+  the owner's list hook (`useEntries(query)`), its columns, `renderPanel` and a noun.
 - `shared/history.tsx` — `HistoryEntry` (the spec's `HistoryEntry` schema;
   a feature history type `extends` it) and `historyColumns(nameHeader,
   specific)`: Name, Final Status, the workload's own columns, Started, Ended,
@@ -243,63 +230,34 @@ import { DataGrid, DataGridPaginationBar, type DataGridColumnDef } from '@loykin
 Column definitions live in `features/<domain>/columns.tsx`.
 Columns passed to `<DataGrid>` should be memoized with `useMemo` when they capture callbacks.
 
-### Pagination
+### Reading a list
 
-Every list page uses **server-side pagination with `DataGridPaginationBar`** —
-this is the DesignKit `managed-table` contract's only sanctioned pagination
-component; `DataGridPaginationCompact` client-side paging is not an
-alternative, even for small collections. One exception: a bounded child list
-inside a detail view, where the view already needs the full set (a run's
-steps in `features/runs/components/StepList.tsx`), may page on the client
-with `DataGridPaginationCompact`. Anything that grows over time pages on the
-server — a schedule's runs on the schedule detail page and panel use
-`useRunsPaged`. Agent tokens are the other exception: the endpoint returns a
-holder's (or, for a project admin, the project's) tokens in full, so the
-Connect tab's grid has no pagination. `pages/pipelines/RunsPage.tsx` /
-`features/runs/{api,hooks}.ts` (`useRunsPaged`) is the reference
-implementation — copy its shape for a new list page:
+- API layer: `listX(projectId, query: ListQuery)` returns
+  `projectApi(projectId).getPaged<T>(path, query)` (or `api.getPaged` for a
+  system-scoped list), a `Paged<T>` (`{ items, total }`, from `lib/api.ts`). Never
+  invent a per-feature envelope key. A list with filters of its own extends
+  `ListQuery` with their names in the API.
+- Hook layer: one `useX(query)` with the query in its key and
+  `placeholderData: prev => prev`, so the grid doesn't flash empty between pages.
+- There is no hook that reads everything. Ask for what is needed instead: one
+  item by its id, the names of a page's people (`useActorNames(ids)`), whether
+  there is any (`{ limit: 1 }` and `total`), a chooser (`ResourcePicker`). The
+  page of an experiment, which compares all runs, reads pages of `MAX_ROWS` up to
+  a limit and says what it left out.
+- `sorts` are the sort names of the server for this list
+  (`store/listsql/lists.go`); a column's id is the field's name, and the other
+  headers are not clickable.
+- Lists bounded by their parent use `getList<T>(...)`, cursor lists
+  `getCursorList<T>(...)`. All three throw `ContractError` when the body isn't a
+  JSON array (or the total header is missing) — don't wrap them in
+  `Array.isArray(data) ? data : []`. The backend's side of the contract is
+  enforced by `list_contract_test.go`.
 
-- API layer: a `listXPaged(projectId, limit, offset)` function that returns
-  `projectApi(projectId).getPaged<T>(...)` (or `api.getPaged` for
-  system-scoped lists) — a `Paged<T>` (`{ items, total }`, from `lib/api.ts`).
-  Never invent a per-feature envelope key (`{ users }`, `{ rules }`, …); every
-  paged list is `Paged<T>` and pages read `query.data?.items`. `total` comes
-  from the `X-Total-Count` response header, which the server only sets when a
-  `limit` query param was sent — see `internal/httpx.SetTotalCountHeader` on
-  the Go side — so a paged call must always send `limit`.
-- Unpaginated lists use `getList<T>(...)`, cursor lists `getCursorList<T>(...)`.
-  All three throw `ContractError` when the body isn't a JSON array (or the
-  total header is missing) — don't wrap them in `Array.isArray(data) ? data :
-  []`. That guard turned a backend regression into a silently empty list; the
-  backend's side of the contract (never `null`) is enforced by
-  `list_contract_test.go`.
-- Hook layer: a `useXPaged(limit, offset)` query with
-  `placeholderData: (prev) => prev` so the grid doesn't flash empty between
-  pages.
-- Page layer:
-  ```tsx
-  const [pageIndex, setPageIndex] = useState(0)
-  const query = useXPaged(PAGE_SIZE, pageIndex * PAGE_SIZE)
-  const total = query.data?.total ?? 0
-
-  <DataGrid
-    classNames={{ footer: 'pt-3' }}
-    pagination={{
-      pageSize: PAGE_SIZE,
-      pageIndex,
-      pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
-      onPageChange: setPageIndex,
-    }}
-    footer={(table) => <DataGridPaginationBar table={table} totalCount={total} />}
-  />
-  ```
-
-Keep the existing unbounded `useX()`/`listX()` hook and API function too when
-other call sites need the full, un-paginated list (e.g. populating a lookup
-map or a picker dropdown) — don't force those callers through the paginated
-variant. Add `Offset`/`Count` to the Go repository interface and both SQLite
-and Postgres implementations (see `internal/pipeline/run` for the reference
-shape); don't add pagination to only one store backend.
+A child list inside a detail view that needs the full set anyway (a run's steps in
+`features/runs/components/StepList.tsx`) may page on the client with
+`DataGridPaginationCompact`. One that grows is paged by the server with a
+`DataGrid` and `DataGridPaginationBar`, its page in `useState`: a schedule's runs, a
+template's versions.
 
 ## Users and Project Members
 

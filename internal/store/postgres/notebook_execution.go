@@ -11,8 +11,10 @@ import (
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
 
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/notebook/execution"
 	"github.com/loykin/piper/internal/store"
+	"github.com/loykin/piper/internal/store/listsql"
 )
 
 type executionRepo struct{ sqlxadapter.Source }
@@ -86,38 +88,8 @@ func (r *executionRepo) FindExecutionByIdempotencyKey(ctx context.Context, proje
 	return &e, nil
 }
 
-func (r *executionRepo) ListExecutions(ctx context.Context, projectID, notebookName string, limit, offset int) ([]*execution.NotebookExecution, error) {
-	query := `SELECT ` + executionCols + ` FROM notebook_executions WHERE project_id=?`
-	args := []any{projectID}
-	if notebookName != "" {
-		query += ` AND notebook_name=?`
-		args = append(args, notebookName)
-	}
-	query += ` ORDER BY queued_at DESC`
-	if limit > 0 {
-		query += ` LIMIT ? OFFSET ?`
-		args = append(args, limit, offset)
-	}
-	var out []*execution.NotebookExecution
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.SelectContext(ctx, &out, db.Rebind(query), args...)
-	})
-	if out == nil {
-		out = []*execution.NotebookExecution{}
-	}
-	return out, err
-}
-
-func (r *executionRepo) CountExecutions(ctx context.Context, projectID, notebookName string) (int, error) {
-	var count int
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		if notebookName == "" {
-			return db.GetContext(ctx, &count, db.Rebind(`SELECT COUNT(*) FROM notebook_executions WHERE project_id=?`), projectID)
-		}
-		q := db.Rebind(`SELECT COUNT(*) FROM notebook_executions WHERE project_id=? AND notebook_name=?`)
-		return db.GetContext(ctx, &count, q, projectID, notebookName)
-	})
-	return count, err
+func (r *executionRepo) ListExecutions(ctx context.Context, projectID, notebookName string, q listing.Query) (listing.Page[*execution.NotebookExecution], error) {
+	return listsql.Read[*execution.NotebookExecution](ctx, r, listsql.NotebookExecutions, executionCols, listsql.InProject(projectID).Equal("notebook_name", notebookName), q)
 }
 
 func (r *executionRepo) UpdateExecution(ctx context.Context, e *execution.NotebookExecution) error {

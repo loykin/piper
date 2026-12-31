@@ -13,6 +13,7 @@ import (
 
 	"github.com/loykin/piper/internal/federation"
 	"github.com/loykin/piper/internal/httpx"
+	"github.com/loykin/piper/internal/listing"
 	piperMCP "github.com/loykin/piper/internal/mcp"
 	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/membertunnel"
@@ -405,11 +406,11 @@ func (p *App) knownMember(ctx context.Context, routing Routing, memberID string)
 	if routing.HomeID == "" {
 		return false, nil
 	}
-	members, err := p.repos.Federation.ListMembers(ctx, routing.HomeID, 0, 0)
+	members, err := p.repos.Federation.ListMembers(ctx, routing.HomeID, listing.Query{})
 	if err != nil {
 		return false, err
 	}
-	for _, member := range members {
+	for _, member := range members.Items {
 		if member.ID == memberID && member.Enabled {
 			return true, nil
 		}

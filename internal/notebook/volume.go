@@ -2,6 +2,7 @@ package notebook
 
 import (
 	"context"
+	"github.com/loykin/piper/internal/listing"
 	"time"
 )
 
@@ -44,18 +45,20 @@ func NewNotebookVolumeResponses(vols []*NotebookVolume) []NotebookVolumeResponse
 	return out
 }
 
+// VolumeFilter constrains a List of volumes.
+type VolumeFilter struct {
+	Status string // "" is any
+	listing.Query
+}
+
 // VolumeRepository is the persistence interface for NotebookVolume records.
 // Every lookup and write by id is scoped to projectID; another project's id
 // reads as missing.
 type VolumeRepository interface {
 	Create(ctx context.Context, v *NotebookVolume) error
 	Get(ctx context.Context, projectID, id string) (*NotebookVolume, error)
-	// List returns volumes for projectID, newest first. limit 0 means no
-	// limit (return everything); offset is only meaningful when limit > 0.
-	List(ctx context.Context, projectID string, limit, offset int) ([]*NotebookVolume, error)
-	// Count returns the total number of volumes for projectID, ignoring
-	// limit/offset.
-	Count(ctx context.Context, projectID string) (int, error)
+	// List returns volumes for projectID, newest first.
+	List(ctx context.Context, projectID string, f VolumeFilter) (listing.Page[*NotebookVolume], error)
 	SetStatus(ctx context.Context, projectID, id, status string) error
 	// SetWorkDir records where the volume's storage lives. It returns
 	// ErrNotFound when the row is gone.

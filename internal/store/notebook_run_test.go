@@ -36,17 +36,3 @@ func TestNotebookRepo_Runs(t *testing.T) {
 	}
 	repotest.NotebookRunSuite(t, repos.Notebook, projectID)
 }
-
-func TestHistoryFilter(t *testing.T) {
-	ctx := context.Background()
-	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = repos.Close() })
-	const projectID = "history-filter-project"
-	if err := repos.Project.Create(ctx, projectID); err != nil {
-		t.Fatal(err)
-	}
-	repotest.HistoryFilterSuite(t, repos.Notebook, repos.Serving, projectID)
-}

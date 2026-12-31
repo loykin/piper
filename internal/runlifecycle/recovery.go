@@ -47,7 +47,7 @@ func (m *Manager) ListRunsAcrossProjects(ctx context.Context, filter run.RunFilt
 		if err != nil {
 			return nil, err
 		}
-		runs = append(runs, projectRuns...)
+		runs = append(runs, projectRuns.Items...)
 	}
 	return runs, nil
 }

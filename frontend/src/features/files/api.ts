@@ -1,11 +1,15 @@
 import type { FileEntry } from './types'
-import { ApiError, encodePath, projectApi, type Paged } from '@/lib/api'
+import { ApiError, encodePath, projectApi, type ListQuery, type Paged } from '@/lib/api'
 import { errorMessage } from '@/lib/format'
 
-/** One page of what begins with `prefix`: `runs/` is a folder, `runs/iris-` what in it begins with iris-. */
-export async function listFilesPaged(projectId: string, prefix: string, limit: number, offset: number): Promise<Paged<FileEntry>> {
-  const params = new URLSearchParams({ prefix, limit: String(limit), offset: String(offset) })
-  return projectApi(projectId).getPaged<FileEntry>(`/files?${params.toString()}`)
+export interface FileQuery extends ListQuery {
+  /** The folder: '' or ending in "/". */
+  prefix: string
+}
+
+/** One page of what is in a folder, folders first. */
+export async function listFiles(projectId: string, query: FileQuery): Promise<Paged<FileEntry>> {
+  return projectApi(projectId).getPaged<FileEntry>('/files', query)
 }
 
 export function fileURL(projectId: string, path: string): string {

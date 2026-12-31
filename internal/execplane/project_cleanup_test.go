@@ -15,7 +15,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/loykin/piper/internal/history"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/notebook"
 	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline/run"
@@ -102,14 +102,14 @@ func (r *cleanupTestNotebookRepo) SetStatus(_ context.Context, projectID, name, 
 	}
 	return nil
 }
-func (r *cleanupTestNotebookRepo) List(_ context.Context, projectID string, _, _ int) ([]*notebook.NotebookServer, error) {
+func (r *cleanupTestNotebookRepo) List(_ context.Context, projectID string, _ notebook.ServerFilter) (listing.Page[*notebook.NotebookServer], error) {
 	var out []*notebook.NotebookServer
 	for _, nb := range r.servers {
 		if nb.ProjectID == projectID {
 			out = append(out, nb)
 		}
 	}
-	return out, nil
+	return listing.All(out), nil
 }
 func (r *cleanupTestNotebookRepo) Delete(_ context.Context, projectID, name string) error {
 	delete(r.servers, r.key(projectID, name))
@@ -119,11 +119,8 @@ func (r *cleanupTestNotebookRepo) StartRun(context.Context, string, string) erro
 func (r *cleanupTestNotebookRepo) FinishRun(context.Context, string, string, string, string) (bool, error) {
 	return false, nil
 }
-func (r *cleanupTestNotebookRepo) ListHistory(context.Context, string, history.Filter) ([]*notebook.NotebookHistory, error) {
-	return nil, nil
-}
-func (r *cleanupTestNotebookRepo) CountHistory(context.Context, string, history.Filter) (int, error) {
-	return 0, nil
+func (r *cleanupTestNotebookRepo) ListHistory(context.Context, string, listing.Query) (listing.Page[*notebook.NotebookHistory], error) {
+	return listing.Page[*notebook.NotebookHistory]{}, nil
 }
 func (r *cleanupTestNotebookRepo) PurgeHistoryBefore(context.Context, time.Time) (int64, error) {
 	return 0, nil
@@ -143,23 +140,14 @@ func (r *cleanupTestVolumeRepo) Create(_ context.Context, v *notebook.NotebookVo
 func (r *cleanupTestVolumeRepo) Get(_ context.Context, _, id string) (*notebook.NotebookVolume, error) {
 	return r.volumes[id], nil
 }
-func (r *cleanupTestVolumeRepo) List(_ context.Context, projectID string, _, _ int) ([]*notebook.NotebookVolume, error) {
+func (r *cleanupTestVolumeRepo) List(_ context.Context, projectID string, _ notebook.VolumeFilter) (listing.Page[*notebook.NotebookVolume], error) {
 	var out []*notebook.NotebookVolume
 	for _, v := range r.volumes {
 		if v.ProjectID == projectID {
 			out = append(out, v)
 		}
 	}
-	return out, nil
-}
-func (r *cleanupTestVolumeRepo) Count(_ context.Context, projectID string) (int, error) {
-	n := 0
-	for _, v := range r.volumes {
-		if v.ProjectID == projectID {
-			n++
-		}
-	}
-	return n, nil
+	return listing.All(out), nil
 }
 func (r *cleanupTestVolumeRepo) SetWorkDir(_ context.Context, _, id, workDir string) error {
 	if v, ok := r.volumes[id]; ok {
@@ -239,7 +227,7 @@ func (r *cleanupTestServiceRepo) SetStatusEndpoint(_ context.Context, projectID,
 	return nil
 }
 func (r *cleanupTestServiceRepo) SetRuntime(context.Context, *serving.Service) error { return nil }
-func (r *cleanupTestServiceRepo) List(_ context.Context, projectID string, _, _ int) ([]*serving.Service, error) {
+func (r *cleanupTestServiceRepo) List(_ context.Context, projectID string, _ listing.Query) (listing.Page[*serving.Service], error) {
 	r.listCalled = true
 	var out []*serving.Service
 	for _, s := range r.services {
@@ -247,27 +235,15 @@ func (r *cleanupTestServiceRepo) List(_ context.Context, projectID string, _, _ 
 			out = append(out, s)
 		}
 	}
-	return out, nil
-}
-func (r *cleanupTestServiceRepo) Count(_ context.Context, projectID string) (int, error) {
-	n := 0
-	for _, s := range r.services {
-		if s.ProjectID == projectID {
-			n++
-		}
-	}
-	return n, nil
+	return listing.All(out), nil
 }
 func (r *cleanupTestServiceRepo) Delete(_ context.Context, projectID, name string) error {
 	delete(r.services, r.key(projectID, name))
 	return nil
 }
 func (r *cleanupTestServiceRepo) AppendHistory(context.Context, *serving.Service) error { return nil }
-func (r *cleanupTestServiceRepo) ListHistory(context.Context, string, history.Filter) ([]*serving.ServiceHistory, error) {
-	return nil, nil
-}
-func (r *cleanupTestServiceRepo) CountHistory(context.Context, string, history.Filter) (int, error) {
-	return 0, nil
+func (r *cleanupTestServiceRepo) ListHistory(context.Context, string, listing.Query) (listing.Page[*serving.ServiceHistory], error) {
+	return listing.Page[*serving.ServiceHistory]{}, nil
 }
 func (r *cleanupTestServiceRepo) PurgeHistoryBefore(context.Context, time.Time) (int64, error) {
 	return 0, nil
@@ -427,11 +403,6 @@ func TestProjectDeleteRemovesRowsAndPrefixes(t *testing.T) {
 			}
 		}
 	}
-}
-
-func (r *cleanupTestNotebookRepo) Count(ctx context.Context, projectID string) (int, error) {
-	items, err := r.List(ctx, projectID, 0, 0)
-	return len(items), err
 }
 
 func (d *cleanupTestNotebookDriver) ValidateSpec(notebook.Notebook) error { return nil }

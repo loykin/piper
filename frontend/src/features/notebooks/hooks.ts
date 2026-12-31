@@ -3,39 +3,27 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import * as api from './api'
 import { useProjectId } from '@/features/projects/context'
 import { backgroundPolling, backgroundPollingNotifications } from '@/lib/query'
+import type { ListQuery } from '@/lib/api'
 
 export const notebookKeys = {
   all: (projectId: string) => ['notebooks', projectId] as const,
-  list: (projectId: string) => ['notebooks', projectId, 'list'] as const,
-  listPaged: (projectId: string, limit: number, offset: number) =>
-    ['notebooks', projectId, 'list', 'paged', limit, offset] as const,
+  list: (projectId: string, query: api.NotebookQuery) => ['notebooks', projectId, 'list', query] as const,
   one: (projectId: string, name: string) => ['notebooks', projectId, name] as const,
-  historyPaged: (projectId: string, name: string, limit: number, offset: number) =>
-    ['notebooks', projectId, 'history', name, limit, offset] as const,
+  history: (projectId: string, query: ListQuery) => ['notebooks', projectId, 'history', query] as const,
   volumes: (projectId: string) => ['notebook-volumes', projectId] as const,
-  volumesPaged: (projectId: string, limit: number, offset: number) =>
-    ['notebook-volumes', projectId, 'paged', limit, offset] as const,
+  volumeList: (projectId: string, query: api.VolumeQuery) => ['notebook-volumes', projectId, 'list', query] as const,
+  volume: (projectId: string, id: string) => ['notebook-volumes', projectId, 'one', id] as const,
   volumeFiles: (projectId: string, volumeId: string) =>
     ['notebook-volumes', projectId, volumeId, 'files'] as const,
 }
 
-export function useNotebooks() {
+export function useNotebooks(query: api.NotebookQuery) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: notebookKeys.list(projectId),
-    queryFn: () => api.listNotebooks(projectId),
+    queryKey: notebookKeys.list(projectId, query),
+    queryFn: () => api.listNotebooks(projectId, query),
     enabled: !!projectId,
-    ...backgroundPolling(5000),
-  })
-}
-
-export function useNotebooksPaged(limit: number, offset: number) {
-  const projectId = useProjectId()
-  return useQuery({
-    queryKey: notebookKeys.listPaged(projectId, limit, offset),
-    queryFn: () => api.listNotebooksPaged(projectId, limit, offset),
-    enabled: !!projectId,
-    placeholderData: (prev) => prev,
+    placeholderData: prev => prev,
     ...backgroundPolling(5000),
   })
 }
@@ -55,14 +43,14 @@ export function useNotebook(name: string) {
   })
 }
 
-/** One page of ended server runs whose name contains `name` — also returns `total`. */
-export function useNotebookHistoryPaged(name: string, limit: number, offset: number) {
+/** Ended server runs. */
+export function useNotebookHistory(query: ListQuery) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: notebookKeys.historyPaged(projectId, name, limit, offset),
-    queryFn: () => api.listNotebookHistoryPaged(projectId, name, limit, offset),
+    queryKey: notebookKeys.history(projectId, query),
+    queryFn: () => api.listNotebookHistory(projectId, query),
     enabled: !!projectId,
-    placeholderData: (prev) => prev,
+    placeholderData: prev => prev,
   })
 }
 
@@ -103,24 +91,23 @@ export function useDeleteNotebook() {
   })
 }
 
-export function useNotebookVolumes() {
+export function useNotebookVolumes(query: api.VolumeQuery) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: notebookKeys.volumes(projectId),
-    queryFn: () => api.listNotebookVolumes(projectId),
+    queryKey: notebookKeys.volumeList(projectId, query),
+    queryFn: () => api.listNotebookVolumes(projectId, query),
     enabled: !!projectId,
+    placeholderData: prev => prev,
     ...backgroundPolling(5000),
   })
 }
 
-/** Like `useNotebookVolumes`, but for a `limit`-paginated page — also returns `total`. */
-export function useNotebookVolumesPaged(limit: number, offset: number) {
+export function useNotebookVolume(id: string) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: notebookKeys.volumesPaged(projectId, limit, offset),
-    queryFn: () => api.listNotebookVolumesPaged(projectId, limit, offset),
-    enabled: !!projectId,
-    placeholderData: (prev) => prev,
+    queryKey: notebookKeys.volume(projectId, id),
+    queryFn: () => api.getNotebookVolume(projectId, id),
+    enabled: !!projectId && !!id,
     ...backgroundPolling(5000),
   })
 }

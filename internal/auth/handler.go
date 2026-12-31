@@ -331,6 +331,7 @@ func NewUserHandler(
 // The caller must supply a system-admin-only route group.
 func (h *UserHandler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.GET("/users", h.listUsers)
+	rg.GET("/users/:id", h.getUser)
 	if h.memberships != nil {
 		rg.GET("/users/:id/memberships", h.listUserMemberships)
 	}
@@ -419,25 +420,26 @@ func (h *UserHandler) bootstrap(c *gin.Context) {
 }
 
 func (h *UserHandler) listUsers(c *gin.Context) {
-	limit, offset := httpx.ParseLimitOffset(c)
-	users, err := h.directory.ListUsers(c.Request.Context(), limit, offset)
-	if err != nil {
-		httpx.InternalError(c, err)
+	q, ok := httpx.ListQuery(c)
+	if !ok {
 		return
 	}
-	if limit > 0 {
-		total, err := h.directory.CountUsers(c.Request.Context())
-		if err != nil {
-			httpx.InternalError(c, err)
-			return
+	page, err := h.directory.ListUsers(c.Request.Context(), security.PeopleFilter{IDs: c.QueryArray("id"), Query: q})
+	httpx.WriteList(c, page, err, func(users []*security.User) []UserView {
+		out := make([]UserView, len(users))
+		for i, u := range users {
+			out[i] = securityUserView(u)
 		}
-		httpx.SetTotalCountHeader(c, limit, total)
+		return out
+	})
+}
+
+func (h *UserHandler) getUser(c *gin.Context) {
+	u, err := h.directory.GetUser(c.Request.Context(), c.Param("id"))
+	if httpx.LookupFailed(c, err, u != nil, "user not found") {
+		return
 	}
-	out := make([]UserView, len(users))
-	for i, u := range users {
-		out[i] = securityUserView(u)
-	}
-	c.JSON(http.StatusOK, out)
+	c.JSON(http.StatusOK, securityUserView(u))
 }
 
 func (h *UserHandler) createUser(c *gin.Context) {

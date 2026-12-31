@@ -6,8 +6,11 @@ export interface Schedule {
   id: string
   project_id: string
   name: string
-  pipeline_yaml: string
+  /** Only the schedule itself has it, not a row of the list. */
+  pipeline_yaml?: string
   template_version_id?: string
+  template_name?: string
+  template_version?: number
   schedule_type: 'immediate' | 'once' | 'cron'
   cron_expr?: string
   enabled: boolean

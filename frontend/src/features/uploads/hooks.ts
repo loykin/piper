@@ -1,20 +1,19 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import * as api from './api'
 import { useProjectId } from '@/features/projects/context'
+import type { ListQuery } from '@/lib/api'
 
 export const uploadKeys = {
   uploadsAll: (projectId: string) => ['uploads', projectId] as const,
-  uploadsPaged: (projectId: string, limit: number, offset: number) =>
-    ['uploads', projectId, 'paged', limit, offset] as const,
-  uploadsList: (projectId: string) => ['uploads', projectId, 'list'] as const,
+  uploads: (projectId: string, query: ListQuery) => ['uploads', projectId, 'list', query] as const,
   upload: (projectId: string, name: string) => ['uploads', projectId, 'detail', name] as const,
 }
 
-export function useUploadsPaged(limit: number, offset: number) {
+export function useUploads(query: ListQuery) {
   const projectId = useProjectId()
   return useQuery({
-    queryKey: uploadKeys.uploadsPaged(projectId, limit, offset),
-    queryFn: () => api.listUploadsPaged(projectId, limit, offset),
+    queryKey: uploadKeys.uploads(projectId, query),
+    queryFn: () => api.listUploads(projectId, query),
     enabled: !!projectId,
     placeholderData: (prev) => prev,
     // retry: false is load-bearing, not just "don't bother retrying a 5xx".
@@ -40,15 +39,6 @@ export function useUploadsPaged(limit: number, offset: number) {
   })
 }
 
-export function useUploads() {
-  const projectId = useProjectId()
-  return useQuery({
-    queryKey: uploadKeys.uploadsList(projectId),
-    queryFn: () => api.listUploads(projectId),
-    enabled: !!projectId,
-  })
-}
-
 export function useUpload(name: string) {
   const projectId = useProjectId()
   return useQuery({
@@ -56,7 +46,7 @@ export function useUpload(name: string) {
     queryFn: () => api.getUpload(projectId, name),
     enabled: !!projectId && !!name,
     // The file list reads the store; retry: false for the reason given on
-    // useUploadsPaged (a failing store must reach status 'error').
+    // useUploads (a failing store must reach status 'error').
     retry: false,
   })
 }

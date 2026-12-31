@@ -46,20 +46,12 @@ func projectID(c *gin.Context) string {
 }
 
 func (h *Handler) list(c *gin.Context) {
-	limit, offset := httpx.ParseLimitOffset(c)
-	list, total, err := h.svc.List(c.Request.Context(), projectID(c), limit, offset)
-	if err != nil {
-		writeError(c, err)
+	q, ok := httpx.ListQuery(c)
+	if !ok {
 		return
 	}
-	if limit > 0 {
-		httpx.SetTotalCountHeader(c, limit, total)
-	}
-	out := make([]Response, 0, len(list))
-	for _, r := range list {
-		out = append(out, NewResponse(r))
-	}
-	c.JSON(http.StatusOK, out)
+	page, err := h.svc.List(c.Request.Context(), projectID(c), q)
+	httpx.WriteList(c, page, err, NewResponses)
 }
 
 func (h *Handler) get(c *gin.Context) {

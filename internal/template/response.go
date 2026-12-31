@@ -10,18 +10,23 @@ import (
 // TemplateResponse is the API shape of a pipeline template version: its
 // YAML as stored, like every definition in a response.
 type TemplateResponse struct {
-	ID          string    `json:"id"`
-	ProjectID   string    `json:"project_id"`
-	Name        string    `json:"name"`
-	Version     int       `json:"version"`
-	Description string    `json:"description"`
-	Tags        []string  `json:"tags"`
-	YAML        string    `json:"yaml"`
-	VolumeID    string    `json:"volume_id"`
-	CreatedBy   string    `json:"created_by,omitempty"`
-	ClientID    string    `json:"client_id,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          string   `json:"id"`
+	ProjectID   string   `json:"project_id"`
+	Name        string   `json:"name"`
+	Version     int      `json:"version"`
+	Description string   `json:"description"`
+	Tags        []string `json:"tags"`
+	YAML        string   `json:"yaml,omitempty"`
+	VolumeID    string   `json:"volume_id"`
+	CreatedBy   string   `json:"created_by,omitempty"`
+	ClientID    string   `json:"client_id,omitempty"`
+	// Versions is how many versions the name has; only in a list.
+	Versions int `json:"versions,omitempty"`
+	// PersonVersionID is the last version a person saved before this one of an
+	// agent; only in GET /pipeline-templates/{id}.
+	PersonVersionID string    `json:"person_version_id,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 // NewTemplateResponse builds the API shape of t.
@@ -41,16 +46,20 @@ func NewTemplateResponse(t *Template) TemplateResponse {
 		VolumeID:    t.VolumeID,
 		CreatedBy:   t.CreatedBy,
 		ClientID:    t.ClientID,
+		Versions:    t.Versions,
 		CreatedAt:   t.CreatedAt,
 		UpdatedAt:   t.UpdatedAt,
 	}
 }
 
-// NewTemplateResponses builds the API shape of each version; never nil.
+// NewTemplateResponses builds the API shape of each version of a
+// list, without its YAML, which GET /pipeline-templates/{id} answers; never nil.
 func NewTemplateResponses(templates []*Template) []TemplateResponse {
 	out := make([]TemplateResponse, 0, len(templates))
 	for _, t := range templates {
-		out = append(out, NewTemplateResponse(t))
+		row := NewTemplateResponse(t)
+		row.YAML = ""
+		out = append(out, row)
 	}
 	return out
 }

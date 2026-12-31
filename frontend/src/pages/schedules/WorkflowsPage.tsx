@@ -1,29 +1,23 @@
 import { useMemo, useState } from 'react'
 import { useProjectId } from '@/features/projects/context'
-import { History, Power, Search, Trash2 } from 'lucide-react'
+import { History, Power, Trash2 } from 'lucide-react'
 import { SidePanelProvider, useSidePanel } from '@loykin/side-panel'
-import { DataGrid, DataGridPaginationBar } from '@loykin/gridkit'
 import { DataBodyTemplate, PageTopBar } from '@loykin/designkit'
-import { FilterInput } from '@loykin/filter-input'
 import { IconButton } from '@/components/ui/icon-button'
 import { scheduleColumns } from '@/features/schedules/columns'
 import { ScheduleDetailPanel } from '@/features/schedules/components/ScheduleDetailPanel'
-import { useSchedulesPaged, useToggleSchedule } from '@/features/schedules/hooks'
-import { usePipelines } from '@/features/pipelines/hooks'
+import { useSchedules, useToggleSchedule } from '@/features/schedules/hooks'
 import { RowActions } from '@/shared/components/RowActions'
 import type { DataGridColumnDef } from '@loykin/gridkit'
 import type { Schedule } from '@/features/schedules/api'
-import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
-import { useTextFilter } from '@/shared/hooks/useTextFilter'
 import { CreateButton } from '@/shared/components/CreateButton'
 import { DeleteScheduleDialog } from '@/features/schedules/components/DeleteScheduleDialog'
 import { BackfillScheduleDialog } from '@/features/schedules/components/BackfillScheduleDialog'
-import { MutationErrors } from '@/shared/components/MutationErrors'
 import { useCan } from '@/features/projects/access'
-
-const PAGE_SIZE = 20
+import { ResourceList } from '@/shared/components/ResourceList'
+import { useListState } from '@/shared/hooks/useListState'
 
 function WorkflowsPageInner() {
   const projectId = useProjectId()
@@ -33,39 +27,12 @@ function WorkflowsPageInner() {
   const canBackfill = can('POST /schedules/{id}/backfill')
   const [backfillTarget, setBackfillTarget] = useState<Schedule | null>(null)
   const { open, close } = useSidePanel()
-  const [pageIndex, setPageIndex] = useState(0)
-  const schedulesQuery = useSchedulesPaged(PAGE_SIZE, pageIndex * PAGE_SIZE)
-  const total = schedulesQuery.data?.total ?? 0
-  const { data: pipelines = [] } = usePipelines()
+  const list = useListState()
+  const query = useSchedules(list.query)
   const toggle = useToggleSchedule()
   const { mutate: toggleSchedule } = toggle
   const deleteTarget = useDeleteTarget<Schedule>()
   const { requestDelete } = deleteTarget
-  const [nameFilter, setNameFilter] = useState('')
-  // Filters only the current page — not server-side yet, same accepted
-  // trade-off as CredentialsPage's kind filter.
-  const filteredSchedules = useTextFilter(schedulesQuery.data?.items, nameFilter, s => s.name)
-
-  const pipelineByVersionId = useMemo(
-    () => new Map(pipelines.map(p => [p.id, p])),
-    [pipelines],
-  )
-
-  const nameVersionColumn: DataGridColumnDef<Schedule> = useMemo(() => ({
-    id: 'name',
-    header: 'Name',
-    meta: { flex: 1, minWidth: 160 },
-    cell: ({ row }) => {
-      const vid = row.original.template_version_id
-      const tpl = vid ? pipelineByVersionId.get(vid) : undefined
-      return (
-        <span className="flex items-baseline gap-1.5">
-          <span className="text-sm font-medium">{row.original.name}</span>
-          {tpl && <span className="text-xs text-muted-foreground">v{tpl.version}</span>}
-        </span>
-      )
-    },
-  }), [pipelineByVersionId])
 
   const actionColumn: DataGridColumnDef<Schedule> = useMemo(() => ({
     id: 'actions',
@@ -108,11 +75,7 @@ function WorkflowsPageInner() {
     },
   }), [toggleSchedule, requestDelete, canToggle, canDelete, canBackfill])
 
-  // Replace base name column with name+version combined column
-  const columns = useMemo(
-    () => [nameVersionColumn, ...scheduleColumns.slice(1), actionColumn],
-    [nameVersionColumn, actionColumn],
-  )
+  const columns = useMemo(() => [...scheduleColumns, actionColumn], [actionColumn])
 
   return (
     <>
@@ -121,53 +84,16 @@ function WorkflowsPageInner() {
       description="Manage cron and one-time pipeline schedules."
     >
       <DataBodyTemplate.Body>
-        <DataBodyTemplate.Resource
-          toolbarLeft={
-            <div className="w-48">
-              <FilterInput
-                config={{
-                  key: 'scheduleSearch',
-                  type: 'text',
-                  placeholder: 'Search schedules…',
-                  display: { size: 'sm', leadingIcon: <Search /> },
-                }}
-                value={nameFilter}
-                onChange={v => setNameFilter(typeof v === 'string' ? v : '')}
-              />
-            </div>
-          }
+        <ResourceList
+          list={list}
+          query={query}
+          columns={columns}
+          sorts={['name', 'next_run_at', 'last_run_at', 'max_runs']}
+          noun="schedules"
           toolbarRight={can('POST /schedules') && <CreateButton noun="Schedule" to={`/projects/${projectId}/schedules/new`} />}
-          notice={(schedulesQuery.isError || toggle.isError) && (
-            <>
-              {schedulesQuery.isError && (
-                <QueryErrorNotice
-                  message="Failed to load schedules"
-                  error={schedulesQuery.error}
-                  onRetry={() => void schedulesQuery.refetch()}
-                />
-              )}
-              <MutationErrors of={[toggle]} />
-            </>
-          )}
-        >
-          <DataGrid
-            data={filteredSchedules}
-            columns={columns}
-            emptyMessage={schedulesQuery.isError ? undefined : 'No schedules yet.'}
-            tableWidthMode="fill-last"
-            rowHeight={44}
-            rowCursor
-            onRowClick={(row) => open(<ScheduleDetailPanel id={row.id} />, { size: 560 })}
-            classNames={{ footer: 'pt-3' }}
-            pagination={{
-              pageSize: PAGE_SIZE,
-              pageIndex,
-              pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
-              onPageChange: setPageIndex,
-            }}
-            footer={(table) => <DataGridPaginationBar table={table} totalCount={total} />}
-          />
-        </DataBodyTemplate.Resource>
+          mutations={[toggle]}
+          onRowClick={row => open(<ScheduleDetailPanel id={row.id} />, { size: 560 })}
+        />
       </DataBodyTemplate.Body>
     </DataBodyTemplate>
 

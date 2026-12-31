@@ -116,7 +116,6 @@ func (p *App) registerMemberProjectRoutes(routes project.RoleRoutes) memberProje
 
 	schedule.NewHandler(schedule.HandlerDeps{
 		Schedules: p.repos.Schedule,
-		Runs:      p.repos.Run,
 		Parse: func(yaml []byte) (*pipeline.Pipeline, error) {
 			return p.Parse(yaml)
 		},

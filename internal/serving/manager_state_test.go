@@ -11,6 +11,7 @@ import (
 	"github.com/loykin/piper/internal/workloadlog"
 
 	"github.com/loykin/piper/internal/history"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/project"
 )
@@ -58,28 +59,19 @@ func (r *stateTestRepo) SetRuntime(_ context.Context, svc *Service) error {
 	}
 	return nil
 }
-func (r *stateTestRepo) List(context.Context, string, int, int) ([]*Service, error) {
+func (r *stateTestRepo) List(context.Context, string, listing.Query) (listing.Page[*Service], error) {
 	if r.service == nil {
-		return nil, nil
+		return listing.Page[*Service]{}, nil
 	}
-	return []*Service{cloneService(r.service)}, nil
-}
-func (r *stateTestRepo) Count(context.Context, string) (int, error) {
-	if r.service == nil {
-		return 0, nil
-	}
-	return 1, nil
+	return listing.All([]*Service{cloneService(r.service)}), nil
 }
 func (r *stateTestRepo) Delete(context.Context, string, string) error { r.service = nil; return nil }
 func (r *stateTestRepo) AppendHistory(_ context.Context, svc *Service) error {
 	r.history = append(r.history, cloneService(svc))
 	return nil
 }
-func (r *stateTestRepo) ListHistory(context.Context, string, history.Filter) ([]*ServiceHistory, error) {
-	return nil, nil
-}
-func (r *stateTestRepo) CountHistory(context.Context, string, history.Filter) (int, error) {
-	return 0, nil
+func (r *stateTestRepo) ListHistory(context.Context, string, listing.Query) (listing.Page[*ServiceHistory], error) {
+	return listing.Page[*ServiceHistory]{}, nil
 }
 func (r *stateTestRepo) PurgeHistoryBefore(context.Context, time.Time) (int64, error) {
 	return 0, nil

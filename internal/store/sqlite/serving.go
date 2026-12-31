@@ -10,8 +10,9 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/loykin/dbstore"
 	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
-	"github.com/loykin/piper/internal/history"
+	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/serving"
+	"github.com/loykin/piper/internal/store/listsql"
 )
 
 type servingRepo struct{ sqlxadapter.Source }
@@ -103,29 +104,8 @@ func (r *servingRepo) SetRuntime(ctx context.Context, svc *serving.Service) erro
 	})
 }
 
-func (r *servingRepo) List(ctx context.Context, projectID string, limit, offset int) ([]*serving.Service, error) {
-	query := `SELECT ` + serviceSelectCols + ` FROM services WHERE project_id=? ORDER BY created_at DESC`
-	args := []any{projectID}
-	if limit > 0 {
-		query += " LIMIT ? OFFSET ?"
-		args = append(args, limit, offset)
-	}
-	var out []*serving.Service
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.SelectContext(ctx, &out, query, args...)
-	})
-	if out == nil {
-		out = []*serving.Service{}
-	}
-	return out, err
-}
-
-func (r *servingRepo) Count(ctx context.Context, projectID string) (int, error) {
-	var count int
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.GetContext(ctx, &count, `SELECT COUNT(*) FROM services WHERE project_id=?`, projectID)
-	})
-	return count, err
+func (r *servingRepo) List(ctx context.Context, projectID string, q listing.Query) (listing.Page[*serving.Service], error) {
+	return listsql.Read[*serving.Service](ctx, r, listsql.Services, serviceSelectCols, listsql.InProject(projectID), q)
 }
 
 // Delete archives the current row into service_history and removes it from
@@ -169,32 +149,9 @@ func (r *servingRepo) AppendHistory(ctx context.Context, svc *serving.Service) e
 	})
 }
 
-func (r *servingRepo) ListHistory(ctx context.Context, projectID string, f history.Filter) ([]*serving.ServiceHistory, error) {
-	where, args := historyWhere(projectID, f)
-	query := `SELECT id, project_id, name, run_id, artifact, status, reason, endpoint, namespace, yaml, created_by, deployed_at, stopped_at
-		 FROM service_history WHERE ` + where + ` ORDER BY stopped_at DESC`
-	if f.Limit > 0 {
-		query += " LIMIT ? OFFSET ?"
-		args = append(args, f.Limit, f.Offset)
-	}
-	var out []*serving.ServiceHistory
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.SelectContext(ctx, &out, query, args...)
-	})
-	if out == nil {
-		out = []*serving.ServiceHistory{}
-	}
-	return out, err
-}
-
-func (r *servingRepo) CountHistory(ctx context.Context, projectID string, f history.Filter) (int, error) {
-	where, args := historyWhere(projectID, f)
-	query := `SELECT COUNT(*) FROM service_history WHERE ` + where
-	var count int
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.GetContext(ctx, &count, query, args...)
-	})
-	return count, err
+func (r *servingRepo) ListHistory(ctx context.Context, projectID string, q listing.Query) (listing.Page[*serving.ServiceHistory], error) {
+	const columns = `id, project_id, name, run_id, artifact, status, reason, endpoint, namespace, yaml, created_by, deployed_at, stopped_at`
+	return listsql.Read[*serving.ServiceHistory](ctx, r, listsql.ServiceHistory, columns, listsql.InProject(projectID), q)
 }
 
 func (r *servingRepo) PurgeHistoryBefore(ctx context.Context, cutoff time.Time) (int64, error) {

@@ -1,14 +1,13 @@
 import { useNavigate } from '@/lib/router'
 import { useCallback, useMemo, useState } from 'react'
 import { DataBodyTemplate, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, PageTopBar } from '@loykin/designkit'
-import { DataGrid, DataGridPaginationBar, type DataGridColumnDef } from '@loykin/gridkit'
+import type { DataGridColumnDef } from '@loykin/gridkit'
 import { SidePanelProvider, useSidePanel } from '@loykin/side-panel'
-import { FilterInput } from '@loykin/filter-input'
-import { FlaskConical, Power, RotateCw, Search, Trash2 } from 'lucide-react'
+import { FlaskConical, Power, RotateCw, Trash2 } from 'lucide-react'
 import { IconButton } from '@/components/ui/icon-button'
 import { credentialColumns } from '@/features/credentials/columns'
 import {
-  useCredentialsPaged,
+  useCredentials,
   useDeleteCredential,
   usePatchCredential,
   useTestCredential,
@@ -17,26 +16,28 @@ import type { Credential, CredentialKind } from '@/features/credentials/types'
 import { useCan } from '@/features/projects/access'
 import { useProjectId } from '@/features/projects/context'
 import TestCredentialDialog from '@/features/credentials/components/TestCredentialDialog'
-import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
-import { MutationErrors } from '@/shared/components/MutationErrors'
 import { RowActions } from '@/shared/components/RowActions'
 import { CredentialDetailPanel } from '@/features/credentials/components/CredentialDetailPanel'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { CreateButton } from '@/shared/components/CreateButton'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
+import { ResourceList } from '@/shared/components/ResourceList'
+import { useListState } from '@/shared/hooks/useListState'
+import { KIND_LABELS, PROJECT_CREDENTIAL_KINDS } from '@/features/credentials/kinds'
 
-const PAGE_SIZE = 20
+const KINDS = [
+  { value: 'all', label: 'All Kinds' },
+  ...PROJECT_CREDENTIAL_KINDS.map(kind => ({ value: kind, label: KIND_LABELS[kind] })),
+]
 
-type KindFilter = 'all' | CredentialKind
 function CredentialsPageInner() {
   const { open, close } = useSidePanel()
   const projectId = useProjectId()
   const navigate = useNavigate()
-  const [pageIndex, setPageIndex] = useState(0)
-  const credentialsQuery = useCredentialsPaged(PAGE_SIZE, pageIndex * PAGE_SIZE)
-  const data = useMemo(() => credentialsQuery.data?.items ?? [], [credentialsQuery.data])
-  const total = credentialsQuery.data?.total ?? 0
+  const list = useListState()
+  const kind = list.filter('kind') as CredentialKind | ''
+  const query = useCredentials({ ...list.query, kind: kind || undefined })
   const patchCredential = usePatchCredential()
   const deleteCredential = useDeleteCredential()
   const testCredential = useTestCredential()
@@ -46,8 +47,6 @@ function CredentialsPageInner() {
   const canToggle = can('PATCH /credentials/{name}')
   const canDelete = can('DELETE /credentials/{name}')
 
-  const [kindFilter, setKindFilter] = useState<KindFilter>('all')
-  const [nameFilter, setNameFilter] = useState('')
   const rotate = useCallback(
     (credential: Credential) => void navigate(`/projects/${projectId}/credentials/${encodeURIComponent(credential.name)}/rotate`),
     [navigate, projectId],
@@ -55,18 +54,6 @@ function CredentialsPageInner() {
   const [testTarget, setTestTarget] = useState<Credential | null>(null)
   const deleteTarget = useDeleteTarget<Credential>()
   const { requestDelete } = deleteTarget
-
-  // Filters only the current page — neither the kind nor name filter is
-  // server-side yet, so switching them can show fewer rows than this page's
-  // total until paging to where matching rows land.
-  const filtered = useMemo(() => {
-    let rows = kindFilter === 'all' ? data : data.filter(item => item.kind === kindFilter)
-    if (nameFilter.trim()) {
-      const q = nameFilter.trim().toLowerCase()
-      rows = rows.filter(item => item.name.toLowerCase().includes(q))
-    }
-    return rows
-  }, [data, kindFilter, nameFilter])
 
   // Enable/disable is reversible, so it runs without a confirmation.
   const toggle = useCallback((credential: Credential) => {
@@ -125,86 +112,32 @@ function CredentialsPageInner() {
       description="Project-scoped credentials for workload env and Git source access."
     >
       <DataBodyTemplate.Body>
-        <DataBodyTemplate.Resource
-          toolbarLeft={
-            <>
-              <div className="w-48">
-                <FilterInput
-                  config={{
-                    key: 'credentialSearch',
-                    type: 'text',
-                    placeholder: 'Search credentials…',
-                    display: { size: 'sm', leadingIcon: <Search /> },
-                  }}
-                  value={nameFilter}
-                  onChange={v => setNameFilter(typeof v === 'string' ? v : '')}
-                />
-              </div>
-              <Select
-                items={[
-                  { value: 'all', label: 'All Kinds' },
-                  { value: 'generic', label: 'Generic' },
-                  { value: 'git', label: 'Git' },
-                  { value: 'slack', label: 'Slack' },
-                  { value: 'webhook', label: 'Webhook' },
-                ]}
-                value={kindFilter}
-                onValueChange={value => setKindFilter((value ?? 'all') as KindFilter)}
-              >
-                <SelectTrigger size="sm" className="w-36">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Kinds</SelectItem>
-                  <SelectItem value="generic">Generic</SelectItem>
-                  <SelectItem value="git">Git</SelectItem>
-                  <SelectItem value="slack">Slack</SelectItem>
-                  <SelectItem value="webhook">Webhook</SelectItem>
-                </SelectContent>
-              </Select>
-            </>
+        <ResourceList
+          list={list}
+          query={query}
+          columns={columns}
+          sorts={['name', 'kind', 'endpoint', 'last_used_at', 'updated_at']}
+          noun="credentials"
+          filtered={!!kind}
+          filters={
+            <Select items={KINDS} value={kind || 'all'} onValueChange={value => list.setFilter('kind', value === 'all' ? '' : value ?? '')}>
+              <SelectTrigger size="sm" className="w-36" aria-label="Kind"><SelectValue /></SelectTrigger>
+              <SelectContent>{KINDS.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
+            </Select>
           }
-          toolbarRight={can('POST /credentials') ? <CreateButton noun="Credential" to={`/projects/${projectId}/credentials/new`} /> : undefined}
-          notice={(credentialsQuery.isError || patchCredential.isError) && (
-            <>
-              {credentialsQuery.isError && (
-                <QueryErrorNotice
-                  message="Failed to load credentials"
-                  error={credentialsQuery.error}
-                  onRetry={() => void credentialsQuery.refetch()}
-                />
-              )}
-              <MutationErrors of={[patchCredential]} />
-            </>
+          toolbarRight={can('POST /credentials') && <CreateButton noun="Credential" to={`/projects/${projectId}/credentials/new`} />}
+          mutations={[patchCredential]}
+          onRowClick={credential => open(
+            <CredentialDetailPanel
+              name={credential.name}
+              onTest={setTestTarget}
+              onRotate={rotate}
+              onToggle={toggle}
+              onDelete={deleteTarget.requestDelete}
+            />,
+            { size: 480 },
           )}
-        >
-          <DataGrid
-            data={filtered}
-            columns={columns}
-            isLoading={credentialsQuery.isLoading}
-            emptyMessage={credentialsQuery.isError ? undefined : 'No credentials yet.'}
-            tableWidthMode="fill-last"
-            rowCursor
-            onRowClick={(credential) => open(
-              <CredentialDetailPanel
-                name={credential.name}
-                onTest={setTestTarget}
-                onRotate={rotate}
-                onToggle={toggle}
-                onDelete={deleteTarget.requestDelete}
-              />,
-              { size: 480 },
-            )}
-            classNames={{ footer: 'pt-3' }}
-            pagination={{
-              pageSize: PAGE_SIZE,
-              pageIndex,
-              pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
-              onPageChange: setPageIndex,
-            }}
-            footer={(table) => <DataGridPaginationBar table={table} totalCount={total} />}
-          />
-        </DataBodyTemplate.Resource>
+        />
       </DataBodyTemplate.Body>
     </DataBodyTemplate>
     {/*

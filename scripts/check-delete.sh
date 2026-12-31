@@ -4,7 +4,7 @@
 #   - internal/projectfiles alone knows which folders and objects a run, a stored
 #     file or a project has. Another place that deletes them forgets one.
 #   - internal/rundelete chooses runs and imports nothing that uses a run; who
-#     holds one is the execution store's answer (Repos.HeldRuns).
+#     holds one is the execution store's answer (Repos.MarkDue).
 #   - internal/retention runs jobs and imports nothing of Piper.
 # _test.go files are not checked.
 set -euo pipefail

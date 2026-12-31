@@ -94,6 +94,29 @@ func TestDB_PurgeProject(t *testing.T) {
 	}
 }
 
+func TestDB_PurgeRuns(t *testing.T) {
+	ls := openTestStore(t)
+	ctx := context.Background()
+	for _, run := range []string{"r1", "r2", "r3"} {
+		if err := ls.AppendMetrics(ctx, []statsstore.MetricPoint{{ProjectID: "project-a", RunID: run, StepName: "s1", Key: "loss", Value: 1, Ts: time.Now()}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, purge := range []struct {
+		project string
+		left    [3]int
+	}{{"project-b", [3]int{1, 1, 1}}, {"project-a", [3]int{0, 1, 0}}} {
+		if err := ls.PurgeRunMetrics(ctx, purge.project, []string{"r1", "r3", "none"}); err != nil {
+			t.Fatal(err)
+		}
+		for i, run := range []string{"r1", "r2", "r3"} {
+			if got := len(queryPoints(t, ls, run, "s1")); got != purge.left[i] {
+				t.Errorf("after %s: %s has %d metrics, want %d", purge.project, run, got, purge.left[i])
+			}
+		}
+	}
+}
+
 func TestDB_SweepRetentionIsTimestampBasedAndBounded(t *testing.T) {
 	ls := openTestStore(t)
 	recent := time.Now().UTC()

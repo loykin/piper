@@ -9,9 +9,9 @@ import (
 
 // Repository is the persistence interface for Service records.
 type Repository interface {
-	Create(ctx context.Context, svc *Service) error
 	Get(ctx context.Context, projectID, name string) (*Service, error)
-	Update(ctx context.Context, svc *Service) error
+	// Upsert writes the row of a deployment, in place of one of the same name;
+	// run.ErrDeleted when the files of its run are deleted.
 	Upsert(ctx context.Context, svc *Service) error
 	// SetStatusEndpoint always writes reason alongside status: a status's
 	// explanation never outlives the status it explains.

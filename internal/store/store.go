@@ -9,6 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -41,6 +42,8 @@ type Conn struct {
 	adapter  *sqlxadapter.Adapter
 	executor *dbstore.Executor[*sqlx.DB]
 	driver   string
+	// keepsSpace is why a SQLite file cannot shrink; nil when it can.
+	keepsSpace error
 }
 
 // Open opens cfg's database and runs plane's migrations.
@@ -75,7 +78,13 @@ func openPlane(cfg DBConfig, plane Plane) (Conn, error) {
 		adapter.Close()
 		return Conn{}, err
 	}
-	return Conn{db: db, adapter: adapter, executor: executor, driver: driver}, nil
+	conn := Conn{db: db, adapter: adapter, executor: executor, driver: driver}
+	if driver == "sqlite" {
+		if conn.keepsSpace = returnsSpace(context.Background(), db, plane); conn.keepsSpace != nil {
+			slog.Warn("the database file will not shrink when data is deleted", "plane", plane, "err", conn.keepsSpace)
+		}
+	}
+	return conn, nil
 }
 
 // normalizeDriver maps the accepted driver spellings to "sqlite" or

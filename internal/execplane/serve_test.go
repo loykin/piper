@@ -74,9 +74,6 @@ func (r *fakeRunRepo) FinalizeStatusCAS(context.Context, string, string, string,
 func (r *fakeRunRepo) GetLatestSuccessful(context.Context, string, string) (*run.Run, error) {
 	return nil, nil
 }
-func (r *fakeRunRepo) ListTerminalBefore(context.Context, string, time.Time) ([]*run.Run, error) {
-	return nil, nil
-}
 
 // fakeProjectRepo implements project.ExecutionRepository, returning a fixed
 // project list so runlifecycle.Manager.ListRunsAcrossProjects has something

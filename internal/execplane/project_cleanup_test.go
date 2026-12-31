@@ -205,16 +205,8 @@ func newCleanupTestServiceRepo(svcs ...*serving.Service) *cleanupTestServiceRepo
 	return &cleanupTestServiceRepo{services: m}
 }
 func (r *cleanupTestServiceRepo) key(projectID, name string) string { return projectID + "/" + name }
-func (r *cleanupTestServiceRepo) Create(_ context.Context, svc *serving.Service) error {
-	r.services[r.key(svc.ProjectID, svc.Name)] = svc
-	return nil
-}
 func (r *cleanupTestServiceRepo) Get(_ context.Context, projectID, name string) (*serving.Service, error) {
 	return r.services[r.key(projectID, name)], nil
-}
-func (r *cleanupTestServiceRepo) Update(_ context.Context, svc *serving.Service) error {
-	r.services[r.key(svc.ProjectID, svc.Name)] = svc
-	return nil
 }
 func (r *cleanupTestServiceRepo) Upsert(_ context.Context, svc *serving.Service) error {
 	r.services[r.key(svc.ProjectID, svc.Name)] = svc

@@ -45,9 +45,14 @@ Deleting a resource is its owner's: `removeUpload` (`uploads.go`) answers 409 wh
 a service's YAML names the upload, and retention (`run_ttl`, `artifact_ttl`,
 `max_runs`) skips a run a service was deployed from or a
 TensorBoard shows. Both ask the execution store who uses it
-(`Repos.ServiceWithModel`, `Repos.HeldRuns`). A new table that names a run says in
+(`Repos.ServiceWithModel`, `Repos.MarkDue`). A new table that names a run says in
 `runTables` (`internal/store/execstore/holds.go`) whether it holds the run, is a part of it, or is
 history; a test fails until it does.
+
+A run is deleted by its mark, `runs.deletion` (`run.Deletion*`): one statement marks what is due and
+not held, then its files go, then its metrics, and its row last, so that a pass that fails is
+continued by the next. Whoever writes a row that needs the files of a run calls `runsql.Use` in the
+same transaction; it answers `run.ErrDeleted`, a 409, when the run is marked.
 
 Whatever is deleted, its files go through `internal/projectfiles`, the one place that knows
 where they are: the store, the copies for services, the work folders and the prepared
@@ -103,9 +108,6 @@ Recorded limitations, with no sweep to cover them:
   after the snapshot leaves unreferenced objects under
   `projects/<p>/snapshots/<template>/<version id>/`. It can be deleted in Files,
   or goes with the project.
-- A run delete that fails to remove the run's objects or workspace leaves
-  them in place. The objects can be deleted in Files; project delete
-  removes both.
 - A project create whose directory write fails after the owner has created
   its `projects` row leaves an empty row on the owner. A repeated create
   with the same id adopts it (`CreateProject` is idempotent and keeps

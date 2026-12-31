@@ -505,53 +505,6 @@ func RunRepoSuite(t *testing.T, repo run.Repository, steps run.StepRepository, p
 		}
 	})
 
-	t.Run("ListTerminalBefore", func(t *testing.T) {
-		pname := "terminal-before-" + uuid.NewString()
-		now := time.Now().UTC()
-		mk := func(id, status string, endedAt *time.Time) {
-			if err := repo.Create(ctx, &run.Run{
-				ID:           id,
-				ProjectID:    projectID,
-				PipelineName: pname,
-				Status:       run.StatusRunning,
-				StartedAt:    now,
-			}); err != nil {
-				t.Fatalf("Create %s: %v", id, err)
-			}
-			if endedAt != nil {
-				if _, err := repo.FinalizeStatusCAS(ctx, projectID, id, status, endedAt); err != nil {
-					t.Fatalf("FinalizeStatusCAS %s: %v", id, err)
-				}
-			}
-		}
-		// Written in the server's own zone: the comparison is about the moment.
-		expired := now.Add(-2 * time.Hour).In(time.FixedZone("", -9*3600))
-		fresh := now.Add(-10 * time.Minute).In(time.FixedZone("", -9*3600))
-		mk(uuid.NewString(), run.StatusSuccess, &expired) // expired, terminal -> should match
-		mk(uuid.NewString(), run.StatusSuccess, &fresh)   // not expired -> should not match
-		mk(uuid.NewString(), run.StatusRunning, nil)      // non-terminal, no EndedAt -> should not match
-
-		got, err := repo.ListTerminalBefore(ctx, projectID, now.Add(-time.Hour))
-		if err != nil {
-			t.Fatalf("ListTerminalBefore: %v", err)
-		}
-		var matched int
-		for _, r := range got {
-			if r.PipelineName == pname {
-				matched++
-				if r.Status == run.StatusRunning {
-					t.Errorf("ListTerminalBefore returned a non-terminal run: %+v", r)
-				}
-				if r.EndedAt == nil || !r.EndedAt.Before(now.Add(-time.Hour)) {
-					t.Errorf("ListTerminalBefore returned a run not before cutoff: %+v", r)
-				}
-			}
-		}
-		if matched != 1 {
-			t.Errorf("ListTerminalBefore matched %d runs for %s, want 1", matched, pname)
-		}
-	})
-
 	t.Run("GetLatestSuccessful", func(t *testing.T) {
 		pname := "pipeline-" + uuid.NewString()
 		now := time.Now().UTC()

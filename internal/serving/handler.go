@@ -10,6 +10,7 @@ import (
 	"github.com/loykin/piper/internal/artifact"
 	"github.com/loykin/piper/internal/folderserver"
 	"github.com/loykin/piper/internal/httpx"
+	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/statsapi"
 	"github.com/loykin/piper/internal/workloadlog"
@@ -109,6 +110,10 @@ func (h *Handler) createService(c *gin.Context) {
 		}
 	}
 	svc, err := h.deps.Deploy(c.Request.Context(), currentProjectID(c), []byte(req.YAML))
+	if errors.Is(err, run.ErrDeleted) {
+		httpx.Error(c, http.StatusConflict, err.Error())
+		return
+	}
 	if err != nil {
 		httpx.Error(c, http.StatusBadRequest, err.Error())
 		return
@@ -214,6 +219,10 @@ func (h *Handler) restartService(c *gin.Context) {
 			// the resolver's message, and the running version is untouched.
 			if errors.Is(err, artifact.ErrNotFound) {
 				httpx.Error(c, http.StatusBadRequest, err.Error())
+				return
+			}
+			if errors.Is(err, run.ErrDeleted) {
+				httpx.Error(c, http.StatusConflict, err.Error())
 				return
 			}
 			httpx.InternalError(c, err)

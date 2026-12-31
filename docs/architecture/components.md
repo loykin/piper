@@ -155,16 +155,16 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
 #### pipelines-lifecycle
 - **Does**: creates runs (API, template, schedule, template sweep, rerun),
   continues interrupted runs and, on a retry, failed ones
-  ([Retry and Rerun](../playbooks/backend/pipelines.md#retry-and-rerun)), triggers `on_success.deploy`, deletes runs,
-  and keeps a run that a service was deployed from or a TensorBoard shows: retention skips it.
-- **Owns**: `runs` rows (create, delete) including `template_version_id`,
+  ([Retry and Rerun](../playbooks/backend/pipelines.md#retry-and-rerun)), triggers `on_success.deploy`. Deleting runs is
+  [retention-deletion](#retention-deletion)'s.
+- **Owns**: `runs` rows (create) including `template_version_id`,
   `pipeline_version` (the version's number) and `data_interval_end`, all fixed
   at start; `name`, a person's label that need not be unique, is no workload
   input and can change at any time (`PATCH /runs/{id}`); initial `steps` rows (`pending`); the way back on a retry, `runs.status`
   `failed` → `running` and its unfinished steps → `pending`
   (`ReopenFailed`, one transaction); local run workspaces
   under `OutputDir/work/projects/<p>/runs/<pipeline>/<run>/` (`objectkey`), deleted
-  with the run. Derives each task's `source_snapshot` from the
+  with the run's files. Derives each task's `source_snapshot` from the
   run's template version (start, rerun, retry, recovery).
 - **Reads** the run's saved definition and overrides to derive
   [experiment step inputs](../playbooks/backend/pipelines.md#stored-pipelines-and-templates)
@@ -465,7 +465,8 @@ Artifact store and the workload `/store`.
   `statsstore.MetricBackend` is written only by `internal/execplane`, when a step's
   result was applied: `persistTaskMetrics` (`.metrics.json`) and
   `persistLogMetrics` (the `PIPER_METRIC` lines of the stored log), which redact
-  before any backend; `PurgeProjectMetrics`. The backend's status is one type,
+  before any backend. Metrics are deleted with their run (`PurgeRunMetrics`) and project (`PurgeProjectMetrics`), and
+  earlier by `stats.metrics.retention`. The backend's status is one type,
   `StatsStatus` (capabilities, `pending_bytes`, `BackendHealth`), built only by
   `newStatsStatus` (`internal/execplane/backends.go`), part of the system
   `GET /system/backends` diagnostic.
@@ -482,20 +483,22 @@ Artifact store and the workload `/store`.
 - **Does**: periodic TTL jobs and the project delete of the owning
   installation (`App.DeleteProject`, reached through
   [contract-member-rpc](#contract-member-rpc) `DeleteProject`).
-- **Owns**: no rows of its own; it calls the owners' delete methods.
+- **Owns**: `runs.deletion` and `runs.files_deleted_at`; for the rest it calls the owners' delete methods.
 - **Parts**: `retention` runs the jobs and keeps what each did last (`Runner.Last`); it knows
-  no data. `rundelete` is the job for runs: it chooses those due and not held, then deletes them.
-  `projectfiles` deletes files and is the only place that knows where they are. Who holds a run is
-  the execution store's answer (`Repos.HeldRuns`): a run that a service or a TensorBoard uses is
-  kept past its TTL and `max_runs`. `scripts/check-delete.sh` keeps these apart.
+  no data. `rundelete` is the job for runs: it lets the execution store mark those due and not held
+  (`Repos.MarkDue`, `MarkOver`), then deletes what is marked, files first and the row last.
+  `projectfiles` deletes files and is the only place that knows where they are. A run that a service
+  or a TensorBoard uses is kept past its TTL and `max_runs`. `scripts/check-delete.sh` keeps these apart.
+- **Passes** run once an hour, the first a minute after the start.
 - **Jobs**: `runs`, `metrics`, `notebook_history`, `service_history`, `prepared`
-  (directories of `run.reuse_prepare`, [pipelines-agent](#pipelines-agent)),
+  (directories of `run.reuse_prepare`, [pipelines-agent](#pipelines-agent)) and, after them, `database_bytes`
+  (`store.Conn.ReleaseSpace`: a SQLite file gives its free pages back),
   all given in `execplane.New` (`internal/execplane/execplane.go`).
   They are execution-plane startup work, so a Member runs them too; nothing is registered in `App.Serve`. There is no
   orphan sweep: project delete removes the project's rows and its
   `projects/<p>/` prefixes ([deletion](../playbooks/backend/deletion.md#project-delete)).
 - **Code**: `internal/retention`, `internal/rundelete`, `internal/projectfiles`,
-  `internal/store/execstore/holds.go`, `internal/projectcleanup` (stops a project's workloads),
+  `internal/store/execstore/deletion.go` and `holds.go`, `internal/projectcleanup` (stops a project's workloads),
   `internal/execplane/project_cleanup.go`.
 - **Leaves**: [deletion](../playbooks/backend/deletion.md).
 - **ADRs**: [0002](../decisions/0002-no-general-soft-delete.md).
@@ -633,6 +636,8 @@ DB repositories and migrations (SQLite, Postgres), one database per plane
   `Open(cfg, plane)`, migrations). Each plane's components get only
   their own handle. No FK or join crosses the planes. `store/listsql` builds
   the statement of every list, and declares what each searches and sorts by.
+  A SQLite file is made with `auto_vacuum=INCREMENTAL`; an older one is rewritten once at the start, so that
+  `Conn.ReleaseSpace` can give the space of deleted rows back.
 - **Owns**: the two migration sets, each with its own goose version table
   (`goose_control_version`, `goose_execution_version`), so both can migrate
   one shared Postgres database.

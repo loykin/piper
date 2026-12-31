@@ -43,7 +43,8 @@ func (tb *TensorBoard) server() folderserver.Server {
 
 // Repository is the persistence interface for TensorBoard records.
 type Repository interface {
-	// Create answers ErrExists for a name in use in the project.
+	// Create answers ErrExists for a name in use in the project, and
+	// run.ErrDeleted when the files of its run are deleted.
 	Create(ctx context.Context, tb *TensorBoard) error
 	// Get returns nil for a name that does not exist.
 	Get(ctx context.Context, projectID, name string) (*TensorBoard, error)

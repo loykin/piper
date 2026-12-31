@@ -35,8 +35,24 @@ type purge struct {
 }
 
 // Purge is a job that deletes the records older than ttl; 0 keeps them forever.
+// before deletes some of them and is called until it finds none.
 func Purge(name string, ttl time.Duration, before func(ctx context.Context, cutoff time.Time) (int64, error)) Job {
 	return purge{name: name, ttl: ttl, purge: before}
+}
+
+type step struct {
+	name string
+	run  func(ctx context.Context) (int64, error)
+}
+
+// Step is a job of one function, whose count is of the kind name.
+func Step(name string, run func(ctx context.Context) (int64, error)) Job { return step{name, run} }
+
+func (s step) Name() string { return s.name }
+
+func (s step) Run(ctx context.Context, _ time.Time) (Result, error) {
+	n, err := s.run(ctx)
+	return Result{s.name: n}, err
 }
 
 func (p purge) Name() string { return p.name }
@@ -45,8 +61,14 @@ func (p purge) Run(ctx context.Context, now time.Time) (Result, error) {
 	if p.ttl <= 0 {
 		return nil, nil
 	}
-	n, err := p.purge(ctx, now.Add(-p.ttl))
-	return Result{p.name: n}, err
+	var all int64
+	for {
+		n, err := p.purge(ctx, now.Add(-p.ttl))
+		all += n
+		if err != nil || n == 0 {
+			return Result{p.name: all}, err
+		}
+	}
 }
 
 // Runner runs its jobs one after another, in their order.
@@ -58,6 +80,27 @@ type Runner struct {
 }
 
 func NewRunner(jobs ...Job) *Runner { return &Runner{jobs: jobs} }
+
+// A pass costs little when nothing is due; what is late by an hour does no harm.
+const (
+	firstPass = time.Minute
+	everyPass = time.Hour
+)
+
+// Loop runs a pass soon after the start and then every hour, until ctx ends.
+func (r *Runner) Loop(ctx context.Context) {
+	timer := time.NewTimer(firstPass)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+			r.Run(ctx)
+			timer.Reset(everyPass)
+		}
+	}
+}
 
 // Run lets every job delete what is due. A job that fails is logged and does
 // not stop the next.

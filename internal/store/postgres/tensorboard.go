@@ -14,6 +14,7 @@ import (
 	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/listsql"
+	"github.com/loykin/piper/internal/store/runsql"
 	"github.com/loykin/piper/internal/tensorboard"
 )
 
@@ -35,8 +36,14 @@ func (r *tensorboardRepo) exec(ctx context.Context, query string, args ...any) e
 func (r *tensorboardRepo) Create(ctx context.Context, tb *tensorboard.TensorBoard) error {
 	tb.CreatedAt = time.Now()
 	tb.UpdatedAt = tb.CreatedAt
-	err := r.exec(ctx, `INSERT INTO tensorboards (`+tensorboardCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		tb.ProjectID, tb.Name, tb.RunID, tb.Artifact, tb.Status, tb.Reason, tb.Endpoint, tb.Namespace, tb.YAML, tb.CreatedBy, tb.CreatedAt, tb.UpdatedAt)
+	err := r.RunTx(ctx, func(ctx context.Context, tx *sqlx.Tx) error {
+		if err := runsql.Use(ctx, tx, tb.ProjectID, tb.RunID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, tx.Rebind(`INSERT INTO tensorboards (`+tensorboardCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+			tb.ProjectID, tb.Name, tb.RunID, tb.Artifact, tb.Status, tb.Reason, tb.Endpoint, tb.Namespace, tb.YAML, tb.CreatedBy, tb.CreatedAt, tb.UpdatedAt)
+		return err
+	})
 	if store.IsUniqueViolation(err) {
 		return tensorboard.ErrExists
 	}

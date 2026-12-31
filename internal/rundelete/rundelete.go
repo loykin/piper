@@ -1,8 +1,10 @@
-// Package rundelete deletes old runs. It chooses the runs that are due and not
-// held (plan), and deletes them (Run): two parts, so that what would go can be
-// told without deleting. It is given the periods, asks its Records who holds a
-// run and its Files to remove what the run wrote, and knows neither services
-// nor folders.
+// Package rundelete deletes old runs. What is due is marked in the run's row
+// (run.Deletion*), and what is marked is deleted, the row last: when a step
+// fails or the server stops, the next pass finds the mark and goes on. Every
+// step may be repeated.
+//
+// It is given the periods. Which runs are due and not held is the answer of
+// Runs, where files are the knowledge of Files.
 package rundelete
 
 import (
@@ -11,8 +13,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/loykin/piper/internal/listing"
-	"github.com/loykin/piper/internal/objectkey"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/retention"
@@ -28,33 +28,44 @@ type Schedules interface {
 }
 
 type Runs interface {
-	List(ctx context.Context, projectID string, filter run.RunFilter) (listing.Page[*run.Run], error)
-	ListTerminalBefore(ctx context.Context, projectID string, cutoff time.Time) ([]*run.Run, error)
-}
-
-type Records interface {
-	// HeldRuns are the runs of the project that something still uses.
-	HeldRuns(ctx context.Context, projectID string) (map[string]bool, error)
+	MarkDue(ctx context.Context, projectID string, due run.Due, limit int) (int, error)
+	MarkOver(ctx context.Context, projectID, scheduleID string, keep, limit int) (int, error)
+	Deleting(ctx context.Context, projectID, after string, limit int) ([]run.Deleting, error)
+	FilesDeleted(ctx context.Context, projectID, runID string, at time.Time) error
 	DeleteRun(ctx context.Context, projectID, runID string) error
 }
 
 type Files interface {
-	Delete(ctx context.Context, key string) (found bool, err error)
 	DeleteRun(ctx context.Context, projectID, runID string) error
+}
+
+type Metrics interface {
+	PurgeRuns(ctx context.Context, projectID string, runIDs []string) error
 }
 
 // Periods count from the end of a run; 0 is never.
 type Periods struct {
 	Runs  time.Duration // the run with all it has
-	Files time.Duration // only its files in the store
+	Files time.Duration // only its files
+}
+
+func (p Periods) due(now time.Time) run.Due {
+	var due run.Due
+	if p.Runs > 0 {
+		due.Runs = now.Add(-p.Runs)
+	}
+	if p.Files > 0 {
+		due.Files = now.Add(-p.Files)
+	}
+	return due
 }
 
 type Deps struct {
 	Projects  Projects
 	Schedules Schedules
 	Runs      Runs
-	Records   Records
 	Files     Files
+	Metrics   Metrics
 	Periods   Periods
 }
 
@@ -64,15 +75,12 @@ func New(d Deps) *Deleter { return &Deleter{d: d} }
 
 func (*Deleter) Name() string { return "runs" }
 
-// plan is what is due in one project.
-type plan struct {
-	projectID string
-	runs      []string // go with all they have
-	files     []string // lose their stored files
-}
+// batch is how many runs one statement marks or reads.
+const batch = 200
 
-// Run deletes what is due now. A failure ends neither the pass nor the other
-// projects; the errors come back together.
+// Run marks what is due now and deletes what is marked, until nothing is left.
+// A failure ends neither the pass nor another project; the errors come back
+// together.
 func (d *Deleter) Run(ctx context.Context, now time.Time) (retention.Result, error) {
 	done := retention.Result{}
 	projects, err := d.d.Projects.List(ctx)
@@ -81,121 +89,84 @@ func (d *Deleter) Run(ctx context.Context, now time.Time) (retention.Result, err
 	}
 	var errs []error
 	for _, p := range projects {
-		due, err := d.expired(ctx, p.ID, now)
-		if err != nil {
+		if err := markAll(func() (int, error) { return d.d.Runs.MarkDue(ctx, p.ID, d.d.Periods.due(now), batch) }); err != nil {
 			errs = append(errs, fmt.Errorf("project %s: %w", p.ID, err))
-			continue
 		}
-		errs = append(errs, d.delete(ctx, due, done))
 	}
 	schedules, err := d.d.Schedules.ListWithMaxRuns(ctx)
 	if err != nil {
-		return done, errors.Join(append(errs, fmt.Errorf("list schedules: %w", err))...)
+		errs = append(errs, fmt.Errorf("list schedules: %w", err))
 	}
 	for _, sc := range schedules {
-		due, err := d.overflow(ctx, sc)
-		if err != nil {
+		if err := markAll(func() (int, error) { return d.d.Runs.MarkOver(ctx, sc.ProjectID, sc.ID, sc.MaxRuns, batch) }); err != nil {
 			errs = append(errs, fmt.Errorf("project %s, schedule %s: %w", sc.ProjectID, sc.ID, err))
-			continue
 		}
-		errs = append(errs, d.delete(ctx, due, done))
+	}
+	for _, p := range projects {
+		if err := d.deleteMarked(ctx, p.ID, now, done); err != nil {
+			errs = append(errs, fmt.Errorf("project %s: %w", p.ID, err))
+		}
 	}
 	return done, errors.Join(errs...)
 }
 
-// expired chooses the runs of a project whose period is over.
-func (d *Deleter) expired(ctx context.Context, projectID string, now time.Time) (plan, error) {
-	due := plan{projectID: projectID}
-	p := d.d.Periods
-	shortest := p.Runs
-	if p.Files > 0 && (shortest <= 0 || p.Files < shortest) {
-		shortest = p.Files
-	}
-	if shortest <= 0 {
-		return due, nil
-	}
-	ended, err := d.d.Runs.ListTerminalBefore(ctx, projectID, now.Add(-shortest))
-	if err != nil || len(ended) == 0 {
-		return due, err
-	}
-	held, err := d.d.Records.HeldRuns(ctx, projectID)
-	if err != nil {
-		return due, err
-	}
-	for _, r := range ended {
-		switch {
-		case held[r.ID]:
-		case p.Runs > 0 && r.EndedAt.Before(now.Add(-p.Runs)):
-			due.runs = append(due.runs, r.ID)
-		case p.Files > 0 && r.EndedAt.Before(now.Add(-p.Files)):
-			due.files = append(due.files, r.ID)
+func markAll(mark func() (int, error)) error {
+	for {
+		if n, err := mark(); err != nil || n < batch {
+			return err
 		}
 	}
-	return due, nil
 }
 
-// scheduleBatch bounds the runs of a schedule one pass looks at beyond those it
-// keeps: a limit just set on a schedule with a long history drains over several.
-const scheduleBatch = 200
-
-// overflow chooses the runs beyond a schedule's max_runs. The newest that ended
-// are kept. A run still going takes no place among them, a held one does.
-func (d *Deleter) overflow(ctx context.Context, sc *schedule.Schedule) (plan, error) {
-	due := plan{projectID: sc.ProjectID}
-	newest, err := d.d.Runs.List(ctx, sc.ProjectID, run.RunFilter{
-		ScheduleID: sc.ID,
-		Query:      listing.Query{Limit: sc.MaxRuns + scheduleBatch},
-	})
-	if err != nil {
-		return due, err
-	}
-	kept := 0
-	var over []string
-	for _, r := range newest.Items {
-		if r.EndedAt == nil || r.Status == run.StatusRunning {
-			continue
-		}
-		if kept < sc.MaxRuns {
-			kept++
-			continue
-		}
-		over = append(over, r.ID)
-	}
-	if len(over) == 0 {
-		return due, nil
-	}
-	held, err := d.d.Records.HeldRuns(ctx, sc.ProjectID)
-	if err != nil {
-		return due, err
-	}
-	for _, id := range over {
-		if !held[id] {
-			due.runs = append(due.runs, id)
-		}
-	}
-	return due, nil
-}
-
-// delete does what the plan says and adds it to done.
-func (d *Deleter) delete(ctx context.Context, due plan, done retention.Result) error {
+// deleteMarked goes once over every marked run of a project and adds what it
+// deleted to done.
+func (d *Deleter) deleteMarked(ctx context.Context, projectID string, now time.Time, done retention.Result) error {
 	var errs []error
-	for _, id := range due.runs {
-		if err := d.d.Records.DeleteRun(ctx, due.projectID, id); err != nil {
-			errs = append(errs, fmt.Errorf("delete run %s: %w", id, err))
+	after := ""
+	for {
+		marked, err := d.d.Runs.Deleting(ctx, projectID, after, batch)
+		if err != nil {
+			return errors.Join(append(errs, err)...)
+		}
+		var whole []string
+		for _, r := range marked {
+			after = r.ID
+			if err := d.d.Files.DeleteRun(ctx, projectID, r.ID); err != nil {
+				errs = append(errs, fmt.Errorf("files of run %s: %w", r.ID, err))
+				continue
+			}
+			if r.Deletion == run.DeletionRun {
+				whole = append(whole, r.ID)
+				continue
+			}
+			if err := d.d.Runs.FilesDeleted(ctx, projectID, r.ID, now); err != nil {
+				errs = append(errs, fmt.Errorf("run %s: %w", r.ID, err))
+				continue
+			}
+			done["run_files"]++
+		}
+		if len(whole) > 0 {
+			errs = append(errs, d.deleteRecords(ctx, projectID, whole, done))
+		}
+		if len(marked) < batch {
+			return errors.Join(errs...)
+		}
+	}
+}
+
+// deleteRecords deletes what is left of runs without files: their metrics, then
+// their rows.
+func (d *Deleter) deleteRecords(ctx context.Context, projectID string, ids []string, done retention.Result) error {
+	if err := d.d.Metrics.PurgeRuns(ctx, projectID, ids); err != nil {
+		return err
+	}
+	var errs []error
+	for _, id := range ids {
+		if err := d.d.Runs.DeleteRun(ctx, projectID, id); err != nil {
+			errs = append(errs, fmt.Errorf("run %s: %w", id, err))
 			continue
 		}
 		done["runs"]++
-		if err := d.d.Files.DeleteRun(ctx, due.projectID, id); err != nil {
-			errs = append(errs, fmt.Errorf("delete files of run %s: %w", id, err))
-		}
-	}
-	for _, id := range due.files {
-		found, err := d.d.Files.Delete(ctx, objectkey.Run(due.projectID, id))
-		if err != nil {
-			errs = append(errs, fmt.Errorf("delete files of run %s: %w", id, err))
-		} else if found {
-			done["run_files"]++
-		}
 	}
 	return errors.Join(errs...)
 }

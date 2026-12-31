@@ -95,7 +95,7 @@ type App struct {
 	startedAt          time.Time // wall-clock when New() ran; used for misfire detection
 	runs               *runlifecycle.Manager
 	files              *projectfiles.Files
-	retention          *retention.Runner    // run from runCleanup
+	retention          *retention.Runner
 	mlflowClients      mlflow.ClientFactory // per-integration MLflow REST client factory; used by both the dispatcher (piper.go's New) and the Integrations REST handler's connection-test endpoint (member_project.go)
 
 	stopCtx context.CancelFunc // cancels ctx on Close
@@ -448,7 +448,7 @@ func New(cfg Config) (*App, error) {
 
 	p.retention = retention.NewRunner(
 		rundelete.New(rundelete.Deps{
-			Projects: repos.Project, Schedules: repos.Schedule, Runs: repos.Run, Records: repos, Files: p.files,
+			Projects: repos.Project, Schedules: repos.Schedule, Runs: repos, Files: p.files, Metrics: stats,
 			Periods: rundelete.Periods{Runs: cfg.Retention.RunTTL, Files: cfg.Retention.ArtifactTTL},
 		}),
 		retention.Purge("metrics", metricsTTL(cfg.Stats.Metrics), func(ctx context.Context, cutoff time.Time) (int64, error) {
@@ -457,6 +457,7 @@ func New(cfg Config) (*App, error) {
 		retention.Purge("notebook_history", cfg.Retention.NotebookHistoryTTL, repos.Notebook.PurgeHistoryBefore),
 		retention.Purge("service_history", cfg.Retention.ServiceHistoryTTL, repos.Serving.PurgeHistoryBefore),
 		retention.Purge("prepared", *cfg.Runtime.Baremetal.PreparedTTL, p.files.DeletePreparedBefore),
+		retention.Step("database_bytes", repos.ReleaseSpace), // after what the others deleted
 	)
 
 	p.SetBackend(pipelineRuntime.backend)
@@ -551,10 +552,14 @@ func New(cfg Config) (*App, error) {
 		slog.Warn("load schedules from repo failed", "err", err)
 	}
 
-	p.wg.Add(2)
+	p.wg.Add(3)
 	go func() {
 		defer p.wg.Done()
-		p.runCleanup(p.ctx)
+		p.recoverLoop(p.ctx)
+	}()
+	go func() {
+		defer p.wg.Done()
+		p.retention.Loop(p.ctx)
 	}()
 	go func() { // a model may have to be fetched first
 		defer p.wg.Done()
@@ -563,38 +568,25 @@ func New(cfg Config) (*App, error) {
 	return p, nil
 }
 
-// recoveryReconcileEvery bounds how often runCleanup's periodic pass re-runs
-// recoverInterruptedRuns as a DB-truth reconciler (in addition to its one
-// mandatory call at startup) — every recoveryReconcileEvery'th 15s tick, i.e.
-// every 5 minutes. This is what closes the durability gap a permanently
-// failed run-finalizing write would otherwise leave open indefinitely: a run
-// whose terminal DB write exhausted all of persistWithRetry's attempts is
-// gone from Queue.runs and would otherwise stay stuck non-terminal in the DB
-// until the next process restart. recoverInterruptedRuns's IsTracking guard makes it safe to call
-// repeatedly — it only acts on rows the DB says are still running but that
-// this Queue instance is no longer actively tracking.
-const recoveryReconcileEvery = 20
+// recoverEvery is how often runs the queue lost are looked for, next to once at
+// the start: a run whose last write failed for good is gone from the queue and
+// would stay running in the database. A run the queue tracks is left alone.
+const recoverEvery = 5 * time.Minute
 
-// runCleanup periodically applies retention and continues runs the queue lost.
-func (p *App) runCleanup(ctx context.Context) {
-	ticker := time.NewTicker(15 * time.Second)
+func (p *App) recoverLoop(ctx context.Context) {
+	ticker := time.NewTicker(recoverEvery)
 	defer ticker.Stop()
-	var tick int
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			tick++
-			p.retention.Run(ctx)
-			if tick%recoveryReconcileEvery == 0 {
-				p.runs.RecoverInterruptedRuns(ctx)
-			}
+			p.runs.RecoverInterruptedRuns(ctx)
 		}
 	}
 }
 
-// metricsBatch bounds the metrics one pass deletes.
+// metricsBatch bounds the metrics one statement deletes.
 const metricsBatch = 1000
 
 // metricsTTL is how long the built-in database keeps metrics, by their own time
@@ -686,7 +678,7 @@ func (p *App) Close() error {
 	if err := p.queue.Close(drainCtx); err != nil {
 		slog.Warn("queue drain did not finish before shutdown grace expired", "err", err)
 	}
-	p.stopCtx() // cancel runCleanup and the project mutations still running — also cancels notebookExecutions' background context
+	p.stopCtx() // cancel the loops and the project mutations still running — also cancels notebookExecutions' background context
 	p.wg.Wait()
 	// Wait for any in-flight NotebookExecution runs to observe the
 	// cancellation above and unwind before the DB closes underneath them.

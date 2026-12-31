@@ -20,7 +20,7 @@ func NewRunRepo(exec *dbstore.Executor[*sqlx.DB], source string) run.Repository 
 	return &runRepo{Source: sqlxadapter.NewSource(source, exec)}
 }
 
-const runSelectCols = `project_id, id, name, schedule_id, experiment, pipeline_name, pipeline_version, status, started_at, ended_at, scheduled_at, data_interval_end, pipeline_yaml, params_json, created_by, template_version_id, ` + listsql.RunNames
+const runSelectCols = `project_id, id, name, schedule_id, experiment, pipeline_name, pipeline_version, status, started_at, ended_at, scheduled_at, data_interval_end, pipeline_yaml, params_json, created_by, template_version_id, deletion, files_deleted_at, ` + listsql.RunNames
 
 func (r *runRepo) Create(ctx context.Context, row *run.Run) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
@@ -54,22 +54,6 @@ func (r *runRepo) List(ctx context.Context, projectID string, f run.RunFilter) (
 	where := listsql.InProject(projectID).Equal("experiment", f.Experiment).Equal("pipeline_name", f.PipelineName).
 		Equal("schedule_id", f.ScheduleID).Equal("status", f.Status)
 	return listsql.Read[*run.Run](ctx, r, listsql.Runs, runSelectCols, where, f.Query)
-}
-
-func (r *runRepo) ListTerminalBefore(ctx context.Context, projectID string, cutoff time.Time) ([]*run.Run, error) {
-	var out []*run.Run
-	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		return db.SelectContext(ctx, &out,
-			`SELECT `+runSelectCols+` FROM runs
-			 WHERE project_id=? AND ended_at IS NOT NULL AND ended_at<?
-			   AND status<>'running'
-			 ORDER BY ended_at ASC`,
-			projectID, cutoff)
-	})
-	if out == nil {
-		out = []*run.Run{}
-	}
-	return out, err
 }
 
 func (r *runRepo) ListExperiments(ctx context.Context, projectID string, f run.ExperimentFilter) (listing.Page[run.ExperimentSummary], error) {
@@ -116,7 +100,7 @@ func (r *runRepo) ReopenFailed(ctx context.Context, projectID, id string) (bool,
 		}
 		defer func() { _ = tx.Rollback() }()
 		res, err := tx.ExecContext(ctx,
-			`UPDATE runs SET status='running', ended_at=NULL WHERE project_id=? AND id=? AND status='failed'`,
+			`UPDATE runs SET status='running', ended_at=NULL WHERE project_id=? AND id=? AND status='failed' AND deletion=''`,
 			projectID, id)
 		if err != nil {
 			return err

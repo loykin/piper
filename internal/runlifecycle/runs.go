@@ -435,6 +435,9 @@ func (m *Manager) RetryRun(ctx context.Context, projectID, runID string) error {
 	if r == nil {
 		return run.ErrNotFound
 	}
+	if !reopened && r.Deletion != "" {
+		return run.ErrDeleted
+	}
 	if !reopened {
 		return fmt.Errorf("the run is %s: %w", r.Status, run.ErrNotFailed)
 	}

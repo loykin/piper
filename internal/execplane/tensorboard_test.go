@@ -113,6 +113,10 @@ func TestTensorBoardRestartWithoutItsRun(t *testing.T) {
 	driver := &recordingServiceDriver{}
 	p.tensorboards = tensorboard.NewManager(p.repos.TensorBoard, driver, tensorboard.NewStatusSink(p.repos.TensorBoard))
 	projectID := project.DefaultID
+	seedArtifactRun(t, p, projectID, "run-1", time.Now())
+	if err := p.files.DeleteRun(ctx, projectID, "run-1"); err != nil {
+		t.Fatal(err)
+	}
 	if err := p.repos.TensorBoard.Create(ctx, &tensorboard.TensorBoard{ProjectID: projectID, Name: "gone", RunID: "run-1",
 		Status: tensorboard.StatusRunning, YAML: tensorBoardYAML("gone", "latest", "{}")}); err != nil {
 		t.Fatal(err)

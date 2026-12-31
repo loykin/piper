@@ -16,9 +16,12 @@ func TestPurge(t *testing.T) {
 		24 * time.Hour: now.Add(-24 * time.Hour),
 	} {
 		var cutoff time.Time
+		left := []int64{2, 1, 0} // in parts
 		job := Purge("x", ttl, func(_ context.Context, c time.Time) (int64, error) {
 			cutoff = c
-			return 3, nil
+			n := left[0]
+			left = left[1:]
+			return n, nil
 		})
 		deleted, err := job.Run(t.Context(), now)
 		if err != nil || !cutoff.Equal(want) || (deleted["x"] == 3) != (ttl > 0) {
@@ -31,7 +34,7 @@ func TestRunnerKeepsWhatEachJobDid(t *testing.T) {
 	boom := errors.New("boom")
 	var order []string
 	job := func(name string, n int64, err error) Job {
-		return Purge(name, time.Hour, func(context.Context, time.Time) (int64, error) {
+		return Step(name, func(context.Context) (int64, error) {
 			order = append(order, name)
 			return n, err
 		})

@@ -3,6 +3,7 @@ package statsstore
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"sync"
 	"testing"
@@ -81,6 +82,56 @@ func (b *memoryBackend) PurgeProjectMetrics(_ context.Context, projectID string)
 		}
 	}
 	return nil
+}
+
+func (b *memoryBackend) PurgeRunMetrics(_ context.Context, projectID string, runIDs []string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for id, point := range b.metrics {
+		if point.ProjectID == projectID && slices.Contains(runIDs, point.RunID) {
+			delete(b.metrics, id)
+		}
+	}
+	return nil
+}
+
+// Points of a deleted run that still wait for delivery must not come back.
+func TestSpooledBackendPurgesPendingPointsOfRuns(t *testing.T) {
+	backend := newMemoryBackend()
+	backend.fail = true
+	spool, err := openDiskSpool(t.TempDir(), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapped := newSpooledBackend(backend, spool)
+	defer wrapped.close()
+	ctx := context.Background()
+	point := func(project, run string) MetricPoint {
+		return MetricPoint{ProjectID: project, RunID: run, Ts: time.Now().UTC(), Key: "loss", Value: 1}
+	}
+	if err = wrapped.AppendMetrics(ctx, []MetricPoint{point("a", "gone"), point("a", "kept")}); err != nil {
+		t.Fatal(err)
+	}
+	if err = wrapped.AppendMetrics(ctx, []MetricPoint{point("b", "gone")}); err != nil {
+		t.Fatal(err)
+	}
+	if err = wrapped.PurgeRunMetrics(ctx, "a", []string{"gone", "other"}); err != nil {
+		t.Fatal(err)
+	}
+	records, err := spool.records()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	for _, record := range records {
+		for _, m := range record.record.Metrics {
+			left = append(left, m.ProjectID+"/"+m.RunID)
+		}
+	}
+	slices.Sort(left)
+	if !slices.Equal(left, []string{"a/kept", "b/gone"}) {
+		t.Fatalf("left = %v", left)
+	}
 }
 
 func TestSpooledBackendPurgesPendingRecords(t *testing.T) {

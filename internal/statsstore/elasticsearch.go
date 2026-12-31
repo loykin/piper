@@ -145,6 +145,10 @@ func (b *elasticsearchBackend) search(ctx context.Context, index string, query a
 func (b *elasticsearchBackend) PurgeProjectMetrics(ctx context.Context, projectID string) error {
 	return b.deleteByQuery(ctx, b.metricsIndex, map[string]any{"term": map[string]string{"project_id": projectID}})
 }
+func (b *elasticsearchBackend) PurgeRunMetrics(ctx context.Context, projectID string, runIDs []string) error {
+	return b.deleteByQuery(ctx, b.metricsIndex, map[string]any{"bool": map[string]any{"filter": []any{
+		map[string]any{"term": map[string]string{"project_id": projectID}}, map[string]any{"terms": map[string][]string{"run_id": runIDs}}}}})
+}
 func (b *elasticsearchBackend) deleteByQuery(ctx context.Context, index string, q any) error {
 	body, _ := jsonBody(map[string]any{"query": q})
 	_, err := b.http.request(ctx, http.MethodPost, index+"/_delete_by_query", url.Values{"conflicts": {"proceed"}, "ignore_unavailable": {"true"}}, body, "application/json")

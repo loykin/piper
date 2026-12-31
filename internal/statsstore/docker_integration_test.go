@@ -61,6 +61,10 @@ func TestDockerElasticsearchIntegration(t *testing.T) {
 		t.Fatalf("second cursor page=%+v err=%v", pageTwo, err)
 	}
 	checkLatestAcrossSteps(t, backend, project)
+	if err = backend.PurgeRunMetrics(ctx, project, []string{"run", "none"}); err != nil {
+		t.Fatal(err)
+	}
+	eventuallyEmptyMetrics(t, backend, MetricQuery{ProjectID: project, RunID: "run", StepName: "step", Limit: 10})
 	if err = backend.PurgeProjectMetrics(ctx, project); err != nil {
 		t.Fatal(err)
 	}
@@ -99,6 +103,10 @@ func TestDockerClickHouseIntegration(t *testing.T) {
 		t.Fatalf("next=%+v err=%v", next, err)
 	}
 	checkLatestAcrossSteps(t, backend, project)
+	if err = backend.PurgeRunMetrics(ctx, project, []string{"run", "none"}); err != nil {
+		t.Fatal(err)
+	}
+	eventuallyEmptyMetrics(t, backend, MetricQuery{ProjectID: project, RunID: "run", StepName: "step", Limit: 10})
 	if err = backend.PurgeProjectMetrics(ctx, project); err != nil {
 		t.Fatal(err)
 	}
@@ -138,6 +146,10 @@ func TestDockerInfluxDBIntegration(t *testing.T) {
 		t.Fatalf("second cursor page=%+v err=%v", second, err)
 	}
 	checkLatestAcrossSteps(t, backend, project)
+	if err = backend.PurgeRunMetrics(ctx, project, []string{"run", "none"}); err != nil {
+		t.Fatal(err)
+	}
+	eventuallyEmptyMetrics(t, backend, MetricQuery{ProjectID: project, RunID: "run", StepName: "step", Limit: 10})
 	if err = backend.PurgeProjectMetrics(ctx, project); err != nil {
 		t.Fatal(err)
 	}

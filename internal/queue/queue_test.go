@@ -92,9 +92,6 @@ func (r *memoryRunRepo) ListPipelines(context.Context, string, string, listing.Q
 func (r *memoryRunRepo) ListExperiments(context.Context, string, run.ExperimentFilter) (listing.Page[run.ExperimentSummary], error) {
 	return listing.Page[run.ExperimentSummary]{}, nil
 }
-func (r *memoryRunRepo) ListTerminalBefore(context.Context, string, time.Time) ([]*run.Run, error) {
-	return nil, nil
-}
 
 type memoryStepRepo struct {
 	mu    sync.Mutex
@@ -820,8 +817,7 @@ func TestCancelRemovesQueuedRunAndMarksStepsCanceled(t *testing.T) {
 }
 
 // TestIsTrackingReflectsRunsMap verifies the read-only membership check the
-// periodic DB-truth reconciler (piper.go's recoverInterruptedRuns, called
-// repeatedly by runCleanup) relies on to avoid double-adding a run this
+// periodic pass (runlifecycle.RecoverInterruptedRuns) relies on to avoid double-adding a run this
 // Queue instance is still actively processing.
 func TestIsTrackingReflectsRunsMap(t *testing.T) {
 	ctx := context.Background()

@@ -173,7 +173,8 @@ func (s *diskSpool) ack(record namedSpoolRecord) error {
 	return syncDir(s.dir)
 }
 
-func (s *diskSpool) purge(projectID string) error {
+// purge drops the waiting points that gone selects.
+func (s *diskSpool) purge(gone func(MetricPoint) bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entries, err := os.ReadDir(s.dir)
@@ -195,7 +196,7 @@ func (s *diskSpool) purge(projectID string) error {
 		}
 		metrics := record.Metrics[:0]
 		for _, point := range record.Metrics {
-			if point.ProjectID != projectID {
+			if !gone(point) {
 				metrics = append(metrics, point)
 			}
 		}

@@ -87,7 +87,9 @@ func (b *clickhouseBackend) AppendMetrics(ctx context.Context, points []MetricPo
 	return err
 }
 
-func chQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", "\\'") + "'" }
+func chQuote(value string) string {
+	return "'" + strings.ReplaceAll(strings.ReplaceAll(value, `\`, `\\`), "'", `\'`) + "'"
+}
 func chWhere(projectID, runID, step string, after int64, since, until time.Time) string {
 	parts := []string{"project_id=" + chQuote(projectID), "run_id=" + chQuote(runID), "id>" + strconv.FormatInt(after, 10)}
 	if step != "" {
@@ -139,6 +141,13 @@ func (b *clickhouseBackend) QueryMetrics(ctx context.Context, q MetricQuery) (Me
 }
 func (b *clickhouseBackend) PurgeProjectMetrics(ctx context.Context, projectID string) error {
 	return b.purge(ctx, b.metricsTable, "project_id="+chQuote(projectID))
+}
+func (b *clickhouseBackend) PurgeRunMetrics(ctx context.Context, projectID string, runIDs []string) error {
+	quoted := make([]string, len(runIDs))
+	for i, id := range runIDs {
+		quoted[i] = chQuote(id)
+	}
+	return b.purge(ctx, b.metricsTable, "project_id="+chQuote(projectID)+" AND run_id IN ("+strings.Join(quoted, ",")+")")
 }
 func (b *clickhouseBackend) purge(ctx context.Context, table, where string) error {
 	sql := fmt.Sprintf("ALTER TABLE %s.%s DELETE WHERE %s", b.database, table, where)

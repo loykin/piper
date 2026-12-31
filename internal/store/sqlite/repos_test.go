@@ -489,7 +489,7 @@ func TestTensorBoardRepo_SQLite(t *testing.T) {
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { _ = repos.Close() })
-	repotest.TensorBoardRepoSuite(t, repos.Project, repos.TensorBoard)
+	repotest.TensorBoardRepoSuite(t, repos.Project, repos.Run, repos.TensorBoard)
 }
 
 func TestLists_SQLite(t *testing.T) {

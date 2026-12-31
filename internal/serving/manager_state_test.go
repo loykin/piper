@@ -23,19 +23,11 @@ type stateTestRepo struct {
 	statusWrites []string
 }
 
-func (r *stateTestRepo) Create(_ context.Context, svc *Service) error {
-	r.service = cloneService(svc)
-	return nil
-}
 func (r *stateTestRepo) Get(_ context.Context, _, name string) (*Service, error) {
 	if r.service == nil || r.service.Name != name {
 		return nil, nil
 	}
 	return cloneService(r.service), nil
-}
-func (r *stateTestRepo) Update(_ context.Context, svc *Service) error {
-	r.service = cloneService(svc)
-	return nil
 }
 func (r *stateTestRepo) Upsert(_ context.Context, svc *Service) error {
 	r.service = cloneService(svc)

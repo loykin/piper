@@ -30,22 +30,13 @@ type Handle struct {
 }
 
 // Exit is the terminal state returned by Wait.
-// Exactly one of Result or InfraFailure is set, unless the driver read the
-// result file and returned it directly in Result.
+// Exactly one of Result or InfraFailure is set.
 type Exit struct {
-	// Result is set when the driver could parse the AgentResult itself
-	// (Docker copies the result file out of the container).
-	// When set it is authoritative; ResultPath is ignored.
+	// Result is what the agent wrote. The driver reads it and leaves no file.
 	Result *proto.TaskResult
-
-	// ResultPath is the HOST-side path to the AgentResult JSON file written
-	// by piper agent exec. The caller reads this file to get the result.
-	// Empty when Result is already set or when InfraFailure occurred.
-	ResultPath string
 
 	// InfraFailure is set when the runtime infrastructure failed (OOM, SIGKILL
 	// without writing a result file, container disappeared, etc.).
-	// Nil means the result file or Result field is authoritative.
 	InfraFailure error
 }
 
@@ -78,8 +69,7 @@ type ExecSpec struct {
 // Implementations are responsible for:
 //   - Translating ExecSpec into runtime-specific configuration (paths, mounts, args)
 //   - Calling BuildAgentExec internally with the correct environment-side paths
-//   - Returning the result through Exit: a HOST-side ResultPath, or a parsed
-//     Result when the result never lands on the host
+//   - Reading the agent's result and returning it through Exit
 //
 // Implementations must be safe for concurrent use.
 type Driver interface {
@@ -89,8 +79,7 @@ type Driver interface {
 	Start(ctx context.Context, task *proto.Task, spec ExecSpec) (Handle, error)
 
 	// Wait blocks until the execution unit reaches a terminal state or ctx
-	// is cancelled. The returned Exit contains either a parsed Result or a
-	// host-side ResultPath that the caller should read.
+	// is cancelled.
 	Wait(ctx context.Context, handle Handle) (Exit, error)
 
 	// Stop signals the execution unit to stop and waits up to grace for a

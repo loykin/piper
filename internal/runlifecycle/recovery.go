@@ -54,7 +54,7 @@ func (m *Manager) ListRunsAcrossProjects(ctx context.Context, filter run.RunFilt
 
 // RecoverInterruptedRuns continues the DB-"running" runs the in-memory queue
 // does not have: after a server restart, and in the periodic reconcile pass
-// (execplane's runCleanup), which leaves the runs the queue tracks alone.
+// (execplane's recoverLoop), which leaves the runs the queue tracks alone.
 func (m *Manager) RecoverInterruptedRuns(ctx context.Context) {
 	runs, err := m.ListRunsAcrossProjects(ctx, run.RunFilter{Status: run.StatusRunning})
 	if err != nil {

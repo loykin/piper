@@ -305,9 +305,6 @@ func (r *fakeRunRepo) FinalizeStatusCAS(_ context.Context, _, id, to string, _ *
 func (r *fakeRunRepo) GetLatestSuccessful(context.Context, string, string) (*run.Run, error) {
 	return nil, nil
 }
-func (r *fakeRunRepo) ListTerminalBefore(context.Context, string, time.Time) ([]*run.Run, error) {
-	return nil, nil
-}
 
 type fakeStepRepo struct{}
 

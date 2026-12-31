@@ -13,6 +13,7 @@ import (
 	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/store/listsql"
+	"github.com/loykin/piper/internal/store/runsql"
 )
 
 type servingRepo struct{ sqlxadapter.Source }
@@ -22,19 +23,6 @@ func NewServingRepo(exec *dbstore.Executor[*sqlx.DB], source string) serving.Rep
 }
 
 const serviceSelectCols = `project_id, name, run_id, artifact, status, reason, endpoint, namespace, yaml, created_by, created_at, updated_at`
-
-func (r *servingRepo) Create(ctx context.Context, svc *serving.Service) error {
-	now := time.Now()
-	svc.CreatedAt = now
-	svc.UpdatedAt = now
-	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`INSERT INTO services (project_id, name, run_id, artifact, status, reason, endpoint, namespace, yaml, created_by, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-		_, err := db.ExecContext(ctx, q,
-			svc.ProjectID, svc.Name, svc.RunID, svc.Artifact, svc.Status, svc.Reason, svc.Endpoint, svc.Namespace, svc.YAML, svc.CreatedBy, svc.CreatedAt, svc.UpdatedAt)
-		return err
-	})
-}
 
 func (r *servingRepo) Get(ctx context.Context, projectID, name string) (*serving.Service, error) {
 	var svc serving.Service
@@ -51,27 +39,20 @@ func (r *servingRepo) Get(ctx context.Context, projectID, name string) (*serving
 	return &svc, nil
 }
 
-func (r *servingRepo) Update(ctx context.Context, svc *serving.Service) error {
-	svc.UpdatedAt = time.Now()
-	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`UPDATE services SET run_id=?, artifact=?, status=?, reason=?, endpoint=?, namespace=?, yaml=?, updated_at=? WHERE project_id=? AND name=?`)
-		_, err := db.ExecContext(ctx, q,
-			svc.RunID, svc.Artifact, svc.Status, svc.Reason, svc.Endpoint, svc.Namespace, svc.YAML, svc.UpdatedAt, svc.ProjectID, svc.Name)
-		return err
-	})
-}
-
 func (r *servingRepo) Upsert(ctx context.Context, svc *serving.Service) error {
 	now := time.Now()
 	svc.UpdatedAt = now
-	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
-		q := db.Rebind(`INSERT INTO services (project_id, name, run_id, artifact, status, reason, endpoint, namespace, yaml, created_by, created_at, updated_at)
+	return r.RunTx(ctx, func(ctx context.Context, tx *sqlx.Tx) error {
+		if err := runsql.Use(ctx, tx, svc.ProjectID, svc.RunID); err != nil {
+			return err
+		}
+		q := tx.Rebind(`INSERT INTO services (project_id, name, run_id, artifact, status, reason, endpoint, namespace, yaml, created_by, created_at, updated_at)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 ON CONFLICT(project_id, name) DO UPDATE SET
 			 	run_id=EXCLUDED.run_id, artifact=EXCLUDED.artifact, status=EXCLUDED.status, reason=EXCLUDED.reason,
 				endpoint=EXCLUDED.endpoint, namespace=EXCLUDED.namespace, yaml=EXCLUDED.yaml,
 				created_by=EXCLUDED.created_by, created_at=EXCLUDED.created_at, updated_at=EXCLUDED.updated_at`)
-		_, err := db.ExecContext(ctx, q,
+		_, err := tx.ExecContext(ctx, q,
 			svc.ProjectID, svc.Name, svc.RunID, svc.Artifact, svc.Status, svc.Reason, svc.Endpoint, svc.Namespace, svc.YAML, svc.CreatedBy, now, now)
 		return err
 	})

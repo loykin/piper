@@ -13,7 +13,8 @@ func (stubBackend) AppendMetrics(context.Context, []MetricPoint) error { return 
 func (stubBackend) QueryMetrics(context.Context, MetricQuery) (MetricPage, error) {
 	return MetricPage{}, nil
 }
-func (stubBackend) PurgeProjectMetrics(context.Context, string) error { return nil }
+func (stubBackend) PurgeProjectMetrics(context.Context, string) error       { return nil }
+func (stubBackend) PurgeRunMetrics(context.Context, string, []string) error { return nil }
 
 type metricPurgeBackend struct{ projects []string }
 
@@ -21,6 +22,7 @@ func (*metricPurgeBackend) AppendMetrics(context.Context, []MetricPoint) error {
 func (*metricPurgeBackend) QueryMetrics(context.Context, MetricQuery) (MetricPage, error) {
 	return MetricPage{}, nil
 }
+func (*metricPurgeBackend) PurgeRunMetrics(context.Context, string, []string) error { return nil }
 func (b *metricPurgeBackend) PurgeProjectMetrics(_ context.Context, projectID string) error {
 	b.projects = append(b.projects, projectID)
 	return nil

@@ -7,17 +7,21 @@ import (
 
 	"github.com/loykin/piper/internal/folderserver"
 	"github.com/loykin/piper/internal/listing"
+	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/tensorboard"
 )
 
 // TensorBoardRepoSuite exercises tensorboard.Repository.
-func TensorBoardRepoSuite(t *testing.T, projects project.ExecutionRepository, repo tensorboard.Repository) {
+func TensorBoardRepoSuite(t *testing.T, projects project.ExecutionRepository, runs run.Repository, repo tensorboard.Repository) {
 	t.Helper()
 	ctx := context.Background()
 	const a, b = "tensorboard-a", "tensorboard-b"
 	for _, id := range []string{a, b} {
 		if err := projects.Create(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if err := runs.Create(ctx, &run.Run{ID: "run-1", ProjectID: id, PipelineName: "p", Status: run.StatusSuccess}); err != nil {
 			t.Fatal(err)
 		}
 	}

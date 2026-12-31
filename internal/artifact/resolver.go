@@ -71,7 +71,7 @@ func (r *Resolver) Upload(ctx context.Context, projectID, name string) (Folder, 
 
 // Artifact returns the folder a names in projectID. The run is looked up only in
 // projectID, so another project's run id is ErrNotFound, as is a folder without
-// objects.
+// objects; run.ErrDeleted for a run whose files are deleted.
 func (r *Resolver) Artifact(ctx context.Context, projectID string, a Ref) (Folder, error) {
 	for _, s := range []string{a.Step, a.Artifact} {
 		if err := objectkey.CheckSegment(s); err != nil {
@@ -96,6 +96,9 @@ func (r *Resolver) Artifact(ctx context.Context, projectID string, a Ref) (Folde
 		if rec == nil {
 			return Folder{}, notFound{fmt.Sprintf("artifact %s/%s/%s of run %s not found", a.Pipeline, a.Step, a.Artifact, a.Run)}
 		}
+	}
+	if rec.Deletion != "" {
+		return Folder{}, fmt.Errorf("artifact %s/%s/%s of run %s: %w", a.Pipeline, a.Step, a.Artifact, rec.ID, run.ErrDeleted)
 	}
 	key := objectkey.Artifact(projectID, rec.ID, a.Step, a.Artifact)
 	objs, err := r.store.List(ctx, key+"/", "")

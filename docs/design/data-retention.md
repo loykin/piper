@@ -1,6 +1,6 @@
 # Deleting old data
 
-> Status: Proposed. Step 1 of the order of work (the structure) is done.
+> Status: Proposed. Steps 1 and 2 of the order of work are done.
 
 ## Problem
 

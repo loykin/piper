@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -156,7 +157,16 @@ func (b *spooledBackend) PurgeProjectMetrics(ctx context.Context, projectID stri
 	if err := b.metrics.PurgeProjectMetrics(ctx, projectID); err != nil {
 		return err
 	}
-	return b.spool.purge(projectID)
+	return b.spool.purge(func(p MetricPoint) bool { return p.ProjectID == projectID })
+}
+
+func (b *spooledBackend) PurgeRunMetrics(ctx context.Context, projectID string, runIDs []string) error {
+	b.deliveryMu.Lock()
+	defer b.deliveryMu.Unlock()
+	if err := b.metrics.PurgeRunMetrics(ctx, projectID, runIDs); err != nil {
+		return err
+	}
+	return b.spool.purge(func(p MetricPoint) bool { return p.ProjectID == projectID && slices.Contains(runIDs, p.RunID) })
 }
 
 func (b *spooledBackend) setError(err error) {

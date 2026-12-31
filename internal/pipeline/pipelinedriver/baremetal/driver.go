@@ -39,11 +39,10 @@ type runtimeMetadata struct {
 
 // activeJob tracks an in-flight subprocess.
 type activeJob struct {
-	handle      pipelinedriver.Handle
-	doneCh      chan pipelinedriver.Exit
-	resultPath  string
-	taskPath    string
-	remoteStore bool
+	handle     pipelinedriver.Handle
+	doneCh     chan pipelinedriver.Exit
+	resultPath string
+	taskPath   string
 }
 
 // Driver is the bare-metal RuntimeDriver.
@@ -54,7 +53,6 @@ type Driver struct {
 	workRoot     string
 	piperBin     string
 	manager      *core.Manager
-	remoteStore  bool
 	preparedRoot string
 
 	mu     sync.Mutex
@@ -66,7 +64,6 @@ type Config struct {
 	MetaDir      string // directory for metadata + PID files; required, owned by the installation
 	WorkRoot     string // the steps' output root (ExecSpec.OutputDir), where the agents write their logs
 	PreparedRoot string // where steps keep prepared directories between runs (objectkey.PreparedRoot)
-	RemoteStore  bool   // true when using S3 or other remote artifact store
 	// PiperBin overrides the executable Start execs as piper agent exec.
 	// Test-only; empty (the default) preserves the real os.Executable() behavior.
 	PiperBin string
@@ -97,7 +94,6 @@ func New(cfg Config) (*Driver, error) {
 		workRoot:     cfg.WorkRoot,
 		piperBin:     piperBin,
 		manager:      mgr,
-		remoteStore:  cfg.RemoteStore,
 		preparedRoot: cfg.PreparedRoot,
 		active:       make(map[string]*activeJob),
 	}
@@ -150,11 +146,10 @@ func (d *Driver) Start(_ context.Context, task *proto.Task, spec pipelinedriver.
 
 	doneCh := make(chan pipelinedriver.Exit, 1)
 	aj := &activeJob{
-		handle:      handle,
-		doneCh:      doneCh,
-		resultPath:  resultPath,
-		taskPath:    taskPath,
-		remoteStore: d.remoteStore,
+		handle:     handle,
+		doneCh:     doneCh,
+		resultPath: resultPath,
+		taskPath:   taskPath,
 	}
 
 	d.mu.Lock()
@@ -219,6 +214,7 @@ func (d *Driver) Stop(_ context.Context, handle pipelinedriver.Handle, grace tim
 	}
 	_ = d.removeMetadata(handle.RuntimeKey)
 	_ = os.Remove(handle.TaskPath)
+	_ = os.Remove(handle.ResultPath)
 	d.mu.Lock()
 	delete(d.active, handle.RuntimeKey)
 	d.mu.Unlock()
@@ -245,11 +241,10 @@ func (d *Driver) Recover(_ context.Context, task *proto.Task, runtimeKey string)
 
 	d.mu.Lock()
 	d.active[runtimeKey] = &activeJob{
-		handle:      handle,
-		doneCh:      make(chan pipelinedriver.Exit, 1),
-		resultPath:  meta.ResultPath,
-		taskPath:    meta.TaskPath,
-		remoteStore: d.remoteStore,
+		handle:     handle,
+		doneCh:     make(chan pipelinedriver.Exit, 1),
+		resultPath: meta.ResultPath,
+		taskPath:   meta.TaskPath,
 	}
 	d.mu.Unlock()
 
@@ -264,7 +259,7 @@ func (d *Driver) Recover(_ context.Context, task *proto.Task, runtimeKey string)
 	})
 	status, statusErr := d.manager.Status(runtimeKey)
 	if err != nil || statusErr != nil || !status.Running {
-		d.onJobExit(runtimeKey, "failed")
+		d.onJobExit(runtimeKey)
 	} else {
 		handle.Deadline = task.Deadline
 	}
@@ -292,7 +287,7 @@ func (d *Driver) Logs(ctx context.Context, step proto.StepAttempt, runtimeKey, c
 
 // onJobExit is called by exitSink when a managed process exits.
 // evt.Record.Name == runtimeKey because we registered with that exact name.
-func (d *Driver) onJobExit(runtimeKey, status string) {
+func (d *Driver) onJobExit(runtimeKey string) {
 	d.mu.Lock()
 	aj := d.active[runtimeKey]
 	d.mu.Unlock()
@@ -304,22 +299,27 @@ func (d *Driver) onJobExit(runtimeKey, status string) {
 	_ = d.removeMetadata(runtimeKey)
 	_ = os.Remove(aj.taskPath)
 
-	exit := pipelinedriver.Exit{ResultPath: aj.resultPath}
-
-	if status == "failed" {
-		if _, err := os.Stat(aj.resultPath); os.IsNotExist(err) {
-			exit.InfraFailure = fmt.Errorf("process %q exited without result file", runtimeKey)
-			if d.remoteStore {
-				// Best-effort: clean staging dirs left by crashed agent.
-				slog.Debug("crash residue cleanup", "runtime_key", runtimeKey)
-			}
-		}
+	var exit pipelinedriver.Exit
+	if result, err := takeResult(aj.resultPath); err != nil {
+		exit.InfraFailure = fmt.Errorf("process %q exited without a result: %w", runtimeKey, err)
+	} else {
+		exit.Result = &result
 	}
 
 	select {
 	case aj.doneCh <- exit:
 	default:
 	}
+}
+
+// takeResult reads the agent's result file and removes it.
+func takeResult(path string) (proto.TaskResult, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return proto.TaskResult{}, err
+	}
+	_ = os.Remove(path)
+	return agent.ReadAgentResult(data)
 }
 
 // ── metadata helpers ─────────────────────────────────────────────────────────
@@ -364,7 +364,7 @@ func (s *exitSink) Send(_ context.Context, evt history.Event) error {
 		return nil
 	}
 	if s.driver != nil {
-		s.driver.onJobExit(evt.Record.Name, evt.Record.LastStatus)
+		s.driver.onJobExit(evt.Record.Name)
 	}
 	return nil
 }

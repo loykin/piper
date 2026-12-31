@@ -31,16 +31,8 @@ func newStubServingRepo(svcs ...*Service) *stubServingRepo {
 	return &stubServingRepo{services: m}
 }
 
-func (r *stubServingRepo) Create(_ context.Context, svc *Service) error {
-	r.services[svc.Name] = svc
-	return nil
-}
 func (r *stubServingRepo) Get(_ context.Context, _, name string) (*Service, error) {
 	return r.services[name], nil
-}
-func (r *stubServingRepo) Update(_ context.Context, svc *Service) error {
-	r.services[svc.Name] = svc
-	return nil
 }
 func (r *stubServingRepo) Upsert(_ context.Context, svc *Service) error {
 	r.services[svc.Name] = svc

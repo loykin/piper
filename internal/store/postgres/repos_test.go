@@ -4,18 +4,25 @@ package postgres_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/loykin/piper/internal/integration/mlflow"
+	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/serving"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/controlstore"
 	controlpostgres "github.com/loykin/piper/internal/store/controlstore/postgres"
 	"github.com/loykin/piper/internal/store/execstore"
 	"github.com/loykin/piper/internal/store/repotest"
 	"github.com/loykin/piper/internal/store/storetest"
+	"github.com/loykin/piper/internal/tensorboard"
 )
 
 // openPostgresRepos returns the execution plane of openPostgresPlanes.
@@ -299,7 +306,78 @@ func TestProjectCreatedAt_Postgres(t *testing.T) {
 
 func TestTensorBoardRepo_Postgres(t *testing.T) {
 	repos := openPostgresRepos(t)
-	repotest.TensorBoardRepoSuite(t, repos.Project, repos.TensorBoard)
+	repotest.TensorBoardRepoSuite(t, repos.Project, repos.Run, repos.TensorBoard)
 }
 
-func TestHolds_Postgres(t *testing.T) { storetest.Holds(t, openPostgresRepos(t)) }
+// Whoever is first wins, and never both: a run in use is whole, and a marked one
+// is used by nobody. Only here do they run at the same time.
+func TestMarkAndUseAtTheSameTime_Postgres(t *testing.T) {
+	repos := openPostgresRepos(t)
+	ctx := context.Background()
+	if err := repos.Project.Create(ctx, "p"); err != nil {
+		t.Fatal(err)
+	}
+	ended := time.Now().UTC().Add(-time.Hour)
+	used, marked := 0, 0
+	for i := range 60 {
+		id := fmt.Sprintf("r%d", i)
+		if err := repos.Run.Create(ctx, &run.Run{ID: id, ProjectID: "p", PipelineName: "x", Status: run.StatusRunning, StartedAt: ended}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repos.Run.FinalizeStatusCAS(ctx, "p", id, run.StatusFailed, &ended); err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		var uses [3]error
+		var reopened bool
+		start := make(chan struct{})
+		do := func(f func()) {
+			wg.Add(1)
+			// The one statement of a use is faster than the two of a mark.
+			wait := time.Duration(rand.IntN(3000)) * time.Microsecond
+			go func() { defer wg.Done(); <-start; time.Sleep(wait); f() }()
+		}
+		do(func() {
+			uses[0] = repos.Serving.Upsert(ctx, &serving.Service{ProjectID: "p", Name: "s" + id, RunID: id, Status: serving.StatusStopped})
+		})
+		do(func() {
+			uses[1] = repos.TensorBoard.Create(ctx, &tensorboard.TensorBoard{ProjectID: "p", Name: "t" + id, RunID: id, Status: tensorboard.StatusStopped})
+		})
+		if i%2 == 0 {
+			do(func() { reopened, uses[2] = repos.Run.ReopenFailed(ctx, "p", id) })
+		}
+		for range 2 {
+			do(func() {
+				if _, err := repos.MarkDue(ctx, "p", run.Due{Runs: time.Now()}, 10); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		close(start)
+		wg.Wait()
+		r, err := repos.Run.Get(ctx, "p", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inUse := uses[0] == nil || uses[1] == nil || reopened
+		if inUse == (r.Deletion != "") {
+			t.Fatalf("%s: uses %v, reopened %v, deletion %q", id, uses, reopened, r.Deletion)
+		}
+		for _, err := range uses {
+			if err != nil && !errors.Is(err, run.ErrDeleted) {
+				t.Fatal(err)
+			}
+		}
+		if inUse {
+			used++
+		} else {
+			marked++
+		}
+	}
+	if used == 0 || marked == 0 {
+		t.Errorf("used %d, marked %d: they never met", used, marked)
+	}
+	t.Logf("used %d, marked %d", used, marked)
+}
+
+func TestDeletion_Postgres(t *testing.T) { storetest.Deletion(t, openPostgresRepos(t)) }

@@ -24,6 +24,23 @@ const (
 	StepCanceled = "canceled"
 )
 
+// Values of Run.Deletion; "" is a whole run.
+const (
+	DeletionFiles     = "files"      // its files are being deleted
+	DeletionFilesDone = "files_done" // only its records are left
+	DeletionRun       = "run"        // all of it is being deleted, the row last
+)
+
+// Due is what of a run that ended before each time is deleted: all of it, or
+// only its files. A zero time is never.
+type Due struct{ Runs, Files time.Time }
+
+// Deleting is a run that has something left to delete.
+type Deleting struct {
+	ID       string `db:"id"`
+	Deletion string `db:"deletion"`
+}
+
 type Run struct {
 	ID        string `db:"id"`
 	ProjectID string `db:"project_id"`
@@ -52,6 +69,11 @@ type Run struct {
 	// YAML after the version is deleted, but Rerun, Retry and recovery need
 	// the version for its source snapshot.
 	TemplateVersionID string `db:"template_version_id"`
+	// Deletion is how far the deletion of the run is, one of Deletion*; it only
+	// moves forward, and internal/rundelete alone moves it. FilesDeletedAt is when
+	// its files were gone.
+	Deletion       string     `db:"deletion"`
+	FilesDeletedAt *time.Time `db:"files_deleted_at"`
 	// ScheduleName is read with the run; "" when its schedule is gone.
 	ScheduleName string `db:"schedule_name"`
 }

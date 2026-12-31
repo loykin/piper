@@ -21,9 +21,6 @@ type BaremetalBackendConfig struct {
 	Concurrency int
 	// PrepareStep is access.PrepareStep, called right before an attempt starts.
 	PrepareStep func(ctx context.Context, task *proto.Task) (access.StepPlan, error)
-	// RemoteStore is true when using S3 or other remote artifact store, for
-	// best-effort crash-residue cleanup logging in the baremetal driver.
-	RemoteStore bool
 	// WorkRoot is the steps' output root (objectkey.WorkRoot).
 	WorkRoot string
 	// PreparedRoot is where steps keep prepared directories (objectkey.PreparedRoot).
@@ -47,7 +44,6 @@ func NewBaremetalBackend(cfg BaremetalBackendConfig) (*BaremetalBackend, error) 
 			MetaDir:      cfg.MetaDir,
 			WorkRoot:     cfg.WorkRoot,
 			PreparedRoot: cfg.PreparedRoot,
-			RemoteStore:  cfg.RemoteStore,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("baremetal runtime backend: %w", err)

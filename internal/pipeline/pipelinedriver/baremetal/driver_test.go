@@ -111,8 +111,11 @@ func TestBaremetalDriverStartWaitTerminalCompletion(t *testing.T) {
 	if exit.InfraFailure != nil {
 		t.Fatalf("unexpected InfraFailure: %v", exit.InfraFailure)
 	}
-	if exit.ResultPath != handle.ResultPath {
-		t.Fatalf("exit.ResultPath = %q, want %q", exit.ResultPath, handle.ResultPath)
+	if exit.Result == nil {
+		t.Fatalf("exit = %+v, want the agent's result", exit)
+	}
+	if left, err := os.ReadDir(filepath.Join(spec.OutputDir, ".results")); err != nil || len(left) != 0 {
+		t.Fatalf("left behind = %v, %v", left, err)
 	}
 	if _, err := os.Stat(handle.TaskPath); !os.IsNotExist(err) {
 		t.Fatalf("task file still exists after terminal completion: %v", err)
@@ -324,7 +327,7 @@ func TestBaremetalDriverRecoverCollectsFinishedProcess(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), terminalWaitTimeout)
 			defer cancel()
 			exit, err := d2.Wait(ctx, got)
-			if err != nil || exit.ResultPath != handle.ResultPath || (exit.InfraFailure != nil) != tc.wantInfra {
+			if err != nil || (exit.Result == nil) != tc.wantInfra || (exit.InfraFailure != nil) != tc.wantInfra {
 				t.Fatalf("Wait = %+v, %v", exit, err)
 			}
 			assertBaremetalCleanedUp(t, d2, handle)

@@ -171,6 +171,9 @@ No code path issues a `DELETE FROM logs WHERE run_id = ?` for the common
 artifacts, and it is deliberately decoupled from log/metric retention, which
 never asks whether the run is there.
 
+> Changed by [data-retention](data-retention.md): metrics are deleted with their run too
+> (`MetricBackend.PurgeRunMetrics`), since nothing can read them without it.
+
 ## 4. Backend selection and configuration
 
 ```yaml

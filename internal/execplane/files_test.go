@@ -1,11 +1,13 @@
 package execplane
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/serving"
+	"github.com/loykin/piper/internal/statsstore"
 	"github.com/loykin/piper/internal/template"
 	"github.com/loykin/piper/internal/tensorboard"
 )
@@ -60,7 +63,7 @@ func seedRun(t *testing.T, p *App, id, status string, age time.Duration) {
 func seedService(t *testing.T, p *App, name, status, runID, label string) {
 	t.Helper()
 	now := time.Now().UTC()
-	if err := p.repos.Serving.Create(context.Background(), &serving.Service{ProjectID: filesProject, Name: name, RunID: runID, Artifact: label, Status: status, YAML: "x", CreatedAt: now, UpdatedAt: now}); err != nil {
+	if err := p.repos.Serving.Upsert(context.Background(), &serving.Service{ProjectID: filesProject, Name: name, RunID: runID, Artifact: label, Status: status, YAML: "x", CreatedAt: now, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -217,6 +220,44 @@ func TestFilesBackslashStaysInTheProject(t *testing.T) {
 	}
 }
 
+func work(p *App, runID string) string {
+	return objectkey.StepWorkspace(objectkey.WorkRoot(p.cfg.OutputDir), filesProject, runID, "train")
+}
+
+// A run without its files is there to read and to run again; what needs the
+// files is refused, and nothing that serves is stopped for it.
+func TestARunWithoutItsFiles(t *testing.T) {
+	ctx := context.Background()
+	p, driver, router := newServiceModelTestPiper(t)
+	p.tensorboards = tensorboard.NewManager(p.repos.TensorBoard, driver, tensorboard.NewStatusSink(p.repos.TensorBoard))
+	seedArtifactRun(t, p, project.DefaultID, "run-1", time.Now().Add(-time.Hour))
+	if _, err := p.repos.DB().Exec(`UPDATE runs SET status='failed', deletion='files_done'`); err != nil {
+		t.Fatal(err)
+	}
+	api := "/api/projects/" + project.DefaultID
+	post := func(path, yaml string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(map[string]string{"yaml": yaml})
+		req := httptest.NewRequest(http.MethodPost, api+path, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		return serve(router, req)
+	}
+	for path, yaml := range map[string]string{
+		"/services":         serviceYAML("s", "    from_artifact: {pipeline: train, step: fit, artifact: model, run: run-1}"),
+		"/tensorboards":     tensorBoardYAML("t", "run-1", "{}"),
+		"/runs/run-1/retry": "",
+	} {
+		if rec := post(path, yaml); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "files of the run are deleted") {
+			t.Errorf("POST %s = %d %s", path, rec.Code, rec.Body.String())
+		}
+	}
+	if deploys, stops := driver.counts(); deploys+stops != 0 {
+		t.Errorf("deploys %d, stops %d", deploys, stops)
+	}
+	if r, err := p.repos.Run.Get(ctx, project.DefaultID, "run-1"); err != nil || r == nil || r.Status != run.StatusFailed {
+		t.Errorf("run = %+v, %v", r, err)
+	}
+}
+
 func TestRetentionKeepsRunsInUse(t *testing.T) {
 	ctx := context.Background()
 	for name, retention := range map[string]RetentionConfig{
@@ -238,6 +279,12 @@ func TestRetentionKeepsRunsInUse(t *testing.T) {
 			for id, age := range map[string]time.Duration{"newest": time.Minute, "served": 3 * time.Hour, "stopped": 4 * time.Hour, "shown": 4 * time.Hour, "old": 5 * time.Hour} {
 				seedRun(t, p, id, run.StatusSuccess, age)
 				putStepLog(t, p, id, "train", 1, "hello")
+				if err := os.MkdirAll(work(p, id), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := p.stats.Metrics.AppendMetrics(ctx, []statsstore.MetricPoint{{ProjectID: filesProject, RunID: id, StepName: "train", Key: "loss", Value: 1, Ts: time.Now()}}); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if name == "max_runs" {
 				if _, err := p.repos.DB().Exec(`UPDATE runs SET schedule_id='sch'`); err != nil {
@@ -257,12 +304,19 @@ func TestRetentionKeepsRunsInUse(t *testing.T) {
 				if got := stored(t, p, objectkey.StepLog(filesProject, id, "train", 1)); got != keep {
 					t.Errorf("log of %s kept = %v, want %v", id, got, keep)
 				}
+				if _, err := os.Stat(work(p, id)); (err == nil) != keep {
+					t.Errorf("work folder of %s kept = %v, want %v", id, err == nil, keep)
+				}
 				r, err := p.repos.Run.Get(ctx, filesProject, id)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if want := keep || name == "artifact_ttl"; (r != nil) != want {
+				want := keep || name == "artifact_ttl"
+				if (r != nil) != want {
 					t.Errorf("run %s kept = %v, want %v", id, r != nil, want)
+				}
+				if page, err := p.stats.Metrics.QueryMetrics(ctx, statsstore.MetricQuery{ProjectID: filesProject, RunID: id}); err != nil || (len(page.Points) == 1) != want {
+					t.Errorf("metrics of %s = %v, %v; want kept %v", id, page.Points, err, want)
 				}
 			}
 		})

@@ -35,14 +35,9 @@ type Repository interface {
 	// ReopenFailed takes a failed run back to running, in one transaction:
 	// the run loses its end time and every step that is not done is pending
 	// again, without error and times but with its attempts. It applies only
-	// to a failed run; for any other, or none, applied is false.
+	// to a failed run that has its files; for any other, or none, applied is false.
 	ReopenFailed(ctx context.Context, projectID, id string) (applied bool, err error)
 	GetLatestSuccessful(ctx context.Context, projectID, pipelineName string) (*Run, error)
-	// ListTerminalBefore returns terminal (non-running) runs
-	// whose EndedAt is before cutoff, ordered oldest-first. Used by retention
-	// cleanup so it only pulls candidates that might actually be expired,
-	// instead of the project's entire run history.
-	ListTerminalBefore(ctx context.Context, projectID string, cutoff time.Time) ([]*Run, error)
 }
 
 // StepRepository is the persistence interface for Step records.

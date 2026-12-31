@@ -132,8 +132,19 @@ func (s *DB) PurgeProjectMetrics(ctx context.Context, projectID string) error {
 	})
 }
 
+func (s *DB) PurgeRunMetrics(ctx context.Context, projectID string, runIDs []string) error {
+	return s.exec.Run(ctx, s.source, func(ctx context.Context, db *sqlx.DB) error {
+		query, args, err := sqlx.In("DELETE FROM run_metrics WHERE project_id=? AND run_id IN (?)", projectID, runIDs)
+		if err != nil {
+			return err
+		}
+		_, err = db.ExecContext(ctx, db.Rebind(query), args...)
+		return err
+	})
+}
+
 // SweepMetrics deletes up to limit metric rows older than before, by the rows'
-// own timestamp only. Run deletion, RunTTL and schedule max_runs never call it.
+// own timestamp only, also of runs that are there.
 func (s *DB) SweepMetrics(ctx context.Context, before time.Time, limit int) (int64, error) {
 	const query = `DELETE FROM run_metrics WHERE id IN (SELECT id FROM run_metrics WHERE recorded_at < ? ORDER BY recorded_at, id LIMIT ?)`
 	if limit <= 0 {

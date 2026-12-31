@@ -975,9 +975,7 @@ func TestRunTTL(t *testing.T) {
 }
 
 // TestRecoverInterruptedRunsFixesOrphanedFinalizeWrite reproduces the
-// durability gap the periodic reconciler (runCleanup calling
-// recoverInterruptedRuns every recoveryReconcileEvery ticks, not just once at
-// startup) exists to close: a run whose terminal DB write exhausted every
+// durability gap recoverLoop exists to close: a run whose terminal DB write exhausted every
 // persistWithRetry attempt is removed from Queue.runs regardless (see
 // finalizeRunLocked), so it's invisible to Queue.Cleanup's TTL sweep and
 // would otherwise stay stuck non-terminal in the DB until a process restart.

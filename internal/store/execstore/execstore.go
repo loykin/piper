@@ -4,11 +4,6 @@
 package execstore
 
 import (
-	"context"
-
-	"github.com/jmoiron/sqlx"
-	sqlxadapter "github.com/loykin/dbstore/adapters/sqlx"
-
 	"github.com/loykin/piper/internal/alerting"
 	"github.com/loykin/piper/internal/credential"
 	"github.com/loykin/piper/internal/experimentchart"
@@ -107,21 +102,4 @@ func Open(cfg store.DBConfig) (*Repos, error) {
 		Stats:             metricstore.New(exec, src, "sqlite"),
 		Conn:              c,
 	}, nil
-}
-
-// DeleteRun removes a run and all its steps atomically. Metrics have their
-// own retention lifecycle and deliberately survive run deletion.
-func (r *Repos) DeleteRun(ctx context.Context, projectID, id string) error {
-	db := r.SQLX()
-	return sqlxadapter.RunTx(r.Executor(), ctx, store.PrimarySource, func(ctx context.Context, tx *sqlx.Tx) error {
-		for _, q := range []string{
-			db.Rebind(`DELETE FROM steps WHERE project_id=? AND run_id=?`),
-			db.Rebind(`DELETE FROM runs WHERE project_id=? AND id=?`),
-		} {
-			if _, err := tx.ExecContext(ctx, q, projectID, id); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
 }

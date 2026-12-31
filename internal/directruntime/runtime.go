@@ -11,13 +11,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"sync"
 	"time"
 
 	"github.com/loykin/piper/internal/access"
 	pdriver "github.com/loykin/piper/internal/pipeline/pipelinedriver"
-	agentutil "github.com/loykin/piper/internal/pipeline/worker/agent"
 	"github.com/loykin/piper/internal/proto"
 	"github.com/loykin/piper/internal/workloadlog"
 )
@@ -312,39 +310,17 @@ func (w *Runtime) Logs(ctx context.Context, step proto.StepAttempt, cursor strin
 	return w.cfg.Driver.Logs(ctx, step, key, cursor, follow, emit)
 }
 
-// buildResult uses exit.Result when the driver parsed it (docker) and
-// otherwise reads exit.ResultPath (baremetal), unlike K8s which always parses
-// the result itself (see internal/k8sruntime/pipeline's buildResult).
 func (w *Runtime) buildResult(handle pdriver.Handle, exit pdriver.Exit) proto.TaskResult {
 	if exit.Result != nil {
 		return *exit.Result
-	}
-
-	if exit.InfraFailure != nil {
-		return proto.TaskResult{
-			ProjectID: handle.ProjectID,
-			TaskID:    handle.TaskID,
-			Status:    proto.TaskStatusFailed,
-			Error:     exit.InfraFailure.Error(),
-			StartedAt: time.Now(),
-			EndedAt:   time.Now(),
-			Attempt:   handle.Attempt,
-		}
-	}
-
-	if exit.ResultPath != "" {
-		if data, err := os.ReadFile(exit.ResultPath); err == nil {
-			if r, err := agentutil.ReadAgentResult(data); err == nil {
-				return r
-			}
-		}
 	}
 
 	return proto.TaskResult{
 		ProjectID: handle.ProjectID,
 		TaskID:    handle.TaskID,
 		Status:    proto.TaskStatusFailed,
-		Error:     "result unavailable after job completion",
+		Error:     exit.InfraFailure.Error(),
+		StartedAt: time.Now(),
 		EndedAt:   time.Now(),
 		Attempt:   handle.Attempt,
 	}

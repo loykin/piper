@@ -198,19 +198,17 @@ it means:
   ephemeral directory a step's own process/container writes to while
   running. Every attempt starts with it empty: `Runner.Run`
   (`internal/pipeline/worker/agent/runner.go`) clears it and the input
-  staging first. Tied to the run's lifecycle — cleaned up by `runTTL`
-  and `max_runs` (`projectfiles.Files.DeleteRun`).
+  staging first. It goes with the run's files
+  (`projectfiles.Files.DeleteRun`): by `run_ttl`, `artifact_ttl` and `max_runs`.
 - **Artifact repository** (`p.store`, a `storage.Store` — `LocalStore`
   rooted at `OutputDir/store` by default, or S3/HTTP/cloud when configured):
   the durable copy under `objectkey.Artifact(p, run, step, artifact)`. The
   server clears the step's prefix (`objectkey.Step`) right before each attempt
   starts (`access.PrepareStep`), so two attempts never mix. It holds what
   `uploadOutputs` (`internal/pipeline/worker/agent/runner.go`) writes after each
-  step completes, for every runtime including baremetal. Cleaned up by
-  `artifactTTL` (`projectfiles.Files.Delete` of `objectkey.Run(p, run)`, which also removes
-  the copy a service may have staged under `CacheRoot`) —
-  independently of `runTTL`, so an expired artifact doesn't have to take
-  the run record with it, and vice versa. Artifact list and download
+  step completes, for every runtime including baremetal. `artifact_ttl` deletes it, and
+  the copy a service may have staged under `CacheRoot`, and leaves the run with its
+  metrics; `run_ttl` and `max_runs` delete it with the run. Artifact list and download
   (`piperArtifacts`) read only the store, under
   the request's project.
 

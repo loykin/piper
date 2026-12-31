@@ -30,6 +30,10 @@ var ErrNotFound = errors.New("run not found")
 // lifecycle wraps it with the run's status.
 var ErrNotFailed = errors.New("only a failed run can be retried")
 
+// ErrDeleted refuses what needs the files of a run that is deleted or about to
+// be (Run.Deletion).
+var ErrDeleted = errors.New("the files of the run are deleted")
+
 // RunHooks provides pre-request authorization hooks.
 type RunHooks interface {
 	BeforeListRuns(ctx context.Context, r *http.Request) (RunFilter, error)
@@ -119,7 +123,7 @@ func WriteError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, ErrNotFound):
 		httpx.Error(c, http.StatusNotFound, "run not found")
-	case errors.Is(err, ErrNotFailed):
+	case errors.Is(err, ErrNotFailed), errors.Is(err, ErrDeleted):
 		httpx.Error(c, http.StatusConflict, err.Error())
 	case errors.Is(err, pipeline.ErrInvalidRunInput):
 		httpx.Error(c, http.StatusBadRequest, err.Error())

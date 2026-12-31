@@ -1,0 +1,12 @@
+version: 4
+runtime:
+  type: baremetal
+server:
+  retention:
+    artifact_ttl: 720h   # the files of a run; off unless set
+    run_ttl: 0s          # all of a run; off unless set
+    record_ttl: 2160h    # finished requests and executions, histories; 90 days unless set
+    audit_ttl: 8760h     # sign-ins and federation events; 365 days unless set, only on a Home
+stats:
+  metrics:
+    retention: 0s        # metrics, when they should go before their run

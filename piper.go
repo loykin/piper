@@ -266,14 +266,14 @@ func (p *Piper) CleanupProjectLiveResources(ctx context.Context, projectID strin
 	return e.CleanupProjectLiveResources(ctx, projectID)
 }
 
-// Backends reports this process's execution plane's artifact store and
-// statistics backends and their health.
-func (p *Piper) Backends(ctx context.Context) (MemberBackends, error) {
+// Describe tells what this process's execution plane was configured with and how
+// its store, metrics and database are, without secrets.
+func (p *Piper) Describe(ctx context.Context) (SettingsSheet, error) {
 	e, err := p.exec()
 	if err != nil {
-		return MemberBackends{}, err
+		return SettingsSheet{}, err
 	}
-	return e.Backends(ctx), nil
+	return e.Describe(ctx), nil
 }
 
 // SyncFederationMembers reconciles a Home's Member directory with memberIDs.

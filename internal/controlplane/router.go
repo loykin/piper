@@ -188,7 +188,8 @@ func (p *App) Handler(extra http.Handler, routing Routing) http.Handler {
 	if routing.HomeID != "" {
 		federation.NewHandler(p.repos.Federation, routing.HomeID, p.cfg.Auth.Authorizer, routing.connection).RegisterRoutes(userAPI.Group("/system"))
 	}
-	// Member-scoped system routes: a Member's backends and system
+	p.registerSettings(userAPI)
+	// Member-scoped system routes: a Member's settings and system
 	// credentials, relayed with a system delegation
 	// (docs/design/control-execution-split.md §7).
 	userAPI.Any(memberSystemPrefix+"/*rest", security.RequireSystemAdmin(p.cfg.Auth.Authorizer), p.relaySystem(routing, owners, refFor))
@@ -356,7 +357,7 @@ const memberSystemPrefix = "/system/federation/members/:member_id"
 // /api/system/federation/members/{m}/{rest}, to Member m's system router as
 // /system/{rest}, with a system delegation: an empty project id and the
 // admin role (docs/design/control-execution-split.md §5, §7). It runs only
-// behind security.RequireSystemAdmin. Backends and system credentials
+// behind security.RequireSystemAdmin. Settings and system credentials
 // belong to each Member's execution plane; the Home has none of
 // its own. A Member the Home does not know (neither its Local Member nor in
 // its federation directory) answers 404; a known Member the Home cannot

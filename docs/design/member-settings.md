@@ -1,6 +1,7 @@
 # Settings of a Member, to read
 
-> Status: Proposed
+> Status: Implemented, except the store tests against a real S3 server in CI. How it works now is in
+> [federation](../architecture/components.md#federation).
 
 ## Problem
 
@@ -33,14 +34,14 @@ So a value is always the one that Member runs with, and Members of different ver
 ```go
 // internal/settings: knows no module and no page
 type Section struct {
-	ID, Title string
-	Health    *Health // for what can be unreachable
-	Items     []Item
+	Title  string  // two parts that use the same title fill one section
+	Health *Health // for what can fail while the server runs
+	Items  []Item
 }
 type Item struct {
 	Key     string // the config key to change; empty for a fact such as a size
 	Label   string
-	Value   string // made by Text, Duration, Bytes, Address or Secret
+	Value   value  // a type of its own: made by Text, Duration, Bytes, Address, Secret, …
 	Default bool   // nobody set it
 }
 ```
@@ -65,8 +66,9 @@ query parameter that is not on a list of harmless ones.
 `Describe(ctx) []settings.Item` is part of `storage.Store`, not an optional extra, so a new kind of store cannot be added without it.
 `storageScheme` in `execplane` goes away.
 
-**No key is forgotten.** A test walks the config type and fails for a key that is not in the table. A key is shown, shown as
-"set" (a secret), or left out with a reason. The test also checks that each belongs to the Home, the Member or both.
+**No key is forgotten.** A test walks the config type and fails for a key that is not in the table. `piper config show` hides what the same
+table calls a secret; its own list had missed the enrollment tokens and the connection strings. A key is shown, shown as
+"set" (a secret), or left out with a reason. Whose a key is follows from `ExecutionPlaneKeys` and `ControlPlaneKeys`; what both read is told by the Home, or by a Member that is alone.
 
 ### S3 and other stores
 
@@ -85,8 +87,8 @@ the common store tests also run against MinIO in CI.
 
 ### The page
 
-**System › Backends** becomes **System › Settings**: the Home's sections, then a chooser for the Member and its sections, then
-its storage credentials as now. Each item shows its value, "default" when nobody set it, and its key to copy. Read-only, with one
+**System › Backends** becomes **System › Settings** with two tabs. *Members* has a chooser for the Member, its sections, and
+its storage credentials, now always: they are needed before a store can use them. *Home* has the Home's own sections. Each item shows its value, "default" when nobody set it, and its key to copy. Read-only, with one
 line that says where to change it.
 
 A Member that cannot be reached: "Not connected", as now. One without the route: "This Member runs an older version of Piper".

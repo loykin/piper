@@ -201,24 +201,24 @@ func TestE2E_ControlPlaneOnlyHomeWithMember(t *testing.T) {
 		t.Fatalf("run status through the Home = %q, want success", status)
 	}
 
-	// The owning Member's settings, relayed for the project; its backends,
+	// The owning Member's settings, relayed for the project; its own,
 	// relayed with a system delegation.
 	code, body = do(http.MethodGet, "/api/projects/"+projectID+"/system-settings", "")
 	if code != http.StatusOK || !strings.Contains(body, `"runtime"`) || !strings.Contains(body, `"integrations"`) {
 		t.Fatalf("Member settings for the project = %d: %s", code, body)
 	}
-	code, body = do(http.MethodGet, "/api/system/federation/members/"+memberID+"/backends", "")
-	if code != http.StatusOK || !strings.Contains(body, `"artifact_store"`) || !strings.Contains(body, `"state":"healthy"`) {
-		t.Fatalf("Member backends = %d: %s", code, body)
+	code, body = do(http.MethodGet, "/api/system/federation/members/"+memberID+"/settings", "")
+	if code != http.StatusOK || !strings.Contains(body, `"Artifact Store"`) || !strings.Contains(body, `"state":"healthy"`) {
+		t.Fatalf("Member settings = %d: %s", code, body)
 	}
-	if code, body := do(http.MethodGet, "/api/system/federation/members/member-local/backends", ""); code != http.StatusNotFound {
-		t.Fatalf("member-local backends on a Home without one = %d: %s, want 404", code, body)
+	if code, body := do(http.MethodGet, "/api/system/federation/members/member-local/settings", ""); code != http.StatusNotFound {
+		t.Fatalf("member-local settings on a Home without one = %d: %s, want 404", code, body)
 	}
 
 	// A stopped Member is disconnected, and its system routes answer 503.
 	stopMember()
 	waitConnection("disconnected")
-	if code, body := do(http.MethodGet, "/api/system/federation/members/"+memberID+"/backends", ""); code != http.StatusServiceUnavailable {
-		t.Fatalf("backends of a disconnected Member = %d: %s, want 503", code, body)
+	if code, body := do(http.MethodGet, "/api/system/federation/members/"+memberID+"/settings", ""); code != http.StatusServiceUnavailable {
+		t.Fatalf("settings of a disconnected Member = %d: %s, want 503", code, body)
 	}
 }

@@ -26,12 +26,14 @@ Storage keys and what each workload may reach are defined in [the architecture o
   and there is no mismatch diagnostic. A copy is enough because a `LocalStore`
   path is the key and no row holds a store address; keep both true
   ([the user's steps](../../../deploy/k8s/README.md#move-from-the-built-in-store-to-s3)).
-- The running store is reported read-only by the Member's
-  `GET /system/backends` (`internal/execplane/backends.go`): backend,
-  redacted URL and a bounded (5 s) one-level `List` of
+- The running store tells about itself (`Store.Describe`), and `GET /system/settings`
+  (`internal/execplane/describe.go`) shows it with a bounded (5 s) one-level `List` of
   `objectkey.Projects()` as its health. There is no route that writes the
   storage config or dials a candidate one; `piper config validate` checks a
   config offline.
+- Ask the store, not its type: `HostFolder(key)` answers whether a folder is on
+  this host. Outside `internal/storage` only the place that puts a credential into
+  `storage.url` names a scheme (`injectStorageCredential`).
 - How a workload reaches the store is planned in one place,
   `internal/access` (the `planAccess` owner;
   [design §6](../../design/project-isolation.md#6-access-path-step-5)), as
@@ -303,4 +305,6 @@ protocol (`GET {baseURL}/?prefix=&list=1&delimiter=`) returns the full
 `[]ObjectInfo` (including `IsDir`) as JSON.
 
 Adding a new `Store` implementation must implement both modes — don't ship
-one that only does recursive listing and silently ignores `delimiter`.
+one that only does recursive listing and silently ignores `delimiter`. Its
+`Describe` says what kind it is and what an administrator should know, without a
+secret (`settings.Address` for a URL).

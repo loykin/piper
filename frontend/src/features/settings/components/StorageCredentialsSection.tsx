@@ -10,20 +10,17 @@ import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { Input } from '@/components/ui/input'
 import { useCreateSystemCredential, useDeleteSystemCredential } from '@/features/credentials/hooks'
-import type { Credential, CredentialKind } from '@/features/credentials/types'
+import type { Credential } from '@/features/credentials/types'
 import { errorMessage } from '@/lib/format'
-import { ARTIFACT_STORE_LABELS } from '../labels'
-import type { ArtifactStoreBackend } from '../types'
 import { useDeleteTarget } from '@/shared/hooks/useDeleteTarget'
-import { MemberScopedBadge } from './BackendSection'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { FormSubmitBar } from '@/shared/components/FormSubmitBar'
 import { QueryErrorNotice } from '@/shared/components/QueryErrorNotice'
 
 // ── Storage credentials ─────────────────────────────────────────────────────
-// The Member's system credentials of the kind its artifact store resolves
-// storage.credentialRef against: the only editable part of the Backends
-// page. Rotating or deleting a named credential never swaps the running
+// The Member's system credentials that storage.credentialRef can name, always
+// of kind s3 and also there before the store is one: the only editable part of
+// the Settings page. Rotating or deleting a named credential never swaps the running
 // backend; the store reads it again on the Member's next restart. The
 // create form is collapsed by default so the section does not read as an
 // editable store configuration.
@@ -43,9 +40,8 @@ type CredentialDraft = typeof EMPTY_DRAFT
 interface StorageCredentialsSectionProps {
   /** The Member whose system credentials this manages. */
   memberId: string
-  backend: ArtifactStoreBackend
-  activeCredentialKind: CredentialKind
-  backendCredentials: Credential[]
+  credentials: Credential[]
+  /** The one storage.credentialRef names; empty when unset. */
   credentialRef: string
   /** Error from loading the system credentials list, shown with Retry. */
   loadError: unknown
@@ -53,7 +49,7 @@ interface StorageCredentialsSectionProps {
 }
 
 export function StorageCredentialsSection({
-  memberId, backend, activeCredentialKind, backendCredentials, credentialRef, loadError, onRetry,
+  memberId, credentials, credentialRef, loadError, onRetry,
 }: StorageCredentialsSectionProps) {
   const createSystemCredential = useCreateSystemCredential(memberId)
   const deleteSystemCredential = useDeleteSystemCredential(memberId)
@@ -69,7 +65,7 @@ export function StorageCredentialsSection({
     setCredentialError('')
     try {
       const data = { access_key_id: draft.accessKeyId.trim(), secret_access_key: draft.secretAccessKey.trim() }
-      await createSystemCredential.mutateAsync({ name: draft.name.trim(), kind: activeCredentialKind, data })
+      await createSystemCredential.mutateAsync({ name: draft.name.trim(), kind: 's3', data })
       reset(EMPTY_DRAFT)
       setAddOpen(false)
     } catch (err) {
@@ -81,15 +77,15 @@ export function StorageCredentialsSection({
     <>
       <DataBodyTemplate.Group
         layout="stacked"
-        title={<>System {ARTIFACT_STORE_LABELS[backend]} Credentials<MemberScopedBadge memberId={memberId} /></>}
-        description="Access keys for the artifact store, referenced by name from storage.credentialRef above. Values are write-only."
+        title="S3 Credentials"
+        description="Access keys for the artifact store of this Member. storage.credentialRef names the one to use, from the next start. Keys are never shown again."
       >
         {loadError ? (
           <QueryErrorNotice message="Failed to load system credentials" error={loadError} onRetry={onRetry} />
         ) : null}
-        {backendCredentials.length > 0 && (
+        {credentials.length > 0 && (
           <div className="space-y-1">
-            {backendCredentials.map(c => (
+            {credentials.map(c => (
               <div key={c.name} className="flex items-center justify-between rounded-md border border-border px-3 py-2">
                 <span className="font-mono text-sm">{c.name}</span>
                 <div className="flex items-center gap-2">
@@ -122,7 +118,7 @@ export function StorageCredentialsSection({
               <FormField label="Name" htmlFor="storage-credential-name" error={errors.name?.message}>
                 <Input
                   id="storage-credential-name"
-                  placeholder={`${backend}-artifacts`}
+                  placeholder="s3-artifacts"
                   className="font-mono"
                   aria-invalid={!!errors.name}
                   {...register('name')}
@@ -149,7 +145,7 @@ export function StorageCredentialsSection({
 
               <FormSubmitBar
                 verb="Add"
-                noun={`${ARTIFACT_STORE_LABELS[backend]} Credential`}
+                noun="S3 Credential"
                 pending={createSystemCredential.isPending}
                 error={credentialError}
                 onCancel={() => setAddOpen(false)}

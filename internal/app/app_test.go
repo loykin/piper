@@ -128,8 +128,8 @@ func TestControlPlaneOnlyHome(t *testing.T) {
 	if rec := postProject(h, "local-owner", project.LocalMemberID); rec.Code != http.StatusBadRequest {
 		t.Fatalf("create owned by member-local = %d: %s, want 400", rec.Code, rec.Body.String())
 	}
-	if rec := serve(h, http.MethodGet, "/api/system/federation/members/"+project.LocalMemberID+"/backends", ""); rec.Code != http.StatusNotFound {
-		t.Fatalf("member-local backends = %d: %s, want 404", rec.Code, rec.Body.String())
+	if rec := serve(h, http.MethodGet, "/api/system/federation/members/"+project.LocalMemberID+"/settings", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("member-local settings = %d: %s, want 404", rec.Code, rec.Body.String())
 	}
 	if rec := serve(a.WorkloadHandler(), http.MethodGet, "/health", ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("workload handler without an execution plane = %d, want 404", rec.Code)

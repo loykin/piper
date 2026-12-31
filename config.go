@@ -7,6 +7,7 @@ import (
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/membertunnel"
 	"github.com/loykin/piper/internal/outbound"
+	"github.com/loykin/piper/internal/settings"
 	"github.com/loykin/piper/internal/store"
 )
 
@@ -57,13 +58,13 @@ type (
 	MlflowIntegrationsConfig = execplane.MlflowIntegrationsConfig
 	OutboundPolicy           = outbound.Policy
 
-	RunOptions          = execplane.RunOptions
-	SystemSettings      = execplane.SystemSettings
-	RuntimeSettings     = execplane.RuntimeSettings
-	MemberBackends      = execplane.MemberBackends
-	ArtifactStoreStatus = execplane.ArtifactStoreStatus
-	StatsStatus         = execplane.StatsStatus
-	BackendHealth       = execplane.BackendHealth
+	RunOptions      = execplane.RunOptions
+	SystemSettings  = execplane.SystemSettings
+	RuntimeSettings = execplane.RuntimeSettings
+	SettingsSheet   = settings.Sheet
+	SettingsSection = settings.Section
+	SettingsItem    = settings.Item
+	SettingsHealth  = settings.Health
 )
 
 // DefaultConfig returns the configuration New fills empty fields from.

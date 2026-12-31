@@ -2,7 +2,7 @@ import type { CredentialKind } from './types'
 
 /**
  * The kinds a project credential can be created as. s3 credentials are
- * system-scoped (managed on the Backends page), so no project form offers it.
+ * system-scoped (managed on System › Settings), so no project form offers it.
  */
 export type ProjectCredentialKind = Exclude<CredentialKind, 's3'>
 

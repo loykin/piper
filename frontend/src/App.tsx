@@ -76,7 +76,7 @@ const AlertRuleCreatePage    = lazyRouteComponent(() => import('@/pages/alerting
 const ModelsPage             = lazyRouteComponent(() => import('@/pages/serving/ModelsPage'))
 const FilesPage              = lazyRouteComponent(() => import('@/pages/data/FilesPage'))
 const RetentionPage              = lazyRouteComponent(() => import('@/pages/data/RetentionPage'))
-const BackendsPage           = lazyRouteComponent(() => import('@/pages/system/BackendsPage'))
+const SettingsPage           = lazyRouteComponent(() => import('@/pages/system/SettingsPage'))
 const UsersPage              = lazyRouteComponent(() => import('@/pages/system/UsersPage'))
 const FederationMembersPage  = lazyRouteComponent(() => import('@/pages/system/FederationMembersPage'))
 const UserCreatePage         = lazyRouteComponent(() => import('@/pages/system/UserCreatePage'))
@@ -417,7 +417,7 @@ function UnavailableNotice({ label }: { label: string }) {
   )
 }
 
-// The layout of every system route (users, Members of this Home, backends,
+// The layout of every system route (users, Members of this Home, settings,
 // project creation): system admins only. The server enforces it; this shows
 // one notice instead of a page of 403s.
 function SystemLayout() {
@@ -573,7 +573,7 @@ const systemRoutes = [
   createRoute({ getParentRoute: () => systemRoute, path: 'users', component: UsersPage }),
   createRoute({ getParentRoute: () => systemRoute, path: 'users/new', component: UserCreatePage }),
   createRoute({ getParentRoute: () => systemRoute, path: 'federation/members', component: FederationMembersPage }),
-  createRoute({ getParentRoute: () => systemRoute, path: 'backends', component: BackendsPage }),
+  createRoute({ getParentRoute: () => systemRoute, path: 'settings', component: SettingsPage }),
 ]
 
 const projectRoute = createRoute({

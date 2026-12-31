@@ -2,9 +2,7 @@ package commands
 
 import (
 	"fmt"
-	"net/url"
 	"sort"
-	"strings"
 
 	cliconfig "github.com/loykin/piper/cmd/piper/config"
 	"github.com/spf13/cobra"
@@ -49,13 +47,7 @@ func newConfigShowCmd(loader *cliconfig.Loader) *cobra.Command {
 			if err := cliconfig.ValidateServer(cfg); err != nil {
 				return err
 			}
-			cfg.Storage.Token = redact(cfg.Storage.Token)
-			cfg.Storage.URL = redactURL(cfg.Storage.URL)
-			cfg.Server.WorkloadKey = redact(cfg.Server.WorkloadKey)
-			cfg.Server.MetricsToken = redact(cfg.Server.MetricsToken)
-			cfg.Server.AuthSigningKey = redact(cfg.Server.AuthSigningKey)
-			cfg.Server.SecretEncryptionKey = redact(cfg.Server.SecretEncryptionKey)
-			data, err := yaml.Marshal(cfg)
+			data, err := yaml.Marshal(cliconfig.Redacted(cfg))
 			if err != nil {
 				return err
 			}
@@ -78,30 +70,4 @@ func newConfigShowCmd(loader *cliconfig.Loader) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&sources, "sources", false, "include the winning source for each key")
 	return cmd
-}
-
-func redact(value string) string {
-	if value == "" {
-		return ""
-	}
-	return "******"
-}
-
-func redactURL(value string) string {
-	u, err := url.Parse(value)
-	if err != nil {
-		return "******"
-	}
-	if u.User != nil {
-		u.User = url.User("******")
-	}
-	q := u.Query()
-	for key := range q {
-		lower := strings.ToLower(key)
-		if strings.Contains(lower, "secret") || strings.Contains(lower, "token") || strings.Contains(lower, "password") || strings.Contains(lower, "accesskey") || strings.Contains(lower, "signature") {
-			q.Set(key, "******")
-		}
-	}
-	u.RawQuery = q.Encode()
-	return u.String()
 }

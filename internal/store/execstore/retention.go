@@ -57,3 +57,11 @@ func (r *Repos) putRetention(ctx context.Context, query string, args ...any) err
 		return err
 	})
 }
+
+func (r *Repos) OwnRetention(ctx context.Context) (int64, error) {
+	var n int64
+	err := r.Executor().Run(ctx, store.PrimarySource, func(ctx context.Context, db *sqlx.DB) error {
+		return db.GetContext(ctx, &n, `SELECT COUNT(*) FROM project_retention WHERE files_days IS NOT NULL OR run_days IS NOT NULL`)
+	})
+	return n, err
+}

@@ -1863,20 +1863,32 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/UserMembership" }
-  /api/system/federation/members/{member_id}/backends:
+  /api/system/settings:
+    get:
+      description: >-
+        System admin only. What the Home itself was configured with, its
+        database and its retention jobs. Its Members, the Local Member too,
+        answer for themselves.
+      responses:
+        "200":
+          description: The Home's settings, without secrets.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SettingsSheet" }
+  /api/system/federation/members/{member_id}/settings:
     parameters:
       - $ref: "#/components/parameters/MemberID"
     get:
       description: >-
-        System admin only. Relayed to Member {member_id}. Read-only diagnostic
-        of the Member's artifact store and metric backend; they are deploy-time
-        configuration (the Member's storage: and stats: blocks).
+        System admin only. Relayed to Member {member_id}. What it was
+        configured with, and how its artifact store, metrics, database and
+        retention jobs are. To read: a Member's file is changed on its host.
       responses:
         "200":
-          description: The Member's backends and their health, without secrets.
+          description: The Member's settings, without secrets.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/MemberBackends" }
+              schema: { $ref: "#/components/schemas/SettingsSheet" }
   /api/system/federation/members/{member_id}/credentials:
     parameters:
       - $ref: "#/components/parameters/MemberID"
@@ -3090,37 +3102,40 @@ components:
               type: array
               items: { type: string }
               description: k8s only — runtime.namespaces, the namespaces workloads may use. Forms default to the first.
-    BackendHealth:
+    SettingsSheet:
       type: object
+      description: >-
+        What an installation says about itself, to read. Sections and items are
+        shown as they come: a newer version may answer others.
+      required: [sections]
+      properties:
+        sections:
+          type: array
+          items: { $ref: "#/components/schemas/SettingsSection" }
+    SettingsSection:
+      type: object
+      required: [title, items]
+      properties:
+        title: { type: string, description: Unique in the sheet. }
+        health: { $ref: "#/components/schemas/SettingsHealth" }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/SettingsItem" }
+    SettingsHealth:
+      type: object
+      description: Only on a section of something that can fail while the server runs.
       required: [state, message]
       properties:
         state: { type: string, enum: [healthy, degraded, unreachable] }
         message: { type: string, description: The last failure, redacted; empty when healthy. }
-    ArtifactStoreStatus:
+    SettingsItem:
       type: object
-      required: [backend, url, built_in, credential_ref, token_set, health]
+      required: [label, value, default]
       properties:
-        backend: { type: string, enum: [file, s3, http, https] }
-        url: { type: string, description: "The running store's URL with credentials redacted: storage.url, or file://<output_dir>/store for the built-in store." }
-        built_in: { type: boolean, description: storage.url is unset. }
-        credential_ref: { type: string, description: storage.credentialRef; empty when unset. }
-        token_set: { type: boolean, description: Whether storage.token is set. The token is never returned. }
-        health: { $ref: "#/components/schemas/BackendHealth" }
-    StatsStatus:
-      type: object
-      required: [metrics_backend, time_range, metric_key_filter, pending_bytes, health]
-      properties:
-        metrics_backend: { type: string, description: "The backend serving metrics: the built-in database (sqlite or postgres), or the external backend's scheme." }
-        time_range: { type: boolean }
-        metric_key_filter: { type: boolean }
-        pending_bytes: { type: integer, format: int64, minimum: 0 }
-        health: { $ref: "#/components/schemas/BackendHealth" }
-    MemberBackends:
-      type: object
-      required: [artifact_store, stats]
-      properties:
-        artifact_store: { $ref: "#/components/schemas/ArtifactStoreStatus" }
-        stats: { $ref: "#/components/schemas/StatsStatus" }
+        key: { type: string, description: The key of the config file to change; absent for a fact such as a size. }
+        label: { type: string }
+        value: { type: string, description: "As it is shown. Of a secret only whether it is set, of an address no password." }
+        default: { type: boolean, description: Nobody set it. }
     Upload:
       type: object
       description: A folder of the project's store under uploads/.

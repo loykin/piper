@@ -214,7 +214,12 @@ func Deletion(t *testing.T, repos *execstore.Repos) {
 	if err != nil || *s.FilesDays != 7 || *s.RunDays != 0 || s.UpdatedBy != "u" || !s.UpdatedAt.Equal(at) || last == nil || !last.At.Equal(at) || last.Files != 3 || last.Runs != 2 || !last.Failed {
 		t.Errorf("row: %+v, %+v, %v", s, last, err)
 	}
+	own, err := repos.OwnRetention(ctx)
+	must(err)
 	must(repos.SetRetention(ctx, "del-d", rundelete.Setting{UpdatedAt: &at}))
+	if after, err := repos.OwnRetention(ctx); err != nil || own-after != 1 {
+		t.Errorf("projects with their own periods: %d, then %d, %v; want one fewer", own, after, err)
+	}
 	must(repos.SetDeleted(ctx, "del-d", rundelete.Deleted{At: at}))
 	if s, last, err = repos.RetentionOf(ctx, "del-d"); err != nil || s.FilesDays != nil || s.RunDays != nil || last.Failed || last.Files != 0 {
 		t.Errorf("row after a second write: %+v, %+v, %v", s, last, err)

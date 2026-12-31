@@ -27,6 +27,7 @@ import (
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/retention"
 	"github.com/loykin/piper/internal/security"
+	"github.com/loykin/piper/internal/settings"
 	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/controlstore"
 )
@@ -67,6 +68,8 @@ type Config struct {
 	MCPAllowedHosts   []string
 	// AuditTTL is how long audit records are kept; 0 is forever.
 	AuditTTL time.Duration
+	// Settings is what the config file says for this plane, to show (App.Describe).
+	Settings settings.Sheet
 }
 
 // LoginModeNone is Capabilities.login_mode without login routes; a

@@ -160,6 +160,7 @@ func NewPiper(loader *cliconfig.Loader) (*piper.Piper, error) {
 		},
 		Runtime: runtimeCfg,
 	}
+	cfg.ControlSettings, cfg.ExecutionSettings = cliconfig.Describe(root, loader.Sources())
 
 	if root.Deployment.Mode == cliconfig.DeploymentModeMember {
 		// A Member runs only the execution plane: no UI, no user auth, no

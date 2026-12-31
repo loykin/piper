@@ -83,9 +83,9 @@ func New(cfg Config) (*Runner, error) {
 	}
 	r.store = st
 	// Local work dirs are transient when the store is remote (S3, HTTP).
-	// With a LocalStore on the same host, run TTL / run delete removes them.
-	_, isLocal := st.(*storage.LocalStore)
-	r.cleanWorkdir = !isLocal
+	// With a store on this host, deleting the run removes them.
+	_, here := st.HostFolder(objectkey.Projects())
+	r.cleanWorkdir = !here
 
 	return r, nil
 }

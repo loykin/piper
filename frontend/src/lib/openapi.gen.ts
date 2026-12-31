@@ -4530,7 +4530,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/system/federation/members/{member_id}/backends": {
+    "/api/system/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description System admin only. What the Home itself was configured with, its database and its retention jobs. Its Members, the Local Member too, answer for themselves. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The Home's settings, without secrets. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SettingsSheet"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/federation/members/{member_id}/settings": {
         parameters: {
             query?: never;
             header?: never;
@@ -4540,7 +4576,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description System admin only. Relayed to Member {member_id}. Read-only diagnostic of the Member's artifact store and metric backend; they are deploy-time configuration (the Member's storage: and stats: blocks). */
+        /** @description System admin only. Relayed to Member {member_id}. What it was configured with, and how its artifact store, metrics, database and retention jobs are. To read: a Member's file is changed on its host. */
         get: {
             parameters: {
                 query?: never;
@@ -4553,13 +4589,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The Member's backends and their health, without secrets. */
+                /** @description The Member's settings, without secrets. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["MemberBackends"];
+                        "application/json": components["schemas"]["SettingsSheet"];
                     };
                 };
             };
@@ -6964,37 +7000,31 @@ export interface components {
                 namespaces?: string[];
             };
         };
-        BackendHealth: {
+        /** @description What an installation says about itself, to read. Sections and items are shown as they come: a newer version may answer others. */
+        SettingsSheet: {
+            sections: components["schemas"]["SettingsSection"][];
+        };
+        SettingsSection: {
+            /** @description Unique in the sheet. */
+            title: string;
+            health?: components["schemas"]["SettingsHealth"];
+            items: components["schemas"]["SettingsItem"][];
+        };
+        /** @description Only on a section of something that can fail while the server runs. */
+        SettingsHealth: {
             /** @enum {string} */
             state: "healthy" | "degraded" | "unreachable";
             /** @description The last failure */
             message: string;
         };
-        ArtifactStoreStatus: {
-            /** @enum {string} */
-            backend: "file" | "s3" | "http" | "https";
-            /** @description The running store's URL with credentials redacted: storage.url, or file://<output_dir>/store for the built-in store. */
-            url: string;
-            /** @description storage.url is unset. */
-            built_in: boolean;
-            /** @description storage.credentialRef; empty when unset. */
-            credential_ref: string;
-            /** @description Whether storage.token is set. The token is never returned. */
-            token_set: boolean;
-            health: components["schemas"]["BackendHealth"];
-        };
-        StatsStatus: {
-            /** @description The backend serving metrics: the built-in database (sqlite or postgres), or the external backend's scheme. */
-            metrics_backend: string;
-            time_range: boolean;
-            metric_key_filter: boolean;
-            /** Format: int64 */
-            pending_bytes: number;
-            health: components["schemas"]["BackendHealth"];
-        };
-        MemberBackends: {
-            artifact_store: components["schemas"]["ArtifactStoreStatus"];
-            stats: components["schemas"]["StatsStatus"];
+        SettingsItem: {
+            /** @description The key of the config file to change; absent for a fact such as a size. */
+            key?: string;
+            label: string;
+            /** @description As it is shown. Of a secret only whether it is set, of an address no password. */
+            value: string;
+            /** @description Nobody set it. */
+            default: boolean;
         };
         /** @description A folder of the project's store under uploads/. */
         Upload: {

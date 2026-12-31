@@ -5,7 +5,8 @@
 #     file or a project has. Another place that deletes them forgets one.
 #   - internal/rundelete chooses runs and imports nothing that uses a run; who
 #     holds one is the execution store's answer (Repos.MarkDue).
-#   - internal/retention runs jobs and imports nothing of Piper.
+#   - internal/retention runs jobs and imports nothing that has data: only
+#     settings and redact, to tell what the last pass did.
 # _test.go files are not checked.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -20,7 +21,7 @@ if [ -n "$hits" ]; then
 fi
 hits=$(git grep --untracked -nE '"github.com/loykin/piper/internal/(serving|tensorboard|notebook|storage|store|projectfiles|runlifecycle|execplane)["/]' \
   -- 'internal/rundelete/*.go' ':!*_test.go' || true)
-hits+=$(git grep --untracked -nE '"github.com/loykin/piper/' -- 'internal/retention/*.go' ':!*_test.go' || true)
+hits+=$(git grep --untracked -nE '"github.com/loykin/piper/' -- 'internal/retention/*.go' ':!*_test.go' | grep -vE 'piper/internal/(settings|redact)"' || true)
 if [ -n "$hits" ]; then
   echo "rundelete and retention must not know this:" >&2
   printf '%s\n' "$hits" >&2

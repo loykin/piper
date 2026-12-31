@@ -222,9 +222,9 @@ and `dsn` for PostgreSQL. Both blocks may name the same PostgreSQL database;
 each plane keeps its own migration table. A Member (`deployment.mode:
 member`) opens only `server.db.execution` and rejects `server.db.control`.
 
-Address, TLS, database, runtime, concurrency, retention, and scheduling
-belong in configuration. The `server` command intentionally has no operational
-flags.
+Address, TLS, database, runtime, concurrency, retention
+([guide](docs/guide/retention.md)), and scheduling belong in
+configuration. The `server` command intentionally has no operational flags.
 
 If `server.auth_signing_key`, `server.secret_encryption_key`,
 `server.workload_key` or `server.metrics_token` are omitted, Piper generates

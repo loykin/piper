@@ -273,10 +273,8 @@ union. This is what makes a record visible through the REST API
 immediately after `Append`, even before the background flush loop has run —
 verified live in §8.3.
 
-`Capabilities`/`Health` are reported as one `StatsStatus`
-(`newStatsStatus`, `internal/execplane/backends.go`; `GET
-/api/projects/{id}/stats/capabilities` and the `stats` part of the system
-`GET …/members/{m}/backends`):
+`Capabilities`/`Health` are told by `statsstore.Store.Describe`, for the
+Metrics section of the system's `GET …/members/{m}/settings`:
 
 - `health.state` — `degraded` whenever the last flush attempt failed *or*
   there is unflushed spool data (`pending_bytes > 0`), even if the backend

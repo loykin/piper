@@ -419,12 +419,10 @@ Artifact store and the workload `/store`.
   `server.workload_key` (never leaves the server). Each prefix's objects
   belong to the component that writes them (above). Changing `storage.url`
   means the old objects are gone: reads answer 404.
-- **Interfaces**: the Member's read-only backend diagnostic
-  `GET /system/backends` (`MemberBackends`, `internal/execplane/backends.go`,
-  system admins through the Home's
-  `/api/system/federation/members/{m}/backends`): the running store
-  (backend, redacted URL, `built_in`, `credential_ref`, `token_set`) and its
-  `BackendHealth`, a bounded (5 s) one-level `List` of the projects root.
+- **Interfaces**: `storage.Store`. No code outside `internal/storage` asks what kind of store it has:
+  `HostFolder(key)` says whether a folder is on this host already, `Describe` tells an admin what it is
+  (kind, bucket, versioning, free disk), shown by `GET /system/settings` ([federation](#federation)) with the
+  store's health, a bounded (5 s) one-level `List` of the projects root.
   The store is configured only in the Member's `storage:` block, applied on
   restart; there is no write or "test a candidate" route.
   Project files (`internal/execplane/files.go`, project admins): a file
@@ -432,7 +430,7 @@ Artifact store and the workload `/store`.
   that uses only `storage.Store` and knows nothing of what a folder means.
 - **Code**: `internal/storage`, `internal/artifact`, `internal/objectkey`,
   `internal/access` (`/store`, project tokens, step and model plans),
-  `internal/execplane/backends.go`, `internal/execplane/artifacts.go`,
+  `internal/execplane/artifacts.go`,
   `internal/execplane/files.go`.
 - **Leaves**: [storage](../playbooks/backend/storage.md).
 - **ADRs**: [0005](../decisions/0005-storage-configured-in-one-place.md),
@@ -466,10 +464,8 @@ Artifact store and the workload `/store`.
   result was applied: `persistTaskMetrics` (`.metrics.json`) and
   `persistLogMetrics` (the `PIPER_METRIC` lines of the stored log), which redact
   before any backend. Metrics are deleted with their run (`PurgeRunMetrics`) and project (`PurgeProjectMetrics`), and
-  earlier by `stats.metrics.retention`. The backend's status is one type,
-  `StatsStatus` (capabilities, `pending_bytes`, `BackendHealth`), built only by
-  `newStatsStatus` (`internal/execplane/backends.go`), part of the system
-  `GET /system/backends` diagnostic.
+  earlier by `stats.metrics.retention`. What the store can do and its state are told by `statsstore.Store.Describe`,
+  for `GET /system/settings`.
 - **Code**: `internal/statsstore` (contract, external backends, spool),
   `internal/metricstore` (the built-in database backend),
   `internal/workloadlog` (contract, the stored line's format, and `logtest`, its
@@ -570,6 +566,11 @@ driving its own single runtime
   listener (`/store`, `/metrics`, `/health`; `App.ServeWorkload`) on
   `runtime.workload_addr` for its own workloads. A remote Member has no
   control listener and rejects `server.http_addr`.
+  Every installation tells its own settings, to read (`internal/settings`: sections of labelled values; a constructor for
+  each kind, and `Secret` tells only whether it is set): `GET /api/system/settings` the Home's, and
+  `…/federation/members/{m}/settings`, relayed, a Member's. The Home keeps no copy. What the config file says comes from one table with
+  every key (`cmd/piper/config/describe.go`; a test fails for a key that is not in it), which also says what `piper config show`
+  hides; what a part knows of itself comes from its `Describe` (store, metrics, database, retention). Each plane's `App.Describe` joins them.
 - **Owns**: on the Home (control plane), `federation_members` (the
   configured Members, no connection state), `federation_audit_events`
   (incl. `member.connected` / `member.disconnected`; kept for `server.retention.audit_ttl`) and
@@ -726,10 +727,10 @@ React app embedded in the binary.
   403 refetches both, a 401 the identity, a 404 under `/api/projects/` the list. A different
   signed-in user starts with an empty query cache and a fresh project
   provider.
-  System pages (Users, Federation Members, Backends) are system routes
+  System pages (Settings, Users, Federation Members) are system routes
   outside a project and sit only in the System group; a Member-scoped page
-  (Backends: a Member's artifact store, its storage credentials and
-  metric backend) picks the Member with `?member=`. The project's files
+  (Settings: what the Member runs with, and its storage credentials) picks the Member with `?member=`.
+  Settings draws the sections it gets and knows none by name; its Home tab shows the Home's own. The project's files
   (Files, Notebook Volumes) are project pages in the Data group; Files
   is for project admins. Models (Service) lists the project's uploads: models made
   outside Piper, which only a service reads. The API and YAML call them uploads. A run's artifact opens the deploy form, or for

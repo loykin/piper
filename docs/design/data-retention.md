@@ -1,6 +1,6 @@
 # Deleting old data
 
-> Status: Proposed. Steps 1 to 4 of the order of work are done.
+> Status: Implemented. How it works now is in [retention-deletion](../architecture/components.md#retention-deletion).
 
 ## Problem
 
@@ -270,7 +270,7 @@ Finished run requests and notebook executions, delivered or disabled MLflow even
 histories of notebooks and services are lists of what happened. One setting,
 `server.retention.record_ttl`, bounds them all, **90 days** by default. It replaces `notebook_history_ttl`
 and `service_history_ttl`. Requests that wait for approval and undelivered events
-are never deleted.
+are never deleted, nor is the last event of a run that is still there, as the next one takes its number from it.
 
 Sign-in history and audit events answer who did what, so they have their own setting,
 `server.retention.audit_ttl`, **365 days** by default. They are in the control plane, which

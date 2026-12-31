@@ -12,6 +12,7 @@ installation and the first run.
 | [pod-template](pod-template.md) | Give a pod volumes, init containers, node selectors, sidecars |
 | [secrets](secrets.md) | Hand a password or a token to a workload without writing it in a manifest |
 | [alerts](alerts.md) | Get a message when a run fails or a metric is out of range |
+| [retention](retention.md) | Delete old runs, keep the ones that matter, and free the disk or the bucket |
 
 The manifests in these pages are part of files in
 [`examples/guide`](../../examples/guide), and CI runs those files: on bare metal

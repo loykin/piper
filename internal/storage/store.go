@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"time"
+
+	"github.com/loykin/piper/internal/settings"
 )
 
 // Store abstracts all artifact storage backends.
@@ -37,6 +39,14 @@ type Store interface {
 	// URL returns the public-accessible URL for the given key.
 	// Returns ("", false) when the backend cannot produce a direct URL.
 	URL(key string) (string, bool)
+
+	// HostFolder is where the folder or file at key is on this host. It answers
+	// ("", false) when the store is elsewhere and the content has to be fetched.
+	HostFolder(key string) (string, bool)
+
+	// Describe tells what kind of store this is and what an administrator should
+	// know about it. It never fails: what cannot be read is said in the value.
+	Describe(ctx context.Context) []settings.Item
 }
 
 // ObjectInfo describes a stored object, or (when IsDir is true) a

@@ -10,7 +10,7 @@ import (
 	"github.com/loykin/piper/internal/project"
 )
 
-// newMemberSystemRouter is the Member's system router: the backends of
+// newMemberSystemRouter is the Member's system router: the settings of
 // this execution plane and the credentials of its reserved
 // system project, under /system. Only the Member endpoint reaches it, for a
 // system delegation (empty project id, admin role), which the Home issues
@@ -29,12 +29,11 @@ func (p *App) newMemberSystemRouter() http.Handler {
 }
 
 // registerSystemRoutes registers this execution plane's system routes.
-// The backends are deploy-time configuration (the Member's storage: and
-// stats: blocks, applied on restart), so /backends is read-only. Its
-// settings are read per project (GET /system-settings on the project
-// router), since project pages need them, not only system admins.
+// /settings is what its file says and how its parts are, to read. The few that
+// forms decide by have a route of their own, for every member of a project
+// (GET /system-settings on the project router).
 func (p *App) registerSystemRoutes(system *gin.RouterGroup) {
-	system.GET("/backends", func(c *gin.Context) {
-		c.JSON(http.StatusOK, p.Backends(c.Request.Context()))
+	system.GET("/settings", func(c *gin.Context) {
+		c.JSON(http.StatusOK, p.Describe(c.Request.Context()))
 	})
 }

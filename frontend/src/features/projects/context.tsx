@@ -38,7 +38,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   const projects = data ?? []
   const projectIdFromRoute = useRouteParam('project_id')
   // The last project route seen, in memory only: system pages (Users,
-  // Backends, Federation) keep the selector and project links on it.
+  // Settings, Federation) keep the selector and project links on it.
   const [lastProjectId, setLastProjectId] = useState<string | undefined>(projectIdFromRoute)
   if (projectIdFromRoute && projectIdFromRoute !== lastProjectId) {
     setLastProjectId(projectIdFromRoute)

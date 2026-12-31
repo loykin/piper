@@ -121,7 +121,7 @@ export function useAuth() {
   return useContext(AuthContext)
 }
 
-/** The one system-admin check: users, federation, backends, project create/delete. */
+/** The one system-admin check: users, federation, settings, project create/delete. */
 export function useIsSystemAdmin(): boolean {
   return useContext(AuthContext).isSystemAdmin
 }

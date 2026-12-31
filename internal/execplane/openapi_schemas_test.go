@@ -38,6 +38,7 @@ import (
 	"github.com/loykin/piper/internal/runrequest"
 	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/serving"
+	"github.com/loykin/piper/internal/settings"
 	"github.com/loykin/piper/internal/statsapi"
 	"github.com/loykin/piper/internal/template"
 	"github.com/loykin/piper/internal/tensorboard"
@@ -102,12 +103,12 @@ var openAPISchemaTypes = []schemaBinding{
 	{"FederationMember", goTypeOf[federation.MemberResponse](), responseSchema},
 	{"MemberConnection", goTypeOf[membertunnel.ConnectionState](), responseSchema},
 	{"FederationAuditEvent", goTypeOf[federation.AuditEventResponse](), responseSchema},
-	// Member system settings and backends (system.go, settings.go, backends.go)
+	// settings to decide by (settings.go) and to read (internal/settings)
 	{"SystemSettings", goTypeOf[SystemSettings](), responseSchema},
-	{"MemberBackends", goTypeOf[MemberBackends](), responseSchema},
-	{"ArtifactStoreStatus", goTypeOf[ArtifactStoreStatus](), responseSchema},
-	{"StatsStatus", goTypeOf[StatsStatus](), responseSchema},
-	{"BackendHealth", goTypeOf[BackendHealth](), responseSchema},
+	{"SettingsSheet", goTypeOf[settings.Sheet](), responseSchema},
+	{"SettingsSection", goTypeOf[settings.Section](), responseSchema},
+	{"SettingsHealth", goTypeOf[settings.Health](), responseSchema},
+	{"SettingsItem", goTypeOf[settings.Item](), responseSchema},
 	// uploads (internal/upload)
 	{"Upload", goTypeOf[upload.Response](), responseSchema},
 	{"UploadDetail", goTypeOf[upload.DetailResponse](), responseSchema},

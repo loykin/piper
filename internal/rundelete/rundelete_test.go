@@ -69,6 +69,7 @@ func (w *world) SetDeleted(_ context.Context, p string, d Deleted) error {
 	w.last[p] = &d
 	return nil
 }
+func (w *world) OwnRetention(context.Context) (int64, error) { return 0, nil }
 func (w *world) MarkDue(_ context.Context, p string, due run.Due, limit int) (int, error) {
 	w.due = due
 	n := min(limit, w.toMark)

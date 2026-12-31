@@ -25,7 +25,7 @@ import type {
 } from '@/features/access/types'
 import type { AgentToken, AgentTokenCreated, CreateAgentTokenRequest } from '@/features/agent-tokens/types'
 import type { AlertRule, CreateAlertRuleRequest, PatchAlertRuleRequest } from '@/features/alerting/types'
-import type { ArtifactStoreStatus, BackendHealth, MemberBackends, StatsStatus } from '@/features/backends/types'
+import type { SettingsHealth, SettingsItem, SettingsSection, SettingsSheet } from '@/features/settings/types'
 import type { AuthCapabilities, AuthUser, BootstrapStatus, ChangePasswordRequest, LoginRequest, SessionUser } from '@/features/auth/types'
 import type {
   CreateCredentialRequest, Credential, PatchCredentialRequest, RotateCredentialRequest,
@@ -193,14 +193,14 @@ export type OpenAPIContract = [
   Check<Mirrors<ServiceHistory, 'ServiceHistory'>>,
   Check<Mirrors<TensorBoard, 'TensorBoard'>>,
   Check<Mirrors<CreateTensorBoardRequest, 'CreateTensorBoardRequest'>>,
-  // storage, system, backends
+  // storage, system, settings
   Check<Mirrors<FileEntry, 'FileEntry'>>,
   Check<Mirrors<Upload, 'Upload'>>,
   Check<Mirrors<UploadDetail, 'UploadDetail'>>,
   Check<Mirrors<UploadFile, 'UploadFile'>>,
   Check<Mirrors<SystemSettings, 'SystemSettings'>>,
-  Check<Mirrors<MemberBackends, 'MemberBackends'>>,
-  Check<Mirrors<ArtifactStoreStatus, 'ArtifactStoreStatus'>>,
-  Check<Mirrors<StatsStatus, 'StatsStatus'>>,
-  Check<Mirrors<BackendHealth, 'BackendHealth'>>,
+  Check<Mirrors<SettingsSheet, 'SettingsSheet'>>,
+  Check<Mirrors<SettingsSection, 'SettingsSection'>>,
+  Check<Mirrors<SettingsHealth, 'SettingsHealth'>>,
+  Check<Mirrors<SettingsItem, 'SettingsItem'>>,
 ]

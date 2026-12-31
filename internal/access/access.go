@@ -181,8 +181,8 @@ type HostFolders struct {
 
 // Folder plans how a server of projectID gets the stored folder at key.
 func (h HostFolders) Folder(ctx context.Context, _, key string) (folderserver.Folder, error) {
-	if ls, ok := h.Store.(*storage.LocalStore); ok {
-		return folderserver.Folder{HostDir: objectkey.LocalPath(ls.Root(), key)}, nil
+	if dir, ok := h.Store.HostFolder(key); ok {
+		return folderserver.Folder{HostDir: dir}, nil
 	}
 	dest := objectkey.LocalPath(h.CacheRoot, key)
 	if err := h.copyFolder(ctx, key, dest); err != nil {

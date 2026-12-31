@@ -10,6 +10,7 @@ import (
 	"github.com/loykin/piper/internal/manifest"
 	"github.com/loykin/piper/internal/notebook/execution"
 	"github.com/loykin/piper/internal/outbound"
+	"github.com/loykin/piper/internal/settings"
 	"github.com/loykin/piper/internal/statsstore"
 	"github.com/loykin/piper/internal/store"
 	corev1 "k8s.io/api/core/v1"
@@ -82,6 +83,10 @@ type Config struct {
 	// (docs/design/jupyter-mcp-execution.md §8, §15). Its Origin/Host
 	// policy is a control-plane edge check, not configured here.
 	MCP MCPConfig `yaml:"mcp" mapstructure:"mcp"`
+
+	// Settings is what the config file says for this plane, to show
+	// (App.Describe). Nothing here decides by it.
+	Settings settings.Sheet `yaml:"-" mapstructure:"-"`
 }
 
 // IntegrationsConfig holds server-level operational limits for external

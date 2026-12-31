@@ -1,0 +1,17 @@
+{
+  "Rules": [
+    {
+      "ID": "piper-older-versions",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "projects/" },
+      "NoncurrentVersionExpiration": { "NoncurrentDays": 7 },
+      "Expiration": { "ExpiredObjectDeleteMarker": true }
+    },
+    {
+      "ID": "piper-unfinished-uploads",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "projects/" },
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 7 }
+    }
+  ]
+}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/loykin/piper/internal/pipeline/run"
+	"github.com/loykin/piper/internal/settings"
 )
 
 // Setting is what a project says about its runs, in days after their end: nil
@@ -63,6 +64,8 @@ type Settings interface {
 	RetentionOf(ctx context.Context, projectID string) (Setting, *Deleted, error)
 	SetRetention(ctx context.Context, projectID string, s Setting) error
 	SetDeleted(ctx context.Context, projectID string, d Deleted) error
+	// OwnRetention counts the projects that do not follow the installation.
+	OwnRetention(ctx context.Context) (int64, error)
 }
 
 // Retention is what holds for a project. The periods of the installation are in
@@ -125,4 +128,15 @@ func (d *Deleter) Of(ctx context.Context, r *run.Run) (run.Retention, error) {
 		out.FilesAt = &at
 	}
 	return out, nil
+}
+
+// Describe tells how many projects have periods of their own, since those of the
+// installation do not count there.
+func (d *Deleter) Describe(ctx context.Context) []settings.Item {
+	const label = "Projects With Their Own Periods"
+	n, err := d.d.Settings.OwnRetention(ctx)
+	if err != nil {
+		return []settings.Item{settings.Text(label, "Unknown")}
+	}
+	return []settings.Item{settings.Number(label, n)}
 }

@@ -44,6 +44,7 @@ import (
 	"github.com/loykin/piper/internal/runrequest"
 	ischeduler "github.com/loykin/piper/internal/scheduler"
 	"github.com/loykin/piper/internal/serving"
+	"github.com/loykin/piper/internal/settings"
 	"github.com/loykin/piper/internal/statsstore"
 	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/store"
@@ -351,7 +352,7 @@ func New(cfg Config) (*App, error) {
 		stopFn()
 		_ = stats.Close()
 		_ = repos.Close()
-		return nil, fmt.Errorf("open artifact store %s: %w", redactStorageURL(storageURL), err)
+		return nil, fmt.Errorf("open artifact store %s: %w", settings.PublicAddress(storageURL), err)
 	}
 	p.store = st
 	p.files = projectfiles.New(st, cfg.OutputDir)
@@ -889,28 +890,6 @@ func injectStorageCredential(ctx context.Context, store *credential.Store, stora
 	}
 	u.RawQuery = q.Encode()
 	return u.String(), nil
-}
-
-// redactStorageURL masks credential query params (and any userinfo password)
-// a storage URL may carry, so it's safe to include in log output.
-func redactStorageURL(rawURL string) string {
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return "<redacted: unparseable storage url>"
-	}
-	if u.User != nil {
-		if _, hasPassword := u.User.Password(); hasPassword {
-			u.User = url.UserPassword(u.User.Username(), "***")
-		}
-	}
-	q := u.Query()
-	for _, key := range []string{"accessKey", "secretKey", "sessionToken"} {
-		if q.Get(key) != "" {
-			q.Set(key, "***")
-		}
-	}
-	u.RawQuery = q.Encode()
-	return u.String()
 }
 
 // resolveStorageURL is the internal implementation.

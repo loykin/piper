@@ -34,7 +34,7 @@
 /users                    — system user list
 /users/new                — system user creation form
 /federation/members       — system: Members of this Home
-/backends                 — system: artifact store, stats, storage credentials
+/settings                 — system: what the Home and each Member run with, storage credentials
 /login                    — auth: sign-in, sign-up, first-run setup
 /password                 — the signed-in user's password (account menu)
 ```
@@ -43,7 +43,7 @@ A user whose password somebody else chose gets `ForcedPasswordPage` from
 `AppLayout` on every route: the server refuses all their other requests.
 
 Project routes are children of `projectRoute` in `App.tsx`. System routes
-(`projects/new`, `users`, `users/new`, `federation/members`, `backends`) are
+(`projects/new`, `users`, `users/new`, `federation/members`, `settings`) are
 children of `systemRoute` and must not require a project ID. Its component,
 `SystemLayout`, renders "System Admin Required" unless `useIsSystemAdmin()`.
 

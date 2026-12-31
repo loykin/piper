@@ -64,15 +64,15 @@ test('member select disables Members that are not connected', async ({ page }) =
     return route.fulfill({ status: 503, json: { error: 'member unavailable' } })
   })
 
-  await page.goto('/ui/backends')
-  const selector = page.locator('#backends-member')
+  await page.goto('/ui/settings')
+  const selector = page.locator('#settings-member')
   await expect(selector).toContainText('member-local (Bare metal, connected)')
   await selector.click()
   const remote = page.getByRole('option', { name: 'member-remote (never connected)' })
   await expect(remote).toHaveAttribute('aria-disabled', 'true')
   await page.keyboard.press('Escape')
 
-  await page.goto('/ui/backends?member=member-remote')
+  await page.goto('/ui/settings?member=member-remote')
   await expect(page.getByText('member-remote is never connected; pick a connected Member.')).toBeVisible()
   await expect(page.getByRole('heading', { name: /^Artifact Store/ })).toHaveCount(0)
   expect(remoteRequests).toEqual([])

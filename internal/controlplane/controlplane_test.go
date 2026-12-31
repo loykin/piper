@@ -3,10 +3,13 @@ package controlplane
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/security"
+	"github.com/loykin/piper/internal/settings"
 	"github.com/loykin/piper/internal/store"
 )
 
@@ -98,5 +101,44 @@ func TestDefaultOwner(t *testing.T) {
 	}
 	if _, err := DefaultOwner(false, nil)("p", ""); err == nil || err.Error() != "owner_member_id is required: this Home has no Local Member" {
 		t.Fatalf("empty owner without a Local Member: %v", err)
+	}
+}
+
+type notAdmin struct{ testProvider }
+
+func (notAdmin) Authenticate(context.Context, *http.Request) (*security.Identity, error) {
+	return &security.Identity{ID: "user"}, nil
+}
+func (notAdmin) AuthorizeSystem(context.Context, *security.Identity) error {
+	return &security.RefusedError{Reason: "not a system admin"}
+}
+
+// The Home tells its own settings to a system admin, and to nobody else.
+func TestSettingsOfTheHome(t *testing.T) {
+	var file settings.Sheet
+	file.Add("Sign-In", settings.Flag("Sign-Up Disabled", true))
+	for want, auth := range map[int]AuthConfig{
+		http.StatusOK:        {Authenticator: testProvider{}, Authorizer: testProvider{}},
+		http.StatusForbidden: {Authenticator: notAdmin{}, Authorizer: notAdmin{}},
+	} {
+		a, err := New(Config{OutputDir: t.TempDir(), Auth: auth, Settings: file})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = a.Close() })
+		rec := httptest.NewRecorder()
+		a.Handler(nil, Routing{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/system/settings", nil))
+		body := rec.Body.String()
+		if rec.Code != want {
+			t.Errorf("%d: %s, want %d", rec.Code, body, want)
+		}
+		if want != http.StatusOK {
+			continue
+		}
+		for _, part := range []string{"Sign-Up Disabled", settings.Database, settings.OldData, `"state":"healthy"`} {
+			if !strings.Contains(body, part) {
+				t.Errorf("no %s in %s", part, body)
+			}
+		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/loykin/piper/internal/execplane"
 	"github.com/loykin/piper/internal/httpx"
 	"github.com/loykin/piper/internal/outbound"
+	"github.com/loykin/piper/internal/settings"
 	"github.com/loykin/piper/internal/store"
 )
 
@@ -60,6 +61,11 @@ type Config struct {
 	// AuditTTL is how long sign-ins and federation events are kept
 	// (controlstore.Audit); 0 is forever. Control plane.
 	AuditTTL time.Duration `yaml:"audit_ttl" mapstructure:"audit_ttl"`
+
+	// ControlSettings and ExecutionSettings are what the config file says for
+	// each plane, to show; an embedding program may leave them empty.
+	ControlSettings   settings.Sheet `yaml:"-" mapstructure:"-"`
+	ExecutionSettings settings.Sheet `yaml:"-" mapstructure:"-"`
 
 	// Queue controls the run/step retry and restart-recovery policy.
 	Queue execplane.QueueConfig `yaml:"queue" mapstructure:"queue"`
@@ -174,6 +180,7 @@ func (c Config) controlConfig() controlplane.Config {
 		MCPAllowedOrigins: c.MCP.AllowedOrigins,
 		MCPAllowedHosts:   c.MCP.AllowedHosts,
 		AuditTTL:          c.AuditTTL,
+		Settings:          c.ControlSettings,
 	}
 }
 
@@ -201,5 +208,6 @@ func (c Config) execConfig() execplane.Config {
 		Integrations:      c.Integrations,
 		Outbound:          c.Outbound,
 		MCP:               execplane.MCPConfig{SessionTTL: c.MCP.SessionTTL},
+		Settings:          c.ExecutionSettings,
 	}
 }

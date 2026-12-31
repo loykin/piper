@@ -58,9 +58,9 @@ const (
 	// don't accumulate in the cluster forever (24h).
 	defaultK8sJobTTLAfterFinishedSeconds int32 = 24 * 60 * 60
 	defaultK8sImagePullPolicy                  = "IfNotPresent"
-	// defaultHostConcurrency bounds concurrent docker/baremetal steps on
+	// DefaultHostConcurrency bounds concurrent docker/baremetal steps on
 	// the Piper host.
-	defaultHostConcurrency = 4
+	DefaultHostConcurrency = 4
 	// defaultPreparedTTL is how long an unused prepared directory is kept.
 	defaultPreparedTTL = 7 * 24 * time.Hour
 )
@@ -80,10 +80,10 @@ func (c RuntimeConfig) withDefaults() RuntimeConfig {
 		c.K8s.ImagePullPolicy = defaultK8sImagePullPolicy
 	}
 	if c.Docker.Concurrency == 0 {
-		c.Docker.Concurrency = defaultHostConcurrency
+		c.Docker.Concurrency = DefaultHostConcurrency
 	}
 	if c.Baremetal.Concurrency == 0 {
-		c.Baremetal.Concurrency = defaultHostConcurrency
+		c.Baremetal.Concurrency = DefaultHostConcurrency
 	}
 	if c.Baremetal.PreparedTTL == nil {
 		c.Baremetal.PreparedTTL = new(defaultPreparedTTL)

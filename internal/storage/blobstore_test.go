@@ -27,6 +27,12 @@ func runStoreTests(t *testing.T, st storage.Store) {
 	t.Helper()
 	ctx := context.Background()
 
+	t.Run("describe", func(t *testing.T) {
+		if items := st.Describe(ctx); len(items) == 0 || items[0].Label != "Kind" {
+			t.Errorf("the store does not say what it is: %+v", items)
+		}
+	})
+
 	// Get on missing key → ErrNotFound
 	t.Run("get_missing", func(t *testing.T) {
 		_, err := st.Get(ctx, "no/such/key")
@@ -265,6 +271,38 @@ func TestS3Store(t *testing.T) {
 		t.Fatal(err)
 	}
 	runStoreTests(t, st)
+}
+
+// What versioning means for deleted files is told, also when it cannot be read.
+func TestS3TellsVersioning(t *testing.T) {
+	answer := ""
+	srv := testutil.NewIPv4Server(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if answer == "" {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `<Error><Code>AccessDenied</Code><Message>no</Message></Error>`)
+			return
+		}
+		_, _ = io.WriteString(w, answer)
+	}))
+	st, err := storage.Open("s3://b?region=eu&s3ForcePathStyle=true&accessKey=a&secretKey=MARK&endpoint="+url.QueryEscape(srv.URL), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for reply, want := range map[string]string{
+		"": "Unknown: the key may not read it (s3:GetBucketVersioning)",
+		`<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>`:   "On: deleted files stay as older versions until a rule of the bucket removes them",
+		`<VersioningConfiguration><Status>Suspended</Status></VersioningConfiguration>`: "Paused: versions made before stay until a rule of the bucket removes them",
+		`<VersioningConfiguration></VersioningConfiguration>`:                           "Off",
+	} {
+		answer = reply
+		got := map[string]string{}
+		for _, item := range st.Describe(context.Background()) {
+			got[item.Label] = string(item.Value)
+		}
+		if got["Versioning"] != want || got["Bucket"] != "b" || got["Region"] != "eu" || got["Endpoint"] != srv.URL || strings.Contains(fmt.Sprint(got), "MARK") {
+			t.Errorf("%s: %v, want versioning %q", reply, got, want)
+		}
+	}
 }
 
 // S3 answers 200 to a delete it did only in part.
@@ -602,5 +640,35 @@ func TestS3SendsTheSessionToken(t *testing.T) {
 	_, _ = st.Get(context.Background(), "k")
 	if token != "temporary" {
 		t.Fatalf("session token sent = %q", token)
+	}
+}
+
+// Only a store on this host has a folder to use as it is.
+func TestHostFolder(t *testing.T) {
+	root := t.TempDir()
+	local, err := storage.NewLocal(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]string{
+		"projects/":            filepath.Join(root, "projects"),
+		"projects/p/runs/r/s":  filepath.Join(root, "projects", "p", "runs", "r", "s"),
+		"projects/../../x":     "",
+		"projects/p//double":   "",
+		"":                     "",
+		"projects/p/uploads/u": filepath.Join(root, "projects", "p", "uploads", "u"),
+	} {
+		if got, ok := local.HostFolder(key); got != want || ok != (want != "") {
+			t.Errorf("%q = %q, %v; want %q", key, got, ok, want)
+		}
+	}
+	s3, err := storage.NewS3Store("b", "", "http://127.0.0.1:1", "a", "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, elsewhere := range []storage.Store{s3, storage.NewHTTPStore("http://127.0.0.1:1", ""), storage.NewMemStore()} {
+		if got, ok := elsewhere.HostFolder("projects/"); ok {
+			t.Errorf("%T: %q", elsewhere, got)
+		}
 	}
 }

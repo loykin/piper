@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/loykin/piper/internal/memberclient"
 	"github.com/loykin/piper/internal/project"
 	"github.com/loykin/piper/internal/security"
+	"github.com/loykin/piper/internal/settings"
 )
 
 // systemOwner is a Member whose system routes the Home relays: the Local
@@ -53,29 +55,26 @@ func serveSystem(router http.Handler, method, path, body string) *httptest.Respo
 }
 
 // The Member-scoped system routes reach the named Member over both
-// transports: its backends and its system credentials,
+// transports: its settings and its system credentials,
 // never the Home's Local Member's.
 func TestMemberSystemRoutesRelayToTheNamedMember(t *testing.T) {
 	for _, owner := range systemOwners(t) {
 		t.Run(owner.name, func(t *testing.T) {
 			base := "/api/system/federation/members/" + owner.memberID
 
-			rec := serveSystem(owner.router, http.MethodGet, base+"/backends", "")
+			rec := serveSystem(owner.router, http.MethodGet, base+"/settings", "")
 			if rec.Code != http.StatusOK {
-				t.Fatalf("GET backends = %d: %s", rec.Code, rec.Body.String())
+				t.Fatalf("GET settings = %d: %s", rec.Code, rec.Body.String())
 			}
-			var backends MemberBackends
-			if err := json.Unmarshal(rec.Body.Bytes(), &backends); err != nil {
+			var got settings.Sheet
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 				t.Fatal(err)
 			}
-			if want := storageScheme(owner.member.storageURL); backends.ArtifactStore.Backend != want {
-				t.Fatalf("artifact_store.backend = %q, want the Member's %q", backends.ArtifactStore.Backend, want)
+			if want := owner.member.Describe(t.Context()).Sections[0]; !reflect.DeepEqual(got.Sections[0], want) || want.Health.State != settings.Healthy {
+				t.Fatalf("store = %+v, want the Member's %+v", got.Sections[0], want)
 			}
-			if backends.ArtifactStore.Health.State != BackendHealthy {
-				t.Fatalf("artifact_store.health = %+v, want healthy", backends.ArtifactStore.Health)
-			}
-			if rec := serveSystem(owner.router, http.MethodPut, base+"/backends", `{}`); rec.Code != http.StatusNotFound {
-				t.Fatalf("PUT backends = %d, want 404 (no such route): %s", rec.Code, rec.Body.String())
+			if rec := serveSystem(owner.router, http.MethodPut, base+"/settings", `{}`); rec.Code != http.StatusNotFound {
+				t.Fatalf("PUT settings = %d, want 404 (no such route): %s", rec.Code, rec.Body.String())
 			}
 
 			created := serveSystem(owner.router, http.MethodPost, base+"/credentials",
@@ -109,16 +108,16 @@ func TestMemberSystemRoutesUnknownAndOfflineMembers(t *testing.T) {
 	home := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	tunnel := startTunnelHome(t, map[string]string{"member-offline": "secret"})
 	router := tunnel.homeRouter(t, home)
-	if rec := serveSystem(router, http.MethodGet, "/api/system/federation/members/no-such-member/backends", ""); rec.Code != http.StatusNotFound {
+	if rec := serveSystem(router, http.MethodGet, "/api/system/federation/members/no-such-member/settings", ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown Member = %d, want 404: %s", rec.Code, rec.Body.String())
 	}
-	if rec := serveSystem(router, http.MethodGet, "/api/system/federation/members/member-offline/backends", ""); rec.Code != http.StatusServiceUnavailable {
+	if rec := serveSystem(router, http.MethodGet, "/api/system/federation/members/member-offline/settings", ""); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("offline Member = %d, want 503: %s", rec.Code, rec.Body.String())
 	}
 
 	// A Home without a Local Member has no member-local.
 	controlOnly := newTestHome(t, nil, controlplane.Config{})
-	if rec := serveSystem(controlOnly.router(nil, controlplane.Routing{}), http.MethodGet, "/api/system/federation/members/"+project.LocalMemberID+"/backends", ""); rec.Code != http.StatusNotFound {
+	if rec := serveSystem(controlOnly.router(nil, controlplane.Routing{}), http.MethodGet, "/api/system/federation/members/"+project.LocalMemberID+"/settings", ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("member-local on a Home without one = %d, want 404: %s", rec.Code, rec.Body.String())
 	}
 }
@@ -175,7 +174,7 @@ func TestMemberSystemRoutesRequireSystemAdmin(t *testing.T) {
 	provider := &denySystemProvider{testSecurityProvider{identity: &security.Identity{ID: "user-1"}}}
 	p := newTestPiperWithAuth(t, Config{OutputDir: t.TempDir()}, controlplane.AuthConfig{Authenticator: provider, Authorizer: provider})
 	router := p.Handler(nil)
-	for _, path := range []string{"/backends", "/credentials"} {
+	for _, path := range []string{"/settings", "/credentials"} {
 		if rec := serveSystem(router, http.MethodGet, "/api/system/federation/members/"+project.LocalMemberID+path, ""); rec.Code != http.StatusForbidden {
 			t.Errorf("GET %s as a non-admin = %d, want 403: %s", path, rec.Code, rec.Body.String())
 		}
@@ -201,15 +200,15 @@ func TestMemberSystemRouterAcceptsOnlySystemDelegations(t *testing.T) {
 		return rec
 	}
 	admin := memberclient.AuthContext{ActorID: "admin", Role: security.ProjectRoleAdmin}
-	if rec := serve(admin, "", "/system/backends"); rec.Code != http.StatusOK {
+	if rec := serve(admin, "", "/system/settings"); rec.Code != http.StatusOK {
 		t.Fatalf("system delegation = %d: %s", rec.Code, rec.Body.String())
 	}
 	for _, role := range []security.ProjectRole{security.ProjectRoleMember, security.ProjectRoleViewer, 0} {
-		if rec := serve(memberclient.AuthContext{ActorID: "user", Role: role}, "", "/system/backends"); rec.Code != http.StatusForbidden {
+		if rec := serve(memberclient.AuthContext{ActorID: "user", Role: role}, "", "/system/settings"); rec.Code != http.StatusForbidden {
 			t.Errorf("system delegation with role %d = %d, want 403: %s", role, rec.Code, rec.Body.String())
 		}
 	}
-	if rec := serve(admin, "project-1", "/system/backends"); rec.Code != http.StatusNotFound {
+	if rec := serve(admin, "project-1", "/system/settings"); rec.Code != http.StatusNotFound {
 		t.Fatalf("project delegation on a system path = %d, want 404: %s", rec.Code, rec.Body.String())
 	}
 	if rec := serve(admin, "", "/projects/project-1/runs"); rec.Code != http.StatusNotFound {

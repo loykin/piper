@@ -27,7 +27,7 @@ import (
 	"github.com/loykin/piper/internal/schedule"
 	"github.com/loykin/piper/internal/security"
 	"github.com/loykin/piper/internal/serving"
-	"github.com/loykin/piper/internal/storage"
+	"github.com/loykin/piper/internal/settings"
 	"github.com/loykin/piper/internal/tensorboard"
 	"github.com/loykin/piper/internal/workloadlog"
 	"gopkg.in/yaml.v3"
@@ -48,9 +48,8 @@ var openAPIEnumValues = map[string][]string{
 	"AlertRule.event_type":              alerting.EventTypes(),
 	"CreateAlertRuleRequest.event_type": alerting.EventTypes(),
 	"PatchAlertRuleRequest.event_type":  alerting.EventTypes(),
-	// Member backends (backends.go, internal/storage, internal/manifest)
-	"ArtifactStoreStatus.backend": strs(storage.SchemeFile, storage.SchemeS3, storage.SchemeHTTP, storage.SchemeHTTPS),
-	"BackendHealth.state":         strs(BackendHealthy, BackendDegraded, BackendUnreachable),
+	// installations (internal/settings, internal/manifest)
+	"SettingsHealth.state":        strs(settings.Healthy, settings.Degraded, settings.Unreachable),
 	"SystemSettings.runtime.type": strs(manifest.RuntimeBaremetal, manifest.RuntimeDocker, manifest.RuntimeK8s),
 	"FederationMember.runtime":    strs("", manifest.RuntimeBaremetal, manifest.RuntimeDocker, manifest.RuntimeK8s),
 	"MemberConnection":            strs(membertunnel.ConnectionConnected, membertunnel.ConnectionDisconnected, membertunnel.ConnectionNeverConnected),

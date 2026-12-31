@@ -74,7 +74,7 @@ func (q request) readStepLog(ctx context.Context, raw json.RawMessage) (*piperMC
 			return nil, invalid("search: %v", err)
 		}
 	}
-	r, err := q.run(ctx, a.RunID)
+	r, err := q.runWithFiles(ctx, a.RunID)
 	if err != nil {
 		return nil, err
 	}

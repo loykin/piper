@@ -212,6 +212,41 @@ func TestReadsATable(t *testing.T) {
 	}
 }
 
+// Deleted files are not files the run never wrote.
+func TestReadsOfARunWithoutItsFiles(t *testing.T) {
+	d := newDeps(t)
+	d.ArtifactContents = func(context.Context, string) (bool, error) { return true, nil }
+	d.Artifacts = files{}
+	gone := time.Date(2027, 3, 3, 0, 0, 0, 0, time.UTC)
+	d.Runs = goneFiles{d.Runs, gone}
+	for tool, args := range map[string]string{
+		"piper_list_run_artifacts": `{"run_id":"r1"}`,
+		"piper_read_run_artifact":  `{"run_id":"r1","path":"train/out/a.txt"}`,
+		"piper_read_run_table":     `{"run_id":"r1","path":"train/out/a.csv"}`,
+		"piper_read_step_log":      `{"run_id":"r1","step":"train"}`,
+	} {
+		if _, err := call(t, d, "a", tool, args); err == nil || !strings.Contains(err.Error(), "deleted the files and logs of run \"r1\" on 2027-03-03") {
+			t.Errorf("%s = %v", tool, err)
+		}
+	}
+	if got, err := call(t, d, "a", "piper_get_run", `{"id":"r1"}`); err != nil || !strings.Contains(string(got), `"deletion":"files_done"`) {
+		t.Errorf("piper_get_run = %s, %v", got, err)
+	}
+}
+
+type goneFiles struct {
+	run.Repository
+	at time.Time
+}
+
+func (g goneFiles) Get(ctx context.Context, projectID, id string) (*run.Run, error) {
+	r, err := g.Repository.Get(ctx, projectID, id)
+	if r != nil {
+		r.Deletion, r.FilesDeletedAt = run.DeletionFilesDone, &g.at
+	}
+	return r, err
+}
+
 func TestArtifacts(t *testing.T) {
 	d := newDeps(t)
 	allowed := true

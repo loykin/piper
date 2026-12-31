@@ -20,7 +20,7 @@ func NewRunRepo(exec *dbstore.Executor[*sqlx.DB], source string) run.Repository 
 	return &runRepo{Source: sqlxadapter.NewSource(source, exec)}
 }
 
-const runSelectCols = `project_id, id, name, schedule_id, experiment, pipeline_name, pipeline_version, status, started_at, ended_at, scheduled_at, data_interval_end, pipeline_yaml, params_json, created_by, template_version_id, deletion, files_deleted_at, ` + listsql.RunNames
+const runSelectCols = `project_id, id, name, schedule_id, experiment, pipeline_name, pipeline_version, status, started_at, ended_at, scheduled_at, data_interval_end, pipeline_yaml, params_json, created_by, template_version_id, keep, deletion, files_deleted_at, ` + listsql.RunNames
 
 func (r *runRepo) Create(ctx context.Context, row *run.Run) error {
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
@@ -70,6 +70,19 @@ func (r *runRepo) Rename(ctx context.Context, projectID, id, name string) error 
 	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		_, err := db.ExecContext(ctx, `UPDATE runs SET name=? WHERE project_id=? AND id=?`, name, projectID, id)
 		return err
+	})
+}
+
+func (r *runRepo) SetKeep(ctx context.Context, projectID, id string, keep bool) error {
+	return r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
+		res, err := db.ExecContext(ctx, db.Rebind(`UPDATE runs SET keep=? WHERE project_id=? AND id=? AND deletion<>'run'`), keep, projectID, id)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n > 0 {
+			return err
+		}
+		return run.ErrDeleted
 	})
 }
 
@@ -127,7 +140,7 @@ func (r *runRepo) GetLatestSuccessful(ctx context.Context, projectID, pipelineNa
 	var v run.Run
 	err := r.Run(ctx, func(ctx context.Context, db *sqlx.DB) error {
 		return db.GetContext(ctx, &v,
-			`SELECT `+runSelectCols+` FROM runs WHERE project_id=? AND pipeline_name=? AND status='success' ORDER BY started_at DESC LIMIT 1`,
+			`SELECT `+runSelectCols+` FROM runs WHERE project_id=? AND pipeline_name=? AND status='success' ORDER BY started_at DESC, id DESC LIMIT 1`,
 			projectID, pipelineName)
 	})
 	if err == sql.ErrNoRows {

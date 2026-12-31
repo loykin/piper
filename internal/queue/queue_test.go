@@ -57,6 +57,7 @@ func (r *memoryRunRepo) List(context.Context, string, run.RunFilter) (listing.Pa
 func (r *memoryRunRepo) ReopenFailed(context.Context, string, string) (bool, error) {
 	return false, nil
 }
+func (*memoryRunRepo) SetKeep(context.Context, string, string, bool) error  { return nil }
 func (*memoryRunRepo) Rename(context.Context, string, string, string) error { return nil }
 
 func (r *memoryRunRepo) FinalizeStatusCAS(_ context.Context, _, id, to string, _ *time.Time) (bool, error) {

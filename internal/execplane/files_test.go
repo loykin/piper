@@ -276,7 +276,7 @@ func TestRetentionKeepsRunsInUse(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			for id, age := range map[string]time.Duration{"newest": time.Minute, "served": 3 * time.Hour, "stopped": 4 * time.Hour, "shown": 4 * time.Hour, "old": 5 * time.Hour} {
+			for id, age := range map[string]time.Duration{"newest": time.Minute, "served": 3 * time.Hour, "stopped": 4 * time.Hour, "shown": 4 * time.Hour, "kept": 5 * time.Hour, "old": 5 * time.Hour} {
 				seedRun(t, p, id, run.StatusSuccess, age)
 				putStepLog(t, p, id, "train", 1, "hello")
 				if err := os.MkdirAll(work(p, id), 0o755); err != nil {
@@ -296,8 +296,11 @@ func TestRetentionKeepsRunsInUse(t *testing.T) {
 			if err := p.repos.TensorBoard.Create(ctx, &tensorboard.TensorBoard{ProjectID: filesProject, Name: "tb", RunID: "shown", Status: tensorboard.StatusStopped}); err != nil {
 				t.Fatal(err)
 			}
+			if err := p.repos.Run.SetKeep(ctx, filesProject, "kept", true); err != nil {
+				t.Fatal(err)
+			}
 			p.retention.Run(ctx)
-			for id, keep := range map[string]bool{"newest": true, "served": true, "stopped": true, "shown": true, "old": false} {
+			for id, keep := range map[string]bool{"kept": true, "newest": true, "served": true, "stopped": true, "shown": true, "old": false} {
 				if got := stored(t, p, objectkey.Run(filesProject, id)); got != keep {
 					t.Errorf("files of %s kept = %v, want %v", id, got, keep)
 				}

@@ -45,7 +45,7 @@ func (q request) readTable(ctx context.Context, raw json.RawMessage) (*piperMCP.
 	case a.Offset < 0:
 		return nil, invalid("offset must not be negative")
 	}
-	if _, err := q.run(ctx, a.RunID); err != nil {
+	if _, err := q.runWithFiles(ctx, a.RunID); err != nil {
 		return nil, err
 	}
 	if err := q.mayReadContents(ctx); err != nil {

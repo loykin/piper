@@ -177,6 +177,29 @@ func Deletion(t *testing.T, repos *execstore.Repos) {
 	}
 	want("del-c", "r0: r1: r2: r3:run r4: r5:run x:")
 
+	// Neither the newest success of a pipeline goes, nor a run marked Keep, which
+	// takes no place of max_runs.
+	project(t, repos, "del-d")
+	for id, r := range map[string]struct {
+		pipeline, status string
+		age              int
+	}{"a1": {"a", run.StatusSuccess, 9}, "a2": {"a", run.StatusSuccess, 8}, "a3": {"a", run.StatusFailed, 7}, "b1": {"b", run.StatusSuccess, 9}, "k1": {"a", run.StatusFailed, 6}} {
+		seedRun(t, repos, run.Run{ProjectID: "del-d", ID: id, PipelineName: r.pipeline, ScheduleID: "sch", Status: r.status}, r.age)
+	}
+	must(repos.Run.SetKeep(ctx, "del-d", "k1", true))
+	if n, err := repos.MarkOver(ctx, "del-d", "sch", 1, 10); err != nil || n != 1 {
+		t.Fatalf("marked %d, %v; want 1", n, err)
+	}
+	want("del-d", "a1:run a2: a3: b1: k1:")
+	mark("del-d", run.Due{Runs: now}, 10, 1)
+	want("del-d", "a1:run a2: a3:run b1: k1:")
+	if err := repos.Run.SetKeep(ctx, "del-d", "a1", true); !errors.Is(err, run.ErrDeleted) {
+		t.Errorf("Keep of a run that is going: %v", err)
+	}
+	must(repos.Run.SetKeep(ctx, "del-d", "k1", false))
+	mark("del-d", run.Due{Runs: now}, 10, 1)
+	want("del-d", "a1:run a2: a3:run b1: k1:run")
+
 	if got, err := repos.ServiceWithModel(ctx, "del-c", "s/m"); err != nil || got != "svc" {
 		t.Errorf("ServiceWithModel = %q, %v", got, err)
 	}

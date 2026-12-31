@@ -69,6 +69,7 @@ var openAPIEnumValues = map[string][]string{
 	// runs (internal/pipeline/run, internal/workloadlog)
 	"Run.status":       runStatuses(),
 	"RunStatus.status": runStatuses(),
+	"Run.deletion":     strs(run.DeletionFiles, run.DeletionFilesDone, run.DeletionRun),
 	"Step.status": strs(run.StepPending, run.StepRunning, run.StepDone, run.StepFailed, run.StepSkipped,
 		run.StepCanceled),
 	"LogLine.stream": strs(workloadlog.StreamStdout, workloadlog.StreamStderr, workloadlog.StreamCombined),

@@ -92,6 +92,9 @@ type RunResponse struct {
 	ParamsJSON        string               `json:"params_json,omitempty"`
 	CreatedBy         string               `json:"created_by,omitempty"`
 	TemplateVersionID string               `json:"template_version_id,omitempty"`
+	Keep              bool                 `json:"keep"`
+	Deletion          string               `json:"deletion,omitempty"`
+	FilesDeletedAt    *time.Time           `json:"files_deleted_at,omitempty"`
 }
 
 // NewRunResponse builds the API shape of r.
@@ -120,6 +123,9 @@ func NewRunResponse(r *Run) RunResponse {
 		PipelineYAML:      r.PipelineYAML,
 		ParamsJSON:        r.ParamsJSON,
 		CreatedBy:         r.CreatedBy,
+		Keep:              r.Keep,
+		Deletion:          r.Deletion,
+		FilesDeletedAt:    r.FilesDeletedAt,
 		TemplateVersionID: r.TemplateVersionID,
 	}
 }

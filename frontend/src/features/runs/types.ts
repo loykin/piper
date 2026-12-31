@@ -39,6 +39,11 @@ export interface Run {
   created_by?: string
   // The template version the run started from; absent for a raw-YAML run.
   template_version_id?: string
+  /** Someone marked it Keep: retention deletes neither the run nor its files. */
+  keep: boolean
+  /** How far its deletion is; absent for a whole run. */
+  deletion?: 'files' | 'files_done' | 'run'
+  files_deleted_at?: string
 }
 
 export interface Step {
@@ -59,7 +64,8 @@ export interface RunCreated {
 
 /** Body of PATCH /runs/{id}. An empty name removes it. */
 export interface PatchRunRequest {
-  name: string
+  name?: string
+  keep?: boolean
 }
 
 /** Body of POST /runs/{id}/cancel: the run's status after the request. */

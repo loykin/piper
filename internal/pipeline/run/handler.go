@@ -64,9 +64,11 @@ type SubmitRequest struct {
 	Name       string         `json:"name,omitempty"`
 }
 
-// PatchRequest is the body of PATCH /runs/{id}. An empty name removes it.
+// PatchRequest is the body of PATCH /runs/{id}; what is absent stays. An empty
+// name removes it.
 type PatchRequest struct {
 	Name *string `json:"name"`
+	Keep *bool   `json:"keep"`
 }
 
 // HandlerDeps holds the run handler's collaborators. The handler is
@@ -352,22 +354,32 @@ func (h *Handler) patchRun(c *gin.Context) {
 	if !httpx.BindJSON(c, &body) {
 		return
 	}
-	if body.Name == nil {
-		httpx.Error(c, http.StatusBadRequest, "name is required")
+	if body.Name == nil && body.Keep == nil {
+		httpx.Error(c, http.StatusBadRequest, "name or keep is required")
 		return
 	}
-	name := strings.TrimSpace(*body.Name)
-	if err := CheckName(name); err != nil {
-		WriteError(c, err)
-		return
+	changed := *r
+	if body.Name != nil {
+		changed.Name = strings.TrimSpace(*body.Name)
+		if err := CheckName(changed.Name); err != nil {
+			WriteError(c, err)
+			return
+		}
 	}
-	if err := h.deps.Runs.Rename(ctx, pid, runID, name); err != nil {
-		WriteError(c, err)
-		return
+	if body.Keep != nil {
+		changed.Keep = *body.Keep
+		if err := h.deps.Runs.SetKeep(ctx, pid, runID, changed.Keep); err != nil {
+			WriteError(c, err)
+			return
+		}
 	}
-	renamed := *r
-	renamed.Name = name
-	c.JSON(http.StatusOK, NewRunResponse(&renamed))
+	if body.Name != nil {
+		if err := h.deps.Runs.Rename(ctx, pid, runID, changed.Name); err != nil {
+			WriteError(c, err)
+			return
+		}
+	}
+	c.JSON(http.StatusOK, NewRunResponse(&changed))
 }
 
 // POST /runs/:id/cancel

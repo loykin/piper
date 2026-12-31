@@ -1,6 +1,6 @@
 # Deleting old data
 
-> Status: Proposed. Steps 1 and 2 of the order of work are done.
+> Status: Proposed. Steps 1 to 3 of the order of work are done.
 
 ## Problem
 
@@ -339,7 +339,7 @@ installation deletes. A Home only passes the page's requests on.
 [contract-rest](../architecture/components.md#contract-rest):
 
 - `GET /retention` (viewer), `PUT /retention` (admin), `GET /retention/preview?files_days=&run_days=` (viewer).
-- `PUT /runs/{id}/keep` with `{"keep": true}` (member).
+- `PATCH /runs/{id}` takes `keep` next to `name` (member).
 - A run answers `keep`, `deletion`, `files_deleted_at` and `files_delete_at` (when they will go).
 
 Config: `record_ttl` and `audit_ttl` are new; `notebook_history_ttl` and `service_history_ttl`

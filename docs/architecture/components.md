@@ -159,8 +159,8 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
   [retention-deletion](#retention-deletion)'s.
 - **Owns**: `runs` rows (create) including `template_version_id`,
   `pipeline_version` (the version's number) and `data_interval_end`, all fixed
-  at start; `name`, a person's label that need not be unique, is no workload
-  input and can change at any time (`PATCH /runs/{id}`); initial `steps` rows (`pending`); the way back on a retry, `runs.status`
+  at start; `name`, a person's label that need not be unique, and `keep`, which holds the run back from
+  retention, are no workload input and can change at any time (`PATCH /runs/{id}`); initial `steps` rows (`pending`); the way back on a retry, `runs.status`
   `failed` → `running` and its unfinished steps → `pending`
   (`ReopenFailed`, one transaction); local run workspaces
   under `OutputDir/work/projects/<p>/runs/<pipeline>/<run>/` (`objectkey`), deleted
@@ -488,7 +488,7 @@ Artifact store and the workload `/store`.
   no data. `rundelete` is the job for runs: it lets the execution store mark those due and not held
   (`Repos.MarkDue`, `MarkOver`), then deletes what is marked, files first and the row last.
   `projectfiles` deletes files and is the only place that knows where they are. A run that a service
-  or a TensorBoard uses is kept past its TTL and `max_runs`. `scripts/check-delete.sh` keeps these apart.
+  or a TensorBoard uses, one marked Keep and the newest success of a pipeline are kept past their TTL and `max_runs`. `scripts/check-delete.sh` keeps these apart.
 - **Passes** run once an hour, the first a minute after the start.
 - **Jobs**: `runs`, `metrics`, `notebook_history`, `service_history`, `prepared`
   (directories of `run.reuse_prepare`, [pipelines-agent](#pipelines-agent)) and, after them, `database_bytes`

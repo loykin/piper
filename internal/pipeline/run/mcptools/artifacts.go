@@ -49,7 +49,7 @@ func (q request) listArtifacts(ctx context.Context, raw json.RawMessage) (*piper
 	case a.Offset < 0:
 		return nil, invalid("offset must not be negative")
 	}
-	if _, err := q.run(ctx, a.RunID); err != nil {
+	if _, err := q.runWithFiles(ctx, a.RunID); err != nil {
 		return nil, err
 	}
 	steps, err := q.Artifacts.List(ctx, q.projectID, a.RunID)
@@ -114,7 +114,7 @@ func (q request) readArtifact(ctx context.Context, raw json.RawMessage) (*piperM
 	case a.Offset < 0:
 		return nil, invalid("offset must not be negative")
 	}
-	if _, err := q.run(ctx, a.RunID); err != nil {
+	if _, err := q.runWithFiles(ctx, a.RunID); err != nil {
 		return nil, err
 	}
 	if err := q.mayReadContents(ctx); err != nil {

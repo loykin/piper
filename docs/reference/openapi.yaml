@@ -555,7 +555,7 @@ paths:
               schema: { $ref: "#/components/schemas/RunDetail" }
     patch:
       x-piper-role: member
-      description: Names the run. It stays the same run, whatever its status.
+      description: Names the run or marks it Keep; what is absent stays. Retention never deletes a run marked Keep, nor its files. 409 when the run is being deleted.
       parameters:
         - $ref: "#/components/parameters/RunID"
       requestBody:
@@ -565,12 +565,12 @@ paths:
             schema: { $ref: "#/components/schemas/PatchRunRequest" }
       responses:
         "200":
-          description: The run with its new name.
+          description: The run as it is now.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Run" }
         "400":
-          description: The body has no name.
+          description: The body has neither name nor keep, or the name is too long.
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/runs/{id}/cancel:
     parameters:
@@ -3408,6 +3408,9 @@ components:
           items: { $ref: '#/components/schemas/MetricDefinition' }
         created_by: { type: string }
         template_version_id: { type: string, description: "Pipeline template version the run started from; absent for a raw-YAML run." }
+        keep: { type: boolean, description: "Someone marked it Keep: retention deletes neither the run nor its files." }
+        deletion: { type: string, enum: [files, files_done, run], description: "How far its deletion is; absent for a whole run. files: its files are being deleted; files_done: only its records are left; run: all of it is being deleted. Deploying it, a TensorBoard of it and a retry are refused when set." }
+        files_deleted_at: { type: string, format: date-time, description: "When retention deleted its files." }
     Step:
       type: object
       properties:
@@ -3723,9 +3726,10 @@ components:
         name: { type: string, maxLength: 200 }
     PatchRunRequest:
       type: object
-      required: [name]
+      minProperties: 1
       properties:
         name: { type: string, maxLength: 200, description: An empty name removes it. }
+        keep: { type: boolean }
     RunCreated:
       type: object
       required: [run_id]

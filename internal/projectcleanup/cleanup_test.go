@@ -288,6 +288,7 @@ func (r *fakeRunRepo) ListExperiments(context.Context, string, run.ExperimentFil
 	return listing.Page[run.ExperimentSummary]{}, nil
 }
 func (r *fakeRunRepo) ReopenFailed(context.Context, string, string) (bool, error) { return false, nil }
+func (*fakeRunRepo) SetKeep(context.Context, string, string, bool) error          { return nil }
 func (*fakeRunRepo) Rename(context.Context, string, string, string) error         { return nil }
 
 func (r *fakeRunRepo) FinalizeStatusCAS(_ context.Context, _, id, to string, _ *time.Time) (bool, error) {

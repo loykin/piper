@@ -101,7 +101,7 @@ func (d Deps) Tools(r *http.Request, clientID string) map[string]piperMCP.Tool {
 		"List runs, newest first, each with the parameters it was given and the last value of every metric as \"step/metric\". Give an experiment to compare its runs. Parameters absent here kept the template's defaults; piper_get_run shows those. metric_definitions says what the metrics mean where the pipeline declares it: a name is \"metric\" in every step or \"step/metric\", with its label, unit and which end is best (goal).",
 		`"experiment":{"type":"string"},"pipeline_name":{"type":"string"},"status":{"type":"string","enum":["running","success","failed","canceled"]},"search":{"type":"string","description":"Only runs whose name, pipeline or id contains this"},`+page, "", q.listRuns)
 	add("piper_get_run", "Get run",
-		"Get one run: its pipeline as it ran, the status, attempts and error of every step, the last value of every metric, what the pipeline declares of them in metric_definitions, and for a run of an experiment the default and effective inputs of each step.",
+		"Get one run: its pipeline as it ran, the status, attempts and error of every step, the last value of every metric, what the pipeline declares of them in metric_definitions, and for a run of an experiment the default and effective inputs of each step. deletion is there when retention deletes or deleted its files.",
 		`"id":{"type":"string","description":"Run id"}`, `"id"`, q.getRun)
 	add("piper_read_step_log", "Read step log",
 		"Read the log of a run's step, also while it runs: by default its last lines. start_line reads from a line on, next_line in the answer is where to go on. search answers only the lines that match, with their numbers.",
@@ -369,6 +369,19 @@ func (q request) run(ctx context.Context, id string) (*run.Run, error) {
 		}
 	}
 	return r, nil
+}
+
+// runWithFiles is a run whose files can be read: an agent must not take deleted
+// ones for files the run never wrote.
+func (q request) runWithFiles(ctx context.Context, id string) (*run.Run, error) {
+	r, err := q.run(ctx, id)
+	if err != nil || r.Deletion == "" {
+		return r, err
+	}
+	if r.FilesDeletedAt != nil {
+		return nil, fmt.Errorf("retention deleted the files and logs of run %q on %s; its parameters and metrics are kept", id, r.FilesDeletedAt.Format(time.DateOnly))
+	}
+	return nil, fmt.Errorf("retention is deleting the files and logs of run %q", id)
 }
 
 func (q request) getRun(ctx context.Context, raw json.RawMessage) (*piperMCP.ToolCallResult, error) {

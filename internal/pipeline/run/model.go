@@ -69,6 +69,8 @@ type Run struct {
 	// YAML after the version is deleted, but Rerun, Retry and recovery need
 	// the version for its source snapshot.
 	TemplateVersionID string `db:"template_version_id"`
+	// Keep is a person's mark: retention deletes neither the run nor its files.
+	Keep bool `db:"keep"`
 	// Deletion is how far the deletion of the run is, one of Deletion*; it only
 	// moves forward, and internal/rundelete alone moves it. FilesDeletedAt is when
 	// its files were gone.

@@ -1178,7 +1178,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Names the run. It stays the same run, whatever its status. */
+        /** @description Names the run or marks it Keep; what is absent stays. Retention never deletes a run marked Keep, nor its files. 409 when the run is being deleted. */
         patch: {
             parameters: {
                 query?: never;
@@ -1195,7 +1195,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description The run with its new name. */
+                /** @description The run as it is now. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -1204,7 +1204,7 @@ export interface paths {
                         "application/json": components["schemas"]["Run"];
                     };
                 };
-                /** @description The body has no name. */
+                /** @description The body has neither name nor keep, or the name is too long. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -7250,6 +7250,18 @@ export interface components {
             created_by?: string;
             /** @description Pipeline template version the run started from; absent for a raw-YAML run. */
             template_version_id?: string;
+            /** @description Someone marked it Keep: retention deletes neither the run nor its files. */
+            keep?: boolean;
+            /**
+             * @description How far its deletion is; absent for a whole run. files: its files are being deleted; files_done: only its records are left; run: all of it is being deleted. Deploying it, a TensorBoard of it and a retry are refused when set.
+             * @enum {string}
+             */
+            deletion?: "files" | "files_done" | "run";
+            /**
+             * Format: date-time
+             * @description When retention deleted its files.
+             */
+            files_deleted_at?: string;
         };
         Step: {
             project_id?: string;
@@ -7584,7 +7596,8 @@ export interface components {
         };
         PatchRunRequest: {
             /** @description An empty name removes it. */
-            name: string;
+            name?: string;
+            keep?: boolean;
         };
         RunCreated: {
             run_id: string;

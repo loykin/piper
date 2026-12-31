@@ -25,6 +25,9 @@ type Repository interface {
 	ListPipelines(ctx context.Context, projectID, status string, q listing.Query) (listing.Page[PipelineSummary], error)
 	// Rename sets the run's name; for no such run it does nothing.
 	Rename(ctx context.Context, projectID, id, name string) error
+	// SetKeep marks a run Keep, or takes the mark back; run.ErrDeleted when all of
+	// it is being deleted, or there is no such run.
+	SetKeep(ctx context.Context, projectID, id string, keep bool) error
 	// FinalizeStatusCAS is the only write of a terminal status, and
 	// Queue.endRunLocked its only caller. It transitions a run to a terminal
 	// status (to must be one of StatusSuccess/StatusFailed/StatusCanceled),

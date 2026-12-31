@@ -26,9 +26,15 @@ func (c cond) and(o cond) cond {
 // ended is every run that can be deleted at all.
 const ended = "status<>'running' AND ended_at IS NOT NULL"
 
-// held is a run that must stay.
+// newestSuccess is the run a deployment of "latest" takes: the last successful
+// one of its pipeline (runRepo.GetLatestSuccessful).
+const newestSuccess = `(status='success' AND NOT EXISTS (SELECT 1 FROM runs n WHERE n.project_id=runs.project_id AND n.pipeline_name=runs.pipeline_name
+	AND n.status='success' AND (n.started_at>runs.started_at OR (n.started_at=runs.started_at AND n.id>runs.id))))`
+
+// held is a run that is never deleted: someone marked it Keep, it is the newest
+// success of its pipeline, or a table of runTables needs it.
 func held() string {
-	var parts []string
+	parts := []string{"keep", newestSuccess}
 	for table, t := range runTables {
 		if t.use == holdsRun {
 			parts = append(parts, "EXISTS (SELECT 1 FROM "+table+" h WHERE h.project_id=runs.project_id AND h."+t.column+"=runs.id)")
@@ -62,9 +68,9 @@ func (r *Repos) MarkDue(ctx context.Context, projectID string, due run.Due, limi
 }
 
 // MarkOver marks up to limit runs of a schedule beyond the newest keep that
-// ended and are not held. A held one takes one of the places.
+// ended and are not held. One marked Keep takes none of the places.
 func (r *Repos) MarkOver(ctx context.Context, projectID, scheduleID string, keep, limit int) (int, error) {
-	over := cond{`(deletion<>'run' AND id IN (SELECT o.id FROM runs o WHERE o.project_id=? AND o.schedule_id=? AND o.status<>'running' AND o.ended_at IS NOT NULL
+	over := cond{`(deletion<>'run' AND id IN (SELECT o.id FROM runs o WHERE o.project_id=? AND o.schedule_id=? AND o.status<>'running' AND o.ended_at IS NOT NULL AND NOT o.keep
 		ORDER BY o.started_at DESC, o.id DESC LIMIT 1000000000 OFFSET ?))`, []any{projectID, scheduleID, keep}}
 	return r.mark(ctx, projectID, over, over, limit)
 }

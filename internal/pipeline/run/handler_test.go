@@ -48,6 +48,8 @@ type fakeRuns struct {
 	listFilter       RunFilter
 	experimentFilter ExperimentFilter
 	experiments      []ExperimentSummary
+	kept             []bool
+	keepErr          error
 }
 
 func (f *fakeRuns) Get(_ context.Context, _, id string) (*Run, error) {
@@ -60,6 +62,11 @@ func (f *fakeRuns) Get(_ context.Context, _, id string) (*Run, error) {
 func (f *fakeRuns) Rename(_ context.Context, _, _, name string) error {
 	f.renamed = append(f.renamed, name)
 	return nil
+}
+
+func (f *fakeRuns) SetKeep(_ context.Context, _, _ string, keep bool) error {
+	f.kept = append(f.kept, keep)
+	return f.keepErr
 }
 
 func (f *fakeRuns) List(_ context.Context, _ string, filter RunFilter) (listing.Page[*Run], error) {
@@ -509,6 +516,32 @@ func TestBeforeGetRunHookRejectsTheRequest(t *testing.T) {
 		router.ServeHTTP(rec, req)
 		if rec.Code != http.StatusForbidden {
 			t.Errorf("%s %s: status = %d, want 403", req.Method, req.URL.Path, rec.Code)
+		}
+	}
+}
+
+func TestPatchRunKeep(t *testing.T) {
+	for _, tc := range []struct {
+		body    string
+		err     error
+		code    int
+		kept    []bool
+		renamed []string
+		says    string
+	}{
+		{`{"keep":true}`, nil, http.StatusOK, []bool{true}, nil, `"keep":true`},
+		{`{"keep":false,"name":"x"}`, nil, http.StatusOK, []bool{false}, []string{"x"}, `"name":"x"`},
+		{`{"keep":true,"name":"x"}`, ErrDeleted, http.StatusConflict, []bool{true}, nil, "deleted"},
+		{`{"keep":true,"name":"` + strings.Repeat("x", 300) + `"}`, nil, http.StatusBadRequest, nil, nil, "name"},
+	} {
+		runs := knownRun(StatusSuccess)
+		runs.keepErr = tc.err
+		req := httptest.NewRequest(http.MethodPatch, "/runs/run-1", strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		newTestRouter(runs, HandlerDeps{}).ServeHTTP(rec, req)
+		if rec.Code != tc.code || !reflect.DeepEqual(runs.kept, tc.kept) || !reflect.DeepEqual(runs.renamed, tc.renamed) || !strings.Contains(rec.Body.String(), tc.says) {
+			t.Errorf("%.40s = %d %s, kept %v, renamed %v", tc.body, rec.Code, rec.Body, runs.kept, runs.renamed)
 		}
 	}
 }

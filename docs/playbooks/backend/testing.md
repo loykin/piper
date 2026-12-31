@@ -124,6 +124,8 @@
 - Fuzz tests run their kept inputs with every `go test`. After a change to what they
   cover, search longer, for example
   `go test ./internal/storage -run '^$' -fuzz FuzzLocalStoreIsAnObjectStore -fuzztime 1m`.
+- What deletes runs is tested with steps in any order against a model
+  (`internal/rundelete/order_test.go`). Add a step there for whatever new thing uses a run or keeps it.
 - Outbound lint: `make lint` runs `scripts/check-outbound.sh`
   ([api-conventions](api-conventions.md#calling-user-entered-urls)); IP
   classification outside `internal/outbound`, or an HTTP client built

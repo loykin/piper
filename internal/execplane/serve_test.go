@@ -66,6 +66,7 @@ func (r *fakeRunRepo) Get(context.Context, string, string) (*run.Run, error) {
 	return nil, nil
 }
 func (r *fakeRunRepo) ReopenFailed(context.Context, string, string) (bool, error) { return false, nil }
+func (*fakeRunRepo) SetKeep(context.Context, string, string, bool) error          { return nil }
 func (*fakeRunRepo) Rename(context.Context, string, string, string) error         { return nil }
 
 func (r *fakeRunRepo) FinalizeStatusCAS(context.Context, string, string, string, *time.Time) (bool, error) {

@@ -44,7 +44,8 @@ asks no owner and checks no use; do not add a rule for a folder there
 Deleting a resource is its owner's: `removeUpload` (`uploads.go`) answers 409 while
 a service's YAML names the upload, and retention (`run_ttl`, `artifact_ttl`,
 `max_runs`) skips a run a service was deployed from or a
-TensorBoard shows. Both ask the execution store who uses it
+TensorBoard shows, one marked Keep, and the newest success of each pipeline, which
+`run: latest` deploys (`held` in `internal/store/execstore/deletion.go`). Both ask the execution store who uses it
 (`Repos.ServiceWithModel`, `Repos.MarkDue`). A new table that names a run says in
 `runTables` (`internal/store/execstore/holds.go`) whether it holds the run, is a part of it, or is
 history; a test fails until it does.

@@ -664,6 +664,8 @@ test('a file of every run stands side by side, read only when it is chosen, and 
   const file = page.getByLabel('File', { exact: true })
   await file.click()
   await expect(page.getByRole('option')).toHaveText(['check/report/run.ipynb', 'check/report/plot.svg (3 of 4 runs)'])
+  // The names differ at their end, so none is cut off.
+  await expect.poll(() => page.getByRole('listbox').evaluate(list => list.scrollWidth - list.clientWidth)).toBe(0)
   expect(read).toEqual([])
   await page.getByRole('option', { name: 'plot.svg' }).click()
 

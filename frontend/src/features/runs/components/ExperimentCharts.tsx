@@ -29,7 +29,8 @@ export function ChoiceSelect<T extends string>({ id, label, items, value, placeh
     <FormField label={label} htmlFor={id} className="w-64">
       <Select items={items} value={value} onValueChange={next => next && onChange(next)}>
         <SelectTrigger id={id} size="sm"><SelectValue placeholder={placeholder} /></SelectTrigger>
-        <SelectContent>
+        {/* As wide as its longest item: files and metrics of one step differ at the end of their names. */}
+        <SelectContent align="start" className="w-max min-w-(--anchor-width) max-w-(--available-width)">
           {items.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
         </SelectContent>
       </Select>

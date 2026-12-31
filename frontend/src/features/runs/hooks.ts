@@ -2,10 +2,11 @@
 import { hashKey, useQueries, useQuery, useMutation, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import * as api from './api'
-import type { CreateSweepInput, Run, RunFilter, RunMetrics, SaveExperimentChartsRequest } from './types'
+import type { CreateSweepInput, Run, RunFilter, RunMetrics, RunTable, SaveExperimentChartsRequest, StepArtifacts } from './types'
 import { isRunLive, stepsRefetchInterval } from './status'
 import { useProjectId } from '@/features/projects/context'
 import { backgroundPolling, backgroundPollingNotifications } from '@/lib/query'
+import { ApiError } from '@/lib/api'
 
 const runQueryNotifications = [...backgroundPollingNotifications.notifyOnChangeProps, 'error' as const]
 
@@ -17,6 +18,7 @@ export const runKeys = {
   metrics: (projectId: string, id: string) => ['runs', projectId, id, 'metrics', 'latest'] as const,
   metricHistory: (projectId: string, id: string) => ['runs', projectId, id, 'metrics', 'history'] as const,
   artifacts: (projectId: string, runId: string) => ['runs', projectId, runId, 'artifacts'] as const,
+  table: (projectId: string, runId: string, file: string) => ['runs', projectId, runId, 'table', file] as const,
   experimentCharts: (projectId: string, name: string) => ['experiment-charts', projectId, name] as const,
   experiments: (projectId: string, name: string, limit: number, offset: number) => ['experiments', projectId, name, limit, offset] as const,
 }
@@ -172,6 +174,38 @@ export function useMetricHistories(runs: Run[]) {
       notifyOnChangeProps: runQueryNotifications,
     })),
     combine: combineHistory,
+  })
+}
+
+const combineFiles = <T,>(queries: UseQueryResult<T>[]) => queries.map(({ data, error, isPending }) => ({ data, error, isPending }))
+
+/** The same table of each run. A step's files are stored when it ends, so a live run is asked until it has one. */
+export function useRunTables(runs: Run[], file: string) {
+  const projectId = useProjectId()
+  useFetchWhenOver(runs.map(run => ({ live: isRunLive(run.status), queryKey: runKeys.table(projectId, run.id, file) })))
+  return useQueries({
+    queries: runs.map(run => ({
+      queryKey: runKeys.table(projectId, run.id, file),
+      queryFn: () => api.getRunTable(projectId, run.id, file),
+      staleTime: Infinity,
+      refetchInterval: ({ state }: { state: { data?: RunTable } }) => isRunLive(run.status) && !state.data ? 15_000 : false,
+      // What the server says of a file is the same the second time.
+      retry: (failures: number, error: Error) => failures < 1 && !(error instanceof ApiError && error.status < 500),
+    })),
+    combine: combineFiles<RunTable>,
+  })
+}
+
+/** What files each run kept. */
+export function useRunsArtifacts(runs: Run[]) {
+  const projectId = useProjectId()
+  useFetchWhenOver(runs.map(run => ({ live: isRunLive(run.status), queryKey: runKeys.artifacts(projectId, run.id) })))
+  return useQueries({
+    queries: runs.map(run => ({
+      queryKey: runKeys.artifacts(projectId, run.id),
+      queryFn: () => api.listArtifacts(projectId, run.id),
+    })),
+    combine: combineFiles<StepArtifacts[]>,
   })
 }
 

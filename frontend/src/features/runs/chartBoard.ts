@@ -1,7 +1,8 @@
 // The arranged charts of an experiment, as the API holds them and as DashboardKit does.
 import type { DashboardConfig, DashboardInput, PanelInput } from '@loykin/dashboardkit'
 import type { ChartField, Curve, Goal, MetricCatalog } from './chart'
-import type { ExperimentChart } from './types'
+import { columnId, columnName } from './tables'
+import type { ExperimentChart, RunTableColumn } from './types'
 
 export const BOARD_COLUMNS = 12
 /** What the server takes. */
@@ -9,14 +10,23 @@ export const MAX_CHARTS = 60
 const SIZE = { w: BOARD_COLUMNS / 2, h: 11 }
 
 /** What a chart draws, without its place. */
-export type ChartSpec = Pick<ExperimentChart, 'type' | 'title' | 'x' | 'y' | 'goal'>
+export type ChartSpec = Pick<ExperimentChart, 'type' | 'title' | 'file' | 'x' | 'y' | 'series' | 'goal'>
 
 /** The most metrics one chart takes, as the server has it. */
 export const MAX_METRICS = 10
-export const drawsSeveral = (type: ChartSpec['type']) => type === 'stacked' || type === 'grouped'
+export const drawsSeveral = (type: ChartSpec['type']) => type === 'stacked' || type === 'grouped' || type === 'pie'
 
-export function chartTitle({ type, title, x, y }: ChartSpec, fieldOf: MetricCatalog['fieldOf']): string {
+/** What tells one file from others: a run has several of the same name. */
+const fileName = (file: string) => file.slice(file.lastIndexOf('/') + 1)
+
+export function chartTitle({ type, title, file, x, y, series }: ChartSpec, fieldOf: MetricCatalog['fieldOf']): string {
   if (title) return title
+  if (file) {
+    const columns = y.map(columnName).join(', ')
+    if (type === 'table') return fileName(file)
+    if (type === 'histogram') return `Distribution of ${columns} (${fileName(file)})`
+    return `${columns} by ${[x, series].flatMap(id => id ? [columnName(id)] : []).join(' and ')} (${fileName(file)})`
+  }
   const names = y.map(id => fieldOf(id).label).join(', ')
   if (type === 'scatter') return `${names} by ${fieldOf(x ?? '').label}`
   return type === 'curve' ? `${names} over ${x === 'time' ? 'time' : 'records'}` : names
@@ -28,16 +38,16 @@ export function defaultCharts({ metrics, curves, parameters, metric, x, y, goalO
   curves: Curve[]
   parameters: ChartField[]
   /** What the page's own selects have chosen. */
-  metric: ChartField
-  x: ChartField
-  y: ChartField
+  metric?: ChartField
+  x?: ChartField
+  y?: ChartField
   goalOf: (id: string) => Goal | undefined
 }): ExperimentChart[] {
   const specs: ChartSpec[] = [
     ...metrics.map(field => ({ type: 'bars' as const, y: [field.id], goal: goalOf(field.id) })),
     ...curves.map(curve => ({ type: 'curve' as const, y: [curve.id], x: 'record' })),
-    ...parameters.map(field => ({ type: 'scatter' as const, y: [metric.id], x: field.id })),
-    ...(metrics.length > 1 ? [{ type: 'scatter' as const, y: [y.id], x: x.id }] : []),
+    ...(metric ? parameters.map(field => ({ type: 'scatter' as const, y: [metric.id], x: field.id })) : []),
+    ...(x && y && metrics.length > 1 ? [{ type: 'scatter' as const, y: [y.id], x: x.id }] : []),
   ]
   return specs.slice(0, MAX_CHARTS).map((spec, i) => ({
     ...spec, id: `default-${i + 1}`, layout: { x: i % 2 * SIZE.w, y: Math.floor(i / 2) * SIZE.h, ...SIZE },
@@ -52,13 +62,46 @@ export function withType(spec: ChartSpec, type: ChartSpec['type'], curves: Curve
   return { type, title: spec.title, y, x, goal: type === 'bars' ? spec.goal : undefined }
 }
 
-export function specOf(panel: Pick<PanelInput, 'type' | 'title' | 'options'>): ChartSpec {
-  const { x, y, goal } = (panel.options ?? {}) as Pick<ChartSpec, 'x' | 'y' | 'goal'>
-  return { type: panel.type as ChartSpec['type'], title: panel.title || undefined, x, y, goal }
+/** The types a table with these columns can be drawn as. */
+export function tableTypes(columns: RunTableColumn[]): ChartSpec['type'][] {
+  const numbers = columns.filter(column => column.type === 'number').length
+  const byCategory = numbers > 0 && columns.length > 1
+  const overAxis = numbers > 1 || numbers > 0 && columns.some(column => column.type === 'time')
+  return [
+    ...(byCategory ? ['stacked' as const, 'grouped' as const] : []),
+    ...(overAxis ? ['line' as const] : []),
+    ...(numbers > 0 ? ['histogram' as const] : []),
+    ...(byCategory ? ['pie' as const] : []),
+    'table',
+  ]
 }
 
-export function panelOf({ type, title, x, y, goal }: ChartSpec) {
-  return { type, title: title ?? '', options: { x, y, goal } }
+/** A chart of a file that became another type keeps the columns that type can draw, and gets others where it needs them. */
+export function withTableType({ title, file, x, y }: ChartSpec, type: ChartSpec['type'], columns: RunTableColumn[]): ChartSpec {
+  if (type === 'table') return { type, title, file, y: [] }
+  // The row numbers that pandas writes, in a column without a name, are the last choice.
+  const named = columns.toSorted((a, b) => Number(/^column \d+$/.test(a.name)) - Number(/^column \d+$/.test(b.name)))
+  const numbers = named.filter(column => column.type === 'number').map(column => columnId(column.name))
+  const kept = y.filter(id => numbers.includes(id))
+  if (type === 'histogram') return { type, title, file, y: [kept[0] ?? numbers[0]] }
+  const candidates = type === 'line'
+    ? [...columns.filter(column => column.type === 'time'), ...columns.filter(column => column.type === 'number')]
+    : [...named.filter(column => column.type !== 'number'), ...named.filter(column => column.type === 'number')]
+  const ids = candidates.map(column => columnId(column.name))
+  // An axis must leave a number to draw.
+  const axis = x && ids.includes(x) ? x : ids.find(id => numbers.some(number => number !== id))!
+  const drawn = kept.filter(id => id !== axis)
+  const ys = drawn.length > 0 ? drawn : numbers.filter(id => id !== axis).slice(0, 1)
+  return { type, title, file, x: axis, y: type === 'pie' ? ys.slice(0, 1) : ys.slice(0, MAX_METRICS) }
+}
+
+export function specOf(panel: Pick<PanelInput, 'type' | 'title' | 'options'>): ChartSpec {
+  const { file, x, y, series, goal } = (panel.options ?? {}) as Omit<ChartSpec, 'type' | 'title'>
+  return { type: panel.type as ChartSpec['type'], title: panel.title || undefined, file, x, y, series, goal }
+}
+
+export function panelOf({ type, title, ...options }: ChartSpec) {
+  return { type, title: title ?? '', options }
 }
 
 export function boardConfig(charts: ExperimentChart[]): DashboardInput {

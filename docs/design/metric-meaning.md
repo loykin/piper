@@ -14,7 +14,7 @@ values. Five shares that add up to 100% needed five charts.
 - Metrics stay a name and a number where they are stored: no unit, no category.
 - Whether every run must declare the same metrics. Runs of one experiment can come
   from different versions.
-- Charts from a table a step wrote. The saved form has room for them (below).
+- Charts from a table a step wrote: [table-charts](table-charts.md).
 
 ## Design
 

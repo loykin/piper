@@ -5447,6 +5447,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/runs/{id}/tables/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectID"];
+            };
+            cookie?: never;
+        };
+        /** @description Reads a CSV or TSV artifact file as a table: `path` is `{step}/{artifact path...}` as in the download. At most 5 MiB, 50000 rows and 100 columns; a larger one is refused, not cut off. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    project_id: components["parameters"]["ProjectID"];
+                    id: components["parameters"]["RunID"];
+                    path: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The table. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RunTable"];
+                    };
+                };
+                /** @description The project has no such run, or the run no such file. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The table is too large. */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The file is not a table; the message says why. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/schedules/{id}/runs": {
         parameters: {
             query?: never;
@@ -6654,14 +6723,18 @@ export interface components {
             /** @description Unique among the charts of the experiment. */
             id: string;
             /**
-             * @description stacked and grouped draw several metrics, a bar or a group of bars per run.
+             * @description bars, curve and scatter draw metrics; stacked, grouped and pie draw several metrics or a file; line, histogram and table draw a file.
              * @enum {string}
              */
-            type: "bars" | "curve" | "scatter" | "stacked" | "grouped";
+            type: "bars" | "curve" | "scatter" | "stacked" | "grouped" | "pie" | "line" | "histogram" | "table";
             title?: string;
-            /** @description The metrics, as metric:step/key: one, or several for stacked and grouped. */
+            /** @description The CSV or TSV file to draw of every run, as step/artifact/path. Without it the chart draws metrics. */
+            file?: string;
+            /** @description The metrics, as metric:step/key: one, or up to 10 for stacked, grouped and pie. Of a file its columns, as column:name: one for histogram and pie, up to 10 for stacked, grouped and line; for table those to show, or none for all. */
             y: string[];
-            /** @description Of a scatter metric:step/key or param:step/key; of a curve record or time; the others have none. */
+            /** @description Of a file drawn as stacked, grouped or line with one y: the column, as column:name, whose values are drawn apart. */
+            series?: string;
+            /** @description Of a scatter metric:step/key or param:step/key; of a curve record or time; of a file drawn as stacked, grouped, line or pie a column:name; the others have none. */
             x?: string;
             /**
              * @description Of bars
@@ -7194,6 +7267,20 @@ export interface components {
              */
             stream?: "stdout" | "stderr" | "combined";
             line?: string;
+        };
+        RunTable: {
+            path: string;
+            columns: components["schemas"]["RunTableColumn"][];
+            /** @description A cell per column: a number in a number column, else the text as written; null for an empty one. */
+            rows: unknown[][];
+        };
+        RunTableColumn: {
+            name: string;
+            /**
+             * @description What every cell of the column is. time is a date with or without a time of day, all in one zone.
+             * @enum {string}
+             */
+            type: "number" | "time" | "text";
         };
         StepArtifacts: {
             step?: string;

@@ -145,6 +145,24 @@ func guideCall(t *testing.T, method, url string, body any) string {
 	return string(answer)
 }
 
+// docs/guide/tables.md: every file of the example is read as the page draws it.
+func TestGuideTables(t *testing.T) {
+	url := guideServer(t)
+	id := submitPipeline(t, url, guideFile(t, "tables.yaml"))
+	if status := pollRunStatus(t, url, id, 60*time.Second); status != "success" {
+		t.Fatalf("status = %s, log:\n%s", status, fetchStepLogs(t, url, id, "check"))
+	}
+	for file, want := range map[string]string{
+		"by_kind.csv": `{"name":"kind","type":"text"},{"name":"result","type":"text"},{"name":"count","type":"number"}`,
+		"by_day.csv":  `{"name":"day","type":"time"},{"name":"found","type":"number"}`,
+		"scores.csv":  `{"name":"score","type":"number"}`,
+	} {
+		if got := guideCall(t, http.MethodGet, defaultProjectAPI(url)+"/runs/"+id+"/tables/check/report/"+file, nil); !strings.Contains(got, want) {
+			t.Errorf("%s = %.300s", file, got)
+		}
+	}
+}
+
 // docs/guide/prepare.md, a step. Its prepare installs from the package index.
 func TestGuidePrepareStep(t *testing.T) {
 	url := guideServer(t)

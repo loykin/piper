@@ -2192,6 +2192,33 @@ paths:
           content:
             application/octet-stream:
               schema: { type: string, format: binary }
+  /api/projects/{project_id}/runs/{id}/tables/{path}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+    get:
+      x-piper-role: viewer
+      description: >-
+        Reads a CSV or TSV artifact file as a table: `path` is `{step}/{artifact path...}` as in
+        the download. At most 5 MiB, 50000 rows and 100 columns; a larger one is refused, not cut off.
+      parameters:
+        - $ref: "#/components/parameters/RunID"
+        - name: path
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: The table.
+          content: { application/json: { schema: { $ref: "#/components/schemas/RunTable" } } }
+        "404":
+          description: The project has no such run, or the run no such file.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "413":
+          description: The table is too large.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: The file is not a table; the message says why.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /api/projects/{project_id}/schedules/{id}/runs:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -2989,10 +3016,12 @@ components:
       required: [id, type, y, layout]
       properties:
         id: { type: string, description: Unique among the charts of the experiment. }
-        type: { type: string, enum: [bars, curve, scatter, stacked, grouped], description: 'stacked and grouped draw several metrics, a bar or a group of bars per run.' }
+        type: { type: string, enum: [bars, curve, scatter, stacked, grouped, pie, line, histogram, table], description: 'bars, curve and scatter draw metrics; stacked, grouped and pie draw several metrics or a file; line, histogram and table draw a file.' }
         title: { type: string }
-        y: { type: array, items: { type: string }, minItems: 1, maxItems: 10, description: 'The metrics, as metric:step/key: one, or several for stacked and grouped.' }
-        x: { type: string, description: 'Of a scatter metric:step/key or param:step/key; of a curve record or time; the others have none.' }
+        file: { type: string, description: 'The CSV or TSV file to draw of every run, as step/artifact/path. Without it the chart draws metrics.' }
+        y: { type: array, items: { type: string }, maxItems: 50, description: 'The metrics, as metric:step/key: one, or up to 10 for stacked, grouped and pie. Of a file its columns, as column:name: one for histogram and pie, up to 10 for stacked, grouped and line; for table those to show, or none for all.' }
+        series: { type: string, description: 'Of a file drawn as stacked, grouped or line with one y: the column, as column:name, whose values are drawn apart.' }
+        x: { type: string, description: 'Of a scatter metric:step/key or param:step/key; of a curve record or time; of a file drawn as stacked, grouped, line or pie a column:name; the others have none.' }
         goal: { type: string, enum: [lowest, highest], description: Of bars, which end of the metric is best. Without it what the pipeline declares goes, or else a guess from the name. }
         layout: { $ref: "#/components/schemas/ExperimentChartLayout" }
     ExperimentChartLayout:
@@ -3456,6 +3485,26 @@ components:
         ts: { type: string, format: date-time, description: Absent where the source has no time for a line (a host process's file). }
         stream: { type: string, enum: [stdout, stderr, combined], description: "combined: the source interleaves stdout and stderr (a container or process log)." }
         line: { type: string }
+    RunTable:
+      type: object
+      required: [path, columns, rows]
+      properties:
+        path: { type: string }
+        columns:
+          type: array
+          items: { $ref: "#/components/schemas/RunTableColumn" }
+        rows:
+          type: array
+          description: 'A cell per column: a number in a number column, else the text as written; null for an empty one.'
+          items:
+            type: array
+            items: {}
+    RunTableColumn:
+      type: object
+      required: [name, type]
+      properties:
+        name: { type: string }
+        type: { type: string, enum: [number, time, text], description: 'What every cell of the column is. time is a date with or without a time of day, all in one zone.' }
     StepArtifacts:
       type: object
       properties:

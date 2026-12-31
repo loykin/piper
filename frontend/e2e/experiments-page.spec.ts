@@ -582,3 +582,57 @@ test('what the pipeline says of its metrics is on the page, and several are draw
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
 })
+
+test('a file of every run is drawn, and a run that cannot be says why', async ({ page }) => {
+  const name = `tables ${Date.now()}`
+  const runAt = (url: string) => Number(new URL(url).pathname.match(/table-run-(\d)/)![1])
+  await page.route(url => url.pathname === `${projectBase}/runs` && url.searchParams.get('experiment') === name, route => route.fulfill({
+    json: [0, 1, 2, 3].map(i => ({ id: `table-run-${i}`, name: `try-${i}`, status: 'success', started_at: '2026-10-21T00:00:00Z', pipeline_name: 'check' })),
+  }))
+  await page.route(`**${projectBase}/runs/table-run-*/metrics**`, route => route.fulfill({ json: [] }))
+  await page.route(`**${projectBase}/runs/table-run-*/artifacts`, route => route.fulfill({
+    json: [{ step: 'check', artifacts: [{ name: 'report', files: [{ path: 'by kind.csv', size: 9 }, { path: 'w.bin', size: 9 }] }] }],
+  }))
+  let read = 0
+  await page.route(`**${projectBase}/runs/table-run-*/tables/check/report/by%20kind.csv`, route => {
+    read++
+    const run = runAt(route.request().url())
+    if (run === 2) return route.fulfill({ status: 413, json: { error: 'the table is too large: at most 50000 rows are read', code: 'x', retryable: false } })
+    return route.fulfill({ json: {
+      path: 'check/report/by kind.csv',
+      columns: [{ name: run === 1 ? 'sort' : 'kind', type: 'text' }, { name: 'result', type: 'text' }, { name: 'count', type: 'number' }],
+      rows: [['dent', 'found', 8 + run], ['dent', 'missed', 4], ['stain', 'found', 5]],
+    } })
+  })
+  await page.goto(`${uiBase}/experiments/${encodeURIComponent(name)}/compare?baseline=table-run-3`)
+  await expect(page.getByText('No run has recorded a metric yet.')).toBeVisible()
+  expect(read).toBe(0)
+
+  await page.getByRole('button', { name: 'Edit Charts' }).click()
+  await page.getByRole('button', { name: 'Add Chart' }).click()
+  const dialog = page.getByRole('dialog')
+  // Without a metric a new chart is the table, the baseline first and the others against it.
+  await expect(dialog.getByRole('listitem').first()).toContainText('try-3Baseline')
+  await expect(dialog.getByRole('listitem', { name: 'try-0' })).toContainText('8Δ -3')
+  await expect(dialog.getByRole('listitem', { name: 'try-2' })).toContainText('the table is too large')
+  const choose = async (field: string, option: string) => {
+    await dialog.getByLabel(field, { exact: true }).click()
+    await page.getByRole('option', { name: option }).click()
+  }
+  await dialog.getByLabel('Type', { exact: true }).click()
+  // There is neither a time nor a second number for a line.
+  await expect(page.getByRole('option')).toHaveText([/^Stacked/, /^Grouped/, /^Histogram/, /^Pie/, /^Table/])
+  await page.getByRole('option', { name: 'Stacked Bars' }).click()
+  await expect(dialog.getByRole('listitem', { name: 'try-0' })).toContainText('Several rows have dent')
+  await choose('Split By', 'result')
+  await expect(dialog.getByRole('listitem', { name: 'try-0' }).locator('canvas')).toBeVisible()
+  await expect(dialog.getByRole('listitem', { name: 'try-1' })).toContainText('The table has no column kind.')
+  await dialog.getByRole('button', { name: 'Add Chart' }).click()
+  await page.getByRole('button', { name: 'Save Charts' }).click()
+
+  await page.reload()
+  const chart = page.getByRole('region', { name: 'count by kind and result (by kind.csv)' })
+  await expect(chart.locator('canvas')).toHaveCount(2)
+  await chart.getByRole('button', { name: 'try-0' }).click()
+  await expect(page.locator('.side-panel-panel')).toBeVisible()
+})

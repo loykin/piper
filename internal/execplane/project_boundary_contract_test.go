@@ -70,6 +70,7 @@ func seedBoundaryProject(t *testing.T, p *App, projectID string) map[string]stri
 		"artifacts/:step":               "train",
 		"artifacts/:artifact":           "model",
 		"artifacts/*path":               "train/model/w.bin",
+		"tables/*path":                  "train/model/w.csv",
 		"steps/:step":                   "train",
 		"schedules/:id":                 "sch-a",
 		"services/:name":                "svc-a",

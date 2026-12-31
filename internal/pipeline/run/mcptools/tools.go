@@ -104,6 +104,10 @@ func (d Deps) Tools(r *http.Request, clientID string) map[string]piperMCP.Tool {
 		"Read a text file a run kept, such as JSON, CSV or a log. A notebook (.ipynb) is answered as its cells with their text output and errors, without images. A long file comes in parts: next_offset is where to go on. Of a binary file only the size is given.",
 		fmt.Sprintf(`"run_id":{"type":"string"},"path":{"type":"string","description":"step/artifact/file, from piper_list_run_artifacts"},"offset":{"type":"integer","minimum":0,"description":"Byte to read from"},"max_bytes":{"type":"integer","minimum":%d,"maximum":%d,"default":%d}`, utf8.UTFMax, maxAnswerBytes, maxAnswerBytes),
 		`"run_id","path"`, q.readArtifact)
+	add("piper_read_run_table", "Read run table",
+		"Read rows of a CSV or TSV file a run kept: only the columns you name, and only the rows whose cells are one of the values you give. Answers what each column is (number, time or text), how many rows match and the first of them; next_offset is where to go on. It does not count or group.",
+		fmt.Sprintf(`"run_id":{"type":"string"},"path":{"type":"string","description":"step/artifact/file, from piper_list_run_artifacts"},"columns":{"type":"array","items":{"type":"string"},"description":"All if absent"},"where":{"type":"array","description":"Every entry has to match","items":{"type":"object","properties":{"column":{"type":"string"},"values":{"type":"array","minItems":1,"items":{"type":["string","number","null"]}}},"required":["column","values"],"additionalProperties":false}},"limit":{"type":"integer","minimum":1,"maximum":%d,"default":%d},"offset":{"type":"integer","minimum":0}`, maxTableRows, defaultTableRows),
+		`"run_id","path"`, q.readTable)
 	add("piper_get_experiment_charts", "Get experiment charts",
 		"Get the charts people arranged on an experiment's page, with the revision to save them again by. arranged is false when the page shows its default ones.",
 		`"experiment":{"type":"string"}`, `"experiment"`, q.getCharts)

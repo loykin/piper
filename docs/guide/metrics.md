@@ -48,6 +48,8 @@ type **Stacked Bars** for parts of a whole, such as `Found` and `Missed`, or
 **Grouped Bars** to put metrics side by side. **Add Metric** adds one more; the
 arrow moves it up. Each run is one bar, or one group of bars.
 
+For more than one number per run, see [tables](tables.md).
+
 An AI client reads the declarations with the runs, and can arrange these charts too.
 
 In the editor, write the declarations in the YAML tab. Design keeps them.

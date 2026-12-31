@@ -149,6 +149,13 @@ export function firstRuns<T extends ComparedRun>(ranked: T[], limit: number, bas
   return !baseline || first.includes(baseline) ? first : [...first.slice(0, -1), baseline]
 }
 
+const SIDE_BY_SIDE = 6
+
+/** The runs that fit next to each other. The baseline goes first, so the others are read against it. */
+export function sideBySide<T extends ComparedRun>(runs: T[], baselineId?: string): T[] {
+  return firstRuns(runs, SIDE_BY_SIDE, baselineId).toSorted((a, b) => Number(b.id === baselineId) - Number(a.id === baselineId))
+}
+
 export interface CurvePoint { value: number; /** Seconds since the run's first value of the metric. */ time: number }
 export interface Curve { id: string; label: string; unit?: string; points: Record<string, CurvePoint[]> }
 

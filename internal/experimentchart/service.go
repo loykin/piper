@@ -53,6 +53,11 @@ func (s *Service) Save(ctx context.Context, projectID, experiment string, req Sa
 	if err := check(experiment, req.Charts); err != nil {
 		return nil, err
 	}
+	for i := range req.Charts {
+		if req.Charts[i].Y == nil {
+			req.Charts[i].Y = []string{}
+		}
+	}
 	charts, err := json.Marshal(req.Charts)
 	if err != nil {
 		return nil, err

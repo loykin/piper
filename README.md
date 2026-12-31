@@ -458,7 +458,8 @@ runs of an experiment by them, one column per step and name, using the last
 value; its charts also draw a name printed more than once, such as a loss per epoch,
 as a curve. **Edit Charts** there adds, changes, moves and resizes charts, with the
 metric or parameter of each axis or several metrics in one bar, for everybody in the
-project. `spec.metrics` gives metrics a label, a unit and the end that is good
+project. It also draws a CSV file that every run kept, by category, over time or as a
+histogram ([tables](docs/guide/tables.md)). `spec.metrics` gives metrics a label, a unit and the end that is good
 ([metrics](docs/guide/metrics.md)). Metric Alert Rules match them when they are recorded, so for both ways a
 rule fires when the step ends. MLflow export
 does not send metrics: it exports a run's params, tags and status.
@@ -717,7 +718,7 @@ Every project serves an MCP endpoint at `/api/projects/{project_id}/mcp`
 agent connected to it reads the project's notebook servers, files, notebooks
 and executions, and asks to run a notebook or a cell on a running notebook
 server. It also reads pipeline templates, experiments and runs, with the whole log of every
-step and the text files, notebooks included, that a run kept, and asks for one
+step and the text files, notebooks included, that a run kept, reads a CSV file by columns and rows, and asks for one
 or more runs of a saved template version. What it asks to run follows the project's execution policy: `disabled`,
 `approval_required` (the default, from `notebook_execution.mcp_policy`) or
 `allowed`. Under `approval_required` a project admin approves or denies each

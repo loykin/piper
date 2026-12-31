@@ -14,10 +14,12 @@ import (
 // chartSchema is an experimentchart.Chart, whose rules the service checks.
 const chartSchema = `{"type":"object","properties":{` +
 	`"id":{"type":"string","description":"Unique among the charts"},` +
-	`"type":{"type":"string","enum":["bars","curve","scatter","stacked","grouped"],"description":"bars: one metric, a bar per run, the best first. curve: every value of a metric over time, a line per run. scatter: a point per run. stacked and grouped: several metrics, a bar or a group of bars per run; stack shares of a whole"},` +
+	`"type":{"type":"string","enum":["bars","curve","scatter","stacked","grouped","pie","line","histogram","table"],"description":"bars: one metric, a bar per run, the best first. curve: every value of a metric over time, a line per run. scatter: a point per run. stacked and grouped: several metrics, a bar or a group of bars per run; stack shares of a whole. pie: metrics as parts of a whole, a pie per run. With file, a chart draws that table of every run instead: stacked, grouped or pie by the categories in x, line over a time or number in x, histogram of one column, table as it is"},` +
 	`"title":{"type":"string"},` +
-	`"y":{"type":"array","minItems":1,"maxItems":10,"items":{"type":"string"},"description":"metric:step/metric; one, or several for stacked and grouped"},` +
-	`"x":{"type":"string","description":"scatter: metric:step/metric or param:step/parameter. curve: record or time. Not for the others"},` +
+	`"file":{"type":"string","description":"step/artifact/path of a CSV or TSV that the runs kept. Rows are drawn as they are, so the step has to do the grouping"},` +
+	`"y":{"type":"array","maxItems":50,"items":{"type":"string"},"description":"metric:step/metric; one, or up to 10 for stacked, grouped and pie. Of a file column:name; one for pie and histogram, up to 10 for stacked, grouped and line, and for table those to show or none for all"},` +
+	`"x":{"type":"string","description":"scatter: metric:step/metric or param:step/parameter. curve: record or time. Of a file drawn as stacked, grouped, pie or line: column:name. Not for the others"},` +
+	`"series":{"type":"string","description":"Of a file drawn as stacked, grouped or line with one y: column:name whose values are drawn apart"},` +
 	`"goal":{"type":"string","enum":["lowest","highest"],"description":"bars: which end is best, if not as the pipeline declares it"},` +
 	`"layout":{"type":"object","description":"Place on a grid of 12 columns with rows of 30 pixels; 6 wide and 11 high is usual","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"w":{"type":"integer"},"h":{"type":"integer"}},"required":["x","y","w","h"],"additionalProperties":false}` +
 	`},"required":["id","type","y","layout"],"additionalProperties":false}`

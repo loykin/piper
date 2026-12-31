@@ -133,7 +133,7 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
         </div>
       </DataBodyTemplate.Group>
       {board.isError && <QueryErrorNotice message="Failed to load the arranged charts" error={board.error} onRetry={() => void board.refetch()} />}
-      {(metric || board.data) && !board.isPending && drawn && (editing || !narrow) && (
+      {rows.length > 0 && !board.isPending && drawn && (editing || !narrow) && (
         <div className="flex flex-wrap items-center gap-2">
           {!editing && !board.isError && can('PUT /experiment-charts/{experiment}') && (
             <Button size="sm" variant="outline" disabled={read.pending || pending} onClick={edit}><LayoutDashboard />Edit Charts</Button>
@@ -217,7 +217,7 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
         </>
       ) : !metric && runQuery.isSuccess && !pending && rows.length > 0 && (
         <DataBodyTemplate.Group title="Charts">
-          <p className="text-sm text-muted-foreground">No run has recorded a metric yet.</p>
+          <p className="text-sm text-muted-foreground">No run has recorded a metric yet. Edit Charts draws a CSV file that the runs kept.</p>
         </DataBodyTemplate.Group>
       )}
       <ConfirmDialog open={!!refused} verb="Replace" noun="arrangement" pending={save.isPending || board.isFetching}

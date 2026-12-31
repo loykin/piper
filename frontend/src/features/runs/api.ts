@@ -2,13 +2,13 @@
 export type {
   Run, RunDetail, Step,
   ArtifactFile, ArtifactEntry, StepArtifacts, RunFilter,
-  CreateSweepInput, SweepRequest, SweepResponse, ExperimentSummary, RunMetric, RunMetrics,
+  CreateSweepInput, SweepRequest, SweepResponse, ExperimentSummary, RunMetric, RunMetrics, RunTable,
 } from './types'
 
 import type {
   PatchRunRequest, Run, RunCreated, RunDetail, RunStatus, Step, StepArtifacts, RunFilter,
   CreateSweepInput, SweepRequest, SweepResponse, ExperimentCharts, ExperimentSummary, RunMetric, RunMetrics,
-  SaveExperimentChartsRequest,
+  RunTable, SaveExperimentChartsRequest,
 } from './types'
 import { ApiError, projectApi, type Paged } from '@/lib/api'
 
@@ -82,6 +82,11 @@ export function runLogsStreamURL(projectId: string, runID: string, step: string,
 
 export async function listArtifacts(projectId: string, runID: string): Promise<StepArtifacts[]> {
   return projectApi(projectId).getList<StepArtifacts>(`/runs/${encodeURIComponent(runID)}/artifacts`)
+}
+
+/** `file` is step/artifact/path. */
+export function getRunTable(projectId: string, runID: string, file: string) {
+  return projectApi(projectId).get<RunTable>(`/runs/${encodeURIComponent(runID)}/tables/${file.split('/').map(encodeURIComponent).join('/')}`)
 }
 
 export interface ArtifactDownloadURLParams {

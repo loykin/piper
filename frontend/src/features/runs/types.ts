@@ -84,6 +84,19 @@ export interface StepArtifacts {
   artifacts: ArtifactEntry[]
 }
 
+/** A CSV or TSV file a run kept. */
+export interface RunTable {
+  path: string
+  columns: RunTableColumn[]
+  /** A number in a number column, else the text as written; null for an empty cell. */
+  rows: (string | number | null)[][]
+}
+
+export interface RunTableColumn {
+  name: string
+  type: 'number' | 'time' | 'text'
+}
+
 export interface RunFilter {
   status?: string
   pipeline?: string
@@ -128,12 +141,16 @@ export interface ExperimentSummary {
 /** One chart of an experiment and its place on a grid of 12 columns. */
 export interface ExperimentChart {
   id: string
-  type: 'bars' | 'curve' | 'scatter' | 'stacked' | 'grouped'
+  type: 'bars' | 'curve' | 'scatter' | 'stacked' | 'grouped' | 'pie' | 'line' | 'histogram' | 'table'
   title?: string
-  /** Each `metric:step/key`: several for `stacked` and `grouped`, one for the others. */
+  /** The CSV or TSV file drawn of every run, as step/artifact/path; without it the chart draws metrics. */
+  file?: string
+  /** Each `metric:step/key`, or `column:name` of the file. */
   y: string[]
-  /** Of a scatter `metric:step/key` or `param:step/key`, of a curve `record` or `time`. */
+  /** Of a scatter `metric:step/key` or `param:step/key`, of a curve `record` or `time`, of a file `column:name`. */
   x?: string
+  /** The `column:name` whose values are drawn apart. */
+  series?: string
   /** Of bars. */
   goal?: 'lowest' | 'highest'
   layout: ExperimentChartLayout

@@ -8,6 +8,7 @@ installation and the first run.
 | [prepare](prepare.md) | Install packages or do other work before a step, a notebook or a service starts |
 | [parameters](parameters.md) | Describe a pipeline's parameters and refuse wrong values before a run starts |
 | [metrics](metrics.md) | Say what a pipeline's metrics mean, and compare runs by several at once |
+| [tables](tables.md) | Draw a CSV file of every run: by category, over time, as a histogram |
 | [pod-template](pod-template.md) | Give a pod volumes, init containers, node selectors, sidecars |
 | [secrets](secrets.md) | Hand a password or a token to a workload without writing it in a manifest |
 | [alerts](alerts.md) | Get a message when a run fails or a metric is out of range |

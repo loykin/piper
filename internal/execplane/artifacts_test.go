@@ -175,10 +175,26 @@ func TestRunArtifactsRequireTheProjectsRun(t *testing.T) {
 	if rec := get("/api/projects/proj-a/runs/run-1/artifacts/train/model/w.bin"); rec.Code != http.StatusOK || rec.Body.String() != "w" {
 		t.Fatalf("download(proj-a) = %d %q", rec.Code, rec.Body.String())
 	}
+	if err := p.store.Put(ctx, objectkey.Artifact("proj-a", "run-1", "train", "model")+"/sub/w.csv", strings.NewReader("a,b\n1,x\n"), -1); err != nil {
+		t.Fatal(err)
+	}
+	tables := "/api/projects/proj-a/runs/run-1/tables/train/model/"
+	if rec := get(tables + "sub/w.csv"); rec.Code != http.StatusOK ||
+		rec.Body.String() != `{"path":"train/model/sub/w.csv","columns":[{"name":"a","type":"number"},{"name":"b","type":"text"}],"rows":[[1,"x"]]}` {
+		t.Errorf("table = %d %s", rec.Code, rec.Body.String())
+	}
+	for file, code := range map[string]int{"none.csv": http.StatusNotFound, "w.bin": http.StatusUnprocessableEntity} {
+		if rec := get(tables + file); rec.Code != code {
+			t.Errorf("table %s = %d %s, want %d", file, rec.Code, rec.Body.String(), code)
+		}
+	}
 	for _, tc := range []struct{ projectID, runID string }{{"proj-b", "run-1"}, {"proj-a", "no-such-run"}} {
 		base := "/api/projects/" + tc.projectID + "/runs/" + tc.runID + "/artifacts"
 		if rec := get(base); rec.Code != http.StatusNotFound {
 			t.Errorf("list(%s, %s) = %d, want 404", tc.projectID, tc.runID, rec.Code)
+		}
+		if rec := get("/api/projects/" + tc.projectID + "/runs/" + tc.runID + "/tables/train/model/sub/w.csv"); rec.Code != http.StatusNotFound {
+			t.Errorf("table(%s, %s) = %d, want 404", tc.projectID, tc.runID, rec.Code)
 		}
 		if rec := get(base + "/train/model/w.bin"); rec.Code != http.StatusNotFound {
 			t.Errorf("download(%s, %s) = %d, want 404", tc.projectID, tc.runID, rec.Code)

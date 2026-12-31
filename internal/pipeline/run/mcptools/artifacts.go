@@ -88,6 +88,18 @@ type artifactText struct {
 	NextOffset int64 `json:"next_offset,omitempty"`
 }
 
+// mayReadContents is the project's rule for what is in artifacts.
+func (q request) mayReadContents(ctx context.Context) error {
+	allowed, err := q.ArtifactContents(ctx, q.projectID)
+	if err != nil {
+		return internal("the project's policy", err)
+	}
+	if !allowed {
+		return errors.New("a project admin turned off reading artifact contents; piper_list_run_artifacts still gives names and sizes")
+	}
+	return nil
+}
+
 func (q request) readArtifact(ctx context.Context, raw json.RawMessage) (*piperMCP.ToolCallResult, error) {
 	a := artifactArgs{MaxBytes: maxAnswerBytes}
 	if err := decode(raw, &a); err != nil {
@@ -105,12 +117,8 @@ func (q request) readArtifact(ctx context.Context, raw json.RawMessage) (*piperM
 	if _, err := q.run(ctx, a.RunID); err != nil {
 		return nil, err
 	}
-	allowed, err := q.ArtifactContents(ctx, q.projectID)
-	if err != nil {
-		return nil, internal("the project's policy", err)
-	}
-	if !allowed {
-		return nil, errors.New("a project admin turned off reading artifact contents; piper_list_run_artifacts still gives names and sizes")
+	if err := q.mayReadContents(ctx); err != nil {
+		return nil, err
 	}
 	file, size, err := q.Artifacts.Open(ctx, q.projectID, a.RunID, step, rest)
 	if errors.Is(err, run.ErrNotFound) {

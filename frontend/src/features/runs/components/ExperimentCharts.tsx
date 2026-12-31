@@ -1,24 +1,13 @@
 import { useCallback, useMemo, useState, type ReactNode, type Ref } from 'react'
 import { BarChart, ChartTooltip, ScatterChart, TimeSeriesChart, type ChartDatumEvent, type ChartFormatters } from '@loykin/chartkit'
 import { FormField, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@loykin/designkit'
-import { useIsDarkTheme } from '@/shared/hooks/useIsDarkTheme'
 import { Button } from '@/components/ui/button'
 import { fmtDuration } from '@/lib/format'
 import { axisUnit, fmtDifference } from '@/lib/unit'
 import { barValues, curveLines, fieldDelta, firstRuns, fmtField, rankRuns, runInputs, scatterPoints, type ChartField, type Curve, type Goal } from '../chart'
 import { parameterFields } from '../comparison'
 import type { Run } from '../types'
-
-/** A canvas cannot read a CSS variable, so the theme's color is resolved, again when the theme changes. */
-function useChartColors() {
-  const dark = useIsDarkTheme()
-  return useMemo(() => {
-    void dark
-    const style = getComputedStyle(document.documentElement)
-    const lines = [1, 2, 3, 4, 5].map(n => style.getPropertyValue(`--chart-${n}`).trim())
-    return { run: lines[0], baseline: lines[1], lines }
-  }, [dark])
-}
+import { useChartColors, useHover, type Hover } from '../useChart'
 
 const fmtTick = ({ unit }: Pick<ChartField, 'unit'>, value: number) => fmtField({ unit: axisUnit(unit) }, value, 12)
 
@@ -58,10 +47,8 @@ export function FieldSelect({ fields, value, ...props }: {
   return <ChoiceSelect {...props} items={fields.map(field => ({ value: field.id, label: field.label }))} value={value.id} />
 }
 
-interface Hover { run: Run; x: number; y: number }
-
 function RunTooltip({ hover, runs, labels, baselineId, values }: {
-  hover: Hover | null
+  hover: Hover<Run> | null
   runs: Run[]
   labels: Record<string, string>
   baselineId?: string
@@ -71,9 +58,9 @@ function RunTooltip({ hover, runs, labels, baselineId, values }: {
   if (!hover) return null
   return (
     <ChartTooltip x={hover.x} y={hover.y} className="rounded-md border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md">
-      <p className="font-medium">{labels[hover.run.id]}{hover.run.id === baselineId && ' (baseline)'}</p>
+      <p className="font-medium">{labels[hover.item.id]}{hover.item.id === baselineId && ' (baseline)'}</p>
       <dl className="mt-1 grid grid-cols-[auto_auto] gap-x-3">
-        {[...values(hover.run), ...runInputs(hover.run, varied)].map(([name, value]) => (
+        {[...values(hover.item), ...runInputs(hover.item, varied)].map(([name, value]) => (
           <div key={name} className="contents">
             <dt className="text-muted-foreground">{name}</dt>
             <dd className="text-right font-mono">{value}</dd>
@@ -82,18 +69,6 @@ function RunTooltip({ hover, runs, labels, baselineId, values }: {
       </dl>
     </ChartTooltip>
   )
-}
-
-/** ChartTooltip is placed from the corner of the box around the chart. */
-function useRunHover() {
-  const [hover, setHover] = useState<Hover | null>(null)
-  const [box, setBox] = useState<HTMLDivElement | null>(null)
-  function show(run: Run | undefined, event: ChartDatumEvent<unknown> | null) {
-    if (!run || !event || !box) return setHover(null)
-    const { left, top } = box.getBoundingClientRect()
-    setHover({ run, x: event.clientX - left, y: event.clientY - top })
-  }
-  return { hover, show, setBox }
 }
 
 /**
@@ -142,7 +117,7 @@ export function MetricBars({ runs, labels, field, goal, baselineId, onOpenRun, f
   fill?: boolean
 }) {
   const colors = useChartColors()
-  const { hover, show, setBox } = useRunHover()
+  const { hover, show, setBox } = useHover<Run>()
   const [all, setAll] = useState(false)
   const measured = useMemo(() => rankRuns(runs.filter(run => field.valueOf(run) !== undefined), field, goal), [runs, field, goal])
   const best: Run | undefined = measured[0]
@@ -216,7 +191,7 @@ export function MetricCard({ onGoalChange, ...props }: Parameters<typeof MetricB
 }
 
 /** Turns the series of a chart on and off. The chart's own legend cannot, or adds the values under the pointer, which moves the page. */
-function SeriesToggles({ series, hidden, onChange }: {
+export function SeriesToggles({ series, hidden, onChange }: {
   series: { id: string; label: string; color: string; dash?: number[] }[]
   hidden: string[]
   onChange: (hidden: string[]) => void
@@ -246,7 +221,7 @@ export function MetricGroups({ runs, labels, fields, stacked, baselineId, onOpen
   fill?: boolean
 }) {
   const colors = useChartColors()
-  const { hover, show, setBox } = useRunHover()
+  const { hover, show, setBox } = useHover<Run>()
   const [all, setAll] = useState(false)
   const [hidden, setHidden] = useState<string[]>([])
   const measured = useMemo(() => runs.filter(run => fields.some(field => field.valueOf(run) !== undefined)), [runs, fields])
@@ -254,8 +229,8 @@ export function MetricGroups({ runs, labels, fields, stacked, baselineId, onOpen
   const bars = useMemo(() => (all ? measured : firstRuns(measured, BARS, baselineId)).toReversed(), [measured, all, baselineId])
   const series = useMemo(() => fields.map((field, i) => ({
     id: field.id, label: field.label, values: bars.map(run => field.valueOf(run) ?? null),
-    // Five colors, then the same ones lighter. A metric keeps its color while others are hidden.
-    color: i < colors.lines.length ? colors.lines[i] : `color-mix(in oklab, ${colors.lines[i % colors.lines.length]} 50%, white)`,
+    // A metric keeps its color while others are hidden.
+    color: colors.of(i),
   })), [fields, bars, colors])
   const shown = useMemo(() => series.filter(({ id }) => !hidden.includes(id)), [series, hidden])
   const formatters = useMemo((): ChartFormatters => {
@@ -384,7 +359,7 @@ export function RunScatter({ runs, labels, x, y, baselineId, onOpenRun, fill }: 
   fill?: boolean
 }) {
   const colors = useChartColors()
-  const { hover, show, setBox } = useRunHover()
+  const { hover, show, setBox } = useHover<Run>()
   const { groups, series, missing } = useMemo(() => {
     const points = scatterPoints(runs, x, y)
     const groups = {

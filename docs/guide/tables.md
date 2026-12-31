@@ -1,0 +1,47 @@
+# Draw a table of every run
+
+> File: [`tables.yaml`](../../examples/guide/tables.yaml)
+
+A metric is one number per run. When a result has many, such as a count for each kind
+of defect or for each day, write it as a CSV file into an output of the step:
+
+```yaml
+      outputs:
+        - name: report
+          path: report
+```
+
+```python
+write("by_kind.csv", ["kind", "result", "count"], [
+    ["scratch", "found", 81],
+    ["scratch", "missed", 43],
+    # …
+])
+```
+
+Run the pipeline several times under one experiment. On the experiment's page, press
+**Edit Charts**, then **Add Chart**. Under **Data**, choose the file. Every run has it
+under the same name, so one chart draws all of them.
+
+| Type | Draws |
+|---|---|
+| Stacked Bars, Grouped Bars | A bar for each value of **Category**; **Split By** or several columns divide it |
+| Line | Columns over a time or a number; one line per run, or a chart per run when there are several |
+| Histogram | How many rows have a value in each range of one column |
+| Pie | One column as parts of a whole. Stacked bars show differences between runs better |
+| Table | The rows, with the difference from the baseline where the texts of a row match |
+
+Only the types which the columns can draw are offered.
+
+- Piper adds nothing up. Two rows for the same category are refused with a message:
+  count or average them in the step.
+- The first line has the column names. A column is a number or a time when every
+  filled cell is one. `007` stays text. Times are shown as they are written.
+- A file has at most 5 MiB, 50,000 rows and 100 columns. A larger one is not cut
+  off; the page says so.
+- Runs side by side have the same axes and colors: the first six of the table, the
+  baseline first. Sort the table to draw others.
+- A run that lacks the file or a column says so in its place.
+
+An AI client reads such a file by columns and rows with `piper_read_run_table`, and
+can arrange these charts too.

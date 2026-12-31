@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -21,7 +22,15 @@ const (
 	TypeScatter = "scatter" // metric Y over a metric or parameter X, a point per run
 	TypeStacked = "stacked" // the last values of metrics Y on top of each other, a bar per run
 	TypeGrouped = "grouped" // the last values of metrics Y side by side, a group per run
+	TypePie     = "pie"     // the last values of metrics Y as parts of a whole, a pie per run
+
+	// Of a file too, stacked, grouped and pie draw its columns Y over its column X.
+	TypeLine      = "line"      // columns Y of a file over its column X, a time or a number
+	TypeHistogram = "histogram" // how the numbers in column Y of a file spread
+	TypeTable     = "table"     // columns Y of a file as they are, or all
 )
+
+var types = []string{TypeBars, TypeCurve, TypeScatter, TypeStacked, TypeGrouped, TypePie, TypeLine, TypeHistogram, TypeTable}
 
 // The horizontal axis of a curve.
 const (
@@ -35,6 +44,7 @@ const Columns = 12
 const (
 	maxCharts  = 60
 	maxMetrics = 10
+	maxColumns = 50
 	maxText    = 300
 	maxRow     = 10_000
 	maxHeight  = 60
@@ -52,12 +62,19 @@ type Chart struct {
 	ID    string `json:"id"`
 	Type  string `json:"type"`
 	Title string `json:"title,omitempty"`
+	// File is the CSV or TSV file to draw of every run, as step/artifact/path,
+	// and empty for a chart of metrics.
+	File string `json:"file,omitempty"`
 	// Y is the metrics it draws, as metric:step/key: several in the order given
-	// for stacked and grouped, one for the others.
+	// for stacked, grouped and pie, one for the others. Of a file it is the
+	// columns, as column:name.
 	Y []string `json:"y"`
 	// X is metric:step/key or param:step/key of a scatter, the axis of a curve,
-	// and empty for the others.
+	// column:name of a file that is no histogram and no table, and empty for the
+	// others.
 	X string `json:"x,omitempty"`
+	// Series is the column of a file whose values are drawn apart.
+	Series string `json:"series,omitempty"`
 	// Goal is of bars, and empty when what the pipeline declares of the metric
 	// goes, or else the page's guess from its name.
 	Goal   string `json:"goal,omitempty"`
@@ -79,21 +96,95 @@ func isField(s, kind string) bool {
 	return ok && found && step != "" && key != "" && len(s) <= maxText
 }
 
-func (c Chart) checkY() error {
-	several := c.Type == TypeStacked || c.Type == TypeGrouped
+// isColumn says whether s is column:name.
+func isColumn(s string) bool {
+	name, ok := strings.CutPrefix(s, "column:")
+	return ok && name != "" && len(s) <= maxText
+}
+
+// isTableFile says whether s is step/artifact/path of a table.
+func isTableFile(s string) bool {
+	parts := strings.Split(s, "/")
+	if len(parts) < 3 || len(s) > maxText || slices.Contains(parts, "") || slices.Contains(parts, "..") || slices.Contains(parts, ".") {
+		return false
+	}
+	ext := strings.ToLower(path.Ext(s))
+	return ext == ".csv" || ext == ".tsv"
+}
+
+func (c Chart) checkMetrics() error {
+	if c.Series != "" {
+		return errors.New("only a chart of a file has a series")
+	}
+	several := false
+	switch c.Type {
+	case TypeStacked, TypeGrouped, TypePie:
+		several = true
+		if c.X != "" {
+			return fmt.Errorf("%s of metrics has no x", c.Type)
+		}
+	case TypeBars:
+		if c.X != "" {
+			return fmt.Errorf("%s has no x", c.Type)
+		}
+	case TypeCurve:
+		if c.X != AxisRecord && c.X != AxisTime {
+			return fmt.Errorf("x of a curve must be %s or %s", AxisRecord, AxisTime)
+		}
+	case TypeScatter:
+		if !isField(c.X, "metric") && !isField(c.X, "param") {
+			return errors.New("x of a scatter must be metric:<step>/<key> or param:<step>/<key>")
+		}
+	}
 	switch {
 	case !several && len(c.Y) != 1:
 		return fmt.Errorf("y of %s must be one metric", c.Type)
 	case len(c.Y) == 0 || len(c.Y) > maxMetrics:
 		return fmt.Errorf("y must be 1 to %d metrics", maxMetrics)
 	}
-	for i, y := range c.Y {
+	for _, y := range c.Y {
 		if !isField(y, "metric") {
 			return errors.New("y must be metric:<step>/<key>")
 		}
-		if slices.Contains(c.Y[:i], y) {
-			return fmt.Errorf("y has %s twice", y)
+	}
+	return nil
+}
+
+func (c Chart) checkFile() error {
+	if !isTableFile(c.File) {
+		return errors.New("file must be <step>/<artifact>/<path> of a .csv or .tsv")
+	}
+	least, most, hasX := 1, maxMetrics, true
+	switch c.Type {
+	case TypeStacked, TypeGrouped, TypeLine:
+	case TypePie:
+		most = 1
+	case TypeHistogram:
+		most, hasX = 1, false
+	case TypeTable:
+		least, most, hasX = 0, maxColumns, false
+	default:
+		return fmt.Errorf("%s draws metrics, not a file", c.Type)
+	}
+	if len(c.Y) < least || len(c.Y) > most {
+		return fmt.Errorf("y of %s must be %d to %d columns", c.Type, least, most)
+	}
+	for _, y := range c.Y {
+		if !isColumn(y) {
+			return errors.New("y of a file must be column:<name>")
 		}
+	}
+	switch {
+	case hasX && !isColumn(c.X):
+		return fmt.Errorf("x of %s must be column:<name>", c.Type)
+	case !hasX && c.X != "":
+		return fmt.Errorf("%s has no x", c.Type)
+	case c.Series == "":
+		return nil
+	case !isColumn(c.Series):
+		return errors.New("series must be column:<name>")
+	case !hasX || c.Type == TypePie || len(c.Y) != 1:
+		return errors.New("only stacked, grouped and line with one y have a series")
 	}
 	return nil
 }
@@ -108,24 +199,24 @@ func (c Chart) check() error {
 		return fmt.Errorf("goal must be %s or %s", pipeline.GoalLowest, pipeline.GoalHighest)
 	case c.Goal != "" && c.Type != TypeBars:
 		return fmt.Errorf("only %s have a goal", TypeBars)
+	case !slices.Contains(types, c.Type):
+		return fmt.Errorf("type must be one of %s", strings.Join(types, ", "))
 	}
-	switch c.Type {
-	case TypeBars, TypeStacked, TypeGrouped:
-		if c.X != "" {
-			return fmt.Errorf("%s has no x", c.Type)
+	for i, y := range c.Y {
+		if slices.Contains(c.Y[:i], y) {
+			return fmt.Errorf("y has %s twice", y)
 		}
-	case TypeCurve:
-		if c.X != AxisRecord && c.X != AxisTime {
-			return fmt.Errorf("x of a curve must be %s or %s", AxisRecord, AxisTime)
-		}
-	case TypeScatter:
-		if !isField(c.X, "metric") && !isField(c.X, "param") {
-			return errors.New("x of a scatter must be metric:<step>/<key> or param:<step>/<key>")
-		}
+	}
+	var err error
+	switch {
+	case c.File != "":
+		err = c.checkFile()
+	case c.Type == TypeLine || c.Type == TypeHistogram || c.Type == TypeTable:
+		err = fmt.Errorf("%s needs a file", c.Type)
 	default:
-		return fmt.Errorf("type must be %s, %s, %s, %s or %s", TypeBars, TypeCurve, TypeScatter, TypeStacked, TypeGrouped)
+		err = c.checkMetrics()
 	}
-	if err := c.checkY(); err != nil {
+	if err != nil {
 		return err
 	}
 	if l := c.Layout; l.X < 0 || l.Y < 0 || l.W < 1 || l.H < 1 || l.X+l.W > Columns || l.Y > maxRow || l.H > maxHeight {

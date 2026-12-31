@@ -173,6 +173,7 @@ func (h *Handler) RegisterRoutes(routes project.RoleRoutes) {
 	routes.Viewer.GET("/runs/:id/metrics/latest", h.getLatestMetrics)
 	routes.Viewer.GET("/runs/:id/artifacts", h.listArtifacts)
 	routes.Viewer.GET("/runs/:id/artifacts/*path", h.downloadArtifact)
+	routes.Viewer.GET("/runs/:id/tables/*path", h.getTable)
 
 	// Member routes
 	routes.Member.POST("/runs", h.createRun)
@@ -607,6 +608,28 @@ func (h *Handler) downloadArtifact(c *gin.Context) {
 	// artifact file.
 	step, rest, _ := strings.Cut(strings.TrimPrefix(c.Param("path"), "/"), "/")
 	h.deps.Artifacts.ServeDownload(c.Writer, c.Request, pid, runID, step, rest)
+}
+
+// GET /runs/:id/tables/*path — a CSV or TSV file as typed columns and rows.
+func (h *Handler) getTable(c *gin.Context) {
+	ctx, pid, runID := c.Request.Context(), projectID(c), c.Param("id")
+	if _, err := h.getRun(ctx, pid, runID); err != nil {
+		WriteError(c, err)
+		return
+	}
+	table, err := ReadTable(ctx, h.deps.Artifacts, pid, runID, strings.TrimPrefix(c.Param("path"), "/"))
+	switch {
+	case errors.Is(err, ErrNoFile):
+		httpx.Error(c, http.StatusNotFound, err.Error())
+	case errors.Is(err, ErrTableTooLarge):
+		httpx.Error(c, http.StatusRequestEntityTooLarge, err.Error())
+	case errors.Is(err, ErrNotTable):
+		httpx.Error(c, http.StatusUnprocessableEntity, err.Error())
+	case err != nil:
+		httpx.InternalError(c, err)
+	default:
+		c.JSON(http.StatusOK, table)
+	}
 }
 
 // resolveFilter returns the effective RunFilter for a list request,

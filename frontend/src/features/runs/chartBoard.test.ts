@@ -1,7 +1,7 @@
 import { createDashboardEngine } from '@loykin/dashboardkit'
 import { describe, expect, it } from 'vitest'
 import { metricCatalog } from './chart'
-import { boardConfig, chartsOf, chartTitle, defaultCharts, MAX_CHARTS, newPanel, withType } from './chartBoard'
+import { boardConfig, chartsOf, chartTitle, defaultCharts, MAX_CHARTS, newPanel, tableTypes, withTableType, withType } from './chartBoard'
 
 const { fieldOf } = metricCatalog({ a: { fit: { loss: 1, score: 1 }, test: { score: 1 } } })
 const [loss, score, rate] = ['metric:fit/loss', 'metric:fit/score', 'param:fit/rate'].map(fieldOf)
@@ -36,5 +36,24 @@ describe('chart board', () => {
     expect(stacked).toMatchObject({ y: [score.id, loss.id], x: undefined, goal: undefined })
     expect(withType(stacked, 'bars', curves, []).y).toEqual([score.id])
     expect(chartTitle(stacked, fieldOf)).toBe('fit/score, fit/loss')
+  })
+
+  it('offers for a file what its columns can draw', () => {
+    const [index, day, kind, count] = [
+      { name: 'column 1', type: 'number' as const }, { name: 'day', type: 'time' as const }, { name: 'kind', type: 'text' as const }, { name: 'count', type: 'number' as const },
+    ]
+    expect(tableTypes([kind])).toEqual(['table'])
+    expect(tableTypes([count])).toEqual(['histogram', 'table'])
+    expect(tableTypes([kind, count])).toEqual(['stacked', 'grouped', 'histogram', 'pie', 'table'])
+    expect(tableTypes([index, day, kind, count])).toContain('line')
+    const table = { type: 'table' as const, file: 'fit/out/a.csv', y: [] }
+    const all = [index, day, kind, count]
+    const line = withTableType(table, 'line', all)
+    expect(line).toEqual({ type: 'line', title: undefined, file: table.file, x: 'column:day', y: ['column:count'] })
+    expect(withTableType(line, 'histogram', all)).toMatchObject({ y: ['column:count'] })
+    expect(withTableType(line, 'histogram', all).x).toBeUndefined()
+    expect(withTableType(table, 'line', [index, count])).toMatchObject({ x: 'column:column 1', y: ['column:count'] })
+    expect(withTableType(table, 'stacked', [count, kind])).toMatchObject({ x: 'column:kind', y: ['column:count'] })
+    expect(chartTitle({ ...line, series: 'column:kind' }, fieldOf)).toBe('count by day and kind (a.csv)')
   })
 })

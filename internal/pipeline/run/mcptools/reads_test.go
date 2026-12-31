@@ -174,6 +174,44 @@ func (f files) Open(_ context.Context, _, _, step, rest string) (io.ReadCloser, 
 
 func (files) ServeDownload(http.ResponseWriter, *http.Request, string, string, string, string) {}
 
+func TestReadsATable(t *testing.T) {
+	d := newDeps(t)
+	allowed := true
+	d.ArtifactContents = func(context.Context, string) (bool, error) { return allowed, nil }
+	d.Artifacts = files{
+		"train/out/by.csv":  "class,day,count\na,2026-01-01,1\nb,2026-01-01,\na,2026-01-02,3\n",
+		"train/out/bad.csv": "a,b\n1\n", "train/out/long.csv": "a,b\n" + strings.Repeat("1,"+strings.Repeat("x", 1000)+"\n", 200),
+	}
+	for args, want := range map[string]string{
+		`"path":"train/out/by.csv","columns":["count","class"],"where":[{"column":"class","values":["a","c"]}],"limit":1`: `{"columns":[{"name":"count","type":"number"},{"name":"class","type":"text"}],"matching_rows":2,"next_offset":1,"offset":0,"rows":[[1,"a"]],"table_rows":3}`,
+		`"path":"train/out/by.csv","columns":["day"],"where":[{"column":"count","values":[null,3]}],"offset":1`:           `{"columns":[{"name":"day","type":"time"}],"matching_rows":2,"offset":1,"rows":[["2026-01-02"]],"table_rows":3}`,
+	} {
+		if got, err := call(t, d, "a", "piper_read_run_table", `{"run_id":"r1",`+args+`}`); err != nil || got != want {
+			t.Errorf("%s = %s, %v", args, got, err)
+		}
+	}
+	if got, err := call(t, d, "a", "piper_read_run_table", `{"run_id":"r1","path":"train/out/long.csv"}`); err != nil || len(got) > maxAnswerBytes+1000 || !strings.Contains(got, `"next_offset":6`) {
+		t.Errorf("long = %d bytes, %v", len(got), err)
+	}
+	for args, want := range map[string]string{
+		`"path":"train/out/by.csv","columns":["klass"]`: `has ["class" "day" "count"]`,
+		`"path":"train/out/bad.csv"`:                    "line 2",
+		`"path":"train/out/none.csv"`:                   "no artifact file",
+		`"path":"train/out/by.csv","limit":5000`:        "between 1 and 1000",
+	} {
+		if _, err := call(t, d, "a", "piper_read_run_table", `{"run_id":"r1",`+args+`}`); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s = %v; want %q", args, err, want)
+		}
+	}
+	if _, err := call(t, d, "b", "piper_read_run_table", `{"run_id":"r1","path":"train/out/by.csv"}`); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Errorf("another project = %v", err)
+	}
+	allowed = false
+	if _, err := call(t, d, "a", "piper_read_run_table", `{"run_id":"r1","path":"train/out/by.csv"}`); err == nil || !strings.Contains(err.Error(), "turned off") {
+		t.Errorf("turned off = %v", err)
+	}
+}
+
 func TestArtifacts(t *testing.T) {
 	d := newDeps(t)
 	allowed := true

@@ -179,6 +179,8 @@ var openAPISchemaTypes = []schemaBinding{
 	{"NotebookDocument", goTypeOf[execution.DocumentResponse](), responseSchema},
 	{"PutNotebookDocumentRequest", goTypeOf[execution.PutDocumentRequest](), requestSchema},
 	{"AgentRunRequest", goTypeOf[runrequest.Response](), responseSchema},
+	{"RunTable", goTypeOf[run.Table](), responseSchema},
+	{"RunTableColumn", goTypeOf[run.TableColumn](), responseSchema},
 	{"MetricDefinition", goTypeOf[pipeline.Metric](), responseSchema},
 	{"ExperimentCharts", goTypeOf[experimentchart.Response](), responseSchema},
 	{"ExperimentChart", goTypeOf[experimentchart.Chart](), responseSchema},

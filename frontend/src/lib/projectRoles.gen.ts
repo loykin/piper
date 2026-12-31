@@ -103,6 +103,7 @@ export const PROJECT_OPERATION_ROLES = {
   'GET /experiments': 'viewer',
   'GET /runs/{id}/steps': 'viewer',
   'GET /runs/{id}/artifacts/{path}': 'viewer',
+  'GET /runs/{id}/tables/{path}': 'viewer',
   'GET /schedules/{id}/runs': 'viewer',
   'POST /pipeline-templates/{id}/run': 'member',
   'POST /pipeline-templates/{id}/sweep': 'member',

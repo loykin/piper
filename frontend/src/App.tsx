@@ -5,7 +5,6 @@ import {
   createRoute,
   createRouter,
   lazyRouteComponent,
-  Navigate,
   Outlet,
   RouterProvider,
   useRouter,
@@ -38,6 +37,7 @@ import { navGroups, navItemAvailable, navItemContains, navLocation, unavailableP
 import { ProjectSelector } from '@/features/projects/components/ProjectSelector'
 import { ProjectProvider, useProjectContext, useProjectId } from '@/features/projects/context'
 import { AuthProvider, useAuth, useIsSystemAdmin } from '@/features/auth/context'
+import { loginPath } from '@/features/auth/returnTo'
 import { useUsers } from '@/features/access/hooks'
 import { requiredRole, useCan, useProjectRole } from '@/features/projects/access'
 import type { ProjectOperation } from '@/lib/projectRoles.gen'
@@ -288,13 +288,20 @@ function DelayedPageFallback() {
   return visible ? <PageLoadingSkeleton /> : null
 }
 
-// No router state here: <Navigate> navigates again on every render.
+// The login page returns to the address that was asked for, unless the user
+// signed out: whoever signs in next starts from their own landing page.
+function RedirectToLogin() {
+  const { signedOut } = useAuth()
+  const [to] = useState(() => signedOut ? '/login' : loginPath(window.location))
+  return <RedirectTo to={to} />
+}
+
 function RoutedContent() {
   const { loading, loginRequired } = useAuth()
 
   if (loading) return <PageLoadingSkeleton />
   if (loginRequired) {
-    return <Navigate to="/login" replace />
+    return <RedirectToLogin />
   }
 
   return (

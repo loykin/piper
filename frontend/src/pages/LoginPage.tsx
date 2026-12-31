@@ -3,12 +3,13 @@ import { Checkbox, FormField, LoginBodyTemplate } from '@loykin/designkit'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
-import { useNavigate } from '@/lib/router'
+import { useNavigate, useReplaceAddress } from '@/lib/router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { login, bootstrap, bootstrapStatus, signUp } from '@/features/auth/api'
 import { useAuth } from '@/features/auth/context'
+import { returnPath } from '@/features/auth/returnTo'
 import { newPassword } from '@/features/auth/password'
 import { addExamplePipeline } from '@/features/pipelines/example'
 import { listProjects } from '@/features/projects/api'
@@ -30,6 +31,7 @@ const icon = <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" classNam
 
 export default function LoginPage() {
   const navigate = useNavigate()
+  const replaceAddress = useReplaceAddress()
   const { capabilities, loading: authLoading, user, setUser } = useAuth()
   const [submitError, setSubmitError] = useState('')
   const [signingUp, setSigningUp] = useState(false)
@@ -55,9 +57,11 @@ export default function LoginPage() {
   // open before it does (it would send a signed-out caller back here).
   useEffect(() => {
     if (!authLoading && capabilities && (!capabilities.authentication || user)) {
-      navigate('/', { replace: true })
+      const asked = returnPath(window.location.search, window.location.origin)
+      if (asked) replaceAddress(asked)
+      else void navigate('/', { replace: true })
     }
-  }, [authLoading, capabilities, user, navigate])
+  }, [authLoading, capabilities, user, navigate, replaceAddress])
 
   useEffect(() => {
     if (authLoading || !capabilities?.authentication || capabilities.login_mode !== 'password') return

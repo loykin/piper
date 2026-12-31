@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { useCallback } from 'react'
-import { Link, useNavigate as useTanStackNavigate, useParams as useTanStackParams, useRouterState } from '@tanstack/react-router'
+import { Link, useNavigate as useTanStackNavigate, useParams as useTanStackParams, useRouter, useRouterState } from '@tanstack/react-router'
 
 type NavigateOptions = {
   replace?: boolean
@@ -30,6 +30,12 @@ export function useNavigate() {
       replace: options?.replace,
     })
   }, [navigate])
+}
+
+/** Opens a whole address of this app (`/ui/…`, search and hash) exactly as it is written. */
+export function useReplaceAddress() {
+  const { history } = useRouter()
+  return useCallback((address: string) => history.replace(address), [history])
 }
 
 export function useParams<T extends Record<string, string | undefined> = Record<string, string | undefined>>() {

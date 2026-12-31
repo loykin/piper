@@ -22,6 +22,8 @@ interface AuthContextValue {
   loading: boolean
   /** The server signs users in and nobody is signed in yet. */
   loginRequired: boolean
+  /** The user signed out in this tab, as opposed to a session that ended or never was. */
+  signedOut: boolean
   /** Whether the server treats the caller as a system admin. */
   isSystemAdmin: boolean
   logout: () => Promise<void>
@@ -33,6 +35,7 @@ const AuthContext = createContext<AuthContextValue>({
   capabilities: null,
   loading: true,
   loginRequired: false,
+  signedOut: false,
   isSystemAdmin: false,
   logout: async () => {},
   setUser: () => {},
@@ -42,6 +45,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
   const [capabilities, setCapabilities] = useState<AuthCapabilities | null>(null)
   const [capabilitiesLoading, setCapabilitiesLoading] = useState(true)
+  const [signedOut, setSignedOut] = useState(false)
   const userId = useRef<string | null>(null)
 
   // Every cached query belongs to the identity that fetched it (its project
@@ -85,6 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const user = signsIn ? identity.data ?? null : null
 
   const setUser = useCallback((next: AuthUser | null) => {
+    if (next) setSignedOut(false)
     queryClient.setQueryData(authKeys.me(), adopt(next))
   }, [queryClient, adopt])
 
@@ -95,6 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await apiLogout()
       }
     } finally {
+      setSignedOut(true)
       setUser(null)
     }
   }
@@ -105,7 +111,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isSystemAdmin = capabilities?.authentication === false || user?.system_admin === true
 
   return (
-    <AuthContext.Provider value={{ user, capabilities, loading, loginRequired, isSystemAdmin, logout, setUser }}>
+    <AuthContext.Provider value={{ user, capabilities, loading, loginRequired, signedOut, isSystemAdmin, logout, setUser }}>
       {children}
     </AuthContext.Provider>
   )

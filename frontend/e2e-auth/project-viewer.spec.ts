@@ -206,3 +206,21 @@ test('signing out in one tab leads the other to the login page', async ({ page, 
   await other.getByRole('button', { name: 'Credentials', exact: true }).click()
   await expect(other.getByRole('heading', { name: 'Sign in to piper' })).toBeVisible()
 })
+
+test('a link opened while signed out opens after sign-in, and not for the next user', async ({ page }) => {
+  await page.goto('/ui/projects/default/experiments?name=a%26b')
+  await expect(page.getByRole('heading', { name: 'Sign in to piper' })).toBeVisible()
+  await signIn(page, admin)
+  await expect(page).toHaveURL(/\/ui\/projects\/default\/experiments\?name=a%26b$/)
+  await expect(page.getByRole('heading', { name: 'Experiments' }).first()).toBeVisible()
+
+  await signOut(page, admin)
+  await expect(page).toHaveURL(/\/ui\/login$/)
+  await signIn(page, admin)
+  await expect(page).toHaveURL(/\/ui\/projects\/[^/]+\/pipelines$/)
+
+  await page.context().clearCookies()
+  await page.goto(`/ui/login?next=${encodeURIComponent('//example.com/ui/projects/default/runs')}`)
+  await signIn(page, admin)
+  await expect(page).toHaveURL(/\/ui\/projects\/[^/]+\/pipelines$/)
+})

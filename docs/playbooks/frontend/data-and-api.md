@@ -119,8 +119,10 @@ Don't add a refetch, interval or special case of a page's own for roles.
 Because the identity is a query, a `setUser` reaches components a render
 later. So nothing navigates right after it: the login page leaves once
 `user` is set, and `RoutedContent` sends a signed-out tab to `/login`.
-`RoutedContent` reads no router state, since `<Navigate>` navigates again on
-every render.
+The address that was asked for goes along as `/login?next=…` and opens after
+sign-in (`features/auth/returnTo.ts`, which accepts only pages of this app).
+Signing out in the tab leaves it out, so the next user starts from their own
+landing page.
 
 ## Feature Hooks Convention
 

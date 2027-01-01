@@ -1,6 +1,7 @@
 // The trials of a sweep: the JSON text, which is what Create sends, and the
 // table's runs read from it. A JSON edit reads the runs again; a table edit
 // writes the whole text again. Nothing else changes either of them.
+import { parseExactJSON } from '@/lib/exactNumbers'
 import type { SweepTrial } from '@/features/runs/types'
 import { parameterValue, valueText, type TemplateParam } from './params'
 
@@ -33,7 +34,7 @@ const isTrial = (item: unknown): item is SweepTrial => isObject(item) && isObjec
 /** The runs a text stands for; throws what is wrong with it. */
 export function parseTrials(json: string): SweepTrial[] {
   let trials: unknown
-  try { trials = JSON.parse(json) } catch { throw new Error('Enter valid JSON.') }
+  try { trials = parseExactJSON(json) } catch { throw new Error('Enter valid JSON.') }
   if (!Array.isArray(trials) || trials.length === 0 || !trials.every(isTrial)) {
     throw new Error('Enter a non-empty JSON array of runs, each {"params": {…}} with an optional "name".')
   }
@@ -93,7 +94,7 @@ export function trialsFromRuns(runs: TrialRow[]): TrialsDraft {
 export function listValues(text: string, isText: boolean): unknown[] {
   let values: unknown[]
   try {
-    values = JSON.parse(`[${text}]`) as unknown[]
+    values = parseExactJSON(`[${text}]`) as unknown[]
     if (isText && values.some(value => typeof value !== 'string')) throw new Error('not texts')
   } catch {
     values = text.split(',').map(item => item.trim()).filter(item => item !== '').map(item => parameterValue(item, isText))

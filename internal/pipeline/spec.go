@@ -3,6 +3,7 @@ package pipeline
 import (
 	"errors"
 	"fmt"
+	"github.com/loykin/piper/internal/proto"
 	"path"
 	"slices"
 	"strings"
@@ -221,7 +222,7 @@ type Step struct {
 	Options   manifest.SpecOptions `yaml:"options,omitempty"`
 	Run       Run                  `yaml:"run"`
 	Driver    manifest.DriverSpec  `yaml:"driver,omitempty"`
-	Params    map[string]any       `yaml:"params,omitempty"`
+	Params    proto.Params         `yaml:"params,omitempty"`
 	Inputs    []Artifact           `yaml:"inputs,omitempty"`
 	Outputs   []Artifact           `yaml:"outputs,omitempty"`
 	DependsOn []string             `yaml:"depends_on,omitempty"`

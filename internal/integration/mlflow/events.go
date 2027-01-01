@@ -1,6 +1,10 @@
 package mlflow
 
-import "time"
+import (
+	"time"
+
+	"github.com/loykin/piper/internal/proto"
+)
 
 // Outbox event types this package's Exporter understands (design doc
 // section 7.1/7.4). Only the Phase 1 pipeline run lifecycle events are
@@ -14,14 +18,14 @@ const (
 // PipelineRunCreatedPayload is outbox.Event.PayloadJSON's shape for
 // EventTypePipelineRunCreated (design doc section 7.1's field list).
 type PipelineRunCreatedPayload struct {
-	ProjectID       string         `json:"project_id"`
-	RunID           string         `json:"run_id"`
-	PipelineName    string         `json:"pipeline_name"`
-	PipelineVersion int            `json:"pipeline_version,omitempty"`
-	Experiment      string         `json:"experiment,omitempty"`
-	Params          map[string]any `json:"params,omitempty"`
-	CreatedBy       string         `json:"created_by,omitempty"`
-	RuntimeType     string         `json:"runtime_type,omitempty"`
+	ProjectID       string       `json:"project_id"`
+	RunID           string       `json:"run_id"`
+	PipelineName    string       `json:"pipeline_name"`
+	PipelineVersion int          `json:"pipeline_version,omitempty"`
+	Experiment      string       `json:"experiment,omitempty"`
+	Params          proto.Params `json:"params,omitempty"`
+	CreatedBy       string       `json:"created_by,omitempty"`
+	RuntimeType     string       `json:"runtime_type,omitempty"`
 	// StartTime is the ScheduledAt of a run a schedule or backfill started
 	// (or a rerun of one), else the time the run started (design doc section 7.1).
 	StartTime time.Time `json:"start_time"`

@@ -33,6 +33,10 @@
   | `PIPER_SCRIPT_PATH` | only when the step has `run.path` or a fetched source | same |
   | `PIPER_PREPARED_DIR` | only with `run.reuse_prepare`; the directory that `prepare` makes | `prepareReused` (`internal/pipeline/executor/reuse.go`) |
 
+  A struct that reads parameters from JSON has them as `proto.Params`, never as
+  `map[string]any`: that makes every number a float64 and changes an integer over
+  2^53. One of more than 64 bits is refused.
+
   Adding a variable means adding it in the code above and to this table in
   the same change.
 - **Reusing what `prepare` made** (`run.reuse_prepare`,

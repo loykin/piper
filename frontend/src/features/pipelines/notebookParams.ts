@@ -5,6 +5,7 @@ const NUMBER = /^-?(?:\d[\d_]*\.?[\d_]*|\.\d[\d_]*)(?:[eE][-+]?\d+)?$/
 /** A Python literal as the text of a parameter field; null for one a field cannot hold. */
 function literalText(text: string): string | null {
   if (text === 'True' || text === 'False') return text.toLowerCase()
+  if (/^-?\d[\d_]*$/.test(text)) return String(BigInt(text.replaceAll('_', '')))
   if (NUMBER.test(text)) return String(Number(text.replaceAll('_', '')))
   const quoted = /^(['"])((?:(?!\1)[^\\])*)\1$/.exec(text)
   // A field reads "3" and "true" as a number and a boolean, so the string would lose its type.

@@ -23,7 +23,7 @@ type ExecConfig struct {
 	RunID       string
 	StepName    string
 	GPUs        string // CUDA_VISIBLE_DEVICES value, e.g. "0,1" (bare-metal only)
-	Params      map[string]any
+	Params      proto.Params
 	SourceCfg   srcfetch.Config
 	Stdout      io.Writer         // if nil, defaults to os.Stdout
 	Stderr      io.Writer         // if nil, defaults to os.Stderr

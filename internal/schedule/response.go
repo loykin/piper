@@ -1,6 +1,7 @@
 package schedule
 
 import (
+	"github.com/loykin/piper/internal/proto"
 	"time"
 )
 
@@ -65,13 +66,13 @@ func NewScheduleResponses(schedules []*Schedule) []ScheduleResponse {
 
 // CreateRequest is the body of POST /schedules.
 type CreateRequest struct {
-	Name    string         `json:"name"`
-	YAML    string         `json:"yaml"`
-	Type    string         `json:"type"` // immediate | once | cron
-	Cron    string         `json:"cron"`
-	RunAt   *time.Time     `json:"run_at,omitempty"`
-	MaxRuns int            `json:"max_runs,omitempty"`
-	Params  map[string]any `json:"params,omitempty"`
+	Name    string       `json:"name"`
+	YAML    string       `json:"yaml"`
+	Type    string       `json:"type"` // immediate | once | cron
+	Cron    string       `json:"cron"`
+	RunAt   *time.Time   `json:"run_at,omitempty"`
+	MaxRuns int          `json:"max_runs,omitempty"`
+	Params  proto.Params `json:"params,omitempty"`
 }
 
 // CreatedResponse names the schedule POST /schedules created.

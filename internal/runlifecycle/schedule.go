@@ -87,7 +87,7 @@ func (m *Manager) BackfillSchedule(ctx context.Context, projectID, id string, fr
 	if err != nil {
 		return nil, pipeline.InvalidRunInput(fmt.Errorf("build dag: %w", err))
 	}
-	var params map[string]any
+	var params proto.Params
 	if sc.ParamsJSON != "" {
 		if err := json.Unmarshal([]byte(sc.ParamsJSON), &params); err != nil {
 			return nil, err
@@ -225,7 +225,7 @@ func (m *Manager) fireSchedule(ctx context.Context, sc *schedule.Schedule, vars 
 		return
 	}
 
-	var params map[string]any
+	var params proto.Params
 	if sc.ParamsJSON != "" {
 		if err := json.Unmarshal([]byte(sc.ParamsJSON), &params); err != nil {
 			slog.Warn("parse schedule params failed", "schedule_id", sc.ID, "err", err)

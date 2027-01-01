@@ -13,7 +13,7 @@ import type {
 import { ApiError, MAX_ROWS, projectApi, type ListQuery, type Paged } from '@/lib/api'
 
 export async function listRuns(projectId: string, query: RunQuery): Promise<Paged<Run>> {
-  return projectApi(projectId).getPaged<Run>('/runs', query)
+  return projectApi(projectId).getPagedExact<Run>('/runs', query)
 }
 
 /** The latest values of the runs that `listRuns` answers for the same query; the total counts the runs. */
@@ -53,7 +53,7 @@ export async function listExperiments(projectId: string, query: ListQuery): Prom
 }
 
 export async function getRun(projectId: string, id: string): Promise<Run & Pick<RunDetail, 'retention'>> {
-  const { run, retention } = await projectApi(projectId).get<RunDetail>(`/runs/${encodeURIComponent(id)}`)
+  const { run, retention } = await projectApi(projectId).getExact<RunDetail>(`/runs/${encodeURIComponent(id)}`)
   return { ...run, retention }
 }
 

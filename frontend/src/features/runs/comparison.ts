@@ -1,3 +1,4 @@
+import { isRawNumber } from '@/lib/exactNumbers'
 import type { Run, RunMetricValues } from './types'
 
 export interface Field { id: string; step: string; key: string }
@@ -20,7 +21,7 @@ export function comparisonFields(rows: Record<string, Record<string, unknown>>[]
 function valueText(values: Record<string, unknown> | undefined, key: string): string | undefined {
   if (!values || !Object.hasOwn(values, key)) return undefined
   return JSON.stringify(values[key], (_, value) =>
-    value && typeof value === 'object' && !Array.isArray(value)
+    value && typeof value === 'object' && !Array.isArray(value) && !isRawNumber(value)
       ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
       : value)
 }

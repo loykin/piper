@@ -49,18 +49,18 @@ type BuiltinVars struct {
 
 // Task is the unit of work the server delivers to a worker
 type Task struct {
-	ProjectID string         `json:"project_id"`
-	ID        string         `json:"id"`
-	RunID     string         `json:"run_id"`
-	StepName  string         `json:"step_name"`
-	Step      []byte         `json:"step"`     // pipeline.Step JSON
-	Pipeline  []byte         `json:"pipeline"` // pipeline.Pipeline JSON
-	CreatedAt time.Time      `json:"created_at"`
-	Label     string         `json:"label"` // runtime label that should handle this task
-	Attempt   int            `json:"attempt,omitempty"`
-	Vars      BuiltinVars    `json:"vars,omitempty"`
-	RunParams map[string]any `json:"run_params,omitempty"` // run-level params; override step-level YAML params
-	Env       []string       `json:"env,omitempty"`        // env from credentials (git, options.env); plain options.env is in Step
+	ProjectID string      `json:"project_id"`
+	ID        string      `json:"id"`
+	RunID     string      `json:"run_id"`
+	StepName  string      `json:"step_name"`
+	Step      []byte      `json:"step"`     // pipeline.Step JSON
+	Pipeline  []byte      `json:"pipeline"` // pipeline.Pipeline JSON
+	CreatedAt time.Time   `json:"created_at"`
+	Label     string      `json:"label"` // runtime label that should handle this task
+	Attempt   int         `json:"attempt,omitempty"`
+	Vars      BuiltinVars `json:"vars,omitempty"`
+	RunParams Params      `json:"run_params,omitempty"` // run-level params; override step-level YAML params
+	Env       []string    `json:"env,omitempty"`        // env from credentials (git, options.env); plain options.env is in Step
 
 	// SourceSnapshot is the storage key prefix of the run's template
 	// snapshot, which steps with source: local and a path run from. The

@@ -26,7 +26,7 @@ func stepInputs(r *Run, pl *pipeline.Pipeline) map[string]StepInput {
 	if r.Experiment == "" || pl == nil {
 		return nil
 	}
-	var overrides map[string]any
+	var overrides proto.Params
 	if r.ParamsJSON != "" && json.Unmarshal([]byte(r.ParamsJSON), &overrides) != nil {
 		return nil
 	}

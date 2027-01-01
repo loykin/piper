@@ -2,11 +2,11 @@ import { projectApi, type ListQuery } from '@/lib/api'
 import type { AgentRunRequest } from './types'
 
 export function listRunRequests(projectId: string, query: ListQuery) {
-  return projectApi(projectId).getPaged<AgentRunRequest>('/run-requests', query)
+  return projectApi(projectId).getPagedExact<AgentRunRequest>('/run-requests', query)
 }
 
 export function getRunRequest(projectId: string, id: string) {
-  return projectApi(projectId).get<AgentRunRequest>(`/run-requests/${encodeURIComponent(id)}`)
+  return projectApi(projectId).getExact<AgentRunRequest>(`/run-requests/${encodeURIComponent(id)}`)
 }
 
 export type RunRequestAction = 'approve' | 'deny' | 'cancel'

@@ -1,6 +1,7 @@
 package template
 
 import (
+	"github.com/loykin/piper/internal/proto"
 	"time"
 )
 
@@ -72,8 +73,8 @@ type SubmitRequest struct {
 
 // RunRequest is the optional body of POST /pipeline-templates/{id}/run.
 type RunRequest struct {
-	Name   string         `json:"name,omitempty"`
-	Params map[string]any `json:"params,omitempty"`
+	Name   string       `json:"name,omitempty"`
+	Params proto.Params `json:"params,omitempty"`
 }
 
 // MaxSweepRuns is the most runs one sweep starts, so that a mistyped value
@@ -82,8 +83,8 @@ const MaxSweepRuns = 100
 
 // SweepTrial is one run of a sweep: its parameters and what to call it.
 type SweepTrial struct {
-	Name   string         `json:"name,omitempty"`
-	Params map[string]any `json:"params"`
+	Name   string       `json:"name,omitempty"`
+	Params proto.Params `json:"params"`
 }
 
 // SweepRequest is the body of POST /pipeline-templates/{id}/sweep.
@@ -101,8 +102,8 @@ type SweepResponse struct {
 
 // DeployRequest is the body of POST /pipeline-templates/{id}/deploy.
 type DeployRequest struct {
-	Cron    string         `json:"cron"`
-	Enabled bool           `json:"enabled"`
-	MaxRuns int            `json:"max_runs,omitempty"`
-	Params  map[string]any `json:"params,omitempty"`
+	Cron    string       `json:"cron"`
+	Enabled bool         `json:"enabled"`
+	MaxRuns int          `json:"max_runs,omitempty"`
+	Params  proto.Params `json:"params,omitempty"`
 }

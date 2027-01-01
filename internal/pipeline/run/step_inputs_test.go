@@ -32,7 +32,7 @@ spec:
 	for _, name := range []string{"fit", "score", "report"} {
 		v := inputs[name].Effective
 		opts, _ := json.Marshal(v["opts"])
-		if v["rate"] != float64(0) || string(opts) != "[false,null]" {
+		if v["rate"] != int64(0) || string(opts) != "[false,null]" {
 			t.Fatalf("%s: %#v", name, v)
 		}
 	}

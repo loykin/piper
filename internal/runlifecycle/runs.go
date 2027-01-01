@@ -365,7 +365,7 @@ func (m *Manager) CancelRun(ctx context.Context, projectID, runID string) error 
 
 // runInputs returns what a run hands its steps, read back from its record.
 func runInputs(r *run.Run) (map[string]any, proto.BuiltinVars) {
-	var params map[string]any
+	var params proto.Params
 	if r.ParamsJSON != "" {
 		_ = json.Unmarshal([]byte(r.ParamsJSON), &params)
 	}

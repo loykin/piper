@@ -1,4 +1,4 @@
-import { parse as parseYAML } from 'yaml'
+import { parseExactYAML } from '@/lib/exactNumbers'
 
 export interface DiffLine { change: '' | '+' | '-', text: string }
 
@@ -59,7 +59,7 @@ function executed(yaml: string): Map<string, string> {
       found.set(where, typeof value === 'string' ? value : JSON.stringify(value))
     }
   }
-  const document = parseYAML(yaml, { stringKeys: true }) as { spec?: Record<string, unknown> & { steps?: Record<string, unknown>[] } } | null
+  const document = parseExactYAML(yaml, { stringKeys: true }) as { spec?: Record<string, unknown> & { steps?: Record<string, unknown>[] } } | null
   const { steps = [], parameters: _parameters, metrics: _metrics, ...rest } = document?.spec ?? {}
   for (const step of steps) {
     for (const [key, value] of Object.entries(step)) if (!DATA.has(key)) add(`${String(step.name)}: ${key}`, value)

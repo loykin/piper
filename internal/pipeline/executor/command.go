@@ -49,8 +49,7 @@ func (e *CommandExecutor) Execute(ctx context.Context, step *pipeline.Step, cfg 
 		}
 	}
 
-	params := proto.WholeNumbers(cfg.Params).(map[string]any)
-	paramsFile, err := writeParamsFile(cfg.OutputDir, params)
+	paramsFile, err := writeParamsFile(cfg.OutputDir, cfg.Params)
 	if err != nil {
 		return "", err
 	}
@@ -62,7 +61,7 @@ func (e *CommandExecutor) Execute(ctx context.Context, step *pipeline.Step, cfg 
 	if scriptPath != "" {
 		env = setEnv(env, "PIPER_SCRIPT_PATH="+scriptPath)
 	}
-	for k, v := range params {
+	for k, v := range cfg.Params {
 		env = setEnv(env, "PIPER_PARAM_"+k+"="+proto.ParamText(v))
 	}
 

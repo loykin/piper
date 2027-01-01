@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/loykin/piper/internal/proto"
 	"io"
 	"log/slog"
 	"net/http"
@@ -58,10 +59,10 @@ type ArtifactProvider interface {
 
 // SubmitRequest is the body of POST /runs.
 type SubmitRequest struct {
-	YAML       string         `json:"yaml"`
-	Params     map[string]any `json:"params,omitempty"`
-	Experiment string         `json:"experiment,omitempty"`
-	Name       string         `json:"name,omitempty"`
+	YAML       string       `json:"yaml"`
+	Params     proto.Params `json:"params,omitempty"`
+	Experiment string       `json:"experiment,omitempty"`
+	Name       string       `json:"name,omitempty"`
 }
 
 // PatchRequest is the body of PATCH /runs/{id}; what is absent stays. An empty

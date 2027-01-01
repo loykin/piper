@@ -346,7 +346,7 @@ func New(cfg Config) (*App, error) {
 	p.mlflowClients = mlflowClients
 	mlflowExporter := mlflow.NewExporter(repos.Mlflow, mlflowClients)
 	enqueuePipelineCreated := func(ctx context.Context, r *run.Run) error {
-		var params map[string]any
+		var params proto.Params
 		if r.ParamsJSON != "" {
 			_ = json.Unmarshal([]byte(r.ParamsJSON), &params)
 		}

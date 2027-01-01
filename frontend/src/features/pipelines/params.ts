@@ -1,4 +1,4 @@
-import { parse as parseYAML } from 'yaml'
+import { parseExactJSON, parseExactYAML } from '@/lib/exactNumbers'
 
 /** What spec.parameters says of a parameter. The server checks it; here it is only shown. */
 export interface ParamDeclaration {
@@ -20,7 +20,7 @@ export interface TemplateParam {
 
 /** The parameters of a template by name: the declared ones, then those only its tasks have. */
 export function templateParams(yaml: string): TemplateParam[] {
-  const document = parseYAML(yaml, { stringKeys: true }) as {
+  const document = parseExactYAML(yaml, { stringKeys: true }) as {
     spec?: { parameters?: Record<string, ParamDeclaration | null> | null, steps?: { params?: Record<string, unknown> | null }[] }
   } | null
   const declarations = document?.spec?.parameters ?? {}
@@ -69,5 +69,5 @@ export function valueText(value: unknown, isText: boolean): string {
 /** The number, boolean, list or object that text is in JSON, as the fields show them; else the text. */
 export function parameterValue(text: string, isText: boolean): unknown {
   if (isText) return text
-  try { return JSON.parse(text) } catch { return text }
+  try { return parseExactJSON(text) } catch { return text }
 }

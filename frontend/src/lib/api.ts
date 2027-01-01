@@ -5,6 +5,7 @@
  * System-scoped requests (system settings, users) use `api` directly.
  */
 
+import { parseExactJSON } from '@/lib/exactNumbers'
 import type { components } from '@/lib/openapi.gen'
 
 export class ApiError extends Error {
@@ -65,10 +66,10 @@ async function fetchOk(url: string, init?: RequestInit, retried = false): Promis
   return res
 }
 
-async function request<T = unknown>(url: string, init?: RequestInit): Promise<T> {
+async function request<T = unknown>(url: string, init?: RequestInit, parse: (text: string) => unknown = JSON.parse): Promise<T> {
   const res = await fetchOk(url, init)
   const text = await res.text()
-  return text ? (JSON.parse(text) as T) : (undefined as T)
+  return text ? (parse(text) as T) : (undefined as T)
 }
 
 /** One page of a list, and how many rows match. */
@@ -110,9 +111,9 @@ export class ContractError extends ApiError {
   }
 }
 
-async function readJSON(res: Response): Promise<unknown> {
+async function readJSON(res: Response, parse: (text: string) => unknown = JSON.parse): Promise<unknown> {
   const text = await res.text()
-  return text ? JSON.parse(text) : undefined
+  return text ? parse(text) : undefined
 }
 
 async function requestList<T>(url: string): Promise<T[]> {
@@ -128,10 +129,10 @@ async function requestListWithHeaders<T>(url: string): Promise<{ items: T[]; hea
 }
 
 /** GET one page of a list; the server counts every row that matches in `X-Total-Count`. */
-async function requestPaged<T>(url: string): Promise<Paged<T>> {
+async function requestPaged<T>(url: string, parse?: (text: string) => unknown): Promise<Paged<T>> {
   const res = await fetchOk(url)
   const header = res.headers.get('X-Total-Count')
-  const data = await readJSON(res)
+  const data = await readJSON(res, parse)
   if (!Array.isArray(data)) throw new ContractError(url, 'expected a JSON array')
   const total = header === null ? NaN : Number(header)
   if (!Number.isFinite(total)) throw new ContractError(url, 'missing X-Total-Count header')
@@ -175,6 +176,9 @@ export function projectApi(projectId: string) {
   const base = `/api/projects/${encodeURIComponent(projectId)}`
   return {
     get: <T>(path: string) => request<T>(`${base}${path}`),
+    /** For answers with parameters. Others stay with numbers: a large metric is no bigint. */
+    getExact: <T>(path: string) => request<T>(`${base}${path}`, undefined, parseExactJSON),
+    getPagedExact: <T>(path: string, query?: object) => requestPaged<T>(withQuery(`${base}${path}`, query), parseExactJSON),
     getList: <T>(path: string) => requestList<T>(`${base}${path}`),
     getListWithHeaders: <T>(path: string) => requestListWithHeaders<T>(`${base}${path}`),
     getPaged: <T>(path: string, query?: object) => requestPaged<T>(withQuery(`${base}${path}`, query)),

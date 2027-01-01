@@ -40,7 +40,7 @@ function parameterField(id: string): ChartField {
     id, step, key, label: name,
     valueOf: run => {
       const value = run.step_inputs?.[step]?.effective[key]
-      return typeof value === 'number' ? value : undefined
+      return typeof value === 'number' || typeof value === 'bigint' ? Number(value) : undefined
     },
   }
 }

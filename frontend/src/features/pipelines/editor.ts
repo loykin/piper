@@ -1,4 +1,5 @@
-import { parse as parseYAML, stringify as stringifyYAML } from 'yaml'
+import { stringify as stringifyYAML } from 'yaml'
+import { parseExactYAML } from '@/lib/exactNumbers'
 import {
   appendEnvOptionsYaml,
   envVarDraftFromYamlEntry,
@@ -224,7 +225,7 @@ function prepareLineFromYaml(value: unknown): string {
 }
 
 export function parsePipelineDraftYaml(yaml: string): PipelineDraft {
-  const document = parseYAML(yaml || '', { stringKeys: true }) as {
+  const document = parseExactYAML(yaml || '', { stringKeys: true }) as {
     metadata?: { name?: unknown }
     spec?: { defaults?: { driver?: unknown }, parameters?: Record<string, unknown> | null, metrics?: unknown[] | null, steps?: unknown[] }
   } | null
@@ -339,8 +340,8 @@ function firstYamlDifference(source: unknown, generated: unknown, path = '$'): s
  * gives them.
  */
 export function findPipelineDraftYamlDifference(yaml: string, draft: PipelineDraft): string | null {
-  const source = parseYAML(yaml || '', { version: '1.1', stringKeys: true }) as unknown
-  const generated = parseYAML(buildPipelineDraftYaml(draft), { version: '1.1', stringKeys: true }) as unknown
+  const source = parseExactYAML(yaml || '', { version: '1.1', stringKeys: true }) as unknown
+  const generated = parseExactYAML(buildPipelineDraftYaml(draft), { version: '1.1', stringKeys: true }) as unknown
   return firstYamlDifference(source, generated)
 }
 

@@ -100,10 +100,10 @@ func asNumber(value any) (float64, bool) {
 
 // same compares by type too: 3 is 3.0 but not "3".
 func same(a, b any) bool {
-	x, numberA := asNumber(a)
-	y, numberB := asNumber(b)
+	_, numberA := asNumber(a)
+	_, numberB := asNumber(b)
 	if numberA && numberB {
-		return x == y
+		return shown(a) == shown(b) // as float64 two large integers can be one
 	}
 	return reflect.DeepEqual(a, b)
 }

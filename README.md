@@ -829,13 +829,14 @@ Piper is 0.0.x a release can change manifests or settings.
 **From v0.0.3 to v0.0.4:**
 
 - The keys of the artifact store and of an external metric store are no longer saved in
-  Piper. If you saved them under System, note them **before** you upgrade: the first start
-  deletes them from the database. Remove `storage.credentialRef` and
-  `stats.metrics.credential_ref` from the config file, or the server does not start, and
-  their `PIPER_…` variables, which are ignored without a message. Give the keys of S3 in
-  `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` or in `PIPER_STORAGE_URL`, and those of a
-  metric store in `stats.metrics.username` and `password`, or `token`. An Elasticsearch API
-  key is the token `ApiKey <key>`; `org` and `org_id` of InfluxDB go into the query of
+  Piper, and the first start deletes those saved under System from the database. Piper
+  never shows a saved key, so get them from where they were issued **before** you
+  upgrade. Remove `storage.credentialRef` and `stats.metrics.credential_ref` from the
+  config file, or the server does not start, and their `PIPER_…` variables, which are
+  ignored without a message. Give the keys of S3 in `AWS_ACCESS_KEY_ID` and
+  `AWS_SECRET_ACCESS_KEY` or in `PIPER_STORAGE_URL`, and those of a metric store in
+  `stats.metrics.username` and `password`, or `token`. An Elasticsearch API key is the
+  token `ApiKey <key>`; `org` and `org_id` of InfluxDB go into the query of
   `stats.metrics.url`.
 - Old records are now deleted: the history of notebooks and services, finished requests of
   AI agents and delivered MLflow events after 90 days, sign-ins and federation events after

@@ -142,6 +142,9 @@ jobs:
           PIPER_GOLDEN_DOCKER_HOST=172.17.0.1 \
             go test -tags=e2e ./internal/app/ ./internal/execplane/ -v -count=1 -timeout=15m
 
+      - name: Run the store tests on a real S3 server
+        run: scripts/test-s3.sh
+
   process-notebook-e2e:
     name: Process Notebook E2E
     runs-on: ubuntu-latest

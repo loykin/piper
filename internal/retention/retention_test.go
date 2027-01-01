@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/loykin/piper/internal/settings"
 )
 
 func TestPurge(t *testing.T) {
@@ -54,5 +56,17 @@ func TestRunnerKeepsWhatEachJobDid(t *testing.T) {
 	// What was deleted before the failure is told as well.
 	if b := last[1]; b.Job != "b" || b.Deleted["b"] != 2 || !errors.Is(b.Err, boom) || b.At.IsZero() {
 		t.Fatalf("b = %+v", b)
+	}
+}
+
+// A pass that could delete nothing is not told as one with nothing to delete.
+func TestDescribeTellsAFailedPass(t *testing.T) {
+	for want, err := range map[string]error{"Nothing was due": nil, "Nothing, because the pass failed": errors.New("boom")} {
+		r := NewRunner(Step("a", func(context.Context) (int64, error) { return 0, err }))
+		r.Run(t.Context())
+		items, health := r.Describe()
+		if got := string(items[1].Value); got != want || (health.State == settings.Healthy) != (err == nil) {
+			t.Errorf("%v: %q, %+v; want %q", err, got, health, want)
+		}
 	}
 }

@@ -1,6 +1,6 @@
 # Settings of a Member, to read
 
-> Status: Implemented, except the store tests against a real S3 server in CI. How it works now is in
+> Status: Implemented. How it works now is in
 > [federation](../architecture/components.md#federation).
 
 ## Problem
@@ -83,7 +83,7 @@ What differs for S3 is shown as items, not handled as cases: versioning on, off 
 for deleted files ([data-retention](data-retention.md)).
 
 The tests use an S3 imitation in memory. It does not show how real servers treat versioning or refuse a delete, so
-the common store tests also run against MinIO in CI.
+the common store tests also run against SeaweedFS in CI.
 
 ### The page
 
@@ -132,7 +132,7 @@ None.
 ## Test plan
 
 - Every config key is in the table, with its plane. No secret's value in the answer, with every secret set to a marker.
-- `Describe` in the common store tests, for each store; MinIO with versioning on, off and not readable.
+- `Describe` in the common store tests, for each store; SeaweedFS with versioning on and off, an imitation where it is not readable.
 - A Home shows a section it does not know. A remote Member answers its own values, not the Home's. An older Member gives the notice.
 - Roles: a project admin gets 403.
 - Playwright: choose a Member, see its values change.

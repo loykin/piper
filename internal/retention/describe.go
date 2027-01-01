@@ -30,6 +30,9 @@ func (r *Runner) Describe() ([]settings.Item, settings.Health) {
 	slices.Sort(deleted)
 	if len(deleted) == 0 {
 		deleted = []string{"Nothing was due"}
+		if len(failed) > 0 {
+			deleted = []string{"Nothing, because the pass failed"}
+		}
 	}
 	if len(failed) > 0 {
 		health = settings.Health{State: settings.Degraded, Message: strings.Join(failed, "; ")}

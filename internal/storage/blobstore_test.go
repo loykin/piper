@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/johannesboyne/gofakes3"
 	"github.com/johannesboyne/gofakes3/backend/s3mem"
+	"github.com/loykin/piper/internal/settings"
 	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/testutil"
 )
@@ -259,7 +261,8 @@ func TestMemStore_Keys(t *testing.T) {
 // ─── S3Store ─────────────────────────────────────────────────────────────────
 
 // Against an in-process fake, or the real server PIPER_S3_E2E_URL names: an
-// s3:// URL as storage.url takes it, of an empty bucket.
+// s3:// URL as storage.url takes it, of an empty bucket whose versioning is
+// PIPER_S3_E2E_VERSIONING (Off or On). scripts/test-s3.sh runs it on SeaweedFS.
 func TestS3Store(t *testing.T) {
 	storeURL := os.Getenv("PIPER_S3_E2E_URL")
 	if storeURL == "" {
@@ -269,6 +272,11 @@ func TestS3Store(t *testing.T) {
 	st, err := storage.Open(storeURL, "")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if want := os.Getenv("PIPER_S3_E2E_VERSIONING"); want != "" && !slices.ContainsFunc(st.Describe(context.Background()), func(item settings.Item) bool {
+		return item.Label == "Versioning" && strings.HasPrefix(string(item.Value), want)
+	}) {
+		t.Errorf("Describe = %v, want versioning %s", st.Describe(context.Background()), want)
 	}
 	runStoreTests(t, st)
 }

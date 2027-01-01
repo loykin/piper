@@ -36,6 +36,7 @@ test('settings follow the selected Member, with sections the Home does not know'
         { title: 'Artifact Store', health: { state: 'degraded', message: 'the store answers slowly' }, items: [
           { key: 'storage.credentialRef', label: 'Credential', value: 'remote-s3', default: false },
           { key: 'storage.token', label: 'Token', value: 'Not set', default: true },
+          { key: 'storage.kept', label: 'Deleted After', value: 'Never', default: true, always: true },
           { label: 'Bucket', value: 'remote-bucket', default: false },
         ] },
         { title: 'Quantum Queue', items: [{ key: 'quantum.depth', label: 'Depth', value: '7', default: false }] },
@@ -53,10 +54,15 @@ test('settings follow the selected Member, with sections the Home does not know'
   await page.getByRole('option', { name: 'member-remote (Bare metal, connected)' }).click()
   await expect(page).toHaveURL(/member=member-remote/)
   await expect(page.getByRole('heading', { name: 'Quantum Queue' })).toBeVisible()
-  await expect(page.getByText('quantum.depth', { exact: true })).toBeVisible()
+  await expect(page.getByText('Depth', { exact: true })).toHaveAttribute('title', 'quantum.depth')
   await expect(page.getByText('degraded', { exact: true })).toBeVisible()
   await expect(page.getByText('the store answers slowly')).toBeVisible()
-  await expect(page.getByText('default', { exact: true })).toHaveCount(1)
+  // What nobody set is left out, except what is worth seeing.
+  await expect(page.getByText('Deleted After', { exact: true })).toBeVisible()
+  await expect(page.getByText('Token', { exact: true })).toHaveCount(0)
+  await page.getByRole('switch', { name: 'Show Defaults' }).click()
+  await expect(page.getByText('Token', { exact: true })).toBeVisible()
+  await expect(page.getByText('default', { exact: true })).toHaveCount(2)
   await expect(page.getByText('in use', { exact: true })).toBeVisible()
   await expect(page.getByText('not-for-the-store')).toHaveCount(0)
 })

@@ -7025,6 +7025,8 @@ export interface components {
             value: string;
             /** @description Nobody set it. */
             default: boolean;
+            /** @description Worth seeing also as a default, such as when data is deleted. */
+            always?: boolean;
         };
         /** @description A folder of the project's store under uploads/. */
         Upload: {

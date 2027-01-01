@@ -69,7 +69,7 @@ export default function SettingsPage() {
   const tab = searchParams.get('tab') === 'home' ? 'home' : 'members'
   return (
     <DataBodyTemplate topBar={<PageTopBar left={<PageCrumbs />} />} title="Settings"
-      description="What the Home and each Member run with. To change a value, set its key in the config file on that host and restart Piper there.">
+      description="What the Home and each Member run with. To change a setting, edit the config file on that host and restart Piper there.">
       <Tabs value={tab} onValueChange={next => setSearchParams({ ...Object.fromEntries(searchParams), tab: String(next) }, { replace: true })}>
         <TabsList>
           <TabsTrigger value="members">Members</TabsTrigger>

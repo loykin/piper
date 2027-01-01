@@ -3136,6 +3136,7 @@ components:
         label: { type: string }
         value: { type: string, description: "As it is shown. Of a secret only whether it is set, of an address no password." }
         default: { type: boolean, description: Nobody set it. }
+        always: { type: boolean, description: "Worth seeing also as a default, such as when data is deleted." }
     Upload:
       type: object
       description: A folder of the project's store under uploads/.

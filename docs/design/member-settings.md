@@ -43,6 +43,7 @@ type Item struct {
 	Label   string
 	Value   value  // a type of its own: made by Text, Duration, Bytes, Address, Secret, …
 	Default bool   // nobody set it
+	Always  bool   // worth seeing also as a default
 }
 ```
 
@@ -88,7 +89,7 @@ the common store tests also run against SeaweedFS in CI.
 ### The page
 
 **System › Backends** becomes **System › Settings** with two tabs. *Members* has a chooser for the Member, its sections, and
-its storage credentials, now always: they are needed before a store can use them. *Home* has the Home's own sections. Each item shows its value, "default" when nobody set it, and its key to copy. Read-only, with one
+its storage credentials, now always: they are needed before a store can use them. *Home* has the Home's own sections. Sections with a state come first. An item shows its value, and its key when pointed at. What nobody set is left out until **Show Defaults**, except what the server marks as worth seeing, such as when data is deleted. Read-only, with one
 line that says where to change it.
 
 A Member that cannot be reached: "Not connected", as now. One without the route: "This Member runs an older version of Piper".

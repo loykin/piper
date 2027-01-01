@@ -51,6 +51,8 @@ type Item struct {
 	Value value  `json:"value"`
 	// Default: nobody set it.
 	Default bool `json:"default"`
+	// Always: worth seeing also as a default, such as when data is deleted.
+	Always bool `json:"always,omitempty"`
 }
 
 // value has a type of its own, so that only the constructors here make one from

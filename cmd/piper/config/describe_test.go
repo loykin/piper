@@ -211,3 +211,23 @@ func TestDescribeTellsEachPlaneItsOwn(t *testing.T) {
 		t.Errorf("no execution plane, and it tells %+v", execution)
 	}
 }
+
+// When data goes is worth seeing also where nobody set it; a log level is not.
+func TestDescribeMarksWhatIsWorthSeeing(t *testing.T) {
+	c := Defaults()
+	c.Runtime.Type = "baremetal"
+	control, execution := Describe(c, nil)
+	always := map[string]bool{}
+	for _, section := range append(control.Sections, execution.Sections...) {
+		for _, item := range section.Items {
+			always[item.Key] = item.Always
+		}
+	}
+	for key, want := range map[string]bool{
+		"runtime.type": true, "server.retention.run_ttl": true, "server.retention.audit_ttl": true, "log.level": false, "storage.token": false,
+	} {
+		if got, told := always[key]; !told || got != want {
+			t.Errorf("%s: always = %v (told: %v), want %v", key, got, told, want)
+		}
+	}
+}

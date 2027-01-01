@@ -170,6 +170,7 @@ func Describe(c RootConfig, sources map[string]string) (control, execution setti
 		item := d.item(v)
 		item.Key = d.key
 		item.Default = cmp.Or(sources[d.key], "default") == "default"
+		item.Always = d.kind == period || d.key == "runtime.type"
 		if d.key == "runtime.pod_template" {
 			item.Default = len(c.Runtime.PodTemplate) == 0
 		}

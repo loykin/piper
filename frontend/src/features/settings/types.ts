@@ -17,6 +17,8 @@ export interface SettingsItem {
   value: string
   /** Nobody set it. */
   default: boolean
+  /** Worth seeing also as a default, such as when data is deleted. */
+  always?: boolean
 }
 
 export interface SettingsSection {

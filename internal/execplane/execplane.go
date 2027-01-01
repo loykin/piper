@@ -396,7 +396,7 @@ func New(cfg Config) (*App, error) {
 	})
 
 	p.runDeleter = rundelete.New(rundelete.Deps{
-		Projects: repos.Project, Schedules: repos.Schedule, Runs: repos, Files: p.files, Metrics: stats, Settings: repos,
+		Projects: repos.Project, Schedules: repos.Schedule, Runs: repos, Files: p.files, Settings: repos,
 		Periods: rundelete.Periods{Runs: cfg.Retention.RunTTL, Files: cfg.Retention.ArtifactTTL},
 	})
 	jobs := []retention.Job{

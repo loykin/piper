@@ -200,6 +200,10 @@ is due.
 
 ### Metrics go with their run
 
+> Changed on 2027-01-01: this holds for the built-in database, where metrics go with the row of
+> their run. In an external store Piper deletes nothing
+> ([log-metric-storage-backend](log-metric-storage-backend.md) §7).
+
 Today metrics have a life of their own on purpose, but every way to read them goes through the
 run, so metrics without a run are of no use. Each backend of `statsstore` deletes by run, next to by project. `stats.metrics.retention` stays, for those who want
 metrics to go earlier.

@@ -51,8 +51,7 @@ The columns have to be these. The engine has to be `ReplacingMergeTree` or its r
 a batch may arrive twice. The `TTL` and the partition are yours to choose; with these, old weeks are
 dropped whole.
 
-A `Distributed` table takes and gives metrics, but ClickHouse deletes nothing through one: a run or
-project that has metrics cannot be deleted then.
+A `Distributed` table under this name works as well.
 
 ### Elasticsearch and OpenSearch
 
@@ -89,4 +88,7 @@ is down, and arrive when it is back.
 Set it in the store: a `TTL` in ClickHouse, an ILM policy in Elasticsearch, an ISM policy in
 OpenSearch, the retention of the bucket in InfluxDB. A policy that drops a partition or an index
 whole costs little; one that deletes metrics one by one costs about as much as writing them.
-Piper itself deletes only the metrics of a run or project that is deleted.
+
+Piper only writes and reads there, so its login needs no right to delete. When a run or project is
+deleted, Piper shows its metrics no more, but they stay in the store until its policy drops them. If
+they have to go at once, delete them there by `project_id` and `run_id`.

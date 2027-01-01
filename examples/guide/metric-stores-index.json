@@ -1,0 +1,9 @@
+{
+  "aliases": {"piper-metrics": {"is_write_index": true}},
+  "mappings": {"properties": {
+    "id": {"type": "long"}, "event_id": {"type": "keyword"},
+    "project_id": {"type": "keyword"}, "run_id": {"type": "keyword"},
+    "step_name": {"type": "keyword"}, "key": {"type": "keyword"},
+    "value": {"type": "double"}, "ts": {"type": "date"}
+  }}
+}

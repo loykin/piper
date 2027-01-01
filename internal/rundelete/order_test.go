@@ -165,12 +165,6 @@ func (p filesPart) DeleteRun(ctx context.Context, projectID, id string) error {
 	return p.call(func() error { return p.files.DeleteRun(ctx, projectID, id) })
 }
 
-type metricsPart struct{ *rig }
-
-func (p metricsPart) PurgeRuns(ctx context.Context, projectID string, ids []string) error {
-	return p.call(func() error { return p.stats.PurgeRuns(ctx, projectID, ids) })
-}
-
 type schedules struct{}
 
 func (schedules) ListWithMaxRuns(context.Context) ([]*schedule.Schedule, error) {
@@ -248,7 +242,7 @@ func (r *rig) due() map[string]string {
 // would take everything.
 func (r *rig) deleter() *rundelete.Deleter {
 	return rundelete.New(rundelete.Deps{
-		Projects: projects{r.repos.Project}, Schedules: schedules{}, Runs: runsPart{r}, Files: filesPart{r}, Metrics: metricsPart{r},
+		Projects: projects{r.repos.Project}, Schedules: schedules{}, Runs: runsPart{r}, Files: filesPart{r},
 		Settings: r.repos, Periods: rundelete.Periods{Runs: 1, Files: 1},
 	})
 }

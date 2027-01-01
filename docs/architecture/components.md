@@ -462,8 +462,8 @@ Artifact store and the workload `/store`.
   `statsstore.MetricBackend` is written only by `internal/execplane`, when a step's
   result was applied: `persistTaskMetrics` (`.metrics.json`) and
   `persistLogMetrics` (the `PIPER_METRIC` lines of the stored log), which redact
-  before any backend. Metrics are deleted with their run (`PurgeRunMetrics`) and project (`PurgeProjectMetrics`), and
-  earlier by `stats.metrics.retention` in the built-in database, by the store's own policy in an external one. Where they are and its state are told by `statsstore.Store.Describe`,
+  before any backend. In the built-in database metrics go with the row
+  of their run or project, and earlier by `stats.metrics.retention`. In an external store Piper deletes nothing. Where they are and its state are told by `statsstore.Store.Describe`,
   for `GET /system/settings`.
 - **Code**: `internal/statsstore` (contract, external backends, spool),
   `internal/metricstore` (the built-in database backend),

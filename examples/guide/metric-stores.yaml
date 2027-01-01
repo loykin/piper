@@ -1,0 +1,10 @@
+version: 4
+runtime:
+  type: baremetal
+stats:
+  spool:
+    dir: ./piper-data/stats-spool   # where metrics wait while the store is down
+  metrics:
+    url: clickhouse://clickhouse:8123/piper
+    username: piper                 # the password in PIPER_STATS_METRICS_PASSWORD
+    auto_create: true

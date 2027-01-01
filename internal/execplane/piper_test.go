@@ -1095,7 +1095,7 @@ func TestMetricRetention(t *testing.T) {
 	}
 }
 
-func TestProjectDeletePurgesOwnedStatsBeforeMetadata(t *testing.T) {
+func TestProjectDeleteTakesItsMetrics(t *testing.T) {
 	p := newTestPiper(t, Config{OutputDir: t.TempDir()})
 	ctx := context.Background()
 	const projectID = "purge-stats"

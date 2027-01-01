@@ -125,24 +125,6 @@ func (s *DB) QueryMetrics(ctx context.Context, query statsstore.MetricQuery) (st
 	return page, nil
 }
 
-func (s *DB) PurgeProjectMetrics(ctx context.Context, projectID string) error {
-	return sqlxadapter.RunTx(s.exec, ctx, s.source, func(ctx context.Context, tx *sqlx.Tx) error {
-		_, err := tx.ExecContext(ctx, tx.Rebind("DELETE FROM run_metrics WHERE project_id=?"), projectID)
-		return err
-	})
-}
-
-func (s *DB) PurgeRunMetrics(ctx context.Context, projectID string, runIDs []string) error {
-	return s.exec.Run(ctx, s.source, func(ctx context.Context, db *sqlx.DB) error {
-		query, args, err := sqlx.In("DELETE FROM run_metrics WHERE project_id=? AND run_id IN (?)", projectID, runIDs)
-		if err != nil {
-			return err
-		}
-		_, err = db.ExecContext(ctx, db.Rebind(query), args...)
-		return err
-	})
-}
-
 // SweepMetrics deletes up to limit metric rows older than before, by the rows'
 // own timestamp only, also of runs that are there.
 func (s *DB) SweepMetrics(ctx context.Context, before time.Time, limit int) (int64, error) {

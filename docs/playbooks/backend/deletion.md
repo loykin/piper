@@ -51,9 +51,12 @@ TensorBoard shows, one marked Keep, and the newest success of each pipeline, whi
 history; a test fails until it does.
 
 A run is deleted by its mark, `runs.deletion` (`run.Deletion*`): one statement marks what is due and
-not held, then its files go, then its metrics, and its row last, so that a pass that fails is
+not held, then its files go, and its row last, with its metrics in the same database, so that a pass that fails is
 continued by the next. Whoever writes a row that needs the files of a run calls `runsql.Use` in the
 same transaction; it answers `run.ErrDeleted`, a 409, when the run is marked.
+
+Metrics in a store of their own (`stats.metrics.url`) are not deleted: Piper only writes and reads
+there, and the policy of the store drops old ones. So no delete waits for that store.
 
 Whatever is deleted, its files go through `internal/projectfiles`, the one place that knows
 where they are: the store, the copies for services, the work folders and the prepared
@@ -89,12 +92,11 @@ the tunnel dispatch. It runs, in order, and any error aborts the delete:
 
 1. `projectcleanup.CleanupLiveResources`: cancel the project's non-terminal
    runs (cancel only, no row deletes), and stop its notebooks, services and TensorBoards.
-2. `statsstore.Store.PurgeProject`.
-3. `projectfiles.Files.DeleteProject`:
+2. `projectfiles.Files.DeleteProject`:
    `storage.DeletePrefix(objectkey.Project(p))`, then remove the
    `objectkey.Project(p)` directories under the local work, cache and prepared
    roots (`objectkey.WorkRoot`, `CacheRoot`, `PreparedRoot`).
-4. The owner's `projects` row delete; every project-owned execution table
+3. The owner's `projects` row delete; every project-owned execution table
    goes with it through `ON DELETE CASCADE`. The
    history tables keep no FK and follow retention (above).
 

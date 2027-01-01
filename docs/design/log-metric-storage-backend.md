@@ -85,13 +85,11 @@ internal/statsstore/
 type LogBackend interface {
     AppendLogs(ctx context.Context, lines []LogLine) error
     QueryLogs(ctx context.Context, query LogQuery) (LogPage, error)
-    PurgeProjectLogs(ctx context.Context, projectID string) error
 }
 
 type MetricBackend interface {
     AppendMetrics(ctx context.Context, points []MetricPoint) error
     QueryMetrics(ctx context.Context, query MetricQuery) (MetricPage, error)
-    PurgeProjectMetrics(ctx context.Context, projectID string) error
 }
 ```
 
@@ -102,15 +100,9 @@ when they resolve to the *same* backend (same URL + credential), `Open()`
 opens one physical client and uses it for both, so a combined
 Elasticsearch/ClickHouse deployment does not pay for two connections.
 
-### 2.2 Purging is per project and per signal
+### 2.2 No delete
 
-Each backend deletes a project's rows for its own signal only
-(`PurgeProjectLogs` on the log backend, `PurgeProjectMetrics` on the metric
-backend), so a backend selected only for logs never reaches into metrics
-storage. `Store.PurgeProject` calls both. Its only caller is project
-deletion on the owning installation (`App.DeleteProject` in
-`internal/execplane/project_cleanup.go`). A deleted run takes
-its metrics with it (`PurgeRunMetrics`, [data-retention](data-retention.md)).
+The interface has no delete (§7).
 
 ### 2.3 `Open()` — URL-scheme factory
 
@@ -142,35 +134,9 @@ adapter construction:
 
 Every backend interaction in normal operation is a write (`AppendLogs`/
 `AppendMetrics`) or a read (`QueryLogs`/`QueryMetrics`) — nothing in the hot
-path ever deletes a row. Two things are allowed to remove data, and both are
-explicit:
-
-1. **`Store.PurgeProject`** (`PurgeProjectLogs`/`PurgeProjectMetrics`) —
-   invoked only when a project is deleted. `internal/logstore.DB` (the
-   relational fallback) and all three external adapters implement this by
-   issuing a real delete (`_delete_by_query` for Elasticsearch, `DELETE
-   FROM` for ClickHouse, a predicate delete for InfluxDB).
-2. **Each backend's own retention mechanism** (§7) — Elasticsearch ILM,
-   ClickHouse `TTL`, InfluxDB bucket retention rules — set by the operator in
-   the store. Piper does not poll and issue row-level deletes
-   against these backends; that would defeat the entire purpose of choosing
-   a backend with native TTL/rollover support in the first place. (The
-   relational fallback is the one exception: `logstore.DB` implements
-   `SweepLogs`/`SweepMetrics`, a real polling sweep, because a relational
-   table has no native TTL primitive to delegate to. The `metrics`
-   retention job runs it only for a signal with no external backend URL
-   configured; once `stats.logs.url` or `stats.metrics.url` is set, the
-   external backend's own native mechanism is the only thing removing old
-   rows for that signal.)
-
-No code path issues a `DELETE FROM logs WHERE run_id = ?` for the common
-"a run finished, keep or discard its logs" question — that's exactly the
-`RunTTL`/`ArtifactTTL` retention the rest of Piper has for run rows and
-artifacts, and it is deliberately decoupled from log/metric retention, which
-never asks whether the run is there.
-
-> Changed by [data-retention](data-retention.md): metrics are deleted with their run too
-> (`MetricBackend.PurgeRunMetrics`), since nothing can read them without it.
+path ever deletes a row. Old metrics go by the policy of the store (§7). In Piper's
+own database, which has none, they go with the row of their run or project and by
+the `metrics` retention job (`SweepMetrics`).
 
 ## 4. Backend selection and configuration
 
@@ -282,6 +248,11 @@ than growing the spool unbounded, and `Capabilities.Degraded` reflects it
 the same way a backend outage does.
 
 ## 7. Retention
+
+Metrics only grow. Since 2027-01-01 Piper deletes nothing in an external store, also
+when their run or project is deleted: the delete of a run had waited for that
+store, and could never end with a `Distributed` table. In Piper's own database
+metrics go with the row of their run or project.
 
 Since 2027-01-01 Piper sets no policy in an external store: each store has one of
 its own kind, and on a cluster the table is not Piper's to manage. Piper splits
@@ -483,12 +454,9 @@ aspirational.
   (`statstest.Contract`, `docs/playbooks/backend/testing.md`). SQLite,
   PostgreSQL, ClickHouse 25.8, InfluxDB 2.7 and Elasticsearch 8.15.0 pass.
   OpenSearch 2.19.1 passes too, with the `elasticsearch` scheme.
-- **A ClickHouse `Distributed` table** takes and gives metrics, but refuses
-  `DELETE`, so the metrics of a run or project cannot be deleted there.
 - **InfluxDB through a running server** was checked on 2027-01-01 (2.7, bare
   metal): metrics of a run are read back in order, points
-  wait while InfluxDB is down and arrive when it is back, and deleting a
-  project or an expired run deletes its metrics.
+  wait while InfluxDB is down and arrive when it is back.
 - **Elasticsearch's rollover-based per-document retention** was not built
   or tested — see §7.1 and §10.
 - **Multi-Member federation** (a Home routing `GET .../logs` to a remote
@@ -521,13 +489,12 @@ For whoever picks this up next:
    `stats.metrics.url`/`username`/`password`/`token`/`retention`/
    `manage_retention` stays deploy-time configuration, like `storage:`;
    making it editable would need its own decision.
-2. **Deleting from a ClickHouse `Distributed` table** (§8.6).
-3. **Loki**, explicitly named as unsupported by `ValidateBackendURL`
+2. **Loki**, explicitly named as unsupported by `ValidateBackendURL`
    (`TestBackendURLValidationRejectsLokiAndSecrets`) — if there's demand for
    a log-only backend distinct from a metric store, Loki is the obvious
    next adapter, following the same `httpBackend` pattern as the three
    existing ones.
-4. **Federation-aware live QA** — a Home routing to a Member whose stats
+3. **Federation-aware live QA** — a Home routing to a Member whose stats
    backend is external, per `docs/playbooks/qa/adversarial-qa.md`'s standard
    of exercising each real deployment shape rather than a single
    standalone install.

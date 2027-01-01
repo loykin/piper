@@ -163,22 +163,3 @@ func csvHeaderRow(row []string) bool {
 	}
 	return hasTime && hasID
 }
-func (b *influxBackend) PurgeProjectMetrics(ctx context.Context, projectID string) error {
-	return b.purge(ctx, fmt.Sprintf(`_measurement="run_metrics" AND project_id=%s`, fluxQuote(projectID)))
-}
-
-// PurgeRunMetrics asks once for each run: a delete predicate has no OR.
-func (b *influxBackend) PurgeRunMetrics(ctx context.Context, projectID string, runIDs []string) error {
-	for _, id := range runIDs {
-		if err := b.purge(ctx, fmt.Sprintf(`_measurement="run_metrics" AND project_id=%s AND run_id=%s`, fluxQuote(projectID), fluxQuote(id))); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-func (b *influxBackend) purge(ctx context.Context, predicate string) error {
-	start := "1970-01-01T00:00:00Z"
-	payload, _ := jsonBody(map[string]string{"start": start, "stop": "2200-01-01T00:00:00Z", "predicate": predicate})
-	_, err := b.http.request(ctx, http.MethodPost, "api/v2/delete", url.Values{"org": {b.org}, "bucket": {b.bucket}}, payload, "application/json")
-	return err
-}

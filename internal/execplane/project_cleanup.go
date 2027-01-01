@@ -45,17 +45,14 @@ func (p *App) CreateProject(ctx context.Context, projectID string) error {
 
 // DeleteProject is the project delete of the installation that owns the
 // project (docs/playbooks/backend/deletion.md): stop the live workloads,
-// purge the statistics, remove the storage prefix and the local work and
-// cache directories, then delete this installation's projects row, whose
-// ON DELETE CASCADE removes the project-owned rows. Each step aborts the
+// remove the storage prefix and the local work and cache directories, then
+// delete this installation's projects row, whose ON DELETE CASCADE removes the
+// project-owned rows. Metrics in a store of their own stay there. Each step aborts the
 // delete on failure, so the row survives for a retry. The local and the
 // remote Member client both call it (memberclient.Client.DeleteProject).
 func (p *App) DeleteProject(ctx context.Context, projectID string) error {
 	if err := p.CleanupProjectLiveResources(ctx, projectID); err != nil {
 		return fmt.Errorf("clean up live resources: %w", err)
-	}
-	if err := p.stats.PurgeProject(ctx, projectID); err != nil {
-		return err
 	}
 	if err := p.files.DeleteProject(ctx, projectID); err != nil {
 		return fmt.Errorf("remove project storage: %w", err)

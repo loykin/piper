@@ -6,7 +6,6 @@ package statsstore
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sync"
 	"time"
 )
@@ -58,13 +57,13 @@ type MetricPage struct {
 	partialErr error
 }
 
+// MetricBackend takes metrics and gives them back. Metrics only grow: an external
+// store drops old ones by its own policy, and Piper's database those of a run or
+// project together with its row.
 type MetricBackend interface {
 	AppendMetrics(ctx context.Context, points []MetricPoint) error
 	// QueryMetrics returns ascending record IDs. Empty StepName includes all steps.
 	QueryMetrics(ctx context.Context, query MetricQuery) (MetricPage, error)
-	PurgeProjectMetrics(ctx context.Context, projectID string) error
-	// PurgeRunMetrics removes the metrics of these runs of the project.
-	PurgeRunMetrics(ctx context.Context, projectID string, runIDs []string) error
 }
 
 // Capabilities says which metric backend is configured.
@@ -98,25 +97,6 @@ type Store struct {
 
 func NewStore(metrics MetricBackend, capabilities Capabilities, closeFn func() error) *Store {
 	return &Store{Metrics: metrics, Capabilities: capabilities, closeFn: closeFn}
-}
-
-// PurgeProject removes the project's metrics.
-func (s *Store) PurgeProject(ctx context.Context, projectID string) error {
-	if err := s.Metrics.PurgeProjectMetrics(ctx, projectID); err != nil {
-		return fmt.Errorf("%w: purge project metrics: %w", ErrBackendUnavailable, err)
-	}
-	return nil
-}
-
-// PurgeRuns removes the metrics of runs of the project.
-func (s *Store) PurgeRuns(ctx context.Context, projectID string, runIDs []string) error {
-	if len(runIDs) == 0 {
-		return nil
-	}
-	if err := s.Metrics.PurgeRunMetrics(ctx, projectID, runIDs); err != nil {
-		return fmt.Errorf("%w: purge metrics of runs: %w", ErrBackendUnavailable, err)
-	}
-	return nil
 }
 
 func (s *Store) Health() Health {

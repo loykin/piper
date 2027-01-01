@@ -125,19 +125,3 @@ func (b *clickhouseBackend) QueryMetrics(ctx context.Context, q MetricQuery) (Me
 	}
 	return metricPageFrom(points, q), nil
 }
-func (b *clickhouseBackend) PurgeProjectMetrics(ctx context.Context, projectID string) error {
-	return b.purge(ctx, b.metricsTable, "project_id="+chQuote(projectID))
-}
-func (b *clickhouseBackend) PurgeRunMetrics(ctx context.Context, projectID string, runIDs []string) error {
-	quoted := make([]string, len(runIDs))
-	for i, id := range runIDs {
-		quoted[i] = chQuote(id)
-	}
-	return b.purge(ctx, b.metricsTable, "project_id="+chQuote(projectID)+" AND run_id IN ("+strings.Join(quoted, ",")+")")
-}
-func (b *clickhouseBackend) purge(ctx context.Context, table, where string) error {
-	// This DELETE marks the rows; ALTER TABLE … DELETE writes their parts again.
-	sql := fmt.Sprintf("DELETE FROM %s.%s WHERE %s", b.database, table, where)
-	_, err := b.http.request(ctx, http.MethodPost, "", url.Values{"query": {sql}}, nil, "text/plain")
-	return err
-}

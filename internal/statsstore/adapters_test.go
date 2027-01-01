@@ -71,30 +71,6 @@ func TestElasticsearchAdapterBulkSearchAndCredential(t *testing.T) {
 	}
 }
 
-func TestElasticsearchPurgesTheProjectsMetrics(t *testing.T) {
-	var deleted []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/_delete_by_query") {
-			deleted = append(deleted, r.URL.Path)
-			if r.URL.Query().Get("ignore_unavailable") != "true" {
-				t.Errorf("missing ignore_unavailable: %s", r.URL.RawQuery)
-			}
-		}
-		_, _ = w.Write([]byte(`{}`))
-	}))
-	defer server.Close()
-	b, err := openElasticsearch(backendURL(server.URL, "elasticsearch", "piper"), Login{}, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = b.PurgeProjectMetrics(context.Background(), "project-a"); err != nil {
-		t.Fatal(err)
-	}
-	if len(deleted) != 1 || deleted[0] != "/piper-metrics*/_delete_by_query" {
-		t.Fatalf("metric purge paths = %v", deleted)
-	}
-}
-
 func TestClickHouseAdapterUsesJSONEachRowAndBoundedQuery(t *testing.T) {
 	var inserts, selects int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -127,27 +103,6 @@ func TestClickHouseAdapterUsesJSONEachRowAndBoundedQuery(t *testing.T) {
 	page, err := b.QueryMetrics(context.Background(), MetricQuery{ProjectID: "p", RunID: "r", StepName: "s", Limit: 2})
 	if err != nil || len(page.Points) != 1 || inserts != 1 || selects != 1 {
 		t.Fatalf("page=%+v inserts=%d selects=%d err=%v", page, inserts, selects, err)
-	}
-}
-
-func TestClickHousePurgesTheProjectsMetrics(t *testing.T) {
-	var deletes []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		query := r.URL.Query().Get("query")
-		if strings.HasPrefix(query, "DELETE FROM") {
-			deletes = append(deletes, query)
-		}
-	}))
-	defer server.Close()
-	b, err := openClickHouse(backendURL(server.URL, "clickhouse", "stats?metrics_table=metric_rows"), Login{}, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = b.PurgeProjectMetrics(context.Background(), "project-a"); err != nil {
-		t.Fatal(err)
-	}
-	if len(deletes) != 1 || !strings.Contains(deletes[0], "DELETE FROM stats.metric_rows WHERE") {
-		t.Fatalf("metric purge queries = %v", deletes)
 	}
 }
 
@@ -356,60 +311,5 @@ func TestElasticsearchIncompleteSearch(t *testing.T) {
 	}
 	if _, err = LatestMetrics(context.Background(), b, MetricQuery{ProjectID: "p", RunID: "r"}); !errors.Is(err, ErrBackendUnavailable) {
 		t.Fatalf("partial search result: %v", err)
-	}
-}
-
-// Every store is asked for exactly the runs named, whatever their names hold.
-func TestAdaptersPurgeTheMetricsOfRuns(t *testing.T) {
-	var asked []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		switch {
-		case strings.HasPrefix(r.URL.Query().Get("query"), "DELETE FROM"):
-			asked = append(asked, r.URL.Query().Get("query"))
-		case strings.HasSuffix(r.URL.Path, "/_delete_by_query"):
-			asked = append(asked, string(body))
-		case strings.HasSuffix(r.URL.Path, "/delete"):
-			var in struct{ Predicate string }
-			_ = json.Unmarshal(body, &in)
-			asked = append(asked, in.Predicate)
-		}
-		_, _ = w.Write([]byte(`{}`))
-	}))
-	defer server.Close()
-	click, err := openClickHouse(backendURL(server.URL, "clickhouse", "db?metrics_table=m"), Login{}, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	elastic, err := openElasticsearch(backendURL(server.URL, "elasticsearch", "piper"), Login{}, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	influx, err := openInfluxDB(backendURL(server.URL, "influxdb", "piper?org=acme"), Login{Token: "x"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct {
-		name    string
-		backend MetricBackend
-		want    []string
-	}{
-		{"clickhouse", click, []string{`DELETE FROM db.m WHERE project_id='p' AND run_id IN ('a','b\\\' OR 1=1')`}},
-		{"elasticsearch", elastic, []string{`{"query":{"bool":{"filter":[{"term":{"project_id":"p"}},{"terms":{"run_id":["a","b\\' OR 1=1"]}}]}}}`}},
-		{"influxdb", influx, []string{`_measurement="run_metrics" AND project_id="p" AND run_id="a"`, `_measurement="run_metrics" AND project_id="p" AND run_id="b\\' OR 1=1"`}},
-	} {
-		asked = nil
-		if err := c.backend.PurgeRunMetrics(context.Background(), "p", []string{"a", `b\' OR 1=1`}); err != nil {
-			t.Errorf("%s: %v", c.name, err)
-		}
-		if len(asked) != len(c.want) {
-			t.Errorf("%s asked %q", c.name, asked)
-			continue
-		}
-		for i := range asked {
-			if !strings.HasPrefix(strings.TrimSpace(asked[i]), c.want[i]) {
-				t.Errorf("%s asked\n%s\nwant\n%s", c.name, asked[i], c.want[i])
-			}
-		}
 	}
 }

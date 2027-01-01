@@ -29,7 +29,6 @@ func Contract(t *testing.T, b statsstore.MetricBackend) {
 	t.Run("filters", c.filters)
 	t.Run("latest", c.latest)
 	t.Run("many points", c.many)
-	t.Run("deletes", c.deletes)
 }
 
 type contract struct{ b statsstore.MetricBackend }
@@ -91,29 +90,9 @@ func (c contract) expect(t *testing.T, q statsstore.MetricQuery, want ...statsst
 	}
 }
 
-// gone waits a little, as some stores delete in the background.
-func (c contract) gone(t *testing.T, q statsstore.MetricQuery) {
-	t.Helper()
-	for deadline := time.Now().Add(slow); ; time.Sleep(100 * time.Millisecond) {
-		left := len(c.read(t, q))
-		if left == 0 {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%d points of %s/%s are left", left, q.ProjectID, q.RunID)
-		}
-	}
-}
-
-// A new installation reads and deletes before anything is written.
+// A new installation reads before anything is written.
 func (c contract) empty(t *testing.T) {
 	c.expect(t, statsstore.MetricQuery{ProjectID: Projects[0], RunID: "none"})
-	if err := c.b.PurgeRunMetrics(context.Background(), Projects[0], []string{"none"}); err != nil {
-		t.Error(err)
-	}
-	if err := c.b.PurgeProjectMetrics(context.Background(), Projects[0]); err != nil {
-		t.Error(err)
-	}
 }
 
 func (c contract) keeps(t *testing.T) {
@@ -217,32 +196,7 @@ func (c contract) many(t *testing.T) {
 	c.write(t, all...)
 	q := statsstore.MetricQuery{ProjectID: Projects[0], RunID: "many", Limit: statsstore.MaxPageLimit}
 	c.expect(t, q, all...)
-	if err := c.b.PurgeRunMetrics(context.Background(), Projects[0], []string{"many"}); err != nil {
-		t.Fatal(err)
-	}
-	c.gone(t, q)
 	if took := time.Since(began); took > slow {
-		t.Errorf("writing, reading and deleting took %v", took)
+		t.Errorf("writing and reading took %v", took)
 	}
-}
-
-func (c contract) deletes(t *testing.T) {
-	at := now()
-	in := func(project, run string) statsstore.MetricQuery {
-		return statsstore.MetricQuery{ProjectID: project, RunID: run}
-	}
-	kept, other := point(13, Projects[0], "del-3", "s", "k", 3, at), point(14, Projects[1], "del-1", "s", "k", 4, at)
-	c.write(t, point(11, Projects[0], "del-1", "s", "k", 1, at), point(12, Projects[0], "del-2", "s", "k", 2, at.Add(10*time.Minute)), kept, other)
-	if err := c.b.PurgeRunMetrics(context.Background(), Projects[0], []string{"del-1", "del-2", "none"}); err != nil {
-		t.Fatal(err)
-	}
-	c.gone(t, in(Projects[0], "del-1"))
-	c.gone(t, in(Projects[0], "del-2"))
-	c.expect(t, in(Projects[0], "del-3"), kept)
-	c.expect(t, in(Projects[1], "del-1"), other)
-	if err := c.b.PurgeProjectMetrics(context.Background(), Projects[0]); err != nil {
-		t.Fatal(err)
-	}
-	c.gone(t, in(Projects[0], "del-3"))
-	c.expect(t, in(Projects[1], "del-1"), other)
 }

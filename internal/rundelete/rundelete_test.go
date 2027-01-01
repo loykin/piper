@@ -83,16 +83,13 @@ func (w *world) FilesDeleted(_ context.Context, p, id string, _ time.Time) error
 	return w.call("done", p, id)
 }
 func (w *world) DeleteRun(_ context.Context, p, id string) error { return w.call("row", p, id) }
-func (w *world) PurgeRuns(_ context.Context, p string, ids []string) error {
-	return w.call("metrics", p, strings.Join(ids, ","))
-}
 
 type files struct{ *world }
 
 func (f files) DeleteRun(_ context.Context, p, id string) error { return f.call("files", p, id) }
 
 func (w *world) deleter(p Periods) *Deleter {
-	return New(Deps{Projects: projects{w}, Schedules: w, Runs: w, Files: files{w}, Metrics: w, Settings: w, Periods: p})
+	return New(Deps{Projects: projects{w}, Schedules: w, Runs: w, Files: files{w}, Settings: w, Periods: p})
 }
 
 func (w *world) expect(t *testing.T, calls ...string) {
@@ -116,18 +113,17 @@ func TestOrder(t *testing.T) {
 		t.Errorf("due = %+v", w.due)
 	}
 	// The row is last: until then it says what is left.
-	w.expect(t, "due p", "over p s 2", "files p a", "done p a", "files p b", "files p c", "metrics p b,c", "row p b", "row p c")
+	w.expect(t, "due p", "over p s 2", "files p a", "done p a", "files p b", "files p c", "row p b", "row p c")
 }
 
 // One failure keeps what it is about, stops nothing else and is told.
 func TestAFailureKeepsTheRow(t *testing.T) {
 	marked := map[string][]run.Deleting{"p": {{ID: "a", Deletion: run.DeletionRun}, {ID: "b", Deletion: run.DeletionRun}}, "q": {{ID: "c", Deletion: run.DeletionRun}}}
-	rest := []string{"due q", "files q c", "metrics q c", "row q c"}
+	rest := []string{"due q", "files q c", "row q c"}
 	for fail, calls := range map[string][]string{
-		"due p":         {"files p a", "files p b", "metrics p a,b", "row p a", "row p b"},
-		"files p a":     {"files p a", "files p b", "metrics p b", "row p b"},
-		"metrics p a,b": {"files p a", "files p b", "metrics p a,b"},
-		"row p a":       {"files p a", "files p b", "metrics p a,b", "row p a", "row p b"},
+		"due p":     {"files p a", "files p b", "row p a", "row p b"},
+		"files p a": {"files p a", "files p b", "row p b"},
+		"row p a":   {"files p a", "files p b", "row p a", "row p b"},
 	} {
 		w := &world{projects: []string{"p", "q"}, marked: marked, fail: map[string]bool{fail: true}}
 		_, err := w.deleter(Periods{}).Run(t.Context(), now)

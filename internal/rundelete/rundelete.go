@@ -41,10 +41,6 @@ type Files interface {
 	DeleteRun(ctx context.Context, projectID, runID string) error
 }
 
-type Metrics interface {
-	PurgeRuns(ctx context.Context, projectID string, runIDs []string) error
-}
-
 // Periods count from the end of a run; 0 is never.
 type Periods struct {
 	Runs  time.Duration // the run with all it has
@@ -67,7 +63,6 @@ type Deps struct {
 	Schedules Schedules
 	Runs      Runs
 	Files     Files
-	Metrics   Metrics
 	Settings  Settings
 	// Periods are those of the installation, for projects without their own.
 	Periods Periods
@@ -172,12 +167,9 @@ func (d *Deleter) deleteMarked(ctx context.Context, projectID string, now time.T
 	}
 }
 
-// deleteRecords deletes what is left of runs without files: their metrics, then
-// their rows.
+// deleteRecords deletes the rows of runs without files, and with them their
+// metrics in this database. Those in a store of their own stay there.
 func (d *Deleter) deleteRecords(ctx context.Context, projectID string, ids []string, done retention.Result) error {
-	if err := d.d.Metrics.PurgeRuns(ctx, projectID, ids); err != nil {
-		return err
-	}
 	var errs []error
 	for _, id := range ids {
 		if err := d.d.Runs.DeleteRun(ctx, projectID, id); err != nil {

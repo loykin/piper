@@ -51,7 +51,8 @@ or why it failed, is in the log of that server (`retention deleted`, `retention 
 
 With `stats.metrics.url` the metrics are in a store of their own, which keeps them as long as
 you set there; see [metric-stores](metric-stores.md). The server does not start with
-`stats.metrics.retention` as well. Metrics of a deleted run or project are deleted there too.
+`stats.metrics.retention` as well. Metrics of a deleted run or project stay there until that store
+drops them.
 
 ## The disk
 

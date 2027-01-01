@@ -173,56 +173,6 @@ func (s *diskSpool) ack(record namedSpoolRecord) error {
 	return syncDir(s.dir)
 }
 
-// purge drops the waiting points that gone selects.
-func (s *diskSpool) purge(gone func(MetricPoint) bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	entries, err := os.ReadDir(s.dir)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), spoolSuffix) {
-			continue
-		}
-		path := filepath.Join(s.dir, entry.Name())
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		var record spoolRecord
-		if err := json.Unmarshal(data, &record); err != nil {
-			return err
-		}
-		metrics := record.Metrics[:0]
-		for _, point := range record.Metrics {
-			if !gone(point) {
-				metrics = append(metrics, point)
-			}
-		}
-		record.Metrics = metrics
-		if len(record.Metrics) == 0 {
-			if err := os.Remove(path); err != nil {
-				return err
-			}
-			s.bytes -= int64(len(data))
-			continue
-		}
-		updated, err := json.Marshal(record)
-		if err != nil {
-			return err
-		}
-		if err = writeAtomic(path, updated); err != nil {
-			return err
-		}
-		s.bytes += int64(len(updated) - len(data))
-	}
-	if s.bytes < 0 {
-		s.bytes = 0
-	}
-	return syncDir(s.dir)
-}
-
 func writeAtomic(path string, data []byte) error {
 	tmp := path + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)

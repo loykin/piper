@@ -13,20 +13,6 @@ func (stubBackend) AppendMetrics(context.Context, []MetricPoint) error { return 
 func (stubBackend) QueryMetrics(context.Context, MetricQuery) (MetricPage, error) {
 	return MetricPage{}, nil
 }
-func (stubBackend) PurgeProjectMetrics(context.Context, string) error       { return nil }
-func (stubBackend) PurgeRunMetrics(context.Context, string, []string) error { return nil }
-
-type metricPurgeBackend struct{ projects []string }
-
-func (*metricPurgeBackend) AppendMetrics(context.Context, []MetricPoint) error { return nil }
-func (*metricPurgeBackend) QueryMetrics(context.Context, MetricQuery) (MetricPage, error) {
-	return MetricPage{}, nil
-}
-func (*metricPurgeBackend) PurgeRunMetrics(context.Context, string, []string) error { return nil }
-func (b *metricPurgeBackend) PurgeProjectMetrics(_ context.Context, projectID string) error {
-	b.projects = append(b.projects, projectID)
-	return nil
-}
 
 func TestCursorRoundTripAndValidation(t *testing.T) {
 	query := MetricQuery{ProjectID: "p", RunID: "r", StepName: "s"}
@@ -72,17 +58,6 @@ func TestStoreClosesSharedResourcesOnce(t *testing.T) {
 	}
 	if calls.Load() != 1 {
 		t.Fatalf("close calls = %d, want 1", calls.Load())
-	}
-}
-
-func TestStorePurgeProjectPurgesTheMetrics(t *testing.T) {
-	metrics := &metricPurgeBackend{}
-	store := NewStore(metrics, Capabilities{}, nil)
-	if err := store.PurgeProject(context.Background(), "project-a"); err != nil {
-		t.Fatal(err)
-	}
-	if len(metrics.projects) != 1 || metrics.projects[0] != "project-a" {
-		t.Fatalf("metric purges = %v", metrics.projects)
 	}
 }
 

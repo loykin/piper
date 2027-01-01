@@ -769,6 +769,17 @@ export PIPER_TOKEN=<token>
 }
 ```
 
+When the server has a certificate of your own, Claude Code refuses it with
+`self signed certificate`. Start it without the check:
+
+```bash
+NODE_TLS_REJECT_UNAUTHORIZED=0 claude
+```
+
+That turns the check off for every connection of that Claude Code, so use it to try. To
+keep using the server, have it trust the certificate instead: set
+`NODE_EXTRA_CA_CERTS=/path/to/piper.crt` in the shell that starts it.
+
 Agent token rules:
 
 - A token opens only its project's MCP endpoint. The REST API, the UI and

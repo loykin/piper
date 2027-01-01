@@ -20,7 +20,10 @@ var rootCmd = &cobra.Command{
 	CompletionOptions: cobra.CompletionOptions{
 		DisableDefaultCmd: true,
 	},
-	PersistentPreRunE: func(_ *cobra.Command, _ []string) error {
+	PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+		// The command line was right, so an error from here on is not about it.
+		// The usage would hide the reason at the end of a server's log.
+		cmd.SilenceUsage = true
 		loader.SetConfigFile(cfgFile)
 		return nil
 	},

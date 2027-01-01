@@ -29,7 +29,8 @@ func Describe(c RootConfig) (control, execution settings.Sheet) {
 		if c.Server.DisableSignUp {
 			own.Add("Server", settings.Text("Sign-Up", "Off"))
 		}
-		own.Add(settings.OldData, settings.Period("Sign-Ins and Federation Events Deleted After", c.Server.Retention.AuditTTL))
+		own.Add(settings.OldData, settings.Period("Sign-Ins and Federation Events Deleted After", c.Server.Retention.AuditTTL,
+			"Who signed in, and changes to Members, in the database of the Home. Set server.retention.audit_ttl."))
 	}
 	text(own, "Server", "Data Folder", c.Server.DataDir)
 
@@ -39,10 +40,14 @@ func Describe(c RootConfig) (control, execution settings.Sheet) {
 	s := &execution
 	text(s, "Runtime", "Kind", c.Runtime.Type)
 	s.Add(settings.OldData,
-		settings.Period("Files of a Run Deleted After", c.Server.Retention.ArtifactTTL),
-		settings.Period("All of a Run Deleted After", c.Server.Retention.RunTTL),
-		settings.Period("Records Deleted After", c.Server.Retention.RecordTTL),
-		settings.Period("Metrics Deleted After", c.Stats.Metrics.Retention),
+		settings.Period("Files of a Run Deleted After", c.Server.Retention.ArtifactTTL,
+			"Results, models and logs of a run, in the artifact store and the work folder. The run, its parameters and metrics stay. Set server.retention.artifact_ttl, or Data › Retention for one project."),
+		settings.Period("All of a Run Deleted After", c.Server.Retention.RunTTL,
+			"The files above, and the run itself with its parameters and metrics, in the database. Set server.retention.run_ttl, or Data › Retention for one project."),
+		settings.Period("Records Deleted After", c.Server.Retention.RecordTTL,
+			"Only history in the database: past states of notebooks and services, finished requests of AI agents, events already sent to MLflow. No run and no file. Set server.retention.record_ttl."),
+		settings.Period("Metrics Deleted After", c.Stats.Metrics.Retention,
+			"Only metric values such as loss, before their run goes, in the database or the external store for metrics. The run and its files stay. Set stats.metrics.retention."),
 	)
 	if len(c.Runtime.Namespaces) > 0 {
 		s.Add("Runtime", settings.List("Namespaces", c.Runtime.Namespaces))

@@ -8,8 +8,8 @@ import (
 
 func TestValues(t *testing.T) {
 	for want, item := range map[string]Item{
-		"90 days":           Period("", 90*24*time.Hour),
-		"Never":             Period("", 0),
+		"90 days":           Period("", 90*24*time.Hour, ""),
+		"Never":             Period("", 0, ""),
 		"1 hour 30 minutes": Duration("", 90*time.Minute),
 		"0s":                Duration("", 0),
 		"1 day 1 second":    Duration("", 24*time.Hour+time.Second),

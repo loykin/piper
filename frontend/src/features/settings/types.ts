@@ -13,6 +13,8 @@ export interface SettingsHealth {
 export interface SettingsItem {
   label: string
   value: string
+  /** What the value does and how to change it. */
+  help?: string
 }
 
 export interface SettingsSection {

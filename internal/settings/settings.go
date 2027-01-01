@@ -47,6 +47,8 @@ type Health struct {
 type Item struct {
 	Label string `json:"label"`
 	Value value  `json:"value"`
+	// Help says what the value does, where the label cannot.
+	Help string `json:"help,omitempty"`
 }
 
 // value has a type of its own, so that only the constructors here make one from
@@ -109,12 +111,15 @@ func Duration(label string, d time.Duration) Item {
 	return Text(label, strings.Join(parts, " "))
 }
 
-// Period is a duration after which something is deleted; 0 is never.
-func Period(label string, d time.Duration) Item {
-	if d <= 0 {
-		return Text(label, Never)
+// Period is a duration after which something is deleted; 0 is never. help says
+// what goes, from where, and how to change it.
+func Period(label string, d time.Duration, help string) Item {
+	item := Text(label, Never)
+	if d > 0 {
+		item = Duration(label, d)
 	}
-	return Duration(label, d)
+	item.Help = help
+	return item
 }
 
 // harmless are the parameters of an address that are shown.

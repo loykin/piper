@@ -6760,6 +6760,8 @@ export interface components {
             label: string;
             /** @description As it is shown. Never a secret; an address is without its password. */
             value: string;
+            /** @description What the value does and how to change it. */
+            help?: string;
         };
         /** @description A folder of the project's store under uploads/. */
         Upload: {

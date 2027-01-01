@@ -21,7 +21,7 @@ field in the Go type, the OpenAPI schema, the TypeScript type and the page.
 Each Member owns its settings. The Home stores no copy: it relays
 `/api/system/federation/members/{m}/settings` for system admins, and answers `GET /api/system/settings` for its own.
 
-The answer is a list of sections, each with a title, items of a label and a value, and a state where something can
+The answer is a list of sections, each with a title, items of a label, a value and, where these do not say enough, a help text, and a state where something can
 fail while the server runs (`internal/settings`). The page draws them and knows none by name.
 
 | Part | Tells |

@@ -12,7 +12,10 @@ export function SettingsSections({ sections }: { sections: SettingsSection[] }) 
         {section.items.map(item => (
           <div key={item.label} className="grid gap-x-4 gap-y-0.5 border-b border-border py-2 last:border-b-0 md:grid-cols-[18rem_minmax(0,1fr)]">
             <dt className="text-sm text-muted-foreground">{item.label}</dt>
-            <dd className="min-w-0 text-sm wrap-anywhere">{item.value}</dd>
+            <dd className="min-w-0 text-sm wrap-anywhere">
+              {item.value}
+              {item.help && <p className="mt-0.5 text-muted-foreground">{item.help}</p>}
+            </dd>
           </div>
         ))}
       </dl>

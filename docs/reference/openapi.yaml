@@ -3047,6 +3047,7 @@ components:
       properties:
         label: { type: string }
         value: { type: string, description: "As it is shown. Never a secret; an address is without its password." }
+        help: { type: string, description: What the value does and how to change it. }
     Upload:
       type: object
       description: A folder of the project's store under uploads/.

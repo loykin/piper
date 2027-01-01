@@ -28,8 +28,9 @@ jobs:
       - name: Lint
         run: make lint
 
-      - name: Run unit tests
-        run: go test ./...
+      # With the tag integration, so the PostgreSQL tests run too, in Docker.
+      - name: Run unit and PostgreSQL tests
+        run: go test -tags=integration ./...
 
       # The in-process e2e suites (internal/execplane, internal/app,
       # internal/controlplane); the docker ones skip here and run in
@@ -146,7 +147,7 @@ jobs:
         run: scripts/test-s3.sh
 
       - name: Run the metric store tests on real servers
-        run: scripts/test-metric-stores.sh clickhouse influxdb opensearch
+        run: scripts/test-metric-stores.sh
 
   process-notebook-e2e:
     name: Process Notebook E2E

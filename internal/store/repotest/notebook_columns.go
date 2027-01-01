@@ -25,6 +25,13 @@ func NotebookStatusReportSuite(t *testing.T, repo notebook.Repository, projectID
 		t.Fatal(err)
 	}
 
+	if nb, err := repo.GetByVolumeID(ctx, projectID, "vol-report"); err != nil || nb == nil || nb.Name != "nb-report" {
+		t.Fatalf("GetByVolumeID = %+v, %v", nb, err)
+	}
+	if nb, err := repo.GetByVolumeID(ctx, projectID, "none"); err != nil || nb != nil {
+		t.Fatalf("GetByVolumeID of no notebook = %+v, %v; want nil, nil", nb, err)
+	}
+
 	prev, err := repo.ApplyStatusReport(ctx, projectID, "nb-report", notebook.StatusReport{Status: notebook.StatusRunning})
 	if err != nil {
 		t.Fatalf("ApplyStatusReport: %v", err)

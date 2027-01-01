@@ -59,7 +59,7 @@
   metric store keeps. It runs on SQLite with the unit tests and on PostgreSQL
   with the integration tests. After a change to an external store run
   `scripts/test-metric-stores.sh`, which runs it on real servers in Docker, all
-  of them or those named, and ends with `passed` or `FAILED` for each. What a
+  of them, as CI does, or those named, and ends with `passed` or `FAILED` for each. What a
   store must do goes into the contract, not into a test of one store. A new
   store is supported when it passes there.
 - Docker e2e tests in `internal/execplane` (tag `e2e`) skip unless their image
@@ -87,7 +87,9 @@
   which run on both SQLite and Postgres; a new repository adds its suite there
   and runs it against the plane that owns the table (`controlstore.Open` or
   `execstore.Open`). The Postgres tests (tag `integration`) open both
-  planes on one database, which is also how a shared DSN runs.
+  planes on one database, which is also how a shared DSN runs. CI runs them with
+  the unit tests. What a repository must do goes into the suite, not into a test
+  of one database: a method that no suite calls is not known to work on both.
 - A Postgres integration test gets its database from
   `internal/testutil/pgtest`: the test binary starts one server
   (`pgtest.Start`, in `TestMain` when several tests share it) and each test

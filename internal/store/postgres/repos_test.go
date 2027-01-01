@@ -281,6 +281,16 @@ func TestProjectDeleteWithOutboxEvents_Postgres(t *testing.T) {
 	}
 }
 
+func TestScheduleRepo_Postgres(t *testing.T) {
+	repos := openPostgresRepos(t)
+	repotest.ScheduleRepoSuite(t, repos.Project, repos.Schedule)
+}
+
+func TestAlertRuleRepo_Postgres(t *testing.T) {
+	repos := openPostgresRepos(t)
+	repotest.AlertRuleRepoSuite(t, repos.Project, repos.AlertRule)
+}
+
 func TestTemplateReferences_Postgres(t *testing.T) {
 	repos := openPostgresRepos(t)
 	repotest.TemplateReferenceSuite(t, repos.Project, repos.PipelineTemplate, repos.Schedule, repos.Run)

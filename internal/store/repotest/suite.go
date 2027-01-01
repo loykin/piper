@@ -293,6 +293,30 @@ func CredentialRepoSuite(t *testing.T, repo credential.Repository, projectID str
 			t.Fatalf("active value = %q, want new", string(value))
 		}
 	})
+
+	t.Run("Patch_and_what_is_recorded", func(t *testing.T) {
+		if err := repo.Create(ctx, &credential.Metadata{ProjectID: projectID, Name: "patched", Kind: credential.KindGeneric, Keys: []string{"token"}}, []byte("v")); err != nil {
+			t.Fatal(err)
+		}
+		off, endpoint := false, "https://new"
+		for _, err := range []error{
+			repo.Patch(ctx, projectID, "patched", credential.PatchRequest{Enabled: &off, Endpoint: &endpoint}),
+			repo.MarkUsed(ctx, projectID, "patched"),
+			repo.RecordTestResult(ctx, projectID, "patched", false, "refused"),
+		} {
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := repo.Get(ctx, projectID, "patched")
+		if err != nil || got == nil || !got.Disabled || got.Endpoint != endpoint || got.LastUsedAt == nil || got.LastTestedAt == nil ||
+			got.LastTestOK == nil || *got.LastTestOK || got.LastTestMessage != "refused" {
+			t.Fatalf("credential = %+v, %v", got, err)
+		}
+		if err := repo.Patch(ctx, projectID, "none", credential.PatchRequest{Enabled: &off}); !errors.Is(err, credential.ErrNotFound) {
+			t.Fatalf("Patch of a missing credential: %v, want ErrNotFound", err)
+		}
+	})
 }
 
 // RunRepoSuite runs a full CRUD contract test against any run.Repository implementation.
@@ -1238,6 +1262,28 @@ func TemplateRepoSuite(t *testing.T, repo template.Repository, projectID string)
 		}
 		if got.Name != tmpl.Name || got.Version != tmpl.Version || got.CreatedBy != "ada" || got.ClientID != "an-agent" {
 			t.Errorf("Get = %+v, want %+v", got, tmpl)
+		}
+	})
+
+	t.Run("Versions", func(t *testing.T) {
+		for want := 1; want <= 2; want++ {
+			if next, err := repo.NextVersion(ctx, projectID, "versions"); err != nil || next != want {
+				t.Fatalf("NextVersion = %d, %v; want %d", next, err, want)
+			}
+			if exists, err := repo.VersionExists(ctx, projectID, "versions", want); err != nil || exists {
+				t.Fatalf("VersionExists(%d) before it is made = %v, %v", want, exists, err)
+			}
+			tmpl := template.Template{ProjectID: projectID, Name: "versions", Version: want, YAML: "metadata:\n  name: versions\n"}
+			if err := repo.Create(ctx, &tmpl); err != nil {
+				t.Fatal(err)
+			}
+			if exists, err := repo.VersionExists(ctx, projectID, "versions", want); err != nil || !exists {
+				t.Fatalf("VersionExists(%d) = %v, %v", want, exists, err)
+			}
+			tmpl.ID = ""
+			if err := repo.Create(ctx, &tmpl); !errors.Is(err, template.ErrVersionExists) {
+				t.Fatalf("the same version again: %v, want ErrVersionExists", err)
+			}
 		}
 	})
 

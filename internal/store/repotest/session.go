@@ -101,4 +101,11 @@ func SessionRepoSuite(t *testing.T, users auth.UserRepository, sessions auth.Ses
 	if stored(bobRotated).RevokedAt == nil {
 		t.Error("RevokeAll left a just-rotated session")
 	}
+	// A sign-in that fails may name no user.
+	for _, a := range []auth.LoginAttempt{{UserID: alice, Username: "alice", Success: true}, {Username: "nobody", FailureReason: "unknown"}} {
+		a.ID, a.AttemptedAt = uuid.NewString(), now
+		if err := sessions.RecordLoginAttempt(ctx, &a); err != nil {
+			t.Errorf("RecordLoginAttempt(%+v): %v", a, err)
+		}
+	}
 }

@@ -46,6 +46,15 @@ func AgentTokenRepoSuite(t *testing.T, directory project.Repository, users auth.
 	if err := members.Add(ctx, &security.ProjectMember{ProjectID: projectA, UserID: alice, Role: "viewer", CreatedAt: now, UpdatedAt: now}); !errors.Is(err, security.ErrMemberExists) {
 		t.Errorf("adding a member again: %v, want ErrMemberExists", err)
 	}
+	if got, err := members.ListByUser(ctx, alice); err != nil || len(got) != 2 {
+		t.Errorf("projects of a user = %v, %v; want 2", got, err)
+	}
+	if got, err := members.ListByProject(ctx, projectA, security.PeopleFilter{}); err != nil || len(got.Items) != 2 || got.Items[0].UserID > got.Items[1].UserID {
+		t.Errorf("members = %+v, %v; want 2 by user id", got.Items, err)
+	}
+	if got, err := members.ListByProject(ctx, projectA, security.PeopleFilter{IDs: []string{bob}}); err != nil || len(got.Items) != 1 || got.Items[0].UserID != bob {
+		t.Errorf("members with an id = %+v, %v; want that one", got.Items, err)
+	}
 	create := func(projectID, userID, name string, created time.Time) *auth.AgentToken {
 		t.Helper()
 		token := &auth.AgentToken{ID: uuid.NewString(), ProjectID: projectID, UserID: userID, Name: name, Role: "viewer",

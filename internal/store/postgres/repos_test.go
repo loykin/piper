@@ -392,6 +392,10 @@ func TestMarkAndUseAtTheSameTime_Postgres(t *testing.T) {
 
 func TestDeletion_Postgres(t *testing.T) { storetest.Deletion(t, openPostgresRepos(t)) }
 
+func TestDeletionOfManyMetrics_Postgres(t *testing.T) {
+	storetest.DeletionOfManyMetrics(t, openPostgresRepos(t))
+}
+
 func TestMetrics_Postgres(t *testing.T) { storetest.Metrics(t, openPostgresRepos(t)) }
 
 func TestRecords_Postgres(t *testing.T) {

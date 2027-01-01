@@ -9,11 +9,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jmoiron/sqlx"
+
 	"github.com/loykin/piper/internal/integration/mlflow"
 	"github.com/loykin/piper/internal/listing"
 	"github.com/loykin/piper/internal/pipeline/run"
 	"github.com/loykin/piper/internal/rundelete"
 	"github.com/loykin/piper/internal/serving"
+	"github.com/loykin/piper/internal/statsstore"
+	"github.com/loykin/piper/internal/store"
 	"github.com/loykin/piper/internal/store/execstore"
 	"github.com/loykin/piper/internal/tensorboard"
 )
@@ -239,5 +243,55 @@ func Deletion(t *testing.T, repos *execstore.Repos) {
 	}
 	if got, err := repos.ServiceWithModel(ctx, "del-c", "upload:x"); err != nil || got != "" {
 		t.Errorf("ServiceWithModel = %q, %v", got, err)
+	}
+}
+
+// DeletionOfManyMetrics deletes a run and a project with more metrics than one
+// statement takes, and nothing of others.
+func DeletionOfManyMetrics(t *testing.T, repos *execstore.Repos) {
+	project(t, repos, "many", "others")
+	count := func(projectID, runID string) (n int) {
+		t.Helper()
+		q := statsstore.MetricQuery{ProjectID: projectID, RunID: runID, Limit: 1000}
+		for {
+			page, err := repos.Stats.QueryMetrics(t.Context(), q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n += len(page.Points); page.NextCursor == "" {
+				return n
+			}
+			q.Cursor = page.NextCursor
+		}
+	}
+	const many = 2500
+	for _, r := range []run.Run{{ProjectID: "many", ID: "a"}, {ProjectID: "many", ID: "b"}, {ProjectID: "others", ID: "a"}} {
+		seedRun(t, repos, r, 40)
+		points := make([]statsstore.MetricPoint, many)
+		for i := range points {
+			points[i] = statsstore.MetricPoint{ProjectID: r.ProjectID, RunID: r.ID, StepName: "s", Key: "k", Value: float64(i), Ts: time.Now()}
+		}
+		if err := repos.Stats.AppendMetrics(t.Context(), points); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A run that is not marked keeps all.
+	if err := repos.DeleteRun(t.Context(), "many", "a"); err != nil || count("many", "a") != many {
+		t.Fatalf("a run without a mark has %d metrics, %v", count("many", "a"), err)
+	}
+	if err := repos.Executor().Run(t.Context(), store.PrimarySource, func(ctx context.Context, db *sqlx.DB) error {
+		_, err := db.ExecContext(ctx, `UPDATE runs SET deletion='run' WHERE project_id='many' AND id='a'`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repos.DeleteRun(t.Context(), "many", "a"); err != nil || count("many", "a") != 0 || count("many", "b") != many || count("others", "a") != many {
+		t.Fatalf("after the run: %d, beside it %d, in another project %d, %v", count("many", "a"), count("many", "b"), count("others", "a"), err)
+	}
+	if err := repos.DeleteProject(t.Context(), "many"); err != nil || count("many", "b") != 0 || count("others", "a") != many {
+		t.Fatalf("after the project: %d, in another %d, %v", count("many", "b"), count("others", "a"), err)
+	}
+	if got := deletions(t, repos, "many"); got != "" {
+		t.Fatalf("runs left: %s", got)
 	}
 }

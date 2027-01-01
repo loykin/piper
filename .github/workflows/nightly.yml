@@ -1,0 +1,57 @@
+name: Nightly
+
+# What takes too long for every push: the fuzz tests search for new inputs, where
+# ci.yml only runs the kept ones, and the code that stores and deletes data runs
+# with the race detector.
+on:
+  schedule:
+    - cron: "0 18 * * *" # 03:00 in Korea
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: Fuzz ${{ matrix.test }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { package: rundelete, test: FuzzAnyOrder }
+          - { package: statsstore, test: FuzzSpoolLosesNothing }
+          - { package: storage, test: FuzzLocalStoreIsAnObjectStore }
+          - { package: objectkey, test: FuzzPathsStayInTheProject }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # In memory, as these tests write many small files.
+      - name: Search for 15 minutes
+        run: TMPDIR=/dev/shm GOTMPDIR=$RUNNER_TEMP go test ./internal/${{ matrix.package }} -run '^$' -fuzz '^${{ matrix.test }}$' -fuzztime 15m -fuzzminimizetime 10x -timeout 30m
+
+      # Commit the file to keep the input: every go test runs it from then on.
+      - name: Keep the input that failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.test }}
+          path: internal/${{ matrix.package }}/testdata/fuzz
+          if-no-files-found: ignore
+
+  race:
+    name: Race detector
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run the tests of stored data
+        run: go test -race -tags=integration -count=1 -timeout=20m ./internal/statsstore/... ./internal/metricstore ./internal/store/... ./internal/rundelete ./internal/projectfiles ./internal/storage

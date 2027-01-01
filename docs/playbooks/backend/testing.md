@@ -132,8 +132,10 @@
 - Delete lint: `make lint` runs `scripts/check-delete.sh`
   ([retention-deletion](../../architecture/components.md#retention-deletion)); deleting the
   files of a run or project outside `internal/projectfiles` fails it.
-- Fuzz tests run their kept inputs with every `go test`. After a change to what they
-  cover, search longer, for example
+- Fuzz tests run their kept inputs with every `go test`, and `.github/workflows/nightly.yml`
+  searches for new ones every night; add a new fuzz test to its list. An input that fails there is an
+  artifact of the run: commit it with the fix. After a change to what they cover, search yourself,
+  for example
   `go test ./internal/storage -run '^$' -fuzz FuzzLocalStoreIsAnObjectStore -fuzztime 1m`.
 - What deletes runs is tested with steps in any order against a model
   (`internal/rundelete/order_test.go`). Add a step there for whatever new thing uses a run or keeps it.

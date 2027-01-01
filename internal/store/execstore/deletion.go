@@ -203,9 +203,45 @@ func (r *Repos) FilesDeleted(ctx context.Context, projectID, id string, at time.
 	})
 }
 
-// DeleteRun removes a run marked 'run' and the rows that are part of it, in one
-// transaction. It is the last step: until then the row says what is left.
+// metricsBatch is how many metrics one statement deletes. A run can have a million,
+// and a SQLite file has one connection: in one statement they would stop the
+// whole server for seconds.
+const metricsBatch = 1000
+
+// deleteMetrics deletes the metrics that match where, in batches.
+func (r *Repos) deleteMetrics(ctx context.Context, where string, args ...any) error {
+	for {
+		var n int64
+		err := r.Executor().Run(ctx, store.PrimarySource, func(ctx context.Context, db *sqlx.DB) error {
+			res, err := db.ExecContext(ctx, db.Rebind(`DELETE FROM run_metrics WHERE id IN (SELECT id FROM run_metrics WHERE `+where+` LIMIT ?)`), append(slices.Clone(args), metricsBatch)...)
+			if err != nil {
+				return err
+			}
+			n, err = res.RowsAffected()
+			return err
+		})
+		if err != nil || n < metricsBatch {
+			return err
+		}
+	}
+}
+
+// DeleteProject removes the project's row, with which its other rows go, after
+// its metrics.
+func (r *Repos) DeleteProject(ctx context.Context, projectID string) error {
+	if err := r.deleteMetrics(ctx, `project_id=?`, projectID); err != nil {
+		return err
+	}
+	return r.Project.Delete(ctx, projectID)
+}
+
+// DeleteRun removes a run marked 'run': its metrics, then its row and the others
+// that are part of it, in one transaction. That is the last step: until then the
+// row says what is left.
 func (r *Repos) DeleteRun(ctx context.Context, projectID, id string) error {
+	if err := r.deleteMetrics(ctx, `project_id=? AND run_id=? AND EXISTS (SELECT 1 FROM runs WHERE project_id=? AND id=? AND deletion='run')`, projectID, id, projectID, id); err != nil {
+		return err
+	}
 	return sqlxadapter.RunTx(r.Executor(), ctx, store.PrimarySource, func(ctx context.Context, tx *sqlx.Tx) error {
 		res, err := tx.ExecContext(ctx, tx.Rebind(`DELETE FROM runs WHERE project_id=? AND id=? AND deletion='run'`), projectID, id)
 		if err != nil {

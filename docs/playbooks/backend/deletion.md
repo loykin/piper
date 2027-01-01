@@ -55,6 +55,10 @@ not held, then its files go, and its row last, with its metrics in the same data
 continued by the next. Whoever writes a row that needs the files of a run calls `runsql.Use` in the
 same transaction; it answers `run.ErrDeleted`, a 409, when the run is marked.
 
+Nothing deletes an unbounded number of rows in one statement: a SQLite file has one connection, and a
+run with a million metrics stopped every other request for 7 seconds. `DeleteRun` and `DeleteProject`
+(`internal/store/execstore/deletion.go`) delete metrics in batches, before the row.
+
 Metrics in a store of their own (`stats.metrics.url`) are not deleted: Piper only writes and reads
 there, and the policy of the store drops old ones. So no delete waits for that store.
 
@@ -96,7 +100,7 @@ the tunnel dispatch. It runs, in order, and any error aborts the delete:
    `storage.DeletePrefix(objectkey.Project(p))`, then remove the
    `objectkey.Project(p)` directories under the local work, cache and prepared
    roots (`objectkey.WorkRoot`, `CacheRoot`, `PreparedRoot`).
-3. The owner's `projects` row delete; every project-owned execution table
+3. `execstore.Repos.DeleteProject`: the metrics, then the owner's `projects` row; every project-owned execution table
    goes with it through `ON DELETE CASCADE`. The
    history tables keep no FK and follow retention (above).
 

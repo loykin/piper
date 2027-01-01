@@ -3,6 +3,17 @@
 Piper keeps metrics in its database, SQLite or PostgreSQL. When they are too many for it, or you
 run one of these stores already, they can go there. Everything else stays in the database.
 
+| Metrics in all | Where |
+|---|---|
+| up to some hundred thousand | SQLite, the default |
+| some million | PostgreSQL |
+| more, or kept for years | a store of their own |
+
+These are no limits, but what we saw with 2.2 million: SQLite does one thing at a time, so to delete
+a run with a million metrics takes it half a minute, and a request in between may wait for about a
+second. PostgreSQL takes one or two seconds and no request waits. Piper does not partition its own
+tables. Partitions, and how long they are kept, are for the store of their own, where you set them.
+
 ```yaml
 stats:
   spool:

@@ -18,6 +18,15 @@ func TestDeletion_SQLite(t *testing.T) {
 	storetest.Deletion(t, repos)
 }
 
+func TestDeletionOfManyMetrics_SQLite(t *testing.T) {
+	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = repos.Close() })
+	storetest.DeletionOfManyMetrics(t, repos)
+}
+
 func TestRecords_SQLite(t *testing.T) {
 	repos, err := execstore.Open(store.DBConfig{Path: ":memory:"})
 	if err != nil {

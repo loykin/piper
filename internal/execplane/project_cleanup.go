@@ -57,7 +57,7 @@ func (p *App) DeleteProject(ctx context.Context, projectID string) error {
 	if err := p.files.DeleteProject(ctx, projectID); err != nil {
 		return fmt.Errorf("remove project storage: %w", err)
 	}
-	if err := p.repos.Project.Delete(ctx, projectID); err != nil {
+	if err := p.repos.DeleteProject(ctx, projectID); err != nil {
 		return fmt.Errorf("delete project row: %w", err)
 	}
 	return nil

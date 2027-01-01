@@ -115,7 +115,7 @@ func ProjectMutationRepoSuite(t *testing.T, repo projectclient.MutationRepositor
 	// same key is allowed to reclaim and re-run it. Time is simulated via
 	// the CreatedAt each attempt supplies (matching how the real caller
 	// stamps CreatedAt with time.Now() on every attempt), not by sleeping.
-	t0 := time.Now().UTC()
+	t0 := time.Now().UTC().Truncate(time.Microsecond) // what PostgreSQL keeps
 	stuck := &projectclient.Mutation{ProjectID: projectID, Key: "mutation-b", RequestHash: "hash-b", OperationID: "op-first", CreatedAt: t0}
 	if _, claimed, err := repo.Claim(ctx, stuck); err != nil || !claimed {
 		t.Fatalf("initial stuck Claim=%v %v", claimed, err)

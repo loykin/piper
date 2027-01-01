@@ -257,7 +257,8 @@ func scheduleOnce(t *testing.T, projects project.ExecutionRepository, schedules 
 		t.Fatal(err)
 	}
 
-	expectedAt := time.Date(2026, 6, 28, 1, 0, 0, 0, time.UTC)
+	// "Now" on Linux has nanoseconds, which PostgreSQL does not keep.
+	expectedAt := time.Date(2026, 6, 28, 1, 0, 0, 91_627_624, time.UTC)
 	lastRunAt := time.Date(2026, 6, 28, 1, 0, 3, 0, time.UTC)
 	sc := &schedule.Schedule{
 		ProjectID:    projectID,
@@ -293,7 +294,7 @@ func scheduleOnce(t *testing.T, projects project.ExecutionRepository, schedules 
 	}
 	// The requested run time stays recorded (it is what "Scheduled At"
 	// shows); LastRunAt says when it actually fired.
-	if !got.NextRunAt.Equal(expectedAt) {
+	if got.NextRunAt.Sub(expectedAt).Abs() > time.Microsecond {
 		t.Fatalf("NextRunAt = %v, want the requested %v", got.NextRunAt, expectedAt)
 	}
 

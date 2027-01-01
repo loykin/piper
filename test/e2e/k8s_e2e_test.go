@@ -127,7 +127,7 @@ spec:
 // subscribes to) was inserted on every single restart, for every already-
 // finished Job still present in the cluster.
 //
-// The fix (Queue.CompleteApplied, wired into the `complete` closure) gates
+// The fix (Queue.CompleteRecording, wired into the `complete` closure) gates
 // persistTaskMetrics on whether Complete actually transitioned the step —
 // this test runs a pipeline step to success, records the metric row count,
 // restarts piper-server while the Succeeded Job is still there, and

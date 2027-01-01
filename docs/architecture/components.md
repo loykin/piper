@@ -253,7 +253,7 @@ Pipeline runs from submission to terminal status. Sub-nodes below.
   every 10 s and reports each one that ended or is gone; `k8slauncher` only
   makes API calls and remembers nothing.
 - **Interfaces**: `Queue.Add`/`Recover` (a run the queue already tracks is
-  left as it is); `Queue.Complete`/`CompleteApplied` (the only result path);
+  left as it is); `Queue.Complete`/`CompleteRecording` (the only result path);
   calls `queue.ExecutionBackend` (`Dispatch`, `Resume`, `CancelRun`),
   implemented by `internal/pipelinedispatch`. `Dispatch` answers at once: an
   error means only that the runtime has no room now, and the step stays ready

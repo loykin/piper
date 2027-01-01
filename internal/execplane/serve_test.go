@@ -31,7 +31,7 @@ type fakeRunRepo struct {
 	err       error
 }
 
-func (r *fakeRunRepo) ListPipelines(context.Context, string, string, listing.Query) (listing.Page[run.PipelineSummary], error) {
+func (r *fakeRunRepo) ListPipelines(context.Context, string, string, string, listing.Query) (listing.Page[run.PipelineSummary], error) {
 	return listing.Page[run.PipelineSummary]{}, nil
 }
 

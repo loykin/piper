@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -86,7 +87,7 @@ func (r *memoryRunRepo) Delete(context.Context, string, string) error { return n
 func (r *memoryRunRepo) GetLatestSuccessful(context.Context, string, string) (*run.Run, error) {
 	return nil, nil
 }
-func (r *memoryRunRepo) ListPipelines(context.Context, string, string, listing.Query) (listing.Page[run.PipelineSummary], error) {
+func (r *memoryRunRepo) ListPipelines(context.Context, string, string, string, listing.Query) (listing.Page[run.PipelineSummary], error) {
 	return listing.Page[run.PipelineSummary]{}, nil
 }
 
@@ -992,6 +993,37 @@ func TestCompleteDuplicateResultIsIgnored(t *testing.T) {
 	// second identical result must be silently accepted (idempotent)
 	if err := q.Complete(ctx, result); err != nil {
 		t.Fatalf("duplicate complete returned error: %v", err)
+	}
+}
+
+// endingRuns tells when the end of a run is written.
+type endingRuns struct {
+	memoryRunRepo
+	ended func()
+}
+
+func (r *endingRuns) FinalizeStatusCAS(ctx context.Context, projectID, id, status string, endedAt *time.Time) (bool, error) {
+	r.ended()
+	return r.memoryRunRepo.FinalizeStatusCAS(ctx, projectID, id, status, endedAt)
+}
+
+func TestCompleteRecordsOnceBeforeTheRunEnds(t *testing.T) {
+	ctx := context.Background()
+	pl := singleStepPipeline("rec")
+	dag, _ := pipeline.BuildDAG(pl)
+	var order []string
+	q := NewQueue(ctx, &endingRuns{ended: func() { order = append(order, "end") }}, &memoryStepRepo{})
+	q.Add(ctx, RunInput{ProjectID: "project-a", Pipeline: pl, DAG: dag, RunID: "run-rec"})
+	task := q.takeReadyTask("")
+	now := time.Now()
+	result := proto.TaskResult{TaskID: task.ID, Status: proto.TaskStatusDone, StartedAt: now, EndedAt: now, Attempt: 1}
+	for range 2 {
+		if err := q.CompleteRecording(ctx, result, func(context.Context) { order = append(order, "record") }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(order, []string{"record", "end"}) {
+		t.Errorf("order = %v", order)
 	}
 }
 

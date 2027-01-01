@@ -83,7 +83,7 @@ Which component writes which run, step and other state today is in
   queue does not have (`FailRun`, and `Cancel` of an untracked run); the CAS
   leaves an already-terminal run alone, and then nothing is emitted.
 - Every runtime (`k8s`, `docker`, `baremetal`) reports task completion through
-  the same `Queue.Complete` / `CompleteApplied` validation path — there is no
+  the same `Queue.Complete` / `CompleteRecording` validation path — there is no
   second, looser path to mutate state. `completeLocked` rejects a report that
   doesn't come from the runtime the task was assigned to, ignores duplicate
   and stale-attempt reports, and returns an error for a report from a future

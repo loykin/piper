@@ -274,7 +274,7 @@ func (r *fakeRunRepo) List(_ context.Context, projectID string, _ run.RunFilter)
 	}
 	return listing.All(out), nil
 }
-func (r *fakeRunRepo) ListPipelines(context.Context, string, string, listing.Query) (listing.Page[run.PipelineSummary], error) {
+func (r *fakeRunRepo) ListPipelines(context.Context, string, string, string, listing.Query) (listing.Page[run.PipelineSummary], error) {
 	return listing.Page[run.PipelineSummary]{}, nil
 }
 

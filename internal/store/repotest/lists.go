@@ -213,10 +213,22 @@ func ListRowSuite(t *testing.T, repos *execstore.Repos) {
 		t.Errorf("runs of the schedule: %+v of %d", runs.Items, runs.Total)
 	}
 	for status, want := range map[string][]string{"": {"report", "train"}, run.StatusSuccess: {"train"}} {
-		got, err := repos.Run.ListPipelines(ctx, p, status, listing.Query{})
+		got, err := repos.Run.ListPipelines(ctx, p, "", status, listing.Query{})
 		check(err)
 		if n := listing.Map(got, func(s run.PipelineSummary) string { return s.Name }); !slices.Equal(n.Items, want) || got.Total != len(want) {
 			t.Errorf("pipelines with a run of status %q: %q of %d", status, n.Items, got.Total)
+		}
+	}
+	if one, err := repos.Run.ListPipelines(ctx, p, "train", "", listing.Query{Limit: 1}); err != nil || one.Total != 1 || one.Items[0].Name != "train" {
+		t.Errorf("one pipeline: %+v, %v", one, err)
+	}
+
+	// What never ran comes after what ran last, on every database.
+	ran := at.Add(-time.Hour)
+	check(repos.Schedule.Create(ctx, &schedule.Schedule{ProjectID: p, ID: "rows-ran", Name: "ran", PipelineYAML: "kind: Pipeline", ScheduleType: schedule.TypeCron, NextRunAt: at, LastRunAt: &ran, CreatedAt: at, UpdatedAt: at}))
+	for sort, want := range map[string]string{"last_run_at": "nightly", "-last_run_at": "ran"} {
+		if got, err := repos.Schedule.List(ctx, p, listing.Query{Sort: sort}); err != nil || got.Items[0].Name != want {
+			t.Errorf("schedules by %s: %+v, %v; want %s first", sort, got.Items, err, want)
 		}
 	}
 

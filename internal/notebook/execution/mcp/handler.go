@@ -35,7 +35,7 @@ To run an experiment:
 2. Ask for the runs with piper_start_runs, all of a comparison in one call under one experiment name.
 3. If the answer is awaiting_approval, a project admin has to approve it on the project's Agent Access page. Tell the user so. You cannot approve it.
 4. Follow with piper_get_run_request until it is started, then piper_list_runs with the experiment.
-5. Compare the parameters and metrics in piper_list_runs. Metrics follow a few seconds after a run ends, so read again when a run has none yet. For a failed run read piper_get_run and piper_read_step_log; for its files piper_list_run_artifacts, piper_read_run_artifact and piper_read_run_table.
+5. Compare the parameters and metrics in piper_list_runs. For a failed run read piper_get_run and piper_read_step_log; for its files piper_list_run_artifacts, piper_read_run_artifact and piper_read_run_table.
 6. Leave the comparison for people with piper_save_experiment_charts.
 
 Notebook code runs with piper_execute_notebook or piper_execute_cell on a running server; piper_start_notebook_server starts a stopped one. It follows the same approval.

@@ -387,43 +387,36 @@ func (q *Queue) recoverLocked(ctx context.Context, in RunInput, recovered []Reco
 
 // Complete records the task result and processes downstream steps.
 func (q *Queue) Complete(ctx context.Context, result proto.TaskResult) error {
-	err, _, outcome := q.completeLocked(ctx, result)
+	return q.CompleteRecording(ctx, result, nil)
+}
+
+// CompleteRecording is Complete, and calls record for a result that changes the
+// step, before its end or that of the run is written: who sees a run end finds
+// what record stored. A duplicate or stale report does not call it.
+func (q *Queue) CompleteRecording(ctx context.Context, result proto.TaskResult, record func(context.Context)) error {
+	err, outcome := q.completeLocked(ctx, result, record)
 	flushPending(ctx, outcome)
 	return err
 }
 
-// CompleteApplied is like Complete but additionally reports whether the
-// result produced a real state transition, as opposed to being ignored
-// because the step was already terminal (a duplicate/stale report).
-// Callers that perform side effects alongside completion (persisting metrics,
-// publishing events) must gate those side effects on `applied` so they stay idempotent the same way step/run state
-// already is — persisting unconditionally before calling Complete lets a
-// duplicate report re-trigger those side effects even though Complete
-// itself correctly no-ops.
-func (q *Queue) CompleteApplied(ctx context.Context, result proto.TaskResult) (applied bool, err error) {
-	err, applied, outcome := q.completeLocked(ctx, result)
-	flushPending(ctx, outcome)
-	return applied, err
-}
-
-func (q *Queue) completeLocked(ctx context.Context, result proto.TaskResult) (error, bool, pendingOutcome) {
+func (q *Queue) completeLocked(ctx context.Context, result proto.TaskResult, record func(context.Context)) (error, pendingOutcome) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
 	runID, stepName, err := SplitTaskID(result.TaskID)
 	if err != nil {
-		return err, false, q.takePendingLocked()
+		return err, q.takePendingLocked()
 	}
 
 	r, ok := q.runs[runID]
 	if !ok {
 		// Run was removed from the in-memory queue (completed, failed, or canceled).
 		// Treat any late result as idempotent rather than an error.
-		return nil, false, q.takePendingLocked()
+		return nil, q.takePendingLocked()
 	}
 	entry, ok := r.tasks[stepName]
 	if !ok {
-		return fmt.Errorf("step %s not found in run %s", stepName, runID), false, q.takePendingLocked()
+		return fmt.Errorf("step %s not found in run %s", stepName, runID), q.takePendingLocked()
 	}
 	resultAttempt := result.Attempt
 	if resultAttempt == 0 {
@@ -433,22 +426,29 @@ func (q *Queue) completeLocked(ctx context.Context, result proto.TaskResult) (er
 	// Idempotency: ignore duplicate result for an already-terminal step.
 	switch entry.status {
 	case taskDone, taskFailed, taskSkipped, taskCanceled:
-		return nil, false, q.takePendingLocked()
+		return nil, q.takePendingLocked()
 	}
 
 	// Stale result: arrived late from a previous attempt.
 	if entry.attempts > 0 && resultAttempt < entry.attempts {
 		slog.Warn("stale task result ignored", "task_id", result.TaskID, "result_attempt", resultAttempt, "current_attempt", entry.attempts)
-		return nil, false, q.takePendingLocked()
+		return nil, q.takePendingLocked()
 	}
 
 	// Future attempt: should never happen in normal flow.
 	if resultAttempt > entry.attempts {
-		return fmt.Errorf("task %s: result attempt %d exceeds current attempt %d", result.TaskID, resultAttempt, entry.attempts), false, q.takePendingLocked()
+		return fmt.Errorf("task %s: result attempt %d exceeds current attempt %d", result.TaskID, resultAttempt, entry.attempts), q.takePendingLocked()
 	}
 
 	if entry.attempts == 0 {
 		entry.attempts = resultAttempt
+	}
+
+	if record != nil {
+		q.appendWrite("record "+result.TaskID, func(ctx context.Context) error {
+			record(ctx)
+			return nil
+		})
 	}
 
 	endedAt := result.EndedAt
@@ -483,7 +483,7 @@ func (q *Queue) completeLocked(ctx context.Context, result proto.TaskResult) (er
 		q.failOrRetryLocked(ctx, r, entry, result.Error, entry.startedAt, endedAt)
 	}
 
-	return nil, true, q.takePendingLocked()
+	return nil, q.takePendingLocked()
 }
 
 // failOrRetryLocked marks entry retrying (if attempts remain) or terminally

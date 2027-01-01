@@ -220,10 +220,7 @@ func (h *Handler) listPipelines(c *gin.Context) {
 	if !ok {
 		return
 	}
-	page, err := h.deps.Runs.ListPipelines(c.Request.Context(), projectID(c), c.Query("status"), q)
-	if name := filter.PipelineName; name != "" { // the caller may see this one only
-		page = listing.All(slices.DeleteFunc(page.Items, func(p PipelineSummary) bool { return p.Name != name }))
-	}
+	page, err := h.deps.Runs.ListPipelines(c.Request.Context(), projectID(c), filter.PipelineName, c.Query("status"), q)
 	httpx.WriteList(c, page, err, NewPipelineSummaryResponses)
 }
 

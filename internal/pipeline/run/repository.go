@@ -20,9 +20,9 @@ type Repository interface {
 	Get(ctx context.Context, projectID, id string) (*Run, error)
 	List(ctx context.Context, projectID string, filter RunFilter) (listing.Page[*Run], error)
 	ListExperiments(ctx context.Context, projectID string, filter ExperimentFilter) (listing.Page[ExperimentSummary], error)
-	// ListPipelines returns the pipelines that have a run with status, "" for
+	// ListPipelines returns the pipelines, or the one called name, that have a run with status, "" for
 	// any, by name.
-	ListPipelines(ctx context.Context, projectID, status string, q listing.Query) (listing.Page[PipelineSummary], error)
+	ListPipelines(ctx context.Context, projectID, name, status string, q listing.Query) (listing.Page[PipelineSummary], error)
 	// Rename sets the run's name; for no such run it does nothing.
 	Rename(ctx context.Context, projectID, id, name string) error
 	// SetKeep marks a run Keep, or takes the mark back; run.ErrDeleted when all of

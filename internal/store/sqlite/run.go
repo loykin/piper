@@ -61,8 +61,8 @@ func (r *runRepo) ListExperiments(ctx context.Context, projectID string, f run.E
 	return listsql.Read[run.ExperimentSummary](ctx, r, experiments, "*", where, f.Query)
 }
 
-func (r *runRepo) ListPipelines(ctx context.Context, projectID, status string, q listing.Query) (listing.Page[run.PipelineSummary], error) {
-	pipelines, where := listsql.Pipelines(projectID, status, "MAX(started_at)")
+func (r *runRepo) ListPipelines(ctx context.Context, projectID, name, status string, q listing.Query) (listing.Page[run.PipelineSummary], error) {
+	pipelines, where := listsql.Pipelines(projectID, name, status, "MAX(started_at)")
 	return listsql.Read[run.PipelineSummary](ctx, r, pipelines, "*", where, q)
 }
 

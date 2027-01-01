@@ -81,9 +81,10 @@ func Select[T any](ctx context.Context, db *sqlx.DB, l List, columns string, whe
 		if !ok {
 			return listing.Page[T]{}, listing.ErrSort
 		}
-		direction := " ASC"
+		// Without a word about NULL the databases differ.
+		direction := " ASC NULLS FIRST"
 		if descending {
-			direction = " DESC"
+			direction = " DESC NULLS LAST"
 		}
 		order = column + direction
 		if column != l.Key {

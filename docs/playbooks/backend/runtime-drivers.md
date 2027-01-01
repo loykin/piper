@@ -31,7 +31,7 @@ Rules shared by every direct-runtime driver. Domain-specific rules are in [pipel
 ## Lifecycle and reporting
 
 - Direct runtime results still enter through the queue's completion path
-  (`Queue.CompleteApplied`, wired in `internal/execplane/runtime_composition.go`);
+  (`Queue.CompleteRecording`, wired in `internal/execplane/runtime_composition.go`);
   the runtime must not write run/step repositories or finalize runs itself.
   This applies uniformly across `internal/pipelinedispatch`'s `K8sBackend`,
   `DockerBackend`, and `BaremetalBackend`: they wrap

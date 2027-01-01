@@ -552,7 +552,7 @@ func metricsTTL(cfg StatsBackendConfig) time.Duration {
 // persistTaskMetrics writes a completed task's structured metrics (populated
 // by the runner from the step's metrics file, see
 // internal/pipeline/worker/agent/runner.go's readFinalMetrics) to the metric
-// store before the result reaches Queue.Complete.
+// store (Queue.CompleteRecording).
 func persistTaskMetrics(ctx context.Context, stats *statsstore.Store, publisher event.Publisher, result proto.TaskResult) {
 	if len(result.Metrics) == 0 {
 		return

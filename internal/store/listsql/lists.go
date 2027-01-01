@@ -92,10 +92,10 @@ func Experiments(projectID, pipelineName, latest string) (List, Where) {
 		Sort: same("name", "runs", "success", "failed", "running", "latest"), Order: "latest DESC, name", Key: "name"}, Where{from: inner.args}
 }
 
-// Pipelines is the names of the pipelines that have runs with status, "" for
-// any, and the last start of one.
-func Pipelines(projectID, status, latest string) (List, Where) {
-	inner := InProject(projectID).Equal("status", status)
+// Pipelines is the names of the pipelines, or of the one called name, that have
+// runs with status, "" for any, and the last start of one.
+func Pipelines(projectID, name, status, latest string) (List, Where) {
+	inner := InProject(projectID).Equal("pipeline_name", name).Equal("status", status)
 	from := "(SELECT pipeline_name AS name, " + latest + " AS latest FROM runs" + inner.sql() + " GROUP BY pipeline_name) pipelines"
 	return List{From: from, Search: []string{"name"}, Sort: same("name", "latest"), Order: "name", Key: "name"}, Where{from: inner.args}
 }

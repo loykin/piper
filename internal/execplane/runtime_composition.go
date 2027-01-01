@@ -373,16 +373,10 @@ type pipelineRuntime struct {
 
 func composePipelineRuntime(cfg Config, prepareStep func(context.Context, *proto.Task) (access.StepPlan, error), store storage.Store, stats *statsstore.Store, q *queue.Queue, publisher event.Publisher) (pipelineRuntime, error) {
 	complete := func(result proto.TaskResult) error {
-		applied, err := q.CompleteApplied(context.Background(), result)
-		if applied {
-			// Only persist metrics/publish metric.recorded for a report that
-			// actually transitioned the step — a duplicate report for an
-			// already-terminal step must not re-insert metrics or
-			// re-trigger metric-based Alert Rule notifications.
-			persistTaskMetrics(context.Background(), stats, publisher, result)
-			persistLogMetrics(context.Background(), store, stats, publisher, result)
-		}
-		return err
+		return q.CompleteRecording(context.Background(), result, func(ctx context.Context) {
+			persistTaskMetrics(ctx, stats, publisher, result)
+			persistLogMetrics(ctx, store, stats, publisher, result)
+		})
 	}
 
 	switch cfg.Runtime.Type {

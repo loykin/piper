@@ -74,7 +74,7 @@ func (f *fakeRuns) List(_ context.Context, _ string, filter RunFilter) (listing.
 	return listing.All(f.runs), nil
 }
 
-func (f *fakeRuns) ListPipelines(context.Context, string, string, listing.Query) (listing.Page[PipelineSummary], error) {
+func (f *fakeRuns) ListPipelines(context.Context, string, string, string, listing.Query) (listing.Page[PipelineSummary], error) {
 	return listing.Page[PipelineSummary]{}, nil
 }
 

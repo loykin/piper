@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -95,12 +96,32 @@ func pointTime(p MetricPoint) time.Time {
 	return p.Ts.Truncate(time.Microsecond).Add(time.Duration(p.ID % 1000))
 }
 
+// isTag tells whether InfluxDB can hold v as a tag. One it cannot hold makes it
+// refuse all that is written with it.
+func isTag(v string) bool {
+	return v != "" && len(v) <= 1<<14 && !strings.HasSuffix(v, `\`) && !strings.Contains(v, "\n")
+}
+
+// AppendMetrics drops the points that InfluxDB would never take, with a warning:
+// sent again and again they would hold up all that come after them.
 func (b *influxBackend) AppendMetrics(ctx context.Context, points []MetricPoint) error {
 	var body bytes.Buffer
 	for _, p := range points {
+		if !isTag(p.ProjectID) || !isTag(p.RunID) || !isTag(p.StepName) || !isTag(p.Key) {
+			slog.Warn("metric dropped: InfluxDB cannot hold its name", "project_id", p.ProjectID, "run_id", p.RunID, "step", p.StepName, "key", p.Key[:min(len(p.Key), 100)])
+			continue
+		}
 		fmt.Fprintf(&body, "run_metrics,project_id=%s,run_id=%s,step_name=%s,key=%s value=%s,id=%di,event_id=%s %d\n", influxEscape(p.ProjectID), influxEscape(p.RunID), influxEscape(p.StepName), influxEscape(p.Key), strconv.FormatFloat(p.Value, 'g', -1, 64), p.ID, fluxQuote(p.EventID), pointTime(p).UnixNano())
 	}
+	if body.Len() == 0 {
+		return nil
+	}
 	_, err := b.http.request(ctx, http.MethodPost, "api/v2/write", url.Values{"org": {b.org}, "bucket": {b.bucket}, "precision": {"ns"}}, body.Bytes(), "text/plain")
+	var status *statusError
+	if errors.As(err, &status) && status.code == http.StatusUnprocessableEntity { // the others are written
+		slog.Warn("metrics dropped: InfluxDB refused them", "run_id", points[0].RunID, "reason", status.body)
+		return nil
+	}
 	return err
 }
 

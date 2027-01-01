@@ -346,6 +346,12 @@ the 15 s of a request to delete. InfluxDB keeps one point for each time of a
 series, so the time is stored to the microsecond and the nanoseconds hold
 `id % 1000`, which tells apart the points of one microsecond.
 
+A point InfluxDB never takes is dropped with a warning in the server's log, as
+it would hold up every later one in the spool: a name that is empty, ends in a
+backslash, holds a line break or is longer than 16 KiB (one such makes InfluxDB
+refuse the whole batch), and a time older than the bucket's retention (HTTP 422,
+where the others are written). Every other failure is tried again.
+
 ## 8. What's live-verified (this round)
 
 All of the following was exercised against real, locally-run Docker
@@ -517,9 +523,6 @@ aspirational.
   metal): the bucket is made, metrics of a run are read back in order, points
   wait while InfluxDB is down and arrive when it is back, and deleting a
   project or an expired run deletes its metrics.
-- **A point that a backend refuses for good** (InfluxDB: a name that ends in a
-  backslash or holds a line break, a time older than the bucket's retention)
-  stays first in the spool, and no later point is delivered.
 - **Elasticsearch's rollover-based per-document retention** was not built
   or tested — see §7.1 and §10.
 - **Multi-Member federation** (a Home routing `GET .../logs` to a remote
@@ -568,8 +571,7 @@ For whoever picks this up next:
    a log-only backend distinct from a metric store, Loki is the obvious
    next adapter, following the same `httpBackend` pattern as the three
    existing ones.
-4. **Points refused for good** (§8.6): what the spool does with them is open.
-5. **Federation-aware live QA** — a Home routing to a Member whose stats
+4. **Federation-aware live QA** — a Home routing to a Member whose stats
    backend is external, per `docs/playbooks/qa/adversarial-qa.md`'s standard
    of exercising each real deployment shape rather than a single
    standalone install.

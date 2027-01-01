@@ -250,6 +250,43 @@ func TestManagedRetentionConfiguresNativePolicies(t *testing.T) {
 	})
 }
 
+// A point InfluxDB never takes is dropped and the others are written; what a
+// later try may mend is an error, so that the spool sends it again.
+func TestInfluxDropsWhatItNeverTakes(t *testing.T) {
+	var body string
+	answer := http.StatusNoContent
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		body = string(data)
+		w.WriteHeader(answer)
+	}))
+	defer server.Close()
+	b, err := openInfluxDB(backendURL(server.URL, "influxdb", "piper?org=acme"), Login{}, 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var points []MetricPoint
+	for i, key := range []string{"first", `end\`, "a\nb", "", strings.Repeat("k", 70000), "last"} {
+		points = append(points, MetricPoint{ID: int64(i + 1), ProjectID: "p", RunID: "r", StepName: "s", Key: key, Ts: time.Now()})
+	}
+	if err = b.AppendMetrics(context.Background(), points); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(body, "\n") != 2 || !strings.Contains(body, "key=first ") || !strings.Contains(body, "key=last ") {
+		t.Fatalf("written: %.300s", body)
+	}
+	body = ""
+	if err = b.AppendMetrics(context.Background(), points[1:3]); err != nil || body != "" {
+		t.Fatalf("nothing to write: %q %v", body, err)
+	}
+	for code, dropped := range map[int]bool{422: true, 400: false, 401: false, 404: false, 429: false, 503: false} {
+		answer = code
+		if err = b.AppendMetrics(context.Background(), points[:1]); (err == nil) != dropped {
+			t.Errorf("HTTP %d: %v", code, err)
+		}
+	}
+}
+
 // InfluxDB answers 404, not an empty list, when no bucket has the name.
 func TestInfluxCreatesMissingBucket(t *testing.T) {
 	var created string

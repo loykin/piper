@@ -31,7 +31,7 @@ function InstallationLink() {
   const owner = projects.find(project => project.id === projectId)?.owner_member_id
   if (!systemAdmin || !owner) return null
   return (
-    <p className="text-sm text-muted-foreground">
+    <p className="mb-4 text-sm text-muted-foreground">
       The periods of the installation are in the config file of {owner}: <Link className="underline underline-offset-2" to={`/settings?member=${encodeURIComponent(owner)}`}>its settings</Link>.
     </p>
   )

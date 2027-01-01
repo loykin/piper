@@ -559,12 +559,14 @@ test('what the pipeline says of its metrics is on the page, and several are draw
 
   const stacked = page.getByRole('region', { name: 'Missed, Found', exact: true })
   const plot = stacked.getByRole('img', { name: 'Missed, Found by run' }).locator('.u-over')
-  await plot.scrollIntoViewIfNeeded()
-  // The runs stand as in the table: the third at the bottom, where Missed has no value.
-  const box = (await plot.boundingBox())!
-  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 5 / 6)
   const tooltip = page.locator('[popover]')
-  await expect(tooltip).toContainText('Missed—')
+  await expect(async () => { // the chart is drawn anew while the page loads
+    await plot.scrollIntoViewIfNeeded()
+    // The runs stand as in the table: the third at the bottom, where Missed has no value.
+    const box = (await plot.boundingBox())!
+    await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 5 / 6)
+    await expect(tooltip).toContainText('Missed—', { timeout: 1000 })
+  }).toPass()
   await expect(tooltip).toContainText('Found94%')
   const toggle = stacked.getByRole('button', { name: 'Show Missed' })
   await toggle.click()

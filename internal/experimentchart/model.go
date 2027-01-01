@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -89,8 +90,11 @@ type Chart struct {
 	Series string `json:"series,omitempty"`
 	// Goal is of bars, and empty when what the pipeline declares of the metric
 	// goes, or else the page's guess from its name.
-	Goal   string `json:"goal,omitempty"`
-	Layout Layout `json:"layout"`
+	Goal string `json:"goal,omitempty"`
+	// Colors is #rrggbb of some of what has a name in a stacked, grouped, pie or
+	// line: the metric or column as in Y, the value of Series, or the slice.
+	Colors map[string]string `json:"colors,omitempty"`
+	Layout Layout            `json:"layout"`
 }
 
 // Layout is a place on the grid, in columns and rows.
@@ -213,6 +217,23 @@ func (c Chart) checkFile() error {
 	return nil
 }
 
+var color = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+func (c Chart) checkColors() error {
+	if len(c.Colors) > 0 && !slices.Contains([]string{TypeStacked, TypeGrouped, TypePie, TypeLine}, c.Type) {
+		return fmt.Errorf("%s has no colors to choose", c.Type)
+	}
+	if len(c.Colors) > maxColumns {
+		return fmt.Errorf("more than %d colors", maxColumns)
+	}
+	for name, value := range c.Colors {
+		if len(name) > maxText || !color.MatchString(value) {
+			return fmt.Errorf("color of %.50q must be #rrggbb", name)
+		}
+	}
+	return nil
+}
+
 func (c Chart) check() error {
 	switch {
 	case c.ID == "" || len(c.ID) > maxText:
@@ -225,6 +246,9 @@ func (c Chart) check() error {
 		return fmt.Errorf("only %s have a goal", TypeBars)
 	case !slices.Contains(types, c.Type):
 		return fmt.Errorf("type must be one of %s", strings.Join(types, ", "))
+	}
+	if err := c.checkColors(); err != nil {
+		return err
 	}
 	for i, y := range c.Y {
 		if slices.Contains(c.Y[:i], y) {

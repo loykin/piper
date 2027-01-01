@@ -9,7 +9,9 @@ import { useProjectId } from '@/features/projects/context'
 import { runtimeLabel } from '@/features/system/runtime'
 import { errorMessage } from '@/lib/format'
 import { useNavigate } from '@/lib/router'
+import { LeaveDialog } from '@/shared/components/LeaveDialog'
 import { PageCrumbs } from '@/shared/components/PageCrumbs'
+import { useMediaQuery } from '@/shared/hooks/useMediaQuery'
 import { toneText } from '@/shared/status'
 import { designable } from '../../draft'
 import { STEP_DRAG_TYPE, type PipelineDefaultsDraft, type PipelineSourceDraft, type PipelineTaskType } from '../../editor'
@@ -68,6 +70,8 @@ export function TemplateEditor({ title, initialYaml, volumeId, source, serverRun
   const editingIndex = tasks.findIndex(t => t.id === openId)
   const editingTask = editingIndex >= 0 ? tasks[editingIndex] : null
   const canBrowse = !!volumeId
+  /** Too narrow for the canvas between both panes. */
+  const narrow = useMediaQuery('(max-width: 1279px)')
   const designProblem = designChecked && activeTab === 'design' ? problem : ''
 
   function canAddTask(type: PipelineTaskType) {
@@ -107,7 +111,7 @@ export function TemplateEditor({ title, initialYaml, volumeId, source, serverRun
     try {
       const created = await createPipeline({ yaml: draft.yaml, volume_id: volumeId || undefined })
       setSubmitModalOpen(false)
-      void navigate(`/projects/${projectId}/pipelines?name=${encodeURIComponent(created.name)}`)
+      void navigate(`/projects/${projectId}/pipelines?name=${encodeURIComponent(created.name)}`, { ignoreBlocker: true })
     } catch (err) {
       setError(errorMessage(err))
     }
@@ -143,6 +147,8 @@ export function TemplateEditor({ title, initialYaml, volumeId, source, serverRun
         minRightPaneWidth={280}
         maxRightPaneWidth={520}
         leftPaneLabel="Task Palette"
+        // An open task takes the place of the palette there.
+        leftPaneCollapsed={narrow && !!editingTask && canDesign}
         rightPaneLabel="Task Editor"
         leftPane={
           <div className="flex h-full flex-col">
@@ -312,6 +318,7 @@ export function TemplateEditor({ title, initialYaml, volumeId, source, serverRun
         ) : undefined}
       />
 
+      <LeaveDialog unsaved={draft.yaml !== initialYaml} what="the changes to this template" />
       <SubmitTemplateDialog
         open={submitModalOpen}
         workspace={selectedVolume}

@@ -174,6 +174,8 @@ export interface ExperimentChart {
   series?: string
   /** Of bars. */
   goal?: 'lowest' | 'highest'
+  /** #rrggbb of what has a name in a stacked, grouped, pie or line, where it was chosen. */
+  colors?: Record<string, string>
   layout: ExperimentChartLayout
 }
 

@@ -41,6 +41,8 @@ Only the types which the columns can draw are offered.
   off; the page says so.
 - Runs side by side have the same axes and colors: the first six of the table, the
   baseline first. Sort the table to draw others.
+- **Colors** under **Edit Chart** gives a value of its own color, such as green for
+  `ok`. It belongs to the chart, so everybody sees it.
 - A run that lacks the file or a column says so in its place.
 
 ## Pictures and texts side by side

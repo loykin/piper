@@ -59,6 +59,9 @@
   names what a field cannot hold (lists, expressions, `None`).
 - Parameters are read and written by `lib/exactNumbers` and fetched with `getExact` or
   `getPagedExact`: a number of JavaScript changes an integer over 2^53.
+- A page that holds edits nobody saved has a `shared/components/LeaveDialog`, which asks
+  before another page or a reload discards them. Leaving after a submit passes
+  `ignoreBlocker`.
 - A sweep's trials follow the same pattern (`features/pipelines/trials.ts`): the
   JSON text is what is sent. Each column represents a run. Template values
   stay separate from the overrides so a blank input keeps each task’s default.

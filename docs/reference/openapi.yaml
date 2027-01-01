@@ -3123,6 +3123,7 @@ components:
         series: { type: string, description: 'Of a file drawn as stacked, grouped or line with one y: the column, as column:name, whose values are drawn apart.' }
         x: { type: string, description: 'Of a scatter metric:step/key or param:step/key; of a curve record or time; of a file drawn as stacked, grouped, line or pie a column:name; the others have none.' }
         goal: { type: string, enum: [lowest, highest], description: Of bars, which end of the metric is best. Without it what the pipeline declares goes, or else a guess from the name. }
+        colors: { type: object, additionalProperties: { type: string }, description: 'Of stacked, grouped, pie and line, #rrggbb by name for those that should not have the usual color: the metric or column as in y, the value of the series column, or of a pie of a file the value of x.' }
         layout: { $ref: "#/components/schemas/ExperimentChartLayout" }
     ExperimentChartLayout:
       type: object

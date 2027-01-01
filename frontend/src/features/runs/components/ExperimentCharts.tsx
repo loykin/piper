@@ -7,7 +7,7 @@ import { axisUnit, fmtDifference } from '@/lib/unit'
 import { barValues, curveLines, fieldDelta, firstRuns, fmtField, rankRuns, runInputs, scatterPoints, type ChartField, type Curve, type Goal } from '../chart'
 import { parameterFields } from '../comparison'
 import type { Run } from '../types'
-import { useChartColors, useHover, type Hover } from '../useChart'
+import { useChartColors, useHover, useSeriesColor, type Hover } from '../useChart'
 
 const fmtTick = ({ unit }: Pick<ChartField, 'unit'>, value: number) => fmtField({ unit: axisUnit(unit) }, value, 12)
 
@@ -193,18 +193,19 @@ export function MetricCard({ onGoalChange, ...props }: Parameters<typeof MetricB
 
 /** Turns the series of a chart on and off. The chart's own legend cannot, or adds the values under the pointer, which moves the page. */
 export function SeriesToggles({ series, hidden, onChange }: {
-  series: { id: string; label: string; color: string; dash?: number[] }[]
+  series: { id: string; label: string; /** What else tells it from the others. */ note?: string; color: string; dash?: number[] }[]
   hidden: string[]
   onChange: (hidden: string[]) => void
 }) {
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-1">
-      {series.map(({ id, label, color, dash }) => (
+      {series.map(({ id, label, note, color, dash }) => (
         <button key={id} type="button" aria-pressed={!hidden.includes(id)} aria-label={`Show ${label}`}
-          className="inline-flex items-center gap-1.5 text-xs aria-[pressed=false]:opacity-40"
+          title={note} className="inline-flex max-w-full min-w-0 items-center gap-1.5 text-xs aria-[pressed=false]:opacity-40"
           onClick={() => onChange(hidden.includes(id) ? hidden.filter(other => other !== id) : [...hidden, id])}>
-          <span className={`w-4 border-t-2 ${dash ? 'border-dashed' : ''}`} style={{ borderColor: color }} />
-          {label}
+          <span className={`w-4 shrink-0 border-t-2 ${dash ? 'border-dashed' : ''}`} style={{ borderColor: color }} />
+          <span className="truncate">{label}</span>
+          {note && <span className="max-w-64 truncate text-muted-foreground">{note}</span>}
         </button>
       ))}
     </div>
@@ -212,16 +213,18 @@ export function SeriesToggles({ series, hidden, onChange }: {
 }
 
 /** Several metrics of each run in one bar, or in bars side by side. The runs stand as in the table: no single one is best. */
-export function MetricGroups({ runs, labels, fields, stacked, baselineId, onOpenRun, fill }: {
+export function MetricGroups({ runs, labels, fields, colors, stacked, baselineId, onOpenRun, fill }: {
   runs: Run[]
   labels: Record<string, string>
   fields: ChartField[]
+  /** Chosen for some of the fields, by id. */
+  colors?: Record<string, string>
   stacked: boolean
   baselineId?: string
   onOpenRun: (id: string) => void
   fill?: boolean
 }) {
-  const colors = useChartColors()
+  const colorOf = useSeriesColor(colors)
   const { hover, show, setBox } = useHover<Run>()
   const [all, setAll] = useState(false)
   const [hidden, setHidden] = useState<string[]>([])
@@ -231,8 +234,8 @@ export function MetricGroups({ runs, labels, fields, stacked, baselineId, onOpen
   const series = useMemo(() => fields.map((field, i) => ({
     id: field.id, label: field.label, values: bars.map(run => field.valueOf(run) ?? null),
     // A metric keeps its color while others are hidden.
-    color: colors.of(i),
-  })), [fields, bars, colors])
+    color: colorOf(field.id, i),
+  })), [fields, bars, colorOf])
   const shown = useMemo(() => series.filter(({ id }) => !hidden.includes(id)), [series, hidden])
   const formatters = useMemo((): ChartFormatters => {
     const shared = fields.every(field => field.unit === fields[0].unit) ? fields[0].unit : undefined
@@ -296,16 +299,18 @@ export function CurveLines({ curve, axis, runs, labels, onOpenRun, fill }: {
 }) {
   const colors = useChartColors()
   const [hidden, setHidden] = useState<string[]>([])
-  const { data, series } = useMemo(() => {
+  const { data, series, legend } = useMemo(() => {
     const drawn = runs.map((run, i) => ({ run, i })).filter(({ run }) => curve.points[run.id])
     const { xs, lines } = curveLines(curve, drawn.map(({ run }) => run.id), axis)
+    const varied = parameterFields(runs, true)
+    const series = drawn.map(({ run, i }) => ({
+      id: run.id, label: labels[run.id], ...colors.line(i), width: 2, pointShow: xs.length <= 30, spanGaps: axis === 'time',
+    }))
     return {
       data: [xs, ...lines] as Parameters<typeof TimeSeriesChart>[0]['data'],
-      // A run has the same line in every chart; five colors, then the same ones dashed.
-      series: drawn.map(({ run, i }) => ({
-        id: run.id, label: labels[run.id], color: colors.lines[i % colors.lines.length],
-        width: 2, pointShow: xs.length <= 30, spanGaps: axis === 'time', ...(i >= colors.lines.length ? { dash: [6, 4] } : {}),
-      })),
+      series,
+      // The end of an ID says nothing to people; what the run was given does.
+      legend: series.map((item, at) => ({ ...item, note: drawn[at].run.name ? undefined : runInputs(drawn[at].run, varied).map(([name, value]) => `${name}=${value}`).join(', ') })),
     }
   }, [curve, axis, runs, labels, colors])
   const formatters = useMemo(() => ({ ...fieldFormatters(curve), time: axisTime[axis] }), [curve, axis])
@@ -328,7 +333,7 @@ export function CurveLines({ curve, axis, runs, labels, onOpenRun, fill }: {
           onDatumClick={event => onOpenRun(event.seriesId)}
         />
       )}</ChartBox>
-      <SeriesToggles series={series} hidden={hidden} onChange={setHidden} />
+      <SeriesToggles series={legend} hidden={hidden} onChange={setHidden} />
     </div>
   )
 }

@@ -14,6 +14,7 @@ const chart = z.object({
   x: z.string().optional(),
   series: z.string().optional(),
   goal: z.enum(['lowest', 'highest']).optional(),
+  colors: z.record(z.string(), z.string().regex(/^#[0-9a-f]{6}$/i, 'must be #rrggbb')).optional(),
   layout: z.object({ x: z.int().min(0), y: z.int().min(0), w: z.int().min(1), h: z.int().min(1) })
     .refine(({ x, w }) => x + w <= BOARD_COLUMNS, `must be inside ${BOARD_COLUMNS} columns`),
 }).refine(({ type, y }) => y.length > 0 || type === 'table' || type === 'output', { path: ['y'], message: 'must name what to draw' }) satisfies z.ZodType<ExperimentChart>

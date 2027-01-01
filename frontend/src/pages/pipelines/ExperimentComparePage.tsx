@@ -89,7 +89,7 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
   const save = useSaveExperimentCharts(experiment)
   const reset = useSaveExperimentCharts(experiment)
   /** The description is the one of an imported page; else the stored one stays. */
-  const [editing, setEditing] = useState<{ description?: string; charts: ExperimentChart[]; revision?: string }>()
+  const [editing, setEditing] = useState<{ description?: string; imported: boolean; charts: ExperimentChart[]; revision?: string }>()
   const importInput = useRef<HTMLInputElement>(null)
   const [importError, setImportError] = useState<string>()
   const [refused, setRefused] = useState<ExperimentChart[]>()
@@ -108,7 +108,7 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
   const description = editing?.description ?? board.data?.description
   function edit(page?: ReturnType<typeof readPageFile>) {
     setImportError(undefined)
-    setEditing({ description: page?.description, charts: page?.charts ?? presentCharts(), revision: board.data?.revision })
+    setEditing({ description: page?.description, imported: !!page, charts: page?.charts ?? presentCharts(), revision: board.data?.revision })
     choose('charts', undefined)
   }
   function exportPage() {
@@ -197,7 +197,7 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
         <DataBodyTemplate.Group title="Charts">
           <div className="space-y-3">
             {save.isError && !refused && <QueryErrorNotice message="Failed to save the charts" error={save.error} />}
-            <ChartBoardEditor charts={editing.charts} data={boardData} pending={save.isPending}
+            <ChartBoardEditor charts={editing.charts} imported={editing.imported} data={boardData} pending={save.isPending}
               onSave={charts => saveCharts(charts, editing.revision)}
               onCancel={() => { save.reset(); setEditing(undefined) }}
               onReset={saved ? () => setResetting(true) : undefined} />

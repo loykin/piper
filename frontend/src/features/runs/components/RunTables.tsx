@@ -6,12 +6,12 @@ import { firstRuns, fmtField, sideBySide, type ChartField } from '../chart'
 import type { ChartSpec } from '../chartBoard'
 import { useRunTables } from '../hooks'
 import {
-  matchRows, pieProblem, tableBars, tableCells, tableHistogram, tableLines, tablePies,
+  matchRows, pieProblem, sliceSeries, tableBars, tableCells, tableHistogram, tableLines, tablePies,
   type RunFile, type RunPart, type Slice, type TableSpec,
 } from '../tables'
 import { filesDeletedText } from '../retention'
 import type { Run, RunTable } from '../types'
-import { useChartColors, useHover } from '../useChart'
+import { useChartColors, useHover, useSeriesColor } from '../useChart'
 import { SeriesToggles } from './ExperimentCharts'
 
 /** Lines of runs in one chart. */
@@ -29,21 +29,22 @@ export interface RunNames {
 }
 
 /** One part per run next to each other, each under the run's name. A run without one says why. */
-export function RunParts<T>({ runs, parts, names, height, wide, children }: {
+export function RunParts<T>({ runs, parts, names, height, width = 168, children }: {
   runs: Run[]
   parts: RunPart<T>[]
   names: RunNames
   /** The least a part needs; they share what the box has more. */
   height: number
-  wide?: boolean
+  /** The least it needs across, in pixels. */
+  width?: number
   children: (value: T, run: Run) => ReactNode
 }) {
   const { labels, baselineId, onOpenRun } = names
   const byRun = new Map(parts.map(part => [part.run, part]))
   return (
     <div className="chart-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-      <ul className={`grid min-h-full gap-x-4 gap-y-3 ${wide ? 'grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))]' : 'grid-cols-[repeat(auto-fit,minmax(min(100%,10.5rem),1fr))]'}`}
-        style={{ gridAutoRows: `minmax(${height + 24}px, 1fr)` }}>
+      <ul className="grid min-h-full gap-x-4 gap-y-3"
+        style={{ gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${width}px), 1fr))`, gridAutoRows: `minmax(${height + 24}px, 1fr)` }}>
         {runs.map(run => {
           const part = byRun.get(run.id)
           return (
@@ -92,8 +93,13 @@ function Bars({ tip, ...props }: Omit<Parameters<typeof BarChart>[0], 'height'> 
   )
 }
 
+/** About the pixels a name takes at the size of an axis; Chinese, Japanese and Korean letters are twice as wide. */
+const nameWidth = (name: string) => [...name].reduce((width, letter) => width + (letter >= '\u1100' ? 12 : 6.5), 0)
+
 interface PartsProps {
   spec: TableSpec
+  /** Chosen for some of what has a name in the chart. */
+  colors?: Record<string, string>
   tables: RunFile<RunTable>[]
   /** Why a run has no table. */
   failed: RunPart<never>[]
@@ -103,13 +109,13 @@ interface PartsProps {
 
 const Problem = ({ children }: { children: ReactNode }) => <p className="text-sm text-muted-foreground">{children}</p>
 
-function BarParts({ spec, tables, failed, runs, names, stacked }: PartsProps & { stacked: boolean }) {
-  const colors = useChartColors()
+function BarParts({ spec, colors, tables, failed, runs, names, stacked }: PartsProps & { stacked: boolean }) {
+  const colorOf = useSeriesColor(colors)
   const [hidden, setHidden] = useState<string[]>([])
   // The chart puts its first category at the bottom.
   const drawn = useMemo(() => tableBars(tables, spec, stacked), [tables, spec, stacked])
   const categories = useMemo(() => drawn.categories.toReversed(), [drawn])
-  const series = useMemo(() => drawn.series.map((item, i) => ({ ...item, color: colors.of(i) })), [drawn, colors])
+  const series = useMemo(() => drawn.series.map((item, i) => ({ ...item, color: colorOf(item.id, i) })), [drawn, colorOf])
   const byRun = useMemo(() => new Map(drawn.parts.flatMap(({ run, value }) => value ? [[run, series.map(item => ({ ...item, values: value.values[item.id].toReversed() }))] as const] : [])), [drawn, series])
   if (drawn.problem) return <Problem>{drawn.problem}</Problem>
   // The number at the end of a bar needs room on an axis that is given.
@@ -117,6 +123,8 @@ function BarParts({ spec, tables, failed, runs, names, stacked }: PartsProps & {
   return (
     <>
       <RunParts runs={runs} parts={[...drawn.parts, ...failed]} names={names}
+        // The chart gives its names half of its width at most, and cuts the front of longer ones.
+        width={Math.max(168, 2 * Math.max(...categories.map(nameWidth)) + 30)}
         height={Math.max(110, categories.length * (stacked ? 26 : 8 + 13 * Math.max(1, series.length - hidden.length)) + 45)}>
         {(_, run) => {
           const shown = byRun.get(run.id)!.filter(item => !hidden.includes(item.id))
@@ -142,8 +150,9 @@ function numberAxis(xs: number[]) {
   return { xs: xs.map(x => x * scale), time: (x: number) => number(Number((x / scale).toPrecision(12))) }
 }
 
-function LineParts({ spec, tables, failed, runs, names, overlay }: PartsProps & { overlay: boolean }) {
+function LineParts({ spec, colors: chosen, tables, failed, runs, names, overlay }: PartsProps & { overlay: boolean }) {
   const colors = useChartColors()
+  const colorOf = useSeriesColor(chosen)
   const [hidden, setHidden] = useState<string[]>([])
   const drawn = useMemo(() => tableLines(tables, spec), [tables, spec])
   const { xs, format } = useMemo(() => {
@@ -152,11 +161,10 @@ function LineParts({ spec, tables, failed, runs, names, overlay }: PartsProps & 
     const { xs, time } = numberAxis(drawn.xs)
     return { xs, format: { ...formatters, time } }
   }, [drawn])
-  /** A run has the same line in every chart. */
   const series = useMemo(() => {
     const items = overlay ? runs.map(run => ({ id: run.id, label: names.labels[run.id] })) : drawn.series
-    return items.map((item, i) => ({ ...item, color: colors.of(i), width: 2, pointShow: xs.length <= 30 }))
-  }, [overlay, runs, names.labels, drawn, colors, xs])
+    return items.map((item, i) => ({ ...item, ...(overlay ? colors.line(i) : { color: colorOf(item.id, i) }), width: 2, pointShow: xs.length <= 30 }))
+  }, [overlay, runs, names.labels, drawn, colors, colorOf, xs])
   const lines = useMemo(() => {
     type Data = Parameters<typeof TimeSeriesChart>[0]['data']
     const values = drawn.parts.flatMap(part => part.value === undefined ? [] : [part])
@@ -213,13 +221,10 @@ function HistogramParts({ spec, tables, failed, runs, names }: PartsProps) {
 }
 
 /** A pie per run; a slice has the same color in each. */
-function Pies({ parts, runs, names, format = number }: { parts: RunPart<Slice[]>[]; runs: Run[]; names: RunNames; format?: (value: number) => string }) {
-  const colors = useChartColors()
+function Pies({ parts, colors, runs, names, format = number }: { parts: RunPart<Slice[]>[]; colors?: Record<string, string>; runs: Run[]; names: RunNames; format?: (value: number) => string }) {
+  const colorAt = useSeriesColor(colors)
   const [hidden, setHidden] = useState<string[]>([])
-  const series = useMemo(() => {
-    const byId = new Map(parts.flatMap(part => part.value ?? []).map(({ id, label }) => [id, label]))
-    return [...byId].map(([id, label], i) => ({ id, label, color: colors.of(i) }))
-  }, [parts, colors])
+  const series = useMemo(() => sliceSeries(parts).map((item, i) => ({ ...item, color: colorAt(item.id, i) })), [parts, colorAt])
   const colorOf = new Map(series.map(({ id, color }) => [id, color]))
   return (
     <>
@@ -237,7 +242,7 @@ function CellParts({ spec, tables, failed, runs, names }: PartsProps) {
   const baseline = tables.find(({ run }) => run === names.baselineId)
   const matched = useMemo(() => new Map(tables.map(({ run, table }) => [run, baseline && baseline.run !== run ? matchRows(table, baseline.table) : undefined])), [tables, baseline])
   return (
-    <RunParts runs={runs} parts={[...parts, ...failed]} names={names} height={180} wide>{({ table, shown }, run) => {
+    <RunParts runs={runs} parts={[...parts, ...failed]} names={names} height={180} width={256}>{({ table, shown }, run) => {
       const rows = matched.get(run.id)
       const difference = (row: number, column: number) => {
         const { name, type } = table.columns[column]
@@ -290,13 +295,13 @@ export function TableChart({ spec, runs, labels, baselineId, onOpenRun }: { spec
     return query?.error && !query.data ? [{ run: run.id, problem: `Cannot draw ${file}: ${errorMessage(query.error)}.` }] : []
   })
   if (tables.length === 0 && failed.length < drawn.length) return <Problem>Loading…</Problem>
-  const props = { spec: table, tables, failed, runs: drawn, names }
+  const props = { spec: table, colors: spec.colors, tables, failed, runs: drawn, names }
   return (
     <div className="flex h-full min-w-0 flex-col gap-2">
       {runs.length > drawn.length && <Problem>The first {drawn.length} of {runs.length} runs of the table. Sort it to draw others.</Problem>}
       {type === 'line' ? <LineParts {...props} overlay={overlay} />
         : type === 'histogram' ? <HistogramParts {...props} />
-        : type === 'pie' ? <Pies parts={[...tablePies(tables, table), ...failed]} runs={drawn} names={names} />
+        : type === 'pie' ? <Pies parts={[...tablePies(tables, table), ...failed]} colors={spec.colors} runs={drawn} names={names} />
         : type === 'table' ? <CellParts {...props} />
         : <BarParts {...props} stacked={type === 'stacked'} />}
     </div>
@@ -304,7 +309,7 @@ export function TableChart({ spec, runs, labels, baselineId, onOpenRun }: { spec
 }
 
 /** The last values of several metrics as parts of a whole. */
-export function MetricPies({ fields, runs, ...names }: { fields: ChartField[]; runs: Run[] } & RunNames) {
+export function MetricPies({ fields, colors, runs, ...names }: { fields: ChartField[]; colors?: Record<string, string>; runs: Run[] } & RunNames) {
   const drawn = useMemo(() => sideBySide(runs, names.baselineId), [runs, names.baselineId])
   const parts = drawn.map((run): RunPart<Slice[]> => {
     const slices = fields.flatMap(field => {
@@ -319,7 +324,7 @@ export function MetricPies({ fields, runs, ...names }: { fields: ChartField[]; r
   return (
     <div className="flex h-full min-w-0 flex-col gap-2">
       {runs.length > drawn.length && <Problem>The first {drawn.length} of {runs.length} runs of the table. Sort it to draw others.</Problem>}
-      <Pies parts={parts} runs={drawn} names={names} format={value => fmtField({ unit }, value)} />
+      <Pies parts={parts} colors={colors} runs={drawn} names={names} format={value => fmtField({ unit }, value)} />
     </div>
   )
 }

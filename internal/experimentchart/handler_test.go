@@ -17,7 +17,7 @@ func TestCheck(t *testing.T) {
 		{ID: "4", Type: TypeStacked, Y: []string{"metric:fit/a", "metric:fit/b"}, Layout: at},
 		{ID: "5", Type: TypeGrouped, Y: []string{"metric:fit/b"}, Layout: at},
 		{ID: "6", Type: TypePie, Y: []string{"metric:fit/a", "metric:fit/b"}, Layout: at},
-		{ID: "7", Type: TypeStacked, File: "fit/out/by class.csv", X: "column:class", Y: []string{"column:count"}, Series: "column:kind", Layout: at},
+		{ID: "7", Type: TypeStacked, File: "fit/out/by class.csv", X: "column:class", Y: []string{"column:count"}, Series: "column:kind", Colors: map[string]string{"ok": "#00aa0F"}, Layout: at},
 		{ID: "8", Type: TypeLine, File: "fit/out/d/e.TSV", X: "column:day", Y: []string{"column:a", "column:b"}, Layout: at},
 		{ID: "9", Type: TypeHistogram, File: "fit/out/e.csv", Y: []string{"column:error"}, Layout: at},
 		{ID: "10", Type: TypeTable, File: "fit/out/e.csv", Layout: at},
@@ -62,11 +62,13 @@ func TestCheck(t *testing.T) {
 		"with one y": with(func(c *Chart) {
 			c.Type, c.File, c.X, c.Y, c.Series = TypeLine, "fit/out/a.csv", "column:x", []string{"column:a", "column:b"}, "column:c"
 		}),
-		"only bars have":    with(func(c *Chart) { c.Goal = pipeline.GoalLowest }),
-		"goal must be":      with(func(c *Chart) { c.Goal = "best" }),
-		"title is too long": with(func(c *Chart) { c.Title = strings.Repeat("t", 301) }),
-		"inside 12 columns": with(func(c *Chart) { c.Layout.X = 7 }),
-		"more than 60":      make([]Chart, 61),
+		"only bars have":      with(func(c *Chart) { c.Goal = pipeline.GoalLowest }),
+		"goal must be":        with(func(c *Chart) { c.Goal = "best" }),
+		"title is too long":   with(func(c *Chart) { c.Title = strings.Repeat("t", 301) }),
+		"inside 12 columns":   with(func(c *Chart) { c.Layout.X = 7 }),
+		"no colors to choose": with(func(c *Chart) { c.Colors = map[string]string{"a": "#000000"} }),
+		"must be #rrggbb":     with(func(c *Chart) { c.Type, c.X, c.Colors = TypeStacked, "", map[string]string{"a": "red"} }),
+		"more than 60":        make([]Chart, 61),
 	} {
 		if err := check("e", Page{Charts: charts}); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), want) {
 			t.Errorf("%v; want %q", err, want)

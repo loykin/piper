@@ -238,6 +238,20 @@ export function tablePies(tables: RunFile<RunTable>[], { x = '', y }: TableSpec)
   })
 }
 
+/** What the pies of several runs show, each once. */
+export function sliceSeries(parts: RunPart<Slice[]>[]): { id: string; label: string }[] {
+  const byId = new Map(parts.flatMap(part => part.value ?? []).map(({ id, label }) => [id, label]))
+  return [...byId].map(([id, label]) => ({ id, label }))
+}
+
+/** What has a name and a color in a chart of a file. */
+export function drawnSeries(type: string, tables: RunFile<RunTable>[], spec: TableSpec): { id: string; label: string }[] {
+  if (type === 'pie') return sliceSeries(tablePies(tables, spec))
+  if (type === 'stacked' || type === 'grouped') return tableBars(tables, spec, type === 'stacked').series
+  // One column makes a line per run, and a run has the same color in every chart.
+  return type === 'line' && (spec.series || spec.y.length > 1) ? tableLines(tables, spec).series : []
+}
+
 /** The columns a table chart shows of one run: all, or those chosen. */
 export function tableCells(tables: RunFile<RunTable>[], { y }: TableSpec): RunPart<{ table: RunTable; shown: number[] }>[] {
   return partsOf(tables, table => ({ table, shown: y.length > 0 ? y.map(id => columnAt(table, id)) : table.columns.map((_, i) => i) }))

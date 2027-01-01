@@ -1,9 +1,11 @@
 /* eslint-disable react-refresh/only-export-components */
 import { useCallback } from 'react'
-import { Link, useNavigate as useTanStackNavigate, useParams as useTanStackParams, useRouter, useRouterState } from '@tanstack/react-router'
+import { Link, useBlocker, useNavigate as useTanStackNavigate, useParams as useTanStackParams, useRouter, useRouterState } from '@tanstack/react-router'
 
 type NavigateOptions = {
   replace?: boolean
+  /** Leaves without the question of LeaveDialog, when everything is saved. */
+  ignoreBlocker?: boolean
 }
 
 type SearchParamsInit = string | URLSearchParams | Record<string, string>
@@ -28,6 +30,7 @@ export function useNavigate() {
       to: next.to,
       search: next.search,
       replace: options?.replace,
+      ignoreBlocker: options?.ignoreBlocker,
     })
   }, [navigate])
 }
@@ -80,6 +83,12 @@ export function useSearchParams(): [
 
   return [params, setSearchParams]
 }
+
+/** What is chosen on a page is in its search, so only another path is another page. */
+const isOtherPage = ({ current, next }: { current: { pathname: string }; next: { pathname: string } }) => current.pathname !== next.pathname
+
+/** Holds back a navigation to another page while `active`; the result says whether one waits. */
+export const useLeaveBlocker = (active: boolean) => useBlocker({ shouldBlockFn: isOtherPage, disabled: !active, enableBeforeUnload: active, withResolver: true })
 
 export { Link }
 

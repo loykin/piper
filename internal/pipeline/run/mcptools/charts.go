@@ -21,6 +21,7 @@ const chartSchema = `{"type":"object","properties":{` +
 	`"x":{"type":"string","description":"scatter: metric:step/metric or param:step/parameter. curve: record or time. Of a file drawn as stacked, grouped, pie or line: column:name. Not for the others"},` +
 	`"series":{"type":"string","description":"Of a file drawn as stacked, grouped or line with one y: column:name whose values are drawn apart"},` +
 	`"goal":{"type":"string","enum":["lowest","highest"],"description":"bars: which end is best, if not as the pipeline declares it"},` +
+	`"colors":{"type":"object","additionalProperties":{"type":"string"},"description":"stacked, grouped, pie, and line of a file: #rrggbb by name, for those that should not have the usual color. The name is the metric or column as in y, the value of the series column, or of a pie of a file the value of x. Runs drawn in one line chart have no colors"},` +
 	`"layout":{"type":"object","description":"Place on a grid of 12 columns with rows of 30 pixels; 6 wide and 11 high is usual. Bars that need more height scroll: for stacked by category, a row per category and 4 more show all","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"w":{"type":"integer"},"h":{"type":"integer"}},"required":["x","y","w","h"],"additionalProperties":false}` +
 	`},"required":["id","type","y","layout"],"additionalProperties":false}`
 

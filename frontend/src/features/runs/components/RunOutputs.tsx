@@ -71,7 +71,7 @@ export function OutputChart({ file, runs, height = 160, ...names }: { file: stri
   return (
     <div className="flex h-full min-w-0 flex-col gap-2">
       {runs.length > drawn.length && <Note>The first {drawn.length} of {runs.length} runs of the table. Sort it to see others.</Note>}
-      <RunParts runs={drawn} parts={parts} names={names} height={height} wide>{value => <Output file={value} onEnlarge={() => setEnlarged(value)} />}</RunParts>
+      <RunParts runs={drawn} parts={parts} names={names} height={height} width={256}>{value => <Output file={value} onEnlarge={() => setEnlarged(value)} />}</RunParts>
       <FilePreviewDialog file={enlarged} onClose={() => setEnlarged(null)} />
     </div>
   )

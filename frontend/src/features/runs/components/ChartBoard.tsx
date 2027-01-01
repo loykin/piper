@@ -8,12 +8,14 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { IconButton } from '@/components/ui/icon-button'
 import { Input } from '@/components/ui/input'
 import { DialogSubmitFooter } from '@/shared/components/DialogSubmitFooter'
+import { LeaveDialog } from '@/shared/components/LeaveDialog'
 import { RowActions } from '@/shared/components/RowActions'
 import { goalOfField, parameterAxes, sideBySide, type ChartField, type Curve, type MetricCatalog } from '../chart'
 import { boardConfig, chartTitle, chartsOf, drawsSeveral, MAX_CHARTS, MAX_METRICS, newPanel, panelOf, plainChart, specOf, tableTypes, withTableType, withType, type ChartSpec } from '../chartBoard'
 import { useRunsArtifacts, useRunTables } from '../hooks'
-import { columnId, columnName, commonColumns, commonFiles, isOutputFile } from '../tables'
+import { columnId, columnName, commonColumns, commonFiles, drawnSeries, isOutputFile } from '../tables'
 import type { ExperimentChart, Run, RunTableColumn } from '../types'
+import { hexColor, useSeriesColor } from '../useChart'
 import { ChoiceSelect, CurveLines, MetricBars, MetricGroups, RunScatter } from './ExperimentCharts'
 import { OutputChart } from './RunOutputs'
 import { MetricPies, TableChart } from './RunTables'
@@ -45,9 +47,9 @@ function MetricChart({ spec, data }: { spec: ChartSpec; data: BoardData }) {
   const fields = useMemo(() => ids.split('\n').map(catalog.fieldOf), [ids, catalog])
   const y = fields[0]
   const x = useMemo(() => catalog.fieldOf(spec.x ?? ''), [spec.x, catalog])
-  if (spec.type === 'pie') return <MetricPies fields={fields} runs={runs} labels={labels} baselineId={baselineId} onOpenRun={onOpenRun} />
+  if (spec.type === 'pie') return <MetricPies fields={fields} colors={spec.colors} runs={runs} labels={labels} baselineId={baselineId} onOpenRun={onOpenRun} />
   if (drawsSeveral(spec.type)) {
-    return <MetricGroups runs={runs} labels={labels} fields={fields} stacked={spec.type === 'stacked'} baselineId={baselineId} onOpenRun={onOpenRun} fill />
+    return <MetricGroups runs={runs} labels={labels} fields={fields} colors={spec.colors} stacked={spec.type === 'stacked'} baselineId={baselineId} onOpenRun={onOpenRun} fill />
   }
   if (spec.type === 'bars') {
     return <MetricBars runs={runs} labels={labels} field={y} goal={spec.goal ?? goalOfField(y)} baselineId={baselineId} onOpenRun={onOpenRun} fill />
@@ -176,7 +178,7 @@ function TableFields({ spec, columns, onChange }: { spec: ChartSpec; columns: Ru
   const numbers = fields(['number']).filter(field => field.id !== x)
   const setX = (id: string) => {
     const kept = y.filter(other => other !== id)
-    onChange({ x: id, series: series === id ? undefined : series, y: kept.length > 0 ? kept : fields(['number']).filter(field => field.id !== id).slice(0, 1).map(field => field.id) })
+    onChange({ x: id, colors: type === 'pie' ? undefined : spec.colors, series: series === id ? undefined : series, y: kept.length > 0 ? kept : fields(['number']).filter(field => field.id !== id).slice(0, 1).map(field => field.id) })
   }
   // An axis must leave a number to draw.
   const axes = fields(type === 'line' ? ['time', 'number'] : undefined).filter(axis => fields(['number']).some(field => field.id !== axis.id))
@@ -185,7 +187,7 @@ function TableFields({ spec, columns, onChange }: { spec: ChartSpec; columns: Ru
       {choice('chart-x', type === 'line' ? 'Horizontal Axis' : 'Category', x, axes, setX)}
       {type === 'pie' ? choice('chart-y', 'Value', y[0], numbers, id => onChange({ y: [id] })) : <>
         {y.length === 1 && (
-          <ChoiceSelect id="chart-series" label="Split By" value={series ?? NONE} onChange={id => onChange({ series: id === NONE ? undefined : id })}
+          <ChoiceSelect id="chart-series" label="Split By" value={series ?? NONE} onChange={id => onChange({ series: id === NONE ? undefined : id, colors: undefined })}
             items={[{ value: NONE, label: 'Nothing' }, ...fields().filter(({ id }) => id !== x && id !== y[0]).map(({ id, label }) => ({ value: id, label }))]} />
         )}
         {series === undefined
@@ -193,6 +195,30 @@ function TableFields({ spec, columns, onChange }: { spec: ChartSpec; columns: Ru
           : choice('chart-y', 'Column', y[0], numbers.filter(field => field.id !== series), id => onChange({ y: [id] }))}
       </>}
     </>
+  )
+}
+
+/** A color for each name in the chart; one that nobody chose has that of its place. */
+function ColorFields({ series, colors, onChange }: {
+  series: { id: string; label: string }[]
+  colors: ChartSpec['colors']
+  onChange: (colors: ChartSpec['colors']) => void
+}) {
+  const colorOf = useSeriesColor(colors)
+  return (
+    <fieldset className="w-full">
+      <legend className="mb-1 text-sm font-medium">Colors</legend>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        {series.map(({ id, label }, i) => (
+          <label key={id} className="inline-flex max-w-full min-w-0 items-center gap-1.5 text-sm">
+            <input type="color" aria-label={`Color of ${label}`} className="h-6 w-8 shrink-0 cursor-pointer rounded border border-border bg-transparent p-0.5"
+              value={hexColor(colorOf(id, i))} onChange={event => onChange({ ...colors, [id]: event.target.value })} />
+            <span className="truncate" title={label}>{label}</span>
+          </label>
+        ))}
+        {colors && <Button size="sm" variant="ghost" onClick={() => onChange(undefined)}>Use Default Colors</Button>}
+      </div>
+    </fieldset>
   )
 }
 
@@ -215,6 +241,8 @@ function ChartEditor({ engine, panelId, added, data, files, onClose }: {
   const tables = useRunTables(spec?.file && spec.type !== 'output' ? read : NO_RUNS, spec?.file ?? '')
   const columns = useMemo(() => commonColumns(tables.flatMap(query => query.data ?? [])), [tables])
   if (!spec) return null
+  const series = !spec.file ? drawsSeveral(spec.type) ? spec.y.map(id => ({ id, label: fieldOf(id).label })) : []
+    : drawnSeries(spec.type, read.flatMap((run, i) => tables[i]?.data ? [{ run: run.id, table: tables[i].data }] : []), { ...spec, file: spec.file })
   const change = (next: Partial<ChartSpec>) => setDraft(panelOf({ ...spec, ...next }))
   const paths = spec.file && !files.some(file => file.path === spec.file) ? [...files.map(file => file.path), spec.file] : files.map(file => file.path)
   const dataItems = [
@@ -272,6 +300,7 @@ function ChartEditor({ engine, panelId, added, data, files, onClose }: {
               onChange={goal => change({ goal })} />
           )}
         </div>
+        {series.length > 0 && <ColorFields series={series} colors={spec.colors} onChange={colors => change({ colors })} />}
         {spec.type === 'pie' && <p className="text-sm text-muted-foreground">Stacked bars show the same parts, and differences between runs are easier to see in them.</p>}
         <div className="h-80 min-w-0 rounded-md border border-border p-3" inert><ChartView spec={spec} data={data} /></div>
         <DialogSubmitFooter verb={added ? 'Add' : 'Save'} noun="chart" pending={false} onCancel={cancel}
@@ -313,9 +342,14 @@ export function ChartStack({ charts, data }: { charts: ExperimentChart[]; data: 
   )
 }
 
+/** The same text for the same charts, whatever order their keys have. */
+const sortedCharts = (charts: ExperimentChart[]) => charts.map(({ id, layout: { x, y, w, h }, ...spec }) => [id, x, y, w, h, panelOf(spec).title, spec.type, spec.file, spec.x, spec.y, spec.series, spec.goal, spec.colors])
+
 /** Moves, resizes, adds, changes and removes charts. The engine holds them until they are saved. */
-export function ChartBoardEditor({ charts, data, pending, onSave, onCancel, onReset }: {
+export function ChartBoardEditor({ charts, imported, data, pending, onSave, onCancel, onReset }: {
   charts: ExperimentChart[]
+  /** The charts are those of a file, which nobody saved here yet. */
+  imported: boolean
   data: BoardData
   pending: boolean
   onSave: (charts: ExperimentChart[]) => void
@@ -330,6 +364,8 @@ export function ChartBoardEditor({ charts, data, pending, onSave, onCancel, onRe
   const listed = useRunsArtifacts(useMemo(() => sideBySide(data.runs, data.baselineId), [data.runs, data.baselineId]))
   const files = useMemo(() => commonFiles(listed.flatMap(query => query.data ? [query.data] : []), isOutputFile), [listed])
   const full = !!config && config.panels.length >= MAX_CHARTS
+  const started = useMemo(() => JSON.stringify(sortedCharts(charts)), [charts])
+  const unsaved = imported || !!editing || !!config && JSON.stringify(sortedCharts(chartsOf(config))) !== started
 
   async function add() {
     if (!config) return
@@ -359,6 +395,7 @@ export function ChartBoardEditor({ charts, data, pending, onSave, onCancel, onRe
           }} />
         )}
       </DashboardGrid>
+      <LeaveDialog unsaved={unsaved} what="the changes to these charts" />
       {editing && <ChartEditor engine={engine} panelId={editing.id} added={editing.added} data={data} files={files} onClose={() => setEditing(undefined)} />}
     </div>
   )

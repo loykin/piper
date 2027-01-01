@@ -6852,6 +6852,10 @@ export interface components {
              * @enum {string}
              */
             goal?: "lowest" | "highest";
+            /** @description Of stacked, grouped, pie and line, #rrggbb by name for those that should not have the usual color: the metric or column as in y, the value of the series column, or of a pie of a file the value of x. */
+            colors?: {
+                [key: string]: string;
+            };
             layout: components["schemas"]["ExperimentChartLayout"];
         };
         /** @description The place on a grid of 12 columns. */

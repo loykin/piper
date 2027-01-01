@@ -10,10 +10,12 @@ export const MAX_CHARTS = 60
 const SIZE = { w: BOARD_COLUMNS / 2, h: 11 }
 
 /** What a chart draws, without its place. */
-export type ChartSpec = Pick<ExperimentChart, 'type' | 'title' | 'file' | 'x' | 'y' | 'series' | 'goal'>
+export type ChartSpec = Pick<ExperimentChart, 'type' | 'title' | 'file' | 'x' | 'y' | 'series' | 'goal' | 'colors'>
 
 /** The most metrics one chart takes, as the server has it. */
 export const MAX_METRICS = 10
+/** The types that draw several things with names, whose colors can be chosen. */
+export const hasColors = (type: ChartSpec['type']) => drawsSeveral(type) || type === 'line'
 export const drawsSeveral = (type: ChartSpec['type']) => type === 'stacked' || type === 'grouped' || type === 'pie'
 
 /** What tells one file from others: a run has several of the same name. */
@@ -59,7 +61,7 @@ export function withType(spec: ChartSpec, type: ChartSpec['type'], curves: Curve
   const drawn = type === 'curve' ? spec.y.find(id => curves.some(curve => curve.id === id)) ?? curves[0]?.id : undefined
   const y = drawsSeveral(type) ? spec.y : [drawn ?? spec.y[0]]
   const x = type === 'curve' ? 'record' : type === 'scatter' ? (axes.find(field => field.id !== y[0]) ?? axes[0])?.id : undefined
-  return { type, title: spec.title, y, x, goal: type === 'bars' ? spec.goal : undefined }
+  return { type, title: spec.title, y, x, goal: type === 'bars' ? spec.goal : undefined, colors: hasColors(type) ? spec.colors : undefined }
 }
 
 /** A chart that shows a file as it is. */
@@ -80,7 +82,7 @@ export function tableTypes(columns: RunTableColumn[]): ChartSpec['type'][] {
 }
 
 /** A chart of a file that became another type keeps the columns that type can draw, and gets others where it needs them. */
-export function withTableType({ title, file, x, y }: ChartSpec, type: ChartSpec['type'], columns: RunTableColumn[]): ChartSpec {
+export function withTableType({ title, file, x, y, colors }: ChartSpec, type: ChartSpec['type'], columns: RunTableColumn[]): ChartSpec {
   if (type === 'table') return { type, title, file, y: [] }
   // The row numbers that pandas writes, in a column without a name, are the last choice.
   const named = columns.toSorted((a, b) => Number(/^column \d+$/.test(a.name)) - Number(/^column \d+$/.test(b.name)))
@@ -95,12 +97,12 @@ export function withTableType({ title, file, x, y }: ChartSpec, type: ChartSpec[
   const axis = x && ids.includes(x) ? x : ids.find(id => numbers.some(number => number !== id))!
   const drawn = kept.filter(id => id !== axis)
   const ys = drawn.length > 0 ? drawn : numbers.filter(id => id !== axis).slice(0, 1)
-  return { type, title, file, x: axis, y: type === 'pie' ? ys.slice(0, 1) : ys.slice(0, MAX_METRICS) }
+  return { type, title, file, x: axis, y: type === 'pie' ? ys.slice(0, 1) : ys.slice(0, MAX_METRICS), colors }
 }
 
 export function specOf(panel: Pick<PanelInput, 'type' | 'title' | 'options'>): ChartSpec {
-  const { file, x, y, series, goal } = (panel.options ?? {}) as Omit<ChartSpec, 'type' | 'title'>
-  return { type: panel.type as ChartSpec['type'], title: panel.title || undefined, file, x, y, series, goal }
+  const { file, x, y, series, goal, colors } = (panel.options ?? {}) as Omit<ChartSpec, 'type' | 'title'>
+  return { type: panel.type as ChartSpec['type'], title: panel.title || undefined, file, x, y, series, goal, colors }
 }
 
 export function panelOf({ type, title, ...options }: ChartSpec) {

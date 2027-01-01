@@ -43,7 +43,6 @@ import (
 	"github.com/loykin/piper/internal/runrequest"
 	ischeduler "github.com/loykin/piper/internal/scheduler"
 	"github.com/loykin/piper/internal/serving"
-	"github.com/loykin/piper/internal/settings"
 	"github.com/loykin/piper/internal/statsstore"
 	"github.com/loykin/piper/internal/storage"
 	"github.com/loykin/piper/internal/store"
@@ -300,7 +299,7 @@ func New(cfg Config) (*App, error) {
 		stopFn()
 		_ = stats.Close()
 		_ = repos.Close()
-		return nil, fmt.Errorf("open artifact store %s: %w", settings.PublicAddress(storageURL), err)
+		return nil, fmt.Errorf("open artifact store: %w", err)
 	}
 	p.store = st
 	p.files = projectfiles.New(st, cfg.OutputDir)

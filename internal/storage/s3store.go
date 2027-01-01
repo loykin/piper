@@ -47,7 +47,7 @@ type S3Store struct {
 func openS3(u *url.URL) (*S3Store, error) {
 	bucket := u.Host
 	if bucket == "" {
-		return nil, fmt.Errorf("s3 URL missing bucket: %s", u)
+		return nil, errors.New("the storage URL names no bucket: s3://bucket?region=…")
 	}
 
 	q := u.Query()

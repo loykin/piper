@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -179,10 +180,12 @@ const (
 //	s3://bucket?region=…&endpoint=http://…&s3ForcePathStyle=true&accessKey=…&secretKey=…
 //	file:///abs/path  or  file://./rel/path
 //	http://…  or  https://…
+//
+// The URL can carry keys, so an error does not repeat it, nor what url.Parse says.
 func Open(rawURL string, token string) (Store, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		return nil, fmt.Errorf("blobstore: invalid URL %q: %w", rawURL, err)
+		return nil, errors.New("the storage URL is not a valid URL")
 	}
 	switch u.Scheme {
 	case SchemeS3:
@@ -198,6 +201,6 @@ func Open(rawURL string, token string) (Store, error) {
 	case SchemeHTTP, SchemeHTTPS:
 		return NewHTTPStore(rawURL, token), nil
 	default:
-		return nil, fmt.Errorf("blobstore: unsupported scheme %q in %q", u.Scheme, rawURL)
+		return nil, errors.New("the storage URL must start with s3://, file://, http:// or https://")
 	}
 }

@@ -135,7 +135,7 @@ func TestDescribeHidesSecrets(t *testing.T) {
 			t.Fatalf("settings leak %q: %s", secret, body)
 		}
 	}
-	if values["Artifact Store/Address"] != "http://ops@"+host+"/piper" || health[settings.ArtifactStore].State != settings.Unreachable {
+	if values["Artifact Store/Address"] != srv.URL+"/piper" || health[settings.ArtifactStore].State != settings.Unreachable {
 		t.Fatalf("store = %v, %+v", values, health)
 	}
 }

@@ -21,7 +21,7 @@ func Describe(c RootConfig) (control, execution settings.Sheet) {
 		own = &execution
 		own.Add("Server", settings.Address("Home", c.Home.URL))
 	} else {
-		text(own, "Server", "Listens On", c.Server.HTTPAddr)
+		text(own, "Server", "Listens On", HTTPAddr(c))
 		text(own, "Server", "Listens for Members On", c.Home.TunnelAddr)
 		if c.Server.AllowInsecureTrustedMode && c.Server.AuthSigningKey == "" {
 			own.Add("Server", settings.Text("Sign-In", "Off"))
@@ -46,9 +46,11 @@ func Describe(c RootConfig) (control, execution settings.Sheet) {
 			"The files above, and the run itself with its parameters and metrics, in the database. Set server.retention.run_ttl, or Data › Retention for one project."),
 		settings.Period("Records Deleted After", c.Server.Retention.RecordTTL,
 			"Only history in the database: past states of notebooks and services, finished requests of AI agents, events already sent to MLflow. No run and no file. Set server.retention.record_ttl."),
-		settings.Period("Metrics Deleted After", c.Stats.Metrics.Retention,
-			"Only metric values such as loss, before their run goes, in the database or the external store for metrics. The run and its files stay. Set stats.metrics.retention."),
 	)
+	if c.Stats.Metrics.ManageRetention {
+		s.Add(settings.OldData, settings.Period("Metrics Deleted After", c.Stats.Metrics.Retention,
+			"Only metric values such as loss, before their run goes, in the database or the external store for metrics. The run and its files stay. Set stats.metrics.retention."))
+	}
 	if len(c.Runtime.Namespaces) > 0 {
 		s.Add("Runtime", settings.List("Namespaces", c.Runtime.Namespaces))
 	}

@@ -125,7 +125,7 @@ func Period(label string, d time.Duration, help string) Item {
 // harmless are the parameters of an address that are shown.
 var harmless = map[string]bool{"region": true, "endpoint": true, "s3ForcePathStyle": true}
 
-// Address is a URL without its password, and without every parameter that is not
+// Address is a URL without its user, whose name can be a token, and without every parameter that is not
 // known to be harmless.
 func Address(label, raw string) Item { return Text(label, PublicAddress(raw)) }
 
@@ -138,9 +138,7 @@ func PublicAddress(raw string) string {
 	if err != nil {
 		return "Not a valid address"
 	}
-	if u.User != nil {
-		u.User = url.User(u.User.Username())
-	}
+	u.User = nil
 	q := u.Query()
 	for name, values := range q {
 		if !harmless[name] {

@@ -91,6 +91,12 @@ func TestDescribeTellsEachPlaneItsOwn(t *testing.T) {
 		t.Errorf("home = %v, member = %v", home, member)
 	}
 
+	c.Stats.Metrics.ManageRetention, c.Server.HTTPAddr = false, ""
+	control, execution = Describe(c)
+	if _, shown := values(execution)["Metrics Deleted After"]; shown || values(control)["Listens On"] != DefaultHTTPAddr {
+		t.Errorf("a deletion that Piper does not do, or no default address: %v, %v", values(execution), values(control))
+	}
+
 	c.Deployment.Mode, c.Home.URL = DeploymentModeMember, "https://home"
 	control, execution = Describe(c)
 	if member = values(execution); len(control.Sections) != 0 || member["Data Folder"] == "" || member["Home"] != "https://home" {

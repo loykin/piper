@@ -475,17 +475,18 @@ func TestOpen_file_scheme(t *testing.T) {
 	}
 }
 
-func TestOpen_unsupported_scheme(t *testing.T) {
-	_, err := storage.Open("ftp://example.com/bucket", "")
-	if err == nil {
-		t.Fatal("expected error for unsupported scheme")
-	}
-}
-
-func TestOpen_invalid_url(t *testing.T) {
-	_, err := storage.Open("://broken", "")
-	if err == nil {
-		t.Fatal("expected error for invalid URL")
+func TestOpenRefusesAWrongURLWithoutItsKeys(t *testing.T) {
+	for _, raw := range []string{
+		"ss3://b?secretKey=MARK",
+		"s3:///b?accessKey=MARK&secretKey=MARK",
+		"s3://my bucket?secretKey=MARK",
+		"https://user:MARK/x@host",
+		"://broken?secretKey=MARK",
+		"MARK",
+	} {
+		if _, err := storage.Open(raw, ""); err == nil || strings.Contains(err.Error(), "MARK") {
+			t.Errorf("%s: %v", raw, err)
+		}
 	}
 }
 

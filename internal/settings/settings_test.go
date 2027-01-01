@@ -29,6 +29,7 @@ func TestAddressHidesWhatIsNotKnownToBeHarmless(t *testing.T) {
 	for _, raw := range []string{
 		"s3://bucket?region=eu&endpoint=http%3A%2F%2Fminio%3A9000&accessKey=MARK&secretKey=MARK&sessionToken=MARK&new=MARK",
 		"https://user:MARK@host/path?token=MARK",
+		"https://MARK@host/path",
 		"s3://bucket?endpoint=http%3A%2F%2Fu%3AMARK%40minio",
 		"clickhouse://u:MARK@h:9000/db?password=MARK",
 		"http://[::1?p=MARK",

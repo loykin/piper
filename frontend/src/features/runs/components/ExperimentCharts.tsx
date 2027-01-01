@@ -94,7 +94,7 @@ function ChartBox({ label, height, fill, boxRef, children }: {
   }, [])
   const drawn = fill ? Math.max(height, room) : height
   return (
-    <div ref={fill ? measure : undefined} className={fill ? 'min-h-0 flex-1 overflow-x-hidden overflow-y-auto' : undefined}>
+    <div ref={fill ? measure : undefined} className={fill ? 'chart-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto' : undefined}>
       <div ref={boxRef} className="relative" style={{ minHeight: drawn }} role="img" aria-label={label}>{children(drawn)}</div>
     </div>
   )

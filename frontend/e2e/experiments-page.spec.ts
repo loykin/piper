@@ -624,6 +624,35 @@ test('a file of every run is drawn, and a run that cannot be says why', async ({
   await expect(page.locator('.side-panel-panel')).toBeVisible()
 })
 
+test('a chart with more bars than its box has room for shows that it scrolls', async ({ page }) => {
+  const name = `low ${Date.now()}`
+  const ids = [0, 1, 2, 3].map(i => `low-run-${i}`)
+  await page.route(url => url.pathname === `${projectBase}/runs` && url.searchParams.get('experiment') === name, route => answerList(route, ids.map((id, i) => ({ id, name: `try-${i}`, status: 'success', started_at: '2026-10-21T00:00:00Z', pipeline_name: 'check' }))))
+  await mockLatestMetrics(page, projectBase, () => [], () => [])
+  await page.route(`**${projectBase}/runs/low-run-*/metrics**`, route => route.fulfill({ json: [] }))
+  await page.route(`**${projectBase}/runs/low-run-*/tables/check/report/k.csv`, route => route.fulfill({ json: {
+    path: 'check/report/k.csv', columns: [{ name: 'kind', type: 'text' }, { name: 'count', type: 'number' }],
+    rows: Array.from({ length: 16 }, (_, i) => [`kind-${i + 1}`, 20 - i]),
+  } }))
+  // The height agents are told shows every category: a row for each and 4 more.
+  const charts = [['Low', 0, 11], ['High', 11, 20]].map(([title, y, h]) => ({
+    id: title, title, type: 'stacked', file: 'check/report/k.csv', x: 'column:kind', y: ['column:count'], layout: { x: 0, y, w: 12, h },
+  }))
+  const saved = await page.request.put(`${projectBase}/experiment-charts/${encodeURIComponent(name)}`, { data: { description: '', revision: '', charts } })
+  expect(saved.ok(), await saved.text()).toBe(true)
+  await page.goto(`${uiBase}/experiments/${encodeURIComponent(name)}/compare`)
+  const scrolls = async (title: string) => {
+    const chart = page.getByRole('region', { name: title, exact: true })
+    await expect(chart.locator('canvas')).toHaveCount(4)
+    return page.evaluate(`(() => {
+      const box = document.querySelector('section[aria-label="${title}"] .chart-scroll')
+      return box.scrollHeight > box.clientHeight && getComputedStyle(box, '::-webkit-scrollbar').width
+    })()`)
+  }
+  expect(await scrolls('Low')).toBe('8px')
+  expect(await scrolls('High')).toBe(false)
+})
+
 test('a file of every run stands side by side, read only when it is chosen, and nothing in it runs', async ({ page }) => {
   const name = `outputs ${Date.now()}`
   const runAt = (url: string) => Number(new URL(url).pathname.match(/output-run-(\d)/)![1])

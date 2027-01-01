@@ -52,6 +52,16 @@
   border-radius: var(--radius);
 }
 
+/* A chart higher than its box. macOS hides a scrollbar until one scrolls, so bars
+   looked cut off; one with a style of its own always shows. */
+.chart-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+.chart-scroll::-webkit-scrollbar-thumb {
+  background: var(--input);
+  border-radius: 4px;
+}
+
 /* ReactFlow canvas and controls — match app theme */
 .react-flow {
   --xy-background-color: var(--background);

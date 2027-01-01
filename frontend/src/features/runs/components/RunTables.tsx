@@ -41,7 +41,7 @@ export function RunParts<T>({ runs, parts, names, height, wide, children }: {
   const { labels, baselineId, onOpenRun } = names
   const byRun = new Map(parts.map(part => [part.run, part]))
   return (
-    <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+    <div className="chart-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
       <ul className={`grid min-h-full gap-x-4 gap-y-3 ${wide ? 'grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))]' : 'grid-cols-[repeat(auto-fit,minmax(min(100%,10.5rem),1fr))]'}`}
         style={{ gridAutoRows: `minmax(${height + 24}px, 1fr)` }}>
         {runs.map(run => {

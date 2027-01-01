@@ -14,12 +14,13 @@ log:
 #   url: "s3://bucket?region=us-east-1"
 #   token: ""
 
-# Run metrics use the primary database when url is empty. Their retention is
-# independent from server.retention.run_ttl and schedule max_runs. Each Member
-# may select an external backend: elasticsearch[+https], clickhouse[+https] or
-# influxdb[+https]. Set username and password, or token; give the secret in
-# PIPER_STATS_METRICS_PASSWORD or PIPER_STATS_METRICS_TOKEN. A step's log is a file of its run in the artifact store
-# and is deleted with the run or its artifacts.
+# Run metrics use the primary database when url is empty. They are deleted with
+# their run; retention deletes them earlier. Each Member may select an external
+# backend: elasticsearch[+https], clickhouse[+https] or influxdb[+https], the
+# last with ?org= and, for its retention, &org_id= in the URL. Set username and
+# password, or token ("ApiKey <key>" for an Elasticsearch API key); give the
+# secret in PIPER_STATS_METRICS_PASSWORD or PIPER_STATS_METRICS_TOKEN. A step's
+# log is a file of its run in the artifact store and is deleted with its files.
 # stats:
 #   spool:
 #     dir: ./piper-data/stats-spool

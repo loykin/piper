@@ -88,9 +88,10 @@ order always ends with the row's key, so pages neither repeat nor skip rows.
 | notebook-volumes | label, id | `-created_at` |
 | credentials, mlflow-integrations | name | `name` |
 | service and notebook history | name | `-stopped_at` |
-| notebook-executions, run-requests | none | newest first |
+| notebook-executions | notebook, path | newest first |
+| run-requests | template, experiment | newest first |
 | members, candidates, users | username | as today |
-| federation audit events | none | newest first |
+| federation audit events | type, member, project | newest first |
 | federation members | id | as today |
 | uploads, files | name | `name` |
 
@@ -156,8 +157,7 @@ templates and `status` of the volumes are exact.
 
 ## Interactions with existing features
 
-- Project scoping: the project is an argument of the builder, not a condition that a list
-  can leave out. `TestProjectBoundaryContract` covers the new routes.
+- Project scoping: every list of a project adds it as a condition (`listsql.InProject`). `TestProjectBoundaryContract` covers the new routes.
 - Deletion, recovery and retention: read the whole list as before.
 - Auth: the roles of the routes stay. The new ones are for viewers, users for system admins.
 - Storage backend: uploads and files list from the store, as today.

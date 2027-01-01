@@ -189,8 +189,8 @@ func (p *App) Handler(extra http.Handler, routing Routing) http.Handler {
 		federation.NewHandler(p.repos.Federation, routing.HomeID, p.cfg.Auth.Authorizer, routing.connection).RegisterRoutes(userAPI.Group("/system"))
 	}
 	p.registerSettings(userAPI)
-	// Member-scoped system routes: a Member's settings and system
-	// credentials, relayed with a system delegation
+	// Member-scoped system routes: a Member's settings,
+	// relayed with a system delegation
 	// (docs/design/control-execution-split.md §7).
 	userAPI.Any(memberSystemPrefix+"/*rest", security.RequireSystemAdmin(p.cfg.Auth.Authorizer), p.relaySystem(routing, owners, refFor))
 

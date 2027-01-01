@@ -7,7 +7,7 @@
 > 8.15.0, ClickHouse 24.8 and InfluxDB 2.7.12 (§8). Since 2026-12-20 the
 > backends' status is one `StatsStatus` (`health.state`
 > healthy/degraded/unreachable with a redacted `message`), shown to system
-> admins on the Backends page (`GET /api/system/federation/members/{m}/backends`); §8 records the earlier
+> admins under System > Settings (`GET /api/system/federation/members/{m}/settings`); §8 records the earlier
 > `healthy`/`degraded`/`last_error` shape as it was verified. Where this
 > document and the code differ, the code wins. File references to `piper.go` mean
 > `internal/app/piper.go`, and `piper.New` means `app.New`.
@@ -109,9 +109,8 @@ Each backend deletes a project's rows for its own signal only
 backend), so a backend selected only for logs never reaches into metrics
 storage. `Store.PurgeProject` calls both. Its only caller is project
 deletion on the owning installation (`App.DeleteProject` in
-`internal/execplane/project_cleanup.go`). Nothing in the retention path calls
-it, and there is no per-run purge: deleting a run leaves its logs and
-metrics to retention (`Repos.DeleteRun`).
+`internal/execplane/project_cleanup.go`). A deleted run takes
+its metrics with it (`PurgeRunMetrics`, [data-retention](data-retention.md)).
 
 ### 2.3 `Open()` — URL-scheme factory
 
@@ -529,9 +528,8 @@ aspirational.
 ## 9. Known gaps
 
 - **No frontend configuration UI.** `stats.logs`/`stats.metrics` are
-  config-file-only, like `storage:`. The Backends page (system admins,
-  per Member) shows which backend serves logs and metrics, its capabilities
-  and its health; there is no page to choose a backend, set a URL, or
+  config-file-only, like `storage:`. System > Settings (system admins,
+  per Member) shows which backend keeps the metrics and its health; there is no page to choose a backend, set a URL, or
   change the login or retention.
 - **Elasticsearch retention is index-scoped, not row-scoped** (§7.1,
   confirmed live in §8.4) — worth calling out again here because it's easy
@@ -546,8 +544,8 @@ aspirational.
 For whoever picks this up next:
 
 1. **Frontend configuration page.** Viewing the backends and their health
-   is done (the Backends page). Setting
-   `stats.logs.url`/`stats.metrics.url`/`credential_ref`/`retention`/
+   is done (System > Settings). Setting
+   `stats.metrics.url`/`username`/`password`/`token`/`retention`/
    `manage_retention` stays deploy-time configuration, like `storage:`;
    making it editable would need its own decision.
 2. **Elasticsearch rollover for real per-document retention.** Move from a

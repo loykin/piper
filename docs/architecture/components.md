@@ -338,7 +338,7 @@ Notebook servers, volumes, history, proxy and agent (MCP) executions.
   `internal/notebook/notebookdriver/*`, `internal/notebook/execution`, `internal/mcp`;
   the life of a server on docker and baremetal, shared with [serving](#serving),
   is `internal/hostserver`;
-  the history fields, end-status rule and list filter it shares with
+  the history fields and end-status rule it shares with
   [serving](#serving) are `internal/history`.
 - **Leaves**: [notebooks](../playbooks/backend/notebooks.md). Its browser
   proxy follows [contract-workload-proxy](#contract-workload-proxy).

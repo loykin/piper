@@ -228,7 +228,7 @@ the file in this measurement.
 
 An existing file changes its mode only through one `VACUUM`. The first start of the new version runs it
 before it takes requests, and logs its start and end. If it fails, for example for want of disk, the server
-starts all the same, the space is only reused as today, and the page below says so; the next start tries again.
+starts all the same, the space is only reused as today, and the log says so; the next start tries again.
 
 **There is no setting for it.** The right way follows from the database, and there is nothing a user could choose
 better: off would only keep the disk full. The step is one method of the store, `ReleaseSpace`, with an
@@ -339,8 +339,7 @@ installation deletes. A Home only passes the page's requests on.
 - `PATCH /runs/{id}` takes `keep` next to `name` (member).
 - A run answers `keep`, `deletion` and `files_deleted_at`; `GET /runs/{id}` also `retention`: when its files and when all of it goes, or what holds it.
 
-Config: `record_ttl` and `audit_ttl` are new; `notebook_history_ttl` and `service_history_ttl`
-are refused with a message that names `record_ttl`.
+Config: `record_ttl` and `audit_ttl` are new, in place of `notebook_history_ttl` and `service_history_ttl`.
 
 [contract-mcp](../architecture/components.md#contract-mcp): `piper_get_run` tells the state of the files, so
 an agent does not take them for missing. An agent can neither change the periods nor Keep.

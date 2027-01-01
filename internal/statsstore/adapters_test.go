@@ -166,7 +166,7 @@ func TestInfluxAdapterWritesLineProtocolWithoutURLSecrets(t *testing.T) {
 			t.Errorf("auth=%q", r.Header.Get("Authorization"))
 		}
 		body, _ := io.ReadAll(r.Body)
-		if !strings.Contains(string(body), "event_id=e1") {
+		if !strings.Contains(string(body), `event_id="e1"`) {
 			t.Errorf("body=%s", body)
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -248,6 +248,26 @@ func TestManagedRetentionConfiguresNativePolicies(t *testing.T) {
 			t.Fatalf("patch=%s", patched)
 		}
 	})
+}
+
+// InfluxDB answers 404, not an empty list, when no bucket has the name.
+func TestInfluxCreatesMissingBucket(t *testing.T) {
+	var created string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		data, _ := io.ReadAll(r.Body)
+		created = r.Method + string(data)
+	}))
+	defer server.Close()
+	if _, err := openInfluxDB(backendURL(server.URL, "influxdb", "piper?org=acme&org_id=org-id"), Login{Token: "secret"}, 3*time.Hour, true); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(created, "POST") || !strings.Contains(created, `"name":"piper"`) || !strings.Contains(created, `"everySeconds":10800`) {
+		t.Fatalf("created %s", created)
+	}
 }
 
 // TestSchemaSetupIsUnconditionalOnManage guards against a real live-testing

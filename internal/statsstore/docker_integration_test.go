@@ -3,9 +3,11 @@ package statsstore
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"testing"
 	"time"
 )
@@ -154,6 +156,50 @@ func TestDockerInfluxDBIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventuallyEmptyMetrics(t, backend, MetricQuery{ProjectID: project, RunID: "run", StepName: "step", Limit: 10})
+}
+
+// A tag that differs for every point makes InfluxDB read and delete some thousand
+// of them for longer than a request may take.
+func TestDockerInfluxDBManyPoints(t *testing.T) {
+	raw := integrationURL(t, "PIPER_TEST_INFLUXDB_URL")
+	backend, err := openInfluxDB(raw, Login{Token: integrationURL(t, "PIPER_TEST_INFLUXDB_TOKEN")}, 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	project := "docker-influx-many"
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	points := make([]MetricPoint, 12000)
+	for i := range points {
+		// Twenty of one series share a time, and the clock of the step is ahead.
+		points[i] = MetricPoint{ID: int64(i + 1), EventID: fmt.Sprintf(`e"%d`, i), ProjectID: project, RunID: "run", StepName: "step", Key: "loss", Value: float64(i), Ts: now.Add(time.Minute + time.Duration(i/20)*time.Microsecond)}
+	}
+	if err = backend.AppendMetrics(ctx, points); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	q := MetricQuery{ProjectID: project, RunID: "run", Limit: MaxPageLimit}
+	var read []MetricPoint
+	for {
+		page, err := backend.QueryMetrics(ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		read = append(read, page.Points...)
+		if q.Cursor = page.NextCursor; q.Cursor == "" {
+			break
+		}
+	}
+	if !slices.Equal(read, points) {
+		t.Fatalf("read %d of %d points, or others", len(read), len(points))
+	}
+	if err = backend.PurgeRunMetrics(ctx, project, []string{"run"}); err != nil {
+		t.Fatal(err)
+	}
+	eventuallyEmptyMetrics(t, backend, MetricQuery{ProjectID: project, RunID: "run"})
+	if took := time.Since(started); took > 5*time.Second {
+		t.Errorf("reading and deleting took %v", took)
+	}
 }
 
 func lookupInfluxOrgID(t *testing.T, raw, org, token string) string {

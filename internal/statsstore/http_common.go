@@ -20,6 +20,16 @@ type Login struct {
 	Username, Password, Token string
 }
 
+// statusError is an answer of a backend that is no success.
+type statusError struct {
+	code int
+	body string
+}
+
+func (e *statusError) Error() string {
+	return fmt.Sprintf("statistics backend returned HTTP %d: %s", e.code, e.body)
+}
+
 type httpBackend struct {
 	base        *url.URL
 	client      *http.Client
@@ -76,7 +86,7 @@ func (h *httpBackend) request(ctx context.Context, method, path string, query ur
 		return nil, readErr
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, errors.Join(ErrBackendUnavailable, fmt.Errorf("statistics backend returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(data))))
+		return nil, errors.Join(ErrBackendUnavailable, &statusError{code: resp.StatusCode, body: strings.TrimSpace(string(data))})
 	}
 	return data, nil
 }

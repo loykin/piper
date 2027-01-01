@@ -337,9 +337,14 @@ ClickHouse's normal background merge cadence instead.
 
 When `manage_retention: true`, `openInfluxDB` sets (or patches, if the
 bucket already exists) the bucket's `retentionRules` to a single `expire`
-rule at `everySeconds: retention.Seconds()`. This was validated at the
-package level against a live InfluxDB 2.7 container (§8.1) but not through
-the full Piper server end-to-end pass in this round (§8.5).
+rule at `everySeconds: retention.Seconds()`. Both were checked with a running
+server against InfluxDB 2.7 (§8.6).
+
+A point's `event_id` is a field, not a tag: a tag that differs for every point
+makes a series of each, and 12,000 of them took 14.6 s to read and more than
+the 15 s of a request to delete. InfluxDB keeps one point for each time of a
+series, so the time is stored to the microsecond and the nanoseconds hold
+`id % 1000`, which tells apart the points of one microsecond.
 
 ## 8. What's live-verified (this round)
 
@@ -508,14 +513,13 @@ aspirational.
 
 ### 8.6 What remains unverified / aspirational
 
-- **InfluxDB was not exercised through the full running-server end-to-end
-  pass** (§8.3) — only at the package level against a live container
-  (§8.1). The logs/metrics adapters used for the server pass were
-  Elasticsearch and ClickHouse. InfluxDB's `Open()`-time bucket-retention
-  configuration (§7.3) and its spool/degrade/recover behavior specifically
-  through the REST API were not independently confirmed this round, though
-  they share the same `spooledBackend` wrapper already verified for
-  Elasticsearch/ClickHouse.
+- **InfluxDB through a running server** was checked on 2027-01-01 (2.7, bare
+  metal): the bucket is made, metrics of a run are read back in order, points
+  wait while InfluxDB is down and arrive when it is back, and deleting a
+  project or an expired run deletes its metrics.
+- **A point that a backend refuses for good** (InfluxDB: a name that ends in a
+  backslash or holds a line break, a time older than the bucket's retention)
+  stays first in the spool, and no later point is delivered.
 - **Elasticsearch's rollover-based per-document retention** was not built
   or tested — see §7.1 and §10.
 - **Multi-Member federation** (a Home routing `GET .../logs` to a remote
@@ -564,11 +568,7 @@ For whoever picks this up next:
    a log-only backend distinct from a metric store, Loki is the obvious
    next adapter, following the same `httpBackend` pattern as the three
    existing ones.
-4. **InfluxDB end-to-end pass** through a running server (§8.6) — the
-   package-level integration test already exists and passes against a live
-   container; what's missing is exercising it the way §8.3–8.5 did for
-   Elasticsearch/ClickHouse (a real pipeline run, spool degrade/recover
-   against a live InfluxDB outage, retention against a live bucket).
+4. **Points refused for good** (§8.6): what the spool does with them is open.
 5. **Federation-aware live QA** — a Home routing to a Member whose stats
    backend is external, per `docs/playbooks/qa/adversarial-qa.md`'s standard
    of exercising each real deployment shape rather than a single

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -52,16 +53,20 @@ func openInfluxDB(rawURL string, login Login, retention time.Duration, manage bo
 			rules = append(rules, map[string]any{"type": "expire", "everySeconds": seconds, "shardGroupDurationSeconds": shardSeconds})
 		}
 		data, listErr := h.request(context.Background(), http.MethodGet, "api/v2/buckets", url.Values{"orgID": {orgID}, "name": {bucket}}, nil, "")
-		if listErr != nil {
-			return nil, listErr
-		}
 		var found struct {
 			Buckets []struct {
 				ID string `json:"id"`
 			} `json:"buckets"`
 		}
-		if err := json.Unmarshal(data, &found); err != nil {
-			return nil, err
+		var status *statusError
+		switch {
+		case errors.As(listErr, &status) && status.code == http.StatusNotFound: // no bucket has the name
+		case listErr != nil:
+			return nil, listErr
+		default:
+			if err := json.Unmarshal(data, &found); err != nil {
+				return nil, err
+			}
 		}
 		if len(found.Buckets) == 0 {
 			payload, _ := jsonBody(map[string]any{"orgID": orgID, "name": bucket, "retentionRules": rules})
@@ -81,14 +86,25 @@ func influxEscape(v string) string {
 	r := strings.NewReplacer(" ", "\\ ", ",", "\\,", "=", "\\=")
 	return r.Replace(v)
 }
+
+// pointTime is the time a point is stored at. InfluxDB keeps one point for each
+// time of a series, so the ID tells apart those of the same microsecond, which
+// is as exact as the other stores are. A tag that tells them apart would make a
+// series of every point, and reading and deleting those takes minutes.
+func pointTime(p MetricPoint) time.Time {
+	return p.Ts.Truncate(time.Microsecond).Add(time.Duration(p.ID % 1000))
+}
+
 func (b *influxBackend) AppendMetrics(ctx context.Context, points []MetricPoint) error {
 	var body bytes.Buffer
 	for _, p := range points {
-		fmt.Fprintf(&body, "run_metrics,project_id=%s,run_id=%s,step_name=%s,key=%s,event_id=%s value=%s,id=%di %d\n", influxEscape(p.ProjectID), influxEscape(p.RunID), influxEscape(p.StepName), influxEscape(p.Key), influxEscape(p.EventID), strconv.FormatFloat(p.Value, 'g', -1, 64), p.ID, p.Ts.UnixNano())
+		fmt.Fprintf(&body, "run_metrics,project_id=%s,run_id=%s,step_name=%s,key=%s value=%s,id=%di,event_id=%s %d\n", influxEscape(p.ProjectID), influxEscape(p.RunID), influxEscape(p.StepName), influxEscape(p.Key), strconv.FormatFloat(p.Value, 'g', -1, 64), p.ID, fluxQuote(p.EventID), pointTime(p).UnixNano())
 	}
 	_, err := b.http.request(ctx, http.MethodPost, "api/v2/write", url.Values{"org": {b.org}, "bucket": {b.bucket}, "precision": {"ns"}}, body.Bytes(), "text/plain")
 	return err
 }
+
+// fluxQuote writes a text of Flux, which is that of a field of the line protocol too.
 func fluxQuote(v string) string {
 	return `"` + strings.ReplaceAll(strings.ReplaceAll(v, `\`, `\\`), `"`, `\"`) + `"`
 }
@@ -99,11 +115,11 @@ func (b *influxBackend) QueryMetrics(ctx context.Context, q MetricQuery) (Metric
 	}
 	start := "0"
 	if !q.Since.IsZero() {
-		start = q.Since.UTC().Format(time.RFC3339Nano)
+		start = q.Since.UTC().Truncate(time.Microsecond).Format(time.RFC3339Nano)
 	}
-	stop := "now()"
+	stop := "2200-01-01T00:00:00Z" // the clock of a step may be ahead of this one
 	if !q.Until.IsZero() {
-		stop = q.Until.UTC().Add(time.Nanosecond).Format(time.RFC3339Nano)
+		stop = q.Until.UTC().Add(time.Microsecond).Format(time.RFC3339Nano)
 	}
 	filter := fmt.Sprintf(`r._measurement == "run_metrics" and r.project_id == %s and r.run_id == %s`, fluxQuote(q.ProjectID), fluxQuote(q.RunID))
 	if q.StepName != "" {
@@ -116,7 +132,7 @@ func (b *influxBackend) QueryMetrics(ctx context.Context, q MetricQuery) (Metric
 		}
 		filter += " and (" + strings.Join(parts, " or ") + ")"
 	}
-	flux := fmt.Sprintf(`from(bucket:%s) |> range(start:%s, stop:%s) |> filter(fn:(r) => %s) |> pivot(rowKey:["_time","event_id"], columnKey:["_field"], valueColumn:"_value") |> filter(fn:(r) => r.id > %d) |> group() |> sort(columns:["id"]) |> limit(n:%d)`, fluxQuote(b.bucket), start, stop, filter, after, NormalizeLimit(q.Limit)+1)
+	flux := fmt.Sprintf(`from(bucket:%s) |> range(start:%s, stop:%s) |> filter(fn:(r) => %s) |> pivot(rowKey:["_time"], columnKey:["_field"], valueColumn:"_value") |> filter(fn:(r) => r.id > %d) |> group() |> sort(columns:["id"]) |> limit(n:%d)`, fluxQuote(b.bucket), start, stop, filter, after, NormalizeLimit(q.Limit)+1)
 	payload, _ := jsonBody(map[string]string{"query": flux, "type": "flux"})
 	data, err := b.http.request(ctx, http.MethodPost, "api/v2/query", url.Values{"org": {b.org}}, payload, "application/json")
 	if err != nil {
@@ -157,7 +173,7 @@ func parseInfluxMetrics(data []byte) ([]MetricPoint, error) {
 		id, _ := strconv.ParseInt(values["id"], 10, 64)
 		value, _ := strconv.ParseFloat(values["value"], 64)
 		ts, _ := time.Parse(time.RFC3339Nano, values["_time"])
-		result = append(result, MetricPoint{ID: id, EventID: values["event_id"], ProjectID: values["project_id"], RunID: values["run_id"], StepName: values["step_name"], Key: values["key"], Value: value, Ts: ts})
+		result = append(result, MetricPoint{ID: id, EventID: values["event_id"], ProjectID: values["project_id"], RunID: values["run_id"], StepName: values["step_name"], Key: values["key"], Value: value, Ts: ts.Truncate(time.Microsecond)})
 	}
 	return result, nil
 }
@@ -185,7 +201,7 @@ func (b *influxBackend) PurgeRunMetrics(ctx context.Context, projectID string, r
 }
 func (b *influxBackend) purge(ctx context.Context, predicate string) error {
 	start := "1970-01-01T00:00:00Z"
-	payload, _ := jsonBody(map[string]string{"start": start, "stop": time.Now().UTC().Add(time.Hour).Format(time.RFC3339Nano), "predicate": predicate})
+	payload, _ := jsonBody(map[string]string{"start": start, "stop": "2200-01-01T00:00:00Z", "predicate": predicate})
 	_, err := b.http.request(ctx, http.MethodPost, "api/v2/delete", url.Values{"org": {b.org}, "bucket": {b.bucket}}, payload, "application/json")
 	return err
 }

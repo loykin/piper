@@ -19,7 +19,7 @@ func TestEveryTableOfARunIsKnown(t *testing.T) {
 		Column string `db:"c"`
 	}
 	if err := repos.SQLX().Select(&columns, `SELECT m.name AS t, c.name AS c FROM sqlite_master m, pragma_table_info(m.name) c
-		WHERE m.type='table' AND c.name IN ('run_id', 'source_id')`); err != nil {
+		WHERE m.type='table' AND c.name IN ('run_id', 'source_id', 'aggregate_id')`); err != nil {
 		t.Fatal(err)
 	}
 	found := map[string]bool{}

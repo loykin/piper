@@ -36,8 +36,7 @@ const (
 type SourceType string
 
 const (
-	SourceTypePipeline          SourceType = "pipeline"
-	SourceTypeNotebookExecution SourceType = "notebook_execution"
+	SourceTypePipeline SourceType = "pipeline"
 )
 
 // SyncStatus is the reconciliation state of a single MLflowRunLink (design

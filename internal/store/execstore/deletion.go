@@ -218,11 +218,7 @@ func (r *Repos) DeleteRun(ctx context.Context, projectID, id string) error {
 			if t.use != partOfRun {
 				continue
 			}
-			query := `DELETE FROM ` + table + ` WHERE project_id=? AND ` + t.column + `=?`
-			if t.where != "" {
-				query += " AND " + t.where
-			}
-			if _, err := tx.ExecContext(ctx, tx.Rebind(query), projectID, id); err != nil {
+			if _, err := tx.ExecContext(ctx, tx.Rebind(`DELETE FROM `+table+` WHERE project_id=? AND `+t.column+`=?`), projectID, id); err != nil {
 				return err
 			}
 		}

@@ -50,8 +50,7 @@ const (
 // lifecycle events are exported in order (design doc section 6.3's
 // "per-aggregate sequence ordering").
 const (
-	AggregateTypePipelineRun       = "pipeline_run"
-	AggregateTypeNotebookExecution = "notebook_execution"
+	AggregateTypePipelineRun = "pipeline_run"
 )
 
 // Event is a single durable outbox row (design doc section 6.3's

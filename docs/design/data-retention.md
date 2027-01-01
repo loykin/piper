@@ -129,9 +129,9 @@ What goes away: `runlifecycle/retention.go`, `runsInUse`, both `Delete…WithArt
 without a caller. `runlifecycle` starts and continues runs and no longer ends their existence.
 
 **A new kind of data joins in one place.** A kind of record brings a `Job` and is registered at composition. A new table that
-names a run must say what it is, or a test fails: the test reads the tables with a `run_id` (or, for links to MLflow, a `source_id`)
+names a run must say what it is, or a test fails: the test reads the tables with a `run_id` (or, for MLflow, a `source_id` or `aggregate_id`)
 from the schema and compares them with one list, "holds the run" (`services`, `tensorboards`), "goes with the run" (`steps`,
-`run_metrics`, `mlflow_run_links`) or "history" (`service_history`). The holding condition is built from the
+`run_metrics`, `mlflow_run_links`, `integration_outbox_events`) or "history" (`service_history`). The holding condition is built from the
 same list. An upload is held by the same answer (a service names its key), so its Delete asks there too. With such a list the metrics would not have been forgotten.
 
 The control plane builds its own `retention` runner with its jobs. No module is shared between the planes but
@@ -145,7 +145,7 @@ and metrics are what an experiment compares; the files matter until the model is
 | Period | Deletes | Keeps |
 |---|---|---|
 | **Files** | the run's files and logs in the store, its work folder, its copy in the cache | the run, its steps, parameters and metrics |
-| **Runs** | all of the above, the run, its steps, its metrics and its MLflow link | the experiment's page |
+| **Runs** | all of the above, the run, its steps, its metrics, its MLflow link and its MLflow events, sent or not | the experiment's page |
 
 Both count in days from the end of the run. A run that has not ended is never deleted. When both
 are set, Files may not be longer than Runs.
@@ -270,7 +270,7 @@ Finished run requests and notebook executions, delivered or disabled MLflow even
 histories of notebooks and services are lists of what happened. One setting,
 `server.retention.record_ttl`, bounds them all, **90 days** by default. It replaces `notebook_history_ttl`
 and `service_history_ttl`. Requests that wait for approval and undelivered events
-are never deleted, nor is the last event of a run that is still there, as the next one takes its number from it.
+are not deleted, nor is the last event of a run, as the next one takes its number from it: those go with the run.
 
 Sign-in history and audit events answer who did what, so they have their own setting,
 `server.retention.audit_ttl`, **365 days** by default. They are in the control plane, which
@@ -408,8 +408,8 @@ The rest:
 
 ## Rollout notes
 
-- New migrations with three columns (`keep`, `deletion`, `files_deleted_at`) on `runs` and one table. Metrics already left without a run
-  are removed once, in the same migration (built-in database only).
+- New migrations with three columns (`keep`, `deletion`, `files_deleted_at`) on `runs` and one table. Metrics and MLflow events already left
+  without a run are removed once, in the same migration (built-in database only).
 - With SQLite, the first start runs one `VACUUM` on each file. It needs as much free disk as the data in the file.
 - With `run_ttl` or `artifact_ttl` set, work folders of old runs go at the first pass.
 - `record_ttl` and `audit_ttl` start with 90 and 365 days: older records go at the first pass.

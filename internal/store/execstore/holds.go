@@ -13,17 +13,17 @@ import (
 // runTables says what each table that names a run is to it. A new table with
 // such a column must be added here, or TestEveryTableOfARunIsKnown fails.
 var runTables = map[string]runTable{
-	"services":         {column: "run_id", use: holdsRun},
-	"tensorboards":     {column: "run_id", use: holdsRun},
-	"steps":            {column: "run_id", use: partOfRun},
-	"run_metrics":      {column: "run_id", use: metricsOfRun},
-	"mlflow_run_links": {column: "source_id", where: "source_type='pipeline'", use: partOfRun},
-	"service_history":  {column: "run_id", use: history},
+	"services":                  {column: "run_id", use: holdsRun},
+	"tensorboards":              {column: "run_id", use: holdsRun},
+	"steps":                     {column: "run_id", use: partOfRun},
+	"run_metrics":               {column: "run_id", use: partOfRun},
+	"mlflow_run_links":          {column: "source_id", use: partOfRun},
+	"integration_outbox_events": {column: "aggregate_id", use: partOfRun},
+	"service_history":           {column: "run_id", use: history},
 }
 
 type runTable struct {
 	column string
-	where  string // of the rows whose column is a run; "" for all
 	use    runUse
 }
 
@@ -35,9 +35,6 @@ const (
 	holdsRun runUse = iota + 1
 	// partOfRun: deleted with the row of the run.
 	partOfRun
-	// metricsOfRun: deleted just before by the metric store, which may keep
-	// metrics elsewhere too (statsstore).
-	metricsOfRun
 	// history tells what happened, and stays when the run is gone.
 	history
 )

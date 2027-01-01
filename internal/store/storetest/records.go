@@ -83,19 +83,18 @@ func Records(t *testing.T, repos *execstore.Repos, control *controlstore.Repos) 
 		{"done", 91, "succeeded", false}, {"cancelled", 91, "cancelled", false}, {"new", 89, "failed", true},
 		{"waits", 400, "awaiting_approval", true}, {"queued", 400, "queued", true}, {"running", 400, "running", true}, {"cancelling", 400, "cancelling", true}}})
 	check(repos.Conn, execstore.Records(), "integration_outbox_events", "id", map[string][]row{
-		delivered: {{"gone", 91, "gone", false}, {"first", 91, "live", false}, {"new", 89, "other", true}},
+		delivered: {{"only", 91, "other", true}, {"first", 91, "live", false}},
 		// The next event of the run counts from this one.
 		later: {{"last", 91, "delivered", true}},
 	})
-	exec(repos.Conn, `UPDATE integration_outbox_events SET status='pending', id='undelivered', aggregate_id='gone' WHERE id='last'`)
-	for _, job := range repos.RecordJobs(24*time.Hour, execstore.Records()) {
-		if _, err := job.Run(ctx, now.AddDate(1, 0, 0)); err != nil {
-			t.Fatal(err)
-		}
+	exec(repos.Conn, `UPDATE integration_outbox_events SET status='pending' WHERE id='last'`)
+	exec(repos.Conn, `UPDATE runs SET status='success', deletion='run' WHERE id='live'`)
+	if err := repos.DeleteRun(ctx, "rec", "live"); err != nil {
+		t.Fatal(err)
 	}
 	var left []string
-	if err := repos.SQLX().Select(&left, `SELECT id FROM integration_outbox_events`); err != nil || !slices.Equal(left, []string{"undelivered"}) {
-		t.Errorf("events left = %v, %v; want the one not delivered", left, err)
+	if err := repos.SQLX().Select(&left, `SELECT id FROM integration_outbox_events`); err != nil || !slices.Equal(left, []string{"only"}) {
+		t.Errorf("events left = %v, %v; want none of the deleted run", left, err)
 	}
 
 	check(control.Conn, controlstore.Audit(), "login_history", "id", map[string][]row{login: {{"old", 91, "u", false}, {"new", 89, "u", true}}})

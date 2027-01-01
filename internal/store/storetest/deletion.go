@@ -149,8 +149,8 @@ func Deletion(t *testing.T, repos *execstore.Repos) {
 
 	// The row takes with it what is part of the run, and nothing of others.
 	must(repos.Mlflow.CreateIntegration(ctx, &mlflow.MLflowIntegration{ID: "ml", ProjectID: "del-a", Name: "ml", TrackingURI: "http://x", ArtifactMode: "reference"}))
-	for _, source := range []string{"pipeline", "notebook_execution"} {
-		must(repos.Mlflow.UpsertRunLink(ctx, &mlflow.MLflowRunLink{IntegrationID: "ml", ProjectID: "del-a", SourceType: source, SourceID: "old", MLflowExperimentID: "1", MLflowRunID: "m"}))
+	for _, id := range []string{"old", "mid"} {
+		must(repos.Mlflow.UpsertRunLink(ctx, &mlflow.MLflowRunLink{IntegrationID: "ml", ProjectID: "del-a", SourceType: "pipeline", SourceID: id, MLflowExperimentID: "1", MLflowRunID: "m"}))
 	}
 	must(repos.DeleteRun(ctx, "del-a", "old"))
 	want("del-a", "going: mid:run new: older:run served: shown:")
@@ -158,9 +158,9 @@ func Deletion(t *testing.T, repos *execstore.Repos) {
 	if steps, err := repos.Step.List(ctx, "del-a", "old"); err != nil || len(steps) != 0 {
 		t.Errorf("steps = %v, %v", steps, err)
 	}
-	for source, there := range map[string]bool{"pipeline": false, "notebook_execution": true} {
-		if link, err := repos.Mlflow.GetRunLink(ctx, "ml", "del-a", source, "old"); err != nil || (link != nil) != there {
-			t.Errorf("%s link = %v, %v", source, link, err)
+	for id, there := range map[string]bool{"old": false, "mid": true} {
+		if link, err := repos.Mlflow.GetRunLink(ctx, "ml", "del-a", "pipeline", id); err != nil || (link != nil) != there {
+			t.Errorf("link of %s = %v, %v", id, link, err)
 		}
 	}
 

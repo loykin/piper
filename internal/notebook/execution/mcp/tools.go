@@ -305,7 +305,7 @@ func (d toolDeps) readNotebook(ctx context.Context, args json.RawMessage) (*pipe
 	uri := documentURI(projectID, a.Name, a.Path)
 	inlineLimit := d.Executions.Limits().InlineOutputBytes
 	if len(raw) <= inlineLimit {
-		return piperMCP.TextResult(string(raw), map[string]any{
+		return piperMCP.TextResult(fmt.Sprintf("notebook %s/%s", a.Name, a.Path), map[string]any{
 			"content":      json.RawMessage(raw),
 			"content_hash": hash,
 			"inline":       true,

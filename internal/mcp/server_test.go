@@ -165,6 +165,9 @@ func TestToolsCallSuccess(t *testing.T) {
 	if len(result.StructuredContent) == 0 {
 		t.Error("expected structuredContent to be populated")
 	}
+	if len(result.Content) != 2 || result.Content[0].Text != "ok" || result.Content[1].Text != string(result.StructuredContent) {
+		t.Errorf("content = %+v, want the summary and the structured content as text", result.Content)
+	}
 }
 
 func TestToolsCallUnknownTool(t *testing.T) {

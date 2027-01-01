@@ -90,15 +90,15 @@ type ToolCallResult struct {
 	IsError           bool            `json:"isError,omitempty"`
 }
 
-// TextResult builds a ToolCallResult carrying both a plain-text summary and
-// the structured JSON payload — the shape every Phase 2 read tool returns.
+// TextResult answers structured, and again as text after the summary: some
+// clients give their model the text only, as the MCP spec expects.
 func TextResult(text string, structured any) (*ToolCallResult, error) {
 	raw, err := json.Marshal(structured)
 	if err != nil {
 		return nil, err
 	}
 	return &ToolCallResult{
-		Content:           []ContentBlock{{Type: "text", Text: text}},
+		Content:           []ContentBlock{{Type: "text", Text: text}, {Type: "text", Text: string(raw)}},
 		StructuredContent: raw,
 	}, nil
 }

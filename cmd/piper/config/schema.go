@@ -154,6 +154,7 @@ type StatsBackendConfig struct {
 	Username        string        `mapstructure:"username" yaml:"username"`
 	Password        string        `mapstructure:"password" yaml:"password"`
 	Token           string        `mapstructure:"token" yaml:"token"`
+	AutoCreate      bool          `mapstructure:"auto_create" yaml:"auto_create"`
 	Retention       time.Duration `mapstructure:"retention" yaml:"retention"`
 	ManageRetention bool          `mapstructure:"manage_retention" yaml:"manage_retention"`
 }

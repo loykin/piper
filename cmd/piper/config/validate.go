@@ -31,16 +31,13 @@ func ValidateServer(c RootConfig) error {
 	if c.Stats.Spool.MaxBytes < 0 {
 		return fmt.Errorf("config: stats.spool.max_bytes must not be negative")
 	}
-	if c.Stats.Metrics.Retention < 0 {
-		return fmt.Errorf("config: stats.metrics.retention must not be negative")
-	}
 	for key, ttl := range map[string]time.Duration{"run_ttl": c.Server.Retention.RunTTL, "artifact_ttl": c.Server.Retention.ArtifactTTL,
 		"record_ttl": c.Server.Retention.RecordTTL, "audit_ttl": c.Server.Retention.AuditTTL} {
 		if ttl < 0 {
 			return fmt.Errorf("config: server.retention.%s must not be negative", key)
 		}
 	}
-	if err := statsstore.ValidateBackendURL(c.Stats.Metrics.URL); err != nil {
+	if err := statsstore.Validate(c.Stats.Metrics.URL, c.Stats.Metrics.Retention); err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
 	if c.Server.TLS.Enabled && (c.Server.TLS.CertFile == "" || c.Server.TLS.KeyFile == "") {

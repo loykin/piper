@@ -148,12 +148,11 @@ explicit:
 1. **`Store.PurgeProject`** (`PurgeProjectLogs`/`PurgeProjectMetrics`) —
    invoked only when a project is deleted. `internal/logstore.DB` (the
    relational fallback) and all three external adapters implement this by
-   issuing a real delete (`_delete_by_query` for Elasticsearch, `ALTER TABLE
-   ... DELETE` for ClickHouse, a predicate delete for InfluxDB).
+   issuing a real delete (`_delete_by_query` for Elasticsearch, `DELETE
+   FROM` for ClickHouse, a predicate delete for InfluxDB).
 2. **Each backend's own retention mechanism** (§7) — Elasticsearch ILM,
-   ClickHouse `TTL`, InfluxDB bucket retention rules — configured once at
-   `Open()` time when `ManageRetention` is set, then left to the backend's
-   own background process. Piper does not poll and issue row-level deletes
+   ClickHouse `TTL`, InfluxDB bucket retention rules — set by the operator in
+   the store. Piper does not poll and issue row-level deletes
    against these backends; that would defeat the entire purpose of choosing
    a backend with native TTL/rollover support in the first place. (The
    relational fallback is the one exception: `logstore.DB` implements
@@ -182,13 +181,9 @@ stats:
     max_bytes: 1073741824
   logs:
     url: "elasticsearch://es-host:9200/piper"
-    retention: 720h
-    manage_retention: true
   metrics:
     url: "clickhouse://ch-host:8123/piper"
     username: "piper"   # the password in PIPER_STATS_METRICS_PASSWORD
-    retention: 720h
-    manage_retention: true
 ```
 
 - `stats.logs` and `stats.metrics` are independent `StatsBackendConfig`
@@ -198,12 +193,12 @@ stats:
   the `server.db` plane drivers in any way.
 - The login is in the config: `username` and `password` (basic auth) or `token`
   (bearer or API key), usually from the environment
-  (`PIPER_STATS_METRICS_PASSWORD`, `PIPER_STATS_METRICS_TOKEN`). `org` and
-  `org_id` of InfluxDB are in the URL's query. It first was a credential in the
+  (`PIPER_STATS_METRICS_PASSWORD`, `PIPER_STATS_METRICS_TOKEN`). `org`
+  of InfluxDB is in the URL's query. It first was a credential in the
   database (`credential_ref`), which had to exist before the server that needed
   it could start.
-- Retention (`retention`, `manage_retention`) is per-backend, not global —
-  see §7.
+- `retention` and `manage_retention` are of the built-in database only and are
+  refused with a URL — see §7.
 - When both `stats.logs.url` and `stats.metrics.url` are empty (the
   out-of-the-box default), `Open()` returns the SQLite/Postgres-backed
   fallback unchanged; nothing about this feature is opt-out, it's opt-in.
@@ -226,7 +221,7 @@ footprint small and makes the wire behavior directly inspectable with
 | Metric key filter | yes | yes | yes |
 | Write path | `_bulk` NDJSON, `refresh=wait_for` | `INSERT ... FORMAT JSONEachRow` | line protocol, `/api/v2/write` |
 | Read path | `_search` with a `bool.filter` term/range query | `SELECT ... FINAL ... FORMAT JSON` | Flux query via `/api/v2/query` |
-| Native retention | ILM policy + index template (§7.1) | `TTL` clause (§7.2) | bucket retention rule (§7.3) |
+| Native retention | ILM or ISM policy of the operator, an index for each week | `TTL` of the operator, a partition for each week | retention of the bucket |
 | Idempotent replay | `_id` = `event_id` (upsert on retry) | `ReplacingMergeTree` keyed on `(project_id,run_id,step_name,id,event_id)` + `FINAL` reads | `id`/`event_id` carried as fields, deduplicated client-side by the spool layer |
 
 Elasticsearch and ClickHouse can serve **both** logs and metrics from one
@@ -288,57 +283,20 @@ the same way a backend outage does.
 
 ## 7. Retention
 
-Retention is configured per-backend (`stats.logs.retention`/
-`stats.metrics.retention`, each with its own `manage_retention` flag) and is
-**decoupled from run/project deletion** — a run can be deleted from Piper's
-own tables while its logs/metrics continue to exist in the external backend
-until the backend's own retention window elapses, and vice versa.
+Since 2027-01-01 Piper sets no policy in an external store: each store has one of
+its own kind, and on a cluster the table is not Piper's to manage. Piper splits
+the metrics by week, a partition in ClickHouse and an index in Elasticsearch and
+OpenSearch, so that a policy of the operator drops old weeks whole. With
+`auto_create` it makes that structure when there is none; without it, it makes
+nothing and uses a table, index or alias of the operator
+(`docs/guide/metric-stores.md`). Either way the
+start checks that the store can be read and written and has the right columns, and
+fails with the reason if not (`check`); the spool is for a store that goes away
+later.
+Before, `manage_retention` set an ILM policy, which deleted the one index with
+its newest metrics, a TTL by row, or the rule of the bucket.
 
-`ManageRetention` controls one specific thing: whether Piper hands the
-backend a retention *policy* (an ILM policy, a `TTL` clause, a bucket
-retention rule) at `Open()` time. It does **not** control whether the
-backend's schema (index template / database and tables) gets created —
-schema setup always happens, regardless of `ManageRetention` (this was a
-real bug; see §8.2).
-
-### 7.1 Elasticsearch — ILM
-
-When `manage_retention: true` and `retention > 0`, `openElasticsearch`
-`PUT`s an ILM policy (`<index>-retention`) with a single `delete` phase at
-`min_age: <retention>s`, and attaches it via `index.lifecycle.name` in the
-index template. **This deletes the entire index once its age exceeds the
-retention window — not individual documents by their own timestamp.**
-Piper uses one fixed, non-rolling index name per backend
-(`<base>-logs`/`<base>-metrics`, no time-based rollover alias), so once that
-index is old enough, ILM deletes *all* logs/metrics in it together,
-including ones written moments before deletion. This is standard
-Elasticsearch ILM behavior for a non-rollover index and is confirmed live
-(§8.4) — it is not a bug, but it means Elasticsearch retention here behaves
-more like "keep at most one index's worth of history, bounded by index age"
-than "delete rows individually past their own retention age." An operator
-who wants true per-document aging on Elasticsearch should be aware of this
-before relying on it for compliance-grade deletion; see §10 for the
-rollover-alias improvement this implies.
-
-### 7.2 ClickHouse — `TTL`
-
-When `manage_retention: true` and `retention > 0`, the log/metric tables get
-a `TTL toDateTime(ts) + INTERVAL <n> SECOND` clause (set at `CREATE TABLE`
-time, and re-applied via `ALTER TABLE ... MODIFY TTL` so an existing table's
-retention can be changed by restarting with a new value). This *is*
-per-row: ClickHouse expires individual rows once their own `ts` ages past
-the interval. The expiry is enforced during ClickHouse's background merge
-process, not immediately — a row can persist past its nominal TTL until a
-merge touches its part. `OPTIMIZE TABLE ... FINAL` forces this and was used
-to confirm the behavior live (§8.4); production deployments rely on
-ClickHouse's normal background merge cadence instead.
-
-### 7.3 InfluxDB — bucket retention
-
-When `manage_retention: true`, `openInfluxDB` sets (or patches, if the
-bucket already exists) the bucket's `retentionRules` to a single `expire`
-rule at `everySeconds: retention.Seconds()`. Both were checked with a running
-server against InfluxDB 2.7 (§8.6).
+### 7.1 InfluxDB points
 
 A point's `event_id` is a field, not a tag: a tag that differs for every point
 makes a series of each, and 12,000 of them took 14.6 s to read and more than
@@ -524,11 +482,11 @@ aspirational.
 - **One contract for every store** replaced the tests of each on 2027-01-01
   (`statstest.Contract`, `docs/playbooks/backend/testing.md`). SQLite,
   PostgreSQL, ClickHouse 25.8, InfluxDB 2.7 and Elasticsearch 8.15.0 pass.
-  OpenSearch 2.19.1, with the `elasticsearch` scheme, passes without
-  `manage_retention`. With it the server does not start, as OpenSearch has no
-  `_ilm` (HTTP 400).
+  OpenSearch 2.19.1 passes too, with the `elasticsearch` scheme.
+- **A ClickHouse `Distributed` table** takes and gives metrics, but refuses
+  `DELETE`, so the metrics of a run or project cannot be deleted there.
 - **InfluxDB through a running server** was checked on 2027-01-01 (2.7, bare
-  metal): the bucket is made, metrics of a run are read back in order, points
+  metal): metrics of a run are read back in order, points
   wait while InfluxDB is down and arrive when it is back, and deleting a
   project or an expired run deletes its metrics.
 - **Elasticsearch's rollover-based per-document retention** was not built
@@ -563,17 +521,7 @@ For whoever picks this up next:
    `stats.metrics.url`/`username`/`password`/`token`/`retention`/
    `manage_retention` stays deploy-time configuration, like `storage:`;
    making it editable would need its own decision.
-2. **Elasticsearch rollover for real per-document retention.** Move from a
-   single fixed index to a rollover alias
-   (`<base>-logs` → `<base>-logs-000001`, `-000002`, ...) with an ILM policy
-   that has a `rollover` phase (by size or age) ahead of the `delete`
-   phase. This is what makes ILM retention behave like "delete documents
-   older than N" instead of "delete the whole index once it's N old" — a
-   meaningful behavior change, not a bug fix, and should be scoped and
-   reviewed as its own piece of work given the index-naming and query-path
-   changes it implies (`elasticQuery`'s hardcoded `b.logsIndex`/
-   `b.metricsIndex` would need to become an alias, not a concrete index
-   name).
+2. **Deleting from a ClickHouse `Distributed` table** (§8.6).
 3. **Loki**, explicitly named as unsupported by `ValidateBackendURL`
    (`TestBackendURLValidationRejectsLokiAndSecrets`) — if there's demand for
    a log-only backend distinct from a metric store, Loki is the obvious

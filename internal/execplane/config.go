@@ -254,9 +254,13 @@ type StatsSpoolConfig struct {
 type StatsBackendConfig struct {
 	URL string `yaml:"url" mapstructure:"url"`
 	// Username and Password, or Token, are for an external backend.
-	Username        string        `yaml:"username" mapstructure:"username"`
-	Password        string        `yaml:"password" mapstructure:"password"`
-	Token           string        `yaml:"token" mapstructure:"token"`
+	Username string `yaml:"username" mapstructure:"username"`
+	Password string `yaml:"password" mapstructure:"password"`
+	Token    string `yaml:"token" mapstructure:"token"`
+	// AutoCreate lets Piper make the table or the index template of an external
+	// store; else it uses those of the operator as they are.
+	AutoCreate bool `yaml:"auto_create" mapstructure:"auto_create"`
+	// Retention and ManageRetention are of the built-in database only.
 	Retention       time.Duration `yaml:"retention" mapstructure:"retention"`
 	ManageRetention bool          `yaml:"manage_retention" mapstructure:"manage_retention"`
 }
@@ -299,7 +303,7 @@ func DefaultConfig() Config {
 		},
 		Stats: StatsConfig{
 			Spool:   StatsSpoolConfig{MaxBytes: 1 << 30},
-			Metrics: StatsBackendConfig{ManageRetention: true},
+			Metrics: StatsBackendConfig{AutoCreate: true, ManageRetention: true},
 		},
 		Schedule: ScheduleConfig{
 			MisfirePolicy:      "run_once",
@@ -342,10 +346,7 @@ func (c Config) Validate() error {
 	if c.Stats.Spool.MaxBytes < 0 {
 		return fmt.Errorf("stats.spool.max_bytes must not be negative")
 	}
-	if c.Stats.Metrics.Retention < 0 {
-		return fmt.Errorf("stats.metrics.retention must not be negative")
-	}
-	if err := statsstore.ValidateBackendURL(c.Stats.Metrics.URL); err != nil {
+	if err := statsstore.Validate(c.Stats.Metrics.URL, c.Stats.Metrics.Retention); err != nil {
 		return err
 	}
 	switch c.DB.Driver {

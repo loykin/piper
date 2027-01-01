@@ -1,6 +1,7 @@
 package statsstore
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"path/filepath"
@@ -15,10 +16,10 @@ type Config struct {
 }
 
 type BackendConfig struct {
-	URL             string
-	Login           Login
-	Retention       time.Duration
-	ManageRetention bool
+	URL   string
+	Login Login
+	// AutoCreate makes what the store needs when it is not there.
+	AutoCreate bool
 }
 
 type Fallback struct {
@@ -27,10 +28,17 @@ type Fallback struct {
 	Close        func() error
 }
 
-// ValidateBackendURL checks stats.metrics.url.
-func ValidateBackendURL(rawURL string) error {
+// Validate checks stats.metrics. How long an external store keeps metrics is a
+// matter of that store: each has a policy of its own kind for it.
+func Validate(rawURL string, retention time.Duration) error {
+	if retention < 0 {
+		return fmt.Errorf("stats.metrics.retention must not be negative")
+	}
 	if strings.TrimSpace(rawURL) == "" {
 		return nil
+	}
+	if retention > 0 {
+		return fmt.Errorf("stats.metrics.retention is for metrics in Piper's own database; with stats.metrics.url, set how long they are kept in that store and remove it here")
 	}
 	u, err := url.Parse(rawURL)
 	if err != nil || u.Host == "" {
@@ -58,7 +66,7 @@ func Open(config Config, fallback Fallback) (*Store, error) {
 	if fallback.Metrics == nil {
 		return nil, fmt.Errorf("a statistics metric fallback is required")
 	}
-	if err := ValidateBackendURL(config.Metrics.URL); err != nil {
+	if err := Validate(config.Metrics.URL, 0); err != nil {
 		return nil, err
 	}
 	if config.Metrics.URL == "" {
@@ -92,15 +100,25 @@ func schemeOf(raw string) string {
 	parsed, _ := url.Parse(raw)
 	return strings.TrimSuffix(strings.ToLower(parsed.Scheme), "+https")
 }
+
 func openMetricBackend(c BackendConfig) (MetricBackend, error) {
+	var b externalBackend
+	var err error
 	switch schemeOf(c.URL) {
 	case "elasticsearch":
-		return openElasticsearch(c.URL, c.Login, c.Retention, c.ManageRetention)
+		b, err = openElasticsearch(c.URL, c.Login, c.AutoCreate)
 	case "clickhouse":
-		return openClickHouse(c.URL, c.Login, c.Retention, c.ManageRetention)
+		b, err = openClickHouse(c.URL, c.Login, c.AutoCreate)
 	case "influxdb":
-		return openInfluxDB(c.URL, c.Login, c.Retention, c.ManageRetention)
+		b, err = openInfluxDB(c.URL, c.Login)
 	default:
-		return nil, fmt.Errorf("unsupported metric statistics backend")
+		err = fmt.Errorf("unsupported metric statistics backend")
 	}
+	if err != nil {
+		return nil, err
+	}
+	if err = b.check(context.Background()); err != nil {
+		return nil, err
+	}
+	return b, nil
 }

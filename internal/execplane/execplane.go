@@ -172,7 +172,7 @@ func New(cfg Config) (*App, error) {
 	statsFallback := statsstore.Fallback{Metrics: repos.Stats, Capabilities: repos.Stats.Capabilities()}
 	stats, err := statsstore.Open(statsstore.Config{
 		SpoolDir: spoolDir, SpoolMaxBytes: cfg.Stats.Spool.MaxBytes,
-		Metrics: statsstore.BackendConfig{URL: cfg.Stats.Metrics.URL, Login: statsstore.Login{Username: cfg.Stats.Metrics.Username, Password: cfg.Stats.Metrics.Password, Token: cfg.Stats.Metrics.Token}, Retention: cfg.Stats.Metrics.Retention, ManageRetention: cfg.Stats.Metrics.ManageRetention},
+		Metrics: statsstore.BackendConfig{URL: cfg.Stats.Metrics.URL, Login: statsstore.Login{Username: cfg.Stats.Metrics.Username, Password: cfg.Stats.Metrics.Password, Token: cfg.Stats.Metrics.Token}, AutoCreate: cfg.Stats.Metrics.AutoCreate},
 	}, statsFallback)
 	if err != nil {
 		_ = repos.Close()
@@ -540,8 +540,8 @@ func (p *App) recoverLoop(ctx context.Context) {
 const metricsBatch = 1000
 
 // metricsTTL is how long the built-in database keeps metrics, by their own time
-// and whether or not their run is there; 0 is forever. An external backend
-// (stats.metrics.url) applies its retention itself when it is opened.
+// and whether or not their run is there; 0 is forever. An external store
+// (stats.metrics.url) has a policy of its own.
 func metricsTTL(cfg StatsBackendConfig) time.Duration {
 	if cfg.URL != "" || !cfg.ManageRetention {
 		return 0

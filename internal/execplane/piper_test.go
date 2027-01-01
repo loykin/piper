@@ -106,14 +106,8 @@ func newTestMember(t *testing.T, cfg Config) *App {
 func TestExternalStatsBackendReceivesRuntimeWritesThroughDurableIngress(t *testing.T) {
 	bulk := make(chan string, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Field mappings are applied via an index template unconditionally
-		// on Open, independent of ManageRetention — see openElasticsearch.
-		if strings.HasPrefix(r.URL.Path, "/_index_template/") {
+		if r.URL.Path != "/_bulk" { // the start checks the store
 			_, _ = w.Write([]byte(`{}`))
-			return
-		}
-		if r.URL.Path != "/_bulk" {
-			http.NotFound(w, r)
 			return
 		}
 		body, _ := io.ReadAll(r.Body)
@@ -122,7 +116,7 @@ func TestExternalStatsBackendReceivesRuntimeWritesThroughDurableIngress(t *testi
 	}))
 	defer server.Close()
 	backendURL := strings.Replace(server.URL, "http://", "elasticsearch://", 1) + "/piper"
-	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}, Stats: StatsConfig{Spool: StatsSpoolConfig{MaxBytes: 1 << 20}, Metrics: StatsBackendConfig{URL: backendURL, ManageRetention: false}}})
+	p := newTestPiper(t, Config{OutputDir: t.TempDir(), Runtime: RuntimeConfig{Type: RuntimeBaremetal}, Stats: StatsConfig{Spool: StatsSpoolConfig{MaxBytes: 1 << 20}, Metrics: StatsBackendConfig{URL: backendURL, AutoCreate: true}}})
 	secret := "ghp_abcdefghijklmnopqrstuvwxyz123456"
 	if err := appendMetrics(context.Background(), p.stats, p.events, []statsstore.MetricPoint{{ProjectID: "default", RunID: "run", StepName: "step", Ts: time.Now().UTC(), Key: "token=" + secret, Value: 1}}); err != nil {
 		t.Fatal(err)

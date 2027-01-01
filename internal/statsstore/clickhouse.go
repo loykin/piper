@@ -20,7 +20,7 @@ type clickhouseBackend struct {
 	database, metricsTable string
 }
 
-func openClickHouse(rawURL string, login Login, retention time.Duration, manage bool) (*clickhouseBackend, error) {
+func openClickHouse(rawURL string, login Login, autoCreate bool) (*clickhouseBackend, error) {
 	h, parsed, err := newHTTPBackend(rawURL, login)
 	if err != nil {
 		return nil, err
@@ -44,28 +44,14 @@ func openClickHouse(rawURL string, login Login, retention time.Duration, manage 
 	}
 	h.base.Path = ""
 	b := &clickhouseBackend{http: h, database: database, metricsTable: metrics}
-	// Database/table creation always runs, independent of manage
-	// (ManageRetention) — without it, AppendMetrics fails outright
-	// ("Database ... does not exist") whenever an operator points
-	// stats.metrics.url at ClickHouse without also opting into Piper-managed
-	// retention. Only the TTL clause itself — which governs automatic row
-	// expiry, not table existence — is conditional on manage. ts is
-	// DateTime64(9,'UTC'); ClickHouse's TTL clause rejects an expression
-	// that evaluates to DateTime64 ("TTL expression result column should
-	// have DateTime or Date type"), so the column must be downcast to
-	// DateTime with toDateTime() before adding the interval.
-	ttl := ""
-	if manage && retention > 0 {
-		ttl = fmt.Sprintf(" TTL toDateTime(ts) + INTERVAL %d SECOND", int64(retention.Seconds()))
+	if !autoCreate { // the table is the operator's: on a cluster only they know how it is spread
+		return b, nil
 	}
-	statements := []string{
-		fmt.Sprintf("CREATE DATABASE IF NOT EXISTS %s", database),
-		fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s.%s (id Int64,event_id String,project_id String,run_id String,step_name String,key String,value Float64,ts DateTime64(9,'UTC')) ENGINE=ReplacingMergeTree ORDER BY (project_id,run_id,step_name,id,event_id)%s", database, metrics, ttl),
-	}
-	if manage && retention > 0 {
-		statements = append(statements, fmt.Sprintf("ALTER TABLE %s.%s MODIFY TTL toDateTime(ts) + INTERVAL %d SECOND", database, metrics, int64(retention.Seconds())))
-	}
-	for _, stmt := range statements {
+	// A week is a partition, so that a policy of the store can drop old metrics whole.
+	for _, stmt := range []string{
+		"CREATE DATABASE IF NOT EXISTS " + database,
+		fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s.%s (id Int64,event_id String,project_id String,run_id String,step_name String,key String,value Float64,ts DateTime64(9,'UTC')) ENGINE=ReplacingMergeTree PARTITION BY toMonday(ts) ORDER BY (project_id,run_id,step_name,id,event_id)", database, metrics),
+	} {
 		if _, err := h.request(context.Background(), http.MethodPost, "", url.Values{"query": {stmt}}, nil, "text/plain"); err != nil {
 			return nil, err
 		}
@@ -150,7 +136,8 @@ func (b *clickhouseBackend) PurgeRunMetrics(ctx context.Context, projectID strin
 	return b.purge(ctx, b.metricsTable, "project_id="+chQuote(projectID)+" AND run_id IN ("+strings.Join(quoted, ",")+")")
 }
 func (b *clickhouseBackend) purge(ctx context.Context, table, where string) error {
-	sql := fmt.Sprintf("ALTER TABLE %s.%s DELETE WHERE %s", b.database, table, where)
+	// This DELETE marks the rows; ALTER TABLE … DELETE writes their parts again.
+	sql := fmt.Sprintf("DELETE FROM %s.%s WHERE %s", b.database, table, where)
 	_, err := b.http.request(ctx, http.MethodPost, "", url.Values{"query": {sql}}, nil, "text/plain")
 	return err
 }

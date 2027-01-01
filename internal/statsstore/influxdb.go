@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,10 +18,9 @@ import (
 type influxBackend struct {
 	http        *httpBackend
 	org, bucket string
-	retention   time.Duration
 }
 
-func openInfluxDB(rawURL string, login Login, retention time.Duration, manage bool) (*influxBackend, error) {
+func openInfluxDB(rawURL string, login Login) (*influxBackend, error) {
 	h, parsed, err := newHTTPBackend(rawURL, login)
 	if err != nil {
 		return nil, err
@@ -38,51 +36,9 @@ func openInfluxDB(rawURL string, login Login, retention time.Duration, manage bo
 		return nil, fmt.Errorf("InfluxDB stats URL requires bucket path and org query")
 	}
 	h.base.Path = ""
-	b := &influxBackend{http: h, org: org, bucket: bucket, retention: retention}
-	if manage {
-		orgID := q.Get("org_id")
-		if orgID == "" {
-			return nil, fmt.Errorf("InfluxDB manage_retention requires the org_id query")
-		}
-		rules := []map[string]any{}
-		if retention > 0 {
-			seconds := int64(retention.Seconds())
-			shardSeconds := seconds / 2
-			if shardSeconds < 1 {
-				shardSeconds = 1
-			}
-			rules = append(rules, map[string]any{"type": "expire", "everySeconds": seconds, "shardGroupDurationSeconds": shardSeconds})
-		}
-		data, listErr := h.request(context.Background(), http.MethodGet, "api/v2/buckets", url.Values{"orgID": {orgID}, "name": {bucket}}, nil, "")
-		var found struct {
-			Buckets []struct {
-				ID string `json:"id"`
-			} `json:"buckets"`
-		}
-		var status *statusError
-		switch {
-		case errors.As(listErr, &status) && status.code == http.StatusNotFound: // no bucket has the name
-		case listErr != nil:
-			return nil, listErr
-		default:
-			if err := json.Unmarshal(data, &found); err != nil {
-				return nil, err
-			}
-		}
-		if len(found.Buckets) == 0 {
-			payload, _ := jsonBody(map[string]any{"orgID": orgID, "name": bucket, "retentionRules": rules})
-			if _, err = h.request(context.Background(), http.MethodPost, "api/v2/buckets", nil, payload, "application/json"); err != nil {
-				return nil, err
-			}
-		} else {
-			payload, _ := jsonBody(map[string]any{"retentionRules": rules})
-			if _, err = h.request(context.Background(), http.MethodPatch, "api/v2/buckets/"+found.Buckets[0].ID, nil, payload, "application/json"); err != nil {
-				return nil, err
-			}
-		}
-	}
-	return b, nil
+	return &influxBackend{http: h, org: org, bucket: bucket}, nil
 }
+
 func influxEscape(v string) string {
 	r := strings.NewReplacer(" ", "\\ ", ",", "\\,", "=", "\\=")
 	return r.Replace(v)

@@ -125,6 +125,9 @@ func (c contract) keeps(t *testing.T) {
 	for i, value := range []float64{0, -1, 1e300, -1e-300, 1.0 / 3, 9007199254740993} {
 		want = append(want, point(int64(i+100), Projects[0], "keeps-1", "values", "v", value, at))
 	}
+	for week := range 4 {
+		want = append(want, point(int64(150+week), Projects[0], "keeps-1", "weeks", "w", 1, at.AddDate(0, 0, -7*week)))
+	}
 	want = append(want, point(200, Projects[0], "keeps-1", "clock", "ahead", 1, at.Add(10*time.Minute)))
 	c.write(t, want...)
 	c.expect(t, statsstore.MetricQuery{ProjectID: Projects[0], RunID: "keeps-1"}, want...)

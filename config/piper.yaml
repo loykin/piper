@@ -16,8 +16,10 @@ log:
 
 # Run metrics use the primary database when url is empty. They are deleted with
 # their run; retention deletes them earlier. Each Member may select an external
-# backend: elasticsearch[+https], clickhouse[+https] or influxdb[+https], the
-# last with ?org= and, for its retention, &org_id= in the URL. Set username and
+# store: elasticsearch[+https] (OpenSearch too), clickhouse[+https] or
+# influxdb[+https], the last with a bucket that is there and ?org= in the URL.
+# How long it keeps metrics is set in that store, not with retention
+# (docs/guide/metric-stores.md). Set username and
 # password, or token ("ApiKey <key>" for an Elasticsearch API key); give the
 # secret in PIPER_STATS_METRICS_PASSWORD or PIPER_STATS_METRICS_TOKEN. A step's
 # log is a file of its run in the artifact store and is deleted with its files.
@@ -30,7 +32,8 @@ log:
 #     username: ""
 #     password: ""
 #     token: ""
-#     retention: 0s
+#     auto_create: true       # false: use the table, index or alias you made
+#     retention: 0s           # only without url
 #     manage_retention: true
 
 server:

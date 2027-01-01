@@ -21,10 +21,11 @@ export function ExperimentDescription({ experiment, page, canEdit }: {
   page: ExperimentCharts | null
   canEdit: boolean
 }) {
-  const [draft, setDraft] = useState<string>()
+  /** With the page it was made from: what somebody else saves meanwhile is not replaced unseen. */
+  const [draft, setDraft] = useState<{ text: string; from: ExperimentCharts | null }>()
   const save = useSaveExperimentCharts(experiment)
   const close = () => { save.reset(); setDraft(undefined) }
-  const edit = () => setDraft(page?.description ?? '')
+  const edit = () => setDraft({ text: page?.description ?? '', from: page })
   return (
     <>
       {page?.description ? (
@@ -42,10 +43,10 @@ export function ExperimentDescription({ experiment, page, canEdit }: {
             <DialogDescription>Everybody in the project sees it on the page of {experiment}.</DialogDescription>
           </DialogHeader>
           <FormField label="Description" htmlFor="experiment-description" error={save.isError ? errorMessage(save.error) : undefined}>
-            <Textarea id="experiment-description" rows={8} maxLength={5000} value={draft ?? ''} onChange={event => setDraft(event.target.value)} />
+            <Textarea id="experiment-description" rows={8} maxLength={5000} value={draft?.text ?? ''} onChange={event => setDraft(draft && { ...draft, text: event.target.value })} />
           </FormField>
           <DialogSubmitFooter verb="Save" noun="description" pending={save.isPending} onCancel={close}
-            onSubmit={() => save.mutate({ description: draft, charts: page?.charts, revision: page?.revision }, { onSuccess: close })} />
+            onSubmit={() => save.mutate({ description: draft?.text, charts: draft?.from?.charts, revision: draft?.from?.revision }, { onSuccess: close })} />
         </DialogContent>
       </Dialog>
     </>

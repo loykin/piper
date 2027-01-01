@@ -89,6 +89,10 @@ export function tableBars(tables: RunFile<RunTable>[], { x = '', y, series }: Ta
   const categories = union(all.flatMap(({ lines }) => [...lines.values()].map(line => line.keys())))
   if (all.every(({ number }) => number)) categories.sort((a, b) => Number(a) - Number(b))
   const ids = union(all.map(({ lines }) => lines.keys()))
+  // Said before a place is made for each series in each category: there can be billions.
+  const problem = ids.length > MAX_SERIES ? `Column ${columnName(series ?? '')} has ${ids.length} values. A chart tells at most ${MAX_SERIES} apart.`
+    : categories.length > MAX_CATEGORIES ? `Column ${columnName(x)} has ${categories.length} values, too many for bars. Draw it as a line or a histogram.` : undefined
+  if (problem) return { parts: [], categories: [], series: [], min: 0, max: 0, problem }
   let [min, max] = [0, 0]
   const parts = read.map((part): Bars['parts'][number] => {
     if (part.value === undefined) return part
@@ -101,9 +105,7 @@ export function tableBars(tables: RunFile<RunTable>[], { x = '', y, series }: Ta
     })
     return { run: part.run, value: { values } }
   })
-  const problem = ids.length > MAX_SERIES ? `Column ${columnName(series ?? '')} has ${ids.length} values. A chart tells at most ${MAX_SERIES} apart.`
-    : categories.length > MAX_CATEGORIES ? `Column ${columnName(x)} has ${categories.length} values, too many for bars. Draw it as a line or a histogram.` : undefined
-  return { parts, categories, series: seriesOf(ids, series !== undefined), min, max, problem }
+  return { parts, categories, series: seriesOf(ids, series !== undefined), min, max }
 }
 
 const ZONE = /(?:Z|[+-]\d\d:\d\d)$/
@@ -152,6 +154,10 @@ export function tableLines(tables: RunFile<RunTable>[], { x = '', y, series }: T
   const all = valuesOf(read)
   const xs = [...new Set(all.flatMap(lines => [...lines.values()].flatMap(line => [...line.keys()])))].sort((a, b) => a - b)
   const ids = union(all.map(lines => lines.keys()))
+  const axis = { xs, time: kind?.time ?? false, days: days && !!kind, zone: kind?.zone ?? '' }
+  if (ids.length > MAX_SERIES) {
+    return { ...axis, parts: [], series: [], min: 0, max: 0, problem: `Column ${columnName(series ?? '')} has ${ids.length} values. A chart tells at most ${MAX_SERIES} apart.` }
+  }
   let [min, max] = [Infinity, -Infinity]
   for (const line of all.flatMap(lines => [...lines.values()])) {
     for (const value of line.values()) {
@@ -164,8 +170,7 @@ export function tableLines(tables: RunFile<RunTable>[], { x = '', y, series }: T
     // An empty cell, null, breaks the line; an x that only another run has, undefined, does not.
     parts: read.map((part): Lines['parts'][number] => part.value === undefined ? part
       : { run: part.run, value: Object.fromEntries(ids.map(id => [id, xs.map(at => part.value.get(id)?.get(at))])) }),
-    xs, time: kind?.time ?? false, days: days && !!kind, zone: kind?.zone ?? '', series: seriesOf(ids, series !== undefined), min, max,
-    problem: ids.length > MAX_SERIES ? `Column ${columnName(series ?? '')} has ${ids.length} values. A chart tells at most ${MAX_SERIES} apart.` : undefined,
+    ...axis, series: seriesOf(ids, series !== undefined), min, max,
   }
 }
 
@@ -223,7 +228,10 @@ export function pieProblem(slices: Slice[]): string | undefined {
 export function tablePies(tables: RunFile<RunTable>[], { x = '', y }: TableSpec): RunPart<Slice[]>[] {
   return partsOf(tables, table => {
     const [line] = readSeries(table, columnAt(table, x), y).values()
-    const slices = [...line].flatMap(([label, value]) => value === null ? [] : [{ id: label, label, value }])
+    const slices = [...line].map(([label, value]): Slice => {
+      if (value === null) throw new PartProblem(`No value for ${label}, so the shares of the others are not known.`)
+      return { id: label, label, value }
+    })
     const problem = pieProblem(slices)
     if (problem) throw new PartProblem(problem)
     return slices

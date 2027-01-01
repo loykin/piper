@@ -28,7 +28,7 @@ under the same name, so one chart draws all of them.
 | Stacked Bars, Grouped Bars | A bar for each value of **Category**; **Split By** or several columns divide it |
 | Line | Columns over a time or a number; one line per run, or a chart per run when there are several |
 | Histogram | How many rows have a value in each range of one column |
-| Pie | One column as parts of a whole. Stacked bars show differences between runs better |
+| Pie | One column as parts of a whole; every row needs a value. Stacked bars show differences between runs better |
 | Table | The rows, with the difference from the baseline where the texts of a row match |
 
 Only the types which the columns can draw are offered.

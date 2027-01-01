@@ -31,6 +31,14 @@ describe('table charts', () => {
     expect(tableBars([{ run: 'a', table: many }], { file, x: 'column:class', y: ['column:count'], series: 'column:kind' }, false).problem).toContain('kind has 11 values')
   })
 
+  it('refuses a column of unique values before it makes a place for each pair', () => {
+    const rows = Array.from({ length: 20_000 }, (_, i): Row => [i, `k${i}`, 1])
+    const unique = [{ run: 'a', table: table({ class: 'number', kind: 'text', count: 'number' }, ...rows) }]
+    const spec = { file, x: 'column:class', y: ['column:count'], series: 'column:kind' }
+    expect(tableBars(unique, spec, true).problem).toContain('kind has 20000 values')
+    expect(tableLines(unique, spec).problem).toContain('kind has 20000 values')
+  })
+
   it('reads times as the clock of the file, on one axis', () => {
     const days = { day: 'time', value: 'number' } as const
     const lines = tableLines([
@@ -64,6 +72,8 @@ describe('table charts', () => {
     expect(pies[0].problem).toContain('dog is below zero')
     expect(pies[1].value).toEqual([{ id: 'cat', label: 'cat', value: 2 }])
     expect(pieProblem([])).toBeDefined()
+    const [gap] = tablePies([{ run: 'a', table: table(classes, ['cat', '', 50], ['dog', '', 30], ['owl', '', null]) }], { file, x: 'column:class', y: ['column:count'] })
+    expect(gap.problem).toContain('No value for owl')
   })
 
   it('matches rows by what is no number, where that names one row', () => {

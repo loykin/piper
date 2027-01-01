@@ -311,7 +311,8 @@ export function MetricPies({ fields, runs, ...names }: { fields: ChartField[]; r
       const value = field.valueOf(run)
       return value === undefined ? [] : [{ id: field.id, label: field.label, value }]
     })
-    const problem = slices.length === 0 ? `No value for ${fields.map(field => field.label).join(', ')}.` : pieProblem(slices)
+    const missing = fields.filter(field => field.valueOf(run) === undefined).map(field => field.label)
+    const problem = missing.length > 0 ? `No value for ${missing.join(', ')}, so there are no shares of a whole.` : pieProblem(slices)
     return problem ? { run: run.id, problem } : { run: run.id, value: slices }
   })
   const unit = fields.every(field => field.unit === fields[0].unit) ? fields[0].unit : undefined

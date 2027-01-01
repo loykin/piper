@@ -30,8 +30,8 @@ describe('the periods of a project', () => {
 
   it('tells what goes and what stays', () => {
     const none = { keep: 0, in_use: 0, newest: 0 }
-    expect(previewText({ files: 0, runs: 0, kept: none })).toBe('The next pass deletes nothing.')
+    expect(previewText({ files: 0, runs: 0, kept: none })).toBe('These periods delete nothing now.')
     expect(previewText({ files: 1, runs: 12, oldest: '2026-01-02T12:00:00Z', kept: { keep: 2, in_use: 1, newest: 0 } }))
-      .toMatch(/^The next pass deletes the files of 1 run and 12 whole runs, the oldest from .*2026.*\. 3 due runs are kept: 2 marked Keep, 1 in use\.$/)
+      .toMatch(/^These periods delete the files of 1 run and 12 whole runs, the oldest from .*2026.*\. 3 due runs are kept: 2 marked Keep, 1 in use\.$/)
   })
 })

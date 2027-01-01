@@ -30,6 +30,11 @@ func (q request) startRuns(ctx context.Context, raw json.RawMessage) (*piperMCP.
 	if a.TemplateVersionID == "" {
 		return nil, invalid("template_version_id is required")
 	}
+	// Before the runs are asked for: an error afterwards would make the agent ask again.
+	unchecked, err := q.uncheckedParams(ctx, a)
+	if err != nil {
+		return nil, err
+	}
 	r, err := q.Requests.Create(ctx, q.actor, q.projectID, runrequest.Ask{
 		TemplateVersionID: a.TemplateVersionID, Experiment: a.Experiment, Runs: a.Runs, IdempotencyKey: a.IdempotencyKey,
 	})
@@ -37,9 +42,8 @@ func (q request) startRuns(ctx context.Context, raw json.RawMessage) (*piperMCP.
 	if err != nil {
 		return nil, err
 	}
-	unchecked, err := q.uncheckedParams(ctx, a)
-	if err != nil || len(unchecked) == 0 {
-		return result, err
+	if len(unchecked) == 0 {
+		return result, nil
 	}
 	return piperMCP.TextResult(result.Content[0].Text+"; the template neither declares nor has these parameters, so nothing checked them: "+strings.Join(unchecked, ", "), struct {
 		runrequest.Response

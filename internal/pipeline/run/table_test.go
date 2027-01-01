@@ -7,6 +7,13 @@ import (
 	"testing"
 )
 
+func TestParseTableReadsAQuotedHeaderAfterAByteOrderMark(t *testing.T) {
+	got, err := parseTable(strings.NewReader("\ufeff\"id\",\"loss\"\n1,2\n"), ',')
+	if err != nil || got.Columns[0].Name != "id" {
+		t.Errorf("%+v, %v", got, err)
+	}
+}
+
 func TestParseTable(t *testing.T) {
 	got, err := parseTable(strings.NewReader("\ufeff,날짜,when,code,\"a\nb\",mixed,none,id,at\n"+
 		"0,2026-01-02,2026-01-02 03:04:05.5,007,1.5,1,,123456789012345678,2026-01-02T03:04:05+09:00\n"+

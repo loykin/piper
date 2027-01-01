@@ -22,6 +22,7 @@ describe('the page of an experiment as a file', () => {
       [file({ charts: undefined }), 'charts: '],
       [file({ charts: [charts[0], charts[0]] }), 'charts: have an id twice'],
       [file({ charts: [{ ...charts[0], type: 'heatmap' }] }), 'charts.0.type: '],
+      [file({ charts: [{ ...charts[0], y: [] }] }), 'charts.0.y: must name what to draw'],
       [file({ charts: [{ ...charts[0], layout: { x: 7, y: 0, w: 6, h: 1 } }] }), 'inside 12 columns'],
     ]) expect(() => readPageFile(text), text).toThrow(problem)
   })

@@ -64,7 +64,7 @@ export function previewText({ files, runs, oldest, kept }: RetentionPreview): st
     kept.newest > 0 && `${kept.newest} the newest success of ${kept.newest === 1 ? 'its pipeline' : 'their pipelines'}`,
   ].filter(Boolean)
   return [
-    parts.length ? `The next pass deletes ${parts.join(' and ')}, the oldest from ${fmtDay(oldest)}.` : 'The next pass deletes nothing.',
+    parts.length ? `These periods delete ${parts.join(' and ')}, the oldest from ${fmtDay(oldest)}.` : 'These periods delete nothing now.',
     held > 0 && `${held} due ${held === 1 ? 'run is' : 'runs are'} kept: ${reasons.join(', ')}.`,
   ].filter(Boolean).join(' ')
 }

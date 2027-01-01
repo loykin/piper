@@ -1,6 +1,7 @@
 package run
 
 import (
+	"bufio"
 	"context"
 	"encoding/csv"
 	"errors"
@@ -85,7 +86,12 @@ func ReadTable(ctx context.Context, artifacts ArtifactProvider, projectID, runID
 }
 
 func parseTable(content io.Reader, separator rune) (*Table, error) {
-	r := csv.NewReader(content)
+	// Before the reader, which refuses a quote after the mark.
+	text := bufio.NewReader(content)
+	if mark, _ := text.Peek(3); string(mark) == "\ufeff" {
+		_, _ = text.Discard(3)
+	}
+	r := csv.NewReader(text)
 	r.Comma = separator
 	header, err := r.Read()
 	if errors.Is(err, io.EOF) {
@@ -98,7 +104,6 @@ func parseTable(content io.Reader, separator rune) (*Table, error) {
 		return nil, fmt.Errorf("%w: %d columns, and at most %d are read", ErrTableTooLarge, len(header), MaxTableColumns)
 	}
 	t := &Table{Rows: [][]any{}}
-	header[0] = strings.TrimPrefix(header[0], "\ufeff")
 	seen := map[string]bool{}
 	for i, name := range header {
 		if !utf8.ValidString(name) {

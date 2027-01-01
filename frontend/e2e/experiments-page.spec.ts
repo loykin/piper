@@ -470,9 +470,14 @@ test('charts are arranged for everybody, never over what somebody else saved, an
   await page.reload()
   await expect.poll(async () => (await panels()).toSorted()).toEqual(['Loss twice', 'loss by fit/rate', 'loss over time'])
   await expect.poll(async () => Math.abs((await curve.boundingBox())!.x - from.x) > from.width / 2).toBe(true)
+  // Replacing the charts keeps the description somebody wrote meanwhile.
+  const pageOf = `${projectBase}/experiment-charts/${encodeURIComponent(name)}`
+  const theirs = await (await page.request.get(pageOf)).json() as object
+  expect((await page.request.put(pageOf, { data: { ...theirs, description: 'Written meanwhile' } })).ok()).toBe(true)
   await second.getByRole('button', { name: 'Save Charts' }).click()
   await second.getByRole('button', { name: 'Replace Arrangement' }).click()
   await expect(second.getByRole('button', { name: 'Edit Charts' })).toBeVisible()
+  expect(await (await page.request.get(pageOf)).json()).toMatchObject({ description: 'Written meanwhile' })
   await second.close()
   await page.reload()
   await expect.poll(async () => (await panels()).toSorted()).toEqual(['loss', 'loss by fit/rate', 'loss over records'])

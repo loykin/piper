@@ -17,7 +17,7 @@ test('periods are saved after what they delete is confirmed', async ({ page: tab
   })
   await tab.goto(page)
   const save = tab.getByRole('button', { name: 'Save Retention' })
-  await expect(tab.getByRole('status').filter({ hasText: 'deletes nothing' })).toBeVisible()
+  await expect(tab.getByRole('status').filter({ hasText: 'delete nothing now' })).toBeVisible()
   await expect(save).toBeDisabled()
 
   await tab.getByLabel('Delete Runs', { exact: true }).click()

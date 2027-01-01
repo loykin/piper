@@ -88,6 +88,7 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
   const board = useExperimentCharts(experiment)
   const save = useSaveExperimentCharts(experiment)
   const reset = useSaveExperimentCharts(experiment)
+  /** The description is the one of an imported page; else the stored one stays. */
   const [editing, setEditing] = useState<{ description?: string; charts: ExperimentChart[]; revision?: string }>()
   const importInput = useRef<HTMLInputElement>(null)
   const [importError, setImportError] = useState<string>()
@@ -104,9 +105,10 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
 
   /** The arranged charts, or the default ones as they are now. */
   const presentCharts = () => saved ?? defaultCharts({ metrics, curves: read.curves, parameters, metric, x, y, goalOf })
+  const description = editing?.description ?? board.data?.description
   function edit(page?: ReturnType<typeof readPageFile>) {
     setImportError(undefined)
-    setEditing({ description: page?.description ?? board.data?.description, charts: page?.charts ?? presentCharts(), revision: board.data?.revision })
+    setEditing({ description: page?.description, charts: page?.charts ?? presentCharts(), revision: board.data?.revision })
     choose('charts', undefined)
   }
   function exportPage() {
@@ -125,8 +127,8 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
       setImportError(`Failed to import ${file.name}: ${errorMessage(error)}`)
     }
   }
-  function saveCharts(charts: ExperimentChart[], revision: string | undefined) {
-    save.mutate({ description: editing?.description, charts, revision }, {
+  function saveCharts(charts: ExperimentChart[], revision: string | undefined, stored = board.data) {
+    save.mutate({ description: editing?.description ?? stored?.description, charts, revision }, {
       onSuccess: () => { setEditing(undefined); setRefused(undefined) },
       onError: error => { if (error instanceof ApiError && error.status === 409) setRefused(charts) },
     })
@@ -134,7 +136,7 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
   /** Over what somebody else saved in the meantime, at the revision it has now. */
   async function replaceCharts() {
     const { data, isSuccess } = await board.refetch()
-    if (isSuccess && refused) saveCharts(refused, data?.revision)
+    if (isSuccess && refused) saveCharts(refused, data?.revision, data)
   }
 
   return (
@@ -144,7 +146,7 @@ function ExperimentCompare({ experiment }: { experiment: string }) {
       description="Compare the runs of this experiment. Click a bar, a point or a row to open its run."
     >
       {editing
-        ? editing.description && <DescriptionText text={editing.description} />
+        ? description && <DescriptionText text={description} />
         : board.isSuccess && <ExperimentDescription experiment={experiment} page={board.data} canEdit={can('PUT /experiment-charts/{experiment}')} />}
       <DataBodyTemplate.Group title="Runs">
         <div className="space-y-3">

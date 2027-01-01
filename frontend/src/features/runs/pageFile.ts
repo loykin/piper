@@ -16,7 +16,7 @@ const chart = z.object({
   goal: z.enum(['lowest', 'highest']).optional(),
   layout: z.object({ x: z.int().min(0), y: z.int().min(0), w: z.int().min(1), h: z.int().min(1) })
     .refine(({ x, w }) => x + w <= BOARD_COLUMNS, `must be inside ${BOARD_COLUMNS} columns`),
-}) satisfies z.ZodType<ExperimentChart>
+}).refine(({ type, y }) => y.length > 0 || type === 'table' || type === 'output', { path: ['y'], message: 'must name what to draw' }) satisfies z.ZodType<ExperimentChart>
 
 const pageFile = z.object({
   version: z.literal(VERSION, `must be ${VERSION}`),

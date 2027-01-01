@@ -524,8 +524,9 @@ aspirational.
 - **One contract for every store** replaced the tests of each on 2027-01-01
   (`statstest.Contract`, `docs/playbooks/backend/testing.md`). SQLite,
   PostgreSQL, ClickHouse 25.8, InfluxDB 2.7 and Elasticsearch 8.15.0 pass.
-  OpenSearch has not been run; it has no `_ilm`, so `manage_retention` cannot
-  work there as it is.
+  OpenSearch 2.19.1, with the `elasticsearch` scheme, passes without
+  `manage_retention`. With it the server does not start, as OpenSearch has no
+  `_ilm` (HTTP 400).
 - **InfluxDB through a running server** was checked on 2027-01-01 (2.7, bare
   metal): the bucket is made, metrics of a run are read back in order, points
   wait while InfluxDB is down and arrive when it is back, and deleting a
